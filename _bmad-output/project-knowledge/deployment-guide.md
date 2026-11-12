@@ -8,6 +8,7 @@ Updated: 2026-11-11: the web production rewrite variable, and operator commands 
 Updated: 2026-11-10 (Story 6.14): complimentary full access, its operator command, kill switch and push enablement.
 Updated: 2026-11-10 (database egress): the community worker's idle backoff, parked analytics delivery and session pooler.
 Updated: 2026-11-11 (X-DISPATCH): PostHog production project split, flag drift guard, third dispatch attempt and record.
+Updated: 2026-11-11: moderation console and SLA monitoring released in production.
 Updated: 2026-10-16 - preview readiness wait shared by PR and manual e2e, resolvers poll for the
 expected commit, prod waits on both health SHAs, preview runs have no database secret, CI Supabase
 pulls from ghcr.io.
@@ -1318,9 +1319,13 @@ event.
 **Drift check.** The `PostHog flag drift` workflow runs `scripts/ci/posthog-flag-drift.mjs`
 hourly, on every push to main and on any pull request that edits `packages/config/src/flags.ts`.
 Each declared key must pass two checks, and the expected value is its declared default unless
-the script's `INTENTIONAL_OVERRIDES` pins another with its reason. Today that is only
-`color_analysis_enabled` at `true` (owner decision 2026-11-11: color analysis stays on in
-production, and the code default stays `false` so a degraded PostHog fails closed).
+the script's `INTENTIONAL_OVERRIDES` pins another with its reason. Today it pins three keys at
+`true`, each by owner decision on 2026-11-11, and each code default stays `false` so a degraded
+PostHog fails closed:
+
+- `color_analysis_enabled`: color analysis stays on in production.
+- `moderation_console_enabled` and `moderation_sla_monitoring_enabled`: the moderation rollout
+  (moderation SLA runbook, step 4) opens the console and runs the SLA sweep in production.
 
 - Definition, read through the PostHog API with the repository secret `POSTHOG_FLAG_READ_KEY`
   (a personal API key limited to `feature_flag:read` on 329012): the flag exists, is active,
