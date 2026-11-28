@@ -17,6 +17,7 @@ import { WardrobeWearLogService } from '../src/modules/wardrobe/wardrobe-wear-lo
 import { birthdateForAge } from '../src/testing/birthdate.js'
 import { listenHttpApp } from '../src/testing/loopback-http-app.js'
 import { isolatedCommunityDatabase } from './helpers/isolated-community-database.js'
+import { withPrivacyGuards } from './helpers/privacy-guards.js'
 
 const PATH = '/api/v1/wardrobe/wear-log'
 const TIME_ZONE = 'America/Chicago'
@@ -137,9 +138,11 @@ async function seedReadyGarment(owner: Member, category: 'top' | 'bottom') {
 it('[P0] [7.31-DAY/PRIVATE] concurrent Today and saved writes dedupe each piece and undo only their own contribution', async () => {
   const owner = await createMember()
   const other = await createMember()
-  await prisma.notificationPreference.create({
-    data: { user_id: owner.userId, timezone: TIME_ZONE, timezone_configured: true },
-  })
+  await withPrivacyGuards(prisma, { members: [owner.userId] }, (tx) =>
+    tx.notificationPreference.create({
+      data: { user_id: owner.userId, timezone: TIME_ZONE, timezone_configured: true },
+    })
+  )
   const topId = await seedReadyGarment(owner, 'top')
   const bottomId = await seedReadyGarment(owner, 'bottom')
   const otherTopId = await seedReadyGarment(other, 'top')
@@ -351,15 +354,16 @@ it('[P0] [7.31-PRIVATE] pending teens can log a catalog look with zero wear rows
     (await wearRequest(teen, 'POST', '/status', { ...catalog, timeZone: 'Mars' })).status
   ).toBe(400)
   expect((await wearRequest(teen, 'POST', '/status', owned)).status).toBe(403)
-  expect(
-    (await wearRequest(teen, 'PUT', '', { ...owned, wornOn: '2026-11-20' })).status
-  ).toBe(403)
-  const receipt = await wearRequest(teen, 'PUT', '', { ...catalog, wornOn: '2026-11-20' })
+  const status = await wearRequest(teen, 'POST', '/status', catalog)
+  expect(status.status).toBe(200)
+  const { wornOn } = wearLogResponseSchema.parse(status.body).data
+  expect((await wearRequest(teen, 'PUT', '', { ...owned, wornOn })).status).toBe(403)
+  const receipt = await wearRequest(teen, 'PUT', '', { ...catalog, wornOn })
   expect(receipt.status).toBe(200)
   const action = wearLogResponseSchema.parse(receipt.body).data
   expect(action).toMatchObject({
     logged: true,
-    wornOn: '2026-11-20',
+    wornOn,
   })
   expect(action.savedLookId).toBeTruthy()
   expect(await prisma.wearLog.count({ where: { user_id: teen.userId } })).toBe(0)
@@ -369,7 +373,7 @@ it('[P0] [7.31-PRIVATE] pending teens can log a catalog look with zero wear rows
       preferences: { compliance: { accountStatus: 'active' } },
     },
   })
-  const ownedInput = { ...owned, wornOn: '2026-11-20' }
+  const ownedInput = { ...owned, wornOn }
   const ownedReceipt = await wearRequest(teen, 'PUT', '', ownedInput)
   expect(ownedReceipt.status).toBe(200)
   const { actionId } = wearLogResponseSchema.parse(ownedReceipt.body).data
@@ -444,9 +448,15 @@ it('[P0] reads wear status for a saved look with a missing piece and refuses new
 
 it('[P1] [7.31-DAY] falls back from an unconfigured preference to the saved location, then the device zone', async () => {
   const member = await createMember()
-  const preference = await prisma.notificationPreference.create({
-    data: { user_id: member.userId, timezone: 'Asia/Tokyo', timezone_configured: false },
-  })
+  await withPrivacyGuards(prisma, { members: [member.userId] }, (tx) =>
+    tx.notificationPreference.create({
+      data: {
+        user_id: member.userId,
+        timezone: 'Asia/Tokyo',
+        timezone_configured: false,
+      },
+    })
+  )
   const location = await prisma.savedLocation.create({
     data: {
       user_id: member.userId,
@@ -475,6 +485,5 @@ it('[P1] [7.31-DAY] falls back from an unconfigured preference to the saved loca
   }
   expect(await readDate()).toBe('2026-11-20')
   await prisma.savedLocation.delete({ where: { id: location.id } })
-  await prisma.notificationPreference.delete({ where: { id: preference.id } })
   expect(await readDate()).toBe('2026-11-21')
 })

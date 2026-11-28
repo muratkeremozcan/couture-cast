@@ -283,6 +283,7 @@ describe('Saved look screen (native, Story CC-7.12 D5)', () => {
 
   beforeEach(async () => {
     await i18n.changeLanguage('en-US')
+    vi.stubEnv('EXPO_PUBLIC_API_BASE_URL', window.location.origin)
     stackTitles.length = 0
     routeParams.current = {}
     routerMock.canGoBack.mockReturnValue(true)
@@ -303,6 +304,7 @@ describe('Saved look screen (native, Story CC-7.12 D5)', () => {
     resetMobileTabBarHeightForTests()
     screenFocus.reset()
     vi.clearAllMocks()
+    vi.unstubAllEnvs()
   })
 
   it('[P1] [7.31-NATIVE] logs a mixed saved look, reopens worn, and undoes that wear', async () => {
@@ -316,9 +318,12 @@ describe('Saved look screen (native, Story CC-7.12 D5)', () => {
       http.put('*/api/v1/wardrobe/wear-log', async ({ request }) =>
         HttpResponse.json(store.log(wearLogInputSchema.parse(await request.json())))
       ),
-      http.post('*/api/v1/wardrobe/wear-log/undo', async ({ request }) =>
-        HttpResponse.json(store.undo(wearLogUndoInputSchema.parse(await request.json())))
-      )
+      http.post('*/api/v1/wardrobe/wear-log/undo', async ({ request }) => {
+        const { body, status } = store.undo(
+          wearLogUndoInputSchema.parse(await request.json())
+        )
+        return HttpResponse.json(body, { status })
+      })
     )
     const firstVisit = renderDetail()
     const wear = await screen.findByTestId('saved-look-wear-action')

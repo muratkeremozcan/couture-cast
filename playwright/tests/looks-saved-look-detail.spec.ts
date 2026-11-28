@@ -322,10 +322,12 @@ test.describe('CC-7.12 View opens the saved look @local-lane', () => {
       void interceptNetworkCall({
         url: '**/api/v1/wardrobe/wear-log/undo',
         method: 'POST',
-        handler: (route, request) =>
-          route.fulfill({
-            json: store.undo(wearLogUndoInputSchema.parse(request.postDataJSON())),
-          }),
+        handler: (route, request) => {
+          const { body, status } = store.undo(
+            wearLogUndoInputSchema.parse(request.postDataJSON())
+          )
+          return route.fulfill({ status, json: body })
+        },
       })
       fixture.setScreen('home')
       await page.goto('/')

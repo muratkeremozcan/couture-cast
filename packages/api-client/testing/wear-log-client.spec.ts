@@ -3,6 +3,7 @@
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { wearLogSelectionKey, type WearLogResponse } from '../src/contracts/http/wear-log'
 import { ResponseError, type WardrobeApi } from '../src/generated'
+import { createWearLogFixture } from '../src/testing/wear-log-fixtures'
 import { createTodayWearSelection, createWearLogControl } from '../src/wear-log-client'
 
 const selection = { kind: 'saved-look', savedLookId: 'saved-look-1' } as const
@@ -44,6 +45,40 @@ function setup() {
 }
 
 afterEach(() => vi.useRealTimers())
+
+it('keeps Today snapshot provenance and rejects a stale undo after logging the look again', () => {
+  const store = createWearLogFixture(unlogged.wornOn)
+  const input = {
+    selection: createTodayWearSelection('original', 'clear', 'Morning', [
+      {
+        category: 'top',
+        kind: 'garment',
+        itemId: 'top-1',
+        art: { key: 'top', primary: '#112233', secondary: '#445566' },
+      },
+    ]),
+    timeZone: 'America/Chicago',
+    wornOn: unlogged.wornOn,
+  }
+  const first = store.log(input).data
+  const fromSnapshot = {
+    ...input,
+    selection: { kind: 'saved-look' as const, savedLookId: first.savedLookId! },
+    actionId: first.actionId!,
+  }
+  expect(store.status(fromSnapshot).data).toEqual(first)
+  expect(store.undo(fromSnapshot)).toEqual({
+    status: 200,
+    body: { data: { ...unlogged, savedLookId: null } },
+  })
+  const current = store.log(input).data
+  expect(store.undo({ ...input, actionId: first.actionId! })).toMatchObject({
+    status: 409,
+    body: { message: 'WEAR_LOG_STALE_ACTION' },
+  })
+  expect(store.status(input).data).toEqual(current)
+  expect(store.status(fromSnapshot).data.savedLookId).toBeNull()
+})
 
 it('keeps the same selection identity across recommendation changes and sends no image metadata', () => {
   const top = {
@@ -194,10 +229,10 @@ it('refreshes after a stale write and clears state after access is revoked', asy
   onTestFinished(control.start(() => false))
   await control.refresh()
   api.logWear.mockRejectedValueOnce(locked)
-  api.getWearLogStatus.mockResolvedValueOnce({ data: nextDay })
+  api.getWearLogStatus.mockResolvedValue({ data: nextDay })
   await expect(control.mutate('log', control.getSnapshot().status)).rejects.toBe(locked)
-  await control.refresh()
-  expect(control.getSnapshot().status?.data).toEqual(nextDay)
+  await vi.waitFor(() => expect(control.getSnapshot().status?.data).toEqual(nextDay))
+  expect(api.getWearLogStatus).toHaveBeenCalledTimes(2)
   api.getWearLogStatus.mockRejectedValueOnce(
     new ResponseError(new Response(null, { status: 403 }))
   )

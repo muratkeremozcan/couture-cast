@@ -971,7 +971,8 @@ it('[7.14-PIC-005] [7.31-REOPEN] retries the same wear and undoes only the selec
     http.post('/api/v1/wardrobe/wear-log/undo', async ({ request }) => {
       const input = wearLogUndoInputSchema.parse(await request.json())
       await undoGate.promise
-      return HttpResponse.json(store.undo(input))
+      const { body, status } = store.undo(input)
+      return HttpResponse.json(body, { status })
     })
   )
   publishMember('today-saver')

@@ -243,8 +243,8 @@ describe('7.12 saved look detail (D5)', () => {
     signInFixtureMember()
     const wornOn = '2026-11-20'
     const actionId = '00000000-0000-4000-8000-000000000731'
-    let logged = false
-    const status = vi.fn(() =>
+    let logged = true
+    const status = () =>
       HttpResponse.json({
         data: {
           wornOn,
@@ -253,7 +253,6 @@ describe('7.12 saved look detail (D5)', () => {
           actionId: logged ? actionId : null,
         },
       })
-    )
     api.get.mockResolvedValue(
       makeExactEditorLook({
         availabilityStatus: 'missing_garment',
@@ -261,21 +260,16 @@ describe('7.12 saved look detail (D5)', () => {
       })
     )
     useMswHandlers(http.post('/api/v1/wardrobe/wear-log/status', status))
-    const view = renderDetail()
+    renderDetail()
     const wear = await screen.findByTestId('saved-look-wear-action')
-    await waitFor(() => expect(status).toHaveBeenCalled())
+    await waitFor(() => expect(wear).toHaveAccessibleName('Worn today'))
+    expect(await screen.findByTestId('wear-log-undo')).toBeEnabled()
+
+    logged = false
+    fireEvent(window, new Event('pageshow'))
+    await waitFor(() => expect(wear).toHaveAccessibleName('Wear this'))
     expect(wear).toBeDisabled()
     expect(screen.queryByTestId('wear-log-undo')).toBeNull()
-    view.unmount()
-    logged = true
-
-    renderDetail()
-    await waitFor(() =>
-      expect(screen.getByTestId('saved-look-wear-action')).toHaveAccessibleName(
-        'Worn today'
-      )
-    )
-    expect(await screen.findByTestId('wear-log-undo')).toBeEnabled()
   })
 
   it('[7.31-REOPEN] keeps the Today snapshot Undo confirmation after the detail closes', async () => {

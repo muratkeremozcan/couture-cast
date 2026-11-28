@@ -180,6 +180,23 @@ export const GATE_READS: Record<ShellScreen, string[]> = {
   ],
 }
 
+function wearStatusAnswer(request: Request): Parameters<Route['fulfill']>[0] {
+  let body: unknown
+  try {
+    body = request.postDataJSON()
+  } catch {
+    return { status: 400, json: { message: 'Invalid wear status JSON' } }
+  }
+  const input = wearLogStatusInputSchema.safeParse(body)
+  if (!input.success) {
+    return {
+      status: 400,
+      json: { message: 'Invalid wear status payload', issues: input.error.issues },
+    }
+  }
+  return { json: unloggedWearFixture(input.data, '2026-11-20') }
+}
+
 /** One page of a member's list: the one item when populated, else none. */
 function listPage<T>(populated: boolean, item: T) {
   const data = populated ? [item] : []
@@ -822,12 +839,7 @@ export function createShellRouter(options: {
       const delay = delayFor(key)
       if (delay > 0) await new Promise((resolveDelay) => setTimeout(resolveDelay, delay))
       if (key === 'wear-log-status') {
-        await route.fulfill({
-          json: unloggedWearFixture(
-            wearLogStatusInputSchema.parse(request.postDataJSON()),
-            '2026-11-20'
-          ),
-        })
+        await route.fulfill(wearStatusAnswer(request))
       } else if (key === 'garments' && mode === 'closet-unavailable') await route.abort()
       else await route.fulfill(answerFor(key, request))
     } catch {

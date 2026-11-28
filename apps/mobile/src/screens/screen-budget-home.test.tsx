@@ -434,11 +434,12 @@ describe('Screen budget: native Today', () => {
               )
             : HttpResponse.json(result)
         }),
-        http.post('*/api/v1/wardrobe/wear-log/undo', async ({ request }) =>
-          HttpResponse.json(
-            store.undo(wearLogUndoInputSchema.parse(await request.json()))
+        http.post('*/api/v1/wardrobe/wear-log/undo', async ({ request }) => {
+          const { body, status } = store.undo(
+            wearLogUndoInputSchema.parse(await request.json())
           )
-        ),
+          return HttpResponse.json(body, { status })
+        }),
         http.get('*/api/v1/wardrobe/garments', () =>
           HttpResponse.json({
             data: (['top', 'bottom', 'shoes'] as const).map((category) =>

@@ -1,6 +1,7 @@
 // Learning path Step 88: Wear log.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-88-wear-log
 import {
+  wearLogSelectionKey,
   type WearLogStatusInput,
   type WearLogInput,
   type WearLogUndoInput,
@@ -31,20 +32,27 @@ export function createWearLogFixture(wornOn = wearLogFixtureDay()) {
   let sequence = 0
   const key = ({ selection }: WearLogStatusInput) =>
     selection.kind === 'saved-look'
-      ? (todaySnapshots.get(selection.savedLookId) ?? selection.savedLookId)
-      : JSON.stringify(
-          selection.composition.map(({ slotIndex, category, kind, itemId }) => [
-            slotIndex,
-            category,
-            kind,
-            itemId,
-          ])
-        )
-  const status = (input: WearLogStatusInput) => {
+      ? (todaySnapshots.get(selection.savedLookId) ?? wearLogSelectionKey(selection))
+      : wearLogSelectionKey(selection)
+  const findAction = (input: WearLogStatusInput) => {
     const action = actions.get(key(input))
+    if (
+      input.selection.kind === 'saved-look' &&
+      action?.savedLookId !== input.selection.savedLookId
+    )
+      return undefined
     return action
-      ? { data: { ...action, logged: true, wornOn } }
-      : unloggedWearFixture(input, wornOn)
+  }
+  const status = (input: WearLogStatusInput) => {
+    const action = findAction(input)
+    const unlogged = unloggedWearFixture(input, wornOn)
+    if (
+      input.selection.kind === 'saved-look' &&
+      todaySnapshots.has(input.selection.savedLookId)
+    ) {
+      unlogged.data.savedLookId = null
+    }
+    return action ? { data: { ...action, logged: true, wornOn } } : unlogged
   }
   return {
     logs,
@@ -67,8 +75,17 @@ export function createWearLogFixture(wornOn = wearLogFixtureDay()) {
     },
     undo(input: WearLogUndoInput) {
       undos.push(input)
+      if (input.wornOn !== wornOn) {
+        return { status: 409, body: { statusCode: 409, message: 'WEAR_LOG_STALE_DAY' } }
+      }
+      if (findAction(input)?.actionId !== input.actionId) {
+        return {
+          status: 409,
+          body: { statusCode: 409, message: 'WEAR_LOG_STALE_ACTION' },
+        }
+      }
       actions.delete(key(input))
-      return status(input)
+      return { status: 200, body: status(input) }
     },
   }
 }
