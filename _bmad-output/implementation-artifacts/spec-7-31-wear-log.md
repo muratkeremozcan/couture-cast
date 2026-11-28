@@ -116,6 +116,12 @@ The peer review included its retained-wear evidence once as P1-6.
 | P2-3    | Restrict Undo cleanup to garment rows contributed by its receipt.                                 |
 | P3-1    | Record Step 88, link the tests and mark the sprint story done.                                    |
 
+CodeRabbit reviewed the opening head once.
+The test repairs wait for persisted status, reject stale Undo receipts,
+preserve Today snapshot provenance, and surface invalid shell-fixture requests.
+CI caught the shared Save control blocking a newer Save during a pending Undo.
+Duplicate Undo remains guarded, and a newer Save can supersede it.
+
 ## Design notes
 
 - Routes are POST `/api/v1/wardrobe/wear-log/status`, PUT `/api/v1/wardrobe/wear-log` and

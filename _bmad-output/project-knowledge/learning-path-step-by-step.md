@@ -22984,3 +22984,5 @@ Tests that cover this step:
   checks Worn today in each locale.
 - The [shell snapshots](../../playwright/tests/app-shell-visual-snapshots.spec.ts) wait for
   the Today wear action before capturing the screen.
+- The [Android Maestro visual flow](../../maestro/shell-visual-snapshots.yaml) checks
+  the persistent Today View action after logging with a missing photo.

@@ -648,14 +648,11 @@ export function useSaveAction({
       ) {
         return Promise.resolve(false)
       }
-      if (
-        isSaveFeedbackBusy(stateRef.current) ||
-        probeAttemptRef.current !== null ||
-        undoRunIdRef.current !== null
-      ) {
+      if (isSaveFeedbackBusy(stateRef.current) || probeAttemptRef.current !== null) {
         return Promise.resolve(false)
       }
 
+      undoRunIdRef.current = null
       dismissActiveNotice()
       const startOwner = ownerKeyRef.current
       const startReset = resetKeyRef.current

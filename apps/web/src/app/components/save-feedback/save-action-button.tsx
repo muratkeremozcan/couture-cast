@@ -424,10 +424,11 @@ export function useSaveAction({
       ) {
         return Promise.resolve(false)
       }
-      if (isActionBusy()) {
+      if (isSaveFeedbackBusy(stateRef.current)) {
         return Promise.resolve(false)
       }
 
+      undoRunIdRef.current = null
       dismissActiveNotice()
 
       if (requiresNetwork && !readLiveOnline()) {
@@ -618,7 +619,6 @@ export function useSaveAction({
       controlId,
       dismissActiveNotice,
       emitAnnouncement,
-      isActionBusy,
       presentNotice,
       readLiveOnline,
       requiresNetwork,
