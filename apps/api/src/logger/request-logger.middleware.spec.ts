@@ -6,6 +6,8 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-80-ai-written-look-ideas
 // Learning path Step 81: Photo AI consent and processor approval.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-81-photo-ai-consent-and-processor-approval
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-90-trips
+import { TRIPS_PATH } from '@couture/api-client/contracts/http'
 import express from 'express'
 import request from 'supertest'
 import { Writable } from 'node:stream'
@@ -221,6 +223,75 @@ describe('request-logger middleware', () => {
         expect(log).not.toHaveProperty('error')
         expect(JSON.stringify(log)).not.toContain(grant)
         expect(JSON.stringify(log)).not.toContain('synthetic-photo-')
+      }
+    }
+  )
+
+  const tripId = 'synthetic-private-trip'
+  it.each([
+    { path: TRIPS_PATH, method: 'get', status: 200, logged: TRIPS_PATH },
+    {
+      path: `${TRIPS_PATH}/${tripId}`,
+      method: 'get',
+      status: 200,
+      logged: `${TRIPS_PATH}/:tripId`,
+    },
+    {
+      path: `${TRIPS_PATH}/${tripId}/days`,
+      method: 'put',
+      status: 200,
+      logged: `${TRIPS_PATH}/:tripId/days`,
+    },
+    {
+      path: `${TRIPS_PATH}/${tripId}/days`,
+      method: 'put',
+      status: 503,
+      logged: `${TRIPS_PATH}/:tripId/days`,
+    },
+  ] as const)(
+    '[7.33-PRIVATE] keeps private values out of $method $logged $status logs',
+    async ({ path, method, status, logged }) => {
+      const date = '2027-03-14'
+      const stream = new MemoryStream()
+      const app = express()
+      const env = { LOG_LEVEL: 'info' }
+      const logger = createBaseLogger({ destination: stream, env })
+      app.use(bindRequestContext)
+      app.use(createRequestLoggerMiddleware({ env, logger }))
+      app[method](logged, (req, res) => {
+        const authenticated = req as AuthenticatedRequest
+        authenticated.auth = {
+          role: 'guardian',
+          token: 'synthetic-trip-bearer',
+          userId: 'synthetic-trip-member',
+        }
+        updateRequestContext({ userId: authenticated.auth.userId })
+        res.status(status).json({ detail: 'synthetic-trip-response' })
+      })
+
+      const api = request(await serve(app))
+      const tripRequest = api[method](`${path}?probe=synthetic-trip-query`).set(
+        'x-request-id',
+        'synthetic-trip-request'
+      )
+      if (method === 'put') tripRequest.send({ date, savedLookId: 'synthetic-trip-look' })
+      await tripRequest.expect(status).expect('Cache-Control', 'private, no-store')
+
+      const logs = parseLogs(stream)
+      expect(logs).toHaveLength(2)
+      expect(logs[0]).toMatchObject({
+        message: 'request_received',
+        method: method.toUpperCase(),
+        feature: 'commerce',
+        path: logged,
+      })
+      expect(logs[1]).toMatchObject({ statusCode: status, path: logged })
+      for (const log of logs) {
+        expect(log).not.toHaveProperty('userId')
+        expect(log).not.toHaveProperty('error')
+        expect(JSON.stringify(log)).not.toContain(tripId)
+        expect(JSON.stringify(log)).not.toContain(date)
+        expect(JSON.stringify(log)).not.toContain('synthetic-trip-')
       }
     }
   )

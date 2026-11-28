@@ -6,6 +6,8 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-41-curated-reactions
 // Learning path Step 81: Photo AI consent and processor approval.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-81-photo-ai-consent-and-processor-approval
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-90-trips
+import { TRIPS_PATH } from '@couture/api-client/contracts/http'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiExceptionFilter } from './api-exception.filter.js'
 import { HttpException, HttpStatus, type ArgumentsHost } from '@nestjs/common'
@@ -192,6 +194,27 @@ describe('ApiExceptionFilter', () => {
       url: '/API/V1/PERSONALIZATION/LOOK-IDEAS/?city=synthetic-location',
       exception: new Error('Synthetic private provider detail'),
       envelope: { statusCode: 500, message: 'Internal Server Error' },
+    },
+    {
+      url: `${TRIPS_PATH}/synthetic-trip/days?destination=synthetic-city`,
+      exception: new Error('Synthetic private trip detail'),
+      envelope: {
+        statusCode: 500,
+        message: 'Internal Server Error',
+        error: 'Internal Server Error',
+      },
+    },
+    {
+      url: TRIPS_PATH,
+      exception: new HttpException(
+        'Synthetic private trip detail',
+        HttpStatus.INTERNAL_SERVER_ERROR
+      ),
+      envelope: {
+        statusCode: 500,
+        message: 'Internal Server Error',
+        error: 'Internal Server Error',
+      },
     },
     {
       url: '/api/v1/personalization/look-ideas',

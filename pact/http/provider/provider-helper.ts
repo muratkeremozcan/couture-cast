@@ -58,6 +58,9 @@ import { RitualGarmentPhotoService } from '../../../apps/api/src/modules/persona
 import { RitualService } from '../../../apps/api/src/modules/personalization/ritual.service'
 import { PlannerController } from '../../../apps/api/src/modules/personalization/planner.controller'
 import { PlannerService } from '../../../apps/api/src/modules/personalization/planner.service'
+import { TripsController } from '../../../apps/api/src/modules/personalization/trips.controller.js'
+import { TripsService } from '../../../apps/api/src/modules/personalization/trips.service.js'
+import { tripsDouble } from './doubles/trips'
 import { CommunityController } from '../../../apps/api/src/modules/community/community.controller'
 import { CommunityService } from '../../../apps/api/src/modules/community/community.service'
 import { CommunitySpotlightService } from '../../../apps/api/src/modules/community/community-spotlight.service'
@@ -339,6 +342,7 @@ export async function startLocalPactProvider({
       PremiumThemeController,
       PaletteAdvisorController,
       PlannerController,
+      TripsController,
       CommunityController,
       CommunityCommentsController,
       LocationPreferencesController,
@@ -430,6 +434,7 @@ export async function startLocalPactProvider({
       },
       { provide: WardrobeWearLogService, useValue: wearLogDouble },
       { provide: WardrobeClosetInsightsService, useValue: closetInsightsDouble },
+      { provide: TripsService, useValue: tripsDouble },
       {
         provide: WardrobeSilhouetteService,
         useValue: mockWardrobeSilhouetteService,

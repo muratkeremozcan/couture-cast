@@ -741,7 +741,7 @@ function LooksBody({ owner }: { owner: string | null }) {
                 <div data-testid="looks-first-content">
                   {/* The rail variant is ordinary page content; the Looks top bar carries the
                       title, so the rail's own heading row and X are hidden. */}
-                  <PlannerRail isOpen variant="rail" hideHeader />
+                  <PlannerRail isOpen variant="rail" hideHeader showTrips />
                 </div>
               )}
             </div>

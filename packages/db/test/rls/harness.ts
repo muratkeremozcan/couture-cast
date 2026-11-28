@@ -123,6 +123,8 @@ export const workerOnlyTables = [
   'WearLog',
   'WearLogAction',
   'WearLogSource',
+  'Trip',
+  'TripDaySelection',
 ] as const
 
 export const selfOnlyTables = [

@@ -1,10 +1,13 @@
 // Learning path Step 58: Production follow-ups after the project close.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#production-follow-ups-after-the-project-close
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-90-trips
 // Production follow-up (2026-11-19), review finding: the auto-instrumentations exported every
 // outgoing provider URL to Grafana, query included, and so the provider API key (`appid`, `key`),
 // the city search text (`q`) and the approximate device position (`lat`, `lon`). This drives real
 // requests through the instrumentations the SDK registers and reads every span attribute.
 import { createRequire } from 'node:module'
+import { SpanKind } from '@opentelemetry/api'
+import { TRIPS_PATH } from '@couture/api-client/contracts/http'
 import type * as NodeHttp from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { Instrumentation } from '@opentelemetry/instrumentation'
@@ -13,7 +16,7 @@ import {
   InMemorySpanExporter,
   SimpleSpanProcessor,
 } from '@opentelemetry/sdk-trace-base'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createNodeAutoInstrumentations } from './instrumentation'
 
 const QUERY_TEXT = /\?|appid|key=|lat=|lon=|q=|secret-key|41\.88|87\.63|Chicago/
@@ -63,6 +66,13 @@ afterAll(async () => {
 })
 
 describe('span URL redaction', () => {
+  beforeEach(() => exporter.reset())
+
+  it('[7.33-PRIVATE] excludes the Nest instrumentation from the configured SDK', () => {
+    const names = instrumentations.map(({ instrumentationName }) => instrumentationName)
+    expect(names).not.toContain('@opentelemetry/instrumentation-nestjs-core')
+  })
+
   it('OTEL-URL-01 exports provider calls and incoming searches without their query', async () => {
     const reverse = await fetch(
       `${origin}/geo/1.0/reverse?lat=41.88&lon=-87.63&limit=5&appid=secret-key`
@@ -103,5 +113,36 @@ describe('span URL redaction', () => {
     )
     expect(undici?.attributes['url.full']).toBe(`${origin}/geo/1.0/reverse`)
     expect(undici?.attributes['url.query']).toBe('')
+  })
+
+  it('[7.33-PRIVATE] exports Trips spans without the trip ID, date, or query values', async () => {
+    const tripId = 'synthetic-private-trip'
+    const date = '2027-03-14'
+    const savedLookId = 'synthetic-private-look'
+    const response = await fetch(
+      `${origin}${TRIPS_PATH}/${tripId}/days?probe=synthetic-private-query`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date, savedLookId }),
+      }
+    )
+    expect(response.status).toBe(200)
+    await response.text()
+    await provider.forceFlush()
+
+    const spans = exporter.getFinishedSpans()
+    expect(spans.map((span) => span.kind)).toEqual(
+      expect.arrayContaining([SpanKind.CLIENT, SpanKind.SERVER])
+    )
+    for (const span of spans) {
+      const values = JSON.stringify({
+        name: span.name,
+        attributes: span.attributes,
+        events: span.events,
+      })
+      expect(values).not.toContain('synthetic-private-')
+      expect(values).not.toContain(date)
+    }
   })
 })

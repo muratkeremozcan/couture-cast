@@ -406,3 +406,18 @@ export {
   type UpdateCommunityChallengeInput,
   type CommunityChallengeResponse,
 } from '@couture/api-client/contracts/http'
+
+export {
+  TRIPS_PATH,
+  TRIP_PAGE_SIZE,
+  chooseTripLookInputSchema,
+  createTripInputSchema,
+  tripDateTimestamp,
+  tripListQuerySchema,
+  tripParamsSchema,
+  type CreateTripInput,
+  type TripForecast,
+  type TripListResponse,
+  type TripResponse,
+  type TripSummary,
+} from '@couture/api-client/contracts/http'

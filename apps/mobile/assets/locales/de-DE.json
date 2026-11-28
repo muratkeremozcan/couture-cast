@@ -1385,5 +1385,28 @@
       "upgrade": "Upgrade"
     },
     "loadMore": "Mehr anzeigen"
+  },
+  "trips": {
+    "title": "Reisen",
+    "new": "Neue Reise",
+    "destination": "Reiseziel",
+    "startDate": "Startdatum",
+    "endDate": "Enddatum",
+    "create": "Reise erstellen",
+    "back": "Zurück zu Reisen",
+    "cancel": "Abbrechen",
+    "chooseLook": "Look auswählen",
+    "changeLook": "Look ändern",
+    "forecastUnavailable": "Vorhersage nicht verfügbar",
+    "lookSaved": "Look gespeichert",
+    "addDestination": "Reiseziel hinzufügen",
+    "dateFormat": "JJJJ-MM-TT",
+    "dateError": "Gib einen Zeitraum von 1 bis 14 Tagen ein.",
+    "noLooks": "Speichere einen Look unter Looks, um ihn hier auszuwählen.",
+    "moreTrips": "Weitere Reisen",
+    "moreLooks": "Weitere Looks",
+    "error": "Reisen konnten nicht aktualisiert werden. Versuche es erneut.",
+    "retry": "Erneut versuchen",
+    "loading": "Einen Moment…"
   }
 }

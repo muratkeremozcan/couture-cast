@@ -37,6 +37,7 @@ import { registerPremiumThemeContracts } from './premium-theme'
 import { registerPremiumAccessContracts } from './premium-access'
 import { registerPaletteAdvisorContracts } from './palette-advisor'
 import { registerPlannerContracts } from './planner'
+import { registerTripContracts } from './trips'
 import { registerCommunitySyncContracts } from './community-sync'
 import { registerCommunityContracts } from './community'
 
@@ -102,6 +103,7 @@ export function createHttpOpenApiRegistry() {
   registerPremiumAccessContracts(registry, commonSchemas)
   registerPaletteAdvisorContracts(registry, commonSchemas)
   registerPlannerContracts(registry, commonSchemas)
+  registerTripContracts(registry, commonSchemas)
   registerCommunityContracts(registry, commonSchemas)
   registerCommunitySyncContracts(registry, commonSchemas)
   registerModerationQueueContracts(registry)

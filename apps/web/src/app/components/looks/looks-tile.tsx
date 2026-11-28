@@ -109,7 +109,9 @@ export function useLooksTileStateText(): (state: LooksTileState) => string {
 }
 
 /** A saved look's name: its title, else the sample look's name, else its look id. */
-export function useSavedLookName(): (look: SavedLookContract) => string {
+export function useSavedLookName(): (
+  look: Pick<SavedLookContract, 'title' | 'lookId'>
+) => string {
   const { i18n } = useTranslation('translation', { i18n: getI18n(), useSuspense: false })
   const samples = getGuestPreviewStrings(i18n.language)
   return (look) =>
@@ -164,7 +166,7 @@ const COLLAGE_LAYOUT: Record<number, string> = {
   4: 'grid-cols-2 grid-rows-2',
 }
 
-function Collage({ cells }: { cells: readonly LooksTileCell[] }) {
+export function LooksCollage({ cells }: { cells: readonly LooksTileCell[] }) {
   const shown = cells.slice(0, 4)
   return (
     <div
@@ -226,7 +228,7 @@ export function LooksLinkTile({
       className={TILE_CLASS}
       onClick={onNavigate}
     >
-      <Collage cells={cells} />
+      <LooksCollage cells={cells} />
       <TileText name={name} line={line} />
     </Link>
   )
@@ -273,7 +275,7 @@ export function IdeaTile({ idea }: { idea: LooksIdea }) {
     .map((garment) => ({ key: garment.id, kind: 'art', garment }))
   return (
     <div data-testid={`looks-idea-card-${idea.look.id}`} className="p-1">
-      <Collage cells={cells} />
+      <LooksCollage cells={cells} />
       <TileText name={text.name} line={text.description} />
     </div>
   )

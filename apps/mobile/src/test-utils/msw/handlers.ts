@@ -2,6 +2,7 @@ import { http, HttpResponse } from 'msw'
 import { unloggedWearFixture } from '@couture/api-client/testing/wear-log-fixtures'
 import type { z } from 'zod'
 import {
+  TRIPS_PATH,
   closetInsightsResponseSchema,
   allocateCommunityPostResponseSchema,
   communityFeedResponseSchema,
@@ -12,6 +13,7 @@ import {
   publishCommunityPostResponseSchema,
   reportCommunityPostResponseSchema,
   styleProfileResponseSchema,
+  tripListResponseSchema,
   photoAiConsentResponseSchema,
   wearLogStatusInputSchema,
   withdrawCommunityPostResponseSchema,
@@ -370,6 +372,9 @@ const localizedOutfits: Record<string, typeof mockRitualResponse.data.outfits> =
 }
 
 export const handlers = [
+  http.get(`*${TRIPS_PATH}`, () =>
+    HttpResponse.json(tripListResponseSchema.parse({ data: [] }))
+  ),
   http.get('*/api/v1/privacy/photo-ai-consent', () =>
     HttpResponse.json(
       photoAiConsentResponseSchema.parse({

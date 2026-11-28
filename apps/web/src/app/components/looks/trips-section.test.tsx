@@ -1,0 +1,357 @@
+// Learning path Step 90: Trips.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-90-trips
+import {
+  TRIPS_PATH,
+  savedLookListResponseSchema,
+  type SavedLocation,
+  type SavedLookContract,
+  type TripDetail,
+} from '@couture/api-client/contracts/http'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { WEB_ACCESS_TOKEN_STORAGE_KEY } from '../../../lib/wardrobe'
+import type * as WebSession from '../../../lib/web-session'
+import {
+  FIXTURE_ACCESS_TOKEN,
+  signInFixtureMember,
+} from '../../../test-utils/member-session'
+import { useMswHandlers } from '../../../test-utils/msw/runtime'
+import { TripsSection } from './trips-section'
+
+const verified = vi.hoisted(() => ({
+  owner: null as string | null,
+  bearer: null as string | null,
+}))
+
+vi.mock('../../../lib/web-session', async (importOriginal) => ({
+  ...(await importOriginal<typeof WebSession>()),
+  webSessionIdentity: () => verified.owner,
+  webSessionVerifiedBearer: () => verified.bearer,
+}))
+
+const location: SavedLocation = {
+  id: 'saved-city',
+  label: 'Madison',
+  locationKey: 'madison',
+  latitude: 43.07,
+  longitude: -89.4,
+  timezone: 'America/Chicago',
+  city: 'Madison',
+  region: 'Wisconsin',
+  country: 'US',
+  isPrimary: true,
+  sortOrder: 0,
+  createdAt: '2026-11-20T12:00:00Z',
+  updatedAt: '2026-11-20T12:00:00Z',
+}
+const date = '2027-03-14'
+const summary = {
+  id: 'madison-weekend',
+  destination: { label: location.label, timeZone: location.timezone },
+  startDate: date,
+  endDate: date,
+}
+const detail: TripDetail = {
+  ...summary,
+  days: [{ date, forecast: null, savedLookId: null }],
+}
+const rainySummary = { ...summary, endDate: '2027-03-15' }
+const rainyTrip: TripDetail = {
+  ...rainySummary,
+  days: [
+    { date, forecast: { condition: 'rain', lowC: 7, highC: 14 }, savedLookId: null },
+    { date: '2027-03-15', forecast: null, savedLookId: null },
+  ],
+}
+const saved: SavedLookContract = {
+  id: 'rain-layers',
+  ownerUserId: 'web-member',
+  source: 'home_sample',
+  lookId: 'office-oxford',
+  title: 'Rain layers',
+  weather: 'mild-dry',
+  anchorGarmentId: null,
+  anchorSnapshot: null,
+  composition: [
+    {
+      slotIndex: 0,
+      category: 'top',
+      kind: 'catalog',
+      itemId: 'oxford-shirt',
+      label: 'Oxford shirt',
+      missing: false,
+      imageAccess: null,
+    },
+  ],
+  swaps: {},
+  collection: null,
+  comfort: null,
+  availabilityStatus: 'ready',
+  missingGarmentIds: [],
+  needsReviewReasons: [],
+  revision: 0,
+  createdAt: location.createdAt,
+  updatedAt: location.updatedAt,
+}
+
+beforeEach(() => {
+  signInFixtureMember()
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+})
+
+afterEach(() => {
+  verified.owner = null
+  verified.bearer = null
+  window.sessionStorage.removeItem(WEB_ACCESS_TOKEN_STORAGE_KEY)
+})
+
+it('[7.33-WEB] validates the inclusive span in the form and creates a one-day trip', async () => {
+  const create = vi.fn()
+  useMswHandlers(
+    http.get(`*${TRIPS_PATH}`, () => HttpResponse.json({ data: [] })),
+    http.get('*/api/v1/locations', () => HttpResponse.json({ data: [location] })),
+    http.post(`*${TRIPS_PATH}`, async ({ request }) => {
+      create(await request.json())
+      expect(request.headers.get('authorization')).toBe(`Bearer ${FIXTURE_ACCESS_TOKEN}`)
+      return HttpResponse.json({ data: detail }, { status: 201 })
+    })
+  )
+  const user = userEvent.setup()
+  render(<TripsSection />)
+  await user.click(await screen.findByTestId('trips-new'))
+  expect(await screen.findByLabelText('Destination')).toHaveValue(location.id)
+  fireEvent.change(screen.getByLabelText('Start date'), { target: { value: date } })
+  fireEvent.change(screen.getByLabelText('End date'), { target: { value: '2027-03-28' } })
+  await user.click(screen.getByTestId('trip-create'))
+  expect(await screen.findByRole('alert')).toHaveTextContent(/14/)
+  expect(create).not.toHaveBeenCalled()
+
+  fireEvent.change(screen.getByLabelText('End date'), { target: { value: date } })
+  await user.click(screen.getByTestId('trip-create'))
+  const day = within(await screen.findByTestId(`trip-date-${date}`))
+  expect(day.getByText('Forecast unavailable')).toBeVisible()
+  expect(create).toHaveBeenCalledExactlyOnceWith({
+    locationId: location.id,
+    startDate: date,
+    endDate: date,
+  })
+})
+
+it('[7.33-PRIVATE] clears prior details while focus rechecks a member whose access has been revoked', async () => {
+  let reads = 0
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  useMswHandlers(
+    http.get(`*${TRIPS_PATH}`, async () => {
+      if (++reads === 1) return HttpResponse.json({ data: [summary] })
+      await pending
+      return HttpResponse.json(
+        { message: 'Premium subscription required.' },
+        { status: 403 }
+      )
+    }),
+    http.get(`*${TRIPS_PATH}/${summary.id}`, () => HttpResponse.json({ data: detail }))
+  )
+  const user = userEvent.setup()
+  render(<TripsSection />)
+  await user.click(await screen.findByRole('button', { name: location.label }))
+  expect(await screen.findByTestId(`trip-date-${date}`)).toBeVisible()
+  try {
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(screen.queryByTestId('trips-section')).toBeNull()
+    await waitFor(() => expect(reads).toBe(2))
+  } finally {
+    release()
+  }
+  await act(() => pending)
+  expect(screen.queryByText(location.label)).toBeNull()
+  expect(screen.queryByTestId('trips-new')).toBeNull()
+})
+
+it('[7.33-WEB] retries a failed draft city read and links to location setup when the list is empty', async () => {
+  let locationReads = 0
+  useMswHandlers(
+    http.get('*/api/v1/locations', () => {
+      locationReads += 1
+      return locationReads === 1
+        ? HttpResponse.json({}, { status: 502 })
+        : HttpResponse.json({ data: [] })
+    })
+  )
+  const user = userEvent.setup()
+  render(<TripsSection />)
+  await user.click(await screen.findByTestId('trips-new'))
+  await user.click(await screen.findByRole('button', { name: 'Try again' }))
+  const link = await screen.findByRole('link', { name: 'Add a destination' })
+  const address = new URL(link.getAttribute('href') ?? '', window.location.origin)
+  expect(address.pathname).toBe('/settings/places')
+  expect(address.searchParams.get('addLocation')).toBe('1')
+  expect(address.searchParams.get('returnTo')).toBe('/looks?segment=plan')
+  expect(locationReads).toBe(2)
+  await user.click(screen.getByRole('button', { name: 'Back to trips' }))
+  expect(await screen.findByTestId('trips-new')).toBeVisible()
+})
+
+it('[7.33-WEB] reads and extends the picker, changes one day, and returns to the trip list', async () => {
+  const second = { ...saved, id: 'night-look', title: 'Night layers' }
+  useMswHandlers(
+    http.get(`*${TRIPS_PATH}`, () => HttpResponse.json({ data: [rainySummary] })),
+    http.get(`*${TRIPS_PATH}/${summary.id}`, () =>
+      HttpResponse.json({ data: rainyTrip })
+    ),
+    http.get('*/api/v1/wardrobe/saved-looks', ({ request }) => {
+      const offset = Number(new URL(request.url).searchParams.get('offset'))
+      return HttpResponse.json(
+        savedLookListResponseSchema.parse({
+          data: [offset === 0 ? saved : second],
+          offset,
+          total: 2,
+          limit: 24,
+        })
+      )
+    }),
+    http.put(`*${TRIPS_PATH}/${summary.id}/days`, async ({ request }) => {
+      expect(await request.json()).toEqual({ date, savedLookId: second.id })
+      return HttpResponse.json({
+        data: {
+          ...rainyTrip,
+          days: rainyTrip.days.map((itineraryDay) =>
+            itineraryDay.date === date
+              ? {
+                  ...itineraryDay,
+                  savedLookId: second.id,
+                  savedLook: { title: second.title, lookId: second.lookId },
+                }
+              : itineraryDay
+          ),
+        },
+      })
+    })
+  )
+  const user = userEvent.setup()
+  render(<TripsSection />)
+  await user.click(await screen.findByRole('button', { name: location.label }))
+  const day = within(await screen.findByTestId(`trip-date-${date}`))
+  expect(day.getByText(/rain/i)).toBeVisible()
+  const choose = day.getByTestId(`trip-choose-look-${date}`)
+  await user.click(choose)
+  expect(await day.findByTestId(`trip-look-${saved.id}`)).toBeVisible()
+  await user.click(day.getByRole('button', { name: 'More looks' }))
+  const secondOption = await day.findByTestId(`trip-look-${second.id}`)
+  await user.click(secondOption)
+  expect(await day.findByText(second.title)).toBeVisible()
+  await user.click(day.getByRole('button', { name: 'Change look' }))
+  expect(await day.findByTestId(`trip-look-${saved.id}`)).toBeVisible()
+  await user.click(day.getByRole('button', { name: 'Cancel' }))
+  expect(day.queryByTestId(`trip-look-${saved.id}`)).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Back to trips' }))
+  expect(await screen.findByRole('button', { name: location.label })).toBeVisible()
+})
+
+it('[7.33-PRIVATE] clears an open web trip when the saved-look request is refused', async () => {
+  useMswHandlers(
+    http.get(`*${TRIPS_PATH}`, () => HttpResponse.json({ data: [summary] })),
+    http.get(`*${TRIPS_PATH}/${summary.id}`, () => HttpResponse.json({ data: detail })),
+    http.get('*/api/v1/wardrobe/saved-looks', () =>
+      HttpResponse.json(
+        { message: 'Guardian consent required before continuing' },
+        { status: 403 }
+      )
+    )
+  )
+  const user = userEvent.setup()
+  render(<TripsSection />)
+  await user.click(await screen.findByRole('button', { name: location.label }))
+  await user.click(await screen.findByTestId(`trip-choose-look-${date}`))
+  await waitFor(() => expect(screen.queryByTestId('trips-section')).toBeNull())
+})
+
+it('[7.33-PRIVATE] sends only the verified bearer for a verified principal', async () => {
+  verified.owner = 'verified-owner'
+  verified.bearer = 'verified-bearer'
+  const reads = vi.fn()
+  useMswHandlers(
+    http.get(`*${TRIPS_PATH}`, ({ request }) => {
+      reads(request.headers.get('authorization'))
+      return HttpResponse.json({ data: [summary] })
+    })
+  )
+  render(<TripsSection />)
+  expect(await screen.findByRole('button', { name: location.label })).toBeVisible()
+  expect(reads).toHaveBeenCalledExactlyOnceWith('Bearer verified-bearer')
+  act(() => {
+    verified.bearer = null
+    window.dispatchEvent(new StorageEvent('storage'))
+  })
+  expect(screen.queryByRole('button', { name: location.label })).toBeNull()
+})
+
+it('suppresses hidden and signed-out reads, then offers retry on a transient failure', async () => {
+  let visibility: DocumentVisibilityState = 'hidden'
+  vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility)
+  const reads = vi.fn().mockReturnValueOnce(502).mockReturnValue(200)
+  useMswHandlers(
+    http.get(`*${TRIPS_PATH}`, () => {
+      const status = reads() as number
+      return HttpResponse.json({ data: [] }, { status })
+    })
+  )
+  const user = userEvent.setup()
+  const first = render(<TripsSection />)
+  expect(screen.queryByTestId('trips-section')).toBeNull()
+  expect(reads).not.toHaveBeenCalled()
+  act(() => {
+    visibility = 'visible'
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await user.click(await screen.findByRole('button', { name: 'Try again' }))
+  expect(await screen.findByTestId('trips-new')).toBeVisible()
+  expect(reads).toHaveBeenCalledTimes(2)
+  first.unmount()
+  window.sessionStorage.removeItem(WEB_ACCESS_TOKEN_STORAGE_KEY)
+  render(<TripsSection />)
+  expect(screen.queryByTestId('trips-section')).toBeNull()
+  expect(reads).toHaveBeenCalledTimes(2)
+})
+
+it('[7.33-PRIVATE] hides a draft during focus reauthorization and restores it after approval', async () => {
+  const nextDate = '2027-03-15'
+  let checks = 0
+  let release!: () => void
+  const recheck = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  useMswHandlers(
+    http.get(`*${TRIPS_PATH}`, async () => {
+      checks += 1
+      if (checks === 3) await recheck
+      return HttpResponse.json({ data: [] })
+    }),
+    http.get('*/api/v1/locations', () => HttpResponse.json({ data: [location] }))
+  )
+  const user = userEvent.setup()
+  render(<TripsSection />)
+  await user.click(await screen.findByTestId('trips-new'))
+  const start = await screen.findByLabelText('Start date')
+  fireEvent.change(start, { target: { value: date } })
+  fireEvent.change(screen.getByLabelText('End date'), { target: { value: nextDate } })
+  try {
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    await waitFor(() => expect(checks).toBe(3))
+    expect(screen.queryByLabelText('Start date')).toBeNull()
+    expect(screen.queryByText(location.label)).toBeNull()
+  } finally {
+    release()
+  }
+  expect(await screen.findByLabelText('Start date')).toHaveValue(date)
+  expect(screen.getByLabelText('End date')).toHaveValue(nextDate)
+  expect(screen.getByLabelText('Destination')).toHaveValue(location.id)
+})

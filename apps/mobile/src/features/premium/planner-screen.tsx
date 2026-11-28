@@ -56,6 +56,7 @@ import { useAppTheme } from '@/src/theme/theme-context'
 import { useTokens } from '@/src/theme/tokens'
 import { SampleGarmentArt } from '@/src/features/preview/guest-preview-parts'
 import { formatTemperature } from '@/src/lib/formatters'
+import { TripsSection } from '@/src/features/looks/trips-section'
 import {
   formatPlannerDayLabel,
   getPlannerFromMobile,
@@ -384,12 +385,12 @@ export function PlannerScreen() {
 }
 
 /** Story CC-7.12 D10: the planner's states without a scroll view, for the Looks Plan segment. */
-export function PlannerBody() {
+export function PlannerBody({ showTrips = false }: { showTrips?: boolean }) {
   const epoch = useSyncExternalStore(subscribeMobileApplicationUser, mobileIdentityEpoch)
-  return <MemberPlannerBody key={epoch} />
+  return <MemberPlannerBody key={epoch} showTrips={showTrips} />
 }
 
-function MemberPlannerBody() {
+function MemberPlannerBody({ showTrips }: { showTrips: boolean }) {
   const { t, i18n } = useTranslation()
   const { palette } = useAppTheme()
   const tone = useTone()
@@ -620,6 +621,9 @@ function MemberPlannerBody() {
             )
           )
         : null}
+      {showTrips && (screenState === 'ready' || screenState === 'missing_city') && (
+        <TripsSection />
+      )}
     </>
   )
 }

@@ -104,7 +104,9 @@ export function useLooksTileStateText(): (state: LooksTileState) => string {
 }
 
 /** A saved look's name: its title, else the sample look's name, else its look id. */
-export function useSavedLookName(): (look: SavedLookContract) => string {
+export function useSavedLookName(): (
+  look: Pick<SavedLookContract, 'title' | 'lookId'>
+) => string {
   const { i18n } = useTranslation()
   const samples = getGuestPreviewStrings(i18n.language)
   return (look) =>
@@ -164,7 +166,7 @@ function Cell({ cell }: { cell: LooksTileCell | null }) {
  * side, three put the first beside a stacked pair, four make a 2 x 2 grid. No empty cells.
  * Decorative: the tile's label names the look.
  */
-function Collage({ cells }: { cells: readonly LooksTileCell[] }) {
+export function LooksCollage({ cells }: { cells: readonly LooksTileCell[] }) {
   const { colors, radius } = useTokens()
   const shown = cells.slice(0, 4)
   const cell = (index: number) => (
@@ -272,7 +274,7 @@ function LooksLinkTile({
         },
       ]}
     >
-      <Collage cells={cells} />
+      <LooksCollage cells={cells} />
       <TileText name={name} line={line} />
     </Pressable>
   )
@@ -329,7 +331,7 @@ export function IdeaTile({ idea }: { idea: LooksIdea }) {
       testID={`looks-idea-card-${idea.look.id}`}
       style={[styles.tile, { padding: space[1] }]}
     >
-      <Collage cells={cells} />
+      <LooksCollage cells={cells} />
       <TileText name={text.name} line={text.description} />
     </View>
   )

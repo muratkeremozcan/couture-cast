@@ -27,6 +27,7 @@
 import Link from 'next/link'
 import { getGuestPreviewStrings } from '@couture/utils'
 import { SET_CITY_FROM_PLANNER } from '../../lib/ritual'
+import { TripsSection } from './looks/trips-section'
 import React, {
   useCallback,
   useEffect,
@@ -62,6 +63,7 @@ import { acquireScrollLock } from './modal-stack'
 import { FreePlanPreview } from './looks/free-plan-preview'
 
 export interface PlannerRailProps {
+  showTrips?: boolean
   isOpen: boolean
   /** The rail's own X and the overlay's Escape; the Plan route hides both (`hideHeader`). */
   onClose?: () => void
@@ -416,6 +418,7 @@ export function PlannerRail({
   variant,
   invokingElementRef,
   hideHeader = false,
+  showTrips = false,
 }: PlannerRailProps) {
   const { t } = useTranslation()
   /** True while the member's week is still being checked, for the landmark's `aria-busy`. */
@@ -540,7 +543,13 @@ export function PlannerRail({
         and messages in the same render. The chrome above (focus trap, scroll lock) stays put.
       */}
       <MemberScope>
-        {(session) => <PlannerWeek session={session} onCheckingChange={setIsChecking} />}
+        {(session) => (
+          <PlannerWeek
+            session={session}
+            onCheckingChange={setIsChecking}
+            showTrips={showTrips}
+          />
+        )}
       </MemberScope>
     </aside>
   )
@@ -553,8 +562,10 @@ export function PlannerRail({
 function PlannerWeek({
   session,
   onCheckingChange,
+  showTrips,
 }: {
   session: MemberSession
+  showTrips: boolean
   onCheckingChange: (checking: boolean) => void
 }) {
   const { t, i18n } = useTranslation()
@@ -929,6 +940,10 @@ function PlannerWeek({
         </ol>
       )}
 
+      {showTrips &&
+        (entitlementState === 'entitled' || entitlementState === 'missing_city') && (
+          <TripsSection />
+        )}
       {announcement && (
         <div role="status" aria-live="polite" className="sr-only">
           {announcement}

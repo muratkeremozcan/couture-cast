@@ -23,6 +23,8 @@ import { GatewayLookIdeaProvider, LOOK_IDEA_PROVIDER } from './look-ideas.provid
 import { LookIdeasService } from './look-ideas.service.js'
 import { PlannerController } from './planner.controller.js'
 import { PlannerService } from './planner.service.js'
+import { TripsController } from './trips.controller.js'
+import { TripsService } from './trips.service.js'
 import Redis from 'ioredis'
 import { getRedisConfig, redisOptionsFromConfig } from '../../config/redis.js'
 
@@ -45,6 +47,7 @@ import { getRedisConfig, redisOptionsFromConfig } from '../../config/redis.js'
     RitualController,
     ComfortController,
     PlannerController,
+    TripsController,
     StyleProfileController,
     LookIdeasController,
   ],
@@ -53,6 +56,7 @@ import { getRedisConfig, redisOptionsFromConfig } from '../../config/redis.js'
     RitualGarmentPhotoService,
     ComfortService,
     PlannerService,
+    TripsService,
     LookIdeasService,
     { provide: LOOK_IDEA_BUDGET, useClass: DatabaseLookIdeaBudget },
     { provide: LOOK_IDEA_PROVIDER, useClass: GatewayLookIdeaProvider },

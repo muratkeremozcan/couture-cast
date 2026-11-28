@@ -1,6 +1,7 @@
 # Couture Cast Learning Path (step by step)
 
 Updated: 2026-11-28.
+Added Step 90 for CC-7.33, Trips.
 Added Step 89 for CC-7.32, Closet insights.
 Added Step 88 for CC-7.31, Wear log.
 Added Step 87 for CC-7.30, Style this piece with my own garments.
@@ -175,10 +176,10 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: Step 89, Story CC-7.32, Closet insights.
-  Its plan is `_bmad-output/implementation-artifacts/spec-7-32-closet-insights.md`.
+- Latest step: Step 90, Story CC-7.33, Trips.
+  Its plan is `_bmad-output/implementation-artifacts/spec-7-33-trips.md`.
   Epic 7 remains `in-progress` in `sprint-status.yaml`.
-- Previous completed step: Step 88, Story CC-7.31, merged on `main` as `efe7dea5` (PR #315).
+- Previous completed step: Step 89, Story CC-7.32, Closet insights, merged on `main` as `684d4c02` (PR #316).
 - Previous completed step: Step 58, production status and nightly health, the project close on 2026-11-19, merged on `main` (including its production follow-ups: image uploads straight to storage, hosted wardrobe workers and manual tagging, community lookbook fix, advisor erase and planner week races, and production profile/location checks).
   It has no story; its `Evidence boundaries` section names what only GitHub's runners can prove.
   Delivery for Epic 6 stays `in-progress` while `6-15b-expo-sdk-55-58-upgrade` stays `backlog`.
@@ -351,6 +352,7 @@ Read it before changing or adding a numbered step.
 |   87 | Style one garment with your closet and reopen the pieces you saved.          |
 |   88 | Record the pieces you wore today and undo a look you logged.                 |
 |   89 | See what you wore in the last 30 days and find pieces to wear again.         |
+|   90 | Plan a saved look per day of a private trip.                                 |
 
 ## Special feature: AI garment tagging
 
@@ -23067,3 +23069,74 @@ Open it to find the pieces they wear most and the pieces they could use again.
   summary at phone width.
 - The [request context test](../../apps/api/src/logger/request-context.spec.ts)
   checks that the private route excludes the member identity from request logs.
+
+## Step 90: Trips
+
+**User/business impact**
+
+Members can plan a saved look for each day of a trip. Trips live below the week in Looks > Plan.
+The member can create a trip on the web and reopen it on a phone.
+
+**Key takeaways**
+
+1. Apply the Planner entitlement and feature flag before offering a trip draft. Check
+   required guardian consent inside the same database transaction as trip access.
+2. Keep all 1 to 14 dates as destination-local calendar values. Using PostgreSQL `DATE`
+   and calendar-day arithmetic preserves dates across devices and daylight saving changes.
+3. Show a forecast only when the destination's cached weather contains that exact date.
+   Keep the saved look and date visible when a forecast is unavailable.
+4. Use one row per trip and date for selections. Owner-qualified foreign keys restrict the
+   trip and saved look to the same member, and an atomic update replaces a previous choice.
+
+**Hard-won lessons from the implementation and code review of this story**
+
+1. Send the selection date in the request body. Strip trip IDs from request log paths and
+   trace URL attributes. The destination and calendar never enter the browser address.
+2. Recheck Trips after foregrounding and clear its data while the check is pending.
+   Cancel outstanding reads and writes when the member changes.
+3. Page the trip list in groups of 25 so the growing list stays usable.
+4. Keep a snapshot of the saved city's label and zone in the trip so removing a city from
+   weather settings preserves the itinerary.
+
+**Story reference**
+
+- [Story spec](../implementation-artifacts/spec-7-33-trips.md)
+- [Acceptance plan](../test-artifacts/test-design-7-33-trips.md)
+- [Step 69](#step-69-looks-tab-for-saved-looks-ideas-and-plans) covers the Looks segments.
+- [Step 79](#step-79-lookbook-with-shuffle-and-pinned-pieces) covers generating and saving looks.
+
+**Sequence to follow**
+
+1. Save a look, open Looks > Plan with Planner access, and scroll past the week to Trips.
+2. Create a trip with a saved city and two dates. On a date with no weather data, check
+   for **Forecast unavailable**.
+3. Choose a saved look for one date and then replace it. Reopen the trip and check that
+   only the date you chose has a look. Open Trips on another device under the same account.
+4. Switch to another account and open Looks > Plan. The prior destination and selections
+   should be absent.
+
+**Task owner map**
+
+- The [Trips service](../../apps/api/src/modules/personalization/trips.service.ts) owns
+  calendar expansion, authorization, persistence and cached forecasts.
+- The [migration](../../packages/db/prisma/migrations/20261128150000_add_trips/migration.sql)
+  defines private tables, the date range and same-owner references.
+- The [shared planner state](../../packages/api-client/src/trips-client.ts) fences account changes
+  and drives the [web](../../apps/web/src/app/components/looks/trips-section.tsx) and
+  [native](../../apps/mobile/src/features/looks/trips-section.tsx) sections.
+
+**Tests that cover this step**
+
+- The [HTTP integration](../../apps/api/integration/trips-http.integration.spec.ts) covers
+  persistence, entitlement, consent, account isolation, calendar limits and forecast gaps.
+- The [browser journey](../../playwright/tests/trips.spec.ts) covers the Plan entry, draft,
+  saving and reopening. The [web component](../../apps/web/src/app/components/looks/trips-section.test.tsx)
+  and [native screen](../../apps/mobile/src/screens/looks-screen.test.tsx) cover account state.
+- The [native Trips section](../../apps/mobile/src/features/looks/trips-section.test.tsx) covers
+  creating a trip, access changes, draft recovery and saved-look selection.
+- The [shared client tests](../../packages/api-client/testing/trips-client.spec.ts) and
+  [Pact interactions](../../pact/http/consumer/interactions/trips.ts) cover transport contracts,
+  cancellation and the accepted response shapes.
+- The [Pino logger tests](../../apps/api/src/logger/request-logger.middleware.spec.ts) and
+  [OpenTelemetry span tests](../../apps/api/src/instrumentation-url-redaction.spec.ts) keep
+  trip path parameters and query values out of logs and spans.

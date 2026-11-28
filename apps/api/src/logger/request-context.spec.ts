@@ -1,7 +1,8 @@
 // Learning path Step 11: API observability with structured logging.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-11-api-observability-with-structured-logging
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-89-closet-insights
-import { CLOSET_INSIGHTS_PATH } from '@couture/api-client/contracts/http'
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-90-trips
+import { CLOSET_INSIGHTS_PATH, TRIPS_PATH } from '@couture/api-client/contracts/http'
 import { describe, expect, it } from 'vitest'
 import {
   createRequestContext,
@@ -15,8 +16,12 @@ import {
 } from './request-context'
 
 describe('request-context', () => {
-  it('keeps account identifiers out of closet insight request logs', () => {
-    const url = `${CLOSET_INSIGHTS_PATH}?timeZone=America%2FChicago`
+  it.each([
+    `${CLOSET_INSIGHTS_PATH}?timeZone=America%2FChicago`,
+    TRIPS_PATH,
+    `${TRIPS_PATH}/trip-test`,
+    `${TRIPS_PATH}/trip-test/days`,
+  ])('keeps account identifiers out of private request logs for %s', (url) => {
     expect(isPrivateAccountRoute(url)).toBe(true)
     const context = createRequestContext({
       headers: {},

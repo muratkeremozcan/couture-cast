@@ -7,6 +7,7 @@ import {
   FLAT_LAY_REVIEW_PATH,
 } from '@couture/api-client/contracts/http'
 import type { NextFunction, Request, Response } from 'express'
+import { isTripRequestPath } from './private-trip-path.js'
 import type { AuthenticatedRequest } from '../modules/auth/security.types'
 import { COMMUNITY_AUTHORIZATION_BUDGET_MS } from '../modules/community/community-authorization-budget.js'
 
@@ -54,6 +55,7 @@ export function isPrivateAccountRoute(path: string | undefined): boolean {
     normalized === PHOTO_AI_CONSENT_ROUTE ||
     normalized === `${PHOTO_AI_CONSENT_ROUTE}/revoke` ||
     normalized === CLOSET_INSIGHTS_PATH ||
+    (normalized !== undefined && isTripRequestPath(normalized)) ||
     normalized === FLAT_LAY_REVIEW_PATH ||
     normalized === FLAT_LAY_CONFIRM_PATH
   )
