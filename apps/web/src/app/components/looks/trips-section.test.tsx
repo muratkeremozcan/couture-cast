@@ -1,8 +1,10 @@
 // Learning path Step 90: Trips.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-90-trips
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-91-packing-list
 import {
   TRIPS_PATH,
   savedLookListResponseSchema,
+  tripPackingResponseSchema,
   type SavedLocation,
   type SavedLookContract,
   type TripDetail,
@@ -105,6 +107,33 @@ afterEach(() => {
   verified.owner = null
   verified.bearer = null
   window.sessionStorage.removeItem(WEB_ACCESS_TOKEN_STORAGE_KEY)
+})
+
+it('[7.34-WEB] retries a failed checklist read and shows how to fill an empty list', async () => {
+  let reads = 0
+  useMswHandlers(
+    http.get(`*${TRIPS_PATH}`, () => HttpResponse.json({ data: [summary] })),
+    http.get(`*${TRIPS_PATH}/${summary.id}`, () => HttpResponse.json({ data: detail })),
+    http.get(`*${TRIPS_PATH}/${summary.id}/packing`, () => {
+      reads += 1
+      if (reads === 1) return HttpResponse.json({}, { status: 502 })
+      return HttpResponse.json(tripPackingResponseSchema.parse({ data: { items: [] } }))
+    })
+  )
+  const user = userEvent.setup()
+  render(<TripsSection />)
+  await user.click(await screen.findByRole('button', { name: location.label }))
+  await user.click(await screen.findByRole('button', { name: 'Packing list' }))
+
+  const checklist = within(await screen.findByTestId('trip-packing'))
+  expect(await checklist.findByRole('alert')).toBeVisible()
+  await user.click(checklist.getByRole('button', { name: 'Try again' }))
+  expect(await checklist.findByText(/choose.*look/i)).toBeVisible()
+  expect(checklist.queryByRole('checkbox')).toBeNull()
+  expect(reads).toBe(2)
+
+  await user.click(screen.getByRole('button', { name: 'Back to trip' }))
+  expect(await screen.findByTestId(`trip-date-${date}`)).toBeVisible()
 })
 
 it('[7.33-WEB] validates the inclusive span in the form and creates a one-day trip', async () => {

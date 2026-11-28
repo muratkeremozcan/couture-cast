@@ -1,5 +1,6 @@
 // Learning path Step 90: Trips.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-90-trips
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-91-packing-list
 import { expect, it, vi } from 'vitest'
 import { createApiClient } from '../src/client'
 import type { SavedLocation } from '../src/contracts/http/locations'
@@ -14,6 +15,7 @@ import {
   tripResponseSchema,
   type CreateTripInput,
   type TripDetail,
+  type TripPackingItem,
   type TripSummary,
 } from '../src/contracts/http/trips'
 import { ResponseError } from '../src/generated'
@@ -37,6 +39,21 @@ const trip: TripDetail = {
 const assigned: TripDetail = {
   ...trip,
   days: [{ date: summary.startDate, forecast: null, savedLookId: 'selected-look' }],
+}
+const packingItem: TripPackingItem = {
+  kind: 'catalog',
+  category: 'shoes',
+  itemId: 'sample:g:loafers',
+  label: 'Loafers',
+  checked: false,
+  revision: 0,
+}
+const checkedItem: TripPackingItem = { ...packingItem, checked: true, revision: 1 }
+const checkInput = {
+  kind: packingItem.kind,
+  itemId: packingItem.itemId,
+  checked: true,
+  revision: 0,
 }
 
 it('[7.33-CONTRACT] rejects a detail with duplicate dates even when its count is correct', () => {
@@ -64,6 +81,12 @@ function setupPlan() {
     read: vi.fn<TripsClient['read']>().mockResolvedValue(trip),
     create: vi.fn<TripsClient['create']>().mockResolvedValue(trip),
     chooseLook: vi.fn<TripsClient['chooseLook']>().mockResolvedValue(assigned),
+    readPacking: vi
+      .fn<TripsClient['readPacking']>()
+      .mockResolvedValue({ items: [packingItem] }),
+    updatePacking: vi
+      .fn<TripsClient['updatePacking']>()
+      .mockResolvedValue({ items: [checkedItem] }),
   }
   const listLocations = vi.fn().mockResolvedValue([])
   const lookPage: SavedLookListResponse = { data: [], limit: 20, offset: 0, total: 0 }
@@ -144,6 +167,181 @@ it('[7.33-CONTRACT] forwards the bearer, private cache policy, cancellation, and
     expect(new Headers(init?.headers).get('authorization')).toBe('Bearer member-bearer')
   }
 })
+
+it('[7.34-CONTRACT] sends revisions in the private packing request and validates the response', async () => {
+  const origin = 'https://api.synthetic.test'
+  const fetchApi = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ data: { items: [packingItem] } }))
+    .mockResolvedValueOnce(Response.json({ data: { items: [checkedItem] } }))
+    .mockResolvedValueOnce(
+      Response.json({ data: { items: [{ ...checkedItem, revision: -1 }] } })
+    )
+  const api = createApiClient(origin, { accessToken: 'member-bearer', fetchApi })
+  const resolveApi = vi.fn((_signal: AbortSignal) => api)
+  const client = createTripsClient(resolveApi)
+  const { signal } = new AbortController()
+
+  await expect(client.readPacking(trip.id, signal)).resolves.toEqual({
+    items: [packingItem],
+  })
+  await expect(client.updatePacking(trip.id, checkInput, signal)).resolves.toEqual({
+    items: [checkedItem],
+  })
+  await expect(client.readPacking(trip.id, signal)).rejects.toMatchObject({
+    name: 'ZodError',
+  })
+  await expect(
+    client.updatePacking(trip.id, { ...checkInput, revision: -1 }, signal)
+  ).rejects.toMatchObject({ name: 'ZodError' })
+
+  const path = `${origin}${TRIPS_PATH}/${trip.id}/packing`
+  expect(
+    fetchApi.mock.calls.map(([url, init]) => [url, init?.method, init?.body])
+  ).toEqual([
+    [path, 'GET', undefined],
+    [path, 'PUT', JSON.stringify(checkInput)],
+    [path, 'GET', undefined],
+  ])
+  for (const [index, [, init]] of fetchApi.mock.calls.entries()) {
+    expect(init?.cache).toBe('no-store')
+    expect(init?.signal).toBe(resolveApi.mock.calls[index]?.[0])
+    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer member-bearer')
+  }
+})
+
+it('[7.34-SAVE] refreshes a conflicting checklist and preserves revised state on reopen', async () => {
+  const { plan, trips } = setupPlan()
+  await plan.refresh()
+  await plan.openTrip(trip.id)
+  await plan.openPacking()
+  expect(plan.getSnapshot()).toMatchObject({ view: 'packing', packing: [packingItem] })
+
+  trips.updatePacking.mockRejectedValueOnce(
+    new ResponseError(new Response(null, { status: 409 }))
+  )
+  trips.readPacking.mockResolvedValue({ items: [checkedItem] })
+  await plan.updatePacking(packingItem, true)
+  expect(trips.updatePacking).toHaveBeenCalledExactlyOnceWith(
+    trip.id,
+    checkInput,
+    expect.any(AbortSignal)
+  )
+  expect(trips.readPacking).toHaveBeenCalledTimes(2)
+  expect(plan.getSnapshot()).toMatchObject({
+    view: 'packing',
+    packing: [checkedItem],
+    error: 'packingConflict',
+  })
+
+  await plan.refresh()
+  expect(trips.readPacking).toHaveBeenCalledTimes(3)
+  expect(plan.getSnapshot()).toMatchObject({
+    view: 'packing',
+    packing: [checkedItem],
+    error: null,
+  })
+  plan.back()
+  expect(plan.getSnapshot()).toMatchObject({
+    view: 'detail',
+    detail: trip,
+    packing: null,
+  })
+  await plan.openPacking()
+  expect(trips.readPacking).toHaveBeenCalledTimes(4)
+  expect(plan.getSnapshot()).toMatchObject({ view: 'packing', packing: [checkedItem] })
+})
+
+it('[7.34-PRIVATE] clears the checklist during reauthorization and discards an old write', async () => {
+  const { plan, trips } = setupPlan()
+  await plan.refresh()
+  await plan.openTrip(trip.id)
+  await plan.openPacking()
+  let finishWrite!: (value: { items: TripPackingItem[] }) => void
+  trips.updatePacking.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishWrite = resolve
+    })
+  )
+  const oldWrite = plan.updatePacking(packingItem, true)
+  const signal = trips.updatePacking.mock.calls[0]?.[2]
+  expect(plan.getSnapshot()).toMatchObject({ packing: [packingItem], busy: true })
+
+  trips.list.mockRejectedValueOnce(new ResponseError(new Response(null, { status: 403 })))
+  const refresh = plan.refresh()
+  expect(signal?.aborted).toBe(true)
+  expect(plan.getSnapshot()).toMatchObject({ access: 'loading', packing: null })
+  await refresh
+  finishWrite({ items: [checkedItem] })
+  await oldWrite
+  expect(plan.getSnapshot()).toMatchObject({
+    access: 'denied',
+    packing: null,
+    detail: null,
+    busy: false,
+  })
+})
+
+it('[7.34-SAVE] reloads an unavailable checklist before accepting another update', async () => {
+  const { plan, trips } = setupPlan()
+  await plan.refresh()
+  await plan.openTrip(trip.id)
+  trips.readPacking.mockRejectedValueOnce(new TypeError('Offline'))
+  await plan.openPacking()
+  expect(plan.getSnapshot()).toMatchObject({
+    view: 'packing',
+    packing: null,
+    error: 'packingRead',
+  })
+  await plan.updatePacking(packingItem, true)
+  expect(trips.updatePacking).not.toHaveBeenCalled()
+
+  await plan.openPacking()
+  trips.updatePacking.mockRejectedValueOnce(
+    new ResponseError(new Response(null, { status: 409 }))
+  )
+  trips.readPacking.mockRejectedValueOnce(new TypeError('Offline'))
+  await plan.updatePacking(packingItem, true)
+  expect(plan.getSnapshot()).toMatchObject({ packing: null, error: 'packingConflict' })
+  await plan.updatePacking(packingItem, true)
+  expect(trips.updatePacking).toHaveBeenCalledOnce()
+
+  await plan.openPacking()
+  await plan.updatePacking(packingItem, true)
+  expect(plan.getSnapshot()).toMatchObject({
+    packing: [checkedItem],
+    error: null,
+    saved: true,
+  })
+})
+
+it.each([
+  { status: 401, access: 'denied' },
+  { status: 403, access: 'denied' },
+  { status: 503, access: 'failed' },
+] as const)(
+  '[7.34-PRIVATE] clears the checklist when a conflict refresh returns $status',
+  async ({ status, access }) => {
+    const { plan, trips } = setupPlan()
+    await plan.refresh()
+    await plan.openTrip(trip.id)
+    await plan.openPacking()
+    trips.updatePacking.mockRejectedValueOnce(
+      new ResponseError(new Response(null, { status: 409 }))
+    )
+    trips.readPacking.mockRejectedValueOnce(
+      new ResponseError(new Response(null, { status }))
+    )
+
+    await plan.updatePacking(packingItem, true)
+    expect(plan.getSnapshot()).toMatchObject({
+      access,
+      packing: null,
+      detail: null,
+      busy: false,
+    })
+  }
+)
 
 it('[7.33-SAVE] validates a draft, reuses the trip in the list, and assigns the selected day', async () => {
   const { plan, trips, listLocations, listLooks } = setupPlan()

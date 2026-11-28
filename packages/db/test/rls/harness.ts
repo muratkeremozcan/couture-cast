@@ -125,6 +125,8 @@ export const workerOnlyTables = [
   'WearLogSource',
   'Trip',
   'TripDaySelection',
+  // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-91-packing-list
+  'TripPackingCheck',
 ] as const
 
 export const selfOnlyTables = [

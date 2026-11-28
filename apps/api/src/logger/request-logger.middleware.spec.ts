@@ -7,6 +7,7 @@
 // Learning path Step 81: Photo AI consent and processor approval.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-81-photo-ai-consent-and-processor-approval
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-90-trips
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-91-packing-list
 import { TRIPS_PATH } from '@couture/api-client/contracts/http'
 import express from 'express'
 import request from 'supertest'
@@ -248,8 +249,20 @@ describe('request-logger middleware', () => {
       status: 503,
       logged: `${TRIPS_PATH}/:tripId/days`,
     },
+    {
+      path: `${TRIPS_PATH}/${tripId}/packing`,
+      method: 'get',
+      status: 200,
+      logged: `${TRIPS_PATH}/:tripId/packing`,
+    },
+    {
+      path: `${TRIPS_PATH}/${tripId}/packing`,
+      method: 'put',
+      status: 409,
+      logged: `${TRIPS_PATH}/:tripId/packing`,
+    },
   ] as const)(
-    '[7.33-PRIVATE] keeps private values out of $method $logged $status logs',
+    '[7.33-PRIVATE] [7.34-PRIVATE] keeps private values out of $method $logged $status logs',
     async ({ path, method, status, logged }) => {
       const date = '2027-03-14'
       const stream = new MemoryStream()
@@ -274,7 +287,18 @@ describe('request-logger middleware', () => {
         'x-request-id',
         'synthetic-trip-request'
       )
-      if (method === 'put') tripRequest.send({ date, savedLookId: 'synthetic-trip-look' })
+      if (method === 'put') {
+        tripRequest.send(
+          path.endsWith('/packing')
+            ? {
+                kind: 'garment',
+                itemId: 'synthetic-trip-item',
+                checked: true,
+                revision: 1,
+              }
+            : { date, savedLookId: 'synthetic-trip-look' }
+        )
+      }
       await tripRequest.expect(status).expect('Cache-Control', 'private, no-store')
 
       const logs = parseLogs(stream)

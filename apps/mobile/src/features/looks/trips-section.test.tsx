@@ -1,9 +1,12 @@
 // Learning path Step 90: Trips.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-90-trips
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-91-packing-list
 import {
   TRIPS_PATH,
+  tripPackingResponseSchema,
   type SavedLocation,
   type TripDetail,
+  type TripPackingItem,
 } from '@couture/api-client/contracts/http'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
@@ -89,6 +92,85 @@ function renderTrips() {
     </AppThemeProvider>
   )
 }
+
+it('[P1] [7.34-NATIVE] keeps the confirmed check on failure and restores a saved check on reopen', async () => {
+  const path = `*${TRIPS_PATH}/${summary.id}/packing`
+  const top: TripPackingItem = {
+    kind: 'garment',
+    itemId: 'linen-shirt-owned',
+    category: 'top',
+    label: 'Linen shirt',
+    checked: false,
+    revision: 0,
+  }
+  const shoes: TripPackingItem = {
+    kind: 'catalog',
+    itemId: 'sample:g:loafers',
+    category: 'shoes',
+    label: 'Loafers',
+    checked: false,
+    revision: 0,
+  }
+  let saved = top
+  const read = vi.fn()
+  const write = vi.fn()
+  const packing = () =>
+    HttpResponse.json(
+      tripPackingResponseSchema.parse({ data: { items: [saved, shoes] } })
+    )
+  server.use(
+    http.get(`*${TRIPS_PATH}`, () => HttpResponse.json({ data: [summary] })),
+    http.get(`*${TRIPS_PATH}/${summary.id}`, () => HttpResponse.json({ data: detail })),
+    http.get(path, () => {
+      read()
+      return packing()
+    }),
+    http.put(path, async ({ request }) => {
+      write(await request.json())
+      if (write.mock.calls.length === 1) return HttpResponse.json({}, { status: 502 })
+      saved = { ...top, checked: true, revision: 1 }
+      return packing()
+    })
+  )
+
+  const openPacking = async () => {
+    await userEvent.click(await screen.findByRole('button', { name: otherCity.label }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Packing list' }))
+    return screen.findByRole('checkbox', { name: 'Linen shirt' })
+  }
+  const firstDevice = renderTrips()
+  const shirt = await openPacking()
+  const checklist = within(screen.getByTestId('trip-packing'))
+  expect(checklist.getByRole('heading', { name: 'From your closet' })).toBeVisible()
+  expect(checklist.getByRole('heading', { name: 'Catalog suggestion' })).toBeVisible()
+  expect(shirt).toHaveAttribute('aria-checked', 'false')
+  await userEvent.click(shirt)
+  expect(await checklist.findByRole('alert')).toBeVisible()
+  expect(checklist.getByRole('checkbox', { name: 'Linen shirt' })).toHaveAttribute(
+    'aria-checked',
+    'false'
+  )
+
+  await userEvent.click(checklist.getByRole('checkbox', { name: 'Linen shirt' }))
+  await waitFor(() =>
+    expect(checklist.getByRole('checkbox', { name: 'Linen shirt' })).toHaveAttribute(
+      'aria-checked',
+      'true'
+    )
+  )
+  const input = { kind: top.kind, itemId: top.itemId, checked: true, revision: 0 }
+  expect(write.mock.calls).toEqual([[input], [input]])
+  firstDevice.unmount()
+
+  const readsBeforeReopen = read.mock.calls.length
+  renderTrips()
+  expect(await openPacking()).toHaveAttribute('aria-checked', 'true')
+  expect(screen.getByRole('checkbox', { name: 'Loafers' })).toHaveAttribute(
+    'aria-checked',
+    'false'
+  )
+  expect(read.mock.calls.length).toBeGreaterThan(readsBeforeReopen)
+})
 
 it('[7.33-NATIVE] retries destination loading, validates the range, and drafts a one-day trip', async () => {
   let locationReads = 0

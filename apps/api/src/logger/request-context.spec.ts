@@ -2,6 +2,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-11-api-observability-with-structured-logging
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-89-closet-insights
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-90-trips
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-91-packing-list
 import { CLOSET_INSIGHTS_PATH, TRIPS_PATH } from '@couture/api-client/contracts/http'
 import { describe, expect, it } from 'vitest'
 import {
@@ -21,6 +22,7 @@ describe('request-context', () => {
     TRIPS_PATH,
     `${TRIPS_PATH}/trip-test`,
     `${TRIPS_PATH}/trip-test/days`,
+    `${TRIPS_PATH}/trip-test/packing`,
   ])('keeps account identifiers out of private request logs for %s', (url) => {
     expect(isPrivateAccountRoute(url)).toBe(true)
     const context = createRequestContext({

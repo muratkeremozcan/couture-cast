@@ -2,6 +2,7 @@
 // lock (RequestAuthGuard, which refuses a teen the policy locks) or is named below with a reason.
 // A new route without the guard fails here until someone decides which it is.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-90-trips
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-91-packing-list
 import 'reflect-metadata'
 import { RequestMethod, type Type } from '@nestjs/common'
 import {
@@ -135,7 +136,9 @@ const CONSENT_CHECKED_IN_TRANSACTION = [
   'TripsController.chooseTripLook',
   'TripsController.createTrip',
   'TripsController.getTrip',
+  'TripsController.getTripPacking',
   'TripsController.listTrips',
+  'TripsController.updateTripPacking',
   'WardrobeClosetInsightsController.getClosetInsights',
 ]
 
@@ -160,15 +163,17 @@ describe.each(['off', 'required_13_15'] as const)(
       expect(unguarded).toEqual(Object.keys(OUTSIDE_THE_LOCK).sort())
     })
 
-    it('registers all four Trips routes behind the guardian and Planner entitlement guards', () => {
+    it('registers all six Trips routes behind the guardian and Planner entitlement guards', () => {
       const tripRoutes = routes.filter(({ route }) =>
         route.includes(' /api/v1/commerce/premium/trips')
       )
       expect(tripRoutes.map(({ route }) => route).sort()).toEqual([
         'GET /api/v1/commerce/premium/trips',
         'GET /api/v1/commerce/premium/trips/:tripId',
+        'GET /api/v1/commerce/premium/trips/:tripId/packing',
         'POST /api/v1/commerce/premium/trips',
         'PUT /api/v1/commerce/premium/trips/:tripId/days',
+        'PUT /api/v1/commerce/premium/trips/:tripId/packing',
       ])
       for (const route of tripRoutes) {
         expect(route.guards.slice(0, 2), route.route).toEqual([

@@ -193,6 +193,9 @@ export type ContractApiClient = Pick<
   | 'apiV1CommercePremiumTripsPost'
   | 'apiV1CommercePremiumTripsTripIdGet'
   | 'apiV1CommercePremiumTripsTripIdDaysPut'
+  // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-91-packing-list
+  | 'apiV1CommercePremiumTripsTripIdPackingGet'
+  | 'apiV1CommercePremiumTripsTripIdPackingPut'
 >
 
 export type CreateClient = (mockServer: V3MockServer) => ContractApiClient

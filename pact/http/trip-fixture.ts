@@ -1,4 +1,9 @@
-import type { TripDetail, TripSummary } from '@couture/api-client/contracts/http'
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-91-packing-list
+import type {
+  TripDetail,
+  TripPackingItem,
+  TripSummary,
+} from '@couture/api-client/contracts/http'
 
 export const tripSummary = {
   id: 'pact-trip',
@@ -9,6 +14,15 @@ export const tripSummary = {
 
 export const tripLocationId = 'pact-seattle'
 export const tripSavedLookId = 'pact-saved-look'
+
+export const tripPackingItem = {
+  kind: 'catalog',
+  itemId: 'sample:g:loafers',
+  category: 'shoes',
+  label: 'Loafers',
+  checked: false,
+  revision: 0,
+} satisfies TripPackingItem
 
 export function tripDetail(selection?: { date: string; lookId: string }): TripDetail {
   return {
