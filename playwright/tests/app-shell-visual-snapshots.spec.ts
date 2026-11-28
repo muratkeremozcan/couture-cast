@@ -3,6 +3,8 @@
 // Learning path Step 71: Today's outfit as a picture.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-71-todays-outfit-as-a-picture
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-88-wear-log
+// Learning path Step 89: Closet insights.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-89-closet-insights
 // CC-7.17 visual evidence: _bmad-output/project-knowledge/learning-path-step-by-step.md#step-74-teen-voice-and-copy
 // Story CC-7.9 test owner (TEA): 7.9-VIS-001..008, AC6 and spec D11.
 // Test design: _bmad-output/test-artifacts/test-design-7-9-one-app-shell-visual-system.md.

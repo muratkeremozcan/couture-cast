@@ -2,6 +2,7 @@ import { http, HttpResponse } from 'msw'
 import { unloggedWearFixture } from '@couture/api-client/testing/wear-log-fixtures'
 import type { z } from 'zod'
 import {
+  closetInsightsResponseSchema,
   allocateCommunityPostResponseSchema,
   communityFeedResponseSchema,
   communityCommentsResponseSchema,
@@ -411,6 +412,19 @@ export const handlers = [
       limit: 50,
       offset: 0,
     })
+  ),
+  http.get('*/api/v1/wardrobe/closet-insights', () =>
+    HttpResponse.json(
+      closetInsightsResponseSchema.parse({
+        data: {
+          activeGarmentCount: 0,
+          wornGarmentCount: 0,
+          usagePercent: null,
+          mostWorn: [],
+          notWorn: [],
+        },
+      })
+    )
   ),
   http.post('*/api/v1/wardrobe/wear-log/status', async ({ request }) =>
     HttpResponse.json(

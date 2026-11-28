@@ -11,6 +11,7 @@ import {
   closetInsightsResponseSchema,
   wearLogResponseSchema,
 } from '@couture/api-client/contracts/http'
+import { bindRequestContext } from '../src/logger/request-context.js'
 import { AccessTokenIdentityService } from '../src/modules/auth/access-token-identity.service.js'
 import { GuardianConsentStateService } from '../src/modules/auth/guardian-consent-state.service.js'
 import { WardrobeClosetInsightsController } from '../src/modules/wardrobe/wardrobe-closet-insights.controller.js'
@@ -60,6 +61,7 @@ beforeAll(async () => {
   }).compile()
   app = module.createNestApplication()
   app.useLogger(false)
+  app.use(bindRequestContext)
   api = request(await listenHttpApp(app))
 }, 60_000)
 
@@ -87,7 +89,8 @@ type Member = { id: string; bearer: string }
 
 async function member(
   name: string,
-  role: 'guardian' | 'teen' = 'guardian'
+  role: 'guardian' | 'teen' = 'guardian',
+  accountStatus = role === 'teen' ? 'pending_guardian_consent' : 'active'
 ): Promise<Member> {
   const { id } = await prisma.user.create({
     data: {
@@ -96,13 +99,10 @@ async function member(
         create: {
           birthdate: birthdateForAge(role === 'teen' ? 14 : 30),
           preferences: {
-            compliance:
-              role === 'teen'
-                ? {
-                    accountStatus: 'pending_guardian_consent',
-                    guardianConsentRequired: true,
-                  }
-                : { accountStatus: 'active' },
+            compliance: {
+              accountStatus,
+              guardianConsentRequired: accountStatus === 'pending_guardian_consent',
+            },
           },
         },
       },
@@ -297,5 +297,64 @@ it('[P0] [7.32-UNDO] reads real wear changes and returns a populated closet to 0
     usagePercent: 0,
     mostWorn: [],
     notWorn: [{ garmentId, label: 'Top · Cotton' }],
+  })
+})
+
+it('[P0] [7.32-PRIVATE] reads a consented teen’s closet and denies the same bearer after revocation', async () => {
+  const teen = await member('consented', 'teen', 'active')
+  const garmentId = 'consented-teen-top'
+  await garment(teen, garmentId)
+  const granted = await read(teen)
+    .expect(200)
+    .expect('Cache-Control', 'private, no-store')
+  expect(closetInsightsResponseSchema.parse(granted.body).data.notWorn).toEqual([
+    { garmentId, label: 'Top · Cotton' },
+  ])
+
+  await withPrivacyGuards(prisma, { members: [teen.id] }, (tx) =>
+    tx.userProfile.update({
+      where: { user_id: teen.id },
+      data: {
+        preferences: {
+          compliance: {
+            accountStatus: 'pending_guardian_consent',
+            guardianConsentRequired: true,
+            guardianConsentGrantedAt: null,
+          },
+        },
+      },
+    })
+  )
+  const denied = await read(teen).expect(403).expect('Cache-Control', 'private, no-store')
+  expect(denied.body).not.toHaveProperty('data')
+})
+
+it('[P1] [7.32-WINDOW] uses the primary location when the notification time zone is unconfigured', async () => {
+  const owner = await member('primary-location')
+  await withPrivacyGuards(prisma, { members: [owner.id] }, (tx) =>
+    tx.notificationPreference.create({
+      data: { user_id: owner.id, timezone: DEVICE_ZONE, timezone_configured: false },
+    })
+  )
+  await prisma.savedLocation.create({
+    data: {
+      user_id: owner.id,
+      label: 'Chicago',
+      location_key: 'chicago',
+      latitude: 41.88,
+      longitude: -87.63,
+      timezone: 'America/Chicago',
+      is_primary: true,
+    },
+  })
+  const garmentId = 'primary-location-top'
+  await garment(owner, garmentId)
+  await prisma.wearLog.create({ data: wearRow(owner, garmentId, '2026-10-29') })
+
+  const response = await read(owner).expect(200)
+  expect(closetInsightsResponseSchema.parse(response.body).data).toMatchObject({
+    usagePercent: 100,
+    mostWorn: [{ garmentId, wearCount: 1 }],
+    notWorn: [],
   })
 })

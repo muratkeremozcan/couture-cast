@@ -200,7 +200,9 @@ test.describe('CC-7.11 five tabs @local-lane', () => {
       test(`[P0] [7.11-E2E-005] ${screen}, ${mode}: first own content above the fold, nothing before it`, async ({
         page,
         interceptNetworkCall,
-      }) => {
+      }, testInfo) => {
+        if (screen === 'closet' && mode === 'guardian-pending')
+          testInfo.annotations.push({ type: 'expectGuardianClosetInsightsRefusal' })
         const { router } = await openFixtureShell(page, interceptNetworkCall, {
           mode,
           screen,
@@ -210,6 +212,10 @@ test.describe('CC-7.11 five tabs @local-lane', () => {
 
         const anchor = firstContent(page, screen, mode)
         await expectInFold(page, anchor, `${screen} first content`)
+        if (screen === 'closet' && mode === 'guardian-pending') {
+          await expect.poll(() => router.calls('closet-insights')).toBeGreaterThan(0)
+          await expect(page.getByTestId('closet-insights-link')).toHaveCount(0)
+        }
         // Today's weather line and Community's own header are content (CC-7.13, CC-7.15); on
         // Closet, Looks and Profile no paragraph of explanation may come first.
         const paragraphs =

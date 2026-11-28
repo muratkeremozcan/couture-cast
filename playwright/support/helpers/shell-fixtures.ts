@@ -1,5 +1,6 @@
 import type { Page, Request, Route } from '@playwright/test'
 import { unloggedWearFixture } from '@couture/api-client/testing/wear-log-fixtures'
+import { GUARDIAN_CONSENT_REFUSAL } from './expected-error-guard'
 import {
   closetInsightsResponseSchema,
   communityCommentsResponseSchema,
@@ -876,7 +877,7 @@ export function createShellRouter(options: {
       } else if (key === 'closet-insights' && teenPending) {
         await route.fulfill({
           status: 403,
-          json: { message: 'Guardian consent required' },
+          json: { message: GUARDIAN_CONSENT_REFUSAL },
         })
       } else if (key === 'garments' && mode === 'closet-unavailable') await route.abort()
       else await route.fulfill(answerFor(key, request))

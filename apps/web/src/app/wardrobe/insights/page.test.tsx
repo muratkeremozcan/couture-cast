@@ -8,6 +8,7 @@ import { I18nextProvider } from 'react-i18next'
 import { afterEach, expect, it, vi } from 'vitest'
 import { getI18n } from '../../../i18n'
 import { WEB_ACCESS_TOKEN_STORAGE_KEY } from '../../../lib/wardrobe'
+import * as webSession from '../../../lib/use-web-session'
 import {
   FIXTURE_ACCESS_TOKEN,
   signInFixtureMember,
@@ -44,7 +45,10 @@ const worn = {
   mostWorn: [{ garmentId: 'closet:item/top', label: 'Linen top', wearCount: 1 }],
 }
 
-afterEach(() => window.sessionStorage.removeItem(WEB_ACCESS_TOKEN_STORAGE_KEY))
+afterEach(() => {
+  window.sessionStorage.removeItem(WEB_ACCESS_TOKEN_STORAGE_KEY)
+  vi.restoreAllMocks()
+})
 
 it('[7.32-WEB] shows the ranked garment and links to its Closet detail', async () => {
   signInFixtureMember()
@@ -101,7 +105,7 @@ it('[7.32-WEB] retries a temporary failure and shows 0% for an unworn closet', a
   expect(reads).toBe(2)
 })
 
-it('[7.32-WEB] shows No garments yet and refreshes the collapsed row on focus', async () => {
+it('[7.32-WEB] shows No garments yet and refreshes the collapsed row on page restoration', async () => {
   signInFixtureMember()
   let result: ClosetInsightsResponse['data'] = empty
   useMswHandlers(http.get(PATH, () => HttpResponse.json({ data: result })))
@@ -112,13 +116,11 @@ it('[7.32-WEB] shows No garments yet and refreshes the collapsed row on focus', 
     </I18nextProvider>
   )
 
-  expect(screen.getByRole('link', { name: 'Closet insights' })).toHaveAttribute(
-    'href',
-    '/wardrobe/insights'
-  )
-  expect(await screen.findByRole('link', { name: 'No garments yet' })).toBeVisible()
+  const summary = await screen.findByRole('link', { name: 'No garments yet' })
+  expect(summary).toBeVisible()
+  expect(summary).toHaveAttribute('href', '/wardrobe/insights')
   result = worn
-  fireEvent.focus(window)
+  fireEvent(window, new PageTransitionEvent('pageshow', { persisted: true }))
   expect(
     await screen.findByRole('link', { name: 'You wore 100% of your closet this month' })
   ).toBeVisible()
@@ -138,4 +140,75 @@ it('[7.32-WEB] clears the summary when private access is denied', async () => {
   expect(await screen.findByText('Closet insights are unavailable.')).toBeVisible()
   await waitFor(() => expect(screen.queryByTestId('closet-insights-link')).toBeNull())
   expect(screen.queryByRole('region', { name: 'Most worn' })).toBeNull()
+})
+
+it('[7.32-PRIVATE] keeps insights hidden on a signed-out direct visit', async () => {
+  const read = vi.fn()
+  useMswHandlers(
+    http.get(PATH, () => {
+      read()
+      return HttpResponse.json({ data: worn })
+    })
+  )
+
+  render(
+    <>
+      <ClosetInsightsSummary enabled garments={[]} />
+      <ClosetInsightsPage />
+    </>
+  )
+
+  expect(await screen.findByText('Closet insights are unavailable.')).toBeVisible()
+  expect(screen.queryByTestId('closet-insights-link')).toBeNull()
+  expect(read).not.toHaveBeenCalled()
+})
+
+it('[7.32-WEB] delegates the retry to session recovery if verification is unavailable', async () => {
+  const retrySession = vi.fn()
+  vi.spyOn(webSession, 'useMemberSession').mockReturnValue({
+    status: 'unavailable',
+    owner: null,
+    retry: retrySession,
+  })
+  const user = userEvent.setup()
+  render(<ClosetInsightsPage />)
+
+  expect(screen.getByText('Could not load closet insights.')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(retrySession).toHaveBeenCalledOnce()
+})
+
+it('[P0] [7.32-PRIVATE] hides prior insights during a same-member focus recheck that denies access', async () => {
+  signInFixtureMember()
+  const recheck = vi.fn()
+  let refreshed = false
+  let release!: () => void
+  const answer = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  useMswHandlers(
+    http.get(PATH, async () => {
+      if (!refreshed) return HttpResponse.json({ data: worn })
+      recheck()
+      await answer
+      return new HttpResponse(null, { status: 403 })
+    })
+  )
+
+  render(<ClosetInsightsPage />)
+
+  expect(await screen.findByRole('link', { name: /linen top/i })).toBeVisible()
+  try {
+    refreshed = true
+    fireEvent.focus(window)
+    await waitFor(() => expect(recheck).toHaveBeenCalledOnce())
+    expect(screen.queryByRole('link', { name: /linen top/i })).toBeNull()
+    const detail = within(screen.getByTestId('closet-insights-screen'))
+    expect(detail.getByRole('status')).toHaveTextContent('Loading closet insights')
+  } finally {
+    release()
+  }
+
+  expect(await screen.findByText('Closet insights are unavailable.')).toBeVisible()
+  expect(screen.queryByRole('link', { name: /linen top/i })).toBeNull()
 })

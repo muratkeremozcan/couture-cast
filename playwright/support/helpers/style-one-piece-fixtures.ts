@@ -2,6 +2,7 @@ import path from 'node:path'
 import type { Page } from '@playwright/test'
 import type { InterceptNetworkCallFn } from '@seontechnologies/playwright-utils/intercept-network-call'
 import {
+  closetInsightsResponseSchema,
   createSavedLookInputSchema,
   federatedSignupStatusResponseSchema,
   parseGarmentListWithColorResponse,
@@ -110,10 +111,16 @@ export async function mockStyleWardrobe(
     Object.keys(inventory).map((id) => [`Bearer ${sessionFor(id).access_token}`, id])
   )
   const mockRead = (endpoint: string, response: (owner: string) => unknown) => {
+    const pathname = `/api/v1/${endpoint}`
     void intercept({
-      url: `**/api/v1/${endpoint}`,
+      url: `**${pathname}*`,
       handler: async (route, request) => {
-        if (new URL(request.url()).origin !== origin || request.method() !== 'GET') {
+        const url = new URL(request.url())
+        if (url.pathname !== pathname) {
+          await route.fallback()
+          return
+        }
+        if (url.origin !== origin || request.method() !== 'GET') {
           await route.abort()
           return
         }
@@ -155,6 +162,23 @@ export async function mockStyleWardrobe(
       })),
     })
   )
+  mockRead('wardrobe/closet-insights', (id) => {
+    const active = (inventory[id] ?? []).filter(
+      ({ status, retentionStatus }) => status === 'ready' && retentionStatus === 'active'
+    )
+    return closetInsightsResponseSchema.parse({
+      data: {
+        activeGarmentCount: active.length,
+        wornGarmentCount: 0,
+        usagePercent: active.length ? 0 : null,
+        mostWorn: [],
+        notWorn: active.map(({ id, category }) => ({
+          garmentId: id,
+          label: category ?? 'Garment',
+        })),
+      },
+    })
+  })
   mockRead('auth/signup/federated', () =>
     federatedSignupStatusResponseSchema.parse({ status: 'complete' })
   )

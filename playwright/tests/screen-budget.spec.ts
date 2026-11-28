@@ -47,6 +47,8 @@ test.describe('CC-7.10 screen budget on web @local-lane', () => {
         page,
         interceptNetworkCall,
       }, testInfo) => {
+        if (screen === 'closet' && fixture === 'guardian-pending')
+          testInfo.annotations.push({ type: 'expectGuardianClosetInsightsRefusal' })
         const { router } = await openBudgetScreen(
           page,
           interceptNetworkCall,
@@ -63,6 +65,8 @@ test.describe('CC-7.10 screen budget on web @local-lane', () => {
         // Story CC-7.11 D8: Looks is audited on its first content, so the anchor must render.
         if (screen === 'looks')
           await expect(page.getByTestId('looks-first-content')).toBeVisible()
+        if (screen === 'closet' && fixture !== 'guardian-pending')
+          await expect(page.getByTestId('closet-insights-link')).toBeVisible()
         const measurement = await measureWebScreen(page, screen)
         expectMeasureFloors(measurement, screen)
         expect(

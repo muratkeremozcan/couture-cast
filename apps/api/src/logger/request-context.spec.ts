@@ -1,10 +1,13 @@
 // Learning path Step 11: API observability with structured logging.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-11-api-observability-with-structured-logging
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-89-closet-insights
+import { CLOSET_INSIGHTS_PATH } from '@couture/api-client/contracts/http'
 import { describe, expect, it } from 'vitest'
 import {
   createRequestContext,
   extractUserId,
   inferFeatureFromPath,
+  isPrivateAccountRoute,
   resolveRequestId,
   runWithRequestContext,
   updateRequestContext,
@@ -12,6 +15,22 @@ import {
 } from './request-context'
 
 describe('request-context', () => {
+  it('keeps account identifiers out of closet insight request logs', () => {
+    const url = `${CLOSET_INSIGHTS_PATH}?timeZone=America%2FChicago`
+    expect(isPrivateAccountRoute(url)).toBe(true)
+    const context = createRequestContext({
+      headers: {},
+      auth: { userId: 'member-id' },
+      method: 'GET',
+      originalUrl: url,
+      url,
+    })
+    expect(context.suppressAccountContext).toBe(true)
+    runWithRequestContext(context, () => {
+      updateRequestContext({ userId: 'member-id' })
+      expect(getRequestContext()?.userId).toBeUndefined()
+    })
+  })
   it('reuses an inbound request id when present', () => {
     expect(resolveRequestId('req-123')).toBe('req-123')
   })
