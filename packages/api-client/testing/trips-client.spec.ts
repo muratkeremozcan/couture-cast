@@ -2,6 +2,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-90-trips
 import { expect, it, vi } from 'vitest'
 import { createApiClient } from '../src/client'
+import type { SavedLocation } from '../src/contracts/http/locations'
 import { PREMIUM_PLANNER_DISABLED_MESSAGE } from '../src/contracts/http/planner'
 import {
   savedLookListResponseSchema,
@@ -425,4 +426,71 @@ it('ignores a second recheck while loading and a rejected detail response after 
   failRead(new Error('cancelled'))
   await read
   expect(plan.getSnapshot()).toMatchObject({ view: 'list', detail: null, error: null })
+})
+
+it('[7.33-PRIVATE] opens a draft after access, keeps its dates on recheck, and repairs a removed destination', async () => {
+  const { plan, trips, listLocations } = setupPlan()
+  const city: SavedLocation = {
+    id: input.locationId,
+    label: 'Seattle',
+    locationKey: 'seattle',
+    latitude: 47.61,
+    longitude: -122.33,
+    timezone: 'America/Los_Angeles',
+    city: 'Seattle',
+    region: 'Washington',
+    country: 'US',
+    isPrimary: true,
+    sortOrder: 0,
+    createdAt: '2026-11-20T12:00:00Z',
+    updatedAt: '2026-11-20T12:00:00Z',
+  }
+  const replacement = { ...city, id: 'replacement-city', label: 'Spokane' }
+  await plan.newTrip()
+  plan.updateDraft(input)
+  await plan.chooseLook(look.id)
+  expect(plan.getSnapshot().draft).toBeNull()
+  expect(trips.list).not.toHaveBeenCalled()
+  expect(trips.chooseLook).not.toHaveBeenCalled()
+
+  await plan.refresh()
+  let finish!: (locations: SavedLocation[]) => void
+  listLocations.mockReturnValueOnce(
+    new Promise<SavedLocation[]>((resolve) => {
+      finish = resolve
+    })
+  )
+  const draft = plan.newTrip()
+  plan.updateDraft(input)
+  expect(plan.getSnapshot().draft).toEqual({ locationId: '', startDate: '', endDate: '' })
+  finish([city, replacement])
+  await draft
+  plan.updateDraft(input)
+  expect(plan.getSnapshot().draft).toEqual(input)
+
+  listLocations.mockResolvedValueOnce([replacement, city])
+  const recheck = plan.refresh()
+  expect(plan.getSnapshot()).toMatchObject({
+    access: 'loading',
+    draft: null,
+    locations: [],
+  })
+  await recheck
+  expect(plan.getSnapshot()).toMatchObject({
+    access: 'ready',
+    view: 'create',
+    draft: input,
+  })
+  listLocations.mockResolvedValueOnce([replacement])
+  await plan.refresh()
+  expect(plan.getSnapshot().draft).toEqual({ ...input, locationId: replacement.id })
+})
+
+it('[7.33-PRIVATE] treats denied detail rechecks as access revocation', async () => {
+  const { plan, trips } = setupPlan()
+  await plan.refresh()
+  await plan.openTrip(trip.id)
+  trips.read.mockRejectedValueOnce(denied(403))
+  await plan.refresh()
+  expect(plan.getSnapshot()).toMatchObject({ access: 'denied', trips: [], detail: null })
 })

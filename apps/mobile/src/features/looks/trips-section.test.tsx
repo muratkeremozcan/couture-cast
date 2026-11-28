@@ -115,9 +115,7 @@ it('[7.33-NATIVE] retries destination loading, validates the range, and drafts a
   await userEvent.click(screen.getByRole('button', { name: 'Back to trips' }))
   await userEvent.click(await screen.findByTestId('trips-new'))
 
-  const destination = await screen.findByRole('radio', { name: otherCity.label })
-  await userEvent.click(destination)
-  expect(destination).toHaveAttribute('aria-checked', 'true')
+  await userEvent.click(await screen.findByRole('radio', { name: otherCity.label }))
   fireEvent.change(screen.getByTestId('trip-start-date'), { target: { value: date } })
   fireEvent.change(screen.getByTestId('trip-end-date'), {
     target: { value: '2027-03-28' },

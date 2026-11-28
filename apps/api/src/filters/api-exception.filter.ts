@@ -10,6 +10,7 @@ import { BaseExceptionFilter, HttpAdapterHost } from '@nestjs/core'
 import { STATUS_CODES } from 'node:http'
 import { TelemetryService } from '../modules/telemetry/telemetry.service'
 import { createBaseLogger } from '../logger/pino.config'
+import { isTripRequestPath } from '../logger/private-trip-path.js'
 import { isPrivateAccountRoute } from '../logger/request-context.js'
 
 interface AuthenticatedRequest {
@@ -53,18 +54,30 @@ function normalizeRoute(route: string): string {
   return (withoutTrailingSlashes || '/').toLowerCase()
 }
 
-function privateHttpException(error: unknown): HttpException {
-  if (error instanceof HttpException) return error
-  const status =
-    error && typeof error === 'object' && 'statusCode' in error ? error.statusCode : null
-  if (
-    typeof status !== 'number' ||
-    status < 400 ||
-    status >= 600 ||
-    !STATUS_CODES[status]
-  )
-    return new InternalServerErrorException('Internal Server Error')
-  return new HttpException(STATUS_CODES[status], status)
+function privateHttpException(error: unknown, route: string): HttpException {
+  let exception: HttpException
+  if (error instanceof HttpException) {
+    exception = error
+  } else {
+    const status =
+      error && typeof error === 'object' && 'statusCode' in error
+        ? error.statusCode
+        : null
+    if (
+      typeof status === 'number' &&
+      status >= 400 &&
+      status < 600 &&
+      STATUS_CODES[status]
+    ) {
+      exception = new HttpException(STATUS_CODES[status], status)
+    } else {
+      exception = new InternalServerErrorException()
+    }
+  }
+  const internalErrorStatus: number = HttpStatus.INTERNAL_SERVER_ERROR
+  return exception.getStatus() === internalErrorStatus && isTripRequestPath(route)
+    ? new InternalServerErrorException('Internal Server Error')
+    : exception
 }
 
 function getErrorCodeForStatus(statusCode: HttpStatus): string {
@@ -98,7 +111,7 @@ export class ApiExceptionFilter extends BaseExceptionFilter {
     const route = request?.path || request?.url?.split('?')[0] || 'unknown'
     if (isPrivateAccountRoute(route)) {
       // Nest's unknown-error handler logs the original object, including parser metadata.
-      super.catch(privateHttpException(exception), host)
+      super.catch(privateHttpException(exception, route), host)
       return
     }
     const unexpected =
