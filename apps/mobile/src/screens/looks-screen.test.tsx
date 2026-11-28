@@ -13,6 +13,8 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-79-lookbook-with-shuffle-and-pinned-pieces
 // Step 80 verifies that explicit Ideas opens while Saved is still loading.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-80-ai-written-look-ideas
+// Learning path Step 90: Trips.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-90-trips
 import { memberLookbookDraftKey } from '@couture/utils'
 import {
   act,
@@ -71,8 +73,12 @@ vi.mock('expo-router', async () => {
 vi.mock('@expo/vector-icons/FontAwesome', () => ({ default: () => null }))
 
 import {
+  TRIPS_PATH,
   outfitCapsuleListResponseSchema,
+  plannerResponseSchema,
   savedLookListResponseSchema,
+  tripListResponseSchema,
+  tripResponseSchema,
   type OutfitCapsuleContract,
   type SavedLookContract,
 } from '@couture/api-client/contracts/http'
@@ -1514,5 +1520,127 @@ describe('Native Looks tab (Story CC-7.12)', () => {
       await userEvent.click(upgrades[0]!)
       expect(routerMock.push).toHaveBeenCalledExactlyOnceWith('/settings')
     })
+  })
+
+  it('[P0] [7.33-NATIVE] reopens the trip, assigns a saved look by date, and clears it on account change', async () => {
+    const startDate = '2027-03-13'
+    const endDate = '2027-03-14'
+    const weekendLook = look('weekend-look', at(20), { title: 'Weekend layers' })
+    const summary = {
+      id: 'pacific-trip',
+      destination: { label: 'Santa Barbara', timeZone: 'America/Los_Angeles' },
+      startDate,
+      endDate,
+    }
+    const oldBearer = 'Bearer member-token'
+    const newBearer = 'Bearer other-token'
+    let token = 'member-token'
+    restoreToken?.()
+    restoreToken = setMobileAccessTokenResolver(() => token)
+    let selectedLook: string | null = null
+    let detailReads = 0
+    const listBearers: (string | null)[] = []
+    const detail = () =>
+      tripResponseSchema.parse({
+        data: {
+          ...summary,
+          days: [
+            {
+              date: startDate,
+              savedLookId: selectedLook,
+              forecast: null,
+              ...(selectedLook && {
+                savedLook: { title: weekendLook.title, lookId: weekendLook.lookId },
+              }),
+            },
+            {
+              date: endDate,
+              savedLookId: null,
+              forecast: { condition: 'rain', highC: 16, lowC: 8 },
+            },
+          ],
+        },
+      })
+    const days = Array.from({ length: 7 }, (_, index) => ({
+      status: 'error',
+      planDate: `2027-03-${13 + index}`,
+      errorCode: 'generation_failed',
+      retryable: true,
+    }))
+    server.use(
+      http.get(PLANNER_ROUTE, () =>
+        HttpResponse.json(
+          plannerResponseSchema.parse({
+            data: {
+              locationId: 'home-city',
+              timezone: 'America/Chicago',
+              anchorDate: startDate,
+              daysReady: 0,
+              days,
+            },
+          })
+        )
+      ),
+      http.get(`*${TRIPS_PATH}`, ({ request }) => {
+        const bearer = request.headers.get('authorization')
+        listBearers.push(bearer)
+        return HttpResponse.json(
+          tripListResponseSchema.parse({
+            data: bearer === oldBearer ? [summary] : [],
+          })
+        )
+      }),
+      http.get(`*${TRIPS_PATH}/${summary.id}`, ({ request }) => {
+        expect(request.headers.get('authorization')).toBe(oldBearer)
+        detailReads += 1
+        return HttpResponse.json(detail())
+      }),
+      http.put(`*${TRIPS_PATH}/${summary.id}/days`, async ({ request }) => {
+        expect(request.headers.get('authorization')).toBe(oldBearer)
+        const body = (await request.json()) as { date: string; savedLookId: string }
+        expect(body).toEqual({ date: startDate, savedLookId: weekendLook.id })
+        selectedLook = body.savedLookId
+        return HttpResponse.json(detail())
+      })
+    )
+    serveFeed({ looks: [weekendLook] })
+    tabParams.set({ segment: 'plan' })
+    await openLooks()
+    const trips = await screen.findByTestId('trips-section')
+    const destination = within(trips).getByRole('button', { name: /Santa Barbara/ })
+    await userEvent.click(destination)
+    const day = within(await within(trips).findByTestId(`trip-date-${startDate}`))
+    const next = within(await within(trips).findByTestId(`trip-date-${endDate}`))
+    expect(day.getByText('Forecast unavailable')).toBeVisible()
+    expect(next.getByText(/rain/i)).toBeVisible()
+    expect(next.queryByText('Forecast unavailable')).toBeNull()
+    await userEvent.click(day.getByTestId(`trip-choose-look-${startDate}`))
+    await userEvent.click(await within(trips).findByTestId(`trip-look-${weekendLook.id}`))
+    expect(await day.findByText(weekendLook.title!)).toBeVisible()
+    expect(next.queryByText(weekendLook.title!)).toBeNull()
+    expect(selectedLook).toBe(weekendLook.id)
+
+    await userEvent.click(segmentTab('saved'))
+    expect(screen.queryByTestId('trips-section')).toBeNull()
+    const readsBeforeReopen = detailReads
+    await userEvent.click(segmentTab('plan'))
+    const reopened = within(await screen.findByTestId('trips-section'))
+    await userEvent.click(await reopened.findByRole('button', { name: /Santa Barbara/ }))
+    expect(
+      await within(await reopened.findByTestId(`trip-date-${startDate}`)).findByText(
+        weekendLook.title!
+      )
+    ).toBeVisible()
+    expect(detailReads).toBeGreaterThan(readsBeforeReopen)
+
+    serveFeed({})
+    act(() => {
+      token = 'other-token'
+      setMobileApplicationUserId(OTHER_MEMBER)
+    })
+    expect(screen.queryByTestId(`trip-date-${startDate}`)).toBeNull()
+    expect(screen.queryByText('Santa Barbara')).toBeNull()
+    await waitFor(() => expect(listBearers).toContain(newBearer))
+    expect(screen.queryByRole('button', { name: /Santa Barbara/ })).toBeNull()
   })
 })

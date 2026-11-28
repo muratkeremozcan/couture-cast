@@ -1,0 +1,163 @@
+// Learning path Step 90: Trips.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-90-trips
+import { expect, test } from '../support/fixtures/merged-fixtures'
+import type { Request, Route } from '@playwright/test'
+import {
+  TRIPS_PATH,
+  tripListResponseSchema,
+  tripResponseSchema,
+} from '@couture/api-client/contracts/http'
+import { waitForShellSettled } from '../support/helpers/app-shell'
+import { fixtureOwner } from '../support/helpers/shell-fixtures'
+import { openLooksFixture } from '../support/helpers/looks-fixtures'
+
+const TRIPS = TRIPS_PATH
+const TRIP_ID = 'chicago-weekend'
+const FIRST_DATE = '2026-11-28'
+const NEXT_DATE = '2026-11-29'
+const LOOK = { id: 'gallery-look', title: 'Gallery Sunday', created: 20 } as const
+
+test.use({
+  authSessionEnabled: false,
+  viewport: { width: 390, height: 844 },
+  locale: 'en-US',
+  timezoneId: 'America/Los_Angeles',
+})
+
+test.describe('CC-7.33 Trips @local-lane', () => {
+  test('[P0] [7.33-WEB] creates below the week, chooses a look, and reopens with the choice', async ({
+    page,
+    interceptNetworkCall,
+  }) => {
+    await page.clock.setFixedTime(new Date('2026-11-27T21:00:00Z'))
+    const fixture = await openLooksFixture(page, interceptNetworkCall, { looks: [LOOK] })
+    const summary = {
+      id: TRIP_ID,
+      destination: { label: 'Chicago home', timeZone: 'America/Chicago' },
+      startDate: FIRST_DATE,
+      endDate: NEXT_DATE,
+    }
+    let created = false
+    let selection: string | null = null
+    let detailReads = 0
+    const detail = () => ({
+      ...summary,
+      days: [
+        {
+          date: FIRST_DATE,
+          forecast: null,
+          savedLookId: selection,
+          ...(selection && { savedLook: { title: LOOK.title, lookId: 'office-oxford' } }),
+        },
+        {
+          date: NEXT_DATE,
+          forecast: { condition: 'rain', highC: 15, lowC: 8 },
+          savedLookId: null,
+        },
+      ],
+    })
+    const handleTrips = async (route: Route, request: Request) => {
+      const { pathname } = new URL(request.url())
+      const method = request.method()
+      expect(fixtureOwner(request.headers()['authorization'])).toBe(fixture.memberId)
+      if (pathname === TRIPS && method === 'GET') {
+        await route.fulfill({
+          json: tripListResponseSchema.parse({ data: created ? [summary] : [] }),
+        })
+        return
+      }
+      if (pathname === TRIPS && method === 'POST') {
+        expect(request.postDataJSON()).toEqual({
+          locationId: 'shell-home',
+          startDate: FIRST_DATE,
+          endDate: NEXT_DATE,
+        })
+        created = true
+        await route.fulfill({
+          status: 201,
+          json: tripResponseSchema.parse({ data: detail() }),
+        })
+        return
+      }
+      if (pathname === `${TRIPS}/${TRIP_ID}` && method === 'GET') {
+        detailReads += 1
+        await route.fulfill({ json: tripResponseSchema.parse({ data: detail() }) })
+        return
+      }
+      if (pathname === `${TRIPS}/${TRIP_ID}/days` && method === 'PUT') {
+        const body = request.postDataJSON() as { date: string; savedLookId: string }
+        expect(body).toEqual({ date: FIRST_DATE, savedLookId: LOOK.id })
+        selection = body.savedLookId
+        await route.fulfill({ json: tripResponseSchema.parse({ data: detail() }) })
+        return
+      }
+      await route.fallback()
+    }
+    void interceptNetworkCall({ url: `**${TRIPS}`, handler: handleTrips })
+    void interceptNetworkCall({ url: `**${TRIPS}/**`, handler: handleTrips })
+
+    await page.goto('/looks?segment=saved')
+    await waitForShellSettled(page, fixture.router)
+    await expect(page.getByTestId('trips-section')).toHaveCount(0)
+    await page.getByRole('tab', { name: 'Plan' }).click()
+    await expect(page).toHaveURL(/segment=plan/)
+    const week = page.getByTestId('planner-days')
+    const trips = page.getByTestId('trips-section')
+    await expect(week).toBeVisible()
+    await expect(trips.getByRole('heading', { name: 'Trips', exact: true })).toBeVisible()
+    const tripsFollowWeek = await week.evaluate((element) => {
+      const tripsSection = document.querySelector('[data-testid="trips-section"]')
+      return Boolean(
+        tripsSection &&
+          element.compareDocumentPosition(tripsSection) & Node.DOCUMENT_POSITION_FOLLOWING
+      )
+    })
+    expect(tripsFollowWeek).toBe(true)
+
+    await trips.getByTestId('trips-new').click()
+    await trips.getByLabel('Destination').selectOption({ label: 'Chicago home' })
+    await trips.getByLabel('Start date').fill(FIRST_DATE)
+    await trips.getByLabel('End date').fill(NEXT_DATE)
+    await trips.getByTestId('trip-create').click()
+
+    const first = trips.getByTestId(`trip-date-${FIRST_DATE}`)
+    const next = trips.getByTestId(`trip-date-${NEXT_DATE}`)
+    await expect(first.getByText('Forecast unavailable')).toBeVisible()
+    await expect(next.getByText('Forecast unavailable')).toHaveCount(0)
+    await expect(next.getByText(/rain/i)).toBeVisible()
+    await first.getByTestId(`trip-choose-look-${FIRST_DATE}`).click()
+    await trips.getByTestId(`trip-look-${LOOK.id}`).click()
+    await expect(first.getByText(LOOK.title, { exact: true })).toBeVisible()
+    await expect(next.getByText(LOOK.title, { exact: true })).toHaveCount(0)
+    expect(selection).toBe(LOOK.id)
+
+    const readsBeforeReload = detailReads
+    await page.reload()
+    await trips.getByRole('button', { name: 'Chicago home' }).click()
+    await expect(first.getByText(LOOK.title, { exact: true })).toBeVisible()
+    expect(detailReads).toBeGreaterThan(readsBeforeReload)
+    expect(fixture.router.unauthenticated()).toEqual([])
+  })
+
+  test.describe('free Plan', () => {
+    test.use({ allowPremiumPlannerRefusal: true })
+    test('[P0] [7.33-GATE] the free Plan preview makes no Trips request', async ({
+      page,
+      interceptNetworkCall,
+    }) => {
+      const fixture = await openLooksFixture(page, interceptNetworkCall, {
+        planner: 'free',
+      })
+      const tripRequests: string[] = []
+      page.on('request', (request) => {
+        const { pathname } = new URL(request.url())
+        if (pathname.startsWith(TRIPS)) tripRequests.push(pathname)
+      })
+      await page.goto('/looks?segment=plan')
+      await expect(page.getByTestId('plan-free-preview')).toBeVisible()
+      await waitForShellSettled(page, fixture.router)
+      await expect(page.getByTestId('trips-section')).toHaveCount(0)
+      expect(tripRequests).toEqual([])
+    })
+  })
+})

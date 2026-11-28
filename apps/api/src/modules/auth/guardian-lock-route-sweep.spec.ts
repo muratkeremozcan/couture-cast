@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common/constants'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AppModule } from '../../app.module'
+import { PremiumEntitlementGuard } from '../commerce/premium-entitlement.guard'
 import { GuardianConsentPolicyGuard } from './guardian-consent-policy'
 import {
   API_ALLOW_PENDING_GUARDIAN_TEEN_KEY,
@@ -130,6 +131,10 @@ const CONSENT_CHECKED_IN_TRANSACTION = [
   'CommunitySyncController.preferencesGet',
   'CommunitySyncController.preferencesPatch',
   'CommunitySyncController.resolve',
+  'TripsController.chooseTripLook',
+  'TripsController.createTrip',
+  'TripsController.getTrip',
+  'TripsController.listTrips',
   'WardrobeClosetInsightsController.getClosetInsights',
 ]
 
@@ -152,6 +157,25 @@ describe.each(['off', 'required_13_15'] as const)(
         .map((route) => route.route)
         .sort()
       expect(unguarded).toEqual(Object.keys(OUTSIDE_THE_LOCK).sort())
+    })
+
+    it('registers all four Trips routes behind the guardian and Planner entitlement guards', () => {
+      const tripRoutes = routes.filter(({ route }) =>
+        route.includes(' /api/v1/commerce/premium/trips')
+      )
+      expect(tripRoutes.map(({ route }) => route).sort()).toEqual([
+        'GET /api/v1/commerce/premium/trips',
+        'GET /api/v1/commerce/premium/trips/:tripId',
+        'POST /api/v1/commerce/premium/trips',
+        'PUT /api/v1/commerce/premium/trips/:tripId/days',
+      ])
+      for (const route of tripRoutes) {
+        expect(route.guards.slice(0, 2), route.route).toEqual([
+          RequestAuthGuard,
+          PremiumEntitlementGuard,
+        ])
+        expect(route.allowsPendingGuardianTeen, route.route).toBe(false)
+      }
     })
 
     // CC-7.21 Step 78: a pending teen can load their own profile and review comfort.

@@ -159,6 +159,7 @@ export function readKey(url: string, method: string) {
     // Story CC-7.11 D6, D9: the Silhouette and Plan routes a sub-screen spec opens.
     'wardrobe/silhouette': 'silhouette',
     'commerce/premium/planner': 'planner',
+    'commerce/premium/trips': 'trips',
   }
   return known[path] ?? null
 }
@@ -609,6 +610,7 @@ export function bodies(
     capsules: checked(outfitCapsuleListResponseSchema, listPage(populated, capsule)),
     // Story CC-7.12 D5: the one-look read behind /looks/saved/<id>. Any other id is a 404.
     'saved-look': checked(savedLookResponseSchema, { data: savedLook }),
+    trips: { data: [] },
     'events-poll': { events: [], nextSince: null },
     silhouette: checked(silhouetteProfileResponseSchema, {
       data: {

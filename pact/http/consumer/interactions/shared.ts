@@ -189,6 +189,10 @@ export type ContractApiClient = Pick<
   | 'logWear'
   | 'undoWear'
   | 'getClosetInsights'
+  | 'apiV1CommercePremiumTripsGet'
+  | 'apiV1CommercePremiumTripsPost'
+  | 'apiV1CommercePremiumTripsTripIdGet'
+  | 'apiV1CommercePremiumTripsTripIdDaysPut'
 >
 
 export type CreateClient = (mockServer: V3MockServer) => ContractApiClient
