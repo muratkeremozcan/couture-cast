@@ -1795,5 +1795,27 @@
       "upgrade": "Passer à Premium"
     },
     "loadMore": "Afficher plus"
+  },
+  "trips": {
+    "title": "Voyages",
+    "new": "Nouveau voyage",
+    "destination": "Destination",
+    "startDate": "Date de début",
+    "endDate": "Date de fin",
+    "create": "Créer le voyage",
+    "back": "Retour aux voyages",
+    "cancel": "Annuler",
+    "chooseLook": "Choisir une tenue",
+    "changeLook": "Changer de tenue",
+    "forecastUnavailable": "Prévisions indisponibles",
+    "lookSaved": "Tenue enregistrée",
+    "addDestination": "Ajouter une destination",
+    "dateFormat": "AAAA-MM-JJ",
+    "dateError": "Saisis une période de 1 à 14 jours.",
+    "noLooks": "Enregistre une tenue dans Looks pour la choisir ici.",
+    "moreLooks": "Plus de tenues",
+    "error": "Impossible de mettre à jour tes voyages. Réessaie.",
+    "retry": "Réessayer",
+    "loading": "Un instant…"
   }
 }

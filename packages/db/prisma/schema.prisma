@@ -344,6 +344,7 @@ model User {
   palette_profile                     PaletteProfile?
   advisor_recommendation_states       AdvisorRecommendationState[]
   planner_day_plans                   PlannerDayPlan[]
+  trips                               Trip[]
   community_comment_analytics_subject CommunityCommentAnalyticsSubject?
   community_comments                  CommunityComment[]
   community_comment_receipts          CommunityCommentReceipt[]
@@ -1953,6 +1954,36 @@ model PlannerDayPlan {
   @@map("PlannerDayPlan")
 }
 
+/// API-only private itinerary. Destination fields survive removal of a saved city.
+model Trip {
+  id                String             @id @default(cuid())
+  user_id           String
+  user              User               @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  destination_label String
+  location_key      String
+  time_zone         String
+  start_date        DateTime           @db.Date
+  end_date          DateTime           @db.Date
+  days              TripDaySelection[]
+
+  @@unique([id, user_id])
+  @@unique([user_id, location_key, start_date, end_date])
+  @@index([user_id, start_date, id])
+}
+
+/// API-only chosen look. The two composite relations enforce a common owner.
+model TripDaySelection {
+  trip_id       String
+  user_id       String
+  date          DateTime  @db.Date
+  saved_look_id String
+  trip          Trip      @relation(fields: [trip_id, user_id], references: [id, user_id], onDelete: Cascade, onUpdate: NoAction)
+  saved_look    SavedLook @relation(fields: [saved_look_id, user_id], references: [id, user_id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([trip_id, date])
+  @@index([saved_look_id, user_id])
+}
+
 /// API-only current desired state. Null selections retain the revision forever.
 model CommunityReaction {
   user_id    String
@@ -2444,6 +2475,7 @@ model SavedLook {
   created_at               DateTime        @default(now())
   updated_at               DateTime        @updatedAt
   wear_log_actions         WearLogAction[]
+  trip_day_selections      TripDaySelection[]
 
   @@unique([id, user_id])
   @@unique([user_id, idempotency_key])

@@ -1795,5 +1795,27 @@
       "upgrade": "Premium'a geç"
     },
     "loadMore": "Daha fazla göster"
+  },
+  "trips": {
+    "title": "Seyahatler",
+    "new": "Yeni seyahat",
+    "destination": "Varış noktası",
+    "startDate": "Başlangıç tarihi",
+    "endDate": "Bitiş tarihi",
+    "create": "Seyahat oluştur",
+    "back": "Seyahatlere dön",
+    "cancel": "İptal",
+    "chooseLook": "Kombin seç",
+    "changeLook": "Kombini değiştir",
+    "forecastUnavailable": "Hava tahmini yok",
+    "lookSaved": "Kombin kaydedildi",
+    "addDestination": "Varış noktası ekle",
+    "dateFormat": "YYYY-AA-GG",
+    "dateError": "1 ile 14 gün arasında bir tarih aralığı gir.",
+    "noLooks": "Burada seçmek için Kombinler bölümüne bir kombin kaydet.",
+    "moreLooks": "Daha fazla kombin",
+    "error": "Seyahatlerin güncellenemedi. Tekrar dene.",
+    "retry": "Tekrar dene",
+    "loading": "Bir dakika…"
   }
 }

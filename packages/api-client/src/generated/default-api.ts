@@ -20,6 +20,7 @@ import {
   RitualApi,
   ShareCardsApi,
   SubscriptionApi,
+  TripsApi,
   UserApi,
   WardrobeApi,
   WeatherApi,
@@ -65,6 +66,7 @@ export interface DefaultApi
     PublicApi<RitualApi>,
     PublicApi<ShareCardsApi>,
     PublicApi<SubscriptionApi>,
+    PublicApi<TripsApi>,
     PublicApi<UserApi>,
     PublicApi<WardrobeApi>,
     PublicApi<WeatherApi> {}
@@ -95,6 +97,7 @@ applyApiMixins(DefaultApi, [
   RitualApi,
   ShareCardsApi,
   SubscriptionApi,
+  TripsApi,
   UserApi,
   WardrobeApi,
   WeatherApi,

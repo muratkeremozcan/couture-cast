@@ -1795,5 +1795,27 @@
       "upgrade": "Upgrade"
     },
     "loadMore": "Show more"
+  },
+  "trips": {
+    "title": "Trips",
+    "new": "New trip",
+    "destination": "Destination",
+    "startDate": "Start date",
+    "endDate": "End date",
+    "create": "Create trip",
+    "back": "Back to trips",
+    "cancel": "Cancel",
+    "chooseLook": "Choose look",
+    "changeLook": "Change look",
+    "forecastUnavailable": "Forecast unavailable",
+    "lookSaved": "Look saved",
+    "addDestination": "Add a destination",
+    "dateFormat": "YYYY-MM-DD",
+    "dateError": "Enter a range of 1 to 14 dates.",
+    "noLooks": "Save a look in Looks to choose it here.",
+    "moreLooks": "More looks",
+    "error": "Trips could not load your changes. Try again.",
+    "retry": "Try again",
+    "loading": "One moment…"
   }
 }

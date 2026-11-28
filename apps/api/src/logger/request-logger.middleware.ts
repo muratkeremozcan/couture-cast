@@ -3,6 +3,7 @@ import pinoHttp, { type HttpLogger } from 'pino-http'
 import type { Request, Response } from 'express'
 import type { Logger } from 'pino'
 import { createBaseLogger } from './pino.config'
+import { redactTripRequestPath } from './private-trip-path.js'
 import {
   extractUserId,
   inferFeatureFromPath,
@@ -43,9 +44,9 @@ function extractDurationMs(value: unknown): number | undefined {
   return typeof responseTime === 'number' ? responseTime : undefined
 }
 
-/** The request path without its query string, whose values can carry tokens. */
+/** Strip query values and private route parameters from the logged path. */
 export function normalizeRequestPath(path: string): string {
-  return path.split('?')[0] ?? path
+  return redactTripRequestPath(path.split('?')[0] ?? path)
 }
 
 export function createRequestLoggerMiddleware(

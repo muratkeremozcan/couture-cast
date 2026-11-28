@@ -20,6 +20,7 @@ import {
   ATTR_SERVICE_NAME,
   ATTR_SERVICE_VERSION,
 } from '@opentelemetry/semantic-conventions'
+import { redactTripRequestPath } from './logger/private-trip-path.js'
 
 /** Story 0.7 owner file: OpenTelemetry bootstrap and OTLP export configuration.
  * OpenTelemetry (OTEL) in this service:
@@ -195,7 +196,8 @@ const REDACTED_URL = 'REDACTED'
 function withoutQuery(raw: string, base?: string): { full: string; path: string } {
   try {
     const url = new URL(raw, base)
-    return { full: `${url.origin}${url.pathname}`, path: url.pathname }
+    const path = redactTripRequestPath(url.pathname)
+    return { full: `${url.origin}${path}`, path }
   } catch {
     return { full: REDACTED_URL, path: REDACTED_URL }
   }
@@ -216,14 +218,20 @@ export function redactOutgoingHttpSpanUrl(options: RequestOptions): Attributes {
   const host = options.hostname ?? options.host ?? 'localhost'
   const port = options.port ? `:${options.port}` : ''
   const { full, path } = withoutQuery(options.path ?? '/', `${protocol}//${host}${port}`)
-  return { 'url.full': full, 'http.url': full, 'http.target': path }
+  return { 'url.full': full, 'url.path': path, 'http.url': full, 'http.target': path }
 }
 
 /** `@opentelemetry/instrumentation-http`, incoming: the search query never reaches a span. */
 export function redactIncomingHttpSpanUrl(request: IncomingMessage): Attributes {
   const host = request.headers.host ?? 'localhost'
   const { full, path } = withoutQuery(request.url ?? '/', `http://${host}`)
-  return { 'url.query': '', 'http.url': full, 'http.target': path }
+  return {
+    'url.query': '',
+    'url.full': full,
+    'url.path': path,
+    'http.url': full,
+    'http.target': path,
+  }
 }
 
 export function createNodeAutoInstrumentations() {

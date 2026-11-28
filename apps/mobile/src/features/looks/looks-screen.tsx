@@ -194,7 +194,7 @@ function MemberLooks({ epoch }: { epoch: number }) {
               ) : null}
               {segment === 'plan' ? (
                 <View testID="looks-first-content" style={{ gap: space[3] }}>
-                  <PlannerBody />
+                  <PlannerBody showTrips />
                 </View>
               ) : null}
             </>

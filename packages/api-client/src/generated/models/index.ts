@@ -2924,6 +2924,25 @@ export interface CheckoutSessionResponseData {
    */
   url: string
 }
+/**
+ *
+ * @export
+ * @interface ChooseTripLookInput
+ */
+export interface ChooseTripLookInput {
+  /**
+   *
+   * @type {string}
+   * @memberof ChooseTripLookInput
+   */
+  date: string
+  /**
+   *
+   * @type {string}
+   * @memberof ChooseTripLookInput
+   */
+  savedLookId: string
+}
 
 /**
  *
@@ -7104,6 +7123,31 @@ export interface CreateSilhouetteUploadUrlResponseData {
    * @memberof CreateSilhouetteUploadUrlResponseData
    */
   expiresAt: string
+}
+/**
+ *
+ * @export
+ * @interface CreateTripInput
+ */
+export interface CreateTripInput {
+  /**
+   *
+   * @type {string}
+   * @memberof CreateTripInput
+   */
+  locationId: string
+  /**
+   *
+   * @type {string}
+   * @memberof CreateTripInput
+   */
+  startDate: string
+  /**
+   *
+   * @type {string}
+   * @memberof CreateTripInput
+   */
+  endDate: string
 }
 /**
  *
@@ -21597,6 +21641,214 @@ export const TrackedResponseTrackedEnum = {
 export type TrackedResponseTrackedEnum =
   (typeof TrackedResponseTrackedEnum)[keyof typeof TrackedResponseTrackedEnum]
 
+/**
+ *
+ * @export
+ * @interface Trip
+ */
+export interface Trip {
+  /**
+   *
+   * @type {string}
+   * @memberof Trip
+   */
+  id: string
+  /**
+   *
+   * @type {TripSummaryDestination}
+   * @memberof Trip
+   */
+  destination: TripSummaryDestination
+  /**
+   *
+   * @type {string}
+   * @memberof Trip
+   */
+  startDate: string
+  /**
+   *
+   * @type {string}
+   * @memberof Trip
+   */
+  endDate: string
+  /**
+   *
+   * @type {Array<TripDay>}
+   * @memberof Trip
+   */
+  days: Array<TripDay>
+}
+/**
+ *
+ * @export
+ * @interface TripDay
+ */
+export interface TripDay {
+  /**
+   *
+   * @type {string}
+   * @memberof TripDay
+   */
+  date: string
+  /**
+   *
+   * @type {TripDayForecast}
+   * @memberof TripDay
+   */
+  forecast: TripDayForecast | null
+  /**
+   *
+   * @type {string}
+   * @memberof TripDay
+   */
+  savedLookId: string | null
+  /**
+   *
+   * @type {TripDaySavedLook}
+   * @memberof TripDay
+   */
+  savedLook?: TripDaySavedLook
+}
+/**
+ *
+ * @export
+ * @interface TripDayForecast
+ */
+export interface TripDayForecast {
+  /**
+   *
+   * @type {TripDayForecastConditionEnum}
+   * @memberof TripDayForecast
+   */
+  condition: TripDayForecastConditionEnum
+  /**
+   *
+   * @type {number}
+   * @memberof TripDayForecast
+   */
+  highC: number
+  /**
+   *
+   * @type {number}
+   * @memberof TripDayForecast
+   */
+  lowC: number
+}
+
+/**
+ * @export
+ */
+export const TripDayForecastConditionEnum = {
+  clear: 'clear',
+  partly_cloudy: 'partly_cloudy',
+  cloudy: 'cloudy',
+  fog: 'fog',
+  drizzle: 'drizzle',
+  rain: 'rain',
+  sleet: 'sleet',
+  snow: 'snow',
+  thunderstorm: 'thunderstorm',
+  wind: 'wind',
+  unknown: 'unknown',
+} as const
+export type TripDayForecastConditionEnum =
+  (typeof TripDayForecastConditionEnum)[keyof typeof TripDayForecastConditionEnum]
+
+/**
+ *
+ * @export
+ * @interface TripDaySavedLook
+ */
+export interface TripDaySavedLook {
+  /**
+   *
+   * @type {string}
+   * @memberof TripDaySavedLook
+   */
+  title: string | null
+  /**
+   *
+   * @type {string}
+   * @memberof TripDaySavedLook
+   */
+  lookId: string
+}
+/**
+ *
+ * @export
+ * @interface TripListResponse
+ */
+export interface TripListResponse {
+  /**
+   *
+   * @type {Array<TripSummary>}
+   * @memberof TripListResponse
+   */
+  data: Array<TripSummary>
+}
+/**
+ *
+ * @export
+ * @interface TripResponse
+ */
+export interface TripResponse {
+  /**
+   *
+   * @type {Trip}
+   * @memberof TripResponse
+   */
+  data: Trip
+}
+/**
+ *
+ * @export
+ * @interface TripSummary
+ */
+export interface TripSummary {
+  /**
+   *
+   * @type {string}
+   * @memberof TripSummary
+   */
+  id: string
+  /**
+   *
+   * @type {TripSummaryDestination}
+   * @memberof TripSummary
+   */
+  destination: TripSummaryDestination
+  /**
+   *
+   * @type {string}
+   * @memberof TripSummary
+   */
+  startDate: string
+  /**
+   *
+   * @type {string}
+   * @memberof TripSummary
+   */
+  endDate: string
+}
+/**
+ *
+ * @export
+ * @interface TripSummaryDestination
+ */
+export interface TripSummaryDestination {
+  /**
+   *
+   * @type {string}
+   * @memberof TripSummaryDestination
+   */
+  label: string
+  /**
+   *
+   * @type {string}
+   * @memberof TripSummaryDestination
+   */
+  timeZone: string
+}
 /**
  *
  * @export
