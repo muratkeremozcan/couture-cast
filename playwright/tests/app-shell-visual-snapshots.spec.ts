@@ -87,17 +87,22 @@ test.describe('CC-7.9 tab snapshots @local-lane', () => {
           await expect(page.getByTestId('today-primary-action')).toBeEnabled()
         }
 
-        await expect(page).toHaveScreenshot(`${name}.png`, {
-          ...stableScreenshot,
-          maxDiffPixelRatio: 0.01,
-        })
+        if (screen === 'closet') {
+          await expect(page.getByTestId('closet-insights-link')).toHaveText(
+            'You wore 0% of your closet this month'
+          )
+        }
         // Copy can change fewer pixels than the screenshot comparison permits.
-        if (screen === 'home') {
+        if (screen === 'home' || screen === 'closet') {
           await page.screenshot({
             ...stableScreenshot,
             path: info.outputPath(`${name}-actual.png`),
           })
         }
+        await expect(page).toHaveScreenshot(`${name}.png`, {
+          ...stableScreenshot,
+          maxDiffPixelRatio: 0.01,
+        })
         expect(
           router.unknown().filter((request) => request.startsWith('GET ')),
           'reads the shell fixtures do not serve: add them to helpers/shell-fixtures.ts'

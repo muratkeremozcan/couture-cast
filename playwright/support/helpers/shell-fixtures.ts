@@ -1,6 +1,7 @@
 import type { Page, Request, Route } from '@playwright/test'
 import { unloggedWearFixture } from '@couture/api-client/testing/wear-log-fixtures'
 import {
+  closetInsightsResponseSchema,
   communityCommentsResponseSchema,
   communityCommentSubmissionsResponseSchema,
   communityEventsResponseSchema,
@@ -82,6 +83,7 @@ export type ShellCommunityFixture = {
 export type ShellClosetFixture = {
   garments: GarmentListResponse
   onboarding: WardrobeOnboardingStateResponse
+  insights?: ReturnType<typeof closetInsightsResponseSchema.parse>
 }
 
 export const DELAY_MS = 3000
@@ -148,6 +150,7 @@ export function readKey(url: string, method: string) {
     'user/profile': 'profile',
     'wardrobe/onboarding': 'onboarding',
     'wardrobe/garments': 'garments',
+    'wardrobe/closet-insights': 'closet-insights',
     'commerce/preferences': 'commerce-preferences',
     'commerce/subscription': 'subscription',
     'commerce/premium/access': 'premium-access',
@@ -219,6 +222,43 @@ const SAVED_LOOK_NOT_FOUND = {
 function checked<T>(schema: { parse(value: unknown): unknown }, body: T): T {
   schema.parse(body)
   return body
+}
+
+function closetFixtureData(
+  populated: boolean,
+  garment: (index: number) => {
+    id: string
+    category?: string | null
+    status: string
+    retentionStatus: string
+  },
+  options: { emptyCloset?: boolean; closet?: ShellClosetFixture }
+) {
+  const garments = checked(
+    garmentListResponseSchema,
+    options.closet?.garments ?? {
+      data:
+        populated && !options.emptyCloset
+          ? Array.from({ length: POPULATED_GARMENTS }, (_, index) => garment(index))
+          : [],
+    }
+  )
+  const active = garments.data.filter(
+    ({ status, retentionStatus }) => status === 'ready' && retentionStatus === 'active'
+  )
+  const insights = options.closet?.insights ?? {
+    data: {
+      activeGarmentCount: active.length,
+      wornGarmentCount: 0,
+      usagePercent: active.length === 0 ? null : 0,
+      mostWorn: [],
+      notWorn: active.map(({ id, category }) => ({
+        garmentId: id,
+        label: category ?? 'Garment',
+      })),
+    },
+  }
+  return { garments, 'closet-insights': checked(closetInsightsResponseSchema, insights) }
 }
 
 function feedItem(id: string, title: string) {
@@ -629,14 +669,7 @@ export function bodies(
       wardrobeOnboardingStateResponseSchema,
       options.closet?.onboarding ?? { data: onboarding }
     ),
-    garments: checked(
-      garmentListResponseSchema,
-      options.closet?.garments ?? {
-        data: populated
-          ? Array.from({ length: POPULATED_GARMENTS }, (_, i) => garment(i))
-          : [],
-      }
-    ),
+    ...closetFixtureData(populated, garment, options),
     'commerce-preferences': { data: { affiliateCtasEnabled: true } },
     subscription: { data: subscription },
     'premium-access': {
@@ -840,6 +873,11 @@ export function createShellRouter(options: {
       if (delay > 0) await new Promise((resolveDelay) => setTimeout(resolveDelay, delay))
       if (key === 'wear-log-status') {
         await route.fulfill(wearStatusAnswer(request))
+      } else if (key === 'closet-insights' && teenPending) {
+        await route.fulfill({
+          status: 403,
+          json: { message: 'Guardian consent required' },
+        })
       } else if (key === 'garments' && mode === 'closet-unavailable') await route.abort()
       else await route.fulfill(answerFor(key, request))
     } catch {
