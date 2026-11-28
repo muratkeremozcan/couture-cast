@@ -21,7 +21,9 @@ import { drainApiProxy } from '../helpers/browser-api-proxy'
 import { PREMIUM_REQUIRED_MESSAGE } from '@couture/api-client/contracts/http'
 import {
   classifyGuardedErrors,
+  CLOSET_INSIGHTS_RESPONSE_URL,
   guardExpectedError,
+  GUARDIAN_CONSENT_REFUSAL,
   PLANNER_RESPONSE_URL,
   RITUAL_RESPONSE_URL,
   unexpectedPlannerErrors,
@@ -81,6 +83,7 @@ const networkErrorMonitor = base
         // Story CC-7.12 D10: guarded below by plannerErrorGuard instead.
         PLANNER_RESPONSE_URL,
         CAPSULE_LIST_URL,
+        CLOSET_INSIGHTS_RESPONSE_URL,
         ...(environment.name === 'local'
           ? []
           : [/\/api\/v1\/moderation\/evidence-exports\/availability(\?|$)/]),
@@ -90,6 +93,7 @@ const networkErrorMonitor = base
   .extend<{
     ritualErrorGuard: void
     capsuleErrorGuard: void
+    closetInsightsErrorGuard: void
     plannerErrorGuard: void
     allowPremiumPlannerRefusal: boolean
   }>({
@@ -158,6 +162,33 @@ const networkErrorMonitor = base
         } else {
           expect(errors, 'unexpected capsule HTTP errors').toEqual([])
         }
+      },
+      { auto: true },
+    ],
+    closetInsightsErrorGuard: [
+      async ({ context }, use, testInfo) => {
+        const guard = guardExpectedError(context, CLOSET_INSIGHTS_RESPONSE_URL)
+        await use()
+        if (testInfo.annotations.some(({ type }) => type === 'skipNetworkMonitoring'))
+          return
+        const errors = await guard.settle()
+        const expected = testInfo.annotations.some(
+          ({ type }) => type === 'expectGuardianClosetInsightsRefusal'
+        )
+        if (!expected) {
+          expect(errors, 'unexpected closet insights HTTP errors').toEqual([])
+          return
+        }
+        const { allowedCount, unexpected } = classifyGuardedErrors(errors, {
+          method: 'GET',
+          status: 403,
+          code: GUARDIAN_CONSENT_REFUSAL,
+        })
+        expect(
+          allowedCount,
+          'guardian-pending closet insights read was refused'
+        ).toBeGreaterThan(0)
+        expect(unexpected, 'unexpected closet insights HTTP errors').toEqual([])
       },
       { auto: true },
     ],

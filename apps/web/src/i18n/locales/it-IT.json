@@ -293,6 +293,20 @@
     }
   },
   "wardrobe": {
+    "insights": {
+      "title": "Il tuo armadio in cifre",
+      "summary": "Hai indossato il {{percent}}% dei tuoi capi negli ultimi 30 giorni",
+      "empty": "Nessun capo per ora",
+      "mostWorn": "Più indossati",
+      "notWorn": "Mai indossati negli ultimi 30 giorni",
+      "wears_one": "{{count}} volta",
+      "wears_other": "{{count}} volte",
+      "none": "Nessuno per ora",
+      "loading": "Caricamento del riepilogo…",
+      "unavailable": "Il riepilogo non è disponibile.",
+      "failed": "Impossibile caricare il riepilogo.",
+      "retry": "Riprova"
+    },
     "capsules": {
       "title": "Capsule di outfit",
       "create": "Crea capsula",

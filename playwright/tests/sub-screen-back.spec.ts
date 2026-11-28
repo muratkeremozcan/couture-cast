@@ -8,6 +8,7 @@
 // Test design: _bmad-output/test-artifacts/test-design-7-11-five-tab-navigation-back-pattern.md.
 // Story CC-7.12 (Step 69): capsules moved to /looks/capsules (back to Saved > Capsules), the saved
 // look detail /looks/saved/ID is a new row, and Plan is a Looks segment reached by redirect.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-89-closet-insights
 import type { Page } from '@playwright/test'
 import { expect, RITUAL_RESPONSE_URL, test } from '../support/fixtures/merged-fixtures'
 import {
@@ -335,7 +336,11 @@ test.describe('CC-7.11 back on every sub-screen @local-lane', () => {
               ],
             }
           : {},
-        async ({ page, interceptNetworkCall }) => {
+        async ({ page, interceptNetworkCall }, testInfo) => {
+          const expectsInsightDenial =
+            mode === 'guardian-pending' && sub.parent === 'closet'
+          if (expectsInsightDenial)
+            testInfo.annotations.push({ type: 'expectGuardianClosetInsightsRefusal' })
           const verifyRefusalOnly = refusalScoped ? guardSavedLookRefusal(page) : null
           const { router } = await open(page, interceptNetworkCall, sub.parent, mode, sub)
           await page.goto(sub.path)
@@ -348,6 +353,10 @@ test.describe('CC-7.11 back on every sub-screen @local-lane', () => {
             sub.backTo?.direct ?? new RegExp(`${SHELL_TABS[sub.parent].path}$`)
           )
           await waitForShellSettled(page, router)
+          if (expectsInsightDenial) {
+            await expect.poll(() => router.calls('closet-insights')).toBeGreaterThan(0)
+            await expect(page.getByTestId('closet-insights-link')).toHaveCount(0)
+          }
           await expect(page.getByTestId(SHELL_TABS[sub.parent].nav)).toHaveAttribute(
             'aria-current',
             'page'

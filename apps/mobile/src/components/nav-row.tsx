@@ -11,11 +11,13 @@ export function NavRow({
   label,
   value,
   testID,
+  compact = false,
   onPress,
 }: {
   label: string
   value?: string
   testID: string
+  compact?: boolean
   onPress: () => void
 }) {
   const { colors, shell, space, type } = useTokens()
@@ -32,7 +34,7 @@ export function NavRow({
         {
           minHeight: shell.touchTarget,
           gap: space[3],
-          paddingVertical: space[3],
+          paddingVertical: compact ? space[1] : space[3],
           borderBottomColor: colors.line,
         },
       ]}
@@ -43,7 +45,10 @@ export function NavRow({
         <Text
           style={[
             !stackValue && styles.label,
-            { color: colors.ink, fontSize: type.base.fontSize },
+            {
+              color: colors.ink,
+              fontSize: compact ? type.sm.fontSize : type.base.fontSize,
+            },
           ]}
         >
           {label}

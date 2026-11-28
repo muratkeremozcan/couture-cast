@@ -3,6 +3,8 @@
 // Learning path Step 71: Today's outfit as a picture.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-71-todays-outfit-as-a-picture
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-88-wear-log
+// Learning path Step 89: Closet insights.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-89-closet-insights
 // CC-7.17 visual evidence: _bmad-output/project-knowledge/learning-path-step-by-step.md#step-74-teen-voice-and-copy
 // Story CC-7.9 test owner (TEA): 7.9-VIS-001..008, AC6 and spec D11.
 // Test design: _bmad-output/test-artifacts/test-design-7-9-one-app-shell-visual-system.md.
@@ -87,17 +89,22 @@ test.describe('CC-7.9 tab snapshots @local-lane', () => {
           await expect(page.getByTestId('today-primary-action')).toBeEnabled()
         }
 
-        await expect(page).toHaveScreenshot(`${name}.png`, {
-          ...stableScreenshot,
-          maxDiffPixelRatio: 0.01,
-        })
+        if (screen === 'closet') {
+          await expect(page.getByTestId('closet-insights-link')).toHaveText(
+            'You wore 0% of your closet in the last 30 days'
+          )
+        }
         // Copy can change fewer pixels than the screenshot comparison permits.
-        if (screen === 'home') {
+        if (screen === 'home' || screen === 'closet') {
           await page.screenshot({
             ...stableScreenshot,
             path: info.outputPath(`${name}-actual.png`),
           })
         }
+        await expect(page).toHaveScreenshot(`${name}.png`, {
+          ...stableScreenshot,
+          maxDiffPixelRatio: 0.01,
+        })
         expect(
           router.unknown().filter((request) => request.startsWith('GET ')),
           'reads the shell fixtures do not serve: add them to helpers/shell-fixtures.ts'

@@ -82,6 +82,9 @@ import { WardrobeSavedLookController } from '../../../apps/api/src/modules/wardr
 import { WardrobeSavedLookService } from '../../../apps/api/src/modules/wardrobe/wardrobe-saved-look.service.js'
 import { WardrobeWearLogController } from '../../../apps/api/src/modules/wardrobe/wardrobe-wear-log.controller.js'
 import { WardrobeWearLogService } from '../../../apps/api/src/modules/wardrobe/wardrobe-wear-log.service.js'
+import { WardrobeClosetInsightsController } from '../../../apps/api/src/modules/wardrobe/wardrobe-closet-insights.controller.js'
+import { WardrobeClosetInsightsService } from '../../../apps/api/src/modules/wardrobe/wardrobe-closet-insights.service.js'
+import { closetInsightsDouble } from './doubles/closet-insights'
 import { wearLogDouble } from './doubles/wear-log'
 import { WardrobeSilhouetteController } from '../../../apps/api/src/modules/wardrobe/wardrobe-silhouette.controller'
 import { AffiliateClickController } from '../../../apps/api/src/modules/commerce/affiliate-click.controller'
@@ -326,6 +329,7 @@ export async function startLocalPactProvider({
       WardrobeOnboardingController,
       WardrobeSavedLookController,
       WardrobeWearLogController,
+      WardrobeClosetInsightsController,
       WardrobeSilhouetteController,
       CommercePreferencesController,
       AffiliateClickController,
@@ -425,6 +429,7 @@ export async function startLocalPactProvider({
         useValue: mockWardrobeSavedLookService,
       },
       { provide: WardrobeWearLogService, useValue: wearLogDouble },
+      { provide: WardrobeClosetInsightsService, useValue: closetInsightsDouble },
       {
         provide: WardrobeSilhouetteService,
         useValue: mockWardrobeSilhouetteService,
@@ -527,7 +532,7 @@ export async function startLocalPactProvider({
       /^\/[^/]+\/capsules(\/|$|\?)/.test(req.url) ||
       /^\/onboarding(\/|$|\?)/.test(req.url) ||
       /^\/silhouette(\/|$|\?)/.test(req.url) ||
-      /^\/(saved-looks|wear-log)(\/|$|\?)/.test(req.url)
+      /^\/(saved-looks|wear-log|closet-insights)(\/|$|\?)/.test(req.url)
     ) {
       capsuleCacheHeaders.use(req, res, next)
       return

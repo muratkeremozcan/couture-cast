@@ -2,6 +2,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import {
+  CLOSET_INSIGHTS_PATH,
   FLAT_LAY_CONFIRM_PATH,
   FLAT_LAY_REVIEW_PATH,
 } from '@couture/api-client/contracts/http'
@@ -52,6 +53,7 @@ export function isPrivateAccountRoute(path: string | undefined): boolean {
     normalized === LOOK_IDEAS_ROUTE ||
     normalized === PHOTO_AI_CONSENT_ROUTE ||
     normalized === `${PHOTO_AI_CONSENT_ROUTE}/revoke` ||
+    normalized === CLOSET_INSIGHTS_PATH ||
     normalized === FLAT_LAY_REVIEW_PATH ||
     normalized === FLAT_LAY_CONFIRM_PATH
   )

@@ -9454,6 +9454,92 @@
         ],
         "additionalProperties": false
       },
+      "ClosetInsightsResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "activeGarmentCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "wornGarmentCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "usagePercent": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 100
+              },
+              "mostWorn": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "garmentId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "wearCount": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 30
+                    }
+                  },
+                  "required": [
+                    "garmentId",
+                    "label",
+                    "wearCount"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "notWorn": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "garmentId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "garmentId",
+                    "label"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "activeGarmentCount",
+              "wornGarmentCount",
+              "usagePercent",
+              "mostWorn",
+              "notWorn"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false
+      },
       "AffiliateSurface": {
         "type": "string",
         "enum": [
@@ -29394,6 +29480,121 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ConflictHttpError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/wardrobe/closet-insights": {
+      "get": {
+        "operationId": "getClosetInsights",
+        "summary": "Read the member’s 30-day closet usage",
+        "tags": [
+          "wardrobe"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z]",
+              "description": "IANA time zone identifier, for example Europe/Istanbul. Validated against the host tz database; an unknown zone is rejected."
+            },
+            "required": true,
+            "description": "IANA time zone identifier, for example Europe/Istanbul. Validated against the host tz database; an unknown zone is rejected.",
+            "name": "timeZone",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "Accept-Language",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Closet usage and rankings.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClosetInsightsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid IANA device time zone.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestHttpError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedHttpError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Guardian consent is required to access closet insights.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenHttpError"
                 }
               }
             }

@@ -37,6 +37,7 @@ import { z } from 'zod'
 import { createBaseLogger } from '../../logger/pino.config.js'
 import { GuardianConsentStateService } from '../auth/guardian-consent-state.service.js'
 import type { RequestAuthContext } from '../auth/security.types.js'
+import { activeGarmentFilter } from './wardrobe-active-garment.js'
 import { isOwnGarmentObject } from './wardrobe-upload-paths.js'
 import {
   SupabaseWardrobeStorageAdapter,
@@ -650,9 +651,7 @@ export class WardrobeSavedLookService {
       where: {
         user_id: userId,
         id: { in: ids },
-        upload_status: 'ready',
-        retention_status: 'active',
-        deletion_requested_at: null,
+        ...activeGarmentFilter,
       },
       select: { id: true, category: true, comfort_range: true },
     })

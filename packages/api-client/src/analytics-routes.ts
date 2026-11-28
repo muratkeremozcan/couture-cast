@@ -41,6 +41,7 @@ export const WEB_ANALYTICS_ROUTES = Object.freeze([
   '/teen/dashboard',
   '/terms',
   '/wardrobe',
+  '/wardrobe/insights',
   '/wardrobe/onboarding',
   // Story CC-7.11 D6: Silhouette as a route.
   '/wardrobe/silhouette',
@@ -82,6 +83,7 @@ export const MOBILE_ANALYTICS_ROUTES = Object.freeze([
   '/wardrobe-capsules',
   // Story CC-7.5 D3: the garment detail, /wardrobe-garment?id=<garment id>.
   '/wardrobe-garment',
+  '/wardrobe-insights',
   '/wardrobe-onboarding',
   '/wardrobe-silhouette',
 ] as const)

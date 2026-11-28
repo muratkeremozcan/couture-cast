@@ -11,6 +11,7 @@
 import { http, HttpResponse } from 'msw'
 import type { z } from 'zod'
 import {
+  closetInsightsResponseSchema,
   communityNotificationPreferencesResponseSchema,
   communityReactionFeedResponseSchema,
   communityReactionSpotlightResponseSchema,
@@ -116,6 +117,10 @@ export function serveScreenBudgetFixture(mode: ScreenBudgetMode, memberId: strin
   const located = hasSavedLocation(mode)
   const community = mode !== 'empty'
   const teenPending = mode === 'guardian-pending'
+  let insightsReads = 0
+  const garments = populated
+    ? Array.from({ length: SCREEN_BUDGET_GARMENTS }, (_, index) => garment(index))
+    : []
   const feedItems = community
     ? [feedItem('budget-look-1', 'Blue layers'), feedItem('budget-look-2', 'Rain shell')]
     : []
@@ -208,12 +213,25 @@ export function serveScreenBudgetFixture(mode: ScreenBudgetMode, memberId: strin
       })
     ),
     http.get('*/api/v1/wardrobe/garments', () =>
-      parsed(garmentListWireResponseSchema, {
-        data: populated
-          ? Array.from({ length: SCREEN_BUDGET_GARMENTS }, (_, index) => garment(index))
-          : [],
-      })
+      parsed(garmentListWireResponseSchema, { data: garments })
     ),
+    http.get('*/api/v1/wardrobe/closet-insights', () => {
+      insightsReads += 1
+      return teenPending
+        ? HttpResponse.json({ message: 'Guardian consent required' }, { status: 403 })
+        : parsed(closetInsightsResponseSchema, {
+            data: {
+              activeGarmentCount: garments.length,
+              wornGarmentCount: 0,
+              usagePercent: garments.length === 0 ? null : 0,
+              mostWorn: [],
+              notWorn: garments.map(({ id, category }) => ({
+                garmentId: id,
+                label: category,
+              })),
+            },
+          })
+    }),
     http.get('*/api/v1/wardrobe/saved-looks', () =>
       parsed(savedLookListResponseSchema, {
         data: [],
@@ -285,4 +303,5 @@ export function serveScreenBudgetFixture(mode: ScreenBudgetMode, memberId: strin
       })
     )
   )
+  return { insightsReads: () => insightsReads }
 }

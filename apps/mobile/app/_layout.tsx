@@ -325,6 +325,10 @@ function RootLayoutNav() {
                       name="wardrobe-capsules"
                       options={{ title: t('wardrobe.capsules.title') }}
                     />
+                    <Stack.Screen
+                      name="wardrobe-insights"
+                      options={{ title: t('wardrobe.insights.title') }}
+                    />
                     {/* Story CC-7.12 D5: a saved look's screen; it titles itself with the
                       look's name once read, and stays untitled while gone or signed out. */}
                     <Stack.Screen

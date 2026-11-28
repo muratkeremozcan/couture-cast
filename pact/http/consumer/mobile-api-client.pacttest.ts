@@ -60,6 +60,7 @@ import {
 // Learning path Step 48: Safe branded share-card export.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-48-safe-branded-share-card-export
 import { PactV4, type V3MockServer } from '@pact-foundation/pact'
+import { verifyClosetInsightsInteraction } from './interactions/wardrobe-closet-insights'
 import {
   verifyWearLogInteraction,
   wearLogInteractions,
@@ -1056,5 +1057,8 @@ describe('CoutureCastMobile -> CoutureCastApi HTTP contract', () => {
   })
   it.each(wearLogInteractions)('$name', async (interaction) => {
     await verifyWearLogInteraction(pact, createMobileClientForMockServer, interaction)
+  })
+  it('reads the member closet insights and their localized garment labels', async () => {
+    await verifyClosetInsightsInteraction(pact, createMobileClientForMockServer)
   })
 })

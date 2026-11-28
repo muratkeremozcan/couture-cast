@@ -2942,6 +2942,100 @@ export type ClimateBand = (typeof ClimateBand)[keyof typeof ClimateBand]
 /**
  *
  * @export
+ * @interface ClosetInsightsResponse
+ */
+export interface ClosetInsightsResponse {
+  /**
+   *
+   * @type {ClosetInsightsResponseData}
+   * @memberof ClosetInsightsResponse
+   */
+  data: ClosetInsightsResponseData
+}
+/**
+ *
+ * @export
+ * @interface ClosetInsightsResponseData
+ */
+export interface ClosetInsightsResponseData {
+  /**
+   *
+   * @type {number}
+   * @memberof ClosetInsightsResponseData
+   */
+  activeGarmentCount: number
+  /**
+   *
+   * @type {number}
+   * @memberof ClosetInsightsResponseData
+   */
+  wornGarmentCount: number
+  /**
+   *
+   * @type {number}
+   * @memberof ClosetInsightsResponseData
+   */
+  usagePercent: number | null
+  /**
+   *
+   * @type {Array<ClosetInsightsResponseDataMostWornInner>}
+   * @memberof ClosetInsightsResponseData
+   */
+  mostWorn: Array<ClosetInsightsResponseDataMostWornInner>
+  /**
+   *
+   * @type {Array<ClosetInsightsResponseDataNotWornInner>}
+   * @memberof ClosetInsightsResponseData
+   */
+  notWorn: Array<ClosetInsightsResponseDataNotWornInner>
+}
+/**
+ *
+ * @export
+ * @interface ClosetInsightsResponseDataMostWornInner
+ */
+export interface ClosetInsightsResponseDataMostWornInner {
+  /**
+   *
+   * @type {string}
+   * @memberof ClosetInsightsResponseDataMostWornInner
+   */
+  garmentId: string
+  /**
+   *
+   * @type {string}
+   * @memberof ClosetInsightsResponseDataMostWornInner
+   */
+  label: string
+  /**
+   *
+   * @type {number}
+   * @memberof ClosetInsightsResponseDataMostWornInner
+   */
+  wearCount: number
+}
+/**
+ *
+ * @export
+ * @interface ClosetInsightsResponseDataNotWornInner
+ */
+export interface ClosetInsightsResponseDataNotWornInner {
+  /**
+   *
+   * @type {string}
+   * @memberof ClosetInsightsResponseDataNotWornInner
+   */
+  garmentId: string
+  /**
+   *
+   * @type {string}
+   * @memberof ClosetInsightsResponseDataNotWornInner
+   */
+  label: string
+}
+/**
+ *
+ * @export
  * @interface ComfortPreferences
  */
 export interface ComfortPreferences {

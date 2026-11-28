@@ -11,10 +11,31 @@
 // Add the one gold primary beside More). Add and More live in the tab top bar the hub fills
 // through `navigation.setOptions` (D4), drawn here by `TabTopBar`.
 // Test design: _bmad-output/test-artifacts/test-design-7-11-five-tab-navigation-back-pattern.md.
+// Learning path Step 89: Closet insights.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-89-closet-insights
+// Test design: _bmad-output/test-artifacts/test-design-7-32-closet-insights.md.
 import { screenBudget } from '@couture/utils'
+import { router } from 'expo-router'
 import React from 'react'
-import { configure, render, screen, waitFor, within } from '@testing-library/react'
+import {
+  configure,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import type * as MobileApiClientModule from '@/src/lib/api-client'
+
+vi.mock('@/src/lib/api-client', async (importOriginal) => {
+  const actual = await importOriginal<typeof MobileApiClientModule>()
+  return {
+    ...actual,
+    createMobileApiClient: (options?: MobileApiClientModule.MobileApiClientOptions) =>
+      actual.createMobileApiClient({ ...options, baseUrl: window.location.origin }),
+  }
+})
 
 vi.mock('expo-localization', () => ({
   getLocales: () => [{ languageTag: 'en-US', languageCode: 'en', regionCode: 'US' }],
@@ -160,7 +181,7 @@ function renderCloset(
  * The CC-7.7 gate is open (inventory and saved looks settled) and the Closet anchor the measure
  * reads is on screen: the garment grid for a member with garments, the empty state otherwise.
  */
-async function closetSettled(fixture: ScreenBudgetMode) {
+async function closetSettled(fixture: ScreenBudgetMode, insightsReads: () => number) {
   await waitFor(() =>
     expect(screen.getByTestId('screen-gate')).toHaveAttribute('data-ready', 'true')
   )
@@ -173,6 +194,17 @@ async function closetSettled(fixture: ScreenBudgetMode) {
   } else {
     await waitFor(() => expect(screen.getByTestId('wardrobe-empty-state')).toBeVisible())
   }
+  const insight = () => screen.queryByTestId('closet-insights-link')
+  await waitFor(() => {
+    expect(insightsReads()).toBeGreaterThan(0)
+    if (fixture === 'guardian-pending') expect(insight()).toBeNull()
+    else
+      expect(insight()).toHaveTextContent(
+        fixture === 'populated'
+          ? 'You wore 0% of your closet in the last 30 days'
+          : 'No garments yet'
+      )
+  })
   expect(screen.getByTestId(ADD)).toBeVisible()
 }
 
@@ -210,9 +242,9 @@ describe('Screen budget: native Closet', () => {
 
   for (const [id, fixture] of AUDITS) {
     it(`[P0] [${id}] [7.11-BUD-002] native closet (${fixture}) is within the screen budget`, async () => {
-      serveScreenBudgetFixture(fixture, MEMBER)
+      const { insightsReads } = serveScreenBudgetFixture(fixture, MEMBER)
       renderCloset(WithTabHeader)
-      await closetSettled(fixture)
+      await closetSettled(fixture, insightsReads)
 
       const measurement = await measureNativeScreen('closet')
       expectNativeMeasureFloors(measurement, 'closet')
@@ -244,11 +276,11 @@ describe('Screen budget: native Closet', () => {
   }
 
   for (const [id, fixture] of FOLD_CASES) {
-    it(`[P0] [${id}] [7.11-NAT-011] [Codex 7.11 #2] native closet (${fixture}) opens on its own content inside the 360 x 640 fold`, async () => {
+    it(`[P0] [${id}] [7.11-NAT-011] [7.32-NATIVE] native closet (${fixture}) keeps insights and the inventory inside the 360 x 640 fold`, async () => {
       await setFoldViewport()
-      serveScreenBudgetFixture(fixture, MEMBER)
+      const { insightsReads } = serveScreenBudgetFixture(fixture, MEMBER)
       renderCloset(WithFoldScene)
-      await closetSettled(fixture)
+      await closetSettled(fixture, insightsReads)
 
       const anchor = screen.getByTestId(
         fixture === 'populated' ? 'closet-garment-grid' : 'wardrobe-empty-state'
@@ -259,7 +291,20 @@ describe('Screen budget: native Closet', () => {
       )
       const labelsStart =
         fixture === 'populated' ? screen.getByTestId('closet-category-filters') : anchor
-      expect(textBefore(labelsStart), 'text before the Closet controls').toEqual([])
+      if (fixture === 'guardian-pending') {
+        expect(screen.queryByTestId('closet-insights-link')).toBeNull()
+        expect(textBefore(labelsStart), 'text before the Closet controls').toEqual([])
+      } else {
+        const summary = screen.getByTestId('closet-insights-link')
+        expectFirstContentInFold(summary, 'Closet insights summary')
+        expect(textBefore(summary), 'text before Closet insights').toEqual([])
+        expect(summary.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+          labelsStart.getBoundingClientRect().top + 1
+        )
+        vi.mocked(router.push).mockClear()
+        fireEvent.click(summary)
+        expect(router.push).toHaveBeenCalledWith('/wardrobe-insights')
+      }
       if (fixture === 'populated') {
         expect(labelsStart.getBoundingClientRect().bottom).toBeLessThanOrEqual(
           anchor.getBoundingClientRect().top + 1

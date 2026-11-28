@@ -293,6 +293,20 @@
     }
   },
   "wardrobe": {
+    "insights": {
+      "title": "Resumo do seu armário",
+      "summary": "Você usou {{percent}}% do armário nos últimos 30 dias",
+      "empty": "Nenhuma peça ainda",
+      "mostWorn": "Mais usadas",
+      "notWorn": "Sem uso há 30 dias",
+      "wears_one": "{{count}} vez",
+      "wears_other": "{{count}} vezes",
+      "none": "Nenhuma por enquanto",
+      "loading": "Carregando o resumo…",
+      "unavailable": "O resumo do armário está indisponível.",
+      "failed": "Não foi possível carregar o resumo.",
+      "retry": "Tentar de novo"
+    },
     "capsules": {
       "title": "Cápsulas de look",
       "create": "Criar cápsula",

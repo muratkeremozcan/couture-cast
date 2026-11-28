@@ -9,6 +9,7 @@ export interface NavRowProps {
   label: string
   value?: string
   testId: string
+  compact?: boolean
   /**
    * The last row of a group that a ruled section follows: it drops its own rule, so the two
    * rules never frame an empty band (Profile's rows above Locations).
@@ -17,14 +18,21 @@ export interface NavRowProps {
 }
 
 /** A neutral full-width link row with a chevron: a 44 px target with a rule below. */
-export function NavRow({ href, label, value, testId, last = false }: NavRowProps) {
+export function NavRow({
+  href,
+  label,
+  value,
+  testId,
+  last = false,
+  compact = false,
+}: NavRowProps) {
   return (
     <Link
       href={href}
       data-testid={testId}
-      className={`flex min-h-touch items-center justify-between gap-2 py-3 text-base font-medium text-ink ${
-        last ? '' : 'border-b border-line'
-      }`}
+      className={`flex min-h-touch items-center justify-between gap-2 font-medium text-ink ${
+        compact ? 'text-sm' : 'py-3 text-base'
+      } ${last ? '' : 'border-b border-line'}`}
     >
       <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-4 gap-y-1 [overflow-wrap:anywhere]">
         <span className="min-w-0">{label}</span>

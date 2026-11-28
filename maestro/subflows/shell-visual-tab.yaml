@@ -1,4 +1,6 @@
 # Story CC-7.9 (TEA): one tab's snapshot for maestro/shell-visual-snapshots.yaml.
+# Learning path Step 89: Closet insights.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-89-closet-insights
 # env: TAB_ID (tab-home ...), TITLE (top bar title), NAME (home ...), SCHEME (light or dark).
 appId: ${MAESTRO_APP_ID}
 ---
@@ -32,6 +34,15 @@ appId: ${MAESTRO_APP_ID}
           id: 'today-outfit-catalog-1'
       - assertNotVisible:
           id: 'hourly-forecast-ribbon'
+- runFlow:
+    when:
+      true: ${NAME === 'wardrobe'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: 'closet-insights-link'
+            text: 'You wore 0% of your closet in the last 30 days'
+          timeout: 15000
 - waitForAnimationToEnd:
     timeout: 5000
 # Capture only. scripts/visual-baselines/compare-native.mjs compares all eight screens after the

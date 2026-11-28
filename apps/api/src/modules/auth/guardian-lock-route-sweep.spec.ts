@@ -114,10 +114,8 @@ const GUARDIAN_CONSENT_ROUTES = [
 ]
 
 /**
- * Handlers whose teen consent check runs inside their own transaction instead of the guard
- * (community comments, reactions and sync). Under policy off they let a waiting teen through
- * like the guard does; under required_13_15 some admit a waiting teen to reads, which is
- * teen-path finding B-5 on the re-enable checklist.
+ * Handlers that check teen consent under the member lock inside their own transaction.
+ * Closet insights requires an active account. Community handlers use their own consent rules.
  */
 const CONSENT_CHECKED_IN_TRANSACTION = [
   'CommunityCommentsController.create',
@@ -132,6 +130,7 @@ const CONSENT_CHECKED_IN_TRANSACTION = [
   'CommunitySyncController.preferencesGet',
   'CommunitySyncController.preferencesPatch',
   'CommunitySyncController.resolve',
+  'WardrobeClosetInsightsController.getClosetInsights',
 ]
 
 describe.each(['off', 'required_13_15'] as const)(

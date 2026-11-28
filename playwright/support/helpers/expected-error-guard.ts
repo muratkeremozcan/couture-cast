@@ -13,6 +13,9 @@ export type GuardedError = {
 export type AllowedError = { method: string; status: number; code: string }
 
 export const RITUAL_RESPONSE_URL = /^https?:\/\/[^/]+\/api\/v1\/ritual(?:\?|$)/
+export const CLOSET_INSIGHTS_RESPONSE_URL =
+  /^https?:\/\/[^/]+\/api\/v1\/wardrobe\/closet-insights(?:\?|$)/
+export const GUARDIAN_CONSENT_REFUSAL = 'Guardian consent required before continuing'
 
 /**
  * Story CC-7.12 D10: a free member's Plan reads the planner and gets the Premium-required 403,
