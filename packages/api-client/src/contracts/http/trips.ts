@@ -6,12 +6,14 @@ import { weatherConditionSchema } from './weather'
 export const TRIPS_PATH = '/api/v1/commerce/premium/trips'
 export const MAX_TRIP_DAYS = 14
 export const TRIP_PAGE_SIZE = 25
+const millisecondsPerDay = 86_400_000
 export const tripDateSchema = z.iso
   .date()
   .refine((date) => !date.startsWith('0000-'))
   .openapi({
     description:
       'Destination-local calendar date in YYYY-MM-DD format, with year 0001 through 9999.',
+    pattern: '^(?!0000-)[0-9]{4}-[0-9]{2}-[0-9]{2}$',
   })
 const identifier = z.string().min(1).max(128)
 export const tripListQuerySchema = z
@@ -28,13 +30,18 @@ export function tripDateTimestamp(date: string): number {
   return Date.parse(`${date}T00:00:00Z`)
 }
 
+function tripDayCount(startDate: string, endDate: string): number {
+  return (
+    (tripDateTimestamp(endDate) - tripDateTimestamp(startDate)) / millisecondsPerDay + 1
+  )
+}
+
 export const createTripInputSchema = z
   .object({ locationId: identifier, startDate: tripDateSchema, endDate: tripDateSchema })
   .strict()
   .refine(
     ({ startDate, endDate }) => {
-      const days =
-        (tripDateTimestamp(endDate) - tripDateTimestamp(startDate)) / 86_400_000 + 1
+      const days = tripDayCount(startDate, endDate)
       return days >= 1 && days <= MAX_TRIP_DAYS
     },
     { message: 'Trips must cover 1 to 14 dates.', path: ['endDate'] }
@@ -48,41 +55,59 @@ export const chooseTripLookInputSchema = z
   .object({ date: tripDateSchema, savedLookId: identifier })
   .strict()
 
-const tripSummarySchema = z
-  .object({
-    id: identifier,
-    destination: z.object({
-      label: nonEmptyStringSchema,
-      timeZone: nonEmptyStringSchema,
-    }),
-    startDate: tripDateSchema,
-    endDate: tripDateSchema,
-  })
-  .openapi('TripSummary')
+const tripSummaryFields = {
+  id: identifier,
+  destination: z.strictObject({
+    label: nonEmptyStringSchema,
+    timeZone: nonEmptyStringSchema,
+  }),
+  startDate: tripDateSchema,
+  endDate: tripDateSchema,
+}
+const tripSummarySchema = z.strictObject(tripSummaryFields).openapi('TripSummary')
 
-const tripForecastSchema = z.object({
+const tripForecastSchema = z.strictObject({
   condition: weatherConditionSchema,
   highC: z.number().finite(),
   lowC: z.number().finite(),
 })
 
 const tripDaySchema = z
-  .object({
+  .strictObject({
     date: tripDateSchema,
     forecast: tripForecastSchema.nullable(),
     savedLookId: identifier.nullable(),
     savedLook: z
-      .object({ title: z.string().nullable(), lookId: nonEmptyStringSchema })
+      .strictObject({ title: z.string().nullable(), lookId: nonEmptyStringSchema })
       .optional(),
   })
   .openapi('TripDay')
 
-const tripSchema = tripSummarySchema
-  .extend({ days: z.array(tripDaySchema).min(1).max(MAX_TRIP_DAYS) })
-  .openapi('Trip')
+const tripSchema = z
+  .strictObject({
+    ...tripSummaryFields,
+    days: z.array(tripDaySchema).min(1).max(MAX_TRIP_DAYS),
+  })
+  .refine(
+    ({ startDate, endDate, days }) => {
+      const start = tripDateTimestamp(startDate)
+      return (
+        days.length === tripDayCount(startDate, endDate) &&
+        days.every(
+          ({ date }, index) =>
+            tripDateTimestamp(date) === start + index * millisecondsPerDay
+        )
+      )
+    },
+    { message: 'Trip days must cover all dates in order.', path: ['days'] }
+  )
+  .openapi('Trip', {
+    description:
+      'Contains one day for each date from startDate through endDate, in order, with no gaps or duplicates.',
+  })
 
-export const tripResponseSchema = z.object({ data: tripSchema })
-export const tripListResponseSchema = z.object({
+export const tripResponseSchema = z.strictObject({ data: tripSchema })
+export const tripListResponseSchema = z.strictObject({
   data: z.array(tripSummarySchema).max(TRIP_PAGE_SIZE),
   nextCursor: identifier.optional(),
 })
@@ -102,8 +127,10 @@ export function registerTripContracts(
   const choose = registry.register('ChooseTripLookInput', chooseTripLookInputSchema)
   const list = registry.register('TripListResponse', tripListResponseSchema)
   const detail = registry.register('TripResponse', tripResponseSchema)
+  const headers = z.object({ 'Cache-Control': z.literal('private, no-store') })
   const response = (description: string, schema: z.ZodType) => ({
     description,
+    headers,
     content: { 'application/json': { schema } },
   })
   const shared = {
@@ -117,7 +144,19 @@ export function registerTripContracts(
       common.forbiddenHttpErrorSchema
     ),
     500: response('Internal server error', common.internalServerErrorHttpErrorSchema),
-    503: response('Planner disabled', common.serviceUnavailableHttpErrorSchema),
+    503: response(
+      'Planner disabled or authentication unavailable',
+      z.union([
+        common.serviceUnavailableHttpErrorSchema,
+        z.strictObject({
+          statusCode: z.literal(503),
+          error: z.literal('Service Unavailable'),
+          message: nonEmptyStringSchema,
+          code: z.literal('unavailable'),
+          retryAfterSeconds: z.number().int().positive(),
+        }),
+      ])
+    ),
   }
   const invalid = response('Invalid trip input', common.badRequestHttpErrorSchema)
   const notFound = response(

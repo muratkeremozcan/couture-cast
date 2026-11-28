@@ -63,7 +63,7 @@ function privateHttpException(error: unknown): HttpException {
     status >= 600 ||
     !STATUS_CODES[status]
   )
-    return new InternalServerErrorException()
+    return new InternalServerErrorException('Internal Server Error')
   return new HttpException(STATUS_CODES[status], status)
 }
 

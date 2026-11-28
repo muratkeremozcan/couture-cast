@@ -112,6 +112,12 @@ those code paths. CI verifies the published revision.
 | P2-3    | Page the Trips list, require finite forecast temperatures and use the Looks translation instance. |
 | P3-1    | Add the Step 90 index and test links and close the sprint story.                                  |
 
+CodeRabbit reviewed the opening head once. The native app announces a saved look through its
+shared accessibility announcer. Draft dates survive a successful access recheck within the same
+session. The generated contract closes trip objects, checks the calendar sequence and publishes
+response cache and error behavior. The private API error filter returns a fixed 500 envelope.
+The two fixture findings were fixed in the opening CI repair.
+
 ## Design notes
 
 - `GET /api/v1/commerce/premium/trips` lists up to 25 summaries per page. Pass the returned

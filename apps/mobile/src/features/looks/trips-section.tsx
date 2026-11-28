@@ -1,4 +1,4 @@
-import { useCallback, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { router, useFocusEffect } from 'expo-router'
 import { AppState, Pressable, Text, TextInput, View } from 'react-native'
 import { useTranslation } from 'react-i18next'
@@ -8,7 +8,11 @@ import {
   ResponseError,
   TripsPlan,
 } from '@couture/api-client'
-import { tripDateTimestamp } from '@couture/api-client/contracts/http'
+import {
+  tripDateTimestamp,
+  type CreateTripInput,
+} from '@couture/api-client/contracts/http'
+import { useAccessibilityAnnouncer } from '@/src/hooks/use-accessibility-announcer'
 import { createMobileApiClient } from '@/src/lib/api-client'
 import { formatTemperature } from '@/src/lib/formatters'
 import {
@@ -83,14 +87,26 @@ function MemberTrips({ owner, epoch }: { owner: string; epoch: number }) {
     return new TripsPlan(api, api.listLocations, api.listLooks, current)
   })
   const state = useSyncExternalStore(plan.subscribe, plan.getSnapshot, plan.getSnapshot)
+  const focused = useRef(false)
+  const { announce } = useAccessibilityAnnouncer()
+  useEffect(() => {
+    if (state.saved) {
+      announce('feedback', t('trips.lookSaved'), {
+        stillCurrent: () =>
+          focused.current && mobileIdentityEpoch() === epoch && plan.getSnapshot().saved,
+      })
+    }
+  }, [announce, epoch, plan, state.saved, t])
 
   useFocusEffect(
     useCallback(() => {
+      focused.current = true
       void plan.refresh()
       const listener = AppState.addEventListener('change', (next) => {
         if (next === 'active') void plan.refresh()
       })
       return () => {
+        focused.current = false
         listener.remove()
         plan.cancel()
       }
@@ -175,6 +191,7 @@ function MemberTrips({ owner, epoch }: { owner: string; epoch: number }) {
       {state.view === 'create' && (
         <TripDraft
           locations={state.locations}
+          draft={state.draft}
           busy={busy}
           error={state.error}
           plan={plan}
@@ -263,29 +280,25 @@ function MemberTrips({ owner, epoch }: { owner: string; epoch: number }) {
           {t('trips.loading')}
         </Text>
       )}
-      {state.saved && (
-        <Text accessibilityLiveRegion="polite" style={muted}>
-          {t('trips.lookSaved')}
-        </Text>
-      )}
+      {state.saved && <Text style={muted}>{t('trips.lookSaved')}</Text>}
     </View>
   )
 }
 
 function TripForm({
   locations,
+  draft,
   busy,
   plan,
 }: {
   locations: { id: string; label: string }[]
+  draft: CreateTripInput
   busy: boolean
   plan: TripsPlan
 }) {
   const { t } = useTranslation()
   const { colors, radius, space } = useTokens()
-  const [locationId, setLocationId] = useState(locations[0]?.id ?? '')
-  const [startDate, setStartDate] = useState('')
-  const [endDate, setEndDate] = useState('')
+  const { locationId, startDate, endDate } = draft
   const field = {
     color: colors.ink,
     minHeight: 44,
@@ -306,7 +319,7 @@ function TripForm({
           accessibilityLabel={location.label}
           accessibilityState={{ checked: locationId === location.id, disabled: busy }}
           disabled={busy}
-          onPress={() => setLocationId(location.id)}
+          onPress={() => plan.updateDraft({ locationId: location.id })}
           style={{
             ...field,
             justifyContent: 'center',
@@ -333,7 +346,7 @@ function TripForm({
         autoCorrect={false}
         editable={!busy}
         value={startDate}
-        onChangeText={setStartDate}
+        onChangeText={(startDate) => plan.updateDraft({ startDate })}
         maxLength={10}
       />
       <Text style={{ color: colors.ink }}>{t('trips.endDate')}</Text>
@@ -346,7 +359,7 @@ function TripForm({
         autoCorrect={false}
         editable={!busy}
         value={endDate}
-        onChangeText={setEndDate}
+        onChangeText={(endDate) => plan.updateDraft({ endDate })}
         maxLength={10}
       />
       <TripButton
@@ -362,16 +375,22 @@ function TripForm({
 
 function TripDraft({
   locations,
+  draft,
   busy,
   error,
   plan,
-}: Pick<ReturnType<TripsPlan['getSnapshot']>, 'locations' | 'busy' | 'error'> & {
+}: Pick<
+  ReturnType<TripsPlan['getSnapshot']>,
+  'locations' | 'draft' | 'busy' | 'error'
+> & {
   plan: TripsPlan
 }) {
   const { t } = useTranslation()
   return (
     <>
-      {locations.length > 0 && <TripForm locations={locations} busy={busy} plan={plan} />}
+      {locations.length > 0 && draft && (
+        <TripForm locations={locations} draft={draft} busy={busy} plan={plan} />
+      )}
       {!busy && locations.length === 0 && error === 'request' && (
         <TripButton label={t('trips.retry')} onPress={() => void plan.newTrip()} />
       )}

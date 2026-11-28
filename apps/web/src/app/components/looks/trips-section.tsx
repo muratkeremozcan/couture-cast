@@ -135,6 +135,7 @@ function MemberTrips({ scope }: { scope: string }) {
       {state.view === 'create' && (
         <TripDraft
           locations={state.locations}
+          draft={state.draft}
           busy={busy}
           error={state.error}
           plan={plan}
@@ -305,17 +306,16 @@ function TripSummaries({
   )
 }
 
-function formText(form: FormData, key: string): string {
-  const value = form.get(key)
-  return typeof value === 'string' ? value : ''
-}
-
 function TripDraft({
   locations,
+  draft,
   busy,
   error,
   plan,
-}: Pick<ReturnType<TripsPlan['getSnapshot']>, 'locations' | 'busy' | 'error'> & {
+}: Pick<
+  ReturnType<TripsPlan['getSnapshot']>,
+  'locations' | 'draft' | 'busy' | 'error'
+> & {
   plan: TripsPlan
 }) {
   const { t } = useTranslation('translation', { i18n: getI18n(), useSuspense: false })
@@ -326,17 +326,12 @@ function TripDraft({
   }, [hasLocations])
   return (
     <>
-      {locations.length > 0 && (
+      {hasLocations && draft && (
         <form
           className="space-y-3"
           onSubmit={(event) => {
             event.preventDefault()
-            const form = new FormData(event.currentTarget)
-            void plan.createTrip({
-              locationId: formText(form, 'locationId'),
-              startDate: formText(form, 'startDate'),
-              endDate: formText(form, 'endDate'),
-            })
+            void plan.createTrip(draft)
           }}
         >
           <label className="block space-y-1 text-sm font-semibold text-ink">
@@ -344,6 +339,10 @@ function TripDraft({
             <select
               ref={destinationRef}
               name="locationId"
+              value={draft.locationId}
+              onChange={(event) =>
+                plan.updateDraft({ locationId: event.currentTarget.value })
+              }
               className={field}
               disabled={busy}
             >
@@ -359,6 +358,10 @@ function TripDraft({
               <span>{t('trips.startDate')}</span>
               <input
                 name="startDate"
+                value={draft.startDate}
+                onChange={(event) =>
+                  plan.updateDraft({ startDate: event.currentTarget.value })
+                }
                 data-testid="trip-start-date"
                 type="date"
                 className={field}
@@ -370,6 +373,10 @@ function TripDraft({
               <span>{t('trips.endDate')}</span>
               <input
                 name="endDate"
+                value={draft.endDate}
+                onChange={(event) =>
+                  plan.updateDraft({ endDate: event.currentTarget.value })
+                }
                 data-testid="trip-end-date"
                 type="date"
                 className={field}

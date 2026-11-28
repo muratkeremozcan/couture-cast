@@ -855,6 +855,266 @@ export type ApiHealthResponseServiceEnum =
 /**
  *
  * @export
+ * @interface ApiV1CommercePremiumTripsGet503Response
+ */
+export interface ApiV1CommercePremiumTripsGet503Response {
+  /**
+   *
+   * @type {ApiV1CommercePremiumTripsGet503ResponseStatusCodeEnum}
+   * @memberof ApiV1CommercePremiumTripsGet503Response
+   */
+  statusCode: ApiV1CommercePremiumTripsGet503ResponseStatusCodeEnum
+  /**
+   *
+   * @type {string}
+   * @memberof ApiV1CommercePremiumTripsGet503Response
+   */
+  message: string
+  /**
+   *
+   * @type {ApiV1CommercePremiumTripsGet503ResponseErrorEnum}
+   * @memberof ApiV1CommercePremiumTripsGet503Response
+   */
+  error: ApiV1CommercePremiumTripsGet503ResponseErrorEnum
+  /**
+   *
+   * @type {ApiV1CommercePremiumTripsGet503ResponseCodeEnum}
+   * @memberof ApiV1CommercePremiumTripsGet503Response
+   */
+  code: ApiV1CommercePremiumTripsGet503ResponseCodeEnum
+  /**
+   *
+   * @type {number}
+   * @memberof ApiV1CommercePremiumTripsGet503Response
+   */
+  retryAfterSeconds: number
+}
+
+/**
+ * @export
+ */
+export const ApiV1CommercePremiumTripsGet503ResponseStatusCodeEnum = {
+  NUMBER_503: 503,
+} as const
+export type ApiV1CommercePremiumTripsGet503ResponseStatusCodeEnum =
+  (typeof ApiV1CommercePremiumTripsGet503ResponseStatusCodeEnum)[keyof typeof ApiV1CommercePremiumTripsGet503ResponseStatusCodeEnum]
+
+/**
+ * @export
+ */
+export const ApiV1CommercePremiumTripsGet503ResponseErrorEnum = {
+  Service_Unavailable: 'Service Unavailable',
+} as const
+export type ApiV1CommercePremiumTripsGet503ResponseErrorEnum =
+  (typeof ApiV1CommercePremiumTripsGet503ResponseErrorEnum)[keyof typeof ApiV1CommercePremiumTripsGet503ResponseErrorEnum]
+
+/**
+ * @export
+ */
+export const ApiV1CommercePremiumTripsGet503ResponseCodeEnum = {
+  unavailable: 'unavailable',
+} as const
+export type ApiV1CommercePremiumTripsGet503ResponseCodeEnum =
+  (typeof ApiV1CommercePremiumTripsGet503ResponseCodeEnum)[keyof typeof ApiV1CommercePremiumTripsGet503ResponseCodeEnum]
+
+/**
+ *
+ * @export
+ * @interface ApiV1CommercePremiumTripsGet503ResponseAnyOf
+ */
+export interface ApiV1CommercePremiumTripsGet503ResponseAnyOf {
+  /**
+   *
+   * @type {ApiV1CommercePremiumTripsGet503ResponseAnyOfStatusCodeEnum}
+   * @memberof ApiV1CommercePremiumTripsGet503ResponseAnyOf
+   */
+  statusCode: ApiV1CommercePremiumTripsGet503ResponseAnyOfStatusCodeEnum
+  /**
+   *
+   * @type {ApiV1CommercePremiumTripsGet503ResponseAnyOfErrorEnum}
+   * @memberof ApiV1CommercePremiumTripsGet503ResponseAnyOf
+   */
+  error: ApiV1CommercePremiumTripsGet503ResponseAnyOfErrorEnum
+  /**
+   *
+   * @type {string}
+   * @memberof ApiV1CommercePremiumTripsGet503ResponseAnyOf
+   */
+  message: string
+  /**
+   *
+   * @type {ApiV1CommercePremiumTripsGet503ResponseAnyOfCodeEnum}
+   * @memberof ApiV1CommercePremiumTripsGet503ResponseAnyOf
+   */
+  code: ApiV1CommercePremiumTripsGet503ResponseAnyOfCodeEnum
+  /**
+   *
+   * @type {number}
+   * @memberof ApiV1CommercePremiumTripsGet503ResponseAnyOf
+   */
+  retryAfterSeconds: number
+}
+
+/**
+ * @export
+ */
+export const ApiV1CommercePremiumTripsGet503ResponseAnyOfStatusCodeEnum = {
+  NUMBER_503: 503,
+} as const
+export type ApiV1CommercePremiumTripsGet503ResponseAnyOfStatusCodeEnum =
+  (typeof ApiV1CommercePremiumTripsGet503ResponseAnyOfStatusCodeEnum)[keyof typeof ApiV1CommercePremiumTripsGet503ResponseAnyOfStatusCodeEnum]
+
+/**
+ * @export
+ */
+export const ApiV1CommercePremiumTripsGet503ResponseAnyOfErrorEnum = {
+  Service_Unavailable: 'Service Unavailable',
+} as const
+export type ApiV1CommercePremiumTripsGet503ResponseAnyOfErrorEnum =
+  (typeof ApiV1CommercePremiumTripsGet503ResponseAnyOfErrorEnum)[keyof typeof ApiV1CommercePremiumTripsGet503ResponseAnyOfErrorEnum]
+
+/**
+ * @export
+ */
+export const ApiV1CommercePremiumTripsGet503ResponseAnyOfCodeEnum = {
+  unavailable: 'unavailable',
+} as const
+export type ApiV1CommercePremiumTripsGet503ResponseAnyOfCodeEnum =
+  (typeof ApiV1CommercePremiumTripsGet503ResponseAnyOfCodeEnum)[keyof typeof ApiV1CommercePremiumTripsGet503ResponseAnyOfCodeEnum]
+
+/**
+ *
+ * @export
+ * @interface ApiV1CommercePremiumTripsPost503Response
+ */
+export interface ApiV1CommercePremiumTripsPost503Response {
+  /**
+   *
+   * @type {ApiV1CommercePremiumTripsPost503ResponseStatusCodeEnum}
+   * @memberof ApiV1CommercePremiumTripsPost503Response
+   */
+  statusCode: ApiV1CommercePremiumTripsPost503ResponseStatusCodeEnum
+  /**
+   *
+   * @type {string}
+   * @memberof ApiV1CommercePremiumTripsPost503Response
+   */
+  message: string
+  /**
+   *
+   * @type {ApiV1CommercePremiumTripsPost503ResponseErrorEnum}
+   * @memberof ApiV1CommercePremiumTripsPost503Response
+   */
+  error: ApiV1CommercePremiumTripsPost503ResponseErrorEnum
+  /**
+   *
+   * @type {ApiV1CommercePremiumTripsPost503ResponseCodeEnum}
+   * @memberof ApiV1CommercePremiumTripsPost503Response
+   */
+  code: ApiV1CommercePremiumTripsPost503ResponseCodeEnum
+  /**
+   *
+   * @type {number}
+   * @memberof ApiV1CommercePremiumTripsPost503Response
+   */
+  retryAfterSeconds: number
+}
+
+/**
+ * @export
+ */
+export const ApiV1CommercePremiumTripsPost503ResponseStatusCodeEnum = {
+  NUMBER_503: 503,
+} as const
+export type ApiV1CommercePremiumTripsPost503ResponseStatusCodeEnum =
+  (typeof ApiV1CommercePremiumTripsPost503ResponseStatusCodeEnum)[keyof typeof ApiV1CommercePremiumTripsPost503ResponseStatusCodeEnum]
+
+/**
+ * @export
+ */
+export const ApiV1CommercePremiumTripsPost503ResponseErrorEnum = {
+  Service_Unavailable: 'Service Unavailable',
+} as const
+export type ApiV1CommercePremiumTripsPost503ResponseErrorEnum =
+  (typeof ApiV1CommercePremiumTripsPost503ResponseErrorEnum)[keyof typeof ApiV1CommercePremiumTripsPost503ResponseErrorEnum]
+
+/**
+ * @export
+ */
+export const ApiV1CommercePremiumTripsPost503ResponseCodeEnum = {
+  unavailable: 'unavailable',
+} as const
+export type ApiV1CommercePremiumTripsPost503ResponseCodeEnum =
+  (typeof ApiV1CommercePremiumTripsPost503ResponseCodeEnum)[keyof typeof ApiV1CommercePremiumTripsPost503ResponseCodeEnum]
+
+/**
+ *
+ * @export
+ * @interface ApiV1CommercePremiumTripsPost503ResponseAnyOf
+ */
+export interface ApiV1CommercePremiumTripsPost503ResponseAnyOf {
+  /**
+   *
+   * @type {ApiV1CommercePremiumTripsPost503ResponseAnyOfStatusCodeEnum}
+   * @memberof ApiV1CommercePremiumTripsPost503ResponseAnyOf
+   */
+  statusCode: ApiV1CommercePremiumTripsPost503ResponseAnyOfStatusCodeEnum
+  /**
+   *
+   * @type {ApiV1CommercePremiumTripsPost503ResponseAnyOfErrorEnum}
+   * @memberof ApiV1CommercePremiumTripsPost503ResponseAnyOf
+   */
+  error: ApiV1CommercePremiumTripsPost503ResponseAnyOfErrorEnum
+  /**
+   *
+   * @type {string}
+   * @memberof ApiV1CommercePremiumTripsPost503ResponseAnyOf
+   */
+  message: string
+  /**
+   *
+   * @type {ApiV1CommercePremiumTripsPost503ResponseAnyOfCodeEnum}
+   * @memberof ApiV1CommercePremiumTripsPost503ResponseAnyOf
+   */
+  code: ApiV1CommercePremiumTripsPost503ResponseAnyOfCodeEnum
+  /**
+   *
+   * @type {number}
+   * @memberof ApiV1CommercePremiumTripsPost503ResponseAnyOf
+   */
+  retryAfterSeconds: number
+}
+
+/**
+ * @export
+ */
+export const ApiV1CommercePremiumTripsPost503ResponseAnyOfStatusCodeEnum = {
+  NUMBER_503: 503,
+} as const
+export type ApiV1CommercePremiumTripsPost503ResponseAnyOfStatusCodeEnum =
+  (typeof ApiV1CommercePremiumTripsPost503ResponseAnyOfStatusCodeEnum)[keyof typeof ApiV1CommercePremiumTripsPost503ResponseAnyOfStatusCodeEnum]
+
+/**
+ * @export
+ */
+export const ApiV1CommercePremiumTripsPost503ResponseAnyOfErrorEnum = {
+  Service_Unavailable: 'Service Unavailable',
+} as const
+export type ApiV1CommercePremiumTripsPost503ResponseAnyOfErrorEnum =
+  (typeof ApiV1CommercePremiumTripsPost503ResponseAnyOfErrorEnum)[keyof typeof ApiV1CommercePremiumTripsPost503ResponseAnyOfErrorEnum]
+
+/**
+ * @export
+ */
+export const ApiV1CommercePremiumTripsPost503ResponseAnyOfCodeEnum = {
+  unavailable: 'unavailable',
+} as const
+export type ApiV1CommercePremiumTripsPost503ResponseAnyOfCodeEnum =
+  (typeof ApiV1CommercePremiumTripsPost503ResponseAnyOfCodeEnum)[keyof typeof ApiV1CommercePremiumTripsPost503ResponseAnyOfCodeEnum]
+
+/**
+ *
+ * @export
  * @interface ApiV1CommunityFeedGet200Response
  */
 export interface ApiV1CommunityFeedGet200Response {
@@ -1247,10 +1507,10 @@ export interface ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInner {
   author: ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerAuthor
   /**
    *
-   * @type {ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerReactions}
+   * @type {ApiV1CommunityPostsPostIdReactionPut409ResponseData}
    * @memberof ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInner
    */
-  reactions?: ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerReactions
+  reactions?: ApiV1CommunityPostsPostIdReactionPut409ResponseData
 }
 
 /**
@@ -1322,81 +1582,6 @@ export interface ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerImageAccess 
   expiresAt: string
 }
 /**
- * An authoritative single-snapshot reaction summary. total must equal the sum of applause, love and inspiration counts. revision persists after removal; generation advances on reactions, visibility and erasure changes.
- * @export
- * @interface ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerReactions
- */
-export interface ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerReactions {
-  /**
-   *
-   * @type {ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerReactionsCounts}
-   * @memberof ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerReactions
-   */
-  counts: ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerReactionsCounts
-  /**
-   *
-   * @type {number}
-   * @memberof ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerReactions
-   */
-  total: number
-  /**
-   *
-   * @type {ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerReactionsViewerReactionEnum}
-   * @memberof ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerReactions
-   */
-  viewerReaction: ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerReactionsViewerReactionEnum | null
-  /**
-   *
-   * @type {number}
-   * @memberof ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerReactions
-   */
-  revision: number
-  /**
-   *
-   * @type {number}
-   * @memberof ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerReactions
-   */
-  generation: number
-}
-
-/**
- * @export
- */
-export const ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerReactionsViewerReactionEnum =
-  {
-    applause: 'applause',
-    love: 'love',
-    inspiration: 'inspiration',
-  } as const
-export type ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerReactionsViewerReactionEnum =
-  (typeof ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerReactionsViewerReactionEnum)[keyof typeof ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerReactionsViewerReactionEnum]
-
-/**
- *
- * @export
- * @interface ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerReactionsCounts
- */
-export interface ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerReactionsCounts {
-  /**
-   *
-   * @type {number}
-   * @memberof ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerReactionsCounts
-   */
-  applause: number
-  /**
-   *
-   * @type {number}
-   * @memberof ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerReactionsCounts
-   */
-  love: number
-  /**
-   *
-   * @type {number}
-   * @memberof ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerReactionsCounts
-   */
-  inspiration: number
-}
-/**
  * @type ApiV1CommunityFeedGet403Response
  *
  * @export
@@ -1466,177 +1651,11 @@ export interface ApiV1CommunityPostsPostIdGet200Response {
 export interface ApiV1CommunityPostsPostIdGet200ResponseAnyOf {
   /**
    *
-   * @type {ApiV1CommunityPostsPostIdGet200ResponseAnyOfData}
+   * @type {ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInner}
    * @memberof ApiV1CommunityPostsPostIdGet200ResponseAnyOf
    */
-  data: ApiV1CommunityPostsPostIdGet200ResponseAnyOfData
+  data: ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInner
 }
-/**
- *
- * @export
- * @interface ApiV1CommunityPostsPostIdGet200ResponseAnyOfData
- */
-export interface ApiV1CommunityPostsPostIdGet200ResponseAnyOfData {
-  /**
-   *
-   * @type {string}
-   * @memberof ApiV1CommunityPostsPostIdGet200ResponseAnyOfData
-   */
-  id: string
-  /**
-   *
-   * @type {string}
-   * @memberof ApiV1CommunityPostsPostIdGet200ResponseAnyOfData
-   */
-  caption: string | null
-  /**
-   *
-   * @type {string}
-   * @memberof ApiV1CommunityPostsPostIdGet200ResponseAnyOfData
-   */
-  title?: string | null
-  /**
-   *
-   * @type {number}
-   * @memberof ApiV1CommunityPostsPostIdGet200ResponseAnyOfData
-   */
-  textRevision?: number
-  /**
-   *
-   * @type {string}
-   * @memberof ApiV1CommunityPostsPostIdGet200ResponseAnyOfData
-   */
-  altText: string | null
-  /**
-   * The climate band stamped when the post was published, or null if unclassified.
-   * @type {ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataClimateBandEnum}
-   * @memberof ApiV1CommunityPostsPostIdGet200ResponseAnyOfData
-   */
-  climateBand: ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataClimateBandEnum | null
-  /**
-   *
-   * @type {ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerImageAccess}
-   * @memberof ApiV1CommunityPostsPostIdGet200ResponseAnyOfData
-   */
-  imageAccess: ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerImageAccess
-  /**
-   *
-   * @type {string}
-   * @memberof ApiV1CommunityPostsPostIdGet200ResponseAnyOfData
-   */
-  publishedAt: string | null
-  /**
-   *
-   * @type {string}
-   * @memberof ApiV1CommunityPostsPostIdGet200ResponseAnyOfData
-   */
-  createdAt: string
-  /**
-   *
-   * @type {ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataStatusEnum}
-   * @memberof ApiV1CommunityPostsPostIdGet200ResponseAnyOfData
-   */
-  status: ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataStatusEnum
-  /**
-   *
-   * @type {string}
-   * @memberof ApiV1CommunityPostsPostIdGet200ResponseAnyOfData
-   */
-  challengeId: string | null
-  /**
-   *
-   * @type {ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerAuthor}
-   * @memberof ApiV1CommunityPostsPostIdGet200ResponseAnyOfData
-   */
-  author: ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerAuthor
-  /**
-   *
-   * @type {ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactions}
-   * @memberof ApiV1CommunityPostsPostIdGet200ResponseAnyOfData
-   */
-  reactions?: ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactions
-}
-
-/**
- * @export
- */
-export const ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataClimateBandEnum = {
-  cold_wet: 'cold_wet',
-  cold_dry: 'cold_dry',
-  temperate_wet: 'temperate_wet',
-  temperate_dry: 'temperate_dry',
-  warm_wet: 'warm_wet',
-  warm_dry: 'warm_dry',
-} as const
-export type ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataClimateBandEnum =
-  (typeof ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataClimateBandEnum)[keyof typeof ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataClimateBandEnum]
-
-/**
- * @export
- */
-export const ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataStatusEnum = {
-  draft: 'draft',
-  uploading: 'uploading',
-  pending_review: 'pending_review',
-  published: 'published',
-  flagged: 'flagged',
-  review_failed: 'review_failed',
-  withdrawn: 'withdrawn',
-  consent_suspended: 'consent_suspended',
-} as const
-export type ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataStatusEnum =
-  (typeof ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataStatusEnum)[keyof typeof ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataStatusEnum]
-
-/**
- * An authoritative single-snapshot reaction summary. total must equal the sum of applause, love and inspiration counts. revision persists after removal; generation advances on reactions, visibility and erasure changes.
- * @export
- * @interface ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactions
- */
-export interface ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactions {
-  /**
-   *
-   * @type {ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerReactionsCounts}
-   * @memberof ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactions
-   */
-  counts: ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerReactionsCounts
-  /**
-   *
-   * @type {number}
-   * @memberof ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactions
-   */
-  total: number
-  /**
-   *
-   * @type {ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactionsViewerReactionEnum}
-   * @memberof ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactions
-   */
-  viewerReaction: ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactionsViewerReactionEnum | null
-  /**
-   *
-   * @type {number}
-   * @memberof ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactions
-   */
-  revision: number
-  /**
-   *
-   * @type {number}
-   * @memberof ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactions
-   */
-  generation: number
-}
-
-/**
- * @export
- */
-export const ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactionsViewerReactionEnum =
-  {
-    applause: 'applause',
-    love: 'love',
-    inspiration: 'inspiration',
-  } as const
-export type ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactionsViewerReactionEnum =
-  (typeof ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactionsViewerReactionEnum)[keyof typeof ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactionsViewerReactionEnum]
-
 /**
  * @type ApiV1CommunityPostsPostIdGet403Response
  *
@@ -4616,10 +4635,10 @@ export interface CommunityReactionFeedItem {
   author: ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerAuthor
   /**
    *
-   * @type {ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactions}
+   * @type {ApiV1CommunityPostsPostIdReactionPut409ResponseData}
    * @memberof CommunityReactionFeedItem
    */
-  reactions?: ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactions
+  reactions?: ApiV1CommunityPostsPostIdReactionPut409ResponseData
 }
 
 /**
@@ -4660,126 +4679,11 @@ export type CommunityReactionFeedItemStatusEnum =
 export interface CommunityReactionFeedResponse {
   /**
    *
-   * @type {CommunityReactionFeedResponseData}
+   * @type {ApiV1CommunityFeedGet200ResponseAnyOfData}
    * @memberof CommunityReactionFeedResponse
    */
-  data: CommunityReactionFeedResponseData
+  data: ApiV1CommunityFeedGet200ResponseAnyOfData
 }
-/**
- *
- * @export
- * @interface CommunityReactionFeedResponseData
- */
-export interface CommunityReactionFeedResponseData {
-  /**
-   *
-   * @type {Array<ApiV1CommunityPostsPostIdGet200ResponseAnyOfData>}
-   * @memberof CommunityReactionFeedResponseData
-   */
-  items: Array<ApiV1CommunityPostsPostIdGet200ResponseAnyOfData>
-  /**
-   *
-   * @type {Array<ApiV1CommunityFeedGet200ResponseAnyOfDataAuthorStatesInner>}
-   * @memberof CommunityReactionFeedResponseData
-   */
-  authorStates: Array<ApiV1CommunityFeedGet200ResponseAnyOfDataAuthorStatesInner>
-  /**
-   *
-   * @type {string}
-   * @memberof CommunityReactionFeedResponseData
-   */
-  nextCursor: string | null
-  /**
-   *
-   * @type {CommunityReactionFeedResponseDataModeEnum}
-   * @memberof CommunityReactionFeedResponseData
-   */
-  mode: CommunityReactionFeedResponseDataModeEnum
-  /**
-   * The climate band resolved for the viewer, or null if unresolvable.
-   * @type {CommunityReactionFeedResponseDataViewerBandEnum}
-   * @memberof CommunityReactionFeedResponseData
-   */
-  viewerBand: CommunityReactionFeedResponseDataViewerBandEnum | null
-  /**
-   *
-   * @type {boolean}
-   * @memberof CommunityReactionFeedResponseData
-   */
-  bandResolved: boolean
-  /**
-   * Why the viewer band could not be resolved, or null when it resolved. Clients render a localized banner from this.
-   * @type {CommunityReactionFeedResponseDataBandUnresolvedReasonEnum}
-   * @memberof CommunityReactionFeedResponseData
-   */
-  bandUnresolvedReason: CommunityReactionFeedResponseDataBandUnresolvedReasonEnum | null
-  /**
-   *
-   * @type {CommunityReactionFeedResponseDataExperimentVariantEnum}
-   * @memberof CommunityReactionFeedResponseData
-   */
-  experimentVariant: CommunityReactionFeedResponseDataExperimentVariantEnum
-  /**
-   *
-   * @type {ApiV1CommunityFeedGet200ResponseAnyOfDataActiveChallenge}
-   * @memberof CommunityReactionFeedResponseData
-   */
-  activeChallenge: ApiV1CommunityFeedGet200ResponseAnyOfDataActiveChallenge | null
-}
-
-/**
- * @export
- */
-export const CommunityReactionFeedResponseDataModeEnum = {
-  auto: 'auto',
-  all: 'all',
-  cold_wet: 'cold_wet',
-  cold_dry: 'cold_dry',
-  temperate_wet: 'temperate_wet',
-  temperate_dry: 'temperate_dry',
-  warm_wet: 'warm_wet',
-  warm_dry: 'warm_dry',
-} as const
-export type CommunityReactionFeedResponseDataModeEnum =
-  (typeof CommunityReactionFeedResponseDataModeEnum)[keyof typeof CommunityReactionFeedResponseDataModeEnum]
-
-/**
- * @export
- */
-export const CommunityReactionFeedResponseDataViewerBandEnum = {
-  cold_wet: 'cold_wet',
-  cold_dry: 'cold_dry',
-  temperate_wet: 'temperate_wet',
-  temperate_dry: 'temperate_dry',
-  warm_wet: 'warm_wet',
-  warm_dry: 'warm_dry',
-} as const
-export type CommunityReactionFeedResponseDataViewerBandEnum =
-  (typeof CommunityReactionFeedResponseDataViewerBandEnum)[keyof typeof CommunityReactionFeedResponseDataViewerBandEnum]
-
-/**
- * @export
- */
-export const CommunityReactionFeedResponseDataBandUnresolvedReasonEnum = {
-  no_location: 'no_location',
-  weather_unavailable: 'weather_unavailable',
-  weather_stale: 'weather_stale',
-  weather_malformed: 'weather_malformed',
-  insufficient_usable_days: 'insufficient_usable_days',
-} as const
-export type CommunityReactionFeedResponseDataBandUnresolvedReasonEnum =
-  (typeof CommunityReactionFeedResponseDataBandUnresolvedReasonEnum)[keyof typeof CommunityReactionFeedResponseDataBandUnresolvedReasonEnum]
-
-/**
- * @export
- */
-export const CommunityReactionFeedResponseDataExperimentVariantEnum = {
-  auto: 'auto',
-  all: 'all',
-} as const
-export type CommunityReactionFeedResponseDataExperimentVariantEnum =
-  (typeof CommunityReactionFeedResponseDataExperimentVariantEnum)[keyof typeof CommunityReactionFeedResponseDataExperimentVariantEnum]
-
 /**
  *
  * @export
@@ -4788,10 +4692,10 @@ export type CommunityReactionFeedResponseDataExperimentVariantEnum =
 export interface CommunityReactionPostResponse {
   /**
    *
-   * @type {ApiV1CommunityPostsPostIdGet200ResponseAnyOfData}
+   * @type {ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInner}
    * @memberof CommunityReactionPostResponse
    */
-  data: ApiV1CommunityPostsPostIdGet200ResponseAnyOfData
+  data: ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInner
 }
 /**
  *
@@ -4801,10 +4705,10 @@ export interface CommunityReactionPostResponse {
 export interface CommunityReactionResponse {
   /**
    *
-   * @type {ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactions}
+   * @type {ApiV1CommunityPostsPostIdReactionPut409ResponseData}
    * @memberof CommunityReactionResponse
    */
-  data: ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactions
+  data: ApiV1CommunityPostsPostIdReactionPut409ResponseData
 }
 /**
  *
@@ -4886,10 +4790,10 @@ export interface CommunityReactionSpotlightItem {
   author: ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerAuthor
   /**
    *
-   * @type {ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactions}
+   * @type {ApiV1CommunityPostsPostIdReactionPut409ResponseData}
    * @memberof CommunityReactionSpotlightItem
    */
-  reactions?: ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactions
+  reactions?: ApiV1CommunityPostsPostIdReactionPut409ResponseData
   /**
    * One-based position of the post in the ranked snapshot.
    * @type {number}
@@ -5065,10 +4969,10 @@ export interface CommunityReactionSpotlightResponseDataItemsInner {
   author: ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerAuthor
   /**
    *
-   * @type {ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactions}
+   * @type {ApiV1CommunityPostsPostIdReactionPut409ResponseData}
    * @memberof CommunityReactionSpotlightResponseDataItemsInner
    */
-  reactions?: ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactions
+  reactions?: ApiV1CommunityPostsPostIdReactionPut409ResponseData
   /**
    * One-based position of the post in the ranked snapshot.
    * @type {number}
@@ -5115,10 +5019,10 @@ export type CommunityReactionSpotlightResponseDataItemsInnerStatusEnum =
 export interface CommunityReactionSummary {
   /**
    *
-   * @type {ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerReactionsCounts}
+   * @type {ApiV1CommunityPostsPostIdReactionPut409ResponseDataCounts}
    * @memberof CommunityReactionSummary
    */
-  counts: ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerReactionsCounts
+  counts: ApiV1CommunityPostsPostIdReactionPut409ResponseDataCounts
   /**
    *
    * @type {number}
@@ -5423,10 +5327,10 @@ export interface CommunitySponsoredFeedResponseDataItemsInner {
   author: ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerAuthor
   /**
    *
-   * @type {ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactions}
+   * @type {ApiV1CommunityPostsPostIdReactionPut409ResponseData}
    * @memberof CommunitySponsoredFeedResponseDataItemsInner
    */
-  reactions?: ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactions
+  reactions?: ApiV1CommunityPostsPostIdReactionPut409ResponseData
   /**
    *
    * @type {CommunitySponsoredFeedResponseDataItemsInnerSponsorship}
@@ -5646,10 +5550,10 @@ export interface CommunitySponsoredSpotlightResponseDataItemsInner {
   author: ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerAuthor
   /**
    *
-   * @type {ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactions}
+   * @type {ApiV1CommunityPostsPostIdReactionPut409ResponseData}
    * @memberof CommunitySponsoredSpotlightResponseDataItemsInner
    */
-  reactions?: ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactions
+  reactions?: ApiV1CommunityPostsPostIdReactionPut409ResponseData
   /**
    *
    * @type {CommunitySponsoredFeedResponseDataItemsInnerSponsorship}
@@ -18590,10 +18494,10 @@ export interface ResolveCommunityTargetsResponseDataTargetsInnerOneOf1Post {
   author: ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerAuthor
   /**
    *
-   * @type {ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactions}
+   * @type {ApiV1CommunityPostsPostIdReactionPut409ResponseData}
    * @memberof ResolveCommunityTargetsResponseDataTargetsInnerOneOf1Post
    */
-  reactions: ApiV1CommunityPostsPostIdGet200ResponseAnyOfDataReactions
+  reactions: ApiV1CommunityPostsPostIdReactionPut409ResponseData
 }
 
 /**
@@ -21642,7 +21546,7 @@ export type TrackedResponseTrackedEnum =
   (typeof TrackedResponseTrackedEnum)[keyof typeof TrackedResponseTrackedEnum]
 
 /**
- *
+ * Contains one day for each date from startDate through endDate, in order, with no gaps or duplicates.
  * @export
  * @interface Trip
  */

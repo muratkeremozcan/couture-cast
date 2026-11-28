@@ -14670,11 +14670,13 @@
           "startDate": {
             "type": "string",
             "format": "date",
+            "pattern": "^(?!0000-)[0-9]{4}-[0-9]{2}-[0-9]{2}$",
             "description": "Destination-local calendar date in YYYY-MM-DD format, with year 0001 through 9999."
           },
           "endDate": {
             "type": "string",
             "format": "date",
+            "pattern": "^(?!0000-)[0-9]{4}-[0-9]{2}-[0-9]{2}$",
             "description": "Destination-local calendar date in YYYY-MM-DD format, with year 0001 through 9999."
           }
         },
@@ -14692,6 +14694,7 @@
           "date": {
             "type": "string",
             "format": "date",
+            "pattern": "^(?!0000-)[0-9]{4}-[0-9]{2}-[0-9]{2}$",
             "description": "Destination-local calendar date in YYYY-MM-DD format, with year 0001 through 9999."
           },
           "savedLookId": {
@@ -14724,7 +14727,8 @@
         },
         "required": [
           "data"
-        ]
+        ],
+        "additionalProperties": false
       },
       "TripSummary": {
         "type": "object",
@@ -14749,16 +14753,19 @@
             "required": [
               "label",
               "timeZone"
-            ]
+            ],
+            "additionalProperties": false
           },
           "startDate": {
             "type": "string",
             "format": "date",
+            "pattern": "^(?!0000-)[0-9]{4}-[0-9]{2}-[0-9]{2}$",
             "description": "Destination-local calendar date in YYYY-MM-DD format, with year 0001 through 9999."
           },
           "endDate": {
             "type": "string",
             "format": "date",
+            "pattern": "^(?!0000-)[0-9]{4}-[0-9]{2}-[0-9]{2}$",
             "description": "Destination-local calendar date in YYYY-MM-DD format, with year 0001 through 9999."
           }
         },
@@ -14767,7 +14774,8 @@
           "destination",
           "startDate",
           "endDate"
-        ]
+        ],
+        "additionalProperties": false
       },
       "TripResponse": {
         "type": "object",
@@ -14778,30 +14786,65 @@
         },
         "required": [
           "data"
-        ]
+        ],
+        "additionalProperties": false
       },
       "Trip": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/TripSummary"
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
           },
-          {
+          "destination": {
             "type": "object",
             "properties": {
-              "days": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/TripDay"
-                },
-                "minItems": 1,
-                "maxItems": 14
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "timeZone": {
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": [
-              "days"
-            ]
+              "label",
+              "timeZone"
+            ],
+            "additionalProperties": false
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?!0000-)[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "description": "Destination-local calendar date in YYYY-MM-DD format, with year 0001 through 9999."
+          },
+          "endDate": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?!0000-)[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "description": "Destination-local calendar date in YYYY-MM-DD format, with year 0001 through 9999."
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TripDay"
+            },
+            "minItems": 1,
+            "maxItems": 14
           }
-        ]
+        },
+        "required": [
+          "id",
+          "destination",
+          "startDate",
+          "endDate",
+          "days"
+        ],
+        "additionalProperties": false,
+        "description": "Contains one day for each date from startDate through endDate, in order, with no gaps or duplicates."
       },
       "TripDay": {
         "type": "object",
@@ -14809,6 +14852,7 @@
           "date": {
             "type": "string",
             "format": "date",
+            "pattern": "^(?!0000-)[0-9]{4}-[0-9]{2}-[0-9]{2}$",
             "description": "Destination-local calendar date in YYYY-MM-DD format, with year 0001 through 9999."
           },
           "forecast": {
@@ -14844,7 +14888,8 @@
               "condition",
               "highC",
               "lowC"
-            ]
+            ],
+            "additionalProperties": false
           },
           "savedLookId": {
             "type": [
@@ -14871,14 +14916,16 @@
             "required": [
               "title",
               "lookId"
-            ]
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
           "date",
           "forecast",
           "savedLookId"
-        ]
+        ],
+        "additionalProperties": false
       },
       "CommunityCommentsResponse": {
         "type": "object",
@@ -31548,6 +31595,17 @@
         "responses": {
           "200": {
             "description": "Trip summaries in pages of up to 25",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -31558,6 +31616,17 @@
           },
           "400": {
             "description": "Invalid trip input",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -31568,6 +31637,17 @@
           },
           "401": {
             "description": "Authentication required",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -31578,6 +31658,17 @@
           },
           "403": {
             "description": "Planner access or guardian consent required",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -31588,6 +31679,17 @@
           },
           "500": {
             "description": "Internal server error",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -31597,11 +31699,65 @@
             }
           },
           "503": {
-            "description": "Planner disabled",
+            "description": "Planner disabled or authentication unavailable",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ServiceUnavailableHttpError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ServiceUnavailableHttpError"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "number",
+                          "enum": [
+                            503
+                          ]
+                        },
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "Service Unavailable"
+                          ]
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unavailable"
+                          ]
+                        },
+                        "retryAfterSeconds": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message",
+                        "code",
+                        "retryAfterSeconds"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
                 }
               }
             }
@@ -31631,6 +31787,17 @@
         "responses": {
           "201": {
             "description": "Trip detail",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -31641,6 +31808,17 @@
           },
           "400": {
             "description": "Invalid trip input",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -31651,6 +31829,17 @@
           },
           "401": {
             "description": "Authentication required",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -31661,6 +31850,17 @@
           },
           "403": {
             "description": "Planner access or guardian consent required",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -31671,6 +31871,17 @@
           },
           "404": {
             "description": "Trip, location or look not found",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -31681,6 +31892,17 @@
           },
           "500": {
             "description": "Internal server error",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -31690,11 +31912,65 @@
             }
           },
           "503": {
-            "description": "Planner disabled",
+            "description": "Planner disabled or authentication unavailable",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ServiceUnavailableHttpError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ServiceUnavailableHttpError"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "number",
+                          "enum": [
+                            503
+                          ]
+                        },
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "Service Unavailable"
+                          ]
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unavailable"
+                          ]
+                        },
+                        "retryAfterSeconds": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message",
+                        "code",
+                        "retryAfterSeconds"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
                 }
               }
             }
@@ -31728,6 +32004,17 @@
         "responses": {
           "200": {
             "description": "Trip detail",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -31738,6 +32025,17 @@
           },
           "400": {
             "description": "Invalid trip input",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -31748,6 +32046,17 @@
           },
           "401": {
             "description": "Authentication required",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -31758,6 +32067,17 @@
           },
           "403": {
             "description": "Planner access or guardian consent required",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -31768,6 +32088,17 @@
           },
           "404": {
             "description": "Trip, location or look not found",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -31778,6 +32109,17 @@
           },
           "500": {
             "description": "Internal server error",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -31787,11 +32129,65 @@
             }
           },
           "503": {
-            "description": "Planner disabled",
+            "description": "Planner disabled or authentication unavailable",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ServiceUnavailableHttpError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ServiceUnavailableHttpError"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "number",
+                          "enum": [
+                            503
+                          ]
+                        },
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "Service Unavailable"
+                          ]
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unavailable"
+                          ]
+                        },
+                        "retryAfterSeconds": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message",
+                        "code",
+                        "retryAfterSeconds"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
                 }
               }
             }
@@ -31835,6 +32231,17 @@
         "responses": {
           "200": {
             "description": "Updated trip detail",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -31845,6 +32252,17 @@
           },
           "400": {
             "description": "Invalid trip input",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -31855,6 +32273,17 @@
           },
           "401": {
             "description": "Authentication required",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -31865,6 +32294,17 @@
           },
           "403": {
             "description": "Planner access or guardian consent required",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -31875,6 +32315,17 @@
           },
           "404": {
             "description": "Trip, location or look not found",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -31885,6 +32336,17 @@
           },
           "500": {
             "description": "Internal server error",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -31894,11 +32356,65 @@
             }
           },
           "503": {
-            "description": "Planner disabled",
+            "description": "Planner disabled or authentication unavailable",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ServiceUnavailableHttpError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ServiceUnavailableHttpError"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "number",
+                          "enum": [
+                            503
+                          ]
+                        },
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "Service Unavailable"
+                          ]
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unavailable"
+                          ]
+                        },
+                        "retryAfterSeconds": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message",
+                        "code",
+                        "retryAfterSeconds"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
                 }
               }
             }

@@ -112,6 +112,7 @@ type TripsState = {
   view: 'list' | 'create' | 'detail'
   detail: TripDetail | null
   locations: SavedLocation[]
+  draft: CreateTripInput | null
   picker: LookPicker | null
   busy: boolean
   error: 'dates' | 'request' | null
@@ -125,10 +126,19 @@ const initialState: TripsState = {
   view: 'list',
   detail: null,
   locations: [],
+  draft: null,
   picker: null,
   busy: false,
   error: null,
   saved: false,
+}
+
+function restoreDestination(
+  draft: CreateTripInput,
+  locations: SavedLocation[]
+): CreateTripInput {
+  const selected = locations.find(({ id }) => id === draft.locationId) ?? locations[0]
+  return { ...draft, locationId: selected?.id ?? '' }
 }
 
 function compareTrips(left: TripSummary, right: TripSummary): number {
@@ -209,6 +219,7 @@ export class TripsPlan {
 
   refresh = () => {
     if (this.request && this.state.access === 'loading') return
+    const { draft } = this.state
     this.cancel()
     this.set(initialState)
     const tripId = this.openId
@@ -222,16 +233,19 @@ export class TripsPlan {
               throw error
             })
           : null
-        return { page, detail }
+        const locations = draft ? await this.listLocations(signal) : []
+        return { page, detail, locations }
       },
-      ({ page, detail }) => {
+      ({ page, detail, locations }) => {
         this.openId = detail?.id ?? null
         this.set({
           access: 'ready',
           trips: page.data,
           nextCursor: page.nextCursor,
           detail,
-          view: detail ? 'detail' : 'list',
+          view: draft ? 'create' : detail ? 'detail' : 'list',
+          draft: draft && restoreDestination(draft, locations),
+          locations,
         })
       },
       () => this.set({ access: 'failed' })
@@ -266,6 +280,7 @@ export class TripsPlan {
       view: 'list',
       detail: null,
       locations: [],
+      draft: null,
       busy: false,
       error: null,
       saved: false,
@@ -274,15 +289,21 @@ export class TripsPlan {
 
   newTrip = () => {
     if (this.state.access !== 'ready' || this.request) return
-    this.set({ view: 'create' })
+    const draft = this.state.draft ?? { locationId: '', startDate: '', endDate: '' }
+    this.set({ view: 'create', draft })
     return this.run(
       async (signal) => {
         // Verify Trip access before an independently accessible saved-location read.
         await this.trips.list(signal)
         return this.listLocations(signal)
       },
-      (locations) => this.set({ locations })
+      (locations) => this.set({ locations, draft: restoreDestination(draft, locations) })
     )
+  }
+
+  updateDraft = (change: Partial<CreateTripInput>) => {
+    if (!this.state.draft || this.request) return
+    this.set({ draft: { ...this.state.draft, ...change } })
   }
 
   openTrip = (tripId: string) => {
@@ -313,7 +334,13 @@ export class TripsPlan {
         const trips = [summary, ...this.state.trips.filter(({ id }) => id !== detail.id)]
         trips.sort(compareTrips)
         this.openId = detail.id
-        this.set({ view: 'detail', detail: { ...summary, days }, trips, locations: [] })
+        this.set({
+          view: 'detail',
+          detail: { ...summary, days },
+          trips,
+          locations: [],
+          draft: null,
+        })
       }
     )
   }
