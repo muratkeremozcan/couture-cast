@@ -41,7 +41,7 @@ appId: ${MAESTRO_APP_ID}
       - extendedWaitUntil:
           visible:
             id: 'closet-insights-link'
-            text: 'You wore 0% of your closet this month'
+            text: 'You wore 0% of your closet in the last 30 days'
           timeout: 15000
 - waitForAnimationToEnd:
     timeout: 5000

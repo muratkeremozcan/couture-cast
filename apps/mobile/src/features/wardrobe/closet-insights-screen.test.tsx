@@ -137,7 +137,7 @@ it('[P0] [7.32-NATIVE] clears the previous member’s detail lists while the nex
   }
 
   expect(await screen.findByText('No garments yet')).toBeVisible()
-  expect(screen.queryByText(/of your closet this month/)).toBeNull()
+  expect(screen.queryByText(/of your closet in the last 30 days/)).toBeNull()
 })
 
 it('[P0] [7.32-PRIVATE] hides prior native insights during a same-member focus recheck that denies access', async () => {
@@ -211,7 +211,7 @@ it('[7.32-NATIVE] retries, keeps the empty ranking readable, and refreshes after
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
   const mostWorn = await screen.findByTestId('closet-insights-most-worn')
   expect(within(mostWorn).getByText('None yet')).toBeVisible()
-  expect(screen.getByText('You wore 0% of your closet this month')).toBeVisible()
+  expect(screen.getByText('You wore 0% of your closet in the last 30 days')).toBeVisible()
   reply = HttpResponse.json(populated)
   act(() => notifyWardrobeChanged())
   expect(await screen.findByText('Member A top')).toBeVisible()
@@ -220,7 +220,9 @@ it('[7.32-NATIVE] retries, keeps the empty ranking readable, and refreshes after
   const onForeground = appState.mock.calls.findLast(([event]) => event === 'change')?.[1]
   expect(onForeground).toBeDefined()
   act(() => onForeground?.('active'))
-  expect(await screen.findByText('You wore 0% of your closet this month')).toBeVisible()
+  expect(
+    await screen.findByText('You wore 0% of your closet in the last 30 days')
+  ).toBeVisible()
   expect(screen.queryByText('Member A top')).toBeNull()
 })
 

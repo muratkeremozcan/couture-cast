@@ -1,6 +1,7 @@
 // Learning path Step 89: Closet insights.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-89-closet-insights
 import type { ClosetInsightsResponse } from '@couture/api-client/contracts/http'
+import { createReadyGarmentFixture } from '@couture/api-client/testing/wardrobe-fixtures'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
@@ -92,7 +93,9 @@ it('[7.32-WEB] retries a temporary failure and shows 0% for an unworn closet', a
 
   expect(await screen.findByText('Could not load closet insights.')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Try again' }))
-  expect(await screen.findByText('You wore 0% of your closet this month')).toBeVisible()
+  expect(
+    await screen.findByText('You wore 0% of your closet in the last 30 days')
+  ).toBeVisible()
   expect(
     within(screen.getByRole('region', { name: 'Most worn' })).getByText('None yet')
   ).toBeVisible()
@@ -122,7 +125,48 @@ it('[7.32-WEB] shows No garments yet and refreshes the collapsed row on page res
   result = worn
   fireEvent(window, new PageTransitionEvent('pageshow', { persisted: true }))
   expect(
-    await screen.findByRole('link', { name: 'You wore 100% of your closet this month' })
+    await screen.findByRole('link', {
+      name: 'You wore 100% of your closet in the last 30 days',
+    })
+  ).toBeVisible()
+})
+
+it('[7.32-WEB] keeps the slot but clears stale usage until settled inventory has fresh insights', async () => {
+  signInFixtureMember()
+  const garment = createReadyGarmentFixture({ id: 'closet:item/top' })
+  const recheck = vi.fn()
+  let changed = false
+  let release!: () => void
+  const answer = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  useMswHandlers(
+    http.get(PATH, async () => {
+      if (!changed) return HttpResponse.json({ data: empty })
+      recheck()
+      await answer
+      return HttpResponse.json({ data: worn })
+    })
+  )
+
+  const view = render(<ClosetInsightsSummary enabled garments={[]} />)
+  expect(await screen.findByRole('link', { name: 'No garments yet' })).toBeVisible()
+  const slot = screen.getByTestId('closet-insights-slot')
+
+  try {
+    changed = true
+    view.rerender(<ClosetInsightsSummary enabled garments={[garment]} />)
+    await waitFor(() => expect(recheck).toHaveBeenCalledOnce())
+    expect(screen.getByTestId('closet-insights-slot')).toBe(slot)
+    expect(within(slot).queryByRole('link')).toBeNull()
+  } finally {
+    release()
+  }
+
+  expect(
+    await within(slot).findByRole('link', {
+      name: 'You wore 100% of your closet in the last 30 days',
+    })
   ).toBeVisible()
 })
 

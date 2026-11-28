@@ -116,7 +116,7 @@ async function garment(
   id: string,
   state: Pick<
     Prisma.GarmentItemCreateManyInput,
-    'category' | 'upload_status' | 'retention_status' | 'deletion_requested_at'
+    'upload_status' | 'retention_status' | 'deletion_requested_at'
   > = {}
 ) {
   await prisma.garmentItem.create({
@@ -213,10 +213,10 @@ it('[P0] [7.32-PRIVATE] scopes history to the signed-in member and distinguishes
   const pending = await member('guardian-pending', 'teen')
   const privateGarment = 'owner-only-top'
   const otherWorn = 'other-owned-top'
-  const untagged = 'untagged-legacy-item'
+  const unworn = 'owner-unworn-top'
   await garment(populated, privateGarment)
   await garment(populated, otherWorn)
-  await garment(populated, untagged, { category: null })
+  await garment(populated, unworn)
   await prisma.wearLog.createMany({
     data: [
       wearRow(populated, privateGarment, '2026-11-28'),
@@ -233,7 +233,7 @@ it('[P0] [7.32-PRIVATE] scopes history to the signed-in member and distinguishes
       { garmentId: otherWorn, label: 'Top · Cotton', wearCount: 1 },
       { garmentId: privateGarment, label: 'Top · Cotton', wearCount: 1 },
     ],
-    notWorn: [{ garmentId: untagged, label: 'Untagged garment' }],
+    notWorn: [{ garmentId: unworn, label: 'Top · Cotton' }],
   })
   const localized = await read(populated).set('Accept-Language', 'de-DE').expect(200)
   expect(closetInsightsResponseSchema.parse(localized.body).data.mostWorn[0]?.label).toBe(

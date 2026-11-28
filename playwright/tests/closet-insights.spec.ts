@@ -10,7 +10,7 @@ import {
 import { bodies, type ShellClosetFixture } from '../support/helpers/shell-fixtures'
 
 const MEMBER_ID = 'closet-insights-member'
-const SUMMARY = 'You wore 40% of your closet this month'
+const SUMMARY = 'You wore 40% of your closet in the last 30 days'
 
 function populatedCloset(): ShellClosetFixture {
   const { json } = bodies(MEMBER_ID, true)
@@ -67,7 +67,7 @@ test.describe('CC-7.32 Closet insights @local-lane', () => {
     const summary = page.getByTestId('closet-insights-link')
     await expect(summary).toHaveCount(0)
     await expect(
-      page.getByText(/of your closet this month|most worn|not worn in 30 days/i)
+      page.getByText(/of your closet in the last 30 days|most worn|not worn in 30 days/i)
     ).toHaveCount(0)
     expect(router.calls('closet-insights')).toBe(0)
 
@@ -119,8 +119,8 @@ test.describe('CC-7.32 Closet insights @local-lane', () => {
     await summary.click()
     const details = page.getByTestId('closet-insights-screen')
     await expect(details.getByText('No garments yet', { exact: true })).toBeVisible()
-    await expect(details.getByText('You wore 0% of your closet this month')).toHaveCount(
-      0
-    )
+    await expect(
+      details.getByText('You wore 0% of your closet in the last 30 days')
+    ).toHaveCount(0)
   })
 })

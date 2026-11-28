@@ -23,6 +23,7 @@
 // device-saved looks still import from the Closet and the Looks feed hears of them; a saved look
 // the editor could reopen no longer surfaces a Reopen here (the saved look screen owns it).
 // Test design: _bmad-output/test-artifacts/test-design-7-12-looks-tab-saved-looks-ideas-plans.md.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-89-closet-insights
 import React, { useEffect, useRef } from 'react'
 import { page, userEvent as browserUser } from 'vitest/browser'
 import type * as ReactNativeModule from 'react-native'
@@ -693,6 +694,7 @@ describe('WardrobeHubScreen', () => {
   it('[P1] [7.12-NAT-024] 7.7-NAT-004 the Closet gate opens on the inventory read alone and reads no saved looks', async () => {
     setMobileApplicationUserId('closet-gate-saved-looks-owner')
     let savedLookReads = 0
+    let insightReads = 0
     let releaseSavedLooks!: () => void
     const savedLooksHeld = new Promise<void>((resolve) => {
       releaseSavedLooks = resolve
@@ -703,6 +705,11 @@ describe('WardrobeHubScreen', () => {
         savedLookReads += 1
         await savedLooksHeld
         return HttpResponse.json({ message: 'Unavailable' }, { status: 503 })
+      }),
+      http.get('*/api/v1/wardrobe/closet-insights', async () => {
+        insightReads += 1
+        await savedLooksHeld
+        return new HttpResponse(null, { status: 403 })
       })
     )
     renderScreen()
@@ -713,7 +720,11 @@ describe('WardrobeHubScreen', () => {
     expect(screen.queryByTestId('screen-placeholder')).toBeNull()
     const emptyState = screen.getByTestId('wardrobe-empty-state')
     const body = screen.getByTestId('screen-gate-body-closet')
-    expect(body.firstElementChild).toBe(emptyState)
+    const slot = screen.getByTestId('closet-insights-slot')
+    await waitFor(() => expect(insightReads).toBe(1))
+    expect(body.firstElementChild).toBe(slot)
+    expect(slot.nextElementSibling).toBe(emptyState)
+    expect(screen.queryByTestId('closet-insights-link')).toBeNull()
     const progress = await screen.findByTestId('closet-setup-progress')
     expect(body.lastElementChild).toBe(progress)
     expect(screen.queryByTestId('closet-saved-looks-row')).toBeNull()
@@ -731,6 +742,7 @@ describe('WardrobeHubScreen', () => {
     const emptyTitle = await screen.findByText(i18n.t('wardrobe.empty_title'))
     await waitFor(() => expect(emptyTitle).toBeVisible())
     const body = screen.getByTestId('screen-gate-body-closet')
+    const slot = screen.getByTestId('closet-insights-slot')
 
     let garmentReads = 0
     let savedLookReads = 0
@@ -761,16 +773,14 @@ describe('WardrobeHubScreen', () => {
     // The closet stays as it was while the reads run: same mounted body (so its scroll
     // position), no placeholder, no first-read spinner.
     expect(screen.getByTestId('screen-gate-body-closet')).toBe(body)
+    expect(screen.getByTestId('closet-insights-slot')).toBe(slot)
     expect(screen.queryByTestId('screen-placeholder')).toBeNull()
     expect(screen.queryByLabelText('Loading your closet')).toBeNull()
     expect(emptyTitle).toBeVisible()
     expect(screen.queryByTestId('closet-saved-looks-row')).toBeNull()
     act(() => releaseReads())
-    await waitFor(() =>
-      expect(screen.getByTestId('screen-gate-body-closet').firstElementChild).toBe(
-        screen.getByTestId('wardrobe-empty-state')
-      )
-    )
+    expect(body.firstElementChild).toBe(slot)
+    expect(slot.nextElementSibling).toBe(screen.getByTestId('wardrobe-empty-state'))
     // The Looks tab reads saved looks on its own focus; the Closet's return sent none.
     expect(savedLookReads).toBe(0)
   })
@@ -786,10 +796,13 @@ describe('WardrobeHubScreen', () => {
 
     // The ScrollView's gap reaches only its direct children; the gate body carries its own.
     expect(emptyState.parentElement).toBe(body)
-    expect(body.firstElementChild).toBe(emptyState)
+    const slot = screen.getByTestId('closet-insights-slot')
+    expect(body.firstElementChild).toBe(slot)
+    expect(slot.nextElementSibling).toBe(emptyState)
     const progress = await screen.findByTestId('closet-setup-progress')
+    expect(emptyState.nextElementSibling).toBe(progress)
     expect(body.lastElementChild).toBe(progress)
-    expect(getComputedStyle(body).rowGap).toBe('8px')
+    expect(getComputedStyle(body).rowGap).toBe('4px')
     expect(screen.queryByTestId('closet-saved-looks-row')).toBeNull()
   })
 

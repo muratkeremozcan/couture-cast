@@ -20,6 +20,7 @@
 // entry to Looks on Saved; its top bar has back and the look's name) and 7.12-NAT-033 (D11, the
 // `planner` route is a redirect to Looks with `segment=plan` and declares no screen of its own).
 // Test design: _bmad-output/test-artifacts/test-design-7-12-looks-tab-saved-looks-ideas-plans.md.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-89-closet-insights
 import React, { type ReactNode } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { APP_TABS, TAB_ICON_PATHS, type AppTabId } from '@couture/utils'
@@ -129,6 +130,7 @@ const D10_PARENTS: Readonly<
   Record<string, string | { pathname: string; params: Record<string, string> }>
 > = {
   'wardrobe-garment': '/wardrobe',
+  'wardrobe-insights': '/wardrobe',
   'wardrobe-onboarding': '/wardrobe',
   'wardrobe-silhouette': '/wardrobe',
   'wardrobe-capsules': '/looks',
@@ -379,6 +381,7 @@ describe('CC-7.11 native five tabs and the back pattern', () => {
       ['palette-advisor', routeTitle(PaletteAdvisorRoute)],
       ['wardrobe-onboarding', routeTitle(WardrobeOnboardingRoute)],
       ['wardrobe-silhouette', routeTitle(WardrobeSilhouetteRoute)],
+      ['wardrobe-insights', i18n.t('wardrobe.insights.title')],
       ['wardrobe-capsules', i18n.t('wardrobe.capsules.title')],
       ['settings-account', i18n.t('settings.profile.account')],
       ['settings-premium', i18n.t('settings.profile.premium')],
@@ -396,6 +399,7 @@ describe('CC-7.11 native five tabs and the back pattern', () => {
       'palette-advisor': 'Color palette',
       'wardrobe-onboarding': 'Closet setup',
       'wardrobe-silhouette': 'Silhouette',
+      'wardrobe-insights': 'Closet insights',
       'wardrobe-capsules': 'Outfit capsules',
       'settings-style': 'Style',
       'guardian-dashboard': 'Guardian dashboard',

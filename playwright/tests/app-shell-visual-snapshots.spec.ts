@@ -91,7 +91,7 @@ test.describe('CC-7.9 tab snapshots @local-lane', () => {
 
         if (screen === 'closet') {
           await expect(page.getByTestId('closet-insights-link')).toHaveText(
-            'You wore 0% of your closet this month'
+            'You wore 0% of your closet in the last 30 days'
           )
         }
         // Copy can change fewer pixels than the screenshot comparison permits.

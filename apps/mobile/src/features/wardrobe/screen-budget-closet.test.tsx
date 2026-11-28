@@ -201,7 +201,7 @@ async function closetSettled(fixture: ScreenBudgetMode, insightsReads: () => num
     else
       expect(insight()).toHaveTextContent(
         fixture === 'populated'
-          ? 'You wore 0% of your closet this month'
+          ? 'You wore 0% of your closet in the last 30 days'
           : 'No garments yet'
       )
   })
