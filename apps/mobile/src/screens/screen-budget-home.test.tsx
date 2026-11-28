@@ -267,6 +267,14 @@ async function todaySettled(
       screen.getByTestId(hasForecast ? 'today-primary-action' : 'home-set-city')
     ).toBeVisible()
   )
+  if (hasForecast) {
+    await waitFor(() =>
+      expect(screen.getByTestId('today-primary-action')).not.toHaveAttribute(
+        'aria-disabled',
+        'true'
+      )
+    )
+  }
   await waitFor(() =>
     expect(
       screen.getByTestId(

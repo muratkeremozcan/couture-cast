@@ -9,14 +9,17 @@
 // Test design: _bmad-output/test-artifacts/test-design-7-12-looks-tab-saved-looks-ideas-plans.md
 // Learning path Step 60: Saved looks follow the account.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-60-saved-looks-follow-the-account
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-88-wear-log
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useSyncExternalStore } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type {
-  GarmentItemContract,
-  SavedLookContract,
+import {
+  wearLogUndoInputSchema,
+  type GarmentItemContract,
+  type SavedLookContract,
 } from '@couture/api-client/contracts/http'
+import { http, HttpResponse } from 'msw'
 import {
   getGuestPreviewStrings,
   SAMPLE_CATALOG,
@@ -35,6 +38,7 @@ import {
   signInFixtureMember,
 } from '../../../test-utils/member-session'
 import { SaveFeedbackProvider } from '../save-feedback'
+import { useMswHandlers } from '../../../test-utils/msw/runtime'
 import { SavedLookDetailScreen } from './saved-look-detail-screen'
 import SavedLookPage from '../../looks/saved/[savedLookId]/page'
 
@@ -235,6 +239,94 @@ afterEach(() => {
 })
 
 describe('7.12 saved look detail (D5)', () => {
+  it('[7.31-REOPEN] a missing piece blocks a new wear but leaves an existing wear undoable', async () => {
+    signInFixtureMember()
+    const wornOn = '2026-11-20'
+    const actionId = '00000000-0000-4000-8000-000000000731'
+    let logged = false
+    const status = vi.fn(() =>
+      HttpResponse.json({
+        data: {
+          wornOn,
+          logged,
+          savedLookId: 'sl-1',
+          actionId: logged ? actionId : null,
+        },
+      })
+    )
+    api.get.mockResolvedValue(
+      makeExactEditorLook({
+        availabilityStatus: 'missing_garment',
+        missingGarmentIds: [ACTIVE_GARMENT.id],
+      })
+    )
+    useMswHandlers(http.post('/api/v1/wardrobe/wear-log/status', status))
+    const view = renderDetail()
+    const wear = await screen.findByTestId('saved-look-wear-action')
+    await waitFor(() => expect(status).toHaveBeenCalled())
+    expect(wear).toBeDisabled()
+    expect(screen.queryByTestId('wear-log-undo')).toBeNull()
+    view.unmount()
+    logged = true
+
+    renderDetail()
+    await waitFor(() =>
+      expect(screen.getByTestId('saved-look-wear-action')).toHaveAccessibleName(
+        'Worn today'
+      )
+    )
+    expect(await screen.findByTestId('wear-log-undo')).toBeEnabled()
+  })
+
+  it('[7.31-REOPEN] keeps the Today snapshot Undo confirmation after the detail closes', async () => {
+    signInFixtureMember()
+    const wornOn = '2026-11-20'
+    const actionId = '00000000-0000-4000-8000-000000000731'
+    const undo = vi.fn()
+    api.get.mockResolvedValue(
+      homeSampleLook({
+        title: 'Today snapshot',
+        lookId: `today:${wornOn}:morning`,
+        weather: 'rain',
+        wornOn,
+      })
+    )
+    useMswHandlers(
+      http.post('/api/v1/wardrobe/wear-log/status', () =>
+        HttpResponse.json({
+          data: { wornOn, actionId, logged: true, savedLookId: 'sl-1' },
+        })
+      ),
+      http.post('/api/v1/wardrobe/wear-log/undo', async ({ request }) => {
+        undo(wearLogUndoInputSchema.parse(await request.json()))
+        return HttpResponse.json({
+          data: { wornOn, actionId: null, logged: false, savedLookId: null },
+        })
+      })
+    )
+    const view = renderDetail()
+    await userEvent.setup().click(await screen.findByTestId('wear-log-undo'))
+    await waitFor(() =>
+      expect(router.replace).toHaveBeenCalledWith('/looks?segment=saved')
+    )
+    view.rerender(
+      <SaveFeedbackProvider>
+        <div />
+      </SaveFeedbackProvider>
+    )
+    expect(await screen.findByTestId('status-feedback-bar')).toHaveTextContent(
+      'Change undone.'
+    )
+    expect(undo).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        selection: { kind: 'saved-look', savedLookId: 'sl-1' },
+        wornOn,
+        actionId,
+      })
+    )
+    expect(api.remove).not.toHaveBeenCalled()
+  })
+
   it('[7.14-PIC-005] shows the worn date and forecast condition for a saved Today look', async () => {
     signInFixtureMember()
     api.get.mockResolvedValue(

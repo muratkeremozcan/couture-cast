@@ -1,5 +1,6 @@
 // Learning path Step 71: Today's outfit as a picture.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-71-todays-outfit-as-a-picture
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-88-wear-log
 import { expect, it } from 'vitest'
 import { formatTodayWornOn, getTodayOutfitStrings } from './today-strings'
 
@@ -17,6 +18,7 @@ it.each([
 ])('renders Today copy in %s', (locale) => {
   const copy = getTodayOutfitStrings(locale)
   expect(copy.wearThis.trim()).not.toBe('')
+  expect(copy.wornToday.trim()).not.toBe('')
   expect(copy.source.trim()).not.toBe('')
   expect(copy.weatherReason).toContain('{temperature}')
   expect(new Set(Object.values(copy.lookName)).size).toBe(5)

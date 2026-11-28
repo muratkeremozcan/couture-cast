@@ -194,6 +194,81 @@ async function serveSavedLookWrites(page: Page, memberId: string) {
 }
 
 test.describe('CC-7.12 View opens the saved look @local-lane', () => {
+  test('[P0] [7.31-REOPEN] logs an independent mixed look from its saved detail', async ({
+    page,
+    interceptNetworkCall,
+  }) => {
+    const savedLookId = 'mixed-wear-look'
+    const store = createWearLogFixture('2026-11-20')
+    const fixture = await openLooksFixture(page, interceptNetworkCall, {
+      looks: [
+        {
+          id: savedLookId,
+          title: 'Mixed saved look',
+          created: 10,
+          composition: [
+            {
+              slotIndex: 0,
+              category: 'top',
+              kind: 'garment',
+              itemId: 'separate-saved-top',
+              label: 'Owned top',
+              missing: false,
+              imageAccess: null,
+            },
+            {
+              slotIndex: 1,
+              category: 'shoes',
+              kind: 'catalog',
+              itemId: 'sample:g:loafers',
+              label: null,
+              missing: false,
+              imageAccess: null,
+            },
+          ],
+        },
+      ],
+    })
+    void interceptNetworkCall({
+      url: '**/api/v1/wardrobe/wear-log/status',
+      method: 'POST',
+      handler: (route, request) =>
+        route.fulfill({
+          json: store.status(wearLogStatusInputSchema.parse(request.postDataJSON())),
+        }),
+    })
+    void interceptNetworkCall({
+      url: '**/api/v1/wardrobe/wear-log',
+      method: 'PUT',
+      handler: (route, request) =>
+        route.fulfill({
+          json: store.log(wearLogInputSchema.parse(request.postDataJSON())),
+        }),
+    })
+    await page.goto('/looks?segment=saved')
+    await waitForShellSettled(page, fixture.router)
+    await page.getByTestId(`saved-look-card-${savedLookId}`).click()
+    await expect(
+      page.getByTestId('saved-look-detail').locator('[data-slot-item-id]')
+    ).toHaveCount(2)
+    const wear = page.getByRole('button', { name: 'Wear this', exact: true })
+    await expect(wear).toBeEnabled()
+    await wear.click()
+    await expect(page.getByTestId('saved-look-wear-action')).toHaveAccessibleName(
+      'Worn today'
+    )
+    expect(store.logs).toHaveLength(1)
+    expect(store.logs[0]).toMatchObject({
+      selection: { kind: 'saved-look', savedLookId },
+      wornOn: '2026-11-20',
+    })
+    await page.reload()
+    await expect(page.getByTestId('saved-look-wear-action')).toHaveAccessibleName(
+      'Worn today'
+    )
+    await expect(page.getByTestId('wear-log-undo')).toBeVisible()
+  })
+
   test(
     '[P0] [7.14-PIC-005] [7.31-REOPEN] Wear this keeps the edited picture and wear state after reload',
     {

@@ -251,6 +251,11 @@ it('[P0] [7.31-DAY/PRIVATE] concurrent Today and saved writes dedupe each piece 
   expect(savedAction.actionId).not.toBe(todayAction.actionId)
   expect(await status(today)).toEqual(todayAction)
   expect(await status({ ...today, outfitId: 'wear-api-refreshed' })).toEqual(todayAction)
+  await prisma.garmentItem.update({ where: { id: topId }, data: { category: 'shoes' } })
+  expect(await status(today)).toEqual(todayAction)
+  expect(await log(today, wornOn)).toEqual(todayAction)
+  await prisma.garmentItem.update({ where: { id: topId }, data: { category: 'top' } })
+  expect(await log(saved, wornOn)).toEqual(savedAction)
   expect(
     await status({ kind: 'saved-look', savedLookId: todayAction.savedLookId })
   ).toEqual(todayAction)
@@ -358,6 +363,83 @@ it('[P0] [7.31-PRIVATE] pending teens can log a catalog look with zero wear rows
   })
   expect(action.savedLookId).toBeTruthy()
   expect(await prisma.wearLog.count({ where: { user_id: teen.userId } })).toBe(0)
+  await prisma.userProfile.update({
+    where: { user_id: teen.userId },
+    data: {
+      preferences: { compliance: { accountStatus: 'active' } },
+    },
+  })
+  const ownedInput = { ...owned, wornOn: '2026-11-20' }
+  const ownedReceipt = await wearRequest(teen, 'PUT', '', ownedInput)
+  expect(ownedReceipt.status).toBe(200)
+  const { actionId } = wearLogResponseSchema.parse(ownedReceipt.body).data
+  await prisma.userProfile.update({
+    where: { user_id: teen.userId },
+    data: {
+      preferences: {
+        compliance: {
+          accountStatus: 'pending_guardian_consent',
+          guardianConsentRequired: true,
+        },
+      },
+    },
+  })
+  expect(
+    (await wearRequest(teen, 'POST', '/undo', { ...ownedInput, actionId })).status
+  ).toBe(403)
+  expect(await prisma.wearLog.count({ where: { user_id: teen.userId } })).toBe(1)
+})
+
+it('[P0] reads wear status for a saved look with a missing piece and refuses new wear', async () => {
+  const owner = await createMember()
+  const garmentId = await seedReadyGarment(owner, 'top')
+  const slot = { slotIndex: 0, category: 'top', kind: 'garment', itemId: garmentId }
+  const { id } = await prisma.savedLook.create({
+    data: {
+      user_id: owner.userId,
+      source: 'home_sample',
+      look_id: 'saved-mixed',
+      weather: 'clear',
+      composition: [slot],
+      swaps: {},
+    },
+  })
+  const catalog = { ...CATALOG_SHOES, slotIndex: 0, itemId: 'sample:g:unknown' }
+  const today = {
+    kind: 'today',
+    outfitId: 'invalid-selection',
+    title: 'Morning look',
+    weather: 'clear',
+  }
+  const base = { timeZone: TIME_ZONE, wornOn: '2026-11-20' }
+  const invalidCatalog = { ...base, selection: { ...today, composition: [catalog] } }
+  const incorrectCategory = {
+    ...base,
+    selection: { ...today, composition: [{ ...slot, category: 'bottom' }] },
+  }
+  expect((await wearRequest(owner, 'PUT', '', invalidCatalog)).status).toBe(400)
+  expect((await wearRequest(owner, 'PUT', '', incorrectCategory)).status).toBe(404)
+
+  await prisma.garmentItem.update({
+    where: { id: garmentId },
+    data: { deletion_requested_at: new Date() },
+  })
+  const input = {
+    timeZone: TIME_ZONE,
+    selection: { kind: 'saved-look', savedLookId: id },
+  }
+  const status = await wearRequest(owner, 'POST', '/status', input)
+  expect(status.status).toBe(200)
+  expect(wearLogResponseSchema.parse(status.body).data).toEqual({
+    wornOn: base.wornOn,
+    logged: false,
+    savedLookId: id,
+    actionId: null,
+  })
+  expect(
+    (await wearRequest(owner, 'PUT', '', { ...input, wornOn: base.wornOn })).status
+  ).toBe(404)
+  expect(await prisma.wearLog.count({ where: { user_id: owner.userId } })).toBe(0)
 })
 
 it('[P1] [7.31-DAY] falls back from an unconfigured preference to the saved location, then the device zone', async () => {

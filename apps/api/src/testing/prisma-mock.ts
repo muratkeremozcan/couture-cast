@@ -50,6 +50,7 @@ const MODEL_NAMES = [
   'userProfile',
   'comfortPreferences',
   'garmentItem',
+  'wearLog',
   'paletteInsights',
   'outfitCapsule',
   'outfitCapsuleGarment',

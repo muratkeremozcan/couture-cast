@@ -1,5 +1,6 @@
 // Learning path Step 59: Shared save, undo and status feedback.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-59-shared-save-undo-and-status-feedback
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-88-wear-log
 import { describe, expect, it, vi } from 'vitest'
 import {
   applyBoundedListRemove,
@@ -11,6 +12,7 @@ import {
   DEFAULT_MAX_LOOK_UNDO_DEPTH,
   DEFAULT_MAX_SAVED_ENTRIES,
   getSaveFeedbackUrgency,
+  getSaveFeedbackPresentation,
   isOfflineError,
   isSaveFeedbackBusy,
   MAX_STATUS_BAR_ACTIONS,
@@ -24,6 +26,30 @@ import {
 } from './index'
 
 describe('save-feedback state machine and helpers', () => {
+  it.each([
+    ['saved', undefined, undefined, 'saved', false, false, false],
+    ['idle', false, true, 'saved', false, true, true],
+    ['failed', false, true, 'saved', false, true, true],
+    ['offline', false, true, 'saved', false, true, true],
+    ['saving', false, true, 'saving', true, false, true],
+    ['still-saving', false, true, 'still-saving', true, false, true],
+    ['saved', false, false, 'idle', false, false, false],
+    ['failed', true, false, 'failed', false, false, true],
+    ['offline', false, false, 'offline', false, false, false],
+  ] as const)(
+    'presents %s with disabled=%s and persisted=%s',
+    (state, disabled, saved, display, busy, confirmed, blocked) => {
+      const inline =
+        saved === undefined ? undefined : { saved, undoTestId: 'wear-log-undo' }
+      expect(getSaveFeedbackPresentation(state, disabled, inline)).toEqual({
+        state: display,
+        busy,
+        confirmed,
+        blocked,
+      })
+    }
+  )
+
   it('exposes the exact timing and action limit constants', () => {
     expect(SAVE_FEEDBACK_TIMINGS).toEqual({
       savingResponseMs: 100,

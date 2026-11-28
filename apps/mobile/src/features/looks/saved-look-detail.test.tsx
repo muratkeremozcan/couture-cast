@@ -351,6 +351,56 @@ describe('Saved look screen (native, Story CC-7.12 D5)', () => {
     expect(screen.queryByTestId('wear-log-undo')).toBeNull()
   })
 
+  it('[7.31-NATIVE] keeps the Today snapshot Undo confirmation after closing detail', async () => {
+    const wornOn = '2026-11-20'
+    const actionId = '00000000-0000-4000-8000-000000000731'
+    const undo = vi.fn()
+    lib.getSavedLookFromMobile.mockResolvedValue(
+      exactEditorLook({
+        source: 'home_sample',
+        lookId: `today:${wornOn}:morning`,
+        weather: 'rain',
+        wornOn,
+      })
+    )
+    server.use(
+      http.post('*/api/v1/wardrobe/wear-log/status', () =>
+        HttpResponse.json({
+          data: { wornOn, actionId, logged: true, savedLookId: 'sl-m1' },
+        })
+      ),
+      http.post('*/api/v1/wardrobe/wear-log/undo', async ({ request }) => {
+        undo(wearLogUndoInputSchema.parse(await request.json()))
+        return HttpResponse.json({
+          data: { wornOn, actionId: null, logged: false, savedLookId: null },
+        })
+      })
+    )
+    const view = renderDetail()
+    await userEvent.click(await screen.findByTestId('wear-log-undo'))
+    await waitFor(() => expect(routerMock.dismissTo).toHaveBeenCalled())
+    view.rerender(
+      <AccessibilityAnnouncerProvider>
+        <AppThemeProvider>
+          <SaveFeedbackProvider>
+            <div />
+          </SaveFeedbackProvider>
+        </AppThemeProvider>
+      </AccessibilityAnnouncerProvider>
+    )
+    expect(await screen.findByTestId('status-feedback-bar')).toHaveTextContent(
+      i18n.t('feedback.undone')
+    )
+    expect(undo).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        selection: { kind: 'saved-look', savedLookId: 'sl-m1' },
+        wornOn,
+        actionId,
+      })
+    )
+    expect(lib.deleteSavedLookFromMobile).not.toHaveBeenCalled()
+  })
+
   it('[7.14-PIC-005] displays a dated Today look with an uncached private garment photo', async () => {
     const original = exactEditorLook()
     lib.getSavedLookFromMobile.mockResolvedValue(

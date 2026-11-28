@@ -17,10 +17,12 @@ const logged = { ...unlogged, logged: true, actionId }
 
 function deferred<T>() {
   let resolve!: (value: T) => void
-  const promise = new Promise<T>((complete) => {
+  let reject!: (error: Error) => void
+  const promise = new Promise<T>((complete, fail) => {
     resolve = complete
+    reject = fail
   })
-  return { promise, resolve }
+  return { promise, resolve, reject }
 }
 
 function setup() {
@@ -31,14 +33,14 @@ function setup() {
     logWear: vi.fn<WardrobeApi['logWear']>().mockResolvedValue({ data: logged }),
     undoWear: vi.fn<WardrobeApi['undoWear']>().mockResolvedValue({ data: unlogged }),
   }
-  const getApi = vi.fn(() => api)
+  const getApi = vi.fn((): typeof api | null => api)
   const isCurrent = vi.fn(() => true)
   const control = createWearLogControl({
     getSelection: () => selection,
     getApi,
     isCurrent,
   })
-  return { api, control, isCurrent }
+  return { api, control, getApi, isCurrent }
 }
 
 afterEach(() => vi.useRealTimers())
@@ -54,20 +56,35 @@ it('keeps the same selection identity across recommendation changes and sends no
     },
     art: { key: 'top', primary: '#112233', secondary: '#445566' },
   }
-  const first = createTodayWearSelection('original', 'clear', 'First', [top])
-  const refresh = createTodayWearSelection('refreshed', 'rain', 'Refreshed', [top])
+  const shoes = {
+    ...top,
+    category: 'shoes' as const,
+    kind: 'catalog' as const,
+    itemId: 'sample:g:loafers',
+  }
+  const first = createTodayWearSelection('original', 'clear', 'First', [top, shoes])
+  const refresh = createTodayWearSelection('refreshed', 'rain', 'Refreshed', [top, shoes])
   expect(first).toEqual({
     kind: 'today',
     outfitId: 'original',
     weather: 'clear',
     title: 'First',
-    composition: [{ slotIndex: 0, category: 'top', kind: 'garment', itemId: 'top-1' }],
+    composition: [
+      { slotIndex: 0, category: 'top', kind: 'garment', itemId: 'top-1' },
+      { slotIndex: 1, category: 'shoes', kind: 'catalog', itemId: 'sample:g:loafers' },
+    ],
   })
   expect(wearLogSelectionKey(refresh)).toBe(wearLogSelectionKey(first))
+  if (refresh.kind !== 'today') throw new Error('Expected a Today selection')
+  expect(
+    wearLogSelectionKey({ ...refresh, composition: [...refresh.composition].reverse() })
+  ).toBe(wearLogSelectionKey(first))
+  expect(wearLogSelectionKey(selection)).toBe('saved-look:saved-look-1')
   expect(
     wearLogSelectionKey(
       createTodayWearSelection('original', 'clear', 'First', [
         { ...top, itemId: 'top-2' },
+        shoes,
       ])
     )
   ).not.toBe(wearLogSelectionKey(first))
@@ -93,6 +110,7 @@ it('uses the read day and original action receipt, deduplicating reads and write
   api.logWear.mockReturnValueOnce(gate.promise)
   const write = control.mutate('log', initial)
   expect(control.getSnapshot().writing).toBe(true)
+  expect(control.refresh()).toBeUndefined()
   expect(await control.mutate('log', initial)).toBe(false)
   gate.resolve({ data: logged })
   expect(await write).toEqual(logged)
@@ -117,6 +135,58 @@ it('uses the read day and original action receipt, deduplicating reads and write
   expect(change).toHaveBeenCalled()
 })
 
+it('recovers a missing status before writing and keeps the date after transient errors', async () => {
+  const { api, control, getApi } = setup()
+  const unavailable = new ResponseError(new Response(null, { status: 503 }))
+  getApi.mockReturnValueOnce(null)
+  onTestFinished(control.start(() => false))
+  await control.refresh()
+  expect(control.getSnapshot()).toMatchObject({
+    status: null,
+    unavailable: false,
+    loading: false,
+    writing: false,
+    dayRevision: 0,
+  })
+
+  api.getWearLogStatus.mockRejectedValueOnce(unavailable)
+  expect(await control.mutate('log', null)).toBe(false)
+  expect(api.logWear).not.toHaveBeenCalled()
+  api.logWear.mockRejectedValueOnce(unavailable)
+  await expect(control.mutate('log', null)).rejects.toBe(unavailable)
+  expect(control.getSnapshot().status?.data).toEqual(unlogged)
+
+  api.getWearLogStatus.mockRejectedValueOnce(unavailable)
+  await control.refresh()
+  expect(control.getSnapshot().status?.data).toEqual(unlogged)
+  expect(await control.mutate('log', control.getSnapshot().status)).toEqual(logged)
+})
+
+it.each(['resolve', 'reject'] as const)(
+  'ignores a status read that %ss after its account changes',
+  async (settle) => {
+    const { api, control, isCurrent } = setup()
+    const started = deferred<void>()
+    const receipt = deferred<WearLogResponse>()
+    api.getWearLogStatus.mockImplementationOnce(() => {
+      started.resolve()
+      return receipt.promise
+    })
+    const stop = control.start(() => false)
+    onTestFinished(stop)
+    const reading = control.refresh()
+    await started.promise
+    isCurrent.mockReturnValue(false)
+    if (settle === 'resolve') receipt.resolve({ data: logged })
+    else {
+      stop()
+      receipt.reject(new Error('Stopped account request'))
+    }
+    await reading
+    expect(control.getSnapshot().status).toBeNull()
+  }
+)
+
 it('refreshes after a stale write and clears state after access is revoked', async () => {
   const { api, control } = setup()
   const locked = new ResponseError(new Response(null, { status: 409 }))
@@ -137,6 +207,7 @@ it('refreshes after a stale write and clears state after access is revoked', asy
     unavailable: true,
     loading: false,
     writing: false,
+    dayRevision: 1,
   })
 })
 
@@ -165,4 +236,10 @@ it('polls only while visible and ignores a write that returns after the account 
   response.resolve({ data: logged })
   expect(await write).toBe(false)
   expect(control.getSnapshot().status?.data).toEqual(unlogged)
+  isCurrent.mockReturnValue(true)
+  onTestFinished(control.start(() => false))
+  stop()
+  await control.refresh()
+  expect(control.getSnapshot().writing).toBe(false)
+  expect(api.getWearLogStatus).toHaveBeenCalledTimes(3)
 })

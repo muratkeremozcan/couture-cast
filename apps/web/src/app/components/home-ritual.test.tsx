@@ -18,7 +18,7 @@ import {
 } from '@couture/api-client/contracts/http'
 import { createWearLogFixture } from '@couture/api-client/testing/wear-log-fixtures'
 import { createMemberSampleOutfit, rotateMemberSampleOutfit } from '@couture/utils'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { I18nextProvider } from 'react-i18next'
@@ -946,14 +946,21 @@ it('7.7-CMP-004 a failed ritual shows the sample with the failure copy and Retry
 it('[7.14-PIC-005] [7.31-REOPEN] retries the same wear and undoes only the selected composition', async () => {
   const user = userEvent.setup()
   const store = createWearLogFixture()
+  let statusReads = 0
+  const undoGate = Promise.withResolvers<void>()
   const starter = ritual(true)
   useMswHandlers(
     http.get('/api/v1/ritual', () => HttpResponse.json(starter)),
-    http.post('/api/v1/wardrobe/wear-log/status', async ({ request }) =>
-      HttpResponse.json(
-        store.status(wearLogStatusInputSchema.parse(await request.json()))
-      )
-    ),
+    http.post('/api/v1/wardrobe/wear-log/status', async ({ request }) => {
+      statusReads += 1
+      const input = wearLogStatusInputSchema.parse(await request.json())
+      return statusReads === 1
+        ? HttpResponse.json(
+            { message: 'Status temporarily unavailable' },
+            { status: 503 }
+          )
+        : HttpResponse.json(store.status(input))
+    }),
     http.put('/api/v1/wardrobe/wear-log', async ({ request }) => {
       const result = store.log(wearLogInputSchema.parse(await request.json()))
       // The first request commits before the client loses the response.
@@ -961,9 +968,11 @@ it('[7.14-PIC-005] [7.31-REOPEN] retries the same wear and undoes only the selec
         ? HttpResponse.json({ message: 'Fixture save error' }, { status: 503 })
         : HttpResponse.json(result)
     }),
-    http.post('/api/v1/wardrobe/wear-log/undo', async ({ request }) =>
-      HttpResponse.json(store.undo(wearLogUndoInputSchema.parse(await request.json())))
-    )
+    http.post('/api/v1/wardrobe/wear-log/undo', async ({ request }) => {
+      const input = wearLogUndoInputSchema.parse(await request.json())
+      await undoGate.promise
+      return HttpResponse.json(store.undo(input))
+    })
   )
   publishMember('today-saver')
   renderHome()
@@ -973,6 +982,7 @@ it('[7.14-PIC-005] [7.31-REOPEN] retries the same wear and undoes only the selec
   await user.click(wear)
   await user.click(await screen.findByTestId('status-bar-action-retry'))
   await waitFor(() => expect(wear).toHaveAccessibleName('Worn today'))
+  expect(screen.getByTestId('status-feedback-bar')).toHaveTextContent('Worn today')
   expect(store.logs).toHaveLength(2)
   const first = store.logs[0]!
   expect(store.logs[1]).toEqual(first)
@@ -995,8 +1005,14 @@ it('[7.14-PIC-005] [7.31-REOPEN] retries the same wear and undoes only the selec
   expect(second.selection).not.toEqual(first.selection)
   const secondReceipt = store.status(second).data
 
-  await user.click(await screen.findByTestId('wear-log-undo'))
+  const undo = await screen.findByTestId('wear-log-undo')
+  act(() => {
+    fireEvent.click(undo)
+    fireEvent.click(undo)
+  })
+  undoGate.resolve()
   await waitFor(() => expect(swappedWear).toHaveAccessibleName('Wear this'))
+  expect(screen.getByTestId('status-feedback-bar')).toHaveTextContent('Change undone.')
   expect(store.undos).toEqual([{ ...second, actionId: secondReceipt.actionId }])
   expect(store.status(first).data).toEqual(firstReceipt)
   expect(store.status(second).data.logged).toBe(false)

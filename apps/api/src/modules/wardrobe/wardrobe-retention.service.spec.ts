@@ -2,6 +2,8 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-29-garment-capture-flow
 // Learning path Step 58: Image uploads straight to storage.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#image-uploads-straight-to-storage
+// Learning path Step 88: Wear log.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-88-wear-log
 /* eslint-disable @typescript-eslint/no-unsafe-assignment -- `expect.any(Date)` matchers inside call assertions are typed any. */
 import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
@@ -173,6 +175,9 @@ describe('WardrobeRetentionService', () => {
     expect(invalidateUserCache).toHaveBeenCalledWith('user-1')
     expect(paletteDeleteMany).toHaveBeenCalledWith({
       where: { garment_item_id: 'garment-1' },
+    })
+    expect(prisma.wearLog.deleteMany).toHaveBeenCalledExactlyOnceWith({
+      where: { user_id: 'user-1', garment_id: 'garment-1' },
     })
     const updateCall = garmentUpdate.mock.calls[0]?.[0] as
       | { data: Record<string, unknown>; where: { id: string } }

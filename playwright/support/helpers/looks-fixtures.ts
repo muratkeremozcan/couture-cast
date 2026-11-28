@@ -37,6 +37,7 @@ export interface LookSeed {
   /** Garments of this look the member no longer has. */
   missing?: number
   needsReview?: boolean
+  composition?: SavedLookContract['composition']
 }
 
 export interface CapsuleSeed {
@@ -69,7 +70,7 @@ function lookContract(memberId: string, seed: LookSeed): SavedLookContract {
     title: seed.title ?? null,
     anchorGarmentId: null,
     anchorSnapshot: null,
-    composition: [
+    composition: seed.composition ?? [
       ...missingIds.map((itemId, slotIndex) => ({
         slotIndex,
         category: 'top' as const,
