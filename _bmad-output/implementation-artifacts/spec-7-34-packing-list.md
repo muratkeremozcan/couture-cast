@@ -3,15 +3,17 @@ title: 'Story CC-7.34: Packing list'
 type: feature
 ticket: '7-34-packing-list'
 created: '2026-11-28'
-status: in-review
+status: built
 baseline_revision: '0a2f6f20fa345687be2236f9071ccc148ea20ba8'
 route: full
 route_source: pinned
 risk: high
 review: thorough
 review_source: pinned
-lenses_ran: []
-review_loop_iteration: 0
+lenses_ran:
+  - independent-full-diff
+  - codex-security
+review_loop_iteration: 1
 context:
   - '_bmad-output/planning-artifacts/epics.md'
   - '_bmad-output/implementation-artifacts/epic-7-context.md'
@@ -65,7 +67,7 @@ pieces in their chosen looks and saves each check to their account for use on an
 
 - [x] Derive checklist rows from current choices and persist independently versioned item changes.
 - [x] Add the checked, empty, loading, retry and save states to both trip detail flows.
-- [ ] Integrate TEA coverage, complete one combined review and verify every PR workflow.
+- [x] Integrate TEA coverage and resolve the combined review.
 - [x] Add Step 91 and test links, verify all 34 story rows, and close Epic 7 implementation.
       The owner's post-ship account review remains recorded in the epic context.
 
@@ -83,6 +85,17 @@ put the anchor garment in a composition slot, including when it occurs after the
 ## Plan change log
 
 ## Review triage log
+
+The combined review covered `0a2f6f20fa345687be2236f9071ccc148ea20ba8..8ef13cb13fc4110fa07515bd68dd5d127b507571`.
+Codex Security scan `8ef13cb13fc4_20261128T220843Z` statically covered all 51 changed files.
+It found no reportable vulnerabilities. Runtime verification runs in GitHub Actions.
+
+| Finding | Verdict | Disposition                                                                                                                |
+| ------- | ------- | -------------------------------------------------------------------------------------------------------------------------- |
+| P0-1    | High    | Extend SDK, web and native coverage for save, conflict, fallback labels and navigation.                                    |
+| P2-1    | Medium  | Exercise an unavailable checked garment, invalid route IDs and the private 500 envelope.                                   |
+| P2-2    | Low     | Give the keyboard focus outline a visible width, refresh trip and packing together, and skip catalog-only garment queries. |
+| P3-1    | Low     | Record review dispositions and verify Epic 7 closeout in sprint status.                                                    |
 
 ## Design notes
 

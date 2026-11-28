@@ -23167,6 +23167,8 @@ Checks follow the account across web and mobile.
 2. A stale device can edit another item independently.
    When it edits a row that changed since its last read, reload the list and show the conflict.
 3. Put item IDs in the request body and use the static packing route template in telemetry.
+4. Keep foreground refresh in one account-scoped request sequence.
+   Publish the itinerary and packing result together so cancellation can discard both.
 
 **Story reference**
 
@@ -23213,6 +23215,8 @@ Checks follow the account across web and mobile.
   [request context](../../apps/api/src/logger/request-context.spec.ts), and
   [OpenTelemetry span tests](../../apps/api/src/instrumentation-url-redaction.spec.ts)
   check the packing route's private path.
+  The [exception filter tests](../../apps/api/src/filters/api-exception.filter.spec.ts)
+  check the private 500 response.
 - The [guardian guard sweep](../../apps/api/src/modules/auth/guardian-lock-route-sweep.spec.ts)
   checks the transactional consent boundary.
   The [RLS matrix](../../packages/db/test/rls/harness.ts) includes the checklist table.

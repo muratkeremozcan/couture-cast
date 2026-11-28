@@ -264,9 +264,19 @@ export class TripsPlan {
             })
           : null
         const locations = draft ? await this.listLocations(signal) : []
-        return { page, detail, locations }
+        let packing: TripPackingItem[] | null = null
+        if (packingOpen && detail && !signal.aborted && this.isCurrent()) {
+          try {
+            const { items } = await this.trips.readPacking(detail.id, signal)
+            packing = items
+          } catch (error) {
+            const status = requestStatus(error)
+            if (status === 401 || status === 403 || status === 503) throw error
+          }
+        }
+        return { page, detail, locations, packing }
       },
-      ({ page, detail, locations }) => {
+      ({ page, detail, locations, packing }) => {
         this.openId = detail?.id ?? null
         this.set({
           access: 'ready',
@@ -274,15 +284,14 @@ export class TripsPlan {
           nextCursor: page.nextCursor,
           detail,
           view: draft ? 'create' : detail ? (packingOpen ? 'packing' : 'detail') : 'list',
+          packing,
+          error: packingOpen && detail && packing === null ? 'packingRead' : null,
           draft: draft && restoreDestination(draft, locations),
           locations,
         })
       },
       () => this.set({ access: 'failed' })
     )
-    if (packingOpen && this.state.view === 'packing' && this.state.access === 'ready') {
-      await this.openPacking()
-    }
   }
 
   moreTrips = () => {

@@ -139,17 +139,18 @@ export class TripsService {
     const garmentIds = [...slots.values()]
       .filter(({ kind }) => kind === 'garment')
       .map(({ itemId }) => itemId)
+    const available = new Set<string>()
     if (garmentIds.length) {
       await db.$queryRaw`
         SELECT id FROM "GarmentItem" WHERE user_id = ${userId} AND id IN (${Prisma.join(garmentIds)})
         ORDER BY id FOR SHARE
       `
+      const garments = await db.garmentItem.findMany({
+        where: { ...activeGarmentFilter, user_id: userId, id: { in: garmentIds } },
+        select: { id: true },
+      })
+      for (const { id } of garments) available.add(id)
     }
-    const garments = await db.garmentItem.findMany({
-      where: { ...activeGarmentFilter, user_id: userId, id: { in: garmentIds } },
-      select: { id: true },
-    })
-    const available = new Set(garments.map(({ id }) => id))
     const currentSlots = [...slots.values()].filter(
       ({ kind, itemId }) => kind === 'catalog' || available.has(itemId)
     )

@@ -349,7 +349,7 @@ function TripPacking({
               return (
                 <label
                   key={item.itemId}
-                  className="flex min-h-touch items-center gap-3 rounded-md px-1 py-1 text-sm text-ink has-[:focus-visible]:outline-focus-essential"
+                  className="flex min-h-touch items-center gap-3 rounded-md px-1 py-1 text-sm text-ink has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus-essential has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-focus"
                 >
                   <input
                     type="checkbox"
