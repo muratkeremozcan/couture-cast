@@ -1,5 +1,6 @@
 // Learning path Step 58: Production follow-ups after the project close.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#production-follow-ups-after-the-project-close
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-90-trips
 // Production follow-up (2026-11-19), review finding: the auto-instrumentations exported every
 // outgoing provider URL to Grafana, query included, and so the provider API key (`appid`, `key`),
 // the city search text (`q`) and the approximate device position (`lat`, `lon`). This drives real
@@ -66,6 +67,11 @@ afterAll(async () => {
 
 describe('span URL redaction', () => {
   beforeEach(() => exporter.reset())
+
+  it('[7.33-PRIVATE] excludes the Nest instrumentation from the configured SDK', () => {
+    const names = instrumentations.map(({ instrumentationName }) => instrumentationName)
+    expect(names).not.toContain('@opentelemetry/instrumentation-nestjs-core')
+  })
 
   it('OTEL-URL-01 exports provider calls and incoming searches without their query', async () => {
     const reverse = await fetch(

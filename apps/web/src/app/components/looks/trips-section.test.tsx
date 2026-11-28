@@ -3,6 +3,7 @@
 import {
   TRIPS_PATH,
   type SavedLocation,
+  type SavedLookContract,
   type TripDetail,
 } from '@couture/api-client/contracts/http'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -10,12 +11,24 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { WEB_ACCESS_TOKEN_STORAGE_KEY } from '../../../lib/wardrobe'
+import type * as WebSession from '../../../lib/web-session'
 import {
   FIXTURE_ACCESS_TOKEN,
   signInFixtureMember,
 } from '../../../test-utils/member-session'
 import { useMswHandlers } from '../../../test-utils/msw/runtime'
 import { TripsSection } from './trips-section'
+
+const verified = vi.hoisted(() => ({
+  owner: null as string | null,
+  bearer: null as string | null,
+}))
+
+vi.mock('../../../lib/web-session', async (importOriginal) => ({
+  ...(await importOriginal<typeof WebSession>()),
+  webSessionIdentity: () => verified.owner,
+  webSessionVerifiedBearer: () => verified.bearer,
+}))
 
 const location: SavedLocation = {
   id: 'saved-city',
@@ -43,13 +56,45 @@ const detail: TripDetail = {
   ...summary,
   days: [{ date, forecast: null, savedLookId: null }],
 }
+const rainyTrip: TripDetail = {
+  ...detail,
+  endDate: '2027-03-15',
+  days: [
+    { date, forecast: { condition: 'rain', lowC: 7, highC: 14 }, savedLookId: null },
+    { date: '2027-03-15', forecast: null, savedLookId: null },
+  ],
+}
+const saved: SavedLookContract = {
+  id: 'rain-layers',
+  ownerUserId: 'web-member',
+  source: 'home_sample',
+  lookId: 'office-oxford',
+  title: 'Rain layers',
+  weather: 'mild-dry',
+  anchorGarmentId: null,
+  anchorSnapshot: null,
+  composition: [],
+  swaps: {},
+  collection: null,
+  comfort: null,
+  availabilityStatus: 'ready',
+  missingGarmentIds: [],
+  needsReviewReasons: [],
+  revision: 0,
+  createdAt: location.createdAt,
+  updatedAt: location.updatedAt,
+}
 
 beforeEach(() => {
   signInFixtureMember()
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
 })
 
-afterEach(() => window.sessionStorage.removeItem(WEB_ACCESS_TOKEN_STORAGE_KEY))
+afterEach(() => {
+  verified.owner = null
+  verified.bearer = null
+  window.sessionStorage.removeItem(WEB_ACCESS_TOKEN_STORAGE_KEY)
+})
 
 it('[7.33-WEB] validates the inclusive span in the form and creates a one-day trip', async () => {
   const create = vi.fn()
@@ -116,4 +161,147 @@ it('[7.33-PRIVATE] clears prior details while focus rechecks a member whose acce
   await act(() => pending)
   expect(screen.queryByText(location.label)).toBeNull()
   expect(screen.queryByTestId('trips-new')).toBeNull()
+})
+
+it('[7.33-WEB] retries a failed draft city read and links to location setup when the list is empty', async () => {
+  let locationReads = 0
+  useMswHandlers(
+    http.get('*/api/v1/locations', () => {
+      locationReads += 1
+      return locationReads === 1
+        ? HttpResponse.json({}, { status: 502 })
+        : HttpResponse.json({ data: [] })
+    })
+  )
+  const user = userEvent.setup()
+  render(<TripsSection />)
+  await user.click(await screen.findByTestId('trips-new'))
+  await user.click(await screen.findByRole('button', { name: 'Try again' }))
+  expect(await screen.findByRole('link', { name: 'Add a destination' })).toHaveAttribute(
+    'href',
+    expect.stringContaining('/locations')
+  )
+  expect(locationReads).toBe(2)
+  await user.click(screen.getByRole('button', { name: 'Back to trips' }))
+  expect(await screen.findByTestId('trips-new')).toBeVisible()
+})
+
+it('[7.33-WEB] reads and extends the picker, changes one day, and returns to the trip list', async () => {
+  const second = { ...saved, id: 'night-look', title: 'Night layers' }
+  useMswHandlers(
+    http.get(`*${TRIPS_PATH}`, () => HttpResponse.json({ data: [rainyTrip] })),
+    http.get(`*${TRIPS_PATH}/${summary.id}`, () =>
+      HttpResponse.json({ data: rainyTrip })
+    ),
+    http.get('*/api/v1/wardrobe/saved-looks', ({ request }) => {
+      const offset = Number(new URL(request.url).searchParams.get('offset'))
+      return HttpResponse.json({
+        data: [offset === 0 ? saved : second],
+        offset,
+        total: 2,
+        limit: 24,
+      })
+    }),
+    http.put(`*${TRIPS_PATH}/${summary.id}/days`, async ({ request }) => {
+      expect(await request.json()).toEqual({ date, savedLookId: second.id })
+      return HttpResponse.json({
+        data: {
+          ...rainyTrip,
+          days: rainyTrip.days.map((itineraryDay) =>
+            itineraryDay.date === date
+              ? {
+                  ...itineraryDay,
+                  savedLookId: second.id,
+                  savedLook: { title: second.title, lookId: second.lookId },
+                }
+              : itineraryDay
+          ),
+        },
+      })
+    })
+  )
+  const user = userEvent.setup()
+  render(<TripsSection />)
+  await user.click(await screen.findByRole('button', { name: location.label }))
+  const day = within(await screen.findByTestId(`trip-date-${date}`))
+  expect(day.getByText(/rain/i)).toBeVisible()
+  const choose = day.getByTestId(`trip-choose-look-${date}`)
+  await user.click(choose)
+  expect(await day.findByTestId(`trip-look-${saved.id}`)).toBeVisible()
+  await user.click(day.getByRole('button', { name: 'More looks' }))
+  const secondOption = await day.findByTestId(`trip-look-${second.id}`)
+  await user.click(secondOption)
+  expect(await day.findByText(second.title)).toBeVisible()
+  await user.click(day.getByRole('button', { name: 'Change look' }))
+  expect(await day.findByTestId(`trip-look-${saved.id}`)).toBeVisible()
+  await user.click(day.getByRole('button', { name: 'Cancel' }))
+  expect(day.queryByTestId(`trip-look-${saved.id}`)).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Back to trips' }))
+  expect(await screen.findByRole('button', { name: location.label })).toBeVisible()
+})
+
+it('[7.33-PRIVATE] clears an open web trip when the saved-look request is refused', async () => {
+  useMswHandlers(
+    http.get(`*${TRIPS_PATH}`, () => HttpResponse.json({ data: [summary] })),
+    http.get(`*${TRIPS_PATH}/${summary.id}`, () => HttpResponse.json({ data: detail })),
+    http.get('*/api/v1/wardrobe/saved-looks', () =>
+      HttpResponse.json(
+        { message: 'Guardian consent required before continuing' },
+        { status: 403 }
+      )
+    )
+  )
+  const user = userEvent.setup()
+  render(<TripsSection />)
+  await user.click(await screen.findByRole('button', { name: location.label }))
+  await user.click(await screen.findByTestId(`trip-choose-look-${date}`))
+  await waitFor(() => expect(screen.queryByTestId('trips-section')).toBeNull())
+})
+
+it('[7.33-PRIVATE] sends only the verified bearer for a verified principal', async () => {
+  verified.owner = 'verified-owner'
+  verified.bearer = 'verified-bearer'
+  const reads = vi.fn()
+  useMswHandlers(
+    http.get(`*${TRIPS_PATH}`, ({ request }) => {
+      reads(request.headers.get('authorization'))
+      return HttpResponse.json({ data: [summary] })
+    })
+  )
+  render(<TripsSection />)
+  expect(await screen.findByRole('button', { name: location.label })).toBeVisible()
+  expect(reads).toHaveBeenCalledExactlyOnceWith('Bearer verified-bearer')
+  act(() => {
+    verified.bearer = null
+    window.dispatchEvent(new StorageEvent('storage'))
+  })
+  expect(screen.queryByRole('button', { name: location.label })).toBeNull()
+})
+
+it('suppresses hidden and signed-out reads, then offers retry on a transient failure', async () => {
+  let visibility: DocumentVisibilityState = 'hidden'
+  vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility)
+  const reads = vi.fn().mockReturnValueOnce(502).mockReturnValue(200)
+  useMswHandlers(
+    http.get(`*${TRIPS_PATH}`, () => {
+      const status = reads() as number
+      return HttpResponse.json({ data: [] }, { status })
+    })
+  )
+  const user = userEvent.setup()
+  const first = render(<TripsSection />)
+  expect(screen.queryByTestId('trips-section')).toBeNull()
+  expect(reads).not.toHaveBeenCalled()
+  act(() => {
+    visibility = 'visible'
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await user.click(await screen.findByRole('button', { name: 'Try again' }))
+  expect(await screen.findByTestId('trips-new')).toBeVisible()
+  expect(reads).toHaveBeenCalledTimes(2)
+  first.unmount()
+  window.sessionStorage.removeItem(WEB_ACCESS_TOKEN_STORAGE_KEY)
+  render(<TripsSection />)
+  expect(screen.queryByTestId('trips-section')).toBeNull()
+  expect(reads).toHaveBeenCalledTimes(2)
 })

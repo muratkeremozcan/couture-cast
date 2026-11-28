@@ -227,10 +227,30 @@ describe('request-logger middleware', () => {
     }
   )
 
-  it.each([200, 503])(
-    '[7.33-PRIVATE] keeps the trip ID, body, and query values out of %i request logs',
-    async (status) => {
-      const tripId = 'synthetic-private-trip'
+  const tripId = 'synthetic-private-trip'
+  it.each([
+    { path: TRIPS_PATH, method: 'get', status: 200, logged: TRIPS_PATH },
+    {
+      path: `${TRIPS_PATH}/${tripId}`,
+      method: 'get',
+      status: 200,
+      logged: `${TRIPS_PATH}/:tripId`,
+    },
+    {
+      path: `${TRIPS_PATH}/${tripId}/days`,
+      method: 'put',
+      status: 200,
+      logged: `${TRIPS_PATH}/:tripId/days`,
+    },
+    {
+      path: `${TRIPS_PATH}/${tripId}/days`,
+      method: 'put',
+      status: 503,
+      logged: `${TRIPS_PATH}/:tripId/days`,
+    },
+  ] as const)(
+    '[7.33-PRIVATE] keeps private values out of $method $logged $status logs',
+    async ({ path, method, status, logged }) => {
       const date = '2027-03-14'
       const stream = new MemoryStream()
       const app = express()
@@ -238,7 +258,7 @@ describe('request-logger middleware', () => {
       const logger = createBaseLogger({ destination: stream, env })
       app.use(bindRequestContext)
       app.use(createRequestLoggerMiddleware({ env, logger }))
-      app.put(`${TRIPS_PATH}/:tripId/days`, (req, res) => {
+      app[method](logged, (req, res) => {
         const authenticated = req as AuthenticatedRequest
         authenticated.auth = {
           role: 'guardian',
@@ -249,21 +269,23 @@ describe('request-logger middleware', () => {
         res.status(status).json({ detail: 'synthetic-trip-response' })
       })
 
-      await request(await serve(app))
-        .put(`${TRIPS_PATH}/${tripId}/days?probe=synthetic-trip-query`)
-        .set('x-request-id', 'synthetic-trip-request')
-        .send({ date, savedLookId: 'synthetic-trip-look' })
-        .expect(status)
-        .expect('Cache-Control', 'private, no-store')
+      const api = request(await serve(app))
+      const tripRequest = api[method](`${path}?probe=synthetic-trip-query`).set(
+        'x-request-id',
+        'synthetic-trip-request'
+      )
+      if (method === 'put') tripRequest.send({ date, savedLookId: 'synthetic-trip-look' })
+      await tripRequest.expect(status).expect('Cache-Control', 'private, no-store')
 
       const logs = parseLogs(stream)
       expect(logs).toHaveLength(2)
       expect(logs[0]).toMatchObject({
         message: 'request_received',
-        method: 'PUT',
+        method: method.toUpperCase(),
         feature: 'commerce',
+        path: logged,
       })
-      expect(logs[1]).toMatchObject({ statusCode: status })
+      expect(logs[1]).toMatchObject({ statusCode: status, path: logged })
       for (const log of logs) {
         expect(log).not.toHaveProperty('userId')
         expect(log).not.toHaveProperty('error')

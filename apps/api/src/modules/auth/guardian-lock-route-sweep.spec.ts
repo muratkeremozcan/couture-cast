@@ -1,6 +1,7 @@
 // A-LOCK-ROUTE-SWEEP (teen-path review, 2026-11-15): every API route either runs the guardian
 // lock (RequestAuthGuard, which refuses a teen the policy locks) or is named below with a reason.
 // A new route without the guard fails here until someone decides which it is.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-90-trips
 import 'reflect-metadata'
 import { RequestMethod, type Type } from '@nestjs/common'
 import {

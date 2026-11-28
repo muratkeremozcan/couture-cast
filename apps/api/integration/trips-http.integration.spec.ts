@@ -20,6 +20,7 @@ import {
   PREMIUM_PLANNER_DISABLED_MESSAGE,
   PREMIUM_REQUIRED_MESSAGE,
   TRIPS_PATH,
+  tripListResponseSchema,
   tripResponseSchema,
 } from '@couture/api-client/contracts/http'
 import { bindRequestContext } from '../src/logger/request-context.js'
@@ -50,6 +51,7 @@ const TIME_ZONE = 'America/Los_Angeles'
 const database = isolatedCommunityDatabase()
 const prisma = new PrismaClient({ datasourceUrl: database.url })
 const flags = { getFeatureFlag: vi.fn() }
+const weather = new WeatherQueryService(new WeatherRepository(prisma))
 let app: INestApplication | undefined
 let api: ReturnType<typeof request>
 
@@ -81,7 +83,7 @@ beforeAll(async () => {
           PremiumEntitlementService,
           {
             provide: WeatherQueryService,
-            useValue: new WeatherQueryService(new WeatherRepository(prisma)),
+            useValue: weather,
           },
           AccessTokenIdentityService,
           GuardianConsentStateService,
@@ -106,6 +108,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.useRealTimers()
   vi.unstubAllEnvs()
 })
@@ -119,13 +122,26 @@ afterAll(async () => {
   }
 })
 
-async function member(name: string, { entitled = true, pending = false } = {}) {
+async function member(
+  name: string,
+  {
+    entitled = true,
+    pending = false,
+    teen = pending,
+    grace = false,
+  }: {
+    entitled?: boolean
+    pending?: boolean
+    teen?: boolean
+    grace?: boolean
+  } = {}
+) {
   const { id } = await prisma.user.create({
     data: {
       email: `trips-${name}@synthetic.test`,
       profile: {
         create: {
-          birthdate: birthdateForAge(pending ? 14 : 30),
+          birthdate: birthdateForAge(teen ? 14 : 30),
           preferences: {
             compliance: {
               accountStatus: pending ? 'pending_guardian_consent' : 'active',
@@ -141,7 +157,7 @@ async function member(name: string, { entitled = true, pending = false } = {}) {
       prisma,
       createPremiumEntitlement({
         userId: id,
-        status: 'active',
+        status: grace ? 'grace_period' : 'active',
         currentPeriodEnd: new Date(NOW.getTime() + 30 * 86_400_000),
       })
     )
@@ -159,7 +175,7 @@ async function member(name: string, { entitled = true, pending = false } = {}) {
   )
   return {
     id,
-    bearer: `Bearer test-token:${pending ? 'teen' : 'guardian'}:${id}`,
+    bearer: `Bearer test-token:${teen ? 'teen' : 'guardian'}:${id}`,
     location,
   }
 }
@@ -254,7 +270,7 @@ it('[P0] [7.33-WEATHER] attaches only the exact date from the destination snapsh
       latitude: owner.location.latitude,
       longitude: owner.location.longitude,
       timezone: TIME_ZONE,
-      provider: 'test-weather',
+      provider: 'openweather',
       provider_updated_at: NOW,
       fetched_at: NOW,
       temperature: 19,
@@ -284,6 +300,16 @@ it('[P0] [7.33-WEATHER] attaches only the exact date from the destination snapsh
     },
     { date: END, forecast: null, savedLookId: null },
   ])
+
+  vi.spyOn(weather, 'getLatestWeather').mockRejectedValueOnce(
+    new Error('Weather cache unavailable')
+  )
+  const fallback = await readTrip(owner, id).expect(200)
+  expect(tripResponseSchema.parse(fallback.body).data.days).toEqual([
+    { date: START, forecast: null, savedLookId: null },
+    { date: FORECAST_DATE, forecast: null, savedLookId: null },
+    { date: END, forecast: null, savedLookId: null },
+  ])
 })
 
 it('[P0] [7.33-SAVE] replaces a day choice and preserves the adjacent choice on reopen', async () => {
@@ -298,6 +324,11 @@ it('[P0] [7.33-SAVE] replaces a day choice and preserves the adjacent choice on 
   await chooseLook(owner, id, START, second).expect(200)
   await chooseLook(owner, id, '2027-03-16', second).expect(400)
   await chooseLook(owner, id, START, removed).expect(404)
+  await chooseLook(owner, id, '2027-02-29', second).expect(400)
+  await privateRequest(api.put(`${ROUTE}/${id}/days`), owner)
+    .send({ date: START, savedLookId: second, userId: owner.id })
+    .expect(400)
+  await readTrip(owner, 'x'.repeat(129)).expect(400)
   const reopened = await readTrip(owner, id).expect(200)
   const replayed = await createTrip(owner).expect(201)
   expect(replayed.body).toEqual(reopened.body)
@@ -391,6 +422,38 @@ it('[P0] [7.33-PRIVATE] keeps both trip tables behind the API role', async () =>
   ])
 })
 
+it('[7.33-PRIVATE] returns two owner-scoped cursor pages in descending start-date order', async () => {
+  const owner = await member('page-owner')
+  const other = await member('page-other')
+  const ids = Array.from({ length: 27 }, (_, index) => `cursor-trip-${index + 1}`)
+  await prisma.trip.createMany({
+    data: ids.map((id, index) => {
+      const date = new Date(Date.UTC(2027, 3, index + 1))
+      return {
+        id,
+        user_id: owner.id,
+        location_key: owner.location.location_key,
+        destination_label: owner.location.label,
+        time_zone: TIME_ZONE,
+        start_date: date,
+        end_date: date,
+      }
+    }),
+  })
+  await createTrip(other).expect(201)
+  const list = () => privateRequest(api.get(ROUTE), owner)
+  const first = tripListResponseSchema.parse((await list().expect(200)).body)
+  const ordered = ids.toReversed()
+  expect(first.data.map(({ id }) => id)).toEqual(ordered.slice(0, 25))
+  expect(first.nextCursor).toBe(ordered[24])
+
+  const second = tripListResponseSchema.parse(
+    (await list().query({ cursor: first.nextCursor }).expect(200)).body
+  )
+  expect(second.data.map(({ id }) => id)).toEqual(ordered.slice(25))
+  expect(second).not.toHaveProperty('nextCursor')
+})
+
 it('[P0] [7.33-GATE] applies session, entitlement, and consent checks to every route', async () => {
   const owner = await member('gate-owner')
   const free = await member('free', { entitled: false })
@@ -433,4 +496,29 @@ it('[P0] [7.33-GATE] applies session, entitlement, and consent checks to every r
     const response = await test.expect(503)
     expect(response.body).toMatchObject({ message: PREMIUM_PLANNER_DISABLED_MESSAGE })
   }
+})
+
+it('[P0] [7.33-GATE] grants a consented teen in grace period access and revokes it for the same session', async () => {
+  const teen = await member('consented-teen', { teen: true, grace: true })
+  const look = await savedLook(teen, 'teen-look')
+  const created = await createTrip(teen).expect(201)
+  const { id } = tripResponseSchema.parse(created.body).data
+  await readTrip(teen, id).expect(200)
+  await chooseLook(teen, id, START, look).expect(200)
+
+  await prisma.userProfile.update({
+    where: { user_id: teen.id },
+    data: {
+      preferences: {
+        compliance: {
+          accountStatus: 'pending_guardian_consent',
+          guardianConsentRequired: true,
+        },
+      },
+    },
+  })
+  await privateRequest(api.get(ROUTE), teen).expect(403)
+  await readTrip(teen, id).expect(403)
+  await chooseLook(teen, id, END, look).expect(403)
+  expect(await prisma.tripDaySelection.count({ where: { trip_id: id } })).toBe(1)
 })
