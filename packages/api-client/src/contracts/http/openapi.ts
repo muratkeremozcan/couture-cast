@@ -30,6 +30,7 @@ import { registerWardrobeContracts } from './wardrobe'
 import { registerFlatLayContracts } from './flat-lay'
 import { registerSavedLooksContracts } from './saved-looks'
 import { registerWearLogContracts } from './wear-log'
+import { registerClosetInsightsContracts } from './closet-insights'
 import { registerCommerceContracts } from './commerce'
 import { registerSubscriptionContracts } from './subscription'
 import { registerPremiumThemeContracts } from './premium-theme'
@@ -94,6 +95,7 @@ export function createHttpOpenApiRegistry() {
   registerFlatLayContracts(registry, commonSchemas)
   registerSavedLooksContracts(registry, commonSchemas)
   registerWearLogContracts(registry, commonSchemas)
+  registerClosetInsightsContracts(registry, commonSchemas)
   registerCommerceContracts(registry, commonSchemas)
   registerSubscriptionContracts(registry, commonSchemas)
   registerPremiumThemeContracts(registry, commonSchemas)

@@ -175,6 +175,20 @@
     "live_announcement_alert": "Alerta de tempo severo: {{alert}}"
   },
   "wardrobe": {
+    "insights": {
+      "title": "Resumo do teu roupeiro",
+      "summary": "Usaste {{percent}}% do roupeiro este mês",
+      "empty": "Ainda não tens peças",
+      "mostWorn": "Mais usadas",
+      "notWorn": "Sem uso há 30 dias",
+      "wears_one": "{{count}} vez",
+      "wears_other": "{{count}} vezes",
+      "none": "Nenhuma por agora",
+      "loading": "A carregar o resumo…",
+      "unavailable": "O resumo do roupeiro está indisponível.",
+      "failed": "Não foi possível carregar o resumo.",
+      "retry": "Tentar novamente"
+    },
     "title": "Guarda-roupa",
     "add_garment": "Adiciona uma foto",
     "empty_title": "Ainda sem peças",

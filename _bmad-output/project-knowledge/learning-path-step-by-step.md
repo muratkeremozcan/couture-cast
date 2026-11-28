@@ -1,6 +1,7 @@
 # Couture Cast Learning Path (step by step)
 
 Updated: 2026-11-28.
+Added Step 89 for CC-7.32, Closet insights.
 Added Step 88 for CC-7.31, Wear log.
 Added Step 87 for CC-7.30, Style this piece with my own garments.
 Added Steps 40 to 73:
@@ -174,10 +175,10 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: Step 88, Story CC-7.31, Wear log.
-  Its plan is `_bmad-output/implementation-artifacts/spec-7-31-wear-log.md`.
+- Latest step: Step 89, Story CC-7.32, Closet insights.
+  Its plan is `_bmad-output/implementation-artifacts/spec-7-32-closet-insights.md`.
   Epic 7 remains `in-progress` in `sprint-status.yaml`.
-- Previous completed step: Step 87, Story CC-7.30, merged on `main` as `8d9f8533` (PR #314).
+- Previous completed step: Step 88, Story CC-7.31, merged on `main` as `efe7dea5` (PR #315).
 - Previous completed step: Step 58, production status and nightly health, the project close on 2026-11-19, merged on `main` (including its production follow-ups: image uploads straight to storage, hosted wardrobe workers and manual tagging, community lookbook fix, advisor erase and planner week races, and production profile/location checks).
   It has no story; its `Evidence boundaries` section names what only GitHub's runners can prove.
   Delivery for Epic 6 stays `in-progress` while `6-15b-expo-sdk-55-58-upgrade` stays `backlog`.
@@ -22986,3 +22987,68 @@ Tests that cover this step:
   the Today wear action before capturing the screen.
 - The [Android Maestro visual flow](../../maestro/shell-visual-snapshots.yaml) checks
   the persistent Today View action after logging with a missing photo.
+
+## Step 89: Closet insights
+
+**User/business impact**
+
+The top row in Closet shows how much of the member's wardrobe they wore in the last 30 days.
+Open it to find the pieces they wear most and the pieces they could use again.
+
+**Key takeaways**
+
+1. Compute the range from the member's current local date, with the same time zone the wear log
+   uses. Calendar dates keep the window at 30 days through daylight saving changes.
+2. Count each active garment once for closet use. Use the number of daily wear rows to rank
+   it in Most worn. A garment with zero rows goes in Not worn in 30 days.
+3. Read the authenticated member's inventory and history together. Keep garment photos and
+   individual wear dates out of the insights response.
+
+**Story/Task mapping**
+
+- CC-7.32 AC1 covers the summary row and two detail sections on web and native.
+  Today stays focused on today's look.
+- CC-7.32 AC2 covers the 30-day percentage and the No garments yet state.
+
+**Story reference**
+
+- [Story spec](../implementation-artifacts/spec-7-32-closet-insights.md)
+- [Acceptance plan](../test-artifacts/test-design-7-32-closet-insights.md)
+
+**Cross-links**
+
+- [Step 88](#step-88-wear-log) covers the daily wear rows and how Undo changes them.
+
+**Sequence to follow**
+
+1. Log a look with an owned garment, then open Closet and read the summary.
+2. Open Closet insights. Find the garment under **Most worn** and an unworn piece under
+   **Not worn in 30 days**.
+3. Undo the wear and return to Closet. Reopen insights and check that both lists reflect
+   the current wear rows.
+4. Open Closet with an eligible member who has no active garments.
+   Check **No garments yet** on both screens.
+
+**Task owner map**
+
+- The [insights service](../../apps/api/src/modules/wardrobe/wardrobe-closet-insights.service.ts)
+  reads active garments and counts the owner's daily wear rows.
+- The [HTTP contract](../../packages/api-client/src/contracts/http/closet-insights.ts)
+  defines the response shared by the web and native clients.
+
+**Tests that cover this step**
+
+- The [HTTP integration](../../apps/api/integration/wardrobe-closet-insights-http.integration.spec.ts)
+  checks date boundaries, active inventory, guardian consent, and the read after Undo.
+- The [browser journey](../../playwright/tests/closet-insights.spec.ts)
+  checks the summary, the detail screen, and Today.
+- The [Pact interactions](../../pact/http/consumer/interactions/wardrobe-closet-insights.ts)
+  exercise the published response through the web and native clients.
+- [Native insights](../../apps/mobile/src/features/wardrobe/closet-insights-screen.test.tsx)
+  checks the two lists and empty state.
+- The [native Closet budget](../../apps/mobile/src/features/wardrobe/screen-budget-closet.test.tsx)
+  checks the summary and keeps the first garments in view.
+- The [shared API client](../../packages/api-client/testing/closet-insights-client.spec.ts)
+  checks request options, response validation, and access errors.
+- The [web insights screen](../../apps/web/src/app/wardrobe/insights/page.test.tsx)
+  checks the detail UI and garment links.

@@ -293,6 +293,20 @@
     }
   },
   "wardrobe": {
+    "insights": {
+      "title": "Dolap özeti",
+      "summary": "Bu ay dolabının %{{percent}} kadarını giydin",
+      "empty": "Henüz giysi yok",
+      "mostWorn": "En çok giydiklerin",
+      "notWorn": "Son 30 günde giymediklerin",
+      "wears_one": "{{count}} kez",
+      "wears_other": "{{count}} kez",
+      "none": "Henüz yok",
+      "loading": "Dolap özeti yükleniyor…",
+      "unavailable": "Dolap özeti şu anda kullanılamıyor.",
+      "failed": "Dolap özeti yüklenemedi.",
+      "retry": "Tekrar dene"
+    },
     "capsules": {
       "title": "Kombin kapsülleri",
       "create": "Kapsül oluştur",

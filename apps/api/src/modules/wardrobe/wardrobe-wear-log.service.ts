@@ -9,7 +9,6 @@ import {
 import { PrismaClient, type Prisma, type WearLogAction } from '@prisma/client'
 import {
   wearLogSelectionKey,
-  wearLogTimeZoneSchema,
   type ParsedWearLogSelection,
   type WearLogInput,
   type WearLogResponse,
@@ -26,6 +25,7 @@ import {
   WardrobeSavedLookService,
 } from './wardrobe-saved-look.service.js'
 import { lockWearLogOwner } from './wardrobe-wear-log-locks.js'
+import { resolveWearTimeZone } from './wardrobe-wear-time-zone.js'
 
 type TodaySelection = Extract<ParsedWearLogSelection, { kind: 'today' }>
 
@@ -74,35 +74,6 @@ export class WardrobeWearLogService {
     @Inject(GuardianConsentStateService)
     private readonly guardianConsent: GuardianConsentStateService
   ) {}
-
-  private async resolveTimeZone(
-    db: Prisma.TransactionClient,
-    userId: string,
-    deviceTimeZone: string
-  ): Promise<string> {
-    const owner = await db.user.findUnique({
-      where: { id: userId },
-      select: {
-        notification_preference: {
-          select: { timezone: true, timezone_configured: true },
-        },
-        saved_locations: {
-          where: { is_primary: true },
-          take: 1,
-          select: { timezone: true },
-        },
-      },
-    })
-    const preference = owner?.notification_preference
-    for (const candidate of [
-      preference?.timezone_configured ? preference.timezone : undefined,
-      owner?.saved_locations[0]?.timezone,
-    ]) {
-      if (candidate && wearLogTimeZoneSchema.safeParse(candidate).success)
-        return candidate
-    }
-    return deviceTimeZone
-  }
 
   private async verifyConsent(
     db: Prisma.TransactionClient,
@@ -180,7 +151,7 @@ export class WardrobeWearLogService {
     return interactiveTransaction(this.prisma, async (db) => {
       const userId = actor.userId
       await db.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext('wear_log:' || ${userId}))`
-      const timeZone = await this.resolveTimeZone(db, userId, input.timeZone)
+      const timeZone = await resolveWearTimeZone(db, userId, input.timeZone)
       const wornOn = todayLocalDate(timeZone)
       const selection = input.selection
       const result = await this.resolveSelection(
@@ -214,7 +185,7 @@ export class WardrobeWearLogService {
         await db.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext('community_member:' || ${userId}))`
       }
       await lockWearLogOwner(db, userId)
-      const timeZone = await this.resolveTimeZone(db, userId, input.timeZone)
+      const timeZone = await resolveWearTimeZone(db, userId, input.timeZone)
       requireCurrentDay(timeZone, input.wornOn)
       const result = await work(db, new Date(`${input.wornOn}T00:00:00Z`))
       requireCurrentDay(timeZone, input.wornOn)

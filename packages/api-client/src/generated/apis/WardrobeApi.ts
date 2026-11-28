@@ -13,6 +13,7 @@
 
 import * as runtime from '../runtime'
 import type {
+  ClosetInsightsResponse,
   CommitSilhouettePhotoInput,
   CreateGarmentItemInput,
   CreateGarmentItemResponse,
@@ -178,6 +179,11 @@ export interface ApiV1WardrobeUploadUrlPostRequest {
 
 export interface ConfirmFlatLayRequest {
   flatLaySelection: FlatLaySelection
+}
+
+export interface GetClosetInsightsRequest {
+  timeZone: string
+  acceptLanguage?: string
 }
 
 export interface GetWearLogStatusRequest {
@@ -2195,6 +2201,74 @@ export class WardrobeApi extends runtime.BaseAPI {
     initOverrides?: RequestInit | runtime.InitOverrideFunction
   ): Promise<FlatLayConfirmation> {
     const response = await this.confirmFlatLayRaw(requestParameters, initOverrides)
+    return await response.value()
+  }
+
+  /**
+   * Creates request options for getClosetInsights without sending the request
+   */
+  async getClosetInsightsRequestOpts(
+    requestParameters: GetClosetInsightsRequest
+  ): Promise<runtime.RequestOpts> {
+    if (requestParameters['timeZone'] == null) {
+      throw new runtime.RequiredError(
+        'timeZone',
+        'Required parameter "timeZone" was null or undefined when calling getClosetInsights().'
+      )
+    }
+
+    const queryParameters: any = {}
+
+    if (requestParameters['timeZone'] != null) {
+      queryParameters['timeZone'] = requestParameters['timeZone']
+    }
+
+    const headerParameters: runtime.HTTPHeaders = {}
+
+    if (requestParameters['acceptLanguage'] != null) {
+      headerParameters['Accept-Language'] = String(requestParameters['acceptLanguage'])
+    }
+
+    if (this.configuration && this.configuration.accessToken) {
+      const token = this.configuration.accessToken
+      const tokenString = await token('bearerAuth', [])
+
+      if (tokenString) {
+        headerParameters['Authorization'] = `Bearer ${tokenString}`
+      }
+    }
+
+    let urlPath = `/api/v1/wardrobe/closet-insights`
+
+    return {
+      path: urlPath,
+      method: 'GET',
+      headers: headerParameters,
+      query: queryParameters,
+    }
+  }
+
+  /**
+   * Read the member’s 30-day closet usage
+   */
+  async getClosetInsightsRaw(
+    requestParameters: GetClosetInsightsRequest,
+    initOverrides?: RequestInit | runtime.InitOverrideFunction
+  ): Promise<runtime.ApiResponse<ClosetInsightsResponse>> {
+    const requestOptions = await this.getClosetInsightsRequestOpts(requestParameters)
+    const response = await this.request(requestOptions, initOverrides)
+
+    return new runtime.JSONApiResponse(response)
+  }
+
+  /**
+   * Read the member’s 30-day closet usage
+   */
+  async getClosetInsights(
+    requestParameters: GetClosetInsightsRequest,
+    initOverrides?: RequestInit | runtime.InitOverrideFunction
+  ): Promise<ClosetInsightsResponse> {
+    const response = await this.getClosetInsightsRaw(requestParameters, initOverrides)
     return await response.value()
   }
 

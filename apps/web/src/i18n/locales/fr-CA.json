@@ -293,6 +293,20 @@
     }
   },
   "wardrobe": {
+    "insights": {
+      "title": "Bilan de ta garde-robe",
+      "summary": "Tu as porté {{percent}} % de ta garde-robe ce mois-ci",
+      "empty": "Aucun vêtement pour l’instant",
+      "mostWorn": "Les plus portés",
+      "notWorn": "Non portés depuis 30 jours",
+      "wears_one": "{{count}} fois",
+      "wears_other": "{{count}} fois",
+      "none": "Aucun pour l’instant",
+      "loading": "Chargement du bilan…",
+      "unavailable": "Le bilan est indisponible.",
+      "failed": "Impossible de charger le bilan.",
+      "retry": "Réessayer"
+    },
     "capsules": {
       "title": "Capsules de tenue",
       "create": "Créer une capsule",

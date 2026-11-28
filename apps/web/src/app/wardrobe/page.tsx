@@ -63,6 +63,7 @@ import {
 } from '@couture/utils'
 import { StylePiecePanel } from './style-piece-panel'
 import { ClosetMoreMenu } from './closet-more-menu'
+import { ClosetInsightsSummary } from './closet-insights'
 import { GarmentDetail, garmentPhotoAlt, type ClosetGarment } from './garment-detail'
 import { useGarmentDeletion, type GarmentDeleteMode } from './garment-deletion'
 import { SaveFeedbackProvider, useStatusBar } from '../components/save-feedback'
@@ -1156,7 +1157,11 @@ function WardrobeHubView({ owner, visitor }: { owner: string | null; visitor: bo
           />
         )}
 
-        <main id="main-content" tabIndex={-1} className={APP_MAIN_CLASS}>
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className={`${APP_MAIN_CLASS}${detailGarmentId ? '' : ' !pt-1'}`}
+        >
           <ScreenGate screen="closet" ready={closetReady}>
             {detailGarmentId && (
               <GarmentDetail
@@ -1214,12 +1219,16 @@ function WardrobeHubView({ owner, visitor }: { owner: string | null; visitor: bo
                   </Link>
                 )}
 
+                <ClosetInsightsSummary
+                  enabled={closetReady && !detailGarmentId}
+                  garments={garments}
+                />
                 {visibleGarments.length > 0 && (
                   <div
                     role="group"
                     aria-label={t('wardrobe.hub.categoryFilters')}
                     data-testid="closet-category-filters"
-                    className="mb-2 flex w-full gap-2 overflow-x-auto py-1"
+                    className="mb-2 flex w-full gap-2 overflow-x-auto py-0.5"
                   >
                     {filterChips.map(({ id, kind, selected, label, filter }) => (
                       <button

@@ -175,6 +175,20 @@
     "live_announcement_alert": "Severe weather alert: {{alert}}"
   },
   "wardrobe": {
+    "insights": {
+      "title": "Closet insights",
+      "summary": "You wore {{percent}}% of your closet this month",
+      "empty": "No garments yet",
+      "mostWorn": "Most worn",
+      "notWorn": "Not worn in 30 days",
+      "wears_one": "{{count}} wear",
+      "wears_other": "{{count}} wears",
+      "none": "None yet",
+      "loading": "Loading closet insights…",
+      "unavailable": "Closet insights are unavailable.",
+      "failed": "Could not load closet insights.",
+      "retry": "Try again"
+    },
     "title": "Wardrobe Hub",
     "add_garment": "Add a photo",
     "empty_title": "No pieces yet",

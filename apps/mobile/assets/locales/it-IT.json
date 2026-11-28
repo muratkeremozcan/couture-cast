@@ -175,6 +175,20 @@
     "live_announcement_alert": "Allerta meteo grave: {{alert}}"
   },
   "wardrobe": {
+    "insights": {
+      "title": "Il tuo armadio in cifre",
+      "summary": "Questo mese hai indossato il {{percent}}% dei tuoi capi",
+      "empty": "Nessun capo per ora",
+      "mostWorn": "Più indossati",
+      "notWorn": "Mai indossati negli ultimi 30 giorni",
+      "wears_one": "{{count}} volta",
+      "wears_other": "{{count}} volte",
+      "none": "Nessuno per ora",
+      "loading": "Caricamento del riepilogo…",
+      "unavailable": "Il riepilogo non è disponibile.",
+      "failed": "Impossibile caricare il riepilogo.",
+      "retry": "Riprova"
+    },
     "title": "Guardaroba",
     "add_garment": "Aggiungi una foto",
     "empty_title": "Nessun capo per ora",

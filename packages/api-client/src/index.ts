@@ -69,6 +69,11 @@ export {
 } from './contracts/http/saved-looks'
 export * from './generated'
 export {
+  closetInsightsInventoryKey,
+  readClosetInsights,
+  isClosetInsightsDenied,
+} from './closet-insights-client'
+export {
   photoAiConsentResponseSchema,
   type PhotoAiFeature,
   type PhotoAiInputClass,

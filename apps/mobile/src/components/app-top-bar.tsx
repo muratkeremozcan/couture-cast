@@ -61,6 +61,7 @@ function NavigatorTopBar({
       wrapTitle={
         route.name === 'community' ||
         route.name === 'wardrobe' ||
+        route.name === 'wardrobe-insights' ||
         route.name === 'settings' ||
         route.name.startsWith('settings-') ||
         route.name === 'locations' ||
@@ -97,6 +98,7 @@ export const PARENT_TAB: Readonly<Record<string, Href>> = {
   'settings-language': '/settings',
   'settings-about': '/settings',
   'wardrobe-garment': '/wardrobe',
+  'wardrobe-insights': '/wardrobe',
   'wardrobe-onboarding': '/wardrobe',
   'wardrobe-silhouette': '/wardrobe',
   'guardian-dashboard': '/settings',

@@ -175,6 +175,20 @@
     "live_announcement_alert": "Alerta meteorológica severa: {{alert}}"
   },
   "wardrobe": {
+    "insights": {
+      "title": "Tu clóset en cifras",
+      "summary": "Usaste el {{percent}} % de tu clóset este mes",
+      "empty": "Aún no hay prendas",
+      "mostWorn": "Más usadas",
+      "notWorn": "Sin usar en 30 días",
+      "wears_one": "{{count}} vez",
+      "wears_other": "{{count}} veces",
+      "none": "Ninguna por ahora",
+      "loading": "Cargando el resumen del clóset…",
+      "unavailable": "El resumen del clóset no está disponible.",
+      "failed": "No se pudo cargar el resumen.",
+      "retry": "Intentar de nuevo"
+    },
     "title": "Armario",
     "add_garment": "Agrega una foto",
     "empty_title": "Aún no hay prendas",

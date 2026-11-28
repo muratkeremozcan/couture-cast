@@ -4,6 +4,7 @@ import {
   RequestMethod,
   type NestModule,
 } from '@nestjs/common'
+import { CLOSET_INSIGHTS_PATH } from '@couture/api-client/contracts/http'
 import { RequestAuthGuard } from '../auth/security.guards'
 import { AuthStateModule } from '../auth/auth-state.module'
 import { AnalyticsModule } from '../../analytics/analytics.module'
@@ -12,6 +13,7 @@ import { PersonalizationModule } from '../personalization/personalization.module
 import { TelemetryModule } from '../telemetry/telemetry.module'
 import { WardrobeController } from './wardrobe.controller'
 import { WardrobeCapsuleController } from './wardrobe-capsule.controller'
+import { WardrobeClosetInsightsController } from './wardrobe-closet-insights.controller'
 import { WardrobeGarmentRemovalController } from './wardrobe-garment-removal.controller'
 import { WardrobeOnboardingController } from './wardrobe-onboarding.controller'
 import { WardrobeSavedLookController } from './wardrobe-saved-look.controller'
@@ -24,6 +26,7 @@ import { WardrobeCapsuleRepository } from './wardrobe-capsule.repository'
 import { CapsuleTelemetryOutbox } from './wardrobe-capsule.outbox'
 import { CapsuleCacheHeadersMiddleware } from './wardrobe-capsule.cache-headers.middleware'
 import { WardrobeCapsuleService } from './wardrobe-capsule.service'
+import { WardrobeClosetInsightsService } from './wardrobe-closet-insights.service'
 import { WardrobeOnboardingService } from './wardrobe-onboarding.service'
 import { WardrobeSavedLookService } from './wardrobe-saved-look.service'
 import { WardrobeSilhouetteService } from './wardrobe-silhouette.service'
@@ -49,6 +52,7 @@ import { FlatLayService } from './flat-lay.service'
     WardrobeController,
     WardrobeGarmentRemovalController,
     WardrobeCapsuleController,
+    WardrobeClosetInsightsController,
     WardrobeOnboardingController,
     WardrobeSavedLookController,
     WardrobeSilhouetteController,
@@ -61,6 +65,7 @@ import { FlatLayService } from './flat-lay.service'
     WardrobeAccessService,
     WardrobeCapsuleRepository,
     WardrobeCapsuleService,
+    WardrobeClosetInsightsService,
     WardrobeOnboardingService,
     WardrobeSavedLookService,
     WardrobeSilhouetteService,
@@ -116,6 +121,10 @@ export class WardrobeModule implements NestModule {
       },
       {
         path: '/api/v1/wardrobe/wear-log{/*path}',
+        method: RequestMethod.ALL,
+      },
+      {
+        path: CLOSET_INSIGHTS_PATH,
         method: RequestMethod.ALL,
       }
     )

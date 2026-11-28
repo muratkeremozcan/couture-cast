@@ -293,6 +293,20 @@
     }
   },
   "wardrobe": {
+    "insights": {
+      "title": "Kleiderschrank im Überblick",
+      "summary": "{{percent}} % deines Schranks diesen Monat getragen",
+      "empty": "Noch keine Kleidungsstücke",
+      "mostWorn": "Am häufigsten getragen",
+      "notWorn": "Seit 30 Tagen nicht getragen",
+      "wears_one": "{{count}} Mal getragen",
+      "wears_other": "{{count}} Mal getragen",
+      "none": "Noch keine",
+      "loading": "Übersicht wird geladen…",
+      "unavailable": "Die Übersicht ist nicht verfügbar.",
+      "failed": "Die Übersicht konnte nicht geladen werden.",
+      "retry": "Erneut versuchen"
+    },
     "capsules": {
       "title": "Outfit-Kapseln",
       "create": "Kapsel erstellen",
