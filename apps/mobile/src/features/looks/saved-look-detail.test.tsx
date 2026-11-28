@@ -25,6 +25,7 @@ import { http, HttpResponse } from 'msw'
 import { server } from '@/src/test-utils/msw/server'
 import { SAMPLE_CATALOG, stylePieceAnchor, stylePieceLooks } from '@couture/utils'
 import type * as ReactNativeModule from 'react-native'
+import type * as MobileApiClientModule from '@/src/lib/api-client'
 import type * as SavedLooksModule from '@/src/lib/saved-looks'
 import type * as WardrobeModule from '@/src/lib/wardrobe'
 
@@ -138,6 +139,15 @@ const lib = vi.hoisted(() => ({
   restoreSavedLookFromMobile: vi.fn(),
   listGarmentsFromMobile: vi.fn(),
 }))
+vi.mock('@/src/lib/api-client', async (importOriginal) => {
+  const actual = await importOriginal<typeof MobileApiClientModule>()
+  return {
+    ...actual,
+    // The browser build replaces process.env. Pass the MSW origin to the real SDK.
+    createMobileApiClient: (options?: MobileApiClientModule.MobileApiClientOptions) =>
+      actual.createMobileApiClient({ ...options, baseUrl: window.location.origin }),
+  }
+})
 vi.mock('@/src/lib/saved-looks', async (importOriginal) => ({
   ...(await importOriginal<typeof SavedLooksModule>()),
   deleteSavedLookFromMobile: lib.deleteSavedLookFromMobile,
@@ -283,7 +293,6 @@ describe('Saved look screen (native, Story CC-7.12 D5)', () => {
 
   beforeEach(async () => {
     await i18n.changeLanguage('en-US')
-    vi.stubEnv('EXPO_PUBLIC_API_BASE_URL', window.location.origin)
     stackTitles.length = 0
     routeParams.current = {}
     routerMock.canGoBack.mockReturnValue(true)
@@ -304,7 +313,6 @@ describe('Saved look screen (native, Story CC-7.12 D5)', () => {
     resetMobileTabBarHeightForTests()
     screenFocus.reset()
     vi.clearAllMocks()
-    vi.unstubAllEnvs()
   })
 
   it('[P1] [7.31-NATIVE] logs a mixed saved look, reopens worn, and undoes that wear', async () => {
