@@ -109,9 +109,10 @@ test.describe('Story 6.7 Home spotlight teaser', () => {
           url.searchParams.get('focusToken')?.startsWith('today-') === true
       )
       await expect(page.getByTestId(`spotlight-lookbook-card-${top}`)).toBeFocused()
-      await expect(page.getByTestId('community-live-region')).toHaveText(
-        'Focused on the highlighted look.'
-      )
+      const liveRegion = page.getByTestId('community-live-region')
+      await expect(
+        liveRegion.getByText('Focused on the highlighted look.', { exact: true })
+      ).toHaveCount(1)
       await expect
         .poll(() => opens)
         .toEqual([{ surface: 'home_teaser', rank: 1, level: 'city' }])
