@@ -1407,6 +1407,19 @@
     "moreLooks": "Mais looks",
     "error": "Não foi possível atualizar as tuas viagens. Tenta novamente.",
     "retry": "Tentar novamente",
-    "loading": "Um momento…"
+    "loading": "Um momento…",
+    "packing": {
+      "title": "Lista de bagagem",
+      "back": "Voltar à viagem",
+      "closet": "Do teu guarda-roupa",
+      "catalog": "Sugestão do catálogo",
+      "empty": "Escolhe conjuntos para a viagem para criar a tua lista de bagagem.",
+      "loading": "A carregar a lista de bagagem…",
+      "saving": "A guardar a lista de bagagem…",
+      "saved": "Lista de bagagem guardada.",
+      "readError": "Não foi possível carregar a tua lista de bagagem.",
+      "saveError": "Não foi possível guardar a tua seleção. Tenta novamente.",
+      "conflict": "Esta peça foi alterada. Verifica a tua lista de bagagem e tenta novamente."
+    }
   }
 }

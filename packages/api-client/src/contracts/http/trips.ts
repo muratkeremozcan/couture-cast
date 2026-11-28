@@ -1,6 +1,7 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi'
 import { z } from 'zod'
 import { nonEmptyStringSchema, type RegisteredCommonHttpSchemas } from './common'
+import { savedLookCompositionSlotInputSchema } from './saved-looks'
 import { weatherConditionSchema } from './weather'
 
 export const TRIPS_PATH = '/api/v1/commerce/premium/trips'
@@ -54,6 +55,25 @@ export const createTripInputSchema = z
 export const chooseTripLookInputSchema = z
   .object({ date: tripDateSchema, savedLookId: identifier })
   .strict()
+
+export const updateTripPackingInputSchema = savedLookCompositionSlotInputSchema
+  .pick({ kind: true, itemId: true })
+  .extend({ checked: z.boolean(), revision: z.number().int().min(0).max(2_147_483_647) })
+
+const tripPackingItemSchema = updateTripPackingInputSchema
+  .extend({
+    category: savedLookCompositionSlotInputSchema.shape.category,
+    label: savedLookCompositionSlotInputSchema.shape.label.unwrap(),
+  })
+  .openapi('TripPackingItem')
+
+export const tripPackingResponseSchema = z.strictObject({
+  data: z.strictObject({ items: z.array(tripPackingItemSchema) }),
+})
+
+export type TripPackingItem = z.infer<typeof tripPackingItemSchema>
+export type TripPackingResponse = z.infer<typeof tripPackingResponseSchema>
+export type UpdateTripPackingInput = z.infer<typeof updateTripPackingInputSchema>
 
 const tripSummaryFields = {
   id: identifier,
@@ -125,6 +145,11 @@ export function registerTripContracts(
 ) {
   const create = registry.register('CreateTripInput', createTripInputSchema)
   const choose = registry.register('ChooseTripLookInput', chooseTripLookInputSchema)
+  const updatePacking = registry.register(
+    'UpdateTripPackingInput',
+    updateTripPackingInputSchema
+  )
+  const packing = registry.register('TripPackingResponse', tripPackingResponseSchema)
   const list = registry.register('TripListResponse', tripListResponseSchema)
   const detail = registry.register('TripResponse', tripResponseSchema)
   const headers = z.object({ 'Cache-Control': z.literal('private, no-store') })
@@ -217,6 +242,43 @@ export function registerTripContracts(
       200: response('Updated trip detail', detail),
       400: invalid,
       404: notFound,
+      ...errors,
+    },
+  })
+  const packingPath = `${TRIPS_PATH}/{tripId}/packing`
+  registry.registerPath({
+    ...shared,
+    method: 'get',
+    path: packingPath,
+    summary: 'Get packing items from the member’s current trip looks',
+    request: { params: tripParamsSchema },
+    responses: {
+      200: response('Trip packing checklist', packing),
+      400: invalid,
+      404: notFound,
+      ...errors,
+    },
+  })
+  registry.registerPath({
+    ...shared,
+    method: 'put',
+    path: packingPath,
+    summary: 'Save the checked state of one current packing item at its revision',
+    request: {
+      params: tripParamsSchema,
+      body: {
+        required: true,
+        content: { 'application/json': { schema: updatePacking } },
+      },
+    },
+    responses: {
+      200: response('Updated trip packing checklist', packing),
+      400: invalid,
+      404: notFound,
+      409: response(
+        'Packing item is unavailable or its revision changed',
+        common.conflictHttpErrorSchema
+      ),
       ...errors,
     },
   })

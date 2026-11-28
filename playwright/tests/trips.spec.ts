@@ -1,11 +1,14 @@
 // Learning path Step 90: Trips.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-90-trips
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-91-packing-list
 import { expect, test } from '../support/fixtures/merged-fixtures'
 import type { Request, Route } from '@playwright/test'
 import {
   TRIPS_PATH,
   tripListResponseSchema,
+  tripPackingResponseSchema,
   tripResponseSchema,
+  type TripPackingItem,
 } from '@couture/api-client/contracts/http'
 import { waitForShellSettled } from '../support/helpers/app-shell'
 import { fixtureOwner } from '../support/helpers/shell-fixtures'
@@ -160,4 +163,129 @@ test.describe('CC-7.33 Trips @local-lane', () => {
       expect(tripRequests).toEqual([])
     })
   })
+})
+
+test('[P0] [7.34-WEB] marks the source and reloads the server-confirmed checkbox @local-lane', async ({
+  page,
+  interceptNetworkCall,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-11-27T21:00:00Z'))
+  const fixture = await openLooksFixture(page, interceptNetworkCall)
+  const summary = {
+    id: TRIP_ID,
+    destination: { label: 'Chicago home', timeZone: 'America/Chicago' },
+    startDate: FIRST_DATE,
+    endDate: FIRST_DATE,
+  }
+  const closetItem: TripPackingItem = {
+    kind: 'garment',
+    itemId: 'member-linen-shirt',
+    category: 'top',
+    label: 'Linen shirt',
+    checked: false,
+    revision: 0,
+  }
+  const catalogItem: TripPackingItem = {
+    kind: 'catalog',
+    itemId: 'sample:g:loafers',
+    category: 'shoes',
+    label: 'Loafers',
+    checked: false,
+    revision: 0,
+  }
+  const packingPath = `${TRIPS}/${TRIP_ID}/packing`
+  let saved = closetItem
+  let packingReads = 0
+  let packingWrites = 0
+  let releaseWrite!: () => void
+  const pendingWrite = new Promise<void>((resolve) => {
+    releaseWrite = resolve
+  })
+  const reply = (route: Route, json: unknown) =>
+    route.fulfill({ headers: { 'cache-control': 'private, no-store' }, json })
+  void interceptNetworkCall({
+    url: `**${TRIPS}`,
+    handler: (route) => reply(route, tripListResponseSchema.parse({ data: [summary] })),
+  })
+  void interceptNetworkCall({
+    url: `**${TRIPS}/${TRIP_ID}`,
+    handler: (route) =>
+      reply(
+        route,
+        tripResponseSchema.parse({
+          data: {
+            ...summary,
+            days: [{ date: FIRST_DATE, forecast: null, savedLookId: LOOK.id }],
+          },
+        })
+      ),
+  })
+  void interceptNetworkCall({
+    url: `**${packingPath}`,
+    handler: async (route, request) => {
+      expect(fixtureOwner(request.headers().authorization)).toBe(fixture.memberId)
+      if (request.method() === 'GET') {
+        packingReads += 1
+      } else {
+        expect(request.method()).toBe('PUT')
+        packingWrites += 1
+        expect(request.postDataJSON()).toEqual({
+          kind: closetItem.kind,
+          itemId: closetItem.itemId,
+          checked: true,
+          revision: 0,
+        })
+        await pendingWrite
+        saved = { ...closetItem, checked: true, revision: 1 }
+      }
+      return reply(
+        route,
+        tripPackingResponseSchema.parse({ data: { items: [saved, catalogItem] } })
+      )
+    },
+  })
+
+  await page.goto('/looks?segment=plan')
+  await waitForShellSettled(page, fixture.router)
+  const trips = page.getByTestId('trips-section')
+  const openPacking = async () => {
+    await trips.getByRole('button', { name: summary.destination.label }).click()
+    await trips.getByRole('button', { name: 'Packing list', exact: true }).click()
+  }
+  await openPacking()
+  const packing = trips.getByTestId('trip-packing')
+  await expect(packing.getByRole('heading', { name: 'Packing list' })).toBeVisible()
+  await expect(packing.getByRole('checkbox')).toHaveCount(2)
+  const closet = packing.getByRole('group', { name: 'From your closet' })
+  const catalog = packing.getByRole('group', { name: 'Catalog suggestion' })
+  const shirt = closet.getByRole('checkbox', { name: 'Linen shirt' })
+  const shoes = catalog.getByRole('checkbox', { name: 'Loafers' })
+  await expect(shirt).not.toBeChecked()
+  const write = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === packingPath &&
+      response.request().method() === 'PUT'
+  )
+  try {
+    await shirt.press('Space')
+    await expect(packing.getByRole('status')).toHaveText('Saving packing list…')
+    await expect(shirt).toHaveAttribute('aria-disabled', 'true')
+    await expect(shirt).not.toBeChecked()
+    await shirt.press('Space')
+    await expect(shirt).not.toBeChecked()
+  } finally {
+    releaseWrite()
+  }
+  expect((await write).status()).toBe(200)
+  await expect(shirt).toBeChecked()
+  expect(packingWrites).toBe(1)
+  await expect(shoes).not.toBeChecked()
+
+  const readsBeforeReload = packingReads
+  await page.reload()
+  await openPacking()
+  await expect(shirt).toBeChecked()
+  await expect(shoes).not.toBeChecked()
+  expect(packingReads).toBeGreaterThan(readsBeforeReload)
+  expect(fixture.router.unauthenticated()).toEqual([])
 })

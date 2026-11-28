@@ -7,6 +7,7 @@
 // Learning path Step 81: Photo AI consent and processor approval.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-81-photo-ai-consent-and-processor-approval
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-90-trips
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-91-packing-list
 import { TRIPS_PATH } from '@couture/api-client/contracts/http'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiExceptionFilter } from './api-exception.filter.js'
@@ -198,6 +199,15 @@ describe('ApiExceptionFilter', () => {
     {
       url: `${TRIPS_PATH}/synthetic-trip/days?destination=synthetic-city`,
       exception: new Error('Synthetic private trip detail'),
+      envelope: {
+        statusCode: 500,
+        message: 'Internal Server Error',
+        error: 'Internal Server Error',
+      },
+    },
+    {
+      url: `${TRIPS_PATH}/synthetic-trip/packing?item=synthetic-private-item`,
+      exception: new Error('Synthetic private packing detail'),
       envelope: {
         statusCode: 500,
         message: 'Internal Server Error',

@@ -16,7 +16,9 @@ import type {
   ChooseTripLookInput,
   CreateTripInput,
   TripListResponse,
+  TripPackingResponse,
   TripResponse,
+  UpdateTripPackingInput,
 } from '../models/index'
 
 export interface ApiV1CommercePremiumTripsGetRequest {
@@ -34,6 +36,15 @@ export interface ApiV1CommercePremiumTripsTripIdDaysPutRequest {
 
 export interface ApiV1CommercePremiumTripsTripIdGetRequest {
   tripId: string
+}
+
+export interface ApiV1CommercePremiumTripsTripIdPackingGetRequest {
+  tripId: string
+}
+
+export interface ApiV1CommercePremiumTripsTripIdPackingPutRequest {
+  tripId: string
+  updateTripPackingInput: UpdateTripPackingInput
 }
 
 /**
@@ -308,6 +319,152 @@ export class TripsApi extends runtime.BaseAPI {
     initOverrides?: RequestInit | runtime.InitOverrideFunction
   ): Promise<TripResponse> {
     const response = await this.apiV1CommercePremiumTripsTripIdGetRaw(
+      requestParameters,
+      initOverrides
+    )
+    return await response.value()
+  }
+
+  /**
+   * Creates request options for apiV1CommercePremiumTripsTripIdPackingGet without sending the request
+   */
+  async apiV1CommercePremiumTripsTripIdPackingGetRequestOpts(
+    requestParameters: ApiV1CommercePremiumTripsTripIdPackingGetRequest
+  ): Promise<runtime.RequestOpts> {
+    if (requestParameters['tripId'] == null) {
+      throw new runtime.RequiredError(
+        'tripId',
+        'Required parameter "tripId" was null or undefined when calling apiV1CommercePremiumTripsTripIdPackingGet().'
+      )
+    }
+
+    const queryParameters: any = {}
+
+    const headerParameters: runtime.HTTPHeaders = {}
+
+    if (this.configuration && this.configuration.accessToken) {
+      const token = this.configuration.accessToken
+      const tokenString = await token('bearerAuth', [])
+
+      if (tokenString) {
+        headerParameters['Authorization'] = `Bearer ${tokenString}`
+      }
+    }
+
+    let urlPath = `/api/v1/commerce/premium/trips/{tripId}/packing`
+    urlPath = urlPath.replace(
+      `{${'tripId'}}`,
+      encodeURIComponent(String(requestParameters['tripId']))
+    )
+
+    return {
+      path: urlPath,
+      method: 'GET',
+      headers: headerParameters,
+      query: queryParameters,
+    }
+  }
+
+  /**
+   * Get packing items from the member’s current trip looks
+   */
+  async apiV1CommercePremiumTripsTripIdPackingGetRaw(
+    requestParameters: ApiV1CommercePremiumTripsTripIdPackingGetRequest,
+    initOverrides?: RequestInit | runtime.InitOverrideFunction
+  ): Promise<runtime.ApiResponse<TripPackingResponse>> {
+    const requestOptions =
+      await this.apiV1CommercePremiumTripsTripIdPackingGetRequestOpts(requestParameters)
+    const response = await this.request(requestOptions, initOverrides)
+
+    return new runtime.JSONApiResponse(response)
+  }
+
+  /**
+   * Get packing items from the member’s current trip looks
+   */
+  async apiV1CommercePremiumTripsTripIdPackingGet(
+    requestParameters: ApiV1CommercePremiumTripsTripIdPackingGetRequest,
+    initOverrides?: RequestInit | runtime.InitOverrideFunction
+  ): Promise<TripPackingResponse> {
+    const response = await this.apiV1CommercePremiumTripsTripIdPackingGetRaw(
+      requestParameters,
+      initOverrides
+    )
+    return await response.value()
+  }
+
+  /**
+   * Creates request options for apiV1CommercePremiumTripsTripIdPackingPut without sending the request
+   */
+  async apiV1CommercePremiumTripsTripIdPackingPutRequestOpts(
+    requestParameters: ApiV1CommercePremiumTripsTripIdPackingPutRequest
+  ): Promise<runtime.RequestOpts> {
+    if (requestParameters['tripId'] == null) {
+      throw new runtime.RequiredError(
+        'tripId',
+        'Required parameter "tripId" was null or undefined when calling apiV1CommercePremiumTripsTripIdPackingPut().'
+      )
+    }
+
+    if (requestParameters['updateTripPackingInput'] == null) {
+      throw new runtime.RequiredError(
+        'updateTripPackingInput',
+        'Required parameter "updateTripPackingInput" was null or undefined when calling apiV1CommercePremiumTripsTripIdPackingPut().'
+      )
+    }
+
+    const queryParameters: any = {}
+
+    const headerParameters: runtime.HTTPHeaders = {}
+
+    headerParameters['Content-Type'] = 'application/json'
+
+    if (this.configuration && this.configuration.accessToken) {
+      const token = this.configuration.accessToken
+      const tokenString = await token('bearerAuth', [])
+
+      if (tokenString) {
+        headerParameters['Authorization'] = `Bearer ${tokenString}`
+      }
+    }
+
+    let urlPath = `/api/v1/commerce/premium/trips/{tripId}/packing`
+    urlPath = urlPath.replace(
+      `{${'tripId'}}`,
+      encodeURIComponent(String(requestParameters['tripId']))
+    )
+
+    return {
+      path: urlPath,
+      method: 'PUT',
+      headers: headerParameters,
+      query: queryParameters,
+      body: requestParameters['updateTripPackingInput'],
+    }
+  }
+
+  /**
+   * Save the checked state of one current packing item at its revision
+   */
+  async apiV1CommercePremiumTripsTripIdPackingPutRaw(
+    requestParameters: ApiV1CommercePremiumTripsTripIdPackingPutRequest,
+    initOverrides?: RequestInit | runtime.InitOverrideFunction
+  ): Promise<runtime.ApiResponse<TripPackingResponse>> {
+    const requestOptions =
+      await this.apiV1CommercePremiumTripsTripIdPackingPutRequestOpts(requestParameters)
+    const response = await this.request(requestOptions, initOverrides)
+
+    return new runtime.JSONApiResponse(response)
+  }
+
+  /**
+   * Save the checked state of one current packing item at its revision
+   */
+  async apiV1CommercePremiumTripsTripIdPackingPut(
+    requestParameters: ApiV1CommercePremiumTripsTripIdPackingPutRequest,
+    initOverrides?: RequestInit | runtime.InitOverrideFunction
+  ): Promise<TripPackingResponse> {
+    const response = await this.apiV1CommercePremiumTripsTripIdPackingPutRaw(
       requestParameters,
       initOverrides
     )

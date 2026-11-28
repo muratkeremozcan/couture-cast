@@ -123,7 +123,7 @@ development_status:
 
   # Epic 7: First-use clarity and member reliability
   # Created 2026-11-21 from tester and owner feedback; product context in epic-7-context.md.
-  epic-7: in-progress
+  epic-7: done
   7-1-shared-save-undo-status-feedback: done
   7-2-saved-looks-follow-account: done
   7-3-import-device-saved-looks-same-member: done
@@ -158,4 +158,4 @@ development_status:
   7-31-wear-log: done
   7-32-closet-insights: done
   7-33-trips: done
-  7-34-packing-list: backlog
+  7-34-packing-list: done

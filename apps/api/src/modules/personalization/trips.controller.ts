@@ -16,6 +16,7 @@ import {
   createTripInputSchema,
   tripParamsSchema,
   tripListQuerySchema,
+  updateTripPackingInputSchema,
 } from '../../contracts/http.js'
 import { AuthContext, ConsentCheckedInTransaction } from '../auth/security.decorators.js'
 import { RequestAuthGuard } from '../auth/security.guards.js'
@@ -69,5 +70,27 @@ export class TripsController {
       input.data.date,
       input.data.savedLookId
     )
+  }
+
+  @Get(':tripId/packing')
+  @ConsentCheckedInTransaction()
+  getTripPacking(@AuthContext() actor: RequestAuthContext, @Param() rawParams: unknown) {
+    const params = tripParamsSchema.safeParse(rawParams)
+    if (!params.success) throw new BadRequestException('Invalid trip')
+    return this.trips.readPacking(actor, params.data.tripId)
+  }
+
+  @Put(':tripId/packing')
+  @ConsentCheckedInTransaction()
+  updateTripPacking(
+    @AuthContext() actor: RequestAuthContext,
+    @Param() rawParams: unknown,
+    @Body() rawBody: unknown
+  ) {
+    const params = tripParamsSchema.safeParse(rawParams)
+    const input = updateTripPackingInputSchema.safeParse(rawBody)
+    if (!params.success || !input.success)
+      throw new BadRequestException('Invalid packing item update')
+    return this.trips.updatePacking(actor, params.data.tripId, input.data)
   }
 }

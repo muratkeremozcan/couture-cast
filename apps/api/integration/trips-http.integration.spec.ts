@@ -1,5 +1,6 @@
 // Learning path Step 90: Trips.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-90-trips
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-91-packing-list
 import 'reflect-metadata'
 import {
   Module,
@@ -21,7 +22,10 @@ import {
   PREMIUM_REQUIRED_MESSAGE,
   TRIPS_PATH,
   tripListResponseSchema,
+  tripPackingResponseSchema,
   tripResponseSchema,
+  type SavedLookCompositionSlotInput,
+  type UpdateTripPackingInput,
 } from '@couture/api-client/contracts/http'
 import { bindRequestContext } from '../src/logger/request-context.js'
 import { AccessTokenIdentityService } from '../src/modules/auth/access-token-identity.service.js'
@@ -54,6 +58,7 @@ const flags = { getFeatureFlag: vi.fn() }
 const weather = new WeatherQueryService(new WeatherRepository(prisma))
 let app: INestApplication | undefined
 let api: ReturnType<typeof request>
+let apiUrl: string
 
 @Module({})
 class TripsHttpModule implements NestModule {
@@ -95,7 +100,8 @@ beforeAll(async () => {
   app = module.createNestApplication()
   app.useLogger(false)
   app.use(bindRequestContext)
-  api = request(await listenHttpApp(app))
+  apiUrl = await listenHttpApp(app)
+  api = request(apiUrl)
 }, 60_000)
 
 beforeEach(() => {
@@ -182,7 +188,14 @@ async function member(
 
 type Member = Awaited<ReturnType<typeof member>>
 
-async function savedLook(owner: Member, lookId: string, deletedAt: Date | null = null) {
+async function savedLook(
+  owner: Member,
+  lookId: string,
+  deletedAt: Date | null = null,
+  composition: SavedLookCompositionSlotInput[] = [
+    { slotIndex: 0, kind: 'catalog', category: 'shoes', itemId: 'loafers' },
+  ]
+) {
   const { id } = await prisma.savedLook.create({
     data: {
       user_id: owner.id,
@@ -190,14 +203,53 @@ async function savedLook(owner: Member, lookId: string, deletedAt: Date | null =
       look_id: lookId,
       title: `Title for ${lookId}`,
       weather: 'mild-dry',
-      composition: [
-        { slotIndex: 0, kind: 'catalog', category: 'shoes', itemId: 'loafers' },
-      ],
+      composition,
       swaps: {},
       deleted_at: deletedAt,
     },
   })
   return id
+}
+
+async function readyTop(owner: Member) {
+  const { id } = await prisma.garmentItem.create({
+    data: {
+      user_id: owner.id,
+      category: 'top',
+      material: 'cotton',
+      comfort_range: 'mild',
+      upload_status: 'ready',
+      tags_confirmed_at: NOW,
+      committed_at: NOW,
+    },
+  })
+  return id
+}
+
+function packingPath(tripId: string) {
+  return `${ROUTE}/${tripId}/packing`
+}
+
+async function readPacking(owner: Member, tripId: string, device = api) {
+  const response = await privateRequest(device.get(packingPath(tripId)), owner).expect(
+    200
+  )
+  return tripPackingResponseSchema.parse(response.body).data.items
+}
+
+function updatePacking(
+  owner: Member,
+  tripId: string,
+  item: UpdateTripPackingInput,
+  device = api
+) {
+  return privateRequest(device.put(packingPath(tripId)), owner).send(item)
+}
+
+async function tripIdFor(owner: Member, startDate = START, endDate = END) {
+  return tripResponseSchema.parse(
+    (await createTrip(owner, startDate, endDate).expect(201)).body
+  ).data.id
 }
 
 function privateRequest(test: HttpRequest, owner?: Member) {
@@ -362,6 +414,231 @@ it('[P0] [7.33-SAVE] replaces a day choice and preserves the adjacent choice on 
   expect(afterRemoval.days[1]?.savedLookId).toBe(first)
 })
 
+it('[P0] [7.34-ITEMS] combines stable kind and item IDs in date and slot order', async () => {
+  const owner = await member('packing-items')
+  const other = await member('packing-other-garment')
+  const topId = await readyTop(owner)
+  const unavailableId = await readyTop(owner)
+  const foreignId = await readyTop(other)
+  await prisma.garmentItem.update({
+    where: { id: unavailableId },
+    data: { deletion_requested_at: NOW },
+  })
+  const first = await savedLook(owner, 'packing-first', null, [
+    {
+      slotIndex: 0,
+      kind: 'garment',
+      category: 'top',
+      itemId: topId,
+      label: 'Linen shirt',
+    },
+    {
+      slotIndex: 1,
+      kind: 'catalog',
+      category: 'top',
+      itemId: topId,
+      label: 'Linen shirt',
+    },
+    { slotIndex: 2, kind: 'garment', category: 'top', itemId: unavailableId },
+    { slotIndex: 3, kind: 'garment', category: 'top', itemId: foreignId },
+  ])
+  const second = await savedLook(owner, 'packing-second', null, [
+    { slotIndex: 0, kind: 'catalog', category: 'shoes', itemId: 'sample:g:loafers' },
+    {
+      slotIndex: 1,
+      kind: 'garment',
+      category: 'top',
+      itemId: topId,
+      label: 'Second label',
+    },
+  ])
+  const id = await tripIdFor(owner)
+  expect(await readPacking(owner, id)).toEqual([])
+  await chooseLook(owner, id, FORECAST_DATE, second).expect(200)
+  await chooseLook(owner, id, START, first).expect(200)
+
+  expect(await readPacking(owner, id)).toEqual([
+    {
+      kind: 'garment',
+      itemId: topId,
+      category: 'top',
+      label: 'Linen shirt',
+      checked: false,
+      revision: 0,
+    },
+    {
+      kind: 'catalog',
+      itemId: topId,
+      category: 'top',
+      label: 'Linen shirt',
+      checked: false,
+      revision: 0,
+    },
+    {
+      kind: 'catalog',
+      itemId: 'sample:g:loafers',
+      category: 'shoes',
+      label: null,
+      checked: false,
+      revision: 0,
+    },
+  ])
+  const changed = await updatePacking(owner, id, {
+    kind: 'catalog',
+    itemId: topId,
+    checked: true,
+    revision: 0,
+  }).expect(200)
+  expect(tripPackingResponseSchema.parse(changed.body).data.items).toMatchObject([
+    { kind: 'garment', itemId: topId, checked: false, revision: 0 },
+    { kind: 'catalog', itemId: topId, checked: true, revision: 1 },
+    { kind: 'catalog', itemId: 'sample:g:loafers', checked: false, revision: 0 },
+  ])
+})
+
+it('[P0] [7.34-SAVE] persists independent device writes and rejects a competing stale revision', async () => {
+  const owner = await member('packing-devices')
+  const look = await savedLook(owner, 'packing-device-look', null, [
+    { slotIndex: 0, kind: 'catalog', category: 'top', itemId: 'sample:g:oxford-shirt' },
+    { slotIndex: 1, kind: 'catalog', category: 'shoes', itemId: 'sample:g:loafers' },
+  ])
+  const id = await tripIdFor(owner)
+  const secondTrip = await tripIdFor(owner, END, END)
+  await chooseLook(owner, id, START, look).expect(200)
+  await chooseLook(owner, secondTrip, END, look).expect(200)
+  const mobile = request.agent(apiUrl)
+  const web = request.agent(apiUrl)
+  const top = {
+    kind: 'catalog',
+    itemId: 'sample:g:oxford-shirt',
+    checked: true,
+    revision: 0,
+  } as const
+  const shoes = {
+    kind: 'catalog',
+    itemId: 'sample:g:loafers',
+    checked: true,
+    revision: 0,
+  } as const
+
+  await Promise.all([
+    updatePacking(owner, id, top, mobile).expect(200),
+    updatePacking(owner, id, shoes, web).expect(200),
+  ])
+  const current = await readPacking(owner, id, request.agent(apiUrl))
+  expect(current).toMatchObject([
+    { ...top, revision: 1 },
+    { ...shoes, revision: 1 },
+  ])
+  expect(await readPacking(owner, secondTrip, web)).toMatchObject([
+    { ...top, checked: false },
+    { ...shoes, checked: false },
+  ])
+
+  const uncheck = { ...top, checked: false, revision: 1 }
+  const attempts = await Promise.all([
+    updatePacking(owner, id, uncheck, mobile),
+    updatePacking(owner, id, uncheck, web),
+  ])
+  expect(attempts.map(({ status }) => status).sort((a, b) => a - b)).toEqual([200, 409])
+  expect(await readPacking(owner, id, request.agent(apiUrl))).toMatchObject([
+    { ...uncheck, revision: 2 },
+    { ...shoes, revision: 1 },
+  ])
+})
+
+it('[P0] [7.34-CHANGE] preserves shared and returning rows as a saved look changes', async () => {
+  const owner = await member('packing-change')
+  const topId = await readyTop(owner)
+  const top = { kind: 'garment', itemId: topId } as const
+  const shoes = { kind: 'catalog', itemId: 'sample:g:loafers' } as const
+  const jacket = { kind: 'catalog', itemId: 'sample:g:wool-overcoat' } as const
+  const first = await savedLook(owner, 'packing-change-first', null, [
+    { ...top, slotIndex: 0, category: 'top' },
+    { ...shoes, slotIndex: 1, category: 'shoes' },
+  ])
+  const replacement = await savedLook(owner, 'packing-change-replacement', null, [
+    { ...top, slotIndex: 0, category: 'top' },
+    { ...jacket, slotIndex: 1, category: 'outerwear' },
+  ])
+  const id = await tripIdFor(owner)
+  await chooseLook(owner, id, START, first).expect(200)
+  await updatePacking(owner, id, { ...top, checked: true, revision: 0 }).expect(200)
+  await updatePacking(owner, id, { ...shoes, checked: true, revision: 0 }).expect(200)
+
+  await chooseLook(owner, id, START, replacement).expect(200)
+  expect(await readPacking(owner, id)).toMatchObject([
+    { ...top, checked: true, revision: 1 },
+    { ...jacket, checked: false, revision: 0 },
+  ])
+  await updatePacking(owner, id, { ...shoes, checked: false, revision: 1 }).expect(409)
+
+  await chooseLook(owner, id, START, first).expect(200)
+  expect(await readPacking(owner, id)).toMatchObject([
+    { ...top, checked: true, revision: 1 },
+    { ...shoes, checked: true, revision: 1 },
+  ])
+  await prisma.savedLook.update({ where: { id: first }, data: { deleted_at: NOW } })
+  expect(await readPacking(owner, id)).toEqual([])
+  await updatePacking(owner, id, { ...top, checked: false, revision: 1 }).expect(409)
+})
+
+it('[P0] [7.34-PRIVATE] keeps reads and writes owner-scoped and rejects invalid updates', async () => {
+  const owner = await member('packing-private-owner')
+  const other = await member('packing-private-other')
+  const look = await savedLook(owner, 'packing-private-look')
+  const id = await tripIdFor(owner)
+  await chooseLook(owner, id, START, look).expect(200)
+  const update = {
+    kind: 'catalog',
+    itemId: 'loafers',
+    checked: true,
+    revision: 0,
+  } as const
+  const oversizedId = 'x'.repeat(129)
+  await privateRequest(api.get(packingPath(oversizedId)), owner).expect(400)
+  await updatePacking(owner, oversizedId, update).expect(400)
+  const missingPath = packingPath('absent-trip')
+  const missingRead = await privateRequest(api.get(missingPath), other).expect(404)
+  const foreignRead = await privateRequest(api.get(packingPath(id)), other).expect(404)
+  expect(foreignRead.body).toEqual(missingRead.body)
+  const absentWrite = await updatePacking(other, 'absent-trip', update).expect(404)
+  const foreignWrite = await updatePacking(other, id, update).expect(404)
+  expect(foreignWrite.body).toEqual(absentWrite.body)
+
+  for (const body of [
+    { ...update, userId: other.id },
+    { ...update, revision: -1 },
+  ]) {
+    await privateRequest(api.put(packingPath(id)), owner)
+      .send(body)
+      .expect(400)
+  }
+  expect(await readPacking(owner, id)).toMatchObject([{ ...update, checked: false }])
+})
+
+it('[P0] [7.34-CHANGE] removes the last checked garment after a deletion request', async () => {
+  const owner = await member('packing-last-garment')
+  const itemId = await readyTop(owner)
+  const item = { itemId, kind: 'garment' } as const
+  const look = await savedLook(owner, 'packing-last-look', null, [
+    { ...item, slotIndex: 0, category: 'top', label: 'Linen shirt' },
+  ])
+  const id = await tripIdFor(owner)
+  await chooseLook(owner, id, START, look).expect(200)
+  await updatePacking(owner, id, { ...item, checked: true, revision: 0 }).expect(200)
+  expect(await readPacking(owner, id)).toMatchObject([
+    { ...item, checked: true, revision: 1 },
+  ])
+
+  await prisma.garmentItem.update({
+    where: { id: itemId },
+    data: { deletion_requested_at: NOW },
+  })
+  expect(await readPacking(owner, id)).toEqual([])
+  await updatePacking(owner, id, { ...item, checked: false, revision: 1 }).expect(409)
+})
+
 it('[P0] [7.33-PRIVATE] lists only the owner trip and refuses foreign locations, trips, and looks', async () => {
   const owner = await member('private-owner')
   const other = await member('private-other')
@@ -394,7 +671,7 @@ it('[P0] [7.33-PRIVATE] lists only the owner trip and refuses foreign locations,
   expect(trip.days[0]?.savedLookId).toBe(ownerLook)
 })
 
-it('[P0] [7.33-PRIVATE] keeps both trip tables behind the API role', async () => {
+it('[P0] [7.33-PRIVATE] [7.34-PRIVATE] keeps trip and packing tables behind the API role', async () => {
   const access = await prisma.$queryRaw<
     {
       name: string
@@ -408,13 +685,19 @@ it('[P0] [7.33-PRIVATE] keeps both trip tables behind the API role', async () =>
       has_table_privilege('authenticated', cls.oid, 'SELECT, INSERT, UPDATE, DELETE') AS member_access
     FROM pg_class AS cls
     JOIN pg_namespace AS ns ON ns.oid = cls.relnamespace
-    WHERE ns.nspname = 'public' AND cls.relname IN ('Trip', 'TripDaySelection')
+    WHERE ns.nspname = 'public' AND cls.relname IN ('Trip', 'TripDaySelection', 'TripPackingCheck')
     ORDER BY cls.relname
   `
   expect(access).toEqual([
     { name: 'Trip', row_security: true, anon_access: false, member_access: false },
     {
       name: 'TripDaySelection',
+      row_security: true,
+      anon_access: false,
+      member_access: false,
+    },
+    {
+      name: 'TripPackingCheck',
       row_security: true,
       anon_access: false,
       member_access: false,
@@ -454,13 +737,19 @@ it('[7.33-PRIVATE] returns two owner-scoped cursor pages in descending start-dat
   expect(second).not.toHaveProperty('nextCursor')
 })
 
-it('[P0] [7.33-GATE] applies session, entitlement, and consent checks to every route', async () => {
+it('[P0] [7.33-GATE] [7.34-PRIVATE] applies session, entitlement, and consent checks to every route', async () => {
   const owner = await member('gate-owner')
   const free = await member('free', { entitled: false })
   const pending = await member('pending', { pending: true })
   const selection = await savedLook(owner, 'gate-owner-look')
   const created = await createTrip(owner).expect(201)
   const { id } = tripResponseSchema.parse(created.body).data
+  const check = {
+    kind: 'catalog',
+    itemId: 'loafers',
+    checked: true,
+    revision: 0,
+  } as const
   const cases = [
     { owner: undefined, status: 401, message: 'Missing or invalid bearer token' },
     { owner: free, status: 403, message: PREMIUM_REQUIRED_MESSAGE },
@@ -480,6 +769,8 @@ it('[P0] [7.33-GATE] applies session, entitlement, and consent checks to every r
       }),
       api.get(`${ROUTE}/${id}`),
       api.put(`${ROUTE}/${id}/days`).send({ date: START, savedLookId: selection }),
+      api.get(packingPath(id)),
+      api.put(packingPath(id)).send(check),
     ]
     for (const test of requests) {
       const response = await privateRequest(test, access.owner).expect(access.status)
@@ -492,19 +783,29 @@ it('[P0] [7.33-GATE] applies session, entitlement, and consent checks to every r
     createTrip(owner),
     readTrip(owner, id),
     chooseLook(owner, id, START, selection),
+    privateRequest(api.get(packingPath(id)), owner),
+    updatePacking(owner, id, check),
   ]) {
     const response = await test.expect(503)
     expect(response.body).toMatchObject({ message: PREMIUM_PLANNER_DISABLED_MESSAGE })
   }
 })
 
-it('[P0] [7.33-GATE] grants a consented teen in grace period access and revokes it for the same session', async () => {
+it('[P0] [7.33-GATE] [7.34-PRIVATE] grants a consented teen in grace period access and revokes it for the same session', async () => {
   const teen = await member('consented-teen', { teen: true, grace: true })
   const look = await savedLook(teen, 'teen-look')
   const created = await createTrip(teen).expect(201)
   const { id } = tripResponseSchema.parse(created.body).data
   await readTrip(teen, id).expect(200)
   await chooseLook(teen, id, START, look).expect(200)
+  const check = {
+    kind: 'catalog',
+    itemId: 'loafers',
+    checked: true,
+    revision: 0,
+  } as const
+  await updatePacking(teen, id, check).expect(200)
+  expect(await readPacking(teen, id)).toMatchObject([{ ...check, revision: 1 }])
 
   await prisma.userProfile.update({
     where: { user_id: teen.id },
@@ -520,5 +821,7 @@ it('[P0] [7.33-GATE] grants a consented teen in grace period access and revokes 
   await privateRequest(api.get(ROUTE), teen).expect(403)
   await readTrip(teen, id).expect(403)
   await chooseLook(teen, id, END, look).expect(403)
+  await privateRequest(api.get(packingPath(id)), teen).expect(403)
+  await updatePacking(teen, id, { ...check, checked: false, revision: 1 }).expect(403)
   expect(await prisma.tripDaySelection.count({ where: { trip_id: id } })).toBe(1)
 })

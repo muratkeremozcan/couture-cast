@@ -415,9 +415,13 @@ export {
   tripDateTimestamp,
   tripListQuerySchema,
   tripParamsSchema,
+  updateTripPackingInputSchema,
   type CreateTripInput,
   type TripForecast,
   type TripListResponse,
+  type TripPackingItem,
+  type TripPackingResponse,
   type TripResponse,
   type TripSummary,
+  type UpdateTripPackingInput,
 } from '@couture/api-client/contracts/http'

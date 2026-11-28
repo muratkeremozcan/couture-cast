@@ -1,22 +1,33 @@
 // Learning path Step 90: Trips.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-90-trips
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-91-packing-list
 import type { PactV4 } from '@pact-foundation/pact'
 import { createProviderState, setJsonContent } from '@seontechnologies/pactjs-utils'
 import {
   TRIPS_PATH,
   tripListResponseSchema,
+  tripPackingResponseSchema,
   tripResponseSchema,
+  type UpdateTripPackingInput,
 } from '@couture/api-client/contracts/http'
 import { expect } from 'vitest'
 import {
   tripDetail,
   tripLocationId,
+  tripPackingItem,
   tripSavedLookId,
   tripSummary,
 } from '../../trip-fixture'
 import { pactEventAuth, pactEventHeaders, type CreateClient } from './shared'
 
-export const tripInteractions = ['list', 'create', 'read', 'choose'] as const
+export const tripInteractions = [
+  'list',
+  'create',
+  'read',
+  'choose',
+  'read packing',
+  'update packing',
+] as const
 
 type TripInteraction = (typeof tripInteractions)[number]
 
@@ -30,6 +41,12 @@ export async function verifyTripInteraction(
   const createBody = { locationId: tripLocationId, startDate, endDate }
   const chooseBody = { date: startDate, savedLookId: tripSavedLookId }
   const detailPath = `${TRIPS_PATH}/${tripId}`
+  const updatePackingInput: UpdateTripPackingInput = {
+    kind: tripPackingItem.kind,
+    itemId: tripPackingItem.itemId,
+    checked: true,
+    revision: tripPackingItem.revision,
+  }
   const cases = {
     list: {
       method: 'GET',
@@ -71,6 +88,31 @@ export async function verifyTripInteraction(
         client.apiV1CommercePremiumTripsTripIdDaysPut({
           tripId,
           chooseTripLookInput: chooseBody,
+        }),
+    },
+    // Provider endpoint: trips.controller.ts -> GET /api/v1/commerce/premium/trips/:tripId/packing
+    'read packing': {
+      method: 'GET',
+      path: `${detailPath}/packing`,
+      status: 200,
+      body: undefined,
+      response: { data: { items: [tripPackingItem] } },
+      schema: tripPackingResponseSchema,
+      send: (client: ReturnType<CreateClient>) =>
+        client.apiV1CommercePremiumTripsTripIdPackingGet({ tripId }),
+    },
+    // Provider endpoint: trips.controller.ts -> PUT /api/v1/commerce/premium/trips/:tripId/packing
+    'update packing': {
+      method: 'PUT',
+      path: `${detailPath}/packing`,
+      status: 200,
+      body: updatePackingInput,
+      response: { data: { items: [{ ...tripPackingItem, checked: true, revision: 1 }] } },
+      schema: tripPackingResponseSchema,
+      send: (client: ReturnType<CreateClient>) =>
+        client.apiV1CommercePremiumTripsTripIdPackingPut({
+          tripId,
+          updateTripPackingInput: updatePackingInput,
         }),
     },
   } as const

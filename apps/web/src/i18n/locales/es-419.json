@@ -1817,6 +1817,19 @@
     "moreLooks": "Más looks",
     "error": "No se pudieron actualizar tus viajes. Inténtalo de nuevo.",
     "retry": "Intentar de nuevo",
-    "loading": "Un momento…"
+    "loading": "Un momento…",
+    "packing": {
+      "title": "Lista de equipaje",
+      "back": "Volver al viaje",
+      "closet": "De tu clóset",
+      "catalog": "Sugerencia del catálogo",
+      "empty": "Elige conjuntos para el viaje y crea tu lista de equipaje.",
+      "loading": "Cargando la lista de equipaje…",
+      "saving": "Guardando la lista de equipaje…",
+      "saved": "Lista de equipaje guardada.",
+      "readError": "No se pudo cargar tu lista de equipaje.",
+      "saveError": "No se pudo guardar tu selección. Inténtalo de nuevo.",
+      "conflict": "Esta prenda cambió. Revisa tu lista de equipaje e inténtalo de nuevo."
+    }
   }
 }

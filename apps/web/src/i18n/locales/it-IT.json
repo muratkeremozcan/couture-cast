@@ -1817,6 +1817,19 @@
     "moreLooks": "Altri look",
     "error": "Impossibile aggiornare i viaggi. Riprova.",
     "retry": "Riprova",
-    "loading": "Un momento…"
+    "loading": "Un momento…",
+    "packing": {
+      "title": "Lista per la valigia",
+      "back": "Torna al viaggio",
+      "closet": "Dal tuo guardaroba",
+      "catalog": "Suggerimento dal catalogo",
+      "empty": "Scegli gli outfit per il viaggio per creare la lista per la valigia.",
+      "loading": "Caricamento della lista per la valigia…",
+      "saving": "Salvataggio della lista per la valigia…",
+      "saved": "Lista per la valigia salvata.",
+      "readError": "Impossibile caricare la lista per la valigia.",
+      "saveError": "Impossibile salvare la selezione. Riprova.",
+      "conflict": "Questo articolo è cambiato. Controlla la lista per la valigia e riprova."
+    }
   }
 }

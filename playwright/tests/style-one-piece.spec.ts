@@ -483,9 +483,28 @@ test.describe('Style this piece on a phone', () => {
     const detail = await openStyleDetail(page, expired.id)
     const refresh = detail.getByTestId('style-piece-refresh')
     await expect(refresh).toHaveAccessibleName('Refresh photo')
-    // The list still contains the same garment ID. The simulated list refresh supplies
-    // a new photo URL, just as the signed inventory response would.
-    garments.splice(garments.indexOf(expired), 1, ready)
+    // Keep background inventory reads on the expired photo until the button receives a click.
+    await refresh.evaluate((button) => {
+      button.addEventListener(
+        'click',
+        () => {
+          document.documentElement.dataset.stylePhotoRefreshClicked = 'true'
+        },
+        { capture: true, once: true }
+      )
+    })
+    void interceptNetworkCall({
+      method: 'GET',
+      url: '**/api/v1/wardrobe/garments',
+      handler: async (route) => {
+        const clicked = await page.evaluate(
+          () => document.documentElement.dataset.stylePhotoRefreshClicked === 'true'
+        )
+        const expiredIndex = garments.indexOf(expired)
+        if (clicked && expiredIndex !== -1) garments.splice(expiredIndex, 1, ready)
+        await route.fallback()
+      },
+    })
     await refresh.click()
     await expect(refresh).toHaveCount(0)
     await expect(detail.getByTestId('style-piece-open')).toBeFocused()

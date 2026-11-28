@@ -9,10 +9,14 @@ import {
 import {
   createTripInputSchema,
   tripListResponseSchema,
+  tripPackingResponseSchema,
   tripResponseSchema,
+  updateTripPackingInputSchema,
   type CreateTripInput,
   type TripDetail,
+  type TripPackingItem,
   type TripSummary,
+  type UpdateTripPackingInput,
 } from './contracts/http/trips'
 import {
   ResponseError,
@@ -96,6 +100,26 @@ export function createTripsClient(
       )
       return tripResponseSchema.parse(response).data
     },
+    async readPacking(tripId: string, signal: AbortSignal) {
+      const response = await request(signal, (api, options) =>
+        api.apiV1CommercePremiumTripsTripIdPackingGet({ tripId }, options)
+      )
+      return tripPackingResponseSchema.parse(response).data
+    },
+    async updatePacking(
+      tripId: string,
+      input: UpdateTripPackingInput,
+      signal: AbortSignal
+    ) {
+      const updateTripPackingInput = updateTripPackingInputSchema.parse(input)
+      const response = await request(signal, (api, options) =>
+        api.apiV1CommercePremiumTripsTripIdPackingPut(
+          { tripId, updateTripPackingInput },
+          options
+        )
+      )
+      return tripPackingResponseSchema.parse(response).data
+    },
   }
 }
 
@@ -109,13 +133,14 @@ type TripsState = {
   access: 'loading' | 'ready' | 'denied' | 'failed'
   trips: TripSummary[]
   nextCursor: string | undefined
-  view: 'list' | 'create' | 'detail'
+  view: 'list' | 'create' | 'detail' | 'packing'
   detail: TripDetail | null
+  packing: TripPackingItem[] | null
   locations: SavedLocation[]
   draft: CreateTripInput | null
   picker: LookPicker | null
   busy: boolean
-  error: 'dates' | 'request' | null
+  error: 'dates' | 'request' | 'packingRead' | 'packingSave' | 'packingConflict' | null
   saved: boolean
 }
 
@@ -125,6 +150,7 @@ const initialState: TripsState = {
   nextCursor: undefined,
   view: 'list',
   detail: null,
+  packing: null,
   locations: [],
   draft: null,
   picker: null,
@@ -145,6 +171,10 @@ function compareTrips(left: TripSummary, right: TripSummary): number {
   return right.startDate.localeCompare(left.startDate) || left.id.localeCompare(right.id)
 }
 
+function requestStatus(error: unknown): number | null {
+  return error instanceof ResponseError ? error.response.status : null
+}
+
 /** Account-scoped state for the web and native Trips sections. A new read fences late writes. */
 export class TripsPlan {
   private state = initialState
@@ -155,7 +185,7 @@ export class TripsPlan {
   constructor(
     private readonly trips: Pick<
       ReturnType<typeof createTripsClient>,
-      'list' | 'read' | 'create' | 'chooseLook'
+      'list' | 'read' | 'create' | 'chooseLook' | 'readPacking' | 'updatePacking'
     >,
     private readonly listLocations: (signal: AbortSignal) => Promise<SavedLocation[]>,
     private readonly listLooks: (
@@ -199,7 +229,7 @@ export class TripsPlan {
       if (current()) success(result)
     } catch (error) {
       if (!current()) return
-      const status = error instanceof ResponseError ? error.response.status : null
+      const status = requestStatus(error)
       if (status === 401 || status === 403) {
         this.openId = null
         this.set({ ...initialState, access: 'denied' })
@@ -217,33 +247,45 @@ export class TripsPlan {
     }
   }
 
-  refresh = () => {
+  refresh = async () => {
     if (this.request && this.state.access === 'loading') return
-    const { draft } = this.state
+    const { draft, view } = this.state
+    const packingOpen = view === 'packing'
     this.cancel()
-    this.set(initialState)
+    this.set({ ...initialState, ...(packingOpen && { view: 'packing' }) })
     const tripId = this.openId
-    return this.run(
+    await this.run(
       async (signal) => {
         const page = await this.trips.list(signal)
         const detail = tripId
           ? await this.trips.read(tripId, signal).catch((error: unknown) => {
-              if (error instanceof ResponseError && error.response.status === 404)
-                return null
+              if (requestStatus(error) === 404) return null
               throw error
             })
           : null
         const locations = draft ? await this.listLocations(signal) : []
-        return { page, detail, locations }
+        let packing: TripPackingItem[] | null = null
+        if (packingOpen && detail && !signal.aborted && this.isCurrent()) {
+          try {
+            const { items } = await this.trips.readPacking(detail.id, signal)
+            packing = items
+          } catch (error) {
+            const status = requestStatus(error)
+            if (status === 401 || status === 403 || status === 503) throw error
+          }
+        }
+        return { page, detail, locations, packing }
       },
-      ({ page, detail, locations }) => {
+      ({ page, detail, locations, packing }) => {
         this.openId = detail?.id ?? null
         this.set({
           access: 'ready',
           trips: page.data,
           nextCursor: page.nextCursor,
           detail,
-          view: draft ? 'create' : detail ? 'detail' : 'list',
+          view: draft ? 'create' : detail ? (packingOpen ? 'packing' : 'detail') : 'list',
+          packing,
+          error: packingOpen && detail && packing === null ? 'packingRead' : null,
           draft: draft && restoreDestination(draft, locations),
           locations,
         })
@@ -271,6 +313,10 @@ export class TripsPlan {
 
   back = () => {
     this.cancel()
+    if (this.state.view === 'packing') {
+      this.set({ view: 'detail', packing: null, busy: false, error: null, saved: false })
+      return
+    }
     if (this.state.picker) {
       this.set({ picker: null, busy: false, error: null, saved: false })
       return
@@ -388,6 +434,54 @@ export class TripsPlan {
     return this.run(
       (signal) => this.trips.chooseLook(detail.id, picker.date, savedLookId, signal),
       (updated) => this.set({ detail: updated, picker: null, saved: true })
+    )
+  }
+
+  openPacking = () => {
+    const { view, detail, picker } = this.state
+    if (!detail || picker || this.request || (view !== 'detail' && view !== 'packing'))
+      return
+    this.set({ view: 'packing', packing: null })
+    return this.run(
+      (signal) => this.trips.readPacking(detail.id, signal),
+      ({ items }) => this.set({ packing: items }),
+      () => this.set({ error: 'packingRead' })
+    )
+  }
+
+  updatePacking = (item: TripPackingItem, checked: boolean) => {
+    const { view, detail, packing } = this.state
+    if (view !== 'packing' || !detail || !packing || this.request) return
+    const { kind, itemId, revision } = item
+    return this.run(
+      async (signal) => {
+        try {
+          const { items } = await this.trips.updatePacking(
+            detail.id,
+            { kind, itemId, checked, revision },
+            signal
+          )
+          return { items, conflict: false }
+        } catch (error) {
+          if (requestStatus(error) !== 409) throw error
+          const items = await this.trips
+            .readPacking(detail.id, signal)
+            .then((latest) => latest.items)
+            .catch((readError: unknown) => {
+              const status = requestStatus(readError)
+              if (status === 401 || status === 403 || status === 503) throw readError
+              return null
+            })
+          return { items, conflict: true }
+        }
+      },
+      ({ items, conflict }) =>
+        this.set({
+          packing: items,
+          error: conflict ? 'packingConflict' : null,
+          saved: !conflict,
+        }),
+      () => this.set({ error: 'packingSave' })
     )
   }
 }

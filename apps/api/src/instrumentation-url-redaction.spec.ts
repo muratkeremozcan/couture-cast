@@ -1,6 +1,7 @@
 // Learning path Step 58: Production follow-ups after the project close.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#production-follow-ups-after-the-project-close
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-90-trips
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-91-packing-list
 // Production follow-up (2026-11-19), review finding: the auto-instrumentations exported every
 // outgoing provider URL to Grafana, query included, and so the provider API key (`appid`, `key`),
 // the city search text (`q`) and the approximate device position (`lat`, `lon`). This drives real
@@ -115,34 +116,49 @@ describe('span URL redaction', () => {
     expect(undici?.attributes['url.query']).toBe('')
   })
 
-  it('[7.33-PRIVATE] exports Trips spans without the trip ID, date, or query values', async () => {
-    const tripId = 'synthetic-private-trip'
-    const date = '2027-03-14'
-    const savedLookId = 'synthetic-private-look'
-    const response = await fetch(
-      `${origin}${TRIPS_PATH}/${tripId}/days?probe=synthetic-private-query`,
-      {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ date, savedLookId }),
-      }
-    )
-    expect(response.status).toBe(200)
-    await response.text()
-    await provider.forceFlush()
+  it.each([
+    {
+      resource: 'days',
+      body: { date: '2027-03-14', savedLookId: 'synthetic-private-look' },
+    },
+    {
+      resource: 'packing',
+      body: {
+        kind: 'garment',
+        itemId: 'synthetic-private-item',
+        checked: true,
+        revision: 1,
+      },
+    },
+  ])(
+    '[7.33-PRIVATE] [7.34-PRIVATE] exports $resource spans without trip data',
+    async ({ resource, body }) => {
+      const tripId = 'synthetic-private-trip'
+      const response = await fetch(
+        `${origin}${TRIPS_PATH}/${tripId}/${resource}?probe=synthetic-private-query`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }
+      )
+      expect(response.status).toBe(200)
+      await response.text()
+      await provider.forceFlush()
 
-    const spans = exporter.getFinishedSpans()
-    expect(spans.map((span) => span.kind)).toEqual(
-      expect.arrayContaining([SpanKind.CLIENT, SpanKind.SERVER])
-    )
-    for (const span of spans) {
-      const values = JSON.stringify({
-        name: span.name,
-        attributes: span.attributes,
-        events: span.events,
-      })
-      expect(values).not.toContain('synthetic-private-')
-      expect(values).not.toContain(date)
+      const spans = exporter.getFinishedSpans()
+      expect(spans.map((span) => span.kind)).toEqual(
+        expect.arrayContaining([SpanKind.CLIENT, SpanKind.SERVER])
+      )
+      for (const span of spans) {
+        const values = JSON.stringify({
+          name: span.name,
+          attributes: span.attributes,
+          events: span.events,
+        })
+        expect(values).not.toContain('synthetic-private-')
+        expect(values).not.toContain('2027-03-14')
+      }
     }
-  })
+  )
 })
