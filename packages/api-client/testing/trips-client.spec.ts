@@ -282,6 +282,103 @@ it('[7.34-PRIVATE] clears the checklist during reauthorization and discards an o
   })
 })
 
+it('[7.34-SAVE] keeps the last confirmed checklist when a write fails', async () => {
+  const { plan, trips } = setupPlan()
+  await plan.refresh()
+  await plan.openPacking()
+  await plan.updatePacking(packingItem, true)
+  await plan.openTrip(trip.id)
+  await plan.openPicker(summary.startDate)
+  await plan.openPacking()
+  expect(trips.readPacking).not.toHaveBeenCalled()
+  expect(trips.updatePacking).not.toHaveBeenCalled()
+  plan.back()
+  await plan.openPacking()
+
+  let refuse!: (error: Error) => void
+  trips.updatePacking.mockReturnValueOnce(
+    new Promise((_resolve, reject) => {
+      refuse = reject
+    })
+  )
+  const save = plan.updatePacking(packingItem, true)
+  expect(plan.getSnapshot()).toMatchObject({ packing: [packingItem], busy: true })
+  await plan.openPacking()
+  await plan.updatePacking(packingItem, true)
+  expect(trips.readPacking).toHaveBeenCalledOnce()
+  expect(trips.updatePacking).toHaveBeenCalledOnce()
+
+  refuse(new ResponseError(new Response(null, { status: 502 })))
+  await save
+  expect(plan.getSnapshot()).toMatchObject({
+    view: 'packing',
+    packing: [packingItem],
+    error: 'packingSave',
+    saved: false,
+    busy: false,
+  })
+})
+
+it('[7.34-PRIVATE] holds the itinerary and checklist during a foreground refresh', async () => {
+  const { plan, trips } = setupPlan()
+  await plan.refresh()
+  await plan.openTrip(trip.id)
+  await plan.openPacking()
+  let resolvePacking!: (value: { items: TripPackingItem[] }) => void
+  const pending = new Promise<{ items: TripPackingItem[] }>((resolve) => {
+    resolvePacking = resolve
+  })
+  let signal!: AbortSignal
+  const readingPacking = new Promise<void>((started) => {
+    trips.readPacking.mockImplementationOnce((_tripId, requestSignal) => {
+      signal = requestSignal
+      started()
+      return pending
+    })
+  })
+  const refresh = plan.refresh()
+  await readingPacking
+  expect(plan.getSnapshot()).toMatchObject({
+    access: 'loading',
+    detail: null,
+    packing: null,
+    busy: true,
+  })
+  await plan.updatePacking(packingItem, true)
+  expect(trips.updatePacking).not.toHaveBeenCalled()
+  plan.cancel()
+  expect(signal.aborted).toBe(true)
+  resolvePacking({ items: [checkedItem] })
+  await refresh
+  expect(plan.getSnapshot()).toMatchObject({ detail: null, packing: null })
+
+  trips.readPacking.mockRejectedValueOnce(new TypeError('Offline'))
+  await plan.refresh()
+  expect(plan.getSnapshot()).toMatchObject({
+    access: 'ready',
+    view: 'packing',
+    detail: trip,
+    packing: null,
+    error: 'packingRead',
+  })
+  await plan.refresh()
+  expect(plan.getSnapshot()).toMatchObject({
+    access: 'ready',
+    detail: trip,
+    packing: [packingItem],
+  })
+  trips.read.mockRejectedValueOnce(new ResponseError(new Response(null, { status: 404 })))
+  const packingReads = trips.readPacking.mock.calls.length
+  await plan.refresh()
+  expect(plan.getSnapshot()).toMatchObject({
+    access: 'ready',
+    view: 'list',
+    detail: null,
+    packing: null,
+  })
+  expect(trips.readPacking.mock.calls).toHaveLength(packingReads)
+})
+
 it('[7.34-SAVE] reloads an unavailable checklist before accepting another update', async () => {
   const { plan, trips } = setupPlan()
   await plan.refresh()

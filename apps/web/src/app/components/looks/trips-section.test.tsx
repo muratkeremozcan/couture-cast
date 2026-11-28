@@ -8,6 +8,7 @@ import {
   type SavedLocation,
   type SavedLookContract,
   type TripDetail,
+  type TripPackingItem,
 } from '@couture/api-client/contracts/http'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -134,6 +135,98 @@ it('[7.34-WEB] retries a failed checklist read and shows how to fill an empty li
 
   await user.click(screen.getByRole('button', { name: 'Back to trip' }))
   expect(await screen.findByTestId(`trip-date-${date}`)).toBeVisible()
+})
+
+it('[7.34-WEB] presents confirmed checks through a refused save and a revision conflict', async () => {
+  const top: TripPackingItem = {
+    kind: 'garment',
+    itemId: 'owned-linen-shirt',
+    category: 'top',
+    label: 'Linen shirt',
+    checked: false,
+    revision: 0,
+  }
+  const other: TripPackingItem = { ...top, itemId: 'unlabeled-top', label: null }
+  const shoes: TripPackingItem = {
+    ...top,
+    kind: 'catalog',
+    itemId: 'sample:g:loafers',
+    category: 'shoes',
+    label: null,
+  }
+  let current = top
+  let releaseFirstWrite!: () => void
+  const firstWrite = new Promise<void>((resolve) => {
+    releaseFirstWrite = resolve
+  })
+  const read = vi.fn()
+  const write = vi.fn()
+  const path = `*${TRIPS_PATH}/${summary.id}/packing`
+  const response = () =>
+    HttpResponse.json(
+      tripPackingResponseSchema.parse({ data: { items: [current, other, shoes] } })
+    )
+  useMswHandlers(
+    http.get(`*${TRIPS_PATH}`, () => HttpResponse.json({ data: [summary] })),
+    http.get(`*${TRIPS_PATH}/${summary.id}`, () => HttpResponse.json({ data: detail })),
+    http.get(path, () => {
+      read()
+      return response()
+    }),
+    http.put(path, async ({ request }) => {
+      write(await request.json())
+      if (write.mock.calls.length === 1) {
+        await firstWrite
+        return HttpResponse.json({}, { status: 502 })
+      }
+      if (write.mock.calls.length === 2) {
+        current = { ...top, checked: true, revision: 1 }
+        return HttpResponse.json({}, { status: 409 })
+      }
+      current = { ...top, checked: false, revision: 2 }
+      return response()
+    })
+  )
+  const user = userEvent.setup()
+  render(<TripsSection />)
+  await user.click(await screen.findByRole('button', { name: location.label }))
+  await user.click(await screen.findByRole('button', { name: 'Packing list' }))
+  const closet = within(await screen.findByRole('group', { name: 'From your closet' }))
+  const catalog = within(screen.getByRole('group', { name: 'Catalog suggestion' }))
+  const shirt = closet.getByRole('checkbox', { name: 'Linen shirt' })
+  expect(closet.getByRole('checkbox', { name: 'Top' })).toBeVisible()
+  expect(catalog.getByRole('checkbox', { name: /loafer/i })).toBeVisible()
+  expect(shirt).not.toBeChecked()
+
+  try {
+    await user.click(shirt)
+    expect(await screen.findByText('Saving packing list…')).toBeVisible()
+    expect(shirt).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(shirt)
+    expect(shirt).not.toBeChecked()
+  } finally {
+    releaseFirstWrite()
+  }
+  expect(await screen.findByText('Could not save your check. Try again.')).toBeVisible()
+  expect(shirt).not.toBeChecked()
+  expect(write).toHaveBeenCalledOnce()
+
+  await user.click(shirt)
+  expect(
+    await screen.findByText('This item changed. Check your packing list and try again.')
+  ).toBeVisible()
+  expect(shirt).toBeChecked()
+  expect(read).toHaveBeenCalledTimes(2)
+
+  await user.click(shirt)
+  expect(await screen.findByText('Packing list saved.')).toBeVisible()
+  expect(shirt).not.toBeChecked()
+  const target = { kind: top.kind, itemId: top.itemId }
+  expect(write.mock.calls).toEqual([
+    [{ ...target, checked: true, revision: 0 }],
+    [{ ...target, checked: true, revision: 0 }],
+    [{ ...target, checked: false, revision: 1 }],
+  ])
 })
 
 it('[7.33-WEB] validates the inclusive span in the form and creates a one-day trip', async () => {

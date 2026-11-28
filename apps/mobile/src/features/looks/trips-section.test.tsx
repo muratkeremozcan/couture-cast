@@ -107,16 +107,17 @@ it('[P1] [7.34-NATIVE] keeps the confirmed check on failure and restores a saved
     kind: 'catalog',
     itemId: 'sample:g:loafers',
     category: 'shoes',
-    label: 'Loafers',
+    label: null,
     checked: false,
     revision: 0,
   }
+  const otherTop: TripPackingItem = { ...top, itemId: 'unlabeled-top', label: null }
   let saved = top
   const read = vi.fn()
   const write = vi.fn()
   const packing = () =>
     HttpResponse.json(
-      tripPackingResponseSchema.parse({ data: { items: [saved, shoes] } })
+      tripPackingResponseSchema.parse({ data: { items: [saved, otherTop, shoes] } })
     )
   server.use(
     http.get(`*${TRIPS_PATH}`, () => HttpResponse.json({ data: [summary] })),
@@ -143,6 +144,7 @@ it('[P1] [7.34-NATIVE] keeps the confirmed check on failure and restores a saved
   const checklist = within(screen.getByTestId('trip-packing'))
   expect(checklist.getByRole('heading', { name: 'From your closet' })).toBeVisible()
   expect(checklist.getByRole('heading', { name: 'Catalog suggestion' })).toBeVisible()
+  expect(checklist.getByRole('checkbox', { name: /^top$/i })).toBeVisible()
   expect(shirt).toHaveAttribute('aria-checked', 'false')
   await userEvent.click(shirt)
   expect(await checklist.findByRole('alert')).toBeVisible()
@@ -165,11 +167,66 @@ it('[P1] [7.34-NATIVE] keeps the confirmed check on failure and restores a saved
   const readsBeforeReopen = read.mock.calls.length
   renderTrips()
   expect(await openPacking()).toHaveAttribute('aria-checked', 'true')
-  expect(screen.getByRole('checkbox', { name: 'Loafers' })).toHaveAttribute(
+  expect(screen.getByRole('checkbox', { name: /loafer/i })).toHaveAttribute(
     'aria-checked',
     'false'
   )
   expect(read.mock.calls.length).toBeGreaterThan(readsBeforeReopen)
+})
+
+it('[7.34-NATIVE] retries opening the checklist and removes the item after a conflict', async () => {
+  const path = `*${TRIPS_PATH}/${summary.id}/packing`
+  const item: TripPackingItem = {
+    kind: 'garment',
+    itemId: 'owned-linen-shirt',
+    category: 'top',
+    label: 'Linen shirt',
+    checked: false,
+    revision: 0,
+  }
+  let reads = 0
+  const write = vi.fn()
+  server.use(
+    http.get(`*${TRIPS_PATH}`, () => HttpResponse.json({ data: [summary] })),
+    http.get(`*${TRIPS_PATH}/${summary.id}`, () => HttpResponse.json({ data: detail })),
+    http.get(path, () => {
+      reads += 1
+      if (reads === 1) return HttpResponse.json({}, { status: 502 })
+      return HttpResponse.json(
+        tripPackingResponseSchema.parse({ data: { items: reads === 2 ? [item] : [] } })
+      )
+    }),
+    http.put(path, async ({ request }) => {
+      write(await request.json())
+      return HttpResponse.json({}, { status: 409 })
+    })
+  )
+  renderTrips()
+  await userEvent.click(await screen.findByRole('button', { name: otherCity.label }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Packing list' }))
+  const checklist = within(await screen.findByTestId('trip-packing'))
+  expect(await checklist.findByText('Could not load your packing list.')).toBeVisible()
+  await userEvent.click(checklist.getByRole('button', { name: 'Try again' }))
+  await userEvent.click(await checklist.findByRole('checkbox', { name: 'Linen shirt' }))
+  expect(
+    await checklist.findByText(
+      'This item changed. Check your packing list and try again.'
+    )
+  ).toBeVisible()
+  expect(
+    checklist.getByText('Choose trip looks to build your packing list.')
+  ).toBeVisible()
+  expect(checklist.queryByRole('checkbox')).toBeNull()
+  expect(reads).toBe(3)
+  expect(write).toHaveBeenCalledExactlyOnceWith({
+    kind: item.kind,
+    itemId: item.itemId,
+    checked: true,
+    revision: 0,
+  })
+
+  await userEvent.click(screen.getByRole('button', { name: 'Back to trip' }))
+  expect(screen.getByTestId(`trip-date-${date}`)).toBeVisible()
 })
 
 it('[7.33-NATIVE] retries destination loading, validates the range, and drafts a one-day trip', async () => {

@@ -595,6 +595,9 @@ it('[P0] [7.34-PRIVATE] keeps reads and writes owner-scoped and rejects invalid 
     checked: true,
     revision: 0,
   } as const
+  const oversizedId = 'x'.repeat(129)
+  await privateRequest(api.get(packingPath(oversizedId)), owner).expect(400)
+  await updatePacking(owner, oversizedId, update).expect(400)
   const missingPath = packingPath('absent-trip')
   const missingRead = await privateRequest(api.get(missingPath), other).expect(404)
   const foreignRead = await privateRequest(api.get(packingPath(id)), other).expect(404)
@@ -612,6 +615,28 @@ it('[P0] [7.34-PRIVATE] keeps reads and writes owner-scoped and rejects invalid 
       .expect(400)
   }
   expect(await readPacking(owner, id)).toMatchObject([{ ...update, checked: false }])
+})
+
+it('[P0] [7.34-CHANGE] removes the last checked garment after a deletion request', async () => {
+  const owner = await member('packing-last-garment')
+  const itemId = await readyTop(owner)
+  const item = { itemId, kind: 'garment' } as const
+  const look = await savedLook(owner, 'packing-last-look', null, [
+    { ...item, slotIndex: 0, category: 'top', label: 'Linen shirt' },
+  ])
+  const id = await tripIdFor(owner)
+  await chooseLook(owner, id, START, look).expect(200)
+  await updatePacking(owner, id, { ...item, checked: true, revision: 0 }).expect(200)
+  expect(await readPacking(owner, id)).toMatchObject([
+    { ...item, checked: true, revision: 1 },
+  ])
+
+  await prisma.garmentItem.update({
+    where: { id: itemId },
+    data: { deletion_requested_at: NOW },
+  })
+  expect(await readPacking(owner, id)).toEqual([])
+  await updatePacking(owner, id, { ...item, checked: false, revision: 1 }).expect(409)
 })
 
 it('[P0] [7.33-PRIVATE] lists only the owner trip and refuses foreign locations, trips, and looks', async () => {
