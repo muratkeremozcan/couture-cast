@@ -60,6 +60,10 @@ import {
 // Learning path Step 48: Safe branded share-card export.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-48-safe-branded-share-card-export
 import { PactV4, type V3MockServer } from '@pact-foundation/pact'
+import {
+  verifyWearLogInteraction,
+  wearLogInteractions,
+} from './interactions/wardrobe-wear-log'
 import path from 'node:path'
 import { describe, it } from 'vitest'
 import { createMobileApiClient } from '../../../apps/mobile/src/lib/api-client'
@@ -1049,5 +1053,8 @@ describe('CoutureCastMobile -> CoutureCastApi HTTP contract', () => {
   })
   it('removes a saved look with matching If-Match revision', async () => {
     await verifyDeleteSavedLookInteraction(pact, createMobileClientForMockServer)
+  })
+  it.each(wearLogInteractions)('$name', async (interaction) => {
+    await verifyWearLogInteraction(pact, createMobileClientForMockServer, interaction)
   })
 })

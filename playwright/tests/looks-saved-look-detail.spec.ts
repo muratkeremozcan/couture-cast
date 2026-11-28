@@ -9,17 +9,23 @@
 // Test design: _bmad-output/test-artifacts/test-design-7-12-looks-tab-saved-looks-ideas-plans.md.
 // Learning path Step 71: Today's outfit as a picture.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-71-todays-outfit-as-a-picture
+// Learning path Step 88: Wear log.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-88-wear-log
 import type { Page, Request, Route } from '@playwright/test'
 import {
   createSavedLookInputSchema,
   savedLookListResponseSchema,
   savedLookResponseSchema,
+  wearLogInputSchema,
+  wearLogStatusInputSchema,
+  wearLogUndoInputSchema,
   type CreateSavedLookInput,
   type SavedLookContract,
 } from '@couture/api-client/contracts/http'
+import { createWearLogFixture } from '@couture/api-client/testing/wear-log-fixtures'
 import { getGuestPreviewStrings, sampleLookText } from '@couture/utils'
 import { expect, test } from '../support/fixtures/merged-fixtures'
-import { FIXED_NOW, waitForShellSettled } from '../support/helpers/app-shell'
+import { waitForShellSettled } from '../support/helpers/app-shell'
 import { FOLD_VIEWPORT } from '../support/helpers/five-tab'
 import {
   minutesAfter,
@@ -85,26 +91,16 @@ function watchHttpErrors(page: Page, expected: RegExp[]) {
  */
 async function serveSavedLookWrites(page: Page, memberId: string) {
   const created: SavedLookContract[] = []
-  const requests: { input: CreateSavedLookInput; idempotencyKey?: string }[] = []
   const listQueries: string[] = []
   const receipts = new Map<string, SavedLookContract>()
-  let failResponse = false
-  function answerSave(route: Route, request: Request) {
-    const input = createSavedLookInputSchema.parse(request.postDataJSON())
-    const idempotencyKey = request.headers()['idempotency-key']
-    requests.push({ input, idempotencyKey })
-    const replay = idempotencyKey ? receipts.get(idempotencyKey) : undefined
-    if (replay) {
-      return route.fulfill({
-        status: 200,
-        json: { data: replay },
-        headers: { etag: `"saved-look:${replay.id}:0"` },
-      })
-    }
+  function recordLook(
+    input: CreateSavedLookInput,
+    id = `created-look-${created.length + 1}`
+  ) {
     const at = minutesAfter(1_000 + created.length)
     const { data } = savedLookResponseSchema.parse({
       data: {
-        id: `created-look-${created.length + 1}`,
+        id,
         ownerUserId: memberId,
         source: input.source === 'today' ? 'home_sample' : input.source,
         lookId: input.lookId,
@@ -131,15 +127,21 @@ async function serveSavedLookWrites(page: Page, memberId: string) {
       },
     })
     created.push(data)
-    if (idempotencyKey) receipts.set(idempotencyKey, data)
-    if (failResponse) {
-      // The save committed before a gateway error hid its result from the client.
-      failResponse = false
+    return data
+  }
+  function answerSave(route: Route, request: Request) {
+    const input = createSavedLookInputSchema.parse(request.postDataJSON())
+    const idempotencyKey = request.headers()['idempotency-key']
+    const replay = idempotencyKey ? receipts.get(idempotencyKey) : undefined
+    if (replay) {
       return route.fulfill({
-        status: 503,
-        json: { message: 'Save temporarily unavailable' },
+        status: 200,
+        json: { data: replay },
+        headers: { etag: `"saved-look:${replay.id}:0"` },
       })
     }
+    const data = recordLook(input)
+    if (idempotencyKey) receipts.set(idempotencyKey, data)
     return route.fulfill({
       status: 201,
       json: { data },
@@ -186,59 +188,99 @@ async function serveSavedLookWrites(page: Page, memberId: string) {
   })
   return {
     created: () => [...created],
-    requests,
+    recordLook,
     listQueries,
-    failNextSaveResponse: () => {
-      failResponse = true
-    },
   }
 }
 
 test.describe('CC-7.12 View opens the saved look @local-lane', () => {
   test(
-    '[P0] [7.14-PIC-005] Wear this saves the edited picture for the forecast local date',
+    '[P0] [7.14-PIC-005] [7.31-REOPEN] Wear this keeps the edited picture and wear state after reload',
     {
       annotation: [{ type: 'skipNetworkMonitoring' }],
     },
     async ({ page, interceptNetworkCall }) => {
       const unexpectedErrors = watchHttpErrors(page, [
-        /^POST 503 \/api\/v1\/wardrobe\/saved-looks$/,
+        /^PUT 503 \/api\/v1\/wardrobe\/wear-log$/,
       ])
       await page.setViewportSize({ width: 390, height: 844 })
-      await page.clock.setFixedTime(FIXED_NOW)
+      await page.clock.setFixedTime(new Date('2026-11-21T04:30:00.000Z'))
       const fixture = await openLooksFixture(page, interceptNetworkCall, { looks: [] })
       const writes = await serveSavedLookWrites(page, fixture.memberId)
+      const store = createWearLogFixture('2026-11-20')
+      void interceptNetworkCall({
+        url: '**/api/v1/wardrobe/wear-log/status',
+        method: 'POST',
+        handler: (route, request) =>
+          route.fulfill({
+            json: store.status(wearLogStatusInputSchema.parse(request.postDataJSON())),
+          }),
+      })
+      void interceptNetworkCall({
+        url: '**/api/v1/wardrobe/wear-log',
+        method: 'PUT',
+        handler: (route, request) => {
+          const input = wearLogInputSchema.parse(request.postDataJSON())
+          const { selection, wornOn } = input
+          const response = store.log(input)
+          if (store.logs.length === 1 && selection.kind === 'today') {
+            writes.recordLook(
+              {
+                source: 'today',
+                wornOn,
+                lookId: `today:${wornOn}:edited-picture`,
+                weather: selection.weather,
+                title: selection.title,
+                composition: selection.composition,
+                swaps: {},
+              },
+              response.data.savedLookId!
+            )
+            return route.fulfill({
+              status: 503,
+              json: { message: 'Wear temporarily unavailable' },
+            })
+          }
+          return route.fulfill({ json: response })
+        },
+      })
+      void interceptNetworkCall({
+        url: '**/api/v1/wardrobe/wear-log/undo',
+        method: 'POST',
+        handler: (route, request) =>
+          route.fulfill({
+            json: store.undo(wearLogUndoInputSchema.parse(request.postDataJSON())),
+          }),
+      })
       fixture.setScreen('home')
       await page.goto('/')
       await waitForShellSettled(page, fixture.router)
 
       const picture = page.getByTestId('today-outfit-picture')
       const bottom = picture.getByTestId('today-outfit-slot-1')
-      await bottom.click()
-      const swap = page.getByTestId('today-outfit-swap')
-      await expect(swap.getByTestId('today-outfit-swap-option-0')).toHaveAttribute(
-        'aria-checked',
-        'true'
-      )
-      await swap.getByTestId('today-outfit-swap-option-1').click()
-      await expect(bottom).toBeFocused()
+      const chooseAlternativeBottom = async () => {
+        await bottom.click()
+        const swap = page.getByTestId('today-outfit-swap')
+        await expect(swap.getByTestId('today-outfit-swap-option-0')).toHaveAttribute(
+          'aria-checked',
+          'true'
+        )
+        await swap.getByTestId('today-outfit-swap-option-1').click()
+        await expect(bottom).toBeFocused()
+      }
+      await chooseAlternativeBottom()
 
       const wear = page.getByTestId('today-primary-action')
       await expect(wear).toHaveAccessibleName('Wear this')
-      writes.failNextSaveResponse()
       await wear.click()
-      await expect(wear).toHaveAttribute('data-save-state', 'failed')
       await page.getByTestId('status-bar-action-retry').click()
-      await expect(wear).toHaveAttribute('data-save-state', 'saved')
-      expect(writes.requests).toHaveLength(2)
-      expect(writes.requests[0]).toEqual(writes.requests[1])
-      expect(writes.created()).toHaveLength(1)
-      const { input, idempotencyKey } = writes.requests[0]!
-      expect(idempotencyKey).toBeTruthy()
-      expect(input).toMatchObject({
-        source: 'today',
-        wornOn: '2026-11-20',
-        lookId: expect.stringMatching(/^today:2026-11-20:/),
+      await expect(wear).toHaveAccessibleName('Worn today')
+      expect(store.logs).toHaveLength(2)
+      const first = store.logs[0]!
+      expect(store.logs[1]).toEqual(first)
+      expect(first.wornOn).toBe('2026-11-20')
+      expect(first.selection).toMatchObject({
+        kind: 'today',
         composition: [
           { slotIndex: 0, category: 'top', kind: 'garment', itemId: 'shell-garment-1' },
           {
@@ -256,8 +298,9 @@ test.describe('CC-7.12 View opens the saved look @local-lane', () => {
         ],
       })
 
-      await expect(page.getByTestId('status-bar-action-undo')).toBeVisible()
-      await page.getByTestId('status-bar-action-view').click()
+      await expect(page.getByTestId('wear-log-undo')).toBeVisible()
+      await page.getByTestId('wear-log-view').click()
+      expect(writes.created()).toHaveLength(1)
       const look = writes.created()[0]!
       await expect(page.getByTestId('saved-look-detail')).toHaveAttribute(
         'data-saved-look-id',
@@ -269,7 +312,12 @@ test.describe('CC-7.12 View opens the saved look @local-lane', () => {
         .evaluateAll((elements) =>
           elements.map((element) => element.getAttribute('data-slot-item-id'))
         )
-      expect(slots).toEqual(input.composition.map(({ itemId }) => itemId))
+      expect(slots).toEqual(look.composition.map(({ itemId }) => itemId))
+
+      await page.reload()
+      const savedWear = page.getByTestId('saved-look-wear-action')
+      await expect(savedWear).toHaveAccessibleName('Worn today')
+      await expect(page.getByTestId('wear-log-undo')).toBeVisible()
 
       fixture.setScreen('looks')
       await page.getByTestId('app-top-bar-back').click()
@@ -279,6 +327,27 @@ test.describe('CC-7.12 View opens the saved look @local-lane', () => {
           (query) => new URLSearchParams(query).get('includeToday') === 'true'
         )
       ).toBe(true)
+
+      fixture.setScreen('home')
+      await page.goto('/')
+      await waitForShellSettled(page, fixture.router)
+      await chooseAlternativeBottom()
+      await expect(wear).toHaveAccessibleName('Worn today')
+      await expect(page.getByTestId('wear-log-view')).toBeVisible()
+      await page.getByTestId('wear-log-undo').click()
+      await expect(wear).toHaveAccessibleName('Wear this')
+      expect(store.undos).toEqual([
+        {
+          ...first,
+          actionId: '00000000-0000-4000-8000-000000000001',
+        },
+      ])
+      await page.reload()
+      await waitForShellSettled(page, fixture.router)
+      await chooseAlternativeBottom()
+      await expect(wear).toBeEnabled()
+      await expect(wear).toHaveAccessibleName('Wear this')
+      await expect(page.getByTestId('wear-log-undo')).toHaveCount(0)
       expect(unexpectedErrors()).toEqual([])
     }
   )

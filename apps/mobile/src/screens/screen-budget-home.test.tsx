@@ -1,5 +1,7 @@
 // Learning path Step 67: Screen budget guard.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-67-screen-budget-guard
+// Learning path Step 88: Wear log.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-88-wear-log
 // Story CC-7.10 test owner (TEA): 7.10-NAT-001, 005, 009 (native Today within the screen budget
 // under the empty, populated and guardian-pending members) and 7.10-NAT-013..015 (no Today
 // control whose only effect is analytics, pressed one by one in a fresh render). Today is drawn
@@ -138,8 +140,13 @@ import { http, HttpResponse } from 'msw'
 import { screenFocus } from '@/src/test-utils/focus-effect'
 import { press } from '@/src/test-utils/press'
 import { notifyWardrobeChanged } from '@/src/lib/wardrobe-changes'
-import { createSavedLooksMswHandlers } from '@/src/test-utils/saved-looks-msw'
 import { createReadyGarmentFixture } from '@couture/api-client/testing/wardrobe-fixtures'
+import { createWearLogFixture } from '@couture/api-client/testing/wear-log-fixtures'
+import {
+  wearLogInputSchema,
+  wearLogStatusInputSchema,
+  wearLogUndoInputSchema,
+} from '@couture/api-client/contracts/http'
 import {
   hasSavedLocation,
   serveScreenBudgetFixture,
@@ -403,20 +410,27 @@ describe('Screen budget: native Today', () => {
     '[7.14-PIC-002/005] a guardian-pending member wears a catalog outfit, retries safely and can %s the save',
     async (action) => {
       serveScreenBudgetFixture('guardian-pending', MEMBER)
-      const { store, handlers } = createSavedLooksMswHandlers()
-      const keys: (string | null)[] = []
-      store.onPost = (request) => {
-        keys.push(request.headers.get('idempotency-key'))
-      }
-      store.nextPostError = () =>
-        keys.length === 1
-          ? HttpResponse.json(
-              { message: 'Save temporarily unavailable' },
-              { status: 503 }
-            )
-          : null
+      const store = createWearLogFixture()
       server.use(
-        ...handlers,
+        http.post('*/api/v1/wardrobe/wear-log/status', async ({ request }) =>
+          HttpResponse.json(
+            store.status(wearLogStatusInputSchema.parse(await request.json()))
+          )
+        ),
+        http.put('*/api/v1/wardrobe/wear-log', async ({ request }) => {
+          const result = store.log(wearLogInputSchema.parse(await request.json()))
+          return store.logs.length === 1
+            ? HttpResponse.json(
+                { message: 'Save temporarily unavailable' },
+                { status: 503 }
+              )
+            : HttpResponse.json(result)
+        }),
+        http.post('*/api/v1/wardrobe/wear-log/undo', async ({ request }) =>
+          HttpResponse.json(
+            store.undo(wearLogUndoInputSchema.parse(await request.json()))
+          )
+        ),
         http.get('*/api/v1/wardrobe/garments', () =>
           HttpResponse.json({
             data: (['top', 'bottom', 'shoes'] as const).map((category) =>
@@ -452,28 +466,33 @@ describe('Screen budget: native Today', () => {
       expect(screen.queryByTestId('outfit-share-card-open')).toBeNull()
       press(screen.getByTestId('today-outfit-details'))
 
-      press(screen.getByTestId('today-primary-action'))
+      const wear = screen.getByTestId('today-primary-action')
+      await waitFor(() => expect(wear).not.toHaveAttribute('aria-disabled', 'true'))
+      press(wear)
       press(await screen.findByTestId('status-bar-action-retry'))
-      const feedbackAction = await screen.findByTestId(`status-bar-action-${action}`)
-      expect(keys).toHaveLength(2)
-      expect(keys[0]).toBeTruthy()
-      expect(keys[1]).toBe(keys[0])
-      expect(store.items).toHaveLength(1)
-      const look = store.items[0]!
-      expect(look.wornOn).toMatch(/^\d{4}-\d{2}-\d{2}$/)
-      expect(look.composition.map(({ category, kind }) => [category, kind])).toEqual([
-        ['top', 'catalog'],
-        ['shoes', 'catalog'],
-      ])
+      await waitFor(() => expect(wear).toHaveAccessibleName('Worn today'))
+      expect(store.logs).toHaveLength(2)
+      const logged = store.logs[0]!
+      expect(store.logs[1]).toEqual(logged)
+      expect(logged.selection).toMatchObject({
+        kind: 'today',
+        composition: [
+          { category: 'top', kind: 'catalog' },
+          { category: 'shoes', kind: 'catalog' },
+        ],
+      })
+      const receipt = store.status(logged).data
       routerMock.push.mockClear()
-      press(feedbackAction)
       if (action === 'view') {
+        press(await screen.findByTestId('wear-log-view'))
         expect(routerMock.push).toHaveBeenCalledExactlyOnceWith({
           pathname: '/saved-look/[savedLookId]',
-          params: { savedLookId: look.id },
+          params: { savedLookId: receipt.savedLookId },
         })
       } else {
-        await waitFor(() => expect(store.items).toHaveLength(0))
+        press(await screen.findByTestId('wear-log-undo'))
+        await waitFor(() => expect(wear).toHaveAccessibleName('Wear this'))
+        expect(store.undos).toEqual([{ ...logged, actionId: receipt.actionId }])
       }
     },
     30_000

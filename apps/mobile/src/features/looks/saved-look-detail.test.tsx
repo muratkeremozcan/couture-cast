@@ -8,13 +8,21 @@
 // keeps the CC-7.2 rule (T3) and hands focus back (CC-7.11 D13). The behaviour moved here from
 // the deleted Closet row's suite (saved-looks-row.test.tsx, CC-7.2 and 7.11-NAT-030..033).
 // Test design: _bmad-output/test-artifacts/test-design-7-12-looks-tab-saved-looks-ideas-plans.md.
+// Learning path Step 88: Wear log.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-88-wear-log
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import { userEvent } from 'vitest/browser'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import type {
-  GarmentItemContract,
-  SavedLookContract,
+import {
+  wearLogInputSchema,
+  wearLogStatusInputSchema,
+  wearLogUndoInputSchema,
+  type GarmentItemContract,
+  type SavedLookContract,
 } from '@couture/api-client/contracts/http'
+import { createWearLogFixture } from '@couture/api-client/testing/wear-log-fixtures'
+import { http, HttpResponse } from 'msw'
+import { server } from '@/src/test-utils/msw/server'
 import { SAMPLE_CATALOG, stylePieceAnchor, stylePieceLooks } from '@couture/utils'
 import type * as ReactNativeModule from 'react-native'
 import type * as SavedLooksModule from '@/src/lib/saved-looks'
@@ -295,6 +303,52 @@ describe('Saved look screen (native, Story CC-7.12 D5)', () => {
     resetMobileTabBarHeightForTests()
     screenFocus.reset()
     vi.clearAllMocks()
+  })
+
+  it('[P1] [7.31-NATIVE] logs a mixed saved look, reopens worn, and undoes that wear', async () => {
+    const store = createWearLogFixture()
+    server.use(
+      http.post('*/api/v1/wardrobe/wear-log/status', async ({ request }) =>
+        HttpResponse.json(
+          store.status(wearLogStatusInputSchema.parse(await request.json()))
+        )
+      ),
+      http.put('*/api/v1/wardrobe/wear-log', async ({ request }) =>
+        HttpResponse.json(store.log(wearLogInputSchema.parse(await request.json())))
+      ),
+      http.post('*/api/v1/wardrobe/wear-log/undo', async ({ request }) =>
+        HttpResponse.json(store.undo(wearLogUndoInputSchema.parse(await request.json())))
+      )
+    )
+    const firstVisit = renderDetail()
+    const wear = await screen.findByTestId('saved-look-wear-action')
+    await waitFor(() => expect(wear).not.toHaveAttribute('aria-disabled', 'true'))
+    await userEvent.click(wear)
+    await waitFor(() => expect(wear).toHaveAccessibleName('Worn today'))
+    expect(store.logs).toHaveLength(1)
+    const logged = store.logs[0]!
+    expect(logged.selection).toEqual({ kind: 'saved-look', savedLookId: 'sl-m1' })
+    const receipt = store.status(logged).data
+    firstVisit.unmount()
+
+    const reopened = renderDetail()
+    const reopenedWear = await screen.findByTestId('saved-look-wear-action')
+    await waitFor(() => expect(reopenedWear).toHaveAccessibleName('Worn today'))
+    await userEvent.click(await screen.findByTestId('wear-log-undo'))
+    await waitFor(() =>
+      expect(screen.getByTestId('saved-look-wear-action')).toHaveAccessibleName(
+        'Wear this'
+      )
+    )
+    expect(store.undos).toEqual([{ ...logged, actionId: receipt.actionId }])
+    expect(lib.deleteSavedLookFromMobile).not.toHaveBeenCalled()
+    reopened.unmount()
+
+    renderDetail()
+    const unlogged = await screen.findByTestId('saved-look-wear-action')
+    await waitFor(() => expect(unlogged).not.toHaveAttribute('aria-disabled', 'true'))
+    expect(unlogged).toHaveAccessibleName('Wear this')
+    expect(screen.queryByTestId('wear-log-undo')).toBeNull()
   })
 
   it('[7.14-PIC-005] displays a dated Today look with an uncached private garment photo', async () => {

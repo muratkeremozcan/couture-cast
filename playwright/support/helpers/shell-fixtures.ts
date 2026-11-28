@@ -1,4 +1,5 @@
 import type { Page, Request, Route } from '@playwright/test'
+import { unloggedWearFixture } from '@couture/api-client/testing/wear-log-fixtures'
 import {
   communityCommentsResponseSchema,
   communityCommentSubmissionsResponseSchema,
@@ -22,6 +23,7 @@ import {
   updateStyleProfileInputSchema,
   userProfileResponseSchema,
   wardrobeOnboardingStateResponseSchema,
+  wearLogStatusInputSchema,
   type CommunityFeedMode,
   type CommunityReactionFeed,
   type CommunityReactionFeedItem,
@@ -113,6 +115,7 @@ export function readKey(url: string, method: string) {
     const commands: Record<string, string> = {
       'community/targets/resolve': 'community-resolve',
       'personalization/look-ideas': 'look-ideas',
+      'wardrobe/wear-log/status': 'wear-log-status',
     }
     // Story CC-7.11 D12: opening a post detail layer records the open.
     return (
@@ -818,7 +821,14 @@ export function createShellRouter(options: {
       if (gate) await gate
       const delay = delayFor(key)
       if (delay > 0) await new Promise((resolveDelay) => setTimeout(resolveDelay, delay))
-      if (key === 'garments' && mode === 'closet-unavailable') await route.abort()
+      if (key === 'wear-log-status') {
+        await route.fulfill({
+          json: unloggedWearFixture(
+            wearLogStatusInputSchema.parse(request.postDataJSON()),
+            '2026-11-20'
+          ),
+        })
+      } else if (key === 'garments' && mode === 'closet-unavailable') await route.abort()
       else await route.fulfill(answerFor(key, request))
     } catch {
       // The page closed or navigated while the stub waited: nothing to answer.
