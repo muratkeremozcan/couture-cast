@@ -23132,6 +23132,8 @@ The member can create a trip on the web and reopen it on a phone.
 - The [browser journey](../../playwright/tests/trips.spec.ts) covers the Plan entry, draft,
   saving and reopening. The [web component](../../apps/web/src/app/components/looks/trips-section.test.tsx)
   and [native screen](../../apps/mobile/src/screens/looks-screen.test.tsx) cover account state.
+- The [native Trips section](../../apps/mobile/src/features/looks/trips-section.test.tsx) covers
+  creating a trip, access changes, draft recovery and saved-look selection.
 - The [shared client tests](../../packages/api-client/testing/trips-client.spec.ts) and
   [Pact interactions](../../pact/http/consumer/interactions/trips.ts) cover transport contracts,
   cancellation and the accepted response shapes.
