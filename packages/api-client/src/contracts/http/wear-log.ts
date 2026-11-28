@@ -9,10 +9,11 @@ import {
 } from './saved-looks'
 import { weatherConditionSchema } from './weather'
 
-const hasNoNullByte = (value: string) => !value.includes('\u0000')
+// eslint-disable-next-line no-control-regex -- The OpenAPI pattern must reject the null byte.
+const nullByteFreePattern = /^[^\u0000]*$/
 const selectionIdSchema = nonEmptyStringSchema
   .max(128)
-  .refine(hasNoNullByte, 'Identifiers must not contain a null byte.')
+  .regex(nullByteFreePattern, 'Identifiers must not contain a null byte.')
 export const wearLogTimeZoneSchema = ianaTimeZoneSchema
   .max(128)
   .regex(/^[A-Za-z]/, 'Time zone must be a valid IANA zone identifier.')
@@ -30,7 +31,7 @@ export const todayWearSelectionSchema = z
           label: z
             .string()
             .max(120)
-            .refine(hasNoNullByte, 'Labels must not contain a null byte.')
+            .regex(nullByteFreePattern, 'Labels must not contain a null byte.')
             .nullable()
             .optional(),
         })
@@ -40,7 +41,10 @@ export const todayWearSelectionSchema = z
   })
   .strict()
   .superRefine(({ composition }, ctx) => validateSavedLookSlotOrder(composition, ctx))
-  .openapi('TodayWearSelection')
+  .openapi('TodayWearSelection', {
+    description:
+      'Today wear selection. Composition slotIndex values must be unique and sequential starting from 0.',
+  })
 
 const savedLookWearSelectionSchema = z
   .object({

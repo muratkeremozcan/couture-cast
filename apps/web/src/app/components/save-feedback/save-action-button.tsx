@@ -21,6 +21,7 @@ import {
   isSaveFeedbackBusy,
   reduceSaveFeedback,
   SAVE_FEEDBACK_TIMINGS,
+  UNDO_NOTICE_HANDLED,
   type InlineSaveActions,
   type SaveFeedbackState,
   type StatusBarAction,
@@ -114,6 +115,7 @@ export function useSaveAction({
   )
 
   const runIdRef = useRef(0)
+  const undoRunIdRef = useRef<number | null>(null)
   const mountedRef = useRef(true)
   const activeTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set())
   const standaloneNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -176,11 +178,16 @@ export function useSaveAction({
   }, [clearStandaloneNoticeTimer])
 
   const readLiveOnline = useCallback(() => isOnlineRef.current && readBrowserOnline(), [])
+  const isActionBusy = useCallback(
+    () => undoRunIdRef.current !== null || isSaveFeedbackBusy(stateRef.current),
+    []
+  )
 
   useEffect(() => {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      undoRunIdRef.current = null
       clearAllSlowTimers()
       clearStandaloneNoticeTimer()
       dismissActiveNotice()
@@ -194,6 +201,7 @@ export function useSaveAction({
     }
     prevResetPairRef.current = { resetKey, ownerKey }
     resetKeyRef.current = resetKey
+    undoRunIdRef.current = null
     clearAllSlowTimers()
     dismissActiveNotice()
     runIdRef.current += 1
@@ -205,6 +213,7 @@ export function useSaveAction({
   // Clear offline button state automatically once connectivity returns.
   useEffect(() => {
     if (statusBar.isOnline && stateRef.current === 'offline') {
+      undoRunIdRef.current = null
       runIdRef.current += 1
       const nextState = initialSaved ? 'saved' : 'idle'
       stateRef.current = nextState
@@ -326,17 +335,29 @@ export function useSaveAction({
     [controlId, presentNotice]
   )
 
+  const completeUndo = useCallback(
+    (undoRunId: number, result: unknown) => {
+      stateRef.current = 'idle'
+      dispatch({ type: 'undo', runId: undoRunId })
+      if (result === UNDO_NOTICE_HANDLED) return
+      presentNotice({
+        id: `undo-${controlId}-${undoRunId}`,
+        announcementId: createAnnouncementToken(`${controlId}:undo`, undoRunId),
+        message: labelsRef.current.undoneMessage,
+        tone: 'neutral',
+        actions: [],
+      })
+    },
+    [controlId, presentNotice]
+  )
+
   const triggerUndo = useCallback(
     async (origin?: {
       ownerKey: string | null | undefined
       resetKey: string | number | undefined
       expectedRunId?: number
     }) => {
-      if (
-        !mountedRef.current ||
-        isSaveFeedbackBusy(stateRef.current) ||
-        !matchesOrigin(origin)
-      ) {
+      if (!mountedRef.current || isActionBusy() || !matchesOrigin(origin)) {
         return false
       }
       if (requiresNetwork && !readLiveOnline()) {
@@ -346,10 +367,12 @@ export function useSaveAction({
       const undoHandler = onUndoRef.current
       if (!undoHandler) return false
       const undoRunId = ++runIdRef.current
+      undoRunIdRef.current = undoRunId
       const startOwner = ownerKeyRef.current
       const startReset = resetKeyRef.current
       const isUndoStillCurrent = () =>
         mountedRef.current &&
+        undoRunIdRef.current === undoRunId &&
         runIdRef.current === undoRunId &&
         ownerKeyRef.current === startOwner &&
         resetKeyRef.current === startReset
@@ -361,15 +384,7 @@ export function useSaveAction({
           showUndoFailed(undoRunId)
           return false
         }
-        stateRef.current = 'idle'
-        dispatch({ type: 'undo', runId: undoRunId })
-        presentNotice({
-          id: `undo-${controlId}-${undoRunId}`,
-          announcementId: createAnnouncementToken(`${controlId}:undo`, undoRunId),
-          message: labelsRef.current.undoneMessage,
-          tone: 'neutral',
-          actions: [],
-        })
+        completeUndo(undoRunId, result)
         return true
       } catch (error) {
         if (!isUndoStillCurrent()) return false
@@ -379,12 +394,14 @@ export function useSaveAction({
         }
         showUndoFailed(undoRunId)
         return false
+      } finally {
+        if (undoRunIdRef.current === undoRunId) undoRunIdRef.current = null
       }
     },
     [
-      controlId,
+      completeUndo,
+      isActionBusy,
       matchesOrigin,
-      presentNotice,
       readLiveOnline,
       requiresNetwork,
       showUndoFailed,
@@ -407,7 +424,7 @@ export function useSaveAction({
       ) {
         return Promise.resolve(false)
       }
-      if (isSaveFeedbackBusy(stateRef.current)) {
+      if (isActionBusy()) {
         return Promise.resolve(false)
       }
 
@@ -601,6 +618,7 @@ export function useSaveAction({
       controlId,
       dismissActiveNotice,
       emitAnnouncement,
+      isActionBusy,
       presentNotice,
       readLiveOnline,
       requiresNetwork,
@@ -613,6 +631,7 @@ export function useSaveAction({
 
   const reset = useCallback(
     (nextState: 'idle' | 'saved' = 'idle') => {
+      undoRunIdRef.current = null
       clearAllSlowTimers()
       runIdRef.current += 1
       stateRef.current = nextState

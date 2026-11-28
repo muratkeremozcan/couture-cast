@@ -9239,7 +9239,8 @@
           "outfitId": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 128
+            "maxLength": 128,
+            "pattern": "^[^\\u0000]*$"
           },
           "weather": {
             "type": "string",
@@ -9295,14 +9296,16 @@
                 "itemId": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 128
+                  "maxLength": 128,
+                  "pattern": "^[^\\u0000]*$"
                 },
                 "label": {
                   "type": [
                     "string",
                     "null"
                   ],
-                  "maxLength": 120
+                  "maxLength": 120,
+                  "pattern": "^[^\\u0000]*$"
                 }
               },
               "required": [
@@ -9324,7 +9327,8 @@
           "title",
           "composition"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "Today wear selection. Composition slotIndex values must be unique and sequential starting from 0."
       },
       "SavedLookWearSelection": {
         "type": "object",
@@ -9338,7 +9342,8 @@
           "savedLookId": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 128
+            "maxLength": 128,
+            "pattern": "^[^\\u0000]*$"
           }
         },
         "required": [
@@ -9424,7 +9429,8 @@
                   "null"
                 ],
                 "minLength": 1,
-                "maxLength": 128
+                "maxLength": 128,
+                "pattern": "^[^\\u0000]*$"
               },
               "actionId": {
                 "type": [

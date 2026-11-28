@@ -11,6 +11,7 @@ import { Image as ExpoImage } from 'expo-image'
 import {
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   useSyncExternalStore,
@@ -164,6 +165,7 @@ function MemberSavedLookDetail({
   const [removing, setRemoving] = useState(false)
   const [failedImageKeys, setFailedImageKeys] = useState<Set<string>>(() => new Set())
   const noticeSeqRef = useRef(0)
+  const noticeKey = useId()
 
   // TEA T3: a Style this piece look reopens in its editor on the anchor garment, so the closet is
   // read for those looks only.
@@ -530,7 +532,20 @@ function MemberSavedLookDetail({
           epoch={epoch}
           locale={i18n.language}
           selection={{ kind: 'saved-look', savedLookId: look.id }}
-          onSnapshotRemoved={leaveRemovedLook}
+          canLog={look.availabilityStatus !== 'missing_garment'}
+          onSnapshotRemoved={() => {
+            const seq = ++noticeSeqRef.current
+            showOwnedNotice(owner, epoch, {
+              id: `mobile-wear-undo-${noticeKey}-${seq}`,
+              announcementId: createAnnouncementToken(
+                `mobile-wear-undo-${noticeKey}`,
+                seq
+              ),
+              message: t('feedback.undone'),
+              tone: 'neutral',
+            })
+            leaveRemovedLook()
+          }}
         />
         {anchor ? (
           <PreviewButton

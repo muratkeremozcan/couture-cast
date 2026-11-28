@@ -8,7 +8,7 @@
 
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { I18nextProvider, useTranslation } from 'react-i18next'
 import type {
   GarmentWithColor,
@@ -196,6 +196,7 @@ function DetailBody({
   statusBarRef.current = statusBar
   const [removing, setRemoving] = useState(false)
   const seqRef = useRef(0)
+  const noticeKey = useId()
   // TEA T3 (CC-7.2 AC1): a Style this piece look reopens in the editor on its anchor garment, so
   // the closet is read for those looks only.
   const styleLook = state.kind === 'ready' && state.look.source === 'style_piece'
@@ -273,13 +274,16 @@ function DetailBody({
   ) => {
     if (!stillOwner()) return
     const seq = ++seqRef.current
-    const id = `looks-saved-look-${kind}-${seq}`
+    const id = `looks-saved-look-${noticeKey}-${kind}-${seq}`
     const bar = statusBarRef.current
     // Codex TEA review #3: the notice leaves the bar once another member holds the session.
     trackOwnedNotice(id, owner, () => bar.dismissNotice(id))
     bar.showNotice({
       id,
-      announcementId: createAnnouncementToken(`looks-saved-look-${kind}`, seq),
+      announcementId: createAnnouncementToken(
+        `looks-saved-look-${noticeKey}-${kind}`,
+        seq
+      ),
       message,
       tone,
       actions,
@@ -424,7 +428,11 @@ function DetailBody({
           owner={owner}
           locale={i18n.language}
           selection={{ kind: 'saved-look', savedLookId: look.id }}
-          onSnapshotRemoved={leaveRemovedLook}
+          canLog={look.availabilityStatus !== 'missing_garment'}
+          onSnapshotRemoved={() => {
+            notice('wear-undo', t('feedback.undone'), 'neutral')
+            leaveRemovedLook()
+          }}
         />
       </div>
       {anchor && (

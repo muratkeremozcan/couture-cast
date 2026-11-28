@@ -21309,7 +21309,7 @@ export type SuggestGarmentTagsResponseDataAnyOfSuggestionsSubtypeValueEnum =
   (typeof SuggestGarmentTagsResponseDataAnyOfSuggestionsSubtypeValueEnum)[keyof typeof SuggestGarmentTagsResponseDataAnyOfSuggestionsSubtypeValueEnum]
 
 /**
- *
+ * Today wear selection. Composition slotIndex values must be unique and sequential starting from 0.
  * @export
  * @interface TodayWearSelection
  */
@@ -21340,10 +21340,10 @@ export interface TodayWearSelection {
   title: string | null
   /**
    *
-   * @type {Array<CreateSavedLookInputCompositionInner>}
+   * @type {Array<TodayWearSelectionCompositionInner>}
    * @memberof TodayWearSelection
    */
-  composition: Array<CreateSavedLookInputCompositionInner>
+  composition: Array<TodayWearSelectionCompositionInner>
 }
 
 /**
@@ -21373,6 +21373,68 @@ export const TodayWearSelectionWeatherEnum = {
 } as const
 export type TodayWearSelectionWeatherEnum =
   (typeof TodayWearSelectionWeatherEnum)[keyof typeof TodayWearSelectionWeatherEnum]
+
+/**
+ *
+ * @export
+ * @interface TodayWearSelectionCompositionInner
+ */
+export interface TodayWearSelectionCompositionInner {
+  /**
+   *
+   * @type {number}
+   * @memberof TodayWearSelectionCompositionInner
+   */
+  slotIndex: number
+  /**
+   *
+   * @type {TodayWearSelectionCompositionInnerCategoryEnum}
+   * @memberof TodayWearSelectionCompositionInner
+   */
+  category: TodayWearSelectionCompositionInnerCategoryEnum
+  /**
+   *
+   * @type {TodayWearSelectionCompositionInnerKindEnum}
+   * @memberof TodayWearSelectionCompositionInner
+   */
+  kind: TodayWearSelectionCompositionInnerKindEnum
+  /**
+   *
+   * @type {string}
+   * @memberof TodayWearSelectionCompositionInner
+   */
+  itemId: string
+  /**
+   *
+   * @type {string}
+   * @memberof TodayWearSelectionCompositionInner
+   */
+  label?: string | null
+}
+
+/**
+ * @export
+ */
+export const TodayWearSelectionCompositionInnerCategoryEnum = {
+  top: 'top',
+  bottom: 'bottom',
+  outerwear: 'outerwear',
+  dress: 'dress',
+  shoes: 'shoes',
+  accessory: 'accessory',
+} as const
+export type TodayWearSelectionCompositionInnerCategoryEnum =
+  (typeof TodayWearSelectionCompositionInnerCategoryEnum)[keyof typeof TodayWearSelectionCompositionInnerCategoryEnum]
+
+/**
+ * @export
+ */
+export const TodayWearSelectionCompositionInnerKindEnum = {
+  garment: 'garment',
+  catalog: 'catalog',
+} as const
+export type TodayWearSelectionCompositionInnerKindEnum =
+  (typeof TodayWearSelectionCompositionInnerKindEnum)[keyof typeof TodayWearSelectionCompositionInnerKindEnum]
 
 /**
  *

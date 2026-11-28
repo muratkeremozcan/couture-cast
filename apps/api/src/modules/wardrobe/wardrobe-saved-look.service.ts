@@ -119,6 +119,20 @@ function hasInvalidStylePieceCompanion(
 const storedCompositionSchema = z.array(savedLookCompositionSlotInputSchema)
 const storedSwapsSchema = z.record(z.string(), z.string())
 
+function verifyTodayGarmentCategories(
+  composition: readonly StoredSlot[],
+  garments: readonly Pick<GarmentProjection, 'id' | 'category'>[]
+): void {
+  const categoryById = new Map(garments.map((item) => [item.id, item.category]))
+  if (
+    composition.some(
+      (slot) => slot.kind === 'garment' && categoryById.get(slot.itemId) !== slot.category
+    )
+  ) {
+    throw new NotFoundException('GARMENT_NOT_FOUND')
+  }
+}
+
 /** Strong entity tag for a saved look: `"saved-look:<id>:<revision>"`. */
 export function formatSavedLookETag(savedLookId: string, revision: number): string {
   return `"saved-look:${savedLookId}:${revision}"`
@@ -589,22 +603,17 @@ export class WardrobeSavedLookService {
   private async verifyOwnedGarmentsAndSnapshot(
     actor: RequestAuthContext,
     input: ParsedCreateSavedLookInput,
-    ids: string[],
-    db: Prisma.TransactionClient = this.prisma
+    ids: string[]
   ): Promise<StoredAnchorSnapshot | null> {
     if (ids.length === 0) return null
 
-    const ownedGarments = await this.getAvailableOwnedGarments(actor.userId, ids, db)
+    const ownedGarments = await this.getAvailableOwnedGarments(
+      actor.userId,
+      ids,
+      this.prisma
+    )
     if (input.source === 'today') {
-      const categoryById = new Map(ownedGarments.map((item) => [item.id, item.category]))
-      if (
-        input.composition.some(
-          (slot) =>
-            slot.kind === 'garment' && categoryById.get(slot.itemId) !== slot.category
-        )
-      ) {
-        throw new NotFoundException('GARMENT_NOT_FOUND')
-      }
+      verifyTodayGarmentCategories(input.composition, ownedGarments)
     }
     if (input.source !== 'style_piece' || !input.anchorGarmentId) {
       return null
@@ -696,13 +705,12 @@ export class WardrobeSavedLookService {
     }
   }
 
-  private validateTodaySnapshot(
-    input: ParsedCreateSavedLookInput,
-    canonicalSlots: StoredSlot[]
-  ) {
+  private validateTodaySnapshot({
+    weather,
+    composition,
+  }: Pick<ParsedCreateSavedLookInput, 'weather' | 'composition'>) {
     if (
-      input.source === 'today' &&
-      canonicalSlots.some(
+      composition.some(
         (slot) =>
           slot.kind === 'catalog' &&
           !SAMPLE_CATALOG.garments.some(
@@ -712,12 +720,20 @@ export class WardrobeSavedLookService {
     ) {
       throw new BadRequestException('Invalid Today catalog slot')
     }
-    if (
-      input.source === 'today' &&
-      !weatherConditionSchema.safeParse(input.weather).success
-    ) {
+    if (!weatherConditionSchema.safeParse(weather).success) {
       throw new BadRequestException('Invalid Today weather condition')
     }
+  }
+
+  async validateTodayWearSelection(
+    userId: string,
+    selection: Pick<ParsedCreateSavedLookInput, 'weather' | 'composition'>,
+    garmentIds: string[],
+    db: Prisma.TransactionClient
+  ): Promise<void> {
+    this.validateTodaySnapshot(selection)
+    const ownedGarments = await this.getAvailableOwnedGarments(userId, garmentIds, db)
+    verifyTodayGarmentCategories(selection.composition, ownedGarments)
   }
 
   async prepareTodayWearSnapshot(
@@ -726,19 +742,12 @@ export class WardrobeSavedLookService {
     garmentIds: string[],
     db: Prisma.TransactionClient
   ): Promise<Prisma.SavedLookUncheckedCreateInput> {
-    const canonicalSlots = canonicalizeComposition(input.composition)
-    this.validateTodaySnapshot(input, canonicalSlots)
-    const authoritativeSnapshot = await this.verifyOwnedGarmentsAndSnapshot(
-      actor,
-      input,
-      garmentIds,
-      db
-    )
+    await this.validateTodayWearSelection(actor.userId, input, garmentIds, db)
     return this.buildSavedLookCreateData({
       userId: actor.userId,
       input,
-      authoritativeSnapshot,
-      canonicalSlots,
+      authoritativeSnapshot: null,
+      canonicalSlots: canonicalizeComposition(input.composition),
       canonicalSwaps: {},
       payloadHash: '',
     })
@@ -766,7 +775,7 @@ export class WardrobeSavedLookService {
       if (replay) return replay
     }
 
-    this.validateTodaySnapshot(input, canonicalSlots)
+    if (input.source === 'today') this.validateTodaySnapshot(input)
     const authoritativeSnapshot = await this.verifyOwnedGarmentsAndSnapshot(
       actor,
       input,

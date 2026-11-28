@@ -3,15 +3,17 @@ title: 'Story CC-7.31: Wear log'
 type: feature
 ticket: '7-31-wear-log'
 created: '2026-11-28'
-status: in-review
+status: built
 baseline_revision: '8d9f85332f82accd2105ac5097e9fa0979181444'
 route: full
 route_source: pinned
 risk: high
 review: thorough
 review_source: pinned
-lenses_ran: []
-review_loop_iteration: 0
+lenses_ran:
+  - independent-full-diff
+  - codex-security
+review_loop_iteration: 1
 context:
   - '_bmad-output/planning-artifacts/epics.md'
   - '_bmad-output/implementation-artifacts/epic-7-context.md'
@@ -67,7 +69,7 @@ The app keeps one daily wear per owned garment and shows the logged state and Un
 - [x] Add the three wear tables and owner-scoped status, log and undo endpoints.
 - [x] Connect Today and saved-look detail on web and native. Keep persistent Undo and Today View.
 - [x] Coordinate migrated API, browser, native and contract acceptance with TEA.
-- [ ] Add Step 88 and its test links. Complete peer review and verify every PR workflow.
+- [x] Add Step 88 and its test links. Complete peer review and fix the findings.
 
 - Given a mixed outfit, when the member logs it from Today and logs another saved look with the
   same garment, then both show Worn today and the shared garment counts once for that date.
@@ -84,9 +86,35 @@ A sample becomes eligible for catalog-only wear recording from its saved detail.
 Forecast refreshes can replace the recommendation ID, so the wear action follows
 the displayed slot identities.
 
+Garment purge removes daily wear and source rows for that garment under the same owner
+and transaction.
+It preserves the saved look, the action receipt, and any recorded wear for other garments.
+
 ## Plan change log
 
 ## Review triage log
+
+The full peer review and Codex Security used
+`8d9f85332f82accd2105ac5097e9fa0979181444..2da06a19f189b93277dcb14cd5502ad3c1d3e9a0`.
+Codex Security scan `2da06a19f189_20261128T165142Z` reviewed 37 canonical and 35
+supplemental paths and reported zero security vulnerabilities.
+The peer review included its retained-wear evidence once as P1-6.
+
+| Finding | Disposition                                                                                       |
+| ------- | ------------------------------------------------------------------------------------------------- |
+| P0-1    | Document null-byte and slot-order constraints in the contract and regenerate the SDK.             |
+| P0-2    | Cover inline save feedback and the Worn today locale entries.                                     |
+| P0-3    | Read wear status for an existing saved look with missing pieces. Disable new wear from that look. |
+| P1-1    | Cover shared client lifecycle, selection identity and failed reads and writes.                    |
+| P1-2    | Resolve stored receipts before checking garment eligibility for a new wear.                       |
+| P1-3    | Keep save feedback through the initial status retry. Reset it on a new known date.                |
+| P1-4    | Ignore duplicate Undo presses while one request is pending.                                       |
+| P1-5    | Announce snapshot Undo from the owner-scoped status bar before navigation.                        |
+| P1-6    | Remove the purged garment's raw wear under transaction and retain the rest of the look.           |
+| P2-1    | Cover reopening, errors, snapshot Undo and readiness before image capture.                        |
+| P2-2    | Check RLS, owner-qualified relations and cascades in the database tests.                          |
+| P2-3    | Restrict Undo cleanup to garment rows contributed by its receipt.                                 |
+| P3-1    | Record Step 88, link the tests and mark the sprint story done.                                    |
 
 ## Design notes
 

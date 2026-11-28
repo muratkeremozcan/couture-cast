@@ -6,7 +6,7 @@ import {
   wearLogSelectionKey,
   type WearLogSelection,
 } from '@couture/api-client/contracts/http'
-import { getTodayOutfitStrings } from '@couture/utils'
+import { getTodayOutfitStrings, UNDO_NOTICE_HANDLED } from '@couture/utils'
 import { SaveActionButton } from '@/components/save-feedback'
 import { createMobileApiClient } from '@/src/lib/api-client'
 import {
@@ -21,6 +21,7 @@ type Props = {
   epoch: number
   locale: string
   selection: WearLogSelection
+  canLog?: boolean
   onView?: (savedLookId: string) => void
   onSnapshotRemoved?: () => void
 }
@@ -43,6 +44,7 @@ function SelectionWearLogControl({
   epoch,
   locale,
   selection,
+  canLog = true,
   onView,
   onSnapshotRemoved,
 }: Props) {
@@ -63,7 +65,7 @@ function SelectionWearLogControl({
       isCurrent,
     })
   )
-  const { status, loading, unavailable, writing } = useSyncExternalStore(
+  const { status, dayRevision, loading, unavailable, writing } = useSyncExternalStore(
     control.subscribe,
     control.getSnapshot,
     control.getServerSnapshot
@@ -114,12 +116,15 @@ function SelectionWearLogControl({
           : undefined,
       }}
       ownerKey={`${owner ?? ''}:${epoch}`}
-      resetKey={status?.data.wornOn}
+      resetKey={dayRevision}
       initialSaved={status?.data.logged}
-      disabled={!owner || loading || unavailable || writing}
+      disabled={
+        !owner || loading || unavailable || writing || (!canLog && !status?.data.logged)
+      }
       idleLabel={copy.wearThis}
       labels={{ saved: copy.wornToday, savedMessage: copy.wornToday }}
       onSave={async () => {
+        if (!canLog) return false
         const result = await control.mutate('log', status)
         if (!result || !result.logged || !isCurrent()) return false
         if (today) notifyMobileSavedLooksChanged(owner)
@@ -129,7 +134,10 @@ function SelectionWearLogControl({
         const result = await control.mutate('undo', status)
         if (!result || result.logged || !isCurrent()) return false
         if (today || result.savedLookId === null) notifyMobileSavedLooksChanged(owner)
-        if (result.savedLookId === null) onSnapshotRemoved?.()
+        if (result.savedLookId === null && onSnapshotRemoved) {
+          onSnapshotRemoved()
+          return UNDO_NOTICE_HANDLED
+        }
         return true
       }}
     />

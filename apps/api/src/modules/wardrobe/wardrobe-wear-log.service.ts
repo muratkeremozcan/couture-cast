@@ -25,6 +25,7 @@ import {
   collectGarmentIdsFromRow,
   WardrobeSavedLookService,
 } from './wardrobe-saved-look.service.js'
+import { lockWearLogOwner } from './wardrobe-wear-log-locks.js'
 
 type TodaySelection = Extract<ParsedWearLogSelection, { kind: 'today' }>
 
@@ -121,7 +122,6 @@ export class WardrobeWearLogService {
     db: Prisma.TransactionClient,
     actor: RequestAuthContext,
     selection: ParsedWearLogSelection,
-    wornOn: string,
     date: Date,
     writing: boolean
   ) {
@@ -130,21 +130,6 @@ export class WardrobeWearLogService {
       const sourceKey = todaySourceKey(selection)
       const garmentIds = todayGarmentIds(selection)
       await this.verifyConsent(db, actor, garmentIds)
-      if (writing) await lockGarments(db, userId, garmentIds)
-      const snapshot = await this.savedLooks.prepareTodayWearSnapshot(
-        actor,
-        {
-          source: 'today',
-          lookId: `today:${wornOn}:${selection.outfitId}`.slice(0, 64),
-          weather: selection.weather,
-          title: selection.title,
-          wornOn,
-          composition: selection.composition,
-          swaps: {},
-        },
-        garmentIds,
-        db
-      )
       const action = await db.wearLogAction.findUnique({
         where: {
           user_id_worn_on_source_key: {
@@ -157,14 +142,7 @@ export class WardrobeWearLogService {
       })
       const savedLookId =
         action?.saved_look.deleted_at === null ? action.saved_look_id : null
-      return {
-        kind: 'today' as const,
-        action,
-        garmentIds,
-        savedLookId,
-        snapshot,
-        sourceKey,
-      }
+      return { action, garmentIds, savedLookId, sourceKey }
     }
 
     const savedLookId = selection.savedLookId
@@ -187,12 +165,7 @@ export class WardrobeWearLogService {
         },
       },
     })
-    if (writing) await lockGarments(db, userId, garmentIds)
-    if (writing || !action) {
-      await this.savedLooks.getAvailableOwnedGarments(userId, garmentIds, db)
-    }
     return {
-      kind: 'saved-look' as const,
       action,
       garmentIds,
       savedLookId,
@@ -209,14 +182,22 @@ export class WardrobeWearLogService {
       await db.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext('wear_log:' || ${userId}))`
       const timeZone = await this.resolveTimeZone(db, userId, input.timeZone)
       const wornOn = todayLocalDate(timeZone)
+      const selection = input.selection
       const result = await this.resolveSelection(
         db,
         actor,
-        input.selection,
-        wornOn,
+        selection,
         new Date(`${wornOn}T00:00:00Z`),
         false
       )
+      if (selection.kind === 'today' && !result.action) {
+        await this.savedLooks.validateTodayWearSelection(
+          userId,
+          selection,
+          result.garmentIds,
+          db
+        )
+      }
       return wearState(wornOn, result.action, result.savedLookId)
     })
   }
@@ -228,10 +209,11 @@ export class WardrobeWearLogService {
   ): Promise<WearLogResponse> {
     return interactiveTransaction(this.prisma, async (db) => {
       const userId = actor.userId
-      await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('wear_log:' || ${userId}))`
       if (actor.role === 'teen') {
+        // Guardian revocation holds this lock before updating the profile and its garments.
         await db.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext('community_member:' || ${userId}))`
       }
+      await lockWearLogOwner(db, userId)
       const timeZone = await this.resolveTimeZone(db, userId, input.timeZone)
       requireCurrentDay(timeZone, input.wornOn)
       const result = await work(db, new Date(`${input.wornOn}T00:00:00Z`))
@@ -240,29 +222,48 @@ export class WardrobeWearLogService {
     })
   }
 
+  private async prepareNewWear(
+    db: Prisma.TransactionClient,
+    actor: RequestAuthContext,
+    { wornOn, selection }: WearLogInput,
+    garmentIds: string[]
+  ): Promise<string> {
+    await lockGarments(db, actor.userId, garmentIds)
+    if (selection.kind === 'saved-look') {
+      await this.savedLooks.getAvailableOwnedGarments(actor.userId, garmentIds, db)
+      return selection.savedLookId
+    }
+    const data = await this.savedLooks.prepareTodayWearSnapshot(
+      actor,
+      {
+        source: 'today',
+        lookId: `today:${wornOn}:${selection.outfitId}`.slice(0, 64),
+        weather: selection.weather,
+        title: selection.title,
+        wornOn,
+        composition: selection.composition,
+        swaps: {},
+      },
+      garmentIds,
+      db
+    )
+    const snapshot = await db.savedLook.create({ data, select: { id: true } })
+    return snapshot.id
+  }
+
   async log(actor: RequestAuthContext, input: WearLogInput): Promise<WearLogResponse> {
     return this.mutate(actor, input, async (db, date) => {
       const scope = { user_id: actor.userId, worn_on: date }
-      const selection = await this.resolveSelection(
+      const { action, garmentIds, savedLookId, sourceKey } = await this.resolveSelection(
         db,
         actor,
         input.selection,
-        input.wornOn,
         date,
         true
       )
-      const { action, garmentIds, savedLookId, sourceKey } = selection
       if (action) return wearState(input.wornOn, action, savedLookId)
 
-      const lookId =
-        selection.kind === 'today'
-          ? (
-              await db.savedLook.create({
-                data: selection.snapshot,
-                select: { id: true },
-              })
-            ).id
-          : selection.savedLookId
+      const lookId = await this.prepareNewWear(db, actor, input, garmentIds)
       const receipt = await db.wearLogAction.create({
         data: { ...scope, source_key: sourceKey, saved_look_id: lookId },
       })
@@ -288,6 +289,7 @@ export class WardrobeWearLogService {
         where: { id: input.actionId, ...scope },
         include: {
           saved_look: { select: { anchor_garment_id: true, composition: true } },
+          sources: { select: { garment_id: true } },
         },
       })
       const matches =
@@ -299,7 +301,12 @@ export class WardrobeWearLogService {
       await this.verifyConsent(db, actor, collectGarmentIdsFromRow(receipt.saved_look))
 
       await db.wearLogAction.delete({ where: { id: receipt.id, ...scope } })
-      await db.wearLog.deleteMany({ where: { ...scope, sources: { none: {} } } })
+      const garmentIds = receipt.sources.map(({ garment_id }) => garment_id)
+      if (garmentIds.length > 0) {
+        await db.wearLog.deleteMany({
+          where: { ...scope, garment_id: { in: garmentIds }, sources: { none: {} } },
+        })
+      }
 
       const lookId = receipt.saved_look_id
       if (!receipt.source_key.startsWith('today:')) {

@@ -31,6 +31,9 @@ export type StatusBarTone = 'neutral' | 'success' | 'error' | 'offline'
 
 export type StatusBarActionKind = 'view' | 'undo' | 'retry'
 
+/** An Undo callback already published its confirmation outside the control's lifetime. */
+export const UNDO_NOTICE_HANDLED = Symbol('undo-notice-handled')
+
 export const SAVE_FEEDBACK_TIMINGS = {
   /** Maximum latency before entering visible saving state after tap. */
   savingResponseMs: 100,

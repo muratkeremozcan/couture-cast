@@ -12,6 +12,7 @@ type Wear = WearLogResponse['data']
 type Status = { data: Wear; timeZone: string }
 type Snapshot = {
   status: Status | null
+  dayRevision: number
   loading: boolean
   unavailable: boolean
   writing: boolean
@@ -49,6 +50,7 @@ export function createTodayWearSelection(
 
 const INITIAL_SNAPSHOT: Snapshot = {
   status: null,
+  dayRevision: 0,
   loading: true,
   unavailable: false,
   writing: false,
@@ -92,6 +94,7 @@ export function createWearLogControl({
   isCurrent: () => boolean
 }) {
   let snapshot = INITIAL_SNAPSHOT
+  let previousDay: string | undefined
   let lifecycle: AbortController | undefined
   let read: { controller: AbortController; promise: Promise<void> } | undefined
   const listeners = new Set<() => void>()
@@ -99,6 +102,17 @@ export function createWearLogControl({
   const publish = (next: Partial<Snapshot>) => {
     snapshot = { ...snapshot, ...next }
     listeners.forEach((listener) => listener())
+  }
+  const publishStatus = (status: Status) => {
+    const day = status.data.wornOn
+    const dayChanged = previousDay !== undefined && previousDay !== day
+    previousDay = day
+    publish({
+      status,
+      dayRevision: snapshot.dayRevision + Number(dayChanged),
+      loading: false,
+      unavailable: false,
+    })
   }
   const isLive = (session: AbortController) =>
     session === lifecycle && !session.signal.aborted && isCurrent()
@@ -152,8 +166,7 @@ export function createWearLogControl({
       controller.signal,
     ])
       .then((data) => {
-        if (canPublish())
-          publish({ status: { data, timeZone }, loading: false, unavailable: false })
+        if (canPublish()) publishStatus({ data, timeZone })
       })
       .catch((error: unknown) => {
         if (!canPublish()) return
@@ -192,7 +205,7 @@ export function createWearLogControl({
     try {
       const data = await request(operation, expected.timeZone, [session.signal])
       if (!isLive(session)) return false
-      publish({ status: { data, timeZone: expected.timeZone } })
+      publishStatus({ data, timeZone: expected.timeZone })
       return data
     } catch (error) {
       needsStatus = hasStatus(error, [...UNAVAILABLE_STATUSES, 409])
