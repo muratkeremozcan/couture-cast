@@ -19400,6 +19400,34 @@ export interface SavedLookResponseDataSwaps {
    */
   accessory?: string
 }
+/**
+ *
+ * @export
+ * @interface SavedLookWearSelection
+ */
+export interface SavedLookWearSelection {
+  /**
+   *
+   * @type {SavedLookWearSelectionKindEnum}
+   * @memberof SavedLookWearSelection
+   */
+  kind: SavedLookWearSelectionKindEnum
+  /**
+   *
+   * @type {string}
+   * @memberof SavedLookWearSelection
+   */
+  savedLookId: string
+}
+
+/**
+ * @export
+ */
+export const SavedLookWearSelectionKindEnum = {
+  saved_look: 'saved-look',
+} as const
+export type SavedLookWearSelectionKindEnum =
+  (typeof SavedLookWearSelectionKindEnum)[keyof typeof SavedLookWearSelectionKindEnum]
 
 /**
  *
@@ -21283,6 +21311,72 @@ export type SuggestGarmentTagsResponseDataAnyOfSuggestionsSubtypeValueEnum =
 /**
  *
  * @export
+ * @interface TodayWearSelection
+ */
+export interface TodayWearSelection {
+  /**
+   *
+   * @type {TodayWearSelectionKindEnum}
+   * @memberof TodayWearSelection
+   */
+  kind: TodayWearSelectionKindEnum
+  /**
+   *
+   * @type {string}
+   * @memberof TodayWearSelection
+   */
+  outfitId: string
+  /**
+   *
+   * @type {TodayWearSelectionWeatherEnum}
+   * @memberof TodayWearSelection
+   */
+  weather: TodayWearSelectionWeatherEnum
+  /**
+   * Trimmed and NFC-normalized title bounded to 80 extended grapheme clusters; blank strings normalize to null.
+   * @type {string}
+   * @memberof TodayWearSelection
+   */
+  title: string | null
+  /**
+   *
+   * @type {Array<CreateSavedLookInputCompositionInner>}
+   * @memberof TodayWearSelection
+   */
+  composition: Array<CreateSavedLookInputCompositionInner>
+}
+
+/**
+ * @export
+ */
+export const TodayWearSelectionKindEnum = {
+  today: 'today',
+} as const
+export type TodayWearSelectionKindEnum =
+  (typeof TodayWearSelectionKindEnum)[keyof typeof TodayWearSelectionKindEnum]
+
+/**
+ * @export
+ */
+export const TodayWearSelectionWeatherEnum = {
+  clear: 'clear',
+  partly_cloudy: 'partly_cloudy',
+  cloudy: 'cloudy',
+  fog: 'fog',
+  drizzle: 'drizzle',
+  rain: 'rain',
+  sleet: 'sleet',
+  snow: 'snow',
+  thunderstorm: 'thunderstorm',
+  wind: 'wind',
+  unknown: 'unknown',
+} as const
+export type TodayWearSelectionWeatherEnum =
+  (typeof TodayWearSelectionWeatherEnum)[keyof typeof TodayWearSelectionWeatherEnum]
+
+/**
+ *
+ * @export
  * @interface TooManyRequestsHttpError
  */
 export interface TooManyRequestsHttpError {
@@ -22859,6 +22953,133 @@ export const WardrobeOnboardingStateResponseDataOneOf2CurrentStepEnum = {
 export type WardrobeOnboardingStateResponseDataOneOf2CurrentStepEnum =
   (typeof WardrobeOnboardingStateResponseDataOneOf2CurrentStepEnum)[keyof typeof WardrobeOnboardingStateResponseDataOneOf2CurrentStepEnum]
 
+/**
+ *
+ * @export
+ * @interface WearLogInput
+ */
+export interface WearLogInput {
+  /**
+   *
+   * @type {WearLogSelection}
+   * @memberof WearLogInput
+   */
+  selection: WearLogSelection
+  /**
+   * IANA time zone identifier, for example Europe/Istanbul. Validated against the host tz database; an unknown zone is rejected.
+   * @type {string}
+   * @memberof WearLogInput
+   */
+  timeZone: string
+  /**
+   * The member-local date from the wear status read.
+   * @type {string}
+   * @memberof WearLogInput
+   */
+  wornOn: string
+}
+/**
+ *
+ * @export
+ * @interface WearLogResponse
+ */
+export interface WearLogResponse {
+  /**
+   *
+   * @type {WearLogResponseData}
+   * @memberof WearLogResponse
+   */
+  data: WearLogResponseData
+}
+/**
+ *
+ * @export
+ * @interface WearLogResponseData
+ */
+export interface WearLogResponseData {
+  /**
+   * The member-local date from the wear status read.
+   * @type {string}
+   * @memberof WearLogResponseData
+   */
+  wornOn: string
+  /**
+   *
+   * @type {boolean}
+   * @memberof WearLogResponseData
+   */
+  logged: boolean
+  /**
+   *
+   * @type {string}
+   * @memberof WearLogResponseData
+   */
+  savedLookId: string | null
+  /**
+   *
+   * @type {string}
+   * @memberof WearLogResponseData
+   */
+  actionId: string | null
+}
+/**
+ * @type WearLogSelection
+ *
+ * @export
+ */
+export type WearLogSelection =
+  | ({ kind: 'saved-look' } & SavedLookWearSelection)
+  | ({ kind: 'today' } & TodayWearSelection)
+/**
+ *
+ * @export
+ * @interface WearLogStatusInput
+ */
+export interface WearLogStatusInput {
+  /**
+   *
+   * @type {WearLogSelection}
+   * @memberof WearLogStatusInput
+   */
+  selection: WearLogSelection
+  /**
+   * IANA time zone identifier, for example Europe/Istanbul. Validated against the host tz database; an unknown zone is rejected.
+   * @type {string}
+   * @memberof WearLogStatusInput
+   */
+  timeZone: string
+}
+/**
+ *
+ * @export
+ * @interface WearLogUndoInput
+ */
+export interface WearLogUndoInput {
+  /**
+   *
+   * @type {WearLogSelection}
+   * @memberof WearLogUndoInput
+   */
+  selection: WearLogSelection
+  /**
+   * IANA time zone identifier, for example Europe/Istanbul. Validated against the host tz database; an unknown zone is rejected.
+   * @type {string}
+   * @memberof WearLogUndoInput
+   */
+  timeZone: string
+  /**
+   * The member-local date from the wear status read.
+   * @type {string}
+   * @memberof WearLogUndoInput
+   */
+  wornOn: string
+  /**
+   *
+   * @type {string}
+   * @memberof WearLogUndoInput
+   */
+  actionId: string
+}
 /**
  *
  * @export

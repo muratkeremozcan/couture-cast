@@ -47,6 +47,7 @@ import { AppTopBar } from '../app-top-bar'
 import { SampleGarmentArt } from '../guest-preview/sample-garment-art'
 import { useStatusBar } from '../save-feedback'
 import { StickyBottomNav } from '../sticky-bottom-nav'
+import { WearLogControl } from '../wear-log-control'
 import { savedLooksHref } from './looks-address'
 import { StylePiecePanel } from '../../wardrobe/style-piece-panel'
 import { useSavedLookName } from './looks-tile'
@@ -253,6 +254,11 @@ function DetailBody({
   }
 
   const look = state.look
+  const leaveRemovedLook = () => {
+    // A tile opened from Saved can return to its original filter in the browser history.
+    if (from !== null && hasAppHistoryBelow()) router.back()
+    else router.replace(savedLooksHref(from ?? 'all'))
+  }
   const online = () =>
     statusBarRef.current.isOnline &&
     (typeof navigator === 'undefined' || navigator.onLine !== false)
@@ -372,11 +378,7 @@ function DetailBody({
             },
           ]
     )
-    // P10: Remove returns to Saved with the filter the look was opened from. Opened from a Saved
-    // tile, the entry below is that Saved page, so back returns to it without a second entry;
-    // any other entry replaces this one with Saved.
-    if (from !== null && hasAppHistoryBelow()) router.back()
-    else router.replace(savedLooksHref(from ?? 'all'))
+    leaveRemovedLook()
   }
 
   const anchor = reopenAnchorFor(look, garments)
@@ -417,6 +419,14 @@ function DetailBody({
             ))}
         </ol>
       </section>
+      <div className="flex flex-wrap items-center gap-2">
+        <WearLogControl
+          owner={owner}
+          locale={i18n.language}
+          selection={{ kind: 'saved-look', savedLookId: look.id }}
+          onSnapshotRemoved={leaveRemovedLook}
+        />
+      </div>
       {anchor && (
         <button
           type="button"

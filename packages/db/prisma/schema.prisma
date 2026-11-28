@@ -331,6 +331,8 @@ model User {
   capsule_garments                    OutfitCapsuleGarment[]
   capsule_telemetry_claims            CapsuleTelemetryClaim[]
   saved_looks                         SavedLook[]
+  wear_logs                           WearLog[]
+  wear_log_actions                    WearLogAction[]
   wardrobe_onboarding_state           WardrobeOnboardingState?
   silhouette_profile                  SilhouetteProfile?
   commerce_preference                 CommercePreference?
@@ -673,6 +675,7 @@ model GarmentItem {
   palette                         PaletteInsights?       @relation("GarmentPalette")
   moderation_events               ModerationEvent[]
   capsule_joins                   OutfitCapsuleGarment[]
+  wear_logs                       WearLog[]
 
   @@unique([id, user_id])
   @@unique([user_id, upload_idempotency_key])
@@ -2440,6 +2443,7 @@ model SavedLook {
   deleted_at               DateTime?
   created_at               DateTime        @default(now())
   updated_at               DateTime        @updatedAt
+  wear_log_actions         WearLogAction[]
 
   @@unique([id, user_id])
   @@unique([user_id, idempotency_key])
@@ -2447,6 +2451,48 @@ model SavedLook {
   @@index([user_id, created_at(sort: Desc), id(sort: Asc)])
   @@index([user_id, source, anchor_garment_id])
   @@map("SavedLook")
+}
+
+/// API-only daily wear for an owned garment. Sources record the selections that contributed.
+model WearLog {
+  user_id    String
+  garment_id String
+  worn_on    DateTime        @db.Date
+  user       User            @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  garment    GarmentItem     @relation(fields: [garment_id, user_id], references: [id, user_id], onDelete: Cascade)
+  sources    WearLogSource[]
+
+  @@id([user_id, garment_id, worn_on])
+  @@index([garment_id, user_id])
+  @@index([user_id, worn_on])
+}
+
+/// API-only action receipt. A replacement action gets a new receipt after Undo.
+model WearLogAction {
+  user_id       String
+  worn_on       DateTime        @db.Date
+  source_key    String
+  id            String          @unique @default(uuid())
+  saved_look_id String
+  user          User            @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  saved_look    SavedLook       @relation(fields: [saved_look_id, user_id], references: [id, user_id], onDelete: Cascade)
+  sources       WearLogSource[]
+
+  @@id([user_id, worn_on, source_key])
+  @@unique([user_id, saved_look_id, worn_on])
+}
+
+/// API-only relation linking an owner’s selected look to each garment it contributes.
+model WearLogSource {
+  user_id    String
+  garment_id String
+  worn_on    DateTime      @db.Date
+  source_key String
+  wear       WearLog       @relation(fields: [user_id, garment_id, worn_on], references: [user_id, garment_id, worn_on], onDelete: Cascade)
+  action     WearLogAction @relation(fields: [user_id, worn_on, source_key], references: [user_id, worn_on, source_key], onDelete: Cascade)
+
+  @@id([user_id, garment_id, worn_on, source_key])
+  @@index([user_id, worn_on, source_key])
 }
 
 /// CC-7.20: private, bounded sample style answers. One row per owner.

@@ -16,6 +16,7 @@ import { WardrobeGarmentRemovalController } from './wardrobe-garment-removal.con
 import { WardrobeOnboardingController } from './wardrobe-onboarding.controller'
 import { WardrobeSavedLookController } from './wardrobe-saved-look.controller'
 import { WardrobeSilhouetteController } from './wardrobe-silhouette.controller'
+import { WardrobeWearLogController } from './wardrobe-wear-log.controller'
 import { WardrobeUploadGuard } from './wardrobe.guard'
 import { WardrobeService } from './wardrobe.service'
 import { WardrobeAccessService } from './wardrobe-access.service'
@@ -26,6 +27,7 @@ import { WardrobeCapsuleService } from './wardrobe-capsule.service'
 import { WardrobeOnboardingService } from './wardrobe-onboarding.service'
 import { WardrobeSavedLookService } from './wardrobe-saved-look.service'
 import { WardrobeSilhouetteService } from './wardrobe-silhouette.service'
+import { WardrobeWearLogService } from './wardrobe-wear-log.service'
 import { SupabaseWardrobeStorageAdapter } from './wardrobe-storage.adapter'
 import { WardrobeProcessingQueue } from './wardrobe-processing.queue'
 import { SilhouettePhotoProcessingQueue } from './silhouette-photo-processing.queue'
@@ -50,6 +52,7 @@ import { FlatLayService } from './flat-lay.service'
     WardrobeOnboardingController,
     WardrobeSavedLookController,
     WardrobeSilhouetteController,
+    WardrobeWearLogController,
   ],
   providers: [
     FlatLayDetector,
@@ -61,6 +64,7 @@ import { FlatLayService } from './flat-lay.service'
     WardrobeOnboardingService,
     WardrobeSavedLookService,
     WardrobeSilhouetteService,
+    WardrobeWearLogService,
     CapsuleTelemetryOutbox,
     RequestAuthGuard,
     WardrobeUploadGuard,
@@ -108,6 +112,10 @@ export class WardrobeModule implements NestModule {
       },
       {
         path: '/api/v1/wardrobe/saved-looks{/*path}',
+        method: RequestMethod.ALL,
+      },
+      {
+        path: '/api/v1/wardrobe/wear-log{/*path}',
         method: RequestMethod.ALL,
       }
     )

@@ -3,6 +3,7 @@ import type { GuestPreviewLocale } from './strings'
 
 type TodayStrings = {
   wearThis: string
+  wornToday: string
   weatherReason: string
   source: string
   lookName: Record<'rain' | 'wind' | 'cool' | 'warm' | 'mild', string>
@@ -10,6 +11,7 @@ type TodayStrings = {
 
 const english: TodayStrings = {
   wearThis: 'Wear this',
+  wornToday: 'Worn today',
   weatherReason: 'Picked for {temperature} weather.',
   source: 'From Today',
   lookName: {
@@ -23,6 +25,7 @@ const english: TodayStrings = {
 
 const french: TodayStrings = {
   wearThis: 'Porter cette tenue',
+  wornToday: 'Portée aujourd’hui',
   weatherReason: 'Choisie pour une météo à {temperature}.',
   source: 'Depuis Aujourd’hui',
   lookName: {
@@ -39,6 +42,7 @@ const strings: Record<GuestPreviewLocale, TodayStrings> = {
   'en-CA': english,
   'de-DE': {
     wearThis: 'Dieses Outfit tragen',
+    wornToday: 'Heute getragen',
     weatherReason: 'Passend für {temperature}.',
     source: 'Aus Heute',
     lookName: {
@@ -51,6 +55,7 @@ const strings: Record<GuestPreviewLocale, TodayStrings> = {
   },
   'es-419': {
     wearThis: 'Usar este conjunto',
+    wornToday: 'Lo usé hoy',
     weatherReason: 'Elegido para un clima de {temperature}.',
     source: 'De Hoy',
     lookName: {
@@ -65,6 +70,7 @@ const strings: Record<GuestPreviewLocale, TodayStrings> = {
   'fr-FR': french,
   'it-IT': {
     wearThis: 'Indossa questo look',
+    wornToday: 'Indossato oggi',
     weatherReason: 'Scelto per una temperatura di {temperature}.',
     source: 'Da Oggi',
     lookName: {
@@ -77,6 +83,7 @@ const strings: Record<GuestPreviewLocale, TodayStrings> = {
   },
   'pt-BR': {
     wearThis: 'Usar este look',
+    wornToday: 'Usei hoje',
     weatherReason: 'Escolhido para um clima de {temperature}.',
     source: 'De Hoje',
     lookName: {
@@ -89,6 +96,7 @@ const strings: Record<GuestPreviewLocale, TodayStrings> = {
   },
   'pt-PT': {
     wearThis: 'Vestir este conjunto',
+    wornToday: 'Vesti hoje',
     weatherReason: 'Escolhido para uma temperatura de {temperature}.',
     source: 'De Hoje',
     lookName: {
@@ -101,6 +109,7 @@ const strings: Record<GuestPreviewLocale, TodayStrings> = {
   },
   'tr-TR': {
     wearThis: 'Bunu giy',
+    wornToday: 'Bugün giyildi',
     weatherReason: '{temperature} hava için seçildi.',
     source: 'Bugün’den',
     lookName: {

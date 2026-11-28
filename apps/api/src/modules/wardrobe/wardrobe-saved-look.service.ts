@@ -236,7 +236,7 @@ function isUniqueConstraintError(error: unknown): boolean {
 }
 
 /** Every member garment a saved look holds: its anchor plus its composition's garment slots. */
-function collectGarmentIdsFromRow(
+export function collectGarmentIdsFromRow(
   row: Pick<SavedLook, 'anchor_garment_id' | 'composition'>
 ): string[] {
   const ids = new Set<string>()
@@ -589,27 +589,12 @@ export class WardrobeSavedLookService {
   private async verifyOwnedGarmentsAndSnapshot(
     actor: RequestAuthContext,
     input: ParsedCreateSavedLookInput,
-    ids: string[]
+    ids: string[],
+    db: Prisma.TransactionClient = this.prisma
   ): Promise<StoredAnchorSnapshot | null> {
     if (ids.length === 0) return null
 
-    const ownedGarments = await this.prisma.garmentItem.findMany({
-      where: {
-        user_id: actor.userId,
-        id: { in: ids },
-        upload_status: 'ready',
-        retention_status: 'active',
-        deletion_requested_at: null,
-      },
-      select: {
-        id: true,
-        category: true,
-        comfort_range: true,
-      },
-    })
-    if (ownedGarments.length !== ids.length) {
-      throw new NotFoundException('GARMENT_NOT_FOUND')
-    }
+    const ownedGarments = await this.getAvailableOwnedGarments(actor.userId, ids, db)
     if (input.source === 'today') {
       const categoryById = new Map(ownedGarments.map((item) => [item.id, item.category]))
       if (
@@ -644,6 +629,28 @@ export class WardrobeSavedLookService {
       category: anchorRow.category,
       comfortRange: anchorRow.comfort_range,
     })
+  }
+
+  async getAvailableOwnedGarments(
+    userId: string,
+    ids: string[],
+    db: Prisma.TransactionClient
+  ) {
+    if (ids.length === 0) return []
+    const garments = await db.garmentItem.findMany({
+      where: {
+        user_id: userId,
+        id: { in: ids },
+        upload_status: 'ready',
+        retention_status: 'active',
+        deletion_requested_at: null,
+      },
+      select: { id: true, category: true, comfort_range: true },
+    })
+    if (garments.length !== ids.length) {
+      throw new NotFoundException('GARMENT_NOT_FOUND')
+    }
+    return garments
   }
 
   private buildSavedLookCreateData(params: {
@@ -689,6 +696,54 @@ export class WardrobeSavedLookService {
     }
   }
 
+  private validateTodaySnapshot(
+    input: ParsedCreateSavedLookInput,
+    canonicalSlots: StoredSlot[]
+  ) {
+    if (
+      input.source === 'today' &&
+      canonicalSlots.some(
+        (slot) =>
+          slot.kind === 'catalog' &&
+          !SAMPLE_CATALOG.garments.some(
+            (piece) => piece.id === slot.itemId && piece.category === slot.category
+          )
+      )
+    ) {
+      throw new BadRequestException('Invalid Today catalog slot')
+    }
+    if (
+      input.source === 'today' &&
+      !weatherConditionSchema.safeParse(input.weather).success
+    ) {
+      throw new BadRequestException('Invalid Today weather condition')
+    }
+  }
+
+  async prepareTodayWearSnapshot(
+    actor: RequestAuthContext,
+    input: ParsedCreateSavedLookInput,
+    garmentIds: string[],
+    db: Prisma.TransactionClient
+  ): Promise<Prisma.SavedLookUncheckedCreateInput> {
+    const canonicalSlots = canonicalizeComposition(input.composition)
+    this.validateTodaySnapshot(input, canonicalSlots)
+    const authoritativeSnapshot = await this.verifyOwnedGarmentsAndSnapshot(
+      actor,
+      input,
+      garmentIds,
+      db
+    )
+    return this.buildSavedLookCreateData({
+      userId: actor.userId,
+      input,
+      authoritativeSnapshot,
+      canonicalSlots,
+      canonicalSwaps: {},
+      payloadHash: '',
+    })
+  }
+
   async createSavedLook(
     actor: RequestAuthContext,
     input: ParsedCreateSavedLookInput,
@@ -711,25 +766,7 @@ export class WardrobeSavedLookService {
       if (replay) return replay
     }
 
-    if (
-      input.source === 'today' &&
-      canonicalSlots.some(
-        (slot) =>
-          slot.kind === 'catalog' &&
-          !SAMPLE_CATALOG.garments.some(
-            (piece) => piece.id === slot.itemId && piece.category === slot.category
-          )
-      )
-    ) {
-      throw new BadRequestException('Invalid Today catalog slot')
-    }
-    if (
-      input.source === 'today' &&
-      !weatherConditionSchema.safeParse(input.weather).success
-    ) {
-      throw new BadRequestException('Invalid Today weather condition')
-    }
-
+    this.validateTodaySnapshot(input, canonicalSlots)
     const authoritativeSnapshot = await this.verifyOwnedGarmentsAndSnapshot(
       actor,
       input,

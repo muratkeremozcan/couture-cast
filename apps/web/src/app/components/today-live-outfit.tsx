@@ -3,20 +3,18 @@
 import { useRouter } from 'next/navigation'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { createTodayWearSelection } from '@couture/api-client'
 import type {
   GarmentWithTags,
   RitualResponse,
-  SavedLookContract,
   ScenarioName,
 } from '@couture/api-client/contracts/http'
 import {
   applyTodaySlotEdits,
-  buildTodaySaveAttempt,
   buildTodaySlots,
   formatPreviewString,
   getGuestPreviewStrings,
   getTodayOutfitStrings,
-  todayLocalDate,
   todayLookNameKey,
   todayRitualAnchorDate,
   todayScenarioWeather,
@@ -26,21 +24,12 @@ import {
 } from '@couture/utils'
 import { getI18n } from '../../i18n'
 import { formatPlannerTemperature } from '../../lib/planner'
-import {
-  createSavedLookFromWeb,
-  deleteSavedLookFromWeb,
-  formatSavedLookIfMatch,
-  notifySavedLooksChanged,
-  SavedLookRequestError,
-} from '../../lib/saved-looks'
-import { currentWebSessionBearer, isLiveScope } from '../../lib/use-web-session'
+import { isLiveScope } from '../../lib/use-web-session'
 import { savedLookHref } from './looks/looks-address'
 import { RitualShareCardLauncher } from './ritual-share-card-launcher'
-import { SaveActionButton } from './save-feedback'
 import { TodayOutfitCommerce } from './today-outfit-commerce'
 import { TodayOutfitPicture } from './today-outfit-picture'
-
-type SaveReceipt = Pick<SavedLookContract, 'id' | 'revision'>
+import { WearLogControl } from './wear-log-control'
 
 export function TodayLiveOutfit({
   ritual,
@@ -64,8 +53,6 @@ export function TodayLiveOutfit({
   const [selectedScenario, setScenario] = useState<ScenarioName>()
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [edits, setEdits] = useState<Record<string, TodaySlotEdits>>({})
-  const started = useRef(new Map<string, ReturnType<typeof buildTodaySaveAttempt>>())
-  const saved = useRef(new Map<string, SaveReceipt>())
   const shownOffers = useRef(new Set<string>())
   const visit = useRef<AbortController | null>(null)
   const detailsId = useId()
@@ -98,8 +85,6 @@ export function TodayLiveOutfit({
   const baseSlots = buildTodaySlots(outfit, weather, closet)
   const slots = applyTodaySlotEdits(baseSlots, edits[recommendationKey], closet, weather)
   const signature = todaySlotSignature(slots)
-  const wornOn = todayLocalDate(ritual.weather.timezone)
-  const key = `${recommendationKey}:${wornOn}:${signature}`
   const copy = getTodayOutfitStrings(i18n.language)
   const title = copy.lookName[todayLookNameKey(weather)]
   const canUseRecommendation =
@@ -136,65 +121,11 @@ export function TodayLiveOutfit({
         }}
       />
       <div className="flex flex-wrap items-center gap-2">
-        <SaveActionButton
-          data-testid="today-primary-action"
-          data-primary-action="true"
-          data-gold="primary"
-          primary
-          requiresNetwork
-          ownerKey={scope}
-          resetKey={key}
-          idleLabel={copy.wearThis}
-          onSave={async () => {
-            const token = currentWebSessionBearer()
-            const signal = visit.current?.signal
-            if (!live() || !token) return false
-            const attempt =
-              started.current.get(key) ??
-              buildTodaySaveAttempt(outfit.id, weather.condition, slots, wornOn, title)
-            started.current.set(key, attempt)
-            try {
-              const record = await createSavedLookFromWeb(attempt.payload, {
-                accessToken: token,
-                idempotencyKey: attempt.idempotencyKey,
-                signal,
-              })
-              if (signal?.aborted || !live()) return false
-              started.current.delete(key)
-              saved.current.set(key, { id: record.id, revision: record.revision })
-              notifySavedLooksChanged(owner)
-              return true
-            } catch (error) {
-              if (error instanceof SavedLookRequestError && error.status === 409) {
-                started.current.delete(key)
-              }
-              throw error
-            }
-          }}
-          onUndo={async () => {
-            const receipt = saved.current.get(key)
-            const token = currentWebSessionBearer()
-            const signal = visit.current?.signal
-            if (!live() || !receipt || !token) return false
-            try {
-              await deleteSavedLookFromWeb(
-                receipt.id,
-                formatSavedLookIfMatch(receipt.id, receipt.revision),
-                { accessToken: token, signal }
-              )
-            } catch (error) {
-              if (!(error instanceof SavedLookRequestError && error.status === 404))
-                throw error
-            }
-            if (signal?.aborted || !live()) return false
-            saved.current.delete(key)
-            notifySavedLooksChanged(owner)
-            return true
-          }}
-          onView={() => {
-            const receipt = saved.current.get(key)
-            if (live() && receipt) router.push(savedLookHref(receipt.id))
-          }}
+        <WearLogControl
+          owner={owner}
+          locale={i18n.language}
+          selection={createTodayWearSelection(outfit.id, weather.condition, title, slots)}
+          onView={(id) => router.push(savedLookHref(id))}
         />
         <button
           type="button"

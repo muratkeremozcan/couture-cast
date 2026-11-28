@@ -143,16 +143,22 @@ export class GuardianConsentStateService {
   }
 
   /** Checks current account state for surfaces that require an active teen account. */
-  async canTeenAccessActiveSurface(userId: string): Promise<boolean> {
-    const profile = await this.prisma.user.findUnique({
+  async canTeenAccessActiveSurface(
+    userId: string,
+    db: Pick<Prisma.TransactionClient, 'user'> = this.prisma
+  ): Promise<boolean> {
+    const profile = await db.user.findUnique({
       where: { id: userId },
       select: { profile: { select: { preferences: true } } },
     })
     return isActiveAccount(profile?.profile?.preferences)
   }
 
-  canTeenViewPrivateGarmentPhotos(userId: string): Promise<boolean> {
-    return this.canTeenAccessActiveSurface(userId)
+  canTeenViewPrivateGarmentPhotos(
+    userId: string,
+    db?: Pick<Prisma.TransactionClient, 'user'>
+  ): Promise<boolean> {
+    return this.canTeenAccessActiveSurface(userId, db)
   }
 
   markTeenAccessGranted(userId: string) {

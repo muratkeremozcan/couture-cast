@@ -14,11 +14,13 @@ import {
   createAnnouncementToken,
   createSaveFeedbackSnapshot,
   createStatusBarNotice,
+  getSaveFeedbackPresentation,
   getSaveFeedbackUrgency,
   isOfflineError,
   isSaveFeedbackBusy,
   reduceSaveFeedback,
   SAVE_FEEDBACK_TIMINGS,
+  type InlineSaveActions,
   type SaveFeedbackState,
   type StatusBarAction,
   type StatusBarNotice,
@@ -748,6 +750,7 @@ export interface SaveActionButtonProps extends UseSaveActionOptions {
   accessibilityLabel?: string
   barPlacement?: 'floating' | 'inline'
   primary?: boolean
+  persistentActions?: InlineSaveActions
 }
 
 export function SaveActionButton({
@@ -768,6 +771,7 @@ export function SaveActionButton({
   accessibilityLabel,
   barPlacement = 'floating',
   primary = false,
+  persistentActions,
 }: SaveActionButtonProps) {
   const palette = useHeroPalette()
   const colors = useSchemeColors()
@@ -786,9 +790,13 @@ export function SaveActionButton({
     onAnnounce,
   })
 
-  const busy = isSaveFeedbackBusy(controller.state)
+  const { state, busy, confirmed, blocked } = getSaveFeedbackPresentation(
+    controller.state,
+    disabled,
+    persistentActions
+  )
   const label = (() => {
-    switch (controller.state) {
+    switch (state) {
       case 'saving':
         return controller.labels.saving
       case 'still-saving':
@@ -804,7 +812,7 @@ export function SaveActionButton({
   })()
 
   const visual = (() => {
-    switch (controller.state) {
+    switch (state) {
       case 'saved':
         return {
           backgroundColor: colors.card,
@@ -841,16 +849,16 @@ export function SaveActionButton({
   })()
 
   return (
-    <View>
+    <View style={persistentActions ? styles.actions : undefined}>
       <Pressable
         testID={testID}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel ?? label}
-        aria-disabled={disabled || busy}
+        aria-disabled={blocked}
         aria-busy={busy}
         // Pressable's disabled prop replaces the computed accessibility state, so it carries busy
         // too: a pending save announces as disabled and takes no taps. Opacity stays on disabled.
-        disabled={disabled || busy}
+        disabled={blocked}
         style={[
           styles.button,
           {
@@ -871,7 +879,7 @@ export function SaveActionButton({
             color={visual.textColor}
           />
         )}
-        {controller.state === 'saved' && (
+        {state === 'saved' && (
           <Svg
             testID="save-action-check-icon"
             width={16}
@@ -889,7 +897,7 @@ export function SaveActionButton({
             />
           </Svg>
         )}
-        {controller.state === 'failed' && (
+        {state === 'failed' && (
           <Svg
             testID="save-action-failed-icon"
             width={16}
@@ -908,6 +916,14 @@ export function SaveActionButton({
         )}
         <Text style={[styles.buttonText, { color: visual.textColor }]}>{label}</Text>
       </Pressable>
+      <SaveActionLinks
+        confirmed={confirmed}
+        actions={persistentActions}
+        labels={controller.labels}
+        disabled={disabled}
+        color={palette.ink}
+        onUndo={() => void controller.triggerUndo()}
+      />
       {!controller.hasProvider && (
         <>
           <StatusFeedbackBar
@@ -934,7 +950,58 @@ export function SaveActionButton({
   )
 }
 
+function SaveActionLinks({
+  confirmed,
+  actions,
+  labels,
+  disabled,
+  color,
+  onUndo,
+}: {
+  confirmed: boolean
+  actions: InlineSaveActions | undefined
+  labels: SaveActionLabels
+  disabled: boolean
+  color: string
+  onUndo: () => void
+}) {
+  if (!confirmed || !actions) return null
+  const textStyle = [styles.actionText, { color }]
+  return (
+    <>
+      <Pressable
+        testID={actions.undoTestId}
+        accessibilityRole="button"
+        disabled={disabled}
+        style={styles.action}
+        onPress={onUndo}
+      >
+        <Text style={textStyle}>{labels.undo}</Text>
+      </Pressable>
+      {actions.view && (
+        <Pressable
+          testID={actions.view.testId}
+          accessibilityRole="button"
+          disabled={disabled}
+          style={styles.action}
+          onPress={actions.view.onPress}
+        >
+          <Text style={textStyle}>{labels.view}</Text>
+        </Pressable>
+      )}
+    </>
+  )
+}
+
 const styles = StyleSheet.create({
+  actions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
+  action: {
+    minHeight: 44,
+    minWidth: 44,
+    paddingHorizontal: 12,
+    justifyContent: 'center',
+  },
+  actionText: { fontSize: 14, fontWeight: '700', textDecorationLine: 'underline' },
   button: {
     minHeight: 44,
     minWidth: 44,
