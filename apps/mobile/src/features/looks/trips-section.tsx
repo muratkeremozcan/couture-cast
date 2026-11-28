@@ -12,6 +12,7 @@ import {
   tripDateTimestamp,
   type CreateTripInput,
 } from '@couture/api-client/contracts/http'
+import { getGuestPreviewStrings, SAMPLE_CATALOG, sampleGarmentText } from '@couture/utils'
 import { useAccessibilityAnnouncer } from '@/src/hooks/use-accessibility-announcer'
 import { createMobileApiClient } from '@/src/lib/api-client'
 import { formatTemperature } from '@/src/lib/formatters'
@@ -73,7 +74,6 @@ function MemberTrips({ owner, epoch }: { owner: string; epoch: number }) {
   const { t, i18n } = useTranslation()
   const { colors, space, radius, type } = useTokens()
   const locale = i18n.language
-  const lookName = useSavedLookName()
   const [plan] = useState(() => {
     const current = () =>
       owner === mobileApplicationUserId() && epoch === mobileIdentityEpoch()
@@ -91,12 +91,18 @@ function MemberTrips({ owner, epoch }: { owner: string; epoch: number }) {
   const { announce } = useAccessibilityAnnouncer()
   useEffect(() => {
     if (state.saved) {
-      announce('feedback', t('trips.lookSaved'), {
-        stillCurrent: () =>
-          focused.current && mobileIdentityEpoch() === epoch && plan.getSnapshot().saved,
-      })
+      announce(
+        'feedback',
+        t(state.view === 'packing' ? 'trips.packing.saved' : 'trips.lookSaved'),
+        {
+          stillCurrent: () =>
+            focused.current &&
+            mobileIdentityEpoch() === epoch &&
+            plan.getSnapshot().saved,
+        }
+      )
     }
-  }, [announce, epoch, plan, state.saved, t])
+  }, [announce, epoch, plan, state.saved, state.view, t])
 
   useFocusEffect(
     useCallback(() => {
@@ -114,7 +120,7 @@ function MemberTrips({ owner, epoch }: { owner: string; epoch: number }) {
   )
 
   if (state.access === 'denied' || state.access === 'loading') return null
-  const { busy, detail, picker } = state
+  const { busy, picker } = state
   const dateFormat = new Intl.DateTimeFormat(locale, {
     month: 'short',
     day: 'numeric',
@@ -185,8 +191,12 @@ function MemberTrips({ owner, epoch }: { owner: string; epoch: number }) {
           />
         </>
       )}
-      {state.view !== 'list' && !picker && (
-        <TripButton label={t('trips.back')} disabled={busy} onPress={plan.back} />
+      {state.access === 'ready' && state.view !== 'list' && !picker && (
+        <TripButton
+          label={t(state.view === 'packing' ? 'trips.packing.back' : 'trips.back')}
+          disabled={busy && state.view !== 'packing'}
+          onPress={plan.back}
+        />
       )}
       {state.view === 'create' && (
         <TripDraft
@@ -197,90 +207,253 @@ function MemberTrips({ owner, epoch }: { owner: string; epoch: number }) {
           plan={plan}
         />
       )}
-      {detail && (
-        <>
-          <Text accessibilityRole="header" style={heading}>
-            {detail.destination.label}
-          </Text>
-          <Text style={muted}>{span(detail.startDate, detail.endDate)}</Text>
-          {detail.days.map(({ date, forecast, savedLookId, savedLook }) => (
-            <View key={date} testID={`trip-date-${date}`} style={card}>
-              <Text accessibilityRole="header" style={heading}>
-                {displayDate(date)}
-              </Text>
-              <Text style={muted}>
-                {forecast
-                  ? `${t(`commerce.premium.planner.conditions.${forecast.condition}`)} · ${formatTemperature(forecast.lowC, locale)}–${formatTemperature(forecast.highC, locale)}`
-                  : t('trips.forecastUnavailable')}
-              </Text>
-              {savedLookId && (
-                <Text style={heading}>
-                  {savedLook ? lookName(savedLook) : t('trips.lookSaved')}
-                </Text>
-              )}
-              {!picker && (
-                <TripButton
-                  label={t(savedLookId ? 'trips.changeLook' : 'trips.chooseLook')}
-                  testID={`trip-choose-look-${date}`}
-                  disabled={busy}
-                  onPress={() => void plan.openPicker(date)}
-                />
-              )}
-              {picker?.date === date && (
-                <View style={{ gap: space[2] }}>
-                  <Text accessibilityRole="header" style={heading}>
-                    {t('trips.chooseLook')}
-                  </Text>
-                  {picker.looks.map((look) => (
-                    <Pressable
-                      key={look.id}
-                      testID={`trip-look-${look.id}`}
-                      accessibilityRole="button"
-                      accessibilityLabel={lookName(look)}
-                      disabled={busy}
-                      accessibilityState={{ disabled: busy }}
-                      onPress={() => void plan.chooseLook(look.id)}
-                      style={{ ...card, flexDirection: 'row', alignItems: 'center' }}
-                    >
-                      <View style={{ width: 56 }}>
-                        <LooksCollage cells={savedLookCells(look)} />
-                      </View>
-                      <Text style={{ ...heading, flex: 1 }}>{lookName(look)}</Text>
-                    </Pressable>
-                  ))}
-                  {!busy && !state.error && picker.looks.length === 0 && (
-                    <Text style={muted}>{t('trips.noLooks')}</Text>
-                  )}
-                  {picker.nextOffset !== null && !busy && (
-                    <TripButton
-                      label={t(
-                        picker.nextOffset === 0 ? 'trips.retry' : 'trips.moreLooks'
-                      )}
-                      onPress={() => void plan.moreLooks()}
-                    />
-                  )}
-                  <TripButton
-                    label={t('trips.cancel')}
-                    disabled={busy}
-                    onPress={plan.back}
-                  />
-                </View>
-              )}
-            </View>
-          ))}
-        </>
+      {state.view === 'packing' && <TripPacking state={state} plan={plan} />}
+      {state.view === 'detail' && (
+        <TripDetailView state={state} plan={plan} displayDate={displayDate} span={span} />
       )}
+      <TripStatus state={state} />
+    </View>
+  )
+}
+
+function TripStatus({ state }: { state: ReturnType<TripsPlan['getSnapshot']> }) {
+  const { t } = useTranslation()
+  const { colors } = useTokens()
+  const muted = { color: colors.inkMuted }
+  if (state.view === 'packing') return null
+  return (
+    <>
       {state.error && (
         <Text accessibilityRole="alert" style={muted}>
           {t(state.error === 'dates' ? 'trips.dateError' : 'trips.error')}
         </Text>
       )}
-      {busy && (
+      {state.busy && (
         <Text accessibilityLiveRegion="polite" style={muted}>
           {t('trips.loading')}
         </Text>
       )}
       {state.saved && <Text style={muted}>{t('trips.lookSaved')}</Text>}
+    </>
+  )
+}
+
+function TripDetailView({
+  state,
+  plan,
+  displayDate,
+  span,
+}: {
+  state: ReturnType<TripsPlan['getSnapshot']>
+  plan: TripsPlan
+  displayDate: (date: string) => string
+  span: (start: string, end: string) => string
+}) {
+  const { t, i18n } = useTranslation()
+  const { colors, space, radius } = useTokens()
+  const heading = { color: colors.ink, fontWeight: '600' as const }
+  const muted = { color: colors.inkMuted }
+  const card = {
+    gap: space[2],
+    padding: space[3],
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.line,
+  }
+  const lookName = useSavedLookName()
+  const locale = i18n.language
+  const { busy, detail, picker } = state
+  if (!detail) return null
+
+  return (
+    <>
+      <Text accessibilityRole="header" style={heading}>
+        {detail.destination.label}
+      </Text>
+      <Text style={muted}>{span(detail.startDate, detail.endDate)}</Text>
+      {!picker && (
+        <TripButton
+          label={t('trips.packing.title')}
+          testID="trip-open-packing"
+          disabled={busy}
+          onPress={() => void plan.openPacking()}
+        />
+      )}
+      {detail.days.map(({ date, forecast, savedLookId, savedLook }) => (
+        <View key={date} testID={`trip-date-${date}`} style={card}>
+          <Text accessibilityRole="header" style={heading}>
+            {displayDate(date)}
+          </Text>
+          <Text style={muted}>
+            {forecast
+              ? `${t(`commerce.premium.planner.conditions.${forecast.condition}`)} · ${formatTemperature(forecast.lowC, locale)}–${formatTemperature(forecast.highC, locale)}`
+              : t('trips.forecastUnavailable')}
+          </Text>
+          {savedLookId && (
+            <Text style={heading}>
+              {savedLook ? lookName(savedLook) : t('trips.lookSaved')}
+            </Text>
+          )}
+          {!picker && (
+            <TripButton
+              label={t(savedLookId ? 'trips.changeLook' : 'trips.chooseLook')}
+              testID={`trip-choose-look-${date}`}
+              disabled={busy}
+              onPress={() => void plan.openPicker(date)}
+            />
+          )}
+          {picker?.date === date && (
+            <View style={{ gap: space[2] }}>
+              <Text accessibilityRole="header" style={heading}>
+                {t('trips.chooseLook')}
+              </Text>
+              {picker.looks.map((look) => (
+                <Pressable
+                  key={look.id}
+                  testID={`trip-look-${look.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={lookName(look)}
+                  disabled={busy}
+                  accessibilityState={{ disabled: busy }}
+                  onPress={() => void plan.chooseLook(look.id)}
+                  style={{ ...card, flexDirection: 'row', alignItems: 'center' }}
+                >
+                  <View style={{ width: 56 }}>
+                    <LooksCollage cells={savedLookCells(look)} />
+                  </View>
+                  <Text style={{ ...heading, flex: 1 }}>{lookName(look)}</Text>
+                </Pressable>
+              ))}
+              {!busy && !state.error && picker.looks.length === 0 && (
+                <Text style={muted}>{t('trips.noLooks')}</Text>
+              )}
+              {picker.nextOffset !== null && !busy && (
+                <TripButton
+                  label={t(picker.nextOffset === 0 ? 'trips.retry' : 'trips.moreLooks')}
+                  onPress={() => void plan.moreLooks()}
+                />
+              )}
+              <TripButton label={t('trips.cancel')} disabled={busy} onPress={plan.back} />
+            </View>
+          )}
+        </View>
+      ))}
+    </>
+  )
+}
+
+function TripPacking({
+  state: { detail, packing, busy, error, saved },
+  plan,
+}: {
+  state: ReturnType<TripsPlan['getSnapshot']>
+  plan: TripsPlan
+}) {
+  const { t, i18n } = useTranslation()
+  const samples = getGuestPreviewStrings(i18n.language)
+  const { colors, space, radius } = useTokens()
+  const heading = { color: colors.ink, fontWeight: '600' as const }
+  const muted = { color: colors.inkMuted }
+  const errorMessage =
+    error === 'packingConflict'
+      ? t('trips.packing.conflict')
+      : error === 'packingSave'
+        ? t('trips.packing.saveError')
+        : t('trips.packing.readError')
+
+  if (!detail) return null
+
+  return (
+    <View testID="trip-packing" style={{ gap: space[3] }}>
+      <Text accessibilityRole="header" style={heading}>
+        {t('trips.packing.title')}
+      </Text>
+      {(['garment', 'catalog'] as const).map((kind) => {
+        const items = packing?.filter((item) => item.kind === kind)
+        if (!items?.length) return null
+        return (
+          <View
+            key={kind}
+            style={{
+              borderWidth: 1,
+              borderColor: colors.line,
+              borderRadius: radius.md,
+              padding: space[3],
+              gap: space[1],
+            }}
+          >
+            <Text accessibilityRole="header" style={heading}>
+              {t(kind === 'garment' ? 'trips.packing.closet' : 'trips.packing.catalog')}
+            </Text>
+            {items.map((item) => {
+              const catalogItem =
+                kind === 'catalog' &&
+                SAMPLE_CATALOG.garments.find(({ id }) => id === item.itemId)
+              const label =
+                item.label?.trim() ||
+                (catalogItem ? sampleGarmentText(catalogItem, samples).name : null)
+              const category = t(`wardrobe.tagging.options.category.${item.category}`)
+              return (
+                <Pressable
+                  key={item.itemId}
+                  accessibilityRole="checkbox"
+                  accessibilityLabel={label || category}
+                  accessibilityHint={label ? category : undefined}
+                  accessibilityState={{ checked: item.checked, disabled: busy }}
+                  aria-checked={item.checked}
+                  disabled={busy}
+                  onPress={() => void plan.updatePacking(item, !item.checked)}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: space[3],
+                    minHeight: 44,
+                    opacity: busy ? 0.6 : 1,
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 22,
+                      height: 22,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      borderWidth: 1,
+                      borderColor: colors.lineStrong,
+                      borderRadius: radius.sm,
+                      backgroundColor: item.checked ? colors.inverse : 'transparent',
+                    }}
+                  >
+                    {item.checked && (
+                      <Text style={{ color: colors.onInverse, fontWeight: '700' }}>
+                        ✓
+                      </Text>
+                    )}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: colors.ink }}>{label || category}</Text>
+                    {label && <Text style={muted}>{category}</Text>}
+                  </View>
+                </Pressable>
+              )
+            })}
+          </View>
+        )
+      })}
+      {packing?.length === 0 && <Text style={muted}>{t('trips.packing.empty')}</Text>}
+      {busy && (
+        <Text accessibilityLiveRegion="polite" style={muted}>
+          {t(packing ? 'trips.packing.saving' : 'trips.packing.loading')}
+        </Text>
+      )}
+      {saved && <Text style={muted}>{t('trips.packing.saved')}</Text>}
+      {error && (
+        <Text accessibilityRole="alert" style={{ color: colors.ink }}>
+          {errorMessage}
+        </Text>
+      )}
+      {error && packing === null && (
+        <TripButton label={t('trips.retry')} onPress={() => void plan.openPacking()} />
+      )}
     </View>
   )
 }

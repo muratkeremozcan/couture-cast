@@ -1407,6 +1407,19 @@
     "moreLooks": "Plus de tenues",
     "error": "Impossible de mettre à jour tes voyages. Réessaie.",
     "retry": "Réessayer",
-    "loading": "Un instant…"
+    "loading": "Un instant…",
+    "packing": {
+      "title": "Liste de bagages",
+      "back": "Retour au voyage",
+      "closet": "De votre garde-robe",
+      "catalog": "Suggestion du catalogue",
+      "empty": "Choisissez des tenues pour créer votre liste de bagages.",
+      "loading": "Chargement de la liste de bagages…",
+      "saving": "Enregistrement de la liste de bagages…",
+      "saved": "Liste de bagages enregistrée.",
+      "readError": "Impossible de charger votre liste de bagages.",
+      "saveError": "Impossible d’enregistrer votre choix. Réessayez.",
+      "conflict": "Cet article a changé. Consultez votre liste de bagages et réessayez."
+    }
   }
 }

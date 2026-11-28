@@ -1407,6 +1407,19 @@
     "moreLooks": "Daha fazla kombin",
     "error": "Seyahatlerin güncellenemedi. Tekrar dene.",
     "retry": "Tekrar dene",
-    "loading": "Bir dakika…"
+    "loading": "Bir dakika…",
+    "packing": {
+      "title": "Valiz listesi",
+      "back": "Seyahate dön",
+      "closet": "Dolabından",
+      "catalog": "Katalog önerisi",
+      "empty": "Valiz listeni oluşturmak için seyahat kombinlerini seç.",
+      "loading": "Valiz listesi yükleniyor…",
+      "saving": "Valiz listesi kaydediliyor…",
+      "saved": "Valiz listesi kaydedildi.",
+      "readError": "Valiz listen yüklenemedi.",
+      "saveError": "İşaretin kaydedilemedi. Tekrar dene.",
+      "conflict": "Bu parça değişti. Valiz listeni kontrol edip tekrar dene."
+    }
   }
 }

@@ -1,6 +1,7 @@
 # Couture Cast Learning Path (step by step)
 
 Updated: 2026-11-28.
+Added Step 91 for CC-7.34, Packing list.
 Added Step 90 for CC-7.33, Trips.
 Added Step 89 for CC-7.32, Closet insights.
 Added Step 88 for CC-7.31, Wear log.
@@ -176,9 +177,10 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: Step 90, Story CC-7.33, Trips.
-  Its plan is `_bmad-output/implementation-artifacts/spec-7-33-trips.md`.
-  Epic 7 remains `in-progress` in `sprint-status.yaml`.
+- Latest step: Step 91, Story CC-7.34, Packing list.
+  Its plan is `_bmad-output/implementation-artifacts/spec-7-34-packing-list.md`.
+  The owner account review follows Epic 7 shipment.
+- Previous completed step: Step 90, Story CC-7.33, Trips, merged on `main` as `0a2f6f20` (PR #317).
 - Previous completed step: Step 89, Story CC-7.32, Closet insights, merged on `main` as `684d4c02` (PR #316).
 - Previous completed step: Step 58, production status and nightly health, the project close on 2026-11-19, merged on `main` (including its production follow-ups: image uploads straight to storage, hosted wardrobe workers and manual tagging, community lookbook fix, advisor erase and planner week races, and production profile/location checks).
   It has no story; its `Evidence boundaries` section names what only GitHub's runners can prove.
@@ -353,6 +355,7 @@ Read it before changing or adding a numbered step.
 |   88 | Record the pieces you wore today and undo a look you logged.                 |
 |   89 | See what you wore in the last 30 days and find pieces to wear again.         |
 |   90 | Plan a saved look per day of a private trip.                                 |
+|   91 | Build a checklist from trip looks and keep every check across devices.       |
 
 ## Special feature: AI garment tagging
 
@@ -23140,3 +23143,76 @@ The member can create a trip on the web and reopen it on a phone.
 - The [Pino logger tests](../../apps/api/src/logger/request-logger.middleware.spec.ts) and
   [OpenTelemetry span tests](../../apps/api/src/instrumentation-url-redaction.spec.ts) keep
   trip path parameters and query values out of logs and spans.
+
+## Step 91: Packing list
+
+**User/business impact**
+
+Members open one packing checklist from the saved looks on their trip.
+Checks follow the account across web and mobile.
+
+**Key takeaways**
+
+1. Use saved-look slot kind and item ID together.
+   A closet garment and a catalog suggestion can carry the same ID and still represent two items.
+2. Derive the checklist from the trip's current saved looks.
+   Persist the member's checks by trip and item, with a revision on each checked or unchecked row.
+3. Reuse the trip's owner, Planner entitlement, feature flag and guardian-consent checks.
+   Return checklist responses with private, no-store caching.
+
+**Hard-won lessons from the implementation and code review of this story**
+
+1. Replacing a day's look changes which rows are visible.
+   A shared item keeps its check, and the same item can carry its saved check if it returns later.
+2. A stale device can edit another item independently.
+   When it edits a row that changed since its last read, reload the list and show the conflict.
+3. Put item IDs in the request body and use the static packing route template in telemetry.
+
+**Story reference**
+
+- [Story spec](../implementation-artifacts/spec-7-34-packing-list.md)
+- [Acceptance plan](../test-artifacts/test-design-7-34-packing-list.md)
+- [Step 90](#step-90-trips) covers Trips, assigned looks and Planner access.
+- [Epic 7 context](../implementation-artifacts/epic-7-context.md) records the owner's post-ship account review.
+
+**Sequence to follow**
+
+1. Save two looks that share an item.
+   Assign them to different dates in a trip under Looks > Plan.
+2. Open **Packing list**.
+   Confirm the shared item appears once and the closet and catalog groups are labeled.
+3. Check an item and reopen the list on another device signed in to the same account.
+4. Replace a day's look.
+   Reopen the checklist and confirm that overlapping rows keep their checks.
+
+**Task owner map**
+
+- The [Trips controller](../../apps/api/src/modules/personalization/trips.controller.ts)
+  applies authentication and Planner entitlement to both checklist routes.
+- The [Trips service](../../apps/api/src/modules/personalization/trips.service.ts)
+  derives list membership and persists the member's item checks.
+- The [checklist migration](../../packages/db/prisma/migrations/20261128160000_add_trip_packing_checks/migration.sql)
+  restricts direct access and ties checklist storage to the trip owner.
+- The [shared planner state](../../packages/api-client/src/trips-client.ts)
+  reloads the checklist on web and native and handles stale writes.
+- The [web](../../apps/web/src/app/components/looks/trips-section.tsx) and
+  [native](../../apps/mobile/src/features/looks/trips-section.tsx) Trips sections render the checklist.
+
+**Tests that cover this step**
+
+- The [HTTP integration](../../apps/api/integration/trips-http.integration.spec.ts)
+  exercises current membership, account isolation and persisted checklist revisions.
+- The [browser journey](../../playwright/tests/trips.spec.ts) covers checking and reopening
+  the packing list from Looks > Plan.
+- The [web Trips section tests](../../apps/web/src/app/components/looks/trips-section.test.tsx)
+  and [native Trips section tests](../../apps/mobile/src/features/looks/trips-section.test.tsx)
+  cover checklist interaction and save feedback.
+- The [shared client tests](../../packages/api-client/testing/trips-client.spec.ts) and
+  [Pact interactions](../../pact/http/consumer/interactions/trips.ts) verify the checklist contract.
+- The [request logger](../../apps/api/src/logger/request-logger.middleware.spec.ts),
+  [request context](../../apps/api/src/logger/request-context.spec.ts), and
+  [OpenTelemetry span tests](../../apps/api/src/instrumentation-url-redaction.spec.ts)
+  check the packing route's private path.
+- The [guardian guard sweep](../../apps/api/src/modules/auth/guardian-lock-route-sweep.spec.ts)
+  checks the transactional consent boundary.
+  The [RLS matrix](../../packages/db/test/rls/harness.ts) includes the checklist table.

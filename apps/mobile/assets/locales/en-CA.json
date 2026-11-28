@@ -1407,6 +1407,19 @@
     "moreLooks": "More looks",
     "error": "Trips could not load your changes. Try again.",
     "retry": "Try again",
-    "loading": "One moment…"
+    "loading": "One moment…",
+    "packing": {
+      "title": "Packing list",
+      "back": "Back to trip",
+      "closet": "From your closet",
+      "catalog": "Catalog suggestion",
+      "empty": "Choose trip looks to build your packing list.",
+      "loading": "Loading packing list…",
+      "saving": "Saving packing list…",
+      "saved": "Packing list saved.",
+      "readError": "Could not load your packing list.",
+      "saveError": "Could not save your check. Try again.",
+      "conflict": "This item changed. Check your packing list and try again."
+    }
   }
 }

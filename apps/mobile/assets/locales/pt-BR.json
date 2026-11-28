@@ -1407,6 +1407,19 @@
     "moreLooks": "Mais looks",
     "error": "Não foi possível atualizar suas viagens. Tente novamente.",
     "retry": "Tentar novamente",
-    "loading": "Só um momento…"
+    "loading": "Só um momento…",
+    "packing": {
+      "title": "Lista de bagagem",
+      "back": "Voltar para a viagem",
+      "closet": "Do seu guarda-roupa",
+      "catalog": "Sugestão do catálogo",
+      "empty": "Escolha looks para a viagem e monte sua lista de bagagem.",
+      "loading": "Carregando lista de bagagem…",
+      "saving": "Salvando lista de bagagem…",
+      "saved": "Lista de bagagem salva.",
+      "readError": "Não foi possível carregar sua lista de bagagem.",
+      "saveError": "Não foi possível salvar sua seleção. Tente novamente.",
+      "conflict": "Este item mudou. Confira sua lista de bagagem e tente novamente."
+    }
   }
 }

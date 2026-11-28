@@ -1817,6 +1817,19 @@
     "moreLooks": "Weitere Looks",
     "error": "Reisen konnten nicht aktualisiert werden. Versuche es erneut.",
     "retry": "Erneut versuchen",
-    "loading": "Einen Moment…"
+    "loading": "Einen Moment…",
+    "packing": {
+      "title": "Packliste",
+      "back": "Zurück zur Reise",
+      "closet": "Aus deinem Kleiderschrank",
+      "catalog": "Vorschlag aus dem Katalog",
+      "empty": "Wähle Outfits für deine Reise aus, um deine Packliste zu erstellen.",
+      "loading": "Packliste wird geladen…",
+      "saving": "Packliste wird gespeichert…",
+      "saved": "Packliste gespeichert.",
+      "readError": "Deine Packliste konnte nicht geladen werden.",
+      "saveError": "Deine Auswahl konnte nicht gespeichert werden. Versuche es erneut.",
+      "conflict": "Dieses Teil wurde geändert. Prüfe deine Packliste und versuche es erneut."
+    }
   }
 }

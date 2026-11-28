@@ -9,6 +9,8 @@ export function redactTripRequestPath(pathname: string): string {
   if (!isTripRequestPath(pathname)) return pathname
   const [tripId, resource] = pathname.slice(TRIPS_PATH.length + 1).split('/')
   if (!tripId) return TRIPS_PATH
-  if (resource?.toLowerCase() === 'days') return `${TRIPS_PATH}/:tripId/days`
+  const segment = resource?.toLowerCase()
+  if (segment === 'days' || segment === 'packing')
+    return `${TRIPS_PATH}/:tripId/${segment}`
   return `${TRIPS_PATH}/:tripId`
 }

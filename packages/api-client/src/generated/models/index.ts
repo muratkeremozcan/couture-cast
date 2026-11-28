@@ -21699,6 +21699,100 @@ export interface TripListResponse {
 /**
  *
  * @export
+ * @interface TripPackingItem
+ */
+export interface TripPackingItem {
+  /**
+   *
+   * @type {TripPackingItemKindEnum}
+   * @memberof TripPackingItem
+   */
+  kind: TripPackingItemKindEnum
+  /**
+   *
+   * @type {string}
+   * @memberof TripPackingItem
+   */
+  itemId: string
+  /**
+   *
+   * @type {boolean}
+   * @memberof TripPackingItem
+   */
+  checked: boolean
+  /**
+   *
+   * @type {number}
+   * @memberof TripPackingItem
+   */
+  revision: number
+  /**
+   *
+   * @type {TripPackingItemCategoryEnum}
+   * @memberof TripPackingItem
+   */
+  category: TripPackingItemCategoryEnum
+  /**
+   *
+   * @type {string}
+   * @memberof TripPackingItem
+   */
+  label: string | null
+}
+
+/**
+ * @export
+ */
+export const TripPackingItemKindEnum = {
+  garment: 'garment',
+  catalog: 'catalog',
+} as const
+export type TripPackingItemKindEnum =
+  (typeof TripPackingItemKindEnum)[keyof typeof TripPackingItemKindEnum]
+
+/**
+ * @export
+ */
+export const TripPackingItemCategoryEnum = {
+  top: 'top',
+  bottom: 'bottom',
+  outerwear: 'outerwear',
+  dress: 'dress',
+  shoes: 'shoes',
+  accessory: 'accessory',
+} as const
+export type TripPackingItemCategoryEnum =
+  (typeof TripPackingItemCategoryEnum)[keyof typeof TripPackingItemCategoryEnum]
+
+/**
+ *
+ * @export
+ * @interface TripPackingResponse
+ */
+export interface TripPackingResponse {
+  /**
+   *
+   * @type {TripPackingResponseData}
+   * @memberof TripPackingResponse
+   */
+  data: TripPackingResponseData
+}
+/**
+ *
+ * @export
+ * @interface TripPackingResponseData
+ */
+export interface TripPackingResponseData {
+  /**
+   *
+   * @type {Array<TripPackingItem>}
+   * @memberof TripPackingResponseData
+   */
+  items: Array<TripPackingItem>
+}
+/**
+ *
+ * @export
  * @interface TripResponse
  */
 export interface TripResponse {
@@ -22628,6 +22722,48 @@ export const UpdateStyleProfileInputAvoidEnum = {
 } as const
 export type UpdateStyleProfileInputAvoidEnum =
   (typeof UpdateStyleProfileInputAvoidEnum)[keyof typeof UpdateStyleProfileInputAvoidEnum]
+
+/**
+ *
+ * @export
+ * @interface UpdateTripPackingInput
+ */
+export interface UpdateTripPackingInput {
+  /**
+   *
+   * @type {UpdateTripPackingInputKindEnum}
+   * @memberof UpdateTripPackingInput
+   */
+  kind: UpdateTripPackingInputKindEnum
+  /**
+   *
+   * @type {string}
+   * @memberof UpdateTripPackingInput
+   */
+  itemId: string
+  /**
+   *
+   * @type {boolean}
+   * @memberof UpdateTripPackingInput
+   */
+  checked: boolean
+  /**
+   *
+   * @type {number}
+   * @memberof UpdateTripPackingInput
+   */
+  revision: number
+}
+
+/**
+ * @export
+ */
+export const UpdateTripPackingInputKindEnum = {
+  garment: 'garment',
+  catalog: 'catalog',
+} as const
+export type UpdateTripPackingInputKindEnum =
+  (typeof UpdateTripPackingInputKindEnum)[keyof typeof UpdateTripPackingInputKindEnum]
 
 /**
  *
