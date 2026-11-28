@@ -97,15 +97,17 @@ onFlowComplete:
     file: subflows/today-outfit-visual-variant.yaml
     env: { TODAY_VARIANT: 'missing', NAME: 'home-missing-photo' }
 
-# 7.14-PIC-005. The populated member can wear the outfit when its photo is unavailable.
+# 7.14-PIC-005 and Step 88: Wear log.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-88-wear-log
+# The populated member can wear the outfit when its photo is unavailable.
 - tapOn:
     id: 'today-primary-action'
 - extendedWaitUntil:
     visible:
-      id: 'status-bar-action-view'
+      id: 'wear-log-view'
     timeout: 15000
 - tapOn:
-    id: 'status-bar-action-view'
+    id: 'wear-log-view'
 - extendedWaitUntil:
     visible:
       id: 'saved-look-detail'

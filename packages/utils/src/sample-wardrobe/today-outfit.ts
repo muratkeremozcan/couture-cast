@@ -51,13 +51,13 @@ type TodayRecommendation = {
 }
 
 type TodayScenario = 'morning' | 'midday' | 'evening'
-type TodayWeather = {
+type TodayWeather<Condition extends string> = {
   timezone: string
-  current: { temperature: number; condition: string }
+  current: { temperature: number; condition: Condition }
   hourly: readonly (SampleWeather & {
     forecastAt: string
     temperature: number
-    condition: string
+    condition: Condition
   })[]
 }
 
@@ -250,10 +250,13 @@ function todayDateAndHour(timeZone: string) {
   }
 }
 
-export function todayForecastPeriods(weather: TodayWeather, readAt: number) {
+export function todayForecastPeriods<Condition extends string>(
+  weather: TodayWeather<Condition>,
+  readAt: number
+) {
   const local = todayDateAndHour(weather.timezone)
   const anchor = todayRitualAnchorDate(weather.timezone, readAt)
-  const byDay = new Map<string, Map<number, TodayWeather['hourly'][number]>>()
+  const byDay = new Map<string, Map<number, TodayWeather<Condition>['hourly'][number]>>()
   for (const entry of weather.hourly) {
     const time = local(new Date(entry.forecastAt))
     if (
@@ -262,7 +265,8 @@ export function todayForecastPeriods(weather: TodayWeather, readAt: number) {
       time.hour !== scenarioHour.evening
     )
       continue
-    const day = byDay.get(time.date) ?? new Map<number, TodayWeather['hourly'][number]>()
+    const day =
+      byDay.get(time.date) ?? new Map<number, TodayWeather<Condition>['hourly'][number]>()
     if (!day.has(time.hour)) day.set(time.hour, entry)
     byDay.set(time.date, day)
   }
@@ -289,8 +293,8 @@ export function todayRitualAnchorDate(timeZone: string, readAt: number) {
   return tomorrow.toISOString().slice(0, 10)
 }
 
-export function todayScenarioWeather(
-  weather: TodayWeather,
+export function todayScenarioWeather<Condition extends string>(
+  weather: TodayWeather<Condition>,
   scenario: TodayScenario,
   readAt: number
 ) {

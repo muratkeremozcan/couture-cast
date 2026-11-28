@@ -6,6 +6,8 @@
 // follow the delete). Storage is an in-memory bucket; everything else is the production code.
 // Learning path Step 64: Garment delete.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-64-garment-delete
+// Learning path Step 88: Wear log.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-88-wear-log
 import 'reflect-metadata'
 import { randomUUID } from 'node:crypto'
 import { Test } from '@nestjs/testing'
@@ -398,7 +400,7 @@ describe('7.6 garment delete over HTTP (pg17)', () => {
     })
   })
 
-  it('[P0] [7.6-INT-003] after the delete the saved looks read missing_garment and the capsule loses the piece', async () => {
+  it('[P0] [7.6-INT-003] [7.31-PURGE] deletion updates saved looks and capsules and purges only the deleted piece’s wear', async () => {
     vi.stubEnv('TEST_ENV', 'local')
     const owner = await member()
     const top = await readyGarment(owner.userId, 'top')
@@ -406,6 +408,17 @@ describe('7.6 garment delete over HTTP (pg17)', () => {
     const anchored = await savedLook(owner.userId, top.id, [top.id, bottom.id])
     const slotted = await savedLook(owner.userId, bottom.id, [top.id, bottom.id])
     const untouched = await savedLook(owner.userId, bottom.id, [bottom.id])
+    const wornOn = new Date('2026-11-20T00:00:00Z')
+    const scope = { user_id: owner.userId, worn_on: wornOn }
+    const sourceKey = `saved-look:${anchored}`
+    const wearRows = [top.id, bottom.id].map((garment_id) => ({ ...scope, garment_id }))
+    await prisma.wearLogAction.create({
+      data: { ...scope, source_key: sourceKey, saved_look_id: anchored },
+    })
+    await prisma.wearLog.createMany({ data: wearRows })
+    await prisma.wearLogSource.createMany({
+      data: wearRows.map((row) => ({ ...row, source_key: sourceKey })),
+    })
     const capsuleId = await capsule(owner.userId, [top.id, bottom.id])
     const capsuleBefore = await prisma.outfitCapsule.findUniqueOrThrow({
       where: { id: capsuleId },
@@ -426,6 +439,12 @@ describe('7.6 garment delete over HTTP (pg17)', () => {
       [slotted]: 'missing_garment',
       [untouched]: 'ready',
     })
+    const remainingWear = await prisma.wearLog.findMany({ where: scope })
+    expect(remainingWear).toEqual([{ ...scope, garment_id: bottom.id }])
+    const remainingSources = await prisma.wearLogSource.findMany({ where: scope })
+    expect(remainingSources).toEqual([
+      { ...scope, garment_id: bottom.id, source_key: sourceKey },
+    ])
     // The capsule keeps the join (CC-4.3 repair flow) and its revision moves once.
     const capsuleAfter = await prisma.outfitCapsule.findUniqueOrThrow({
       where: { id: capsuleId },

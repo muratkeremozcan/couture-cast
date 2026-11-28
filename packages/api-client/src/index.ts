@@ -118,6 +118,7 @@ export * from './share-cards-client'
 export * from './share-card-png'
 export { requestStyleProfile } from './style-profile-client'
 export { requestLookIdeas } from './look-ideas-client'
+export { createTodayWearSelection, createWearLogControl } from './wear-log-client'
 export {
   createFlatLayClient,
   FlatLayCapture,

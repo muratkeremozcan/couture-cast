@@ -120,6 +120,9 @@ export const workerOnlyTables = [
   'LookIdeaDailyQuota',
   'LookIdeaBudget',
   'PhotoAiGrant',
+  'WearLog',
+  'WearLogAction',
+  'WearLogSource',
 ] as const
 
 export const selfOnlyTables = [

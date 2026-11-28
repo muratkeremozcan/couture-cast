@@ -8,7 +8,7 @@
 
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { I18nextProvider, useTranslation } from 'react-i18next'
 import type {
   GarmentWithColor,
@@ -47,6 +47,7 @@ import { AppTopBar } from '../app-top-bar'
 import { SampleGarmentArt } from '../guest-preview/sample-garment-art'
 import { useStatusBar } from '../save-feedback'
 import { StickyBottomNav } from '../sticky-bottom-nav'
+import { WearLogControl } from '../wear-log-control'
 import { savedLooksHref } from './looks-address'
 import { StylePiecePanel } from '../../wardrobe/style-piece-panel'
 import { useSavedLookName } from './looks-tile'
@@ -195,6 +196,7 @@ function DetailBody({
   statusBarRef.current = statusBar
   const [removing, setRemoving] = useState(false)
   const seqRef = useRef(0)
+  const noticeKey = useId()
   // TEA T3 (CC-7.2 AC1): a Style this piece look reopens in the editor on its anchor garment, so
   // the closet is read for those looks only.
   const styleLook = state.kind === 'ready' && state.look.source === 'style_piece'
@@ -253,6 +255,11 @@ function DetailBody({
   }
 
   const look = state.look
+  const leaveRemovedLook = () => {
+    // A tile opened from Saved can return to its original filter in the browser history.
+    if (from !== null && hasAppHistoryBelow()) router.back()
+    else router.replace(savedLooksHref(from ?? 'all'))
+  }
   const online = () =>
     statusBarRef.current.isOnline &&
     (typeof navigator === 'undefined' || navigator.onLine !== false)
@@ -267,13 +274,16 @@ function DetailBody({
   ) => {
     if (!stillOwner()) return
     const seq = ++seqRef.current
-    const id = `looks-saved-look-${kind}-${seq}`
+    const id = `looks-saved-look-${noticeKey}-${kind}-${seq}`
     const bar = statusBarRef.current
     // Codex TEA review #3: the notice leaves the bar once another member holds the session.
     trackOwnedNotice(id, owner, () => bar.dismissNotice(id))
     bar.showNotice({
       id,
-      announcementId: createAnnouncementToken(`looks-saved-look-${kind}`, seq),
+      announcementId: createAnnouncementToken(
+        `looks-saved-look-${noticeKey}-${kind}`,
+        seq
+      ),
       message,
       tone,
       actions,
@@ -372,11 +382,7 @@ function DetailBody({
             },
           ]
     )
-    // P10: Remove returns to Saved with the filter the look was opened from. Opened from a Saved
-    // tile, the entry below is that Saved page, so back returns to it without a second entry;
-    // any other entry replaces this one with Saved.
-    if (from !== null && hasAppHistoryBelow()) router.back()
-    else router.replace(savedLooksHref(from ?? 'all'))
+    leaveRemovedLook()
   }
 
   const anchor = reopenAnchorFor(look, garments)
@@ -417,6 +423,18 @@ function DetailBody({
             ))}
         </ol>
       </section>
+      <div className="flex flex-wrap items-center gap-2">
+        <WearLogControl
+          owner={owner}
+          locale={i18n.language}
+          selection={{ kind: 'saved-look', savedLookId: look.id }}
+          canLog={look.availabilityStatus !== 'missing_garment'}
+          onSnapshotRemoved={() => {
+            notice('wear-undo', t('feedback.undone'), 'neutral')
+            leaveRemovedLook()
+          }}
+        />
+      </div>
       {anchor && (
         <button
           type="button"

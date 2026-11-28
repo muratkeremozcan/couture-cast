@@ -25,6 +25,7 @@ import {
   type StagedUploadPage,
 } from './wardrobe-storage.adapter'
 import { lockCapsules, lockGarments, lockOwnerProfile } from './wardrobe-capsule.locks'
+import { lockWearLogOwner } from './wardrobe-wear-log-locks'
 import {
   MAX_GARMENT_IMAGE_BYTES,
   type GarmentMimeType,
@@ -802,6 +803,8 @@ export class WardrobeRetentionService {
     let objectPaths: string[] = []
     const completedAt = new Date()
     await interactiveTransaction(this.prisma, async (tx) => {
+      // Wear mutations take this lock before locking a garment or changing its wear rows.
+      await lockWearLogOwner(tx, garment.user_id)
       /**
        * Same lock order as every capsule mutation: owner profile, then affected
        * capsules by id, then the target garment. Acquiring capsules before the
@@ -868,6 +871,9 @@ export class WardrobeRetentionService {
       }
 
       await tx.paletteInsights.deleteMany({ where: { garment_item_id: garment.id } })
+      await tx.wearLog.deleteMany({
+        where: { user_id: garment.user_id, garment_id: garment.id },
+      })
       await tx.garmentItem.update({
         where: { id: garment.id },
         data: {

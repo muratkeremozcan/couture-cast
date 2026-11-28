@@ -6,9 +6,33 @@ export type SaveFeedbackState =
   | 'failed'
   | 'offline'
 
+export type InlineSaveActions = {
+  saved: boolean
+  undoTestId: string
+  view?: { testId: string; onPress: () => void }
+}
+
+export function getSaveFeedbackPresentation(
+  feedbackState: SaveFeedbackState,
+  disabled: boolean | undefined,
+  inlineActions: InlineSaveActions | undefined
+) {
+  const busy = isSaveFeedbackBusy(feedbackState)
+  let state = feedbackState
+  if (inlineActions && !busy) {
+    if (inlineActions.saved) state = 'saved'
+    else if (state === 'saved') state = 'idle'
+  }
+  const confirmed = Boolean(inlineActions) && state === 'saved'
+  return { state, busy, confirmed, blocked: disabled || busy || confirmed }
+}
+
 export type StatusBarTone = 'neutral' | 'success' | 'error' | 'offline'
 
 export type StatusBarActionKind = 'view' | 'undo' | 'retry'
+
+/** An Undo callback already published its confirmation outside the control's lifetime. */
+export const UNDO_NOTICE_HANDLED = Symbol('undo-notice-handled')
 
 export const SAVE_FEEDBACK_TIMINGS = {
   /** Maximum latency before entering visible saving state after tap. */

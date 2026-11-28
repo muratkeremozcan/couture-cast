@@ -2,6 +2,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-66-one-app-shell-and-visual-system
 // Learning path Step 71: Today's outfit as a picture.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-71-todays-outfit-as-a-picture
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-88-wear-log
 // CC-7.17 visual evidence: _bmad-output/project-knowledge/learning-path-step-by-step.md#step-74-teen-voice-and-copy
 // Story CC-7.9 test owner (TEA): 7.9-VIS-001..008, AC6 and spec D11.
 // Test design: _bmad-output/test-artifacts/test-design-7-9-one-app-shell-visual-system.md.
@@ -83,6 +84,7 @@ test.describe('CC-7.9 tab snapshots @local-lane', () => {
           await expect(page.getByTestId('today-outfit-photo-0')).toBeVisible()
           await expect(page.getByTestId('today-outfit-catalog-1')).toBeVisible()
           await expect(page.getByTestId('style-day-open')).toBeVisible()
+          await expect(page.getByTestId('today-primary-action')).toBeEnabled()
         }
 
         await expect(page).toHaveScreenshot(`${name}.png`, {

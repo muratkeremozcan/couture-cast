@@ -1,4 +1,5 @@
 import { http, HttpResponse } from 'msw'
+import { unloggedWearFixture } from '@couture/api-client/testing/wear-log-fixtures'
 import type { z } from 'zod'
 import {
   allocateCommunityPostResponseSchema,
@@ -11,6 +12,7 @@ import {
   reportCommunityPostResponseSchema,
   styleProfileResponseSchema,
   photoAiConsentResponseSchema,
+  wearLogStatusInputSchema,
   withdrawCommunityPostResponseSchema,
   type CommunityFeedItem,
 } from '@couture/api-client/contracts/http'
@@ -409,6 +411,11 @@ export const handlers = [
       limit: 50,
       offset: 0,
     })
+  ),
+  http.post('*/api/v1/wardrobe/wear-log/status', async ({ request }) =>
+    HttpResponse.json(
+      unloggedWearFixture(wearLogStatusInputSchema.parse(await request.json()))
+    )
   ),
   http.get('*/api/health', () =>
     HttpResponse.json({

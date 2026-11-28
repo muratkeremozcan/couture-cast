@@ -185,6 +185,9 @@ export type ContractApiClient = Pick<
   | 'apiV1WardrobeSavedLooksGet'
   | 'apiV1WardrobeSavedLooksPost'
   | 'apiV1WardrobeSavedLooksSavedLookIdDelete'
+  | 'getWearLogStatus'
+  | 'logWear'
+  | 'undoWear'
 >
 
 export type CreateClient = (mockServer: V3MockServer) => ContractApiClient

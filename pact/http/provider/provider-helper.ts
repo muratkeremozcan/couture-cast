@@ -80,6 +80,9 @@ import { WardrobeOnboardingController } from '../../../apps/api/src/modules/ward
 import { WardrobeOnboardingService } from '../../../apps/api/src/modules/wardrobe/wardrobe-onboarding.service'
 import { WardrobeSavedLookController } from '../../../apps/api/src/modules/wardrobe/wardrobe-saved-look.controller'
 import { WardrobeSavedLookService } from '../../../apps/api/src/modules/wardrobe/wardrobe-saved-look.service.js'
+import { WardrobeWearLogController } from '../../../apps/api/src/modules/wardrobe/wardrobe-wear-log.controller.js'
+import { WardrobeWearLogService } from '../../../apps/api/src/modules/wardrobe/wardrobe-wear-log.service.js'
+import { wearLogDouble } from './doubles/wear-log'
 import { WardrobeSilhouetteController } from '../../../apps/api/src/modules/wardrobe/wardrobe-silhouette.controller'
 import { AffiliateClickController } from '../../../apps/api/src/modules/commerce/affiliate-click.controller'
 import { AffiliateClickService } from '../../../apps/api/src/modules/commerce/affiliate-click.service'
@@ -322,6 +325,7 @@ export async function startLocalPactProvider({
       WardrobeCapsuleController,
       WardrobeOnboardingController,
       WardrobeSavedLookController,
+      WardrobeWearLogController,
       WardrobeSilhouetteController,
       CommercePreferencesController,
       AffiliateClickController,
@@ -420,6 +424,7 @@ export async function startLocalPactProvider({
         provide: WardrobeSavedLookService,
         useValue: mockWardrobeSavedLookService,
       },
+      { provide: WardrobeWearLogService, useValue: wearLogDouble },
       {
         provide: WardrobeSilhouetteService,
         useValue: mockWardrobeSilhouetteService,
@@ -522,7 +527,7 @@ export async function startLocalPactProvider({
       /^\/[^/]+\/capsules(\/|$|\?)/.test(req.url) ||
       /^\/onboarding(\/|$|\?)/.test(req.url) ||
       /^\/silhouette(\/|$|\?)/.test(req.url) ||
-      /^\/saved-looks(\/|$|\?)/.test(req.url)
+      /^\/(saved-looks|wear-log)(\/|$|\?)/.test(req.url)
     ) {
       capsuleCacheHeaders.use(req, res, next)
       return

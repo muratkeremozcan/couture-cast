@@ -11,6 +11,7 @@ import { Image as ExpoImage } from 'expo-image'
 import {
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   useSyncExternalStore,
@@ -42,6 +43,7 @@ import {
   type SampleWeatherKey,
 } from '@couture/utils'
 import { useHeroPalette } from '@/components/hero/hero-theme'
+import { WearLogControl } from '@/components/wear-log-control'
 import {
   checkNetworkOnlineForAction,
   getNetworkOnline,
@@ -163,6 +165,7 @@ function MemberSavedLookDetail({
   const [removing, setRemoving] = useState(false)
   const [failedImageKeys, setFailedImageKeys] = useState<Set<string>>(() => new Set())
   const noticeSeqRef = useRef(0)
+  const noticeKey = useId()
 
   // TEA T3: a Style this piece look reopens in its editor on the anchor garment, so the closet is
   // read for those looks only.
@@ -376,6 +379,12 @@ function MemberSavedLookDetail({
     })
   }
 
+  const leaveRemovedLook = () => {
+    if (from !== null && router.canGoBack()) router.back()
+    // Dismissing to Looks reuses the root stack's existing tab group.
+    else router.dismissTo(savedLooksRoute(from ?? 'all'))
+  }
+
   const handleRemove = async (look: SavedLookContract) => {
     const actionOwner = owner
     const actionEpoch = mobileIdentityEpoch()
@@ -403,11 +412,7 @@ function MemberSavedLookDetail({
     }
     notifyMobileSavedLooksChanged(actionOwner)
     showRemovedNotice(look, actionOwner, actionEpoch, actionToken, outcome === 'deleted')
-    // P10, T2: opened from a Saved tile, the screen below is that Saved page, so back returns to
-    // it; any other entry replaces this screen with Saved.
-    if (from !== null && router.canGoBack()) router.back()
-    // Fable review P3: a root-stack replace would stack a second tab group; dismiss to Looks.
-    else router.dismissTo(savedLooksRoute(from ?? 'all'))
+    leaveRemovedLook()
   }
 
   const renderSlot = (lookId: string, slot: Slot, isToday: boolean) => {
@@ -522,6 +527,26 @@ function MemberSavedLookDetail({
             renderSlot(look.id, slot, Boolean(look.wornOn))
           )}
         </View>
+        <WearLogControl
+          owner={owner}
+          epoch={epoch}
+          locale={i18n.language}
+          selection={{ kind: 'saved-look', savedLookId: look.id }}
+          canLog={look.availabilityStatus !== 'missing_garment'}
+          onSnapshotRemoved={() => {
+            const seq = ++noticeSeqRef.current
+            showOwnedNotice(owner, epoch, {
+              id: `mobile-wear-undo-${noticeKey}-${seq}`,
+              announcementId: createAnnouncementToken(
+                `mobile-wear-undo-${noticeKey}`,
+                seq
+              ),
+              message: t('feedback.undone'),
+              tone: 'neutral',
+            })
+            leaveRemovedLook()
+          }}
+        />
         {anchor ? (
           <PreviewButton
             label={t('savedLooks.reopen')}

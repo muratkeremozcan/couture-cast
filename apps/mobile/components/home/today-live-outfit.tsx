@@ -2,22 +2,20 @@ import { useRouter } from 'expo-router'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import { useTranslation } from 'react-i18next'
+import { createTodayWearSelection } from '@couture/api-client'
 import type {
   GarmentWithTags,
   RitualResponse,
-  SavedLookContract,
   ScenarioOutfit,
 } from '@couture/api-client/contracts/http'
 import {
   applyTodaySlotEdits,
-  buildTodaySaveAttempt,
   buildTodaySlots,
   formatPreviewString,
   garmentSubtypeStrings,
   getGuestPreviewStrings,
   getTodayOutfitStrings,
   sampleGarmentText,
-  todayLocalDate,
   todayLookNameKey,
   todayRitualAnchorDate,
   todayScenarioWeather,
@@ -30,7 +28,7 @@ import { trackMobileAffiliateCtaShown } from '@/src/analytics/track-events'
 import { useMobileAnalytics } from '@/src/analytics/mobile-analytics'
 import { OutfitRecommendationCard } from '@/components/hero/outfit-recommendation-card'
 import { useHeroPalette } from '@/components/hero/hero-theme'
-import { SaveActionButton } from '@/components/save-feedback'
+import { WearLogControl } from '@/components/wear-log-control'
 import { savedLookRoute } from '@/src/features/looks/looks-routes'
 import { PreviewButton } from '@/src/features/preview/guest-preview-parts'
 import { useAccessibilityAnnouncer } from '@/src/hooks/use-accessibility-announcer'
@@ -39,22 +37,9 @@ import {
   resolveRenderableShopThisLook,
 } from '@/src/lib/commerce'
 import { formatTemperature } from '@/src/lib/formatters'
-import {
-  mobileApplicationUserId,
-  mobileIdentityEpoch,
-  resolveMobileAccessToken,
-} from '@/src/lib/mobile-auth'
-import {
-  createSavedLookFromMobile,
-  deleteSavedLookFromMobile,
-  formatSavedLookIfMatch,
-  MobileSavedLookRequestError,
-  notifyMobileSavedLooksChanged,
-} from '@/src/lib/saved-looks'
+import { mobileApplicationUserId, mobileIdentityEpoch } from '@/src/lib/mobile-auth'
 import { TAB_BODY_INSET } from '@/src/theme/tokens'
 import { TodayOutfitPicture } from './today-outfit-picture'
-
-type SaveReceipt = Pick<SavedLookContract, 'id' | 'revision'>
 
 export function TodayLiveOutfit({
   outfit,
@@ -88,8 +73,6 @@ export function TodayLiveOutfit({
   const { announce } = useAccessibilityAnnouncer()
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [edits, setEdits] = useState<Record<string, TodaySlotEdits>>({})
-  const started = useRef(new Map<string, ReturnType<typeof buildTodaySaveAttempt>>())
-  const saved = useRef(new Map<string, SaveReceipt>())
   const shownOffers = useRef(new Set<string>())
   const visit = useRef<AbortController | null>(null)
   const weather = useMemo(
@@ -107,8 +90,6 @@ export function TodayLiveOutfit({
   const baseSlots = buildTodaySlots(outfit, weather, closet)
   const slots = applyTodaySlotEdits(baseSlots, edits[recommendationKey], closet, weather)
   const signature = todaySlotSignature(slots)
-  const wornOn = todayLocalDate(snapshot.timezone)
-  const key = `${recommendationKey}:${wornOn}:${signature}`
   const copy = getTodayOutfitStrings(locale)
   const title = copy.lookName[todayLookNameKey(weather)]
   const canUseRecommendation =
@@ -192,66 +173,12 @@ export function TodayLiveOutfit({
         }}
       />
       <View style={styles.actions}>
-        <SaveActionButton
-          testID="today-primary-action"
-          ownerKey={`${owner ?? ''}:${epoch}`}
-          resetKey={key}
-          idleLabel={copy.wearThis}
-          primary
-          requiresNetwork
-          disabled={!owner}
-          onSave={async () => {
-            const signal = visit.current?.signal
-            if (!live()) return false
-            const token = await resolveMobileAccessToken()
-            if (!live() || signal?.aborted || !token) return false
-            const attempt =
-              started.current.get(key) ??
-              buildTodaySaveAttempt(outfit.id, weather.condition, slots, wornOn, title)
-            started.current.set(key, attempt)
-            try {
-              const record = await createSavedLookFromMobile(attempt.payload, {
-                accessToken: token,
-                idempotencyKey: attempt.idempotencyKey,
-                signal,
-              })
-              if (!live() || signal?.aborted) return false
-              started.current.delete(key)
-              saved.current.set(key, { id: record.id, revision: record.revision })
-              notifyMobileSavedLooksChanged(owner)
-              return true
-            } catch (error) {
-              if (error instanceof MobileSavedLookRequestError && error.status === 409) {
-                started.current.delete(key)
-              }
-              throw error
-            }
-          }}
-          onUndo={async () => {
-            const receipt = saved.current.get(key)
-            const signal = visit.current?.signal
-            if (!live() || !receipt) return false
-            const token = await resolveMobileAccessToken()
-            if (!live() || signal?.aborted || !token) return false
-            try {
-              await deleteSavedLookFromMobile(
-                receipt.id,
-                formatSavedLookIfMatch(receipt.id, receipt.revision),
-                { accessToken: token, signal }
-              )
-            } catch (error) {
-              if (!(error instanceof MobileSavedLookRequestError && error.status === 404))
-                throw error
-            }
-            if (!live() || signal?.aborted) return false
-            saved.current.delete(key)
-            notifyMobileSavedLooksChanged(owner)
-            return true
-          }}
-          onView={() => {
-            const receipt = saved.current.get(key)
-            if (live() && receipt) router.push(savedLookRoute(receipt.id))
-          }}
+        <WearLogControl
+          owner={owner}
+          epoch={epoch}
+          locale={locale}
+          selection={createTodayWearSelection(outfit.id, weather.condition, title, slots)}
+          onView={(id) => router.push(savedLookRoute(id))}
         />
         <PreviewButton
           label={t('home.today.outfitDetails')}

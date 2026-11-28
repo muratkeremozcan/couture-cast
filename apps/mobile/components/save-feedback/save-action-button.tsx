@@ -14,11 +14,14 @@ import {
   createAnnouncementToken,
   createSaveFeedbackSnapshot,
   createStatusBarNotice,
+  getSaveFeedbackPresentation,
   getSaveFeedbackUrgency,
   isOfflineError,
   isSaveFeedbackBusy,
   reduceSaveFeedback,
   SAVE_FEEDBACK_TIMINGS,
+  UNDO_NOTICE_HANDLED,
+  type InlineSaveActions,
   type SaveFeedbackState,
   type StatusBarAction,
   type StatusBarNotice,
@@ -116,6 +119,7 @@ export function useSaveAction({
   )
 
   const runIdRef = useRef(0)
+  const undoRunIdRef = useRef<number | null>(null)
   const mountedRef = useRef(true)
   const probeAttemptRef = useRef<number | null>(null)
   const probeSeqRef = useRef(0)
@@ -182,6 +186,7 @@ export function useSaveAction({
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      undoRunIdRef.current = null
       probeAttemptRef.current = null
       clearAllSlowTimers()
       clearStandaloneNoticeTimer()
@@ -196,6 +201,7 @@ export function useSaveAction({
     }
     prevResetPairRef.current = { resetKey, ownerKey }
     resetKeyRef.current = resetKey
+    undoRunIdRef.current = null
     probeAttemptRef.current = null
     clearAllSlowTimers()
     dismissActiveNotice()
@@ -207,6 +213,7 @@ export function useSaveAction({
 
   useEffect(() => {
     if (statusBar.isOnline && stateRef.current === 'offline') {
+      undoRunIdRef.current = null
       runIdRef.current += 1
       const nextState = initialSaved ? 'saved' : 'idle'
       stateRef.current = nextState
@@ -349,20 +356,36 @@ export function useSaveAction({
     async (
       startOwner: string | null | undefined,
       startReset: string | number | undefined,
-      preProbeRunId: number
+      undoRunId: number
     ): Promise<boolean> => {
       if (!requiresNetwork || readLiveOnline()) return true
       const reachable = hasReliableBrowserOnline()
         ? readBrowserOnline()
         : await checkNetworkOnlineForAction()
-      if (!canRunUndo(startOwner, startReset, preProbeRunId)) return false
+      if (!canRunUndo(startOwner, startReset, undoRunId)) return false
       if (!reachable) {
-        showOfflineNotice('undo', ++runIdRef.current)
+        showOfflineNotice('undo', undoRunId)
         return false
       }
       return true
     },
     [canRunUndo, readLiveOnline, requiresNetwork, showOfflineNotice]
+  )
+
+  const completeUndo = useCallback(
+    (undoRunId: number, result: unknown) => {
+      stateRef.current = 'idle'
+      dispatch({ type: 'undo', runId: undoRunId })
+      if (result === UNDO_NOTICE_HANDLED) return
+      presentNotice({
+        id: `undo-${controlId}-${undoRunId}`,
+        announcementId: createAnnouncementToken(`${controlId}:undo`, undoRunId),
+        message: labelsRef.current.undoneMessage,
+        tone: 'neutral',
+        actions: [],
+      })
+    },
+    [controlId, presentNotice]
   )
 
   const triggerUndo = useCallback(
@@ -373,41 +396,36 @@ export function useSaveAction({
     }) => {
       const startOwner = ownerKeyRef.current
       const startReset = resetKeyRef.current
-      const preProbeRunId = runIdRef.current
-      if (!canRunUndo(startOwner, startReset, preProbeRunId) || !matchesOrigin(origin)) {
+      if (
+        undoRunIdRef.current !== null ||
+        !canRunUndo(startOwner, startReset, runIdRef.current) ||
+        !matchesOrigin(origin)
+      ) {
         return false
       }
 
       // Capture the original operation and identity before any async connectivity probe.
       const undoHandler = onUndoRef.current
       if (!undoHandler) return false
-      if (!(await ensureOnlineForUndo(startOwner, startReset, preProbeRunId))) {
-        return false
-      }
-
       const undoRunId = ++runIdRef.current
+      undoRunIdRef.current = undoRunId
       const stillCurrent = () =>
         mountedRef.current &&
+        undoRunIdRef.current === undoRunId &&
         runIdRef.current === undoRunId &&
         ownerKeyRef.current === startOwner &&
         resetKeyRef.current === startReset
 
       try {
+        const online = await ensureOnlineForUndo(startOwner, startReset, undoRunId)
+        if (!online || !stillCurrent()) return false
         const result = await undoHandler()
         if (!stillCurrent()) return false
         if (result === false) {
           reportUndoFailure(undoRunId)
           return false
         }
-        stateRef.current = 'idle'
-        dispatch({ type: 'undo', runId: undoRunId })
-        presentNotice({
-          id: `undo-${controlId}-${undoRunId}`,
-          announcementId: createAnnouncementToken(`${controlId}:undo`, undoRunId),
-          message: labelsRef.current.undoneMessage,
-          tone: 'neutral',
-          actions: [],
-        })
+        completeUndo(undoRunId, result)
         return true
       } catch (error) {
         if (!stillCurrent()) return false
@@ -418,14 +436,15 @@ export function useSaveAction({
         }
         reportUndoFailure(undoRunId)
         return false
+      } finally {
+        if (undoRunIdRef.current === undoRunId) undoRunIdRef.current = null
       }
     },
     [
       canRunUndo,
-      controlId,
+      completeUndo,
       ensureOnlineForUndo,
       matchesOrigin,
-      presentNotice,
       readLiveOnline,
       reportUndoFailure,
       requiresNetwork,
@@ -633,6 +652,7 @@ export function useSaveAction({
         return Promise.resolve(false)
       }
 
+      undoRunIdRef.current = null
       dismissActiveNotice()
       const startOwner = ownerKeyRef.current
       const startReset = resetKeyRef.current
@@ -717,6 +737,7 @@ export function useSaveAction({
 
   const reset = useCallback(
     (nextState: 'idle' | 'saved' = 'idle') => {
+      undoRunIdRef.current = null
       probeAttemptRef.current = null
       clearAllSlowTimers()
       runIdRef.current += 1
@@ -748,6 +769,7 @@ export interface SaveActionButtonProps extends UseSaveActionOptions {
   accessibilityLabel?: string
   barPlacement?: 'floating' | 'inline'
   primary?: boolean
+  persistentActions?: InlineSaveActions
 }
 
 export function SaveActionButton({
@@ -768,6 +790,7 @@ export function SaveActionButton({
   accessibilityLabel,
   barPlacement = 'floating',
   primary = false,
+  persistentActions,
 }: SaveActionButtonProps) {
   const palette = useHeroPalette()
   const colors = useSchemeColors()
@@ -786,9 +809,13 @@ export function SaveActionButton({
     onAnnounce,
   })
 
-  const busy = isSaveFeedbackBusy(controller.state)
+  const { state, busy, confirmed, blocked } = getSaveFeedbackPresentation(
+    controller.state,
+    disabled,
+    persistentActions
+  )
   const label = (() => {
-    switch (controller.state) {
+    switch (state) {
       case 'saving':
         return controller.labels.saving
       case 'still-saving':
@@ -804,7 +831,7 @@ export function SaveActionButton({
   })()
 
   const visual = (() => {
-    switch (controller.state) {
+    switch (state) {
       case 'saved':
         return {
           backgroundColor: colors.card,
@@ -841,16 +868,16 @@ export function SaveActionButton({
   })()
 
   return (
-    <View>
+    <View style={persistentActions ? styles.actions : undefined}>
       <Pressable
         testID={testID}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel ?? label}
-        aria-disabled={disabled || busy}
+        aria-disabled={blocked}
         aria-busy={busy}
         // Pressable's disabled prop replaces the computed accessibility state, so it carries busy
         // too: a pending save announces as disabled and takes no taps. Opacity stays on disabled.
-        disabled={disabled || busy}
+        disabled={blocked}
         style={[
           styles.button,
           {
@@ -871,7 +898,7 @@ export function SaveActionButton({
             color={visual.textColor}
           />
         )}
-        {controller.state === 'saved' && (
+        {state === 'saved' && (
           <Svg
             testID="save-action-check-icon"
             width={16}
@@ -889,7 +916,7 @@ export function SaveActionButton({
             />
           </Svg>
         )}
-        {controller.state === 'failed' && (
+        {state === 'failed' && (
           <Svg
             testID="save-action-failed-icon"
             width={16}
@@ -908,6 +935,14 @@ export function SaveActionButton({
         )}
         <Text style={[styles.buttonText, { color: visual.textColor }]}>{label}</Text>
       </Pressable>
+      <SaveActionLinks
+        confirmed={confirmed}
+        actions={persistentActions}
+        labels={controller.labels}
+        disabled={disabled}
+        color={palette.ink}
+        onUndo={() => void controller.triggerUndo()}
+      />
       {!controller.hasProvider && (
         <>
           <StatusFeedbackBar
@@ -934,7 +969,58 @@ export function SaveActionButton({
   )
 }
 
+function SaveActionLinks({
+  confirmed,
+  actions,
+  labels,
+  disabled,
+  color,
+  onUndo,
+}: {
+  confirmed: boolean
+  actions: InlineSaveActions | undefined
+  labels: SaveActionLabels
+  disabled: boolean
+  color: string
+  onUndo: () => void
+}) {
+  if (!confirmed || !actions) return null
+  const textStyle = [styles.actionText, { color }]
+  return (
+    <>
+      <Pressable
+        testID={actions.undoTestId}
+        accessibilityRole="button"
+        disabled={disabled}
+        style={styles.action}
+        onPress={onUndo}
+      >
+        <Text style={textStyle}>{labels.undo}</Text>
+      </Pressable>
+      {actions.view && (
+        <Pressable
+          testID={actions.view.testId}
+          accessibilityRole="button"
+          disabled={disabled}
+          style={styles.action}
+          onPress={actions.view.onPress}
+        >
+          <Text style={textStyle}>{labels.view}</Text>
+        </Pressable>
+      )}
+    </>
+  )
+}
+
 const styles = StyleSheet.create({
+  actions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
+  action: {
+    minHeight: 44,
+    minWidth: 44,
+    paddingHorizontal: 12,
+    justifyContent: 'center',
+  },
+  actionText: { fontSize: 14, fontWeight: '700', textDecorationLine: 'underline' },
   button: {
     minHeight: 44,
     minWidth: 44,

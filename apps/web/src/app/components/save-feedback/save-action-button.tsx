@@ -15,11 +15,14 @@ import {
   createAnnouncementToken,
   createSaveFeedbackSnapshot,
   createStatusBarNotice,
+  getSaveFeedbackPresentation,
   getSaveFeedbackUrgency,
   isOfflineError,
   isSaveFeedbackBusy,
   reduceSaveFeedback,
   SAVE_FEEDBACK_TIMINGS,
+  UNDO_NOTICE_HANDLED,
+  type InlineSaveActions,
   type SaveFeedbackState,
   type StatusBarAction,
   type StatusBarNotice,
@@ -112,6 +115,7 @@ export function useSaveAction({
   )
 
   const runIdRef = useRef(0)
+  const undoRunIdRef = useRef<number | null>(null)
   const mountedRef = useRef(true)
   const activeTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set())
   const standaloneNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -174,11 +178,16 @@ export function useSaveAction({
   }, [clearStandaloneNoticeTimer])
 
   const readLiveOnline = useCallback(() => isOnlineRef.current && readBrowserOnline(), [])
+  const isActionBusy = useCallback(
+    () => undoRunIdRef.current !== null || isSaveFeedbackBusy(stateRef.current),
+    []
+  )
 
   useEffect(() => {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      undoRunIdRef.current = null
       clearAllSlowTimers()
       clearStandaloneNoticeTimer()
       dismissActiveNotice()
@@ -192,6 +201,7 @@ export function useSaveAction({
     }
     prevResetPairRef.current = { resetKey, ownerKey }
     resetKeyRef.current = resetKey
+    undoRunIdRef.current = null
     clearAllSlowTimers()
     dismissActiveNotice()
     runIdRef.current += 1
@@ -203,6 +213,7 @@ export function useSaveAction({
   // Clear offline button state automatically once connectivity returns.
   useEffect(() => {
     if (statusBar.isOnline && stateRef.current === 'offline') {
+      undoRunIdRef.current = null
       runIdRef.current += 1
       const nextState = initialSaved ? 'saved' : 'idle'
       stateRef.current = nextState
@@ -324,17 +335,29 @@ export function useSaveAction({
     [controlId, presentNotice]
   )
 
+  const completeUndo = useCallback(
+    (undoRunId: number, result: unknown) => {
+      stateRef.current = 'idle'
+      dispatch({ type: 'undo', runId: undoRunId })
+      if (result === UNDO_NOTICE_HANDLED) return
+      presentNotice({
+        id: `undo-${controlId}-${undoRunId}`,
+        announcementId: createAnnouncementToken(`${controlId}:undo`, undoRunId),
+        message: labelsRef.current.undoneMessage,
+        tone: 'neutral',
+        actions: [],
+      })
+    },
+    [controlId, presentNotice]
+  )
+
   const triggerUndo = useCallback(
     async (origin?: {
       ownerKey: string | null | undefined
       resetKey: string | number | undefined
       expectedRunId?: number
     }) => {
-      if (
-        !mountedRef.current ||
-        isSaveFeedbackBusy(stateRef.current) ||
-        !matchesOrigin(origin)
-      ) {
+      if (!mountedRef.current || isActionBusy() || !matchesOrigin(origin)) {
         return false
       }
       if (requiresNetwork && !readLiveOnline()) {
@@ -344,10 +367,12 @@ export function useSaveAction({
       const undoHandler = onUndoRef.current
       if (!undoHandler) return false
       const undoRunId = ++runIdRef.current
+      undoRunIdRef.current = undoRunId
       const startOwner = ownerKeyRef.current
       const startReset = resetKeyRef.current
       const isUndoStillCurrent = () =>
         mountedRef.current &&
+        undoRunIdRef.current === undoRunId &&
         runIdRef.current === undoRunId &&
         ownerKeyRef.current === startOwner &&
         resetKeyRef.current === startReset
@@ -359,15 +384,7 @@ export function useSaveAction({
           showUndoFailed(undoRunId)
           return false
         }
-        stateRef.current = 'idle'
-        dispatch({ type: 'undo', runId: undoRunId })
-        presentNotice({
-          id: `undo-${controlId}-${undoRunId}`,
-          announcementId: createAnnouncementToken(`${controlId}:undo`, undoRunId),
-          message: labelsRef.current.undoneMessage,
-          tone: 'neutral',
-          actions: [],
-        })
+        completeUndo(undoRunId, result)
         return true
       } catch (error) {
         if (!isUndoStillCurrent()) return false
@@ -377,12 +394,14 @@ export function useSaveAction({
         }
         showUndoFailed(undoRunId)
         return false
+      } finally {
+        if (undoRunIdRef.current === undoRunId) undoRunIdRef.current = null
       }
     },
     [
-      controlId,
+      completeUndo,
+      isActionBusy,
       matchesOrigin,
-      presentNotice,
       readLiveOnline,
       requiresNetwork,
       showUndoFailed,
@@ -409,6 +428,7 @@ export function useSaveAction({
         return Promise.resolve(false)
       }
 
+      undoRunIdRef.current = null
       dismissActiveNotice()
 
       if (requiresNetwork && !readLiveOnline()) {
@@ -611,6 +631,7 @@ export function useSaveAction({
 
   const reset = useCallback(
     (nextState: 'idle' | 'saved' = 'idle') => {
+      undoRunIdRef.current = null
       clearAllSlowTimers()
       runIdRef.current += 1
       stateRef.current = nextState
@@ -653,6 +674,7 @@ export interface SaveActionButtonProps
   idleLabel?: string
   barPlacement?: 'floating' | 'inline'
   primary?: boolean
+  persistentActions?: InlineSaveActions
 }
 
 export function SaveActionButton({
@@ -670,6 +692,7 @@ export function SaveActionButton({
   onAnnounce,
   barPlacement = 'floating',
   primary = false,
+  persistentActions,
   className = '',
   disabled,
   ...buttonProps
@@ -689,13 +712,17 @@ export function SaveActionButton({
     onAnnounce,
   })
 
-  const busy = isSaveFeedbackBusy(controller.state)
+  const { state, busy, confirmed, blocked } = getSaveFeedbackPresentation(
+    controller.state,
+    disabled,
+    persistentActions
+  )
   const visual =
-    primary && (controller.state === 'idle' || controller.state === 'offline')
+    primary && (state === 'idle' || state === 'offline')
       ? 'border-primary bg-primary text-on-primary'
-      : STATE_BUTTON_STYLES[controller.state]
+      : STATE_BUTTON_STYLES[state]
   const label = (() => {
-    switch (controller.state) {
+    switch (state) {
       case 'saving':
         return controller.labels.saving
       case 'still-saving':
@@ -717,11 +744,11 @@ export function SaveActionButton({
         {...buttonProps}
         disabled={disabled}
         aria-busy={busy || undefined}
-        aria-disabled={disabled || busy || undefined}
-        data-save-state={controller.state}
+        aria-disabled={blocked || undefined}
+        data-save-state={state}
         className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold transition-colors duration-150 motion-reduce:transition-none disabled:opacity-60 ${visual} ${className}`.trim()}
         onClick={() => {
-          if (disabled) return
+          if (blocked) return
           void controller.triggerSave()
         }}
       >
@@ -749,7 +776,7 @@ export function SaveActionButton({
             />
           </svg>
         )}
-        {controller.state === 'saved' && (
+        {state === 'saved' && (
           <svg
             aria-hidden="true"
             data-testid="save-action-check-icon"
@@ -766,7 +793,7 @@ export function SaveActionButton({
             />
           </svg>
         )}
-        {controller.state === 'failed' && (
+        {state === 'failed' && (
           <svg
             aria-hidden="true"
             data-testid="save-action-failed-icon"
@@ -786,6 +813,13 @@ export function SaveActionButton({
         )}
         <span>{label}</span>
       </button>
+      <SaveActionLinks
+        confirmed={confirmed}
+        actions={persistentActions}
+        labels={controller.labels}
+        disabled={disabled}
+        onUndo={() => void controller.triggerUndo()}
+      />
       {!controller.hasProvider && (
         <>
           <StatusFeedbackBar
@@ -806,6 +840,48 @@ export function SaveActionButton({
             ) : null}
           </div>
         </>
+      )}
+    </>
+  )
+}
+
+function SaveActionLinks({
+  confirmed,
+  actions,
+  labels,
+  disabled,
+  onUndo,
+}: {
+  confirmed: boolean
+  actions: InlineSaveActions | undefined
+  labels: SaveActionLabels
+  disabled: boolean | undefined
+  onUndo: () => void
+}) {
+  if (!confirmed || !actions) return null
+  const linkClass =
+    'min-h-11 rounded-lg px-3 text-sm font-semibold underline underline-offset-4 disabled:opacity-60'
+  return (
+    <>
+      <button
+        type="button"
+        data-testid={actions.undoTestId}
+        disabled={disabled}
+        className={linkClass}
+        onClick={onUndo}
+      >
+        {labels.undo}
+      </button>
+      {actions.view && (
+        <button
+          type="button"
+          data-testid={actions.view.testId}
+          disabled={disabled}
+          className={linkClass}
+          onClick={actions.view.onPress}
+        >
+          {labels.view}
+        </button>
       )}
     </>
   )

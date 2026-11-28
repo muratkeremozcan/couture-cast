@@ -94,6 +94,36 @@ export const savedLookCompositionSlotInputSchema = z
   })
   .strict()
 
+export const savedLookTitleInputSchema =
+  graphemeBoundedTitle(MAX_TITLE_GRAPHEMES).nullable()
+
+export function validateSavedLookSlotOrder(
+  composition: z.infer<typeof savedLookCompositionSlotInputSchema>[],
+  ctx: z.RefinementCtx
+): void {
+  const seen = new Set<number>()
+  for (const [index, slot] of composition.entries()) {
+    if (seen.has(slot.slotIndex)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['composition', index, 'slotIndex'],
+        message: 'composition slotIndex values must be unique',
+      })
+    }
+    seen.add(slot.slotIndex)
+  }
+  for (let expected = 0; expected < composition.length; expected += 1) {
+    if (!seen.has(expected)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['composition'],
+        message: 'composition slotIndex values must be sequential starting from 0',
+      })
+      break
+    }
+  }
+}
+
 export const savedLookCompositionSlotSchema = z
   .object({
     slotIndex: z.number().int().min(0).max(11),
@@ -128,7 +158,7 @@ export const createSavedLookInputSchema = z
     lookId: nonEmptyStringSchema.max(64),
     weather: nonEmptyStringSchema.max(32),
     wornOn: z.iso.date().optional().describe('Today date in the forecast timezone.'),
-    title: graphemeBoundedTitle(MAX_TITLE_GRAPHEMES).nullable().optional(),
+    title: savedLookTitleInputSchema.optional(),
     anchorGarmentId: nonEmptyStringSchema.max(128).nullable().optional(),
     anchorSnapshot: savedLookAnchorSnapshotSchema.nullable().optional(),
     composition: z.array(savedLookCompositionSlotInputSchema).min(1).max(12),
@@ -158,27 +188,7 @@ export const createSavedLookInputSchema = z
     }
   })
   .superRefine((data, ctx) => {
-    const seen = new Set<number>()
-    for (const [i, slot] of data.composition.entries()) {
-      if (seen.has(slot.slotIndex)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['composition', i, 'slotIndex'],
-          message: 'composition slotIndex values must be unique',
-        })
-      }
-      seen.add(slot.slotIndex)
-    }
-    for (let expected = 0; expected < data.composition.length; expected += 1) {
-      if (!seen.has(expected)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['composition'],
-          message: 'composition slotIndex values must be sequential starting from 0',
-        })
-        break
-      }
-    }
+    validateSavedLookSlotOrder(data.composition, ctx)
 
     if (data.source === 'style_piece') {
       if (!data.anchorGarmentId) {

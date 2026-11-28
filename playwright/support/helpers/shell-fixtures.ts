@@ -1,4 +1,5 @@
 import type { Page, Request, Route } from '@playwright/test'
+import { unloggedWearFixture } from '@couture/api-client/testing/wear-log-fixtures'
 import {
   communityCommentsResponseSchema,
   communityCommentSubmissionsResponseSchema,
@@ -22,6 +23,7 @@ import {
   updateStyleProfileInputSchema,
   userProfileResponseSchema,
   wardrobeOnboardingStateResponseSchema,
+  wearLogStatusInputSchema,
   type CommunityFeedMode,
   type CommunityReactionFeed,
   type CommunityReactionFeedItem,
@@ -113,6 +115,7 @@ export function readKey(url: string, method: string) {
     const commands: Record<string, string> = {
       'community/targets/resolve': 'community-resolve',
       'personalization/look-ideas': 'look-ideas',
+      'wardrobe/wear-log/status': 'wear-log-status',
     }
     // Story CC-7.11 D12: opening a post detail layer records the open.
     return (
@@ -175,6 +178,23 @@ export const GATE_READS: Record<ShellScreen, string[]> = {
     'premium-access',
     'notification-preferences',
   ],
+}
+
+function wearStatusAnswer(request: Request): Parameters<Route['fulfill']>[0] {
+  let body: unknown
+  try {
+    body = request.postDataJSON()
+  } catch {
+    return { status: 400, json: { message: 'Invalid wear status JSON' } }
+  }
+  const input = wearLogStatusInputSchema.safeParse(body)
+  if (!input.success) {
+    return {
+      status: 400,
+      json: { message: 'Invalid wear status payload', issues: input.error.issues },
+    }
+  }
+  return { json: unloggedWearFixture(input.data, '2026-11-20') }
 }
 
 /** One page of a member's list: the one item when populated, else none. */
@@ -818,7 +838,9 @@ export function createShellRouter(options: {
       if (gate) await gate
       const delay = delayFor(key)
       if (delay > 0) await new Promise((resolveDelay) => setTimeout(resolveDelay, delay))
-      if (key === 'garments' && mode === 'closet-unavailable') await route.abort()
+      if (key === 'wear-log-status') {
+        await route.fulfill(wearStatusAnswer(request))
+      } else if (key === 'garments' && mode === 'closet-unavailable') await route.abort()
       else await route.fulfill(answerFor(key, request))
     } catch {
       // The page closed or navigated while the stub waited: nothing to answer.

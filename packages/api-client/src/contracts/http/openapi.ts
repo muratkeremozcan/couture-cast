@@ -29,6 +29,7 @@ import { registerPhotoAiConsentContracts } from './photo-ai-consent'
 import { registerWardrobeContracts } from './wardrobe'
 import { registerFlatLayContracts } from './flat-lay'
 import { registerSavedLooksContracts } from './saved-looks'
+import { registerWearLogContracts } from './wear-log'
 import { registerCommerceContracts } from './commerce'
 import { registerSubscriptionContracts } from './subscription'
 import { registerPremiumThemeContracts } from './premium-theme'
@@ -92,6 +93,7 @@ export function createHttpOpenApiRegistry() {
   registerWardrobeContracts(registry, commonSchemas)
   registerFlatLayContracts(registry, commonSchemas)
   registerSavedLooksContracts(registry, commonSchemas)
+  registerWearLogContracts(registry, commonSchemas)
   registerCommerceContracts(registry, commonSchemas)
   registerSubscriptionContracts(registry, commonSchemas)
   registerPremiumThemeContracts(registry, commonSchemas)
@@ -187,7 +189,8 @@ export function generateHttpOpenApiDocument() {
       // garment DELETE (204) is now published. No existing operation narrows.
       // CC-7.19 adds independently negotiated garment subtypes and optional update fields.
       // CC-7.20 adds the three owner-scoped style profile operations.
-      version: '1.13.0',
+      // CC-7.31 adds three owner-scoped wear log operations.
+      version: '1.14.0',
       description: 'Canonical HTTP contracts shared across API, web, mobile, and tests.',
     },
     servers: [

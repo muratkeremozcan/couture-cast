@@ -79,6 +79,10 @@ import {
 // Learning path Step 48: Safe branded share-card export.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-48-safe-branded-share-card-export
 import { PactV4 } from '@pact-foundation/pact'
+import {
+  verifyWearLogInteraction,
+  wearLogInteractions,
+} from './interactions/wardrobe-wear-log'
 import { createApiClient } from '@couture/api-client'
 import path from 'node:path'
 import { describe, it, vi } from 'vitest'
@@ -1100,5 +1104,8 @@ describe('CoutureCastWeb -> CoutureCastApi HTTP contract', () => {
   })
   it('removes a saved look with matching If-Match revision', async () => {
     await verifyDeleteSavedLookInteraction(pact, createWebClientForMockServer)
+  })
+  it.each(wearLogInteractions)('$name', async (interaction) => {
+    await verifyWearLogInteraction(pact, createWebClientForMockServer, interaction)
   })
 })

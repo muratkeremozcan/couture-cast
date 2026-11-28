@@ -1,6 +1,7 @@
 # Couture Cast Learning Path (step by step)
 
 Updated: 2026-11-28.
+Added Step 88 for CC-7.31, Wear log.
 Added Step 87 for CC-7.30, Style this piece with my own garments.
 Added Steps 40 to 73:
 
@@ -173,10 +174,10 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: Step 87, Story CC-7.30, Style this piece with my own garments.
-  Its plan is `_bmad-output/implementation-artifacts/spec-7-30-style-this-piece-my-own-garments.md`.
+- Latest step: Step 88, Story CC-7.31, Wear log.
+  Its plan is `_bmad-output/implementation-artifacts/spec-7-31-wear-log.md`.
   Epic 7 remains `in-progress` in `sprint-status.yaml`.
-- Previous completed step: Step 86, Story CC-7.29, merged on `main` as `8e9b2d07` (PR #313).
+- Previous completed step: Step 87, Story CC-7.30, merged on `main` as `8d9f8533` (PR #314).
 - Previous completed step: Step 58, production status and nightly health, the project close on 2026-11-19, merged on `main` (including its production follow-ups: image uploads straight to storage, hosted wardrobe workers and manual tagging, community lookbook fix, advisor erase and planner week races, and production profile/location checks).
   It has no story; its `Evidence boundaries` section names what only GitHub's runners can prove.
   Delivery for Epic 6 stays `in-progress` while `6-15b-expo-sdk-55-58-upgrade` stays `backlog`.
@@ -347,6 +348,7 @@ Read it before changing or adding a numbered step.
 |   58 | Check production every day. Make every red night say why.                    |
 |   59 | Tell members when a save works, fails, is offline, or can be undone.         |
 |   87 | Style one garment with your closet and reopen the pieces you saved.          |
+|   88 | Record the pieces you wore today and undo a look you logged.                 |
 
 ## Special feature: AI garment tagging
 
@@ -22891,3 +22893,96 @@ Tests that cover this step:
   and [ordered mixed saves](../../packages/utils/src/sample-wardrobe/saved-looks.spec.ts).
 - The [API service tests](../../apps/api/src/modules/wardrobe/wardrobe-saved-look.service.spec.ts)
   check unavailable references and changed companion tags.
+
+## Step 88: Wear log
+
+User/business impact:
+
+Members can record a look they wore from Today or Saved.
+Their closet counts each owned garment once per local day.
+They can come back later that day to see the recorded look and undo it.
+
+Key takeaways:
+
+1. The server picks the date using the account time zone, primary saved location, or device time zone.
+   Every write is tied to the date the client read.
+2. Keep daily wear rows separate from the selections that contribute them.
+   Catalog pieces can appear in a logged look without adding a wear row.
+3. Use the same action receipt when Today and its saved snapshot display the same logged selection.
+   Undo removes that selection's contribution and preserves other logged looks.
+
+Hard-won lessons from the implementation and code review of this story:
+
+1. Read the existing wear receipt before revalidating the pieces for a new write.
+   A garment can be removed or retagged after the member records the outfit.
+2. Keep the save-feedback identity stable through the first successful date read.
+   A new local day resets the control.
+3. Removing a garment leaves a tombstone so saved looks can show the missing piece.
+   The purge explicitly removes the garment's daily wear rows and source links.
+
+Story/Task mapping:
+
+- CC-7.31 AC1 covers the Today and Saved actions and one wear per owned garment per local day.
+- CC-7.31 AC2 covers reopening the recorded state and undoing it.
+
+Story reference:
+
+- [Story spec](../implementation-artifacts/spec-7-31-wear-log.md)
+- [Acceptance plan](../test-artifacts/test-design-7-31-wear-log.md)
+
+Cross-links:
+
+- [Step 60](#step-60-saved-looks-follow-the-account) covers account-backed saved looks.
+- [Step 71](#step-71-todays-outfit-as-a-picture) covers the Today outfit and swaps.
+
+Sequence to follow:
+
+1. Open Today with a look that combines a closet garment and a catalog piece.
+   Choose **Wear this** and check **Worn today**.
+2. Open a saved look containing the same garment.
+   Log it and reopen the detail to check that its state persists.
+3. Return to Today and choose **Undo**.
+   Reopen the other saved look and check that it still shows **Worn today**.
+4. Repeat the Saved detail flow on native.
+   Return on the next local day and check that **Wear this** is available again.
+
+Task owner map:
+
+- The [wear log service](../../apps/api/src/modules/wardrobe/wardrobe-wear-log.service.ts)
+  resolves the date, checks ownership, and records or reverses each contribution.
+- The [Prisma schema](../../packages/db/prisma/schema.prisma) links a daily garment row to the
+  logged selections that use it.
+- The [HTTP contract](../../packages/api-client/src/contracts/http/wear-log.ts)
+  defines the date and action receipt used by the web and native controls.
+
+Tests that cover this step:
+
+- The [HTTP integration suite](../../apps/api/integration/wardrobe-wear-log-http.integration.spec.ts)
+  checks persisted daily rows, ownership, overlapping writes, and Undo.
+- The [browser Saved journey](../../playwright/tests/looks-saved-look-detail.spec.ts)
+  checks the detail action after reload.
+- [Native Saved detail](../../apps/mobile/src/features/looks/saved-look-detail.test.tsx)
+  checks the visible state and Undo.
+- The web [Today component](../../apps/web/src/app/components/home-ritual.test.tsx) and native
+  [Today screen](../../apps/mobile/src/screens/screen-budget-home.test.tsx) check the existing
+  Today action and the saved snapshot.
+- The shared [wear log client](../../packages/api-client/testing/wear-log-client.spec.ts) checks
+  stale dates, refreshed state, selection identity, and session changes.
+- The [HTTP schema tests](../../packages/api-client/testing/wear-log-contract.spec.ts) and
+  [Pact interactions](../../pact/http/consumer/interactions/wardrobe-wear-log.ts) cover the wire
+  contract for both clients.
+- The [garment deletion integration](../../apps/api/integration/wardrobe-garment-delete-http.integration.spec.ts)
+  checks that purging one garment removes its wear rows and preserves the other pieces.
+- The [retention service](../../apps/api/src/modules/wardrobe/wardrobe-retention.service.spec.ts)
+  checks that purge scopes deletion to the owner and garment.
+- The [web saved detail](../../apps/web/src/app/components/looks/saved-look-detail-screen.test.tsx)
+  checks that snapshot Undo confirms after navigation.
+- The [database schema tests](../../packages/db/test/wear-log-schema.spec.ts) check table grants,
+  owner-qualified foreign keys, and cascades.
+- [Shared feedback](../../packages/utils/src/save-feedback/save-feedback.test.ts) checks persistent
+  action states, and [Today copy](../../packages/utils/src/sample-wardrobe/today-strings.spec.ts)
+  checks Worn today in each locale.
+- The [shell snapshots](../../playwright/tests/app-shell-visual-snapshots.spec.ts) wait for
+  the Today wear action before capturing the screen.
+- The [Android Maestro visual flow](../../maestro/shell-visual-snapshots.yaml) checks
+  the persistent Today View action after logging with a missing photo.
