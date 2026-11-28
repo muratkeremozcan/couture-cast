@@ -36,6 +36,7 @@ export function useClosetInsights({
     scope: string
     locale: string
     attempt: number
+    inventoryKey?: string
     result: Result
   }>()
   const [attempt, setAttempt] = useState(0)
@@ -47,7 +48,7 @@ export function useClosetInsights({
     const controller = new AbortController()
     const isCurrent = () => !controller.signal.aborted && scope === currentWebStyleScope()
     const settle = (result: Result) => {
-      if (isCurrent()) setSettled({ scope, locale, attempt, result })
+      if (isCurrent()) setSettled({ scope, locale, attempt, inventoryKey, result })
     }
 
     void readAsMember(
@@ -91,7 +92,8 @@ export function useClosetInsights({
   const result =
     settled?.scope === scope &&
     settled.locale === locale &&
-    (settled.result.status === 'denied' || settled.attempt === attempt)
+    (settled.result.status === 'denied' ||
+      (settled.attempt === attempt && settled.inventoryKey === inventoryKey))
       ? settled.result
       : null
   return { result, scope, retry }
@@ -108,8 +110,8 @@ export function ClosetInsightsSummary({
   // Use the committed inventory, which still contains pieces during their Undo window.
   const inventoryKey = useMemo(() => closetInsightsInventoryKey(garments), [garments])
   const { result, scope } = useClosetInsights({ enabled, inventoryKey })
-  if (!scope || !result || result.status === 'denied') return null
-  const percent = result.status === 'ready' ? result.data.usagePercent : undefined
+  if (!scope) return null
+  const percent = result?.status === 'ready' ? result.data.usagePercent : undefined
   const label =
     percent === undefined
       ? t('wardrobe.insights.title')
@@ -118,11 +120,15 @@ export function ClosetInsightsSummary({
         : t('wardrobe.insights.summary', { percent })
 
   return (
-    <NavRow
-      href="/wardrobe/insights"
-      label={label}
-      testId="closet-insights-link"
-      compact
-    />
+    <div className="min-h-touch" data-testid="closet-insights-slot">
+      {result && result.status !== 'denied' && (
+        <NavRow
+          href="/wardrobe/insights"
+          label={label}
+          testId="closet-insights-link"
+          compact
+        />
+      )}
+    </div>
   )
 }

@@ -41,7 +41,7 @@ Closet has one summary row. It opens a separate screen on web and native.
 
 | Scenario                                                 | Expected state                                                       |
 | -------------------------------------------------------- | -------------------------------------------------------------------- |
-| Two of five active garments have wear rows in the window | Summary reads "You wore 40% of your closet this month".              |
+| Two of five active garments have wear rows in the window | Summary reads "You wore 40% of your closet in the last 30 days".     |
 | A garment has two daily rows in the window               | It counts once toward usage and twice in Most worn.                  |
 | No active garment has a wear row                         | Summary shows 0%; all active garments appear in Not worn in 30 days. |
 | No active garments                                       | Summary and detail read "No garments yet". Usage is null.            |
@@ -78,8 +78,9 @@ Closet has one summary row. It opens a separate screen on web and native.
 ## Implementation notes
 
 The summary revalidates on return to Closet and after a committed inventory change.
-The insight read starts alongside inventory. The row waits for its own result so an access
-denial cannot flash a link. The inventory opens on its normal readiness signal.
+The insight read starts alongside inventory. A noninteractive slot preserves the grid position
+during loading or consent denial. The link appears after the read settles. The inventory opens
+on its normal readiness signal.
 Wider scrollable filter chips keep the seven-target limit. Smaller gaps leave room below the
 160 px Closet chrome limit.
 The API uses the existing guardian transaction lock and returns a private, no-store response.
@@ -108,6 +109,10 @@ candidates under P1-1.
 | P2-2    | Cover owner consent, primary-location fallback, private responses, and log exclusion.       |
 | P2-3    | Cross-link Step 89 and refresh changed visual baselines from the opening CI actuals.        |
 | P3-1    | Record Step 89, check its test links, and close the sprint story.                           |
+
+CodeRabbit reviewed the opening head once. The summary now names the rolling 30-day period
+in every locale. The reserved slot holds the layout through access rechecks and inventory
+updates. Results from a previous inventory are hidden while the new read settles.
 
 ## Design notes
 

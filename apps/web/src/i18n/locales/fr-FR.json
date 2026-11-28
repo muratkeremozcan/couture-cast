@@ -295,7 +295,7 @@
   "wardrobe": {
     "insights": {
       "title": "Bilan de ta garde-robe",
-      "summary": "Tu as porté {{percent}} % de ta garde-robe ce mois-ci",
+      "summary": "Tu as porté {{percent}} % de ta garde-robe ces 30 derniers jours",
       "empty": "Aucun vêtement pour le moment",
       "mostWorn": "Les plus portés",
       "notWorn": "Non portés depuis 30 jours",

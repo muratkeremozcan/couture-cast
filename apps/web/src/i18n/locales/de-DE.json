@@ -295,7 +295,7 @@
   "wardrobe": {
     "insights": {
       "title": "Kleiderschrank im Überblick",
-      "summary": "{{percent}} % deines Schranks diesen Monat getragen",
+      "summary": "{{percent}} % deines Schranks in den letzten 30 Tagen getragen",
       "empty": "Noch keine Kleidungsstücke",
       "mostWorn": "Am häufigsten getragen",
       "notWorn": "Seit 30 Tagen nicht getragen",

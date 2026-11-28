@@ -177,7 +177,7 @@
   "wardrobe": {
     "insights": {
       "title": "Tu clóset en cifras",
-      "summary": "Usaste el {{percent}} % de tu clóset este mes",
+      "summary": "Usaste el {{percent}} % de tu clóset en los últimos 30 días",
       "empty": "Aún no hay prendas",
       "mostWorn": "Más usadas",
       "notWorn": "Sin usar en 30 días",

@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react'
 import { router, useFocusEffect } from 'expo-router'
-import { AppState } from 'react-native'
+import { AppState, View } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import {
   closetInsightsInventoryKey,
@@ -20,6 +20,7 @@ import {
   subscribeMobileApplicationUser,
 } from '@/src/lib/mobile-auth'
 import { onWardrobeChanged } from '@/src/lib/wardrobe-changes'
+import { useTokens } from '@/src/theme/tokens'
 
 type Insights = ClosetInsightsResponse['data']
 type Result = { status: 'ready'; data: Insights } | { status: 'denied' | 'failed' }
@@ -40,6 +41,7 @@ export function useClosetInsights({
   const [settled, setSettled] = useState<{
     epoch: number
     locale: string
+    inventoryKey?: string
     result: Result
   }>()
   const [attempt, setAttempt] = useState(0)
@@ -60,7 +62,7 @@ export function useClosetInsights({
         const isCurrent = () =>
           !controller.signal.aborted && epoch === mobileIdentityEpoch()
         const settle = (result: Result) => {
-          if (isCurrent()) setSettled({ epoch, locale, result })
+          if (isCurrent()) setSettled({ epoch, locale, inventoryKey, result })
         }
         try {
           const accessToken = await resolveMobileAccessToken()
@@ -94,7 +96,10 @@ export function useClosetInsights({
   )
 
   const result =
-    hasOwner && settled?.epoch === epoch && settled.locale === locale
+    hasOwner &&
+    settled?.epoch === epoch &&
+    settled.locale === locale &&
+    (settled.result.status === 'denied' || settled.inventoryKey === inventoryKey)
       ? settled.result
       : null
   return { result, hasOwner, retry }
@@ -106,10 +111,11 @@ export function ClosetInsightsSummary({
   garments: readonly GarmentItemContract[]
 }) {
   const { t } = useTranslation()
+  const { shell } = useTokens()
   const inventoryKey = useMemo(() => closetInsightsInventoryKey(garments), [garments])
   const { result, hasOwner } = useClosetInsights({ inventoryKey })
-  if (!hasOwner || !result || result.status === 'denied') return null
-  const percent = result.status === 'ready' ? result.data.usagePercent : undefined
+  if (!hasOwner) return null
+  const percent = result?.status === 'ready' ? result.data.usagePercent : undefined
   const label =
     percent === undefined
       ? t('wardrobe.insights.title')
@@ -118,11 +124,15 @@ export function ClosetInsightsSummary({
         : t('wardrobe.insights.summary', { percent })
 
   return (
-    <NavRow
-      label={label}
-      testID="closet-insights-link"
-      compact
-      onPress={() => router.push('/wardrobe-insights')}
-    />
+    <View testID="closet-insights-slot" style={{ minHeight: shell.touchTarget }}>
+      {result && result.status !== 'denied' && (
+        <NavRow
+          label={label}
+          testID="closet-insights-link"
+          compact
+          onPress={() => router.push('/wardrobe-insights')}
+        />
+      )}
+    </View>
   )
 }

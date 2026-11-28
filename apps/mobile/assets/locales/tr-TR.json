@@ -177,7 +177,7 @@
   "wardrobe": {
     "insights": {
       "title": "Dolap özeti",
-      "summary": "Bu ay dolabının %{{percent}} kadarını giydin",
+      "summary": "Son 30 günde dolabının %{{percent}} kadarını giydin",
       "empty": "Henüz giysi yok",
       "mostWorn": "En çok giydiklerin",
       "notWorn": "Son 30 günde giymediklerin",

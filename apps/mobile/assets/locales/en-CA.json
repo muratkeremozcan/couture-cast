@@ -177,7 +177,7 @@
   "wardrobe": {
     "insights": {
       "title": "Closet insights",
-      "summary": "You wore {{percent}}% of your closet this month",
+      "summary": "You wore {{percent}}% of your closet in the last 30 days",
       "empty": "No garments yet",
       "mostWorn": "Most worn",
       "notWorn": "Not worn in 30 days",

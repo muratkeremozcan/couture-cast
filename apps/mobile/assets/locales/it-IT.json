@@ -177,7 +177,7 @@
   "wardrobe": {
     "insights": {
       "title": "Il tuo armadio in cifre",
-      "summary": "Questo mese hai indossato il {{percent}}% dei tuoi capi",
+      "summary": "Hai indossato il {{percent}}% dei tuoi capi negli ultimi 30 giorni",
       "empty": "Nessun capo per ora",
       "mostWorn": "Più indossati",
       "notWorn": "Mai indossati negli ultimi 30 giorni",

@@ -31,7 +31,7 @@ export function NavRow({
       href={href}
       data-testid={testId}
       className={`flex min-h-touch items-center justify-between gap-2 font-medium text-ink ${
-        compact ? 'py-2 text-sm' : 'py-3 text-base'
+        compact ? 'text-sm' : 'py-3 text-base'
       } ${last ? '' : 'border-b border-line'}`}
     >
       <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-4 gap-y-1 [overflow-wrap:anywhere]">

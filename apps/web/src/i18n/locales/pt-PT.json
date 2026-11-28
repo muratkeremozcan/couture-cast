@@ -295,7 +295,7 @@
   "wardrobe": {
     "insights": {
       "title": "Resumo do teu roupeiro",
-      "summary": "Usaste {{percent}}% do roupeiro este mês",
+      "summary": "Usaste {{percent}}% do roupeiro nos últimos 30 dias",
       "empty": "Ainda não tens peças",
       "mostWorn": "Mais usadas",
       "notWorn": "Sem uso há 30 dias",

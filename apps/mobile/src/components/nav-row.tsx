@@ -34,7 +34,7 @@ export function NavRow({
         {
           minHeight: shell.touchTarget,
           gap: space[3],
-          paddingVertical: compact ? space[2] : space[3],
+          paddingVertical: compact ? space[1] : space[3],
           borderBottomColor: colors.line,
         },
       ]}
