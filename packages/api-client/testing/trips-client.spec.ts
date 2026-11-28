@@ -10,6 +10,7 @@ import {
 import {
   TRIPS_PATH,
   tripDateSchema,
+  tripResponseSchema,
   type CreateTripInput,
   type TripDetail,
   type TripSummary,
@@ -36,6 +37,24 @@ const assigned: TripDetail = {
   ...trip,
   days: [{ date: summary.startDate, forecast: null, savedLookId: 'selected-look' }],
 }
+
+it('[7.33-CONTRACT] rejects a detail with duplicate dates even when its count is correct', () => {
+  const first = trip.days[0]
+  const candidate = {
+    ...trip,
+    endDate: '2027-03-14',
+    days: [first, first],
+  }
+  const parsed = tripResponseSchema.safeParse({ data: candidate })
+  expect(parsed).toMatchObject({
+    success: false,
+    error: {
+      issues: [
+        { path: ['data', 'days'], message: 'Trip days must cover all dates in order.' },
+      ],
+    },
+  })
+})
 
 function setupPlan() {
   type TripsClient = ReturnType<typeof createTripsClient>

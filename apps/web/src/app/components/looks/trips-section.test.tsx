@@ -57,9 +57,9 @@ const detail: TripDetail = {
   ...summary,
   days: [{ date, forecast: null, savedLookId: null }],
 }
+const rainySummary = { ...summary, endDate: '2027-03-15' }
 const rainyTrip: TripDetail = {
-  ...detail,
-  endDate: '2027-03-15',
+  ...rainySummary,
   days: [
     { date, forecast: { condition: 'rain', lowC: 7, highC: 14 }, savedLookId: null },
     { date: '2027-03-15', forecast: null, savedLookId: null },
@@ -201,7 +201,7 @@ it('[7.33-WEB] retries a failed draft city read and links to location setup when
 it('[7.33-WEB] reads and extends the picker, changes one day, and returns to the trip list', async () => {
   const second = { ...saved, id: 'night-look', title: 'Night layers' }
   useMswHandlers(
-    http.get(`*${TRIPS_PATH}`, () => HttpResponse.json({ data: [rainyTrip] })),
+    http.get(`*${TRIPS_PATH}`, () => HttpResponse.json({ data: [rainySummary] })),
     http.get(`*${TRIPS_PATH}/${summary.id}`, () =>
       HttpResponse.json({ data: rainyTrip })
     ),
@@ -318,4 +318,40 @@ it('suppresses hidden and signed-out reads, then offers retry on a transient fai
   render(<TripsSection />)
   expect(screen.queryByTestId('trips-section')).toBeNull()
   expect(reads).toHaveBeenCalledTimes(2)
+})
+
+it('[7.33-PRIVATE] hides a draft during focus reauthorization and restores it after approval', async () => {
+  const nextDate = '2027-03-15'
+  let checks = 0
+  let release!: () => void
+  const recheck = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  useMswHandlers(
+    http.get(`*${TRIPS_PATH}`, async () => {
+      checks += 1
+      if (checks === 3) await recheck
+      return HttpResponse.json({ data: [] })
+    }),
+    http.get('*/api/v1/locations', () => HttpResponse.json({ data: [location] }))
+  )
+  const user = userEvent.setup()
+  render(<TripsSection />)
+  await user.click(await screen.findByTestId('trips-new'))
+  const start = await screen.findByLabelText('Start date')
+  fireEvent.change(start, { target: { value: date } })
+  fireEvent.change(screen.getByLabelText('End date'), { target: { value: nextDate } })
+  try {
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    await waitFor(() => expect(checks).toBe(3))
+    expect(screen.queryByLabelText('Start date')).toBeNull()
+    expect(screen.queryByText(location.label)).toBeNull()
+  } finally {
+    release()
+  }
+  expect(await screen.findByLabelText('Start date')).toHaveValue(date)
+  expect(screen.getByLabelText('End date')).toHaveValue(nextDate)
+  expect(screen.getByLabelText('Destination')).toHaveValue(location.id)
 })
