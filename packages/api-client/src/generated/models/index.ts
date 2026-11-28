@@ -2931,7 +2931,7 @@ export interface CheckoutSessionResponseData {
  */
 export interface ChooseTripLookInput {
   /**
-   *
+   * Destination-local calendar date in YYYY-MM-DD format, with year 0001 through 9999.
    * @type {string}
    * @memberof ChooseTripLookInput
    */
@@ -7125,7 +7125,7 @@ export interface CreateSilhouetteUploadUrlResponseData {
   expiresAt: string
 }
 /**
- *
+ * The start and end form an inclusive span of 1 to 14 destination-local dates. The end is on or after the start.
  * @export
  * @interface CreateTripInput
  */
@@ -7137,13 +7137,13 @@ export interface CreateTripInput {
    */
   locationId: string
   /**
-   *
+   * Destination-local calendar date in YYYY-MM-DD format, with year 0001 through 9999.
    * @type {string}
    * @memberof CreateTripInput
    */
   startDate: string
   /**
-   *
+   * Destination-local calendar date in YYYY-MM-DD format, with year 0001 through 9999.
    * @type {string}
    * @memberof CreateTripInput
    */
@@ -21660,13 +21660,13 @@ export interface Trip {
    */
   destination: TripSummaryDestination
   /**
-   *
+   * Destination-local calendar date in YYYY-MM-DD format, with year 0001 through 9999.
    * @type {string}
    * @memberof Trip
    */
   startDate: string
   /**
-   *
+   * Destination-local calendar date in YYYY-MM-DD format, with year 0001 through 9999.
    * @type {string}
    * @memberof Trip
    */
@@ -21685,7 +21685,7 @@ export interface Trip {
  */
 export interface TripDay {
   /**
-   *
+   * Destination-local calendar date in YYYY-MM-DD format, with year 0001 through 9999.
    * @type {string}
    * @memberof TripDay
    */
@@ -21785,6 +21785,12 @@ export interface TripListResponse {
    * @memberof TripListResponse
    */
   data: Array<TripSummary>
+  /**
+   *
+   * @type {string}
+   * @memberof TripListResponse
+   */
+  nextCursor?: string
 }
 /**
  *
@@ -21818,13 +21824,13 @@ export interface TripSummary {
    */
   destination: TripSummaryDestination
   /**
-   *
+   * Destination-local calendar date in YYYY-MM-DD format, with year 0001 through 9999.
    * @type {string}
    * @memberof TripSummary
    */
   startDate: string
   /**
-   *
+   * Destination-local calendar date in YYYY-MM-DD format, with year 0001 through 9999.
    * @type {string}
    * @memberof TripSummary
    */

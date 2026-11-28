@@ -1403,6 +1403,7 @@
     "dateFormat": "AAAA-MM-GG",
     "dateError": "Inserisci un periodo da 1 a 14 giorni.",
     "noLooks": "Salva un look in Looks per sceglierlo qui.",
+    "moreTrips": "Altri viaggi",
     "moreLooks": "Altri look",
     "error": "Impossibile aggiornare i viaggi. Riprova.",
     "retry": "Riprova",

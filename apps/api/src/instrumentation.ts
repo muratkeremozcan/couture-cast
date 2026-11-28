@@ -236,6 +236,8 @@ export function redactIncomingHttpSpanUrl(request: IncomingMessage): Attributes 
 
 export function createNodeAutoInstrumentations() {
   return getNodeAutoInstrumentations({
+    // Nest's separate request span records the raw URL without a redaction hook.
+    '@opentelemetry/instrumentation-nestjs-core': { enabled: false },
     '@opentelemetry/instrumentation-undici': { startSpanHook: redactUndiciSpanUrl },
     '@opentelemetry/instrumentation-http': {
       startOutgoingSpanHook: redactOutgoingHttpSpanUrl,

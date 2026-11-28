@@ -1403,6 +1403,7 @@
     "dateFormat": "JJJJ-MM-TT",
     "dateError": "Gib einen Zeitraum von 1 bis 14 Tagen ein.",
     "noLooks": "Speichere einen Look unter Looks, um ihn hier auszuwählen.",
+    "moreTrips": "Weitere Reisen",
     "moreLooks": "Weitere Looks",
     "error": "Reisen konnten nicht aktualisiert werden. Versuche es erneut.",
     "retry": "Erneut versuchen",

@@ -1,5 +1,11 @@
-import type { SavedLocation } from './contracts/http/locations'
-import type { SavedLookListResponse } from './contracts/http/saved-looks'
+import {
+  listSavedLocationsResponseSchema,
+  type SavedLocation,
+} from './contracts/http/locations'
+import {
+  savedLookListResponseSchema,
+  type SavedLookListResponse,
+} from './contracts/http/saved-looks'
 import {
   createTripInputSchema,
   tripListResponseSchema,
@@ -8,27 +14,60 @@ import {
   type TripDetail,
   type TripSummary,
 } from './contracts/http/trips'
-import { ResponseError, type TripsApi } from './generated'
+import {
+  ResponseError,
+  type LocationsApi,
+  type TripsApi,
+  type WardrobeApi,
+} from './generated'
 import { withRequestDeadline } from './request-deadline'
 
+type TripApi = TripsApi &
+  Pick<LocationsApi, 'apiV1LocationsGet'> &
+  Pick<WardrobeApi, 'apiV1WardrobeSavedLooksGet'>
+
 export function createTripsClient(
-  resolveApi: (signal: AbortSignal) => TripsApi | Promise<TripsApi>
+  resolveApi: (signal: AbortSignal) => TripApi | Promise<TripApi>,
+  execute: <T>(send: () => Promise<T>, signal: AbortSignal) => Promise<T> = (send) =>
+    send()
 ) {
   const request = async <T>(
     signal: AbortSignal,
-    send: (api: TripsApi, options: RequestInit) => Promise<T>
+    send: (api: TripApi, options: RequestInit) => Promise<T>
   ) =>
-    withRequestDeadline(10_000, [signal], async (requestSignal) => {
-      const api = await resolveApi(requestSignal)
-      return send(api, { signal: requestSignal, cache: 'no-store' })
-    })
+    withRequestDeadline(10_000, [signal], (requestSignal) =>
+      execute(async () => {
+        const api = await resolveApi(requestSignal)
+        return send(api, { signal: requestSignal, cache: 'no-store' })
+      }, requestSignal)
+    )
 
   return {
-    async list(signal: AbortSignal) {
+    async listLocations(this: void, signal: AbortSignal) {
       const response = await request(signal, (api, options) =>
-        api.apiV1CommercePremiumTripsGet(options)
+        api.apiV1LocationsGet(options)
       )
-      return tripListResponseSchema.parse(response).data
+      return listSavedLocationsResponseSchema.parse(response).data
+    },
+    async listLooks(this: void, offset: number, signal: AbortSignal) {
+      const response = await request(signal, (api, options) =>
+        api.apiV1WardrobeSavedLooksGet(
+          {
+            includeToday: 'true',
+            sort: 'created_desc',
+            limit: 24,
+            offset,
+          },
+          options
+        )
+      )
+      return savedLookListResponseSchema.parse(response)
+    },
+    async list(signal: AbortSignal, cursor?: string) {
+      const response = await request(signal, (api, options) =>
+        api.apiV1CommercePremiumTripsGet({ cursor }, options)
+      )
+      return tripListResponseSchema.parse(response)
     },
     async read(tripId: string, signal: AbortSignal) {
       const response = await request(signal, (api, options) =>
@@ -68,6 +107,7 @@ type LookPicker = {
 type TripsState = {
   access: 'loading' | 'ready' | 'denied' | 'failed'
   trips: TripSummary[]
+  nextCursor: string | undefined
   view: 'list' | 'create' | 'detail'
   detail: TripDetail | null
   locations: SavedLocation[]
@@ -80,6 +120,7 @@ type TripsState = {
 const initialState: TripsState = {
   access: 'loading',
   trips: [],
+  nextCursor: undefined,
   view: 'list',
   detail: null,
   locations: [],
@@ -87,6 +128,10 @@ const initialState: TripsState = {
   busy: false,
   error: null,
   saved: false,
+}
+
+function compareTrips(left: TripSummary, right: TripSummary): number {
+  return right.startDate.localeCompare(left.startDate) || left.id.localeCompare(right.id)
 }
 
 /** Account-scoped state for the web and native Trips sections. A new read fences late writes. */
@@ -97,7 +142,10 @@ export class TripsPlan {
   private readonly listeners = new Set<() => void>()
 
   constructor(
-    private readonly trips: ReturnType<typeof createTripsClient>,
+    private readonly trips: Pick<
+      ReturnType<typeof createTripsClient>,
+      'list' | 'read' | 'create' | 'chooseLook'
+    >,
     private readonly listLocations: (signal: AbortSignal) => Promise<SavedLocation[]>,
     private readonly listLooks: (
       offset: number,
@@ -140,9 +188,13 @@ export class TripsPlan {
       if (current()) success(result)
     } catch (error) {
       if (!current()) return
-      if (error instanceof ResponseError && [401, 403].includes(error.response.status)) {
+      const status = error instanceof ResponseError ? error.response.status : null
+      if (status === 401 || status === 403) {
         this.openId = null
         this.set({ ...initialState, access: 'denied' })
+      } else if (status === 503) {
+        this.openId = null
+        this.set({ ...initialState, access: 'failed' })
       } else {
         failure()
       }
@@ -161,18 +213,44 @@ export class TripsPlan {
     const tripId = this.openId
     return this.run(
       async (signal) => {
-        const trips = await this.trips.list(signal)
-        const detail =
-          tripId && trips.some(({ id }) => id === tripId)
-            ? await this.trips.read(tripId, signal)
-            : null
-        return { trips, detail }
+        const page = await this.trips.list(signal)
+        const detail = tripId
+          ? await this.trips.read(tripId, signal).catch((error: unknown) => {
+              if (error instanceof ResponseError && error.response.status === 404)
+                return null
+              throw error
+            })
+          : null
+        return { page, detail }
       },
-      ({ trips, detail }) => {
+      ({ page, detail }) => {
         this.openId = detail?.id ?? null
-        this.set({ access: 'ready', trips, detail, view: detail ? 'detail' : 'list' })
+        this.set({
+          access: 'ready',
+          trips: page.data,
+          nextCursor: page.nextCursor,
+          detail,
+          view: detail ? 'detail' : 'list',
+        })
       },
       () => this.set({ access: 'failed' })
+    )
+  }
+
+  moreTrips = () => {
+    const { nextCursor, trips } = this.state
+    if (!nextCursor || this.request) return
+    return this.run(
+      (signal) => this.trips.list(signal, nextCursor),
+      (page) => {
+        const existing = new Set(trips.map(({ id }) => id))
+        this.set({
+          trips: [...trips, ...page.data.filter(({ id }) => !existing.has(id))].sort(
+            compareTrips
+          ),
+          nextCursor: page.nextCursor,
+        })
+      }
     )
   }
 
@@ -196,7 +274,14 @@ export class TripsPlan {
   newTrip = () => {
     if (this.state.access !== 'ready' || this.request) return
     this.set({ view: 'create' })
-    return this.run(this.listLocations, (locations) => this.set({ locations }))
+    return this.run(
+      async (signal) => {
+        // Verify Trip access before an independently accessible saved-location read.
+        await this.trips.list(signal)
+        return this.listLocations(signal)
+      },
+      (locations) => this.set({ locations })
+    )
   }
 
   openTrip = (tripId: string) => {
@@ -225,11 +310,7 @@ export class TripsPlan {
       (detail) => {
         const { days, ...summary } = detail
         const trips = [summary, ...this.state.trips.filter(({ id }) => id !== detail.id)]
-        trips.sort(
-          (left, right) =>
-            right.startDate.localeCompare(left.startDate) ||
-            left.id.localeCompare(right.id)
-        )
+        trips.sort(compareTrips)
         this.openId = detail.id
         this.set({ view: 'detail', detail: { ...summary, days }, trips, locations: [] })
       }
@@ -243,14 +324,20 @@ export class TripsPlan {
   }
 
   moreLooks = () => {
-    const picker = this.state.picker
-    if (!picker || picker.nextOffset === null || this.request) return
+    const { detail, picker } = this.state
+    if (!detail || !picker || picker.nextOffset === null || this.request) return
     const offset = picker.nextOffset
     return this.run(
-      (signal) => this.listLooks(offset, signal),
-      (page) => {
+      async (signal) => {
+        // The general saved-look list is also available to pending teens.
+        const trip = await this.trips.read(detail.id, signal)
+        const page = await this.listLooks(offset, signal)
+        return { trip, page }
+      },
+      ({ trip, page }) => {
         const next = page.offset + page.data.length
         this.set({
+          detail: trip,
           picker: {
             date: picker.date,
             looks: [

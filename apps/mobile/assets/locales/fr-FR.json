@@ -1403,6 +1403,7 @@
     "dateFormat": "AAAA-MM-JJ",
     "dateError": "Saisis une période de 1 à 14 jours.",
     "noLooks": "Enregistre une tenue dans Looks pour la choisir ici.",
+    "moreTrips": "Plus de voyages",
     "moreLooks": "Plus de tenues",
     "error": "Impossible de mettre à jour tes voyages. Réessaie.",
     "retry": "Réessayer",

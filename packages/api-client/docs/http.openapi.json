@@ -14669,11 +14669,13 @@
           },
           "startDate": {
             "type": "string",
-            "format": "date"
+            "format": "date",
+            "description": "Destination-local calendar date in YYYY-MM-DD format, with year 0001 through 9999."
           },
           "endDate": {
             "type": "string",
-            "format": "date"
+            "format": "date",
+            "description": "Destination-local calendar date in YYYY-MM-DD format, with year 0001 through 9999."
           }
         },
         "required": [
@@ -14681,14 +14683,16 @@
           "startDate",
           "endDate"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "The start and end form an inclusive span of 1 to 14 destination-local dates. The end is on or after the start."
       },
       "ChooseTripLookInput": {
         "type": "object",
         "properties": {
           "date": {
             "type": "string",
-            "format": "date"
+            "format": "date",
+            "description": "Destination-local calendar date in YYYY-MM-DD format, with year 0001 through 9999."
           },
           "savedLookId": {
             "type": "string",
@@ -14709,7 +14713,13 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/TripSummary"
-            }
+            },
+            "maxItems": 25
+          },
+          "nextCursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
           }
         },
         "required": [
@@ -14743,11 +14753,13 @@
           },
           "startDate": {
             "type": "string",
-            "format": "date"
+            "format": "date",
+            "description": "Destination-local calendar date in YYYY-MM-DD format, with year 0001 through 9999."
           },
           "endDate": {
             "type": "string",
-            "format": "date"
+            "format": "date",
+            "description": "Destination-local calendar date in YYYY-MM-DD format, with year 0001 through 9999."
           }
         },
         "required": [
@@ -14796,7 +14808,8 @@
         "properties": {
           "date": {
             "type": "string",
-            "format": "date"
+            "format": "date",
+            "description": "Destination-local calendar date in YYYY-MM-DD format, with year 0001 through 9999."
           },
           "forecast": {
             "type": [
@@ -31518,13 +31531,37 @@
           }
         ],
         "summary": "List the member’s private trips",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "description": "Use nextCursor from the previous page."
+            },
+            "required": false,
+            "description": "Use nextCursor from the previous page.",
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Trip summaries",
+            "description": "Trip summaries in pages of up to 25",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TripListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid trip input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestHttpError"
                 }
               }
             }

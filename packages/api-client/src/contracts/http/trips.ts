@@ -5,8 +5,22 @@ import { weatherConditionSchema } from './weather'
 
 export const TRIPS_PATH = '/api/v1/commerce/premium/trips'
 export const MAX_TRIP_DAYS = 14
-export const tripDateSchema = z.iso.date().refine((date) => !date.startsWith('0000-'))
+export const TRIP_PAGE_SIZE = 25
+export const tripDateSchema = z.iso
+  .date()
+  .refine((date) => !date.startsWith('0000-'))
+  .openapi({
+    description:
+      'Destination-local calendar date in YYYY-MM-DD format, with year 0001 through 9999.',
+  })
 const identifier = z.string().min(1).max(128)
+export const tripListQuerySchema = z
+  .object({
+    cursor: identifier
+      .optional()
+      .openapi({ description: 'Use nextCursor from the previous page.' }),
+  })
+  .strict()
 export const tripParamsSchema = z.object({ tripId: identifier })
 
 // UTC midnight is a calendar arithmetic representation, not the start time of the trip day.
@@ -25,6 +39,10 @@ export const createTripInputSchema = z
     },
     { message: 'Trips must cover 1 to 14 dates.', path: ['endDate'] }
   )
+  .openapi({
+    description:
+      'The start and end form an inclusive span of 1 to 14 destination-local dates. The end is on or after the start.',
+  })
 
 export const chooseTripLookInputSchema = z
   .object({ date: tripDateSchema, savedLookId: identifier })
@@ -44,8 +62,8 @@ const tripSummarySchema = z
 
 const tripForecastSchema = z.object({
   condition: weatherConditionSchema,
-  highC: z.number(),
-  lowC: z.number(),
+  highC: z.number().finite(),
+  lowC: z.number().finite(),
 })
 
 const tripDaySchema = z
@@ -64,7 +82,10 @@ const tripSchema = tripSummarySchema
   .openapi('Trip')
 
 export const tripResponseSchema = z.object({ data: tripSchema })
-export const tripListResponseSchema = z.object({ data: z.array(tripSummarySchema) })
+export const tripListResponseSchema = z.object({
+  data: z.array(tripSummarySchema).max(TRIP_PAGE_SIZE),
+  nextCursor: identifier.optional(),
+})
 export type CreateTripInput = z.infer<typeof createTripInputSchema>
 export type TripSummary = z.infer<typeof tripSummarySchema>
 export type TripForecast = z.infer<typeof tripForecastSchema>
@@ -109,7 +130,12 @@ export function registerTripContracts(
     method: 'get',
     path: TRIPS_PATH,
     summary: 'List the member’s private trips',
-    responses: { 200: response('Trip summaries', list), ...errors },
+    request: { query: tripListQuerySchema },
+    responses: {
+      200: response('Trip summaries in pages of up to 25', list),
+      400: invalid,
+      ...errors,
+    },
   })
   registry.registerPath({
     ...shared,

@@ -9,6 +9,7 @@ import {
 import { Prisma, PrismaClient, type Trip } from '@prisma/client'
 import {
   PREMIUM_PLANNER_DISABLED_MESSAGE,
+  TRIP_PAGE_SIZE,
   tripDateTimestamp,
   type CreateTripInput,
   type TripForecast,
@@ -128,14 +129,21 @@ export class TripsService {
     return { data: { ...summarize(trip), days } }
   }
 
-  async list(actor: RequestAuthContext): Promise<TripListResponse> {
+  async list(actor: RequestAuthContext, cursor?: string): Promise<TripListResponse> {
     const trips = await this.withAccess(actor, (db) =>
       db.trip.findMany({
         where: { user_id: actor.userId },
         orderBy: [{ start_date: 'desc' }, { id: 'asc' }],
+        take: TRIP_PAGE_SIZE + 1,
+        ...(cursor && {
+          cursor: { id_user_id: { id: cursor, user_id: actor.userId } },
+          skip: 1,
+        }),
       })
     )
-    return { data: trips.map(summarize) }
+    const data = trips.slice(0, TRIP_PAGE_SIZE).map(summarize)
+    const nextCursor = trips.length > TRIP_PAGE_SIZE ? data.at(-1)?.id : undefined
+    return { data, ...(nextCursor && { nextCursor }) }
   }
 
   async create(actor: RequestAuthContext, input: CreateTripInput): Promise<TripResponse> {

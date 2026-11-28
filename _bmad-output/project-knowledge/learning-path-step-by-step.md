@@ -176,10 +176,10 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: Step 89, Story CC-7.32, Closet insights.
-  Its plan is `_bmad-output/implementation-artifacts/spec-7-32-closet-insights.md`.
+- Latest step: Step 90, Story CC-7.33, Trips.
+  Its plan is `_bmad-output/implementation-artifacts/spec-7-33-trips.md`.
   Epic 7 remains `in-progress` in `sprint-status.yaml`.
-- Previous completed step: Step 88, Story CC-7.31, merged on `main` as `efe7dea5` (PR #315).
+- Previous completed step: Step 89, Story CC-7.32, Closet insights, merged on `main` as `684d4c02` (PR #316).
 - Previous completed step: Step 58, production status and nightly health, the project close on 2026-11-19, merged on `main` (including its production follow-ups: image uploads straight to storage, hosted wardrobe workers and manual tagging, community lookbook fix, advisor erase and planner week races, and production profile/location checks).
   It has no story; its `Evidence boundaries` section names what only GitHub's runners can prove.
   Delivery for Epic 6 stays `in-progress` while `6-15b-expo-sdk-55-58-upgrade` stays `backlog`.
@@ -352,6 +352,7 @@ Read it before changing or adding a numbered step.
 |   87 | Style one garment with your closet and reopen the pieces you saved.          |
 |   88 | Record the pieces you wore today and undo a look you logged.                 |
 |   89 | See what you wore in the last 30 days and find pieces to wear again.         |
+|   90 | Plan a saved look per day of a private trip.                                 |
 
 ## Special feature: AI garment tagging
 
@@ -23093,7 +23094,8 @@ The member can create a trip on the web and reopen it on a phone.
    trace URL attributes. The destination and calendar never enter the browser address.
 2. Recheck Trips after foregrounding and clear its data while the check is pending.
    Cancel outstanding reads and writes when the member changes.
-3. Keep a snapshot of the saved city's label and zone in the trip so removing a city from
+3. Page the trip list in groups of 25 so the growing list stays usable.
+4. Keep a snapshot of the saved city's label and zone in the trip so removing a city from
    weather settings preserves the itinerary.
 
 **Story reference**

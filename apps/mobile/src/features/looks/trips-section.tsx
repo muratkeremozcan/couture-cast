@@ -2,17 +2,20 @@ import { useCallback, useState, useSyncExternalStore } from 'react'
 import { router, useFocusEffect } from 'expo-router'
 import { AppState, Pressable, Text, TextInput, View } from 'react-native'
 import { useTranslation } from 'react-i18next'
-import { abortError, createTripsClient, TripsPlan } from '@couture/api-client'
+import {
+  abortError,
+  createTripsClient,
+  ResponseError,
+  TripsPlan,
+} from '@couture/api-client'
 import { tripDateTimestamp } from '@couture/api-client/contracts/http'
 import { createMobileApiClient } from '@/src/lib/api-client'
 import { formatTemperature } from '@/src/lib/formatters'
-import { listLocationsFromMobile } from '@/src/lib/locations'
 import {
   mobileApplicationUserId,
   mobileIdentityEpoch,
   resolveMobileAccessToken,
 } from '@/src/lib/mobile-auth'
-import { listSavedLooksPageFromMobile } from '@/src/lib/saved-looks'
 import { useTokens } from '@/src/theme/tokens'
 import { LooksCollage, savedLookCells, useSavedLookName } from './looks-tile'
 
@@ -50,12 +53,12 @@ function TripButton({
         paddingHorizontal: space[3],
         borderWidth: 1,
         borderRadius: radius.md,
-        borderColor: primary ? colors.ink : colors.lineStrong,
-        backgroundColor: primary ? colors.ink : 'transparent',
+        borderColor: primary ? colors.inverse : colors.lineStrong,
+        backgroundColor: primary ? colors.inverse : 'transparent',
         opacity: disabled ? 0.5 : 1,
       }}
     >
-      <Text style={{ color: primary ? colors.inverse : colors.ink, fontWeight: '600' }}>
+      <Text style={{ color: primary ? colors.onInverse : colors.ink, fontWeight: '600' }}>
         {label}
       </Text>
     </Pressable>
@@ -73,30 +76,11 @@ function MemberTrips({ owner, epoch }: { owner: string; epoch: number }) {
     const resolveApi = async (signal: AbortSignal) => {
       const accessToken = await resolveMobileAccessToken()
       if (signal.aborted || !current()) throw abortError('Trip request superseded')
-      if (!accessToken) throw new Error('Missing member session')
+      if (!accessToken) throw new ResponseError(new Response(null, { status: 401 }))
       return createMobileApiClient({ accessToken })
     }
-    return new TripsPlan(
-      createTripsClient(resolveApi),
-      (signal) => listLocationsFromMobile(signal, current),
-      async (offset, signal) => {
-        const accessToken = await resolveMobileAccessToken()
-        if (signal.aborted || !current()) throw abortError('Trip request superseded')
-        if (!accessToken) throw new Error('Missing member session')
-        return listSavedLooksPageFromMobile({
-          owner,
-          epoch,
-          accessToken,
-          includeToday: true,
-          sort: 'created_desc',
-          limit: 24,
-          offset,
-          signal,
-          skipLegacyImport: true,
-        })
-      },
-      current
-    )
+    const api = createTripsClient(resolveApi)
+    return new TripsPlan(api, api.listLocations, api.listLooks, current)
   })
   const state = useSyncExternalStore(plan.subscribe, plan.getSnapshot, plan.getSnapshot)
 
@@ -170,6 +154,13 @@ function MemberTrips({ owner, epoch }: { owner: string; epoch: number }) {
               <Text style={muted}>{span(trip.startDate, trip.endDate)}</Text>
             </Pressable>
           ))}
+          {state.nextCursor && (
+            <TripButton
+              label={t('trips.moreTrips')}
+              disabled={busy}
+              onPress={() => void plan.moreTrips()}
+            />
+          )}
           <TripButton
             label={t('trips.new')}
             testID="trips-new"
@@ -381,6 +372,9 @@ function TripDraft({
   return (
     <>
       {locations.length > 0 && <TripForm locations={locations} busy={busy} plan={plan} />}
+      {!busy && locations.length === 0 && error === 'request' && (
+        <TripButton label={t('trips.retry')} onPress={() => void plan.newTrip()} />
+      )}
       {!busy && !error && (
         <TripButton
           label={t('trips.addDestination')}

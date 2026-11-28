@@ -3,15 +3,17 @@ title: 'Story CC-7.33: Trips'
 type: feature
 ticket: '7-33-trips'
 created: '2026-11-28'
-status: in-review
+status: built
 baseline_revision: '684d4c021a353c4b0a8fbbe7742f52d4be4db8e2'
 route: full
 route_source: pinned
 risk: high
 review: thorough
 review_source: pinned
-lenses_ran: []
-review_loop_iteration: 0
+lenses_ran:
+  - independent-full-diff
+  - codex-security
+review_loop_iteration: 1
 context:
   - '_bmad-output/planning-artifacts/epics.md'
   - '_bmad-output/implementation-artifacts/epic-7-context.md'
@@ -71,7 +73,7 @@ web and native. Plans persist to the member account and reopen on either device.
 - [x] Persist private trips and their owned saved-look assignments.
 - [x] Expose authenticated create, list, detail and assignment operations.
 - [x] Build destination and date entry, trip reopening and day selection on web and native.
-- [ ] Integrate TEA coverage, complete the full review and verify the PR head in CI.
+- [x] Integrate TEA coverage and complete the full combined review.
 
 - Given an entitled member, when they open Looks > Plan, then they can open Trips below the
   week, create a trip with a saved destination, and choose a saved look for each date.
@@ -91,9 +93,29 @@ trip route patterns. The member can add destinations through the existing locati
 
 ## Review triage log
 
+The combined review covered `684d4c021a353c4b0a8fbbe7742f52d4be4db8e2..7ae6ef364418158e84ebfa3ba59f59eea58d4c9a`.
+The static Codex Security scan `7ae6ef364418_20261128T203931Z` covered all 70 changed files and
+found zero reportable vulnerabilities. Coverage was partial because deployment reachability,
+cross-tab timing and shared resource impact had static proof gaps. The fixes below address
+those code paths. CI verifies the published revision.
+
+| Finding | Disposition                                                                                       |
+| ------- | ------------------------------------------------------------------------------------------------- |
+| P0-1    | Use contrasting inverse colors for the trip actions and visible outlines for the fields.          |
+| P0-2    | Document the date refinements in OpenAPI and regenerate the SDK.                                  |
+| P0-3    | Seed the forecast test with a supported provider name.                                            |
+| P0-4    | Extend route, client and screen tests to cover the relevant branches.                             |
+| P1-1    | Preserve access errors and clear prior state when authorization or Planner availability changes.  |
+| P1-2    | Use verified principal credentials, retry a rotated bearer, and expose draft recovery.            |
+| P2-1    | Disable the NestJS instrumenter that records raw request URLs.                                    |
+| P2-2    | Cover consent transitions, input validation, forecast degradation and RLS.                        |
+| P2-3    | Page the Trips list, require finite forecast temperatures and use the Looks translation instance. |
+| P3-1    | Add the Step 90 index and test links and close the sprint story.                                  |
+
 ## Design notes
 
-- `GET /api/v1/commerce/premium/trips` lists summaries. `POST` takes `locationId`,
+- `GET /api/v1/commerce/premium/trips` lists up to 25 summaries per page. Pass the returned
+  `nextCursor` as `cursor` to continue. `POST` takes `locationId`,
   `startDate` and `endDate` and returns a detail. `GET /:tripId` reads a detail.
   `PUT /:tripId/days` takes `date` and `savedLookId` and returns the updated detail.
   Keeping dates in the body keeps them out of infrastructure URL logs.

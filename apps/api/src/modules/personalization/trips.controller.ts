@@ -7,6 +7,7 @@ import {
   Param,
   Post,
   Put,
+  Query,
   UseGuards,
 } from '@nestjs/common'
 import {
@@ -14,6 +15,7 @@ import {
   chooseTripLookInputSchema,
   createTripInputSchema,
   tripParamsSchema,
+  tripListQuerySchema,
 } from '../../contracts/http.js'
 import { AuthContext, ConsentCheckedInTransaction } from '../auth/security.decorators.js'
 import { RequestAuthGuard } from '../auth/security.guards.js'
@@ -28,8 +30,10 @@ export class TripsController {
 
   @Get()
   @ConsentCheckedInTransaction()
-  listTrips(@AuthContext() actor: RequestAuthContext) {
-    return this.trips.list(actor)
+  listTrips(@AuthContext() actor: RequestAuthContext, @Query() rawQuery: unknown) {
+    const query = tripListQuerySchema.safeParse(rawQuery)
+    if (!query.success) throw new BadRequestException('Invalid trip cursor')
+    return this.trips.list(actor, query.data.cursor)
   }
 
   @Post()

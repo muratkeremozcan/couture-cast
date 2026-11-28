@@ -3,55 +3,71 @@
 import Link from 'next/link'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
-import { abortError, createTripsClient, TripsPlan } from '@couture/api-client'
+import {
+  abortError,
+  createTripsClient,
+  ResponseError,
+  TripsPlan,
+} from '@couture/api-client'
 import { tripDateTimestamp } from '@couture/api-client/contracts/http'
+import { getI18n } from '../../../i18n'
 import { createWebApiClient } from '../../../lib/api-client'
-import { listLocationsFromWeb } from '../../../lib/locations'
 import { formatPlannerTemperature } from '../../../lib/planner'
 import { SET_CITY_FROM_PLANNER } from '../../../lib/ritual'
-import { listSavedLooksPageFromWeb } from '../../../lib/saved-looks'
 import {
-  currentWebSessionBearer,
-  isLiveScope,
-  useWebSessionScope,
+  captureWebStyleBearer,
+  currentWebStyleScope,
+  currentWebSessionOwner,
+  isSessionRecheckError,
+  readAsMember,
+  useWebStyleScope,
 } from '../../../lib/use-web-session'
 import { LooksCollage, savedLookCells, useSavedLookName } from './looks-tile'
 
-const button =
-  'inline-flex min-h-touch items-center justify-center rounded-lg border border-line px-3 py-2 text-sm font-semibold text-ink focus-visible:outline-focus-essential disabled:opacity-50'
-const primary = `${button} border-ink bg-ink text-paper`
+const buttonBase =
+  'inline-flex min-h-touch items-center justify-center rounded-lg border px-3 py-2 text-sm font-semibold focus-visible:outline-focus-essential disabled:opacity-50'
+const button = `${buttonBase} border-line-strong text-ink`
+const primary = `${buttonBase} border-inverse bg-inverse text-on-inverse`
 const field =
-  'min-h-touch min-w-0 w-full rounded-lg border border-line bg-paper px-3 text-ink'
+  'min-h-touch min-w-0 w-full rounded-lg border border-line-strong bg-page px-3 text-ink'
 
 export function TripsSection() {
-  const scope = useWebSessionScope()
+  const scope = useWebStyleScope()
   return scope ? <MemberTrips key={scope} scope={scope} /> : null
 }
 
 function MemberTrips({ scope }: { scope: string }) {
-  const { t, i18n } = useTranslation()
+  const { t, i18n } = useTranslation('translation', {
+    i18n: getI18n(),
+    useSuspense: false,
+  })
   const locale = i18n.language
   const lookName = useSavedLookName()
   const [plan] = useState(() => {
-    const current = () => isLiveScope(scope)
-    const resolveApi = (signal: AbortSignal) => {
-      if (signal.aborted || !current()) throw abortError('Trip request superseded')
-      return createWebApiClient({ accessToken: currentWebSessionBearer() ?? undefined })
-    }
-    return new TripsPlan(
-      createTripsClient(resolveApi),
-      (signal) => listLocationsFromWeb(signal),
-      (offset, signal) =>
-        listSavedLooksPageFromWeb({
-          includeToday: true,
-          sort: 'created_desc',
-          limit: 24,
-          offset,
-          signal,
-          skipLegacyImport: true,
-        }),
-      current
+    const current = () => scope === currentWebStyleScope()
+    const owner = currentWebSessionOwner()
+    const api = createTripsClient(
+      (signal) => {
+        const accessToken = captureWebStyleBearer(scope)
+        if (signal.aborted || !accessToken) throw abortError('Trip request superseded')
+        return createWebApiClient({ accessToken })
+      },
+      (send, signal) =>
+        owner
+          ? readAsMember(
+              owner,
+              send,
+              (error) => error instanceof ResponseError && error.response.status === 401,
+              signal
+            ).catch((error: unknown) => {
+              if (isSessionRecheckError(error)) {
+                throw new ResponseError(new Response(null, { status: 503 }))
+              }
+              throw error
+            })
+          : send()
     )
+    return new TripsPlan(api, api.listLocations, api.listLooks, current)
   })
   const state = useSyncExternalStore(plan.subscribe, plan.getSnapshot, plan.getSnapshot)
 
@@ -103,39 +119,13 @@ function MemberTrips({ scope }: { scope: string }) {
         </>
       )}
       {state.access === 'ready' && state.view === 'list' && (
-        <>
-          {state.trips.length > 0 && (
-            <ul className="space-y-2">
-              {state.trips.map((trip) => (
-                <li key={trip.id}>
-                  <button
-                    type="button"
-                    aria-label={trip.destination.label}
-                    aria-describedby={`trip-range-${trip.id}`}
-                    className={`${button} w-full flex-col items-start`}
-                    onClick={() => void plan.openTrip(trip.id)}
-                  >
-                    <span>{trip.destination.label}</span>
-                    <span
-                      id={`trip-range-${trip.id}`}
-                      className="font-normal text-ink-muted"
-                    >
-                      {span(trip.startDate, trip.endDate)}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <button
-            type="button"
-            data-testid="trips-new"
-            className={primary}
-            onClick={() => void plan.newTrip()}
-          >
-            {t('trips.new')}
-          </button>
-        </>
+        <TripSummaries
+          plan={plan}
+          trips={state.trips}
+          nextCursor={state.nextCursor}
+          busy={busy}
+          span={span}
+        />
       )}
       {state.view !== 'list' && !picker && (
         <button type="button" className={button} disabled={busy} onClick={plan.back}>
@@ -260,6 +250,61 @@ function MemberTrips({ scope }: { scope: string }) {
   )
 }
 
+function TripSummaries({
+  plan,
+  trips,
+  nextCursor,
+  busy,
+  span,
+}: Pick<ReturnType<TripsPlan['getSnapshot']>, 'trips' | 'nextCursor' | 'busy'> & {
+  plan: TripsPlan
+  span: (start: string, end: string) => string
+}) {
+  const { t } = useTranslation('translation', { i18n: getI18n(), useSuspense: false })
+  return (
+    <>
+      {trips.length > 0 && (
+        <ul className="space-y-2">
+          {trips.map((trip) => (
+            <li key={trip.id}>
+              <button
+                type="button"
+                aria-label={trip.destination.label}
+                aria-describedby={`trip-range-${trip.id}`}
+                className={`${button} w-full flex-col items-start`}
+                onClick={() => void plan.openTrip(trip.id)}
+              >
+                <span>{trip.destination.label}</span>
+                <span id={`trip-range-${trip.id}`} className="font-normal text-ink-muted">
+                  {span(trip.startDate, trip.endDate)}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {nextCursor && (
+        <button
+          type="button"
+          className={button}
+          disabled={busy}
+          onClick={() => void plan.moreTrips()}
+        >
+          {t('trips.moreTrips')}
+        </button>
+      )}
+      <button
+        type="button"
+        data-testid="trips-new"
+        className={primary}
+        onClick={() => void plan.newTrip()}
+      >
+        {t('trips.new')}
+      </button>
+    </>
+  )
+}
+
 function formText(form: FormData, key: string): string {
   const value = form.get(key)
   return typeof value === 'string' ? value : ''
@@ -273,7 +318,7 @@ function TripDraft({
 }: Pick<ReturnType<TripsPlan['getSnapshot']>, 'locations' | 'busy' | 'error'> & {
   plan: TripsPlan
 }) {
-  const { t } = useTranslation()
+  const { t } = useTranslation('translation', { i18n: getI18n(), useSuspense: false })
   const destinationRef = useRef<HTMLSelectElement>(null)
   const hasLocations = locations.length > 0
   useEffect(() => {
@@ -342,6 +387,11 @@ function TripDraft({
             {t('trips.create')}
           </button>
         </form>
+      )}
+      {!busy && !hasLocations && error === 'request' && (
+        <button type="button" className={button} onClick={() => void plan.newTrip()}>
+          {t('trips.retry')}
+        </button>
       )}
       {!busy && !error && (
         <Link href={SET_CITY_FROM_PLANNER} className={button}>

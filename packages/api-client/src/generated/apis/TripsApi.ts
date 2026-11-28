@@ -19,6 +19,10 @@ import type {
   TripResponse,
 } from '../models/index'
 
+export interface ApiV1CommercePremiumTripsGetRequest {
+  cursor?: string
+}
+
 export interface ApiV1CommercePremiumTripsPostRequest {
   createTripInput: CreateTripInput
 }
@@ -39,8 +43,14 @@ export class TripsApi extends runtime.BaseAPI {
   /**
    * Creates request options for apiV1CommercePremiumTripsGet without sending the request
    */
-  async apiV1CommercePremiumTripsGetRequestOpts(): Promise<runtime.RequestOpts> {
+  async apiV1CommercePremiumTripsGetRequestOpts(
+    requestParameters: ApiV1CommercePremiumTripsGetRequest
+  ): Promise<runtime.RequestOpts> {
     const queryParameters: any = {}
+
+    if (requestParameters['cursor'] != null) {
+      queryParameters['cursor'] = requestParameters['cursor']
+    }
 
     const headerParameters: runtime.HTTPHeaders = {}
 
@@ -67,9 +77,11 @@ export class TripsApi extends runtime.BaseAPI {
    * List the member’s private trips
    */
   async apiV1CommercePremiumTripsGetRaw(
+    requestParameters: ApiV1CommercePremiumTripsGetRequest,
     initOverrides?: RequestInit | runtime.InitOverrideFunction
   ): Promise<runtime.ApiResponse<TripListResponse>> {
-    const requestOptions = await this.apiV1CommercePremiumTripsGetRequestOpts()
+    const requestOptions =
+      await this.apiV1CommercePremiumTripsGetRequestOpts(requestParameters)
     const response = await this.request(requestOptions, initOverrides)
 
     return new runtime.JSONApiResponse(response)
@@ -79,9 +91,13 @@ export class TripsApi extends runtime.BaseAPI {
    * List the member’s private trips
    */
   async apiV1CommercePremiumTripsGet(
+    requestParameters: ApiV1CommercePremiumTripsGetRequest = {},
     initOverrides?: RequestInit | runtime.InitOverrideFunction
   ): Promise<TripListResponse> {
-    const response = await this.apiV1CommercePremiumTripsGetRaw(initOverrides)
+    const response = await this.apiV1CommercePremiumTripsGetRaw(
+      requestParameters,
+      initOverrides
+    )
     return await response.value()
   }
 

@@ -1403,6 +1403,7 @@
     "dateFormat": "YYYY-MM-DD",
     "dateError": "Enter a range of 1 to 14 dates.",
     "noLooks": "Save a look in Looks to choose it here.",
+    "moreTrips": "More trips",
     "moreLooks": "More looks",
     "error": "Trips could not load your changes. Try again.",
     "retry": "Try again",
