@@ -2,6 +2,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-90-trips
 import {
   TRIPS_PATH,
+  savedLookListResponseSchema,
   type SavedLocation,
   type SavedLookContract,
   type TripDetail,
@@ -73,7 +74,17 @@ const saved: SavedLookContract = {
   weather: 'mild-dry',
   anchorGarmentId: null,
   anchorSnapshot: null,
-  composition: [],
+  composition: [
+    {
+      slotIndex: 0,
+      category: 'top',
+      kind: 'catalog',
+      itemId: 'oxford-shirt',
+      label: 'Oxford shirt',
+      missing: false,
+      imageAccess: null,
+    },
+  ],
   swaps: {},
   collection: null,
   comfort: null,
@@ -177,10 +188,11 @@ it('[7.33-WEB] retries a failed draft city read and links to location setup when
   render(<TripsSection />)
   await user.click(await screen.findByTestId('trips-new'))
   await user.click(await screen.findByRole('button', { name: 'Try again' }))
-  expect(await screen.findByRole('link', { name: 'Add a destination' })).toHaveAttribute(
-    'href',
-    expect.stringContaining('/locations')
-  )
+  const link = await screen.findByRole('link', { name: 'Add a destination' })
+  const address = new URL(link.getAttribute('href') ?? '', window.location.origin)
+  expect(address.pathname).toBe('/settings/places')
+  expect(address.searchParams.get('addLocation')).toBe('1')
+  expect(address.searchParams.get('returnTo')).toBe('/looks?segment=plan')
   expect(locationReads).toBe(2)
   await user.click(screen.getByRole('button', { name: 'Back to trips' }))
   expect(await screen.findByTestId('trips-new')).toBeVisible()
@@ -195,12 +207,14 @@ it('[7.33-WEB] reads and extends the picker, changes one day, and returns to the
     ),
     http.get('*/api/v1/wardrobe/saved-looks', ({ request }) => {
       const offset = Number(new URL(request.url).searchParams.get('offset'))
-      return HttpResponse.json({
-        data: [offset === 0 ? saved : second],
-        offset,
-        total: 2,
-        limit: 24,
-      })
+      return HttpResponse.json(
+        savedLookListResponseSchema.parse({
+          data: [offset === 0 ? saved : second],
+          offset,
+          total: 2,
+          limit: 24,
+        })
+      )
     }),
     http.put(`*${TRIPS_PATH}/${summary.id}/days`, async ({ request }) => {
       expect(await request.json()).toEqual({ date, savedLookId: second.id })

@@ -3,7 +3,10 @@
 import { expect, it, vi } from 'vitest'
 import { createApiClient } from '../src/client'
 import { PREMIUM_PLANNER_DISABLED_MESSAGE } from '../src/contracts/http/planner'
-import type { SavedLookListResponse } from '../src/contracts/http/saved-looks'
+import {
+  savedLookListResponseSchema,
+  type SavedLookListResponse,
+} from '../src/contracts/http/saved-looks'
 import {
   TRIPS_PATH,
   tripDateSchema,
@@ -62,7 +65,14 @@ it('[7.33-CONTRACT] forwards the bearer, private cache policy, cancellation, and
     .mockResolvedValueOnce(Response.json({ data: [summary], nextCursor: 'trip-next' }))
     .mockResolvedValueOnce(Response.json({ data: [] }))
     .mockResolvedValueOnce(
-      Response.json({ data: [look], total: 2, offset: 1, limit: 24 })
+      Response.json(
+        savedLookListResponseSchema.parse({
+          data: [look],
+          total: 2,
+          offset: 1,
+          limit: 24,
+        })
+      )
     )
   const api = createApiClient(origin, { accessToken: 'member-bearer', fetchApi })
   const resolveApi = vi.fn((_signal: AbortSignal) => Promise.resolve(api))
@@ -249,7 +259,17 @@ const look: SavedLookListResponse['data'][number] = {
   weather: 'mild-dry',
   anchorGarmentId: null,
   anchorSnapshot: null,
-  composition: [],
+  composition: [
+    {
+      slotIndex: 0,
+      category: 'top',
+      kind: 'catalog',
+      itemId: 'oxford-shirt',
+      label: 'Oxford shirt',
+      missing: false,
+      imageAccess: null,
+    },
+  ],
   swaps: {},
   collection: null,
   comfort: null,

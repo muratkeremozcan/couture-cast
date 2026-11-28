@@ -1,4 +1,4 @@
-import { TRIPS_PATH } from '@couture/api-client/contracts/http/trips'
+import { TRIPS_PATH } from '@couture/api-client/contracts/http'
 
 export function isTripRequestPath(pathname: string): boolean {
   const path = pathname.toLowerCase()

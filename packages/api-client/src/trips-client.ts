@@ -31,16 +31,17 @@ export function createTripsClient(
   execute: <T>(send: () => Promise<T>, signal: AbortSignal) => Promise<T> = (send) =>
     send()
 ) {
-  const request = async <T>(
+  function request<T>(
     signal: AbortSignal,
     send: (api: TripApi, options: RequestInit) => Promise<T>
-  ) =>
-    withRequestDeadline(10_000, [signal], (requestSignal) =>
+  ) {
+    return withRequestDeadline(10_000, [signal], (requestSignal) =>
       execute(async () => {
         const api = await resolveApi(requestSignal)
         return send(api, { signal: requestSignal, cache: 'no-store' })
       }, requestSignal)
     )
+  }
 
   return {
     async listLocations(this: void, signal: AbortSignal) {
