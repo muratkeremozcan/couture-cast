@@ -196,6 +196,11 @@ test('[P0] [7.34-WEB] marks the source and reloads the server-confirmed checkbox
   const packingPath = `${TRIPS}/${TRIP_ID}/packing`
   let saved = closetItem
   let packingReads = 0
+  let packingWrites = 0
+  let releaseWrite!: () => void
+  const pendingWrite = new Promise<void>((resolve) => {
+    releaseWrite = resolve
+  })
   const reply = (route: Route, json: unknown) =>
     route.fulfill({ headers: { 'cache-control': 'private, no-store' }, json })
   void interceptNetworkCall({
@@ -217,18 +222,20 @@ test('[P0] [7.34-WEB] marks the source and reloads the server-confirmed checkbox
   })
   void interceptNetworkCall({
     url: `**${packingPath}`,
-    handler: (route, request) => {
+    handler: async (route, request) => {
       expect(fixtureOwner(request.headers().authorization)).toBe(fixture.memberId)
       if (request.method() === 'GET') {
         packingReads += 1
       } else {
         expect(request.method()).toBe('PUT')
+        packingWrites += 1
         expect(request.postDataJSON()).toEqual({
           kind: closetItem.kind,
           itemId: closetItem.itemId,
           checked: true,
           revision: 0,
         })
+        await pendingWrite
         saved = { ...closetItem, checked: true, revision: 1 }
       }
       return reply(
@@ -259,9 +266,19 @@ test('[P0] [7.34-WEB] marks the source and reloads the server-confirmed checkbox
       new URL(response.url()).pathname === packingPath &&
       response.request().method() === 'PUT'
   )
-  await shirt.press('Space')
+  try {
+    await shirt.press('Space')
+    await expect(packing.getByRole('status')).toHaveText('Saving packing list…')
+    await expect(shirt).toHaveAttribute('aria-disabled', 'true')
+    await expect(shirt).not.toBeChecked()
+    await shirt.press('Space')
+    await expect(shirt).not.toBeChecked()
+  } finally {
+    releaseWrite()
+  }
   expect((await write).status()).toBe(200)
   await expect(shirt).toBeChecked()
+  expect(packingWrites).toBe(1)
   await expect(shoes).not.toBeChecked()
 
   const readsBeforeReload = packingReads

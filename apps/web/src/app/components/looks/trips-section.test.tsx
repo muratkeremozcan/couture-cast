@@ -202,8 +202,7 @@ it('[7.34-WEB] presents confirmed checks through a refused save and a revision c
     await user.click(shirt)
     expect(await screen.findByText('Saving packing list…')).toBeVisible()
     expect(shirt).toHaveAttribute('aria-disabled', 'true')
-    fireEvent.click(shirt)
-    expect(shirt).not.toBeChecked()
+    expect(fireEvent.click(shirt)).toBe(false)
   } finally {
     releaseFirstWrite()
   }
