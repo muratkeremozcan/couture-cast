@@ -350,6 +350,7 @@ Read it before changing or adding a numbered step.
 |   59 | Tell members when a save works, fails, is offline, or can be undone.         |
 |   87 | Style one garment with your closet and reopen the pieces you saved.          |
 |   88 | Record the pieces you wore today and undo a look you logged.                 |
+|   89 | See what you wore in the last 30 days and find pieces to wear again.         |
 
 ## Special feature: AI garment tagging
 
@@ -23004,6 +23005,15 @@ Open it to find the pieces they wear most and the pieces they could use again.
 3. Read the authenticated member's inventory and history together. Keep garment photos and
    individual wear dates out of the insights response.
 
+**Hard-won lessons from the implementation and code review of this story**
+
+1. Clear the previous insights when a new access check starts. An account can lose guardian
+   consent while the app still holds its last successful response in memory.
+2. Give the filter chips wider touch targets on phones and keep the row scrollable.
+   This leaves room for the summary within the Closet's seven-target and 160 px budgets.
+3. Register each new route with its existing policy checks. The route sweep covers transactional
+   consent, and the analytics route inventory records only static screen paths.
+
 **Story/Task mapping**
 
 - CC-7.32 AC1 covers the summary row and two detail sections on web and native.
@@ -23052,3 +23062,8 @@ Open it to find the pieces they wear most and the pieces they could use again.
   checks request options, response validation, and access errors.
 - The [web insights screen](../../apps/web/src/app/wardrobe/insights/page.test.tsx)
   checks the detail UI and garment links.
+- The [web visual snapshots](../../playwright/tests/app-shell-visual-snapshots.spec.ts) and
+  [Android tab snapshots](../../maestro/subflows/shell-visual-tab.yaml) capture the settled Closet
+  summary at phone width.
+- The [request context test](../../apps/api/src/logger/request-context.spec.ts)
+  checks that the private route excludes the member identity from request logs.

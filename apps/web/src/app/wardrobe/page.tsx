@@ -1219,16 +1219,13 @@ function WardrobeHubView({ owner, visitor }: { owner: string | null; visitor: bo
                   </Link>
                 )}
 
-                <ClosetInsightsSummary
-                  enabled={closetReady && !detailGarmentId}
-                  garments={garments}
-                />
+                <ClosetInsightsSummary enabled={!detailGarmentId} garments={garments} />
                 {visibleGarments.length > 0 && (
                   <div
                     role="group"
                     aria-label={t('wardrobe.hub.categoryFilters')}
                     data-testid="closet-category-filters"
-                    className="mb-2 flex w-full gap-2 overflow-x-auto py-0.5"
+                    className="mb-1 flex w-full gap-2 overflow-x-auto py-0.5 [scrollbar-width:none]"
                   >
                     {filterChips.map(({ id, kind, selected, label, filter }) => (
                       <button
@@ -1236,7 +1233,7 @@ function WardrobeHubView({ owner, visitor }: { owner: string | null; visitor: bo
                         type="button"
                         aria-pressed={selected}
                         data-testid={id}
-                        className={`min-h-touch min-w-touch max-w-full shrink-0 border border-line-strong px-2 py-1 text-sm font-medium [overflow-wrap:anywhere] ${kind === 'category' ? 'rounded-full' : 'rounded-lg'} ${kind === 'subtype' && filter.subtype === 'all' ? 'ms-2' : ''} ${selected ? 'bg-inverse text-on-inverse' : 'bg-page text-ink'}`}
+                        className={`min-h-touch min-w-[5.5rem] max-w-full shrink-0 border border-line-strong px-2 py-1 text-sm font-medium [overflow-wrap:anywhere] sm:min-w-touch ${kind === 'category' ? 'rounded-full' : 'rounded-lg'} ${kind === 'subtype' && filter.subtype === 'all' ? 'ms-2' : ''} ${selected ? 'bg-inverse text-on-inverse' : 'bg-page text-ink'}`}
                         onClick={() => setClosetFilter(filter)}
                       >
                         {label}

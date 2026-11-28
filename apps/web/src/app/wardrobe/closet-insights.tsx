@@ -35,6 +35,7 @@ export function useClosetInsights({
   const [settled, setSettled] = useState<{
     scope: string
     locale: string
+    attempt: number
     result: Result
   }>()
   const [attempt, setAttempt] = useState(0)
@@ -46,7 +47,7 @@ export function useClosetInsights({
     const controller = new AbortController()
     const isCurrent = () => !controller.signal.aborted && scope === currentWebStyleScope()
     const settle = (result: Result) => {
-      if (isCurrent()) setSettled({ scope, locale, result })
+      if (isCurrent()) setSettled({ scope, locale, attempt, result })
     }
 
     void readAsMember(
@@ -74,16 +75,25 @@ export function useClosetInsights({
     const resume = (event: PageTransitionEvent) => {
       if (event.persisted) retry()
     }
+    const show = () => {
+      if (document.visibilityState === 'visible') retry()
+    }
     window.addEventListener('focus', retry)
     window.addEventListener('pageshow', resume)
+    document.addEventListener('visibilitychange', show)
     return () => {
       window.removeEventListener('focus', retry)
       window.removeEventListener('pageshow', resume)
+      document.removeEventListener('visibilitychange', show)
     }
   }, [retry])
 
   const result =
-    settled?.scope === scope && settled.locale === locale ? settled.result : null
+    settled?.scope === scope &&
+    settled.locale === locale &&
+    (settled.result.status === 'denied' || settled.attempt === attempt)
+      ? settled.result
+      : null
   return { result, scope, retry }
 }
 
@@ -94,12 +104,12 @@ export function ClosetInsightsSummary({
   enabled: boolean
   garments: readonly GarmentItemContract[]
 }) {
-  const { t } = useTranslation()
+  const { t } = useTranslation('translation', { i18n: getI18n() })
   // Use the committed inventory, which still contains pieces during their Undo window.
   const inventoryKey = useMemo(() => closetInsightsInventoryKey(garments), [garments])
   const { result, scope } = useClosetInsights({ enabled, inventoryKey })
-  if (!scope || result?.status === 'denied') return null
-  const percent = result?.status === 'ready' ? result.data.usagePercent : undefined
+  if (!scope || !result || result.status === 'denied') return null
+  const percent = result.status === 'ready' ? result.data.usagePercent : undefined
   const label =
     percent === undefined
       ? t('wardrobe.insights.title')

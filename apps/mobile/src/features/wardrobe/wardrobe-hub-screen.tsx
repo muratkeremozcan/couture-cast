@@ -680,10 +680,11 @@ function MemberWardrobeHub({
               buttonStyle={secondaryButton}
               textStyle={secondaryButtonText}
             />
-            <ClosetInsightsSummary enabled={inventorySettled} garments={garments} />
+            <ClosetInsightsSummary garments={garments} />
             {visibleGarments.length > 0 && (
               <ScrollView
                 horizontal
+                showsHorizontalScrollIndicator={false}
                 accessibilityLabel={t('wardrobe.hub.categoryFilters')}
                 testID="closet-category-filters"
                 contentContainerStyle={styles.categoryFilters}
@@ -940,12 +941,14 @@ const styles = StyleSheet.create({
     maxWidth: '100%',
   },
   content: { paddingHorizontal: TAB_BODY_INSET, paddingBottom: 20, gap: 24 },
-  gatedBody: { gap: 8 },
+  gatedBody: { gap: 4 },
   categoryScroll: { flexGrow: 0 },
   categoryFilters: { gap: 8 },
   categoryChip: {
+    alignItems: 'center',
     justifyContent: 'center',
     minHeight: 44,
+    minWidth: 88,
     maxWidth: 280,
     paddingHorizontal: 12,
     paddingVertical: 4,

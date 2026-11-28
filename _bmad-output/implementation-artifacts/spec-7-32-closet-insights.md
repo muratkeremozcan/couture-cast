@@ -3,15 +3,17 @@ title: 'Story CC-7.32: Closet insights'
 type: feature
 ticket: '7-32-closet-insights'
 created: '2026-11-28'
-status: in-review
+status: built
 baseline_revision: 'efe7dea51c2721fa474dc70b37b0885f0e5cab3e'
 route: full
 route_source: pinned
 risk: high
 review: thorough
 review_source: pinned
-lenses_ran: []
-review_loop_iteration: 0
+lenses_ran:
+  - independent-full-diff
+  - codex-security
+review_loop_iteration: 1
 context:
   - '_bmad-output/planning-artifacts/epics.md'
   - '_bmad-output/implementation-artifacts/epic-7-context.md'
@@ -64,7 +66,7 @@ Closet has one summary row. It opens a separate screen on web and native.
 - [x] Read active garments and daily wear counts with one consistent owner-scoped inventory query.
 - [x] Expose the authenticated GET route and regenerate the client.
 - [x] Add the compact row above the Closet filters and the two sections on the detail route.
-- [ ] Coordinate TEA coverage, complete the full peer and security review, then verify CI.
+- [x] Coordinate TEA coverage, complete the full peer and security review, and address its findings.
 
 - Given a member with an eligible Closet, when Closet loads, then one summary row opens Closet
   insights. Returning takes the member to Closet. Today displays no summary or rankings.
@@ -76,12 +78,36 @@ Closet has one summary row. It opens a separate screen on web and native.
 ## Implementation notes
 
 The summary revalidates on return to Closet and after a committed inventory change.
-It keeps its own loading and retry state so the inventory can load independently.
+The insight read starts alongside inventory. The row waits for its own result so an access
+denial cannot flash a link. The inventory opens on its normal readiness signal.
+Wider scrollable filter chips keep the seven-target limit. Smaller gaps leave room below the
+160 px Closet chrome limit.
 The API uses the existing guardian transaction lock and returns a private, no-store response.
 
 ## Plan change log
 
 ## Review triage log
+
+The independent review and Codex Security scanned
+`efe7dea51c2721fa474dc70b37b0885f0e5cab3e..97cd59721f806d10e1985bfac51217b48e44303d`.
+Codex Security scan `97cd59721f80_20261128T184707Z` closed 58 canonical and 40 supplemental
+paths with zero reportable vulnerabilities. The review grouped both same-account display
+candidates under P1-1.
+
+| Finding | Disposition                                                                                 |
+| ------- | ------------------------------------------------------------------------------------------- |
+| P0-1    | Register the handler in the transactional guardian route sweep.                             |
+| P0-2    | Put both screen paths in the static analytics route lists.                                  |
+| P0-3    | Keep the seven-target and 160 px limits with a scrollable filter row and compact gaps.      |
+| P0-4    | Serve a validated default insights payload through both MSW helpers.                        |
+| P0-5    | Limit the Playwright exception to the expected guardian refusal.                            |
+| P1-1    | Clear prior ready data when access is rechecked and cover the pending-to-denied transition. |
+| P1-2    | Cover detail navigation, empty and error states, and lifecycle reads.                       |
+| P1-3    | Show the row after the insight read settles and keep the inventory gate independent.        |
+| P2-1    | Serve the insight read in the style-piece fixture.                                          |
+| P2-2    | Cover owner consent, primary-location fallback, private responses, and log exclusion.       |
+| P2-3    | Cross-link Step 89 and refresh changed visual baselines from the opening CI actuals.        |
+| P3-1    | Record Step 89, check its test links, and close the sprint story.                           |
 
 ## Design notes
 

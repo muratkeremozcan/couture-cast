@@ -25,10 +25,8 @@ type Insights = ClosetInsightsResponse['data']
 type Result = { status: 'ready'; data: Insights } | { status: 'denied' | 'failed' }
 
 export function useClosetInsights({
-  enabled = true,
   inventoryKey,
 }: {
-  enabled?: boolean
   inventoryKey?: string
 } = {}) {
   const { i18n } = useTranslation()
@@ -49,10 +47,14 @@ export function useClosetInsights({
 
   useFocusEffect(
     useCallback(() => {
-      if (!enabled || !hasOwner) return
+      if (!hasOwner) return
       let pending: AbortController | undefined
       const refresh = async () => {
         pending?.abort()
+        // Authorization is checked on every fresh read.
+        setSettled((previous) =>
+          previous?.result.status === 'ready' ? undefined : previous
+        )
         const controller = new AbortController()
         pending = controller
         const isCurrent = () =>
@@ -88,7 +90,7 @@ export function useClosetInsights({
         unsubscribe?.()
         foreground.remove()
       }
-    }, [attempt, enabled, epoch, hasOwner, inventoryKey, locale])
+    }, [attempt, epoch, hasOwner, inventoryKey, locale])
   )
 
   const result =
@@ -99,17 +101,15 @@ export function useClosetInsights({
 }
 
 export function ClosetInsightsSummary({
-  enabled,
   garments,
 }: {
-  enabled: boolean
   garments: readonly GarmentItemContract[]
 }) {
   const { t } = useTranslation()
   const inventoryKey = useMemo(() => closetInsightsInventoryKey(garments), [garments])
-  const { result, hasOwner } = useClosetInsights({ enabled, inventoryKey })
-  if (!hasOwner || result?.status === 'denied') return null
-  const percent = result?.status === 'ready' ? result.data.usagePercent : undefined
+  const { result, hasOwner } = useClosetInsights({ inventoryKey })
+  if (!hasOwner || !result || result.status === 'denied') return null
+  const percent = result.status === 'ready' ? result.data.usagePercent : undefined
   const label =
     percent === undefined
       ? t('wardrobe.insights.title')
