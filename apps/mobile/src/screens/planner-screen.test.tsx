@@ -1,5 +1,6 @@
 // Learning path Step 92: Looks per day.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-92-looks-per-day
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-95-see-an-outfit-on-a-figure
 // Story 5.5 Task 8 owner: the mobile 7-day outfit planner screen.
 // Learning path Step 69: Looks tab for saved looks, ideas and plans.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-69-looks-tab-for-saved-looks-ideas-and-plans
@@ -684,7 +685,9 @@ describe('PlannerScreen (Story 5.5)', () => {
     await render(<PlannerScreen />)
 
     const button = await screen.findByTestId(`planner-reshuffle-${target}`)
+    const preview = screen.getByTestId(`planner-preview-outfit-${target}`)
     const next = screen.getByTestId(`planner-reshuffle-${other}`)
+    const nextPreview = screen.getByTestId(`planner-preview-outfit-${other}`)
     const retry = screen.getByTestId('planner-day-error-retry')
     const reshuffles = screen.getAllByTestId(/^planner-reshuffle-\d/)
     expect(reshuffles).toHaveLength(6)
@@ -711,10 +714,14 @@ describe('PlannerScreen (Story 5.5)', () => {
       await userEvent.keyboard('{Enter}')
       press(next)
       expect(button).toHaveFocus()
-      await userEvent.keyboard('{Tab}')
-      expect(retry).toHaveFocus()
-      await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
-      expect(button).toHaveFocus()
+      for (const stop of [preview, nextPreview, retry]) {
+        await userEvent.keyboard('{Tab}')
+        expect(stop).toHaveFocus()
+      }
+      for (const stop of [nextPreview, preview, button]) {
+        await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
+        expect(stop).toHaveFocus()
+      }
       expect(requestedDates).toEqual([target])
     } finally {
       release()
@@ -728,6 +735,8 @@ describe('PlannerScreen (Story 5.5)', () => {
     })
     expect(button).toHaveFocus()
     expect(requestedDates).toEqual([target])
+    await userEvent.keyboard('{Tab}')
+    expect(preview).toHaveFocus()
     await userEvent.keyboard('{Tab}')
     expect(next).toHaveFocus()
     await userEvent.keyboard('{Enter}')

@@ -1,5 +1,6 @@
 // Learning path Step 92: Looks per day.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-92-looks-per-day
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-95-see-an-outfit-on-a-figure
 // Learning path Step 69: Looks tab for saved looks, ideas and plans.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-69-looks-tab-for-saved-looks-ideas-and-plans
 // Story CC-7.12 test owner (TEA): Looks > Plan at 390 x 664. A free member and a visitor see the
@@ -518,6 +519,7 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
     await page.goto('/looks?segment=plan')
     await waitForShellSettled(page, fixture.router)
     const action = page.getByTestId(`planner-reshuffle-${PLAN_DATE}`)
+    const preview = page.getByTestId(`planner-preview-outfit-${PLAN_DATE}`)
     const other = page.getByTestId('planner-reshuffle-2026-11-22')
     const retry = page.getByTestId('planner-retry-2026-11-21')
     await expect(action).toBeEnabled()
@@ -535,13 +537,18 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
       await expect(action).toHaveAttribute('aria-disabled', 'true')
       await expect(action).toBeFocused()
       await expect(other).toBeDisabled()
+      await expect(preview).toBeEnabled()
       await expect(retry).toBeEnabled()
       // Use the current keyboard focus. Locator.press would focus the button again.
       await page.keyboard.press('Space')
       await page.keyboard.press('Enter')
       await expect(action).toBeFocused()
       await page.keyboard.press('Tab')
+      await expect(preview).toBeFocused()
+      await page.keyboard.press('Tab')
       await expect(retry).toBeFocused()
+      await page.keyboard.press('Shift+Tab')
+      await expect(preview).toBeFocused()
       await page.keyboard.press('Shift+Tab')
       await expect(action).toBeFocused()
     } finally {
