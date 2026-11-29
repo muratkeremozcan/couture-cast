@@ -685,25 +685,36 @@ describe('PlannerScreen (Story 5.5)', () => {
 
     const button = await screen.findByTestId(`planner-reshuffle-${target}`)
     const next = screen.getByTestId(`planner-reshuffle-${other}`)
+    const retry = screen.getByTestId('planner-day-error-retry')
     const reshuffles = screen.getAllByTestId(/^planner-reshuffle-\d/)
     expect(reshuffles).toHaveLength(6)
     for (const action of reshuffles)
       expect(action).not.toHaveAttribute('aria-disabled', 'true')
+    button.focus()
+    expect(button).toHaveFocus()
 
     try {
-      press(button)
+      await userEvent.keyboard('{Enter}')
       await waitFor(() => expect(requestedDates).toEqual([target]))
       for (const action of reshuffles)
         expect(action).toHaveAttribute('aria-disabled', 'true')
+      expect(button).toHaveFocus()
+      expect(button.tabIndex).toBe(0)
+      expect(
+        reshuffles.filter((action) => action.getAttribute('aria-busy') === 'true')
+      ).toEqual([button])
       expect(screen.getAllByTestId(/^planner-reshuffle-loading-/)).toEqual([
         within(button).getByTestId(`planner-reshuffle-loading-${target}`),
       ])
-      expect(screen.getByTestId('planner-day-error-retry')).not.toHaveAttribute(
-        'aria-disabled',
-        'true'
-      )
-      press(button)
+      expect(retry).not.toHaveAttribute('aria-disabled', 'true')
+      await userEvent.keyboard(' ')
+      await userEvent.keyboard('{Enter}')
       press(next)
+      expect(button).toHaveFocus()
+      await userEvent.keyboard('{Tab}')
+      expect(retry).toHaveFocus()
+      await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
+      expect(button).toHaveFocus()
       expect(requestedDates).toEqual([target])
     } finally {
       release()
@@ -712,9 +723,14 @@ describe('PlannerScreen (Story 5.5)', () => {
     await waitFor(() => {
       for (const action of reshuffles)
         expect(action).not.toHaveAttribute('aria-disabled', 'true')
+      expect(button).not.toHaveAttribute('aria-busy', 'true')
       expect(screen.queryByTestId(`planner-reshuffle-loading-${target}`)).toBeNull()
     })
-    press(next)
+    expect(button).toHaveFocus()
+    expect(requestedDates).toEqual([target])
+    await userEvent.keyboard('{Tab}')
+    expect(next).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(requestedDates).toEqual([target, other]))
 
     await waitFor(() =>

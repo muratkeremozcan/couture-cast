@@ -489,6 +489,75 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
     })
   })
 
+  test('keeps keyboard focus on the initiating Reshuffle until the request settles', async ({
+    page,
+    interceptNetworkCall,
+    recurse,
+  }) => {
+    const fixture = await openLooksFixture(page, interceptNetworkCall)
+    const week = plannerFixture('sparse')
+    servePlannerFixture(interceptNetworkCall, week)
+    const day = week.data.days[0]
+    expect(day?.status).toBe('ready')
+    const requestedDates: string[] = []
+    let release!: () => void
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    void interceptNetworkCall({
+      url: '**/api/v1/commerce/premium/planner/*/reshuffle',
+      method: 'POST',
+      handler: async (route, request) => {
+        const date = new URL(request.url()).pathname.split('/').at(-2) ?? ''
+        requestedDates.push(date)
+        await held
+        await route.fulfill({ json: { data: { day, unchanged: true } } })
+      },
+    })
+
+    await page.goto('/looks?segment=plan')
+    await waitForShellSettled(page, fixture.router)
+    const action = page.getByTestId(`planner-reshuffle-${PLAN_DATE}`)
+    const other = page.getByTestId('planner-reshuffle-2026-11-22')
+    const retry = page.getByTestId('planner-retry-2026-11-21')
+    await expect(action).toBeEnabled()
+    await action.focus()
+    await expect(action).toBeFocused()
+
+    try {
+      await page.keyboard.press('Enter')
+      await recurse(
+        () => Promise.resolve(requestedDates.length),
+        (count) => count > 0
+      )
+      expect(requestedDates).toEqual([PLAN_DATE])
+      await expect(action).toHaveAttribute('aria-busy', 'true')
+      await expect(action).toHaveAttribute('aria-disabled', 'true')
+      await expect(action).toBeFocused()
+      await expect(other).toBeDisabled()
+      await expect(retry).toBeEnabled()
+      // Use the current keyboard focus. Locator.press would focus the button again.
+      await page.keyboard.press('Space')
+      await page.keyboard.press('Enter')
+      await expect(action).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(retry).toBeFocused()
+      await page.keyboard.press('Shift+Tab')
+      await expect(action).toBeFocused()
+    } finally {
+      release()
+    }
+
+    await expect(page.getByTestId('planner-reshuffle-announcement')).toHaveText(
+      'No new combination available for this day.'
+    )
+    await expect(action).toBeEnabled()
+    await expect(action).not.toHaveAttribute('aria-busy', 'true')
+    await expect(action).toBeFocused()
+    await expect(other).toBeEnabled()
+    expect(requestedDates).toEqual([PLAN_DATE])
+  })
+
   test('[P0] [7.12-E2E-033] signed out: Plan shows the preview, Upgrade opens sign-in with no return path and no purchase call', async ({
     page,
   }) => {

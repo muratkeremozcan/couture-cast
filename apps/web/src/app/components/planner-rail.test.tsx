@@ -374,9 +374,10 @@ describe('PlannerRail', () => {
       expect(announcement).toHaveTextContent('Your 7-day plan is ready.')
       const button = screen.getByTestId(`planner-reshuffle-${target}`)
       fireEvent.click(button)
-      expect(button).toBeDisabled()
+      expect(button).toHaveAttribute('aria-disabled', 'true')
+      expect(button).toHaveAttribute('aria-busy', 'true')
       expect(announcement).toBeEmptyDOMElement()
-      await waitFor(() => expect(button).not.toBeDisabled())
+      await waitFor(() => expect(button).not.toHaveAttribute('aria-busy', 'true'))
       const day = within(screen.getByTestId(`planner-day-${target}`))
       expect(screen.getByRole('status')).toBe(announcement)
       expect(choice).toHaveValue(String(count))
@@ -489,7 +490,11 @@ describe('PlannerRail', () => {
     try {
       fireEvent.click(button)
       await waitFor(() => expect(requestedDates).toEqual([target]))
-      for (const action of reshuffles) expect(action).toBeDisabled()
+      expect(button).toBeEnabled()
+      expect(button).toHaveAttribute('aria-disabled', 'true')
+      for (const action of reshuffles.filter((action) => action !== button)) {
+        expect(action).toBeDisabled()
+      }
       expect(
         reshuffles.filter((action) => action.getAttribute('aria-busy') === 'true')
       ).toEqual([button])
@@ -503,11 +508,12 @@ describe('PlannerRail', () => {
 
     await waitFor(() => {
       for (const action of reshuffles) expect(action).toBeEnabled()
+      expect(button).not.toHaveAttribute('aria-disabled', 'true')
       expect(button).not.toHaveAttribute('aria-busy', 'true')
     })
     fireEvent.click(next)
     await waitFor(() => expect(requestedDates).toEqual([target, other]))
-    await waitFor(() => expect(next).toBeEnabled())
+    await waitFor(() => expect(next).not.toHaveAttribute('aria-busy', 'true'))
   })
 
   it('aborts the in-flight request when the rail closes', async () => {
@@ -929,7 +935,7 @@ describe('PlannerRail keeps focus and the newest week with the member', () => {
 
     fireEvent.click(button)
     await waitFor(() => expect(expectedVersions).toEqual([1]))
-    await waitFor(() => expect(button).not.toBeDisabled())
+    await waitFor(() => expect(button).not.toHaveAttribute('aria-busy', 'true'))
 
     // The older week (version 1) answers now.
     // The click follows the stale answer's delivery, not a timer: the handler has answered it

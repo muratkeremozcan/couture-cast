@@ -462,6 +462,16 @@ function ReadyDayCard({
   const { t, i18n } = useTranslation()
   const palette = useAppTheme().palette
   const tone = useTone()
+  // RN Web turns Pressable's disabled state into a native button attribute.
+  // Keep the busy button focused and set the assistive state on its web host.
+  const reshuffleButtonRef = useCallback(
+    (button: ComponentRef<typeof Pressable> | null) => {
+      if (Platform.OS !== 'web' || !(button instanceof HTMLElement)) return
+      if (isBusy) button.setAttribute('aria-disabled', 'true')
+      else if (!isReshuffling) button.removeAttribute('aria-disabled')
+    },
+    [isBusy, isReshuffling]
+  )
   return (
     <View
       style={[
@@ -485,16 +495,18 @@ function ReadyDayCard({
       ))}
 
       <Pressable
+        ref={reshuffleButtonRef}
         accessibilityRole="button"
+        aria-busy={isBusy}
         aria-disabled={isReshuffling}
-        disabled={isReshuffling}
+        disabled={isReshuffling && (Platform.OS !== 'web' || !isBusy)}
         style={[
           styles.secondaryButton,
           { borderColor: palette.cardBorder },
           isReshuffling && !isBusy && styles.inactiveReshuffle,
         ]}
         testID={`planner-reshuffle-${day.planDate}`}
-        onPress={onReshuffle}
+        onPress={isReshuffling ? undefined : onReshuffle}
       >
         {isBusy ? (
           <ActivityIndicator

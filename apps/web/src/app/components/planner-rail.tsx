@@ -329,11 +329,12 @@ function ReadyDayCard({
 
       <button
         type="button"
-        className="min-h-11 w-full rounded-md border border-theme-card-border text-sm font-semibold text-theme-card-text disabled:opacity-70"
+        className="min-h-11 w-full rounded-md border border-theme-card-border text-sm font-semibold text-theme-card-text aria-disabled:opacity-70 disabled:opacity-70"
         data-testid={`planner-reshuffle-${day.planDate}`}
         aria-busy={isBusy}
-        disabled={isReshuffling}
-        onClick={onReshuffle}
+        aria-disabled={isBusy || undefined}
+        disabled={isReshuffling && !isBusy}
+        onClick={isReshuffling ? undefined : onReshuffle}
       >
         {isBusy
           ? t('commerce.premium.planner.reshuffle.loading')
