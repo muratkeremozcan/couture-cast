@@ -32,9 +32,11 @@ describe('share-card public source actions', () => {
     'M2: own deep-linked %s / %s offers detail export=%s and keeps private photos out of Latest',
     async (status, publishedAt, eligible) => {
       signIn()
+      const altText = 'The member photo from the deep link'
       const own = item({
         id: 'own-deep-link',
         title: 'Member photo',
+        altText,
         status,
         publishedAt,
         author: { isSelf: true, displayName: 'You' },
@@ -49,8 +51,9 @@ describe('share-card public source actions', () => {
         expect(within(card).queryByTestId('share-card-open')).toBeNull()
         await userEvent.click(within(card).getByTestId(`lookbook-open-${own.id}`))
       }
-      const detail = await screen.findByRole('dialog', { name: 'Member photo' })
-      expect(detail).toHaveAttribute('data-testid', 'community-detail')
+      const dialog = await screen.findByRole('dialog', { name: 'Member photo' })
+      const detail = within(dialog).getByTestId('community-detail')
+      expect(within(detail).getByRole('img', { name: altText })).toBeVisible()
       if (eligible) expect(within(detail).getByTestId('share-card-open')).toBeVisible()
       else {
         expect(screen.queryByTestId(`lookbook-card-${own.id}`)).toBeNull()

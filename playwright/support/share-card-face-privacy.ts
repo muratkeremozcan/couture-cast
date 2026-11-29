@@ -262,7 +262,30 @@ export async function scrollByPhotoGutter(
         return box.top >= panel.top && box.bottom <= panel.bottom
       })
     for (let attempt = 0; attempt < 5 && !(await cancelFits()); attempt++) {
-      await swipe(geometry.panelBottom - 40, 148)
+      const panel = await surface.evaluate((node) => {
+        const box = node.getBoundingClientRect()
+        const top = Math.max(0, box.top)
+        const bottom = Math.min(innerHeight, box.bottom)
+        return {
+          top,
+          bottom,
+          before: node.scrollTop,
+          remaining: node.scrollHeight - node.clientHeight - node.scrollTop,
+        }
+      })
+      if (panel.remaining <= 0.5) break
+      const distance = Math.min(panel.remaining + 24, panel.bottom - panel.top - 56)
+      expect(distance).toBeGreaterThan(0)
+      // The first drag proves gutter ownership. Continue with completed touch scrolls
+      // sized to the visible panel so queued drags do not compete with an earlier fling.
+      await client.send('Input.synthesizeScrollGesture', {
+        x: geometry.x,
+        y: panel.bottom - 40,
+        yDistance: -distance,
+        gestureSourceType: 'touch',
+        preventFling: true,
+      })
+      await expect.poll(scrollTop, { timeout: 2_000 }).toBeGreaterThan(panel.before)
     }
     await expect(cancel).toBeInViewport({ ratio: 1 })
   } finally {

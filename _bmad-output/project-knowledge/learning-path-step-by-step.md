@@ -23369,7 +23369,7 @@ photo. The member reviews the same edited PNG that **Share** or **Download PNG**
 
 **Task owner map**
 
-- The [Community share host](../../apps/web/src/app/components/community-lookbook-grid.tsx#L5809)
+- The [Community share host](../../apps/web/src/app/components/community-lookbook-grid.tsx#L5814)
   opens the card for an eligible owned post.
 - The [web share dialog](../../apps/web/src/app/components/share-card-dialog.tsx#L440)
   owns approval, recovery, and the handoff.
@@ -23479,6 +23479,10 @@ Tests that cover this step:
   existing post actions. The [open-post flow](../../maestro/story68/open-post.yaml) reaches the
   real owned share launcher through Latest and detail.
 
-Local verification covers types, lint, formatting, locale parity, link checks and static
-review. Browser and device execution remains pending in CI. Spoken VoiceOver and TalkBack
-behavior, Safari touch and updated visual references require runtime evidence.
+Hosted Chromium at `b340dd44` passed the live appearance switch, keyboard focus, Spotlight
+return, 200% text, and vertical and diagonal touch. The two immediate-tap cases need another
+run with the revised input fixture. [Chromium shard](https://github.com/muratkeremozcan/couture-cast/actions/runs/46320657515/job/141527798632)
+
+Android at that pin passed horizontal swipes and the short-drag cancellation.
+[Android gesture shard](https://github.com/muratkeremozcan/couture-cast/actions/runs/46320657450/job/141527801694)
+Spoken VoiceOver and TalkBack behavior and Safari touch still need direct evidence.

@@ -3344,6 +3344,10 @@ export function CommunityLookbookGrid({
   const evictPhotos = useCallback(
     (evicted: ReadonlySet<string>) => {
       if (!evicted.size) return
+      if (openedItemRef.current && evicted.has(openedItemRef.current.id))
+        openedItemRef.current = null
+      if (realtimeDeepLink.current && evicted.has(realtimeDeepLink.current.id))
+        realtimeDeepLink.current = null
       for (const id of evicted) {
         postTextLedger.evict(id)
         reactionState.evict(id)
@@ -4397,11 +4401,13 @@ export function CommunityLookbookGrid({
     const payload = parsed.payload
     const intent = notificationIntentRef.current
     const visit = routeVisit.current
+    const scope = feedScopeRef.current
     const ownsRoute = () =>
       active &&
       visit === routeVisit.current &&
-      routeIntentRef.current !== retiredRouteIntent.current &&
-      intent === notificationIntentRef.current
+      scope === feedScopeRef.current &&
+      routeIntentRef.current !== retiredRouteIntent.current
+    const ownsOpenIntent = () => ownsRoute() && intent === notificationIntentRef.current
     let generation = detailGenerationRef.current
     const readTicket = reactionState.beginRead()
     const controller = new AbortController()
@@ -4433,13 +4439,13 @@ export function CommunityLookbookGrid({
               AbortSignal.timeout(Math.min(2000, Math.floor(remaining))),
             ])
           )
-          if (!ownsRoute() || generation === detailGenerationRef.current)
+          if (!ownsOpenIntent() || generation === detailGenerationRef.current)
             return { result, textStamp }
         } catch (error) {
           if (
             !notificationFailureIsRetryable(error) ||
             controller.signal.aborted ||
-            !ownsRoute()
+            !ownsOpenIntent()
           )
             throw error
           await new Promise<void>((resolve) => {
@@ -4451,7 +4457,7 @@ export function CommunityLookbookGrid({
         }
         // Keep the original per-target read ticket across retries. A withdrawn
         // target stays fenced even when an unrelated invalidation re-owns this read.
-      } while (ownsRoute() && !controller.signal.aborted)
+      } while (ownsOpenIntent() && !controller.signal.aborted)
       throw new CommunityRequestSuperseded()
     }
     let abortOperation: () => void = () => undefined
@@ -4466,21 +4472,19 @@ export function CommunityLookbookGrid({
         const target = result.targets[0]
         if (!target || target.status === 'unavailable') {
           if (target?.status === 'unavailable') {
-            if (openedItemRef.current?.id === highlightedCardId)
-              openedItemRef.current = null
-            if (realtimeDeepLink.current?.id === highlightedCardId)
-              realtimeDeepLink.current = null
+            // A manual detail open retires notification focus, while this
+            // accepted response still decides whether its post may be shown.
+            evictPhotos(new Set([highlightedCardId]))
             newLooksRef.current = newLooksRef.current.filter(
               (item) => item.id !== highlightedCardId
             )
             setNewLooks(newLooksRef.current)
-            postTextLedger.evict(highlightedCardId)
-            reactionState.evict(highlightedCardId)
-            comments.evict(highlightedCardId)
           }
-          setNotice({ message: { key: 'community.deepLink.invalid' }, tone: 'info' })
+          if (ownsOpenIntent())
+            setNotice({ message: { key: 'community.deepLink.invalid' }, tone: 'info' })
           return
         }
+        if (!ownsOpenIntent()) return
         const focus = target.comment ?? target.parent
         const post = reactionState.read(target.post, readTicket)
         if (!post) return
@@ -4504,7 +4508,7 @@ export function CommunityLookbookGrid({
         setFocusComments(true)
       })
       .catch((error: unknown) => {
-        if (ownsRoute() && generation === detailGenerationRef.current)
+        if (ownsOpenIntent() && generation === detailGenerationRef.current)
           setNotice({
             message: {
               key: notificationFailureIsRetryable(error)
@@ -4532,6 +4536,7 @@ export function CommunityLookbookGrid({
     comments,
     liveSponsorships,
     clearDetailOpener,
+    evictPhotos,
   ])
 
   /**

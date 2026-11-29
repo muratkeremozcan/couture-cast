@@ -539,11 +539,12 @@ describe('Story 6.3 screen request ownership', () => {
       { timeout: 10000 }
     )
     await user.click(recovered)
-    const previous = screen.getByTestId('community-feed-previous')
-    await waitFor(() => expect(previous).toHaveAttribute('aria-disabled', 'false'))
-    expect(screen.getByTestId('lookbook-card-post-1')).toBeVisible()
-    await user.click(previous)
-    await screen.findByTestId('lookbook-card-post-2')
+    expect(await screen.findByTestId('lookbook-card-post-2')).toBeVisible()
+    expect(screen.queryByTestId('lookbook-card-post-1')).toBeNull()
+    const next = screen.getByTestId('community-feed-next')
+    expect(next).toHaveAttribute('aria-disabled', 'false')
+    await user.click(next)
+    expect(await screen.findByTestId('lookbook-card-post-1')).toBeVisible()
   }, 15000)
 
   it('T06 B04 retries a delayed reply-target attempt and focuses the exact reply within10s', async () => {

@@ -41,6 +41,8 @@ type TouchTraceEntry = {
   trusted: boolean
   pointerType: string | null
   defaultPrevented: boolean
+  scrollY: number
+  coordinates: { x: number; y: number } | null
 }
 
 type TouchTraceWindow = Window & { communityPhotoTouchTrace?: TouchTraceEntry[] }
@@ -52,8 +54,10 @@ async function recordTouchInput(page: Page) {
     browser.communityPhotoTouchTrace = trace
     for (const type of [
       'pointerdown',
+      'pointerup',
       'pointercancel',
       'touchstart',
+      'touchmove',
       'touchend',
       'touchcancel',
       'click',
@@ -68,6 +72,12 @@ async function recordTouchInput(page: Page) {
                 ? [node.dataset.testid]
                 : []
             )
+          const point =
+            event instanceof TouchEvent
+              ? event.changedTouches[0]
+              : event instanceof MouseEvent
+                ? event
+                : null
           const entry: TouchTraceEntry = {
             type,
             target:
@@ -83,6 +93,8 @@ async function recordTouchInput(page: Page) {
                   ? 'touch'
                   : null,
             defaultPrevented: event.defaultPrevented,
+            scrollY: window.scrollY,
+            coordinates: point ? { x: point.clientX, y: point.clientY } : null,
           }
           trace.push(entry)
           requestAnimationFrame(() => {
@@ -96,7 +108,6 @@ async function recordTouchInput(page: Page) {
 }
 
 async function tapWithTouch(session: CDPSession, target: Locator) {
-  await target.scrollIntoViewIfNeeded()
   const point = await target.evaluate((element) => {
     const box = element.getBoundingClientRect()
     const x = (Math.max(0, box.left) + Math.min(innerWidth, box.right)) / 2
@@ -104,11 +115,12 @@ async function tapWithTouch(session: CDPSession, target: Locator) {
     return element.contains(document.elementFromPoint(x, y)) ? { x, y } : null
   })
   expect(point, 'the deliberate touch target receives browser input').not.toBeNull()
-  await session.send('Input.dispatchTouchEvent', {
-    type: 'touchStart',
-    touchPoints: [point!],
+  // Begin the next contact at the current viewport position and let Chromium time the tap.
+  await session.send('Input.synthesizeTapGesture', {
+    ...point!,
+    gestureSourceType: 'touch',
+    duration: 50,
   })
-  await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
 }
 
 async function dragPhoto(
@@ -118,11 +130,21 @@ async function dragPhoto(
   dy = 0,
   end: 'touchEnd' | 'touchCancel' = 'touchEnd'
 ) {
-  await photo.scrollIntoViewIfNeeded()
-  const box = await photo.boundingBox()
-  expect(box, 'the active photo has a rendered touch surface').not.toBeNull()
-  const x = Math.round(box!.x + box!.width / 2 - dx / 2)
-  const y = Math.round(box!.y + box!.height / 2 - dy / 2)
+  const start = await photo.evaluate(
+    (element, { dx, dy }) => {
+      const box = element.getBoundingClientRect()
+      const x = Math.round(
+        (Math.max(0, box.left) + Math.min(innerWidth, box.right) - dx) / 2
+      )
+      const y = Math.round(
+        (Math.max(0, box.top) + Math.min(innerHeight, box.bottom) - dy) / 2
+      )
+      return element.contains(document.elementFromPoint(x, y)) ? { x, y } : null
+    },
+    { dx, dy }
+  )
+  expect(start, 'the active photo receives the start of the drag').not.toBeNull()
+  const { x, y } = start!
   await session.send('Input.dispatchTouchEvent', {
     type: 'touchStart',
     touchPoints: [{ x, y }],
@@ -274,6 +296,7 @@ test.describe('Community photo browsing @local-lane', () => {
     await tapWithTouch(session, navigator.getByTestId('community-feed-next'))
     await checkActive(second)
 
+    await active.getByTestId('community-card-actions').scrollIntoViewIfNeeded()
     await dragPhoto(session, opener(second), 160)
     await checkActive(first)
     await tapWithTouch(session, active.getByTestId('community-card-actions'))

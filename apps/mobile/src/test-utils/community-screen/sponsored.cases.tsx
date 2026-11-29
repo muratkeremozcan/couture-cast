@@ -529,10 +529,9 @@ export function registerCommunitySponsoredCases() {
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'Show 1 new looks' })).toBeNull()
     )
-    expect(screen.getByTestId('community-post-card-post-a')).toBeVisible()
-    press(screen.getByTestId('community-feed-previous'))
-    await screen.findByTestId('community-card-title-post-new')
-    const card = screen.getByTestId('community-post-card-post-new')
+    const card = await screen.findByTestId('community-post-card-post-new')
+    expect(card).toBeVisible()
+    expect(screen.queryByTestId('community-post-card-post-a')).toBeNull()
     expect(
       within(card).getByTestId('community-card-partnered-post-new').textContent
     ).toBe('Partnered')
@@ -542,6 +541,9 @@ export function registerCommunitySponsoredCases() {
     expect(card.getAttribute('aria-label')).toBe(
       'Look by Style Explorer A1B2. Partnered with Atelier North'
     )
+    await browserUser.click(screen.getByTestId('community-feed-next'))
+    expect(await screen.findByTestId('community-post-card-post-a')).toBeVisible()
+    expect(screen.queryByTestId('community-post-card-post-new')).toBeNull()
   })
 
   it.each([

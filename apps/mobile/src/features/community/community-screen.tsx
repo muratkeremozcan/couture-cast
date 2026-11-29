@@ -568,6 +568,7 @@ export function CommunityScreen() {
   })
   const [shareCardSource, setShareCardSource] = useState<ShareCardSource | null>(null)
   const [shareCardOpen, setShareCardOpen] = useState(false)
+  const [webShareCardVisit, setWebShareCardVisit] = useState(0)
   useEffect(() => {
     setShareCardSource(null)
     setShareCardOpen(false)
@@ -585,6 +586,9 @@ export function CommunityScreen() {
       member: mobileApplicationUserId(),
       resumeDetail,
     }
+    // RN Web's modal portals share a z-index. Append the composer portal
+    // after the active detail on each open, then keep it through dismissal.
+    if (Platform.OS === 'web') setWebShareCardVisit((visit) => visit + 1)
     setShareCardSource({ kind: 'community_post', postId })
     setShareCardOpen(true)
   }
@@ -3601,6 +3605,7 @@ export function CommunityScreen() {
         returnFocusRef={feedDetailOpenerRef}
       />
       <ScreenShareCardComposer
+        key={webShareCardVisit}
         source={shareCardSource}
         open={
           shareCardOpen && shareCardInvoker.current.member === mobileApplicationUserId()

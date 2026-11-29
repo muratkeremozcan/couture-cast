@@ -160,6 +160,7 @@ export function registerCommunityFeedCases() {
   })
 
   it('L8: closing the composer without an invoker node focuses the registered navigation heading', async () => {
+    vi.mocked(findNodeHandle).mockReturnValue(null)
     serveFeed(() =>
       feedJson({ items: [item({ author: { displayName: 'Own look', isSelf: true } })] })
     )
@@ -168,9 +169,11 @@ export function registerCommunityFeedCases() {
     const unregister = registerShareCardHeading('community', () => 88)
     try {
       await render(<CommunityScreen />)
+      await communityGateOpen()
       press(await screen.findByTestId('community-card-open-post-a'))
+      const detail = await screen.findByTestId('community-post-detail')
       await browserUser.click(
-        await screen.findByTestId('community-share-card-open-post-a')
+        within(detail).getByTestId('community-share-card-open-post-a')
       )
       await waitFor(() => expect(screen.getByTestId('share-card-title')).toBeVisible())
       setFocus.mockClear()
@@ -905,9 +908,10 @@ export function registerCommunityFeedCases() {
     )
 
     await render(<CommunityScreen />)
+    await communityGateOpen()
     await screen.findByTestId('community-post-card-post-a')
 
-    press(await screen.findByTestId('community-feed-next'))
+    await browserUser.click(screen.getByTestId('community-feed-next'))
     await screen.findByTestId('community-post-card-post-b')
 
     const paged = feedUrls.find((url) => url.searchParams.get('cursor') !== null)
@@ -916,7 +920,7 @@ export function registerCommunityFeedCases() {
     expect(screen.getAllByTestId('community-post-card-post-b')).toHaveLength(1)
     expect(screen.queryByTestId('community-post-card-post-a')).toBeNull()
     const previous = screen.getByTestId('community-feed-previous')
-    press(previous)
+    await browserUser.click(previous)
     await screen.findByTestId('community-post-card-post-a')
     expect(screen.getAllByTestId('community-post-card-post-a')).toHaveLength(1)
     expect(previous).toHaveAttribute('aria-disabled', 'true')
@@ -980,13 +984,16 @@ export function registerCommunityFeedCases() {
     })
     try {
       await render(<CommunityScreen />)
+      await communityGateOpen()
       await screen.findByTestId('community-post-card-post-a')
       const next = screen.getByTestId('community-feed-next')
-      press(next)
+      await browserUser.click(next)
       await screen.findByTestId('community-post-card-post-b')
-      press(next)
-      expect(await screen.findByText(enUS.community.feed.loadingMore)).toBeVisible()
-      press(screen.getByTestId('community-feed-previous'))
+      await browserUser.click(next)
+      await waitFor(() =>
+        expect(screen.getByText(enUS.community.feed.loadingMore)).toBeVisible()
+      )
+      await browserUser.click(screen.getByTestId('community-feed-previous'))
       await screen.findByTestId('community-post-card-post-a')
       await waitFor(() =>
         expect(announce).toHaveBeenCalledWith(
@@ -1046,13 +1053,11 @@ export function registerCommunityFeedCases() {
   })
 
   it('6.1-MOB-097 a refresh that answers leaves a failed withdraw on screen', async () => {
-    let reads = 0
+    let refreshed = false
     serveFeed(() => {
-      reads += 1
       const own = item({ id: 'post-self', author: { displayName: 'You', isSelf: true } })
-      // The accepted card changes in place when the refresh commits.
       return feedJson({
-        items: [reads === 1 ? own : { ...own, caption: 'Refreshed owned look' }],
+        items: refreshed ? [item({ id: 'post-fresh' }), own] : [own],
       })
     })
     server.use(
@@ -1062,14 +1067,21 @@ export function registerCommunityFeedCases() {
     )
 
     await render(<CommunityScreen />)
+    await communityGateOpen()
     await openCommunityCardActions('post-self')
     press(await screen.findByTestId('community-card-withdraw-post-self'))
     const panel = await screen.findByTestId('community-action-error')
     expect(panel.textContent).toBe(enUS.community.error.withdraw)
 
     await waitFor(() => expect(refreshEvents.onRefresh).toBeTypeOf('function'))
+    const previous = screen.getByTestId('community-feed-previous')
+    expect(previous).toHaveAttribute('aria-disabled', 'true')
+    refreshed = true
     act(() => refreshEvents.onRefresh!())
-    expect(await screen.findByText('Refreshed owned look')).toBeVisible()
+    await waitFor(() => expect(previous).not.toHaveAttribute('aria-disabled', 'true'))
+    expect(screen.getByTestId('community-post-card-post-self')).toBeVisible()
+    await browserUser.click(previous)
+    expect(await screen.findByTestId('community-post-card-post-fresh')).toBeVisible()
     expect(screen.getByTestId('community-action-error').textContent).toBe(
       enUS.community.error.withdraw
     )
