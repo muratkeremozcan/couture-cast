@@ -93,7 +93,7 @@ function renderTrips() {
   )
 }
 
-it('[P1] [7.34-NATIVE] keeps the confirmed check on failure and restores a saved check on reopen', async () => {
+it('[P1] [7.34-NATIVE] keeps a check through Back during a save and across devices', async () => {
   const path = `*${TRIPS_PATH}/${summary.id}/packing`
   const top: TripPackingItem = {
     kind: 'garment',
@@ -113,7 +113,11 @@ it('[P1] [7.34-NATIVE] keeps the confirmed check on failure and restores a saved
   }
   const otherTop: TripPackingItem = { ...top, itemId: 'unlabeled-top', label: null }
   let saved = top
-  const read = vi.fn()
+  const readRevisions: number[] = []
+  let releaseSave!: () => void
+  const pendingSave = new Promise<void>((resolve) => {
+    releaseSave = resolve
+  })
   const write = vi.fn()
   const packing = () =>
     HttpResponse.json(
@@ -123,12 +127,13 @@ it('[P1] [7.34-NATIVE] keeps the confirmed check on failure and restores a saved
     http.get(`*${TRIPS_PATH}`, () => HttpResponse.json({ data: [summary] })),
     http.get(`*${TRIPS_PATH}/${summary.id}`, () => HttpResponse.json({ data: detail })),
     http.get(path, () => {
-      read()
+      readRevisions.push(saved.revision)
       return packing()
     }),
     http.put(path, async ({ request }) => {
       write(await request.json())
       if (write.mock.calls.length === 1) return HttpResponse.json({}, { status: 502 })
+      await pendingSave
       saved = { ...top, checked: true, revision: 1 }
       return packing()
     })
@@ -153,25 +158,35 @@ it('[P1] [7.34-NATIVE] keeps the confirmed check on failure and restores a saved
     'false'
   )
 
-  await userEvent.click(checklist.getByRole('checkbox', { name: 'Linen shirt' }))
-  await waitFor(() =>
-    expect(checklist.getByRole('checkbox', { name: 'Linen shirt' })).toHaveAttribute(
-      'aria-checked',
-      'true'
-    )
+  try {
+    await userEvent.click(checklist.getByRole('checkbox', { name: 'Linen shirt' }))
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(2))
+    expect(await checklist.findByText('Saving packing list…')).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Back to trip' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Packing list' }))
+    expect(await screen.findByText('Loading packing list…')).toBeVisible()
+    expect(screen.queryByRole('checkbox', { name: 'Linen shirt' })).toBeNull()
+    expect(readRevisions).toEqual([0])
+  } finally {
+    releaseSave()
+  }
+
+  expect(await screen.findByRole('checkbox', { name: 'Linen shirt' })).toHaveAttribute(
+    'aria-checked',
+    'true'
   )
+  expect(readRevisions).toEqual([0, 1])
   const input = { kind: top.kind, itemId: top.itemId, checked: true, revision: 0 }
   expect(write.mock.calls).toEqual([[input], [input]])
   firstDevice.unmount()
 
-  const readsBeforeReopen = read.mock.calls.length
   renderTrips()
   expect(await openPacking()).toHaveAttribute('aria-checked', 'true')
   expect(screen.getByRole('checkbox', { name: /loafer/i })).toHaveAttribute(
     'aria-checked',
     'false'
   )
-  expect(read.mock.calls.length).toBeGreaterThan(readsBeforeReopen)
+  expect(readRevisions).toEqual([0, 1, 1])
 })
 
 it('[7.34-NATIVE] retries opening the checklist and removes the item after a conflict', async () => {
