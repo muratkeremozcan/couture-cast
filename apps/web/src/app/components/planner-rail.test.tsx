@@ -360,26 +360,33 @@ describe('PlannerRail', () => {
         )
       )
       renderRail()
+      const announcement = screen.getByTestId('planner-reshuffle-announcement')
+      expect(screen.getByRole('status')).toBe(announcement)
+      expect(announcement).toBeEmptyDOMElement()
       await waitFor(() => expect(screen.getByTestId('planner-days')).toBeInTheDocument())
 
       const choice = screen.getByRole('combobox', { name: 'Looks per day' })
       fireEvent.change(choice, { target: { value: String(count) } })
+      expect(announcement).toBeEmptyDOMElement()
       const button = screen.getByTestId(`planner-reshuffle-${target}`)
       fireEvent.click(button)
       expect(button).toBeDisabled()
+      expect(announcement).toBeEmptyDOMElement()
       await waitFor(() => expect(button).not.toBeDisabled())
       const day = within(screen.getByTestId(`planner-day-${target}`))
+      expect(screen.getByRole('status')).toBe(announcement)
       expect(choice).toHaveValue(String(count))
       expect(day.getAllByTestId(/^planner-outfit-/)).toHaveLength(count)
       if (count === 1) {
-        expect(day.getByRole('status')).toHaveTextContent(
-          'The looks shown stayed the same. Other looks changed.'
-        )
+        const message = 'The looks shown stayed the same. Other looks changed.'
+        expect(announcement).toHaveTextContent(message)
+        expect(day.getByText(message, { exact: true })).toBeVisible()
+        expect(day.queryByRole('status')).toBeNull()
         expect(day.getByTestId('planner-garment-garment-1')).toBeVisible()
         expect(day.queryByTestId('planner-outfit-evening')).toBeNull()
         fireEvent.change(choice, { target: { value: '3' } })
       } else {
-        expect(screen.getByRole('status')).toHaveTextContent('Today: outfit updated.')
+        expect(announcement).toHaveTextContent('Today: outfit updated.')
       }
       expect(day.getAllByTestId(/^planner-outfit-/)).toHaveLength(3)
       expect(day.getByTestId('planner-garment-evening-replacement')).toBeVisible()

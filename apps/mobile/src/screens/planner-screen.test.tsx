@@ -18,6 +18,7 @@ import { http, HttpResponse } from 'msw'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { render } from 'vitest-browser-react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Platform } from 'react-native'
 import type {
   PlannerDayResult,
   PlannerReadyDay,
@@ -34,6 +35,12 @@ vi.mock('expo-localization', () => ({
   getLocales: () => [{ languageTag: 'en-US', languageCode: 'en', regionCode: 'US' }],
 }))
 
+vi.mock('@/components/save-feedback/save-feedback-context', async (importOriginal) => ({
+  ...(await importOriginal<typeof saveFeedbackContext>()),
+  dispatchMobileAnnouncement: vi.fn(),
+}))
+
+import * as saveFeedbackContext from '@/components/save-feedback/save-feedback-context'
 import i18n, { initI18n } from '../lib/i18n'
 import { server } from '../test-utils/msw/server'
 import { press } from '../test-utils/press'
@@ -492,56 +499,75 @@ describe('PlannerScreen (Story 5.5)', () => {
     )
   })
 
-  it('announces a hidden-only reshuffle and reveals the changed look when expanded', async () => {
-    const date = DATES[0]
-    servePlanner(readyWeek())
-    server.use(
-      http.post(`${PLANNER_ROUTE}/${date}/reshuffle`, () =>
-        HttpResponse.json({
-          data: {
-            day: readyDay(date, {
-              version: 2,
-              outfits: [
-                outfit('morning'),
-                outfit('midday'),
-                outfit('evening', {
-                  garmentIds: ['evening-replacement'],
-                  displayGarments: [
-                    { id: 'evening-replacement', category: 'top', imageAccess: null },
-                  ],
-                  comfortNotes: 'New evening layers.',
-                }),
-              ],
-            }),
-            unchanged: false,
-          },
-        })
+  it.each(['ios', 'android'] as const)(
+    'presents a hidden-only reshuffle on %s and reveals the changed look when expanded',
+    async (os) => {
+      const date = DATES[0]
+      const message = 'The looks shown stayed the same. Other looks changed.'
+      const announce = vi.mocked(saveFeedbackContext.dispatchMobileAnnouncement)
+      announce.mockClear()
+      servePlanner(readyWeek())
+      server.use(
+        http.post(`${PLANNER_ROUTE}/${date}/reshuffle`, () =>
+          HttpResponse.json({
+            data: {
+              day: readyDay(date, {
+                version: 2,
+                outfits: [
+                  outfit('morning'),
+                  outfit('midday'),
+                  outfit('evening', {
+                    garmentIds: ['evening-replacement'],
+                    displayGarments: [
+                      { id: 'evening-replacement', category: 'top', imageAccess: null },
+                    ],
+                    comfortNotes: 'New evening layers.',
+                  }),
+                ],
+              }),
+              unchanged: false,
+            },
+          })
+        )
       )
-    )
-    const requests = recordApiRequests()
-    await render(<PlannerScreen />)
-    press(await screen.findByTestId(`planner-reshuffle-${date}`))
-    const notice = await screen.findByTestId(`planner-day-notice-${date}`)
-    expect(notice).toHaveTextContent(
-      'The looks shown stayed the same. Other looks changed.'
-    )
-    const day = within(screen.getByTestId(`planner-day-${date}`))
-    expect(day.getAllByTestId(/^planner-outfit-/)).toHaveLength(1)
-    expect(day.getByTestId('planner-outfit-morning')).toHaveTextContent(
-      'morning comfort notes'
-    )
-    press(screen.getByRole('button', { name: 'Looks per day, 1' }))
-    const group = await screen.findByRole('radiogroup', { name: 'Looks per day' })
-    press(within(group).getByRole('radio', { name: '3' }))
-    await waitFor(() => expect(day.getAllByTestId(/^planner-outfit-/)).toHaveLength(3))
-    expect(day.getByTestId('planner-outfit-evening')).toHaveTextContent(
-      'New evening layers.'
-    )
-    expect(requests).toEqual([
-      '/api/v1/commerce/premium/planner',
-      `/api/v1/commerce/premium/planner/${date}/reshuffle`,
-    ])
-  })
+      const requests = recordApiRequests()
+      await render(<PlannerScreen />)
+      const reshuffle = await screen.findByTestId(`planner-reshuffle-${date}`)
+      const originalPlatform = Object.getOwnPropertyDescriptor(Platform, 'OS')!
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: os })
+      try {
+        expect(screen.queryByTestId(`planner-day-notice-${date}`)).toBeNull()
+        expect(announce).not.toHaveBeenCalled()
+        press(reshuffle)
+        expect(announce).not.toHaveBeenCalled()
+        expect(await screen.findByTestId(`planner-day-notice-${date}`)).toHaveTextContent(
+          message
+        )
+        if (os === 'ios') expect(announce).toHaveBeenCalledWith(message, 'polite')
+        const day = within(screen.getByTestId(`planner-day-${date}`))
+        expect(day.getAllByTestId(/^planner-outfit-/)).toHaveLength(1)
+        expect(day.getByTestId('planner-outfit-morning')).toHaveTextContent(
+          'morning comfort notes'
+        )
+        press(screen.getByRole('button', { name: 'Looks per day, 1' }))
+        const group = await screen.findByRole('radiogroup', { name: 'Looks per day' })
+        press(within(group).getByRole('radio', { name: '3' }))
+        await waitFor(() =>
+          expect(day.getAllByTestId(/^planner-outfit-/)).toHaveLength(3)
+        )
+        expect(day.getByTestId('planner-outfit-evening')).toHaveTextContent(
+          'New evening layers.'
+        )
+        expect(requests).toEqual([
+          '/api/v1/commerce/premium/planner',
+          `/api/v1/commerce/premium/planner/${date}/reshuffle`,
+        ])
+        expect(announce).toHaveBeenCalledTimes(os === 'ios' ? 1 : 0)
+      } finally {
+        Object.defineProperty(Platform, 'OS', originalPlatform)
+      }
+    }
+  )
 
   it('5.5-MOB-11 reports no alternative when the reshuffle leaves the day unchanged', async () => {
     servePlanner(readyWeek())
