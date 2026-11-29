@@ -450,39 +450,64 @@ describe('PlannerRail', () => {
     await waitFor(() => expect(getCount).toBe(2))
   })
 
-  it('prevents a second reshuffle while one is in flight', async () => {
+  it('locks all reshuffles and shows busy on only the active date', async () => {
     signInFixtureMember()
     const target = SEVEN_DATES[0]!
-    const reshuffleCalls = vi.fn()
-    let resolveReshuffle!: (value: Response) => void
+    const other = SEVEN_DATES[1]!
+    const failed = SEVEN_DATES[2]!
+    const requestedDates: string[] = []
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
+    })
     useMswHandlers(
       http.get(PLANNER_PATH, () =>
-        HttpResponse.json(buildResponse(SEVEN_DATES.map((d) => buildReadyDay(d))))
+        HttpResponse.json(
+          buildResponse(
+            SEVEN_DATES.map((date) =>
+              date === failed ? buildErrorDay(date) : buildReadyDay(date)
+            )
+          )
+        )
       ),
-      http.post(
-        RESHUFFLE_PATH,
-        () =>
-          new Promise<Response>((resolve) => {
-            reshuffleCalls()
-            resolveReshuffle = resolve
-          })
-      )
+      http.post(RESHUFFLE_PATH, async ({ params }) => {
+        const date = String(params['planDate'])
+        requestedDates.push(date)
+        await pending
+        return HttpResponse.json({ data: { day: buildReadyDay(date), unchanged: true } })
+      })
     )
     renderRail()
     await waitFor(() => expect(screen.getByTestId('planner-days')).toBeInTheDocument())
 
     const button = screen.getByTestId(`planner-reshuffle-${target}`)
-    fireEvent.click(button)
-    // The button's own `disabled` attribute (synchronous state update) is
-    // the first line of defense; a disabled button dispatches no click in
-    // jsdom either, matching a real browser.
-    expect(button).toBeDisabled()
-    fireEvent.click(button)
-    await waitFor(() => expect(reshuffleCalls).toHaveBeenCalledTimes(1))
-    resolveReshuffle(
-      HttpResponse.json({ data: { day: buildReadyDay(target), unchanged: true } })
-    )
-    await waitFor(() => expect(button).not.toBeDisabled())
+    const next = screen.getByTestId(`planner-reshuffle-${other}`)
+    const reshuffles = screen.getAllByTestId(/^planner-reshuffle-\d/)
+    expect(reshuffles).toHaveLength(6)
+    for (const action of reshuffles) expect(action).toBeEnabled()
+
+    try {
+      fireEvent.click(button)
+      await waitFor(() => expect(requestedDates).toEqual([target]))
+      for (const action of reshuffles) expect(action).toBeDisabled()
+      expect(
+        reshuffles.filter((action) => action.getAttribute('aria-busy') === 'true')
+      ).toEqual([button])
+      expect(screen.getByTestId(`planner-retry-${failed}`)).toBeEnabled()
+      fireEvent.click(button)
+      fireEvent.click(next)
+      expect(requestedDates).toEqual([target])
+    } finally {
+      release()
+    }
+
+    await waitFor(() => {
+      for (const action of reshuffles) expect(action).toBeEnabled()
+      expect(button).not.toHaveAttribute('aria-busy', 'true')
+    })
+    fireEvent.click(next)
+    await waitFor(() => expect(requestedDates).toEqual([target, other]))
+    await waitFor(() => expect(next).toBeEnabled())
   })
 
   it('aborts the in-flight request when the rail closes', async () => {

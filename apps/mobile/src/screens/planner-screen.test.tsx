@@ -20,6 +20,7 @@ import { http, HttpResponse } from 'msw'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { render } from 'vitest-browser-react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { userEvent } from 'vitest/browser'
 import { Platform } from 'react-native'
 import type {
   PlannerDayResult,
@@ -403,6 +404,54 @@ describe('PlannerScreen (Story 5.5)', () => {
     }
   })
 
+  it('uses a single RN Web radio tab stop and restores disclosure focus on Escape', async () => {
+    servePlanner(readyWeek())
+    await render(<PlannerBody />)
+    const trigger = await screen.findByRole('button', { name: 'Looks per day, 1' })
+    trigger.focus()
+    await userEvent.keyboard('{Enter}')
+    const group = await screen.findByRole('radiogroup', { name: 'Looks per day' })
+    const radios = within(group).getAllByRole('radio')
+    expect(radios).toHaveLength(3)
+    const [one, two] = radios
+    const day = within(screen.getByTestId(`planner-day-${DATES[0]}`))
+    const expectSelected = (count: number) => {
+      const selected = radios[count - 1]!
+      expect(selected).toHaveFocus()
+      expect(selected).toBeChecked()
+      expect(radios.filter((radio) => radio.tabIndex === 0)).toEqual([selected])
+      expect(
+        radios.filter((radio) => radio.getAttribute('aria-checked') === 'true')
+      ).toEqual([selected])
+      expect(day.getAllByTestId(/^planner-outfit-/)).toHaveLength(count)
+    }
+
+    await userEvent.keyboard('{Tab}')
+    expect(one).toHaveFocus()
+    expectSelected(1)
+    for (const [key, count] of [
+      ['ArrowLeft', 3],
+      ['ArrowRight', 1],
+      ['ArrowDown', 2],
+      ['ArrowUp', 1],
+    ] as const) {
+      await userEvent.keyboard(`{${key}}`)
+      await waitFor(() => expectSelected(count))
+    }
+    two!.focus()
+    await userEvent.keyboard(' ')
+    await waitFor(() => expectSelected(2))
+    await userEvent.keyboard('{Tab}')
+    expect(day.getByTestId(`planner-reshuffle-${DATES[0]}`)).toHaveFocus()
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
+    expectSelected(2)
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'))
+    expect(trigger).toHaveAccessibleName('Looks per day, 2')
+    expect(trigger).toHaveFocus()
+    expect(screen.queryByRole('radiogroup', { name: 'Looks per day' })).toBeNull()
+  })
+
   it('5.5-MOB-07 surfaces degraded weather confidence without a temperature claim', async () => {
     servePlanner(
       readyWeek([
@@ -614,28 +663,64 @@ describe('PlannerScreen (Story 5.5)', () => {
     await waitFor(() => expect(getCalls).toBeGreaterThan(1))
   })
 
-  it('5.5-MOB-13 ignores a second reshuffle press while the first is in flight', async () => {
-    servePlanner(readyWeek())
-    let reshuffleCalls = 0
+  it('5.5-MOB-13 locks all reshuffles and shows busy on only the active date', async () => {
+    const [target, other, failed] = DATES
+    servePlanner(
+      readyWeek(DATES.map((date) => (date === failed ? errorDay(date) : readyDay(date))))
+    )
+    const requestedDates: string[] = []
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
+    })
     server.use(
-      http.post(`${PLANNER_ROUTE}/${DATES[0]}/reshuffle`, async () => {
-        reshuffleCalls += 1
-        await new Promise((resolve) => setTimeout(resolve, 50))
-        return HttpResponse.json({ data: { day: readyDay(DATES[0]), unchanged: true } })
+      http.post(`${PLANNER_ROUTE}/:planDate/reshuffle`, async ({ params }) => {
+        const date = String(params['planDate'])
+        requestedDates.push(date)
+        await pending
+        return HttpResponse.json({ data: { day: readyDay(date), unchanged: true } })
       })
     )
     await render(<PlannerScreen />)
 
-    const button = await screen.findByTestId(`planner-reshuffle-${DATES[0]}`)
-    await press(button)
-    await press(button)
-    await press(button)
+    const button = await screen.findByTestId(`planner-reshuffle-${target}`)
+    const next = screen.getByTestId(`planner-reshuffle-${other}`)
+    const reshuffles = screen.getAllByTestId(/^planner-reshuffle-\d/)
+    expect(reshuffles).toHaveLength(6)
+    for (const action of reshuffles)
+      expect(action).not.toHaveAttribute('aria-disabled', 'true')
+
+    try {
+      press(button)
+      await waitFor(() => expect(requestedDates).toEqual([target]))
+      for (const action of reshuffles)
+        expect(action).toHaveAttribute('aria-disabled', 'true')
+      expect(screen.getAllByTestId(/^planner-reshuffle-loading-/)).toEqual([
+        within(button).getByTestId(`planner-reshuffle-loading-${target}`),
+      ])
+      expect(screen.getByTestId('planner-day-error-retry')).not.toHaveAttribute(
+        'aria-disabled',
+        'true'
+      )
+      press(button)
+      press(next)
+      expect(requestedDates).toEqual([target])
+    } finally {
+      release()
+    }
+
+    await waitFor(() => {
+      for (const action of reshuffles)
+        expect(action).not.toHaveAttribute('aria-disabled', 'true')
+      expect(screen.queryByTestId(`planner-reshuffle-loading-${target}`)).toBeNull()
+    })
+    press(next)
+    await waitFor(() => expect(requestedDates).toEqual([target, other]))
 
     await waitFor(() =>
-      expect(screen.getByTestId(`planner-day-notice-${DATES[0]}`).textContent).toContain(
+      expect(screen.getByTestId(`planner-day-notice-${other}`).textContent).toContain(
         'No different outfits'
       )
     )
-    expect(reshuffleCalls).toBe(1)
   })
 })

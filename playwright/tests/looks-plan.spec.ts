@@ -181,6 +181,7 @@ test.describe('entitled dark Plan at 320 px and 200% text @local-lane', () => {
     await expect(choice).toHaveValue('1')
     await page.keyboard.press('Tab')
     await expect(action).toBeFocused()
+    // At 200% text, measure after keyboard focus scrolls the action into view.
     const band = await foldBand(page)
     const box = await action.boundingBox()
     expect(box).not.toBeNull()
@@ -420,6 +421,7 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
 
     await expectCount(1)
     await expect(choice.locator('option')).toHaveText(['1', '2', '3'])
+    // The default-text 390 × 664 fold is measured before any interaction or viewport change.
     await expectInFold(page, outfits.first(), 'first Plan outfit')
     await expectInFold(
       page,
