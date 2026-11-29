@@ -252,32 +252,131 @@ it('[7.34-SAVE] refreshes a conflicting checklist and preserves revised state on
   expect(plan.getSnapshot()).toMatchObject({ view: 'packing', packing: [checkedItem] })
 })
 
-it('[7.34-PRIVATE] clears the checklist during reauthorization and discards an old write', async () => {
+it.each(['packing', 'detail'] as const)(
+  '[7.34-PRIVATE] discards a save when reauthorization from %s denies access',
+  async (view) => {
+    const { plan, trips } = setupPlan()
+    await plan.refresh()
+    await plan.openTrip(trip.id)
+    await plan.openPacking()
+    let finishWrite!: (value: { items: TripPackingItem[] }) => void
+    trips.updatePacking.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishWrite = resolve
+      })
+    )
+    const oldWrite = plan.updatePacking(packingItem, true)
+    const signal = trips.updatePacking.mock.calls[0]?.[2]
+    expect(plan.getSnapshot()).toMatchObject({ packing: [packingItem], busy: true })
+
+    if (view === 'detail') plan.back()
+
+    trips.list.mockRejectedValueOnce(
+      new ResponseError(new Response(null, { status: 403 }))
+    )
+    const refresh = plan.refresh()
+    expect(signal?.aborted).toBe(view === 'packing')
+    expect(plan.getSnapshot()).toMatchObject({ access: 'loading', packing: null })
+    await refresh
+    expect(signal?.aborted).toBe(true)
+    finishWrite({ items: [checkedItem] })
+    await oldWrite
+    expect(plan.getSnapshot()).toMatchObject({
+      access: 'denied',
+      packing: null,
+      detail: null,
+      busy: false,
+    })
+  }
+)
+
+it('[7.34-PRIVATE] lets a different trip load while the first trip saves', async () => {
   const { plan, trips } = setupPlan()
-  await plan.refresh()
-  await plan.openTrip(trip.id)
-  await plan.openPacking()
+  const secondTrip = { ...trip, id: 'trip-b' }
   let finishWrite!: (value: { items: TripPackingItem[] }) => void
   trips.updatePacking.mockReturnValueOnce(
     new Promise((resolve) => {
       finishWrite = resolve
     })
   )
-  const oldWrite = plan.updatePacking(packingItem, true)
-  const signal = trips.updatePacking.mock.calls[0]?.[2]
-  expect(plan.getSnapshot()).toMatchObject({ packing: [packingItem], busy: true })
+  await plan.refresh()
+  await plan.openTrip(trip.id)
+  await plan.openPacking()
 
-  trips.list.mockRejectedValueOnce(new ResponseError(new Response(null, { status: 403 })))
-  const refresh = plan.refresh()
-  expect(signal?.aborted).toBe(true)
-  expect(plan.getSnapshot()).toMatchObject({ access: 'loading', packing: null })
-  await refresh
+  const save = plan.updatePacking(packingItem, true)
+  plan.back()
+  plan.back()
+  trips.read.mockResolvedValueOnce(secondTrip)
+  await plan.openTrip(secondTrip.id)
+  await plan.openPacking()
+  expect(trips.readPacking).toHaveBeenLastCalledWith(
+    secondTrip.id,
+    expect.any(AbortSignal)
+  )
+
   finishWrite({ items: [checkedItem] })
-  await oldWrite
+  await save
   expect(plan.getSnapshot()).toMatchObject({
-    access: 'denied',
-    packing: null,
-    detail: null,
+    view: 'packing',
+    detail: secondTrip,
+    packing: [packingItem],
+    saved: false,
+  })
+  expect(trips.readPacking).toHaveBeenCalledTimes(2)
+})
+
+it('[7.34-PRIVATE] cancels a detached save and its waiting read when the account changes', async () => {
+  const { plan, trips, isCurrent } = setupPlan()
+  let finishWrite!: (value: { items: TripPackingItem[] }) => void
+  trips.updatePacking.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishWrite = resolve
+    })
+  )
+  await plan.refresh()
+  await plan.openTrip(trip.id)
+  await plan.openPacking()
+
+  const save = plan.updatePacking(packingItem, true)
+  const signal = trips.updatePacking.mock.calls[0]?.[2]
+  plan.back()
+  const reopen = plan.openPacking()
+  expect(signal?.aborted).toBe(false)
+  expect(trips.readPacking).toHaveBeenCalledOnce()
+  expect(plan.getSnapshot()).toMatchObject({ view: 'packing', packing: null, busy: true })
+
+  isCurrent.mockReturnValue(false)
+  plan.cancel()
+  expect(signal?.aborted).toBe(true)
+  finishWrite({ items: [checkedItem] })
+  await Promise.all([save, reopen])
+  expect(trips.readPacking).toHaveBeenCalledOnce()
+  expect(plan.getSnapshot()).toMatchObject({ packing: null, saved: false })
+})
+
+it('[7.34-SAVE] reads the current checklist after a save fails during Back and reopen', async () => {
+  const { plan, trips } = setupPlan()
+  let failWrite!: (error: Error) => void
+  trips.updatePacking.mockReturnValueOnce(
+    new Promise((_resolve, reject) => {
+      failWrite = reject
+    })
+  )
+  await plan.refresh()
+  await plan.openTrip(trip.id)
+  await plan.openPacking()
+
+  const save = plan.updatePacking(packingItem, true)
+  plan.back()
+  const reopen = plan.openPacking()
+  expect(trips.readPacking).toHaveBeenCalledOnce()
+  failWrite(new TypeError('Connection lost'))
+  await Promise.all([save, reopen])
+  expect(trips.readPacking).toHaveBeenCalledTimes(2)
+  expect(plan.getSnapshot()).toMatchObject({
+    view: 'packing',
+    packing: [packingItem],
+    saved: false,
     busy: false,
   })
 })
