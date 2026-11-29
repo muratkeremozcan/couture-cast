@@ -1,3 +1,5 @@
+// Learning path Step 93: Face privacy for shared photos.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-93-face-privacy-for-shared-photos
 import { createHash } from 'node:crypto'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'

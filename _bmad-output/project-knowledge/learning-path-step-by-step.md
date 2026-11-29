@@ -1,6 +1,7 @@
 # Couture Cast Learning Path (step by step)
 
-Updated: 2026-11-28.
+Updated: 2026-11-29.
+Added Step 93 for face privacy on the web Community Share card.
 Added Step 91 for CC-7.34, Packing list.
 Added Step 90 for CC-7.33, Trips.
 Added Step 89 for CC-7.32, Closet insights.
@@ -177,7 +178,10 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: Step 91, Story CC-7.34, Packing list.
+- Latest step on the face privacy branch: Step 93, Face privacy for shared photos.
+  The [spec](../implementation-artifacts/spec-share-photo-face-privacy.md) records the review pin.
+- Step 92 belongs to Looks per day (PR #322).
+- Previous completed step: Step 91, Story CC-7.34, Packing list.
   Its plan is `_bmad-output/implementation-artifacts/spec-7-34-packing-list.md`.
   The owner account review follows Epic 7 shipment.
 - Previous completed step: Step 90, Story CC-7.33, Trips, merged on `main` as `0a2f6f20` (PR #317).
@@ -356,6 +360,7 @@ Read it before changing or adding a numbered step.
 |   89 | See what you wore in the last 30 days and find pieces to wear again.         |
 |   90 | Plan a saved look per day of a private trip.                                 |
 |   91 | Build a checklist from trip looks and keep every check across devices.       |
+|   93 | Cover faces and check the exact Community card before sending it.            |
 
 ## Special feature: AI garment tagging
 
@@ -23220,3 +23225,83 @@ Checks follow the account across web and mobile.
 - The [guardian guard sweep](../../apps/api/src/modules/auth/guardian-lock-route-sweep.spec.ts)
   checks the transactional consent boundary.
   The [RLS matrix](../../packages/db/test/rls/harness.ts) includes the checklist table.
+
+## Step 93: Face privacy for shared photos
+
+**User/business impact**
+
+On web, a member can obscure faces when sharing the branded card for their own published
+Community post. This is the first surface because the outgoing card contains the member's
+photo. The member reviews the same edited PNG that **Share** or **Download PNG** hands off.
+
+**Key takeaways**
+
+1. Run detection on the device when the member chooses **Hide faces**. Keep manual placement
+   available for missed faces or unavailable detection.
+2. Replace the covered pixels in the PNG. Preview that file and use its bytes for export.
+3. Keep the digest of the original branded card for the server's source and consent checks.
+   The browser separately binds the reviewed edited file to the current composition.
+
+**Hard-won lessons from the implementation and code review of this story**
+
+1. A foreground access check can suspend and reopen the same dialog. Keep **Hide faces**
+   selected, discard the approval and cached authorization, and ask the member to review again.
+2. Recover a failed render with **Retry preview**, which keeps the covers. Use **Refresh preview**
+   when the source changes, then place and review covers on the fresh card.
+3. A temporary on-screen cover is part of editing. The branded export actions become available
+   once the flattened PNG loads and the member chooses **Review covers**.
+
+**Story/Task mapping**
+
+- Choose the owned Community photo card, build the on-device editor, and bind it to the
+  existing export authorization. The implementation and review repairs are pinned at `498d9d3c`.
+
+**Story reference**
+
+- [Face privacy spec](../implementation-artifacts/spec-share-photo-face-privacy.md)
+
+**Cross-links**
+
+- [Step 48](#step-48-safe-branded-share-card-export) covers the branded PNG and source checks.
+- [Step 49](#step-49-native-platform-sharing) covers the existing Share handoff.
+
+**Sequence to follow**
+
+1. Open **Share card** on your own published Community photo on web, then choose **Hide faces**.
+2. If a face is missed, expand **Move placement marker**. Move to one corner and choose
+   **Mark corner**. Repeat for the opposite corner.
+3. Choose **Review covers**. Check the edited preview, then choose **Download PNG**.
+   **Share** sends that same PNG where file sharing is available.
+4. If the edited PNG fails to build, choose **Retry preview** and review again.
+   If the card calls for a refresh, select **Refresh preview** and cover the faces on the fresh
+   card before reviewing. Choose **Use original** when you want to send the original card.
+
+**Task owner map**
+
+- The [Community share host](../../apps/web/src/app/components/community-lookbook-grid.tsx#L5000)
+  opens the card for an eligible owned post.
+- The [web share dialog](../../apps/web/src/app/components/share-card-dialog.tsx#L440)
+  owns approval, recovery, and the handoff.
+  The [editor](../../apps/web/src/app/components/share-card-face-privacy.tsx#L423)
+  owns suggestions and manual placement.
+- The [PNG encoder](../../apps/web/src/lib/share-card-face-privacy.ts#L154)
+  writes covered pixels.
+  The [detector worker](../../apps/web/src/lib/share-card-face-detector.worker.ts#L57) finds
+  candidate regions when the browser detector is unavailable.
+- The [share-card service](../../apps/api/src/modules/share-cards/share-cards.service.ts#L79)
+  checks the base digest and authorizes export.
+
+**Tests that cover this step**
+
+- The [browser share-card cases](../../playwright/tests/share-card-export.spec.ts)
+  exercise the packaged detector with synthetic portraits, compare the actual Share and
+  Download bytes to the preview, and cover stale source and account changes.
+- The [editor tests](../../apps/web/src/app/components/share-card-face-privacy.test.tsx)
+  exercise manual placement, undo, and retry focus.
+  The [dialog tests](../../apps/web/src/app/components/share-card-dialog.privacy.test.tsx)
+  check byte binding and authorization recovery.
+- The [PNG and detector tests](../../apps/web/src/lib/share-card-face-privacy.test.ts)
+  check cover bounds, PNG validation, and worker cancellation. The
+  [locale tests](../../apps/web/src/i18n/share-card-locales.spec.ts) check keys and placeholders.
+
+Hosted execution of the app tests is pending.

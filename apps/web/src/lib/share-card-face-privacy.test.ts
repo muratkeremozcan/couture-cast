@@ -1,3 +1,5 @@
+// Learning path Step 93: Face privacy for shared photos.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-93-face-privacy-for-shared-photos
 import { Blob as NodeBlob } from 'node:buffer'
 import { createHash, webcrypto } from 'node:crypto'
 import { validateShareCardPng } from '@couture/api-client'
