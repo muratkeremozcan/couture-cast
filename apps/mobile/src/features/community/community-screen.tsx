@@ -92,6 +92,7 @@ import {
   mergeCommunityLooks,
   parseDeepLink,
   selectCommunityPhoto,
+  space,
 } from '@couture/utils'
 import {
   type CommunityBannedError,
@@ -3589,7 +3590,7 @@ export function communityGateSettled({
 }
 
 const styles = StyleSheet.create({
-  photoHeader: { gap: 8, marginBottom: 10 },
+  photoHeader: { gap: 8, marginBottom: space[3] },
   photoControls: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   photoControl: {
     alignSelf: 'flex-start',
