@@ -339,12 +339,12 @@ export function registerCommunityAvailabilityRestoreCases() {
     const feed = verifiedFeed()
     await openVerifiedFeed(feed)
     const list = screen.getByTestId('community-feed-list')
-    await waitFor(() =>
-      expect(list.scrollHeight - list.clientHeight).toBeGreaterThan(600)
-    )
-    list.scrollTop = 600
+    // A single Latest photo leaves less scrollable content than the former stack.
+    await waitFor(() => expect(list.scrollHeight - list.clientHeight).toBeGreaterThan(0))
+    const depth = list.scrollHeight - list.clientHeight
+    list.scrollTop = depth
     fireEvent.scroll(list)
-    expect(list.scrollTop).toBe(600)
+    expect(list.scrollTop).toBe(depth)
 
     const release = feed.hold()
     let pending!: Promise<void>
@@ -366,7 +366,7 @@ export function registerCommunityAvailabilityRestoreCases() {
       await act(() => pending)
     }
     await screen.findByTestId('community-post-card-post-a')
-    await waitFor(() => expect(list.scrollTop).toBe(600))
+    await waitFor(() => expect(list.scrollTop).toBe(depth))
   })
 
   it('CC-7.9-MOB-SCROLL-001 an app resume keeps the list mounted and gives back a Spotlight offset above an empty feed', async () => {

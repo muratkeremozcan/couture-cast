@@ -657,10 +657,8 @@ export function CommunityScreen() {
   const [feedReadSerial, setFeedReadSerial] = useState(0)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [isLoadingMore, setIsLoadingMoreState] = useState(false)
-  // FlatList can call onEndReached in the same frame as a tap on the load-more control,
-  // and both read one render's state, so a state-only guard let two next-page requests
-  // start (the second aborted the first). The ref is the synchronous owner: one request
-  // until it settles or a reset releases it.
+  // A second Next press can arrive before the disabled state renders.
+  // The ref holds the request until it settles or a reset releases it.
   const loadingMoreRef = useRef(false)
   const setIsLoadingMore = useCallback((value: boolean) => {
     loadingMoreRef.current = value
@@ -859,6 +857,15 @@ export function CommunityScreen() {
             : post
         )
         if (!post) return
+        if (isPublishedCommunityPhoto(post)) {
+          setItems((current) =>
+            current.map((row) =>
+              row.id === post.id
+                ? postTextLedger.reconcile(sponsorships.apply(post), textStamp, row)
+                : row
+            )
+          )
+        }
         setIsInvalidDeepLink(false)
         reportHandled()
         setNoticeKey((previous) =>
@@ -990,12 +997,7 @@ export function CommunityScreen() {
    */
   const requestGenerationRef = useRef(0)
   const controllerRef = useRef<AbortController | null>(null)
-  /**
-   * Cursors the server has already rejected as stale. `onEndReached` fires off
-   * scroll position rather than off state, so it can arrive again with the dead
-   * cursor before the re-render that cleared it, and this is what makes a second
-   * send impossible rather than merely unlikely.
-   */
+  /** Server-rejected cursors restart the page even if an earlier render still carries one. */
   const rejectedCursorsRef = useRef(new Set<string>())
 
   const revalidateHighlighted = useCallback(
@@ -1276,6 +1278,7 @@ export function CommunityScreen() {
               feed.bandResolved
             )
             const sameMode = acceptedFeed.current?.mode === targetMode
+            const keepDeepLink = sameMode || acceptedFeed.current === null
             const inPlace =
               sameMode &&
               acceptedFeed.current?.climate === nextClimate &&
@@ -1327,7 +1330,7 @@ export function CommunityScreen() {
             realtimeItems.current = rows
             setItems(rows)
             setDeepLinkPost((post) =>
-              (sameMode || !acceptedFeed.current) && post
+              keepDeepLink && post
                 ? sponsorships.apply(reactionState.current(post))
                 : null
             )
@@ -3121,6 +3124,20 @@ export function CommunityScreen() {
   const showPhotoBrowser =
     latestModeReady && (activePhoto !== undefined || nextCursor !== null)
   const atLastLoaded = activeIndex >= latestRows.length - 1
+  const previousPhotoDisabled = activeIndex <= 0
+  const nextPhotoDisabled =
+    atLastLoaded && (nextCursor === null || isLoadingMore || isRefreshing)
+  // React Native Web overwrites Pressable's aria-disabled from its disabled prop.
+  // Set the web host's assistive state while the live controls keep keyboard focus.
+  useLayoutEffect(() => {
+    const syncDisabled = (node: View | null, disabled: boolean) => {
+      if (typeof HTMLElement === 'undefined' || !(node instanceof HTMLElement)) return
+      if (disabled) node.setAttribute('aria-disabled', 'true')
+      else node.removeAttribute('aria-disabled')
+    }
+    syncDisabled(previousPhotoControl.current, previousPhotoDisabled)
+    syncDisabled(nextPhotoControl.current, nextPhotoDisabled)
+  }, [nextPhotoDisabled, previousPhotoDisabled, showPhotoBrowser, spotlightOpen])
   const edgeErrorMessage = edgeError
     ? communityErrorTranslation(edgeError, 'community.error.load', locale)
     : edgeStalled && atLastLoaded
@@ -3151,13 +3168,15 @@ export function CommunityScreen() {
         styles.outlineButton,
         styles.photoControl,
         { borderColor: palette.inkMuted },
-        disabled && styles.photoControlDisabled,
       ]}
-      onPress={() => {
-        if (!disabled) browsePhoto(direction)
-      }}
+      onPress={() => browsePhoto(direction)}
     >
-      <Text style={[styles.outlineButtonText, { color: palette.ink }]}>
+      <Text
+        style={[
+          styles.outlineButtonText,
+          { color: disabled ? palette.inkMuted : palette.ink },
+        ]}
+      >
         {t(
           direction === 'next' && atLastLoaded && edgeStalled
             ? 'community.feed.retry'
@@ -3176,11 +3195,8 @@ export function CommunityScreen() {
         {t('community.photoBrowser.latest')}
       </Text>
       <View style={styles.photoControls}>
-        {renderPhotoControl('previous', activeIndex <= 0)}
-        {renderPhotoControl(
-          'next',
-          atLastLoaded && (nextCursor === null || isLoadingMore || isRefreshing)
-        )}
+        {renderPhotoControl('previous', previousPhotoDisabled)}
+        {renderPhotoControl('next', nextPhotoDisabled)}
       </View>
       {isLoadingMore && (
         <Text style={[styles.stateBody, { color: palette.inkMuted }]}>
@@ -3461,7 +3477,11 @@ export function CommunityScreen() {
         style={styles.feedArea}
         onOpenChange={setCommunityGateOpen}
       >
-        <View style={styles.feedArea} testID={feedSurfaceTestId}>
+        <View
+          style={styles.feedArea}
+          testID={feedSurfaceTestId}
+          pointerEvents={modalOpen ? 'none' : 'auto'}
+        >
           <FlatList
             ref={feedScroll.listRef}
             testID="community-feed-list"
@@ -3647,7 +3667,7 @@ export function communityGateSettled({
 
 const styles = StyleSheet.create({
   spotlightEntry: { paddingHorizontal: space[4], marginBottom: space[2] },
-  photoHeader: { gap: 8, marginBottom: space[3] },
+  photoHeader: { gap: 8, marginBottom: space[3], paddingHorizontal: space[4] },
   photoControls: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   photoControl: {
     alignSelf: 'flex-start',
@@ -3655,7 +3675,6 @@ const styles = StyleSheet.create({
     minWidth: 44,
     maxWidth: '100%',
   },
-  photoControlDisabled: { opacity: 0.55 },
   container: {
     flex: 1,
   },

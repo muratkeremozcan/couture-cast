@@ -1002,8 +1002,7 @@ export function registerCommunitySpotlightCases() {
     serveFeed(() => feedJson({ items: [base] }))
     server.use(
       http.get(SPOTLIGHT_ROUTE, async () => {
-        if (++spotlightReads === 1) return page({ items: [] })
-        await spotlightHeld
+        if (++spotlightReads > 1) await spotlightHeld
         return page({ items: [{ ...base, rank: 1 }] })
       }),
       http.patch('*/api/v1/community/posts/spot-edit/text', () =>
@@ -1022,8 +1021,11 @@ export function registerCommunitySpotlightCases() {
     expect(await screen.findByTestId('community-card-title-spot-edit')).toHaveTextContent(
       'Initial spotlight title'
     )
+    const back = await enterCommunitySpotlight()
+    await screen.findByTestId('community-spotlight-item-spot-edit')
     act(() => refreshEvents.onRefresh!())
     await waitFor(() => expect(spotlightReads).toBe(2))
+    press(back)
     await browserUser.click(screen.getByTestId('community-card-open-spot-edit'))
     const ordinaryDetail = await screen.findByTestId('community-post-detail')
     press(within(ordinaryDetail).getByTestId('community-edit-text'))

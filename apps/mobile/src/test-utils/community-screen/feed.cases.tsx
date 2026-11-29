@@ -129,8 +129,14 @@ export function registerCommunityFeedCases() {
       await render(<CommunityScreen />)
       await communityGateOpen()
       if (!exportable) {
+        const detail = await screen.findByTestId('community-post-detail')
+        const privateCard = within(detail).getByTestId('community-post-card-own-private')
+        expect(privateCard).toBeVisible()
         await screen.findByTestId('community-feed-empty')
-        expect(screen.queryByTestId('community-post-card-own-private')).toBeNull()
+        expect(screen.getAllByTestId('community-post-card-own-private')).toEqual([
+          privateCard,
+        ])
+        expect(screen.queryByTestId('highlighted-community-card-own-private')).toBeNull()
         expect(screen.queryByTestId('community-share-card-open-own-private')).toBeNull()
         return
       }
@@ -253,8 +259,12 @@ export function registerCommunityFeedCases() {
       )
       try {
         await render(<CommunityScreen />)
-        await screen.findByTestId('community-post-card-post-b')
+        await screen.findByTestId('community-post-card-post-a')
         await waitFor(() => expect(requests).toBeGreaterThan(0))
+        if (openedPost === 'post-b') {
+          press(screen.getByTestId('community-feed-next'))
+          await screen.findByTestId('community-post-card-post-b')
+        }
         await openCommunityPostComments(openedPost)
         await screen.findByRole('button', { name: 'Close comments' })
         fireEvent.change(screen.getByLabelText('Add a comment'), {
@@ -279,6 +289,10 @@ export function registerCommunityFeedCases() {
         await communityGateOpen()
         await waitFor(() =>
           expect(screen.getByTestId('community-post-card-post-a')).toBeVisible()
+        )
+        expect(screen.getByTestId('community-feed-next')).toHaveAttribute(
+          'aria-disabled',
+          'true'
         )
         if (openedPost === 'post-a') {
           await waitFor(() =>
@@ -349,7 +363,7 @@ export function registerCommunityFeedCases() {
     expect(liveInvoker).toBeVisible()
   })
 
-  it('restores close focus to the ordinary card title while a highlighted card is drawn', async () => {
+  it('restores close focus to the ordinary card selected after a highlighted card', async () => {
     Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true })
     const handleOf = distinctNodeHandles()
     setMockParams({ source: 'notification', type: 'community', cardId: 'post-a' })
@@ -362,12 +376,15 @@ export function registerCommunityFeedCases() {
     await render(<CommunityScreen />)
     const highlight = await screen.findByTestId('highlighted-community-card-post-a')
     const highlightInvoker = within(highlight).getByTestId('community-card-title-post-a')
-    const feedInvoker = await screen.findByTestId('community-card-title-post-b')
-    expect(highlight.contains(feedInvoker)).toBe(false)
     // Settle the deep-link focus first, so the close restore is the last focus call.
     await waitFor(() =>
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalled()
+      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledWith(
+        handleOf(highlightInvoker)
+      )
     )
+    press(screen.getByTestId('community-feed-next'))
+    await screen.findByTestId('community-card-title-post-b')
+    expect(highlight).not.toBeInTheDocument()
     await openCommunityPostComments('post-b')
     const comments = within(await screen.findByTestId('comments-sheet'))
     const heading = comments.getByText('Comments', { exact: true })
@@ -935,6 +952,9 @@ export function registerCommunityFeedCases() {
      */
     expect(panel.textContent).toBe(enUS.community.error.load)
     expect(panel.textContent).not.toBe(enUS.community.error.withdraw)
+    await waitFor(() =>
+      expect(screen.queryByText(enUS.community.feed.loadingMore)).toBeNull()
+    )
     press(screen.getByTestId('community-feed-next'))
     expect(await screen.findByTestId('community-post-card-post-b')).toBeVisible()
     expect(screen.queryByTestId('community-feed-next-error')).toBeNull()
@@ -1030,8 +1050,10 @@ export function registerCommunityFeedCases() {
     serveFeed(() => {
       reads += 1
       const own = item({ id: 'post-self', author: { displayName: 'You', isSelf: true } })
-      // The refresh's answer differs, so the test can see that it landed.
-      return feedJson({ items: reads === 1 ? [own] : [own, item({ id: 'post-fresh' })] })
+      // The accepted card changes in place when the refresh commits.
+      return feedJson({
+        items: [reads === 1 ? own : { ...own, caption: 'Refreshed owned look' }],
+      })
     })
     server.use(
       http.post('*/api/v1/community/posts/:postId/withdraw', () =>
@@ -1047,7 +1069,7 @@ export function registerCommunityFeedCases() {
 
     await waitFor(() => expect(refreshEvents.onRefresh).toBeTypeOf('function'))
     act(() => refreshEvents.onRefresh!())
-    await screen.findByTestId('community-post-card-post-fresh')
+    expect(await screen.findByText('Refreshed owned look')).toBeVisible()
     expect(screen.getByTestId('community-action-error').textContent).toBe(
       enUS.community.error.withdraw
     )

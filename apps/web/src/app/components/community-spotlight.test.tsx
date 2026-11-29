@@ -87,12 +87,11 @@ describe('CommunitySpotlightSection (Story 6.6)', () => {
     )
     const user = userEvent.setup()
     renderGrid()
+    // Settle Latest first so its read cannot supersede the ranked detail opener.
+    await feedSettled()
     await enterCommunitySpotlight()
 
     await screen.findByTestId('spotlight-lookbook-card-spot-2')
-    // A feed answer that lands after the open revalidates the open look through a detail
-    // read this spec does not serve, and the 404 closes it.
-    await feedSettled()
     await user.click(screen.getByTestId('spotlight-lookbook-open-spot-2'))
 
     const detail = await screen.findByTestId('community-detail')
@@ -368,12 +367,13 @@ describe('CommunitySpotlightSection (Story 6.6)', () => {
   it('6.6-WEB-083 opens ranked detail by keyboard and returns focus to the ranked card (AC4)', async () => {
     signIn()
     useMswHandlers(
-      feedHandler({ items: [item({ id: 'spot-2' })] }),
+      feedHandler({ items: [item({ id: 'spot-2', caption: 'Spotlight look 2' })] }),
       http.get(SPOTLIGHT_PATH, () => spotlightBody({ items: [ranked(1), ranked(2)] })),
       http.post(OPENED_PATH, () => HttpResponse.json({ tracked: true }))
     )
     const user = userEvent.setup()
     renderGrid()
+    await feedSettled()
     await enterCommunitySpotlight()
 
     const open = await screen.findByTestId('spotlight-lookbook-open-spot-2')

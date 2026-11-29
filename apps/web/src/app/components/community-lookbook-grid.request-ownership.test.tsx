@@ -986,7 +986,7 @@ describe('Story 6.3 screen request ownership', () => {
       control.focus()
       expect(control).toHaveFocus()
       const live = screen.getByTestId('community-live-region')
-      const expected = hasSuccessor ? 'Surviving photo' : 'No looks shared here yet'
+      const expected = hasSuccessor ? 'Surviving photo' : 'No looks for your weather yet'
       const updates: string[] = []
       const observer = new MutationObserver(() => {
         if (live.textContent?.includes(expected)) updates.push(live.textContent)
@@ -1256,6 +1256,8 @@ describe('Story 6.3 screen request ownership', () => {
       await within(controls).findByRole('button', { name: 'Applaud, 1' })
       gate.release()
       await screen.findByText('Older feed completed.')
+      await user.click(screen.getByTestId('community-feed-previous'))
+      await screen.findByTestId('lookbook-card-post-1')
       expect(palette(screen.getByTestId('community-reactions-post-1'))).toEqual(
         confirmedPalette
       )
@@ -1465,7 +1467,7 @@ describe('Story 6.3 screen request ownership', () => {
         expect(
           screen
             .queryByTestId('community-card-grid')
-            ?.querySelector('[data-testid="community-reactions-post-1"]')
+            ?.querySelector('[data-testid="community-reactions-post-1"]') ?? null
         ).toBeNull()
       )
       await waitFor(() =>

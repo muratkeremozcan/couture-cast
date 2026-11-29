@@ -29,11 +29,12 @@ describe('share-card public source actions', () => {
     ['published', null, false],
     ['published', '2026-09-01T10:00:00.000Z', true],
   ] as const)(
-    'M2: own deep-linked %s / %s offers export=%s in its card and detail',
+    'M2: own deep-linked %s / %s offers detail export=%s and keeps private photos out of Latest',
     async (status, publishedAt, eligible) => {
       signIn()
       const own = item({
         id: 'own-deep-link',
+        title: 'Member photo',
         status,
         publishedAt,
         author: { isSelf: true, displayName: 'You' },
@@ -43,11 +44,18 @@ describe('share-card public source actions', () => {
         http.get(POST_PATH, () => postBody(own))
       )
       renderGrid({ highlightedCardId: own.id })
-      const card = await screen.findByTestId(`lookbook-card-${own.id}`)
-      expect(within(card).queryByTestId('share-card-open')).toBeNull()
-      await userEvent.click(within(card).getByTestId(`lookbook-open-${own.id}`))
-      const detail = await screen.findByTestId('community-detail')
-      expect(within(detail).queryByTestId('share-card-open') !== null).toBe(eligible)
+      if (eligible) {
+        const card = await screen.findByTestId(`lookbook-card-${own.id}`)
+        expect(within(card).queryByTestId('share-card-open')).toBeNull()
+        await userEvent.click(within(card).getByTestId(`lookbook-open-${own.id}`))
+      }
+      const detail = await screen.findByRole('dialog', { name: 'Member photo' })
+      expect(detail).toHaveAttribute('data-testid', 'community-detail')
+      if (eligible) expect(within(detail).getByTestId('share-card-open')).toBeVisible()
+      else {
+        expect(screen.queryByTestId(`lookbook-card-${own.id}`)).toBeNull()
+        expect(within(detail).queryByTestId('share-card-open')).toBeNull()
+      }
     }
   )
 })

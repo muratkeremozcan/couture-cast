@@ -463,9 +463,8 @@ export function registerCommunitySponsoredCases() {
         releaseOlder()
         await act(olderAnswer)
         const olderCard = await screen.findByTestId('highlighted-community-card-post-a')
-        expect(within(olderCard).getByText('Older read')).toBeInTheDocument()
         expect(
-          within(olderCard).getByTestId('community-card-shop-post-a')
+          await within(olderCard).findByTestId('community-card-shop-post-a')
         ).toBeInTheDocument()
       }
       // Opening the comments retires the notification intent, so the older read

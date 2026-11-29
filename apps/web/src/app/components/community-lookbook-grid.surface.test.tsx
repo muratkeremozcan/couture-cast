@@ -3,6 +3,7 @@
 // Community grid journeys through the real web transport and MSW.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-72-calm-community-with-an-empty-state
 import {
+  enterCommunitySpotlight,
   openCommunityCardActions,
   selectCommunityClimate,
 } from '../../test-utils/community-ui'
@@ -90,6 +91,7 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
       ['', 'post-1'],
       ['spotlight-', 'spot-1'],
     ]) {
+      if (scope) await enterCommunitySpotlight()
       const card = within(await screen.findByTestId(scope + 'lookbook-card-' + id))
       const title = card.getByTestId(scope + 'title-' + id)
       const author = card.getByTestId(scope + 'author-name-' + id)
@@ -767,11 +769,16 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
         const initialReads = detailReads
         refreshed = true
         try {
+          if (append && offPage) {
+            await user.click(screen.getByTestId('community-feed-next'))
+            await screen.findByTestId('lookbook-card-post-1')
+          }
           if (append) await user.click(screen.getByTestId('community-feed-next'))
           else await selectCommunityClimate(user, 'all')
           if (!append)
             await waitFor(() => expect(detailReads).toBeGreaterThan(initialReads))
-          const active = append ? 'lookbook-card-post-2' : 'lookbook-card-post-1'
+          const active =
+            append && !offPage ? 'lookbook-card-post-2' : 'lookbook-card-post-1'
           expect(
             within(screen.getByTestId('community-card-grid'))
               .getAllByRole('article')
@@ -789,6 +796,17 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
               .getAllByRole('article')
               .map((card) => card.getAttribute('data-testid'))
           ).toEqual([active])
+          if (append && offPage) {
+            await user.click(screen.getByTestId('community-feed-next'))
+            const resolved = await screen.findByTestId('lookbook-card-post-2')
+            expect(
+              within(screen.getByTestId('community-card-grid')).getAllByRole('article')
+            ).toEqual([resolved])
+            expect(screen.getByTestId('community-feed-next')).toHaveAttribute(
+              'aria-disabled',
+              'true'
+            )
+          }
         } finally {
           releaseDetail()
         }
@@ -932,14 +950,21 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
       )
     })
 
-    it('6.1-WEB-055 stacks the grid into one column in the mobile preview frame', async () => {
+    it('6.1-WEB-055 shows one stacked photo in the mobile preview frame', async () => {
       signIn()
       useMswHandlers(feedHandler({ items: [item(), item({ id: 'post-2' })] }))
       renderGrid({ isMobilePreview: true })
 
-      await screen.findByTestId('lookbook-card-post-1')
+      const first = await screen.findByTestId('lookbook-card-post-1')
       const grid = screen.getByTestId('community-card-grid')
-      expect(grid).toHaveClass('grid-cols-1')
+      expect(screen.getByTestId('community-feed-photo-browser')).toHaveClass(
+        'flex',
+        'flex-col'
+      )
+      expect(within(grid).getAllByRole('article')).toEqual([first])
+      await userEvent.click(screen.getByTestId('community-feed-next'))
+      const second = await screen.findByTestId('lookbook-card-post-2')
+      expect(within(grid).getAllByRole('article')).toEqual([second])
       // The tablet pill treatment is what the simulated device frame drops.
       expect(grid.className).not.toContain('min-[768px]:grid-cols-2')
       expect(screen.getByTestId('community-climate-filter').className).not.toContain(
@@ -968,6 +993,7 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
       const { container } = renderGrid()
 
       await screen.findByTestId('lookbook-card-post-1')
+      await userEvent.click(screen.getByTestId('community-feed-next'))
       await screen.findByTestId('sponsored-cta-post-2')
 
       const results = await axe.run(container, {

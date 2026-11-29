@@ -129,6 +129,7 @@ describe('Community look text editing', () => {
       })
     )
     renderGrid()
+    await enterCommunitySpotlight(user)
     await user.click(await screen.findByTestId('spotlight-lookbook-open-post-1'))
     const detail = within(await screen.findByRole('dialog', { name: original }))
     await user.click(detail.getByRole('button', { name: EDIT }))
@@ -603,6 +604,7 @@ describe('Community look text editing', () => {
       await releaseSpotlight.promise
     })
 
+    await enterCommunitySpotlight(user)
     expect(await screen.findByTestId(`spotlight-title-${base.id}`)).toHaveTextContent(
       'Fresh Spotlight title'
     )

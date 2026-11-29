@@ -228,16 +228,14 @@ export function registerCommunitySpotlightReviewCases() {
 
     // A later sync that resolves the member loads page one.
     failing = false
-    expect(
-      await screen.findByTestId('community-spotlight-item-spot-1', undefined, {
-        timeout: 4000,
-      })
-    ).toBeVisible()
+    await screen.findByTestId('community-spotlight-entry', undefined, { timeout: 4000 })
     expect(reads.count).toBe(1)
     // The feed shown before the member resolved stays: the late resolution is
     // the first one, so it resets nothing.
     await waitFor(() =>
       expect(screen.getByTestId('community-post-card-post-a')).toBeVisible()
     )
+    press(screen.getByTestId('community-spotlight-entry'))
+    expect(await screen.findByTestId('community-spotlight-item-spot-1')).toBeVisible()
   })
 }

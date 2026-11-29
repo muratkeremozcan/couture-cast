@@ -4583,7 +4583,13 @@ export function CommunityLookbookGrid({
       formerId !== null && !visibleRows.some((post) => post.id === formerId)
     if (lostActiveCard) {
       if (activePhoto) announcePhoto(activePhoto)
-      else if (nextCursor === null) setAnnouncement({ key: 'community.feed.emptyTitle' })
+      else if (nextCursor === null)
+        setAnnouncement({
+          key:
+            climate !== null && memberSession
+              ? 'community.calm.climateEmpty'
+              : 'community.feed.emptyTitle',
+        })
       const focus = photoBrowserFocus.current
       if (
         document.activeElement === document.body &&
@@ -4600,7 +4606,9 @@ export function CommunityLookbookGrid({
   }, [
     activePhoto,
     announcePhoto,
+    climate,
     mayRecoverPhotoFocus,
+    memberSession,
     nextCursor,
     setAnnouncement,
     visibleRows,

@@ -871,6 +871,7 @@ export function registerCommunityNotificationRecoveryCases() {
       ).toEqual([])
       expect(screen.queryByRole('button', { name: 'Close comments' })).toBeNull()
       expect(screen.queryByTestId('highlighted-community-card-post-a')).toBeNull()
+      press(screen.getByTestId('community-feed-next'))
       await waitFor(() =>
         expect(screen.getByTestId('community-post-card-post-b')).toBeVisible()
       )

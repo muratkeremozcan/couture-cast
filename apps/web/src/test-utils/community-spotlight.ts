@@ -157,12 +157,11 @@ export function pageOneReads(cursors: (string | null)[]) {
  * announcements a test records afterwards.
  */
 export async function feedSettled() {
-  await waitFor(() =>
-    expect(screen.getByTestId('community-card-grid')).toHaveAttribute(
-      'aria-busy',
-      'false'
-    )
-  )
+  await waitFor(() => {
+    const grid = screen.queryByTestId('community-card-grid')
+    if (grid) expect(grid).toHaveAttribute('aria-busy', 'false')
+    else expect(screen.getByTestId('community-feed-empty')).toBeVisible()
+  })
 }
 
 /** Every text the one live region takes, so a repeated or empty announcement shows. */
