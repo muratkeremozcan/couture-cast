@@ -132,6 +132,12 @@ class ShareCardComposerTalkBackTest {
     }
   }
 
+  /** Expanded Details stays in the tree while the recommendation action is unavailable. */
+  private fun revealOutfitAction() {
+    if (find("outfit-recommendation-details") == null) click("today-outfit-details")
+    waitFor("Outfit action") { find("outfit-share-card-open") != null }
+  }
+
   private fun assertHeader(title: String, removedContentHeading: String) {
     waitFor("Existing $title header") { all().any { label(it) == title && it.isHeading } }
     assertEquals("Exactly one existing $title header", 1, all().count { label(it) == title && it.isHeading })
@@ -157,7 +163,7 @@ class ShareCardComposerTalkBackTest {
     waitFor("Story68 app active") { find("tab-home") != null || find("share-card-cancel") != null }
     closeComposerIfOpen()
     click("tab-home")
-    waitFor("Outfit action") { find("outfit-share-card-open") != null }
+    revealOutfitAction()
     click("outfit-share-card-open")
     waitFor("Approved preview") { all().any { it.viewIdResourceName?.contains("share-card-preview-loaded-") == true } }
     waitFor("TalkBack focus on modal title") { find("share-card-title")?.isAccessibilityFocused == true }
@@ -197,11 +203,11 @@ class ShareCardComposerTalkBackTest {
       assertCacheEnumeration()
       closeComposerIfOpen()
       click("tab-home")
-      assertHeader("Home", "Outfit")
+      assertHeader("Today", "Outfit")
       click("tab-community")
       assertHeader("Community", "Latest looks")
       click("tab-home")
-      waitFor("Outfit action") { find("outfit-share-card-open") != null }
+      revealOutfitAction()
       waitFor("Action label Make a card") { find("outfit-share-card-open")?.let { label(it) } == "Make a card" }
       fixture("deferred")
       click("outfit-share-card-open")

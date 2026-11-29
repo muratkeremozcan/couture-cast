@@ -61,9 +61,19 @@ appId: ${MAESTRO_APP_ID}
             enabled: false
           timeout: 6000
 - waitForAnimationToEnd
-- tapOn:
-    id: 'app-top-bar-back'
-- extendedWaitUntil:
-    visible:
-      id: 'settings-screen'
-    timeout: 15000
+# The pressed state proves the language change, while Back needs its own outcome. On Android
+# a completed Back tap can leave the Language screen open. Only retap while it is still there.
+- retry:
+    maxRetries: 2
+    commands:
+      - runFlow:
+          when:
+            visible:
+              id: 'settings-language-screen'
+          commands:
+            - tapOn:
+                id: 'app-top-bar-back'
+      - extendedWaitUntil:
+          visible:
+            id: 'settings-screen'
+          timeout: 5000

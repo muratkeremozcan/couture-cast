@@ -15,18 +15,7 @@ final class ShareCardAccessibilityUITests: XCTestCase {
     continueAfterFailure = false
     app.activate()
     closeShareCardIfOpen(app)
-    // The first test starts on the app runtime the rapid-watermark flow just relaunched. In run
-    // 41076993191 its Settings tap left Settings closed, so no locale button existed after eight
-    // swipes, while the eight later tests opened Settings from the same code.
-    let settingsTab = element("tab-settings")
-    XCTAssertTrue(settingsTab.waitForExistence(timeout: 15))
-    settingsTab.tap()
-    if !element("settings-screen").waitForExistence(timeout: 10) { settingsTab.tap() }
-    XCTAssertTrue(element("settings-screen").waitForExistence(timeout: 10))
-    let english = element("locale-btn-en-US")
-    for _ in 0..<8 where !english.isHittable { app.swipeDown() }
-    XCTAssertTrue(english.exists)
-    english.tap()
+    selectShareCardLocale("en-US", in: app)
     currentLocale = "en-US"
   }
 
@@ -321,11 +310,7 @@ final class ShareCardAccessibilityUITests: XCTestCase {
     fixture("real")
     for locale in ["en-US", "en-CA", "fr-FR", "fr-CA", "de-DE", "es-419", "it-IT", "pt-BR", "pt-PT", "tr-TR"] {
       closeShareCardIfOpen(app)
-      element("tab-settings").tap()
-      let choice = element("locale-btn-\(locale)")
-      for _ in 0..<8 where !choice.isHittable { app.swipeDown() }
-      XCTAssertTrue(choice.exists)
-      choice.tap()
+      selectShareCardLocale(locale, in: app)
       currentLocale = locale
       try openCard()
       try audit("open")
@@ -334,10 +319,7 @@ final class ShareCardAccessibilityUITests: XCTestCase {
       try audit("open")
       closeShareCard(app)
     }
-    element("tab-settings").tap()
-    let english = element("locale-btn-en-US")
-    for _ in 0..<8 where !english.isHittable { app.swipeDown() }
-    english.tap()
+    selectShareCardLocale("en-US", in: app)
     currentLocale = "en-US"
   }
 

@@ -10,6 +10,7 @@ const flow = fs.readFileSync(
   'utf8'
 )
 const PHOTO = 'community-card-open-${MAESTRO_POST_ID}'
+const TITLE = 'community-card-title-${MAESTRO_POST_ID}'
 const repeats = [...flow.matchAll(/- repeat:[\s\S]*?times:\s*(\d+)/g)].map((m) => ({
   at: m.index,
   times: Number(m[1]),
@@ -45,25 +46,41 @@ test('iOS restores the visible Latest navigation before the bounded walk', () =>
   const restore = flow.slice(0, repeats[0].at)
   assert.match(
     restore,
-    /platform: iOS\n\s+commands:\n\s+- scrollUntilVisible:\n\s+element:\n\s+id: community-feed-next\n\s+direction: UP\n\s+timeout: \d+\n\s+centerElement: true\n\s+label: 'latest_navigation_not_reachable'/
+    /platform: iOS\n\s+commands:\n\s+- scrollUntilVisible:\n\s+element:\n\s+id: community-feed-next\n\s+direction: UP\n\s+timeout: 12000\n\s+centerElement: true\n\s+label: 'latest_navigation_not_reachable'/
   )
+  assert.doesNotMatch(restore, /- swipe:|- retry:/)
 })
 
 test('the selected post title opens detail before the Share control is reached', () => {
+  const locate =
+    /\n- scrollUntilVisible:\n\s+element:\n\s+id: community-card-title-\$\{MAESTRO_POST_ID\}\n\s+direction: DOWN\n\s+timeout: 12000\n\s+centerElement: true\n\s+label: 'owned_post_title_not_reachable'/.exec(
+      flow
+    )
+  assert.ok(locate)
+  assert.ok(locate.index < flow.indexOf(`- tapOn:\n    id: ${TITLE}`))
   assert.match(
     flow,
     /- tapOn:\n\s+id: community-card-title-\$\{MAESTRO_POST_ID\}\n- extendedWaitUntil:\n\s+visible:\n\s+id: community-post-detail\n\s+timeout: \d+\n- scrollUntilVisible:\n\s+element:\n\s+id: community-share-card-open-\$\{MAESTRO_POST_ID\}/
   )
 })
 
-test('the walk waits for the feed to finish loading before pressing Next', () => {
-  const skeleton = flow.indexOf('id: community-feed-skeleton')
+test('the walk waits for settled feed content before reaching Next', () => {
+  const checks = [
+    'community-feed-list',
+    'community-feed-skeleton',
+    'community-feed-error',
+    'community-feed-unavailable',
+    'community-feed-empty',
+  ].map((id) => flow.indexOf(`id: ${id}`))
   const firstNavigation = flow.indexOf('id: community-feed-next')
-  assert.ok(skeleton > 0 && skeleton < firstNavigation)
+  assert.ok(
+    checks.every((at, index) => at > (checks[index - 1] ?? 0) && at < firstNavigation)
+  )
 })
 
 test('the card is found on the feed surface, not through the highlighted deep-link copy', () => {
   assert.doesNotMatch(flow, /highlighted-community-card|openLink|source=notification/)
+  assert.doesNotMatch(flow, /community-card-author-/)
   assert.match(flow, /community-card-open-\$\{MAESTRO_POST_ID\}/)
 })
 
@@ -109,6 +126,7 @@ function openerAttemptProblems(text) {
 
 test('the opener tap is guarded twice: attempt and tap, then a strict wait for the composer title', () => {
   assert.deepEqual(openerAttemptProblems(flow), [])
+  assert.equal([...flow.matchAll(/^\s*- retry:/gm)].length, 1)
   // The only tapOn of the opener sits inside the retry.
   const taps = [...flow.matchAll(/- tapOn:\n\s+id: community-share-card-open/g)]
   assert.equal(taps.length, 1)

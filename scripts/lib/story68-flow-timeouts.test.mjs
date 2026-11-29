@@ -134,6 +134,7 @@ describe('Maestro flow timeouts', () => {
     const { ios, android } = declaredOpenPostWorstCase()
     assert.equal(OPEN_POST_WORST_CASE_MS, Math.max(ios, android))
     assert.ok(flowTimeoutMs(openPost) >= Math.max(ios, android) * FLOW_TIMEOUT_MARGIN)
+    // Keep the original process cap for the bounded Latest walk.
     assert.equal(flowTimeoutMs(openPost), 362_500)
   })
 

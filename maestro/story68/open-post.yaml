@@ -1,7 +1,8 @@
 appId: ${MAESTRO_APP_ID}
 ---
-# Opens the owned post's Share card through Latest and its real detail.
-# The bounded Next walk and detail waits are accounted for in story68-flow-timeouts.
+# Opens the owned post's Share card through Latest and its real detail. The fallback
+# harness starts a fresh runtime and scopes the iOS feed before this flow. The bounded
+# Latest walk and detail waits are accounted for in story68-flow-timeouts.
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-72-calm-community-with-an-empty-state
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-94-swipe-through-community-photos
 - tapOn:

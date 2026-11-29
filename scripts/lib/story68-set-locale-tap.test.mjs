@@ -10,6 +10,8 @@ import {
   DEFAULT_FLOW_TIMEOUT_MS,
   FLOW_STARTUP_MS,
   FLOW_TIMEOUT_MARGIN,
+  SET_LOCALE_BACK_ATTEMPTS,
+  SET_LOCALE_BACK_WAIT_MS,
   SET_LOCALE_FLOW,
   SET_LOCALE_OTHER_STEPS_MS,
   SET_LOCALE_SETTLE_WAIT_MS,
@@ -25,7 +27,7 @@ const commands = parse(
     .split(/^---$/m)[1]
 )
 const button = { id: 'locale-btn-${MAESTRO_LOCALE}' }
-const retryStep = commands.find((step) => step.retry)
+const [retryStep, backStep] = commands.filter((step) => step.retry)
 const [guard, pressed, settled, selected] = retryStep.retry.commands
 // Any language button but the target: the id is a full-match regex, and no locale id is a prefix
 // of another.
@@ -42,7 +44,7 @@ function buttonTaps(node) {
 }
 
 test('the language button is tapped only while it reads enabled, then judged in order: press landed, change finished, target still selected', () => {
-  assert.equal(commands.filter((step) => step.retry).length, 1)
+  assert.equal(commands.filter((step) => step.retry).length, 2)
   assert.equal(retryStep.retry.maxRetries, SET_LOCALE_TAP_ATTEMPTS - 1)
   assert.equal(retryStep.retry.commands.length, 4)
   assert.deepEqual(guard.runFlow.when, { visible: { ...button, enabled: true } })
@@ -60,9 +62,19 @@ test('the language button is tapped only while it reads enabled, then judged in 
   assert.equal(settled.extendedWaitUntil.timeout, SET_LOCALE_SETTLE_WAIT_MS)
   assert.deepEqual(selected.extendedWaitUntil.visible, { ...button, enabled: false })
   assert.equal(selected.extendedWaitUntil.timeout, CONDITION_CHECK_MS)
-  assert.equal(commands.at(-3), 'waitForAnimationToEnd')
-  assert.equal(commands.at(-2).tapOn.id, 'app-top-bar-back')
-  assert.equal(commands.at(-1).extendedWaitUntil.visible.id, 'settings-screen')
+})
+
+test('language Back is retried only while the Language screen remains open', () => {
+  assert.equal(commands.at(-2), 'waitForAnimationToEnd')
+  assert.equal(commands.at(-1), backStep)
+  assert.equal(backStep.retry.maxRetries + 1, SET_LOCALE_BACK_ATTEMPTS)
+  const [press, returned] = backStep.retry.commands
+  assert.deepEqual(press.runFlow.when, { visible: { id: 'settings-language-screen' } })
+  assert.deepEqual(press.runFlow.commands, [{ tapOn: { id: 'app-top-bar-back' } }])
+  assert.deepEqual(returned.extendedWaitUntil, {
+    visible: { id: 'settings-screen' },
+    timeout: SET_LOCALE_BACK_WAIT_MS,
+  })
 })
 
 test('the product disables a language button that is selected or changing', () => {
@@ -100,7 +112,11 @@ test('the process budget covers the settings opener, the scroll and every tap at
     SET_LOCALE_OTHER_STEPS_MS,
     attempts * (opener.retry.commands[1].extendedWaitUntil.timeout + 2_000) +
       routeSteps +
-      4_000
+      2_000 +
+      (backStep.retry.maxRetries + 1) *
+        (CONDITION_CHECK_MS +
+          2_000 +
+          backStep.retry.commands[1].extendedWaitUntil.timeout)
   )
   assert.equal(
     SET_LOCALE_TAP_ATTEMPT_MS,
