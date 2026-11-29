@@ -392,7 +392,11 @@ for (const name of fs.readdirSync(directory)) {
     /^(saved-original-(android|ios)(-[a-z-]+)?|native-(android|ios)-[A-Za-z0-9-]+)\.png$/.test(
       name
     ) ||
-    AUDIT_SCREEN_FILE.test(name)
+    AUDIT_SCREEN_FILE.test(name) ||
+    (webMatrix &&
+      /^web-face-privacy-(chromium|firefox|webkit)-(manual|reviewed|failure)-(light|dark)\.png$/.test(
+        name
+      ))
   ) {
     const bytes = fs.readFileSync(path.join(directory, name))
     assertPublicAuditScreen(bytes)

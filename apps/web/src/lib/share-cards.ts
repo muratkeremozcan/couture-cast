@@ -21,6 +21,7 @@ import { createWebApiClient } from './api-client'
 import { BLOB_DOWNLOAD_URL_LIFETIME_MS } from './blob-download'
 import { WEB_ACCESS_TOKEN_STORAGE_KEY } from './wardrobe'
 import { readStorage } from './browser-persistence'
+import type { CoveredShareCard } from './share-card-face-privacy'
 export async function validateWebShareCard(card: PreparedShareCard) {
   const bytes = decodeShareCardBase64(card.pngBase64)
   const digest = await crypto.subtle.digest('SHA-256', bytes)
@@ -57,13 +58,20 @@ export function shareCardErrorKey(error: unknown): string {
 }
 /** The share card's download URL follows the shared Blob-URL lifetime. */
 export const SHARE_CARD_DOWNLOAD_URL_LIFETIME_MS = BLOB_DOWNLOAD_URL_LIFETIME_MS
-export async function downloadShareCard(card: PreparedShareCard, signal: AbortSignal) {
-  const bytes = await validateWebShareCard(card)
+export const SHARE_CARD_FILE_NAME = 'couturecast-card.png'
+export async function downloadShareCard(
+  card: PreparedShareCard | CoveredShareCard,
+  signal: AbortSignal
+) {
+  const blob =
+    'blob' in card
+      ? card.blob
+      : new Blob([await validateWebShareCard(card)], { type: 'image/png' })
   if (signal.aborted) throw abortError('Download cancelled')
-  const url = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }))
+  const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = 'couturecast-card.png'
+  anchor.download = SHARE_CARD_FILE_NAME
   try {
     if (signal.aborted) throw abortError('Download cancelled')
     document.body.append(anchor)
@@ -77,9 +85,8 @@ export async function downloadShareCard(card: PreparedShareCard, signal: AbortSi
 
 // Story 6.9: the Web Share API path. Share appears only where the member's capability
 // is on and the browser says it can share this exact kind of file (D2).
-export const SHARE_CARD_FILE_NAME = 'couturecast-card.png'
-export const shareCardFile = (bytes: Uint8Array) =>
-  new File([bytes as BlobPart], SHARE_CARD_FILE_NAME, { type: 'image/png' })
+export const shareCardFile = (bytes: Uint8Array<ArrayBuffer> | Blob) =>
+  new File([bytes], SHARE_CARD_FILE_NAME, { type: 'image/png' })
 /** Missing, false or throwing `canShare` all mean unsupported, so Download stays alone. */
 export function canShareCardFiles() {
   try {
@@ -98,17 +105,17 @@ export function shareCardCapabilitiesFromWeb(signal: AbortSignal) {
   return shareCardsClient(memberApi()).capabilities(signal)
 }
 /**
- * Reauthorizes the previewed bytes for sharing and returns them as the File to hand
- * off. Both the response digest and the decoded bytes' digest must equal the preview
- * digest; a different digest means the composition changed on the server.
+ * Reauthorizes the server composition and binds the reviewed local PNG to the handoff.
+ * With the original selected, the verified server response supplies the File bytes.
  */
 export async function authorizeShareCardFile(
   input: Omit<Extract<PrepareShareCardInput, { purpose: 'save' | 'share' }>, 'purpose'>,
-  signal: AbortSignal
+  signal: AbortSignal,
+  covered?: CoveredShareCard
 ) {
   const card = await prepareShareCardFromWeb({ ...input, purpose: 'share' }, signal)
   if (card.sha256 !== input.expectedSha256) throw new Error('preview_changed')
-  const bytes = await validateWebShareCard(card)
+  const bytes = covered?.blob ?? (await validateWebShareCard(card))
   if (signal.aborted) throw abortError('Share cancelled')
   return shareCardFile(bytes)
 }

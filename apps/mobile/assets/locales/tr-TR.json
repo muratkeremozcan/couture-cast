@@ -733,6 +733,7 @@
         "errorLoad": "Haftalık planlayıcınız yüklenemedi.",
         "retry": "Tekrar dene",
         "disabled": "7 günlük planlayıcı geçici olarak kullanılamıyor. Hesabınız normal şekilde çalışmaya devam ediyor.",
+        "looksPerDay": "Günlük kombin sayısı",
         "starterWardrobe": "Örnek parçalar var",
         "day": {
           "error": {
@@ -771,6 +772,7 @@
           }
         },
         "reshuffle": {
+          "hiddenUpdated": "Görünen kombinler aynı kaldı. Diğer kombinler değişti.",
           "cta": "Yeniden karıştır",
           "loading": "Yeniden karıştırılıyor…",
           "success": "Bu gün yeniden karıştırıldı.",

@@ -93,8 +93,10 @@
           "shoes": "Calçado",
           "accessory": "Acessório"
         },
+        "looksPerDay": "Conjuntos por dia",
         "starterWardrobe": "Com peças de exemplo",
         "reshuffle": {
+          "hiddenUpdated": "Os conjuntos visíveis mantiveram-se. Outros conjuntos mudaram.",
           "action": "Voltar a combinar",
           "loading": "A voltar a combinar…",
           "unchanged": "Não há nenhuma combinação nova disponível para este dia.",
@@ -1256,6 +1258,34 @@
       "warm_dry": "Quente e seco",
       "warm_wet": "Quente e húmido"
     }
+  },
+  "shareCardPrivacy": {
+    "hide": "Ocultar rostos",
+    "original": "Usar a original",
+    "editedPreview": "Pré-visualização editada",
+    "edit": "Editar coberturas",
+    "instructions": "Arrasta sobre um rosto ou seleciona dois cantos opostos. Confirma que os rostos que queres ocultar estão totalmente cobertos.",
+    "keyboardInstructions": "Usa as setas para mover o marcador. Carrega em Enter ou na barra de espaços para marcar cada canto. Carrega em Esc para limpar um canto.",
+    "coverArea": "Área de cobertura",
+    "checking": "A procurar rostos…",
+    "suggested": "Verifica se algum rosto ficou de fora das sugestões.",
+    "manual": "Cobre os rostos que queres ocultar.",
+    "rendering": "A criar a pré-visualização…",
+    "secondCorner": "Primeiro canto marcado. Escolhe o canto oposto.",
+    "renderFailed": "Não foi possível carregar a pré-visualização editada. Tenta de novo.",
+    "retryPreview": "Recriar pré-visualização",
+    "review": "Confirmar coberturas",
+    "undo": "Anular a última cobertura",
+    "coverCount_one": "{{count}} cobertura colocada.",
+    "coverCount_other": "{{count}} coberturas colocadas.",
+    "position": "Posição a {{horizontal}}% da esquerda e a {{vertical}}% do topo.",
+    "moveMarker": "Mover o marcador",
+    "markCorner": "Marcar canto",
+    "markerInstructions": "Move o marcador e escolhe «{{markCorner}}». Repete para o canto oposto.",
+    "ArrowLeft": "Mover o marcador para a esquerda",
+    "ArrowRight": "Mover o marcador para a direita",
+    "ArrowUp": "Mover o marcador para cima",
+    "ArrowDown": "Mover o marcador para baixo"
   },
   "moderation": {
     "title": "Fila de moderação",

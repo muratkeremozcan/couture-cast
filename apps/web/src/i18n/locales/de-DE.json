@@ -93,8 +93,10 @@
           "shoes": "Schuhe",
           "accessory": "Accessoire"
         },
+        "looksPerDay": "Outfits pro Tag",
         "starterWardrobe": "Mit Beispielteilen",
         "reshuffle": {
+          "hiddenUpdated": "Die angezeigten Outfits sind gleich geblieben. Andere Outfits haben sich geändert.",
           "action": "Neu mischen",
           "loading": "Wird neu gemischt…",
           "unchanged": "Keine neue Kombination für diesen Tag verfügbar.",
@@ -1256,6 +1258,34 @@
       "warm_dry": "Warm und trocken",
       "warm_wet": "Warm und feucht"
     }
+  },
+  "shareCardPrivacy": {
+    "hide": "Gesichter verdecken",
+    "original": "Original verwenden",
+    "editedPreview": "Bearbeitete Vorschau",
+    "edit": "Abdeckungen bearbeiten",
+    "instructions": "Ziehe über ein Gesicht oder wähle zwei gegenüberliegende Ecken. Prüfe, ob jedes gewünschte Gesicht ganz verdeckt ist.",
+    "keyboardInstructions": "Verschiebe die Markierung mit den Pfeiltasten. Markiere jede Ecke mit der Eingabe- oder Leertaste. Drücke Esc, um eine Ecke zu löschen.",
+    "coverArea": "Abdeckbereich",
+    "checking": "Gesichter werden gesucht…",
+    "suggested": "Prüfe, ob weitere Gesichter zu sehen sind.",
+    "manual": "Lege Abdeckungen über die Gesichter, die du verdecken möchtest.",
+    "rendering": "Vorschau wird erstellt…",
+    "secondCorner": "Erste Ecke markiert. Wähle die gegenüberliegende Ecke.",
+    "renderFailed": "Die bearbeitete Vorschau konnte nicht geladen werden. Versuche es erneut.",
+    "retryPreview": "Vorschau erneut erstellen",
+    "review": "Abdeckungen bestätigen",
+    "undo": "Letzte Abdeckung entfernen",
+    "coverCount_one": "{{count}} Abdeckung platziert.",
+    "coverCount_other": "{{count}} Abdeckungen platziert.",
+    "position": "Position {{horizontal}} % von links, {{vertical}} % von oben.",
+    "moveMarker": "Markierung verschieben",
+    "markCorner": "Ecke markieren",
+    "markerInstructions": "Verschiebe die Markierung und wähle „{{markCorner}}“. Wiederhole das für die gegenüberliegende Ecke.",
+    "ArrowLeft": "Markierung nach links verschieben",
+    "ArrowRight": "Markierung nach rechts verschieben",
+    "ArrowUp": "Markierung nach oben verschieben",
+    "ArrowDown": "Markierung nach unten verschieben"
   },
   "moderation": {
     "title": "Moderationswarteschlange",

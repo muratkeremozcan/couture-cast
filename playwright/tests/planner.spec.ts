@@ -41,15 +41,12 @@ function plannerDayLocator(page: Page, planDate: string) {
   return page.getByTestId(`planner-day-${planDate}`)
 }
 
-/** The first garment id a ready day's cards render, if any. A
+/** The first garment id in a ready day's default morning look, if any. A
  * starter-wardrobe-only day may legitimately have none: this seeded account owns
  * ten `top` garments and nothing else. */
-function firstDisplayGarmentId(day: PlannerReadyDay): string | null {
-  for (const outfit of day.outfits) {
-    const garment = outfit.displayGarments[0]
-    if (garment) return garment.id
-  }
-  return null
+function firstMorningGarmentId(day: PlannerReadyDay): string | null {
+  const morning = day.outfits.find((outfit) => outfit.scenario === 'morning')
+  return morning?.displayGarments[0]?.id ?? null
 }
 
 /**
@@ -109,9 +106,8 @@ async function assertLiveWeekRendered(page: Page, data: PlannerResponse['data'])
     if (index === 0) await expect(dayLocator).toContainText('Today')
     if (index === 1) await expect(dayLocator).toContainText('Tomorrow')
 
-    for (const scenario of ['morning', 'midday', 'evening'] as const) {
-      await expect(dayLocator.getByTestId(`planner-outfit-${scenario}`)).toBeVisible()
-    }
+    await expect(dayLocator.locator('[data-testid^="planner-outfit-"]')).toHaveCount(1)
+    await expect(dayLocator.getByTestId('planner-outfit-morning')).toBeVisible()
 
     if (day.weather.confidence === 'unavailable') {
       await expect(dayLocator.getByTestId('planner-weather-unavailable')).toBeVisible()
@@ -125,16 +121,9 @@ async function assertLiveWeekRendered(page: Page, data: PlannerResponse['data'])
       ).toBeVisible()
     }
 
-    const garmentId = firstDisplayGarmentId(day)
+    const garmentId = firstMorningGarmentId(day)
     if (garmentId) {
-      // `.first()`: the seeded account's eligible wardrobe is narrow enough
-      // (`packages/db/prisma/seeds/commerce.ts`'s `seedPaletteAdvisorWardrobe`
-      // gives it `top` garments only) that the SAME garment id legitimately
-      // renders once per scenario, up to three times in one day's card. A bare
-      // `getByTestId` here is a strict-mode violation against real seeded data.
-      await expect(
-        dayLocator.getByTestId(`planner-garment-${garmentId}`).first()
-      ).toBeVisible()
+      await expect(dayLocator.getByTestId(`planner-garment-${garmentId}`)).toBeVisible()
     }
   }
 }
@@ -299,12 +288,10 @@ premiumSeededTest.describe(
           )
         } else {
           await expect(liveRegion).toContainText('outfit updated.')
-          const newGarmentId = firstDisplayGarmentId(updated)
+          const newGarmentId = firstMorningGarmentId(updated)
           if (newGarmentId) {
-            // `.first()`: see `assertLiveWeekRendered`. The narrow seeded wardrobe
-            // can legitimately place the same garment in more than one scenario.
             await expect(
-              dayLocator.getByTestId(`planner-garment-${newGarmentId}`).first()
+              dayLocator.getByTestId(`planner-garment-${newGarmentId}`)
             ).toBeVisible()
           }
         }
@@ -334,12 +321,12 @@ premiumSeededTest.describe(
         }
         await expect(plannerDayLocator(page, target.planDate)).toBeVisible()
         const persistedGarmentId =
-          persisted?.status === 'ready' ? firstDisplayGarmentId(persisted) : null
+          persisted?.status === 'ready' ? firstMorningGarmentId(persisted) : null
         if (persistedGarmentId) {
           await expect(
-            plannerDayLocator(page, target.planDate)
-              .getByTestId(`planner-garment-${persistedGarmentId}`)
-              .first()
+            plannerDayLocator(page, target.planDate).getByTestId(
+              `planner-garment-${persistedGarmentId}`
+            )
           ).toBeVisible()
         }
       }

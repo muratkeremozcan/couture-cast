@@ -733,6 +733,7 @@
         "errorLoad": "Não foi possível carregar o seu planeador semanal.",
         "retry": "Tentar novamente",
         "disabled": "O planeador de 7 dias está temporariamente indisponível. A sua conta continua a funcionar normalmente.",
+        "looksPerDay": "Conjuntos por dia",
         "starterWardrobe": "Com peças de exemplo",
         "day": {
           "error": {
@@ -771,6 +772,7 @@
           }
         },
         "reshuffle": {
+          "hiddenUpdated": "Os conjuntos visíveis mantiveram-se. Outros conjuntos mudaram.",
           "cta": "Reorganizar",
           "loading": "A reorganizar…",
           "success": "Este dia foi reorganizado.",

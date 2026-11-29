@@ -1,3 +1,5 @@
+// Learning path Step 92: Looks per day.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-92-looks-per-day
 // Learning path Step 58: Production follow-ups after the project close.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#production-follow-ups-after-the-project-close
 // Production follow-up (2026-11-19), same root cause as the owner's /settings report on
@@ -8,11 +10,12 @@
 // is pending, one read per member with that member's bearer, and nothing of one member kept for
 // the next. The /settings browser proof is playwright/tests/settings-sections-real-session.spec.ts.
 import { http, HttpResponse } from 'msw'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getI18n } from '../../i18n'
 import { WEB_ACCESS_TOKEN_STORAGE_KEY } from '../../lib/wardrobe'
+import { signInFixtureMember } from '../../test-utils/member-session'
 import { useMswHandlers } from '../../test-utils/msw/runtime'
 import { settle } from '../../test-utils/request-barrier'
 import type * as WebSession from '../../lib/web-session'
@@ -107,8 +110,41 @@ const WEEK = {
   },
 }
 
+const READY_WEEK = {
+  data: {
+    ...WEEK.data,
+    daysReady: 1,
+    days: [
+      {
+        status: 'ready',
+        planDate: DATES[0],
+        version: 1,
+        weather: {
+          confidence: 'unavailable',
+          freshness: null,
+          condition: 'unknown',
+          temperatureLow: null,
+          temperatureHigh: null,
+        },
+        isStarterWardrobe: true,
+        outfits: ['morning', 'midday', 'evening'].map((scenario) => ({
+          id: `starter-${scenario}`,
+          scenario,
+          garmentIds: ['starter-top'],
+          displayGarments: [],
+          reasoningBadges: [],
+          comfortNotes: 'Layer for the morning.',
+          shopThisLook: null,
+        })),
+      },
+      ...WEEK.data.days.slice(1),
+    ],
+  },
+}
+
 const freePreview = () => screen.queryByTestId('plan-free-preview')
 const days = () => screen.queryByTestId('planner-days')
+const choice = () => screen.getByRole('combobox', { name: 'Looks per day' })
 
 describe('PlannerRail follows the web session', () => {
   beforeEach(async () => {
@@ -202,6 +238,118 @@ describe('PlannerRail follows the web session', () => {
     expect(freePreview()).toBeInTheDocument()
     expect(days()).toBeNull()
     expect(bearers).toHaveLength(2)
+  })
+
+  it('keeps the looks-per-day preference with the verified member across account changes', async () => {
+    const memberA = 'planner-count-member-a'
+    const memberB = 'planner-count-member-b'
+    useMswHandlers(http.get(PLANNER_PATH, () => HttpResponse.json(READY_WEEK)))
+    session.stored = true
+    publish({ identity: memberA, bearer: 'token-a' })
+    const rail = renderSection()
+    const expectSelected = async (count: number) => {
+      await waitFor(() => expect(choice()).toHaveValue(String(count)))
+    }
+
+    try {
+      await expectSelected(1)
+      fireEvent.change(choice(), { target: { value: '3' } })
+      await expectSelected(3)
+
+      publish({ identity: memberB, bearer: 'token-b' })
+      await expectSelected(1)
+      fireEvent.change(choice(), { target: { value: '2' } })
+      await expectSelected(2)
+
+      session.stored = false
+      publish({ identity: null, bearer: null })
+      expect(await screen.findByTestId('plan-free-preview')).toBeInTheDocument()
+      expect(screen.queryByRole('combobox', { name: 'Looks per day' })).toBeNull()
+
+      session.stored = true
+      publish({ identity: memberA, bearer: 'token-a' })
+      await expectSelected(3)
+      publish({ identity: memberB, bearer: 'token-b' })
+      await expectSelected(2)
+    } finally {
+      rail.unmount()
+      for (const member of [memberA, memberB]) {
+        window.localStorage.removeItem(`couturecast.planner-looks-per-day.v1.${member}`)
+      }
+    }
+  })
+
+  it('defaults a malformed stored count and keeps the current choice when the write is blocked', async () => {
+    const member = 'planner-blocked-storage'
+    const key = `couturecast.planner-looks-per-day.v1.${member}`
+    window.localStorage.setItem(key, '4')
+    useMswHandlers(http.get(PLANNER_PATH, () => HttpResponse.json(READY_WEEK)))
+    session.stored = true
+    publish({ identity: member, bearer: 'token-blocked-storage' })
+    const rail = renderSection()
+    const write = vi.spyOn(Storage.prototype, 'setItem')
+
+    try {
+      await waitFor(() => expect(choice()).toHaveValue('1'))
+      write.mockImplementationOnce(() => {
+        throw new Error('storage blocked')
+      })
+      fireEvent.change(choice(), { target: { value: '2' } })
+      expect(choice()).toHaveValue('2')
+      expect(screen.getAllByTestId(/^planner-outfit-/)).toHaveLength(2)
+      expect(write).toHaveBeenCalledWith(key, '2')
+      expect(window.localStorage.getItem(key)).toBe('4')
+    } finally {
+      rail.unmount()
+      write.mockRestore()
+      window.localStorage.removeItem(key)
+    }
+  })
+
+  it('keeps bearer-only choices local to the mounted member and performs no preference writes', async () => {
+    signInFixtureMember('test-token-planner-a')
+    useMswHandlers(http.get(PLANNER_PATH, () => HttpResponse.json(READY_WEEK)))
+    const write = vi.spyOn(Storage.prototype, 'setItem')
+    const rail = renderSection()
+    try {
+      await waitFor(() => expect(choice()).toHaveValue('1'))
+      fireEvent.change(choice(), { target: { value: '3' } })
+      expect(choice()).toHaveValue('3')
+      publish({ identity: null, bearer: 'test-token-planner-b' })
+      await waitFor(() => expect(choice()).toHaveValue('1'))
+      fireEvent.change(choice(), { target: { value: '2' } })
+      expect(choice()).toHaveValue('2')
+      publish({ identity: null, bearer: 'test-token-planner-a' })
+      await waitFor(() => expect(choice()).toHaveValue('1'))
+      expect(write.mock.contexts).not.toContain(window.localStorage)
+    } finally {
+      rail.unmount()
+      write.mockRestore()
+    }
+  })
+
+  it('defaults a valid but unreadable stored count and keeps the choice usable for this visit', async () => {
+    const member = 'planner-unreadable-storage'
+    const key = `couturecast.planner-looks-per-day.v1.${member}`
+    window.localStorage.setItem(key, '3')
+    useMswHandlers(http.get(PLANNER_PATH, () => HttpResponse.json(READY_WEEK)))
+    session.stored = true
+    publish({ identity: member, bearer: 'token-unreadable-storage' })
+    const storage = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('Storage blocked', 'SecurityError')
+    })
+    try {
+      renderSection()
+      await waitFor(() => expect(choice()).toHaveValue('1'))
+      fireEvent.change(choice(), { target: { value: '2' } })
+      expect(choice()).toHaveValue('2')
+      expect(screen.getAllByTestId(/^planner-outfit-/)).toHaveLength(2)
+      expect(storage).toHaveBeenCalled()
+    } finally {
+      storage.mockRestore()
+      expect(window.localStorage.getItem(key)).toBe('3')
+      window.localStorage.removeItem(key)
+    }
   })
 
   // Settings Codex review 1, finding 4: a denial of member-1's superseded token is not a sign-out.

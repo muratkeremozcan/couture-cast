@@ -1,7 +1,8 @@
 # Couture Cast Learning Path (step by step)
 
 Updated: 2026-11-29.
-Added Step 95 for See an outfit on a figure.
+Added Step 93 for face privacy on the web Community Share card.
+Added Step 92 for Looks per day (PR #322).
 Added Step 91 for CC-7.34, Packing list.
 Added Step 90 for CC-7.33, Trips.
 Added Step 89 for CC-7.32, Closet insights.
@@ -178,8 +179,11 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: Step 95, See an outfit on a figure (local implementation).
-- Steps 92 to 94 are tracked on their respective branches pending integration.
+- Latest step: Step 93, Face privacy for shared photos.
+  The [spec](../implementation-artifacts/spec-share-photo-face-privacy.md) records the review pin.
+- Previous completed step: Step 92, Looks per day, merged on main as `30a1f6c4` (PR #322).
+  Its plan is `_bmad-output/implementation-artifacts/spec-plan-looks-per-day.md`.
+- Previous completed step: Step 91, Story CC-7.34, Packing list, merged on `main` as `0615a03b` (PR #318).
   Its plan is `_bmad-output/implementation-artifacts/spec-7-34-packing-list.md`.
   The owner account review follows Epic 7 shipment.
 - Previous completed step: Step 90, Story CC-7.33, Trips, merged on `main` as `0a2f6f20` (PR #317).
@@ -358,7 +362,8 @@ Read it before changing or adding a numbered step.
 |   89 | See what you wore in the last 30 days and find pieces to wear again.         |
 |   90 | Plan a saved look per day of a private trip.                                 |
 |   91 | Build a checklist from trip looks and keep every check across devices.       |
-|   95 | See the current outfit on a figure in Today and Looks.                       |
+|   92 | Show one look per day in Plan and let the member show two or three.          |
+|   93 | Cover faces and check the exact Community card before sending it.            |
 
 ## Special feature: AI garment tagging
 
@@ -23224,79 +23229,165 @@ Checks follow the account across web and mobile.
   checks the transactional consent boundary.
   The [RLS matrix](../../packages/db/test/rls/harness.ts) includes the checklist table.
 
-## Step 95: See an outfit on a figure
+## Step 92: Looks per day
+
+User/business impact:
+
+Plan initially shows one Morning look per day, so the day's Reshuffle action is easier to find
+on a phone. Members can show Midday and Evening and keep their choice when they return on the
+same device.
+
+Key takeaways:
+
+1. Keep the complete Planner response. Choose the visible looks by scenario in Morning, Midday,
+   Evening order, even when the response order differs.
+2. Store one display count per verified member on the device. Use one for a missing or invalid
+   value. Discard the last member's view and open chooser when the account changes.
+3. Use one target when the chooser is closed. Each ready day keeps its existing Reshuffle action.
+
+Hard-won lessons from the implementation and code review of this story:
+
+1. A day-level reshuffle can change an Evening outfit while Plan shows only Morning. Keep the
+   full result and tell the member when the shown looks stayed the same.
+2. Mount the web live region before it receives a message. A deliberate load announces the ready
+   week. Silent refreshes leave current feedback alone. iOS announces a current hidden-only
+   result through the native announcement helper.
+3. Check the border against the active palette and keep the native count and chevron together
+   when the translated label wraps. Measure ready and sparse mixed weeks against the seven-target
+   budget.
+
+Story/Task mapping:
+
+- The feature spec covers the display rule, localized controls, device persistence, and
+  web and native acceptance.
+
+Story reference:
+
+- [Looks per day spec](../implementation-artifacts/spec-plan-looks-per-day.md)
+- [PR #322](https://github.com/muratkeremozcan/couture-cast/pull/322)
+
+Cross-links:
+
+- [Step 67](#step-67-screen-budget-guard) explains the phone budget.
+- [Step 69](#step-69-looks-tab-for-saved-looks-ideas-and-plans) introduces the Looks segments.
+
+Sequence to follow:
+
+1. Open Looks > Plan on a phone with an entitled member whose preference is unset.
+   Find Morning and the day's **Reshuffle** action.
+2. Choose **2**, then **3**. Check the Midday and Evening labels. Return to **1** and expand again
+   to check that the same outfits reappear.
+3. In the hidden-only reshuffle fixture, choose **1** and reshuffle. Check the ready cue when the
+   web week loads and the completion feedback after reshuffling. Expand to **3** to see the
+   changed Evening look.
+4. Choose **2**, visit Saved, and return to Plan. Verify the count after a reload or reopen.
+   Switch members on the same device and check that each restores their own value.
+
+Task owner map:
+
+- `visiblePlannerOutfits` and `reshuffleChangedOnlyHiddenLooks` share the selection logic in
+  [Planner preference utilities](../../packages/utils/src/planner-looks-preference.ts).
+- `PlannerWeek` owns the web preference, select, and status region in
+  [Planner rail](../../apps/web/src/app/components/planner-rail.tsx).
+- `MemberPlannerBody` renders the ready week and `LooksPerDayControl` owns the disclosure in
+  [Planner screen](../../apps/mobile/src/features/premium/planner-screen.tsx).
+  `loadPlannerLooksPreference` reads the owner-scoped value in
+  [native preference storage](../../apps/mobile/src/lib/planner-looks-preference.ts).
+
+Tests that cover this step:
+
+- Browser acceptance covers counts, scenario order, return, the phone fold, and the seven-target
+  limit in [Looks Plan](../../playwright/tests/looks-plan.spec.ts). The
+  [palette matrix](../../playwright/tests/app-shell-premium-palettes.spec.ts) checks the control's
+  border and focus contrast.
+- Web component tests cover [account isolation](../../apps/web/src/app/components/planner-rail-session.test.tsx)
+  and [reshuffle feedback](../../apps/web/src/app/components/planner-rail.test.tsx).
+- Native component tests cover [choices, reopen and announcements](../../apps/mobile/src/screens/planner-screen.test.tsx)
+  and [fold and target count](../../apps/mobile/src/screens/screen-budget-looks.test.tsx).
+- Unit tests cover [Expo storage behavior](../../apps/mobile/src/lib/planner-looks-preference.test.ts)
+  and [ordering, parsing and selection comparison](../../packages/utils/src/planner-looks-preference.test.ts).
+
+Evidence boundaries:
+
+- Exact-head CI measures the phone acceptance cases. The native checks use React Native Web and
+  a mock of Expo files. A device run is still needed for VoiceOver and actual file persistence.
+
+## Step 93: Face privacy for shared photos
 
 **User/business impact**
 
-Members can see how the pieces in one outfit go together on a neutral figure in Today and Looks.
-The same view follows their current selection on web and native.
+On web, a member can obscure faces when sharing the branded card for their own published
+Community post. This is the first surface because the outgoing card contains the member's
+photo. The member reviews the same edited PNG that **Share** or **Download PNG** hands off.
 
 **Key takeaways**
 
-1. The shared model uses piece order, category and item identity from the current selection.
-   Layer positions cover tops, bottoms, dresses, outerwear, shoes and accessories.
-2. An owner-scoped signed image can supply the artwork when capture recorded background cleanup.
-   Missing, opaque, expired and failed images use category art at the same position.
-3. Today uses the existing 176px picture frame. At narrow widths, enlarged text, or with five
-   or more pieces, open the existing Outfit details or sample editor to see the figure.
-4. The Plan preview follows the scenarios visible in the ready day. The compact week and
-   existing Reshuffle and Retry retain their jobs.
+1. Run detection on the device when the member chooses **Hide faces**. Keep manual placement
+   available for missed faces or unavailable detection.
+2. Replace the covered pixels in the PNG. Preview that file and use its bytes for export.
+3. Keep the digest of the original branded card for the server's source and consent checks.
+   The browser separately binds the reviewed edited file to the current composition.
+
+**Hard-won lessons from the implementation and code review of this story**
+
+1. A foreground access check can suspend and reopen the same dialog. Keep **Hide faces**
+   selected, discard the approval and cached authorization, and ask the member to review again.
+2. Recover a failed render with **Retry preview**, which keeps the covers. Use **Refresh preview**
+   when the source changes, then place and review covers on the fresh card.
+3. A temporary on-screen cover is part of editing. The branded export actions become available
+   once the flattened PNG loads and the member chooses **Review covers**.
+
+**Story/Task mapping**
+
+- Choose the owned Community photo card, build the on-device editor, and bind it to the
+  existing export authorization. The implementation and review repairs are pinned at `498d9d3c`.
 
 **Story reference**
 
-- [Outfit figure preview spec](../implementation-artifacts/spec-outfit-figure-preview.md)
-- [Acceptance plan](../test-artifacts/test-design-outfit-figure-preview.md)
-- [Step 71](#step-71-todays-outfit-as-a-picture) introduces Today's picture and named Swap.
-- [Step 79](#step-79-lookbook-with-shuffle-and-pinned-pieces) introduces Ideas and pinning.
+- [Face privacy spec](../implementation-artifacts/spec-share-photo-face-privacy.md)
+
+**Cross-links**
+
+- [Step 48](#step-48-safe-branded-share-card-export) covers the branded PNG and source checks.
+- [Step 49](#step-49-native-platform-sharing) covers the existing Share handoff.
 
 **Sequence to follow**
 
-1. Open **Today** with a sample or own-wardrobe outfit. Open a named **Swap** control
-   and choose a different piece. The figure updates with the new selection. Confirm
-   that **Wear this** is still reachable. If the figure moves out of the picture frame,
-   open **Outfit details** for a live look or **Edit sample** for a sample look.
-2. Open **Looks > Ideas**. Pin a piece, shuffle, and check that it stays in the figure.
-   Save the result. Open it from **Looks > Saved** and review its figure and piece list.
-3. Open **Looks > Plan** with an entitled account. Find a ready day and select
-   **Preview outfit** after **Reshuffle**. Change the scenario when the dialog offers
-   more than one. Close it and confirm focus returns to the same **Preview outfit** control.
-4. For a trip, select a saved look from the compact date picker. Open the look from
-   **Looks > Saved** to inspect its figure. Closet's multi-recipe **Style this piece**
-   panel remains a candidate for when a single recipe has its own detail.
+1. Open **Share card** on your own published Community photo on web, then choose **Hide faces**.
+2. If a face is missed, expand **Move placement marker**. Move to one corner and choose
+   **Mark corner**. Repeat for the opposite corner.
+3. Choose **Review covers**. Check the edited preview, then choose **Download PNG**.
+   **Share** sends that same PNG where file sharing is available.
+4. If the edited PNG fails to build, choose **Retry preview** and review again.
+   If the card calls for a refresh, select **Refresh preview** and cover the faces on the fresh
+   card before reviewing. Choose **Use original** when you want to send the original card.
 
 **Task owner map**
 
-- [Shared layers](../../packages/utils/src/sample-wardrobe/outfit-figure.ts) position garment
-  slots and preserve input indices. The [web figure](../../apps/web/src/app/components/outfit-figure.tsx)
-  and [native figure](../../apps/mobile/src/features/looks/outfit-figure.tsx) render the form.
-- [Web Today](../../apps/web/src/app/components/today-outfit-picture.tsx) and
-  [native Today](../../apps/mobile/components/home/today-outfit-picture.tsx)
-  keep the existing Swap sheet and live selection.
-- [Web Plan](../../apps/web/src/app/components/looks/planner-outfit-preview.tsx) and
-  [native Plan](../../apps/mobile/src/features/looks/planner-outfit-preview.tsx)
-  show a single day and scenario in a dialog.
-- The [ritual signer](../../apps/api/src/modules/personalization/ritual-garment-photo.service.ts)
-  attaches opt-in cutout metadata only to signed access for the existing owner and consent scope.
+- The [Community share host](../../apps/web/src/app/components/community-lookbook-grid.tsx#L5000)
+  opens the card for an eligible owned post.
+- The [web share dialog](../../apps/web/src/app/components/share-card-dialog.tsx#L440)
+  owns approval, recovery, and the handoff.
+  The [editor](../../apps/web/src/app/components/share-card-face-privacy.tsx#L423)
+  owns suggestions and manual placement.
+- The [PNG encoder](../../apps/web/src/lib/share-card-face-privacy.ts#L154)
+  writes covered pixels.
+  The [detector worker](../../apps/web/src/lib/share-card-face-detector.worker.ts#L57) finds
+  candidate regions when the browser detector is unavailable.
+- The [share-card service](../../apps/api/src/modules/share-cards/share-cards.service.ts#L79)
+  checks the base digest and authorizes export.
 
 **Tests that cover this step**
 
-- The [Today picture component](../../apps/web/src/app/components/today-outfit-picture.test.tsx)
-  checks original photo access and expiry.
-- [Web Today](../../playwright/tests/today-outfit-picture.spec.ts) covers the first-action fold,
-  swap, image failure and consent. [Native Today](../../apps/mobile/src/screens/screen-budget-home.test.tsx)
-  and the [native hero](../../apps/mobile/src/screens/hero-experience.test.tsx) cover the same
-  entry point.
-- [Web Ideas](../../playwright/tests/member-lookbook.spec.ts) and
-  [native Looks](../../apps/mobile/src/screens/looks-screen.test.tsx) cover the current draft,
-  Pin, Shuffle and Save.
-- [Web Saved detail](../../playwright/tests/looks-saved-look-detail.spec.ts) and
-  [native Saved detail](../../apps/mobile/src/features/looks/saved-look-detail.test.tsx)
-  cover the reopened composition and missing pieces.
-- [Web Plan](../../playwright/tests/outfit-figure-plan.spec.ts) and
-  [native Looks Plan](../../apps/mobile/src/screens/looks-screen.test.tsx) cover the selected day,
-  scenario choices, reshuffle and focus return.
-- The [ritual signing tests](../../apps/api/src/modules/personalization/ritual-garment-photo.service.spec.ts)
-  cover owner scope, guardian permission and the opt-in hint.
-- The [Android visual flow](../../maestro/shell-visual-snapshots.yaml) checks the figure through
-  the packaged native app and retains screenshot comparison. Spoken assistive output needs
-  separate device evidence.
+- The [browser share-card cases](../../playwright/tests/share-card-export.spec.ts)
+  exercise the packaged detector with synthetic portraits, compare the actual Share and
+  Download bytes to the preview, and cover stale source and account changes.
+- The [editor tests](../../apps/web/src/app/components/share-card-face-privacy.test.tsx)
+  exercise manual placement, undo, and retry focus.
+  The [dialog tests](../../apps/web/src/app/components/share-card-dialog.privacy.test.tsx)
+  check byte binding and authorization recovery.
+- The [PNG and detector tests](../../apps/web/src/lib/share-card-face-privacy.test.ts)
+  check cover bounds, PNG validation, and worker cancellation. The
+  [locale tests](../../apps/web/src/i18n/share-card-locales.spec.ts) check keys and placeholders.
+
+Hosted execution of the app tests is pending.
