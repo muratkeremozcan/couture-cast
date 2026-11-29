@@ -25,7 +25,15 @@
 'use client'
 
 import Link from 'next/link'
-import { getGuestPreviewStrings } from '@couture/utils'
+import {
+  getGuestPreviewStrings,
+  parsePlannerLooksPerDay,
+  PLANNER_LOOKS_PER_DAY_OPTIONS,
+  plannerLooksPreferenceKey,
+  visiblePlannerOutfits,
+  type PlannerLooksPerDay,
+} from '@couture/utils'
+import { readStorage } from '../../lib/browser-persistence'
 import { SET_CITY_FROM_PLANNER } from '../../lib/ritual'
 import { TripsSection } from './looks/trips-section'
 import React, {
@@ -52,11 +60,14 @@ import {
 } from '../../lib/planner'
 import {
   isLiveOwner,
+  isLiveScope,
   isSessionRecheckError,
   MemberScope,
   readAsMember,
+  UNVERIFIED_BEARER_OWNER,
   useReloadOnSessionRecheck,
   useWebSessionOwner,
+  useWebSessionScope,
   type MemberSession,
 } from '../../lib/use-web-session'
 import { acquireScrollLock } from './modal-stack'
@@ -94,14 +105,32 @@ interface RailState {
  */
 type LockedReason = 'not_entitled' | 'disabled' | null
 
-const SCENARIO_ORDER = ['morning', 'midday', 'evening'] as const
+function LooksPerDayControl({
+  count,
+  onChange,
+}: {
+  count: PlannerLooksPerDay
+  onChange: (count: PlannerLooksPerDay) => void
+}) {
+  const { t } = useTranslation()
 
-/** `plannerData['days']` element narrowed to the ready branch, keyed for `Array.prototype.find`. */
-function readyOutfitFor(
-  day: PlannerReadyDay,
-  scenario: (typeof SCENARIO_ORDER)[number]
-): PlannerScenarioOutfit | undefined {
-  return day.outfits.find((outfit) => outfit.scenario === scenario)
+  return (
+    <label className="inline-flex flex-wrap items-center gap-2 text-sm font-semibold text-theme-card-text">
+      <span>{t('commerce.premium.planner.looksPerDay')}</span>
+      <select
+        value={count}
+        onChange={(event) => onChange(parsePlannerLooksPerDay(event.currentTarget.value))}
+        className="min-h-11 min-w-11 cursor-pointer rounded-md border border-theme-card-border bg-theme-card-bg px-2 text-theme-card-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+        data-testid="planner-looks-per-day"
+      >
+        {PLANNER_LOOKS_PER_DAY_OPTIONS.map((option) => (
+          <option key={option} value={option}>
+            {option}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
 }
 
 function GarmentThumb({
@@ -234,6 +263,7 @@ function WeatherSummary({
 
 function ReadyDayCard({
   day,
+  looksPerDay,
   index,
   locale,
   isBusy,
@@ -242,6 +272,7 @@ function ReadyDayCard({
   t,
 }: {
   day: PlannerReadyDay
+  looksPerDay: PlannerLooksPerDay
   index: number
   locale: string
   isBusy: boolean
@@ -277,10 +308,9 @@ function ReadyDayCard({
       </div>
 
       <ul className="space-y-2">
-        {SCENARIO_ORDER.map((scenario) => {
-          const outfit = readyOutfitFor(day, scenario)
-          return outfit ? <OutfitCard key={scenario} outfit={outfit} t={t} /> : null
-        })}
+        {visiblePlannerOutfits(day.outfits, looksPerDay).map((outfit) => (
+          <OutfitCard key={outfit.scenario} outfit={outfit} t={t} />
+        ))}
       </ul>
 
       <button
@@ -454,15 +484,16 @@ export function PlannerRail({
   // would fall to the page, out of the trap and out of Escape's reach: it goes to the stable
   // Close button instead. The inline rail is ordinary page content and is left alone.
   const liveOwner = useWebSessionOwner()
-  const shownOwnerRef = useRef(liveOwner)
+  const scope = useWebSessionScope()
+  const shownScopeRef = useRef(scope)
   useLayoutEffect(() => {
-    if (shownOwnerRef.current === liveOwner) return
-    shownOwnerRef.current = liveOwner
+    if (shownScopeRef.current === scope) return
+    shownScopeRef.current = scope
     if (!isOpen || variant !== 'overlay') return
     const active = document.activeElement
     if (!active || active === document.body || !dialogRef.current?.contains(active))
       closeButtonRef.current?.focus()
-  }, [liveOwner, isOpen, variant])
+  }, [scope, isOpen, variant])
 
   // Traps focus and closes on Escape, overlay only -- the rail variant is
   // ordinary in-page content and must never intercept Tab or Escape.
@@ -545,6 +576,9 @@ export function PlannerRail({
       <MemberScope>
         {(session) => (
           <PlannerWeek
+            key={scope}
+            scope={scope}
+            preferenceOwner={liveOwner === UNVERIFIED_BEARER_OWNER ? null : liveOwner}
             session={session}
             onCheckingChange={setIsChecking}
             showTrips={showTrips}
@@ -560,10 +594,14 @@ export function PlannerRail({
  * aborts every request it started (AC 6: one fetch per explicit open, no polling).
  */
 function PlannerWeek({
+  scope,
+  preferenceOwner,
   session,
   onCheckingChange,
   showTrips,
 }: {
+  scope: string | null
+  preferenceOwner: string | null
   session: MemberSession
   showTrips: boolean
   onCheckingChange: (checking: boolean) => void
@@ -571,6 +609,23 @@ function PlannerWeek({
   const { t, i18n } = useTranslation()
   const locale = i18n.language
   const { status, owner, retry } = session
+  const preferenceKey = preferenceOwner
+    ? plannerLooksPreferenceKey(preferenceOwner)
+    : null
+  const [looksPerDay, setLooksPerDay] = useState(() =>
+    parsePlannerLooksPerDay(preferenceKey ? readStorage('local', preferenceKey) : null)
+  )
+
+  const changeLooksPerDay = (count: PlannerLooksPerDay) => {
+    if (!isLiveScope(scope)) return
+    setLooksPerDay(count)
+    if (!preferenceKey) return
+    try {
+      window.localStorage.setItem(preferenceKey, String(count))
+    } catch {
+      // Keep the selection usable when browser storage is unavailable.
+    }
+  }
 
   /*
    * The entitlement, the week and the failed-recheck marker change together in one state, so
@@ -913,31 +968,35 @@ function PlannerWeek({
         </Link>
       )}
       {entitlementState === 'entitled' && (
-        <ol className="space-y-3" data-testid="planner-days">
-          {days.map((day, index) =>
-            day.status === 'ready' ? (
-              <ReadyDayCard
-                key={day.planDate}
-                day={day}
-                index={index}
-                locale={locale}
-                isBusy={busyPlanDate === day.planDate}
-                dayError={dayErrors[day.planDate] ?? null}
-                onReshuffle={() => void handleReshuffle(day, index)}
-                t={t}
-              />
-            ) : (
-              <ErrorDayCard
-                key={day.planDate}
-                day={day}
-                index={index}
-                locale={locale}
-                onRetry={handleRetry}
-                t={t}
-              />
-            )
-          )}
-        </ol>
+        <div className="space-y-4">
+          <LooksPerDayControl count={looksPerDay} onChange={changeLooksPerDay} />
+          <ol className="space-y-3" data-testid="planner-days">
+            {days.map((day, index) =>
+              day.status === 'ready' ? (
+                <ReadyDayCard
+                  key={day.planDate}
+                  day={day}
+                  looksPerDay={looksPerDay}
+                  index={index}
+                  locale={locale}
+                  isBusy={busyPlanDate === day.planDate}
+                  dayError={dayErrors[day.planDate] ?? null}
+                  onReshuffle={() => void handleReshuffle(day, index)}
+                  t={t}
+                />
+              ) : (
+                <ErrorDayCard
+                  key={day.planDate}
+                  day={day}
+                  index={index}
+                  locale={locale}
+                  onRetry={handleRetry}
+                  t={t}
+                />
+              )
+            )}
+          </ol>
+        </div>
       )}
 
       {showTrips &&

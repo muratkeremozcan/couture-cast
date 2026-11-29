@@ -93,6 +93,7 @@
           "shoes": "Shoes",
           "accessory": "Accessory"
         },
+        "looksPerDay": "Looks per day",
         "starterWardrobe": "Uses sample pieces",
         "reshuffle": {
           "action": "Reshuffle",

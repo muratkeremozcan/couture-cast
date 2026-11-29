@@ -36,9 +36,17 @@ import {
 } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import { router } from 'expo-router'
-import { getGuestPreviewStrings, sampleLookText, sampleWeek } from '@couture/utils'
+import {
+  getGuestPreviewStrings,
+  PLANNER_LOOKS_PER_DAY_OPTIONS,
+  sampleLookText,
+  sampleWeek,
+  visiblePlannerOutfits,
+  type PlannerLooksPerDay,
+} from '@couture/utils'
 import { onLocationsChanged } from '@/src/lib/locations'
 import {
+  mobileApplicationUserId,
   mobileIdentityEpoch,
   subscribeMobileApplicationUser,
 } from '@/src/lib/mobile-auth'
@@ -63,6 +71,10 @@ import {
   plannerFailureReason,
   reshufflePlannerDayFromMobile,
 } from '@/src/lib/planner'
+import {
+  loadPlannerLooksPreference,
+  type PlannerLooksPreference,
+} from '@/src/lib/planner-looks-preference'
 
 type ScreenState =
   | 'loading'
@@ -73,11 +85,84 @@ type ScreenState =
   | 'load_failed'
   | 'missing_city'
 
-const SCENARIO_ORDER = ['morning', 'midday', 'evening'] as const
-
 interface DayNotice {
   text: string
   isError: boolean
+}
+
+function LooksPerDayControl({
+  count,
+  onChange,
+}: {
+  count: PlannerLooksPerDay
+  onChange: (count: PlannerLooksPerDay) => void
+}) {
+  const { t } = useTranslation()
+  const tone = useTone()
+  const [expanded, setExpanded] = useState(false)
+  const label = t('commerce.premium.planner.looksPerDay')
+
+  return (
+    <View style={styles.looksCountControl}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${label}, ${count}`}
+        accessibilityState={{ expanded }}
+        aria-expanded={expanded}
+        onPress={() => setExpanded((open) => !open)}
+        style={[styles.secondaryButton, styles.looksCountTrigger, tone.button]}
+        testID="planner-looks-per-day"
+      >
+        <Text style={styles.looksCountLabel}>{label}</Text>
+        <Text style={styles.looksCountLabel}>
+          {count} {expanded ? '▴' : '▾'}
+        </Text>
+      </Pressable>
+      {expanded && (
+        <View
+          style={styles.looksCountOptions}
+          accessibilityRole="radiogroup"
+          accessibilityLabel={label}
+          testID="planner-looks-per-day-options"
+        >
+          {PLANNER_LOOKS_PER_DAY_OPTIONS.map((option) => (
+            <Pressable
+              key={option}
+              accessibilityRole="radio"
+              accessibilityLabel={String(option)}
+              aria-checked={count === option}
+              onPress={() => onChange(option)}
+              testID={`planner-looks-per-day-${option}`}
+              style={[
+                styles.secondaryButton,
+                styles.looksCountOption,
+                count === option ? tone.selectedButton : tone.button,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.looksCountLabel,
+                  count === option && tone.selectedButtonText,
+                ]}
+              >
+                {option}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+    </View>
+  )
+}
+
+function PlannerLoading() {
+  const { t } = useTranslation()
+  return (
+    <ActivityIndicator
+      accessibilityLabel={t('commerce.premium.planner.loading')}
+      testID="planner-loading"
+    />
+  )
 }
 
 /** Replaces one date's entry in the seven-item array, keeping every other date as-is. */
@@ -297,11 +382,13 @@ function ErrorDayCard({ onRetry }: { onRetry: () => void }) {
 
 function ReadyDayCard({
   day,
+  looksPerDay,
   isBusy,
   notice,
   onReshuffle,
 }: {
   day: PlannerReadyDay
+  looksPerDay: PlannerLooksPerDay
   isBusy: boolean
   notice: DayNotice | undefined
   onReshuffle: () => void
@@ -309,10 +396,6 @@ function ReadyDayCard({
   const { t, i18n } = useTranslation()
   const palette = useAppTheme().palette
   const tone = useTone()
-  const outfitsByScenario = new Map(
-    day.outfits.map((outfit) => [outfit.scenario, outfit])
-  )
-
   return (
     <View
       style={[
@@ -331,10 +414,9 @@ function ReadyDayCard({
       ) : null}
       <DayWeatherLine weather={day.weather} />
 
-      {SCENARIO_ORDER.map((scenario) => {
-        const outfit = outfitsByScenario.get(scenario)
-        return outfit ? <OutfitBlock key={scenario} outfit={outfit} /> : null
-      })}
+      {visiblePlannerOutfits(day.outfits, looksPerDay).map((outfit) => (
+        <OutfitBlock key={outfit.scenario} outfit={outfit} />
+      ))}
 
       <Pressable
         accessibilityRole="button"
@@ -387,10 +469,25 @@ export function PlannerScreen() {
 /** Story CC-7.12 D10: the planner's states without a scroll view, for the Looks Plan segment. */
 export function PlannerBody({ showTrips = false }: { showTrips?: boolean }) {
   const epoch = useSyncExternalStore(subscribeMobileApplicationUser, mobileIdentityEpoch)
-  return <MemberPlannerBody key={epoch} showTrips={showTrips} />
+  return (
+    <MemberPlannerBody
+      key={epoch}
+      epoch={epoch}
+      owner={mobileApplicationUserId()}
+      showTrips={showTrips}
+    />
+  )
 }
 
-function MemberPlannerBody({ showTrips }: { showTrips: boolean }) {
+function MemberPlannerBody({
+  epoch,
+  owner,
+  showTrips,
+}: {
+  epoch: number
+  owner: string | null
+  showTrips: boolean
+}) {
   const { t, i18n } = useTranslation()
   const { palette } = useAppTheme()
   const tone = useTone()
@@ -400,12 +497,33 @@ function MemberPlannerBody({ showTrips }: { showTrips: boolean }) {
 
   const [screenState, setScreenState] = useState<ScreenState>('loading')
   const [week, setWeek] = useState<PlannerResponse['data'] | null>(null)
+  const [preference, setPreference] = useState<PlannerLooksPreference | null>(null)
   const [busyDate, setBusyDate] = useState<string | null>(null)
   const [dayNotices, setDayNotices] = useState<Record<string, DayNotice>>({})
 
   const writeControllerRef = useRef<AbortController | null>(null)
   const readControllerRef = useRef<AbortController | null>(null)
   useEffect(() => () => writeControllerRef.current?.abort(), [])
+
+  useEffect(() => {
+    let active = true
+    void loadPlannerLooksPreference(owner).then((saved) => {
+      if (active && mobileIdentityEpoch() === epoch) setPreference(saved)
+    })
+    return () => {
+      active = false
+    }
+  }, [epoch, owner])
+
+  const changeLooksPerDay = (count: PlannerLooksPerDay) => {
+    if (!preference || mobileIdentityEpoch() !== epoch) return
+    setPreference({ ...preference, count })
+    try {
+      preference.save?.(count)
+    } catch {
+      // Keep the selection usable when device storage is unavailable.
+    }
+  }
 
   const load = useCallback(
     async (signal: AbortSignal): Promise<void> => {
@@ -548,12 +666,7 @@ function MemberPlannerBody({ showTrips }: { showTrips: boolean }) {
         <Text style={styles.body}>{t('commerce.premium.planner.intro')}</Text>
       )}
 
-      {screenState === 'loading' ? (
-        <ActivityIndicator
-          accessibilityLabel={t('commerce.premium.planner.loading')}
-          testID="planner-loading"
-        />
-      ) : null}
+      {screenState === 'loading' && <PlannerLoading />}
 
       {screenState === 'disabled' ? (
         <Text style={styles.body} testID="planner-disabled">
@@ -599,28 +712,35 @@ function MemberPlannerBody({ showTrips }: { showTrips: boolean }) {
         </>
       ) : null}
 
-      {screenState === 'ready' && week
-        ? week.days.map((day) =>
-            day.status === 'ready' ? (
-              <ReadyDayCard
-                key={day.planDate}
-                day={day}
-                isBusy={busyDate === day.planDate}
-                notice={dayNotices[day.planDate]}
-                onReshuffle={() => {
-                  void handleReshuffle(day)
-                }}
-              />
-            ) : (
-              <ErrorDayCard
-                key={day.planDate}
-                onRetry={() => {
-                  refresh()
-                }}
-              />
-            )
-          )
-        : null}
+      {screenState === 'ready' &&
+        (week && preference ? (
+          <>
+            <LooksPerDayControl count={preference.count} onChange={changeLooksPerDay} />
+            {week.days.map((day) =>
+              day.status === 'ready' ? (
+                <ReadyDayCard
+                  key={day.planDate}
+                  day={day}
+                  looksPerDay={preference.count}
+                  isBusy={busyDate === day.planDate}
+                  notice={dayNotices[day.planDate]}
+                  onReshuffle={() => {
+                    void handleReshuffle(day)
+                  }}
+                />
+              ) : (
+                <ErrorDayCard
+                  key={day.planDate}
+                  onRetry={() => {
+                    refresh()
+                  }}
+                />
+              )
+            )}
+          </>
+        ) : (
+          <PlannerLoading />
+        ))}
       {showTrips && (screenState === 'ready' || screenState === 'missing_city') && (
         <TripsSection />
       )}
@@ -635,12 +755,19 @@ function MemberPlannerBody({ showTrips }: { showTrips: boolean }) {
 const useTone = createSchemeStyles((colors) => ({
   card: { borderColor: colors.line },
   button: { borderColor: colors.lineStrong },
+  selectedButton: { backgroundColor: colors.inverse, borderColor: colors.inverse },
+  selectedButtonText: { color: colors.onInverse },
   errorText: { color: colors.dangerInk },
 }))
 
 const styles = StyleSheet.create({
   screen: { padding: 20, gap: 12 },
   body: { fontSize: 14, lineHeight: 20 },
+  looksCountControl: { gap: 8 },
+  looksCountTrigger: { alignSelf: 'flex-start', flexDirection: 'row', gap: 8 },
+  looksCountLabel: { fontSize: 14, fontWeight: '600', flexShrink: 1 },
+  looksCountOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
+  looksCountOption: { minWidth: 44, paddingHorizontal: 8 },
   upgradeButton: { alignItems: 'center', justifyContent: 'center' },
   weekLabel: { fontSize: 12, fontWeight: '600', textTransform: 'uppercase' },
   dayRow: {

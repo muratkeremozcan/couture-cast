@@ -93,6 +93,7 @@
           "shoes": "Chaussures",
           "accessory": "Accessoire"
         },
+        "looksPerDay": "Tenues par jour",
         "starterWardrobe": "Avec des vêtements d’exemple",
         "reshuffle": {
           "action": "Remélanger",

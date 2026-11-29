@@ -224,6 +224,14 @@ export { APP_TABS, appTab } from './app-tabs'
 export type { AppTab, AppTabId, AppTabLabelKey } from './app-tabs'
 
 export {
+  parsePlannerLooksPerDay,
+  PLANNER_LOOKS_PER_DAY_OPTIONS,
+  plannerLooksPreferenceKey,
+  visiblePlannerOutfits,
+  type PlannerLooksPerDay,
+} from './planner-looks-preference'
+
+export {
   TAB_ICON_PATHS,
   TAB_ICON_SIZE,
   TAB_ICON_STROKE_WIDTH,

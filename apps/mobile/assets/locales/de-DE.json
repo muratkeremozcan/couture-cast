@@ -733,6 +733,7 @@
         "errorLoad": "Dein Wochenplaner konnte nicht geladen werden.",
         "retry": "Erneut versuchen",
         "disabled": "Der 7-Tage-Planer ist vorübergehend nicht verfügbar. Dein Konto funktioniert weiterhin normal.",
+        "looksPerDay": "Outfits pro Tag",
         "starterWardrobe": "Mit Beispielteilen",
         "day": {
           "error": {
