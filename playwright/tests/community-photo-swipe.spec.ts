@@ -2,9 +2,11 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-94-swipe-through-community-photos
 import type { CDPSession, Locator, Page } from '@playwright/test'
 import { expect, test } from '../support/fixtures/merged-fixtures'
+import { contrastRatio } from '../support/helpers/accessibility'
 import {
   FIXED_NOW,
   openFixtureShell,
+  roleRgb,
   waitForShellSettled,
 } from '../support/helpers/app-shell'
 import { selectLatestCommunityPost } from '../support/helpers/community-ui'
@@ -12,6 +14,25 @@ import { calmCommunityFixture } from '../support/helpers/shell-fixtures'
 
 const first = 'calm-community-peer-2'
 const second = 'calm-community-peer-1'
+
+async function expectControlColors(
+  control: Locator,
+  scheme: 'light' | 'dark',
+  ink: 'ink' | 'inkMuted' = 'ink'
+) {
+  const { color, background, opacity } = await control.evaluate((element) => {
+    const style = getComputedStyle(element)
+    return {
+      color: style.color,
+      background: style.backgroundColor,
+      opacity: style.opacity,
+    }
+  })
+  expect(color).toBe(roleRgb(scheme, ink))
+  expect(background).toBe(roleRgb(scheme, 'page'))
+  expect(opacity).toBe('1')
+  expect(contrastRatio(color, background)).toBeGreaterThanOrEqual(4.5)
+}
 
 type TouchTraceEntry = {
   type: string
@@ -263,11 +284,13 @@ test.describe('Community photo browsing @local-lane', () => {
   test('controls and scoped keys retain focus at the edges and after Spotlight', async ({
     page,
   }) => {
+    await page.emulateMedia({ colorScheme: 'light' })
     const navigator = page.getByTestId('community-feed-photo-browser')
     const previous = navigator.getByTestId('community-feed-previous')
     const next = navigator.getByTestId('community-feed-next')
     const live = page.getByTestId('community-live-region')
     const cards = navigator.getByTestId(/^lookbook-card-calm-community-peer-/)
+    const entry = page.getByTestId('community-spotlight-entry')
     await expect(cards).toHaveCount(1)
     await expect(previous).toHaveAccessibleName(/previous/i)
     await expect(next).toHaveAccessibleName(/next/i)
@@ -289,6 +312,17 @@ test.describe('Community photo browsing @local-lane', () => {
     await expect(cards).toHaveAttribute('data-testid', `lookbook-card-${second}`)
     await expect(next).toBeFocused()
 
+    await expectControlColors(previous, 'light')
+    await expectControlColors(next, 'light', 'inkMuted')
+    await expectControlColors(entry, 'light')
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await expectControlColors(previous, 'dark')
+    await expectControlColors(next, 'dark', 'inkMuted')
+    await expectControlColors(entry, 'dark')
+    await expect(cards).toHaveAttribute('data-testid', `lookbook-card-${second}`)
+    await expect(next).toBeFocused()
+    await expect(next).toBeDisabled()
+
     await page.keyboard.press('ArrowLeft')
     await expect(cards).toHaveAttribute('data-testid', `lookbook-card-${first}`)
     await expect(live).toContainText('Rain shell')
@@ -298,13 +332,23 @@ test.describe('Community photo browsing @local-lane', () => {
     await expect(cards).toHaveAttribute('data-testid', `lookbook-card-${first}`)
     await expect(postAction).toBeFocused()
 
-    const entry = page.getByTestId('community-spotlight-entry')
     await entry.press('Enter')
     await expect(navigator).toHaveCount(0)
     const spotlight = page.getByTestId('community-spotlight-surface')
-    await expect(spotlight.getByRole('heading', { level: 2 })).toBeFocused()
-    await expect(spotlight.getByTestId(`spotlight-lookbook-card-${second}`)).toBeVisible()
-    await spotlight.getByTestId('community-spotlight-back').click()
+    const spotlightHeading = spotlight.getByRole('heading', { level: 2 })
+    const ranked = spotlight.getByTestId(`spotlight-lookbook-card-${second}`)
+    const back = spotlight.getByRole('button', { name: 'Back to Latest' })
+    await expect(spotlightHeading).toBeFocused()
+    await expect(ranked).toBeVisible()
+    await expectControlColors(back, 'dark')
+
+    await page.emulateMedia({ colorScheme: 'light' })
+    await expectControlColors(back, 'light')
+    await expect(ranked).toBeVisible()
+    await expect(spotlightHeading).toBeFocused()
+    await expect(navigator).toHaveCount(0)
+
+    await back.click()
     await expect(cards).toHaveAttribute('data-testid', `lookbook-card-${first}`)
     await expect(entry).toBeFocused()
   })

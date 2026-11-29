@@ -23470,6 +23470,9 @@ Tests that cover this step:
   removal order, duplicate pages and gesture direction.
 - The [browser journey](../../playwright/tests/community-photo-swipe.spec.ts) covers one active
   photo, touch and keyboard behavior and Spotlight return at phone widths.
+  It checks control colors and label contrast when system appearance changes live. Latest keeps
+  its selected photo and focus, and Spotlight keeps the ranked card and returns to the same
+  Latest photo and entry focus.
 - The [web paging cases](../../apps/web/src/app/components/community-lookbook-grid.paging.test.tsx)
   cover cursor ownership, retry and failed filter rollback.
 - The native [Community flow](../../maestro/community-feed.yaml) exercises the gesture and
