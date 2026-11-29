@@ -1,3 +1,5 @@
+// Learning path Step 92: Looks per day.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-92-looks-per-day
 // Learning path Step 68: Five-tab navigation and back pattern.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-68-five-tab-navigation-and-back-pattern
 // Story CC-7.11 test owner (TEA): 7.11-CMP-PLAN-001 (the rail without its header on the Plan route)
@@ -191,7 +193,8 @@ describe('PlannerRail', () => {
     await waitFor(() => expect(screen.getByTestId('planner-days')).toBeInTheDocument())
     expect(screen.getByText('Today')).toBeInTheDocument()
     expect(screen.getByText('Tomorrow')).toBeInTheDocument()
-    expect(screen.getAllByTestId(/^planner-outfit-/)).toHaveLength(21)
+    expect(screen.getAllByTestId('planner-outfit-morning')).toHaveLength(7)
+    expect(screen.queryAllByTestId(/^planner-outfit-(midday|evening)$/)).toHaveLength(0)
     expect(screen.getByTestId(`planner-starter-${SEVEN_DATES[2]}`)).toBeInTheDocument()
     // The default `en-US` locale sees Fahrenheit (Decision 3's display
     // boundary): 22°C/15°C convert to 72°F/59°F.
@@ -322,31 +325,82 @@ describe('PlannerRail', () => {
     )
   })
 
-  it('reshuffles a day and announces the update', async () => {
-    signInFixtureMember()
-    const target = SEVEN_DATES[0]!
-    useMswHandlers(
-      http.get(PLANNER_PATH, () =>
-        HttpResponse.json(buildResponse(SEVEN_DATES.map((d) => buildReadyDay(d))))
-      ),
-      http.post(RESHUFFLE_PATH, () =>
-        HttpResponse.json({
-          data: {
-            day: buildReadyDay(target, { version: 2 }),
-            unchanged: false,
-          },
-        })
+  it.each([1, 3])(
+    'retains an evening reshuffle and announces what changed at %i looks',
+    async (count) => {
+      signInFixtureMember()
+      const target = SEVEN_DATES[0]!
+      const read = vi.fn()
+      useMswHandlers(
+        http.get(PLANNER_PATH, () => {
+          read()
+          return HttpResponse.json(
+            buildResponse(SEVEN_DATES.map((d) => buildReadyDay(d)))
+          )
+        }),
+        http.post(RESHUFFLE_PATH, () =>
+          HttpResponse.json({
+            data: {
+              day: buildReadyDay(target, {
+                version: 2,
+                outfits: [
+                  buildOutfit(target, 'morning'),
+                  buildOutfit(target, 'midday'),
+                  {
+                    ...buildOutfit(target, 'evening'),
+                    garmentIds: ['evening-replacement'],
+                    displayGarments: [
+                      { id: 'evening-replacement', category: 'top', imageAccess: null },
+                    ],
+                    comfortNotes: 'Lighter evening layers.',
+                  },
+                ],
+              }),
+              unchanged: false,
+            },
+          })
+        )
       )
-    )
-    renderRail()
-    await waitFor(() => expect(screen.getByTestId('planner-days')).toBeInTheDocument())
+      renderRail()
+      const announcement = screen.getByTestId('planner-reshuffle-announcement')
+      expect(screen.getByRole('status')).toBe(announcement)
+      expect(announcement).toBeEmptyDOMElement()
+      await waitFor(() => expect(screen.getByTestId('planner-days')).toBeInTheDocument())
+      expect(screen.getByRole('status')).toBe(announcement)
+      expect(announcement).toHaveTextContent('Your 7-day plan is ready.')
 
-    const button = screen.getByTestId(`planner-reshuffle-${target}`)
-    fireEvent.click(button)
-    expect(button).toBeDisabled()
-    await waitFor(() => expect(button).not.toBeDisabled())
-    expect(screen.getByRole('status')).toHaveTextContent('Today: outfit updated.')
-  })
+      const choice = screen.getByRole('combobox', { name: 'Looks per day' })
+      fireEvent.change(choice, { target: { value: String(count) } })
+      expect(announcement).toHaveTextContent('Your 7-day plan is ready.')
+      const button = screen.getByTestId(`planner-reshuffle-${target}`)
+      fireEvent.click(button)
+      expect(button).toHaveAttribute('aria-disabled', 'true')
+      expect(button).toHaveAttribute('aria-busy', 'true')
+      expect(announcement).toBeEmptyDOMElement()
+      await waitFor(() => expect(button).not.toHaveAttribute('aria-busy', 'true'))
+      const day = within(screen.getByTestId(`planner-day-${target}`))
+      expect(screen.getByRole('status')).toBe(announcement)
+      expect(choice).toHaveValue(String(count))
+      expect(day.getAllByTestId(/^planner-outfit-/)).toHaveLength(count)
+      if (count === 1) {
+        const message = 'The looks shown stayed the same. Other looks changed.'
+        expect(announcement).toHaveTextContent(message)
+        expect(day.getByText(message, { exact: true })).toBeVisible()
+        expect(day.queryByRole('status')).toBeNull()
+        expect(day.getByTestId('planner-garment-garment-1')).toBeVisible()
+        expect(day.queryByTestId('planner-outfit-evening')).toBeNull()
+        fireEvent.change(choice, { target: { value: '3' } })
+      } else {
+        expect(announcement).toHaveTextContent('Today: outfit updated.')
+      }
+      expect(day.getAllByTestId(/^planner-outfit-/)).toHaveLength(3)
+      expect(day.getByTestId('planner-garment-evening-replacement')).toBeVisible()
+      expect(day.getByTestId('planner-outfit-evening')).toHaveTextContent(
+        'Lighter evening layers.'
+      )
+      expect(read).toHaveBeenCalledTimes(1)
+    }
+  )
 
   it('announces no alternative when reshuffle reports unchanged', async () => {
     signInFixtureMember()
@@ -397,39 +451,69 @@ describe('PlannerRail', () => {
     await waitFor(() => expect(getCount).toBe(2))
   })
 
-  it('prevents a second reshuffle while one is in flight', async () => {
+  it('locks all reshuffles and shows busy on only the active date', async () => {
     signInFixtureMember()
     const target = SEVEN_DATES[0]!
-    const reshuffleCalls = vi.fn()
-    let resolveReshuffle!: (value: Response) => void
+    const other = SEVEN_DATES[1]!
+    const failed = SEVEN_DATES[2]!
+    const requestedDates: string[] = []
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
+    })
     useMswHandlers(
       http.get(PLANNER_PATH, () =>
-        HttpResponse.json(buildResponse(SEVEN_DATES.map((d) => buildReadyDay(d))))
+        HttpResponse.json(
+          buildResponse(
+            SEVEN_DATES.map((date) =>
+              date === failed ? buildErrorDay(date) : buildReadyDay(date)
+            )
+          )
+        )
       ),
-      http.post(
-        RESHUFFLE_PATH,
-        () =>
-          new Promise<Response>((resolve) => {
-            reshuffleCalls()
-            resolveReshuffle = resolve
-          })
-      )
+      http.post(RESHUFFLE_PATH, async ({ params }) => {
+        const date = String(params['planDate'])
+        requestedDates.push(date)
+        await pending
+        return HttpResponse.json({ data: { day: buildReadyDay(date), unchanged: true } })
+      })
     )
     renderRail()
     await waitFor(() => expect(screen.getByTestId('planner-days')).toBeInTheDocument())
 
     const button = screen.getByTestId(`planner-reshuffle-${target}`)
-    fireEvent.click(button)
-    // The button's own `disabled` attribute (synchronous state update) is
-    // the first line of defense; a disabled button dispatches no click in
-    // jsdom either, matching a real browser.
-    expect(button).toBeDisabled()
-    fireEvent.click(button)
-    await waitFor(() => expect(reshuffleCalls).toHaveBeenCalledTimes(1))
-    resolveReshuffle(
-      HttpResponse.json({ data: { day: buildReadyDay(target), unchanged: true } })
-    )
-    await waitFor(() => expect(button).not.toBeDisabled())
+    const next = screen.getByTestId(`planner-reshuffle-${other}`)
+    const reshuffles = screen.getAllByTestId(/^planner-reshuffle-\d/)
+    expect(reshuffles).toHaveLength(6)
+    for (const action of reshuffles) expect(action).toBeEnabled()
+
+    try {
+      fireEvent.click(button)
+      await waitFor(() => expect(requestedDates).toEqual([target]))
+      expect(button).toBeEnabled()
+      expect(button).toHaveAttribute('aria-disabled', 'true')
+      for (const action of reshuffles.filter((action) => action !== button)) {
+        expect(action).toBeDisabled()
+      }
+      expect(
+        reshuffles.filter((action) => action.getAttribute('aria-busy') === 'true')
+      ).toEqual([button])
+      expect(screen.getByTestId(`planner-retry-${failed}`)).toBeEnabled()
+      fireEvent.click(button)
+      fireEvent.click(next)
+      expect(requestedDates).toEqual([target])
+    } finally {
+      release()
+    }
+
+    await waitFor(() => {
+      for (const action of reshuffles) expect(action).toBeEnabled()
+      expect(button).not.toHaveAttribute('aria-disabled', 'true')
+      expect(button).not.toHaveAttribute('aria-busy', 'true')
+    })
+    fireEvent.click(next)
+    await waitFor(() => expect(requestedDates).toEqual([target, other]))
+    await waitFor(() => expect(next).not.toHaveAttribute('aria-busy', 'true'))
   })
 
   it('aborts the in-flight request when the rail closes', async () => {
@@ -851,7 +935,7 @@ describe('PlannerRail keeps focus and the newest week with the member', () => {
 
     fireEvent.click(button)
     await waitFor(() => expect(expectedVersions).toEqual([1]))
-    await waitFor(() => expect(button).not.toBeDisabled())
+    await waitFor(() => expect(button).not.toHaveAttribute('aria-busy', 'true'))
 
     // The older week (version 1) answers now.
     // The click follows the stale answer's delivery, not a timer: the handler has answered it

@@ -733,6 +733,7 @@
         "errorLoad": "Impossible de charger votre planificateur hebdomadaire.",
         "retry": "Réessayer",
         "disabled": "Le planificateur sur 7 jours est temporairement indisponible. Votre compte continue de fonctionner normalement.",
+        "looksPerDay": "Tenues par jour",
         "starterWardrobe": "Avec des vêtements d’exemple",
         "day": {
           "error": {
@@ -771,6 +772,7 @@
           }
         },
         "reshuffle": {
+          "hiddenUpdated": "Les tenues affichées restent les mêmes. D’autres tenues ont changé.",
           "cta": "Remélanger",
           "loading": "Remélange en cours…",
           "success": "Ce jour a été remélangé.",

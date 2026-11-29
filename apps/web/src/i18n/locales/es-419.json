@@ -93,8 +93,10 @@
           "shoes": "Calzado",
           "accessory": "Accesorio"
         },
+        "looksPerDay": "Atuendos por día",
         "starterWardrobe": "Incluye prendas de ejemplo",
         "reshuffle": {
+          "hiddenUpdated": "Los atuendos que ves siguen iguales. Otros atuendos cambiaron.",
           "action": "Repetir combinación",
           "loading": "Generando nueva combinación…",
           "unchanged": "No hay una nueva combinación disponible para este día.",
