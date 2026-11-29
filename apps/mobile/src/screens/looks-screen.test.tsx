@@ -1616,6 +1616,9 @@ describe('Native Looks tab (Story CC-7.12)', () => {
     expect(next.queryByText('Forecast unavailable')).toBeNull()
     await userEvent.click(day.getByTestId(`trip-choose-look-${startDate}`))
     await userEvent.click(await within(trips).findByTestId(`trip-look-${weekendLook.id}`))
+    expect(
+      await day.findByRole('button', { name: i18n.t('trips.changeLook') })
+    ).toBeVisible()
     expect(await day.findByText(weekendLook.title!)).toBeVisible()
     expect(next.queryByText(weekendLook.title!)).toBeNull()
     expect(selectedLook).toBe(weekendLook.id)
