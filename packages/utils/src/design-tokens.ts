@@ -102,6 +102,9 @@ export const FILL_TEXT_PAIRS = [
 
 const GOLD_FILL = '#C9A14A'
 
+/** The editor and flattened share-card PNG use the same opaque face cover in every theme. */
+export const SHARE_CARD_FACE_COVER_COLOR = '#382d43'
+
 /**
  * D2 values. Light page `#FFFFFF`, card `#F5F5F7`; dark page `#121214`, card `#1C1C21`; the rest
  * carried from the lookbook and native tokens, darkened where a pairing missed its floor: the

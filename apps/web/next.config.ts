@@ -96,6 +96,10 @@ const nextConfig: NextConfig = {
         source: '/:path*',
         headers: [{ key: 'Referrer-Policy', value: 'strict-origin' }],
       },
+      {
+        source: '/share-card-model/blazeface-v1/:asset',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
+      },
     ])
   },
   // Story CC-7.12 D6, D11: Plan is a Looks segment and capsules are a Saved filter. The old

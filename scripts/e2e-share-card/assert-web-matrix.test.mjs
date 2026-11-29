@@ -44,7 +44,7 @@ describe('expected web matrix from the spec', () => {
       SHARED_BEHAVIORS.map(
         (p) => expected.shared.filter((title) => title.startsWith(p)).length
       ),
-      [1, 1, 1, 1, 2, 1, 1, 2]
+      [1, 1, 1, 1, 2, 1, 1, 2, 1, 1, 1]
     )
     assert.deepEqual(
       SHARE_BEHAVIORS.map(
@@ -52,11 +52,11 @@ describe('expected web matrix from the spec', () => {
       ),
       [1, 1, 1, 1, 1]
     )
-    assert.equal(expected.shared.length, 15)
-    // The 2026-10 split: 4 cases in each of 10 locales plus 15 shared, per browser.
+    assert.equal(expected.shared.length, 18)
+    // The matrix runs four cases in each of ten locales and eighteen shared cases per browser.
     const perBrowser =
       expected.perLocale.length * expected.locales.length + expected.shared.length
-    assert.deepEqual([expected.locales.length, perBrowser, perBrowser * 3], [10, 55, 165])
+    assert.deepEqual([expected.locales.length, perBrowser, perBrowser * 3], [10, 58, 174])
   })
 
   test('U-HARNESS-WEB-MATRIX: Web Share stays at five shared titles and never runs per locale', () => {
@@ -191,10 +191,10 @@ describe('assertWebMatrix', () => {
   test('accepts the full passed matrix and emits only the closed summary', () => {
     assert.deepEqual(assertWebMatrix(report(), expected), {
       passed: true,
-      cases: 165,
+      cases: 174,
       projects: BROWSERS.map((browser) => ({
         browser,
-        passed: 55,
+        passed: 58,
         locales: expected.locales,
       })),
     })

@@ -1,3 +1,5 @@
+// Learning path Step 92: Looks per day.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-92-looks-per-day
 // Learning path Step 66: One app shell and visual system.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-66-one-app-shell-and-visual-system
 // Story CC-7.9 test owner (TEA): 7.9-E2E-008, premium palettes follow the system scheme (spec D5,
@@ -23,6 +25,7 @@ import {
   selectLatestCommunityPost,
 } from '../support/helpers/community-ui'
 import { surfacePixel, textContrastFailures } from '../support/helpers/painted-contrast'
+import { contrastRatio } from '../support/helpers/accessibility'
 import { plannerResponseSchema } from '@couture/api-client/contracts/http'
 import { hexToChannels, PREMIUM_PALETTE_KEYS, premiumPalettes } from '@couture/utils'
 
@@ -197,13 +200,43 @@ test.describe('CC-7.9 premium palette follows the system scheme (7.9-E2E-008) @l
         })
         await expect(rail).toBeVisible()
         await expect(rail.getByTestId('planner-days')).toBeVisible()
-        await expect(rail.locator('[data-testid^="planner-outfit-"]')).toHaveCount(21)
+        await expect(rail.locator('[data-testid^="planner-outfit-"]')).toHaveCount(7)
+        await expect(rail.getByTestId('planner-outfit-morning')).toHaveCount(7)
         const railSurface = await rail.evaluate(
           (el) => getComputedStyle(el).backgroundColor
         )
         expect(railSurface, 'planner computed surface').toBe(expectedSurface)
         expect(railSurface, `planner is not the ${other} variant`).not.toBe(otherSurface)
         expect(await surfacePixel(rail), 'planner painted surface').toBe(expectedSurface)
+        const choice = rail.getByRole('combobox', {
+          name: enUS.commerce.premium.planner.looksPerDay,
+        })
+        await expect(choice).toHaveValue('1')
+        await choice.focus()
+        await choice.press('Tab')
+        await expect(rail.getByTestId('planner-reshuffle-2026-11-20')).toBeFocused()
+        await page.keyboard.press('Shift+Tab')
+        await expect(choice).toBeFocused()
+        const control = await choice.evaluate((el) => {
+          const style = getComputedStyle(el)
+          return {
+            border: style.borderTopColor,
+            fill: style.backgroundColor,
+            indicator: style.outlineColor,
+            outlineStyle: style.outlineStyle,
+            outlineWidth: Number.parseFloat(style.outlineWidth),
+          }
+        })
+        expect(
+          contrastRatio(control.border, control.fill),
+          'chooser boundary'
+        ).toBeGreaterThanOrEqual(3)
+        expect(control.outlineStyle).toBe('solid')
+        expect(control.outlineWidth).toBeGreaterThanOrEqual(2)
+        expect(
+          contrastRatio(control.indicator, railSurface),
+          'chooser focus indicator'
+        ).toBeGreaterThanOrEqual(3)
         await measureThroughOverlays(page)
         expect(await textContrastFailures(rail), 'planner text').toEqual([])
       })

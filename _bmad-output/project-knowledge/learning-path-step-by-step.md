@@ -2,6 +2,8 @@
 
 Updated: 2026-11-29.
 Added Step 94 for one-photo browsing in Community.
+Added Step 93 for face privacy on the web Community Share card.
+Added Step 92 for Looks per day (PR #322).
 Added Step 91 for CC-7.34, Packing list.
 Added Step 90 for CC-7.33, Trips.
 Added Step 89 for CC-7.32, Closet insights.
@@ -180,8 +182,12 @@ Read it before changing or adding a numbered step.
 
 - Latest step: Step 94, Swipe through Community photos. Its plan is
   `_bmad-output/implementation-artifacts/spec-community-photo-swipe.md`.
-  The candidate is local, and browser and device runs are pending.
-- Previous Epic 7 step: Step 91, Story CC-7.34, Packing list.
+  Browser and device verification is pending.
+- Previous completed step: Step 93, Face privacy for shared photos, merged on main as `8b92e339` (PR #323).
+  The [spec](../implementation-artifacts/spec-share-photo-face-privacy.md) records the review pin.
+- Previous completed step: Step 92, Looks per day, merged on main as `30a1f6c4` (PR #322).
+  Its plan is `_bmad-output/implementation-artifacts/spec-plan-looks-per-day.md`.
+- Previous completed step: Step 91, Story CC-7.34, Packing list, merged on `main` as `0615a03b` (PR #318).
   Its plan is `_bmad-output/implementation-artifacts/spec-7-34-packing-list.md`.
   The owner account review follows Epic 7 shipment.
 - Previous completed step: Step 90, Story CC-7.33, Trips, merged on `main` as `0a2f6f20` (PR #317).
@@ -360,6 +366,8 @@ Read it before changing or adding a numbered step.
 |   89 | See what you wore in the last 30 days and find pieces to wear again.         |
 |   90 | Plan a saved look per day of a private trip.                                 |
 |   91 | Build a checklist from trip looks and keep every check across devices.       |
+|   92 | Show one look per day in Plan and let the member show two or three.          |
+|   93 | Cover faces and check the exact Community card before sending it.            |
 |   94 | Swipe through Community photos and return to the one you were reading.       |
 
 ## Special feature: AI garment tagging
@@ -23225,6 +23233,169 @@ Checks follow the account across web and mobile.
 - The [guardian guard sweep](../../apps/api/src/modules/auth/guardian-lock-route-sweep.spec.ts)
   checks the transactional consent boundary.
   The [RLS matrix](../../packages/db/test/rls/harness.ts) includes the checklist table.
+
+## Step 92: Looks per day
+
+User/business impact:
+
+Plan initially shows one Morning look per day, so the day's Reshuffle action is easier to find
+on a phone. Members can show Midday and Evening and keep their choice when they return on the
+same device.
+
+Key takeaways:
+
+1. Keep the complete Planner response. Choose the visible looks by scenario in Morning, Midday,
+   Evening order, even when the response order differs.
+2. Store one display count per verified member on the device. Use one for a missing or invalid
+   value. Discard the last member's view and open chooser when the account changes.
+3. Use one target when the chooser is closed. Each ready day keeps its existing Reshuffle action.
+
+Hard-won lessons from the implementation and code review of this story:
+
+1. A day-level reshuffle can change an Evening outfit while Plan shows only Morning. Keep the
+   full result and tell the member when the shown looks stayed the same.
+2. Mount the web live region before it receives a message. A deliberate load announces the ready
+   week. Silent refreshes leave current feedback alone. iOS announces a current hidden-only
+   result through the native announcement helper.
+3. Check the border against the active palette and keep the native count and chevron together
+   when the translated label wraps. Measure ready and sparse mixed weeks against the seven-target
+   budget.
+
+Story/Task mapping:
+
+- The feature spec covers the display rule, localized controls, device persistence, and
+  web and native acceptance.
+
+Story reference:
+
+- [Looks per day spec](../implementation-artifacts/spec-plan-looks-per-day.md)
+- [PR #322](https://github.com/muratkeremozcan/couture-cast/pull/322)
+
+Cross-links:
+
+- [Step 67](#step-67-screen-budget-guard) explains the phone budget.
+- [Step 69](#step-69-looks-tab-for-saved-looks-ideas-and-plans) introduces the Looks segments.
+
+Sequence to follow:
+
+1. Open Looks > Plan on a phone with an entitled member whose preference is unset.
+   Find Morning and the day's **Reshuffle** action.
+2. Choose **2**, then **3**. Check the Midday and Evening labels. Return to **1** and expand again
+   to check that the same outfits reappear.
+3. In the hidden-only reshuffle fixture, choose **1** and reshuffle. Check the ready cue when the
+   web week loads and the completion feedback after reshuffling. Expand to **3** to see the
+   changed Evening look.
+4. Choose **2**, visit Saved, and return to Plan. Verify the count after a reload or reopen.
+   Switch members on the same device and check that each restores their own value.
+
+Task owner map:
+
+- `visiblePlannerOutfits` and `reshuffleChangedOnlyHiddenLooks` share the selection logic in
+  [Planner preference utilities](../../packages/utils/src/planner-looks-preference.ts).
+- `PlannerWeek` owns the web preference, select, and status region in
+  [Planner rail](../../apps/web/src/app/components/planner-rail.tsx).
+- `MemberPlannerBody` renders the ready week and `LooksPerDayControl` owns the disclosure in
+  [Planner screen](../../apps/mobile/src/features/premium/planner-screen.tsx).
+  `loadPlannerLooksPreference` reads the owner-scoped value in
+  [native preference storage](../../apps/mobile/src/lib/planner-looks-preference.ts).
+
+Tests that cover this step:
+
+- Browser acceptance covers counts, scenario order, return, the phone fold, and the seven-target
+  limit in [Looks Plan](../../playwright/tests/looks-plan.spec.ts). The
+  [palette matrix](../../playwright/tests/app-shell-premium-palettes.spec.ts) checks the control's
+  border and focus contrast.
+- Web component tests cover [account isolation](../../apps/web/src/app/components/planner-rail-session.test.tsx)
+  and [reshuffle feedback](../../apps/web/src/app/components/planner-rail.test.tsx).
+- Native component tests cover [choices, reopen and announcements](../../apps/mobile/src/screens/planner-screen.test.tsx)
+  and [fold and target count](../../apps/mobile/src/screens/screen-budget-looks.test.tsx).
+- Unit tests cover [Expo storage behavior](../../apps/mobile/src/lib/planner-looks-preference.test.ts)
+  and [ordering, parsing and selection comparison](../../packages/utils/src/planner-looks-preference.test.ts).
+
+Evidence boundaries:
+
+- Exact-head CI measures the phone acceptance cases. The native checks use React Native Web and
+  a mock of Expo files. A device run is still needed for VoiceOver and actual file persistence.
+
+## Step 93: Face privacy for shared photos
+
+**User/business impact**
+
+On web, a member can obscure faces when sharing the branded card for their own published
+Community post. This is the first surface because the outgoing card contains the member's
+photo. The member reviews the same edited PNG that **Share** or **Download PNG** hands off.
+
+**Key takeaways**
+
+1. Run detection on the device when the member chooses **Hide faces**. Keep manual placement
+   available for missed faces or unavailable detection.
+2. Replace the covered pixels in the PNG. Preview that file and use its bytes for export.
+3. Keep the digest of the original branded card for the server's source and consent checks.
+   The browser separately binds the reviewed edited file to the current composition.
+
+**Hard-won lessons from the implementation and code review of this story**
+
+1. A foreground access check can suspend and reopen the same dialog. Keep **Hide faces**
+   selected, discard the approval and cached authorization, and ask the member to review again.
+2. Recover a failed render with **Retry preview**, which keeps the covers. Use **Refresh preview**
+   when the source changes, then place and review covers on the fresh card.
+3. A temporary on-screen cover is part of editing. The branded export actions become available
+   once the flattened PNG loads and the member chooses **Review covers**.
+
+**Story/Task mapping**
+
+- Choose the owned Community photo card, build the on-device editor, and bind it to the
+  existing export authorization. The implementation and review repairs are pinned at `498d9d3c`.
+
+**Story reference**
+
+- [Face privacy spec](../implementation-artifacts/spec-share-photo-face-privacy.md)
+
+**Cross-links**
+
+- [Step 48](#step-48-safe-branded-share-card-export) covers the branded PNG and source checks.
+- [Step 49](#step-49-native-platform-sharing) covers the existing Share handoff.
+
+**Sequence to follow**
+
+1. Open **Share card** on your own published Community photo on web, then choose **Hide faces**.
+2. If a face is missed, expand **Move placement marker**. Move to one corner and choose
+   **Mark corner**. Repeat for the opposite corner.
+3. Choose **Review covers**. Check the edited preview, then choose **Download PNG**.
+   **Share** sends that same PNG where file sharing is available.
+4. If the edited PNG fails to build, choose **Retry preview** and review again.
+   If the card calls for a refresh, select **Refresh preview** and cover the faces on the fresh
+   card before reviewing. Choose **Use original** when you want to send the original card.
+
+**Task owner map**
+
+- The [Community share host](../../apps/web/src/app/components/community-lookbook-grid.tsx#L5710)
+  opens the card for an eligible owned post.
+- The [web share dialog](../../apps/web/src/app/components/share-card-dialog.tsx#L440)
+  owns approval, recovery, and the handoff.
+  The [editor](../../apps/web/src/app/components/share-card-face-privacy.tsx#L423)
+  owns suggestions and manual placement.
+- The [PNG encoder](../../apps/web/src/lib/share-card-face-privacy.ts#L154)
+  writes covered pixels.
+  The [detector worker](../../apps/web/src/lib/share-card-face-detector.worker.ts#L57) finds
+  candidate regions when the browser detector is unavailable.
+- The [share-card service](../../apps/api/src/modules/share-cards/share-cards.service.ts#L79)
+  checks the base digest and authorizes export.
+
+**Tests that cover this step**
+
+- The [browser share-card cases](../../playwright/tests/share-card-export.spec.ts)
+  exercise the packaged detector with synthetic portraits, compare the actual Share and
+  Download bytes to the preview, and cover stale source and account changes.
+- The [editor tests](../../apps/web/src/app/components/share-card-face-privacy.test.tsx)
+  exercise manual placement, undo, and retry focus.
+  The [dialog tests](../../apps/web/src/app/components/share-card-dialog.privacy.test.tsx)
+  check byte binding and authorization recovery.
+- The [PNG and detector tests](../../apps/web/src/lib/share-card-face-privacy.test.ts)
+  check cover bounds, PNG validation, and worker cancellation. The
+  [locale tests](../../apps/web/src/i18n/share-card-locales.spec.ts) check keys and placeholders.
+
+Hosted execution of the app tests is pending.
 
 ## Step 94: Swipe through Community photos
 

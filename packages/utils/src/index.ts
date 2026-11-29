@@ -168,6 +168,7 @@ export {
   radius,
   SCRIM_OPACITY,
   SHADOW_COLOR,
+  SHARE_CARD_FACE_COVER_COLOR,
   shell,
   space,
   SPACE_SCALE_PX,
@@ -230,6 +231,15 @@ export type {
 
 export { APP_TABS, appTab } from './app-tabs'
 export type { AppTab, AppTabId, AppTabLabelKey } from './app-tabs'
+
+export {
+  parsePlannerLooksPerDay,
+  PLANNER_LOOKS_PER_DAY_OPTIONS,
+  plannerLooksPreferenceKey,
+  reshuffleChangedOnlyHiddenLooks,
+  visiblePlannerOutfits,
+  type PlannerLooksPerDay,
+} from './planner-looks-preference'
 
 export {
   TAB_ICON_PATHS,

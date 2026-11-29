@@ -93,8 +93,10 @@
           "shoes": "Ayakkabı",
           "accessory": "Aksesuar"
         },
+        "looksPerDay": "Günlük kombin sayısı",
         "starterWardrobe": "Örnek parçalar var",
         "reshuffle": {
+          "hiddenUpdated": "Görünen kombinler aynı kaldı. Diğer kombinler değişti.",
           "action": "Yeniden karıştır",
           "loading": "Yeniden karıştırılıyor…",
           "unchanged": "Bu gün için yeni bir kombinasyon bulunamadı.",
@@ -1264,6 +1266,34 @@
       "warm_dry": "Sıcak ve kuru",
       "warm_wet": "Sıcak ve nemli"
     }
+  },
+  "shareCardPrivacy": {
+    "hide": "Yüzleri gizle",
+    "original": "Orijinali kullan",
+    "editedPreview": "Düzenlenmiş önizleme",
+    "edit": "Kapatmaları düzenle",
+    "instructions": "Bir yüzün üzerinde sürükle veya karşılıklı iki köşe seç. Gizlemek istediğin her yüzün tamamen kapandığını kontrol et.",
+    "keyboardInstructions": "İşaretçiyi ok tuşlarıyla hareket ettir. Köşeleri işaretlemek için Enter veya boşluk tuşuna bas. Bir köşeyi silmek için Esc tuşuna bas.",
+    "coverArea": "Kapatma alanı",
+    "checking": "Yüzler aranıyor…",
+    "suggested": "Önerilerin atladığı yüzler olup olmadığına bak.",
+    "manual": "Gizlemek istediğin yüzleri kapat.",
+    "rendering": "Önizleme hazırlanıyor…",
+    "secondCorner": "İlk köşe işaretlendi. Karşı köşeyi seç.",
+    "renderFailed": "Düzenlenmiş önizleme yüklenemedi. Tekrar dene.",
+    "retryPreview": "Önizlemeyi yeniden oluştur",
+    "review": "Kapatmaları onayla",
+    "undo": "Son kapatmayı geri al",
+    "coverCount_one": "{{count}} kapatma yerleştirildi.",
+    "coverCount_other": "{{count}} kapatma yerleştirildi.",
+    "position": "Konum soldan %{{horizontal}}, üstten %{{vertical}}.",
+    "moveMarker": "İşaretçiyi hareket ettir",
+    "markCorner": "Köşeyi işaretle",
+    "markerInstructions": "İşaretçiyi taşı ve “{{markCorner}}” seçeneğine bas. Karşı köşe için aynı adımları tekrarla.",
+    "ArrowLeft": "İşaretçiyi sola taşı",
+    "ArrowRight": "İşaretçiyi sağa taşı",
+    "ArrowUp": "İşaretçiyi yukarı taşı",
+    "ArrowDown": "İşaretçiyi aşağı taşı"
   },
   "moderation": {
     "title": "Moderasyon kuyruğu",

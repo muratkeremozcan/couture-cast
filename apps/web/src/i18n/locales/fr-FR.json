@@ -93,8 +93,10 @@
           "shoes": "Chaussures",
           "accessory": "Accessoire"
         },
+        "looksPerDay": "Tenues par jour",
         "starterWardrobe": "Avec des vêtements d’exemple",
         "reshuffle": {
+          "hiddenUpdated": "Les tenues affichées restent les mêmes. D’autres tenues ont changé.",
           "action": "Remélanger",
           "loading": "Remélange en cours…",
           "unchanged": "Aucune nouvelle combinaison disponible pour ce jour.",
@@ -1264,6 +1266,34 @@
       "warm_dry": "Chaud et sec",
       "warm_wet": "Chaud et humide"
     }
+  },
+  "shareCardPrivacy": {
+    "hide": "Masquer les visages",
+    "original": "Utiliser l’original",
+    "editedPreview": "Aperçu modifié",
+    "edit": "Modifier les masques",
+    "instructions": "Fais glisser sur un visage ou sélectionne deux coins opposés. Vérifie que chaque visage que tu veux masquer est entièrement couvert.",
+    "keyboardInstructions": "Déplace le repère avec les touches fléchées. Appuie sur Entrée ou Espace pour marquer chaque coin. Appuie sur Échap pour effacer un coin.",
+    "coverArea": "Zone de masquage",
+    "checking": "Recherche des visages…",
+    "suggested": "Vérifie si des visages ont échappé à la détection.",
+    "manual": "Ajoute un masque sur chaque visage que tu veux cacher.",
+    "rendering": "Création de l’aperçu…",
+    "secondCorner": "Premier coin marqué. Choisis le coin opposé.",
+    "renderFailed": "Impossible de charger l’aperçu modifié. Réessaie.",
+    "retryPreview": "Réessayer l’aperçu",
+    "review": "Confirmer les masques",
+    "undo": "Annuler le dernier masque",
+    "coverCount_one": "{{count}} masque placé.",
+    "coverCount_other": "{{count}} masques placés.",
+    "position": "Position à {{horizontal}} % de la gauche et à {{vertical}} % du haut.",
+    "moveMarker": "Déplacer le repère",
+    "markCorner": "Marquer le coin",
+    "markerInstructions": "Déplace le repère et choisis « {{markCorner}} ». Répète pour le coin opposé.",
+    "ArrowLeft": "Déplacer le repère à gauche",
+    "ArrowRight": "Déplacer le repère à droite",
+    "ArrowUp": "Déplacer le repère vers le haut",
+    "ArrowDown": "Déplacer le repère vers le bas"
   },
   "moderation": {
     "title": "File de modération",

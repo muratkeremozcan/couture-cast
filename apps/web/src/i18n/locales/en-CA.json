@@ -93,8 +93,10 @@
           "shoes": "Shoes",
           "accessory": "Accessory"
         },
+        "looksPerDay": "Looks per day",
         "starterWardrobe": "Uses sample pieces",
         "reshuffle": {
+          "hiddenUpdated": "The looks shown stayed the same. Other looks changed.",
           "action": "Reshuffle",
           "loading": "Reshuffling…",
           "unchanged": "No new combination available for this day.",
@@ -1264,6 +1266,34 @@
       "warm_dry": "Warm and dry",
       "warm_wet": "Warm and wet"
     }
+  },
+  "shareCardPrivacy": {
+    "hide": "Hide faces",
+    "original": "Use original",
+    "editedPreview": "Edited preview",
+    "edit": "Edit covers",
+    "instructions": "Drag over a face or select two opposite corners. Check that each face you want to hide is fully covered.",
+    "keyboardInstructions": "Use the arrow keys to move the marker. Press Enter or Space to mark each corner. Press Escape to clear a corner.",
+    "coverArea": "Cover placement",
+    "checking": "Looking for faces…",
+    "suggested": "Check for any faces the suggestions missed.",
+    "manual": "Add covers to any faces you want to hide.",
+    "rendering": "Building preview…",
+    "secondCorner": "First corner placed. Choose the opposite corner.",
+    "renderFailed": "The covered preview couldn't load. Try again.",
+    "retryPreview": "Retry preview",
+    "review": "Review covers",
+    "undo": "Undo last cover",
+    "coverCount_one": "{{count}} cover placed.",
+    "coverCount_other": "{{count}} covers placed.",
+    "position": "Position {{horizontal}}% across, {{vertical}}% down.",
+    "moveMarker": "Move placement marker",
+    "markCorner": "Mark corner",
+    "markerInstructions": "Move the marker and choose {{markCorner}}. Repeat for the opposite corner.",
+    "ArrowLeft": "Move marker left",
+    "ArrowRight": "Move marker right",
+    "ArrowUp": "Move marker up",
+    "ArrowDown": "Move marker down"
   },
   "moderation": {
     "title": "Moderation queue",
