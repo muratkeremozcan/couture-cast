@@ -73,13 +73,13 @@ type Placement = {
   corner: FaceCoverPoint | null
   cursor: FaceCoverPoint
   draft: FaceCover | null
-  assistive: boolean
+  movementExpanded: boolean
 }
 const initialPlacement: Placement = {
   corner: null,
   cursor: middle,
   draft: null,
-  assistive: false,
+  movementExpanded: false,
 }
 
 function useCoverPlacement(
@@ -122,8 +122,13 @@ function useCoverPlacement(
     if (!event.isPrimary || event.button !== 0) return
     // Photo gestures belong to the editor. The surrounding modal handles dismissal.
     event.stopPropagation()
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId)
+    } catch {
+      // The pointer has already ended or was dispatched without an active device.
+      return
+    }
     retireDetection()
-    event.currentTarget.setPointerCapture(event.pointerId)
     drag.current = {
       id: event.pointerId,
       point: pointerPoint(event),
@@ -174,9 +179,8 @@ function useCoverPlacement(
       if (!event.repeat) selectCursor()
     }
   }
-  const selectByAssistiveClick = () => {
-    setState((value) => ({ ...value, assistive: true }))
-    selectCursor()
+  const toggleMovement = () => {
+    setState((value) => ({ ...value, movementExpanded: !value.movementExpanded }))
   }
   return {
     ...state,
@@ -186,7 +190,8 @@ function useCoverPlacement(
     cancelDrag,
     keyDown,
     moveCursor,
-    selectByAssistiveClick,
+    selectCursor,
+    toggleMovement,
     clearSelection,
   }
 }
@@ -221,9 +226,6 @@ function CoverPlacementArea({
       onPointerCancel={placement.cancelDrag}
       onLostPointerCapture={placement.cancelDrag}
       onKeyDown={placement.keyDown}
-      onClick={(event) => {
-        if (event.detail === 0) placement.selectByAssistiveClick()
-      }}
     >
       {covers.map((cover, index) => (
         <span
@@ -241,7 +243,7 @@ function CoverPlacementArea({
       <span
         aria-hidden="true"
         data-testid="share-card-cover-cursor"
-        className={`pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white ring-2 ring-black ${placement.assistive ? 'block' : 'hidden group-focus-visible:block'}`}
+        className={`pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white ring-2 ring-black ${placement.movementExpanded ? 'block' : 'hidden group-focus-visible:block'}`}
         style={pointStyle(placement.cursor)}
       />
       {placement.corner && (
@@ -256,31 +258,69 @@ function CoverPlacementArea({
 }
 
 function CoverPlacementMovement({
+  expanded,
   move,
+  onToggle,
+  onMarkCorner,
   disabled,
 }: {
+  expanded: boolean
   move: (direction: Arrow, step: number) => void
+  onToggle: () => void
+  onMarkCorner: () => void
   disabled: boolean
 }) {
   const { t } = useTranslation(undefined, { i18n: currentI18n() })
+  const movementId = useId()
+  const instructionsId = useId()
   return (
-    <div
-      role="group"
-      aria-label={t('shareCardPrivacy.moveMarker')}
-      className="flex flex-wrap gap-2"
-    >
-      {(Object.keys(arrowGlyph) as Arrow[]).map((arrow) => (
-        <button
-          key={arrow}
-          type="button"
-          className="min-h-11 min-w-11 rounded-md border border-theme-card-text disabled:opacity-50"
-          aria-label={t(`shareCardPrivacy.${arrow}`)}
-          disabled={disabled}
-          onClick={() => move(arrow, 40)}
-        >
-          {arrowGlyph[arrow]}
-        </button>
-      ))}
+    <div>
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={movementId}
+        className="min-h-11 rounded-md border border-theme-card-text px-3 text-sm disabled:opacity-50"
+        disabled={disabled}
+        onClick={onToggle}
+      >
+        {t('shareCardPrivacy.moveMarker')}
+      </button>
+      <div
+        id={movementId}
+        hidden={!expanded}
+        role="group"
+        aria-label={t('shareCardPrivacy.moveMarker')}
+        aria-describedby={instructionsId}
+        className="mt-2 space-y-2"
+      >
+        <p id={instructionsId} className="text-sm">
+          {t('shareCardPrivacy.markerInstructions', {
+            markCorner: t('shareCardPrivacy.markCorner'),
+          })}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {(Object.keys(arrowGlyph) as Arrow[]).map((arrow) => (
+            <button
+              key={arrow}
+              type="button"
+              className="min-h-11 min-w-11 rounded-md border border-theme-card-text disabled:opacity-50"
+              aria-label={t(`shareCardPrivacy.${arrow}`)}
+              disabled={disabled}
+              onClick={() => move(arrow, 40)}
+            >
+              {arrowGlyph[arrow]}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="min-h-11 rounded-md border border-theme-card-text px-3 text-sm disabled:opacity-50"
+            disabled={disabled}
+            onClick={onMarkCorner}
+          >
+            {t('shareCardPrivacy.markCorner')}
+          </button>
+        </div>
+      </div>
     </div>
   )
 }
@@ -310,7 +350,7 @@ function FacePrivacyActions({
 }) {
   const { t } = useTranslation(undefined, { i18n: currentI18n() })
   return (
-    <div className="flex flex-wrap items-center gap-x-3">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <button
         type="button"
         className="min-h-11 rounded-md border border-theme-card-text px-3 text-sm disabled:opacity-50"
@@ -414,14 +454,6 @@ export function ShareCardFacePrivacy({
   const isReviewed = reviewed !== null
 
   useLayoutEffect(() => heading.current?.focus(), [isReviewed])
-  useLayoutEffect(() => {
-    if (failed) retryButton.current?.focus()
-    if (!returnFromRetry.current || retrying || failed) return
-    const target = covers.length ? reviewButton : placementButton
-    target.current?.focus()
-    returnFromRetry.current = false
-  }, [covers.length, failed, retrying])
-
   useEffect(() => {
     let active = true
     const decoded = new Image()
@@ -513,6 +545,8 @@ export function ShareCardFacePrivacy({
   )
   const undo = () => {
     retireDetection()
+    const remaining = covers.length - (placement.corner ? 0 : 1)
+    if (remaining === 0) placementButton.current?.focus()
     if (placement.corner) {
       placement.clearSelection()
       return
@@ -537,6 +571,13 @@ export function ShareCardFacePrivacy({
     retrying,
     detection,
   })
+  useLayoutEffect(() => {
+    if (failed) retryButton.current?.focus()
+    if (!returnFromRetry.current || failed || options.editingDisabled) return
+    const target = options.canReview ? reviewButton : placementButton
+    target.current?.focus()
+    returnFromRetry.current = false
+  }, [failed, options.canReview, options.editingDisabled])
 
   return (
     <div className="flex shrink-0 flex-col gap-2">
@@ -554,7 +595,10 @@ export function ShareCardFacePrivacy({
         </>
       )}
       {/* Only the photo locks touch panning. The side gutters and controls still scroll. */}
-      <div className="relative mx-auto w-[calc(100%_-_1rem)] max-w-[20rem] touch-pan-y">
+      <div
+        className="relative mx-auto w-[calc(100%_-_1rem)] max-w-[20rem] touch-pan-y select-none [-webkit-touch-callout:none]"
+        onContextMenu={(event) => event.preventDefault()}
+      >
         {/* Use the immutable edited PNG itself as the preview once local rendering succeeds. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
@@ -566,7 +610,8 @@ export function ShareCardFacePrivacy({
           data-testid="share-card-preview"
           data-loaded={String(options.imageLoaded)}
           data-sha256={preview?.card.sha256 ?? card.sha256}
-          className="block h-auto w-full"
+          draggable={false}
+          className="pointer-events-none block h-auto w-full"
           onLoad={() => {
             if (preview && !preview.loaded) {
               setPreview((current) =>
@@ -625,12 +670,13 @@ export function ShareCardFacePrivacy({
               </span>
             </p>
           )}
-          {placement.assistive && (
-            <CoverPlacementMovement
-              move={placement.moveCursor}
-              disabled={options.editingDisabled}
-            />
-          )}
+          <CoverPlacementMovement
+            expanded={placement.movementExpanded}
+            move={placement.moveCursor}
+            onToggle={placement.toggleMovement}
+            onMarkCorner={placement.selectCursor}
+            disabled={options.editingDisabled}
+          />
           <FacePrivacyActions
             busy={busy}
             failed={failed}

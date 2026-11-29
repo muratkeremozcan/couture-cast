@@ -1,5 +1,5 @@
 import type { BrowserContext, CDPSession, Locator, Page } from '@playwright/test'
-import { validateShareCardPng } from '@couture/api-client/share-card-png'
+import { validateShareCardPng } from '@couture/api-client'
 import { recurse } from '@seontechnologies/playwright-utils/recurse'
 import sharp from 'sharp'
 import { expect } from './fixtures/share-card-fixtures'

@@ -1278,6 +1278,8 @@
     "coverCount_other": "{{count}} coberturas colocadas.",
     "position": "Posición al {{horizontal}} % desde la izquierda y al {{vertical}} % desde arriba.",
     "moveMarker": "Mover el marcador",
+    "markCorner": "Marcar esquina",
+    "markerInstructions": "Mueve el marcador y elige «{{markCorner}}». Repite para la esquina opuesta.",
     "ArrowLeft": "Mover el marcador a la izquierda",
     "ArrowRight": "Mover el marcador a la derecha",
     "ArrowUp": "Mover el marcador hacia arriba",

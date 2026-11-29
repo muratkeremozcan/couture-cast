@@ -3,14 +3,14 @@ title: 'Face privacy when sharing a photo'
 type: feature
 ticket: ''
 created: '2026-11-29'
-status: in-review
+status: built
 baseline_revision: '0615a03b08afd08816372bc8eb640b49f8b3aa95'
 route: full
 route_source: auto
 risk: high
 review: quick
 review_source: pinned
-lenses_ran: []
+lenses_ran: [antigravity, codex-security, ux]
 review_loop_iteration: 0
 context:
   - '_bmad-output/implementation-artifacts/epic-7-context.md'
@@ -72,7 +72,7 @@ Change Community publishing, uploads, account access, or native UX in this slice
       preview and the existing source authorization. Localize new web controls.
 - [ ] TEA verifies pixel output, byte identity and failure paths in
       `playwright/tests/share-card-export.spec.ts` in the existing share-card lane.
-- [ ] Pin one candidate and review it with Antigravity and defensive static
+- [x] Pin one candidate and review it with Antigravity and defensive static
       Codex Security on the same revisions.
 
 - Given the owner opens the Community card at phone width, when they cover
@@ -94,7 +94,27 @@ matching PNG SHA. App-level handoff and phone UI evidence come from CI.
 
 ## Plan Change Log
 
+The pinned review expanded browser coverage to the packaged worker and
+required a standard Mark corner button in the marker controls. The same
+repair clears obsolete recovery on refresh and keeps Hide faces selected
+when Community access revalidation suspends the current dialog.
+
 ## Review Triage Log
+
+Antigravity, UX, and defensive static Codex Security reviewed
+`0615a03b08afd08816372bc8eb640b49f8b3aa95..dab0f1c4a356c43c3a511988b4cf035d674bc250`.
+
+| Finding                                         | Repair                                                                                                                                   |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Antigravity F1 and Codex Security SEC-EXPORT-01 | Retain Hide faces through same-session suspension. Clear approval and export authorization.                                              |
+| Antigravity F2                                  | Add a packaged-worker browser smoke with positive synthetic faces and unit coverage for worker, bounds, and PNG behavior.                |
+| Antigravity F3 and UX                           | Provide a discoverable marker disclosure and a standard Mark corner button. Keep touch and keyboard placement.                           |
+| Antigravity F4                                  | Clear abandoned busy state when rapid watermark reversal restores the valid composition.                                                 |
+| Antigravity F5                                  | Clear stale recovery on refresh. Preserve the fresh editor and review heading focus.                                                     |
+| Antigravity F6                                  | Use the packaged worker on native detector failure with the current abort signal.                                                        |
+| Antigravity F7 and UX                           | Return focus to placement after final Undo or a retry with a pending corner. Add Axe assertions.                                         |
+| Antigravity F8                                  | Add the direct Share payload guard, pointer capture handling, wrap spacing and locale tests. Extend stale and activation retry coverage. |
+| Codex Security SEC-EXPORT-02                    | Suppress original-image drag and native context actions inside the privacy editor.                                                       |
 
 ## Design Notes
 

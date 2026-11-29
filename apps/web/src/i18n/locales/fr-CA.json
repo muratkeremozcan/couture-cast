@@ -1278,6 +1278,8 @@
     "coverCount_other": "{{count}} masques placés.",
     "position": "Position à {{horizontal}} % de la gauche et à {{vertical}} % du haut.",
     "moveMarker": "Déplacer le repère",
+    "markCorner": "Marquer le coin",
+    "markerInstructions": "Déplace le repère et choisis « {{markCorner}} ». Répète pour le coin opposé.",
     "ArrowLeft": "Déplacer le repère à gauche",
     "ArrowRight": "Déplacer le repère à droite",
     "ArrowUp": "Déplacer le repère vers le haut",

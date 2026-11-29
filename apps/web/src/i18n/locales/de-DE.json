@@ -1278,6 +1278,8 @@
     "coverCount_other": "{{count}} Abdeckungen platziert.",
     "position": "Position {{horizontal}} % von links, {{vertical}} % von oben.",
     "moveMarker": "Markierung verschieben",
+    "markCorner": "Ecke markieren",
+    "markerInstructions": "Verschiebe die Markierung und wähle „{{markCorner}}“. Wiederhole das für die gegenüberliegende Ecke.",
     "ArrowLeft": "Markierung nach links verschieben",
     "ArrowRight": "Markierung nach rechts verschieben",
     "ArrowUp": "Markierung nach oben verschieben",

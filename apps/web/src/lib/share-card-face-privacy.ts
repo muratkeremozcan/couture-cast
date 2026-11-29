@@ -38,17 +38,27 @@ export interface ShareCardFaceDetector {
 
 export const browserShareCardFaceDetector: ShareCardFaceDetector = {
   async detect(image, signal) {
-    const BrowserDetector = (
-      window as Window & {
-        FaceDetector?: new () => {
-          detect(source: HTMLImageElement): Promise<readonly { boundingBox: FaceCover }[]>
+    signal.throwIfAborted()
+    try {
+      const BrowserDetector = (
+        window as Window & {
+          FaceDetector?: new () => {
+            detect(
+              source: HTMLImageElement
+            ): Promise<readonly { boundingBox: FaceCover }[]>
+          }
         }
+      ).FaceDetector
+      if (typeof BrowserDetector === 'function') {
+        const faces = await new BrowserDetector().detect(image)
+        signal.throwIfAborted()
+        return faces.map(({ boundingBox }) => boundingBox)
       }
-    ).FaceDetector
-    if (typeof BrowserDetector !== 'function')
-      return detectShareCardFacesInWorker(image, SHARE_CARD_PHOTO, signal)
-    const faces = await new BrowserDetector().detect(image)
-    return faces.map(({ boundingBox }) => boundingBox)
+    } catch {
+      // A browser may expose FaceDetector without a working platform backend.
+      signal.throwIfAborted()
+    }
+    return detectShareCardFacesInWorker(image, SHARE_CARD_PHOTO, signal)
   },
 }
 

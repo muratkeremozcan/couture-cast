@@ -244,7 +244,7 @@ function ShareCardOptions({
       {communityPhoto && (
         <p className="mt-3 text-sm">{t('shareCard.photoPrivacyHelp')}</p>
       )}
-      <div className="my-3 flex flex-wrap items-center justify-between gap-x-3">
+      <div className="my-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <label className="flex min-h-11 items-center gap-3">
           <input
             type="checkbox"
@@ -406,7 +406,10 @@ function ShareCardActions({
             onShare={onShare}
           />
         </div>
-        <div className="-ml-3 flex flex-wrap" data-testid="share-card-secondary-actions">
+        <div
+          className="-ml-3 flex flex-wrap gap-y-1"
+          data-testid="share-card-secondary-actions"
+        >
           {recoveryIsVisible(recoveryAction, changed) && (
             <button
               ref={recoveryRef}
@@ -505,6 +508,10 @@ export function ShareCardDialog({
     clearAuthorization()
     setReview(card ? { card, presentation } : null)
     setShareNote(null)
+    if (recoveryAction !== 'prepare') {
+      setError(null)
+      setRecoveryAction(null)
+    }
   }
   const setPrivacy = (enabled: boolean) => {
     changeReview(null)
@@ -556,12 +563,13 @@ export function ShareCardDialog({
     exportController.current?.abort()
   }, [member, presentation, valid])
   useLayoutEffect(() => {
-    if (recoveryAction !== 'prepare' || busy || error || saveUnavailable) return
+    const ready = privacySelected ? valid : !saveUnavailable
+    if (recoveryAction !== 'prepare' || busy || error || !ready) return
     // Keep recovery focus until the replacement image enables Save, then move
-    // focus before removing the control that currently owns it.
-    saveRef.current?.focus({ preventScroll: true })
+    // focus before removing the control. A fresh editor handles its own focus.
+    if (!privacySelected) saveRef.current?.focus({ preventScroll: true })
     setRecoveryAction(null)
-  }, [recoveryAction, busy, error, saveUnavailable])
+  }, [recoveryAction, busy, error, privacySelected, valid, saveUnavailable])
   useEffect(() => {
     setPreview(null)
     setLoaded(null)
@@ -579,7 +587,13 @@ export function ShareCardDialog({
     const generation = ++sequence.current
     const abort = new AbortController()
     controller.current = abort
-    if (valid) return () => abort.abort()
+    if (valid) {
+      // Returning to the current composition cancels a pending preparation.
+      setBusy(false)
+      setError(null)
+      setMessage(null)
+      return () => abort.abort()
+    }
     setBusy(true)
     setError(null)
     setMessage('preparing')
@@ -624,7 +638,7 @@ export function ShareCardDialog({
       setShareNote(null)
       setError(null)
       setRecoveryAction(null)
-      setHideFaces(false)
+      // Community access revalidation can suspend this session and reopen it.
       setReview(null)
     }
   }, [open])
@@ -716,6 +730,7 @@ export function ShareCardDialog({
    * outcome the browser reports, again without feedback.
    */
   const share = () => {
+    if (privacySelected && !covered) return
     if (!current || !canExport() || saving.current || busy) return
     const activatedAt = performance.now()
     const digest = current.card.sha256

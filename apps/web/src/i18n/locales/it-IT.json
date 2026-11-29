@@ -1278,6 +1278,8 @@
     "coverCount_other": "{{count}} coperture posizionate.",
     "position": "Posizione al {{horizontal}}% da sinistra e al {{vertical}}% dall’alto.",
     "moveMarker": "Sposta il cursore",
+    "markCorner": "Segna angolo",
+    "markerInstructions": "Sposta il cursore e scegli «{{markCorner}}». Ripeti per l’angolo opposto.",
     "ArrowLeft": "Sposta il cursore a sinistra",
     "ArrowRight": "Sposta il cursore a destra",
     "ArrowUp": "Sposta il cursore in alto",
