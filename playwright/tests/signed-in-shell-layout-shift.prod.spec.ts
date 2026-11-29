@@ -9,11 +9,12 @@
 // member's account (owner rule 2026-11-20).
 // Baseline before this story, main 11c26918: signed-out Home 0, Closet 0.1157, Community 0.0018,
 // Profile 0.51; member Home 0.82 at 390 x 844 (0.574 at 500 px on 2026-11-21).
-import type { Browser, BrowserContext } from '@playwright/test'
+import type { Browser, BrowserContext, TestInfo } from '@playwright/test'
 import { isProdEnvironment, projectMetadata } from '../support/helpers/api-test'
 import {
   describeShifts,
   installMeter,
+  settleMemberLooks,
   settleTransition,
   shiftScore,
   sightings,
@@ -68,17 +69,24 @@ async function readOnlyContext(
   return context
 }
 
-async function measureColdLoad(context: BrowserContext, tab: (typeof TABS)[number]) {
+async function measureColdLoad(
+  context: BrowserContext,
+  tab: (typeof TABS)[number],
+  memberTestInfo?: TestInfo
+) {
   const page = await context.newPage()
   await installMeter(page)
   const inflight = trackInflight(page, (url) => new URL(url).pathname.startsWith('/api/'))
   await page.goto(tab.path)
-  const snapshot = await settleTransition(page, {
-    screen: tab.screen,
-    fromMs: 0,
-    inflight,
-    quietMs: 2000,
-  })
+  const snapshot =
+    memberTestInfo && tab.screen === 'looks'
+      ? await settleMemberLooks(page, inflight, memberTestInfo)
+      : await settleTransition(page, {
+          screen: tab.screen,
+          fromMs: 0,
+          inflight: inflight.count,
+          quietMs: 2000,
+        })
   // A ready gate alone does not prove who loaded (a failed session opens it too, Codex P2-10).
   const session = await page.locator('html').getAttribute('data-session')
   await page.close()
@@ -134,7 +142,7 @@ test.describe('7.7-E2E-010 production shell layout shift at 390 x 844', () => {
       assertTrustedProdOrigins(webBaseUrl!, apiBaseUrl!)
       const context = await readOnlyContext(browser, webBaseUrl!, prodMember)
       try {
-        const { snapshot, session } = await measureColdLoad(context, tab)
+        const { snapshot, session } = await measureColdLoad(context, tab, testInfo)
         const score = shiftScore(snapshot.shifts, 0)
         await testInfo.attach(`member-${tab.screen}-score`, {
           body: JSON.stringify(
