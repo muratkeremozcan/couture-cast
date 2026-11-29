@@ -8,7 +8,7 @@
 // is pending, one read per member with that member's bearer, and nothing of one member kept for
 // the next. The /settings browser proof is playwright/tests/settings-sections-real-session.spec.ts.
 import { http, HttpResponse } from 'msw'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getI18n } from '../../i18n'
@@ -202,6 +202,46 @@ describe('PlannerRail follows the web session', () => {
     expect(freePreview()).toBeInTheDocument()
     expect(days()).toBeNull()
     expect(bearers).toHaveLength(2)
+  })
+
+  it('keeps the looks-per-day preference with the verified member across account changes', async () => {
+    const memberA = 'planner-count-member-a'
+    const memberB = 'planner-count-member-b'
+    useMswHandlers(http.get(PLANNER_PATH, () => HttpResponse.json(WEEK)))
+    session.stored = true
+    publish({ identity: memberA, bearer: 'token-a' })
+    const rail = renderSection()
+    const option = (count: number) => screen.getByRole('radio', { name: String(count) })
+    const expectSelected = async (count: number) => {
+      await waitFor(() => expect(option(count)).toBeChecked())
+    }
+
+    try {
+      await expectSelected(1)
+      fireEvent.click(option(3))
+      await expectSelected(3)
+
+      publish({ identity: memberB, bearer: 'token-b' })
+      await expectSelected(1)
+      fireEvent.click(option(2))
+      await expectSelected(2)
+
+      session.stored = false
+      publish({ identity: null, bearer: null })
+      expect(await screen.findByTestId('plan-free-preview')).toBeInTheDocument()
+      expect(screen.queryByRole('radiogroup', { name: 'Looks per day' })).toBeNull()
+
+      session.stored = true
+      publish({ identity: memberA, bearer: 'token-a' })
+      await expectSelected(3)
+      publish({ identity: memberB, bearer: 'token-b' })
+      await expectSelected(2)
+    } finally {
+      rail.unmount()
+      for (const member of [memberA, memberB]) {
+        window.localStorage.removeItem(`couturecast.planner-looks-per-day.v1.${member}`)
+      }
+    }
   })
 
   // Settings Codex review 1, finding 4: a denial of member-1's superseded token is not a sign-out.

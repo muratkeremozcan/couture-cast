@@ -191,7 +191,8 @@ describe('PlannerRail', () => {
     await waitFor(() => expect(screen.getByTestId('planner-days')).toBeInTheDocument())
     expect(screen.getByText('Today')).toBeInTheDocument()
     expect(screen.getByText('Tomorrow')).toBeInTheDocument()
-    expect(screen.getAllByTestId(/^planner-outfit-/)).toHaveLength(21)
+    expect(screen.getAllByTestId('planner-outfit-morning')).toHaveLength(7)
+    expect(screen.queryAllByTestId(/^planner-outfit-(midday|evening)$/)).toHaveLength(0)
     expect(screen.getByTestId(`planner-starter-${SEVEN_DATES[2]}`)).toBeInTheDocument()
     // The default `en-US` locale sees Fahrenheit (Decision 3's display
     // boundary): 22°C/15°C convert to 72°F/59°F.
@@ -322,7 +323,7 @@ describe('PlannerRail', () => {
     )
   })
 
-  it('reshuffles a day and announces the update', async () => {
+  it('reshuffles a day at three looks, keeps the count, and announces the update', async () => {
     signInFixtureMember()
     const target = SEVEN_DATES[0]!
     useMswHandlers(
@@ -332,7 +333,17 @@ describe('PlannerRail', () => {
       http.post(RESHUFFLE_PATH, () =>
         HttpResponse.json({
           data: {
-            day: buildReadyDay(target, { version: 2 }),
+            day: buildReadyDay(target, {
+              version: 2,
+              outfits: [
+                buildOutfit(target, 'morning'),
+                buildOutfit(target, 'midday'),
+                {
+                  ...buildOutfit(target, 'evening'),
+                  comfortNotes: 'Lighter evening layers.',
+                },
+              ],
+            }),
             unchanged: false,
           },
         })
@@ -341,11 +352,20 @@ describe('PlannerRail', () => {
     renderRail()
     await waitFor(() => expect(screen.getByTestId('planner-days')).toBeInTheDocument())
 
+    const three = screen.getByRole('radio', { name: '3' })
+    fireEvent.click(three)
+    expect(three).toBeChecked()
     const button = screen.getByTestId(`planner-reshuffle-${target}`)
     fireEvent.click(button)
     expect(button).toBeDisabled()
     await waitFor(() => expect(button).not.toBeDisabled())
     expect(screen.getByRole('status')).toHaveTextContent('Today: outfit updated.')
+    expect(three).toBeChecked()
+    const day = within(screen.getByTestId(`planner-day-${target}`))
+    expect(day.getAllByTestId(/^planner-outfit-/)).toHaveLength(3)
+    expect(day.getByTestId('planner-outfit-evening')).toHaveTextContent(
+      'Lighter evening layers.'
+    )
   })
 
   it('announces no alternative when reshuffle reports unchanged', async () => {

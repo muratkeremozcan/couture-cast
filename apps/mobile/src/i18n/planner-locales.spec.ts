@@ -100,9 +100,9 @@ function placeholders(value: string): string[] {
 const plannerReference = flatten(subtree(enUS as Catalog, 'planner'))
 
 describe('5.5 mobile planner locale parity', () => {
-  it('5.5-I18N-MOB-01 ships 36 planner keys in the reference catalog', () => {
-    // CC-7.9: `openControl` joined the tree for the Home planner button.
-    expect(plannerReference.size).toBe(36)
+  it('5.5-I18N-MOB-01 ships 37 planner keys in the reference catalog', () => {
+    expect(plannerReference.size).toBe(37)
+    expect(plannerReference.get('looksPerDay')).toBe('Looks per day')
   })
 
   it('5.5-I18N-MOB-02 uses an identical planner key tree in every locale', () => {

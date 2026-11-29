@@ -130,6 +130,7 @@ describe('5.5 planner locale parity (web)', () => {
         'garmentCategory.shoes',
         'garmentCategory.top',
         'loading',
+        'looksPerDay',
         'openControl',
         // Story CC-7.9 D9: the rail's landmark name, from the catalog.
         'railLabel',

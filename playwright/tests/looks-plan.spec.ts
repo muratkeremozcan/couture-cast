@@ -8,9 +8,10 @@
 // Test design: _bmad-output/test-artifacts/test-design-7-12-looks-tab-saved-looks-ideas-plans.md.
 // CC-7.17 copy acceptance: _bmad-output/project-knowledge/learning-path-step-by-step.md#step-74-teen-voice-and-copy
 import type { Page } from '@playwright/test'
+import { plannerResponseSchema } from '@couture/api-client/contracts/http'
 import { expect, test } from '../support/fixtures/merged-fixtures'
 import { SCHEMES, waitForShellSettled } from '../support/helpers/app-shell'
-import { FOLD_VIEWPORT, foldBand } from '../support/helpers/five-tab'
+import { expectInFold, FOLD_VIEWPORT, foldBand } from '../support/helpers/five-tab'
 import { expectReadable } from '../support/helpers/readable-text'
 import {
   openLooksFixture,
@@ -230,6 +231,118 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
     await expect(page.getByTestId('plan-upgrade')).toHaveCount(0)
     await expect(page.getByText(FREE_LINE, { exact: true })).toHaveCount(0)
     for (const id of OLD_LOCK_IDS) await expect(page.getByTestId(id), id).toHaveCount(0)
+  })
+
+  test('looks per day keeps the first look and daily action in the phone fold and restores the member preference', async ({
+    page,
+    interceptNetworkCall,
+  }) => {
+    const fixture = await openLooksFixture(page, interceptNetworkCall, {
+      looks: LOOKS,
+      capsules: CAPSULES,
+      storedSession: true,
+    })
+    const date = '2026-11-20'
+    const scenarios = ['morning', 'midday', 'evening'] as const
+    const labels = ['Morning', 'Midday', 'Evening']
+    const reply = plannerResponseSchema.parse({
+      data: {
+        locationId: 'shell-home',
+        timezone: 'America/Chicago',
+        anchorDate: date,
+        daysReady: 7,
+        days: Array.from({ length: 7 }, (_, index) => ({
+          status: 'ready',
+          planDate: `2026-11-${20 + index}`,
+          version: 1,
+          weather: {
+            confidence: 'hourly',
+            freshness: 'fresh',
+            condition: 'clear',
+            temperatureLow: 12,
+            temperatureHigh: 20,
+          },
+          isStarterWardrobe: false,
+          outfits: [...scenarios].reverse().map((scenario) => ({
+            id: `${index}-${scenario}`,
+            scenario,
+            garmentIds: ['shell-garment-1'],
+            reasoningBadges: [],
+            comfortNotes: `${scenario} fit ${index + 1}`,
+            capsuleId: null,
+            capsuleName: null,
+            autoFilledGarmentIds: [],
+            displayGarments: [
+              { id: 'shell-garment-1', category: 'top', imageAccess: null },
+            ],
+            shopThisLook: null,
+          })),
+        })),
+      },
+    })
+    void interceptNetworkCall({
+      url: '**/api/v1/commerce/premium/planner',
+      method: 'GET',
+      handler: (route) => route.fulfill({ json: reply }),
+    })
+    const plannerReads = countPlannerReads(page)
+    const savedLookWrites: string[] = []
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname
+      if (path.includes('/wardrobe/saved-looks') && request.method() !== 'GET') {
+        savedLookWrites.push(`${request.method()} ${path}`)
+      }
+    })
+
+    await page.goto('/looks?segment=plan')
+    await waitForShellSettled(page, fixture.router)
+    const group = page.getByRole('radiogroup', { name: 'Looks per day' })
+    const day = page.getByTestId(`planner-day-${date}`)
+    const outfits = day.locator('[data-testid^="planner-outfit-"]')
+    const option = (count: number) => group.getByRole('radio', { name: String(count) })
+    const expectCount = async (count: number) => {
+      await expect(option(count)).toBeChecked()
+      await expect(outfits).toHaveCount(count)
+      for (const [index, scenario] of scenarios.slice(0, count).entries()) {
+        const outfit = outfits.nth(index)
+        await expect(outfit).toHaveAttribute('data-testid', `planner-outfit-${scenario}`)
+        await expect(outfit.getByText(labels[index]!, { exact: true })).toBeVisible()
+        await expect(outfit).toContainText(`${scenario} fit 1`)
+      }
+    }
+
+    await expectCount(1)
+    await expectInFold(page, outfits.first(), 'first Plan outfit')
+    await expectInFold(
+      page,
+      day.getByTestId(`planner-reshuffle-${date}`),
+      'Plan daily action'
+    )
+    const initialReads = plannerReads()
+    expect(initialReads).toBeGreaterThan(0)
+    await option(1).focus()
+    await option(1).press('ArrowRight')
+    await expectCount(2)
+    await expect(option(2)).toBeFocused()
+    for (const count of [3, 1, 3, 2]) {
+      await option(count).click()
+      await expectCount(count)
+    }
+    expect(plannerReads()).toBe(initialReads)
+
+    await page.reload()
+    await expectCount(2)
+
+    await segment(page, 'saved').click()
+    await expect(page.locator('[data-testid^="saved-look-card-"]')).toHaveCount(2)
+    await expect(page.getByTestId('saved-look-card-look-a')).toContainText(
+      'Rainy commute'
+    )
+    await page.getByTestId('saved-look-card-look-c').click()
+    await expect(page).toHaveURL(/\/looks\/saved\/look-c(\?|$)/)
+    await expect(page.getByTestId('app-top-bar-title')).toHaveText('Gallery Sunday')
+    expect(fixture.savedIds()).toEqual(['look-c', 'look-a'])
+    expect(savedLookWrites).toEqual([])
   })
 
   test('[P0] [7.12-E2E-033] signed out: Plan shows the preview, Upgrade opens sign-in with no return path and no purchase call', async ({

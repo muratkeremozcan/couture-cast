@@ -418,6 +418,13 @@ describe('Screen budget and first content: native Looks', () => {
           expect(box.top).toBeGreaterThanOrEqual(band.top - 1)
           expect(box.bottom).toBeLessThanOrEqual(band.bottom + 1)
         }
+        if (segment === 'plan' && fixture === 'populated') {
+          const day = within(first).getByTestId('planner-day-2026-11-20')
+          const outfit = within(day).getByTestId('planner-outfit-morning')
+          const action = within(day).getByTestId('planner-reshuffle-2026-11-20')
+          expectFirstContentInFold(outfit, 'first Plan outfit')
+          expectFirstContentInFold(action, 'Plan daily action')
+        }
         if (segment === 'plan' && fixture !== 'populated') {
           // TEA P4: a member who never scrolls sees what Premium adds and its one Upgrade.
           const upgrade = within(first).getByTestId('plan-upgrade')

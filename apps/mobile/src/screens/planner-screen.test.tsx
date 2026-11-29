@@ -15,7 +15,7 @@
 // would leave exactly the interesting half unproven.
 /* eslint-disable @typescript-eslint/await-thenable */
 import { http, HttpResponse } from 'msw'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { render } from 'vitest-browser-react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
@@ -37,7 +37,10 @@ vi.mock('expo-localization', () => ({
 import i18n, { initI18n } from '../lib/i18n'
 import { server } from '../test-utils/msw/server'
 import { press } from '../test-utils/press'
-import { setMobileAccessTokenResolver } from '../lib/mobile-auth'
+import {
+  setMobileAccessTokenResolver,
+  setMobileApplicationUserId,
+} from '../lib/mobile-auth'
 import { router } from 'expo-router'
 import { PlannerBody, PlannerScreen } from '../features/premium/planner-screen'
 
@@ -279,7 +282,7 @@ describe('PlannerScreen (Story 5.5)', () => {
     expect(screen.getByTestId('planner-retry')).toBeTruthy()
   })
 
-  it('5.5-MOB-06 renders all seven ready dates with weather and scenarios', async () => {
+  it('5.5-MOB-06 renders all seven ready dates with weather and one look per day by default', async () => {
     servePlanner(readyWeek())
     await render(<PlannerScreen />)
 
@@ -287,10 +290,75 @@ describe('PlannerScreen (Story 5.5)', () => {
       await screen.findByTestId(`planner-day-${date}`)
     }
     const first = screen.getByTestId(`planner-day-${DATES[0]}`)
-    expect(first.textContent).toContain('Morning')
-    expect(first.textContent).toContain('Midday')
-    expect(first.textContent).toContain('Evening')
+    expect(within(first).getAllByTestId(/^planner-outfit-/)).toHaveLength(1)
+    expect(within(first).getByTestId('planner-outfit-morning')).toHaveTextContent(
+      'Morning'
+    )
     expect(first.textContent).toContain('Clear sky')
+  })
+
+  it('renders the selected scenarios and restores the count for each member after a return', async () => {
+    const memberA = 'native-planner-count-a'
+    const memberB = 'native-planner-count-b'
+    const date = DATES[0]
+    servePlanner(
+      readyWeek(
+        DATES.map((day) =>
+          readyDay(day, {
+            outfits: [outfit('evening'), outfit('midday'), outfit('morning')],
+          })
+        )
+      )
+    )
+    const requests = recordApiRequests()
+    setMobileApplicationUserId(memberA)
+    const option = (count: number) => screen.getByRole('radio', { name: String(count) })
+    const expectScenarios = async (labels: string[]) => {
+      await waitFor(() => {
+        expect(option(labels.length)).toBeChecked()
+        const day = within(screen.getByTestId(`planner-day-${date}`))
+        const outfits = day.getAllByTestId(/^planner-outfit-/)
+        expect(outfits).toHaveLength(labels.length)
+        for (const [index, label] of labels.entries()) {
+          expect(within(outfits[index]!).getByText(label, { exact: true })).toBeVisible()
+          expect(outfits[index]).toHaveTextContent(`${label.toLowerCase()} comfort notes`)
+        }
+      })
+    }
+
+    const morning = ['Morning']
+    const throughMidday = [...morning, 'Midday']
+    const allScenarios = [...throughMidday, 'Evening']
+
+    try {
+      const plan = await render(<PlannerBody />)
+      await expectScenarios(morning)
+      const initialRequests = [...requests]
+      expect(initialRequests).toContain('/api/v1/commerce/premium/planner')
+      for (const labels of [throughMidday, allScenarios, morning, allScenarios]) {
+        press(option(labels.length))
+        await expectScenarios(labels)
+      }
+      expect(requests).toEqual(initialRequests)
+      await plan.unmount()
+
+      const reopened = await render(<PlannerBody />)
+      await expectScenarios(allScenarios)
+      act(() => setMobileApplicationUserId(memberB))
+      await expectScenarios(morning)
+      press(option(2))
+      await expectScenarios(throughMidday)
+      act(() => setMobileApplicationUserId(memberA))
+      await expectScenarios(allScenarios)
+      act(() => setMobileApplicationUserId(memberB))
+      await expectScenarios(throughMidday)
+      await reopened.unmount()
+    } finally {
+      setMobileApplicationUserId(null)
+      for (const member of [memberA, memberB]) {
+        window.localStorage.removeItem(`couturecast.planner-looks-per-day.v1.${member}`)
+      }
+    }
   })
 
   it('5.5-MOB-07 surfaces degraded weather confidence without a temperature claim', async () => {
