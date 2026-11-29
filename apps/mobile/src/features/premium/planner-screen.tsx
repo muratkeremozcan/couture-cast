@@ -25,7 +25,15 @@
 // one Upgrade) in place of the old lock panel.
 // Learning path Step 69: Looks tab for saved looks, ideas and plans.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-69-looks-tab-for-saved-looks-ideas-and-plans
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentRef,
+  type KeyboardEvent,
+} from 'react'
 import {
   ActivityIndicator,
   Image,
@@ -106,12 +114,39 @@ function LooksPerDayControl({
   const { t } = useTranslation()
   const tone = useTone()
   const [expanded, setExpanded] = useState(false)
+  const triggerRef = useRef<ComponentRef<typeof Pressable>>(null)
+  const optionRefs = useRef<
+    Partial<Record<PlannerLooksPerDay, ComponentRef<typeof Pressable> | null>>
+  >({})
   const label = t('commerce.premium.planner.looksPerDay')
   if (!hasReadyDays) return null
+
+  function handleRadioKey(event: KeyboardEvent, option: PlannerLooksPerDay) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      setExpanded(false)
+      triggerRef.current?.focus()
+      return
+    }
+    if (event.key === ' ') {
+      event.preventDefault()
+      onChange(option)
+      return
+    }
+    const previous = event.key === 'ArrowLeft' || event.key === 'ArrowUp'
+    const next = event.key === 'ArrowRight' || event.key === 'ArrowDown'
+    if (!previous && !next) return
+    event.preventDefault()
+    const options = PLANNER_LOOKS_PER_DAY_OPTIONS
+    const target = options.at(options.indexOf(option) + (previous ? -1 : 1)) ?? options[0]
+    onChange(target)
+    optionRefs.current[target]?.focus()
+  }
 
   return (
     <View style={styles.looksCountControl}>
       <Pressable
+        ref={triggerRef}
         accessibilityRole="button"
         accessibilityLabel={`${label}, ${count}`}
         accessibilityState={{ expanded }}
@@ -137,6 +172,15 @@ function LooksPerDayControl({
           {PLANNER_LOOKS_PER_DAY_OPTIONS.map((option) => (
             <Pressable
               key={option}
+              ref={(node) => {
+                optionRefs.current[option] = node
+              }}
+              {...(Platform.OS === 'web'
+                ? {
+                    tabIndex: count === option ? (0 as const) : (-1 as const),
+                    onKeyDown: (event: KeyboardEvent) => handleRadioKey(event, option),
+                  }
+                : {})}
               accessibilityRole="radio"
               accessibilityLabel={String(option)}
               aria-checked={count === option}
@@ -404,12 +448,14 @@ function ReadyDayCard({
   day,
   looksPerDay,
   isBusy,
+  isReshuffling,
   notice,
   onReshuffle,
 }: {
   day: PlannerReadyDay
   looksPerDay: PlannerLooksPerDay
   isBusy: boolean
+  isReshuffling: boolean
   notice: DayNotice | undefined
   onReshuffle: () => void
 }) {
@@ -440,9 +486,13 @@ function ReadyDayCard({
 
       <Pressable
         accessibilityRole="button"
-        aria-disabled={isBusy}
-        disabled={isBusy}
-        style={[styles.secondaryButton, { borderColor: palette.cardBorder }]}
+        aria-disabled={isReshuffling}
+        disabled={isReshuffling}
+        style={[
+          styles.secondaryButton,
+          { borderColor: palette.cardBorder },
+          isReshuffling && !isBusy && styles.inactiveReshuffle,
+        ]}
         testID={`planner-reshuffle-${day.planDate}`}
         onPress={onReshuffle}
       >
@@ -754,6 +804,7 @@ function MemberPlannerBody({
                   day={day}
                   looksPerDay={preference.count}
                   isBusy={busyDate === day.planDate}
+                  isReshuffling={busyDate !== null}
                   notice={dayNotices[day.planDate]}
                   onReshuffle={() => {
                     void handleReshuffle(day)
@@ -842,5 +893,6 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   secondaryButtonText: { fontSize: 14 },
+  inactiveReshuffle: { opacity: 0.7 },
   errorText: { fontSize: 14 },
 })

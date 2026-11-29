@@ -284,6 +284,7 @@ function ReadyDayCard({
   index,
   locale,
   isBusy,
+  isReshuffling,
   notice,
   onReshuffle,
   t,
@@ -293,6 +294,7 @@ function ReadyDayCard({
   index: number
   locale: string
   isBusy: boolean
+  isReshuffling: boolean
   notice: DayNotice | undefined
   onReshuffle: () => void
   t: (key: string, options?: Record<string, unknown>) => string
@@ -330,7 +332,7 @@ function ReadyDayCard({
         className="min-h-11 w-full rounded-md border border-theme-card-border text-sm font-semibold text-theme-card-text disabled:opacity-70"
         data-testid={`planner-reshuffle-${day.planDate}`}
         aria-busy={isBusy}
-        disabled={isBusy}
+        disabled={isReshuffling}
         onClick={onReshuffle}
       >
         {isBusy
@@ -1023,6 +1025,7 @@ function PlannerWeek({
                   index={index}
                   locale={locale}
                   isBusy={busyPlanDate === day.planDate}
+                  isReshuffling={busyPlanDate !== null}
                   notice={dayNotices[day.planDate]}
                   onReshuffle={() => void handleReshuffle(day, index)}
                   t={t}

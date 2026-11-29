@@ -84,6 +84,9 @@ reports when only hidden looks changed. Feedback uses the count selected when th
 The web region starts empty and announces deliberate week loads and reshuffle completions.
 Silent refreshes leave the message alone. iOS announces the current hidden-only completion
 through the existing native announcement helper.
+Expo web gives the checked radio the tab stop. Arrow keys move focus and selection, Space
+selects, and Escape closes the choices and returns focus to the disclosure. While a reshuffle
+is pending, all Reshuffle buttons are disabled and only the active date shows its busy state.
 
 ## Plan change log
 
@@ -102,6 +105,12 @@ Codex Security covered the pinned diff and found no security issues.
 | The native count and chevron could wrap with a long localized label.               | Low                           | Let the label shrink, give the value its own slot, and pad the trigger vertically.                                                 |
 | Revealing a card can load its existing signed thumbnail.                           | Outside Planner request scope | The change uses the existing image path when the card is shown. Preference changes send zero Planner requests or generation calls. |
 | Native Looks retains its state on tab focus.                                       | Visit-local behavior          | A mounted Plan keeps its current choice. A new mount reads storage, including after an account reset.                              |
+
+CodeRabbit reviewed the published `ca7eb902d219dca1723321ba3e38d1efc3ed60da` once. Its two
+interaction findings resulted in Expo web radio keyboard handling and disabled Reshuffle
+controls during a pending action. The normal-size 390 x 664 check measures the first fold
+before interaction. The 320 px, 200% case checks whether keyboard focus brings the action
+fully into view at enlarged text.
 
 ## Design notes
 
