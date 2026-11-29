@@ -53,6 +53,34 @@ test('TalkBack readiness is awaited at the start of both tests, before any fixtu
   assert.match(composer, /waitFor\("Active window available"\)/)
 })
 
+test('TalkBack opens Today Details only when collapsed and waits for an eligible outfit action', () => {
+  const today = JSON.parse(
+    fs.readFileSync(
+      new URL('../../apps/mobile/assets/locales/en-US.json', import.meta.url),
+      'utf8'
+    )
+  ).tabs.today
+  assert.ok(composer.includes(`assertHeader("${today}", "Outfit")`))
+  const reveal = composer.slice(
+    composer.indexOf('private fun revealOutfitAction()'),
+    composer.indexOf('private fun assertHeader(')
+  )
+  assert.match(
+    reveal,
+    /if \(find\("outfit-recommendation-details"\) == null\) click\("today-outfit-details"\)/
+  )
+  assert.match(
+    reveal,
+    /waitFor\("Outfit action"\) \{ find\("outfit-share-card-open"\) != null \}/
+  )
+  for (const body of composer.split('@Test').slice(1)) {
+    const tab = body.indexOf('click("tab-home")')
+    const disclosure = body.indexOf('revealOutfitAction()')
+    const opener = body.indexOf('click("outfit-share-card-open")')
+    assert.ok(tab >= 0 && tab < disclosure && disclosure < opener)
+  }
+})
+
 test('focus returns and jumps use the 5 s focus bound, network-backed states keep the default wait', () => {
   for (const name of [
     'TalkBack focus on Save after saving',

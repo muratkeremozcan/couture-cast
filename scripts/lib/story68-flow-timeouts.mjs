@@ -170,7 +170,14 @@ export const SET_LOCALE_TAP_ATTEMPT_MS =
   3 * CONDITION_CHECK_MS + SET_LOCALE_SETTLE_WAIT_MS + 2_000
 export const SET_LOCALE_TAP_WORST_CASE_MS =
   SET_LOCALE_TAP_ATTEMPTS * SET_LOCALE_TAP_ATTEMPT_MS
-export const SET_LOCALE_OTHER_STEPS_MS = 4 * 17_000 + 4 * 15_000 + 4_000
+// The closing Back press has its own guard and 5 s destination wait on each attempt.
+export const SET_LOCALE_BACK_ATTEMPTS = 3
+export const SET_LOCALE_BACK_WAIT_MS = 5_000
+export const SET_LOCALE_OTHER_STEPS_MS =
+  4 * 17_000 +
+  3 * 15_000 +
+  2_000 +
+  SET_LOCALE_BACK_ATTEMPTS * (CONDITION_CHECK_MS + 2_000 + SET_LOCALE_BACK_WAIT_MS)
 
 /**
  * tap-share.yaml, which every Story 6.9 fixture outcome flow runs for its one Share tap: the
