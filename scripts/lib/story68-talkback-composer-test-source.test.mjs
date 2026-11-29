@@ -53,7 +53,7 @@ test('TalkBack readiness is awaited at the start of both tests, before any fixtu
   assert.match(composer, /waitFor\("Active window available"\)/)
 })
 
-test('TalkBack follows the Today disclosure before waiting for the outfit action', () => {
+test('TalkBack opens Today Details only when collapsed and waits for an eligible outfit action', () => {
   const today = JSON.parse(
     fs.readFileSync(
       new URL('../../apps/mobile/assets/locales/en-US.json', import.meta.url),
@@ -67,7 +67,7 @@ test('TalkBack follows the Today disclosure before waiting for the outfit action
   )
   assert.match(
     reveal,
-    /if \(find\("outfit-share-card-open"\) == null\) click\("today-outfit-details"\)/
+    /if \(find\("outfit-recommendation-details"\) == null\) click\("today-outfit-details"\)/
   )
   assert.match(
     reveal,

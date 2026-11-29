@@ -132,9 +132,9 @@ class ShareCardComposerTalkBackTest {
     }
   }
 
-  /** Today starts with its sharing controls collapsed, outside the accessibility tree. */
+  /** Expanded Details stays in the tree while the recommendation action is unavailable. */
   private fun revealOutfitAction() {
-    if (find("outfit-share-card-open") == null) click("today-outfit-details")
+    if (find("outfit-recommendation-details") == null) click("today-outfit-details")
     waitFor("Outfit action") { find("outfit-share-card-open") != null }
   }
 
