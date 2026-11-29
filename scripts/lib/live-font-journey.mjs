@@ -41,6 +41,10 @@ export const SCREENS = {
     // Shop this look renders only from a network-served ritual, never from the 15-minute cache
     // (Decision 6), so whether a launch shows it depends on the cache's age, not on text size.
     volatile: ['shop-this-look-'],
+    // The iOS hierarchy omits horizontally scrolled-out mood buttons at accessibility size
+    // (run 46142117136), even though the text probe still sees them offscreen. The vertical
+    // text census must compare the screen outside this row; probe clipping checks still apply.
+    iosVolatile: ['style-mood-'],
     controls: TABS,
     probes: [
       { id: 'current-temperature', sizeSp: 48 },
@@ -82,6 +86,11 @@ export const SCREENS = {
     probes: [{ id: 'share-card-title', sizeSp: 26 }],
     composer: true,
   },
+}
+
+export function screenVolatileRegions(screen, platform) {
+  const { volatile = [], iosVolatile = [] } = SCREENS[screen] ?? {}
+  return platform === 'ios' ? [...volatile, ...iosVolatile] : volatile
 }
 
 export const SCALES = {
