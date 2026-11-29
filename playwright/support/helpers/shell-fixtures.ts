@@ -1,6 +1,7 @@
 import type { Page, Request, Route } from '@playwright/test'
 import { unloggedWearFixture } from '@couture/api-client/testing/wear-log-fixtures'
 import { GUARDIAN_CONSENT_REFUSAL } from './expected-error-guard'
+import { shellApiRead } from './shell-api-routes'
 import {
   closetInsightsResponseSchema,
   communityCommentsResponseSchema,
@@ -110,58 +111,13 @@ const iso = '2026-11-20T12:00:00.000Z'
 const pixel =
   'data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%201%201%22%3E%3Cpath%20d=%22M0%200h1v1H0z%22%20fill=%22blue%22/%3E%3C/svg%3E'
 
-/** The read each request is, by path and the query that tells same-path reads apart. */
+/** The read each request is, including the fixture's separate Home teaser. */
 export function readKey(url: string, method: string) {
   const { pathname, searchParams } = new URL(url)
-  const path = pathname.replace(/^.*\/api\/v1\//, '')
-  if (method === 'POST') {
-    const commands: Record<string, string> = {
-      'community/targets/resolve': 'community-resolve',
-      'personalization/look-ideas': 'look-ideas',
-      'wardrobe/wear-log/status': 'wear-log-status',
-    }
-    // Story CC-7.11 D12: opening a post detail layer records the open.
-    return (
-      commands[path] ??
-      (/^community\/posts\/[^/]+\/opened$/.test(path) ? 'community-opened' : null)
-    )
-  }
-  if (method === 'GET' && /^community\/posts\/[^/]+\/comments$/.test(path))
-    return 'community-comments'
-  if (method === 'GET' && /^community\/posts\/[^/]+\/comment-submissions$/.test(path))
-    return 'community-comment-submissions'
-  if (method !== 'GET') return null
-  // Story CC-7.12 D2, D5: the Looks Saved grid reads the owner's capsules, and a Saved tile opens
-  // the one saved look.
-  if (/^wardrobe\/[^/]+\/capsules$/.test(path)) return 'capsules'
-  if (/^wardrobe\/saved-looks\/[^/]+$/.test(path)) return 'saved-look'
-  if (path === 'community/spotlight')
-    return searchParams.get('surface') === 'home_teaser'
-      ? 'home-teaser'
-      : 'community-spotlight'
-  const known: Record<string, string> = {
-    ritual: 'ritual',
-    locations: 'locations',
-    'wardrobe/saved-looks': 'saved-looks',
-    'events/poll': 'events-poll',
-    'community/feed': 'community-feed',
-    'community/events': 'community-events',
-    'community/notification-preferences': 'notification-preferences',
-    'privacy/photo-ai-consent': 'photo-ai-consent',
-    'user/profile': 'profile',
-    'wardrobe/onboarding': 'onboarding',
-    'wardrobe/garments': 'garments',
-    'wardrobe/closet-insights': 'closet-insights',
-    'commerce/preferences': 'commerce-preferences',
-    'commerce/subscription': 'subscription',
-    'commerce/premium/access': 'premium-access',
-    'commerce/premium/theme': 'premium-theme',
-    // Story CC-7.11 D6, D9: the Silhouette and Plan routes a sub-screen spec opens.
-    'wardrobe/silhouette': 'silhouette',
-    'commerce/premium/planner': 'planner',
-    'commerce/premium/trips': 'trips',
-  }
-  return known[path] ?? null
+  const route = shellApiRead(pathname, method)
+  return route === 'community-spotlight' && searchParams.get('surface') === 'home_teaser'
+    ? 'home-teaser'
+    : route
 }
 
 /**

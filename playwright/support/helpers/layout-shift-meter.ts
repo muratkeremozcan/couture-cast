@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Page, Request, TestInfo } from '@playwright/test'
+import { looksCanaryApiRoute } from './shell-api-routes'
 import { recurse } from '@seontechnologies/playwright-utils/recurse'
 
 /**
@@ -404,9 +405,15 @@ export function trackInflight(page: Page, matches: (url: string) => boolean) {
   page.on('requestfailed', done)
   return {
     count: () => open.size,
-    agesMs: () => {
+    diagnostics: () => {
       const now = performance.now()
-      return Array.from(open.values(), (started) => Math.round(now - started))
+      return Array.from(open, ([request, started]) => ({
+        ageMs: Math.round(now - started),
+        routeClass: looksCanaryApiRoute(
+          new URL(request.url()).pathname,
+          request.method()
+        ),
+      }))
     },
   }
 }
@@ -467,7 +474,7 @@ export async function settleMemberLooks(
       },
     })
   } catch (error) {
-    const outstandingApiAgesMs = inflight.agesMs()
+    const outstandingApi = inflight.diagnostics()
     const looks = await Promise.race([
       readSettleDiagnostics(page, 'looks').catch(() => null),
       delay(1000, null, { ref: false }),
@@ -477,8 +484,9 @@ export async function settleMemberLooks(
         body: JSON.stringify({
           looks,
           lastMeterSampleMs,
-          outstandingApiCount: outstandingApiAgesMs.length,
-          outstandingApiAgesMs,
+          outstandingApiCount: outstandingApi.length,
+          outstandingApiAgesMs: outstandingApi.map(({ ageMs }) => ageMs),
+          outstandingApiRouteClasses: outstandingApi.map(({ routeClass }) => routeClass),
         }),
         contentType: 'application/json',
       })

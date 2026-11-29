@@ -339,6 +339,7 @@ test.describe('7.7 signed-in shell layout shift at 390 x 844 @local-lane', () =>
         lastMeterSampleMs: number
         outstandingApiCount: number
         outstandingApiAgesMs: number[]
+        outstandingApiRouteClasses: string[]
       }
       expect(diagnostic).toMatchObject({
         looks: {
@@ -356,6 +357,10 @@ test.describe('7.7 signed-in shell layout shift at 390 x 844 @local-lane', () =>
       }
       expect(diagnostic.outstandingApiCount).toBeGreaterThan(0)
       expect(diagnostic.outstandingApiAgesMs).toHaveLength(diagnostic.outstandingApiCount)
+      expect(diagnostic.outstandingApiRouteClasses).toHaveLength(
+        diagnostic.outstandingApiCount
+      )
+      expect(diagnostic.outstandingApiRouteClasses).toContain('capsules')
       for (const age of diagnostic.outstandingApiAgesMs)
         expect(age).toBeGreaterThanOrEqual(0)
     } finally {
