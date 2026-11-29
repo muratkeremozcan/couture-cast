@@ -594,49 +594,57 @@ export function ShareCardFacePrivacy({
           </p>
         </>
       )}
-      {/* Only the photo locks touch panning. The side gutters and controls still scroll. */}
       <div
-        className="relative mx-auto w-[calc(100%_-_1rem)] max-w-[20rem] touch-pan-y select-none [-webkit-touch-callout:none]"
+        className="relative mx-auto w-full max-w-[21.5rem] select-none px-3 [-webkit-touch-callout:none]"
         onContextMenu={(event) => event.preventDefault()}
       >
-        {/* Use the immutable edited PNG itself as the preview once local rendering succeeds. */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          key={preview?.url ?? 'base'}
-          src={preview?.url ?? baseSrc}
-          width={1080}
-          height={1350}
-          alt={card.accessibilityLabel}
-          data-testid="share-card-preview"
-          data-loaded={String(options.imageLoaded)}
-          data-sha256={preview?.card.sha256 ?? card.sha256}
-          draggable={false}
-          className="pointer-events-none block h-auto w-full"
-          onLoad={() => {
-            if (preview && !preview.loaded) {
-              setPreview((current) =>
-                current === preview ? { ...preview, loaded: true } : current
-              )
-              setRetrying(false)
-            }
-          }}
-          onError={() => {
-            if (!preview) return
-            onReviewChange(null)
-            setPreview(null)
-            setFailed(true)
-            setRetrying(false)
-          }}
+        {/* Gestures have a scroll strip on either side of the image. Only the photo owns cover gestures. */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-y-0 left-0 w-3"
+          data-testid="share-card-photo-gutter"
         />
-        {!isReviewed && (
-          <CoverPlacementArea
-            placement={placement}
-            buttonRef={placementButton}
-            description={`${instructionsId} ${keyboardInstructionsId}`}
-            covers={options.visibleCovers}
-            disabled={options.editingDisabled}
+        <div aria-hidden="true" className="absolute inset-y-0 right-0 w-3" />
+        <div className="relative">
+          {/* Use the immutable edited PNG itself as the preview once local rendering succeeds. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            key={preview?.url ?? 'base'}
+            src={preview?.url ?? baseSrc}
+            width={1080}
+            height={1350}
+            alt={card.accessibilityLabel}
+            data-testid="share-card-preview"
+            data-loaded={String(options.imageLoaded)}
+            data-sha256={preview?.card.sha256 ?? card.sha256}
+            draggable={false}
+            className="pointer-events-none block h-auto w-full"
+            onLoad={() => {
+              if (preview && !preview.loaded) {
+                setPreview((current) =>
+                  current === preview ? { ...preview, loaded: true } : current
+                )
+                setRetrying(false)
+              }
+            }}
+            onError={() => {
+              if (!preview) return
+              onReviewChange(null)
+              setPreview(null)
+              setFailed(true)
+              setRetrying(false)
+            }}
           />
-        )}
+          {!isReviewed && (
+            <CoverPlacementArea
+              placement={placement}
+              buttonRef={placementButton}
+              description={`${instructionsId} ${keyboardInstructionsId}`}
+              covers={options.visibleCovers}
+              disabled={options.editingDisabled}
+            />
+          )}
+        </div>
       </div>
       {isReviewed ? (
         <button

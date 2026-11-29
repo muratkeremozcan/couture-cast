@@ -273,7 +273,7 @@ function ShareCardOptions({
         <p className="mt-3 text-sm">{t('shareCard.photoPrivacyHelp')}</p>
       )}
       <div className="my-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <label className="flex min-h-11 items-center gap-3">
+        <label className="flex min-h-11 min-w-0 max-w-full items-center gap-3">
           <input
             type="checkbox"
             className="!h-5 !min-h-0 !w-5 !min-w-0 shrink-0 accent-ink"
@@ -281,7 +281,9 @@ function ShareCardOptions({
             disabled={locked}
             onChange={(event) => onWatermark(event.target.checked)}
           />
-          {t('shareCard.watermark')}
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            {t('shareCard.watermark')}
+          </span>
         </label>
         {communityPhoto && (
           <button

@@ -174,25 +174,87 @@ export async function dragDownAtTop(page: Page, area: Locator, surface: Locator)
 
 export async function scrollByPhotoGutter(
   page: Page,
-  area: Locator,
-  preview: Locator,
+  gutter: Locator,
   surface: Locator,
   cancel: Locator
 ) {
-  await area.scrollIntoViewIfNeeded()
-  const box = (await area.boundingBox())!
-  const image = (await preview.boundingBox())!
-  const panel = (await surface.boundingBox())!
-  const x = (image.x + box.x) / 2
-  const photoY = box.y + box.height / 2
+  await gutter.scrollIntoViewIfNeeded()
+  const geometry = await gutter.evaluate((node) => {
+    const panel = node.closest<HTMLElement>('[data-testid="layer-body"]')!
+    const panelBox = panel.getBoundingClientRect()
+    const gutterBox = node.getBoundingClientRect()
+    const left = Math.max(0, panelBox.left, gutterBox.left)
+    const right = Math.min(innerWidth, panelBox.right, gutterBox.right)
+    const panelTop = Math.max(0, panelBox.top)
+    const panelBottom = Math.min(innerHeight, panelBox.bottom)
+    const top = Math.max(panelTop, gutterBox.top)
+    const bottom = Math.min(panelBottom, gutterBox.bottom)
+    const x = Math.round((left + right) / 2)
+    const y = Math.round((top + bottom * 2) / 3)
+    const hit = document.elementFromPoint(x, y)
+    return {
+      x,
+      y,
+      panelBottom,
+      length: Math.min(88, y - panelTop - 8),
+      insideVisibleGutter: left < x && x < right && top < y && y < bottom,
+      insidePanel: hit !== null && panel.contains(hit),
+      hitsGutter: hit !== null && node.contains(hit),
+      hitsPlacement: Boolean(hit?.closest('[data-testid="share-card-cover-area"]')),
+      target: hit?.getAttribute('data-testid') ?? hit?.tagName,
+      touchAction: hit && getComputedStyle(hit).touchAction,
+      panelTouchAction: getComputedStyle(panel).touchAction,
+      before: panel.scrollTop,
+      remaining: panel.scrollHeight - panel.clientHeight - panel.scrollTop,
+    }
+  })
+  const diagnostic = JSON.stringify(geometry)
+  expect(geometry, diagnostic).toMatchObject({
+    insideVisibleGutter: true,
+    insidePanel: true,
+    hitsGutter: true,
+    hitsPlacement: false,
+  })
+  expect(geometry.length, diagnostic).toBeGreaterThanOrEqual(48)
+  expect(geometry.remaining, diagnostic).toBeGreaterThan(0)
+  await gutter.evaluate((node) => {
+    const panel = node.closest<HTMLElement>('[data-testid="layer-body"]')!
+    panel.addEventListener(
+      'pointerdown',
+      (event) => {
+        const target = event.target
+        if (
+          !event.isTrusted ||
+          event.pointerType !== 'touch' ||
+          !(target instanceof Element)
+        )
+          return
+        const owner = target.closest(
+          '[data-testid="share-card-cover-area"], [data-testid="share-card-photo-gutter"]'
+        )
+        node.setAttribute(
+          'data-test-touch-owner',
+          owner?.getAttribute('data-testid') ?? target.tagName
+        )
+      },
+      { once: true, capture: true, passive: true }
+    )
+  })
   const scrollTop = () => surface.evaluate((node) => node.scrollTop)
   const client = await page.context().newCDPSession(page)
   const swipe = (startY: number, length: number) =>
-    dragTouch(client, { x, y: startY }, { x: 0, y: -length })
+    dragTouch(client, { x: geometry.x, y: startY }, { x: 0, y: -length })
   try {
-    const before = await scrollTop()
-    await swipe(photoY, 88)
-    await recurse(scrollTop, (current) => current > before)
+    await swipe(geometry.y, geometry.length)
+    await expect(gutter, diagnostic).toHaveAttribute(
+      'data-test-touch-owner',
+      'share-card-photo-gutter',
+      { timeout: 2_000 }
+    )
+    await recurse(scrollTop, (current) => current > geometry.before, {
+      timeout: 4_000,
+      error: `Touch from the visible photo gutter did not advance the panel: ${diagnostic}`,
+    })
     const cancelFits = () =>
       cancel.evaluate((node) => {
         const box = node.getBoundingClientRect()
@@ -200,7 +262,7 @@ export async function scrollByPhotoGutter(
         return box.top >= panel.top && box.bottom <= panel.bottom
       })
     for (let attempt = 0; attempt < 5 && !(await cancelFits()); attempt++) {
-      await swipe(panel.y + panel.height - 40, 148)
+      await swipe(geometry.panelBottom - 40, 148)
     }
     await expect(cancel).toBeInViewport({ ratio: 1 })
   } finally {

@@ -1130,7 +1130,12 @@ test('P-FACE-PRIVACY-FALLBACK: a missed face, missing detector and encoding fail
       const largeText = await page.addStyleTag({
         content: 'html { font-size: 150% !important; }',
       })
-      await scrollByPhotoGutter(page, card.area, card.preview, surface, cancel)
+      await scrollByPhotoGutter(
+        page,
+        card.dialog.getByTestId('share-card-photo-gutter'),
+        surface,
+        cancel
+      )
       await expect(card.dialog).toBeVisible()
       await expect(card.undo).toBeDisabled()
       await largeText.evaluate((style) => (style as HTMLStyleElement).remove())
@@ -1139,10 +1144,55 @@ test('P-FACE-PRIVACY-FALLBACK: a missed face, missing detector and encoding fail
     const zoomedText = await page.addStyleTag({
       content: 'html { font-size: 200% !important; }',
     })
-    await expect(surface).toHaveJSProperty(
-      'scrollWidth',
-      await surface.evaluate((node) => node.clientWidth)
-    )
+    const geometry = await surface.evaluate((panel) => {
+      const left = panel.getBoundingClientRect().left + panel.clientLeft
+      const right = left + panel.clientWidth
+      const overflow = Array.from(
+        panel.querySelectorAll('button, label, p, img, [role="group"]')
+      ).flatMap((node) => {
+        const box = node.getBoundingClientRect()
+        if (!box.width || (box.left >= left - 0.5 && box.right <= right + 0.5)) return []
+        return [
+          {
+            element:
+              node.getAttribute('data-testid') ??
+              node.getAttribute('aria-label') ??
+              node.textContent?.trim().slice(0, 60) ??
+              node.tagName,
+            left: Math.round(box.left - left),
+            right: Math.round(box.right - left),
+          },
+        ]
+      })
+      return { clientWidth: panel.clientWidth, scrollWidth: panel.scrollWidth, overflow }
+    })
+    expect(geometry.scrollWidth, JSON.stringify(geometry)).toBe(geometry.clientWidth)
+    const watermark = card.dialog.getByRole('checkbox', {
+      name: 'Show watermark',
+      exact: true,
+    })
+    await watermark.scrollIntoViewIfNeeded()
+    await expect(watermark).toBeInViewport({ ratio: 1 })
+    const watermarkFit = await watermark.evaluate((checkbox) => {
+      const label = checkbox.closest('label')!
+      const panel = label.closest<HTMLElement>('[data-testid="layer-body"]')!
+      const left = panel.getBoundingClientRect().left + panel.clientLeft
+      const right = left + panel.clientWidth
+      const box = label.getBoundingClientRect()
+      const labelContents = document.createRange()
+      labelContents.selectNodeContents(label)
+      return {
+        label: box.left >= left - 0.5 && box.right <= right + 0.5,
+        contents: Array.from(labelContents.getClientRects()).every(
+          (part) =>
+            !part.width || (part.left >= box.left - 0.5 && part.right <= box.right + 0.5)
+        ),
+      }
+    })
+    expect(watermarkFit).toEqual({ label: true, contents: true })
+    await expect(disclosure).toHaveAttribute('aria-expanded', 'true')
+    await markCorner.scrollIntoViewIfNeeded()
+    await expect(markCorner).toBeInViewport({ ratio: 1 })
     await cancel.scrollIntoViewIfNeeded()
     await expect(cancel).toBeInViewport({ ratio: 1 })
     await zoomedText.evaluate((style) => (style as HTMLStyleElement).remove())

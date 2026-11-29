@@ -155,8 +155,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.changed == 'true' && needs.plan.outputs.total != ''
     runs-on: ubuntu-latest
-    # The plan caps a shard at 200 test runs, about 4.5 min at one worker, on top of about
-    # 8 min of setup: about 13 min, which leaves 7 min for slow Supabase start attempts.
+    # The plan targets 128 test runs per shard. At the rate measured in PR #323, about
+    # 10 minutes of tests and 8 minutes of setup leave time for cleanup.
     timeout-minutes: 20
     strategy:
       # Every shard reports; one red shard must not hide another.
