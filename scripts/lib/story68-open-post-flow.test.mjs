@@ -9,7 +9,7 @@ const flow = fs.readFileSync(
   fileURLToPath(new URL('../../maestro/story68/open-post.yaml', import.meta.url)),
   'utf8'
 )
-const AUTHOR = 'community-card-author-${MAESTRO_POST_ID}'
+const TITLE = 'community-card-title-${MAESTRO_POST_ID}'
 const repeats = [...flow.matchAll(/- repeat:[\s\S]*?times:\s*(\d+)/g)].map((m) => ({
   at: m.index,
   times: Number(m[1]),
@@ -18,7 +18,7 @@ const repeats = [...flow.matchAll(/- repeat:[\s\S]*?times:\s*(\d+)/g)].map((m) =
 
 test('every way the post can be missing fails with its own named reason', () => {
   for (const reason of [
-    'community_screen_absent',
+    'community_feed_list_absent',
     'feed_skeleton_still_showing',
     'feed_error_state',
     'feed_unavailable_state',
@@ -30,8 +30,8 @@ test('every way the post can be missing fails with its own named reason', () => 
 test('the walk restores the list position upward, then walks down, both bounded and both named', () => {
   const [up, down] = repeats
   assert.equal(repeats.length, 2)
-  assert.equal(up.target, AUTHOR)
-  assert.equal(down.target, AUTHOR)
+  assert.equal(up.target, TITLE)
+  assert.equal(down.target, TITLE)
   assert.ok(up.at < down.at)
   // The upward drag moves toward the top: it ends lower on the screen than it starts.
   const upDrag = /start: 50%, (\d+)%\n\s*end: 50%, (\d+)%/.exec(
@@ -53,15 +53,17 @@ test('the feed title opens post detail before the Share control is reached', () 
   )
 })
 
-test('the walk waits for the feed to finish loading before it swipes', () => {
+test('the walk waits for the feed list and loading state before it swipes', () => {
+  const list = flow.indexOf('id: community-feed-list')
   const skeleton = flow.indexOf('id: community-feed-skeleton')
   const firstSwipe = flow.indexOf('- swipe:')
-  assert.ok(skeleton > 0 && skeleton < firstSwipe)
+  assert.ok(list > 0 && list < skeleton && skeleton < firstSwipe)
 })
 
 test('the card is found on the feed surface, not through the highlighted deep-link copy', () => {
   assert.doesNotMatch(flow, /highlighted-community-card|openLink|source=notification/)
-  assert.match(flow, /community-card-author-\$\{MAESTRO_POST_ID\}/)
+  assert.doesNotMatch(flow, /community-card-author-/)
+  assert.ok(flow.includes(`id: ${TITLE}`))
 })
 
 const OPENER = 'community-share-card-open-${MAESTRO_POST_ID}'

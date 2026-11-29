@@ -6,11 +6,12 @@ appId: ${MAESTRO_APP_ID}
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-72-calm-community-with-an-empty-state
 - tapOn:
     id: tab-community
+    retryTapIfNoChange: true
 - extendedWaitUntil:
     visible:
-      id: community-screen
+      id: community-feed-list
     timeout: 10000
-    label: 'community_screen_absent'
+    label: 'community_feed_list_absent'
 - extendedWaitUntil:
     notVisible:
       id: community-feed-skeleton
@@ -26,13 +27,13 @@ appId: ${MAESTRO_APP_ID}
     when:
       platform: iOS
     commands:
-      # The matrix opens this flow many times, and after a Share card closes the list can sit
-      # past the author row: restore the position first (the owned feed's first row is the
-      # post), then walk down. Explicit list-region drags avoid the nested climate filter.
+      # A prior visit may have left the list below the post. Restore the position first,
+      # then walk down to the title button that opens the compact feed card.
+      # Start drags inside the list below the climate filter.
       - repeat:
           while:
             notVisible:
-              id: community-card-author-${MAESTRO_POST_ID}
+              id: community-card-title-${MAESTRO_POST_ID}
           times: 3
           commands:
             - swipe:
@@ -43,7 +44,7 @@ appId: ${MAESTRO_APP_ID}
       - repeat:
           while:
             notVisible:
-              id: community-card-author-${MAESTRO_POST_ID}
+              id: community-card-title-${MAESTRO_POST_ID}
           times: 5
           commands:
             - swipe:
@@ -52,7 +53,7 @@ appId: ${MAESTRO_APP_ID}
                 duration: 800
             - waitForAnimationToEnd
       - assertVisible:
-          id: community-card-author-${MAESTRO_POST_ID}
+          id: community-card-title-${MAESTRO_POST_ID}
           label: 'post_not_within_3_up_5_down_swipes'
 - scrollUntilVisible:
     element:
