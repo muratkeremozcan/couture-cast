@@ -1,3 +1,5 @@
+// Learning path Step 92: Looks per day.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-92-looks-per-day
 // Learning path Step 66: One app shell and visual system.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-66-one-app-shell-and-visual-system
 // Story CC-7.9 test owner (TEA): 7.9-E2E-008, premium palettes follow the system scheme (spec D5,

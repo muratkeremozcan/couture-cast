@@ -1,3 +1,5 @@
+// Learning path Step 92: Looks per day.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-92-looks-per-day
 // Learning path Step 58: Production follow-ups after the project close.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#production-follow-ups-after-the-project-close
 // Production follow-up (2026-11-19), same root cause as the owner's /settings report on

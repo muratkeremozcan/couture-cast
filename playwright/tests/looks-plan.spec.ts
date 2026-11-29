@@ -1,3 +1,5 @@
+// Learning path Step 92: Looks per day.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-92-looks-per-day
 // Learning path Step 69: Looks tab for saved looks, ideas and plans.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-69-looks-tab-for-saved-looks-ideas-and-plans
 // Story CC-7.12 test owner (TEA): Looks > Plan at 390 x 664. A free member and a visitor see the
