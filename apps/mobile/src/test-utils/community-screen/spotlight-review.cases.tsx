@@ -13,6 +13,7 @@ import {
   type CommunityReactionSpotlightItem,
 } from '@couture/api-client/contracts/http'
 import { CommunityScreen } from '@/src/features/community/community-screen'
+import { press } from '@/src/test-utils/press'
 import { communityCommentsSessionFromMobile } from '@/src/lib/community'
 import { server } from '@/src/test-utils/msw/server'
 
@@ -171,9 +172,9 @@ export function registerCommunitySpotlightReviewCases() {
       })
     )
     await render(<CommunityScreen />)
+    await screen.findByTestId('community-post-card-post-a')
     await enterCommunitySpotlight()
     await screen.findByTestId('community-spotlight-item-spot-self')
-    await screen.findByTestId('community-post-card-post-a')
     await catchUp()
     await waitFor(() =>
       expect(screen.getByTestId('community-spotlight-item-spot-self')).toBeVisible()
@@ -188,6 +189,8 @@ export function registerCommunitySpotlightReviewCases() {
     await waitFor(() =>
       expect(screen.getByTestId('community-spotlight-item-spot-1')).toBeVisible()
     )
+    press(screen.getByTestId('community-spotlight-back'))
+    expect(await screen.findByTestId('community-post-card-post-a')).toBeVisible()
     expect(reads.count).toBe(1)
   })
 

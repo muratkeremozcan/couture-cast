@@ -594,6 +594,10 @@ describe('7.7 Community screen gate', () => {
       await waitFor(() =>
         expect(screen.getByTestId('screen-gate')).toHaveAttribute('data-ready', 'true')
       )
+      if (surface === 'latest') {
+        await userEvent.click(screen.getByTestId('community-feed-next'))
+        await screen.findByTestId('lookbook-card-post-2')
+      }
       await waitFor(() =>
         expect(
           screenSnapshot.recall<{ items: unknown[]; spotlight: { items: unknown[] } }>(
@@ -624,6 +628,8 @@ describe('7.7 Community screen gate', () => {
       const restored = layout()
       expect(screen.getByTestId('screen-gate')).toHaveAttribute('data-ready', 'true')
       expect(restored.cards).toHaveLength(surface === 'latest' ? 1 : 2)
+      if (surface === 'latest')
+        expect(restored.cards[0]).toHaveAttribute('id', 'lookbook-card-post-2')
       expect(restored.reactions).toHaveLength(restored.cards.length)
       await waitFor(() => expect(refreshReads.sort()).toEqual(['feed', 'spotlight']))
       expect(screen.queryByTestId('community-spotlight-loading')).toBeNull()
@@ -822,7 +828,10 @@ describe('7.7 Community screen gate', () => {
         if (!returning) return feedBody({ items: [selfPost, item()] })
         returnReads += 1
         // The return's own page-one refresh is still out when the member withdraws.
-        if (returnReads === 1) await firstRefresh.promise
+        if (returnReads === 1) {
+          await firstRefresh.promise
+          return feedBody({ items: [selfPost, item()] })
+        }
         return feedBody({
           items: [item()],
           authorStates: [authorState({ id: 'self-post', status: 'withdrawn' })],
@@ -835,13 +844,11 @@ describe('7.7 Community screen gate', () => {
 
     returning = true
     renderCommunity()
-    const kept = screen.getByTestId('lookbook-card-post-1')
+    const active = screen.getByTestId('lookbook-card-self-post')
+    expect(active).toBeVisible()
+    expect(screen.queryByTestId('lookbook-card-post-1')).toBeNull()
     await waitFor(() => expect(returnReads).toBe(1))
-    fireEvent.click(
-      within(screen.getByTestId('lookbook-card-self-post')).getByTestId(
-        'community-card-actions'
-      )
-    )
+    fireEvent.click(within(active).getByTestId('community-card-actions'))
     fireEvent.click(screen.getByTestId('withdraw-button-self-post'))
 
     expect(await screen.findByTestId('community-action-notice')).toHaveAttribute(
@@ -852,7 +859,16 @@ describe('7.7 Community screen gate', () => {
     await waitFor(() =>
       expect(screen.queryByTestId('lookbook-card-self-post')).toBeNull()
     )
-    expect(screen.getByTestId('lookbook-card-post-1')).toBe(kept)
+    const survivor = await screen.findByTestId('lookbook-card-post-1')
+    expect(
+      within(screen.getByTestId('community-card-grid')).getAllByRole('article')
+    ).toEqual([survivor])
+    await act(async () => {
+      firstRefresh.resolve()
+      await firstRefresh.promise
+    })
+    expect(screen.getByTestId('lookbook-card-post-1')).toBe(survivor)
+    expect(screen.queryByTestId('lookbook-card-self-post')).toBeNull()
   })
 
   it('7.7-CMP-056 a return restored without a feed cursor takes the cursor its page-one refresh answers (CodeRabbit on PR 292)', async () => {

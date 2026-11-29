@@ -965,9 +965,9 @@ export function registerCommunitySpotlightCases() {
       })
     )
     await render(<CommunityScreen />)
+    await screen.findByTestId('community-post-card-post-a')
     await enterCommunitySpotlight()
     await screen.findByTestId('community-spotlight-item-spot-only')
-    await screen.findByTestId('community-post-card-post-a')
     await catchUp()
     phase = 'removed'
     await catchUp()
@@ -979,6 +979,8 @@ export function registerCommunitySpotlightCases() {
     await waitFor(() =>
       expect(screen.getByTestId('community-spotlight-item-spot-2')).toBeVisible()
     )
+    press(screen.getByTestId('community-spotlight-back'))
+    expect(await screen.findByTestId('community-post-card-post-a')).toBeVisible()
     expect(spotlightReads).toBe(1)
   })
 

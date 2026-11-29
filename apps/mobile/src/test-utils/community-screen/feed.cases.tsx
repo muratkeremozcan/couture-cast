@@ -515,7 +515,8 @@ export function registerCommunityFeedCases() {
 
     await render(<CommunityScreen />)
 
-    expect(screen.getAllByTestId('community-feed-skeleton')).toHaveLength(3)
+    expect(screen.getAllByTestId('community-feed-skeleton')).toHaveLength(1)
+    expect(screen.queryByTestId('community-feed-photo-browser')).toBeNull()
 
     await screen.findByTestId('community-post-card-post-a')
     expect(screen.queryAllByTestId('community-feed-skeleton')).toHaveLength(0)
@@ -1035,11 +1036,19 @@ export function registerCommunityFeedCases() {
         return errorEnvelope(400, COMMUNITY_CURSOR_INVALID_MESSAGE)
       }
       if (sent === freshCursor) {
-        return feedJson({ items: [item({ id: 'post-page-2' })], nextCursor: null })
+        return feedJson({
+          viewerBand: 'cold_dry',
+          items: [item({ id: 'post-page-2', climateBand: 'cold_dry' })],
+          nextCursor: null,
+        })
       }
       return feedUrls.length === 1
         ? feedJson({ nextCursor: staleCursor })
-        : feedJson({ items: [item({ id: 'post-restarted' })], nextCursor: freshCursor })
+        : feedJson({
+            viewerBand: 'cold_dry',
+            items: [item({ id: 'post-restarted', climateBand: 'cold_dry' })],
+            nextCursor: freshCursor,
+          })
     })
 
     await render(<CommunityScreen />)
@@ -1053,6 +1062,10 @@ export function registerCommunityFeedCases() {
     expect(screen.queryByTestId('community-feed-error')).toBeNull()
     // Paging restarted, so the page the dead cursor came from is gone.
     expect(screen.queryByTestId('community-post-card-post-a')).toBeNull()
+    expect(screen.getByTestId('community-feed-previous')).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    )
 
     press(await screen.findByTestId('community-feed-next'))
     await screen.findByTestId('community-post-card-post-page-2')
@@ -1066,7 +1079,52 @@ export function registerCommunityFeedCases() {
       (url) => url.searchParams.get('cursor') === staleCursor
     )
     expect(staleSends).toHaveLength(1)
+    expect(feedUrls.map((url) => url.searchParams.get('cursor'))).toEqual([
+      null,
+      staleCursor,
+      null,
+      freshCursor,
+    ])
+    expect(feedUrls.every((url) => url.searchParams.get('mode') === 'auto')).toBe(true)
   })
+
+  it.each(['loaded final photo', 'empty terminal page'] as const)(
+    'announces the confirmed end once for a %s',
+    async (edge) => {
+      Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true })
+      const announce = vi.mocked(AccessibilityInfo.announceForAccessibility)
+      const first = item({ id: 'post-a', title: 'First photo' })
+      const last = item({ id: 'post-b', title: 'Final photo' })
+      serveFeed((url) => {
+        if (url.searchParams.has('cursor'))
+          return feedJson({ items: [], nextCursor: null })
+        return edge === 'loaded final photo'
+          ? feedJson({ items: [first, last] })
+          : feedJson({ items: [first], nextCursor: cursor('temperate_dry') })
+      })
+      await render(<CommunityScreen />)
+      await screen.findByTestId('community-post-card-post-a')
+      announce.mockClear()
+      press(screen.getByTestId('community-feed-next'))
+      await waitFor(() =>
+        expect(
+          announce.mock.calls.filter(([message]) =>
+            message.includes(enUS.community.photoBrowser.end)
+          )
+        ).toHaveLength(1)
+      )
+      expect(
+        await screen.findByTestId(
+          `community-post-card-${edge === 'loaded final photo' ? last.id : first.id}`
+        )
+      ).toBeVisible()
+      expect(screen.getByTestId('community-feed-next')).toHaveAttribute(
+        'aria-disabled',
+        'true'
+      )
+      expect(screen.getByText(enUS.community.photoBrowser.end)).toBeVisible()
+    }
+  )
 
   it('6.1-MOB-090 shows the arm it is actually being served, not the one it asked for', async () => {
     // Half the beta cohort. The client requests `auto` by default and the server
@@ -1237,12 +1295,14 @@ export function registerCommunityFeedCases() {
   it.each([
     [
       'its top bar back',
+      'title',
       (detail: HTMLElement): void | Promise<void> => {
         press(within(detail).getByTestId('app-top-bar-back'))
       },
     ],
     [
       'system back',
+      'photo',
       (): void | Promise<void> => {
         // react-native-web calls the Modal's onRequestClose on Escape, as Android does on back.
         fireEvent.keyUp(document.body, { key: 'Escape' })
@@ -1250,6 +1310,7 @@ export function registerCommunityFeedCases() {
     ],
     [
       'a swipe down on its top bar',
+      'photo',
       async (detail: HTMLElement) => {
         await dragFrom(within(detail).getByTestId('app-top-bar-title'), {
           dy: LAYER_SWIPE_CLOSE_PX + 40,
@@ -1257,8 +1318,8 @@ export function registerCommunityFeedCases() {
       },
     ],
   ] as const)(
-    '[Codex 7.11 #10] [7.11-NAT-031] %s closes the feed post detail and accessibility focus returns to the card',
-    async (_way, close) => {
+    '[Codex 7.11 #10] [7.11-NAT-031] %s closes the feed post detail and restores the %s opener',
+    async (_way, opener, close) => {
       const handles = iosRecordedHandles()
       serveFeed(() =>
         feedJson({
@@ -1276,7 +1337,11 @@ export function registerCommunityFeedCases() {
 
       await render(<CommunityScreen />)
       // The second card, so focus going to the first card or the list would fail.
-      press(await screen.findByTestId('community-card-open-post-b'))
+      await screen.findByTestId('community-post-card-post-a')
+      press(screen.getByTestId('community-feed-next'))
+      const openId =
+        opener === 'title' ? 'community-card-title-post-b' : 'community-card-open-post-b'
+      press(await screen.findByTestId(openId))
       const detail = await screen.findByTestId('community-post-detail')
       expect(within(detail).getByTestId('app-top-bar-title').textContent).toBe(
         'Rain shell'
@@ -1288,11 +1353,13 @@ export function registerCommunityFeedCases() {
       await waitFor(() =>
         expect(screen.queryByTestId('community-post-detail')).toBeNull()
       )
-      const card = screen.getByTestId('community-card-title-post-b')
+      const invoker = screen.getByTestId(
+        opener === 'title' ? 'community-card-title-post-b' : 'community-card-image-post-b'
+      )
       await waitFor(() => {
-        expect(handles.get(card)).toBeTypeOf('number')
+        expect(handles.get(invoker)).toBeTypeOf('number')
         expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenLastCalledWith(
-          handles.get(card)
+          handles.get(invoker)
         )
       })
     }

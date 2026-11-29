@@ -3,16 +3,15 @@ title: 'Swipe through Community photos'
 type: feature
 ticket: ''
 created: '2026-11-29'
-status: in-review
+status: built
 baseline_revision: '5730ec1c25fc8347a2299267bcee862f089a135b'
 route: full
 route_source: auto
 risk: high
 review: quick
 review_source: pinned
-review: thorough
-review_source: auto
-lenses_ran: []
+lenses_ran:
+  - quick
 review_loop_iteration: 0
 context: []
 ---
@@ -80,9 +79,9 @@ CI supplies runtime evidence. Keep the finished Epic 7 tracker intact.
       `community-feed-previous`, `community-feed-next`, `community-spotlight-entry` and
       `community-spotlight-back` on both platforms. Keep Next's selector available for retry.
 - [x] Task 3. Localize new labels and announcements in all web and mobile locale files.
-- [ ] Task 4. Integrate TEA-owned browser, Maestro and existing journey updates. Capture learning path
+- [x] Task 4. Integrate TEA-owned browser, Maestro and existing journey updates. Capture learning path
       Step 94, `Swipe through Community photos`, with real paths and test cross-links.
-- [ ] Task 5. Freeze one local reviewed diff with canonical base and head for Antigravity and defensive
+- [x] Task 5. Freeze one local reviewed diff with canonical base and head for Antigravity and defensive
       Codex Security. Keep index and commits with the primary builder, coordinating before staging.
 
 ## Design notes
@@ -120,6 +119,36 @@ preserve each journey's existing assertions, consent and timing budget.
 
 ## Review triage log
 
+The review used base `5730ec1c25fc8347a2299267bcee862f089a135b` and head
+`ff67c410c7a647b4e492400028302e9c9bc66d88`. The candidate stays immutable while fixes are
+applied in a follow-up. Codex Security closed all 63 static file rows. Its report includes one
+low-severity previous-session announcement and a runtime visibility proof gap for the denied
+web target lookup. Review coverage is static.
+
+| Finding                                                                                                              | Verdict | Repair                                                                                                                                                                        |
+| -------------------------------------------------------------------------------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F1 Native title press supplies an event where detail expects a photo opener.                                         | High    | Bind title and photo to their actual focus targets.                                                                                                                           |
+| F2 A retained first page with a null cursor can never gain a new page.                                               | High    | Adopt the newly accepted cursor when the retained tail is null.                                                                                                               |
+| F3 and UX. A post-swipe guard can consume a fresh touch.                                                             | High    | Clear it on fresh input across Latest. Keep yielded vertical motion and pinch usable.                                                                                         |
+| F4 Re-verification can reset Spotlight focus and scroll.                                                             | High    | Give manual entry a one-shot focus intent. Keep target and restoration ownership separate.                                                                                    |
+| F5 The old tests still assume multiple mounted Latest rows, inline Spotlight and multiple skeletons.                 | High    | Exercise real navigation and separate Spotlight. Preserve the checks and timing budgets. Correct effective-band fixtures and reacquire live controls after filter settlement. |
+| F6 Native drops an off-band route target after first focus.                                                          | High    | Keep the authorized route target until its route or filter intent retires.                                                                                                    |
+| F7 and static denial check. Definitive read or target refusal can leave cached rows, modals and stale action guards. | Medium  | Retire denied data and actions. Keep compatible ordinary reads for narrow guardian-only refusal.                                                                              |
+| F8 Refresh can retain withdrawn rows without live validation and keep a nonpublic selected target.                   | Medium  | Evict nonpublic rows on the target answer and preserve eligible selection across read reconciliation.                                                                         |
+| F9 Final cursor exhaustion can be silent.                                                                            | Medium  | Announce a confirmed end once after a qualifying read or move.                                                                                                                |
+| F10 Modal dismissal can lose a removed post's replacement focus and announcement.                                    | Medium  | Carry recovery through dismissal and keep the share-specific heading fallback.                                                                                                |
+| F11 Edge feedback can outlive its post or session and falsely announce empty while a cursor remains.                 | Medium  | Expire old feedback at scope or position changes and wait for terminal status to announce empty.                                                                              |
+| F12 Failed filter can restart web sync and leave filter controls in Spotlight.                                       | Medium  | Key sync on the accepted feed and hide the climate control while Spotlight is open.                                                                                           |
+| F13 Duplicate review keys and missing Step 94 entry.                                                                 | Low     | Keep one set of keys. Add the learning entry with verified owner and test links.                                                                                              |
+| F14 A focus query interpolates a post ID into CSS.                                                                   | Low     | Look up the ID directly.                                                                                                                                                      |
+| F15 A short native horizontal drag can activate photo detail.                                                        | Low     | Claim clear horizontal movement early and advance at the completed-swipe threshold.                                                                                           |
+| Quick review. Native comment link can open over the wrong Latest post.                                               | Medium  | Mount the eligible linked post before showing the comments sheet.                                                                                                             |
+| Quick review. Native realtime outage can leave Spotlight blank.                                                      | Medium  | Use the existing unavailable view while ranked content is hidden.                                                                                                             |
+| Quick review. Native Latest pull-to-refresh can erase Spotlight pages.                                               | Medium  | Refresh the foreground surface and keep location updates for both feeds.                                                                                                      |
+| Quick review. A late ordinary web target can supersede a deliberate filter.                                          | Medium  | Fence stale route selection and keep accepted rows, selection and cursor through failure.                                                                                     |
+| UX. A repeated cursor leaves no actionable recovery.                                                                 | Medium  | Offer a named restart and preserve selection and stable focus.                                                                                                                |
+| Codex Security. A previous-session photo label can remain in the live region.                                        | Low     | Retire member-derived announcements with their scope.                                                                                                                         |
+
 ## Verification
 
 - Run workspace TypeScript checks for `@couture/utils`, web and mobile. Check formatting and
@@ -127,3 +156,8 @@ preserve each journey's existing assertions, consent and timing budget.
 - TEA owns all acceptance tests, test evidence and runner adjustments. Leave those paths to TEA.
   Leave the Step 94 entry and test cross-links to the primary builder. Publication requires the
   coordinator's base and CI slot clearance.
+
+The repaired candidate passed static checks. Browser and native suites run in CI after the
+publication slot opens. Device gestures, assistive speech and focus, live font behavior and
+visual reference updates remain runtime evidence. The sealed static security report describes
+the original pin, and the follow-up test source covers scope retirement and denied refresh.

@@ -7,6 +7,7 @@ import {
   useShareCardPresentationOpener,
 } from '@/components/android-share-card-presentation'
 import { focusShareCardElement, shareCardHeadingNode } from '@/src/lib/share-card-focus'
+import { shareCardPresentationSnapshot } from '@/src/lib/share-card-presentation'
 import {
   type ShareCardSource,
   abortError,
@@ -41,6 +42,8 @@ import {
   communityCommentsReportFromMobile,
   CommunityRequestError,
   communityFailureReason,
+  communityPhotoTargetDenial,
+  isCommunityFeedReadDenied,
   generateIdempotencyKey,
   setCommunityReactionFromMobile,
   communitySanctionOf,
@@ -165,10 +168,6 @@ const EXPLAINED_AUTHOR_STATES = new Set([
   'withdrawn',
   'consent_suspended',
 ])
-
-function deniedCommunityRead(reason: ReturnType<typeof communityFailureReason>): boolean {
-  return reason === 'signed_out' || reason === 'age_gate' || reason === 'disabled'
-}
 
 function notificationFailureIsRetryable(error: unknown) {
   if (
@@ -308,23 +307,23 @@ export function CommunityScreen() {
   const router = useRouter()
   const targetRef = useRef<View>(null)
   const climateTriggerRef = useRef<View>(null)
+  type CommentTarget = {
+    commentId: string
+    parentId: string | null
+    pageCursor: string | null
+    parentPageCursor: string | null
+  }
   const pendingNotificationFocus = useRef<{
     postId: string
     intent: number
     scope: string
+    comment?: CommentTarget
   } | null>(null)
   const newPostButtonRef = useRef<View>(null)
   const cardRefs = useRef(new Map<string, View>())
   const [deepLinkPost, setDeepLinkPost] = useState<CommunityFeedItem | null>(null)
-  const [commentTarget, setCommentTarget] = useState<
-    | {
-        commentId: string
-        parentId: string | null
-        pageCursor: string | null
-        parentPageCursor: string | null
-      }
-    | undefined
-  >()
+  const [notificationPhotoId, setNotificationPhotoId] = useState<string | null>(null)
+  const [commentTarget, setCommentTarget] = useState<CommentTarget>()
   const [isInvalidDeepLink, setIsInvalidDeepLink] = useState(false)
   // Story 6.7: the teaser focus intent and the notice that reports an outcome
   // other than the entry itself. The serial re-focuses a repeated notice.
@@ -358,7 +357,12 @@ export function CommunityScreen() {
   const [experimentVariant, setExperimentVariant] =
     useState<CommunityExperimentVariant | null>(null)
   const [realtimeAvailable, setCommunityAvailable] = useState(true)
-  const [feedReadDenied, setFeedReadDenied] = useState(false)
+  const [feedReadDenied, setFeedReadDeniedState] = useState(false)
+  const feedReadDeniedRef = useRef(false)
+  const setFeedReadDenied = useCallback((denied: boolean) => {
+    feedReadDeniedRef.current = denied
+    setFeedReadDeniedState(denied)
+  }, [])
   // Story 6.11: everything that follows availability closes with a ban.
   const [bannedSanction, setBannedSanction] = useState<
     CommunityBannedError['sanction'] | null
@@ -366,6 +370,7 @@ export function CommunityScreen() {
   const bannedRef = useRef(false)
   // A denial stops the sync for good, so an authorized read has to start a new one.
   const syncDeniedRef = useRef(false)
+  const realtimeHealthy = useRef(false)
   const [syncEpoch, setSyncEpoch] = useState(0)
   const communityAvailable = realtimeAvailable && !bannedSanction && !feedReadDenied
   // Undefined until the first identity resolution, so the spotlight can tell a
@@ -398,6 +403,7 @@ export function CommunityScreen() {
   const [spotlightOpen, setSpotlightOpen] = useState(false)
   const spotlightEntryRef = useRef<View>(null)
   const spotlightHeadingRef = useRef<Text>(null)
+  const pendingSpotlightHeading = useRef(false)
   const returningToLatest = useRef(false)
   const latestScroll = useRef(0)
   const scrollOffset = useRef(0)
@@ -493,7 +499,7 @@ export function CommunityScreen() {
   // status bar, a floating slot, so the row and the feed below it stay where they are.
   const statusBar = useStatusBar()
   const spotlight = useCommunitySpotlight({
-    sessionScope,
+    sessionScope: feedReadDenied ? null : sessionScope,
     reactionState,
     sponsorships,
     postTextLedger,
@@ -675,6 +681,7 @@ export function CommunityScreen() {
   useEffect(() => {
     highlightedTargetRef.current = null
     pendingNotificationFocus.current = null
+    setNotificationPhotoId(null)
     if (!sessionScope) return
     // Story 6.7: an in-app spotlight focus intent is resolved by its own effect
     // and never reaches the notification path or its invalid-link banner.
@@ -851,27 +858,27 @@ export function CommunityScreen() {
           previous === 'community.realtime.unavailable' ? null : previous
         )
         if (intent !== notificationIntentRef.current) return
-        const focus = target.comment ?? target.parent
-        if (!focus) {
-          if (!isPublishedCommunityPhoto(post)) {
-            feedDetailOpenerRef.current = null
-            setFeedDetail(post)
-            return
-          }
-          pendingNotificationFocus.current = {
-            postId: post.id,
-            intent,
-            scope: sessionScope,
-          }
+        if (!isPublishedCommunityPhoto(post)) {
+          feedDetailOpenerRef.current = null
+          setFeedDetail(post)
           return
         }
-        setCommentTarget({
-          commentId: focus.id,
-          parentId: target.comment?.parentId ?? null,
-          pageCursor: target.comment ? target.pageCursor : target.parentPageCursor,
-          parentPageCursor: target.parentPageCursor,
-        })
-        setCommentsPostId(target.post.id)
+        setNotificationPhotoId(post.id)
+        const focus = target.comment ?? target.parent
+        const comment = focus
+          ? {
+              commentId: focus.id,
+              parentId: target.comment?.parentId ?? null,
+              pageCursor: target.comment ? target.pageCursor : target.parentPageCursor,
+              parentPageCursor: target.parentPageCursor,
+            }
+          : undefined
+        pendingNotificationFocus.current = {
+          postId: post.id,
+          intent,
+          scope: sessionScope,
+          comment,
+        }
       })
       .catch((error: unknown) => {
         if (!active || detailGeneration !== detailGenerationRef.current) {
@@ -1025,14 +1032,34 @@ export function CommunityScreen() {
   const reportFeedFailure = useCallback(
     (error: unknown, isFirstPage: boolean) => {
       const sanction = communitySanctionOf(error)
-      if (sanction) {
-        setBannedSanction(sanction)
-        setFeedError(null)
-        setFeedState('ready')
-        return
-      }
-      const denied = deniedCommunityRead(communityFailureReason(error))
+      const denied = isCommunityFeedReadDenied(error)
       if (denied) {
+        requestGenerationRef.current++
+        detailGenerationRef.current++
+        notificationIntentRef.current++
+        actionGenerationRef.current++
+        controllerRef.current?.abort()
+        actionControllerRef.current?.abort()
+        pendingNotificationFocus.current = null
+        highlightedTargetRef.current = null
+        setNotificationPhotoId(null)
+        realtimeDeepLink.current = null
+        realtimeOpenPost.current = null
+        newLooksRef.current = []
+        setNewLooks([])
+        setAuthorStates([])
+        setActiveChallenge(null)
+        setViewerBand(null)
+        setBandResolved(true)
+        setBandUnresolvedReason(null)
+        setNoticeKey(null)
+        setIsRefreshing(false)
+        setIsLoadingMore(false)
+        setEdgeError(null)
+        setEdgeStalled(false)
+        setReportingPost(null)
+        setIsPostSheetVisible(false)
+        setCommentTarget(undefined)
         setFeedReadDenied(true)
         realtimeItems.current = []
         acceptedFeed.current = null
@@ -1048,6 +1075,12 @@ export function CommunityScreen() {
         setCommentsPostId(null)
         setShareCardOpen(false)
       }
+      if (sanction) {
+        setBannedSanction(sanction)
+        setFeedError(null)
+        setFeedState('ready')
+        return
+      }
       if (isFirstPage || denied) {
         setFeedError(error)
         setFeedState('error')
@@ -1055,65 +1088,100 @@ export function CommunityScreen() {
         setActionError({ error, fallbackKey: 'community.error.load' })
       }
     },
-    [selectPhoto, setNextCursor]
+    [selectPhoto, setIsLoadingMore, setNextCursor]
   )
 
-  const announcePhoto = useCallback((post: CommunityFeedItem) => {
+  const announcePhoto = useCallback((post: CommunityFeedItem, atEnd = false) => {
     const t = translationRef.current
+    const message = t('community.photoBrowser.announce', {
+      title:
+        post.title ||
+        t('community.card.label', {
+          author: post.author.isSelf
+            ? t('community.card.authorSelf')
+            : post.author.displayName,
+        }),
+    })
     AccessibilityInfo.announceForAccessibility(
-      t('community.photoBrowser.announce', {
-        title:
-          post.title ||
-          t('community.card.label', {
-            author: post.author.isSelf
-              ? t('community.card.authorSelf')
-              : post.author.displayName,
-          }),
-      })
+      atEnd ? `${message} ${t('community.photoBrowser.end')}` : message
     )
   }, [])
 
-  /** Refresh the selected off-page photo using the public target contract. */
+  const evictPhotos = useCallback(
+    (evicted: ReadonlySet<string>) => {
+      if (!evicted.size) return
+      for (const id of evicted) {
+        postTextLedger.evict(id)
+        reactionState.evict(id)
+        comments.evict(id)
+        spotlightRef.current.evict(id)
+      }
+      realtimeItems.current = realtimeItems.current.filter(
+        (post) => !evicted.has(post.id)
+      )
+      setItems((previous) => previous.filter((post) => !evicted.has(post.id)))
+
+      setDeepLinkPost((post) => (post && evicted.has(post.id) ? null : post))
+    },
+    [comments, postTextLedger, reactionState]
+  )
+
+  /** Revalidate the selected off-page photo and cached rows a disconnected manual refresh cannot trust. */
   const refreshSelectedPhoto = useCallback(
     async (
       page: CommunityFeedItem[],
+      mode: CommunityFeedMode,
       signal: AbortSignal | undefined,
-      isCurrent: () => boolean
+      isCurrent: () => boolean,
+      options: { realtime?: boolean; verifyCached?: boolean } = {}
     ) => {
-      const id = activePhotoRef.current
-      if (
-        !id ||
-        page.some((post) => post.id === id) ||
-        !realtimeItems.current.some((post) => post.id === id)
-      )
-        return page
-      const ticket = reactionState.beginRead()
-      try {
-        const result = await communitySyncFromMobile().resolve(
-          { targets: [{ key: id, postId: id }] },
-          signal
+      const activeId = activePhotoRef.current
+      const pageIds = new Set(page.map((post) => post.id))
+      const ids = realtimeItems.current
+        .filter(
+          (post) =>
+            (options.verifyCached || post.id === activeId) && !pageIds.has(post.id)
         )
-        if (!isCurrent()) return page
-        const target = result.targets.find((entry) => entry.key === id)
-        if (target?.status === 'unavailable') {
-          postTextLedger.evict(id)
-          reactionState.evict(id)
-          comments.evict(id)
-          realtimeItems.current = realtimeItems.current.filter((post) => post.id !== id)
-          setItems((previous) => previous.filter((post) => post.id !== id))
-          setFeedDetail((post) => (post?.id === id ? null : post))
-          setDeepLinkPost((post) => (post?.id === id ? null : post))
-          spotlightRef.current.evict(id)
-        } else if (target?.status === 'available') {
-          const post = reactionState.read(target.post, ticket)
-          if (post && isPublishedCommunityPhoto(post)) return [...page, post]
+        .map((post) => post.id)
+      if (!ids.length) return page
+
+      const ticket = reactionState.beginRead()
+      const refreshed: CommunityFeedItem[] = []
+      const evicted = new Set<string>()
+      for (let offset = 0; offset < ids.length; offset += 50) {
+        const batch = ids.slice(offset, offset + 50)
+        try {
+          const { targets } = await communitySyncFromMobile().resolve(
+            { targets: batch.map((id) => ({ key: id, postId: id })) },
+            signal
+          )
+          if (!isCurrent()) return page
+          for (const target of targets) {
+            const post =
+              target.status === 'available'
+                ? reactionState.read(target.post, ticket)
+                : null
+            if (post && isPublishedCommunityPhoto(post)) refreshed.push(post)
+            else evicted.add(target.key)
+          }
+        } catch (error) {
+          const denial = await communityPhotoTargetDenial(error, mode, signal)
+          if (!isCurrent()) return page
+          if (denial) {
+            if (options.realtime) {
+              reportFeedFailure(denial, false)
+              throw error
+            }
+            throw denial
+          }
+          // An unverified non-active row is safe to discard. Keep the active photo through a transient read.
+          for (const id of batch) if (id !== activeId) evicted.add(id)
         }
-      } catch {
-        // A transient detail failure leaves the last authorized copy in its slot.
       }
-      return page
+      evictPhotos(evicted)
+      return [...page, ...refreshed]
     },
-    [comments, postTextLedger, reactionState]
+    [evictPhotos, reactionState, reportFeedFailure]
   )
 
   const loadFeed = useCallback(
@@ -1124,14 +1192,17 @@ export function CommunityScreen() {
       {
         cursor,
         refresh = false,
+        verifyCached = false,
         edge,
       }: {
         cursor?: string
         refresh?: boolean
+        verifyCached?: boolean
         edge?: {
           anchor: string | null
           navigation: number
           prior: readonly CommunityFeedItem[]
+          restart?: boolean
         }
       } = {}
     ): Promise<void> => {
@@ -1159,7 +1230,9 @@ export function CommunityScreen() {
       }
 
       let pageCursor =
-        cursor && rejectedCursorsRef.current.has(cursor) ? undefined : cursor
+        edge?.restart || (cursor && rejectedCursorsRef.current.has(cursor))
+          ? undefined
+          : cursor
       try {
         // Runs at most twice. The retry goes out with no cursor at all, and only a
         // cursor can be rejected as stale, so the loop cannot come round again.
@@ -1190,7 +1263,13 @@ export function CommunityScreen() {
               previous.length > 0
             const candidates =
               sameMode && !isAppend
-                ? await refreshSelectedPhoto(feed.items, controller.signal, isCurrent)
+                ? await refreshSelectedPhoto(
+                    feed.items,
+                    targetMode,
+                    controller.signal,
+                    isCurrent,
+                    { verifyCached: verifyCached && !realtimeHealthy.current }
+                  )
                 : feed.items
             if (!isCurrent()) return
             sponsorships.record(feed.items, stamp)
@@ -1241,9 +1320,14 @@ export function CommunityScreen() {
               return
             }
             setAuthorStates(feed.authorStates)
-            if (isAppend || restarted || !inPlace) {
+            const tail = nextCursorRef.current
+            const resetStalledTail =
+              !isAppend && tail !== null && visitedCursors.current.has(tail)
+            if (isAppend || restarted || !inPlace || tail === null || resetStalledTail) {
               if (restarted || !isAppend) visitedCursors.current.clear()
-              if (cursor !== undefined) visitedCursors.current.add(cursor)
+              if (edge?.restart) rejectedCursorsRef.current.clear()
+              if (cursor !== undefined && !edge?.restart)
+                visitedCursors.current.add(cursor)
               setNextCursor(feed.nextCursor)
               setEdgeStalled(
                 feed.nextCursor !== null && visitedCursors.current.has(feed.nextCursor)
@@ -1265,9 +1349,14 @@ export function CommunityScreen() {
                   : rows
               const successor = appendedCommunityPhoto(edge.prior, browsable, edge.anchor)
               const post = browsable.find((row) => row.id === successor)
+              const lastId = browsable.at(-1)?.id ?? null
               if (post) {
                 selectPhoto(post.id)
-                announcePhoto(post)
+                announcePhoto(post, feed.nextCursor === null && post.id === lastId)
+              } else if (feed.nextCursor === null && edge.anchor === lastId) {
+                AccessibilityInfo.announceForAccessibility(
+                  translationRef.current('community.photoBrowser.end')
+                )
               }
             }
             if (!edge) setFeedReadSerial((serial) => serial + 1)
@@ -1308,15 +1397,14 @@ export function CommunityScreen() {
               pageCursor = undefined
               continue
             }
-            const reason = communityFailureReason(error)
-            if (edge && !deniedCommunityRead(reason) && !communitySanctionOf(error)) {
+            const denied = isCommunityFeedReadDenied(error)
+            if (edge && !denied) {
               setEdgeError(error)
             } else if (
               !edge &&
               acceptedFeed.current &&
               acceptedFeed.current.mode !== targetMode &&
-              !deniedCommunityRead(reason) &&
-              !communitySanctionOf(error)
+              !denied
             ) {
               rollbackMode.current = acceptedFeed.current.mode
               setMode(acceptedFeed.current.mode)
@@ -1386,6 +1474,7 @@ export function CommunityScreen() {
       setNewLooks([])
       setAuthorStates([])
       setNextCursor(null)
+      setEdgeError(null)
       setEdgeStalled(false)
       // The band and its no-location notice describe the previous member. Web
       // clears them the same way in clearScope.
@@ -1536,7 +1625,9 @@ export function CommunityScreen() {
         acceptedFeed.current?.climate === nextClimate &&
         realtimeItems.current.length > 0
       const candidates = sameMode
-        ? await refreshSelectedPhoto(page.items, signal, isCurrent)
+        ? await refreshSelectedPhoto(page.items, mode, signal, isCurrent, {
+            realtime: true,
+          })
         : page.items
       if (!isCurrent()) throw new CommunityRequestSuperseded()
       const fresh = candidates.filter(
@@ -1549,7 +1640,7 @@ export function CommunityScreen() {
       // block of every post it carries, including posts already on screen.
       sponsorships.record(page.items, stamp)
       setAuthorStates(page.authorStates)
-      if (!inPlace) {
+      if (!inPlace || nextCursorRef.current === null) {
         setNextCursor(page.nextCursor)
         visitedCursors.current.clear()
         setEdgeStalled(false)
@@ -1637,7 +1728,7 @@ export function CommunityScreen() {
       },
       apply: (target) => {
         if (!active) return
-        if (target.status === 'unavailable') {
+        if (target.status === 'unavailable' || !isPublishedCommunityPhoto(target.post)) {
           requestGenerationRef.current++
           detailGenerationRef.current++
           if (realtimeOpenPost.current === target.key) realtimeOpenPost.current = null
@@ -1689,7 +1780,8 @@ export function CommunityScreen() {
       },
       availability: (state, realtime) => {
         if (!active) return
-        comments.setRealtimeHealthy(state === 'connected' && Boolean(realtime))
+        realtimeHealthy.current = state === 'connected' && Boolean(realtime)
+        comments.setRealtimeHealthy(realtimeHealthy.current)
         // Only unverified or denied access hides content (D3/D9). While recovering, the
         // feed, drafts and focus stay for at most 8 s after the last successful
         // authorization, so routine reconnects and HTTP polling do not flicker. Content
@@ -1705,8 +1797,7 @@ export function CommunityScreen() {
           setIsRefreshing(false)
           controllerRef.current?.abort()
         }
-        if (state === 'connected') {
-          setFeedReadDenied(false)
+        if (state === 'connected' && !feedReadDeniedRef.current) {
           setFeedState('ready')
           setFeedError(null)
           // The socket authorized this member, so any ban has ended.
@@ -1758,6 +1849,7 @@ export function CommunityScreen() {
       verification.stop()
       sync.stop()
       if (realtimeSyncRef.current === sync) realtimeSyncRef.current = null
+      realtimeHealthy.current = false
       comments.setRealtimeHealthy(false)
       lifecycle.remove()
     }
@@ -1805,6 +1897,8 @@ export function CommunityScreen() {
       photoNavigation.current++
       controllerRef.current?.abort()
       pendingNotificationFocus.current = null
+      highlightedTargetRef.current = null
+      setNotificationPhotoId(null)
       pendingSpotlightFocus.current = null
       newLooksRef.current = []
       setNewLooks([])
@@ -1822,18 +1916,23 @@ export function CommunityScreen() {
 
   const reloadSpotlight = spotlight.reload
   const handleRefresh = useCallback(() => {
-    void loadFeed(mode, { refresh: true })
-    reloadSpotlight()
-  }, [loadFeed, mode, reloadSpotlight])
+    void loadFeed(mode, { refresh: true, verifyCached: true })
+  }, [loadFeed, mode])
 
   const handleRetry = useCallback(() => {
-    void loadFeed(mode)
+    void loadFeed(mode, { verifyCached: true })
   }, [loadFeed, mode])
 
   // Story 1.2b: a saved or switched location changes the viewer's band and
   // spotlight area, so the feed and spotlight reload when any screen reports it.
-  const refreshRef = useRef(handleRefresh)
-  refreshRef.current = handleRefresh
+  const refreshRef = useRef(() => {
+    handleRefresh()
+    reloadSpotlight()
+  })
+  refreshRef.current = () => {
+    handleRefresh()
+    reloadSpotlight()
+  }
   useEffect(() => onLocationsChanged(() => refreshRef.current()), [])
 
   const handleOpenCard = useCallback(
@@ -2127,13 +2226,13 @@ export function CommunityScreen() {
       isPublishedCommunityPhoto(deepLinkPost) &&
       (climate === null ||
         deepLinkPost.climateBand === climate ||
-        pendingNotificationFocus.current?.postId === deepLinkPost.id)
+        notificationPhotoId === deepLinkPost.id)
         ? deepLinkPost
         : null
     return target && !items.some((post) => post.id === target.id)
       ? [target, ...items]
       : items
-  }, [climate, deepLinkPost, items])
+  }, [climate, deepLinkPost, items, notificationPhotoId])
   const rankedRows = useMemo(
     () => mergeCommunityLooks(spotlightItems, [], climate, teaserTarget),
     [climate, spotlightItems, teaserTarget]
@@ -2153,49 +2252,71 @@ export function CommunityScreen() {
     return latestModeReady && activePhoto ? [activePhoto] : []
   }, [activePhoto, communityAvailable, latestModeReady, rankedRows, spotlightOpen])
 
-  const mayRecoverPhotoFocus =
-    latestModeReady && !spotlightOpen && screenFocused && !modalOpen
+  const pendingPhotoRemoval = useRef<{
+    scope: number
+    focus: 'card' | 'control' | 'detail' | null
+  } | null>(null)
+  const mayRecoverPhotoFocus = latestModeReady && !spotlightOpen && screenFocused
+  const photoWasRemoved =
+    activePhotoId !== null &&
+    activeId !== activePhotoId &&
+    !latestRows.some((post) => post.id === activePhotoId)
+  const removedDetail = photoWasRemoved && feedDetail?.id === activePhotoId
+
   useLayoutEffect(() => {
-    if (!mayRecoverPhotoFocus) return
-    const formerId = activePhotoRef.current
-    if (
-      formerId !== null &&
-      activeId !== formerId &&
-      !latestRows.some((post) => post.id === formerId)
-    ) {
-      if (activePhoto) announcePhoto(activePhoto)
-      else
-        AccessibilityInfo.announceForAccessibility(
-          translationRef.current(
-            climate === null ? 'community.feed.emptyTitle' : 'community.calm.climateEmpty'
-          )
-        )
-      const focus = photoBrowserFocus.current
-      if (
-        focus === 'card' ||
-        (focus === 'control' && !activePhoto && !nextCursorRef.current)
-      ) {
-        photoBrowserFocus.current = null
-        const target = activePhoto
-          ? (cardRefs.current.get(activePhoto.id) ?? null)
-          : nextCursorRef.current
-            ? nextPhotoControl.current
-            : emptyFeedTitle.current
-        focusNode(
-          target,
-          () => screenFocusedRef.current && activePhotoRef.current === activeId
-        )
+    if (!mayRecoverPhotoFocus) {
+      pendingPhotoRemoval.current = null
+      return
+    }
+    if (photoWasRemoved && pendingPhotoRemoval.current === null) {
+      const androidShare = shareCardPresentationSnapshot().draft
+      const shareOwnsFocus =
+        shareCardOpen || (androidShare?.open && androidShare.scope === 'community')
+      pendingPhotoRemoval.current = {
+        scope: feedScopeRef.current,
+        focus: shareOwnsFocus
+          ? null
+          : removedDetail
+            ? 'detail'
+            : photoBrowserFocus.current,
+      }
+      if (removedDetail) {
+        feedDetailOpenerRef.current = null
+        setFeedDetail(null)
       }
     }
-  }, [
-    activeId,
-    activePhoto,
-    announcePhoto,
-    climate,
-    focusNode,
-    latestRows,
-    mayRecoverPhotoFocus,
-  ])
+  }, [mayRecoverPhotoFocus, photoWasRemoved, removedDetail, shareCardOpen])
+
+  useLayoutEffect(() => {
+    const pending = pendingPhotoRemoval.current
+    if (!pending || modalOpen) return
+    pendingPhotoRemoval.current = null
+    if (pending.scope !== feedScopeRef.current) return
+    if (activePhoto) announcePhoto(activePhoto)
+    else if (nextCursorRef.current === null) {
+      AccessibilityInfo.announceForAccessibility(
+        translationRef.current(
+          climate === null ? 'community.feed.emptyTitle' : 'community.calm.climateEmpty'
+        )
+      )
+    }
+    if (
+      pending.focus === 'card' ||
+      pending.focus === 'detail' ||
+      (pending.focus === 'control' && !activePhoto && !nextCursorRef.current)
+    ) {
+      photoBrowserFocus.current = null
+      const target = activePhoto
+        ? (cardRefs.current.get(activePhoto.id) ?? nextPhotoControl.current)
+        : nextCursorRef.current
+          ? nextPhotoControl.current
+          : emptyFeedTitle.current
+      focusNode(
+        target,
+        () => screenFocusedRef.current && activePhotoRef.current === activeId
+      )
+    }
+  }, [activeId, activePhoto, announcePhoto, climate, focusNode, modalOpen])
 
   useLayoutEffect(() => {
     if (!latestModeReady) return
@@ -2244,18 +2365,26 @@ export function CommunityScreen() {
       index === -1 ? undefined : latestRows[index + (direction === 'next' ? 1 : -1)]
     if (post) {
       photoNavigation.current++
+      setEdgeError(null)
       selectPhoto(post.id)
-      announcePhoto(post)
+      announcePhoto(
+        post,
+        nextCursorRef.current === null && post.id === latestRows.at(-1)?.id
+      )
     } else if (
       direction === 'next' &&
       nextCursorRef.current &&
       !isRefreshing &&
-      !loadingMoreRef.current &&
-      !edgeStalled
+      !loadingMoreRef.current
     ) {
       void loadFeed(mode, {
         cursor: nextCursorRef.current,
-        edge: { anchor, navigation: ++photoNavigation.current, prior: latestRows },
+        edge: {
+          anchor,
+          navigation: ++photoNavigation.current,
+          prior: latestRows,
+          restart: edgeStalled,
+        },
       })
     }
   }
@@ -2316,6 +2445,8 @@ export function CommunityScreen() {
     ) {
       setSpotlightIntent(null)
       setTeaserTarget(spotlightIntent.cardId)
+      pendingSpotlightHeading.current = false
+      setEdgeError(null)
       photoNavigation.current++
       latestScroll.current = scrollOffset.current
       setSpotlightOpen(true)
@@ -2341,7 +2472,8 @@ export function CommunityScreen() {
   const [communityGateOpen, setCommunityGateOpen] = useState(false)
   useLayoutEffect(() => {
     if (!communityAvailable || !communityGateOpen || !screenFocused) return
-    if (spotlightOpen) {
+    if (spotlightOpen && pendingSpotlightHeading.current) {
+      pendingSpotlightHeading.current = false
       feedListRef.current?.scrollToOffset({ offset: 0, animated: false })
       focusNode(spotlightHeadingRef.current, () => screenFocusedRef.current)
     } else if (returningToLatest.current) {
@@ -2386,6 +2518,11 @@ export function CommunityScreen() {
       return
     pendingNotificationFocus.current = null
     feedListRef.current?.scrollToIndex({ index: 0, viewPosition: 0.25, animated: false })
+    if (pending.comment) {
+      setCommentTarget(pending.comment)
+      setCommentsPostId(pending.postId)
+      return
+    }
     AccessibilityInfo.announceForAccessibility(t('community.feed.announceFocused'))
     const title = targetRef.current
     focusNode(
@@ -2431,6 +2568,7 @@ export function CommunityScreen() {
   useEffect(() => {
     bannedRef.current = bannedSanction !== null
     if (!bannedSanction) return
+    setFeedReadDenied(true)
     requestGenerationRef.current++
     detailGenerationRef.current++
     controllerRef.current?.abort()
@@ -2446,6 +2584,7 @@ export function CommunityScreen() {
     setAuthorStates([])
     setActiveChallenge(null)
     setNextCursor(null)
+    setEdgeError(null)
     setEdgeStalled(false)
     setIsPostSheetVisible(false)
     setCommentsPostId(null)
@@ -2942,11 +3081,15 @@ export function CommunityScreen() {
   const edgeErrorText = edgeErrorMessage
     ? t(edgeErrorMessage.key, edgeErrorMessage.options)
     : null
+  const spokenEdgeError = useRef<unknown>(null)
+  const edgeErrorOwner = edgeError ?? (edgeStalled && atLastLoaded ? nextCursor : null)
   useEffect(() => {
-    if (Platform.OS === 'ios' && edgeErrorText && screenFocused && !spotlightOpen) {
-      AccessibilityInfo.announceForAccessibility(edgeErrorText)
-    }
-  }, [edgeErrorText, screenFocused, spotlightOpen])
+    if (!edgeErrorOwner) spokenEdgeError.current = null
+    if (Platform.OS !== 'ios' || !edgeErrorText || !screenFocused || spotlightOpen) return
+    if (spokenEdgeError.current === edgeErrorOwner) return
+    spokenEdgeError.current = edgeErrorOwner
+    AccessibilityInfo.announceForAccessibility(edgeErrorText)
+  }, [edgeErrorOwner, edgeErrorText, screenFocused, spotlightOpen])
 
   const renderPhotoControl = (direction: 'previous' | 'next', disabled: boolean) => (
     <Pressable
@@ -2967,7 +3110,11 @@ export function CommunityScreen() {
       }}
     >
       <Text style={[styles.outlineButtonText, { color: palette.ink }]}>
-        {t(`community.photoBrowser.${direction}`)}
+        {t(
+          direction === 'next' && atLastLoaded && edgeStalled
+            ? 'community.feed.retry'
+            : `community.photoBrowser.${direction}`
+        )}
       </Text>
     </Pressable>
   )
@@ -2984,8 +3131,7 @@ export function CommunityScreen() {
         {renderPhotoControl('previous', activeIndex <= 0)}
         {renderPhotoControl(
           'next',
-          atLastLoaded &&
-            (nextCursor === null || isLoadingMore || isRefreshing || edgeStalled)
+          atLastLoaded && (nextCursor === null || isLoadingMore || isRefreshing)
         )}
       </View>
       {isLoadingMore && (
@@ -3012,7 +3158,7 @@ export function CommunityScreen() {
   )
 
   const renderHeaderComponent = () => {
-    if (spotlightOpen && communityAvailable) {
+    if (spotlightOpen && !bannedSanction) {
       return (
         <View style={styles.photoHeader}>
           <Pressable
@@ -3027,6 +3173,7 @@ export function CommunityScreen() {
             ]}
             onPress={() => {
               returningToLatest.current = true
+              pendingSpotlightHeading.current = false
               pendingSpotlightFocus.current = null
               if (spotlight.focusRequest)
                 spotlight.acknowledgeFocusRequest(spotlight.focusRequest.serial)
@@ -3081,6 +3228,8 @@ export function CommunityScreen() {
             onPress={() => {
               photoNavigation.current++
               latestScroll.current = scrollOffset.current
+              pendingSpotlightHeading.current = true
+              setEdgeError(null)
               setSpotlightOpen(true)
             }}
           >
@@ -3234,6 +3383,7 @@ export function CommunityScreen() {
     : showPhotoBrowser
       ? 'community-feed-photo-browser'
       : undefined
+  const showEmptyFeed = !communityAvailable || (!spotlightOpen && !showPhotoBrowser)
   const renderFeedViewport = () => (
     <>
       {!bannedSanction && !spotlightOpen && (
@@ -3287,7 +3437,7 @@ export function CommunityScreen() {
             // Story CC-7.11 P5: with no cards, the empty state is the first own content.
             ListEmptyComponent={
               <View>
-                {!spotlightOpen && !showPhotoBrowser && (
+                {showEmptyFeed && (
                   <View testID={firstContentId(true)}>{renderEmptyComponent()}</View>
                 )}
                 {!spotlightOpen && !spotlightNotice && renderLeadNotices()}
@@ -3344,8 +3494,8 @@ export function CommunityScreen() {
             )
               return
             const title =
-              spotlightRankRefs.current.get(commentsPostId) ??
-              cardRefs.current.get(commentsPostId)
+              cardRefs.current.get(commentsPostId) ??
+              spotlightRankRefs.current.get(commentsPostId)
             const node = safeFindNodeHandle(title)
             if (node) AccessibilityInfo.setAccessibilityFocus(node)
           })

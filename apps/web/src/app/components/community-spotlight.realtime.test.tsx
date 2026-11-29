@@ -177,11 +177,11 @@ describe('CommunitySpotlightSection realtime (Story 6.6)', () => {
     signIn()
     const { catchUp, state, resolved } = useSpotlightOnlyRemoval()
     renderGrid()
+    await screen.findByTestId('lookbook-card-post-1')
+    expect(screen.queryByTestId('lookbook-card-spot-only')).not.toBeInTheDocument()
     await enterCommunitySpotlight()
 
     await screen.findByTestId('spotlight-lookbook-card-spot-only')
-    await screen.findByTestId('lookbook-card-post-1')
-    expect(screen.queryByTestId('lookbook-card-spot-only')).not.toBeInTheDocument()
     await catchUp()
     state.phase = 'removed'
     await catchUp()
@@ -194,7 +194,8 @@ describe('CommunitySpotlightSection realtime (Story 6.6)', () => {
       ).not.toBeInTheDocument()
     )
     expect(screen.getByTestId('spotlight-lookbook-card-spot-2')).toBeInTheDocument()
-    expect(screen.getByTestId('lookbook-card-post-1')).toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('community-spotlight-back'))
+    expect(await screen.findByTestId('lookbook-card-post-1')).toBeInTheDocument()
     // Evicted in place: no spotlight re-read stood in for the realtime removal.
     expect(state.spotlightReads).toBe(1)
   })

@@ -267,6 +267,43 @@ export function communityFailureReason(error: unknown): CommunityFailureReason {
   return error instanceof CommunityRequestError ? error.reason : 'unknown'
 }
 
+export function isCommunityFeedReadDenied(
+  error: unknown
+): error is CommunityRequestError {
+  if (!(error instanceof CommunityRequestError)) return false
+  return (
+    error.httpStatus === 401 ||
+    error.httpStatus === 403 ||
+    error.reason === 'signed_out' ||
+    error.reason === 'age_gate' ||
+    error.reason === 'disabled' ||
+    error.reason === 'banned'
+  )
+}
+
+/** Keeps target-only guardian requirements from replacing the ordinary feed's read policy. */
+export async function communityPhotoTargetDenial(
+  error: unknown,
+  mode: CommunityFeedMode,
+  signal?: AbortSignal
+): Promise<CommunityRequestError | null> {
+  const failure = await communityError(error, 'Unable to verify the community photo.')
+  if (!isCommunityFeedReadDenied(failure)) return null
+  if (
+    failure.httpStatus === 403 &&
+    (failure.message === 'GUARDIAN_CONSENT_REQUIRED' ||
+      failure.message === 'Community account unavailable')
+  ) {
+    try {
+      await getCommunityFeedFromMobile({ mode, limit: 1, signal })
+      return null
+    } catch (feedError) {
+      if (isCommunityFeedReadDenied(feedError)) return feedError
+    }
+  }
+  return failure
+}
+
 /** The ban on a `banned` refusal. A body with no readable terms still reads as permanent. */
 export function communitySanctionOf(
   error: unknown

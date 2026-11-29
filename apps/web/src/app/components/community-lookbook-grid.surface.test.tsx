@@ -265,7 +265,14 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
         http.get(FEED_PATH, ({ request }) =>
           new URL(request.url).searchParams.get('mode') === 'cold_dry'
             ? errorBody(401, 'Missing or invalid authentication headers.', 'Unauthorized')
-            : feedBody({ items: [item()], activeChallenge: CHALLENGE, mode: 'auto' })
+            : feedBody({
+                items: [
+                  item(),
+                  item({ id: 'post-2', title: 'Previously visible photo' }),
+                ],
+                activeChallenge: CHALLENGE,
+                mode: 'auto',
+              })
         )
       )
       const user = userEvent.setup()
@@ -273,6 +280,11 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
 
       await screen.findByTestId('challenge-participate-button')
       expect(screen.getByTestId('create-post-button')).toBeInTheDocument()
+      await user.click(await screen.findByTestId('community-feed-next'))
+      await screen.findByTestId('lookbook-card-post-2')
+      expect(screen.getByTestId('community-live-region')).toHaveTextContent(
+        'Previously visible photo'
+      )
 
       await selectCommunityClimate(user, 'cold_dry')
 
@@ -281,6 +293,11 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
       )
       expect(screen.queryByTestId('challenge-participate-button')).not.toBeInTheDocument()
       expect(screen.queryByTestId('create-post-button')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('community-feed-photo-browser')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('lookbook-card-post-2')).not.toBeInTheDocument()
+      expect(screen.getByTestId('community-live-region')).not.toHaveTextContent(
+        'Previously visible photo'
+      )
       expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute(
         'href',
         '/signin'
@@ -625,6 +642,7 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
       )
       // Story 6.7b: only the response's own sponsorship block makes a card claim
       // a commercial relationship.
+      await userEvent.click(screen.getByTestId('community-feed-next'))
       await screen.findByTestId('lookbook-card-post-2')
       expect(screen.queryByTestId('sponsored-badge-post-2')).not.toBeInTheDocument()
     })
@@ -654,7 +672,14 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
       )
 
       releaseFeed()
-      await screen.findByTestId('lookbook-card-post-1')
+      await waitFor(() =>
+        expect(screen.getByTestId('community-card-grid')).toHaveAttribute(
+          'aria-busy',
+          'false'
+        )
+      )
+      expect(screen.getByTestId('lookbook-card-post-2')).toHaveFocus()
+      expect(screen.queryByTestId('lookbook-card-post-1')).toBeNull()
       // A polite region speaks what it holds, so the feed's message must not replace the
       // focus message: both stay, in the order they happened.
       await waitFor(() =>
@@ -672,18 +697,10 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
       )
       renderGrid({ highlightedCardId: 'post-2' })
 
-      // The deep-link detail can render post-2 before the feed page that holds post-1 lands,
-      // so each card is looked up again once the feed has arrived.
-      await waitFor(() => {
-        expect(screen.getByTestId('lookbook-card-post-1')).toHaveAttribute(
-          'data-highlighted',
-          'false'
-        )
-        expect(screen.getByTestId('lookbook-card-post-2')).toHaveAttribute(
-          'data-highlighted',
-          'true'
-        )
-      })
+      expect(await screen.findByTestId('lookbook-card-post-2')).toHaveAttribute(
+        'data-highlighted',
+        'true'
+      )
       await waitFor(() =>
         expect(screen.getByTestId('lookbook-card-post-2')).toHaveFocus()
       )
@@ -691,6 +708,17 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
         expect(screen.getByTestId('community-live-region')).toHaveTextContent(
           'Focused on the highlighted look.'
         )
+      )
+      await waitFor(() =>
+        expect(screen.getByTestId('community-feed-previous')).toHaveAttribute(
+          'aria-disabled',
+          'false'
+        )
+      )
+      await userEvent.click(screen.getByTestId('community-feed-previous'))
+      expect(await screen.findByTestId('lookbook-card-post-1')).toHaveAttribute(
+        'data-highlighted',
+        'false'
       )
     })
 

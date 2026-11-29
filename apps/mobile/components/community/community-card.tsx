@@ -95,7 +95,7 @@ function CommunityCardMedia({
         if (!browseRef.current || yielded.current) return false
         const { dx, dy, numberActiveTouches } = gesture
         yielded.current = numberActiveTouches !== 1 || communityPhotoSwipeYields(dx, dy)
-        return !yielded.current && communityPhotoSwipeIntent(dx, dy) !== null
+        return !yielded.current && Math.abs(dx) >= 10 && Math.abs(dx) >= Math.abs(dy) * 2
       },
       onPanResponderRelease: (_event, { dx, dy }) => {
         const direction = communityPhotoSwipeIntent(dx, dy)
@@ -285,7 +285,7 @@ function CommunityFeedCardSummary({
           <Pressable
             ref={titleRef}
             accessibilityRole="button"
-            onPress={onOpen}
+            onPress={() => onOpen()}
             style={styles.feedOpenTitle}
             testID={`community-card-title-${item.id}`}
           >

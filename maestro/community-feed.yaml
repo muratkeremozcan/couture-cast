@@ -77,6 +77,15 @@ tags:
     id: community-card-open-seed-spotlight-1
 - assertNotVisible:
     id: community-post-detail
+# Seven percent of the phone width falls below the navigation threshold.
+- swipe:
+    start: 50%, 60%
+    end: 57%, 60%
+    duration: 400
+- assertVisible:
+    id: community-card-open-seed-spotlight-1
+- assertNotVisible:
+    id: community-post-detail
 - tapOn:
     id: community-feed-next
 - assertVisible:

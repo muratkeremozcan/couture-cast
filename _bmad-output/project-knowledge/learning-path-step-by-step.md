@@ -1,6 +1,7 @@
 # Couture Cast Learning Path (step by step)
 
-Updated: 2026-11-28.
+Updated: 2026-11-29.
+Added Step 94 for one-photo browsing in Community.
 Added Step 91 for CC-7.34, Packing list.
 Added Step 90 for CC-7.33, Trips.
 Added Step 89 for CC-7.32, Closet insights.
@@ -177,7 +178,10 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: Step 91, Story CC-7.34, Packing list.
+- Latest step: Step 94, Swipe through Community photos. Its plan is
+  `_bmad-output/implementation-artifacts/spec-community-photo-swipe.md`.
+  The candidate is local, and browser and device runs are pending.
+- Previous Epic 7 step: Step 91, Story CC-7.34, Packing list.
   Its plan is `_bmad-output/implementation-artifacts/spec-7-34-packing-list.md`.
   The owner account review follows Epic 7 shipment.
 - Previous completed step: Step 90, Story CC-7.33, Trips, merged on `main` as `0a2f6f20` (PR #317).
@@ -356,6 +360,7 @@ Read it before changing or adding a numbered step.
 |   89 | See what you wore in the last 30 days and find pieces to wear again.         |
 |   90 | Plan a saved look per day of a private trip.                                 |
 |   91 | Build a checklist from trip looks and keep every check across devices.       |
+|   94 | Swipe through Community photos and return to the one you were reading.       |
 
 ## Special feature: AI garment tagging
 
@@ -23220,3 +23225,86 @@ Checks follow the account across web and mobile.
 - The [guardian guard sweep](../../apps/api/src/modules/auth/guardian-lock-route-sweep.spec.ts)
   checks the transactional consent boundary.
   The [RLS matrix](../../packages/db/test/rls/harness.ts) includes the checklist table.
+
+## Step 94: Swipe through Community photos
+
+User/business impact:
+
+Members browse one full photo at a time in Community on web and native. They can swipe the
+photo, use named Previous and Next controls, or use the web keyboard controls. City Spotlight
+has its own entry, and returning keeps the Latest photo they were reading.
+
+Key takeaways:
+
+1. Keep the selected post by ID. The renderer shows one card while the existing feed and
+   realtime reconciliation retain the loaded rows and cursor.
+2. Track who owns a pending Next action. An accepted page may add rows after the reader has
+   moved. Only the current navigation intent may advance the photo.
+3. Keep the existing post detail as the source of owner export. Its launcher and the
+   Community heading handle normal and missing-source focus returns.
+
+Hard-won lessons from the implementation and code review of this story:
+
+1. A page may contain zero new visible posts and still return a cursor. Keep the photo and
+   let the member continue. An accepted null cursor confirms the end.
+2. A swipe can remount the photo before the browser emits its compatibility click. Keep
+   suppression on the stable navigator so that click cannot open the arriving post.
+3. A later-page photo can be absent from a first-page refresh. Revalidate it through the
+   authorized target read. When a removal is confirmed, check the old order for the next
+   surviving post, then the previous one.
+4. Retire photo labels with their session and treat a definitive target refusal as an access
+   change. A page response can finish before a later authorization decision.
+
+Story/Task mapping:
+
+- Task 1 covers selection, cursor ownership and refresh.
+- Tasks 2 and 3 cover each Community route, action focus and localization.
+- Tasks 4 and 5 cover journey migration, evidence and pinned review.
+
+Story reference:
+
+- [Community photo swipe spec](../implementation-artifacts/spec-community-photo-swipe.md)
+
+Cross-links:
+
+- [Step 28](#step-28-accessibility-hardening) covers keyboard and assistive focus.
+- [Step 46](#step-46-home-spotlight-teaser) covers focused entry from the Home teaser.
+- [Step 48](#step-48-safe-branded-share-card-export) covers the existing export boundary.
+
+Sequence to follow:
+
+1. Open Community on web or from the native tab. Swipe left on the Latest photo, then use
+   Previous. Scroll down to read the caption and see existing post actions.
+2. At the loaded edge, use Next. The same photo stays visible during the cursor read.
+   Retry a failed page. If paging stalls, use **Try again** to restart from a fresh cursor.
+   When the feed confirms the end, hear the final-post announcement once.
+3. Open City Spotlight and use Back. Confirm that the same Latest photo remains selected
+   and that focus returns to the Spotlight entry.
+4. Open the active post. On an eligible owned post, open and close Share card. Focus returns
+   to the launcher inside detail. Close the detail to return to the photo or title that opened
+   it, or the live Community fallback if the post disappeared.
+
+Task owner map:
+
+- Task 1 selection and gesture rules live in the [shared feed helpers](../../packages/utils/src/community-feed.ts).
+- Tasks 1 and 2 use the [web Community grid](../../apps/web/src/app/components/community-lookbook-grid.tsx)
+  and [native Community screen](../../apps/mobile/src/features/community/community-screen.tsx)
+  for feed data, paging, Spotlight boundaries and focus. The
+  [native card](../../apps/mobile/components/community/community-card.tsx) owns the photo gesture
+  and exposes the real share launcher in detail.
+
+Tests that cover this step:
+
+- Shared [feed helper tests](../../packages/utils/src/community-feed.test.ts) cover identity,
+  removal order, duplicate pages and gesture direction.
+- The [browser journey](../../playwright/tests/community-photo-swipe.spec.ts) covers one active
+  photo, touch and keyboard behavior and Spotlight return at phone widths.
+- The [web paging cases](../../apps/web/src/app/components/community-lookbook-grid.paging.test.tsx)
+  cover cursor ownership, retry and failed filter rollback.
+- The native [Community flow](../../maestro/community-feed.yaml) exercises the gesture and
+  existing post actions. The [open-post flow](../../maestro/story68/open-post.yaml) reaches the
+  real owned share launcher through Latest and detail.
+
+Local verification covers types, lint, formatting, locale parity, link checks and static
+review. Browser and device execution remains pending in CI. Spoken VoiceOver and TalkBack
+behavior, Safari touch and updated visual references require runtime evidence.

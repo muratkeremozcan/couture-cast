@@ -190,10 +190,11 @@ describe('CommunitySpotlightSection (Story 6.6)', () => {
     )
     const user = userEvent.setup()
     const { container } = renderGrid()
+    await screen.findByTestId('lookbook-card-post-1')
     await enterCommunitySpotlight()
 
     await screen.findByTestId('spotlight-lookbook-card-spot-2')
-    await screen.findByTestId('lookbook-card-post-1')
+    expect(screen.queryByTestId('lookbook-card-post-1')).toBeNull()
     const run = async () => {
       const results = await axe.run(container, {
         runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },

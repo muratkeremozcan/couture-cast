@@ -324,9 +324,13 @@ describe('Story 6.3 screen request ownership', () => {
           return Promise.resolve()
         })
         await screen.findByTestId('lookbook-card-post-1')
-        // The deep-link target can render before the feed page that holds the other card.
-        await screen.findByTestId('lookbook-card-post-2')
         await waitFor(() => expect(targetCalls).toBe(1))
+        if (opened === 'post-2') {
+          const grid = screen.getByTestId('community-card-grid')
+          await waitFor(() => expect(grid).toHaveAttribute('aria-busy', 'false'))
+          await user.click(screen.getByTestId('community-feed-next'))
+          await screen.findByTestId('lookbook-card-post-2')
+        }
         if (opened === 'post-1' || opened === 'post-2') {
           await act(() => {
             screen.getByTestId(`lookbook-open-${opened}`).click()
@@ -535,6 +539,10 @@ describe('Story 6.3 screen request ownership', () => {
       { timeout: 10000 }
     )
     await user.click(recovered)
+    const previous = screen.getByTestId('community-feed-previous')
+    await waitFor(() => expect(previous).toHaveAttribute('aria-disabled', 'false'))
+    expect(screen.getByTestId('lookbook-card-post-1')).toBeVisible()
+    await user.click(previous)
     await screen.findByTestId('lookbook-card-post-2')
   }, 15000)
 

@@ -97,13 +97,13 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
     it('6.1-WEB-064 restarts paging silently when the cursor’s band moved mid-scroll', async () => {
       signIn()
       const requests: (string | null)[] = []
-      // A cursor minted while the viewer resolved to `cold_dry`, presented after
+      // A cursor minted while the viewer resolved to `temperate_dry`, presented after
       // they resolve to something else. Nothing is tampered with: under `auto`
       // the band is recomputed on every request from weather guaranteed fresh
       // for only 60 minutes, so this is what an ordinary scroll across that
       // boundary looks like.
-      const staleCursor = cursorFor({ band: 'cold_dry' })
-      const freshCursor = cursorFor({ id: 'post-restarted' })
+      const staleCursor = cursorFor({ band: 'temperate_dry' })
+      const freshCursor = cursorFor({ id: 'post-restarted', band: 'cold_dry' })
       useMswHandlers(
         http.get(FEED_PATH, ({ request }) => {
           const cursor = new URL(request.url).searchParams.get('cursor')
@@ -115,11 +115,16 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
             return requests.length === 1
               ? feedBody({ items: [item()], nextCursor: staleCursor })
               : feedBody({
-                  items: [item({ id: 'post-restarted' })],
+                  viewerBand: 'cold_dry',
+                  items: [item({ id: 'post-restarted', climateBand: 'cold_dry' })],
                   nextCursor: freshCursor,
                 })
           }
-          return feedBody({ items: [item({ id: 'post-page-two' })], nextCursor: null })
+          return feedBody({
+            viewerBand: 'cold_dry',
+            items: [item({ id: 'post-page-two', climateBand: 'cold_dry' })],
+            nextCursor: null,
+          })
         })
       )
       const user = userEvent.setup()
@@ -132,6 +137,10 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
       // Page one REPLACES what the grid was holding rather than appending to it:
       // those rows were keyset off a filter the server has stopped serving.
       expect(screen.queryByTestId('lookbook-card-post-1')).not.toBeInTheDocument()
+      expect(screen.getByTestId('community-feed-previous')).toHaveAttribute(
+        'aria-disabled',
+        'true'
+      )
       // The contract's own words for this 400 are "so the client restarts
       // paging". It is a normal operating condition, so it never becomes the
       // whole-feed alert banner over a grid that still holds twelve looks.
@@ -234,17 +243,23 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
       signIn()
       const oldCursor = cursorFor({ id: 'post-2' })
       const requests: { mode: string | null; cursor: string | null }[] = []
+      const pendingFilter = Promise.withResolvers<void>()
       let failFilter = true
       useMswHandlers(
-        http.get(FEED_PATH, ({ request }) => {
+        http.get(FEED_PATH, async ({ request }) => {
           const { searchParams } = new URL(request.url)
           const mode = searchParams.get('mode')
           const cursor = searchParams.get('cursor')
           requests.push({ mode, cursor })
           if (mode === 'warm_dry') {
-            return failFilter
-              ? errorBody(500, 'Filter unavailable', 'Internal Server Error')
-              : feedBody({ mode, items: [item({ id: 'post-warm' })] })
+            if (failFilter) {
+              await pendingFilter.promise
+              return errorBody(500, 'Filter unavailable', 'Internal Server Error')
+            }
+            return feedBody({
+              mode,
+              items: [item({ id: 'post-warm', climateBand: mode })],
+            })
           }
           return cursor
             ? feedBody({ items: [item({ id: 'post-3' })] })
@@ -252,26 +267,39 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
         })
       )
       const user = userEvent.setup()
-      renderGrid()
-      await screen.findByTestId('lookbook-card-post-1')
-      const filter = screen.getByTestId('community-climate-filter')
-      const applied = filter.textContent
-      const next = screen.getByTestId('community-feed-next')
-      await user.click(next)
-      const active = await screen.findByTestId('lookbook-card-post-2')
-      await selectCommunityClimate(user, 'warm_dry')
-      await waitFor(() =>
+      try {
+        renderGrid()
+        await screen.findByTestId('lookbook-card-post-1')
+        const filter = () => screen.getByTestId('community-climate-filter')
+        const next = () => screen.getByTestId('community-feed-next')
+        const grid = () => screen.getByTestId('community-card-grid')
+        const active = () => within(grid()).getByRole('article')
+        const applied = filter().textContent
+        await user.click(next())
+        await screen.findByTestId('lookbook-card-post-2')
+        await selectCommunityClimate(user, 'warm_dry')
+        await waitFor(() =>
+          expect(requests.at(-1)).toEqual({ mode: 'warm_dry', cursor: null })
+        )
+        expect(grid()).toHaveAttribute('aria-busy', 'true')
+        expect(active()).toHaveAttribute('id', 'lookbook-card-post-2')
+        pendingFilter.resolve()
+
+        await screen.findByTestId('community-feed-error')
+        await waitFor(() => expect(grid()).toHaveAttribute('aria-busy', 'false'))
+        expect(filter().textContent).toBe(applied)
+        expect(active()).toHaveAttribute('id', 'lookbook-card-post-2')
+        expect(active()).toBeVisible()
+        await user.click(next())
+        await screen.findByTestId('lookbook-card-post-3')
+        expect(requests.at(-1)).toEqual({ mode: 'auto', cursor: oldCursor })
+        failFilter = false
+        await selectCommunityClimate(user, 'warm_dry')
+        await screen.findByTestId('lookbook-card-post-warm')
         expect(requests.at(-1)).toEqual({ mode: 'warm_dry', cursor: null })
-      )
-      await waitFor(() => expect(filter.textContent).toBe(applied))
-      expect(active).toBeVisible()
-      await user.click(next)
-      await screen.findByTestId('lookbook-card-post-3')
-      expect(requests.at(-1)).toEqual({ mode: 'auto', cursor: oldCursor })
-      failFilter = false
-      await selectCommunityClimate(user, 'warm_dry')
-      await screen.findByTestId('lookbook-card-post-warm')
-      expect(requests.at(-1)).toEqual({ mode: 'warm_dry', cursor: null })
+      } finally {
+        pendingFilter.resolve()
+      }
     })
 
     it('retires a held edge advance after leaving and revisiting its anchor', async () => {
@@ -320,6 +348,78 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
       } finally {
         page.resolve()
       }
+    })
+
+    it('keeps the current photo and exposes keyboard Retry when the server repeats a cursor', async () => {
+      signIn()
+      const repeated = cursorFor()
+      const fresh = cursorFor({ id: 'fresh-page-anchor' })
+      const requests: (string | null)[] = []
+      useMswHandlers(
+        http.get(FEED_PATH, ({ request }) => {
+          const cursor = new URL(request.url).searchParams.get('cursor')
+          requests.push(cursor)
+          if (cursor === repeated)
+            return feedBody({ items: [item()], nextCursor: repeated })
+          if (cursor === fresh) return feedBody({ items: [item({ id: 'post-2' })] })
+          return feedBody({
+            items: [item()],
+            nextCursor: requests.length === 1 ? repeated : fresh,
+          })
+        })
+      )
+      const user = userEvent.setup()
+      renderGrid()
+      await screen.findByTestId('lookbook-card-post-1')
+      const next = screen.getByRole('button', { name: 'Next post' })
+      await user.click(next)
+
+      const retry = await screen.findByRole('button', { name: 'Retry' })
+      expect(retry).toBe(next)
+      expect(retry).toBeVisible()
+      expect(retry).toHaveFocus()
+      expect(retry).toHaveAttribute('aria-disabled', 'false')
+      expect(screen.getByTestId('community-feed-next-error')).toBeVisible()
+      expect(screen.getByTestId('lookbook-card-post-1')).toBeVisible()
+      expect(requests).toEqual([null, repeated])
+      await user.keyboard('{Enter}')
+      const recovered = await screen.findByRole('button', { name: 'Next post' })
+      expect(recovered).toBe(next)
+      expect(recovered).toHaveFocus()
+      expect(screen.getByTestId('lookbook-card-post-1')).toBeVisible()
+      expect(screen.queryByTestId('community-feed-next-error')).toBeNull()
+      expect(requests).toEqual([null, repeated, null])
+
+      await user.keyboard('{Enter}')
+      await screen.findByTestId('lookbook-card-post-2')
+      expect(requests).toEqual([null, repeated, null, fresh])
+    })
+
+    it('announces an empty terminal page once and keeps focus on Next', async () => {
+      signIn()
+      let terminalReads = 0
+      useMswHandlers(
+        http.get(FEED_PATH, ({ request }) => {
+          if (!new URL(request.url).searchParams.has('cursor')) {
+            return feedBody({ items: [item()], nextCursor: cursorFor() })
+          }
+          terminalReads++
+          return feedBody({ items: [], nextCursor: null })
+        })
+      )
+      const user = userEvent.setup()
+      renderGrid()
+      const active = await screen.findByTestId('lookbook-card-post-1')
+      const live = screen.getByTestId('community-live-region')
+      const next = screen.getByRole('button', { name: 'Next post' })
+      await user.click(next)
+      await waitFor(() => expect(live).toHaveTextContent(/last post/i))
+      expect(within(live).getAllByText(/last post/i)).toHaveLength(1)
+      expect(next).toHaveAttribute('aria-disabled', 'true')
+      expect(next).toHaveFocus()
+      expect(active).toBeVisible()
+      await user.keyboard('{Enter}')
+      expect(terminalReads).toBe(1)
     })
   })
 

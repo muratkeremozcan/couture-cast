@@ -8,6 +8,7 @@ import { render } from 'vitest-browser-react'
 import { beforeAll, expect, it, vi } from 'vitest'
 import { delay, http, HttpResponse } from 'msw'
 import { CommunityScreen } from '@/src/features/community/community-screen'
+import i18n from '@/src/lib/i18n'
 import * as community from '@/src/lib/community'
 import { setMobileAccessTokenResolver } from '@/src/lib/mobile-auth'
 import { server } from '@/src/test-utils/msw/server'
@@ -87,13 +88,17 @@ function notification(kind: 'card' | 'reply' | 'root' = 'reply') {
 }
 function available(
   target: ResolveCommunityTargetsInput['targets'][number],
-  revision: number
+  revision: number,
+  offBandPost = false
 ) {
   return {
     key: target.key,
     status: 'available',
     communityRevision: String(revision),
-    post: post(target.postId),
+    post:
+      offBandPost && target.postId === 'post-a'
+        ? { ...post(target.postId), climateBand: 'cold_dry' }
+        : post(target.postId),
     comment: !target.commentId
       ? null
       : target.commentId === rootComment.id
@@ -111,6 +116,7 @@ function journey(
     notification?: (call: number) => Promise<void>
     unavailableNotification?: boolean
     removedChild?: boolean
+    offPagePost?: boolean
   } = {}
 ) {
   const syncs: CommunitySyncState[] = []
@@ -151,7 +157,7 @@ function journey(
   serveFeed(() =>
     feedJson({
       items: [
-        ...(state.hidden ? [] : [post()]),
+        ...(state.hidden || options.offPagePost ? [] : [post()]),
         state.published ? post('post-new') : post('post-b'),
       ],
     })
@@ -166,7 +172,11 @@ function journey(
                 {
                   version: 1,
                   kind: state.published ? 'post.published' : 'reactions.changed',
-                  postId: state.published ? 'post-new' : 'post-b',
+                  postId: state.published
+                    ? 'post-new'
+                    : options.offPagePost
+                      ? 'post-a'
+                      : 'post-b',
                   communityRevision: String(state.revision),
                 },
               ]
@@ -200,7 +210,7 @@ function journey(
               ? { key: target.key, status: 'unavailable' }
               : options.removedChild && target.key === 'notification'
                 ? { ...available(target, state.revision), comment: null, parent: null }
-                : available(target, state.revision)
+                : available(target, state.revision, options.offPagePost)
           ),
         },
       })
@@ -267,6 +277,77 @@ export function registerCommunityNotificationRecoveryCases() {
   beforeAll(async () => {
     actualCommunity = await vi.importActual<typeof community>('@/src/lib/community')
   })
+
+  it('retains the off-band notification photo through its exact reply sheet and a realtime update', async () => {
+    const held = deferred()
+    const handle = recordFocus()
+    const f = journey({ offPagePost: true, notification: () => held.promise })
+    notification()
+    try {
+      await render(<CommunityScreen />)
+      await screen.findByTestId('community-post-card-post-b')
+      expect(screen.queryByTestId('community-post-card-post-a')).toBeNull()
+      await waitFor(() => expect(f.state.notificationCalls).toBe(1))
+      await act(async () => {
+        held.release()
+        await Promise.allSettled(f.pending)
+      })
+
+      await exactReplyFocus(handle)
+      expect(screen.getByTestId('community-post-card-post-a')).toBeInTheDocument()
+      expect(screen.queryByTestId('community-post-card-post-b')).toBeNull()
+      press(screen.getByRole('button', { name: 'Close comments' }))
+      await waitFor(() => expect(screen.queryByTestId('comments-sheet')).toBeNull())
+      expect(screen.getByTestId('community-post-card-post-a')).toBeVisible()
+      expect(screen.queryByTestId('community-post-card-post-b')).toBeNull()
+      await f.catchUp()
+      const readsBeforeUpdate = f.targetBodies.length
+      f.state.revision++
+      await f.catchUp()
+      expect(
+        f.targetBodies
+          .slice(readsBeforeUpdate)
+          .flatMap(({ targets }) => targets.map(({ postId }) => postId))
+      ).toContain('post-a')
+      expect(screen.getByTestId('community-post-card-post-a')).toBeVisible()
+      expect(screen.queryByTestId('community-post-card-post-b')).toBeNull()
+    } finally {
+      held.release()
+      await Promise.allSettled(f.pending)
+    }
+  })
+
+  it('focuses and announces the surviving photo when the open post detail is removed', async () => {
+    const handle = recordFocus()
+    const f = journey()
+    await render(<CommunityScreen />)
+    press(await screen.findByTestId('community-card-title-post-a'))
+    await screen.findByTestId('community-post-detail')
+    await f.catchUp()
+    const focus = vi.mocked(AccessibilityInfo.setAccessibilityFocus)
+    const announce = vi.mocked(AccessibilityInfo.announceForAccessibility)
+    focus.mockClear()
+    announce.mockClear()
+
+    f.state.hidden = true
+    f.state.revision++
+    await f.catchUp()
+    await waitFor(() => expect(screen.queryByTestId('community-post-detail')).toBeNull())
+    const survivor = await screen.findByTestId('community-card-title-post-b')
+    expect(screen.queryByTestId('community-post-card-post-a')).toBeNull()
+    const expected = i18n.t('community.photoBrowser.announce', {
+      title:
+        post('post-b').title ||
+        i18n.t('community.card.label', { author: post('post-b').author.displayName }),
+    })
+    await waitFor(() => {
+      expect(focus).toHaveBeenLastCalledWith(handle(survivor))
+      expect(
+        announce.mock.calls.filter(([message]) => message === expected)
+      ).toHaveLength(1)
+    })
+  })
+
   it.each(['current', 'post-a', 'post-b'] as const)(
     'T07 C02 unavailable notification evicts independently and retains intent ownership for %s',
     async (opened) => {
@@ -278,6 +359,10 @@ export function registerCommunityNotificationRecoveryCases() {
         await screen.findByTestId('community-post-card-post-a')
         await waitFor(() => expect(f.state.notificationCalls).toBe(1))
         if (opened !== 'current') {
+          if (opened === 'post-b') {
+            press(screen.getByTestId('community-feed-next'))
+            await screen.findByTestId('community-post-card-post-b')
+          }
           await openCommunityPostComments(opened)
           await screen.findByRole('button', { name: 'Close comments' })
           fireEvent.change(screen.getByLabelText('Add a comment'), {

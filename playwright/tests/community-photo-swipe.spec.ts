@@ -134,6 +134,41 @@ test.describe('Community photo browsing @local-lane', () => {
     }
   })
 
+  test('fresh touch on Previous, Next, and the current post menu works immediately after swiping', async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName !== 'chromium', 'Touch drag uses Chromium browser input')
+    const session = await page.context().newCDPSession(page)
+    const navigator = page.getByTestId('community-feed-photo-browser')
+    const opener = (id: string) => navigator.getByTestId(`lookbook-open-${id}`)
+    const active = navigator.getByRole('article')
+    const checkActive = async (id: string) => {
+      await expect(active).toHaveAttribute('id', `lookbook-card-${id}`)
+      await expect(page.getByTestId('community-detail')).toHaveCount(0)
+    }
+
+    // Fixed page time keeps the old 500 ms compatibility-click guard from expiring
+    // during Playwright's actionability checks, which would conceal the regression.
+    await dragPhoto(session, opener(first), -160)
+    await checkActive(second)
+    await navigator.getByTestId('community-feed-previous').tap()
+    await checkActive(first)
+
+    await dragPhoto(session, opener(first), -160)
+    await checkActive(second)
+    await dragPhoto(session, opener(second), 160)
+    await checkActive(first)
+    await navigator.getByTestId('community-feed-next').tap()
+    await checkActive(second)
+
+    await dragPhoto(session, opener(second), 160)
+    await checkActive(first)
+    await active.getByTestId('community-card-actions').tap()
+    await expect(active.getByTestId(`report-button-${first}`)).toBeVisible()
+    await checkActive(first)
+  })
+
   test('controls and scoped keys retain focus at the edges and after Spotlight', async ({
     page,
   }) => {
@@ -156,6 +191,7 @@ test.describe('Community photo browsing @local-lane', () => {
     await expect(cards).toHaveCount(1)
     await expect(cards).toHaveAttribute('data-testid', `lookbook-card-${second}`)
     await expect(live).toContainText('Blue layers')
+    await expect(live.getByText(/last post/i)).toHaveCount(1)
     await expect(next).toBeFocused()
     await expect(next).toBeDisabled()
     await page.keyboard.press('ArrowRight')
