@@ -23,12 +23,14 @@ import {
   installMeter,
   meterNow,
   readMeter,
+  settleMemberLooks,
   settleTransition,
   shiftScore,
   SHELL_METER_CONFIG,
   sightings,
   sightingsBeforeReady,
   textSightings,
+  trackInflight,
   type MeterSnapshot,
 } from '../support/helpers/layout-shift-meter'
 import { localE2EAccessToken } from '../support/helpers/local-e2e-token'
@@ -302,6 +304,70 @@ test.describe('7.7 signed-in shell layout shift at 390 x 844 @local-lane', () =>
       })
     }
   }
+
+  test('[P1] member Looks timeout identifies a held read and settles once it finishes', async ({
+    page,
+    interceptNetworkCall,
+  }, testInfo) => {
+    const { router, memberId } = await openShell(page, interceptNetworkCall, {
+      mode: 'populated',
+      screen: 'looks',
+      signedIn: true,
+    })
+    const inflight = trackInflight(page, (url) =>
+      new URL(url).pathname.startsWith('/api/')
+    )
+    const release = router.hold('capsules')
+    const diagnostics = () =>
+      testInfo.attachments.filter(({ name }) => name === 'member-looks-settle-failure')
+
+    try {
+      await page.goto(TABS.looks.path)
+      await expect(page.locator('html')).toHaveAttribute('data-session', 'member')
+      await expect.poll(() => router.calls('capsules')).toBeGreaterThan(0)
+      await expect(settleMemberLooks(page, inflight, testInfo, 750)).rejects.toThrow(
+        /timed out/i
+      )
+
+      expect(diagnostics()).toHaveLength(1)
+      const body = diagnostics()[0]?.body?.toString('utf8')
+      expect(body).toBeDefined()
+      expect(body).not.toContain(memberId)
+      expect(body).not.toContain('/api/')
+      const diagnostic = JSON.parse(body!) as {
+        looks: { firstReadyMs: number | null; lastShiftMs: number | null }
+        lastMeterSampleMs: number
+        outstandingApiCount: number
+        outstandingApiAgesMs: number[]
+      }
+      expect(diagnostic).toMatchObject({
+        looks: {
+          session: 'member',
+          ready: false,
+          lastFrameMs: expect.any(Number),
+          meterNowMs: expect.any(Number),
+        },
+        lastMeterSampleMs: expect.any(Number),
+      })
+      // The shell can briefly open before session verification. Its last frame is what blocks
+      // settling, and the first ready time still belongs to the diagnostic.
+      for (const time of [diagnostic.looks.firstReadyMs, diagnostic.looks.lastShiftMs]) {
+        if (time !== null) expect(time).toBeGreaterThanOrEqual(0)
+      }
+      expect(diagnostic.outstandingApiCount).toBeGreaterThan(0)
+      expect(diagnostic.outstandingApiAgesMs).toHaveLength(diagnostic.outstandingApiCount)
+      for (const age of diagnostic.outstandingApiAgesMs)
+        expect(age).toBeGreaterThanOrEqual(0)
+    } finally {
+      release()
+    }
+
+    const snapshot = await settleMemberLooks(page, inflight, testInfo)
+    expect(diagnostics()).toHaveLength(1)
+    expectWithinBudget(snapshot, 0, 'Looks after the held read finishes')
+    await expectMemberContent(page, 'looks', 'populated', memberId)
+    expectUnknownReadsNone(router)
+  })
 
   test('[P0] 7.7-E2E-001 member home cold load, ritual 503: sample and Retry in place, within budget', async ({
     page,

@@ -5,6 +5,7 @@ import {
   TRIPS_PATH,
   savedLookListResponseSchema,
   tripPackingResponseSchema,
+  updateTripPackingInputSchema,
   type SavedLocation,
   type SavedLookContract,
   type TripDetail,
@@ -226,6 +227,70 @@ it('[7.34-WEB] presents confirmed checks through a refused save and a revision c
     [{ ...target, checked: true, revision: 0 }],
     [{ ...target, checked: false, revision: 1 }],
   ])
+})
+
+it('[7.34-WEB] shows an accepted check after Back and reopen during the save', async () => {
+  let item: TripPackingItem = {
+    kind: 'garment',
+    itemId: 'owned-linen-shirt',
+    category: 'top',
+    label: 'Linen shirt',
+    checked: false,
+    revision: 0,
+  }
+  let releaseWrite!: () => void
+  const heldWrite = new Promise<void>((resolve) => {
+    releaseWrite = resolve
+  })
+  const read = vi.fn()
+  const write = vi.fn()
+  const path = `*${TRIPS_PATH}/${summary.id}/packing`
+  const response = () => HttpResponse.json({ data: { items: [item] } })
+  useMswHandlers(
+    http.get(`*${TRIPS_PATH}`, () => HttpResponse.json({ data: [summary] })),
+    http.get(`*${TRIPS_PATH}/${summary.id}`, () => HttpResponse.json({ data: detail })),
+    http.get(path, () => {
+      read()
+      return response()
+    }),
+    http.put(path, async ({ request }) => {
+      const input = updateTripPackingInputSchema.parse(await request.json())
+      write(input)
+      if (write.mock.calls.length === 1) await heldWrite
+      item = { ...item, checked: input.checked, revision: item.revision + 1 }
+      return response()
+    })
+  )
+
+  const user = userEvent.setup()
+  render(<TripsSection />)
+  await user.click(await screen.findByRole('button', { name: location.label }))
+  await user.click(await screen.findByRole('button', { name: 'Packing list' }))
+  const shirt = () => screen.findByRole('checkbox', { name: 'Linen shirt' })
+  expect(await shirt()).not.toBeChecked()
+  try {
+    await user.click(await shirt())
+    await waitFor(() => expect(write).toHaveBeenCalledOnce())
+    expect(await screen.findByText('Saving packing list…')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Back to trip' }))
+    await user.click(screen.getByRole('button', { name: 'Packing list' }))
+
+    expect(screen.queryByRole('checkbox', { name: 'Linen shirt' })).toBeNull()
+    expect(read).toHaveBeenCalledOnce()
+    expect(screen.queryByText('Packing list saved.')).toBeNull()
+  } finally {
+    releaseWrite()
+  }
+
+  expect(await shirt()).toBeChecked()
+  expect(read).toHaveBeenCalledTimes(2)
+  await user.click(await shirt())
+  await waitFor(() => expect(write).toHaveBeenCalledTimes(2))
+  expect(write.mock.calls[1]).toEqual([
+    { kind: item.kind, itemId: item.itemId, checked: false, revision: 1 },
+  ])
+  expect(await screen.findByText('Packing list saved.')).toBeVisible()
+  expect(await shirt()).not.toBeChecked()
 })
 
 it('[7.33-WEB] validates the inclusive span in the form and creates a one-day trip', async () => {

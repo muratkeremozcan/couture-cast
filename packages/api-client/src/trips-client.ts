@@ -24,7 +24,7 @@ import {
   type TripsApi,
   type WardrobeApi,
 } from './generated'
-import { withRequestDeadline } from './request-deadline'
+import { abortError, withRequestDeadline } from './request-deadline'
 
 type TripApi = TripsApi &
   Pick<LocationsApi, 'apiV1LocationsGet'> &
@@ -175,11 +175,15 @@ function requestStatus(error: unknown): number | null {
   return error instanceof ResponseError ? error.response.status : null
 }
 
-/** Account-scoped state for the web and native Trips sections. A new read fences late writes. */
+/** Account-scoped state for the web and native Trips sections. */
 export class TripsPlan {
   private state = initialState
   private request: AbortController | null = null
   private openId: string | null = null
+  private readonly packingWrites = new Map<
+    string,
+    { controller: AbortController; pending: Promise<unknown> }
+  >()
   private readonly listeners = new Set<() => void>()
 
   constructor(
@@ -209,15 +213,32 @@ export class TripsPlan {
     for (const listener of this.listeners) listener()
   }
 
-  cancel = () => {
+  private cancelRequest() {
     this.request?.abort()
     this.request = null
+  }
+
+  cancel = () => {
+    this.cancelRequest()
+    for (const { controller } of this.packingWrites.values()) controller.abort()
+    this.packingWrites.clear()
+  }
+
+  private async readPackingAfterWrite(tripId: string, signal: AbortSignal) {
+    const write = this.packingWrites.get(tripId)
+    if (write && !write.controller.signal.aborted) {
+      // Read server state after the save settles, including conflicts or uncertain failures.
+      await write.pending.catch(() => undefined)
+      if (signal.aborted || !this.isCurrent()) throw abortError('Trip request superseded')
+    }
+    return this.trips.readPacking(tripId, signal)
   }
 
   private async run<T>(
     send: (signal: AbortSignal) => Promise<T>,
     success: (result: T) => void,
-    failure: () => void = () => this.set({ error: 'request' })
+    failure: () => void = () => this.set({ error: 'request' }),
+    packingTripId?: string
   ) {
     if (this.request || !this.isCurrent()) return
     const controller = new AbortController()
@@ -225,21 +246,29 @@ export class TripsPlan {
     const current = () => this.request === controller && this.isCurrent()
     this.set({ busy: true, error: null, saved: false })
     try {
-      const result = await send(controller.signal)
+      const pending = send(controller.signal)
+      if (packingTripId !== undefined) {
+        this.packingWrites.set(packingTripId, { controller, pending })
+      }
+      const result = await pending
       if (current()) success(result)
     } catch (error) {
       if (!current()) return
       const status = requestStatus(error)
-      if (status === 401 || status === 403) {
+      if (status === 401 || status === 403 || status === 503) {
+        this.cancel()
         this.openId = null
-        this.set({ ...initialState, access: 'denied' })
-      } else if (status === 503) {
-        this.openId = null
-        this.set({ ...initialState, access: 'failed' })
+        this.set({ ...initialState, access: status === 503 ? 'failed' : 'denied' })
       } else {
         failure()
       }
     } finally {
+      if (
+        packingTripId !== undefined &&
+        this.packingWrites.get(packingTripId)?.controller === controller
+      ) {
+        this.packingWrites.delete(packingTripId)
+      }
       if (current()) {
         this.request = null
         this.set({ busy: false })
@@ -251,7 +280,7 @@ export class TripsPlan {
     if (this.request && this.state.access === 'loading') return
     const { draft, view } = this.state
     const packingOpen = view === 'packing'
-    this.cancel()
+    this.cancelRequest()
     this.set({ ...initialState, ...(packingOpen && { view: 'packing' }) })
     const tripId = this.openId
     await this.run(
@@ -267,7 +296,7 @@ export class TripsPlan {
         let packing: TripPackingItem[] | null = null
         if (packingOpen && detail && !signal.aborted && this.isCurrent()) {
           try {
-            const { items } = await this.trips.readPacking(detail.id, signal)
+            const { items } = await this.readPackingAfterWrite(detail.id, signal)
             packing = items
           } catch (error) {
             const status = requestStatus(error)
@@ -312,7 +341,13 @@ export class TripsPlan {
   }
 
   back = () => {
-    this.cancel()
+    const write = this.openId && this.packingWrites.get(this.openId)
+    if (write && write.controller === this.request) {
+      // Stop updating the view while keeping the dispatched save available to a reopen.
+      this.request = null
+    } else {
+      this.cancelRequest()
+    }
     if (this.state.view === 'packing') {
       this.set({ view: 'detail', packing: null, busy: false, error: null, saved: false })
       return
@@ -443,7 +478,7 @@ export class TripsPlan {
       return
     this.set({ view: 'packing', packing: null })
     return this.run(
-      (signal) => this.trips.readPacking(detail.id, signal),
+      (signal) => this.readPackingAfterWrite(detail.id, signal),
       ({ items }) => this.set({ packing: items }),
       () => this.set({ error: 'packingRead' })
     )
@@ -481,7 +516,8 @@ export class TripsPlan {
           error: conflict ? 'packingConflict' : null,
           saved: !conflict,
         }),
-      () => this.set({ error: 'packingSave' })
+      () => this.set({ error: 'packingSave' }),
+      detail.id
     )
   }
 }
