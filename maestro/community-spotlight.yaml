@@ -29,6 +29,8 @@ tags:
     visible:
       id: 'community-card-image-loaded-seed-spotlight-1'
     timeout: 20000
+- takeScreenshot:
+    path: maestro/artifacts/community-spotlight-populated
 - scrollUntilVisible:
     element:
       id: 'community-card-near-you-seed-spotlight-1'
