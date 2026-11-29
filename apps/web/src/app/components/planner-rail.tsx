@@ -676,6 +676,14 @@ function PlannerWeek({
   /** Every week read in flight, so closing the rail aborts all of them, overlapping ones too. */
   const readControllersRef = useRef<Set<AbortController>>(new Set())
   const reshuffleControllersRef = useRef<Map<string, AbortController>>(new Map())
+
+  const announceWeekReady = useCallback(
+    (silent: boolean | undefined) => {
+      if (silent || reshuffleControllersRef.current.size > 0) return
+      setAnnouncement(t('commerce.premium.planner.announce.ready'))
+    },
+    [t]
+  )
   /**
    * Advances each time a reshuffle result lands. A week read that started before it carries
    * older versions of the day, so its answer is dropped rather than undoing the reshuffle.
@@ -773,6 +781,7 @@ function PlannerWeek({
         }
         setPlannerData(data)
         setEntitlementState('entitled')
+        announceWeekReady(options.silent)
       } catch (loadError: unknown) {
         if (!current()) return
         // A foreground read that failed after a reshuffle produced a newer week must not
@@ -807,6 +816,7 @@ function PlannerWeek({
     },
     [
       owner,
+      announceWeekReady,
       settleSupersededRead,
       settleLateFailure,
       setEntitlementState,
