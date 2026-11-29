@@ -190,7 +190,7 @@ export function TodayOutfitPicture({
               >
                 <span className="flex flex-col items-center gap-1" aria-hidden="true">
                   {!enlarged && (compact || ownPhoto) && (
-                    <span className="relative block h-9 w-9 shrink-0 overflow-hidden rounded">
+                    <span className="relative block h-9 w-9 shrink-0 overflow-hidden rounded-sm">
                       <OutfitPieceArt
                         key={slot.itemId}
                         piece={pictureSlot}
