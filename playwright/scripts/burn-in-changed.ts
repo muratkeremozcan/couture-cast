@@ -19,13 +19,12 @@ import type { BurnInOptions } from '@seontechnologies/playwright-utils/burn-in'
  */
 
 /**
- * Test runs one burn-in shard owns. A shard pays about 8 minutes of fixed setup (install,
- * Supabase from its image cache, the web build, the database reset), up to 10 more when
- * Supabase spends its whole start budget, and burn-in runs one worker at about 1.3 s per
- * test run (465 runs took 10.4 min on 2026-11-10). 200 runs keep the worst case under the
- * 20-minute PR job limit whatever a PR changes.
+ * Test runs one burn-in shard owns. Allow about 8 minutes for setup (install, Supabase,
+ * the web build, the database reset). PR #323's one worker took about 4.6 seconds per run
+ * across 192 executions. At that rate 128 runs take about 10 minutes, leaving time for
+ * cleanup within the 20-minute job limit. PSP balances each shard by recorded duration.
  */
-export const BURN_IN_RUNS_PER_SHARD = 200
+export const BURN_IN_RUNS_PER_SHARD = 128
 /** Runner cost cap; past it a shard runs more than its budget instead of fanning out further. */
 export const BURN_IN_MAX_SHARDS = 8
 

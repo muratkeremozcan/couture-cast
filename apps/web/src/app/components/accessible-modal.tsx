@@ -31,6 +31,8 @@ export interface AccessibleModalProps {
   isOpen: boolean
   suspended?: boolean
   onClose: () => void
+  /** Handles Escape within the top modal and returns true when consumed. */
+  onEscape?: () => boolean
   titleId: string
   title: string
   surface?: 'default' | 'theme'
@@ -130,6 +132,7 @@ export function AccessibleModal({
   isOpen,
   suspended = false,
   onClose,
+  onEscape,
   titleId,
   title,
   surface = 'default',
@@ -174,6 +177,8 @@ export function AccessibleModal({
   )
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
+  const onEscapeRef = useRef(onEscape)
+  onEscapeRef.current = onEscape
 
   // The page-level state every open dialog shares (background inertness, scroll lock,
   // which dialog Escape closes) belongs to the modal stack. A dialog keeps its open
@@ -191,6 +196,7 @@ export function AccessibleModal({
       id,
       order: openOrderRef.current,
       close: () => onCloseRef.current(),
+      onEscape: () => onEscapeRef.current?.() ?? false,
     })
   }, [id, isOpen, suspended])
 

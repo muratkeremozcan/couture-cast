@@ -160,6 +160,7 @@ export {
   radius,
   SCRIM_OPACITY,
   SHADOW_COLOR,
+  SHARE_CARD_FACE_COVER_COLOR,
   shell,
   space,
   SPACE_SCALE_PX,

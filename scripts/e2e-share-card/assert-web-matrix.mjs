@@ -31,6 +31,9 @@ export const SHARED_BEHAVIORS = [
   'P-CANCEL P-IDENTITY:',
   'P-CANCEL-SAVE:',
   'P-MODAL-STACK:',
+  'P-FACE-PRIVACY-BYTES:',
+  'P-FACE-PRIVACY-FALLBACK:',
+  'P-FACE-PRIVACY-STALE:',
 ]
 /**
  * Story 6.9 Web Share behaviors. Each runs once per browser as a shared case, never per
