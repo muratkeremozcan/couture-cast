@@ -381,6 +381,12 @@ describe('Screen budget and first content: native Looks', () => {
         // The CC-7.11 rows are gone (D1, D6).
         expect(targets).not.toContain('looks-capsules-row')
         expect(targets).not.toContain('looks-plan-row')
+        if (segment === 'plan' && fixture === 'populated') {
+          expect(targets).toContain('planner-looks-per-day')
+          expect(
+            targets.filter((key) => key.startsWith('planner-looks-per-day-'))
+          ).toEqual([])
+        }
         // The member lookbook and free Plan each expose one primary action.
         const free = segment === 'plan' && fixture !== 'populated'
         const primary =

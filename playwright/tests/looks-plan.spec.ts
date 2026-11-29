@@ -9,6 +9,7 @@
 // CC-7.17 copy acceptance: _bmad-output/project-knowledge/learning-path-step-by-step.md#step-74-teen-voice-and-copy
 import type { Page } from '@playwright/test'
 import { plannerResponseSchema } from '@couture/api-client/contracts/http'
+import { screenBudget } from '@couture/utils'
 import { expect, test } from '../support/fixtures/merged-fixtures'
 import { SCHEMES, waitForShellSettled } from '../support/helpers/app-shell'
 import { expectInFold, FOLD_VIEWPORT, foldBand } from '../support/helpers/five-tab'
@@ -19,6 +20,11 @@ import {
   type LookSeed,
 } from '../support/helpers/looks-fixtures'
 import { bodies, type ShellScreen } from '../support/helpers/shell-fixtures'
+import {
+  expectMeasureFloors,
+  expectWithinBudget,
+  measureWebScreen,
+} from '../support/helpers/screen-budget'
 
 // The fixture shell seeds its own bearer; the stored auth session would sign in a real member.
 test.use({ authSessionEnabled: false, viewport: FOLD_VIEWPORT })
@@ -233,10 +239,10 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
     for (const id of OLD_LOCK_IDS) await expect(page.getByTestId(id), id).toHaveCount(0)
   })
 
-  test('looks per day keeps the first look and daily action in the phone fold and restores the member preference', async ({
+  test('looks per day fits the phone budget and restores the member preference', async ({
     page,
     interceptNetworkCall,
-  }) => {
+  }, testInfo) => {
     const fixture = await openLooksFixture(page, interceptNetworkCall, {
       looks: LOOKS,
       capsules: CAPSULES,
@@ -296,12 +302,11 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
 
     await page.goto('/looks?segment=plan')
     await waitForShellSettled(page, fixture.router)
-    const group = page.getByRole('radiogroup', { name: 'Looks per day' })
+    const choice = page.getByRole('combobox', { name: 'Looks per day' })
     const day = page.getByTestId(`planner-day-${date}`)
     const outfits = day.locator('[data-testid^="planner-outfit-"]')
-    const option = (count: number) => group.getByRole('radio', { name: String(count) })
     const expectCount = async (count: number) => {
-      await expect(option(count)).toBeChecked()
+      await expect(choice).toHaveValue(String(count))
       await expect(outfits).toHaveCount(count)
       for (const [index, scenario] of scenarios.slice(0, count).entries()) {
         const outfit = outfits.nth(index)
@@ -312,20 +317,32 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
     }
 
     await expectCount(1)
+    await expect(choice.locator('option')).toHaveText(['1', '2', '3'])
     await expectInFold(page, outfits.first(), 'first Plan outfit')
     await expectInFold(
       page,
       day.getByTestId(`planner-reshuffle-${date}`),
       'Plan daily action'
     )
+    await page.setViewportSize(screenBudget.measure.viewport)
+    const measurement = await measureWebScreen(page, 'looks')
+    expectMeasureFloors(measurement, 'looks')
+    expect(measurement.targetsAboveFold.map(({ key }) => key)).toContain(
+      'planner-looks-per-day'
+    )
+    await expectWithinBudget(testInfo, 'looks', 'populated', measurement, {
+      label: '-plan',
+    })
+    await page.setViewportSize(FOLD_VIEWPORT)
+
     const initialReads = plannerReads()
     expect(initialReads).toBeGreaterThan(0)
-    await option(1).focus()
-    await option(1).press('ArrowRight')
+    await choice.focus()
+    await choice.press('ArrowDown')
     await expectCount(2)
-    await expect(option(2)).toBeFocused()
+    await expect(choice).toBeFocused()
     for (const count of [3, 1, 3, 2]) {
-      await option(count).click()
+      await choice.selectOption(String(count))
       await expectCount(count)
     }
     expect(plannerReads()).toBe(initialReads)

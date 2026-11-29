@@ -312,10 +312,18 @@ describe('PlannerScreen (Story 5.5)', () => {
     )
     const requests = recordApiRequests()
     setMobileApplicationUserId(memberA)
-    const option = (count: number) => screen.getByRole('radio', { name: String(count) })
+    const choice = () => screen.getByRole('button', { name: /^Looks per day, [123]$/ })
+    const setCount = async (count: number) => {
+      if (choice().getAttribute('aria-expanded') === 'false') press(choice())
+      const group = await screen.findByRole('radiogroup', { name: 'Looks per day' })
+      const option = within(group).getByRole('radio', { name: String(count) })
+      press(option)
+      await waitFor(() => expect(option).toBeChecked())
+      expect(choice()).toHaveAttribute('aria-expanded', 'true')
+    }
     const expectScenarios = async (labels: string[]) => {
       await waitFor(() => {
-        expect(option(labels.length)).toBeChecked()
+        expect(choice()).toHaveAccessibleName(`Looks per day, ${labels.length}`)
         const day = within(screen.getByTestId(`planner-day-${date}`))
         const outfits = day.getAllByTestId(/^planner-outfit-/)
         expect(outfits).toHaveLength(labels.length)
@@ -333,10 +341,12 @@ describe('PlannerScreen (Story 5.5)', () => {
     try {
       const plan = await render(<PlannerBody />)
       await expectScenarios(morning)
+      expect(choice()).toHaveAttribute('aria-expanded', 'false')
+      expect(screen.queryByRole('radiogroup', { name: 'Looks per day' })).toBeNull()
       const initialRequests = [...requests]
       expect(initialRequests).toContain('/api/v1/commerce/premium/planner')
       for (const labels of [throughMidday, allScenarios, morning, allScenarios]) {
-        press(option(labels.length))
+        await setCount(labels.length)
         await expectScenarios(labels)
       }
       expect(requests).toEqual(initialRequests)
@@ -346,7 +356,7 @@ describe('PlannerScreen (Story 5.5)', () => {
       await expectScenarios(allScenarios)
       act(() => setMobileApplicationUserId(memberB))
       await expectScenarios(morning)
-      press(option(2))
+      await setCount(2)
       await expectScenarios(throughMidday)
       act(() => setMobileApplicationUserId(memberA))
       await expectScenarios(allScenarios)

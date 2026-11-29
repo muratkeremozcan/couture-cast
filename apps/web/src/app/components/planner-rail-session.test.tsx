@@ -211,25 +211,25 @@ describe('PlannerRail follows the web session', () => {
     session.stored = true
     publish({ identity: memberA, bearer: 'token-a' })
     const rail = renderSection()
-    const option = (count: number) => screen.getByRole('radio', { name: String(count) })
+    const choice = () => screen.getByRole('combobox', { name: 'Looks per day' })
     const expectSelected = async (count: number) => {
-      await waitFor(() => expect(option(count)).toBeChecked())
+      await waitFor(() => expect(choice()).toHaveValue(String(count)))
     }
 
     try {
       await expectSelected(1)
-      fireEvent.click(option(3))
+      fireEvent.change(choice(), { target: { value: '3' } })
       await expectSelected(3)
 
       publish({ identity: memberB, bearer: 'token-b' })
       await expectSelected(1)
-      fireEvent.click(option(2))
+      fireEvent.change(choice(), { target: { value: '2' } })
       await expectSelected(2)
 
       session.stored = false
       publish({ identity: null, bearer: null })
       expect(await screen.findByTestId('plan-free-preview')).toBeInTheDocument()
-      expect(screen.queryByRole('radiogroup', { name: 'Looks per day' })).toBeNull()
+      expect(screen.queryByRole('combobox', { name: 'Looks per day' })).toBeNull()
 
       session.stored = true
       publish({ identity: memberA, bearer: 'token-a' })
