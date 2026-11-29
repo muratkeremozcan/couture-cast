@@ -340,7 +340,7 @@ function ReadyDayCard({
 
       {notice && (
         <p
-          role={notice.isError ? 'alert' : 'status'}
+          role={notice.isError ? 'alert' : undefined}
           aria-live={notice.isError ? 'assertive' : undefined}
           className={`text-xs font-medium ${notice.isError ? 'text-danger-ink' : 'text-theme-card-text'}`}
           data-testid={notice.isError ? `planner-day-alert-${day.planDate}` : undefined}
@@ -748,6 +748,7 @@ function PlannerWeek({
       // The bridge publishes again once it names this member; until then nothing is asked.
       if (!isLiveOwner(owner)) return
       if (!options.silent) {
+        setAnnouncement(null)
         setEntitlementState('checking')
         setRecheckFailedAt(null)
       }
@@ -772,7 +773,6 @@ function PlannerWeek({
         }
         setPlannerData(data)
         setEntitlementState('entitled')
-        setAnnouncement(t('commerce.premium.planner.announce.ready'))
       } catch (loadError: unknown) {
         if (!current()) return
         // A foreground read that failed after a reshuffle produced a newer week must not
@@ -807,7 +807,6 @@ function PlannerWeek({
     },
     [
       owner,
-      t,
       settleSupersededRead,
       settleLateFailure,
       setEntitlementState,
@@ -878,8 +877,9 @@ function PlannerWeek({
 
   const handleReshuffle = useCallback(
     async (day: PlannerReadyDay, index: number) => {
-      if (busyPlanDate !== null || !isLiveOwner(owner)) return
+      if (reshuffleControllersRef.current.size > 0 || !isLiveScope(scope)) return
       setBusyPlanDate(day.planDate)
+      setAnnouncement(null)
       setDayNotices((current) => {
         const next = { ...current }
         delete next[day.planDate]
@@ -887,7 +887,7 @@ function PlannerWeek({
       })
       const controller = new AbortController()
       reshuffleControllersRef.current.set(day.planDate, controller)
-      const current = () => !controller.signal.aborted && isLiveOwner(owner)
+      const current = () => !controller.signal.aborted && isLiveScope(scope)
       const dayLabel = plannerDayLabel(day.planDate, index, locale, t)
 
       try {
@@ -916,14 +916,15 @@ function PlannerWeek({
             latestLooksPerDay.current
           )
         ) {
+          const text = t('commerce.premium.planner.reshuffle.hiddenUpdated')
           setDayNotices((notices) => ({
             ...notices,
             [day.planDate]: {
-              text: t('commerce.premium.planner.reshuffle.hiddenUpdated'),
+              text,
               isError: false,
             },
           }))
-          setAnnouncement(null)
+          setAnnouncement(text)
         } else {
           setAnnouncement(
             unchanged
@@ -967,7 +968,7 @@ function PlannerWeek({
         reshuffleControllersRef.current.delete(day.planDate)
       }
     },
-    [busyPlanDate, startRead, locale, owner, t, setEntitlementState, setPlannerData]
+    [startRead, locale, scope, t, setEntitlementState, setPlannerData]
   )
 
   const handleRetry = useCallback(() => {
@@ -1035,11 +1036,15 @@ function PlannerWeek({
         (entitlementState === 'entitled' || entitlementState === 'missing_city') && (
           <TripsSection />
         )}
-      {announcement && (
-        <div role="status" aria-live="polite" className="sr-only">
-          {announcement}
-        </div>
-      )}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="sr-only"
+        data-testid="planner-reshuffle-announcement"
+      >
+        {entitlementState === 'entitled' ? announcement : null}
+      </div>
     </>
   )
 }

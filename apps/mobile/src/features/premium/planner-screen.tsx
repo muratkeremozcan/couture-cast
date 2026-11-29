@@ -29,6 +29,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import {
   ActivityIndicator,
   Image,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -56,11 +57,13 @@ import {
   resolveSupportedLocale,
   type PlannerDayResult,
   type PlannerReadyDay,
+  type PlannerReshuffleResponse,
   type PlannerResponse,
   type PlannerScenarioOutfit,
 } from '@couture/api-client/contracts/http'
 
 import { createSchemeStyles, Text, View } from '@/components/themed'
+import { dispatchMobileAnnouncement } from '@/components/save-feedback/save-feedback-context'
 import { useAppTheme } from '@/src/theme/theme-context'
 import { useTokens } from '@/src/theme/tokens'
 import { SampleGarmentArt } from '@/src/features/preview/guest-preview-parts'
@@ -177,6 +180,17 @@ function replaceDay(
   next: PlannerReadyDay
 ): PlannerDayResult[] {
   return days.map((day) => (day.planDate === next.planDate ? next : day))
+}
+
+function reshuffleFeedbackKey(
+  day: PlannerReadyDay,
+  result: PlannerReshuffleResponse['data'],
+  count: PlannerLooksPerDay
+) {
+  if (result.unchanged) return 'unchanged'
+  return reshuffleChangedOnlyHiddenLooks(day.outfits, result.day.outfits, count)
+    ? 'hiddenUpdated'
+    : 'success'
 }
 
 /**
@@ -576,6 +590,7 @@ function MemberPlannerBody({
     refresh()
     const unsubscribe = onLocationsChanged(() => {
       writeControllerRef.current?.abort()
+      writeControllerRef.current = null
       setBusyDate(null)
       setDayNotices({})
       setScreenState('loading')
@@ -589,10 +604,11 @@ function MemberPlannerBody({
 
   const handleReshuffle = useCallback(
     async (day: PlannerReadyDay): Promise<void> => {
-      if (busyDate !== null || week === null) return
+      if (writeControllerRef.current || week === null) return
 
       const controller = new AbortController()
       writeControllerRef.current = controller
+      const current = () => !controller.signal.aborted && mobileIdentityEpoch() === epoch
       setBusyDate(day.planDate)
 
       try {
@@ -603,32 +619,26 @@ function MemberPlannerBody({
           locale: activeLocale,
           signal: controller.signal,
         })
-        if (controller.signal.aborted) return
+        if (!current()) return
         setWeek((current) =>
           current === null
             ? current
             : { ...current, days: replaceDay(current.days, result.day) }
         )
-        const onlyHidden = reshuffleChangedOnlyHiddenLooks(
-          day.outfits,
-          result.day.outfits,
-          latestLooksPerDay.current
-        )
+        const feedback = reshuffleFeedbackKey(day, result, latestLooksPerDay.current)
+        const text = t(`commerce.premium.planner.reshuffle.${feedback}`)
         setDayNotices((prev) => ({
           ...prev,
           [day.planDate]: {
-            text: t(
-              result.unchanged
-                ? 'commerce.premium.planner.reshuffle.unchanged'
-                : onlyHidden
-                  ? 'commerce.premium.planner.reshuffle.hiddenUpdated'
-                  : 'commerce.premium.planner.reshuffle.success'
-            ),
+            text,
             isError: false,
           },
         }))
+        if (feedback === 'hiddenUpdated' && Platform.OS === 'ios') {
+          dispatchMobileAnnouncement(text, 'polite')
+        }
       } catch (writeError: unknown) {
-        if (controller.signal.aborted) return
+        if (!current()) return
         const reason = plannerFailureReason(writeError)
         if (reason === 'version_conflict') {
           setDayNotices((prev) => ({
@@ -669,7 +679,7 @@ function MemberPlannerBody({
         }
       }
     },
-    [activeLocale, busyDate, refresh, t, week]
+    [activeLocale, epoch, refresh, t, week]
   )
 
   const freePreview = screenState === 'signed_out' || screenState === 'locked'

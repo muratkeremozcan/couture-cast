@@ -81,6 +81,8 @@ Web uses a native select. Native shows the current value in a disclosure button 
 group below it. This keeps the default Plan at one chooser target in the phone screen budget.
 The chooser appears when the week has a ready day. A reshuffle preserves the full response and
 reports when only hidden looks changed. Feedback uses the count selected when the response arrives.
+Web keeps a single polite region empty until a reshuffle finishes. iOS announces the current
+hidden-only completion through the existing native announcement helper.
 
 ## Plan change log
 
