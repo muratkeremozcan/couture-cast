@@ -1,4 +1,5 @@
-import type { Page, Request } from '@playwright/test'
+import { setTimeout as delay } from 'node:timers/promises'
+import type { Page, Request, TestInfo } from '@playwright/test'
 import { recurse } from '@seontechnologies/playwright-utils/recurse'
 
 /**
@@ -357,7 +358,7 @@ export async function readMeter(page: Page, sinceMs = 0): Promise<MeterSnapshot>
  * A failure-only read for the production canary. The page returns timing and allowlisted
  * state without copying any DOM text, test IDs, or shift sources into the result.
  */
-export function readSettleDiagnostics(page: Page, screen: string) {
+function readSettleDiagnostics(page: Page, screen: string) {
   return page.evaluate(
     ({ key, screen }) => {
       const marker = document.documentElement.getAttribute('data-session')
@@ -444,4 +445,44 @@ export async function settleTransition(
     { timeout: timeoutMs, interval: 100, log: false }
   )
   return snapshot
+}
+
+/** The member Looks canary captures a sanitized attachment only if settling fails. */
+export async function settleMemberLooks(
+  page: Page,
+  inflight: ReturnType<typeof trackInflight>,
+  testInfo: TestInfo,
+  timeoutMs?: number
+) {
+  let lastMeterSampleMs: number | null = null
+  try {
+    return await settleTransition(page, {
+      screen: 'looks',
+      fromMs: 0,
+      inflight: inflight.count,
+      quietMs: 2000,
+      timeoutMs,
+      onSample: (nowMs) => {
+        lastMeterSampleMs = nowMs
+      },
+    })
+  } catch (error) {
+    const outstandingApiAgesMs = inflight.agesMs()
+    const looks = await Promise.race([
+      readSettleDiagnostics(page, 'looks').catch(() => null),
+      delay(1000, null, { ref: false }),
+    ])
+    await testInfo
+      .attach('member-looks-settle-failure', {
+        body: JSON.stringify({
+          looks,
+          lastMeterSampleMs,
+          outstandingApiCount: outstandingApiAgesMs.length,
+          outstandingApiAgesMs,
+        }),
+        contentType: 'application/json',
+      })
+      .catch(() => undefined)
+    throw error
+  }
 }

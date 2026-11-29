@@ -165,7 +165,7 @@ test.describe('CC-7.33 Trips @local-lane', () => {
   })
 })
 
-test('[P0] [7.34-WEB] marks the source and reloads the server-confirmed checkbox @local-lane', async ({
+test('[P0] [7.34-WEB] keeps the server-confirmed packing checkbox through Back, reopen, and reload @local-lane', async ({
   page,
   interceptNetworkCall,
 }) => {
@@ -195,7 +195,7 @@ test('[P0] [7.34-WEB] marks the source and reloads the server-confirmed checkbox
   }
   const packingPath = `${TRIPS}/${TRIP_ID}/packing`
   let saved = closetItem
-  let packingReads = 0
+  const packingReadRevisions: number[] = []
   let packingWrites = 0
   let releaseWrite!: () => void
   const pendingWrite = new Promise<void>((resolve) => {
@@ -225,7 +225,7 @@ test('[P0] [7.34-WEB] marks the source and reloads the server-confirmed checkbox
     handler: async (route, request) => {
       expect(fixtureOwner(request.headers().authorization)).toBe(fixture.memberId)
       if (request.method() === 'GET') {
-        packingReads += 1
+        packingReadRevisions.push(saved.revision)
       } else {
         expect(request.method()).toBe('PUT')
         packingWrites += 1
@@ -261,31 +261,39 @@ test('[P0] [7.34-WEB] marks the source and reloads the server-confirmed checkbox
   const shirt = closet.getByRole('checkbox', { name: 'Linen shirt' })
   const shoes = catalog.getByRole('checkbox', { name: 'Loafers' })
   await expect(shirt).not.toBeChecked()
-  const write = page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === packingPath &&
-      response.request().method() === 'PUT'
-  )
-  try {
-    await shirt.press('Space')
-    await expect(packing.getByRole('status')).toHaveText('Saving packing list…')
-    await expect(shirt).toHaveAttribute('aria-disabled', 'true')
-    await expect(shirt).not.toBeChecked()
-    await shirt.press('Space')
-    await expect(shirt).not.toBeChecked()
-  } finally {
-    releaseWrite()
-  }
-  expect((await write).status()).toBe(200)
+  const isPackingPut = (request: Request) =>
+    new URL(request.url()).pathname === packingPath && request.method() === 'PUT'
+  const [write] = await Promise.all([
+    page.waitForResponse((response) => isPackingPut(response.request())),
+    (async () => {
+      try {
+        await Promise.all([page.waitForRequest(isPackingPut), shirt.press('Space')])
+        await expect(packing.getByRole('status')).toHaveText('Saving packing list…')
+        await expect(shirt).toHaveAttribute('aria-disabled', 'true')
+        await expect(shirt).not.toBeChecked()
+        await shirt.press('Space')
+        await expect(shirt).not.toBeChecked()
+
+        await trips.getByRole('button', { name: 'Back to trip' }).click()
+        await trips.getByRole('button', { name: 'Packing list', exact: true }).click()
+        await expect(packing.getByRole('status')).toHaveText('Loading packing list…')
+        await expect(shirt).toHaveCount(0)
+        expect(packingReadRevisions).toEqual([0])
+      } finally {
+        releaseWrite()
+      }
+    })(),
+  ])
+  expect(write.status()).toBe(200)
   await expect(shirt).toBeChecked()
   expect(packingWrites).toBe(1)
+  expect(packingReadRevisions).toEqual([0, 1])
   await expect(shoes).not.toBeChecked()
 
-  const readsBeforeReload = packingReads
   await page.reload()
   await openPacking()
   await expect(shirt).toBeChecked()
   await expect(shoes).not.toBeChecked()
-  expect(packingReads).toBeGreaterThan(readsBeforeReload)
+  expect(packingReadRevisions).toEqual([0, 1, 1])
   expect(fixture.router.unauthenticated()).toEqual([])
 })
