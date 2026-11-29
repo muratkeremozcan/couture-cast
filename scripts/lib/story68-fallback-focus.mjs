@@ -434,7 +434,7 @@ export async function runStory68FallbackFocus(
         try {
           await feed.restore()
         } catch (error) {
-          throw new AggregateError(
+          failure = new AggregateError(
             [failure, error].filter(Boolean),
             'fallback_feed_restore_failed'
           )

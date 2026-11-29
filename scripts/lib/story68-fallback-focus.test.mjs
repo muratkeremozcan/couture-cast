@@ -87,14 +87,14 @@ for (const [restoreFails, outcome] of [
     const rows = (ids) => ids.map((id) => ({ id }))
     const queryFeed = async (connection, sql, [ids]) => {
       assert.equal(connection, url)
-      if (sql.includes(`SET "status" = 'withdrawn'`)) {
+      if (/SET "status" = 'withdrawn'/.test(sql)) {
         order.push('scope')
         assert.deepEqual(ids, kept)
         const removed = [...published].filter((id) => !kept.includes(id))
         for (const id of removed) published.delete(id)
         return { rows: rows(removed) }
       }
-      if (sql.includes(`SET "status" = 'published'`)) {
+      if (/SET "status" = 'published'/.test(sql)) {
         order.push('restore')
         if (restoreFails) throw new Error('scope_restore_io_failed')
         assert.deepEqual(ids, ['lookbook-2', ...ranked])
