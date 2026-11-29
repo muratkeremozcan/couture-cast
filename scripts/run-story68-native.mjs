@@ -1059,6 +1059,7 @@ if (command === 'prebuild') {
     'ShareCardHeaderSemantics.swift',
     'ShareCardHeaderQuery.swift',
     'ShareCardComposerDismissal.swift',
+    'ShareCardLocaleSelection.swift',
   ])
     fs.copyFileSync(
       path.join(root, 'apps/mobile/native-tests', name),

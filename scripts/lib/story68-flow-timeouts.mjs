@@ -47,19 +47,19 @@ export const EXPO_GO_OPEN_WORST_CASE_MS =
 
 /**
  * open-post.yaml waits for Community (10 s), the feed (20 s), the title scroll (30 s),
- * the detail (15 s), the Share control scroll (30 s) and the preview (20 s). The slower
- * iOS path also budgets 11 steps: two feed-state checks, eight walk iterations and the
- * post assertion. Each of the three Share attempts budgets two title guards, the iOS
+ * the detail (15 s), the Share control scroll (30 s) and the preview (20 s), plus three
+ * feed-state checks. Each of the three Share attempts budgets two title guards, the iOS
  * lift swipe and a 5 s wait for the composer title.
  */
 export const OPEN_POST_TAP_ATTEMPTS = 3
 export const OPEN_POST_PRESS_WAIT_MS = 5_000
 // The attempt guard, the lift swipe and the guard before the tap each cost one budgeted step.
 export const OPEN_POST_ATTEMPT_STEPS = 3
+const OPEN_POST_TIMEOUT_MS = 362_500
 export const OPEN_POST_WORST_CASE_MS =
   FLOW_STARTUP_MS +
   125_000 +
-  11 * CONDITION_CHECK_MS +
+  3 * CONDITION_CHECK_MS +
   OPEN_POST_TAP_ATTEMPTS *
     (OPEN_POST_PRESS_WAIT_MS + OPEN_POST_ATTEMPT_STEPS * CONDITION_CHECK_MS)
 
@@ -313,9 +313,7 @@ const flowTimeouts = {
     OPEN_APP_WORST_CASE_MS * FLOW_TIMEOUT_MARGIN
   ),
   [EXPO_GO_OPEN_FLOW]: Math.ceil(EXPO_GO_OPEN_WORST_CASE_MS * FLOW_TIMEOUT_MARGIN),
-  'maestro/story68/open-post.yaml': Math.ceil(
-    OPEN_POST_WORST_CASE_MS * FLOW_TIMEOUT_MARGIN
-  ),
+  'maestro/story68/open-post.yaml': OPEN_POST_TIMEOUT_MS,
   'maestro/story68/watermark.yaml': Math.ceil(
     WATERMARK_WORST_CASE_MS * FLOW_TIMEOUT_MARGIN
   ),

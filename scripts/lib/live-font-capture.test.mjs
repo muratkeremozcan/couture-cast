@@ -29,6 +29,7 @@ import {
   stitchPages,
   stitchPlaces,
 } from './live-font-capture.mjs'
+import { screenVolatileRegions } from './live-font-journey.mjs'
 
 const node = (attributes, children = []) => ({ attributes, children })
 
@@ -114,6 +115,36 @@ describe('flattenHierarchy', () => {
       nodes.map((entry) => entry.text),
       ['57°F', 'Cloudy']
     )
+  })
+
+  test('iOS Today text census stays stable when a large font moves a mood offscreen', () => {
+    const label = (id, accessibilityText) =>
+      node({ 'resource-id': id, accessibilityText, bounds: '[0,0][200,60]' })
+    const page = (showsClassic) =>
+      node({}, [
+        node({ bounds: '[0,0][402,874]' }, [
+          label('app-top-bar-title', 'Today'),
+          label('current-temperature', '57°F'),
+          label('', 'Style mood'),
+          label('style-mood-active', 'Sporty'),
+          ...(showsClassic ? [label('style-mood-classic', 'Classic')] : []),
+          label('style-tune-open', 'Tune my style'),
+        ]),
+      ])
+    const capture = (showsClassic) =>
+      flattenHierarchy(page(showsClassic), {
+        platform: 'ios',
+        volatile: screenVolatileRegions('home', 'ios'),
+        markVolatile: true,
+      })
+    const large = capture(true)
+    const accessibilityMedium = capture(false)
+    assert.deepEqual(large.volatileRegionIds, ['style-mood-active', 'style-mood-classic'])
+    assert.deepEqual(accessibilityMedium.volatileRegionIds, ['style-mood-active'])
+    const textKeys = (flat) => stitchPages([flat.nodes]).map((key) => JSON.parse(key)[1])
+    assert.deepEqual(textKeys(large), ['Today', '57°F', 'Style mood', 'Tune my style'])
+    assert.deepEqual(textKeys(accessibilityMedium), textKeys(large))
+    assert.deepEqual(screenVolatileRegions('home', 'android'), ['shop-this-look-'])
   })
 
   test('drops a volatile region with everything under it and counts what it dropped', () => {

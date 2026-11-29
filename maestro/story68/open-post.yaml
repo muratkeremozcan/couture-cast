@@ -1,16 +1,17 @@
 appId: ${MAESTRO_APP_ID}
 ---
-# Opens the owned post's Share card from the Community feed card. The walk is bounded and
-# every way the post can be missing fails with its own label instead of a kill at the
-# Maestro budget. The budget is derived from this file in story68-flow-timeouts.
+# Opens the owned post's Share card from the Community feed. The fallback harness
+# opens a fresh runtime and scopes the iOS feed before reaching this flow. The title
+# scroll keeps its own deadline and fails if the fixture cannot be reached.
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-72-calm-community-with-an-empty-state
 - tapOn:
     id: tab-community
+    retryTapIfNoChange: true
 - extendedWaitUntil:
     visible:
-      id: community-screen
+      id: community-feed-list
     timeout: 10000
-    label: 'community_screen_absent'
+    label: 'community_feed_list_absent'
 - extendedWaitUntil:
     notVisible:
       id: community-feed-skeleton
@@ -22,44 +23,16 @@ appId: ${MAESTRO_APP_ID}
 - assertNotVisible:
     id: community-feed-unavailable
     label: 'feed_unavailable_state'
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      # The matrix opens this flow many times, and after a Share card closes the list can sit
-      # past the author row: restore the position first (the owned feed's first row is the
-      # post), then walk down. Explicit list-region drags avoid the nested climate filter.
-      - repeat:
-          while:
-            notVisible:
-              id: community-card-author-${MAESTRO_POST_ID}
-          times: 3
-          commands:
-            - swipe:
-                start: 50%, 25%
-                end: 50%, 80%
-                duration: 800
-            - waitForAnimationToEnd
-      - repeat:
-          while:
-            notVisible:
-              id: community-card-author-${MAESTRO_POST_ID}
-          times: 5
-          commands:
-            - swipe:
-                start: 50%, 75%
-                end: 50%, 35%
-                duration: 800
-            - waitForAnimationToEnd
-      - assertVisible:
-          id: community-card-author-${MAESTRO_POST_ID}
-          label: 'post_not_within_3_up_5_down_swipes'
+- assertNotVisible:
+    id: community-feed-empty
+    label: 'feed_empty_state'
 - scrollUntilVisible:
     element:
       id: community-card-title-${MAESTRO_POST_ID}
     direction: DOWN
     timeout: 30000
     centerElement: true
+    label: 'owned_post_title_not_reachable'
 - tapOn:
     id: community-card-title-${MAESTRO_POST_ID}
 - extendedWaitUntil:

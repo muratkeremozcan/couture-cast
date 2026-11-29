@@ -286,8 +286,9 @@ export const EMITTER = Object.freeze({ process: 'apsd', label: 'com.apple.apsd' 
 
 export const shouldEscalateEmitter = (tuning, elapsedMs, cpu) =>
   Boolean(
-    tuning.levelApplied &&
-      !tuning.bootedOut &&
+    tuning.emitter &&
+      (tuning.levelApplied || tuning.bootout === 'timed_out') &&
+      tuning.bootout !== 'stopped' &&
       !tuning.escalated &&
       elapsedMs >= EMITTER_ESCALATION_SECONDS * 1000 &&
       cpu.diagnosticd > QUIESCE_POLICY.thresholdPercent
@@ -299,16 +300,20 @@ export function bootoutOwnedEmitter(device, manager, emitter, execute) {
     execute(operation, 'xcrun', ['simctl', 'spawn', device, 'launchctl', ...args], {
       fatal: false,
     })
+  let timedOut = false
   for (const [operation, args] of [
     ['bootout-apsd-system', ['bootout', `system/${emitter.label}`]],
     ['bootout-apsd-pid', ['bootout', `pid/${manager}/${emitter.label}`]],
     ['remove-apsd', ['remove', emitter.label]],
-  ])
-    if (simctl(operation, args).exitCode === 0) {
+  ]) {
+    const result = simctl(operation, args)
+    if (result.exitCode === 0) {
       simctl('list-services-after-apsd-stop', ['list'])
-      return true
+      return 'stopped'
     }
-  return false
+    timedOut ||= result.errorCode === 'ETIMEDOUT'
+  }
+  return timedOut ? 'timed_out' : 'rejected'
 }
 
 /**
@@ -480,8 +485,9 @@ export function probeSimulatorTuning(device, execute, tuning = {}) {
     reported.exitCode === 0 ? Number(reported.stdout.trim()) : null
   )
   const emitter = ownedService(ps.stdout, jobs, manager, EMITTER.process)
-  if (emitter?.label === EMITTER.label) {
-    tuning.emitter = emitter
+  tuning.emitter = emitter?.label === EMITTER.label ? emitter : undefined
+  tuning.bootout = null
+  if (tuning.emitter) {
     // Process scope accepts level and persist; the PID is the verified owned job.
     tuning.levelApplied =
       simctl(
@@ -499,7 +505,7 @@ export function probeSimulatorTuning(device, execute, tuning = {}) {
         { fatal: false }
       ).exitCode === 0
     if (!tuning.levelApplied)
-      tuning.bootedOut = bootoutOwnedEmitter(device, manager, emitter, execute)
+      tuning.bootout = bootoutOwnedEmitter(device, manager, emitter, execute)
   } else console.log(JSON.stringify({ emitterTuning: 'no_matching_owned_label' }))
   const service = extractionService(ps.stdout, jobs, manager)
   if (service) {
@@ -631,10 +637,11 @@ export async function quiesceOwnedSimulator(device, command) {
           },
         }
       )
-      // The scoped level change was accepted but diagnosticd is still busy: stop apsd itself.
+      // A busy simulator can time out every bootout form during startup. Give the owned
+      // emitter one later attempt if diagnosticd still needs it.
       if (shouldEscalateEmitter(tuning, performance.now() - began, values)) {
         tuning.escalated = true
-        tuning.bootedOut = safely(() =>
+        tuning.bootout = safely(() =>
           bootoutOwnedEmitter(device, manager, tuning.emitter, bounded)
         )
       }

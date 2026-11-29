@@ -135,8 +135,8 @@ describe('Maestro flow timeouts', () => {
     const { ios, android } = declaredOpenPostWorstCase()
     assert.equal(OPEN_POST_WORST_CASE_MS, Math.max(ios, android))
     assert.ok(flowTimeoutMs(openPost) >= Math.max(ios, android) * FLOW_TIMEOUT_MARGIN)
-    // The bounded list walk and detail waits fit within six minutes plus one retry wait.
-    assert.ok(flowTimeoutMs(openPost) <= 365_000)
+    // The original process cap still applies after the shorter feed walk.
+    assert.equal(flowTimeoutMs(openPost), 362_500)
   })
 
   test('open-app covers its declared worst case with the stated margin', () => {
