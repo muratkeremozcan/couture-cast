@@ -93,8 +93,10 @@
           "shoes": "Ayakkabı",
           "accessory": "Aksesuar"
         },
+        "looksPerDay": "Günlük kombin sayısı",
         "starterWardrobe": "Örnek parçalar var",
         "reshuffle": {
+          "hiddenUpdated": "Görünen kombinler aynı kaldı. Diğer kombinler değişti.",
           "action": "Yeniden karıştır",
           "loading": "Yeniden karıştırılıyor…",
           "unchanged": "Bu gün için yeni bir kombinasyon bulunamadı.",

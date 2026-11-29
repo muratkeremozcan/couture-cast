@@ -93,8 +93,10 @@
           "shoes": "Calçado",
           "accessory": "Acessório"
         },
+        "looksPerDay": "Looks por dia",
         "starterWardrobe": "Com peças de exemplo",
         "reshuffle": {
+          "hiddenUpdated": "Os looks exibidos continuam iguais. Outros looks mudaram.",
           "action": "Sortear novamente",
           "loading": "Sorteando novamente…",
           "unchanged": "Nenhuma nova combinação disponível para este dia.",
