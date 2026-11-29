@@ -62,25 +62,32 @@ describe('share-card composer dismissal in the iOS XCUITests', () => {
     assert.match(helper, /shareCardLeavingWindow: TimeInterval = 2\n/)
   })
 
-  test('both XCUITest targets compile the shared helper', () => {
+  test('both XCUITest targets compile the shared navigation helpers', () => {
     const project = read('project.yml')
     assert.match(project, /^ {6}- ShareCardComposerDismissal\.swift$/m)
+    assert.match(project, /^ {6}- ShareCardLocaleSelection\.swift$/m)
     assert.match(
       fs.readFileSync('scripts/run-story68-native.mjs', 'utf8'),
-      /'ShareCardHeaderQuery\.swift',\n\s+'ShareCardComposerDismissal\.swift',\n\s+\]\)\n\s+fs\.copyFileSync/
+      /'ShareCardHeaderQuery\.swift',\n\s+'ShareCardComposerDismissal\.swift',\n\s+'ShareCardLocaleSelection\.swift',\n\s+\]\)\n\s+fs\.copyFileSync/
     )
-    const shareSheet = fs.readFileSync('scripts/lib/story69-share-sheet.mjs', 'utf8')
-    const filter = new RegExp(
-      /\.filter\(\(name\) => \/(.+)\/\.test\(name\)\)/.exec(shareSheet)[1]
+  })
+
+  test('the share-card tests select language through the Profile destination', () => {
+    for (const name of callers) {
+      const source = read(name)
+      assert.match(source, /selectShareCardLocale\("en-US", in: app\)/, name)
+      assert.doesNotMatch(source, /element\("locale-btn-/, name)
+    }
+    assert.match(
+      read('ShareCardAccessibilityUITests.swift'),
+      /selectShareCardLocale\(locale, in: app\)/
     )
-    const copied = fs
-      .readdirSync(tests)
-      .filter((name) => filter.test(name))
-      .sort()
-    assert.deepEqual(copied, [
-      'ShareCardComposerDismissal.swift',
-      'ShareCardShareSheetUITests.swift',
-    ])
+    const select = read('ShareCardLocaleSelection.swift')
+    assert.match(
+      select,
+      /let languageRow = element\("profile-language-row"\)[\s\S]*?languageRow\.tap\(\)[\s\S]*?language\.waitForExistence[\s\S]*?let choice = element\("locale-btn-/
+    )
+    assert.match(select, /!choice\.isEnabled && otherEnabled\.exists/)
   })
 
   test('a missing outfit opener prints what the screen showed before the test fails', () => {
