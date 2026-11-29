@@ -364,10 +364,12 @@ describe('PlannerRail', () => {
       expect(screen.getByRole('status')).toBe(announcement)
       expect(announcement).toBeEmptyDOMElement()
       await waitFor(() => expect(screen.getByTestId('planner-days')).toBeInTheDocument())
+      expect(screen.getByRole('status')).toBe(announcement)
+      expect(announcement).toHaveTextContent('Your 7-day plan is ready.')
 
       const choice = screen.getByRole('combobox', { name: 'Looks per day' })
       fireEvent.change(choice, { target: { value: String(count) } })
-      expect(announcement).toBeEmptyDOMElement()
+      expect(announcement).toHaveTextContent('Your 7-day plan is ready.')
       const button = screen.getByTestId(`planner-reshuffle-${target}`)
       fireEvent.click(button)
       expect(button).toBeDisabled()
