@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Page, Request } from '@playwright/test'
 import { recurse } from '@seontechnologies/playwright-utils/recurse'
 
 /**
@@ -353,24 +353,61 @@ export async function readMeter(page: Page, sinceMs = 0): Promise<MeterSnapshot>
   )
 }
 
+/**
+ * A failure-only read for the production canary. The page returns timing and allowlisted
+ * state without copying any DOM text, test IDs, or shift sources into the result.
+ */
+export function readSettleDiagnostics(page: Page, screen: string) {
+  return page.evaluate(
+    ({ key, screen }) => {
+      const marker = document.documentElement.getAttribute('data-session')
+      const session =
+        marker === 'member' || marker === 'pending' || marker === 'none' ? marker : null
+      const meter = (window as unknown as Record<string, unknown>)[key] as
+        | Omit<MeterSnapshot, 'now'>
+        | undefined
+      const lastFrame = meter?.frames.at(-1)
+      const firstReady = meter?.frames.find((frame) => frame.ready.includes(screen))
+      const lastShiftMs = meter?.shifts.reduce<number | null>(
+        (latest, shift) => Math.max(latest ?? 0, shift.startTime),
+        null
+      )
+      return {
+        session,
+        ready: lastFrame?.ready.includes(screen) ?? null,
+        firstReadyMs: firstReady?.t ?? null,
+        lastShiftMs: lastShiftMs ?? null,
+        lastFrameMs: lastFrame?.t ?? null,
+        meterNowMs: meter ? performance.now() : null,
+      }
+    },
+    { key: METER_GLOBAL, screen }
+  )
+}
+
 /** The page clock now, the start of a tab-switch window. */
 export async function meterNow(page: Page) {
   return page.evaluate(() => performance.now())
 }
 
 /**
- * Requests in flight on `page` whose URL matches, for the settle rule. Counting is all it does:
- * stubs and spies stay on interceptNetworkCall.
+ * Track matching requests by identity. Diagnostics can read their ages without exposing URLs.
  */
 export function trackInflight(page: Page, matches: (url: string) => boolean) {
-  const open = new Set<unknown>()
-  const done = (request: { url(): string }) => open.delete(request)
+  const open = new Map<Request, number>()
+  const done = (request: Request) => open.delete(request)
   page.on('request', (request) => {
-    if (matches(request.url())) open.add(request)
+    if (matches(request.url())) open.set(request, performance.now())
   })
   page.on('requestfinished', done)
   page.on('requestfailed', done)
-  return () => open.size
+  return {
+    count: () => open.size,
+    agesMs: () => {
+      const now = performance.now()
+      return Array.from(open.values(), (started) => Math.round(now - started))
+    },
+  }
 }
 
 /**
@@ -385,11 +422,23 @@ export async function settleTransition(
     inflight: () => number
     quietMs?: number
     timeoutMs?: number
+    onSample?: (nowMs: number) => void
   }
 ) {
-  const { screen, fromMs, inflight, quietMs = 1000, timeoutMs = 25_000 } = options
+  const {
+    screen,
+    fromMs,
+    inflight,
+    quietMs = 1000,
+    timeoutMs = 25_000,
+    onSample,
+  } = options
   const { snapshot } = await recurse(
-    async () => ({ snapshot: await readMeter(page, fromMs), inflight: inflight() }),
+    async () => {
+      const snapshot = await readMeter(page, fromMs)
+      onSample?.(snapshot.now)
+      return { snapshot, inflight: inflight() }
+    },
     ({ snapshot, inflight: open }) =>
       isSettled({ snapshot, fromMs, screen, inflight: open, quietMs }),
     { timeout: timeoutMs, interval: 100, log: false }
