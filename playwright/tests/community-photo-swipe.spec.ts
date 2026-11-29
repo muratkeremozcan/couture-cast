@@ -1,6 +1,6 @@
 // Learning path Step 94: Swipe through Community photos.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-94-swipe-through-community-photos
-import type { CDPSession, Locator } from '@playwright/test'
+import type { CDPSession, Locator, Page } from '@playwright/test'
 import { expect, test } from '../support/fixtures/merged-fixtures'
 import {
   FIXED_NOW,
@@ -12,6 +12,83 @@ import { calmCommunityFixture } from '../support/helpers/shell-fixtures'
 
 const first = 'calm-community-peer-2'
 const second = 'calm-community-peer-1'
+
+type TouchTraceEntry = {
+  type: string
+  target: string | null
+  path: string[]
+  trusted: boolean
+  pointerType: string | null
+  defaultPrevented: boolean
+}
+
+type TouchTraceWindow = Window & { communityPhotoTouchTrace?: TouchTraceEntry[] }
+
+async function recordTouchInput(page: Page) {
+  await page.evaluate(() => {
+    const trace: TouchTraceEntry[] = []
+    const browser = window as TouchTraceWindow
+    browser.communityPhotoTouchTrace = trace
+    for (const type of [
+      'pointerdown',
+      'pointercancel',
+      'touchstart',
+      'touchend',
+      'touchcancel',
+      'click',
+    ]) {
+      document.addEventListener(
+        type,
+        (event) => {
+          const path = event
+            .composedPath()
+            .flatMap((node) =>
+              node instanceof HTMLElement && node.dataset.testid
+                ? [node.dataset.testid]
+                : []
+            )
+          const entry: TouchTraceEntry = {
+            type,
+            target:
+              event.target instanceof HTMLElement
+                ? (event.target.dataset.testid ?? event.target.tagName)
+                : null,
+            path,
+            trusted: event.isTrusted,
+            pointerType:
+              event instanceof PointerEvent
+                ? event.pointerType
+                : event instanceof TouchEvent
+                  ? 'touch'
+                  : null,
+            defaultPrevented: event.defaultPrevented,
+          }
+          trace.push(entry)
+          requestAnimationFrame(() => {
+            entry.defaultPrevented = event.defaultPrevented
+          })
+        },
+        { capture: true, passive: true }
+      )
+    }
+  })
+}
+
+async function tapWithTouch(session: CDPSession, target: Locator) {
+  await target.scrollIntoViewIfNeeded()
+  const point = await target.evaluate((element) => {
+    const box = element.getBoundingClientRect()
+    const x = (Math.max(0, box.left) + Math.min(innerWidth, box.right)) / 2
+    const y = (Math.max(0, box.top) + Math.min(innerHeight, box.bottom)) / 2
+    return element.contains(document.elementFromPoint(x, y)) ? { x, y } : null
+  })
+  expect(point, 'the deliberate touch target receives browser input').not.toBeNull()
+  await session.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [point!],
+  })
+  await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+}
 
 async function dragPhoto(
   session: CDPSession,
@@ -63,12 +140,25 @@ test.describe('Community photo browsing @local-lane', () => {
     await expect(page.getByTestId(`lookbook-open-${first}`)).toBeVisible()
   })
 
+  test.afterEach(async ({ page }, info) => {
+    if (info.status === info.expectedStatus || page.isClosed()) return
+    const events = await page
+      .evaluate(() => (window as TouchTraceWindow).communityPhotoTouchTrace)
+      .catch(() => undefined)
+    if (events?.length)
+      await info.attach('community-touch-input', {
+        body: JSON.stringify(events, null, 2),
+        contentType: 'application/json',
+      })
+  })
+
   test('touch changes the active photo without opening it and the next deliberate tap works', async ({
     page,
     browserName,
   }) => {
     test.skip(browserName !== 'chromium', 'Touch drag uses Chromium browser input')
     const session = await page.context().newCDPSession(page)
+    await recordTouchInput(page)
     const opener = (id: string) => page.getByTestId(`lookbook-open-${id}`)
     const detail = page.getByTestId('community-detail')
     const openRequests: string[] = []
@@ -83,7 +173,7 @@ test.describe('Community photo browsing @local-lane', () => {
     await expect(detail).toHaveCount(0)
     expect(openRequests).toEqual([])
 
-    await opener(second).tap()
+    await tapWithTouch(session, opener(second))
     await expect(detail).toBeVisible()
     await expect(detail).toContainText('Blue layers')
     await page.keyboard.press('Escape')
@@ -99,7 +189,7 @@ test.describe('Community photo browsing @local-lane', () => {
     await expect(detail).toHaveCount(0)
     expect(openRequests).toEqual(openedSecond)
 
-    await opener(first).tap()
+    await tapWithTouch(session, opener(first))
     await expect(detail).toContainText('Rain shell')
     await page.keyboard.press('Escape')
     await expect(opener(first)).toBeFocused()
@@ -111,7 +201,7 @@ test.describe('Community photo browsing @local-lane', () => {
     await expect(opener(second)).toHaveCount(0)
     await expect(detail).toHaveCount(0)
     expect(openRequests).toEqual(openedBoth)
-    await opener(first).tap()
+    await tapWithTouch(session, opener(first))
     await expect(detail).toContainText('Rain shell')
   })
 
@@ -142,6 +232,7 @@ test.describe('Community photo browsing @local-lane', () => {
     test.skip(browserName !== 'chromium', 'Touch drag uses Chromium browser input')
     const session = await page.context().newCDPSession(page)
     const navigator = page.getByTestId('community-feed-photo-browser')
+    await recordTouchInput(page)
     const opener = (id: string) => navigator.getByTestId(`lookbook-open-${id}`)
     const active = navigator.getByRole('article')
     const checkActive = async (id: string) => {
@@ -149,23 +240,22 @@ test.describe('Community photo browsing @local-lane', () => {
       await expect(page.getByTestId('community-detail')).toHaveCount(0)
     }
 
-    // Fixed page time keeps the old 500 ms compatibility-click guard from expiring
-    // during Playwright's actionability checks, which would conceal the regression.
+    // Each deliberate tap is the next contact on the same Chromium input session.
     await dragPhoto(session, opener(first), -160)
     await checkActive(second)
-    await navigator.getByTestId('community-feed-previous').tap()
+    await tapWithTouch(session, navigator.getByTestId('community-feed-previous'))
     await checkActive(first)
 
     await dragPhoto(session, opener(first), -160)
     await checkActive(second)
     await dragPhoto(session, opener(second), 160)
     await checkActive(first)
-    await navigator.getByTestId('community-feed-next').tap()
+    await tapWithTouch(session, navigator.getByTestId('community-feed-next'))
     await checkActive(second)
 
     await dragPhoto(session, opener(second), 160)
     await checkActive(first)
-    await active.getByTestId('community-card-actions').tap()
+    await tapWithTouch(session, active.getByTestId('community-card-actions'))
     await expect(active.getByTestId(`report-button-${first}`)).toBeVisible()
     await checkActive(first)
   })

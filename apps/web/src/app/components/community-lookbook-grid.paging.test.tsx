@@ -2,13 +2,14 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-94-swipe-through-community-photos
 import axe from 'axe-core'
 import { http, HttpResponse } from 'msw'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { COMMUNITY_CURSOR_INVALID_MESSAGE } from '@couture/api-client/contracts/http'
 import enUS from '../../i18n/locales/en-US.json'
 import { useMswHandlers } from '../../test-utils/msw/runtime'
 import { selectCommunityClimate } from '../../test-utils/community-ui'
+import { signInFixtureMember } from '../../test-utils/member-session'
 import {
   FEED_PATH,
   OPENED_PATH,
@@ -468,6 +469,49 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
       await user.keyboard('{Enter}')
       await screen.findByTestId('lookbook-card-post-2')
       expect(requests).toEqual([null, repeated, null, fresh])
+    })
+
+    it('retires the previous account photo and live copy while a new account loads', async () => {
+      signIn()
+      const newAccount = 'test-token-next-photo-member'
+      const ready = Promise.withResolvers<void>()
+      const started = Promise.withResolvers<void>()
+      useMswHandlers(
+        http.get(FEED_PATH, async ({ request }) => {
+          if (request.headers.get('authorization') === `Bearer ${newAccount}`) {
+            started.resolve()
+            await ready.promise
+            return feedBody({ items: [item({ id: 'new-account-photo' })] })
+          }
+          return feedBody({
+            items: [
+              item(),
+              item({ id: 'old-account-photo', title: 'Old account photo' }),
+            ],
+          })
+        })
+      )
+      try {
+        const user = userEvent.setup()
+        renderGrid()
+        await screen.findByTestId('lookbook-card-post-1')
+        await user.click(screen.getByTestId('community-feed-next'))
+        const live = screen.getByTestId('community-live-region')
+        await waitFor(() => expect(live).toHaveTextContent('Old account photo'))
+
+        act(() => {
+          signInFixtureMember(newAccount)
+          window.dispatchEvent(new Event('couture:session'))
+        })
+        await started.promise
+        expect(live).not.toHaveTextContent('Old account photo')
+        expect(screen.queryByTestId('lookbook-card-old-account-photo')).toBeNull()
+        ready.resolve()
+        expect(await screen.findByTestId('lookbook-card-new-account-photo')).toBeVisible()
+        expect(live).not.toHaveTextContent('Old account photo')
+      } finally {
+        ready.resolve()
+      }
     })
 
     it('announces an empty terminal page once and keeps focus on Next', async () => {

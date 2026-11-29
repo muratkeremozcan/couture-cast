@@ -1,5 +1,5 @@
 // T05: actual screen/coordinator/HTTP wiring; only the external socket and native surfaces are controlled.
-import { openCommunityPostComments } from './interactions'
+import { openCommunityClimate, openCommunityPostComments } from './interactions'
 import { CommunitySyncState } from '@couture/api-client'
 import type { ResolveCommunityTargetsInput } from '@couture/api-client/contracts/http'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
@@ -132,6 +132,7 @@ function journey(
     hidden: false,
     published: false,
     failInsert: false,
+    holdInsert: undefined as (() => Promise<void>) | undefined,
     notificationCalls: 0,
   }
   const rootRequests: URL[] = [],
@@ -192,6 +193,8 @@ function journey(
       targetBodies.push(body)
       if (body.targets[0]?.key === 'notification')
         await options.notification?.(++state.notificationCalls)
+      if (body.targets.length === 1 && body.targets[0]?.postId === 'post-new')
+        await state.holdInsert?.()
       if (
         state.failInsert &&
         body.targets.length === 1 &&
@@ -484,6 +487,8 @@ export function registerCommunityNotificationRecoveryCases() {
     expect(screen.queryByTestId('community-post-card-post-new')).toBeNull()
     const announce = vi.mocked(AccessibilityInfo.announceForAccessibility)
     announce.mockClear()
+    restored.focus()
+    expect(restored).toHaveFocus()
     press(restored)
     expect(await screen.findByTestId('community-post-card-post-new')).toBeVisible()
     expect(screen.queryByTestId('community-post-card-post-a')).toBeNull()
@@ -503,6 +508,44 @@ export function registerCommunityNotificationRecoveryCases() {
     expect(await screen.findByTestId('community-post-card-post-a')).toBeVisible()
     expect(screen.queryByTestId('community-post-card-post-new')).toBeNull()
   }, 15000)
+
+  it('settles an explicit new look without stealing focus from the climate sheet', async () => {
+    const handle = recordFocus()
+    const f = journey()
+    await render(<CommunityScreen />)
+    await screen.findByTestId('community-post-card-post-a')
+    await f.catchUp()
+    f.state.published = true
+    f.state.revision++
+    await f.catchUp()
+    const pill = await screen.findByTestId('community-new-looks-pill')
+    const held = deferred()
+    const started = deferred()
+    f.state.holdInsert = () => {
+      started.release()
+      return held.promise
+    }
+    try {
+      pill.focus()
+      expect(pill).toHaveFocus()
+      press(pill)
+      await started.promise
+      const sheet = await openCommunityClimate()
+      const choice = sheet.getByTestId('community-filter-chip-auto')
+      choice.focus()
+      expect(choice).toHaveFocus()
+      held.release()
+
+      const title = await screen.findByTestId('community-card-title-post-new')
+      expect(pill).not.toBeInTheDocument()
+      expect(choice).toHaveFocus()
+      expect(AccessibilityInfo.setAccessibilityFocus).not.toHaveBeenCalledWith(
+        handle(title)
+      )
+    } finally {
+      held.release()
+    }
+  })
 
   it.each(['visible', 'withdrawn'] as const)(
     'T05 A10 held reply target retries unrelated invalidation and fences %s',

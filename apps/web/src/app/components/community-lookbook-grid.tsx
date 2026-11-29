@@ -270,6 +270,7 @@ type Translate = (key: string, options?: Record<string, unknown>) => string
  */
 interface Message {
   announcementId?: number
+  photoScope?: string | null
   key: string
   params?: Record<string, unknown>
 }
@@ -621,6 +622,14 @@ function WeeklyChallengeBanner({
 // LookbookCard
 // ---------------------------------------------------------------------------
 
+type PhotoSwipeClick = {
+  fromX: number
+  fromY: number
+  toX: number
+  toY: number
+  expiresAt: number
+}
+
 interface LookbookCardImageSurfaceProps {
   /** Prefix for every id and test id, so a spotlight copy never collides with the feed copy. */
   scope: string
@@ -631,7 +640,7 @@ interface LookbookCardImageSurfaceProps {
   onImageRetry: (item: CommunityFeedItem) => void
   onOpen: (item: CommunityFeedItem, opener?: HTMLButtonElement) => void
   onBrowse?: (direction: 'previous' | 'next') => void
-  swipeTapBlockedUntil?: React.RefObject<number>
+  swipeClick?: React.RefObject<PhotoSwipeClick | null>
 }
 
 /** The id of a card's sponsorship disclosure, which the card's name includes. */
@@ -648,7 +657,7 @@ function LookbookCardImageSurface({
   onImageRetry,
   onOpen,
   onBrowse,
-  swipeTapBlockedUntil,
+  swipeClick,
 }: LookbookCardImageSurfaceProps) {
   const authorName = authorNameOf(item, t)
   const altText = altTextOf(item, authorName, t)
@@ -662,7 +671,6 @@ function LookbookCardImageSurface({
         onBrowse
           ? (event) => {
               const touch = event.touches[0]
-              if (swipeTapBlockedUntil) swipeTapBlockedUntil.current = 0
               swipe.current =
                 event.touches.length === 1 && touch
                   ? { x: touch.clientX, y: touch.clientY, yields: false }
@@ -680,8 +688,6 @@ function LookbookCardImageSurface({
               const dy = touch.clientY - start.y
               if (event.touches.length !== 1 || communityPhotoSwipeYields(dx, dy))
                 start.yields = true
-              if (!start.yields && swipeTapBlockedUntil && Math.hypot(dx, dy) >= 10)
-                swipeTapBlockedUntil.current = Date.now() + 500
             }
           : undefined
       }
@@ -692,13 +698,19 @@ function LookbookCardImageSurface({
               swipe.current = null
               const touch = event.changedTouches[0]
               if (!start || start.yields || !touch) return
-              const direction = communityPhotoSwipeIntent(
-                touch.clientX - start.x,
-                touch.clientY - start.y
-              )
-              if (!direction) return
-              if (swipeTapBlockedUntil) swipeTapBlockedUntil.current = Date.now() + 500
-              onBrowse(direction)
+              const dx = touch.clientX - start.x
+              const dy = touch.clientY - start.y
+              if (swipeClick && Math.abs(dx) >= 10 && Math.abs(dx) >= Math.abs(dy) * 2) {
+                swipeClick.current = {
+                  fromX: start.x,
+                  fromY: start.y,
+                  toX: touch.clientX,
+                  toY: touch.clientY,
+                  expiresAt: performance.now() + 500,
+                }
+              }
+              const direction = communityPhotoSwipeIntent(dx, dy)
+              if (direction) onBrowse(direction)
             }
           : undefined
       }
@@ -706,7 +718,6 @@ function LookbookCardImageSurface({
         onBrowse
           ? () => {
               swipe.current = null
-              if (swipeTapBlockedUntil) swipeTapBlockedUntil.current = 0
             }
           : undefined
       }
@@ -928,7 +939,7 @@ interface LookbookCardProps {
   onImageRetry: (item: CommunityFeedItem) => void
   onOpen: (item: CommunityFeedItem, opener?: HTMLButtonElement) => void
   onBrowse?: LookbookCardImageSurfaceProps['onBrowse']
-  swipeTapBlockedUntil?: React.RefObject<number>
+  swipeClick?: React.RefObject<PhotoSwipeClick | null>
   onReport: (postId: string) => void
   onWithdraw: (postId: string) => void
 }
@@ -990,7 +1001,7 @@ function LookbookCard({
   onImageRetry,
   onOpen,
   onBrowse,
-  swipeTapBlockedUntil,
+  swipeClick,
   onReport,
   onWithdraw,
 }: LookbookCardProps) {
@@ -1005,7 +1016,7 @@ function LookbookCard({
       onImageRetry={onImageRetry}
       onOpen={onOpen}
       onBrowse={onBrowse}
-      swipeTapBlockedUntil={swipeTapBlockedUntil}
+      swipeClick={swipeClick}
     />
   )
   const contentProps = {
@@ -2734,7 +2745,7 @@ export function CommunityLookbookGrid({
   const spotlightEntryRef = useRef<HTMLButtonElement>(null)
   const spotlightHeading = useRef<HTMLHeadingElement>(null)
   const pendingSpotlightHeading = useRef(false)
-  const swipeTapBlockedUntil = useRef(0)
+  const swipeClick = useRef<PhotoSwipeClick | null>(null)
   const photoBrowserFocus = useRef<'card' | 'control' | null>(null)
   const newLooksFocus = useRef<{ id: string | null; navigation: number } | null>(null)
   const returningToLatest = useRef(false)
@@ -2920,9 +2931,18 @@ export function CommunityLookbookGrid({
   const feedGenerationRef = useRef(0)
   const edgeReadGeneration = useRef<number | null>(null)
   const announcedDuringReadRef = useRef<number | null>(null)
-  const setAnnouncement = useCallback((message: Message | null) => {
+  const setAnnouncement = useCallback((message: Message | null, atPhotoEnd = false) => {
     announcedDuringReadRef.current = feedGenerationRef.current
-    setAnnouncements(message ? [message] : [])
+    if (!message || !isScopedPhotoAnnouncement(message)) {
+      setAnnouncements(message ? [message] : [])
+      return
+    }
+    if (sessionScopeRef.current !== communityCommentsSessionFromWeb()) return
+    const photoScope = currentWebSessionScope()
+    const scoped = { ...message, photoScope }
+    setAnnouncements(
+      atPhotoEnd ? [scoped, { key: PHOTO_END_ANNOUNCEMENT, photoScope }] : [scoped]
+    )
   }, [])
   /** A definitive refusal retires every request and post kept under the earlier grant. */
   const retireFeedAccess = useCallback(() => {
@@ -3316,8 +3336,7 @@ export function CommunityLookbookGrid({
         },
         announcementId: ++reactionAnnouncementId.current,
       }
-      setAnnouncement(message)
-      if (atEnd) setAnnouncements([message, { key: PHOTO_END_ANNOUNCEMENT }])
+      setAnnouncement(message, atEnd)
     },
     [setAnnouncement]
   )
@@ -5348,7 +5367,7 @@ export function CommunityLookbookGrid({
   const nextLabel =
     atLastLoaded && edgeStalled ? 'community.feed.retry' : 'community.photoBrowser.next'
   const controlClass =
-    'min-h-11 min-w-11 max-w-full break-words rounded-md border border-line-strong bg-page px-3 py-2 text-sm font-semibold text-ink aria-disabled:opacity-50'
+    'min-h-11 min-w-11 max-w-full break-words rounded-md border border-line-strong bg-page px-3 py-2 text-sm font-semibold text-ink aria-disabled:border-line aria-disabled:text-ink-muted'
 
   const renderCard = (item: CommunityFeedItem, firstContent = false) => {
     const ranked = isRankedLook(item)
@@ -5375,7 +5394,7 @@ export function CommunityLookbookGrid({
             : handleOpenCard
         }
         onBrowse={ranked ? undefined : browsePhoto}
-        swipeTapBlockedUntil={swipeTapBlockedUntil}
+        swipeClick={swipeClick}
         onReport={(postId) => {
           setReportError(null)
           setReportingPostId(postId)
@@ -5443,14 +5462,20 @@ export function CommunityLookbookGrid({
         data-testid="community-feed-photo-browser"
         className="flex flex-col gap-3"
         onPointerDownCapture={() => {
-          swipeTapBlockedUntil.current = 0
+          swipeClick.current = null
         }}
         onTouchStartCapture={() => {
-          swipeTapBlockedUntil.current = 0
+          swipeClick.current = null
         }}
         onClickCapture={(event) => {
-          if (event.detail !== 0 && Date.now() < swipeTapBlockedUntil.current) {
-            swipeTapBlockedUntil.current = 0
+          const swipe = swipeClick.current
+          swipeClick.current = null
+          if (!swipe || event.detail === 0 || performance.now() > swipe.expiresAt) return
+          // A compatibility click can arrive at either end of the completed touch.
+          // Fresh clicks on a different control must never be consumed.
+          const at = (x: number, y: number) =>
+            Math.hypot(event.clientX - x, event.clientY - y) < 10
+          if (at(swipe.fromX, swipe.fromY) || at(swipe.toX, swipe.toY)) {
             event.preventDefault()
             event.stopPropagation()
           }
@@ -5720,7 +5745,7 @@ export function CommunityLookbookGrid({
             .filter(
               (message) =>
                 !isScopedPhotoAnnouncement(message) ||
-                (available && memberSession && snapshotScope === sessionScope)
+                (available && memberSession && message.photoScope === snapshotScope)
             )
             .map((message, index) => (
               <Fragment

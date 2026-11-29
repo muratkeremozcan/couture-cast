@@ -289,12 +289,22 @@ export async function communityPhotoTargetDenial(
 ): Promise<{ scope: 'feed' | 'photo'; error: CommunityRequestError } | null> {
   const failure = await communityError(error, 'Unable to verify the community photo.')
   if (!isCommunityFeedReadDenied(failure)) return null
-  if (failure.httpStatus !== 403 || failure.reason === 'banned')
+  if (
+    failure.httpStatus !== 403 ||
+    failure.reason === 'banned' ||
+    failure.reason === 'disabled' ||
+    failure.reason === 'age_gate'
+  )
     return { scope: 'feed', error: failure }
-  try {
-    await getCommunityFeedFromMobile({ mode, limit: 1, signal })
-  } catch (feedError) {
-    if (isCommunityFeedReadDenied(feedError)) return { scope: 'feed', error: feedError }
+  if (
+    failure.message === 'GUARDIAN_CONSENT_REQUIRED' ||
+    failure.message === 'Community account unavailable'
+  ) {
+    try {
+      await getCommunityFeedFromMobile({ mode, limit: 1, signal })
+    } catch (feedError) {
+      if (isCommunityFeedReadDenied(feedError)) return { scope: 'feed', error: feedError }
+    }
   }
   return { scope: 'photo', error: failure }
 }

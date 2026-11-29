@@ -414,8 +414,12 @@ export function CommunityScreen() {
   const previousPhotoControl = useRef<View>(null)
   const nextPhotoControl = useRef<View>(null)
   const photoBrowserFocus = useRef<'card' | 'control' | null>(null)
+  const newLooksPill = useRef<View>(null)
+  const newLooksPillFocused = useRef(false)
   const newLooksFocus = useRef<{ id: string | null; navigation: number } | null>(null)
   const modalOpen = useEdgeToEdgeModalOpen()
+  const modalOpenRef = useRef(modalOpen)
+  modalOpenRef.current = modalOpen
   const realtimeDeepLink = useRef(deepLinkPost)
   realtimeDeepLink.current = deepLinkPost
   const realtimeItems = useRef(items)
@@ -1559,6 +1563,8 @@ export function CommunityScreen() {
   const insertNewLooks = async () => {
     if (isInsertingLooks) return
     const navigation = ++photoNavigation.current
+    const focusedPill = newLooksPillFocused.current
+    const retainsPillFocus = () => focusedPill && newLooksPillFocused.current
     const scope = feedScopeRef.current
     const current = (generation: number) =>
       generation === detailGenerationRef.current && scope === feedScopeRef.current
@@ -1609,7 +1615,7 @@ export function CommunityScreen() {
       setNewLooks(newLooksRef.current)
       if (navigation !== photoNavigation.current) return
       const first = inserted[0]
-      if (!newLooksRef.current.length)
+      if (!newLooksRef.current.length && retainsPillFocus())
         newLooksFocus.current = { id: first?.id ?? activePhotoRef.current, navigation }
       if (first) {
         setEdgeError(null)
@@ -1832,6 +1838,7 @@ export function CommunityScreen() {
           syncDeniedRef.current = true
           setIsPostSheetVisible(false)
           actionControllerRef.current?.abort()
+          pendingSpotlightActionRef.current = null
           setIsSubmittingReport(false)
           actionGenerationRef.current++
           comments.reset()
@@ -2371,6 +2378,7 @@ export function CommunityScreen() {
           const handle = safeFindNodeHandle(node)
           return handle !== null && tags.includes(handle)
         }
+        newLooksPillFocused.current = focusedWithin(newLooksPill.current)
         if (focusedWithin(activeCardRef.current)) photoBrowserFocus.current = 'card'
         else if (
           focusedWithin(previousPhotoControl.current) ||
@@ -2448,13 +2456,15 @@ export function CommunityScreen() {
     const pending = newLooksFocus.current
     if (!pending) return
     newLooksFocus.current = null
-    if (pending.id !== activeId || pending.navigation !== photoNavigation.current) return
+    const canFocus = () =>
+      screenFocusedRef.current &&
+      AppState.currentState === 'active' &&
+      !modalOpenRef.current &&
+      pending.navigation === photoNavigation.current
+    if (pending.id !== activeId || !canFocus()) return
     feedListRef.current?.scrollToOffset({ offset: 0, animated: false })
     const destination = pending.id ? cardRefs.current.get(pending.id) : null
-    focusNode(
-      destination ?? nextPhotoControl.current ?? emptyFeedTitle.current,
-      () => screenFocusedRef.current && photoNavigation.current === pending.navigation
-    )
+    focusNode(destination ?? nextPhotoControl.current ?? emptyFeedTitle.current, canFocus)
   }, [activeId, feedListRef, focusNode, newLooks.length])
   useEffect(() => {
     if (!spotlightIntent || !screenFocused) return
@@ -2610,6 +2620,7 @@ export function CommunityScreen() {
     detailGenerationRef.current++
     controllerRef.current?.abort()
     actionControllerRef.current?.abort()
+    pendingSpotlightActionRef.current = null
     setItems([])
     realtimeItems.current = []
     acceptedFeed.current = null
@@ -3251,29 +3262,31 @@ export function CommunityScreen() {
           )}
         {spotlightNotice && renderLeadNotices()}
         {spotlightEntryShown && (
-          <Pressable
-            ref={spotlightEntryRef}
-            testID="community-spotlight-entry"
-            accessible
-            focusable
-            accessibilityRole="button"
-            style={[
-              styles.outlineButton,
-              styles.photoControl,
-              { borderColor: palette.inkMuted, marginBottom: 8 },
-            ]}
-            onPress={() => {
-              photoNavigation.current++
-              latestScroll.current = scrollOffset.current
-              pendingSpotlightHeading.current = true
-              setEdgeError(null)
-              setSpotlightOpen(true)
-            }}
-          >
-            <Text style={[styles.outlineButtonText, { color: palette.ink }]}>
-              {t('community.spotlight.eyebrow')}
-            </Text>
-          </Pressable>
+          <View style={styles.spotlightEntry}>
+            <Pressable
+              ref={spotlightEntryRef}
+              testID="community-spotlight-entry"
+              accessible
+              focusable
+              accessibilityRole="button"
+              style={[
+                styles.outlineButton,
+                styles.photoControl,
+                { borderColor: palette.inkMuted },
+              ]}
+              onPress={() => {
+                photoNavigation.current++
+                latestScroll.current = scrollOffset.current
+                pendingSpotlightHeading.current = true
+                setEdgeError(null)
+                setSpotlightOpen(true)
+              }}
+            >
+              <Text style={[styles.outlineButtonText, { color: palette.ink }]}>
+                {t('community.spotlight.eyebrow')}
+              </Text>
+            </Pressable>
+          </View>
         )}
         {showPhotoBrowser && renderPhotoHeader()}
         {latestModeReady && !showPhotoBrowser && (
@@ -3397,8 +3410,15 @@ export function CommunityScreen() {
     return (
       <View pointerEvents="box-none" style={styles.newLooksOverlay}>
         <TouchableOpacity
+          ref={newLooksPill}
           testID="community-new-looks-pill"
           accessibilityRole="button"
+          onFocus={() => {
+            newLooksPillFocused.current = true
+          }}
+          onBlur={() => {
+            newLooksPillFocused.current = false
+          }}
           style={[styles.primaryButton, { backgroundColor: palette.inverse }]}
           disabled={isInsertingLooks}
           onPress={() => {
@@ -3626,6 +3646,7 @@ export function communityGateSettled({
 }
 
 const styles = StyleSheet.create({
+  spotlightEntry: { paddingHorizontal: space[4], marginBottom: space[2] },
   photoHeader: { gap: 8, marginBottom: space[3] },
   photoControls: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   photoControl: {
