@@ -85,20 +85,35 @@ function CommunityCardMedia({
   const browseRef = useRef(onBrowse)
   browseRef.current = onBrowse
   const yielded = useRef(false)
+  const beforeGrant = useRef({ dx: 0, dy: 0 })
   const [swipe] = useState(() =>
     PanResponder.create({
-      onStartShouldSetPanResponderCapture: () => {
-        yielded.current = false
+      onStartShouldSetPanResponderCapture: (_event, { numberActiveTouches }) => {
+        yielded.current = numberActiveTouches !== 1
         return false
       },
       onMoveShouldSetPanResponderCapture: (_event, gesture) => {
         if (!browseRef.current || yielded.current) return false
         const { dx, dy, numberActiveTouches } = gesture
         yielded.current = numberActiveTouches !== 1 || communityPhotoSwipeYields(dx, dy)
-        return !yielded.current && Math.abs(dx) >= 10 && Math.abs(dx) >= Math.abs(dy) * 2
+        if (yielded.current || Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 2)
+          return false
+        // PanResponder starts a new displacement origin when it grants ownership.
+        beforeGrant.current = { dx, dy }
+        return true
+      },
+      onPanResponderStart: (_event, { numberActiveTouches }) => {
+        if (numberActiveTouches > 1) yielded.current = true
+      },
+      onPanResponderMove: (_event, { numberActiveTouches }) => {
+        if (numberActiveTouches > 1) yielded.current = true
       },
       onPanResponderRelease: (_event, { dx, dy }) => {
-        const direction = communityPhotoSwipeIntent(dx, dy)
+        if (yielded.current) return
+        const direction = communityPhotoSwipeIntent(
+          beforeGrant.current.dx + dx,
+          beforeGrant.current.dy + dy
+        )
         if (direction) browseRef.current?.(direction)
       },
     })

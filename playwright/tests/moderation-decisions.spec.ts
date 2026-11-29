@@ -455,7 +455,8 @@ async function openCommunity(page: Page, postId: string) {
   })
   await selectCommunityClimate(page, 'all')
   expect((await answered).status()).toBe(200)
-  await selectLatestCommunityPost(page, postId)
+  // Parallel publications can push this fixture through the first page and ten later pages.
+  await selectLatestCommunityPost(page, postId, 'next', 11 * 12 - 1)
 }
 
 const horizontalOverflow = (page: Page) =>

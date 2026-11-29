@@ -145,8 +145,6 @@ export function registerCommunitySponsoredCases() {
     await render(<CommunityScreen />)
 
     const sponsored = await screen.findByTestId('community-post-card-post-a')
-    const plain = await screen.findByTestId('community-card-title-post-b')
-    expect(plain.textContent).toBe('Plain look')
     expect(
       within(sponsored).getByTestId('community-card-partnered-post-a').textContent
     ).toBe('Partnered')
@@ -156,6 +154,9 @@ export function registerCommunitySponsoredCases() {
     expect(within(sponsored).getByTestId('community-card-shop-post-a').textContent).toBe(
       'Shop this look at Atelier North'
     )
+    press(screen.getByTestId('community-feed-next'))
+    const plain = await screen.findByTestId('community-card-title-post-b')
+    expect(plain.textContent).toBe('Plain look')
     expect(screen.queryByTestId('community-card-partnered-post-b')).toBeNull()
     expect(screen.queryByTestId('community-card-shop-post-b')).toBeNull()
   })

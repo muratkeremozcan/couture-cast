@@ -320,6 +320,7 @@ export function CommunityScreen() {
     scope: string
     comment?: CommentTarget
   } | null>(null)
+  const [notificationFocusSerial, setNotificationFocusSerial] = useState(0)
   const newPostButtonRef = useRef<View>(null)
   const cardRefs = useRef(new Map<string, View>())
   const [deepLinkPost, setDeepLinkPost] = useState<CommunityFeedItem | null>(null)
@@ -413,6 +414,7 @@ export function CommunityScreen() {
   const previousPhotoControl = useRef<View>(null)
   const nextPhotoControl = useRef<View>(null)
   const photoBrowserFocus = useRef<'card' | 'control' | null>(null)
+  const newLooksFocus = useRef<{ id: string | null; navigation: number } | null>(null)
   const modalOpen = useEdgeToEdgeModalOpen()
   const realtimeDeepLink = useRef(deepLinkPost)
   realtimeDeepLink.current = deepLinkPost
@@ -880,6 +882,7 @@ export function CommunityScreen() {
           scope: sessionScope,
           comment,
         }
+        setNotificationFocusSerial((serial) => serial + 1)
       })
       .catch((error: unknown) => {
         if (!active || detailGeneration !== detailGenerationRef.current) {
@@ -1059,6 +1062,8 @@ export function CommunityScreen() {
         setEdgeError(null)
         setEdgeStalled(false)
         setReportingPost(null)
+        setIsSubmittingReport(false)
+        pendingSpotlightActionRef.current = null
         setIsPostSheetVisible(false)
         setCommentTarget(undefined)
         setFeedReadDenied(true)
@@ -1149,6 +1154,7 @@ export function CommunityScreen() {
       const ticket = reactionState.beginRead()
       const refreshed: CommunityFeedItem[] = []
       const evicted = new Set<string>()
+      const unverified: string[] = []
       for (let offset = 0; offset < ids.length; offset += 50) {
         const batch = ids.slice(offset, offset + 50)
         try {
@@ -1168,17 +1174,21 @@ export function CommunityScreen() {
         } catch (error) {
           const denial = await communityPhotoTargetDenial(error, mode, signal)
           if (!isCurrent()) return page
-          if (denial) {
+          if (denial?.scope === 'feed') {
             if (options.realtime) {
-              reportFeedFailure(denial, false)
+              reportFeedFailure(denial.error, false)
               throw error
             }
-            throw denial
+            throw denial.error
           }
-          // An unverified non-active row is safe to discard. Keep the active photo through a transient read.
-          for (const id of batch) if (id !== activeId) evicted.add(id)
+          if (denial) batch.forEach((id) => evicted.add(id))
+          else unverified.push(...batch)
         }
       }
+      // A transient batch failure protects whichever photo the member is reading now.
+      unverified
+        .filter((id) => id !== activePhotoRef.current)
+        .forEach((id) => evicted.add(id))
       evictPhotos(evicted)
       return [...page, ...refreshed]
     },
@@ -1219,6 +1229,10 @@ export function CommunityScreen() {
         !controller.signal.aborted &&
         generation === requestGenerationRef.current &&
         scope === feedScopeRef.current
+      const ownsEdge = () =>
+        edge &&
+        photoNavigation.current === edge.navigation &&
+        activePhotoRef.current === edge.anchor
       const previous = realtimeItems.current
 
       const isFirstPage = isInitialFeedRequest(cursor, refresh)
@@ -1290,9 +1304,11 @@ export function CommunityScreen() {
             const upstream = page.filter((post) => !previousById.has(post.id))
             const acceptedRows = isAppend
               ? [...updated, ...page]
-              : inPlace
-                ? [...upstream, ...updated]
-                : page
+              : !inPlace
+                ? page
+                : restarted
+                  ? [...page, ...updated]
+                  : [...upstream, ...updated]
             const rows = mergeCommunityLooks([], acceptedRows, null, null).map((post) =>
               postTextLedger.reconcile(
                 sponsorships.apply(reactionState.current(post)),
@@ -1335,11 +1351,7 @@ export function CommunityScreen() {
               )
             }
             acceptedFeed.current = { mode: targetMode, climate: nextClimate }
-            if (
-              edge &&
-              photoNavigation.current === edge.navigation &&
-              activePhotoRef.current === edge.anchor
-            ) {
+            if (edge && ownsEdge()) {
               const externalAnchor =
                 realtimeDeepLink.current?.id === edge.anchor
                   ? realtimeDeepLink.current
@@ -1400,7 +1412,7 @@ export function CommunityScreen() {
             }
             const denied = isCommunityFeedReadDenied(error)
             if (edge && !denied) {
-              setEdgeError(error)
+              if (ownsEdge()) setEdgeError(error)
             } else if (
               !edge &&
               acceptedFeed.current &&
@@ -1546,6 +1558,7 @@ export function CommunityScreen() {
 
   const insertNewLooks = async () => {
     if (isInsertingLooks) return
+    const navigation = ++photoNavigation.current
     const scope = feedScopeRef.current
     const current = (generation: number) =>
       generation === detailGenerationRef.current && scope === feedScopeRef.current
@@ -1572,26 +1585,37 @@ export function CommunityScreen() {
         for (const target of result.targets)
           if (target.status === 'available') {
             const post = reactionState.read(target.post, ticket)
-            if (post) fresh.push(post)
+            if (post && isPublishedCommunityPhoto(post)) fresh.push(post)
           }
       }
-      setItems((previous) => {
-        const previousById = new Map(previous.map((post) => [post.id, post]))
-        const reconciledFresh = fresh.map((post) =>
+      const previous = realtimeItems.current
+      const loaded = new Set(previous.map((post) => post.id))
+      const inserted = fresh
+        .filter((post) => !loaded.has(post.id))
+        .map((post) =>
           postTextLedger.reconcile(
             sponsorships.apply(post),
             textStamp,
-            bufferedById.get(post.id) ?? previousById.get(post.id)
+            bufferedById.get(post.id)
           )
         )
-        return [
-          ...new Map(
-            [...reconciledFresh, ...previous].map((post) => [post.id, post])
-          ).values(),
-        ]
-      })
-      newLooksRef.current = []
-      setNewLooks([])
+      const prepend = (rows: CommunityFeedItem[]) =>
+        mergeCommunityLooks([], [...inserted, ...rows], null, null)
+      realtimeItems.current = prepend(previous)
+      setItems(prepend)
+      newLooksRef.current = newLooksRef.current.filter(
+        (post) => !bufferedById.has(post.id)
+      )
+      setNewLooks(newLooksRef.current)
+      if (navigation !== photoNavigation.current) return
+      const first = inserted[0]
+      if (!newLooksRef.current.length)
+        newLooksFocus.current = { id: first?.id ?? activePhotoRef.current, navigation }
+      if (first) {
+        setEdgeError(null)
+        selectPhoto(first.id)
+        announcePhoto(first)
+      }
     } catch {
       if (current(generation)) realtimeSyncRef.current?.recover()
     } finally {
@@ -2337,7 +2361,7 @@ export function CommunityScreen() {
     } else if (activeId !== activePhotoRef.current) {
       selectPhoto(activeId)
     }
-  }, [activeId, latestModeReady, latestRows, selectPhoto])
+  }, [activeId, latestModeReady, latestRows, notificationFocusSerial, selectPhoto])
 
   useEffect(() => {
     if (!screenFocused) return
@@ -2420,6 +2444,18 @@ export function CommunityScreen() {
   const spotlightStatus = spotlight.status
   const focusSpotlightEntry = spotlight.focusEntry
   const feedListRef = feedScroll.listRef
+  useLayoutEffect(() => {
+    const pending = newLooksFocus.current
+    if (!pending) return
+    newLooksFocus.current = null
+    if (pending.id !== activeId || pending.navigation !== photoNavigation.current) return
+    feedListRef.current?.scrollToOffset({ offset: 0, animated: false })
+    const destination = pending.id ? cardRefs.current.get(pending.id) : null
+    focusNode(
+      destination ?? nextPhotoControl.current ?? emptyFeedTitle.current,
+      () => screenFocusedRef.current && photoNavigation.current === pending.navigation
+    )
+  }, [activeId, feedListRef, focusNode, newLooks.length])
   useEffect(() => {
     if (!spotlightIntent || !screenFocused) return
     const report = (key: SpotlightNoticeKey) => {
@@ -2544,7 +2580,7 @@ export function CommunityScreen() {
 
   useEffect(() => {
     focusNotificationTitle()
-  }, [feedRows, focusNotificationTitle])
+  }, [feedRows, focusNotificationTitle, notificationFocusSerial])
 
   // Focusing the notice is its single announcement: the list returns to its
   // top, then focus moves to the message. No live region repeats it.

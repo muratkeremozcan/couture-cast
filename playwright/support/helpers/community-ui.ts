@@ -21,11 +21,12 @@ export async function enterCommunitySpotlight(page: Page) {
   return spotlight
 }
 
-/** Walk from the current Latest photo to a fixture expected near the front of this feed. */
+/** Walk the visible Latest controls to an exact fixture, within the caller's depth. */
 export async function selectLatestCommunityPost(
   page: Page,
   postId: string,
-  direction: 'next' | 'previous' = 'next'
+  direction: 'next' | 'previous' = 'next',
+  maxSteps = 12
 ) {
   const navigator = page.getByTestId('community-feed-photo-browser')
   const active = navigator
@@ -36,7 +37,7 @@ export async function selectLatestCommunityPost(
   const deadline = Date.now() + 20_000
   const remaining = () => Math.max(1, deadline - Date.now())
   await expect(active).toHaveCount(1, { timeout: remaining() })
-  for (let step = 0; step < 12 && !(await target.count()); step += 1) {
+  for (let step = 0; step < maxSteps && !(await target.count()); step += 1) {
     const id = await active.evaluate((card) => card.id, undefined, {
       timeout: remaining(),
     })

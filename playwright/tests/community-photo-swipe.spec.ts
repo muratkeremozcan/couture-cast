@@ -7,6 +7,7 @@ import {
   openFixtureShell,
   waitForShellSettled,
 } from '../support/helpers/app-shell'
+import { selectLatestCommunityPost } from '../support/helpers/community-ui'
 import { calmCommunityFixture } from '../support/helpers/shell-fixtures'
 
 const first = 'calm-community-peer-2'
@@ -218,10 +219,44 @@ test.describe('Community photo browsing @local-lane', () => {
     await expect(entry).toBeFocused()
   })
 
+  test('reaches the exact fixture deeper than twelve Next presses', async ({ page }) => {
+    const feed = calmCommunityFixture(false).feed('auto')
+    const [firstPhoto, targetPhoto] = feed.items
+    const near = Array.from({ length: 12 }, (_, index) => ({
+      ...firstPhoto!,
+      id: index === 0 ? first : `nearby-photo-${index}`,
+    }))
+    const cursor = 'fixture-page-two'
+    const requests: (string | null)[] = []
+    await page.route('**/api/v1/community/feed?*', async (route) => {
+      const requested = new URL(route.request().url()).searchParams.get('cursor')
+      requests.push(requested)
+      await route.fulfill({
+        json: {
+          data: {
+            ...feed,
+            items:
+              requested === null
+                ? near
+                : [{ ...firstPhoto!, id: 'page-two-leading-photo' }, targetPhoto!],
+            nextCursor: requested === null ? cursor : null,
+          },
+        },
+      })
+    })
+    await page.reload()
+    const card = await selectLatestCommunityPost(page, second, 'next', 13)
+    expect(requests.filter(Boolean)).toEqual([cursor])
+    await card.getByTestId(`lookbook-open-${second}`).click()
+    await expect(page.getByRole('dialog', { name: 'Blue layers' })).toBeVisible()
+  })
+
   test.describe('narrow dark screen', () => {
     test.use({ viewport: { width: 320, height: 640 }, colorScheme: 'dark' })
 
-    test('buttons and details remain reachable at 200 percent text', async ({ page }) => {
+    test('buttons and details remain reachable at 200 percent text', async ({
+      page,
+    }, info) => {
       await page.addStyleTag({ content: 'html { font-size: 200% !important; }' })
       await expect(page.locator('html')).toHaveCSS('font-size', '32px')
       const navigator = page.getByTestId('community-feed-photo-browser')
@@ -235,6 +270,11 @@ test.describe('Community photo browsing @local-lane', () => {
         expect(box.x + box.width).toBeLessThanOrEqual(320)
       }
       await expect(page.locator('html')).toHaveJSProperty('scrollWidth', 320)
+      await page.screenshot({
+        animations: 'disabled',
+        caret: 'hide',
+        path: info.outputPath('community-320-dark-200-text-actual.png'),
+      })
       await next.tap()
       const photo = navigator.getByRole('img', { name: 'Illustration of blue layers.' })
       await expect(photo).toHaveCSS('object-fit', 'contain')

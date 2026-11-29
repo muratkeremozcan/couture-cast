@@ -41,6 +41,14 @@ test('the bounded Latest walk uses Next and stops when the owned photo is visibl
   assert.doesNotMatch(navigation, /- swipe:|- scrollUntilVisible:/)
 })
 
+test('iOS restores the visible Latest navigation before the bounded walk', () => {
+  const restore = flow.slice(0, repeats[0].at)
+  assert.match(
+    restore,
+    /platform: iOS\n\s+commands:\n\s+- scrollUntilVisible:\n\s+element:\n\s+id: community-feed-next\n\s+direction: UP\n\s+timeout: \d+\n\s+centerElement: true\n\s+label: 'latest_navigation_not_reachable'/
+  )
+})
+
 test('the selected post title opens detail before the Share control is reached', () => {
   assert.match(
     flow,
@@ -50,8 +58,8 @@ test('the selected post title opens detail before the Share control is reached',
 
 test('the walk waits for the feed to finish loading before pressing Next', () => {
   const skeleton = flow.indexOf('id: community-feed-skeleton')
-  const firstNext = flow.indexOf('id: community-feed-next')
-  assert.ok(skeleton > 0 && skeleton < firstNext)
+  const firstNavigation = flow.indexOf('id: community-feed-next')
+  assert.ok(skeleton > 0 && skeleton < firstNavigation)
 })
 
 test('the card is found on the feed surface, not through the highlighted deep-link copy', () => {

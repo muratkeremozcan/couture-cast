@@ -80,6 +80,7 @@ describe('a member outside the community rollout', () => {
 
     expect(await screen.findByTestId('community-feed-error')).toHaveTextContent(DISABLED)
     expect(screen.queryByText(EMPTY)).toBeNull()
+    expect(screen.queryByTestId('community-feed-photo-browser')).toBeNull()
   })
 
   it('COMMUNITY-DENIED-RACE-02 control: the feed answer first, then the realtime denial, reads "temporarily unavailable"', async () => {
@@ -99,5 +100,6 @@ describe('a member outside the community rollout', () => {
 
     expect(screen.getByTestId('community-feed-error')).toHaveTextContent(DISABLED)
     expect(screen.queryByText(EMPTY)).toBeNull()
+    expect(screen.queryByTestId('community-feed-photo-browser')).toBeNull()
   })
 })

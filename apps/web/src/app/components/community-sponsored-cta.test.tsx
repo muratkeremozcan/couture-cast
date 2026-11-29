@@ -20,6 +20,7 @@ import {
 import { useMswHandlers } from '../../test-utils/msw/runtime'
 import { stubPartnerTab, type PartnerTabStub } from '../../test-utils/partner-tab'
 import {
+  CHALLENGE,
   CLICKS_PATH,
   FEED_PATH,
   OPENED_PATH,
@@ -680,6 +681,9 @@ describe('Sponsored community CTA (Story 6.7b)', () => {
       await waitFor(() => expect(resolved.length).toBeGreaterThan(resolvesBeforeReveal))
 
       const card = await screen.findByTestId('lookbook-card-post-new')
+      await waitFor(() => expect(card).toHaveFocus())
+      expect(screen.queryByTestId('lookbook-card-post-1')).toBeNull()
+      expect(reveal).not.toBeInTheDocument()
       expect(resolve.optIns.length).toBeGreaterThan(0)
       expect(resolve.optIns.filter((optIn) => optIn !== null)).toEqual([])
       if (endsBeforeReveal) {
@@ -728,7 +732,7 @@ describe('Sponsored community CTA (Story 6.7b)', () => {
             : sponsoredItem({ id: 'spot-2' })
           return HttpResponse.json(
             communitySponsoredFeedResponseSchema.parse({
-              data: feed({ items: [post] }),
+              data: feed({ items: [post], activeChallenge: CHALLENGE }),
             }) as unknown as Record<string, unknown>
           )
         }),
@@ -751,12 +755,14 @@ describe('Sponsored community CTA (Story 6.7b)', () => {
       await enterCommunitySpotlight(user)
       await user.click(await screen.findByTestId('community-spotlight-view-more'))
       await screen.findByTestId('spotlight-lookbook-card-spot-2')
+      expect(screen.queryByTestId('weekly-challenge-banner')).toBeNull()
       // Only now does the older feed read answer, about the same post.
       releaseFeed()
-      await waitFor(() => expect(answered).toEqual(['spotlight', 'feed']))
-      await waitFor(() =>
-        expect(screen.getByTestId('community-spotlight-surface')).toBeVisible()
+      expect(await screen.findByTestId('weekly-challenge-banner')).toHaveTextContent(
+        CHALLENGE.title
       )
+      await waitFor(() => expect(answered).toEqual(['spotlight', 'feed']))
+      expect(screen.getByTestId('community-spotlight-surface')).toBeVisible()
       expect(screen.queryByTestId('lookbook-card-spot-2')).toBeNull()
       expect(Boolean(screen.queryByTestId('spotlight-sponsored-cta-spot-2'))).toBe(
         newerHasBlock

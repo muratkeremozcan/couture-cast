@@ -458,6 +458,7 @@ export function registerCommunityNotificationRecoveryCases() {
   })
 
   it('T05 A08 automatically recovers failed buffer insertion on a quiet healthy connection within the original bounds', async () => {
+    const handle = recordFocus()
     const f = journey({ live: true })
     await render(<CommunityScreen />)
     await screen.findByTestId('community-post-card-post-a')
@@ -481,11 +482,26 @@ export function registerCommunityNotificationRecoveryCases() {
     expect(performance.now() - started).toBeLessThan(10000)
     expect(f.eventStarts[before]! - started).toBeLessThanOrEqual(8000)
     expect(screen.queryByTestId('community-post-card-post-new')).toBeNull()
+    const announce = vi.mocked(AccessibilityInfo.announceForAccessibility)
+    announce.mockClear()
     press(restored)
-    await screen.findByTestId('community-post-card-post-new')
+    expect(await screen.findByTestId('community-post-card-post-new')).toBeVisible()
+    expect(screen.queryByTestId('community-post-card-post-a')).toBeNull()
+    const title = screen.getByTestId('community-card-title-post-new')
     await waitFor(() =>
-      expect(screen.getByTestId('community-post-card-post-a')).toBeVisible()
+      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenLastCalledWith(
+        handle(title)
+      )
     )
+    const name = i18n.t('community.card.label', {
+      author: post('post-new').author.displayName,
+    })
+    const message = i18n.t('community.photoBrowser.announce', { title: name })
+    expect(announce.mock.calls.filter(([text]) => text === message)).toHaveLength(1)
+    expect(restored).not.toBeInTheDocument()
+    press(screen.getByTestId('community-feed-next'))
+    expect(await screen.findByTestId('community-post-card-post-a')).toBeVisible()
+    expect(screen.queryByTestId('community-post-card-post-new')).toBeNull()
   }, 15000)
 
   it.each(['visible', 'withdrawn'] as const)(

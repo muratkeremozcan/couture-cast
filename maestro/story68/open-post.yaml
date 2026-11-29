@@ -26,6 +26,18 @@ appId: ${MAESTRO_APP_ID}
 - assertNotVisible:
     id: community-feed-empty
     label: 'feed_empty_state'
+# Reopening after a share can leave the list scrolled below the photo controls.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: community-feed-next
+          direction: UP
+          timeout: 12000
+          centerElement: true
+          label: 'latest_navigation_not_reachable'
 - repeat:
     while:
       notVisible:

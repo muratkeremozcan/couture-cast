@@ -231,8 +231,9 @@ test(
         const postSaveFeed = completedCommunityFeed(page, 'all')
         await selectCommunityClimate(page, 'all')
         expect((await postSaveFeed).status).toBe(200)
-        await expect(card.getByTestId(`title-${postId}`)).toHaveText(updated.title)
-        await card.getByTestId(`lookbook-open-${postId}`).click()
+        const savedCard = await selectLatestCommunityPost(page, postId)
+        await expect(savedCard.getByTestId(`title-${postId}`)).toHaveText(updated.title)
+        await savedCard.getByTestId(`lookbook-open-${postId}`).click()
         await expect(detail).toHaveAccessibleName(updated.title)
         await expect(detail.getByTestId('community-detail-caption')).toHaveText(
           updated.caption
@@ -292,10 +293,11 @@ test(
         const refreshedFeed = completedCommunityFeed(page, 'all')
         await selectCommunityClimate(page, 'all')
         expect((await refreshedFeed).status).toBe(200)
-        await expect(card.getByTestId(`title-${postId}`)).toHaveText(
+        const refreshedCard = await selectLatestCommunityPost(page, postId)
+        await expect(refreshedCard.getByTestId(`title-${postId}`)).toHaveText(
           'Second client newest title'
         )
-        await card.getByTestId(`lookbook-open-${postId}`).click()
+        await refreshedCard.getByTestId(`lookbook-open-${postId}`).click()
         await expect(detail).toHaveAccessibleName('Second client newest title')
         await expect(detail.getByTestId('community-detail-caption')).toHaveText(
           updated.caption

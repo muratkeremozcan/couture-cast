@@ -23369,7 +23369,7 @@ photo. The member reviews the same edited PNG that **Share** or **Download PNG**
 
 **Task owner map**
 
-- The [Community share host](../../apps/web/src/app/components/community-lookbook-grid.tsx#L5710)
+- The [Community share host](../../apps/web/src/app/components/community-lookbook-grid.tsx#L5776)
   opens the card for an eligible owned post.
 - The [web share dialog](../../apps/web/src/app/components/share-card-dialog.tsx#L440)
   owns approval, recovery, and the handoff.

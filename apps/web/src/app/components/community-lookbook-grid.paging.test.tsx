@@ -154,6 +154,34 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
       expect(requests).toEqual([null, staleCursor, null, freshCursor])
     })
 
+    it('selects the returned successor when a same-scope cursor restart reaches the end', async () => {
+      signIn()
+      const stale = cursorFor()
+      const requests: (string | null)[] = []
+      useMswHandlers(
+        http.get(FEED_PATH, ({ request }) => {
+          const cursor = new URL(request.url).searchParams.get('cursor')
+          requests.push(cursor)
+          if (cursor === stale)
+            return errorBody(400, COMMUNITY_CURSOR_INVALID_MESSAGE, 'Bad Request')
+          return requests.length === 1
+            ? feedBody({ items: [item()], nextCursor: stale })
+            : feedBody({ items: [item(), item({ id: 'post-2' })], nextCursor: null })
+        })
+      )
+      const user = userEvent.setup()
+      renderGrid()
+      await screen.findByTestId('lookbook-card-post-1')
+      const next = screen.getByTestId('community-feed-next')
+      await user.click(next)
+      expect(await screen.findByTestId('lookbook-card-post-2')).toBeVisible()
+      expect(screen.queryByTestId('lookbook-card-post-1')).toBeNull()
+      expect(screen.queryByTestId('community-feed-next-error')).toBeNull()
+      expect(next).toHaveAttribute('aria-disabled', 'true')
+      expect(next).toHaveFocus()
+      expect(requests).toEqual([null, stale, null])
+    })
+
     it('6.1-WEB-057 does not double-request the next page on a second click', async () => {
       signIn()
       let releasePage!: () => void
@@ -350,6 +378,48 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
         expect(requests).toBe(1)
       } finally {
         page.resolve()
+      }
+    })
+
+    it('keeps the first photo and Previous focus when a held page from the second photo fails', async () => {
+      signIn()
+      const reply = Promise.withResolvers<void>()
+      useMswHandlers(
+        http.get(FEED_PATH, async ({ request }) => {
+          if (!new URL(request.url).searchParams.has('cursor')) {
+            return feedBody({
+              items: [item({ title: 'First photo' }), item({ id: 'post-2' })],
+              nextCursor: cursorFor(),
+            })
+          }
+          await reply.promise
+          return errorBody(503, 'Temporary test outage', 'Service Unavailable')
+        })
+      )
+      try {
+        const user = userEvent.setup()
+        renderGrid()
+        await screen.findByTestId('lookbook-card-post-1')
+        const next = screen.getByTestId('community-feed-next')
+        const previous = screen.getByTestId('community-feed-previous')
+        const grid = screen.getByTestId('community-card-grid')
+        const live = screen.getByTestId('community-live-region')
+        await user.click(next)
+        await screen.findByTestId('lookbook-card-post-2')
+        await user.click(next)
+        await waitFor(() => expect(grid).toHaveAttribute('aria-busy', 'true'))
+        await user.click(previous)
+        await screen.findByTestId('lookbook-card-post-1')
+        await waitFor(() => expect(live).toHaveTextContent('First photo'))
+
+        reply.resolve()
+        await waitFor(() => expect(grid).toHaveAttribute('aria-busy', 'false'))
+        expect(previous).toHaveFocus()
+        expect(screen.getByTestId('lookbook-card-post-1')).toBeVisible()
+        expect(screen.queryByTestId('community-feed-next-error')).toBeNull()
+        expect(live).toHaveTextContent('First photo')
+      } finally {
+        reply.resolve()
       }
     })
 

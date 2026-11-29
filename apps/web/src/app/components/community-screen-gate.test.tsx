@@ -788,6 +788,7 @@ describe('7.7 Community screen gate', () => {
     // The catch-up is denied: the rows go, and so does everything kept for a return.
     act(() => sync().availability('denied'))
     await waitFor(() => expect(screen.queryByTestId('lookbook-card-post-1')).toBeNull())
+    expect(screen.queryByTestId('community-feed-photo-browser')).toBeNull()
     expect(homeKept()).toEqual({ teaser: undefined, rows: undefined })
     expect(
       screenSnapshot.recall(scope, 'community', COMMUNITY_GRID_SNAPSHOT_PART)
@@ -811,6 +812,91 @@ describe('7.7 Community screen gate', () => {
     )
     visit.unmount()
   }
+
+  it('revalidates the active off-page photo before restoring it on a warm return', async () => {
+    document.documentElement.setAttribute('data-session', 'member')
+    signIn()
+    const reply = Promise.withResolvers<void>()
+    let returning = false
+    let returnReads = 0
+    onTestFinished(() => reply.resolve())
+    useMswHandlers(
+      http.get(FEED_PATH, () => feedBody({ items: [item()] })),
+      http.get(SPOTLIGHT_PATH, () => spotlightBody({ items: [ranked(1)] })),
+      http.get(POST_PATH, async () => {
+        if (returning) {
+          returnReads++
+          await reply.promise
+        }
+        return postBody({ id: 'off-page-photo', title: 'Off-page photo' })
+      })
+    )
+    const visit = renderCommunity('off-page-photo')
+    await waitFor(() =>
+      expect(screen.getByTestId('screen-gate')).toHaveAttribute('data-ready', 'true')
+    )
+    expect(await screen.findByTestId('lookbook-card-off-page-photo')).toBeVisible()
+    await waitFor(() =>
+      expect(
+        screenSnapshot.recall<{ activePhotoId: string }>(
+          currentWebSessionScope(),
+          'community',
+          COMMUNITY_GRID_SNAPSHOT_PART
+        )?.activePhotoId
+      ).toBe('off-page-photo')
+    )
+    visit.unmount()
+
+    returning = true
+    renderCommunity()
+    await waitFor(() => expect(returnReads).toBeGreaterThan(0))
+    expect(screen.getByTestId('lookbook-card-post-1')).toBeVisible()
+    expect(screen.queryByTestId('lookbook-card-off-page-photo')).toBeNull()
+    reply.resolve()
+    expect(await screen.findByTestId('lookbook-card-off-page-photo')).toBeVisible()
+    expect(screen.queryByTestId('lookbook-card-post-1')).toBeNull()
+  })
+
+  it('selects and focuses a revisited notification after retiring an unresolved route', async () => {
+    signIn()
+    const reply = Promise.withResolvers<void>()
+    let retiredSignal: AbortSignal | undefined
+    onTestFinished(() => reply.resolve())
+    useMswHandlers(
+      http.get(FEED_PATH, () => feedBody({ items: [item(), item({ id: 'post-2' })] })),
+      http.get(POST_PATH, async ({ params, request }) => {
+        if (params.postId !== 'unresolved-photo') return postBody()
+        retiredSignal = request.signal
+        await reply.promise
+        return postBody({
+          id: 'unresolved-photo',
+          status: 'flagged',
+          author: { displayName: 'You', isSelf: true },
+        })
+      })
+    )
+    const user = userEvent.setup()
+    const view = (cardId: string) => (
+      <CommunityLookbookGrid showFilterNav highlightedCardId={cardId} />
+    )
+    const { rerender } = render(view('post-1'))
+    const card = await screen.findByTestId('lookbook-card-post-1')
+    await waitFor(() => expect(card).toHaveFocus())
+    await user.click(screen.getByTestId('community-feed-next'))
+    await screen.findByTestId('lookbook-card-post-2')
+
+    rerender(view('unresolved-photo'))
+    await waitFor(() => expect(retiredSignal).toBeDefined())
+    rerender(view('post-1'))
+    const returned = await screen.findByTestId('lookbook-card-post-1')
+    await waitFor(() => expect(returned).toHaveFocus())
+    expect(retiredSignal?.aborted).toBe(true)
+    reply.resolve()
+    expect(screen.queryByTestId('community-detail')).toBeNull()
+
+    await user.click(screen.getByTestId('community-feed-next'))
+    expect(await screen.findByTestId('lookbook-card-post-2')).toBeVisible()
+  })
 
   it('7.7-CMP-055 a post withdrawn on a return before the first refresh answers leaves the restored rows, and the other rows stay (CodeRabbit on PR 292)', async () => {
     document.documentElement.setAttribute('data-session', 'member')
