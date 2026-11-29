@@ -23253,12 +23253,13 @@ The same view follows their current selection on web and native.
 
 1. Open **Today** with a sample or own-wardrobe outfit. Open a named **Swap** control
    and choose a different piece. The figure updates with the new selection. Confirm
-   that **Wear this** is still reachable. On a narrow phone, open **Outfit details**.
+   that **Wear this** is still reachable. If the figure moves out of the picture frame,
+   open **Outfit details** for a live look or **Edit sample** for a sample look.
 2. Open **Looks > Ideas**. Pin a piece, shuffle, and check that it stays in the figure.
    Save the result. Open it from **Looks > Saved** and review its figure and piece list.
 3. Open **Looks > Plan** with an entitled account. Find a ready day and select
-   **Preview outfit** after **Reshuffle**. Choose among its visible scenarios and close
-   the dialog to return to the same day.
+   **Preview outfit** after **Reshuffle**. Change the scenario when the dialog offers
+   more than one. Close it and confirm focus returns to the same **Preview outfit** control.
 4. For a trip, select a saved look from the compact date picker. Open the look from
    **Looks > Saved** to inspect its figure. Closet's multi-recipe **Style this piece**
    panel remains a candidate for when a single recipe has its own detail.

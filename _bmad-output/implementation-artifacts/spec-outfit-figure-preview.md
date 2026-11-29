@@ -97,3 +97,8 @@ Garment label. Plan keeps untagged identities in the read-only list without inve
 
 The web and native visual comparison flows cover intentional Today and Looks changes. Refresh
 affected baselines from the matched integrated CI capture after UX review.
+
+The preview introduces a keyboard stop between a ready day's Reshuffle and a later failed day's
+Retry. Update the integrated mixed-week keyboard witness to traverse both controls, keep its
+single-POST assertion, and verify Reshuffle focus through settlement. Measure the first action
+and ordered fold targets at 390 x 664 and 390 x 844 against the same fixture on the final base.
