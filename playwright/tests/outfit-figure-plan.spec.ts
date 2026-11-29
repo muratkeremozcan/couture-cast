@@ -12,7 +12,8 @@ import { openLooksFixture } from '../support/helpers/looks-fixtures'
 import { expectFigurePieces } from '../support/helpers/outfit-figure'
 
 const FIRST_DAY = '2026-11-20'
-const SECOND_DAY = '2026-11-21'
+const FAILED_DAY = '2026-11-21'
+const NEXT_READY_DAY = '2026-11-22'
 
 function readyDay(planDate: string, version: number): PlannerReadyDay {
   return {
@@ -48,11 +49,16 @@ function readyDay(planDate: string, version: number): PlannerReadyDay {
   }
 }
 
+function failedDay(planDate: string) {
+  return { status: 'error', planDate, errorCode: 'generation_failed', retryable: true }
+}
+
 test.use({ authSessionEnabled: false, viewport: FOLD_VIEWPORT, locale: 'en-US' })
 
 test('[P0] [FIGURE-WEB-PLAN] the chosen Plan scenario follows its reshuffled date @local-lane', async ({
   page,
   interceptNetworkCall,
+  recurse,
 }, testInfo) => {
   const fixture = await openLooksFixture(page, interceptNetworkCall)
   void interceptNetworkCall({
@@ -67,28 +73,32 @@ test('[P0] [FIGURE-WEB-PLAN] the chosen Plan scenario follows its reshuffled dat
           daysReady: 2,
           days: [
             readyDay(FIRST_DAY, 1),
-            readyDay(SECOND_DAY, 1),
-            ...[22, 23, 24, 25, 26].map((date) => ({
-              status: 'error',
-              planDate: `2026-11-${date}`,
-              errorCode: 'generation_failed',
-              retryable: true,
-            })),
+            failedDay(FAILED_DAY),
+            readyDay(NEXT_READY_DAY, 1),
+            ...[23, 24, 25, 26].map((date) => failedDay(`2026-11-${date}`)),
           ],
         },
       }),
     },
   })
-  const reshuffleRequest = interceptNetworkCall({
+  const requestedDates: string[] = []
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  void interceptNetworkCall({
     method: 'POST',
-    url: `**/api/v1/commerce/premium/planner/${FIRST_DAY}/reshuffle`,
-    handler: (route, request) => {
+    url: '**/api/v1/commerce/premium/planner/*/reshuffle',
+    handler: async (route, request) => {
+      const date = new URL(request.url()).pathname.split('/').at(-2)!
+      requestedDates.push(date)
       expect(plannerReshuffleInputSchema.parse(request.postDataJSON())).toEqual({
         expectedVersion: 1,
       })
+      await held
       return route.fulfill({
         json: plannerReshuffleResponseSchema.parse({
-          data: { day: readyDay(FIRST_DAY, 2), unchanged: false },
+          data: { day: readyDay(date, 2), unchanged: false },
         }),
       })
     },
@@ -97,14 +107,16 @@ test('[P0] [FIGURE-WEB-PLAN] the chosen Plan scenario follows its reshuffled dat
   await page.goto('/looks?segment=plan')
   await waitForShellSettled(page, fixture.router)
   const firstDay = page.getByTestId(`planner-day-${FIRST_DAY}`)
-  const secondDay = page.getByTestId(`planner-day-${SECOND_DAY}`)
+  const nextReadyDay = page.getByTestId(`planner-day-${NEXT_READY_DAY}`)
   const reshuffle = firstDay.getByTestId(`planner-reshuffle-${FIRST_DAY}`)
+  const nextReshuffle = nextReadyDay.getByTestId(`planner-reshuffle-${NEXT_READY_DAY}`)
+  const retry = page.getByTestId(`planner-retry-${FAILED_DAY}`)
   const firstPreview = firstDay.getByTestId(`planner-preview-outfit-${FIRST_DAY}`)
-  const secondPreview = secondDay.getByTestId(`planner-preview-outfit-${SECOND_DAY}`)
+  const nextPreview = nextReadyDay.getByTestId(`planner-preview-outfit-${NEXT_READY_DAY}`)
   const figure = page.getByTestId('outfit-figure')
 
   await expectInFold(page, reshuffle, 'First date Reshuffle')
-  await testInfo.attach('plan-first-fold-browser-geometry', {
+  await testInfo.attach('outfit-plan-first-fold-browser-geometry', {
     body: JSON.stringify({
       viewport: FOLD_VIEWPORT,
       reshuffle: await reshuffle.boundingBox(),
@@ -136,18 +148,50 @@ test('[P0] [FIGURE-WEB-PLAN] the chosen Plan scenario follows its reshuffled dat
   await page.keyboard.press('Escape')
   await expect(figure).toHaveCount(0)
 
-  await reshuffle.click()
-  await reshuffleRequest
+  await reshuffle.focus()
+  try {
+    await page.keyboard.press('Enter')
+    await recurse(
+      () => Promise.resolve(requestedDates.length),
+      (count) => count > 0
+    )
+    expect(requestedDates).toEqual([FIRST_DAY])
+    await expect(reshuffle).toHaveAttribute('aria-busy', 'true')
+    await expect(reshuffle).toHaveAttribute('aria-disabled', 'true')
+    await expect(reshuffle).toBeFocused()
+    await expect(nextReshuffle).toBeDisabled()
+    await expect(firstPreview).toBeEnabled()
+    await expect(retry).toBeEnabled()
+
+    await page.keyboard.press('Space')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Tab')
+    await expect(firstPreview).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(retry).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(firstPreview).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(reshuffle).toBeFocused()
+  } finally {
+    release()
+  }
+
   await expect(
     firstDay.getByTestId(`planner-garment-${FIRST_DAY}-morning-v2`)
   ).toBeVisible()
+  await expect(reshuffle).toBeEnabled()
+  await expect(reshuffle).not.toHaveAttribute('aria-busy', 'true')
+  await expect(reshuffle).toBeFocused()
+  await expect(nextReshuffle).toBeEnabled()
+  expect(requestedDates).toEqual([FIRST_DAY])
   await firstPreview.click()
   await dialog.getByTestId('planner-preview-scenario-morning').click()
   await expectFigurePieces(figure, [`${FIRST_DAY}-morning-v2`])
   await page.keyboard.press('Escape')
-  await secondPreview.click()
+  await nextPreview.click()
   await dialog.getByTestId('planner-preview-scenario-morning').click()
-  await expectFigurePieces(figure, [`${SECOND_DAY}-morning-v1`])
+  await expectFigurePieces(figure, [`${NEXT_READY_DAY}-morning-v1`])
   await testInfo.attach('opened-plan-outfit-figure', {
     body: await page.screenshot({ animations: 'disabled' }),
     contentType: 'image/png',

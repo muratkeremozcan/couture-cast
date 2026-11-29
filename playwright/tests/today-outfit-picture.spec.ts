@@ -529,6 +529,49 @@ test.describe('CC-7.14 Today outfit picture @local-lane', () => {
   })
 })
 
+test.describe('Today sample figure at 320 px @local-lane', () => {
+  test.use({ viewport: { width: 320, height: 640 } })
+
+  test('[FIGURE-WEB-NARROW-SAMPLE] Edit sample reveals the catalog figure', async ({
+    page,
+    interceptNetworkCall,
+  }) => {
+    await page.clock.setFixedTime(FIXED_NOW)
+    const { router } = await openFixtureShell(page, interceptNetworkCall, {
+      mode: 'empty',
+      screen: 'home',
+    })
+    await page.goto('/')
+    await waitForShellSettled(page, router)
+    const sample = page.getByTestId('member-sample-outfit')
+    const edit = sample.getByTestId('home-edit-sample')
+    const figure = sample.getByTestId('outfit-figure')
+    const swaps = sample.getByTestId('today-outfit-picture').getByRole('button', {
+      name: /swap/i,
+    })
+    await expect(edit).toHaveText('Edit sample')
+    await expect(figure).toBeHidden()
+
+    await edit.press('Enter')
+    await expect(edit).toBeFocused()
+    await expect(figure).toBeVisible()
+    await expect(figure).toHaveRole('img')
+    await expect(figure).toHaveAccessibleName('Preview outfit')
+    const count = await swaps.count()
+    expect(count).toBeGreaterThan(0)
+    await expect(figure.getByTestId(/^outfit-figure-piece-/)).toHaveCount(count)
+    await expect(figure.getByTestId(/^outfit-figure-piece-/).first()).toHaveAttribute(
+      'data-garment-id',
+      /^sample:g:/
+    )
+    await expect(sample.getByTestId('sample-save-look')).toBeVisible()
+
+    await edit.press('Enter')
+    await expect(figure).toBeHidden()
+    await expect(edit).toBeFocused()
+  })
+})
+
 for (const { width, colorScheme } of [
   ...SCHEMES.map((colorScheme) => ({ width: 320, colorScheme })),
   { width: 390, colorScheme: 'light' as const },

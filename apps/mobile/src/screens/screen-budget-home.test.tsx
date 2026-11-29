@@ -139,6 +139,7 @@ import { server } from '@/src/test-utils/msw/server'
 import { http, HttpResponse } from 'msw'
 import { screenFocus } from '@/src/test-utils/focus-effect'
 import { press } from '@/src/test-utils/press'
+import { setViewport } from '@/src/test-utils/viewport'
 import { notifyWardrobeChanged } from '@/src/lib/wardrobe-changes'
 import { createReadyGarmentFixture } from '@couture/api-client/testing/wardrobe-fixtures'
 import { createWearLogFixture } from '@couture/api-client/testing/wear-log-fixtures'
@@ -589,6 +590,35 @@ describe('Screen budget: native Today', () => {
       else expect(screen.queryByTestId('home-spotlight-teaser-link')).toBeNull()
     }, 30_000)
   }
+
+  it('[FIGURE-NATIVE-NARROW-SAMPLE] Edit sample reveals the catalog figure at 320 px', async () => {
+    await setViewport(320, 640)
+    serveScreenBudgetFixture('empty', MEMBER)
+    renderToday(WithFoldScene)
+    await todaySettled('empty')
+
+    const sample = within(screen.getByTestId('member-sample-outfit'))
+    const edit = sample.getByRole('button', { name: 'Edit sample' })
+    expect(sample.queryByTestId('outfit-figure')).toBeNull()
+
+    press(edit)
+    const figure = await sample.findByTestId('outfit-figure')
+    expect(edit).toHaveAttribute('aria-expanded', 'true')
+    expect(figure).toBeVisible()
+    expect(figure).toHaveAccessibleName('Preview outfit')
+    const swaps = within(sample.getByTestId('today-outfit-picture')).getAllByRole(
+      'button',
+      { name: /swap/i }
+    )
+    const pieces = within(figure).getAllByTestId(/^outfit-figure-piece-/)
+    expect(pieces).toHaveLength(swaps.length)
+    expect(pieces[0]).toHaveAttribute('id', /^outfit-figure-garment-sample:g:/)
+    expect(await sample.findByTestId('sample-save-look')).toBeVisible()
+
+    press(edit)
+    await waitFor(() => expect(sample.queryByTestId('outfit-figure')).toBeNull())
+    expect(edit).toHaveAttribute('aria-expanded', 'false')
+  })
 
   it('[P0] [7.13-NAT-001/003] a failed forecast with a saved city offers the sample and Locations within the height budget', async () => {
     serveScreenBudgetFixture('populated', MEMBER)
