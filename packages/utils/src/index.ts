@@ -227,6 +227,7 @@ export {
   parsePlannerLooksPerDay,
   PLANNER_LOOKS_PER_DAY_OPTIONS,
   plannerLooksPreferenceKey,
+  reshuffleChangedOnlyHiddenLooks,
   visiblePlannerOutfits,
   type PlannerLooksPerDay,
 } from './planner-looks-preference'

@@ -772,6 +772,7 @@
           }
         },
         "reshuffle": {
+          "hiddenUpdated": "Die angezeigten Outfits sind gleich geblieben. Andere Outfits haben sich geändert.",
           "cta": "Neu mischen",
           "loading": "Wird neu gemischt …",
           "success": "Dieser Tag wurde neu gemischt.",

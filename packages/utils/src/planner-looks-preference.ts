@@ -19,3 +19,28 @@ export function visiblePlannerOutfits<T extends { scenario: string }>(
     .map((scenario) => outfits.find((outfit) => outfit.scenario === scenario))
     .filter((outfit) => outfit !== undefined)
 }
+
+type PlannerOutfitSelection = {
+  scenario: string
+  capsuleId?: string | null | undefined
+  garmentIds: readonly string[]
+}
+
+function selectionKey(outfit: PlannerOutfitSelection | undefined): string | null {
+  return outfit
+    ? JSON.stringify([outfit.capsuleId ?? null, [...outfit.garmentIds].sort()])
+    : null
+}
+
+export function reshuffleChangedOnlyHiddenLooks(
+  before: readonly PlannerOutfitSelection[],
+  after: readonly PlannerOutfitSelection[],
+  count: PlannerLooksPerDay
+): boolean {
+  const changed = SCENARIO_ORDER.map(
+    (scenario) =>
+      selectionKey(before.find((outfit) => outfit.scenario === scenario)) !==
+      selectionKey(after.find((outfit) => outfit.scenario === scenario))
+  )
+  return changed.slice(count).some(Boolean) && !changed.slice(0, count).some(Boolean)
+}

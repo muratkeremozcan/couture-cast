@@ -772,6 +772,7 @@
           }
         },
         "reshuffle": {
+          "hiddenUpdated": "Os conjuntos visíveis mantiveram-se. Outros conjuntos mudaram.",
           "cta": "Reorganizar",
           "loading": "A reorganizar…",
           "success": "Este dia foi reorganizado.",

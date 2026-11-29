@@ -772,6 +772,7 @@
           }
         },
         "reshuffle": {
+          "hiddenUpdated": "Os looks exibidos continuam iguais. Outros looks mudaram.",
           "cta": "Reorganizar",
           "loading": "Reorganizando…",
           "success": "Este dia foi reorganizado.",

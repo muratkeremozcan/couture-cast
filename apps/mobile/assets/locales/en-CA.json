@@ -772,6 +772,7 @@
           }
         },
         "reshuffle": {
+          "hiddenUpdated": "The looks shown stayed the same. Other looks changed.",
           "cta": "Reshuffle",
           "loading": "Reshuffling…",
           "success": "This day was reshuffled.",

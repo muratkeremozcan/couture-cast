@@ -772,6 +772,7 @@
           }
         },
         "reshuffle": {
+          "hiddenUpdated": "Görünen kombinler aynı kaldı. Diğer kombinler değişti.",
           "cta": "Yeniden karıştır",
           "loading": "Yeniden karıştırılıyor…",
           "success": "Bu gün yeniden karıştırıldı.",

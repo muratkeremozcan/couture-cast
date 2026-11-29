@@ -3,14 +3,18 @@ title: 'Plan looks per day'
 type: feature
 ticket: ''
 created: '2026-11-29'
-status: in-review
+status: built
 baseline_revision: '0615a03b08afd08816372bc8eb640b49f8b3aa95'
 route: full
 route_source: auto
 risk: medium
 review: quick
 review_source: pinned
-lenses_ran: []
+lenses_ran:
+  - codex-correctness
+  - antigravity-correctness
+  - bmad-ux
+  - codex-security
 review_loop_iteration: 0
 context: []
 ---
@@ -75,10 +79,26 @@ choice usable during the current visit. Keep tokens and generated content out of
 
 Web uses a native select. Native shows the current value in a disclosure button with a radio
 group below it. This keeps the default Plan at one chooser target in the phone screen budget.
+The chooser appears when the week has a ready day. A reshuffle preserves the full response and
+reports when only hidden looks changed. Feedback uses the count selected when the response arrives.
 
 ## Plan change log
 
 ## Review triage log
+
+Reviewed `0615a03b08afd08816372bc8eb640b49f8b3aa95..51e9c684e7dcdf06fd67cc852a081951a07e410c`.
+Codex Security covered the pinned diff and found no security issues.
+
+| Finding                                                                            | Verdict                       | Resolution                                                                                                                         |
+| ---------------------------------------------------------------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Premium palette acceptance assumed 21 cards for a fresh member.                    | High                          | Update the expectation for seven default cards.                                                                                    |
+| Shared helper functions enter a workspace with a 100% function-coverage threshold. | High                          | Cover the display rule, value parser, keys, and reshuffle comparison in the utility workspace.                                     |
+| Native filesystem, blocked storage, and in-app return had proof gaps.              | Medium                        | Add focused storage and return acceptance with TEA.                                                                                |
+| A hidden-only reshuffle could report a visible outfit update.                      | Medium                        | Compare selected outfits by scenario and give the day a visible status when hidden looks changed.                                  |
+| The chooser bordered the premium card with a low-contrast edge.                    | Medium                        | Use the strong control border. Static contrast is at least 3.43:1 across the supported pairs.                                      |
+| The native count and chevron could wrap with a long localized label.               | Low                           | Let the label shrink, give the value its own slot, and pad the trigger vertically.                                                 |
+| Revealing a card can load its existing signed thumbnail.                           | Outside Planner request scope | The change uses the existing image path when the card is shown. Preference changes send zero Planner requests or generation calls. |
+| Native Looks retains its state on tab focus.                                       | Visit-local behavior          | A mounted Plan keeps its current choice. A new mount reads storage, including after an account reset.                              |
 
 ## Design notes
 
@@ -89,7 +109,9 @@ visit-local. Each platform uses the shared value and key with its own storage AP
 
 ## Verification
 
-- Run scoped ESLint, Prettier, and TypeScript for the affected workspaces.
-- Use GitHub Actions for the suites. TEA verifies the phone Playwright and native Planner
-  coverage and all workflow checks at the published revision.
-- Review a pinned diff with Antigravity and run a defensive Codex Security scan on that range.
+- Scoped ESLint, Prettier, and TypeScript passed. Design-token and screen-budget decision checks
+  passed. The independent code and UX reviews completed on the pinned range.
+- The 390 × 844 seven-target checks cover the closed chooser on web and native, including a
+  sparse mixed week. The suites run in CI after publication. The measured outcome is pending.
+- Native acceptance uses React Native Web for the interaction and a mock of Expo file storage
+  for the device branch. Device screen-reader and filesystem behavior still need a device run.

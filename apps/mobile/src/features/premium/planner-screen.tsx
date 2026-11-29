@@ -39,6 +39,7 @@ import { router } from 'expo-router'
 import {
   getGuestPreviewStrings,
   PLANNER_LOOKS_PER_DAY_OPTIONS,
+  reshuffleChangedOnlyHiddenLooks,
   sampleLookText,
   sampleWeek,
   visiblePlannerOutfits,
@@ -92,15 +93,18 @@ interface DayNotice {
 
 function LooksPerDayControl({
   count,
+  hasReadyDays,
   onChange,
 }: {
   count: PlannerLooksPerDay
+  hasReadyDays: boolean
   onChange: (count: PlannerLooksPerDay) => void
 }) {
   const { t } = useTranslation()
   const tone = useTone()
   const [expanded, setExpanded] = useState(false)
   const label = t('commerce.premium.planner.looksPerDay')
+  if (!hasReadyDays) return null
 
   return (
     <View style={styles.looksCountControl}>
@@ -114,8 +118,10 @@ function LooksPerDayControl({
         testID="planner-looks-per-day"
       >
         <Text style={styles.looksCountLabel}>{label}</Text>
-        <Text style={styles.looksCountLabel}>
-          {count} {expanded ? '▴' : '▾'}
+        <Text style={styles.looksCountValue}>
+          {count}
+          {'\u00a0'}
+          {expanded ? '▴' : '▾'}
         </Text>
       </Pressable>
       {expanded && (
@@ -498,6 +504,7 @@ function MemberPlannerBody({
   const [screenState, setScreenState] = useState<ScreenState>('loading')
   const [week, setWeek] = useState<PlannerResponse['data'] | null>(null)
   const [preference, setPreference] = useState<PlannerLooksPreference | null>(null)
+  const latestLooksPerDay = useRef<PlannerLooksPerDay>(1)
   const [busyDate, setBusyDate] = useState<string | null>(null)
   const [dayNotices, setDayNotices] = useState<Record<string, DayNotice>>({})
 
@@ -508,7 +515,9 @@ function MemberPlannerBody({
   useEffect(() => {
     let active = true
     void loadPlannerLooksPreference(owner).then((saved) => {
-      if (active && mobileIdentityEpoch() === epoch) setPreference(saved)
+      if (!active || mobileIdentityEpoch() !== epoch) return
+      latestLooksPerDay.current = saved.count
+      setPreference(saved)
     })
     return () => {
       active = false
@@ -517,6 +526,7 @@ function MemberPlannerBody({
 
   const changeLooksPerDay = (count: PlannerLooksPerDay) => {
     if (!preference || mobileIdentityEpoch() !== epoch) return
+    latestLooksPerDay.current = count
     setPreference({ ...preference, count })
     try {
       preference.save?.(count)
@@ -599,13 +609,20 @@ function MemberPlannerBody({
             ? current
             : { ...current, days: replaceDay(current.days, result.day) }
         )
+        const onlyHidden = reshuffleChangedOnlyHiddenLooks(
+          day.outfits,
+          result.day.outfits,
+          latestLooksPerDay.current
+        )
         setDayNotices((prev) => ({
           ...prev,
           [day.planDate]: {
             text: t(
               result.unchanged
                 ? 'commerce.premium.planner.reshuffle.unchanged'
-                : 'commerce.premium.planner.reshuffle.success'
+                : onlyHidden
+                  ? 'commerce.premium.planner.reshuffle.hiddenUpdated'
+                  : 'commerce.premium.planner.reshuffle.success'
             ),
             isError: false,
           },
@@ -715,7 +732,11 @@ function MemberPlannerBody({
       {screenState === 'ready' &&
         (week && preference ? (
           <>
-            <LooksPerDayControl count={preference.count} onChange={changeLooksPerDay} />
+            <LooksPerDayControl
+              count={preference.count}
+              hasReadyDays={week.daysReady > 0}
+              onChange={changeLooksPerDay}
+            />
             {week.days.map((day) =>
               day.status === 'ready' ? (
                 <ReadyDayCard
@@ -764,8 +785,15 @@ const styles = StyleSheet.create({
   screen: { padding: 20, gap: 12 },
   body: { fontSize: 14, lineHeight: 20 },
   looksCountControl: { gap: 8 },
-  looksCountTrigger: { alignSelf: 'flex-start', flexDirection: 'row', gap: 8 },
+  looksCountTrigger: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    gap: 8,
+    maxWidth: '100%',
+    paddingVertical: 8,
+  },
   looksCountLabel: { fontSize: 14, fontWeight: '600', flexShrink: 1 },
+  looksCountValue: { fontSize: 14, fontWeight: '600', flexShrink: 0 },
   looksCountOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
   looksCountOption: { minWidth: 44, paddingHorizontal: 8 },
   upgradeButton: { alignItems: 'center', justifyContent: 'center' },

@@ -96,6 +96,7 @@
         "looksPerDay": "Conjuntos por dia",
         "starterWardrobe": "Com peças de exemplo",
         "reshuffle": {
+          "hiddenUpdated": "Os conjuntos visíveis mantiveram-se. Outros conjuntos mudaram.",
           "action": "Voltar a combinar",
           "loading": "A voltar a combinar…",
           "unchanged": "Não há nenhuma combinação nova disponível para este dia.",
