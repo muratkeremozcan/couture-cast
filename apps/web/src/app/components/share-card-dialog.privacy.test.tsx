@@ -225,14 +225,18 @@ describe('face privacy in the web share-card dialog', () => {
     expect(requests).toHaveLength(1)
   })
 
-  it.each(['save', 'share'] as const)(
-    'requires a new covered preview when the source is unavailable on %s',
-    async (purpose) => {
+  it.each([
+    ['save', 404],
+    ['share', 404],
+    ['share', 403],
+  ] as const)(
+    'requires a new covered preview when %s returns %s for the source',
+    async (purpose, status) => {
       await beginEditing()
       await reviewEdit()
       usePrepareResponses((action) =>
         action === purpose
-          ? HttpResponse.json({ code: 'source_unavailable' }, { status: 404 })
+          ? HttpResponse.json({ code: 'source_unavailable' }, { status })
           : approved()
       )
       await userEvent.click(purpose === 'save' ? saveButton() : shareButton())

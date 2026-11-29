@@ -13,6 +13,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import {
   ResponseError,
+  withRequestDeadline,
   type PreparedShareCard,
   type ShareCardSource,
 } from '@couture/api-client'
@@ -89,19 +90,46 @@ const shareFeedback = (result: WebShareResult): ShareFeedback | null =>
 const busyAttribute = (busy: boolean) => busy || undefined
 const sourceNeedsRefresh = (code: string, edited: boolean, shareDisabled = false) =>
   code === 'previewChanged' || (edited && !shareDisabled && code === 'sourceUnavailable')
+const SHARE_REFUSAL_DEADLINE_MS = 1_000
+const SHARE_REFUSAL_MAX_BYTES = 4_096
+
 /** The share prepare's flag-off refusal: a 403 whose body names `share_disabled`. */
-async function shareDisabledRefusal(failure: unknown) {
+async function shareDisabledRefusal(failure: unknown, signal: AbortSignal) {
   if (!(failure instanceof ResponseError) || failure.response.status !== 403) return false
-  const body: unknown = await failure.response
-    .clone()
-    .json()
-    .catch(() => null)
-  return (
-    typeof body === 'object' &&
-    body !== null &&
-    'code' in body &&
-    body.code === 'share_disabled'
-  )
+  const body = failure.response.body
+  if (!body || body.locked || signal.aborted) return false
+  return withRequestDeadline(SHARE_REFUSAL_DEADLINE_MS, [signal], async (deadline) => {
+    const reader = body.getReader()
+    const cancel = () => {
+      // Cancelling resolves pending reads even if the transport has stopped responding.
+      void reader.cancel().catch(() => undefined)
+    }
+    deadline.addEventListener('abort', cancel, { once: true })
+    try {
+      const decoder = new TextDecoder()
+      let bytes = 0
+      let json = ''
+      for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+        bytes += chunk.value.byteLength
+        if (bytes > SHARE_REFUSAL_MAX_BYTES) return false
+        json += decoder.decode(chunk.value, { stream: true })
+      }
+      if (deadline.aborted) return false
+      const parsed: unknown = JSON.parse(json + decoder.decode())
+      return (
+        typeof parsed === 'object' &&
+        parsed !== null &&
+        'code' in parsed &&
+        parsed.code === 'share_disabled'
+      )
+    } catch {
+      return false
+    } finally {
+      deadline.removeEventListener('abort', cancel)
+      cancel()
+      reader.releaseLock()
+    }
+  })
 }
 const shareIsVisible = (
   capability: { member: string; on: boolean } | null,
@@ -501,7 +529,9 @@ export function ShareCardDialog({
   const saveUnavailable =
     !valid || (privacySelected ? covered === null : loaded !== presentation)
   const latest = useRef({ member, open, presentation, covered, saveUnavailable })
-  latest.current = { member, open, presentation, covered, saveUnavailable }
+  useLayoutEffect(() => {
+    latest.current = { member, open, presentation, covered, saveUnavailable }
+  }, [member, open, presentation, covered, saveUnavailable])
   const downloadBusy = busy && !sharing
   const clearAuthorization = () => revokeAuthorization(authorization)
   const changeReview = (card: CoveredShareCard | null) => {
@@ -814,25 +844,23 @@ export function ShareCardDialog({
           covered ?? undefined
         )
       } catch (failure) {
-        const refused = await shareDisabledRefusal(failure)
-        if (refused) revokeCapability(original.member)
+        const refused = await shareDisabledRefusal(failure, abort.signal)
         const code = shareCardErrorKey(failure)
-        if (
-          stillCurrent() &&
-          !identityChanged() &&
-          sourceNeedsRefresh(code, covered !== null, refused)
-        ) {
-          // The 6.8 stale path: keep the old composition, disable Download and Share
-          // until a fresh preview loads, and move focus to Refresh.
-          release()
-          setBusy(false)
-          setChanged(true)
-          setRecoveryAction('prepare')
-          setError(code)
-          setMessage(null)
-          setFocusTarget('recovery')
-          captureShareCardShared({ outcome: 'failed', target: 'none' }, activatedAt)
-          return
+        if (stillCurrent() && !identityChanged()) {
+          if (refused) revokeCapability(original.member)
+          if (sourceNeedsRefresh(code, covered !== null, refused)) {
+            // The 6.8 stale path: keep the old composition, disable Download and Share
+            // until a fresh preview loads, and move focus to Refresh.
+            release()
+            setBusy(false)
+            setChanged(true)
+            setRecoveryAction('prepare')
+            setError(code)
+            setMessage(null)
+            setFocusTarget('recovery')
+            captureShareCardShared({ outcome: 'failed', target: 'none' }, activatedAt)
+            return
+          }
         }
         settle(shareFailure)
         return

@@ -243,13 +243,13 @@ function CoverPlacementArea({
       <span
         aria-hidden="true"
         data-testid="share-card-cover-cursor"
-        className={`pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white ring-2 ring-black ${placement.movementExpanded ? 'block' : 'hidden group-focus-visible:block'}`}
+        className={`pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-on-inverse ring-2 ring-inverse ${placement.movementExpanded ? 'block' : 'hidden group-focus-visible:block'}`}
         style={pointStyle(placement.cursor)}
       />
       {placement.corner && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-black ring-2 ring-white"
+          className="pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-inverse ring-2 ring-on-inverse"
           style={pointStyle(placement.corner)}
         />
       )}

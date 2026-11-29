@@ -155,28 +155,25 @@ const shareEvents = (capture: { mock: { calls: unknown[][] } }) =>
 async function flushMicrotasks() {
   for (let turn = 0; turn < 10; turn += 1) await Promise.resolve()
 }
-/**
- * Records the body read the dialog makes on a refused share prepare's cloned 403
- * response (`shareDisabledRefusal`), so a test can await the refusal decision.
- */
-function refusalBodyReads() {
-  const reads: Promise<unknown>[] = []
-  // Called below with the spied response as `this`.
-  // eslint-disable-next-line @typescript-eslint/unbound-method
-  const clone = Response.prototype.clone
-  vi.spyOn(Response.prototype, 'clone').mockImplementation(function (this: Response) {
-    const copy = clone.call(this)
-    if (this.status === 403) {
-      const json = copy.json.bind(copy)
-      copy.json = () => {
-        const read = json()
-        reads.push(read.catch(() => undefined))
-        return read
+function holdShareRefusal() {
+  let finish: (() => void) | undefined
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const encode = new TextEncoder()
+      controller.enqueue(encode.encode('{"code":"'))
+      finish = () => {
+        controller.enqueue(encode.encode('share_disabled"}'))
+        controller.close()
       }
-    }
-    return copy
+    },
+    cancel() {
+      finish = undefined
+    },
   })
-  return reads
+  return {
+    response: new HttpResponse(body, { status: 403 }),
+    complete: () => finish?.(),
+  }
 }
 describe('C-WEB-SHARE-DIALOG: Web Share beside Download', () => {
   let capture: MockInstance<typeof browserAnalytics.capture>
@@ -533,18 +530,67 @@ describe('C-WEB-SHARE-DIALOG: Web Share beside Download', () => {
   })
   it('C-WEB-SHARE-DIALOG V13: a 403 that does not name share_disabled keeps Share', async () => {
     useShareHandlers(() => HttpResponse.json({ code: 'forbidden' }, { status: 403 }))
-    const bodyReads = refusalBodyReads()
     const { button } = await openWithShare()
     await userEvent.click(button)
     expect(await screen.findByRole('alert')).toHaveTextContent(enUS.shareCard.shareFailed)
-    // The dialog has read the refused body and decided it does not name share_disabled.
-    await waitFor(() => expect(bodyReads).toHaveLength(1))
-    await act(async () => {
-      await bodyReads[0]
-      await flushMicrotasks()
-    })
     expect(screen.getByTestId('share-card-share')).toBeInTheDocument()
   })
+  it('settles a stalled 403 and allows a new Download authorization', async () => {
+    const refused = holdShareRefusal()
+    useShareHandlers(({ purpose }) =>
+      purpose === 'share' ? refused.response : approved()
+    )
+    const { button } = await openWithShare()
+    await userEvent.click(button)
+    await settle(settled.authorizations, 0)
+    expect(button).toHaveAttribute('aria-busy', 'true')
+
+    expect(await screen.findByRole('alert', {}, { timeout: 4_000 })).toHaveTextContent(
+      enUS.shareCard.shareFailed
+    )
+    expect(button).not.toHaveAttribute('aria-busy')
+    expect(webShare).not.toHaveBeenCalled()
+    const download = screen.getByTestId('share-card-save')
+    expect(download).not.toHaveAttribute('aria-disabled')
+    await userEvent.click(download)
+    await waitFor(() => expect(handoff).toHaveBeenCalledOnce())
+    expect(requests.at(-1)).toMatchObject({ purpose: 'save' })
+    refused.complete()
+  })
+  it.each(['reopen', 'member switch'] as const)(
+    'keeps Share available when the previous refusal body completes after a %s',
+    async (change) => {
+      const refused = holdShareRefusal()
+      useShareHandlers(() => refused.response)
+      const { button } = await openWithShare()
+      await userEvent.click(button)
+      await settle(settled.authorizations, 0)
+      expect(button).toHaveAttribute('aria-busy', 'true')
+
+      const asked = useShareHandlers()
+      if (change === 'reopen') {
+        await userEvent.keyboard('{Escape}')
+        await userEvent.click(screen.getByTestId('share-card-open'))
+      } else {
+        act(() => {
+          identity.member = 'member-two'
+          window.dispatchEvent(new Event('couture:session'))
+        })
+      }
+      fireEvent.load(await screen.findByTestId('share-card-preview'))
+      const freshShare = await screen.findByTestId('share-card-share')
+      await waitFor(() => expect(freshShare).not.toHaveAttribute('aria-disabled'))
+      expect(asked).toEqual([identity.member])
+      await act(async () => {
+        refused.complete()
+        await flushMicrotasks()
+      })
+      expect(freshShare).toBeInTheDocument()
+      if (change === 'member switch') expect(shareEvents(capture)).toEqual([])
+      await userEvent.click(freshShare)
+      await waitFor(() => expect(webShare).toHaveBeenCalledOnce())
+    }
+  )
   it('C-WEB-SHARE-DIALOG IO6: a 409 takes the 6.8 stale path with focus on Refresh and both actions held', async () => {
     useShareHandlers(() =>
       HttpResponse.json({ code: 'preview_changed' }, { status: 409 })

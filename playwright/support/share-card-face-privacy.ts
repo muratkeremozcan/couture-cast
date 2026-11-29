@@ -254,23 +254,19 @@ export async function expectCoveredCard(
   const footer = (photo.y + photo.height) * rowBytes
   expect(raw.subarray(footer).equals(before.subarray(footer))).toBe(true)
   for (const face of [0, 1] as const) {
-    const region = faces[face]
-    const x = region.x + 29
-    const y = region.y + 36
-    const pixel = slice(raw, x, y, 1)
-    const landmarkRow = Buffer.alloc(89 * 3, pixel)
+    const { x, y, width, height } = faces[face]
+    const coverRow = Buffer.alloc(width * 3, Buffer.from([0x38, 0x2d, 0x43]))
     const isCovered = covered.includes(face)
     // Confirm the original fixture contains distinct skin, eye, and mouth pixels.
-    expect(slice(before, x, y, 1).equals(slice(before, x + 17, y + 26, 1))).toBe(false)
-    expect(slice(before, x, y, 1).equals(slice(before, x + 40, y + 62, 1))).toBe(false)
-    const mismatch = Array.from({ length: 86 }, (_, index) => y + index).find((row) => {
-      const expected = isCovered ? landmarkRow : slice(before, x, row, 89)
-      return !slice(raw, x, row, 89).equals(expected)
-    })
+    const skin = slice(before, x + 29, y + 36, 1)
+    expect(skin.equals(slice(before, x + 46, y + 62, 1))).toBe(false)
+    expect(skin.equals(slice(before, x + 69, y + 98, 1))).toBe(false)
+    const mismatch = Array.from({ length: height }, (_, index) => y + index).find(
+      (row) => {
+        const expected = isCovered ? coverRow : slice(before, x, row, width)
+        return !slice(raw, x, row, width).equals(expected)
+      }
+    )
     expect(mismatch, `first unexpected row of face ${face + 1}`).toBeUndefined()
-    if (isCovered) {
-      expect(pixel.equals(slice(before, x + 17, y + 26, 1))).toBe(false)
-      expect(pixel.equals(slice(before, x + 40, y + 62, 1))).toBe(false)
-    }
   }
 }

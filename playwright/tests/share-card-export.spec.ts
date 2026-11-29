@@ -1318,14 +1318,16 @@ test('P-FACE-PRIVACY-STALE: composition changes and denied authorization stop ol
     await expect(card.share).toBeEnabled()
     await card.share.click()
     await gate.started
-    const cancelled = cancellationWitness(page, gate.request!)
     const control = await context.newPage()
     try {
       await control.goto('/notification-settings')
       await settingsLoaded(control)
       await expect(card.dialog).toBeVisible()
       const sameDocument = await markDocument(page)
-      await control.getByRole('button', { name: 'Sign out', exact: true }).click()
+      const signOut = control.getByRole('button', { name: 'Sign out', exact: true })
+      await expect(signOut).toBeEnabled()
+      const cancelled = cancellationWitness(page, gate.request!)
+      await signOut.click()
       await control.waitForURL('/')
       await expect(card.dialog).toHaveCount(0)
       await sameDocument()

@@ -1,4 +1,5 @@
 import { validateShareCardPng } from '@couture/api-client'
+import { SHARE_CARD_FACE_COVER_COLOR } from '@couture/utils'
 import { detectShareCardFacesInWorker } from './share-card-face-detector'
 
 export type FaceCover = { x: number; y: number; width: number; height: number }
@@ -9,7 +10,7 @@ const cardWidth = 1080
 const cardHeight = 1350
 // Version 1 Community card photo bounds, in the server renderer's full-card pixels.
 export const SHARE_CARD_PHOTO = { x: 72, y: 240, width: 936, height: 900 } as const
-export const FACE_COVER_COLOR = '#382d43'
+export const FACE_COVER_COLOR = SHARE_CARD_FACE_COVER_COLOR
 
 export function clampFaceCoverPoint(point: FaceCoverPoint): FaceCoverPoint {
   const photo = SHARE_CARD_PHOTO
