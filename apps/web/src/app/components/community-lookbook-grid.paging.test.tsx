@@ -6,6 +6,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { COMMUNITY_CURSOR_INVALID_MESSAGE } from '@couture/api-client/contracts/http'
+import enUS from '../../i18n/locales/en-US.json'
 import { useMswHandlers } from '../../test-utils/msw/runtime'
 import { selectCommunityClimate } from '../../test-utils/community-ui'
 import {
@@ -220,7 +221,9 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
         const control = screen.getByTestId('community-feed-next')
         expect(control).toHaveAttribute('aria-disabled', 'true')
         expect(control).toHaveFocus()
-        await screen.findByText('Loading more looks')
+        await within(screen.getByTestId('community-feed-photo-browser')).findByText(
+          enUS.community.feed.loadingMore
+        )
         releasePage()
 
         await screen.findByTestId('community-feed-next-error')
@@ -374,7 +377,9 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
       const next = screen.getByRole('button', { name: 'Next post' })
       await user.click(next)
 
-      const retry = await screen.findByRole('button', { name: 'Retry' })
+      const retry = await screen.findByRole('button', {
+        name: enUS.community.feed.retry,
+      })
       expect(retry).toBe(next)
       expect(retry).toBeVisible()
       expect(retry).toHaveFocus()
