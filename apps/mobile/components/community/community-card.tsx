@@ -6,7 +6,16 @@ import { safeFindNodeHandle } from '@/src/lib/accessibility-focus'
 import type { ReactionControls } from '@couture/api-client'
 import { CommunityReactions } from './community-reactions'
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Image, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
+import {
+  Image,
+  PanResponder,
+  Pressable,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native'
+import { communityPhotoSwipeIntent, communityPhotoSwipeYields } from '@couture/utils'
 import { useTranslation } from 'react-i18next'
 import type {
   AffiliateCommunitySurface,
@@ -54,7 +63,8 @@ interface CommunityCardMediaProps {
   onError: () => void
   onLoad: () => void
   onRetry: () => void
-  onOpen: () => void
+  onOpen: (opener: Image | null) => void
+  onBrowse?: (direction: 'previous' | 'next') => void
 }
 
 function CommunityCardMedia({
@@ -67,12 +77,38 @@ function CommunityCardMedia({
   onLoad,
   onRetry,
   onOpen,
+  onBrowse,
 }: CommunityCardMediaProps) {
   const { t } = useTranslation()
   const palette = useHeroPalette()
+  const imageRef = useRef<Image>(null)
+  const browseRef = useRef(onBrowse)
+  browseRef.current = onBrowse
+  const yielded = useRef(false)
+  const [swipe] = useState(() =>
+    PanResponder.create({
+      onStartShouldSetPanResponderCapture: () => {
+        yielded.current = false
+        return false
+      },
+      onMoveShouldSetPanResponderCapture: (_event, gesture) => {
+        if (!browseRef.current || yielded.current) return false
+        const { dx, dy, numberActiveTouches } = gesture
+        yielded.current = numberActiveTouches !== 1 || communityPhotoSwipeYields(dx, dy)
+        return !yielded.current && communityPhotoSwipeIntent(dx, dy) !== null
+      },
+      onPanResponderRelease: (_event, { dx, dy }) => {
+        const direction = communityPhotoSwipeIntent(dx, dy)
+        if (direction) browseRef.current?.(direction)
+      },
+    })
+  )
 
   return (
-    <View style={[styles.imageContainer, { backgroundColor: palette.cardMuted }]}>
+    <View
+      style={[styles.imageContainer, { backgroundColor: palette.cardMuted }]}
+      {...(onBrowse ? swipe.panHandlers : undefined)}
+    >
       {isUnavailable ? (
         <View
           style={styles.imageFallback}
@@ -109,19 +145,20 @@ function CommunityCardMedia({
           testID={`community-card-open-${postId}`}
           accessible={false}
           style={styles.image}
-          onPress={onOpen}
+          onPress={() => onOpen(imageRef.current)}
         >
           <Image
+            ref={imageRef}
             testID={`community-card-image-${postId}`}
             source={{ uri: imageUri }}
             style={styles.image}
-            resizeMode="cover"
+            resizeMode={onBrowse ? 'contain' : 'cover'}
             // Without `accessible`, iOS VoiceOver skips the image entirely and the
             // alt text the author was made to confirm is never announced.
             accessible
             accessibilityRole="image"
             accessibilityLabel={label}
-            onAccessibilityTap={onOpen}
+            onAccessibilityTap={() => onOpen(imageRef.current)}
             onError={onError}
             onLoad={onLoad}
           />
@@ -286,10 +323,12 @@ function CommunityFeedCardSummary({
 
 export interface CommunityCardProps {
   feedCard?: boolean
+  onBrowse?: CommunityCardMediaProps['onBrowse']
   feedTitleRef?: React.Ref<View>
   onTextSaved?: (postId: string, text: SavedCommunityText) => void
   textEditingEnabled?: boolean
   onExport?: (postId: string, opener: () => number | null) => void
+  exportButtonRef?: React.RefObject<View | null>
   onComments?: (item: CommunityFeedItem) => void
   commentsButtonRef?: React.Ref<View>
   reactionControls?: ReactionControls
@@ -312,17 +351,18 @@ export interface CommunityCardProps {
   onReport: (item: CommunityFeedItem, opener?: View | null) => void | Promise<void>
   onWithdraw: (item: CommunityFeedItem) => void | Promise<void>
   onImageExpiry?: (item: CommunityFeedItem) => void | Promise<void>
-  /** Records a card open. Measurement only; there is no detail view to navigate to yet. */
-  onOpen?: (item: CommunityFeedItem) => void
+  onOpen?: (item: CommunityFeedItem, photoOpener?: Image | null) => void
 }
 
 function CommunityShareAction({
   item,
   onExport,
-}: Pick<CommunityCardProps, 'item' | 'onExport'>) {
+  exportButtonRef,
+}: Pick<CommunityCardProps, 'item' | 'onExport' | 'exportButtonRef'>) {
   const { t } = useTranslation()
   const palette = useHeroPalette()
-  const opener = useRef<View>(null)
+  const localOpener = useRef<View>(null)
+  const opener = exportButtonRef ?? localOpener
   if (
     !item.author.isSelf ||
     item.status !== 'published' ||
@@ -425,10 +465,12 @@ function CommunityCardAuthorMeta({
 
 export function CommunityCard({
   feedCard = false,
+  onBrowse,
   feedTitleRef,
   onTextSaved,
   textEditingEnabled,
   onExport,
+  exportButtonRef,
   onComments,
   commentsButtonRef,
   reactionControls,
@@ -495,8 +537,8 @@ export function CommunityCard({
     setRefreshTick((tick) => tick + 1)
   }, [])
 
-  const handleOpen = useCallback(() => {
-    latestRef.current.onOpen?.(latestRef.current.item)
+  const handleOpen = useCallback((opener?: Image | null) => {
+    latestRef.current.onOpen?.(latestRef.current.item, opener)
   }, [])
 
   const shownUrlRef = useRef(imageUrl)
@@ -671,7 +713,11 @@ export function CommunityCard({
       {reactionControls && <CommunityReactions item={item} controls={reactionControls} />}
       {!feedCard && (
         <>
-          <CommunityShareAction item={item} onExport={onExport} />
+          <CommunityShareAction
+            item={item}
+            onExport={onExport}
+            exportButtonRef={exportButtonRef}
+          />
           <View style={styles.actionsRow}>
             {onComments && (
               <TouchableOpacity
@@ -727,6 +773,7 @@ export function CommunityCard({
         onLoad={handleImageLoad}
         onRetry={handleRetryImage}
         onOpen={handleOpen}
+        onBrowse={onBrowse}
       />
 
       {renderBody()}

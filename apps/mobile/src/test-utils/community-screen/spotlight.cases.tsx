@@ -7,6 +7,7 @@
 // Story CC-7.11 test owner (TEA): 7.11-NAT-030..032 on the Community screen: the post detail layer
 // (D12) closes by its top bar back, system back or a header swipe, and focus returns to its card.
 // Test design: _bmad-output/test-artifacts/test-design-7-11-five-tab-navigation-back-pattern.md.
+import { enterCommunitySpotlight } from './interactions'
 import {
   communityGateOpen,
   item,
@@ -141,6 +142,7 @@ export function registerCommunitySpotlightCases() {
   it('6.6-MOB-001 keeps the ranked feed in the server order and negotiates reactions', async () => {
     const { requests } = serveSpotlight(() => page())
     await render(<CommunityScreen />)
+    await enterCommunitySpotlight()
     const first = await screen.findByTestId('community-spotlight-item-spot-1')
     const second = screen.getByTestId('community-spotlight-item-spot-2')
     expect(
@@ -184,6 +186,7 @@ export function registerCommunitySpotlightCases() {
       return calls === 1 ? errorEnvelope(500, 'Internal server error') : page()
     })
     await render(<CommunityScreen />)
+    await enterCommunitySpotlight()
     await screen.findByTestId('community-spotlight-error')
     press(screen.getByTestId('community-spotlight-retry'))
     await screen.findByTestId('community-spotlight-item-spot-1')
@@ -203,6 +206,7 @@ export function registerCommunitySpotlightCases() {
         : page({ nextCursor: 'cursor-2' })
     )
     await render(<CommunityScreen />)
+    await enterCommunitySpotlight()
     const viewMore = await screen.findByTestId('community-spotlight-view-more')
     const list = screen.getByTestId('community-feed-list')
     expect(list).toContainElement(viewMore)
@@ -237,6 +241,7 @@ export function registerCommunitySpotlightCases() {
         : page({ nextCursor: 'stale' })
     )
     await render(<CommunityScreen />)
+    await enterCommunitySpotlight()
     press(await screen.findByTestId('community-spotlight-view-more'))
     await waitFor(() => expect(urls).toHaveLength(3))
     expect(urls.map((url) => url.searchParams.get('cursor'))).toEqual([
@@ -263,6 +268,7 @@ export function registerCommunitySpotlightCases() {
       )
     )
     await render(<CommunityScreen />)
+    await enterCommunitySpotlight()
     const card = await screen.findByTestId('community-spotlight-item-spot-2')
     press(within(card).getByTestId('community-card-open-spot-2'))
     // Story CC-7.11 D12: the layer's title is its top bar's; an untitled look reads the
@@ -305,6 +311,7 @@ export function registerCommunitySpotlightCases() {
       await waitFor(() => expect(screen.queryByTestId('community-spotlight')).toBeNull())
       expect(requests).toHaveLength(0)
       token = 'session-token'
+      await enterCommunitySpotlight()
       expect(
         await screen.findByTestId('community-spotlight-item-member-1', undefined, {
           timeout: 4000,
@@ -334,6 +341,7 @@ export function registerCommunitySpotlightCases() {
         })
       })
       await render(<CommunityScreen />)
+      await enterCommunitySpotlight()
       await screen.findByTestId('community-spotlight-item-a-1')
 
       token = undefined
@@ -344,6 +352,7 @@ export function registerCommunitySpotlightCases() {
         }
       )
       token = 'next-session-token'
+      await enterCommunitySpotlight()
       expect(
         await screen.findByTestId('community-spotlight-item-b-1', undefined, {
           timeout: 4000,
@@ -420,6 +429,7 @@ export function registerCommunitySpotlightCases() {
       })
     )
     await render(<CommunityScreen />)
+    await enterCommunitySpotlight()
     const card = await screen.findByTestId('community-spotlight-item-spot-1')
     await catchUp()
     press(within(card).getByTestId('community-card-open-spot-1'))
@@ -459,6 +469,7 @@ export function registerCommunitySpotlightCases() {
       })
     )
     await render(<CommunityScreen />)
+    await enterCommunitySpotlight()
     const card = await screen.findByTestId('community-spotlight-item-spot-self')
     press(within(card).getByTestId('community-card-open-spot-self'))
     const detail = await screen.findByTestId('community-spotlight-detail')
@@ -501,6 +512,7 @@ export function registerCommunitySpotlightCases() {
       })
     )
     await render(<CommunityScreen />)
+    await enterCommunitySpotlight()
     press(await screen.findByTestId('community-spotlight-view-more'))
     await screen.findByTestId('community-spotlight-item-spot-3')
     await waitFor(() =>
@@ -540,6 +552,7 @@ export function registerCommunitySpotlightCases() {
       })
     )
     await render(<CommunityScreen />)
+    await enterCommunitySpotlight()
     const card = await screen.findByTestId('community-spotlight-item-spot-1')
     press(within(card).getByRole('button', { name: 'Applaud, 0' }))
 
@@ -560,6 +573,7 @@ export function registerCommunitySpotlightCases() {
       return page({ items: [rankedLook(reads === 1 ? 'before-1' : 'after-1', 1)] })
     })
     await render(<CommunityScreen />)
+    await enterCommunitySpotlight()
     await screen.findByTestId('community-spotlight-item-before-1')
     await waitFor(() => expect(refreshEvents.onRefresh).toBeTypeOf('function'))
     act(() => refreshEvents.onRefresh!())
@@ -585,6 +599,7 @@ export function registerCommunitySpotlightCases() {
         <CommunityScreen />
       </SaveFeedbackProvider>
     )
+    await enterCommunitySpotlight()
     const shown = await screen.findByTestId('community-spotlight-item-before-1')
     await waitFor(() => expect(shown).toBeVisible())
     await waitFor(() => expect(refreshEvents.onRefresh).toBeTypeOf('function'))
@@ -642,6 +657,7 @@ export function registerCommunitySpotlightCases() {
       )
     )
     await render(<CommunityScreen />)
+    await enterCommunitySpotlight()
     const card = await screen.findByTestId('community-spotlight-item-spot-2')
     press(within(card).getByTestId('community-card-open-spot-2'))
     const detail = await screen.findByTestId('community-spotlight-detail')
@@ -696,6 +712,7 @@ export function registerCommunitySpotlightCases() {
       })
     })
     await render(<CommunityScreen />)
+    await enterCommunitySpotlight()
     press(await screen.findByTestId('community-spotlight-view-more'))
 
     const rank = await screen.findByTestId('community-card-title-new-1')
@@ -729,6 +746,7 @@ export function registerCommunitySpotlightCases() {
       return page({ items: [rankedLook('spot-9', 9)], nextCursor: null })
     }).urls
     await render(<CommunityScreen />)
+    await enterCommunitySpotlight()
     press(await screen.findByTestId('community-spotlight-view-more'))
     await waitFor(() =>
       expect(urls.map((url) => url.searchParams.get('cursor'))).toEqual([
@@ -775,6 +793,7 @@ export function registerCommunitySpotlightCases() {
         : page({ nextCursor: 'cursor-2' })
     )
     await render(<CommunityScreen />)
+    await enterCommunitySpotlight()
     press(await screen.findByTestId('community-spotlight-view-more'))
 
     const third = await screen.findByTestId('community-card-title-spot-3')
@@ -797,6 +816,7 @@ export function registerCommunitySpotlightCases() {
         : page({ items: [], nextCursor: 'cursor-2' })
     )
     await render(<CommunityScreen />)
+    await enterCommunitySpotlight()
     const viewMore = await screen.findByTestId('community-spotlight-view-more')
     expect(screen.queryByTestId('community-spotlight-empty')).toBeNull()
     press(viewMore)
@@ -815,6 +835,7 @@ export function registerCommunitySpotlightCases() {
       )
     )
     await render(<CommunityScreen />)
+    await enterCommunitySpotlight()
     const card = await screen.findByTestId('community-spotlight-item-spot-2')
     press(within(card).getByTestId('community-card-open-spot-2'))
     await screen.findByTestId('community-spotlight-detail')
@@ -865,6 +886,7 @@ export function registerCommunitySpotlightCases() {
         )
       )
       await render(<CommunityScreen />)
+      await enterCommunitySpotlight()
       const card = await screen.findByTestId('community-spotlight-item-spot-2')
       press(within(card).getByTestId('community-card-open-spot-2'))
       const detail = await screen.findByTestId('community-spotlight-detail')
@@ -943,6 +965,7 @@ export function registerCommunitySpotlightCases() {
       })
     )
     await render(<CommunityScreen />)
+    await enterCommunitySpotlight()
     await screen.findByTestId('community-spotlight-item-spot-only')
     await screen.findByTestId('community-post-card-post-a')
     await catchUp()
@@ -1021,6 +1044,7 @@ export function registerCommunitySpotlightCases() {
 
     // The held Spotlight refresh carries the text revision from before the edit.
     releaseSpotlight()
+    await enterCommunitySpotlight()
     const spotCard = await screen.findByTestId('community-spotlight-item-spot-edit')
     expect(
       within(spotCard).getByTestId('community-card-title-spot-edit')
@@ -1121,6 +1145,7 @@ export function registerCommunitySpotlightCases() {
     )
 
     await render(<CommunityScreen />)
+    await enterCommunitySpotlight()
     const spotCard = await screen.findByTestId('community-spotlight-item-spot-viewer')
     await catchUp()
 

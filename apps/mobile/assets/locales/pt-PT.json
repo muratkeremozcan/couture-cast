@@ -834,6 +834,13 @@
         "insufficient_usable_days": "Não há dados de previsão recentes suficientes para determinar o seu clima, por isso vê visuais de todas as faixas climáticas."
       }
     },
+    "photoBrowser": {
+      "latest": "Publicações recentes",
+      "previous": "Publicação anterior",
+      "next": "Publicação seguinte",
+      "announce": "A mostrar {{title}}",
+      "end": "Chegaste à última publicação."
+    },
     "feed": {
       "loading": "A carregar os visuais da comunidade",
       "announceLoaded": "A mostrar visuais de {{filter}}. {{count}} carregados.",
@@ -1088,6 +1095,7 @@
       "pushUnavailable": "As notificações push não estão disponíveis neste dispositivo."
     },
     "spotlight": {
+      "back": "Voltar às publicações recentes",
       "eyebrow": "Destaques da cidade",
       "heading": "Destaques em {{area}}",
       "headingFallback": "Destaques da cidade",

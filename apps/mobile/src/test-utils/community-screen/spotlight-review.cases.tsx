@@ -1,6 +1,7 @@
 // Learning path Step 44: Community city spotlight.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-44-community-city-spotlight
 // Story 6.6 owner: City Spotlight code review round 2 remedies through the real HTTP boundary.
+import { enterCommunitySpotlight } from './interactions'
 import { item, feedJson, imageEvents, serveFeed } from './harness'
 import { CommunitySyncState } from '@couture/api-client'
 import { act, screen, waitFor } from '@testing-library/react'
@@ -89,6 +90,7 @@ export function registerCommunitySpotlightReviewCases() {
       })
     )
     await render(<CommunityScreen />)
+    await enterCommunitySpotlight()
     await screen.findByTestId('community-spotlight-item-spot-self')
     await waitFor(() =>
       expect(imageEvents.errors.get('community-card-image-spot-self')).toBeTypeOf(
@@ -169,6 +171,7 @@ export function registerCommunitySpotlightReviewCases() {
       })
     )
     await render(<CommunityScreen />)
+    await enterCommunitySpotlight()
     await screen.findByTestId('community-spotlight-item-spot-self')
     await screen.findByTestId('community-post-card-post-a')
     await catchUp()

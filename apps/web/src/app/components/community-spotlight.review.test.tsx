@@ -2,6 +2,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-44-community-city-spotlight
 // Story 6.6 code review round 2: spotlight single-post refresh and per-surface
 // image failures, through the real web transport and MSW.
+import { enterCommunitySpotlight } from '../../test-utils/community-ui'
 import { http } from 'msw'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -60,6 +61,7 @@ describe('CommunitySpotlightSection review round 2 (Story 6.6)', () => {
       })
     )
     renderGrid()
+    await enterCommunitySpotlight()
 
     await screen.findByTestId('spotlight-lookbook-card-spot-1')
     failImage('spotlight-lookbook-image-spot-1')
@@ -91,8 +93,9 @@ describe('CommunitySpotlightSection review round 2 (Story 6.6)', () => {
     )
     renderGrid()
 
-    await screen.findByTestId('spotlight-lookbook-card-spot-1')
     await screen.findByTestId('lookbook-card-ordinary')
+    await enterCommunitySpotlight()
+    await screen.findByTestId('spotlight-lookbook-card-spot-1')
     failImage('spotlight-lookbook-image-spot-1')
 
     expect(
@@ -100,6 +103,7 @@ describe('CommunitySpotlightSection review round 2 (Story 6.6)', () => {
     ).toBeInTheDocument()
     await waitFor(() => expect(reads).toEqual(['spot-1']))
     // The feed copy keeps its image and its open control.
+    await userEvent.setup().click(screen.getByTestId('community-spotlight-back'))
     expect(screen.queryByTestId('image-unavailable-ordinary')).not.toBeInTheDocument()
     expect(
       screen.getByTestId('lookbook-image-ordinary').querySelector('img')
@@ -121,7 +125,6 @@ describe('CommunitySpotlightSection review round 2 (Story 6.6)', () => {
     )
     renderGrid()
 
-    await screen.findByTestId('spotlight-lookbook-card-spot-1')
     await screen.findByTestId('lookbook-card-ordinary')
     const readsBefore = feedReads
     failImage('lookbook-image-ordinary')
@@ -130,6 +133,7 @@ describe('CommunitySpotlightSection review round 2 (Story 6.6)', () => {
     expect(await screen.findByTestId('image-unavailable-ordinary')).toBeInTheDocument()
     await waitFor(() => expect(feedReads).toBe(readsBefore + 1))
     // The spotlight copy keeps its image and its open control.
+    await enterCommunitySpotlight()
     expect(
       screen.queryByTestId('spotlight-image-unavailable-spot-1')
     ).not.toBeInTheDocument()
@@ -165,6 +169,7 @@ describe('CommunitySpotlightSection review round 2 (Story 6.6)', () => {
     )
     const user = userEvent.setup()
     renderGrid()
+    await enterCommunitySpotlight()
 
     await screen.findByTestId('spotlight-lookbook-card-spot-2')
     expect(screen.queryByTestId('lookbook-card-spot-1')).toBeNull()

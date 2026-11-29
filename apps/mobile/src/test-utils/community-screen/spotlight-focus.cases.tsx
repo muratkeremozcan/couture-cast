@@ -1,4 +1,5 @@
 // Story 6.7 owner: a Home teaser activation resolved by the mobile Community screen.
+import { enterCommunitySpotlight } from './interactions'
 import { feedJson, item, serveFeed, setMockParams } from './harness'
 import { CommunitySyncState, type CommunitySyncCallbacks } from '@couture/api-client'
 import { screenFocus } from '../focus-effect'
@@ -211,6 +212,7 @@ export function registerCommunitySpotlightFocusCases() {
       })
     )
     await render(<CommunityScreen />)
+    await enterCommunitySpotlight()
     const viewMore = await screen.findByTestId('community-spotlight-view-more')
     await waitFor(() => expect(viewMore).toBeVisible())
     expect(viewMore).not.toHaveAttribute('aria-disabled', 'true')

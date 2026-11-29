@@ -18,6 +18,7 @@ import { buildUniqueId, resolveApiBaseUrl } from '../support/helpers/api-test'
 import {
   openCommunityClimate,
   selectCommunityClimate,
+  selectLatestCommunityPost,
 } from '../support/helpers/community-ui'
 import {
   communityTest,
@@ -241,7 +242,7 @@ test.describe('6.1 community feed by climate band', () => {
   }) => {
     await page.goto(COMMUNITY_ROUTE)
 
-    const card = page.getByTestId(`lookbook-card-${ownLook.postId}`)
+    const card = await selectLatestCommunityPost(page, ownLook.postId)
     await expect(card, 'The look this test published is on the first page').toBeVisible()
     await expect(card.locator('img')).toBeVisible()
 
@@ -273,10 +274,8 @@ test.describe('6.1 community feed by climate band', () => {
 
     // Reports land on a look this test owns: reports on a seeded look outlive the
     // run and pile up across runs on a shared database.
-    await page
-      .getByTestId(`lookbook-card-${ownLook.postId}`)
-      .getByTestId('community-card-actions')
-      .click()
+    const card = await selectLatestCommunityPost(page, ownLook.postId)
+    await card.getByTestId('community-card-actions').click()
     await page.getByTestId(`report-button-${ownLook.postId}`).click()
     await expect(page.getByTestId('report-reason-select')).toBeVisible()
     await checkA11y(page)

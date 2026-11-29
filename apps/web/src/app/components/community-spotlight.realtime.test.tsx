@@ -3,6 +3,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-44-community-city-spotlight
 // Story 6.6: the City Spotlight under realtime removals and the D3 hide, through
 // the real web transport and MSW.
+import { enterCommunitySpotlight } from '../../test-utils/community-ui'
 import { http, HttpResponse } from 'msw'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -94,6 +95,7 @@ describe('CommunitySpotlightSection realtime (Story 6.6)', () => {
       })
     )
     renderGrid()
+    await enterCommunitySpotlight()
 
     await screen.findByTestId('spotlight-lookbook-card-spot-1')
     expect(screen.queryByTestId('lookbook-card-spot-1')).not.toBeInTheDocument()
@@ -154,6 +156,7 @@ describe('CommunitySpotlightSection realtime (Story 6.6)', () => {
       })
     )
     renderGrid()
+    await enterCommunitySpotlight()
 
     await screen.findByTestId('spotlight-lookbook-card-spot-1')
     // A verified catch-up keeps the ranked module on screen.
@@ -174,6 +177,7 @@ describe('CommunitySpotlightSection realtime (Story 6.6)', () => {
     signIn()
     const { catchUp, state, resolved } = useSpotlightOnlyRemoval()
     renderGrid()
+    await enterCommunitySpotlight()
 
     await screen.findByTestId('spotlight-lookbook-card-spot-only')
     await screen.findByTestId('lookbook-card-post-1')
@@ -200,6 +204,7 @@ describe('CommunitySpotlightSection realtime (Story 6.6)', () => {
     const { catchUp, state } = useSpotlightOnlyRemoval()
     const user = userEvent.setup()
     renderGrid()
+    await enterCommunitySpotlight()
 
     await screen.findByTestId('spotlight-lookbook-card-spot-only')
     await catchUp()
@@ -269,6 +274,7 @@ describe('CommunitySpotlightSection realtime (Story 6.6)', () => {
     )
     const user = userEvent.setup()
     renderGrid()
+    await enterCommunitySpotlight()
 
     await screen.findByTestId('spotlight-lookbook-card-spot-1')
     await user.click(screen.getByTestId('community-spotlight-view-more'))

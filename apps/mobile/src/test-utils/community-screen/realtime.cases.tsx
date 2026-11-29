@@ -313,12 +313,9 @@ export function registerCommunityRealtimeCases() {
     await screen.findByTestId('community-post-card-post-a')
     await act(recover)
     expect(firstPages).toBe(2)
-    // FlatList may reach the end on its own; otherwise the member asks for the next page.
-    // A press racing that call is ignored by the screen's pagination ownership.
-    await waitFor(() =>
-      expect(pages > 0 || screen.queryByTestId('community-feed-load-more')).toBeTruthy()
-    )
-    if (pages === 0) press(screen.getByTestId('community-feed-load-more'))
+    const next = await screen.findByTestId('community-feed-next')
+    expect(pages).toBe(0)
+    press(next)
     await waitFor(() => expect(pages).toBe(1))
     try {
       server.use(
@@ -341,15 +338,12 @@ export function registerCommunityRealtimeCases() {
         )
       )
       await act(recover)
-      await waitFor(() =>
-        expect(screen.queryByTestId('community-feed-loading-more')).toBeNull()
-      )
-      // FlatList may already have exercised onEndReached. Otherwise the member
-      // explicitly requests the next page through the restored control.
-      const more = screen.queryByTestId('community-feed-load-more')
-      if (more) press(more)
+      await waitFor(() => expect(next).not.toHaveAttribute('aria-disabled', 'true'))
+      expect(screen.getByTestId('community-post-card-post-a')).toBeVisible()
+      expect(pages).toBe(1)
+      press(next)
       await screen.findByTestId('community-post-card-page-two')
-      expect(screen.queryByTestId('community-feed-loading-more')).toBeNull()
+      expect(next).toHaveAttribute('aria-disabled', 'true')
       expect(pages).toBe(2)
     } finally {
       release()

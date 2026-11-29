@@ -2,6 +2,7 @@
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-38-community-feed-by-climate-band
 # Learning path Step 72: Calm Community with an empty state.
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-72-calm-community-with-an-empty-state
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-94-swipe-through-community-photos
 # The runner signs in a synthetic member against the isolated CI API. The seeded
 # Spotlight cohort is shared and read-only. Cancel the report without creating one.
 appId: ${MAESTRO_APP_ID}
@@ -55,6 +56,39 @@ tags:
 - takeScreenshot:
     path: maestro/artifacts/community-feed-populated
 
+- assertVisible:
+    id: community-feed-previous
+    enabled: false
+- swipe:
+    from:
+      id: community-card-open-seed-spotlight-1
+    direction: LEFT
+- assertVisible:
+    id: community-card-open-seed-spotlight-2
+- assertNotVisible:
+    id: community-card-open-seed-spotlight-1
+- assertNotVisible:
+    id: community-post-detail
+- swipe:
+    from:
+      id: community-card-open-seed-spotlight-2
+    direction: RIGHT
+- assertVisible:
+    id: community-card-open-seed-spotlight-1
+- assertNotVisible:
+    id: community-post-detail
+- tapOn:
+    id: community-feed-next
+- assertVisible:
+    id: community-card-open-seed-spotlight-2
+- tapOn:
+    id: community-feed-previous
+- assertVisible:
+    id: community-card-open-seed-spotlight-1
+- tapOn:
+    id: community-spotlight-entry
+- assertVisible:
+    id: community-spotlight-back
 - scrollUntilVisible:
     element:
       id: 'community-card-title-seed-spotlight-1'
@@ -111,6 +145,15 @@ tags:
     label: 'Cancel, with the keyboard still up, sends nothing'
 - assertNotVisible:
     id: 'report-details-input'
+- scrollUntilVisible:
+    element:
+      id: community-spotlight-back
+    direction: UP
+    timeout: 10000
+- tapOn:
+    id: community-spotlight-back
+- assertVisible:
+    id: community-card-open-seed-spotlight-1
 
 # --- The compose entry point opens and closes -------------------------------
 

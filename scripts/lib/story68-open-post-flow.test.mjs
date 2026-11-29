@@ -9,7 +9,7 @@ const flow = fs.readFileSync(
   fileURLToPath(new URL('../../maestro/story68/open-post.yaml', import.meta.url)),
   'utf8'
 )
-const AUTHOR = 'community-card-author-${MAESTRO_POST_ID}'
+const PHOTO = 'community-card-open-${MAESTRO_POST_ID}'
 const repeats = [...flow.matchAll(/- repeat:[\s\S]*?times:\s*(\d+)/g)].map((m) => ({
   at: m.index,
   times: Number(m[1]),
@@ -18,50 +18,45 @@ const repeats = [...flow.matchAll(/- repeat:[\s\S]*?times:\s*(\d+)/g)].map((m) =
 
 test('every way the post can be missing fails with its own named reason', () => {
   for (const reason of [
-    'community_screen_absent',
+    'community_feed_list_absent',
     'feed_skeleton_still_showing',
     'feed_error_state',
     'feed_unavailable_state',
+    'feed_empty_state',
+    'owned_post_not_reached_through_latest',
+    'owned_post_title_not_reachable',
     'share_card_preview_not_loaded',
   ])
     assert.match(flow, new RegExp(`label: '${reason}'`), reason)
 })
 
-test('the walk restores the list position upward, then walks down, both bounded and both named', () => {
-  const [up, down] = repeats
-  assert.equal(repeats.length, 2)
-  assert.equal(up.target, AUTHOR)
-  assert.equal(down.target, AUTHOR)
-  assert.ok(up.at < down.at)
-  // The upward drag moves toward the top: it ends lower on the screen than it starts.
-  const upDrag = /start: 50%, (\d+)%\n\s*end: 50%, (\d+)%/.exec(
-    flow.slice(up.at, down.at)
-  )
-  assert.ok(Number(upDrag[1]) < Number(upDrag[2]))
-  const downDrag = /start: 50%, (\d+)%\n\s*end: 50%, (\d+)%/.exec(flow.slice(down.at))
-  assert.ok(Number(downDrag[1]) > Number(downDrag[2]))
-  assert.match(
-    flow,
-    new RegExp(`label: 'post_not_within_${up.times}_up_${down.times}_down_swipes'`)
-  )
+test('the bounded Latest walk uses Next and stops when the owned photo is visible', () => {
+  const [walk] = repeats
+  assert.equal(repeats.length, 1)
+  assert.equal(walk.target, PHOTO)
+  assert.equal(walk.times, 2)
+  const waitAt = flow.indexOf('- extendedWaitUntil:', walk.at)
+  const navigation = flow.slice(walk.at, waitAt)
+  assert.match(navigation, /- tapOn:\n\s+id: community-feed-next/)
+  assert.doesNotMatch(navigation, /- swipe:|- scrollUntilVisible:/)
 })
 
-test('the feed title opens post detail before the Share control is reached', () => {
+test('the selected post title opens detail before the Share control is reached', () => {
   assert.match(
     flow,
     /- tapOn:\n\s+id: community-card-title-\$\{MAESTRO_POST_ID\}\n- extendedWaitUntil:\n\s+visible:\n\s+id: community-post-detail\n\s+timeout: \d+\n- scrollUntilVisible:\n\s+element:\n\s+id: community-share-card-open-\$\{MAESTRO_POST_ID\}/
   )
 })
 
-test('the walk waits for the feed to finish loading before it swipes', () => {
+test('the walk waits for the feed to finish loading before pressing Next', () => {
   const skeleton = flow.indexOf('id: community-feed-skeleton')
-  const firstSwipe = flow.indexOf('- swipe:')
-  assert.ok(skeleton > 0 && skeleton < firstSwipe)
+  const firstNext = flow.indexOf('id: community-feed-next')
+  assert.ok(skeleton > 0 && skeleton < firstNext)
 })
 
 test('the card is found on the feed surface, not through the highlighted deep-link copy', () => {
   assert.doesNotMatch(flow, /highlighted-community-card|openLink|source=notification/)
-  assert.match(flow, /community-card-author-\$\{MAESTRO_POST_ID\}/)
+  assert.match(flow, /community-card-open-\$\{MAESTRO_POST_ID\}/)
 })
 
 const OPENER = 'community-share-card-open-${MAESTRO_POST_ID}'

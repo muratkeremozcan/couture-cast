@@ -3,7 +3,10 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-47-sponsored-community-highlights
 // Story 6.7b: the sponsored "Shop this look" CTA on feed cards, spotlight cards
 // and the detail dialog, through the real web transport and MSW.
-import { selectCommunityClimate } from '../../test-utils/community-ui'
+import {
+  enterCommunitySpotlight,
+  selectCommunityClimate,
+} from '../../test-utils/community-ui'
 import axe from 'axe-core'
 import { http, HttpResponse } from 'msw'
 import { act, screen, waitFor, within } from '@testing-library/react'
@@ -144,7 +147,8 @@ describe('Sponsored community CTA (Story 6.7b)', () => {
     expect(card.contains(cta)).toBe(true)
 
     // The unsponsored card is unchanged: no label, no CTA, its own plain name.
-    const plain = screen.getByTestId('lookbook-card-post-2')
+    await userEvent.setup().click(screen.getByTestId('community-feed-next'))
+    const plain = await screen.findByTestId('lookbook-card-post-2')
     expect(plain).toHaveAccessibleName('Look by Style Explorer 4F2A')
     expect(screen.queryByTestId('sponsored-badge-post-2')).not.toBeInTheDocument()
     expect(screen.queryByTestId('sponsored-cta-post-2')).not.toBeInTheDocument()
@@ -159,8 +163,13 @@ describe('Sponsored community CTA (Story 6.7b)', () => {
     )
     renderGrid()
 
-    await screen.findByTestId('spotlight-lookbook-card-post-1')
+    await screen.findByTestId('lookbook-card-post-1')
+    const user = userEvent.setup()
+    await user.click(screen.getByTestId('community-feed-next'))
     await screen.findByTestId('lookbook-card-post-2')
+    expect(screen.queryAllByRole('button', { name: /Shop this look/ })).toEqual([])
+    await enterCommunitySpotlight(user)
+    await screen.findByTestId('spotlight-lookbook-card-post-1')
     expect(screen.queryAllByText(/Partnered/)).toEqual([])
     expect(screen.queryAllByRole('button', { name: /Shop this look/ })).toEqual([])
     expect(shownEvents()).toEqual([])
@@ -238,6 +247,7 @@ describe('Sponsored community CTA (Story 6.7b)', () => {
     const user = userEvent.setup()
     renderGrid()
 
+    await enterCommunitySpotlight(user)
     const cta = await screen.findByTestId('spotlight-sponsored-cta-spot-1')
     expect(cta).toHaveAccessibleName(CTA_LABEL)
     expect(screen.getByTestId('spotlight-lookbook-card-spot-1')).toHaveAccessibleName(
@@ -289,6 +299,7 @@ describe('Sponsored community CTA (Story 6.7b)', () => {
     )
 
     // From the spotlight.
+    await enterCommunitySpotlight(user)
     await user.click(screen.getByTestId('spotlight-lookbook-open-spot-1'))
     detail = await screen.findByTestId('community-detail')
     await user.click(within(detail).getByTestId('community-detail-sponsored-cta-spot-1'))
@@ -428,15 +439,18 @@ describe('Sponsored community CTA (Story 6.7b)', () => {
     renderGrid()
 
     await screen.findByTestId('sponsored-cta-post-1')
-    await screen.findByTestId('spotlight-sponsored-cta-spot-1')
-    // Opening the detail re-renders both cards and adds the dialog's copy of the
-    // feed block, none of which is a new block.
+    // The detail's copy of the feed block is part of the same visit.
     await user.click(screen.getByTestId('lookbook-open-post-1'))
     await screen.findByTestId('community-detail-sponsored-cta-post-1')
     await user.keyboard('{Escape}')
     await waitFor(() =>
       expect(screen.queryByTestId('community-detail')).not.toBeInTheDocument()
     )
+
+    await enterCommunitySpotlight(user)
+    await screen.findByTestId('spotlight-sponsored-cta-spot-1')
+    await user.click(screen.getByTestId('community-spotlight-back'))
+    await screen.findByTestId('sponsored-cta-post-1')
 
     const events = shownEvents()
     expect(events.map((event) => event.properties.surface).sort()).toEqual([
@@ -734,18 +748,15 @@ describe('Sponsored community CTA (Story 6.7b)', () => {
       const user = userEvent.setup()
       renderGrid()
 
+      await enterCommunitySpotlight(user)
       await user.click(await screen.findByTestId('community-spotlight-view-more'))
       await screen.findByTestId('spotlight-lookbook-card-spot-2')
       // Only now does the older feed read answer, about the same post.
       releaseFeed()
       await waitFor(() => expect(answered).toEqual(['spotlight', 'feed']))
       await waitFor(() =>
-        expect(screen.getByTestId('community-card-grid')).toHaveAttribute(
-          'aria-busy',
-          'false'
-        )
+        expect(screen.getByTestId('community-spotlight-surface')).toBeVisible()
       )
-
       expect(screen.queryByTestId('lookbook-card-spot-2')).toBeNull()
       expect(Boolean(screen.queryByTestId('spotlight-sponsored-cta-spot-2'))).toBe(
         newerHasBlock
@@ -796,9 +807,12 @@ describe('Sponsored community CTA (Story 6.7b)', () => {
       const user = userEvent.setup()
       renderGrid()
 
+      await enterCommunitySpotlight(user)
       await user.click(await screen.findByTestId('community-spotlight-view-more'))
+      await user.click(screen.getByTestId('community-spotlight-back'))
       await selectCommunityClimate(user, 'all')
       await screen.findByTestId('lookbook-card-spot-2')
+      await enterCommunitySpotlight(user)
 
       // From here on, any frame that shows the stale answer is recorded.
       const staleFrames: string[] = []
@@ -838,7 +852,6 @@ describe('Sponsored community CTA (Story 6.7b)', () => {
     const user = userEvent.setup()
     const { container } = renderGrid()
 
-    await screen.findByTestId('spotlight-sponsored-cta-spot-1')
     await user.click(await screen.findByTestId('sponsored-cta-post-1'))
     await waitFor(() =>
       expect(screen.getByTestId('sponsored-cta-post-1-status')).toHaveAttribute(
@@ -847,12 +860,18 @@ describe('Sponsored community CTA (Story 6.7b)', () => {
       )
     )
 
-    const results = await axe.run(container, {
-      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
-    })
-    expect(
-      results.violations.map((violation) => violation.id),
-      JSON.stringify(results.violations, null, 2)
-    ).toEqual([])
+    const audit = async () => {
+      const results = await axe.run(container, {
+        runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
+      })
+      expect(
+        results.violations.map(({ id }) => id),
+        JSON.stringify(results.violations, null, 2)
+      ).toEqual([])
+    }
+    await audit()
+    await enterCommunitySpotlight(user)
+    await screen.findByTestId('spotlight-sponsored-cta-spot-1')
+    await audit()
   })
 })

@@ -17,6 +17,11 @@ import {
   tokenTriples,
   waitForShellSettled,
 } from '../support/helpers/app-shell'
+import type { Locator } from '@playwright/test'
+import {
+  enterCommunitySpotlight,
+  selectLatestCommunityPost,
+} from '../support/helpers/community-ui'
 import { surfacePixel, textContrastFailures } from '../support/helpers/painted-contrast'
 import { plannerResponseSchema } from '@couture/api-client/contracts/http'
 import { hexToChannels, PREMIUM_PALETTE_KEYS, premiumPalettes } from '@couture/utils'
@@ -141,13 +146,7 @@ test.describe('CC-7.9 premium palette follows the system scheme (7.9-E2E-008) @l
         await waitForShellSettled(page, router)
         await expect(html).toHaveAttribute('data-theme', palette)
         const community = page.getByTestId('community-page')
-        for (const id of ['shell-look-1', 'shell-look-2'])
-          await expect(
-            community.locator(`[data-testid$="lookbook-card-${id}"]`)
-          ).toBeVisible()
-        const cards = await community.locator('article[data-surface="card"]').all()
-        expect(cards.length, 'Community lookbook cards').toBeGreaterThanOrEqual(2)
-        for (const card of cards) {
+        const assertCardPalette = async (card: Locator) => {
           const name = (await card.getAttribute('data-testid')) ?? 'card'
           const computed = await card.evaluate(
             (el) => getComputedStyle(el).backgroundColor
@@ -168,7 +167,12 @@ test.describe('CC-7.9 premium palette follows the system scheme (7.9-E2E-008) @l
           await expect(report).toBeHidden()
           expect(await textContrastFailures(card), `${name} text`).toEqual([])
         }
+        for (const id of ['shell-look-1', 'shell-look-2']) {
+          await assertCardPalette(await selectLatestCommunityPost(page, id))
+        }
+        await enterCommunitySpotlight(page)
         const ranked = community.getByTestId('spotlight-lookbook-card-shell-spot-1')
+        await assertCardPalette(ranked)
         const actions = ranked.getByTestId('community-card-actions')
         const report = ranked.getByRole('button', { name: enUS.community.card.report })
         await actions.click()

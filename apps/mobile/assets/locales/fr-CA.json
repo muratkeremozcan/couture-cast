@@ -834,6 +834,13 @@
         "insufficient_usable_days": "Les prévisions récentes ne suffisent pas pour établir votre climat; vous voyez donc des looks de toutes les zones climatiques."
       }
     },
+    "photoBrowser": {
+      "latest": "Publications récentes",
+      "previous": "Publication précédente",
+      "next": "Publication suivante",
+      "announce": "Vous voyez {{title}}",
+      "end": "Vous êtes à la dernière publication."
+    },
     "feed": {
       "loading": "Chargement des looks de la communauté",
       "announceLoaded": "Affichage des looks {{filter}}. {{count}} chargés.",
@@ -1088,6 +1095,7 @@
       "pushUnavailable": "Les notifications push ne sont pas disponibles sur cet appareil."
     },
     "spotlight": {
+      "back": "Retour aux publications récentes",
       "eyebrow": "Vedettes de la ville",
       "heading": "Vedettes à {{area}}",
       "headingFallback": "Vedettes de la ville",

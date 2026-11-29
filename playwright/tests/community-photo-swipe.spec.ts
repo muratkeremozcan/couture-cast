@@ -1,0 +1,211 @@
+// Learning path Step 94: Swipe through Community photos.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-94-swipe-through-community-photos
+import type { CDPSession, Locator } from '@playwright/test'
+import { expect, test } from '../support/fixtures/merged-fixtures'
+import {
+  FIXED_NOW,
+  openFixtureShell,
+  waitForShellSettled,
+} from '../support/helpers/app-shell'
+import { calmCommunityFixture } from '../support/helpers/shell-fixtures'
+
+const first = 'calm-community-peer-2'
+const second = 'calm-community-peer-1'
+
+async function dragPhoto(
+  session: CDPSession,
+  photo: Locator,
+  dx: number,
+  dy = 0,
+  end: 'touchEnd' | 'touchCancel' = 'touchEnd'
+) {
+  await photo.scrollIntoViewIfNeeded()
+  const box = await photo.boundingBox()
+  expect(box, 'the active photo has a rendered touch surface').not.toBeNull()
+  const x = Math.round(box!.x + box!.width / 2 - dx / 2)
+  const y = Math.round(box!.y + box!.height / 2 - dy / 2)
+  await session.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [{ x, y }],
+  })
+  for (const fraction of [0.25, 0.5, 0.75, 1]) {
+    await session.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x: x + dx * fraction, y: y + dy * fraction }],
+    })
+  }
+  await session.send('Input.dispatchTouchEvent', { type: end, touchPoints: [] })
+}
+
+test.use({
+  authSessionEnabled: false,
+  viewport: { width: 390, height: 844 },
+  isMobile: true,
+  hasTouch: true,
+  locale: 'en-US',
+  timezoneId: 'America/Chicago',
+})
+
+test.describe('Community photo browsing @local-lane', () => {
+  test.beforeEach(async ({ page, interceptNetworkCall }) => {
+    await page.clock.setFixedTime(FIXED_NOW)
+    const shell = await openFixtureShell(page, interceptNetworkCall, {
+      mode: 'populated',
+      screen: 'home',
+      community: calmCommunityFixture(false),
+    })
+    await page.goto('/')
+    await waitForShellSettled(page, shell.router)
+    shell.setScreen('community')
+    await page.getByTestId('bottom-nav-community').click()
+    await expect(page).toHaveURL('/community')
+    await expect(page.getByTestId(`lookbook-open-${first}`)).toBeVisible()
+  })
+
+  test('touch changes the active photo without opening it and the next deliberate tap works', async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName !== 'chromium', 'Touch drag uses Chromium browser input')
+    const session = await page.context().newCDPSession(page)
+    const opener = (id: string) => page.getByTestId(`lookbook-open-${id}`)
+    const detail = page.getByTestId('community-detail')
+    const openRequests: string[] = []
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname
+      if (/\/community\/posts\/[^/]+\/opened$/.test(path)) openRequests.push(path)
+    })
+
+    await dragPhoto(session, opener(first), -160)
+    await expect(opener(first)).toHaveCount(0)
+    await expect(opener(second)).toBeVisible()
+    await expect(detail).toHaveCount(0)
+    expect(openRequests).toEqual([])
+
+    await opener(second).tap()
+    await expect(detail).toBeVisible()
+    await expect(detail).toContainText('Blue layers')
+    await page.keyboard.press('Escape')
+    await expect(opener(second)).toBeFocused()
+    const openedSecond = [`/api/v1/community/posts/${second}/opened`]
+    await expect.poll(() => openRequests).toEqual(openedSecond)
+
+    await dragPhoto(session, opener(second), 160)
+    await expect(opener(first)).toBeVisible()
+    await expect(detail).toHaveCount(0)
+    await dragPhoto(session, opener(first), 160)
+    await expect(opener(first)).toBeVisible()
+    await expect(detail).toHaveCount(0)
+    expect(openRequests).toEqual(openedSecond)
+
+    await opener(first).tap()
+    await expect(detail).toContainText('Rain shell')
+    await page.keyboard.press('Escape')
+    await expect(opener(first)).toBeFocused()
+    const openedBoth = [...openedSecond, `/api/v1/community/posts/${first}/opened`]
+    await expect.poll(() => openRequests).toEqual(openedBoth)
+
+    await dragPhoto(session, opener(first), -160, 0, 'touchCancel')
+    await expect(opener(first)).toBeVisible()
+    await expect(opener(second)).toHaveCount(0)
+    await expect(detail).toHaveCount(0)
+    expect(openRequests).toEqual(openedBoth)
+    await opener(first).tap()
+    await expect(detail).toContainText('Rain shell')
+  })
+
+  test('vertical and diagonal touch scroll the active photo without selecting another post', async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName !== 'chromium', 'Touch drag uses Chromium browser input')
+    const session = await page.context().newCDPSession(page)
+    const opener = page.getByTestId(`lookbook-open-${first}`)
+    for (const dx of [0, -72]) {
+      await opener.evaluate((photo) => photo.scrollIntoView({ block: 'center' }))
+      const position = await page.evaluate(() => window.scrollY)
+      await dragPhoto(session, opener, dx, -144)
+      await expect
+        .poll(() => page.evaluate(() => window.scrollY))
+        .toBeGreaterThan(position)
+      await expect(opener).toBeVisible()
+      await expect(page.getByTestId(`lookbook-open-${second}`)).toHaveCount(0)
+      await expect(page.getByTestId('community-detail')).toHaveCount(0)
+    }
+  })
+
+  test('controls and scoped keys retain focus at the edges and after Spotlight', async ({
+    page,
+  }) => {
+    const navigator = page.getByTestId('community-feed-photo-browser')
+    const previous = navigator.getByTestId('community-feed-previous')
+    const next = navigator.getByTestId('community-feed-next')
+    const live = page.getByTestId('community-live-region')
+    const cards = navigator.getByTestId(/^lookbook-card-calm-community-peer-/)
+    await expect(cards).toHaveCount(1)
+    await expect(previous).toHaveAccessibleName(/previous/i)
+    await expect(next).toHaveAccessibleName(/next/i)
+    await expect(previous).toBeDisabled()
+    for (const button of [previous, next]) {
+      const box = (await button.boundingBox())!
+      expect(box.width).toBeGreaterThanOrEqual(44)
+      expect(box.height).toBeGreaterThanOrEqual(44)
+    }
+
+    await next.press('Enter')
+    await expect(cards).toHaveCount(1)
+    await expect(cards).toHaveAttribute('data-testid', `lookbook-card-${second}`)
+    await expect(live).toContainText('Blue layers')
+    await expect(next).toBeFocused()
+    await expect(next).toBeDisabled()
+    await page.keyboard.press('ArrowRight')
+    await expect(cards).toHaveAttribute('data-testid', `lookbook-card-${second}`)
+    await expect(next).toBeFocused()
+
+    await page.keyboard.press('ArrowLeft')
+    await expect(cards).toHaveAttribute('data-testid', `lookbook-card-${first}`)
+    await expect(live).toContainText('Rain shell')
+    await expect(next).toBeFocused()
+    const postAction = cards.getByTestId('community-card-actions')
+    await postAction.press('ArrowRight')
+    await expect(cards).toHaveAttribute('data-testid', `lookbook-card-${first}`)
+    await expect(postAction).toBeFocused()
+
+    const entry = page.getByTestId('community-spotlight-entry')
+    await entry.press('Enter')
+    await expect(navigator).toHaveCount(0)
+    const spotlight = page.getByTestId('community-spotlight-surface')
+    await expect(spotlight.getByRole('heading', { level: 2 })).toBeFocused()
+    await expect(spotlight.getByTestId(`spotlight-lookbook-card-${second}`)).toBeVisible()
+    await spotlight.getByTestId('community-spotlight-back').click()
+    await expect(cards).toHaveAttribute('data-testid', `lookbook-card-${first}`)
+    await expect(entry).toBeFocused()
+  })
+
+  test.describe('narrow dark screen', () => {
+    test.use({ viewport: { width: 320, height: 640 }, colorScheme: 'dark' })
+
+    test('buttons and details remain reachable at 200 percent text', async ({ page }) => {
+      await page.addStyleTag({ content: 'html { font-size: 200% !important; }' })
+      await expect(page.locator('html')).toHaveCSS('font-size', '32px')
+      const navigator = page.getByTestId('community-feed-photo-browser')
+      const previous = navigator.getByTestId('community-feed-previous')
+      const next = navigator.getByTestId('community-feed-next')
+      for (const button of [previous, next]) {
+        const box = (await button.boundingBox())!
+        expect(box.width).toBeGreaterThanOrEqual(44)
+        expect(box.height).toBeGreaterThanOrEqual(44)
+        expect(box.x).toBeGreaterThanOrEqual(0)
+        expect(box.x + box.width).toBeLessThanOrEqual(320)
+      }
+      await expect(page.locator('html')).toHaveJSProperty('scrollWidth', 320)
+      await next.tap()
+      const photo = navigator.getByRole('img', { name: 'Illustration of blue layers.' })
+      await expect(photo).toHaveCSS('object-fit', 'contain')
+      const action = navigator.getByTestId('community-card-actions')
+      await action.scrollIntoViewIfNeeded()
+      await expect(action).toBeInViewport()
+      await expect(navigator.getByTestId(`lookbook-card-${second}`)).toBeVisible()
+    })
+  })
+})

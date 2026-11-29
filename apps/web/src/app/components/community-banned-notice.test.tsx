@@ -255,9 +255,7 @@ describe('C-WEB-D-BANNED-NOTICE: the grid', () => {
       expect(page).not.toContain(words)
   }
 
-  const cardsShown = () =>
-    within(screen.getByTestId('community-card-grid')).queryAllByRole('article').length +
-    within(screen.getByTestId('community-card-grid')).queryAllByRole('img').length
+  const cardsShown = () => screen.queryAllByTestId(/^(spotlight-)?lookbook-card-/).length
 
   function serve(state: { banned: boolean; reads: number }) {
     const install = useMswHandlers

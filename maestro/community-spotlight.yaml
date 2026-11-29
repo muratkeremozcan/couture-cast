@@ -20,6 +20,10 @@ tags:
     id: 'community-climate-filter'
 - tapOn:
     id: 'community-filter-chip-all'
+- tapOn:
+    id: community-spotlight-entry
+- assertVisible:
+    id: community-spotlight-back
 - extendedWaitUntil:
     visible:
       id: 'community-card-image-loaded-seed-spotlight-1'

@@ -1,5 +1,6 @@
 // Learning path Step 62: Community post edits persist.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-62-community-post-edits-persist
+import { enterCommunitySpotlight } from '../../test-utils/community-ui'
 import { CommunitySyncState } from '@couture/api-client'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -694,6 +695,7 @@ describe('Community look text editing', () => {
     )
 
     renderGrid()
+    await enterCommunitySpotlight()
     expect(
       await screen.findByTestId(`spotlight-title-${viewerPost.id}`)
     ).toHaveTextContent('Original non-author title')

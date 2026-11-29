@@ -3,7 +3,7 @@
 // Story CC-7.13: the responsive grid lives on the Community tab.
 import { communityTest as test, expect } from '../support/helpers/community-session'
 
-test('3.5-E2E-001 Community uses one column on a phone and multiple columns on desktop', async ({
+test('3.5-E2E-001 Community shows one full active photo on a phone and desktop', async ({
   page,
   communitySession,
 }) => {
@@ -12,9 +12,14 @@ test('3.5-E2E-001 Community uses one column on a phone and multiple columns on d
   await page.goto('/community')
   const grid = page.getByTestId('community-card-grid')
   await expect(grid).toHaveAttribute('aria-busy', 'false')
-  await expect(grid).toHaveCSS('grid-template-columns', /^[\d.]+px$/)
+  const active = grid.getByRole('article')
+  await expect(active).toHaveCount(1)
+  await expect(active.getByRole('img')).toHaveCSS('object-fit', 'contain')
+  const activeId = await active.getAttribute('id')
 
   await page.setViewportSize({ width: 1280, height: 900 })
-  await expect(grid).toHaveCSS('grid-template-columns', /^[\d.]+px(?: [\d.]+px)+$/)
+  await expect(active).toHaveCount(1)
+  await expect(active).toHaveAttribute('id', activeId!)
+  await expect(active.getByRole('img')).toHaveCSS('object-fit', 'contain')
   await expect(page.getByRole('heading', { level: 1, name: 'Community' })).toBeVisible()
 })

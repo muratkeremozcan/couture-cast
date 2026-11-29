@@ -834,6 +834,13 @@
         "insufficient_usable_days": "İklimini belirlemeye yetecek kadar güncel tahmin verisi yok, bu yüzden tüm iklim kuşaklarındaki kombinleri görüyorsun."
       }
     },
+    "photoBrowser": {
+      "latest": "Son paylaşımlar",
+      "previous": "Önceki paylaşım",
+      "next": "Sonraki paylaşım",
+      "announce": "Şu an gösterilen paylaşım: {{title}}",
+      "end": "Son paylaşıma ulaştın."
+    },
     "feed": {
       "loading": "Topluluk kombinleri yükleniyor",
       "announceLoaded": "{{filter}} kombinleri gösteriliyor. {{count}} tanesi yüklendi.",
@@ -1088,6 +1095,7 @@
       "pushUnavailable": "Bu cihazda anlık bildirimler kullanılamıyor."
     },
     "spotlight": {
+      "back": "Son paylaşımlara dön",
       "eyebrow": "Şehir Vitrini",
       "heading": "{{area}} vitrini",
       "headingFallback": "Şehir Vitrini",

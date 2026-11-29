@@ -739,14 +739,16 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
         const initialReads = detailReads
         refreshed = true
         try {
-          if (append) await user.click(screen.getByTestId('load-more-button'))
+          if (append) await user.click(screen.getByTestId('community-feed-next'))
           else await selectCommunityClimate(user, 'all')
-          await waitFor(() => expect(detailReads).toBeGreaterThan(initialReads))
+          if (!append)
+            await waitFor(() => expect(detailReads).toBeGreaterThan(initialReads))
+          const active = append ? 'lookbook-card-post-2' : 'lookbook-card-post-1'
           expect(
             within(screen.getByTestId('community-card-grid'))
               .getAllByRole('article')
               .map((card) => card.getAttribute('data-testid'))
-          ).toEqual(['lookbook-card-post-1', 'lookbook-card-post-2'])
+          ).toEqual([active])
           releaseDetail()
           await waitFor(() =>
             expect(screen.getByTestId('community-card-grid')).toHaveAttribute(
@@ -758,7 +760,7 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
             within(screen.getByTestId('community-card-grid'))
               .getAllByRole('article')
               .map((card) => card.getAttribute('data-testid'))
-          ).toEqual(['lookbook-card-post-1', 'lookbook-card-post-2'])
+          ).toEqual([active])
         } finally {
           releaseDetail()
         }
@@ -790,14 +792,18 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
         )
       )
 
-      // The deep-link look renders first; the feed's two looks follow once its read lands.
-      await waitFor(() => {
-        const cards = within(screen.getByTestId('community-card-grid')).getAllByRole(
-          'article'
-        )
-        expect(cards).toHaveLength(3)
-        expect(cards[0]).toBe(card)
-      })
+      const grid = within(screen.getByTestId('community-card-grid'))
+      expect(grid.getAllByRole('article')).toEqual([card])
+      const user = userEvent.setup()
+      const next = screen.getByTestId('community-feed-next')
+      await user.click(next)
+      expect(grid.getAllByRole('article')).toEqual([
+        await screen.findByTestId('lookbook-card-post-1'),
+      ])
+      await user.click(next)
+      expect(grid.getAllByRole('article')).toEqual([
+        await screen.findByTestId('lookbook-card-post-2'),
+      ])
     })
 
     it('6.1-WEB-071 adds nothing for a deep-link target it may not see', async () => {

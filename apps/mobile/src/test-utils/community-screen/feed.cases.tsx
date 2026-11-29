@@ -3,6 +3,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-58-production-status-and-nightly-health
 // Learning path Step 68: Five-tab navigation and back pattern.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-68-five-tab-navigation-and-back-pattern
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-94-swipe-through-community-photos
 // Story CC-7.11 test owner (TEA): Codex 7.11 #10 (D12, D13): a regular feed card opens the
 // full-height post detail `community-post-detail` titled with the post's own title (the
 // `community.feed.detailTitle` label when it has none); top bar back, system back and a header
@@ -96,7 +97,7 @@ export function registerCommunityFeedCases() {
     await waitFor(() =>
       expect(screen.getByTestId('community-example-inspiration')).toBeVisible()
     )
-    press(screen.getByTestId('community-feed-load-more'))
+    press(screen.getByTestId('community-feed-next'))
     await waitFor(() =>
       expect(screen.getByTestId('community-post-card-post-peer')).toBeVisible()
     )
@@ -127,20 +128,22 @@ export function registerCommunityFeedCases() {
       )
       await render(<CommunityScreen />)
       await communityGateOpen()
+      if (!exportable) {
+        await screen.findByTestId('community-feed-empty')
+        expect(screen.queryByTestId('community-post-card-own-private')).toBeNull()
+        expect(screen.queryByTestId('community-share-card-open-own-private')).toBeNull()
+        return
+      }
       const detail = await screen.findByTestId('highlighted-community-card-own-private')
       expect(within(detail).getByTestId('community-post-card-own-private')).toBeVisible()
-      // The published row proves the detail renders the opener in the same pass, so the
-      // other rows check its absence at the moment it would exist.
       expect(
         within(detail).queryByTestId('community-share-card-open-own-private')
       ).toBeNull()
-      if (exportable) {
-        press(within(detail).getByTestId('community-card-open-own-private'))
-        const post = await screen.findByTestId('community-post-detail')
-        expect(
-          within(post).getByTestId('community-share-card-open-own-private')
-        ).toBeVisible()
-      }
+      press(within(detail).getByTestId('community-card-open-own-private'))
+      const post = await screen.findByTestId('community-post-detail')
+      expect(
+        within(post).getByTestId('community-share-card-open-own-private')
+      ).toBeVisible()
     }
   )
 
@@ -170,6 +173,30 @@ export function registerCommunityFeedCases() {
     } finally {
       unregister()
     }
+  })
+
+  it('restores an eligible detail export launcher after closing its composer', async () => {
+    serveFeed(() =>
+      feedJson({ items: [item({ author: { displayName: 'Own look', isSelf: true } })] })
+    )
+    const handles = iosRecordedHandles()
+    const setFocus = vi.spyOn(AccessibilityInfo, 'setAccessibilityFocus')
+    await render(<CommunityScreen />)
+    press(await screen.findByTestId('community-card-open-post-a'))
+    const detail = await screen.findByTestId('community-post-detail')
+    await browserUser.click(
+      within(detail).getByTestId('community-share-card-open-post-a')
+    )
+    await screen.findByTestId('share-card-title')
+    setFocus.mockClear()
+    await browserUser.click(screen.getByTestId('share-card-cancel'))
+    const restored = await screen.findByTestId('community-post-detail')
+    const opener = await within(restored).findByTestId('community-share-card-open-post-a')
+    await waitFor(() => {
+      const tag = handles.get(opener)
+      expect(tag).toBeDefined()
+      expect(setFocus).toHaveBeenCalledWith(tag)
+    })
   })
 
   it('R12 keeps a visible late detail card while stripping revoked reaction capability', async () => {
@@ -694,7 +721,17 @@ export function registerCommunityFeedCases() {
     expect(screen.getByTestId('community-card-report-post-a')).toBeVisible()
 
     // The same look is also on the first feed page. It is drawn once, at the top.
-    expect(screen.getAllByTestId('community-post-card-post-a')).toHaveLength(1)
+    expect(screen.queryByTestId('community-post-card-post-a')).toBeNull()
+    expect(screen.getByTestId('community-feed-next')).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    )
+    press(screen.getByTestId('community-feed-previous'))
+    expect(await screen.findByTestId('community-post-card-post-a')).toBeVisible()
+    expect(screen.getByTestId('community-feed-previous')).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    )
     expect(highlight.contains(screen.getByTestId('community-post-card-post-a'))).toBe(
       true
     )
@@ -769,7 +806,7 @@ export function registerCommunityFeedCases() {
     await render(<CommunityScreen />)
     await screen.findByTestId('community-post-card-post-a')
 
-    press(await screen.findByTestId('community-feed-load-more'))
+    press(await screen.findByTestId('community-feed-next'))
     await screen.findByTestId('community-post-card-post-b')
 
     await selectCommunityClimate('warm_wet')
@@ -827,7 +864,7 @@ export function registerCommunityFeedCases() {
     await render(<CommunityScreen />)
     await screen.findByTestId('community-post-card-post-a')
 
-    press(await screen.findByTestId('community-feed-load-more'))
+    press(await screen.findByTestId('community-feed-next'))
     await screen.findByTestId('community-post-card-post-b')
 
     const paged = feedUrls.find((url) => url.searchParams.get('cursor') !== null)
@@ -837,20 +874,24 @@ export function registerCommunityFeedCases() {
   })
 
   it('6.1-MOB-079 keeps the feed on screen when the next page fails, and speaks beside it', async () => {
-    serveFeed((url) =>
-      url.searchParams.get('cursor')
+    const attempts: string[] = []
+    serveFeed((url) => {
+      const next = url.searchParams.get('cursor')
+      if (next === null) return feedJson({ nextCursor: 'cursor-page-2' })
+      attempts.push(next)
+      return attempts.length === 1
         ? errorEnvelope(500, 'Internal server error.')
-        : feedJson({ nextCursor: 'cursor-page-2' })
-    )
+        : feedJson({ items: [item({ id: 'post-b' })] })
+    })
 
     await render(<CommunityScreen />)
     await screen.findByTestId('community-post-card-post-a')
 
-    press(await screen.findByTestId('community-feed-load-more'))
+    press(await screen.findByTestId('community-feed-next'))
 
     // A first page that fails owns the screen; a next page that fails keeps what
     // is already there.
-    const panel = await screen.findByTestId('community-action-error')
+    const panel = await screen.findByTestId('community-feed-next-error')
     expect(screen.getByTestId('community-post-card-post-a')).toBeTruthy()
     expect(screen.queryByTestId('community-feed-error')).toBeNull()
     expect(document.body.textContent).not.toContain(SDK_ERROR_MESSAGE)
@@ -862,6 +903,10 @@ export function registerCommunityFeedCases() {
      */
     expect(panel.textContent).toBe(enUS.community.error.load)
     expect(panel.textContent).not.toBe(enUS.community.error.withdraw)
+    press(screen.getByTestId('community-feed-next'))
+    expect(await screen.findByTestId('community-post-card-post-b')).toBeVisible()
+    expect(screen.queryByTestId('community-feed-next-error')).toBeNull()
+    expect(attempts).toEqual(['cursor-page-2', 'cursor-page-2'])
   })
 
   /*
@@ -998,7 +1043,7 @@ export function registerCommunityFeedCases() {
     })
 
     await render(<CommunityScreen />)
-    press(await screen.findByTestId('community-feed-load-more'))
+    press(await screen.findByTestId('community-feed-next'))
 
     await screen.findByTestId('community-post-card-post-restarted')
 
@@ -1009,7 +1054,7 @@ export function registerCommunityFeedCases() {
     // Paging restarted, so the page the dead cursor came from is gone.
     expect(screen.queryByTestId('community-post-card-post-a')).toBeNull()
 
-    press(await screen.findByTestId('community-feed-load-more'))
+    press(await screen.findByTestId('community-feed-next'))
     await screen.findByTestId('community-post-card-post-page-2')
 
     // THE ASSERTION THAT CATCHES THE LOOP. Surfacing an error and stopping there

@@ -712,6 +712,13 @@
         "insufficient_usable_days": "I dati recenti delle previsioni non bastano a individuare il tuo clima, quindi vedi look di tutte le fasce climatiche."
       }
     },
+    "photoBrowser": {
+      "latest": "Post recenti",
+      "previous": "Post precedente",
+      "next": "Post successivo",
+      "announce": "Stai visualizzando {{title}}",
+      "end": "Hai raggiunto l’ultimo post."
+    },
     "feed": {
       "loading": "Caricamento dei look della community",
       "announceLoaded": "Sono mostrati i look {{filter}}. {{count}} caricati.",
@@ -729,6 +736,7 @@
       "detailTitle": "Look condiviso"
     },
     "spotlight": {
+      "back": "Torna ai post recenti",
       "eyebrow": "In evidenza in città",
       "heading": "In evidenza a {{area}}",
       "headingFallback": "In evidenza in città",

@@ -7,3 +7,8 @@ appId: ${MAESTRO_APP_ID}
 - tapOn:
     id: community-filter-chip-all
 - waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: community-feed-next
+    timeout: 10000
+    label: 'Latest navigation renders after changing climate at this font scale'

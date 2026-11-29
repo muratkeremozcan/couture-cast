@@ -439,7 +439,7 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
       renderGrid()
 
       await screen.findByTestId('lookbook-card-post-1')
-      await user.click(screen.getByTestId('load-more-button'))
+      await user.click(screen.getByTestId('community-feed-next'))
       await screen.findByTestId('lookbook-card-post-2')
 
       const pagedUrl = new URL(urls[1] ?? '')

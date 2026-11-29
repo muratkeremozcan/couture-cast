@@ -455,7 +455,7 @@ export function registerCommunityReactionsCases() {
       expect(screen.getByTestId('community-climate-filter')).toHaveTextContent(
         'All climates'
       )
-      await browserUser.click(await screen.findByTestId('community-feed-load-more'))
+      await browserUser.click(await screen.findByTestId('community-feed-next'))
       await waitFor(() =>
         expect(
           feedUrls.some(
@@ -499,7 +499,7 @@ export function registerCommunityReactionsCases() {
     try {
       await render(<CommunityScreen />)
       await communityGateOpen()
-      await browserUser.click(await screen.findByTestId('community-feed-load-more'))
+      await browserUser.click(await screen.findByTestId('community-feed-next'))
       await waitFor(() => expect(feedUrls).toHaveLength(2))
       await browserUser.click(screen.getByRole('button', { name: 'Applaud, 0' }))
       await waitFor(() =>
