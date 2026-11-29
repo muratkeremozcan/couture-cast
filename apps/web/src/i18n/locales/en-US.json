@@ -1760,6 +1760,9 @@
     }
   },
   "looks": {
+    "outfitPreview": "Preview outfit",
+    "dayOutfitPreview": "Preview outfit for {{day}}",
+    "unnamedGarment": "Garment",
     "empty": "Save a look to see it here",
     "segments": {
       "label": "Looks sections",

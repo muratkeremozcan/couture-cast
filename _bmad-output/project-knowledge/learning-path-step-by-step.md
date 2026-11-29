@@ -1,6 +1,7 @@
 # Couture Cast Learning Path (step by step)
 
-Updated: 2026-11-28.
+Updated: 2026-11-29.
+Added Step 95 for See an outfit on a figure.
 Added Step 91 for CC-7.34, Packing list.
 Added Step 90 for CC-7.33, Trips.
 Added Step 89 for CC-7.32, Closet insights.
@@ -177,7 +178,8 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: Step 91, Story CC-7.34, Packing list.
+- Latest step: Step 95, See an outfit on a figure (local implementation).
+- Steps 92 to 94 are tracked on their respective branches pending integration.
   Its plan is `_bmad-output/implementation-artifacts/spec-7-34-packing-list.md`.
   The owner account review follows Epic 7 shipment.
 - Previous completed step: Step 90, Story CC-7.33, Trips, merged on `main` as `0a2f6f20` (PR #317).
@@ -356,6 +358,7 @@ Read it before changing or adding a numbered step.
 |   89 | See what you wore in the last 30 days and find pieces to wear again.         |
 |   90 | Plan a saved look per day of a private trip.                                 |
 |   91 | Build a checklist from trip looks and keep every check across devices.       |
+|   95 | See the current outfit on a figure in Today and Looks.                       |
 
 ## Special feature: AI garment tagging
 
@@ -23220,3 +23223,79 @@ Checks follow the account across web and mobile.
 - The [guardian guard sweep](../../apps/api/src/modules/auth/guardian-lock-route-sweep.spec.ts)
   checks the transactional consent boundary.
   The [RLS matrix](../../packages/db/test/rls/harness.ts) includes the checklist table.
+
+## Step 95: See an outfit on a figure
+
+**User/business impact**
+
+Members can see how the pieces in one outfit go together on a neutral figure in Today and Looks.
+The same view follows their current selection on web and native.
+
+**Key takeaways**
+
+1. The shared model uses piece order, category and item identity from the current selection.
+   Layer positions cover tops, bottoms, dresses, outerwear, shoes and accessories.
+2. An owner-scoped signed image can supply the artwork when capture recorded background cleanup.
+   Missing, opaque, expired and failed images use category art at the same position.
+3. Today uses the existing 176px picture frame. At narrow widths, enlarged text, or with five
+   or more pieces, open the existing Outfit details or sample editor to see the figure.
+4. The Plan preview follows the scenarios visible in the ready day. The compact week and
+   existing Reshuffle and Retry retain their jobs.
+
+**Story reference**
+
+- [Outfit figure preview spec](../implementation-artifacts/spec-outfit-figure-preview.md)
+- [Acceptance plan](../test-artifacts/test-design-outfit-figure-preview.md)
+- [Step 71](#step-71-todays-outfit-as-a-picture) introduces Today's picture and named Swap.
+- [Step 79](#step-79-lookbook-with-shuffle-and-pinned-pieces) introduces Ideas and pinning.
+
+**Sequence to follow**
+
+1. Open **Today** with a sample or own-wardrobe outfit. Open a named **Swap** control
+   and choose a different piece. The figure updates with the new selection. Confirm
+   that **Wear this** is still reachable. On a narrow phone, open **Outfit details**.
+2. Open **Looks > Ideas**. Pin a piece, shuffle, and check that it stays in the figure.
+   Save the result. Open it from **Looks > Saved** and review its figure and piece list.
+3. Open **Looks > Plan** with an entitled account. Find a ready day and select
+   **Preview outfit** after **Reshuffle**. Choose among its visible scenarios and close
+   the dialog to return to the same day.
+4. For a trip, select a saved look from the compact date picker. Open the look from
+   **Looks > Saved** to inspect its figure. Closet's multi-recipe **Style this piece**
+   panel remains a candidate for when a single recipe has its own detail.
+
+**Task owner map**
+
+- [Shared layers](../../packages/utils/src/sample-wardrobe/outfit-figure.ts) position garment
+  slots and preserve input indices. The [web figure](../../apps/web/src/app/components/outfit-figure.tsx)
+  and [native figure](../../apps/mobile/src/features/looks/outfit-figure.tsx) render the form.
+- [Web Today](../../apps/web/src/app/components/today-outfit-picture.tsx) and
+  [native Today](../../apps/mobile/components/home/today-outfit-picture.tsx)
+  keep the existing Swap sheet and live selection.
+- [Web Plan](../../apps/web/src/app/components/looks/planner-outfit-preview.tsx) and
+  [native Plan](../../apps/mobile/src/features/looks/planner-outfit-preview.tsx)
+  show a single day and scenario in a dialog.
+- The [ritual signer](../../apps/api/src/modules/personalization/ritual-garment-photo.service.ts)
+  attaches opt-in cutout metadata only to signed access for the existing owner and consent scope.
+
+**Tests that cover this step**
+
+- The [Today picture component](../../apps/web/src/app/components/today-outfit-picture.test.tsx)
+  checks original photo access and expiry.
+- [Web Today](../../playwright/tests/today-outfit-picture.spec.ts) covers the first-action fold,
+  swap, image failure and consent. [Native Today](../../apps/mobile/src/screens/screen-budget-home.test.tsx)
+  and the [native hero](../../apps/mobile/src/screens/hero-experience.test.tsx) cover the same
+  entry point.
+- [Web Ideas](../../playwright/tests/member-lookbook.spec.ts) and
+  [native Looks](../../apps/mobile/src/screens/looks-screen.test.tsx) cover the current draft,
+  Pin, Shuffle and Save.
+- [Web Saved detail](../../playwright/tests/looks-saved-look-detail.spec.ts) and
+  [native Saved detail](../../apps/mobile/src/features/looks/saved-look-detail.test.tsx)
+  cover the reopened composition and missing pieces.
+- [Web Plan](../../playwright/tests/outfit-figure-plan.spec.ts) and
+  [native Looks Plan](../../apps/mobile/src/screens/looks-screen.test.tsx) cover the selected day,
+  scenario choices, reshuffle and focus return.
+- The [ritual signing tests](../../apps/api/src/modules/personalization/ritual-garment-photo.service.spec.ts)
+  cover owner scope, guardian permission and the opt-in hint.
+- The [Android visual flow](../../maestro/shell-visual-snapshots.yaml) checks the figure through
+  the packaged native app and retains screenshot comparison. Spoken assistive output needs
+  separate device evidence.

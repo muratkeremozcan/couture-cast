@@ -6,6 +6,7 @@
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-71-todays-outfit-as-a-picture
 # Learning path Step 73: Calm Closet and Profile.
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-73-calm-closet-and-profile
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-95-see-an-outfit-on-a-figure
 # Story CC-7.9 test owner (TEA): 7.9-NVIS-001..008, AC2 and AC6, spec D11.
 # Test design: _bmad-output/test-artifacts/test-design-7-9-one-app-shell-visual-system.md.
 #
@@ -112,9 +113,31 @@ onFlowComplete:
     visible:
       id: 'saved-look-detail'
     timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: 'outfit-figure'
+    direction: DOWN
+    timeout: 15000
+- takeScreenshot:
+    path: maestro/artifacts/outfit-figure-saved-android
 
 - tapOn:
     id: 'app-top-bar-back'
+
+- runFlow: subflows/open-looks-tab.yaml
+- tapOn:
+    id: 'looks-segment-ideas'
+- extendedWaitUntil:
+    visible:
+      id: 'member-lookbook'
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: 'outfit-figure'
+    direction: DOWN
+    timeout: 15000
+- takeScreenshot:
+    path: maestro/artifacts/outfit-figure-ideas-android
 
 # CC-7.22. Today's top catalog look appears for the empty closet.
 - runFlow:

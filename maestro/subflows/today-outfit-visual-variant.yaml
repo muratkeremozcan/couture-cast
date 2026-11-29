@@ -1,5 +1,6 @@
 # Learning path Step 71: Today's outfit as a picture.
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-71-todays-outfit-as-a-picture
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-95-see-an-outfit-on-a-figure
 appId: ${MAESTRO_APP_ID}
 ---
 - runScript:
@@ -29,12 +30,16 @@ appId: ${MAESTRO_APP_ID}
           id: 'member-sample-outfit'
       - assertNotVisible:
           id: 'today-primary-action'
+# Android exposes the figure as one accessible image. The image-failure HTTP probe
+# above and the compared PNG preserve device evidence for the fallback variant.
 - assertVisible:
-    id: 'today-outfit-catalog-0'
+    id: 'outfit-figure'
 - assertVisible:
-    id: 'today-outfit-catalog-1'
+    id: 'today-outfit-slot-0'
 - assertVisible:
-    id: 'today-outfit-catalog-2'
+    id: 'today-outfit-slot-1'
+- assertVisible:
+    id: 'today-outfit-slot-2'
 - assertNotVisible:
     id: 'today-outfit-photo-0'
 - runFlow:

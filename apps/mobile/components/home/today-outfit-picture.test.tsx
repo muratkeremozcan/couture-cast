@@ -28,6 +28,7 @@ it('[7.19-SWAP] names an owned slot and its current option with the localized su
   }
   const view = await render(
     <TodayOutfitPicture
+      figureLabel="Preview outfit"
       slots={[slot]}
       strings={getGuestPreviewStrings('fr-FR')}
       locale="fr-FR"
@@ -55,6 +56,7 @@ it('[7.18-SWAP-002] expands the native sample picture past 12 choices and select
   ]
   const view = await render(
     <TodayOutfitPicture
+      figureLabel="Preview outfit"
       slots={[current]}
       strings={getGuestPreviewStrings('en-US')}
       getSampleOptions={() => ({ current: tights, candidates, range: 'mild' })}

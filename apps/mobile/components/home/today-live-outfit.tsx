@@ -39,7 +39,7 @@ import {
 import { formatTemperature } from '@/src/lib/formatters'
 import { mobileApplicationUserId, mobileIdentityEpoch } from '@/src/lib/mobile-auth'
 import { TAB_BODY_INSET } from '@/src/theme/tokens'
-import { TodayOutfitPicture } from './today-outfit-picture'
+import { TodayOutfitDetailsFigure, TodayOutfitPicture } from './today-outfit-picture'
 
 export function TodayLiveOutfit({
   outfit,
@@ -142,6 +142,7 @@ export function TodayLiveOutfit({
         })}
       </Text>
       <TodayOutfitPicture
+        figureLabel={t('looks.outfitPreview')}
         key={recommendationKey}
         slots={slots}
         strings={strings}
@@ -190,6 +191,7 @@ export function TodayLiveOutfit({
       </View>
       {detailsOpen && (
         <>
+          <TodayOutfitDetailsFigure slots={slots} label={t('looks.outfitPreview')} />
           {periodPicker}
           <OutfitRecommendationCard
             outfit={outfit}

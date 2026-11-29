@@ -420,6 +420,7 @@ export function bodies(
                       imageAccess: {
                         url: options.todayPhotoUrl,
                         expiresAt: '2026-11-20T15:15:00.000Z',
+                        cutout: true,
                       },
                     }
                   : {}),

@@ -1,3 +1,5 @@
+// Learning path Step 95: See an outfit on a figure.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-95-see-an-outfit-on-a-figure
 // Learning path Step 71: Today's outfit as a picture.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-71-todays-outfit-as-a-picture
 // Learning path Step 75: Find mini skirts, tights and socks.
@@ -41,6 +43,7 @@ function mount(
   const choose = vi.fn()
   const view = render(
     <TodayOutfitPicture
+      figureLabel="Preview outfit"
       slots={slots}
       strings={strings}
       getOptions={getOptions}
@@ -61,6 +64,7 @@ it('[7.19-SWAP] names an owned slot and its current option with the localized su
   }
   render(
     <TodayOutfitPicture
+      figureLabel="Preview outfit"
       slots={[slot]}
       strings={getGuestPreviewStrings('fr-FR')}
       locale="fr-FR"
@@ -79,11 +83,14 @@ it('exchanges only a loaded photo, then restores catalog art when its access exp
   vi.setSystemTime(new Date('2026-11-20T15:09:59.000Z'))
   mount([top, bottom])
   const first = screen.getByTestId('today-outfit-slot-0')
+  const figure = screen.getByRole('img', { name: 'Preview outfit' })
+  expect(within(figure).getByTestId('outfit-figure-fallback-0')).toBeVisible()
   expect(within(first).getByTestId('today-outfit-catalog-0')).toBeVisible()
   const image = first.querySelector('img')!
   expect(image).toHaveAttribute('referrerpolicy', 'no-referrer')
   fireEvent.load(image)
   expect(within(first).getByTestId('today-outfit-photo-0')).toBeVisible()
+  expect(within(figure).getByTestId('outfit-figure-fallback-0')).toBeVisible()
   expect(screen.getByTestId('today-outfit-catalog-1')).toBeVisible()
 
   act(() => {
@@ -144,6 +151,7 @@ it('[7.18-SWAP-002] expands the sample picture sheet and focuses the first revea
   const choose = vi.fn()
   render(
     <TodayOutfitPicture
+      figureLabel="Preview outfit"
       slots={[todayCatalogSlot(current)]}
       strings={strings}
       getSampleOptions={() => ({ current, candidates, range: 'mild' })}

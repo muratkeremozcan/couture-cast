@@ -15,7 +15,8 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-80-ai-written-look-ideas
 // Learning path Step 90: Trips.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-90-trips
-import { memberLookbookDraftKey } from '@couture/utils'
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-95-see-an-outfit-on-a-figure
+import { memberLookbookDraftKey, SAMPLE_CATALOG } from '@couture/utils'
 import {
   act,
   configure,
@@ -75,11 +76,14 @@ vi.mock('@expo/vector-icons/FontAwesome', () => ({ default: () => null }))
 import {
   TRIPS_PATH,
   outfitCapsuleListResponseSchema,
+  plannerReshuffleInputSchema,
+  plannerReshuffleResponseSchema,
   plannerResponseSchema,
   savedLookListResponseSchema,
   tripListResponseSchema,
   tripResponseSchema,
   type OutfitCapsuleContract,
+  type PlannerReadyDay,
   type SavedLookContract,
 } from '@couture/api-client/contracts/http'
 import LooksRoute from '@/app/(tabs)/looks'
@@ -94,8 +98,14 @@ import {
 import { notifyMobileSavedLooksChanged } from '@/src/lib/saved-looks'
 import { notifyWardrobeChanged } from '@/src/lib/wardrobe-changes'
 import { screenFocus } from '@/src/test-utils/focus-effect'
+import {
+  expectFirstContentInFold,
+  setFoldViewport,
+  WithFoldScene,
+} from '@/src/test-utils/fold-band'
 import { mockRitualResponse } from '@/src/test-utils/msw/handlers'
 import { server } from '@/src/test-utils/msw/server'
+import { figurePieceIds } from '@/src/test-utils/outfit-figure'
 import { createSavedLooksMswHandlers } from '@/src/test-utils/saved-looks-msw'
 import { WithTabHeader, setBudgetViewport } from '@/src/test-utils/screen-budget'
 import { AppThemeProvider } from '@/src/theme/theme-context'
@@ -256,14 +266,14 @@ function serveFeed(
  * tree (a Profiler's onRender runs in the commit phase, after the DOM is mutated), so a probe
  * reads each committed DOM state, intermediate ones included.
  */
-function renderLooks(onCommit?: () => void) {
+function renderLooks(onCommit?: () => void, Frame = WithTabHeader) {
   const tree = (
     <AccessibilityAnnouncerProvider>
       <AppThemeProvider>
         <SaveFeedbackProvider>
-          <WithTabHeader header={<AppTopBar title={i18n.t('tabs.looks')} />}>
+          <Frame header={<AppTopBar title={i18n.t('tabs.looks')} />}>
             <LooksRoute />
-          </WithTabHeader>
+          </Frame>
         </SaveFeedbackProvider>
       </AppThemeProvider>
     </AccessibilityAnnouncerProvider>
@@ -296,8 +306,8 @@ function ideasCommitProbe() {
   return { commits, onCommit }
 }
 
-async function openLooks() {
-  renderLooks()
+async function openLooks(Frame = WithTabHeader) {
+  renderLooks(undefined, Frame)
   await waitFor(() =>
     expect(screen.getByTestId('screen-gate')).toHaveAttribute('data-ready', 'true')
   )
@@ -1335,7 +1345,7 @@ describe('Native Looks tab (Story CC-7.12)', () => {
       expect(pin).toHaveAttribute('aria-label', name)
     })
 
-    it('[P0] [7.22-SAVE] native rotates a conflicting key and View opens the confirmed look', async () => {
+    it('[P0] [7.22-SAVE] [FIGURE-NATIVE-IDEAS] native rotates a conflicting key and View opens the confirmed look', async () => {
       tabParams.set({ segment: 'ideas' })
       serveFeed({})
       const { store, handlers } = createSavedLooksMswHandlers()
@@ -1350,13 +1360,27 @@ describe('Native Looks tab (Story CC-7.12)', () => {
       server.use(...handlers)
 
       const card = await openEditableLookbook()
+      const figure = card.getByTestId('outfit-figure')
+      const before = figurePieceIds(figure)
+      const shoeId = before.find((id) =>
+        SAMPLE_CATALOG.garments.some(
+          (garment) => garment.id === id && garment.category === 'shoes'
+        )
+      )
+      expect(shoeId).toBeDefined()
       await userEvent.click(card.getByTestId('lookbook-pin-shoes'))
+      await userEvent.click(card.getByTestId('lookbook-shuffle'))
+      const selected = figurePieceIds(figure)
+      expect(selected).not.toEqual(before)
+      expect(selected).toContain(shoeId)
       await userEvent.click(card.getByTestId('lookbook-save'))
       await userEvent.click(await screen.findByTestId('status-bar-action-retry'))
       const view = await screen.findByTestId('status-bar-action-view')
       expect(keys).toEqual([expect.any(String), expect.any(String)])
       expect(keys[0]).not.toBe(keys[1])
       expect(store.items).toHaveLength(1)
+      expect(store.items[0]!.composition.map(({ itemId }) => itemId)).toEqual(selected)
+      expect(figurePieceIds(figure)).toEqual(selected)
       expect(card.getByTestId('lookbook-pin-shoes')).toHaveAttribute(
         'aria-pressed',
         'false'
@@ -1495,6 +1519,92 @@ describe('Native Looks tab (Story CC-7.12)', () => {
   })
 
   describe('[7.12-NAT-030] Plan', () => {
+    it('[P0] [FIGURE-NATIVE-PLAN] previews a selected date with the current reshuffle result', async () => {
+      await setFoldViewport()
+      const date = '2026-11-20'
+      const readyDay = (planDate: string, version: number): PlannerReadyDay => ({
+        status: 'ready',
+        planDate,
+        version,
+        weather: {
+          confidence: 'hourly',
+          freshness: 'fresh',
+          condition: 'clear',
+          temperatureLow: 12,
+          temperatureHigh: 20,
+        },
+        isStarterWardrobe: false,
+        outfits: (['morning', 'midday', 'evening'] as const).map((scenario) => {
+          const id = `${planDate}-${scenario}-v${version}`
+          return {
+            id: `outfit-${id}`,
+            scenario,
+            garmentIds: [id],
+            reasoningBadges: [],
+            comfortNotes: `Light layer version ${version}.`,
+            displayGarments: [{ id, category: 'outerwear', imageAccess: null }],
+            shopThisLook: null,
+          }
+        }),
+      })
+      tabParams.set({ segment: 'saved' })
+      serveFeed({ looks: [look('look-1', at(20))] })
+      server.use(
+        http.get(PLANNER_ROUTE, () =>
+          HttpResponse.json(
+            plannerResponseSchema.parse({
+              data: {
+                locationId: 'home-city',
+                timezone: 'America/Chicago',
+                anchorDate: date,
+                daysReady: 7,
+                days: Array.from({ length: 7 }, (_, index) =>
+                  readyDay(`2026-11-${20 + index}`, 1)
+                ),
+              },
+            })
+          )
+        ),
+        http.post(`${PLANNER_ROUTE}/${date}/reshuffle`, async ({ request }) => {
+          expect(plannerReshuffleInputSchema.parse(await request.json())).toEqual({
+            expectedVersion: 1,
+          })
+          return HttpResponse.json(
+            plannerReshuffleResponseSchema.parse({
+              data: { day: readyDay(date, 2), unchanged: false },
+            })
+          )
+        })
+      )
+      await openLooks(WithFoldScene)
+      await userEvent.click(segmentTab('plan'))
+      expectOpenSegment('plan')
+      const day = within(await screen.findByTestId(`planner-day-${date}`))
+      const preview = day.getByRole('button', { name: /preview outfit/i })
+      const reshuffle = day.getByTestId(`planner-reshuffle-${date}`)
+      expectFirstContentInFold(
+        reshuffle,
+        'first Plan daily action with the preview entry'
+      )
+      expect(screen.queryByTestId('outfit-figure')).toBeNull()
+      await userEvent.click(preview)
+      const dialog = await screen.findByTestId('planner-outfit-preview')
+      expect(figurePieceIds(within(dialog).getByTestId('outfit-figure'))).toEqual([
+        `${date}-morning-v1`,
+      ])
+      await userEvent.click(within(dialog).getByTestId('planner-outfit-preview-close'))
+      await waitFor(() => expect(screen.queryByTestId('outfit-figure')).toBeNull())
+      await waitFor(() => expect(preview).toHaveFocus())
+      await userEvent.click(reshuffle)
+      await waitFor(() =>
+        expect(day.getAllByText('Light layer version 2.').length).toBeGreaterThan(0)
+      )
+      await userEvent.click(preview)
+      const figure = await screen.findByTestId('outfit-figure')
+      expect(figurePieceIds(figure)).toEqual([`${date}-morning-v2`])
+      expect(within(figure).getByTestId('outfit-figure-fallback-0')).toBeVisible()
+    })
+
     it('[P0] [D10] a free member on Plan sees the free preview with one Upgrade to Profile', async () => {
       tabParams.set({ segment: 'plan' })
       serveFeed({ looks: [look('look-1', at(20))] })

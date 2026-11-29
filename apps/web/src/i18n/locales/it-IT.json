@@ -1760,6 +1760,9 @@
     }
   },
   "looks": {
+    "outfitPreview": "Vedi outfit",
+    "dayOutfitPreview": "Vedi l’outfit per {{day}}",
+    "unnamedGarment": "Capo",
     "empty": "Salva un look per vederlo qui",
     "segments": {
       "label": "Sezioni dei look",

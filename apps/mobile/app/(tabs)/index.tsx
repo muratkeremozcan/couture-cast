@@ -7,6 +7,7 @@ import {
 import { focusShareCardElement, shareCardHeadingNode } from '@/src/lib/share-card-focus'
 import { traceShareCardOpener } from '@/src/lib/share-card-presentation-trace'
 import {
+  outfitFigureMediaRequest,
   type ShareCardSource,
   ResponseError,
   type WeatherAlertDeepLinkTarget,
@@ -370,7 +371,10 @@ export default function TabOneScreen() {
     try {
       // Omitting locationId deliberately selects the user's primary saved location.
       const [response, alertPreferences] = await Promise.all([
-        client.apiV1RitualGet({ locale: activeLocale }, { signal: controller.signal }),
+        client.apiV1RitualGet(
+          { locale: activeLocale },
+          outfitFigureMediaRequest(controller.signal)
+        ),
         loadWidgetAlertPreferences(client, controller.signal),
       ])
       return {

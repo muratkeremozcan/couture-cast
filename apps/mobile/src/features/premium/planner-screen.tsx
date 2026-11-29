@@ -56,6 +56,7 @@ import { useAppTheme } from '@/src/theme/theme-context'
 import { useTokens } from '@/src/theme/tokens'
 import { SampleGarmentArt } from '@/src/features/preview/guest-preview-parts'
 import { formatTemperature } from '@/src/lib/formatters'
+import { PlannerOutfitPreview } from '@/src/features/looks/planner-outfit-preview'
 import { TripsSection } from '@/src/features/looks/trips-section'
 import {
   formatPlannerDayLabel,
@@ -312,6 +313,13 @@ function ReadyDayCard({
   const outfitsByScenario = new Map(
     day.outfits.map((outfit) => [outfit.scenario, outfit])
   )
+  const visibleOutfits = SCENARIO_ORDER.flatMap(
+    (scenario) => outfitsByScenario.get(scenario) ?? []
+  )
+  const dayLabel = formatPlannerDayLabel(
+    day.planDate,
+    i18n.resolvedLanguage ?? i18n.language
+  )
 
   return (
     <View
@@ -321,9 +329,7 @@ function ReadyDayCard({
       ]}
       testID={`planner-day-${day.planDate}`}
     >
-      <Text style={[styles.dayLabel, { color: palette.cardText }]}>
-        {formatPlannerDayLabel(day.planDate, i18n.resolvedLanguage ?? i18n.language)}
-      </Text>
+      <Text style={[styles.dayLabel, { color: palette.cardText }]}>{dayLabel}</Text>
       {day.isStarterWardrobe ? (
         <Text style={styles.starterBadge} testID={`planner-starter-${day.planDate}`}>
           {t('commerce.premium.planner.starterWardrobe')}
@@ -331,10 +337,9 @@ function ReadyDayCard({
       ) : null}
       <DayWeatherLine weather={day.weather} />
 
-      {SCENARIO_ORDER.map((scenario) => {
-        const outfit = outfitsByScenario.get(scenario)
-        return outfit ? <OutfitBlock key={scenario} outfit={outfit} /> : null
-      })}
+      {visibleOutfits.map((outfit) => (
+        <OutfitBlock key={outfit.scenario} outfit={outfit} />
+      ))}
 
       <Pressable
         accessibilityRole="button"
@@ -355,6 +360,12 @@ function ReadyDayCard({
           </Text>
         )}
       </Pressable>
+
+      <PlannerOutfitPreview
+        date={day.planDate}
+        dayLabel={dayLabel}
+        outfits={visibleOutfits}
+      />
 
       {notice ? (
         <Text

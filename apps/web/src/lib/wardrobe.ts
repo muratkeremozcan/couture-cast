@@ -28,7 +28,7 @@ import {
   type UpdateSilhouetteSlidersInput,
   type UploadAttemptSession,
 } from '@couture/api-client/contracts/http'
-import { ResponseError } from '@couture/api-client'
+import { outfitFigureMediaRequest, ResponseError } from '@couture/api-client'
 import { createWebApiClient, resolveWebApiBaseUrl } from './api-client'
 import { removePlainGarmentBackground } from './garment-background'
 import { readStorage, WEB_ACCESS_TOKEN_STORAGE_KEY } from './browser-persistence'
@@ -588,7 +588,7 @@ export async function listGarmentsFromWeb(
         xCoutureGarmentSubtype: '1',
         ...(today ? { xCoutureTodayWardrobe: '1' as const } : {}),
       },
-      { signal }
+      today ? outfitFigureMediaRequest(signal) : { signal }
     )
     return garmentListClientResponseSchema.parse(response).data
   } catch (error) {

@@ -60,6 +60,7 @@ import {
   type MemberSession,
 } from '../../lib/use-web-session'
 import { acquireScrollLock } from './modal-stack'
+import { PlannerOutfitPreview } from './looks/planner-outfit-preview'
 import { FreePlanPreview } from './looks/free-plan-preview'
 
 export interface PlannerRailProps {
@@ -256,6 +257,10 @@ function ReadyDayCard({
         ? t('commerce.premium.planner.tomorrow')
         : formatPlannerDateLabel(day.planDate, locale)
 
+  const visibleOutfits = SCENARIO_ORDER.flatMap(
+    (scenario) => readyOutfitFor(day, scenario) ?? []
+  )
+
   return (
     <li
       className="space-y-3 border-t border-theme-card-border pt-4 first:border-t-0 first:pt-0"
@@ -277,10 +282,9 @@ function ReadyDayCard({
       </div>
 
       <ul className="space-y-2">
-        {SCENARIO_ORDER.map((scenario) => {
-          const outfit = readyOutfitFor(day, scenario)
-          return outfit ? <OutfitCard key={scenario} outfit={outfit} t={t} /> : null
-        })}
+        {visibleOutfits.map((outfit) => (
+          <OutfitCard key={outfit.scenario} outfit={outfit} t={t} />
+        ))}
       </ul>
 
       <button
@@ -295,6 +299,12 @@ function ReadyDayCard({
           ? t('commerce.premium.planner.reshuffle.loading')
           : t('commerce.premium.planner.reshuffle.action')}
       </button>
+
+      <PlannerOutfitPreview
+        date={day.planDate}
+        dayLabel={dayLabel}
+        outfits={visibleOutfits}
+      />
 
       {dayError && (
         <p

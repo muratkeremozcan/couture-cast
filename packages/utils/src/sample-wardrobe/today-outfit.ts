@@ -19,13 +19,14 @@ import {
 } from './types'
 import type { ComfortRange } from '../comfort-rules'
 
-export type TodayImageAccess = { url: string; expiresAt: string }
+export type TodayImageAccess = { url: string; expiresAt: string; cutout?: true }
 
 export type TodaySlot = {
   itemId: string
   category: SampleGarmentCategory
   subtype?: GarmentSubtype | null
   kind: SavedLookSlotKindValue
+  unplacedItemId?: string
   imageAccess?: TodayImageAccess | null
   art: { key: string; primary: string; secondary: string }
 }
@@ -112,7 +113,10 @@ export function buildTodaySlots(
       const base =
         catalogCandidates(fallbackCategory, weather)[0] ??
         SAMPLE_CATALOG.garments.find((piece) => piece.category === fallbackCategory)!
-      return todayCatalogSlot(base)
+      return {
+        ...todayCatalogSlot(base),
+        ...(piece && !placeholder && { unplacedItemId: itemId }),
+      }
     }
 
     return {

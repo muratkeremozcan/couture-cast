@@ -1,5 +1,6 @@
 // Story 4.2 Task 5 step 1 owner: implement suggestGarmentTags and updateGarmentTags service methods in apps/api/src/modules/wardrobe/wardrobe.service.ts
 // Story 4.1 Task 5 step 2 owner: implement HMAC upload tokens, checksum validation, and garment commit logic in `apps/api/src/modules/wardrobe/wardrobe.service.ts`
+import { garmentCutoutHint } from './garment-cutout-hint.js'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   BadRequestException,
@@ -512,6 +513,7 @@ function storedTagsMatch(
 }
 
 export interface GarmentReadOptions {
+  includeCutout?: boolean
   today?: boolean
   includeColor?: boolean
   includeSubtype?: boolean
@@ -539,6 +541,10 @@ function withGarmentMetadata(
 ): GarmentResponseData {
   return {
     ...data,
+    ...(data.imageAccess &&
+      options.includeCutout && {
+        imageAccess: { ...data.imageAccess, ...garmentCutoutHint(garment, true) },
+      }),
     ...(options.includeColor && { colorFamily: garmentColorFamily(garment) }),
     ...(options.includeSubtype && { subtype: normalizedStoredSubtype(garment) }),
   }

@@ -1,5 +1,6 @@
 // Learning path Step 79: Lookbook with shuffle and pinned pieces.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-79-lookbook-with-shuffle-and-pinned-pieces
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-95-see-an-outfit-on-a-figure
 import type { Locator } from '@playwright/test'
 import { styleProfileResponseSchema } from '@couture/api-client/contracts/http'
 import {
@@ -15,6 +16,7 @@ import {
   waitForShellSettled,
 } from '../support/helpers/app-shell'
 import { openLooksFixture } from '../support/helpers/looks-fixtures'
+import { expectFigurePieces } from '../support/helpers/outfit-figure'
 
 const IDEAS = '/looks?segment=ideas'
 const PIECES = /^lookbook-piece-/
@@ -177,7 +179,7 @@ test.describe('CC-7.22 Member lookbook @local-lane', () => {
     expect(await composition(card)).toEqual(before)
   })
 
-  test('[P0] [7.22-SAVE] one tap saves the visible composition and clears its pins', async ({
+  test('[P0] [7.22-SAVE] [FIGURE-WEB-IDEAS] one tap saves the visible composition and clears its pins', async ({
     page,
     interceptNetworkCall,
   }) => {
@@ -189,14 +191,27 @@ test.describe('CC-7.22 Member lookbook @local-lane', () => {
     await page.goto(IDEAS)
     await waitForShellSettled(page, fixture.router)
     const card = page.getByTestId('member-lookbook')
+    const figure = page.getByTestId('outfit-figure')
     const pin = card.getByTestId('lookbook-pin-shoes')
+    const before = await composition(card)
+    await expectFigurePieces(
+      figure,
+      before.map(({ itemId }) => itemId!)
+    )
     await pin.click()
     await expect(pin).toHaveAttribute('aria-pressed', 'true')
     await card.getByTestId('lookbook-shuffle').click()
     const displayed = await composition(card)
+    const displayedIds = displayed.map(({ itemId }) => itemId!)
+    expect(displayed).not.toEqual(before)
+    expect(displayed.find(({ category }) => category === 'shoes')).toEqual(
+      before.find(({ category }) => category === 'shoes')
+    )
+    await expectFigurePieces(figure, displayedIds)
     await card.getByTestId('lookbook-save').click()
     await expect(pin).toHaveAttribute('aria-pressed', 'false')
     expect(await composition(card)).toEqual(displayed)
+    await expectFigurePieces(figure, displayedIds)
 
     const creates = fixture.creates()
     expect(creates).toHaveLength(1)
@@ -208,9 +223,11 @@ test.describe('CC-7.22 Member lookbook @local-lane', () => {
     await page.getByTestId('looks-segment-saved').click()
     const savedTile = page.getByTestId('saved-look-card-looks-fixture-created-1')
     await expect(savedTile).toBeVisible()
+    await expect(figure).toHaveCount(0)
     await page.reload()
     await savedTile.click()
     const slots = page.getByTestId('saved-look-detail').getByTestId(/^saved-look-slot-/)
+    await expectFigurePieces(figure, displayedIds)
     await expect(slots).toHaveCount(displayed.length)
     for (const [index, { itemId }] of displayed.entries()) {
       expect(itemId).toMatch(/^sample:g:/)

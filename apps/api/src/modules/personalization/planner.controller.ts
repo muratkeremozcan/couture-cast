@@ -25,6 +25,7 @@ import type { RequestAuthContext } from '../auth/security.types.js'
 import { PremiumEntitlementGuard } from '../commerce/premium-entitlement.guard.js'
 import { PlannerService } from './planner.service.js'
 import {
+  OUTFIT_FIGURE_MEDIA_HEADER,
   plannerHeadersSchema,
   plannerQueryParamsSchema,
   plannerReshuffleInputSchema,
@@ -53,7 +54,8 @@ export class PlannerController {
     @AuthContext() auth: RequestAuthContext,
     @Query() rawQuery: Record<string, unknown>,
     @Headers('accept-language') acceptLanguage: string | undefined,
-    @Headers('x-couture-platform') platformHeader: string | undefined
+    @Headers('x-couture-platform') platformHeader: string | undefined,
+    @Headers(OUTFIT_FIGURE_MEDIA_HEADER) figureMedia?: string
   ): Promise<PlannerResponse> {
     const query = plannerQueryParamsSchema.safeParse(rawQuery)
     if (!query.success) {
@@ -66,7 +68,8 @@ export class PlannerController {
       query.data.locationId,
       acceptLanguage,
       query.data.locale,
-      platform
+      platform,
+      ...(figureMedia === '1' ? ([true] as const) : [])
     )
   }
 
@@ -79,7 +82,8 @@ export class PlannerController {
     @Query() rawQuery: Record<string, unknown>,
     @Headers('accept-language') acceptLanguage: string | undefined,
     @Headers('x-couture-platform') platformHeader: string | undefined,
-    @Body() rawBody: unknown
+    @Body() rawBody: unknown,
+    @Headers(OUTFIT_FIGURE_MEDIA_HEADER) figureMedia?: string
   ): Promise<PlannerReshuffleResponse> {
     const query = plannerQueryParamsSchema.safeParse(rawQuery)
     if (!query.success) {
@@ -98,7 +102,8 @@ export class PlannerController {
       acceptLanguage,
       query.data.locale,
       body.data.expectedVersion,
-      platform
+      platform,
+      ...(figureMedia === '1' ? ([true] as const) : [])
     )
   }
 }

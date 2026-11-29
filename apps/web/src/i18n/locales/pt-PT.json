@@ -1760,6 +1760,9 @@
     }
   },
   "looks": {
+    "outfitPreview": "Ver conjunto",
+    "dayOutfitPreview": "Ver o conjunto para {{day}}",
+    "unnamedGarment": "Peça",
     "empty": "Guarda um look para o veres aqui",
     "segments": {
       "label": "Secções de looks",
