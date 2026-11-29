@@ -44,7 +44,7 @@ import {
   outfitCapsuleListResponseSchema,
   plannerResponseSchema,
   savedLookListResponseSchema,
-  type PlannerReadyDay,
+  type PlannerDayResult,
 } from '@couture/api-client/contracts/http'
 import LooksRoute from '@/app/(tabs)/looks'
 import { SaveFeedbackProvider } from '@/components/save-feedback'
@@ -65,6 +65,7 @@ import {
   textBefore,
 } from '@/src/test-utils/fold-band'
 import { screenFocus } from '@/src/test-utils/focus-effect'
+import { press } from '@/src/test-utils/press'
 import { server } from '@/src/test-utils/msw/server'
 import {
   SCREEN_BUDGET_MODES,
@@ -159,38 +160,51 @@ function savedCapsule() {
 }
 
 /** The entitled (populated) member's planner week: seven ready days from 2026-11-20. */
-function plannerWeek() {
-  const days: PlannerReadyDay[] = Array.from({ length: 7 }, (_, index) => ({
-    status: 'ready',
-    planDate: `2026-11-${String(20 + index).padStart(2, '0')}`,
-    version: 1,
-    weather: {
-      confidence: 'hourly',
-      freshness: 'fresh',
-      condition: 'clear',
-      temperatureLow: 12,
-      temperatureHigh: 20,
-    },
-    isStarterWardrobe: false,
-    outfits: (['morning', 'midday', 'evening'] as const).map((scenario) => ({
-      id: `outfit-${index}-${scenario}`,
-      scenario,
-      garmentIds: ['budget-garment-1'],
-      reasoningBadges: [],
-      comfortNotes: `${scenario} comfort notes`,
-      capsuleId: null,
-      capsuleName: null,
-      autoFilledGarmentIds: [],
-      displayGarments: [{ id: 'budget-garment-1', category: 'top', imageAccess: null }],
-      shopThisLook: null,
-    })),
-  }))
+function plannerWeek(sparse = false) {
+  const days: PlannerDayResult[] = Array.from({ length: 7 }, (_, index) => {
+    const planDate = `2026-11-${20 + index}`
+    if (sparse && index === 1) {
+      return {
+        status: 'error',
+        planDate,
+        errorCode: 'generation_failed',
+        retryable: true,
+      }
+    }
+    return {
+      status: 'ready',
+      planDate,
+      version: 1,
+      weather: {
+        confidence: 'hourly',
+        freshness: 'fresh',
+        condition: 'clear',
+        temperatureLow: 12,
+        temperatureHigh: 20,
+      },
+      isStarterWardrobe: sparse,
+      outfits: (['morning', 'midday', 'evening'] as const).map((scenario) => ({
+        id: `outfit-${index}-${scenario}`,
+        scenario,
+        garmentIds: [sparse ? 'starter-top' : 'budget-garment-1'],
+        reasoningBadges: [],
+        comfortNotes: `${scenario} comfort notes`,
+        capsuleId: null,
+        capsuleName: null,
+        autoFilledGarmentIds: [],
+        displayGarments: sparse
+          ? []
+          : [{ id: 'budget-garment-1', category: 'top', imageAccess: null }],
+        shopThisLook: null,
+      })),
+    }
+  })
   return plannerResponseSchema.parse({
     data: {
       locationId: 'budget-home',
       timezone: 'America/Chicago',
       anchorDate: days[0]!.planDate,
-      daysReady: 7,
+      daysReady: days.filter(({ status }) => status === 'ready').length,
       days,
     },
   })
@@ -201,7 +215,7 @@ function plannerWeek() {
  * one capsule (the shared native fixture serves no saved look and no capsules read), and the
  * planner, which only the entitled populated member may read.
  */
-function serveLooksFixture(fixture: ScreenBudgetMode) {
+function serveLooksFixture(fixture: ScreenBudgetMode, week = plannerWeek()) {
   serveScreenBudgetFixture(fixture, MEMBER)
   const populated = fixture === 'populated'
   server.use(
@@ -227,7 +241,7 @@ function serveLooksFixture(fixture: ScreenBudgetMode) {
     ),
     http.get('*/api/v1/commerce/premium/planner', () =>
       populated
-        ? HttpResponse.json(plannerWeek() as unknown as Record<string, unknown>)
+        ? HttpResponse.json(week as unknown as Record<string, unknown>)
         : HttpResponse.json(
             {
               statusCode: 403,
@@ -324,6 +338,49 @@ describe('Screen budget and first content: native Looks', () => {
     tabParams.current = {}
     restoreToken = setMobileAccessTokenResolver(() => 'member-token')
     setMobileApplicationUserId(MEMBER)
+  })
+
+  it('measures a sparse native week with a failed day against the existing target budget', async () => {
+    tabParams.current = { segment: 'plan' }
+    serveLooksFixture('populated', plannerWeek(true))
+    renderLooks(WithTabHeader)
+    const first = await looksSettled('populated', 'plan')
+    expect(within(first).getAllByTestId('planner-outfit-morning')).toHaveLength(6)
+    expect(within(first).getByTestId('planner-day-error-retry')).toBeVisible()
+    const measurement = await measureNativeScreen('looks')
+    expectNativeMeasureFloors(measurement, 'looks')
+    expectNativeWithinBudget('looks', 'populated', measurement)
+  })
+
+  it('keeps the localized chooser label and count inside the 360px trigger with doubled RN Web text', async () => {
+    await setFoldViewport()
+    await i18n.changeLanguage('tr-TR')
+    tabParams.current = { segment: 'plan' }
+    serveLooksFixture('populated')
+    renderLooks(WithFoldScene)
+    const first = await looksSettled('populated', 'plan')
+    const trigger = within(first).getByRole('button', { name: 'Günlük kombin sayısı, 1' })
+    const title = within(trigger).getByText('Günlük kombin sayısı', { exact: true })
+    const value = within(trigger).getByText('1 ▾', { exact: true })
+
+    for (const text of [title, value]) {
+      text.style.fontSize = `${Number.parseFloat(getComputedStyle(text).fontSize) * 2}px`
+    }
+    const triggerBox = trigger.getBoundingClientRect()
+    expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(
+      value.getBoundingClientRect().left
+    )
+    expect(value.getBoundingClientRect().right).toBeLessThanOrEqual(triggerBox.right)
+    expect(value.getBoundingClientRect().height).toBeLessThan(
+      Number.parseFloat(getComputedStyle(value).fontSize) * 1.5
+    )
+    expectFirstContentInFold(trigger, 'enlarged Plan chooser')
+    press(trigger)
+    const group = await within(first).findByRole('radiogroup', {
+      name: 'Günlük kombin sayısı',
+    })
+    expect(within(group).getByRole('radio', { name: '1' })).toBeChecked()
+    expect(within(trigger).getByText('1 ▴', { exact: true })).toBeVisible()
   })
 
   afterEach(() => {

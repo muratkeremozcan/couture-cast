@@ -137,6 +137,7 @@ describe('5.5 planner locale parity (web)', () => {
         'reshuffle.action',
         'reshuffle.conflict',
         'reshuffle.error',
+        'reshuffle.hiddenUpdated',
         'reshuffle.loading',
         'reshuffle.unchanged',
         'reshuffle.updated',

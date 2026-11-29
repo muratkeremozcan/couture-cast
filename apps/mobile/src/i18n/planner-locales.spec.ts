@@ -100,8 +100,8 @@ function placeholders(value: string): string[] {
 const plannerReference = flatten(subtree(enUS as Catalog, 'planner'))
 
 describe('5.5 mobile planner locale parity', () => {
-  it('5.5-I18N-MOB-01 ships 37 planner keys in the reference catalog', () => {
-    expect(plannerReference.size).toBe(37)
+  it('5.5-I18N-MOB-01 ships 38 planner keys in the reference catalog', () => {
+    expect(plannerReference.size).toBe(38)
     expect(plannerReference.get('looksPerDay')).toBe('Looks per day')
   })
 

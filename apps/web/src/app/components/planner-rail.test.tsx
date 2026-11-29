@@ -323,50 +323,72 @@ describe('PlannerRail', () => {
     )
   })
 
-  it('reshuffles a day at three looks, keeps the count, and announces the update', async () => {
-    signInFixtureMember()
-    const target = SEVEN_DATES[0]!
-    useMswHandlers(
-      http.get(PLANNER_PATH, () =>
-        HttpResponse.json(buildResponse(SEVEN_DATES.map((d) => buildReadyDay(d))))
-      ),
-      http.post(RESHUFFLE_PATH, () =>
-        HttpResponse.json({
-          data: {
-            day: buildReadyDay(target, {
-              version: 2,
-              outfits: [
-                buildOutfit(target, 'morning'),
-                buildOutfit(target, 'midday'),
-                {
-                  ...buildOutfit(target, 'evening'),
-                  comfortNotes: 'Lighter evening layers.',
-                },
-              ],
-            }),
-            unchanged: false,
-          },
-        })
+  it.each([1, 3])(
+    'retains an evening reshuffle and announces what changed at %i looks',
+    async (count) => {
+      signInFixtureMember()
+      const target = SEVEN_DATES[0]!
+      const read = vi.fn()
+      useMswHandlers(
+        http.get(PLANNER_PATH, () => {
+          read()
+          return HttpResponse.json(
+            buildResponse(SEVEN_DATES.map((d) => buildReadyDay(d)))
+          )
+        }),
+        http.post(RESHUFFLE_PATH, () =>
+          HttpResponse.json({
+            data: {
+              day: buildReadyDay(target, {
+                version: 2,
+                outfits: [
+                  buildOutfit(target, 'morning'),
+                  buildOutfit(target, 'midday'),
+                  {
+                    ...buildOutfit(target, 'evening'),
+                    garmentIds: ['evening-replacement'],
+                    displayGarments: [
+                      { id: 'evening-replacement', category: 'top', imageAccess: null },
+                    ],
+                    comfortNotes: 'Lighter evening layers.',
+                  },
+                ],
+              }),
+              unchanged: false,
+            },
+          })
+        )
       )
-    )
-    renderRail()
-    await waitFor(() => expect(screen.getByTestId('planner-days')).toBeInTheDocument())
+      renderRail()
+      await waitFor(() => expect(screen.getByTestId('planner-days')).toBeInTheDocument())
 
-    const choice = screen.getByRole('combobox', { name: 'Looks per day' })
-    fireEvent.change(choice, { target: { value: '3' } })
-    expect(choice).toHaveValue('3')
-    const button = screen.getByTestId(`planner-reshuffle-${target}`)
-    fireEvent.click(button)
-    expect(button).toBeDisabled()
-    await waitFor(() => expect(button).not.toBeDisabled())
-    expect(screen.getByRole('status')).toHaveTextContent('Today: outfit updated.')
-    expect(choice).toHaveValue('3')
-    const day = within(screen.getByTestId(`planner-day-${target}`))
-    expect(day.getAllByTestId(/^planner-outfit-/)).toHaveLength(3)
-    expect(day.getByTestId('planner-outfit-evening')).toHaveTextContent(
-      'Lighter evening layers.'
-    )
-  })
+      const choice = screen.getByRole('combobox', { name: 'Looks per day' })
+      fireEvent.change(choice, { target: { value: String(count) } })
+      const button = screen.getByTestId(`planner-reshuffle-${target}`)
+      fireEvent.click(button)
+      expect(button).toBeDisabled()
+      await waitFor(() => expect(button).not.toBeDisabled())
+      const day = within(screen.getByTestId(`planner-day-${target}`))
+      expect(choice).toHaveValue(String(count))
+      expect(day.getAllByTestId(/^planner-outfit-/)).toHaveLength(count)
+      if (count === 1) {
+        expect(day.getByRole('status')).toHaveTextContent(
+          'The looks shown stayed the same. Other looks changed.'
+        )
+        expect(day.getByTestId('planner-garment-garment-1')).toBeVisible()
+        expect(day.queryByTestId('planner-outfit-evening')).toBeNull()
+        fireEvent.change(choice, { target: { value: '3' } })
+      } else {
+        expect(screen.getByRole('status')).toHaveTextContent('Today: outfit updated.')
+      }
+      expect(day.getAllByTestId(/^planner-outfit-/)).toHaveLength(3)
+      expect(day.getByTestId('planner-garment-evening-replacement')).toBeVisible()
+      expect(day.getByTestId('planner-outfit-evening')).toHaveTextContent(
+        'Lighter evening layers.'
+      )
+      expect(read).toHaveBeenCalledTimes(1)
+    }
+  )
 
   it('announces no alternative when reshuffle reports unchanged', async () => {
     signInFixtureMember()
