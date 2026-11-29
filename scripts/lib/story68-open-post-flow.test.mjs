@@ -10,11 +10,8 @@ const flow = fs.readFileSync(
   'utf8'
 )
 const TITLE = 'community-card-title-${MAESTRO_POST_ID}'
-const repeats = [...flow.matchAll(/- repeat:[\s\S]*?times:\s*(\d+)/g)].map((m) => ({
-  at: m.index,
-  times: Number(m[1]),
-  target: /id:\s*(\S+)/.exec(m[0])?.[1],
-}))
+const TITLE_SCROLL =
+  /\n- scrollUntilVisible:\n\s+element:\n\s+id: community-card-title-\$\{MAESTRO_POST_ID\}\n\s+direction: DOWN\n\s+timeout: 30000\n\s+centerElement: true\n\s+label: 'owned_post_title_not_reachable'/
 
 test('every way the post can be missing fails with its own named reason', () => {
   for (const reason of [
@@ -22,28 +19,17 @@ test('every way the post can be missing fails with its own named reason', () => 
     'feed_skeleton_still_showing',
     'feed_error_state',
     'feed_unavailable_state',
+    'feed_empty_state',
+    'owned_post_title_not_reachable',
     'share_card_preview_not_loaded',
   ])
     assert.match(flow, new RegExp(`label: '${reason}'`), reason)
 })
 
-test('the walk restores the list position upward, then walks down, both bounded and both named', () => {
-  const [up, down] = repeats
-  assert.equal(repeats.length, 2)
-  assert.equal(up.target, TITLE)
-  assert.equal(down.target, TITLE)
-  assert.ok(up.at < down.at)
-  // The upward drag moves toward the top: it ends lower on the screen than it starts.
-  const upDrag = /start: 50%, (\d+)%\n\s*end: 50%, (\d+)%/.exec(
-    flow.slice(up.at, down.at)
-  )
-  assert.ok(Number(upDrag[1]) < Number(upDrag[2]))
-  const downDrag = /start: 50%, (\d+)%\n\s*end: 50%, (\d+)%/.exec(flow.slice(down.at))
-  assert.ok(Number(downDrag[1]) > Number(downDrag[2]))
-  assert.match(
-    flow,
-    new RegExp(`label: 'post_not_within_${up.times}_up_${down.times}_down_swipes'`)
-  )
+test('the fresh feed reaches the title within a centered scroll and does not pull to refresh', () => {
+  const locate = TITLE_SCROLL.exec(flow)
+  assert.ok(locate)
+  assert.doesNotMatch(flow.slice(0, locate.index), /- (?:swipe|repeat):/)
 })
 
 test('the feed title opens post detail before the Share control is reached', () => {
@@ -53,11 +39,16 @@ test('the feed title opens post detail before the Share control is reached', () 
   )
 })
 
-test('the walk waits for the feed list and loading state before it swipes', () => {
-  const list = flow.indexOf('id: community-feed-list')
-  const skeleton = flow.indexOf('id: community-feed-skeleton')
-  const firstSwipe = flow.indexOf('- swipe:')
-  assert.ok(list > 0 && list < skeleton && skeleton < firstSwipe)
+test('the title scroll waits for the feed to settle with content', () => {
+  const checks = [
+    'community-feed-list',
+    'community-feed-skeleton',
+    'community-feed-error',
+    'community-feed-unavailable',
+    'community-feed-empty',
+  ].map((id) => flow.indexOf(`id: ${id}`))
+  const scroll = TITLE_SCROLL.exec(flow).index
+  assert.ok(checks.every((at, index) => at > (checks[index - 1] ?? 0) && at < scroll))
 })
 
 test('the card is found on the feed surface, not through the highlighted deep-link copy', () => {

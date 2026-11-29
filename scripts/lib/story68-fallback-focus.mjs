@@ -8,7 +8,11 @@ import {
   story68FocusObservationHandler,
 } from './story68-ios-focus-observation.mjs'
 import { assertRapidWatermarkRuntime } from './story68-rapid-watermark.mjs'
-import { withUnavailableOwnedFallbackPost } from './story68-fallback-post.mjs'
+import {
+  CC68_SEEDED_POST_ID,
+  withUnavailableOwnedFallbackPost,
+} from './story68-fallback-post.mjs'
+import { scopeCommunityFeed } from './live-font-community-feed.mjs'
 import { xcodebuildFailureReport } from './share-card-audit-report.mjs'
 
 function recorded(ctx, binary, args, name, env = {}) {
@@ -370,7 +374,28 @@ async function journey(ctx, runtime, fixtures, assertion) {
     ownedPostContentRestored: result.contentRestored,
   }
 }
-export async function runStory68FallbackFocus(ctx) {
+/** Run each feed scope statement against the proven harness database. */
+async function queryFallbackFeed(connectionString, sql, params) {
+  const client = new pg.Client({
+    connectionString,
+    connectionTimeoutMillis: 2000,
+    statement_timeout: 10_000,
+    query_timeout: 10_000,
+  })
+  await client.connect()
+  try {
+    const effective = await client.query('SELECT current_database() AS name')
+    if (effective.rows[0]?.name !== new URL(connectionString).pathname.slice(1))
+      throw new Error('effective_owned_database_mismatch')
+    return await client.query(sql, params)
+  } finally {
+    await client.end()
+  }
+}
+export async function runStory68FallbackFocus(
+  ctx,
+  { queryFeed = queryFallbackFeed } = {}
+) {
   ctx.privateJson(`native-fallback-focus-${ctx.platform}.json`, {
     platform: ctx.platform,
     passed: false,
@@ -384,14 +409,39 @@ export async function runStory68FallbackFocus(ctx) {
     }
     assertRapidWatermarkRuntime(runtime)
     const fixtures = ctx.read('fixtures.json')
-    const result =
-      ctx.platform === 'android'
-        ? await withTalkBack(ctx, () =>
-            journey(ctx, runtime, fixtures, androidAssertion(ctx, fixtures))
+    let result
+    if (ctx.platform === 'android') {
+      result = await withTalkBack(ctx, () =>
+        journey(ctx, runtime, fixtures, androidAssertion(ctx, fixtures))
+      )
+    } else {
+      if (fixtures.postId !== CC68_SEEDED_POST_ID)
+        throw new Error('owned_fallback_post_identity_required')
+      // The full seed puts a country Spotlight cohort above the newest ordinary post.
+      // Keep one unrelated live post so the header fallback still has real feed content.
+      const feed = await scopeCommunityFeed({
+        ownedEnv: runtime.environment,
+        query: queryFeed,
+      })
+      let failure
+      try {
+        result = await withIosFocusObservation(ctx, () =>
+          journey(ctx, runtime, fixtures, iosAssertion(ctx, fixtures))
+        )
+      } catch (error) {
+        failure = error
+      } finally {
+        try {
+          await feed.restore()
+        } catch (error) {
+          throw new AggregateError(
+            [failure, error].filter(Boolean),
+            'fallback_feed_restore_failed'
           )
-        : await withIosFocusObservation(ctx, () =>
-            journey(ctx, runtime, fixtures, iosAssertion(ctx, fixtures))
-          )
+        }
+      }
+      if (failure) throw failure
+    }
     ctx.privateJson(`native-fallback-focus-${ctx.platform}.json`, {
       platform: ctx.platform,
       passed: true,
@@ -403,6 +453,7 @@ export async function runStory68FallbackFocus(ctx) {
       'owned_fallback_post_changed',
       'owned_fallback_post_write_mismatch',
       'owned_fallback_restore_failed',
+      'fallback_feed_restore_failed',
       'actual_owned_foreground_revalidation_required',
       'fallback_native_assertion_failed',
       'fallback_ios_all_audit_required',
