@@ -7,6 +7,7 @@ import {
   communityFeedClimate,
   communityPhotoSwipeIntent,
   communityPhotoSwipeYields,
+  isPublishedCommunityPhoto,
   mergeCommunityLooks,
   selectCommunityPhoto,
 } from './community-feed'
@@ -45,6 +46,23 @@ describe('Community feed ordering', () => {
       mergeCommunityLooks([near, other], [ordinary, copy], 'cold_wet', other.id)
     ).toEqual([near, other, ordinary])
   })
+})
+
+describe('Community photo publication eligibility', () => {
+  const publishedAt = '2026-09-05T12:00:00.000Z'
+
+  it.each([
+    ['published', publishedAt, true],
+    ['published', null, false],
+    ['pending_review', publishedAt, false],
+    ['flagged', publishedAt, false],
+    ['withdrawn', publishedAt, false],
+  ] as const)(
+    'accepts status %s and publication time %s as eligible=%s',
+    (status, time, eligible) => {
+      expect(isPublishedCommunityPhoto({ status, publishedAt: time })).toBe(eligible)
+    }
+  )
 })
 
 describe('Community photo selection', () => {

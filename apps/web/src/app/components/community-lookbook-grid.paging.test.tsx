@@ -2,7 +2,14 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-94-swipe-through-community-photos
 import axe from 'axe-core'
 import { http, HttpResponse } from 'msw'
-import { act, screen, waitFor, within } from '@testing-library/react'
+import {
+  act,
+  createEvent,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { COMMUNITY_CURSOR_INVALID_MESSAGE } from '@couture/api-client/contracts/http'
@@ -32,6 +39,103 @@ setupCommunityGridClock()
 
 describe('CommunityLookbookGrid (Story 6.1)', () => {
   setupCommunityGridSurface()
+
+  it('suppresses the click from a swipe and opens the next photo on a fresh touch', async () => {
+    signIn()
+    useMswHandlers(
+      feedHandler({ items: [item(), item({ id: 'post-2', title: 'Blue layers' })] })
+    )
+    renderGrid()
+
+    const first = await screen.findByTestId('lookbook-open-post-1')
+    const start = { identifier: 1, clientX: 200, clientY: 180 }
+    const end = { ...start, clientX: 80 }
+    fireEvent.touchStart(first, { touches: [start] })
+    fireEvent.touchMove(first, { touches: [end] })
+    fireEvent.touchEnd(first, { changedTouches: [end] })
+
+    const second = screen.getByTestId('lookbook-open-post-2')
+    expect(screen.queryByTestId('lookbook-open-post-1')).toBeNull()
+    const compatibilityClick = createEvent.click(second, { detail: 1, ...end })
+    fireEvent(second, compatibilityClick)
+    expect(compatibilityClick.defaultPrevented).toBe(true)
+    expect(screen.queryByTestId('community-detail')).toBeNull()
+
+    // At the loaded edge the swipe still owns its compatibility click.
+    fireEvent.touchStart(second, { touches: [start] })
+    fireEvent.touchMove(second, { touches: [end] })
+    fireEvent.touchEnd(second, { changedTouches: [end] })
+
+    // A new touch that moves and returns also belongs to the browser.
+    const drift = { ...end, clientY: 205 }
+    fireEvent.touchStart(second, { touches: [end] })
+    fireEvent.touchMove(second, { touches: [drift] })
+    fireEvent.touchEnd(second, { changedTouches: [end] })
+    expect(screen.queryByTestId('community-detail')).toBeNull()
+
+    fireEvent.touchStart(second, { touches: [start] })
+    fireEvent.touchMove(second, { touches: [end] })
+    fireEvent.touchEnd(second, { changedTouches: [end] })
+    const activate = vi.fn()
+    second.addEventListener('click', activate)
+    const fresh = { ...end, identifier: 2 }
+    fireEvent.touchStart(second, { touches: [fresh] })
+    const tapEnd = createEvent.touchEnd(second, { changedTouches: [fresh] })
+    fireEvent(second, tapEnd)
+    expect(tapEnd.defaultPrevented).toBe(true)
+    expect(activate).toHaveBeenCalledTimes(1)
+    expect(await screen.findByRole('dialog', { name: 'Blue layers' })).toBeVisible()
+  })
+
+  it('keeps the active photo during a diagonal gesture or a cancelled swipe', async () => {
+    signIn()
+    useMswHandlers(feedHandler({ items: [item(), item({ id: 'post-2' })] }))
+    renderGrid()
+
+    const photo = await screen.findByTestId('lookbook-open-post-1')
+    const start = { clientX: 200, clientY: 180 }
+    const diagonal = { clientX: 160, clientY: 225 }
+    const horizontal = { clientX: 80, clientY: 180 }
+
+    fireEvent.touchStart(photo, { touches: [start] })
+    fireEvent.touchMove(photo, { touches: [diagonal] })
+    fireEvent.touchMove(photo, { touches: [horizontal] })
+    fireEvent.touchEnd(photo, { changedTouches: [horizontal] })
+    expect(photo).toBeVisible()
+    expect(screen.queryByTestId('lookbook-open-post-2')).toBeNull()
+
+    fireEvent.touchStart(photo, { touches: [start] })
+    fireEvent.touchMove(photo, { touches: [horizontal] })
+    fireEvent.touchCancel(photo)
+    fireEvent.touchEnd(photo, { changedTouches: [horizontal] })
+    expect(photo).toBeVisible()
+    expect(screen.queryByTestId('lookbook-open-post-2')).toBeNull()
+    expect(screen.queryByTestId('community-detail')).toBeNull()
+  })
+
+  it('handles unmodified arrow keys from the photo navigation controls', async () => {
+    signIn()
+    useMswHandlers(feedHandler({ items: [item(), item({ id: 'post-2' })] }))
+    renderGrid()
+
+    await screen.findByTestId('lookbook-card-post-1')
+    const next = screen.getByTestId('community-feed-next')
+    act(() => next.focus())
+    fireEvent.keyDown(next, { key: 'ArrowRight', altKey: true })
+    expect(screen.getByTestId('lookbook-card-post-1')).toBeVisible()
+    fireEvent.keyDown(next, { key: 'ArrowRight' })
+    const second = screen.getByTestId('lookbook-card-post-2')
+    expect(next).toHaveFocus()
+
+    const actions = within(second).getByTestId('community-card-actions')
+    fireEvent.keyDown(actions, { key: 'ArrowLeft' })
+    expect(second).toBeVisible()
+    const previous = screen.getByTestId('community-feed-previous')
+    act(() => previous.focus())
+    fireEvent.keyDown(previous, { key: 'ArrowLeft' })
+    expect(screen.getByTestId('lookbook-card-post-1')).toBeVisible()
+    expect(previous).toHaveFocus()
+  })
 
   it('shows inspiration on a self-only first page and removes it when a peer arrives', async () => {
     signIn()

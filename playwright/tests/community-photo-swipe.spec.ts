@@ -40,6 +40,7 @@ type TouchTraceEntry = {
   path: string[]
   trusted: boolean
   pointerType: string | null
+  cancelable: boolean
   defaultPrevented: boolean
   scrollY: number
   coordinates: { x: number; y: number } | null
@@ -92,6 +93,7 @@ async function recordTouchInput(page: Page) {
                 : event instanceof TouchEvent
                   ? 'touch'
                   : null,
+            cancelable: event.cancelable,
             defaultPrevented: event.defaultPrevented,
             scrollY: window.scrollY,
             coordinates: point ? { x: point.clientX, y: point.clientY } : null,
@@ -121,6 +123,24 @@ async function tapWithTouch(session: CDPSession, target: Locator) {
     gestureSourceType: 'touch',
     duration: 50,
   })
+}
+
+async function expectStationaryTouch(page: Page, target: string) {
+  const [start, end] = await page.evaluate(
+    () =>
+      (window as TouchTraceWindow).communityPhotoTouchTrace
+        ?.filter((event) => event.type.startsWith('touch'))
+        .slice(-2) ?? []
+  )
+  const contact = {
+    trusted: true,
+    pointerType: 'touch',
+    path: expect.arrayContaining([target]),
+  }
+  expect(start).toMatchObject({ type: 'touchstart', ...contact })
+  expect(end).toMatchObject({ type: 'touchend', ...contact })
+  expect(start?.coordinates).toEqual({ x: expect.any(Number), y: expect.any(Number) })
+  expect(end?.coordinates).toEqual(start?.coordinates)
 }
 
 async function dragPhoto(
@@ -219,6 +239,7 @@ test.describe('Community photo browsing @local-lane', () => {
     await tapWithTouch(session, opener(second))
     await expect(detail).toBeVisible()
     await expect(detail).toContainText('Blue layers')
+    await expectStationaryTouch(page, `lookbook-open-${second}`)
     await page.keyboard.press('Escape')
     await expect(opener(second)).toBeFocused()
     const openedSecond = [`/api/v1/community/posts/${second}/opened`]
@@ -288,6 +309,7 @@ test.describe('Community photo browsing @local-lane', () => {
     await checkActive(second)
     await tapWithTouch(session, navigator.getByTestId('community-feed-previous'))
     await checkActive(first)
+    await expectStationaryTouch(page, 'community-feed-previous')
 
     await dragPhoto(session, opener(first), -160)
     await checkActive(second)

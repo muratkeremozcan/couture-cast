@@ -255,39 +255,76 @@ export async function scrollByPhotoGutter(
       timeout: 4_000,
       error: `Touch from the visible photo gutter did not advance the panel: ${diagnostic}`,
     })
-    const cancelFits = () =>
+    const continuationGeometry = () =>
       cancel.evaluate((node) => {
-        const box = node.getBoundingClientRect()
-        const panel = node.closest('[data-testid="layer-body"]')!.getBoundingClientRect()
-        return box.top >= panel.top && box.bottom <= panel.bottom
-      })
-    for (let attempt = 0; attempt < 5 && !(await cancelFits()); attempt++) {
-      const panel = await surface.evaluate((node) => {
-        const box = node.getBoundingClientRect()
-        const top = Math.max(0, box.top)
-        const bottom = Math.min(innerHeight, box.bottom)
+        const panel = node.closest<HTMLElement>('[data-testid="layer-body"]')!
+        const panelBox = panel.getBoundingClientRect()
+        const cancelBox = node.getBoundingClientRect()
+        const viewport = visualViewport
+        const viewportLeft = viewport?.offsetLeft ?? 0
+        const viewportTop = viewport?.offsetTop ?? 0
+        const left = Math.max(viewportLeft, panelBox.left + panel.clientLeft)
+        const right = Math.min(
+          viewportLeft + (viewport?.width ?? innerWidth),
+          panelBox.left + panel.clientLeft + panel.clientWidth
+        )
+        const top = Math.max(viewportTop, panelBox.top + panel.clientTop)
+        const bottom = Math.min(
+          viewportTop + (viewport?.height ?? innerHeight),
+          panelBox.top + panel.clientTop + panel.clientHeight
+        )
+        // Start in the panel's own padding, which stays outside the moving editor controls.
+        const starts = [left + 8, right - 8].map((x) => {
+          const y = bottom - 40
+          const hit = document.elementFromPoint(x, y)
+          return {
+            x,
+            y,
+            hit: hit?.getAttribute('data-testid') ?? hit?.tagName ?? null,
+            ownsScroll: hit === panel,
+          }
+        })
         return {
+          left,
+          right,
           top,
           bottom,
-          before: node.scrollTop,
-          remaining: node.scrollHeight - node.clientHeight - node.scrollTop,
+          cancelTop: cancelBox.top,
+          cancelBottom: cancelBox.bottom,
+          cancelFits: cancelBox.top >= top && cancelBox.bottom <= bottom,
+          before: panel.scrollTop,
+          remaining: panel.scrollHeight - panel.clientHeight - panel.scrollTop,
+          panelTouchAction: getComputedStyle(panel).touchAction,
+          starts,
         }
       })
+    let panel = await continuationGeometry()
+    for (let attempt = 0; attempt < 5 && !panel.cancelFits; attempt++) {
       if (panel.remaining <= 0.5) break
-      const distance = Math.min(panel.remaining + 24, panel.bottom - panel.top - 56)
-      expect(distance).toBeGreaterThan(0)
-      // The first drag proves gutter ownership. Continue with completed touch scrolls
-      // sized to the visible panel so queued drags do not compete with an earlier fling.
+      const message = `Share panel touch continuation: ${JSON.stringify(panel)}`
+      const point = panel.starts.find((candidate) => candidate.ownsScroll)
+      expect(point, message).toBeDefined()
+      const { x, y } = point!
+      const distance = Math.min(Math.max(64, panel.remaining + 24), y - panel.top - 16)
+      expect(distance, message).toBeGreaterThan(0)
       await client.send('Input.synthesizeScrollGesture', {
-        x: geometry.x,
-        y: panel.bottom - 40,
+        x,
+        y,
         yDistance: -distance,
         gestureSourceType: 'touch',
         preventFling: true,
       })
-      await expect.poll(scrollTop, { timeout: 2_000 }).toBeGreaterThan(panel.before)
+      await expect
+        .poll(scrollTop, { timeout: 2_000, message })
+        .toBeGreaterThan(panel.before)
+      panel = await continuationGeometry()
     }
-    await expect(cancel).toBeInViewport({ ratio: 1 })
+    await expect(
+      cancel,
+      `Share panel final geometry: ${JSON.stringify(panel)}`
+    ).toBeInViewport({
+      ratio: 1,
+    })
   } finally {
     await client.detach()
   }

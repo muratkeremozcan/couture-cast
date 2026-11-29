@@ -23369,7 +23369,7 @@ photo. The member reviews the same edited PNG that **Share** or **Download PNG**
 
 **Task owner map**
 
-- The [Community share host](../../apps/web/src/app/components/community-lookbook-grid.tsx#L5814)
+- The [Community share host](../../apps/web/src/app/components/community-lookbook-grid.tsx#L5892)
   opens the card for an eligible owned post.
 - The [web share dialog](../../apps/web/src/app/components/share-card-dialog.tsx#L440)
   owns approval, recovery, and the handoff.
@@ -23419,7 +23419,9 @@ Hard-won lessons from the implementation and code review of this story:
 1. A page may contain zero new visible posts and still return a cursor. Keep the photo and
    let the member continue. An accepted null cursor confirms the end.
 2. A swipe can remount the photo before the browser emits its compatibility click. Keep
-   suppression on the stable navigator so that click cannot open the arriving post.
+   suppression on the stable navigator. Chromium can also omit the click after a complete
+   fresh touch. The navigator recognizes a short, stationary tap after the swipe and uses the
+   active button's existing action once.
 3. A later-page photo can be absent from a first-page refresh. Revalidate it through the
    authorized target read. When a removal is confirmed, check the old order for the next
    surviving post, then the previous one.
@@ -23480,8 +23482,10 @@ Tests that cover this step:
   real owned share launcher through Latest and detail.
 
 Hosted Chromium at `b340dd44` passed the live appearance switch, keyboard focus, Spotlight
-return, 200% text, and vertical and diagonal touch. The two immediate-tap cases need another
-run with the revised input fixture. [Chromium shard](https://github.com/muratkeremozcan/couture-cast/actions/runs/46320657515/job/141527798632)
+return, 200% text, and vertical and diagonal touch. [Chromium shard](https://github.com/muratkeremozcan/couture-cast/actions/runs/46320657515/job/141527798632)
+
+At `178c67de`, the immediate-tap traces captured trusted touch completion without a click.
+The next hosted run verifies the scoped handling. [Chromium burn-in](https://github.com/muratkeremozcan/couture-cast/actions/runs/46322998876/job/141535541351)
 
 Android at that pin passed horizontal swipes and the short-drag cancellation.
 [Android gesture shard](https://github.com/muratkeremozcan/couture-cast/actions/runs/46320657450/job/141527801694)

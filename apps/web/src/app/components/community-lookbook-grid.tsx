@@ -630,6 +630,9 @@ type PhotoSwipeClick = {
   expiresAt: number
 }
 
+const PHOTO_TOUCH_SLOP = 10
+const PHOTO_TOUCH_TIMEOUT = 500
+
 interface LookbookCardImageSurfaceProps {
   /** Prefix for every id and test id, so a spotlight copy never collides with the feed copy. */
   scope: string
@@ -700,13 +703,17 @@ function LookbookCardImageSurface({
               if (!start || start.yields || !touch) return
               const dx = touch.clientX - start.x
               const dy = touch.clientY - start.y
-              if (swipeClick && Math.abs(dx) >= 10 && Math.abs(dx) >= Math.abs(dy) * 2) {
+              if (
+                swipeClick &&
+                Math.abs(dx) >= PHOTO_TOUCH_SLOP &&
+                Math.abs(dx) >= Math.abs(dy) * 2
+              ) {
                 swipeClick.current = {
                   fromX: start.x,
                   fromY: start.y,
                   toX: touch.clientX,
                   toY: touch.clientY,
-                  expiresAt: performance.now() + 500,
+                  expiresAt: performance.now() + PHOTO_TOUCH_TIMEOUT,
                 }
               }
               const direction = communityPhotoSwipeIntent(dx, dy)
@@ -2746,6 +2753,79 @@ export function CommunityLookbookGrid({
   const spotlightHeading = useRef<HTMLHeadingElement>(null)
   const pendingSpotlightHeading = useRef(false)
   const swipeClick = useRef<PhotoSwipeClick | null>(null)
+  const bindPhotoBrowser = useCallback((element: HTMLElement | null) => {
+    if (!element) return
+    let tap: {
+      button: HTMLButtonElement
+      start: Touch
+      expiresAt: number
+      navigation: number
+      scope: number
+    } | null = null
+    const clearTap = () => {
+      tap = null
+    }
+    const startTap = (event: TouchEvent) => {
+      const swipe = swipeClick.current
+      swipeClick.current = null
+      const start = event.touches.length === 1 ? event.touches[0] : null
+      const button =
+        event.target instanceof Element ? event.target.closest('button') : null
+      const now = performance.now()
+      tap =
+        swipe && now <= swipe.expiresAt && start && button && element.contains(button)
+          ? {
+              button,
+              start,
+              expiresAt: now + PHOTO_TOUCH_TIMEOUT,
+              navigation: photoNavigation.current,
+              scope: feedScopeRef.current,
+            }
+          : null
+    }
+    const remainsTap = (start: Touch, touch: Touch | undefined) =>
+      !!touch &&
+      touch.identifier === start.identifier &&
+      Math.hypot(touch.clientX - start.clientX, touch.clientY - start.clientY) <
+        PHOTO_TOUCH_SLOP
+    const moveTap = (event: TouchEvent) => {
+      if (tap && (event.touches.length !== 1 || !remainsTap(tap.start, event.touches[0])))
+        clearTap()
+    }
+    const endTap = (event: TouchEvent) => {
+      const completed = tap
+      clearTap()
+      if (!completed || event.touches.length || !event.cancelable) return
+      const { button, start, expiresAt, navigation, scope } = completed
+      if (
+        performance.now() > expiresAt ||
+        navigation !== photoNavigation.current ||
+        scope !== feedScopeRef.current ||
+        !remainsTap(start, event.changedTouches[0]) ||
+        !element.contains(button) ||
+        button.disabled ||
+        button.getAttribute('aria-disabled') === 'true' ||
+        button.closest('[inert]')
+      )
+        return
+      // Chromium can omit the click for a new touch immediately after a swipe.
+      // Consume this completed tap and activate the current button once.
+      event.preventDefault()
+      button.focus({ preventScroll: true })
+      button.click()
+    }
+    element.addEventListener('touchstart', startTap, { passive: true })
+    element.addEventListener('touchmove', moveTap, { passive: true })
+    element.addEventListener('touchcancel', clearTap, { passive: true })
+    element.addEventListener('touchend', endTap, { passive: false })
+    return () => {
+      element.removeEventListener('touchstart', startTap)
+      element.removeEventListener('touchmove', moveTap)
+      element.removeEventListener('touchcancel', clearTap)
+      element.removeEventListener('touchend', endTap)
+      swipeClick.current = null
+    }
+  }, [])
   const photoBrowserFocus = useRef<'card' | 'control' | null>(null)
   const newLooksFocus = useRef<{ id: string | null; navigation: number } | null>(null)
   const returningToLatest = useRef(false)
@@ -5471,14 +5551,12 @@ export function CommunityLookbookGrid({
       return null
     return (
       <section
+        ref={bindPhotoBrowser}
         aria-labelledby="community-latest-heading"
         data-testid="community-feed-photo-browser"
         className="flex flex-col gap-3"
-        onPointerDownCapture={() => {
-          swipeClick.current = null
-        }}
-        onTouchStartCapture={() => {
-          swipeClick.current = null
+        onPointerDownCapture={(event) => {
+          if (event.pointerType !== 'touch') swipeClick.current = null
         }}
         onClickCapture={(event) => {
           const swipe = swipeClick.current
@@ -5487,7 +5565,7 @@ export function CommunityLookbookGrid({
           // A compatibility click can arrive at either end of the completed touch.
           // Fresh clicks on a different control must never be consumed.
           const at = (x: number, y: number) =>
-            Math.hypot(event.clientX - x, event.clientY - y) < 10
+            Math.hypot(event.clientX - x, event.clientY - y) < PHOTO_TOUCH_SLOP
           if (at(swipe.fromX, swipe.fromY) || at(swipe.toX, swipe.toY)) {
             event.preventDefault()
             event.stopPropagation()
