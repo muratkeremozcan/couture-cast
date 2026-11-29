@@ -29,6 +29,7 @@ apps/**/.next-real-session
 apps/mobile/.expo
 apps/mobile/expo-env.d.ts
 apps/web/public/mockServiceWorker.js
+apps/web/public/share-card-model/blazeface-v1/model.json
 packages/**/dist
 AGENTS.md
 docs

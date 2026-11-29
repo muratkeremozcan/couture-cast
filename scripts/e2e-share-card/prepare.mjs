@@ -232,11 +232,33 @@ const objectPath = `community/${postId}/${randomUUID()}.png`
 const svg =
   '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1000"><rect width="800" height="1000" fill="#E9E2D0"/><rect x="80" y="60" width="640" height="880" rx="40" fill="#F8F5EE"/><path d="M280 160 L340 120 L460 120 L520 160 L590 310 L520 350 L485 280 L485 470 L315 470 L315 280 L280 350 L210 310 Z" fill="#7A1F2D"/><path d="M320 485 H480 L520 810 H440 L400 610 L360 810 H280 Z" fill="#292724"/><path d="M280 830 H360 V875 H250 Q230 860 250 845 Z M440 830 H520 L550 845 Q570 860 550 875 H440 Z" fill="#B28D46"/></svg>'
 const photo = await sharp(Buffer.from(svg)).png().toBuffer()
+// Match the card's photo slot so the two faces reach the export at known coordinates.
+// Wardrobe uses the original garment illustration below.
+const faces =
+  Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="936" height="900">
+  <g transform="translate(228 184)">
+    <ellipse rx="74" ry="79" fill="#c77456"/>
+    <rect x="-40" y="-24" width="29" height="20" fill="#283d5a"/>
+    <rect x="11" y="-24" width="29" height="20" fill="#283d5a"/>
+    <rect x="-30" y="15" width="60" height="21" fill="#8b2550"/>
+  </g>
+  <g transform="translate(708 184)">
+    <ellipse rx="74" ry="79" fill="#e4aa6f"/>
+    <rect x="-40" y="-24" width="29" height="20" fill="#38216e"/>
+    <rect x="11" y="-24" width="29" height="20" fill="#38216e"/>
+    <rect x="-30" y="15" width="60" height="21" fill="#ab3c27"/>
+  </g>
+</svg>`)
+const communityPhoto = await sharp(photo)
+  .resize(936, 900, { fit: 'cover', position: 'centre', kernel: 'lanczos3' })
+  .composite([{ input: faces }])
+  .png()
+  .toBuffer()
 resources.storageObjects.push({ bucket: 'community-images', objectPath })
 privateJson('resources.json', resources)
 const uploaded = await authAdmin.storage
   .from('community-images')
-  .upload(objectPath, photo, { contentType: 'image/png', upsert: false })
+  .upload(objectPath, communityPhoto, { contentType: 'image/png', upsert: false })
 if (uploaded.error) throw new Error('Owned synthetic card-photo upload failed.')
 // CC-7.22 selects the member lookbook for closets of up to two pieces. Give the
 // primary fixture three accessories so the real Today export still opens its catalog outfit.
@@ -272,14 +294,15 @@ await prisma.lookbookPost.create({
     user_id: primary.appUserId,
     status: 'published',
     caption: 'A synthetic CC68 outfit for native export proof.',
-    alt_text: 'A burgundy top, charcoal trousers and gold shoes.',
+    alt_text:
+      'Two illustrated faces above a burgundy top, charcoal trousers and gold shoes.',
     alt_text_confirmed_at: new Date(),
     submitted_at: new Date(),
     published_at: new Date(),
     image_object_path: objectPath,
     image_content_type: 'image/png',
-    image_checksum: createHash('sha256').update(photo).digest('hex'),
-    image_byte_size: photo.length,
+    image_checksum: createHash('sha256').update(communityPhoto).digest('hex'),
+    image_byte_size: communityPhoto.length,
     climate_band: 'temperate_dry',
     locale: 'en-US',
   },

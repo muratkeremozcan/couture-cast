@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import sharp from 'sharp'
 import {
   BROWSERS,
   WEB_MATRIX_SUMMARY_FILE,
@@ -23,6 +24,13 @@ const ciEnv = {
   CC68_CI_JOB_STATUS: 'success',
 }
 const SECRET = 'eyJhbGciOiJub25lIn0.cc68-private-payload.signature'
+const FACE_PRIVACY_SCREEN = 'web-face-privacy-webkit-failure-dark.png'
+
+function facePrivacyScreen(directory) {
+  return sharp({ create: { width: 390, height: 200, channels: 3, background: 'ivory' } })
+    .png()
+    .toFile(path.join(directory, FACE_PRIVACY_SCREEN))
+}
 
 function runtime() {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cc68-public-evidence-'))
@@ -83,7 +91,7 @@ describe('browser matrix evidence from producer to upload directory', () => {
         locales: expected.locales,
       })),
     })
-    assert.equal(summary.cases, 165)
+    assert.equal(summary.cases, 174)
     // Unapproved data excluded: the raw report, runtime files, logs and the private file.
     for (const name of listing(upload))
       assert.ok(!fs.readFileSync(path.join(upload, name), 'utf8').includes(SECRET), name)
@@ -99,12 +107,14 @@ describe('browser matrix evidence from producer to upload directory', () => {
       assert.ok(!listing(upload).includes(name), name)
   })
 
-  test('the private summary is consumed so a reused runtime cannot republish stale proof', () => {
+  test('the private summary is consumed so a reused runtime cannot republish stale proof', async () => {
     const { directory, upload } = runtime()
     produce(directory)
+    await facePrivacyScreen(directory)
     const first = run('public-evidence.mjs', directory, ciEnv)
     assert.equal(first.status, 0, first.stderr)
     assert.ok(listing(upload).includes('web-matrix.json'))
+    assert.ok(listing(upload).includes(FACE_PRIVACY_SCREEN))
     assert.ok(!fs.existsSync(path.join(directory, WEB_MATRIX_SUMMARY_FILE)))
     // The same runtime projected again, with no new producer run in between.
     const second = run('public-evidence.mjs', directory, ciEnv)
@@ -120,10 +130,11 @@ describe('browser matrix evidence from producer to upload directory', () => {
     assert.ok(!fs.existsSync(path.join(directory, WEB_MATRIX_SUMMARY_FILE)))
   })
 
-  test('a run without a validated summary uploads no matrix proof', () => {
+  test('a run without a validated summary uploads no matrix proof', async () => {
     const { directory, upload } = runtime()
     // The browser run failed: the producer wrote nothing, but a raw report may exist.
     write(directory, 'playwright-web-matrix.json', passingReport(expected))
+    await facePrivacyScreen(directory)
     const projected = run('public-evidence.mjs', directory, ciEnv)
     assert.equal(projected.status, 0, projected.stderr)
     assert.deepEqual(listing(upload), ['ci-job-status.json'])

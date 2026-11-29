@@ -18,6 +18,7 @@ import {
 } from '@couture/api-client'
 import { resolveSupportedLocale } from '@couture/api-client/contracts/http'
 import { currentI18n } from '../../i18n'
+import type { CoveredShareCard } from '../../lib/share-card-face-privacy'
 import {
   authorizeShareCardFile,
   canShareCardFiles,
@@ -31,13 +32,12 @@ import {
 } from '../../lib/share-cards'
 import { webSessionIdentity } from '../../lib/web-session'
 import { AccessibleModal } from './accessible-modal'
+import { ShareCardFacePrivacy } from './share-card-face-privacy'
 
 const subscribeIdentity = (callback: () => void) => {
   window.addEventListener('couture:session', callback)
   return () => window.removeEventListener('couture:session', callback)
 }
-const saveIsDisabled = (valid: boolean, loaded: string | null, presentation: string) =>
-  !valid || loaded !== presentation
 const saveButtonState = (changed: boolean, busy: boolean, unavailable: boolean) => ({
   disabled: !changed && unavailable,
   'aria-disabled': busy || unavailable || undefined,
@@ -59,10 +59,19 @@ type ShareAuthorization = {
   member: string | null
   presentation: string
   digest: string
+  covered: CoveredShareCard | null
   file: File
   expiresAt: number
   timer: ReturnType<typeof setTimeout>
 }
+type ShareCardReview = { card: CoveredShareCard; presentation: string }
+const reviewedCard = (
+  selected: boolean,
+  valid: boolean,
+  presentation: string,
+  review: ShareCardReview | null
+) => (selected && valid && review?.presentation === presentation ? review.card : null)
+
 function revokeAuthorization(held: { current: ShareAuthorization | null }) {
   if (held.current) clearTimeout(held.current.timer)
   held.current = null
@@ -78,6 +87,8 @@ const shareFeedback = (result: WebShareResult): ShareFeedback | null =>
         ? 'shareTapAgain'
         : null
 const busyAttribute = (busy: boolean) => busy || undefined
+const sourceNeedsRefresh = (code: string, edited: boolean, shareDisabled = false) =>
+  code === 'previewChanged' || (edited && !shareDisabled && code === 'sourceUnavailable')
 /** The share prepare's flag-off refusal: a 403 whose body names `share_disabled`. */
 async function shareDisabledRefusal(failure: unknown) {
   if (!(failure instanceof ResponseError) || failure.response.status !== 403) return false
@@ -209,6 +220,220 @@ export function ShareCardControl({ source }: { source: ShareCardSource }) {
     </>
   )
 }
+function ShareCardOptions({
+  communityPhoto,
+  watermark,
+  locked,
+  privacySelected,
+  saveUnavailable,
+  onWatermark,
+  onPrivacyToggle,
+}: {
+  communityPhoto: boolean
+  watermark: boolean
+  locked: boolean
+  privacySelected: boolean
+  saveUnavailable: boolean
+  onWatermark: (enabled: boolean) => void
+  onPrivacyToggle: () => void
+}) {
+  const { t } = useTranslation(undefined, { i18n: currentI18n() })
+  const toggleDisabled = locked || (!privacySelected && saveUnavailable)
+  return (
+    <>
+      {communityPhoto && (
+        <p className="mt-3 text-sm">{t('shareCard.photoPrivacyHelp')}</p>
+      )}
+      <div className="my-3 flex flex-wrap items-center justify-between gap-x-3">
+        <label className="flex min-h-11 items-center gap-3">
+          <input
+            type="checkbox"
+            className="!h-5 !min-h-0 !w-5 !min-w-0 shrink-0 accent-ink"
+            checked={watermark}
+            disabled={locked}
+            onChange={(event) => onWatermark(event.target.checked)}
+          />
+          {t('shareCard.watermark')}
+        </label>
+        {communityPhoto && (
+          <button
+            type="button"
+            className="min-h-11 rounded-md border border-theme-card-text px-3 text-sm aria-disabled:opacity-50"
+            aria-disabled={toggleDisabled || undefined}
+            onClick={(event) => {
+              if (toggleDisabled) return
+              if (privacySelected) event.currentTarget.focus()
+              onPrivacyToggle()
+            }}
+          >
+            {t(privacySelected ? 'shareCardPrivacy.original' : 'shareCardPrivacy.hide')}
+          </button>
+        )}
+      </div>
+    </>
+  )
+}
+
+function ShareCardPresentation({
+  card,
+  presentation,
+  privacySelected,
+  valid,
+  busy,
+  covered,
+  saveUnavailable,
+  cancelPlacement,
+  onReviewChange,
+  onLoad,
+  onError,
+}: {
+  card: PreparedShareCard | null
+  presentation: string
+  privacySelected: boolean
+  valid: boolean
+  busy: boolean
+  covered: CoveredShareCard | null
+  saveUnavailable: boolean
+  cancelPlacement: React.RefObject<(() => boolean) | null>
+  onReviewChange: (card: CoveredShareCard | null) => void
+  onLoad: () => void
+  onError: () => void
+}) {
+  return (
+    <>
+      {privacySelected && card && valid && (
+        <ShareCardFacePrivacy
+          key={presentation}
+          card={card}
+          busy={busy}
+          reviewed={covered}
+          onReviewChange={onReviewChange}
+          cancelPlacement={cancelPlacement}
+        />
+      )}
+      {!privacySelected && card && (
+        // The preview is the dialog's one flexible height. At rest everything else, with
+        // the photo privacy help, totals 337 px (overlay inset, padding, header, help,
+        // watermark, feedback line, one action row); the 22rem (352 px) cap keeps the
+        // dialog unscrolled at desktop sizes as short as 1280x720. The stale alert and a
+        // wrapped Refresh row add up to 113 px more in German. The surface is a flex
+        // column (its margins add up, so the help text has no bottom margin) and the
+        // preview its only item allowed below its own height: it shrinks, keeping its
+        // aspect ratio, until the dialog fits again or it reaches 12rem.
+        // The approved data URI needs a new native load event for every presentation.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          key={presentation}
+          src={`data:image/png;base64,${card.pngBase64}`}
+          width={1080}
+          height={1350}
+          alt={card.accessibilityLabel}
+          data-testid="share-card-preview"
+          data-loaded={saveUnavailable ? 'false' : 'true'}
+          data-sha256={card.sha256}
+          className="mx-auto h-auto max-h-[min(55dvh,calc(100dvh-22rem))] min-h-[min(12rem,55dvh,calc(100dvh-22rem))] w-auto max-w-full"
+          onLoad={onLoad}
+          onError={onError}
+        />
+      )}
+    </>
+  )
+}
+
+function ShareCardActions({
+  changed,
+  busy,
+  downloadBusy,
+  sharing,
+  saveUnavailable,
+  recoveryAction,
+  shareVisible,
+  saveRef,
+  shareRef,
+  recoveryRef,
+  onSave,
+  onShare,
+  onRecovery,
+  onClose,
+}: {
+  changed: boolean
+  busy: boolean
+  downloadBusy: boolean
+  sharing: boolean
+  saveUnavailable: boolean
+  recoveryAction: 'prepare' | 'save' | null
+  shareVisible: boolean
+  saveRef: React.RefObject<HTMLButtonElement | null>
+  shareRef: React.RefObject<HTMLButtonElement | null>
+  recoveryRef: React.RefObject<HTMLButtonElement | null>
+  onSave: () => void
+  onShare: () => void
+  onRecovery: () => void
+  onClose: () => void
+}) {
+  const { t } = useTranslation(undefined, { i18n: currentI18n() })
+  return (
+    <>
+      {/*
+       * Two action groups. The boxed primary actions fit one row in every locale at
+       * 390 px. Recovery and Cancel are padded text buttons; the group's -ml-3 cancels
+       * their px-3 so, whenever the group starts a line, the first label's glyphs start
+       * on Download's left edge. Below sm the groups stack as two rows. From sm the
+       * dialog is 464 px wide and they share one row (Download, Share, Cancel fit in
+       * every locale), so the dialog stays one action row shorter. There gap-x-6 less
+       * that margin leaves 24 px between Share's box and the first label, as between two
+       * labels. A group that does not fit, such as one with a long Refresh label, wraps
+       * whole onto the next line.
+       */}
+      <div className="mt-2 flex flex-col gap-x-6 gap-y-1 sm:flex-row sm:flex-wrap">
+        <div className="flex flex-wrap gap-3" data-testid="share-card-primary-actions">
+          <button
+            ref={saveRef}
+            type="button"
+            className="min-h-11 rounded-md bg-theme-card-text px-5 text-theme-card-bg disabled:opacity-50 aria-disabled:opacity-50"
+            data-testid="share-card-save"
+            {...saveButtonState(changed, busy, saveUnavailable)}
+            aria-busy={busyAttribute(downloadBusy)}
+            onClick={onSave}
+          >
+            {t(`shareCard.${buttonLabel(downloadBusy)}`)}
+          </button>
+          <ShareCardShareButton
+            visible={shareVisible}
+            buttonRef={shareRef}
+            state={saveButtonState(changed, busy, saveUnavailable)}
+            sharing={sharing}
+            onShare={onShare}
+          />
+        </div>
+        <div className="-ml-3 flex flex-wrap" data-testid="share-card-secondary-actions">
+          {recoveryIsVisible(recoveryAction, changed) && (
+            <button
+              ref={recoveryRef}
+              data-testid="share-card-recovery"
+              className="min-h-11 px-3 aria-disabled:opacity-50"
+              type="button"
+              aria-disabled={busy || undefined}
+              aria-busy={busy || undefined}
+              onClick={onRecovery}
+            >
+              {t(`shareCard.${recoveryLabel(changed)}`)}
+            </button>
+          )}
+          <button
+            type="button"
+            className="min-h-11 px-3"
+            data-testid="share-card-cancel"
+            onClick={onClose}
+          >
+            {t('shareCard.cancel')}
+          </button>
+        </div>
+      </div>
+    </>
+  )
+}
+
 export function ShareCardDialog({
   source,
   open,
@@ -224,6 +449,8 @@ export function ShareCardDialog({
   const member = useSyncExternalStore(subscribeIdentity, webSessionIdentity, () => null)
   const locale = resolveSupportedLocale(i18n.language) ?? 'en-US'
   const [watermark, setWatermark] = useState(true)
+  const [hideFaces, setHideFaces] = useState(false)
+  const [review, setReview] = useState<ShareCardReview | null>(null)
   const [preview, setPreview] = useState<{
     card: PreparedShareCard
     key: string
@@ -248,7 +475,9 @@ export function ShareCardDialog({
   const authorization = useRef<ShareAuthorization | null>(null)
   const shareRef = useRef<HTMLButtonElement>(null)
   const recoveryRef = useRef<HTMLButtonElement>(null)
+  const cancelPlacement = useRef<(() => boolean) | null>(null)
   const controller = useRef<AbortController | null>(null)
+  const exportController = useRef<AbortController | null>(null)
   const sequence = useRef(0)
   const saving = useRef(false)
   // Bumped on every identity change, so a share attempt can tell a sign-out or member
@@ -264,11 +493,34 @@ export function ShareCardDialog({
       : null
   const valid = current?.key === key && !changed
   const presentation = `${key}:${current?.renderId}:${presentationEpoch}`
-  const saveUnavailable = saveIsDisabled(valid, loaded, presentation)
-  const latest = useRef({ member, key, open })
-  latest.current = { member, key, open }
+  const privacySelected = source.kind === 'community_post' && hideFaces
+  const covered = reviewedCard(privacySelected, valid, presentation, review)
+  const saveUnavailable =
+    !valid || (privacySelected ? covered === null : loaded !== presentation)
+  const latest = useRef({ member, open, presentation, covered, saveUnavailable })
+  latest.current = { member, open, presentation, covered, saveUnavailable }
   const downloadBusy = busy && !sharing
   const clearAuthorization = () => revokeAuthorization(authorization)
+  const changeReview = (card: CoveredShareCard | null) => {
+    clearAuthorization()
+    setReview(card ? { card, presentation } : null)
+    setShareNote(null)
+  }
+  const setPrivacy = (enabled: boolean) => {
+    changeReview(null)
+    setLoaded(null)
+    setHideFaces(enabled)
+  }
+  const canExport = () =>
+    latest.current.open && !saveUnavailable && webSessionIdentity() === member
+  const exportIsCurrent = (signal: AbortSignal, generation: number) =>
+    !signal.aborted &&
+    canExport() &&
+    !latest.current.saveUnavailable &&
+    latest.current.presentation === presentation &&
+    latest.current.covered === covered &&
+    latest.current.member === member &&
+    sequence.current === generation
   useLayoutEffect(() => {
     if (!focusTarget) return
     const target = { share: shareRef, download: saveRef, recovery: recoveryRef }[
@@ -298,8 +550,11 @@ export function ShareCardDialog({
     setCapability((value) =>
       value?.member === refused ? { member: value.member, on: false } : value
     )
-  // A composition change ends the handoff authorization.
-  useEffect(() => () => revokeAuthorization(authorization), [key])
+  useLayoutEffect(() => {
+    setReview(null)
+    revokeAuthorization(authorization)
+    exportController.current?.abort()
+  }, [member, presentation, valid])
   useLayoutEffect(() => {
     if (recoveryAction !== 'prepare' || busy || error || saveUnavailable) return
     // Keep recovery focus until the replacement image enables Save, then move
@@ -360,6 +615,7 @@ export function ShareCardDialog({
   useEffect(() => {
     if (!open) {
       controller.current?.abort()
+      exportController.current?.abort()
       sequence.current++
       revokeAuthorization(authorization)
       setBusy(false)
@@ -368,6 +624,8 @@ export function ShareCardDialog({
       setShareNote(null)
       setError(null)
       setRecoveryAction(null)
+      setHideFaces(false)
+      setReview(null)
     }
   }, [open])
   useEffect(
@@ -375,12 +633,15 @@ export function ShareCardDialog({
       latest.current.open = false
       sequence.current++
       controller.current?.abort()
+      exportController.current?.abort()
       revokeAuthorization(authorization)
     },
     []
   )
   const close = () => {
+    latest.current.open = false
     controller.current?.abort()
+    exportController.current?.abort()
     sequence.current++
     clearAuthorization()
     setBusy(false)
@@ -390,25 +651,23 @@ export function ShareCardDialog({
     setError(null)
     setRecoveryAction(null)
     setLoaded(null)
+    setHideFaces(false)
+    setReview(null)
     setPresentationEpoch((value) => value + 1)
     onClose()
   }
   const save = async () => {
-    if (!current || !valid || loaded !== presentation || saving.current || busy) return
+    const payload = privacySelected ? covered : current?.card
+    if (!current || !payload || !canExport() || saving.current || busy) return
     saving.current = true
     setBusy(true)
     setError(null)
     setShareNote(null)
     setMessage('saving')
     const abort = new AbortController()
-    controller.current = abort
-    const original = { member, key, generation: sequence.current }
-    const stillCurrent = () =>
-      !abort.signal.aborted &&
-      latest.current.open &&
-      latest.current.key === original.key &&
-      latest.current.member === original.member &&
-      sequence.current === original.generation
+    exportController.current = abort
+    const generation = sequence.current
+    const stillCurrent = () => exportIsCurrent(abort.signal, generation)
     try {
       const authorized = await prepareShareCardFromWeb(
         {
@@ -428,7 +687,7 @@ export function ShareCardDialog({
         setMessage(null)
         return
       }
-      await downloadShareCard(current.card, abort.signal)
+      await downloadShareCard(payload, abort.signal)
       if (stillCurrent()) {
         setMessage('downloadStarted')
         saveRef.current?.focus({ preventScroll: true })
@@ -438,11 +697,13 @@ export function ShareCardDialog({
       if (stillCurrent()) {
         const code = shareCardErrorKey(failure)
         setError(code)
-        setRecoveryAction(code === 'previewChanged' ? 'prepare' : 'save')
+        const sourceChanged = sourceNeedsRefresh(code, covered !== null)
+        setRecoveryAction(sourceChanged ? 'prepare' : 'save')
         setMessage(null)
-        if (code === 'previewChanged') setChanged(true)
+        if (sourceChanged) setChanged(true)
       }
     } finally {
+      exportController.current = null
       saving.current = false
       if (stillCurrent()) setBusy(false)
     }
@@ -455,7 +716,7 @@ export function ShareCardDialog({
    * outcome the browser reports, again without feedback.
    */
   const share = () => {
-    if (!current || !valid || loaded !== presentation || saving.current || busy) return
+    if (!current || !canExport() || saving.current || busy) return
     const activatedAt = performance.now()
     const digest = current.card.sha256
     const held = authorization.current
@@ -466,6 +727,7 @@ export function ShareCardDialog({
       (held.member !== member ||
         held.presentation !== presentation ||
         held.digest !== digest ||
+        held.covered !== covered ||
         Date.now() >= held.expiresAt)
     )
       clearAuthorization()
@@ -481,26 +743,21 @@ export function ShareCardDialog({
     setRecoveryAction(null)
     setMessage('sharing')
     const abort = new AbortController()
-    controller.current = abort
+    exportController.current = abort
     const original = {
       member,
-      key,
       presentation,
       generation: sequence.current,
       identity: identityEpoch.current,
     }
-    const stillCurrent = () =>
-      !abort.signal.aborted &&
-      latest.current.open &&
-      latest.current.key === original.key &&
-      latest.current.member === original.member &&
-      sequence.current === original.generation
+    const stillCurrent = () => exportIsCurrent(abort.signal, original.generation)
     // The live session read also covers a sign-out that unmounts the dialog before it
     // re-renders with the new identity.
     const identityChanged = () =>
       webSessionIdentity() !== original.member ||
       identityEpoch.current !== original.identity
     const release = () => {
+      exportController.current = null
       saving.current = false
       setSharing(false)
     }
@@ -538,16 +795,17 @@ export function ShareCardDialog({
       try {
         file = await authorizeShareCardFile(
           { source, locale, watermark, expectedSha256: digest },
-          abort.signal
+          abort.signal,
+          covered ?? undefined
         )
       } catch (failure) {
-        void shareDisabledRefusal(failure).then((refused) => {
-          if (refused) revokeCapability(original.member)
-        })
+        const refused = await shareDisabledRefusal(failure)
+        if (refused) revokeCapability(original.member)
+        const code = shareCardErrorKey(failure)
         if (
           stillCurrent() &&
           !identityChanged() &&
-          shareCardErrorKey(failure) === 'previewChanged'
+          sourceNeedsRefresh(code, covered !== null, refused)
         ) {
           // The 6.8 stale path: keep the old composition, disable Download and Share
           // until a fresh preview loads, and move focus to Refresh.
@@ -555,7 +813,7 @@ export function ShareCardDialog({
           setBusy(false)
           setChanged(true)
           setRecoveryAction('prepare')
-          setError('previewChanged')
+          setError(code)
           setMessage(null)
           setFocusTarget('recovery')
           captureShareCardShared({ outcome: 'failed', target: 'none' }, activatedAt)
@@ -573,6 +831,7 @@ export function ShareCardDialog({
         member,
         presentation: original.presentation,
         digest,
+        covered,
         file,
         expiresAt: Date.now() + SHARE_AUTHORIZATION_TTL_MS,
         timer: setTimeout(clearAuthorization, SHARE_AUTHORIZATION_TTL_MS),
@@ -586,6 +845,7 @@ export function ShareCardDialog({
     <AccessibleModal
       isOpen={open}
       onClose={close}
+      onEscape={() => cancelPlacement.current?.() ?? false}
       // The share card opens from the lookbook, so its panel follows the lookbook theme: a
       // premium palette stays light under a dark system setting, like the opener.
       surface="theme"
@@ -609,119 +869,63 @@ export function ShareCardDialog({
       <h3 ref={titleRef} tabIndex={-1} className="sr-only">
         {t('shareCard.title')}
       </h3>
-      {source.kind === 'community_post' && (
-        <p className="mt-3 text-sm">{t('shareCard.photoPrivacyHelp')}</p>
-      )}
-      <label className="my-3 flex min-h-11 items-center gap-3">
-        <input
-          type="checkbox"
-          className="!h-5 !min-h-0 !w-5 !min-w-0 shrink-0 accent-ink"
-          checked={watermark}
-          disabled={saving.current}
-          onChange={(event) => {
-            setWatermark(event.target.checked)
-            setShareNote(null)
-            setChanged(false)
-            setRecoveryAction(null)
-            setLoaded(null)
-          }}
-        />
-        {t('shareCard.watermark')}
-      </label>
-      {current && (
-        // The preview is the dialog's one flexible height. At rest everything else, with
-        // the photo privacy help, totals 337 px (overlay inset, padding, header, help,
-        // watermark, feedback line, one action row); the 22rem (352 px) cap keeps the
-        // dialog unscrolled at desktop sizes as short as 1280x720. The stale alert and a
-        // wrapped Refresh row add up to 113 px more in German. The surface is a flex
-        // column (its margins add up, so the help text has no bottom margin) and the
-        // preview its only item allowed below its own height: it shrinks, keeping its
-        // aspect ratio, until the dialog fits again or it reaches 12rem.
-        // The approved data URI needs a new native load event for every presentation.
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          key={presentation}
-          src={`data:image/png;base64,${current.card.pngBase64}`}
-          width={1080}
-          height={1350}
-          alt={current.card.accessibilityLabel}
-          data-testid="share-card-preview"
-          data-loaded={saveUnavailable ? 'false' : 'true'}
-          data-sha256={current.card.sha256}
-          className="mx-auto h-auto max-h-[min(55dvh,calc(100dvh-22rem))] min-h-[min(12rem,55dvh,calc(100dvh-22rem))] w-auto max-w-full"
-          onLoad={() => setLoaded(presentation)}
-          onError={() => {
-            setLoaded(null)
-            setError('render')
-            setRecoveryAction('prepare')
-          }}
-        />
-      )}
+      <ShareCardOptions
+        communityPhoto={source.kind === 'community_post'}
+        watermark={watermark}
+        locked={saving.current}
+        privacySelected={privacySelected}
+        saveUnavailable={saveUnavailable}
+        onWatermark={(enabled) => {
+          setWatermark(enabled)
+          setShareNote(null)
+          setChanged(false)
+          setRecoveryAction(null)
+          setLoaded(null)
+        }}
+        onPrivacyToggle={() => setPrivacy(!privacySelected)}
+      />
+      <ShareCardPresentation
+        card={current?.card ?? null}
+        presentation={presentation}
+        privacySelected={privacySelected}
+        valid={valid}
+        busy={busy}
+        covered={covered}
+        saveUnavailable={saveUnavailable}
+        cancelPlacement={cancelPlacement}
+        onReviewChange={changeReview}
+        onLoad={() => setLoaded(presentation)}
+        onError={() => {
+          setLoaded(null)
+          setError('render')
+          setRecoveryAction('prepare')
+        }}
+      />
       <ShareCardShareNote note={shareNote} />
-      {/*
-       * Two action groups. The boxed primary actions fit one row in every locale at
-       * 390 px. Recovery and Cancel are padded text buttons; the group's -ml-3 cancels
-       * their px-3 so, whenever the group starts a line, the first label's glyphs start
-       * on Download's left edge. Below sm the groups stack as two rows. From sm the
-       * dialog is 464 px wide and they share one row (Download, Share, Cancel fit in
-       * every locale), so the dialog stays one action row shorter. There gap-x-6 less
-       * that margin leaves 24 px between Share's box and the first label, as between two
-       * labels. A group that does not fit, such as one with a long Refresh label, wraps
-       * whole onto the next line.
-       */}
-      <div className="mt-2 flex flex-col gap-x-6 gap-y-1 sm:flex-row sm:flex-wrap">
-        <div className="flex flex-wrap gap-3" data-testid="share-card-primary-actions">
-          <button
-            ref={saveRef}
-            type="button"
-            className="min-h-11 rounded-md bg-theme-card-text px-5 text-theme-card-bg disabled:opacity-50 aria-disabled:opacity-50"
-            data-testid="share-card-save"
-            {...saveButtonState(changed, busy, saveUnavailable)}
-            aria-busy={busyAttribute(downloadBusy)}
-            onClick={() => void save()}
-          >
-            {t(`shareCard.${buttonLabel(downloadBusy)}`)}
-          </button>
-          <ShareCardShareButton
-            visible={shareIsVisible(capability, member)}
-            buttonRef={shareRef}
-            state={saveButtonState(changed, busy, saveUnavailable)}
-            sharing={sharing}
-            onShare={share}
-          />
-        </div>
-        <div className="-ml-3 flex flex-wrap" data-testid="share-card-secondary-actions">
-          {recoveryIsVisible(recoveryAction, changed) && (
-            <button
-              ref={recoveryRef}
-              data-testid="share-card-recovery"
-              className="min-h-11 px-3 aria-disabled:opacity-50"
-              type="button"
-              aria-disabled={busy || undefined}
-              aria-busy={busy || undefined}
-              onClick={() => {
-                if (busy) return
-                if (recoveryAction === 'save' && valid && loaded === presentation) {
-                  void save()
-                } else {
-                  setChanged(true)
-                  setRefresh((n) => n + 1)
-                }
-              }}
-            >
-              {t(`shareCard.${recoveryLabel(changed)}`)}
-            </button>
-          )}
-          <button
-            type="button"
-            className="min-h-11 px-3"
-            data-testid="share-card-cancel"
-            onClick={close}
-          >
-            {t('shareCard.cancel')}
-          </button>
-        </div>
-      </div>
+      <ShareCardActions
+        changed={changed}
+        busy={busy}
+        downloadBusy={downloadBusy}
+        sharing={sharing}
+        saveUnavailable={saveUnavailable}
+        recoveryAction={recoveryAction}
+        shareVisible={shareIsVisible(capability, member)}
+        saveRef={saveRef}
+        shareRef={shareRef}
+        recoveryRef={recoveryRef}
+        onSave={() => void save()}
+        onShare={share}
+        onRecovery={() => {
+          if (busy) return
+          if (recoveryAction === 'save' && !saveUnavailable) {
+            void save()
+          } else {
+            setChanged(true)
+            setRefresh((n) => n + 1)
+          }
+        }}
+        onClose={close}
+      />
     </AccessibleModal>
   )
 }

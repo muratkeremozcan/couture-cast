@@ -12,7 +12,15 @@ import {
 } from '../../scripts/lib/story68-browser-watermark.mjs'
 import { COMMUNITY_AUTHORIZATION_BUDGET_MS } from '../../apps/api/src/modules/community/community-authorization-budget'
 import AxeBuilder from '@axe-core/playwright'
-import type { APIResponse, Page, Request, Response, Route } from '@playwright/test'
+import type {
+  APIResponse,
+  Locator,
+  Page,
+  Request,
+  Response,
+  Route,
+  TestInfo,
+} from '@playwright/test'
 import {
   interceptNetworkCall as interceptPageNetworkCall,
   type InterceptNetworkCallFn,
@@ -24,8 +32,24 @@ import {
   resolveCommunityTargetsInputSchema,
   resolveCommunityTargetsResponseSchema,
   userProfileResponseSchema,
+  type PrepareShareCardInput,
 } from '@couture/api-client/contracts/http'
+import { recurse } from '@seontechnologies/playwright-utils/recurse'
 import { test, expect } from '../support/fixtures/share-card-fixtures'
+import {
+  addFacePrivacyProbe,
+  detectionStarted,
+  displayedCardBytes,
+  dragDownAtTop,
+  drawFaceCover,
+  expectCoveredCard,
+  failEncoding,
+  releaseDetection,
+  scrollByPhotoGutter,
+  setDetectionMode,
+  sharedCardBytes,
+  tapFaceCover,
+} from '../support/share-card-face-privacy'
 import {
   activateFocused,
   build,
@@ -43,7 +67,13 @@ import {
   proxy,
   sha256,
 } from '../support/share-card-owned-runtime'
-import { expectDialogFits, openForShare } from '../support/share-card-web-share'
+import {
+  expectDialogFits,
+  openForShare,
+  shareEvents,
+  shareStub,
+  type ShareStubConfig,
+} from '../support/share-card-web-share'
 const cancellationWitness = (page: Page, request: Request) =>
   page
     .waitForEvent('requestfailed', {
@@ -154,6 +184,12 @@ const webCatalog = (locale: string) =>
     fs.readFileSync(path.resolve(`apps/web/src/i18n/locales/${locale}.json`), 'utf8')
   ) as {
     shareCard: { photoPrivacyHelp: string; offline: string; retry: string }
+    shareCardPrivacy: {
+      manual: string
+      checking: string
+      secondCorner: string
+      renderFailed: string
+    }
     community: { notifications: { back: string; save: string } }
   }
 type ProfileRead = (apiOrigin: string) => Promise<{ status: number; body: unknown }>
@@ -652,6 +688,436 @@ for (const locale of supportedLocales)
       await expect(detailModal(page).getByTestId('app-top-bar-back')).toBeFocused()
     })
   })
+async function openFacePrivacyCard(
+  page: Page,
+  intercept: InterceptNetworkCallFn,
+  answer?: (route: Route, request: Request, input: PrepareShareCardInput) => Promise<void>
+) {
+  const context = page.context()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await identify(context)
+  await context.addInitScript<ShareStubConfig>(shareStub, {
+    canShare: true,
+    outcomes: ['resolve'],
+  })
+  const preparations: PrepareShareCardInput[] = []
+  const prepare = intercept({
+    method: 'POST',
+    url: '**/api/v1/share-cards/prepare',
+    handler: async (route, request) => {
+      // The strict contract verifies that covers, edited bytes and detector output stay local.
+      const input = prepareShareCardInputSchema.parse(request.postDataJSON())
+      preparations.push(input)
+      if (answer) await answer(route, request, input)
+      else await route.continue()
+    },
+  })
+  const { preview, dialog, opener } = await ownPhoto(page, intercept)
+  await prepare
+  const button = (name: string) => dialog.getByRole('button', { name, exact: true })
+  return {
+    preview,
+    dialog,
+    opener,
+    preparations,
+    share: dialog.getByTestId('share-card-share'),
+    download: dialog.getByTestId('share-card-save'),
+    area: dialog.getByTestId('share-card-cover-area'),
+    hide: button('Hide faces'),
+    editorHeading: dialog.getByRole('heading', { name: 'Hide faces', exact: true }),
+    editedHeading: dialog.getByRole('heading', { name: 'Edited preview', exact: true }),
+    placement: button('Cover placement'),
+    edit: button('Edit covers'),
+    original: button('Use original'),
+    review: button('Review covers'),
+    undo: button('Undo last cover'),
+    retry: button('Retry preview'),
+    status: (text: string) => dialog.getByRole('status').filter({ hasText: text }),
+  }
+}
+
+async function captureFacePrivacyState(
+  page: Page,
+  dialog: Locator,
+  info: TestInfo,
+  state: 'manual' | 'reviewed' | 'failure'
+) {
+  // Only the synthetic share dialog enters evidence. The rest of the signed-in page stays private.
+  const surface = dialog.locator(':scope > div')
+  try {
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme })
+      await surface.screenshot({
+        animations: 'disabled',
+        scale: 'css',
+        path: path.join(
+          directory,
+          `web-face-privacy-${info.project.name}-${state}-${colorScheme}.png`
+        ),
+      })
+    }
+  } finally {
+    await page.emulateMedia({ colorScheme: null })
+  }
+}
+
+test('P-FACE-PRIVACY-BYTES: reviewed automatic covers reach Share and Download at phone width', async ({
+  context,
+  page,
+  interceptNetworkCall,
+}, info) => {
+  await addFacePrivacyProbe(context, 'both')
+  const card = await openFacePrivacyCard(page, interceptNetworkCall)
+  const original = await displayedCardBytes(card.preview)
+  const baseSha = sha256(original)
+  await expect(card.download).toBeEnabled()
+  await card.hide.click()
+  await expect(card.download).toBeDisabled()
+  await expect(card.share).toBeDisabled()
+  await card.review.click()
+  await expect(card.download).toBeEnabled()
+  await expect(card.editedHeading).toBeFocused()
+  for (const action of [
+    card.edit,
+    card.download,
+    card.share,
+    card.dialog.getByTestId('share-card-cancel'),
+  ]) {
+    await page.keyboard.press('Tab')
+    await expect(action).toBeFocused()
+  }
+  const approved = await displayedCardBytes(card.preview)
+  await expect(card.dialog).toHaveJSProperty(
+    'scrollWidth',
+    await card.dialog.evaluate((dialog) => dialog.clientWidth)
+  )
+  await card.preview.scrollIntoViewIfNeeded()
+  await expect(card.preview).toBeInViewport()
+  await captureFacePrivacyState(page, card.dialog, info, 'reviewed')
+
+  const downloaded = nextDownload(page)
+  await card.download.click()
+  const file = info.outputPath('face-privacy-download.png')
+  await (await downloaded).saveAs(file)
+  const download = fs.readFileSync(file)
+  expect(download.equals(approved)).toBe(true)
+  await expectCoveredCard(download, original, [0, 1])
+
+  await card.share.click()
+  const [shared] = await recurse(
+    () => sharedCardBytes(page),
+    (files) => files.length === 1
+  )
+  expect(shared).toMatchObject({ name: 'couturecast-card.png', type: 'image/png' })
+  expect(shared!.bytes.equals(approved)).toBe(true)
+  expect(card.preparations).toEqual([
+    {
+      purpose: 'preview',
+      source: { kind: 'community_post', postId: fixture.postId },
+      locale: 'en-US',
+      watermark: true,
+    },
+    {
+      purpose: 'save',
+      source: { kind: 'community_post', postId: fixture.postId },
+      locale: 'en-US',
+      watermark: true,
+      expectedSha256: baseSha,
+    },
+    {
+      purpose: 'share',
+      source: { kind: 'community_post', postId: fixture.postId },
+      locale: 'en-US',
+      watermark: true,
+      expectedSha256: baseSha,
+    },
+  ])
+  const events = await recurse(
+    () => shareEvents(page),
+    (events) => events.length === 1
+  )
+  expect(events).toEqual([
+    {
+      client: 'web',
+      target: 'unknown',
+      outcome: 'handed_off',
+      duration_ms: expect.any(Number),
+      locale: 'en-US',
+    },
+  ])
+})
+
+test('P-FACE-PRIVACY-FALLBACK: a missed face, missing detector and encoding failure recover locally', async ({
+  browser,
+}, info) => {
+  const context = await browser.newContext({
+    hasTouch: true,
+    baseURL: info.project.use.baseURL,
+    locale: 'en-US',
+  })
+  try {
+    await addFacePrivacyProbe(context, 'partial')
+    const page = await context.newPage()
+    const errors: string[] = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    const card = await openFacePrivacyCard(page, (options) =>
+      interceptPageNetworkCall({ ...options, page })
+    )
+    const copy = webCatalog('en-US').shareCardPrivacy
+    const original = await displayedCardBytes(card.preview)
+    await card.hide.click()
+    await card.review.click()
+    await expect(card.download).toBeEnabled()
+    await expectCoveredCard(await displayedCardBytes(card.preview), original, [0])
+
+    await card.edit.click()
+    await tapFaceCover(page, card.area, 1)
+    await expect(card.download).toBeDisabled()
+    await expect(card.share).toBeDisabled()
+    await card.review.click()
+    await expect(card.download).toBeEnabled()
+    const downloaded = nextDownload(page)
+    await card.download.click()
+    const file = info.outputPath('face-privacy-manual-download.png')
+    await (await downloaded).saveAs(file)
+    await expectCoveredCard(fs.readFileSync(file), original, [0, 1])
+    await card.original.click()
+    await expect(card.hide).toBeFocused()
+    await expect(card.download).toBeEnabled()
+    expect((await displayedCardBytes(card.preview)).equals(original)).toBe(true)
+
+    await setDetectionMode(page, 'missing')
+    await card.hide.click()
+    await expect(card.editorHeading).toBeFocused()
+    await expect(card.placement).toBeEnabled()
+    await expect(card.status(copy.manual)).toHaveCount(1)
+    await expect(card.placement).toHaveAccessibleDescription(/cover/i)
+    await expect(card.download).toBeDisabled()
+    await expect(card.share).toBeDisabled()
+    await captureFacePrivacyState(page, card.dialog, info, 'manual')
+    await page.keyboard.press('Tab')
+    await expect(card.placement).toBeFocused()
+    await expect(card.placement.getByTestId('share-card-cover-cursor')).toBeVisible()
+    await page.keyboard.press('Enter')
+    await expect(card.status(copy.secondCorner)).toHaveCount(1)
+    await expect(card.undo).toBeEnabled()
+    await page.keyboard.press('Escape')
+    await expect(card.dialog).toBeVisible()
+    await expect(card.undo).toBeDisabled()
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Shift+ArrowRight')
+    await page.keyboard.press('Shift+ArrowDown')
+    await page.keyboard.press('Space')
+    await expect(card.review).toBeEnabled()
+    await card.undo.click()
+    await expect(card.review).toBeDisabled()
+
+    // An assistive activation produces a click without a key or pointer sequence.
+    await card.placement.focus()
+    await card.placement.dispatchEvent('click', { detail: 0 })
+    await expect(card.status(copy.secondCorner)).toHaveCount(1)
+    await expect(card.status('Position 54% across, 54% down.')).toHaveCount(1)
+    const movement = card.dialog.getByRole('group', { name: 'Move placement marker' })
+    for (const direction of ['left', 'right', 'up', 'down']) {
+      const button = movement.getByRole('button', { name: `Move marker ${direction}` })
+      await page.keyboard.press('Tab')
+      await expect(button).toBeFocused()
+      const box = await button.boundingBox()
+      expect(box?.width).toBeGreaterThanOrEqual(44)
+      expect(box?.height).toBeGreaterThanOrEqual(44)
+    }
+    await page.keyboard.press('Tab')
+    await expect(card.undo).toBeFocused()
+    await movement.getByRole('button', { name: 'Move marker left' }).click()
+    await movement.getByRole('button', { name: 'Move marker up' }).click()
+    await expect(card.status('Position 50% across, 50% down.')).toHaveCount(1)
+    await card.placement.dispatchEvent('click', { detail: 0 })
+    await expect(card.review).toBeEnabled()
+    await expect(card.status('1 cover placed.')).toHaveCount(1)
+    await card.undo.click()
+    await expect(card.undo).toBeDisabled()
+    await expect(card.status('0 covers placed.')).toHaveCount(1)
+
+    const surface = card.dialog.getByTestId('layer-body')
+    const cancel = card.dialog.getByTestId('share-card-cancel')
+    if (info.project.name === 'chromium') {
+      await dragDownAtTop(page, card.area, surface)
+      await expect(card.dialog).toBeVisible()
+      await expect(card.status('1 cover placed.')).toHaveCount(1)
+      await card.undo.click()
+      await expect(card.status('0 covers placed.')).toHaveCount(1)
+      await page.setViewportSize({ width: 390, height: 600 })
+      const largeText = await page.addStyleTag({
+        content: 'html { font-size: 150% !important; }',
+      })
+      await scrollByPhotoGutter(page, card.area, card.preview, surface, cancel)
+      await expect(card.dialog).toBeVisible()
+      await expect(card.undo).toBeDisabled()
+      await largeText.evaluate((style) => (style as HTMLStyleElement).remove())
+    }
+    await page.setViewportSize({ width: 320, height: 600 })
+    const zoomedText = await page.addStyleTag({
+      content: 'html { font-size: 200% !important; }',
+    })
+    await expect(surface).toHaveJSProperty(
+      'scrollWidth',
+      await surface.evaluate((node) => node.clientWidth)
+    )
+    await cancel.scrollIntoViewIfNeeded()
+    await expect(cancel).toBeInViewport({ ratio: 1 })
+    await zoomedText.evaluate((style) => (style as HTMLStyleElement).remove())
+    await page.setViewportSize({ width: 390, height: 844 })
+
+    await failEncoding(page, true)
+    await drawFaceCover(page, card.area, 0)
+    await expect(card.retry).toBeFocused()
+    const error = card.dialog.getByRole('alert')
+    await expect(error).toHaveCount(1)
+    await expect(error).toHaveText(copy.renderFailed)
+    await expect(card.download).toBeDisabled()
+    await expect(card.share).toBeDisabled()
+    await expect(card.undo).toBeEnabled()
+    await expect(card.original).toBeVisible()
+    await expect(card.dialog.getByTestId('share-card-cancel')).toBeVisible()
+    await captureFacePrivacyState(page, card.dialog, info, 'failure')
+    await failEncoding(page, false)
+    await activateFocused(card.retry)
+    await card.review.click()
+    await expect(card.download).toBeEnabled()
+    await expectCoveredCard(await displayedCardBytes(card.preview), original, [0])
+    await card.edit.click()
+    await card.undo.click()
+    await expect(card.download).toBeDisabled()
+    await expect(card.share).toBeDisabled()
+    await card.original.click()
+
+    await setDetectionMode(page, 'empty')
+    await card.hide.click()
+    await expect(card.area).toBeVisible()
+    await expect(card.status(copy.manual)).toHaveCount(1)
+    await expect(card.download).toBeDisabled()
+    await expect(card.share).toBeDisabled()
+    await tapFaceCover(page, card.area, 1)
+    await card.review.click()
+    await expect(card.download).toBeEnabled()
+    await expectCoveredCard(await displayedCardBytes(card.preview), original, [1])
+    await card.original.click()
+    await expect(card.share).toBeEnabled()
+    await card.share.click()
+    const [shared] = await recurse(
+      () => sharedCardBytes(page),
+      (files) => files.length === 1
+    )
+    expect(shared!.bytes.equals(original)).toBe(true)
+    expect(card.preparations.map(({ purpose }) => purpose)).toEqual([
+      'preview',
+      'save',
+      'share',
+    ])
+    expect(errors).toEqual([])
+  } finally {
+    await context.close()
+  }
+})
+
+test('P-FACE-PRIVACY-STALE: composition changes and denied authorization stop old edited handoffs', async ({
+  context,
+  page,
+  interceptNetworkCall,
+}) => {
+  await addFacePrivacyProbe(context, 'held')
+  await context.addInitScript(handoffProbe)
+  const gate = routeGate()
+  let denyShare = true
+  const card = await openFacePrivacyCard(
+    page,
+    interceptNetworkCall,
+    async (route, request, input) => {
+      if (input.purpose !== 'share') return route.continue()
+      if (!denyShare) return holdThenFulfill(route, request, gate)
+      denyShare = false
+      await route.fulfill({
+        status: 403,
+        json: { statusCode: 403, message: 'Guardian consent was revoked' },
+      })
+    }
+  )
+  const watermark = card.dialog.getByRole('checkbox')
+  const copy = webCatalog('en-US').shareCardPrivacy
+  const original = await displayedCardBytes(card.preview)
+  const previous = sha256(original)
+  try {
+    await card.hide.click()
+    await recurse(() => detectionStarted(page), Boolean)
+    await expect(card.status(copy.checking)).toHaveCount(1)
+    await drawFaceCover(page, card.area, 1)
+    await card.review.click()
+    const manuallyApproved = await displayedCardBytes(card.preview)
+    await expectCoveredCard(manuallyApproved, original, [1])
+    await releaseDetection(page)
+    await expect(card.editedHeading).toBeFocused()
+    await expect(card.share).toBeEnabled()
+    expect((await displayedCardBytes(card.preview)).equals(manuallyApproved)).toBe(true)
+
+    await card.original.click()
+    await setDetectionMode(page, 'held')
+    await card.hide.click()
+    await recurse(() => detectionStarted(page), Boolean)
+    await setDetectionMode(page, 'missing')
+    await watermark.uncheck()
+    await expect(card.preview).not.toHaveAttribute('data-sha256', previous)
+    await expect(card.placement).toBeEnabled()
+    const current = await displayedCardBytes(card.preview)
+    await releaseDetection(page)
+    // One manual cover on the new composition leaves the first face visible. If an
+    // earlier detector result committed, the pixel oracle would find that face covered.
+    await expect(card.download).toBeDisabled()
+    await expect(card.share).toBeDisabled()
+    await drawFaceCover(page, card.area, 1)
+    await card.review.click()
+    await expect(card.share).toBeEnabled()
+    await expectCoveredCard(await displayedCardBytes(card.preview), current, [1])
+
+    await card.share.click()
+    await expect(card.dialog.getByRole('alert')).toBeVisible()
+    await expectNoLateDownload(page)
+    expect(await sharedCardBytes(page)).toEqual([])
+    await card.dialog.getByTestId('share-card-cancel').click()
+    await expect(card.dialog).toHaveCount(0)
+
+    await card.opener.click()
+    await expect(card.preview).toHaveAttribute('data-loaded', 'true')
+    await card.hide.click()
+    await drawFaceCover(page, card.area, 1)
+    await card.review.click()
+    await expect(card.share).toBeEnabled()
+    await card.share.click()
+    await gate.started
+    const cancelled = cancellationWitness(page, gate.request!)
+    const control = await context.newPage()
+    try {
+      await control.goto('/notification-settings')
+      await settingsLoaded(control)
+      await expect(card.dialog).toBeVisible()
+      const sameDocument = await markDocument(page)
+      await control.getByRole('button', { name: 'Sign out', exact: true }).click()
+      await control.waitForURL('/')
+      await expect(card.dialog).toHaveCount(0)
+      await sameDocument()
+      gate.release()
+      await gate.finished
+      expect(await cancelled).toBe(true)
+      await expectNoLateDownload(page)
+      expect(await sharedCardBytes(page)).toEqual([])
+    } finally {
+      await control.close()
+    }
+  } finally {
+    await releaseDetection(page)
+    gate.release()
+  }
+})
+
 test('P-BOOTSTRAP: the rebuilt own feed post is verified before the initial feed response arrives', async ({
   context,
   page,
@@ -1010,6 +1476,7 @@ test('P-OUTFIT P-CANCEL: all persisted scenarios render, and reopening retains e
     const preview = modal(page).getByTestId('share-card-preview')
     await expect(preview).toHaveAttribute('data-loaded', 'true')
     await expect(preview).toHaveAttribute('alt', new RegExp(`^Outfit\\. ${label}\\.`))
+    await expect(modal(page).getByRole('button', { name: 'Hide faces' })).toHaveCount(0)
     const digest = await preview.getAttribute('data-sha256')
     await page.keyboard.press('Escape')
     await expect(modal(page)).not.toBeVisible()
