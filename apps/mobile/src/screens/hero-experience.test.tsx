@@ -149,9 +149,12 @@ describe('Mobile Hero Experience (TabOneScreen)', () => {
     'Today Details witnesses on %s with owned fixture=%s',
     async (os, owned) => {
       const previousPlatform = Platform.OS
+      const previousWidgetModule = NativeModules.WidgetSharedModule
+      const setWidgetData = vi.fn((_payload: string) => Promise.resolve())
       const fixture = vi.mocked(shareCardFixtureEvidenceEnabled).mockReturnValue(owned)
       const events: string[] = []
       Object.defineProperty(Platform, 'OS', { value: os, configurable: true })
+      NativeModules.WidgetSharedModule = { setWidgetData }
       installShareCardOpenerTrace((event) => {
         if (event.startsWith('today-details-')) events.push(event)
       })
@@ -173,9 +176,12 @@ describe('Mobile Hero Experience (TabOneScreen)', () => {
             'today-details-expanded-eligible',
           ])
         } else expect(events).toEqual([])
+        await waitFor(() => expect(setWidgetData).toHaveBeenCalledOnce())
       } finally {
         installShareCardOpenerTrace(null)
         fixture.mockRestore()
+        if (previousWidgetModule === undefined) delete NativeModules.WidgetSharedModule
+        else NativeModules.WidgetSharedModule = previousWidgetModule
         Object.defineProperty(Platform, 'OS', {
           value: previousPlatform,
           configurable: true,

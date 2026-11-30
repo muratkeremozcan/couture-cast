@@ -54,7 +54,7 @@ function fixture(t) {
   return directory
 }
 
-function invokeMaestro(t, capture) {
+function invokeMaestro(t, capture, readAndroidReceiverReturnShape) {
   const directory = fixture(t)
   const source = fs.readFileSync(
     path.join(root, 'scripts/run-story68-native.mjs'),
@@ -107,6 +107,7 @@ function invokeMaestro(t, capture) {
     privateJson: () => undefined,
     summarizeNativeFlowFailure: () => ({}),
     recordNativeFlowDiagnostics: capture,
+    readAndroidReceiverReturnShape,
   }
   return vm.runInNewContext(`(${source.slice(start, end)})`, context)
 }
@@ -536,6 +537,32 @@ describe('native flow diagnostics capture', () => {
       () => maestro('maestro/story68/open-outfit.yaml'),
       /native_flow_failed:maestro\/story68\/open-outfit.yaml/
     )
+  })
+
+  test('actual receiver close failure preserves the flow error and the closed return shape', async (t) => {
+    const { readAndroidReceiverReturnShape } = await helper()
+    const maestro = invokeMaestro(
+      t,
+      ({ output }) => {
+        fs.writeFileSync(
+          path.join(output, 'commands.json'),
+          JSON.stringify([
+            {
+              command: {
+                runFlowCommand: { label: 'receiver_return_composer_visible' },
+              },
+              metadata: { status: 'SKIPPED' },
+            },
+          ])
+        )
+      },
+      readAndroidReceiverReturnShape
+    )
+    const flow = 'maestro/story68/close-post-share.yaml'
+    assert.throws(() => maestro(flow, { MAESTRO_CC101_RECEIVER_RETURN: '1' }), {
+      message: `native_flow_failed:${flow}`,
+      receiverReturnShape: 'detail',
+    })
   })
 
   test('sensitive sign-in failure exports command structure while withholding screenshots, labels and raw logcat files', async (t) => {

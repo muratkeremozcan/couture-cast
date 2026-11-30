@@ -478,17 +478,17 @@ function localeEnv() {
     MAESTRO_POST_ID: read('fixtures.json').postId,
   }
 }
-function nativeFlowError(flow, env, output) {
-  const error = new Error(`native_flow_failed:${flow}`)
-  if (
-    platform === 'android' &&
-    flow === 'maestro/story68/close-post-share.yaml' &&
-    env.MAESTRO_CC101_RECEIVER_RETURN === '1'
-  )
-    error.receiverReturnShape = readAndroidReceiverReturnShape(output)
-  return error
-}
 function maestro(flow, env = {}, secret = '', attempt = 0) {
+  function nativeFlowError(output) {
+    const error = new Error(`native_flow_failed:${flow}`)
+    if (
+      platform === 'android' &&
+      flow === 'maestro/story68/close-post-share.yaml' &&
+      env.MAESTRO_CC101_RECEIVER_RETURN === '1'
+    )
+      error.receiverReturnShape = readAndroidReceiverReturnShape(output)
+    return error
+  }
   requireDevice()
   const started = Date.now()
   const apiLogFromByte = logSize(path.join(directory, 'api.log'))
@@ -631,7 +631,7 @@ function maestro(flow, env = {}, secret = '', attempt = 0) {
     { mode: 0o600 }
   )
   if (recoverSnapshot) return maestro(flow, env, secret, attempt + 1)
-  if (result.status !== 0) throw nativeFlowError(flow, env, successOutput)
+  if (result.status !== 0) throw nativeFlowError(successOutput)
   recordIosCommandTimings({
     platform,
     flow,
