@@ -73,9 +73,10 @@ show the same neutral illustration on web and native.
 
 ## Plan change log
 
-The review identified a risk to Plan's seven-target phone budget. The first ready card now
-has the single Preview outfit entry. The dialog offers ready dates and the visible scenarios
-for the chosen date. Both surfaces derive the day cards and dialog from the same scenario slices.
+Plan uses one Preview outfit entry after the week. The dialog offers ready dates and the visible
+scenarios for the chosen date. The day cards and dialog share the same scenario slices. The first
+hosted run counted eight targets in the native sparse fixture when the preview followed the first
+Reshuffle. Placement after the week preserves the original fold targets and keyboard order.
 
 ## Review triage log
 
@@ -87,8 +88,8 @@ zero reportable findings at that pin.
 | Finding                     | Disposition                                                                                                                                                      |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | F1 Native photo bounds      | Give the thumbnail an explicit size so loaded Swap photos keep their dimensions. Check both the tile and sheet option.                                           |
-| F2 Enlarged text            | Use content-height Swap rows in two columns at enlarged text size. Keep the normal picture at 176px.                                                             |
-| F3 Plan fold                | Use one Preview outfit entry with a date choice. Keep the first Reshuffle and the mixed-week Retry traversal. Hosted tests measure the seven-target budget.      |
+| F2 Enlarged text            | Give enlarged labels content-height rows. Native uses one column. The normal picture stays at 176px.                                                             |
+| F3 Plan fold                | Place one week-level Preview outfit entry after the day list. Keep the first Reshuffle and mixed-week Retry in the original fold and focus order.                |
 | F4 Compact cutouts          | Keep authorized photos in visible Swap tiles when the figure is in Outfit details.                                                                               |
 | F5 Native Plan focus        | Name the sheet for the selected date. Focus its heading on open and restore focus to the trigger on close.                                                       |
 | F6 Native Ideas width       | Stack the figure and named Pin cards at 320px and enforce a minimum list width on wider screens.                                                                 |
@@ -124,10 +125,9 @@ Garment label. Plan keeps untagged identities in the read-only list without inve
 The web and native visual comparison flows cover intentional Today and Looks changes. Refresh
 affected baselines from the matched integrated CI capture after UX review.
 
-The preview introduces one keyboard stop between the first ready day's Reshuffle and a later
-failed day's Retry. The mixed-week tests cover the route in both directions, one POST, and focus
-through settlement. Hosted checks measure the first action and ordered fold targets at 390 x 664
-and 390 x 844 against the same fixtures from the release base.
+The mixed-week tests cover the original Reshuffle and Retry route in both directions, one POST,
+and focus through settlement. The preview has its own open and return-focus checks. Hosted
+tests check the first action at 390 x 664 and the original ordered targets at 390 x 844.
 
 The release base is `2f0c9158c997b23975c4451e8f95232e7aa3f267`. Both Planner screens share
 their visible scenario slice between the list and the preview. The inherited browser and native

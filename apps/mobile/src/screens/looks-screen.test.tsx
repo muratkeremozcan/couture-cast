@@ -1673,11 +1673,12 @@ describe('Native Looks tab (Story CC-7.12)', () => {
       const midday = updated.getByRole('button', { name: 'Midday' })
       await userEvent.click(midday)
       expect(midday).toHaveFocus()
-      expect(midday).toHaveAttribute('aria-selected', 'true')
+      expect(midday).toHaveAttribute('aria-pressed', 'true')
       expect(figurePieceIds(figure)).toEqual([`${date}-midday-v2`])
 
       const nextChoice = updated.getByTestId(`planner-preview-date-${nextDate}`)
       await userEvent.click(nextChoice)
+      expect(nextChoice).toHaveAttribute('aria-pressed', 'true')
       expect(updatedDialog).toHaveAccessibleName(
         `Preview outfit for ${nextChoice.textContent}`
       )

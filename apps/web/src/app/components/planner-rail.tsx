@@ -281,7 +281,6 @@ function ReadyDayCard({
   isReshuffling,
   notice,
   onReshuffle,
-  preview,
   t,
 }: {
   day: PlannerReadyDay
@@ -292,7 +291,6 @@ function ReadyDayCard({
   isReshuffling: boolean
   notice: DayNotice | undefined
   onReshuffle: () => void
-  preview?: React.ReactNode
   t: (key: string, options?: Record<string, unknown>) => string
 }) {
   return (
@@ -334,8 +332,6 @@ function ReadyDayCard({
           ? t('commerce.premium.planner.reshuffle.loading')
           : t('commerce.premium.planner.reshuffle.action')}
       </button>
-
-      {preview}
 
       {notice && (
         <p
@@ -1046,11 +1042,6 @@ function PlannerWeek({
                     isReshuffling={busyPlanDate !== null}
                     notice={dayNotices[day.planDate]}
                     onReshuffle={() => void handleReshuffle(day, index)}
-                    preview={
-                      day.planDate === previewDays[0]?.date && (
-                        <PlannerOutfitPreview days={previewDays} />
-                      )
-                    }
                     t={t}
                   />
                 )
@@ -1067,6 +1058,7 @@ function PlannerWeek({
               )
             })}
           </ol>
+          <PlannerOutfitPreview days={previewDays} />
         </div>
       )}
 

@@ -1,7 +1,7 @@
 import { Image } from 'expo-image'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import Svg, { Path } from 'react-native-svg'
+import Svg, { Path, Rect } from 'react-native-svg'
 import {
   OUTFIT_FIGURE_FORM,
   OUTFIT_FIGURE_HEIGHT,
@@ -30,7 +30,9 @@ export function OutfitPieceArt({
   today?: boolean
 }) {
   const access = piece.imageAccess
-  const beforeExpiry = usePhotoBeforeExpiry(access ? Date.parse(access.expiresAt) : 0)
+  const beforeExpiry = usePhotoBeforeExpiry(
+    access ? Date.parse(access.expiresAt) : undefined
+  )
   const [loadedUrl, setLoadedUrl] = useState<string>()
   const [unavailableUrl, setUnavailableUrl] = useState<string>()
   const url =
@@ -89,9 +91,10 @@ export function OutfitFigure({
       accessibilityLabel={label}
       accessible
       testID="outfit-figure"
-      style={[styles.figure, { backgroundColor: cardMuted, borderRadius: radius.lg }]}
+      style={[styles.figure, { borderRadius: radius.lg }]}
     >
       <Svg viewBox={OUTFIT_FIGURE_VIEWBOX} width="100%" height="100%" accessible={false}>
+        <Rect width="100%" height="100%" fill={cardMuted} />
         <Path d={OUTFIT_FIGURE_FORM} fill={line} stroke={lineStrong} />
       </Svg>
       {layers.map(({ index, ...layer }) => (

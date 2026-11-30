@@ -17,7 +17,7 @@ const todayArtState = { photo: 'photo', fallback: 'catalog' }
 function usePhotoBeforeExpiry(expiresAt: number): boolean {
   const [, refresh] = useReducer((count: number) => count + 1, 0)
   useEffect(() => {
-    if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) return
+    if (!Number.isFinite(expiresAt)) return
     let timer: ReturnType<typeof setTimeout>
     const schedule = () => {
       const remaining = expiresAt - Date.now()
@@ -108,10 +108,11 @@ export function OutfitFigure({
       role="img"
       aria-label={label}
       data-testid="outfit-figure"
-      className="relative mx-auto shrink-0 overflow-hidden rounded-lg bg-card-muted"
+      className="relative mx-auto shrink-0 overflow-hidden rounded-lg"
       style={{ width: OUTFIT_FIGURE_WIDTH, height: OUTFIT_FIGURE_HEIGHT }}
     >
       <svg viewBox={OUTFIT_FIGURE_VIEWBOX} className="h-full w-full" aria-hidden="true">
+        <rect width="100%" height="100%" className="fill-card-muted" />
         <path d={OUTFIT_FIGURE_FORM} className="fill-line stroke-line-strong" />
       </svg>
       {layers.map(({ index, ...layer }) => (

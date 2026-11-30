@@ -440,6 +440,14 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
     await expectWithinBudget(testInfo, 'looks', 'populated', measurement, {
       label: '-plan',
     })
+    expect(measurement.targetsAboveFold.map(({ key }) => key)).toEqual([
+      'looks-segment-saved',
+      'looks-segment-ideas',
+      'looks-segment-plan',
+      'planner-looks-per-day',
+      'planner-reshuffle-2026-11-20',
+      'planner-reshuffle-2026-11-21',
+    ])
     await page.setViewportSize(FOLD_VIEWPORT)
 
     const initialReads = plannerReads()
@@ -490,6 +498,15 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
     await expectWithinBudget(testInfo, 'looks', 'populated', measurement, {
       label: '-plan-sparse',
     })
+    expect(measurement.targetsAboveFold.map(({ key }) => key)).toEqual([
+      'looks-segment-saved',
+      'looks-segment-ideas',
+      'looks-segment-plan',
+      'planner-looks-per-day',
+      'planner-reshuffle-2026-11-20',
+      'planner-retry-2026-11-21',
+      'planner-reshuffle-2026-11-22',
+    ])
   })
 
   test('keeps keyboard focus on the initiating Reshuffle until the request settles', async ({
@@ -547,11 +564,7 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
       await page.keyboard.press('Enter')
       await expect(action).toBeFocused()
       await page.keyboard.press('Tab')
-      await expect(preview).toBeFocused()
-      await page.keyboard.press('Tab')
       await expect(retry).toBeFocused()
-      await page.keyboard.press('Shift+Tab')
-      await expect(preview).toBeFocused()
       await page.keyboard.press('Shift+Tab')
       await expect(action).toBeFocused()
     } finally {

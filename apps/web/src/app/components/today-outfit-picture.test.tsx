@@ -14,10 +14,11 @@ import {
 } from '@couture/utils'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { ReactElement } from 'react'
+import { useLayoutEffect, type ReactElement } from 'react'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, expect, it, vi } from 'vitest'
 import { getI18n } from '../../i18n'
+import { OutfitPieceArt } from './outfit-figure'
 import { TodayOutfitPicture } from './today-outfit-picture'
 
 const top: TodaySlot = {
@@ -109,6 +110,28 @@ it('exchanges only a loaded photo, then restores catalog art when its access exp
   })
   expect(within(first).getByTestId('today-outfit-catalog-0')).toBeVisible()
   expect(first.querySelector('img')).toBeNull()
+})
+
+it('removes a signed source that expires before its passive effect is scheduled', () => {
+  vi.useFakeTimers()
+  const expiresAt = Date.parse(top.imageAccess!.expiresAt)
+  vi.setSystemTime(expiresAt - 1)
+
+  function Photo() {
+    useLayoutEffect(() => {
+      expect(screen.getByTestId('expiry-photo').querySelector('img')).not.toBeNull()
+      vi.setSystemTime(expiresAt)
+    }, [])
+    return (
+      <div data-testid="expiry-photo">
+        <OutfitPieceArt piece={top} index={0} figure />
+      </div>
+    )
+  }
+
+  render(<Photo />)
+  expect(screen.getByTestId('expiry-photo').querySelector('img')).toBeNull()
+  expect(screen.getByTestId('outfit-figure-fallback-0')).toBeVisible()
 })
 
 it('keeps failed photo art and lets a neighboring slot open, select and return focus', async () => {

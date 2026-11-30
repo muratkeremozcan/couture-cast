@@ -114,21 +114,15 @@ test.describe('CC-7.14 Today outfit picture @local-lane', () => {
     page.on('request', (request) => {
       if ([invalidUrl, expiredUrl].includes(request.url())) requested.push(request.url())
     })
-    const invalidImage = interceptNetworkCall({
-      url: invalidUrl,
-      method: 'GET',
-      handler: (route) =>
-        route.fulfill({ body: 'invalid PNG', contentType: 'image/png' }),
-    })
-    void interceptNetworkCall({
-      url: opaqueUrl,
-      method: 'GET',
-      handler: (route) =>
-        route.fulfill({
-          path: 'apps/api/test/fixtures/garment-tagging/holdout-v1/black-moto-jacket.jpg',
-          contentType: 'image/jpeg',
-        }),
-    })
+    await page.route(invalidUrl, (route) =>
+      route.fulfill({ body: 'invalid PNG', contentType: 'image/png' })
+    )
+    await page.route(opaqueUrl, (route) =>
+      route.fulfill({
+        path: 'apps/api/test/fixtures/garment-tagging/holdout-v1/black-moto-jacket.jpg',
+        contentType: 'image/jpeg',
+      })
+    )
     const selected = [
       {
         id: 'figure-dress',
@@ -205,8 +199,8 @@ test.describe('CC-7.14 Today outfit picture @local-lane', () => {
     } finally {
       photo.release()
     }
-    await invalidImage
     await expect(figure.getByTestId('outfit-figure-photo-0')).toBeVisible()
+    await expect(figure.locator(`img[src="${invalidUrl}"]`)).toHaveCount(0)
     for (const index of [1, 2, 3, 4, 5]) {
       await expect(figure.getByTestId(`outfit-figure-fallback-${index}`)).toBeVisible()
     }

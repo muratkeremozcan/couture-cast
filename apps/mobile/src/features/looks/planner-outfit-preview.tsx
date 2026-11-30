@@ -115,6 +115,7 @@ export function PlannerOutfitPreview({ days }: { days: readonly PreviewDay[] }) 
                         key={date}
                         accessibilityRole="button"
                         accessibilityState={{ selected: active }}
+                        aria-pressed={active}
                         testID={`planner-preview-date-${date}`}
                         style={[
                           styles.button,
@@ -145,6 +146,7 @@ export function PlannerOutfitPreview({ days }: { days: readonly PreviewDay[] }) 
                         key={scenario}
                         accessibilityRole="button"
                         accessibilityState={{ selected: active }}
+                        aria-pressed={active}
                         testID={`planner-preview-scenario-${scenario}`}
                         style={[
                           styles.button,

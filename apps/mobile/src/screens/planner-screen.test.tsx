@@ -693,6 +693,9 @@ describe('PlannerScreen (Story 5.5)', () => {
     expect(reshuffles).toHaveLength(6)
     for (const action of reshuffles)
       expect(action).not.toHaveAttribute('aria-disabled', 'true')
+    reshuffles.at(-1)!.focus()
+    await userEvent.keyboard('{Tab}')
+    expect(preview).toHaveFocus()
     button.focus()
     expect(button).toHaveFocus()
 
@@ -714,14 +717,10 @@ describe('PlannerScreen (Story 5.5)', () => {
       await userEvent.keyboard('{Enter}')
       press(next)
       expect(button).toHaveFocus()
-      for (const stop of [preview, retry]) {
-        await userEvent.keyboard('{Tab}')
-        expect(stop).toHaveFocus()
-      }
-      for (const stop of [preview, button]) {
-        await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
-        expect(stop).toHaveFocus()
-      }
+      await userEvent.keyboard('{Tab}')
+      expect(retry).toHaveFocus()
+      await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
+      expect(button).toHaveFocus()
       expect(requestedDates).toEqual([target])
     } finally {
       release()
@@ -735,8 +734,6 @@ describe('PlannerScreen (Story 5.5)', () => {
     })
     expect(button).toHaveFocus()
     expect(requestedDates).toEqual([target])
-    await userEvent.keyboard('{Tab}')
-    expect(preview).toHaveFocus()
     await userEvent.keyboard('{Tab}')
     expect(next).toHaveFocus()
     await userEvent.keyboard('{Enter}')

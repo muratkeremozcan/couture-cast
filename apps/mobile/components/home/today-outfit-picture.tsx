@@ -323,13 +323,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   fixedTile: { height: 80 },
-  enlargedTile: { minHeight: 80, paddingVertical: 8 },
+  enlargedTile: { width: '100%', minHeight: 80, paddingVertical: 8 },
   tilePhoto: { position: 'relative' },
   category: {
     fontSize: 12,
     fontWeight: '600',
     paddingHorizontal: 2,
     textAlign: 'center',
+    maxWidth: '100%',
   },
   overlay: { flex: 1, justifyContent: 'flex-end' },
   sheet: {

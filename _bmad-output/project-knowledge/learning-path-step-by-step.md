@@ -23531,8 +23531,8 @@ The same view follows their current selection on web and native.
    open **Outfit details** for a live look or **Edit sample** for a sample look.
 2. Open **Looks > Ideas**. Pin a piece, shuffle, and check that it stays in the figure.
    Save the result. Open it from **Looks > Saved** and review its figure and piece list.
-3. Open **Looks > Plan** with an entitled account. Select **Preview outfit** after the first
-   available **Reshuffle**. Choose a ready date, then a scenario when the dialog offers
+3. Open **Looks > Plan** with an entitled account. Select **Preview outfit** after the week.
+   Choose a ready date, then a scenario when the dialog offers
    more than one. Close it and confirm focus returns to **Preview outfit**.
 4. For a trip, select a saved look from the compact date picker. Open the look from
    **Looks > Saved** to inspect its figure. Closet's multi-recipe **Style this piece**
@@ -23573,7 +23573,7 @@ The same view follows their current selection on web and native.
   scenario choices, reshuffle and focus return.
 - The [web mixed-week keyboard test](../../playwright/tests/looks-plan.spec.ts) and
   [native mixed-week keyboard test](../../apps/mobile/src/screens/planner-screen.test.tsx)
-  cover travel from the pending Reshuffle through Preview outfit to Retry and back.
+  cover travel from the pending Reshuffle to Retry and back.
 - The [ritual signing tests](../../apps/api/src/modules/personalization/ritual-garment-photo.service.spec.ts)
   cover owner scope, guardian permission and the opt-in hint.
 - The [wardrobe](../../apps/api/src/modules/wardrobe/wardrobe.controller.spec.ts),

@@ -18,6 +18,10 @@ appId: ${MAESTRO_APP_ID}
             id: 'today-primary-action'
           timeout: 15000
       - runScript: verify-today-visual-photo-failure.js
+      # Android exposes the figure as one accessible image. The HTTP probe and
+      # compared PNG preserve device evidence for the fallback variant.
+      - assertVisible:
+          id: 'outfit-figure'
 - runFlow:
     when:
       true: ${TODAY_VARIANT === 'empty'}
@@ -30,10 +34,6 @@ appId: ${MAESTRO_APP_ID}
           id: 'member-sample-outfit'
       - assertNotVisible:
           id: 'today-primary-action'
-# Android exposes the figure as one accessible image. The image-failure HTTP probe
-# above and the compared PNG preserve device evidence for the fallback variant.
-- assertVisible:
-    id: 'outfit-figure'
 - assertVisible:
     id: 'today-outfit-slot-0'
 - assertVisible:
@@ -49,6 +49,22 @@ appId: ${MAESTRO_APP_ID}
     when:
       true: ${TODAY_VARIANT === 'empty'}
     commands:
+      - tapOn:
+          id: 'home-edit-sample'
+      - scrollUntilVisible:
+          element:
+            id: 'outfit-figure'
+          direction: DOWN
+          timeout: 15000
+      - takeScreenshot:
+          path: maestro/artifacts/outfit-figure-sample-android
+      - scrollUntilVisible:
+          element:
+            id: 'home-edit-sample'
+          direction: UP
+          timeout: 15000
+      - tapOn:
+          id: 'home-edit-sample'
       - scrollUntilVisible:
           element:
             id: 'home-add-garment'

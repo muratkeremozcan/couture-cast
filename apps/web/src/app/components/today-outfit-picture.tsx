@@ -184,26 +184,27 @@ export function TodayOutfitPicture({
                 data-testid={`today-outfit-slot-${index}`}
                 aria-label={`${formatPreviewString(strings.outfit.swap, { category })}: ${name}`}
                 aria-haspopup="dialog"
-                className="relative min-h-touch min-w-touch rounded-md border border-line bg-card-muted px-1 text-xs font-semibold text-ink hover:border-ink"
+                className="relative flex min-h-touch min-w-touch flex-col items-center justify-center gap-1 rounded-md border border-line bg-card-muted px-1 text-xs font-semibold text-ink hover:border-ink"
                 onClick={(event) => {
                   invoker.current = event.currentTarget
                   setSwappingIndex(index)
                 }}
               >
-                <span className="flex flex-col items-center gap-1" aria-hidden="true">
-                  {!enlarged && (compact || ownPhoto) && (
-                    <span className="relative block h-9 w-9 shrink-0 overflow-hidden rounded-sm">
-                      <OutfitPieceArt
-                        key={slot.itemId}
-                        piece={pictureSlot}
-                        index={index}
-                        today
-                      />
-                    </span>
-                  )}
-                  <span className="[overflow-wrap:anywhere]">
-                    {t(`wardrobe.tagEditor.category.${slot.category}`)} ↔
+                {!enlarged && (compact || ownPhoto) && (
+                  <span
+                    aria-hidden="true"
+                    className="relative block h-9 w-9 shrink-0 overflow-hidden rounded-sm"
+                  >
+                    <OutfitPieceArt
+                      key={slot.itemId}
+                      piece={pictureSlot}
+                      index={index}
+                      today
+                    />
                   </span>
+                )}
+                <span aria-hidden="true" className="max-w-full [overflow-wrap:anywhere]">
+                  {t(`wardrobe.tagEditor.category.${slot.category}`)} ↔
                 </span>
               </button>
             )

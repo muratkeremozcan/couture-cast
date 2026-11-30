@@ -377,6 +377,7 @@ describe('Screen budget: native Today', () => {
         })
       let before: ReturnType<typeof bounds>
       let tracked: HTMLElement[]
+      let pendingImage: HTMLImageElement
       try {
         renderToday(WithFoldScene)
         await todaySettled('populated')
@@ -391,6 +392,11 @@ describe('Screen budget: native Today', () => {
         const slots = within(picture).getAllByRole('button')
         expect(slots).toHaveLength(3)
         await waitFor(() => expect(requested).toBe(true))
+        pendingImage = within(figure)
+          .getByTestId('outfit-figure-piece-0')
+          .querySelector('img')!
+        expect(pendingImage).toBeInTheDocument()
+        expect(pendingImage).toHaveAttribute('src', url)
         expect(screen.getByTestId('today-outfit-catalog-0')).toBeVisible()
         expect(screen.getByTestId('today-outfit-catalog-1')).toBeVisible()
         expect(screen.getByTestId('today-outfit-catalog-2')).toBeVisible()
@@ -426,9 +432,8 @@ describe('Screen budget: native Today', () => {
           'none'
         )
       } else {
-        await waitFor(() =>
-          expect(screen.queryByTestId('today-outfit-photo-0')).toBeNull()
-        )
+        await waitFor(() => expect(pendingImage).not.toBeInTheDocument())
+        expect(screen.queryByTestId('today-outfit-photo-0')).toBeNull()
         expect(screen.getByTestId('today-outfit-catalog-0')).toBeVisible()
         expect(screen.getByTestId('outfit-figure-fallback-0')).toBeVisible()
         expect(screen.queryByTestId('outfit-figure-photo-0')).toBeNull()
@@ -616,7 +621,7 @@ describe('Screen budget: native Today', () => {
     )
     const pieces = within(figure).getAllByTestId(/^outfit-figure-piece-/)
     expect(pieces).toHaveLength(swaps.length)
-    expect(pieces[0]).toHaveAttribute('id', /^outfit-figure-garment-sample:g:/)
+    expect(pieces[0]!.id).toMatch(/^outfit-figure-garment-sample:g:/)
     expect(await sample.findByTestId('sample-save-look')).toBeVisible()
 
     press(edit)

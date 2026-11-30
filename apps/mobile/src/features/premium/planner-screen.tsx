@@ -453,7 +453,6 @@ function ReadyDayCard({
   isReshuffling,
   notice,
   onReshuffle,
-  preview,
 }: {
   day: PlannerReadyDay
   visibleOutfits: readonly PlannerScenarioOutfit[]
@@ -462,7 +461,6 @@ function ReadyDayCard({
   isReshuffling: boolean
   notice: DayNotice | undefined
   onReshuffle: () => void
-  preview?: React.ReactNode
 }) {
   const { t } = useTranslation()
   const palette = useAppTheme().palette
@@ -522,8 +520,6 @@ function ReadyDayCard({
           </Text>
         )}
       </Pressable>
-
-      {preview}
 
       {notice ? (
         <Text
@@ -851,11 +847,6 @@ function MemberPlannerBody({
                     onReshuffle={() => {
                       void handleReshuffle(day)
                     }}
-                    preview={
-                      day.planDate === previewDays[0]?.date && (
-                        <PlannerOutfitPreview days={previewDays} />
-                      )
-                    }
                   />
                 )
               }
@@ -868,6 +859,7 @@ function MemberPlannerBody({
                 />
               )
             })}
+            <PlannerOutfitPreview days={previewDays} />
           </>
         ) : (
           <PlannerLoading />
