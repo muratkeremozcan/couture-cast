@@ -144,8 +144,8 @@ export type RitualQueryParams = z.infer<typeof ritualQueryParamsSchema>
 
 export const RITUAL_WEATHER_PATH = '/api/v1/ritual/weather'
 
-export const ritualWeatherResponseSchema = z.object({
-  data: z.object({ current: weatherCurrentSchema.nullable() }),
+export const ritualWeatherResponseSchema = z.strictObject({
+  data: z.strictObject({ current: weatherCurrentSchema.strict().nullable() }),
 })
 
 export type RitualWeatherResponse = z.infer<typeof ritualWeatherResponseSchema>
@@ -255,6 +255,12 @@ export function registerRitualContracts(
         description: 'This member cannot access the dashboard',
         content: {
           'application/json': { schema: commonSchemas.forbiddenHttpErrorSchema },
+        },
+      },
+      503: {
+        description: 'Account verification is temporarily unavailable',
+        content: {
+          'application/json': { schema: commonSchemas.serviceUnavailableHttpErrorSchema },
         },
       },
     },

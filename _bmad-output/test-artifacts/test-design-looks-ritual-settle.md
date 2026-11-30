@@ -91,6 +91,9 @@ The production timeout remains open until the normal merge-triggered production 
 - [98-WEB-001](../../apps/web/src/app/components/looks/member-lookbook.test.tsx) switches
   synthetic accounts during the forecast. The retired request is cancelled and its eventual
   result cannot replace the next member's visible reason or ranking.
+- [98-WEB-002](../../apps/web/src/app/components/looks/member-lookbook.test.tsx) parks a
+  same-member credential recheck after a denied forecast read. Ideas ranks the mild-and-dry
+  fallback at the original 16-second deadline. A late recheck cannot restart the read.
 
 Hosted baseline `bb7bfcb77e38e95a02908f46ea103f8f729e3c6e` runs the actual Ideas Ritual GET
 in both hold phases. It moves capture settings to file scope after Playwright discovery rejected

@@ -4365,17 +4365,20 @@
                 "required": [
                   "temperature",
                   "condition"
-                ]
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
               "current"
-            ]
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
           "data"
-        ]
+        ],
+        "additionalProperties": false
       },
       "ComfortRun": {
         "type": "string",
@@ -25953,6 +25956,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ForbiddenHttpError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Account verification is temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableHttpError"
                 }
               }
             }

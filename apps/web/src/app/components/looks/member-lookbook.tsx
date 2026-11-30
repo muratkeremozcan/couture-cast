@@ -82,19 +82,33 @@ function useLookbookWeather(owner: string, scope: string) {
       active = request
       beginRead()
       const current = () => !request.signal.aborted && currentWebStyleScope() === scope
-      void withRequestDeadline(16_000, [request.signal], (signal) =>
-        readAsMember(
-          owner,
-          () => {
-            const token = captureWebStyleBearer(scope)
-            if (!token || signal.aborted || !current())
-              throw new Error('Lookbook session changed.')
-            return getRitualCurrentWeatherFromWeb(token, signal)
-          },
-          (error) => error instanceof ResponseError && error.response.status === 401,
-          signal
-        )
-      )
+      void withRequestDeadline(16_000, [request.signal], async (signal) => {
+        signal.throwIfAborted()
+        let cancel!: () => void
+        const cancelled = new Promise<never>((_, reject) => {
+          cancel = () => reject(new Error('Lookbook weather read cancelled.'))
+          signal.addEventListener('abort', cancel, { once: true })
+        })
+        // The shared session recheck can continue for other consumers after Ideas stops waiting.
+        try {
+          return await Promise.race([
+            cancelled,
+            readAsMember(
+              owner,
+              () => {
+                const token = captureWebStyleBearer(scope)
+                if (!token || signal.aborted || !current())
+                  throw new Error('Lookbook session changed.')
+                return getRitualCurrentWeatherFromWeb(token, signal)
+              },
+              (error) => error instanceof ResponseError && error.response.status === 401,
+              signal
+            ),
+          ])
+        } finally {
+          signal.removeEventListener('abort', cancel)
+        }
+      })
         .then((forecast) => {
           if (!current()) return
           const next = forecast ? styleForecastSampleWeather(forecast) : undefined

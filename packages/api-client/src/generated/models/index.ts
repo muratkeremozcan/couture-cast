@@ -18827,11 +18827,50 @@ export interface RitualWeatherResponse {
 export interface RitualWeatherResponseData {
   /**
    *
-   * @type {WeatherSnapshotCurrent}
+   * @type {RitualWeatherResponseDataCurrent}
    * @memberof RitualWeatherResponseData
    */
-  current: WeatherSnapshotCurrent | null
+  current: RitualWeatherResponseDataCurrent | null
 }
+/**
+ *
+ * @export
+ * @interface RitualWeatherResponseDataCurrent
+ */
+export interface RitualWeatherResponseDataCurrent {
+  /**
+   *
+   * @type {number}
+   * @memberof RitualWeatherResponseDataCurrent
+   */
+  temperature: number
+  /**
+   *
+   * @type {RitualWeatherResponseDataCurrentConditionEnum}
+   * @memberof RitualWeatherResponseDataCurrent
+   */
+  condition: RitualWeatherResponseDataCurrentConditionEnum
+}
+
+/**
+ * @export
+ */
+export const RitualWeatherResponseDataCurrentConditionEnum = {
+  clear: 'clear',
+  partly_cloudy: 'partly_cloudy',
+  cloudy: 'cloudy',
+  fog: 'fog',
+  drizzle: 'drizzle',
+  rain: 'rain',
+  sleet: 'sleet',
+  snow: 'snow',
+  thunderstorm: 'thunderstorm',
+  wind: 'wind',
+  unknown: 'unknown',
+} as const
+export type RitualWeatherResponseDataCurrentConditionEnum =
+  (typeof RitualWeatherResponseDataCurrentConditionEnum)[keyof typeof RitualWeatherResponseDataCurrentConditionEnum]
+
 /**
  *
  * @export

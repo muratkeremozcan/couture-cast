@@ -23767,5 +23767,5 @@ On a cold visit with nothing saved, Ideas can render before that forecast arrive
 - [98-E2E-001](../../playwright/tests/looks-transport-deadline.spec.ts) covers upstream cancellation.
 - [98-E2E-002](../../playwright/tests/signed-in-shell-layout-shift.spec.ts) covers settling with a delayed forecast.
 - [98-API-001](../../apps/api/src/modules/personalization/ritual.controller.spec.ts) covers location selection, forecast parity, and dashboard permissions.
-- [98-WEB-001](../../apps/web/src/app/components/looks/member-lookbook.test.tsx) covers account switching during a forecast read.
+- [98-WEB-001 and 98-WEB-002](../../apps/web/src/app/components/looks/member-lookbook.test.tsx) cover account switching and the weather deadline during a stalled session recheck.
 - The [production shell canary](../../playwright/tests/signed-in-shell-layout-shift.prod.spec.ts) checks the deployed member and signed-out Looks paths.

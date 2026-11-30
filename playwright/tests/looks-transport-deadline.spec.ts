@@ -108,7 +108,6 @@ test.describe('Step 98 Ideas transport deadline @local-lane', () => {
         ).toBeGreaterThanOrEqual(15_500)
         expect(lifetime).toBeLessThan(19_000)
         expect(observed.terminal()).toMatchObject({ event: 'failed', pending: 0 })
-        expect(upstream.lifetimeMs()).toBeGreaterThanOrEqual(15_500)
         expect(upstream.lifetimeMs()).toBeLessThan(19_000)
         await expect(page.getByTestId('lookbook-weather-reason')).toHaveText(
           /outer layer|mild/i

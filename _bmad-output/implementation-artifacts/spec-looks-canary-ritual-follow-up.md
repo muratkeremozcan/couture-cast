@@ -84,3 +84,11 @@ Given a guardian-pending member, the forecast read follows the same dashboard ac
 Keep the production synthetic session, GET policy, 25-second canary budget,
 2-second quiet window, 0.1 layout limit, and the session and flash checks.
 The timeout stays open through the normal production check at the repair revision.
+
+## Review notes
+
+- Ideas starts fallback ranking at its deadline even if the shared session recheck is waiting.
+  The expired signal prevents a late forecast retry.
+- The weather response rejects extra fields, keeps the null forecast, and documents the 503 from private account verification.
+- The witness checks the SDK's full deadline on the browser clock.
+  It checks receipt and closure at the upstream server, where the recorded lifetime starts after dispatch.

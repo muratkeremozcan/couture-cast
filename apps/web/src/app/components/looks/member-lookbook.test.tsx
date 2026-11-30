@@ -33,6 +33,7 @@ const api = vi.hoisted(() => ({
     >(),
   generate: vi.fn(),
   retryable: vi.fn<(matches: boolean) => void>(),
+  recheck: vi.fn<() => Promise<void> | undefined>(),
   create: vi.fn<(...args: Parameters<CreateLook>) => Promise<SaveReceipt>>(),
   remove: vi.fn(),
   notify: vi.fn(),
@@ -68,8 +69,12 @@ vi.mock('../../../lib/use-web-session', async (importOriginal) => ({
     try {
       return await read()
     } catch (error) {
-      api.retryable(shouldRetry(error))
-      throw error
+      const retry = shouldRetry(error)
+      api.retryable(retry)
+      const recheck = retry ? api.recheck() : undefined
+      if (!recheck) throw error
+      await recheck
+      return read()
     }
   },
 }))
@@ -147,6 +152,7 @@ beforeEach(() => {
   api.remove.mockReset().mockResolvedValue(undefined)
   api.generate.mockReset().mockResolvedValue({ data: null })
   api.retryable.mockClear()
+  api.recheck.mockReset()
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
 })
 
@@ -310,7 +316,9 @@ describe('CC-7.22 web lookbook save and draft boundaries', () => {
     expect(api.weather.mock.calls[1]?.[0]).toBe('second-fixture-bearer')
     expect(originalSignal.aborted).toBe(true)
     await waitFor(() => expect(api.generate).toHaveBeenCalledTimes(1))
-    expect(api.generate.mock.calls[0]?.[0]).toMatchObject({ weather: 'warm-dry' })
+    expect(api.generate.mock.calls[0]?.[0]).toMatchObject({
+      lookIdeasInput: { weather: 'warm-dry' },
+    })
     const reason = screen.getByTestId('lookbook-weather-reason')
     const warmLook = createMemberLookbook('warm-dry')[0]!.result.look!.id
     expect(reason).toHaveTextContent(/warm enough/i)
@@ -323,6 +331,43 @@ describe('CC-7.22 web lookbook save and draft boundaries', () => {
     expect(reason).toHaveTextContent(/warm enough/i)
     expect(card()).toHaveAttribute('data-look-id', warmLook)
     expect(api.generate).toHaveBeenCalledTimes(1)
+  })
+
+  it('98-WEB-002 settles weather while a same-member credential recheck is parked', async () => {
+    const recheck = Promise.withResolvers<void>()
+    api.recheck.mockReturnValueOnce(recheck.promise)
+    api.weather.mockRejectedValueOnce(
+      new ResponseError(new Response(null, { status: 401 }))
+    )
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      render(editor())
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      expect(api.recheck).toHaveBeenCalledTimes(1)
+      expect(api.weather).toHaveBeenCalledTimes(1)
+      const [, signal] = api.weather.mock.calls[0]!
+
+      await act(() => vi.advanceTimersByTimeAsync(15_999))
+      expect(signal.aborted).toBe(false)
+      expect(api.generate).not.toHaveBeenCalled()
+
+      await act(() => vi.advanceTimersByTimeAsync(1))
+      expect(signal.aborted).toBe(true)
+      expect(api.generate).toHaveBeenCalledTimes(1)
+      expect(api.generate.mock.calls[0]?.[0]).toMatchObject({
+        lookIdeasInput: { weather: 'mild-dry' },
+      })
+
+      await act(async () => {
+        recheck.resolve()
+        await recheck.promise
+      })
+      expect(api.weather).toHaveBeenCalledTimes(1)
+      expect(api.generate).toHaveBeenCalledTimes(1)
+    } finally {
+      recheck.resolve()
+      vi.useRealTimers()
+    }
   })
 
   it('syncs the same owner’s stored draft across tabs and ignores other storage keys', async () => {
