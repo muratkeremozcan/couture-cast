@@ -1,8 +1,12 @@
+// Learning path Step 97: Choose which times of day Plan shows.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-97-choose-which-times-of-day-plan-shows
 // Story 5.5: premium 7-day outfit planner.
 import { describe, expect, it } from 'vitest'
 import {
   plannerHeadersSchema,
   plannerQueryParamsSchema,
+  plannerReadableResponseSchema,
+  plannerReadableReshuffleResponseSchema,
   plannerResponseSchema,
   plannerReshuffleInputSchema,
   plannerReshufflePathParamsSchema,
@@ -86,6 +90,66 @@ function buildResponse(days: readonly unknown[]) {
     },
   }
 }
+
+describe('client-readable Plan with missing scenarios', () => {
+  it.each([0, 1, 2])(
+    'reads a ready day with %i outfits in both response paths',
+    (count) => {
+      const days = SEVEN_DATES.map((date) => buildReadyDay(date))
+      const day = { ...days[0]!, outfits: days[0]!.outfits.slice(0, count) }
+      const week = buildResponse([day, ...days.slice(1)])
+      const reshuffle = { data: { day, unchanged: false } }
+
+      expect(plannerResponseSchema.safeParse(week).success).toBe(false)
+      expect(plannerReshuffleResponseSchema.safeParse(reshuffle).success).toBe(false)
+      expect(plannerReadableResponseSchema.parse(week).data.days[0]).toEqual(day)
+      expect(plannerReadableReshuffleResponseSchema.parse(reshuffle).data.day).toEqual(
+        day
+      )
+    }
+  )
+
+  it.each([
+    {
+      label: 'duplicate periods',
+      outfits: Array.from({ length: 3 }, () => buildScenarioOutfit('evening')),
+    },
+    {
+      label: 'unknown period',
+      outfits: [{ ...buildScenarioOutfit('morning'), scenario: 'midnight' }],
+    },
+    {
+      label: 'malformed garment IDs',
+      outfits: [{ ...buildScenarioOutfit('morning'), garmentIds: [1] }],
+    },
+  ])('rejects $label in both response paths', ({ outfits }) => {
+    const days = SEVEN_DATES.map((date) => buildReadyDay(date))
+    const day = { ...days[0]!, outfits }
+    const week = buildResponse([day, ...days.slice(1)])
+    const reshuffle = { data: { day, unchanged: false } }
+
+    expect(plannerResponseSchema.safeParse(week).success).toBe(false)
+    expect(plannerReshuffleResponseSchema.safeParse(reshuffle).success).toBe(false)
+    expect(plannerReadableResponseSchema.safeParse(week).success).toBe(false)
+    expect(plannerReadableReshuffleResponseSchema.safeParse(reshuffle).success).toBe(
+      false
+    )
+  })
+
+  it('preserves the seven-day calendar invariant when a ready day is partial', () => {
+    const days = SEVEN_DATES.map((date) => buildReadyDay(date))
+    const day = { ...days[0]!, outfits: days[0]!.outfits.slice(0, 1) }
+    expect(
+      plannerReadableResponseSchema.safeParse(buildResponse([day, ...days.slice(2)]))
+        .success
+    ).toBe(false)
+    expect(
+      plannerReadableResponseSchema.safeParse(
+        buildResponse([day, ...days.slice(1, 6), days[5]])
+      ).success
+    ).toBe(false)
+  })
+})
 
 describe('planner response days collection', () => {
   it('accepts seven ready days across consecutive dates', () => {

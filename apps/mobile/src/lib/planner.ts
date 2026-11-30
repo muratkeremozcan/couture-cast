@@ -15,8 +15,8 @@
 // `premium_planner_viewed` and `premium_planner_day_reshuffled` analytics events
 // server-side.
 import {
-  plannerResponseSchema,
-  plannerReshuffleResponseSchema,
+  plannerReadableResponseSchema,
+  plannerReadableReshuffleResponseSchema,
   PLANNER_DAY_CHANGED_MESSAGE,
   PREMIUM_PLANNER_DISABLED_MESSAGE,
   type PlannerResponse,
@@ -163,7 +163,7 @@ export async function getPlannerFromMobile({
         outfitFigureMediaRequest(requestSignal)
       )
     )
-    return plannerResponseSchema.parse(response).data
+    return plannerReadableResponseSchema.parse(response).data
   } catch (error: unknown) {
     throw await plannerError(error, 'Unable to load your weekly planner.')
   }
@@ -223,7 +223,7 @@ export async function reshufflePlannerDayFromMobile({
         outfitFigureMediaRequest(requestSignal)
       )
     )
-    return plannerReshuffleResponseSchema.parse(response).data
+    return plannerReadableReshuffleResponseSchema.parse(response).data
   } catch (error: unknown) {
     throw await plannerError(error, 'Unable to reshuffle this day. Try again.')
   }

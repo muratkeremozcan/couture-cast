@@ -23715,3 +23715,5 @@ the week, including combinations such as Evening alone or Morning and Evening.
 - [Web locale checks](../../apps/web/src/i18n/planner-locales.spec.ts) and
   [mobile locale checks](../../apps/mobile/src/i18n/planner-locales.spec.ts) cover
   the chooser and day copy in every supported language.
+- [Planner response contracts](../../packages/api-client/testing/planner-contract.spec.ts)
+  cover the client handling of missing periods and the service's three-period contract.

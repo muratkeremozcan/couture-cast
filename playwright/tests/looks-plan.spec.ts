@@ -78,10 +78,7 @@ function plannerFixture(variant: 'ready' | 'narrow' | 'sparse' = 'ready') {
         temperatureHigh: 20,
       },
       isStarterWardrobe: variant === 'sparse',
-      outfits: (variant === 'sparse' && index === 2
-        ? (['morning'] as const)
-        : [...SCENARIOS].reverse()
-      ).map((scenario) => ({
+      outfits: [...SCENARIOS].reverse().map((scenario) => ({
         id: `${index}-${scenario}`,
         scenario,
         garmentIds: variant === 'sparse' ? ['starter-top'] : garments.map(({ id }) => id),
@@ -573,13 +570,31 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
       'planner-retry-2026-11-21',
       'planner-reshuffle-2026-11-22',
     ])
+  })
+
+  test('retains the daily action when that day has none of the selected periods', async ({
+    page,
+    interceptNetworkCall,
+  }) => {
+    const fixture = await openLooksFixture(page, interceptNetworkCall)
+    const week = plannerFixture()
+    const missingDate = '2026-11-22'
+    const partialDay = week.data.days.find((day) => day.planDate === missingDate)
+    if (partialDay?.status !== 'ready') throw new Error('Expected a ready fixture day')
+    partialDay.outfits = partialDay.outfits.filter(
+      ({ scenario }) => scenario === 'morning'
+    )
+    servePlannerFixture(interceptNetworkCall, week)
+    await page.goto('/looks?segment=plan')
+    await waitForShellSettled(page, fixture.router)
+    const missing = page.getByTestId(`planner-day-${missingDate}`)
+    await expect(missing.getByTestId('planner-outfit-morning')).toBeVisible()
+
     const chooser = page.getByTestId('planner-time-of-day')
     await chooser.click()
     await page.getByRole('checkbox', { name: 'Evening' }).press('Space')
     await page.getByRole('checkbox', { name: 'Morning' }).press('Space')
     await chooser.click()
-    const missingDate = '2026-11-22'
-    const missing = page.getByTestId(`planner-day-${missingDate}`)
     await expect(
       missing.getByTestId(`planner-times-unavailable-${missingDate}`)
     ).toHaveText('No looks available for the selected times.')

@@ -2,14 +2,14 @@
 title: Choose which times of day Plan shows
 type: feature
 created: '2026-11-29'
-status: in-review
+status: built
 baseline_revision: 0718ff16629386311938b74076bae10fcfec4307
 route: full
 route_source: auto
 risk: medium
 review: quick
 review_source: pinned
-lenses_ran: []
+lenses_ran: [antigravity, codex-security]
 review_loop_iteration: 0
 ---
 
@@ -62,15 +62,16 @@ weekly Plan. A compact disclosure shows their selection on web and mobile.
 - Both chooser implementations use localized scenario names and platform focus and
   announcement primitives. Each ready-day list already supplies the week figure preview.
 - Web and mobile planner locale bundles supply the four new copy keys.
+- The Planner HTTP readers accept a partial ready day. The service keeps its
+  existing three-period schemas and generated contract.
 
 ## Tasks
 
 - [x] Implement the shared selection and persistence readers.
 - [x] Wire the disclosure, no-match state, figure, and reshuffle settlement into both clients.
 - [x] Update Step 97 and link the TEA acceptance. Preserve the shipped sprint tracker.
-- [ ] Commit the full diff and get one immutable Antigravity review and matching static
+- [x] Commit the full diff and get one immutable Antigravity review and matching static
       Codex Security scan. Repair findings before publication.
-- [ ] Open one ready PR, resolve the included CodeRabbit findings, and verify exact-head CI.
 
 ## Implementation notes
 
@@ -82,10 +83,21 @@ sharing the selection contract.
 
 ## Plan change log
 
+The client decoders initially rejected ready days with missing periods before the
+empty state could render. Both clients now accept zero to three known, distinct
+periods while preserving each outfit's full schema and the seven-date invariant.
+The service schemas still require all three periods. Generated OpenAPI is byte-identical.
+
 ## Review triage log
+
+Antigravity and defensive static Codex Security reviewed
+`0718ff16629386311938b74076bae10fcfec4307..2137fa9ef10ab8f0cab53edaaa9c295f20b8fddb`
+and reported zero findings. The follow-up decoder and test changes were inspected
+separately against the existing response and session boundaries.
 
 ## Verification
 
 Run shared builds, the web, mobile and Playwright TypeScript checks, scoped lint
 and whitespace checks locally. Use the pinned branch CI for executable acceptance,
 including storage, subsets, focus, eight contrast pairs, and ready and sparse geometry.
+Resolve the included CodeRabbit findings in the single ready PR and verify its exact head.

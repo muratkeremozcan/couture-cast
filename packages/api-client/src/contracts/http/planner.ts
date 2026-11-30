@@ -150,6 +150,24 @@ export const plannerDayResultSchema = z.discriminatedUnion('status', [
   plannerErrorDaySchema,
 ])
 
+// The service still produces three distinct scenarios. Readers can display a
+// ready day with missing periods and keep its Reshuffle action available.
+const plannerReadableReadyDaySchema = plannerReadyDaySchema.extend({
+  outfits: z
+    .array(plannerScenarioOutfitSchema)
+    .max(3)
+    .refine(
+      (items) => new Set(items.map((item) => item.scenario)).size === items.length,
+      {
+        message: 'Outfits must cover distinct scenarios.',
+      }
+    ),
+})
+const plannerReadableDayResultSchema = z.discriminatedUnion('status', [
+  plannerReadableReadyDaySchema,
+  plannerErrorDaySchema,
+])
+
 // --- GET response -------------------------------------------------------------
 
 export const plannerQueryParamsSchema = z
@@ -165,40 +183,49 @@ export const plannerQueryParamsSchema = z
   })
   .strict()
 
+function plannerWeekDaysSchema<Day extends z.ZodType<{ planDate: string }>>(day: Day) {
+  return z
+    .array(day)
+    .min(7)
+    .max(7)
+    .refine(
+      (days) => {
+        const dates = days.map((day) => day.planDate)
+        if (new Set(dates).size !== dates.length) {
+          return false
+        }
+        const epochDays = dates.map(toEpochDay)
+        return epochDays.every(
+          (value, index) => index === 0 || value === epochDays[index - 1]! + 1
+        )
+      },
+      {
+        message:
+          'days must be exactly seven unique, consecutive local dates in chronological order.',
+      }
+    )
+}
+
 export const plannerResponseSchema = z.object({
   data: z.object({
     locationId: nonEmptyStringSchema,
     timezone: nonEmptyStringSchema,
     anchorDate: plannerLocalDateSchema,
     daysReady: z.number().int().min(0).max(7),
-    days: z
-      .array(plannerDayResultSchema)
-      .min(7)
-      .max(7)
-      .refine(
-        (days) => {
-          const dates = days.map((day) => day.planDate)
-          if (new Set(dates).size !== dates.length) {
-            return false
-          }
-          const epochDays = dates.map(toEpochDay)
-          return epochDays.every(
-            (value, index) => index === 0 || value === epochDays[index - 1]! + 1
-          )
-        },
-        {
-          message:
-            'days must be exactly seven unique, consecutive local dates in chronological order.',
-        }
-      )
-      .openapi({
-        description: [
-          'Collection invariant enforced at runtime and NOT expressible in this schema:',
-          'exactly seven unique, consecutive local dates in chronological order, one entry',
-          'per date. A failed date is represented as status "error" rather than omitted, so',
-          'the array is always exactly seven long.',
-        ].join(' '),
-      }),
+    days: plannerWeekDaysSchema(plannerDayResultSchema).openapi({
+      description: [
+        'Collection invariant enforced at runtime and NOT expressible in this schema:',
+        'exactly seven unique, consecutive local dates in chronological order, one entry',
+        'per date. A failed date is represented as status "error" rather than omitted, so',
+        'the array is always exactly seven long.',
+      ].join(' '),
+    }),
+  }),
+})
+
+export const plannerReadableResponseSchema = plannerResponseSchema.extend({
+  data: plannerResponseSchema.shape.data.extend({
+    days: plannerWeekDaysSchema(plannerReadableDayResultSchema),
   }),
 })
 
@@ -232,6 +259,13 @@ export const plannerReshuffleResponseSchema = z.object({
       ),
   }),
 })
+
+export const plannerReadableReshuffleResponseSchema =
+  plannerReshuffleResponseSchema.extend({
+    data: plannerReshuffleResponseSchema.shape.data.extend({
+      day: plannerReadableReadyDaySchema,
+    }),
+  })
 
 // --- Messages ---------------------------------------------------------------
 
