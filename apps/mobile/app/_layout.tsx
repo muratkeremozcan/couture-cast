@@ -112,7 +112,7 @@ export default function RootLayout() {
   const [loaded, fontError]: FontLoadTuple = fontLoadResult
   /* eslint-enable @typescript-eslint/no-unsafe-assignment */
 
-  const [i18nLoaded, setI18nLoaded] = useState(false)
+  const [settingsLoaded, setSettingsLoaded] = useState(false)
 
   // Expo Router uses Error Boundaries to catch errors in the navigation tree.
   useEffect(() => {
@@ -120,23 +120,27 @@ export default function RootLayout() {
   }, [fontError])
 
   useEffect(() => {
-    void Promise.all([initI18n(), loadNativeDisplayPreferences()])
-      .catch((error: unknown) => {
-        console.warn('[i18n] unable to initialize localization', error)
-      })
-      .finally(() => {
-        setI18nLoaded(true)
-      })
+    void Promise.allSettled([initI18n(), loadNativeDisplayPreferences()]).then(
+      ([language, display]) => {
+        if (language.status === 'rejected') {
+          console.warn('[i18n] unable to initialize localization', language.reason)
+        }
+        if (display.status === 'rejected') {
+          console.warn('[settings] unable to load display preferences', display.reason)
+        }
+        setSettingsLoaded(true)
+      }
+    )
   }, [])
 
   useEffect(() => {
-    if (loaded && i18nLoaded) {
+    if (loaded && settingsLoaded) {
       void SplashScreen.hideAsync()
       void registerRitualBackgroundTaskAsync()
     }
-  }, [loaded, i18nLoaded])
+  }, [loaded, settingsLoaded])
 
-  if (!loaded || !i18nLoaded) {
+  if (!loaded || !settingsLoaded) {
     return null
   }
 

@@ -26,6 +26,7 @@
 // These go through MSW rather than a mocked `lib/commerce`, so the request
 // shape, the bearer header, and the contract parsing are all exercised by the
 // same tests that cover the UI states.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-102-find-display-preferences-and-read-today-weather
 import axe from 'axe-core'
 import { http, HttpResponse } from 'msw'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -44,6 +45,7 @@ import AboutPage from './about/page'
 import LanguagePage from './language/page'
 import PlacesPage from './places/page'
 import PremiumPage from './premium/page'
+import { requestProfileDisplayFocus } from './profile-display-focus'
 
 const navigation = vi.hoisted(() => ({ prerendering: false }))
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }))
@@ -756,6 +758,39 @@ describe('7.7 Profile without flashes', () => {
     const html = renderToString(<PlacesPage />)
     expect(html).toContain('data-testid="locations-section"')
     expect(html).toContain('data-guest-text="Sign in to manage your locations."')
+  })
+
+  it('restores focus only for the Profile visit that receives the return request', async () => {
+    signIn()
+    document.documentElement.setAttribute('data-session', 'member')
+    const coldRead = deferred<void>()
+    onTestFinished(() => coldRead.resolve())
+    useMswHandlers(
+      ...profileSummaryHandlers(),
+      http.get(PROFILE_PATH, async () => {
+        await coldRead.promise
+        return HttpResponse.error()
+      })
+    )
+
+    requestProfileDisplayFocus()
+    const abandoned = render(<SettingsPage />)
+    expect(screen.getByTestId('screen-gate')).toHaveAttribute('data-ready', 'false')
+    abandoned.unmount()
+    coldRead.resolve()
+    useMswHandlers(profileHandler())
+
+    const direct = render(<SettingsPage />)
+    await waitFor(() =>
+      expect(screen.getByTestId('screen-gate')).toHaveAttribute('data-ready', 'true')
+    )
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    expect(screen.getByTestId('profile-language-row')).not.toHaveFocus()
+    direct.unmount()
+
+    requestProfileDisplayFocus()
+    render(<SettingsPage />)
+    await waitFor(() => expect(screen.getByTestId('profile-language-row')).toHaveFocus())
   })
 
   it('7.7-CMP-011 a warm Profile returns with its last summary before new reads answer', async () => {

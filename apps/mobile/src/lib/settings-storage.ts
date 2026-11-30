@@ -23,22 +23,18 @@ function loadNativeFileSystem() {
 }
 
 async function readStoredSettings(): Promise<string | null> {
-  try {
-    if (Platform.OS === 'web') {
-      return globalThis.localStorage?.getItem(settingsFile) ?? null
-    }
+  if (Platform.OS === 'web') {
+    return globalThis.localStorage?.getItem(settingsFile) ?? null
+  }
 
-    const fileSystem = await loadNativeFileSystem()
-    if (!fileSystem.documentDirectory) {
-      return null
-    }
-
-    const fileUri = `${fileSystem.documentDirectory}${settingsFile}`
-    const info = await fileSystem.getInfoAsync(fileUri)
-    return info.exists ? await fileSystem.readAsStringAsync(fileUri) : null
-  } catch {
+  const fileSystem = await loadNativeFileSystem()
+  if (!fileSystem.documentDirectory) {
     return null
   }
+
+  const fileUri = `${fileSystem.documentDirectory}${settingsFile}`
+  const info = await fileSystem.getInfoAsync(fileUri)
+  return info.exists ? await fileSystem.readAsStringAsync(fileUri) : null
 }
 
 async function writeStoredSettings(value: string): Promise<boolean> {
@@ -65,26 +61,33 @@ async function writeStoredSettings(value: string): Promise<boolean> {
   }
 }
 
-export async function getSavedSettings(): Promise<SettingsData> {
+async function readSettings(): Promise<SettingsData> {
   const value = await readStoredSettings()
-  if (!value) {
-    return defaultSettings
+  if (value === null) return defaultSettings
+
+  const parsed: unknown = JSON.parse(value)
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Invalid settings document')
   }
+  const settings = parsed as Partial<SettingsData>
+  const localeResult = supportedLocaleSchema.safeParse(settings.locale)
+  const display = resolveDisplayPreferences(settings)
+  return {
+    ...(settings.appearance !== undefined && { appearance: display.appearance }),
+    ...(settings.temperatureUnit !== undefined && {
+      temperatureUnit: display.temperatureUnit,
+    }),
+    locale: localeResult.success ? localeResult.data : defaultSettings.locale,
+    localeSyncPending:
+      typeof settings.localeSyncPending === 'boolean'
+        ? settings.localeSyncPending
+        : defaultSettings.localeSyncPending,
+  }
+}
+
+export async function getSavedSettings(): Promise<SettingsData> {
   try {
-    const parsed = JSON.parse(value) as Partial<SettingsData>
-    const localeResult = supportedLocaleSchema.safeParse(parsed.locale)
-    const display = resolveDisplayPreferences(parsed)
-    return {
-      ...(parsed.appearance !== undefined && { appearance: display.appearance }),
-      ...(parsed.temperatureUnit !== undefined && {
-        temperatureUnit: display.temperatureUnit,
-      }),
-      locale: localeResult.success ? localeResult.data : defaultSettings.locale,
-      localeSyncPending:
-        typeof parsed.localeSyncPending === 'boolean'
-          ? parsed.localeSyncPending
-          : defaultSettings.localeSyncPending,
-    }
+    return await readSettings()
   } catch {
     return defaultSettings
   }
@@ -95,8 +98,13 @@ let pendingWrite = Promise.resolve(true)
 
 export function saveSettings(settings: Partial<SettingsData>): Promise<boolean> {
   pendingWrite = pendingWrite.then(async () => {
-    const current = await getSavedSettings()
-    return writeStoredSettings(JSON.stringify({ ...current, ...settings }))
+    try {
+      const current = await readSettings()
+      return await writeStoredSettings(JSON.stringify({ ...current, ...settings }))
+    } catch {
+      // The current document must be readable before a partial update can replace it.
+      return false
+    }
   })
   return pendingWrite
 }

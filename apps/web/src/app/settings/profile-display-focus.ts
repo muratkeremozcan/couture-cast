@@ -13,9 +13,13 @@ export function requestProfileDisplayFocus() {
   restoreDisplayFocus = true
 }
 
-export function restoreProfileDisplayOpener() {
-  if (!restoreDisplayFocus) return
+export function takeProfileDisplayFocus() {
+  const requested = restoreDisplayFocus
   restoreDisplayFocus = false
+  return requested
+}
+
+export function focusProfileDisplayOpener() {
   document
     .querySelector<HTMLElement>('[data-testid="profile-language-row"]')
     ?.focus({ preventScroll: true })

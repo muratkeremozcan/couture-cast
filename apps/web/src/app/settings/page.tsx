@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { I18nextProvider, useTranslation } from 'react-i18next'
 import {
@@ -8,7 +8,10 @@ import {
   resolveSupportedLocale,
 } from '@couture/api-client/contracts/http'
 import { getI18n } from '../../i18n'
-import { restoreProfileDisplayOpener } from './profile-display-focus'
+import {
+  focusProfileDisplayOpener,
+  takeProfileDisplayFocus,
+} from './profile-display-focus'
 import { AppPage, APP_MAIN_NARROW_CLASS } from '../components/app-page'
 import { AppTopBar } from '../components/app-top-bar'
 import { ProfileSignOut } from '../components/guest-preview/guest-preview-entry'
@@ -81,6 +84,20 @@ function LegacySettingsReturn() {
 function ProfileRows() {
   const session = useWebSession()
   const scope = useWebSessionScope()
+  const gateOpen = useScreenGateOpen()
+  const restoreFocus = useRef(false)
+  useEffect(() => {
+    // Keep the request with this visit, including while its reads settle.
+    if (takeProfileDisplayFocus()) restoreFocus.current = true
+  }, [])
+  useEffect(() => {
+    if (!gateOpen || !restoreFocus.current) return
+    const frame = requestAnimationFrame(() => {
+      restoreFocus.current = false
+      focusProfileDisplayOpener()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [gateOpen])
   return (
     <MemberProfileRows
       key={scope}
@@ -98,12 +115,6 @@ function MemberProfileRows({
   scope: string | null
 }) {
   const { t, i18n } = useTranslation()
-  const gateOpen = useScreenGateOpen()
-  useEffect(() => {
-    if (!gateOpen) return
-    const frame = requestAnimationFrame(restoreProfileDisplayOpener)
-    return () => cancelAnimationFrame(frame)
-  }, [gateOpen])
   const { restored, remember, beginRead } = useSectionSnapshot<Summary>('summary', owner)
   const [summary, setSummary] = useState<Summary | undefined>(restored)
   const settled = summary !== undefined

@@ -200,8 +200,7 @@ describe('7.12 Looks tile state line (D2)', () => {
     renderTile(
       <SavedLookTile look={look({ title: null })} href="/looks/saved/sl-1?from=all" />
     )
-    const tile = screen.getByTestId('saved-look-card-sl-1')
-    expect(tile).toHaveAccessibleName(/^.+ Saved Nov 22$/)
+    const tile = screen.getByRole('link', { name: /^.+ Saved Nov 22$/ })
     expect(tile).not.toHaveAccessibleName(/^(null|sample:)/)
   })
 })
