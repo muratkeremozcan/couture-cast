@@ -1,0 +1,28 @@
+appId: ${MAESTRO_APP_ID}
+---
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-100-finish-scheduled-share-card-verification
+- runFlow: dismiss-share-card.yaml
+- extendedWaitUntil:
+    visible:
+      id: community-post-detail
+    timeout: 10000
+    label: 'community_share_detail_did_not_return'
+- scrollUntilVisible:
+    element:
+      id: community-share-card-open-${MAESTRO_POST_ID}
+    direction: DOWN
+    timeout: 30000
+    label: 'community_share_owned_post_not_restored'
+- tapOn:
+    id: app-top-bar-back
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    notVisible:
+      id: community-post-detail
+    timeout: 5000
+    label: 'community_share_detail_still_open_after_back'
+- extendedWaitUntil:
+    visible:
+      id: tab-home
+    timeout: 5000
+    label: 'community_share_tab_bar_not_restored'

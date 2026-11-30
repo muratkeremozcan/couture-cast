@@ -1,5 +1,6 @@
 // Learning path Step 48: Safe branded share-card export.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-48-safe-branded-share-card-export
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-100-finish-scheduled-share-card-verification
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { describe, test } from 'node:test'
@@ -59,7 +60,9 @@ describe('failed audit test digest', () => {
 
   test('the runner prints the digest before it throws', () => {
     const source = fs.readFileSync('scripts/run-story68-native.mjs', 'utf8')
-    const print = source.indexOf('...xcodebuildFailureReport(auditText)')
+    const print = source.indexOf(
+      '...xcodebuildFailureReport(auditText, summary, closed.failedTestIDs)'
+    )
     const thrown = source.indexOf("throw new Error('ios_accessibility_audit_failed')")
     assert.ok(print > 0 && print < thrown)
     // A run with no failed test case still says why (dispatch 43393273500 shard 3 printed three
@@ -75,6 +78,38 @@ describe('failed audit test digest', () => {
     assert.equal(
       source.includes("JSON.parse(\n      run('xcrun', ['xcresulttool'"),
       false
+    )
+  })
+
+  test('keeps one sanitized xcresult failure per known failed test even without its log footer', () => {
+    const missing =
+      'ShareCardAccessibilityUITests/testOpenSaveCancelAndFailureTraversal()'
+    const logged = 'ShareCardAccessibilityUITests/testPreparingCancelAndRetryTraversal()'
+    const result = (testIdentifierString, failureText) => ({
+      testIdentifierString,
+      failureText,
+    })
+    const summary = {
+      testFailures: [
+        null,
+        result('UnknownTests/testOutsideAudit()', 'Do not project unknown test'),
+        result(missing, false),
+        result(
+          missing,
+          'Duplicate heading from /Users/runner/build/source and a@b.example.'
+        ),
+        result(missing, 'A second failure for the same test'),
+        result(logged, 'Authorization: Bearer example'),
+      ],
+    }
+    const report = xcodebuildFailureReport(log, summary, [missing, logged])
+    assert.deepEqual(report.resultFailures, [
+      { test: missing, message: 'Duplicate heading from <path> and <email>' },
+      { test: logged, message: '[withheld: secret-shaped line]' },
+    ])
+    assert.deepEqual(
+      xcodebuildFailureReport(log, { testFailures: {} }, [missing]).resultFailures,
+      []
     )
   })
 

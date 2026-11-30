@@ -1,6 +1,7 @@
 # Couture Cast Learning Path (step by step)
 
 Updated: 2026-11-30.
+Added Step 100 for scheduled native Share card verification.
 Added Step 99 for Trips discovery and outfit variety in Plan.
 Added Step 98 for the current weather read in Looks Ideas.
 Added Step 97 for choosing which times of day Plan shows.
@@ -185,7 +186,10 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: Step 99, Make weekly Plan easier to use. Its
+- Latest step: Step 100, Finish scheduled Share card verification. Its
+  [spec](../implementation-artifacts/spec-ios-nightly-evidence.md) records the native route
+  from Community Save through Back and the strict iOS audit diagnostics.
+- Previous completed step: Step 99, Make weekly Plan easier to use. Its
   [spec](../implementation-artifacts/spec-plan-trips-outfit-variety.md) covers the
   Trips jump, fallback variety, and the generated day refresh.
 - Previous completed step: Step 98, Keep weather in Looks Ideas without the full Ritual. Its
@@ -23817,3 +23821,43 @@ outfit can reuse it. The weather and sample labels describe what the day contain
 - [Generation engine](../../apps/api/src/modules/personalization/ritual-generation.engine.spec.ts)
   and [Planner service](../../apps/api/src/modules/personalization/planner.service.spec.ts)
   cover suitable alternatives, a one-outfit closet, and the conditional write.
+
+## Step 100: Finish scheduled Share card verification
+
+Open the owned synthetic photo through **Community** and **Latest**. Choose **Make a card**,
+save it, and verify the original PNG against the approved preview. Close the Share card.
+The same post detail returns. Tap **Back** in its header to restore the tab bar, then open
+the Today outfit. On iOS, exercise the native photo-picker draft check after Back and
+before Today.
+
+**Sequence to follow**
+
+1. [Native matrix](../../scripts/run-story68-native.mjs) runs the real Save and extracts
+   the original before dismissal. Its permission proof checks what the OS actually granted.
+2. [Community exit](../../maestro/story68/close-post-share.yaml) identifies the same owned
+   post and uses the detail's visible Back action. It waits for the detail to close and the
+   Today tab to return. [Generic Cancel](../../maestro/story68/cancel.yaml) still requires
+   the Today tab on iOS after an ordinary dismissal.
+3. [Strict iOS audit](../../apps/mobile/native-tests/ShareCardAccessibilityUITests.swift)
+   checks the current Today header. The runner sanitizes xcresult failure messages for
+   known failed tests and keeps the audit red when an assertion fails.
+
+**Tests that cover this step**
+
+- [Community Save return witness](../../scripts/lib/story68-community-save-return.test.mjs)
+  covers the detail-to-tab transition on synthetic versions of the observed device states.
+- [Community feed cases](../../apps/mobile/src/test-utils/community-screen/feed.cases.tsx)
+  prove that closing the composer restores the same post and Back returns to the feed.
+- [Native Community exit](../../maestro/story68/close-post-share.yaml) exercises the actual
+  product Back action after Save in the scheduled Share card matrix.
+- [iOS accessibility suite](../../apps/mobile/native-tests/ShareCardAccessibilityUITests.swift)
+  checks the header, traversal, and strict platform audit on a simulator.
+- [Audit digest tests](../../scripts/lib/story68-audit-failure-digest.test.mjs) cover
+  sanitization and failures that xcresult records without a console test footer.
+
+**Hard-won lessons**
+
+- Android originals run `46375641230` proved a real Save and exact PNG on API32 and API36.
+  Its next Today tap failed because Community detail still owned the screen.
+- Read the run's event and SHA with its result. The iOS 18.5 branch dispatch, iOS 26.5
+  nightly canary, and Android originals after merge each produce their own device evidence.
