@@ -1171,6 +1171,109 @@ describe('runStory69ShareSheet', () => {
     return { ctx, events, reports, files, digest }
   }
 
+  async function editedReceiptFixture() {
+    const { default: sharp } = await import('sharp')
+    const cover = await sharp({
+      create: { width: 100, height: 100, channels: 3, background: '#382d43' },
+    })
+      .png()
+      .toBuffer()
+    return sharp({
+      create: { width: 1080, height: 1350, channels: 3, background: '#f5f0e4' },
+    })
+      .composite([
+        { input: cover, left: 250, top: 374 },
+        { input: cover, left: 730, top: 374 },
+      ])
+      .png()
+      .toBuffer()
+  }
+
+  for (const outcome of ['matches', 'mismatch', 'no new receipt']) {
+    test(`owned Android edited receiver ${outcome}`, async (t) => {
+      const { ctx, reports, events } = fakeDevice(t, 'android')
+      const edited = await editedReceiptFixture()
+      const steps = []
+      const handoffFile = `cache/share-cards/${NAME_A}/couturecast-card.png`
+      const receiverCache = 'cache/received.png'
+      let receipt = edited
+      let approved = false
+      let handedOff = false
+
+      const composerLayout = ctx.composerLayout
+      const maestro = ctx.maestro
+      const run = ctx.run
+      const spawn = ctx.spawnSync
+      ctx.ownedDevice = true
+      ctx.composerLayout = () => ({
+        ...composerLayout(),
+        ...(approved ? { digest: sha(edited) } : {}),
+      })
+      ctx.maestro = (flow, env) => {
+        maestro(flow, env)
+        if (flow.endsWith('/cover-community-faces.yaml')) {
+          assert.equal(env.MAESTRO_NATIVE_FACE_ENCODER, 'required')
+          approved = true
+        }
+        if (flow.endsWith('/share-covered-community-android.yaml')) {
+          steps.push('chooser')
+          handedOff = true
+          if (outcome === 'matches') receipt = edited
+          if (outcome === 'mismatch') receipt = png('other bytes')
+        }
+      }
+      ctx.run = (binary, args, env) => {
+        if (args.includes('find')) return handedOff ? handoffFile : ''
+        if (args.includes('stat')) return '1000'
+        if (args.includes('date')) return '1001'
+        if (args.includes('rm') && args.includes(receiverCache)) {
+          assert.ok(args.includes(SHARE_RECEIVER_PACKAGE))
+          steps.push('clear receiver cache')
+          receipt = null
+        }
+        if (args.includes('uninstall') && args.includes(SHARE_RECEIVER_PACKAGE))
+          steps.push('uninstall receiver')
+        return run(binary, args, env)
+      }
+      ctx.spawnSync = (binary, args, options) => {
+        if (args.includes('exec-out') && args.includes(receiverCache)) {
+          assert.ok(args.includes(SHARE_RECEIVER_PACKAGE))
+          steps.push('read receiver')
+          return receipt ? { status: 0, stdout: receipt } : { status: 1 }
+        }
+        if (args.includes('exec-out') && args.includes(handoffFile)) {
+          assert.ok(args.includes(ctx.appId))
+          steps.push('read lease')
+          return { status: 0, stdout: edited }
+        }
+        return spawn(binary, args, options)
+      }
+      const logs = []
+      t.mock.method(console, 'log', (line) => logs.push(line))
+      if (outcome === 'matches') {
+        await runStory69ShareSheet(ctx)
+        assert.ok(logs.includes('CC101_ANDROID_EDITED_RECEIVER_PASS'))
+        assert.deepEqual(
+          events
+            .filter((event) => event.startsWith('flow '))
+            .map((event) => event.slice(5)),
+          shareSheetFlowRuns('android')
+        )
+      } else {
+        await assert.rejects(runStory69ShareSheet(ctx), /share_handoff_digest_mismatch/)
+        assert.equal(reports.at(-1)[1].passed, false)
+        assert.ok(!logs.includes('CC101_ANDROID_EDITED_RECEIVER_PASS'))
+      }
+      assert.deepEqual(steps, [
+        'clear receiver cache',
+        'chooser',
+        'read receiver',
+        ...(outcome === 'matches' ? ['read lease'] : []),
+        'uninstall receiver',
+      ])
+    })
+  }
+
   for (const platform of ['ios', 'android']) {
     test(`${platform}: runs exactly the planned flows, proves every case and publishes closed fields`, async (t) => {
       const { ctx, events, reports } = fakeDevice(t, platform)

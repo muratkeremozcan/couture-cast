@@ -3,7 +3,13 @@ import {
   shareCardNativeEncoderTestId,
   shareCardPreviewTestId,
 } from '@/src/lib/share-card-native-fixture'
-import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import React, {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import {
   modalSystemBarsAvailable,
   setModalDarkStatusBar,
@@ -188,16 +194,17 @@ const errorNamed = (failure: unknown, name: string) =>
 /** The share prepare's flag-off refusal: a 403 whose body names `share_disabled`. */
 async function shareDisabledRefusal(failure: unknown) {
   if (!(failure instanceof ResponseError) || failure.response.status !== 403) return false
-  const body: unknown = await failure.response
-    .clone()
-    .json()
-    .catch(() => null)
-  return (
-    typeof body === 'object' &&
-    body !== null &&
-    'code' in body &&
-    body.code === 'share_disabled'
-  )
+  try {
+    const body: unknown = await failure.response.clone().json()
+    return (
+      typeof body === 'object' &&
+      body !== null &&
+      'code' in body &&
+      body.code === 'share_disabled'
+    )
+  } catch {
+    return false
+  }
 }
 const ANCHOR_TIMEOUT_MS = 1000
 /** The app's 420-pt tablet convention (modals, spotlight cards): content stays phone-sized. */
@@ -623,7 +630,6 @@ export function ShareCardComposer({
   const [feedbackOwner, setFeedbackOwner] = useState({ member, key })
   const ownsFeedback = feedbackOwner.member === member && feedbackOwner.key === key
   const latest = useRef({ member, key, open, access })
-  latest.current = { member, key, open, access }
   const scopeCurrent = (capturedGeneration: number) =>
     latest.current.open &&
     access.available &&
@@ -663,7 +669,10 @@ export function ShareCardComposer({
     currentDraft?.edited
   )
   const latestPresentation = useRef(presentation)
-  latestPresentation.current = presentation
+  useLayoutEffect(() => {
+    latest.current = { member, key, open, access }
+    latestPresentation.current = presentation
+  }, [member, key, open, access, presentation])
   const renderedFaceRevision = faceRevision.current
   const activationCurrent = () =>
     !saveGuard.current &&
@@ -841,26 +850,36 @@ export function ShareCardComposer({
   }, [open, key, member, identityEpoch, refresh, access.revision])
   // A settings return only rechecks. A new explicit Save is always required.
   useEffect(() => {
+    if (!open || !permission || !available) return
+    let listening = true
     const subscription = AppState.addEventListener('change', (state) => {
-      const captured = { member, key, generation: generation.current }
-      if (state === 'active' && open && permission && available)
+      if (state === 'active')
         void shareCardSavePermission(false)
           .then((result) => {
             if (
+              listening &&
               result.granted &&
               latest.current.open &&
-              latest.current.member === captured.member &&
-              latest.current.key === captured.key &&
-              generation.current === captured.generation
+              latest.current.member === member &&
+              latest.current.key === key &&
+              mobileIdentityEpoch() === identityEpoch
             ) {
               setPermission(null)
-              setError(null)
+              setError((currentError) =>
+                currentError === 'permissionDenied' ||
+                currentError === 'permissionPermanent'
+                  ? null
+                  : currentError
+              )
             }
           })
           .catch(() => undefined)
     })
-    return () => subscription.remove()
-  }, [permission, available, member, key, open])
+    return () => {
+      listening = false
+      subscription.remove()
+    }
+  }, [permission, available, member, key, open, identityEpoch])
   const restoreFocus = () => {
     if (restorePending.current) {
       restorePending.current = false
@@ -988,11 +1007,15 @@ export function ShareCardComposer({
   }
   const reportShareSettlement = (
     settlement: ShareCardShareSettlement,
-    failure: unknown
+    failure: unknown,
+    flagRefused: boolean,
+    stillCurrent: () => boolean
   ) => {
+    if (flagRefused) revokeShareCapability(member)
+    if (!stillCurrent()) return
     // A request-deadline AbortError arrives while the attempt is still current, so it
     // settles as a failure like any other. Real supersession never reaches this function.
-    if (failure !== null) {
+    if (failure !== null && !flagRefused) {
       if (errorNamed(failure, 'finishingSave')) {
         setError(null)
         setMessage('finishingSave')
@@ -1006,11 +1029,7 @@ export function ShareCardComposer({
         setMessage(null)
         return
       }
-      if (
-        privatePreview &&
-        failure instanceof ResponseError &&
-        [401, 403, 404].includes(failure.response.status)
-      ) {
+      if (privatePreview && saveFailure(failure) === 'sourceUnavailable') {
         discardFaceApproval(true)
         setChanged(true)
         setError('sourceUnavailable')
@@ -1035,8 +1054,6 @@ export function ShareCardComposer({
     const abort = new AbortController()
     abortRef.current = abort
     const captured = {
-      member,
-      key,
       generation: generation.current,
       memberEpoch: memberEpoch.current,
       identityEpoch: mobileIdentityEpoch(),
@@ -1050,6 +1067,7 @@ export function ShareCardComposer({
       faceRevision.current === captured.faceRevision
     let settlement: ShareCardShareSettlement = { target: 'none', outcome: 'failed' }
     let failure: unknown = null
+    let flagRefused = false
     try {
       settlement = await shareShareCard(
         { source, locale, watermark, expectedSha256: current.card.sha256 },
@@ -1063,6 +1081,7 @@ export function ShareCardComposer({
       )
     } catch (error) {
       failure = error
+      flagRefused = await shareDisabledRefusal(error)
     } finally {
       saveGuard.current = false
       setSaving(false)
@@ -1075,11 +1094,8 @@ export function ShareCardComposer({
     const superseded = () =>
       memberEpoch.current !== captured.memberEpoch ||
       mobileIdentityEpoch() !== captured.identityEpoch
-    if (stillCurrent()) reportShareSettlement(settlement, failure)
-    void shareDisabledRefusal(failure).then((refused) => {
-      if (refused) revokeShareCapability(captured.member)
-    })
     if (superseded()) return
+    reportShareSettlement(settlement, failure, flagRefused, stillCurrent)
     if (errorNamed(failure, 'finishingSave')) return
     const event = {
       client: Platform.OS === 'android' ? ('android' as const) : ('ios' as const),

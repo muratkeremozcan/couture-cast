@@ -463,6 +463,68 @@ describe('Step 101 native photo privacy', () => {
     expect(boundary.shareFile).not.toHaveBeenCalled()
   })
 
+  it('101-EDIT: a Share flag refusal preserves the approved edited Save preview', async () => {
+    await openEditor()
+    await placeCoverWithButtons()
+    const edited = await loadEditedPreview()
+    boundary.prepare.mockRejectedValueOnce(
+      new ResponseError(
+        new Response(JSON.stringify({ code: 'share_disabled' }), { status: 403 })
+      )
+    )
+    await click('share')
+    await waitFor(() =>
+      expect(screen.queryByTestId('share-card-share')).not.toBeInTheDocument()
+    )
+    expect(screen.queryByTestId('share-card-refresh')).not.toBeInTheDocument()
+    expect(screen.getByTestId('share-card-edit-covers')).toBeInTheDocument()
+    expect(boundary.write).not.toHaveBeenCalled()
+    expect(boundary.shareFile).not.toHaveBeenCalled()
+
+    await click('save')
+    await waitFor(() => expect(boundary.save).toHaveBeenCalledOnce())
+    expect(boundary.save.mock.calls[0]?.[0]).toMatchObject({
+      pngBase64: edited,
+      sha256: await sha256Hex(decodeShareCardBase64(edited)),
+    })
+    expect(purposes()).toEqual(['preview', 'share', 'save'])
+  })
+
+  it('101-ASYNC: a Settings grant clears the permission result through re-verification', async () => {
+    const access = new ShareCardSourceAccess(true)
+    await openEditor({ sourceAccess: access })
+    await placeCoverWithButtons()
+    const edited = await loadEditedPreview()
+    boundary.permission.mockResolvedValueOnce({ granted: false, canAskAgain: false })
+    await click('save')
+    await click('settings')
+    expect(boundary.settings).toHaveBeenCalledOnce()
+
+    const granted = deferred<{ granted: boolean; canAskAgain: boolean }>()
+    boundary.permission.mockReturnValueOnce(granted.promise)
+    act(() => boundary.appState.forEach((listener) => listener('active')))
+    await waitFor(() => expect(boundary.permission).toHaveBeenLastCalledWith(false))
+    act(() => access.update(false))
+    act(() => access.update(true))
+    await screen.findByTestId('share-card-cover-area')
+    fireEvent.load(screen.getByTestId('share-card-preview-image'))
+    expect(screen.getByTestId('share-card-settings')).toBeInTheDocument()
+    expectExportsBlocked()
+
+    await act(async () => {
+      granted.resolve({ granted: true, canAskAgain: true })
+      await granted.promise
+    })
+    await waitFor(() =>
+      expect(screen.queryByTestId('share-card-settings')).not.toBeInTheDocument()
+    )
+    expect(boundary.save).not.toHaveBeenCalled()
+    expect(await loadEditedPreview()).toBe(edited)
+    await click('save')
+    await waitFor(() => expect(boundary.save).toHaveBeenCalledOnce())
+    expect(boundary.save.mock.calls[0]?.[0]).toMatchObject({ pngBase64: edited })
+  })
+
   it('101-EDIT: offline Share keeps the approved edit for a new explicit attempt', async () => {
     await openEditor()
     await placeCoverWithButtons()

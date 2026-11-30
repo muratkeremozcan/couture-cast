@@ -1100,7 +1100,8 @@ export function assertShareReceivePrebuilt(root) {
  */
 
 async function proveAndroidEditedReceipt(ctx) {
-  const store = androidShareFileStore(ctx)
+  const execute = ctx.spawnSync ?? spawnSync
+  const store = androidShareFileStore(ctx, execute)
   ctx.maestro(OPEN_POST_FLOW)
   const original = ctx.composerLayout().digest
   ctx.maestro(NATIVE_COVER_FLOW, { MAESTRO_NATIVE_FACE_ENCODER: 'required' })
@@ -1118,7 +1119,7 @@ async function proveAndroidEditedReceipt(ctx) {
     'cache/received.png',
   ])
   ctx.maestro(COVERED_SHARE_FLOW)
-  const received = spawnSync(
+  const received = execute(
     ctx.adb,
     [
       '-s',
