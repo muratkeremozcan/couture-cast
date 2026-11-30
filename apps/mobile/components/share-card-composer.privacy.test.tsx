@@ -16,10 +16,12 @@ import {
   type PreparedShareCard,
   type ShareCardSource,
 } from '@couture/api-client'
+import { SHARE_CARD_FACE_COVER_COLOR } from '@couture/utils'
 import { preparedShareCardFixture as card } from '@couture/api-client/testing/share-card-fixture'
 import { ShareCardSourceAccess } from '@/src/lib/share-card-source-access'
 import { sha256Hex } from '@/src/lib/share-card-digest'
 import { setViewport } from '@/src/test-utils/viewport'
+import { drainMacrotask } from '@/src/test-utils/drain-macrotask'
 import { nativeShareCardSavePending } from '@/src/lib/share-card-save-operations'
 
 const loadMocks = vi.hoisted(() => {
@@ -136,8 +138,7 @@ async function placeCoverWithButtons() {
   await userEvent.click(markCorner)
 }
 
-async function loadEditedPreview() {
-  await click('review-covers')
+async function editedPreview() {
   const prefix = 'data:image/png;base64,'
   const preview = await waitFor(() => {
     const candidate = screen.getByTestId('share-card-preview-image')
@@ -146,7 +147,12 @@ async function loadEditedPreview() {
   })
   const uri = preview.getAttribute('data-preview-uri')
   expect(uri).toMatch(/^data:image\/png;base64,/)
-  const edited = uri!.slice(prefix.length)
+  return { preview, edited: uri!.slice(prefix.length) }
+}
+
+async function loadEditedPreview() {
+  await click('review-covers')
+  const { preview, edited } = await editedPreview()
   expectExportsBlocked()
   fireEvent.load(preview)
   await waitFor(() =>
@@ -157,6 +163,23 @@ async function loadEditedPreview() {
   )
   return edited
 }
+
+function touchPhoto(area: HTMLElement, locationX: number, locationY: number) {
+  // React Native Web forwards a MouseEvent. Supply the photo-local native touch offsets.
+  const event = new MouseEvent('click', { bubbles: true })
+  Object.defineProperties(event, {
+    locationX: { value: locationX },
+    locationY: { value: locationY },
+  })
+  fireEvent(area, event)
+}
+
+function pixel(png: { width: number; data: Buffer }, x: number, y: number) {
+  const offset = (y * png.width + x) * 4
+  return [...png.data.subarray(offset, offset + 4)]
+}
+
+const coverPixel = [...Buffer.from(SHARE_CARD_FACE_COVER_COLOR.slice(1), 'hex'), 255]
 
 function expectExportsBlocked() {
   for (const action of ['share', 'save']) {
@@ -195,6 +218,114 @@ describe('Step 101 native photo privacy', () => {
     expect(screen.getByTestId('share-card-cover-1')).toBeInTheDocument()
   })
 
+  it('101-GEOMETRY: applies photo-local touches and ignores invalid native coordinates', async () => {
+    await setViewport(320, 600)
+    await openEditor()
+    const area = screen.getByTestId('share-card-cover-area')
+    // The observer delivers the native layout after the DOM has mounted.
+    await act(async () => {
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      )
+      await drainMacrotask()
+    })
+    const { width, height } = area.getBoundingClientRect()
+    expect(width).toBeGreaterThan(0)
+    expect(height).toBeGreaterThan(0)
+    const firstCorner = 'First corner placed. Choose the opposite corner.'
+    touchPhoto(area, width * 0.2, height * 0.2)
+    expect(screen.getByTestId('share-card-cover-status')).toHaveTextContent(firstCorner)
+
+    for (const [x, y] of [
+      [Number.NaN, height / 2],
+      [width / 2, Number.POSITIVE_INFINITY],
+      [-1, height / 2],
+      [width / 2, -1],
+      [width + 2, height / 2],
+      [width / 2, height + 2],
+    ] as const) {
+      touchPhoto(area, x, y)
+      expect(screen.getByTestId('share-card-cover-status')).toHaveTextContent(firstCorner)
+      expect(screen.queryByTestId('share-card-cover-1')).not.toBeInTheDocument()
+    }
+    touchPhoto(area, width * 0.4, height * 0.4)
+    expect(screen.getByTestId('share-card-cover-status')).toHaveTextContent(
+      '1 cover placed.'
+    )
+    const output = PNG.sync.read(Buffer.from(await loadEditedPreview(), 'base64'))
+    const original = PNG.sync.read(Buffer.from(card.pngBase64, 'base64'))
+    expect(pixel(output, 350, 510)).toEqual(coverPixel)
+    expect(pixel(output, 150, 315)).toEqual(pixel(original, 150, 315))
+  })
+
+  it('101-EDIT: Undo cancels an unfinished corner and removes only the last completed cover', async () => {
+    await openEditor()
+    await placeCoverWithButtons()
+    await click('mark-corner')
+    expect(screen.getByTestId('share-card-review-covers')).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    )
+    await click('undo-cover')
+    expect(screen.getByTestId('share-card-cover-status')).toHaveTextContent(
+      '1 cover placed.'
+    )
+    expect(screen.getByTestId('share-card-cover-1')).toBeInTheDocument()
+
+    await click('mark-corner')
+    await click('marker-right')
+    await click('marker-down')
+    await click('mark-corner')
+    expect(screen.getByTestId('share-card-cover-status')).toHaveTextContent(
+      '2 covers placed.'
+    )
+    expect(screen.getByTestId('share-card-cover-2')).toBeInTheDocument()
+    await click('undo-cover')
+    expect(screen.getByTestId('share-card-cover-status')).toHaveTextContent(
+      '1 cover placed.'
+    )
+    expect(screen.getByTestId('share-card-cover-1')).toBeInTheDocument()
+    expect(screen.queryByTestId('share-card-cover-2')).not.toBeInTheDocument()
+    expectExportsBlocked()
+
+    const output = PNG.sync.read(Buffer.from(await loadEditedPreview(), 'base64'))
+    const original = PNG.sync.read(Buffer.from(card.pngBase64, 'base64'))
+    expect(pixel(output, 545, 695)).toEqual(coverPixel)
+    expect(pixel(output, 610, 758)).toEqual(pixel(original, 610, 758))
+    await click('edit-covers')
+    await waitFor(() => expect(boundary.focus).toHaveBeenLastCalledWith(55))
+    expect(screen.getByTestId('share-card-cover-1')).toBeInTheDocument()
+    expectExportsBlocked()
+    expect(purposes()).toEqual(['preview'])
+    expect(boundary.write).not.toHaveBeenCalled()
+    expect(boundary.save).not.toHaveBeenCalled()
+  })
+
+  it('101-EDIT: an edited preview image error requires a new image load before export', async () => {
+    await openEditor()
+    await placeCoverWithButtons()
+    await click('review-covers')
+    const { preview, edited } = await editedPreview()
+    fireEvent.error(preview)
+    await screen.findByTestId('share-card-retry-preview')
+    await waitFor(() => expect(boundary.focus).toHaveBeenLastCalledWith(52))
+    expectExportsBlocked()
+    expect(boundary.write).not.toHaveBeenCalled()
+    expect(boundary.save).not.toHaveBeenCalled()
+    expect(purposes()).toEqual(['preview'])
+
+    fireEvent.load(screen.getByTestId('share-card-preview-image'))
+    await click('retry-preview')
+    const replacement = await editedPreview()
+    expect(replacement.edited).toBe(edited)
+    expectExportsBlocked()
+    fireEvent.load(replacement.preview)
+    await click('save')
+    await waitFor(() => expect(boundary.save).toHaveBeenCalledOnce())
+    expect(boundary.save.mock.calls[0]?.[0]).toMatchObject({ pngBase64: edited })
+    expect(purposes()).toEqual(['preview', 'save'])
+  })
+
   it.each(['ios', 'android'] as const)(
     '101-BYTES %s: the loaded edited PNG goes to both handoffs after original authorization',
     async (os) => {
@@ -217,10 +348,6 @@ describe('Step 101 native photo privacy', () => {
 
       const source = PNG.sync.read(Buffer.from(card.pngBase64, 'base64'))
       const output = PNG.sync.read(Buffer.from(bytes))
-      const pixel = (png: typeof output, x: number, y: number) => {
-        const offset = (y * png.width + x) * 4
-        return [...png.data.subarray(offset, offset + 4)]
-      }
       expect(pixel(output, 545, 695)[3]).toBe(255)
       expect(pixel(output, 545, 695)).not.toEqual(pixel(source, 545, 695))
       expect(pixel(output, 25, 25)).toEqual(pixel(source, 25, 25))
@@ -268,6 +395,14 @@ describe('Step 101 native photo privacy', () => {
     await placeCoverWithButtons()
     await click('undo-cover')
     await waitFor(() => expect(boundary.focus).toHaveBeenLastCalledWith(49))
+    expect(screen.getByTestId('share-card-cover-status')).toHaveTextContent(
+      '0 covers placed.'
+    )
+    expect(screen.queryByTestId('share-card-cover-1')).not.toBeInTheDocument()
+    expect(screen.getByTestId('share-card-review-covers')).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    )
     expectExportsBlocked()
     expect(boundary.write).not.toHaveBeenCalled()
     expect(purposes()).toEqual(['preview'])
@@ -280,6 +415,32 @@ describe('Step 101 native photo privacy', () => {
     await click('save')
     await waitFor(() => expect(boundary.save).toHaveBeenCalledOnce())
     expect(boundary.save.mock.calls[0]?.[0]).toEqual(card)
+  })
+
+  it('101-OWNER: a retired source cannot restore a loaded edited preview', async () => {
+    const access = new ShareCardSourceAccess(true)
+    await openEditor({ sourceAccess: access })
+    await placeCoverWithButtons()
+    await loadEditedPreview()
+    const load = boundary.imageLoads.at(-1)
+    expect(load).toBeDefined()
+
+    act(() => access.retire())
+    await screen.findByTestId('share-card-error')
+    act(() => {
+      access.update(true)
+      load!()
+    })
+    expect(screen.queryByTestId('share-card-preview-image')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('share-card-edit-covers')).not.toBeInTheDocument()
+    expect(screen.getByTestId('share-card-use-original')).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    )
+    expectExportsBlocked()
+    expect(purposes()).toEqual(['preview'])
+    expect(boundary.write).not.toHaveBeenCalled()
+    expect(boundary.save).not.toHaveBeenCalled()
   })
 
   it('101-OWNER: sign-out during Share authorization drops its late success', async () => {

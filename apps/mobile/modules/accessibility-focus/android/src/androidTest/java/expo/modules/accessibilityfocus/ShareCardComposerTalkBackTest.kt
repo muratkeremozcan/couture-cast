@@ -7,6 +7,8 @@ package expo.modules.accessibilityfocus
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Instrumentation
 import android.app.UiAutomation
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Rect
 import android.os.SystemClock
 import android.os.Bundle
@@ -19,6 +21,7 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.math.abs
 
 /** Real TalkBack and the real signed-in Story68 app, separate from module fixture activities. */
 @RunWith(AndroidJUnit4::class)
@@ -106,6 +109,45 @@ class ShareCardComposerTalkBackTest {
   }
   private fun label(node: AccessibilityNodeInfo) = (node.contentDescription ?: node.text ?: "").toString()
 
+  private fun showOnScreen(id: String) {
+    find(id)?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
+  }
+
+  private fun waitForCoverStatus(expected: String) {
+    showOnScreen("share-card-cover-status")
+    waitFor(expected) {
+      find("share-card-cover-status")?.let { it.isVisibleToUser && label(it) == expected } == true
+    }
+  }
+
+  private fun waitForMarker(horizontal: Int, vertical: Int) {
+    waitFor("Placement marker at $horizontal% across, $vertical% down") {
+      all().any { it.isVisibleToUser && label(it) == "Position $horizontal% across, $vertical% down." }
+    }
+  }
+
+  /** The center of the rectangle placed between (50%, 50%) and (55%, 55%). */
+  private fun coverInteriorPixel(): Int? {
+    val area = find("share-card-cover-area")?.takeIf { it.isVisibleToUser } ?: return null
+    val bounds = Rect()
+    area.getBoundsInScreen(bounds)
+    if (bounds.isEmpty || abs(bounds.width().toDouble() / bounds.height() - 936.0 / 900.0) > 0.02) return null
+    val screenshot = automation.takeScreenshot() ?: return null
+    try {
+      if (!Rect(0, 0, screenshot.width, screenshot.height).contains(bounds)) return null
+      val pixels = screenshot.copy(Bitmap.Config.ARGB_8888, false) ?: return null
+      try {
+        val x = bounds.left + (bounds.width() * 0.525).toInt()
+        val y = bounds.top + (bounds.height() * 0.525).toInt()
+        return pixels.getPixel(x, y)
+      } finally {
+        pixels.recycle()
+      }
+    } finally {
+      screenshot.recycle()
+    }
+  }
+
   private fun shell(command: String): String = ParcelFileDescriptor.AutoCloseInputStream(
     automation.executeShellCommand(command)
   ).use { String(it.readBytes()) }
@@ -175,21 +217,51 @@ class ShareCardComposerTalkBackTest {
 
     val widthDp = instrumentation.targetContext.resources.configuration.screenWidthDp
     assertTrue("Phone-width viewport", widthDp in 280..440)
+    val coverArea = "share-card-cover-area"
+    val undo = "share-card-undo-cover"
+    val review = "share-card-review-covers"
+    val coverFill = Color.rgb(0x38, 0x2d, 0x43) // SHARE_CARD_FACE_COVER_COLOR
+    showOnScreen(coverArea)
+    var originalPixel: Int? = null
+    waitFor("Original photo has a visible uncovered sample") {
+      originalPixel = coverInteriorPixel()
+      originalPixel != null && originalPixel != coverFill
+    }
     click("share-card-move-marker")
     click("share-card-mark-corner")
+    waitForCoverStatus("First corner placed. Choose the opposite corner.")
     click("share-card-marker-right")
+    waitForMarker(55, 50)
     click("share-card-marker-down")
+    waitForMarker(55, 55)
     click("share-card-mark-corner")
-    click("share-card-undo-cover")
+    waitForCoverStatus("1 cover placed.")
+    showOnScreen(coverArea)
+    waitFor("Placed rectangle draws the opaque cover sample") { coverInteriorPixel() == coverFill }
+    click(undo)
     waitForFocus("Face editor placement after final Undo") { find("share-card-cover-area")?.isAccessibilityFocused == true }
-    waitFor("Final cover removed") { find("share-card-undo-cover") == null }
+    waitForCoverStatus("0 covers placed.")
+    showOnScreen(coverArea)
+    waitFor("Final Undo restores the original photo sample") { coverInteriorPixel() == originalPixel }
+    showOnScreen(review)
+    waitFor("Review disabled after final Undo") {
+      find(review)?.let { it.isVisibleToUser && !it.isEnabled } == true
+    }
+    waitFor("Final Undo leaves no live visible Undo control") {
+      val node = find(undo)
+      node == null || !node.refresh() || !node.isVisibleToUser
+    }
 
     click("share-card-mark-corner")
+    waitForCoverStatus("First corner placed. Choose the opposite corner.")
     click("share-card-marker-left")
+    waitForMarker(50, 55)
     click("share-card-marker-up")
+    waitForMarker(50, 50)
     click("share-card-mark-corner")
+    waitForCoverStatus("1 cover placed.")
     fixture("face_encode_failure_once")
-    click("share-card-review-covers")
+    click(review)
     waitForFocus("Face editor Retry preview") { find("share-card-retry-preview")?.isAccessibilityFocused == true }
     assertFalse("Save remains blocked during encoder recovery", find("share-card-save")?.isEnabled ?: false)
     assertFalse("Share remains blocked during encoder recovery", find("share-card-share")?.isEnabled ?: false)

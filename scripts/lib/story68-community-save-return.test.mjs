@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 import { parseAllDocuments } from 'yaml'
 
 const root = new URL('../../', import.meta.url)
@@ -64,7 +65,8 @@ test('real Community Save extracts the original before leaving detail for the ne
 test('Community detail exposes the exact saved post before Back restores the Today tab', () => {
   // Android API36 and API32 run 46375641230 showed Back and the fixture Share control
   // after real Save. The failed Today tap had no tab to select on that screen.
-  const [dismiss, detail, fixture, leave, gone, tab, ...extra] = flow('close-post-share')
+  const [, dismiss, detail, fixture, leave, gone, tab, ...extra] =
+    flow('close-post-share')
   assert.deepEqual(extra, [], 'one Back and no recovery commands')
   assert.equal(subflow(dismiss), 'dismiss-share-card.yaml')
   assert.equal(detail.extendedWaitUntil.visible.id, postDetail)
@@ -79,6 +81,30 @@ test('Community detail exposes the exact saved post before Back restores the Tod
   const [today, outfit] = flow('open-outfit')
   assert.deepEqual(today.tapOn, { id: todayTab })
   assert.equal(subflow(outfit), '../subflows/open-today-outfit-details.yaml')
+})
+
+test('Step 101 receiver return dismisses only a visible composer before checking its owned post', () => {
+  const [{ runFlow: receiver }, { runFlow: ordinary }, { extendedWaitUntil: detail }] =
+    flow('close-post-share')
+  const [dismiss, closed] = receiver.commands
+  assert.equal(receiver.commands.length, 2)
+  assert.equal(subflow(dismiss), 'dismiss-share-card.yaml')
+  const selector = dismiss.runFlow.when.visible.id
+  assert.equal(selector, 'share-card-(title|save|cancel|preview-loaded-.*)')
+  assert.deepEqual(closed, { assertNotVisible: { id: selector } })
+  assert.equal(detail.visible.id, postDetail)
+
+  const enabled = (branch, env) => runInNewContext(branch.when.true.slice(2, -1), env)
+  const receiverEnv = { MAESTRO_CC101_RECEIVER_RETURN: '1' }
+  assert.equal(enabled(receiver, receiverEnv), true)
+  assert.equal(enabled(ordinary, receiverEnv), false)
+  assert.equal(enabled(receiver, {}), false)
+  assert.equal(enabled(ordinary, {}), true)
+
+  const composerIsVisible = (elements) =>
+    elements.some((id) => new RegExp(`^${selector}$`).test(id))
+  assert.equal(composerIsVisible([postDetail, 'share-card-title']), true)
+  assert.equal(composerIsVisible([back, postDetail, postShare]), false)
 })
 
 test('ordinary iOS cancellation still requires a restored tab', () => {

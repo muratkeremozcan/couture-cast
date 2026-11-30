@@ -1,0 +1,121 @@
+// Step 101: both native adapters share this immutable, verified file boundary.
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { preparedShareCardFixture as card } from '@couture/api-client/testing/share-card-fixture'
+
+const cache = vi.hoisted(() => ({
+  mode: 'real',
+  digest: vi.fn<typeof crypto.subtle.digest>(),
+  mkdir: vi.fn(),
+  write: vi.fn(),
+  remove: vi.fn(),
+}))
+vi.mock('expo-crypto', () => ({
+  CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
+  digest: cache.digest,
+  randomUUID: () => '00000000-0000-4000-8000-000000000101',
+}))
+vi.mock('expo-file-system/legacy', () => ({
+  cacheDirectory: 'file:///cache/',
+  EncodingType: { Base64: 'base64' },
+  makeDirectoryAsync: cache.mkdir,
+  writeAsStringAsync: cache.write,
+  deleteAsync: cache.remove,
+}))
+vi.mock('./share-card-native-fixture', () => ({
+  shareCardFixtureMode: () => cache.mode,
+}))
+
+import { writeVerifiedShareCardFile } from './share-card-file'
+import { liveShareCardFiles } from './share-card-save-operations'
+
+beforeEach(() => {
+  cache.mode = 'real'
+  cache.digest.mockReset().mockImplementation((...args) => crypto.subtle.digest(...args))
+  cache.mkdir.mockReset().mockResolvedValue(undefined)
+  cache.write.mockReset().mockResolvedValue(undefined)
+  cache.remove.mockReset().mockResolvedValue(undefined)
+})
+
+describe('verified share-card file boundary', () => {
+  it('owns exactly the file with the verified preview bytes until the caller releases it', async () => {
+    const result = await writeVerifiedShareCardFile(card, 'cc68')
+    try {
+      expect(liveShareCardFiles()).toContain(result.fileUri)
+      expect(cache.write).toHaveBeenCalledExactlyOnceWith(
+        result.fileUri,
+        card.pngBase64,
+        {
+          encoding: 'base64',
+        }
+      )
+    } finally {
+      result.releaseFile()
+    }
+    expect(liveShareCardFiles()).not.toContain(result.fileUri)
+  })
+
+  it('rejects a mismatched approval or already stale authority before hashing or disk access', async () => {
+    await expect(
+      writeVerifiedShareCardFile(card, 'cc68', 'f'.repeat(64))
+    ).rejects.toThrow('render')
+    await expect(
+      writeVerifiedShareCardFile(card, 'cc68', card.sha256, () => false)
+    ).rejects.toMatchObject({
+      name: 'AbortError',
+    })
+    expect(cache.digest).not.toHaveBeenCalled()
+    expect(cache.mkdir).not.toHaveBeenCalled()
+    expect(cache.write).not.toHaveBeenCalled()
+  })
+
+  it('rejects incorrect bytes for an approved digest before touching the cache', async () => {
+    const incorrect = { ...card, pngBase64: 'aW5jb3JyZWN0' }
+    await expect(writeVerifiedShareCardFile(incorrect, 'cc69-share')).rejects.toThrow(
+      'render'
+    )
+    expect(cache.mkdir).not.toHaveBeenCalled()
+    expect(cache.write).not.toHaveBeenCalled()
+  })
+
+  it('cancels cleanly after hashing and before reserving a path', async () => {
+    const current = vi.fn().mockReturnValueOnce(true).mockReturnValueOnce(false)
+    await expect(
+      writeVerifiedShareCardFile(card, 'cc69-share', card.sha256, current)
+    ).rejects.toMatchObject({
+      name: 'AbortError',
+    })
+    expect(cache.digest).toHaveBeenCalledOnce()
+    expect(cache.mkdir).not.toHaveBeenCalled()
+    expect(cache.write).not.toHaveBeenCalled()
+  })
+
+  it('cleans the reserved share entry when ownership lapses after mkdir', async () => {
+    let current = true
+    cache.mkdir.mockImplementation(() => {
+      current = false
+      return Promise.resolve()
+    })
+    await expect(
+      writeVerifiedShareCardFile(card, 'cc69-share', card.sha256, () => current)
+    ).rejects.toMatchObject({
+      name: 'AbortError',
+    })
+    expect(cache.remove).toHaveBeenCalledExactlyOnceWith(
+      'file:///cache/share-cards/cc69-share-00000000-0000-4000-8000-000000000101',
+      { idempotent: true }
+    )
+    expect(cache.write).not.toHaveBeenCalled()
+    expect(liveShareCardFiles().size).toBe(0)
+  })
+
+  it('cleans the reserved share entry if the isolated storage fixture rejects', async () => {
+    cache.mode = 'cache_failure'
+    await expect(writeVerifiedShareCardFile(card, 'cc69-share')).rejects.toThrow(
+      'storage'
+    )
+    expect(cache.write).not.toHaveBeenCalled()
+    expect(cache.mkdir).not.toHaveBeenCalled()
+    expect(cache.remove).toHaveBeenCalledOnce()
+    expect(liveShareCardFiles().size).toBe(0)
+  })
+})

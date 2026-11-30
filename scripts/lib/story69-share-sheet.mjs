@@ -1136,7 +1136,16 @@ async function proveAndroidEditedReceipt(ctx) {
     throw new Error('share_handoff_digest_mismatch')
   await assertNativeFaceCoverLandmarks(received.stdout)
   assertFreshShareFile(store, before, edited)
-  ctx.maestro(CLOSE_POST_FLOW)
+  console.log(
+    JSON.stringify({
+      editedReceiver: {
+        originalSha256: original,
+        receivedSha256: edited,
+        bytes: received.stdout.length,
+      },
+    })
+  )
+  ctx.maestro(CLOSE_POST_FLOW, { MAESTRO_CC101_RECEIVER_RETURN: '1' })
   console.log('CC101_ANDROID_EDITED_RECEIVER_PASS')
 }
 

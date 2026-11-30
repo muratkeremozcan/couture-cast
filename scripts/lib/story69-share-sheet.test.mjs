@@ -1191,7 +1191,7 @@ describe('runStory69ShareSheet', () => {
 
   for (const outcome of ['matches', 'mismatch', 'no new receipt']) {
     test(`owned Android edited receiver ${outcome}`, async (t) => {
-      const { ctx, reports, events } = fakeDevice(t, 'android')
+      const { ctx, reports, events, digest } = fakeDevice(t, 'android')
       const edited = await editedReceiptFixture()
       const steps = []
       const handoffFile = `cache/share-cards/${NAME_A}/couturecast-card.png`
@@ -1221,6 +1221,11 @@ describe('runStory69ShareSheet', () => {
           if (outcome === 'matches') receipt = edited
           if (outcome === 'mismatch') receipt = png('other bytes')
         }
+        if (flow.endsWith('/close-post-share.yaml')) {
+          assert.deepEqual(env, { MAESTRO_CC101_RECEIVER_RETURN: '1' })
+          assert.ok(logs.includes(expectedReceipt))
+          steps.push('leave owned post')
+        }
       }
       ctx.run = (binary, args, env) => {
         if (args.includes('find')) return handedOff ? handoffFile : ''
@@ -1249,6 +1254,13 @@ describe('runStory69ShareSheet', () => {
         return spawn(binary, args, options)
       }
       const logs = []
+      const expectedReceipt = JSON.stringify({
+        editedReceiver: {
+          originalSha256: digest,
+          receivedSha256: sha(edited),
+          bytes: edited.length,
+        },
+      })
       t.mock.method(console, 'log', (line) => logs.push(line))
       if (outcome === 'matches') {
         await runStory69ShareSheet(ctx)
@@ -1262,13 +1274,14 @@ describe('runStory69ShareSheet', () => {
       } else {
         await assert.rejects(runStory69ShareSheet(ctx), /share_handoff_digest_mismatch/)
         assert.equal(reports.at(-1)[1].passed, false)
+        assert.ok(!logs.includes(expectedReceipt))
         assert.ok(!logs.includes('CC101_ANDROID_EDITED_RECEIVER_PASS'))
       }
       assert.deepEqual(steps, [
         'clear receiver cache',
         'chooser',
         'read receiver',
-        ...(outcome === 'matches' ? ['read lease'] : []),
+        ...(outcome === 'matches' ? ['read lease', 'leave owned post'] : []),
         'uninstall receiver',
       ])
     })

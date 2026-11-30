@@ -23897,6 +23897,8 @@ Choose **Hide faces**, then tap two opposite corners around each face you want t
 
 - [Composer acceptance](../../apps/mobile/components/share-card-composer.privacy.test.tsx)
   covers placement, approval, retry, account and access changes, and the two export digests.
+- [Renderer acceptance](../../apps/mobile/src/lib/share-card-face-privacy.test.ts)
+  covers invalid geometry, cancellation and native PNG validation with synthetic bytes.
 - [Android presentation recreation](../../apps/mobile/components/share-card-presentation.test.tsx)
   proves that matching covers survive root replacement and export waits for approval.
 - [Save adapter](../../apps/mobile/src/lib/share-card-save.native.spec.ts) and

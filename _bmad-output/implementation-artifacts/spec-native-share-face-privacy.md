@@ -100,6 +100,15 @@ preview and Cancel. Android supplies active TalkBack node evidence. The iOS
 fixture observes attached focus requests. Physical screen-reader speech is
 outside this evidence.
 
+Android originals run `46410967151` at `8dc6a56d` proved real edited Save in
+API32 job `141821460962` and API36 job `141821460735`. Both saved PNGs matched
+the approved digest, the covered landmarks and the untouched pixel samples.
+The native encoder used 98 ms and a 6,908 KiB sampled increase on API32, and
+103 ms and a 6,500 KiB sampled increase on API36. Both local Android detector
+probes returned `probe_failed` with `actionable: false`. These runs did not
+produce regular, small or blank detector results. Android offers manual covers.
+The iOS detector remains a fixture probe pending device evidence.
+
 ## Plan Change Log
 
 The maintainer requested the device-local detector evaluation after the full
