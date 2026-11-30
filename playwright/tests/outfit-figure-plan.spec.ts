@@ -128,7 +128,9 @@ test('[P0] [FIGURE-WEB-PLAN] the chosen Plan scenario follows its reshuffled dat
   await expect(firstPreview).toHaveAccessibleName(/preview outfit/i)
   await firstPreview.click()
   const dialog = page.getByRole('dialog', { name: 'Preview outfit' })
+  const scenarios = dialog.getByTestId(/^planner-preview-scenario-/)
   await expect(dialog).toBeVisible()
+  await expect(scenarios).toHaveCount(0)
   await expectFigurePieces(figure, [`${FIRST_DAY}-morning-v1`])
   await page.keyboard.press('Escape')
   await expect(figure).toHaveCount(0)
@@ -137,7 +139,11 @@ test('[P0] [FIGURE-WEB-PLAN] the chosen Plan scenario follows its reshuffled dat
   const density = page.getByRole('combobox', { name: 'Looks per day' })
   await density.selectOption('2')
   await firstPreview.click()
-  await dialog.getByTestId('planner-preview-scenario-midday').click()
+  await expect(scenarios).toHaveText(['Morning', 'Midday'])
+  const midday = dialog.getByTestId('planner-preview-scenario-midday')
+  await midday.click()
+  await expect(midday).toBeFocused()
+  await expect(midday).toHaveAttribute('aria-pressed', 'true')
   await expectFigurePieces(figure, [`${FIRST_DAY}-midday-v1`])
   const untagged = dialog.getByTestId('planner-preview-piece-1')
   await expect(untagged).toHaveText('Garment')
@@ -147,6 +153,9 @@ test('[P0] [FIGURE-WEB-PLAN] the chosen Plan scenario follows its reshuffled dat
   )
   await page.keyboard.press('Escape')
   await expect(figure).toHaveCount(0)
+  await expect(firstPreview).toBeFocused()
+
+  await expect(page.getByTestId(`planner-preview-outfit-${FAILED_DAY}`)).toHaveCount(0)
 
   await reshuffle.focus()
   try {

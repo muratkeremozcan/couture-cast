@@ -492,6 +492,8 @@ describe('Screen budget and first content: native Looks', () => {
         }
         if (segment === 'plan' && fixture !== 'populated') {
           // TEA P4: a member who never scrolls sees what Premium adds and its one Upgrade.
+          expect(screen.queryAllByTestId(/^planner-preview-outfit-/)).toEqual([])
+          expect(screen.queryByTestId('outfit-figure')).toBeNull()
           const upgrade = within(first).getByTestId('plan-upgrade')
           const band = foldBand()
           const box = upgrade.getBoundingClientRect()

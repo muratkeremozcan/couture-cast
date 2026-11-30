@@ -286,6 +286,8 @@ function countPlannerReads(page: Page) {
 async function expectFreePreview(page: Page, upgradeHref: string) {
   const preview = page.getByTestId('plan-free-preview')
   await expect(preview).toBeVisible()
+  await expect(page.getByTestId(/^planner-preview-outfit-/)).toHaveCount(0)
+  await expect(page.getByTestId('outfit-figure')).toHaveCount(0)
   await expect(preview.locator('[data-testid^="plan-free-day-"]')).toHaveCount(7)
   for (let day = 0; day < 7; day += 1)
     await expect(preview.getByTestId(`plan-free-day-${day}`)).toBeVisible()

@@ -16,7 +16,11 @@
 // Learning path Step 90: Trips.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-90-trips
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-95-see-an-outfit-on-a-figure
-import { memberLookbookDraftKey, SAMPLE_CATALOG } from '@couture/utils'
+import {
+  memberLookbookDraftKey,
+  plannerLooksPreferenceKey,
+  SAMPLE_CATALOG,
+} from '@couture/utils'
 import {
   act,
   configure,
@@ -368,6 +372,7 @@ describe('Native Looks tab (Story CC-7.12)', () => {
     screenFocus.reset()
     localStorage.removeItem(memberLookbookDraftKey(MEMBER))
     localStorage.removeItem(memberLookbookDraftKey(OTHER_MEMBER))
+    localStorage.removeItem(plannerLooksPreferenceKey(MEMBER))
     vi.clearAllMocks()
   })
 
@@ -1589,20 +1594,39 @@ describe('Native Looks tab (Story CC-7.12)', () => {
       expect(screen.queryByTestId('outfit-figure')).toBeNull()
       await userEvent.click(preview)
       const dialog = await screen.findByTestId('planner-outfit-preview')
+      expect(within(dialog).queryAllByTestId(/^planner-preview-scenario-/)).toEqual([])
       expect(figurePieceIds(within(dialog).getByTestId('outfit-figure'))).toEqual([
         `${date}-morning-v1`,
       ])
       await userEvent.click(within(dialog).getByTestId('planner-outfit-preview-close'))
       await waitFor(() => expect(screen.queryByTestId('outfit-figure')).toBeNull())
       await waitFor(() => expect(preview).toHaveFocus())
+
+      const density = screen.getByRole('button', { name: 'Looks per day, 1' })
+      await userEvent.click(density)
+      await userEvent.click(screen.getByRole('radio', { name: '2' }))
+      expect(density).toHaveAccessibleName('Looks per day, 2')
+      await userEvent.click(density)
+
       await userEvent.click(reshuffle)
       await waitFor(() =>
         expect(day.getAllByText('Light layer version 2.').length).toBeGreaterThan(0)
       )
       await userEvent.click(preview)
-      const figure = await screen.findByTestId('outfit-figure')
+      const updated = within(await screen.findByTestId('planner-outfit-preview'))
+      const figure = updated.getByTestId('outfit-figure')
       expect(figurePieceIds(figure)).toEqual([`${date}-morning-v2`])
       expect(within(figure).getByTestId('outfit-figure-fallback-0')).toBeVisible()
+      expect(
+        updated
+          .getAllByTestId(/^planner-preview-scenario-/)
+          .map((choice) => choice.textContent)
+      ).toEqual(['Morning', 'Midday'])
+      const midday = updated.getByRole('button', { name: 'Midday' })
+      await userEvent.click(midday)
+      expect(midday).toHaveFocus()
+      expect(midday).toHaveAttribute('aria-selected', 'true')
+      expect(figurePieceIds(figure)).toEqual([`${date}-midday-v2`])
     })
 
     it('[P0] [D10] a free member on Plan sees the free preview with one Upgrade to Profile', async () => {
@@ -1624,6 +1648,8 @@ describe('Native Looks tab (Story CC-7.12)', () => {
       const first = screen.getByTestId('looks-first-content')
       const preview = await within(first).findByTestId('plan-free-preview')
       expect(preview).toHaveTextContent(i18n.t('looks.freePlan.line'))
+      expect(screen.queryAllByTestId(/^planner-preview-outfit-/)).toEqual([])
+      expect(screen.queryByTestId('outfit-figure')).toBeNull()
       const upgrades = screen.getAllByTestId('plan-upgrade')
       expect(upgrades).toHaveLength(1)
       expect(screen.queryByTestId('planner-locked')).toBeNull()
