@@ -14,7 +14,10 @@ import {
 } from '@couture/utils'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { ReactElement } from 'react'
+import { I18nextProvider } from 'react-i18next'
 import { afterEach, expect, it, vi } from 'vitest'
+import { getI18n } from '../../i18n'
 import { TodayOutfitPicture } from './today-outfit-picture'
 
 const top: TodaySlot = {
@@ -36,12 +39,19 @@ const bottom: TodaySlot = {
 const alternative: TodaySlot = { ...bottom, itemId: 'sample:g:dark-jeans' }
 const strings = getGuestPreviewStrings('en-US')
 
+function renderPicture(picture: ReactElement, locale = 'en-US') {
+  const i18n = getI18n(locale)
+  return render(picture, {
+    wrapper: ({ children }) => <I18nextProvider i18n={i18n}>{children}</I18nextProvider>,
+  })
+}
+
 function mount(
   slots: TodaySlot[],
   getOptions = (index: number) => [slots[index]!, alternative]
 ) {
   const choose = vi.fn()
-  const view = render(
+  const view = renderPicture(
     <TodayOutfitPicture
       figureLabel="Preview outfit"
       slots={slots}
@@ -62,7 +72,7 @@ it('[7.19-SWAP] names an owned slot and its current option with the localized su
     subtype: 'ankle-boots',
     imageAccess: undefined,
   }
-  render(
+  renderPicture(
     <TodayOutfitPicture
       figureLabel="Preview outfit"
       slots={[slot]}
@@ -70,7 +80,8 @@ it('[7.19-SWAP] names an owned slot and its current option with the localized su
       locale="fr-FR"
       getOptions={() => [slot]}
       onChoose={vi.fn()}
-    />
+    />,
+    'fr-FR'
   )
   const opener = screen.getByTestId('today-outfit-slot-0')
   expect(opener).toHaveAccessibleName(/Bottines/)
@@ -149,7 +160,7 @@ it('[7.18-SWAP-002] expands the sample picture sheet and focuses the first revea
   ]
   const user = userEvent.setup()
   const choose = vi.fn()
-  render(
+  renderPicture(
     <TodayOutfitPicture
       figureLabel="Preview outfit"
       slots={[todayCatalogSlot(current)]}

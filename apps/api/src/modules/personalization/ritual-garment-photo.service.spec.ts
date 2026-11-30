@@ -25,7 +25,7 @@ function harness(accountStatus: string) {
       preferences: { compliance: { accountStatus, guardianConsentRequired: true } },
     },
   })
-  const findMany = vi.fn().mockResolvedValue([
+  const garments = [
     {
       id: topId,
       user_id: teen.userId,
@@ -43,7 +43,10 @@ function harness(accountStatus: string) {
       mime_type: 'image/png',
       has_bg_cleanup: true,
     },
-  ])
+  ]
+  const findMany = vi.fn(({ where }: { where: { id: { in: string[] } } }) =>
+    Promise.resolve(garments.filter(({ id }) => where.id.in.includes(id)))
+  )
   const signReadUrl = vi.fn((path: string) =>
     path === bottomPath
       ? Promise.reject(new Error('Fixture photo is unavailable'))
