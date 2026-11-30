@@ -129,10 +129,9 @@ export async function scrollPages({ page, dragUp, maxDrags = MAX_DRAGS }) {
 /**
  * What a capture keeps of its scroll-through: `fullText`, the stitched text of every page
  * (stitchPages, stepping `expectedShift` across a page that shares no text with its neighbour),
- * and, for a screen that scrolls, `pages` with each page's probe answer, `pageShift` and
- * `reachedBottom` (scrollPages saw the last drag show the same page again, so the last page is
- * the bottom and its step may be short, r49 P2-4), which the judge reads to name and judge each
- * page's text. A screen of one page keeps none of them.
+ * `reachedBottom` records whether the last drag showed the same page again. A screen that
+ * scrolls also keeps `pages` with their probe answers and `pageShift`, which the judge
+ * reads for each page. A screen of one page keeps its original capture and the bottom proof.
  */
 export function attachPages(
   capture,
@@ -140,6 +139,7 @@ export function attachPages(
   expectedShift,
   { reachedBottom = false } = {}
 ) {
+  capture.reachedBottom = reachedBottom === true
   if (pages.length < 2) {
     capture.fullText = undefined
     return capture
@@ -156,7 +156,6 @@ export function attachPages(
   )
   capture.pages = pages
   capture.pageShift = expectedShift
-  capture.reachedBottom = reachedBottom === true
   return capture
 }
 
@@ -164,8 +163,9 @@ export function attachPages(
 // real Details control and restore the original scroll position.
 export async function witnessHomeFigure(capture, { revealAndCloseDetails, restoredTop }) {
   const name = 'Preview outfit'
-  const figure = capture.fullText?.filter((key) => key.startsWith('["outfit-figure",'))
-  if (!capture.reachedBottom || !figure) throw new Error('live_font_home_census_required')
+  if (!capture.reachedBottom) throw new Error('live_font_home_census_required')
+  const census = capture.fullText ?? stitchPages([capture.nodes])
+  const figure = census.filter((key) => key.startsWith('["outfit-figure",'))
   if (capture.fontScale < 1.5) {
     if (figure.length !== 1 || figure[0] !== JSON.stringify(['outfit-figure', name]))
       throw new Error('live_font_home_inline_figure_required')

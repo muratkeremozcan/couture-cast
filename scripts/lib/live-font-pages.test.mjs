@@ -69,6 +69,35 @@ test('the Home figure receipt depends on its actual placement and a restored Det
   )
 })
 
+test('a complete one-page Home census proves both figure placements', async () => {
+  for (const [fontScale, placement] of [
+    [1.353, 'inline'],
+    [1.786, 'details'],
+  ]) {
+    const nodes = [...layout('Today').nodes]
+    if (placement === 'inline')
+      nodes.push({ ...at('Preview outfit', 300), id: 'outfit-figure' })
+    const capture = attachPages({ nodes, fontScale }, [{ nodes }], 350, {
+      reachedBottom: true,
+    })
+    let opens = 0
+    const device = {
+      revealAndCloseDetails: () => opens++,
+      restoredTop: () => nodes,
+    }
+    assert.equal(capture.fullText, undefined)
+    await assert.rejects(
+      witnessHomeFigure({ ...capture, reachedBottom: false }, device),
+      /live_font_home_census_required/
+    )
+    assert.deepEqual(await witnessHomeFigure(capture, device), {
+      placement,
+      name: 'Preview outfit',
+    })
+    assert.equal(opens, placement === 'details' ? 1 : 0)
+  }
+})
+
 /**
  * A device whose hierarchy reads follow `script` (layout names, the last repeated), and whose
  * probe answers are numbered, logging every read, probe and pause in order.
