@@ -771,7 +771,8 @@ export function ShareCardComposer({
   useEffect(() => {
     abortRef.current?.abort()
     if (privatePreview) restoreEditorFocus.current = true
-    discardFaceApproval(true)
+    discardFaceApproval(!access.retired)
+    if (access.retired) onRetainedFaceCoversChange?.(undefined)
   }, [access.revision])
   useEffect(() => {
     if (!open || !source || !sourceAvailable) {
@@ -1065,7 +1066,7 @@ export function ShareCardComposer({
     } finally {
       saveGuard.current = false
       setSaving(false)
-      if (stillCurrent()) setBusy(false)
+      if (scopeCurrent(captured.generation)) setBusy(false)
     }
     // Settled and the global lock already released. A sign-out or identity change
     // supersedes the attempt: no feedback and no event. An unmounted composer never advances

@@ -56,7 +56,10 @@ export function subscribeShareCardPresentation(listener: () => void) {
 /** A Fabric root owns callbacks; the small composition draft survives its replacement. */
 export function acquireShareCardPresentation(root: object) {
   watchIdentity()
-  if (snapshot.root !== root) invoker = null
+  if (snapshot.root !== root) {
+    if (snapshot.root) snapshot.draft?.sourceAccess?.recheckPresentation()
+    invoker = null
+  }
   const draft =
     snapshot.draft?.member === mobileApplicationUserId() ? snapshot.draft : null
   publish({ root, draft })
