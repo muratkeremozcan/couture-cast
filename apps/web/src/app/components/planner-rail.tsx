@@ -193,7 +193,7 @@ function TimesOfDayControl({
               {PLANNER_TIME_SLOTS.map((slot) => (
                 <label
                   key={slot}
-                  className="inline-flex min-h-11 min-w-11 max-w-full cursor-pointer items-center gap-2 rounded-md border border-line-strong bg-theme-card-bg px-3 py-1 font-semibold focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink"
+                  className="inline-flex min-h-11 min-w-11 max-w-full cursor-pointer items-center gap-2 rounded-md border border-line-strong bg-theme-card-bg px-2 py-1 font-semibold focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink"
                 >
                   <input
                     type="checkbox"
@@ -202,7 +202,7 @@ function TimesOfDayControl({
                       if (onToggle(slot)) setRejectedChanges(0)
                       else setRejectedChanges((count) => count + 1)
                     }}
-                    className="h-4 w-4 shrink-0 accent-inverse"
+                    className="h-4 min-h-0 w-4 min-w-0 shrink-0 accent-inverse focus-visible:!shadow-none focus-visible:!outline-none"
                     data-testid={`planner-time-of-day-${slot}`}
                   />
                   <span className="min-w-0 break-words">{slotLabel(slot)}</span>
