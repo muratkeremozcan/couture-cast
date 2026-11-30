@@ -45,6 +45,9 @@ tags:
           id: share-card-edited-native-encoder
       - assertNotVisible:
           id: share-card-share
+          enabled: true
+      - assertVisible:
+          id: share-card-share-unavailable
       - runFlow: story68/dismiss-share-card.yaml
       - assertVisible:
           id: community-post-detail

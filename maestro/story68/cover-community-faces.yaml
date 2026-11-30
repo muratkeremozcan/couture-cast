@@ -38,9 +38,12 @@ appId: ${MAESTRO_APP_ID}
     text: '2 covers placed.'
 - tapOn:
     id: share-card-review-covers
+# The original loaded preview is still visible while Expo Go encodes the edit.
 - extendedWaitUntil:
     visible:
       id: share-card-preview-loaded(-.*)?
+      above:
+        id: share-card-edit-covers
     timeout: 20000
     label: 'edited_preview_not_loaded'
 - scrollUntilVisible:

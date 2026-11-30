@@ -52,14 +52,29 @@ appId: ${MAESTRO_APP_ID}
       id: community-card-open-${MAESTRO_POST_ID}
     timeout: 6000
     label: 'owned_post_not_reached_through_latest'
-# Keep the nightly's title launcher. The selected photo is already the exact owned ID.
-- scrollUntilVisible:
-    element:
-      id: community-card-title-${MAESTRO_POST_ID}
-    direction: DOWN
-    timeout: 12000
-    centerElement: true
-    label: 'owned_post_title_not_reachable'
+# Keep the title launcher. Expo Go's one-card fixture can be pinned at the feed edge.
+- runFlow:
+    when:
+      true: ${MAESTRO_APP_ID === 'host.exp.exponent'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: community-card-title-${MAESTRO_POST_ID}
+          direction: DOWN
+          timeout: 12000
+          centerElement: false
+          label: 'owned_post_title_not_reachable'
+- runFlow:
+    when:
+      true: ${MAESTRO_APP_ID !== 'host.exp.exponent'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: community-card-title-${MAESTRO_POST_ID}
+          direction: DOWN
+          timeout: 12000
+          centerElement: true
+          label: 'owned_post_title_not_reachable'
 - tapOn:
     id: community-card-title-${MAESTRO_POST_ID}
 - extendedWaitUntil:

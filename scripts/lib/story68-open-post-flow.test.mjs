@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
+import { parseAllDocuments } from 'yaml'
 
 const flow = fs.readFileSync(
   fileURLToPath(new URL('../../maestro/story68/open-post.yaml', import.meta.url)),
@@ -52,12 +54,31 @@ test('iOS restores the visible Latest navigation before the bounded walk', () =>
 })
 
 test('the selected post title opens detail before the Share control is reached', () => {
-  const locate =
-    /\n- scrollUntilVisible:\n\s+element:\n\s+id: community-card-title-\$\{MAESTRO_POST_ID\}\n\s+direction: DOWN\n\s+timeout: 12000\n\s+centerElement: true\n\s+label: 'owned_post_title_not_reachable'/.exec(
-      flow
+  const [, document] = parseAllDocuments(flow)
+  const commands = document.toJS()
+  const tap = commands.findIndex((step) => step.tapOn?.id === TITLE)
+  assert.ok(tap >= 2)
+  const positions = commands.slice(tap - 2, tap).map((step) => step.runFlow)
+  for (const [appId, centerElement] of [
+    ['host.exp.exponent', false],
+    ['com.couturecast.story68', true],
+  ]) {
+    const selected = positions.filter(({ when }) =>
+      runInNewContext(when.true.slice(2, -1), { MAESTRO_APP_ID: appId })
     )
-  assert.ok(locate)
-  assert.ok(locate.index < flow.indexOf(`- tapOn:\n    id: ${TITLE}`))
+    assert.equal(selected.length, 1)
+    assert.deepEqual(selected[0].commands, [
+      {
+        scrollUntilVisible: {
+          element: { id: TITLE },
+          direction: 'DOWN',
+          timeout: 12000,
+          centerElement,
+          label: 'owned_post_title_not_reachable',
+        },
+      },
+    ])
+  }
   assert.match(
     flow,
     /- tapOn:\n\s+id: community-card-title-\$\{MAESTRO_POST_ID\}\n- extendedWaitUntil:\n\s+visible:\n\s+id: community-post-detail\n\s+timeout: \d+\n- scrollUntilVisible:\n\s+element:\n\s+id: community-share-card-open-\$\{MAESTRO_POST_ID\}/

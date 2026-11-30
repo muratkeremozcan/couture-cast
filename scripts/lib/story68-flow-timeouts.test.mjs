@@ -107,16 +107,28 @@ function declaredOpenPostWorstCase() {
   // The guarded opener tap is a retry; every attempt repeats its waits and steps.
   const guarded = (b) => b.startsWith('- retry:')
   const attempts = (b) => Number(/maxRetries:\s*(\d+)/.exec(b)[1]) + 1
-  const sharedBlocks = blocks.filter(
-    (b) => guarded(b) || !/platform: (iOS|Android)/.test(b)
+  const titleSearches = blocks.filter((b) =>
+    b.includes("label: 'owned_post_title_not_reachable'")
   )
-  const shared = sum(
-    sharedBlocks.map((b) => {
+  assert.equal(titleSearches.length, 2)
+  const titleCosts = titleSearches.map(cost)
+  // The app ID checks both run. Exactly one waits for the owned post title.
+  const titleBudget = {
+    waits: Math.max(...titleCosts.map(({ waits }) => waits)),
+    steps: titleSearches.length + Math.max(...titleCosts.map(({ steps }) => steps)),
+  }
+  const sharedBlocks = blocks.filter(
+    (b) =>
+      !titleSearches.includes(b) && (guarded(b) || !/platform: (iOS|Android)/.test(b))
+  )
+  const shared = sum([
+    titleBudget,
+    ...sharedBlocks.map((b) => {
       const part = cost(b)
       const n = guarded(b) ? attempts(b) : 1
       return { waits: part.waits * n, steps: part.steps * n }
-    })
-  )
+    }),
+  ])
   const worst = (platform) => {
     const own = sum(
       blocks.filter((b) => !guarded(b) && b.includes(`platform: ${platform}`)).map(cost)

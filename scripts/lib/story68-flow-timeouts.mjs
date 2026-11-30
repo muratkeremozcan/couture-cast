@@ -50,10 +50,12 @@ export const EXPO_GO_OPEN_WORST_CASE_MS =
  * its title (12 s), detail (15 s), the Share control scroll (30 s) and preview (20 s). Three
  * feed-state checks and the iOS scroll restore (12 s) precede the walk. Each Next
  * iteration budgets a guard and tap.
+ * Two app ID checks select the one title search without charging both searches.
  * Each Share attempt budgets two title guards, the iOS lift and a 5 s composer wait.
  */
 const OPEN_POST_TIMEOUT_MS = 362_500
 const OPEN_POST_NEXT_ATTEMPTS = 2
+const OPEN_POST_TITLE_APP_CHECKS = 2
 export const OPEN_POST_TAP_ATTEMPTS = 3
 export const OPEN_POST_PRESS_WAIT_MS = 5_000
 // The attempt guard, the lift swipe and the guard before the tap each cost one budgeted step.
@@ -62,7 +64,7 @@ export const OPEN_POST_WORST_CASE_MS =
   FLOW_STARTUP_MS +
   113_000 +
   12_000 +
-  (3 + OPEN_POST_NEXT_ATTEMPTS * 2) * CONDITION_CHECK_MS +
+  (3 + OPEN_POST_NEXT_ATTEMPTS * 2 + OPEN_POST_TITLE_APP_CHECKS) * CONDITION_CHECK_MS +
   OPEN_POST_TAP_ATTEMPTS *
     (OPEN_POST_PRESS_WAIT_MS + OPEN_POST_ATTEMPT_STEPS * CONDITION_CHECK_MS)
 
