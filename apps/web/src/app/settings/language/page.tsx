@@ -32,9 +32,11 @@ export default function LanguagePage() {
       topic="language"
       titleKey="display.title"
       onBack={() => {
-        requestProfileDisplayFocus()
         if (hasAppHistoryBelow()) router.back()
-        else router.replace('/settings')
+        else {
+          requestProfileDisplayFocus()
+          router.replace('/settings')
+        }
       }}
     >
       <div className="grid gap-4 sm:grid-cols-2">

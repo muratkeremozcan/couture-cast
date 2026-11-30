@@ -10,6 +10,7 @@ import {
   useReducer,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -43,6 +44,7 @@ import {
   styleForecastSampleWeather,
   todayCatalogSlot,
   isWeatherObservationStale,
+  subscribeWeatherObservationAge,
   undoMemberSampleSwaps,
   updateMemberSampleOutfit,
   type GuestPreviewStrings,
@@ -926,8 +928,19 @@ function TodayWeather({
   readFailed: boolean
 }) {
   const { temperatureUnit } = useDisplayPreferences()
-  const observationStale =
-    ritual && (readFailed || isWeatherObservationStale(ritual.weather, readAt))
+  const observation = ritual?.weather
+  const aged = useSyncExternalStore(
+    useCallback(
+      (notify) =>
+        observation
+          ? subscribeWeatherObservationAge(observation, notify)
+          : () => undefined,
+      [observation]
+    ),
+    () => Boolean(observation && isWeatherObservationStale(observation)),
+    () => Boolean(observation && isWeatherObservationStale(observation, readAt))
+  )
+  const observationStale = readFailed || aged
   const { t } = useTranslation(undefined, { i18n: getI18n() })
   return (
     <p data-testid="weather-header" className={weatherLineClass}>
@@ -942,11 +955,11 @@ function TodayWeather({
             )}
           </span>
           <span>{t(`home.today.conditions.${ritual.weather.current.condition}`)}</span>
-          {observationStale && (
-            <span role="status" data-testid="today-weather-stale">
-              {t('display.weatherStale')}
-            </span>
-          )}
+          <span role="status">
+            {observationStale && (
+              <span data-testid="today-weather-stale">{t('display.weatherStale')}</span>
+            )}
+          </span>
         </>
       ) : (
         t('home.today.weatherUnavailable')

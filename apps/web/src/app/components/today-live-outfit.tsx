@@ -11,6 +11,7 @@ import type {
   ScenarioName,
 } from '@couture/api-client/contracts/http'
 import {
+  formatWeatherTemperatureText,
   applyTodaySlotEdits,
   buildTodaySlots,
   formatPreviewString,
@@ -164,7 +165,9 @@ export function TodayLiveOutfit({
             ))}
           </div>
         )}
-        <p className="text-sm">{outfit.comfortNotes}</p>
+        <p className="text-sm">
+          {formatWeatherTemperatureText(outfit.comfortNotes, temperatureUnit)}
+        </p>
         {outfit.reasoningBadges.map((badge) => (
           <details key={badge.key} data-testid={`reasoning-badge-${badge.key}`}>
             <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">
@@ -172,7 +175,9 @@ export function TodayLiveOutfit({
             </summary>
             <ul className="list-disc space-y-1 pl-5 text-sm">
               {badge.bullets.map((bullet, index) => (
-                <li key={index}>{bullet}</li>
+                <li key={index}>
+                  {formatWeatherTemperatureText(bullet, temperatureUnit)}
+                </li>
               ))}
             </ul>
           </details>

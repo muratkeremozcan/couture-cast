@@ -52,6 +52,7 @@ import { TelemetryModule } from '../telemetry/telemetry.module'
     LocationPreferencesService,
     PrismaLocationPreferencesRepository,
     LOCATION_FORECAST_PROVIDER,
+    WeatherRepository,
   ],
 })
 export class LocationPreferencesModule {}

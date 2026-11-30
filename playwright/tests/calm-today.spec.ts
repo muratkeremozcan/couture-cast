@@ -44,6 +44,26 @@ async function topToBottom(...parts: Locator[]) {
   }
 }
 
+test('Today labels the same observation once it ages past an hour @local-lane', async ({
+  page,
+  interceptNetworkCall,
+}) => {
+  await page.clock.install({ time: FIXED_NOW })
+  const { router } = await openFixtureShell(page, interceptNetworkCall, {
+    mode: 'populated',
+    screen: 'home',
+  })
+  await page.goto('/')
+  await waitForShellSettled(page, router)
+
+  const weather = page.getByTestId('weather-header')
+  await expect(weather).toContainText('70°F')
+  await expect(weather.getByTestId('today-weather-stale')).toHaveCount(0)
+  await page.clock.fastForward(30 * 60_000 + 1)
+  await expect(weather.getByRole('status')).toHaveText('Last known weather')
+  await expect(weather).toContainText('70°F')
+})
+
 test.describe('CC-7.13 Calm Today @local-lane', () => {
   test.beforeEach(async ({ page }) => {
     await page.clock.setFixedTime(FIXED_NOW)

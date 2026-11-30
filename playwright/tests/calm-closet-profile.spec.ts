@@ -301,6 +301,10 @@ test.describe('CC-7.16 Calm Closet and Profile @local-lane', () => {
     await expect(page).toHaveURL(/settings$/)
     await expect(displayRow).toBeFocused()
     await displayRow.press('Enter')
+    await expect(page).toHaveURL(/settings\/language$/)
+    await page.goBack()
+    await expect(displayRow).toBeFocused()
+    await displayRow.press('Enter')
 
     const appearance = page.getByRole('combobox', { name: 'Appearance' })
     const temperature = page.getByRole('combobox', { name: 'Temperature' })
@@ -320,6 +324,8 @@ test.describe('CC-7.16 Calm Closet and Profile @local-lane', () => {
     await page.goto('/settings/language')
     await appearance.selectOption('system')
     await expect(root).toHaveCSS('color-scheme', 'light')
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await expect(root).toHaveCSS('color-scheme', 'dark')
   })
 
   test('[P1] [7.16-ACC-001] Language offers expandable help in place', async ({

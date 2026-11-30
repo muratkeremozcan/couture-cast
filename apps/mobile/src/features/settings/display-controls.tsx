@@ -6,22 +6,49 @@ import {
   TEMPERATURE_OPTIONS,
   type DisplayPreferences,
 } from '@couture/utils'
+import {
+  defaultSupportedLocale,
+  resolveSupportedLocale,
+  type SupportedLocale,
+} from '@couture/api-client/contracts/http'
 import { Text, View } from '@/components/themed'
 import {
   updateNativeDisplayPreferences,
   useNativeDisplayPreferences,
 } from '@/src/lib/display-preferences'
 import { useTokens } from '@/src/theme/tokens'
+import { mobileApplicationUserId, mobileIdentityEpoch } from '@/src/lib/mobile-auth'
+import { readLatestRitualCache, ritualCacheOwner } from '@/src/lib/ritual-cache'
+import { shareWidgetData } from '@/src/lib/widget-share'
+
+async function updateWidgetUnit(locale: SupportedLocale) {
+  const owner = mobileApplicationUserId()
+  const epoch = mobileIdentityEpoch()
+  if (!owner) return
+  const entry = await readLatestRitualCache(ritualCacheOwner(owner), locale)
+  if (!entry || mobileApplicationUserId() !== owner || mobileIdentityEpoch() !== epoch) {
+    return
+  }
+  await shareWidgetData(entry.data, locale, entry.timestamp, entry.alertPreferences)
+}
 
 export function NativeDisplayControls() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const preferences = useNativeDisplayPreferences()
   const { colors, radius } = useTokens()
   const [failed, setFailed] = useState(false)
 
   function update(changes: Partial<DisplayPreferences>) {
     setFailed(false)
-    void updateNativeDisplayPreferences(changes).then((saved) => setFailed(!saved))
+    void updateNativeDisplayPreferences(changes).then((saved) => {
+      setFailed(!saved)
+      if (saved && changes.temperatureUnit !== undefined) {
+        const locale = resolveSupportedLocale(i18n.language) ?? defaultSupportedLocale
+        void updateWidgetUnit(locale).catch(() => {
+          // Widget publication is best effort. The device preference is already saved.
+        })
+      }
+    })
   }
 
   function renderOptions<K extends keyof DisplayPreferences>(

@@ -279,7 +279,7 @@ export class RitualService implements OnModuleDestroy {
         .getLatestWeather(selectedLocation.locationKey)
         .then((weather) =>
           locationId === undefined && this.weatherRefresh
-            ? this.weatherRefresh.refreshIfStale(weather)
+            ? this.weatherRefresh.refreshIfStale(weather, userId)
             : weather
         ),
     ])

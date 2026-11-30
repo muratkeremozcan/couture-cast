@@ -161,6 +161,7 @@ vi.mock('@/src/lib/native-notification-fixture', () => ({
 import { Platform } from 'react-native'
 import RootLayout from '@/app/_layout'
 import { renderStackTopBar, tabsAnchorListeners } from '@/src/components/app-top-bar'
+import { updateNativeDisplayPreferences } from '@/src/lib/display-preferences'
 
 const originalOS = Platform.OS
 function setOS(os: string) {
@@ -296,6 +297,18 @@ describe('RootLayout startup', () => {
 
     expect(layout.statusBars.length).toBeGreaterThan(0)
     expect(layout.statusBars.every((props) => props.style === 'auto')).toBe(true)
+  })
+
+  it('uses light status bar icons for a forced dark app appearance', async () => {
+    await expect(updateNativeDisplayPreferences({ appearance: 'dark' })).resolves.toBe(
+      true
+    )
+    try {
+      await mountLayout()
+      expect(layout.statusBars.at(-1)).toMatchObject({ style: 'light' })
+    } finally {
+      await updateNativeDisplayPreferences({ appearance: 'system' })
+    }
   })
 
   // Story 6.16 D10: the guest preview and its review are never recorded as screens.

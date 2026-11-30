@@ -29,6 +29,7 @@ import Link from 'next/link'
 import {
   DEFAULT_PLANNER_TIME_SLOTS,
   formatLocalizedList,
+  formatWeatherTemperatureText,
   getGuestPreviewStrings,
   parsePlannerTimeSlots,
   PLANNER_TIME_SLOTS,
@@ -281,6 +282,7 @@ function OutfitCard({
   outfit: PlannerScenarioOutfit
   t: (key: string, options?: Record<string, unknown>) => string
 }) {
+  const { temperatureUnit } = useDisplayPreferences()
   return (
     <li
       className="space-y-2 border-t border-theme-card-border pt-3"
@@ -302,7 +304,9 @@ function OutfitCard({
           <GarmentThumb key={garment.id} garment={garment} t={t} />
         ))}
       </ul>
-      <p className="text-xs text-ink-muted">{outfit.comfortNotes}</p>
+      <p className="text-xs text-ink-muted">
+        {formatWeatherTemperatureText(outfit.comfortNotes, temperatureUnit)}
+      </p>
       {outfit.reasoningBadges.length > 0 && (
         <ul className="flex flex-wrap gap-1">
           {outfit.reasoningBadges.map((badge) => (

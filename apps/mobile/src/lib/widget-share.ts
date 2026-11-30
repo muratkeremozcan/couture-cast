@@ -1,6 +1,6 @@
 // Story 3.3 Task 1 step 1 owner: serialize localized widget data and persist one atomic native payload.
-import { getSavedSettings } from './settings-storage'
-import type { TemperaturePreference } from '@couture/utils'
+import { currentNativeDisplayPreferences } from './display-preferences'
+import { formatWeatherTemperatureText, type TemperaturePreference } from '@couture/utils'
 import { NativeModules, Platform } from 'react-native'
 import type {
   AlertPreferences,
@@ -243,8 +243,10 @@ export function createWidgetData(
     ),
     currentConditionIcon: current.condition,
     currentConditionText: copy.condition,
-    nowOutfitSummary:
+    nowOutfitSummary: formatWeatherTemperatureText(
       outfits.find((outfit) => outfit.scenario === nowScenario)?.comfortNotes ?? '',
+      temperatureUnit
+    ),
     nextHourTime: nextHourEntry
       ? formatForecastTime(nextHourEntry.forecastAt, locale, weather.timezone)
       : '',
@@ -257,7 +259,10 @@ export function createWidgetData(
       ? formatPrecipitation(nextHourEntry.precipitationProbability, locale)
       : '',
     nextOutfitSummary: nextHourEntry
-      ? (outfits.find((outfit) => outfit.scenario === nextScenario)?.comfortNotes ?? '')
+      ? formatWeatherTemperatureText(
+          outfits.find((outfit) => outfit.scenario === nextScenario)?.comfortNotes ?? '',
+          temperatureUnit
+        )
       : '',
     lastUpdated: new Date(lastUpdatedMs).toISOString(),
     locale,
@@ -281,7 +286,7 @@ export async function shareWidgetData(
   lastUpdatedMs = Date.now(),
   alertPreferences?: AlertPreferences
 ): Promise<void> {
-  const { temperatureUnit } = await getSavedSettings()
+  const { temperatureUnit } = currentNativeDisplayPreferences()
   const widgetData = createWidgetData(
     ritual,
     locale,

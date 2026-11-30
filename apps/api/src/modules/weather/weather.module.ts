@@ -20,6 +20,6 @@ import { TelemetryModule } from '../telemetry/telemetry.module'
       inject: [WeatherRepository],
     },
   ],
-  exports: [WeatherQueryService, WeatherRepository],
+  exports: [WeatherQueryService],
 })
 export class WeatherModule {}

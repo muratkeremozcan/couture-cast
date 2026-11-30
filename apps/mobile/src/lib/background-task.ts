@@ -3,6 +3,7 @@
 import * as BackgroundTask from 'expo-background-task'
 import * as TaskManager from 'expo-task-manager'
 import { getSavedSettings } from './settings-storage'
+import { loadNativeDisplayPreferences } from './display-preferences'
 import { readLatestRitualCache, ritualCacheOwner, saveRitualCache } from './ritual-cache'
 import { createMobileApiClient } from './api-client'
 import { mobileApplicationUserId, resolveMobileAccessToken } from './mobile-auth'
@@ -33,7 +34,10 @@ TaskManager.defineTask(RITUAL_BACKGROUND_TASK, () =>
 
 async function refreshRitualCache() {
   try {
-    const settings = await getSavedSettings()
+    const [settings] = await Promise.all([
+      getSavedSettings(),
+      loadNativeDisplayPreferences(),
+    ])
     const locale = settings.locale ?? defaultSupportedLocale
 
     // The member is known only once the token resolver has verified (and on a cold wake,

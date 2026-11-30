@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useCallback, useSyncExternalStore } from 'react'
 import { Pressable, StyleSheet } from 'react-native'
 import { Text, View } from '@/components/themed'
 import {
@@ -15,7 +15,11 @@ import {
   getTemperatureUnit,
 } from '@/src/lib/formatters'
 import i18n from '@/src/lib/i18n'
-import { formatWeatherAltText, isWeatherObservationStale } from '@couture/utils'
+import {
+  formatWeatherAltText,
+  isWeatherObservationStale,
+  subscribeWeatherObservationAge,
+} from '@couture/utils'
 import { useNativeDisplayPreferences } from '@/src/lib/display-preferences'
 import { TAB_BODY_INSET } from '@/src/theme/tokens'
 
@@ -65,6 +69,17 @@ export function WeatherHeader({
   const { t } = useTranslation()
   const { temperatureUnit } = useNativeDisplayPreferences()
   const palette = useHeroPalette()
+  const aged = useSyncExternalStore(
+    useCallback(
+      (notify) =>
+        observation
+          ? subscribeWeatherObservationAge(observation, notify)
+          : () => undefined,
+      [observation]
+    ),
+    () => Boolean(observation && isWeatherObservationStale(observation)),
+    () => false
+  )
 
   if (isLoading) {
     return (
@@ -85,7 +100,7 @@ export function WeatherHeader({
     ) : null
   }
 
-  const lastKnown = stale || (observation && isWeatherObservationStale(observation))
+  const lastKnown = stale || aged
   const glyph = weatherConditionGlyphs[current.condition] || '❓'
   const text = t(`hero.conditions.${current.condition}`, {
     defaultValue: conditionNames[current.condition] || 'Unknown',

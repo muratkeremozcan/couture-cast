@@ -301,8 +301,9 @@ test.describe('CC-7.12 Saved grid, order and state lines @local-lane', () => {
       await expect(tile).toContainText(name)
       // P8: one link whose name is the look name and its state line; pictures are decorative.
       await expect(tile).toHaveRole('link')
+      const literalName = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
       await expect(tile).toHaveAccessibleName(
-        new RegExp(`^${name} ${line.source.slice(1)}`)
+        new RegExp(`^${literalName} ${line.source.slice(1)}`)
       )
       await expect(tile.locator('img:not([alt=""])')).toHaveCount(0)
       const box = (await tile.boundingBox())!

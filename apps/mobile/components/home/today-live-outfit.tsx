@@ -13,6 +13,7 @@ import {
   applyTodaySlotEdits,
   buildTodaySlots,
   formatPreviewString,
+  formatWeatherTemperatureText,
   garmentSubtypeStrings,
   getGuestPreviewStrings,
   getTodayOutfitStrings,
@@ -196,7 +197,19 @@ export function TodayLiveOutfit({
           <TodayOutfitDetailsFigure slots={slots} label={t('looks.outfitPreview')} />
           {periodPicker}
           <OutfitRecommendationCard
-            outfit={outfit}
+            outfit={{
+              ...outfit,
+              comfortNotes: formatWeatherTemperatureText(
+                outfit.comfortNotes,
+                temperatureUnit
+              ),
+              reasoningBadges: outfit.reasoningBadges.map((badge) => ({
+                ...badge,
+                bullets: badge.bullets.map((bullet) =>
+                  formatWeatherTemperatureText(bullet, temperatureUnit)
+                ),
+              })),
+            }}
             onExport={canUseRecommendation ? onExport : undefined}
             isCacheServed={suppressOffer}
             isCurrent={live}

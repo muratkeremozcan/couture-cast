@@ -4,6 +4,8 @@ import { AnalyticsModule } from '../../analytics/analytics.module.js'
 import { PrismaModule } from '../../prisma/prisma.module.js'
 import { AuthStateModule } from '../auth/auth-state.module.js'
 import { RequestAuthGuard } from '../auth/security.guards.js'
+import { AlertsModule } from '../alerts/alerts.module.js'
+import { WeatherAlertProcessingService } from '../alerts/weather-alert-processing.service.js'
 import { WeatherRefreshOnRead } from '../weather/weather-refresh-on-read.js'
 import { WeatherRepository } from '../weather/weather.repository.js'
 import { WeatherQueryService } from '../weather/weather-query.service.js'
@@ -38,6 +40,7 @@ import { getRedisConfig, redisOptionsFromConfig } from '../../config/redis.js'
     AnalyticsModule,
     PrismaModule,
     AuthStateModule,
+    AlertsModule,
     WeatherModule,
     LocationPreferencesModule,
     // Story 5.1: one-way. CommerceModule must never import this module back.
@@ -64,13 +67,24 @@ import { getRedisConfig, redisOptionsFromConfig } from '../../config/redis.js'
         redis: Redis,
         provider: IWeatherProvider,
         repository: WeatherRepository,
-        weather: WeatherQueryService
-      ) => new WeatherRefreshOnRead(redis, provider, repository, weather),
+        weather: WeatherQueryService,
+        alerts: WeatherAlertProcessingService
+      ) =>
+        new WeatherRefreshOnRead(
+          redis,
+          provider,
+          repository,
+          weather,
+          undefined,
+          undefined,
+          alerts
+        ),
       inject: [
         RITUAL_REDIS_CLIENT,
         LOCATION_FORECAST_PROVIDER,
         WeatherRepository,
         WeatherQueryService,
+        WeatherAlertProcessingService,
       ],
     },
     RitualGarmentPhotoService,

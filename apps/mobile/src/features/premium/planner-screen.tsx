@@ -53,6 +53,7 @@ import { router } from 'expo-router'
 import {
   DEFAULT_PLANNER_TIME_SLOTS,
   formatLocalizedList,
+  formatWeatherTemperatureText,
   getGuestPreviewStrings,
   PLANNER_TIME_SLOTS,
   plannerTimesUnavailableAnnouncement,
@@ -483,6 +484,7 @@ function DisplayGarmentRow({
 
 function OutfitBlock({ outfit }: { outfit: PlannerScenarioOutfit }) {
   const { t } = useTranslation()
+  const { temperatureUnit } = useNativeDisplayPreferences()
   return (
     <View style={styles.outfitBlock} testID={`planner-outfit-${outfit.scenario}`}>
       <Text style={styles.scenarioLabel}>
@@ -491,7 +493,9 @@ function OutfitBlock({ outfit }: { outfit: PlannerScenarioOutfit }) {
       {outfit.capsuleName ? (
         <Text style={styles.capsuleName}>{outfit.capsuleName}</Text>
       ) : null}
-      <Text style={styles.comfortNotes}>{outfit.comfortNotes}</Text>
+      <Text style={styles.comfortNotes}>
+        {formatWeatherTemperatureText(outfit.comfortNotes, temperatureUnit)}
+      </Text>
       {outfit.reasoningBadges.length > 0 ? (
         <View style={styles.badgeRow}>
           {outfit.reasoningBadges.map((badge) => (

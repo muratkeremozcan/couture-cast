@@ -28,6 +28,10 @@ export function loadNativeDisplayPreferences(): Promise<void> {
   return initialRead
 }
 
+export function currentNativeDisplayPreferences(): DisplayPreferences {
+  return value
+}
+
 export async function updateNativeDisplayPreferences(
   changes: Partial<DisplayPreferences>
 ) {
@@ -45,7 +49,7 @@ function subscribe(listener: () => void) {
 export function useNativeDisplayPreferences(): DisplayPreferences {
   return useSyncExternalStore(
     subscribe,
-    () => value,
+    currentNativeDisplayPreferences,
     () => DEFAULT_DISPLAY_PREFERENCES
   )
 }

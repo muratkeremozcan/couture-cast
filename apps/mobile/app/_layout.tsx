@@ -14,7 +14,7 @@ import { StatusBar } from 'expo-status-bar'
 import { useEffect, useRef, useState } from 'react'
 import 'react-native-reanimated'
 
-import { Platform, StyleSheet, View } from 'react-native'
+import { Appearance, Platform, StyleSheet, View } from 'react-native'
 import {
   MobileAnalyticsProvider,
   mobileAnalyticsClient,
@@ -24,7 +24,10 @@ import { initI18n } from '@/src/lib/i18n'
 import { registerRitualBackgroundTaskAsync } from '@/src/lib/background-task'
 import { AccessibilityAnnouncerProvider } from '@/src/hooks/use-accessibility-announcer'
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion'
-import { loadNativeDisplayPreferences } from '@/src/lib/display-preferences'
+import {
+  loadNativeDisplayPreferences,
+  useNativeDisplayPreferences,
+} from '@/src/lib/display-preferences'
 import { AppThemeProvider } from '@/src/theme/theme-context'
 import { useTokens, type Tokens } from '@/src/theme/tokens'
 import { renderStackTopBar, tabsAnchorListeners } from '@/src/components/app-top-bar'
@@ -143,10 +146,17 @@ export default function RootLayout() {
 function RootLayoutNav() {
   /* eslint-disable @typescript-eslint/no-unsafe-assignment */
   const tokens = useTokens()
+  const { appearance } = useNativeDisplayPreferences()
   const theme = navigationTheme(tokens)
   const { t, i18n } = useTranslation()
   const modalOpen = useEdgeToEdgeModalOpen()
   const reduceMotion = useReducedMotion()
+
+  useEffect(() => {
+    if (Platform.OS !== 'web') {
+      Appearance.setColorScheme?.(appearance === 'system' ? null : appearance)
+    }
+  }, [appearance])
 
   const router = useRouter()
   const navigation = useRootNavigationState()
@@ -412,10 +422,15 @@ function RootLayoutNav() {
                 </AndroidShareCardPresentation>
               </SaveFeedbackProvider>
             </View>
-            {/* Android edge-to-edge leaves the status bar icons light whatever the theme, so
-                they vanished on the light headers. `auto` follows the OS scheme the navigation
-                theme follows; screens that need another style push their own entry on top. */}
-            <StatusBar style="auto" />
+            <StatusBar
+              style={
+                appearance === 'system'
+                  ? 'auto'
+                  : appearance === 'dark'
+                    ? 'light'
+                    : 'dark'
+              }
+            />
             {/* UI automation marker: commits with the navigator, so it exists on
                 every route once the JS tree has mounted and never on the splash.
                 maestro/subflows/open-app.yaml waits for it before deciding

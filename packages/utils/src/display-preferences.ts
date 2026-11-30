@@ -36,18 +36,64 @@ export function formatDisplayTemperature(
   locale: string,
   preference?: TemperaturePreference
 ): string {
-  const unit = temperatureUnitForLocale(locale, preference)
+  return formatTemperatureInUnit(celsius, temperatureUnitForLocale(locale, preference))
+}
+
+function formatTemperatureInUnit(celsius: number, unit: 'C' | 'F'): string {
   return `${Math.round(unit === 'F' ? (celsius * 9) / 5 + 32 : celsius)}°${unit}`
+}
+
+/** Ritual and Plan return localized prose with temperatures already rounded. */
+export function formatWeatherTemperatureText(
+  text: string,
+  preference: TemperaturePreference = 'automatic'
+): string {
+  if (preference === 'automatic') return text
+  return text.replace(/-?\d+(?:\.\d+)?°[CF]\b/g, (token) => {
+    if (token.endsWith(preference)) return token
+    const value = Number(token.slice(0, -2))
+    const celsius = token.endsWith('F') ? ((value - 32) * 5) / 9 : value
+    return formatTemperatureInUnit(celsius, preference)
+  })
+}
+
+type WeatherObservation = { providerUpdatedAt: string; fetchedAt: string }
+const WEATHER_STALE_AFTER_MS = 60 * 60_000
+const WEATHER_CLOCK_SKEW_MS = 5 * 60_000
+
+export function isPlausibleWeatherTime(time: number, now: number): boolean {
+  return Number.isFinite(time) && time <= now + WEATHER_CLOCK_SKEW_MS
+}
+
+function observationTime(weather: WeatherObservation, now: number): number {
+  const providerTime = Date.parse(weather.providerUpdatedAt)
+  const fetchedTime = Date.parse(weather.fetchedAt)
+  return isPlausibleWeatherTime(providerTime, now) &&
+    isPlausibleWeatherTime(fetchedTime, now)
+    ? Math.min(providerTime, fetchedTime)
+    : Number.NEGATIVE_INFINITY
 }
 
 /** Sensor age can exceed snapshot age when the provider repeats an older observation. */
 export function isWeatherObservationStale(
-  weather: { providerUpdatedAt: string; fetchedAt: string },
+  weather: WeatherObservation,
   now = Date.now()
 ): boolean {
-  const observation = Math.min(
-    Date.parse(weather.providerUpdatedAt),
-    Date.parse(weather.fetchedAt)
-  )
-  return !Number.isFinite(observation) || now - observation > 60 * 60_000
+  return now - observationTime(weather, now) > WEATHER_STALE_AFTER_MS
+}
+
+export function subscribeWeatherObservationAge(
+  weather: WeatherObservation,
+  onStale: () => void
+): () => void {
+  const now = Date.now()
+  const deadline = observationTime(weather, now) + WEATHER_STALE_AFTER_MS + 1
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function check() {
+    const delay = deadline - Date.now()
+    if (delay > 0) timer = setTimeout(check, Math.min(delay, 2_147_483_647))
+    else onStale()
+  }
+  if (deadline > now) check()
+  return () => clearTimeout(timer)
 }
