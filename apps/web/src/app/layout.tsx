@@ -7,6 +7,7 @@ import { SkipToContent } from './components/skip-to-content'
 import { AppHistoryTracker } from './components/app-history-tracker'
 import { SaveFeedbackProvider } from './components/save-feedback'
 import { blockedStorageFallbackScript } from '../lib/browser-persistence'
+import { displayAppearanceScript } from '../lib/display-appearance'
 import { landingSessionScript } from '../lib/landing-session'
 
 const geistSans = localFont({
@@ -32,8 +33,7 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    // The head script sets data-session before React hydrates, so <html> differs from the server
-    // render by that one attribute on purpose.
+    // The head scripts restore session and appearance before React hydrates.
     <html
       lang="en"
       suppressHydrationWarning
@@ -43,6 +43,7 @@ export default function RootLayout({
       <head>
         {/* First: a browser that refuses storage gets an in-memory store before any SDK loads. */}
         <script dangerouslySetInnerHTML={{ __html: blockedStorageFallbackScript() }} />
+        <script dangerouslySetInnerHTML={{ __html: displayAppearanceScript() }} />
         <script
           // Static source with no user input (lib/landing-session.ts): it must run before first
           // paint, so it cannot wait for a bundle.

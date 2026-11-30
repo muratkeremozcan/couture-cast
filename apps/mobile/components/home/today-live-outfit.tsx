@@ -1,3 +1,4 @@
+import { useNativeDisplayPreferences } from '@/src/lib/display-preferences'
 import { useRouter } from 'expo-router'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
@@ -12,6 +13,7 @@ import {
   applyTodaySlotEdits,
   buildTodaySlots,
   formatPreviewString,
+  formatWeatherTemperatureText,
   garmentSubtypeStrings,
   getGuestPreviewStrings,
   getTodayOutfitStrings,
@@ -66,6 +68,7 @@ export function TodayLiveOutfit({
   periodPicker: ReactNode
   onExport: (recommendationId: string, opener: () => number | null) => void
 }) {
+  const { temperatureUnit } = useNativeDisplayPreferences()
   const { t } = useTranslation()
   const router = useRouter()
   const palette = useHeroPalette()
@@ -138,7 +141,7 @@ export function TodayLiveOutfit({
       </Text>
       <Text testID="today-outfit-weather-reason" style={{ color: palette.inkMuted }}>
         {formatPreviewString(copy.weatherReason, {
-          temperature: formatTemperature(weather.temperature, locale),
+          temperature: formatTemperature(weather.temperature, locale, temperatureUnit),
         })}
       </Text>
       <TodayOutfitPicture
@@ -194,7 +197,19 @@ export function TodayLiveOutfit({
           <TodayOutfitDetailsFigure slots={slots} label={t('looks.outfitPreview')} />
           {periodPicker}
           <OutfitRecommendationCard
-            outfit={outfit}
+            outfit={{
+              ...outfit,
+              comfortNotes: formatWeatherTemperatureText(
+                outfit.comfortNotes,
+                temperatureUnit
+              ),
+              reasoningBadges: outfit.reasoningBadges.map((badge) => ({
+                ...badge,
+                bullets: badge.bullets.map((bullet) =>
+                  formatWeatherTemperatureText(bullet, temperatureUnit)
+                ),
+              })),
+            }}
             onExport={canUseRecommendation ? onExport : undefined}
             isCacheServed={suppressOffer}
             isCurrent={live}

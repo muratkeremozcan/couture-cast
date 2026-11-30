@@ -21,12 +21,14 @@ export function OutfitPieceArt({
   index,
   frame,
   size = 72,
+  photoPosition,
   today = false,
 }: {
   piece: Pick<Layer, 'category' | 'art'> & Pick<OutfitFigurePiece, 'imageAccess'>
   index?: number
   frame?: Layer['position']
   size?: number
+  photoPosition?: 'top'
   today?: boolean
 }) {
   const access = piece.imageAccess
@@ -57,6 +59,7 @@ export function OutfitPieceArt({
           key={url}
           source={{ uri: url }}
           contentFit="contain"
+          contentPosition={photoPosition}
           cachePolicy="none"
           recyclingKey={url}
           accessible={false}
@@ -111,6 +114,7 @@ export function OutfitFigure({
             }}
             index={index}
             frame={layer.position}
+            photoPosition={layer.photoAlignTop ? 'top' : undefined}
             today={today && (!layer.imageAccess || Boolean(layer.imageAccess.cutout))}
           />
         </View>

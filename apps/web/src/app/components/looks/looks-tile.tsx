@@ -22,6 +22,7 @@ import {
   type LooksTileState,
   type SampleGarment,
 } from '@couture/utils'
+import { sortedCopy } from '../../../lib/array-copy'
 import { getI18n } from '../../../i18n'
 import { SampleGarmentArt } from '../guest-preview/sample-garment-art'
 
@@ -47,8 +48,7 @@ const usable = (expiresAt: string) => {
 
 /** A saved look's cells in slot order. */
 export function savedLookCells(look: SavedLookContract): LooksTileCell[] {
-  return [...look.composition]
-    .sort((a, b) => a.slotIndex - b.slotIndex)
+  return sortedCopy(look.composition, (a, b) => a.slotIndex - b.slotIndex)
     .slice(0, 4)
     .map((slot): LooksTileCell => {
       const key = `${slot.slotIndex}:${slot.itemId}`
@@ -70,8 +70,7 @@ export function savedLookCells(look: SavedLookContract): LooksTileCell[] {
 
 /** A capsule's cells in garment order. */
 export function capsuleCells(capsule: OutfitCapsuleContract): LooksTileCell[] {
-  return [...capsule.garments]
-    .sort((a, b) => a.garmentOrder - b.garmentOrder)
+  return sortedCopy(capsule.garments, (a, b) => a.garmentOrder - b.garmentOrder)
     .slice(0, 4)
     .map((garment): LooksTileCell => {
       const key = `${garment.garmentOrder}:${garment.id}`

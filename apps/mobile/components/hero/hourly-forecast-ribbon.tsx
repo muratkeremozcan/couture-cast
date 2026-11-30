@@ -6,14 +6,14 @@ import {
   defaultSupportedLocale,
   resolveSupportedLocale,
 } from '@couture/api-client/contracts/http'
-import { formatTemperature } from './weather-header'
 import { useHeroPalette } from './hero-theme'
 import { elevationStyle } from '@/src/theme/tokens'
 import { weatherConditionGlyphs } from './weather-glyphs'
 import { useTranslation } from 'react-i18next'
 import i18n from '@/src/lib/i18n'
 import { formatWeatherAltText, getWeatherChance } from '@couture/utils'
-import { getTemperatureUnit } from '@/src/lib/formatters'
+import { formatTemperature, getTemperatureUnit } from '@/src/lib/formatters'
+import { useNativeDisplayPreferences } from '@/src/lib/display-preferences'
 
 type HourlyForecastRibbonProps = {
   hourly?: WeatherHourlyEntry[]
@@ -43,6 +43,7 @@ export function HourlyForecastRibbon({
   showAll = false,
 }: HourlyForecastRibbonProps) {
   const { t } = useTranslation()
+  const { temperatureUnit } = useNativeDisplayPreferences()
   const [isExpanded, setIsExpanded] = useState(false)
   const palette = useHeroPalette()
   const { width, fontScale } = useWindowDimensions()
@@ -119,7 +120,7 @@ export function HourlyForecastRibbon({
           const condition = t(`hero.conditions.${item.condition}`, {
             defaultValue: item.condition,
           })
-          const unit = getTemperatureUnit(locale)
+          const unit = getTemperatureUnit(locale, temperatureUnit)
           const temperature =
             unit === 'F' ? (item.temperature * 9) / 5 + 32 : item.temperature
           const description = formatWeatherAltText({
@@ -155,7 +156,7 @@ export function HourlyForecastRibbon({
                 {glyph}
               </Text>
               <Text style={[styles.tempText, { color: palette.ink }]} accessible={false}>
-                {formatTemperature(item.temperature)}
+                {formatTemperature(item.temperature, locale, temperatureUnit)}
               </Text>
               {chance !== 'none' && (
                 <Text

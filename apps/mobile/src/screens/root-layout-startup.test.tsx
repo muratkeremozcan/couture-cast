@@ -12,6 +12,7 @@
 // screen untitled (it titles itself with the look's name once read) under the shared top bar with
 // its back control; the planner route is a redirect the stack gives no screen entry (D11).
 // Test design: _bmad-output/test-artifacts/test-design-7-12-looks-tab-saved-looks-ideas-plans.md.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-102-find-display-preferences-and-read-today-weather
 /**
  * Story 6.9 G01: the root layout runs the share-card startup sweeps.
  *
@@ -28,6 +29,7 @@ import type { ReactNode } from 'react'
 import { waitFor } from '@testing-library/react'
 import { render } from 'vitest-browser-react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type * as DisplayPreferencesModule from '@/src/lib/display-preferences'
 
 const layout = vi.hoisted(() => {
   // Metro resolves `require('../assets/fonts/...')` at build time; the browser runner has
@@ -44,6 +46,8 @@ const layout = vi.hoisted(() => {
     cleanupCalls: 0,
     notificationListeners: 0,
     startupResult: (): Promise<void> => Promise.resolve(),
+    initializeLanguage: (): Promise<void> => Promise.resolve(),
+    loadDisplay: undefined as (() => Promise<void>) | undefined,
     pathname: '/',
     trackedScreens: [] as string[],
   }
@@ -134,7 +138,15 @@ vi.mock('@/src/analytics/mobile-analytics', () => ({
 vi.mock('@/src/analytics/track-events', () => ({
   trackMobileAlertReceived: () => undefined,
 }))
-vi.mock('@/src/lib/i18n', () => ({ initI18n: () => Promise.resolve() }))
+vi.mock('@/src/lib/i18n', () => ({ initI18n: () => layout.initializeLanguage() }))
+vi.mock('@/src/lib/display-preferences', async (importOriginal) => {
+  const actual = await importOriginal<typeof DisplayPreferencesModule>()
+  return {
+    ...actual,
+    loadNativeDisplayPreferences: () =>
+      layout.loadDisplay?.() ?? actual.loadNativeDisplayPreferences(),
+  }
+})
 vi.mock('@/src/lib/background-task', () => ({
   registerRitualBackgroundTaskAsync: () => Promise.resolve(),
 }))
@@ -161,6 +173,8 @@ vi.mock('@/src/lib/native-notification-fixture', () => ({
 import { Platform } from 'react-native'
 import RootLayout from '@/app/_layout'
 import { renderStackTopBar, tabsAnchorListeners } from '@/src/components/app-top-bar'
+import { updateNativeDisplayPreferences } from '@/src/lib/display-preferences'
+import { getSavedSettings, saveSettings } from '@/src/lib/settings-storage'
 
 const originalOS = Platform.OS
 function setOS(os: string) {
@@ -194,6 +208,8 @@ describe('RootLayout startup', () => {
     layout.cleanupCalls = 0
     layout.notificationListeners = 0
     layout.startupResult = () => Promise.resolve()
+    layout.initializeLanguage = () => Promise.resolve()
+    layout.loadDisplay = undefined
     layout.pathname = '/'
     layout.trackedScreens.length = 0
     setOS(originalOS)
@@ -298,6 +314,94 @@ describe('RootLayout startup', () => {
     expect(layout.statusBars.every((props) => props.style === 'auto')).toBe(true)
   })
 
+  it('uses light status bar icons for a forced dark app appearance', async () => {
+    await expect(updateNativeDisplayPreferences({ appearance: 'dark' })).resolves.toBe(
+      true
+    )
+    try {
+      await mountLayout()
+      expect(layout.statusBars.at(-1)).toMatchObject({ style: 'light' })
+    } finally {
+      await updateNativeDisplayPreferences({ appearance: 'system' })
+    }
+  })
+
+  it('waits for saved display settings when language initialization fails', async () => {
+    let finishLoad: () => void = () => undefined
+    const load = new Promise<void>((resolve) => {
+      finishLoad = resolve
+    })
+    const failure = new Error('Language initialization failed')
+    layout.loadDisplay = () => load
+    layout.initializeLanguage = () => Promise.reject(failure)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      await render(<RootLayout />)
+      await settleTasks()
+      expect(layout.screens).toHaveLength(0)
+      finishLoad()
+      await waitFor(() => expect(layout.screens.length).toBeGreaterThan(0))
+      expect(warn).toHaveBeenCalledWith(
+        '[i18n] unable to initialize localization',
+        failure
+      )
+    } finally {
+      finishLoad()
+      warn.mockRestore()
+    }
+  })
+
+  it('keeps stored locale and units when a partial update cannot read the document', async () => {
+    const key = 'couture-cast-settings.json'
+    const startingValue = localStorage.getItem(key)
+    localStorage.removeItem(key)
+    try {
+      await expect(saveSettings({ locale: 'de-DE', temperatureUnit: 'F' })).resolves.toBe(
+        true
+      )
+      const saved = localStorage.getItem(key)
+      expect(saved).not.toBeNull()
+      const read = vi.spyOn(Storage.prototype, 'getItem').mockImplementationOnce(() => {
+        throw new Error('Read failed')
+      })
+      try {
+        await expect(saveSettings({ appearance: 'dark' })).resolves.toBe(false)
+      } finally {
+        read.mockRestore()
+      }
+      expect(localStorage.getItem(key)).toBe(saved)
+      await expect(saveSettings({ appearance: 'dark' })).resolves.toBe(true)
+      await expect(getSavedSettings()).resolves.toMatchObject({
+        appearance: 'dark',
+        locale: 'de-DE',
+        temperatureUnit: 'F',
+      })
+    } finally {
+      if (startingValue === null) localStorage.removeItem(key)
+      else localStorage.setItem(key, startingValue)
+    }
+  })
+
+  it.each(['{', '', 'null'])(
+    'recovers preferences from malformed stored content %j',
+    async (raw) => {
+      const key = 'couture-cast-settings.json'
+      const startingValue = localStorage.getItem(key)
+      localStorage.setItem(key, raw)
+      try {
+        await expect(saveSettings({ appearance: 'dark' })).resolves.toBe(true)
+        await expect(getSavedSettings()).resolves.toEqual({
+          appearance: 'dark',
+          locale: null,
+          localeSyncPending: false,
+        })
+      } finally {
+        if (startingValue === null) localStorage.removeItem(key)
+        else localStorage.setItem(key, startingValue)
+      }
+    }
+  )
+
   // Story 6.16 D10: the guest preview and its review are never recorded as screens.
   it.each(['/preview', '/preview-continue'])(
     'sends no screen view for %s',
@@ -321,7 +425,7 @@ describe('RootLayout startup', () => {
       layout.screens.filter((screen) => screen.name === name).at(-1)?.options?.title
     expect(title('settings-account')).toBe('settings.profile.account')
     expect(title('settings-premium')).toBe('settings.profile.premium')
-    expect(title('settings-language')).toBe('settings.profile.language')
+    expect(title('settings-language')).toBe('display.title')
     expect(title('settings-about')).toBe('settings.profile.about')
     expect(title('settings-style')).toBe('settings.profile.style')
     expect(title('guardian-dashboard')).toBe('guardian.dashboard.title')

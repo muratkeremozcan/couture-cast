@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Pressable, ScrollView, StyleSheet } from 'react-native'
+import {
+  AccessibilityInfo,
+  findNodeHandle,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  type View as NativeView,
+} from 'react-native'
 import { router, useFocusEffect } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useTranslation } from 'react-i18next'
@@ -55,6 +63,24 @@ function MemberProfile({ epoch }: { epoch: number }) {
   const { t, i18n } = useTranslation()
   const [session] = useMemberSessionState()
   const [summary, setSummary] = useState<Summary>()
+  const displayRow = useRef<NativeView>(null)
+  const returningFromDisplay = useRef(false)
+  useFocusEffect(
+    useCallback(() => {
+      if (!returningFromDisplay.current) return
+      returningFromDisplay.current = false
+      const id = requestAnimationFrame(() => {
+        const row = displayRow.current
+        if (!row) return
+        if (Platform.OS === 'web') row.focus()
+        else {
+          const handle = findNodeHandle(row)
+          if (handle !== null) AccessibilityInfo.setAccessibilityFocus(handle)
+        }
+      })
+      return () => cancelAnimationFrame(id)
+    }, [])
+  )
   useFocusEffect(
     useCallback(() => {
       if (session !== 'member') return
@@ -168,9 +194,15 @@ function MemberProfile({ epoch }: { epoch: number }) {
             <NavRow
               key={id}
               testID={`profile-${id}-row`}
-              label={t(`settings.profile.${id}`)}
-              value={value}
-              onPress={() => router.push(href)}
+              label={t(id === 'language' ? 'display.row' : `settings.profile.${id}`)}
+              value={
+                id === 'language' ? `${t('settings.profile.language')} · ${value}` : value
+              }
+              rowRef={id === 'language' ? displayRow : undefined}
+              onPress={() => {
+                if (id === 'language') returningFromDisplay.current = true
+                router.push(href)
+              }}
             />
           ))}
           {session === 'member' && <ProfileSignOut />}

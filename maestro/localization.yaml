@@ -24,8 +24,9 @@ tags:
       LOCALE: tr-TR
 
 - assertVisible: 'Profil'
-- assertVisible: 'Dil'
-- assertVisible: 'Türkçe'
+- assertVisible:
+    id: 'profile-language-row'
+    text: '^Görünüm ve sıcaklık, Dil · Türkçe$'
 
 # Story CC-7.11 D1: the first tab reads Today (tr-TR Bugün); tap it by id.
 - tapOn:
@@ -68,6 +69,8 @@ tags:
       LOCALE: en-US
 
 - extendedWaitUntil:
-    visible: 'Language'
+    visible:
+      id: 'profile-language-row'
+      text: '^Appearance and temperature, Language · English \(US\)$'
     timeout: 15000
     label: 'Locale is back to English for the flows that follow'

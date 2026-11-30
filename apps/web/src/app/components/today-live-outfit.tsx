@@ -1,5 +1,6 @@
 'use client'
 
+import { useDisplayPreferences } from '../../lib/display-preferences'
 import { useRouter } from 'next/navigation'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -10,6 +11,7 @@ import type {
   ScenarioName,
 } from '@couture/api-client/contracts/http'
 import {
+  formatWeatherTemperatureText,
   applyTodaySlotEdits,
   buildTodaySlots,
   formatPreviewString,
@@ -73,6 +75,7 @@ export function TodayLiveOutfit({
     return () => controller.abort()
   }, [scope])
 
+  const { temperatureUnit } = useDisplayPreferences()
   if (!outfit) return null
   const recommendationKey = JSON.stringify([
     ritual.weather.locationKey,
@@ -100,7 +103,11 @@ export function TodayLiveOutfit({
       <h2 className="text-xl font-semibold">{title}</h2>
       <p data-testid="today-outfit-weather-reason" className="text-sm text-ink-soft">
         {formatPreviewString(copy.weatherReason, {
-          temperature: formatPlannerTemperature(weather.temperature, i18n.language),
+          temperature: formatPlannerTemperature(
+            weather.temperature,
+            i18n.language,
+            temperatureUnit
+          ),
         })}
       </p>
       <TodayOutfitPicture
@@ -158,7 +165,9 @@ export function TodayLiveOutfit({
             ))}
           </div>
         )}
-        <p className="text-sm">{outfit.comfortNotes}</p>
+        <p className="text-sm">
+          {formatWeatherTemperatureText(outfit.comfortNotes, temperatureUnit)}
+        </p>
         {outfit.reasoningBadges.map((badge) => (
           <details key={badge.key} data-testid={`reasoning-badge-${badge.key}`}>
             <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">
@@ -166,7 +175,9 @@ export function TodayLiveOutfit({
             </summary>
             <ul className="list-disc space-y-1 pl-5 text-sm">
               {badge.bullets.map((bullet, index) => (
-                <li key={index}>{bullet}</li>
+                <li key={index}>
+                  {formatWeatherTemperatureText(bullet, temperatureUnit)}
+                </li>
               ))}
             </ul>
           </details>

@@ -3,15 +3,10 @@
  * https://docs.expo.io/guides/color-schemes/
  */
 
-import {
-  Text as DefaultText,
-  View as DefaultView,
-  StyleSheet,
-  useColorScheme,
-} from 'react-native'
+import { Text as DefaultText, View as DefaultView, StyleSheet } from 'react-native'
 
 import Colors, { type SchemeColors } from '@/constants/colors'
-import { resolveScheme } from '@/src/theme/tokens'
+import { useAppColorScheme } from '@/src/lib/display-preferences'
 
 type ThemeProps = {
   lightColor?: string
@@ -25,7 +20,7 @@ export function useThemeColor(
   props: { light?: string; dark?: string },
   colorName: keyof SchemeColors
 ) {
-  const theme = resolveScheme(useColorScheme())
+  const theme = useAppColorScheme()
   const colorFromProps = props[theme]
 
   if (colorFromProps) {
@@ -37,7 +32,7 @@ export function useThemeColor(
 
 /** The OS scheme's color roles (Story CC-7.9 D2), for styles a themed View or Text cannot carry. */
 export function useSchemeColors(): SchemeColors {
-  return Colors[resolveScheme(useColorScheme())]
+  return Colors[useAppColorScheme()]
 }
 
 /**
@@ -50,7 +45,7 @@ export function createSchemeStyles<T extends StyleSheet.NamedStyles<T>>(
   const light = StyleSheet.create(factory(Colors.light))
   const dark = StyleSheet.create(factory(Colors.dark))
   return function useSchemeStyles() {
-    return resolveScheme(useColorScheme()) === 'dark' ? dark : light
+    return useAppColorScheme() === 'dark' ? dark : light
   }
 }
 

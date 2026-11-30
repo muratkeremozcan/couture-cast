@@ -1068,6 +1068,19 @@
       "no_city_nearby": "Não foi encontrada nenhuma cidade perto de si. Pesquise a sua cidade."
     }
   },
+  "display": {
+    "row": "Aparência e temperatura",
+    "title": "Ecrã e idioma",
+    "appearance": "Aparência",
+    "system": "Sistema",
+    "light": "Claro",
+    "dark": "Escuro",
+    "temperature": "Temperatura",
+    "automatic": "Automática (idioma)",
+    "C": "Celsius (°C)",
+    "F": "Fahrenheit (°F)",
+    "weatherStale": "Últimas condições registadas"
+  },
   "settings": {
     "photoAi": {
       "heading": "IA para fotografias",

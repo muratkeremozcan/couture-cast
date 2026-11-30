@@ -96,8 +96,10 @@ import {
   styleForecastSampleWeather,
   todayForecastPeriods,
   todayRitualAnchorDate,
+  type TemperaturePreference,
 } from '@couture/utils'
 import { formatTemperature } from '@/src/lib/formatters'
+import { useNativeDisplayPreferences } from '@/src/lib/display-preferences'
 
 type ScenarioType = 'morning' | 'midday' | 'evening'
 
@@ -192,6 +194,7 @@ type OwnedRitual = { epoch: number; data: RitualResponse; readAt: number }
 function hasDistinctForecastPeriods(
   weather: RitualResponse['data']['weather'],
   locale: ReturnType<typeof activeHomeLocale>,
+  temperatureUnit: TemperaturePreference,
   readAt: number,
   availableScenarios: readonly ScenarioType[]
 ): boolean {
@@ -203,7 +206,7 @@ function hasDistinctForecastPeriods(
         const entry = periods[scenario]
         return JSON.stringify([
           entry.condition,
-          formatTemperature(entry.temperature, locale),
+          formatTemperature(entry.temperature, locale, temperatureUnit),
           Math.round(entry.precipitationProbability * 100),
         ])
       })
@@ -295,6 +298,7 @@ export default function TabOneScreen() {
   )
   const cacheOwner = ritualCacheOwner(applicationUserId)
   const activeLocale = activeHomeLocale(i18n)
+  const { temperatureUnit } = useNativeDisplayPreferences()
   const palette = useHeroPalette()
   const { announce } = useAccessibilityAnnouncer()
   const statusBar = useStatusBar()
@@ -784,8 +788,14 @@ export default function TabOneScreen() {
       weather &&
       readAt !== undefined &&
       availableScenarios.length > 1 &&
-      hasDistinctForecastPeriods(weather, activeLocale, readAt, availableScenarios),
-    [activeLocale, availableScenarios, readAt, weather]
+      hasDistinctForecastPeriods(
+        weather,
+        activeLocale,
+        temperatureUnit,
+        readAt,
+        availableScenarios
+      ),
+    [activeLocale, availableScenarios, readAt, temperatureUnit, weather]
   )
 
   // The hero for the session on screen, in its own function to keep the screen's branching
@@ -848,6 +858,8 @@ export default function TabOneScreen() {
             <WeatherHeader
               current={weather?.current}
               unavailable={!weather}
+              observation={weather}
+              stale={isStale}
               hourlyOpen={hourlyOpen}
               onHourlyToggle={hasHourly ? handleRibbonToggle : undefined}
             />

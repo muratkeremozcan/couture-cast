@@ -198,11 +198,14 @@ describe('7.12 Looks tile state line (D2)', () => {
 
   it('7.12-UNIT-033 an untitled look is named after its sample look', () => {
     renderTile(
-      <SavedLookTile look={look({ title: null })} href="/looks/saved/sl-1?from=all" />
+      <SavedLookTile
+        look={look({ title: null, lookId: 'sample:l:winter-knit' })}
+        href="/looks/saved/sl-1?from=all"
+      />
     )
-    const name = screen.getByTestId('saved-look-card-sl-1').getAttribute('aria-label')
-    expect(name).toMatch(/, Saved Nov 22$/)
-    expect(name).not.toMatch(/^(null|sample:|, )/)
+    expect(
+      screen.getByRole('link', { name: 'Winter knit, Saved Nov 22' })
+    ).toBeInTheDocument()
   })
 })
 

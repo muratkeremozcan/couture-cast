@@ -3,6 +3,7 @@
 
 import { createInstance, type i18n as I18nInstance } from 'i18next'
 import { initReactI18next } from 'react-i18next'
+import { useMemo, useSyncExternalStore } from 'react'
 
 import deDE from './locales/de-DE.json'
 import enCA from './locales/en-CA.json'
@@ -161,4 +162,21 @@ export function syncDocumentLanguage(): () => void {
 /** Read the mounted language without re-resolving browser defaults during a render. */
 export function currentI18n(): I18nInstance {
   return instance ?? getI18n()
+}
+
+/** A Suspense boundary can hydrate after the root bridge has changed the browser locale. */
+export function usePageTranslation() {
+  const locale = useSyncExternalStore(
+    subscribeLanguage,
+    () => getI18n().language,
+    () => DEFAULT_LOCALE
+  )
+  const t = useMemo(() => getI18n().getFixedT(locale, 'translation'), [locale])
+  return { t, locale }
+}
+
+function subscribeLanguage(update: () => void) {
+  const i18n = getI18n()
+  i18n.on('languageChanged', update)
+  return () => i18n.off('languageChanged', update)
 }

@@ -3,6 +3,7 @@
 // rule below and a 44 pt target.
 // Learning path Step 68: Five-tab navigation and back pattern.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-68-five-tab-navigation-and-back-pattern
+import type { Ref } from 'react'
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { ShellIcon } from '@/src/components/shell-icons'
 import { useTokens } from '@/src/theme/tokens'
@@ -13,12 +14,14 @@ export function NavRow({
   testID,
   compact = false,
   onPress,
+  rowRef,
 }: {
   label: string
   value?: string
   testID: string
   compact?: boolean
   onPress: () => void
+  rowRef?: Ref<View>
 }) {
   const { colors, shell, space, type } = useTokens()
   const { fontScale, width } = useWindowDimensions()
@@ -26,6 +29,7 @@ export function NavRow({
   return (
     <Pressable
       testID={testID}
+      ref={rowRef}
       accessibilityRole="link"
       accessibilityLabel={value ? `${label}, ${value}` : label}
       onPress={onPress}

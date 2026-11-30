@@ -69,6 +69,19 @@
     "unavailable": "App für Empfehlungen öffnen",
     "precipitation": "Niederschlag"
   },
+  "display": {
+    "row": "Darstellung und Temperatur",
+    "title": "Anzeige und Sprache",
+    "appearance": "Darstellung",
+    "system": "System",
+    "light": "Hell",
+    "dark": "Dunkel",
+    "temperature": "Temperatur",
+    "automatic": "Automatisch (Sprache)",
+    "C": "Celsius (°C)",
+    "F": "Fahrenheit (°F)",
+    "weatherStale": "Zuletzt bekannte Wetterdaten"
+  },
   "settings": {
     "photoAi": {
       "heading": "Foto-KI",

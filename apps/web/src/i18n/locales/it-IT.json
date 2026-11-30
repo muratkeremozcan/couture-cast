@@ -1068,6 +1068,19 @@
       "no_city_nearby": "Nessuna città trovata vicino a te. Cerca invece la tua città."
     }
   },
+  "display": {
+    "row": "Aspetto e temperatura",
+    "title": "Schermo e lingua",
+    "appearance": "Aspetto",
+    "system": "Sistema",
+    "light": "Chiaro",
+    "dark": "Scuro",
+    "temperature": "Temperatura",
+    "automatic": "Automatica (lingua)",
+    "C": "Celsius (°C)",
+    "F": "Fahrenheit (°F)",
+    "weatherStale": "Ultimi dati meteo disponibili"
+  },
   "settings": {
     "photoAi": {
       "heading": "IA per le foto",

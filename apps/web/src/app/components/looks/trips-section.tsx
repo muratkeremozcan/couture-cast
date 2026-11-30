@@ -1,5 +1,6 @@
 'use client'
 
+import { useDisplayPreferences } from '../../../lib/display-preferences'
 import Link from 'next/link'
 import {
   useEffect,
@@ -296,6 +297,7 @@ function TripDetailView({
   displayDate: (date: string) => string
   span: (start: string, end: string) => string
 }) {
+  const { temperatureUnit } = useDisplayPreferences()
   const { t, i18n } = useTranslation('translation', {
     i18n: getI18n(),
     useSuspense: false,
@@ -334,7 +336,7 @@ function TripDetailView({
             </h4>
             <p className="text-sm text-ink-muted">
               {forecast
-                ? `${t(`commerce.premium.planner.condition.${forecast.condition}`)} · ${formatPlannerTemperature(forecast.lowC, locale)}–${formatPlannerTemperature(forecast.highC, locale)}`
+                ? `${t(`commerce.premium.planner.condition.${forecast.condition}`)} · ${formatPlannerTemperature(forecast.lowC, locale, temperatureUnit)}–${formatPlannerTemperature(forecast.highC, locale, temperatureUnit)}`
                 : t('trips.forecastUnavailable')}
             </p>
             {savedLookId && (

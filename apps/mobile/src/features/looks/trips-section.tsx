@@ -1,3 +1,4 @@
+import { useNativeDisplayPreferences } from '@/src/lib/display-preferences'
 import {
   useCallback,
   useEffect,
@@ -369,6 +370,7 @@ function TripDetailView({
   displayDate: (date: string) => string
   span: (start: string, end: string) => string
 }) {
+  const { temperatureUnit } = useNativeDisplayPreferences()
   const { t, i18n } = useTranslation()
   const { colors, space, radius } = useTokens()
   const heading = { color: colors.ink, fontWeight: '600' as const }
@@ -406,7 +408,7 @@ function TripDetailView({
           </Text>
           <Text style={muted}>
             {forecast
-              ? `${t(`commerce.premium.planner.conditions.${forecast.condition}`)} · ${formatTemperature(forecast.lowC, locale)}–${formatTemperature(forecast.highC, locale)}`
+              ? `${t(`commerce.premium.planner.conditions.${forecast.condition}`)} · ${formatTemperature(forecast.lowC, locale, temperatureUnit)}–${formatTemperature(forecast.highC, locale, temperatureUnit)}`
               : t('trips.forecastUnavailable')}
           </Text>
           {savedLookId && (

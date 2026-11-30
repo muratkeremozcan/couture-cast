@@ -24,6 +24,13 @@ const positions = {
   accessory: { left: 7, top: 76, width: 34, height: 34, zIndex: 6 },
 } satisfies Record<SampleGarmentCategory, object>
 
+// The bottom frame was fitted to trousers (the waist begins at y=8 in the source).
+// Short illustrations keep their painted height and move up to the same waist.
+const bottomArtWaist = new Map([
+  ['mini-skirt', 16],
+  ['shorts', 10],
+])
+
 const catalogById = new Map(SAMPLE_CATALOG.garments.map(({ id, art }) => [id, art]))
 const categoryByPlaceholder = new Map(
   SAMPLE_GARMENT_CATEGORIES.map((category) => [`default-${category}`, category])
@@ -38,6 +45,11 @@ export function outfitFigureLayers(pieces: readonly OutfitFigurePiece[]) {
     const count = occurrences.get(category) ?? 0
     occurrences.set(category, count + 1)
     const position = positions[category]
+    const resolvedArt = art ?? catalogById.get(itemId) ?? fallbackArt
+    const artWaist =
+      category === 'bottom' ? bottomArtWaist.get(resolvedArt.key) : undefined
+    const waistOffset =
+      artWaist === undefined ? 0 : ((artWaist - 8) / 64) * position.height
     const offset = Math.min(count, 3) * 3
     return [
       {
@@ -45,11 +57,12 @@ export function outfitFigureLayers(pieces: readonly OutfitFigurePiece[]) {
         itemId,
         category,
         imageAccess,
-        art: art ?? catalogById.get(itemId) ?? fallbackArt,
+        art: resolvedArt,
+        photoAlignTop: category === 'bottom',
         position: {
           ...position,
           left: Math.max(0, position.left - offset),
-          top: position.top - offset,
+          top: position.top - waistOffset - offset,
         },
       },
     ]

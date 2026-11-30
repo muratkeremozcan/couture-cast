@@ -1,6 +1,7 @@
 // Learning path Step 73: Calm Closet and Profile.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-73-calm-closet-and-profile
 // Test design: _bmad-output/test-artifacts/test-design-7-16-calm-closet-profile.md.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-102-find-display-preferences-and-read-today-weather
 import type { Page } from '@playwright/test'
 import { suggestGarmentTagsWireResponseSchema } from '@couture/api-client/contracts/http'
 import { expect, test } from '../support/fixtures/merged-fixtures'
@@ -22,7 +23,7 @@ const PROFILE_ROWS = [
   ['style', 'Style', '/settings/style'],
   ['premium', 'Premium', '/settings/premium'],
   ['notifications', 'Notifications', '/notification-settings'],
-  ['language', 'Language', '/settings/language'],
+  ['language', 'Appearance and temperature', '/settings/language'],
   ['about', 'About and privacy', '/settings/about'],
 ] as const
 
@@ -249,7 +250,12 @@ test.describe('CC-7.16 Calm Closet and Profile @local-lane', () => {
       await expect(row).toContainText(label)
       await row.click()
       await expect(page).toHaveURL(new RegExp(`${href}$`))
-      const title = id === 'notifications' ? /notifications/i : label
+      const title =
+        id === 'language'
+          ? 'Display and language'
+          : id === 'notifications'
+            ? /notifications/i
+            : label
       await expect(page.getByTestId('app-top-bar-title')).toHaveText(title)
       if (id === 'places') {
         await expect(page.getByTestId('locations-section')).toContainText('Chicago home')
@@ -276,6 +282,51 @@ test.describe('CC-7.16 Calm Closet and Profile @local-lane', () => {
     await expect(
       page.getByTestId('locations-section').getByRole('combobox')
     ).toBeFocused()
+  })
+
+  test('Profile keeps appearance and temperature choices on this browser', async ({
+    page,
+    interceptNetworkCall,
+  }) => {
+    const { router } = await openFixtureShell(page, interceptNetworkCall, {
+      mode: 'populated',
+      screen: 'profile',
+    })
+    await page.emulateMedia({ colorScheme: 'light' })
+    await page.goto('/settings')
+    await waitForShellSettled(page, router)
+    const displayRow = page.getByRole('link', { name: /Appearance and temperature/ })
+    await displayRow.press('Enter')
+    await expect(page).toHaveURL(/settings\/language$/)
+    await page.getByTestId('app-top-bar-back').press('Enter')
+    await expect(page).toHaveURL(/settings$/)
+    await expect(displayRow).toBeFocused()
+    await displayRow.press('Enter')
+    await expect(page).toHaveURL(/settings\/language$/)
+    await page.goBack()
+    await expect(displayRow).toBeFocused()
+    await displayRow.press('Enter')
+
+    const appearance = page.getByRole('combobox', { name: 'Appearance' })
+    const temperature = page.getByRole('combobox', { name: 'Temperature' })
+    const root = page.locator('html')
+    await expect(appearance).toHaveValue('system')
+    await expect(temperature).toHaveValue('automatic')
+    await expect(root).toHaveCSS('color-scheme', 'light')
+    await appearance.selectOption('dark')
+    await temperature.selectOption('C')
+    await page.reload()
+    await expect(appearance).toHaveValue('dark')
+    await expect(temperature).toHaveValue('C')
+    await expect(root).toHaveCSS('color-scheme', 'dark')
+    await page.goto('/')
+    await waitForShellSettled(page, router)
+    await expect(page.getByTestId('weather-header')).toContainText('21°C')
+    await page.goto('/settings/language')
+    await appearance.selectOption('system')
+    await expect(root).toHaveCSS('color-scheme', 'light')
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await expect(root).toHaveCSS('color-scheme', 'dark')
   })
 
   test('[P1] [7.16-ACC-001] Language offers expandable help in place', async ({

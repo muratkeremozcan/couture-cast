@@ -289,21 +289,19 @@ test.describe('CC-7.12 Saved grid, order and state lines @local-lane', () => {
     await page.goto('/looks?segment=saved')
     await waitForShellSettled(page, router)
 
-    const expectations: [string, string, RegExp][] = [
-      ['saved-look-card-look-missing', 'Missing one', /^1 piece missing$/],
-      ['saved-look-card-look-missing-2', 'Missing two', /^2 pieces missing$/],
-      ['saved-look-card-look-review', 'Changed tags', /^Needs review$/],
-      ['saved-look-card-look-ready', 'All here', /^Saved Nov 20$/],
-      ['looks-capsule-card-capsule-gap', 'Gap capsule', /^1 piece missing$/],
-    ]
+    const expectations = [
+      ['saved-look-card-look-missing', 'Missing one', '1 piece missing'],
+      ['saved-look-card-look-missing-2', 'Missing two', '2 pieces missing'],
+      ['saved-look-card-look-review', 'Changed tags', 'Needs review'],
+      ['saved-look-card-look-ready', 'All here', 'Saved Nov 20'],
+      ['looks-capsule-card-capsule-gap', 'Gap capsule', '1 piece missing'],
+    ] as const
     for (const [testId, name, line] of expectations) {
       const tile = page.getByTestId(testId)
       await expect(tile).toContainText(name)
       // P8: one link whose name is the look name and its state line; pictures are decorative.
       await expect(tile).toHaveRole('link')
-      const label = (await tile.getAttribute('aria-label')) ?? ''
-      expect(label.startsWith(`${name}, `), `${testId} label`).toBe(true)
-      expect(label.slice(name.length + 2)).toMatch(line)
+      await expect(tile).toHaveAccessibleName(`${name}, ${line}`)
       await expect(tile.locator('img:not([alt=""])')).toHaveCount(0)
       const box = (await tile.boundingBox())!
       expect(box.height).toBeGreaterThanOrEqual(44)

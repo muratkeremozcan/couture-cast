@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { I18nextProvider, useTranslation } from 'react-i18next'
 import {
@@ -8,12 +8,14 @@ import {
   resolveSupportedLocale,
 } from '@couture/api-client/contracts/http'
 import { getI18n } from '../../i18n'
+import { useProfileDisplayReturn } from './profile-display-focus'
 import { AppPage, APP_MAIN_NARROW_CLASS } from '../components/app-page'
 import { AppTopBar } from '../components/app-top-bar'
 import { ProfileSignOut } from '../components/guest-preview/guest-preview-entry'
 import { NavRow } from '../components/nav-row'
 import {
   ScreenGate,
+  useScreenGateOpen,
   useScreenGateRead,
   useSectionSnapshot,
 } from '../components/screen-gate'
@@ -79,6 +81,26 @@ function LegacySettingsReturn() {
 function ProfileRows() {
   const session = useWebSession()
   const scope = useWebSessionScope()
+  const gateOpen = useScreenGateOpen()
+  const returnFromDisplay = useProfileDisplayReturn()
+  const restoredFocus = useRef(false)
+  useLayoutEffect(() => {
+    if (!returnFromDisplay) {
+      restoredFocus.current = false
+      return
+    }
+    if (!gateOpen || restoredFocus.current) return
+    const frame = requestAnimationFrame(() => {
+      const opener = document.querySelector<HTMLAnchorElement>(
+        '[data-screen="profile"][data-ready="true"] [data-testid="profile-language-row"]'
+      )
+      if (opener) {
+        opener.focus({ preventScroll: true })
+        restoredFocus.current = document.activeElement === opener
+      }
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [gateOpen, returnFromDisplay])
   return (
     <MemberProfileRows
       key={scope}
@@ -184,8 +206,10 @@ function MemberProfileRows({
         <NavRow
           key={id}
           href={href}
-          label={t(`settings.profile.${id}`)}
-          value={value}
+          label={t(id === 'language' ? 'display.row' : `settings.profile.${id}`)}
+          value={
+            id === 'language' ? `${t('settings.profile.language')} · ${value}` : value
+          }
           testId={`profile-${id}-row`}
         />
       ))}

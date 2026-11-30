@@ -41,8 +41,7 @@ import {
   premiumThemeFailureReason,
   type PremiumThemeFailureReason,
 } from '@/src/lib/premium-theme'
-import { useColorScheme } from 'react-native'
-import { resolveScheme } from './tokens'
+import { useAppColorScheme } from '@/src/lib/display-preferences'
 import {
   DEFAULT_THEME_PALETTE,
   resolveThemePalette,
@@ -209,7 +208,7 @@ export function AppThemeProvider({ children }: PropsWithChildren) {
     return () => controllerRef.current?.abort()
   }, [refresh])
 
-  const scheme = resolveScheme(useColorScheme())
+  const scheme = useAppColorScheme()
 
   const value = useMemo<AppThemeValue>(
     () => ({
@@ -248,7 +247,7 @@ export function AppThemeProvider({ children }: PropsWithChildren) {
  */
 export function useAppTheme(): AppThemeValue {
   const value = useContext(AppThemeContext)
-  const scheme = resolveScheme(useColorScheme())
+  const scheme = useAppColorScheme()
   return value ?? (scheme === 'dark' ? FALLBACK_DARK_VALUE : FALLBACK_VALUE)
 }
 

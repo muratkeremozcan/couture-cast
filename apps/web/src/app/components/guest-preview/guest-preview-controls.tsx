@@ -1,5 +1,6 @@
 'use client'
 // Story 6.16 D5: the sample weather and the three real comfort settings.
+import { useDisplayPreferences } from '../../../lib/display-preferences'
 import {
   formatPreviewString,
   formatRainChance,
@@ -31,6 +32,7 @@ export function GuestPreviewControls({
   onWeather: (weather: GuestSampleWeatherKey) => void
   onComfort: (comfort: SampleComfort, control: GuestPreviewControl) => void
 }) {
+  const { temperatureUnit } = useDisplayPreferences()
   const { values } = strings
   const weather = SAMPLE_WEATHER[state.weather]
   return (
@@ -62,7 +64,11 @@ export function GuestPreviewControls({
       />
       <p className="text-xs text-ink-muted" data-testid="guest-preview-weather-detail">
         {formatPreviewString(strings.preferences.weatherDetail, {
-          temperature: formatSampleTemperature(weather.feelsLike, locale),
+          temperature: formatSampleTemperature(
+            weather.feelsLike,
+            locale,
+            temperatureUnit
+          ),
           windSpeed: weather.windSpeed,
           rainPercent: formatRainChance(weather.precipitationProbability * 100, strings),
         })}

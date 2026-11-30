@@ -9,19 +9,17 @@ import { StickyBottomNav } from '../components/sticky-bottom-nav'
 
 export function SettingsDestination({
   topic,
+  titleKey = `settings.profile.${topic}`,
   children,
 }: {
   topic: string
+  titleKey?: string
   children: ReactNode
 }) {
   return (
     <I18nextProvider i18n={getI18n()}>
       <AppPage>
-        <AppTopBar
-          titleKey={`settings.profile.${topic}`}
-          parentHref="/settings"
-          wrapTitle
-        />
+        <AppTopBar titleKey={titleKey} parentHref="/settings" wrapTitle />
         <main id="main-content" tabIndex={-1} className={APP_MAIN_NARROW_CLASS}>
           {children}
         </main>

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { SAMPLE_CATALOG } from './catalog'
+import type { TemperaturePreference } from '../display-preferences'
 import { formatSampleExplanation, getGuestPreviewStrings } from './format'
 import { createMemberSampleOutfit } from './member-outfit'
 import {
@@ -196,7 +197,8 @@ export function shuffleMemberLookbook(
 
 export function memberLookbookWeatherReason(
   result: SampleOutfitResult,
-  locale: string | undefined
+  locale: string | undefined,
+  temperatureUnit?: TemperaturePreference
 ): string {
   const strings = getGuestPreviewStrings(locale)
   if (result.context.windLayer && !result.context.rainReady) {
@@ -205,7 +207,12 @@ export function memberLookbookWeatherReason(
   for (const key of ['layer-rain', 'no-layer']) {
     const reason = result.explanation.find((item) => item.key === key)
     if (reason)
-      return formatSampleExplanation(reason, { strings, locale, catalog: SAMPLE_CATALOG })
+      return formatSampleExplanation(reason, {
+        strings,
+        locale,
+        catalog: SAMPLE_CATALOG,
+        temperatureUnit,
+      })
   }
   return strings.values.weather[result.context.weather]
 }

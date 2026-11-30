@@ -69,6 +69,19 @@
     "unavailable": "Öneriler için uygulamayı açın",
     "precipitation": "Yağış"
   },
+  "display": {
+    "row": "Görünüm ve sıcaklık",
+    "title": "Ekran ve dil",
+    "appearance": "Görünüm",
+    "system": "Sistem",
+    "light": "Açık",
+    "dark": "Koyu",
+    "temperature": "Sıcaklık",
+    "automatic": "Otomatik (dil)",
+    "C": "Santigrat (°C)",
+    "F": "Fahrenhayt (°F)",
+    "weatherStale": "Bilinen son hava durumu"
+  },
   "settings": {
     "photoAi": {
       "heading": "Fotoğraflar için yapay zekâ",

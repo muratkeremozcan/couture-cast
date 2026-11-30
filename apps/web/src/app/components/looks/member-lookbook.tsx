@@ -1,5 +1,6 @@
 'use client'
 
+import { useDisplayPreferences } from '../../../lib/display-preferences'
 import { requestLookIdeas, ResponseError, withRequestDeadline } from '@couture/api-client'
 import type { SavedLookContract } from '@couture/api-client/contracts/http'
 import {
@@ -211,6 +212,7 @@ export function MemberLookbook({
   scope: string
   style: ReturnType<typeof useWebStyleProfile>
 }) {
+  const { temperatureUnit } = useDisplayPreferences()
   const { t, i18n } = useTranslation('translation', { useSuspense: false })
   const locale = i18n.language
   const strings = getGuestPreviewStrings(locale)
@@ -417,7 +419,7 @@ export function MemberLookbook({
             {look ? sampleLookText(look, strings).name : strings.outfit.noEligible}
           </h2>
           <p data-testid="lookbook-weather-reason" className="text-sm text-ink-soft">
-            {memberLookbookWeatherReason(result, locale)}
+            {memberLookbookWeatherReason(result, locale, temperatureUnit)}
           </p>
           {description && (
             <p

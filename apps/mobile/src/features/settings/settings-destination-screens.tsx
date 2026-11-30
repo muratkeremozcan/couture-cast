@@ -65,6 +65,7 @@ import {
   resolveMobileAccessToken,
   subscribeMobileApplicationUser,
 } from '@/src/lib/mobile-auth'
+import { NativeDisplayControls } from './display-controls'
 import { getSavedSettings, saveSettings } from '@/src/lib/settings-storage'
 import { getUserProfileFromMobile, updatePreferredLocaleFromMobile } from '@/src/lib/user'
 import { useAccessibilityAnnouncer } from '@/src/hooks/use-accessibility-announcer'
@@ -419,6 +420,7 @@ export function LanguageSettingsScreen() {
 
   return (
     <TopicBody testID="settings-language-screen" liveFontScope="settings">
+      <NativeDisplayControls />
       <View style={styles.settingsSection}>
         <Text style={styles.sectionTitle} testID="settings-language-title">
           {t('settings.language', { defaultValue: 'Language' })}

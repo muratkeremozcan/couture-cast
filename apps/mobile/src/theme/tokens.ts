@@ -16,7 +16,7 @@ import {
   type ColorScheme,
   type ElevationKey,
 } from '@couture/utils'
-import { useColorScheme } from 'react-native'
+import { useAppColorScheme } from '@/src/lib/display-preferences'
 
 export interface Tokens {
   scheme: ColorScheme
@@ -70,7 +70,7 @@ export function resolveScheme(value: string | null | undefined): ColorScheme {
  * reads its colors here follows the system setting without a reload.
  */
 export function useTokens(): Tokens {
-  return TOKENS[resolveScheme(useColorScheme())]
+  return TOKENS[useAppColorScheme()]
 }
 
 /** A D4 elevation level as React Native shadow props (iOS shadow and Android elevation). */

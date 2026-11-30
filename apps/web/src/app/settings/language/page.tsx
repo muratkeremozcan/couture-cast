@@ -4,19 +4,67 @@ import {
   defaultSupportedLocale,
   resolveSupportedLocale,
 } from '@couture/api-client/contracts/http'
-import { useTranslation } from 'react-i18next'
-import { getI18n } from '../../../i18n'
+import { useState } from 'react'
+import { APPEARANCE_OPTIONS, TEMPERATURE_OPTIONS } from '@couture/utils'
+import { usePageTranslation } from '../../../i18n'
+import {
+  updateDisplayPreferences,
+  useDisplayPreferences,
+} from '../../../lib/display-preferences'
 import { SettingsHelp } from '../../components/settings-help'
 import { SettingsDestination } from '../settings-destination'
 
 export default function LanguagePage() {
-  const { t, i18n } = useTranslation('translation', { i18n: getI18n() })
-  const locale =
-    resolveSupportedLocale(i18n.resolvedLanguage ?? i18n.language) ??
-    defaultSupportedLocale
+  const { t, locale: language } = usePageTranslation()
+  const preferences = useDisplayPreferences()
+  const [failed, setFailed] = useState(false)
+  const locale = resolveSupportedLocale(language) ?? defaultSupportedLocale
   return (
-    <SettingsDestination topic="language">
-      <p className="font-semibold">{t(`settings.profile.languages.${locale}`)}</p>
+    <SettingsDestination topic="language" titleKey="display.title">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="grid min-w-0 gap-2 font-semibold">
+          {t('display.appearance')}
+          <select
+            className="min-h-touch w-full min-w-0 rounded-lg border border-line-strong bg-page px-3 font-normal text-ink"
+            value={preferences.appearance}
+            onChange={(event) => {
+              const appearance = APPEARANCE_OPTIONS.find(
+                (value) => value === event.target.value
+              )
+              if (appearance) setFailed(!updateDisplayPreferences({ appearance }))
+            }}
+          >
+            {APPEARANCE_OPTIONS.map((value) => (
+              <option key={value} value={value}>
+                {t(`display.${value}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="grid min-w-0 gap-2 font-semibold">
+          {t('display.temperature')}
+          <select
+            className="min-h-touch w-full min-w-0 rounded-lg border border-line-strong bg-page px-3 font-normal text-ink"
+            value={preferences.temperatureUnit}
+            onChange={(event) => {
+              const temperatureUnit = TEMPERATURE_OPTIONS.find(
+                (value) => value === event.target.value
+              )
+              if (temperatureUnit)
+                setFailed(!updateDisplayPreferences({ temperatureUnit }))
+            }}
+          >
+            {TEMPERATURE_OPTIONS.map((value) => (
+              <option key={value} value={value}>
+                {t(`display.${value}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {failed && <p role="alert">{t('feedback.failed')}</p>}
+      <h2 className="mt-5 font-semibold">{t('settings.profile.language')}</h2>
+      <p>{t(`settings.profile.languages.${locale}`)}</p>
       <SettingsHelp summary={t('settings.profile.languageHelp')}>
         <p>{t('settings.profile.browserLanguageHelp')}</p>
       </SettingsHelp>

@@ -30,8 +30,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { useTranslation } from 'react-i18next'
-import { getI18n } from '../../i18n'
+import { usePageTranslation } from '../../i18n'
 import { LANDING_SESSION_ATTRIBUTE } from '../../lib/landing-session'
 import { screenSnapshot, type ScreenName } from '../../lib/screen-snapshot'
 import {
@@ -314,7 +313,7 @@ export function ScreenGate({
 }: ScreenGateProps) {
   // Story CC-7.12 (TEA IMPORT-001): the gate never suspends. Looks renders it under the Suspense
   // that `useSearchParams` needs, and a suspending gate swapped the whole body for the fallback.
-  const { t } = useTranslation(undefined, { i18n: getI18n(), useSuspense: false })
+  const { t } = usePageTranslation()
   const hydrating = useHydrating()
   const session = useWebSession()
   const scope = useWebSessionScope()

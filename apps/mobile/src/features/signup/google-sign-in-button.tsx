@@ -1,6 +1,6 @@
 // Story 6.17 D2: "Continue with Google", drawn to Google's sign-in branding guidelines.
 import { useState } from 'react'
-import { Pressable, StyleSheet, Text, useColorScheme, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
 import Svg, { Path } from 'react-native-svg'
 import { useTranslation } from 'react-i18next'
 import {
@@ -11,6 +11,7 @@ import {
   type SignInDoor,
 } from '@couture/utils'
 import Colors from '@/constants/colors'
+import { useAppColorScheme } from '@/src/lib/display-preferences'
 import { useSchemeColors } from '@/components/themed'
 import type { NativeOAuthOutcome } from '@/src/lib/native-session'
 
@@ -42,7 +43,7 @@ export function GoogleSignInButton({
   const { i18n } = useTranslation()
   const strings = getFederatedSignInStrings(i18n.language)
   const [opening, setOpening] = useState(false)
-  const scheme = useColorScheme() === 'dark' ? 'dark' : 'light'
+  const scheme = useAppColorScheme()
   const colours = GOOGLE_BUTTON_THEME[theme ?? scheme]
   return (
     <Pressable
@@ -91,7 +92,7 @@ export const SIGN_IN_DIVIDER_LINE = {
 export function SignInDivider() {
   const { i18n } = useTranslation()
   const label = getFederatedSignInStrings(i18n.language).divider
-  const line = SIGN_IN_DIVIDER_LINE[useColorScheme() === 'dark' ? 'dark' : 'light']
+  const line = SIGN_IN_DIVIDER_LINE[useAppColorScheme()]
   const colors = useSchemeColors()
   return (
     <View style={styles.divider} accessible accessibilityLabel={label}>

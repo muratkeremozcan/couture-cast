@@ -1,4 +1,5 @@
 // Story CC-7.12 D7: a save confirmation's View closes the panel and opens the saved look's screen.
+import { useNativeDisplayPreferences } from '@/src/lib/display-preferences'
 import { router } from 'expo-router'
 import { Image as ExpoImage } from 'expo-image'
 import {
@@ -438,6 +439,7 @@ function StylePieceIdeas({
   onSavedLooksChanged?: () => void
   onViewSavedLook: (savedLookId: string) => void
 }) {
+  const { temperatureUnit } = useNativeDisplayPreferences()
   const { t } = useTranslation()
   const statusBar = useStatusBar()
   const { category, comfortRange, subtype } = piece
@@ -689,7 +691,11 @@ function StylePieceIdeas({
           ))}
         </View>
         <Text style={text}>
-          {formatSampleTemperature(SAMPLE_WEATHER[weather].feelsLike, locale)}
+          {formatSampleTemperature(
+            SAMPLE_WEATHER[weather].feelsLike,
+            locale,
+            temperatureUnit
+          )}
         </Text>
       </View>
 

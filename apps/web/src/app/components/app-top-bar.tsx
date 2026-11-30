@@ -6,9 +6,8 @@
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import type { MouseEvent, ReactNode } from 'react'
-import { useTranslation } from 'react-i18next'
 import { APP_TABS } from '@couture/utils'
-import { getI18n } from '../../i18n'
+import { usePageTranslation } from '../../i18n'
 import { hasAppHistoryBelow } from '../../lib/app-history'
 import { resolveActiveNavTab } from './sticky-bottom-nav'
 import { TabIcon } from './tab-icon'
@@ -57,7 +56,7 @@ export function AppTopBar({
   trailing,
   wrapTitle = false,
 }: AppTopBarProps) {
-  const { t } = useTranslation('translation', { i18n: getI18n() })
+  const { t } = usePageTranslation()
   const heading = title ?? t(titleKey ?? '')
   const activeTab = resolveActiveNavTab(usePathname())
   const router = useRouter()

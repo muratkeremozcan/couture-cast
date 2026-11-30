@@ -27,7 +27,8 @@ import {
   type LooksFilter,
   type SampleWeatherKey,
 } from '@couture/utils'
-import { getI18n } from '../../../i18n'
+import { getI18n, usePageTranslation } from '../../../i18n'
+import { sortedCopy } from '../../../lib/array-copy'
 import { hasAppHistoryBelow } from '../../../lib/app-history'
 import { listGarmentsFromWeb } from '../../../lib/wardrobe'
 import {
@@ -187,10 +188,7 @@ function DetailBody({
   from: LooksFilter | null
   onLookChanged: () => void
 }) {
-  const { t, i18n } = useTranslation('translation', {
-    i18n: getI18n(),
-    useSuspense: false,
-  })
+  const { t, locale } = usePageTranslation()
   const router = useRouter()
   const statusBar = useStatusBar()
   const statusBarRef = useRef(statusBar)
@@ -387,6 +385,7 @@ function DetailBody({
   }
 
   const anchor = reopenAnchorFor(look, garments)
+  const orderedSlots = sortedCopy(look.composition, (a, b) => a.slotIndex - b.slotIndex)
   return (
     <div
       data-testid="saved-look-detail"
@@ -419,30 +418,22 @@ function DetailBody({
         <div className="mt-2 flex flex-wrap items-start gap-3">
           <OutfitFigure
             label={t('looks.outfitPreview')}
-            pieces={[...look.composition]
-              .sort((a, b) => a.slotIndex - b.slotIndex)
-              .map((slot) => ({
-                ...slot,
-                imageAccess: slot.missing ? null : slot.imageAccess,
-              }))}
+            pieces={orderedSlots.map((slot) => ({
+              ...slot,
+              imageAccess: slot.missing ? null : slot.imageAccess,
+            }))}
           />
           <ol className="min-w-36 flex-1">
-            {[...look.composition]
-              .sort((a, b) => a.slotIndex - b.slotIndex)
-              .map((slot) => (
-                <SlotRow
-                  key={`${slot.slotIndex}-${slot.itemId}`}
-                  look={look}
-                  slot={slot}
-                />
-              ))}
+            {orderedSlots.map((slot) => (
+              <SlotRow key={`${slot.slotIndex}-${slot.itemId}`} look={look} slot={slot} />
+            ))}
           </ol>
         </div>
       </section>
       <div className="flex flex-wrap items-center gap-2">
         <WearLogControl
           owner={owner}
-          locale={i18n.language}
+          locale={locale}
           selection={{ kind: 'saved-look', savedLookId: look.id }}
           canLog={look.availabilityStatus !== 'missing_garment'}
           onSnapshotRemoved={() => {
@@ -484,7 +475,7 @@ function DetailBody({
           inWardrobe
           loadInventory={(signal) => listGarmentsFromWeb(signal)}
           owner={owner}
-          locale={i18n.language}
+          locale={locale}
           invoker={reopenInvoker}
           onSavedLooksChanged={onLookChanged}
           onClose={() => setReopening(false)}
@@ -532,7 +523,7 @@ function useSavedLook(
 }
 
 function SavedLookDetail({ savedLookId }: { savedLookId: string }) {
-  const { t } = useTranslation('translation', { i18n: getI18n(), useSuspense: false })
+  const { t } = usePageTranslation()
   const owner = useWebSessionOwner()
   const router = useRouter()
   const { state, reload } = useSavedLook(owner, savedLookId)

@@ -1,19 +1,9 @@
 // Step 22 step 2 owner: implement locale-aware currency and temperature formatting in apps/mobile/src/lib/formatters.ts
-export function getTemperatureUnit(locale: string): 'F' | 'C' {
-  if (locale === 'en-US') {
-    return 'F'
-  }
-  return 'C'
-}
-
-export function formatTemperature(celsius: number, locale: string): string {
-  const unit = getTemperatureUnit(locale)
-  if (unit === 'F') {
-    const fahrenheit = (celsius * 9) / 5 + 32
-    return `${Math.round(fahrenheit)}°F`
-  }
-  return `${Math.round(celsius)}°C`
-}
+export {
+  formatDisplayTemperature as formatTemperature,
+  temperatureUnitForLocale as getTemperatureUnit,
+  type TemperaturePreference,
+} from '@couture/utils'
 
 export function formatCurrency(amount: number, locale: string): string {
   let currency = 'USD'

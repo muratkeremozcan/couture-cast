@@ -1,10 +1,11 @@
-import React from 'react'
+import React, { useCallback, useSyncExternalStore } from 'react'
 import { Pressable, StyleSheet } from 'react-native'
 import { Text, View } from '@/components/themed'
 import {
   defaultSupportedLocale,
   resolveSupportedLocale,
   type WeatherCurrent,
+  type WeatherSnapshot,
 } from '@couture/api-client/contracts/http'
 import { useHeroPalette } from './hero-theme'
 import { weatherConditionGlyphs } from './weather-glyphs'
@@ -14,17 +15,28 @@ import {
   getTemperatureUnit,
 } from '@/src/lib/formatters'
 import i18n from '@/src/lib/i18n'
-import { formatWeatherAltText } from '@couture/utils'
+import {
+  formatWeatherAltText,
+  isWeatherObservationStale,
+  subscribeWeatherObservationAge,
+} from '@couture/utils'
+import {
+  currentNativeDisplayPreferences,
+  useNativeDisplayPreferences,
+} from '@/src/lib/display-preferences'
 import { TAB_BODY_INSET } from '@/src/theme/tokens'
 
 type WeatherHeaderProps = {
   current?: WeatherCurrent
   isLoading?: boolean
   unavailable?: boolean
+  stale?: boolean
+  observation?: Pick<WeatherSnapshot, 'providerUpdatedAt' | 'fetchedAt'>
   hourlyOpen?: boolean
   onHourlyToggle?: () => void
 }
 
+/** Legacy convenience formatter for callers without a locale or explicit display preference. */
 export function formatTemperature(celsius: number, forceFahrenheit?: boolean) {
   if (forceFahrenheit !== undefined) {
     return localizedFormatTemperature(celsius, forceFahrenheit ? 'en-US' : 'tr-TR')
@@ -32,7 +44,11 @@ export function formatTemperature(celsius: number, forceFahrenheit?: boolean) {
   const locale =
     resolveSupportedLocale(i18n.resolvedLanguage ?? i18n.language) ??
     defaultSupportedLocale
-  return localizedFormatTemperature(celsius, locale)
+  return localizedFormatTemperature(
+    celsius,
+    locale,
+    currentNativeDisplayPreferences().temperatureUnit
+  )
 }
 
 const conditionNames: Record<string, string> = {
@@ -53,11 +69,25 @@ export function WeatherHeader({
   current,
   isLoading,
   unavailable,
+  stale,
+  observation,
   hourlyOpen,
   onHourlyToggle,
 }: WeatherHeaderProps) {
   const { t } = useTranslation()
+  const { temperatureUnit } = useNativeDisplayPreferences()
   const palette = useHeroPalette()
+  const aged = useSyncExternalStore(
+    useCallback(
+      (notify) =>
+        observation
+          ? subscribeWeatherObservationAge(observation, notify)
+          : () => undefined,
+      [observation]
+    ),
+    () => Boolean(observation && isWeatherObservationStale(observation)),
+    () => false
+  )
 
   if (isLoading) {
     return (
@@ -78,6 +108,7 @@ export function WeatherHeader({
     ) : null
   }
 
+  const lastKnown = stale || aged
   const glyph = weatherConditionGlyphs[current.condition] || '❓'
   const text = t(`hero.conditions.${current.condition}`, {
     defaultValue: conditionNames[current.condition] || 'Unknown',
@@ -85,7 +116,7 @@ export function WeatherHeader({
   const locale =
     resolveSupportedLocale(i18n.resolvedLanguage ?? i18n.language) ??
     defaultSupportedLocale
-  const unit = getTemperatureUnit(locale)
+  const unit = getTemperatureUnit(locale, temperatureUnit)
   const temperature =
     unit === 'F' ? (current.temperature * 9) / 5 + 32 : current.temperature
   const accessibilityLabel = formatWeatherAltText({
@@ -93,6 +124,7 @@ export function WeatherHeader({
     temperature,
     unit,
     locale,
+    descriptor: lastKnown ? t('display.weatherStale') : undefined,
   })
 
   const contents = (
@@ -105,7 +137,7 @@ export function WeatherHeader({
         testID="current-temperature"
         accessible={false}
       >
-        {formatTemperature(current.temperature)}
+        {localizedFormatTemperature(current.temperature, locale, temperatureUnit)}
       </Text>
       <Text
         style={[styles.conditionText, { color: palette.inkMuted }]}
@@ -114,6 +146,14 @@ export function WeatherHeader({
       >
         {text}
       </Text>
+      {lastKnown && (
+        <Text
+          style={[styles.conditionText, { color: palette.inkMuted }]}
+          accessible={false}
+        >
+          {t('display.weatherStale')}
+        </Text>
+      )}
     </>
   )
 

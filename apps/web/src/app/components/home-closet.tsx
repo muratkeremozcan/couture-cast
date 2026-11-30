@@ -11,6 +11,7 @@ import {
   isSmallLookbookCloset,
   TODAY_WARDROBE_READ_TIMEOUT_MS,
 } from '@couture/utils'
+import { sortedCopy } from '../../lib/array-copy'
 import { getI18n } from '../../i18n'
 import { isLiveScope } from '../../lib/use-web-session'
 import { listGarmentsFromWeb } from '../../lib/wardrobe'
@@ -45,8 +46,10 @@ export function useHomeWardrobe(owner: string, scope: string | null) {
       )
         .then((garments) => {
           if (request.signal.aborted || !isLiveScope(scope)) return
-          const recent = [...garments]
-            .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+          const recent = sortedCopy(
+            garments,
+            (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
+          )
             .slice(0, 3)
             .map(({ category }) => category)
           setPieces(recent)
@@ -99,17 +102,10 @@ export function HomeCloset({ pieces }: { pieces?: (GarmentCategory | null)[] | n
   }
 
   return (
-    <Link
-      href="/wardrobe"
-      data-testid="home-closet-strip"
-      aria-label={`${recentLabel}. ${garments}`}
-      className={rowClass}
-    >
+    <Link href="/wardrobe" data-testid="home-closet-strip" className={rowClass}>
       <span className="min-w-0 flex-1 break-words">
         {recentLabel}
-        <span className="block text-xs font-normal text-ink-soft" aria-hidden="true">
-          {garments}
-        </span>
+        <span className="block text-xs font-normal text-ink-soft">{garments}</span>
       </span>
       <span aria-hidden="true">›</span>
     </Link>

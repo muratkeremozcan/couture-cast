@@ -1,5 +1,6 @@
 'use client'
 
+import { reversedCopy } from '../../lib/array-copy'
 import { useSyncExternalStore } from 'react'
 import {
   APP_SIGNED_OUT_EVENT,
@@ -242,7 +243,7 @@ function handleLayerPopState(event: PopStateEvent) {
 }
 
 function closeEveryLayer() {
-  for (const layer of [...layers].reverse()) layer.close()
+  for (const layer of reversedCopy(layers)) layer.close()
 }
 
 let layerListenersInstalled = false

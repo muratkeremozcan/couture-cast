@@ -2,6 +2,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-70-calm-today-with-one-primary-job
 // Test design: _bmad-output/test-artifacts/test-design-7-13-calm-today-one-primary-job.md.
 // CC-7.17 copy acceptance: _bmad-output/project-knowledge/learning-path-step-by-step.md#step-74-teen-voice-and-copy
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-102-find-display-preferences-and-read-today-weather
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from '../support/fixtures/merged-fixtures'
 import { foldBand } from '../support/helpers/five-tab'
@@ -44,6 +45,26 @@ async function topToBottom(...parts: Locator[]) {
   }
 }
 
+test('Today labels the same observation once it ages past an hour @local-lane', async ({
+  page,
+  interceptNetworkCall,
+}) => {
+  await page.clock.install({ time: FIXED_NOW })
+  const { router } = await openFixtureShell(page, interceptNetworkCall, {
+    mode: 'populated',
+    screen: 'home',
+  })
+  await page.goto('/')
+  await waitForShellSettled(page, router)
+
+  const weather = page.getByTestId('weather-header')
+  await expect(weather).toContainText('70°F')
+  await expect(weather.getByTestId('today-weather-stale')).toHaveCount(0)
+  await page.clock.fastForward(30 * 60_000 + 1)
+  await expect(weather.getByRole('status')).toHaveText('Last known weather')
+  await expect(weather).toContainText('70°F')
+})
+
 test.describe('CC-7.13 Calm Today @local-lane', () => {
   test.beforeEach(async ({ page }) => {
     await page.clock.setFixedTime(FIXED_NOW)
@@ -84,7 +105,7 @@ test.describe('CC-7.13 Calm Today @local-lane', () => {
     await expect(closet(page)).toHaveAttribute('href', '/wardrobe')
     await expect(closet(page).locator('img')).toHaveCount(0)
     await expect(closet(page)).toHaveAccessibleName(
-      'Recent pieces. Top, Bottom, and Outer layer'
+      'Recent pieces Top, Bottom, and Outer layer'
     )
     await expect(page.getByTestId('community-spotlight')).toHaveCount(0)
     await expect(page.getByTestId('community-lookbook-grid')).toHaveCount(0)
