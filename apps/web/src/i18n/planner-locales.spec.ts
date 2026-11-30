@@ -1,3 +1,5 @@
+// Learning path Step 97: Choose which times of day Plan shows.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-97-choose-which-times-of-day-plan-shows
 // Story 5.5 Task 7 owner: ten-locale parity for the `commerce.premium.planner.*` tree.
 //
 // A new feature area gets its own dedicated parity spec rather than an extension of
@@ -130,7 +132,10 @@ describe('5.5 planner locale parity (web)', () => {
         'garmentCategory.shoes',
         'garmentCategory.top',
         'loading',
-        'looksPerDay',
+        'timesOfDay',
+        'allThree',
+        'chooseAtLeastOneTimeOfDay',
+        'selectedTimesUnavailable',
         'openControl',
         // Story CC-7.9 D9: the rail's landmark name, from the catalog.
         'railLabel',

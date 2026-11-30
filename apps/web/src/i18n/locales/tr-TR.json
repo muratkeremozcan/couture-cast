@@ -93,7 +93,10 @@
           "shoes": "Ayakkabı",
           "accessory": "Aksesuar"
         },
-        "looksPerDay": "Günlük kombin sayısı",
+        "timesOfDay": "Günün saatleri",
+        "allThree": "Üçü de",
+        "chooseAtLeastOneTimeOfDay": "Günün en az bir saatini seç.",
+        "selectedTimesUnavailable": "Seçtiğin saatler için kombin yok.",
         "starterWardrobe": "Örnek parçalar var",
         "reshuffle": {
           "hiddenUpdated": "Görünen kombinler aynı kaldı. Diğer kombinler değişti.",

@@ -1,6 +1,7 @@
 # Couture Cast Learning Path (step by step)
 
 Updated: 2026-11-29.
+Added Step 97 for choosing which times of day Plan shows.
 Added Step 96 for the production Looks canary timeout diagnostics.
 Added Step 95 for the outfit figure in Today and Looks.
 Added Step 94 for one-photo browsing in Community.
@@ -182,7 +183,10 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: Step 96, Diagnose signed-in Looks canary timeouts. Its
+- Latest step: Step 97, Choose which times of day Plan shows. Its
+  [spec](../implementation-artifacts/spec-plan-time-of-day.md) covers the chooser,
+  legacy counts, and the shared display filter.
+- Previous completed step: Step 96, Diagnose signed-in Looks canary timeouts. Its
   [spec](../implementation-artifacts/spec-looks-canary-route-diagnostics.md) records the evidence
   needed to close the timeout.
 - Previous completed step: Step 95, See an outfit on a figure, merged on main as `cccac88a` (PR #325). Its
@@ -378,6 +382,7 @@ Read it before changing or adding a numbered step.
 |   93 | Cover faces and check the exact Community card before sending it.            |
 |   94 | Swipe through Community photos and return to the one you were reading.       |
 |   95 | See an outfit on a figure in Today and Looks.                                |
+|   97 | Choose which times of day Plan shows.                                        |
 
 ## Special feature: AI garment tagging
 
@@ -23643,3 +23648,75 @@ zero recorded shifts. Each still had one API request pending for about 24 second
   They also check what a member can see while the Looks gate is still pending.
 - The [production shell canary](../../playwright/tests/signed-in-shell-layout-shift.prod.spec.ts)
   checks the member session, layout budget and signed-out content against deployed code.
+
+## Step 97: Choose which times of day Plan shows
+
+**User and business impact**
+
+Members choose the parts of the day they dress for. One choice applies across
+the week, including combinations such as Evening alone or Morning and Evening.
+
+**Key takeaways**
+
+1. The chooser starts collapsed. Each checkbox updates the week immediately.
+   Keep at least one selected. Escape inside the web chooser closes it and
+   returns focus to **Times of day**.
+2. The device stores each member's selection separately. Older preferences for one,
+   two, or three looks reload as their original periods. Morning is the fresh default.
+3. Day cards and **Preview outfit** use the same selection, in order from Morning
+   to Evening. If a ready day has no matching outfit, it still offers **Reshuffle**.
+   Plan announces the affected dates while focus stays on the chooser.
+4. Reshuffle keeps its day-level request and evaluates the selection when the response
+   arrives. A change to hidden periods can leave all displayed looks as they were.
+
+**Story reference**
+
+- [Plan times of day spec](../implementation-artifacts/spec-plan-time-of-day.md)
+- [Acceptance plan](../test-artifacts/test-design-plan-time-of-day.md)
+- [Step 92](#step-92-looks-per-day) covers the legacy count and per-day reshuffle.
+- [Step 95](#step-95-see-an-outfit-on-a-figure) covers the week-level figure preview.
+
+**Sequence to follow**
+
+1. Open **Looks > Plan** with a ready week and expand **Times of day**.
+2. Check **Evening**, then uncheck **Morning**. Verify that each day shows Evening
+   when available and that the week preview uses the same selection.
+3. Try to uncheck the remaining choice. Focus stays on the checkbox and the
+   instruction is announced. Check Morning again and close the chooser.
+4. Reopen Plan after a reload. The same member sees Morning and Evening on this
+   device. Select all three and check that assistive technology reads the
+   visible summary and all three period names.
+
+**Task owner map**
+
+- [Shared preference](../../packages/utils/src/planner-looks-preference.ts) parses both
+  storage formats, orders periods, and compares visible changes after reshuffle.
+- [Web Planner](../../apps/web/src/app/components/planner-rail.tsx) and
+  [mobile Planner](../../apps/mobile/src/features/premium/planner-screen.tsx)
+  connect the disclosure and selected outfits to their existing member scopes.
+- [Native preference storage](../../apps/mobile/src/lib/planner-looks-preference.ts)
+  uses the member's app document. Expo web uses its local browser store.
+
+**Tests that cover this step**
+
+- [Shared selection](../../packages/utils/src/planner-looks-preference.test.ts),
+  [web member storage](../../apps/web/src/app/components/planner-rail-session.test.tsx),
+  and [mobile storage](../../apps/mobile/src/lib/planner-looks-preference.test.ts) cover
+  the seven selections, migration, invalid values, and account boundaries.
+- [Web Plan](../../playwright/tests/looks-plan.spec.ts),
+  [web rail](../../apps/web/src/app/components/planner-rail.test.tsx),
+  [mobile Plan](../../apps/mobile/src/screens/planner-screen.test.tsx), and
+  [mobile Looks](../../apps/mobile/src/screens/looks-screen.test.tsx) cover the
+  disclosure, selection, and reshuffle.
+- [Web figure preview](../../playwright/tests/outfit-figure-plan.spec.ts) checks that the
+  dialog follows the chosen periods.
+- [Web Planner reshuffle](../../playwright/tests/planner.spec.ts) checks the real request
+  and its own live status.
+- [Mobile fold](../../apps/mobile/src/screens/screen-budget-looks.test.tsx) and
+  [premium palette contrast](../../playwright/tests/app-shell-premium-palettes.spec.ts)
+  check compact placement and the visibility of chooser boundaries.
+- [Web locale checks](../../apps/web/src/i18n/planner-locales.spec.ts) and
+  [mobile locale checks](../../apps/mobile/src/i18n/planner-locales.spec.ts) cover
+  the chooser and day copy in every supported language.
+- [Planner response contracts](../../packages/api-client/testing/planner-contract.spec.ts)
+  cover the client handling of missing periods and the service's three-period contract.

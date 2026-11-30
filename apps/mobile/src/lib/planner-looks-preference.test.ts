@@ -1,3 +1,5 @@
+// Learning path Step 97: Choose which times of day Plan shows.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-97-choose-which-times-of-day-plan-shows
 // Learning path Step 92: Looks per day.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-92-looks-per-day
 import { Platform } from 'react-native'
@@ -42,12 +44,14 @@ vi.mock('expo-file-system', () => ({
   Paths: { document: 'file:///docs' },
 }))
 
-import { loadPlannerLooksPreference } from './planner-looks-preference'
+import { loadPlannerTimeSlotsPreference } from './planner-looks-preference'
 
-const KEY_A = 'couturecast.planner-looks-per-day.v1.member%2Fa'
-const KEY_B = 'couturecast.planner-looks-per-day.v1.member%252Fa'
+const KEY_A = 'couturecast.planner-time-slots.v2.member%2Fa'
+const KEY_B = 'couturecast.planner-time-slots.v2.member%252Fa'
+const LEGACY_A = 'couturecast.planner-looks-per-day.v1.member%2Fa'
 const FILE_A = `file:///docs/${KEY_A}.txt`
 const FILE_B = `file:///docs/${KEY_B}.txt`
+const LEGACY_FILE_A = `file:///docs/${LEGACY_A}.txt`
 const OWNER_A = 'member/a'
 const OWNER_B = 'member%2Fa'
 const originalPlatform = Object.getOwnPropertyDescriptor(Platform, 'OS')!
@@ -56,7 +60,7 @@ function useIosStorage() {
   Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' })
 }
 
-describe('Planner looks-per-day storage', () => {
+describe('Planner time-of-day storage', () => {
   beforeEach(() => {
     native.files.clear()
     native.blockedReads.clear()
@@ -68,66 +72,93 @@ describe('Planner looks-per-day storage', () => {
   afterEach(() => {
     Object.defineProperty(Platform, 'OS', originalPlatform)
     vi.restoreAllMocks()
-    window.localStorage.removeItem(KEY_A)
-    window.localStorage.removeItem(KEY_B)
+    for (const key of [KEY_A, KEY_B, LEGACY_A]) window.localStorage.removeItem(key)
   })
 
-  it('keeps native preferences in separate document files for different members', async () => {
+  it('writes a new document for each verified member', async () => {
     useIosStorage()
-    expect(await loadPlannerLooksPreference(null)).toEqual({ count: 1 })
+    expect(await loadPlannerTimeSlotsPreference(null)).toEqual({ slots: ['morning'] })
     expect(native.open).not.toHaveBeenCalled()
-
-    const first = await loadPlannerLooksPreference(OWNER_A)
-    expect(first.count).toBe(1)
+    expect((await loadPlannerTimeSlotsPreference(OWNER_A)).slots).toEqual(['morning'])
     expect(native.read).not.toHaveBeenCalled()
-    first.save?.(3)
-    expect(native.files.get(FILE_A)).toBe('3')
-    expect((await loadPlannerLooksPreference(OWNER_A)).count).toBe(3)
 
-    const other = await loadPlannerLooksPreference(OWNER_B)
-    expect(other.count).toBe(1)
-    other.save?.(2)
-    expect(native.files.get(FILE_B)).toBe('2')
-    expect((await loadPlannerLooksPreference(OWNER_B)).count).toBe(2)
-    expect((await loadPlannerLooksPreference(OWNER_A)).count).toBe(3)
+    native.files.set(LEGACY_FILE_A, '2')
+    const first = await loadPlannerTimeSlotsPreference(OWNER_A)
+    expect(first.slots).toEqual(['morning', 'midday'])
+    expect(first.save).toBeDefined()
+    first.save?.(['morning', 'evening'])
+    expect(native.files.get(FILE_A)).toBe('morning,evening')
+    expect(native.files.get(LEGACY_FILE_A)).toBe('2')
+    native.read.mockClear()
+    expect((await loadPlannerTimeSlotsPreference(OWNER_A)).slots).toEqual([
+      'morning',
+      'evening',
+    ])
+    expect(native.read).toHaveBeenCalledWith(FILE_A)
+    expect(native.read).not.toHaveBeenCalledWith(LEGACY_FILE_A)
+
+    const other = await loadPlannerTimeSlotsPreference(OWNER_B)
+    expect(other.slots).toEqual(['morning'])
+    other.save?.(['midday'])
+    expect(native.files.get(FILE_B)).toBe('midday')
+    expect((await loadPlannerTimeSlotsPreference(OWNER_B)).slots).toEqual(['midday'])
+    expect(native.files.get(FILE_A)).toBe('morning,evening')
   })
 
-  it('defaults on malformed, oversized, or unreadable native data', async () => {
+  it.each([
+    ['1', ['morning']],
+    ['2', ['morning', 'midday']],
+    ['3', ['morning', 'midday', 'evening']],
+    ['33', ['morning']],
+    ['4', ['morning']],
+  ])('loads legacy native value %j', async (legacy, slots) => {
     useIosStorage()
-    native.files.set(FILE_A, '4')
-    expect((await loadPlannerLooksPreference(OWNER_A)).count).toBe(1)
-    expect(native.read).toHaveBeenCalledWith(FILE_A)
+    native.files.set(LEGACY_FILE_A, legacy)
+    expect((await loadPlannerTimeSlotsPreference(OWNER_A)).slots).toEqual(slots)
+  })
+
+  it('defaults malformed, oversized, or unreadable current documents', async () => {
+    useIosStorage()
+    native.files.set(LEGACY_FILE_A, '3')
+    native.files.set(FILE_A, 'garbage')
+    expect((await loadPlannerTimeSlotsPreference(OWNER_A)).slots).toEqual(['morning'])
+    expect(native.read).not.toHaveBeenCalledWith(LEGACY_FILE_A)
 
     native.read.mockClear()
-    native.files.set(FILE_A, '33')
-    const oversized = await loadPlannerLooksPreference(OWNER_A)
-    expect(oversized.count).toBe(1)
+    native.files.set(FILE_A, 'x'.repeat(1024))
+    const oversized = await loadPlannerTimeSlotsPreference(OWNER_A)
+    expect(oversized.slots).toEqual(['morning'])
     expect(native.read).not.toHaveBeenCalled()
-    oversized.save?.(2)
-    expect(native.files.get(FILE_A)).toBe('2')
+    oversized.save?.(['evening'])
+    expect(native.files.get(FILE_A)).toBe('evening')
 
     native.blockedReads.add(FILE_A)
-    expect(await loadPlannerLooksPreference(OWNER_A)).toEqual({ count: 1 })
-    native.files.set(FILE_B, '3')
-    const other = await loadPlannerLooksPreference(OWNER_B)
-    expect(other.count).toBe(3)
+    expect((await loadPlannerTimeSlotsPreference(OWNER_A)).slots).toEqual(['morning'])
+    native.files.set(FILE_B, 'midday')
+    const other = await loadPlannerTimeSlotsPreference(OWNER_B)
+    expect(other.slots).toEqual(['midday'])
     native.blockedWrites.add(FILE_B)
-    expect(() => other.save?.(2)).toThrow('write blocked')
-    expect(native.files.get(FILE_B)).toBe('3')
-    expect(native.files.get(FILE_A)).toBe('2')
+    expect(() => other.save?.(['morning', 'evening'])).toThrow('write blocked')
+    expect(native.files.get(FILE_B)).toBe('midday')
+    expect(native.files.get(FILE_A)).toBe('evening')
   })
 
-  it('recovers a malformed browser value and defaults when reads are blocked', async () => {
+  it('reads the legacy browser key, then prefers the current value and tolerates unavailable storage', async () => {
+    window.localStorage.setItem(LEGACY_A, '2')
+    expect((await loadPlannerTimeSlotsPreference(OWNER_A)).slots).toEqual([
+      'morning',
+      'midday',
+    ])
     window.localStorage.setItem(KEY_A, 'invalid')
-    const first = await loadPlannerLooksPreference(OWNER_A)
-    expect(first.count).toBe(1)
-    first.save?.(2)
-    expect((await loadPlannerLooksPreference(OWNER_A)).count).toBe(2)
-    expect((await loadPlannerLooksPreference(OWNER_B)).count).toBe(1)
+    const first = await loadPlannerTimeSlotsPreference(OWNER_A)
+    expect(first.slots).toEqual(['morning'])
+    first.save?.(['evening'])
+    expect((await loadPlannerTimeSlotsPreference(OWNER_A)).slots).toEqual(['evening'])
+    expect((await loadPlannerTimeSlotsPreference(OWNER_B)).slots).toEqual(['morning'])
 
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('read blocked')
     })
-    expect(await loadPlannerLooksPreference(OWNER_A)).toEqual({ count: 1 })
+    expect(await loadPlannerTimeSlotsPreference(OWNER_A)).toEqual({ slots: ['morning'] })
   })
 })

@@ -19,8 +19,8 @@
 'use client'
 
 import {
-  plannerResponseSchema,
-  plannerReshuffleResponseSchema,
+  plannerReadableResponseSchema,
+  plannerReadableReshuffleResponseSchema,
   PREMIUM_PLANNER_DISABLED_MESSAGE,
   PLANNER_DAY_CHANGED_MESSAGE,
   PREMIUM_REQUIRED_MESSAGE,
@@ -201,7 +201,7 @@ export async function getPlannerFromWeb(
       { xCouturePlatform: 'web' },
       outfitFigureMediaRequest(signal)
     )
-    return plannerResponseSchema.parse(response).data
+    return plannerReadableResponseSchema.parse(response).data
   } catch (error: unknown) {
     // Developer-facing. The rail renders `commerce.premium.planner.loadError`.
     throw await plannerError(error, 'Unable to load the outfit planner.')
@@ -273,7 +273,7 @@ export async function reshufflePlannerDayFromWeb(
       },
       outfitFigureMediaRequest(signal)
     )
-    return plannerReshuffleResponseSchema.parse(response).data
+    return plannerReadableReshuffleResponseSchema.parse(response).data
   } catch (error: unknown) {
     throw await plannerError(error, 'Unable to reshuffle this day.')
   }

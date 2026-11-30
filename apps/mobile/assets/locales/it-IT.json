@@ -733,7 +733,10 @@
         "errorLoad": "Impossibile caricare il tuo pianificatore settimanale.",
         "retry": "Riprova",
         "disabled": "Il pianificatore di 7 giorni non è temporaneamente disponibile. Il tuo account continua a funzionare normalmente.",
-        "looksPerDay": "Look al giorno",
+        "timesOfDay": "Momenti della giornata",
+        "allThree": "Tutti e tre",
+        "chooseAtLeastOneTimeOfDay": "Scegli almeno un momento della giornata.",
+        "selectedTimesUnavailable": "Non ci sono look per i momenti della giornata che hai scelto.",
         "starterWardrobe": "Con capi di esempio",
         "day": {
           "error": {

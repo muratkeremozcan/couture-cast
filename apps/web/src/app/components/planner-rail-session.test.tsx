@@ -1,3 +1,5 @@
+// Learning path Step 97: Choose which times of day Plan shows.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-97-choose-which-times-of-day-plan-shows
 // Learning path Step 92: Looks per day.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-92-looks-per-day
 // Learning path Step 58: Production follow-ups after the project close.
@@ -144,7 +146,14 @@ const READY_WEEK = {
 
 const freePreview = () => screen.queryByTestId('plan-free-preview')
 const days = () => screen.queryByTestId('planner-days')
-const choice = () => screen.getByRole('combobox', { name: 'Looks per day' })
+const choice = () => screen.getByRole('button', { name: /^Times of day,/ })
+const preferenceKey = (member: string) => `couturecast.planner-time-slots.v2.${member}`
+const legacyKey = (member: string) => `couturecast.planner-looks-per-day.v1.${member}`
+
+function chooseSlot(name: string) {
+  if (choice().getAttribute('aria-expanded') === 'false') fireEvent.click(choice())
+  fireEvent.click(screen.getByRole('checkbox', { name }))
+}
 
 describe('PlannerRail follows the web session', () => {
   beforeEach(async () => {
@@ -240,49 +249,57 @@ describe('PlannerRail follows the web session', () => {
     expect(bearers).toHaveLength(2)
   })
 
-  it('keeps the looks-per-day preference with the verified member across account changes', async () => {
-    const memberA = 'planner-count-member-a'
-    const memberB = 'planner-count-member-b'
+  it('loads legacy counts and fences current time slots to each verified member', async () => {
+    const memberA = 'planner-slots-member-a'
+    const memberB = 'planner-slots-member-b'
+    window.localStorage.setItem(legacyKey(memberA), '2')
     useMswHandlers(http.get(PLANNER_PATH, () => HttpResponse.json(READY_WEEK)))
     session.stored = true
     publish({ identity: memberA, bearer: 'token-a' })
     const rail = renderSection()
-    const expectSelected = async (count: number) => {
-      await waitFor(() => expect(choice()).toHaveValue(String(count)))
-    }
+    const expectSelected = (slots: RegExp) =>
+      waitFor(() => expect(choice()).toHaveAccessibleName(slots))
 
     try {
-      await expectSelected(1)
-      fireEvent.change(choice(), { target: { value: '3' } })
-      await expectSelected(3)
+      await expectSelected(/^Times of day, Morning.*Midday$/)
+      chooseSlot('Midday')
+      chooseSlot('Evening')
+      chooseSlot('Morning')
+      await expectSelected(/^Times of day, Evening$/)
+      expect(window.localStorage.getItem(preferenceKey(memberA))).toBe('evening')
+      expect(window.localStorage.getItem(legacyKey(memberA))).toBe('2')
 
       publish({ identity: memberB, bearer: 'token-b' })
-      await expectSelected(1)
-      fireEvent.change(choice(), { target: { value: '2' } })
-      await expectSelected(2)
+      await expectSelected(/^Times of day, Morning$/)
+      expect(choice()).toHaveAttribute('aria-expanded', 'false')
+      chooseSlot('Midday')
+      chooseSlot('Morning')
+      await expectSelected(/^Times of day, Midday$/)
 
       session.stored = false
       publish({ identity: null, bearer: null })
       expect(await screen.findByTestId('plan-free-preview')).toBeInTheDocument()
-      expect(screen.queryByRole('combobox', { name: 'Looks per day' })).toBeNull()
+      expect(screen.queryByTestId('planner-time-of-day')).toBeNull()
 
       session.stored = true
       publish({ identity: memberA, bearer: 'token-a' })
-      await expectSelected(3)
+      await expectSelected(/^Times of day, Evening$/)
       publish({ identity: memberB, bearer: 'token-b' })
-      await expectSelected(2)
+      await expectSelected(/^Times of day, Midday$/)
     } finally {
       rail.unmount()
       for (const member of [memberA, memberB]) {
-        window.localStorage.removeItem(`couturecast.planner-looks-per-day.v1.${member}`)
+        window.localStorage.removeItem(preferenceKey(member))
+        window.localStorage.removeItem(legacyKey(member))
       }
     }
   })
 
-  it('defaults a malformed stored count and keeps the current choice when the write is blocked', async () => {
+  it('defaults malformed current storage and keeps the choice when a write is blocked', async () => {
     const member = 'planner-blocked-storage'
-    const key = `couturecast.planner-looks-per-day.v1.${member}`
+    const key = preferenceKey(member)
     window.localStorage.setItem(key, '4')
+    window.localStorage.setItem(legacyKey(member), '3')
     useMswHandlers(http.get(PLANNER_PATH, () => HttpResponse.json(READY_WEEK)))
     session.stored = true
     publish({ identity: member, bearer: 'token-blocked-storage' })
@@ -290,19 +307,20 @@ describe('PlannerRail follows the web session', () => {
     const write = vi.spyOn(Storage.prototype, 'setItem')
 
     try {
-      await waitFor(() => expect(choice()).toHaveValue('1'))
+      await waitFor(() => expect(choice()).toHaveAccessibleName('Times of day, Morning'))
       write.mockImplementationOnce(() => {
         throw new Error('storage blocked')
       })
-      fireEvent.change(choice(), { target: { value: '2' } })
-      expect(choice()).toHaveValue('2')
+      chooseSlot('Midday')
+      expect(choice()).toHaveAccessibleName(/^Times of day, Morning.*Midday$/)
       expect(screen.getAllByTestId(/^planner-outfit-/)).toHaveLength(2)
-      expect(write).toHaveBeenCalledWith(key, '2')
+      expect(write).toHaveBeenCalledWith(key, 'morning,midday')
       expect(window.localStorage.getItem(key)).toBe('4')
     } finally {
       rail.unmount()
       write.mockRestore()
       window.localStorage.removeItem(key)
+      window.localStorage.removeItem(legacyKey(member))
     }
   })
 
@@ -312,15 +330,15 @@ describe('PlannerRail follows the web session', () => {
     const write = vi.spyOn(Storage.prototype, 'setItem')
     const rail = renderSection()
     try {
-      await waitFor(() => expect(choice()).toHaveValue('1'))
-      fireEvent.change(choice(), { target: { value: '3' } })
-      expect(choice()).toHaveValue('3')
+      await waitFor(() => expect(choice()).toHaveAccessibleName('Times of day, Morning'))
+      chooseSlot('Evening')
+      expect(choice()).toHaveAccessibleName(/^Times of day, Morning.*Evening$/)
       publish({ identity: null, bearer: 'test-token-planner-b' })
-      await waitFor(() => expect(choice()).toHaveValue('1'))
-      fireEvent.change(choice(), { target: { value: '2' } })
-      expect(choice()).toHaveValue('2')
+      await waitFor(() => expect(choice()).toHaveAccessibleName('Times of day, Morning'))
+      chooseSlot('Midday')
+      expect(choice()).toHaveAccessibleName(/^Times of day, Morning.*Midday$/)
       publish({ identity: null, bearer: 'test-token-planner-a' })
-      await waitFor(() => expect(choice()).toHaveValue('1'))
+      await waitFor(() => expect(choice()).toHaveAccessibleName('Times of day, Morning'))
       expect(write.mock.contexts).not.toContain(window.localStorage)
     } finally {
       rail.unmount()
@@ -328,10 +346,10 @@ describe('PlannerRail follows the web session', () => {
     }
   })
 
-  it('defaults a valid but unreadable stored count and keeps the choice usable for this visit', async () => {
+  it('defaults an unreadable stored selection and keeps the chooser usable', async () => {
     const member = 'planner-unreadable-storage'
-    const key = `couturecast.planner-looks-per-day.v1.${member}`
-    window.localStorage.setItem(key, '3')
+    const key = preferenceKey(member)
+    window.localStorage.setItem(key, 'evening')
     useMswHandlers(http.get(PLANNER_PATH, () => HttpResponse.json(READY_WEEK)))
     session.stored = true
     publish({ identity: member, bearer: 'token-unreadable-storage' })
@@ -340,14 +358,14 @@ describe('PlannerRail follows the web session', () => {
     })
     try {
       renderSection()
-      await waitFor(() => expect(choice()).toHaveValue('1'))
-      fireEvent.change(choice(), { target: { value: '2' } })
-      expect(choice()).toHaveValue('2')
+      await waitFor(() => expect(choice()).toHaveAccessibleName('Times of day, Morning'))
+      chooseSlot('Midday')
+      expect(choice()).toHaveAccessibleName(/^Times of day, Morning.*Midday$/)
       expect(screen.getAllByTestId(/^planner-outfit-/)).toHaveLength(2)
       expect(storage).toHaveBeenCalled()
     } finally {
       storage.mockRestore()
-      expect(window.localStorage.getItem(key)).toBe('3')
+      expect(window.localStorage.getItem(key)).toBe('evening')
       window.localStorage.removeItem(key)
     }
   })

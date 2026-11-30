@@ -93,7 +93,10 @@
           "shoes": "Schuhe",
           "accessory": "Accessoire"
         },
-        "looksPerDay": "Outfits pro Tag",
+        "timesOfDay": "Tageszeiten",
+        "allThree": "Alle drei",
+        "chooseAtLeastOneTimeOfDay": "Wähle mindestens eine Tageszeit aus.",
+        "selectedTimesUnavailable": "Für die gewählten Tageszeiten sind keine Outfits verfügbar.",
         "starterWardrobe": "Mit Beispielteilen",
         "reshuffle": {
           "hiddenUpdated": "Die angezeigten Outfits sind gleich geblieben. Andere Outfits haben sich geändert.",

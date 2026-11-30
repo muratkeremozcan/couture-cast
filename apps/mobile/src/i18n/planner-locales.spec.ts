@@ -1,3 +1,5 @@
+// Learning path Step 97: Choose which times of day Plan shows.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-97-choose-which-times-of-day-plan-shows
 // Story 5.5 Task 8/9 owner: ten-locale parity for the mobile
 // `commerce.premium.planner.*` tree. Story CC-7.12 test owner (TEA): 7.12-UNIT-071 (D10, D12),
 // the `commerce.premium.plannerLocked.*` tree left every catalog with the lock panel; the free
@@ -100,9 +102,14 @@ function placeholders(value: string): string[] {
 const plannerReference = flatten(subtree(enUS as Catalog, 'planner'))
 
 describe('5.5 mobile planner locale parity', () => {
-  it('5.5-I18N-MOB-01 ships 38 planner keys in the reference catalog', () => {
-    expect(plannerReference.size).toBe(38)
-    expect(plannerReference.get('looksPerDay')).toBe('Looks per day')
+  it('5.5-I18N-MOB-01 ships 41 planner keys in the reference catalog', () => {
+    expect(plannerReference.size).toBe(41)
+    expect(plannerReference.get('timesOfDay')).toBe('Times of day')
+    expect(plannerReference.get('allThree')).toBe('All three')
+    expect(plannerReference.get('chooseAtLeastOneTimeOfDay')).toBe(
+      'Choose at least one time of day.'
+    )
+    expect(plannerReference.get('selectedTimesUnavailable')).toBeTruthy()
   })
 
   it('5.5-I18N-MOB-02 uses an identical planner key tree in every locale', () => {

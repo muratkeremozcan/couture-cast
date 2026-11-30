@@ -733,7 +733,10 @@
         "errorLoad": "Unable to load your weekly planner.",
         "retry": "Retry",
         "disabled": "The 7-day planner is temporarily unavailable. Your account keeps working normally.",
-        "looksPerDay": "Looks per day",
+        "timesOfDay": "Times of day",
+        "allThree": "All three",
+        "chooseAtLeastOneTimeOfDay": "Choose at least one time of day.",
+        "selectedTimesUnavailable": "No looks available for the selected times.",
         "starterWardrobe": "Uses sample pieces",
         "day": {
           "error": {

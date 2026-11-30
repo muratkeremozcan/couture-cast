@@ -1,3 +1,5 @@
+// Learning path Step 97: Choose which times of day Plan shows.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-97-choose-which-times-of-day-plan-shows
 // Story 5.5: the web premium 7-day outfit planner (AC 1, 3, 4, 7) against the real
 // running web+API+DB stack. `planner-rail.test.tsx` proves every state at the
 // component layer with a mocked network; this spec proves the same journeys survive
@@ -275,13 +277,9 @@ premiumSeededTest.describe(
         await log.step(
           'Assert the announcement matches what the server actually reported'
         )
-        // Scoped to the planner landmark: the page carries other unrelated
-        // `role="status"` live regions (the lookbook feed's own "Showing ..."
-        // announcements), so an unscoped `page.getByRole('status')` is a
-        // strict-mode violation against the real page.
-        const liveRegion = page
-          .getByRole('complementary', { name: 'Planner Rail' })
-          .getByRole('status')
+        // Plan also announces time-of-day constraints and unavailable selections.
+        const liveRegion = page.getByTestId('planner-reshuffle-announcement')
+        await expect(liveRegion).toHaveAttribute('role', 'status')
         if (unchanged) {
           await expect(liveRegion).toHaveText(
             'No new combination available for this day.'

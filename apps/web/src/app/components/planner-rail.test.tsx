@@ -1,3 +1,5 @@
+// Learning path Step 97: Choose which times of day Plan shows.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-97-choose-which-times-of-day-plan-shows
 // Learning path Step 92: Looks per day.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-92-looks-per-day
 // Learning path Step 68: Five-tab navigation and back pattern.
@@ -325,12 +327,17 @@ describe('PlannerRail', () => {
     )
   })
 
-  it.each([1, 3])(
-    'retains an evening reshuffle and announces what changed at %i looks',
-    async (count) => {
+  it.each(['hidden', 'visible'] as const)(
+    'uses the current selection when a held Evening reshuffle becomes %s',
+    async (outcome) => {
       signInFixtureMember()
       const target = SEVEN_DATES[0]!
       const read = vi.fn()
+      const post = vi.fn()
+      let release!: () => void
+      const pending = new Promise<void>((resolve) => {
+        release = resolve
+      })
       useMswHandlers(
         http.get(PLANNER_PATH, () => {
           read()
@@ -338,8 +345,10 @@ describe('PlannerRail', () => {
             buildResponse(SEVEN_DATES.map((d) => buildReadyDay(d)))
           )
         }),
-        http.post(RESHUFFLE_PATH, () =>
-          HttpResponse.json({
+        http.post(RESHUFFLE_PATH, async ({ request }) => {
+          post(await request.json())
+          await pending
+          return HttpResponse.json({
             data: {
               day: buildReadyDay(target, {
                 version: 2,
@@ -359,48 +368,87 @@ describe('PlannerRail', () => {
               unchanged: false,
             },
           })
-        )
+        })
       )
       renderRail()
       const announcement = screen.getByTestId('planner-reshuffle-announcement')
-      expect(screen.getByRole('status')).toBe(announcement)
+      expect(announcement).toHaveAttribute('role', 'status')
       expect(announcement).toBeEmptyDOMElement()
       await waitFor(() => expect(screen.getByTestId('planner-days')).toBeInTheDocument())
-      expect(screen.getByRole('status')).toBe(announcement)
+      expect(screen.getByTestId('planner-reshuffle-announcement')).toBe(announcement)
       expect(announcement).toHaveTextContent('Your 7-day plan is ready.')
 
-      const choice = screen.getByRole('combobox', { name: 'Looks per day' })
-      fireEvent.change(choice, { target: { value: String(count) } })
+      const chooser = screen.getByRole('button', { name: 'Times of day, Morning' })
+      fireEvent.click(chooser)
+      const evening = screen.getByRole('checkbox', { name: 'Evening' })
+      if (outcome === 'hidden') fireEvent.click(evening)
       expect(announcement).toHaveTextContent('Your 7-day plan is ready.')
       const button = screen.getByTestId(`planner-reshuffle-${target}`)
-      fireEvent.click(button)
-      expect(button).toHaveAttribute('aria-disabled', 'true')
-      expect(button).toHaveAttribute('aria-busy', 'true')
-      expect(announcement).toBeEmptyDOMElement()
+      try {
+        fireEvent.click(button)
+        expect(button).toHaveAttribute('aria-disabled', 'true')
+        expect(button).toHaveAttribute('aria-busy', 'true')
+        expect(announcement).toBeEmptyDOMElement()
+        await waitFor(() => expect(post).toHaveBeenCalledWith({ expectedVersion: 1 }))
+        fireEvent.click(evening)
+        if (outcome === 'visible') expect(evening).toBeChecked()
+        else expect(evening).not.toBeChecked()
+        expect(button).toHaveAttribute('aria-busy', 'true')
+      } finally {
+        release()
+      }
       await waitFor(() => expect(button).not.toHaveAttribute('aria-busy', 'true'))
       const day = within(screen.getByTestId(`planner-day-${target}`))
-      expect(screen.getByRole('status')).toBe(announcement)
-      expect(choice).toHaveValue(String(count))
-      expect(day.getAllByTestId(/^planner-outfit-/)).toHaveLength(count)
-      if (count === 1) {
+      expect(screen.getByTestId('planner-reshuffle-announcement')).toBe(announcement)
+      if (outcome === 'hidden') {
         const message = 'The looks shown stayed the same. Other looks changed.'
         expect(announcement).toHaveTextContent(message)
         expect(day.getByText(message, { exact: true })).toBeVisible()
         expect(day.queryByRole('status')).toBeNull()
-        expect(day.getByTestId('planner-garment-garment-1')).toBeVisible()
         expect(day.queryByTestId('planner-outfit-evening')).toBeNull()
-        fireEvent.change(choice, { target: { value: '3' } })
+        fireEvent.click(evening)
       } else {
         expect(announcement).toHaveTextContent('Today: outfit updated.')
       }
-      expect(day.getAllByTestId(/^planner-outfit-/)).toHaveLength(3)
+      expect(day.getAllByTestId(/^planner-outfit-/)).toHaveLength(2)
       expect(day.getByTestId('planner-garment-evening-replacement')).toBeVisible()
       expect(day.getByTestId('planner-outfit-evening')).toHaveTextContent(
         'Lighter evening layers.'
       )
       expect(read).toHaveBeenCalledTimes(1)
+      expect(post).toHaveBeenCalledTimes(1)
     }
   )
+
+  it('closes Times of day before the enclosing overlay and announces the final-choice rule', async () => {
+    signInFixtureMember()
+    useMswHandlers(
+      http.get(PLANNER_PATH, () =>
+        HttpResponse.json(buildResponse(SEVEN_DATES.map((date) => buildReadyDay(date))))
+      )
+    )
+    const onClose = vi.fn()
+    renderRail({ variant: 'overlay', onClose })
+    const chooser = await screen.findByRole('button', { name: 'Times of day, Morning' })
+    fireEvent.click(chooser)
+    const morning = screen.getByRole('checkbox', { name: 'Morning' })
+    morning.focus()
+    fireEvent.click(morning)
+    expect(morning).toBeChecked()
+    expect(morning).toHaveFocus()
+    const options = within(screen.getByTestId('planner-time-of-day-options'))
+    expect(options.getByText('Choose at least one time of day.')).toBeVisible()
+    expect(screen.getByTestId('planner-time-of-day-announcement')).toHaveTextContent(
+      'Choose at least one time of day.'
+    )
+    fireEvent.keyDown(morning, { key: 'Escape' })
+    expect(chooser).toHaveAttribute('aria-expanded', 'false')
+    expect(chooser).toHaveFocus()
+    expect(screen.queryByRole('checkbox', { name: 'Morning' })).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.keyDown(chooser, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
 
   it('announces no alternative when reshuffle reports unchanged', async () => {
     signInFixtureMember()
@@ -420,7 +468,7 @@ describe('PlannerRail', () => {
 
     fireEvent.click(screen.getByTestId(`planner-reshuffle-${target}`))
     await waitFor(() =>
-      expect(screen.getByRole('status')).toHaveTextContent(
+      expect(screen.getByTestId('planner-reshuffle-announcement')).toHaveTextContent(
         'No new combination available for this day.'
       )
     )
@@ -998,7 +1046,9 @@ describe('PlannerRail keeps focus and the newest week with the member', () => {
 
     expect(await screen.findByTestId('planner-days')).toBeInTheDocument()
     expect(screen.queryByTestId('planner-skeleton')).toBeNull()
-    expect(screen.getByRole('status')).toHaveTextContent('Today: outfit updated.')
+    expect(screen.getByTestId('planner-reshuffle-announcement')).toHaveTextContent(
+      'Today: outfit updated.'
+    )
   })
 })
 
