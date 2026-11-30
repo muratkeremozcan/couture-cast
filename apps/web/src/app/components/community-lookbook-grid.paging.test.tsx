@@ -87,15 +87,15 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
     expect(await screen.findByRole('dialog', { name: 'Blue layers' })).toBeVisible()
   })
 
-  it('keeps the active photo during a diagonal gesture or a cancelled swipe', async () => {
+  it('keeps the active photo through diagonal and cancelled gestures, then accepts a menu tap', async () => {
     signIn()
     useMswHandlers(feedHandler({ items: [item(), item({ id: 'post-2' })] }))
     renderGrid()
 
     const photo = await screen.findByTestId('lookbook-open-post-1')
-    const start = { clientX: 200, clientY: 180 }
-    const diagonal = { clientX: 160, clientY: 225 }
-    const horizontal = { clientX: 80, clientY: 180 }
+    const start = { identifier: 1, clientX: 200, clientY: 180 }
+    const diagonal = { ...start, clientX: 160, clientY: 225 }
+    const horizontal = { ...start, clientX: 80 }
 
     fireEvent.touchStart(photo, { touches: [start] })
     fireEvent.touchMove(photo, { touches: [diagonal] })
@@ -110,6 +110,15 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
     fireEvent.touchEnd(photo, { changedTouches: [horizontal] })
     expect(photo).toBeVisible()
     expect(screen.queryByTestId('lookbook-open-post-2')).toBeNull()
+    expect(screen.queryByTestId('community-detail')).toBeNull()
+
+    const menu = screen.getByTestId('community-card-actions')
+    const point = { identifier: 2, clientX: 290, clientY: 400 }
+    fireEvent.touchStart(menu, { touches: [point] })
+    const menuTap = createEvent.touchEnd(menu, { changedTouches: [point] })
+    fireEvent(menu, menuTap)
+    expect(menuTap.defaultPrevented).toBe(true)
+    expect(screen.getByTestId('report-button-post-1')).toBeVisible()
     expect(screen.queryByTestId('community-detail')).toBeNull()
   })
 

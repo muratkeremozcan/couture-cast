@@ -629,6 +629,7 @@ type PhotoSwipeClick = {
   toY: number
   expiresAt: number
 }
+type SwipePoint = Pick<Touch, 'clientX' | 'clientY'>
 
 const PHOTO_TOUCH_SLOP = 10
 const PHOTO_TOUCH_TIMEOUT = 500
@@ -664,7 +665,20 @@ function LookbookCardImageSurface({
 }: LookbookCardImageSurfaceProps) {
   const authorName = authorNameOf(item, t)
   const altText = altTextOf(item, authorName, t)
-  const swipe = useRef<{ x: number; y: number; yields: boolean } | null>(null)
+  const swipe = useRef<{ start: SwipePoint; last: SwipePoint; yields: boolean } | null>(
+    null
+  )
+  const rememberSwipeClick = (start: SwipePoint, dx: number, dy: number) => {
+    if (!swipeClick || Math.abs(dx) < PHOTO_TOUCH_SLOP || Math.abs(dx) < Math.abs(dy) * 2)
+      return
+    swipeClick.current = {
+      fromX: start.clientX,
+      fromY: start.clientY,
+      toX: start.clientX + dx,
+      toY: start.clientY + dy,
+      expiresAt: performance.now() + PHOTO_TOUCH_TIMEOUT,
+    }
+  }
 
   return (
     <div
@@ -676,7 +690,7 @@ function LookbookCardImageSurface({
               const touch = event.touches[0]
               swipe.current =
                 event.touches.length === 1 && touch
-                  ? { x: touch.clientX, y: touch.clientY, yields: false }
+                  ? { start: touch, last: touch, yields: false }
                   : null
             }
           : undefined
@@ -685,37 +699,26 @@ function LookbookCardImageSurface({
         onBrowse
           ? (event) => {
               const touch = event.touches[0]
-              const start = swipe.current
-              if (!start || !touch) return
-              const dx = touch.clientX - start.x
-              const dy = touch.clientY - start.y
+              const gesture = swipe.current
+              if (!gesture || !touch) return
+              gesture.last = touch
+              const dx = touch.clientX - gesture.start.clientX
+              const dy = touch.clientY - gesture.start.clientY
               if (event.touches.length !== 1 || communityPhotoSwipeYields(dx, dy))
-                start.yields = true
+                gesture.yields = true
             }
           : undefined
       }
       onTouchEnd={
         onBrowse
           ? (event) => {
-              const start = swipe.current
+              const gesture = swipe.current
               swipe.current = null
               const touch = event.changedTouches[0]
-              if (!start || start.yields || !touch) return
-              const dx = touch.clientX - start.x
-              const dy = touch.clientY - start.y
-              if (
-                swipeClick &&
-                Math.abs(dx) >= PHOTO_TOUCH_SLOP &&
-                Math.abs(dx) >= Math.abs(dy) * 2
-              ) {
-                swipeClick.current = {
-                  fromX: start.x,
-                  fromY: start.y,
-                  toX: touch.clientX,
-                  toY: touch.clientY,
-                  expiresAt: performance.now() + PHOTO_TOUCH_TIMEOUT,
-                }
-              }
+              if (!gesture || gesture.yields || !touch) return
+              const dx = touch.clientX - gesture.start.clientX
+              const dy = touch.clientY - gesture.start.clientY
+              rememberSwipeClick(gesture.start, dx, dy)
               const direction = communityPhotoSwipeIntent(dx, dy)
               if (direction) onBrowse(direction)
             }
@@ -724,7 +727,14 @@ function LookbookCardImageSurface({
       onTouchCancel={
         onBrowse
           ? () => {
+              const gesture = swipe.current
               swipe.current = null
+              if (!gesture || gesture.yields) return
+              rememberSwipeClick(
+                gesture.start,
+                gesture.last.clientX - gesture.start.clientX,
+                gesture.last.clientY - gesture.start.clientY
+              )
             }
           : undefined
       }
@@ -2756,7 +2766,7 @@ export function CommunityLookbookGrid({
   const bindPhotoBrowser = useCallback((element: HTMLElement | null) => {
     if (!element) return
     let tap: {
-      button: HTMLButtonElement
+      control: HTMLElement
       start: Touch
       expiresAt: number
       navigation: number
@@ -2769,13 +2779,15 @@ export function CommunityLookbookGrid({
       const swipe = swipeClick.current
       swipeClick.current = null
       const start = event.touches.length === 1 ? event.touches[0] : null
-      const button =
-        event.target instanceof Element ? event.target.closest('button') : null
+      const control =
+        event.target instanceof Element
+          ? event.target.closest<HTMLElement>('button, details > summary')
+          : null
       const now = performance.now()
       tap =
-        swipe && now <= swipe.expiresAt && start && button && element.contains(button)
+        swipe && now <= swipe.expiresAt && start && control && element.contains(control)
           ? {
-              button,
+              control,
               start,
               expiresAt: now + PHOTO_TOUCH_TIMEOUT,
               navigation: photoNavigation.current,
@@ -2796,23 +2808,22 @@ export function CommunityLookbookGrid({
       const completed = tap
       clearTap()
       if (!completed || event.touches.length || !event.cancelable) return
-      const { button, start, expiresAt, navigation, scope } = completed
+      const { control, start, expiresAt, navigation, scope } = completed
       if (
         performance.now() > expiresAt ||
         navigation !== photoNavigation.current ||
         scope !== feedScopeRef.current ||
         !remainsTap(start, event.changedTouches[0]) ||
-        !element.contains(button) ||
-        button.disabled ||
-        button.getAttribute('aria-disabled') === 'true' ||
-        button.closest('[inert]')
+        !element.contains(control) ||
+        control.matches(':disabled, [aria-disabled="true"]') ||
+        control.closest('[inert]')
       )
         return
       // Chromium can omit the click for a new touch immediately after a swipe.
-      // Consume this completed tap and activate the current button once.
+      // Consume this completed tap and activate the current control once.
       event.preventDefault()
-      button.focus({ preventScroll: true })
-      button.click()
+      control.focus({ preventScroll: true })
+      control.click()
     }
     element.addEventListener('touchstart', startTap, { passive: true })
     element.addEventListener('touchmove', moveTap, { passive: true })

@@ -1,8 +1,13 @@
 // Learning path Step 72: Calm Community with an empty state.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-72-calm-community-with-an-empty-state
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-94-swipe-through-community-photos
-import { expect, type Page, type Response } from '@playwright/test'
-import type { CommunityFeedMode } from '@couture/api-client/contracts/http'
+import { expect, type Page, type Request, type Response } from '@playwright/test'
+import {
+  resolveCommunityTargetsInputSchema,
+  resolveCommunityTargetsResponseSchema,
+  type CommunityFeedMode,
+} from '@couture/api-client/contracts/http'
+import { isPublishedCommunityPhoto } from '@couture/utils'
 
 export async function openCommunityClimate(page: Page) {
   await page.getByTestId('community-climate-filter').click()
@@ -58,29 +63,70 @@ export async function selectLatestCommunityPost(
 
 export async function revealBufferedCommunityPost(page: Page, postId: string) {
   const insert = page.getByTestId('community-new-looks-pill')
-  // Concurrent tests can publish before this fixture. Match the accepted resolution by ID.
-  let resolved = false
-  const onResponse = (response: Response) => {
-    const request = response.request()
+  const navigator = page.getByTestId('community-feed-photo-browser')
+  const active = navigator
+    .getByRole('article')
+    .and(navigator.getByTestId(/^lookbook-card-/))
+  const target = navigator.getByTestId(`lookbook-card-${postId}`)
+  expect(
+    await target.count(),
+    'the buffered fixture is not mounted before the reveal'
+  ).toBe(0)
+
+  // Concurrent tests can publish before this fixture. Track published posts accepted after
+  // deliberate activation, then wait for the browser to select the first inserted row.
+  const accepted = new Set<string>()
+  const pending = new Set<Request>()
+  let activated = false
+  const onRequest = (request: Request) => {
     if (
-      !response.ok() ||
+      !activated ||
+      request.method() !== 'POST' ||
       !new URL(request.url()).pathname.endsWith('/community/targets/resolve')
     )
       return
-    const body = request.postDataJSON() as { targets?: { postId: string }[] }
-    if (body.targets?.some((target) => target.postId === postId)) resolved = true
+    const body = resolveCommunityTargetsInputSchema.safeParse(request.postDataJSON())
+    if (body.success && body.data.targets.every((target) => target.key === target.postId))
+      pending.add(request)
   }
+  const onResponse = async (response: Response) => {
+    if (!pending.delete(response.request()) || !response.ok()) return
+    const parsed = resolveCommunityTargetsResponseSchema.safeParse(
+      await response.json().catch(() => null)
+    )
+    if (!parsed.success) return
+    for (const target of parsed.data.data.targets)
+      if (
+        target.status === 'available' &&
+        target.key === target.post.id &&
+        isPublishedCommunityPhoto(target.post)
+      )
+        accepted.add(`lookbook-card-${target.post.id}`)
+  }
+  page.on('request', onRequest)
   page.on('response', onResponse)
   try {
     await expect(async () => {
-      if (!resolved && (await insert.isVisible()) && (await insert.isEnabled())) {
+      const acceptedTarget = accepted.has(`lookbook-card-${postId}`)
+      if (!acceptedTarget && (await insert.isVisible()) && (await insert.isEnabled())) {
         await insert.focus()
+        activated = true
         await page.keyboard.press('Enter')
       }
-      expect(resolved, `Show new looks resolved ${postId}`).toBe(true)
+      expect(
+        accepted.has(`lookbook-card-${postId}`),
+        `Show new looks resolved ${postId}`
+      ).toBe(true)
+      const mounted = await active.evaluateAll((cards) => cards.map((card) => card.id))
+      expect(mounted).toHaveLength(1)
+      expect(accepted.has(mounted[0]!), 'Latest shows an accepted insertion').toBe(true)
+      expect(await navigator.getByTestId('community-feed-previous').isDisabled()).toBe(
+        true
+      )
     }).toPass({ timeout: 20_000 })
   } finally {
+    page.off('request', onRequest)
     page.off('response', onResponse)
   }
-  return selectLatestCommunityPost(page, postId, 'previous')
+  return selectLatestCommunityPost(page, postId)
 }

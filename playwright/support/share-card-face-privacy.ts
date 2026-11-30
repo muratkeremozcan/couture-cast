@@ -301,19 +301,15 @@ export async function scrollByPhotoGutter(
     let panel = await continuationGeometry()
     for (let attempt = 0; attempt < 5 && !panel.cancelFits; attempt++) {
       if (panel.remaining <= 0.5) break
-      const message = `Share panel touch continuation: ${JSON.stringify(panel)}`
+      const message = `Share panel wheel continuation: ${JSON.stringify(panel)}`
       const point = panel.starts.find((candidate) => candidate.ownsScroll)
       expect(point, message).toBeDefined()
       const { x, y } = point!
-      const distance = Math.min(Math.max(64, panel.remaining + 24), y - panel.top - 16)
+      const distance = Math.ceil(Math.min(panel.remaining, panel.bottom - panel.top))
       expect(distance, message).toBeGreaterThan(0)
-      await client.send('Input.synthesizeScrollGesture', {
-        x,
-        y,
-        yDistance: -distance,
-        gestureSourceType: 'touch',
-        preventFling: true,
-      })
+      // Once the gutter's touch scroll is proven, use the browser's wheel to reach Cancel.
+      await page.mouse.move(x, y)
+      await page.mouse.wheel(0, distance)
       await expect
         .poll(scrollTop, { timeout: 2_000, message })
         .toBeGreaterThan(panel.before)
