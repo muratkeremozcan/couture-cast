@@ -74,8 +74,11 @@ for (const { name, categories } of wardrobes) {
         data: { member_id: userId, reason: 'Synthetic Plan outfit variety' },
       })
       const locationKey = `plan-variety-${userId}`
+      // Keep the server's 08:00 local window cutoff hours away from each reload.
+      const utcHour = new Date().getUTCHours()
+      const timezone = utcHour >= 4 && utcHour < 12 ? 'Pacific/Honolulu' : 'UTC'
       const location = await createSavedLocation(
-        { userId, locationKey, label: 'Synthetic home', isPrimary: true },
+        { userId, locationKey, label: 'Synthetic home', isPrimary: true, timezone },
         { persist: true, prisma }
       )
       const wardrobe = await Promise.all(

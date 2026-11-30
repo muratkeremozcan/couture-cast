@@ -408,15 +408,31 @@ describe('Screen budget and first content: native Looks', () => {
   it('[STEP-99] keeps the Plan and hides native Trips when the private read is refused', async () => {
     tabParams.current = { segment: 'plan' }
     serveLooksFixture('populated')
-    const checkAccess = vi.fn(({ request }: { request: Request }) => {
+    let deny!: () => void
+    const refusal = new Promise<void>((resolve) => {
+      deny = resolve
+    })
+    const checkAccess = vi.fn(async ({ request }: { request: Request }) => {
       expect(request.headers.get('authorization')).toBe('Bearer member-token')
+      await refusal
       return HttpResponse.json({}, { status: 403 })
     })
     server.use(http.get(`*${TRIPS_PATH}`, checkAccess))
     renderLooks(WithTabHeader)
-    const first = await looksSettled('populated', 'plan')
+    try {
+      const first = await looksSettled('populated', 'plan')
+      expect(
+        await within(first).findByTestId('planner-trips-loading-slot')
+      ).toHaveAttribute('aria-hidden', 'true')
+      await waitFor(() => expect(checkAccess).toHaveBeenCalled())
+    } finally {
+      deny()
+    }
 
-    await waitFor(() => expect(checkAccess).toHaveBeenCalled())
+    const first = screen.getByTestId('looks-first-content')
+    await waitFor(() =>
+      expect(within(first).queryByTestId('planner-trips-loading-slot')).toBeNull()
+    )
     expect(within(first).getAllByTestId('planner-outfit-morning')).toHaveLength(7)
     expect(within(first).queryByTestId('planner-trips-entry')).toBeNull()
     expect(within(first).queryByTestId('trips-section')).toBeNull()

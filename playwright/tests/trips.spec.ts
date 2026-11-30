@@ -4,8 +4,9 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-90-trips
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-91-packing-list
 import { expect, test } from '../support/fixtures/merged-fixtures'
-import type { Request, Route } from '@playwright/test'
+import type { Page, Request, Route } from '@playwright/test'
 import {
+  plannerResponseSchema,
   TRIPS_PATH,
   tripListResponseSchema,
   tripPackingResponseSchema,
@@ -14,7 +15,7 @@ import {
 } from '@couture/api-client/contracts/http'
 import { waitForShellSettled } from '../support/helpers/app-shell'
 import { expectInFold } from '../support/helpers/five-tab'
-import { fixtureOwner } from '../support/helpers/shell-fixtures'
+import { bodies, fixtureOwner } from '../support/helpers/shell-fixtures'
 import { openLooksFixture } from '../support/helpers/looks-fixtures'
 
 const TRIPS = TRIPS_PATH
@@ -22,6 +23,38 @@ const TRIP_ID = 'chicago-weekend'
 const FIRST_DATE = '2026-11-28'
 const NEXT_DATE = '2026-11-29'
 const LOOK = { id: 'gallery-look', title: 'Gallery Sunday', created: 20 } as const
+const PLAN_DATE = '2026-11-20'
+
+async function servePlanWithOneReadyDate(page: Page, memberId: string) {
+  const week = plannerResponseSchema.parse(bodies(memberId, true).json.planner)
+  week.data.days[0] = {
+    status: 'ready',
+    planDate: PLAN_DATE,
+    version: 1,
+    weather: {
+      confidence: 'unavailable',
+      freshness: null,
+      condition: null,
+      temperatureLow: null,
+      temperatureHigh: null,
+    },
+    isStarterWardrobe: true,
+    outfits: (['morning', 'midday', 'evening'] as const).map((scenario) => ({
+      id: `${PLAN_DATE}-${scenario}`,
+      scenario,
+      garmentIds: ['default-dress', 'default-shoes'],
+      reasoningBadges: [],
+      comfortNotes: 'The forecast is missing.',
+      displayGarments: [],
+      shopThisLook: null,
+    })),
+  }
+  week.data.daysReady = 1
+  const body = plannerResponseSchema.parse(week)
+  await page.route('**/api/v1/commerce/premium/planner', (route) =>
+    route.fulfill({ json: body })
+  )
+}
 
 test.use({
   authSessionEnabled: false,
@@ -38,6 +71,7 @@ test.describe('CC-7.33 Trips @local-lane', () => {
     await page.setViewportSize({ width: 360, height: 640 })
     await page.clock.setFixedTime(new Date('2026-11-27T21:00:00Z'))
     const fixture = await openLooksFixture(page, interceptNetworkCall, { looks: [LOOK] })
+    await servePlanWithOneReadyDate(page, fixture.memberId)
     const summary = {
       id: TRIP_ID,
       destination: { label: 'Chicago home', timeZone: 'America/Chicago' },
@@ -215,24 +249,71 @@ test.describe('CC-7.33 Trips @local-lane', () => {
     },
     async ({ page, interceptNetworkCall }) => {
       const fixture = await openLooksFixture(page, interceptNetworkCall)
-      const denied = interceptNetworkCall({
-        url: `**${TRIPS}`,
-        method: 'GET',
-        handler: (route, request) => {
-          expect(fixtureOwner(request.headers().authorization)).toBe(fixture.memberId)
-          return route.fulfill({ status: 403, json: { message: 'Forbidden' } })
-        },
+      await servePlanWithOneReadyDate(page, fixture.memberId)
+      await page.route(`**${TRIPS}`, (route, request) => {
+        expect(request.method()).toBe('GET')
+        expect(fixtureOwner(request.headers().authorization)).toBe(fixture.memberId)
+        return route.fulfill({ status: 403, json: { message: 'Forbidden' } })
       })
+      const denied = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === TRIPS
+      )
 
       await page.goto('/looks?segment=plan')
-      expect((await denied).status).toBe(403)
+      expect((await denied).status()).toBe(403)
       await waitForShellSettled(page, fixture.router)
       const week = page.getByTestId('planner-days')
-      await expect(week.getByTestId('planner-outfit-morning')).toHaveCount(7)
+      await expect(week.getByTestId('planner-outfit-morning')).toHaveCount(1)
+      await expect(week.getByTestId(`planner-reshuffle-${PLAN_DATE}`)).toBeEnabled()
       await expect(page.getByTestId('planner-trips-entry')).toHaveCount(0)
       await expect(page.getByTestId('trips-section')).toHaveCount(0)
     }
   )
+
+  test('[P0] [STEP-99] a Trips access refresh preserves focus in the week with the same fragment', async ({
+    page,
+    interceptNetworkCall,
+  }) => {
+    const fixture = await openLooksFixture(page, interceptNetworkCall)
+    await servePlanWithOneReadyDate(page, fixture.memberId)
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let holdRefresh = false
+    await page.route(`**${TRIPS}`, async (route, request) => {
+      expect(fixtureOwner(request.headers().authorization)).toBe(fixture.memberId)
+      if (holdRefresh) await pending
+      return route.fulfill({ json: tripListResponseSchema.parse({ data: [] }) })
+    })
+
+    await page.goto('/looks?segment=plan')
+    const entry = page.getByTestId('planner-trips-entry')
+    const heading = page.getByTestId('trips-heading')
+    await entry.click()
+    await expect(heading).toBeFocused()
+    await expect(page).toHaveURL(/segment=plan#trips-heading$/)
+    const reshuffle = page.getByTestId(`planner-reshuffle-${PLAN_DATE}`)
+    await reshuffle.focus()
+    await expectInFold(page, reshuffle, 'focused daily action before Trips refresh')
+    holdRefresh = true
+    const refreshed = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === TRIPS
+    )
+
+    try {
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      await expect(heading).toHaveCount(0)
+    } finally {
+      release()
+    }
+
+    expect((await refreshed).status()).toBe(200)
+    await expect(heading).toBeVisible()
+    await expect(page).toHaveURL(/segment=plan#trips-heading$/)
+    await expect(reshuffle).toBeFocused()
+    await expectInFold(page, reshuffle, 'focused daily action after Trips refresh')
+  })
 })
 
 test('[P0] [7.34-WEB] keeps the server-confirmed packing checkbox through Back, reopen, and reload @local-lane', async ({

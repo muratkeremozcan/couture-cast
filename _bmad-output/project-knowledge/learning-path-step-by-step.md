@@ -23810,6 +23810,8 @@ outfit can reuse it. The weather and sample labels describe what the day contain
   cover geometry, keyboard movement, and the existing Trips flow.
 - [Mobile Looks](../../apps/mobile/src/screens/looks-screen.test.tsx) covers the
   account boundary and saved trip assignments.
+- [Premium palettes](../../playwright/tests/app-shell-premium-palettes.spec.ts)
+  checks the keyboard order through Trips and Reshuffle in light and dark schemes.
 - [Generation engine](../../apps/api/src/modules/personalization/ritual-generation.engine.spec.ts)
   and [Planner service](../../apps/api/src/modules/personalization/planner.service.spec.ts)
   cover suitable alternatives, a one-outfit closet, and the conditional write.

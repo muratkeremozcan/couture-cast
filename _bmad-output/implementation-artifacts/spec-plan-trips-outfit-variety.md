@@ -63,7 +63,7 @@ an outfit when forecasts are unavailable and the closet has alternatives.
       orders of the refresh and reshuffle race.
 - [x] Record Step 99 and link the acceptance and source. Keep Epic 7 complete.
 - [x] Review one committed pin with Antigravity and defensive static Codex Security.
-- [ ] Publish one ready PR, then verify included CodeRabbit and CI.
+- [x] Publish one ready PR and address the included CodeRabbit findings.
 
 ## Design notes
 
@@ -111,6 +111,16 @@ across 34 canonical rows and six additional changed files.
 | Trips access can settle after the first outfit paints | Reserve the height of the entry while its access request is pending. Show the link only with the existing Trips access state. |
 | Native measurement can fail                           | Handle that callback and request accessibility focus for the current member.                                                  |
 | A blank line before `TripStatus` was removed          | Restore the separator in both clients.                                                                                        |
+
+CodeRabbit reviewed the opening head `6a14bed24dd144e69f8714aab0662a83d49a6632`.
+The review body repeated the four inline findings.
+
+| Finding                                                        | Disposition                                                                            |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| An excluded exact-range garment could hide a fresh close match | Reshuffle searches all suitable tiers for unused pieces before reusing a prior piece.  |
+| A same-fragment refresh could scroll back to Trips             | Keep the last handled hash through access refresh and focus when the fragment changes. |
+| The native refusal assertion could pass during loading         | Hold the response and wait for the loading slot to disappear before checking access.   |
+| A real Plan test could run across the date cutoff              | Place its synthetic city far from the API's 08:00 local cutoff.                        |
 
 ## Verification
 

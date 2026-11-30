@@ -1331,11 +1331,15 @@ function selectPlannerFallback(
   calendarDay: number
 ): { garmentIds: string[]; usedPlaceholder: boolean } {
   const suitableRanges = [comfortRange, ...CLOSE_COMFORT_MATCHES[comfortRange]]
+  const isFresh = (garment: GarmentItem) => !excluded.has(garment.id)
   const bestSlot = (category: SampleGarmentCategory) => {
     const garments = wardrobe.filter((garment) => garment.category === category)
-    for (const range of suitableRanges) {
-      const matches = garments.filter((garment) => garment.comfort_range === range)
-      if (matches.length > 0) return { category, garments: matches, suitable: true }
+    const pools = excluded.size > 0 ? [garments.filter(isFresh), garments] : [garments]
+    for (const pool of pools) {
+      for (const range of suitableRanges) {
+        const matches = pool.filter((garment) => garment.comfort_range === range)
+        if (matches.length > 0) return { category, garments: matches, suitable: true }
+      }
     }
     return { category, garments: garments.slice(0, 1), suitable: false }
   }
@@ -1350,23 +1354,19 @@ function selectPlannerFallback(
       ? suitableOutfits
       : [dress.garments.length > 0 ? dressSlots : separates]
 
-  const fresh = (garments: readonly GarmentItem[]) =>
-    garments.filter((garment) => !excluded.has(garment.id))
   const alternatives = outfits.filter((slots) =>
-    slots.some((slot) => fresh(slot.garments).length > 0)
+    slots.some((slot) => slot.garments.some(isFresh))
   )
   const choices = alternatives.length > 0 ? alternatives : outfits
   const body = choices.at(calendarDay % choices.length)!
   const rotation = Math.floor(calendarDay / choices.length)
   let usedPlaceholder = false
   const garmentIds = [...body, bestSlot('shoes')].map(({ category, garments }) => {
-    const freshGarments = fresh(garments)
-    const candidates = freshGarments.length > 0 ? freshGarments : garments
-    if (candidates.length === 0) {
+    if (garments.length === 0) {
       usedPlaceholder = true
       return `default-${category}`
     }
-    return candidates.at(rotation % candidates.length)!.id
+    return garments.at(rotation % garments.length)!.id
   })
   return { garmentIds, usedPlaceholder }
 }

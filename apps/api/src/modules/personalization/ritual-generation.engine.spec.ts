@@ -386,13 +386,18 @@ describe('[STEP-99] Planner unavailable-weather policy', () => {
   const dress = buildGarment({ id: 'dress-1', category: 'dress' })
   const dates = ['2026-07-16', '2026-07-17', '2026-07-18'] as const
 
-  function generateMorning(garments: readonly GarmentItem[], date: string) {
+  function generateMorning(
+    garments: readonly GarmentItem[],
+    date: string,
+    excludedGarmentIds: readonly string[] = []
+  ) {
     return generateRitualScenarios({
       ...baseInput,
       eligibleGarments: garments,
       targetLocalDate: date,
       weather: { status: 'unavailable' },
       unavailableWeatherPolicy: 'planner',
+      exclusions: { garmentIds: excludedGarmentIds },
     }).scenarios[0]
   }
 
@@ -439,6 +444,21 @@ describe('[STEP-99] Planner unavailable-weather policy', () => {
       expect(result.garmentIds).toEqual(['dress-1', 'default-shoes'])
       expect(result.isStarterWardrobe).toBe(true)
     }
+  })
+
+  it('reshuffles into a fresh close comfort tier and reuses its only suitable shoes', () => {
+    const coolDress = buildGarment({
+      id: 'cool-dress',
+      category: 'dress',
+      comfort_range: 'cool',
+    })
+    const shoes = buildGarment({ id: 'shoes-1', category: 'shoes' })
+    const wardrobe = [dress, coolDress, shoes]
+
+    expect(generateMorning(wardrobe, dates[0]).garmentIds).toEqual(['dress-1', 'shoes-1'])
+    const reshuffled = generateMorning(wardrobe, dates[0], ['dress-1', 'shoes-1'])
+    expect(reshuffled.garmentIds).toEqual(['cool-dress', 'shoes-1'])
+    expect(reshuffled.isStarterWardrobe).toBe(false)
   })
 })
 

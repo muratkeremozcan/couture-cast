@@ -87,14 +87,17 @@ function MemberTrips({ scope, renderPlan }: TripsSectionProps & { scope: string 
   const state = useSyncExternalStore(plan.subscribe, plan.getSnapshot, plan.getSnapshot)
   const heading = useRef<HTMLHeadingElement>(null)
   const entry = useRef<HTMLAnchorElement>(null)
+  const handledFragment = useRef<string | null>(null)
   const visible = state.access === 'ready' || state.access === 'failed'
   const canJump = renderPlan !== undefined && visible
 
   useEffect(() => {
     if (!canJump) return
-    let previousHash = ''
     const focusDestination = () => {
       const hash = window.location.hash
+      const previousHash = handledFragment.current
+      if (hash === previousHash) return
+      handledFragment.current = hash
       if (hash === '#trips-heading') {
         heading.current?.scrollIntoView({ block: 'start' })
         heading.current?.focus({ preventScroll: true })
@@ -105,7 +108,6 @@ function MemberTrips({ scope, renderPlan }: TripsSectionProps & { scope: string 
         entry.current?.scrollIntoView({ block: 'center' })
         entry.current?.focus({ preventScroll: true })
       }
-      previousHash = hash
     }
     focusDestination()
     window.addEventListener('hashchange', focusDestination)

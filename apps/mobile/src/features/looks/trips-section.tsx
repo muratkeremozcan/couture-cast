@@ -161,7 +161,11 @@ function MemberTrips({
     <>
       {renderPlan?.(
         state.access === 'loading' && focusPlanTarget ? (
-          <View aria-hidden style={{ minHeight: 44 }} />
+          <View
+            aria-hidden
+            testID="planner-trips-loading-slot"
+            style={{ minHeight: 44 }}
+          />
         ) : (
           visible && focusPlanTarget && (
             <Pressable

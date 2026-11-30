@@ -594,59 +594,31 @@ describe('PlannerService', () => {
     })
 
     it('recovers from a concurrent cold-read race by returning the persisted winner', async () => {
-      const winner = seedRow('2026-07-16', {
-        dependency_fingerprint: 'winner-fingerprint',
-        plan_payload: {
-          outfits: [
-            {
-              scenario: 'morning',
-              garmentIds: ['top-1', 'bottom-1', 'shoes-1'],
-              capsuleId: null,
-              capsuleName: null,
-              autoFilledGarmentIds: [],
-              reasoningBadges: [],
-              comfortNotes: 'winner',
-            },
-            {
-              scenario: 'midday',
-              garmentIds: ['top-1', 'bottom-1', 'shoes-1'],
-              capsuleId: null,
-              capsuleName: null,
-              autoFilledGarmentIds: [],
-              reasoningBadges: [],
-              comfortNotes: 'winner',
-            },
-            {
-              scenario: 'evening',
-              garmentIds: ['top-1', 'bottom-1', 'shoes-1'],
-              capsuleId: null,
-              capsuleName: null,
-              autoFilledGarmentIds: [],
-              reasoningBadges: [],
-              comfortNotes: 'winner',
-            },
-          ],
-          isStarterWardrobe: false,
-          weather: {
-            confidence: 'hourly',
-            freshness: 'fresh',
-            condition: 'clear',
-            temperatureLow: 19,
-            temperatureHigh: 23,
-          },
-        },
-      })
-      // findMany (used to seed `existingByDate`) intentionally returns nothing for
-      // this date, simulating a genuinely cold read racing another request that
-      // wins the create.
+      const winnerVersion = 3
+      // The request saw no stored rows. The winning writer used the same inputs
+      // and completed an additional versioned write before this read recovered.
       plannerDayPlanFindMany.mockResolvedValueOnce([])
-      plannerDayPlanCreate.mockImplementationOnce(() => {
-        throw new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
-          code: 'P2002',
-          clientVersion: 'test',
-          meta: { target: ['user_id', 'location_id', 'plan_date'] },
-        })
-      })
+      plannerDayPlanCreate.mockImplementationOnce(
+        ({ data }: { data: Partial<PlannerDayPlan> & { plan_date: Date } }) => {
+          const created = plannerPersistedPayloadSchema.parse(data.plan_payload)
+          seedRow(dateKey(data.plan_date), {
+            ...data,
+            version: winnerVersion,
+            plan_payload: {
+              ...created,
+              outfits: created.outfits.map((outfit) => ({
+                ...outfit,
+                comfortNotes: 'winner',
+              })),
+            },
+          })
+          throw new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+            code: 'P2002',
+            clientVersion: 'test',
+            meta: { target: ['user_id', 'location_id', 'plan_date'] },
+          })
+        }
+      )
 
       const result = await service.getPlannerWindow(
         'user-1',
@@ -660,7 +632,7 @@ describe('PlannerService', () => {
       expect(day1?.status).toBe('ready')
       if (day1?.status === 'ready') {
         expect(day1.outfits[0]?.comfortNotes).toBe('winner')
-        expect(day1.version).toBe(winner.version)
+        expect(day1.version).toBe(winnerVersion)
       }
     })
 
