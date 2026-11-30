@@ -39,7 +39,10 @@ import {
   type SampleWeatherKey,
 } from '@couture/utils'
 import { useHeroPalette } from '@/components/hero/hero-theme'
-import { TodayOutfitPicture } from '@/components/home/today-outfit-picture'
+import {
+  TodayOutfitDetailsFigure,
+  TodayOutfitPicture,
+} from '@/components/home/today-outfit-picture'
 import {
   checkNetworkOnlineForAction,
   getNetworkOnline,
@@ -774,6 +777,7 @@ function MemberSampleBody({
         {strings.values.weather[result.context.weather]}
       </Text>
       <TodayOutfitPicture
+        figureLabel={t('looks.outfitPreview')}
         slots={result.garments.map(todayCatalogSlot)}
         strings={strings}
         getSampleOptions={(index) =>
@@ -818,36 +822,45 @@ function MemberSampleBody({
         primary={weatherAvailable}
         todayPrimary={weatherAvailable}
       />
-      {editorOpen &&
-        (wardrobeChoices ? (
-          <PreviewWardrobe
-            strings={strings}
-            palette={palette}
-            collection={result.input.collection}
-            usableIds={wardrobeChoices}
-            backButtonRef={pickerBack}
-            onCollection={(collection) => {
-              if (collection === result.input.collection) return
-              lookUndoStackRef.current = []
-              statusBar.dismissNotice()
-              updateResult((current) => updateMemberSampleOutfit(current, { collection }))
-            }}
-            onUse={(garment) => {
-              const targetLookId = wardrobeChoices.get(garment.id)
-              if (targetLookId) {
-                pushUndoAndUpdate(
-                  applyMemberSampleGarment(result, garment, targetLookId),
-                  t('feedback.pieceSwapped'),
-                  'swap'
-                )
-              }
-              setPickerOpen(false)
-            }}
-            onBackToOutfit={() => setPickerOpen(false)}
+      {editorOpen && (
+        <>
+          <TodayOutfitDetailsFigure
+            slots={result.garments.map(todayCatalogSlot)}
+            label={t('looks.outfitPreview')}
           />
-        ) : (
-          editor
-        ))}
+          {wardrobeChoices ? (
+            <PreviewWardrobe
+              strings={strings}
+              palette={palette}
+              collection={result.input.collection}
+              usableIds={wardrobeChoices}
+              backButtonRef={pickerBack}
+              onCollection={(collection) => {
+                if (collection === result.input.collection) return
+                lookUndoStackRef.current = []
+                statusBar.dismissNotice()
+                updateResult((current) =>
+                  updateMemberSampleOutfit(current, { collection })
+                )
+              }}
+              onUse={(garment) => {
+                const targetLookId = wardrobeChoices.get(garment.id)
+                if (targetLookId) {
+                  pushUndoAndUpdate(
+                    applyMemberSampleGarment(result, garment, targetLookId),
+                    t('feedback.pieceSwapped'),
+                    'swap'
+                  )
+                }
+                setPickerOpen(false)
+              }}
+              onBackToOutfit={() => setPickerOpen(false)}
+            />
+          ) : (
+            editor
+          )}
+        </>
+      )}
     </View>
   )
 }

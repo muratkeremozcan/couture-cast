@@ -146,10 +146,18 @@ export const createGarmentItemInputSchema = z
   })
   .strict()
 
+export const OUTFIT_FIGURE_MEDIA_HEADER = 'x-couture-outfit-figure'
+
 export const garmentImageAccessSchema = z
   .object({
     url: z.string().url(),
     expiresAt: isoTimestampSchema,
+    cutout: z
+      .literal(true)
+      .optional()
+      .describe(
+        'Capture recorded background cleanup. Returned only to clients opting in to outfit figure media.'
+      ),
   })
   .strict()
 

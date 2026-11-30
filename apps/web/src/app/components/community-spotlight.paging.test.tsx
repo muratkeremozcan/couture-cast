@@ -3,6 +3,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-44-community-city-spotlight
 // Story 6.6: City Spotlight paging, View more and the row layout, through the
 // real web transport and MSW.
+import { enterCommunitySpotlight } from '../../test-utils/community-ui'
 import { http, HttpResponse } from 'msw'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -54,9 +55,10 @@ describe('CommunitySpotlightSection paging (Story 6.6)', () => {
     )
     const user = userEvent.setup()
     renderGrid()
+    await feedSettled()
+    await enterCommunitySpotlight()
 
     await screen.findByTestId('spotlight-lookbook-card-spot-2')
-    await feedSettled()
     const announcements = recordAnnouncements()
     await user.click(screen.getByTestId('community-spotlight-view-more'))
 
@@ -112,9 +114,10 @@ describe('CommunitySpotlightSection paging (Story 6.6)', () => {
     )
     const user = userEvent.setup()
     renderGrid()
+    await feedSettled()
+    await enterCommunitySpotlight()
 
     await screen.findByTestId('spotlight-lookbook-card-spot-1')
-    await feedSettled()
     await user.click(screen.getByTestId('community-spotlight-view-more'))
 
     const fresh = await screen.findByTestId('spotlight-lookbook-card-fresh-1')
@@ -154,9 +157,10 @@ describe('CommunitySpotlightSection paging (Story 6.6)', () => {
     )
     const user = userEvent.setup()
     renderGrid()
+    await feedSettled()
+    await enterCommunitySpotlight()
 
     await screen.findByTestId('spotlight-lookbook-card-spot-1')
-    await feedSettled()
     const announcements = recordAnnouncements()
     await user.click(screen.getByTestId('community-spotlight-view-more'))
 
@@ -199,9 +203,10 @@ describe('CommunitySpotlightSection paging (Story 6.6)', () => {
     )
     const user = userEvent.setup()
     renderGrid()
+    await feedSettled()
+    await enterCommunitySpotlight()
 
     await screen.findByTestId('spotlight-lookbook-card-spot-2')
-    await feedSettled()
     const announcements = recordAnnouncements()
     const viewMore = screen.getByTestId('community-spotlight-view-more')
     await user.click(viewMore)
@@ -240,9 +245,10 @@ describe('CommunitySpotlightSection paging (Story 6.6)', () => {
     )
     const user = userEvent.setup()
     renderGrid()
+    await feedSettled()
+    await enterCommunitySpotlight()
 
     await screen.findByTestId('spotlight-lookbook-card-spot-2')
-    await feedSettled()
     const announcements = recordAnnouncements()
     await user.click(screen.getByTestId('community-spotlight-view-more'))
 
@@ -280,9 +286,10 @@ describe('CommunitySpotlightSection paging (Story 6.6)', () => {
     )
     const user = userEvent.setup()
     renderGrid()
+    await feedSettled()
+    await enterCommunitySpotlight()
 
     await screen.findByTestId('spotlight-lookbook-card-old-1')
-    await feedSettled()
     const announcements = recordAnnouncements()
     await user.click(screen.getByTestId('community-spotlight-view-more'))
 
@@ -307,6 +314,7 @@ describe('CommunitySpotlightSection paging (Story 6.6)', () => {
     )
     const user = userEvent.setup()
     renderGrid()
+    await enterCommunitySpotlight()
 
     const viewMore = await screen.findByTestId('community-spotlight-view-more')
     expect(screen.queryByTestId('community-spotlight-empty')).not.toBeInTheDocument()
@@ -350,6 +358,7 @@ describe('CommunitySpotlightSection paging (Story 6.6)', () => {
     )
     const user = userEvent.setup()
     renderGrid()
+    await enterCommunitySpotlight()
 
     await screen.findByTestId('spotlight-lookbook-card-spot-2')
     await user.click(screen.getByTestId('community-spotlight-view-more'))
@@ -395,6 +404,7 @@ describe('CommunitySpotlightSection paging (Story 6.6)', () => {
     )
     const user = userEvent.setup()
     renderGrid()
+    await enterCommunitySpotlight()
 
     await screen.findByTestId('spotlight-lookbook-card-spot-2')
     const ids = () =>
@@ -421,9 +431,10 @@ describe('CommunitySpotlightSection paging (Story 6.6)', () => {
       )
     )
     renderGrid()
+    await enterCommunitySpotlight()
 
     await screen.findByTestId('spotlight-lookbook-card-spot-2')
-    const grid = screen.getByTestId('community-card-grid')
+    const grid = screen.getByTestId('spotlight-lookbook-card-spot-2').parentElement!
     const viewMore = screen.getByTestId('community-spotlight-view-more')
     const cards = within(grid).getAllByTestId(/^spotlight-lookbook-card-/)
     expect(cards).toHaveLength(2)
@@ -455,6 +466,7 @@ describe('CommunitySpotlightSection paging (Story 6.6)', () => {
       )
       const user = userEvent.setup()
       renderGrid()
+      await enterCommunitySpotlight()
 
       await screen.findByTestId('spotlight-lookbook-card-spot-2')
       // Rendering page one moves nothing: only an appended look takes focus.
@@ -496,6 +508,7 @@ describe('CommunitySpotlightSection paging (Story 6.6)', () => {
     expect(screen.queryByTestId('community-spotlight-view-more')).toBeNull()
 
     release()
+    await enterCommunitySpotlight()
     expect(
       await screen.findByTestId('spotlight-lookbook-card-spot-1')
     ).toBeInTheDocument()

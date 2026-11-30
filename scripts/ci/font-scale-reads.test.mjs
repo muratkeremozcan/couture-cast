@@ -25,6 +25,7 @@
 // to the viewport, and its text retains React Native's sizing.
 // Looks also stacks the Plan segment and sample week labels at compact enlarged text.
 // CC-7.22 switches the lookbook to one piece per row at enlarged text on narrow screens.
+// Today moves the figure to Outfit details and widens Swap rows at enlarged text sizes.
 // Story CC-7.20 widens the mood cards and places them in a horizontal scroll row at enlarged
 // text sizes. React Native still sizes each label.
 // The owner's live font fix (PR 242) adds one read that rescales no text: React Native 0.81 keeps
@@ -84,6 +85,7 @@ const ALLOWED = {
     'ComposerFeedback',
   ],
   'components/live-font-mount-marker.tsx': ['LiveFontMountMarker'],
+  'components/home/today-outfit-picture.tsx': ['usePictureLayout'],
   'components/hero/hourly-forecast-ribbon.tsx': ['HourlyForecastRibbon'],
   'components/glyph-box.ts': ['glyphScale', 'glyphBoxSide', 'useGlyphBox'],
   'components/tab-bar-label.tsx': [
@@ -181,6 +183,9 @@ function moodRowScaleRead(node, source) {
 
 /** file -> scope path -> approved forms of each fontScale occurrence in that scope. */
 const FONT_SCALE_FORMS = {
+  'components/home/today-outfit-picture.tsx': {
+    usePictureLayout: compactLayoutScaleRead,
+  },
   'components/hero/hourly-forecast-ribbon.tsx': {
     HourlyForecastRibbon: hourlyCardScaleRead,
   },

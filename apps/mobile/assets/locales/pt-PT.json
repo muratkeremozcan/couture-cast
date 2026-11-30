@@ -733,6 +733,7 @@
         "errorLoad": "Não foi possível carregar o seu planeador semanal.",
         "retry": "Tentar novamente",
         "disabled": "O planeador de 7 dias está temporariamente indisponível. A sua conta continua a funcionar normalmente.",
+        "looksPerDay": "Conjuntos por dia",
         "starterWardrobe": "Com peças de exemplo",
         "day": {
           "error": {
@@ -771,6 +772,7 @@
           }
         },
         "reshuffle": {
+          "hiddenUpdated": "Os conjuntos visíveis mantiveram-se. Outros conjuntos mudaram.",
           "cta": "Reorganizar",
           "loading": "A reorganizar…",
           "success": "Este dia foi reorganizado.",
@@ -833,6 +835,13 @@
         "weather_malformed": "Não foi possível ler a previsão para a sua zona, por isso vê visuais de todas as faixas climáticas.",
         "insufficient_usable_days": "Não há dados de previsão recentes suficientes para determinar o seu clima, por isso vê visuais de todas as faixas climáticas."
       }
+    },
+    "photoBrowser": {
+      "latest": "Publicações recentes",
+      "previous": "Publicação anterior",
+      "next": "Publicação seguinte",
+      "announce": "A mostrar {{title}}",
+      "end": "Chegaste à última publicação."
     },
     "feed": {
       "loading": "A carregar os visuais da comunidade",
@@ -1088,6 +1097,7 @@
       "pushUnavailable": "As notificações push não estão disponíveis neste dispositivo."
     },
     "spotlight": {
+      "back": "Voltar às publicações recentes",
       "eyebrow": "Destaques da cidade",
       "heading": "Destaques em {{area}}",
       "headingFallback": "Destaques da cidade",
@@ -1350,6 +1360,9 @@
     }
   },
   "looks": {
+    "outfitPreview": "Ver conjunto",
+    "dayOutfitPreview": "Ver o conjunto para {{day}}",
+    "unnamedGarment": "Peça",
     "empty": "Guarda um look para o veres aqui",
     "segments": {
       "label": "Secções de looks",

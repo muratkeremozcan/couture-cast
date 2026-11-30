@@ -1,5 +1,10 @@
 // Story CC-7.2 & CC-7.3: Mobile client for account-backed saved looks and same-member legacy device import.
-import { abortError, ResponseError, withRequestDeadline } from '@couture/api-client'
+import {
+  outfitFigureMediaRequest,
+  abortError,
+  ResponseError,
+  withRequestDeadline,
+} from '@couture/api-client'
 import {
   savedLookListResponseSchema,
   savedLookResponseSchema,
@@ -810,7 +815,7 @@ export async function getSavedLookFromMobile(
       (requestSignal) =>
         client.apiV1WardrobeSavedLooksSavedLookIdGet(
           { savedLookId },
-          { signal: requestSignal }
+          outfitFigureMediaRequest(requestSignal)
         )
     )
     return savedLookResponseSchema.parse(response).data

@@ -5,6 +5,7 @@ export function SampleGarmentArt({
   garment,
   label,
   className = 'h-20 w-20',
+  fillFrame = false,
 }: {
   garment: {
     art: { key: string; primary: string; secondary: string }
@@ -13,11 +14,13 @@ export function SampleGarmentArt({
   /** Accessible description; omit when adjacent text already names the garment. */
   label?: string
   className?: string
+  fillFrame?: boolean
 }) {
   const art = resolveSampleArt(garment.art, garment.category)
   return (
     <svg
       viewBox={SAMPLE_ART_VIEWBOX}
+      preserveAspectRatio={fillFrame ? 'none' : undefined}
       className={className}
       role={label ? 'img' : undefined}
       aria-label={label}

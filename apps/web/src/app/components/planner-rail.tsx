@@ -25,17 +25,19 @@
 'use client'
 
 import Link from 'next/link'
-import { getGuestPreviewStrings } from '@couture/utils'
+import {
+  getGuestPreviewStrings,
+  parsePlannerLooksPerDay,
+  PLANNER_LOOKS_PER_DAY_OPTIONS,
+  plannerLooksPreferenceKey,
+  reshuffleChangedOnlyHiddenLooks,
+  visiblePlannerOutfits,
+  type PlannerLooksPerDay,
+} from '@couture/utils'
+import { readStorage } from '../../lib/browser-persistence'
 import { SET_CITY_FROM_PLANNER } from '../../lib/ritual'
 import { TripsSection } from './looks/trips-section'
-import React, {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type {
   PlannerDayResult,
@@ -52,14 +54,18 @@ import {
 } from '../../lib/planner'
 import {
   isLiveOwner,
+  isLiveScope,
   isSessionRecheckError,
   MemberScope,
   readAsMember,
+  UNVERIFIED_BEARER_OWNER,
   useReloadOnSessionRecheck,
   useWebSessionOwner,
+  useWebSessionScope,
   type MemberSession,
 } from '../../lib/use-web-session'
 import { acquireScrollLock } from './modal-stack'
+import { PlannerOutfitPreview } from './looks/planner-outfit-preview'
 import { FreePlanPreview } from './looks/free-plan-preview'
 
 export interface PlannerRailProps {
@@ -94,14 +100,48 @@ interface RailState {
  */
 type LockedReason = 'not_entitled' | 'disabled' | null
 
-const SCENARIO_ORDER = ['morning', 'midday', 'evening'] as const
+type DayNotice = { text: string; isError: boolean }
 
-/** `plannerData['days']` element narrowed to the ready branch, keyed for `Array.prototype.find`. */
-function readyOutfitFor(
-  day: PlannerReadyDay,
-  scenario: (typeof SCENARIO_ORDER)[number]
-): PlannerScenarioOutfit | undefined {
-  return day.outfits.find((outfit) => outfit.scenario === scenario)
+function plannerDayLabel(
+  planDate: string,
+  index: number,
+  locale: string,
+  t: (key: string) => string
+): string {
+  if (index === 0) return t('commerce.premium.planner.today')
+  if (index === 1) return t('commerce.premium.planner.tomorrow')
+  return formatPlannerDateLabel(planDate, locale)
+}
+
+function LooksPerDayControl({
+  count,
+  hasReadyDays,
+  onChange,
+}: {
+  count: PlannerLooksPerDay
+  hasReadyDays: boolean
+  onChange: (count: PlannerLooksPerDay) => void
+}) {
+  const { t } = useTranslation()
+  if (!hasReadyDays) return null
+
+  return (
+    <label className="inline-flex flex-wrap items-center gap-2 text-sm font-semibold text-theme-card-text">
+      <span>{t('commerce.premium.planner.looksPerDay')}</span>
+      <select
+        value={count}
+        onChange={(event) => onChange(parsePlannerLooksPerDay(event.currentTarget.value))}
+        className="min-h-11 min-w-11 cursor-pointer rounded-md border border-line-strong bg-theme-card-bg px-2 text-theme-card-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+        data-testid="planner-looks-per-day"
+      >
+        {PLANNER_LOOKS_PER_DAY_OPTIONS.map((option) => (
+          <option key={option} value={option}>
+            {option}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
 }
 
 function GarmentThumb({
@@ -234,28 +274,25 @@ function WeatherSummary({
 
 function ReadyDayCard({
   day,
-  index,
+  visibleOutfits,
+  dayLabel,
   locale,
   isBusy,
-  dayError,
+  isReshuffling,
+  notice,
   onReshuffle,
   t,
 }: {
   day: PlannerReadyDay
-  index: number
+  visibleOutfits: readonly PlannerScenarioOutfit[]
+  dayLabel: string
   locale: string
   isBusy: boolean
-  dayError: string | null
+  isReshuffling: boolean
+  notice: DayNotice | undefined
   onReshuffle: () => void
   t: (key: string, options?: Record<string, unknown>) => string
 }) {
-  const dayLabel =
-    index === 0
-      ? t('commerce.premium.planner.today')
-      : index === 1
-        ? t('commerce.premium.planner.tomorrow')
-        : formatPlannerDateLabel(day.planDate, locale)
-
   return (
     <li
       className="space-y-3 border-t border-theme-card-border pt-4 first:border-t-0 first:pt-0"
@@ -277,33 +314,33 @@ function ReadyDayCard({
       </div>
 
       <ul className="space-y-2">
-        {SCENARIO_ORDER.map((scenario) => {
-          const outfit = readyOutfitFor(day, scenario)
-          return outfit ? <OutfitCard key={scenario} outfit={outfit} t={t} /> : null
-        })}
+        {visibleOutfits.map((outfit) => (
+          <OutfitCard key={outfit.scenario} outfit={outfit} t={t} />
+        ))}
       </ul>
 
       <button
         type="button"
-        className="min-h-11 w-full rounded-md border border-theme-card-border text-sm font-semibold text-theme-card-text disabled:opacity-70"
+        className="min-h-11 w-full rounded-md border border-theme-card-border text-sm font-semibold text-theme-card-text aria-disabled:opacity-70 disabled:opacity-70"
         data-testid={`planner-reshuffle-${day.planDate}`}
         aria-busy={isBusy}
-        disabled={isBusy}
-        onClick={onReshuffle}
+        aria-disabled={isBusy || undefined}
+        disabled={isReshuffling && !isBusy}
+        onClick={isReshuffling ? undefined : onReshuffle}
       >
         {isBusy
           ? t('commerce.premium.planner.reshuffle.loading')
           : t('commerce.premium.planner.reshuffle.action')}
       </button>
 
-      {dayError && (
+      {notice && (
         <p
-          role="alert"
-          aria-live="assertive"
-          className="text-xs font-medium text-danger-ink"
-          data-testid={`planner-day-alert-${day.planDate}`}
+          role={notice.isError ? 'alert' : undefined}
+          aria-live={notice.isError ? 'assertive' : undefined}
+          className={`text-xs font-medium ${notice.isError ? 'text-danger-ink' : 'text-theme-card-text'}`}
+          data-testid={notice.isError ? `planner-day-alert-${day.planDate}` : undefined}
         >
-          {dayError}
+          {notice.text}
         </p>
       )}
     </li>
@@ -323,12 +360,7 @@ function ErrorDayCard({
   onRetry: () => void
   t: (key: string) => string
 }) {
-  const dayLabel =
-    index === 0
-      ? t('commerce.premium.planner.today')
-      : index === 1
-        ? t('commerce.premium.planner.tomorrow')
-        : formatPlannerDateLabel(day.planDate, locale)
+  const dayLabel = plannerDayLabel(day.planDate, index, locale, t)
 
   return (
     <li
@@ -454,15 +486,16 @@ export function PlannerRail({
   // would fall to the page, out of the trap and out of Escape's reach: it goes to the stable
   // Close button instead. The inline rail is ordinary page content and is left alone.
   const liveOwner = useWebSessionOwner()
-  const shownOwnerRef = useRef(liveOwner)
+  const scope = useWebSessionScope()
+  const shownScopeRef = useRef(scope)
   useLayoutEffect(() => {
-    if (shownOwnerRef.current === liveOwner) return
-    shownOwnerRef.current = liveOwner
+    if (shownScopeRef.current === scope) return
+    shownScopeRef.current = scope
     if (!isOpen || variant !== 'overlay') return
     const active = document.activeElement
     if (!active || active === document.body || !dialogRef.current?.contains(active))
       closeButtonRef.current?.focus()
-  }, [liveOwner, isOpen, variant])
+  }, [scope, isOpen, variant])
 
   // Traps focus and closes on Escape, overlay only -- the rail variant is
   // ordinary in-page content and must never intercept Tab or Escape.
@@ -545,6 +578,9 @@ export function PlannerRail({
       <MemberScope>
         {(session) => (
           <PlannerWeek
+            key={scope}
+            scope={scope}
+            preferenceOwner={liveOwner === UNVERIFIED_BEARER_OWNER ? null : liveOwner}
             session={session}
             onCheckingChange={setIsChecking}
             showTrips={showTrips}
@@ -560,10 +596,14 @@ export function PlannerRail({
  * aborts every request it started (AC 6: one fetch per explicit open, no polling).
  */
 function PlannerWeek({
+  scope,
+  preferenceOwner,
   session,
   onCheckingChange,
   showTrips,
 }: {
+  scope: string | null
+  preferenceOwner: string | null
   session: MemberSession
   showTrips: boolean
   onCheckingChange: (checking: boolean) => void
@@ -571,6 +611,25 @@ function PlannerWeek({
   const { t, i18n } = useTranslation()
   const locale = i18n.language
   const { status, owner, retry } = session
+  const preferenceKey = preferenceOwner
+    ? plannerLooksPreferenceKey(preferenceOwner)
+    : null
+  const [looksPerDay, setLooksPerDay] = useState(() =>
+    parsePlannerLooksPerDay(preferenceKey ? readStorage('local', preferenceKey) : null)
+  )
+  const latestLooksPerDay = useRef(looksPerDay)
+
+  const changeLooksPerDay = (count: PlannerLooksPerDay) => {
+    if (!isLiveScope(scope)) return
+    latestLooksPerDay.current = count
+    setLooksPerDay(count)
+    if (!preferenceKey) return
+    try {
+      window.localStorage.setItem(preferenceKey, String(count))
+    } catch {
+      // Keep the selection usable when browser storage is unavailable.
+    }
+  }
 
   /*
    * The entitlement, the week and the failed-recheck marker change together in one state, so
@@ -606,12 +665,20 @@ function PlannerWeek({
   }, [])
   const [lockedReason, setLockedReason] = useState<LockedReason>(null)
   const [busyPlanDate, setBusyPlanDate] = useState<string | null>(null)
-  const [dayErrors, setDayErrors] = useState<Record<string, string>>({})
+  const [dayNotices, setDayNotices] = useState<Record<string, DayNotice>>({})
   const [announcement, setAnnouncement] = useState<string | null>(null)
 
   /** Every week read in flight, so closing the rail aborts all of them, overlapping ones too. */
   const readControllersRef = useRef<Set<AbortController>>(new Set())
   const reshuffleControllersRef = useRef<Map<string, AbortController>>(new Map())
+
+  const announceWeekReady = useCallback(
+    (silent: boolean | undefined) => {
+      if (silent || reshuffleControllersRef.current.size > 0) return
+      setAnnouncement(t('commerce.premium.planner.announce.ready'))
+    },
+    [t]
+  )
   /**
    * Advances each time a reshuffle result lands. A week read that started before it carries
    * older versions of the day, so its answer is dropped rather than undoing the reshuffle.
@@ -684,6 +751,7 @@ function PlannerWeek({
       // The bridge publishes again once it names this member; until then nothing is asked.
       if (!isLiveOwner(owner)) return
       if (!options.silent) {
+        setAnnouncement(null)
         setEntitlementState('checking')
         setRecheckFailedAt(null)
       }
@@ -708,7 +776,7 @@ function PlannerWeek({
         }
         setPlannerData(data)
         setEntitlementState('entitled')
-        setAnnouncement(t('commerce.premium.planner.announce.ready'))
+        announceWeekReady(options.silent)
       } catch (loadError: unknown) {
         if (!current()) return
         // A foreground read that failed after a reshuffle produced a newer week must not
@@ -743,7 +811,7 @@ function PlannerWeek({
     },
     [
       owner,
-      t,
+      announceWeekReady,
       settleSupersededRead,
       settleLateFailure,
       setEntitlementState,
@@ -814,22 +882,18 @@ function PlannerWeek({
 
   const handleReshuffle = useCallback(
     async (day: PlannerReadyDay, index: number) => {
-      if (busyPlanDate !== null || !isLiveOwner(owner)) return
+      if (reshuffleControllersRef.current.size > 0 || !isLiveScope(scope)) return
       setBusyPlanDate(day.planDate)
-      setDayErrors((current) => {
+      setAnnouncement(null)
+      setDayNotices((current) => {
         const next = { ...current }
         delete next[day.planDate]
         return next
       })
       const controller = new AbortController()
       reshuffleControllersRef.current.set(day.planDate, controller)
-      const current = () => !controller.signal.aborted && isLiveOwner(owner)
-      const dayLabel =
-        index === 0
-          ? t('commerce.premium.planner.today')
-          : index === 1
-            ? t('commerce.premium.planner.tomorrow')
-            : formatPlannerDateLabel(day.planDate, locale)
+      const current = () => !controller.signal.aborted && isLiveScope(scope)
+      const dayLabel = plannerDayLabel(day.planDate, index, locale, t)
 
       try {
         const { day: updated, unchanged } = await reshufflePlannerDayFromWeb(
@@ -849,18 +913,40 @@ function PlannerWeek({
               }
             : existingData
         )
-        setAnnouncement(
-          unchanged
-            ? t('commerce.premium.planner.reshuffle.unchanged')
-            : t('commerce.premium.planner.reshuffle.updated', { day: dayLabel })
-        )
+        if (
+          !unchanged &&
+          reshuffleChangedOnlyHiddenLooks(
+            day.outfits,
+            updated.outfits,
+            latestLooksPerDay.current
+          )
+        ) {
+          const text = t('commerce.premium.planner.reshuffle.hiddenUpdated')
+          setDayNotices((notices) => ({
+            ...notices,
+            [day.planDate]: {
+              text,
+              isError: false,
+            },
+          }))
+          setAnnouncement(text)
+        } else {
+          setAnnouncement(
+            unchanged
+              ? t('commerce.premium.planner.reshuffle.unchanged')
+              : t('commerce.premium.planner.reshuffle.updated', { day: dayLabel })
+          )
+        }
       } catch (reshuffleError: unknown) {
         if (!current()) return
         const reason = plannerFailureReason(reshuffleError)
         if (reason === 'conflict') {
-          setDayErrors((errors) => ({
-            ...errors,
-            [day.planDate]: t('commerce.premium.planner.reshuffle.conflict'),
+          setDayNotices((notices) => ({
+            ...notices,
+            [day.planDate]: {
+              text: t('commerce.premium.planner.reshuffle.conflict'),
+              isError: true,
+            },
           }))
           startRead({ silent: true })
         } else if (
@@ -872,9 +958,12 @@ function PlannerWeek({
           setLockedReason(reason === 'disabled' ? 'disabled' : 'not_entitled')
           setPlannerData(null)
         } else {
-          setDayErrors((errors) => ({
-            ...errors,
-            [day.planDate]: t('commerce.premium.planner.reshuffle.error'),
+          setDayNotices((notices) => ({
+            ...notices,
+            [day.planDate]: {
+              text: t('commerce.premium.planner.reshuffle.error'),
+              isError: true,
+            },
           }))
         }
       } finally {
@@ -884,7 +973,7 @@ function PlannerWeek({
         reshuffleControllersRef.current.delete(day.planDate)
       }
     },
-    [busyPlanDate, startRead, locale, owner, t, setEntitlementState, setPlannerData]
+    [startRead, locale, scope, t, setEntitlementState, setPlannerData]
   )
 
   const handleRetry = useCallback(() => {
@@ -896,7 +985,26 @@ function PlannerWeek({
     startRead()
   }, [startRead, retry, status])
 
-  const days = useMemo(() => plannerData?.days ?? [], [plannerData])
+  const days = plannerData?.days ?? []
+  const readyDays = new Map(
+    days.flatMap((day, index) =>
+      day.status === 'ready'
+        ? [
+            [
+              day.planDate,
+              {
+                date: day.planDate,
+                dayLabel: plannerDayLabel(day.planDate, index, locale, t),
+                outfits: visiblePlannerOutfits(day.outfits, looksPerDay),
+              },
+            ] as const,
+          ]
+        : []
+    )
+  )
+  const previewDays = Array.from(readyDays.values()).filter(({ outfits }) =>
+    outfits.some(({ garmentIds }) => garmentIds.length > 0)
+  )
 
   return (
     <>
@@ -913,42 +1021,60 @@ function PlannerWeek({
         </Link>
       )}
       {entitlementState === 'entitled' && (
-        <ol className="space-y-3" data-testid="planner-days">
-          {days.map((day, index) =>
-            day.status === 'ready' ? (
-              <ReadyDayCard
-                key={day.planDate}
-                day={day}
-                index={index}
-                locale={locale}
-                isBusy={busyPlanDate === day.planDate}
-                dayError={dayErrors[day.planDate] ?? null}
-                onReshuffle={() => void handleReshuffle(day, index)}
-                t={t}
-              />
-            ) : (
-              <ErrorDayCard
-                key={day.planDate}
-                day={day}
-                index={index}
-                locale={locale}
-                onRetry={handleRetry}
-                t={t}
-              />
-            )
-          )}
-        </ol>
+        <div className="space-y-4">
+          <LooksPerDayControl
+            count={looksPerDay}
+            hasReadyDays={Boolean(plannerData?.daysReady)}
+            onChange={changeLooksPerDay}
+          />
+          <ol className="space-y-3" data-testid="planner-days">
+            {days.map((day, index) => {
+              if (day.status === 'ready') {
+                const ready = readyDays.get(day.planDate)!
+                return (
+                  <ReadyDayCard
+                    key={day.planDate}
+                    day={day}
+                    visibleOutfits={ready.outfits}
+                    dayLabel={ready.dayLabel}
+                    locale={locale}
+                    isBusy={busyPlanDate === day.planDate}
+                    isReshuffling={busyPlanDate !== null}
+                    notice={dayNotices[day.planDate]}
+                    onReshuffle={() => void handleReshuffle(day, index)}
+                    t={t}
+                  />
+                )
+              }
+              return (
+                <ErrorDayCard
+                  key={day.planDate}
+                  day={day}
+                  index={index}
+                  locale={locale}
+                  onRetry={handleRetry}
+                  t={t}
+                />
+              )
+            })}
+          </ol>
+          <PlannerOutfitPreview days={previewDays} />
+        </div>
       )}
 
       {showTrips &&
         (entitlementState === 'entitled' || entitlementState === 'missing_city') && (
           <TripsSection />
         )}
-      {announcement && (
-        <div role="status" aria-live="polite" className="sr-only">
-          {announcement}
-        </div>
-      )}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="sr-only"
+        data-testid="planner-reshuffle-announcement"
+      >
+        {entitlementState === 'entitled' ? announcement : null}
+      </div>
     </>
   )
 }

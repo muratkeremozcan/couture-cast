@@ -18,6 +18,11 @@ export function closeCommunityClimate() {
   press(screen.getByRole('button', { name: i18n.t('shell.close') }))
 }
 
+export async function enterCommunitySpotlight() {
+  press(await screen.findByTestId('community-spotlight-entry'))
+  return screen.findByTestId('community-spotlight-back')
+}
+
 export async function openCommunityCardActions(postId: string) {
   await communityGateOpen()
   const card = await screen.findByTestId(`community-post-card-${postId}`)

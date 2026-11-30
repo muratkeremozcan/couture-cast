@@ -59,6 +59,7 @@ import {
   runScreenJourney,
   SCALES,
   SCREENS,
+  screenVolatileRegions,
   screenRunSteps,
 } from './lib/live-font-journey.mjs'
 import {
@@ -793,7 +794,7 @@ try {
   if (platform === 'android') launch()
   assertTextProbeLinked({ platform, device, appId, adbBinary, androidApi })
   for (const name of screens) {
-    activeVolatile = SCREENS[name]?.volatile ?? []
+    activeVolatile = screenVolatileRegions(name, platform)
     mounts = mountTracker(requiredMounts(SCREENS[name]?.mount))
     const steps = screenRunSteps({
       configChange,

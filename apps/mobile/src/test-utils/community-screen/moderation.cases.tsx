@@ -205,11 +205,11 @@ export function registerCommunityModerationCases() {
     )
 
     await render(<CommunityScreen />)
-    await screen.findByTestId('community-post-card-post-self')
 
     await openCommunityCardActions('post-a')
     expect(screen.getByTestId('community-card-report-post-a')).toBeVisible()
     expect(screen.queryByTestId('community-card-withdraw-post-a')).toBeNull()
+    press(screen.getByTestId('community-feed-next'))
     await openCommunityCardActions('post-self')
     expect(screen.getByTestId('community-card-withdraw-post-self')).toBeVisible()
     expect(screen.queryByTestId('community-card-report-post-self')).toBeNull()

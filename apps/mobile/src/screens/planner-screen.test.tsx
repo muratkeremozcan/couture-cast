@@ -1,3 +1,6 @@
+// Learning path Step 92: Looks per day.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-92-looks-per-day
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-95-see-an-outfit-on-a-figure
 // Story 5.5 Task 8 owner: the mobile 7-day outfit planner screen.
 // Learning path Step 69: Looks tab for saved looks, ideas and plans.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-69-looks-tab-for-saved-looks-ideas-and-plans
@@ -15,9 +18,11 @@
 // would leave exactly the interesting half unproven.
 /* eslint-disable @typescript-eslint/await-thenable */
 import { http, HttpResponse } from 'msw'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { render } from 'vitest-browser-react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { userEvent } from 'vitest/browser'
+import { Platform } from 'react-native'
 import type {
   PlannerDayResult,
   PlannerReadyDay,
@@ -34,10 +39,19 @@ vi.mock('expo-localization', () => ({
   getLocales: () => [{ languageTag: 'en-US', languageCode: 'en', regionCode: 'US' }],
 }))
 
+vi.mock('@/components/save-feedback/save-feedback-context', async (importOriginal) => ({
+  ...(await importOriginal<typeof saveFeedbackContext>()),
+  dispatchMobileAnnouncement: vi.fn(),
+}))
+
+import * as saveFeedbackContext from '@/components/save-feedback/save-feedback-context'
 import i18n, { initI18n } from '../lib/i18n'
 import { server } from '../test-utils/msw/server'
 import { press } from '../test-utils/press'
-import { setMobileAccessTokenResolver } from '../lib/mobile-auth'
+import {
+  setMobileAccessTokenResolver,
+  setMobileApplicationUserId,
+} from '../lib/mobile-auth'
 import { router } from 'expo-router'
 import { PlannerBody, PlannerScreen } from '../features/premium/planner-screen'
 
@@ -279,7 +293,7 @@ describe('PlannerScreen (Story 5.5)', () => {
     expect(screen.getByTestId('planner-retry')).toBeTruthy()
   })
 
-  it('5.5-MOB-06 renders all seven ready dates with weather and scenarios', async () => {
+  it('5.5-MOB-06 renders all seven ready dates with weather and one look per day by default', async () => {
     servePlanner(readyWeek())
     await render(<PlannerScreen />)
 
@@ -287,10 +301,156 @@ describe('PlannerScreen (Story 5.5)', () => {
       await screen.findByTestId(`planner-day-${date}`)
     }
     const first = screen.getByTestId(`planner-day-${DATES[0]}`)
-    expect(first.textContent).toContain('Morning')
-    expect(first.textContent).toContain('Midday')
-    expect(first.textContent).toContain('Evening')
+    expect(within(first).getAllByTestId(/^planner-outfit-/)).toHaveLength(1)
+    expect(within(first).getByTestId('planner-outfit-morning')).toHaveTextContent(
+      'Morning'
+    )
     expect(first.textContent).toContain('Clear sky')
+  })
+
+  it('renders the selected scenarios and restores the count for each member after a return', async () => {
+    const memberA = 'native-planner-count-a'
+    const memberB = 'native-planner-count-b'
+    const date = DATES[0]
+    servePlanner(
+      readyWeek(
+        DATES.map((day) =>
+          readyDay(day, {
+            outfits: [outfit('evening'), outfit('midday'), outfit('morning')],
+          })
+        )
+      )
+    )
+    const requests = recordApiRequests()
+    setMobileApplicationUserId(memberA)
+    const choice = () => screen.getByRole('button', { name: /^Looks per day, [123]$/ })
+    const setCount = async (count: number) => {
+      if (choice().getAttribute('aria-expanded') === 'false') press(choice())
+      const group = await screen.findByRole('radiogroup', { name: 'Looks per day' })
+      const option = within(group).getByRole('radio', { name: String(count) })
+      option.focus()
+      press(option)
+      await waitFor(() => expect(option).toBeChecked())
+      expect(option).toHaveFocus()
+      expect(choice()).toHaveAttribute('aria-expanded', 'true')
+    }
+    const expectScenarios = async (labels: string[]) => {
+      await waitFor(() => {
+        expect(choice()).toHaveAccessibleName(`Looks per day, ${labels.length}`)
+        const day = within(screen.getByTestId(`planner-day-${date}`))
+        const outfits = day.getAllByTestId(/^planner-outfit-/)
+        expect(outfits).toHaveLength(labels.length)
+        for (const [index, label] of labels.entries()) {
+          expect(within(outfits[index]!).getByText(label, { exact: true })).toBeVisible()
+          expect(outfits[index]).toHaveTextContent(`${label.toLowerCase()} comfort notes`)
+        }
+      })
+    }
+
+    const morning = ['Morning']
+    const throughMidday = [...morning, 'Midday']
+    const allScenarios = [...throughMidday, 'Evening']
+
+    try {
+      const plan = await render(<PlannerBody />)
+      await expectScenarios(morning)
+      expect(choice()).toHaveAttribute('aria-expanded', 'false')
+      expect(screen.queryByRole('radiogroup', { name: 'Looks per day' })).toBeNull()
+      const initialRequests = [...requests]
+      expect(initialRequests).toContain('/api/v1/commerce/premium/planner')
+      const blockedWrite = vi
+        .spyOn(Storage.prototype, 'setItem')
+        .mockImplementationOnce(() => {
+          throw new Error('storage blocked')
+        })
+      try {
+        await setCount(2)
+        await expectScenarios(throughMidday)
+        expect(blockedWrite).toHaveBeenCalledWith(
+          `couturecast.planner-looks-per-day.v1.${memberA}`,
+          '2'
+        )
+      } finally {
+        blockedWrite.mockRestore()
+      }
+      for (const labels of [allScenarios, morning, allScenarios]) {
+        await setCount(labels.length)
+        await expectScenarios(labels)
+      }
+      const trigger = choice()
+      trigger.focus()
+      press(trigger)
+      await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'))
+      expect(trigger).toHaveFocus()
+      expect(screen.queryByRole('radiogroup', { name: 'Looks per day' })).toBeNull()
+      expect(requests).toEqual(initialRequests)
+      await plan.unmount()
+
+      const reopened = await render(<PlannerBody />)
+      await expectScenarios(allScenarios)
+      act(() => setMobileApplicationUserId(memberB))
+      await expectScenarios(morning)
+      await setCount(2)
+      await expectScenarios(throughMidday)
+      act(() => setMobileApplicationUserId(memberA))
+      await expectScenarios(allScenarios)
+      act(() => setMobileApplicationUserId(memberB))
+      await expectScenarios(throughMidday)
+      await reopened.unmount()
+    } finally {
+      setMobileApplicationUserId(null)
+      for (const member of [memberA, memberB]) {
+        window.localStorage.removeItem(`couturecast.planner-looks-per-day.v1.${member}`)
+      }
+    }
+  })
+
+  it('uses a single RN Web radio tab stop and restores disclosure focus on Escape', async () => {
+    servePlanner(readyWeek())
+    await render(<PlannerBody />)
+    const trigger = await screen.findByRole('button', { name: 'Looks per day, 1' })
+    trigger.focus()
+    await userEvent.keyboard('{Enter}')
+    const group = await screen.findByRole('radiogroup', { name: 'Looks per day' })
+    const radios = within(group).getAllByRole('radio')
+    expect(radios).toHaveLength(3)
+    const [one, two] = radios
+    const day = within(screen.getByTestId(`planner-day-${DATES[0]}`))
+    const expectSelected = (count: number) => {
+      const selected = radios[count - 1]!
+      expect(selected).toHaveFocus()
+      expect(selected).toBeChecked()
+      expect(radios.filter((radio) => radio.tabIndex === 0)).toEqual([selected])
+      expect(
+        radios.filter((radio) => radio.getAttribute('aria-checked') === 'true')
+      ).toEqual([selected])
+      expect(day.getAllByTestId(/^planner-outfit-/)).toHaveLength(count)
+    }
+
+    await userEvent.keyboard('{Tab}')
+    expect(one).toHaveFocus()
+    expectSelected(1)
+    for (const [key, count] of [
+      ['ArrowLeft', 3],
+      ['ArrowRight', 1],
+      ['ArrowDown', 2],
+      ['ArrowUp', 1],
+    ] as const) {
+      await userEvent.keyboard(`{${key}}`)
+      await waitFor(() => expectSelected(count))
+    }
+    two!.focus()
+    await userEvent.keyboard(' ')
+    await waitFor(() => expectSelected(2))
+    await userEvent.keyboard('{Tab}')
+    expect(day.getByTestId(`planner-reshuffle-${DATES[0]}`)).toHaveFocus()
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
+    expectSelected(2)
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'))
+    expect(trigger).toHaveAccessibleName('Looks per day, 2')
+    expect(trigger).toHaveFocus()
+    expect(screen.queryByRole('radiogroup', { name: 'Looks per day' })).toBeNull()
   })
 
   it('5.5-MOB-07 surfaces degraded weather confidence without a temperature claim', async () => {
@@ -334,7 +494,7 @@ describe('PlannerScreen (Story 5.5)', () => {
         return HttpResponse.json({
           data: readyWeek(
             calls === 1
-              ? [errorDay(DATES[0]), ...DATES.slice(1).map((d) => readyDay(d))]
+              ? DATES.map((day) => errorDay(day))
               : DATES.map((d) => readyDay(d))
           ),
         })
@@ -342,10 +502,14 @@ describe('PlannerScreen (Story 5.5)', () => {
     )
     await render(<PlannerScreen />)
 
-    await press(await screen.findByTestId('planner-day-error-retry'))
+    const retries = await screen.findAllByTestId('planner-day-error-retry')
+    expect(retries).toHaveLength(7)
+    expect(screen.queryByTestId('planner-looks-per-day')).toBeNull()
+    press(retries[0]!)
 
     await screen.findByTestId(`planner-day-${DATES[0]}`)
     expect(screen.queryByTestId('planner-day-error')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Looks per day, 1' })).toBeVisible()
   })
 
   it('5.5-MOB-10 reshuffles a day and shows the success notice', async () => {
@@ -359,7 +523,10 @@ describe('PlannerScreen (Story 5.5)', () => {
             day: readyDay(DATES[0], {
               version: 2,
               outfits: [
-                outfit('morning', { comfortNotes: 'reshuffled morning' }),
+                outfit('morning', {
+                  garmentIds: ['morning-replacement'],
+                  comfortNotes: 'reshuffled morning',
+                }),
                 outfit('midday'),
                 outfit('evening'),
               ],
@@ -383,6 +550,76 @@ describe('PlannerScreen (Story 5.5)', () => {
       'reshuffled morning'
     )
   })
+
+  it.each(['ios', 'android'] as const)(
+    'presents a hidden-only reshuffle on %s and reveals the changed look when expanded',
+    async (os) => {
+      const date = DATES[0]
+      const message = 'The looks shown stayed the same. Other looks changed.'
+      const announce = vi.mocked(saveFeedbackContext.dispatchMobileAnnouncement)
+      announce.mockClear()
+      servePlanner(readyWeek())
+      server.use(
+        http.post(`${PLANNER_ROUTE}/${date}/reshuffle`, () =>
+          HttpResponse.json({
+            data: {
+              day: readyDay(date, {
+                version: 2,
+                outfits: [
+                  outfit('morning'),
+                  outfit('midday'),
+                  outfit('evening', {
+                    garmentIds: ['evening-replacement'],
+                    displayGarments: [
+                      { id: 'evening-replacement', category: 'top', imageAccess: null },
+                    ],
+                    comfortNotes: 'New evening layers.',
+                  }),
+                ],
+              }),
+              unchanged: false,
+            },
+          })
+        )
+      )
+      const requests = recordApiRequests()
+      await render(<PlannerScreen />)
+      const reshuffle = await screen.findByTestId(`planner-reshuffle-${date}`)
+      const originalPlatform = Object.getOwnPropertyDescriptor(Platform, 'OS')!
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: os })
+      try {
+        expect(screen.queryByTestId(`planner-day-notice-${date}`)).toBeNull()
+        expect(announce).not.toHaveBeenCalled()
+        press(reshuffle)
+        expect(announce).not.toHaveBeenCalled()
+        expect(await screen.findByTestId(`planner-day-notice-${date}`)).toHaveTextContent(
+          message
+        )
+        if (os === 'ios') expect(announce).toHaveBeenCalledWith(message, 'polite')
+        const day = within(screen.getByTestId(`planner-day-${date}`))
+        expect(day.getAllByTestId(/^planner-outfit-/)).toHaveLength(1)
+        expect(day.getByTestId('planner-outfit-morning')).toHaveTextContent(
+          'morning comfort notes'
+        )
+        press(screen.getByRole('button', { name: 'Looks per day, 1' }))
+        const group = await screen.findByRole('radiogroup', { name: 'Looks per day' })
+        press(within(group).getByRole('radio', { name: '3' }))
+        await waitFor(() =>
+          expect(day.getAllByTestId(/^planner-outfit-/)).toHaveLength(3)
+        )
+        expect(day.getByTestId('planner-outfit-evening')).toHaveTextContent(
+          'New evening layers.'
+        )
+        expect(requests).toEqual([
+          '/api/v1/commerce/premium/planner',
+          `/api/v1/commerce/premium/planner/${date}/reshuffle`,
+        ])
+        expect(announce).toHaveBeenCalledTimes(os === 'ios' ? 1 : 0)
+      } finally {
+        Object.defineProperty(Platform, 'OS', originalPlatform)
+      }
+    }
+  )
 
   it('5.5-MOB-11 reports no alternative when the reshuffle leaves the day unchanged', async () => {
     servePlanner(readyWeek())
@@ -427,28 +664,85 @@ describe('PlannerScreen (Story 5.5)', () => {
     await waitFor(() => expect(getCalls).toBeGreaterThan(1))
   })
 
-  it('5.5-MOB-13 ignores a second reshuffle press while the first is in flight', async () => {
-    servePlanner(readyWeek())
-    let reshuffleCalls = 0
+  it('5.5-MOB-13 locks all reshuffles and shows busy on only the active date', async () => {
+    const [target, other, failed] = DATES
+    servePlanner(
+      readyWeek(DATES.map((date) => (date === failed ? errorDay(date) : readyDay(date))))
+    )
+    const requestedDates: string[] = []
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
+    })
     server.use(
-      http.post(`${PLANNER_ROUTE}/${DATES[0]}/reshuffle`, async () => {
-        reshuffleCalls += 1
-        await new Promise((resolve) => setTimeout(resolve, 50))
-        return HttpResponse.json({ data: { day: readyDay(DATES[0]), unchanged: true } })
+      http.post(`${PLANNER_ROUTE}/:planDate/reshuffle`, async ({ params }) => {
+        const date = String(params['planDate'])
+        requestedDates.push(date)
+        await pending
+        return HttpResponse.json({ data: { day: readyDay(date), unchanged: true } })
       })
     )
     await render(<PlannerScreen />)
 
-    const button = await screen.findByTestId(`planner-reshuffle-${DATES[0]}`)
-    await press(button)
-    await press(button)
-    await press(button)
+    const button = await screen.findByTestId(`planner-reshuffle-${target}`)
+    const preview = screen.getByTestId(`planner-preview-outfit-${target}`)
+    const next = screen.getByTestId(`planner-reshuffle-${other}`)
+    const retry = screen.getByTestId('planner-day-error-retry')
+    expect(screen.getAllByTestId(/^planner-preview-outfit-/)).toEqual([preview])
+    const reshuffles = screen.getAllByTestId(/^planner-reshuffle-\d/)
+    expect(reshuffles).toHaveLength(6)
+    for (const action of reshuffles)
+      expect(action).not.toHaveAttribute('aria-disabled', 'true')
+    reshuffles.at(-1)!.focus()
+    await userEvent.keyboard('{Tab}')
+    expect(preview).toHaveFocus()
+    button.focus()
+    expect(button).toHaveFocus()
+
+    try {
+      await userEvent.keyboard('{Enter}')
+      await waitFor(() => expect(requestedDates).toEqual([target]))
+      for (const action of reshuffles)
+        expect(action).toHaveAttribute('aria-disabled', 'true')
+      expect(button).toHaveFocus()
+      expect(button.tabIndex).toBe(0)
+      expect(
+        reshuffles.filter((action) => action.getAttribute('aria-busy') === 'true')
+      ).toEqual([button])
+      expect(screen.getAllByTestId(/^planner-reshuffle-loading-/)).toEqual([
+        within(button).getByTestId(`planner-reshuffle-loading-${target}`),
+      ])
+      expect(retry).not.toHaveAttribute('aria-disabled', 'true')
+      await userEvent.keyboard(' ')
+      await userEvent.keyboard('{Enter}')
+      press(next)
+      expect(button).toHaveFocus()
+      await userEvent.keyboard('{Tab}')
+      expect(retry).toHaveFocus()
+      await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
+      expect(button).toHaveFocus()
+      expect(requestedDates).toEqual([target])
+    } finally {
+      release()
+    }
+
+    await waitFor(() => {
+      for (const action of reshuffles)
+        expect(action).not.toHaveAttribute('aria-disabled', 'true')
+      expect(button).not.toHaveAttribute('aria-busy', 'true')
+      expect(screen.queryByTestId(`planner-reshuffle-loading-${target}`)).toBeNull()
+    })
+    expect(button).toHaveFocus()
+    expect(requestedDates).toEqual([target])
+    await userEvent.keyboard('{Tab}')
+    expect(next).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(requestedDates).toEqual([target, other]))
 
     await waitFor(() =>
-      expect(screen.getByTestId(`planner-day-notice-${DATES[0]}`).textContent).toContain(
+      expect(screen.getByTestId(`planner-day-notice-${other}`).textContent).toContain(
         'No different outfits'
       )
     )
-    expect(reshuffleCalls).toBe(1)
   })
 })

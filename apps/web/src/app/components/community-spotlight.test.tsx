@@ -4,7 +4,10 @@
 // Story 6.6: the City Spotlight module through the real web transport and MSW.
 // Paging lives in community-spotlight.paging.test.tsx and realtime in
 // community-spotlight.realtime.test.tsx.
-import { openCommunityCardActions } from '../../test-utils/community-ui'
+import {
+  enterCommunitySpotlight,
+  openCommunityCardActions,
+} from '../../test-utils/community-ui'
 import axe from 'axe-core'
 import { http, HttpResponse } from 'msw'
 import { screen, waitFor, within } from '@testing-library/react'
@@ -57,6 +60,7 @@ describe('CommunitySpotlightSection (Story 6.6)', () => {
       })
     )
     renderGrid()
+    await enterCommunitySpotlight()
 
     await screen.findByTestId('spotlight-lookbook-card-spot-1')
     const cards = screen.getAllByTestId(/^spotlight-lookbook-card-/)
@@ -83,11 +87,11 @@ describe('CommunitySpotlightSection (Story 6.6)', () => {
     )
     const user = userEvent.setup()
     renderGrid()
+    // Settle Latest first so its read cannot supersede the ranked detail opener.
+    await feedSettled()
+    await enterCommunitySpotlight()
 
     await screen.findByTestId('spotlight-lookbook-card-spot-2')
-    // A feed answer that lands after the open revalidates the open look through a detail
-    // read this spec does not serve, and the 404 closes it.
-    await feedSettled()
     await user.click(screen.getByTestId('spotlight-lookbook-open-spot-2'))
 
     const detail = await screen.findByTestId('community-detail')
@@ -163,6 +167,7 @@ describe('CommunitySpotlightSection (Story 6.6)', () => {
     )
     const user = userEvent.setup()
     renderGrid()
+    await enterCommunitySpotlight()
 
     const failure = await screen.findByTestId('community-spotlight-error')
     expect(failure).toHaveTextContent('We could not load the City Spotlight.')
@@ -184,9 +189,11 @@ describe('CommunitySpotlightSection (Story 6.6)', () => {
     )
     const user = userEvent.setup()
     const { container } = renderGrid()
+    await screen.findByTestId('lookbook-card-post-1')
+    await enterCommunitySpotlight()
 
     await screen.findByTestId('spotlight-lookbook-card-spot-2')
-    await screen.findByTestId('lookbook-card-post-1')
+    expect(screen.queryByTestId('lookbook-card-post-1')).toBeNull()
     const run = async () => {
       const results = await axe.run(container, {
         runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
@@ -255,6 +262,7 @@ describe('CommunitySpotlightSection (Story 6.6)', () => {
     )
     const user = userEvent.setup()
     renderGrid()
+    await enterCommunitySpotlight()
 
     const spotlightCopy = await screen.findByTestId(
       'spotlight-community-reactions-spot-1'
@@ -299,6 +307,7 @@ describe('CommunitySpotlightSection (Story 6.6)', () => {
     )
     const user = userEvent.setup()
     renderGrid()
+    await enterCommunitySpotlight()
 
     await screen.findByTestId('spotlight-lookbook-card-spot-self')
     await openCommunityCardActions(user, 'spot-self', 'spotlight-')
@@ -333,9 +342,9 @@ describe('CommunitySpotlightSection (Story 6.6)', () => {
     )
     const user = userEvent.setup()
     renderGrid()
+    await enterCommunitySpotlight()
 
     await screen.findByTestId('spotlight-lookbook-card-spot-1')
-    await screen.findByTestId('lookbook-card-post-1')
     await user.click(screen.getByTestId('spotlight-lookbook-open-spot-1'))
     // The detail still opens; only the analytics event is withheld.
     expect(
@@ -349,6 +358,7 @@ describe('CommunitySpotlightSection (Story 6.6)', () => {
     )
 
     // Barrier: the feed open lands after anything the spotlight open sent.
+    await user.click(screen.getByTestId('community-spotlight-back'))
     await user.click(screen.getByTestId('lookbook-open-post-1'))
     await waitFor(() => expect(opened).toHaveLength(1))
     expect(opened).toEqual([{ postId: 'post-1', body: { experimentVariant: 'auto' } }])
@@ -357,12 +367,14 @@ describe('CommunitySpotlightSection (Story 6.6)', () => {
   it('6.6-WEB-083 opens ranked detail by keyboard and returns focus to the ranked card (AC4)', async () => {
     signIn()
     useMswHandlers(
-      feedHandler({ items: [item({ id: 'spot-2' })] }),
+      feedHandler({ items: [item({ id: 'spot-2', caption: 'Spotlight look 2' })] }),
       http.get(SPOTLIGHT_PATH, () => spotlightBody({ items: [ranked(1), ranked(2)] })),
       http.post(OPENED_PATH, () => HttpResponse.json({ tracked: true }))
     )
     const user = userEvent.setup()
     renderGrid()
+    await feedSettled()
+    await enterCommunitySpotlight()
 
     const open = await screen.findByTestId('spotlight-lookbook-open-spot-2')
     expect(screen.queryByTestId('lookbook-open-spot-2')).not.toBeInTheDocument()

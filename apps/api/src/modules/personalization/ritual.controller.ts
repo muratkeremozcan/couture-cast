@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common'
 import {
   ritualQueryParamsSchema,
+  OUTFIT_FIGURE_MEDIA_HEADER,
   ritualResponseSchema,
   type RitualResponse,
   type RitualQueryParams,
@@ -45,7 +46,8 @@ export class RitualController {
   async getOrCreateRitual(
     @AuthContext() auth: RequestAuthContext,
     @Query() query: unknown,
-    @Headers('accept-language') acceptLanguage?: string
+    @Headers('accept-language') acceptLanguage?: string,
+    @Headers(OUTFIT_FIGURE_MEDIA_HEADER) figureMedia?: string
   ): Promise<RitualResponse> {
     let parsedQuery: RitualQueryParams
     try {
@@ -75,7 +77,11 @@ export class RitualController {
         acceptLanguage,
         requestedLocale: parsedQuery.locale,
       }),
-      this.garmentPhotos.resolve(auth, data.outfits),
+      this.garmentPhotos.resolve(
+        auth,
+        data.outfits,
+        ...(figureMedia === '1' ? ([true] as const) : [])
+      ),
     ])
 
     const dataWithCommerce = {

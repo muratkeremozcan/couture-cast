@@ -33,6 +33,8 @@ export interface CommunitySpotlightDetailProps<
   onClose: () => void
   /** iOS reports when the sheet has fully gone, so a follow-up modal can open. */
   onDismissed?: () => void
+  /** Restores an action that temporarily replaced this detail. */
+  restoreActionFocus?: () => boolean
   /** The same card the list renders, so the detail shows every reused control. */
   renderCard: (item: T) => React.ReactNode
   /** Story CC-7.11 D12: the bar's title for an untitled post; the Spotlight label by default. */
@@ -51,6 +53,7 @@ export function CommunitySpotlightDetail<T extends CommunityPostDetailItem>({
   item,
   onClose,
   onDismissed,
+  restoreActionFocus,
   renderCard,
   fallbackTitle,
   returnFocusRef = null,
@@ -77,6 +80,7 @@ export function CommunitySpotlightDetail<T extends CommunityPostDetailItem>({
       onDismiss={onDismissed}
       transparent={false}
       onShow={() => {
+        if (restoreActionFocus?.()) return
         // The feed's own focused-look announcement, so both surfaces say the same.
         AccessibilityInfo.announceForAccessibility(t('community.feed.announceFocused'))
         const node = safeFindNodeHandle(titleRef.current)

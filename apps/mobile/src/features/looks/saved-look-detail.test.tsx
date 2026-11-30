@@ -284,6 +284,19 @@ function renderDetail(
   )
 }
 
+function renderDetailEntry(savedLookId: string) {
+  routeParams.current = { savedLookId, from: 'all' }
+  return render(
+    <AccessibilityAnnouncerProvider>
+      <AppThemeProvider>
+        <SaveFeedbackProvider>
+          <SavedLookRoute />
+        </SaveFeedbackProvider>
+      </AppThemeProvider>
+    </AccessibilityAnnouncerProvider>
+  )
+}
+
 describe('Saved look screen (native, Story CC-7.12 D5)', () => {
   let restoreToken: (() => void) | undefined
 
@@ -550,7 +563,8 @@ describe('Saved look screen (native, Story CC-7.12 D5)', () => {
     expect(lib.getSavedLookFromMobile).toHaveBeenCalledTimes(2)
   })
 
-  it('[P0] [7.12-NAT-020] shows the missing piece, needs review and photo unavailable notices', async () => {
+  // Step 95: _bmad-output/project-knowledge/learning-path-step-by-step.md#step-95-see-an-outfit-on-a-figure
+  it('[P0] [7.12-NAT-020] [FIGURE-NATIVE-SAVED] shows the missing piece, needs review and photo unavailable notices', async () => {
     lib.getSavedLookFromMobile.mockResolvedValueOnce(
       exactEditorLook({
         id: 'sl-missing',
@@ -576,13 +590,22 @@ describe('Saved look screen (native, Story CC-7.12 D5)', () => {
             imageAccess: {
               url: 'https://photos.example.test/expired.png',
               expiresAt: '2020-01-01T00:00:00.000Z',
+              cutout: true,
             },
           },
         ],
       })
     )
-    const missing = renderDetail('sl-missing')
+    const missing = renderDetailEntry('sl-missing')
     await screen.findByTestId('saved-look-detail')
+    const figure = within(screen.getByTestId('outfit-figure'))
+    expect(figure.getByTestId('outfit-figure-piece-0')).toHaveAttribute(
+      'id',
+      'outfit-figure-garment-garment-gone'
+    )
+    expect(figure.getByTestId('outfit-figure-fallback-0')).toBeVisible()
+    expect(figure.getByTestId('outfit-figure-fallback-1')).toBeVisible()
+    expect(figure.queryAllByTestId(/^outfit-figure-photo-/)).toEqual([])
     expect(screen.getByTestId('saved-look-detail-missing')).toHaveTextContent(
       i18n.t('savedLooks.missingPieceDetail')
     )
@@ -610,7 +633,11 @@ describe('Saved look screen (native, Story CC-7.12 D5)', () => {
             itemId: 'garment-1',
             label: null,
             missing: false,
-            imageAccess: { url: PNG_PIXEL, expiresAt: '2099-01-01T00:00:00.000Z' },
+            imageAccess: {
+              url: PNG_PIXEL,
+              expiresAt: '2099-01-01T00:00:00.000Z',
+              cutout: true,
+            },
           },
           {
             slotIndex: 1,
@@ -619,12 +646,16 @@ describe('Saved look screen (native, Story CC-7.12 D5)', () => {
             itemId: 'garment-broken',
             label: null,
             missing: false,
-            imageAccess: { url: BROKEN_PNG, expiresAt: '2099-01-01T00:00:00.000Z' },
+            imageAccess: {
+              url: BROKEN_PNG,
+              expiresAt: '2099-01-01T00:00:00.000Z',
+              cutout: true,
+            },
           },
         ],
       })
     )
-    renderDetail('sl-review')
+    renderDetailEntry('sl-review')
     await screen.findByTestId('saved-look-detail')
     expect(screen.getByTestId('saved-look-detail-needs-review')).toHaveTextContent(
       i18n.t('savedLooks.needsReviewDetail')
@@ -642,6 +673,48 @@ describe('Saved look screen (native, Story CC-7.12 D5)', () => {
     expect(within(live).queryByTestId('saved-look-photo-placeholder')).toBeNull()
     expect(live.querySelector('img')).not.toBeNull()
     expect(live).not.toHaveTextContent(i18n.t('savedLooks.photoUnavailable'))
+    await waitFor(() => {
+      expect(screen.getByTestId('outfit-figure-photo-0')).toBeVisible()
+      expect(screen.getByTestId('outfit-figure-fallback-1')).toBeVisible()
+      expect(screen.queryByTestId('outfit-figure-photo-1')).toBeNull()
+    })
+  })
+
+  it('[P0] [FIGURE-NATIVE-SESSION] discards a late saved look when the member changes', async () => {
+    let finishPreviousRead!: (look: SavedLookContract) => void
+    lib.getSavedLookFromMobile.mockImplementationOnce(
+      () =>
+        new Promise<SavedLookContract>((resolve) => {
+          finishPreviousRead = resolve
+        })
+    )
+    renderDetailEntry('sl-m1')
+    await waitFor(() => expect(lib.getSavedLookFromMobile).toHaveBeenCalledOnce())
+
+    lib.getSavedLookFromMobile.mockRejectedValueOnce(
+      new MobileSavedLookRequestError('Not found', 404, 'SAVED_LOOK_NOT_FOUND')
+    )
+    act(() => setMobileApplicationUserId('member-b'))
+    await screen.findByTestId('saved-look-detail-gone')
+
+    await act(() => {
+      const previous = exactEditorLook()
+      finishPreviousRead({
+        ...previous,
+        composition: previous.composition.map((slot) => ({
+          ...slot,
+          imageAccess: {
+            url: PNG_PIXEL,
+            expiresAt: '2099-01-01T00:00:00.000Z',
+            cutout: true,
+          },
+        })),
+      })
+      return Promise.resolve()
+    })
+    expect(screen.getByTestId('saved-look-detail-gone')).toBeVisible()
+    expect(screen.queryByTestId('outfit-figure')).toBeNull()
+    expect(document.querySelectorAll('img')).toHaveLength(0)
   })
 
   it.each([

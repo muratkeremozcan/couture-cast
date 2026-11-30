@@ -733,6 +733,7 @@
         "errorLoad": "Unable to load your weekly planner.",
         "retry": "Retry",
         "disabled": "The 7-day planner is temporarily unavailable. Your account keeps working normally.",
+        "looksPerDay": "Looks per day",
         "starterWardrobe": "Uses sample pieces",
         "day": {
           "error": {
@@ -771,6 +772,7 @@
           }
         },
         "reshuffle": {
+          "hiddenUpdated": "The looks shown stayed the same. Other looks changed.",
           "cta": "Reshuffle",
           "loading": "Reshuffling…",
           "success": "This day was reshuffled.",
@@ -833,6 +835,13 @@
         "weather_malformed": "Your local forecast could not be read, so you are seeing looks from every climate band.",
         "insufficient_usable_days": "There is not enough recent forecast data to match your climate, so you are seeing looks from every climate band."
       }
+    },
+    "photoBrowser": {
+      "latest": "Latest",
+      "previous": "Previous post",
+      "next": "Next post",
+      "announce": "Showing {{title}}",
+      "end": "You’re at the last post."
     },
     "feed": {
       "loading": "Loading community looks",
@@ -1088,6 +1097,7 @@
       "pushUnavailable": "Push notifications are not available on this device."
     },
     "spotlight": {
+      "back": "Back to Latest",
       "eyebrow": "City Spotlight",
       "heading": "Spotlight in {{area}}",
       "headingFallback": "City Spotlight",
@@ -1350,6 +1360,9 @@
     }
   },
   "looks": {
+    "outfitPreview": "Preview outfit",
+    "dayOutfitPreview": "Preview outfit for {{day}}",
+    "unnamedGarment": "Garment",
     "empty": "Save a look to see it here",
     "segments": {
       "label": "Looks sections",

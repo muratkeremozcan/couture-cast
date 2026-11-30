@@ -95,7 +95,7 @@ test.describe('CC-7.9 tab snapshots @local-lane', () => {
           )
         }
         // Copy can change fewer pixels than the screenshot comparison permits.
-        if (screen === 'home' || screen === 'closet') {
+        if (screen === 'home' || screen === 'closet' || screen === 'community') {
           await page.screenshot({
             ...stableScreenshot,
             path: info.outputPath(`${name}-actual.png`),

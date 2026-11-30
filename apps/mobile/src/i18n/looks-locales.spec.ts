@@ -77,6 +77,9 @@ const LOOKS_KEYS = [
   'freePlan.line',
   'freePlan.upgrade',
   'loadMore',
+  'outfitPreview',
+  'dayOutfitPreview',
+  'unnamedGarment',
 ] as const
 
 const reference = looksOf(enUS as Catalog)
@@ -95,6 +98,9 @@ describe('CC-7.12 mobile looks locale parity', () => {
     expect(reference.get('filterEmpty.today')).toBe('No looks from Today yet')
     expect(reference.get('filterEmpty.capsules')).toBe('No capsules yet')
     expect(reference.get('empty')).toBe('Save a look to see it here')
+    expect(reference.get('outfitPreview')).toBe('Preview outfit')
+    expect(reference.get('dayOutfitPreview')).toBe('Preview outfit for {{day}}')
+    expect(reference.get('unnamedGarment')).toBe('Garment')
   })
 
   it('[P1] [7.12-UNIT-070] every locale has the same looks tree, non-empty, with matching placeholders', () => {

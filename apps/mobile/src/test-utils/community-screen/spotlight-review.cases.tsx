@@ -1,6 +1,7 @@
 // Learning path Step 44: Community city spotlight.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-44-community-city-spotlight
 // Story 6.6 owner: City Spotlight code review round 2 remedies through the real HTTP boundary.
+import { enterCommunitySpotlight } from './interactions'
 import { item, feedJson, imageEvents, serveFeed } from './harness'
 import { CommunitySyncState } from '@couture/api-client'
 import { act, screen, waitFor } from '@testing-library/react'
@@ -12,6 +13,7 @@ import {
   type CommunityReactionSpotlightItem,
 } from '@couture/api-client/contracts/http'
 import { CommunityScreen } from '@/src/features/community/community-screen'
+import { press } from '@/src/test-utils/press'
 import { communityCommentsSessionFromMobile } from '@/src/lib/community'
 import { server } from '@/src/test-utils/msw/server'
 
@@ -89,6 +91,7 @@ export function registerCommunitySpotlightReviewCases() {
       })
     )
     await render(<CommunityScreen />)
+    await enterCommunitySpotlight()
     await screen.findByTestId('community-spotlight-item-spot-self')
     await waitFor(() =>
       expect(imageEvents.errors.get('community-card-image-spot-self')).toBeTypeOf(
@@ -169,8 +172,9 @@ export function registerCommunitySpotlightReviewCases() {
       })
     )
     await render(<CommunityScreen />)
-    await screen.findByTestId('community-spotlight-item-spot-self')
     await screen.findByTestId('community-post-card-post-a')
+    await enterCommunitySpotlight()
+    await screen.findByTestId('community-spotlight-item-spot-self')
     await catchUp()
     await waitFor(() =>
       expect(screen.getByTestId('community-spotlight-item-spot-self')).toBeVisible()
@@ -185,6 +189,8 @@ export function registerCommunitySpotlightReviewCases() {
     await waitFor(() =>
       expect(screen.getByTestId('community-spotlight-item-spot-1')).toBeVisible()
     )
+    press(screen.getByTestId('community-spotlight-back'))
+    expect(await screen.findByTestId('community-post-card-post-a')).toBeVisible()
     expect(reads.count).toBe(1)
   })
 
@@ -222,16 +228,14 @@ export function registerCommunitySpotlightReviewCases() {
 
     // A later sync that resolves the member loads page one.
     failing = false
-    expect(
-      await screen.findByTestId('community-spotlight-item-spot-1', undefined, {
-        timeout: 4000,
-      })
-    ).toBeVisible()
+    await screen.findByTestId('community-spotlight-entry', undefined, { timeout: 4000 })
     expect(reads.count).toBe(1)
     // The feed shown before the member resolved stays: the late resolution is
     // the first one, so it resets nothing.
     await waitFor(() =>
       expect(screen.getByTestId('community-post-card-post-a')).toBeVisible()
     )
+    press(screen.getByTestId('community-spotlight-entry'))
+    expect(await screen.findByTestId('community-spotlight-item-spot-1')).toBeVisible()
   })
 }

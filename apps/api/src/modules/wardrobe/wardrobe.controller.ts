@@ -29,6 +29,7 @@ import {
   updateGarmentTagsWireResponseSchema,
   updateGarmentTagsWithColorResponseSchema,
   TODAY_WARDROBE_HEADER,
+  OUTFIT_FIGURE_MEDIA_HEADER,
   WARDROBE_GARMENT_COLOR_HEADER,
   WARDROBE_GARMENT_SUBTYPE_HEADER,
 } from '@couture/api-client/contracts/http'
@@ -61,7 +62,8 @@ export class WardrobeController {
     @AuthContext() auth: RequestAuthContext,
     @Headers(WARDROBE_GARMENT_COLOR_HEADER) colorHeader?: string | string[],
     @Headers(TODAY_WARDROBE_HEADER) todayHeader?: string | string[],
-    @Headers(WARDROBE_GARMENT_SUBTYPE_HEADER) subtypeHeader?: string | string[]
+    @Headers(WARDROBE_GARMENT_SUBTYPE_HEADER) subtypeHeader?: string | string[],
+    @Headers(OUTFIT_FIGURE_MEDIA_HEADER) figureMedia?: string
   ) {
     const today = todayHeader === '1'
     if (
@@ -71,10 +73,12 @@ export class WardrobeController {
     ) {
       return { data: [] }
     }
+    const figureOptions = today && figureMedia === '1' ? { includeCutout: true } : {}
     if (subtypeHeader === '1') {
       return garmentListWireResponseSchema.parse(
         await this.wardrobeService.listGarments(auth.userId, {
           includeSubtype: true,
+          ...figureOptions,
           ...(colorHeader === '1' && { includeColor: true }),
           ...(today && { today }),
         })
@@ -83,12 +87,13 @@ export class WardrobeController {
     if (colorHeader !== '1') {
       return await this.wardrobeService.listGarments(
         auth.userId,
-        today ? { today } : undefined
+        today ? { today, ...figureOptions } : undefined
       )
     }
     return garmentListWithColorResponseSchema.parse(
       await this.wardrobeService.listGarments(auth.userId, {
         includeColor: true,
+        ...figureOptions,
         ...(today ? { today } : {}),
       })
     )

@@ -285,6 +285,7 @@ export {
   // Story 5.5 planner. Same hand-maintained rule as above.
   plannerPlatformSchema,
   plannerHeadersSchema,
+  OUTFIT_FIGURE_MEDIA_HEADER,
   plannerLocalDateSchema,
   plannerWeatherConfidenceSchema,
   plannerWeatherFreshnessSchema,

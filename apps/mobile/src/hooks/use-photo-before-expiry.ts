@@ -7,13 +7,7 @@ export function usePhotoBeforeExpiry(expiresAt: number | undefined): boolean {
   const [, refresh] = useReducer((count: number) => count + 1, 0)
 
   useEffect(() => {
-    if (
-      expiresAt === undefined ||
-      !Number.isFinite(expiresAt) ||
-      expiresAt <= Date.now()
-    ) {
-      return
-    }
+    if (expiresAt === undefined || !Number.isFinite(expiresAt)) return
     let timer: ReturnType<typeof setTimeout>
     const schedule = () => {
       const remaining = expiresAt - Date.now()

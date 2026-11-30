@@ -157,7 +157,9 @@ test.describe('Story 6.5 hosted realtime on the protected preview', () => {
     ).data.items.find((item) => item.id.startsWith('lookbook-'))!
     // A feed-seed post, never the shared read-only City Spotlight cohort, whose
     // seeded posts are newer and lead the all-climates feed.
-    const reactions = page.getByTestId(`community-reactions-${post.id}`)
+    await selectCommunityClimate(page, 'all')
+    const active = await selectLatestCommunityPost(page, post.id)
+    const reactions = active.getByTestId(`community-reactions-${post.id}`)
     const label = await reactions
       .getByRole('button', { name: /^Applaud,/ })
       .getAttribute('aria-label')
@@ -191,3 +193,7 @@ test.describe('Story 6.5 hosted realtime on the protected preview', () => {
     await page.screenshot({ path: testInfo.outputPath('preview-doorbell-render.png') })
   })
 })
+import {
+  selectCommunityClimate,
+  selectLatestCommunityPost,
+} from '../support/helpers/community-ui'

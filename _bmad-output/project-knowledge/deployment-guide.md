@@ -523,7 +523,7 @@ decode every request the real SDKs make (event batches and any base64 `data=` bo
 that no flags or config request happens and that no token, email, name, birth date, personal
 UUID or personal path segment appears. They also assert that a remote config asking for console
 logs never loads the logs extension. `npm run test:analytics-privacy --workspace apps/web` runs
-the web app (`next dev`, production analytics init) in real Chromium with a local receiver in
+the production web build in real Chromium with a local receiver in
 place of PostHog, opens the invitation link, and asserts no request line, header or decoded body
 the receiver gets carries the token, the email or the fragment. It needs no database and runs in
 the PR Lighthouse job, which already installs Chromium.

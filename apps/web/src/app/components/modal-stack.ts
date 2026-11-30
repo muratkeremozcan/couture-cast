@@ -16,7 +16,7 @@ import {
  * entries joining and leaving this one list. The page state is captured when the first
  * entry joins and restored when the last one leaves; no dialog snapshots it itself.
  */
-type Entry = { id: string; order: number; close: () => void }
+type Entry = { id: string; order: number; close: () => void; onEscape?: () => boolean }
 type Prior = { inert: boolean; hidden: string | null }
 
 /** The attribute AccessibleModal puts on its overlay. The stack never touches elements
@@ -61,7 +61,7 @@ function handleEscape(event: KeyboardEvent) {
   if (!top) return
   event.preventDefault()
   event.stopPropagation()
-  top.close()
+  if (!top.onEscape?.()) top.close()
 }
 
 function backgroundElements(): Set<HTMLElement> {

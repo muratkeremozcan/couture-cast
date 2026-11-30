@@ -281,7 +281,8 @@ describe('Mobile Hero Experience (TabOneScreen)', () => {
     expect(screen.queryByTestId('hourly-forecast-ribbon')).toBeNull()
   })
 
-  it('verifies garment swap modal flows and updates garment state with telemetry', async () => {
+  // Step 95: _bmad-output/project-knowledge/learning-path-step-by-step.md#step-95-see-an-outfit-on-a-figure
+  it('[FIGURE-NATIVE-SWAP] verifies garment swap modal flows and updates garment state with telemetry', async () => {
     await render(<TabOneScreen />)
 
     await waitFor(() => {
@@ -291,6 +292,11 @@ describe('Mobile Hero Experience (TabOneScreen)', () => {
     })
 
     const swapButton = screen.getByTestId('today-outfit-slot-0')
+    const figure = within(screen.getByTestId('outfit-figure'))
+    const coat = figure.getByTestId('outfit-figure-piece-0')
+    const chinos = figure.getByTestId('outfit-figure-piece-1')
+    expect(coat).toHaveAttribute('id', 'outfit-figure-garment-sample:g:trench-coat')
+    expect(chinos).toHaveAttribute('id', 'outfit-figure-garment-sample:g:chinos')
     swapButton.focus()
     fireEvent.click(swapButton)
 
@@ -310,6 +316,14 @@ describe('Mobile Hero Experience (TabOneScreen)', () => {
     await waitFor(() => expect(screen.queryByTestId('today-outfit-swap')).toBeNull())
     await waitFor(() => expect(swapButton).toHaveFocus())
     expect(swapButton).toHaveAccessibleName(/denim jacket/i)
+    expect(figure.getByTestId('outfit-figure-piece-0')).toHaveAttribute(
+      'id',
+      'outfit-figure-garment-sample:g:denim-jacket'
+    )
+    expect(figure.getByTestId('outfit-figure-piece-1')).toHaveAttribute(
+      'id',
+      'outfit-figure-garment-sample:g:chinos'
+    )
     expect(mockCapture).toHaveBeenCalledWith('hero_interaction', {
       interactionType: 'garment_swap',
       scenario: 'morning',

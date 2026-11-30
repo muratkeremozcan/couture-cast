@@ -28,7 +28,7 @@ import { isLiveScope } from '../../lib/use-web-session'
 import { savedLookHref } from './looks/looks-address'
 import { RitualShareCardLauncher } from './ritual-share-card-launcher'
 import { TodayOutfitCommerce } from './today-outfit-commerce'
-import { TodayOutfitPicture } from './today-outfit-picture'
+import { TodayOutfitDetailsFigure, TodayOutfitPicture } from './today-outfit-picture'
 import { WearLogControl } from './wear-log-control'
 
 export function TodayLiveOutfit({
@@ -104,6 +104,7 @@ export function TodayLiveOutfit({
         })}
       </p>
       <TodayOutfitPicture
+        figureLabel={t('looks.outfitPreview')}
         key={recommendationKey}
         slots={slots}
         strings={strings}
@@ -139,6 +140,9 @@ export function TodayLiveOutfit({
         </button>
       </div>
       <div id={detailsId} hidden={!detailsOpen} className="space-y-3">
+        {detailsOpen && (
+          <TodayOutfitDetailsFigure slots={slots} label={t('looks.outfitPreview')} />
+        )}
         {available.length > 1 && (
           <div data-testid="home-scenario-choices" className="flex flex-wrap gap-2">
             {available.map((item) => (

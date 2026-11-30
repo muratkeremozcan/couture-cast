@@ -462,7 +462,7 @@ export const SHARE_SHEET_UITEST_MARKERS = Object.freeze([
 /**
  * The xcodegen spec for the presenter XCUITest, generated beside the copied sources so no
  * generated native project is edited. Every `ShareCardShareSheet*.swift` in native-tests and the
- * shared `ShareCardComposerDismissal.swift` are sources, and `share-sheet-fixture.json` carries
+ * shared composer dismissal and language selection helpers are sources. `share-sheet-fixture.json` carries
  * the localized copy the test may read.
  */
 export function shareSheetUITestProject(sources) {
@@ -872,7 +872,9 @@ export async function runShareSheetUITest(ctx) {
   const tests = path.join(ctx.root, 'apps/mobile/native-tests')
   const sources = fs
     .readdirSync(tests)
-    .filter((name) => /^ShareCard(ShareSheet\w*|ComposerDismissal)\.swift$/.test(name))
+    .filter((name) =>
+      /^ShareCard(ShareSheet\w*|ComposerDismissal|LocaleSelection)\.swift$/.test(name)
+    )
     .sort()
   if (!sources.includes(`${SHARE_SHEET_UITEST_CLASS}.swift`))
     throw new Error('share_sheet_ios_uitest_failed')

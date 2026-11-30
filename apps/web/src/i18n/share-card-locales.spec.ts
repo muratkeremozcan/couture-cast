@@ -2,6 +2,8 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-48-safe-branded-share-card-export
 // Learning path Step 49: Native platform sharing.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-49-native-platform-sharing
+// Learning path Step 93: Face privacy for shared photos.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-93-face-privacy-for-shared-photos
 import fs from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { supportedLocales } from '@couture/api-client/contracts/http'
@@ -25,17 +27,21 @@ const catalogFiles = (relative: string) =>
     .map((name) => name.slice(0, -'.json'.length))
     .sort()
 // Every supported locale owns all three catalogs, so a new locale cannot skip parity.
-const catalogs = SUPPORTED_LOCALES.map((locale) => ({
-  locale,
-  client: json(`./locales/${locale}.json`).shareCard as Catalog,
-  render: json(
-    `../../../api/src/modules/share-cards/assets/${locale}.json`
-  ) as Catalog & {
-    outfit: string
-    community: string
-  },
-  other: json(`../../../mobile/assets/locales/${locale}.json`).shareCard as Catalog,
-}))
+const catalogs = SUPPORTED_LOCALES.map((locale) => {
+  const web = json(`./locales/${locale}.json`)
+  return {
+    locale,
+    client: web.shareCard as Catalog,
+    privacy: web.shareCardPrivacy,
+    render: json(
+      `../../../api/src/modules/share-cards/assets/${locale}.json`
+    ) as Catalog & {
+      outfit: string
+      community: string
+    },
+    other: json(`../../../mobile/assets/locales/${locale}.json`).shareCard as Catalog,
+  }
+})
 const baseline = catalogs.find((item) => item.locale === DEFAULT_LOCALE)!
 // Story 6.9 share keys. Web copy offers Download where the mobile copy offers Save, so
 // these two keys are the only ones whose wording differs between the clients.
@@ -110,6 +116,23 @@ describe('share-card catalog parity', () => {
           reference[key]!.match(/{{[^}]+}}/g) ?? []
         )
       if (!locale.startsWith('en')) expect(client.title).not.toBe(baseline.client.title)
+    }
+  )
+  it.each(catalogs)(
+    'U-SHARE-PRIVACY-LOCALES: $locale matches the web privacy keys and placeholders',
+    ({ privacy }) => {
+      const values = flatten(privacy)
+      const reference = flatten(baseline.privacy)
+      expect(Object.keys(values).sort()).toEqual(Object.keys(reference).sort())
+      expect(values.markCorner?.trim()).toBeTruthy()
+      expect(values.markerInstructions).toContain('{{markCorner}}')
+      for (const [key, text] of Object.entries(values)) {
+        expect(text.trim()).toBeTruthy()
+        expect(text).not.toContain('shareCardPrivacy.')
+        expect((text.match(/{{[^}]+}}/g) ?? []).sort()).toEqual(
+          (reference[key]!.match(/{{[^}]+}}/g) ?? []).sort()
+        )
+      }
     }
   )
   it.each(catalogs)(

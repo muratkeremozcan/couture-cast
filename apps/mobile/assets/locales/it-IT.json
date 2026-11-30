@@ -733,6 +733,7 @@
         "errorLoad": "Impossibile caricare il tuo pianificatore settimanale.",
         "retry": "Riprova",
         "disabled": "Il pianificatore di 7 giorni non è temporaneamente disponibile. Il tuo account continua a funzionare normalmente.",
+        "looksPerDay": "Look al giorno",
         "starterWardrobe": "Con capi di esempio",
         "day": {
           "error": {
@@ -771,6 +772,7 @@
           }
         },
         "reshuffle": {
+          "hiddenUpdated": "I look visibili sono rimasti uguali. Altri look sono cambiati.",
           "cta": "Rimescola",
           "loading": "Rimescolamento in corso…",
           "success": "Questo giorno è stato rimescolato.",
@@ -833,6 +835,13 @@
         "weather_malformed": "Non è stato possibile leggere le tue previsioni locali, quindi vedi look di tutte le fasce climatiche.",
         "insufficient_usable_days": "I dati recenti delle previsioni non bastano a individuare il tuo clima, quindi vedi look di tutte le fasce climatiche."
       }
+    },
+    "photoBrowser": {
+      "latest": "Post recenti",
+      "previous": "Post precedente",
+      "next": "Post successivo",
+      "announce": "Stai visualizzando {{title}}",
+      "end": "Hai raggiunto l’ultimo post."
     },
     "feed": {
       "loading": "Caricamento dei look della community",
@@ -1088,6 +1097,7 @@
       "pushUnavailable": "Le notifiche push non sono disponibili su questo dispositivo."
     },
     "spotlight": {
+      "back": "Torna ai post recenti",
       "eyebrow": "In evidenza in città",
       "heading": "In evidenza a {{area}}",
       "headingFallback": "In evidenza in città",
@@ -1350,6 +1360,9 @@
     }
   },
   "looks": {
+    "outfitPreview": "Vedi outfit",
+    "dayOutfitPreview": "Vedi l’outfit per {{day}}",
+    "unnamedGarment": "Capo",
     "empty": "Salva un look per vederlo qui",
     "segments": {
       "label": "Sezioni dei look",

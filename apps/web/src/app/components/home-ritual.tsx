@@ -87,7 +87,7 @@ import { AccessibleModal } from './accessible-modal'
 import { SampleIdeaControls } from './guest-preview/sample-idea-controls'
 import { SaveFeedbackProvider, useStatusBar } from './save-feedback'
 import { TodayLiveOutfit } from './today-live-outfit'
-import { TodayOutfitPicture } from './today-outfit-picture'
+import { TodayOutfitDetailsFigure, TodayOutfitPicture } from './today-outfit-picture'
 import {
   ScreenGateReport,
   useGuestFirstPaint,
@@ -829,6 +829,7 @@ function SampleOutfitInner({
         {strings.values.weather[result.context.weather]}
       </p>
       <TodayOutfitPicture
+        figureLabel={t('looks.outfitPreview')}
         slots={result.garments.map(todayCatalogSlot)}
         strings={strings}
         getSampleOptions={(index) =>
@@ -856,6 +857,10 @@ function SampleOutfitInner({
         >
           {t('home.today.editSample')}
         </summary>
+        <TodayOutfitDetailsFigure
+          slots={result.garments.map(todayCatalogSlot)}
+          label={t('looks.outfitPreview')}
+        />
         {editor}
       </details>
     </div>
@@ -1022,7 +1027,7 @@ function MemberRitual({
     }
     setBusy(true)
     const requestStartedAt = Date.now()
-    void getRitualFromWeb(token, locale, controller.signal)
+    void getRitualFromWeb(token, locale, controller.signal, true)
       .then((data) => {
         if (!current() || !sameScope()) return
         /*

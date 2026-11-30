@@ -10,6 +10,7 @@ targets:
       - ShareCardHeaderSemantics.swift
       - ShareCardHeaderQuery.swift
       - ShareCardComposerDismissal.swift
+      - ShareCardLocaleSelection.swift
       - ShareCardAccessibilityUITests.swift
       - path: catalogs
         buildPhase: resources

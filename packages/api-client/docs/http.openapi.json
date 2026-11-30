@@ -3724,6 +3724,13 @@
                     "expiresAt": {
                       "type": "string",
                       "format": "date-time"
+                    },
+                    "cutout": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ],
+                      "description": "Capture recorded background cleanup. Returned only to clients opting in to outfit figure media."
                     }
                   },
                   "required": [
@@ -4116,6 +4123,13 @@
                               "expiresAt": {
                                 "type": "string",
                                 "format": "date-time"
+                              },
+                              "cutout": {
+                                "type": "boolean",
+                                "enum": [
+                                  true
+                                ],
+                                "description": "Capture recorded background cleanup. Returned only to clients opting in to outfit figure media."
                               }
                             },
                             "required": [
@@ -5158,6 +5172,13 @@
                   "expiresAt": {
                     "type": "string",
                     "format": "date-time"
+                  },
+                  "cutout": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ],
+                    "description": "Capture recorded background cleanup. Returned only to clients opting in to outfit figure media."
                   }
                 },
                 "required": [
@@ -5322,6 +5343,13 @@
                     "expiresAt": {
                       "type": "string",
                       "format": "date-time"
+                    },
+                    "cutout": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ],
+                      "description": "Capture recorded background cleanup. Returned only to clients opting in to outfit figure media."
                     }
                   },
                   "required": [
@@ -5890,6 +5918,13 @@
                   "expiresAt": {
                     "type": "string",
                     "format": "date-time"
+                  },
+                  "cutout": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ],
+                    "description": "Capture recorded background cleanup. Returned only to clients opting in to outfit figure media."
                   }
                 },
                 "required": [
@@ -6417,6 +6452,13 @@
                         "expiresAt": {
                           "type": "string",
                           "format": "date-time"
+                        },
+                        "cutout": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ],
+                          "description": "Capture recorded background cleanup. Returned only to clients opting in to outfit figure media."
                         }
                       },
                       "required": [
@@ -6614,6 +6656,13 @@
                           "expiresAt": {
                             "type": "string",
                             "format": "date-time"
+                          },
+                          "cutout": {
+                            "type": "boolean",
+                            "enum": [
+                              true
+                            ],
+                            "description": "Capture recorded background cleanup. Returned only to clients opting in to outfit figure media."
                           }
                         },
                         "required": [
@@ -7387,6 +7436,13 @@
                           "expiresAt": {
                             "type": "string",
                             "format": "date-time"
+                          },
+                          "cutout": {
+                            "type": "boolean",
+                            "enum": [
+                              true
+                            ],
+                            "description": "Capture recorded background cleanup. Returned only to clients opting in to outfit figure media."
                           }
                         },
                         "required": [
@@ -8088,6 +8144,13 @@
                     "expiresAt": {
                       "type": "string",
                       "format": "date-time"
+                    },
+                    "cutout": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ],
+                      "description": "Capture recorded background cleanup. Returned only to clients opting in to outfit figure media."
                     }
                   },
                   "required": [
@@ -8539,6 +8602,13 @@
                         "expiresAt": {
                           "type": "string",
                           "format": "date-time"
+                        },
+                        "cutout": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ],
+                          "description": "Capture recorded background cleanup. Returned only to clients opting in to outfit figure media."
                         }
                       },
                       "required": [
@@ -8858,6 +8928,13 @@
                           "expiresAt": {
                             "type": "string",
                             "format": "date-time"
+                          },
+                          "cutout": {
+                            "type": "boolean",
+                            "enum": [
+                              true
+                            ],
+                            "description": "Capture recorded background cleanup. Returned only to clients opting in to outfit figure media."
                           }
                         },
                         "required": [
@@ -13816,6 +13893,13 @@
                               "expiresAt": {
                                 "type": "string",
                                 "format": "date-time"
+                              },
+                              "cutout": {
+                                "type": "boolean",
+                                "enum": [
+                                  true
+                                ],
+                                "description": "Capture recorded background cleanup. Returned only to clients opting in to outfit figure media."
                               }
                             },
                             "required": [
@@ -14142,6 +14226,13 @@
                                         "expiresAt": {
                                           "type": "string",
                                           "format": "date-time"
+                                        },
+                                        "cutout": {
+                                          "type": "boolean",
+                                          "enum": [
+                                            true
+                                          ],
+                                          "description": "Capture recorded background cleanup. Returned only to clients opting in to outfit figure media."
                                         }
                                       },
                                       "required": [
@@ -14535,6 +14626,13 @@
                                   "expiresAt": {
                                     "type": "string",
                                     "format": "date-time"
+                                  },
+                                  "cutout": {
+                                    "type": "boolean",
+                                    "enum": [
+                                      true
+                                    ],
+                                    "description": "Capture recorded background cleanup. Returned only to clients opting in to outfit figure media."
                                   }
                                 },
                                 "required": [

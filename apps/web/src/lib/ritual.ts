@@ -1,4 +1,8 @@
-import { ResponseError, withRequestDeadline } from '@couture/api-client'
+import {
+  outfitFigureMediaRequest,
+  ResponseError,
+  withRequestDeadline,
+} from '@couture/api-client'
 import {
   resolveSupportedLocale,
   ritualResponseSchema,
@@ -13,13 +17,14 @@ export const SET_CITY_FROM_PLANNER =
 export async function getRitualFromWeb(
   token: string,
   locale: string,
-  signal: AbortSignal
+  signal: AbortSignal,
+  figure = false
 ) {
   const api = createWebApiClient({ accessToken: token })
   const response = await withRequestDeadline(16_000, [signal], (requestSignal) =>
     api.apiV1RitualGet(
       { locale: resolveSupportedLocale(locale) ?? 'en-US' },
-      { signal: requestSignal }
+      figure ? outfitFigureMediaRequest(requestSignal) : { signal: requestSignal }
     )
   )
   return ritualResponseSchema.parse(response).data

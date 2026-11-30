@@ -77,6 +77,7 @@ export function SampleGarmentArt({
   garment,
   label,
   size = 72,
+  frame,
 }: {
   garment: {
     art: { key: string; primary: string; secondary: string }
@@ -84,38 +85,45 @@ export function SampleGarmentArt({
   }
   label?: string
   size?: number
+  frame?: { width: number; height: number }
 }) {
   const art = resolveSampleArt(garment.art, garment.category)
-  return (
+  const graphic = (
+    <Svg
+      viewBox={SAMPLE_ART_VIEWBOX}
+      width={frame?.width ?? size}
+      height={frame?.height ?? size}
+      preserveAspectRatio={frame ? 'none' : undefined}
+      testID={art.fallback ? 'sample-garment-art-fallback' : 'sample-garment-art'}
+      accessible={Boolean(label)}
+      accessibilityLabel={label}
+    >
+      {art.paths.map((path, index) =>
+        path.stroke ? (
+          <Path
+            key={index}
+            d={path.d}
+            fill="none"
+            stroke={path.tone === 'primary' ? art.primary : art.secondary}
+            strokeWidth={2}
+          />
+        ) : (
+          <Path
+            key={index}
+            d={path.d}
+            fill={path.tone === 'primary' ? art.primary : art.secondary}
+            stroke={ART_OUTLINE}
+            strokeWidth={1}
+          />
+        )
+      )}
+    </Svg>
+  )
+  return frame ? (
+    graphic
+  ) : (
     <View style={[styles.artTile, { width: size + 12, height: size + 12 }]}>
-      <Svg
-        viewBox={SAMPLE_ART_VIEWBOX}
-        width={size}
-        height={size}
-        testID={art.fallback ? 'sample-garment-art-fallback' : 'sample-garment-art'}
-        accessible={Boolean(label)}
-        accessibilityLabel={label}
-      >
-        {art.paths.map((path, index) =>
-          path.stroke ? (
-            <Path
-              key={index}
-              d={path.d}
-              fill="none"
-              stroke={path.tone === 'primary' ? art.primary : art.secondary}
-              strokeWidth={2}
-            />
-          ) : (
-            <Path
-              key={index}
-              d={path.d}
-              fill={path.tone === 'primary' ? art.primary : art.secondary}
-              stroke={ART_OUTLINE}
-              strokeWidth={1}
-            />
-          )
-        )}
-      </Svg>
+      {graphic}
     </View>
   )
 }

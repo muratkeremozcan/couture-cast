@@ -1,6 +1,6 @@
 import type { CommunityFeedMode } from '@couture/api-client/contracts/http'
 import { screen, within } from '@testing-library/react'
-import type { UserEvent } from '@testing-library/user-event'
+import userEvent, { type UserEvent } from '@testing-library/user-event'
 
 export async function openCommunityClimate(user: UserEvent) {
   await user.click(await screen.findByTestId('community-climate-filter'))
@@ -10,6 +10,11 @@ export async function openCommunityClimate(user: UserEvent) {
 export async function selectCommunityClimate(user: UserEvent, mode: CommunityFeedMode) {
   const sheet = await openCommunityClimate(user)
   await user.click(sheet.getByTestId(`community-filter-${mode}`))
+}
+
+export async function enterCommunitySpotlight(user = userEvent.setup()) {
+  await user.click(await screen.findByTestId('community-spotlight-entry'))
+  return screen.findByTestId('community-spotlight-surface')
 }
 
 export async function openCommunityCardActions(

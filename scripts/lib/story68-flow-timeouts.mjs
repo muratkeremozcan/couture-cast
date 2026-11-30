@@ -46,20 +46,23 @@ export const EXPO_GO_OPEN_WORST_CASE_MS =
   EXPO_GO_TAPS * EXPO_GO_TAP_MS
 
 /**
- * open-post.yaml waits for Community (10 s), the feed (20 s), the title scroll (30 s),
- * the detail (15 s), the Share control scroll (30 s) and the preview (20 s). The slower
- * iOS path also budgets 11 steps: two feed-state checks, eight walk iterations and the
- * post assertion. Each of the three Share attempts budgets two title guards, the iOS
- * lift swipe and a 5 s wait for the composer title.
+ * open-post.yaml waits for Community (10 s), the feed (20 s), the selected photo (6 s),
+ * its title (12 s), detail (15 s), the Share control scroll (30 s) and preview (20 s). Three
+ * feed-state checks and the iOS scroll restore (12 s) precede the walk. Each Next
+ * iteration budgets a guard and tap.
+ * Each Share attempt budgets two title guards, the iOS lift and a 5 s composer wait.
  */
+const OPEN_POST_TIMEOUT_MS = 362_500
+const OPEN_POST_NEXT_ATTEMPTS = 2
 export const OPEN_POST_TAP_ATTEMPTS = 3
 export const OPEN_POST_PRESS_WAIT_MS = 5_000
 // The attempt guard, the lift swipe and the guard before the tap each cost one budgeted step.
 export const OPEN_POST_ATTEMPT_STEPS = 3
 export const OPEN_POST_WORST_CASE_MS =
   FLOW_STARTUP_MS +
-  125_000 +
-  11 * CONDITION_CHECK_MS +
+  113_000 +
+  12_000 +
+  (3 + OPEN_POST_NEXT_ATTEMPTS * 2) * CONDITION_CHECK_MS +
   OPEN_POST_TAP_ATTEMPTS *
     (OPEN_POST_PRESS_WAIT_MS + OPEN_POST_ATTEMPT_STEPS * CONDITION_CHECK_MS)
 
@@ -170,7 +173,14 @@ export const SET_LOCALE_TAP_ATTEMPT_MS =
   3 * CONDITION_CHECK_MS + SET_LOCALE_SETTLE_WAIT_MS + 2_000
 export const SET_LOCALE_TAP_WORST_CASE_MS =
   SET_LOCALE_TAP_ATTEMPTS * SET_LOCALE_TAP_ATTEMPT_MS
-export const SET_LOCALE_OTHER_STEPS_MS = 4 * 17_000 + 4 * 15_000 + 4_000
+// The closing Back press has its own guard and 5 s destination wait on each attempt.
+export const SET_LOCALE_BACK_ATTEMPTS = 3
+export const SET_LOCALE_BACK_WAIT_MS = 5_000
+export const SET_LOCALE_OTHER_STEPS_MS =
+  4 * 17_000 +
+  3 * 15_000 +
+  2_000 +
+  SET_LOCALE_BACK_ATTEMPTS * (CONDITION_CHECK_MS + 2_000 + SET_LOCALE_BACK_WAIT_MS)
 
 /**
  * tap-share.yaml, which every Story 6.9 fixture outcome flow runs for its one Share tap: the
@@ -306,9 +316,7 @@ const flowTimeouts = {
     OPEN_APP_WORST_CASE_MS * FLOW_TIMEOUT_MARGIN
   ),
   [EXPO_GO_OPEN_FLOW]: Math.ceil(EXPO_GO_OPEN_WORST_CASE_MS * FLOW_TIMEOUT_MARGIN),
-  'maestro/story68/open-post.yaml': Math.ceil(
-    OPEN_POST_WORST_CASE_MS * FLOW_TIMEOUT_MARGIN
-  ),
+  'maestro/story68/open-post.yaml': OPEN_POST_TIMEOUT_MS,
   'maestro/story68/watermark.yaml': Math.ceil(
     WATERMARK_WORST_CASE_MS * FLOW_TIMEOUT_MARGIN
   ),

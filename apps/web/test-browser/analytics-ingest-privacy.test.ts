@@ -10,18 +10,18 @@ import { chromium, type Browser, type Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 /**
- * U-ANALYTICS-PRIVACY-WEB-TRANSPORT: the real web app (next dev, production analytics
- * init) in real Chromium, with PostHog replaced by a local receiver. A guardian opens
+ * U-ANALYTICS-PRIVACY-WEB-TRANSPORT: the production web build in real Chromium,
+ * with PostHog replaced by a local receiver. A guardian opens
  * the invitation link; nothing the receiver gets (request line, any header, decoded
  * body) may carry the invitation token, the email or the fragment. No database: the
  * page renders without the API, and analytics needs none.
  */
 
 const webRoot = path.resolve(__dirname, '..')
-// Uploaded by the PR checks job when this check fails: next dev's output and what the
+// Uploaded by the PR checks job when this check fails: Next's output and what the
 // page saw, so a failure explains itself.
 const evidenceDir = path.resolve(webRoot, '../../playwright/artifacts/analytics-privacy')
-const nextDevLog = path.join(evidenceDir, 'next-dev.log')
+const nextLog = path.join(evidenceDir, 'next.log')
 const requireFromWeb = createRequire(path.join(webRoot, 'package.json'))
 // A guardian invitation token as the API issues it: a JWT whose payload names the teen
 // and the guardian's email.
@@ -46,7 +46,7 @@ type Received = {
 }
 const received: Received[] = []
 let upstream: Server
-let web: ChildProcess
+let next: ChildProcess
 let webOrigin = ''
 let browser: Browser
 const startedAt = Date.now()
@@ -58,11 +58,11 @@ function redact(text: string): string {
   return leaks.reduce((masked, leak) => masked.split(leak).join('[redacted]'), text)
 }
 
-function nextDevTail(lines = 80): string {
+function nextLogTail(lines = 80): string {
   try {
-    return readFileSync(nextDevLog, 'utf8').split('\n').slice(-lines).join('\n')
+    return readFileSync(nextLog, 'utf8').split('\n').slice(-lines).join('\n')
   } catch (error) {
-    return `(next dev log unreadable: ${(error as Error).message})`
+    return `(Next log unreadable: ${(error as Error).message})`
   }
 }
 
@@ -73,8 +73,8 @@ function evidence(): string {
       `receiver got: ${received.map(({ method, url }) => `${method} ${url}`).join(', ') || '(nothing)'}`,
       `page events (${pageEvents.length}):`,
       ...pageEvents.map((line) => `  ${line}`),
-      'next dev output, last lines:',
-      nextDevTail(),
+      'Next output, last lines:',
+      nextLogTail(),
     ].join('\n')
   )
   try {
@@ -156,6 +156,24 @@ const exceptionAutocaptureScript = readFileSync(
   )
 )
 
+function startNext(args: string[], env: NodeJS.ProcessEnv) {
+  const child = spawn(
+    process.execPath,
+    [requireFromWeb.resolve('next/dist/bin/next'), ...args],
+    {
+      cwd: webRoot,
+      detached: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env,
+    }
+  )
+  for (const stream of [child.stdout, child.stderr])
+    createInterface({ input: stream }).on('line', (line) =>
+      appendFileSync(nextLog, `${redact(line)}\n`)
+    )
+  return child
+}
+
 beforeAll(async () => {
   upstream = createServer((request, response) => {
     const chunks: Buffer[] = []
@@ -183,67 +201,38 @@ beforeAll(async () => {
   const port = await freePort()
   webOrigin = `http://127.0.0.1:${port}`
   mkdirSync(evidenceDir, { recursive: true })
-  writeFileSync(nextDevLog, '')
-  web = spawn(
-    process.execPath,
-    [requireFromWeb.resolve('next/dist/bin/next'), 'dev', '-p', String(port)],
-    {
-      cwd: webRoot,
-      detached: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: {
-        ...process.env,
-        NODE_ENV: 'development',
-        NEXT_TELEMETRY_DISABLED: '1',
-        WEB_NEXT_DIST_DIR: '.next-analytics-privacy',
-        POSTHOG_API_KEY: 'phc_analytics_privacy_test',
-        POSTHOG_HOST: upstreamOrigin,
-      },
-    }
-  )
-  // next dev logs each request line, the invitation URL included, so the file gets
-  // every line redacted.
-  for (const stream of [web.stdout, web.stderr])
-    if (stream)
-      createInterface({ input: stream }).on('line', (line) =>
-        appendFileSync(nextDevLog, `${redact(line)}\n`)
-      )
+  writeFileSync(nextLog, '')
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    NODE_ENV: 'production',
+    NEXT_TELEMETRY_DISABLED: '1',
+    WEB_NEXT_DIST_DIR: '.next-analytics-privacy',
+    POSTHOG_API_KEY: 'phc_analytics_privacy_test',
+    POSTHOG_HOST: upstreamOrigin,
+  }
+  // Next embeds the analytics key and host at build time. Finish this dedicated build
+  // before serving Chromium to avoid the dev compiler rewriting chunks mid-response.
+  next = startNext(['build'], env)
+  const code = await new Promise<number | null>((resolve, reject) => {
+    next.once('close', resolve)
+    next.once('error', reject)
+  })
+  if (code !== 0) throw new Error(`Next build exited with ${code}\n${evidence()}`)
+  next = startNext(['start', '-H', '127.0.0.1', '-p', String(port)], env)
   await waitFor(async () => {
     const response = await fetch(`${webOrigin}/api/health`)
     return response.ok ? true : undefined
   }, 120_000)
-  browser = await chromium.launch({ headless: true })
-  await warmNextDev()
-}, 180_000)
-
-/**
- * The first visit to a page under next dev compiles it, and the server compile then sends
- * the client compiler around again ("Compiled in ... (486 modules)"), re-emitting the
- * page's chunks while the browser is still fetching them. About half of all cold visits
- * got app/layout.js cut off at a 64 KiB write boundary (Invalid or unexpected token), and
- * PR checks run 44131052026 saw a visit in which PostHog sent nothing for 60 s. One
- * throwaway visit to the same page, with no token and /ingest blocked so nothing reaches
- * the receiver, lets every compile finish first; the /ingest route compiles on a path it
- * answers 404 without calling PostHog.
- */
-async function warmNextDev() {
-  const context = await browser.newContext()
-  try {
-    await context.route('**/ingest/**', (route) => route.abort())
-    const page = await context.newPage()
-    await page.goto(`${webOrigin}/guardian/accept`)
-    await page.waitForLoadState('networkidle')
-  } finally {
-    await context.close()
-  }
-  const ingest = await fetch(`${webOrigin}/ingest/warm-up`)
+  const ingest = await fetch(`${webOrigin}/ingest/unsupported`)
   expect(ingest.status).toBe(404)
   expect(received).toEqual([])
-}
+  browser = await chromium.launch({ headless: true })
+}, 180_000)
 
 afterAll(async () => {
   await browser?.close()
-  if (web?.pid) process.kill(-web.pid, 'SIGTERM')
+  if (next?.pid && next.exitCode === null && next.signalCode === null)
+    process.kill(-next.pid, 'SIGTERM')
   await new Promise((resolve) => upstream?.close(resolve))
 })
 
@@ -277,12 +266,9 @@ describe('U-ANALYTICS-PRIVACY-WEB-TRANSPORT: what PostHog receives', () => {
     const page = await context.newPage()
     await recordPage(page)
     try {
-      const document = await page.goto(`${webOrigin}${invitationPath}`)
-      // next dev must hand the page whole chunks: one cut off mid-write leaves the app
-      // half booted, and PostHog may never start.
-      await page.waitForLoadState('networkidle')
-      if (pageEvents.some((line) => line.includes('scriptFailedToParse')))
-        throw new Error(`next dev served a script that does not parse\n${evidence()}`)
+      const document = await page.goto(`${webOrigin}${invitationPath}`, {
+        waitUntil: 'domcontentloaded',
+      })
       // The uncaught error goes through exception autocapture, which loads its script and
       // only then wraps window.onerror; an error thrown before that is never captured.
       await waitFor(
@@ -295,6 +281,8 @@ describe('U-ANALYTICS-PRIVACY-WEB-TRANSPORT: what PostHog receives', () => {
           ),
         30_000
       )
+      if (pageEvents.some((line) => line.includes('scriptFailedToParse')))
+        throw new Error(`Next served a script that does not parse\n${evidence()}`)
       await page.evaluate(() => {
         setTimeout(() => {
           throw new Error('autocaptured')

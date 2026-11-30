@@ -118,6 +118,7 @@ export function registerCommunityReactionsCases() {
   it('6.3-MOB delayed detail cannot overwrite confirmed feed mutation', async () => {
     setMockParams({ source: 'notification', type: 'community', cardId: 'post-a' })
     const gate = raceDeferred()
+    const read = vi.spyOn(CommunityReactionState.prototype, 'read')
     let detailSent = false
     serveFeed(() =>
       HttpResponse.json({ data: feed({ items: [{ ...item(), reactions: raceZero }] }) })
@@ -145,10 +146,16 @@ export function registerCommunityReactionsCases() {
       await browserUser.click(button)
       await screen.findByRole('button', { name: 'Applaud, 1' })
       gate.release()
-      await screen.findByText('Older native detail completed.')
+      await waitFor(() =>
+        expect(read).toHaveBeenCalledWith(
+          expect.objectContaining({ title: 'Older native detail completed.' }),
+          expect.any(Number)
+        )
+      )
       expect(racePalette()).toEqual(confirmedPalette)
     } finally {
       gate.release()
+      read.mockRestore()
     }
   })
   it('6.3-MOB delayed detail cannot resurrect a mutation 404', async () => {
@@ -455,7 +462,7 @@ export function registerCommunityReactionsCases() {
       expect(screen.getByTestId('community-climate-filter')).toHaveTextContent(
         'All climates'
       )
-      await browserUser.click(await screen.findByTestId('community-feed-load-more'))
+      await browserUser.click(await screen.findByTestId('community-feed-next'))
       await waitFor(() =>
         expect(
           feedUrls.some(
@@ -499,7 +506,7 @@ export function registerCommunityReactionsCases() {
     try {
       await render(<CommunityScreen />)
       await communityGateOpen()
-      await browserUser.click(await screen.findByTestId('community-feed-load-more'))
+      await browserUser.click(await screen.findByTestId('community-feed-next'))
       await waitFor(() => expect(feedUrls).toHaveLength(2))
       await browserUser.click(screen.getByRole('button', { name: 'Applaud, 0' }))
       await waitFor(() =>

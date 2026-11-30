@@ -733,6 +733,7 @@
         "errorLoad": "Dein Wochenplaner konnte nicht geladen werden.",
         "retry": "Erneut versuchen",
         "disabled": "Der 7-Tage-Planer ist vorübergehend nicht verfügbar. Dein Konto funktioniert weiterhin normal.",
+        "looksPerDay": "Outfits pro Tag",
         "starterWardrobe": "Mit Beispielteilen",
         "day": {
           "error": {
@@ -771,6 +772,7 @@
           }
         },
         "reshuffle": {
+          "hiddenUpdated": "Die angezeigten Outfits sind gleich geblieben. Andere Outfits haben sich geändert.",
           "cta": "Neu mischen",
           "loading": "Wird neu gemischt …",
           "success": "Dieser Tag wurde neu gemischt.",
@@ -833,6 +835,13 @@
         "weather_malformed": "Deine lokale Vorhersage konnte nicht gelesen werden, deshalb siehst du Looks aus allen Klimazonen.",
         "insufficient_usable_days": "Es gibt nicht genug aktuelle Vorhersagedaten für dein Klima, deshalb siehst du Looks aus allen Klimazonen."
       }
+    },
+    "photoBrowser": {
+      "latest": "Neueste Beiträge",
+      "previous": "Vorheriger Beitrag",
+      "next": "Nächster Beitrag",
+      "announce": "Jetzt zu sehen: {{title}}",
+      "end": "Du bist beim letzten Beitrag."
     },
     "feed": {
       "loading": "Community-Looks werden geladen",
@@ -1088,6 +1097,7 @@
       "pushUnavailable": "Push-Benachrichtigungen sind auf diesem Gerät nicht verfügbar."
     },
     "spotlight": {
+      "back": "Zurück zu den neuesten Beiträgen",
       "eyebrow": "Stadt-Highlights",
       "heading": "Highlights in {{area}}",
       "headingFallback": "Stadt-Highlights",
@@ -1350,6 +1360,9 @@
     }
   },
   "looks": {
+    "outfitPreview": "Outfit ansehen",
+    "dayOutfitPreview": "Outfit für {{day}} ansehen",
+    "unnamedGarment": "Kleidungsstück",
     "empty": "Speichere einen Look, um ihn hier zu sehen",
     "segments": {
       "label": "Looks-Bereiche",

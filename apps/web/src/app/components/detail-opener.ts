@@ -28,17 +28,21 @@ export function useDetailOpener(opened: { id: string } | null) {
   useEffect(() => {
     if (openedId === null) setOpener(null)
   }, [openedId])
-  const record = useCallback((surface: AffiliateCommunitySurface, postId: string) => {
-    const scope = surface === 'community_spotlight' ? SPOTLIGHT_CARD_SCOPE : ''
-    const title = `${scope}title-${postId}`
-    const invokedByTitle = document.activeElement?.getAttribute('data-testid') === title
-    setOpener({
-      postId,
-      selector: invokedByTitle
-        ? `[data-testid="${title}"]`
-        : detailOpenerSelector(surface, postId),
-    })
-  }, [])
+  const record = useCallback(
+    (surface: AffiliateCommunitySurface, postId: string, element?: HTMLElement) => {
+      const scope = surface === 'community_spotlight' ? SPOTLIGHT_CARD_SCOPE : ''
+      const title = `${scope}title-${postId}`
+      const invokedByTitle =
+        (element ?? document.activeElement)?.getAttribute('data-testid') === title
+      setOpener({
+        postId,
+        selector: invokedByTitle
+          ? `[data-testid="${title}"]`
+          : detailOpenerSelector(surface, postId),
+      })
+    },
+    []
+  )
   const clear = useCallback(() => setOpener(null), [])
   // The recorded control leads only while it belongs to the open post. The community
   // section is the final target, after the element that was focused when the detail

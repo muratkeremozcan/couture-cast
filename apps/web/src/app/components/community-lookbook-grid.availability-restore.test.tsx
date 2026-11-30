@@ -2,6 +2,7 @@
 // and a required D3 hide returns the reader to the same place once the same items return.
 import { CommunitySyncState } from '@couture/api-client'
 import { act, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useMswHandlers } from '../../test-utils/msw/runtime'
@@ -59,7 +60,12 @@ function useVerifiedFeedHandlers() {
   let releaseHeld = () => undefined as void
   useMswHandlers(
     http.get(FEED_PATH, () =>
-      HttpResponse.json({ data: feed({ items: POST_IDS.map(post), nextCursor: null }) })
+      HttpResponse.json({
+        data: feed({
+          items: POST_IDS.filter((id) => !removed.has(id)).map(post),
+          nextCursor: null,
+        }),
+      })
     ),
     http.get('/api/v1/community/events', async () => {
       if (held) await held
@@ -112,7 +118,7 @@ function useVerifiedFeedHandlers() {
 /** Renders the feed and lets one catch-up verify access. */
 async function openVerifiedFeed(handlers: ReturnType<typeof useVerifiedFeedHandlers>) {
   renderGrid()
-  await screen.findByTestId('lookbook-card-post-3')
+  await screen.findByTestId('lookbook-card-post-1')
   await act(async () => {
     await handlers.sync().catchUp()
   })
@@ -194,6 +200,8 @@ describe('community scroll restore after a required hide (Story 6.5 R43)', () =>
 
   it('6.5-R43-WEB-002 returns the reader to the same card when the same items come back after a required hide', async () => {
     const handlers = await openVerifiedFeed(useVerifiedFeedHandlers())
+    await userEvent.click(screen.getByTestId('community-feed-next'))
+    await screen.findByTestId('lookbook-card-post-2')
     const { page, scrollBy } = layoutWindow()
     // The reader is on the second card, 300 px of it above the top of the window.
     page.scrollY = 1300
@@ -217,17 +225,19 @@ describe('community scroll restore after a required hide (Story 6.5 R43)', () =>
 
   it('6.5-R43-WEB-003 leaves the scroll alone when the returning items no longer include what was shown', async () => {
     const handlers = await openVerifiedFeed(useVerifiedFeedHandlers())
+    await userEvent.click(screen.getByTestId('community-feed-next'))
+    await screen.findByTestId('lookbook-card-post-2')
     const { page, scrollBy } = layoutWindow()
     page.scrollY = 1300
 
     const restore = await hideAsUnverified(handlers)
     expect(screen.queryByTestId('lookbook-card-post-2')).toBeNull()
     page.scrollY = 0
-    handlers.remove('post-3')
+    handlers.remove('post-2')
     await restore()
 
-    expect(await screen.findByTestId('lookbook-card-post-2')).toBeVisible()
-    expect(screen.queryByTestId('lookbook-card-post-3')).toBeNull()
+    expect(await screen.findByTestId('lookbook-card-post-3')).toBeVisible()
+    expect(screen.queryByTestId('lookbook-card-post-2')).toBeNull()
     expect(scrollBy).not.toHaveBeenCalled()
   })
 })

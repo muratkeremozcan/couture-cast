@@ -27,7 +27,7 @@ import {
   type PlannerReadyDay,
   type PlannerResponse,
 } from '@couture/api-client/contracts/http'
-import { ResponseError } from '@couture/api-client'
+import { outfitFigureMediaRequest, ResponseError } from '@couture/api-client'
 import { createWebApiClient } from './api-client'
 import { WEB_ACCESS_TOKEN_STORAGE_KEY } from './wardrobe'
 import { readStorage } from './browser-persistence'
@@ -197,7 +197,10 @@ export async function getPlannerFromWeb(
   try {
     const response = await createWebApiClient({
       accessToken,
-    }).apiV1CommercePremiumPlannerGet({ xCouturePlatform: 'web' }, { signal })
+    }).apiV1CommercePremiumPlannerGet(
+      { xCouturePlatform: 'web' },
+      outfitFigureMediaRequest(signal)
+    )
     return plannerResponseSchema.parse(response).data
   } catch (error: unknown) {
     // Developer-facing. The rail renders `commerce.premium.planner.loadError`.
@@ -268,7 +271,7 @@ export async function reshufflePlannerDayFromWeb(
         xCouturePlatform: 'web',
         plannerReshuffleInput: { expectedVersion },
       },
-      { signal }
+      outfitFigureMediaRequest(signal)
     )
     return plannerReshuffleResponseSchema.parse(response).data
   } catch (error: unknown) {

@@ -2,6 +2,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-71-todays-outfit-as-a-picture
 // Learning path Step 76: Garment subtypes.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-76-garment-subtypes
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-95-see-an-outfit-on-a-figure
 import { describe, expect, it, vi } from 'vitest'
 import { SAMPLE_CATALOG } from './catalog'
 import * as selector from './selector'
@@ -108,8 +109,11 @@ describe('Today outfit slots and saved composition', () => {
     const slots = buildTodaySlots(
       {
         id: 'fixture',
-        garmentIds: ['closet-top', 'untagged'],
-        displayGarments: [{ id: 'untagged', category: null, imageAccess }],
+        garmentIds: ['closet-top', 'untagged', 'default-shoes', 'missing-display'],
+        displayGarments: [
+          { id: 'untagged', category: null, imageAccess },
+          { id: 'default-shoes', category: null },
+        ],
       },
       mild,
       [closet]
@@ -120,8 +124,16 @@ describe('Today outfit slots and saved composition', () => {
       category: 'top',
       kind: 'garment',
     })
-    expect(slots[1]).toMatchObject({ category: 'top', kind: 'catalog' })
+    expect(slots[1]).toMatchObject({
+      category: 'top',
+      kind: 'catalog',
+      unplacedItemId: 'untagged',
+    })
     expect(slots[1]?.imageAccess).toBeUndefined()
+    expect(slots[2]).toMatchObject({ category: 'shoes', kind: 'catalog' })
+    expect(slots[2]).not.toHaveProperty('unplacedItemId')
+    expect(slots[3]).toMatchObject({ category: 'top', kind: 'catalog' })
+    expect(slots[3]).not.toHaveProperty('unplacedItemId')
   })
 
   it('only offers compatible same-category pieces, with the current piece first', () => {

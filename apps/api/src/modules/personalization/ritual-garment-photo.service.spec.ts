@@ -1,8 +1,10 @@
 // Learning path Step 71: Today's outfit as a picture.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-71-todays-outfit-as-a-picture
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-95-see-an-outfit-on-a-figure
 import type { PrismaClient } from '@prisma/client'
 import { buildWardrobeObjectPath } from '@couture/utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { garmentCutoutHint } from '../wardrobe/garment-cutout-hint.js'
 import { GuardianConsentStateService } from '../auth/guardian-consent-state.service.js'
 import type { RequestAuthContext } from '../auth/security.types.js'
 import type { WardrobeStorage } from '../wardrobe/wardrobe-storage.adapter.js'
@@ -23,11 +25,28 @@ function harness(accountStatus: string) {
       preferences: { compliance: { accountStatus, guardianConsentRequired: true } },
     },
   })
-  const findMany = vi.fn().mockResolvedValue([
-    { id: topId, user_id: teen.userId, category: 'top', object_path: topPath },
+  const garments = [
+    {
+      id: topId,
+      user_id: teen.userId,
+      category: 'top',
+      object_path: topPath,
+      mime_type: 'image/png',
+      has_bg_cleanup: true,
+    },
     { id: bottomId, user_id: teen.userId, category: 'bottom', object_path: bottomPath },
-    { id: shoesId, user_id: teen.userId, category: 'shoes', object_path: foreignPath },
-  ])
+    {
+      id: shoesId,
+      user_id: teen.userId,
+      category: 'shoes',
+      object_path: foreignPath,
+      mime_type: 'image/png',
+      has_bg_cleanup: true,
+    },
+  ]
+  const findMany = vi.fn(({ where }: { where: { id: { in: string[] } } }) =>
+    Promise.resolve(garments.filter(({ id }) => where.id.in.includes(id)))
+  )
   const signReadUrl = vi.fn((path: string) =>
     path === bottomPath
       ? Promise.reject(new Error('Fixture photo is unavailable'))
@@ -60,6 +79,9 @@ describe('Today ritual garment photo access', () => {
 
     await expect(guardian.canTeenAccess(teen.userId)).resolves.toBe(true)
     await expect(photos.resolve(teen, [{ garmentIds: [topId] }])).resolves.toBeNull()
+    await expect(
+      photos.resolve(teen, [{ garmentIds: [topId] }], true)
+    ).resolves.toBeNull()
     expect(findMany).not.toHaveBeenCalled()
     expect(signReadUrl).not.toHaveBeenCalled()
   })
@@ -104,5 +126,36 @@ describe('Today ritual garment photo access', () => {
         [shoesId, { id: shoesId, category: 'shoes' }],
       ])
     )
+  })
+
+  it('[FIGURE-API-CONSENT] adds the requested cutout hint only to the signed owned photo', async () => {
+    vi.stubEnv('GUARDIAN_CONSENT_POLICY', 'off')
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-11-20T15:00:00.000Z'))
+    const { photos, signReadUrl } = harness('active')
+    const result = await photos.resolve(teen, [{ garmentIds: [topId, shoesId] }], true)
+
+    expect(signReadUrl).toHaveBeenCalledExactlyOnceWith(topPath, 900)
+    expect(result?.get(topId)?.imageAccess).toEqual({
+      url: signedUrl,
+      expiresAt: '2026-11-20T15:15:00.000Z',
+      cutout: true,
+    })
+    expect(result?.get(shoesId)).toEqual({ id: shoesId, category: 'shoes' })
+  })
+
+  it('keeps the cutout hint off for JPEG, unprocessed photos and legacy readers', () => {
+    expect(
+      garmentCutoutHint({ has_bg_cleanup: true, mime_type: 'image/jpeg' }, true)
+    ).toEqual({})
+    expect(
+      garmentCutoutHint({ has_bg_cleanup: false, mime_type: 'image/png' }, true)
+    ).toEqual({})
+    expect(
+      garmentCutoutHint({ has_bg_cleanup: true, mime_type: 'image/webp' }, false)
+    ).toEqual({})
+    expect(
+      garmentCutoutHint({ has_bg_cleanup: true, mime_type: 'image/webp' }, true)
+    ).toEqual({ cutout: true })
   })
 })

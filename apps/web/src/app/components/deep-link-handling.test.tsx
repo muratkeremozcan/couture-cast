@@ -7,6 +7,7 @@ import { createWeatherAlertPolledEvent } from '@couture/api-client/testing/deep-
 import { http, HttpResponse } from 'msw'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { useMswHandlers } from '../../test-utils/msw/runtime'
+import { enterCommunitySpotlight } from '../../test-utils/community-ui'
 import { mockCommunityFeedItem } from '../../test-utils/msw/handlers'
 import CommunityPage from '../community/page'
 import { createWebSpotlightActivation } from '../lib/deep-link-handler'
@@ -246,13 +247,18 @@ describe('Web Deep-Link Handling degraded targets (Story 3.7)', () => {
       )
       render(<CommunityPage />)
 
-      const card = await screen.findByTestId(`spotlight-lookbook-card-${look.id}`)
-      if (sameOwner) await waitFor(() => expect(card).toHaveFocus())
+      const card = () => screen.queryByTestId(`spotlight-lookbook-card-${look.id}`)
+      if (sameOwner) await waitFor(() => expect(card()).toHaveFocus())
       else {
         await waitFor(() =>
           expect(screen.getByTestId('screen-gate')).toHaveAttribute('data-ready', 'true')
         )
-        expect(card).not.toHaveFocus()
+        expect(card()).toBeNull()
+        const spotlight = await enterCommunitySpotlight()
+        expect(
+          await screen.findByTestId(`spotlight-lookbook-card-${look.id}`)
+        ).not.toHaveFocus()
+        expect(within(spotlight).getByRole('heading', { level: 2 })).toHaveFocus()
       }
     }
   )

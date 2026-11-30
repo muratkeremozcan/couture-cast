@@ -25,10 +25,19 @@
 // one Upgrade) in place of the old lock panel.
 // Learning path Step 69: Looks tab for saved looks, ideas and plans.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-69-looks-tab-for-saved-looks-ideas-and-plans
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentRef,
+  type KeyboardEvent,
+} from 'react'
 import {
   ActivityIndicator,
   Image,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -36,9 +45,18 @@ import {
 } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import { router } from 'expo-router'
-import { getGuestPreviewStrings, sampleLookText, sampleWeek } from '@couture/utils'
+import {
+  getGuestPreviewStrings,
+  PLANNER_LOOKS_PER_DAY_OPTIONS,
+  reshuffleChangedOnlyHiddenLooks,
+  sampleLookText,
+  sampleWeek,
+  visiblePlannerOutfits,
+  type PlannerLooksPerDay,
+} from '@couture/utils'
 import { onLocationsChanged } from '@/src/lib/locations'
 import {
+  mobileApplicationUserId,
   mobileIdentityEpoch,
   subscribeMobileApplicationUser,
 } from '@/src/lib/mobile-auth'
@@ -47,15 +65,18 @@ import {
   resolveSupportedLocale,
   type PlannerDayResult,
   type PlannerReadyDay,
+  type PlannerReshuffleResponse,
   type PlannerResponse,
   type PlannerScenarioOutfit,
 } from '@couture/api-client/contracts/http'
 
 import { createSchemeStyles, Text, View } from '@/components/themed'
+import { dispatchMobileAnnouncement } from '@/components/save-feedback/save-feedback-context'
 import { useAppTheme } from '@/src/theme/theme-context'
 import { useTokens } from '@/src/theme/tokens'
 import { SampleGarmentArt } from '@/src/features/preview/guest-preview-parts'
 import { formatTemperature } from '@/src/lib/formatters'
+import { PlannerOutfitPreview } from '@/src/features/looks/planner-outfit-preview'
 import { TripsSection } from '@/src/features/looks/trips-section'
 import {
   formatPlannerDayLabel,
@@ -63,6 +84,10 @@ import {
   plannerFailureReason,
   reshufflePlannerDayFromMobile,
 } from '@/src/lib/planner'
+import {
+  loadPlannerLooksPreference,
+  type PlannerLooksPreference,
+} from '@/src/lib/planner-looks-preference'
 
 type ScreenState =
   | 'loading'
@@ -73,11 +98,125 @@ type ScreenState =
   | 'load_failed'
   | 'missing_city'
 
-const SCENARIO_ORDER = ['morning', 'midday', 'evening'] as const
-
 interface DayNotice {
   text: string
   isError: boolean
+}
+
+function LooksPerDayControl({
+  count,
+  hasReadyDays,
+  onChange,
+}: {
+  count: PlannerLooksPerDay
+  hasReadyDays: boolean
+  onChange: (count: PlannerLooksPerDay) => void
+}) {
+  const { t } = useTranslation()
+  const tone = useTone()
+  const [expanded, setExpanded] = useState(false)
+  const triggerRef = useRef<ComponentRef<typeof Pressable>>(null)
+  const optionRefs = useRef<
+    Partial<Record<PlannerLooksPerDay, ComponentRef<typeof Pressable> | null>>
+  >({})
+  const label = t('commerce.premium.planner.looksPerDay')
+  if (!hasReadyDays) return null
+
+  function handleRadioKey(event: KeyboardEvent, option: PlannerLooksPerDay) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      setExpanded(false)
+      triggerRef.current?.focus()
+      return
+    }
+    if (event.key === ' ') {
+      event.preventDefault()
+      onChange(option)
+      return
+    }
+    const previous = event.key === 'ArrowLeft' || event.key === 'ArrowUp'
+    const next = event.key === 'ArrowRight' || event.key === 'ArrowDown'
+    if (!previous && !next) return
+    event.preventDefault()
+    const options = PLANNER_LOOKS_PER_DAY_OPTIONS
+    const target = options.at(options.indexOf(option) + (previous ? -1 : 1)) ?? options[0]
+    onChange(target)
+    optionRefs.current[target]?.focus()
+  }
+
+  return (
+    <View style={styles.looksCountControl}>
+      <Pressable
+        ref={triggerRef}
+        accessibilityRole="button"
+        accessibilityLabel={`${label}, ${count}`}
+        accessibilityState={{ expanded }}
+        aria-expanded={expanded}
+        onPress={() => setExpanded((open) => !open)}
+        style={[styles.secondaryButton, styles.looksCountTrigger, tone.button]}
+        testID="planner-looks-per-day"
+      >
+        <Text style={styles.looksCountLabel}>{label}</Text>
+        <Text style={styles.looksCountValue}>
+          {count}
+          {'\u00a0'}
+          {expanded ? '▴' : '▾'}
+        </Text>
+      </Pressable>
+      {expanded && (
+        <View
+          style={styles.looksCountOptions}
+          accessibilityRole="radiogroup"
+          accessibilityLabel={label}
+          testID="planner-looks-per-day-options"
+        >
+          {PLANNER_LOOKS_PER_DAY_OPTIONS.map((option) => (
+            <Pressable
+              key={option}
+              ref={(node) => {
+                optionRefs.current[option] = node
+              }}
+              {...(Platform.OS === 'web'
+                ? {
+                    tabIndex: count === option ? (0 as const) : (-1 as const),
+                    onKeyDown: (event: KeyboardEvent) => handleRadioKey(event, option),
+                  }
+                : {})}
+              accessibilityRole="radio"
+              accessibilityLabel={String(option)}
+              aria-checked={count === option}
+              onPress={() => onChange(option)}
+              testID={`planner-looks-per-day-${option}`}
+              style={[
+                styles.secondaryButton,
+                styles.looksCountOption,
+                count === option ? tone.selectedButton : tone.button,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.looksCountLabel,
+                  count === option && tone.selectedButtonText,
+                ]}
+              >
+                {option}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+    </View>
+  )
+}
+
+function PlannerLoading() {
+  const { t } = useTranslation()
+  return (
+    <ActivityIndicator
+      accessibilityLabel={t('commerce.premium.planner.loading')}
+      testID="planner-loading"
+    />
+  )
 }
 
 /** Replaces one date's entry in the seven-item array, keeping every other date as-is. */
@@ -86,6 +225,17 @@ function replaceDay(
   next: PlannerReadyDay
 ): PlannerDayResult[] {
   return days.map((day) => (day.planDate === next.planDate ? next : day))
+}
+
+function reshuffleFeedbackKey(
+  day: PlannerReadyDay,
+  result: PlannerReshuffleResponse['data'],
+  count: PlannerLooksPerDay
+) {
+  if (result.unchanged) return 'unchanged'
+  return reshuffleChangedOnlyHiddenLooks(day.outfits, result.day.outfits, count)
+    ? 'hiddenUpdated'
+    : 'success'
 }
 
 /**
@@ -297,22 +447,34 @@ function ErrorDayCard({ onRetry }: { onRetry: () => void }) {
 
 function ReadyDayCard({
   day,
+  visibleOutfits,
+  dayLabel,
   isBusy,
+  isReshuffling,
   notice,
   onReshuffle,
 }: {
   day: PlannerReadyDay
+  visibleOutfits: readonly PlannerScenarioOutfit[]
+  dayLabel: string
   isBusy: boolean
+  isReshuffling: boolean
   notice: DayNotice | undefined
   onReshuffle: () => void
 }) {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
   const palette = useAppTheme().palette
   const tone = useTone()
-  const outfitsByScenario = new Map(
-    day.outfits.map((outfit) => [outfit.scenario, outfit])
+  // RN Web turns Pressable's disabled state into a native button attribute.
+  // Keep the busy button focused and set the assistive state on its web host.
+  const reshuffleButtonRef = useCallback(
+    (button: ComponentRef<typeof Pressable> | null) => {
+      if (Platform.OS !== 'web' || !(button instanceof HTMLElement)) return
+      if (isBusy) button.setAttribute('aria-disabled', 'true')
+      else if (!isReshuffling) button.removeAttribute('aria-disabled')
+    },
+    [isBusy, isReshuffling]
   )
-
   return (
     <View
       style={[
@@ -321,9 +483,7 @@ function ReadyDayCard({
       ]}
       testID={`planner-day-${day.planDate}`}
     >
-      <Text style={[styles.dayLabel, { color: palette.cardText }]}>
-        {formatPlannerDayLabel(day.planDate, i18n.resolvedLanguage ?? i18n.language)}
-      </Text>
+      <Text style={[styles.dayLabel, { color: palette.cardText }]}>{dayLabel}</Text>
       {day.isStarterWardrobe ? (
         <Text style={styles.starterBadge} testID={`planner-starter-${day.planDate}`}>
           {t('commerce.premium.planner.starterWardrobe')}
@@ -331,18 +491,23 @@ function ReadyDayCard({
       ) : null}
       <DayWeatherLine weather={day.weather} />
 
-      {SCENARIO_ORDER.map((scenario) => {
-        const outfit = outfitsByScenario.get(scenario)
-        return outfit ? <OutfitBlock key={scenario} outfit={outfit} /> : null
-      })}
+      {visibleOutfits.map((outfit) => (
+        <OutfitBlock key={outfit.scenario} outfit={outfit} />
+      ))}
 
       <Pressable
+        ref={reshuffleButtonRef}
         accessibilityRole="button"
-        aria-disabled={isBusy}
-        disabled={isBusy}
-        style={[styles.secondaryButton, { borderColor: palette.cardBorder }]}
+        aria-busy={isBusy}
+        aria-disabled={isReshuffling}
+        disabled={isReshuffling && (Platform.OS !== 'web' || !isBusy)}
+        style={[
+          styles.secondaryButton,
+          { borderColor: palette.cardBorder },
+          isReshuffling && !isBusy && styles.inactiveReshuffle,
+        ]}
         testID={`planner-reshuffle-${day.planDate}`}
-        onPress={onReshuffle}
+        onPress={isReshuffling ? undefined : onReshuffle}
       >
         {isBusy ? (
           <ActivityIndicator
@@ -387,10 +552,25 @@ export function PlannerScreen() {
 /** Story CC-7.12 D10: the planner's states without a scroll view, for the Looks Plan segment. */
 export function PlannerBody({ showTrips = false }: { showTrips?: boolean }) {
   const epoch = useSyncExternalStore(subscribeMobileApplicationUser, mobileIdentityEpoch)
-  return <MemberPlannerBody key={epoch} showTrips={showTrips} />
+  return (
+    <MemberPlannerBody
+      key={epoch}
+      epoch={epoch}
+      owner={mobileApplicationUserId()}
+      showTrips={showTrips}
+    />
+  )
 }
 
-function MemberPlannerBody({ showTrips }: { showTrips: boolean }) {
+function MemberPlannerBody({
+  epoch,
+  owner,
+  showTrips,
+}: {
+  epoch: number
+  owner: string | null
+  showTrips: boolean
+}) {
   const { t, i18n } = useTranslation()
   const { palette } = useAppTheme()
   const tone = useTone()
@@ -400,12 +580,37 @@ function MemberPlannerBody({ showTrips }: { showTrips: boolean }) {
 
   const [screenState, setScreenState] = useState<ScreenState>('loading')
   const [week, setWeek] = useState<PlannerResponse['data'] | null>(null)
+  const [preference, setPreference] = useState<PlannerLooksPreference | null>(null)
+  const latestLooksPerDay = useRef<PlannerLooksPerDay>(1)
   const [busyDate, setBusyDate] = useState<string | null>(null)
   const [dayNotices, setDayNotices] = useState<Record<string, DayNotice>>({})
 
   const writeControllerRef = useRef<AbortController | null>(null)
   const readControllerRef = useRef<AbortController | null>(null)
   useEffect(() => () => writeControllerRef.current?.abort(), [])
+
+  useEffect(() => {
+    let active = true
+    void loadPlannerLooksPreference(owner).then((saved) => {
+      if (!active || mobileIdentityEpoch() !== epoch) return
+      latestLooksPerDay.current = saved.count
+      setPreference(saved)
+    })
+    return () => {
+      active = false
+    }
+  }, [epoch, owner])
+
+  const changeLooksPerDay = (count: PlannerLooksPerDay) => {
+    if (!preference || mobileIdentityEpoch() !== epoch) return
+    latestLooksPerDay.current = count
+    setPreference({ ...preference, count })
+    try {
+      preference.save?.(count)
+    } catch {
+      // Keep the selection usable when device storage is unavailable.
+    }
+  }
 
   const load = useCallback(
     async (signal: AbortSignal): Promise<void> => {
@@ -448,6 +653,7 @@ function MemberPlannerBody({ showTrips }: { showTrips: boolean }) {
     refresh()
     const unsubscribe = onLocationsChanged(() => {
       writeControllerRef.current?.abort()
+      writeControllerRef.current = null
       setBusyDate(null)
       setDayNotices({})
       setScreenState('loading')
@@ -461,10 +667,11 @@ function MemberPlannerBody({ showTrips }: { showTrips: boolean }) {
 
   const handleReshuffle = useCallback(
     async (day: PlannerReadyDay): Promise<void> => {
-      if (busyDate !== null || week === null) return
+      if (writeControllerRef.current || week === null) return
 
       const controller = new AbortController()
       writeControllerRef.current = controller
+      const current = () => !controller.signal.aborted && mobileIdentityEpoch() === epoch
       setBusyDate(day.planDate)
 
       try {
@@ -475,25 +682,26 @@ function MemberPlannerBody({ showTrips }: { showTrips: boolean }) {
           locale: activeLocale,
           signal: controller.signal,
         })
-        if (controller.signal.aborted) return
+        if (!current()) return
         setWeek((current) =>
           current === null
             ? current
             : { ...current, days: replaceDay(current.days, result.day) }
         )
+        const feedback = reshuffleFeedbackKey(day, result, latestLooksPerDay.current)
+        const text = t(`commerce.premium.planner.reshuffle.${feedback}`)
         setDayNotices((prev) => ({
           ...prev,
           [day.planDate]: {
-            text: t(
-              result.unchanged
-                ? 'commerce.premium.planner.reshuffle.unchanged'
-                : 'commerce.premium.planner.reshuffle.success'
-            ),
+            text,
             isError: false,
           },
         }))
+        if (feedback === 'hiddenUpdated' && Platform.OS === 'ios') {
+          dispatchMobileAnnouncement(text, 'polite')
+        }
       } catch (writeError: unknown) {
-        if (controller.signal.aborted) return
+        if (!current()) return
         const reason = plannerFailureReason(writeError)
         if (reason === 'version_conflict') {
           setDayNotices((prev) => ({
@@ -534,10 +742,32 @@ function MemberPlannerBody({ showTrips }: { showTrips: boolean }) {
         }
       }
     },
-    [activeLocale, busyDate, refresh, t, week]
+    [activeLocale, epoch, refresh, t, week]
   )
 
   const freePreview = screenState === 'signed_out' || screenState === 'locked'
+  const readyDays = new Map(
+    week?.days.flatMap((day) =>
+      day.status === 'ready'
+        ? [
+            [
+              day.planDate,
+              {
+                date: day.planDate,
+                dayLabel: formatPlannerDayLabel(
+                  day.planDate,
+                  i18n.resolvedLanguage ?? i18n.language
+                ),
+                outfits: visiblePlannerOutfits(day.outfits, preference?.count ?? 1),
+              },
+            ] as const,
+          ]
+        : []
+    )
+  )
+  const previewDays = Array.from(readyDays.values()).filter(({ outfits }) =>
+    outfits.some(({ garmentIds }) => garmentIds.length > 0)
+  )
   return (
     <>
       {/* Story CC-7.9 D6: the top bar or the Looks segment names the section, so the body
@@ -548,12 +778,7 @@ function MemberPlannerBody({ showTrips }: { showTrips: boolean }) {
         <Text style={styles.body}>{t('commerce.premium.planner.intro')}</Text>
       )}
 
-      {screenState === 'loading' ? (
-        <ActivityIndicator
-          accessibilityLabel={t('commerce.premium.planner.loading')}
-          testID="planner-loading"
-        />
-      ) : null}
+      {screenState === 'loading' && <PlannerLoading />}
 
       {screenState === 'disabled' ? (
         <Text style={styles.body} testID="planner-disabled">
@@ -599,28 +824,46 @@ function MemberPlannerBody({ showTrips }: { showTrips: boolean }) {
         </>
       ) : null}
 
-      {screenState === 'ready' && week
-        ? week.days.map((day) =>
-            day.status === 'ready' ? (
-              <ReadyDayCard
-                key={day.planDate}
-                day={day}
-                isBusy={busyDate === day.planDate}
-                notice={dayNotices[day.planDate]}
-                onReshuffle={() => {
-                  void handleReshuffle(day)
-                }}
-              />
-            ) : (
-              <ErrorDayCard
-                key={day.planDate}
-                onRetry={() => {
-                  refresh()
-                }}
-              />
-            )
-          )
-        : null}
+      {screenState === 'ready' &&
+        (week && preference ? (
+          <>
+            <LooksPerDayControl
+              count={preference.count}
+              hasReadyDays={week.daysReady > 0}
+              onChange={changeLooksPerDay}
+            />
+            {week.days.map((day) => {
+              if (day.status === 'ready') {
+                const ready = readyDays.get(day.planDate)!
+                return (
+                  <ReadyDayCard
+                    key={day.planDate}
+                    day={day}
+                    visibleOutfits={ready.outfits}
+                    dayLabel={ready.dayLabel}
+                    isBusy={busyDate === day.planDate}
+                    isReshuffling={busyDate !== null}
+                    notice={dayNotices[day.planDate]}
+                    onReshuffle={() => {
+                      void handleReshuffle(day)
+                    }}
+                  />
+                )
+              }
+              return (
+                <ErrorDayCard
+                  key={day.planDate}
+                  onRetry={() => {
+                    refresh()
+                  }}
+                />
+              )
+            })}
+            <PlannerOutfitPreview days={previewDays} />
+          </>
+        ) : (
+          <PlannerLoading />
+        ))}
       {showTrips && (screenState === 'ready' || screenState === 'missing_city') && (
         <TripsSection />
       )}
@@ -635,12 +878,26 @@ function MemberPlannerBody({ showTrips }: { showTrips: boolean }) {
 const useTone = createSchemeStyles((colors) => ({
   card: { borderColor: colors.line },
   button: { borderColor: colors.lineStrong },
+  selectedButton: { backgroundColor: colors.inverse, borderColor: colors.inverse },
+  selectedButtonText: { color: colors.onInverse },
   errorText: { color: colors.dangerInk },
 }))
 
 const styles = StyleSheet.create({
   screen: { padding: 20, gap: 12 },
   body: { fontSize: 14, lineHeight: 20 },
+  looksCountControl: { gap: 8 },
+  looksCountTrigger: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    gap: 8,
+    maxWidth: '100%',
+    paddingVertical: 8,
+  },
+  looksCountLabel: { fontSize: 14, fontWeight: '600', flexShrink: 1 },
+  looksCountValue: { fontSize: 14, fontWeight: '600', flexShrink: 0 },
+  looksCountOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
+  looksCountOption: { minWidth: 44, paddingHorizontal: 8 },
   upgradeButton: { alignItems: 'center', justifyContent: 'center' },
   weekLabel: { fontSize: 12, fontWeight: '600', textTransform: 'uppercase' },
   dayRow: {
@@ -677,5 +934,6 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   secondaryButtonText: { fontSize: 14 },
+  inactiveReshuffle: { opacity: 0.7 },
   errorText: { fontSize: 14 },
 })
