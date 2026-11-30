@@ -95,6 +95,10 @@ Antigravity and defensive static Codex Security reviewed
 and reported zero findings. The follow-up decoder and test changes were inspected
 separately against the existing response and session boundaries.
 
+The included CodeRabbit review found that the unavailable copy appeared away from
+the focused checkbox without an announcement. Both clients now announce the affected
+dates and keep the date's message and action in place.
+
 ## Verification
 
 Run shared builds, the web, mobile and Playwright TypeScript checks, scoped lint

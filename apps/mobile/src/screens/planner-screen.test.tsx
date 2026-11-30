@@ -362,6 +362,11 @@ describe('PlannerScreen (Story 5.5)', () => {
       expectSlots(['Morning'])
       expect(trigger()).toHaveAttribute('aria-expanded', 'false')
       expect(screen.queryByRole('checkbox', { name: 'Morning' })).toBeNull()
+      const unavailableStatus = screen.getByTestId(
+        'planner-times-unavailable-announcement'
+      )
+      expect(unavailableStatus).toHaveAttribute('role', 'status')
+      expect(unavailableStatus).toBeEmptyDOMElement()
       const initialRequests = [...requests]
       expect(initialRequests).toContain('/api/v1/commerce/premium/planner')
 
@@ -390,10 +395,22 @@ describe('PlannerScreen (Story 5.5)', () => {
       expectSlots(['Evening'])
       const sparse = within(screen.getByTestId(`planner-day-${DATES[1]}`))
       expect(sparse.queryAllByTestId(/^planner-outfit-/)).toEqual([])
-      expect(
-        sparse.getByTestId(`planner-times-unavailable-${DATES[1]}`)
-      ).toHaveTextContent('No looks available for the selected times.')
+      const unavailableId = `planner-times-unavailable-${DATES[1]}`
+      const unavailableCopy = 'No looks available for the selected times.'
+      expect(sparse.getByTestId(unavailableId)).toHaveTextContent(unavailableCopy)
       expect(sparse.getByTestId(`planner-reshuffle-${DATES[1]}`)).toBeEnabled()
+      expect(unavailableStatus).toHaveTextContent('Tue, Sep 8')
+      expect(unavailableStatus).toHaveTextContent(unavailableCopy)
+
+      await toggle('Morning', true)
+      expect(sparse.getByTestId('planner-outfit-morning')).toBeVisible()
+      expect(sparse.queryByTestId(unavailableId)).toBeNull()
+      expect(screen.getByTestId('planner-times-unavailable-announcement')).toBe(
+        unavailableStatus
+      )
+      expect(unavailableStatus).toBeEmptyDOMElement()
+      await toggle('Morning', false)
+      expectSlots(['Evening'])
 
       await userEvent.click(trigger())
       expect(trigger()).toHaveAttribute('aria-expanded', 'false')

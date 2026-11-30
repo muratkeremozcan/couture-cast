@@ -237,6 +237,7 @@ export {
   PLANNER_TIME_SLOTS,
   parsePlannerTimeSlots,
   plannerLooksPreferenceKey,
+  plannerTimesUnavailableAnnouncement,
   plannerTimeSlotsPreferenceKey,
   reshuffleChangedOnlyHiddenLooks,
   serializePlannerTimeSlots,

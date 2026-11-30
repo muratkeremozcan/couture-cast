@@ -52,6 +52,7 @@ import {
   formatLocalizedList,
   getGuestPreviewStrings,
   PLANNER_TIME_SLOTS,
+  plannerTimesUnavailableAnnouncement,
   reshuffleChangedOnlyHiddenLooks,
   sampleLookText,
   sampleWeek,
@@ -262,6 +263,26 @@ function PlannerLoading() {
       accessibilityLabel={t('commerce.premium.planner.loading')}
       testID="planner-loading"
     />
+  )
+}
+
+function UnavailableTimesStatus({ message }: { message: string }) {
+  useEffect(() => {
+    if (Platform.OS === 'ios' && message) dispatchMobileAnnouncement(message, 'polite')
+  }, [message])
+
+  if (Platform.OS === 'ios') return null
+  return (
+    <Text
+      role="status"
+      accessibilityLiveRegion="polite"
+      aria-live="polite"
+      aria-atomic="true"
+      style={styles.hiddenAnnouncement}
+      testID="planner-times-unavailable-announcement"
+    >
+      {message}
+    </Text>
   )
 }
 
@@ -930,6 +951,13 @@ function MemberPlannerBody({
               )
             })}
             <PlannerOutfitPreview days={previewDays} />
+            <UnavailableTimesStatus
+              message={plannerTimesUnavailableAnnouncement(
+                readyDays.values(),
+                t('commerce.premium.planner.selectedTimesUnavailable'),
+                activeLocale
+              )}
+            />
           </>
         ) : (
           <PlannerLoading />

@@ -7,6 +7,7 @@ import {
   DEFAULT_PLANNER_TIME_SLOTS,
   parsePlannerTimeSlots,
   plannerLooksPreferenceKey,
+  plannerTimesUnavailableAnnouncement,
   plannerTimeSlotsPreferenceKey,
   reshuffleChangedOnlyHiddenLooks,
   serializePlannerTimeSlots,
@@ -78,6 +79,23 @@ describe('Planner time-of-day preference', () => {
     expect(togglePlannerTimeSlot(morningAndEvening, 'evening')).toEqual(['morning'])
     expect(visiblePlannerOutfits([midday], morningAndEvening)).toEqual([])
     expect(visiblePlannerOutfits([evening], morningAndEvening)).toEqual([evening])
+  })
+
+  it('announces only the days without selected outfits using the current locale', () => {
+    const message = 'Aucune tenue disponible.'
+    const populated = { dayLabel: 'mardi', outfits: [morning] }
+    expect(plannerTimesUnavailableAnnouncement([populated], message, 'fr-FR')).toBe('')
+    expect(
+      plannerTimesUnavailableAnnouncement(
+        [
+          { dayLabel: 'lundi', outfits: [] },
+          populated,
+          { dayLabel: 'mercredi', outfits: [] },
+        ],
+        message,
+        'fr-FR'
+      )
+    ).toBe('lundi et mercredi. Aucune tenue disponible.')
   })
 
   it('recognizes hidden garment and capsule changes by exact scenario membership', () => {

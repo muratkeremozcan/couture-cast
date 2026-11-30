@@ -32,6 +32,7 @@ import {
   parsePlannerTimeSlots,
   PLANNER_TIME_SLOTS,
   plannerLooksPreferenceKey,
+  plannerTimesUnavailableAnnouncement,
   plannerTimeSlotsPreferenceKey,
   reshuffleChangedOnlyHiddenLooks,
   serializePlannerTimeSlots,
@@ -1164,6 +1165,20 @@ function PlannerWeek({
         (entitlementState === 'entitled' || entitlementState === 'missing_city') && (
           <TripsSection />
         )}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="sr-only"
+        data-testid="planner-times-unavailable-announcement"
+      >
+        {entitlementState === 'entitled' &&
+          plannerTimesUnavailableAnnouncement(
+            readyDays.values(),
+            t('commerce.premium.planner.selectedTimesUnavailable'),
+            locale
+          )}
+      </div>
       <div
         role="status"
         aria-live="polite"

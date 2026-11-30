@@ -1,3 +1,5 @@
+import { formatLocalizedList } from './accessibility'
+
 export const PLANNER_TIME_SLOTS = ['morning', 'midday', 'evening'] as const
 export type PlannerTimeSlot = (typeof PLANNER_TIME_SLOTS)[number]
 export type PlannerTimeSlots = readonly [PlannerTimeSlot, ...PlannerTimeSlot[]]
@@ -50,6 +52,17 @@ export function visiblePlannerOutfits<T extends { scenario: string }>(
   return PLANNER_TIME_SLOTS.filter((scenario) => slots.includes(scenario))
     .map((scenario) => outfits.find((outfit) => outfit.scenario === scenario))
     .filter((outfit) => outfit !== undefined)
+}
+
+export function plannerTimesUnavailableAnnouncement(
+  days: Iterable<{ dayLabel: string; outfits: readonly unknown[] }>,
+  message: string,
+  locale: string
+): string {
+  const labels = Array.from(days)
+    .filter(({ outfits }) => outfits.length === 0)
+    .map(({ dayLabel }) => dayLabel)
+  return labels.length > 0 ? `${formatLocalizedList(labels, locale)}. ${message}` : ''
 }
 
 type PlannerOutfitSelection = {

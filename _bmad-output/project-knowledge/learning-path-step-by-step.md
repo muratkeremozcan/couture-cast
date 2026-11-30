@@ -23665,6 +23665,7 @@ the week, including combinations such as Evening alone or Morning and Evening.
    two, or three looks reload as their original periods. Morning is the fresh default.
 3. Day cards and **Preview outfit** use the same selection, in order from Morning
    to Evening. If a ready day has no matching outfit, it still offers **Reshuffle**.
+   Plan announces the affected dates while focus stays on the chooser.
 4. Reshuffle keeps its day-level request and evaluates the selection when the response
    arrives. A change to hidden periods can leave all displayed looks as they were.
 

@@ -572,7 +572,7 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
     ])
   })
 
-  test('retains the daily action when that day has none of the selected periods', async ({
+  test('announces a day with none of the selected periods and keeps its daily action', async ({
     page,
     interceptNetworkCall,
   }) => {
@@ -588,18 +588,37 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
     await page.goto('/looks?segment=plan')
     await waitForShellSettled(page, fixture.router)
     const missing = page.getByTestId(`planner-day-${missingDate}`)
-    await expect(missing.getByTestId('planner-outfit-morning')).toBeVisible()
+    const morningOutfit = missing.getByTestId('planner-outfit-morning')
+    const unavailable = missing.getByTestId(`planner-times-unavailable-${missingDate}`)
+    const status = page.getByTestId('planner-times-unavailable-announcement')
+    const unavailableCopy = 'No looks available for the selected times.'
+    await expect(morningOutfit).toBeVisible()
+    await expect(status).toHaveAttribute('role', 'status')
+    await expect(status).toBeEmpty()
+    const liveRegion = await status.elementHandle()
 
     const chooser = page.getByTestId('planner-time-of-day')
     await chooser.click()
     await page.getByRole('checkbox', { name: 'Evening' }).press('Space')
-    await page.getByRole('checkbox', { name: 'Morning' }).press('Space')
-    await chooser.click()
-    await expect(
-      missing.getByTestId(`planner-times-unavailable-${missingDate}`)
-    ).toHaveText('No looks available for the selected times.')
+    const morning = page.getByRole('checkbox', { name: 'Morning' })
+    await morning.press('Space')
+    await expect(morning).toBeFocused()
+    await expect(unavailable).toHaveText(unavailableCopy)
+    await expect(status).toContainText('Sun, Nov 22')
+    await expect(status).toContainText(unavailableCopy)
     await expect(missing.getByTestId(`planner-reshuffle-${missingDate}`)).toBeEnabled()
     await expect(missing.getByTestId(/^planner-outfit-/)).toHaveCount(0)
+
+    await morning.press('Space')
+    await expect(morning).toBeFocused()
+    await expect(morningOutfit).toBeVisible()
+    await expect(unavailable).toHaveCount(0)
+    await expect(status).toBeEmpty()
+    expect(
+      await status.evaluate((current, previous) => current === previous, liveRegion)
+    ).toBe(true)
+    await chooser.click()
+    await expect(chooser).toBeFocused()
   })
 
   test('keeps keyboard focus on the initiating Reshuffle until the request settles', async ({
