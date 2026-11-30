@@ -1,3 +1,5 @@
+// Learning path Step 99: Make weekly Plan easier to use.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-99-make-weekly-plan-easier-to-use
 // Learning path Step 97: Choose which times of day Plan shows.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-97-choose-which-times-of-day-plan-shows
 // Learning path Step 92: Looks per day.
@@ -48,6 +50,7 @@ import {
   outfitCapsuleListResponseSchema,
   plannerResponseSchema,
   savedLookListResponseSchema,
+  TRIPS_PATH,
   type PlannerDayResult,
 } from '@couture/api-client/contracts/http'
 import LooksRoute from '@/app/(tabs)/looks'
@@ -275,6 +278,12 @@ function renderLooks(
   )
 }
 
+function WithPlanBudgetScene(props: Parameters<typeof WithFoldScene>[0]) {
+  return (
+    <WithFoldScene {...props} viewportHeight={screenBudget.measure.viewport.height} />
+  )
+}
+
 /** The gate is open on `segment` and its first content shows what that segment opens with. */
 async function looksSettled(fixture: ScreenBudgetMode, segment: Segment) {
   await waitFor(() =>
@@ -347,10 +356,12 @@ describe('Screen budget and first content: native Looks', () => {
   it('measures a sparse native week with a failed day against the existing target budget', async () => {
     tabParams.current = { segment: 'plan' }
     serveLooksFixture('populated', plannerWeek(true))
-    renderLooks(WithTabHeader)
+    renderLooks(WithPlanBudgetScene)
     const first = await looksSettled('populated', 'plan')
     expect(within(first).getAllByTestId('planner-outfit-morning')).toHaveLength(6)
     expect(within(first).getByTestId('planner-day-error-retry')).toBeVisible()
+    await within(first).findByTestId('planner-trips-entry')
+    foldBand(screenBudget.measure.viewport.height)
     const measurement = await measureNativeScreen('looks')
     expectNativeMeasureFloors(measurement, 'looks')
     expectNativeWithinBudget('looks', 'populated', measurement)
@@ -359,10 +370,56 @@ describe('Screen budget and first content: native Looks', () => {
       'looks-segment-ideas',
       'looks-segment-plan',
       'planner-time-of-day',
+      'planner-trips-entry',
       'planner-reshuffle-2026-11-20',
       'planner-day-error-retry',
-      'planner-reshuffle-2026-11-22',
     ])
+  })
+
+  it('[STEP-99] jumps to the existing native Trips heading and returns to the entry', async () => {
+    await setFoldViewport()
+    tabParams.current = { segment: 'plan' }
+    serveLooksFixture('populated')
+    renderLooks(WithFoldScene)
+    const first = await looksSettled('populated', 'plan')
+    const entry = await within(first).findByTestId('planner-trips-entry')
+    expect(entry).toHaveAccessibleName('Trips')
+    expectFirstContentInFold(entry, 'native Trips entry')
+    expect(entry.getBoundingClientRect().height).toBeGreaterThanOrEqual(44)
+
+    const destination = within(first).getByRole('heading', { name: 'Trips' })
+    const returnToPlan = within(first).getByTestId('planner-trips-return')
+    expect(destination.getBoundingClientRect().top).toBeGreaterThan(foldBand().bottom)
+    press(entry)
+    await waitFor(() => expect(destination).toHaveFocus())
+    expectFirstContentInFold(destination, 'focused native Trips heading')
+    expect(returnToPlan).toHaveAccessibleName('Back to Plan')
+    expectFirstContentInFold(returnToPlan, 'native Trips return')
+
+    press(returnToPlan)
+    await waitFor(() => expect(entry).toHaveFocus())
+    expectFirstContentInFold(entry, 'native Trips entry after return')
+    expectFirstContentInFold(
+      within(first).getByTestId('planner-reshuffle-2026-11-20'),
+      'first native Plan action after return'
+    )
+  })
+
+  it('[STEP-99] keeps the Plan and hides native Trips when the private read is refused', async () => {
+    tabParams.current = { segment: 'plan' }
+    serveLooksFixture('populated')
+    const checkAccess = vi.fn(({ request }: { request: Request }) => {
+      expect(request.headers.get('authorization')).toBe('Bearer member-token')
+      return HttpResponse.json({}, { status: 403 })
+    })
+    server.use(http.get(`*${TRIPS_PATH}`, checkAccess))
+    renderLooks(WithTabHeader)
+    const first = await looksSettled('populated', 'plan')
+
+    await waitFor(() => expect(checkAccess).toHaveBeenCalled())
+    expect(within(first).getAllByTestId('planner-outfit-morning')).toHaveLength(7)
+    expect(within(first).queryByTestId('planner-trips-entry')).toBeNull()
+    expect(within(first).queryByTestId('trips-section')).toBeNull()
   })
 
   it('keeps localized chooser text and targets readable with doubled RN Web text', async () => {
@@ -431,8 +488,13 @@ describe('Screen budget and first content: native Looks', () => {
       it(`[P0] [7.12-BUD-002] native looks ${segment} (${fixture}) is within the screen budget`, async () => {
         tabParams.current = { segment }
         serveLooksFixture(fixture)
-        renderLooks(WithTabHeader)
+        const populatedPlan = segment === 'plan' && fixture === 'populated'
+        renderLooks(populatedPlan ? WithPlanBudgetScene : WithTabHeader)
         const first = await looksSettled(fixture, segment)
+        if (populatedPlan) {
+          await within(first).findByTestId('planner-trips-entry')
+          foldBand(screenBudget.measure.viewport.height)
+        }
 
         const measurement = await measureNativeScreen('looks')
         expectNativeMeasureFloors(measurement, 'looks')
@@ -477,6 +539,7 @@ describe('Screen budget and first content: native Looks', () => {
             'looks-segment-ideas',
             'looks-segment-plan',
             'planner-time-of-day',
+            'planner-trips-entry',
             'planner-reshuffle-2026-11-20',
             'planner-reshuffle-2026-11-21',
           ])
@@ -513,19 +576,22 @@ describe('Screen budget and first content: native Looks', () => {
           const day = within(first).getByTestId('planner-day-2026-11-20')
           const outfit = within(day).getByTestId('planner-outfit-morning')
           const action = within(day).getByTestId('planner-reshuffle-2026-11-20')
+          const tripsEntry = await within(first).findByTestId('planner-trips-entry')
           expectFirstContentInFold(outfit, 'first Plan outfit')
           expectFirstContentInFold(action, 'Plan daily action')
+          expectFirstContentInFold(tripsEntry, 'native Trips entry')
           const band = foldBand()
           const dailyAction = action.getBoundingClientRect()
           expect(dailyAction.bottom).toBeLessThanOrEqual(band.bottom + 1)
           // eslint-disable-next-line no-console
           console.info(
-            `PLAN_FIRST_FOLD ${JSON.stringify({ viewport: { width: 360, height: 640 }, band, outfit: outfit.getBoundingClientRect(), dailyAction })}`
+            `PLAN_FIRST_FOLD ${JSON.stringify({ viewport: { width: 360, height: 640 }, band, outfit: outfit.getBoundingClientRect(), dailyAction, tripsEntry: tripsEntry.getBoundingClientRect() })}`
           )
         }
         if (segment === 'plan' && fixture !== 'populated') {
           // TEA P4: a member who never scrolls sees what Premium adds and its one Upgrade.
           expect(screen.queryAllByTestId(/^planner-preview-outfit-/)).toEqual([])
+          expect(screen.queryByTestId('planner-trips-entry')).toBeNull()
           expect(screen.queryByTestId('outfit-figure')).toBeNull()
           const upgrade = within(first).getByTestId('plan-upgrade')
           const band = foldBand()

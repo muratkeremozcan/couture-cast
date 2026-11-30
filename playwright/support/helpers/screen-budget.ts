@@ -19,6 +19,7 @@ import {
 import { expect, type Page, type TestInfo } from '@playwright/test'
 import type { InterceptNetworkCallFn } from '@seontechnologies/playwright-utils/intercept-network-call'
 import { FIXED_NOW, openFixtureShell, SHELL_TABS, waitForShellSettled } from './app-shell'
+import { foldBand } from './five-tab'
 import type { ShellScreen } from './shell-fixtures'
 
 /** The budget's screen names (CC-7.11 renames) and the shell tabs they open. */
@@ -62,11 +63,20 @@ export async function openBudgetScreen(
 }
 
 /** The shared measure on the open screen, with the web config for it (D3, P4). */
-export function measureWebScreen(
+export async function measureWebScreen(
   page: Page,
   screen: ScreenBudgetScreen
 ): Promise<ScreenBudgetMeasurement> {
-  return page.evaluate(measureScreenBudget, screenBudgetMeasureConfig('web', screen))
+  const config = screenBudgetMeasureConfig('web', screen)
+  if (screen === 'looks' && (await page.getByTestId('planner-days').count())) {
+    // Ready Plan can continue behind the fixed tab bar. Measure the part a member can tap.
+    const { bottom } = await foldBand(page)
+    return page.evaluate(measureScreenBudget, {
+      ...config,
+      viewport: { ...config.viewport, height: Math.min(config.viewport.height, bottom) },
+    })
+  }
+  return page.evaluate(measureScreenBudget, config)
 }
 
 /**

@@ -450,12 +450,14 @@ function ErrorDayCard({
   day,
   index,
   locale,
+  roomy,
   onRetry,
   t,
 }: {
   day: Extract<PlannerDayResult, { status: 'error' }>
   index: number
   locale: string
+  roomy: boolean
   onRetry: () => void
   t: (key: string) => string
 }) {
@@ -463,7 +465,9 @@ function ErrorDayCard({
 
   return (
     <li
-      className="space-y-2 border-t border-theme-card-border pt-4 first:border-t-0 first:pt-0"
+      className={`border-t border-theme-card-border first:border-t-0 first:pt-0 ${
+        roomy ? 'space-y-4 py-6' : 'space-y-2 pt-4'
+      }`}
       data-testid={`planner-day-${day.planDate}`}
     >
       <p className="text-sm font-semibold text-theme-card-text">{dayLabel}</p>
@@ -1116,25 +1120,26 @@ function PlannerWeek({
     outfits.some(({ garmentIds }) => garmentIds.length > 0)
   )
 
-  return (
+  const renderPlan = (entry?: React.ReactNode) => (
     <>
-      {entitlementState === 'checking' && <PlannerSkeleton />}
-      {entitlementState === 'locked' && <LockedPanel reason={lockedReason} t={t} />}
-      {entitlementState === 'error' && <ErrorPanel onRetry={handleRetry} t={t} />}
       {entitlementState === 'missing_city' && (
-        <Link
-          className="inline-flex min-h-11 items-center font-semibold underline"
-          href={SET_CITY_FROM_PLANNER}
-          data-testid="planner-set-city"
-        >
-          {getGuestPreviewStrings(locale).firstUse.setCity}
-        </Link>
+        <div className="space-y-4">
+          <Link
+            className="inline-flex min-h-11 items-center font-semibold underline"
+            href={SET_CITY_FROM_PLANNER}
+            data-testid="planner-set-city"
+          >
+            {getGuestPreviewStrings(locale).firstUse.setCity}
+          </Link>
+          {entry}
+        </div>
       )}
       {entitlementState === 'entitled' && (
         <div className="space-y-4">
           {readyDays.size > 0 && (
             <TimesOfDayControl slots={slots} onToggle={toggleTimeSlot} />
           )}
+          {entry}
           <ol className="space-y-3" data-testid="planner-days">
             {days.map((day, index) => {
               if (day.status === 'ready') {
@@ -1160,6 +1165,7 @@ function PlannerWeek({
                   day={day}
                   index={index}
                   locale={locale}
+                  roomy={Boolean(entry)}
                   onRetry={handleRetry}
                   t={t}
                 />
@@ -1169,11 +1175,20 @@ function PlannerWeek({
           <PlannerOutfitPreview days={previewDays} />
         </div>
       )}
+    </>
+  )
 
+  return (
+    <>
+      {entitlementState === 'checking' && <PlannerSkeleton />}
+      {entitlementState === 'locked' && <LockedPanel reason={lockedReason} t={t} />}
+      {entitlementState === 'error' && <ErrorPanel onRetry={handleRetry} t={t} />}
       {showTrips &&
-        (entitlementState === 'entitled' || entitlementState === 'missing_city') && (
-          <TripsSection />
-        )}
+      (entitlementState === 'entitled' || entitlementState === 'missing_city') ? (
+        <TripsSection renderPlan={renderPlan} />
+      ) : (
+        renderPlan()
+      )}
       <div
         role="status"
         aria-live="polite"

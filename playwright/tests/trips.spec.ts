@@ -1,3 +1,5 @@
+// Learning path Step 99: Make weekly Plan easier to use.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-99-make-weekly-plan-easier-to-use
 // Learning path Step 90: Trips.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-90-trips
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-91-packing-list
@@ -11,6 +13,7 @@ import {
   type TripPackingItem,
 } from '@couture/api-client/contracts/http'
 import { waitForShellSettled } from '../support/helpers/app-shell'
+import { expectInFold } from '../support/helpers/five-tab'
 import { fixtureOwner } from '../support/helpers/shell-fixtures'
 import { openLooksFixture } from '../support/helpers/looks-fixtures'
 
@@ -28,10 +31,11 @@ test.use({
 })
 
 test.describe('CC-7.33 Trips @local-lane', () => {
-  test('[P0] [7.33-WEB] creates below the week, chooses a look, and reopens with the choice', async ({
+  test('[P0] [7.33-WEB] [STEP-99] jumps to Trips on a phone and reopens with its saved look', async ({
     page,
     interceptNetworkCall,
-  }) => {
+  }, testInfo) => {
+    await page.setViewportSize({ width: 360, height: 640 })
     await page.clock.setFixedTime(new Date('2026-11-27T21:00:00Z'))
     const fixture = await openLooksFixture(page, interceptNetworkCall, { looks: [LOOK] })
     const summary = {
@@ -107,7 +111,13 @@ test.describe('CC-7.33 Trips @local-lane', () => {
     const week = page.getByTestId('planner-days')
     const trips = page.getByTestId('trips-section')
     await expect(week).toBeVisible()
-    await expect(trips.getByRole('heading', { name: 'Trips', exact: true })).toBeVisible()
+    const entry = page.getByRole('link', { name: 'Trips', exact: true })
+    const heading = trips.getByRole('heading', { name: 'Trips', exact: true })
+    const returnToPlan = trips.getByRole('link', { name: 'Back to Plan' })
+    await expectInFold(page, entry, 'Trips entry before scrolling')
+    expect((await entry.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    await expect(heading).not.toBeInViewport()
+    await expect(page.getByTestId('trips-section')).toHaveCount(1)
     const tripsFollowWeek = await week.evaluate((element) => {
       const tripsSection = document.querySelector('[data-testid="trips-section"]')
       return Boolean(
@@ -116,6 +126,39 @@ test.describe('CC-7.33 Trips @local-lane', () => {
       )
     })
     expect(tripsFollowWeek).toBe(true)
+
+    await page.getByTestId('planner-time-of-day').focus()
+    await page.keyboard.press('Tab')
+    await expect(entry).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(/segment=plan#trips-heading$/)
+    await expect(heading).toBeFocused()
+    await expectInFold(page, heading, 'focused Trips destination')
+    await testInfo.attach('phone-trips-destination', {
+      body: await page.screenshot(),
+      contentType: 'image/png',
+    })
+
+    await page.goBack()
+    await expect(page).toHaveURL('/looks?segment=plan')
+    await expect(entry).toBeFocused()
+    await expectInFold(page, entry, 'Trips entry after browser Back')
+
+    await page.goForward()
+    await expect(page).toHaveURL(/segment=plan#trips-heading$/)
+    await expect(heading).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(returnToPlan).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(entry).toBeFocused()
+    await expectInFold(page, entry, 'Trips entry after Back to Plan')
+    await testInfo.attach('phone-trips-return', {
+      body: await page.screenshot(),
+      contentType: 'image/png',
+    })
+
+    await entry.click()
+    await expect(heading).toBeFocused()
 
     await trips.getByTestId('trips-new').click()
     await trips.getByLabel('Destination').selectOption({ label: 'Chicago home' })
@@ -160,9 +203,36 @@ test.describe('CC-7.33 Trips @local-lane', () => {
       await expect(page.getByTestId('plan-free-preview')).toBeVisible()
       await waitForShellSettled(page, fixture.router)
       await expect(page.getByTestId('trips-section')).toHaveCount(0)
+      await expect(page.getByTestId('planner-trips-entry')).toHaveCount(0)
       expect(tripRequests).toEqual([])
     })
   })
+
+  test(
+    '[P0] [STEP-99] private Trips refusal hides the entry and leaves the week usable',
+    {
+      annotation: [{ type: 'skipNetworkMonitoring' }],
+    },
+    async ({ page, interceptNetworkCall }) => {
+      const fixture = await openLooksFixture(page, interceptNetworkCall)
+      const denied = interceptNetworkCall({
+        url: `**${TRIPS}`,
+        method: 'GET',
+        handler: (route, request) => {
+          expect(fixtureOwner(request.headers().authorization)).toBe(fixture.memberId)
+          return route.fulfill({ status: 403, json: { message: 'Forbidden' } })
+        },
+      })
+
+      await page.goto('/looks?segment=plan')
+      expect((await denied).status).toBe(403)
+      await waitForShellSettled(page, fixture.router)
+      const week = page.getByTestId('planner-days')
+      await expect(week.getByTestId('planner-outfit-morning')).toHaveCount(7)
+      await expect(page.getByTestId('planner-trips-entry')).toHaveCount(0)
+      await expect(page.getByTestId('trips-section')).toHaveCount(0)
+    }
+  )
 })
 
 test('[P0] [7.34-WEB] keeps the server-confirmed packing checkbox through Back, reopen, and reload @local-lane', async ({
@@ -248,6 +318,8 @@ test('[P0] [7.34-WEB] keeps the server-confirmed packing checkbox through Back, 
   await page.goto('/looks?segment=plan')
   await waitForShellSettled(page, fixture.router)
   const trips = page.getByTestId('trips-section')
+  await page.getByTestId('planner-trips-entry').click()
+  await expect(trips.getByRole('heading', { name: 'Trips' })).toBeFocused()
   const openPacking = async () => {
     await trips.getByRole('button', { name: summary.destination.label }).click()
     await trips.getByRole('button', { name: 'Packing list', exact: true }).click()
@@ -289,6 +361,13 @@ test('[P0] [7.34-WEB] keeps the server-confirmed packing checkbox through Back, 
   expect(packingWrites).toBe(1)
   expect(packingReadRevisions).toEqual([0, 1])
   await expect(shoes).not.toBeChecked()
+
+  await trips.getByRole('link', { name: 'Back to Plan' }).click()
+  const entry = page.getByTestId('planner-trips-entry')
+  await expect(entry).toBeFocused()
+  await entry.click()
+  await expect(shirt).toBeChecked()
+  expect(packingWrites).toBe(1)
 
   await page.reload()
   await openPacking()

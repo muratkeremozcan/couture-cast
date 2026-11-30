@@ -1404,6 +1404,7 @@
   },
   "trips": {
     "title": "Viaggi",
+    "backToPlan": "Torna al piano",
     "new": "Nuovo viaggio",
     "destination": "Destinazione",
     "startDate": "Data di inizio",

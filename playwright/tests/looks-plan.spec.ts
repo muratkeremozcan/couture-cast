@@ -1,3 +1,5 @@
+// Learning path Step 99: Make weekly Plan easier to use.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-99-make-weekly-plan-easier-to-use
 // Learning path Step 97: Choose which times of day Plan shows.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-97-choose-which-times-of-day-plan-shows
 // Learning path Step 92: Looks per day.
@@ -218,6 +220,10 @@ test.describe('entitled dark Plan at 320 px and 200% text @local-lane', () => {
     await expect(choice).toBeFocused()
     await expect(choice).toHaveAttribute('aria-expanded', 'false')
     await expect(options).toHaveCount(0)
+    await page.keyboard.press('Tab')
+    const trips = page.getByRole('link', { name: deDE.trips.title, exact: true })
+    await expect(trips).toBeFocused()
+    await expectReadable(trips)
     await page.keyboard.press('Tab')
     await expect(action).toBeFocused()
     // At 200% text, measure after keyboard focus scrolls the action into view.
@@ -470,6 +476,8 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
     await page.setViewportSize(compactViewport)
     await expectInFold(page, outfits.first(), 'first Plan outfit at 360 × 640')
     await expectInFold(page, action, 'Plan daily action at 360 × 640')
+    const tripsEntry = page.getByTestId('planner-trips-entry')
+    await expectInFold(page, tripsEntry, 'Trips entry at 360 × 640')
     const band = await foldBand(page)
     const dailyAction = (await action.boundingBox())!
     expect(dailyAction.y + dailyAction.height).toBeLessThanOrEqual(band.bottom + 1)
@@ -479,6 +487,7 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
         band,
         outfit: await outfits.first().boundingBox(),
         dailyAction,
+        tripsEntry: await tripsEntry.boundingBox(),
       }),
       contentType: 'application/json',
     })
@@ -496,6 +505,7 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
       'looks-segment-ideas',
       'looks-segment-plan',
       'planner-time-of-day',
+      'planner-trips-entry',
       'planner-reshuffle-2026-11-20',
       'planner-reshuffle-2026-11-21',
     ])
@@ -575,6 +585,12 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
     await waitForShellSettled(page, fixture.router)
     await expect(page.getByTestId('planner-outfit-morning')).toHaveCount(6)
     await expect(page.getByTestId('planner-retry-2026-11-21')).toBeVisible()
+    await expect(page.getByTestId('planner-trips-entry')).toBeVisible()
+    const laterAction = page.getByTestId('planner-reshuffle-2026-11-22')
+    const band = await foldBand(page)
+    const offFold = (await laterAction.boundingBox())!
+    expect(offFold.y).toBeGreaterThanOrEqual(band.bottom)
+    expect(offFold.y).toBeLessThan(screenBudget.measure.viewport.height)
     const measurement = await measureWebScreen(page, 'looks')
     expectMeasureFloors(measurement, 'looks')
     await expectWithinBudget(testInfo, 'looks', 'populated', measurement, {
@@ -585,10 +601,21 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
       'looks-segment-ideas',
       'looks-segment-plan',
       'planner-time-of-day',
+      'planner-trips-entry',
       'planner-reshuffle-2026-11-20',
       'planner-retry-2026-11-21',
-      'planner-reshuffle-2026-11-22',
     ])
+    await testInfo.attach('sparse-plan-action-behind-tab-bar', {
+      body: JSON.stringify({ band, offFold }),
+      contentType: 'application/json',
+    })
+    await laterAction.evaluate((target) => target.scrollIntoView({ block: 'center' }))
+    await expectInFold(
+      page,
+      laterAction,
+      'later Reshuffle after scrolling past the tab bar'
+    )
+    await laterAction.click({ trial: true })
   })
 
   test('announces a day with none of the selected periods and keeps its daily action', async ({
@@ -722,6 +749,7 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
     await page.goto('/looks?segment=plan')
     await expect(segment(page, 'plan')).toHaveAttribute('aria-selected', 'true')
     await expectFreePreview(page, '/signin')
+    await expect(page.getByTestId('planner-trips-entry')).toHaveCount(0)
 
     await page.getByTestId('plan-upgrade').click()
     // P5 as countered: sign-in gains no return address.

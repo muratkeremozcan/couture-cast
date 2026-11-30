@@ -1,6 +1,7 @@
 # Couture Cast Learning Path (step by step)
 
 Updated: 2026-11-30.
+Added Step 99 for Trips discovery and outfit variety in Plan.
 Added Step 98 for the current weather read in Looks Ideas.
 Added Step 97 for choosing which times of day Plan shows.
 Added Step 96 for the production Looks canary timeout diagnostics.
@@ -184,7 +185,10 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: Step 98, Keep weather in Looks Ideas without the full Ritual. Its
+- Latest step: Step 99, Make weekly Plan easier to use. Its
+  [spec](../implementation-artifacts/spec-plan-trips-outfit-variety.md) covers the
+  Trips jump, fallback variety, and the generated day refresh.
+- Previous completed step: Step 98, Keep weather in Looks Ideas without the full Ritual. Its
   [spec](../implementation-artifacts/spec-looks-canary-ritual-follow-up.md) records the
   transport witness, forecast parity, and production verification boundary.
 - Previous completed step: Step 97, Choose which times of day Plan shows. Its
@@ -23769,3 +23773,43 @@ On a cold visit with nothing saved, Ideas can render before that forecast arrive
 - [98-API-001](../../apps/api/src/modules/personalization/ritual.controller.spec.ts) covers location selection, forecast parity, and dashboard permissions.
 - [98-WEB-001 and 98-WEB-002](../../apps/web/src/app/components/looks/member-lookbook.test.tsx) cover account switching and the weather deadline during a stalled session recheck.
 - The [production shell canary](../../playwright/tests/signed-in-shell-layout-shift.prod.spec.ts) checks the deployed member and signed-out Looks paths.
+
+## Step 99: Make weekly Plan easier to use
+
+Open **Looks**, select **Plan**, and find **Trips** before the week. The entry goes to
+the existing Trips heading. **Back to Plan** returns focus to the entry. Browser Back
+and Forward also move between those locations.
+
+With Morning selected and the forecast unavailable, compare two consecutive days.
+A suitable dress and suitable separates can alternate. A closet with one usable
+outfit can reuse it. The weather and sample labels describe what the day contains.
+
+**Story reference**
+
+- [Plan Trips and variety spec](../implementation-artifacts/spec-plan-trips-outfit-variety.md)
+- [Acceptance plan](../test-artifacts/test-design-plan-trips-outfit-variety.md)
+- [Step 97](#step-97-choose-which-times-of-day-plan-shows) covers the chooser before Trips.
+
+**Task owner map**
+
+- [Web Planner](../../apps/web/src/app/components/planner-rail.tsx)
+  and [mobile Planner](../../apps/mobile/src/features/premium/planner-screen.tsx)
+  place the entry before the days. The existing Trips sections own access and focus.
+- [Generation policy](../../apps/api/src/modules/personalization/ritual-generation.engine.ts)
+  rotates eligible pieces using the local calendar date and comfort preference.
+- [Planner service](../../apps/api/src/modules/personalization/planner.service.ts)
+  refreshes legacy generated fallback rows and checks row versions on writes.
+
+**Tests that cover this step**
+
+- [Phone Plan and persisted fallback](../../playwright/tests/plan-outfit-variety.spec.ts)
+  covers two synthetic wardrobes, reload, and a generated row beside a reshuffled day.
+- [Web Plan](../../playwright/tests/looks-plan.spec.ts),
+  [web Trips](../../playwright/tests/trips.spec.ts), and
+  [mobile Looks budget](../../apps/mobile/src/screens/screen-budget-looks.test.tsx)
+  cover geometry, keyboard movement, and the existing Trips flow.
+- [Mobile Looks](../../apps/mobile/src/screens/looks-screen.test.tsx) covers the
+  account boundary and saved trip assignments.
+- [Generation engine](../../apps/api/src/modules/personalization/ritual-generation.engine.spec.ts)
+  and [Planner service](../../apps/api/src/modules/personalization/planner.service.spec.ts)
+  cover suitable alternatives, a one-outfit closet, and the conditional write.

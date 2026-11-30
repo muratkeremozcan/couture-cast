@@ -336,6 +336,7 @@ export class PlannerService {
       ),
       isStarterWardrobe: generated.some((scenario) => scenario.isStarterWardrobe),
       weather,
+      ...(weather.confidence === 'unavailable' ? { fallbackPolicyVersion: 1 } : {}),
     }
   }
 
@@ -364,37 +365,39 @@ export class PlannerService {
     locale: string,
     fingerprint: string,
     payload: PlannerPersistedPayload,
-    existingId?: string
+    existingRow: PlannerDayPlan | undefined
   ): Promise<PlannerDayPlan> {
     const data = {
       plan_payload: payload as unknown as Prisma.InputJsonValue,
       dependency_fingerprint: fingerprint,
       locale,
       source: 'generated' as const,
-      version: 1,
       reshuffle_count: 0,
       generated_at: new Date(),
     }
 
-    if (existingId) {
-      return this.prisma.plannerDayPlan.update({ where: { id: existingId }, data })
-    }
-
     try {
+      if (existingRow) {
+        return await this.prisma.plannerDayPlan.update({
+          where: { id: existingRow.id, user_id: userId, version: existingRow.version },
+          data: { ...data, version: { increment: 1 } },
+        })
+      }
       return await this.prisma.plannerDayPlan.create({
         data: {
           user_id: userId,
           location_id: locationId,
           plan_date: toDatabaseDate(planDateIso),
+          version: 1,
           ...data,
         },
       })
     } catch (error) {
-      // Story 5.5 Decision 9: concurrent cold reads may compute twice; the
-      // unique key permits one persisted winner and every caller returns it.
+      // A simultaneous refresh or reshuffle can win the version check.
+      // A simultaneous first read can win the unique key.
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2002'
+        error.code === (existingRow ? 'P2025' : 'P2002')
       ) {
         const winner = await this.prisma.plannerDayPlan.findUnique({
           where: {
@@ -471,6 +474,11 @@ export class PlannerService {
         const parsed = plannerPersistedPayloadSchema.safeParse(existingRow.plan_payload)
         if (
           parsed.success &&
+          !(
+            existingRow.source === 'generated' &&
+            parsed.data.weather.confidence === 'unavailable' &&
+            parsed.data.fallbackPolicyVersion === undefined
+          ) &&
           this.payloadReferencesOnlyEligibleIds(
             parsed.data,
             eligibleGarmentIds,
@@ -484,9 +492,6 @@ export class PlannerService {
         }
       }
 
-      // Invalid, stale, or missing: regenerate. An existing row is updated in
-      // place (a plain update-by-id, no unique-constraint race possible);
-      // only a genuinely missing row goes through create-with-P2002-recovery.
       const { input: weatherInput, summary } = this.resolveWeatherForDate(
         isoDate,
         timezone,
@@ -502,6 +507,7 @@ export class PlannerService {
         eligibleGarments: wardrobe.garments,
         eligibleCapsules: wardrobe.capsules,
         weather: weatherInput,
+        unavailableWeatherPolicy: 'planner',
       })
       const payload = this.toPersistedPayload(generated.scenarios, summary, locale)
       const row = await this.persistGeneratedDay(
@@ -511,9 +517,19 @@ export class PlannerService {
         locale,
         fingerprint,
         payload,
-        existingRow?.id
+        existingRow
       )
       const persistedPayload = plannerPersistedPayloadSchema.parse(row.plan_payload)
+      if (
+        row.dependency_fingerprint !== fingerprint ||
+        !this.payloadReferencesOnlyEligibleIds(
+          persistedPayload,
+          eligibleGarmentIds,
+          eligibleCapsuleIds
+        )
+      ) {
+        return { result: this.buildErrorDay(isoDate), garmentIds: [] }
+      }
       return {
         result: this.toReadyDay(isoDate, row.version, persistedPayload),
         garmentIds: this.collectRealGarmentIds(persistedPayload),
@@ -788,7 +804,7 @@ export class PlannerService {
         },
       },
     })
-    if (!existingRow) {
+    if (!existingRow || existingRow.version !== expectedVersion) {
       throw new ConflictException(PLANNER_DAY_CHANGED_MESSAGE)
     }
     const currentPayload = plannerPersistedPayloadSchema.safeParse(
@@ -839,6 +855,7 @@ export class PlannerService {
       eligibleGarments: wardrobe.garments,
       eligibleCapsules: wardrobe.capsules,
       weather: weatherInput,
+      unavailableWeatherPolicy: 'planner',
       exclusions: { garmentIds: excludedGarmentIds, capsuleIds: excludedCapsuleIds },
     })
     const newPayload = this.toPersistedPayload(generated.scenarios, summary, locale)
@@ -857,7 +874,7 @@ export class PlannerService {
     })
 
     const updateResult = await this.prisma.plannerDayPlan.updateMany({
-      where: { id: existingRow.id, version: expectedVersion },
+      where: { id: existingRow.id, user_id: userId, version: expectedVersion },
       data: {
         plan_payload: newPayload as unknown as Prisma.InputJsonValue,
         dependency_fingerprint: fingerprint,
