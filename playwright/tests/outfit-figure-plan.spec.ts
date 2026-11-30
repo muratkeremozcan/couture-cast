@@ -111,8 +111,8 @@ test('[P0] [FIGURE-WEB-PLAN] the chosen Plan scenario follows its reshuffled dat
   const reshuffle = firstDay.getByTestId(`planner-reshuffle-${FIRST_DAY}`)
   const nextReshuffle = nextReadyDay.getByTestId(`planner-reshuffle-${NEXT_READY_DAY}`)
   const retry = page.getByTestId(`planner-retry-${FAILED_DAY}`)
-  const firstPreview = firstDay.getByTestId(`planner-preview-outfit-${FIRST_DAY}`)
-  const nextPreview = nextReadyDay.getByTestId(`planner-preview-outfit-${NEXT_READY_DAY}`)
+  const preview = page.getByTestId(`planner-preview-outfit-${FIRST_DAY}`)
+  const previewOpeners = page.getByTestId(/^planner-preview-outfit-/)
   const figure = page.getByTestId('outfit-figure')
 
   await expectInFold(page, reshuffle, 'First date Reshuffle')
@@ -120,25 +120,32 @@ test('[P0] [FIGURE-WEB-PLAN] the chosen Plan scenario follows its reshuffled dat
     body: JSON.stringify({
       viewport: FOLD_VIEWPORT,
       reshuffle: await reshuffle.boundingBox(),
-      preview: await firstPreview.boundingBox(),
+      preview: await preview.boundingBox(),
     }),
     contentType: 'application/json',
   })
   await expect(figure).toHaveCount(0)
-  await expect(firstPreview).toHaveAccessibleName(/preview outfit/i)
-  await firstPreview.click()
-  const dialog = page.getByRole('dialog', { name: 'Preview outfit' })
+  await expect(previewOpeners).toHaveCount(1)
+  await expect(preview).toHaveAccessibleName(/preview outfit/i)
+  await preview.click()
+  const dialog = page.getByRole('dialog', { name: /^Preview outfit for .+/i })
   const scenarios = dialog.getByTestId(/^planner-preview-scenario-/)
+  const firstDate = dialog.getByTestId(`planner-preview-date-${FIRST_DAY}`)
+  const nextDate = dialog.getByTestId(`planner-preview-date-${NEXT_READY_DAY}`)
   await expect(dialog).toBeVisible()
+  await expect(dialog.getByTestId(/^planner-preview-date-/)).toHaveCount(2)
+  await expect(firstDate).toBeVisible()
+  await expect(nextDate).toBeVisible()
+  await expect(dialog.getByTestId(`planner-preview-date-${FAILED_DAY}`)).toHaveCount(0)
   await expect(scenarios).toHaveCount(0)
   await expectFigurePieces(figure, [`${FIRST_DAY}-morning-v1`])
   await page.keyboard.press('Escape')
   await expect(figure).toHaveCount(0)
-  await expect(firstPreview).toBeFocused()
+  await expect(preview).toBeFocused()
 
   const density = page.getByRole('combobox', { name: 'Looks per day' })
   await density.selectOption('2')
-  await firstPreview.click()
+  await preview.click()
   await expect(scenarios).toHaveText(['Morning', 'Midday'])
   const midday = dialog.getByTestId('planner-preview-scenario-midday')
   await midday.click()
@@ -153,9 +160,8 @@ test('[P0] [FIGURE-WEB-PLAN] the chosen Plan scenario follows its reshuffled dat
   )
   await page.keyboard.press('Escape')
   await expect(figure).toHaveCount(0)
-  await expect(firstPreview).toBeFocused()
-
-  await expect(page.getByTestId(`planner-preview-outfit-${FAILED_DAY}`)).toHaveCount(0)
+  await expect(preview).toBeFocused()
+  expect(requestedDates).toEqual([])
 
   await reshuffle.focus()
   try {
@@ -169,17 +175,17 @@ test('[P0] [FIGURE-WEB-PLAN] the chosen Plan scenario follows its reshuffled dat
     await expect(reshuffle).toHaveAttribute('aria-disabled', 'true')
     await expect(reshuffle).toBeFocused()
     await expect(nextReshuffle).toBeDisabled()
-    await expect(firstPreview).toBeEnabled()
+    await expect(preview).toBeEnabled()
     await expect(retry).toBeEnabled()
 
     await page.keyboard.press('Space')
     await page.keyboard.press('Enter')
     await page.keyboard.press('Tab')
-    await expect(firstPreview).toBeFocused()
+    await expect(preview).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(retry).toBeFocused()
     await page.keyboard.press('Shift+Tab')
-    await expect(firstPreview).toBeFocused()
+    await expect(preview).toBeFocused()
     await page.keyboard.press('Shift+Tab')
     await expect(reshuffle).toBeFocused()
   } finally {
@@ -194,15 +200,21 @@ test('[P0] [FIGURE-WEB-PLAN] the chosen Plan scenario follows its reshuffled dat
   await expect(reshuffle).toBeFocused()
   await expect(nextReshuffle).toBeEnabled()
   expect(requestedDates).toEqual([FIRST_DAY])
-  await firstPreview.click()
+  await preview.click()
   await dialog.getByTestId('planner-preview-scenario-morning').click()
   await expectFigurePieces(figure, [`${FIRST_DAY}-morning-v2`])
-  await page.keyboard.press('Escape')
-  await nextPreview.click()
+  const firstDayName = (await firstDate.textContent())!.trim()
+  await expect(dialog).toHaveAccessibleName(`Preview outfit for ${firstDayName}`)
+  await nextDate.click()
+  const nextDayName = (await nextDate.textContent())!.trim()
+  await expect(dialog).toHaveAccessibleName(`Preview outfit for ${nextDayName}`)
   await dialog.getByTestId('planner-preview-scenario-morning').click()
   await expectFigurePieces(figure, [`${NEXT_READY_DAY}-morning-v1`])
   await testInfo.attach('opened-plan-outfit-figure', {
     body: await page.screenshot({ animations: 'disabled' }),
     contentType: 'image/png',
   })
+  await page.keyboard.press('Escape')
+  await expect(preview).toBeFocused()
+  expect(requestedDates).toEqual([FIRST_DAY])
 })

@@ -687,8 +687,8 @@ describe('PlannerScreen (Story 5.5)', () => {
     const button = await screen.findByTestId(`planner-reshuffle-${target}`)
     const preview = screen.getByTestId(`planner-preview-outfit-${target}`)
     const next = screen.getByTestId(`planner-reshuffle-${other}`)
-    const nextPreview = screen.getByTestId(`planner-preview-outfit-${other}`)
     const retry = screen.getByTestId('planner-day-error-retry')
+    expect(screen.getAllByTestId(/^planner-preview-outfit-/)).toEqual([preview])
     const reshuffles = screen.getAllByTestId(/^planner-reshuffle-\d/)
     expect(reshuffles).toHaveLength(6)
     for (const action of reshuffles)
@@ -714,11 +714,11 @@ describe('PlannerScreen (Story 5.5)', () => {
       await userEvent.keyboard('{Enter}')
       press(next)
       expect(button).toHaveFocus()
-      for (const stop of [preview, nextPreview, retry]) {
+      for (const stop of [preview, retry]) {
         await userEvent.keyboard('{Tab}')
         expect(stop).toHaveFocus()
       }
-      for (const stop of [nextPreview, preview, button]) {
+      for (const stop of [preview, button]) {
         await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
         expect(stop).toHaveFocus()
       }

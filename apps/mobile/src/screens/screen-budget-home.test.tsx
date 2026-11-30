@@ -414,7 +414,11 @@ describe('Screen budget: native Today', () => {
         release()
       }
       if (outcome === 'loaded') {
-        expect(await screen.findByTestId('today-outfit-photo-0')).toBeVisible()
+        const original = await screen.findByTestId('today-outfit-photo-0')
+        expect(original).toBeVisible()
+        const { width, height } = original.getBoundingClientRect()
+        expect(width).toBeGreaterThan(0)
+        expect(height).toBeGreaterThan(0)
         expect(screen.queryByTestId('today-outfit-catalog-0')).toBeNull()
         expect(await screen.findByTestId('outfit-figure-photo-0')).toBeVisible()
         expect(screen.getByTestId('outfit-figure-photo-0')).toHaveAttribute(

@@ -447,20 +447,24 @@ function ErrorDayCard({ onRetry }: { onRetry: () => void }) {
 
 function ReadyDayCard({
   day,
-  looksPerDay,
+  visibleOutfits,
+  dayLabel,
   isBusy,
   isReshuffling,
   notice,
   onReshuffle,
+  preview,
 }: {
   day: PlannerReadyDay
-  looksPerDay: PlannerLooksPerDay
+  visibleOutfits: readonly PlannerScenarioOutfit[]
+  dayLabel: string
   isBusy: boolean
   isReshuffling: boolean
   notice: DayNotice | undefined
   onReshuffle: () => void
+  preview?: React.ReactNode
 }) {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
   const palette = useAppTheme().palette
   const tone = useTone()
   // RN Web turns Pressable's disabled state into a native button attribute.
@@ -472,11 +476,6 @@ function ReadyDayCard({
       else if (!isReshuffling) button.removeAttribute('aria-disabled')
     },
     [isBusy, isReshuffling]
-  )
-  const visibleOutfits = visiblePlannerOutfits(day.outfits, looksPerDay)
-  const dayLabel = formatPlannerDayLabel(
-    day.planDate,
-    i18n.resolvedLanguage ?? i18n.language
   )
   return (
     <View
@@ -524,11 +523,7 @@ function ReadyDayCard({
         )}
       </Pressable>
 
-      <PlannerOutfitPreview
-        date={day.planDate}
-        dayLabel={dayLabel}
-        outfits={visibleOutfits}
-      />
+      {preview}
 
       {notice ? (
         <Text
@@ -755,6 +750,28 @@ function MemberPlannerBody({
   )
 
   const freePreview = screenState === 'signed_out' || screenState === 'locked'
+  const readyDays = new Map(
+    week?.days.flatMap((day) =>
+      day.status === 'ready'
+        ? [
+            [
+              day.planDate,
+              {
+                date: day.planDate,
+                dayLabel: formatPlannerDayLabel(
+                  day.planDate,
+                  i18n.resolvedLanguage ?? i18n.language
+                ),
+                outfits: visiblePlannerOutfits(day.outfits, preference?.count ?? 1),
+              },
+            ] as const,
+          ]
+        : []
+    )
+  )
+  const previewDays = Array.from(readyDays.values()).filter(({ outfits }) =>
+    outfits.some(({ garmentIds }) => garmentIds.length > 0)
+  )
   return (
     <>
       {/* Story CC-7.9 D6: the top bar or the Looks segment names the section, so the body
@@ -819,20 +836,30 @@ function MemberPlannerBody({
               hasReadyDays={week.daysReady > 0}
               onChange={changeLooksPerDay}
             />
-            {week.days.map((day) =>
-              day.status === 'ready' ? (
-                <ReadyDayCard
-                  key={day.planDate}
-                  day={day}
-                  looksPerDay={preference.count}
-                  isBusy={busyDate === day.planDate}
-                  isReshuffling={busyDate !== null}
-                  notice={dayNotices[day.planDate]}
-                  onReshuffle={() => {
-                    void handleReshuffle(day)
-                  }}
-                />
-              ) : (
+            {week.days.map((day) => {
+              if (day.status === 'ready') {
+                const ready = readyDays.get(day.planDate)!
+                return (
+                  <ReadyDayCard
+                    key={day.planDate}
+                    day={day}
+                    visibleOutfits={ready.outfits}
+                    dayLabel={ready.dayLabel}
+                    isBusy={busyDate === day.planDate}
+                    isReshuffling={busyDate !== null}
+                    notice={dayNotices[day.planDate]}
+                    onReshuffle={() => {
+                      void handleReshuffle(day)
+                    }}
+                    preview={
+                      day.planDate === previewDays[0]?.date && (
+                        <PlannerOutfitPreview days={previewDays} />
+                      )
+                    }
+                  />
+                )
+              }
+              return (
                 <ErrorDayCard
                   key={day.planDate}
                   onRetry={() => {
@@ -840,7 +867,7 @@ function MemberPlannerBody({
                   }}
                 />
               )
-            )}
+            })}
           </>
         ) : (
           <PlannerLoading />

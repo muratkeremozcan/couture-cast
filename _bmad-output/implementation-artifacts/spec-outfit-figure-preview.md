@@ -2,13 +2,14 @@
 title: See an outfit on a figure
 type: feature
 created: '2026-11-29'
-status: in-review
+status: built
 baseline_revision: 5730ec1c25fc8347a2299267bcee862f089a135b
 route: full
 route_source: auto
 risk: medium
 review: quick
 review_source: pinned
+lenses_ran: [antigravity]
 ---
 
 <frozen-after-approval reason="Approved scope from the coordinator">
@@ -65,14 +66,37 @@ show the same neutral illustration on web and native.
 - [x] Add a single explicit Plan preview on web and native. Check both files against #322 before
       asking the coordinator to clear the base for publication.
 - [x] Add Step 95 to the learning path with TEA's test backlinks and verify numbering against main.
-- [ ] Run touched workspace type checks and lint. Freeze the same diff for Antigravity and
+- [x] Run touched workspace type checks and lint. Freeze the same diff for Antigravity and
       defensive static Codex Security. External test lanes use the coordinator's CI slot.
 
 ## Implementation notes
 
 ## Plan change log
 
+The review identified a risk to Plan's seven-target phone budget. The first ready card now
+has the single Preview outfit entry. The dialog offers ready dates and the visible scenarios
+for the chosen date. Both surfaces derive the day cards and dialog from the same scenario slices.
+
 ## Review triage log
+
+The independent review and defensive static Codex Security used base
+`2f0c9158c997b23975c4451e8f95232e7aa3f267` and head
+`242aed8c367ba059ada554b2021c499c3eeb6437`. Codex Security closed 77 file receipts with
+zero reportable findings at that pin.
+
+| Finding                     | Disposition                                                                                                                                                      |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F1 Native photo bounds      | Give the thumbnail an explicit size so loaded Swap photos keep their dimensions. Check both the tile and sheet option.                                           |
+| F2 Enlarged text            | Use content-height Swap rows in two columns at enlarged text size. Keep the normal picture at 176px.                                                             |
+| F3 Plan fold                | Use one Preview outfit entry with a date choice. Keep the first Reshuffle and the mixed-week Retry traversal. Hosted tests measure the seven-target budget.      |
+| F4 Compact cutouts          | Keep authorized photos in visible Swap tiles when the figure is in Outfit details.                                                                               |
+| F5 Native Plan focus        | Name the sheet for the selected date. Focus its heading on open and restore focus to the trigger on close.                                                       |
+| F6 Native Ideas width       | Stack the figure and named Pin cards at 320px and enforce a minimum list width on wider screens.                                                                 |
+| F7 Parity and test coverage | Use the theme's large radius and standalone category translations. Cover the opt-in on the three API entry points, the format rule, and account switch in Saved. |
+
+The web Home wardrobe read already passes `today: true` through `useHomeWardrobe` to the media
+opt-in in `listGarmentsFromWeb`. The modal stack captures Escape before the parent Planner handler.
+Looks production uses the inline rail.
 
 ## Integration map
 
@@ -100,10 +124,10 @@ Garment label. Plan keeps untagged identities in the read-only list without inve
 The web and native visual comparison flows cover intentional Today and Looks changes. Refresh
 affected baselines from the matched integrated CI capture after UX review.
 
-The preview introduces a keyboard stop between a ready day's Reshuffle and a later failed day's
-Retry. Update the integrated mixed-week keyboard witness to traverse both controls, keep its
-single-POST assertion, and verify Reshuffle focus through settlement. Measure the first action
-and ordered fold targets at 390 x 664 and 390 x 844 against the same fixture on the final base.
+The preview introduces one keyboard stop between the first ready day's Reshuffle and a later
+failed day's Retry. The mixed-week tests cover the route in both directions, one POST, and focus
+through settlement. Hosted checks measure the first action and ordered fold targets at 390 x 664
+and 390 x 844 against the same fixtures from the release base.
 
 The release base is `2f0c9158c997b23975c4451e8f95232e7aa3f267`. Both Planner screens share
 their visible scenario slice between the list and the preview. The inherited browser and native

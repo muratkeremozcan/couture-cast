@@ -23510,8 +23510,9 @@ The same view follows their current selection on web and native.
    Layer positions cover tops, bottoms, dresses, outerwear, shoes and accessories.
 2. An owner-scoped signed image can supply the artwork when capture recorded background cleanup.
    Missing, opaque, expired and failed images use category art at the same position.
-3. Today uses the existing 176px picture frame. At narrow widths, enlarged text, or with five
-   or more pieces, open the existing Outfit details or sample editor to see the figure.
+3. Today uses the existing 176px picture frame at standard text size. At narrow widths,
+   enlarged text, or with five or more pieces, open Outfit details or Edit sample to see the figure.
+   At enlarged text sizes the Swap grid grows with its labels.
 4. The Plan preview follows the scenarios visible in the ready day. The compact week and
    existing Reshuffle and Retry retain their jobs.
 
@@ -23530,9 +23531,9 @@ The same view follows their current selection on web and native.
    open **Outfit details** for a live look or **Edit sample** for a sample look.
 2. Open **Looks > Ideas**. Pin a piece, shuffle, and check that it stays in the figure.
    Save the result. Open it from **Looks > Saved** and review its figure and piece list.
-3. Open **Looks > Plan** with an entitled account. Find a ready day and select
-   **Preview outfit** after **Reshuffle**. Change the scenario when the dialog offers
-   more than one. Close it and confirm focus returns to the same **Preview outfit** control.
+3. Open **Looks > Plan** with an entitled account. Select **Preview outfit** after the first
+   available **Reshuffle**. Choose a ready date, then a scenario when the dialog offers
+   more than one. Close it and confirm focus returns to **Preview outfit**.
 4. For a trip, select a saved look from the compact date picker. Open the look from
    **Looks > Saved** to inspect its figure. Closet's multi-recipe **Style this piece**
    panel remains a candidate for when a single recipe has its own detail.
@@ -23565,6 +23566,8 @@ The same view follows their current selection on web and native.
 - [Web Saved detail](../../playwright/tests/looks-saved-look-detail.spec.ts) and
   [native Saved detail](../../apps/mobile/src/features/looks/saved-look-detail.test.tsx)
   cover the reopened composition and missing pieces.
+- The [web Saved account-switch test](../../apps/web/src/app/components/looks/saved-look-detail-screen.test.tsx)
+  checks that a late response cannot display the prior member's figure or photo.
 - [Web Plan](../../playwright/tests/outfit-figure-plan.spec.ts) and
   [native Looks Plan](../../apps/mobile/src/screens/looks-screen.test.tsx) cover the selected day,
   scenario choices, reshuffle and focus return.
@@ -23573,6 +23576,14 @@ The same view follows their current selection on web and native.
   cover travel from the pending Reshuffle through Preview outfit to Retry and back.
 - The [ritual signing tests](../../apps/api/src/modules/personalization/ritual-garment-photo.service.spec.ts)
   cover owner scope, guardian permission and the opt-in hint.
+- The [wardrobe](../../apps/api/src/modules/wardrobe/wardrobe.controller.spec.ts),
+  [Saved](../../apps/api/src/modules/wardrobe/wardrobe-saved-look.controller.spec.ts) and
+  [Planner](../../apps/api/src/modules/personalization/planner.controller.spec.ts) controller tests
+  check which requests pass the media opt-in to the service.
+- The [shared figure tests](../../packages/utils/src/sample-wardrobe/outfit-figure.spec.ts),
+  [Today slot tests](../../packages/utils/src/sample-wardrobe/today-outfit.spec.ts) and
+  [media request test](../../packages/api-client/testing/outfit-figure-media.spec.ts) cover
+  placement, unknown pieces and the opt-in request's headers and cancellation.
 - The [Android visual flow](../../maestro/shell-visual-snapshots.yaml) checks the figure through
   the packaged native app and retains screenshot comparison. Spoken assistive output needs
   separate device evidence.

@@ -4,6 +4,7 @@
 import type { PrismaClient } from '@prisma/client'
 import { buildWardrobeObjectPath } from '@couture/utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { garmentCutoutHint } from '../wardrobe/garment-cutout-hint.js'
 import { GuardianConsentStateService } from '../auth/guardian-consent-state.service.js'
 import type { RequestAuthContext } from '../auth/security.types.js'
 import type { WardrobeStorage } from '../wardrobe/wardrobe-storage.adapter.js'
@@ -138,5 +139,20 @@ describe('Today ritual garment photo access', () => {
       cutout: true,
     })
     expect(result?.get(shoesId)).toEqual({ id: shoesId, category: 'shoes' })
+  })
+
+  it('keeps the cutout hint off for JPEG, unprocessed photos and legacy readers', () => {
+    expect(
+      garmentCutoutHint({ has_bg_cleanup: true, mime_type: 'image/jpeg' }, true)
+    ).toEqual({})
+    expect(
+      garmentCutoutHint({ has_bg_cleanup: false, mime_type: 'image/png' }, true)
+    ).toEqual({})
+    expect(
+      garmentCutoutHint({ has_bg_cleanup: true, mime_type: 'image/webp' }, false)
+    ).toEqual({})
+    expect(
+      garmentCutoutHint({ has_bg_cleanup: true, mime_type: 'image/webp' }, true)
+    ).toEqual({ cutout: true })
   })
 })

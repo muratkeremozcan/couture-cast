@@ -524,6 +524,7 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
     const preview = page.getByTestId(`planner-preview-outfit-${PLAN_DATE}`)
     const other = page.getByTestId('planner-reshuffle-2026-11-22')
     const retry = page.getByTestId('planner-retry-2026-11-21')
+    await expect(page.getByTestId(/^planner-preview-outfit-/)).toHaveCount(1)
     await expect(action).toBeEnabled()
     await action.focus()
     await expect(action).toBeFocused()

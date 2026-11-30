@@ -307,7 +307,7 @@ export function MemberLookbook({
   const canShuffle = canShuffleMemberLookbook(result, pinned)
   const edited = isMemberLookbookDraftEdited(base, result, pinned)
   const busy = mutating || draft === undefined
-  const singleColumn = fontScale >= 1.5 && width <= 400
+  const singleColumn = width < 360 || (fontScale >= 1.5 && width <= 400)
 
   const commit = (next: MemberLookbookDraft) => {
     if (!isCurrent()) return
@@ -586,6 +586,6 @@ const styles = StyleSheet.create({
   outfit: { borderWidth: 1 },
   rows: { flexDirection: 'row', flexWrap: 'wrap' },
   stackedFigure: { flexDirection: 'column' },
-  figurePieces: { flex: 1 },
+  figurePieces: { flex: 1, minWidth: 144 },
   piece: { alignItems: 'center' },
 })

@@ -18,6 +18,7 @@ import {
   SAMPLE_CATALOG,
   sampleGarmentText,
 } from '@couture/utils'
+import deDE from '../../apps/web/src/i18n/locales/de-DE.json'
 import { expect, test } from '../support/fixtures/merged-fixtures'
 import {
   FIXED_NOW,
@@ -213,6 +214,11 @@ test.describe('CC-7.14 Today outfit picture @local-lane', () => {
     const dress = figure.getByTestId('outfit-figure-piece-0')
     await expect(dress.locator('img')).toHaveJSProperty('naturalWidth', 72)
     await expect(dress.locator('img')).toHaveAttribute('referrerpolicy', 'no-referrer')
+    const compactTilePhoto = page
+      .getByTestId('today-outfit-slot-0')
+      .locator(`img[src="${photo.url}"]`)
+    await expect(compactTilePhoto).toHaveJSProperty('naturalWidth', 72)
+    await expect(compactTilePhoto).toBeVisible()
     expect(requested).toContain(invalidUrl)
     expect(requested).not.toContain(expiredUrl)
     expect(await figure.boundingBox()).toEqual(before)
@@ -602,7 +608,7 @@ for (const { width, colorScheme } of [
         const category = strings.values.category[garment.category]
         const action = formatPreviewString(strings.outfit.swap, { category })
         return {
-          category,
+          category: deDE.wardrobe.tagEditor.category[garment.category],
           accessibleName: `${action}: ${sampleGarmentText(garment, strings).name}`,
         }
       })

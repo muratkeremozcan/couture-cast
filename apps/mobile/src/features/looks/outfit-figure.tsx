@@ -20,7 +20,7 @@ export function OutfitPieceArt({
   piece,
   index,
   frame,
-  size,
+  size = 72,
   today = false,
 }: {
   piece: Pick<Layer, 'category' | 'art'> & Pick<OutfitFigurePiece, 'imageAccess'>
@@ -36,13 +36,14 @@ export function OutfitPieceArt({
   const url =
     access && beforeExpiry && unavailableUrl !== access.url ? access.url : undefined
   const loaded = url !== undefined && loadedUrl === url
+  const tileSize = size + 12
 
   return (
     <View
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       testID={today ? `today-outfit-${loaded ? 'photo' : 'catalog'}-${index}` : undefined}
-      style={frame ? StyleSheet.absoluteFill : undefined}
+      style={frame ? StyleSheet.absoluteFill : { width: tileSize, height: tileSize }}
     >
       {!loaded && (
         <View testID={frame ? `outfit-figure-fallback-${index}` : undefined}>
@@ -76,7 +77,10 @@ export function OutfitFigure({
   label: string
   today?: boolean
 }) {
-  const { cardMuted, line, lineStrong } = useTokens().colors
+  const {
+    colors: { cardMuted, line, lineStrong },
+    radius,
+  } = useTokens()
   const layers = outfitFigureLayers(pieces)
   if (layers.length === 0) return null
   return (
@@ -85,7 +89,7 @@ export function OutfitFigure({
       accessibilityLabel={label}
       accessible
       testID="outfit-figure"
-      style={[styles.figure, { backgroundColor: cardMuted }]}
+      style={[styles.figure, { backgroundColor: cardMuted, borderRadius: radius.lg }]}
     >
       <Svg viewBox={OUTFIT_FIGURE_VIEWBOX} width="100%" height="100%" accessible={false}>
         <Path d={OUTFIT_FIGURE_FORM} fill={line} stroke={lineStrong} />
@@ -118,7 +122,6 @@ const styles = StyleSheet.create({
     height: OUTFIT_FIGURE_HEIGHT,
     alignSelf: 'center',
     flexShrink: 0,
-    borderRadius: 8,
     overflow: 'hidden',
   },
   layer: { position: 'absolute' },

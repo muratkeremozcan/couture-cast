@@ -97,6 +97,7 @@ export function TodayOutfitPicture({
   getSampleOptions?: (index: number) => SampleSwapOptions | undefined
   onChoose: (index: number, slot: TodaySlot) => void
 }) {
+  const { t } = useTranslation()
   const { compact, enlarged } = usePictureLayout(slots.length)
   const palette = useHeroPalette()
   const { scrim } = useTokens()
@@ -144,64 +145,75 @@ export function TodayOutfitPicture({
     </Pressable>
   )
 
+  const slotButtons = slots.map((slot, index) => {
+    const category = strings.values.category[slot.category]
+    const ownPhoto = slot.imageAccess && !slot.imageAccess.cutout
+    const pictureSlot = compact || ownPhoto ? slot : { ...slot, imageAccess: null }
+    return (
+      <Pressable
+        key={index}
+        ref={(node) => {
+          if (node) buttons.current.set(index, node)
+          else buttons.current.delete(index)
+        }}
+        testID={`today-outfit-slot-${index}`}
+        accessibilityRole="button"
+        accessibilityLabel={`${formatPreviewString(strings.outfit.swap, { category })}: ${slotName(slot, strings, locale)}`}
+        style={[
+          styles.slot,
+          compact && !enlarged ? styles.compactTile : styles.splitTile,
+          enlarged ? styles.enlargedTile : styles.fixedTile,
+          { backgroundColor: palette.cardMuted, borderColor: palette.line },
+        ]}
+        onPress={() => {
+          invoker.current = buttons.current.get(index) ?? null
+          setSwappingIndex(index)
+        }}
+      >
+        {!enlarged && (compact || ownPhoto) && (
+          <View style={styles.tilePhoto}>
+            <OutfitPieceArt
+              key={slot.itemId}
+              piece={pictureSlot}
+              index={index}
+              size={26}
+              today
+            />
+          </View>
+        )}
+        <Text style={[styles.category, { color: palette.ink }]}>
+          {t(`wardrobe.tagging.options.category.${slot.category}`)} ↔
+        </Text>
+      </Pressable>
+    )
+  })
+
   return (
     <>
       <View
         testID="today-outfit-picture"
-        style={[styles.picture, { backgroundColor: palette.page }]}
+        style={[
+          styles.picture,
+          enlarged ? styles.enlargedPicture : styles.fixedPicture,
+          { backgroundColor: palette.page },
+        ]}
       >
         {!compact && <OutfitFigure pieces={slots} label={figureLabel} today />}
-        <ScrollView
-          style={styles.slotArea}
-          contentContainerStyle={[
-            styles.pictureContent,
-            slots.length <= (compact ? 3 : 2) && styles.singleRow,
-          ]}
-          nestedScrollEnabled
-          scrollEnabled={compact && slots.length > 6}
-        >
-          {slots.map((slot, index) => {
-            const category = strings.values.category[slot.category]
-            const ownPhoto = slot.imageAccess && !slot.imageAccess.cutout
-            const pictureSlot = ownPhoto ? slot : { ...slot, imageAccess: null }
-            return (
-              <Pressable
-                key={index}
-                ref={(node) => {
-                  if (node) buttons.current.set(index, node)
-                  else buttons.current.delete(index)
-                }}
-                testID={`today-outfit-slot-${index}`}
-                accessibilityRole="button"
-                accessibilityLabel={`${formatPreviewString(strings.outfit.swap, { category })}: ${slotName(slot, strings, locale)}`}
-                style={[
-                  styles.slot,
-                  compact ? styles.compactTile : styles.splitTile,
-                  { backgroundColor: palette.cardMuted, borderColor: palette.line },
-                ]}
-                onPress={() => {
-                  invoker.current = buttons.current.get(index) ?? null
-                  setSwappingIndex(index)
-                }}
-              >
-                {!enlarged && (compact || ownPhoto) && (
-                  <View style={styles.tilePhoto}>
-                    <OutfitPieceArt
-                      key={slot.itemId}
-                      piece={pictureSlot}
-                      index={index}
-                      size={26}
-                      today
-                    />
-                  </View>
-                )}
-                <Text style={[styles.category, { color: palette.ink }]}>
-                  {category} ↔
-                </Text>
-              </Pressable>
-            )
-          })}
-        </ScrollView>
+        {enlarged ? (
+          <View style={styles.pictureContent}>{slotButtons}</View>
+        ) : (
+          <ScrollView
+            style={styles.slotArea}
+            contentContainerStyle={[
+              styles.pictureContent,
+              slots.length <= (compact ? 3 : 2) && styles.singleRow,
+            ]}
+            nestedScrollEnabled
+            scrollEnabled={compact && slots.length > 6}
+          >
+            {slotButtons}
+          </ScrollView>
+        )}
       </View>
       <EdgeToEdgeModal
         visible={current !== undefined}
@@ -285,12 +297,17 @@ export function TodayOutfitPicture({
 
 const styles = StyleSheet.create({
   picture: {
-    height: pictureHeight,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 4,
     borderRadius: 8,
+  },
+  fixedPicture: { height: pictureHeight },
+  enlargedPicture: {
+    minHeight: pictureHeight,
+    flexDirection: 'column',
+    alignItems: 'stretch',
   },
   slotArea: { height: pictureHeight, flex: 1 },
   pictureContent: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, padding: 4 },
@@ -299,13 +316,14 @@ const styles = StyleSheet.create({
   splitTile: { width: '46%' },
   slot: {
     minWidth: 44,
-    height: 80,
     borderWidth: 1,
     borderRadius: 8,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
   },
+  fixedTile: { height: 80 },
+  enlargedTile: { minHeight: 80, paddingVertical: 8 },
   tilePhoto: { position: 'relative' },
   category: {
     fontSize: 12,

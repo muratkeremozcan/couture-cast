@@ -112,6 +112,7 @@ import { server } from '@/src/test-utils/msw/server'
 import { figurePieceIds } from '@/src/test-utils/outfit-figure'
 import { createSavedLooksMswHandlers } from '@/src/test-utils/saved-looks-msw'
 import { WithTabHeader, setBudgetViewport } from '@/src/test-utils/screen-budget'
+import { setViewport } from '@/src/test-utils/viewport'
 import { AppThemeProvider } from '@/src/theme/theme-context'
 
 const MEMBER = 'looks-member'
@@ -1288,6 +1289,30 @@ describe('Native Looks tab (Story CC-7.12)', () => {
       return within(lookbook)
     }
 
+    it('[FIGURE-NATIVE-IDEAS] fits the French Pin controls alongside the figure at 320 px', async () => {
+      await setViewport(320, 640)
+      await i18n.changeLanguage('fr-FR')
+      tabParams.set({ segment: 'ideas' })
+      serveFeed({})
+
+      const card = await openEditableLookbook()
+      expect(card.getByTestId('outfit-figure')).toBeVisible()
+      const pins = card.getAllByRole('button', { name: /^Épingler:/i })
+      expect(pins.length).toBeGreaterThan(0)
+      for (const pin of pins) {
+        const piece = pin.closest<HTMLElement>('[data-testid^="lookbook-piece-"]')!
+        expect(piece).not.toBeNull()
+        const tile = piece.getBoundingClientRect()
+        const button = pin.getBoundingClientRect()
+        expect(button.width).toBeGreaterThanOrEqual(44)
+        expect(button.height).toBeGreaterThanOrEqual(44)
+        expect(button.left).toBeGreaterThanOrEqual(tile.left - 1)
+        expect(button.right).toBeLessThanOrEqual(tile.right + 1)
+      }
+      await userEvent.click(pins[0]!)
+      expect(pins[0]).toHaveAttribute('aria-pressed', 'true')
+    })
+
     it('[P0] [7.22-SCOPE] restores a member’s pin on return and opens another member’s draft unpinned', async () => {
       tabParams.set({ segment: 'ideas' })
       serveFeed({ looks: [look('look-1', at(20))] })
@@ -1527,6 +1552,8 @@ describe('Native Looks tab (Story CC-7.12)', () => {
     it('[P0] [FIGURE-NATIVE-PLAN] previews a selected date with the current reshuffle result', async () => {
       await setFoldViewport()
       const date = '2026-11-20'
+      const failedDate = '2026-11-21'
+      const nextDate = '2026-11-22'
       const readyDay = (planDate: string, version: number): PlannerReadyDay => ({
         status: 'ready',
         planDate,
@@ -1562,10 +1589,18 @@ describe('Native Looks tab (Story CC-7.12)', () => {
                 locationId: 'home-city',
                 timezone: 'America/Chicago',
                 anchorDate: date,
-                daysReady: 7,
-                days: Array.from({ length: 7 }, (_, index) =>
-                  readyDay(`2026-11-${20 + index}`, 1)
-                ),
+                daysReady: 2,
+                days: Array.from({ length: 7 }, (_, index) => {
+                  const planDate = `2026-11-${20 + index}`
+                  return planDate === date || planDate === nextDate
+                    ? readyDay(planDate, 1)
+                    : {
+                        status: 'error',
+                        planDate,
+                        errorCode: 'generation_failed',
+                        retryable: true,
+                      }
+                }),
               },
             })
           )
@@ -1585,15 +1620,25 @@ describe('Native Looks tab (Story CC-7.12)', () => {
       await userEvent.click(segmentTab('plan'))
       expectOpenSegment('plan')
       const day = within(await screen.findByTestId(`planner-day-${date}`))
-      const preview = day.getByRole('button', { name: /preview outfit/i })
+      const preview = screen.getByTestId(`planner-preview-outfit-${date}`)
       const reshuffle = day.getByTestId(`planner-reshuffle-${date}`)
       expectFirstContentInFold(
         reshuffle,
         'first Plan daily action with the preview entry'
       )
       expect(screen.queryByTestId('outfit-figure')).toBeNull()
+      expect(screen.getAllByTestId(/^planner-preview-outfit-/)).toEqual([preview])
       await userEvent.click(preview)
-      const dialog = await screen.findByTestId('planner-outfit-preview')
+      const dialog = await screen.findByRole('dialog', {
+        name: /^Preview outfit for .+/i,
+      })
+      await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true))
+      const firstChoice = within(dialog).getByTestId(`planner-preview-date-${date}`)
+      expect(dialog).toHaveAccessibleName(`Preview outfit for ${firstChoice.textContent}`)
+      expect(within(dialog).getAllByTestId(/^planner-preview-date-/)).toHaveLength(2)
+      expect(
+        within(dialog).queryByTestId(`planner-preview-date-${failedDate}`)
+      ).toBeNull()
       expect(within(dialog).queryAllByTestId(/^planner-preview-scenario-/)).toEqual([])
       expect(figurePieceIds(within(dialog).getByTestId('outfit-figure'))).toEqual([
         `${date}-morning-v1`,
@@ -1613,7 +1658,10 @@ describe('Native Looks tab (Story CC-7.12)', () => {
         expect(day.getAllByText('Light layer version 2.').length).toBeGreaterThan(0)
       )
       await userEvent.click(preview)
-      const updated = within(await screen.findByTestId('planner-outfit-preview'))
+      const updatedDialog = await screen.findByRole('dialog', {
+        name: /^Preview outfit for .+/i,
+      })
+      const updated = within(updatedDialog)
       const figure = updated.getByTestId('outfit-figure')
       expect(figurePieceIds(figure)).toEqual([`${date}-morning-v2`])
       expect(within(figure).getByTestId('outfit-figure-fallback-0')).toBeVisible()
@@ -1627,6 +1675,16 @@ describe('Native Looks tab (Story CC-7.12)', () => {
       expect(midday).toHaveFocus()
       expect(midday).toHaveAttribute('aria-selected', 'true')
       expect(figurePieceIds(figure)).toEqual([`${date}-midday-v2`])
+
+      const nextChoice = updated.getByTestId(`planner-preview-date-${nextDate}`)
+      await userEvent.click(nextChoice)
+      expect(updatedDialog).toHaveAccessibleName(
+        `Preview outfit for ${nextChoice.textContent}`
+      )
+      await userEvent.click(updated.getByRole('button', { name: 'Morning' }))
+      expect(figurePieceIds(figure)).toEqual([`${nextDate}-morning-v1`])
+      await userEvent.click(updated.getByTestId('planner-outfit-preview-close'))
+      await waitFor(() => expect(preview).toHaveFocus())
     })
 
     it('[P0] [D10] a free member on Plan sees the free preview with one Upgrade to Profile', async () => {

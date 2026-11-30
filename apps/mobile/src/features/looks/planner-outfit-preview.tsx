@@ -1,5 +1,12 @@
 import { useRef, useState, type ComponentRef } from 'react'
-import { Pressable, ScrollView, StyleSheet } from 'react-native'
+import {
+  AccessibilityInfo,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text as NativeText,
+} from 'react-native'
 import { useTranslation } from 'react-i18next'
 import type { PlannerScenarioOutfit } from '@couture/api-client/contracts/http'
 import { getGuestPreviewStrings, plannerOutfitFigurePieces } from '@couture/utils'
@@ -9,51 +16,65 @@ import {
   useModalInsets,
 } from '@/components/edge-to-edge-modal'
 import { Text, View } from '@/components/themed'
+import { useModalAnimation } from '@/src/hooks/use-modal-animation'
+import { safeFindNodeHandle } from '@/src/lib/accessibility-focus'
 import { useAppTheme } from '@/src/theme/theme-context'
 import { useTokens } from '@/src/theme/tokens'
 import { OutfitFigure } from './outfit-figure'
 
-export function PlannerOutfitPreview({
-  date,
-  dayLabel,
-  outfits,
-}: {
+type PreviewDay = {
   date: string
   dayLabel: string
   outfits: readonly PlannerScenarioOutfit[]
-}) {
+}
+
+export function PlannerOutfitPreview({ days }: { days: readonly PreviewDay[] }) {
   const { t, i18n } = useTranslation()
   const { colors, scrim } = useTokens()
   const { palette } = useAppTheme()
   const { bottom } = useModalInsets()
+  const animation = useModalAnimation('slide')
   const invoker = useRef<ComponentRef<typeof Pressable>>(null)
-  const [scenario, setScenario] = useState<PlannerScenarioOutfit['scenario'] | null>(null)
-  const available = outfits.filter(({ garmentIds }) => garmentIds.length > 0)
-  const first = available[0]
-  if (!first) return null
-  const selected = available.find((outfit) => outfit.scenario === scenario) ?? first
+  const heading = useRef<NativeText>(null)
+  const [selection, setSelection] = useState<{
+    date: string
+    scenario?: PlannerScenarioOutfit['scenario']
+  } | null>(null)
+  const firstDay = days[0]
+  const day = days.find(({ date }) => date === selection?.date) ?? firstDay
+  if (!firstDay || !day) return null
+  const available = day.outfits.filter(({ garmentIds }) => garmentIds.length > 0)
+  const selected =
+    available.find(({ scenario }) => scenario === selection?.scenario) ?? available[0]
+  if (!selected) return null
   const pieces = plannerOutfitFigurePieces(selected)
   const copy = getGuestPreviewStrings(i18n.language)
-  const categories = copy.values.category
   const label = t('looks.outfitPreview')
-  const close = () => setScenario(null)
+  const title = t('looks.dayOutfitPreview', { day: day.dayLabel })
+  const close = () => setSelection(null)
 
   return (
     <>
       <Pressable
         ref={invoker}
         accessibilityRole="button"
-        accessibilityLabel={t('looks.dayOutfitPreview', { day: dayLabel })}
-        accessibilityState={{ expanded: scenario !== null }}
-        testID={`planner-preview-outfit-${date}`}
+        accessibilityState={{ expanded: selection !== null }}
+        testID={`planner-preview-outfit-${firstDay.date}`}
         style={styles.button}
-        onPress={() => setScenario(first.scenario)}
+        onPress={() => setSelection({ date: firstDay.date })}
       >
         <Text style={[styles.trigger, { color: palette.cardText }]}>{label}</Text>
       </Pressable>
       <EdgeToEdgeModal
-        visible={scenario !== null}
-        animationType="slide"
+        visible={selection !== null}
+        animationType={animation}
+        onShow={() =>
+          requestAnimationFrame(() => {
+            heading.current?.focus()
+            const node = safeFindNodeHandle(heading.current)
+            if (node) AccessibilityInfo.setAccessibilityFocus(node)
+          })
+        }
         onRequestClose={close}
         returnFocusRef={invoker}
         scrim={scrim}
@@ -64,19 +85,57 @@ export function PlannerOutfitPreview({
             role="dialog"
             aria-modal
             accessibilityViewIsModal
-            accessibilityLabel={label}
+            accessibilityLabel={title}
             style={[
               styles.sheet,
               { paddingBottom: 16 + bottom, backgroundColor: colors.page },
             ]}
           >
             <LayerSwipeHandle>
-              <Text accessibilityRole="header" style={styles.title}>
-                {label}
-              </Text>
-              <Text>{dayLabel}</Text>
+              <NativeText
+                ref={(node) => {
+                  heading.current = node
+                  if (Platform.OS === 'web' && node instanceof HTMLElement) {
+                    node.tabIndex = -1
+                  }
+                }}
+                accessibilityRole="header"
+                style={[styles.title, { color: colors.ink }]}
+              >
+                {title}
+              </NativeText>
             </LayerSwipeHandle>
             <ScrollView contentContainerStyle={styles.content}>
+              {days.length > 1 && (
+                <View style={styles.choices}>
+                  {days.map(({ date, dayLabel }) => {
+                    const active = day.date === date
+                    return (
+                      <Pressable
+                        key={date}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                        testID={`planner-preview-date-${date}`}
+                        style={[
+                          styles.button,
+                          styles.choice,
+                          {
+                            borderColor: colors.lineStrong,
+                            backgroundColor: active ? colors.inverse : colors.page,
+                          },
+                        ]}
+                        onPress={() => {
+                          if (!active) setSelection({ date })
+                        }}
+                      >
+                        <Text style={{ color: active ? colors.onInverse : colors.ink }}>
+                          {dayLabel}
+                        </Text>
+                      </Pressable>
+                    )
+                  })}
+                </View>
+              )}
               {available.length > 1 && (
                 <View style={styles.choices}>
                   {available.map(({ scenario }) => {
@@ -95,7 +154,7 @@ export function PlannerOutfitPreview({
                             backgroundColor: active ? colors.inverse : colors.page,
                           },
                         ]}
-                        onPress={() => setScenario(scenario)}
+                        onPress={() => setSelection({ date: day.date, scenario })}
                       >
                         <Text style={{ color: active ? colors.onInverse : colors.ink }}>
                           {t(`commerce.premium.planner.scenario.${scenario}`)}
@@ -105,14 +164,16 @@ export function PlannerOutfitPreview({
                   })}
                 </View>
               )}
-              {scenario !== null && <OutfitFigure pieces={pieces} label={label} />}
+              {selection !== null && <OutfitFigure pieces={pieces} label={label} />}
               {pieces.map(({ category, itemId }, index) => (
                 <Text
                   key={index}
                   nativeID={`planner-preview-garment-${itemId}`}
                   testID={`planner-preview-piece-${index}`}
                 >
-                  {category ? categories[category] : t('looks.unnamedGarment')}
+                  {category
+                    ? t(`wardrobe.tagging.options.category.${category}`)
+                    : t('looks.unnamedGarment')}
                 </Text>
               ))}
             </ScrollView>

@@ -116,6 +116,7 @@ export function TodayOutfitPicture({
   getSampleOptions?: (index: number) => SampleSwapOptions | undefined
   onChoose: (index: number, slot: TodaySlot) => void
 }) {
+  const { t } = useTranslation()
   const { compact, enlarged } = usePictureLayout(slots.length)
   const [swappingIndex, setSwappingIndex] = useState<number | null>(null)
   const invoker = useRef<HTMLButtonElement | null>(null)
@@ -164,17 +165,18 @@ export function TodayOutfitPicture({
     <>
       <div
         data-testid="today-outfit-picture"
-        className="flex h-[176px] items-center gap-2 rounded-lg bg-page p-1"
+        className={`flex items-center gap-2 rounded-lg bg-page p-1 ${enlarged ? 'min-h-[176px]' : 'h-[176px]'}`}
       >
         {!compact && <OutfitFigure pieces={slots} label={figureLabel} today />}
         <div
-          className={`grid h-full min-w-0 flex-1 auto-rows-[80px] gap-2 overflow-y-auto ${compact ? 'grid-cols-3' : 'grid-cols-2'} ${slots.length <= (compact ? 3 : 2) ? 'content-center' : 'content-start'}`}
+          className={`grid min-w-0 flex-1 gap-2 ${enlarged ? 'grid-cols-2' : `h-full auto-rows-[80px] overflow-y-auto ${compact ? 'grid-cols-3' : 'grid-cols-2'} ${slots.length <= (compact ? 3 : 2) ? 'content-center' : 'content-start'}`}`}
         >
           {slots.map((slot, index) => {
             const name = slotName(slot, strings, locale)
             const category = strings.values.category[slot.category]
             const ownPhoto = slot.imageAccess && !slot.imageAccess.cutout
-            const pictureSlot = ownPhoto ? slot : { ...slot, imageAccess: null }
+            const pictureSlot =
+              compact || ownPhoto ? slot : { ...slot, imageAccess: null }
             return (
               <button
                 type="button"
@@ -182,7 +184,7 @@ export function TodayOutfitPicture({
                 data-testid={`today-outfit-slot-${index}`}
                 aria-label={`${formatPreviewString(strings.outfit.swap, { category })}: ${name}`}
                 aria-haspopup="dialog"
-                className="relative min-h-touch min-w-touch overflow-hidden rounded-md border border-line bg-card-muted px-1 text-xs font-semibold text-ink hover:border-ink"
+                className="relative min-h-touch min-w-touch rounded-md border border-line bg-card-muted px-1 text-xs font-semibold text-ink hover:border-ink"
                 onClick={(event) => {
                   invoker.current = event.currentTarget
                   setSwappingIndex(index)
@@ -199,7 +201,9 @@ export function TodayOutfitPicture({
                       />
                     </span>
                   )}
-                  <span className="[overflow-wrap:anywhere]">{category} ↔</span>
+                  <span className="[overflow-wrap:anywhere]">
+                    {t(`wardrobe.tagEditor.category.${slot.category}`)} ↔
+                  </span>
                 </span>
               </button>
             )
