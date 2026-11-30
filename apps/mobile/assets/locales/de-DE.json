@@ -733,7 +733,10 @@
         "errorLoad": "Dein Wochenplaner konnte nicht geladen werden.",
         "retry": "Erneut versuchen",
         "disabled": "Der 7-Tage-Planer ist vorübergehend nicht verfügbar. Dein Konto funktioniert weiterhin normal.",
-        "looksPerDay": "Outfits pro Tag",
+        "timesOfDay": "Tageszeiten",
+        "allThree": "Alle drei",
+        "chooseAtLeastOneTimeOfDay": "Wähle mindestens eine Tageszeit aus.",
+        "selectedTimesUnavailable": "Für die gewählten Tageszeiten sind keine Outfits verfügbar.",
         "starterWardrobe": "Mit Beispielteilen",
         "day": {
           "error": {

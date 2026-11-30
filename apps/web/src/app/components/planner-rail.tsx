@@ -26,18 +26,31 @@
 
 import Link from 'next/link'
 import {
+  DEFAULT_PLANNER_TIME_SLOTS,
+  formatLocalizedList,
   getGuestPreviewStrings,
-  parsePlannerLooksPerDay,
-  PLANNER_LOOKS_PER_DAY_OPTIONS,
+  parsePlannerTimeSlots,
+  PLANNER_TIME_SLOTS,
   plannerLooksPreferenceKey,
+  plannerTimeSlotsPreferenceKey,
   reshuffleChangedOnlyHiddenLooks,
+  serializePlannerTimeSlots,
+  togglePlannerTimeSlot,
   visiblePlannerOutfits,
-  type PlannerLooksPerDay,
+  type PlannerTimeSlot,
+  type PlannerTimeSlots,
 } from '@couture/utils'
 import { readStorage } from '../../lib/browser-persistence'
 import { SET_CITY_FROM_PLANNER } from '../../lib/ritual'
 import { TripsSection } from './looks/trips-section'
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import type {
   PlannerDayResult,
@@ -113,34 +126,101 @@ function plannerDayLabel(
   return formatPlannerDateLabel(planDate, locale)
 }
 
-function LooksPerDayControl({
-  count,
-  hasReadyDays,
-  onChange,
+function TimesOfDayControl({
+  slots,
+  onToggle,
 }: {
-  count: PlannerLooksPerDay
-  hasReadyDays: boolean
-  onChange: (count: PlannerLooksPerDay) => void
+  slots: PlannerTimeSlots
+  onToggle: (slot: PlannerTimeSlot) => boolean
 }) {
-  const { t } = useTranslation()
-  if (!hasReadyDays) return null
+  const { t, i18n } = useTranslation()
+  const [expanded, setExpanded] = useState(false)
+  const [rejectedChanges, setRejectedChanges] = useState(0)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const optionsId = useId()
+  const instructionId = useId()
+  const label = t('commerce.premium.planner.timesOfDay')
+  const slotLabel = (slot: PlannerTimeSlot) =>
+    t(`commerce.premium.planner.scenario.${slot}`)
+  const selectedNames = formatLocalizedList(slots.map(slotLabel), i18n.language)
+  const instruction = t('commerce.premium.planner.chooseAtLeastOneTimeOfDay')
+  const summary =
+    slots.length === PLANNER_TIME_SLOTS.length
+      ? t('commerce.premium.planner.allThree')
+      : selectedNames
+
+  function close() {
+    setExpanded(false)
+    setRejectedChanges(0)
+    trigger.current?.focus()
+  }
 
   return (
-    <label className="inline-flex flex-wrap items-center gap-2 text-sm font-semibold text-theme-card-text">
-      <span>{t('commerce.premium.planner.looksPerDay')}</span>
-      <select
-        value={count}
-        onChange={(event) => onChange(parsePlannerLooksPerDay(event.currentTarget.value))}
-        className="min-h-11 min-w-11 cursor-pointer rounded-md border border-line-strong bg-theme-card-bg px-2 text-theme-card-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-        data-testid="planner-looks-per-day"
+    <div
+      className="space-y-2 text-sm text-theme-card-text"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || !expanded) return
+        event.preventDefault()
+        event.stopPropagation()
+        close()
+      }}
+    >
+      <button
+        ref={trigger}
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={optionsId}
+        aria-label={`${label}, ${selectedNames}`}
+        onClick={() => (expanded ? close() : setExpanded(true))}
+        className="inline-flex min-h-11 min-w-11 max-w-full flex-wrap items-center gap-x-2 rounded-md border border-line-strong bg-theme-card-bg px-3 py-1 text-start font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+        data-testid="planner-time-of-day"
       >
-        {PLANNER_LOOKS_PER_DAY_OPTIONS.map((option) => (
-          <option key={option} value={option}>
-            {option}
-          </option>
-        ))}
-      </select>
-    </label>
+        <span>{label}</span>
+        <span className="min-w-0 break-words">
+          {summary} <span aria-hidden="true">{expanded ? '▴' : '▾'}</span>
+        </span>
+      </button>
+      <div id={optionsId} hidden={!expanded}>
+        {expanded && (
+          <fieldset
+            aria-describedby={instructionId}
+            className="min-w-0 space-y-2"
+            data-testid="planner-time-of-day-options"
+          >
+            <legend className="sr-only">{label}</legend>
+            <p id={instructionId}>{instruction}</p>
+            <div className="flex flex-wrap gap-2">
+              {PLANNER_TIME_SLOTS.map((slot) => (
+                <label
+                  key={slot}
+                  className="inline-flex min-h-11 min-w-11 max-w-full cursor-pointer items-center gap-2 rounded-md border border-line-strong bg-theme-card-bg px-3 py-1 font-semibold focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink"
+                >
+                  <input
+                    type="checkbox"
+                    checked={slots.includes(slot)}
+                    onChange={() => {
+                      if (onToggle(slot)) setRejectedChanges(0)
+                      else setRejectedChanges((count) => count + 1)
+                    }}
+                    className="h-4 w-4 shrink-0 accent-inverse"
+                    data-testid={`planner-time-of-day-${slot}`}
+                  />
+                  <span className="min-w-0 break-words">{slotLabel(slot)}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
+      </div>
+      <div
+        role="status"
+        aria-atomic="true"
+        className="sr-only"
+        data-testid="planner-time-of-day-announcement"
+      >
+        {rejectedChanges > 0 && <span key={rejectedChanges}>{instruction}</span>}
+      </div>
+    </div>
   )
 }
 
@@ -313,11 +393,20 @@ function ReadyDayCard({
         )}
       </div>
 
-      <ul className="space-y-2">
-        {visibleOutfits.map((outfit) => (
-          <OutfitCard key={outfit.scenario} outfit={outfit} t={t} />
-        ))}
-      </ul>
+      {visibleOutfits.length > 0 ? (
+        <ul className="space-y-2">
+          {visibleOutfits.map((outfit) => (
+            <OutfitCard key={outfit.scenario} outfit={outfit} t={t} />
+          ))}
+        </ul>
+      ) : (
+        <p
+          className="text-sm text-theme-card-text"
+          data-testid={`planner-times-unavailable-${day.planDate}`}
+        >
+          {t('commerce.premium.planner.selectedTimesUnavailable')}
+        </p>
+      )}
 
       <button
         type="button"
@@ -612,23 +701,34 @@ function PlannerWeek({
   const locale = i18n.language
   const { status, owner, retry } = session
   const preferenceKey = preferenceOwner
-    ? plannerLooksPreferenceKey(preferenceOwner)
+    ? plannerTimeSlotsPreferenceKey(preferenceOwner)
     : null
-  const [looksPerDay, setLooksPerDay] = useState(() =>
-    parsePlannerLooksPerDay(preferenceKey ? readStorage('local', preferenceKey) : null)
-  )
-  const latestLooksPerDay = useRef(looksPerDay)
+  const [slots, setSlots] = useState<PlannerTimeSlots>(() => {
+    if (!preferenceKey || !preferenceOwner) return DEFAULT_PLANNER_TIME_SLOTS
+    const value = readStorage('local', preferenceKey)
+    return parsePlannerTimeSlots(
+      value,
+      value === null
+        ? readStorage('local', plannerLooksPreferenceKey(preferenceOwner))
+        : null
+    )
+  })
+  const latestSlots = useRef(slots)
 
-  const changeLooksPerDay = (count: PlannerLooksPerDay) => {
-    if (!isLiveScope(scope)) return
-    latestLooksPerDay.current = count
-    setLooksPerDay(count)
-    if (!preferenceKey) return
-    try {
-      window.localStorage.setItem(preferenceKey, String(count))
-    } catch {
-      // Keep the selection usable when browser storage is unavailable.
+  const toggleTimeSlot = (slot: PlannerTimeSlot) => {
+    if (!isLiveScope(scope)) return true
+    const next = togglePlannerTimeSlot(latestSlots.current, slot)
+    if (next === latestSlots.current) return false
+    latestSlots.current = next
+    setSlots(next)
+    if (preferenceKey) {
+      try {
+        window.localStorage.setItem(preferenceKey, serializePlannerTimeSlots(next))
+      } catch {
+        // Keep the selection usable when browser storage is unavailable.
+      }
     }
+    return true
   }
 
   /*
@@ -918,7 +1018,7 @@ function PlannerWeek({
           reshuffleChangedOnlyHiddenLooks(
             day.outfits,
             updated.outfits,
-            latestLooksPerDay.current
+            latestSlots.current
           )
         ) {
           const text = t('commerce.premium.planner.reshuffle.hiddenUpdated')
@@ -995,7 +1095,7 @@ function PlannerWeek({
               {
                 date: day.planDate,
                 dayLabel: plannerDayLabel(day.planDate, index, locale, t),
-                outfits: visiblePlannerOutfits(day.outfits, looksPerDay),
+                outfits: visiblePlannerOutfits(day.outfits, slots),
               },
             ] as const,
           ]
@@ -1022,11 +1122,9 @@ function PlannerWeek({
       )}
       {entitlementState === 'entitled' && (
         <div className="space-y-4">
-          <LooksPerDayControl
-            count={looksPerDay}
-            hasReadyDays={Boolean(plannerData?.daysReady)}
-            onChange={changeLooksPerDay}
-          />
+          {readyDays.size > 0 && (
+            <TimesOfDayControl slots={slots} onToggle={toggleTimeSlot} />
+          )}
           <ol className="space-y-3" data-testid="planner-days">
             {days.map((day, index) => {
               if (day.status === 'ready') {

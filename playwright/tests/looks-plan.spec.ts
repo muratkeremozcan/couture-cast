@@ -1,3 +1,5 @@
+// Learning path Step 97: Choose which times of day Plan shows.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-97-choose-which-times-of-day-plan-shows
 // Learning path Step 92: Looks per day.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-92-looks-per-day
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-95-see-an-outfit-on-a-figure
@@ -76,7 +78,10 @@ function plannerFixture(variant: 'ready' | 'narrow' | 'sparse' = 'ready') {
         temperatureHigh: 20,
       },
       isStarterWardrobe: variant === 'sparse',
-      outfits: [...SCENARIOS].reverse().map((scenario) => ({
+      outfits: (variant === 'sparse' && index === 2
+        ? (['morning'] as const)
+        : [...SCENARIOS].reverse()
+      ).map((scenario) => ({
         id: `${index}-${scenario}`,
         scenario,
         garmentIds: variant === 'sparse' ? ['starter-top'] : garments.map(({ id }) => id),
@@ -162,24 +167,49 @@ test.describe('entitled dark Plan at 320 px and 200% text @local-lane', () => {
     await expect(page.locator('html')).toHaveAttribute('lang', 'de-DE')
 
     const strings = deDE.commerce.premium.planner
-    const choice = page.getByRole('combobox', { name: strings.looksPerDay })
+    const choice = page.getByTestId('planner-time-of-day')
+    const options = page.getByTestId('planner-time-of-day-options')
+    const morning = options.getByRole('checkbox', { name: strings.scenario.morning })
+    const evening = options.getByRole('checkbox', { name: strings.scenario.evening })
+    await expect(choice).toHaveAccessibleName(
+      `${strings.timesOfDay}, ${strings.scenario.morning}`
+    )
     const day = page.getByTestId(`planner-day-${PLAN_DATE}`)
     const action = day.getByRole('button', { name: strings.reshuffle.action })
-    await expectReadable(page.getByText(strings.looksPerDay, { exact: true }))
+    await expectReadable(page.getByText(strings.timesOfDay, { exact: true }))
     await expect(day.getByTestId('planner-outfit-morning')).toContainText(
       strings.scenario.morning
     )
     await expect(day.locator('[data-testid^="planner-garment-"]')).toHaveCount(4)
     await expect(page.getByTestId('planner-retry-2026-11-21')).toBeVisible()
 
-    // DOM keyboard evidence. The operating-system popup itself needs a device or browser check.
     await segment(page, 'plan').focus()
     await page.keyboard.press('Tab')
     await expect(choice).toBeFocused()
-    await choice.press('Alt+ArrowDown')
+    await page.keyboard.press('Enter')
+    await expect(options).toBeVisible()
+    for (const scenario of SCENARIOS) {
+      const checkbox = options.getByRole('checkbox', { name: strings.scenario[scenario] })
+      await page.keyboard.press('Tab')
+      await expect(checkbox).toBeFocused()
+      await expectReadable(options.getByText(strings.scenario[scenario], { exact: true }))
+      const target = await checkbox.locator('..').boundingBox()
+      expect(target!.width).toBeGreaterThanOrEqual(44)
+      expect(target!.height).toBeGreaterThanOrEqual(44)
+    }
+    await page.keyboard.press('Space')
+    await expect(evening).toBeChecked()
+    await expect(evening).toBeFocused()
+    await expect(morning).toBeChecked()
+    await expect(day.getByTestId('planner-outfit-evening')).toContainText(
+      strings.scenario.evening
+    )
+    await page.keyboard.press('Space')
+    await expect(evening).not.toBeChecked()
     await page.keyboard.press('Escape')
     await expect(choice).toBeFocused()
-    await expect(choice).toHaveValue('1')
+    await expect(choice).toHaveAttribute('aria-expanded', 'false')
+    await expect(options).toHaveCount(0)
     await page.keyboard.press('Tab')
     await expect(action).toBeFocused()
     // At 200% text, measure after keyboard focus scrolls the action into view.
@@ -193,17 +223,6 @@ test.describe('entitled dark Plan at 320 px and 200% text @local-lane', () => {
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth
     )
     expect(overflow, 'horizontal document overflow at 200% text').toBeLessThanOrEqual(1)
-
-    for (const count of [2, 3, 1]) {
-      await choice.selectOption(String(count))
-      await expect(choice).toHaveValue(String(count))
-      await expect(day.locator('[data-testid^="planner-outfit-"]')).toHaveCount(count)
-      for (const scenario of SCENARIOS.slice(0, count)) {
-        await expect(day.getByTestId(`planner-outfit-${scenario}`)).toContainText(
-          strings.scenario[scenario]
-        )
-      }
-    }
   })
 })
 
@@ -378,7 +397,7 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
     await expect(segment(page, 'plan')).toHaveAttribute('aria-selected', 'true')
 
     await expect(page.getByTestId('planner-days')).toBeVisible()
-    await expect(page.getByTestId('planner-looks-per-day')).toHaveCount(0)
+    await expect(page.getByTestId('planner-time-of-day')).toHaveCount(0)
     await expect(page.getByTestId('planner-retry-2026-11-20')).toBeVisible()
     await expect(page.getByTestId('plan-free-preview')).toHaveCount(0)
     await expect(page.getByTestId('plan-upgrade')).toHaveCount(0)
@@ -386,7 +405,7 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
     for (const id of OLD_LOCK_IDS) await expect(page.getByTestId(id), id).toHaveCount(0)
   })
 
-  test('looks per day fits the phone budget and restores the member preference', async ({
+  test('all seven selections preserve the phone fold and the member preference', async ({
     page,
     interceptNetworkCall,
   }, testInfo) => {
@@ -408,34 +427,53 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
 
     await page.goto('/looks?segment=plan')
     await waitForShellSettled(page, fixture.router)
-    const choice = page.getByRole('combobox', { name: 'Looks per day' })
+    const choice = page.getByTestId('planner-time-of-day')
+    const options = page.getByTestId('planner-time-of-day-options')
     const day = page.getByTestId(`planner-day-${PLAN_DATE}`)
     const outfits = day.locator('[data-testid^="planner-outfit-"]')
-    const expectCount = async (count: number) => {
-      await expect(choice).toHaveValue(String(count))
-      await expect(outfits).toHaveCount(count)
-      for (const [index, scenario] of SCENARIOS.slice(0, count).entries()) {
+    const expectSlots = async (slots: (typeof SCENARIOS)[number][]) => {
+      const selectedLabels = slots.map((slot) => labels[SCENARIOS.indexOf(slot)]!)
+      await expect(choice).toHaveAccessibleName(
+        new RegExp(`^Times of day, ${selectedLabels.join('.*')}$`)
+      )
+      await expect(outfits).toHaveCount(slots.length)
+      for (const [index, scenario] of slots.entries()) {
         const outfit = outfits.nth(index)
         await expect(outfit).toHaveAttribute('data-testid', `planner-outfit-${scenario}`)
-        await expect(outfit.getByText(labels[index]!, { exact: true })).toBeVisible()
+        await expect(
+          outfit.getByText(selectedLabels[index]!, { exact: true })
+        ).toBeVisible()
         await expect(outfit).toContainText(`${scenario} fit 1`)
       }
     }
 
-    await expectCount(1)
-    await expect(choice.locator('option')).toHaveText(['1', '2', '3'])
-    // The default-text 390 × 664 fold is measured before any interaction or viewport change.
+    await expectSlots(['morning'])
+    await expect(choice).toHaveAttribute('aria-expanded', 'false')
+    await expect(options).toHaveCount(0)
+    const action = day.getByTestId(`planner-reshuffle-${PLAN_DATE}`)
     await expectInFold(page, outfits.first(), 'first Plan outfit')
-    await expectInFold(
-      page,
-      day.getByTestId(`planner-reshuffle-${PLAN_DATE}`),
-      'Plan daily action'
-    )
+    await expectInFold(page, action, 'Plan daily action')
+    const compactViewport = { width: 360, height: 640 }
+    await page.setViewportSize(compactViewport)
+    await expectInFold(page, outfits.first(), 'first Plan outfit at 360 × 640')
+    await expectInFold(page, action, 'Plan daily action at 360 × 640')
+    const band = await foldBand(page)
+    const dailyAction = (await action.boundingBox())!
+    expect(dailyAction.y + dailyAction.height).toBeLessThanOrEqual(band.bottom + 1)
+    await testInfo.attach('plan-360x640-first-fold', {
+      body: JSON.stringify({
+        viewport: compactViewport,
+        band,
+        outfit: await outfits.first().boundingBox(),
+        dailyAction,
+      }),
+      contentType: 'application/json',
+    })
     await page.setViewportSize(screenBudget.measure.viewport)
     const measurement = await measureWebScreen(page, 'looks')
     expectMeasureFloors(measurement, 'looks')
     expect(measurement.targetsAboveFold.map(({ key }) => key)).toContain(
-      'planner-looks-per-day'
+      'planner-time-of-day'
     )
     await expectWithinBudget(testInfo, 'looks', 'populated', measurement, {
       label: '-plan',
@@ -444,7 +482,7 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
       'looks-segment-saved',
       'looks-segment-ideas',
       'looks-segment-plan',
-      'planner-looks-per-day',
+      'planner-time-of-day',
       'planner-reshuffle-2026-11-20',
       'planner-reshuffle-2026-11-21',
     ])
@@ -452,18 +490,46 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
 
     const initialReads = plannerReads()
     expect(initialReads).toBeGreaterThan(0)
-    await choice.focus()
-    await choice.press('2')
-    await expectCount(2)
-    await expect(choice).toBeFocused()
-    for (const count of [3, 1, 3, 2]) {
-      await choice.selectOption(String(count))
-      await expectCount(count)
+    await choice.click()
+    for (const [label, checked, slots] of [
+      ['Midday', true, ['morning', 'midday']],
+      ['Morning', false, ['midday']],
+      ['Evening', true, ['midday', 'evening']],
+      ['Morning', true, ['morning', 'midday', 'evening']],
+      ['Midday', false, ['morning', 'evening']],
+      ['Morning', false, ['evening']],
+    ] as const) {
+      const checkbox = options.getByRole('checkbox', { name: label })
+      await checkbox.press('Space')
+      await expect(checkbox).toBeFocused()
+      await expect(checkbox).toBeChecked({ checked })
+      await expectSlots([...slots])
+      if (slots.length === 3) {
+        await expect(choice).toHaveText(/All three/)
+        await expect(choice).toHaveAccessibleName(
+          'Times of day, Morning, Midday, and Evening'
+        )
+      }
     }
+    const evening = options.getByRole('checkbox', { name: 'Evening' })
+    await evening.press('Space')
+    await expect(evening).toBeFocused()
+    await expect(evening).toBeChecked()
+    await expect(page.getByTestId('planner-time-of-day-announcement')).toHaveText(
+      'Choose at least one time of day.'
+    )
+    await expectSlots(['evening'])
+    await testInfo.attach('plan-times-of-day-open', {
+      body: await page.screenshot({ animations: 'disabled' }),
+      contentType: 'image/png',
+    })
+    await choice.click()
+    await expect(choice).toBeFocused()
+    await expect(options).toHaveCount(0)
     expect(plannerReads()).toBe(initialReads)
 
     await page.reload()
-    await expectCount(2)
+    await expectSlots(['evening'])
 
     await segment(page, 'saved').click()
     await expect(page.locator('[data-testid^="saved-look-card-"]')).toHaveCount(2)
@@ -477,7 +543,7 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
     await expect(page).toHaveURL(/\/looks\?segment=saved/)
     await segment(page, 'plan').click()
     await expect(page).toHaveURL('/looks?segment=plan')
-    await expectCount(2)
+    await expectSlots(['evening'])
     expect(fixture.savedIds()).toEqual(['look-c', 'look-a'])
     expect(savedLookWrites).toEqual([])
   })
@@ -502,11 +568,23 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
       'looks-segment-saved',
       'looks-segment-ideas',
       'looks-segment-plan',
-      'planner-looks-per-day',
+      'planner-time-of-day',
       'planner-reshuffle-2026-11-20',
       'planner-retry-2026-11-21',
       'planner-reshuffle-2026-11-22',
     ])
+    const chooser = page.getByTestId('planner-time-of-day')
+    await chooser.click()
+    await page.getByRole('checkbox', { name: 'Evening' }).press('Space')
+    await page.getByRole('checkbox', { name: 'Morning' }).press('Space')
+    await chooser.click()
+    const missingDate = '2026-11-22'
+    const missing = page.getByTestId(`planner-day-${missingDate}`)
+    await expect(
+      missing.getByTestId(`planner-times-unavailable-${missingDate}`)
+    ).toHaveText('No looks available for the selected times.')
+    await expect(missing.getByTestId(`planner-reshuffle-${missingDate}`)).toBeEnabled()
+    await expect(missing.getByTestId(/^planner-outfit-/)).toHaveCount(0)
   })
 
   test('keeps keyboard focus on the initiating Reshuffle until the request settles', async ({

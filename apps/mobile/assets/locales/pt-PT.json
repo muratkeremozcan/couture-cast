@@ -733,7 +733,10 @@
         "errorLoad": "Não foi possível carregar o seu planeador semanal.",
         "retry": "Tentar novamente",
         "disabled": "O planeador de 7 dias está temporariamente indisponível. A sua conta continua a funcionar normalmente.",
-        "looksPerDay": "Conjuntos por dia",
+        "timesOfDay": "Períodos do dia",
+        "allThree": "Os três",
+        "chooseAtLeastOneTimeOfDay": "Escolhe pelo menos um período do dia.",
+        "selectedTimesUnavailable": "Não há conjuntos para os períodos selecionados.",
         "starterWardrobe": "Com peças de exemplo",
         "day": {
           "error": {

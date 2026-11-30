@@ -733,7 +733,10 @@
         "errorLoad": "Impossible de charger votre planificateur hebdomadaire.",
         "retry": "Réessayer",
         "disabled": "Le planificateur sur 7 jours est temporairement indisponible. Votre compte continue de fonctionner normalement.",
-        "looksPerDay": "Tenues par jour",
+        "timesOfDay": "Moments de la journée",
+        "allThree": "Les trois",
+        "chooseAtLeastOneTimeOfDay": "Choisissez au moins un moment de la journée.",
+        "selectedTimesUnavailable": "Aucune tenue pour les moments de la journée choisis.",
         "starterWardrobe": "Avec des vêtements d’exemple",
         "day": {
           "error": {

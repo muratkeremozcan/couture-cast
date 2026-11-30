@@ -233,12 +233,17 @@ export { APP_TABS, appTab } from './app-tabs'
 export type { AppTab, AppTabId, AppTabLabelKey } from './app-tabs'
 
 export {
-  parsePlannerLooksPerDay,
-  PLANNER_LOOKS_PER_DAY_OPTIONS,
+  DEFAULT_PLANNER_TIME_SLOTS,
+  PLANNER_TIME_SLOTS,
+  parsePlannerTimeSlots,
   plannerLooksPreferenceKey,
+  plannerTimeSlotsPreferenceKey,
   reshuffleChangedOnlyHiddenLooks,
+  serializePlannerTimeSlots,
+  togglePlannerTimeSlot,
   visiblePlannerOutfits,
-  type PlannerLooksPerDay,
+  type PlannerTimeSlot,
+  type PlannerTimeSlots,
 } from './planner-looks-preference'
 
 export {

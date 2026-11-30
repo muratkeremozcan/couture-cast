@@ -1,39 +1,56 @@
 import { Platform } from 'react-native'
 import {
-  parsePlannerLooksPerDay,
+  DEFAULT_PLANNER_TIME_SLOTS,
+  PLANNER_TIME_SLOTS,
+  parsePlannerTimeSlots,
   plannerLooksPreferenceKey,
-  type PlannerLooksPerDay,
+  plannerTimeSlotsPreferenceKey,
+  serializePlannerTimeSlots,
+  type PlannerTimeSlots,
 } from '@couture/utils'
 
-export type PlannerLooksPreference = {
-  count: PlannerLooksPerDay
-  save?: (count: PlannerLooksPerDay) => void
+export type PlannerTimeSlotsPreference = {
+  slots: PlannerTimeSlots
+  save?: (slots: PlannerTimeSlots) => void
 }
 
-export async function loadPlannerLooksPreference(
+const MAX_SELECTION_BYTES = serializePlannerTimeSlots(PLANNER_TIME_SLOTS).length
+
+export async function loadPlannerTimeSlotsPreference(
   owner: string | null
-): Promise<PlannerLooksPreference> {
-  if (!owner) return { count: 1 }
+): Promise<PlannerTimeSlotsPreference> {
+  if (!owner) return { slots: DEFAULT_PLANNER_TIME_SLOTS }
 
   try {
-    const key = plannerLooksPreferenceKey(owner)
+    const key = plannerTimeSlotsPreferenceKey(owner)
+    const legacyKey = plannerLooksPreferenceKey(owner)
     if (Platform.OS === 'web') {
       const storage = globalThis.localStorage
+      const value = storage.getItem(key)
       return {
-        count: parsePlannerLooksPerDay(storage.getItem(key)),
-        save: (count) => storage.setItem(key, String(count)),
+        slots: parsePlannerTimeSlots(
+          value,
+          value === null ? storage.getItem(legacyKey) : null
+        ),
+        save: (slots) => storage.setItem(key, serializePlannerTimeSlots(slots)),
       }
     }
 
     const { File, Paths } = await import('expo-file-system')
     const file = new File(Paths.document, `${key}.txt`)
+    let value: string | null = null
+    let legacyValue: string | null = null
+    if (file.exists) {
+      value = file.size <= MAX_SELECTION_BYTES ? file.textSync() : ''
+    } else {
+      const legacyFile = new File(Paths.document, `${legacyKey}.txt`)
+      if (legacyFile.exists && legacyFile.size === 1) legacyValue = legacyFile.textSync()
+    }
     return {
-      count: parsePlannerLooksPerDay(
-        file.exists && file.size === 1 ? file.textSync() : null
-      ),
-      save: (count) => file.write(String(count)),
+      slots: parsePlannerTimeSlots(value, legacyValue),
+      save: (slots) => file.write(serializePlannerTimeSlots(slots)),
     }
   } catch {
-    return { count: 1 }
+    return { slots: DEFAULT_PLANNER_TIME_SLOTS }
   }
 }

@@ -1,3 +1,5 @@
+// Learning path Step 97: Choose which times of day Plan shows.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-97-choose-which-times-of-day-plan-shows
 // Learning path Step 92: Looks per day.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-92-looks-per-day
 // Learning path Step 68: Five-tab navigation and back pattern.
@@ -356,42 +358,47 @@ describe('Screen budget and first content: native Looks', () => {
       'looks-segment-saved',
       'looks-segment-ideas',
       'looks-segment-plan',
-      'planner-looks-per-day',
+      'planner-time-of-day',
       'planner-reshuffle-2026-11-20',
       'planner-day-error-retry',
       'planner-reshuffle-2026-11-22',
     ])
   })
 
-  it('keeps the localized chooser label and count inside the 360px trigger with doubled RN Web text', async () => {
+  it('keeps localized chooser text and targets readable with doubled RN Web text', async () => {
     await setFoldViewport()
     await i18n.changeLanguage('tr-TR')
     tabParams.current = { segment: 'plan' }
     serveLooksFixture('populated')
     renderLooks(WithFoldScene)
     const first = await looksSettled('populated', 'plan')
-    const trigger = within(first).getByRole('button', { name: 'Günlük kombin sayısı, 1' })
-    const title = within(trigger).getByText('Günlük kombin sayısı', { exact: true })
-    const value = within(trigger).getByText('1 ▾', { exact: true })
-
+    const trigger = within(first).getByRole('button', { name: 'Günün saatleri, Sabah' })
+    const title = within(trigger).getByText('Günün saatleri', { exact: true })
+    const value = within(trigger).getByText('Sabah ▾', { exact: true })
     for (const text of [title, value]) {
       text.style.fontSize = `${Number.parseFloat(getComputedStyle(text).fontSize) * 2}px`
     }
+
     const triggerBox = trigger.getBoundingClientRect()
-    expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(
-      value.getBoundingClientRect().left
-    )
-    expect(value.getBoundingClientRect().right).toBeLessThanOrEqual(triggerBox.right)
-    expect(value.getBoundingClientRect().height).toBeLessThan(
-      Number.parseFloat(getComputedStyle(value).fontSize) * 1.5
-    )
+    for (const text of [title, value]) {
+      const box = text.getBoundingClientRect()
+      expect(box.left).toBeGreaterThanOrEqual(triggerBox.left)
+      expect(box.right).toBeLessThanOrEqual(triggerBox.right)
+    }
     expectFirstContentInFold(trigger, 'enlarged Plan chooser')
     press(trigger)
-    const group = await within(first).findByRole('radiogroup', {
-      name: 'Günlük kombin sayısı',
-    })
-    expect(within(group).getByRole('radio', { name: '1' })).toBeChecked()
-    expect(within(trigger).getByText('1 ▴', { exact: true })).toBeVisible()
+    const group = await within(first).findByRole('group', { name: 'Günün saatleri' })
+    expect(within(group).getByRole('checkbox', { name: 'Sabah' })).toBeChecked()
+    expect(within(trigger).getByText('Sabah ▴', { exact: true })).toBeVisible()
+    for (const checkbox of within(group).getAllByRole('checkbox')) {
+      const label = checkbox.firstElementChild as HTMLElement
+      label.style.fontSize = `${Number.parseFloat(getComputedStyle(label).fontSize) * 2}px`
+      const box = checkbox.getBoundingClientRect()
+      expect(box.width).toBeGreaterThanOrEqual(44)
+      expect(box.height).toBeGreaterThanOrEqual(44)
+      expect(box.right).toBeLessThanOrEqual(360)
+      expect(label.getBoundingClientRect().right).toBeLessThanOrEqual(box.right)
+    }
   })
 
   afterEach(() => {
@@ -450,10 +457,10 @@ describe('Screen budget and first content: native Looks', () => {
         expect(targets).not.toContain('looks-capsules-row')
         expect(targets).not.toContain('looks-plan-row')
         if (segment === 'plan' && fixture === 'populated') {
-          expect(targets).toContain('planner-looks-per-day')
-          expect(
-            targets.filter((key) => key.startsWith('planner-looks-per-day-'))
-          ).toEqual([])
+          expect(targets).toContain('planner-time-of-day')
+          expect(targets.filter((key) => key.startsWith('planner-time-of-day-'))).toEqual(
+            []
+          )
         }
         // The member lookbook and free Plan each expose one primary action.
         const free = segment === 'plan' && fixture !== 'populated'
@@ -469,7 +476,7 @@ describe('Screen budget and first content: native Looks', () => {
             'looks-segment-saved',
             'looks-segment-ideas',
             'looks-segment-plan',
-            'planner-looks-per-day',
+            'planner-time-of-day',
             'planner-reshuffle-2026-11-20',
             'planner-reshuffle-2026-11-21',
           ])
@@ -508,6 +515,13 @@ describe('Screen budget and first content: native Looks', () => {
           const action = within(day).getByTestId('planner-reshuffle-2026-11-20')
           expectFirstContentInFold(outfit, 'first Plan outfit')
           expectFirstContentInFold(action, 'Plan daily action')
+          const band = foldBand()
+          const dailyAction = action.getBoundingClientRect()
+          expect(dailyAction.bottom).toBeLessThanOrEqual(band.bottom + 1)
+          // eslint-disable-next-line no-console
+          console.info(
+            `PLAN_FIRST_FOLD ${JSON.stringify({ viewport: { width: 360, height: 640 }, band, outfit: outfit.getBoundingClientRect(), dailyAction })}`
+          )
         }
         if (segment === 'plan' && fixture !== 'populated') {
           // TEA P4: a member who never scrolls sees what Premium adds and its one Upgrade.
