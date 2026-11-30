@@ -6,7 +6,7 @@
 // capture the oracle judges page by page (live-font-scale-proof.mjs pageCaptures). Device IO is
 // injected, so every rule here runs off-device; scripts/run-live-font-proof.mjs binds it to
 // Maestro, adb and the probe.
-import { sameLayout, stitchPages } from './live-font-capture.mjs'
+import { sameLayout, sameLayoutShifted, stitchPages } from './live-font-capture.mjs'
 
 /** Reads a page settles within; at 500 ms apart, about ten seconds. */
 export const PAGE_ATTEMPTS = 20
@@ -158,4 +158,23 @@ export function attachPages(
   capture.pageShift = expectedShift
   capture.reachedBottom = reachedBottom === true
   return capture
+}
+
+// Step 103. Keep the collapsed census, then witness the compact figure through the
+// real Details control and restore the original scroll position.
+export async function witnessHomeFigure(capture, { revealAndCloseDetails, restoredTop }) {
+  const name = 'Preview outfit'
+  const figure = capture.fullText?.filter((key) => key.startsWith('["outfit-figure",'))
+  if (!capture.reachedBottom || !figure) throw new Error('live_font_home_census_required')
+  if (capture.fontScale < 1.5) {
+    if (figure.length !== 1 || figure[0] !== JSON.stringify(['outfit-figure', name]))
+      throw new Error('live_font_home_inline_figure_required')
+    return { placement: 'inline', name }
+  }
+  if (figure.length !== 0) throw new Error('live_font_home_compact_figure_visible')
+  await revealAndCloseDetails()
+  const top = await restoredTop()
+  if (!sameLayout(top, capture.nodes) && !sameLayoutShifted(capture.nodes, top))
+    throw new Error('live_font_home_details_not_restored')
+  return { placement: 'details', name }
 }

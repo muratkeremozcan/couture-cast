@@ -1151,18 +1151,28 @@ async function proveAndroidEditedReceipt(ctx) {
       },
     })
   )
-  const recentTrace = captureAndroidReceiverReturnTrace(ctx, execute, returnCursor)
-  const returnOutput = ctx.maestro(CLOSE_POST_FLOW, {
-    MAESTRO_CC101_RECEIVER_RETURN: '1',
-  })
-  console.log(
-    JSON.stringify({
-      editedReceiverReturn: {
-        shape: readAndroidReceiverReturnShape(returnOutput),
-        recentTrace,
-      },
-    })
-  )
+  let shape = 'unavailable'
+  try {
+    shape = readAndroidReceiverReturnShape(
+      ctx.maestro(CLOSE_POST_FLOW, { MAESTRO_CC101_RECEIVER_RETURN: '1' })
+    )
+  } catch (error) {
+    if (
+      error?.receiverReturnShape === 'composer' ||
+      error?.receiverReturnShape === 'detail'
+    )
+      shape = error.receiverReturnShape
+    throw error
+  } finally {
+    console.log(
+      JSON.stringify({
+        editedReceiverReturn: {
+          shape,
+          recentTrace: captureAndroidReceiverReturnTrace(ctx, execute, returnCursor),
+        },
+      })
+    )
+  }
   console.log('CC101_ANDROID_EDITED_RECEIVER_PASS')
 }
 

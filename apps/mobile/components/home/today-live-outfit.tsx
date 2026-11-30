@@ -1,7 +1,7 @@
 import { useNativeDisplayPreferences } from '@/src/lib/display-preferences'
 import { useRouter } from 'expo-router'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
+import { Platform, StyleSheet, Text, View } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import { createTodayWearSelection } from '@couture/api-client'
 import type {
@@ -30,6 +30,7 @@ import { trackMobileAffiliateCtaShown } from '@/src/analytics/track-events'
 import { useMobileAnalytics } from '@/src/analytics/mobile-analytics'
 import { OutfitRecommendationCard } from '@/components/hero/outfit-recommendation-card'
 import { useHeroPalette } from '@/components/hero/hero-theme'
+import { liveFontMountMarkersEnabled } from '@/components/live-font-mount-marker'
 import { WearLogControl } from '@/components/wear-log-control'
 import { savedLookRoute } from '@/src/features/looks/looks-routes'
 import { PreviewButton } from '@/src/features/preview/guest-preview-parts'
@@ -40,6 +41,8 @@ import {
 } from '@/src/lib/commerce'
 import { formatTemperature } from '@/src/lib/formatters'
 import { mobileApplicationUserId, mobileIdentityEpoch } from '@/src/lib/mobile-auth'
+import { shareCardFixtureEvidenceEnabled } from '@/src/lib/share-card-native-fixture'
+import { traceShareCardOpener } from '@/src/lib/share-card-presentation-trace'
 import { TAB_BODY_INSET } from '@/src/theme/tokens'
 import { TodayOutfitDetailsFigure, TodayOutfitPicture } from './today-outfit-picture'
 
@@ -99,6 +102,11 @@ export function TodayLiveOutfit({
     !stale &&
     outfit.recommendationActionsAvailable !== false &&
     signature === todaySlotSignature(baseSlots)
+  const nativeFixture = shareCardFixtureEvidenceEnabled()
+  const observeDetails =
+    nativeFixture ||
+    (Platform.OS === 'ios' && liveFontMountMarkersEnabled({ dev: false }))
+  const traceDetails = nativeFixture && Platform.OS === 'ios' && locale === 'pt-PT'
   const suppressOffer = isCacheServed || !canUseRecommendation
   const offer = resolveRenderableShopThisLook(outfit, suppressOffer)
   const strings = getGuestPreviewStrings(locale)
@@ -114,6 +122,13 @@ export function TodayLiveOutfit({
     visit.current = controller
     return () => controller.abort()
   }, [epoch, owner])
+
+  useEffect(() => {
+    if (!traceDetails) return
+    const state = detailsOpen ? 'expanded' : 'collapsed'
+    const eligibility = canUseRecommendation ? 'eligible' : 'ineligible'
+    traceShareCardOpener(`today-details-${state}-${eligibility}`)
+  }, [canUseRecommendation, detailsOpen, traceDetails])
 
   useEffect(() => {
     if (!detailsOpen || !offer || shownOffers.current.has(outfit.id)) return
@@ -176,7 +191,14 @@ export function TodayLiveOutfit({
           )
         }}
       />
-      <View style={styles.actions}>
+      <View
+        style={styles.actions}
+        testID={
+          observeDetails
+            ? `today-outfit-details-${detailsOpen ? 'expanded' : 'collapsed'}`
+            : undefined
+        }
+      >
         <WearLogControl
           owner={owner}
           epoch={epoch}
@@ -189,7 +211,15 @@ export function TodayLiveOutfit({
           palette={palette}
           testID="today-outfit-details"
           expanded={detailsOpen}
-          onPress={() => setDetailsOpen((open) => !open)}
+          onPress={() => {
+            if (traceDetails)
+              traceShareCardOpener(
+                detailsOpen
+                  ? 'today-details-press-expanded'
+                  : 'today-details-press-collapsed'
+              )
+            setDetailsOpen((open) => !open)
+          }}
         />
       </View>
       {detailsOpen && (

@@ -1,6 +1,7 @@
 # Couture Cast Learning Path (step by step)
 
 Updated: 2026-11-30.
+Added Step 103 for the iOS Home and native Share nightly journeys.
 Added Step 102 for Profile display choices and Today weather freshness.
 Added Step 101 for face covers on the native Community Share card.
 Added Step 100 for scheduled native Share card verification.
@@ -188,7 +189,9 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: [Step 102](#step-102-find-display-preferences-and-read-today-weather).
+- Latest step: [Step 103](#step-103-repair-mobile-nightly-home-and-share-witnesses).
+  Verify compact Today Details and the native Share return on owned fixtures.
+- Previous completed step: [Step 102](#step-102-find-display-preferences-and-read-today-weather).
   Find display preferences, read Today weather, and preview outfits with short bottoms.
 - Previous completed step: Step 101, Cover faces in the native Community Share card. Its
   [spec](../implementation-artifacts/spec-native-share-face-privacy.md) follows the
@@ -404,6 +407,7 @@ Read it before changing or adding a numbered step.
 |   97 | Choose which times of day Plan shows.                                        |
 |  101 | Cover faces on the phone. Save or share the exact edited card you review.    |
 |  102 | Find display preferences and read Today weather.                             |
+|  103 | Check Today Details and return from native Share to the same Community post. |
 
 ## Special feature: AI garment tagging
 
@@ -23974,3 +23978,94 @@ The current language and its controls are available in the same destination.
   Today checks both timestamps.
 - The existing weather contract keeps its numeric fields in Celsius.
   Clients convert those fields at display time and preserve the localized outfit copy.
+
+## Step 103: Repair mobile nightly Home and Share witnesses
+
+**User/business impact**
+
+Members can reach the named outfit figure and Share at larger text sizes.
+Android Back leaves the owned Community detail without resurfacing its Share card.
+
+**Key takeaways**
+
+- At Accessibility Medium, Today's outfit figure lives inside Details. The Home proof opens
+  that control, reads the figure's accessible name, and closes Details before continuing.
+- The pt-PT opener checks committed Details state. Closed fixture events record the state
+  at the press and expose whether the current recommendation can offer Share.
+- The Android detail and root composer have separate lifetimes. A Back action retires the
+  composer when it still owns the access grant minted by that detail. A second Share press
+  on the same detail presents a new dialog for the retained draft.
+- The foreground focus proof withdraws a guarded synthetic post. It requires a loaded
+  preview before withdrawal, the refusal after resume, and focus on the Community heading
+  after Cancel. The editor Retry proof independently checks cover retention and opener focus.
+
+**Hard-won lessons from the implementation and code review of this story**
+
+- [Home run](https://github.com/muratkeremozcan/couture-cast/actions/runs/46422210115)
+  reached the bottom of every capture. The only cross-scale census difference was the image
+  named `Preview outfit`. A missing weather reason still fails the text comparison.
+- The same iOS run completed the pt-PT Details tap without finding an opener. Its Ritual
+  responses carried HTTP 200, and the artifact lacked both committed UI state and eligibility.
+- [Android main run](https://github.com/muratkeremozcan/couture-cast/actions/runs/46454832901)
+  received the edited digest and verified masked landmarks and a fresh lease. The composer
+  was absent when the exact detail returned and appeared after the real Back action.
+  When a scheduled run returns directly to the detail, the device still needs to prove that
+  a second press on that post's Share action brings the new dialog to the foreground.
+  The separate API36 original job stopped at `:app:packageDebug` before a journey. The
+  retained build record classifies the cause as `unknown`.
+
+**Story/Task mapping**
+
+Step 103 follows the merged Step 102 base `5b21a5bfefd22472b9a0d593967931262c415dbc`.
+It covers four independent follow-up rows from native Share and live font verification.
+
+**Story reference**
+
+[Scheduled Share verification](../implementation-artifacts/spec-ios-nightly-evidence.md)
+and [native face privacy](../implementation-artifacts/spec-native-share-face-privacy.md).
+
+**Cross-links**
+
+[Step 100](#step-100-finish-scheduled-share-card-verification) and
+[Step 101](#step-101-cover-faces-in-the-native-community-share-card).
+
+**Sequence to follow**
+
+1. Capture and compare iOS Home at Large, XXXL, and Accessibility Medium. Keep the original
+   glyph, clipping, screenshot, and control evidence. Account for only the witnessed figure.
+2. Open the owned pt-PT outfit Share composer through the bounded Today search. Read the
+   closed Details and eligibility events when the search fails.
+3. Verify the Android receiver's exact edited bytes, masked landmarks and fresh lease.
+   Follow the same post's Back action to the tabs.
+4. Resume the Android app while the guarded post is unavailable and check actual TalkBack
+   focus after Cancel. The next scheduled run also needs iOS edited Photos, UIKit dismissal,
+   and the remaining iOS lease, landmarks, and opener-focus receipts.
+
+**Task owner map**
+
+| Row                | Owner                                                                                                                                                                               |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| iOS Home           | [Device capture and restore](../../scripts/run-live-font-proof.mjs#L557) and [cross-scale comparison](../../scripts/lib/live-font-scale-proof.mjs#L178)                             |
+| pt-PT              | [Today Details and Share gate](../../apps/mobile/components/home/today-live-outfit.tsx#L101) and [trace projection](../../scripts/ci/native-ios-maestro-trace.mjs#L620)             |
+| Android chooser    | [Community detail Back](../../apps/mobile/src/features/community/community-screen.tsx#L2192) and [root draft retirement](../../apps/mobile/src/lib/share-card-presentation.ts#L174) |
+| Android foreground | [Guarded fallback fixture](../../scripts/lib/story68-fallback-focus.mjs#L351) and [real resume flow](../../maestro/story68/fallback-foreground.yaml)                                |
+
+**Tests that cover this step**
+
+- [iOS Home device witness](../../maestro/live-font/compact-home-figure.yaml) opens and
+  restores Details. [Census tests](../../scripts/lib/live-font-scale-proof.test.mjs) reject a
+  missing witness, figure, or unrelated field.
+- [Home witness tests](../../scripts/lib/live-font-pages.test.mjs) check placement and restore.
+  [Cold journey tests](../../scripts/lib/live-font-journey.test.mjs) carry the placement evidence
+  through the cold growth control.
+- [Opener flow contract](../../scripts/lib/story68-outfit-opener-flows.test.mjs) and
+  [closed trace tests](../../scripts/ci/native-ios-maestro-trace.test.mjs) cover bounded
+  positioning and which state may leave the owned app.
+- [Today component tests](../../apps/mobile/src/screens/hero-experience.test.tsx) check the
+  owned fixture markers and the iOS pt-PT press trace.
+- [Community root tests](../../apps/mobile/src/test-utils/community-screen/root-restoration.cases.tsx)
+  cover Share reopening the retained draft and Back with an open, replaced, or cancelled draft.
+  [Receiver tests](../../scripts/lib/story69-share-sheet.test.mjs) preserve the edited file
+  and close evidence.
+- [Android fallback TalkBack](../../apps/mobile/modules/accessibility-focus/android/src/androidTest/java/expo/modules/accessibilityfocus/ShareCardFallbackTalkBackTest.kt)
+  checks the actual unavailable composer and Community header cursor after Cancel.

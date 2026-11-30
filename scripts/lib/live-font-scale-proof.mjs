@@ -172,6 +172,33 @@ function sameMultiset(a, b) {
   return a.length > 0 && JSON.stringify(a) === JSON.stringify(b)
 }
 
+// Step 103: iOS Today moves its figure from the inline outfit to compact Details.
+// The device must witness both placements. Keep the original census, including every
+// probe record, and account for the single named image only when comparing scales.
+function crossScaleText(platform, mount, before, after) {
+  const from = multiset(before)
+  const to = multiset(after)
+  let pass = sameMultiset(from, to)
+  if (platform === 'ios' && mount === 'home') {
+    const [inline, details, inlineText, detailsText] =
+      before.homeFigure?.placement === 'inline'
+        ? [before.homeFigure, after.homeFigure, from, to]
+        : [after.homeFigure, before.homeFigure, to, from]
+    if (inline?.placement === 'inline' && details?.placement === 'details') {
+      const figure = JSON.stringify(['outfit-figure', inline.name])
+      const withoutFigure = inlineText.filter((key) => key !== figure)
+      pass =
+        typeof inline.name === 'string' &&
+        inline.name.length > 0 &&
+        details.name === inline.name &&
+        withoutFigure.length === inlineText.length - 1 &&
+        !detailsText.includes(figure) &&
+        sameMultiset(withoutFigure, detailsText)
+    }
+  }
+  return { pass, before: from.length, settled: to.length }
+}
+
 function findProbe(map, probe) {
   return [...map.values()].find((node) => node.id === probe.id)
 }
@@ -1254,11 +1281,7 @@ export function evaluateLiveFontChange({
 
   const checks = {
     anchors: { pass: missingAnchors.length === 0, missing: missingAnchors },
-    fullText: {
-      pass: sameMultiset(multiset(before), multiset(settled)),
-      before: multiset(before).length,
-      settled: multiset(settled).length,
-    },
+    fullText: crossScaleText(platform, mount, before, settled),
     identity: identityCheck(
       platform,
       [before, immediate, settled, ...(updated ? [updated] : [])],
@@ -2203,6 +2226,7 @@ export function assertLiveFontProof({
 export function assertColdControl({
   platform,
   androidApi,
+  mount,
   base,
   target,
   probes,
@@ -2225,7 +2249,7 @@ export function assertColdControl({
   }
   if (!(Number(target.fontScale) > Number(base.fontScale)))
     fail('live_font_scale_change_required')
-  if (!sameMultiset(multiset(base), multiset(target)))
+  if (!crossScaleText(platform, mount, base, target).pass)
     fail('live_font_control_text_changed')
   const from = keyed(base)
   const to = keyed(target)

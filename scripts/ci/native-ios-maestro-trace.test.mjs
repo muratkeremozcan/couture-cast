@@ -671,6 +671,7 @@ test('the scroll path lists the swipes and scrolls with status and the element t
   assert.deepEqual(scrollPath('/nonexistent', ''), { steps: [], elementTops: [] })
 })
 
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-103-repair-mobile-nightly-home-and-share-witnesses
 test('the opener trace is read from the app container and reduced to closed names', (t) => {
   const container = fs.mkdtempSync(path.join(os.tmpdir(), 'cc68-container-'))
   t.after(() => fs.rmSync(container, { recursive: true, force: true }))
@@ -696,6 +697,10 @@ test('the opener trace is read from the app container and reduced to closed name
         { e: 'signin-verify-unavailable', t: 33 },
         { e: 'prefs-token-null', t: 34 },
         { e: 'prefs-loaded', t: 35, n: 3 },
+        { e: 'today-details-collapsed-eligible', t: 36 },
+        { e: 'today-details-press-collapsed', t: 37 },
+        { e: 'today-details-expanded-eligible', t: 38, n: 42, user: 'private' },
+        { e: 'today-details-expanded-synthetic-id', t: 39 },
       ],
     })
   )
@@ -719,6 +724,9 @@ test('the opener trace is read from the app container and reduced to closed name
     { event: 'signin-verify-unavailable', ms: 33 },
     { event: 'prefs-token-null', ms: 34 },
     { event: 'prefs-loaded', ms: 35, length: 3 },
+    { event: 'today-details-collapsed-eligible', ms: 36 },
+    { event: 'today-details-press-collapsed', ms: 37 },
+    { event: 'today-details-expanded-eligible', ms: 38 },
   ])
   assert.deepEqual(calls[0], [
     'xcrun',

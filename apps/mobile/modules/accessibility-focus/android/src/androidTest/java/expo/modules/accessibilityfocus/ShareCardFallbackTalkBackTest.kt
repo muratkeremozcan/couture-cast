@@ -2,6 +2,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#production-follow-ups-after-the-project-close
 // Learning path Step 48: Safe branded share-card export.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-48-safe-branded-share-card-export
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-103-repair-mobile-nightly-home-and-share-witnesses
 package expo.modules.accessibilityfocus
 
 import android.accessibilityservice.AccessibilityServiceInfo
@@ -45,8 +46,17 @@ class ShareCardFallbackTalkBackTest {
     val manager = instrumentation.context.getSystemService(AccessibilityManager::class.java)
     assertTrue("Actual touch exploration required", manager.isEnabled && manager.isTouchExplorationEnabled)
     assertTrue("Actual TalkBack service required", manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).any { it.id.contains("com.google.android.marvin.talkback") })
-    waitFor("Composer remains open through real foreground revalidation") {
-      find("share-card-title") != null && all().any { id(it)?.startsWith("share-card-preview-loaded-") == true }
+    waitFor("Composer remains open with the withdrawn-post refusal after foreground") {
+      val tree = all()
+      tree.any { id(it) == "share-card-title" && it.isVisibleToUser } &&
+        tree.any {
+          id(it) == "share-card-error" && it.isVisibleToUser && label(it) == "We couldn't open this look."
+        } &&
+        tree.none {
+          val testId = id(it)
+          testId?.startsWith("share-card-preview-loaded") == true ||
+            ((testId == "share-card-save" || testId == "share-card-share") && it.isEnabled)
+        }
     }
     assertEquals("Exact Cancel label", "Cancel", label(find("share-card-cancel")!!))
     find("share-card-cancel")!!.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)

@@ -67,6 +67,7 @@ import {
   pageImage,
   scrollPages,
   stablePage,
+  witnessHomeFigure,
 } from './lib/live-font-pages.mjs'
 import { installRestoreGuard } from './lib/live-font-run-guard.mjs'
 import { requiredMounts, textProbeSummary } from './lib/live-font-scale-proof.mjs'
@@ -160,7 +161,7 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 // F-00i: the text layout probe of the installed proof build, asked once per capture.
 const textProbe = createTextProbe({ platform, device, appId, adbBinary })
 
-function maestro(flow) {
+function maestro(flow, timeout = 240_000) {
   maestroRun(
     [
       '--device',
@@ -172,7 +173,7 @@ function maestro(flow) {
       'MAESTRO_BACK=Back',
       path.join(root, 'maestro/live-font', `${flow}.yaml`),
     ],
-    { timeout: 240_000 }
+    { timeout }
   )
 }
 // iOS: the simulator under test wears a status bar derived from its UDID, and every hierarchy
@@ -553,13 +554,27 @@ function launch() {
 
 function deviceIo(name) {
   const flow = SCREENS[name].flow
+  const captureFullText = async (capture) => {
+    await fullText(capture)
+    if (name === 'home' && platform === 'ios') {
+      capture.homeFigure = await witnessHomeFigure(capture, {
+        revealAndCloseDetails: () => maestro('compact-home-figure', 60_000),
+        restoredTop: async () => {
+          await scrollToTop('home')
+          return stableNodes()
+        },
+      })
+      persist(capture)
+    }
+    return capture
+  }
   return {
     cold: async (scale) => {
       setScale(scale)
       launch()
       maestro(flow)
       await scrollToTop(name)
-      return fullText(await settle(name, 'cold', scale))
+      return captureFullText(await settle(name, 'cold', scale))
     },
     launch: async () => launch(),
     setScale: async (scale) => changeLiveScale(scale),
@@ -569,7 +584,7 @@ function deviceIo(name) {
     },
     capture: async (stage, scale) => makeCapture(name, stage, scale),
     settle: async (stage, scale) => settle(name, stage, scale),
-    fullText,
+    fullText: captureFullText,
     // An update flow scrolls to its control (Settings' locale buttons sit mid-page), so the
     // screen goes back to its top before the next capture starts the scroll-through there.
     update: async () => {

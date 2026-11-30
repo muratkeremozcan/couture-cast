@@ -4,10 +4,15 @@ import type { SavedCommunityText } from '@/components/community/community-post-t
 import { useAndroidSpotlightDetailPresentation } from '@/components/android-spotlight-detail-presentation'
 import {
   ScreenShareCardComposer,
+  useAndroidPresentationRoot,
   useShareCardPresentationOpener,
 } from '@/components/android-share-card-presentation'
 import { focusShareCardElement, shareCardHeadingNode } from '@/src/lib/share-card-focus'
-import { shareCardPresentationSnapshot } from '@/src/lib/share-card-presentation'
+import {
+  reopenDetailShareCardPresentation,
+  retireShareCardPresentation,
+  shareCardPresentationSnapshot,
+} from '@/src/lib/share-card-presentation'
 import { ShareCardSourceAccess } from '@/src/lib/share-card-source-access'
 import {
   type ShareCardSource,
@@ -613,6 +618,11 @@ export function CommunityScreen() {
    * their timers and frames.
    */
   const openAndroidShareCard = useShareCardPresentationOpener()
+  const androidPresentationRoot = useAndroidPresentationRoot()
+  const feedDetailShare = useRef<{
+    postId: string
+    access: ShareCardSourceAccess
+  } | null>(null)
   const [shareCardSource, setShareCardSource] = useState<ShareCardSource | null>(null)
   const [shareCardOpen, setShareCardOpen] = useState(false)
   const [webShareCardVisit, setWebShareCardVisit] = useState(0)
@@ -636,7 +646,7 @@ export function CommunityScreen() {
         access
       )
     )
-      return
+      return access
     shareCardInvoker.current = {
       node: opener,
       member: mobileApplicationUserId(),
@@ -2181,13 +2191,20 @@ export function CommunityScreen() {
   /** Closes a feed post's detail; an action from inside it runs once the layer has gone. */
   const closeFeedDetail = useCallback(
     (action?: () => void) => {
+      // The root Share dialog can sit behind this screen-local detail after a chooser
+      // return. Back retires only the still-open draft launched by this detail.
+      const share = feedDetailShare.current
+      if (androidPresentationRoot && share && share.postId === feedDetail?.id) {
+        feedDetailShare.current = null
+        retireShareCardPresentation(androidPresentationRoot, share.access)
+      }
       setFeedDetail(null)
       if (!action) return
       feedDetailOpenerRef.current = null
       pendingSpotlightActionRef.current = action
       if (Platform.OS !== 'ios') runPendingSpotlightAction()
     },
-    [runPendingSpotlightAction]
+    [androidPresentationRoot, feedDetail?.id, runPendingSpotlightAction]
   )
   const feedDetailItem = liveFeedPost(feedDetail, items, deepLinkPost)
 
@@ -3042,7 +3059,20 @@ export function CommunityScreen() {
       return post?.author.isSelf && isPublishedCommunityPhoto(post) ? post : null
     }
     if (Platform.OS !== 'ios') {
-      openShareCard(postId, () => (eligiblePost() ? opener() : null))
+      const getOpener = () => (eligiblePost() ? opener() : null)
+      const share = feedDetailShare.current
+      if (
+        androidPresentationRoot &&
+        share?.postId === postId &&
+        reopenDetailShareCardPresentation(
+          androidPresentationRoot,
+          share.access,
+          getOpener
+        )
+      )
+        return
+      const access = openShareCard(postId, getOpener)
+      if (access) feedDetailShare.current = { postId, access }
       return
     }
     const detailOpener = feedDetailOpenerRef.current

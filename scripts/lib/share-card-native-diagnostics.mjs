@@ -358,6 +358,7 @@ const presentationEvents = new Set([
   'render',
   'close',
   'retire',
+  'retire:detail',
 ])
 const ratio = (value, basis) => Math.round((value / basis) * 1e6) / 1e6
 /** Maestro's own scroll, tap and settle lines, as numbers normalized to the device. */
@@ -848,7 +849,9 @@ function captureCall(input, execute, started, privateDir) {
   }
 }
 
-function captureAndroidReceiverLog({ adb, device }, execute, lines) {
+const RECEIVER_LOG_CAP = 600
+
+function captureAndroidReceiverLog({ adb, device }, execute, range) {
   const capture = captureCall(
     { platform: 'android', adb, sensitive: true },
     execute,
@@ -859,37 +862,42 @@ function captureAndroidReceiverLog({ adb, device }, execute, lines) {
     device,
     'logcat',
     '-d',
-    '-t',
-    String(lines),
+    ...range,
     '-v',
     'threadtime',
     '-v',
     'epoch',
     '-v',
     'usec',
+    '-s',
+    'ReactNativeJS:V',
   ])
 }
 
-const logcatEpoch = (line) => Number(/^\s*(\d{9,11}\.\d{3,6})\s/.exec(line)?.[1])
+const logcatEpoch = (line) => /^\s*(\d{9,11}\.\d{3,6})\s/.exec(line)?.[1]
 
 /** Keep the final device-timestamped line immediately before the chooser flow, in memory only. */
 export function captureAndroidReceiverReturnCursor(ctx, execute) {
-  return captureAndroidReceiverLog(ctx, execute, 1)
+  return captureAndroidReceiverLog(ctx, execute, ['-t', String(RECEIVER_LOG_CAP)])
     ?.split('\n')
-    .findLast((line) => Number.isFinite(logcatEpoch(line)))
+    .findLast((line) => logcatEpoch(line) !== undefined)
 }
 
-/** The bounded tail must still contain the cursor. Never attribute an older event to this return. */
+/** Read the bounded tag window from the cursor time and require the exact cursor in it. */
 export function captureAndroidReceiverReturnTrace(ctx, execute, cursor) {
-  if (!cursor) return 'unavailable'
-  const lines = captureAndroidReceiverLog(ctx, execute, 600)?.split('\n') ?? []
+  const epoch = logcatEpoch(cursor)
+  if (!epoch) return 'unavailable'
+  const lines =
+    captureAndroidReceiverLog(ctx, execute, ['-T', epoch, '-m', String(RECEIVER_LOG_CAP)])
+      ?.split('\n')
+      .filter((line) => logcatEpoch(line) !== undefined) ?? []
   const boundary = lines.lastIndexOf(cursor)
-  if (boundary < 0) return 'unavailable'
+  if (boundary < 0 || lines.length >= RECEIVER_LOG_CAP) return 'unavailable'
   const after = lines
     .slice(boundary + 1)
-    .filter((line) => logcatEpoch(line) > logcatEpoch(cursor))
+    .filter((line) => Number(logcatEpoch(line)) > Number(epoch))
   return projectPresentationTrace(after.join('\n')).filter(
-    (event) => event === 'close' || event === 'retire'
+    (event) => event === 'close' || event === 'retire' || event === 'retire:detail'
   )
 }
 function fallbackScreenshot(input, execute, privateDir, screenshot) {
