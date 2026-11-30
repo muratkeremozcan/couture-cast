@@ -110,6 +110,6 @@ appId: ${MAESTRO_APP_ID}
           label: 'share_card_press_not_received'
 - extendedWaitUntil:
     visible:
-      id: share-card-preview-loaded-.*
+      id: share-card-preview-loaded(-.*)?
     timeout: 20000
     label: 'share_card_preview_not_loaded'

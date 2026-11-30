@@ -93,6 +93,11 @@ export function shareCardPreviewTestId(loaded: boolean, digest: string) {
     ? `share-card-preview-loaded-${digest}`
     : 'share-card-preview-loaded'
 }
+export function shareCardNativeEncoderTestId(usedNativeEncoder: boolean) {
+  return usedNativeEncoder && fixtureBuild()
+    ? 'share-card-edited-native-encoder'
+    : undefined
+}
 const OPENER_TRACE_LIMIT = 40
 /**
  * The opener trace as a small file in the app's Documents directory, which the harness reads

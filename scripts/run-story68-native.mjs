@@ -2,6 +2,7 @@
 // Story 6.8 Task 11 step 1 owner: run the native proof in `scripts/run-story68-native.mjs`
 // Story 6.8 native harness. Every mutation is scoped to the explicitly owned runtime/device.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-100-finish-scheduled-share-card-verification
+import { assertNativeFaceCoverPixels } from './lib/story101-native-face-cover.mjs'
 import { talkbackFailureSummary } from './lib/story68-talkback-failure.mjs'
 import {
   bundleBuilds,
@@ -309,6 +310,22 @@ function captureApproved() {
     priorResources: nativeOriginalPaths(),
   })
   console.log(JSON.stringify({ platform, approvedPreviewLoaded: true }))
+}
+async function proveEditedCommunitySave(extract, mark) {
+  const originalSha256 = read(`approved-${platform}.json`).sha256
+  maestro('maestro/story68/cover-community-faces.yaml', {
+    MAESTRO_NATIVE_FACE_ENCODER: 'required',
+  })
+  captureApproved()
+  if (read(`approved-${platform}.json`).sha256 === originalSha256)
+    throw new Error('face_cover_used_original_digest')
+  maestro('maestro/story68/save-covered-community.yaml')
+  extract('post-covered')
+  await assertNativeFaceCoverPixels(
+    path.join(directory, `saved-original-${platform}-post.png`),
+    path.join(directory, `saved-original-${platform}-post-covered.png`)
+  )
+  mark('M-POST:face-cover-original-resource')
 }
 function previewDigest() {
   requireDevice()
@@ -1483,6 +1500,7 @@ if (command === 'prebuild') {
     composerLayout,
     captureApproved,
     catalog: readLocale(),
+    ownedDevice: true,
     // CI built, scanned and placed both share-receive APKs before the emulator started.
     shareReceivePrebuilt: process.env.CC68_SHARE_RECEIVE_PREBUILT === '1',
     extract: () =>
@@ -1757,6 +1775,7 @@ if (command === 'prebuild') {
     maestro('maestro/story68/save.yaml')
     extract('post')
     mark('M-POST M-SAVE')
+    await proveEditedCommunitySave(extract, mark)
     maestro('maestro/story68/close-post-share.yaml')
     if (platform === 'ios') {
       maestro('maestro/story68/community-draft-background-ios.yaml')

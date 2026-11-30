@@ -19,6 +19,7 @@ import type {
   ShareCardShareAnchor,
 } from '../../modules/share-card-native-share/types'
 import { prepareShareCardFromMobile } from './share-cards'
+import type { CoveredShareCard } from './share-card-face-cover'
 import {
   commitShareCardShare,
   liveShareCardFiles,
@@ -44,6 +45,13 @@ export type ShareCardShareInput = Omit<
   Extract<PrepareShareCardInput, { purpose: 'save' | 'share' }>,
   'purpose'
 >
+export type ShareCardShareOptions = {
+  signal: AbortSignal
+  isCurrent: () => boolean
+  owner?: object
+  anchor: () => Promise<ShareCardShareAnchor | null>
+  editedCard?: CoveredShareCard
+}
 
 /** Story 6.9: the handoff file lease, by file modification time. */
 export const SHARE_CARD_SHARE_LEASE_MS = 30 * 60 * 1000
@@ -153,6 +161,19 @@ export async function sweepExpiredShareCardFiles(now: number = Date.now()) {
   }
 }
 
+function reviewedShareCard(
+  input: ShareCardShareInput,
+  edited: CoveredShareCard | undefined
+) {
+  if (!edited) return null
+  if (
+    input.source.kind !== 'community_post' ||
+    edited.originalSha256 !== input.expectedSha256
+  )
+    throw new Error('previewChanged')
+  return { ...edited.card }
+}
+
 /**
  * Call only after an enabled Share activation. Reauthorizes the previewed bytes with
  * `purpose:'share'`, checks the response and decoded digests before any write, writes a
@@ -162,14 +183,12 @@ export async function sweepExpiredShareCardFiles(now: number = Date.now()) {
  */
 export async function shareShareCard(
   input: ShareCardShareInput,
-  options: {
-    signal: AbortSignal
-    isCurrent: () => boolean
-    owner?: object
-    anchor: () => Promise<ShareCardShareAnchor | null>
-  }
+  options: ShareCardShareOptions
 ): Promise<ShareCardShareSettlement> {
   try {
+    const canContinue = () => !options.signal.aborted && options.isCurrent()
+    const originalSha256 = input.expectedSha256
+    const reviewed = reviewedShareCard(input, options.editedCard)
     const module = shareCardNativeShareModule()
     if (!nativeShareCardShareAvailable() || !module)
       throw new Error('nativeShareUnavailable')
@@ -179,28 +198,27 @@ export async function shareShareCard(
       { ...input, purpose: 'share' },
       options.signal
     )
-    if (authorized.sha256 !== input.expectedSha256) throw new Error('previewChanged')
-    if (options.signal.aborted || !options.isCurrent())
-      throw abortError('Share cancelled')
+    if (authorized.sha256 !== originalSha256) throw new Error('previewChanged')
+    if (!canContinue()) throw abortError('Share cancelled')
+    const handoffSha256 = reviewed?.sha256 ?? originalSha256
     const { fileUri, releaseFile } = await writeVerifiedShareCardFile(
-      authorized,
+      reviewed ?? authorized,
       'cc69-share',
-      input.expectedSha256
+      handoffSha256,
+      canContinue
     )
     let committed = false
     try {
-      if (options.signal.aborted || !options.isCurrent())
-        throw abortError('Share cancelled')
+      if (!canContinue()) throw abortError('Share cancelled')
       // Measured at handoff, after the pending copy may have moved the button.
       const anchor = await options.anchor().catch(() => null)
-      if (options.signal.aborted || !options.isCurrent())
-        throw abortError('Share cancelled')
+      if (!canContinue()) throw abortError('Share cancelled')
       const settled = commitShareCardShare({
         fileUri,
         owner: options.owner,
         share: () =>
           runShareCardNativeShare(() =>
-            module.shareFile(fileUri, input.expectedSha256, anchor)
+            module.shareFile(fileUri, handoffSha256, anchor)
           ).then(
             (raw) => validateShareCardShareResult(raw),
             (): ShareCardShareSettlement => ({

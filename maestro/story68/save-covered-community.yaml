@@ -1,0 +1,10 @@
+appId: ${MAESTRO_APP_ID}
+---
+- scrollUntilVisible:
+    element:
+      id: share-card-save
+      enabled: true
+    direction: DOWN
+    timeout: 12000
+    centerElement: true
+- runFlow: save.yaml

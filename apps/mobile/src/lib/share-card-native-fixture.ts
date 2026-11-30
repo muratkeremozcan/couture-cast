@@ -2,6 +2,11 @@
 export function shareCardPreviewTestId(loaded: boolean, _digest: string) {
   return loaded ? 'share-card-preview-loaded' : 'share-card-preview'
 }
+export function shareCardNativeEncoderTestId(
+  _usedNativeEncoder: boolean
+): string | undefined {
+  return undefined
+}
 export function startShareCardNativeFixture(): () => void {
   return () => undefined
 }

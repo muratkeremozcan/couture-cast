@@ -2,6 +2,7 @@ import type { ShareCardSource } from '@couture/api-client'
 import { mobileApplicationUserId, subscribeMobileApplicationUser } from './mobile-auth'
 import type { ShareCardHeadingScope } from './share-card-focus'
 import { traceShareCardPresentation } from './share-card-presentation-trace'
+import type { ShareCardSourceAccess } from './share-card-source-access'
 
 type Draft = Readonly<{
   serial: number
@@ -10,6 +11,8 @@ type Draft = Readonly<{
   scope: ShareCardHeadingScope
   watermark: boolean
   open: boolean
+  hideFaces?: boolean
+  sourceAccess?: ShareCardSourceAccess
 }>
 type Snapshot = Readonly<{ root: object | null; draft: Draft | null }>
 let snapshot: Snapshot = { root: null, draft: null }
@@ -64,7 +67,8 @@ export function openShareCardPresentation(
   root: object,
   source: ShareCardSource,
   scope: ShareCardHeadingScope,
-  node?: () => number | null
+  node?: () => number | null,
+  sourceAccess?: ShareCardSourceAccess
 ): 'opened' | 'root_mismatch' | 'signed_out' {
   const member = mobileApplicationUserId()
   if (!member) {
@@ -88,6 +92,7 @@ export function openShareCardPresentation(
     scope,
     watermark: same ? previous.watermark : true,
     open: true,
+    ...(sourceAccess ? { sourceAccess } : {}),
   }
   invoker =
     snapshot.root && node ? { root: snapshot.root, serial: draft.serial, node } : null
@@ -109,6 +114,15 @@ export function changeShareCardWatermark(
       watermark: typeof next === 'function' ? next(draft.watermark) : next,
     },
   })
+}
+export function changeShareCardHideFaces(
+  root: object,
+  draftSerial: number,
+  hideFaces: boolean
+) {
+  const draft = snapshot.draft
+  if (!draft?.open || !owns(root, draftSerial)) return
+  publish({ root, draft: { ...draft, hideFaces } })
 }
 export function closeShareCardPresentation(root: object, draftSerial: number) {
   if (!snapshot.draft || !owns(root, draftSerial)) return

@@ -35,6 +35,7 @@ export const boundary = {
   announce: vi.fn(),
   settings: vi.fn(),
   imageLoads: [] as (() => void)[],
+  exposeImageSource: false,
   capabilities: vi.fn(),
   shareModule: true,
   shareFile: vi.fn(),
@@ -61,6 +62,14 @@ const focusTags: Record<string, number> = {
   'share-card-share': 45,
   'share-card-refresh': 46,
   'share-card-settings': 47,
+  'share-card-hide-faces': 48,
+  'share-card-cover-area': 49,
+  'share-card-mark-corner': 50,
+  'share-card-review-covers': 51,
+  'share-card-retry-preview': 52,
+  'share-card-edit-covers': 53,
+  'share-card-move-marker': 54,
+  'share-card-privacy-title': 55,
 }
 
 export const composerMocks = {
@@ -183,12 +192,14 @@ export const composerMocks = {
     Image: ({
       testID,
       accessibilityLabel,
+      source,
       style,
       onLoad,
       onError,
     }: {
       testID: string
       accessibilityLabel: string
+      source?: { uri: string }
       style: ReactNativeModule.StyleProp<ReactNativeModule.ImageStyle>
       onLoad: () => void
       onError: () => void
@@ -199,6 +210,7 @@ export const composerMocks = {
       return createElement('img', {
         'data-testid': testID,
         alt: accessibilityLabel,
+        'data-preview-uri': boundary.exposeImageSource ? source?.uri : undefined,
         style: { width, aspectRatio, alignSelf },
         onLoad,
         onError,

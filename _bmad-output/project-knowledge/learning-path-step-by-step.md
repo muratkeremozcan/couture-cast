@@ -1,6 +1,7 @@
 # Couture Cast Learning Path (step by step)
 
 Updated: 2026-11-30.
+Added Step 101 for face covers on the native Community Share card.
 Added Step 100 for scheduled native Share card verification.
 Added Step 99 for Trips discovery and outfit variety in Plan.
 Added Step 98 for the current weather read in Looks Ideas.
@@ -186,7 +187,10 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: Step 100, Finish scheduled Share card verification. Its
+- Latest step: Step 101, Cover faces in the native Community Share card. Its
+  [spec](../implementation-artifacts/spec-native-share-face-privacy.md) follows the
+  approved edited PNG from the phone preview to the native receiver.
+- Previous completed step: Step 100, Finish scheduled Share card verification. Its
   [spec](../implementation-artifacts/spec-ios-nightly-evidence.md) records the native route
   from Community Save through Back and the strict iOS audit diagnostics.
 - Previous completed step: Step 99, Make weekly Plan easier to use. Its
@@ -395,6 +399,7 @@ Read it before changing or adding a numbered step.
 |   94 | Swipe through Community photos and return to the one you were reading.       |
 |   95 | See an outfit on a figure in Today and Looks.                                |
 |   97 | Choose which times of day Plan shows.                                        |
+|  101 | Cover faces on the phone. Save or share the exact edited card you review.    |
 
 ## Special feature: AI garment tagging
 
@@ -23861,3 +23866,54 @@ before Today.
   Its next Today tap failed because Community detail still owned the screen.
 - Read the run's event and SHA with its result. The iOS 18.5 branch dispatch, iOS 26.5
   nightly canary, and Android originals after merge each produce their own device evidence.
+
+## Step 101: Cover faces in the native Community Share card
+
+Open **Make a card** from your own published Community photo on the phone.
+Choose **Hide faces**, then tap two opposite corners around each face you want to cover.
+**Move placement marker** exposes labeled direction buttons and **Mark corner** for the same operation.
+
+**Sequence to follow**
+
+1. The [Community opener](../../apps/mobile/src/features/community/community-screen.tsx)
+   starts the existing Share composer. The
+   [Android presenter](../../apps/mobile/components/android-share-card-presentation.tsx)
+   keeps the privacy selection if Android recreates the presentation root.
+2. The [editor](../../apps/mobile/components/share-card-face-editor.tsx) places opaque covers
+   inside the photo area. **Undo last cover** clears the pending corner or removes the latest cover.
+   **Cancel** returns to the opener. **Use original** explicitly restores the original composition.
+3. **Review covers** shows the flattened PNG from the
+   [local renderer](../../apps/mobile/src/lib/share-card-face-privacy.ts).
+   **Retry preview** retains the covers after a local failure.
+   A same-source access recheck keeps Hide faces selected and requires a fresh review.
+4. The [composer](../../apps/mobile/components/share-card-composer.tsx) enables export when that
+   exact PNG loads. The [server](../../apps/api/src/modules/share-cards/share-cards.service.ts)
+   reauthorizes the original digest and records the audit. The
+   [verified file boundary](../../apps/mobile/src/lib/share-card-file.ts) checks the edited digest
+   before writing the previewed bytes for the platform Save or Share adapter.
+
+**Tests that cover this step**
+
+- [Composer acceptance](../../apps/mobile/components/share-card-composer.privacy.test.tsx)
+  covers placement, approval, retry, account and access changes, and the two export digests.
+- [Save adapter](../../apps/mobile/src/lib/share-card-save.native.spec.ts) and
+  [Share adapter](../../apps/mobile/src/lib/share-card-share.native.spec.ts) check the bytes
+  that cross the native file boundary.
+- [Android Expo Go interaction](../../maestro/community-share-card-face-cover.yaml) exercises
+  manual placement and review with the native Share bridge unavailable.
+- [Development-client Save](../../maestro/story68/save-covered-community.yaml) and the
+  [Android chooser](../../maestro/story68/share-covered-community-android.yaml) exercise the
+  native encoder and receiver. The [iOS share-sheet cases](../../apps/mobile/native-tests/ShareCardShareSheetUITests.swift)
+  exercise the native UIKit handoff.
+
+**Hard-won lessons**
+
+- An edited PNG has two independent proofs. The original digest binds the export authorization
+  to the server's current card. The edited digest binds the exact reviewed image to the outgoing file.
+- Manual placement works across platforms. Automatic detection needs synthetic-device
+  evidence on each platform before the editor can offer it.
+
+[Step 101 spec](../implementation-artifacts/spec-native-share-face-privacy.md) ·
+[Acceptance matrix](../test-artifacts/test-design-native-share-face-privacy.md) ·
+[Web editor](#step-93-face-privacy-for-shared-photos) ·
+[Native baseline](#step-100-finish-scheduled-share-card-verification)

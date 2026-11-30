@@ -1260,6 +1260,30 @@
       "warm_wet": "Warm and wet"
     }
   },
+  "shareCardPrivacy": {
+    "hide": "Hide faces",
+    "original": "Use original",
+    "editedPreview": "Edited preview",
+    "edit": "Edit covers",
+    "coverArea": "Cover placement",
+    "rendering": "Building preview…",
+    "secondCorner": "First corner placed. Choose the opposite corner.",
+    "renderFailed": "The covered preview couldn't load. Try again.",
+    "retryPreview": "Retry preview",
+    "review": "Review covers",
+    "undo": "Undo last cover",
+    "coverCount_one": "{{count}} cover placed.",
+    "coverCount_other": "{{count}} covers placed.",
+    "position": "Position {{horizontal}}% across, {{vertical}}% down.",
+    "moveMarker": "Move placement marker",
+    "markCorner": "Mark corner",
+    "markerInstructions": "Move the marker and choose {{markCorner}}. Repeat for the opposite corner.",
+    "ArrowLeft": "Move marker left",
+    "ArrowRight": "Move marker right",
+    "ArrowUp": "Move marker up",
+    "ArrowDown": "Move marker down",
+    "instructions": "Tap two opposite corners around each face. Check that each face you want to hide is fully covered."
+  },
   "feedback": {
     "save": "Save",
     "saving": "Saving",

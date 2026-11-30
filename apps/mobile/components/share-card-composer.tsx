@@ -1,5 +1,8 @@
 // Story 6.8 Task 5 step 1 owner: compose, preview and save on mobile in `apps/mobile/components/share-card-composer.tsx`
-import { shareCardPreviewTestId } from '@/src/lib/share-card-native-fixture'
+import {
+  shareCardNativeEncoderTestId,
+  shareCardPreviewTestId,
+} from '@/src/lib/share-card-native-fixture'
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
   modalSystemBarsAvailable,
@@ -64,13 +67,66 @@ import {
 } from '@/src/lib/share-card-share'
 import type { ShareCardShareAnchor } from '../modules/share-card-native-share/types'
 import { trackMobileShareCardShared } from '@/src/analytics/track-events'
+import { ShareCardFaceEditor, ShareCardPrivacyButton } from './share-card-face-editor'
+import type { CoveredShareCard, FaceCover } from '@/src/lib/share-card-face-cover'
+import { useShareCardFaceDraft } from '@/src/lib/use-share-card-face-draft'
+import {
+  useShareCardSourceAccess,
+  unobservedShareCardAccess,
+  type ShareCardSourceAccess,
+} from '@/src/lib/share-card-source-access'
 
 type PreparedPreview = {
   card: PreparedShareCard
   key: string
   member: string | null
   sourceIdentity: string
+  identityEpoch: number
+  accessRevision: number
   renderId: number
+}
+function currentPreparedPreview(
+  preview: PreparedPreview | null,
+  owner: Pick<
+    PreparedPreview,
+    'member' | 'identityEpoch' | 'accessRevision' | 'sourceIdentity'
+  >,
+  available: boolean
+) {
+  return available &&
+    preview?.member === owner.member &&
+    preview.identityEpoch === owner.identityEpoch &&
+    preview.accessRevision === owner.accessRevision &&
+    preview.sourceIdentity === owner.sourceIdentity
+    ? preview
+    : null
+}
+
+function usesFaceEditor(source: ShareCardSource | null, member: string | null) {
+  return (
+    (Platform.OS === 'ios' || Platform.OS === 'android') &&
+    member !== null &&
+    source?.kind === 'community_post'
+  )
+}
+
+function presentedShareCard(
+  current: PreparedPreview | null,
+  key: string,
+  epoch: number,
+  changed: boolean,
+  privatePreview: boolean,
+  covered: CoveredShareCard | undefined
+) {
+  const valid = current?.key === key && !changed
+  const edited = privatePreview && valid ? covered : undefined
+  return {
+    valid,
+    edited,
+    displayed: edited && current ? { ...current, card: edited.card } : current,
+    presentation: `${key}:${current?.renderId}:${epoch}:${edited?.card.sha256 ?? 'original'}`,
+    readyToExport: valid && (!privatePreview || edited !== undefined),
+  }
 }
 const saveDisabled = (
   valid: boolean,
@@ -474,6 +530,9 @@ export function ShareCardComposer({
   onRestoreFocus,
   watermark: retainedWatermark,
   onWatermarkChange,
+  hideFaces: retainedHideFaces,
+  onHideFacesChange,
+  sourceAccess,
 }: {
   source: ShareCardSource | null
   open: boolean
@@ -481,6 +540,9 @@ export function ShareCardComposer({
   onRestoreFocus?: () => void
   watermark?: boolean
   onWatermarkChange?: React.Dispatch<React.SetStateAction<boolean>>
+  hideFaces?: boolean
+  onHideFacesChange?: (value: boolean) => void
+  sourceAccess?: ShareCardSourceAccess
 }) {
   const { t, i18n } = useTranslation()
   const locale = resolveSupportedLocale(i18n.language) ?? 'en-US'
@@ -488,6 +550,12 @@ export function ShareCardComposer({
     subscribeMobileApplicationUser,
     mobileApplicationUserId
   )
+  const identityEpoch = useSyncExternalStore(
+    subscribeMobileApplicationUser,
+    mobileIdentityEpoch
+  )
+  const access = useShareCardSourceAccess(sourceAccess)
+  const sourceAvailable = access.available
   const pendingNative = useSyncExternalStore(
     subscribeShareCardSave,
     nativeShareCardSavePending
@@ -496,13 +564,7 @@ export function ShareCardComposer({
     retainedWatermark,
     onWatermarkChange
   )
-  const [preview, setPreview] = useState<{
-    card: PreparedShareCard
-    key: string
-    member: string | null
-    sourceIdentity: string
-    renderId: number
-  } | null>(null)
+  const [preview, setPreview] = useState<PreparedPreview | null>(null)
   const [loaded, setLoaded] = useState<string | null>(null)
   const [presentationEpoch, setPresentationEpoch] = useState(0)
   /** Counts dialog shows, so feedback focus asked for before the dialog's nodes existed retries. */
@@ -513,6 +575,11 @@ export function ShareCardComposer({
   const [changed, setChanged] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const [permission, setPermission] = useState<'denied' | 'permanent' | null>(null)
+  const [localFaceSelection, setLocalFaceSelection] = useState<string | null>(null)
+  const faceHeading = useRef<Text>(null)
+  const hideFacesTarget = useRef<View>(null)
+  const faceRetryTarget = useRef<View>(null)
+  const restoreEditorFocus = useRef(false)
   const restorePending = useRef(false)
   const title = useRef<Text>(null)
   const saveTarget = useRef<View>(null)
@@ -540,37 +607,137 @@ export function ShareCardComposer({
   const shareModule = nativeShareCardShareAvailable()
   const sourceIdentity = JSON.stringify(source)
   const key = JSON.stringify({ source, locale, watermark })
+  const faceOwner = `${identityEpoch}:${sourceIdentity}`
+  const faceScope = `${identityEpoch}:${key}`
+  const faceEligible = usesFaceEditor(source, member)
+  const privatePreview =
+    open && faceEligible && (retainedHideFaces ?? localFaceSelection === faceOwner)
   const [feedbackOwner, setFeedbackOwner] = useState({ member, key })
   const ownsFeedback = feedbackOwner.member === member && feedbackOwner.key === key
-  const latest = useRef({ member, key, open })
-  latest.current = { member, key, open }
-  const current =
-    preview?.member === member && preview.sourceIdentity === sourceIdentity
-      ? preview
-      : null
-  const valid = current?.key === key && !changed
-  const presentation = `${key}:${current?.renderId}:${presentationEpoch}`
+  const latest = useRef({ member, key, open, access })
+  latest.current = { member, key, open, access }
+  const scopeCurrent = (capturedGeneration: number) =>
+    latest.current.open &&
+    access.available &&
+    latest.current.access === access &&
+    latest.current.member === member &&
+    latest.current.key === key &&
+    mobileIdentityEpoch() === identityEpoch &&
+    (sourceAccess?.snapshot() ?? unobservedShareCardAccess()) === access &&
+    generation.current === capturedGeneration
+  const current = currentPreparedPreview(
+    preview,
+    {
+      member,
+      identityEpoch,
+      accessRevision: access.revision,
+      sourceIdentity,
+    },
+    sourceAvailable
+  )
+  const faceEdit = useShareCardFaceDraft(faceScope, current?.card)
+  const {
+    draft: currentDraft,
+    revision: faceRevision,
+    discard: discardFaceApproval,
+  } = faceEdit
+  const { valid, edited, displayed, presentation, readyToExport } = presentedShareCard(
+    current,
+    key,
+    presentationEpoch,
+    changed,
+    privatePreview,
+    currentDraft?.edited
+  )
+  const latestPresentation = useRef(presentation)
+  latestPresentation.current = presentation
+  const renderedFaceRevision = faceRevision.current
+  const activationCurrent = () =>
+    !saveGuard.current &&
+    faceRevision.current === renderedFaceRevision &&
+    scopeCurrent(generation.current)
   const pendingOtherSave = foreignNativeSave(
     activeSave.current,
     generation.current,
     pendingNative
   )
   const disabled = saveDisabled(
-    valid,
+    readyToExport,
     loaded === presentation,
     busy,
     pendingNative,
     available
   )
   const shareDisabled = saveDisabled(
-    valid,
+    readyToExport,
     loaded === presentation,
     busy,
     pendingNative,
     true
   )
+  const focusPrivacy = (target: () => View | Text | null) => {
+    const captured = generation.current
+    const revision = faceRevision.current
+    const isCurrent = () => scopeCurrent(captured) && faceRevision.current === revision
+    requestAnimationFrame(() => {
+      if (!isCurrent()) return
+      const node = target()
+      focusShareCardElement(safeFindNodeHandle(node), isCurrent)
+      void revealInScroll(scroll.current, scrollOffset.current, node as View | null).then(
+        (offset) => {
+          if (offset !== null && isCurrent())
+            scroll.current?.scrollTo({ y: offset, animated: false })
+        }
+      )
+    })
+  }
+  const setFaceSelection = (selected: boolean) => {
+    if (onHideFacesChange) onHideFacesChange(selected)
+    else setLocalFaceSelection(selected ? faceOwner : null)
+  }
+  const changeFaceSelection = (selected: boolean) => {
+    if (saveGuard.current || pendingNative || !scopeCurrent(generation.current)) return
+    if (selected && (!valid || loaded !== presentation)) return
+    discardFaceApproval(false)
+    setFaceSelection(selected)
+    setError(null)
+    setMessage(null)
+    focusPrivacy(() => (selected ? faceHeading.current : hideFacesTarget.current))
+  }
+  const editCovers = () => {
+    if (saveGuard.current || !scopeCurrent(generation.current)) return
+    discardFaceApproval(true)
+    setError(null)
+    setMessage(null)
+    focusPrivacy(() => faceHeading.current)
+  }
+  const recheckPhoto = () => {
+    abortRef.current?.abort()
+    generation.current++
+    discardFaceApproval(true)
+    restoreEditorFocus.current = privatePreview
+    setPreview(null)
+    setLoaded(null)
+    setChanged(false)
+    setRefresh((value) => value + 1)
+  }
+  const updateCovers = (covers: readonly FaceCover[]) => {
+    if (valid && !saveGuard.current && scopeCurrent(generation.current))
+      faceEdit.update(covers)
+  }
+  const notifyFaceFailure = () => {
+    if (Platform.OS === 'ios')
+      AccessibilityInfo.announceForAccessibility(t('shareCardPrivacy.renderFailed'))
+    focusPrivacy(() => faceRetryTarget.current)
+  }
+  const reviewCovers = () => {
+    if (!privatePreview || !valid || loaded !== presentation) return
+    const captured = generation.current
+    void faceEdit.review(() => scopeCurrent(captured), notifyFaceFailure)
+  }
   useEffect(() => {
     abortRef.current?.abort()
+    discardFaceApproval(false)
     generation.current++
     memberEpoch.current++
     setPreview(null)
@@ -579,18 +746,29 @@ export function ShareCardComposer({
     setError(null)
     setMessage(null)
     setPermission(null)
-  }, [member])
+    setLocalFaceSelection(null)
+  }, [identityEpoch])
   useEffect(() => {
     setPreview(null)
     setLoaded(null)
     setLocalWatermark(true)
-  }, [
-    source?.kind,
-    source && ('postId' in source ? source.postId : source.recommendationId),
-  ])
+    setLocalFaceSelection(null)
+    discardFaceApproval(false)
+  }, [sourceIdentity])
   useEffect(() => {
-    if (!open || !source) {
+    abortRef.current?.abort()
+    if (privatePreview) restoreEditorFocus.current = true
+    discardFaceApproval(true)
+  }, [access.revision])
+  useEffect(() => {
+    if (!open || !source || !sourceAvailable) {
       traceShareCardOpener('composer-idle')
+      setBusy(false)
+      if (!sourceAvailable) {
+        setPreview(null)
+        setLoaded(null)
+        setMessage(null)
+      }
       return
     }
     const request = ++generation.current
@@ -610,14 +788,22 @@ export function ShareCardComposer({
       abort.signal
     )
       .then((card) => {
-        if (abort.signal.aborted || generation.current !== request) return
-        setPreview({ card, key, member, sourceIdentity, renderId: request })
+        if (abort.signal.aborted || !scopeCurrent(request)) return
+        setPreview({
+          card,
+          key,
+          member,
+          sourceIdentity,
+          identityEpoch,
+          accessRevision: access.revision,
+          renderId: request,
+        })
         setLoaded(null)
         setChanged(false)
         setMessage(null)
       })
       .catch((failure: unknown) => {
-        if (!abort.signal.aborted && generation.current === request) {
+        if (!abort.signal.aborted && scopeCurrent(request)) {
           setError(
             failure instanceof ResponseError &&
               [401, 403, 404].includes(failure.response.status)
@@ -637,7 +823,7 @@ export function ShareCardComposer({
       generation.current++
     }
     // Composition key captures all render options and source identifiers.
-  }, [open, key, member, refresh])
+  }, [open, key, member, identityEpoch, refresh, access.revision])
   // A settings return only rechecks. A new explicit Save is always required.
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
@@ -669,6 +855,8 @@ export function ShareCardComposer({
   useEffect(() => {
     if (!open) {
       abortRef.current?.abort()
+      discardFaceApproval(false)
+      setLocalFaceSelection(null)
       generation.current++
       setBusy(false)
       setMessage(null)
@@ -679,11 +867,16 @@ export function ShareCardComposer({
       latest.current.open = false
       generation.current++
       abortRef.current?.abort()
+      faceEdit.abort()
     },
     []
   )
   const close = () => {
+    latest.current.open = false
     abortRef.current?.abort()
+    discardFaceApproval(false)
+    restoreEditorFocus.current = false
+    setFaceSelection(false)
     generation.current++
     setBusy(false)
     setMessage(null)
@@ -707,11 +900,14 @@ export function ShareCardComposer({
     } else {
       setError(code === 'finishingSave' ? null : code)
       setMessage(code === 'finishingSave' ? code : null)
-      if (code === 'previewChanged') setChanged(true)
+      if (code === 'previewChanged' || (privatePreview && code === 'sourceUnavailable')) {
+        setChanged(true)
+        discardFaceApproval(true)
+      }
     }
   }
   const save = async () => {
-    if (!source || !current || disabled || saveGuard.current) return
+    if (!source || !current || !displayed || disabled || !activationCurrent()) return
     saveGuard.current = true
     setSaving(true)
     setBusy(true)
@@ -720,15 +916,16 @@ export function ShareCardComposer({
     setPermission(null)
     const abort = new AbortController()
     abortRef.current = abort
-    const captured = { member, key, generation: generation.current }
+    const captured = {
+      generation: generation.current,
+      faceRevision: faceRevision.current,
+    }
     const owner = {}
     activeSave.current = { owner, generation: captured.generation }
     const stillCurrent = () =>
       !abort.signal.aborted &&
-      latest.current.open &&
-      latest.current.member === captured.member &&
-      latest.current.key === captured.key &&
-      generation.current === captured.generation
+      scopeCurrent(captured.generation) &&
+      faceRevision.current === captured.faceRevision
     try {
       const permissionResult = await shareCardSavePermission(true)
       if (!stillCurrent()) return
@@ -748,12 +945,13 @@ export function ShareCardComposer({
       )
       if (!stillCurrent()) return
       if (authorized.sha256 !== current.card.sha256) {
+        discardFaceApproval(true)
         setChanged(true)
         setError('previewChanged')
         setMessage(null)
         return
       }
-      await saveShareCard(current.card, abort.signal, stillCurrent, owner)
+      await saveShareCard(displayed.card, abort.signal, stillCurrent, owner)
       if (stillCurrent()) setMessage('saved')
     } catch (failure) {
       if (stillCurrent()) {
@@ -780,7 +978,19 @@ export function ShareCardComposer({
       if (sharePreviewChanged(failure)) {
         // The 6.8 stale path: keep the old composition, focus Refresh, block Save and Share.
         setChanged(true)
+        discardFaceApproval(true)
         setError('previewChanged')
+        setMessage(null)
+        return
+      }
+      if (
+        privatePreview &&
+        failure instanceof ResponseError &&
+        [401, 403, 404].includes(failure.response.status)
+      ) {
+        discardFaceApproval(true)
+        setChanged(true)
+        setError('sourceUnavailable')
         setMessage(null)
         return
       }
@@ -791,7 +1001,7 @@ export function ShareCardComposer({
   }
   const share = async () => {
     if (!source || !current || !shareCapable || !shareModule) return
-    if (shareDisabled || saveGuard.current) return
+    if (shareDisabled || !activationCurrent()) return
     saveGuard.current = true
     const started = Date.now()
     setSaving(true)
@@ -807,15 +1017,14 @@ export function ShareCardComposer({
       generation: generation.current,
       memberEpoch: memberEpoch.current,
       identityEpoch: mobileIdentityEpoch(),
+      faceRevision: faceRevision.current,
     }
     const owner = {}
     activeSave.current = { owner, generation: captured.generation }
     const stillCurrent = () =>
       !abort.signal.aborted &&
-      latest.current.open &&
-      latest.current.member === captured.member &&
-      latest.current.key === captured.key &&
-      generation.current === captured.generation
+      scopeCurrent(captured.generation) &&
+      faceRevision.current === captured.faceRevision
     let settlement: ShareCardShareSettlement = { target: 'none', outcome: 'failed' }
     let failure: unknown = null
     try {
@@ -825,6 +1034,7 @@ export function ShareCardComposer({
           signal: abort.signal,
           isCurrent: stillCurrent,
           owner,
+          ...(edited ? { editedCard: edited } : {}),
           anchor: () => measureWindowFrame(shareTarget.current),
         }
       )
@@ -862,6 +1072,103 @@ export function ShareCardComposer({
       })
       .catch(() => undefined)
   }
+  const isDisplayed = () =>
+    latestPresentation.current === presentation &&
+    faceRevision.current === renderedFaceRevision &&
+    scopeCurrent(generation.current)
+  const renderPreview = (overlays?: React.ReactNode) => (
+    <CardPreview
+      key={presentation}
+      current={displayed}
+      width={previewFit.width}
+      loaded={valid && loaded === presentation}
+      overlays={overlays}
+      onLoad={() => {
+        if (!isDisplayed()) return
+        setLoaded(presentation)
+        if (
+          privatePreview &&
+          (edited || restoreEditorFocus.current) &&
+          loaded !== presentation
+        ) {
+          restoreEditorFocus.current = false
+          focusPrivacy(() => faceHeading.current)
+        }
+      }}
+      onError={() => {
+        if (!isDisplayed()) return
+        setLoaded(null)
+        if (edited) {
+          faceEdit.fail()
+          notifyFaceFailure()
+        } else setError('render')
+      }}
+    />
+  )
+  const renderPrivacyHeader = () => (
+    <>
+      {faceEligible && (
+        <ShareCardPrivacyButton
+          target={hideFacesTarget}
+          testID={privatePreview ? 'share-card-use-original' : 'share-card-hide-faces'}
+          disabled={
+            saving ||
+            pendingNative ||
+            !sourceAvailable ||
+            (!privatePreview && (!valid || loaded !== presentation || busy))
+          }
+          onPress={() => changeFaceSelection(!privatePreview)}
+        >
+          {t(privatePreview ? 'shareCardPrivacy.original' : 'shareCardPrivacy.hide')}
+        </ShareCardPrivacyButton>
+      )}
+      {privatePreview && (
+        <View
+          testID={
+            edited?.usedNativeEncoder && loaded === presentation
+              ? shareCardNativeEncoderTestId(true)
+              : undefined
+          }
+        >
+          <Text
+            ref={faceHeading}
+            testID="share-card-privacy-title"
+            accessibilityRole="header"
+            style={styles.privacyHeading}
+          >
+            {t(edited ? 'shareCardPrivacy.editedPreview' : 'shareCardPrivacy.hide')}
+          </Text>
+        </View>
+      )}
+    </>
+  )
+  const renderPrivacyPreview = () =>
+    privatePreview && !edited && current && valid ? (
+      <ShareCardFaceEditor
+        key={`${faceScope}:${current.renderId}`}
+        covers={currentDraft?.covers ?? []}
+        loaded={loaded === presentation}
+        rendering={currentDraft?.status === 'rendering'}
+        failed={currentDraft?.status === 'failed'}
+        retryTarget={faceRetryTarget}
+        onCoversChange={updateCovers}
+        onReview={() => void reviewCovers()}
+        onFocus={(node) => focusPrivacy(() => node)}
+        preview={renderPreview}
+      />
+    ) : sourceAvailable && (!privatePreview || edited) ? (
+      renderPreview()
+    ) : null
+  const renderEditAction = () =>
+    edited && (
+      <ShareCardPrivacyButton
+        testID="share-card-edit-covers"
+        disabled={saving || pendingNative}
+        onPress={editCovers}
+      >
+        {t('shareCardPrivacy.edit')}
+      </ShareCardPrivacyButton>
+    )
   return (
     <EdgeToEdgeModal
       visible={open && source !== null && systemBarsReady}
@@ -921,6 +1228,7 @@ export function ShareCardComposer({
                 accessibilityState={{ checked: watermark, disabled: saving }}
                 disabled={saving}
                 onPress={() => {
+                  discardFaceApproval(false)
                   setWatermark((value) => !value)
                   setLoaded(null)
                   setChanged(false)
@@ -938,19 +1246,11 @@ export function ShareCardComposer({
                 </View>
               </Pressable>
             </View>
+            {renderPrivacyHeader()}
           </View>
-          <CardPreview
-            key={presentation}
-            current={current}
-            width={previewFit.width}
-            loaded={valid && loaded === presentation}
-            onLoad={() => setLoaded(presentation)}
-            onError={() => {
-              setLoaded(null)
-              setError('render')
-            }}
-          />
+          {renderPrivacyPreview()}
           <View style={styles.block} onLayout={previewFit.onBelow}>
+            {renderEditAction()}
             <ComposerFeedback
               onFocusResult={(status) => {
                 const target = focusSaveAfter.has(status)
@@ -1029,9 +1329,7 @@ export function ShareCardComposer({
                   if (permission === 'denied') {
                     void save()
                   } else {
-                    setPreview(null)
-                    setChanged(false)
-                    setRefresh((n) => n + 1)
+                    recheckPhoto()
                   }
                 }}
               />
@@ -1067,12 +1365,14 @@ function CardPreview({
   current,
   width,
   loaded,
+  overlays,
   onLoad,
   onError,
 }: {
   current: PreparedPreview | null
   width: number | null
   loaded: boolean
+  overlays?: React.ReactNode
   onLoad: () => void
   onError: () => void
 }) {
@@ -1085,9 +1385,9 @@ function CardPreview({
   return (
     <View
       key={current.key}
-      accessible
-      accessibilityRole="image"
-      accessibilityLabel={current.card.accessibilityLabel}
+      accessible={!overlays}
+      accessibilityRole={overlays ? undefined : 'image'}
+      accessibilityLabel={overlays ? undefined : current.card.accessibilityLabel}
       style={[styles.preview, width !== null && { width, alignSelf: 'center' }]}
       testID={shareCardPreviewTestId(loaded, current.card.sha256)}
     >
@@ -1099,6 +1399,7 @@ function CardPreview({
         onLoad={onLoad}
         onError={onError}
       />
+      {overlays}
     </View>
   )
 }
@@ -1317,6 +1618,7 @@ const styles = StyleSheet.create({
     columnGap: ACTION_GAP,
   },
   heading: { color: '#292724', fontSize: 26, fontWeight: '600' },
+  privacyHeading: { color: '#292724', fontSize: 20, fontWeight: '600' },
   text: { color: '#292724', fontSize: 16, flexShrink: 1 },
   row: {
     flexDirection: 'row',

@@ -99,8 +99,8 @@ test('the shards together report every case an unsharded run reports', () => {
     .flatMap((s) => expectedMatrixCases(Number(s)))
     .sort()
   assert.deepEqual(parts, whole)
-  // pre-locale 12 (3 retry-recovers), prefs-failed 1, locales 10, large-text 1, precommit 2, save 8
-  assert.equal(whole.length, 12 + 1 + 10 + 1 + 2 + 8)
+  // pre-locale 13 (3 retry-recovers), prefs-failed 1, locales 10, large-text 1, precommit 2, save 8
+  assert.equal(whole.length, 13 + 1 + 10 + 1 + 2 + 8)
 })
 
 test('no shard is given the unsharded plan by accident', () => {

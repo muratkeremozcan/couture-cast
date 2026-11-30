@@ -1,0 +1,439 @@
+// Learning path Step 101: Cover faces in the native Community Share card.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-101-cover-faces-in-the-native-community-share-card
+import type * as ReactNativeModule from 'react-native'
+import type * as EdgeToEdgeModalModule from './edge-to-edge-modal'
+import type * as FacePrivacyModule from '../src/lib/share-card-face-privacy'
+import { Buffer } from 'buffer'
+import { PNG } from 'pngjs/browser'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { userEvent } from 'vitest/browser'
+import {
+  ResponseError,
+  SHARE_CARD_MAX_BYTES,
+  decodeShareCardBase64,
+  validateShareCardPng,
+  type PreparedShareCard,
+  type ShareCardSource,
+} from '@couture/api-client'
+import { preparedShareCardFixture as card } from '@couture/api-client/testing/share-card-fixture'
+import { ShareCardSourceAccess } from '@/src/lib/share-card-source-access'
+import { sha256Hex } from '@/src/lib/share-card-digest'
+import { setViewport } from '@/src/test-utils/viewport'
+import { nativeShareCardSavePending } from '@/src/lib/share-card-save-operations'
+
+const loadMocks = vi.hoisted(() => {
+  process.env.EXPO_OS = 'ios'
+  return () =>
+    import('./share-card-composer.test-boundary.js').then(
+      ({ composerMocks }) => composerMocks
+    )
+})
+vi.mock('../src/lib/share-card-face-privacy.js', async (original) => {
+  const actual = await original<typeof FacePrivacyModule>()
+  return { ...actual, coverShareCardFaces: vi.fn(actual.coverShareCardFaces) }
+})
+vi.mock('expo-status-bar', () => ({ StatusBar: () => null }))
+vi.mock('@/src/lib/use-share-card-status-bar', () => ({
+  useShareCardStatusBar: (open: boolean) => open,
+}))
+vi.mock('expo-localization', () => ({
+  getLocales: () => [{ languageTag: 'en-US', languageCode: 'en', regionCode: 'US' }],
+}))
+vi.mock('@/src/lib/mobile-auth', async () => (await loadMocks()).mobileAuth())
+vi.mock('@/src/lib/share-cards', async () => (await loadMocks()).shareCards())
+vi.mock('@/src/lib/share-card-share', () =>
+  vi.importActual('../src/lib/share-card-share.native')
+)
+vi.mock('../modules/share-card-native-share', async () =>
+  (await loadMocks()).nativeShare()
+)
+vi.mock('@/src/analytics/mobile-analytics', async () => (await loadMocks()).analytics())
+vi.mock('expo-file-system/legacy', async () => (await loadMocks()).fileSystem())
+vi.mock('expo-crypto', async () => (await loadMocks()).crypto())
+vi.mock('@/src/lib/share-card-save', async () => (await loadMocks()).save())
+vi.mock('@/src/lib/accessibility-focus', async () =>
+  (await loadMocks()).accessibilityFocusHandles()
+)
+vi.mock('../modules/accessibility-focus', async () =>
+  (await loadMocks()).accessibilityFocusModule()
+)
+vi.mock('./edge-to-edge-modal', async (original) =>
+  (await loadMocks()).modal(await original<typeof EdgeToEdgeModalModule>())
+)
+vi.mock('react-native', async (original) =>
+  (await loadMocks()).reactNative(await original<typeof ReactNativeModule>())
+)
+
+import { coverShareCardFaces } from '../src/lib/share-card-face-privacy'
+import { ShareCardComposer } from './share-card-composer'
+import {
+  boundary,
+  changeIdentity,
+  deferred,
+  installComposerHooks,
+  purposes,
+  ready,
+  setOS,
+  settleShareAttempt,
+  shareCaptures,
+} from './share-card-composer.test-support'
+
+installComposerHooks()
+afterEach(() => {
+  boundary.exposeImageSource = false
+})
+
+const community = { kind: 'community_post', postId: 'synthetic-photo' } as const
+const click = async (id: string) =>
+  userEvent.click(await screen.findByTestId(`share-card-${id}`))
+
+function composer(
+  source: ShareCardSource = community,
+  overrides: Partial<React.ComponentProps<typeof ShareCardComposer>> = {}
+) {
+  return <ShareCardComposer open source={source} onClose={vi.fn()} {...overrides} />
+}
+
+async function openEditor(
+  options: Partial<React.ComponentProps<typeof ShareCardComposer>> = {}
+) {
+  boundary.capabilities.mockResolvedValue({ nativeShare: true })
+  boundary.exposeImageSource = true
+  const view = render(composer(community, options))
+  await ready()
+  await waitFor(() =>
+    expect(screen.getByTestId('share-card-share')).not.toHaveAttribute(
+      'aria-disabled',
+      'true'
+    )
+  )
+  const save = screen.getByTestId('share-card-save')
+  const share = screen.getByTestId('share-card-share')
+  const cancel = screen.getByTestId('share-card-cancel')
+  expect(
+    save.compareDocumentPosition(share) & Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy()
+  expect(
+    share.compareDocumentPosition(cancel) & Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy()
+  await click('hide-faces')
+  await screen.findByTestId('share-card-cover-area')
+  return view
+}
+
+async function placeCoverWithButtons() {
+  const moveMarker = await screen.findByTestId('share-card-move-marker')
+  expect(moveMarker).toHaveAccessibleName()
+  await userEvent.click(moveMarker)
+  const markCorner = screen.getByTestId('share-card-mark-corner')
+  expect(markCorner).toHaveAccessibleName()
+  expect(screen.getByTestId('share-card-marker-right')).toHaveAccessibleName()
+  expect(screen.getByTestId('share-card-marker-down')).toHaveAccessibleName()
+  await userEvent.click(markCorner)
+  await click('marker-right')
+  await click('marker-down')
+  await userEvent.click(markCorner)
+}
+
+async function loadEditedPreview() {
+  await click('review-covers')
+  const prefix = 'data:image/png;base64,'
+  const preview = await waitFor(() => {
+    const candidate = screen.getByTestId('share-card-preview-image')
+    expect(candidate.getAttribute('data-preview-uri')).not.toBe(prefix + card.pngBase64)
+    return candidate
+  })
+  const uri = preview.getAttribute('data-preview-uri')
+  expect(uri).toMatch(/^data:image\/png;base64,/)
+  const edited = uri!.slice(prefix.length)
+  expectExportsBlocked()
+  fireEvent.load(preview)
+  await waitFor(() =>
+    expect(screen.getByTestId('share-card-save')).not.toHaveAttribute(
+      'aria-disabled',
+      'true'
+    )
+  )
+  return edited
+}
+
+function expectExportsBlocked() {
+  for (const action of ['share', 'save']) {
+    const button = screen.queryByTestId(`share-card-${action}`)
+    if (button) expect(button).toHaveAttribute('aria-disabled', 'true')
+  }
+}
+
+describe('Step 101 native photo privacy', () => {
+  it('101-OWNER: outfits keep the original action without a face editor', async () => {
+    render(composer({ kind: 'outfit', recommendationId: 'synthetic-outfit' }))
+    await ready()
+    expect(screen.queryByTestId('share-card-hide-faces')).not.toBeInTheDocument()
+    await click('save')
+    await waitFor(() => expect(boundary.save).toHaveBeenCalledOnce())
+    expect(boundary.save.mock.calls[0]?.[0]).toEqual(card)
+  })
+
+  it.each(['ios', 'android'] as const)(
+    '101-BYTES %s: the loaded edited PNG goes to both handoffs after original authorization',
+    async (os) => {
+      setOS(os)
+      if (os === 'android')
+        boundary.shareFile.mockResolvedValue({
+          target: 'other',
+          outcome: 'target_chosen',
+        })
+      await openEditor()
+      expectExportsBlocked()
+      await placeCoverWithButtons()
+      expectExportsBlocked()
+      const edited = await loadEditedPreview()
+      const bytes = decodeShareCardBase64(edited)
+      expect(bytes.length).toBeLessThanOrEqual(SHARE_CARD_MAX_BYTES)
+      validateShareCardPng(bytes)
+      const editedSha256 = await sha256Hex(bytes)
+      expect(editedSha256).not.toBe(card.sha256)
+
+      const source = PNG.sync.read(Buffer.from(card.pngBase64, 'base64'))
+      const output = PNG.sync.read(Buffer.from(bytes))
+      const pixel = (png: typeof output, x: number, y: number) => {
+        const offset = (y * png.width + x) * 4
+        return [...png.data.subarray(offset, offset + 4)]
+      }
+      expect(pixel(output, 545, 695)[3]).toBe(255)
+      expect(pixel(output, 545, 695)).not.toEqual(pixel(source, 545, 695))
+      expect(pixel(output, 25, 25)).toEqual(pixel(source, 25, 25))
+      expect(pixel(output, 525, 675)).toEqual(pixel(source, 525, 675))
+
+      await click('save')
+      await waitFor(() => expect(boundary.save).toHaveBeenCalledOnce())
+      expect(boundary.save.mock.calls[0]?.[0]).toMatchObject({
+        pngBase64: edited,
+        sha256: editedSha256,
+      })
+      const [saveRequest] = boundary.prepare.mock.calls[1]!
+      expect(saveRequest).toEqual({
+        source: community,
+        locale: 'en-US',
+        watermark: true,
+        expectedSha256: card.sha256,
+        purpose: 'save',
+      })
+      expect(boundary.permission.mock.invocationCallOrder[0]!).toBeLessThan(
+        boundary.prepare.mock.invocationCallOrder[1]!
+      )
+
+      await waitFor(() =>
+        expect(screen.getByTestId('share-card-share')).not.toHaveAttribute(
+          'aria-disabled',
+          'true'
+        )
+      )
+      await click('share')
+      await waitFor(() => expect(boundary.shareFile).toHaveBeenCalledOnce())
+      const [uri, passedDigest] = boundary.shareFile.mock.calls[0] as [string, string]
+      expect(passedDigest).toBe(editedSha256)
+      expect(boundary.files.get(uri)).toBe(edited)
+      expect(boundary.prepare.mock.calls[2]?.[0]).toEqual({
+        ...saveRequest,
+        purpose: 'share',
+      })
+      await settleShareAttempt()
+    }
+  )
+
+  it('101-EDIT: undoing the final cover keeps both handoffs blocked until Use original', async () => {
+    await openEditor()
+    await placeCoverWithButtons()
+    await click('undo-cover')
+    await waitFor(() => expect(boundary.focus).toHaveBeenCalledWith(54))
+    expectExportsBlocked()
+    expect(boundary.write).not.toHaveBeenCalled()
+    expect(purposes()).toEqual(['preview'])
+    await click('use-original')
+    await ready()
+    await click('save')
+    await waitFor(() => expect(boundary.save).toHaveBeenCalledOnce())
+    expect(boundary.save.mock.calls[0]?.[0]).toEqual(card)
+  })
+
+  it('101-OWNER: sign-out during Share authorization drops its late success', async () => {
+    await openEditor()
+    await placeCoverWithButtons()
+    await loadEditedPreview()
+    const authorization = deferred<PreparedShareCard>()
+    boundary.prepare.mockReturnValueOnce(authorization.promise)
+    await click('share')
+    await waitFor(() => expect(purposes()).toEqual(['preview', 'share']))
+    const signal = boundary.prepare.mock.calls[1]?.[1] as AbortSignal
+    changeIdentity(null)
+    await act(async () => {
+      authorization.resolve(card)
+      await authorization.promise
+    })
+    await settleShareAttempt()
+    expect(signal.aborted).toBe(true)
+    expect(boundary.write).not.toHaveBeenCalled()
+    expect(boundary.shareFile).not.toHaveBeenCalled()
+    expect(shareCaptures()).toEqual([])
+  })
+
+  it('101-ASYNC: late photo permission cannot authorize the previous source', async () => {
+    const view = await openEditor()
+    await placeCoverWithButtons()
+    await loadEditedPreview()
+    const permission = deferred<{ granted: boolean; canAskAgain: boolean }>()
+    boundary.permission.mockReturnValueOnce(permission.promise)
+    await click('save')
+    await waitFor(() => expect(boundary.permission).toHaveBeenCalledExactlyOnceWith(true))
+    view.rerender(composer({ ...community, postId: 'second-synthetic-photo' }))
+    await act(async () => {
+      permission.resolve({ granted: true, canAskAgain: true })
+      await permission.promise
+    })
+    await ready()
+    expect(boundary.save).not.toHaveBeenCalled()
+    expect(purposes()).toEqual(['preview', 'preview'])
+    expect(nativeShareCardSavePending()).toBe(false)
+  })
+
+  it('101-EDIT: encoder failure preserves privacy and Retry requires the new image load', async () => {
+    await openEditor()
+    await waitFor(() => expect(boundary.focus).toHaveBeenCalledWith(55))
+    await placeCoverWithButtons()
+    vi.mocked(coverShareCardFaces).mockRejectedValueOnce(
+      new Error('synthetic encode failure')
+    )
+    await click('review-covers')
+    await screen.findByTestId('share-card-retry-preview')
+    await waitFor(() => expect(boundary.focus).toHaveBeenCalledWith(52))
+    expectExportsBlocked()
+    expect(purposes()).toEqual(['preview'])
+    expect(boundary.write).not.toHaveBeenCalled()
+
+    await click('retry-preview')
+    await waitFor(() =>
+      expect(screen.getByTestId('share-card-preview-image')).not.toHaveAttribute(
+        'data-preview-uri',
+        `data:image/png;base64,${card.pngBase64}`
+      )
+    )
+    expectExportsBlocked()
+    fireEvent.load(screen.getByTestId('share-card-preview-image'))
+    await click('save')
+    await waitFor(() => expect(boundary.save).toHaveBeenCalledOnce())
+    expect(boundary.save.mock.calls[0]?.[0].sha256).not.toBe(card.sha256)
+  })
+
+  it('101-OWNER: same-source re-verification preserves intent and revokes approval', async () => {
+    const access = new ShareCardSourceAccess(true)
+    await openEditor({ sourceAccess: access })
+    await placeCoverWithButtons()
+    const firstEdited = await loadEditedPreview()
+    const authorization = deferred<PreparedShareCard>()
+    boundary.prepare.mockReturnValueOnce(authorization.promise)
+    await click('share')
+    await waitFor(() => expect(purposes()).toEqual(['preview', 'share']))
+    act(() => access.update(false))
+    await act(async () => {
+      authorization.resolve(card)
+      await authorization.promise
+    })
+    await settleShareAttempt()
+    expect(boundary.write).not.toHaveBeenCalled()
+    expect(boundary.shareFile).not.toHaveBeenCalled()
+    expectExportsBlocked()
+
+    act(() => access.update(true))
+    await screen.findByTestId('share-card-cover-area')
+    expectExportsBlocked()
+    expect(screen.queryByTestId('share-card-edit-covers')).not.toBeInTheDocument()
+    fireEvent.load(screen.getByTestId('share-card-preview-image'))
+    expect(await loadEditedPreview()).toBe(firstEdited)
+    expect(purposes()).toEqual(['preview', 'share', 'preview'])
+  })
+
+  it('101-OWNER: a denied source writes nothing for the approved edit', async () => {
+    await openEditor()
+    await placeCoverWithButtons()
+    await loadEditedPreview()
+    boundary.prepare.mockRejectedValueOnce(
+      new ResponseError(new Response(null, { status: 403 }))
+    )
+    await click('save')
+    await screen.findByTestId('share-card-error')
+    expect(purposes()).toEqual(['preview', 'save'])
+    expect(boundary.save).not.toHaveBeenCalled()
+  })
+
+  it('101-ASYNC: denied photo permission never authorizes Save', async () => {
+    await openEditor()
+    await placeCoverWithButtons()
+    await loadEditedPreview()
+    boundary.permission.mockResolvedValueOnce({ granted: false, canAskAgain: true })
+    await click('save')
+    await screen.findByTestId('share-card-error')
+    expect(purposes()).toEqual(['preview'])
+    expect(boundary.save).not.toHaveBeenCalled()
+  })
+
+  it('101-ASYNC: a pending Share owns its file until settlement through sign-out', async () => {
+    await openEditor()
+    await placeCoverWithButtons()
+    const edited = await loadEditedPreview()
+    const settlement = deferred<{ target: string; outcome: string }>()
+    boundary.shareFile.mockReturnValueOnce(settlement.promise)
+    await click('share')
+    await waitFor(() => expect(boundary.shareFile).toHaveBeenCalledOnce())
+    const [uri] = boundary.shareFile.mock.calls[0] as [string]
+    expect(nativeShareCardSavePending()).toBe(true)
+    expect(boundary.files.get(uri)).toBe(edited)
+    changeIdentity(null)
+    await act(async () => {
+      settlement.resolve({ target: 'none', outcome: 'cancelled' })
+      await settlement.promise
+    })
+    await settleShareAttempt()
+    expect(boundary.files.get(uri)).toBe(edited)
+    expect(nativeShareCardSavePending()).toBe(false)
+    expect(shareCaptures()).toEqual([])
+  })
+
+  it('101-A11Y: Cancel at 320 px restores the composer opener', async () => {
+    await setViewport(320, 600)
+    boundary.capabilities.mockResolvedValue({ nativeShare: true })
+    const close = vi.fn()
+    const restore = vi.fn()
+    const view = render(composer(community, { onClose: close, onRestoreFocus: restore }))
+    await ready()
+    await click('hide-faces')
+    await placeCoverWithButtons()
+    const cancel = screen.getByTestId('share-card-cancel')
+    expect(cancel).toHaveAccessibleName()
+    expect(cancel.getBoundingClientRect().width).toBeLessThanOrEqual(320)
+    await userEvent.click(cancel)
+    expect(close).toHaveBeenCalledOnce()
+    view.rerender(composer(community, { open: false, onRestoreFocus: restore }))
+    await waitFor(() => expect(restore).toHaveBeenCalledOnce())
+    expect(boundary.save).not.toHaveBeenCalled()
+    expect(boundary.shareFile).not.toHaveBeenCalled()
+  })
+
+  it('101-EDIT: failed cache write receives only the edited PNG and opens no sheet', async () => {
+    await openEditor()
+    await placeCoverWithButtons()
+    const edited = await loadEditedPreview()
+    boundary.write.mockRejectedValueOnce(new Error('synthetic cache failure'))
+    await click('share')
+    await screen.findByTestId('share-card-error')
+    expect(boundary.write).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/couturecast-card\.png$/),
+      edited,
+      { encoding: 'base64' }
+    )
+    expect(boundary.shareFile).not.toHaveBeenCalled()
+    expect(boundary.files.size).toBe(0)
+    expect(await screen.findByTestId('share-card-edit-covers')).toBeInTheDocument()
+  })
+})

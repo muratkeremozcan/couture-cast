@@ -1,0 +1,31 @@
+# Learning path Step 101: Cover faces in the native Community Share card.
+appId: ${MAESTRO_APP_ID}
+name: 'Community Share card face cover in Expo Go'
+tags:
+  - e2e
+  - community
+  - maestro
+---
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: ${MAESTRO_APP_ID}
+          clearState: true
+          stopApp: false
+      - runFlow: subflows/open-app.yaml
+      - runFlow:
+          file: story68/open-post.yaml
+          env:
+            MAESTRO_POST_ID: 'story101-expo-[a-f0-9]{32}'
+      - runFlow: story68/cover-community-faces.yaml
+      - assertVisible:
+          id: share-card-edit-covers
+      - assertNotVisible:
+          id: share-card-edited-native-encoder
+      - assertNotVisible:
+          id: share-card-share
+      - runFlow: story68/dismiss-share-card.yaml
+      - assertVisible:
+          id: community-post-detail

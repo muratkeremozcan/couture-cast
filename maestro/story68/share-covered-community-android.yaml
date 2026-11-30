@@ -1,0 +1,36 @@
+appId: ${MAESTRO_APP_ID}
+---
+# Step 101: the existing chooser grants a separate synthetic app access to the edited PNG.
+- scrollUntilVisible:
+    element:
+      id: share-card-share
+      enabled: true
+    direction: DOWN
+    timeout: 12000
+    centerElement: true
+- tapOn:
+    id: share-card-share
+- extendedWaitUntil:
+    visible:
+      id: '.*(chooser|resolver).*'
+    timeout: 12000
+- repeat:
+    while:
+      notVisible:
+        text: 'CC69 Receiver'
+    times: 3
+    commands:
+      - swipe:
+          start: 50%, 90%
+          end: 50%, 25%
+          duration: 400
+- extendedWaitUntil:
+    visible:
+      text: 'CC69 Receiver'
+    timeout: 12000
+- tapOn:
+    text: 'CC69 Receiver'
+- extendedWaitUntil:
+    visible:
+      id: share-card-title
+    timeout: 20000

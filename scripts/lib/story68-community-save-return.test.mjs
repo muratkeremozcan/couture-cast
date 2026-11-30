@@ -40,6 +40,7 @@ test('real Community Save extracts the original before leaving detail for the ne
       "maestro('maestro/story68/save.yaml')",
       "extract('post')",
       "mark('M-POST M-SAVE')",
+      'await proveEditedCommunitySave(extract, mark)',
       "maestro('maestro/story68/close-post-share.yaml')",
       "if (platform === 'ios') {",
       "maestro('maestro/story68/community-draft-background-ios.yaml')",

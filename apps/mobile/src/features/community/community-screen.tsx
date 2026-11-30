@@ -8,6 +8,7 @@ import {
 } from '@/components/android-share-card-presentation'
 import { focusShareCardElement, shareCardHeadingNode } from '@/src/lib/share-card-focus'
 import { shareCardPresentationSnapshot } from '@/src/lib/share-card-presentation'
+import { ShareCardSourceAccess } from '@/src/lib/share-card-source-access'
 import {
   type ShareCardSource,
   abortError,
@@ -562,6 +563,8 @@ export function CommunityScreen() {
     node: (() => number | null) | null
     member: string | null
     resumeDetail?: () => boolean
+    access?: ShareCardSourceAccess
+    postId?: string
   }>({
     node: null,
     member: null,
@@ -569,6 +572,31 @@ export function CommunityScreen() {
   const [shareCardSource, setShareCardSource] = useState<ShareCardSource | null>(null)
   const [shareCardOpen, setShareCardOpen] = useState(false)
   const [webShareCardVisit, setWebShareCardVisit] = useState(0)
+  const updateShareCardAccess = useCallback(
+    (available: boolean, removedPost?: string) => {
+      const member = mobileApplicationUserId()
+      const local = shareCardInvoker.current
+      const android = shareCardPresentationSnapshot().draft
+      const apply = (
+        access: ShareCardSourceAccess | undefined,
+        postId: string | undefined
+      ) => {
+        if (removedPost !== undefined) {
+          if (postId === removedPost) access?.retire()
+        } else {
+          access?.update(available)
+        }
+      }
+      if (local.member === member) apply(local.access, local.postId)
+      if (
+        android?.open &&
+        android.member === member &&
+        android.source.kind === 'community_post'
+      )
+        apply(android.sourceAccess, android.source.postId)
+    },
+    []
+  )
   useEffect(() => {
     setShareCardSource(null)
     setShareCardOpen(false)
@@ -579,12 +607,23 @@ export function CommunityScreen() {
     opener: () => number | null,
     resumeDetail?: () => boolean
   ) => {
-    if (openAndroidShareCard({ kind: 'community_post', postId }, 'community', opener))
+    if (!communityAvailable) return
+    const access = new ShareCardSourceAccess(true)
+    if (
+      openAndroidShareCard(
+        { kind: 'community_post', postId },
+        'community',
+        opener,
+        access
+      )
+    )
       return
     shareCardInvoker.current = {
       node: opener,
       member: mobileApplicationUserId(),
       resumeDetail,
+      access,
+      postId,
     }
     // RN Web's modal portals share a z-index. Append the composer portal
     // after the active detail on each open, then keep it through dismissal.
@@ -1048,6 +1087,7 @@ export function CommunityScreen() {
       const sanction = communitySanctionOf(error)
       const denied = isCommunityFeedReadDenied(error)
       if (denied) {
+        updateShareCardAccess(false)
         requestGenerationRef.current++
         detailGenerationRef.current++
         notificationIntentRef.current++
@@ -1104,7 +1144,7 @@ export function CommunityScreen() {
         setActionError({ error, fallbackKey: 'community.error.load' })
       }
     },
-    [selectPhoto, setIsLoadingMore, setNextCursor]
+    [selectPhoto, setIsLoadingMore, setNextCursor, updateShareCardAccess]
   )
 
   const announcePhoto = useCallback((post: CommunityFeedItem, atEnd = false) => {
@@ -1397,6 +1437,7 @@ export function CommunityScreen() {
             if (syncDeniedRef.current) {
               syncDeniedRef.current = false
               setCommunityAvailable(true)
+              updateShareCardAccess(true)
               setSyncEpoch((epoch) => epoch + 1)
             }
             setFeedState('ready')
@@ -1746,8 +1787,12 @@ export function CommunityScreen() {
       }
     }
     // D3: shown content outlives a reconnect only while access was verified recently.
+    let wentToBackground = AppState.currentState === 'background'
+    let resumingFromInactive = false
     const verification = new CommunityVerification(() => {
-      if (active) setCommunityAvailable(false)
+      if (!active) return
+      setCommunityAvailable(false)
+      updateShareCardAccess(false)
     })
     const sync = new CommunitySyncState(communitySyncFromMobile(), mode, {
       rendered: () => [
@@ -1767,6 +1812,7 @@ export function CommunityScreen() {
       apply: (target) => {
         if (!active) return
         if (target.status === 'unavailable' || !isPublishedCommunityPhoto(target.post)) {
+          updateShareCardAccess(false, target.key)
           requestGenerationRef.current++
           detailGenerationRef.current++
           if (realtimeOpenPost.current === target.key) realtimeOpenPost.current = null
@@ -1825,8 +1871,14 @@ export function CommunityScreen() {
         // authorization, so routine reconnects and HTTP polling do not flicker. Content
         // hidden as unverified stays hidden until a catch-up reports 'connected'.
         const { visible, verify } = verification.update(state, realtime)
-        if (state === 'connected') setCommunityAvailable(true)
-        else if (!visible) setCommunityAvailable(false)
+        if (state === 'connected') {
+          setCommunityAvailable(true)
+          if (!feedReadDeniedRef.current) updateShareCardAccess(true)
+        } else if (!visible) {
+          setCommunityAvailable(false)
+          if (state !== 'recovering' || !resumingFromInactive)
+            updateShareCardAccess(false)
+        }
         if (verify) void realtimeSyncRef.current?.catchUp()
         if (state !== 'connected' && state !== 'recovering') {
           requestGenerationRef.current++
@@ -1878,10 +1930,14 @@ export function CommunityScreen() {
     realtimeSyncRef.current = sync
     sync.start(resolveMobileApiBaseUrl(), resolveMobileAccessToken)
     const lifecycle = AppState.addEventListener('change', (state) => {
+      if (state === 'background') wentToBackground = true
       if (state !== 'active') return
       // Revalidate before restoring anything shown before the app went to background.
+      resumingFromInactive = !wentToBackground
+      wentToBackground = false
       verification.foreground()
       sync.foreground()
+      resumingFromInactive = false
     })
     return () => {
       active = false
@@ -1904,6 +1960,7 @@ export function CommunityScreen() {
     setNextCursor,
     sponsorships,
     syncEpoch,
+    updateShareCardAccess,
   ])
 
   const modeLabel = useMemo(
@@ -3607,6 +3664,7 @@ export function CommunityScreen() {
       <ScreenShareCardComposer
         key={webShareCardVisit}
         source={shareCardSource}
+        sourceAccess={shareCardInvoker.current.access}
         open={
           shareCardOpen && shareCardInvoker.current.member === mobileApplicationUserId()
         }

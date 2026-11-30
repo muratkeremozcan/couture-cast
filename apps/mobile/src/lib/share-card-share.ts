@@ -1,6 +1,6 @@
-import type { ShareCardShareAnchor } from '../../modules/share-card-native-share/types'
 import type {
   ShareCardShareInput,
+  ShareCardShareOptions,
   ShareCardShareSettlement,
 } from './share-card-share.native'
 export type {
@@ -15,12 +15,7 @@ export function sweepExpiredShareCardFiles(): Promise<void> {
 }
 export function shareShareCard(
   _input: ShareCardShareInput,
-  _options: {
-    signal: AbortSignal
-    isCurrent: () => boolean
-    owner?: object
-    anchor: () => Promise<ShareCardShareAnchor | null>
-  }
+  _options: ShareCardShareOptions
 ): Promise<ShareCardShareSettlement> {
   return Promise.reject(new Error('nativeShareUnavailable'))
 }

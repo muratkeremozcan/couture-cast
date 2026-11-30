@@ -51,10 +51,20 @@ final class ShareCardShareSheetUITests: XCTestCase {
     let posted: Bool
   }
 
-  struct Copy: Decodable { let share: String; let shareClosed: String; let save: String }
+  struct Copy: Decodable {
+    let share: String
+    let shareClosed: String
+    let save: String
+    let postId: String
+  }
 
   /// The harness's answer to a handoff check: 200 with the proof, 409 with a closed code.
-  struct HandoffReport: Decodable { let fresh: Int?; let leased: Bool?; let code: String? }
+  struct HandoffReport: Decodable {
+    let fresh: Int?
+    let leased: Bool?
+    let code: String?
+    let maskedLandmarks: Bool?
+  }
 
   enum ReadError: Error { case unavailable, timedOut }
 
@@ -202,6 +212,51 @@ final class ShareCardShareSheetUITests: XCTestCase {
     return digest
   }
 
+
+  /// Step 101: exercise the real Community opener and place two covers in photo coordinates.
+  func openEditedCommunityCard(_ postId: String) throws -> String {
+    element("tab-community").tap()
+    let post = element("community-card-title-\(postId)")
+    let next = element("community-feed-next")
+    XCTAssertTrue(next.waitForExistence(timeout: 20))
+    for _ in 0..<2 where !post.exists && next.isEnabled { next.tap() }
+    for _ in 0..<8 where !post.isHittable { app.swipeUp() }
+    XCTAssertTrue(post.isHittable, "owned synthetic post reachable")
+    post.tap()
+    let opener = element("community-share-card-open-\(postId)")
+    for _ in 0..<8 where !opener.isHittable { app.swipeUp() }
+    XCTAssertTrue(opener.isHittable, "owned Community opener reachable")
+    opener.tap()
+    let prefix = "share-card-preview-loaded-"
+    let loaded = app.images.matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix)).firstMatch
+    XCTAssertTrue(loaded.waitForExistence(timeout: 20))
+    let original = String(loaded.identifier.dropFirst(prefix.count))
+    let hide = element("share-card-hide-faces")
+    for _ in 0..<6 where !hide.isHittable { app.swipeUp() }
+    XCTAssertTrue(hide.isHittable)
+    hide.tap()
+    let area = element("share-card-cover-area")
+    for _ in 0..<6 where !area.isHittable || area.frame.minY < app.frame.minY + 96 {
+      app.swipeDown(velocity: .slow)
+    }
+    XCTAssertTrue(area.isHittable)
+    for (x, y) in [(0.12, 0.10), (0.36, 0.33), (0.64, 0.10), (0.88, 0.33)] {
+      area.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
+    }
+    let review = element("share-card-review-covers")
+    for _ in 0..<6 where !review.isHittable { app.swipeUp() }
+    XCTAssertTrue(review.isHittable && review.isEnabled)
+    review.tap()
+    let approved = app.images.matching(NSPredicate(
+      format: "identifier BEGINSWITH %@ AND identifier != %@", prefix, prefix + original
+    )).firstMatch
+    XCTAssertTrue(approved.waitForExistence(timeout: 20))
+    XCTAssertTrue(element("share-card-edited-native-encoder").waitForExistence(timeout: 10), "native face encoder produced the approved preview")
+    let digest = String(approved.identifier.dropFirst(prefix.count))
+    XCTAssertNotNil(digest.range(of: "^[a-f0-9]{64}$", options: .regularExpression))
+    return digest
+  }
+
   /// Scrolls Share into view and waits until it can be pressed.
   func readyShare() -> XCUIElement {
     let share = element("share-card-share")
@@ -230,7 +285,7 @@ final class ShareCardShareSheetUITests: XCTestCase {
   func testSheetPresentsFromTheTopMostControllerAnchoredToShareAndClosesBackToShare() throws {
     let labels = try localizedCopy()
     fixture("real")
-    let previewDigest = try openCard()
+    let previewDigest = try openEditedCommunityCard(labels.postId)
     let share = readyShare()
     XCTAssertEqual(share.label, labels.share)
     let previousAnchor = try read("/share-anchor", as: AnchorReport.self)
@@ -306,9 +361,11 @@ final class ShareCardShareSheetUITests: XCTestCase {
     XCTAssertTrue(share.isEnabled, "Share stays enabled")
     XCTAssertTrue(element("share-card-save").isEnabled, "Save stays enabled")
     let handoff = try XCTUnwrap(
-      read("/share-handoff/check?digest=\(previewDigest)", as: HandoffReport.self, accepting: [409], within: 60))
+      read("/share-handoff/check?digest=\(previewDigest)&edited=true", as: HandoffReport.self, accepting: [409], within: 60))
     XCTAssertNil(handoff.code, "handoff proof: \(handoff.code ?? "")")
     XCTAssertEqual(handoff.fresh, 1, "exactly one fresh handoff file")
+    XCTAssertEqual(handoff.maskedLandmarks, true, "the leased edited PNG covers both synthetic faces")
+    print("CC101_IOS_EDITED_ITEM_PASS")
     XCTAssertEqual(handoff.leased, true, "the handoff file holds the previewed bytes inside its lease")
     print("CC69_PRESENTER_HANDOFF_PASS")
   }
