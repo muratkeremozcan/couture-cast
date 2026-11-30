@@ -23808,6 +23808,8 @@ outfit can reuse it. The weather and sample labels describe what the day contain
   [web Trips](../../playwright/tests/trips.spec.ts), and
   [mobile Looks budget](../../apps/mobile/src/screens/screen-budget-looks.test.tsx)
   cover geometry, keyboard movement, and the existing Trips flow.
+- [Web Trips component](../../apps/web/src/app/components/looks/trips-section.test.tsx)
+  covers deep links, return focus, and access refresh on the same fragment.
 - [Mobile Looks](../../apps/mobile/src/screens/looks-screen.test.tsx) covers the
   account boundary and saved trip assignments.
 - [Premium palettes](../../playwright/tests/app-shell-premium-palettes.spec.ts)

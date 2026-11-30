@@ -104,6 +104,9 @@ The Trips jump now passes the measured `y` offset through the ScrollView API.
 The browser probe verified the heading and return inside the fold with the
 outer page at its original scroll position.
 
+The web Trips component test covers direct fragments, both returns and a
+permission refresh while focus is in the week.
+
 ## Review triage log
 
 Antigravity and defensive static Codex Security reviewed
