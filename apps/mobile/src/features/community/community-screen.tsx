@@ -3241,35 +3241,42 @@ export function CommunityScreen() {
     AccessibilityInfo.announceForAccessibility(edgeErrorText)
   }, [edgeErrorOwner, edgeErrorText, screenFocused, spotlightOpen])
 
-  const renderPhotoControl = (direction: 'previous' | 'next', disabled: boolean) => (
-    <Pressable
-      testID={`community-feed-${direction}`}
-      ref={direction === 'previous' ? previousPhotoControl : nextPhotoControl}
-      accessible
-      focusable
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      style={[
-        styles.outlineButton,
-        styles.photoControl,
-        { borderColor: palette.inkMuted },
-      ]}
-      onPress={() => browsePhoto(direction)}
-    >
-      <Text
+  const renderPhotoControl = (direction: 'previous' | 'next', disabled: boolean) => {
+    const label = t(
+      direction === 'next' && atLastLoaded && edgeStalled
+        ? 'community.feed.retry'
+        : `community.photoBrowser.${direction}`
+    )
+    // iOS can expose the Next button's paragraph as a second element after live font scaling.
+    const labelButton = Platform.OS === 'ios' && direction === 'next'
+    return (
+      <Pressable
+        testID={`community-feed-${direction}`}
+        ref={direction === 'previous' ? previousPhotoControl : nextPhotoControl}
+        accessible
+        focusable
+        accessibilityRole="button"
+        accessibilityLabel={labelButton ? label : undefined}
+        accessibilityState={{ disabled }}
         style={[
-          styles.outlineButtonText,
-          { color: disabled ? palette.inkMuted : palette.ink },
+          styles.outlineButton,
+          styles.photoControl,
+          { borderColor: palette.inkMuted },
         ]}
+        onPress={() => browsePhoto(direction)}
       >
-        {t(
-          direction === 'next' && atLastLoaded && edgeStalled
-            ? 'community.feed.retry'
-            : `community.photoBrowser.${direction}`
-        )}
-      </Text>
-    </Pressable>
-  )
+        <Text
+          accessible={labelButton ? false : undefined}
+          style={[
+            styles.outlineButtonText,
+            { color: disabled ? palette.inkMuted : palette.ink },
+          ]}
+        >
+          {label}
+        </Text>
+      </Pressable>
+    )
+  }
 
   const renderPhotoHeader = () => (
     <View style={styles.photoHeader}>
