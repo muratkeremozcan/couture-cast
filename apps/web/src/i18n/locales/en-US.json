@@ -93,7 +93,10 @@
           "shoes": "Shoes",
           "accessory": "Accessory"
         },
-        "looksPerDay": "Looks per day",
+        "timesOfDay": "Times of day",
+        "allThree": "All three",
+        "chooseAtLeastOneTimeOfDay": "Choose at least one time of day.",
+        "selectedTimesUnavailable": "No looks available for the selected times.",
         "starterWardrobe": "Uses sample pieces",
         "reshuffle": {
           "hiddenUpdated": "The looks shown stayed the same. Other looks changed.",

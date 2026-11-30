@@ -733,7 +733,10 @@
         "errorLoad": "Haftalık planlayıcınız yüklenemedi.",
         "retry": "Tekrar dene",
         "disabled": "7 günlük planlayıcı geçici olarak kullanılamıyor. Hesabınız normal şekilde çalışmaya devam ediyor.",
-        "looksPerDay": "Günlük kombin sayısı",
+        "timesOfDay": "Günün saatleri",
+        "allThree": "Üçü de",
+        "chooseAtLeastOneTimeOfDay": "Günün en az bir saatini seç.",
+        "selectedTimesUnavailable": "Seçtiğin saatler için kombin yok.",
         "starterWardrobe": "Örnek parçalar var",
         "day": {
           "error": {

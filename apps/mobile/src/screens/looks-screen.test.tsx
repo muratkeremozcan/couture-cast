@@ -1,3 +1,5 @@
+// Learning path Step 97: Choose which times of day Plan shows.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-97-choose-which-times-of-day-plan-shows
 // Learning path Step 69: Looks tab for saved looks, ideas and plans.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-69-looks-tab-for-saved-looks-ideas-and-plans
 // Story CC-7.12 test owner (TEA): 7.12-NAT-001 (Saved, Ideas and Plan as tabs in the `looks`
@@ -18,7 +20,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-95-see-an-outfit-on-a-figure
 import {
   memberLookbookDraftKey,
-  plannerLooksPreferenceKey,
+  plannerTimeSlotsPreferenceKey,
   SAMPLE_CATALOG,
 } from '@couture/utils'
 import {
@@ -373,7 +375,7 @@ describe('Native Looks tab (Story CC-7.12)', () => {
     screenFocus.reset()
     localStorage.removeItem(memberLookbookDraftKey(MEMBER))
     localStorage.removeItem(memberLookbookDraftKey(OTHER_MEMBER))
-    localStorage.removeItem(plannerLooksPreferenceKey(MEMBER))
+    localStorage.removeItem(plannerTimeSlotsPreferenceKey(MEMBER))
     vi.clearAllMocks()
   })
 
@@ -1647,11 +1649,29 @@ describe('Native Looks tab (Story CC-7.12)', () => {
       await waitFor(() => expect(screen.queryByTestId('outfit-figure')).toBeNull())
       await waitFor(() => expect(preview).toHaveFocus())
 
-      const density = screen.getByRole('button', { name: 'Looks per day, 1' })
-      await userEvent.click(density)
-      await userEvent.click(screen.getByRole('radio', { name: '2' }))
-      expect(density).toHaveAccessibleName('Looks per day, 2')
-      await userEvent.click(density)
+      const chooser = screen.getByTestId('planner-time-of-day')
+      await userEvent.click(chooser)
+      const morningSlot = screen.getByRole('checkbox', { name: 'Morning' })
+      const eveningSlot = screen.getByRole('checkbox', { name: 'Evening' })
+      await userEvent.click(eveningSlot)
+      await userEvent.click(morningSlot)
+      expect(chooser).toHaveAccessibleName('Times of day, Evening')
+      await userEvent.click(chooser)
+
+      await userEvent.click(preview)
+      const eveningOnly = within(
+        await screen.findByRole('dialog', { name: /^Preview outfit for .+/i })
+      )
+      expect(eveningOnly.queryAllByTestId(/^planner-preview-scenario-/)).toEqual([])
+      expect(figurePieceIds(eveningOnly.getByTestId('outfit-figure'))).toEqual([
+        `${date}-evening-v1`,
+      ])
+      await userEvent.click(eveningOnly.getByTestId('planner-outfit-preview-close'))
+      await waitFor(() => expect(preview).toHaveFocus())
+
+      await userEvent.click(chooser)
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Morning' }))
+      await userEvent.click(chooser)
 
       await userEvent.click(reshuffle)
       await waitFor(() =>
@@ -1669,12 +1689,12 @@ describe('Native Looks tab (Story CC-7.12)', () => {
         updated
           .getAllByTestId(/^planner-preview-scenario-/)
           .map((choice) => choice.textContent)
-      ).toEqual(['Morning', 'Midday'])
-      const midday = updated.getByRole('button', { name: 'Midday' })
-      await userEvent.click(midday)
-      expect(midday).toHaveFocus()
-      expect(midday).toHaveAttribute('aria-pressed', 'true')
-      expect(figurePieceIds(figure)).toEqual([`${date}-midday-v2`])
+      ).toEqual(['Morning', 'Evening'])
+      const evening = updated.getByRole('button', { name: 'Evening' })
+      await userEvent.click(evening)
+      expect(evening).toHaveFocus()
+      expect(evening).toHaveAttribute('aria-pressed', 'true')
+      expect(figurePieceIds(figure)).toEqual([`${date}-evening-v2`])
 
       const nextChoice = updated.getByTestId(`planner-preview-date-${nextDate}`)
       await userEvent.click(nextChoice)

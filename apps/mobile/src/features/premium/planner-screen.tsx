@@ -28,6 +28,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   useSyncExternalStore,
@@ -35,6 +36,7 @@ import {
   type KeyboardEvent,
 } from 'react'
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Image,
   Platform,
@@ -46,13 +48,18 @@ import {
 import { useTranslation } from 'react-i18next'
 import { router } from 'expo-router'
 import {
+  DEFAULT_PLANNER_TIME_SLOTS,
+  formatLocalizedList,
   getGuestPreviewStrings,
-  PLANNER_LOOKS_PER_DAY_OPTIONS,
+  PLANNER_TIME_SLOTS,
+  plannerTimesUnavailableAnnouncement,
   reshuffleChangedOnlyHiddenLooks,
   sampleLookText,
   sampleWeek,
+  togglePlannerTimeSlot,
   visiblePlannerOutfits,
-  type PlannerLooksPerDay,
+  type PlannerTimeSlot,
+  type PlannerTimeSlots,
 } from '@couture/utils'
 import { onLocationsChanged } from '@/src/lib/locations'
 import {
@@ -75,6 +82,7 @@ import { dispatchMobileAnnouncement } from '@/components/save-feedback/save-feed
 import { useAppTheme } from '@/src/theme/theme-context'
 import { useTokens } from '@/src/theme/tokens'
 import { SampleGarmentArt } from '@/src/features/preview/guest-preview-parts'
+import { safeFindNodeHandle } from '@/src/lib/accessibility-focus'
 import { formatTemperature } from '@/src/lib/formatters'
 import { PlannerOutfitPreview } from '@/src/features/looks/planner-outfit-preview'
 import { TripsSection } from '@/src/features/looks/trips-section'
@@ -85,8 +93,8 @@ import {
   reshufflePlannerDayFromMobile,
 } from '@/src/lib/planner'
 import {
-  loadPlannerLooksPreference,
-  type PlannerLooksPreference,
+  loadPlannerTimeSlotsPreference,
+  type PlannerTimeSlotsPreference,
 } from '@/src/lib/planner-looks-preference'
 
 type ScreenState =
@@ -103,106 +111,157 @@ interface DayNotice {
   isError: boolean
 }
 
-function LooksPerDayControl({
-  count,
+function TimesOfDayControl({
+  slots,
   hasReadyDays,
-  onChange,
+  onToggle,
 }: {
-  count: PlannerLooksPerDay
+  slots: PlannerTimeSlots
   hasReadyDays: boolean
-  onChange: (count: PlannerLooksPerDay) => void
+  onToggle: (slot: PlannerTimeSlot) => boolean
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const tone = useTone()
   const [expanded, setExpanded] = useState(false)
+  const [rejectedChanges, setRejectedChanges] = useState(0)
   const triggerRef = useRef<ComponentRef<typeof Pressable>>(null)
-  const optionRefs = useRef<
-    Partial<Record<PlannerLooksPerDay, ComponentRef<typeof Pressable> | null>>
-  >({})
-  const label = t('commerce.premium.planner.looksPerDay')
+  const optionsId = useId()
+  const instructionId = useId()
+  const selectedNamesId = useId()
   if (!hasReadyDays) return null
+  const label = t('commerce.premium.planner.timesOfDay')
+  const slotLabel = (slot: PlannerTimeSlot) =>
+    t(`commerce.premium.planner.scenario.${slot}`)
+  const selectedNames = formatLocalizedList(slots.map(slotLabel), i18n.language)
+  const instruction = t('commerce.premium.planner.chooseAtLeastOneTimeOfDay')
+  const allSelected = slots.length === PLANNER_TIME_SLOTS.length
+  const summary = allSelected ? t('commerce.premium.planner.allThree') : selectedNames
+  const accessibleLabel =
+    allSelected && Platform.OS !== 'web'
+      ? `${label}, ${summary}. ${selectedNames}`
+      : `${label}, ${summary}`
 
-  function handleRadioKey(event: KeyboardEvent, option: PlannerLooksPerDay) {
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      setExpanded(false)
-      triggerRef.current?.focus()
-      return
+  function close() {
+    setExpanded(false)
+    setRejectedChanges(0)
+    const trigger = triggerRef.current
+    if (Platform.OS === 'web') {
+      trigger?.focus()
+    } else {
+      const handle = safeFindNodeHandle(trigger)
+      if (handle !== null) AccessibilityInfo.setAccessibilityFocus(handle)
     }
-    if (event.key === ' ') {
-      event.preventDefault()
-      onChange(option)
-      return
-    }
-    const previous = event.key === 'ArrowLeft' || event.key === 'ArrowUp'
-    const next = event.key === 'ArrowRight' || event.key === 'ArrowDown'
-    if (!previous && !next) return
+  }
+
+  function handleEscape(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || !expanded) return
     event.preventDefault()
-    const options = PLANNER_LOOKS_PER_DAY_OPTIONS
-    const target = options.at(options.indexOf(option) + (previous ? -1 : 1)) ?? options[0]
-    onChange(target)
-    optionRefs.current[target]?.focus()
+    event.stopPropagation()
+    close()
+  }
+
+  function change(slot: PlannerTimeSlot) {
+    if (onToggle(slot)) {
+      setRejectedChanges(0)
+    } else if (Platform.OS === 'web') {
+      setRejectedChanges((count) => count + 1)
+    } else {
+      dispatchMobileAnnouncement(instruction, 'polite')
+    }
   }
 
   return (
-    <View style={styles.looksCountControl}>
+    <View style={styles.timesControl}>
       <Pressable
         ref={triggerRef}
         accessibilityRole="button"
-        accessibilityLabel={`${label}, ${count}`}
+        accessibilityLabel={accessibleLabel}
         accessibilityState={{ expanded }}
         aria-expanded={expanded}
-        onPress={() => setExpanded((open) => !open)}
-        style={[styles.secondaryButton, styles.looksCountTrigger, tone.button]}
-        testID="planner-looks-per-day"
+        {...(Platform.OS === 'web'
+          ? {
+              onKeyDown: handleEscape,
+              'aria-controls': expanded ? optionsId : undefined,
+              'aria-describedby': allSelected ? selectedNamesId : undefined,
+            }
+          : {})}
+        onPress={() => (expanded ? close() : setExpanded(true))}
+        style={[styles.secondaryButton, styles.timesTrigger, tone.button]}
+        testID="planner-time-of-day"
       >
-        <Text style={styles.looksCountLabel}>{label}</Text>
-        <Text style={styles.looksCountValue}>
-          {count}
-          {'\u00a0'}
-          {expanded ? '▴' : '▾'}
+        <Text style={styles.timesLabel}>{label}</Text>
+        <Text style={styles.timesLabel}>
+          {summary} {expanded ? '▴' : '▾'}
         </Text>
       </Pressable>
+      {allSelected && Platform.OS === 'web' && (
+        <Text nativeID={selectedNamesId} style={styles.hiddenAnnouncement}>
+          {selectedNames}
+        </Text>
+      )}
       {expanded && (
         <View
-          style={styles.looksCountOptions}
-          accessibilityRole="radiogroup"
-          accessibilityLabel={label}
-          testID="planner-looks-per-day-options"
+          style={styles.timesControl}
+          {...(Platform.OS === 'web'
+            ? {
+                role: 'group' as const,
+                'aria-label': label,
+                'aria-describedby': instructionId,
+              }
+            : {})}
+          nativeID={optionsId}
+          testID="planner-time-of-day-options"
         >
-          {PLANNER_LOOKS_PER_DAY_OPTIONS.map((option) => (
-            <Pressable
-              key={option}
-              ref={(node) => {
-                optionRefs.current[option] = node
-              }}
-              {...(Platform.OS === 'web'
-                ? {
-                    tabIndex: count === option ? (0 as const) : (-1 as const),
-                    onKeyDown: (event: KeyboardEvent) => handleRadioKey(event, option),
-                  }
-                : {})}
-              accessibilityRole="radio"
-              accessibilityLabel={String(option)}
-              aria-checked={count === option}
-              onPress={() => onChange(option)}
-              testID={`planner-looks-per-day-${option}`}
-              style={[
-                styles.secondaryButton,
-                styles.looksCountOption,
-                count === option ? tone.selectedButton : tone.button,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.looksCountLabel,
-                  count === option && tone.selectedButtonText,
-                ]}
-              >
-                {option}
-              </Text>
-            </Pressable>
-          ))}
+          <Text nativeID={instructionId} style={styles.body}>
+            {instruction}
+          </Text>
+          <View style={styles.timesOptions}>
+            {PLANNER_TIME_SLOTS.map((slot) => {
+              const checked = slots.includes(slot)
+              return (
+                <Pressable
+                  key={slot}
+                  {...(Platform.OS === 'web'
+                    ? {
+                        tabIndex: 0 as const,
+                        onKeyDown: (event: KeyboardEvent) => {
+                          handleEscape(event)
+                          if (event.key !== ' ') return
+                          event.preventDefault()
+                          if (!event.repeat) change(slot)
+                        },
+                      }
+                    : {})}
+                  accessibilityRole="checkbox"
+                  accessibilityLabel={slotLabel(slot)}
+                  accessibilityState={{ checked }}
+                  aria-checked={checked}
+                  onPress={() => change(slot)}
+                  testID={`planner-time-of-day-${slot}`}
+                  style={[
+                    styles.secondaryButton,
+                    styles.timesOption,
+                    checked ? tone.selectedButton : tone.button,
+                  ]}
+                >
+                  <Text style={[styles.timesLabel, checked && tone.selectedButtonText]}>
+                    {checked ? '✓ ' : ''}
+                    {slotLabel(slot)}
+                  </Text>
+                </Pressable>
+              )
+            })}
+          </View>
+        </View>
+      )}
+      {Platform.OS === 'web' && (
+        <View
+          role="status"
+          aria-atomic="true"
+          style={styles.hiddenAnnouncement}
+          testID="planner-time-of-day-announcement"
+        >
+          {rejectedChanges > 0 && <Text key={rejectedChanges}>{instruction}</Text>}
         </View>
       )}
     </View>
@@ -219,6 +278,26 @@ function PlannerLoading() {
   )
 }
 
+function UnavailableTimesStatus({ message }: { message: string }) {
+  useEffect(() => {
+    if (Platform.OS === 'ios' && message) dispatchMobileAnnouncement(message, 'polite')
+  }, [message])
+
+  if (Platform.OS === 'ios') return null
+  return (
+    <Text
+      role="status"
+      accessibilityLiveRegion="polite"
+      aria-live="polite"
+      aria-atomic="true"
+      style={styles.hiddenAnnouncement}
+      testID="planner-times-unavailable-announcement"
+    >
+      {message}
+    </Text>
+  )
+}
+
 /** Replaces one date's entry in the seven-item array, keeping every other date as-is. */
 function replaceDay(
   days: readonly PlannerDayResult[],
@@ -230,10 +309,10 @@ function replaceDay(
 function reshuffleFeedbackKey(
   day: PlannerReadyDay,
   result: PlannerReshuffleResponse['data'],
-  count: PlannerLooksPerDay
+  slots: PlannerTimeSlots
 ) {
   if (result.unchanged) return 'unchanged'
-  return reshuffleChangedOnlyHiddenLooks(day.outfits, result.day.outfits, count)
+  return reshuffleChangedOnlyHiddenLooks(day.outfits, result.day.outfits, slots)
     ? 'hiddenUpdated'
     : 'success'
 }
@@ -491,9 +570,18 @@ function ReadyDayCard({
       ) : null}
       <DayWeatherLine weather={day.weather} />
 
-      {visibleOutfits.map((outfit) => (
-        <OutfitBlock key={outfit.scenario} outfit={outfit} />
-      ))}
+      {visibleOutfits.length > 0 ? (
+        visibleOutfits.map((outfit) => (
+          <OutfitBlock key={outfit.scenario} outfit={outfit} />
+        ))
+      ) : (
+        <Text
+          style={{ color: palette.cardText }}
+          testID={`planner-times-unavailable-${day.planDate}`}
+        >
+          {t('commerce.premium.planner.selectedTimesUnavailable')}
+        </Text>
+      )}
 
       <Pressable
         ref={reshuffleButtonRef}
@@ -562,6 +650,39 @@ export function PlannerBody({ showTrips = false }: { showTrips?: boolean }) {
   )
 }
 
+function useMemberTimeSlotsPreference(epoch: number, owner: string | null) {
+  const [preference, setPreference] = useState<PlannerTimeSlotsPreference | null>(null)
+  const latestSlots = useRef<PlannerTimeSlots>(DEFAULT_PLANNER_TIME_SLOTS)
+
+  useEffect(() => {
+    let active = true
+    void loadPlannerTimeSlotsPreference(owner).then((saved) => {
+      if (!active || mobileIdentityEpoch() !== epoch) return
+      latestSlots.current = saved.slots
+      setPreference(saved)
+    })
+    return () => {
+      active = false
+    }
+  }, [epoch, owner])
+
+  const toggleTimeSlot = (slot: PlannerTimeSlot) => {
+    if (!preference || mobileIdentityEpoch() !== epoch) return true
+    const next = togglePlannerTimeSlot(latestSlots.current, slot)
+    if (next === latestSlots.current) return false
+    latestSlots.current = next
+    setPreference({ ...preference, slots: next })
+    try {
+      preference.save?.(next)
+    } catch {
+      // Keep the selection usable when device storage is unavailable.
+    }
+    return true
+  }
+
+  return { slots: preference?.slots, latestSlots, toggleTimeSlot }
+}
+
 function MemberPlannerBody({
   epoch,
   owner,
@@ -580,37 +701,16 @@ function MemberPlannerBody({
 
   const [screenState, setScreenState] = useState<ScreenState>('loading')
   const [week, setWeek] = useState<PlannerResponse['data'] | null>(null)
-  const [preference, setPreference] = useState<PlannerLooksPreference | null>(null)
-  const latestLooksPerDay = useRef<PlannerLooksPerDay>(1)
+  const { slots, latestSlots, toggleTimeSlot } = useMemberTimeSlotsPreference(
+    epoch,
+    owner
+  )
   const [busyDate, setBusyDate] = useState<string | null>(null)
   const [dayNotices, setDayNotices] = useState<Record<string, DayNotice>>({})
 
   const writeControllerRef = useRef<AbortController | null>(null)
   const readControllerRef = useRef<AbortController | null>(null)
   useEffect(() => () => writeControllerRef.current?.abort(), [])
-
-  useEffect(() => {
-    let active = true
-    void loadPlannerLooksPreference(owner).then((saved) => {
-      if (!active || mobileIdentityEpoch() !== epoch) return
-      latestLooksPerDay.current = saved.count
-      setPreference(saved)
-    })
-    return () => {
-      active = false
-    }
-  }, [epoch, owner])
-
-  const changeLooksPerDay = (count: PlannerLooksPerDay) => {
-    if (!preference || mobileIdentityEpoch() !== epoch) return
-    latestLooksPerDay.current = count
-    setPreference({ ...preference, count })
-    try {
-      preference.save?.(count)
-    } catch {
-      // Keep the selection usable when device storage is unavailable.
-    }
-  }
 
   const load = useCallback(
     async (signal: AbortSignal): Promise<void> => {
@@ -688,7 +788,7 @@ function MemberPlannerBody({
             ? current
             : { ...current, days: replaceDay(current.days, result.day) }
         )
-        const feedback = reshuffleFeedbackKey(day, result, latestLooksPerDay.current)
+        const feedback = reshuffleFeedbackKey(day, result, latestSlots.current)
         const text = t(`commerce.premium.planner.reshuffle.${feedback}`)
         setDayNotices((prev) => ({
           ...prev,
@@ -742,7 +842,7 @@ function MemberPlannerBody({
         }
       }
     },
-    [activeLocale, epoch, refresh, t, week]
+    [activeLocale, epoch, latestSlots, refresh, t, week]
   )
 
   const freePreview = screenState === 'signed_out' || screenState === 'locked'
@@ -758,7 +858,10 @@ function MemberPlannerBody({
                   day.planDate,
                   i18n.resolvedLanguage ?? i18n.language
                 ),
-                outfits: visiblePlannerOutfits(day.outfits, preference?.count ?? 1),
+                outfits: visiblePlannerOutfits(
+                  day.outfits,
+                  slots ?? DEFAULT_PLANNER_TIME_SLOTS
+                ),
               },
             ] as const,
           ]
@@ -825,12 +928,12 @@ function MemberPlannerBody({
       ) : null}
 
       {screenState === 'ready' &&
-        (week && preference ? (
+        (week && slots ? (
           <>
-            <LooksPerDayControl
-              count={preference.count}
-              hasReadyDays={week.daysReady > 0}
-              onChange={changeLooksPerDay}
+            <TimesOfDayControl
+              slots={slots}
+              hasReadyDays={readyDays.size > 0}
+              onToggle={toggleTimeSlot}
             />
             {week.days.map((day) => {
               if (day.status === 'ready') {
@@ -860,6 +963,13 @@ function MemberPlannerBody({
               )
             })}
             <PlannerOutfitPreview days={previewDays} />
+            <UnavailableTimesStatus
+              message={plannerTimesUnavailableAnnouncement(
+                readyDays.values(),
+                t('commerce.premium.planner.selectedTimesUnavailable'),
+                activeLocale
+              )}
+            />
           </>
         ) : (
           <PlannerLoading />
@@ -886,18 +996,25 @@ const useTone = createSchemeStyles((colors) => ({
 const styles = StyleSheet.create({
   screen: { padding: 20, gap: 12 },
   body: { fontSize: 14, lineHeight: 20 },
-  looksCountControl: { gap: 8 },
-  looksCountTrigger: {
+  timesControl: { gap: 8 },
+  timesTrigger: {
     alignSelf: 'flex-start',
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
+    minWidth: 44,
     maxWidth: '100%',
     paddingVertical: 8,
   },
-  looksCountLabel: { fontSize: 14, fontWeight: '600', flexShrink: 1 },
-  looksCountValue: { fontSize: 14, fontWeight: '600', flexShrink: 0 },
-  looksCountOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
-  looksCountOption: { minWidth: 44, paddingHorizontal: 8 },
+  timesLabel: { fontSize: 14, fontWeight: '600', flexShrink: 1 },
+  timesOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
+  timesOption: {
+    minWidth: 44,
+    maxWidth: '100%',
+    paddingHorizontal: 8,
+    paddingVertical: 8,
+  },
+  hiddenAnnouncement: { position: 'absolute', width: 1, height: 1, overflow: 'hidden' },
   upgradeButton: { alignItems: 'center', justifyContent: 'center' },
   weekLabel: { fontSize: 12, fontWeight: '600', textTransform: 'uppercase' },
   dayRow: {

@@ -93,7 +93,10 @@
           "shoes": "Scarpe",
           "accessory": "Accessorio"
         },
-        "looksPerDay": "Look al giorno",
+        "timesOfDay": "Momenti della giornata",
+        "allThree": "Tutti e tre",
+        "chooseAtLeastOneTimeOfDay": "Scegli almeno un momento della giornata.",
+        "selectedTimesUnavailable": "Non ci sono look per i momenti della giornata che hai scelto.",
         "starterWardrobe": "Con capi di esempio",
         "reshuffle": {
           "hiddenUpdated": "I look visibili sono rimasti uguali. Altri look sono cambiati.",

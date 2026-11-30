@@ -13,8 +13,9 @@
 # could cancel it in flight. `run-maestro.mjs` lists the flow in USER_SCOPED_FLOWS, the serial
 # runs that call these hooks.
 #
-# The Undo window is five seconds of real time, so only the steps that must happen inside it
-# (the Undo bar, the hidden card, the Undo tap) run between Delete and Undo.
+# The Undo window lasts five seconds. Tap Undo as soon as its selector is available.
+# The native component test checks immediate hiding. This flow checks restoration
+# after Undo and the hidden card after the second Delete commits.
 # No other flow seeds or selects a dress, so the shared top, bottom, outerwear and shoes that the
 # capsule and tag-edit flows use are never touched. The dress has no stored photo, so its card
 # shows the placeholder and is found by its category label. It is the newest garment, so the
@@ -62,21 +63,12 @@ tags:
     direction: DOWN
 - tapOn:
     id: 'garment-delete'
+    waitToSettleTimeoutMs: 250
 
-# Inside the window: the Undo bar is up and the dress is hidden. An Undo bar means no prompt
-# opened, so the unused piece never asked. The bar's copy and a screenshot are left out here:
-# only the steps the Undo tap needs run inside the five seconds.
-- extendedWaitUntil:
-    visible:
-      id: 'status-bar-action-undo'
-    timeout: 10000
-- assertNotVisible:
-    id: 'garment-open-.*'
-    text: '.*[Dd]ress.*'
-
-# Undo inside the window: nothing is sent and the piece is back.
+# This selector waits for the Undo action without a separate hierarchy check.
 - tapOn:
     id: 'status-bar-action-undo'
+    waitToSettleTimeoutMs: 250
 - extendedWaitUntil:
     visible:
       text: 'Undone'

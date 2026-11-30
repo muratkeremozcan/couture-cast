@@ -1,3 +1,5 @@
+// Learning path Step 97: Choose which times of day Plan shows.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-97-choose-which-times-of-day-plan-shows
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-95-see-an-outfit-on-a-figure
 import {
   plannerReshuffleInputSchema,
@@ -146,8 +148,12 @@ test('[P0] [FIGURE-WEB-PLAN] the chosen Plan scenario follows its reshuffled dat
   await expect(figure).toHaveCount(0)
   await expect(preview).toBeFocused()
 
-  const density = page.getByRole('combobox', { name: 'Looks per day' })
-  await density.selectOption('2')
+  const chooser = page.getByTestId('planner-time-of-day')
+  const choices = page.getByTestId('planner-time-of-day-options')
+  const toggle = (name: string) => choices.getByRole('checkbox', { name }).press('Space')
+  await chooser.click()
+  await toggle('Midday')
+  await chooser.click()
   await preview.click()
   await expect(scenarios).toHaveText(['Morning', 'Midday'])
   const midday = dialog.getByTestId('planner-preview-scenario-midday')
@@ -165,6 +171,24 @@ test('[P0] [FIGURE-WEB-PLAN] the chosen Plan scenario follows its reshuffled dat
   await expect(figure).toHaveCount(0)
   await expect(preview).toBeFocused()
   expect(requestedDates).toEqual([])
+
+  await chooser.click()
+  await toggle('Evening')
+  await toggle('Midday')
+  await toggle('Morning')
+  await chooser.click()
+  await preview.click()
+  await expect(scenarios).toHaveCount(0)
+  await expectFigurePieces(figure, [`${FIRST_DAY}-evening-v1`])
+  await page.keyboard.press('Escape')
+  await expect(preview).toBeFocused()
+  await chooser.click()
+  await toggle('Morning')
+  await chooser.click()
+  await preview.click()
+  await expect(scenarios).toHaveText(['Morning', 'Evening'])
+  await page.keyboard.press('Escape')
+  await expect(preview).toBeFocused()
 
   await reshuffle.focus()
   try {

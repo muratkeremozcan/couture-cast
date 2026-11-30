@@ -1,3 +1,5 @@
+// Learning path Step 97: Choose which times of day Plan shows.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-97-choose-which-times-of-day-plan-shows
 // Learning path Step 92: Looks per day.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-92-looks-per-day
 // Learning path Step 66: One app shell and visual system.
@@ -92,7 +94,7 @@ function fixturePlannerWeek() {
 
 test.describe('CC-7.9 premium palette follows the system scheme (7.9-E2E-008) @local-lane', () => {
   for (const scheme of SCHEMES) {
-    for (const palette of PREMIUM_PALETTE_KEYS) {
+    for (const palette of ['default', ...PREMIUM_PALETTE_KEYS] as const) {
       test(`[P1] [7.9-E2E-008] ${palette} in ${scheme}: Community cards and the planner paint the palette's ${scheme} variant and stay readable`, async ({
         page,
         interceptNetworkCall,
@@ -117,7 +119,13 @@ test.describe('CC-7.9 premium palette follows the system scheme (7.9-E2E-008) @l
           url: '**/api/v1/commerce/premium/theme',
           fulfillResponse: {
             status: 200,
-            body: { data: { theme: palette, isEntitled: true, themesEnabled: true } },
+            body: {
+              data: {
+                theme: palette === 'default' ? null : palette,
+                isEntitled: true,
+                themesEnabled: true,
+              },
+            },
           },
         })
         const plannerRead = interceptNetworkCall({
@@ -136,7 +144,10 @@ test.describe('CC-7.9 premium palette follows the system scheme (7.9-E2E-008) @l
         expect((await themeRead).status).toBe(200)
         await waitForShellSettled(page, router)
         const html = page.locator('html')
-        await expect(html).toHaveAttribute('data-theme', palette)
+        await expect(html).toHaveAttribute(
+          'data-theme',
+          palette === 'default' ? '' : palette
+        )
         expect(
           normal((await tokenTriples(page))['--cc-theme-card-bg']),
           'palette card token on the root'
@@ -147,7 +158,10 @@ test.describe('CC-7.9 premium palette follows the system scheme (7.9-E2E-008) @l
         await page.getByTestId(SHELL_TABS.community.nav).click()
         await expect(page).toHaveURL(/\/community$/)
         await waitForShellSettled(page, router)
-        await expect(html).toHaveAttribute('data-theme', palette)
+        await expect(html).toHaveAttribute(
+          'data-theme',
+          palette === 'default' ? '' : palette
+        )
         const community = page.getByTestId('community-page')
         const assertCardPalette = async (card: Locator) => {
           const name = (await card.getAttribute('data-testid')) ?? 'card'
@@ -190,10 +204,16 @@ test.describe('CC-7.9 premium palette follows the system scheme (7.9-E2E-008) @l
         await page.getByTestId(SHELL_TABS.home.nav).click()
         await expect(page).toHaveURL(/\/$/)
         await waitForShellSettled(page, router)
-        await expect(html).toHaveAttribute('data-theme', palette)
+        await expect(html).toHaveAttribute(
+          'data-theme',
+          palette === 'default' ? '' : palette
+        )
         await page.getByTestId('home-plan-week').click()
         await expect(page).toHaveURL('/looks?segment=plan')
-        await expect(html).toHaveAttribute('data-theme', palette)
+        await expect(html).toHaveAttribute(
+          'data-theme',
+          palette === 'default' ? '' : palette
+        )
         expect((await plannerRead).status).toBe(200)
         const rail = page.getByRole('complementary', {
           name: enUS.commerce.premium.planner.railLabel,
@@ -208,10 +228,11 @@ test.describe('CC-7.9 premium palette follows the system scheme (7.9-E2E-008) @l
         expect(railSurface, 'planner computed surface').toBe(expectedSurface)
         expect(railSurface, `planner is not the ${other} variant`).not.toBe(otherSurface)
         expect(await surfacePixel(rail), 'planner painted surface').toBe(expectedSurface)
-        const choice = rail.getByRole('combobox', {
-          name: enUS.commerce.premium.planner.looksPerDay,
+        const strings = enUS.commerce.premium.planner
+        const choice = rail.getByRole('button', {
+          name: `${strings.timesOfDay}, ${strings.scenario.morning}`,
         })
-        await expect(choice).toHaveValue('1')
+        await expect(choice).toHaveAttribute('aria-expanded', 'false')
         await choice.focus()
         await choice.press('Tab')
         await expect(rail.getByTestId('planner-reshuffle-2026-11-20')).toBeFocused()
@@ -237,6 +258,31 @@ test.describe('CC-7.9 premium palette follows the system scheme (7.9-E2E-008) @l
           contrastRatio(control.indicator, railSurface),
           'chooser focus indicator'
         ).toBeGreaterThanOrEqual(3)
+        await page.keyboard.press('Enter')
+        const options = rail.getByTestId('planner-time-of-day-options')
+        const morning = options.getByRole('checkbox', { name: strings.scenario.morning })
+        await page.keyboard.press('Tab')
+        await expect(morning).toBeFocused()
+        await expect(morning).toBeChecked()
+        const checkboxStyle = await morning.locator('..').evaluate((el) => {
+          const style = getComputedStyle(el)
+          return {
+            border: style.borderTopColor,
+            fill: style.backgroundColor,
+            outline: style.outlineColor,
+            outlineWidth: Number.parseFloat(style.outlineWidth),
+            outlineStyle: style.outlineStyle,
+          }
+        })
+        expect(
+          contrastRatio(checkboxStyle.border, checkboxStyle.fill)
+        ).toBeGreaterThanOrEqual(3)
+        expect(contrastRatio(checkboxStyle.outline, railSurface)).toBeGreaterThanOrEqual(
+          3
+        )
+        expect(checkboxStyle.outlineWidth).toBeGreaterThanOrEqual(2)
+        expect(checkboxStyle.outlineStyle).toBe('solid')
+        await expect(options.getByRole('checkbox')).toHaveCount(3)
         await measureThroughOverlays(page)
         expect(await textContrastFailures(rail), 'planner text').toEqual([])
       })
