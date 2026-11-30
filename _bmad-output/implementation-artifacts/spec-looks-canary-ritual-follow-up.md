@@ -52,7 +52,7 @@ The browser sent the actual SDK request to a separate loopback origin with the s
 
 In both cases the terminal event cleared the tracker and Ideas rendered its mild-and-dry fallback.
 The approximately 24-second production lifetime remains unexplained.
-[Hosted baseline](https://github.com/muratkeremozcan/couture-cast/actions/runs/46367497723)
+[Hosted baseline](https://github.com/muratkeremozcan/couture-cast/actions/runs/46369065099)
 
 ## Repair decision
 

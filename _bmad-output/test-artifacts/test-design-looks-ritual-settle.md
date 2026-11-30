@@ -74,7 +74,7 @@ The production timeout remains open until the normal merge-triggered production 
 
 ## Step 98 acceptance
 
-- [98-E2E-001](../../playwright/tests/signed-in-shell-layout-shift.spec.ts) enters default Ideas
+- [98-E2E-001](../../playwright/tests/looks-transport-deadline.spec.ts) enters default Ideas
   with a stored synthetic session and empty Saved lists. The SDK GET reaches a loopback socket and
   holds before headers or during a partial JSON body. The test requires the SDK signal around 16
   seconds, upstream close, browser `requestfailed`, and the original tracker at zero. It checks the
@@ -92,13 +92,14 @@ The production timeout remains open until the normal merge-triggered production 
   synthetic accounts during the forecast. The retired request is cancelled and its eventual
   result cannot replace the next member's visible reason or ranking.
 
-Hosted baseline `deb8b7c2dcba18c9724af975960460945ffaff3f` runs the actual Ideas Ritual GET
-in both hold phases. The repair reuses the witness on the weather GET. The browser authenticates
+Hosted baseline `bb7bfcb77e38e95a02908f46ea103f8f729e3c6e` runs the actual Ideas Ritual GET
+in both hold phases. It moves capture settings to file scope after Playwright discovery rejected
+the first baseline. The repair reuses the witness on the weather GET. The browser authenticates
 with the synthetic bearer and uses GET for the loopback request. The fixture disables trace,
 screenshot, and video capture. The attachment contains only fixed classes, lifecycle states,
-counts, and timings. [Exact hosted baseline](https://github.com/muratkeremozcan/couture-cast/actions/runs/46367497723)
+counts, and timings. [Exact hosted baseline](https://github.com/muratkeremozcan/couture-cast/actions/runs/46369065099)
 
-The builder's isolated Chromium probe used the exact baseline Next build and both holds.
+The builder's isolated Chromium probe used the `deb8b7c2` Next build and both holds.
 Both attempts recorded `requestfailed`, tracker count zero, CLS 0, mild fallback, and no
 signed-out content. Times below are in milliseconds. The hosted run verifies the checked-in test.
 

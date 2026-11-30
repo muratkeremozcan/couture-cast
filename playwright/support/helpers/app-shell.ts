@@ -64,6 +64,8 @@ export async function openFixtureShell(
      * D1), instead of the fixture bearer that is a member at first paint.
      */
     storedSession?: boolean
+    /** Preserve the browser transport for one read and refuse API writes. */
+    readOnlyThrough?: string
   }
 ) {
   let active = options.screen
@@ -79,7 +81,16 @@ export async function openFixtureShell(
   })
   // Story CC-7.12 (Step 69): the capsules list is a shell read now (Looks merges it into Saved,
   // and /looks/capsules reads it), so the router serves it and its own fallback route is gone.
-  void interceptNetworkCall({ url: '**/api/v1/**', handler: router.handler })
+  void interceptNetworkCall({
+    url: '**/api/v1/**',
+    handler: (route, request) => {
+      if (!options.readOnlyThrough) return router.handler(route, request)
+      if (request.method() !== 'GET') return route.abort()
+      return new URL(request.url()).pathname === options.readOnlyThrough
+        ? route.fallback()
+        : router.handler(route, request)
+    },
+  })
   await closeCommunitySocket(page)
   if (options.storedSession) await seedStoredSession(page, memberId)
   // CC-7.10 D1: the guardian-pending member signs in with a teen bearer, as the API reads it.
