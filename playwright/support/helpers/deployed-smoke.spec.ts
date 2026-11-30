@@ -1,22 +1,32 @@
 /**
  * Deployed lanes spend Vercel CDN requests, so the preview and production configs select only
  * the @deployed-smoke subset and the local config keeps the whole suite (see
- * playwright/config/deployed-smoke.ts). These tests load each environment's real config and pin
- * that split, and cap the tagged titles so the subset cannot grow back into a full run.
+ * playwright/config/deployed-smoke.ts). These tests load each environment's real config, then
+ * list what each deployed lane would run: a tagged describe or loop can select many cases, so
+ * the cap applies to the expanded list. Listing makes no network requests.
  */
-import { readdirSync, readFileSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { PlaywrightTestConfig } from '@playwright/test'
 import { DEPLOYED_SMOKE_GREP, DEPLOYED_SMOKE_TAG } from '../../config/deployed-smoke'
 
-const configDir = resolve(__dirname, '../../config')
-const testsDir = resolve(__dirname, '../../tests')
+const repoRoot = resolve(__dirname, '../../..')
+const configDir = resolve(repoRoot, 'playwright/config')
 
-// 21 tagged titles on 2026-11-30 list 30 tests per deployed lane; the environment skips leave
-// about 17 running on preview and 23 on production. Raising the cap is a decision about the
-// Hobby CDN request allowance, so explain it in the pull request.
-const MAX_TAGGED_TITLES = 24
+// 35 listed tests per deployed lane on 2026-11-30; environment skips leave about 15 running on
+// preview and 26 on production. Raising the cap is a decision about the Hobby CDN request
+// allowance, so explain it in the pull request.
+const MAX_LISTED_TESTS = 40
+
+// Checks only a deployment can make: build metadata, the API behind it, storage uploads past
+// the Vercel body cap, and the production synthetic member.
+const REQUIRED_SPECS = [
+  'web-health-sha.spec.ts',
+  'api/api-health.spec.ts',
+  'wardrobe-upload-deployed.spec.ts',
+  'prod-synthetic-member.prod.spec.ts',
+]
 
 async function loadConfig(file: string): Promise<PlaywrightTestConfig> {
   vi.resetModules()
@@ -26,24 +36,21 @@ async function loadConfig(file: string): Promise<PlaywrightTestConfig> {
   return module.default
 }
 
-function specFiles(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const full = join(dir, entry.name)
-    if (entry.isDirectory()) return specFiles(full)
-    return entry.name.endsWith('.spec.ts') ? [full] : []
+function listDeployedLane(testEnv: 'preview' | 'prod') {
+  const listed = spawnSync('npx', ['playwright', 'test', '--list'], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      TEST_ENV: testEnv,
+      WEB_E2E_BASE_URL: 'https://web.invalid',
+      API_BASE_URL: 'https://api.invalid',
+    },
   })
-}
-
-function taggedTitles(): string[] {
-  return specFiles(testsDir).flatMap((file) =>
-    readFileSync(file, 'utf8')
-      .split('\n')
-      .flatMap((line, index) =>
-        line.includes(DEPLOYED_SMOKE_TAG)
-          ? [`${relative(testsDir, file)}:${index + 1}`]
-          : []
-      )
-  )
+  expect(listed.status, listed.stderr).toBe(0)
+  const total = /Total: (\d+) tests? in \d+ files?/.exec(listed.stdout)
+  expect(total, listed.stdout).not.toBeNull()
+  return { count: Number(total?.[1]), stdout: listed.stdout }
 }
 
 describe('deployed smoke selection', () => {
@@ -72,10 +79,15 @@ describe('deployed smoke selection', () => {
     )
   })
 
-  it(`tags between 1 and ${MAX_TAGGED_TITLES} titles`, () => {
-    const titles = taggedTitles()
+  it.each(['preview', 'prod'] as const)(
+    `the %s lane lists between 1 and ${MAX_LISTED_TESTS} tests, the required checks among them`,
+    (testEnv) => {
+      const { count, stdout } = listDeployedLane(testEnv)
 
-    expect(titles.length).toBeGreaterThan(0)
-    expect(titles.length, titles.join('\n')).toBeLessThanOrEqual(MAX_TAGGED_TITLES)
-  })
+      expect(count).toBeGreaterThan(0)
+      expect(count, stdout).toBeLessThanOrEqual(MAX_LISTED_TESTS)
+      for (const spec of REQUIRED_SPECS) expect(stdout).toContain(`› ${spec}:`)
+    },
+    120_000
+  )
 })

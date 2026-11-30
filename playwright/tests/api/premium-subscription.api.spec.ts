@@ -50,7 +50,7 @@ const seededHeaders = (key: keyof typeof PREMIUM_SEED_USERS) =>
   authHeaders(PREMIUM_SEED_USERS[key].id, 'admin')
 
 test.describe('premium subscription status over the public API', () => {
-  test('5.2-E2E-API-001 serves a never-subscribed account as status none with every key present @deployed-smoke', async ({
+  test('5.2-E2E-API-001 serves a never-subscribed account as status none with every key present', async ({
     request,
     premiumApi,
   }) => {
@@ -89,7 +89,7 @@ test.describe('premium subscription status over the public API', () => {
     }
   })
 
-  test('5.2-E2E-API-003 refuses an unauthenticated read', async ({
+  test('5.2-E2E-API-003 refuses an unauthenticated read @deployed-smoke', async ({
     request,
     premiumApi,
   }) => {

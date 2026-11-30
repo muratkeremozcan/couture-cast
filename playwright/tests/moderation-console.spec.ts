@@ -532,7 +532,7 @@ test.describe('Moderator console, live (Story 6.10)', () => {
   )
 
   test(
-    '[P1] P-Q-DISABLED-REAL an environment with the console off closes it end to end',
+    '[P1] P-Q-DISABLED-REAL an environment with the console off closes it end to end @deployed-smoke',
     { annotation: [{ type: 'skipNetworkMonitoring' }] },
     async ({ page, request, moderator }, testInfo) => {
       const on = await consoleIsOn(request, testInfo, moderator.id)

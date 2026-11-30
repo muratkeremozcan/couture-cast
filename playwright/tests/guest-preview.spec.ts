@@ -436,7 +436,7 @@ test.describe('Guest preview (signed out)', () => {
     expect(await capturedEvents(page)).toEqual([])
   })
 
-  test('[P0] [6.16-E2E-002] a full guest journey talks only to the web origin @deployed-smoke', async ({
+  test('[P0] [6.16-E2E-002] a full guest journey talks only to the web origin', async ({
     page,
   }, testInfo) => {
     const webOrigin = new URL(testInfo.project.use.baseURL ?? page.url()).origin

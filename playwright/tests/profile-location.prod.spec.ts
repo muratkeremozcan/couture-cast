@@ -115,7 +115,7 @@ test.describe('Profile and location in production, as the synthetic member', () 
     expect(chicago!.candidateToken.length).toBeGreaterThan(0)
   })
 
-  test('[P0] the Locations search box lists Chicago, Illinois for the member', async ({
+  test('[P0] the Locations search box lists Chicago, Illinois for the member @deployed-smoke', async ({
     browser,
     prodMember,
   }, testInfo) => {

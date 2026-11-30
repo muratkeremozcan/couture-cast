@@ -51,8 +51,8 @@ NestJS API E2E coverage.
    test only when a real deployment is the one place it can fail (build
    metadata, web-to-API routing, deployed auth, storage, realtime, provider
    keys, the production member). `config/deployed-smoke.ts` explains the
-   budget and `support/helpers/deployed-smoke.spec.ts` caps the tagged
-   titles.
+   budget and `support/helpers/deployed-smoke.spec.ts` caps the tests each
+   deployed lane lists.
 
 Recent additions:
 

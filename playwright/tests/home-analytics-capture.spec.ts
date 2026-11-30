@@ -10,7 +10,7 @@ type PostHogCaptureRequest = {
 
 const POSTHOG_FLAGS_ROUTE = '**/ingest/flags/**'
 
-test.describe('Today analytics capture @deployed-smoke', () => {
+test.describe('Today analytics capture', () => {
   test.use({ authSessionEnabled: false })
   test(
     '[P0] records a real signup CTA and opens signup',

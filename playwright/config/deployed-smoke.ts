@@ -10,7 +10,7 @@
  * realtime, provider keys (weather, billing, analytics) and the production synthetic member.
  *
  * Tag a test by adding @deployed-smoke to its title or its describe title. Keep the subset small:
- * playwright/support/helpers/deployed-smoke.spec.ts caps the number of tagged titles.
+ * playwright/support/helpers/deployed-smoke.spec.ts caps the tests each deployed lane lists.
  */
 export const DEPLOYED_SMOKE_TAG = '@deployed-smoke'
 export const DEPLOYED_SMOKE_GREP = /@deployed-smoke/
