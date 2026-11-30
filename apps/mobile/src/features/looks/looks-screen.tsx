@@ -170,12 +170,13 @@ function MemberLooks({ epoch }: { epoch: number }) {
 
   function focusPlanTarget(target: HostInstance) {
     if (Platform.OS === 'web' && target instanceof HTMLElement) {
-      const scroller: unknown = scrollRef.current?.getScrollableNode()
-      if (scroller instanceof HTMLElement) {
+      const scrollView = scrollRef.current
+      const scroller: unknown = scrollView?.getScrollableNode()
+      if (scrollView && scroller instanceof HTMLElement) {
         const targetBox = target.getBoundingClientRect()
         const top = targetBox.top - scroller.getBoundingClientRect().top
         const center = (scroller.clientHeight - targetBox.height) / 2
-        scroller.scrollTo({ top: scroller.scrollTop + top - center, behavior: 'instant' })
+        scrollView.scrollTo({ y: scroller.scrollTop + top - center, animated: false })
       }
       target.focus({ preventScroll: true })
       return

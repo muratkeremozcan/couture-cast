@@ -99,6 +99,11 @@ the first Reshuffle with zero horizontal page overflow.
 
 ## Plan change log
 
+React Native Web gives the scroll host React Native's `scrollTo` signature.
+The Trips jump now passes the measured `y` offset through the ScrollView API.
+The browser probe verified the heading and return inside the fold with the
+outer page at its original scroll position.
+
 ## Review triage log
 
 Antigravity and defensive static Codex Security reviewed
