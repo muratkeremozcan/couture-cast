@@ -341,9 +341,14 @@ describe('PlannerScreen (Story 5.5)', () => {
         expect(within(cards[index]!).getByText(label, { exact: true })).toBeVisible()
         expect(cards[index]).toHaveTextContent(`${label.toLowerCase()} comfort notes`)
       }
-      expect(trigger()).toHaveAccessibleName(
-        new RegExp(`^Times of day, ${labels.join('.*')}$`)
-      )
+      if (labels.length === 3) {
+        expect(trigger()).toHaveAccessibleName('Times of day, All three')
+        expect(trigger()).toHaveAccessibleDescription('Morning, Midday, and Evening')
+      } else {
+        expect(trigger()).toHaveAccessibleName(
+          new RegExp(`^Times of day, ${labels.join('.*')}$`)
+        )
+      }
     }
     const toggle = async (label: string, checked: boolean) => {
       if (trigger().getAttribute('aria-expanded') === 'false') press(trigger())

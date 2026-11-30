@@ -127,16 +127,19 @@ function TimesOfDayControl({
   const triggerRef = useRef<ComponentRef<typeof Pressable>>(null)
   const optionsId = useId()
   const instructionId = useId()
+  const selectedNamesId = useId()
   if (!hasReadyDays) return null
   const label = t('commerce.premium.planner.timesOfDay')
   const slotLabel = (slot: PlannerTimeSlot) =>
     t(`commerce.premium.planner.scenario.${slot}`)
   const selectedNames = formatLocalizedList(slots.map(slotLabel), i18n.language)
   const instruction = t('commerce.premium.planner.chooseAtLeastOneTimeOfDay')
-  const summary =
-    slots.length === PLANNER_TIME_SLOTS.length
-      ? t('commerce.premium.planner.allThree')
-      : selectedNames
+  const allSelected = slots.length === PLANNER_TIME_SLOTS.length
+  const summary = allSelected ? t('commerce.premium.planner.allThree') : selectedNames
+  const accessibleLabel =
+    allSelected && Platform.OS !== 'web'
+      ? `${label}, ${summary}. ${selectedNames}`
+      : `${label}, ${summary}`
 
   function close() {
     setExpanded(false)
@@ -172,11 +175,15 @@ function TimesOfDayControl({
       <Pressable
         ref={triggerRef}
         accessibilityRole="button"
-        accessibilityLabel={`${label}, ${selectedNames}`}
+        accessibilityLabel={accessibleLabel}
         accessibilityState={{ expanded }}
         aria-expanded={expanded}
         {...(Platform.OS === 'web'
-          ? { onKeyDown: handleEscape, 'aria-controls': expanded ? optionsId : undefined }
+          ? {
+              onKeyDown: handleEscape,
+              'aria-controls': expanded ? optionsId : undefined,
+              'aria-describedby': allSelected ? selectedNamesId : undefined,
+            }
           : {})}
         onPress={() => (expanded ? close() : setExpanded(true))}
         style={[styles.secondaryButton, styles.timesTrigger, tone.button]}
@@ -187,6 +194,11 @@ function TimesOfDayControl({
           {summary} {expanded ? '▴' : '▾'}
         </Text>
       </Pressable>
+      {allSelected && Platform.OS === 'web' && (
+        <Text nativeID={selectedNamesId} style={styles.hiddenAnnouncement}>
+          {selectedNames}
+        </Text>
+      )}
       {expanded && (
         <View
           style={styles.timesControl}

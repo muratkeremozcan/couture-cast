@@ -23684,8 +23684,8 @@ the week, including combinations such as Evening alone or Morning and Evening.
 3. Try to uncheck the remaining choice. Focus stays on the checkbox and the
    instruction is announced. Check Morning again and close the chooser.
 4. Reopen Plan after a reload. The same member sees Morning and Evening on this
-   device. Select all three and check that the opener names all three periods
-   when read by assistive technology.
+   device. Select all three and check that assistive technology reads the
+   visible summary and all three period names.
 
 **Task owner map**
 

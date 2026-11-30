@@ -12,6 +12,7 @@
 // and the capsule manager (7.12-E2E-030..035, 060, 061). Reads come from looks-fixtures.ts.
 // Test design: _bmad-output/test-artifacts/test-design-7-12-looks-tab-saved-looks-ideas-plans.md.
 // CC-7.17 copy acceptance: _bmad-output/project-knowledge/learning-path-step-by-step.md#step-74-teen-voice-and-copy
+import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
 import { plannerResponseSchema } from '@couture/api-client/contracts/http'
 import { screenBudget } from '@couture/utils'
@@ -43,6 +44,15 @@ const CAPSULES: CapsuleSeed[] = [{ id: 'capsule-b', created: 20, name: 'Work wee
 const FREE_LINE = 'With Premium, you can plan what to wear all week.'
 const PLAN_DATE = '2026-11-20'
 const SCENARIOS = ['morning', 'midday', 'evening'] as const
+
+async function expectChooserLabelInName(page: Page) {
+  const result = await new AxeBuilder({ page })
+    .include('[data-testid="planner-time-of-day"]')
+    .withRules(['label-content-name-mismatch'])
+    .analyze()
+  expect(result.violations).toEqual([])
+  expect(result.passes.map(({ id }) => id)).toContain('label-content-name-mismatch')
+}
 
 function plannerFixture(variant: 'ready' | 'narrow' | 'sparse' = 'ready') {
   const top = { id: 'shell-garment-1', category: 'top', imageAccess: null }
@@ -198,6 +208,7 @@ test.describe('entitled dark Plan at 320 px and 200% text @local-lane', () => {
     await expect(evening).toBeChecked()
     await expect(evening).toBeFocused()
     await expect(morning).toBeChecked()
+    await expectChooserLabelInName(page)
     await expect(day.getByTestId('planner-outfit-evening')).toContainText(
       strings.scenario.evening
     )
@@ -430,9 +441,14 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
     const outfits = day.locator('[data-testid^="planner-outfit-"]')
     const expectSlots = async (slots: (typeof SCENARIOS)[number][]) => {
       const selectedLabels = slots.map((slot) => labels[SCENARIOS.indexOf(slot)]!)
-      await expect(choice).toHaveAccessibleName(
-        new RegExp(`^Times of day, ${selectedLabels.join('.*')}$`)
-      )
+      if (slots.length === 3) {
+        await expect(choice).toHaveAccessibleName('Times of day, All three')
+        await expect(choice).toHaveAccessibleDescription('Morning, Midday, and Evening')
+      } else {
+        await expect(choice).toHaveAccessibleName(
+          new RegExp(`^Times of day, ${selectedLabels.join('.*')}$`)
+        )
+      }
       await expect(outfits).toHaveCount(slots.length)
       for (const [index, scenario] of slots.entries()) {
         const outfit = outfits.nth(index)
@@ -487,6 +503,7 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
 
     const initialReads = plannerReads()
     expect(initialReads).toBeGreaterThan(0)
+    await expectChooserLabelInName(page)
     await choice.click()
     for (const [label, checked, slots] of [
       ['Midday', true, ['morning', 'midday']],
@@ -503,9 +520,11 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
       await expectSlots([...slots])
       if (slots.length === 3) {
         await expect(choice).toHaveText(/All three/)
-        await expect(choice).toHaveAccessibleName(
-          'Times of day, Morning, Midday, and Evening'
-        )
+        await choice.click()
+        await expect(choice).toBeFocused()
+        await expect(options).toHaveCount(0)
+        await expectChooserLabelInName(page)
+        await choice.click()
       }
     }
     const evening = options.getByRole('checkbox', { name: 'Evening' })

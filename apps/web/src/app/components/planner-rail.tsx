@@ -140,15 +140,14 @@ function TimesOfDayControl({
   const trigger = useRef<HTMLButtonElement>(null)
   const optionsId = useId()
   const instructionId = useId()
+  const selectedNamesId = useId()
   const label = t('commerce.premium.planner.timesOfDay')
   const slotLabel = (slot: PlannerTimeSlot) =>
     t(`commerce.premium.planner.scenario.${slot}`)
   const selectedNames = formatLocalizedList(slots.map(slotLabel), i18n.language)
   const instruction = t('commerce.premium.planner.chooseAtLeastOneTimeOfDay')
-  const summary =
-    slots.length === PLANNER_TIME_SLOTS.length
-      ? t('commerce.premium.planner.allThree')
-      : selectedNames
+  const allSelected = slots.length === PLANNER_TIME_SLOTS.length
+  const summary = allSelected ? t('commerce.premium.planner.allThree') : selectedNames
 
   function close() {
     setExpanded(false)
@@ -171,16 +170,26 @@ function TimesOfDayControl({
         type="button"
         aria-expanded={expanded}
         aria-controls={optionsId}
-        aria-label={`${label}, ${selectedNames}`}
+        aria-label={`${label}, ${summary}`}
+        aria-describedby={allSelected ? selectedNamesId : undefined}
         onClick={() => (expanded ? close() : setExpanded(true))}
         className="inline-flex min-h-11 min-w-11 max-w-full flex-wrap items-center gap-x-2 rounded-md border border-line-strong bg-theme-card-bg px-3 py-1 text-start font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
         data-testid="planner-time-of-day"
       >
-        <span>{label}</span>
+        <span>{label}</span>{' '}
         <span className="min-w-0 break-words">
-          {summary} <span aria-hidden="true">{expanded ? '▴' : '▾'}</span>
+          {summary}
+          <span
+            aria-hidden="true"
+            className={`relative -top-0.5 ms-1 inline-block h-1.5 w-1.5 border-b border-r border-current ${expanded ? '-rotate-[135deg]' : 'rotate-45'}`}
+          />
         </span>
       </button>
+      {allSelected && (
+        <span id={selectedNamesId} className="sr-only">
+          {selectedNames}
+        </span>
+      )}
       <div id={optionsId} hidden={!expanded}>
         {expanded && (
           <fieldset
