@@ -219,6 +219,11 @@ export async function scrollByPhotoGutter(
   expect(geometry.remaining, diagnostic).toBeGreaterThan(0)
   await gutter.evaluate((node) => {
     const panel = node.closest<HTMLElement>('[data-testid="layer-body"]')!
+    panel.removeAttribute('data-test-scroll-ended-at')
+    panel.addEventListener('scrollend', (event) => {
+      if (event.target === panel)
+        panel.setAttribute('data-test-scroll-ended-at', String(panel.scrollTop))
+    })
     panel.addEventListener(
       'pointerdown',
       (event) => {
@@ -240,7 +245,6 @@ export async function scrollByPhotoGutter(
       { once: true, capture: true, passive: true }
     )
   })
-  const scrollTop = () => surface.evaluate((node) => node.scrollTop)
   const client = await page.context().newCDPSession(page)
   const swipe = (startY: number, length: number) =>
     dragTouch(client, { x: geometry.x, y: startY }, { x: 0, y: -length })
@@ -251,10 +255,20 @@ export async function scrollByPhotoGutter(
       'share-card-photo-gutter',
       { timeout: 2_000 }
     )
-    await recurse(scrollTop, (current) => current > geometry.before, {
-      timeout: 4_000,
-      error: `Touch from the visible photo gutter did not advance the panel: ${diagnostic}`,
-    })
+    // Chromium can keep the touch scroll active during its momentum animation.
+    await recurse(
+      () =>
+        surface.evaluate((node) => ({
+          current: node.scrollTop,
+          settled:
+            node.getAttribute('data-test-scroll-ended-at') === String(node.scrollTop),
+        })),
+      ({ current, settled }) => settled && current > geometry.before,
+      {
+        timeout: 4_000,
+        error: `Touch from the visible photo gutter did not finish moving the panel: ${diagnostic}`,
+      }
+    )
     const continuationGeometry = () =>
       cancel.evaluate((node) => {
         const panel = node.closest<HTMLElement>('[data-testid="layer-body"]')!
@@ -272,6 +286,10 @@ export async function scrollByPhotoGutter(
         const bottom = Math.min(
           viewportTop + (viewport?.height ?? innerHeight),
           panelBox.top + panel.clientTop + panel.clientHeight
+        )
+        const cancelHit = document.elementFromPoint(
+          (cancelBox.left + cancelBox.right) / 2,
+          (cancelBox.top + cancelBox.bottom) / 2
         )
         // Start in the panel's own padding, which stays outside the moving editor controls.
         const starts = [left + 8, right - 8].map((x) => {
@@ -291,9 +309,16 @@ export async function scrollByPhotoGutter(
           bottom,
           cancelTop: cancelBox.top,
           cancelBottom: cancelBox.bottom,
-          cancelFits: cancelBox.top >= top && cancelBox.bottom <= bottom,
+          cancelFits:
+            cancelBox.left >= left &&
+            cancelBox.right <= right &&
+            cancelBox.top >= top &&
+            cancelBox.bottom <= bottom,
+          cancelReceivesInput: node.contains(cancelHit),
           before: panel.scrollTop,
           remaining: panel.scrollHeight - panel.clientHeight - panel.scrollTop,
+          settled:
+            panel.getAttribute('data-test-scroll-ended-at') === String(panel.scrollTop),
           panelTouchAction: getComputedStyle(panel).touchAction,
           starts,
         }
@@ -305,15 +330,20 @@ export async function scrollByPhotoGutter(
       const point = panel.starts.find((candidate) => candidate.ownsScroll)
       expect(point, message).toBeDefined()
       const { x, y } = point!
-      const distance = Math.ceil(Math.min(panel.remaining, panel.bottom - panel.top))
+      const distance = Math.ceil(panel.remaining)
+      const expectedScroll = panel.before + panel.remaining
       expect(distance, message).toBeGreaterThan(0)
-      // Once the gutter's touch scroll is proven, use the browser's wheel to reach Cancel.
+      // Wait for the wheel to reach Cancel or the measured scroll limit before another input.
       await page.mouse.move(x, y)
       await page.mouse.wheel(0, distance)
-      await expect
-        .poll(scrollTop, { timeout: 2_000, message })
-        .toBeGreaterThan(panel.before)
-      panel = await continuationGeometry()
+      panel = await recurse(
+        continuationGeometry,
+        (current) =>
+          current.cancelFits ||
+          current.before >= expectedScroll - 1 ||
+          (current.settled && current.before > panel.before),
+        { timeout: 2_000, error: message }
+      )
     }
     await expect(
       cancel,
@@ -321,6 +351,10 @@ export async function scrollByPhotoGutter(
     ).toBeInViewport({
       ratio: 1,
     })
+    expect(
+      await continuationGeometry(),
+      'Cancel fits the panel and receives input after the wheel scroll'
+    ).toMatchObject({ cancelFits: true, cancelReceivesInput: true })
   } finally {
     await client.detach()
   }
