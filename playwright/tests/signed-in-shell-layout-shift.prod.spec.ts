@@ -1,5 +1,6 @@
 // Learning path Step 65: Signed-in shell without flashes.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-65-signed-in-shell-without-flashes
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-96-diagnose-signed-in-looks-canary-timeouts
 // Story CC-7.7 test owner (TEA): 7.7-E2E-010, AC5 and spec D8 (production rebaseline).
 // Test design: _bmad-output/test-artifacts/test-design-7-7-signed-in-shell-without-flashes.md.
 // The PR gate measures the shell against fixed responses (signed-in-shell-layout-shift.spec.ts);

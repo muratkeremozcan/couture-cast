@@ -5,6 +5,7 @@
 // The browser half runs in playwright/tests/signed-in-shell-layout-shift.spec.ts, whose
 // positive control (7.7-E2E-007) proves the observer sees a real shift.
 // Story CC-7.12 (Step 69): readKey names the capsules list and the one-saved-look read.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-96-diagnose-signed-in-looks-canary-timeouts
 import { describe, expect, it } from 'vitest'
 import {
   describeShifts,
@@ -18,6 +19,7 @@ import {
   type ShiftEntry,
 } from './layout-shift-meter'
 import { localE2EAccessToken } from './local-e2e-token'
+import { looksCanaryApiRoute } from './shell-api-routes'
 import { fixtureOwner, GATE_READS, readKey } from './shell-fixtures'
 
 const shift = (startTime: number, value: number, hadRecentInput = false): ShiftEntry => ({
@@ -37,6 +39,33 @@ const frame = (t: number, overrides: Partial<ShellFrame> = {}): ShellFrame => ({
   scrollY: 0,
   texts: [],
   ...overrides,
+})
+
+describe('production Looks canary API route classes', () => {
+  it.each([
+    ['/api/v1/wardrobe/synthetic-owner/capsules?sort=created_desc', 'GET', 'capsules'],
+    ['/api/v1/wardrobe/saved-looks/synthetic-look', 'GET', 'saved-look'],
+    ['/api/v1/community/posts/synthetic-post/comments', 'GET', 'community-comments'],
+    [
+      '/api/v1/community/posts/synthetic-post/comment-submissions',
+      'GET',
+      'community-comment-submissions',
+    ],
+    ['/api/v1/weather/synthetic-city?date=2026-01-01', 'GET', 'weather'],
+    ['/api/v1/community/targets/resolve', 'POST', 'community-resolve'],
+    ['/api/v1/community/posts/synthetic-post/opened', 'POST', 'community-opened'],
+    ['/api/v1/community/spotlight?surface=home_teaser', 'GET', 'community-spotlight'],
+    ['/api/v1/events/poll?since=synthetic-cursor', 'GET', 'events-poll'],
+    ['/api/v1/unrecognized/synthetic-id?token=synthetic-value', 'GET', 'other-api'],
+    ['/api/v1/__proto__', 'GET', 'other-api'],
+    ['/api/v1/weather/synthetic-city', 'POST', 'other-api'],
+    ['/api/v1/community/targets/resolve', 'GET', 'other-api'],
+    ['/api/v1/wardrobe/saved-looks', 'DELETE', 'other-api'],
+  ])('classifies %s without recording input values', (path, method, expected) => {
+    expect(looksCanaryApiRoute(new URL(path, 'http://localhost').pathname, method)).toBe(
+      expected
+    )
+  })
 })
 
 describe('7.7-UNIT-001 shiftScore counts every entry', () => {

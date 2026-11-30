@@ -10,6 +10,7 @@
 // fails and names what moved. The production measurement is the .prod.spec.ts beside this file.
 // Story CC-7.12 (Step 69): Looks opens on Saved (look and capsule tiles) or, with nothing saved,
 // on Ideas with the empty line.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-96-diagnose-signed-in-looks-canary-timeouts
 import {
   selectCommunityClimate,
   selectLatestCommunityPost,
@@ -342,6 +343,7 @@ test.describe('7.7 signed-in shell layout shift at 390 x 844 @local-lane', () =>
         lastMeterSampleMs: number
         outstandingApiCount: number
         outstandingApiAgesMs: number[]
+        outstandingApiRouteClasses: string[]
       }
       expect(diagnostic).toMatchObject({
         looks: {
@@ -359,6 +361,10 @@ test.describe('7.7 signed-in shell layout shift at 390 x 844 @local-lane', () =>
       }
       expect(diagnostic.outstandingApiCount).toBeGreaterThan(0)
       expect(diagnostic.outstandingApiAgesMs).toHaveLength(diagnostic.outstandingApiCount)
+      expect(diagnostic.outstandingApiRouteClasses).toHaveLength(
+        diagnostic.outstandingApiCount
+      )
+      expect(diagnostic.outstandingApiRouteClasses).toContain('capsules')
       for (const age of diagnostic.outstandingApiAgesMs)
         expect(age).toBeGreaterThanOrEqual(0)
     } finally {
@@ -368,6 +374,108 @@ test.describe('7.7 signed-in shell layout shift at 390 x 844 @local-lane', () =>
     const snapshot = await settleMemberLooks(page, inflight, testInfo)
     expect(diagnostics()).toHaveLength(1)
     expectWithinBudget(snapshot, 0, 'Looks after the held read finishes')
+    expect(sightings(snapshot.frames, SIGNED_OUT_CONTENT, 0)).toEqual({})
+    await expectMemberContent(page, 'looks', 'populated', memberId)
+    expectUnknownReadsNone(router)
+  })
+
+  test('[P1] ready member Looks reports only the fixed family of a pending API request', async ({
+    page,
+    interceptNetworkCall,
+  }, testInfo) => {
+    const { router, memberId } = await openShell(page, interceptNetworkCall, {
+      mode: 'populated',
+      screen: 'looks',
+      signedIn: true,
+    })
+    const inflight = trackInflight(page, (url) =>
+      new URL(url).pathname.startsWith('/api/')
+    )
+    const diagnostics = () =>
+      testInfo.attachments.filter(({ name }) => name === 'member-looks-settle-failure')
+    const probe = {
+      query: `query-${randomUUID()}`,
+      header: `header-${randomUUID()}`,
+      body: `body-${randomUUID()}`,
+    }
+    const path = `/api/v1/community/targets/resolve?canaryProbe=${probe.query}`
+    let release!: () => void
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let interceptedProbe = false
+    void interceptNetworkCall({
+      url: `**${path}`,
+      method: 'POST',
+      handler: async (route, request) => {
+        interceptedProbe =
+          request.headers()['x-canary-fixture'] === probe.header &&
+          request.postData() === JSON.stringify({ marker: probe.body })
+        await held
+        await route.fulfill({ json: {} })
+      },
+    })
+
+    await page.goto(TABS.looks.path)
+    await settleMemberLooks(page, inflight, testInfo)
+    await expectMemberContent(page, 'looks', 'populated', memberId)
+    expect(diagnostics()).toHaveLength(0)
+
+    // Hold a fixture-only read after readiness so network activity is the sole blocker.
+    const request = page
+      .evaluate(
+        async ({ path, header, body }) => {
+          const response = await fetch(path, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-canary-fixture': header },
+            body: JSON.stringify({ marker: body }),
+          })
+          return response.status
+        },
+        { path, header: probe.header, body: probe.body }
+      )
+      .catch(() => null)
+    try {
+      await expect.poll(() => interceptedProbe).toBe(true)
+      await expect(settleMemberLooks(page, inflight, testInfo, 750)).rejects.toThrow(
+        /timed out/i
+      )
+
+      const attachments = diagnostics()
+      expect(attachments).toHaveLength(1)
+      const body = attachments[0]?.body?.toString('utf8')
+      expect(body).toBeDefined()
+      for (const value of [...Object.values(probe), memberId, '/api/']) {
+        expect(body).not.toContain(value)
+      }
+      const diagnostic = JSON.parse(body!) as {
+        looks: { lastShiftMs: number | null } | null
+        outstandingApiAgesMs: number[]
+      }
+      expect(diagnostic).toStrictEqual({
+        looks: {
+          session: 'member',
+          ready: true,
+          firstReadyMs: expect.any(Number),
+          lastShiftMs: diagnostic.looks?.lastShiftMs === null ? null : expect.any(Number),
+          lastFrameMs: expect.any(Number),
+          meterNowMs: expect.any(Number),
+        },
+        lastMeterSampleMs: expect.any(Number),
+        outstandingApiCount: 1,
+        outstandingApiAgesMs: [expect.any(Number)],
+        outstandingApiRouteClasses: ['community-resolve'],
+      })
+      expect(diagnostic.outstandingApiAgesMs[0]).toBeGreaterThanOrEqual(0)
+    } finally {
+      release()
+    }
+    expect(await request).toBe(200)
+
+    const snapshot = await settleMemberLooks(page, inflight, testInfo)
+    expect(diagnostics()).toHaveLength(1)
+    expectWithinBudget(snapshot, 0, 'ready Looks after the held read finishes')
+    expect(sightings(snapshot.frames, SIGNED_OUT_CONTENT, 0)).toEqual({})
     await expectMemberContent(page, 'looks', 'populated', memberId)
     expectUnknownReadsNone(router)
   })
