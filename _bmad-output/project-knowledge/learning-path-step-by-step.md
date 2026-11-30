@@ -1,6 +1,7 @@
 # Couture Cast Learning Path (step by step)
 
 Updated: 2026-11-30.
+Added Step 102 for Profile display choices and Today weather freshness.
 Added Step 101 for face covers on the native Community Share card.
 Added Step 100 for scheduled native Share card verification.
 Added Step 99 for Trips discovery and outfit variety in Plan.
@@ -187,7 +188,9 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: Step 101, Cover faces in the native Community Share card. Its
+- Latest step: [Step 102](#step-102-find-display-preferences-and-read-today-weather).
+  Find display preferences, read Today weather, and preview outfits with short bottoms.
+- Previous completed step: Step 101, Cover faces in the native Community Share card. Its
   [spec](../implementation-artifacts/spec-native-share-face-privacy.md) follows the
   approved edited PNG from the phone preview to the native receiver.
 - Previous completed step: Step 100, Finish scheduled Share card verification. Its
@@ -400,6 +403,7 @@ Read it before changing or adding a numbered step.
 |   95 | See an outfit on a figure in Today and Looks.                                |
 |   97 | Choose which times of day Plan shows.                                        |
 |  101 | Cover faces on the phone. Save or share the exact edited card you review.    |
+|  102 | Find display preferences and read Today weather.                             |
 
 ## Special feature: AI garment tagging
 
@@ -23943,7 +23947,8 @@ The current language and its controls are available in the same destination.
    The public preview labels its sample weather.
 3. [Ritual](../../apps/api/src/modules/personalization/ritual.service.ts) uses the member's
    saved primary location on a default read.
-   When production admits a refresh, the [weather service](../../apps/api/src/modules/weather/weather-refresh-on-read.ts)
+   When production admits a refresh, the
+   [weather service](../../apps/api/src/modules/weather/weather-refresh-on-read.ts)
    uses the existing provider and the coordinates from the trusted snapshot.
 4. [Figure geometry](../../packages/utils/src/sample-wardrobe/outfit-figure.ts) anchors
    short skirts and shorts at the waist in Today and Looks.
