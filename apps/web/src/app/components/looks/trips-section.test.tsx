@@ -1,3 +1,5 @@
+// Learning path Step 99: Make weekly Plan easier to use.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-99-make-weekly-plan-easier-to-use
 // Learning path Step 90: Trips.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-90-trips
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-91-packing-list
@@ -358,6 +360,79 @@ it('[7.33-PRIVATE] clears prior details while focus rechecks a member whose acce
   await act(() => pending)
   expect(screen.queryByText(location.label)).toBeNull()
   expect(screen.queryByTestId('trips-new')).toBeNull()
+})
+
+it('[STEP-99] handles Trips fragments and preserves Plan focus across a same-fragment refresh', async () => {
+  const originalUrl = window.location.href
+  const originalHistoryState: unknown = window.history.state
+  const scrollProperty = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    'scrollIntoView'
+  )
+  const scroll = vi.fn()
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true,
+    value: scroll,
+  })
+  function replaceFragment(hash: string) {
+    const url = new URL(originalUrl)
+    url.hash = hash
+    window.history.replaceState(originalHistoryState, '', url)
+  }
+  function navigateTo(hash: string) {
+    replaceFragment(hash)
+    act(() => {
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+  }
+
+  try {
+    replaceFragment('#trips-heading')
+    useMswHandlers(http.get(`*${TRIPS_PATH}`, () => HttpResponse.json({ data: [] })))
+    render(
+      <TripsSection
+        renderPlan={(entry) => (
+          <>
+            {entry}
+            <button type="button">Reshuffle</button>
+          </>
+        )}
+      />
+    )
+    const heading = await screen.findByRole('heading', { name: 'Trips' })
+    const entry = screen.getByRole('link', { name: 'Trips' })
+    expect(heading).toHaveFocus()
+    expect(scroll).toHaveBeenLastCalledWith({ block: 'start' })
+
+    navigateTo('#planner-trips-entry')
+    expect(entry).toHaveFocus()
+    expect(scroll).toHaveBeenLastCalledWith({ block: 'center' })
+    navigateTo('#trips-heading')
+    expect(heading).toHaveFocus()
+
+    const reshuffle = screen.getByRole('button', { name: 'Reshuffle' })
+    reshuffle.focus()
+    scroll.mockClear()
+    navigateTo('#trips-heading')
+    expect(reshuffle).toHaveFocus()
+    expect(scroll).not.toHaveBeenCalled()
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(screen.queryByRole('heading', { name: 'Trips' })).toBeNull()
+    await screen.findByRole('heading', { name: 'Trips' })
+    expect(reshuffle).toHaveFocus()
+    expect(scroll).not.toHaveBeenCalled()
+
+    navigateTo('')
+    expect(screen.getByRole('link', { name: 'Trips' })).toHaveFocus()
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'center' })
+  } finally {
+    window.history.replaceState(originalHistoryState, '', originalUrl)
+    if (scrollProperty)
+      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', scrollProperty)
+    else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+  }
 })
 
 it('[7.33-WEB] retries a failed draft city read and links to location setup when the list is empty', async () => {

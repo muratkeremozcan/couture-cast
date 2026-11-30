@@ -1404,6 +1404,7 @@
   },
   "trips": {
     "title": "Trips",
+    "backToPlan": "Back to Plan",
     "new": "New trip",
     "destination": "Destination",
     "startDate": "Start date",

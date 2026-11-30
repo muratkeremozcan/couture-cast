@@ -1,3 +1,5 @@
+// Learning path Step 99: Make weekly Plan easier to use.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-99-make-weekly-plan-easier-to-use
 // Learning path Step 97: Choose which times of day Plan shows.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-97-choose-which-times-of-day-plan-shows
 // Learning path Step 92: Looks per day.
@@ -76,33 +78,52 @@ function plannerFixture(variant: 'ready' | 'narrow' | 'sparse' = 'ready') {
         retryable: true,
       }
     }
+    const unavailable = variant === 'narrow' && index === 0
     return {
       status: 'ready',
       planDate,
       version: 1,
-      weather: {
-        confidence: 'hourly',
-        freshness: 'fresh',
-        condition: 'clear',
-        temperatureLow: 12,
-        temperatureHigh: 20,
-      },
-      isStarterWardrobe: variant === 'sparse',
-      outfits: [...SCENARIOS].reverse().map((scenario) => ({
-        id: `${index}-${scenario}`,
-        scenario,
-        garmentIds: variant === 'sparse' ? ['starter-top'] : garments.map(({ id }) => id),
-        reasoningBadges: [],
-        comfortNotes:
-          variant === 'narrow'
-            ? 'Morgens ist es kühl. Eine leichte Jacke passt zu den wärmeren Stunden am Nachmittag.'
-            : `${scenario} fit ${index + 1}`,
-        capsuleId: null,
-        capsuleName: null,
-        autoFilledGarmentIds: [],
-        displayGarments: garments,
-        shopThisLook: null,
-      })),
+      weather: unavailable
+        ? {
+            confidence: 'unavailable',
+            freshness: null,
+            condition: null,
+            temperatureLow: null,
+            temperatureHigh: null,
+          }
+        : {
+            confidence: 'hourly',
+            freshness: 'fresh',
+            condition: 'clear',
+            temperatureLow: 12,
+            temperatureHigh: 20,
+          },
+      isStarterWardrobe: variant === 'sparse' || unavailable,
+      outfits: [...SCENARIOS].reverse().map((scenario) => {
+        const sampleShoes = unavailable && scenario === 'evening'
+        const displayGarments = sampleShoes
+          ? garments.filter(({ category }) => category !== 'shoes')
+          : garments
+        const garmentIds =
+          variant === 'sparse' ? ['starter-top'] : displayGarments.map(({ id }) => id)
+        if (sampleShoes) garmentIds.push('default-shoes')
+        return {
+          id: `${index}-${scenario}`,
+          scenario,
+          garmentIds,
+          reasoningBadges: [],
+          comfortNotes: unavailable
+            ? 'Wir haben ein Outfit für jeden Tag ausgesucht. Die Vorhersage fehlt.'
+            : variant === 'narrow'
+              ? 'Morgens ist es kühl. Eine leichte Jacke passt zu den wärmeren Stunden am Nachmittag.'
+              : `${scenario} fit ${index + 1}`,
+          capsuleId: null,
+          capsuleName: null,
+          autoFilledGarmentIds: [],
+          displayGarments,
+          shopThisLook: null,
+        }
+      }),
     }
   })
   return plannerResponseSchema.parse({
@@ -162,16 +183,20 @@ test.describe('entitled dark Plan at 320 px and 200% text @local-lane', () => {
     viewport: { width: 320, height: 640 },
   })
 
-  test('the localized chooser and daily action remain readable and keyboard reachable', async ({
+  test('German Times of day, weather fallback, sample badge and Plan controls reflow at 200% text', async ({
     page,
     interceptNetworkCall,
-  }) => {
+  }, testInfo) => {
     const fixture = await openLooksFixture(page, interceptNetworkCall)
     servePlannerFixture(interceptNetworkCall, plannerFixture('narrow'))
     await page.goto('/looks?segment=plan')
     await page.addStyleTag({ content: 'html { font-size: 200% !important; }' })
     await waitForShellSettled(page, fixture.router)
     await expect(page.locator('html')).toHaveAttribute('lang', 'de-DE')
+    for (const id of ['saved', 'ideas', 'plan'] as const) {
+      const tab = page.getByRole('tab', { name: deDE.looks.segments[id], exact: true })
+      await expectReadable(tab)
+    }
 
     const strings = deDE.commerce.premium.planner
     const choice = page.getByTestId('planner-time-of-day')
@@ -183,7 +208,17 @@ test.describe('entitled dark Plan at 320 px and 200% text @local-lane', () => {
     )
     const day = page.getByTestId(`planner-day-${PLAN_DATE}`)
     const action = day.getByRole('button', { name: strings.reshuffle.action })
-    await expectReadable(page.getByText(strings.timesOfDay, { exact: true }))
+    await expectReadable(choice)
+    const weather = day.getByTestId('planner-weather-unavailable')
+    const sample = day.getByTestId(`planner-starter-${PLAN_DATE}`)
+    await expect(weather).toHaveText(strings.weatherUnavailable)
+    await expect(sample).toHaveText(strings.starterWardrobe)
+    await expectReadable(weather)
+    await expectReadable(sample)
+    await testInfo.attach('plan-de-dark-320-weather-and-sample', {
+      body: await page.screenshot(),
+      contentType: 'image/png',
+    })
     await expect(day.getByTestId('planner-outfit-morning')).toContainText(
       strings.scenario.morning
     )
@@ -218,6 +253,10 @@ test.describe('entitled dark Plan at 320 px and 200% text @local-lane', () => {
     await expect(choice).toBeFocused()
     await expect(choice).toHaveAttribute('aria-expanded', 'false')
     await expect(options).toHaveCount(0)
+    await page.keyboard.press('Tab')
+    const trips = page.getByRole('link', { name: deDE.trips.title, exact: true })
+    await expect(trips).toBeFocused()
+    await expectReadable(trips)
     await page.keyboard.press('Tab')
     await expect(action).toBeFocused()
     // At 200% text, measure after keyboard focus scrolls the action into view.
@@ -470,6 +509,8 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
     await page.setViewportSize(compactViewport)
     await expectInFold(page, outfits.first(), 'first Plan outfit at 360 × 640')
     await expectInFold(page, action, 'Plan daily action at 360 × 640')
+    const tripsEntry = page.getByTestId('planner-trips-entry')
+    await expectInFold(page, tripsEntry, 'Trips entry at 360 × 640')
     const band = await foldBand(page)
     const dailyAction = (await action.boundingBox())!
     expect(dailyAction.y + dailyAction.height).toBeLessThanOrEqual(band.bottom + 1)
@@ -479,6 +520,7 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
         band,
         outfit: await outfits.first().boundingBox(),
         dailyAction,
+        tripsEntry: await tripsEntry.boundingBox(),
       }),
       contentType: 'application/json',
     })
@@ -496,6 +538,7 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
       'looks-segment-ideas',
       'looks-segment-plan',
       'planner-time-of-day',
+      'planner-trips-entry',
       'planner-reshuffle-2026-11-20',
       'planner-reshuffle-2026-11-21',
     ])
@@ -575,6 +618,12 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
     await waitForShellSettled(page, fixture.router)
     await expect(page.getByTestId('planner-outfit-morning')).toHaveCount(6)
     await expect(page.getByTestId('planner-retry-2026-11-21')).toBeVisible()
+    await expect(page.getByTestId('planner-trips-entry')).toBeVisible()
+    const laterAction = page.getByTestId('planner-reshuffle-2026-11-22')
+    const band = await foldBand(page)
+    const offFold = (await laterAction.boundingBox())!
+    expect(offFold.y).toBeGreaterThanOrEqual(band.bottom)
+    expect(offFold.y).toBeLessThan(screenBudget.measure.viewport.height)
     const measurement = await measureWebScreen(page, 'looks')
     expectMeasureFloors(measurement, 'looks')
     await expectWithinBudget(testInfo, 'looks', 'populated', measurement, {
@@ -585,10 +634,21 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
       'looks-segment-ideas',
       'looks-segment-plan',
       'planner-time-of-day',
+      'planner-trips-entry',
       'planner-reshuffle-2026-11-20',
       'planner-retry-2026-11-21',
-      'planner-reshuffle-2026-11-22',
     ])
+    await testInfo.attach('sparse-plan-action-behind-tab-bar', {
+      body: JSON.stringify({ band, offFold }),
+      contentType: 'application/json',
+    })
+    await laterAction.evaluate((target) => target.scrollIntoView({ block: 'center' }))
+    await expectInFold(
+      page,
+      laterAction,
+      'later Reshuffle after scrolling past the tab bar'
+    )
+    await laterAction.click({ trial: true })
   })
 
   test('announces a day with none of the selected periods and keeps its daily action', async ({
@@ -722,6 +782,7 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
     await page.goto('/looks?segment=plan')
     await expect(segment(page, 'plan')).toHaveAttribute('aria-selected', 'true')
     await expectFreePreview(page, '/signin')
+    await expect(page.getByTestId('planner-trips-entry')).toHaveCount(0)
 
     await page.getByTestId('plan-upgrade').click()
     // P5 as countered: sign-in gains no return address.

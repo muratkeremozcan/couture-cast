@@ -1,3 +1,5 @@
+// Learning path Step 99: Make weekly Plan easier to use.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-99-make-weekly-plan-easier-to-use
 // Learning path Step 68: Five-tab navigation and back pattern.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-68-five-tab-navigation-and-back-pattern
 // Story CC-7.11 test owner (TEA): the native fold of AC2 for 7.11-NAT-010, 011 and 040, shared by
@@ -26,21 +28,22 @@ export function setFoldViewport() {
 }
 
 /**
- * A tab scene on the smallest phone: the tab's header and screen in the height the navigator
- * leaves above its tab bar, then a stand-in tab bar of the shell's height.
+ * A phone tab scene with the height the navigator leaves above its bottom bar.
  */
 export function WithFoldScene({
   header,
   children,
+  viewportHeight = NATIVE_FOLD_VIEWPORT.height,
 }: {
   header: ReactNode
   children: ReactNode
+  viewportHeight?: number
 }) {
   return (
     // The navigation themes type as `error` under the lint program, as in app/_layout.tsx.
     // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
     <ThemeProvider value={DefaultTheme}>
-      <View style={{ height: NATIVE_FOLD_VIEWPORT.height }}>
+      <View style={{ height: viewportHeight }}>
         <View style={{ flex: 1 }}>
           {header}
           <View style={{ flex: 1 }}>{children}</View>
@@ -60,7 +63,7 @@ function topBar(): HTMLElement {
 }
 
 /** P4: from the bottom of the top bar to the top of the tab bar, in page px at scroll 0. */
-export function foldBand() {
+export function foldBand(viewportHeight: number = NATIVE_FOLD_VIEWPORT.height) {
   const tabBar = document.querySelector('[data-testid="fold-tab-bar"]')
   expect(tabBar, 'the stand-in tab bar').not.toBeNull()
   const band = {
@@ -69,10 +72,7 @@ export function foldBand() {
   }
   // The band is the phone minus the two 56 pt bars: a taller bar would shrink it.
   expect(band.top, 'top bar height').toBeCloseTo(shell.topBarHeight, 0)
-  expect(band.bottom, 'tab bar top').toBeCloseTo(
-    NATIVE_FOLD_VIEWPORT.height - shell.tabBarHeight,
-    0
-  )
+  expect(band.bottom, 'tab bar top').toBeCloseTo(viewportHeight - shell.tabBarHeight, 0)
   return band
 }
 

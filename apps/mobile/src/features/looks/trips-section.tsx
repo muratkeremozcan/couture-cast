@@ -1,6 +1,22 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+  type Ref,
+} from 'react'
 import { router, useFocusEffect } from 'expo-router'
-import { AppState, Pressable, Text, TextInput, View } from 'react-native'
+import {
+  AppState,
+  Platform,
+  Pressable,
+  Text,
+  TextInput,
+  View,
+  type HostInstance,
+} from 'react-native'
 import { useTranslation } from 'react-i18next'
 import {
   abortError,
@@ -24,10 +40,25 @@ import {
 import { useTokens } from '@/src/theme/tokens'
 import { LooksCollage, savedLookCells, useSavedLookName } from './looks-tile'
 
-export function TripsSection() {
+type TripsSectionProps = {
+  renderPlan?: (entry?: ReactNode) => ReactNode
+  focusPlanTarget?: (target: HostInstance) => void
+}
+
+export function TripsSection({ renderPlan, focusPlanTarget }: TripsSectionProps) {
   const owner = mobileApplicationUserId()
   const epoch = mobileIdentityEpoch()
-  return owner ? <MemberTrips key={epoch} owner={owner} epoch={epoch} /> : null
+  return owner ? (
+    <MemberTrips
+      key={epoch}
+      owner={owner}
+      epoch={epoch}
+      renderPlan={renderPlan}
+      focusPlanTarget={focusPlanTarget}
+    />
+  ) : (
+    (renderPlan?.() ?? null)
+  )
 }
 
 function TripButton({
@@ -70,10 +101,14 @@ function TripButton({
   )
 }
 
-function MemberTrips({ owner, epoch }: { owner: string; epoch: number }) {
-  const { t, i18n } = useTranslation()
-  const { colors, space, radius, type } = useTokens()
-  const locale = i18n.language
+function MemberTrips({
+  owner,
+  epoch,
+  renderPlan,
+  focusPlanTarget,
+}: TripsSectionProps & { owner: string; epoch: number }) {
+  const { t } = useTranslation()
+  const { colors, space, radius } = useTokens()
   const [plan] = useState(() => {
     const current = () =>
       owner === mobileApplicationUserId() && epoch === mobileIdentityEpoch()
@@ -87,6 +122,8 @@ function MemberTrips({ owner, epoch }: { owner: string; epoch: number }) {
     return new TripsPlan(api, api.listLocations, api.listLooks, current)
   })
   const state = useSyncExternalStore(plan.subscribe, plan.getSnapshot, plan.getSnapshot)
+  const entryRef = useRef<View>(null)
+  const headingRef = useRef<Text>(null)
   const focused = useRef(false)
   const { announce } = useAccessibilityAnnouncer()
   useEffect(() => {
@@ -119,7 +156,84 @@ function MemberTrips({ owner, epoch }: { owner: string; epoch: number }) {
     }, [plan])
   )
 
-  if (state.access === 'denied' || state.access === 'loading') return null
+  const visible = state.access === 'ready' || state.access === 'failed'
+  return (
+    <>
+      {renderPlan?.(
+        state.access === 'loading' && focusPlanTarget ? (
+          <View
+            aria-hidden
+            testID="planner-trips-loading-slot"
+            style={{ minHeight: 44 }}
+          />
+        ) : (
+          visible && focusPlanTarget && (
+            <Pressable
+              ref={entryRef}
+              accessibilityRole="button"
+              testID="planner-trips-entry"
+              onPress={() => {
+                if (headingRef.current) focusPlanTarget(headingRef.current)
+              }}
+              style={{
+                minHeight: 44,
+                justifyContent: 'center',
+                paddingHorizontal: space[3],
+                paddingVertical: space[2],
+                borderWidth: 1,
+                borderColor: colors.lineStrong,
+                borderRadius: radius.md,
+              }}
+            >
+              <Text style={{ color: colors.ink, fontWeight: '600' }}>
+                {t('trips.title')}
+              </Text>
+            </Pressable>
+          )
+        )
+      )}
+      {visible && (
+        <TripsContent
+          plan={plan}
+          state={state}
+          headingRef={(node) => {
+            headingRef.current = node
+            if (focusPlanTarget && Platform.OS === 'web' && node instanceof HTMLElement) {
+              node.tabIndex = -1
+            }
+          }}
+          returnControl={
+            focusPlanTarget &&
+            renderPlan && (
+              <TripButton
+                label={t('trips.backToPlan')}
+                testID="planner-trips-return"
+                onPress={() => {
+                  if (entryRef.current) focusPlanTarget(entryRef.current)
+                }}
+              />
+            )
+          }
+        />
+      )}
+    </>
+  )
+}
+
+function TripsContent({
+  plan,
+  state,
+  headingRef,
+  returnControl,
+}: {
+  plan: TripsPlan
+  state: ReturnType<TripsPlan['getSnapshot']>
+  headingRef: Ref<Text>
+  returnControl?: ReactNode
+}) {
+  const { t, i18n } = useTranslation()
+  const { colors, space, radius, type } = useTokens()
+  const locale = i18n.language
   const { busy, picker } = state
   const dateFormat = new Intl.DateTimeFormat(locale, {
     month: 'short',
@@ -150,9 +264,15 @@ function MemberTrips({ owner, epoch }: { owner: string; epoch: number }) {
         borderColor: colors.line,
       }}
     >
-      <Text accessibilityRole="header" style={{ ...heading, ...type.lg }}>
+      <Text
+        ref={headingRef}
+        accessibilityRole="header"
+        testID="trips-heading"
+        style={{ ...heading, ...type.lg }}
+      >
         {t('trips.title')}
       </Text>
+      {returnControl}
       {state.access === 'failed' && (
         <>
           <Text accessibilityRole="alert" style={muted}>

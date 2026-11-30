@@ -48,6 +48,7 @@ export const plannerPersistedPayloadSchema = z
     outfits: z.array(plannerPersistedOutfitSchema).length(3),
     isStarterWardrobe: z.boolean(),
     weather: plannerPersistedWeatherSchema,
+    fallbackPolicyVersion: z.literal(1).optional(),
   })
   .strict()
 

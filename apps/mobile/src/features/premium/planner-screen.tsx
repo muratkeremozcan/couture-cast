@@ -34,6 +34,7 @@ import {
   useSyncExternalStore,
   type ComponentRef,
   type KeyboardEvent,
+  type ReactNode,
 } from 'react'
 import {
   AccessibilityInfo,
@@ -44,6 +45,7 @@ import {
   ScrollView,
   StyleSheet,
   useWindowDimensions,
+  type HostInstance,
 } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import { router } from 'expo-router'
@@ -502,11 +504,14 @@ function OutfitBlock({ outfit }: { outfit: PlannerScenarioOutfit }) {
   )
 }
 
-function ErrorDayCard({ onRetry }: { onRetry: () => void }) {
+function ErrorDayCard({ onRetry, roomy }: { onRetry: () => void; roomy: boolean }) {
   const { t } = useTranslation()
   const tone = useTone()
   return (
-    <View style={[styles.card, tone.card]} testID="planner-day-error">
+    <View
+      style={[styles.card, tone.card, roomy && styles.recoveryCard]}
+      testID="planner-day-error"
+    >
       <Text style={styles.body} accessibilityRole="alert">
         {t('commerce.premium.planner.day.error.title')}
       </Text>
@@ -638,14 +643,18 @@ export function PlannerScreen() {
 }
 
 /** Story CC-7.12 D10: the planner's states without a scroll view, for the Looks Plan segment. */
-export function PlannerBody({ showTrips = false }: { showTrips?: boolean }) {
+type PlannerBodyProps = {
+  focusPlanTarget?: (target: HostInstance) => void
+}
+
+export function PlannerBody({ focusPlanTarget }: PlannerBodyProps) {
   const epoch = useSyncExternalStore(subscribeMobileApplicationUser, mobileIdentityEpoch)
   return (
     <MemberPlannerBody
       key={epoch}
       epoch={epoch}
       owner={mobileApplicationUserId()}
-      showTrips={showTrips}
+      focusPlanTarget={focusPlanTarget}
     />
   )
 }
@@ -686,11 +695,10 @@ function useMemberTimeSlotsPreference(epoch: number, owner: string | null) {
 function MemberPlannerBody({
   epoch,
   owner,
-  showTrips,
-}: {
+  focusPlanTarget,
+}: PlannerBodyProps & {
   epoch: number
   owner: string | null
-  showTrips: boolean
 }) {
   const { t, i18n } = useTranslation()
   const { palette } = useAppTheme()
@@ -871,6 +879,76 @@ function MemberPlannerBody({
   const previewDays = Array.from(readyDays.values()).filter(({ outfits }) =>
     outfits.some(({ garmentIds }) => garmentIds.length > 0)
   )
+  const renderPlan = (entry?: ReactNode) => (
+    <>
+      {screenState === 'missing_city' ? (
+        <>
+          <Pressable
+            accessibilityRole="button"
+            style={[styles.secondaryButton, { borderColor: palette.cardText }]}
+            testID="planner-set-city"
+            onPress={() => router.push('/locations?guided=1')}
+          >
+            <Text style={[styles.secondaryButtonText, { color: palette.cardText }]}>
+              {getGuestPreviewStrings(activeLocale).firstUse.setCity}
+            </Text>
+          </Pressable>
+          {entry}
+        </>
+      ) : null}
+
+      {screenState === 'ready' &&
+        (week && slots ? (
+          <>
+            <TimesOfDayControl
+              slots={slots}
+              hasReadyDays={readyDays.size > 0}
+              onToggle={toggleTimeSlot}
+            />
+            {entry}
+            {week.days.map((day) => {
+              if (day.status === 'ready') {
+                const ready = readyDays.get(day.planDate)!
+                return (
+                  <ReadyDayCard
+                    key={day.planDate}
+                    day={day}
+                    visibleOutfits={ready.outfits}
+                    dayLabel={ready.dayLabel}
+                    isBusy={busyDate === day.planDate}
+                    isReshuffling={busyDate !== null}
+                    notice={dayNotices[day.planDate]}
+                    onReshuffle={() => {
+                      void handleReshuffle(day)
+                    }}
+                  />
+                )
+              }
+              return (
+                <ErrorDayCard
+                  key={day.planDate}
+                  roomy={Boolean(entry)}
+                  onRetry={() => {
+                    refresh()
+                  }}
+                />
+              )
+            })}
+            <PlannerOutfitPreview days={previewDays} />
+            <UnavailableTimesStatus
+              message={plannerTimesUnavailableAnnouncement(
+                readyDays.values(),
+                t('commerce.premium.planner.selectedTimesUnavailable'),
+                activeLocale
+              )}
+            />
+          </>
+        ) : (
+          <PlannerLoading />
+        ))}
+    </>
+  )
+
   return (
     <>
       {/* Story CC-7.9 D6: the top bar or the Looks segment names the section, so the body
@@ -887,19 +965,6 @@ function MemberPlannerBody({
         <Text style={styles.body} testID="planner-disabled">
           {t('commerce.premium.planner.disabled')}
         </Text>
-      ) : null}
-
-      {screenState === 'missing_city' ? (
-        <Pressable
-          accessibilityRole="button"
-          style={[styles.secondaryButton, { borderColor: palette.cardText }]}
-          testID="planner-set-city"
-          onPress={() => router.push('/locations?guided=1')}
-        >
-          <Text style={[styles.secondaryButtonText, { color: palette.cardText }]}>
-            {getGuestPreviewStrings(activeLocale).firstUse.setCity}
-          </Text>
-        </Pressable>
       ) : null}
 
       {screenState === 'load_failed' ? (
@@ -927,55 +992,10 @@ function MemberPlannerBody({
         </>
       ) : null}
 
-      {screenState === 'ready' &&
-        (week && slots ? (
-          <>
-            <TimesOfDayControl
-              slots={slots}
-              hasReadyDays={readyDays.size > 0}
-              onToggle={toggleTimeSlot}
-            />
-            {week.days.map((day) => {
-              if (day.status === 'ready') {
-                const ready = readyDays.get(day.planDate)!
-                return (
-                  <ReadyDayCard
-                    key={day.planDate}
-                    day={day}
-                    visibleOutfits={ready.outfits}
-                    dayLabel={ready.dayLabel}
-                    isBusy={busyDate === day.planDate}
-                    isReshuffling={busyDate !== null}
-                    notice={dayNotices[day.planDate]}
-                    onReshuffle={() => {
-                      void handleReshuffle(day)
-                    }}
-                  />
-                )
-              }
-              return (
-                <ErrorDayCard
-                  key={day.planDate}
-                  onRetry={() => {
-                    refresh()
-                  }}
-                />
-              )
-            })}
-            <PlannerOutfitPreview days={previewDays} />
-            <UnavailableTimesStatus
-              message={plannerTimesUnavailableAnnouncement(
-                readyDays.values(),
-                t('commerce.premium.planner.selectedTimesUnavailable'),
-                activeLocale
-              )}
-            />
-          </>
-        ) : (
-          <PlannerLoading />
-        ))}
-      {showTrips && (screenState === 'ready' || screenState === 'missing_city') && (
-        <TripsSection />
+      {focusPlanTarget && (screenState === 'ready' || screenState === 'missing_city') ? (
+        <TripsSection renderPlan={renderPlan} focusPlanTarget={focusPlanTarget} />
+      ) : (
+        renderPlan()
       )}
     </>
   )
@@ -1030,6 +1050,7 @@ const styles = StyleSheet.create({
   dayLook: { fontSize: 14 },
   dayLookInline: { flex: 1, minWidth: 0 },
   card: { gap: 8, padding: 12, borderRadius: 8, borderWidth: 1 },
+  recoveryCard: { gap: 16, paddingVertical: 32 },
   dayLabel: { fontSize: 16, fontWeight: '700' },
   starterBadge: { fontSize: 12, fontStyle: 'italic' },
   weatherLine: { fontSize: 14 },

@@ -1,3 +1,5 @@
+// Learning path Step 99: Make weekly Plan easier to use.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-99-make-weekly-plan-easier-to-use
 // Learning path Step 97: Choose which times of day Plan shows.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-97-choose-which-times-of-day-plan-shows
 // Learning path Step 92: Looks per day.
@@ -233,9 +235,15 @@ test.describe('CC-7.9 premium palette follows the system scheme (7.9-E2E-008) @l
           name: `${strings.timesOfDay}, ${strings.scenario.morning}`,
         })
         await expect(choice).toHaveAttribute('aria-expanded', 'false')
+        const trips = rail.getByRole('link', { name: enUS.trips.title, exact: true })
+        await expect(trips).toBeVisible()
         await choice.focus()
-        await choice.press('Tab')
+        await page.keyboard.press('Tab')
+        await expect(trips).toBeFocused()
+        await page.keyboard.press('Tab')
         await expect(rail.getByTestId('planner-reshuffle-2026-11-20')).toBeFocused()
+        await page.keyboard.press('Shift+Tab')
+        await expect(trips).toBeFocused()
         await page.keyboard.press('Shift+Tab')
         await expect(choice).toBeFocused()
         const control = await choice.evaluate((el) => {

@@ -1404,6 +1404,7 @@
   },
   "trips": {
     "title": "Seyahatler",
+    "backToPlan": "Plana dön",
     "new": "Yeni seyahat",
     "destination": "Varış noktası",
     "startDate": "Başlangıç tarihi",

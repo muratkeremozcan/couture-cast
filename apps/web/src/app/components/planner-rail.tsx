@@ -36,6 +36,7 @@ import {
   plannerTimeSlotsPreferenceKey,
   reshuffleChangedOnlyHiddenLooks,
   serializePlannerTimeSlots,
+  space,
   togglePlannerTimeSlot,
   visiblePlannerOutfits,
   type PlannerTimeSlot,
@@ -173,11 +174,12 @@ function TimesOfDayControl({
         aria-label={`${label}, ${summary}`}
         aria-describedby={allSelected ? selectedNamesId : undefined}
         onClick={() => (expanded ? close() : setExpanded(true))}
-        className="inline-flex min-h-11 min-w-11 max-w-full flex-wrap items-center gap-x-2 rounded-md border border-line-strong bg-theme-card-bg px-3 py-1 text-start font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+        className="inline-flex min-h-11 min-w-11 max-w-full flex-wrap items-center gap-x-2 rounded-md border border-line-strong bg-theme-card-bg py-1 text-start font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+        style={{ paddingInline: space[3] }}
         data-testid="planner-time-of-day"
       >
-        <span>{label}</span>{' '}
-        <span className="min-w-0 break-words">
+        <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>{' '}
+        <span className="min-w-0 [overflow-wrap:anywhere]">
           {summary}
           <span
             aria-hidden="true"
@@ -388,14 +390,14 @@ function ReadyDayCard({
       className="space-y-3 border-t border-theme-card-border pt-4 first:border-t-0 first:pt-0"
       data-testid={`planner-day-${day.planDate}`}
     >
-      <div className="flex items-center justify-between gap-2">
-        <div>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 grow basis-28 [overflow-wrap:anywhere]">
           <p className="text-sm font-semibold text-theme-card-text">{dayLabel}</p>
           <WeatherSummary weather={day.weather} locale={locale} t={t} />
         </div>
         {day.isStarterWardrobe && (
           <span
-            className="rounded-full border border-theme-card-border px-2 py-0.5 text-xs text-ink-muted"
+            className="max-w-full rounded-full border border-theme-card-border px-2 py-0.5 text-xs text-ink-muted [overflow-wrap:anywhere]"
             data-testid={`planner-starter-${day.planDate}`}
           >
             {t('commerce.premium.planner.starterWardrobe')}
@@ -450,12 +452,14 @@ function ErrorDayCard({
   day,
   index,
   locale,
+  roomy,
   onRetry,
   t,
 }: {
   day: Extract<PlannerDayResult, { status: 'error' }>
   index: number
   locale: string
+  roomy: boolean
   onRetry: () => void
   t: (key: string) => string
 }) {
@@ -463,7 +467,9 @@ function ErrorDayCard({
 
   return (
     <li
-      className="space-y-2 border-t border-theme-card-border pt-4 first:border-t-0 first:pt-0"
+      className={`border-t border-theme-card-border first:border-t-0 first:pt-0 ${
+        roomy ? 'space-y-4 py-6' : 'space-y-2 pt-4'
+      }`}
       data-testid={`planner-day-${day.planDate}`}
     >
       <p className="text-sm font-semibold text-theme-card-text">{dayLabel}</p>
@@ -646,8 +652,9 @@ export function PlannerRail({
       className={
         isOverlay
           ? 'planner-rail-enter fixed inset-0 z-[60] flex flex-col gap-6 overflow-y-auto bg-theme-card-bg p-6 shadow-overlay'
-          : 'planner-rail-enter flex flex-col gap-6 rounded-xl border border-theme-card-border bg-theme-card-bg p-6 shadow-card'
+          : 'planner-rail-enter flex flex-col gap-6 rounded-xl border border-theme-card-border bg-theme-card-bg py-6 shadow-card'
       }
+      style={isOverlay ? undefined : { paddingInline: space[6] }}
       aria-busy={isChecking}
     >
       {!hideHeader && (
@@ -1116,25 +1123,26 @@ function PlannerWeek({
     outfits.some(({ garmentIds }) => garmentIds.length > 0)
   )
 
-  return (
+  const renderPlan = (entry?: React.ReactNode) => (
     <>
-      {entitlementState === 'checking' && <PlannerSkeleton />}
-      {entitlementState === 'locked' && <LockedPanel reason={lockedReason} t={t} />}
-      {entitlementState === 'error' && <ErrorPanel onRetry={handleRetry} t={t} />}
       {entitlementState === 'missing_city' && (
-        <Link
-          className="inline-flex min-h-11 items-center font-semibold underline"
-          href={SET_CITY_FROM_PLANNER}
-          data-testid="planner-set-city"
-        >
-          {getGuestPreviewStrings(locale).firstUse.setCity}
-        </Link>
+        <div className="space-y-4">
+          <Link
+            className="inline-flex min-h-11 items-center font-semibold underline"
+            href={SET_CITY_FROM_PLANNER}
+            data-testid="planner-set-city"
+          >
+            {getGuestPreviewStrings(locale).firstUse.setCity}
+          </Link>
+          {entry}
+        </div>
       )}
       {entitlementState === 'entitled' && (
         <div className="space-y-4">
           {readyDays.size > 0 && (
             <TimesOfDayControl slots={slots} onToggle={toggleTimeSlot} />
           )}
+          {entry}
           <ol className="space-y-3" data-testid="planner-days">
             {days.map((day, index) => {
               if (day.status === 'ready') {
@@ -1160,6 +1168,7 @@ function PlannerWeek({
                   day={day}
                   index={index}
                   locale={locale}
+                  roomy={Boolean(entry)}
                   onRetry={handleRetry}
                   t={t}
                 />
@@ -1169,11 +1178,20 @@ function PlannerWeek({
           <PlannerOutfitPreview days={previewDays} />
         </div>
       )}
+    </>
+  )
 
+  return (
+    <>
+      {entitlementState === 'checking' && <PlannerSkeleton />}
+      {entitlementState === 'locked' && <LockedPanel reason={lockedReason} t={t} />}
+      {entitlementState === 'error' && <ErrorPanel onRetry={handleRetry} t={t} />}
       {showTrips &&
-        (entitlementState === 'entitled' || entitlementState === 'missing_city') && (
-          <TripsSection />
-        )}
+      (entitlementState === 'entitled' || entitlementState === 'missing_city') ? (
+        <TripsSection renderPlan={renderPlan} />
+      ) : (
+        renderPlan()
+      )}
       <div
         role="status"
         aria-live="polite"

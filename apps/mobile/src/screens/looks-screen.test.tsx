@@ -1,3 +1,5 @@
+// Learning path Step 99: Make weekly Plan easier to use.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-99-make-weekly-plan-easier-to-use
 // Learning path Step 97: Choose which times of day Plan shows.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-97-choose-which-times-of-day-plan-shows
 // Learning path Step 69: Looks tab for saved looks, ideas and plans.
@@ -1799,11 +1801,8 @@ describe('Native Looks tab (Story CC-7.12)', () => {
       http.get(`*${TRIPS_PATH}`, ({ request }) => {
         const bearer = request.headers.get('authorization')
         listBearers.push(bearer)
-        return HttpResponse.json(
-          tripListResponseSchema.parse({
-            data: bearer === oldBearer ? [summary] : [],
-          })
-        )
+        if (bearer !== oldBearer) return HttpResponse.json({}, { status: 403 })
+        return HttpResponse.json(tripListResponseSchema.parse({ data: [summary] }))
       }),
       http.get(`*${TRIPS_PATH}/${summary.id}`, ({ request }) => {
         expect(request.headers.get('authorization')).toBe(oldBearer)
@@ -1822,6 +1821,7 @@ describe('Native Looks tab (Story CC-7.12)', () => {
     tabParams.set({ segment: 'plan' })
     await openLooks()
     const trips = await screen.findByTestId('trips-section')
+    expect(screen.getByTestId('planner-trips-entry')).toHaveAccessibleName('Trips')
     const destination = within(trips).getByRole('button', { name: /Santa Barbara/ })
     await userEvent.click(destination)
     const day = within(await within(trips).findByTestId(`trip-date-${startDate}`))
@@ -1840,6 +1840,7 @@ describe('Native Looks tab (Story CC-7.12)', () => {
 
     await userEvent.click(segmentTab('saved'))
     expect(screen.queryByTestId('trips-section')).toBeNull()
+    expect(screen.queryByTestId('planner-trips-entry')).toBeNull()
     const readsBeforeReopen = detailReads
     await userEvent.click(segmentTab('plan'))
     const reopened = within(await screen.findByTestId('trips-section'))
@@ -1860,5 +1861,6 @@ describe('Native Looks tab (Story CC-7.12)', () => {
     expect(screen.queryByText('Santa Barbara')).toBeNull()
     await waitFor(() => expect(listBearers).toContain(newBearer))
     expect(screen.queryByRole('button', { name: /Santa Barbara/ })).toBeNull()
+    expect(screen.queryByTestId('planner-trips-entry')).toBeNull()
   })
 })

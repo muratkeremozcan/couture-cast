@@ -1,3 +1,5 @@
+// Learning path Step 99: Make weekly Plan easier to use.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-99-make-weekly-plan-easier-to-use
 // Learning path Step 76: Garment subtypes.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-76-garment-subtypes
 import { describe, expect, it } from 'vitest'
@@ -377,6 +379,86 @@ describe('generateRitualScenarios: unavailable weather', () => {
       weather: { status: 'unavailable' },
     })
     expect(warmResult.scenarios[0].garmentIds).toContain('top-warm')
+  })
+})
+
+describe('[STEP-99] Planner unavailable-weather policy', () => {
+  const dress = buildGarment({ id: 'dress-1', category: 'dress' })
+  const dates = ['2026-07-16', '2026-07-17', '2026-07-18'] as const
+
+  function generateMorning(
+    garments: readonly GarmentItem[],
+    date: string,
+    excludedGarmentIds: readonly string[] = []
+  ) {
+    return generateRitualScenarios({
+      ...baseInput,
+      eligibleGarments: garments,
+      targetLocalDate: date,
+      weather: { status: 'unavailable' },
+      unavailableWeatherPolicy: 'planner',
+      exclusions: { garmentIds: excludedGarmentIds },
+    }).scenarios[0]
+  }
+
+  it('rotates suitable dresses and complete separates deterministically by calendar date', () => {
+    const wardrobe = [dress, ...baseInput.eligibleGarments]
+    const mornings = dates.map((date) => ({
+      date,
+      result: generateMorning(wardrobe, date),
+    }))
+
+    expect(mornings[0]?.result.garmentIds).toEqual(mornings[2]?.result.garmentIds)
+    expect(mornings.slice(0, 2).map(({ result }) => result.garmentIds)).toEqual(
+      expect.arrayContaining([
+        ['dress-1', 'shoes-1'],
+        ['top-1', 'bottom-1', 'shoes-1'],
+      ])
+    )
+    for (const { date, result } of mornings) {
+      expect(generateMorning(wardrobe, date)).toEqual(result)
+      expect(result.reasoningBadges).toEqual([])
+      expect(result.isStarterWardrobe).toBe(false)
+    }
+  })
+
+  it('reuses the only suitable complete outfit without introducing an unsuitable alternate', () => {
+    const hotDress = buildGarment({
+      id: 'hot-dress',
+      category: 'dress',
+      comfort_range: 'hot',
+    })
+    const top = buildGarment({ id: 'incomplete-top', category: 'top' })
+    const shoes = buildGarment({ id: 'shoes-1', category: 'shoes' })
+
+    for (const date of dates) {
+      const result = generateMorning([hotDress, dress, top, shoes], date)
+      expect(result.garmentIds).toEqual(['dress-1', 'shoes-1'])
+      expect(result.isStarterWardrobe).toBe(false)
+    }
+  })
+
+  it('reports a missing essential honestly when the only outfit uses sample shoes', () => {
+    for (const date of dates) {
+      const result = generateMorning([dress], date)
+      expect(result.garmentIds).toEqual(['dress-1', 'default-shoes'])
+      expect(result.isStarterWardrobe).toBe(true)
+    }
+  })
+
+  it('reshuffles into a fresh close comfort tier and reuses its only suitable shoes', () => {
+    const coolDress = buildGarment({
+      id: 'cool-dress',
+      category: 'dress',
+      comfort_range: 'cool',
+    })
+    const shoes = buildGarment({ id: 'shoes-1', category: 'shoes' })
+    const wardrobe = [dress, coolDress, shoes]
+
+    expect(generateMorning(wardrobe, dates[0]).garmentIds).toEqual(['dress-1', 'shoes-1'])
+    const reshuffled = generateMorning(wardrobe, dates[0], ['dress-1', 'shoes-1'])
+    expect(reshuffled.garmentIds).toEqual(['cool-dress', 'shoes-1'])
+    expect(reshuffled.isStarterWardrobe).toBe(false)
   })
 })
 

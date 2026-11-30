@@ -9,16 +9,26 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-69-looks-tab-for-saved-looks-ideas-and-plans
 import { useMobileStyleProfile } from '@/src/lib/style-profile'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import {
+  AccessibilityInfo,
   ActivityIndicator,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
   useWindowDimensions,
+  type HostInstance,
 } from 'react-native'
 import {
   LOOKS_FILTERS,
@@ -153,15 +163,48 @@ function MemberLooks({ epoch }: { epoch: number }) {
 
   // A new segment or filter starts at its top.
   const scrollRef = useRef<ScrollView | null>(null)
+  const scrollContentRef = useRef<View>(null)
   useEffect(() => {
     scrollRef.current?.scrollTo({ y: 0, animated: false })
   }, [segment, filter])
+
+  function focusPlanTarget(target: HostInstance) {
+    if (Platform.OS === 'web' && target instanceof HTMLElement) {
+      const scrollView = scrollRef.current
+      const scroller: unknown = scrollView?.getScrollableNode()
+      if (scrollView && scroller instanceof HTMLElement) {
+        const targetBox = target.getBoundingClientRect()
+        const top = targetBox.top - scroller.getBoundingClientRect().top
+        const center = (scroller.clientHeight - targetBox.height) / 2
+        scrollView.scrollTo({ y: scroller.scrollTop + top - center, animated: false })
+      }
+      target.focus({ preventScroll: true })
+      return
+    }
+    const content = scrollContentRef.current
+    if (!content) return
+    const finishJump = (y?: number) => {
+      if (mobileIdentityEpoch() !== epoch) return
+      if (y !== undefined) {
+        scrollRef.current?.scrollTo({ y: Math.max(0, y - space[4]), animated: false })
+      }
+      AccessibilityInfo.sendAccessibilityEvent(target, 'focus')
+    }
+    target.measureLayout(
+      content,
+      (_x, y) => finishJump(y),
+      () => finishJump()
+    )
+  }
 
   return (
     <View style={styles.screen} testID="looks-screen">
       <ScreenGate screen="looks" ready={ready} style={styles.gate}>
         <ScrollView
           ref={scrollRef}
+          {...(Platform.OS === 'web'
+            ? {}
+            : { innerViewRef: scrollContentRef as RefObject<View> })}
           contentContainerStyle={[
             styles.content,
             { paddingVertical: space[4], gap: space[4] },
@@ -194,7 +237,7 @@ function MemberLooks({ epoch }: { epoch: number }) {
               ) : null}
               {segment === 'plan' ? (
                 <View testID="looks-first-content" style={{ gap: space[3] }}>
-                  <PlannerBody showTrips />
+                  <PlannerBody focusPlanTarget={focusPlanTarget} />
                 </View>
               ) : null}
             </>

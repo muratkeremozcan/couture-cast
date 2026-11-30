@@ -1842,6 +1842,7 @@
   },
   "trips": {
     "title": "Viajes",
+    "backToPlan": "Volver a Plan",
     "new": "Nuevo viaje",
     "destination": "Destino",
     "startDate": "Fecha de inicio",

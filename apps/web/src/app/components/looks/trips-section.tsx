@@ -1,7 +1,15 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+  type Ref,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   abortError,
@@ -32,17 +40,24 @@ const primary = `${buttonBase} border-inverse bg-inverse text-on-inverse`
 const field =
   'min-h-touch min-w-0 w-full rounded-lg border border-line-strong bg-page px-3 text-ink'
 
-export function TripsSection() {
-  const scope = useWebStyleScope()
-  return scope ? <MemberTrips key={scope} scope={scope} /> : null
+type TripsSectionProps = {
+  renderPlan?: (entry?: ReactNode) => ReactNode
 }
 
-function MemberTrips({ scope }: { scope: string }) {
-  const { t, i18n } = useTranslation('translation', {
+export function TripsSection({ renderPlan }: TripsSectionProps) {
+  const scope = useWebStyleScope()
+  return scope ? (
+    <MemberTrips key={scope} scope={scope} renderPlan={renderPlan} />
+  ) : (
+    (renderPlan?.() ?? null)
+  )
+}
+
+function MemberTrips({ scope, renderPlan }: TripsSectionProps & { scope: string }) {
+  const { t } = useTranslation('translation', {
     i18n: getI18n(),
     useSuspense: false,
   })
-  const locale = i18n.language
   const [plan] = useState(() => {
     const current = () => scope === currentWebStyleScope()
     const owner = currentWebSessionOwner()
@@ -70,6 +85,34 @@ function MemberTrips({ scope }: { scope: string }) {
     return new TripsPlan(api, api.listLocations, api.listLooks, current)
   })
   const state = useSyncExternalStore(plan.subscribe, plan.getSnapshot, plan.getSnapshot)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const entry = useRef<HTMLAnchorElement>(null)
+  const handledFragment = useRef<string | null>(null)
+  const visible = state.access === 'ready' || state.access === 'failed'
+  const canJump = renderPlan !== undefined && visible
+
+  useEffect(() => {
+    if (!canJump) return
+    const focusDestination = () => {
+      const hash = window.location.hash
+      const previousHash = handledFragment.current
+      if (hash === previousHash) return
+      handledFragment.current = hash
+      if (hash === '#trips-heading') {
+        heading.current?.scrollIntoView({ block: 'start' })
+        heading.current?.focus({ preventScroll: true })
+      } else if (
+        hash === '#planner-trips-entry' ||
+        (hash === '' && previousHash === '#trips-heading')
+      ) {
+        entry.current?.scrollIntoView({ block: 'center' })
+        entry.current?.focus({ preventScroll: true })
+      }
+    }
+    focusDestination()
+    window.addEventListener('hashchange', focusDestination)
+    return () => window.removeEventListener('hashchange', focusDestination)
+  }, [canJump])
 
   useEffect(() => {
     const refresh = () => {
@@ -87,7 +130,63 @@ function MemberTrips({ scope }: { scope: string }) {
     }
   }, [plan])
 
-  if (state.access === 'denied' || state.access === 'loading') return null
+  return (
+    <>
+      {renderPlan?.(
+        state.access === 'loading' ? (
+          <div aria-hidden="true" className="min-h-11" />
+        ) : (
+          visible && (
+            <a
+              ref={entry}
+              id="planner-trips-entry"
+              href="#trips-heading"
+              data-testid="planner-trips-entry"
+              className="flex min-h-11 w-full scroll-mt-24 items-center rounded-md border border-line-strong bg-theme-card-bg px-3 py-1 text-sm font-semibold text-theme-card-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+            >
+              {t('trips.title')}
+            </a>
+          )
+        )
+      )}
+      {visible && (
+        <TripsContent
+          plan={plan}
+          state={state}
+          headingRef={heading}
+          returnControl={
+            canJump && (
+              <a
+                href="#planner-trips-entry"
+                data-testid="planner-trips-return"
+                className={button}
+              >
+                {t('trips.backToPlan')}
+              </a>
+            )
+          }
+        />
+      )}
+    </>
+  )
+}
+
+function TripsContent({
+  plan,
+  state,
+  headingRef,
+  returnControl,
+}: {
+  plan: TripsPlan
+  state: ReturnType<TripsPlan['getSnapshot']>
+  headingRef: Ref<HTMLHeadingElement>
+  returnControl?: ReactNode
+}) {
+  const { t, i18n } = useTranslation('translation', {
+    i18n: getI18n(),
+    useSuspense: false,
+  })
+  const locale = i18n.language
   const { busy, picker } = state
   const dateFormat = new Intl.DateTimeFormat(locale, {
     month: 'short',
@@ -105,9 +204,16 @@ function MemberTrips({ scope }: { scope: string }) {
       data-testid="trips-section"
       className="space-y-4 border-t border-line pt-5"
     >
-      <h2 id="trips-heading" className="text-lg font-semibold text-ink">
+      <h2
+        id="trips-heading"
+        ref={headingRef}
+        tabIndex={returnControl ? -1 : undefined}
+        data-testid="trips-heading"
+        className="scroll-mt-24 text-lg font-semibold text-ink"
+      >
         {t('trips.title')}
       </h2>
+      {returnControl}
       {state.access === 'failed' && (
         <>
           <p role="alert" className="text-sm text-ink-muted">

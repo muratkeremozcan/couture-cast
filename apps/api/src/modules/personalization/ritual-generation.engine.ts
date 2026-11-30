@@ -897,6 +897,7 @@ export interface RitualGenerationEngineInput {
   weather: EngineWeatherInput
   occasion?: CapsuleOccasion
   exclusions?: GenerationExclusions
+  unavailableWeatherPolicy?: 'planner'
 }
 
 export interface RitualGenerationScenarioResult {
@@ -1273,41 +1274,101 @@ function generateAvailableScenario(
  */
 function generateUnavailableScenario(
   scenario: ScenarioName,
-  input: RitualGenerationEngineInput
+  input: RitualGenerationEngineInput,
+  selection: { garmentIds: string[]; usedPlaceholder: boolean }
 ): RitualGenerationScenarioResult {
-  const { comfortPreferences, locale, targetLocalDate } = input
-  const excludedGarmentIds = new Set(input.exclusions?.garmentIds ?? [])
-  const eligibleGarments = input.eligibleGarments.filter(
-    (garment) => !excludedGarmentIds.has(garment.id)
-  )
+  const { locale, targetLocalDate } = input
 
+  return {
+    id: `${targetLocalDate}-${scenario}`,
+    scenario,
+    garmentIds: [...selection.garmentIds],
+    capsuleId: null,
+    capsuleName: null,
+    autoFilledGarmentIds: [],
+    reasoningBadges: [],
+    comfortNotes: comfortNotesTranslations[locale].weatherUnavailable,
+    isStarterWardrobe: selection.usedPlaceholder,
+  }
+}
+
+function selectUnavailableGarments(input: RitualGenerationEngineInput): {
+  garmentIds: string[]
+  usedPlaceholder: boolean
+} {
+  const { comfortPreferences } = input
   const targetComfortRange: ComfortRange =
     comfortPreferences.runsColdWarm === 'cold'
       ? 'cool'
       : comfortPreferences.runsColdWarm === 'warm'
         ? 'warm'
         : 'mild'
+  const excludedGarmentIds = new Set(input.exclusions?.garmentIds ?? [])
+  if (input.unavailableWeatherPolicy === 'planner') {
+    const calendarDay = toDatabaseDate(input.targetLocalDate).getTime() / 86_400_000
+    return selectPlannerFallback(
+      input.eligibleGarments,
+      targetComfortRange,
+      excludedGarmentIds,
+      calendarDay
+    )
+  }
+
+  const eligibleGarments = input.eligibleGarments.filter(
+    (garment) => !excludedGarmentIds.has(garment.id)
+  )
   const hasDress = eligibleGarments.some((g) => g.category === 'dress')
   const requiredCategories: SampleGarmentCategory[] = hasDress
     ? ['dress', 'shoes']
     : ['top', 'bottom', 'shoes']
-  const { garmentIds, usedPlaceholder } = selectGenericGarments(
-    requiredCategories,
-    eligibleGarments,
-    targetComfortRange
-  )
+  return selectGenericGarments(requiredCategories, eligibleGarments, targetComfortRange)
+}
 
-  return {
-    id: `${targetLocalDate}-${scenario}`,
-    scenario,
-    garmentIds,
-    capsuleId: null,
-    capsuleName: null,
-    autoFilledGarmentIds: [],
-    reasoningBadges: [],
-    comfortNotes: comfortNotesTranslations[locale].weatherUnavailable,
-    isStarterWardrobe: usedPlaceholder,
+function selectPlannerFallback(
+  wardrobe: readonly GarmentItem[],
+  comfortRange: ComfortRange,
+  excluded: ReadonlySet<string>,
+  calendarDay: number
+): { garmentIds: string[]; usedPlaceholder: boolean } {
+  const suitableRanges = [comfortRange, ...CLOSE_COMFORT_MATCHES[comfortRange]]
+  const isFresh = (garment: GarmentItem) => !excluded.has(garment.id)
+  const bestSlot = (category: SampleGarmentCategory) => {
+    const garments = wardrobe.filter((garment) => garment.category === category)
+    const pools = excluded.size > 0 ? [garments.filter(isFresh), garments] : [garments]
+    for (const pool of pools) {
+      for (const range of suitableRanges) {
+        const matches = pool.filter((garment) => garment.comfort_range === range)
+        if (matches.length > 0) return { category, garments: matches, suitable: true }
+      }
+    }
+    return { category, garments: garments.slice(0, 1), suitable: false }
   }
+  const dress = bestSlot('dress')
+  const dressSlots = [dress]
+  const separates = [bestSlot('top'), bestSlot('bottom')]
+  const suitableOutfits = [dressSlots, separates].filter((slots) =>
+    slots.every((slot) => slot.suitable)
+  )
+  const outfits =
+    suitableOutfits.length > 0
+      ? suitableOutfits
+      : [dress.garments.length > 0 ? dressSlots : separates]
+
+  const alternatives = outfits.filter((slots) =>
+    slots.some((slot) => slot.garments.some(isFresh))
+  )
+  const choices = alternatives.length > 0 ? alternatives : outfits
+  const body = choices.at(calendarDay % choices.length)!
+  const rotation = Math.floor(calendarDay / choices.length)
+  let usedPlaceholder = false
+  const garmentIds = [...body, bestSlot('shoes')].map(({ category, garments }) => {
+    if (garments.length === 0) {
+      usedPlaceholder = true
+      return `default-${category}`
+    }
+    return garments.at(rotation % garments.length)!.id
+  })
+  return { garmentIds, usedPlaceholder }
 }
 
 /**
@@ -1318,11 +1379,12 @@ export function generateRitualScenarios(
   input: RitualGenerationEngineInput
 ): RitualGenerationResult {
   if (input.weather.status === 'unavailable') {
+    const selection = selectUnavailableGarments(input)
     return {
       scenarios: [
-        generateUnavailableScenario('morning', input),
-        generateUnavailableScenario('midday', input),
-        generateUnavailableScenario('evening', input),
+        generateUnavailableScenario('morning', input, selection),
+        generateUnavailableScenario('midday', input, selection),
+        generateUnavailableScenario('evening', input, selection),
       ],
     }
   }

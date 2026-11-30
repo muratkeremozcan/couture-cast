@@ -1,8 +1,10 @@
+// Learning path Step 99: Make weekly Plan easier to use.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-99-make-weekly-plan-easier-to-use
 // Learning path Step 58: Image uploads straight to storage.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#image-uploads-straight-to-storage
 /* eslint-disable @typescript-eslint/no-unsafe-argument */
 // Story 5.5: premium 7-day outfit planner.
-import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
+import { describe, expect, it, vi, beforeEach, afterEach, type Mock } from 'vitest'
 import {
   BadRequestException,
   ConflictException,
@@ -21,6 +23,7 @@ import type { FeatureFlagsService } from '../feature-flags/feature-flags.service
 import type { TelemetryService } from '../telemetry/telemetry.service.js'
 import type { SupabaseWardrobeStorageAdapter } from '../wardrobe/wardrobe-storage.adapter.js'
 import { PlannerService } from './planner.service.js'
+import { plannerPersistedPayloadSchema } from './planner-payload.schema.js'
 import { PLANNER_DAY_CHANGED_MESSAGE } from '../../contracts/http.js'
 
 describe('PlannerService', () => {
@@ -200,9 +203,12 @@ describe('PlannerService', () => {
         plan_date: Date
       }
     }
-    type UpdateArgs = { where: { id: string }; data: Record<string, unknown> }
+    type UpdateArgs = {
+      where: { id: string; user_id?: string; version?: number }
+      data: Record<string, unknown>
+    }
     type UpdateManyArgs = {
-      where: { id: string; version: number }
+      where: { id: string; user_id?: string; version: number }
       data: Record<string, unknown>
     }
     type CreateArgs = { data: Record<string, unknown> & { plan_date: Date } }
@@ -223,7 +229,11 @@ describe('PlannerService', () => {
         const key = where.user_id_location_id_plan_date
         if (key) {
           const row = rowStore.get(dateKey(key.plan_date))
-          return Promise.resolve(row ?? null)
+          return Promise.resolve(
+            row?.user_id === key.user_id && row.location_id === key.location_id
+              ? row
+              : null
+          )
         }
         if (where.id) {
           const row = [...rowStore.values()].find((r) => r.id === where.id)
@@ -246,8 +256,23 @@ describe('PlannerService', () => {
     })
     plannerDayPlanUpdate = vi.fn().mockImplementation(({ where, data }: UpdateArgs) => {
       const existing = [...rowStore.values()].find((r) => r.id === where.id)
-      if (!existing) throw new Error('not found')
-      const updated = { ...existing, ...data } as PlannerDayPlan
+      if (
+        !existing ||
+        (where.user_id !== undefined && where.user_id !== existing.user_id) ||
+        (where.version !== undefined && where.version !== existing.version)
+      ) {
+        throw new Prisma.PrismaClientKnownRequestError('Record to update not found', {
+          code: 'P2025',
+          clientVersion: 'test',
+        })
+      }
+      const updated = {
+        ...existing,
+        ...data,
+        version: isIncrement(data.version)
+          ? existing.version + data.version.increment
+          : ((data.version as number | undefined) ?? existing.version),
+      } as PlannerDayPlan
       rowStore.set(dateKey(existing.plan_date), updated)
       return Promise.resolve(updated)
     })
@@ -255,7 +280,11 @@ describe('PlannerService', () => {
       .fn()
       .mockImplementation(({ where, data }: UpdateManyArgs) => {
         const existing = [...rowStore.values()].find((r) => r.id === where.id)
-        if (!existing || existing.version !== where.version) {
+        if (
+          !existing ||
+          (where.user_id !== undefined && where.user_id !== existing.user_id) ||
+          existing.version !== where.version
+        ) {
           return Promise.resolve({ count: 0 })
         }
         const nextVersion = isIncrement(data.version)
@@ -565,59 +594,31 @@ describe('PlannerService', () => {
     })
 
     it('recovers from a concurrent cold-read race by returning the persisted winner', async () => {
-      const winner = seedRow('2026-07-16', {
-        dependency_fingerprint: 'winner-fingerprint',
-        plan_payload: {
-          outfits: [
-            {
-              scenario: 'morning',
-              garmentIds: ['top-1', 'bottom-1', 'shoes-1'],
-              capsuleId: null,
-              capsuleName: null,
-              autoFilledGarmentIds: [],
-              reasoningBadges: [],
-              comfortNotes: 'winner',
-            },
-            {
-              scenario: 'midday',
-              garmentIds: ['top-1', 'bottom-1', 'shoes-1'],
-              capsuleId: null,
-              capsuleName: null,
-              autoFilledGarmentIds: [],
-              reasoningBadges: [],
-              comfortNotes: 'winner',
-            },
-            {
-              scenario: 'evening',
-              garmentIds: ['top-1', 'bottom-1', 'shoes-1'],
-              capsuleId: null,
-              capsuleName: null,
-              autoFilledGarmentIds: [],
-              reasoningBadges: [],
-              comfortNotes: 'winner',
-            },
-          ],
-          isStarterWardrobe: false,
-          weather: {
-            confidence: 'hourly',
-            freshness: 'fresh',
-            condition: 'clear',
-            temperatureLow: 19,
-            temperatureHigh: 23,
-          },
-        },
-      })
-      // findMany (used to seed `existingByDate`) intentionally returns nothing for
-      // this date, simulating a genuinely cold read racing another request that
-      // wins the create.
+      const winnerVersion = 3
+      // The request saw no stored rows. The winning writer used the same inputs
+      // and completed an additional versioned write before this read recovered.
       plannerDayPlanFindMany.mockResolvedValueOnce([])
-      plannerDayPlanCreate.mockImplementationOnce(() => {
-        throw new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
-          code: 'P2002',
-          clientVersion: 'test',
-          meta: { target: ['user_id', 'location_id', 'plan_date'] },
-        })
-      })
+      plannerDayPlanCreate.mockImplementationOnce(
+        ({ data }: { data: Partial<PlannerDayPlan> & { plan_date: Date } }) => {
+          const created = plannerPersistedPayloadSchema.parse(data.plan_payload)
+          seedRow(dateKey(data.plan_date), {
+            ...data,
+            version: winnerVersion,
+            plan_payload: {
+              ...created,
+              outfits: created.outfits.map((outfit) => ({
+                ...outfit,
+                comfortNotes: 'winner',
+              })),
+            },
+          })
+          throw new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+            code: 'P2002',
+            clientVersion: 'test',
+            meta: { target: ['user_id', 'location_id', 'plan_date'] },
+          })
+        }
+      )
 
       const result = await service.getPlannerWindow(
         'user-1',
@@ -631,7 +632,7 @@ describe('PlannerService', () => {
       expect(day1?.status).toBe('ready')
       if (day1?.status === 'ready') {
         expect(day1.outfits[0]?.comfortNotes).toBe('winner')
-        expect(day1.version).toBe(winner.version)
+        expect(day1.version).toBe(winnerVersion)
       }
     })
 
@@ -693,6 +694,139 @@ describe('PlannerService', () => {
         platform: 'mobile',
         daysReady: 7,
       })
+    })
+  })
+
+  describe('[STEP-99] legacy fallback and explicit reshuffle', () => {
+    const readWeek = () =>
+      service.getPlannerWindow('user-1', undefined, undefined, undefined, 'web')
+    const reshuffle = (version: number) =>
+      service.reshuffleDay(
+        'user-1',
+        anchorIso,
+        undefined,
+        undefined,
+        undefined,
+        version,
+        'web'
+      )
+
+    async function seedLegacyFallback() {
+      getLatestWeatherMock.mockResolvedValue({ status: 'unavailable', data: undefined })
+      garmentItemFindMany.mockResolvedValue([
+        ...eligibleGarments,
+        buildGarment({ id: 'dress-1', category: 'dress' }),
+      ])
+      await readWeek()
+      const existing = rowStore.get(anchorIso)!
+      const payload = plannerPersistedPayloadSchema.parse(existing.plan_payload)
+      const legacy = seedRow(anchorIso, {
+        ...existing,
+        plan_payload: {
+          weather: payload.weather,
+          isStarterWardrobe: false,
+          outfits: payload.outfits.map((outfit) => ({
+            ...outfit,
+            garmentIds: ['dress-1', 'shoes-1'],
+          })),
+        },
+      })
+      return legacy
+    }
+
+    function delayNextWrite(write: typeof plannerDayPlanUpdate) {
+      let markStarted!: () => void
+      let release!: () => void
+      const started = new Promise<void>((resolve) => {
+        markStarted = resolve
+      })
+      const allowed = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      const asyncWrite = write as Mock<(...args: unknown[]) => Promise<unknown>>
+      const original = asyncWrite.getMockImplementation()
+      if (!original) throw new Error('Expected the default Planner write mock')
+      asyncWrite.mockImplementationOnce(async (...args) => {
+        markStarted()
+        await allowed
+        return original(...args)
+      })
+      return { started, release }
+    }
+
+    it('keeps an existing reshuffled fallback without the current policy marker', async () => {
+      const legacy = await seedLegacyFallback()
+      const chosen = seedRow(anchorIso, {
+        ...legacy,
+        source: 'reshuffled',
+        version: 4,
+        reshuffle_count: 3,
+      })
+
+      const week = await readWeek()
+
+      expect(week.data.days[0]).toMatchObject({ status: 'ready', version: 4 })
+      expect(rowStore.get(anchorIso)).toEqual(chosen)
+      expect(plannerDayPlanUpdate).not.toHaveBeenCalled()
+    })
+
+    it('returns the reshuffled winner when legacy refresh loses its conditional write', async () => {
+      const legacy = await seedLegacyFallback()
+      const refreshWrite = delayNextWrite(plannerDayPlanUpdate)
+      const refreshing = readWeek()
+      try {
+        await refreshWrite.started
+        const reshuffled = await reshuffle(legacy.version)
+        const winner = rowStore.get(anchorIso)!
+        expect(winner).toMatchObject({
+          source: 'reshuffled',
+          version: legacy.version + 1,
+        })
+
+        refreshWrite.release()
+        const refreshed = await refreshing
+
+        expect(refreshed.data.days[0]).toMatchObject({
+          status: 'ready',
+          version: winner.version,
+          outfits: reshuffled.data.day.outfits,
+        })
+        expect(rowStore.get(anchorIso)).toEqual(winner)
+        expect(plannerDayPlanUpdate.mock.calls[0]?.[0]).toMatchObject({
+          where: { id: legacy.id, user_id: legacy.user_id, version: legacy.version },
+        })
+      } finally {
+        refreshWrite.release()
+        await refreshing
+      }
+    })
+
+    it('keeps the refreshed version and returns conflict when reshuffle loses', async () => {
+      const legacy = await seedLegacyFallback()
+      const reshuffleWrite = delayNextWrite(plannerDayPlanUpdateMany)
+      const choosing = reshuffle(legacy.version)
+      const conflict = expect(choosing).rejects.toThrow(PLANNER_DAY_CHANGED_MESSAGE)
+      try {
+        await reshuffleWrite.started
+        const refreshed = await readWeek()
+        const winner = rowStore.get(anchorIso)!
+        expect(winner).toMatchObject({
+          source: 'generated',
+          version: legacy.version + 1,
+          plan_payload: { fallbackPolicyVersion: 1 },
+        })
+        expect(refreshed.data.days[0]).toMatchObject({
+          status: 'ready',
+          version: winner.version,
+        })
+
+        reshuffleWrite.release()
+        await conflict
+        expect(rowStore.get(anchorIso)).toEqual(winner)
+      } finally {
+        reshuffleWrite.release()
+        await conflict
+      }
     })
   })
 
