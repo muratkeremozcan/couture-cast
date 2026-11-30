@@ -1111,21 +1111,44 @@ describe('hierarchy source (two booted simulators)', () => {
     assert.deepEqual(deviceFingerprint(udidA), a)
   })
 
-  // Dispatch 43962043900, home leg: the simulator was set to 57% and its status bar read
-  // "56% battery power"; 43924119388's community leg was set to 58% and failed the same way.
-  // Simulator status bars keep the level as a fraction, and 0.57 * 100 is 56.99999999999999,
-  // shown as 56. Every fingerprint takes a level that survives the round trip, in double and
-  // single precision.
-  test('every fingerprint takes a battery level the status bar shows as set', () => {
+  test('the selector covers 735 fingerprints with exact battery levels', () => {
     const shown = (level) => [
       Math.floor((level / 100) * 100),
+      Math.floor(Math.fround(level / 100) * 100),
       Math.floor(Math.fround(Math.fround(level / 100) * 100)),
     ]
+    const fingerprints = new Set()
     for (let index = 0; index < 5000; index += 1) {
-      const { battery } = deviceFingerprint(`${udidA}-${index}`)
-      assert.deepEqual(shown(battery), [battery, battery], `battery ${battery}`)
+      const { battery, cellular, wifi } = deviceFingerprint(`${udidA}-${index}`)
+      assert.deepEqual(shown(battery), [battery, battery, battery], `battery ${battery}`)
+      fingerprints.add(`${battery}:${cellular}:${wifi}`)
     }
-    assert.deepEqual(shown(57), [56, 57], 'the level dispatch 43962043900 set')
+    assert.equal(fingerprints.size, 49 * 5 * 3)
+    assert.deepEqual(shown(57), [56, 56, 57], 'the level run 43962043900 set')
+  })
+
+  test('iOS 18.5 Settings artifact 15372783416 keeps strict matching on the same simulator', () => {
+    const seed = '28C6F431-074B-4811-8C25-9599075308CA'
+    const observed = dump('0.81.5', { battery: 0, cellular: 3, wifi: 1 })
+    const legacy = { battery: 1, cellular: 3, wifi: 1 }
+    assert.throws(
+      () => assertHierarchySource(observed, { platform: 'ios', fingerprint: legacy }),
+      { message: /^live_font_hierarchy_wrong_device:1% battery power seen / }
+    )
+    assert.equal(Math.floor(Math.fround(legacy.battery / 100) * 100), 0)
+
+    const fingerprint = deviceFingerprint(seed)
+    assert.deepEqual(fingerprint, { battery: 74, cellular: 3, wifi: 1 })
+    const expected = { platform: 'ios', fingerprint, reactNativeVersion: '0.81.5' }
+    assert.doesNotThrow(() =>
+      assertHierarchySource(dump('0.81.5', fingerprint), expected)
+    )
+    assert.throws(() => assertHierarchySource(observed, expected), {
+      message: /^live_font_hierarchy_wrong_device:74% battery power seen /,
+    })
+    assert.throws(() => assertHierarchySource(dump('0.82.0', fingerprint), expected), {
+      message: 'live_font_hierarchy_wrong_build:0.82.0',
+    })
   })
 
   test('a dump from the requested simulator and build passes', () => {
