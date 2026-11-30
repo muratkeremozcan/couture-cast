@@ -60,16 +60,16 @@ export default function SignInPage() {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const fieldClass =
-    'min-h-12 rounded-md border border-line-strong bg-page p-3 text-base text-ink'
+    'min-h-12 min-w-0 rounded-md border border-line-strong bg-page p-3 text-base text-ink'
   return (
     // Story CC-7.9 D6, D7: the shared top bar owns the page's only heading; the form is one card.
     <AppPage>
-      <AppTopBar title={t('community.notifications.signin')} parentHref="/" />
+      <AppTopBar title={t('community.notifications.signin')} parentHref="/" wrapTitle />
       <main id="main-content" tabIndex={-1} className={APP_MAIN_CLASS}>
         <div className="mx-auto flex w-full max-w-md flex-col gap-5">
           <div
             data-surface="card"
-            className="flex flex-col gap-5 rounded-xl border border-line bg-card p-6"
+            className="flex flex-col gap-5 rounded-xl border border-line bg-card p-4 sm:p-6"
           >
             <GoogleSignInButton
               from={fromPreview ? 'preview' : null}
@@ -155,7 +155,7 @@ export default function SignInPage() {
                 type="submit"
                 disabled={busy}
                 data-gold="primary"
-                className="min-h-12 rounded-md bg-primary px-4 py-3 font-semibold text-on-primary disabled:opacity-70"
+                className="min-h-12 rounded-md bg-primary px-4 py-3 font-semibold text-on-primary hyphens-auto [overflow-wrap:anywhere] disabled:opacity-70"
               >
                 {t(
                   sent

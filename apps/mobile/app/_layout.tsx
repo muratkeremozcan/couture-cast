@@ -24,6 +24,7 @@ import { initI18n } from '@/src/lib/i18n'
 import { registerRitualBackgroundTaskAsync } from '@/src/lib/background-task'
 import { AccessibilityAnnouncerProvider } from '@/src/hooks/use-accessibility-announcer'
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion'
+import { loadNativeDisplayPreferences } from '@/src/lib/display-preferences'
 import { AppThemeProvider } from '@/src/theme/theme-context'
 import { useTokens, type Tokens } from '@/src/theme/tokens'
 import { renderStackTopBar, tabsAnchorListeners } from '@/src/components/app-top-bar'
@@ -116,7 +117,7 @@ export default function RootLayout() {
   }, [fontError])
 
   useEffect(() => {
-    void initI18n()
+    void Promise.all([initI18n(), loadNativeDisplayPreferences()])
       .catch((error: unknown) => {
         console.warn('[i18n] unable to initialize localization', error)
       })
@@ -347,7 +348,7 @@ function RootLayoutNav() {
                     />
                     <Stack.Screen
                       name="settings-language"
-                      options={{ title: t('settings.profile.language') }}
+                      options={{ title: t('display.title') }}
                     />
                     <Stack.Screen
                       name="settings-about"

@@ -4,7 +4,6 @@
 // guest state (D5, D7). Members are sent back to the app; nothing here calls a member API.
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useTranslation } from 'react-i18next'
 import {
   beginGuestLookSave,
   GUEST_PREVIEW_GARMENT_INTENT,
@@ -28,7 +27,7 @@ import {
   type SampleGarmentCategory,
   type SampleOutfitResult,
 } from '@couture/utils'
-import { getI18n } from '../../../i18n'
+import { usePageTranslation } from '../../../i18n'
 import { AppPage, APP_MAIN_CLASS } from '../app-page'
 import { AppTopBar } from '../app-top-bar'
 import {
@@ -120,8 +119,7 @@ function useSampleResult(state: GuestPreviewState | null): SampleOutfitResult | 
 export function GuestPreview() {
   const router = useRouter()
   const params = useSearchParams()
-  const { i18n } = useTranslation('translation', { i18n: getI18n() })
-  const locale = i18n.language
+  const { locale } = usePageTranslation()
   const strings = getGuestPreviewStrings(locale)
   const store = webGuestPreviewStore()
   const online = useOnline()

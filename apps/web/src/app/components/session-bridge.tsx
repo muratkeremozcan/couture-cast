@@ -2,6 +2,7 @@
 import { usePathname } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { activateBrowserLocale, syncDocumentLanguage } from '../../i18n'
+import { syncDisplayAppearance } from '../../lib/display-preferences'
 import { applyLandingSession, readLandingSession } from '../../lib/landing-session'
 import { releaseThemeOfDepartedOwner } from '../../lib/premium-theme'
 import { currentWebSessionOwner } from '../../lib/use-web-session'
@@ -80,6 +81,7 @@ export function SessionBridge() {
   }, [])
   useEffect(() => {
     const stopLanguageSync = syncDocumentLanguage()
+    const stopDisplaySync = syncDisplayAppearance()
     activateBrowserLocale()
     let stopped = false
     let cleanup: (() => void) | undefined
@@ -95,6 +97,7 @@ export function SessionBridge() {
     return () => {
       stopped = true
       stopLanguageSync()
+      stopDisplaySync()
       cleanup?.()
     }
   }, [])

@@ -69,6 +69,19 @@
     "unavailable": "Ouvrez l’app pour les recommandations",
     "precipitation": "Précipitations"
   },
+  "display": {
+    "row": "Apparence et température",
+    "title": "Affichage et langue",
+    "appearance": "Apparence",
+    "system": "Système",
+    "light": "Clair",
+    "dark": "Sombre",
+    "temperature": "Température",
+    "automatic": "Automatique (langue)",
+    "C": "Celsius (°C)",
+    "F": "Fahrenheit (°F)",
+    "weatherStale": "Dernières données météo connues"
+  },
   "settings": {
     "photoAi": {
       "heading": "IA pour les photos",

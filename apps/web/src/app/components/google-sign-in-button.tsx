@@ -10,6 +10,7 @@ import {
   type SignInDoor,
 } from '@couture/utils'
 import { getI18n } from '../../i18n'
+import { useDisplayPreferences } from '../../lib/display-preferences'
 import { startWebGoogleSignIn } from '../../lib/web-session'
 
 type GoogleSignInButtonProps = {
@@ -39,8 +40,10 @@ export function GoogleSignInButton({
   const strings = getFederatedSignInStrings(i18n.language)
   const [opening, setOpening] = useState(false)
   const systemScheme = useSystemScheme()
+  const { appearance } = useDisplayPreferences()
   // Google's own brand colors (its branding guidelines), kept in `@couture/utils`.
-  const colours = GOOGLE_BUTTON_THEME[theme ?? systemScheme]
+  const colours =
+    GOOGLE_BUTTON_THEME[theme ?? (appearance === 'system' ? systemScheme : appearance)]
   return (
     <button
       type="button"
@@ -72,7 +75,9 @@ export function GoogleSignInButton({
           <path key={path.fill} fill={path.fill} d={path.d} />
         ))}
       </svg>
-      <span>{opening ? strings.opening : strings.continueWithGoogle}</span>
+      <span className="min-w-0 hyphens-auto break-words">
+        {opening ? strings.opening : strings.continueWithGoogle}
+      </span>
     </button>
   )
 }

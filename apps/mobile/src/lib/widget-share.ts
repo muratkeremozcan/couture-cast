@@ -1,4 +1,6 @@
 // Story 3.3 Task 1 step 1 owner: serialize localized widget data and persist one atomic native payload.
+import { getSavedSettings } from './settings-storage'
+import type { TemperaturePreference } from '@couture/utils'
 import { NativeModules, Platform } from 'react-native'
 import type {
   AlertPreferences,
@@ -215,7 +217,8 @@ export function createWidgetData(
   locale: SupportedLocale,
   lastUpdatedMs = Date.now(),
   nowMs = Date.now(),
-  alertPreferences?: AlertPreferences
+  alertPreferences?: AlertPreferences,
+  temperatureUnit?: TemperaturePreference
 ): WidgetData {
   const weather = ritual.data.weather
   const current = weather.current
@@ -232,10 +235,11 @@ export function createWidgetData(
   const preferences = resolveAlertPreferences(alertPreferences, weather.timezone)
 
   return {
-    currentTemp: formatTemperature(current.temperature, locale),
+    currentTemp: formatTemperature(current.temperature, locale, temperatureUnit),
     feelsLikeTemp: formatTemperature(
       currentHourly?.feelsLike ?? current.temperature,
-      locale
+      locale,
+      temperatureUnit
     ),
     currentConditionIcon: current.condition,
     currentConditionText: copy.condition,
@@ -245,7 +249,7 @@ export function createWidgetData(
       ? formatForecastTime(nextHourEntry.forecastAt, locale, weather.timezone)
       : '',
     nextHourTemp: nextHourEntry
-      ? formatTemperature(nextHourEntry.temperature, locale)
+      ? formatTemperature(nextHourEntry.temperature, locale, temperatureUnit)
       : '',
     nextHourIcon: nextHourEntry?.condition ?? 'unknown',
     nextConditionText: nextCopy?.condition ?? '',
@@ -277,12 +281,14 @@ export async function shareWidgetData(
   lastUpdatedMs = Date.now(),
   alertPreferences?: AlertPreferences
 ): Promise<void> {
+  const { temperatureUnit } = await getSavedSettings()
   const widgetData = createWidgetData(
     ritual,
     locale,
     lastUpdatedMs,
     Date.now(),
-    alertPreferences
+    alertPreferences,
+    temperatureUnit
   )
   const payload = JSON.stringify(widgetData)
 

@@ -301,9 +301,9 @@ test.describe('CC-7.12 Saved grid, order and state lines @local-lane', () => {
       await expect(tile).toContainText(name)
       // P8: one link whose name is the look name and its state line; pictures are decorative.
       await expect(tile).toHaveRole('link')
-      const label = (await tile.getAttribute('aria-label')) ?? ''
-      expect(label.startsWith(`${name}, `), `${testId} label`).toBe(true)
-      expect(label.slice(name.length + 2)).toMatch(line)
+      await expect(tile).toHaveAccessibleName(
+        new RegExp(`^${name} ${line.source.slice(1)}`)
+      )
       await expect(tile.locator('img:not([alt=""])')).toHaveCount(0)
       const box = (await tile.boundingBox())!
       expect(box.height).toBeGreaterThanOrEqual(44)

@@ -848,6 +848,8 @@ export default function TabOneScreen() {
             <WeatherHeader
               current={weather?.current}
               unavailable={!weather}
+              observation={weather}
+              stale={isStale}
               hourlyOpen={hourlyOpen}
               onHourlyToggle={hasHourly ? handleRibbonToggle : undefined}
             />

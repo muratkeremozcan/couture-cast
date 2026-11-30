@@ -84,7 +84,7 @@ test.describe('CC-7.13 Calm Today @local-lane', () => {
     await expect(closet(page)).toHaveAttribute('href', '/wardrobe')
     await expect(closet(page).locator('img')).toHaveCount(0)
     await expect(closet(page)).toHaveAccessibleName(
-      'Recent pieces. Top, Bottom, and Outer layer'
+      'Recent pieces Top, Bottom, and Outer layer'
     )
     await expect(page.getByTestId('community-spotlight')).toHaveCount(0)
     await expect(page.getByTestId('community-lookbook-grid')).toHaveCount(0)

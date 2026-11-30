@@ -25,6 +25,7 @@
 // one Upgrade) in place of the old lock panel.
 // Learning path Step 69: Looks tab for saved looks, ideas and plans.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-69-looks-tab-for-saved-looks-ideas-and-plans
+import { useNativeDisplayPreferences } from '@/src/lib/display-preferences'
 import {
   useCallback,
   useEffect,
@@ -418,6 +419,7 @@ function FreePlanPreview({ signedOut }: { signedOut: boolean }) {
  * claim a precision this date does not have (AC 2/7).
  */
 function DayWeatherLine({ weather }: { weather: PlannerReadyDay['weather'] }) {
+  const { temperatureUnit } = useNativeDisplayPreferences()
   const { t, i18n } = useTranslation()
   const locale = i18n.resolvedLanguage ?? i18n.language
 
@@ -431,7 +433,7 @@ function DayWeatherLine({ weather }: { weather: PlannerReadyDay['weather'] }) {
 
   const range =
     weather.temperatureLow !== null && weather.temperatureHigh !== null
-      ? `${formatTemperature(weather.temperatureLow, locale)}–${formatTemperature(weather.temperatureHigh, locale)}`
+      ? `${formatTemperature(weather.temperatureLow, locale, temperatureUnit)}–${formatTemperature(weather.temperatureHigh, locale, temperatureUnit)}`
       : null
 
   return (

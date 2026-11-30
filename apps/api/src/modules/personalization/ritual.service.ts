@@ -8,6 +8,7 @@ import {
   Inject,
   Injectable,
   Logger,
+  Optional,
   BadRequestException,
   InternalServerErrorException,
   type OnModuleDestroy,
@@ -26,6 +27,7 @@ const RITUAL_GARMENT_CANDIDATE_LIMIT = 1_000
 /** Bounds the capsule graph loaded per ritual request the same way garments are bounded. */
 const RITUAL_CAPSULE_CANDIDATE_LIMIT = 1_000
 
+import { WeatherRefreshOnRead } from '../weather/weather-refresh-on-read.js'
 import { WeatherQueryService } from '../weather/weather-query.service.js'
 import { LocationPreferencesService } from '../location-preferences/location-preferences.service.js'
 import { isSearchLocationKey } from '../location-preferences/location-key.js'
@@ -203,7 +205,10 @@ export class RitualService implements OnModuleDestroy {
     @Inject(RITUAL_REDIS_CLIENT)
     private readonly redis: Redis,
     @InjectAnalyticsClient()
-    private readonly analyticsClient: AnalyticsClient
+    private readonly analyticsClient: AnalyticsClient,
+    @Optional()
+    @Inject(WeatherRefreshOnRead)
+    private readonly weatherRefresh?: WeatherRefreshOnRead
   ) {}
 
   // Refreshes a snapshot's forecast segments to a contiguous 48h window anchored to `now`,
@@ -270,7 +275,13 @@ export class RitualService implements OnModuleDestroy {
     const [comfortPrefs, userProfile, weatherResult] = await Promise.all([
       this.prisma.comfortPreferences.findUnique({ where: { user_id: userId } }),
       this.prisma.userProfile.findUnique({ where: { user_id: userId } }),
-      this.weatherQueryService.getLatestWeather(selectedLocation.locationKey),
+      this.weatherQueryService
+        .getLatestWeather(selectedLocation.locationKey)
+        .then((weather) =>
+          locationId === undefined && this.weatherRefresh
+            ? this.weatherRefresh.refreshIfStale(weather)
+            : weather
+        ),
     ])
 
     /**

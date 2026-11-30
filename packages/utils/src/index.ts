@@ -253,3 +253,16 @@ export {
   TAB_ICON_STROKE_WIDTH,
   TAB_ICON_VIEWBOX,
 } from './tab-icons'
+
+export {
+  APPEARANCE_OPTIONS,
+  DEFAULT_DISPLAY_PREFERENCES,
+  TEMPERATURE_OPTIONS,
+  formatDisplayTemperature,
+  isWeatherObservationStale,
+  resolveDisplayPreferences,
+  temperatureUnitForLocale,
+  type AppearancePreference,
+  type DisplayPreferences,
+  type TemperaturePreference,
+} from './display-preferences'

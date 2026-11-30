@@ -1,6 +1,7 @@
 // Story CC-7.2 & CC-7.3: Web client for account-backed saved looks and same-member legacy device import.
 'use client'
 
+import { reversedCopy } from './array-copy'
 import {
   outfitFigureMediaRequest,
   ResponseError,
@@ -423,7 +424,7 @@ async function importParsedWebStorageKey<TRaw>(params: {
     return false
   }
 
-  for (const entry of [...parsed.entries].reverse()) {
+  for (const entry of reversedCopy(parsed.entries)) {
     if (!isCurrent() || Date.now() > deadlineMs) break
     await importSingleWebEntry({
       entry,

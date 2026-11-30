@@ -6,9 +6,8 @@ import React, { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import posthog from 'posthog-js'
-import { useTranslation } from 'react-i18next'
 import { APP_TABS, type AppTabId } from '@couture/utils'
-import { getI18n } from '../../i18n'
+import { usePageTranslation } from '../../i18n'
 import { TabIcon } from './tab-icon'
 
 export type NavTabId = AppTabId
@@ -83,7 +82,7 @@ export function resolveActiveNavTab(pathname: string | null): NavTabId | null {
 }
 
 export function StickyBottomNav({ isMobilePreview = false }: StickyBottomNavProps) {
-  const { t } = useTranslation('translation', { i18n: getI18n() })
+  const { t } = usePageTranslation()
   const pathname = usePathname()
   const activeTab = resolveActiveNavTab(pathname)
   const tabsRef = useRef<HTMLDivElement>(null)

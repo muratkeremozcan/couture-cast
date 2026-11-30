@@ -24,6 +24,7 @@
 // fetch once showed an entitled member the signed-out lock on a direct load (2026-11-19).
 'use client'
 
+import { useDisplayPreferences } from '../../lib/display-preferences'
 import Link from 'next/link'
 import {
   DEFAULT_PLANNER_TIME_SLOTS,
@@ -327,6 +328,7 @@ function WeatherSummary({
   locale: string
   t: (key: string) => string
 }) {
+  const { temperatureUnit } = useDisplayPreferences()
   if (weather.confidence === 'unavailable') {
     // `theme-card-text` is the text color each premium palette pairs with its
     // `theme-card-bg` (Decision 8), so this line holds 4.5:1 on every palette.
@@ -345,11 +347,11 @@ function WeatherSummary({
     : null
   const low =
     weather.temperatureLow !== null
-      ? formatPlannerTemperature(weather.temperatureLow, locale)
+      ? formatPlannerTemperature(weather.temperatureLow, locale, temperatureUnit)
       : null
   const high =
     weather.temperatureHigh !== null
-      ? formatPlannerTemperature(weather.temperatureHigh, locale)
+      ? formatPlannerTemperature(weather.temperatureHigh, locale, temperatureUnit)
       : null
 
   return (

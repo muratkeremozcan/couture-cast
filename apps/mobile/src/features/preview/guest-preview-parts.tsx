@@ -1,5 +1,6 @@
 // Story 6.16: the building blocks of the mobile guest preview. Each reads the shared
 // policy result and strings, so mobile says and shows exactly what web does.
+import { useNativeDisplayPreferences } from '@/src/lib/display-preferences'
 import {
   useEffect,
   useRef,
@@ -393,6 +394,7 @@ export function PreviewOutfit({
   mood?: React.ReactNode
   swapCategory?: SampleGarmentCategory | null
 }) {
+  const { temperatureUnit } = useNativeDisplayPreferences()
   const swapButtons = useSwapButtonFocus(swapCategory)
   const guestLayout = Boolean(saveAction)
   const look = result.look
@@ -514,7 +516,7 @@ export function PreviewOutfit({
       <View testID="guest-preview-explanation" accessibilityLiveRegion="polite">
         {result.explanation.map((item, index) => (
           <Text key={`${item.key}-${index}`} style={{ color: palette.inkMuted }}>
-            {`• ${formatSampleExplanation(item, { strings, locale, catalog: SAMPLE_CATALOG })}`}
+            {`• ${formatSampleExplanation(item, { strings, locale, catalog: SAMPLE_CATALOG, temperatureUnit })}`}
           </Text>
         ))}
       </View>
@@ -565,6 +567,7 @@ export function PreviewControls({
   onWeather: (weather: GuestSampleWeatherKey) => void
   onComfort: (comfort: SampleComfort, control: PreviewControl) => void
 }) {
+  const { temperatureUnit } = useNativeDisplayPreferences()
   const { values } = strings
   const weather = SAMPLE_WEATHER[state.weather]
   return (
@@ -589,7 +592,11 @@ export function PreviewControls({
       />
       <Text style={[styles.small, { color: palette.inkMuted }]}>
         {formatPreviewString(strings.preferences.weatherDetail, {
-          temperature: formatSampleTemperature(weather.feelsLike, locale),
+          temperature: formatSampleTemperature(
+            weather.feelsLike,
+            locale,
+            temperatureUnit
+          ),
           windSpeed: weather.windSpeed,
           rainPercent: formatRainChance(weather.precipitationProbability * 100, strings),
         })}

@@ -19,7 +19,7 @@ import {
   useState,
   type KeyboardEvent,
 } from 'react'
-import { I18nextProvider, useTranslation } from 'react-i18next'
+import { I18nextProvider } from 'react-i18next'
 import type {
   OutfitCapsuleContract,
   SavedLookContract,
@@ -36,7 +36,7 @@ import {
   type LooksFilter,
   type LooksSegment,
 } from '@couture/utils'
-import { getI18n } from '../../i18n'
+import { getI18n, usePageTranslation } from '../../i18n'
 import {
   listSavedLooksPageFromWeb,
   subscribeSavedLooksChanged,
@@ -373,7 +373,7 @@ function SegmentControl({
   segment: LooksSegment
   onSelect: (segment: LooksSegment) => void
 }) {
-  const { t } = useTranslation('translation', { useSuspense: false })
+  const { t } = usePageTranslation()
   const refs = useRef<Record<LooksSegment, HTMLButtonElement | null>>({
     saved: null,
     ideas: null,
@@ -450,7 +450,7 @@ function FilterChips({
   filter: LooksFilter
   onSelect: (filter: LooksFilter) => void
 }) {
-  const { t } = useTranslation('translation', { useSuspense: false })
+  const { t } = usePageTranslation()
   return (
     <div
       role="group"
@@ -490,7 +490,7 @@ function SavedPanel({
   filter: LooksFilter
   feed: ReturnType<typeof useLooksFeed>
 }) {
-  const { t } = useTranslation('translation', { useSuspense: false })
+  const { t } = usePageTranslation()
   // A visitor's Saved asks for an account and reads nothing (native matches).
   if (!owner) {
     return (
@@ -608,7 +608,7 @@ function IdeasPanel({
   showEmptyLine: boolean
   explicit: boolean
 }) {
-  const { t } = useTranslation('translation', { useSuspense: false })
+  const { t } = usePageTranslation()
   const style = useWebStyleProfile()
   const emptyLineBelow = explicit && owner !== null
   const emptyLine = showEmptyLine && (
@@ -668,7 +668,7 @@ function useLooksAddress(): {
 }
 
 function LooksBody({ owner }: { owner: string | null }) {
-  const { t } = useTranslation('translation', { useSuspense: false })
+  const { t } = usePageTranslation()
   const router = useRouter()
   // The address is read in the first render (this body sits under Suspense), so a return from a
   // saved look renders its grid at once and the gate can restore the scroll offset (TEA W3).

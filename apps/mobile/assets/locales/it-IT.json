@@ -69,6 +69,19 @@
     "unavailable": "Apri l’app per i consigli",
     "precipitation": "Precipitazioni"
   },
+  "display": {
+    "row": "Aspetto e temperatura",
+    "title": "Aspetto e lingua",
+    "appearance": "Aspetto",
+    "system": "Sistema",
+    "light": "Chiaro",
+    "dark": "Scuro",
+    "temperature": "Temperatura",
+    "automatic": "Automatica (lingua)",
+    "C": "Celsius (°C)",
+    "F": "Fahrenheit (°F)",
+    "weatherStale": "Ultimi dati meteo disponibili"
+  },
   "settings": {
     "photoAi": {
       "heading": "IA per le foto",

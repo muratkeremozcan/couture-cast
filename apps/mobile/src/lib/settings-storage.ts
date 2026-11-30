@@ -1,4 +1,5 @@
 import { Platform } from 'react-native'
+import { resolveDisplayPreferences, type DisplayPreferences } from '@couture/utils'
 import {
   supportedLocaleSchema,
   type SupportedLocale,
@@ -6,7 +7,7 @@ import {
 
 const settingsFile = 'couture-cast-settings.json'
 
-export type SettingsData = {
+export type SettingsData = Partial<DisplayPreferences> & {
   locale: SupportedLocale | null
   localeSyncPending: boolean
 }
@@ -72,7 +73,12 @@ export async function getSavedSettings(): Promise<SettingsData> {
   try {
     const parsed = JSON.parse(value) as Partial<SettingsData>
     const localeResult = supportedLocaleSchema.safeParse(parsed.locale)
+    const display = resolveDisplayPreferences(parsed)
     return {
+      ...(parsed.appearance !== undefined && { appearance: display.appearance }),
+      ...(parsed.temperatureUnit !== undefined && {
+        temperatureUnit: display.temperatureUnit,
+      }),
       locale: localeResult.success ? localeResult.data : defaultSettings.locale,
       localeSyncPending:
         typeof parsed.localeSyncPending === 'boolean'
@@ -84,8 +90,13 @@ export async function getSavedSettings(): Promise<SettingsData> {
   }
 }
 
-export async function saveSettings(settings: Partial<SettingsData>): Promise<boolean> {
-  const current = await getSavedSettings()
-  const updated = { ...current, ...settings }
-  return writeStoredSettings(JSON.stringify(updated))
+// Locale synchronization and display preferences may write the same document concurrently.
+let pendingWrite = Promise.resolve(true)
+
+export function saveSettings(settings: Partial<SettingsData>): Promise<boolean> {
+  pendingWrite = pendingWrite.then(async () => {
+    const current = await getSavedSettings()
+    return writeStoredSettings(JSON.stringify({ ...current, ...settings }))
+  })
+  return pendingWrite
 }

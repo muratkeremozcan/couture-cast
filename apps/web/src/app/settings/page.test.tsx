@@ -319,7 +319,9 @@ describe('Web settings page', () => {
     await getI18n().changeLanguage('de-DE')
     render(<LanguagePage />)
 
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sprache')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      deDE.display.title
+    )
     expect(screen.getByText('Deutsch', { exact: true })).toBeVisible()
     expect(screen.getByTestId('settings-learn-more')).toHaveTextContent(
       deDE.settings.profile.languageHelp

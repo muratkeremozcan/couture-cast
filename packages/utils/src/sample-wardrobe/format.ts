@@ -1,5 +1,9 @@
 // Story 6.16: turns a policy result into words with the shared strings, so web and
 // mobile say exactly the same thing for the same state.
+import {
+  formatDisplayTemperature,
+  type TemperaturePreference,
+} from '../display-preferences'
 import type { SampleExplanation } from './selector'
 import type { SampleCatalog, SampleGarment, SampleLook } from './types'
 import {
@@ -34,11 +38,10 @@ export function formatPreviewString(
 /** en-US shows Fahrenheit like the ritual engine; every other locale shows Celsius. */
 export function formatSampleTemperature(
   celsius: number,
-  locale: string | undefined
+  locale: string | undefined,
+  preference?: TemperaturePreference
 ): string {
-  return resolveGuestPreviewLocale(locale) === 'en-US'
-    ? `${Math.round((celsius * 9) / 5 + 32)}°F`
-    : `${Math.round(celsius)}°C`
+  return formatDisplayTemperature(celsius, resolveGuestPreviewLocale(locale), preference)
 }
 
 export function getWeatherChance(percent: number): 'none' | 'possible' | 'likely' {
@@ -94,15 +97,18 @@ export function formatSampleExplanation(
     strings: GuestPreviewStrings
     locale: string | undefined
     catalog: SampleCatalog
+    temperatureUnit?: TemperaturePreference
   }
 ): string {
-  const { strings, locale, catalog } = options
+  const { strings, locale, catalog, temperatureUnit } = options
   const { values } = strings
   const p = item.params
   const garment = catalog.garments.find((entry) => entry.id === p.garmentId)
   const look = catalog.looks.find((entry) => entry.id === p.lookId)
   const temperature = (value: string | number | undefined) =>
-    typeof value === 'number' ? formatSampleTemperature(value, locale) : ''
+    typeof value === 'number'
+      ? formatSampleTemperature(value, locale, temperatureUnit)
+      : ''
   return formatPreviewString(strings.explanation[item.key], {
     ...p,
     weather: pick(values.weather, p.weather),

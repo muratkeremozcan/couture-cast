@@ -4,6 +4,11 @@ import { AnalyticsModule } from '../../analytics/analytics.module.js'
 import { PrismaModule } from '../../prisma/prisma.module.js'
 import { AuthStateModule } from '../auth/auth-state.module.js'
 import { RequestAuthGuard } from '../auth/security.guards.js'
+import { WeatherRefreshOnRead } from '../weather/weather-refresh-on-read.js'
+import { WeatherRepository } from '../weather/weather.repository.js'
+import { WeatherQueryService } from '../weather/weather-query.service.js'
+import { LOCATION_FORECAST_PROVIDER } from '../location-preferences/location-capture.service.js'
+import type { IWeatherProvider } from '../weather/providers/weather-provider.interface.js'
 import { WeatherModule } from '../weather/weather.module.js'
 import { LocationPreferencesModule } from '../location-preferences/location-preferences.module.js'
 import { CommerceModule } from '../commerce/commerce.module.js'
@@ -53,6 +58,21 @@ import { getRedisConfig, redisOptionsFromConfig } from '../../config/redis.js'
   ],
   providers: [
     RitualService,
+    {
+      provide: WeatherRefreshOnRead,
+      useFactory: (
+        redis: Redis,
+        provider: IWeatherProvider,
+        repository: WeatherRepository,
+        weather: WeatherQueryService
+      ) => new WeatherRefreshOnRead(redis, provider, repository, weather),
+      inject: [
+        RITUAL_REDIS_CLIENT,
+        LOCATION_FORECAST_PROVIDER,
+        WeatherRepository,
+        WeatherQueryService,
+      ],
+    },
     RitualGarmentPhotoService,
     ComfortService,
     PlannerService,

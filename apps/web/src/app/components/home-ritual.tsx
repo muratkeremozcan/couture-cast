@@ -42,6 +42,7 @@ import {
   swapMemberSampleGarment,
   styleForecastSampleWeather,
   todayCatalogSlot,
+  isWeatherObservationStale,
   undoMemberSampleSwaps,
   updateMemberSampleOutfit,
   type GuestPreviewStrings,
@@ -53,6 +54,7 @@ import {
 } from '@couture/utils'
 import { savedLookHref } from './looks/looks-address'
 import { getI18n } from '../../i18n'
+import { useDisplayPreferences } from '../../lib/display-preferences'
 import { formatPlannerTemperature } from '../../lib/planner'
 import { captureLocationCredentials, listLocationsFromWeb } from '../../lib/locations'
 import { getRitualFromWeb, ritualFailure, SET_CITY_FROM_HOME } from '../../lib/ritual'
@@ -914,11 +916,18 @@ function TodayWeather({
   ritual,
   city,
   locale,
+  readAt,
+  readFailed,
 }: {
   ritual: LiveRitual | null
   city: string | undefined
   locale: string
+  readAt: number
+  readFailed: boolean
 }) {
+  const { temperatureUnit } = useDisplayPreferences()
+  const observationStale =
+    ritual && (readFailed || isWeatherObservationStale(ritual.weather, readAt))
   const { t } = useTranslation(undefined, { i18n: getI18n() })
   return (
     <p data-testid="weather-header" className={weatherLineClass}>
@@ -926,9 +935,18 @@ function TodayWeather({
         <>
           {city && <span>{city}</span>}
           <span className="font-semibold text-ink">
-            {formatPlannerTemperature(ritual.weather.current.temperature, locale)}
+            {formatPlannerTemperature(
+              ritual.weather.current.temperature,
+              locale,
+              temperatureUnit
+            )}
           </span>
           <span>{t(`home.today.conditions.${ritual.weather.current.condition}`)}</span>
+          {observationStale && (
+            <span role="status" data-testid="today-weather-stale">
+              {t('display.weatherStale')}
+            </span>
+          )}
         </>
       ) : (
         t('home.today.weatherUnavailable')
@@ -1103,7 +1121,13 @@ function MemberRitual({
     <>
       {outfitReady && (
         <div className={firstLook ? 'flex min-h-dvh flex-col gap-4' : 'contents'}>
-          <TodayWeather ritual={ritual} city={city} locale={locale} />
+          <TodayWeather
+            ritual={ritual}
+            city={city}
+            locale={locale}
+            readAt={readAt}
+            readFailed={failure === 'failed'}
+          />
           <MemberRitualOutfit
             ritual={ritual}
             liveOutfit={liveOutfit}

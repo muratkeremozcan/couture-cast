@@ -1,5 +1,6 @@
 'use client'
 
+import { useDisplayPreferences } from '../../lib/display-preferences'
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useRouter } from 'next/navigation'
 import { useTranslation } from 'react-i18next'
@@ -361,6 +362,7 @@ function StylePieceIdeas({
   samples: SampleLabels
   onSavedLooksChanged?: () => void
 }) {
+  const { temperatureUnit } = useDisplayPreferences()
   const { t } = useTranslation('translation', { i18n: getI18n() })
   const router = useRouter()
   const statusBar = useStatusBar()
@@ -598,7 +600,11 @@ function StylePieceIdeas({
           ))}
         </div>
         <p className="mt-2 text-sm text-ink-soft">
-          {formatSampleTemperature(SAMPLE_WEATHER[weather].feelsLike, locale)}
+          {formatSampleTemperature(
+            SAMPLE_WEATHER[weather].feelsLike,
+            locale,
+            temperatureUnit
+          )}
         </p>
       </fieldset>
 

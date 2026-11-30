@@ -446,5 +446,16 @@ export function buildDesignTokenCssRules(): DesignTokenCssRules {
     light[paletteSelector(key)] = paletteVariables(premiumPalettes[key].light)
     dark[paletteSelector(key)] = paletteVariables(premiumPalettes[key].dark)
   }
-  return { ...light, [DARK_MEDIA]: dark }
+  const explicit: DesignTokenCssRules = {}
+  for (const [scheme, rules] of [
+    ['light', light],
+    ['dark', dark],
+  ] as const) {
+    const root = `:root[data-appearance='${scheme}']`
+    for (const [selector, declarations] of Object.entries(rules)) {
+      if (selector === ':root') explicit[root] = declarations
+      else explicit[`${root}${selector}, ${root} ${selector}`] = declarations
+    }
+  }
+  return { ...light, [DARK_MEDIA]: dark, ...explicit }
 }

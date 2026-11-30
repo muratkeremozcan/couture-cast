@@ -5,6 +5,7 @@ import {
   defaultSupportedLocale,
   resolveSupportedLocale,
   type WeatherCurrent,
+  type WeatherSnapshot,
 } from '@couture/api-client/contracts/http'
 import { useHeroPalette } from './hero-theme'
 import { weatherConditionGlyphs } from './weather-glyphs'
@@ -14,13 +15,16 @@ import {
   getTemperatureUnit,
 } from '@/src/lib/formatters'
 import i18n from '@/src/lib/i18n'
-import { formatWeatherAltText } from '@couture/utils'
+import { formatWeatherAltText, isWeatherObservationStale } from '@couture/utils'
+import { useNativeDisplayPreferences } from '@/src/lib/display-preferences'
 import { TAB_BODY_INSET } from '@/src/theme/tokens'
 
 type WeatherHeaderProps = {
   current?: WeatherCurrent
   isLoading?: boolean
   unavailable?: boolean
+  stale?: boolean
+  observation?: Pick<WeatherSnapshot, 'providerUpdatedAt' | 'fetchedAt'>
   hourlyOpen?: boolean
   onHourlyToggle?: () => void
 }
@@ -53,10 +57,13 @@ export function WeatherHeader({
   current,
   isLoading,
   unavailable,
+  stale,
+  observation,
   hourlyOpen,
   onHourlyToggle,
 }: WeatherHeaderProps) {
   const { t } = useTranslation()
+  const { temperatureUnit } = useNativeDisplayPreferences()
   const palette = useHeroPalette()
 
   if (isLoading) {
@@ -78,6 +85,7 @@ export function WeatherHeader({
     ) : null
   }
 
+  const lastKnown = stale || (observation && isWeatherObservationStale(observation))
   const glyph = weatherConditionGlyphs[current.condition] || '❓'
   const text = t(`hero.conditions.${current.condition}`, {
     defaultValue: conditionNames[current.condition] || 'Unknown',
@@ -85,7 +93,7 @@ export function WeatherHeader({
   const locale =
     resolveSupportedLocale(i18n.resolvedLanguage ?? i18n.language) ??
     defaultSupportedLocale
-  const unit = getTemperatureUnit(locale)
+  const unit = getTemperatureUnit(locale, temperatureUnit)
   const temperature =
     unit === 'F' ? (current.temperature * 9) / 5 + 32 : current.temperature
   const accessibilityLabel = formatWeatherAltText({
@@ -93,6 +101,7 @@ export function WeatherHeader({
     temperature,
     unit,
     locale,
+    descriptor: lastKnown ? t('display.weatherStale') : undefined,
   })
 
   const contents = (
@@ -105,7 +114,7 @@ export function WeatherHeader({
         testID="current-temperature"
         accessible={false}
       >
-        {formatTemperature(current.temperature)}
+        {localizedFormatTemperature(current.temperature, locale, temperatureUnit)}
       </Text>
       <Text
         style={[styles.conditionText, { color: palette.inkMuted }]}
@@ -114,6 +123,14 @@ export function WeatherHeader({
       >
         {text}
       </Text>
+      {lastKnown && (
+        <Text
+          style={[styles.conditionText, { color: palette.inkMuted }]}
+          accessible={false}
+        >
+          {t('display.weatherStale')}
+        </Text>
+      )}
     </>
   )
 

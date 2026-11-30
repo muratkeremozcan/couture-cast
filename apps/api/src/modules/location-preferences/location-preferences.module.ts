@@ -48,6 +48,10 @@ import { TelemetryModule } from '../telemetry/telemetry.module'
     },
     { provide: LOCATION_CLOCK, useValue: systemLocationClock },
   ],
-  exports: [LocationPreferencesService, PrismaLocationPreferencesRepository],
+  exports: [
+    LocationPreferencesService,
+    PrismaLocationPreferencesRepository,
+    LOCATION_FORECAST_PROVIDER,
+  ],
 })
 export class LocationPreferencesModule {}

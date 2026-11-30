@@ -1,6 +1,7 @@
 'use client'
 // Story 6.16 D4, D5, D6: the sample outfit, its weather, and "Why this works", all read
 // from one policy result so the outfit and its explanation can never disagree.
+import { useDisplayPreferences } from '../../../lib/display-preferences'
 import {
   formatPreviewString,
   formatSampleExplanation,
@@ -53,12 +54,18 @@ export function GuestPreviewOutfit({
    */
   nested?: boolean
 }) {
+  const { temperatureUnit } = useDisplayPreferences()
   const cardSurface = nested ? undefined : 'card'
   const cardClass = nested ? '' : 'rounded-xl border border-line bg-card'
   const look = result.look
   const hasSwaps = hasAppliedSampleSwaps(result)
   const explanation = result.explanation.map((item) =>
-    formatSampleExplanation(item, { strings, locale, catalog: SAMPLE_CATALOG })
+    formatSampleExplanation(item, {
+      strings,
+      locale,
+      catalog: SAMPLE_CATALOG,
+      temperatureUnit,
+    })
   )
 
   if (!look) {

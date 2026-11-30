@@ -1068,6 +1068,19 @@
       "no_city_nearby": "Yakınınızda şehir bulunamadı. Bunun yerine şehrinizi arayın."
     }
   },
+  "display": {
+    "row": "Görünüm ve sıcaklık",
+    "title": "Görünüm ve dil",
+    "appearance": "Görünüm",
+    "system": "Sistem",
+    "light": "Açık",
+    "dark": "Koyu",
+    "temperature": "Sıcaklık",
+    "automatic": "Otomatik (dil)",
+    "C": "Santigrat (°C)",
+    "F": "Fahrenhayt (°F)",
+    "weatherStale": "Bilinen son hava durumu"
+  },
   "settings": {
     "photoAi": {
       "heading": "Fotoğraflar için yapay zekâ",

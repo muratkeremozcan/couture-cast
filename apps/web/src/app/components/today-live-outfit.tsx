@@ -1,5 +1,6 @@
 'use client'
 
+import { useDisplayPreferences } from '../../lib/display-preferences'
 import { useRouter } from 'next/navigation'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -73,6 +74,7 @@ export function TodayLiveOutfit({
     return () => controller.abort()
   }, [scope])
 
+  const { temperatureUnit } = useDisplayPreferences()
   if (!outfit) return null
   const recommendationKey = JSON.stringify([
     ritual.weather.locationKey,
@@ -100,7 +102,11 @@ export function TodayLiveOutfit({
       <h2 className="text-xl font-semibold">{title}</h2>
       <p data-testid="today-outfit-weather-reason" className="text-sm text-ink-soft">
         {formatPreviewString(copy.weatherReason, {
-          temperature: formatPlannerTemperature(weather.temperature, i18n.language),
+          temperature: formatPlannerTemperature(
+            weather.temperature,
+            i18n.language,
+            temperatureUnit
+          ),
         })}
       </p>
       <TodayOutfitPicture

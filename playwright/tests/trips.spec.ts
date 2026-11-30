@@ -213,7 +213,7 @@ test.describe('CC-7.33 Trips @local-lane', () => {
 
     const readsBeforeReload = detailReads
     await page.reload()
-    await trips.getByRole('button', { name: 'Chicago home' }).click()
+    await trips.getByRole('button', { name: /^Chicago home / }).click()
     await expect(first.getByText(LOOK.title, { exact: true })).toBeVisible()
     expect(detailReads).toBeGreaterThan(readsBeforeReload)
     expect(fixture.router.unauthenticated()).toEqual([])

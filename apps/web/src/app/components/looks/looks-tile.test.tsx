@@ -151,7 +151,7 @@ describe('7.12 Looks tile state line (D2)', () => {
     )
 
     const tile = screen.getByTestId('saved-look-card-sl-1')
-    expect(tile).toHaveAccessibleName(`Rainy commute, ${line}`)
+    expect(tile).toHaveAccessibleName(`Rainy commute ${line}`)
     expect(tile).toHaveTextContent(line)
   })
 
@@ -177,7 +177,7 @@ describe('7.12 Looks tile state line (D2)', () => {
     )
 
     expect(screen.getByTestId('looks-capsule-card-cap-1')).toHaveAccessibleName(
-      `Weekday capsule, ${line}`
+      `Weekday capsule ${line}`
     )
   })
 
@@ -200,9 +200,9 @@ describe('7.12 Looks tile state line (D2)', () => {
     renderTile(
       <SavedLookTile look={look({ title: null })} href="/looks/saved/sl-1?from=all" />
     )
-    const name = screen.getByTestId('saved-look-card-sl-1').getAttribute('aria-label')
-    expect(name).toMatch(/, Saved Nov 22$/)
-    expect(name).not.toMatch(/^(null|sample:|, )/)
+    const tile = screen.getByTestId('saved-look-card-sl-1')
+    expect(tile).toHaveAccessibleName(/^.+ Saved Nov 22$/)
+    expect(tile).not.toHaveAccessibleName(/^(null|sample:)/)
   })
 })
 
@@ -370,7 +370,7 @@ describe('7.12 Looks tile collage and link (D2, P8)', () => {
     const tile = links[0]!
     expect(tile).toBe(screen.getByTestId('saved-look-card-sl-1'))
     expect(tile).toHaveAttribute('href', '/looks/saved/sl-1?from=today')
-    expect(tile).toHaveAccessibleName('Rainy commute, Saved Nov 22')
+    expect(tile).toHaveAccessibleName('Rainy commute Saved Nov 22')
     expect(tile).toHaveClass('min-h-touch')
     for (const img of tile.querySelectorAll('img')) expect(img).toHaveAttribute('alt', '')
     expect(screen.queryAllByRole('img')).toEqual([])

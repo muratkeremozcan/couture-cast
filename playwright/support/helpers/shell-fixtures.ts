@@ -109,6 +109,7 @@ export const SHELL_SAVED_LOOK_ID = 'shell-saved-look-1'
 export const SHELL_CAPSULE_ID = 'shell-capsule-1'
 
 const iso = '2026-11-20T12:00:00.000Z'
+const weatherObservedAt = '2026-11-20T14:30:00.000Z'
 const pixel =
   'data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%201%201%22%3E%3Cpath%20d=%22M0%200h1v1H0z%22%20fill=%22blue%22/%3E%3C/svg%3E'
 
@@ -345,8 +346,8 @@ export function bodies(
         longitude: -87.63,
         timezone: 'America/Chicago',
         provider: 'openweather',
-        providerUpdatedAt: iso,
-        fetchedAt: iso,
+        providerUpdatedAt: weatherObservedAt,
+        fetchedAt: weatherObservedAt,
         current: { temperature: 21, condition: 'clear' },
         hourly: Array.from({ length: 48 }, (_, hour) => ({
           forecastAt: new Date(Date.parse(iso) + hour * 3_600_000).toISOString(),

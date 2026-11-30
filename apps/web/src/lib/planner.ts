@@ -18,6 +18,7 @@
 // instead.
 'use client'
 
+import { formatDisplayTemperature, temperatureUnitForLocale } from '@couture/utils'
 import {
   plannerReadableResponseSchema,
   plannerReadableReshuffleResponseSchema,
@@ -217,25 +218,9 @@ export async function getPlannerFromWeb(
  * re-fetch the whole window with {@link getPlannerFromWeb} (there is no
  * single-date `GET`).
  */
-/**
- * `en-US` sees Fahrenheit, every other locale sees Celsius. Mirrors
- * `apps/mobile/src/lib/formatters.ts`'s `getTemperatureUnit`/`formatTemperature`
- * exactly, so the same reader sees the same number on both platforms. Neither
- * app shares this into `packages/utils`, following the existing per-app
- * duplication `palette-advisor.ts`'s header comment already accepts for
- * web-only helpers this small.
- */
-export function getPlannerTemperatureUnit(locale: string): 'F' | 'C' {
-  return locale === 'en-US' ? 'F' : 'C'
-}
-
-/** The contract's `temperatureLow`/`temperatureHigh` are always Celsius; this is the display boundary Decision 3 refers to. */
-export function formatPlannerTemperature(celsius: number, locale: string): string {
-  if (getPlannerTemperatureUnit(locale) === 'F') {
-    return `${Math.round((celsius * 9) / 5 + 32)}°F`
-  }
-  return `${Math.round(celsius)}°C`
-}
+// The API supplies Celsius; the display preference overrides the locale default.
+export const getPlannerTemperatureUnit = temperatureUnitForLocale
+export const formatPlannerTemperature = formatDisplayTemperature
 
 /**
  * A locale-aware weekday/date label for a `YYYY-MM-DD` `planDate`.

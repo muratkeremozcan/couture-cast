@@ -1,4 +1,5 @@
 import { OutfitFigure } from './outfit-figure'
+import { useNativeDisplayPreferences } from '@/src/lib/display-preferences'
 import { requestLookIdeas, withRequestDeadline } from '@couture/api-client'
 import {
   resolveSupportedLocale,
@@ -242,6 +243,7 @@ export function MemberLookbook({
   epoch: number
   style: ReturnType<typeof useMobileStyleProfile>
 }) {
+  const { temperatureUnit } = useNativeDisplayPreferences()
   const { t, i18n } = useTranslation()
   const { colors, fontWeight, radius, space, type } = useTokens()
   const { fontScale, width } = useWindowDimensions()
@@ -458,7 +460,7 @@ export function MemberLookbook({
           testID="lookbook-weather-reason"
           style={{ color: colors.inkMuted, fontSize: type.sm.fontSize }}
         >
-          {memberLookbookWeatherReason(result, locale)}
+          {memberLookbookWeatherReason(result, locale, temperatureUnit)}
         </Text>
         {description && (
           <Text

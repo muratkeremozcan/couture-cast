@@ -62,3 +62,28 @@ it('maps only the selected Plan garment IDs and preserves their order', () => {
     { itemId: 'missing-display', category: null, imageAccess: undefined },
   ])
 })
+
+it('aligns short bottom artwork at the trouser waist without stretching its painted height', () => {
+  const ids = ['dark-jeans', 'mini-skirt', 'tailored-shorts', 'maxi-skirt']
+  const layers = ids.map(
+    (id) => outfitFigureLayers([{ itemId: `sample:g:${id}`, category: 'bottom' }])[0]!
+  )
+  const [jeans, skirt, shorts, longSkirt] = layers
+  const waist = (top: number, sourceY: number, height: number) =>
+    top + (sourceY * height) / 64
+  expect(waist(skirt!.position.top, 16, skirt!.position.height)).toEqual(
+    waist(jeans!.position.top, 8, jeans!.position.height)
+  )
+  expect(waist(shorts!.position.top, 10, shorts!.position.height)).toEqual(
+    waist(jeans!.position.top, 8, jeans!.position.height)
+  )
+  expect(skirt!.position.height).toBe(jeans!.position.height)
+  expect(shorts!.position.height).toBe(jeans!.position.height)
+  expect(longSkirt!.position).toEqual(jeans!.position)
+  expect(
+    outfitFigureLayers([
+      { itemId: 'custom-bottom', category: 'bottom', imageAccess },
+      { itemId: 'custom-dress', category: 'dress', imageAccess },
+    ]).map((layer) => layer.photoAlignTop)
+  ).toEqual([true, false])
+})

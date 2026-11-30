@@ -34,11 +34,13 @@ export function OutfitPieceArt({
   piece,
   index,
   figure = false,
+  photoAlignTop = false,
   today = false,
 }: {
   piece: Pick<Layer, 'category' | 'art'> & Pick<OutfitFigurePiece, 'imageAccess'>
   index?: number
   figure?: boolean
+  photoAlignTop?: boolean
   today?: boolean
 }) {
   const access = piece.imageAccess
@@ -82,7 +84,7 @@ export function OutfitPieceArt({
             alt=""
             referrerPolicy="no-referrer"
             data-testid={loaded ? todayId : undefined}
-            className={`absolute inset-0 h-full w-full object-contain ${!loaded ? 'opacity-0' : ''}`}
+            className={`absolute inset-0 h-full w-full object-contain ${photoAlignTop ? 'object-top' : ''} ${!loaded ? 'opacity-0' : ''}`}
             onLoad={() => setLoadedUrl(url)}
             onError={() => setUnavailableUrl(url)}
           />
@@ -131,6 +133,7 @@ export function OutfitFigure({
             }}
             index={index}
             figure
+            photoAlignTop={layer.photoAlignTop}
             today={today && (!layer.imageAccess || Boolean(layer.imageAccess.cutout))}
           />
         </div>
