@@ -298,7 +298,13 @@ test.describe('6.14 complimentary full access, member flags off globally', () =>
       const feed = interceptNetworkCall({ method: 'GET', url: `**${FEED_PATH}*` })
       await page.goto('/community')
       expect((await feed).status).toBe(200)
-      await expect(page.getByTestId('community-card-grid')).toBeAttached()
+      await expect(
+        page.getByRole('heading', { name: 'Latest', exact: true })
+      ).toBeVisible()
+      const readyGrid = page
+        .getByTestId('community-card-grid')
+        .and(page.locator('[aria-busy="false"]'))
+      await expect(readyGrid.or(page.getByTestId('community-feed-empty'))).toBeVisible()
       await expect(
         page.getByRole('status').filter({ hasText: COPY.feedDisabled })
       ).toHaveCount(0)
@@ -385,10 +391,10 @@ test.describe('6.14 complimentary full access, member flags off globally', () =>
 
       const feedReads = watchFeedReads(page)
       await page.goto('/community')
-      // The grid container renders for every signed-in reader; the denial is the status copy.
       await expect(
         page.getByRole('status').filter({ hasText: COPY.feedDisabled })
       ).toBeVisible()
+      await expect(page.getByTestId('community-feed-photo-browser')).toHaveCount(0)
       // Checked once the copy is up; the verdict still waits for every started read to end.
       expectOnlyFeedRefusals(await feedReads())
 
@@ -458,6 +464,7 @@ test.describe('6.14 complimentary full access, member flags off globally', () =>
       await expect(
         page.getByRole('status').filter({ hasText: COPY.feedDisabled })
       ).toBeVisible()
+      await expect(page.getByTestId('community-feed-photo-browser')).toHaveCount(0)
       expectOnlyFeedRefusals(await feedReads())
     }
   )

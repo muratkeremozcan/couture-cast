@@ -836,6 +836,13 @@
         "insufficient_usable_days": "Es gibt nicht genug aktuelle Vorhersagedaten für dein Klima, deshalb siehst du Looks aus allen Klimazonen."
       }
     },
+    "photoBrowser": {
+      "latest": "Neueste Beiträge",
+      "previous": "Vorheriger Beitrag",
+      "next": "Nächster Beitrag",
+      "announce": "Jetzt zu sehen: {{title}}",
+      "end": "Du bist beim letzten Beitrag."
+    },
     "feed": {
       "loading": "Community-Looks werden geladen",
       "announceLoaded": "Looks für {{filter}} werden angezeigt. {{count}} geladen.",
@@ -1090,6 +1097,7 @@
       "pushUnavailable": "Push-Benachrichtigungen sind auf diesem Gerät nicht verfügbar."
     },
     "spotlight": {
+      "back": "Zurück zu den neuesten Beiträgen",
       "eyebrow": "Stadt-Highlights",
       "heading": "Highlights in {{area}}",
       "headingFallback": "Stadt-Highlights",

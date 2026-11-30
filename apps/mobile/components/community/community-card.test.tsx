@@ -222,7 +222,10 @@ describe('CommunityCard (Story 6.1)', () => {
 
     press(screen.getByTestId('community-card-open-post-a'))
     expect(onOpen).toHaveBeenCalledTimes(1)
-    expect(onOpen).toHaveBeenCalledWith(fixedItem)
+    expect(onOpen).toHaveBeenCalledWith(
+      fixedItem,
+      screen.getByTestId('community-card-image-post-a')
+    )
 
     // The two native contracts a pressable card is most likely to break. The
     // container must still not group (iOS would announce one element and hide the

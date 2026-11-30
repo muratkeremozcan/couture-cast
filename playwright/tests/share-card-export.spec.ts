@@ -39,6 +39,7 @@ import {
 } from '@couture/api-client/contracts/http'
 import { recurse } from '@seontechnologies/playwright-utils/recurse'
 import { test, expect } from '../support/fixtures/share-card-fixtures'
+import { selectLatestCommunityPost } from '../support/helpers/community-ui'
 import {
   addFacePrivacyProbe,
   detectionStarted,
@@ -437,7 +438,7 @@ async function openDetailThenShare(
   interceptNetworkCall: InterceptNetworkCallFn
 ) {
   await loadOwnFeed(page, interceptNetworkCall)
-  const card = page.locator(`[data-testid$="lookbook-card-${fixture.postId}"]`).first()
+  const card = await selectLatestCommunityPost(page, fixture.postId)
   await card.getByTestId(`lookbook-open-${fixture.postId}`).click()
   const detail = detailModal(page)
   await expect(detail).toBeVisible()
@@ -1510,12 +1511,15 @@ test('P-FOREIGN P-IDENTITY: a second genuine account has no export action or acc
     .parse(listed.responseJson)
     .data.items.find(({ id }) => id === fixture.postId)
   expect(item?.author.isSelf).toBe(false)
-  const foreign = page.locator(`[data-testid$="lookbook-card-${fixture.postId}"]`).first()
+  const foreign = await selectLatestCommunityPost(page, fixture.postId)
   // Reactions render only for a signed-in viewer, the same gate as the export action.
   await expect(
     foreign.locator(`[data-testid$="community-reactions-${fixture.postId}"]`)
   ).toBeVisible()
-  await expect(foreign.getByTestId('share-card-open')).toHaveCount(0)
+  await foreign.getByTestId(`lookbook-open-${fixture.postId}`).click()
+  const detail = detailModal(page)
+  await expect(detail).toBeVisible()
+  await expect(detail.getByTestId('share-card-open')).toHaveCount(0)
   const { status, body } = await apiRequest({
     method: 'POST',
     baseUrl: env.API_BASE_URL,

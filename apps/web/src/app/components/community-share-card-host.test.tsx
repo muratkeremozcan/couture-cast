@@ -11,6 +11,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useMswHandlers } from '../../test-utils/msw/runtime'
+import { enterCommunitySpotlight } from '../../test-utils/community-ui'
 import {
   FEED_PATH,
   item,
@@ -130,6 +131,8 @@ async function open(surface: Surface = 'spotlight') {
   // it, so wait until neither surface is busy before interacting.
   await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull())
   const scope = surface.startsWith('spotlight') ? 'spotlight-' : ''
+  if (scope && !screen.queryByTestId('community-spotlight-surface'))
+    await enterCommunitySpotlight()
   await userEvent.click(await screen.findByTestId(scope + 'lookbook-open-spot-self'))
   await screen.findByTestId('community-detail')
   const button = opener()
@@ -172,6 +175,8 @@ describe('community share host across card surfaces', () => {
   it('returns to the detail share control when feed and Spotlight project one post', async () => {
     useTransport('both')
     renderGrid()
+    await screen.findByTestId('lookbook-card-spot-self')
+    await enterCommunitySpotlight()
     await screen.findByTestId('spotlight-lookbook-card-spot-self')
     expect(screen.queryByTestId('lookbook-card-spot-self')).toBeNull()
     const { button } = await open('spotlight')
@@ -243,8 +248,13 @@ describe('community share host across card surfaces', () => {
         screen.queryByRole('dialog', { name: 'Your share card' })
       ).not.toBeInTheDocument()
       if (mode === 'other-member') {
-        const card = await screen.findByTestId('spotlight-lookbook-card-spot-self')
-        expect(within(card).queryByTestId('share-card-open')).not.toBeInTheDocument()
+        expect(screen.queryByTestId('community-spotlight-surface')).toBeNull()
+        await enterCommunitySpotlight()
+        await userEvent.click(
+          await screen.findByTestId('spotlight-lookbook-open-spot-self')
+        )
+        const detail = await screen.findByTestId('community-detail')
+        expect(within(detail).queryByTestId('share-card-open')).not.toBeInTheDocument()
       }
       expect(view.requests).toHaveLength(1)
     }

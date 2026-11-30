@@ -138,6 +138,7 @@ vi.mock('react-native', async (importOriginal) => {
     AccessibilityInfo: {
       ...actual.AccessibilityInfo,
       announceForAccessibility: vi.fn(),
+      announceForAccessibilityWithOptions: vi.fn(),
       setAccessibilityFocus: vi.fn(),
     },
     findNodeHandle: vi.fn(),

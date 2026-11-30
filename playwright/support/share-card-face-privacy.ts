@@ -219,6 +219,11 @@ export async function scrollByPhotoGutter(
   expect(geometry.remaining, diagnostic).toBeGreaterThan(0)
   await gutter.evaluate((node) => {
     const panel = node.closest<HTMLElement>('[data-testid="layer-body"]')!
+    panel.removeAttribute('data-test-scroll-ended-at')
+    panel.addEventListener('scrollend', (event) => {
+      if (event.target === panel)
+        panel.setAttribute('data-test-scroll-ended-at', String(panel.scrollTop))
+    })
     panel.addEventListener(
       'pointerdown',
       (event) => {
@@ -240,7 +245,6 @@ export async function scrollByPhotoGutter(
       { once: true, capture: true, passive: true }
     )
   })
-  const scrollTop = () => surface.evaluate((node) => node.scrollTop)
   const client = await page.context().newCDPSession(page)
   const swipe = (startY: number, length: number) =>
     dragTouch(client, { x: geometry.x, y: startY }, { x: 0, y: -length })
@@ -251,20 +255,106 @@ export async function scrollByPhotoGutter(
       'share-card-photo-gutter',
       { timeout: 2_000 }
     )
-    await recurse(scrollTop, (current) => current > geometry.before, {
-      timeout: 4_000,
-      error: `Touch from the visible photo gutter did not advance the panel: ${diagnostic}`,
-    })
-    const cancelFits = () =>
+    // Chromium can keep the touch scroll active during its momentum animation.
+    await recurse(
+      () =>
+        surface.evaluate((node) => ({
+          current: node.scrollTop,
+          settled:
+            node.getAttribute('data-test-scroll-ended-at') === String(node.scrollTop),
+        })),
+      ({ current, settled }) => settled && current > geometry.before,
+      {
+        timeout: 4_000,
+        error: `Touch from the visible photo gutter did not finish moving the panel: ${diagnostic}`,
+      }
+    )
+    const continuationGeometry = () =>
       cancel.evaluate((node) => {
-        const box = node.getBoundingClientRect()
-        const panel = node.closest('[data-testid="layer-body"]')!.getBoundingClientRect()
-        return box.top >= panel.top && box.bottom <= panel.bottom
+        const panel = node.closest<HTMLElement>('[data-testid="layer-body"]')!
+        const panelBox = panel.getBoundingClientRect()
+        const cancelBox = node.getBoundingClientRect()
+        const viewport = visualViewport
+        const viewportLeft = viewport?.offsetLeft ?? 0
+        const viewportTop = viewport?.offsetTop ?? 0
+        const left = Math.max(viewportLeft, panelBox.left + panel.clientLeft)
+        const right = Math.min(
+          viewportLeft + (viewport?.width ?? innerWidth),
+          panelBox.left + panel.clientLeft + panel.clientWidth
+        )
+        const top = Math.max(viewportTop, panelBox.top + panel.clientTop)
+        const bottom = Math.min(
+          viewportTop + (viewport?.height ?? innerHeight),
+          panelBox.top + panel.clientTop + panel.clientHeight
+        )
+        const cancelHit = document.elementFromPoint(
+          (cancelBox.left + cancelBox.right) / 2,
+          (cancelBox.top + cancelBox.bottom) / 2
+        )
+        // Start in the panel's own padding, which stays outside the moving editor controls.
+        const starts = [left + 8, right - 8].map((x) => {
+          const y = bottom - 40
+          const hit = document.elementFromPoint(x, y)
+          return {
+            x,
+            y,
+            hit: hit?.getAttribute('data-testid') ?? hit?.tagName ?? null,
+            ownsScroll: hit === panel,
+          }
+        })
+        return {
+          left,
+          right,
+          top,
+          bottom,
+          cancelTop: cancelBox.top,
+          cancelBottom: cancelBox.bottom,
+          cancelFits:
+            cancelBox.left >= left &&
+            cancelBox.right <= right &&
+            cancelBox.top >= top &&
+            cancelBox.bottom <= bottom,
+          cancelReceivesInput: node.contains(cancelHit),
+          before: panel.scrollTop,
+          remaining: panel.scrollHeight - panel.clientHeight - panel.scrollTop,
+          settled:
+            panel.getAttribute('data-test-scroll-ended-at') === String(panel.scrollTop),
+          panelTouchAction: getComputedStyle(panel).touchAction,
+          starts,
+        }
       })
-    for (let attempt = 0; attempt < 5 && !(await cancelFits()); attempt++) {
-      await swipe(geometry.panelBottom - 40, 148)
+    let panel = await continuationGeometry()
+    for (let attempt = 0; attempt < 5 && !panel.cancelFits; attempt++) {
+      if (panel.remaining <= 0.5) break
+      const message = `Share panel wheel continuation: ${JSON.stringify(panel)}`
+      const point = panel.starts.find((candidate) => candidate.ownsScroll)
+      expect(point, message).toBeDefined()
+      const { x, y } = point!
+      const distance = Math.ceil(panel.remaining)
+      const expectedScroll = panel.before + panel.remaining
+      expect(distance, message).toBeGreaterThan(0)
+      // Wait for the wheel to reach Cancel or the measured scroll limit before another input.
+      await page.mouse.move(x, y)
+      await page.mouse.wheel(0, distance)
+      panel = await recurse(
+        continuationGeometry,
+        (current) =>
+          current.cancelFits ||
+          current.before >= expectedScroll - 1 ||
+          (current.settled && current.before > panel.before),
+        { timeout: 2_000, error: message }
+      )
     }
-    await expect(cancel).toBeInViewport({ ratio: 1 })
+    await expect(
+      cancel,
+      `Share panel final geometry: ${JSON.stringify(panel)}`
+    ).toBeInViewport({
+      ratio: 1,
+    })
+    expect(
+      await continuationGeometry(),
+      'Cancel fits the panel and receives input after the wheel scroll'
+    ).toMatchObject({ cancelFits: true, cancelReceivesInput: true })
   } finally {
     await client.detach()
   }

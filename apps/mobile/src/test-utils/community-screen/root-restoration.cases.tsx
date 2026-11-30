@@ -20,6 +20,7 @@ import { setMobileApplicationUserId } from '@/src/lib/mobile-auth'
 import { androidNavigationSnapshot } from '@/src/lib/android-navigation-restoration'
 import { server } from '@/src/test-utils/msw/server'
 import { item, serveFeed, feedJson } from './harness'
+import { enterCommunitySpotlight } from './interactions'
 import { press } from '@/src/test-utils/press'
 import { trackJsonBodies } from '@/src/test-utils/late-response'
 function Home({ navigate }: { navigate: () => void }) {
@@ -87,6 +88,7 @@ async function open() {
   act(() => setMobileApplicationUserId('root-member-a'))
   server.use(http.get('*/api/v1/community/spotlight', () => page()))
   const view = render(<Harness />)
+  await enterCommunitySpotlight()
   const entry = await screen.findByTestId('community-spotlight-item-restored-spot')
   press(within(entry).getByTestId('community-card-open-restored-spot'))
   await screen.findByTestId('community-spotlight-detail')
@@ -98,6 +100,7 @@ export function registerCommunityRootRestorationCases() {
     act(() => setMobileApplicationUserId(null))
     server.use(http.get('*/api/v1/community/spotlight', () => page()))
     render(<Harness />)
+    await enterCommunitySpotlight()
     const entry = await screen.findByTestId('community-spotlight-item-restored-spot')
     press(within(entry).getByTestId('community-card-open-restored-spot'))
     const title = within(
@@ -182,6 +185,7 @@ export function registerCommunityRootRestorationCases() {
       )
       fresh.unmount()
       render(<Harness initialPath="/" />)
+      await enterCommunitySpotlight()
       await screen.findByTestId('community-spotlight-item-restored-spot')
       expect(screen.queryByTestId('community-spotlight-detail')).not.toBeInTheDocument()
     } finally {
@@ -240,6 +244,7 @@ export function registerCommunityRootRestorationCases() {
       await late.settled()
       expect(screen.queryByTestId('community-spotlight-detail')).not.toBeInTheDocument()
       act(() => setMobileApplicationUserId('root-member-b'))
+      await enterCommunitySpotlight()
       await screen.findByTestId('community-spotlight-item-restored-spot')
       expect(screen.queryByTestId('community-spotlight-detail')).not.toBeInTheDocument()
       press(

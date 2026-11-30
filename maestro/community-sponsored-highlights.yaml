@@ -123,6 +123,8 @@ tags:
     id: 'community-climate-filter'
 - tapOn:
     id: 'community-filter-chip-all'
+- tapOn:
+    id: community-spotlight-entry
 
 # The loaded markers: the ranked list replaces the loading state only after a
 # real page arrived, and the card's image marker only after onLoad fired.

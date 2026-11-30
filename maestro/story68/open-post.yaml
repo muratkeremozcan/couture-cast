@@ -1,9 +1,10 @@
 appId: ${MAESTRO_APP_ID}
 ---
-# Opens the owned post's Share card from the Community feed. The fallback harness
-# opens a fresh runtime and scopes the iOS feed before reaching this flow. The title
-# scroll keeps its own deadline and fails if the fixture cannot be reached.
+# Opens the owned post's Share card through Latest and its real detail. The fallback
+# harness starts a fresh runtime and scopes the iOS feed before this flow. The bounded
+# Latest walk and detail waits are accounted for in story68-flow-timeouts.
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-72-calm-community-with-an-empty-state
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-94-swipe-through-community-photos
 - tapOn:
     id: tab-community
     retryTapIfNoChange: true
@@ -26,11 +27,37 @@ appId: ${MAESTRO_APP_ID}
 - assertNotVisible:
     id: community-feed-empty
     label: 'feed_empty_state'
+# Reopening after a share can leave the list scrolled below the photo controls.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: community-feed-next
+          direction: UP
+          timeout: 12000
+          centerElement: true
+          label: 'latest_navigation_not_reachable'
+- repeat:
+    while:
+      notVisible:
+        id: community-card-open-${MAESTRO_POST_ID}
+    times: 2
+    commands:
+      - tapOn:
+          id: community-feed-next
+- extendedWaitUntil:
+    visible:
+      id: community-card-open-${MAESTRO_POST_ID}
+    timeout: 6000
+    label: 'owned_post_not_reached_through_latest'
+# Keep the nightly's title launcher. The selected photo is already the exact owned ID.
 - scrollUntilVisible:
     element:
       id: community-card-title-${MAESTRO_POST_ID}
     direction: DOWN
-    timeout: 30000
+    timeout: 12000
     centerElement: true
     label: 'owned_post_title_not_reachable'
 - tapOn:

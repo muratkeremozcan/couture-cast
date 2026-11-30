@@ -46,30 +46,34 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
   setupCommunityGridSurface()
 
   describe('feed lifecycle', () => {
-    it('6.1-WEB-001 shows decorative skeletons, then the feed, with exactly one live region', async () => {
+    it('6.1-WEB-001 shows one decorative photo placeholder before mounting the feed', async () => {
       signIn()
+      const initialPage = Promise.withResolvers<void>()
       useMswHandlers(
         http.get(FEED_PATH, async () => {
-          await delay(20)
+          await initialPage.promise
           return feedBody({ items: [item()] })
         })
       )
-      renderGrid()
+      try {
+        renderGrid()
+        const skeleton = await screen.findByTestId('community-feed-loading')
+        // The existing live region handles announcements for the decorative placeholder.
+        expect(skeleton).toHaveAttribute('aria-hidden', 'true')
+        expect(within(skeleton).getAllByTestId('lookbook-card-skeleton')).toHaveLength(1)
+        expect(screen.queryByTestId('community-card-grid')).not.toBeInTheDocument()
+        expect(
+          screen.queryByTestId('community-feed-photo-browser')
+        ).not.toBeInTheDocument()
 
-      const skeletons = await screen.findByTestId('community-feed-loading')
-      // Decorative, not a second announcement: `role="status"` here is what made
-      // `getByRole('status')` ambiguous across the three tests this file replaces.
-      expect(skeletons).toHaveAttribute('aria-hidden', 'true')
-      expect(within(skeletons).getAllByTestId('lookbook-card-skeleton')).toHaveLength(4)
-      expect(screen.getByTestId('community-card-grid')).toHaveAttribute(
-        'aria-busy',
-        'true'
-      )
-
-      const liveRegions = screen.getAllByRole('status')
-      expect(liveRegions).toHaveLength(1)
-      expect(liveRegions[0]).toBe(screen.getByTestId('community-live-region'))
-      expect(liveRegions[0]).toHaveTextContent('Loading community looks')
+        const liveRegion = screen.getByTestId('community-live-region')
+        expect(screen.getAllByRole('status')).toEqual([liveRegion])
+        await waitFor(() =>
+          expect(liveRegion).toHaveTextContent('Loading community looks')
+        )
+      } finally {
+        initialPage.resolve()
+      }
 
       await screen.findByTestId('lookbook-card-post-1')
       expect(screen.queryByTestId('community-feed-loading')).not.toBeInTheDocument()
@@ -439,7 +443,7 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
       renderGrid()
 
       await screen.findByTestId('lookbook-card-post-1')
-      await user.click(screen.getByTestId('load-more-button'))
+      await user.click(screen.getByTestId('community-feed-next'))
       await screen.findByTestId('lookbook-card-post-2')
 
       const pagedUrl = new URL(urls[1] ?? '')

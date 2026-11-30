@@ -136,6 +136,7 @@ function CommunityContent({ postActionSlot }: { postActionSlot: HTMLElement | nu
         returnPath="/community"
         newPostEmphasis="primary"
         highlightedCardId={current?.cardId}
+        highlightedIntent={hasNotification ? (query ?? undefined) : undefined}
         spotlightFocusIntent={spotlightIntent}
       />
     </div>

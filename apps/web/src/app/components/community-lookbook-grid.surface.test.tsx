@@ -3,6 +3,7 @@
 // Community grid journeys through the real web transport and MSW.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-72-calm-community-with-an-empty-state
 import {
+  enterCommunitySpotlight,
   openCommunityCardActions,
   selectCommunityClimate,
 } from '../../test-utils/community-ui'
@@ -90,6 +91,7 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
       ['', 'post-1'],
       ['spotlight-', 'spot-1'],
     ]) {
+      if (scope) await enterCommunitySpotlight()
       const card = within(await screen.findByTestId(scope + 'lookbook-card-' + id))
       const title = card.getByTestId(scope + 'title-' + id)
       const author = card.getByTestId(scope + 'author-name-' + id)
@@ -265,7 +267,14 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
         http.get(FEED_PATH, ({ request }) =>
           new URL(request.url).searchParams.get('mode') === 'cold_dry'
             ? errorBody(401, 'Missing or invalid authentication headers.', 'Unauthorized')
-            : feedBody({ items: [item()], activeChallenge: CHALLENGE, mode: 'auto' })
+            : feedBody({
+                items: [
+                  item(),
+                  item({ id: 'post-2', title: 'Previously visible photo' }),
+                ],
+                activeChallenge: CHALLENGE,
+                mode: 'auto',
+              })
         )
       )
       const user = userEvent.setup()
@@ -273,6 +282,11 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
 
       await screen.findByTestId('challenge-participate-button')
       expect(screen.getByTestId('create-post-button')).toBeInTheDocument()
+      await user.click(await screen.findByTestId('community-feed-next'))
+      await screen.findByTestId('lookbook-card-post-2')
+      expect(screen.getByTestId('community-live-region')).toHaveTextContent(
+        'Previously visible photo'
+      )
 
       await selectCommunityClimate(user, 'cold_dry')
 
@@ -281,6 +295,11 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
       )
       expect(screen.queryByTestId('challenge-participate-button')).not.toBeInTheDocument()
       expect(screen.queryByTestId('create-post-button')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('community-feed-photo-browser')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('lookbook-card-post-2')).not.toBeInTheDocument()
+      expect(screen.getByTestId('community-live-region')).not.toHaveTextContent(
+        'Previously visible photo'
+      )
       expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute(
         'href',
         '/signin'
@@ -625,6 +644,7 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
       )
       // Story 6.7b: only the response's own sponsorship block makes a card claim
       // a commercial relationship.
+      await userEvent.click(screen.getByTestId('community-feed-next'))
       await screen.findByTestId('lookbook-card-post-2')
       expect(screen.queryByTestId('sponsored-badge-post-2')).not.toBeInTheDocument()
     })
@@ -654,7 +674,14 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
       )
 
       releaseFeed()
-      await screen.findByTestId('lookbook-card-post-1')
+      await waitFor(() =>
+        expect(screen.getByTestId('community-card-grid')).toHaveAttribute(
+          'aria-busy',
+          'false'
+        )
+      )
+      expect(screen.getByTestId('lookbook-card-post-2')).toHaveFocus()
+      expect(screen.queryByTestId('lookbook-card-post-1')).toBeNull()
       // A polite region speaks what it holds, so the feed's message must not replace the
       // focus message: both stay, in the order they happened.
       await waitFor(() =>
@@ -672,18 +699,10 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
       )
       renderGrid({ highlightedCardId: 'post-2' })
 
-      // The deep-link detail can render post-2 before the feed page that holds post-1 lands,
-      // so each card is looked up again once the feed has arrived.
-      await waitFor(() => {
-        expect(screen.getByTestId('lookbook-card-post-1')).toHaveAttribute(
-          'data-highlighted',
-          'false'
-        )
-        expect(screen.getByTestId('lookbook-card-post-2')).toHaveAttribute(
-          'data-highlighted',
-          'true'
-        )
-      })
+      expect(await screen.findByTestId('lookbook-card-post-2')).toHaveAttribute(
+        'data-highlighted',
+        'true'
+      )
       await waitFor(() =>
         expect(screen.getByTestId('lookbook-card-post-2')).toHaveFocus()
       )
@@ -691,6 +710,17 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
         expect(screen.getByTestId('community-live-region')).toHaveTextContent(
           'Focused on the highlighted look.'
         )
+      )
+      await waitFor(() =>
+        expect(screen.getByTestId('community-feed-previous')).toHaveAttribute(
+          'aria-disabled',
+          'false'
+        )
+      )
+      await userEvent.click(screen.getByTestId('community-feed-previous'))
+      expect(await screen.findByTestId('lookbook-card-post-1')).toHaveAttribute(
+        'data-highlighted',
+        'false'
       )
     })
 
@@ -739,14 +769,21 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
         const initialReads = detailReads
         refreshed = true
         try {
-          if (append) await user.click(screen.getByTestId('load-more-button'))
+          if (append && offPage) {
+            await user.click(screen.getByTestId('community-feed-next'))
+            await screen.findByTestId('lookbook-card-post-1')
+          }
+          if (append) await user.click(screen.getByTestId('community-feed-next'))
           else await selectCommunityClimate(user, 'all')
-          await waitFor(() => expect(detailReads).toBeGreaterThan(initialReads))
+          if (!append)
+            await waitFor(() => expect(detailReads).toBeGreaterThan(initialReads))
+          const active =
+            append && !offPage ? 'lookbook-card-post-2' : 'lookbook-card-post-1'
           expect(
             within(screen.getByTestId('community-card-grid'))
               .getAllByRole('article')
               .map((card) => card.getAttribute('data-testid'))
-          ).toEqual(['lookbook-card-post-1', 'lookbook-card-post-2'])
+          ).toEqual([active])
           releaseDetail()
           await waitFor(() =>
             expect(screen.getByTestId('community-card-grid')).toHaveAttribute(
@@ -758,7 +795,18 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
             within(screen.getByTestId('community-card-grid'))
               .getAllByRole('article')
               .map((card) => card.getAttribute('data-testid'))
-          ).toEqual(['lookbook-card-post-1', 'lookbook-card-post-2'])
+          ).toEqual([active])
+          if (append && offPage) {
+            await user.click(screen.getByTestId('community-feed-next'))
+            const resolved = await screen.findByTestId('lookbook-card-post-2')
+            expect(
+              within(screen.getByTestId('community-card-grid')).getAllByRole('article')
+            ).toEqual([resolved])
+            expect(screen.getByTestId('community-feed-next')).toHaveAttribute(
+              'aria-disabled',
+              'true'
+            )
+          }
         } finally {
           releaseDetail()
         }
@@ -790,14 +838,18 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
         )
       )
 
-      // The deep-link look renders first; the feed's two looks follow once its read lands.
-      await waitFor(() => {
-        const cards = within(screen.getByTestId('community-card-grid')).getAllByRole(
-          'article'
-        )
-        expect(cards).toHaveLength(3)
-        expect(cards[0]).toBe(card)
-      })
+      const grid = within(screen.getByTestId('community-card-grid'))
+      expect(grid.getAllByRole('article')).toEqual([card])
+      const user = userEvent.setup()
+      const next = screen.getByTestId('community-feed-next')
+      await user.click(next)
+      expect(grid.getAllByRole('article')).toEqual([
+        await screen.findByTestId('lookbook-card-post-1'),
+      ])
+      await user.click(next)
+      expect(grid.getAllByRole('article')).toEqual([
+        await screen.findByTestId('lookbook-card-post-2'),
+      ])
     })
 
     it('6.1-WEB-071 adds nothing for a deep-link target it may not see', async () => {
@@ -898,14 +950,21 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
       )
     })
 
-    it('6.1-WEB-055 stacks the grid into one column in the mobile preview frame', async () => {
+    it('6.1-WEB-055 shows one stacked photo in the mobile preview frame', async () => {
       signIn()
       useMswHandlers(feedHandler({ items: [item(), item({ id: 'post-2' })] }))
       renderGrid({ isMobilePreview: true })
 
-      await screen.findByTestId('lookbook-card-post-1')
+      const first = await screen.findByTestId('lookbook-card-post-1')
       const grid = screen.getByTestId('community-card-grid')
-      expect(grid).toHaveClass('grid-cols-1')
+      expect(screen.getByTestId('community-feed-photo-browser')).toHaveClass(
+        'flex',
+        'flex-col'
+      )
+      expect(within(grid).getAllByRole('article')).toEqual([first])
+      await userEvent.click(screen.getByTestId('community-feed-next'))
+      const second = await screen.findByTestId('lookbook-card-post-2')
+      expect(within(grid).getAllByRole('article')).toEqual([second])
       // The tablet pill treatment is what the simulated device frame drops.
       expect(grid.className).not.toContain('min-[768px]:grid-cols-2')
       expect(screen.getByTestId('community-climate-filter').className).not.toContain(
@@ -934,6 +993,7 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
       const { container } = renderGrid()
 
       await screen.findByTestId('lookbook-card-post-1')
+      await userEvent.click(screen.getByTestId('community-feed-next'))
       await screen.findByTestId('sponsored-cta-post-2')
 
       const results = await axe.run(container, {

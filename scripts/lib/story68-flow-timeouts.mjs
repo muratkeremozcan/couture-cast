@@ -46,20 +46,23 @@ export const EXPO_GO_OPEN_WORST_CASE_MS =
   EXPO_GO_TAPS * EXPO_GO_TAP_MS
 
 /**
- * open-post.yaml waits for Community (10 s), the feed (20 s), the title scroll (30 s),
- * the detail (15 s), the Share control scroll (30 s) and the preview (20 s), plus three
- * feed-state checks. Each of the three Share attempts budgets two title guards, the iOS
- * lift swipe and a 5 s wait for the composer title.
+ * open-post.yaml waits for Community (10 s), the feed (20 s), the selected photo (6 s),
+ * its title (12 s), detail (15 s), the Share control scroll (30 s) and preview (20 s). Three
+ * feed-state checks and the iOS scroll restore (12 s) precede the walk. Each Next
+ * iteration budgets a guard and tap.
+ * Each Share attempt budgets two title guards, the iOS lift and a 5 s composer wait.
  */
+const OPEN_POST_TIMEOUT_MS = 362_500
+const OPEN_POST_NEXT_ATTEMPTS = 2
 export const OPEN_POST_TAP_ATTEMPTS = 3
 export const OPEN_POST_PRESS_WAIT_MS = 5_000
 // The attempt guard, the lift swipe and the guard before the tap each cost one budgeted step.
 export const OPEN_POST_ATTEMPT_STEPS = 3
-const OPEN_POST_TIMEOUT_MS = 362_500
 export const OPEN_POST_WORST_CASE_MS =
   FLOW_STARTUP_MS +
-  125_000 +
-  3 * CONDITION_CHECK_MS +
+  113_000 +
+  12_000 +
+  (3 + OPEN_POST_NEXT_ATTEMPTS * 2) * CONDITION_CHECK_MS +
   OPEN_POST_TAP_ATTEMPTS *
     (OPEN_POST_PRESS_WAIT_MS + OPEN_POST_ATTEMPT_STEPS * CONDITION_CHECK_MS)
 

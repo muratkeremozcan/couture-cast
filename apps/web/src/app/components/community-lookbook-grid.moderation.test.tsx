@@ -478,6 +478,8 @@ describe('CommunityLookbookGrid (Story 6.1)', () => {
       // substring-matching toHaveTextContent would still pass if the self-label regressed.
       expect(screen.getByTestId('author-name-self-post').textContent).toBe('You')
 
+      await userEvent.click(screen.getByTestId('community-feed-next'))
+      await screen.findByTestId('lookbook-card-post-1')
       expect(screen.getByTestId('report-button-post-1')).toBeInTheDocument()
       expect(screen.queryByTestId('withdraw-button-post-1')).not.toBeInTheDocument()
     })

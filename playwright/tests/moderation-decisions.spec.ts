@@ -12,7 +12,11 @@
 // RESTRICT key.
 // The flags stay at the seeded value (RG5), so a disabled state on a local stack is a routed answer plus the
 // real flag in the API integration suite.
-import { selectCommunityClimate } from '../support/helpers/community-ui'
+import {
+  enterCommunitySpotlight,
+  selectCommunityClimate,
+  selectLatestCommunityPost,
+} from '../support/helpers/community-ui'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -451,15 +455,8 @@ async function openCommunity(page: Page, postId: string) {
   })
   await selectCommunityClimate(page, 'all')
   expect((await answered).status()).toBe(200)
-  // Looks seeded by parallel workers since can push this one past the first page, so walk until it shows.
-  const grid = page.getByTestId('community-card-grid')
-  const more = page.getByRole('button', { name: 'Load more looks' })
-  for (let attempt = 0; attempt < 10; attempt++) {
-    await expect(grid).toHaveAttribute('aria-busy', 'false')
-    if ((await cardOf(page, postId).count()) > 0 || !(await more.isEnabled())) break
-    await more.click()
-  }
-  await expect(cardOf(page, postId)).toBeVisible()
+  // Parallel publications can push this fixture through the first page and ten later pages.
+  await selectLatestCommunityPost(page, postId, 'next', 11 * 12 - 1)
 }
 
 const horizontalOverflow = (page: Page) =>
@@ -1483,6 +1480,7 @@ test.describe('Moderation decisions, seeded (Story 6.11)', () => {
       plan.posts[0]!.caption!
     )
     await browserView.goto(COMMUNITY_URL)
+    await enterCommunitySpotlight(browserView)
     await expect(
       browserView.getByTestId(`spotlight-lookbook-card-${plan.expectedOrder[1]!}`)
     ).toBeVisible()

@@ -714,6 +714,13 @@
         "insufficient_usable_days": "There is not enough recent forecast data to match your climate, so you are seeing looks from every climate band."
       }
     },
+    "photoBrowser": {
+      "latest": "Latest",
+      "previous": "Previous post",
+      "next": "Next post",
+      "announce": "Showing {{title}}",
+      "end": "You’re at the last post."
+    },
     "feed": {
       "loading": "Loading community looks",
       "announceLoaded": "Showing {{filter}} looks. {{count}} loaded.",
@@ -731,6 +738,7 @@
       "detailTitle": "Shared look"
     },
     "spotlight": {
+      "back": "Back to Latest",
       "eyebrow": "City Spotlight",
       "heading": "Spotlight in {{area}}",
       "headingFallback": "City Spotlight",

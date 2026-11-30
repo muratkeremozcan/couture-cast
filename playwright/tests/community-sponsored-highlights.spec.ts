@@ -9,7 +9,11 @@
 // changed. The opt-out test changes only its own fresh account's preference and
 // restores it. The Show new looks journey links a look it publishes itself, on
 // the isolated local database, and removes the link and the look afterwards.
-import { selectCommunityClimate } from '../support/helpers/community-ui'
+import {
+  enterCommunitySpotlight,
+  revealBufferedCommunityPost,
+  selectCommunityClimate,
+} from '../support/helpers/community-ui'
 import type { BrowserContext, Page, Request } from '@playwright/test'
 import { log } from '@seontechnologies/playwright-utils/log'
 import {
@@ -168,6 +172,7 @@ async function recordShownEvents(page: Page) {
 
 async function settledSpotlight(page: Page) {
   await selectCommunityClimate(page, 'all')
+  await enterCommunitySpotlight(page)
   await expect(
     page.getByTestId(`spotlight-lookbook-card-${SPONSORED_POST_ID}`)
   ).toBeVisible()
@@ -783,19 +788,7 @@ engagementTest.describe('Story 6.7b sponsored look through Show new looks', () =
         await log.step('The reader reveals it from Show new looks')
         const insert = page.getByRole('button', { name: /Show \d+ new look/ })
         await expect(insert).toBeVisible({ timeout: 10_000 })
-        const card = page.getByTestId(`lookbook-card-${published.postId}`)
-        await expect(card).toHaveCount(0)
-        await insert.focus()
-        await page.keyboard.press('Enter')
-        // Other specs publish in parallel, so the first banner can announce their
-        // look before this one is buffered; insert again until this one is in.
-        await expect(async () => {
-          if ((await card.count()) === 0 && (await insert.isVisible())) {
-            await insert.focus()
-            await page.keyboard.press('Enter')
-          }
-          await expect(card).toBeVisible({ timeout: 1_000 })
-        }).toPass({ timeout: 20_000 })
+        const card = await revealBufferedCommunityPost(page, published.postId)
 
         await log.step('The revealed card discloses the partner and offers the CTA')
         await expect(page.getByTestId(`sponsored-badge-${published.postId}`)).toHaveText(

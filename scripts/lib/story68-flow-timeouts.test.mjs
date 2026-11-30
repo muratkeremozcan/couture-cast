@@ -87,13 +87,12 @@ function declaredOpenPostWorstCase() {
       (total, match) => total + Number(match[1]),
       0
     )
-    const repeats = (block.match(/^\s*times:/gm) ?? []).length
     const swipes = (block.match(/^\s*- swipe:/gm) ?? []).length
     const asserts = (block.match(/^\s*-? ?assert(?:Not)?Visible:/gm) ?? []).length
     // The guarded opener attempt checks the composer title before it lifts and taps.
     const guards = (block.match(/^\s*when:\n\s*notVisible:/gm) ?? []).length
-    // Each repeat iteration holds its own swipe; the remaining swipes are single steps.
-    return { waits, steps: iterations + (swipes - repeats) + asserts + guards }
+    // Each Latest repeat iteration budgets both the condition check and its Next tap.
+    return { waits, steps: iterations * 2 + swipes + asserts + guards }
   }
   const sum = (parts) =>
     parts.reduce(
@@ -135,7 +134,7 @@ describe('Maestro flow timeouts', () => {
     const { ios, android } = declaredOpenPostWorstCase()
     assert.equal(OPEN_POST_WORST_CASE_MS, Math.max(ios, android))
     assert.ok(flowTimeoutMs(openPost) >= Math.max(ios, android) * FLOW_TIMEOUT_MARGIN)
-    // The original process cap still applies after the shorter feed walk.
+    // Keep the original process cap for the bounded Latest walk.
     assert.equal(flowTimeoutMs(openPost), 362_500)
   })
 

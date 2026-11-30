@@ -171,7 +171,7 @@ communityTest.describe('6.2 community publication journey', () => {
 
       await log.step('The published look is visible to its author on the feed')
       await page.goto(COMMUNITY_ROUTE)
-      await expect(page.getByTestId(`lookbook-card-${postId}`)).toBeVisible()
+      await selectLatestCommunityPost(page, postId)
     }
   )
 
@@ -395,3 +395,4 @@ async function signUpSecondMember(
   communityApi.trackUser(userId)
   return userId
 }
+import { selectLatestCommunityPost } from '../support/helpers/community-ui'

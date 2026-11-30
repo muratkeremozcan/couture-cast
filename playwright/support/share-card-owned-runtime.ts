@@ -13,6 +13,7 @@ import type { InterceptNetworkCallFn } from '@seontechnologies/playwright-utils/
 import { decodeShareCardBase64, validateShareCardPng } from '@couture/api-client'
 import { afterInitialCommunityVerification } from '../../scripts/lib/story68-browser-watermark.mjs'
 import { expect } from './fixtures/share-card-fixtures'
+import { selectLatestCommunityPost } from './helpers/community-ui'
 export const directory = path.resolve(
   process.env.CC68_HARNESS_DIR ?? '_bmad-output/test-artifacts/story-6-8/runtime'
 )
@@ -180,9 +181,8 @@ export async function loadOwnFeed(
   return new URL(verified.request!.url()).origin
 }
 export async function openOwnCommunityDetail(page: Page) {
-  await page
-    .getByTestId(new RegExp('^(spotlight-)?lookbook-open-' + fixture.postId + '$'))
-    .click()
+  const card = await selectLatestCommunityPost(page, fixture.postId)
+  await card.getByTestId(`lookbook-open-${fixture.postId}`).click()
   return page.getByTestId('community-detail')
 }
 
