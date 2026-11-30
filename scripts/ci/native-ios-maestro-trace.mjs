@@ -608,6 +608,12 @@ const OPENER_EVENTS = new Set([
   'composer-prepare',
   'reset-identity',
   'reset-blur',
+  'today-details-collapsed-eligible',
+  'today-details-collapsed-ineligible',
+  'today-details-expanded-eligible',
+  'today-details-expanded-ineligible',
+  'today-details-press-collapsed',
+  'today-details-press-expanded',
 ])
 
 /** The app's own opener trace (fixture build only): closed event names with ms offsets. */
@@ -634,7 +640,10 @@ export function readIosOpenerTrace({ device, appId, spawn = spawnSync }) {
         event: row.e,
         ms: Math.round(row.t),
         // Only a small count (an input length) may ride along; nothing else is read.
-        ...(Number.isSafeInteger(row.n) && row.n >= 0 && row.n <= 99
+        ...(!row.e.startsWith('today-details-') &&
+        Number.isSafeInteger(row.n) &&
+        row.n >= 0 &&
+        row.n <= 99
           ? { length: row.n }
           : {}),
       }))

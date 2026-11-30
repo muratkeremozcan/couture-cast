@@ -1,0 +1,38 @@
+# Learning path Step 103. The owned iOS Release Home figure uses the real Details button.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-103-repair-mobile-nightly-home-and-share-witnesses
+appId: ${MAESTRO_APP_ID}
+---
+- scrollUntilVisible:
+    element:
+      id: today-outfit-details
+      above:
+        id: tab-home
+    direction: DOWN
+    timeout: 10000
+- assertVisible:
+    id: today-outfit-details-collapsed
+- tapOn:
+    id: today-outfit-details
+    retryTapIfNoChange: false
+- assertVisible:
+    id: today-outfit-details-expanded
+- scrollUntilVisible:
+    element:
+      id: outfit-figure
+      text: '^Preview outfit$'
+      above:
+        id: tab-home
+    direction: DOWN
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: today-outfit-details
+    direction: UP
+    timeout: 10000
+- tapOn:
+    id: today-outfit-details
+    retryTapIfNoChange: false
+- assertVisible:
+    id: today-outfit-details-collapsed
+- assertNotVisible:
+    id: outfit-figure

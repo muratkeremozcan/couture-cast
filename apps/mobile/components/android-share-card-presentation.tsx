@@ -158,6 +158,7 @@ export function AndroidShareCardPresentation({
       {children}
       {current && (
         <ShareCardComposer
+          key={current.dialogSerial}
           source={current.source}
           open={current.open}
           watermark={current.watermark}

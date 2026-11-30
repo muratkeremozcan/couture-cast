@@ -2,13 +2,60 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-48-safe-branded-share-card-export
 // Learning path Step 58: Production status and nightly health.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-58-production-status-and-nightly-health
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-103-repair-mobile-nightly-home-and-share-witnesses
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
+import { parse } from 'yaml'
 
 const dir = fileURLToPath(new URL('../../maestro/story68/', import.meta.url))
 const read = (name) => fs.readFileSync(`${dir}${name}`, 'utf8')
+
+test('an owned proof requires the committed Details row before making a press', () => {
+  const subflow = read('../subflows/open-today-outfit-details.yaml')
+  assert.match(
+    subflow,
+    /scrollUntilVisible:\s+element:\s+id: 'today-outfit-details'[\s\S]*MAESTRO_CC68_REQUIRE_TODAY_DETAILS === '1'[\s\S]*assertVisible:\s+id: today-outfit-details-\(collapsed\|expanded\)\s+label: today_outfit_details_committed_state_required\s+- runFlow:\s+when:\s+visible:\s+id: today-outfit-details-collapsed/
+  )
+  assert.match(
+    subflow,
+    /visible:\s+id: today-outfit-details-collapsed\s+commands:\s+- tapOn:\s+id: today-outfit-details\s+retryTapIfNoChange: false\s+- assertVisible:\s+id: today-outfit-details-expanded/
+  )
+})
+
+test('guarded Details expands once and legacy Details still uses the comfort-note witness', () => {
+  const [, , guarded, legacy] = parse(
+    read('../subflows/open-today-outfit-details.yaml').split(/^---$/m)[1]
+  )
+  const cases = [
+    { name: 'guarded collapsed', visible: ['today-outfit-details-collapsed'], taps: 1 },
+    {
+      name: 'guarded expanded with notes offscreen',
+      visible: ['today-outfit-details-expanded'],
+      taps: 0,
+    },
+    { name: 'legacy collapsed', visible: [], taps: 1 },
+    {
+      name: 'legacy expanded with notes visible',
+      visible: ['outfit-comfort-notes'],
+      taps: 0,
+    },
+  ]
+  for (const { name, visible, taps } of cases) {
+    const shown = (selector) =>
+      visible.some((id) => new RegExp(`^(?:${selector.id})$`).test(id))
+    const tapCommands = [guarded.runFlow, legacy.runFlow]
+      .filter(({ when }) =>
+        when.visible ? shown(when.visible) : !shown(when.notVisible)
+      )
+      .flatMap(({ commands }) =>
+        commands.flatMap(({ tapOn }) => (tapOn ? [tapOn.id] : []))
+      )
+    assert.deepEqual(tapCommands, Array(taps).fill('today-outfit-details'), name)
+  }
+})
+
 // Runs 26 and 27: the Home ScrollView has a sticky chip bar over its content, and the iOS scroll
 // (centerElement true) left the opener under it, so the tap hit a chip. On iOS the opener is never
 // centred: the flows go back to scroll offset 0 and only scroll when it is below the fold.

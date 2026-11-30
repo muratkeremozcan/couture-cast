@@ -276,6 +276,7 @@ export async function runScreenJourney({
         assertColdControl({
           platform,
           androidApi,
+          mount: screen.mount,
           base: cold[base].reference,
           target: cold[scale].reference,
           probes: screen.probes,

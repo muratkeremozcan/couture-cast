@@ -32,7 +32,10 @@ import {
   xcodebuildFailureReport,
 } from './lib/share-card-audit-report.mjs'
 import { summarizeNativeFlowFailure } from './lib/share-card-native-failure.mjs'
-import { recordNativeFlowDiagnostics } from './lib/share-card-native-diagnostics.mjs'
+import {
+  readAndroidReceiverReturnShape,
+  recordNativeFlowDiagnostics,
+} from './lib/share-card-native-diagnostics.mjs'
 import { clearAuditScreens, exportAuditScreens } from './lib/share-card-audit-screens.mjs'
 import { assertShareCardDialogStatusBar } from './lib/share-card-system-bars.mjs'
 import { withColdAndroidFontScale } from './lib/story68-cold-font-scale.mjs'
@@ -476,6 +479,16 @@ function localeEnv() {
   }
 }
 function maestro(flow, env = {}, secret = '', attempt = 0) {
+  function nativeFlowError(output) {
+    const error = new Error(`native_flow_failed:${flow}`)
+    if (
+      platform === 'android' &&
+      flow === 'maestro/story68/close-post-share.yaml' &&
+      env.MAESTRO_CC101_RECEIVER_RETURN === '1'
+    )
+      error.receiverReturnShape = readAndroidReceiverReturnShape(output)
+    return error
+  }
   requireDevice()
   const started = Date.now()
   const apiLogFromByte = logSize(path.join(directory, 'api.log'))
@@ -618,7 +631,7 @@ function maestro(flow, env = {}, secret = '', attempt = 0) {
     { mode: 0o600 }
   )
   if (recoverSnapshot) return maestro(flow, env, secret, attempt + 1)
-  if (result.status !== 0) throw new Error(`native_flow_failed:${flow}`)
+  if (result.status !== 0) throw nativeFlowError(successOutput)
   recordIosCommandTimings({
     platform,
     flow,
@@ -1744,7 +1757,13 @@ if (command === 'prebuild') {
   const fixture = (mode) =>
     openUrl(`couturecast-story68://__story68__/share-card?mode=${mode}`)
   const close = () => maestro('maestro/story68/cancel.yaml')
-  const open = (source) => maestro(`maestro/story68/open-${source}.yaml`)
+  const open = (source) =>
+    maestro(
+      `maestro/story68/open-${source}.yaml`,
+      platform === 'ios' && source === 'outfit' && activeLocale === 'pt-PT'
+        ? { MAESTRO_CC68_REQUIRE_TODAY_DETAILS: '1' }
+        : {}
+    )
   const originals = () => JSON.stringify(nativeOriginalPaths().sort())
   const assertUnchanged = (before) => {
     if (originals() !== before) throw new Error('unexpected_native_import')

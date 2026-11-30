@@ -1,5 +1,6 @@
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-103-repair-mobile-nightly-home-and-share-witnesses
 //
 // F-00: the oracle judged on recorded and derived hierarchies before it judges any device run.
 import assert from 'node:assert/strict'
@@ -188,6 +189,43 @@ describe('expected text scaling', () => {
 })
 
 describe('evaluateLiveFontChange', () => {
+  test('accounts for the witnessed iOS Today figure in each cross-scale direction', () => {
+    const figure = JSON.stringify(['outfit-figure', 'Preview outfit'])
+    const reason = JSON.stringify(['today-outfit-weather-reason', 'Weather reason'])
+    const inline = {
+      ...stage('before'),
+      fullText: [figure, reason],
+      homeFigure: { placement: 'inline', name: 'Preview outfit' },
+    }
+    const compact = {
+      ...stage('settled'),
+      fontScale: 1.786,
+      fullText: [reason],
+      homeFigure: { placement: 'details', name: 'Preview outfit' },
+    }
+    const compare = (before, settled, mount = 'home') =>
+      evaluateLiveFontChange({
+        ...fixedChange(),
+        platform: 'ios',
+        mount,
+        before,
+        immediate: { ...settled, stage: 'immediate' },
+        settled,
+        cold: { ...settled, stage: 'cold' },
+      }).checks.fullText.pass
+
+    assert.equal(compare(inline, compact), true)
+    assert.equal(compare(compact, inline), true)
+    assert.equal(compare(inline, { ...compact, homeFigure: undefined }), false)
+    assert.equal(compare({ ...inline, fullText: [reason] }, compact), false)
+    assert.equal(
+      compare({ ...inline, fullText: [figure, figure, reason] }, compact),
+      false
+    )
+    assert.equal(compare(inline, { ...compact, fullText: [] }), false)
+    assert.equal(compare(inline, compact, 'settings'), false)
+  })
+
   test('the Story 6.8 baseline is a known residual: small text stale, large text correct', () => {
     const { verdict, checks } = evaluateLiveFontChange(bugChange())
     assert.equal(verdict, 'known-residual')

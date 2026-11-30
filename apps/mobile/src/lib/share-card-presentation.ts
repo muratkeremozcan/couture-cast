@@ -7,6 +7,7 @@ import type { RetainedFaceCovers } from './share-card-face-cover'
 
 type Draft = Readonly<{
   serial: number
+  dialogSerial?: number
   source: ShareCardSource
   member: string
   scope: ShareCardHeadingScope
@@ -95,6 +96,7 @@ export function openShareCardPresentation(
     JSON.stringify(previous.source) === JSON.stringify(source)
   const draft: Draft = {
     serial: ++serial,
+    dialogSerial: previous?.dialogSerial,
     source: { ...source },
     member,
     scope,
@@ -107,6 +109,27 @@ export function openShareCardPresentation(
   publish({ root: snapshot.root, draft })
   traceShareCardPresentation('open')
   return 'opened'
+}
+
+/** Present the detail's retained draft in a new native dialog above that detail. */
+export function reopenDetailShareCardPresentation(
+  root: object,
+  detailAccess: ShareCardSourceAccess,
+  node: () => number | null
+) {
+  const draft = snapshot.draft
+  if (
+    !owns(root) ||
+    !draft?.open ||
+    draft.sourceAccess !== detailAccess ||
+    detailAccess.snapshot().retired
+  )
+    return false
+  const nextSerial = ++serial
+  detailAccess.recheckPresentation()
+  invoker = { root, serial: nextSerial, node }
+  publish({ root, draft: { ...draft, serial: nextSerial, dialogSerial: nextSerial } })
+  return true
 }
 export function changeShareCardWatermark(
   root: object,
@@ -148,11 +171,20 @@ export function closeShareCardPresentation(root: object, draftSerial: number) {
   traceShareCardPresentation('close')
 }
 /** Actual navigation retires the visit. Root teardown itself retains the draft. */
-export function retireShareCardPresentation(root: object) {
+export function retireShareCardPresentation(
+  root: object,
+  detailAccess?: ShareCardSourceAccess
+) {
   if (snapshot.root !== root) return
+  if (
+    detailAccess &&
+    (!owns(root) || !snapshot.draft?.open || snapshot.draft.sourceAccess !== detailAccess)
+  )
+    return
   invoker = null
   snapshot.draft?.sourceAccess?.retire()
-  if (snapshot.draft) traceShareCardPresentation('retire')
+  if (snapshot.draft)
+    traceShareCardPresentation(detailAccess ? 'retire:detail' : 'retire')
   publish({ root, draft: null })
 }
 export function shareCardPresentationFocus(root: object, draftSerial: number) {

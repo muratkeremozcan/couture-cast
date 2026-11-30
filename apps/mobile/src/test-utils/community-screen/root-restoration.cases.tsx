@@ -2,6 +2,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-68-five-tab-navigation-and-back-pattern
 // Story CC-7.11 D12 (TEA): the post detail's title and back are its app top bar's; the old detail
 // title and Back ids are gone, so presence and absence read the detail layer itself.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-103-repair-mobile-nightly-home-and-share-witnesses
 import React, { useState } from 'react'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import { expect, it } from 'vitest'
@@ -18,6 +19,11 @@ import {
 import { CommunityScreen } from '@/src/features/community/community-screen'
 import { setMobileApplicationUserId } from '@/src/lib/mobile-auth'
 import { androidNavigationSnapshot } from '@/src/lib/android-navigation-restoration'
+import {
+  closeShareCardPresentation,
+  openShareCardPresentation,
+  shareCardPresentationSnapshot,
+} from '@/src/lib/share-card-presentation'
 import { server } from '@/src/test-utils/msw/server'
 import { item, serveFeed, feedJson } from './harness'
 import { enterCommunitySpotlight } from './interactions'
@@ -95,6 +101,105 @@ async function open() {
   return view
 }
 export function registerCommunityRootRestorationCases() {
+  it.each([
+    'detail draft',
+    'new same-post draft',
+    'different post draft',
+    'cancelled draft',
+  ] as const)(
+    'Android feed detail Back scopes retirement when the root holds the %s',
+    async (owner) => {
+      Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true })
+      act(() => setMobileApplicationUserId('root-member-a'))
+      serveFeed(() =>
+        feedJson({ items: [item({ author: { displayName: 'Own look', isSelf: true } })] })
+      )
+      const view = render(<Harness />)
+      try {
+        press(await screen.findByTestId('community-card-open-post-a'))
+        const detail = await screen.findByTestId('community-post-detail')
+        press(within(detail).getByTestId('community-share-card-open-post-a'))
+        const { root, draft } = shareCardPresentationSnapshot()
+        expect(draft).toMatchObject({ open: true, source: { postId: 'post-a' } })
+        expect(draft?.sourceAccess?.snapshot().retired).toBe(false)
+        if (owner === 'new same-post draft' || owner === 'different post draft') {
+          if (!root || !draft) throw new Error('Android root draft required')
+          act(() => {
+            const postId = owner === 'new same-post draft' ? 'post-a' : 'post-b'
+            openShareCardPresentation(
+              root,
+              { kind: 'community_post', postId },
+              'community'
+            )
+          })
+        }
+        if (owner === 'cancelled draft') {
+          press(await screen.findByTestId('share-card-watermark'))
+          press(screen.getByTestId('share-card-cancel'))
+          expect(detail).toBeVisible()
+          expect(shareCardPresentationSnapshot().draft).toMatchObject({
+            open: false,
+            watermark: false,
+          })
+        }
+        const beforeBack = shareCardPresentationSnapshot().draft
+
+        // The receiver can foreground the detail while this root draft remains open.
+        press(within(detail).getByTestId('app-top-bar-back'))
+        await waitFor(() =>
+          expect(screen.queryByTestId('community-post-detail')).toBeNull()
+        )
+
+        if (owner === 'detail draft')
+          expect(draft?.sourceAccess?.snapshot().retired).toBe(true)
+        expect(shareCardPresentationSnapshot().draft).toBe(
+          owner === 'detail draft' ? null : beforeBack
+        )
+      } finally {
+        view.unmount()
+        act(() => setMobileApplicationUserId(null))
+      }
+    }
+  )
+
+  it('Android detail Share presents its retained draft in a new dialog above the same post', async () => {
+    Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true })
+    act(() => setMobileApplicationUserId('root-member-a'))
+    serveFeed(() =>
+      feedJson({ items: [item({ author: { displayName: 'Own look', isSelf: true } })] })
+    )
+    const view = render(<Harness />)
+    try {
+      press(await screen.findByTestId('community-card-open-post-a'))
+      const detail = await screen.findByTestId('community-post-detail')
+      const opener = within(detail).getByTestId('community-share-card-open-post-a')
+      press(opener)
+      const title = await screen.findByTestId('share-card-title')
+      press(screen.getByTestId('share-card-watermark'))
+      const { root, draft } = shareCardPresentationSnapshot()
+      if (!root || !draft) throw new Error('Android root draft required')
+
+      // A second actual opener event is possible when the chooser puts the detail above Share.
+      press(opener)
+      expect(await screen.findByTestId('share-card-title')).not.toBe(title)
+      expect(shareCardPresentationSnapshot().draft).toMatchObject({
+        open: true,
+        watermark: false,
+        source: draft.source,
+        sourceAccess: draft.sourceAccess,
+      })
+      expect(shareCardPresentationSnapshot().draft?.serial).not.toBe(draft.serial)
+      act(() => closeShareCardPresentation(root, draft.serial))
+      expect(screen.getByTestId('share-card-title')).toBeVisible()
+      press(screen.getByTestId('share-card-cancel'))
+      await waitFor(() => expect(screen.queryByTestId('share-card-title')).toBeNull())
+      expect(opener).toBeVisible()
+    } finally {
+      view.unmount()
+      act(() => setMobileApplicationUserId(null))
+    }
+  })
+
   it('Android null-member token session opens Spotlight detail through the real screen', async () => {
     Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true })
     act(() => setMobileApplicationUserId(null))

@@ -1,4 +1,5 @@
 # CC-7.13: expose Today's share, swap and affiliate controls.
+# Step 103: follow the committed Details state on guarded proof builds.
 appId: ${MAESTRO_APP_ID}
 ---
 - scrollUntilVisible:
@@ -8,8 +9,26 @@ appId: ${MAESTRO_APP_ID}
     timeout: 30000
 - runFlow:
     when:
+      true: ${typeof MAESTRO_CC68_REQUIRE_TODAY_DETAILS === 'string' && MAESTRO_CC68_REQUIRE_TODAY_DETAILS === '1'}
+    commands:
+      - assertVisible:
+          id: today-outfit-details-(collapsed|expanded)
+          label: today_outfit_details_committed_state_required
+- runFlow:
+    when:
+      visible:
+        id: today-outfit-details-collapsed
+    commands:
+      - tapOn:
+          id: today-outfit-details
+          retryTapIfNoChange: false
+      - assertVisible:
+          id: today-outfit-details-expanded
+          label: today_outfit_details_expanded_after_press
+- runFlow:
+    when:
       notVisible:
-        id: 'outfit-comfort-notes'
+        id: today-outfit-details-(collapsed|expanded)|outfit-comfort-notes
     commands:
       - tapOn:
           id: 'today-outfit-details'

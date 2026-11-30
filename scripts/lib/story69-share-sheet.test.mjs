@@ -1189,9 +1189,13 @@ describe('runStory69ShareSheet', () => {
       .toBuffer()
   }
 
-  for (const [outcome, returnStatus, returnShape, trace] of [
-    ['matches with composer', 'COMPLETED', 'composer', ['close', 'retire']],
+  // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-103-repair-mobile-nightly-home-and-share-witnesses
+  for (const [outcome, returnStatus, returnShape, trace, closeFailed, capHit] of [
+    ['matches with composer', 'COMPLETED', 'composer', ['close']],
+    ['matches with detail retirement', 'SKIPPED', 'detail', ['retire:detail']],
     ['matches with owned detail', 'SKIPPED', 'detail', 'unavailable'],
+    ['matches but trace cap is hit', 'SKIPPED', 'detail', 'unavailable', false, true],
+    ['matches but detail Back fails', 'SKIPPED', 'detail', ['retire:detail'], true],
     ['mismatch', null, null, null],
     ['no new receipt', null, null, null],
   ]) {
@@ -1230,6 +1234,10 @@ describe('runStory69ShareSheet', () => {
           assert.deepEqual(env, { MAESTRO_CC101_RECEIVER_RETURN: '1' })
           assert.ok(logs.includes(expectedReceipt))
           steps.push('leave owned post')
+          if (closeFailed)
+            throw Object.assign(new Error(`native_flow_failed:${flow}`), {
+              receiverReturnShape: returnShape,
+            })
           const output = path.join(ctx.directory, 'receiver-return')
           fs.mkdirSync(output)
           fs.writeFileSync(
@@ -1271,26 +1279,26 @@ describe('runStory69ShareSheet', () => {
           return { status: 0, stdout: edited }
         }
         if (args.includes('logcat')) {
-          const count = args[5]
-          assert.ok(['1', '600'].includes(count))
+          const initial = args.includes('-t')
+          const epoch = '1796040000.123456'
           assert.deepEqual(args, [
             '-s',
             ctx.device,
             'logcat',
             '-d',
-            '-t',
-            count,
+            ...(initial ? ['-t', '600'] : ['-T', epoch, '-m', '600']),
             '-v',
             'threadtime',
             '-v',
             'epoch',
             '-v',
             'usec',
+            '-s',
+            'ReactNativeJS:V',
           ])
           assert.ok(options.timeout <= 1500)
-          const cursor =
-            '1796040000.123456 12 34 I ReactNativeJS: [cc68-presentation] retire earlier'
-          if (count === '1') {
+          const cursor = `${epoch} 12 34 I ReactNativeJS: [cc68-presentation] retire earlier`
+          if (initial) {
             steps.push('read chooser log cursor')
             return { status: 0, stdout: cursor + '\n' }
           }
@@ -1298,10 +1306,13 @@ describe('runStory69ShareSheet', () => {
           return {
             status: 0,
             stdout: [
-              ...(trace === 'unavailable' ? [] : [cursor]),
+              ...(trace === 'unavailable' && !capHit ? [] : [cursor]),
+              `${epoch} 12 34 I ReactNativeJS: [cc68-presentation] retire`,
               '1796040000.123457 12 34 I ReactNativeJS: [cc68-presentation] render',
-              '1796040000.123458 12 34 I ReactNativeJS: [cc68-presentation] close',
-              '1796040000.123459 12 34 I ReactNativeJS: [cc68-presentation] retire private text',
+              `1796040000.123458 12 34 I ReactNativeJS: [cc68-presentation] ${trace?.[0]} private text`,
+              ...(capHit
+                ? Array(596).fill('1796040000.123459 12 34 I ReactNativeJS: saturated')
+                : []),
             ].join('\n'),
           }
         }
@@ -1317,8 +1328,16 @@ describe('runStory69ShareSheet', () => {
       })
       t.mock.method(console, 'log', (line) => logs.push(line))
       if (returnShape) {
-        await runStory69ShareSheet(ctx)
-        assert.ok(logs.includes('CC101_ANDROID_EDITED_RECEIVER_PASS'))
+        if (closeFailed) {
+          await assert.rejects(
+            runStory69ShareSheet(ctx),
+            /native_flow_failed:maestro\/story68\/close-post-share.yaml/
+          )
+          assert.equal(reports.at(-1)[1].passed, false)
+        } else {
+          await runStory69ShareSheet(ctx)
+        }
+        assert.equal(logs.includes('CC101_ANDROID_EDITED_RECEIVER_PASS'), !closeFailed)
         assert.ok(
           logs.includes(
             JSON.stringify({
@@ -1329,12 +1348,13 @@ describe('runStory69ShareSheet', () => {
             })
           )
         )
-        assert.deepEqual(
-          events
-            .filter((event) => event.startsWith('flow '))
-            .map((event) => event.slice(5)),
-          shareSheetFlowRuns('android')
-        )
+        if (!closeFailed)
+          assert.deepEqual(
+            events
+              .filter((event) => event.startsWith('flow '))
+              .map((event) => event.slice(5)),
+            shareSheetFlowRuns('android')
+          )
       } else {
         await assert.rejects(runStory69ShareSheet(ctx), /share_handoff_digest_mismatch/)
         assert.equal(reports.at(-1)[1].passed, false)
@@ -1347,7 +1367,7 @@ describe('runStory69ShareSheet', () => {
         'chooser',
         'read receiver',
         ...(returnShape
-          ? ['read lease', 'read recent presentation trace', 'leave owned post']
+          ? ['read lease', 'leave owned post', 'read recent presentation trace']
           : []),
         'uninstall receiver',
       ])

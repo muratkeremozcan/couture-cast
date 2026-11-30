@@ -4,6 +4,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-26-chip-navigation-and-sticky-bottom-nav
 // Learning path Step 68: Five-tab navigation and back pattern.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-68-five-tab-navigation-and-back-pattern
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-103-repair-mobile-nightly-home-and-share-witnesses
 // Story CC-7.11 test owner (TEA): [Codex 7.11 #3], 7.11-NAT-032: the swap sheet title is the
 // layer's swipe handle; a swipe closes it like Back, keeps the garment and refocuses the tile.
 // Test design: _bmad-output/test-artifacts/test-design-7-11-five-tab-navigation-back-pattern.md.
@@ -19,6 +20,8 @@ import { http, HttpResponse } from 'msw'
 import TabOneScreen from '@/app/(tabs)/index'
 import { AccessibilityInfo, NativeModules, Platform, findNodeHandle } from 'react-native'
 import { registerShareCardHeading } from '@/src/lib/share-card-focus'
+import { shareCardFixtureEvidenceEnabled } from '@/src/lib/share-card-native-fixture'
+import { installShareCardOpenerTrace } from '@/src/lib/share-card-presentation-trace'
 import { AndroidShareCardPresentation } from '@/components/android-share-card-presentation'
 import {
   setMobileAccessTokenResolver,
@@ -76,6 +79,7 @@ vi.mock('expo-file-system/legacy', async () => {
 vi.mock('@/src/lib/use-share-card-status-bar', () => ({
   useShareCardStatusBar: () => true,
 }))
+vi.mock('@/src/lib/share-card-native-fixture', { spy: true })
 
 const { mockCapture, mockGetDistinctId } = vi.hoisted(() => ({
   mockCapture: vi.fn(),
@@ -135,6 +139,56 @@ describe('Mobile Hero Experience (TabOneScreen)', () => {
     clearRitualMemoryCache()
     localStorage.clear()
   })
+
+  it.each([
+    ['ios', true],
+    ['android', true],
+    ['ios', false],
+    ['android', false],
+  ] as const)(
+    'Today Details witnesses on %s with owned fixture=%s',
+    async (os, owned) => {
+      const previousPlatform = Platform.OS
+      const previousWidgetModule = NativeModules.WidgetSharedModule
+      const setWidgetData = vi.fn((_payload: string) => Promise.resolve())
+      const fixture = vi.mocked(shareCardFixtureEvidenceEnabled).mockReturnValue(owned)
+      const events: string[] = []
+      Object.defineProperty(Platform, 'OS', { value: os, configurable: true })
+      NativeModules.WidgetSharedModule = { setWidgetData }
+      installShareCardOpenerTrace((event) => {
+        if (event.startsWith('today-details-')) events.push(event)
+      })
+      try {
+        await i18n.changeLanguage('pt-PT')
+        await render(<TabOneScreen />)
+        const details = await screen.findByTestId('today-outfit-details')
+        expect(Boolean(screen.queryByTestId('today-outfit-details-collapsed'))).toBe(
+          owned
+        )
+        await userEvent.click(details)
+        expect(await screen.findByTestId('outfit-share-card-open')).toBeVisible()
+        expect(Boolean(screen.queryByTestId('today-outfit-details-expanded'))).toBe(owned)
+        expect(screen.queryByTestId('today-outfit-details-collapsed')).toBeNull()
+        if (os === 'ios' && owned) {
+          expect(events).toContain('today-details-collapsed-eligible')
+          expect(events.slice(-2)).toEqual([
+            'today-details-press-collapsed',
+            'today-details-expanded-eligible',
+          ])
+        } else expect(events).toEqual([])
+        await waitFor(() => expect(setWidgetData).toHaveBeenCalledOnce())
+      } finally {
+        installShareCardOpenerTrace(null)
+        fixture.mockRestore()
+        if (previousWidgetModule === undefined) delete NativeModules.WidgetSharedModule
+        else NativeModules.WidgetSharedModule = previousWidgetModule
+        Object.defineProperty(Platform, 'OS', {
+          value: previousPlatform,
+          configurable: true,
+        })
+      }
+    }
+  )
 
   it('Android null-member token session opens the outfit share-card composer', async () => {
     const previousPlatform = Platform.OS

@@ -1,5 +1,7 @@
 appId: ${MAESTRO_APP_ID}
 ---
+# Step 103: open-post.yaml proves the owned post has a loaded preview before
+# the fixture withdraws it. Keep the real app resume and prove its refusal.
 - assertVisible:
     id: share-card-title
 - pressKey: Home
@@ -12,5 +14,25 @@ appId: ${MAESTRO_APP_ID}
     visible:
       id: share-card-title
     timeout: 20000
-- assertVisible:
-    id: share-card-preview-loaded-.*
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertVisible:
+          id: share-card-error
+          text: "^We couldn't open this look[.]$"
+          label: withdrawn_post_refused_after_foreground
+      - assertNotVisible:
+          id: share-card-preview-loaded(-.*)?
+      - assertVisible:
+          id: share-card-save
+          enabled: false
+      - assertVisible:
+          id: share-card-share
+          enabled: false
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible:
+          id: share-card-preview-loaded-.*

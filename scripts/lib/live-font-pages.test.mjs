@@ -1,5 +1,6 @@
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-103-repair-mobile-nightly-home-and-share-witnesses
 //
 // F-00i, every page probed (TEA rulings 2026-11-14): settling a scroll page around one probe
 // answer, the scroll-through, and what a capture keeps of it, with the device replaced by
@@ -15,6 +16,7 @@ import {
   pageImage,
   scrollPages,
   stablePage,
+  witnessHomeFigure,
 } from './live-font-pages.mjs'
 import { healthyAnswer, probeRecord } from './fixtures/live-font-text-probe-records.mjs'
 import { pageCaptures } from './live-font-scale-proof.mjs'
@@ -24,6 +26,76 @@ const layout = (name) => ({
   nodes: [at(`${name} top`, 100), at(`${name} bottom`, 900)],
   volatileRegions: [],
   window: '[0,0][1080,2400]',
+})
+
+test('the Home figure receipt depends on its actual placement and a restored Details visit', async () => {
+  const figure = JSON.stringify(['outfit-figure', 'Preview outfit'])
+  const inline = {
+    ...layout('Today'),
+    fontScale: 1.353,
+    fullText: [figure],
+    reachedBottom: true,
+  }
+  const compact = { ...inline, fontScale: 1.786, fullText: [] }
+  const actions = []
+  const device = {
+    revealAndCloseDetails: () => actions.push('actual Details'),
+    restoredTop: () => {
+      actions.push('restored top')
+      return compact.nodes
+    },
+  }
+  assert.deepEqual(await witnessHomeFigure(inline, device), {
+    placement: 'inline',
+    name: 'Preview outfit',
+  })
+  assert.deepEqual(actions, [])
+  await assert.rejects(
+    witnessHomeFigure({ ...inline, fullText: [] }, device),
+    /live_font_home_inline_figure_required/
+  )
+  await assert.rejects(
+    witnessHomeFigure({ ...compact, fullText: [figure] }, device),
+    /live_font_home_compact_figure_visible/
+  )
+  assert.deepEqual(await witnessHomeFigure(compact, device), {
+    placement: 'details',
+    name: 'Preview outfit',
+  })
+  assert.deepEqual(actions, ['actual Details', 'restored top'])
+  await assert.rejects(
+    witnessHomeFigure(compact, { ...device, restoredTop: () => layout('Other').nodes }),
+    /live_font_home_details_not_restored/
+  )
+})
+
+test('a complete one-page Home census proves both figure placements', async () => {
+  for (const [fontScale, placement] of [
+    [1.353, 'inline'],
+    [1.786, 'details'],
+  ]) {
+    const nodes = [...layout('Today').nodes]
+    if (placement === 'inline')
+      nodes.push({ ...at('Preview outfit', 300), id: 'outfit-figure' })
+    const capture = attachPages({ nodes, fontScale }, [{ nodes }], 350, {
+      reachedBottom: true,
+    })
+    let opens = 0
+    const device = {
+      revealAndCloseDetails: () => opens++,
+      restoredTop: () => nodes,
+    }
+    assert.equal(capture.fullText, undefined)
+    await assert.rejects(
+      witnessHomeFigure({ ...capture, reachedBottom: false }, device),
+      /live_font_home_census_required/
+    )
+    assert.deepEqual(await witnessHomeFigure(capture, device), {
+      placement,
+      name: 'Preview outfit',
+    })
+    assert.equal(opens, placement === 'details' ? 1 : 0)
+  }
 })
 
 /**

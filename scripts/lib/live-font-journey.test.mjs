@@ -1,5 +1,6 @@
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-103-repair-mobile-nightly-home-and-share-witnesses
 //
 // F-13, F-16, F-17 (Codex R4-03, R4-06, R4-07): the journey's order, coverage, unit choice and
 // verdict, with device IO replaced by a scripted fake that renders a healthy screen.
@@ -192,6 +193,46 @@ const run = (platform, fake, extra = {}) =>
   })
 
 describe('runScreenJourney', () => {
+  test('the iOS Home journey accounts for the compact figure in its cold control', async () => {
+    const figureName = 'Preview outfit'
+    const fake = fakeDevice('ios', {
+      probe: ({ capture, updated }) => {
+        const compact = capture.fontScale >= 1.5
+        const height = Math.round(24 * capture.fontScale)
+        const nodes = [
+          { id: 'current-temperature', text: '57°', top: 100 },
+          { id: 'current-condition', text: 'Cloudy', top: 200 },
+          { id: 'today-outfit-weather-reason', text: 'A light layer', top: 300 },
+          ...(updated ? [{ id: 'test-updated', text: 'Hourly forecast', top: 400 }] : []),
+        ].map(({ id, text, top }) => ({
+          id,
+          text,
+          bounds: `[0,${top}][300,${top + height}]`,
+        }))
+        const fullText = nodes.map(({ id, text }) => JSON.stringify([id, text]))
+        if (!compact) fullText.push(JSON.stringify(['outfit-figure', figureName]))
+        return withTextProbe(
+          {
+            ...capture,
+            identity: { root: capture.identity.root.replace('-community-', '-home-') },
+            nodes,
+            fullText,
+            reachedBottom: true,
+            textProbe: undefined,
+            homeFigure: { placement: compact ? 'details' : 'inline', name: figureName },
+          },
+          'ios'
+        )
+      },
+    })
+
+    const result = await run('ios', fake, { name: 'home' })
+    assert.deepEqual(result.controls, [
+      { scale: 'extra-extra-extra-large', pass: true },
+      { scale: 'accessibility-medium', pass: true },
+    ])
+  })
+
   test('iOS walks every category and back on one live launch, cold references apart (F-17)', async () => {
     const fake = fakeDevice('ios')
     const result = await run('ios', fake)
