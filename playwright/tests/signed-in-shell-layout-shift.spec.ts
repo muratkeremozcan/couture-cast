@@ -64,6 +64,9 @@ test.use({
   deviceScaleFactor: 3,
   isMobile: true,
   hasTouch: true,
+  trace: 'off',
+  video: 'off',
+  screenshot: 'off',
 })
 
 const TABS: Record<ShellScreen, { path: string; nav: string }> = {
@@ -269,8 +272,6 @@ const firstReadyAt = (snapshot: MeterSnapshot, screen: ShellScreen, fromMs: numb
   null
 
 test.describe('Step 98 Ideas transport deadline @local-lane', () => {
-  test.use({ trace: 'off', video: 'off', screenshot: 'off' })
-
   for (const hold of ['headers', 'body'] as const) {
     test(`[P0] 98-E2E-001 default Ideas cancels the upstream Ritual ${hold} hold`, async ({
       context,
