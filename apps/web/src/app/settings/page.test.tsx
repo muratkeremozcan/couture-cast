@@ -775,7 +775,7 @@ describe('7.7 Profile without flashes', () => {
 
     requestProfileDisplayFocus()
     const abandoned = render(<SettingsPage />)
-    expect(screen.getByTestId('screen-gate')).toHaveAttribute('data-ready', 'false')
+    expect(screen.getByTestId('screen-gate')).not.toHaveAttribute('data-ready')
     abandoned.unmount()
     coldRead.resolve()
     useMswHandlers(profileHandler())
