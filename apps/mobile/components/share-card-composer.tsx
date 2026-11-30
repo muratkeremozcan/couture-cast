@@ -68,7 +68,11 @@ import {
 import type { ShareCardShareAnchor } from '../modules/share-card-native-share/types'
 import { trackMobileShareCardShared } from '@/src/analytics/track-events'
 import { ShareCardFaceEditor, ShareCardPrivacyButton } from './share-card-face-editor'
-import type { CoveredShareCard, FaceCover } from '@/src/lib/share-card-face-cover'
+import type {
+  CoveredShareCard,
+  FaceCover,
+  RetainedFaceCovers,
+} from '@/src/lib/share-card-face-cover'
 import { useShareCardFaceDraft } from '@/src/lib/use-share-card-face-draft'
 import {
   useShareCardSourceAccess,
@@ -532,6 +536,8 @@ export function ShareCardComposer({
   onWatermarkChange,
   hideFaces: retainedHideFaces,
   onHideFacesChange,
+  retainedFaceCovers,
+  onRetainedFaceCoversChange,
   sourceAccess,
 }: {
   source: ShareCardSource | null
@@ -542,6 +548,8 @@ export function ShareCardComposer({
   onWatermarkChange?: React.Dispatch<React.SetStateAction<boolean>>
   hideFaces?: boolean
   onHideFacesChange?: (value: boolean) => void
+  retainedFaceCovers?: RetainedFaceCovers
+  onRetainedFaceCoversChange?: (covers: RetainedFaceCovers | undefined) => void
   sourceAccess?: ShareCardSourceAccess
 }) {
   const { t, i18n } = useTranslation()
@@ -635,7 +643,12 @@ export function ShareCardComposer({
     },
     sourceAvailable
   )
-  const faceEdit = useShareCardFaceDraft(faceScope, current?.card)
+  const faceEdit = useShareCardFaceDraft(
+    faceScope,
+    current?.card,
+    retainedFaceCovers,
+    onRetainedFaceCoversChange
+  )
   const {
     draft: currentDraft,
     revision: faceRevision,
@@ -789,6 +802,7 @@ export function ShareCardComposer({
     )
       .then((card) => {
         if (abort.signal.aborted || !scopeCurrent(request)) return
+        faceEdit.compareSource(card.sha256)
         setPreview({
           card,
           key,
@@ -906,6 +920,14 @@ export function ShareCardComposer({
       }
     }
   }
+  const requestPhotoPermission = async () => {
+    const releasePermission = sourceAccess?.holdSavePermission()
+    try {
+      return await shareCardSavePermission(true)
+    } finally {
+      releasePermission?.()
+    }
+  }
   const save = async () => {
     if (!source || !current || !displayed || disabled || !activationCurrent()) return
     saveGuard.current = true
@@ -927,7 +949,7 @@ export function ShareCardComposer({
       scopeCurrent(captured.generation) &&
       faceRevision.current === captured.faceRevision
     try {
-      const permissionResult = await shareCardSavePermission(true)
+      const permissionResult = await requestPhotoPermission()
       if (!stillCurrent()) return
       if (!permissionResult.granted) {
         deniedPermission(permissionResult.canAskAgain)
@@ -960,7 +982,7 @@ export function ShareCardComposer({
     } finally {
       saveGuard.current = false
       setSaving(false)
-      if (stillCurrent()) setBusy(false)
+      if (scopeCurrent(captured.generation)) setBusy(false)
     }
   }
   const reportShareSettlement = (
@@ -1130,14 +1152,16 @@ export function ShareCardComposer({
               : undefined
           }
         >
-          <Text
-            ref={faceHeading}
-            testID="share-card-privacy-title"
-            accessibilityRole="header"
-            style={styles.privacyHeading}
-          >
-            {t(edited ? 'shareCardPrivacy.editedPreview' : 'shareCardPrivacy.hide')}
-          </Text>
+          <View testID={nativeEncoderMetricsId(edited, loaded === presentation)}>
+            <Text
+              ref={faceHeading}
+              testID="share-card-privacy-title"
+              accessibilityRole="header"
+              style={styles.privacyHeading}
+            >
+              {t(edited ? 'shareCardPrivacy.editedPreview' : 'shareCardPrivacy.hide')}
+            </Text>
+          </View>
         </View>
       )}
     </>
@@ -1169,6 +1193,13 @@ export function ShareCardComposer({
         {t('shareCardPrivacy.edit')}
       </ShareCardPrivacyButton>
     )
+  const feedbackMessage = () => {
+    if (access.retired) return null
+    if (!access.available) return 'preparing'
+    return ownsFeedback ? message : null
+  }
+  const feedbackError = () =>
+    access.retired ? 'sourceUnavailable' : ownsFeedback ? error : null
   return (
     <EdgeToEdgeModal
       visible={open && source !== null && systemBarsReady}
@@ -1287,8 +1318,8 @@ export function ShareCardComposer({
               shows={shows}
               scope={`${member}:${key}:${presentationEpoch}`}
               pending={pendingOtherSave}
-              message={ownsFeedback ? message : null}
-              error={ownsFeedback ? error : null}
+              message={feedbackMessage()}
+              error={feedbackError()}
               available={available}
               t={t}
             />
@@ -1350,6 +1381,14 @@ export function ShareCardComposer({
   )
 }
 type Translation = (key: string) => string
+function nativeEncoderMetricsId(edited: CoveredShareCard | undefined, loaded: boolean) {
+  const metrics = edited?.encoderMetrics
+  if (!loaded || !metrics) return undefined
+  const { elapsedMs, beforeKiB, peakKiB, pngBytes } = metrics
+  if (![elapsedMs, beforeKiB, peakKiB, pngBytes].every(Number.isSafeInteger))
+    return undefined
+  return `share-card-native-encoder-metrics-${elapsedMs}-${beforeKiB}-${peakKiB}-${pngBytes}`
+}
 function PhotoPrivacyHelp({
   source,
   t,
@@ -1399,6 +1438,15 @@ function CardPreview({
         onLoad={onLoad}
         onError={onError}
       />
+      {overlays && (
+        <View
+          accessible
+          accessibilityRole="image"
+          accessibilityLabel={current.card.accessibilityLabel}
+          pointerEvents="none"
+          style={StyleSheet.absoluteFill}
+        />
+      )}
       {overlays}
     </View>
   )

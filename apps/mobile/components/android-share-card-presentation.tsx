@@ -23,6 +23,7 @@ import {
   changeShareCardWatermark,
   closeShareCardPresentation,
   openShareCardPresentation,
+  retainShareCardFaceCovers,
   retireShareCardPresentation,
   shareCardPresentationFocus,
   shareCardPresentationSnapshot,
@@ -163,6 +164,10 @@ export function AndroidShareCardPresentation({
           hideFaces={current.hideFaces === true}
           onHideFacesChange={(next) =>
             changeShareCardHideFaces(root, current.serial, next)
+          }
+          retainedFaceCovers={current.faceCovers}
+          onRetainedFaceCoversChange={(next) =>
+            retainShareCardFaceCovers(root, current.serial, next)
           }
           sourceAccess={current.sourceAccess}
           onWatermarkChange={(next) =>

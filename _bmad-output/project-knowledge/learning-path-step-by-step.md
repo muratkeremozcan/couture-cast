@@ -23878,7 +23878,8 @@ Choose **Hide faces**, then tap two opposite corners around each face you want t
 1. The [Community opener](../../apps/mobile/src/features/community/community-screen.tsx)
    starts the existing Share composer. The
    [Android presenter](../../apps/mobile/components/android-share-card-presentation.tsx)
-   keeps the privacy selection if Android recreates the presentation root.
+   keeps the privacy selection and matching covers if Android recreates the
+   presentation root. The replacement root requires a fresh review.
 2. The [editor](../../apps/mobile/components/share-card-face-editor.tsx) places opaque covers
    inside the photo area. **Undo last cover** clears the pending corner or removes the latest cover.
    **Cancel** returns to the opener. **Use original** explicitly restores the original composition.
@@ -23896,6 +23897,8 @@ Choose **Hide faces**, then tap two opposite corners around each face you want t
 
 - [Composer acceptance](../../apps/mobile/components/share-card-composer.privacy.test.tsx)
   covers placement, approval, retry, account and access changes, and the two export digests.
+- [Android presentation recreation](../../apps/mobile/components/share-card-presentation.test.tsx)
+  proves that matching covers survive root replacement and export waits for approval.
 - [Save adapter](../../apps/mobile/src/lib/share-card-save.native.spec.ts) and
   [Share adapter](../../apps/mobile/src/lib/share-card-share.native.spec.ts) check the bytes
   that cross the native file boundary.

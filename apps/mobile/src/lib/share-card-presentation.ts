@@ -3,6 +3,7 @@ import { mobileApplicationUserId, subscribeMobileApplicationUser } from './mobil
 import type { ShareCardHeadingScope } from './share-card-focus'
 import { traceShareCardPresentation } from './share-card-presentation-trace'
 import type { ShareCardSourceAccess } from './share-card-source-access'
+import type { RetainedFaceCovers } from './share-card-face-cover'
 
 type Draft = Readonly<{
   serial: number
@@ -12,6 +13,7 @@ type Draft = Readonly<{
   watermark: boolean
   open: boolean
   hideFaces?: boolean
+  faceCovers?: RetainedFaceCovers
   sourceAccess?: ShareCardSourceAccess
 }>
 type Snapshot = Readonly<{ root: object | null; draft: Draft | null }>
@@ -32,6 +34,7 @@ function publish(next: Snapshot) {
 function watchIdentity() {
   unsubscribeIdentity ??= subscribeMobileApplicationUser(() => {
     if (snapshot.draft && snapshot.draft.member !== mobileApplicationUserId()) {
+      snapshot.draft.sourceAccess?.retire()
       invoker = null
       publish({ root: snapshot.root, draft: null })
     }
@@ -59,6 +62,7 @@ export function acquireShareCardPresentation(root: object) {
   publish({ root, draft })
   return () => {
     if (snapshot.root !== root) return
+    snapshot.draft?.sourceAccess?.recheckPresentation()
     invoker = null
     publish({ root: null, draft: snapshot.draft })
   }
@@ -81,6 +85,7 @@ export function openShareCardPresentation(
   }
   watchIdentity()
   const previous = snapshot.draft
+  if (previous?.open) previous.sourceAccess?.retire()
   const same =
     previous?.member === member &&
     previous.scope === scope &&
@@ -112,6 +117,7 @@ export function changeShareCardWatermark(
     draft: {
       ...draft,
       watermark: typeof next === 'function' ? next(draft.watermark) : next,
+      faceCovers: undefined,
     },
   })
 }
@@ -122,17 +128,27 @@ export function changeShareCardHideFaces(
 ) {
   const draft = snapshot.draft
   if (!draft?.open || !owns(root, draftSerial)) return
-  publish({ root, draft: { ...draft, hideFaces } })
+  publish({ root, draft: { ...draft, hideFaces, faceCovers: undefined } })
+}
+export function retainShareCardFaceCovers(
+  root: object,
+  draftSerial: number,
+  faceCovers: RetainedFaceCovers | undefined
+) {
+  const draft = snapshot.draft
+  if (!draft?.open || !draft.hideFaces || !owns(root, draftSerial)) return
+  publish({ root, draft: { ...draft, faceCovers } })
 }
 export function closeShareCardPresentation(root: object, draftSerial: number) {
   if (!snapshot.draft || !owns(root, draftSerial)) return
-  publish({ root, draft: { ...snapshot.draft, open: false } })
+  publish({ root, draft: { ...snapshot.draft, open: false, faceCovers: undefined } })
   traceShareCardPresentation('close')
 }
 /** Actual navigation retires the visit. Root teardown itself retains the draft. */
 export function retireShareCardPresentation(root: object) {
   if (snapshot.root !== root) return
   invoker = null
+  snapshot.draft?.sourceAccess?.retire()
   if (snapshot.draft) traceShareCardPresentation('retire')
   publish({ root, draft: null })
 }

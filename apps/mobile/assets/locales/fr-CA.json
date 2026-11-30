@@ -1268,6 +1268,7 @@
     "coverArea": "Zone de masquage",
     "rendering": "Création de l’aperçu…",
     "secondCorner": "Premier coin marqué. Choisis le coin opposé.",
+    "oppositeCorner": "Choisis un coin en diagonale du premier.",
     "renderFailed": "Impossible de charger l’aperçu modifié. Réessaie.",
     "retryPreview": "Réessayer l’aperçu",
     "review": "Confirmer les masques",

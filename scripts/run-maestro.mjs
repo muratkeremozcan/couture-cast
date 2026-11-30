@@ -4960,6 +4960,7 @@ const USER_SCOPED_FLOWS = [
   // Story 6.4: replies to a long root seeded and removed by its per-flow
   // hooks, which only a serial run calls.
   COMMUNITY_COMMENTS_FLOW,
+  EXPO_GO_FACE_COVER_FLOW,
   // Story 7.6: deletes the dress its per-flow hook seeds, and the after hook
   // proves the DELETE landed; only a serial run calls those hooks.
   GARMENT_DELETE_FLOW,

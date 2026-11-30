@@ -57,3 +57,24 @@ export async function assertNativeFaceCoverPixels(original, edited) {
       throw new Error('face_cover_overwrote_outside_pixels')
   }
 }
+
+/** Validate measured encoder samples before accepting the existing matrix case. */
+export function nativeFaceEncoderMetrics(hierarchy) {
+  const match = hierarchy.match(
+    /share-card-native-encoder-metrics-(\d+)-(\d+)-(\d+)-(\d+)/
+  )
+  if (!match) throw new Error('native_face_encoder_metrics_required')
+  const [elapsedMs, beforeKiB, peakKiB, pngBytes] = match.slice(1).map(Number)
+  const peakDeltaKiB = peakKiB - beforeKiB
+  if (
+    elapsedMs > 5_000 ||
+    beforeKiB < 1 ||
+    !Number.isSafeInteger(peakKiB) ||
+    peakDeltaKiB < 0 ||
+    peakDeltaKiB > 64 * 1024 ||
+    pngBytes < 1 ||
+    pngBytes > 3 * 1024 * 1024
+  )
+    throw new Error('native_face_encoder_outside_budget')
+  return { elapsedMs, beforeKiB, peakKiB, peakDeltaKiB, pngBytes }
+}

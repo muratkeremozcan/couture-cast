@@ -38,3 +38,26 @@ jobs prove edited Save. The API36 interaction job proves the chooser receiver.
 The isolated iOS 18.5 dispatch proves edited Save on shard 1 and UIKit
 handoff on shard 4. Physical screen-reader speech and store
 availability require their own evidence.
+
+## Device measurements and accessibility
+
+The exact native Save cases require the registered encoder marker and record
+encoding time, sampled process memory before and at peak, and PNG size on
+the 1080 by 1350 synthetic card. The measurement accepts an encode within
+five seconds, a sampled peak increase of at most 64 MiB, and the existing
+3 MiB file limit. The memory reading is process-level and sampled.
+
+The owned native matrix also stages regular and small synthetic portrait
+pairs and a blank photo. The local probe runs the stock platform detector.
+Its report exposes only availability, time, counts and landmark coverage.
+Two distinct actionable suggestions must cover both eyes and the mouth on
+each face at both sizes, with zero suggestions on the blank control.
+The release path remains manual on a platform until device evidence meets
+that bar and a focused follow-on verifies any user-facing detector change.
+
+The pre-existing Android TalkBack lane and iOS XCTest share lane exercise an
+actual phone viewport. They check the editor and reviewed headings, manual
+placement, final Undo, a one-shot encoder failure followed by Retry, and
+Cancel restoring the Community opener. Android checks the active TalkBack
+node. iOS checks the posted native focus request and captures the synthetic
+editor in the test result. The original iOS outfit presenter case still runs.

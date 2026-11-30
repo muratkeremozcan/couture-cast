@@ -1268,6 +1268,7 @@
     "coverArea": "Área de cobertura",
     "rendering": "Creando la vista previa…",
     "secondCorner": "Primera esquina marcada. Elige la esquina opuesta.",
+    "oppositeCorner": "Elige la esquina diagonalmente opuesta a la primera.",
     "renderFailed": "No se pudo cargar la vista previa editada. Inténtalo de nuevo.",
     "retryPreview": "Reintentar vista previa",
     "review": "Confirmar coberturas",

@@ -175,6 +175,26 @@ describe('Step 101 native photo privacy', () => {
     expect(boundary.save.mock.calls[0]?.[0]).toEqual(card)
   })
 
+  it('101-A11Y: retains the card description and explains an aligned second corner', async () => {
+    await openEditor()
+    expect(screen.getByRole('img', { name: card.accessibilityLabel })).toBeInTheDocument()
+    await click('move-marker')
+    await click('mark-corner')
+    await click('marker-right')
+    await click('mark-corner')
+    expect(screen.getByTestId('share-card-cover-status')).toHaveTextContent(
+      'Choose a corner diagonally opposite the first.'
+    )
+    expect(screen.queryByTestId('share-card-cover-1')).not.toBeInTheDocument()
+    expectExportsBlocked()
+    await click('marker-down')
+    await click('mark-corner')
+    expect(screen.getByTestId('share-card-cover-status')).toHaveTextContent(
+      '1 cover placed.'
+    )
+    expect(screen.getByTestId('share-card-cover-1')).toBeInTheDocument()
+  })
+
   it.each(['ios', 'android'] as const)(
     '101-BYTES %s: the loaded edited PNG goes to both handoffs after original authorization',
     async (os) => {
@@ -247,7 +267,7 @@ describe('Step 101 native photo privacy', () => {
     await openEditor()
     await placeCoverWithButtons()
     await click('undo-cover')
-    await waitFor(() => expect(boundary.focus).toHaveBeenCalledWith(54))
+    await waitFor(() => expect(boundary.focus).toHaveBeenLastCalledWith(49))
     expectExportsBlocked()
     expect(boundary.write).not.toHaveBeenCalled()
     expect(purposes()).toEqual(['preview'])
@@ -354,18 +374,41 @@ describe('Step 101 native photo privacy', () => {
     expect(purposes()).toEqual(['preview', 'share', 'preview'])
   })
 
-  it('101-OWNER: a denied source writes nothing for the approved edit', async () => {
-    await openEditor()
-    await placeCoverWithButtons()
-    await loadEditedPreview()
-    boundary.prepare.mockRejectedValueOnce(
-      new ResponseError(new Response(null, { status: 403 }))
-    )
-    await click('save')
-    await screen.findByTestId('share-card-error')
-    expect(purposes()).toEqual(['preview', 'save'])
-    expect(boundary.save).not.toHaveBeenCalled()
-  })
+  it.each([
+    ['denied source', 403],
+    ['stale preview', 409],
+  ] as const)(
+    '101-OWNER: %s during edited Save keeps Refresh enabled and requires a fresh review',
+    async (_case, status) => {
+      await openEditor()
+      await placeCoverWithButtons()
+      await loadEditedPreview()
+      boundary.prepare.mockRejectedValueOnce(
+        new ResponseError(new Response(null, { status }))
+      )
+
+      await click('save')
+      await screen.findByTestId('share-card-error')
+      expect(purposes()).toEqual(['preview', 'save'])
+      expect(boundary.save).not.toHaveBeenCalled()
+      expectExportsBlocked()
+
+      const refresh = await screen.findByTestId('share-card-refresh')
+      expect(refresh).not.toHaveAttribute('aria-disabled', 'true')
+      await userEvent.click(refresh)
+      await screen.findByTestId('share-card-cover-area')
+      expect(purposes()).toEqual(['preview', 'save', 'preview'])
+      expect(boundary.prepare).toHaveBeenLastCalledWith(
+        { source: community, locale: 'en-US', watermark: true, purpose: 'preview' },
+        expect.any(AbortSignal)
+      )
+      fireEvent.load(screen.getByTestId('share-card-preview-image'))
+      expect(screen.getByTestId('share-card-use-original')).toBeInTheDocument()
+      expect(screen.queryByTestId('share-card-edit-covers')).not.toBeInTheDocument()
+      expectExportsBlocked()
+      expect(boundary.save).not.toHaveBeenCalled()
+    }
+  )
 
   it('101-ASYNC: denied photo permission never authorizes Save', async () => {
     await openEditor()
@@ -418,6 +461,33 @@ describe('Step 101 native photo privacy', () => {
     await waitFor(() => expect(restore).toHaveBeenCalledOnce())
     expect(boundary.save).not.toHaveBeenCalled()
     expect(boundary.shareFile).not.toHaveBeenCalled()
+  })
+
+  it('101-EDIT: offline Share keeps the approved edit for a new explicit attempt', async () => {
+    await openEditor()
+    await placeCoverWithButtons()
+    const edited = await loadEditedPreview()
+    const editedSha256 = await sha256Hex(decodeShareCardBase64(edited))
+    boundary.prepare.mockRejectedValueOnce(new Error('offline'))
+
+    await click('share')
+    await screen.findByTestId('share-card-error')
+    await settleShareAttempt()
+    expect(boundary.write).not.toHaveBeenCalled()
+    expect(boundary.shareFile).not.toHaveBeenCalled()
+    expect(screen.getByTestId('share-card-preview-image')).toHaveAttribute(
+      'data-preview-uri',
+      `data:image/png;base64,${edited}`
+    )
+
+    await click('share')
+    await waitFor(() => expect(boundary.shareFile).toHaveBeenCalledOnce())
+    expect(purposes()).toEqual(['preview', 'share', 'share'])
+    const [uri, digest] = boundary.shareFile.mock.calls[0] as [string, string]
+    expect(boundary.files.get(uri)).toBe(edited)
+    expect(digest).toBe(editedSha256)
+    expect(digest).not.toBe(card.sha256)
+    await settleShareAttempt()
   })
 
   it('101-EDIT: failed cache write receives only the edited PNG and opens no sheet', async () => {

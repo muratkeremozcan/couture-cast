@@ -1,4 +1,5 @@
 import { enableStory68FocusObservation } from '../../modules/accessibility-focus'
+import { shareCardFaceRenderer } from '../../modules/share-card-face-renderer'
 import { abortError } from '@couture/api-client'
 import {
   isShareCardNativeFixtureBuild,
@@ -22,6 +23,7 @@ const fixtureBuild = () =>
     Application.applicationId,
     Constants.expoConfig?.extra?.story68NativeFixtures
   )
+export const shareCardFixtureEvidenceEnabled = fixtureBuild
 const modes = [
   'real',
   'limited',
@@ -31,6 +33,7 @@ const modes = [
   'permission_permanent',
   'storage',
   'cache_failure',
+  'face_encode_failure_once',
   'offline',
   'unavailable',
   'deferred',
@@ -86,6 +89,36 @@ const preparationWaiters = new Set<() => void>()
 let releasePending: (() => void) | null = null
 export function shareCardFixtureMode(): string {
   return fixtureBuild() ? mode : 'real'
+}
+export function consumeShareCardEncoderFailureFixture() {
+  if (shareCardFixtureMode() !== 'face_encode_failure_once') return false
+  mode = 'real'
+  return true
+}
+
+async function runSyntheticFaceDetectorProbe() {
+  const directory = FileSystem.documentDirectory
+  const renderer = shareCardFaceRenderer()
+  if (!directory) return
+  const probe = async (name: 'regular' | 'small' | 'blank') => {
+    if (!renderer?.probeFaceDetector) return null
+    try {
+      const original = await FileSystem.readAsStringAsync(
+        directory + `story101-detect-${name}.png`,
+        { encoding: FileSystem.EncodingType.Base64 }
+      )
+      return await renderer.probeFaceDetector(original)
+    } catch {
+      return null
+    }
+  }
+  const regular = await probe('regular')
+  const small = await probe('small')
+  const blank = await probe('blank')
+  await FileSystem.writeAsStringAsync(
+    directory + 'story101-detector-probe.json',
+    JSON.stringify({ regular, small, blank })
+  )
 }
 export function shareCardPreviewTestId(loaded: boolean, digest: string) {
   if (!loaded) return 'share-card-preview'
@@ -148,6 +181,10 @@ export function startShareCardNativeFixture(): () => void {
     if (!isShareCardNativeFixtureUrl(url)) return
     const parsed = new URL(url)
     const next = parsed.searchParams.get('mode')
+    if (next === 'face_detector_probe') {
+      void runSyntheticFaceDetectorProbe().catch(() => undefined)
+      return
+    }
     if (next === 'release') {
       for (const release of [...preparationWaiters]) release()
       releasePending?.()

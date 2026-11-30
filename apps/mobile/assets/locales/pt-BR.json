@@ -1268,6 +1268,7 @@
     "coverArea": "Área de cobertura",
     "rendering": "Criando a prévia…",
     "secondCorner": "Primeiro canto marcado. Escolha o canto oposto.",
+    "oppositeCorner": "Escolha um canto na diagonal oposta ao primeiro.",
     "renderFailed": "Não foi possível carregar a prévia editada. Tente de novo.",
     "retryPreview": "Recriar prévia",
     "review": "Confirmar coberturas",

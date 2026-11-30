@@ -111,7 +111,7 @@ class ShareCardComposerTalkBackTest {
   ).use { String(it.readBytes()) }
 
   private fun fixture(mode: String) {
-    require(mode in listOf("real", "deferred", "release"))
+    require(mode in listOf("real", "deferred", "release", "face_encode_failure_once"))
     // Runtime.exec treats shell quotes as literal URI characters.
     val result = shell("am start -W -a android.intent.action.VIEW -d couturecast-story68://__story68__/share-card?mode=$mode com.couturecast.story68")
     assertTrue("Fixture $mode must reach the Story68 activity: $result", result.lineSequence().any { it.trim() == "Status: ok" })
@@ -153,6 +153,57 @@ class ShareCardComposerTalkBackTest {
         .any { it.id.contains("com.google.android.marvin.talkback") }
     }
     waitFor("Active window available") { automation.rootInActiveWindow != null }
+  }
+
+  @Test
+  fun actualTalkBackCommunityFaceEditorFocusAndRecovery() {
+    awaitTalkBackReady()
+    fixture("real")
+    closeComposerIfOpen()
+    val postId = requireNotNull(InstrumentationRegistry.getArguments().getString("story101PostId"))
+    require(postId.matches(Regex("cc68-native-[a-f0-9-]{36}")))
+    val opener = "community-share-card-open-$postId"
+    val title = "community-card-title-$postId"
+    click("tab-community")
+    waitFor("Community feed") { find("community-feed-list") != null && find("community-feed-skeleton") == null }
+    repeat(2) { if (find(title) == null && find("community-feed-next")?.isEnabled == true) click("community-feed-next") }
+    click(title)
+    click(opener)
+    waitFor("Original Community preview") { all().any { it.viewIdResourceName?.contains("share-card-preview-loaded-") == true } }
+    click("share-card-hide-faces")
+    waitForFocus("Face editor heading") { find("share-card-privacy-title")?.isAccessibilityFocused == true }
+
+    val widthDp = instrumentation.targetContext.resources.configuration.screenWidthDp
+    assertTrue("Phone-width viewport", widthDp in 280..440)
+    click("share-card-move-marker")
+    click("share-card-mark-corner")
+    click("share-card-marker-right")
+    click("share-card-marker-down")
+    click("share-card-mark-corner")
+    click("share-card-undo-cover")
+    waitForFocus("Face editor placement after final Undo") { find("share-card-cover-area")?.isAccessibilityFocused == true }
+    waitFor("Final cover removed") { find("share-card-undo-cover") == null }
+
+    click("share-card-mark-corner")
+    click("share-card-marker-left")
+    click("share-card-marker-up")
+    click("share-card-mark-corner")
+    fixture("face_encode_failure_once")
+    click("share-card-review-covers")
+    waitForFocus("Face editor Retry preview") { find("share-card-retry-preview")?.isAccessibilityFocused == true }
+    assertFalse("Save remains blocked during encoder recovery", find("share-card-save")?.isEnabled ?: false)
+    assertFalse("Share remains blocked during encoder recovery", find("share-card-share")?.isEnabled ?: false)
+    click("share-card-retry-preview")
+    waitFor("Native encoder approved preview") { find("share-card-edited-native-encoder") != null }
+    waitForFocus("Edited preview heading") { find("share-card-privacy-title")?.isAccessibilityFocused == true }
+
+    click("share-card-cancel")
+    waitForFocus("Community opener after editor Cancel") { find(opener)?.isAccessibilityFocused == true }
+    click("app-top-bar-back")
+    waitFor("Community detail dismissed") { find("community-post-detail") == null && find("tab-home") != null }
+    instrumentation.sendStatus(0, Bundle().apply {
+      putString(Instrumentation.REPORT_KEY_STREAMRESULT, "\nCC101_ANDROID_EDITOR_FOCUS_PASS|$widthDp\n")
+    })
   }
 
   @Test

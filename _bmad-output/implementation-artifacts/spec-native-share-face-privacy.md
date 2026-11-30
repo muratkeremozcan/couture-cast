@@ -10,7 +10,7 @@ route_source: auto
 risk: high
 review: thorough
 review_source: pinned
-lenses_ran: []
+lenses_ran: [claude-code, codex-security]
 review_loop_iteration: 0
 context:
   - '_bmad-output/implementation-artifacts/spec-share-photo-face-privacy.md'
@@ -83,15 +83,49 @@ and base64 decoding.
 
 The iOS Vision host probe found two synthetic faces at both tested sizes and
 zero in a blank control. Android's on-device platform detector supplies eye
-geometry and needs a device-proven mapping to cover rectangles. Neither
-candidate has native device acceptance for this editor. The shipped editor
-uses manual placement on both platforms. The existing
+geometry. The native device fixtures measure both systems with regular and
+96-pixel synthetic portrait pairs and a blank control. The fixture records
+latency, face count and landmark coverage. The production editor's manual
+path is available on both platforms. Automatic suggestions require actionable
+device results and a focused review of the product integration. The existing
 [web treatment and workflow](spec-share-photo-face-privacy.md) supply the
 color, labels and review sequence.
 
+The existing native jobs collect encoder elapsed time, PNG bytes and peak
+process memory sampled at the decode, draw and output boundaries. The sample
+uses iOS physical footprint and Android PSS. The acceptance caps are five
+seconds, 64 MiB above the starting sample and the existing 3 MiB PNG limit.
+The small-phone path checks opening, placement, final Undo, Retry, reviewed
+preview and Cancel. Android supplies active TalkBack node evidence. The iOS
+fixture observes attached focus requests. Physical screen-reader speech is
+outside this evidence.
+
 ## Plan Change Log
 
+The maintainer requested the device-local detector evaluation after the full
+review. Provisioned device fixtures run the probes on the existing Android
+originals and iOS 18.5 branch workflows. Expo Go exercises the real composer
+with its existing Share bridge availability.
+
 ## Review Triage Log
+
+The full independent and defensive static reviews used
+`ca372f5f2815192dfdc19f97744a3af1c4caab7f..4c08b6341fa35ae68bbbb9c17f7261cadcb8de83`.
+The full-index binary diff SHA-256 was
+`d355877f42d6f6dfb55828795c54e0b307b75ceb618e6bf30148125dab93063d`.
+
+| Finding                                   | Disposition                                                                                                                                              |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M1, automatic suggestions                 | Evaluate both OS-local detectors on the target devices. Manual covering stays available.                                                                 |
+| M2, encoder and interaction evidence      | Require native runtime metrics and small-phone focus proof in the existing device jobs.                                                                  |
+| L1, Android root recreation               | Retain the rectangles for the same source and digest. The replacement root requires a new review.                                                        |
+| L2, outfit UIKit coverage                 | Keep the original outfit witness and exercise edited Community in a separate case.                                                                       |
+| L3, Undo focus                            | Check that the last focus move returns to the cover area.                                                                                                |
+| L4, offline export                        | Hold the reviewed PNG through offline failure and check a fresh explicit Share.                                                                          |
+| L5, aligned second corner                 | Keep the first corner and tell the member to choose the diagonal opposite corner.                                                                        |
+| L6, preview description                   | Read the original card description before the accessible placement control.                                                                              |
+| Defensive static, access lifetime         | Synchronously retire the active source on known denial or eviction. Cover owner cancellation, foreground re-verification and the image failure revision. |
+| Defensive static, stale receiver evidence | Require a fresh receiver file and validate an extracted PNG before publishing it as evidence.                                                            |
 
 ## Design Notes
 

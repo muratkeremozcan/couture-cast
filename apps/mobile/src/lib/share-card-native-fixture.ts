@@ -10,6 +10,8 @@ export function shareCardNativeEncoderTestId(
 export function startShareCardNativeFixture(): () => void {
   return () => undefined
 }
+export const shareCardFixtureEvidenceEnabled = () => false
+export const consumeShareCardEncoderFailureFixture = () => false
 export function shareCardFixtureMode(): string {
   return 'real'
 }

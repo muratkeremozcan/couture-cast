@@ -91,6 +91,7 @@ export function ShareCardFaceEditor({
   const area = useRef<View>(null)
   const [marker, setMarker] = useState<FaceCoverPoint>(initialMarker)
   const [corner, setCorner] = useState<FaceCoverPoint | null>(null)
+  const [invalidCorner, setInvalidCorner] = useState(false)
   const [showMarker, setShowMarker] = useState(false)
   const canPlace = loaded && !rendering && covers.length < MAX_FACE_COVERS
   const position = (point: FaceCoverPoint) =>
@@ -107,12 +108,18 @@ export function ShareCardFaceEditor({
     setMarker(point)
     if (corner === null) {
       setCorner(point)
+      setInvalidCorner(false)
       announce(t('shareCardPrivacy.secondCorner'))
       return
     }
     const cover = faceCoverBetween(corner, point)
-    if (!cover) return
+    if (!cover) {
+      setInvalidCorner(true)
+      announce(t('shareCardPrivacy.oppositeCorner'))
+      return
+    }
     setCorner(null)
+    setInvalidCorner(false)
     onCoversChange([...covers, cover])
     announce(coverCount(covers.length + 1))
   }
@@ -125,11 +132,17 @@ export function ShareCardFaceEditor({
     announce(position(next))
   }
   const undo = () => {
+    setInvalidCorner(false)
     if (corner) setCorner(null)
     else onCoversChange(covers.slice(0, -1))
     const remaining = corner ? covers.length : covers.length - 1
     announce(coverCount(remaining))
     if (remaining === 0) onFocus(area.current)
+  }
+  const cornerStatus = () => {
+    if (invalidCorner) return t('shareCardPrivacy.oppositeCorner')
+    if (corner) return t('shareCardPrivacy.secondCorner')
+    return coverCount(covers.length)
   }
   const renderReviewControls = () => (
     <>
@@ -182,7 +195,7 @@ export function ShareCardFaceEditor({
         accessibilityLiveRegion="polite"
         testID="share-card-cover-status"
       >
-        {corner ? t('shareCardPrivacy.secondCorner') : coverCount(covers.length)}
+        {cornerStatus()}
       </Text>
       <ShareCardPrivacyButton
         testID="share-card-move-marker"

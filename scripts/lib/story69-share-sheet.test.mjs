@@ -279,18 +279,13 @@ describe('share-sheet plan', () => {
 
   test('the flow list starts from a fresh runtime and ends with the composer closed', () => {
     for (const platform of ['ios', 'android']) {
-      const flows = shareSheetFlowRuns(platform)
+      const flows = shareSheetFlowRuns(platform, { ownedDevice: false })
       assert.deepEqual(flows.slice(0, 3), [
         'maestro/story65/open-app.yaml',
         'maestro/story65/set-locale.yaml',
         'maestro/story68/open-outfit.yaml',
       ])
-      assert.equal(
-        flows.at(-1),
-        platform === 'ios'
-          ? 'maestro/story68/cancel.yaml'
-          : 'maestro/story68/close-post-share.yaml'
-      )
+      assert.equal(flows.at(-1), 'maestro/story68/cancel.yaml')
     }
     assert.throws(() => shareSheetFlowRuns('web'), /share_sheet_platform_required/)
   })
@@ -1183,7 +1178,7 @@ describe('runStory69ShareSheet', () => {
       t.mock.method(console, 'log', (line) => logs.push(line))
       await runStory69ShareSheet(ctx)
       const flows = events.filter((e) => e.startsWith('flow ')).map((e) => e.slice(5))
-      assert.deepEqual(flows, shareSheetFlowRuns(platform))
+      assert.deepEqual(flows, shareSheetFlowRuns(platform, { ownedDevice: false }))
       const modes = events
         .filter((e) => e.startsWith('open ') && e !== 'open dev-client')
         .map((e) => e.slice(5))
@@ -1246,6 +1241,7 @@ describe('runStory69ShareSheet', () => {
     assert.deepEqual(SHARE_SHEET_UITEST_MARKERS, [
       'CC69_PRESENTER_ITEM_PASS',
       'CC101_IOS_EDITED_ITEM_PASS',
+      'CC101_IOS_EDITOR_FOCUS_PASS',
       'CC69_PRESENTER_PUBLIC_NAME_PASS',
       'CC69_PRESENTER_ANCHOR_PASS',
       'CC69_PRESENTER_CLOSED_PASS',

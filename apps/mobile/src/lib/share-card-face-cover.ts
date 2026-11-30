@@ -1,4 +1,5 @@
 import type { PreparedShareCard } from '@couture/api-client'
+import type { ShareCardEncoderMetrics } from '../../modules/share-card-face-renderer'
 
 export const SHARE_CARD_WIDTH = 1080
 export const SHARE_CARD_HEIGHT = 1350
@@ -8,10 +9,16 @@ export const MAX_FACE_COVERS = 32
 
 export type FaceCoverPoint = Readonly<{ x: number; y: number }>
 export type FaceCover = Readonly<FaceCoverPoint & { width: number; height: number }>
+export type RetainedFaceCovers = Readonly<{
+  scope: string
+  originalSha256: string
+  covers: readonly FaceCover[]
+}>
 export type CoveredShareCard = Readonly<{
   originalSha256: string
   card: Readonly<PreparedShareCard>
   usedNativeEncoder?: boolean
+  encoderMetrics?: ShareCardEncoderMetrics & { pngBytes: number }
 }>
 
 export function pointInSharePhoto({ x, y }: FaceCoverPoint): FaceCoverPoint {

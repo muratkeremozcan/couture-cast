@@ -359,17 +359,71 @@ export function CommunityScreen() {
   const [servedMode, setServedMode] = useState<CommunityFeedMode>('auto')
   const [experimentVariant, setExperimentVariant] =
     useState<CommunityExperimentVariant | null>(null)
+  const shareCardInvoker = useRef<{
+    node: (() => number | null) | null
+    member: string | null
+    resumeDetail?: () => boolean
+    access?: ShareCardSourceAccess
+    postId?: string
+  }>({
+    node: null,
+    member: null,
+  })
+  const updateShareCardAccess = useCallback(
+    (
+      available: boolean,
+      removedPost?: string,
+      transition: 'regular' | 'inactive' | 'denied' = 'regular'
+    ) => {
+      const member = mobileApplicationUserId()
+      const local = shareCardInvoker.current
+      const android = shareCardPresentationSnapshot().draft
+      const apply = (
+        access: ShareCardSourceAccess | undefined,
+        postId: string | undefined
+      ) => {
+        if (removedPost !== undefined) {
+          if (postId === removedPost) access?.retire()
+        } else if (transition === 'denied') {
+          access?.retire()
+        } else if (transition === 'inactive') {
+          access?.suspendAfterInactive()
+        } else {
+          access?.update(available)
+        }
+      }
+      if (local.member === member) apply(local.access, local.postId)
+      if (
+        android?.open &&
+        android.member === member &&
+        android.source.kind === 'community_post'
+      )
+        apply(android.sourceAccess, android.source.postId)
+    },
+    []
+  )
   const [realtimeAvailable, setCommunityAvailable] = useState(true)
   const [feedReadDenied, setFeedReadDeniedState] = useState(false)
   const feedReadDeniedRef = useRef(false)
-  const setFeedReadDenied = useCallback((denied: boolean) => {
-    feedReadDeniedRef.current = denied
-    setFeedReadDeniedState(denied)
-  }, [])
+  const setFeedReadDenied = useCallback(
+    (denied: boolean) => {
+      if (denied) updateShareCardAccess(false, undefined, 'denied')
+      feedReadDeniedRef.current = denied
+      setFeedReadDeniedState(denied)
+    },
+    [updateShareCardAccess]
+  )
   // Story 6.11: everything that follows availability closes with a ban.
-  const [bannedSanction, setBannedSanction] = useState<
+  const [bannedSanction, setBannedSanctionState] = useState<
     CommunityBannedError['sanction'] | null
   >(null)
+  const setBannedSanction = useCallback(
+    (sanction: CommunityBannedError['sanction'] | null) => {
+      if (sanction) updateShareCardAccess(false, undefined, 'denied')
+      setBannedSanctionState(sanction)
+    },
+    [updateShareCardAccess]
+  )
   const bannedRef = useRef(false)
   // A denial stops the sync for good, so an authorized read has to start a new one.
   const syncDeniedRef = useRef(false)
@@ -559,44 +613,9 @@ export function CommunityScreen() {
    * their timers and frames.
    */
   const openAndroidShareCard = useShareCardPresentationOpener()
-  const shareCardInvoker = useRef<{
-    node: (() => number | null) | null
-    member: string | null
-    resumeDetail?: () => boolean
-    access?: ShareCardSourceAccess
-    postId?: string
-  }>({
-    node: null,
-    member: null,
-  })
   const [shareCardSource, setShareCardSource] = useState<ShareCardSource | null>(null)
   const [shareCardOpen, setShareCardOpen] = useState(false)
   const [webShareCardVisit, setWebShareCardVisit] = useState(0)
-  const updateShareCardAccess = useCallback(
-    (available: boolean, removedPost?: string) => {
-      const member = mobileApplicationUserId()
-      const local = shareCardInvoker.current
-      const android = shareCardPresentationSnapshot().draft
-      const apply = (
-        access: ShareCardSourceAccess | undefined,
-        postId: string | undefined
-      ) => {
-        if (removedPost !== undefined) {
-          if (postId === removedPost) access?.retire()
-        } else {
-          access?.update(available)
-        }
-      }
-      if (local.member === member) apply(local.access, local.postId)
-      if (
-        android?.open &&
-        android.member === member &&
-        android.source.kind === 'community_post'
-      )
-        apply(android.sourceAccess, android.source.postId)
-    },
-    []
-  )
   useEffect(() => {
     setShareCardSource(null)
     setShareCardOpen(false)
@@ -638,6 +657,7 @@ export function CommunityScreen() {
       screenFocusedRef.current = true
       setScreenFocused(true)
       return () => {
+        shareCardInvoker.current.access?.retire()
         setShareCardSource(null)
         setShareCardOpen(false)
         screenFocusedRef.current = false
@@ -1087,7 +1107,6 @@ export function CommunityScreen() {
       const sanction = communitySanctionOf(error)
       const denied = isCommunityFeedReadDenied(error)
       if (denied) {
-        updateShareCardAccess(false)
         requestGenerationRef.current++
         detailGenerationRef.current++
         notificationIntentRef.current++
@@ -1144,7 +1163,7 @@ export function CommunityScreen() {
         setActionError({ error, fallbackKey: 'community.error.load' })
       }
     },
-    [selectPhoto, setIsLoadingMore, setNextCursor, updateShareCardAccess]
+    [selectPhoto, setIsLoadingMore, setNextCursor, setFeedReadDenied, setBannedSanction]
   )
 
   const announcePhoto = useCallback((post: CommunityFeedItem, atEnd = false) => {
@@ -1235,6 +1254,7 @@ export function CommunityScreen() {
           else unverified.push(...batch)
         }
       }
+      for (const id of evicted) updateShareCardAccess(false, id)
       // A transient batch failure protects whichever photo the member is reading now.
       unverified
         .filter((id) => id !== activePhotoRef.current)
@@ -1242,7 +1262,7 @@ export function CommunityScreen() {
       evictPhotos(evicted)
       return [...page, ...refreshed]
     },
-    [evictPhotos, reactionState, reportFeedFailure]
+    [evictPhotos, reactionState, reportFeedFailure, updateShareCardAccess]
   )
 
   const loadFeed = useCallback(
@@ -1876,8 +1896,11 @@ export function CommunityScreen() {
           if (!feedReadDeniedRef.current) updateShareCardAccess(true)
         } else if (!visible) {
           setCommunityAvailable(false)
-          if (state !== 'recovering' || !resumingFromInactive)
-            updateShareCardAccess(false)
+          updateShareCardAccess(
+            false,
+            undefined,
+            state === 'recovering' && resumingFromInactive ? 'inactive' : 'regular'
+          )
         }
         if (verify) void realtimeSyncRef.current?.catchUp()
         if (state !== 'connected' && state !== 'recovering') {
@@ -1894,6 +1917,7 @@ export function CommunityScreen() {
           setBannedSanction(null)
         }
         if (state === 'denied') {
+          updateShareCardAccess(false, undefined, 'denied')
           syncDeniedRef.current = true
           setIsPostSheetVisible(false)
           actionControllerRef.current?.abort()

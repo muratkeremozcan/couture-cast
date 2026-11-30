@@ -1268,6 +1268,7 @@
     "coverArea": "Area di copertura",
     "rendering": "Creazione dell’anteprima…",
     "secondCorner": "Primo angolo segnato. Scegli l’angolo opposto.",
+    "oppositeCorner": "Scegli un angolo diagonalmente opposto al primo.",
     "renderFailed": "Impossibile caricare l’anteprima modificata. Riprova.",
     "retryPreview": "Riprova l’anteprima",
     "review": "Conferma le coperture",

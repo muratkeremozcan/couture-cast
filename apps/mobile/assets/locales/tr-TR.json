@@ -1268,6 +1268,7 @@
     "coverArea": "Kapatma alanı",
     "rendering": "Önizleme hazırlanıyor…",
     "secondCorner": "İlk köşe işaretlendi. Karşı köşeyi seç.",
+    "oppositeCorner": "İlk köşenin çaprazındaki köşeyi seç.",
     "renderFailed": "Düzenlenmiş önizleme yüklenemedi. Tekrar dene.",
     "retryPreview": "Önizlemeyi yeniden oluştur",
     "review": "Kapatmaları onayla",

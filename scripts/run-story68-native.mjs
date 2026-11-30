@@ -2,7 +2,11 @@
 // Story 6.8 Task 11 step 1 owner: run the native proof in `scripts/run-story68-native.mjs`
 // Story 6.8 native harness. Every mutation is scoped to the explicitly owned runtime/device.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-100-finish-scheduled-share-card-verification
-import { assertNativeFaceCoverPixels } from './lib/story101-native-face-cover.mjs'
+import {
+  assertNativeFaceCoverPixels,
+  nativeFaceEncoderMetrics,
+} from './lib/story101-native-face-cover.mjs'
+import { runNativeFaceDetectorProbe } from './lib/story101-native-detector-probe.mjs'
 import { talkbackFailureSummary } from './lib/story68-talkback-failure.mjs'
 import {
   bundleBuilds,
@@ -310,13 +314,14 @@ function captureApproved() {
     priorResources: nativeOriginalPaths(),
   })
   console.log(JSON.stringify({ platform, approvedPreviewLoaded: true }))
+  return hierarchy
 }
 async function proveEditedCommunitySave(extract, mark) {
   const originalSha256 = read(`approved-${platform}.json`).sha256
   maestro('maestro/story68/cover-community-faces.yaml', {
     MAESTRO_NATIVE_FACE_ENCODER: 'required',
   })
-  captureApproved()
+  const metrics = nativeFaceEncoderMetrics(captureApproved())
   if (read(`approved-${platform}.json`).sha256 === originalSha256)
     throw new Error('face_cover_used_original_digest')
   maestro('maestro/story68/save-covered-community.yaml')
@@ -325,6 +330,7 @@ async function proveEditedCommunitySave(extract, mark) {
     path.join(directory, `saved-original-${platform}-post.png`),
     path.join(directory, `saved-original-${platform}-post-covered.png`)
   )
+  console.log(JSON.stringify({ platform, nativeFaceEncoder: metrics }))
   mark('M-POST:face-cover-original-resource')
 }
 function previewDigest() {
@@ -980,9 +986,21 @@ if (command === 'prebuild') {
       '-e',
       'class',
       'expo.modules.accessibilityfocus.ShareCardComposerTalkBackTest',
+      '-e',
+      'story101PostId',
+      read('fixtures.json').postId,
       'expo.modules.accessibilityfocus.test/androidx.test.runner.AndroidJUnitRunner',
     ])
     const instrumentMs = performance.now() - instrumentStarted
+    const editorWidth = output.match(/CC101_ANDROID_EDITOR_FOCUS_PASS\|([0-9]{3})/)?.[1]
+    if (editorWidth)
+      console.log(
+        JSON.stringify({
+          editor: 'talkback_focus',
+          platform,
+          widthDp: Number(editorWidth),
+        })
+      )
     fs.writeFileSync(path.join(directory, 'talkback-composer.log'), output, {
       mode: 0o600,
     })
@@ -1010,7 +1028,8 @@ if (command === 'prebuild') {
       })
     )
     if (
-      !/OK \(2 tests\)/.test(output) ||
+      !/OK \(3 tests\)/.test(output) ||
+      !/CC101_ANDROID_EDITOR_FOCUS_PASS\|[0-9]{3}/.test(output) ||
       /FAILURES|INSTRUMENTATION_FAILED/.test(output)
     ) {
       // The full output stays private; the closed summary names the failing assertion.
@@ -1777,6 +1796,16 @@ if (command === 'prebuild') {
     mark('M-POST M-SAVE')
     await proveEditedCommunitySave(extract, mark)
     maestro('maestro/story68/close-post-share.yaml')
+    const detector = await runNativeFaceDetectorProbe({
+      root,
+      device,
+      platform,
+      appId,
+      adb,
+      run,
+      openUrl,
+    })
+    console.log(JSON.stringify({ osLocalFaceDetector: detector }))
     if (platform === 'ios') {
       maestro('maestro/story68/community-draft-background-ios.yaml')
       mark('M-A11Y:community-draft-native-host-foreground')
@@ -2103,13 +2132,19 @@ if (command === 'prebuild') {
       .map((match) => match[1])
       .filter((file) => /\/cc68-[a-f0-9-]+\.png$/.test(file))
       .filter((file) => freshResources.includes(file))
-    for (const file of files) {
-      run(adb, ['-s', device, 'pull', file, output])
-      const candidate = fs.readFileSync(output)
-      if (createHash('sha256').update(candidate).digest('hex') === approved.sha256) {
-        bytes = candidate
-        break
+    const temporary = fs.mkdtempSync(path.join(directory, '.save-extraction-'))
+    try {
+      const candidatePath = path.join(temporary, 'candidate.png')
+      for (const file of files) {
+        run(adb, ['-s', device, 'pull', file, candidatePath])
+        const candidate = fs.readFileSync(candidatePath)
+        if (createHash('sha256').update(candidate).digest('hex') === approved.sha256) {
+          bytes = candidate
+          break
+        }
       }
+    } finally {
+      fs.rmSync(temporary, { recursive: true, force: true })
     }
   } else {
     const devices = JSON.parse(run('xcrun', ['simctl', 'list', 'devices', '--json']))
@@ -2132,7 +2167,6 @@ if (command === 'prebuild') {
       const candidate = fs.readFileSync(file)
       if (createHash('sha256').update(candidate).digest('hex') === approved.sha256) {
         bytes = candidate
-        fs.writeFileSync(output, bytes)
         break
       }
     }
@@ -2168,6 +2202,7 @@ if (command === 'prebuild') {
   }
   const { validateShareCardPng } = await import('@couture/api-client')
   validateShareCardPng(bytes)
+  fs.writeFileSync(output, bytes, { mode: 0o600 })
   privateJson(`original-proof-${platform}.json`, {
     sha256: approved.sha256,
     bytes: bytes.length,

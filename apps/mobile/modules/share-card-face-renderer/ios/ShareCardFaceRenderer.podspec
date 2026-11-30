@@ -10,6 +10,6 @@ Pod::Spec.new do |s|
   s.source = { :path => '.' }
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
-  s.frameworks = 'CoreGraphics', 'ImageIO'
+  s.frameworks = 'CoreGraphics', 'ImageIO', 'Vision'
   s.source_files = '*.swift'
 end

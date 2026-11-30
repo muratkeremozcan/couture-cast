@@ -33,6 +33,7 @@ export const SHARE_FIXTURE_MODES = Object.freeze([
   'share_not_confirmed',
   'share_failed',
   'share_unavailable',
+  'face_encode_failure_once',
 ])
 
 /** Catalog keys under `shareCard` and the Maestro variables the share flows read them from. */
@@ -131,7 +132,7 @@ const CLOSE_FLOW = 'maestro/story68/cancel.yaml'
 const SAVE_FLOW = 'maestro/story68/save.yaml'
 
 /** Every Maestro flow the command runs on a platform, in order; the lane budget counts these. */
-export function shareSheetFlowRuns(platform) {
+export function shareSheetFlowRuns(platform, { ownedDevice = true } = {}) {
   const steps = SHARE_SHEET_STEPS[platform]
   if (!steps) throw new Error('share_sheet_platform_required')
   return [
@@ -143,7 +144,7 @@ export function shareSheetFlowRuns(platform) {
       ...(step.relaunch ? [CLOSE_FLOW, ...FRESH_RUNTIME_FLOWS, OPEN_FLOW] : []),
     ]),
     CLOSE_FLOW,
-    ...(platform === 'android'
+    ...(platform === 'android' && ownedDevice
       ? [OPEN_POST_FLOW, NATIVE_COVER_FLOW, COVERED_SHARE_FLOW, CLOSE_POST_FLOW]
       : []),
   ]
@@ -463,6 +464,7 @@ export const SHARE_SHEET_UITEST_CLASS = 'ShareCardShareSheetUITests'
 export const SHARE_SHEET_UITEST_MARKERS = Object.freeze([
   'CC69_PRESENTER_ITEM_PASS',
   'CC101_IOS_EDITED_ITEM_PASS',
+  'CC101_IOS_EDITOR_FOCUS_PASS',
   'CC69_PRESENTER_PUBLIC_NAME_PASS',
   'CC69_PRESENTER_ANCHOR_PASS',
   'CC69_PRESENTER_CLOSED_PASS',
@@ -969,6 +971,15 @@ export async function runShareSheetUITest(ctx) {
     )
     throw new Error('share_sheet_ios_uitest_failed')
   }
+  const editorWidth = log.log.match(/CC101_IOS_EDITOR_WIDTH\|([0-9]{3})/)?.[1]
+  if (editorWidth)
+    console.log(
+      JSON.stringify({
+        editor: 'attached_focus_requests',
+        platform: 'ios',
+        widthPt: Number(editorWidth),
+      })
+    )
   const summary = JSON.parse(
     ctx.run('xcrun', ['xcresulttool', 'get', 'test-results', 'summary', '--path', result])
   )
@@ -1096,6 +1107,16 @@ async function proveAndroidEditedReceipt(ctx) {
   const edited = ctx.composerLayout().digest
   if (edited === original) throw new Error('share_handoff_digest_mismatch')
   const before = store.list()
+  ctx.run(ctx.adb, [
+    '-s',
+    ctx.device,
+    'shell',
+    'run-as',
+    SHARE_RECEIVER_PACKAGE,
+    'rm',
+    '-f',
+    'cache/received.png',
+  ])
   ctx.maestro(COVERED_SHARE_FLOW)
   const received = spawnSync(
     ctx.adb,

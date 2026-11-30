@@ -1268,6 +1268,7 @@
     "coverArea": "Área de cobertura",
     "rendering": "A criar a pré-visualização…",
     "secondCorner": "Primeiro canto marcado. Escolhe o canto oposto.",
+    "oppositeCorner": "Escolhe um canto na diagonal oposta ao primeiro.",
     "renderFailed": "Não foi possível carregar a pré-visualização editada. Tenta de novo.",
     "retryPreview": "Recriar pré-visualização",
     "review": "Confirmar coberturas",

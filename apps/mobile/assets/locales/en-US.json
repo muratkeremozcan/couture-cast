@@ -1268,6 +1268,7 @@
     "coverArea": "Cover placement",
     "rendering": "Building preview…",
     "secondCorner": "First corner placed. Choose the opposite corner.",
+    "oppositeCorner": "Choose a corner diagonally opposite the first.",
     "renderFailed": "The covered preview couldn't load. Try again.",
     "retryPreview": "Retry preview",
     "review": "Review covers",

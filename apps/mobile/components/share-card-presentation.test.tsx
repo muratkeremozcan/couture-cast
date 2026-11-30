@@ -1,5 +1,6 @@
 // Learning path Step 48: Safe branded share-card export.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-48-safe-branded-share-card-export
+// Learning path Step 101: Cover faces in the native Community Share card.
 import type * as ReactNativeModule from 'react-native'
 import type * as EdgeToEdgeModalModule from './edge-to-edge-modal'
 import React, { createElement, useEffect, useState } from 'react'
@@ -362,6 +363,32 @@ describe('Android presentation open outcome', () => {
   })
 })
 describe('Android Activity root replacement', () => {
+  it('retains matching Community covers and requires approval in the replacement root', async () => {
+    const first = await open(sources[1])
+    const tap = async (control: string) =>
+      userEvent.click(await screen.findByTestId(`share-card-${control}`))
+    await tap('hide-faces')
+    await tap('move-marker')
+    await tap('mark-corner')
+    await tap('marker-right')
+    await tap('marker-down')
+    await tap('mark-corner')
+    expect(screen.getByTestId('share-card-cover-status')).toHaveTextContent(
+      '1 cover placed.'
+    )
+    await tap('review-covers')
+    await screen.findByTestId('share-card-edit-covers')
+    await ready()
+
+    first.unmount()
+    render(<Host source={sources[1]} />)
+    fireEvent.load(await screen.findByTestId('share-card-preview-image'))
+    expect(await screen.findByTestId('share-card-cover-status')).toHaveTextContent(
+      '1 cover placed.'
+    )
+    expect(screen.getByTestId('share-card-save')).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.queryByTestId('share-card-edit-covers')).not.toBeInTheDocument()
+  })
   it.each(['/community', '/settings'])(
     'restores %s once after the Android root starts at Home',
     async (pathname) => {

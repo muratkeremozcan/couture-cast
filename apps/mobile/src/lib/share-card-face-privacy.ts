@@ -7,7 +7,14 @@ import {
 import { SHARE_CARD_MAX_BYTES } from '@couture/api-client/contracts/http'
 import { SHARE_CARD_FACE_COVER_COLOR } from '@couture/utils'
 import { Buffer } from 'buffer'
-import { shareCardFaceRenderer } from '../../modules/share-card-face-renderer'
+import {
+  shareCardFaceRenderer,
+  type ShareCardFaceRenderer,
+} from '../../modules/share-card-face-renderer'
+import {
+  consumeShareCardEncoderFailureFixture,
+  shareCardFixtureEvidenceEnabled,
+} from './share-card-native-fixture'
 import { sha256Hex } from './share-card-digest'
 import {
   MAX_FACE_COVERS,
@@ -82,6 +89,22 @@ async function renderWithPngJs(
   return PNG.sync.write({ width, height, data }, { colorType: 2, deflateLevel: 1 })
 }
 
+async function renderWithNative(
+  native: ShareCardFaceRenderer,
+  original: Readonly<PreparedShareCard>,
+  covers: readonly FaceCover[]
+) {
+  const rectangles = covers.flatMap(({ x, y, width, height }) => [x, y, width, height])
+  const result =
+    shareCardFixtureEvidenceEnabled() && native.renderWithMetrics
+      ? await native.renderWithMetrics(original.pngBase64, rectangles, coverColor)
+      : {
+          pngBase64: await native.render(original.pngBase64, rectangles, coverColor),
+          metrics: undefined,
+        }
+  return { png: stripPlatformPngMetadata(result.pngBase64), metrics: result.metrics }
+}
+
 export async function coverShareCardFaces(
   original: Readonly<PreparedShareCard>,
   covers: readonly FaceCover[],
@@ -98,16 +121,11 @@ export async function coverShareCardFaces(
     throw new Error('render')
 
   requireCurrent(signal)
+  if (consumeShareCardEncoderFailureFixture()) throw new Error('render')
   const native = shareCardFaceRenderer()
-  const png = native
-    ? stripPlatformPngMetadata(
-        await native.render(
-          original.pngBase64,
-          covers.flatMap(({ x, y, width, height }) => [x, y, width, height]),
-          coverColor
-        )
-      )
-    : await renderWithPngJs(original, covers, signal)
+  const { png, metrics } = native
+    ? await renderWithNative(native, original, covers)
+    : { png: await renderWithPngJs(original, covers, signal), metrics: undefined }
   requireCurrent(signal)
   validateShareCardPng(png)
   const sha256 = await sha256Hex(Uint8Array.from(png))
@@ -117,5 +135,6 @@ export async function coverShareCardFaces(
     originalSha256: original.sha256,
     card,
     usedNativeEncoder: native !== null,
+    encoderMetrics: metrics && { ...metrics, pngBytes: png.byteLength },
   })
 }

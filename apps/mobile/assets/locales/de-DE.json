@@ -1268,6 +1268,7 @@
     "coverArea": "Abdeckbereich",
     "rendering": "Vorschau wird erstellt…",
     "secondCorner": "Erste Ecke markiert. Wähle die gegenüberliegende Ecke.",
+    "oppositeCorner": "Wähle eine Ecke, die diagonal gegenüberliegt.",
     "renderFailed": "Die bearbeitete Vorschau konnte nicht geladen werden. Versuche es erneut.",
     "retryPreview": "Vorschau erneut erstellen",
     "review": "Abdeckungen bestätigen",
