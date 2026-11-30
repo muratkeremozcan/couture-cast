@@ -10,7 +10,10 @@
 // fails and names what moved. The production measurement is the .prod.spec.ts beside this file.
 // Story CC-7.12 (Step 69): Looks opens on Saved (look and capsule tiles) or, with nothing saved,
 // on Ideas with the empty line.
-import { selectCommunityClimate } from '../support/helpers/community-ui'
+import {
+  selectCommunityClimate,
+  selectLatestCommunityPost,
+} from '../support/helpers/community-ui'
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
 import type { InterceptNetworkCallFn } from '@seontechnologies/playwright-utils/intercept-network-call'
@@ -894,7 +897,7 @@ test.describe('7.7 signed-in shell layout shift at 390 x 844 @local-lane', () =>
       fromMs: filteredAt,
       inflight: router.inflight,
     })
-    const anchor = page.getByTestId('lookbook-card-shell-look-2')
+    const anchor = await selectLatestCommunityPost(page, 'shell-look-2')
     await anchor.scrollIntoViewIfNeeded()
     const anchorTop = await anchor.evaluate((node) => node.getBoundingClientRect().top)
 

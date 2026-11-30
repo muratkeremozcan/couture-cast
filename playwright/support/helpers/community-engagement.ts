@@ -1,4 +1,4 @@
-import { selectCommunityClimate } from './community-ui'
+import { selectCommunityClimate, selectLatestCommunityPost } from './community-ui'
 import { localPlaywrightDatabaseUrl } from './user-test-data'
 import { randomUUID } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
@@ -357,7 +357,8 @@ export async function watchContentStaysVisible(page: Page, postId: string) {
     })
 }
 export async function openComments(page: Page, postId: string) {
-  await page.getByTestId(`lookbook-open-${postId}`).click()
+  const card = await selectLatestCommunityPost(page, postId)
+  await card.getByTestId(`lookbook-open-${postId}`).click()
   await expect(
     thread(page).getByRole('heading', { name: 'Comments', exact: true })
   ).toBeVisible()

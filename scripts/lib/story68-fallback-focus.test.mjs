@@ -4,8 +4,10 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import test, { describe } from 'node:test'
 import { spawn } from 'node:child_process'
+import { CC68_SEEDED_POST_ID } from './story68-fallback-post.mjs'
 import {
   androidAssertion,
   iosAssertion,
@@ -41,6 +43,122 @@ test('misrouted fallback preflight closes an older passing record before any nat
     fs.rmSync(directory, { recursive: true })
   }
 })
+
+for (const [restoreFails, outcome] of [
+  [false, 'restores the feed after opener failure'],
+  [true, 'preserves the opener failure if feed restoration fails'],
+]) {
+  test(`iOS bounds the feed before opening and ${outcome}`, async (t) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cc68-fallback-feed-'))
+    t.after(() => fs.rmSync(directory, { recursive: true }))
+    const database = `tea_community_${'a'.repeat(32)}`
+    const url = `postgresql://x@127.0.0.1:54322/${database}`
+    const owner = 'cc68-native-11111111-1111-4111-8111-111111111111'
+    const api = 'http://127.0.0.1:4088'
+    const device = 'AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE'
+    const kept = [CC68_SEEDED_POST_ID, 'lookbook-1']
+    const ranked = Array.from({ length: 7 }, (_, index) => `seed-spotlight-${index + 1}`)
+    const expected = [...kept, 'lookbook-2', ...ranked]
+    fs.writeFileSync(path.join(directory, 'xcodebuild'), '#!/bin/sh\nexit 0\n', {
+      mode: 0o700,
+    })
+    const published = new Set(expected)
+    const order = []
+    const log = JSON.stringify({ code: 'owned_database_verified', database })
+    fs.writeFileSync(path.join(directory, 'api.log'), log)
+    const files = {
+      'owned-env.json': { DATABASE_URL: url, API_BASE_URL: api },
+      'public-build-env.json': {
+        EXPO_PUBLIC_API_BASE_URL: api,
+        STORY68_NATIVE_TEST_BUILD: '1',
+      },
+      'resources.json': {
+        owner: 'cc68-impl',
+        createdDatabase: true,
+        database,
+        apiPort: 4088,
+        createdIdentities: [{ appUserId: owner }],
+      },
+      'fixtures.json': {
+        postId: CC68_SEEDED_POST_ID,
+        identities: [{ label: 'cc68-primary', appUserId: owner, pending: false }],
+      },
+    }
+    const rows = (ids) => ids.map((id) => ({ id }))
+    const queryFeed = async (connection, sql, [ids]) => {
+      assert.equal(connection, url)
+      if (/SET "status" = 'withdrawn'/.test(sql)) {
+        order.push('scope')
+        assert.deepEqual(ids, kept)
+        const removed = [...published].filter((id) => !kept.includes(id))
+        for (const id of removed) published.delete(id)
+        return { rows: rows(removed) }
+      }
+      if (/SET "status" = 'published'/.test(sql)) {
+        order.push('restore')
+        if (restoreFails) throw new Error('scope_restore_io_failed')
+        assert.deepEqual(ids, ['lookbook-2', ...ranked])
+        for (const id of ids) published.add(id)
+        return { rows: rows(ids) }
+      }
+      assert.match(sql, /^SELECT "id" FROM "LookbookPost"/)
+      order.push('verify')
+      return { rows: rows([...published]) }
+    }
+    const ctx = {
+      directory,
+      root: fileURLToPath(new URL('../../', import.meta.url)),
+      platform: 'ios',
+      device,
+      appId: 'com.couturecast.story68',
+      dataContainer: async () =>
+        `/Users/test/Library/Developer/CoreSimulator/Devices/${device}/data/Containers/Data/Application/owned`,
+      read: (name) => files[name],
+      privateJson: () => undefined,
+      run: (binary) => {
+        if (binary === 'xcrun') order.push('restart')
+      },
+      openUrl: () => order.push('launch'),
+      maestro: (flow) => {
+        order.push(path.basename(flow))
+        if (flow.endsWith('/open-post.yaml')) {
+          assert.deepEqual([...published], kept)
+          throw new Error('opener_failed')
+        }
+      },
+    }
+    const previousPath = process.env.PATH
+    process.env.PATH = `${directory}:${previousPath}`
+    try {
+      await assert.rejects(runStory68FallbackFocus(ctx, { queryFeed }), (error) => {
+        if (restoreFails) {
+          assert.ok(error instanceof AggregateError)
+          assert.equal(error.message, 'fallback_feed_restore_failed')
+          assert.deepEqual(
+            error.errors.map((cause) => cause.message),
+            ['opener_failed', 'live_font_community_feed_failed:scope_restore_io_failed']
+          )
+        } else {
+          assert.equal(error.message, 'opener_failed')
+        }
+        return true
+      })
+    } finally {
+      process.env.PATH = previousPath
+    }
+    assert.deepEqual(order, [
+      'scope',
+      'verify',
+      'restart',
+      'launch',
+      'open-app.yaml',
+      'set-locale.yaml',
+      'open-post.yaml',
+      'restore',
+    ])
+    assert.deepEqual([...published], restoreFails ? kept : expected)
+  })
+}
 
 test('actual asynchronous fallback runner serves UIKit observations while its native child waits', async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cc68-fallback-observation-'))

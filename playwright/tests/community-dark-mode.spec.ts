@@ -1,5 +1,6 @@
 // Learning path Step 58: Production status and nightly health, production follow-ups.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-72-calm-community-with-an-empty-state
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-94-swipe-through-community-photos
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#production-follow-ups-after-the-project-close
 // Story CC-7.12 (Step 69): the locked planner's Get Premium became the Plan segment's free
 // preview with one Upgrade, so 3.6-E2E-016 measures that Upgrade and the preview's text.
@@ -29,6 +30,7 @@ import {
   surfacePixel,
 } from '../support/helpers/painted-contrast'
 import { resolveApiBaseUrl } from '../support/helpers/api-test'
+import { selectLatestCommunityPost } from '../support/helpers/community-ui'
 import {
   COMMUNITY_FEED_PATH,
   communityTest as test,
@@ -425,11 +427,8 @@ test.describe('Community lookbook contrast and fit (Codex review 31)', () => {
         rgbOf(hexToChannels(premiumPalettes[palette ?? 'default'].dark.cardBg))
       )
 
-      await page
-        .locator(`[data-testid$="lookbook-card-${published.postId}"]`)
-        .first()
-        .getByTestId(`lookbook-open-${published.postId}`)
-        .click()
+      const card = await selectLatestCommunityPost(page, published.postId)
+      await card.getByTestId(`lookbook-open-${published.postId}`).click()
       const detail = page.locator('[aria-labelledby="community-detail-title"]')
       await expect(detail).toBeVisible()
       await detail.getByTestId('share-card-open').click()

@@ -5,7 +5,7 @@
 // R48: and only on Community, when access returns while another tab is on screen.
 // Story CC-7.9: an app resume (back from the in-app browser) gives back a place in the City
 // Spotlight above an empty feed, with the same list mounted throughout.
-import { openCommunityPostComments } from './interactions'
+import { enterCommunitySpotlight, openCommunityPostComments } from './interactions'
 import { CommunitySyncState } from '@couture/api-client'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { actStep } from '@/src/test-utils/act-step'
@@ -230,6 +230,7 @@ export function registerCommunityAvailabilityRestoreCases() {
     const feed = verifiedFeed()
     await openVerifiedFeed(feed)
     const look = () => item({ id: 'post-a', reactions: summary })
+    expect(screen.getByTestId('community-feed-next')).toBeVisible()
 
     // The real sync takes the denial and stops itself. The screen's probe finds the ban.
     server.use(
@@ -241,6 +242,9 @@ export function registerCommunityAvailabilityRestoreCases() {
     })
     await screen.findByTestId('community-banned-notice')
     expect(screen.queryByTestId('community-post-card-post-a')).toBeNull()
+    for (const control of ['community-feed-previous', 'community-feed-next']) {
+      expect(screen.queryByTestId(control)).toBeNull()
+    }
 
     // The ban ends with no change of account or mode.
     let eventReads = 0
@@ -335,12 +339,12 @@ export function registerCommunityAvailabilityRestoreCases() {
     const feed = verifiedFeed()
     await openVerifiedFeed(feed)
     const list = screen.getByTestId('community-feed-list')
-    await waitFor(() =>
-      expect(list.scrollHeight - list.clientHeight).toBeGreaterThan(600)
-    )
-    list.scrollTop = 600
+    // A single Latest photo leaves less scrollable content than the former stack.
+    await waitFor(() => expect(list.scrollHeight - list.clientHeight).toBeGreaterThan(0))
+    const depth = list.scrollHeight - list.clientHeight
+    list.scrollTop = depth
     fireEvent.scroll(list)
-    expect(list.scrollTop).toBe(600)
+    expect(list.scrollTop).toBe(depth)
 
     const release = feed.hold()
     let pending!: Promise<void>
@@ -362,7 +366,7 @@ export function registerCommunityAvailabilityRestoreCases() {
       await act(() => pending)
     }
     await screen.findByTestId('community-post-card-post-a')
-    await waitFor(() => expect(list.scrollTop).toBe(600))
+    await waitFor(() => expect(list.scrollTop).toBe(depth))
   })
 
   it('CC-7.9-MOB-SCROLL-001 an app resume keeps the list mounted and gives back a Spotlight offset above an empty feed', async () => {
@@ -373,6 +377,8 @@ export function registerCommunityAvailabilityRestoreCases() {
         <CommunityScreen />
       </View>
     )
+    await screen.findByTestId('community-feed-empty')
+    await enterCommunitySpotlight()
     await screen.findByTestId('community-spotlight-item-spot-1')
     await act(async () => {
       const sync = feed.sync()
@@ -405,6 +411,7 @@ export function registerCommunityAvailabilityRestoreCases() {
     // The same list stayed mounted, and the member is back where they were reading.
     expect(screen.getByTestId('community-feed-list')).toBe(list)
     await waitFor(() => expect(list.scrollTop).toBe(200))
+    expect(screen.getByText(i18n.t('community.spotlight.eyebrow'))).not.toHaveFocus()
   })
 
   it('6.5-R46-MOB-001 gives the composer back its draft and focus after a stale-access hide', async () => {

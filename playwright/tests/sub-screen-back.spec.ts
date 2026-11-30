@@ -17,6 +17,7 @@ import {
   VISUAL_MEMBER_ID,
   waitForShellSettled,
 } from '../support/helpers/app-shell'
+import { selectLatestCommunityPost } from '../support/helpers/community-ui'
 import {
   guardExpectedError,
   unexpectedRitualErrors,
@@ -438,7 +439,8 @@ test.describe('CC-7.11 parent scroll on return @local-lane', () => {
     const { router } = await open(page, interceptNetworkCall, 'community')
     await page.goto(SHELL_TABS.community.path)
     await waitForShellSettled(page, router)
-    const opener = page.getByTestId('lookbook-open-shell-look-2')
+    const card = await selectLatestCommunityPost(page, 'shell-look-2')
+    const opener = card.getByTestId('lookbook-open-shell-look-2')
     await opener.scrollIntoViewIfNeeded()
     const before = await scrollY(page)
     const url = page.url()

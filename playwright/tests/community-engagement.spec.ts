@@ -1,6 +1,10 @@
 // Learning path Step 43: Realtime engagement and push notifications.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-43-realtime-engagement-and-push-notifications
-import { selectCommunityClimate } from '../support/helpers/community-ui'
+import {
+  revealBufferedCommunityPost,
+  selectCommunityClimate,
+  selectLatestCommunityPost,
+} from '../support/helpers/community-ui'
 import { randomInt, randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import {
@@ -76,6 +80,8 @@ test.describe('Story 6.5 real engagement transport', () => {
       { timeout: 10_000 }
     )
     const before = transport.doorbells
+    await selectLatestCommunityPost(page, look)
+    await selectLatestCommunityPost(authorPage, look)
     const reaction = page.getByTestId(`community-reactions-${look}`)
     const actorReaction = authorPage.getByTestId(`community-reactions-${look}`)
     const initial = Number(
@@ -167,20 +173,8 @@ test.describe('Story 6.5 real engagement transport', () => {
     await closeComments(page)
     const insert = page.getByRole('button', { name: /Show \d+ new look/ })
     await expect(insert).toBeVisible({ timeout: 10_000 })
-    const ownCard = page.getByTestId(`lookbook-card-${published.postId}`)
-    await expect(ownCard).toHaveCount(0)
-    await insert.focus()
-    await page.keyboard.press('Enter')
-    // Other specs publish in parallel, so the first banner can announce their look
-    // before this one is buffered; insert again, from the keyboard each time, until
-    // this look is in.
-    await expect(async () => {
-      if ((await ownCard.count()) === 0 && (await insert.isVisible())) {
-        await insert.focus()
-        await page.keyboard.press('Enter')
-      }
-      await expect(ownCard).toBeVisible({ timeout: 1_000 })
-    }).toPass({ timeout: 20_000 })
+    await expect(page.getByTestId(`lookbook-card-${look}`)).toBeVisible()
+    await revealBufferedCommunityPost(page, published.postId)
     await checkA11y(page)
     await page.screenshot({
       path: testInfo.outputPath('healthy-new-look.png'),
@@ -666,7 +660,7 @@ test.describe('Story 6.5 real engagement transport', () => {
       await disablePeriodicCommunityPolling(authorPage)
       const reader = await observeCommunitySocket(page),
         author = await observeCommunitySocket(authorPage)
-      await openAll(page)
+      const feed = await openAll(page)
       await openAll(authorPage)
       await recurse(
         () => Promise.resolve(reader.handshakes > 0 && author.handshakes > 0),
@@ -688,27 +682,14 @@ test.describe('Story 6.5 real engagement transport', () => {
         'Surviving look draft'
       )
       await expect(thread(authorPage).getByLabel('Add a comment')).toBeFocused()
-      await expect(page.getByTestId(`lookbook-card-${erased}`)).toBeVisible()
+      await selectLatestCommunityPost(page, erased, 'previous')
       await openComments(page, erased)
       await thread(page).getByLabel('Add a comment').fill('Erased look draft')
       // An unrelated seeded card that is on the loaded page now. A fixed one may not
       // be: posts other tests publish lead the feed and push it past the first
       // page. Seeded cards never go away, unlike another test's own posts.
-      const survivor = await page
-        .locator('[data-testid^="lookbook-card-"]')
-        .evaluateAll(
-          (cards, excluded) =>
-            cards
-              .map((card) => card.getAttribute('data-testid'))
-              .find(
-                (id) =>
-                  id !== null &&
-                  !excluded.includes(id) &&
-                  /^lookbook-card-(lookbook|seed)-/.test(id)
-              ) ?? null,
-          [`lookbook-card-${takenDown}`, `lookbook-card-${erased}`]
-        )
-      expect(survivor, 'An unrelated seeded card is on the loaded page').not.toBeNull()
+      const survivor = feed.items.find(({ id }) => /^(lookbook|seed)-/.test(id))?.id
+      expect(survivor, 'An unrelated seeded card is on the loaded page').toBeDefined()
       expectErasedAuthorDenial(authorPage)
       await requestCommunityAccountErasure(communityApi.userId)
       await expect(page.getByTestId(`lookbook-card-${erased}`)).toHaveCount(0, {
@@ -719,7 +700,7 @@ test.describe('Story 6.5 real engagement transport', () => {
       })
       await expect(thread(page)).toHaveCount(0)
       await expect(thread(authorPage)).toHaveCount(0)
-      await expect(page.getByTestId(survivor!)).toBeVisible()
+      await selectLatestCommunityPost(page, survivor!)
       const denied = await apiRequest<unknown>({
         method: 'GET',
         path: '/api/v1/community/events?mode=all',

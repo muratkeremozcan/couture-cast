@@ -2,6 +2,7 @@
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-44-community-city-spotlight
 # Learning path Step 72: Calm Community with an empty state.
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-72-calm-community-with-an-empty-state
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-94-swipe-through-community-photos
 # The isolated CI API seeds a read-only Chicago cohort with seven ranked looks.
 appId: ${MAESTRO_APP_ID}
 name: 'Community City Spotlight'
@@ -20,10 +21,16 @@ tags:
     id: 'community-climate-filter'
 - tapOn:
     id: 'community-filter-chip-all'
+- tapOn:
+    id: community-spotlight-entry
+- assertVisible:
+    id: community-spotlight-back
 - extendedWaitUntil:
     visible:
       id: 'community-card-image-loaded-seed-spotlight-1'
     timeout: 20000
+- takeScreenshot:
+    path: maestro/artifacts/community-spotlight-populated
 - scrollUntilVisible:
     element:
       id: 'community-card-near-you-seed-spotlight-1'
@@ -59,10 +66,11 @@ tags:
     timeout: 60000
 - tapOn:
     id: 'community-spotlight-view-more'
+# The next ranked card is appended below the former paging control.
 - scrollUntilVisible:
     element:
       id: 'community-card-near-you-seed-spotlight-7'
-    direction: UP
+    direction: DOWN
     timeout: 30000
 - assertVisible:
     id: 'community-card-near-you-seed-spotlight-7'

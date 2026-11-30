@@ -6,7 +6,7 @@
 // Story 6.7b owner: sponsored community CTAs on the Community screen, through the
 // real HTTP boundary. Each card is found by its loaded content first, so every
 // absence asserted below is an absence on a rendered card.
-import { openCommunityPostComments } from './interactions'
+import { enterCommunitySpotlight, openCommunityPostComments } from './interactions'
 import { feedJson, feedUrls, item, serveFeed, setMockParams } from './harness'
 import { mockCapture, refreshEvents, webBrowser } from './mock-state'
 import { act, screen, waitFor, within } from '@testing-library/react'
@@ -145,8 +145,6 @@ export function registerCommunitySponsoredCases() {
     await render(<CommunityScreen />)
 
     const sponsored = await screen.findByTestId('community-post-card-post-a')
-    const plain = await screen.findByTestId('community-card-title-post-b')
-    expect(plain.textContent).toBe('Plain look')
     expect(
       within(sponsored).getByTestId('community-card-partnered-post-a').textContent
     ).toBe('Partnered')
@@ -156,6 +154,9 @@ export function registerCommunitySponsoredCases() {
     expect(within(sponsored).getByTestId('community-card-shop-post-a').textContent).toBe(
       'Shop this look at Atelier North'
     )
+    press(screen.getByTestId('community-feed-next'))
+    const plain = await screen.findByTestId('community-card-title-post-b')
+    expect(plain.textContent).toBe('Plain look')
     expect(screen.queryByTestId('community-card-partnered-post-b')).toBeNull()
     expect(screen.queryByTestId('community-card-shop-post-b')).toBeNull()
   })
@@ -210,7 +211,9 @@ export function registerCommunitySponsoredCases() {
 
     const target = await screen.findByTestId('highlighted-community-card-post-z')
     await browserUser.click(within(target).getByTestId('community-card-shop-post-z'))
+    press(screen.getByTestId('community-feed-next'))
     await browserUser.click(await screen.findByTestId('community-card-shop-post-a'))
+    await enterCommunitySpotlight()
     const moduleItem = await screen.findByTestId('community-spotlight-item-spot-1')
     await browserUser.click(within(moduleItem).getByTestId('community-card-shop-spot-1'))
     await browserUser.click(within(moduleItem).getByTestId('community-card-open-spot-1'))
@@ -228,6 +231,7 @@ export function registerCommunitySponsoredCases() {
     serveSponsoredSpotlight()
 
     await render(<CommunityScreen />)
+    await enterCommunitySpotlight()
 
     const moduleItem = await screen.findByTestId('community-spotlight-item-spot-1')
     await browserUser.click(within(moduleItem).getByTestId('community-card-shop-spot-1'))
@@ -335,7 +339,8 @@ export function registerCommunitySponsoredCases() {
     expect(screen.getByTestId('community-card-shop-post-a').textContent).toBe(
       'Shop this look at Atelier North'
     )
-    const moduleItem = screen.getByTestId('community-spotlight-item-spot-1')
+    await enterCommunitySpotlight()
+    const moduleItem = await screen.findByTestId('community-spotlight-item-spot-1')
     expect(
       within(moduleItem).getByTestId('community-card-partnered-spot-1').textContent
     ).toBe('Partnered')
@@ -346,10 +351,15 @@ export function registerCommunitySponsoredCases() {
 
   it('6.7b-MOB-055 a live rebuild without the block removes it from the feed and the spotlight', async () => {
     const sync = serveRealSync()
+    let releaseRefresh!: () => void
+    const refresh = new Promise<void>((resolve) => {
+      releaseRefresh = resolve
+    })
     // The first feed read carries the block for both posts; the sync's rebuild,
     // a later live read, carries none (the link ended or the viewer opted out).
-    serveFeed((_url, index) =>
-      feedJson({
+    serveFeed(async (_url, index) => {
+      if (index > 0) await refresh
+      return feedJson({
         items:
           index === 0
             ? [
@@ -358,14 +368,19 @@ export function registerCommunitySponsoredCases() {
               ]
             : [item({ id: 'post-a' }), item({ id: 'spot-1', caption: 'Spot in feed' })],
       })
-    )
+    })
     serveSponsoredSpotlight()
 
     await render(<CommunityScreen />)
-    // The live block rendered first, on both surfaces.
-    await screen.findByTestId('community-card-shop-post-a')
-    const moduleItem = await screen.findByTestId('community-spotlight-item-spot-1')
-    await within(moduleItem).findByTestId('community-card-shop-spot-1')
+    try {
+      await screen.findByTestId('community-card-shop-post-a')
+      const back = await enterCommunitySpotlight()
+      const moduleItem = await screen.findByTestId('community-spotlight-item-spot-1')
+      await within(moduleItem).findByTestId('community-card-shop-spot-1')
+      press(back)
+    } finally {
+      releaseRefresh()
+    }
 
     // The rebuild and the resolve both landed.
     await screen.findByTestId('community-card-title-post-a')
@@ -377,7 +392,8 @@ export function registerCommunitySponsoredCases() {
     expect(
       screen.getByTestId('community-post-card-post-a').getAttribute('aria-label')
     ).toBe('Look by Style Explorer A1B2')
-    const module = screen.getByTestId('community-spotlight-item-spot-1')
+    await enterCommunitySpotlight()
+    const module = await screen.findByTestId('community-spotlight-item-spot-1')
     expect(within(module).queryByTestId('community-card-shop-spot-1')).toBeNull()
     expect(within(module).queryByTestId('community-card-partnered-spot-1')).toBeNull()
     expect(within(module).getByTestId('community-post-card-spot-1')).toBeInTheDocument()
@@ -447,9 +463,8 @@ export function registerCommunitySponsoredCases() {
         releaseOlder()
         await act(olderAnswer)
         const olderCard = await screen.findByTestId('highlighted-community-card-post-a')
-        expect(within(olderCard).getByText('Older read')).toBeInTheDocument()
         expect(
-          within(olderCard).getByTestId('community-card-shop-post-a')
+          await within(olderCard).findByTestId('community-card-shop-post-a')
         ).toBeInTheDocument()
       }
       // Opening the comments retires the notification intent, so the older read
@@ -511,8 +526,12 @@ export function registerCommunitySponsoredCases() {
     press(reveal)
 
     // The revealed card is the resolved copy, with the rebuild's live answer.
-    await screen.findByTestId('community-card-title-post-new')
-    const card = screen.getByTestId('community-post-card-post-new')
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Show 1 new looks' })).toBeNull()
+    )
+    const card = await screen.findByTestId('community-post-card-post-new')
+    expect(card).toBeVisible()
+    expect(screen.queryByTestId('community-post-card-post-a')).toBeNull()
     expect(
       within(card).getByTestId('community-card-partnered-post-new').textContent
     ).toBe('Partnered')
@@ -522,6 +541,9 @@ export function registerCommunitySponsoredCases() {
     expect(card.getAttribute('aria-label')).toBe(
       'Look by Style Explorer A1B2. Partnered with Atelier North'
     )
+    await browserUser.click(screen.getByTestId('community-feed-next'))
+    expect(await screen.findByTestId('community-post-card-post-a')).toBeVisible()
+    expect(screen.queryByTestId('community-post-card-post-new')).toBeNull()
   })
 
   it.each([
@@ -583,6 +605,7 @@ export function registerCommunitySponsoredCases() {
     await waitFor(() => expect(sync.resolves()).toBeGreaterThan(0))
     releaseSpotlight()
 
+    await enterCommunitySpotlight()
     const moduleItem = await screen.findByTestId('community-spotlight-item-spot-1')
     await within(moduleItem).findByTestId('community-post-card-spot-1')
     if (olderHasBlock) {

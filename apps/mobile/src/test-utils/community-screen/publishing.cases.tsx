@@ -49,12 +49,14 @@ export function registerCommunityPublishingCases() {
     )
 
     await render(<CommunityScreen />)
+    await screen.findByTestId('community-card-title-own-text')
+    press(screen.getByTestId('community-feed-next'))
+    expect(
+      await screen.findByTestId('community-card-title-foreign-text')
+    ).toHaveTextContent('Autumn outfit')
+    press(screen.getByTestId('community-feed-previous'))
     const title = await screen.findByTestId('community-card-title-own-text')
-
     expect(title).toHaveTextContent(original.title!)
-    expect(screen.getByTestId('community-card-title-foreign-text')).toHaveTextContent(
-      'Autumn outfit'
-    )
     press(screen.getByTestId('community-card-open-own-text'))
     const detail = await screen.findByTestId('community-post-detail')
     const caption = within(detail).getByTestId('community-card-caption-own-text')

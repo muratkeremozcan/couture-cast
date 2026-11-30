@@ -1085,7 +1085,13 @@ describe('runStory69ShareSheet', () => {
     if (manifest !== null) writeShareManifests(root, manifest)
     const tests = path.join(root, 'apps/mobile/native-tests')
     fs.mkdirSync(tests, { recursive: true })
-    fs.writeFileSync(path.join(tests, 'ShareCardShareSheetUITests.swift'), '// test\n')
+    for (const source of [
+      'ShareCardShareSheetUITests.swift',
+      'ShareCardComposerDismissal.swift',
+      'ShareCardLocaleSelection.swift',
+      'ShareCardAccessibilityUITests.swift',
+    ])
+      fs.writeFileSync(path.join(tests, source), '// test\n')
     const bytes = png('previewed card')
     const digest = sha(bytes)
     const files = {}
@@ -1206,6 +1212,9 @@ describe('runStory69ShareSheet', () => {
           'utf8'
         )
         assert.match(spec, /- ShareCardShareSheetUITests\.swift/)
+        assert.match(spec, /- ShareCardComposerDismissal\.swift/)
+        assert.match(spec, /- ShareCardLocaleSelection\.swift/)
+        assert.doesNotMatch(spec, /- ShareCardAccessibilityUITests\.swift/)
         const fixture = JSON.parse(
           fs.readFileSync(
             path.join(ctx.directory, 'share-sheet-project/share-sheet-fixture.json'),

@@ -9,6 +9,7 @@ import {
   waitForShellSettled,
 } from '../support/helpers/app-shell'
 import { calmCommunityFixture } from '../support/helpers/shell-fixtures'
+import { enterCommunitySpotlight } from '../support/helpers/community-ui'
 
 const CLIMATE_OPTIONS = [
   'auto',
@@ -59,7 +60,7 @@ test.describe('CC-7.15 Calm Community @local-lane', () => {
     await page.clock.setFixedTime(FIXED_NOW)
   })
 
-  test('[P0] [7.15-COM-001/002/003] the single feed leads with the ranked look and keeps detail and report separate', async ({
+  test('[P0] [7.15-COM-001/002/003] Latest and Spotlight keep detail and report separate', async ({
     page,
     interceptNetworkCall,
   }) => {
@@ -77,30 +78,22 @@ test.describe('CC-7.15 Calm Community @local-lane', () => {
     const challenge = page.getByTestId('weekly-challenge-banner')
     const ranked = page.getByTestId(`spotlight-lookbook-card-${FIRST_POST}`)
     const peer = page.getByTestId(`lookbook-card-${SECOND_POST}`)
+    const entry = page.getByTestId('community-spotlight-entry')
     await expect(post).toHaveAccessibleName('Post')
     await expect(filter).toHaveCount(1)
     await expect(challenge).toContainText('Weekend Layers Challenge')
     const tops: number[] = []
-    for (const part of [heading, filter, challenge, ranked, peer]) {
+    for (const part of [heading, filter, challenge, entry, peer]) {
       await expect(part).toBeVisible()
       tops.push((await part.boundingBox())!.y)
     }
     expect(tops[1]).toBeGreaterThan(tops[0]!)
     expect(tops[2]).toBeGreaterThan(tops[1]!)
     expect(tops[3]).toBeGreaterThan(tops[2]!)
-    await expect(ranked.getByText('Near you', { exact: true })).toBeVisible()
     await expect(peer.getByText('Near you', { exact: true })).toHaveCount(0)
     await expect(page.getByTestId(`lookbook-card-${FIRST_POST}`)).toHaveCount(0)
     await expect(
       page.getByTestId(/^(spotlight-)?lookbook-card-calm-community-peer-/)
-    ).toHaveCount(2)
-    await expect(ranked.getByText('Blue layers', { exact: true })).toBeVisible()
-    await expect(ranked.getByText('Style Explorer CC7150A1')).toBeVisible()
-    await expect(
-      ranked.getByRole('img', { name: 'Illustration of blue layers.' })
-    ).toBeVisible()
-    await expect(
-      ranked.getByTestId(`spotlight-community-reactions-${FIRST_POST}`)
     ).toHaveCount(1)
     await expect(peer.getByText('Rain shell', { exact: true })).toBeVisible()
     await expect(peer.getByText('Style Explorer CC7150B2')).toBeVisible()
@@ -123,7 +116,17 @@ test.describe('CC-7.15 Calm Community @local-lane', () => {
 
     await challenge.getByTestId('community-challenge-dismiss').click()
     await expect(challenge).toBeHidden()
-    await expect(ranked).toBeVisible()
+    await enterCommunitySpotlight(page)
+    await expect(peer).toHaveCount(0)
+    await expect(ranked.getByText('Near you', { exact: true })).toBeVisible()
+    await expect(ranked.getByText('Blue layers', { exact: true })).toBeVisible()
+    await expect(ranked.getByText('Style Explorer CC7150A1')).toBeVisible()
+    await expect(
+      ranked.getByRole('img', { name: 'Illustration of blue layers.' })
+    ).toBeVisible()
+    await expect(
+      ranked.getByTestId(`spotlight-community-reactions-${FIRST_POST}`)
+    ).toHaveCount(1)
 
     await ranked.getByTestId(`spotlight-lookbook-open-${FIRST_POST}`).click()
     const detail = page.getByRole('dialog', { name: 'Blue layers' })
@@ -133,6 +136,9 @@ test.describe('CC-7.15 Calm Community @local-lane', () => {
     )
     await page.keyboard.press('Escape')
     await expect(detail).toBeHidden()
+    await page.getByTestId('community-spotlight-back').click()
+    await expect(entry).toBeFocused()
+    await expect(peer).toBeVisible()
 
     await expect(page.getByTestId(`report-button-${SECOND_POST}`)).toBeHidden()
     await peer.getByTestId('community-card-actions').click()
@@ -170,12 +176,14 @@ test.describe('CC-7.15 Calm Community @local-lane', () => {
     await expect(page.getByTestId(/^(spotlight-)?lookbook-card-/)).toHaveCount(0)
     await expect(page.getByTestId('community-spotlight-view-more')).toHaveCount(0)
     await expect(page.getByTestId('community-spotlight-error')).toHaveCount(0)
+    await expect(page.getByTestId('community-spotlight-entry')).toBeVisible()
     await empty.getByRole('button', { name: 'See all climates', exact: true }).click()
-    await expect(page.getByTestId(`spotlight-lookbook-card-${FIRST_POST}`)).toBeVisible()
     await expect(page.getByTestId(`lookbook-card-${SECOND_POST}`)).toBeVisible()
+    await page.getByTestId('community-feed-next').click()
+    await expect(page.getByTestId(`lookbook-card-${FIRST_POST}`)).toBeVisible()
     await expect(
       page.getByTestId(/^(spotlight-)?lookbook-card-calm-community-peer-/)
-    ).toHaveCount(2)
+    ).toHaveCount(1)
     await expect(empty).toBeHidden()
   })
 

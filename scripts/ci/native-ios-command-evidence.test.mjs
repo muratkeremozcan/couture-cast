@@ -100,7 +100,13 @@ const probe = (answer) => {
     if (operation === 'list-services') return { exitCode: 0, stdout: apsdJobs }
     if (operation === 'simulator-processes') return { exitCode: 0, stdout: apsdPs }
     if (operation === 'manager-pid') return { exitCode: 0, stdout: '100' }
-    return { exitCode: answer(operation), stdout: '', stderr: 'recorded' }
+    const result = answer(operation)
+    return {
+      exitCode: typeof result === 'number' ? result : null,
+      errorCode: typeof result === 'string' ? result : null,
+      stdout: '',
+      stderr: 'recorded',
+    }
   }
   const tuning = {}
   probeSimulatorTuning('owned-uuid', execute, tuning)
@@ -123,7 +129,7 @@ test('an accepted process-scoped apsd log level change leaves the job running', 
   ])
   assert.equal(level.options.fatal, false)
   assert.equal(tuning.levelApplied, true)
-  assert.equal(tuning.bootedOut, undefined)
+  assert.equal(tuning.bootout, null)
   assert.deepEqual(tuning.emitter, { pid: 103, label: EMITTER.label })
   assert.equal(
     calls.some((c) => /apsd/.test(c.operation) && /bootout|remove/.test(c.operation)),
@@ -141,7 +147,7 @@ test('a rejected level change boots out the exact owned apsd label and stops at 
     'list-services-after-apsd-stop',
   ])
   assert.equal(tuning.levelApplied, false)
-  assert.equal(tuning.bootedOut, true)
+  assert.equal(tuning.bootout, 'stopped')
   const pid = calls.find((c) => c.operation === 'bootout-apsd-pid')
   assert.equal(pid.args.at(-1), 'pid/100/com.apple.apsd')
   assert.equal(pid.options.fatal, false)
@@ -149,7 +155,7 @@ test('a rejected level change boots out the exact owned apsd label and stops at 
 
 test('every bootout form is attempted and recorded before giving up', () => {
   const calls = []
-  const ok = bootoutOwnedEmitter(
+  const outcome = bootoutOwnedEmitter(
     'owned-uuid',
     100,
     { pid: 103, label: EMITTER.label },
@@ -158,7 +164,7 @@ test('every bootout form is attempted and recorded before giving up', () => {
       return { exitCode: 1 }
     }
   )
-  assert.equal(ok, false)
+  assert.equal(outcome, 'rejected')
   assert.deepEqual(calls, ['bootout-apsd-system', 'bootout-apsd-pid', 'remove-apsd'])
 })
 
@@ -171,20 +177,41 @@ test('a host apsd outside the owned simulator is never targeted', () => {
   )
 })
 
-test('apsd is stopped only after the accepted level change fails to quiet diagnosticd', () => {
+test('an accepted level change can escalate once while diagnosticd remains busy', () => {
   const late = EMITTER_ESCALATION_SECONDS * 1000
   const busy = { diagnosticd: 40 }
-  const applied = { levelApplied: true }
+  const applied = { emitter: { pid: 103, label: EMITTER.label }, levelApplied: true }
   assert.equal(shouldEscalateEmitter(applied, late, busy), true)
   assert.equal(shouldEscalateEmitter(applied, late - 1, busy), false)
   assert.equal(shouldEscalateEmitter(applied, late, { diagnosticd: 5 }), false)
   assert.equal(shouldEscalateEmitter({}, late, busy), false)
   assert.equal(
-    shouldEscalateEmitter({ levelApplied: true, bootedOut: true }, late, busy),
+    shouldEscalateEmitter({ ...applied, bootout: 'stopped' }, late, busy),
+    false
+  )
+  assert.equal(shouldEscalateEmitter({ ...applied, escalated: true }, late, busy), false)
+})
+
+test('a timed-out startup bootout can retry once after the simulator settles enough to sample', () => {
+  const { tuning } = probe((operation) =>
+    operation.startsWith('bootout-apsd-') || operation === 'remove-apsd'
+      ? 'ETIMEDOUT'
+      : 64
+  )
+  const late = EMITTER_ESCALATION_SECONDS * 1000
+  const busy = { diagnosticd: 27.2 }
+  assert.equal(tuning.levelApplied, false)
+  assert.equal(tuning.bootout, 'timed_out')
+  assert.equal(shouldEscalateEmitter(tuning, late - 1, busy), false)
+  assert.equal(shouldEscalateEmitter(tuning, late, { diagnosticd: 3.8 }), false)
+  assert.equal(shouldEscalateEmitter(tuning, late, busy), true)
+  assert.equal(shouldEscalateEmitter({ ...tuning, escalated: true }, late, busy), false)
+  assert.equal(
+    shouldEscalateEmitter({ ...tuning, emitter: undefined }, late, busy),
     false
   )
   assert.equal(
-    shouldEscalateEmitter({ levelApplied: true, escalated: true }, late, busy),
+    shouldEscalateEmitter({ ...tuning, bootout: 'rejected' }, late, busy),
     false
   )
 })

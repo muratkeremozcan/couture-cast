@@ -5,7 +5,10 @@
 import type { Page } from '@playwright/test'
 import { COMMUNITY_SPOTLIGHT_DEFAULT_LIMIT } from '@couture/api-client/contracts/http'
 import { checkA11y } from '../support/helpers/accessibility'
-import { selectCommunityClimate } from '../support/helpers/community-ui'
+import {
+  enterCommunitySpotlight,
+  selectCommunityClimate,
+} from '../support/helpers/community-ui'
 import { communityTest as test, expect } from '../support/helpers/community-session'
 import {
   SEEDED_SPOTLIGHT_POST_IDS,
@@ -16,11 +19,12 @@ import {
 import { SEEDED_SPOTLIGHT_AREA } from '@couture/testing'
 
 const rankedCards = (page: Page) =>
-  page.getByTestId('community-card-grid').getByTestId(/^spotlight-lookbook-card-/)
+  page.getByTestId('community-spotlight-surface').getByTestId(/^spotlight-lookbook-card-/)
 
 async function loadedSpotlight(page: Page) {
   await page.goto('/community')
   await selectCommunityClimate(page, 'all')
+  await enterCommunitySpotlight(page)
   await expect(rankedCards(page).first()).toBeVisible()
 }
 
@@ -60,7 +64,10 @@ test.describe('Story 6.6 City Spotlight', () => {
       )
       await expect(rankedCards(page)).toHaveCount(firstPage.length)
       expect(await rankedIds(page)).toEqual(firstPage)
-      const first = page.getByTestId('community-card-grid').locator('article').first()
+      const first = page
+        .getByTestId('community-spotlight-surface')
+        .locator('article')
+        .first()
       await expect(first).toHaveAttribute('id', `spotlight-lookbook-card-${firstPage[0]}`)
       for (const postId of firstPage) {
         await expect(

@@ -306,7 +306,7 @@ async function communityError(
       refused.sanction = banned.sanction
       return refused
     }
-    const message = await readServerMessage(error.response, fallback)
+    const message = await readServerMessage(error.response.clone(), fallback)
     return new CommunityRequestError(
       reasonForResponse(error.response.status, message),
       message,
@@ -329,6 +329,48 @@ async function communityError(
  */
 export function communityFailureReason(error: unknown): CommunityFailureReason {
   return error instanceof CommunityRequestError ? error.reason : 'unknown'
+}
+
+export function isCommunityFeedReadDenied(
+  error: unknown
+): error is CommunityRequestError {
+  if (!(error instanceof CommunityRequestError)) return false
+  return (
+    error.httpStatus === 401 ||
+    error.httpStatus === 403 ||
+    error.reason === 'signed_out' ||
+    error.reason === 'age_gate' ||
+    error.reason === 'disabled' ||
+    error.reason === 'banned'
+  )
+}
+
+/** Keeps target-only guardian requirements from replacing the ordinary feed's read policy. */
+export async function communityPhotoTargetDenial(
+  error: unknown,
+  mode: CommunityFeedMode,
+  signal?: AbortSignal
+): Promise<{ scope: 'feed' | 'photo'; error: CommunityRequestError } | null> {
+  const failure = await communityError(error, 'Unable to verify the community photo.')
+  if (!isCommunityFeedReadDenied(failure)) return null
+  if (
+    failure.httpStatus !== 403 ||
+    failure.reason === 'banned' ||
+    failure.reason === 'disabled' ||
+    failure.reason === 'age_gate'
+  )
+    return { scope: 'feed', error: failure }
+  if (
+    failure.message === 'GUARDIAN_CONSENT_REQUIRED' ||
+    failure.message === 'Community account unavailable'
+  ) {
+    try {
+      await getCommunityFeedFromWeb({ mode, limit: 1, signal })
+    } catch (feedError) {
+      if (isCommunityFeedReadDenied(feedError)) return { scope: 'feed', error: feedError }
+    }
+  }
+  return { scope: 'photo', error: failure }
 }
 
 /** The member's own ban behind a rejection, when that is what it was. */

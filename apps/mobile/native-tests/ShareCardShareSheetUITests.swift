@@ -63,15 +63,7 @@ final class ShareCardShareSheetUITests: XCTestCase {
     app.activate()
     dismissShareSheetIfPresent()
     closeShareCardIfOpen(app)
-    let settingsTab = element("tab-settings")
-    XCTAssertTrue(settingsTab.waitForExistence(timeout: 15))
-    settingsTab.tap()
-    if !element("settings-screen").waitForExistence(timeout: 10) { settingsTab.tap() }
-    XCTAssertTrue(element("settings-screen").waitForExistence(timeout: 10))
-    let english = element("locale-btn-en-US")
-    for _ in 0..<8 where !english.isHittable { app.swipeDown() }
-    XCTAssertTrue(english.exists)
-    english.tap()
+    selectShareCardLocale("en-US", in: app)
   }
 
   override func tearDownWithError() throws {

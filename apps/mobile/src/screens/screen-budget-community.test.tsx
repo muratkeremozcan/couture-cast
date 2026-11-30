@@ -15,7 +15,11 @@
 // New post is the top bar's trailing action (TabTopBar draws what the screen sets), and the
 // climate explainer follows the first content.
 // Test design: _bmad-output/test-artifacts/test-design-7-11-five-tab-navigation-back-pattern.md.
-import { openCommunityClimate } from '@/src/test-utils/community-screen/interactions'
+import {
+  enterCommunitySpotlight,
+  openCommunityClimate,
+} from '@/src/test-utils/community-screen/interactions'
+import { press } from '@/src/test-utils/press'
 import { CommunitySyncState } from '@couture/api-client'
 import type * as ReactNativeModule from 'react-native'
 import React from 'react'
@@ -137,8 +141,8 @@ const FOLD_CASES: readonly (readonly [string, ScreenBudgetMode, string, string])
   [
     '7.11-NAT-010',
     'populated',
-    'its City Spotlight',
-    'community-spotlight-item-budget-spot-1',
+    'its active Latest photo',
+    'community-post-card-budget-look-1',
   ],
   [
     '7.11-NAT-040',
@@ -251,10 +255,11 @@ describe('Screen budget: native Community', () => {
       const first = anchors[0]!
       expect(within(first).getByTestId(blockId)).toBeVisible()
       if (fixture === 'populated') {
-        // The Spotlight leads, so the first feed card below it is not the anchor.
-        expect(first).not.toContainElement(
-          screen.getByTestId('community-post-card-budget-look-1')
-        )
+        const entry = screen.getByTestId('community-spotlight-entry')
+        expect(
+          entry.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy()
+        expect(screen.queryByTestId('community-spotlight-item-budget-spot-1')).toBeNull()
       }
       expectFirstContentInFold(first, 'Community first content')
       expect(chromeBefore(first), 'alerts or setup before Community').toEqual([])
@@ -269,6 +274,16 @@ describe('Screen budget: native Community', () => {
       const notice = sheet.queryByTestId('community-band-unresolved')
       if (hasSavedLocation(fixture)) expect(notice).toBeNull()
       else expect(notice).toBeVisible()
+      if (fixture === 'populated') {
+        press(sheet.getByRole('button', { name: i18n.t('shell.close') }))
+        const back = await enterCommunitySpotlight()
+        expect(
+          await screen.findByTestId('community-spotlight-item-budget-spot-1')
+        ).toBeVisible()
+        expect(screen.queryByTestId(blockId)).toBeNull()
+        press(back)
+        expect(await screen.findByTestId(blockId)).toBeVisible()
+      }
     }, 30_000)
   }
 })

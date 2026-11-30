@@ -1,6 +1,9 @@
 // Learning path Step 62: Community post edits persist.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-62-community-post-edits-persist
-import { selectCommunityClimate } from '../support/helpers/community-ui'
+import {
+  selectCommunityClimate,
+  selectLatestCommunityPost,
+} from '../support/helpers/community-ui'
 import {
   COMMUNITY_POST_TEXT_SCREENING_UNAVAILABLE_MESSAGE,
   editCommunityPostTextResponseSchema,
@@ -89,13 +92,13 @@ test(
       const secondFeed = completedCommunityFeed(secondPage, 'all')
       await selectCommunityClimate(secondPage, 'all')
       expect((await secondFeed).status).toBe(200)
-      await expect(secondPage.getByTestId(`lookbook-card-${postId}`)).toBeVisible()
+      await selectLatestCommunityPost(secondPage, postId)
 
       await page.reload()
       const initialFeed = completedCommunityFeed(page, 'all')
       await selectCommunityClimate(page, 'all')
       expect((await initialFeed).status).toBe(200)
-      const card = page.getByTestId(`lookbook-card-${postId}`)
+      const card = await selectLatestCommunityPost(page, postId)
       await expect(card.getByTestId(`title-${postId}`)).toHaveText(original.title)
       await card.getByTestId(`lookbook-open-${postId}`).click()
 
@@ -228,8 +231,9 @@ test(
         const postSaveFeed = completedCommunityFeed(page, 'all')
         await selectCommunityClimate(page, 'all')
         expect((await postSaveFeed).status).toBe(200)
-        await expect(card.getByTestId(`title-${postId}`)).toHaveText(updated.title)
-        await card.getByTestId(`lookbook-open-${postId}`).click()
+        const savedCard = await selectLatestCommunityPost(page, postId)
+        await expect(savedCard.getByTestId(`title-${postId}`)).toHaveText(updated.title)
+        await savedCard.getByTestId(`lookbook-open-${postId}`).click()
         await expect(detail).toHaveAccessibleName(updated.title)
         await expect(detail.getByTestId('community-detail-caption')).toHaveText(
           updated.caption
@@ -289,10 +293,11 @@ test(
         const refreshedFeed = completedCommunityFeed(page, 'all')
         await selectCommunityClimate(page, 'all')
         expect((await refreshedFeed).status).toBe(200)
-        await expect(card.getByTestId(`title-${postId}`)).toHaveText(
+        const refreshedCard = await selectLatestCommunityPost(page, postId)
+        await expect(refreshedCard.getByTestId(`title-${postId}`)).toHaveText(
           'Second client newest title'
         )
-        await card.getByTestId(`lookbook-open-${postId}`).click()
+        await refreshedCard.getByTestId(`lookbook-open-${postId}`).click()
         await expect(detail).toHaveAccessibleName('Second client newest title')
         await expect(detail.getByTestId('community-detail-caption')).toHaveText(
           updated.caption

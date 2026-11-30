@@ -2,7 +2,10 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-41-curated-reactions
 // Learning path Step 42: Screened threaded comments.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-42-screened-threaded-comments
-import { selectCommunityClimate } from '../support/helpers/community-ui'
+import {
+  selectCommunityClimate,
+  selectLatestCommunityPost,
+} from '../support/helpers/community-ui'
 import type { Locator, Page } from '@playwright/test'
 import { contrastRatio } from '@couture/utils'
 import { log } from '@seontechnologies/playwright-utils/log'
@@ -105,15 +108,14 @@ test.describe('Story 6.3 curated reactions', () => {
       'aria-busy',
       'false'
     )
-    await expect(
-      page.getByTestId('community-card-grid').getByRole('article')
-    ).toHaveCount(accepted.data.items.length)
-    expect(
-      await page
-        .getByTestId('community-card-grid')
-        .getByRole('article')
-        .evaluateAll((cards) => cards.map((card) => card.getAttribute('data-testid')))
-    ).toEqual(accepted.data.items.map((post) => `lookbook-card-${post.id}`))
+    const navigator = page.getByTestId('community-feed-photo-browser')
+    const active = navigator.getByRole('article')
+    const next = navigator.getByTestId('community-feed-next')
+    for (const [index, post] of accepted.data.items.entries()) {
+      if (index > 0) await next.click()
+      await expect(active).toHaveCount(1)
+      await expect(active).toHaveAttribute('id', `lookbook-card-${post.id}`)
+    }
   })
 
   test('[P1] adds with the keyboard, replaces, persists after reload, and retracts', async ({
@@ -136,6 +138,7 @@ test.describe('Story 6.3 curated reactions', () => {
       'aria-busy',
       'false'
     )
+    await selectLatestCommunityPost(page, 'lookbook-5')
     const controls = page
       .getByTestId('lookbook-card-lookbook-5')
       .getByTestId('community-reactions-lookbook-5')
@@ -176,6 +179,7 @@ test.describe('Story 6.3 curated reactions', () => {
       'aria-busy',
       'false'
     )
+    await selectLatestCommunityPost(page, 'lookbook-5')
     await expect(love).toHaveAttribute('aria-pressed', 'true')
     await expectCounts(controls, replaced, initial.total + 1)
     await page.getByTestId('lookbook-open-lookbook-5').click()
@@ -213,7 +217,8 @@ test.describe('Story 6.3 curated reactions', () => {
       'aria-busy',
       'false'
     )
-    const controls = page.getByTestId('community-reactions-lookbook-5')
+    const card = await selectLatestCommunityPost(page, 'lookbook-5')
+    const controls = card.getByTestId('community-reactions-lookbook-5')
     const applause = controls.getByRole('button', { name: /^Applaud,/ })
     await expect(applause).toHaveAttribute('aria-pressed', 'false')
     let failFirst = true

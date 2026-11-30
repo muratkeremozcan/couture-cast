@@ -836,6 +836,13 @@
         "insufficient_usable_days": "No hay suficientes datos recientes del pronóstico para identificar tu clima, así que ves looks de todas las franjas climáticas."
       }
     },
+    "photoBrowser": {
+      "latest": "Publicaciones recientes",
+      "previous": "Publicación anterior",
+      "next": "Publicación siguiente",
+      "announce": "Estás viendo {{title}}",
+      "end": "Llegaste a la última publicación."
+    },
     "feed": {
       "loading": "Cargando looks de la comunidad",
       "announceLoaded": "Se muestran looks de {{filter}}. {{count}} cargados.",
@@ -1090,6 +1097,7 @@
       "pushUnavailable": "Las notificaciones push no están disponibles en este dispositivo."
     },
     "spotlight": {
+      "back": "Volver a las publicaciones recientes",
       "eyebrow": "Destacados de la ciudad",
       "heading": "Destacados en {{area}}",
       "headingFallback": "Destacados de la ciudad",

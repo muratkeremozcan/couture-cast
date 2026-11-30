@@ -65,17 +65,18 @@ export function registerCalmCommunityCases() {
     const post = screen.getByTestId('community-new-post-button')
     const climate = screen.getByTestId('community-climate-filter')
     const challenge = screen.getByTestId('community-challenge-banner')
-    const ranked = screen.getByTestId(`community-spotlight-item-${nearby.id}`)
     const ordinary = screen.getByTestId(`community-post-card-${peer.id}`)
     expect(post).toHaveAccessibleName(enUS.community.calm.post)
     expect(climate).toBeVisible()
     expect(challenge).toHaveTextContent(CHALLENGE.title)
-    expect(ranked).toHaveTextContent(enUS.community.calm.nearYou)
     expect(ordinary).not.toHaveTextContent(enUS.community.calm.nearYou)
-    expect(screen.getAllByTestId(`community-post-card-${nearby.id}`)).toHaveLength(1)
-    expect(
-      ranked.compareDocumentPosition(ordinary) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy()
+    expect(screen.queryByTestId(`community-post-card-${nearby.id}`)).toBeNull()
+    press(within(challenge).getByTestId('community-challenge-dismiss'))
+    expect(screen.queryByTestId('community-challenge-banner')).toBeNull()
+    press(await screen.findByTestId('community-spotlight-entry'))
+    const ranked = await screen.findByTestId(`community-spotlight-item-${nearby.id}`)
+    expect(ranked).toHaveTextContent(enUS.community.calm.nearYou)
+    expect(ordinary).not.toBeInTheDocument()
     expect(
       within(ranked).getByTestId(`community-card-title-${nearby.id}`)
     ).toHaveTextContent(nearby.title!)
@@ -86,10 +87,6 @@ export function registerCalmCommunityCases() {
     expect(
       within(ranked).getAllByTestId(`community-reactions-${nearby.id}`)
     ).toHaveLength(1)
-
-    press(within(challenge).getByTestId('community-challenge-dismiss'))
-    expect(screen.queryByTestId('community-challenge-banner')).toBeNull()
-    expect(ranked).toBeVisible()
 
     press(within(ranked).getByTestId(`community-card-open-${nearby.id}`))
     const detail = await screen.findByTestId('community-spotlight-detail')
@@ -119,6 +116,7 @@ export function registerCalmCommunityCases() {
     expect(screen.queryAllByTestId(/^community-post-card-calm-peer-/)).toHaveLength(0)
     press(within(empty).getByRole('button', { name: deDE.community.calm.seeAllClimates }))
     await screen.findByTestId(`community-post-card-${nearby.id}`)
+    press(screen.getByTestId('community-feed-next'))
     await screen.findByTestId(`community-post-card-${peer.id}`)
     expect(feedUrls.at(-1)?.searchParams.get('mode')).toBe('all')
     expect(screen.queryByTestId('community-feed-empty')).toBeNull()

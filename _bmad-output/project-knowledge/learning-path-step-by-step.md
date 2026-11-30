@@ -1,6 +1,7 @@
 # Couture Cast Learning Path (step by step)
 
 Updated: 2026-11-29.
+Added Step 94 for one-photo browsing in Community.
 Added Step 93 for face privacy on the web Community Share card.
 Added Step 92 for Looks per day (PR #322).
 Added Step 91 for CC-7.34, Packing list.
@@ -179,7 +180,10 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: Step 93, Face privacy for shared photos.
+- Latest step: Step 94, Swipe through Community photos. Its plan is
+  `_bmad-output/implementation-artifacts/spec-community-photo-swipe.md`.
+  Browser and device verification is pending.
+- Previous completed step: Step 93, Face privacy for shared photos, merged on main as `8b92e339` (PR #323).
   The [spec](../implementation-artifacts/spec-share-photo-face-privacy.md) records the review pin.
 - Previous completed step: Step 92, Looks per day, merged on main as `30a1f6c4` (PR #322).
   Its plan is `_bmad-output/implementation-artifacts/spec-plan-looks-per-day.md`.
@@ -364,6 +368,7 @@ Read it before changing or adding a numbered step.
 |   91 | Build a checklist from trip looks and keep every check across devices.       |
 |   92 | Show one look per day in Plan and let the member show two or three.          |
 |   93 | Cover faces and check the exact Community card before sending it.            |
+|   94 | Swipe through Community photos and return to the one you were reading.       |
 
 ## Special feature: AI garment tagging
 
@@ -23364,7 +23369,7 @@ photo. The member reviews the same edited PNG that **Share** or **Download PNG**
 
 **Task owner map**
 
-- The [Community share host](../../apps/web/src/app/components/community-lookbook-grid.tsx#L5000)
+- The [Community share host](../../apps/web/src/app/components/community-lookbook-grid.tsx#L5903)
   opens the card for an eligible owned post.
 - The [web share dialog](../../apps/web/src/app/components/share-card-dialog.tsx#L440)
   owns approval, recovery, and the handoff.
@@ -23391,3 +23396,98 @@ photo. The member reviews the same edited PNG that **Share** or **Download PNG**
   [locale tests](../../apps/web/src/i18n/share-card-locales.spec.ts) check keys and placeholders.
 
 Hosted execution of the app tests is pending.
+
+## Step 94: Swipe through Community photos
+
+User/business impact:
+
+Members browse one full photo at a time in Community on web and native. They can swipe the
+photo, use named Previous and Next controls, or use the web keyboard controls. City Spotlight
+has its own entry, and returning keeps the Latest photo they were reading.
+
+Key takeaways:
+
+1. Keep the selected post by ID. The renderer shows one card while the existing feed and
+   realtime reconciliation retain the loaded rows and cursor.
+2. Track who owns a pending Next action. An accepted page may add rows after the reader has
+   moved. Only the current navigation intent may advance the photo.
+3. Keep the existing post detail as the source of owner export. Its launcher and the
+   Community heading handle normal and missing-source focus returns.
+
+Hard-won lessons from the implementation and code review of this story:
+
+1. A page may contain zero new visible posts and still return a cursor. Keep the photo and
+   let the member continue. An accepted null cursor confirms the end.
+2. A swipe can remount the photo before the browser emits its compatibility click. Keep
+   suppression on the stable navigator. Chromium can also omit the click after a complete
+   fresh touch. After a horizontal swipe or cancellation, the navigator recognizes a short,
+   stationary tap and uses the active button or menu's existing action once.
+3. A later-page photo can be absent from a first-page refresh. Revalidate it through the
+   authorized target read. When a removal is confirmed, check the old order for the next
+   surviving post, then the previous one.
+4. Retire photo labels with their session and treat a definitive target refusal as an access
+   change. A page response can finish before a later authorization decision.
+
+Story/Task mapping:
+
+- Task 1 covers selection, cursor ownership and refresh.
+- Tasks 2 and 3 cover each Community route, action focus and localization.
+- Tasks 4 and 5 cover journey migration, evidence and pinned review.
+
+Story reference:
+
+- [Community photo swipe spec](../implementation-artifacts/spec-community-photo-swipe.md)
+
+Cross-links:
+
+- [Step 28](#step-28-accessibility-hardening) covers keyboard and assistive focus.
+- [Step 46](#step-46-home-spotlight-teaser) covers focused entry from the Home teaser.
+- [Step 48](#step-48-safe-branded-share-card-export) covers the existing export boundary.
+
+Sequence to follow:
+
+1. Open Community on web or from the native tab. Swipe left on the Latest photo, then use
+   Previous. Scroll down to read the caption and see existing post actions.
+2. At the loaded edge, use Next. The same photo stays visible during the cursor read.
+   Retry a failed page. If paging stalls, use **Try again** to restart from a fresh cursor.
+   When the feed confirms the end, hear the final-post announcement once.
+3. Open City Spotlight and use Back. Confirm that the same Latest photo remains selected
+   and that focus returns to the Spotlight entry.
+4. Open the active post. On an eligible owned post, open and close Share card. Focus returns
+   to the launcher inside detail. Close the detail to return to the photo or title that opened
+   it, or the live Community fallback if the post disappeared.
+
+Task owner map:
+
+- Task 1 selection and gesture rules live in the [shared feed helpers](../../packages/utils/src/community-feed.ts).
+- Tasks 1 and 2 use the [web Community grid](../../apps/web/src/app/components/community-lookbook-grid.tsx)
+  and [native Community screen](../../apps/mobile/src/features/community/community-screen.tsx)
+  for feed data, paging, Spotlight boundaries and focus. The
+  [native card](../../apps/mobile/components/community/community-card.tsx) owns the photo gesture
+  and exposes the real share launcher in detail.
+
+Tests that cover this step:
+
+- Shared [feed helper tests](../../packages/utils/src/community-feed.test.ts) cover identity,
+  removal order, duplicate pages and gesture direction.
+- The [browser journey](../../playwright/tests/community-photo-swipe.spec.ts) covers one active
+  photo, touch and keyboard behavior and Spotlight return at phone widths.
+  It checks control colors and label contrast when system appearance changes live. Latest keeps
+  its selected photo and focus, and Spotlight keeps the ranked card and returns to the same
+  Latest photo and entry focus.
+- The [web paging cases](../../apps/web/src/app/components/community-lookbook-grid.paging.test.tsx)
+  cover cursor ownership, retry and failed filter rollback.
+- The native [Community flow](../../maestro/community-feed.yaml) exercises the gesture and
+  existing post actions. The [open-post flow](../../maestro/story68/open-post.yaml) reaches the
+  real owned share launcher through Latest and detail.
+
+Hosted Chromium at `b340dd44` passed the live appearance switch, keyboard focus, Spotlight
+return, 200% text, and vertical and diagonal touch. [Chromium shard](https://github.com/muratkeremozcan/couture-cast/actions/runs/46320657515/job/141527798632)
+
+At `178c67de`, the immediate-tap traces captured trusted touch completion without a click.
+At `3b0fbcb9`, a fresh photo open and both paging controls passed before the cases
+reached the cancelled gesture and post menu. [Earlier Chromium burn-in](https://github.com/muratkeremozcan/couture-cast/actions/runs/46322998876/job/141535541351) · [Follow-up Chromium burn-in](https://github.com/muratkeremozcan/couture-cast/actions/runs/46325431743/job/141543724640)
+
+Android at that pin passed horizontal swipes and the short-drag cancellation.
+[Android gesture shard](https://github.com/muratkeremozcan/couture-cast/actions/runs/46320657450/job/141527801694)
+Spoken VoiceOver and TalkBack behavior and Safari touch still need direct evidence.

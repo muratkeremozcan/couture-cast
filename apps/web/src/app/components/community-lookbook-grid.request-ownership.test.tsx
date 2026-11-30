@@ -133,7 +133,7 @@ describe('Story 6.3 screen request ownership', () => {
       Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScroll)
     else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
   })
-  function prepareRealtimeJourney() {
+  function prepareRealtimeJourney(replacementTitle?: string) {
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
       configurable: true,
       value: vi.fn(),
@@ -199,7 +199,13 @@ describe('Story 6.3 screen request ownership', () => {
                     key: target.key,
                     status: 'available',
                     communityRevision: String(state.revision),
-                    post: { ...post(), id: target.postId },
+                    post: {
+                      ...post(),
+                      id: target.postId,
+                      ...(target.postId === 'post-2' && replacementTitle
+                        ? { title: replacementTitle }
+                        : {}),
+                    },
                     comment: null,
                     parent: null,
                     pageCursor: null,
@@ -318,9 +324,13 @@ describe('Story 6.3 screen request ownership', () => {
           return Promise.resolve()
         })
         await screen.findByTestId('lookbook-card-post-1')
-        // The deep-link target can render before the feed page that holds the other card.
-        await screen.findByTestId('lookbook-card-post-2')
         await waitFor(() => expect(targetCalls).toBe(1))
+        if (opened === 'post-2') {
+          const grid = screen.getByTestId('community-card-grid')
+          await waitFor(() => expect(grid).toHaveAttribute('aria-busy', 'false'))
+          await user.click(screen.getByTestId('community-feed-next'))
+          await screen.findByTestId('lookbook-card-post-2')
+        }
         if (opened === 'post-1' || opened === 'post-2') {
           await act(() => {
             screen.getByTestId(`lookbook-open-${opened}`).click()
@@ -529,7 +539,12 @@ describe('Story 6.3 screen request ownership', () => {
       { timeout: 10000 }
     )
     await user.click(recovered)
-    await screen.findByTestId('lookbook-card-post-2')
+    expect(await screen.findByTestId('lookbook-card-post-2')).toBeVisible()
+    expect(screen.queryByTestId('lookbook-card-post-1')).toBeNull()
+    const next = screen.getByTestId('community-feed-next')
+    expect(next).toHaveAttribute('aria-disabled', 'false')
+    await user.click(next)
+    expect(await screen.findByTestId('lookbook-card-post-1')).toBeVisible()
   }, 15000)
 
   it('T06 B04 retries a delayed reply-target attempt and focuses the exact reply within10s', async () => {
@@ -925,21 +940,79 @@ describe('Story 6.3 screen request ownership', () => {
     await act(async () => {
       await journey.sync().catchUp()
     })
-    await user.click(screen.getByTestId('load-more-button'))
+    await user.click(screen.getByTestId('community-feed-next'))
     await waitFor(() => expect(pages).toBe(1))
     try {
       journey.state.revision++
       await act(async () => {
         await journey.sync().catchUp()
       })
-      expect(screen.getByTestId('load-more-button')).toBeEnabled()
-      await user.click(screen.getByTestId('load-more-button'))
+      expect(screen.getByTestId('community-feed-next')).toHaveAttribute(
+        'aria-disabled',
+        'false'
+      )
+      await user.click(screen.getByTestId('community-feed-next'))
       await screen.findByTestId('lookbook-card-page-two')
       expect(pages).toBe(2)
     } finally {
       held.release()
     }
   })
+  it.each([
+    ['opener', true],
+    ['navigation', false],
+  ] as const)(
+    'moves focus and announces after a synced removal from the focused %s',
+    async (focused, hasSuccessor) => {
+      const replacement = { ...post(), id: 'post-2', title: 'Surviving photo' }
+      const journey = prepareRealtimeJourney(replacement.title)
+      useMswHandlers(
+        http.get(FEED_PATH, () =>
+          HttpResponse.json({
+            data: feed({
+              items: hasSuccessor ? [post(), replacement] : [post()],
+              nextCursor: null,
+            }),
+          })
+        )
+      )
+      renderGrid()
+      await screen.findByTestId('lookbook-card-post-1')
+      await act(async () => {
+        await journey.sync().catchUp()
+      })
+      const control = screen.getByTestId(
+        focused === 'opener' ? 'lookbook-open-post-1' : 'community-feed-next'
+      )
+      control.focus()
+      expect(control).toHaveFocus()
+      const live = screen.getByTestId('community-live-region')
+      const expected = hasSuccessor ? 'Surviving photo' : 'No looks for your weather yet'
+      const updates: string[] = []
+      const observer = new MutationObserver(() => {
+        if (live.textContent?.includes(expected)) updates.push(live.textContent)
+      })
+      observer.observe(live, { childList: true, characterData: true, subtree: true })
+      try {
+        journey.state.hidden = true
+        journey.state.revision++
+        await act(async () => {
+          await journey.sync().catchUp()
+        })
+        await waitFor(() =>
+          expect(screen.queryByTestId('lookbook-card-post-1')).toBeNull()
+        )
+        const focusedTarget = hasSuccessor
+          ? screen.getByTestId('lookbook-card-post-2')
+          : within(screen.getByTestId('community-feed-empty')).getByText(expected)
+        expect(focusedTarget).toHaveFocus()
+        expect(live).toHaveTextContent(expected)
+        await waitFor(() => expect(updates).toHaveLength(1))
+      } finally {
+        observer.disconnect()
+      }
+    }
+  )
   it('A07 target eviction retires the open ref before same-pass thread reconciliation', async () => {
     const journey = prepareRealtimeJourney(),
       user = userEvent.setup()
@@ -1135,7 +1208,7 @@ describe('Story 6.3 screen request ownership', () => {
       const user = userEvent.setup()
       renderGrid()
       const controls = await screen.findByTestId('community-reactions-post-1')
-      await user.click(screen.getByTestId('load-more-button'))
+      await user.click(screen.getByTestId('community-feed-next'))
       await waitFor(() => expect(reads).toBe(2))
       await user.click(within(controls).getByRole('button', { name: 'Applaud, 0' }))
       await waitFor(() => expect(screen.queryByTestId('lookbook-card-post-1')).toBeNull())
@@ -1178,12 +1251,14 @@ describe('Story 6.3 screen request ownership', () => {
       const user = userEvent.setup()
       renderGrid()
       const controls = await screen.findByTestId('community-reactions-post-1')
-      await user.click(screen.getByTestId('load-more-button'))
+      await user.click(screen.getByTestId('community-feed-next'))
       await waitFor(() => expect(reads).toBe(2))
       await user.click(within(controls).getByRole('button', { name: 'Applaud, 0' }))
       await within(controls).findByRole('button', { name: 'Applaud, 1' })
       gate.release()
       await screen.findByText('Older feed completed.')
+      await user.click(screen.getByTestId('community-feed-previous'))
+      await screen.findByTestId('lookbook-card-post-1')
       expect(palette(screen.getByTestId('community-reactions-post-1'))).toEqual(
         confirmedPalette
       )
@@ -1393,7 +1468,7 @@ describe('Story 6.3 screen request ownership', () => {
         expect(
           screen
             .queryByTestId('community-card-grid')
-            ?.querySelector('[data-testid="community-reactions-post-1"]')
+            ?.querySelector('[data-testid="community-reactions-post-1"]') ?? null
         ).toBeNull()
       )
       await waitFor(() =>

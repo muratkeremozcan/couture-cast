@@ -29,9 +29,8 @@ describe('7.11 Community first content and post detail layer', () => {
   it('7.11-CMP-COMM-001 marks the first displayed card photo', async () => {
     useMswHandlers(feedHandler({ items: [item(), item({ id: 'post-2' })] }))
     renderGrid()
-    await screen.findByTestId('lookbook-card-post-2')
 
-    const first = screen.getByTestId('lookbook-card-post-1')
+    const first = await screen.findByTestId('lookbook-card-post-1')
     const marker = screen.getByTestId('community-first-content')
     expect(first).toContainElement(marker)
     expect(within(marker).getByRole('img')).toBeVisible()

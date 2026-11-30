@@ -21,7 +21,10 @@
 // New post in its header slot (CI 7.7-E2E-005 late on d67800d2). CodeRabbit on PR 292 (post-cap):
 // 7.7-CMP-055 a withdrawn post leaves the restored rows, 7.7-CMP-056 and 7.7-CMP-057 a restored
 // row without a cursor takes the refresh's.
-import { selectCommunityClimate } from '../../test-utils/community-ui'
+import {
+  enterCommunitySpotlight,
+  selectCommunityClimate,
+} from '../../test-utils/community-ui'
 import { CommunitySyncState, type CommunitySyncCallbacks } from '@couture/api-client'
 import { http, HttpResponse } from 'msw'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -147,9 +150,11 @@ describe('7.7 Community screen gate', () => {
       await reads.spotlight.promise
     })
     await waitFor(() => expect(gate).toHaveAttribute('data-ready', 'true'))
-    // Both are in place at reveal: the Spotlight row above the feed, no skeleton in between.
-    expect(screen.getByTestId('spotlight-lookbook-card-spot-1')).toBeVisible()
+    // The entry and active Latest arrive in the same reveal.
+    expect(screen.getByTestId('community-spotlight-entry')).toBeVisible()
     expect(screen.getByTestId('lookbook-card-post-1')).toBeVisible()
+    await enterCommunitySpotlight()
+    expect(screen.getByTestId('spotlight-lookbook-card-spot-1')).toBeVisible()
     expect(screen.queryByTestId('lookbook-card-skeleton')).toBeNull()
     expect(screen.getByTestId('screen-placeholder')).not.toBeVisible()
   })
@@ -185,9 +190,11 @@ describe('7.7 Community screen gate', () => {
 
     const gate = screen.getByTestId('screen-gate')
     await waitFor(() => expect(gate).toHaveAttribute('data-ready', 'true'))
+    expect(screen.getByTestId('lookbook-card-post-1')).toBeVisible()
+    await enterCommunitySpotlight()
     expect(await screen.findByTestId('community-spotlight-error')).toBeVisible()
     expect(screen.getByTestId('community-spotlight-retry-button')).toBeVisible()
-    expect(screen.getByTestId('lookbook-card-post-1')).toBeVisible()
+    expect(screen.queryByTestId('lookbook-card-post-1')).toBeNull()
     expect(gate.contains(screen.getByTestId('community-spotlight-error'))).toBe(true)
   })
 
@@ -202,7 +209,7 @@ describe('7.7 Community screen gate', () => {
       reads.spotlight.resolve('ok')
       await reads.spotlight.promise
     })
-    expect(await screen.findByTestId('spotlight-lookbook-card-spot-1')).not.toBeVisible()
+    expect(await screen.findByTestId('community-spotlight-entry')).not.toBeVisible()
     expect(gate).not.toHaveAttribute('data-ready')
     expect(screen.getByTestId('screen-placeholder')).toBeVisible()
 
@@ -212,6 +219,7 @@ describe('7.7 Community screen gate', () => {
     })
     await waitFor(() => expect(gate).toHaveAttribute('data-ready', 'true'))
     expect(screen.getByTestId('lookbook-card-post-1')).toBeVisible()
+    await enterCommunitySpotlight()
     expect(screen.getByTestId('spotlight-lookbook-card-spot-1')).toBeVisible()
     expect(screen.queryByTestId('lookbook-card-skeleton')).toBeNull()
   })
@@ -343,7 +351,10 @@ describe('7.7 Community screen gate', () => {
     await waitFor(() => expect(gate()).toHaveAttribute('data-ready', 'true'))
     await selectCommunityClimate(user, 'all')
     await waitFor(() => expect(reads.at(-1)).toEqual({ mode: 'all', cursor: false }))
-    await user.click(await screen.findByTestId('load-more-button'))
+    for (const id of ['post-2', 'post-3', 'post-4']) {
+      await user.click(await screen.findByTestId('community-feed-next'))
+      await screen.findByTestId(`lookbook-card-${id}`)
+    }
     expect(await screen.findByTestId('lookbook-card-post-4')).toBeVisible()
     await waitFor(() =>
       expect(
@@ -368,13 +379,7 @@ describe('7.7 Community screen gate', () => {
       within(screen.getByTestId('community-card-grid'))
         .getAllByRole('article')
         .map((card) => card.id)
-    const pagedRows = [
-      'spotlight-lookbook-card-spot-1',
-      'lookbook-card-post-1',
-      'lookbook-card-post-2',
-      'lookbook-card-post-3',
-      'lookbook-card-post-4',
-    ]
+    const pagedRows = ['lookbook-card-post-4']
 
     expect(gate()).toHaveAttribute('data-ready', 'true')
     expect(scrolledTo).toEqual([900])
@@ -474,6 +479,7 @@ describe('7.7 Community screen gate', () => {
     await waitFor(() =>
       expect(screen.getByTestId('screen-gate')).toHaveAttribute('data-ready', 'true')
     )
+    await enterCommunitySpotlight(user)
     await user.click(await screen.findByTestId('community-spotlight-view-more'))
     await screen.findByTestId('spotlight-lookbook-card-spot-4')
     await waitFor(() =>
@@ -490,6 +496,7 @@ describe('7.7 Community screen gate', () => {
     // The return starts from both pages, and its page-one refresh updates them in place.
     returning = true
     renderCommunity()
+    await enterCommunitySpotlight(user)
     expect(ranks()).toEqual(['1', '2', '3', '4'])
     await waitFor(() => expect(cursors.at(-1)).toBeNull())
     await act(async () => {
@@ -541,120 +548,116 @@ describe('7.7 Community screen gate', () => {
     expect(kept()).toMatchObject({ mode: readFor, items: [{ id: 'post-1' }] })
   })
 
-  it('7.7-CMP-045 a return whose page-one refresh answers the same data keeps every row, Spotlight card and control in place (7.7-E2E-013)', async () => {
-    document.documentElement.setAttribute('data-session', 'member')
-    signIn()
-    // The client opts in to reactions, so every read carries each look's summary.
-    const reactions = {
-      counts: { applause: 2, love: 1, inspiration: 0 },
-      total: 3,
-      viewerReaction: null,
-      revision: 1,
-      generation: 1,
-    }
-    const withReactions = <T extends object>(post: T) => ({ ...post, reactions })
-    let returning = false
-    const refresh = Promise.withResolvers<void>()
-    const refreshReads: string[] = []
-    useMswHandlers(
-      http.get(FEED_PATH, async () => {
-        if (returning) {
-          refreshReads.push('feed')
-          await refresh.promise
-        }
-        return HttpResponse.json({
-          data: feed({
-            items: [withReactions(item()), withReactions(item({ id: 'post-2' }))],
-            nextCursor: cursorFor({ mode: 'auto' }),
-          }),
+  it.each(['latest', 'spotlight'] as const)(
+    '7.7-CMP-045 a matching page-one refresh retains the %s layout (7.7-E2E-013)',
+    async (surface) => {
+      document.documentElement.setAttribute('data-session', 'member')
+      signIn()
+      // The client opts in to reactions, so every read carries each look's summary.
+      const reactions = {
+        counts: { applause: 2, love: 1, inspiration: 0 },
+        total: 3,
+        viewerReaction: null,
+        revision: 1,
+        generation: 1,
+      }
+      const withReactions = <T extends object>(post: T) => ({ ...post, reactions })
+      let returning = false
+      const refresh = Promise.withResolvers<void>()
+      const refreshReads: string[] = []
+      useMswHandlers(
+        http.get(FEED_PATH, async () => {
+          if (returning) {
+            refreshReads.push('feed')
+            await refresh.promise
+          }
+          return HttpResponse.json({
+            data: feed({
+              items: [withReactions(item()), withReactions(item({ id: 'post-2' }))],
+              nextCursor: cursorFor({ mode: 'auto' }),
+            }),
+          })
+        }),
+        http.get(SPOTLIGHT_PATH, async () => {
+          if (returning) {
+            refreshReads.push('spotlight')
+            await refresh.promise
+          }
+          return spotlightBody({
+            items: [ranked(1, { reactions }), ranked(2, { reactions })],
+            nextCursor: 'cursor-2',
+          })
         })
-      }),
-      http.get(SPOTLIGHT_PATH, async () => {
-        if (returning) {
-          refreshReads.push('spotlight')
-          await refresh.promise
-        }
-        return spotlightBody({
-          items: [ranked(1, { reactions }), ranked(2, { reactions })],
-          nextCursor: 'cursor-2',
-        })
-      })
-    )
+      )
 
-    const firstVisit = renderCommunity()
-    await waitFor(() =>
-      expect(screen.getByTestId('screen-gate')).toHaveAttribute('data-ready', 'true')
-    )
-    await waitFor(() =>
-      expect(
-        screenSnapshot.recall<{ items: unknown[]; spotlight: { items: unknown[] } }>(
-          currentWebSessionScope(),
-          'community',
-          COMMUNITY_GRID_SNAPSHOT_PART
+      const firstVisit = renderCommunity()
+      await waitFor(() =>
+        expect(screen.getByTestId('screen-gate')).toHaveAttribute('data-ready', 'true')
+      )
+      if (surface === 'latest') {
+        await userEvent.click(screen.getByTestId('community-feed-next'))
+        await screen.findByTestId('lookbook-card-post-2')
+      }
+      await waitFor(() =>
+        expect(
+          screenSnapshot.recall<{ items: unknown[]; spotlight: { items: unknown[] } }>(
+            currentWebSessionScope(),
+            'community',
+            COMMUNITY_GRID_SNAPSHOT_PART
+          )
+        ).toMatchObject({ items: { length: 2 }, spotlight: { items: { length: 2 } } })
+      )
+      firstVisit.unmount()
+
+      // The return: its first frame is the snapshot, and both page-one reads are held.
+      returning = true
+      renderCommunity()
+      if (surface === 'spotlight') await enterCommunitySpotlight()
+      const layout = () => {
+        const root = screen.getByTestId(
+          surface === 'latest' ? 'community-card-grid' : 'community-spotlight-surface'
         )
-      ).toMatchObject({ items: { length: 2 }, spotlight: { items: { length: 2 } } })
-    )
-    firstVisit.unmount()
+        return {
+          cards: within(root).getAllByRole('article'),
+          reactions: within(root).getAllByTestId(/community-reactions-/),
+          paging: screen.getByTestId(
+            surface === 'latest' ? 'community-feed-next' : 'community-spotlight-view-more'
+          ),
+        }
+      }
+      const restored = layout()
+      expect(screen.getByTestId('screen-gate')).toHaveAttribute('data-ready', 'true')
+      expect(restored.cards).toHaveLength(surface === 'latest' ? 1 : 2)
+      if (surface === 'latest')
+        expect(restored.cards[0]).toHaveAttribute('id', 'lookbook-card-post-2')
+      expect(restored.reactions).toHaveLength(restored.cards.length)
+      await waitFor(() => expect(refreshReads.sort()).toEqual(['feed', 'spotlight']))
+      expect(screen.queryByTestId('community-spotlight-loading')).toBeNull()
+      expect(screen.queryByTestId('community-feed-loading')).toBeNull()
+      expect(screen.queryByTestId('lookbook-card-skeleton')).toBeNull()
+      expect(layout()).toEqual(restored)
+      if (surface === 'latest')
+        expect(restored.paging).toHaveAttribute('aria-disabled', 'true')
+      else expect(restored.paging).toBeDisabled()
 
-    // The return: its first frame is the snapshot, and both page-one reads are held.
-    returning = true
-    renderCommunity()
-    const layout = () => ({
-      cards: ['lookbook-card-post-1', 'lookbook-card-post-2'].map((id) =>
-        screen.getByTestId(id)
-      ),
-      reactions: ['community-reactions-post-1', 'community-reactions-post-2'].map((id) =>
-        screen.getByTestId(id)
-      ),
-      spotlight: ['spot-1', 'spot-2'].map((id) =>
-        screen.getByTestId(`spotlight-lookbook-card-${id}`)
-      ),
-      spotlightReactions: ['spot-1', 'spot-2'].map(
-        (id) =>
-          screen
-            .getByTestId(`spotlight-lookbook-card-${id}`)
-            .querySelector(`[data-testid$="community-reactions-${id}"]`)!
-      ),
-      loadMore: screen.getByTestId('load-more-button'),
-      viewMore: screen.getByTestId('community-spotlight-view-more'),
-    })
-    const restored = layout()
-    expect(screen.getByTestId('screen-gate')).toHaveAttribute('data-ready', 'true')
-    for (const node of restored.spotlightReactions) expect(node).toBeInTheDocument()
-    await waitFor(() => expect(refreshReads.sort()).toEqual(['feed', 'spotlight']))
-
-    // While the refresh is out: no loading marker, and both paging controls keep their slot,
-    // disabled until page one answers.
-    expect(screen.queryByTestId('community-spotlight-loading')).toBeNull()
-    expect(screen.queryByTestId('community-feed-loading')).toBeNull()
-    expect(screen.queryByTestId('lookbook-card-skeleton')).toBeNull()
-    expect(layout()).toEqual(restored)
-    expect(restored.loadMore).toBeDisabled()
-    expect(restored.viewMore).toBeDisabled()
-
-    await act(async () => {
-      refresh.resolve()
-      await refresh.promise
-    })
-    await waitFor(() => expect(restored.loadMore).toBeEnabled())
-    await waitFor(() => expect(restored.viewMore).toBeEnabled())
-
-    // The same data moved nothing: every node is the one the snapshot rendered, reactions kept.
-    const refreshed = layout()
-    refreshed.cards.forEach((node, index) => expect(node).toBe(restored.cards[index]))
-    refreshed.reactions.forEach((node, index) =>
-      expect(node).toBe(restored.reactions[index])
-    )
-    refreshed.spotlight.forEach((node, index) =>
-      expect(node).toBe(restored.spotlight[index])
-    )
-    refreshed.spotlightReactions.forEach((node, index) =>
-      expect(node).toBe(restored.spotlightReactions[index])
-    )
-    expect(refreshed.loadMore).toBe(restored.loadMore)
-    expect(refreshed.viewMore).toBe(restored.viewMore)
-    expect(screen.queryByTestId('community-spotlight-loading')).toBeNull()
-  })
+      await act(async () => {
+        refresh.resolve()
+        await refresh.promise
+      })
+      await waitFor(() => {
+        if (surface === 'latest')
+          expect(restored.paging).toHaveAttribute('aria-disabled', 'false')
+        else expect(restored.paging).toBeEnabled()
+      })
+      const refreshed = layout()
+      refreshed.cards.forEach((node, index) => expect(node).toBe(restored.cards[index]))
+      refreshed.reactions.forEach((node, index) =>
+        expect(node).toBe(restored.reactions[index])
+      )
+      expect(refreshed.paging).toBe(restored.paging)
+      expect(screen.queryByTestId('community-spotlight-loading')).toBeNull()
+    }
+  )
 
   it('7.7-CMP-051 a return whose Spotlight refresh answers for another area replaces the kept row and its cursor (CodeRabbit r2 #5)', async () => {
     document.documentElement.setAttribute('data-session', 'member')
@@ -687,6 +690,7 @@ describe('7.7 Community screen gate', () => {
     await waitFor(() =>
       expect(screen.getByTestId('screen-gate')).toHaveAttribute('data-ready', 'true')
     )
+    await enterCommunitySpotlight(user)
     await user.click(await screen.findByTestId('community-spotlight-view-more'))
     await screen.findByTestId('spotlight-lookbook-card-spot-4')
     await waitFor(() =>
@@ -703,6 +707,7 @@ describe('7.7 Community screen gate', () => {
     // The return starts from the Lisbon row; its refresh answers for Porto.
     returning = true
     renderCommunity()
+    await enterCommunitySpotlight(user)
     expect(ranks()).toEqual(['1', '2', '3', '4'])
     await waitFor(() => expect(cursors.at(-1)).toBeNull())
     await act(async () => {
@@ -712,7 +717,7 @@ describe('7.7 Community screen gate', () => {
 
     // The Porto page replaces the row: no Lisbon card, and no Lisbon cursor behind View more.
     await waitFor(() => expect(ranks()).toEqual(['7']))
-    expect(screen.getByTestId('community-card-grid')).not.toHaveTextContent(
+    expect(screen.getByTestId('community-spotlight-surface')).not.toHaveTextContent(
       'Spotlight in Porto'
     )
     expect(screen.queryByTestId('spotlight-lookbook-card-spot-3')).toBeNull()
@@ -783,6 +788,7 @@ describe('7.7 Community screen gate', () => {
     // The catch-up is denied: the rows go, and so does everything kept for a return.
     act(() => sync().availability('denied'))
     await waitFor(() => expect(screen.queryByTestId('lookbook-card-post-1')).toBeNull())
+    expect(screen.queryByTestId('community-feed-photo-browser')).toBeNull()
     expect(homeKept()).toEqual({ teaser: undefined, rows: undefined })
     expect(
       screenSnapshot.recall(scope, 'community', COMMUNITY_GRID_SNAPSHOT_PART)
@@ -807,6 +813,91 @@ describe('7.7 Community screen gate', () => {
     visit.unmount()
   }
 
+  it('revalidates the active off-page photo before restoring it on a warm return', async () => {
+    document.documentElement.setAttribute('data-session', 'member')
+    signIn()
+    const reply = Promise.withResolvers<void>()
+    let returning = false
+    let returnReads = 0
+    onTestFinished(() => reply.resolve())
+    useMswHandlers(
+      http.get(FEED_PATH, () => feedBody({ items: [item()] })),
+      http.get(SPOTLIGHT_PATH, () => spotlightBody({ items: [ranked(1)] })),
+      http.get(POST_PATH, async () => {
+        if (returning) {
+          returnReads++
+          await reply.promise
+        }
+        return postBody({ id: 'off-page-photo', title: 'Off-page photo' })
+      })
+    )
+    const visit = renderCommunity('off-page-photo')
+    await waitFor(() =>
+      expect(screen.getByTestId('screen-gate')).toHaveAttribute('data-ready', 'true')
+    )
+    expect(await screen.findByTestId('lookbook-card-off-page-photo')).toBeVisible()
+    await waitFor(() =>
+      expect(
+        screenSnapshot.recall<{ activePhotoId: string }>(
+          currentWebSessionScope(),
+          'community',
+          COMMUNITY_GRID_SNAPSHOT_PART
+        )?.activePhotoId
+      ).toBe('off-page-photo')
+    )
+    visit.unmount()
+
+    returning = true
+    renderCommunity()
+    await waitFor(() => expect(returnReads).toBeGreaterThan(0))
+    expect(screen.getByTestId('lookbook-card-post-1')).toBeVisible()
+    expect(screen.queryByTestId('lookbook-card-off-page-photo')).toBeNull()
+    reply.resolve()
+    expect(await screen.findByTestId('lookbook-card-off-page-photo')).toBeVisible()
+    expect(screen.queryByTestId('lookbook-card-post-1')).toBeNull()
+  })
+
+  it('selects and focuses a revisited notification after retiring an unresolved route', async () => {
+    signIn()
+    const reply = Promise.withResolvers<void>()
+    let retiredSignal: AbortSignal | undefined
+    onTestFinished(() => reply.resolve())
+    useMswHandlers(
+      http.get(FEED_PATH, () => feedBody({ items: [item(), item({ id: 'post-2' })] })),
+      http.get(POST_PATH, async ({ params, request }) => {
+        if (params.postId !== 'unresolved-photo') return postBody()
+        retiredSignal = request.signal
+        await reply.promise
+        return postBody({
+          id: 'unresolved-photo',
+          status: 'flagged',
+          author: { displayName: 'You', isSelf: true },
+        })
+      })
+    )
+    const user = userEvent.setup()
+    const view = (cardId: string) => (
+      <CommunityLookbookGrid showFilterNav highlightedCardId={cardId} />
+    )
+    const { rerender } = render(view('post-1'))
+    const card = await screen.findByTestId('lookbook-card-post-1')
+    await waitFor(() => expect(card).toHaveFocus())
+    await user.click(screen.getByTestId('community-feed-next'))
+    await screen.findByTestId('lookbook-card-post-2')
+
+    rerender(view('unresolved-photo'))
+    await waitFor(() => expect(retiredSignal).toBeDefined())
+    rerender(view('post-1'))
+    const returned = await screen.findByTestId('lookbook-card-post-1')
+    await waitFor(() => expect(returned).toHaveFocus())
+    expect(retiredSignal?.aborted).toBe(true)
+    reply.resolve()
+    expect(screen.queryByTestId('community-detail')).toBeNull()
+
+    await user.click(screen.getByTestId('community-feed-next'))
+    expect(await screen.findByTestId('lookbook-card-post-2')).toBeVisible()
+  })
+
   it('7.7-CMP-055 a post withdrawn on a return before the first refresh answers leaves the restored rows, and the other rows stay (CodeRabbit on PR 292)', async () => {
     document.documentElement.setAttribute('data-session', 'member')
     signIn()
@@ -823,7 +914,10 @@ describe('7.7 Community screen gate', () => {
         if (!returning) return feedBody({ items: [selfPost, item()] })
         returnReads += 1
         // The return's own page-one refresh is still out when the member withdraws.
-        if (returnReads === 1) await firstRefresh.promise
+        if (returnReads === 1) {
+          await firstRefresh.promise
+          return feedBody({ items: [selfPost, item()] })
+        }
         return feedBody({
           items: [item()],
           authorStates: [authorState({ id: 'self-post', status: 'withdrawn' })],
@@ -836,13 +930,11 @@ describe('7.7 Community screen gate', () => {
 
     returning = true
     renderCommunity()
-    const kept = screen.getByTestId('lookbook-card-post-1')
+    const active = screen.getByTestId('lookbook-card-self-post')
+    expect(active).toBeVisible()
+    expect(screen.queryByTestId('lookbook-card-post-1')).toBeNull()
     await waitFor(() => expect(returnReads).toBe(1))
-    fireEvent.click(
-      within(screen.getByTestId('lookbook-card-self-post')).getByTestId(
-        'community-card-actions'
-      )
-    )
+    fireEvent.click(within(active).getByTestId('community-card-actions'))
     fireEvent.click(screen.getByTestId('withdraw-button-self-post'))
 
     expect(await screen.findByTestId('community-action-notice')).toHaveAttribute(
@@ -853,7 +945,16 @@ describe('7.7 Community screen gate', () => {
     await waitFor(() =>
       expect(screen.queryByTestId('lookbook-card-self-post')).toBeNull()
     )
-    expect(screen.getByTestId('lookbook-card-post-1')).toBe(kept)
+    const survivor = await screen.findByTestId('lookbook-card-post-1')
+    expect(
+      within(screen.getByTestId('community-card-grid')).getAllByRole('article')
+    ).toEqual([survivor])
+    await act(async () => {
+      firstRefresh.resolve()
+      await firstRefresh.promise
+    })
+    expect(screen.getByTestId('lookbook-card-post-1')).toBe(survivor)
+    expect(screen.queryByTestId('lookbook-card-self-post')).toBeNull()
   })
 
   it('7.7-CMP-056 a return restored without a feed cursor takes the cursor its page-one refresh answers (CodeRabbit on PR 292)', async () => {
@@ -874,8 +975,9 @@ describe('7.7 Community screen gate', () => {
 
     returning = true
     renderCommunity()
-    expect(screen.queryByTestId('load-more-button')).toBeNull()
-    expect(await screen.findByTestId('load-more-button')).toBeVisible()
+    const next = screen.getByTestId('community-feed-next')
+    expect(next).toHaveAttribute('aria-disabled', 'true')
+    await waitFor(() => expect(next).toHaveAttribute('aria-disabled', 'false'))
   })
 
   it('7.7-CMP-057 a return restored without a Spotlight cursor takes the cursor its page-one refresh answers (CodeRabbit on PR 292)', async () => {
@@ -895,7 +997,7 @@ describe('7.7 Community screen gate', () => {
 
     returning = true
     renderCommunity()
-    expect(screen.queryByTestId('community-spotlight-view-more')).toBeNull()
+    await enterCommunitySpotlight()
     expect(await screen.findByTestId('community-spotlight-view-more')).toBeVisible()
   })
 })

@@ -33,8 +33,9 @@ describe('CommunityLookbookGrid React warnings (Story 6.1)', () => {
       http.get(POST_PATH, () => postBody({ id: 'post-2' }))
     )
     renderGrid({ highlightedCardId: 'post-2' })
-    await screen.findByTestId('lookbook-card-post-1')
-    await waitFor(() => expect(screen.getByTestId('lookbook-card-post-2')).toHaveFocus())
+    const highlighted = await screen.findByTestId('lookbook-card-post-2')
+    await waitFor(() => expect(highlighted).toHaveFocus())
+    expect(screen.queryByTestId('lookbook-card-post-1')).toBeNull()
     await waitFor(() =>
       expect(screen.getByTestId('community-live-region')).toHaveTextContent(
         'Focused on the highlighted look.'
