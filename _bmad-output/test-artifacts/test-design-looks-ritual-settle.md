@@ -2,6 +2,9 @@
 
 Base `0718ff16629386311938b74076bae10fcfec4307` (PR #326).
 
+Step 98 starts from pinned main `98b77775e49fe83005340875c137d3b91b00959d`
+(PR #327). [Learning path Step 98](../project-knowledge/learning-path-step-by-step.md#step-98-keep-weather-in-looks-ideas-without-the-full-ritual)
+
 ## Production witness
 
 The normal synthetic run tested the merge SHA after both deployment health checks accepted
@@ -69,3 +72,18 @@ distinguishes a live request from a tracker entry left after browser cancellatio
 
 The production timeout remains open. The proposal needs an isolated transport
 witness before an implementation change or merge decision.
+
+## Step 98 acceptance
+
+| Test                                                                                                                       | Evidence required                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [98-E2E-001](../../playwright/tests/signed-in-shell-layout-shift.spec.ts), default Ideas cancels the upstream hold         | Enter `/looks` with a stored synthetic session and empty Saved lists. The real browser request reaches a loopback socket. Run before headers and after a partial JSON body. Observe the app's signal near 16 seconds and independently require upstream close, browser `requestfailed`, and the original settle tracker at zero. Record a fixed family and elapsed times. Keep the member view, mild-and-dry fallback, 25-second limit, two-second quiet window, 0.1 CLS cap, and signed-out flash check. |
+| [98-E2E-002](../../playwright/tests/signed-in-shell-layout-shift.spec.ts), default Ideas settles on the visible forecast   | Give Ideas an empty Saved list and hold the weather read. Verify the pending family is `weather`, that it blocks the existing settle check, and that the full Ritual GET is absent throughout the transition. Release a rainy forecast and require a changed visible weather reason and ranking. Verify the member view and unchanged budgets.                                                                                                                                                            |
+| 98-API-001, current Ideas forecast preserves Ritual selection and guardian access                                          | Check saved primary and first-saved fallback, fresh and cached or stale observations, and null for unavailable or empty locations. Compare the inputs Ritual uses with the current forecast. Assert authenticated ownership on the actual dashboard read, including a pending guardian. Missing or foreign forecast inputs yield no weather and the generic guarded routes keep their policy.                                                                                                             |
+| [98-WEB-001](../../apps/web/src/app/components/looks/member-lookbook.test.tsx), retired Ideas scope cannot publish weather | Switch synthetic accounts before the pending forecast resolves. The retired request is cancelled and cannot replace the next member's weather reason or ranking. An auth retry is allowed within the original verified member scope. For a single forecast request, assert server location selection and weather lookup both use the authenticated owner.                                                                                                                                                 |
+
+Run 98-E2E-001 first with the full Ritual path on the integrated baseline. Preserve the
+hosted attachment when the same transport checks move to the current forecast. The local
+fixture authenticates a synthetic bearer, permits GET, and sends only the held read to
+loopback. Traces, screenshots, and video are disabled for this witness. The attachment
+reports only fixed classes, lifecycle states, counts, and timings. [Playwright route forwarding](https://playwright.dev/docs/api/class-route#route-fallback)

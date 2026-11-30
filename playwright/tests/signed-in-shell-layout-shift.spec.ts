@@ -11,6 +11,7 @@
 // Story CC-7.12 (Step 69): Looks opens on Saved (look and capsule tiles) or, with nothing saved,
 // on Ideas with the empty line.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-96-diagnose-signed-in-looks-canary-timeouts
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-98-keep-weather-in-looks-ideas-without-the-full-ritual
 import {
   selectCommunityClimate,
   selectLatestCommunityPost,
@@ -27,6 +28,7 @@ import {
   installMeter,
   meterNow,
   readMeter,
+  readSettleDiagnostics,
   settleMemberLooks,
   settleTransition,
   shiftScore,
@@ -38,6 +40,10 @@ import {
   type MeterSnapshot,
 } from '../support/helpers/layout-shift-meter'
 import { localE2EAccessToken } from '../support/helpers/local-e2e-token'
+import {
+  holdIdeasResponse,
+  observeIdeasRequest,
+} from '../support/helpers/looks-transport-witness'
 import {
   closeCommunitySocket,
   SHELL_PROFILE_NAME,
@@ -96,6 +102,8 @@ async function openShell(
      * first paint.
      */
     storedSession?: boolean
+    /** Let a named SDK read go to the loopback HTTP witness. */
+    upstreamRead?: string
   }
 ) {
   const memberId = options.memberId ?? `shell-${randomUUID()}`
@@ -107,7 +115,16 @@ async function openShell(
     hold: options.hold,
   })
   // Declared before navigation: every read the tabs make is served from here.
-  void interceptNetworkCall({ url: '**/api/v1/**', handler: router.handler })
+  void interceptNetworkCall({
+    url: '**/api/v1/**',
+    handler: (route, request) => {
+      if (!options.upstreamRead) return router.handler(route, request)
+      if (request.method() !== 'GET') return route.abort()
+      return new URL(request.url()).pathname === options.upstreamRead
+        ? route.fallback()
+        : router.handler(route, request)
+    },
+  })
   await closeCommunitySocket(page)
   await installMeter(page, {
     ...SHELL_METER_CONFIG,
@@ -250,6 +267,103 @@ async function expectMemberContent(
 const firstReadyAt = (snapshot: MeterSnapshot, screen: ShellScreen, fromMs: number) =>
   snapshot.frames.find((frame) => frame.t >= fromMs && frame.ready.includes(screen))?.t ??
   null
+
+test.describe('Step 98 Ideas transport deadline @local-lane', () => {
+  test.use({ trace: 'off', video: 'off', screenshot: 'off' })
+
+  for (const hold of ['headers', 'body'] as const) {
+    test(`[P0] 98-E2E-001 default Ideas cancels the upstream Ritual ${hold} hold`, async ({
+      context,
+      page,
+      baseURL,
+      interceptNetworkCall,
+    }, testInfo) => {
+      const path = '/api/v1/ritual'
+      const { router, memberId } = await openShell(page, interceptNetworkCall, {
+        mode: 'empty',
+        screen: 'looks',
+        signedIn: true,
+        storedSession: true,
+        upstreamRead: path,
+      })
+      const inflight = trackInflight(page, (url) =>
+        new URL(url).pathname.startsWith('/api/')
+      )
+      const observed = await observeIdeasRequest(page, path, inflight.count)
+      if (!baseURL) throw new Error('The isolated shell requires a web origin')
+      const upstream = await holdIdeasResponse(hold, memberId, new URL(baseURL).origin)
+      let settledAt: number | null = null
+      try {
+        // playwright-utils deviation: context routing keeps the read-only policy and sends the
+        // original Chromium request to a real socket. A fixture fetch owns a different transport.
+        await context.route('**/*', (route) => {
+          const request = route.request()
+          if (request.method() !== 'GET') return route.abort()
+          const url = new URL(request.url())
+          return url.pathname === path
+            ? route.fallback({ url: `${upstream.origin}${url.pathname}${url.search}` })
+            : route.fallback()
+        })
+        await page.goto(TABS.looks.path)
+        await expectMemberContent(page, 'looks', 'empty', memberId)
+        await expect(page.getByTestId('member-lookbook')).toBeVisible()
+        await recurse(() => Promise.resolve(upstream.received()), Boolean, {
+          timeout: 5_000,
+          log: false,
+        })
+        if (hold === 'body')
+          await recurse(() => Promise.resolve(observed.receivedHeaders()), Boolean, {
+            timeout: 5_000,
+            log: false,
+          })
+        expect(inflight.diagnostics().map(({ routeClass }) => routeClass)).toContain(
+          'ritual'
+        )
+
+        const snapshot = await settleMemberLooks(page, inflight, testInfo)
+        settledAt = Math.round(snapshot.now)
+        expect(snapshot.now).toBeLessThanOrEqual(25_000)
+        await recurse(() => Promise.resolve(upstream.closed()), Boolean, {
+          timeout: 2_000,
+          log: false,
+        })
+        const lifetime = await observed.signalLifetimeMs()
+        expect(
+          lifetime,
+          'the SDK signal fired on the 16-second deadline'
+        ).toBeGreaterThanOrEqual(15_500)
+        expect(lifetime).toBeLessThan(19_000)
+        expect(observed.terminal()).toMatchObject({ event: 'failed', pending: 0 })
+        expect(upstream.lifetimeMs()).toBeGreaterThanOrEqual(15_500)
+        expect(upstream.lifetimeMs()).toBeLessThan(19_000)
+        await expect(page.getByTestId('lookbook-weather-reason')).toHaveText(
+          /outer layer|mild/i
+        )
+        await expectMemberContent(page, 'looks', 'empty', memberId)
+        expectWithinBudget(snapshot, 0, 'member Ideas after the upstream deadline')
+        expect(sightings(snapshot.frames, SIGNED_OUT_CONTENT, 0)).toEqual({})
+        expectUnknownReadsNone(router)
+      } finally {
+        const upstreamLifetimeMs = upstream.lifetimeMs()
+        upstream.close()
+        const looks = await readSettleDiagnostics(page, 'looks').catch(() => null)
+        await testInfo.attach('ideas-transport-witness', {
+          body: JSON.stringify({
+            routeClass: 'ritual',
+            hold,
+            firstReadyMs: looks?.firstReadyMs ?? null,
+            signalLifetimeMs: await observed.signalLifetimeMs().catch(() => null),
+            upstreamLifetimeMs,
+            receivedHeaders: observed.receivedHeaders(),
+            terminal: observed.terminal(),
+            settledAt,
+          }),
+          contentType: 'application/json',
+        })
+      }
+    })
+  }
+})
 
 test.describe('7.7 signed-in shell layout shift at 390 x 844 @local-lane', () => {
   for (const mode of ['empty', 'populated', 'delayed'] as const) {
