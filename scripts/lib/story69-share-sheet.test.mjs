@@ -1189,7 +1189,12 @@ describe('runStory69ShareSheet', () => {
       .toBuffer()
   }
 
-  for (const outcome of ['matches', 'mismatch', 'no new receipt']) {
+  for (const [outcome, returnStatus, returnShape, trace] of [
+    ['matches with composer', 'COMPLETED', 'composer', ['close', 'retire']],
+    ['matches with owned detail', 'SKIPPED', 'detail', 'unavailable'],
+    ['mismatch', null, null, null],
+    ['no new receipt', null, null, null],
+  ]) {
     test(`owned Android edited receiver ${outcome}`, async (t) => {
       const { ctx, reports, events, digest } = fakeDevice(t, 'android')
       const edited = await editedReceiptFixture()
@@ -1218,13 +1223,27 @@ describe('runStory69ShareSheet', () => {
         if (flow.endsWith('/share-covered-community-android.yaml')) {
           steps.push('chooser')
           handedOff = true
-          if (outcome === 'matches') receipt = edited
+          if (returnShape) receipt = edited
           if (outcome === 'mismatch') receipt = png('other bytes')
         }
         if (flow.endsWith('/close-post-share.yaml')) {
           assert.deepEqual(env, { MAESTRO_CC101_RECEIVER_RETURN: '1' })
           assert.ok(logs.includes(expectedReceipt))
           steps.push('leave owned post')
+          const output = path.join(ctx.directory, 'receiver-return')
+          fs.mkdirSync(output)
+          fs.writeFileSync(
+            path.join(output, 'commands.json'),
+            JSON.stringify([
+              {
+                command: {
+                  runFlowCommand: { label: 'receiver_return_composer_visible' },
+                },
+                metadata: { status: returnStatus },
+              },
+            ])
+          )
+          return output
         }
       }
       ctx.run = (binary, args, env) => {
@@ -1251,6 +1270,41 @@ describe('runStory69ShareSheet', () => {
           steps.push('read lease')
           return { status: 0, stdout: edited }
         }
+        if (args.includes('logcat')) {
+          const count = args[5]
+          assert.ok(['1', '600'].includes(count))
+          assert.deepEqual(args, [
+            '-s',
+            ctx.device,
+            'logcat',
+            '-d',
+            '-t',
+            count,
+            '-v',
+            'threadtime',
+            '-v',
+            'epoch',
+            '-v',
+            'usec',
+          ])
+          assert.ok(options.timeout <= 1500)
+          const cursor =
+            '1796040000.123456 12 34 I ReactNativeJS: [cc68-presentation] retire earlier'
+          if (count === '1') {
+            steps.push('read chooser log cursor')
+            return { status: 0, stdout: cursor + '\n' }
+          }
+          steps.push('read recent presentation trace')
+          return {
+            status: 0,
+            stdout: [
+              ...(trace === 'unavailable' ? [] : [cursor]),
+              '1796040000.123457 12 34 I ReactNativeJS: [cc68-presentation] render',
+              '1796040000.123458 12 34 I ReactNativeJS: [cc68-presentation] close',
+              '1796040000.123459 12 34 I ReactNativeJS: [cc68-presentation] retire private text',
+            ].join('\n'),
+          }
+        }
         return spawn(binary, args, options)
       }
       const logs = []
@@ -1262,9 +1316,19 @@ describe('runStory69ShareSheet', () => {
         },
       })
       t.mock.method(console, 'log', (line) => logs.push(line))
-      if (outcome === 'matches') {
+      if (returnShape) {
         await runStory69ShareSheet(ctx)
         assert.ok(logs.includes('CC101_ANDROID_EDITED_RECEIVER_PASS'))
+        assert.ok(
+          logs.includes(
+            JSON.stringify({
+              editedReceiverReturn: {
+                shape: returnShape,
+                recentTrace: trace,
+              },
+            })
+          )
+        )
         assert.deepEqual(
           events
             .filter((event) => event.startsWith('flow '))
@@ -1279,9 +1343,12 @@ describe('runStory69ShareSheet', () => {
       }
       assert.deepEqual(steps, [
         'clear receiver cache',
+        'read chooser log cursor',
         'chooser',
         'read receiver',
-        ...(outcome === 'matches' ? ['read lease', 'leave owned post'] : []),
+        ...(returnShape
+          ? ['read lease', 'read recent presentation trace', 'leave owned post']
+          : []),
         'uninstall receiver',
       ])
     })

@@ -632,6 +632,7 @@ function maestro(flow, env = {}, secret = '', attempt = 0) {
     directory,
     label: localeEnv().MAESTRO_BACK,
   })
+  return successOutput
 }
 async function signin() {
   activeLocale = 'en-US'

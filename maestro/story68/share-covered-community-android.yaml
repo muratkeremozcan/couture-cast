@@ -30,7 +30,9 @@ appId: ${MAESTRO_APP_ID}
     timeout: 12000
 - tapOn:
     text: 'CC69 Receiver'
+# Android can return straight to the owned post when the receiver finishes.
 - extendedWaitUntil:
     visible:
-      id: share-card-title
+      id: '^(share-card-title|community-share-card-open-${MAESTRO_POST_ID})$'
     timeout: 20000
+    label: 'community_share_receiver_return_did_not_settle'

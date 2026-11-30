@@ -202,6 +202,8 @@ class ShareCardComposerTalkBackTest {
     awaitTalkBackReady()
     fixture("real")
     closeComposerIfOpen()
+    // Arm the one-shot failure before the real composer opens.
+    fixture("face_encode_failure_once")
     val postId = requireNotNull(InstrumentationRegistry.getArguments().getString("story101PostId"))
     require(postId.matches(Regex("cc68-native-[a-f0-9-]{36}")))
     val opener = "community-share-card-open-$postId"
@@ -220,6 +222,7 @@ class ShareCardComposerTalkBackTest {
     val coverArea = "share-card-cover-area"
     val undo = "share-card-undo-cover"
     val review = "share-card-review-covers"
+    val oneCoverStatus = "1 cover placed."
     val coverFill = Color.rgb(0x38, 0x2d, 0x43) // SHARE_CARD_FACE_COVER_COLOR
     showOnScreen(coverArea)
     var originalPixel: Int? = null
@@ -235,7 +238,7 @@ class ShareCardComposerTalkBackTest {
     click("share-card-marker-down")
     waitForMarker(55, 55)
     click("share-card-mark-corner")
-    waitForCoverStatus("1 cover placed.")
+    waitForCoverStatus(oneCoverStatus)
     showOnScreen(coverArea)
     waitFor("Placed rectangle draws the opaque cover sample") { coverInteriorPixel() == coverFill }
     click(undo)
@@ -259,12 +262,32 @@ class ShareCardComposerTalkBackTest {
     click("share-card-marker-up")
     waitForMarker(50, 50)
     click("share-card-mark-corner")
-    waitForCoverStatus("1 cover placed.")
-    fixture("face_encode_failure_once")
+    waitForCoverStatus(oneCoverStatus)
     click(review)
-    waitForFocus("Face editor Retry preview") { find("share-card-retry-preview")?.isAccessibilityFocused == true }
-    assertFalse("Save remains blocked during encoder recovery", find("share-card-save")?.isEnabled ?: false)
-    assertFalse("Share remains blocked during encoder recovery", find("share-card-share")?.isEnabled ?: false)
+    var retrySeen = false
+    var retryEnabled = false
+    var coverRetained = false
+    var exportsBlocked = false
+    try {
+      waitForFocus("Face editor Retry preview") {
+        val tree = all()
+        val retry = tree.firstOrNull { hasId(it, "share-card-retry-preview") && it.isVisibleToUser }
+        retrySeen = retrySeen || retry != null
+        retryEnabled = retryEnabled || retry?.isEnabled == true
+        coverRetained = tree.any { hasId(it, "share-card-cover-status") && label(it) == oneCoverStatus }
+        exportsBlocked = tree.none {
+          (hasId(it, "share-card-save") || hasId(it, "share-card-share")) && it.isEnabled
+        }
+        retry?.let { it.isEnabled && it.isAccessibilityFocused } == true && coverRetained && exportsBlocked
+      }
+    } catch (failure: AssertionError) {
+      // The host's closed assertion summary keeps this line and omits the private tree dump.
+      throw AssertionError(
+        "Face editor Retry focus within ${TreeSettling.FOCUS_BOUND_MS} ms " +
+          "retrySeen $retrySeen retryEnabled $retryEnabled coverRetained $coverRetained exportsBlocked $exportsBlocked",
+        failure,
+      )
+    }
     click("share-card-retry-preview")
     waitFor("Native encoder approved preview") { find("share-card-edited-native-encoder") != null }
     waitForFocus("Edited preview heading") { find("share-card-privacy-title")?.isAccessibilityFocused == true }

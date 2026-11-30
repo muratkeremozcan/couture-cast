@@ -10,6 +10,11 @@ import { createServer } from 'node:http'
 import { promisify } from 'node:util'
 import { xcodebuildFailureReport } from './share-card-audit-report.mjs'
 import {
+  captureAndroidReceiverReturnCursor,
+  captureAndroidReceiverReturnTrace,
+  readAndroidReceiverReturnShape,
+} from './share-card-native-diagnostics.mjs'
+import {
   assertNativeFaceCoverLandmarks,
   NATIVE_COVER_FLOW,
 } from './story101-native-face-cover.mjs'
@@ -1118,6 +1123,7 @@ async function proveAndroidEditedReceipt(ctx) {
     '-f',
     'cache/received.png',
   ])
+  const returnCursor = captureAndroidReceiverReturnCursor(ctx, execute)
   ctx.maestro(COVERED_SHARE_FLOW)
   const received = execute(
     ctx.adb,
@@ -1145,7 +1151,18 @@ async function proveAndroidEditedReceipt(ctx) {
       },
     })
   )
-  ctx.maestro(CLOSE_POST_FLOW, { MAESTRO_CC101_RECEIVER_RETURN: '1' })
+  const recentTrace = captureAndroidReceiverReturnTrace(ctx, execute, returnCursor)
+  const returnOutput = ctx.maestro(CLOSE_POST_FLOW, {
+    MAESTRO_CC101_RECEIVER_RETURN: '1',
+  })
+  console.log(
+    JSON.stringify({
+      editedReceiverReturn: {
+        shape: readAndroidReceiverReturnShape(returnOutput),
+        recentTrace,
+      },
+    })
+  )
   console.log('CC101_ANDROID_EDITED_RECEIVER_PASS')
 }
 

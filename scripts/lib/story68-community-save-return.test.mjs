@@ -107,6 +107,23 @@ test('Step 101 receiver return dismisses only a visible composer before checking
   assert.equal(composerIsVisible([back, postDetail, postShare]), false)
 })
 
+test('Step 101 real chooser waits for the composer or its exact owned post', () => {
+  const receipt = flow('share-covered-community-android')
+  assert.deepEqual(receipt.at(-2), { tapOn: { text: 'CC69 Receiver' } })
+  const { extendedWaitUntil: returned } = receipt.at(-1)
+  assert.equal(returned.timeout, 20_000)
+  const fixtureId = 'cc68-native-00000000-0000-4000-8000-000000000101'
+  const opener = postShare.replace('${MAESTRO_POST_ID}', fixtureId)
+  const selector = new RegExp(
+    returned.visible.id.replace('${MAESTRO_POST_ID}', fixtureId)
+  )
+  assert.equal(selector.test('share-card-title'), true)
+  assert.equal(selector.test(opener), true)
+  for (const unrelated of [postDetail, back, 'chooser', opener + '-other']) {
+    assert.equal(selector.test(unrelated), false)
+  }
+})
+
 test('ordinary iOS cancellation still requires a restored tab', () => {
   const steps = flow('cancel')
   assert.equal(subflow(steps[0]), 'dismiss-share-card.yaml')

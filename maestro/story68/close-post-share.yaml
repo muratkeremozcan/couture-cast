@@ -12,6 +12,7 @@ appId: ${MAESTRO_APP_ID}
             visible:
               id: share-card-(title|save|cancel|preview-loaded-.*)
           file: dismiss-share-card.yaml
+          label: 'receiver_return_composer_visible'
       - assertNotVisible:
           id: share-card-(title|save|cancel|preview-loaded-.*)
 - runFlow:
