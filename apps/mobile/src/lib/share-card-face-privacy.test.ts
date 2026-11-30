@@ -154,19 +154,50 @@ describe('Step 101 local face renderer', () => {
     await expect(coverShareCardFaces(card, [cover], signal())).rejects.toThrow('render')
   })
 
+  it('validates fallback input before approving an edit', async () => {
+    const pngBase64 = png.subarray(0, png.length - 1).toString('base64')
+    await expect(
+      coverShareCardFaces({ ...card, pngBase64 }, [cover], signal())
+    ).rejects.toThrow('invalid_png')
+  })
+
   it.each([
     [1, card.height],
     [card.width, 1],
   ])(
-    'rejects a decoded fallback image of %i × %i even when the server dimensions are correct',
+    'rejects inconsistent fallback decoder dimensions %i × %i',
     async (width, height) => {
       const decoded = { width, height, data: Buffer.alloc(width * height * 4) }
-      const pngBase64 = PNG.sync.write(decoded).toString('base64')
-      await expect(
-        coverShareCardFaces({ ...card, pngBase64 }, [cover], signal())
-      ).rejects.toThrow('render')
+      const read = vi.spyOn(PNG.sync, 'read').mockReturnValueOnce(decoded)
+      try {
+        await expect(coverShareCardFaces(card, [cover], signal())).rejects.toThrow(
+          'render'
+        )
+        expect(read).toHaveBeenCalledOnce()
+      } finally {
+        read.mockRestore()
+      }
     }
   )
+
+  it('encodes two opaque covers in the JS fallback and preserves all other pixels', async () => {
+    const otherCover = { ...cover, x: 172, y: 280 }
+    const result = await coverShareCardFaces(card, [cover, otherCover], signal())
+    const edited = Buffer.from(result.card.pngBase64, 'base64')
+    const expected = PNG.sync.read(png)
+    const fill = Buffer.from([0x38, 0x2d, 0x43, 255])
+    for (const { x, y, width, height } of [cover, otherCover]) {
+      for (let row = y; row < y + height; row++) {
+        const start = (row * expected.width + x) * 4
+        expected.data.fill(fill, start, start + width * 4)
+      }
+    }
+    expect(PNG.sync.read(edited).data.equals(expected.data)).toBe(true)
+    expect(result.usedNativeEncoder).toBe(false)
+    expect(result.originalSha256).toBe(card.sha256)
+    expect(result.card.sha256).toBe(await sha256Hex(Uint8Array.from(edited)))
+    expect(result.card.sha256).not.toBe(card.sha256)
+  })
 
   it('drops native encoder output if the composer cancels while rendering', async () => {
     const controller = new AbortController()

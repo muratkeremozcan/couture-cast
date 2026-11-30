@@ -1,4 +1,6 @@
 // Step 101: both native adapters share this immutable, verified file boundary.
+import { Buffer } from 'buffer'
+import { PNG } from 'pngjs/browser'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { preparedShareCardFixture as card } from '@couture/api-client/testing/share-card-fixture'
 
@@ -68,13 +70,32 @@ describe('verified share-card file boundary', () => {
     expect(cache.write).not.toHaveBeenCalled()
   })
 
-  it('rejects incorrect bytes for an approved digest before touching the cache', async () => {
+  it('rejects malformed PNG bytes before hashing or touching the cache', async () => {
     const incorrect = { ...card, pngBase64: 'aW5jb3JyZWN0' }
+    await expect(writeVerifiedShareCardFile(incorrect, 'cc69-share')).rejects.toThrow(
+      'invalid_png'
+    )
+    expect(cache.digest).not.toHaveBeenCalled()
+    expect(cache.mkdir).not.toHaveBeenCalled()
+    expect(cache.write).not.toHaveBeenCalled()
+    expect(cache.remove).not.toHaveBeenCalled()
+  })
+
+  it('rejects a different valid PNG for the approved digest before touching the cache', async () => {
+    const raster = PNG.sync.read(Buffer.from(card.pngBase64, 'base64'))
+    raster.data[0] = raster.data[0]! ^ 255
+    const bytes = PNG.sync.write(raster, { colorType: 2, deflateLevel: 1 })
+    const incorrect = { ...card, pngBase64: bytes.toString('base64') }
     await expect(writeVerifiedShareCardFile(incorrect, 'cc69-share')).rejects.toThrow(
       'render'
     )
+    expect(cache.digest).toHaveBeenCalledExactlyOnceWith(
+      'SHA-256',
+      Uint8Array.from(bytes)
+    )
     expect(cache.mkdir).not.toHaveBeenCalled()
     expect(cache.write).not.toHaveBeenCalled()
+    expect(cache.remove).not.toHaveBeenCalled()
   })
 
   it('cancels cleanly after hashing and before reserving a path', async () => {

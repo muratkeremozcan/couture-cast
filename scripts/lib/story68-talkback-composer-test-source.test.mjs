@@ -174,7 +174,7 @@ test('the JVM unit test proves the old snapshot fails and the waits pass on a la
 })
 
 test('every label the composer test compares against is en-US catalog copy', () => {
-  // The test runs in en-US and matches labels by literal text, so catalog copy that changes
+  // The test runs in en-US and matches exact text, so catalog copy that changes
   // without it (finishingSave became operation-neutral in 6.9) fails only on a device.
   const catalog = JSON.parse(
     fs.readFileSync(
@@ -190,14 +190,25 @@ test('every label the composer test compares against is en-US catalog copy', () 
     else if (value && typeof value === 'object') Object.values(value).forEach(collect)
   }
   collect(catalog)
+  const markerLabel = catalog.shareCardPrivacy.position
+    .replace('{{horizontal}}', '$horizontal')
+    .replace('{{vertical}}', '$vertical')
+  copy.add(markerLabel)
   const labels = [...composer.matchAll(/label\(it\)\s*\}?\s*==\s*"([^"]+)"/g)].map(
     (match) => match[1]
   )
   assert.ok(labels.includes('Finishing up') && labels.includes('Saved to photos'))
-  assert.deepEqual(
-    labels.filter((label) => !copy.has(label)),
-    []
+  assert.ok(
+    labels.includes(markerLabel),
+    'marker matches the localized position template'
   )
+  const missing = (values) => values.filter((label) => !copy.has(label))
+  assert.deepEqual(missing(labels), [])
+  const outsideCatalog = [
+    markerLabel.replace('$horizontal', '$other'),
+    'Unexpected composer label',
+  ]
+  assert.deepEqual(missing(outsideCatalog), outsideCatalog)
 })
 
 test('a timed-out focus wait records who held TalkBack focus and the harness gets it after the test', () => {
