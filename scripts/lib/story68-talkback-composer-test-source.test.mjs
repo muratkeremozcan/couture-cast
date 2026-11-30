@@ -15,6 +15,13 @@ const composer = read(
   'src/androidTest/java/expo/modules/accessibilityfocus/ShareCardComposerTalkBackTest.kt'
 )
 
+const testBodies = composer.split('@Test').slice(1)
+const outfitCases = [
+  'actualTalkBackOpenSaveCancelTraversalAndFocus',
+  'actualTalkBackOwnedSavingAndReopenedFinishingRestoreWatermark',
+]
+const editorCase = 'actualTalkBackCommunityFaceEditorFocusAndRecovery'
+
 test('every assertion in the composer test carries a message so a failure names itself', () => {
   const bare = composer
     .split('\n')
@@ -42,10 +49,14 @@ test('the tree is settled and the traversal order waited for before any order or
   assert.doesNotMatch(composer, /val order = all\(\)/)
 })
 
-test('TalkBack readiness is awaited at the start of both tests, before any fixture opens', () => {
-  const tests = composer.split('@Test').slice(1)
-  assert.equal(tests.length, 2)
-  for (const body of tests) {
+test('TalkBack readiness is awaited at the start of all three tests', () => {
+  assert.equal(testBodies.length, 3)
+  for (const name of [...outfitCases, editorCase])
+    assert.ok(
+      testBodies.some((body) => body.includes(`fun ${name}()`)),
+      name
+    )
+  for (const body of testBodies) {
     const ready = body.indexOf('awaitTalkBackReady()')
     assert.ok(ready > 0 && ready < body.indexOf('fixture('))
   }
@@ -73,12 +84,32 @@ test('TalkBack opens Today Details only when collapsed and waits for an eligible
     reveal,
     /waitFor\("Outfit action"\) \{ find\("outfit-share-card-open"\) != null \}/
   )
-  for (const body of composer.split('@Test').slice(1)) {
+  for (const name of outfitCases) {
+    const body = testBodies.find((entry) => entry.includes(`fun ${name}()`))
+    assert.ok(body, name)
     const tab = body.indexOf('click("tab-home")')
     const disclosure = body.indexOf('revealOutfitAction()')
     const opener = body.indexOf('click("outfit-share-card-open")')
     assert.ok(tab >= 0 && tab < disclosure && disclosure < opener)
   }
+})
+
+test('TalkBack exercises the exact owned Community editor and its focus recovery', () => {
+  const body = testBodies.find((entry) => entry.includes(`fun ${editorCase}()`))
+  assert.ok(body)
+  assert.match(body, /getString\("story101PostId"\)/)
+  assert.match(
+    body,
+    /click\("tab-community"\)[\s\S]*click\(title\)[\s\S]*click\(opener\)/
+  )
+  for (const name of [
+    'Face editor heading',
+    'Face editor placement after final Undo',
+    'Face editor Retry preview',
+    'Edited preview heading',
+    'Community opener after editor Cancel',
+  ])
+    assert.ok(body.includes(`waitForFocus("${name}")`), name)
 })
 
 test('focus returns and jumps use the 5 s focus bound, network-backed states keep the default wait', () => {

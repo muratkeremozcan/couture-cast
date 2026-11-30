@@ -15,6 +15,25 @@ tags:
           clearState: true
           stopApp: false
       - runFlow: subflows/open-app.yaml
+      - runFlow: subflows/open-community-tab.yaml
+      # The synthetic outfit has a fixed climate band. The signed-in member's
+      # default climate can differ, as it did in PR job 141822610663.
+      - tapOn:
+          id: community-climate-filter
+      - extendedWaitUntil:
+          visible:
+            id: community-filter-chip-all
+          timeout: 10000
+      - tapOn:
+          id: community-filter-chip-all
+      - extendedWaitUntil:
+          notVisible:
+            id: community-climate-sheet
+          timeout: 10000
+      - extendedWaitUntil:
+          notVisible:
+            id: community-feed-empty
+          timeout: 10000
       - runFlow:
           file: story68/open-post.yaml
           env:

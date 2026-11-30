@@ -185,6 +185,8 @@ test('every leg resolves on this repository and covers the app inputs', () => {
   const liveFont = writeManifest({ leg: 'live-font', requireClean: false }).inputs
   assert.ok('scripts/lib/live-font-scale-proof.mjs' in liveFont)
   assert.ok('scripts/lib/live-font-capture.mjs' in liveFont)
+  const detectorFixture = 'playwright/support/fixtures/share-card-worker-portraits.png'
+  assert.equal(liveFont[detectorFixture], objectId('HEAD', detectorFixture))
 })
 
 // Antigravity r9 (P2-1): every leg covers every repository path its harness names, so evidence

@@ -208,6 +208,11 @@ export const SHARE_TAP_FLOWS = Object.freeze([
   'maestro/story68/share-other.yaml',
 ])
 export const SHARE_SHEET_FLOW = 'maestro/story68/share-sheet.yaml'
+// The edited chooser scrolls and waits for visibility four times. Its picker search allows
+// three swipes with a condition check before each and one final check, then taps the receiver.
+export const SHARE_COVERED_FLOW = 'maestro/story68/share-covered-community-android.yaml'
+export const SHARE_COVERED_WORST_CASE_MS =
+  FLOW_STARTUP_MS + 56_000 + (4 + 4 + 2) * CONDITION_CHECK_MS + 3 * 400
 const shareTapTimeoutMs = Math.ceil(
   (DEFAULT_FLOW_TIMEOUT_MS + SHARE_TAP_WORST_CASE_MS) * FLOW_TIMEOUT_MARGIN
 )
@@ -303,6 +308,7 @@ const flowTimeouts = {
   ),
   ...Object.fromEntries(SHARE_TAP_FLOWS.map((flow) => [flow, shareTapTimeoutMs])),
   [SHARE_SHEET_FLOW]: shareSheetTimeoutMs,
+  [SHARE_COVERED_FLOW]: Math.ceil(SHARE_COVERED_WORST_CASE_MS * FLOW_TIMEOUT_MARGIN),
   ...Object.fromEntries(WAIT_SETTINGS_FLOWS.map((flow) => [flow, waitSettingsTimeoutMs])),
   [SET_LOCALE_FLOW]: Math.ceil(
     (FLOW_STARTUP_MS + SET_LOCALE_OTHER_STEPS_MS + SET_LOCALE_TAP_WORST_CASE_MS) *

@@ -116,7 +116,7 @@ test('parseShard accepts only a shard of this plan', () => {
 })
 
 test('merged evidence passes only when every shard completed its exact cases', () => {
-  assert.equal(assertShardEvidence(all()), 34)
+  assert.equal(assertShardEvidence(all()), 35)
 })
 
 test('every shard runs matrix work, so no shard reports an empty matrix', () => {
