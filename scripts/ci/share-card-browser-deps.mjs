@@ -33,6 +33,7 @@ export async function provisionShareCardBrowsers({
   architecture,
   githubActions,
   osRelease,
+  browsers = ['chromium'],
   files,
   readSource,
   writeSource,
@@ -72,12 +73,16 @@ export async function provisionShareCardBrowsers({
       `official_ubuntu_archive_required: ${active.length ? active.join('; ') : 'no active apt source line'}`
     )
   }
+
+  // The three-engine browser job uses the runner's signed Ubuntu sources. In run 46425048598
+  // its forced archive timed out while the same runner image provisioned WebKit from Azure.
+  if (browsers.length === 3) return install()
+
   const touched = []
   const cleanup = []
   let failure
   try {
-    for (const plan of plans) {
-      if (plan.before === plan.after) continue
+    for (const plan of plans.filter(({ before, after }) => before !== after)) {
       touched.push(plan)
       await writeSource(plan.file, plan.after)
     }
@@ -163,6 +168,7 @@ async function main() {
     architecture: process.arch,
     githubActions: process.env.GITHUB_ACTIONS,
     osRelease: await fs.readFile('/etc/os-release', 'utf8'),
+    browsers,
     files,
     readSource: (file) => fs.readFile(file, 'utf8'),
     writeSource: async (file, value) => {
@@ -177,7 +183,9 @@ async function main() {
     install: () => installPinnedPlaywrightBrowsers({ browsers }),
   })
   console.log(
-    'Pinned browser dependencies installed within the bounded provisioning step; original APT sources restored.'
+    browsers.length === 3
+      ? 'Pinned browser dependencies installed from the runner APT sources.'
+      : 'Pinned browser dependencies installed within the bounded provisioning step; original APT sources restored.'
   )
 }
 
