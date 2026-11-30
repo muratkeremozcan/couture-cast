@@ -20,8 +20,12 @@ import {
   type FaceCover,
   type FaceCoverPoint,
 } from '@/src/lib/share-card-face-cover'
+import { tokensFor } from '@/src/theme/tokens'
 
 const photo = SHARE_CARD_PHOTO
+// The composer uses a fixed light surface in both system appearances.
+const { colors, radius, space, type } = tokensFor('light')
+const markerSize = space[3]
 const initialMarker = { x: photo.x + photo.width / 2, y: photo.y + photo.height / 2 }
 const moves = [
   { name: 'left', key: 'ArrowLeft', x: -1, y: 0 },
@@ -331,7 +335,7 @@ function Marker({ point, filled = false }: { point: FaceCoverPoint; filled?: boo
         {
           left: `${across(point.x)}%`,
           top: `${down(point.y)}%`,
-          backgroundColor: filled ? SHARE_CARD_FACE_COVER_COLOR : '#FFFFFF',
+          backgroundColor: filled ? SHARE_CARD_FACE_COVER_COLOR : colors.onInverse,
         },
       ]}
     />
@@ -339,22 +343,22 @@ function Marker({ point, filled = false }: { point: FaceCoverPoint; filled?: boo
 }
 
 const styles = StyleSheet.create({
-  block: { gap: 12 },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  block: { gap: space[3] },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: space[3] },
   button: {
-    minHeight: 48,
+    minHeight: space[12],
     justifyContent: 'center',
-    padding: 14,
+    padding: space[3],
     borderWidth: 1,
-    borderColor: '#B28D46',
-    borderRadius: 8,
+    borderColor: colors.lineStrong,
+    borderRadius: radius.md,
     flexShrink: 1,
   },
-  buttonText: { textAlign: 'center', color: '#292724', fontSize: 16 },
-  pressed: { backgroundColor: '#EFE5D0' },
+  buttonText: { textAlign: 'center', color: colors.ink, fontSize: type.base.fontSize },
+  pressed: { backgroundColor: colors.cardMuted },
   disabled: { opacity: 0.55 },
-  text: { color: '#292724', fontSize: 16 },
-  error: { color: '#7A1F2D', fontSize: 16 },
+  text: { color: colors.ink, fontSize: type.base.fontSize },
+  error: { color: colors.merlotInk, fontSize: type.base.fontSize },
   photo: {
     position: 'absolute',
     left: `${(100 * photo.x) / SHARE_CARD_WIDTH}%`,
@@ -365,12 +369,11 @@ const styles = StyleSheet.create({
   cover: { position: 'absolute', backgroundColor: SHARE_CARD_FACE_COVER_COLOR },
   marker: {
     position: 'absolute',
-    width: 12,
-    height: 12,
-    marginLeft: -6,
-    marginTop: -6,
+    width: markerSize,
+    height: markerSize,
+    transform: [{ translateX: -markerSize / 2 }, { translateY: -markerSize / 2 }],
     borderWidth: 2,
-    borderColor: '#292724',
-    borderRadius: 6,
+    borderColor: colors.ink,
+    borderRadius: radius.full,
   },
 })

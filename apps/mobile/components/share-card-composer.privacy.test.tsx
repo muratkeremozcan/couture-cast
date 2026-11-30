@@ -272,7 +272,11 @@ describe('Step 101 native photo privacy', () => {
     expect(boundary.write).not.toHaveBeenCalled()
     expect(purposes()).toEqual(['preview'])
     await click('use-original')
-    await ready()
+    await screen.findByTestId('share-card-preview-loaded')
+    expect(screen.getByTestId('share-card-preview-image')).toHaveAttribute(
+      'data-preview-uri',
+      `data:image/png;base64,${card.pngBase64}`
+    )
     await click('save')
     await waitFor(() => expect(boundary.save).toHaveBeenCalledOnce())
     expect(boundary.save.mock.calls[0]?.[0]).toEqual(card)
