@@ -12,6 +12,7 @@
 // screen untitled (it titles itself with the look's name once read) under the shared top bar with
 // its back control; the planner route is a redirect the stack gives no screen entry (D11).
 // Test design: _bmad-output/test-artifacts/test-design-7-12-looks-tab-saved-looks-ideas-plans.md.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-102-find-display-preferences-and-read-today-weather
 /**
  * Story 6.9 G01: the root layout runs the share-card startup sweeps.
  *

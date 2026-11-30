@@ -1,3 +1,4 @@
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-102-find-display-preferences-and-read-today-weather
 import { describe, expect, it, vi } from 'vitest'
 import type { NormalizedWeatherForecast } from './providers/weather.types.js'
 import { WeatherRefreshOnRead } from './weather-refresh-on-read.js'

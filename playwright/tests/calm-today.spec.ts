@@ -2,6 +2,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-70-calm-today-with-one-primary-job
 // Test design: _bmad-output/test-artifacts/test-design-7-13-calm-today-one-primary-job.md.
 // CC-7.17 copy acceptance: _bmad-output/project-knowledge/learning-path-step-by-step.md#step-74-teen-voice-and-copy
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-102-find-display-preferences-and-read-today-weather
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from '../support/fixtures/merged-fixtures'
 import { foldBand } from '../support/helpers/five-tab'

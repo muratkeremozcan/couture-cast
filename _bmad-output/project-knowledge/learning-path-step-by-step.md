@@ -23922,3 +23922,50 @@ Choose **Hide faces**, then tap two opposite corners around each face you want t
 [Acceptance matrix](../test-artifacts/test-design-native-share-face-privacy.md) ·
 [Web editor](#step-93-face-privacy-for-shared-photos) ·
 [Native baseline](#step-100-finish-scheduled-share-card-verification)
+
+## Step 102: Find display preferences and read Today weather
+
+Open **Profile**, then **Appearance and temperature**.
+**System** follows the device theme.
+Choose **Light** or **Dark** to set the appearance on this browser or app installation.
+**Automatic (language)** uses Fahrenheit in English (US) and Celsius in other supported locales.
+An explicit Celsius or Fahrenheit choice also applies to the temperatures in outfit notes.
+The current language and its controls are available in the same destination.
+
+**Sequence to follow**
+
+1. The [web destination](../../apps/web/src/app/settings/language/page.tsx) and
+   [native controls](../../apps/mobile/src/features/settings/display-controls.tsx)
+   save device preferences and keep the existing Language route.
+2. [Today on web](../../apps/web/src/app/components/home-ritual.tsx) and
+   [Today on mobile](../../apps/mobile/components/hero/weather-header.tsx) label older
+   observations **Last known weather**.
+   The public preview labels its sample weather.
+3. [Ritual](../../apps/api/src/modules/personalization/ritual.service.ts) uses the member's
+   saved primary location on a default read.
+   When production admits a refresh, the [weather service](../../apps/api/src/modules/weather/weather-refresh-on-read.ts)
+   uses the existing provider and the coordinates from the trusted snapshot.
+4. [Figure geometry](../../packages/utils/src/sample-wardrobe/outfit-figure.ts) anchors
+   short skirts and shorts at the waist in Today and Looks.
+   Both clients use the same layout.
+
+**Tests that cover this step**
+
+- [Profile selections and return](../../playwright/tests/calm-closet-profile.spec.ts)
+  cover defaults, persistence, OS changes and Back focus.
+- [Today weather](../../playwright/tests/calm-today.spec.ts) advances the clock while
+  the same observation remains on screen.
+- [Native startup](../../apps/mobile/src/screens/root-layout-startup.test.tsx) covers
+  the status bar in System and forced Dark.
+- [Weather admission](../../apps/api/src/modules/weather/weather-refresh-on-read.spec.ts)
+  covers trusted data, the request budget and fallback.
+- [Display helpers](../../packages/utils/src/display-preferences.test.ts) and
+  [figure layout](../../packages/utils/src/sample-wardrobe/outfit-figure.spec.ts)
+  cover unit conversion, observation age, and waist placement.
+
+**Hard-won lessons**
+
+- A freshly fetched snapshot can still contain an old provider observation.
+  Today checks both timestamps.
+- The existing weather contract keeps its numeric fields in Celsius.
+  Clients convert those fields at display time and preserve the localized outfit copy.

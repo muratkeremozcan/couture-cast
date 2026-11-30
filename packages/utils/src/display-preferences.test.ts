@@ -1,3 +1,4 @@
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-102-find-display-preferences-and-read-today-weather
 import { describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_DISPLAY_PREFERENCES,

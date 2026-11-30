@@ -1,4 +1,5 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-95-see-an-outfit-on-a-figure
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-102-find-display-preferences-and-read-today-weather
 import { expect, it } from 'vitest'
 import { SAMPLE_CATALOG } from './catalog'
 import { outfitFigureLayers, plannerOutfitFigurePieces } from './outfit-figure'

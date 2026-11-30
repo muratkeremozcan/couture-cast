@@ -1,6 +1,7 @@
 // Learning path Step 73: Calm Closet and Profile.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-73-calm-closet-and-profile
 // Test design: _bmad-output/test-artifacts/test-design-7-16-calm-closet-profile.md.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-102-find-display-preferences-and-read-today-weather
 import type { Page } from '@playwright/test'
 import { suggestGarmentTagsWireResponseSchema } from '@couture/api-client/contracts/http'
 import { expect, test } from '../support/fixtures/merged-fixtures'
