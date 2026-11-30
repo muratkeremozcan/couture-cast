@@ -92,6 +92,11 @@ and explicit return focused their destinations. The 390 x 844 budget measures
 the visible band above the shell. The failed-day card gives Retry room and keeps
 the next date's action below the first fold in the two sparse forecasts.
 
+At 320 x 640 dark German, doubled text exposed overlap in the tab labels and
+overflow in the day summary. Wrapping the labels and retaining the design token
+for horizontal padding let the text fit. Tabs reached the chooser, Trips, and
+the first Reshuffle with zero horizontal page overflow.
+
 ## Plan change log
 
 ## Review triage log

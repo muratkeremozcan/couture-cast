@@ -78,33 +78,52 @@ function plannerFixture(variant: 'ready' | 'narrow' | 'sparse' = 'ready') {
         retryable: true,
       }
     }
+    const unavailable = variant === 'narrow' && index === 0
     return {
       status: 'ready',
       planDate,
       version: 1,
-      weather: {
-        confidence: 'hourly',
-        freshness: 'fresh',
-        condition: 'clear',
-        temperatureLow: 12,
-        temperatureHigh: 20,
-      },
-      isStarterWardrobe: variant === 'sparse',
-      outfits: [...SCENARIOS].reverse().map((scenario) => ({
-        id: `${index}-${scenario}`,
-        scenario,
-        garmentIds: variant === 'sparse' ? ['starter-top'] : garments.map(({ id }) => id),
-        reasoningBadges: [],
-        comfortNotes:
-          variant === 'narrow'
-            ? 'Morgens ist es kühl. Eine leichte Jacke passt zu den wärmeren Stunden am Nachmittag.'
-            : `${scenario} fit ${index + 1}`,
-        capsuleId: null,
-        capsuleName: null,
-        autoFilledGarmentIds: [],
-        displayGarments: garments,
-        shopThisLook: null,
-      })),
+      weather: unavailable
+        ? {
+            confidence: 'unavailable',
+            freshness: null,
+            condition: null,
+            temperatureLow: null,
+            temperatureHigh: null,
+          }
+        : {
+            confidence: 'hourly',
+            freshness: 'fresh',
+            condition: 'clear',
+            temperatureLow: 12,
+            temperatureHigh: 20,
+          },
+      isStarterWardrobe: variant === 'sparse' || unavailable,
+      outfits: [...SCENARIOS].reverse().map((scenario) => {
+        const sampleShoes = unavailable && scenario === 'evening'
+        const displayGarments = sampleShoes
+          ? garments.filter(({ category }) => category !== 'shoes')
+          : garments
+        const garmentIds =
+          variant === 'sparse' ? ['starter-top'] : displayGarments.map(({ id }) => id)
+        if (sampleShoes) garmentIds.push('default-shoes')
+        return {
+          id: `${index}-${scenario}`,
+          scenario,
+          garmentIds,
+          reasoningBadges: [],
+          comfortNotes: unavailable
+            ? 'Wir haben ein Outfit für jeden Tag ausgesucht. Die Vorhersage fehlt.'
+            : variant === 'narrow'
+              ? 'Morgens ist es kühl. Eine leichte Jacke passt zu den wärmeren Stunden am Nachmittag.'
+              : `${scenario} fit ${index + 1}`,
+          capsuleId: null,
+          capsuleName: null,
+          autoFilledGarmentIds: [],
+          displayGarments,
+          shopThisLook: null,
+        }
+      }),
     }
   })
   return plannerResponseSchema.parse({
@@ -164,16 +183,20 @@ test.describe('entitled dark Plan at 320 px and 200% text @local-lane', () => {
     viewport: { width: 320, height: 640 },
   })
 
-  test('the localized chooser and daily action remain readable and keyboard reachable', async ({
+  test('German Times of day, weather fallback, sample badge and Plan controls reflow at 200% text', async ({
     page,
     interceptNetworkCall,
-  }) => {
+  }, testInfo) => {
     const fixture = await openLooksFixture(page, interceptNetworkCall)
     servePlannerFixture(interceptNetworkCall, plannerFixture('narrow'))
     await page.goto('/looks?segment=plan')
     await page.addStyleTag({ content: 'html { font-size: 200% !important; }' })
     await waitForShellSettled(page, fixture.router)
     await expect(page.locator('html')).toHaveAttribute('lang', 'de-DE')
+    for (const id of ['saved', 'ideas', 'plan'] as const) {
+      const tab = page.getByRole('tab', { name: deDE.looks.segments[id], exact: true })
+      await expectReadable(tab)
+    }
 
     const strings = deDE.commerce.premium.planner
     const choice = page.getByTestId('planner-time-of-day')
@@ -185,7 +208,17 @@ test.describe('entitled dark Plan at 320 px and 200% text @local-lane', () => {
     )
     const day = page.getByTestId(`planner-day-${PLAN_DATE}`)
     const action = day.getByRole('button', { name: strings.reshuffle.action })
-    await expectReadable(page.getByText(strings.timesOfDay, { exact: true }))
+    await expectReadable(choice)
+    const weather = day.getByTestId('planner-weather-unavailable')
+    const sample = day.getByTestId(`planner-starter-${PLAN_DATE}`)
+    await expect(weather).toHaveText(strings.weatherUnavailable)
+    await expect(sample).toHaveText(strings.starterWardrobe)
+    await expectReadable(weather)
+    await expectReadable(sample)
+    await testInfo.attach('plan-de-dark-320-weather-and-sample', {
+      body: await page.screenshot(),
+      contentType: 'image/png',
+    })
     await expect(day.getByTestId('planner-outfit-morning')).toContainText(
       strings.scenario.morning
     )
