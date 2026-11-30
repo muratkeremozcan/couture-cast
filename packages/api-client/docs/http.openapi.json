@@ -4330,6 +4330,53 @@
         },
         "additionalProperties": false
       },
+      "RitualWeatherResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "current": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "temperature": {
+                    "type": "number"
+                  },
+                  "condition": {
+                    "type": "string",
+                    "enum": [
+                      "clear",
+                      "partly_cloudy",
+                      "cloudy",
+                      "fog",
+                      "drizzle",
+                      "rain",
+                      "sleet",
+                      "snow",
+                      "thunderstorm",
+                      "wind",
+                      "unknown"
+                    ]
+                  }
+                },
+                "required": [
+                  "temperature",
+                  "condition"
+                ]
+              }
+            },
+            "required": [
+              "current"
+            ]
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
       "ComfortRun": {
         "type": "string",
         "enum": [
@@ -25861,6 +25908,51 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/InternalServerErrorHttpError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ritual/weather": {
+      "get": {
+        "tags": [
+          "ritual"
+        ],
+        "summary": "Read current weather for the signed-in member",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current weather, or null when a saved place or forecast is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RitualWeatherResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid bearer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedHttpError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This member cannot access the dashboard",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenHttpError"
                 }
               }
             }

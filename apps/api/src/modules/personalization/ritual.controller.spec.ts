@@ -4,6 +4,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-22-localization-infrastructure-and-quality-gates
 // Learning path Step 33: Affiliate "Shop this look" CTA.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-33-affiliate-shop-this-look-cta
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-98-keep-weather-in-looks-ideas-without-the-full-ritual
 // Story 2.1 Task 5 step 2 owner: integration-test the controller, Redis lifecycle, and DB persistence in `apps/api/src/modules/personalization/ritual.controller.spec.ts`
 import 'reflect-metadata'
 import { type INestApplication } from '@nestjs/common'
@@ -22,7 +23,12 @@ import { AffiliateOfferService } from '../commerce/affiliate-offer.service.js'
 import { CommerceRepository } from '../commerce/commerce.repository.js'
 import { FeatureFlagsService } from '../feature-flags/feature-flags.service.js'
 import { PrismaClient, type OutfitRecommendation, type Prisma } from '@prisma/client'
-import { WeatherQueryService } from '../weather/weather-query.service.js'
+import {
+  WEATHER_CACHED_MESSAGE,
+  WEATHER_STALE_MESSAGE,
+  WEATHER_UNAVAILABLE_MESSAGE,
+  WeatherQueryService,
+} from '../weather/weather-query.service.js'
 import { LocationPreferencesService } from '../location-preferences/location-preferences.service.js'
 import { ANALYTICS_CLIENT } from '../../analytics/analytics.service.js'
 import Redis from 'ioredis'
@@ -67,8 +73,16 @@ describe('RitualController', () => {
   let app: INestApplication | undefined
   let outfitRecommendationCreateMock: ReturnType<typeof vi.fn>
   let prismaMock: PrismaClient
-  let weatherQueryMock: WeatherQueryService
-  let locationPrefsMock: LocationPreferencesService
+  const weatherQueryMock = {
+    getLatestWeather: vi.fn<WeatherQueryService['getLatestWeather']>(),
+  }
+  const locationPrefsMock = {
+    listLocations: vi.fn<LocationPreferencesService['listLocations']>(),
+  }
+  const guardianConsentMock = {
+    canTeenAccess: vi.fn(),
+    canTeenAccessNonUploadSurface: vi.fn(),
+  }
 
   const mockTimezone = 'America/Chicago'
   const mockLocation = {
@@ -78,20 +92,26 @@ describe('RitualController', () => {
     latitude: 41.878,
     longitude: -87.63,
     timezone: mockTimezone,
+    city: 'Chicago',
+    region: 'Illinois',
+    country: 'US',
     isPrimary: true,
     sortOrder: 0,
     createdAt: '2026-07-16T12:00:00.000Z',
     updatedAt: '2026-07-16T12:00:00.000Z',
   }
 
+  const weatherSnapshotId = 'weather-snap-1'
+  const weatherSeededAt = new Date('2026-07-16T12:00:00.000Z')
   const segments = Array.from({ length: 48 }, (_, index) => {
-    const date = new Date(
-      new Date('2026-07-16T12:00:00.000Z').getTime() + index * 60 * 60 * 1000
-    )
+    const date = new Date(weatherSeededAt.getTime() + index * 60 * 60 * 1000)
     const isSpecialEvening = index === 7
 
     return {
       id: `seg-${index}`,
+      weather_snapshot_id: weatherSnapshotId,
+      hour_offset: index,
+      created_at: weatherSeededAt,
       forecast_at: date,
       temperature: isSpecialEvening ? 18 : 22,
       feels_like: isSpecialEvening ? 17 : 21,
@@ -105,17 +125,20 @@ describe('RitualController', () => {
   })
 
   const weatherSnapshot = {
-    id: 'weather-snap-1',
+    id: weatherSnapshotId,
+    location: 'Chicago',
     location_key: 'chicago-il',
     latitude: 41.878,
     longitude: -87.63,
     timezone: mockTimezone,
     provider: 'weatherapi',
-    provider_updated_at: new Date('2026-07-16T12:00:00.000Z'),
-    fetched_at: new Date('2026-07-16T12:00:00.000Z'),
+    provider_updated_at: weatherSeededAt,
+    fetched_at: weatherSeededAt,
+    created_at: weatherSeededAt,
     temperature: 16,
     condition: 'clear',
     alerts: [],
+    daily_summaries: null,
     segments,
   }
 
@@ -243,27 +266,22 @@ describe('RitualController', () => {
       },
     } as unknown as PrismaClient
 
-    weatherQueryMock = {
-      getLatestWeather: vi.fn().mockResolvedValue({
-        status: 'fresh',
-        data: weatherSnapshot,
-      }),
-    } as unknown as WeatherQueryService
-
-    locationPrefsMock = {
-      listLocations: vi.fn().mockResolvedValue([mockLocation]),
-    } as unknown as LocationPreferencesService
-
-    const guardianConsentStateService = {
-      canTeenAccess: vi.fn().mockResolvedValue(true),
-    } as unknown as GuardianConsentStateService
+    weatherQueryMock.getLatestWeather.mockReset().mockResolvedValue({
+      status: 'fresh',
+      data: weatherSnapshot,
+    })
+    locationPrefsMock.listLocations.mockReset().mockResolvedValue([mockLocation])
+    guardianConsentMock.canTeenAccess.mockReset().mockResolvedValue(false)
+    guardianConsentMock.canTeenAccessNonUploadSurface.mockReset().mockResolvedValue(true)
 
     const accessTokenIdentityService = {
-      resolveIdentity: vi.fn((token: string) =>
-        token === 'ritual-token'
-          ? Promise.resolve({ userId: 'user-1', role: 'guardian' as const })
-          : Promise.reject(new Error('Unknown test access token'))
-      ),
+      resolveIdentity: vi.fn((token: string) => {
+        if (token === 'ritual-token')
+          return Promise.resolve({ userId: 'user-1', role: 'guardian' as const })
+        if (token === 'pending-teen-token')
+          return Promise.resolve({ userId: 'pending-teen', role: 'teen' as const })
+        return Promise.reject(new Error('Unknown test access token'))
+      }),
     } as unknown as AccessTokenIdentityService
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -284,7 +302,7 @@ describe('RitualController', () => {
         },
         {
           provide: GuardianConsentStateService,
-          useValue: guardianConsentStateService,
+          useValue: guardianConsentMock,
         },
         {
           provide: RITUAL_REDIS_CLIENT,
@@ -308,7 +326,10 @@ describe('RitualController', () => {
     })
       .overrideGuard(RequestAuthGuard)
       .useValue(
-        new RequestAuthGuard(guardianConsentStateService, accessTokenIdentityService)
+        new RequestAuthGuard(
+          guardianConsentMock as unknown as GuardianConsentStateService,
+          accessTokenIdentityService
+        )
       )
       .compile()
 
@@ -335,6 +356,115 @@ describe('RitualController', () => {
   it('requires authentication to access /api/v1/ritual', async () => {
     const unauthResponse = await request(baseUrl()).get('/api/v1/ritual')
     expect(unauthResponse.status).toBe(401)
+  })
+
+  describe('98-API-001 current Ideas forecast', () => {
+    const fetchForecast = (token: string) =>
+      request(baseUrl())
+        .get('/api/v1/ritual/weather')
+        .set('authorization', `Bearer ${token}`)
+
+    it.each([
+      { status: 'fresh', message: undefined },
+      { status: 'cached', message: WEATHER_CACHED_MESSAGE },
+      { status: 'stale', message: WEATHER_STALE_MESSAGE },
+    ] as const)(
+      'matches Ritual current weather for a $status saved-primary forecast',
+      async (variant) => {
+        locationPrefsMock.listLocations.mockResolvedValue([
+          {
+            ...mockLocation,
+            id: 'not-primary',
+            locationKey: 'other-city',
+            isPrimary: false,
+          },
+          mockLocation,
+        ])
+        weatherQueryMock.getLatestWeather.mockResolvedValue({
+          ...variant,
+          data: { ...weatherSnapshot, temperature: 12, condition: 'rain' },
+        })
+
+        const forecast = await fetchForecast('ritual-token').expect(200)
+        expect(forecast.headers['cache-control']).toBe('private, no-store')
+        expect(forecast.body).toEqual({
+          data: { current: { temperature: 12, condition: 'rain' } },
+        })
+        expect(locationPrefsMock.listLocations).toHaveBeenCalledExactlyOnceWith('user-1')
+        expect(weatherQueryMock.getLatestWeather).toHaveBeenCalledExactlyOnceWith(
+          mockLocation.locationKey
+        )
+        expect(outfitRecommendationCreateMock).not.toHaveBeenCalled()
+        expect(garmentPhotos.resolve).not.toHaveBeenCalled()
+        expect(Object.keys(redisStore)).toEqual([])
+
+        const full = await request(baseUrl())
+          .get('/api/v1/ritual')
+          .set('authorization', 'Bearer ritual-token')
+          .expect(200)
+        expect(forecast.body).toEqual({
+          data: { current: ritualResponseSchema.parse(full.body).data.weather.current },
+        })
+      }
+    )
+
+    it('keeps a pending teen on their own first saved location when no place is primary', async () => {
+      locationPrefsMock.listLocations.mockImplementation((userId) =>
+        Promise.resolve(
+          userId === 'pending-teen'
+            ? [
+                {
+                  ...mockLocation,
+                  id: 'teen-first',
+                  locationKey: 'teen-first-city',
+                  isPrimary: false,
+                },
+                {
+                  ...mockLocation,
+                  id: 'teen-second',
+                  locationKey: 'teen-second-city',
+                  isPrimary: false,
+                },
+              ]
+            : [mockLocation]
+        )
+      )
+      await request(baseUrl()).get('/api/v1/ritual/weather').expect(401)
+      await fetchForecast('invalid-token').expect(401)
+      expect(locationPrefsMock.listLocations).not.toHaveBeenCalled()
+
+      const forecast = await fetchForecast('pending-teen-token')
+        .query({ userId: 'user-1', locationId: mockLocation.id })
+        .expect(200)
+      expect(forecast.body).toEqual({
+        data: { current: { temperature: 16, condition: 'clear' } },
+      })
+      expect(
+        guardianConsentMock.canTeenAccessNonUploadSurface
+      ).toHaveBeenCalledExactlyOnceWith('pending-teen')
+      expect(guardianConsentMock.canTeenAccess).not.toHaveBeenCalled()
+      expect(locationPrefsMock.listLocations).toHaveBeenCalledExactlyOnceWith(
+        'pending-teen'
+      )
+      expect(weatherQueryMock.getLatestWeather).toHaveBeenCalledExactlyOnceWith(
+        'teen-first-city'
+      )
+    })
+
+    it('returns no forecast for a member without saved places or without weather', async () => {
+      locationPrefsMock.listLocations.mockResolvedValueOnce([])
+      const noPlace = await fetchForecast('ritual-token').expect(200)
+      expect(noPlace.body).toEqual({ data: { current: null } })
+      expect(weatherQueryMock.getLatestWeather).not.toHaveBeenCalled()
+
+      weatherQueryMock.getLatestWeather.mockResolvedValueOnce({
+        status: 'unavailable',
+        data: null,
+        message: WEATHER_UNAVAILABLE_MESSAGE,
+      })
+      const noWeather = await fetchForecast('ritual-token').expect(200)
+      expect(noWeather.body).toEqual({ data: { current: null } })
+    })
   })
 
   it('generates outfit recommendations, persists to DB, and caches in Redis', async () => {

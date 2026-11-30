@@ -12,7 +12,7 @@
  */
 
 import * as runtime from '../runtime'
-import type { RitualResponse } from '../models/index'
+import type { RitualResponse, RitualWeatherResponse } from '../models/index'
 
 export interface ApiV1RitualGetRequest {
   locationId?: string
@@ -88,6 +88,55 @@ export class RitualApi extends runtime.BaseAPI {
     initOverrides?: RequestInit | runtime.InitOverrideFunction
   ): Promise<RitualResponse> {
     const response = await this.apiV1RitualGetRaw(requestParameters, initOverrides)
+    return await response.value()
+  }
+
+  /**
+   * Creates request options for apiV1RitualWeatherGet without sending the request
+   */
+  async apiV1RitualWeatherGetRequestOpts(): Promise<runtime.RequestOpts> {
+    const queryParameters: any = {}
+
+    const headerParameters: runtime.HTTPHeaders = {}
+
+    if (this.configuration && this.configuration.accessToken) {
+      const token = this.configuration.accessToken
+      const tokenString = await token('bearerAuth', [])
+
+      if (tokenString) {
+        headerParameters['Authorization'] = `Bearer ${tokenString}`
+      }
+    }
+
+    let urlPath = `/api/v1/ritual/weather`
+
+    return {
+      path: urlPath,
+      method: 'GET',
+      headers: headerParameters,
+      query: queryParameters,
+    }
+  }
+
+  /**
+   * Read current weather for the signed-in member
+   */
+  async apiV1RitualWeatherGetRaw(
+    initOverrides?: RequestInit | runtime.InitOverrideFunction
+  ): Promise<runtime.ApiResponse<RitualWeatherResponse>> {
+    const requestOptions = await this.apiV1RitualWeatherGetRequestOpts()
+    const response = await this.request(requestOptions, initOverrides)
+
+    return new runtime.JSONApiResponse(response)
+  }
+
+  /**
+   * Read current weather for the signed-in member
+   */
+  async apiV1RitualWeatherGet(
+    initOverrides?: RequestInit | runtime.InitOverrideFunction
+  ): Promise<RitualWeatherResponse> {
+    const response = await this.apiV1RitualWeatherGetRaw(initOverrides)
     return await response.value()
   }
 }

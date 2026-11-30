@@ -1,6 +1,6 @@
 'use client'
 
-import { requestLookIdeas, ResponseError } from '@couture/api-client'
+import { requestLookIdeas, ResponseError, withRequestDeadline } from '@couture/api-client'
 import type { SavedLookContract } from '@couture/api-client/contracts/http'
 import {
   buildHomeSampleSavedLookInput,
@@ -46,7 +46,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import { readStorage } from '../../../lib/browser-persistence'
 import { createWebApiClient } from '../../../lib/api-client'
-import { getRitualFromWeb } from '../../../lib/ritual'
+import { getRitualCurrentWeatherFromWeb } from '../../../lib/ritual'
 import {
   createSavedLookFromWeb,
   deleteSavedLookFromWeb,
@@ -68,7 +68,7 @@ import { useSectionSnapshot } from '../screen-gate'
 import { StyleDayControls } from '../style-profile-controls'
 import { savedLookHref } from './looks-address'
 
-function useLookbookWeather(owner: string, scope: string, locale: string) {
+function useLookbookWeather(owner: string, scope: string) {
   const { restored, beginRead, remember } = useSectionSnapshot<SampleWeatherKey>(
     'lookbook-weather',
     owner
@@ -82,21 +82,24 @@ function useLookbookWeather(owner: string, scope: string, locale: string) {
       active = request
       beginRead()
       const current = () => !request.signal.aborted && currentWebStyleScope() === scope
-      void readAsMember(
-        owner,
-        async () => {
-          const token = captureWebStyleBearer(scope)
-          if (!token || !current()) throw new Error('Lookbook session changed.')
-          const ritual = await getRitualFromWeb(token, locale, request.signal)
-          return styleForecastSampleWeather(ritual.weather.current)
-        },
-        (error) => error instanceof ResponseError && error.response.status === 401,
-        request.signal
+      void withRequestDeadline(16_000, [request.signal], (signal) =>
+        readAsMember(
+          owner,
+          () => {
+            const token = captureWebStyleBearer(scope)
+            if (!token || signal.aborted || !current())
+              throw new Error('Lookbook session changed.')
+            return getRitualCurrentWeatherFromWeb(token, signal)
+          },
+          (error) => error instanceof ResponseError && error.response.status === 401,
+          signal
+        )
       )
-        .then((next) => {
+        .then((forecast) => {
           if (!current()) return
+          const next = forecast ? styleForecastSampleWeather(forecast) : undefined
           remember(next)
-          setWeather(next)
+          setWeather(next ?? 'mild-dry')
         })
         .catch(() => {
           if (!current()) return
@@ -115,7 +118,7 @@ function useLookbookWeather(owner: string, scope: string, locale: string) {
       window.removeEventListener('focus', read)
       document.removeEventListener('visibilitychange', read)
     }
-  }, [beginRead, locale, owner, remember, scope])
+  }, [beginRead, owner, remember, scope])
   return weather
 }
 
@@ -202,7 +205,7 @@ export function MemberLookbook({
   const router = useRouter()
   const headingId = useId()
   const mountSignal = useMountSignal()
-  const weather = useLookbookWeather(owner, scope, locale)
+  const weather = useLookbookWeather(owner, scope)
   const stillMember = useCallback(
     () => !mountSignal().aborted && currentWebStyleScope() === scope,
     [mountSignal, scope]

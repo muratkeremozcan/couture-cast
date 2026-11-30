@@ -18809,6 +18809,32 @@ export type RitualResponseDataOutfitsInnerScenarioEnum =
 /**
  *
  * @export
+ * @interface RitualWeatherResponse
+ */
+export interface RitualWeatherResponse {
+  /**
+   *
+   * @type {RitualWeatherResponseData}
+   * @memberof RitualWeatherResponse
+   */
+  data: RitualWeatherResponseData
+}
+/**
+ *
+ * @export
+ * @interface RitualWeatherResponseData
+ */
+export interface RitualWeatherResponseData {
+  /**
+   *
+   * @type {WeatherSnapshotCurrent}
+   * @memberof RitualWeatherResponseData
+   */
+  current: WeatherSnapshotCurrent | null
+}
+/**
+ *
+ * @export
  * @interface SavedLocation
  */
 export interface SavedLocation {

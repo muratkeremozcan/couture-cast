@@ -1,10 +1,15 @@
 ---
-title: Diagnose the pending Ritual read in Looks Ideas
+title: Keep current weather in Looks Ideas
 type: bugfix
 created: '2026-11-29'
-status: draft
+status: built
 baseline_revision: 0718ff16629386311938b74076bae10fcfec4307
+integrated_main: 98b77775e49fe83005340875c137d3b91b00959d
+route: oneshot
+route_source: auto
 risk: medium
+review: quick
+review_source: pinned
 ---
 
 ## Production evidence
@@ -36,31 +41,46 @@ mounts and its real Ritual GET is held by the fixture.
 - With just the held read in flight, settling times out and emits the fixed `ritual` label.
 - Releasing the read lets Looks settle and preserves the 0.1 shift budget and flash checks.
 
-The witness isolates the observed dependency. The fixture holds the read for a controlled
-interval, so the witness does not explain why the production request remained pending past
-the client's 16-second deadline. Execute it in hosted Chromium when the follow-up has a CI slot.
+The Chromium probe opened default Ideas on the production-mode web build from
+`deb8b7c2dcba18c9724af975960460945ffaff3f`.
+The browser sent the actual SDK request to a separate loopback origin with the synthetic member and GET policy.
 
-## Proposed repair
+| Hold    |  Ready | SDK abort | Upstream close | Browser `requestfailed` |    Settle | CLS |
+| ------- | -----: | --------: | -------------: | ----------------------: | --------: | --: |
+| Headers | 120 ms | 16,001 ms |      16,023 ms |               16,026 ms | 16,276 ms |   0 |
+| Body    | 112 ms | 16,002 ms |      16,014 ms |               16,015 ms | 16,254 ms |   0 |
+
+In both cases the terminal event cleared the tracker and Ideas rendered its mild-and-dry fallback.
+The approximately 24-second production lifetime remains unexplained.
+[Hosted baseline](https://github.com/muratkeremozcan/couture-cast/actions/runs/46367497723)
+
+## Repair decision
 
 [Ideas](../../apps/web/src/app/components/looks/member-lookbook.tsx) only reads
 `ritual.weather.current`. The [Ritual endpoint](../../apps/api/src/modules/personalization/ritual.controller.ts)
 also waits for recommendations, commerce and garment presentation before replying.
 
-Resolve the member's saved primary location, falling back to the first saved location as Ritual
-does. Use the [existing authenticated weather read](../../apps/api/src/modules/weather/weather.controller.ts)
-for that location. Pass the captured bearer and one deadline signal to both calls.
-Keep the existing 16-second client deadline, same-member retry, and unmount and account-switch rules.
-Preserve the unavailable-location or forecast fallback and the use of stale forecasts.
-Keep the weather request in the settle count because its result can change the rendered Ideas.
+The witness shows the application deadline, browser transport and tracker working together.
+Scope Ideas to the current weather it uses for ranking and visible outfit advice.
 
-Prove that the narrowed read produces the same Ideas weather category and ranking input.
-Hold the full Ritual endpoint in a cold-load Ideas fixture and confirm Ideas never starts it.
-Cover weather success, unavailable weather, and account changes while a read is pending.
-Keep a separate check that a dependency affecting rendered Looks content still blocks settling.
-Observe transport completion at the existing client deadline in a separate synthetic fixture
-to distinguish application cancellation from Playwright request bookkeeping.
+The [locations read](../../apps/api/src/modules/location-preferences/location-preferences.controller.ts)
+and [keyed weather read](../../apps/api/src/modules/weather/weather.controller.ts) use the default
+guardian lock. The full Ritual allows the non-upload dashboard for guardian-pending members.
+`GET /api/v1/ritual/weather` uses that same policy and resolves the authenticated member's saved primary location,
+with the first saved location as fallback.
+The response contains the current temperature and condition from the existing weather query.
+Today continues to use the full Ritual contract.
+
+Keep the 16-second deadline across the same-member retry and cancel on unmount or account switch.
+Use mild and dry when there is no saved place or forecast. Use the current reading from stale and cached
+snapshots. Keep the weather request in the settle count because it can change rendered Ideas.
+
+Given a cold signed-in Looks visit with empty Saved, Ideas renders while its weather read is pending.
+Releasing a rainy forecast updates the visible reason and ranking input and lets the canary settle.
+Given no saved location or usable forecast, Ideas uses its mild-and-dry fallback.
+Given a member switch with a weather read in flight, the retired result cannot change the next member's Ideas.
+Given a guardian-pending member, the forecast read follows the same dashboard access policy as Today.
 
 Keep the production synthetic session, GET policy, 25-second canary budget,
 2-second quiet window, 0.1 layout limit, and the session and flash checks.
-The root fix stays open until the cause of the pending request is established and the normal
-production check passes at the repair revision.
+The timeout stays open through the normal production check at the repair revision.

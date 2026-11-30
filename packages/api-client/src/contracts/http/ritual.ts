@@ -3,7 +3,7 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi'
 import { z } from 'zod'
 import { nonEmptyStringSchema, type RegisteredCommonHttpSchemas } from './common'
 import { supportedLocaleSchema } from './localization'
-import { weatherSnapshotSchema } from './weather'
+import { weatherCurrentSchema, weatherSnapshotSchema } from './weather'
 import {
   capsuleOccasionEnum,
   garmentCategoryEnum,
@@ -142,6 +142,14 @@ export type ScenarioOutfit = z.infer<typeof scenarioOutfitSchema>
 export type RitualResponse = z.infer<typeof ritualResponseSchema>
 export type RitualQueryParams = z.infer<typeof ritualQueryParamsSchema>
 
+export const RITUAL_WEATHER_PATH = '/api/v1/ritual/weather'
+
+export const ritualWeatherResponseSchema = z.object({
+  data: z.object({ current: weatherCurrentSchema.nullable() }),
+})
+
+export type RitualWeatherResponse = z.infer<typeof ritualWeatherResponseSchema>
+
 export function registerRitualContracts(
   registry: OpenAPIRegistry,
   commonSchemas: RegisteredCommonHttpSchemas
@@ -213,6 +221,40 @@ export function registerRitualContracts(
           'application/json': {
             schema: commonSchemas.internalServerErrorHttpErrorSchema,
           },
+        },
+      },
+    },
+  })
+
+  registry.registerPath({
+    method: 'get',
+    path: RITUAL_WEATHER_PATH,
+    tags: ['ritual'],
+    summary: 'Read current weather for the signed-in member',
+    security: [{ bearerAuth: [] }],
+    responses: {
+      200: {
+        description:
+          'Current weather, or null when a saved place or forecast is unavailable',
+        content: {
+          'application/json': {
+            schema: registry.register(
+              'RitualWeatherResponse',
+              ritualWeatherResponseSchema
+            ),
+          },
+        },
+      },
+      401: {
+        description: 'Missing or invalid bearer',
+        content: {
+          'application/json': { schema: commonSchemas.unauthorizedHttpErrorSchema },
+        },
+      },
+      403: {
+        description: 'This member cannot access the dashboard',
+        content: {
+          'application/json': { schema: commonSchemas.forbiddenHttpErrorSchema },
         },
       },
     },

@@ -52,17 +52,17 @@ distinguishes a live request from a tracker entry left after browser cancellatio
 3. Use the first missing event to scope the repair. If the deadline signal reaches
    the browser but transport stays alive, repair signal or cancellation propagation
    on the Looks ritual path. If the browser emits a terminal event and the tracker
-   retains the request, correct request lifecycle bookkeeping. If both complete
-   and the production symptom still cannot be reproduced, keep the app and filter
-   intact while investigating the build-equivalent production transport through
-   already-authorized telemetry.
+   retains the request, correct request lifecycle bookkeeping. The isolated baseline cleared
+   both holds at the deadline. Keep the settle filter and use the current-weather read to
+   remove Ideas' coupling to full Ritual generation and enrichment. The production operation
+   responsible for the past delay remains unknown.
 4. For the proposed weather-only read, prove saved primary location selection and
    the first-saved fallback. Use fresh, cached and stale rainy forecasts to confirm
    the same weather reason and ranking input as Ritual. Verify that unavailable
    weather, an empty location list and a deadline reach mild-and-dry fallback.
-   Hold location lookup and weather separately across an account change. Check
-   the weather lookup uses the original member's verified location during that
-   member's current scope and that a retired scope cannot launch or commit a read.
+   The current-weather GET selects the place and reads its forecast inside the authenticated
+   server scope. Check that a retired client scope cannot publish a result. A same-member
+   credential retry shares the original deadline. [Session retry tests](../../apps/web/src/lib/use-web-session.test.tsx)
 5. Keep the weather request in the settle filter. Assert that a held weather read
    can still block settling and that a valid forecast reaches visible Ideas and
    settles successfully. Preserve the 25-second settle budget, two-second quiet
@@ -70,20 +70,42 @@ distinguishes a live request from a tracker entry left after browser cancellatio
    synthetic read-only context. Use the normal merge-triggered run for the repair.
    [Repair proposal](../implementation-artifacts/spec-looks-canary-ritual-follow-up.md)
 
-The production timeout remains open. The proposal needs an isolated transport
-witness before an implementation change or merge decision.
+The production timeout remains open until the normal merge-triggered production check passes.
 
 ## Step 98 acceptance
 
-| Test                                                                                                                       | Evidence required                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [98-E2E-001](../../playwright/tests/signed-in-shell-layout-shift.spec.ts), default Ideas cancels the upstream hold         | Enter `/looks` with a stored synthetic session and empty Saved lists. The real browser request reaches a loopback socket. Run before headers and after a partial JSON body. Observe the app's signal near 16 seconds and independently require upstream close, browser `requestfailed`, and the original settle tracker at zero. Record a fixed family and elapsed times. Keep the member view, mild-and-dry fallback, 25-second limit, two-second quiet window, 0.1 CLS cap, and signed-out flash check. |
-| [98-E2E-002](../../playwright/tests/signed-in-shell-layout-shift.spec.ts), default Ideas settles on the visible forecast   | Give Ideas an empty Saved list and hold the weather read. Verify the pending family is `weather`, that it blocks the existing settle check, and that the full Ritual GET is absent throughout the transition. Release a rainy forecast and require a changed visible weather reason and ranking. Verify the member view and unchanged budgets.                                                                                                                                                            |
-| 98-API-001, current Ideas forecast preserves Ritual selection and guardian access                                          | Check saved primary and first-saved fallback, fresh and cached or stale observations, and null for unavailable or empty locations. Compare the inputs Ritual uses with the current forecast. Assert authenticated ownership on the actual dashboard read, including a pending guardian. Missing or foreign forecast inputs yield no weather and the generic guarded routes keep their policy.                                                                                                             |
-| [98-WEB-001](../../apps/web/src/app/components/looks/member-lookbook.test.tsx), retired Ideas scope cannot publish weather | Switch synthetic accounts before the pending forecast resolves. The retired request is cancelled and cannot replace the next member's weather reason or ranking. An auth retry is allowed within the original verified member scope. For a single forecast request, assert server location selection and weather lookup both use the authenticated owner.                                                                                                                                                 |
+- [98-E2E-001](../../playwright/tests/signed-in-shell-layout-shift.spec.ts) enters default Ideas
+  with a stored synthetic session and empty Saved lists. The SDK GET reaches a loopback socket and
+  holds before headers or during a partial JSON body. The test requires the SDK signal around 16
+  seconds, upstream close, browser `requestfailed`, and the original tracker at zero. It checks the
+  member view, mild-and-dry fallback, 25-second limit, two-second quiet window, 0.1 CLS cap, and
+  signed-out flash guard.
+- [98-E2E-002](../../playwright/tests/signed-in-shell-layout-shift.spec.ts) holds a rainy forecast
+  for a member and a teen with pending guardian consent. After the quiet window, the fixed
+  `weather` family still blocks settling. Release changes the visible weather reason and ranked
+  look. The full Ritual GET stays absent and the same settlement, session, and CLS checks pass.
+- [98-API-001](../../apps/api/src/modules/personalization/ritual.controller.spec.ts) compares
+  current weather with Ritual for fresh, cached, and stale observations. It checks primary and
+  first-saved selection, pending guardian access, no forecast without saved places or weather,
+  and authenticated ownership when query parameters name a foreign member or place.
+- [98-WEB-001](../../apps/web/src/app/components/looks/member-lookbook.test.tsx) switches
+  synthetic accounts during the forecast. The retired request is cancelled and its eventual
+  result cannot replace the next member's visible reason or ranking.
 
-Run 98-E2E-001 first with the full Ritual path on the integrated baseline. Preserve the
-hosted attachment when the same transport checks move to the current forecast. The local
-fixture authenticates a synthetic bearer, permits GET, and sends only the held read to
-loopback. Traces, screenshots, and video are disabled for this witness. The attachment
-reports only fixed classes, lifecycle states, counts, and timings. [Playwright route forwarding](https://playwright.dev/docs/api/class-route#route-fallback)
+Hosted baseline `deb8b7c2dcba18c9724af975960460945ffaff3f` runs the actual Ideas Ritual GET
+in both hold phases. The repair reuses the witness on the weather GET. The browser authenticates
+with the synthetic bearer and uses GET for the loopback request. The fixture disables trace,
+screenshot, and video capture. The attachment contains only fixed classes, lifecycle states,
+counts, and timings. [Exact hosted baseline](https://github.com/muratkeremozcan/couture-cast/actions/runs/46367497723)
+
+The builder's isolated Chromium probe used the exact baseline Next build and both holds.
+Both attempts recorded `requestfailed`, tracker count zero, CLS 0, mild fallback, and no
+signed-out content. Times below are in milliseconds. The hosted run verifies the checked-in test.
+
+| Hold    | Ideas ready | SDK abort | Upstream close | Browser failure | Settle |
+| ------- | ----------: | --------: | -------------: | --------------: | -----: |
+| Headers |         120 |    16,001 |         16,023 |          16,026 | 16,276 |
+| Body    |         112 |    16,002 |         16,014 |          16,015 | 16,254 |
+
+The normal production canary continues to use the existing synthetic context with its GET
+policy and original settle filter. [Production shell spec](../../playwright/tests/signed-in-shell-layout-shift.prod.spec.ts)

@@ -33,6 +33,7 @@ import {
   type CommunityReactionSpotlight,
   type GarmentListResponse,
   type ResolveCommunityTargetsInput,
+  type RitualResponse,
   type ShopThisLook,
   type StyleProfile,
   type WardrobeOnboardingStateResponse,
@@ -302,6 +303,7 @@ export function bodies(
     todayOffer?: ShopThisLook
     community?: ShellCommunityFixture
     closet?: ShellClosetFixture
+    currentWeather?: RitualResponse['data']['weather']['current']
   } = {}
 ) {
   // Community content is other members' posts, so a pending teen with nothing of their own still
@@ -560,6 +562,12 @@ export function bodies(
 
   const json: Record<string, unknown> = {
     ritual: checked(ritualResponseSchema, ritual),
+    weather: {
+      data: {
+        current:
+          options.currentWeather ?? (populated ? ritual.data.weather.current : null),
+      },
+    },
     locations: checked(listSavedLocationsResponseSchema, {
       data: populated ? [location] : [],
     }),
@@ -718,6 +726,7 @@ export function createShellRouter(options: {
   requireBearer: boolean
   /** Extra delay for named reads, on top of the mode's (the stored-session case holds `profile`). */
   hold?: Partial<Record<string, number>>
+  currentWeather?: RitualResponse['data']['weather']['current']
 }) {
   const { mode } = options
   const teenPending = mode === 'guardian-pending'
@@ -737,6 +746,7 @@ export function createShellRouter(options: {
           todayOffer: options.todayOffer,
           community: options.community,
           closet: options.closet,
+          currentWeather: options.currentWeather,
         })
       )
     return bodiesByOwner.get(owner)!

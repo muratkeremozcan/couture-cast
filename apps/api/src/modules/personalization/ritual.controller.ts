@@ -15,8 +15,10 @@ import {
   ritualQueryParamsSchema,
   OUTFIT_FIGURE_MEDIA_HEADER,
   ritualResponseSchema,
+  ritualWeatherResponseSchema,
   type RitualResponse,
   type RitualQueryParams,
+  type RitualWeatherResponse,
 } from '../../contracts/http.js'
 import { AllowPendingGuardianTeen, AuthContext } from '../auth/security.decorators.js'
 import { RequestAuthGuard } from '../auth/security.guards.js'
@@ -40,6 +42,15 @@ export class RitualController {
     @Inject(RitualGarmentPhotoService)
     private readonly garmentPhotos: RitualGarmentPhotoService
   ) {}
+
+  @Get('weather')
+  @Header('Cache-Control', 'private, no-store')
+  async getCurrentWeather(
+    @AuthContext() auth: RequestAuthContext
+  ): Promise<RitualWeatherResponse> {
+    const current = await this.ritualService.getCurrentWeather(auth.userId)
+    return ritualWeatherResponseSchema.parse({ data: { current } })
+  }
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
