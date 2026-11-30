@@ -6,6 +6,7 @@ import {
 import {
   resolveSupportedLocale,
   ritualResponseSchema,
+  ritualWeatherResponseSchema,
 } from '@couture/api-client/contracts/http'
 import { createWebApiClient } from './api-client'
 
@@ -28,6 +29,12 @@ export async function getRitualFromWeb(
     )
   )
   return ritualResponseSchema.parse(response).data
+}
+
+export async function getRitualCurrentWeatherFromWeb(token: string, signal: AbortSignal) {
+  const api = createWebApiClient({ accessToken: token })
+  const response = await api.apiV1RitualWeatherGet({ signal })
+  return ritualWeatherResponseSchema.parse(response).data.current
 }
 
 export async function ritualFailure(error: unknown): Promise<'missing-city' | 'failed'> {

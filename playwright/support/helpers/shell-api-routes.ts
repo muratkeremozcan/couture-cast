@@ -1,6 +1,7 @@
 // Only emit fixed labels. Route parameters and queries stay out of canary artifacts.
 const shellReads = new Map([
   ['ritual', 'ritual'],
+  ['ritual/weather', 'weather'],
   ['locations', 'locations'],
   ['wardrobe/saved-looks', 'saved-looks'],
   ['events/poll', 'events-poll'],

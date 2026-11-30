@@ -18809,6 +18809,71 @@ export type RitualResponseDataOutfitsInnerScenarioEnum =
 /**
  *
  * @export
+ * @interface RitualWeatherResponse
+ */
+export interface RitualWeatherResponse {
+  /**
+   *
+   * @type {RitualWeatherResponseData}
+   * @memberof RitualWeatherResponse
+   */
+  data: RitualWeatherResponseData
+}
+/**
+ *
+ * @export
+ * @interface RitualWeatherResponseData
+ */
+export interface RitualWeatherResponseData {
+  /**
+   *
+   * @type {RitualWeatherResponseDataCurrent}
+   * @memberof RitualWeatherResponseData
+   */
+  current: RitualWeatherResponseDataCurrent | null
+}
+/**
+ *
+ * @export
+ * @interface RitualWeatherResponseDataCurrent
+ */
+export interface RitualWeatherResponseDataCurrent {
+  /**
+   *
+   * @type {number}
+   * @memberof RitualWeatherResponseDataCurrent
+   */
+  temperature: number
+  /**
+   *
+   * @type {RitualWeatherResponseDataCurrentConditionEnum}
+   * @memberof RitualWeatherResponseDataCurrent
+   */
+  condition: RitualWeatherResponseDataCurrentConditionEnum
+}
+
+/**
+ * @export
+ */
+export const RitualWeatherResponseDataCurrentConditionEnum = {
+  clear: 'clear',
+  partly_cloudy: 'partly_cloudy',
+  cloudy: 'cloudy',
+  fog: 'fog',
+  drizzle: 'drizzle',
+  rain: 'rain',
+  sleet: 'sleet',
+  snow: 'snow',
+  thunderstorm: 'thunderstorm',
+  wind: 'wind',
+  unknown: 'unknown',
+} as const
+export type RitualWeatherResponseDataCurrentConditionEnum =
+  (typeof RitualWeatherResponseDataCurrentConditionEnum)[keyof typeof RitualWeatherResponseDataCurrentConditionEnum]
+
+/**
+ *
+ * @export
  * @interface SavedLocation
  */
 export interface SavedLocation {

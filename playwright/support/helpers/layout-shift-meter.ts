@@ -359,7 +359,7 @@ export async function readMeter(page: Page, sinceMs = 0): Promise<MeterSnapshot>
  * A failure-only read for the production canary. The page returns timing and allowlisted
  * state without copying any DOM text, test IDs, or shift sources into the result.
  */
-function readSettleDiagnostics(page: Page, screen: string) {
+export function readSettleDiagnostics(page: Page, screen: string) {
   return page.evaluate(
     ({ key, screen }) => {
       const marker = document.documentElement.getAttribute('data-session')

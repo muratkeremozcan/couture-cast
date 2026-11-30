@@ -224,6 +224,26 @@ export class RitualService implements OnModuleDestroy {
     )
   }
 
+  private async findRitualLocation(userId: string, locationId?: string) {
+    const locations = await this.locationPreferencesService.listLocations(userId)
+    if (!locationId)
+      return locations.find((location) => location.isPrimary) ?? locations[0]
+
+    const selectedLocation = locations.find((location) => location.id === locationId)
+    if (!selectedLocation) {
+      throw new BadRequestException('Location preferences not found or not owned by user')
+    }
+    return selectedLocation
+  }
+
+  async getCurrentWeather(userId: string) {
+    const location = await this.findRitualLocation(userId)
+    if (!location) return null
+
+    const { data } = await this.weatherQueryService.getLatestWeather(location.locationKey)
+    return data && { temperature: data.temperature, condition: data.condition }
+  }
+
   // eslint-disable-next-line complexity
   async getOrCreateRitual(
     userId: string,
@@ -232,18 +252,7 @@ export class RitualService implements OnModuleDestroy {
     localeOverride?: SupportedLocale,
     occasion?: CapsuleOccasion
   ): Promise<RitualDataWithoutCommerce> {
-    // 1. Resolve Location
-    const locations = await this.locationPreferencesService.listLocations(userId)
-    let selectedLocation = locations.find((l) => l.id === locationId)
-
-    if (locationId && !selectedLocation) {
-      throw new BadRequestException('Location preferences not found or not owned by user')
-    }
-
-    if (!selectedLocation) {
-      selectedLocation = locations.find((l) => l.isPrimary) ?? locations[0]
-    }
-
+    const selectedLocation = await this.findRitualLocation(userId, locationId)
     if (!selectedLocation) {
       throw new BadRequestException('No location preferences found for user')
     }

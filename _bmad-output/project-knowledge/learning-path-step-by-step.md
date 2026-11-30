@@ -1,6 +1,7 @@
 # Couture Cast Learning Path (step by step)
 
-Updated: 2026-11-29.
+Updated: 2026-11-30.
+Added Step 98 for the current weather read in Looks Ideas.
 Added Step 97 for choosing which times of day Plan shows.
 Added Step 96 for the production Looks canary timeout diagnostics.
 Added Step 95 for the outfit figure in Today and Looks.
@@ -183,7 +184,10 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: Step 97, Choose which times of day Plan shows. Its
+- Latest step: Step 98, Keep weather in Looks Ideas without the full Ritual. Its
+  [spec](../implementation-artifacts/spec-looks-canary-ritual-follow-up.md) records the
+  transport witness, forecast parity, and production verification boundary.
+- Previous completed step: Step 97, Choose which times of day Plan shows. Its
   [spec](../implementation-artifacts/spec-plan-time-of-day.md) covers the chooser,
   legacy counts, and the shared display filter.
 - Previous completed step: Step 96, Diagnose signed-in Looks canary timeouts. Its
@@ -23720,3 +23724,48 @@ the week, including combinations such as Evening alone or Morning and Evening.
   the chooser and day copy in every supported language.
 - [Planner response contracts](../../packages/api-client/testing/planner-contract.spec.ts)
   cover the client handling of missing periods and the service's three-period contract.
+
+## Step 98: Keep weather in Looks Ideas without the full Ritual
+
+**User and business impact**
+
+Ideas uses the member's current forecast to rank outfits and explain the suggested pieces.
+On a cold visit with nothing saved, Ideas can render before that forecast arrives.
+
+**Key takeaways**
+
+1. The pinned browser witness held the full Ritual before headers and during the body.
+   In both cases, the Ideas SDK canceled at 16 seconds, Chromium closed the connection, and the canary tracker reached zero.
+2. Ideas reads the current temperature and condition for the member's primary saved place, or their first saved place.
+   The read follows the dashboard's pending guardian policy.
+3. Cached and stale snapshots still inform outfit advice.
+   An unavailable forecast or empty Places falls back to mild and dry.
+4. The forecast counts toward settling because it can change the visible Ideas.
+   The canary keeps its 25-second settle limit, two-second quiet window, and 0.1 layout budget.
+
+**Story reference**
+
+- [Ritual follow-up spec](../implementation-artifacts/spec-looks-canary-ritual-follow-up.md)
+- [Transport and forecast acceptance](../test-artifacts/test-design-looks-ritual-settle.md)
+- [Step 96](#step-96-diagnose-signed-in-looks-canary-timeouts) traces the production timeout to the Ritual route family.
+
+**Sequence to follow**
+
+1. Open **Looks** as a synthetic returning member with nothing saved.
+2. Hold the current forecast and confirm **Ideas** opens while the canary still tracks the request.
+3. Release a rainy forecast and check that the weather reason changes and the screen settles.
+4. Check the normal production canary after merge to verify the repair against deployed code.
+
+**Task owner map**
+
+- The [Ritual controller](../../apps/api/src/modules/personalization/ritual.controller.ts) exposes the authenticated, private forecast read.
+- The [Ritual service](../../apps/api/src/modules/personalization/ritual.service.ts) shares the saved-place selection with Today and reads the stored forecast.
+- The [member lookbook](../../apps/web/src/app/components/looks/member-lookbook.tsx) applies the forecast within the current member's 16-second read window.
+
+**Tests that cover this step**
+
+- [98-E2E-001](../../playwright/tests/looks-transport-deadline.spec.ts) covers upstream cancellation.
+- [98-E2E-002](../../playwright/tests/signed-in-shell-layout-shift.spec.ts) covers settling with a delayed forecast.
+- [98-API-001](../../apps/api/src/modules/personalization/ritual.controller.spec.ts) covers location selection, forecast parity, and dashboard permissions.
+- [98-WEB-001 and 98-WEB-002](../../apps/web/src/app/components/looks/member-lookbook.test.tsx) cover account switching and the weather deadline during a stalled session recheck.
+- The [production shell canary](../../playwright/tests/signed-in-shell-layout-shift.prod.spec.ts) checks the deployed member and signed-out Looks paths.

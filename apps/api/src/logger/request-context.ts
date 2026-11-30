@@ -5,6 +5,7 @@ import {
   CLOSET_INSIGHTS_PATH,
   FLAT_LAY_CONFIRM_PATH,
   FLAT_LAY_REVIEW_PATH,
+  RITUAL_WEATHER_PATH,
 } from '@couture/api-client/contracts/http'
 import type { NextFunction, Request, Response } from 'express'
 import { isTripRequestPath } from './private-trip-path.js'
@@ -52,6 +53,7 @@ export function isPrivateAccountRoute(path: string | undefined): boolean {
   const normalized = normalizedRequestRoute(path)
   return (
     normalized === LOOK_IDEAS_ROUTE ||
+    normalized === RITUAL_WEATHER_PATH ||
     normalized === PHOTO_AI_CONSENT_ROUTE ||
     normalized === `${PHOTO_AI_CONSENT_ROUTE}/revoke` ||
     normalized === CLOSET_INSIGHTS_PATH ||

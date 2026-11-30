@@ -11,6 +11,7 @@
 // Test design: _bmad-output/test-artifacts/test-design-7-12-looks-tab-saved-looks-ideas-plans.md
 // Step 80 verifies that explicit Ideas opens while Saved is still loading.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-80-ai-written-look-ideas
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-98-keep-weather-in-looks-ideas-without-the-full-ritual
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { useSyncExternalStore } from 'react'
@@ -193,11 +194,8 @@ const startUrl = window.location.href
 
 beforeEach(() => {
   useMswHandlers(
-    http.get('/api/v1/ritual', () =>
-      HttpResponse.json(
-        { statusCode: 400, message: 'No location preferences found for user' },
-        { status: 400 }
-      )
+    http.get('/api/v1/ritual/weather', () =>
+      HttpResponse.json({ data: { current: null } })
     ),
     http.post('/api/v1/personalization/look-ideas', () =>
       HttpResponse.json({ data: null })

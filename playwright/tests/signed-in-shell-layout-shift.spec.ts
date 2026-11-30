@@ -11,6 +11,7 @@
 // Story CC-7.12 (Step 69): Looks opens on Saved (look and capsule tiles) or, with nothing saved,
 // on Ideas with the empty line.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-96-diagnose-signed-in-looks-canary-timeouts
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-98-keep-weather-in-looks-ideas-without-the-full-ritual
 import {
   selectCommunityClimate,
   selectLatestCommunityPost,
@@ -19,12 +20,14 @@ import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
 import type { InterceptNetworkCallFn } from '@seontechnologies/playwright-utils/intercept-network-call'
 import { recurse } from '@seontechnologies/playwright-utils/recurse'
+import { createMemberLookbook } from '@couture/utils'
 import { expect, test } from '../support/fixtures/merged-fixtures'
 import { seedWebSession } from '../support/helpers/commerce-session'
 import {
   describeShifts,
   firstRectMove,
   installMeter,
+  isSettled,
   meterNow,
   readMeter,
   settleMemberLooks,
@@ -96,6 +99,8 @@ async function openShell(
      * first paint.
      */
     storedSession?: boolean
+    readOnly?: boolean
+    currentWeather?: Parameters<typeof createShellRouter>[0]['currentWeather']
   }
 ) {
   const memberId = options.memberId ?? `shell-${randomUUID()}`
@@ -105,9 +110,16 @@ async function openShell(
     screen: () => active,
     requireBearer: options.signedIn,
     hold: options.hold,
+    currentWeather: options.currentWeather,
   })
   // Declared before navigation: every read the tabs make is served from here.
-  void interceptNetworkCall({ url: '**/api/v1/**', handler: router.handler })
+  void interceptNetworkCall({
+    url: '**/api/v1/**',
+    handler: (route, request) => {
+      if (options.readOnly && request.method() !== 'GET') return route.abort()
+      return router.handler(route, request)
+    },
+  })
   await closeCommunitySocket(page)
   await installMeter(page, {
     ...SHELL_METER_CONFIG,
@@ -378,6 +390,84 @@ test.describe('7.7 signed-in shell layout shift at 390 x 844 @local-lane', () =>
     await expectMemberContent(page, 'looks', 'populated', memberId)
     expectUnknownReadsNone(router)
   })
+
+  for (const mode of ['empty', 'guardian-pending'] as const) {
+    test(`[P1] 98-E2E-002 default Ideas settles on the visible forecast (${mode})`, async ({
+      page,
+      interceptNetworkCall,
+    }, testInfo) => {
+      const { router, memberId } = await openShell(page, interceptNetworkCall, {
+        mode,
+        screen: 'looks',
+        signedIn: true,
+        storedSession: true,
+        readOnly: true,
+        currentWeather: { temperature: 9, condition: 'rain' },
+      })
+      const inflight = trackInflight(page, (url) =>
+        new URL(url).pathname.startsWith('/api/')
+      )
+      const release = router.hold('weather')
+      const card = page.getByTestId('looks-idea-card-current')
+      const reason = page.getByTestId('lookbook-weather-reason')
+      const dry = createMemberLookbook('mild-dry')[0]!.result
+      const rainy = createMemberLookbook('cool-rainy')[0]!.result
+      const diagnostics = () =>
+        testInfo.attachments.filter(({ name }) => name === 'member-looks-settle-failure')
+
+      try {
+        await page.goto(TABS.looks.path)
+        await expectMemberContent(page, 'looks', mode, memberId)
+        await expect(card).toHaveAttribute('data-look-id', dry.look!.id)
+        await expect(reason).toHaveText(/outer layer|mild/i)
+        await recurse(
+          () => Promise.resolve(router.calls('weather')),
+          (calls) => calls === 1
+        )
+        await recurse(
+          () => Promise.resolve(inflight.count()),
+          (count) => count === 1
+        )
+        await recurse(
+          () => readMeter(page, 0),
+          (snapshot) =>
+            isSettled({
+              snapshot,
+              fromMs: 0,
+              screen: 'looks',
+              inflight: 0,
+              quietMs: 2000,
+            }),
+          { timeout: 5_000, log: false }
+        )
+        await expect(settleMemberLooks(page, inflight, testInfo, 750)).rejects.toThrow(
+          /timed out/i
+        )
+
+        expect(diagnostics()).toHaveLength(1)
+        const body = diagnostics()[0]?.body?.toString('utf8')
+        expect(body).toBeDefined()
+        expect(JSON.parse(body!)).toMatchObject({
+          looks: { session: 'member', ready: true },
+          outstandingApiCount: 1,
+          outstandingApiRouteClasses: ['weather'],
+        })
+      } finally {
+        release()
+      }
+
+      const snapshot = await settleMemberLooks(page, inflight, testInfo)
+      expect(diagnostics()).toHaveLength(1)
+      expect(snapshot.now).toBeLessThanOrEqual(25_000)
+      await expect(card).toHaveAttribute('data-look-id', rainy.look!.id)
+      await expect(reason).toHaveText(/rain/i)
+      expectWithinBudget(snapshot, 0, 'member Ideas after the held forecast finishes')
+      expect(sightings(snapshot.frames, SIGNED_OUT_CONTENT, 0)).toEqual({})
+      await expectMemberContent(page, 'looks', mode, memberId)
+      expect(router.calls('ritual')).toBe(0)
+      expectUnknownReadsNone(router)
+    })
+  }
 
   test('[P1] ready member Looks reports only the fixed family of a pending API request', async ({
     page,

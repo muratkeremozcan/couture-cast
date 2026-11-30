@@ -2,6 +2,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-79-lookbook-with-shuffle-and-pinned-pieces
 // Step 80 verifies that a superseded request cannot replace the current ideas.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-80-ai-written-look-ideas
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-98-keep-weather-in-looks-ideas-without-the-full-ritual
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ResponseError } from '@couture/api-client'
 import {
@@ -23,9 +24,16 @@ type CreateLook = typeof SavedLooksModule.createSavedLookFromWeb
 type SaveReceipt = Pick<Awaited<ReturnType<CreateLook>>, 'id' | 'revision'>
 
 const api = vi.hoisted(() => ({
-  ritual: vi.fn(),
+  weather:
+    vi.fn<
+      (
+        token: string,
+        signal: AbortSignal
+      ) => Promise<{ temperature: number; condition: string } | null>
+    >(),
   generate: vi.fn(),
   retryable: vi.fn<(matches: boolean) => void>(),
+  recheck: vi.fn<() => Promise<void> | undefined>(),
   create: vi.fn<(...args: Parameters<CreateLook>) => Promise<SaveReceipt>>(),
   remove: vi.fn(),
   notify: vi.fn(),
@@ -34,7 +42,7 @@ const api = vi.hoisted(() => ({
 }))
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: api.push }) }))
-vi.mock('../../../lib/ritual', () => ({ getRitualFromWeb: api.ritual }))
+vi.mock('../../../lib/ritual', () => ({ getRitualCurrentWeatherFromWeb: api.weather }))
 vi.mock('../../../lib/api-client', () => ({
   createWebApiClient: () => ({ apiV1PersonalizationLookIdeasPost: api.generate }),
 }))
@@ -48,7 +56,11 @@ vi.mock('../../../lib/use-web-session', async (importOriginal) => ({
   ...(await importOriginal<typeof SessionModule>()),
   currentWebStyleScope: () => api.owner,
   captureWebStyleBearer: (scope: string) =>
-    scope === api.owner ? 'fixture-bearer' : null,
+    scope === api.owner
+      ? scope === SECOND
+        ? 'second-fixture-bearer'
+        : 'fixture-bearer'
+      : null,
   readAsMember: async (
     _owner: string,
     read: () => Promise<unknown>,
@@ -57,8 +69,12 @@ vi.mock('../../../lib/use-web-session', async (importOriginal) => ({
     try {
       return await read()
     } catch (error) {
-      api.retryable(shouldRetry(error))
-      throw error
+      const retry = shouldRetry(error)
+      api.retryable(retry)
+      const recheck = retry ? api.recheck() : undefined
+      if (!recheck) throw error
+      await recheck
+      return read()
     }
   },
 }))
@@ -131,13 +147,12 @@ function clickStatusAction(name: string) {
 
 beforeEach(() => {
   api.owner = OWNER
-  api.ritual
-    .mockReset()
-    .mockResolvedValue({ weather: { current: { temperature: 22, condition: 'clear' } } })
+  api.weather.mockReset().mockResolvedValue({ temperature: 22, condition: 'clear' })
   api.create.mockReset().mockResolvedValue(SAVED)
   api.remove.mockReset().mockResolvedValue(undefined)
   api.generate.mockReset().mockResolvedValue({ data: null })
   api.retryable.mockClear()
+  api.recheck.mockReset()
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
 })
 
@@ -218,7 +233,7 @@ describe('CC-7.22 web lookbook save and draft boundaries', () => {
   })
 
   it('uses mild and dry on a missing forecast and keeps the editor usable without storage', async () => {
-    api.ritual.mockRejectedValueOnce(new Error('No location'))
+    api.weather.mockResolvedValueOnce(null)
     await openEditor()
     expect(screen.getByTestId('lookbook-weather-reason')).toHaveTextContent(
       /outer layer|mild/i
@@ -267,7 +282,7 @@ describe('CC-7.22 web lookbook save and draft boundaries', () => {
   it('refreshes forecast on focus after visibility returns', async () => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
     render(editor())
-    expect(api.ritual).not.toHaveBeenCalled()
+    expect(api.weather).not.toHaveBeenCalled()
     expect(screen.getByTestId('member-lookbook')).toBeVisible()
     expect(screen.getByTestId('lookbook-weather-reason')).toHaveTextContent(
       /outer layer|mild/i
@@ -276,16 +291,83 @@ describe('CC-7.22 web lookbook save and draft boundaries', () => {
 
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     fireEvent(document, new Event('visibilitychange'))
-    await waitFor(() => expect(api.ritual).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(api.weather).toHaveBeenCalledTimes(1))
 
-    api.ritual.mockResolvedValueOnce({
-      weather: { current: { temperature: 16, condition: 'rain' } },
-    })
+    api.weather.mockResolvedValueOnce({ temperature: 16, condition: 'rain' })
     fireEvent(window, new Event('focus'))
     await waitFor(() =>
       expect(screen.getByTestId('lookbook-weather-reason')).toHaveTextContent(/rain/i)
     )
-    expect(api.ritual).toHaveBeenCalledTimes(2)
+    expect(api.weather).toHaveBeenCalledTimes(2)
+  })
+
+  it('98-WEB-001 cancels the retired member forecast and keeps the next member ranking', async () => {
+    const retired = Promise.withResolvers<Awaited<ReturnType<typeof api.weather>>>()
+    api.weather.mockReturnValueOnce(retired.promise)
+    const view = render(editor())
+    await waitFor(() => expect(api.weather).toHaveBeenCalledTimes(1))
+    const [originalBearer, originalSignal] = api.weather.mock.calls[0]!
+    expect(originalBearer).toBe('fixture-bearer')
+    expect(originalSignal.aborted).toBe(false)
+
+    api.owner = SECOND
+    view.rerender(editor(SECOND))
+    await waitFor(() => expect(api.weather).toHaveBeenCalledTimes(2))
+    expect(api.weather.mock.calls[1]?.[0]).toBe('second-fixture-bearer')
+    expect(originalSignal.aborted).toBe(true)
+    await waitFor(() => expect(api.generate).toHaveBeenCalledTimes(1))
+    expect(api.generate.mock.calls[0]?.[0]).toMatchObject({
+      lookIdeasInput: { weather: 'warm-dry' },
+    })
+    const reason = screen.getByTestId('lookbook-weather-reason')
+    const warmLook = createMemberLookbook('warm-dry')[0]!.result.look!.id
+    expect(reason).toHaveTextContent(/warm enough/i)
+    expect(card()).toHaveAttribute('data-look-id', warmLook)
+
+    await act(async () => {
+      retired.resolve({ temperature: 12, condition: 'rain' })
+      await retired.promise
+    })
+    expect(reason).toHaveTextContent(/warm enough/i)
+    expect(card()).toHaveAttribute('data-look-id', warmLook)
+    expect(api.generate).toHaveBeenCalledTimes(1)
+  })
+
+  it('98-WEB-002 settles weather while a same-member credential recheck is parked', async () => {
+    const recheck = Promise.withResolvers<void>()
+    api.recheck.mockReturnValueOnce(recheck.promise)
+    api.weather.mockRejectedValueOnce(
+      new ResponseError(new Response(null, { status: 401 }))
+    )
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      render(editor())
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      expect(api.recheck).toHaveBeenCalledTimes(1)
+      expect(api.weather).toHaveBeenCalledTimes(1)
+      const [, signal] = api.weather.mock.calls[0]!
+
+      await act(() => vi.advanceTimersByTimeAsync(15_999))
+      expect(signal.aborted).toBe(false)
+      expect(api.generate).not.toHaveBeenCalled()
+
+      await act(() => vi.advanceTimersByTimeAsync(1))
+      expect(signal.aborted).toBe(true)
+      expect(api.generate).toHaveBeenCalledTimes(1)
+      expect(api.generate.mock.calls[0]?.[0]).toMatchObject({
+        lookIdeasInput: { weather: 'mild-dry' },
+      })
+
+      await act(async () => {
+        recheck.resolve()
+        await recheck.promise
+      })
+      expect(api.weather).toHaveBeenCalledTimes(1)
+      expect(api.generate).toHaveBeenCalledTimes(1)
+    } finally {
+      recheck.resolve()
+      vi.useRealTimers()
+    }
   })
 
   it('syncs the same owner’s stored draft across tabs and ignores other storage keys', async () => {
@@ -327,9 +409,7 @@ describe('CC-7.22 web lookbook save and draft boundaries', () => {
     api.generate.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
     await openEditor()
 
-    api.ritual.mockResolvedValueOnce({
-      weather: { current: { temperature: 16, condition: 'rain' } },
-    })
+    api.weather.mockResolvedValueOnce({ temperature: 16, condition: 'rain' })
     fireEvent(window, new Event('focus'))
     await waitFor(() => expect(api.generate).toHaveBeenCalledTimes(2))
     await act(async () => {

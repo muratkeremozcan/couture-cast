@@ -1,7 +1,9 @@
 // Learning path Step 80: AI-written look ideas.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-80-ai-written-look-ideas
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-98-keep-weather-in-looks-ideas-without-the-full-ritual
 import type { Locator, Page } from '@playwright/test'
 import type { InterceptNetworkCallFn } from '@seontechnologies/playwright-utils/intercept-network-call'
+import { recurse } from '@seontechnologies/playwright-utils/recurse'
 import { styleProfileResponseSchema } from '@couture/api-client/contracts/http'
 import { createMemberLookbook } from '@couture/utils'
 import { expect, test } from '../support/fixtures/merged-fixtures'
@@ -123,7 +125,7 @@ test.describe('CC-7.23 AI-written look ideas @local-lane', () => {
       mode: 'empty-closet',
       storedSession: true,
     })
-    const releaseForecast = fixture.router.hold('ritual')
+    const releaseForecast = fixture.router.hold('weather')
     const releaseProfile = fixture.router.hold('style-profile')
     const releaseSaved = fixture.hold('saved-looks')
     await page.clock.setFixedTime(FIXED_NOW)
@@ -136,6 +138,10 @@ test.describe('CC-7.23 AI-written look ideas @local-lane', () => {
       await expect(card.getByTestId('lookbook-piece-shoes')).toBeVisible()
       await expect(card.getByTestId('lookbook-weather-reason')).toHaveText(/\S/)
       await expect(page.getByTestId('lookbook-ai-description')).toHaveCount(0)
+      await recurse(
+        () => Promise.resolve(fixture.router.calls('weather')),
+        (calls) => calls === 1
+      )
       expect(fixture.router.calls('look-ideas')).toBe(0)
     } finally {
       releaseForecast()
