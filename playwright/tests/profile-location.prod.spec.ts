@@ -88,7 +88,7 @@ test.describe('Profile and location in production, as the synthetic member', () 
     })
   }
 
-  test('[P0] city search answers with Chicago, Illinois and a save token', async ({
+  test('[P0] city search answers with Chicago, Illinois and a save token @deployed-smoke', async ({
     prodMember,
   }, testInfo) => {
     test.skip(!prodMember, NO_PROD)

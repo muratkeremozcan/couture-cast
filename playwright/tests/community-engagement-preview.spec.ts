@@ -47,7 +47,7 @@ function runProbe(env: Record<string, string>, timeoutMs: number) {
   })
 }
 
-test.describe('Story 6.5 hosted realtime on the protected preview', () => {
+test.describe('Story 6.5 hosted realtime on the protected preview @deployed-smoke', () => {
   test.beforeEach(({}, testInfo) => {
     test.skip(
       !isPreview(testInfo.project.metadata ?? {}),

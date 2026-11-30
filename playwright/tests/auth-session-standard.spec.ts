@@ -23,7 +23,7 @@ test.describe('Auth-session standard fixture', () => {
     },
   })
 
-  test('[P1] applies persisted auth state through the standard merged fixture', async ({
+  test('[P1] applies persisted auth state through the standard merged fixture @deployed-smoke', async ({
     authToken,
     context,
   }) => {

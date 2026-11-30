@@ -25,7 +25,7 @@ test.describe('Web origin forwards the API', () => {
     )
   })
 
-  test('WEB-PROXY-01 an unauthenticated API read answers 401 from the API, never 404', async ({
+  test('WEB-PROXY-01 an unauthenticated API read answers 401 from the API, never 404 @deployed-smoke', async ({
     playwright,
     baseURL,
   }) => {

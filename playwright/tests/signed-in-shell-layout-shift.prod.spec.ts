@@ -132,7 +132,7 @@ test.describe('7.7-E2E-010 production shell layout shift at 390 x 844', () => {
       }
     })
 
-    test(`[P0] member ${tab.screen} cold load shows no signed-out content and stays within ${BUDGET}`, async ({
+    test(`[P0] member ${tab.screen} cold load shows no signed-out content and stays within ${BUDGET} @deployed-smoke`, async ({
       browser,
       prodMember,
     }, testInfo) => {

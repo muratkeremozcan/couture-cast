@@ -4,6 +4,7 @@ import { defineConfig } from '@playwright/test'
 import { baseConfig } from './base.config'
 import { resolveEnvironmentConfig } from './environments'
 import { VERCEL_BYPASS_STATE_PATH } from '../global-setup-vercel-bypass'
+import { DEPLOYED_SMOKE_GREP } from './deployed-smoke'
 
 const environment = resolveEnvironmentConfig('prod')
 const holdsBypassSecret = Boolean(process.env.VERCEL_AUTOMATION_BYPASS_SECRET?.trim())
@@ -17,6 +18,9 @@ export default defineConfig(
     // Story 1.2b: specs tagged @local-lane write locations and need the local
     // weather provider double, so the production run never selects them.
     grepInvert: /@local-lane/,
+    // Deployed runs spend Vercel CDN requests, so they run only the @deployed-smoke subset;
+    // the local lane runs the full suite. See ./deployed-smoke.ts.
+    grep: DEPLOYED_SMOKE_GREP,
     use: {
       baseURL: environment.webBaseUrl,
       // Vercel bypass cookies minted by global setup; see that file for why

@@ -23,7 +23,7 @@ import { expect, test } from '../support/fixtures/prod-member-fixture'
 const CLOSET_READ = /\/api\/v1\/wardrobe\/garments(\?|$)/
 
 test.describe('The wardrobe hub on production, signed in on a phone', () => {
-  test('[P0] a fresh tab and a reload both open the hub with the account loaded, never "Your session expired"', async ({
+  test('[P0] a fresh tab and a reload both open the hub with the account loaded, never "Your session expired" @deployed-smoke', async ({
     browser,
     prodMember,
   }, testInfo) => {

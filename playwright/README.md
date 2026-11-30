@@ -45,6 +45,14 @@ NestJS API E2E coverage.
    `npm run test:pw-prod`, when remote deployments are ready, or run
    `TEST_ENV=<env> npm run test:pw` directly to target a custom
    environment.
+   Preview and production runs select only tests tagged `@deployed-smoke`,
+   because every deployed request counts against the Vercel Hobby CDN
+   allowance. The local lane runs the full suite on the same diffs. Tag a
+   test only when a real deployment is the one place it can fail (build
+   metadata, web-to-API routing, deployed auth, storage, realtime, provider
+   keys, the production member). `config/deployed-smoke.ts` explains the
+   budget and `support/helpers/deployed-smoke.spec.ts` caps the tagged
+   titles.
 
 Recent additions:
 

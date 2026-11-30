@@ -10,7 +10,7 @@ const getExpectedSha = () =>
   process.env.EXPECTED_WEB_SHA ||
   (process.env.EXPECTED_SHA ?? process.env.GITHUB_SHA ?? process.env.CI_COMMIT_SHA)
 
-test.describe('Web health metadata', () => {
+test.describe('Web health metadata @deployed-smoke', () => {
   test('returns status and git metadata', async ({ apiRequest }, testInfo) => {
     const metadata = (testInfo.project.metadata ?? {}) as Record<string, string>
     const fallbackBaseUrl = metadata.baseUrl ?? 'http://localhost:3005'

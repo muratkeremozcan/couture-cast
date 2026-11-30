@@ -95,7 +95,7 @@ test.describe('Signup age-gate API contracts', () => {
     }
   )
 
-  test('[P0] returns active status for users sixteen and older', async ({
+  test('[P0] returns active status for users sixteen and older @deployed-smoke', async ({
     apiRequest,
     validateSchema,
   }, testInfo) => {

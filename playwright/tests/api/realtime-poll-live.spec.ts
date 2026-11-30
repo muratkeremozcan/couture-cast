@@ -20,7 +20,7 @@ test.describe('Realtime poll API', () => {
   // Every test here authenticates with a synthetic token.
   test.beforeEach(({}, testInfo) => skipSyntheticAuthInProd(testInfo))
 
-  test('[P1] poll returns events array and nextSince shape', async ({
+  test('[P1] poll returns events array and nextSince shape @deployed-smoke', async ({
     apiRequest,
     validateSchema,
   }, testInfo) => {

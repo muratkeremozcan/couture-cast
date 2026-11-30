@@ -137,7 +137,7 @@ async function expectPreviewApi(testInfo: TestInfo, baseUrl: string) {
 const asError = (error: unknown) =>
   error instanceof Error ? error : new Error(String(error))
 
-test.describe('Garment upload on a deployment', () => {
+test.describe('Garment upload on a deployment @deployed-smoke', () => {
   // The case that writes signs in as its API-created member, not the default persisted session.
   test.use({ authSessionEnabled: false })
 
