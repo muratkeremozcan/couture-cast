@@ -382,6 +382,26 @@ describe('RootLayout startup', () => {
     }
   })
 
+  it.each(['{', '', 'null'])(
+    'recovers preferences from malformed stored content %j',
+    async (raw) => {
+      const key = 'couture-cast-settings.json'
+      const startingValue = localStorage.getItem(key)
+      localStorage.setItem(key, raw)
+      try {
+        await expect(saveSettings({ appearance: 'dark' })).resolves.toBe(true)
+        await expect(getSavedSettings()).resolves.toEqual({
+          appearance: 'dark',
+          locale: null,
+          localeSyncPending: false,
+        })
+      } finally {
+        if (startingValue === null) localStorage.removeItem(key)
+        else localStorage.setItem(key, startingValue)
+      }
+    }
+  )
+
   // Story 6.16 D10: the guest preview and its review are never recorded as screens.
   it.each(['/preview', '/preview-continue'])(
     'sends no screen view for %s',

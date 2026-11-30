@@ -63,25 +63,30 @@ async function writeStoredSettings(value: string): Promise<boolean> {
 
 async function readSettings(): Promise<SettingsData> {
   const value = await readStoredSettings()
-  if (value === null) return defaultSettings
+  if (!value) return defaultSettings
 
-  const parsed: unknown = JSON.parse(value)
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('Invalid settings document')
-  }
-  const settings = parsed as Partial<SettingsData>
-  const localeResult = supportedLocaleSchema.safeParse(settings.locale)
-  const display = resolveDisplayPreferences(settings)
-  return {
-    ...(settings.appearance !== undefined && { appearance: display.appearance }),
-    ...(settings.temperatureUnit !== undefined && {
-      temperatureUnit: display.temperatureUnit,
-    }),
-    locale: localeResult.success ? localeResult.data : defaultSettings.locale,
-    localeSyncPending:
-      typeof settings.localeSyncPending === 'boolean'
-        ? settings.localeSyncPending
-        : defaultSettings.localeSyncPending,
+  try {
+    const parsed: unknown = JSON.parse(value)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return defaultSettings
+    }
+    const settings = parsed as Partial<SettingsData>
+    const localeResult = supportedLocaleSchema.safeParse(settings.locale)
+    const display = resolveDisplayPreferences(settings)
+    return {
+      ...(settings.appearance !== undefined && { appearance: display.appearance }),
+      ...(settings.temperatureUnit !== undefined && {
+        temperatureUnit: display.temperatureUnit,
+      }),
+      locale: localeResult.success ? localeResult.data : defaultSettings.locale,
+      localeSyncPending:
+        typeof settings.localeSyncPending === 'boolean'
+          ? settings.localeSyncPending
+          : defaultSettings.localeSyncPending,
+    }
+  } catch {
+    // A document read successfully may contain a partial write. Allow it to recover.
+    return defaultSettings
   }
 }
 
