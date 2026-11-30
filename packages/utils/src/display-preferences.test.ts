@@ -53,6 +53,15 @@ describe('display preferences', () => {
       '16°C now, -20°C tonight, 50% chance of rain.'
     )
     expect(formatWeatherTemperatureText('29°C today', 'F')).toBe('84°F today')
+    expect(formatWeatherTemperatureText('Es fühlt sich an wie 16 °C.', 'F')).toBe(
+      'Es fühlt sich an wie 61 °F.'
+    )
+    expect(formatWeatherTemperatureText('A sensação é de 16,5\u00a0°C.', 'F')).toBe(
+      'A sensação é de 62\u00a0°F.'
+    )
+    expect(formatWeatherTemperatureText('Um look para 16\u202f°C.', 'F')).toBe(
+      'Um look para 61\u202f°F.'
+    )
   })
 
   it('publishes the stale transition once while the same observation is open', () => {

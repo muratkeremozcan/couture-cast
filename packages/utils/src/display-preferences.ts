@@ -36,11 +36,12 @@ export function formatDisplayTemperature(
   locale: string,
   preference?: TemperaturePreference
 ): string {
-  return formatTemperatureInUnit(celsius, temperatureUnitForLocale(locale, preference))
+  const unit = temperatureUnitForLocale(locale, preference)
+  return `${roundTemperatureInUnit(celsius, unit)}°${unit}`
 }
 
-function formatTemperatureInUnit(celsius: number, unit: 'C' | 'F'): string {
-  return `${Math.round(unit === 'F' ? (celsius * 9) / 5 + 32 : celsius)}°${unit}`
+function roundTemperatureInUnit(celsius: number, unit: 'C' | 'F'): number {
+  return Math.round(unit === 'F' ? (celsius * 9) / 5 + 32 : celsius)
 }
 
 /** Ritual and Plan return localized prose with temperatures already rounded. */
@@ -49,12 +50,15 @@ export function formatWeatherTemperatureText(
   preference: TemperaturePreference = 'automatic'
 ): string {
   if (preference === 'automatic') return text
-  return text.replace(/-?\d+(?:\.\d+)?°[CF]\b/g, (token) => {
-    if (token.endsWith(preference)) return token
-    const value = Number(token.slice(0, -2))
-    const celsius = token.endsWith('F') ? ((value - 32) * 5) / 9 : value
-    return formatTemperatureInUnit(celsius, preference)
-  })
+  return text.replace(
+    /(-?\d+(?:[.,]\d+)?)([ \u00a0\u202f]?)°([CF])\b/g,
+    (token, raw: string, spacing: string, sourceUnit: string) => {
+      if (sourceUnit === preference) return token
+      const value = Number(raw.replace(',', '.'))
+      const celsius = sourceUnit === 'F' ? ((value - 32) * 5) / 9 : value
+      return `${roundTemperatureInUnit(celsius, preference)}${spacing}°${preference}`
+    }
+  )
 }
 
 type WeatherObservation = { providerUpdatedAt: string; fetchedAt: string }

@@ -20,7 +20,10 @@ import {
   isWeatherObservationStale,
   subscribeWeatherObservationAge,
 } from '@couture/utils'
-import { useNativeDisplayPreferences } from '@/src/lib/display-preferences'
+import {
+  currentNativeDisplayPreferences,
+  useNativeDisplayPreferences,
+} from '@/src/lib/display-preferences'
 import { TAB_BODY_INSET } from '@/src/theme/tokens'
 
 type WeatherHeaderProps = {
@@ -33,6 +36,7 @@ type WeatherHeaderProps = {
   onHourlyToggle?: () => void
 }
 
+/** Legacy convenience formatter for callers without a locale or explicit display preference. */
 export function formatTemperature(celsius: number, forceFahrenheit?: boolean) {
   if (forceFahrenheit !== undefined) {
     return localizedFormatTemperature(celsius, forceFahrenheit ? 'en-US' : 'tr-TR')
@@ -40,7 +44,11 @@ export function formatTemperature(celsius: number, forceFahrenheit?: boolean) {
   const locale =
     resolveSupportedLocale(i18n.resolvedLanguage ?? i18n.language) ??
     defaultSupportedLocale
-  return localizedFormatTemperature(celsius, locale)
+  return localizedFormatTemperature(
+    celsius,
+    locale,
+    currentNativeDisplayPreferences().temperatureUnit
+  )
 }
 
 const conditionNames: Record<string, string> = {
