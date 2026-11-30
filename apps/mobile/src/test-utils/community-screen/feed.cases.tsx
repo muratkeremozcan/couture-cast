@@ -1241,23 +1241,20 @@ export function registerCommunityFeedCases() {
       await screen.findByTestId('community-post-card-post-a')
       announce.mockClear()
       press(screen.getByTestId('community-feed-next'))
-      await waitFor(() =>
+      const visiblePost = edge === 'loaded final photo' ? last : first
+      await waitFor(() => {
+        expect(screen.getByTestId(`community-post-card-${visiblePost.id}`)).toBeVisible()
+        expect(screen.getByTestId('community-feed-next')).toHaveAttribute(
+          'aria-disabled',
+          'true'
+        )
+        expect(screen.getByText(enUS.community.photoBrowser.end)).toBeVisible()
         expect(
           announce.mock.calls.filter(([message]) =>
             message.includes(enUS.community.photoBrowser.end)
           )
         ).toHaveLength(1)
-      )
-      expect(
-        await screen.findByTestId(
-          `community-post-card-${edge === 'loaded final photo' ? last.id : first.id}`
-        )
-      ).toBeVisible()
-      expect(screen.getByTestId('community-feed-next')).toHaveAttribute(
-        'aria-disabled',
-        'true'
-      )
-      expect(screen.getByText(enUS.community.photoBrowser.end)).toBeVisible()
+      })
     }
   )
 
