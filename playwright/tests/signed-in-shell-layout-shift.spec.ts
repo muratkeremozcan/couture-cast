@@ -379,6 +379,53 @@ test.describe('7.7 signed-in shell layout shift at 390 x 844 @local-lane', () =>
     expectUnknownReadsNone(router)
   })
 
+  test('[P1] member Ideas is ready while its Ritual read blocks the canary settle', async ({
+    page,
+    interceptNetworkCall,
+  }, testInfo) => {
+    const { router, memberId } = await openShell(page, interceptNetworkCall, {
+      mode: 'empty',
+      screen: 'looks',
+      signedIn: true,
+      storedSession: true,
+    })
+    const inflight = trackInflight(page, (url) =>
+      new URL(url).pathname.startsWith('/api/')
+    )
+    const release = router.hold('ritual')
+    const diagnostics = () =>
+      testInfo.attachments.filter(({ name }) => name === 'member-looks-settle-failure')
+
+    try {
+      await page.goto(TABS.looks.path)
+      await expectMemberContent(page, 'looks', 'empty', memberId)
+      await expect(page.getByTestId('member-lookbook')).toBeVisible()
+      await expect.poll(() => router.calls('ritual')).toBe(1)
+      await expect.poll(inflight.count).toBe(1)
+      await expect(settleMemberLooks(page, inflight, testInfo, 750)).rejects.toThrow(
+        /timed out/i
+      )
+
+      expect(diagnostics()).toHaveLength(1)
+      const body = diagnostics()[0]?.body?.toString('utf8')
+      expect(body).toBeDefined()
+      expect(JSON.parse(body!)).toMatchObject({
+        looks: { session: 'member', ready: true },
+        outstandingApiCount: 1,
+        outstandingApiRouteClasses: ['ritual'],
+      })
+    } finally {
+      release()
+    }
+
+    const snapshot = await settleMemberLooks(page, inflight, testInfo)
+    expect(diagnostics()).toHaveLength(1)
+    expectWithinBudget(snapshot, 0, 'member Ideas after the held Ritual read finishes')
+    expect(sightings(snapshot.frames, SIGNED_OUT_CONTENT, 0)).toEqual({})
+    await expectMemberContent(page, 'looks', 'empty', memberId)
+    expectUnknownReadsNone(router)
+  })
+
   test('[P1] ready member Looks reports only the fixed family of a pending API request', async ({
     page,
     interceptNetworkCall,
