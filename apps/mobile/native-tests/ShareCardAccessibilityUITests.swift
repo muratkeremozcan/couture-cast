@@ -1,5 +1,6 @@
 // Learning path Step 48: Safe branded share-card export.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-48-safe-branded-share-card-export
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-100-finish-scheduled-share-card-verification
 import XCTest
 
 /// Coordinator-approved simulator substitute for unavailable physical VoiceOver.
@@ -340,7 +341,8 @@ final class ShareCardAccessibilityUITests: XCTestCase {
     let labels = client["shareCard"] as! [String: Any]
     let tabs = client["tabs"] as! [String: String]
     XCTAssertEqual(opener.label, labels["launcher"] as! String)
-    try assertExistingHeader(tabs["home"]!, removedContentHeading: labels["sourceOutfit"] as! String)
+    let today = try XCTUnwrap(tabs["today"], "Today tab label in the client catalog")
+    try assertExistingHeader(today, removedContentHeading: labels["sourceOutfit"] as! String)
     element("tab-community").tap()
     let communityLabels = client["community"] as! [String: Any]
     try assertExistingHeader(tabs["community"]!, removedContentHeading: communityLabels["heading"] as! String)

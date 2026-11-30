@@ -5,7 +5,12 @@ export const shareCardNativeBehaviors: string[]
 export function failedAuditTestDigest(log: string): { test: string; lines: string[] }[]
 export function failedAuditIssues(log: string): string[]
 export function failedAuditContext(log: string): string[]
-export function xcodebuildFailureReport(log: string): {
+export function xcodebuildFailureReport(
+  log: string,
+  summary?: { testFailures?: unknown },
+  failedTestIDs?: string[]
+): {
+  resultFailures?: { test: string; message: string }[]
   issues: string[]
   context: string[]
   tests: { test: string; lines: string[] }[]

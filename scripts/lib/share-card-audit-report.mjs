@@ -128,12 +128,32 @@ export function failedAuditContext(log) {
     .slice(0, failedContextLimit)
 }
 const failureTailLines = 12
+/** The result bundle can name a failed test whose console log has no test footer. */
+function failedAuditResultDigest(summary, failedTestIDs) {
+  if (!Array.isArray(summary.testFailures)) return []
+  const remaining = new Set(
+    failedTestIDs.filter((id) => shareCardAuditTestIDs.includes(id))
+  )
+  const digest = []
+  for (const failure of summary.testFailures) {
+    const test = failure?.testIdentifierString
+    const message = failure?.failureText
+    if (typeof message !== 'string' || !message.trim() || !remaining.delete(test))
+      continue
+    digest.push({ test, message: publicLogLine(message, failureLineChars) })
+    if (remaining.size === 0) break
+  }
+  return digest
+}
 // What a job log needs from a failed private xcodebuild log: the refused audit issues, the
 // steps around each failed test's first assertion, and, when no test case failed (a build
 // or launch failure), the last lines.
-export function xcodebuildFailureReport(log) {
+export function xcodebuildFailureReport(log, summary, failedTestIDs = []) {
   const tests = failedAuditTestDigest(log)
   return {
+    ...(summary
+      ? { resultFailures: failedAuditResultDigest(summary, failedTestIDs) }
+      : {}),
     issues: failedAuditIssues(log),
     context: failedAuditContext(log),
     tests,

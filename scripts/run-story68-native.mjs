@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Story 6.8 Task 11 step 1 owner: run the native proof in `scripts/run-story68-native.mjs`
 // Story 6.8 native harness. Every mutation is scoped to the explicitly owned runtime/device.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-100-finish-scheduled-share-card-verification
 import { talkbackFailureSummary } from './lib/story68-talkback-failure.mjs'
 import {
   bundleBuilds,
@@ -1173,7 +1174,7 @@ if (command === 'prebuild') {
             resultError,
             counts: closed.counts,
             failedTestIDs: closed.failedTestIDs,
-            ...xcodebuildFailureReport(auditText),
+            ...xcodebuildFailureReport(auditText, summary, closed.failedTestIDs),
           },
         })
       )
@@ -1756,7 +1757,7 @@ if (command === 'prebuild') {
     maestro('maestro/story68/save.yaml')
     extract('post')
     mark('M-POST M-SAVE')
-    close()
+    maestro('maestro/story68/close-post-share.yaml')
     if (platform === 'ios') {
       maestro('maestro/story68/community-draft-background-ios.yaml')
       mark('M-A11Y:community-draft-native-host-foreground')

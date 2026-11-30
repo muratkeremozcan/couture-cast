@@ -184,7 +184,9 @@ export function registerCommunityFeedCases() {
     }
   })
 
-  it('restores an eligible detail export launcher after closing its composer', async () => {
+  // Learning path Step 100. Native Save returns to this detail before Back restores the feed.
+  // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-100-finish-scheduled-share-card-verification
+  it('restores the same post after closing its share composer and returns to the feed through Back', async () => {
     serveFeed(() =>
       feedJson({ items: [item({ author: { displayName: 'Own look', isSelf: true } })] })
     )
@@ -206,6 +208,9 @@ export function registerCommunityFeedCases() {
       expect(tag).toBeDefined()
       expect(setFocus).toHaveBeenCalledWith(tag)
     })
+    press(within(restored).getByTestId('app-top-bar-back'))
+    await waitFor(() => expect(screen.queryByTestId('community-post-detail')).toBeNull())
+    expect(await screen.findByTestId('community-card-open-post-a')).toBeVisible()
   })
 
   it('R12 keeps a visible late detail card while stripping revoked reaction capability', async () => {
