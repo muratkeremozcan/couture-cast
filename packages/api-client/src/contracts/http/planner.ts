@@ -161,7 +161,10 @@ const plannerReadableReadyDaySchema = plannerReadyDaySchema.extend({
       {
         message: 'Outfits must cover distinct scenarios.',
       }
-    ),
+    )
+    .openapi({
+      description: 'Each available scenario occurs at most once in the ready day.',
+    }),
 })
 const plannerReadableDayResultSchema = z.discriminatedUnion('status', [
   plannerReadableReadyDaySchema,
@@ -204,6 +207,14 @@ function plannerWeekDaysSchema<Day extends z.ZodType<{ planDate: string }>>(day:
           'days must be exactly seven unique, consecutive local dates in chronological order.',
       }
     )
+    .openapi({
+      description: [
+        'Collection invariant enforced at runtime and NOT expressible in this schema:',
+        'exactly seven unique, consecutive local dates in chronological order, one entry',
+        'per date. A failed date is represented as status "error" rather than omitted, so',
+        'the array is always exactly seven long.',
+      ].join(' '),
+    })
 }
 
 export const plannerResponseSchema = z.object({
@@ -212,14 +223,7 @@ export const plannerResponseSchema = z.object({
     timezone: nonEmptyStringSchema,
     anchorDate: plannerLocalDateSchema,
     daysReady: z.number().int().min(0).max(7),
-    days: plannerWeekDaysSchema(plannerDayResultSchema).openapi({
-      description: [
-        'Collection invariant enforced at runtime and NOT expressible in this schema:',
-        'exactly seven unique, consecutive local dates in chronological order, one entry',
-        'per date. A failed date is represented as status "error" rather than omitted, so',
-        'the array is always exactly seven long.',
-      ].join(' '),
-    }),
+    days: plannerWeekDaysSchema(plannerDayResultSchema),
   }),
 })
 
