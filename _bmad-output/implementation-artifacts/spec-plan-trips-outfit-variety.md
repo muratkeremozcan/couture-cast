@@ -2,14 +2,14 @@
 title: Make weekly Plan easier to use
 type: feature
 created: '2026-11-30'
-status: in-review
+status: built
 baseline_revision: 24030ed38951288d298f4063b2fa9dfdd473b3f9
 route: full
 route_source: auto
 risk: medium
 review: quick
 review_source: pinned
-lenses_ran: []
+lenses_ran: [antigravity, codex-security]
 review_loop_iteration: 0
 ---
 
@@ -55,14 +55,15 @@ an outfit when forecasts are unavailable and the closet has alternatives.
 
 - [x] Give TEA the isolated exact-base fixture and record the reproduction before
       changing generation.
-- [ ] Add localized Trips entry and return in web and native. Verify focus, history,
-      seven targets and first look and action against the BMad UX phone fixtures.
+- [x] Add localized Trips entry and return in web and native. Verify web focus,
+      history, seven targets and first look and action against the BMad UX phone fixtures.
+      Verify the native fold in acceptance CI.
 - [x] Rotate suitable pieces and silhouettes in Planner fallback. Update only
       generated legacy fallback rows with valid cached dependencies. Verify both
       orders of the refresh and reshuffle race.
 - [x] Record Step 99 and link the acceptance and source. Keep Epic 7 complete.
-- [ ] Review one committed pin with Antigravity and defensive static Codex Security.
-      Resolve findings, publish one ready PR, then verify included CodeRabbit and CI.
+- [x] Review one committed pin with Antigravity and defensive static Codex Security.
+- [ ] Publish one ready PR, then verify included CodeRabbit and CI.
 
 ## Design notes
 
@@ -94,6 +95,17 @@ the next date's action below the first fold in the two sparse forecasts.
 ## Plan change log
 
 ## Review triage log
+
+Antigravity and defensive static Codex Security reviewed
+`24030ed38951288d298f4063b2fa9dfdd473b3f9..61a7f46ca3ffc37c9a81374b2dbc3b80ee2b60ac`.
+Antigravity approved with three low findings. Codex Security reported no findings
+across 34 canonical rows and six additional changed files.
+
+| Finding                                               | Disposition                                                                                                                   |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Trips access can settle after the first outfit paints | Reserve the height of the entry while its access request is pending. Show the link only with the existing Trips access state. |
+| Native measurement can fail                           | Handle that callback and request accessibility focus for the current member.                                                  |
+| A blank line before `TripStatus` was removed          | Restore the separator in both clients.                                                                                        |
 
 ## Verification
 

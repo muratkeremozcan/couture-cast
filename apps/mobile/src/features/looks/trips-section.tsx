@@ -160,28 +160,32 @@ function MemberTrips({
   return (
     <>
       {renderPlan?.(
-        visible && focusPlanTarget && (
-          <Pressable
-            ref={entryRef}
-            accessibilityRole="button"
-            testID="planner-trips-entry"
-            onPress={() => {
-              if (headingRef.current) focusPlanTarget(headingRef.current)
-            }}
-            style={{
-              minHeight: 44,
-              justifyContent: 'center',
-              paddingHorizontal: space[3],
-              paddingVertical: space[2],
-              borderWidth: 1,
-              borderColor: colors.lineStrong,
-              borderRadius: radius.md,
-            }}
-          >
-            <Text style={{ color: colors.ink, fontWeight: '600' }}>
-              {t('trips.title')}
-            </Text>
-          </Pressable>
+        state.access === 'loading' && focusPlanTarget ? (
+          <View aria-hidden style={{ minHeight: 44 }} />
+        ) : (
+          visible && focusPlanTarget && (
+            <Pressable
+              ref={entryRef}
+              accessibilityRole="button"
+              testID="planner-trips-entry"
+              onPress={() => {
+                if (headingRef.current) focusPlanTarget(headingRef.current)
+              }}
+              style={{
+                minHeight: 44,
+                justifyContent: 'center',
+                paddingHorizontal: space[3],
+                paddingVertical: space[2],
+                borderWidth: 1,
+                borderColor: colors.lineStrong,
+                borderRadius: radius.md,
+              }}
+            >
+              <Text style={{ color: colors.ink, fontWeight: '600' }}>
+                {t('trips.title')}
+              </Text>
+            </Pressable>
+          )
         )
       )}
       {visible && (
@@ -327,6 +331,7 @@ function TripsContent({
     </View>
   )
 }
+
 function TripStatus({ state }: { state: ReturnType<TripsPlan['getSnapshot']> }) {
   const { t } = useTranslation()
   const { colors } = useTokens()

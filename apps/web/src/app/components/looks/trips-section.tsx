@@ -131,16 +131,20 @@ function MemberTrips({ scope, renderPlan }: TripsSectionProps & { scope: string 
   return (
     <>
       {renderPlan?.(
-        visible && (
-          <a
-            ref={entry}
-            id="planner-trips-entry"
-            href="#trips-heading"
-            data-testid="planner-trips-entry"
-            className="flex min-h-11 w-full scroll-mt-24 items-center rounded-md border border-line-strong bg-theme-card-bg px-3 py-1 text-sm font-semibold text-theme-card-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-          >
-            {t('trips.title')}
-          </a>
+        state.access === 'loading' ? (
+          <div aria-hidden="true" className="min-h-11" />
+        ) : (
+          visible && (
+            <a
+              ref={entry}
+              id="planner-trips-entry"
+              href="#trips-heading"
+              data-testid="planner-trips-entry"
+              className="flex min-h-11 w-full scroll-mt-24 items-center rounded-md border border-line-strong bg-theme-card-bg px-3 py-1 text-sm font-semibold text-theme-card-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+            >
+              {t('trips.title')}
+            </a>
+          )
         )
       )}
       {visible && (
@@ -254,6 +258,7 @@ function TripsContent({
     </section>
   )
 }
+
 function TripStatus({ state }: { state: ReturnType<TripsPlan['getSnapshot']> }) {
   const { t } = useTranslation('translation', { i18n: getI18n(), useSuspense: false })
   if (state.view === 'packing') return null

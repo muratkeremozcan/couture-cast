@@ -175,13 +175,19 @@ function MemberLooks({ epoch }: { epoch: number }) {
       return
     }
     const content = scrollContentRef.current
-    if (content) {
-      target.measureLayout(content, (_x, y) => {
-        if (mobileIdentityEpoch() !== epoch) return
+    if (!content) return
+    const finishJump = (y?: number) => {
+      if (mobileIdentityEpoch() !== epoch) return
+      if (y !== undefined) {
         scrollRef.current?.scrollTo({ y: Math.max(0, y - space[4]), animated: false })
-        AccessibilityInfo.sendAccessibilityEvent(target, 'focus')
-      })
+      }
+      AccessibilityInfo.sendAccessibilityEvent(target, 'focus')
     }
+    target.measureLayout(
+      content,
+      (_x, y) => finishJump(y),
+      () => finishJump()
+    )
   }
 
   return (
