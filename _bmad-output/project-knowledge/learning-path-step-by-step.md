@@ -1,6 +1,7 @@
 # Couture Cast Learning Path (step by step)
 
 Updated: 2026-11-29.
+Added Step 96 for the production Looks canary timeout diagnostics.
 Added Step 95 for the outfit figure in Today and Looks.
 Added Step 94 for one-photo browsing in Community.
 Added Step 93 for face privacy on the web Community Share card.
@@ -181,7 +182,10 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: Step 95, See an outfit on a figure. Its
+- Latest step: Step 96, Diagnose signed-in Looks canary timeouts. Its
+  [spec](../implementation-artifacts/spec-looks-canary-route-diagnostics.md) records the evidence
+  needed to close the timeout.
+- Previous completed step: Step 95, See an outfit on a figure, merged on main as `cccac88a` (PR #325). Its
   [spec](../implementation-artifacts/spec-outfit-figure-preview.md) maps Today and Looks.
 - Previous completed step: Step 94, Swipe through Community photos, merged on main as
   `2f0c9158` (PR #324). Its plan is
@@ -23587,3 +23591,55 @@ The same view follows their current selection on web and native.
 - The [Android visual flow](../../maestro/shell-visual-snapshots.yaml) checks the figure through
   the packaged native app and retains screenshot comparison. Spoken assistive output needs
   separate device evidence.
+
+## Step 96: Diagnose signed-in Looks canary timeouts
+
+**User and business impact**
+
+The production canary checks that members can open Looks within the layout-shift budget and
+without seeing signed-out content.
+In the existing failing run, all three attempts reached the member-ready gate in under 500 ms with
+zero recorded shifts. Each still had one API request pending for about 24 seconds.
+[Prod E2E run 46334552890](https://github.com/muratkeremozcan/couture-cast/actions/runs/46334552890)
+
+**Key takeaways**
+
+1. The failure attachment pairs each pending request's age with a fixed route label.
+   Unknown routes use `other-api`. The attachment fields carry timing and allowlisted state.
+2. The production canary uses the synthetic member and the same GET policy with Community's
+   existing read-only exception. Looks retains the 25-second settle budget and the 0.1
+   layout-shift limit.
+3. A request can remain pending after Looks is ready. Use the route label from the normal
+   merge-triggered run to investigate that request. The timeout stays open until there is a
+   confirmed cause and a green production check.
+
+**Story reference**
+
+- [Looks canary diagnostics spec](../implementation-artifacts/spec-looks-canary-route-diagnostics.md)
+- [Step 65](#step-65-signed-in-shell-without-flashes) introduces the production shell canary.
+
+**Sequence to follow**
+
+1. Open **Prod E2E (Playwright)** for the merged diagnostics revision.
+2. If member Looks fails while settling, open `member-looks-settle-failure` in the failed shard's
+   Playwright report. Read the readiness, pending count, ages and fixed route labels together.
+3. Reproduce the identified route's behavior with a controlled fixture before changing the
+   canary or app. Keep the session, readiness and layout assertions in the witness.
+
+**Task owner map**
+
+- The [layout-shift meter](../../playwright/support/helpers/layout-shift-meter.ts) tracks requests
+  and writes the attachment when member Looks fails to settle.
+- The [route classifier](../../playwright/support/helpers/shell-api-routes.ts) maps paths to fixed
+  labels. The [shell fixtures](../../playwright/support/helpers/shell-fixtures.ts) use the same
+  route families for controlled responses.
+
+**Tests that cover this step**
+
+- The [meter tests](../../playwright/support/helpers/layout-shift-meter.spec.ts) check fixed labels
+  and the fallback for unknown routes.
+- The [layout and settle tests](../../playwright/tests/signed-in-shell-layout-shift.spec.ts) cover
+  a ready member with a held request, a blocked gate, and successful settling after release.
+  They also check what a member can see while the Looks gate is still pending.
+- The [production shell canary](../../playwright/tests/signed-in-shell-layout-shift.prod.spec.ts)
+  checks the member session, layout budget and signed-out content against deployed code.
