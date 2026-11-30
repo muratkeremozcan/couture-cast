@@ -830,15 +830,21 @@ export function runTimezone({
 }
 
 /**
- * The battery levels a simulator's status bar shows as set: it keeps the level as a fraction, and
- * a level whose fraction times 100 falls below it is shown one lower (dispatch 43962043900: 57%
- * read "56% battery power"; 0.57 * 100 is 56.99999999999999). Levels 29, 53, 57, 58 and 59 do
- * that in double or single precision.
+ * Keep the percentage exact across the supported status-bar arithmetic. Run 43962043900
+ * observed 56% after setting 57%; the iOS 18.5 Settings leg in run 46400033417
+ * observed 0% after setting 1%, with both bar counts matching. A Float-stored fraction
+ * displayed using Double arithmetic reproduces the latter result.
  */
 const BATTERY_LEVELS = Array.from({ length: 99 }, (_, index) => index + 1).filter(
-  (level) =>
-    Math.floor((level / 100) * 100) === level &&
-    Math.floor(Math.fround(Math.fround(level / 100) * 100)) === level
+  (level) => {
+    const fraction = level / 100
+    const floatFraction = Math.fround(fraction)
+    return (
+      Math.floor(fraction * 100) === level &&
+      Math.floor(floatFraction * 100) === level &&
+      Math.floor(Math.fround(floatFraction * 100)) === level
+    )
+  }
 )
 
 /**

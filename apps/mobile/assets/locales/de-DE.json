@@ -1260,6 +1260,31 @@
       "warm_wet": "Warm und feucht"
     }
   },
+  "shareCardPrivacy": {
+    "hide": "Gesichter verdecken",
+    "original": "Original verwenden",
+    "editedPreview": "Bearbeitete Vorschau",
+    "edit": "Abdeckungen bearbeiten",
+    "coverArea": "Abdeckbereich",
+    "rendering": "Vorschau wird erstellt…",
+    "secondCorner": "Erste Ecke markiert. Wähle die gegenüberliegende Ecke.",
+    "oppositeCorner": "Wähle eine Ecke, die diagonal gegenüberliegt.",
+    "renderFailed": "Die bearbeitete Vorschau konnte nicht geladen werden. Versuche es erneut.",
+    "retryPreview": "Vorschau erneut erstellen",
+    "review": "Abdeckungen bestätigen",
+    "undo": "Letzte Abdeckung entfernen",
+    "coverCount_one": "{{count}} Abdeckung platziert.",
+    "coverCount_other": "{{count}} Abdeckungen platziert.",
+    "position": "Position {{horizontal}} % von links, {{vertical}} % von oben.",
+    "moveMarker": "Markierung verschieben",
+    "markCorner": "Ecke markieren",
+    "markerInstructions": "Verschiebe die Markierung und wähle „{{markCorner}}“. Wiederhole das für die gegenüberliegende Ecke.",
+    "ArrowLeft": "Markierung nach links verschieben",
+    "ArrowRight": "Markierung nach rechts verschieben",
+    "ArrowUp": "Markierung nach oben verschieben",
+    "ArrowDown": "Markierung nach unten verschieben",
+    "instructions": "Tippe auf zwei gegenüberliegende Ecken um jedes Gesicht. Prüfe, ob jedes Gesicht, das du verdecken willst, ganz bedeckt ist."
+  },
   "feedback": {
     "save": "Speichern",
     "saving": "Wird gespeichert",

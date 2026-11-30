@@ -88,12 +88,12 @@ describe('native matrix shard partition', () => {
     })
 
   for (const plan of androidPlans)
-    test(`${plan}: the shards together report all 43 cases of the unsharded matrix, none twice`, () => {
+    test(`${plan}: the shards together report all 44 cases of the unsharded matrix, none twice`, () => {
       const whole = expectedMatrixCases(plan, undefined)
-      // pre-locale 11, large-text 1, precommit 2, save 8, prefs-failed 1, and per locale the
+      // pre-locale 12, large-text 1, precommit 2, save 8, prefs-failed 1, and per locale the
       // dark-dialog status icons and the locale itself.
-      assert.equal(whole.length, 11 + 1 + 2 + 8 + 1 + LOCALES.length * 2)
-      assert.equal(whole.length, 43)
+      assert.equal(whole.length, 12 + 1 + 2 + 8 + 1 + LOCALES.length * 2)
+      assert.equal(whole.length, 44)
       const parts = shardsOf(plan).map((s) => expectedMatrixCases(plan, s))
       assert.deepEqual(parts.flat().sort(), whole)
       // save-lifecycle reports M-SAVE-OWNERSHIP:current-saving three times, all in one shard.
@@ -108,9 +108,9 @@ describe('native matrix shard partition', () => {
         }
     })
 
-  test('the iOS shards keep their 34 cases', () => {
+  test('the iOS shards keep their 35 cases', () => {
     const whole = expectedMatrixCases('ios', undefined)
-    assert.equal(whole.length, 34)
+    assert.equal(whole.length, 35)
     assert.deepEqual(
       shardsOf('ios')
         .flatMap((s) => expectedMatrixCases('ios', s))
@@ -210,8 +210,8 @@ describe('Android shard commands', () => {
 describe('native matrix shard merge', () => {
   test('passes only when every shard completed its exact cases', () => {
     for (const plan of androidPlans)
-      assert.equal(assertShardEvidence(plan, all(plan)), 43)
-    assert.equal(assertShardEvidence('ios', all('ios')), 34)
+      assert.equal(assertShardEvidence(plan, all(plan)), 44)
+    assert.equal(assertShardEvidence('ios', all('ios')), 35)
   })
 
   for (const plan of androidPlans)
@@ -290,7 +290,7 @@ describe('native matrix shard merge', () => {
       assert.equal(ok.status, 0, ok.stderr)
       assert.match(
         ok.stdout,
-        new RegExp(`All ${shards.length} ${plan} matrix shards reported 43 cases\\.`)
+        new RegExp(`All ${shards.length} ${plan} matrix shards reported 44 cases\\.`)
       )
       const missing = cli(['merge', plan, partial])
       assert.equal(missing.status, 1)

@@ -50,10 +50,12 @@ export const EXPO_GO_OPEN_WORST_CASE_MS =
  * its title (12 s), detail (15 s), the Share control scroll (30 s) and preview (20 s). Three
  * feed-state checks and the iOS scroll restore (12 s) precede the walk. Each Next
  * iteration budgets a guard and tap.
+ * Two app ID checks select the one title search without charging both searches.
  * Each Share attempt budgets two title guards, the iOS lift and a 5 s composer wait.
  */
 const OPEN_POST_TIMEOUT_MS = 362_500
 const OPEN_POST_NEXT_ATTEMPTS = 2
+const OPEN_POST_TITLE_APP_CHECKS = 2
 export const OPEN_POST_TAP_ATTEMPTS = 3
 export const OPEN_POST_PRESS_WAIT_MS = 5_000
 // The attempt guard, the lift swipe and the guard before the tap each cost one budgeted step.
@@ -62,7 +64,7 @@ export const OPEN_POST_WORST_CASE_MS =
   FLOW_STARTUP_MS +
   113_000 +
   12_000 +
-  (3 + OPEN_POST_NEXT_ATTEMPTS * 2) * CONDITION_CHECK_MS +
+  (3 + OPEN_POST_NEXT_ATTEMPTS * 2 + OPEN_POST_TITLE_APP_CHECKS) * CONDITION_CHECK_MS +
   OPEN_POST_TAP_ATTEMPTS *
     (OPEN_POST_PRESS_WAIT_MS + OPEN_POST_ATTEMPT_STEPS * CONDITION_CHECK_MS)
 
@@ -208,6 +210,11 @@ export const SHARE_TAP_FLOWS = Object.freeze([
   'maestro/story68/share-other.yaml',
 ])
 export const SHARE_SHEET_FLOW = 'maestro/story68/share-sheet.yaml'
+// The edited chooser scrolls and waits for visibility four times. Its picker search allows
+// three swipes with a condition check before each and one final check, then taps the receiver.
+export const SHARE_COVERED_FLOW = 'maestro/story68/share-covered-community-android.yaml'
+export const SHARE_COVERED_WORST_CASE_MS =
+  FLOW_STARTUP_MS + 56_000 + (4 + 4 + 2) * CONDITION_CHECK_MS + 3 * 400
 const shareTapTimeoutMs = Math.ceil(
   (DEFAULT_FLOW_TIMEOUT_MS + SHARE_TAP_WORST_CASE_MS) * FLOW_TIMEOUT_MARGIN
 )
@@ -303,6 +310,7 @@ const flowTimeouts = {
   ),
   ...Object.fromEntries(SHARE_TAP_FLOWS.map((flow) => [flow, shareTapTimeoutMs])),
   [SHARE_SHEET_FLOW]: shareSheetTimeoutMs,
+  [SHARE_COVERED_FLOW]: Math.ceil(SHARE_COVERED_WORST_CASE_MS * FLOW_TIMEOUT_MARGIN),
   ...Object.fromEntries(WAIT_SETTINGS_FLOWS.map((flow) => [flow, waitSettingsTimeoutMs])),
   [SET_LOCALE_FLOW]: Math.ceil(
     (FLOW_STARTUP_MS + SET_LOCALE_OTHER_STEPS_MS + SET_LOCALE_TAP_WORST_CASE_MS) *

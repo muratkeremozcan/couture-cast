@@ -279,7 +279,7 @@ describe('share-sheet plan', () => {
 
   test('the flow list starts from a fresh runtime and ends with the composer closed', () => {
     for (const platform of ['ios', 'android']) {
-      const flows = shareSheetFlowRuns(platform)
+      const flows = shareSheetFlowRuns(platform, { ownedDevice: false })
       assert.deepEqual(flows.slice(0, 3), [
         'maestro/story65/open-app.yaml',
         'maestro/story65/set-locale.yaml',
@@ -1171,6 +1171,189 @@ describe('runStory69ShareSheet', () => {
     return { ctx, events, reports, files, digest }
   }
 
+  async function editedReceiptFixture() {
+    const { default: sharp } = await import('sharp')
+    const cover = await sharp({
+      create: { width: 100, height: 100, channels: 3, background: '#382d43' },
+    })
+      .png()
+      .toBuffer()
+    return sharp({
+      create: { width: 1080, height: 1350, channels: 3, background: '#f5f0e4' },
+    })
+      .composite([
+        { input: cover, left: 250, top: 374 },
+        { input: cover, left: 730, top: 374 },
+      ])
+      .png()
+      .toBuffer()
+  }
+
+  for (const [outcome, returnStatus, returnShape, trace] of [
+    ['matches with composer', 'COMPLETED', 'composer', ['close', 'retire']],
+    ['matches with owned detail', 'SKIPPED', 'detail', 'unavailable'],
+    ['mismatch', null, null, null],
+    ['no new receipt', null, null, null],
+  ]) {
+    test(`owned Android edited receiver ${outcome}`, async (t) => {
+      const { ctx, reports, events, digest } = fakeDevice(t, 'android')
+      const edited = await editedReceiptFixture()
+      const steps = []
+      const handoffFile = `cache/share-cards/${NAME_A}/couturecast-card.png`
+      const receiverCache = 'cache/received.png'
+      let receipt = edited
+      let approved = false
+      let handedOff = false
+
+      const composerLayout = ctx.composerLayout
+      const maestro = ctx.maestro
+      const run = ctx.run
+      const spawn = ctx.spawnSync
+      ctx.ownedDevice = true
+      ctx.composerLayout = () => ({
+        ...composerLayout(),
+        ...(approved ? { digest: sha(edited) } : {}),
+      })
+      ctx.maestro = (flow, env) => {
+        maestro(flow, env)
+        if (flow.endsWith('/cover-community-faces.yaml')) {
+          assert.equal(env.MAESTRO_NATIVE_FACE_ENCODER, 'required')
+          approved = true
+        }
+        if (flow.endsWith('/share-covered-community-android.yaml')) {
+          steps.push('chooser')
+          handedOff = true
+          if (returnShape) receipt = edited
+          if (outcome === 'mismatch') receipt = png('other bytes')
+        }
+        if (flow.endsWith('/close-post-share.yaml')) {
+          assert.deepEqual(env, { MAESTRO_CC101_RECEIVER_RETURN: '1' })
+          assert.ok(logs.includes(expectedReceipt))
+          steps.push('leave owned post')
+          const output = path.join(ctx.directory, 'receiver-return')
+          fs.mkdirSync(output)
+          fs.writeFileSync(
+            path.join(output, 'commands.json'),
+            JSON.stringify([
+              {
+                command: {
+                  runFlowCommand: { label: 'receiver_return_composer_visible' },
+                },
+                metadata: { status: returnStatus },
+              },
+            ])
+          )
+          return output
+        }
+      }
+      ctx.run = (binary, args, env) => {
+        if (args.includes('find')) return handedOff ? handoffFile : ''
+        if (args.includes('stat')) return '1000'
+        if (args.includes('date')) return '1001'
+        if (args.includes('rm') && args.includes(receiverCache)) {
+          assert.ok(args.includes(SHARE_RECEIVER_PACKAGE))
+          steps.push('clear receiver cache')
+          receipt = null
+        }
+        if (args.includes('uninstall') && args.includes(SHARE_RECEIVER_PACKAGE))
+          steps.push('uninstall receiver')
+        return run(binary, args, env)
+      }
+      ctx.spawnSync = (binary, args, options) => {
+        if (args.includes('exec-out') && args.includes(receiverCache)) {
+          assert.ok(args.includes(SHARE_RECEIVER_PACKAGE))
+          steps.push('read receiver')
+          return receipt ? { status: 0, stdout: receipt } : { status: 1 }
+        }
+        if (args.includes('exec-out') && args.includes(handoffFile)) {
+          assert.ok(args.includes(ctx.appId))
+          steps.push('read lease')
+          return { status: 0, stdout: edited }
+        }
+        if (args.includes('logcat')) {
+          const count = args[5]
+          assert.ok(['1', '600'].includes(count))
+          assert.deepEqual(args, [
+            '-s',
+            ctx.device,
+            'logcat',
+            '-d',
+            '-t',
+            count,
+            '-v',
+            'threadtime',
+            '-v',
+            'epoch',
+            '-v',
+            'usec',
+          ])
+          assert.ok(options.timeout <= 1500)
+          const cursor =
+            '1796040000.123456 12 34 I ReactNativeJS: [cc68-presentation] retire earlier'
+          if (count === '1') {
+            steps.push('read chooser log cursor')
+            return { status: 0, stdout: cursor + '\n' }
+          }
+          steps.push('read recent presentation trace')
+          return {
+            status: 0,
+            stdout: [
+              ...(trace === 'unavailable' ? [] : [cursor]),
+              '1796040000.123457 12 34 I ReactNativeJS: [cc68-presentation] render',
+              '1796040000.123458 12 34 I ReactNativeJS: [cc68-presentation] close',
+              '1796040000.123459 12 34 I ReactNativeJS: [cc68-presentation] retire private text',
+            ].join('\n'),
+          }
+        }
+        return spawn(binary, args, options)
+      }
+      const logs = []
+      const expectedReceipt = JSON.stringify({
+        editedReceiver: {
+          originalSha256: digest,
+          receivedSha256: sha(edited),
+          bytes: edited.length,
+        },
+      })
+      t.mock.method(console, 'log', (line) => logs.push(line))
+      if (returnShape) {
+        await runStory69ShareSheet(ctx)
+        assert.ok(logs.includes('CC101_ANDROID_EDITED_RECEIVER_PASS'))
+        assert.ok(
+          logs.includes(
+            JSON.stringify({
+              editedReceiverReturn: {
+                shape: returnShape,
+                recentTrace: trace,
+              },
+            })
+          )
+        )
+        assert.deepEqual(
+          events
+            .filter((event) => event.startsWith('flow '))
+            .map((event) => event.slice(5)),
+          shareSheetFlowRuns('android')
+        )
+      } else {
+        await assert.rejects(runStory69ShareSheet(ctx), /share_handoff_digest_mismatch/)
+        assert.equal(reports.at(-1)[1].passed, false)
+        assert.ok(!logs.includes(expectedReceipt))
+        assert.ok(!logs.includes('CC101_ANDROID_EDITED_RECEIVER_PASS'))
+      }
+      assert.deepEqual(steps, [
+        'clear receiver cache',
+        'read chooser log cursor',
+        'chooser',
+        'read receiver',
+        ...(returnShape
+          ? ['read lease', 'read recent presentation trace', 'leave owned post']
+          : []),
+        'uninstall receiver',
+      ])
+    })
+  }
+
   for (const platform of ['ios', 'android']) {
     test(`${platform}: runs exactly the planned flows, proves every case and publishes closed fields`, async (t) => {
       const { ctx, events, reports } = fakeDevice(t, platform)
@@ -1178,7 +1361,7 @@ describe('runStory69ShareSheet', () => {
       t.mock.method(console, 'log', (line) => logs.push(line))
       await runStory69ShareSheet(ctx)
       const flows = events.filter((e) => e.startsWith('flow ')).map((e) => e.slice(5))
-      assert.deepEqual(flows, shareSheetFlowRuns(platform))
+      assert.deepEqual(flows, shareSheetFlowRuns(platform, { ownedDevice: false }))
       const modes = events
         .filter((e) => e.startsWith('open ') && e !== 'open dev-client')
         .map((e) => e.slice(5))
@@ -1240,6 +1423,8 @@ describe('runStory69ShareSheet', () => {
   test('ios: the XCUITest must print the item, public name, anchor, closed, handoff and failed-focus markers', () => {
     assert.deepEqual(SHARE_SHEET_UITEST_MARKERS, [
       'CC69_PRESENTER_ITEM_PASS',
+      'CC101_IOS_EDITED_ITEM_PASS',
+      'CC101_IOS_EDITOR_FOCUS_PASS',
       'CC69_PRESENTER_PUBLIC_NAME_PASS',
       'CC69_PRESENTER_ANCHOR_PASS',
       'CC69_PRESENTER_CLOSED_PASS',

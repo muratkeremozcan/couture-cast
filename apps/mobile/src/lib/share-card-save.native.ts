@@ -63,10 +63,17 @@ export async function saveShareCard(
 ) {
   if (!nativeShareCardSaveAvailable()) throw new Error('nativeSaveUnavailable')
   if (nativeShareCardSavePending()) throw new Error('finishingSave')
-  const { fileUri, releaseFile } = await writeVerifiedShareCardFile(card, 'cc68')
+  const handoffSha256 = card.sha256
+  const canContinue = () => !signal.aborted && isCurrent()
+  const { fileUri, releaseFile } = await writeVerifiedShareCardFile(
+    card,
+    'cc68',
+    handoffSha256,
+    canContinue
+  )
   let committed = false
   try {
-    if (signal.aborted || !isCurrent()) throw abortError('Save cancelled')
+    if (!canContinue()) throw abortError('Save cancelled')
     // Every check above happens before atomic ownership transfer. Nothing below cancels it.
     const adapter = shareCardPhotoSaveModule()
     if (Platform.OS === 'ios' && !adapter) throw new Error('nativeSaveUnavailable')
@@ -76,7 +83,7 @@ export async function saveShareCard(
       save: () =>
         runShareCardNativeAdapter(fileUri, async () => {
           if (Platform.OS === 'ios' && adapter)
-            return adapter.saveOriginalPng(fileUri, card.sha256)
+            return adapter.saveOriginalPng(fileUri, handoffSha256)
           const MediaLibrary = await import('expo-media-library')
           await MediaLibrary.saveToLibraryAsync(fileUri)
         }),

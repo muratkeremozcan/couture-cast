@@ -794,6 +794,29 @@ function readArtifacts(output) {
   }
   return { rows, hierarchy, screenshot, log }
 }
+
+// This runs after the owned detail and Back assertions pass. The already-recorded conditional
+// dismiss tells which shape was present before teardown, without another hierarchy command.
+export function readAndroidReceiverReturnShape(output) {
+  if (typeof output !== 'string') return 'unavailable'
+  try {
+    const evidence = readArtifacts(output).rows.filter((row) => {
+      const command = row.metadata?.evaluatedCommand ?? row.command
+      return command?.runFlowCommand?.label === 'receiver_return_composer_visible'
+    })
+    if (evidence.length !== 1) return 'unavailable'
+    switch (evidence[0].metadata?.status) {
+      case 'COMPLETED':
+        return 'composer'
+      case 'SKIPPED':
+        return 'detail'
+      default:
+        return 'unavailable'
+    }
+  } catch {
+    return 'unavailable'
+  }
+}
 /**
  * Post-failure capture limits per platform. adb answers in well under a second, so Android keeps
  * 1.5 s per call and 10 s in all. On the iOS 26.5 simulator a loaded host answered simctl calls
@@ -823,6 +846,51 @@ function captureCall(input, execute, started, privateDir) {
       return null
     }
   }
+}
+
+function captureAndroidReceiverLog({ adb, device }, execute, lines) {
+  const capture = captureCall(
+    { platform: 'android', adb, sensitive: true },
+    execute,
+    Date.now()
+  )
+  return capture('logcat', [
+    '-s',
+    device,
+    'logcat',
+    '-d',
+    '-t',
+    String(lines),
+    '-v',
+    'threadtime',
+    '-v',
+    'epoch',
+    '-v',
+    'usec',
+  ])
+}
+
+const logcatEpoch = (line) => Number(/^\s*(\d{9,11}\.\d{3,6})\s/.exec(line)?.[1])
+
+/** Keep the final device-timestamped line immediately before the chooser flow, in memory only. */
+export function captureAndroidReceiverReturnCursor(ctx, execute) {
+  return captureAndroidReceiverLog(ctx, execute, 1)
+    ?.split('\n')
+    .findLast((line) => Number.isFinite(logcatEpoch(line)))
+}
+
+/** The bounded tail must still contain the cursor. Never attribute an older event to this return. */
+export function captureAndroidReceiverReturnTrace(ctx, execute, cursor) {
+  if (!cursor) return 'unavailable'
+  const lines = captureAndroidReceiverLog(ctx, execute, 600)?.split('\n') ?? []
+  const boundary = lines.lastIndexOf(cursor)
+  if (boundary < 0) return 'unavailable'
+  const after = lines
+    .slice(boundary + 1)
+    .filter((line) => logcatEpoch(line) > logcatEpoch(cursor))
+  return projectPresentationTrace(after.join('\n')).filter(
+    (event) => event === 'close' || event === 'retire'
+  )
 }
 function fallbackScreenshot(input, execute, privateDir, screenshot) {
   // Prefer the exact command artifact. The fallback is explicitly labelled after-failure.

@@ -102,6 +102,7 @@ const count = integer(0, 100000)
 const matrixIDs = (platform) => [
   'M-CANCEL:preparation-before-commit',
   'M-POST M-SAVE',
+  'M-POST:face-cover-original-resource',
   'M-CANCEL M-WATERMARK',
   ...['M-STORAGE:cache_failure', 'M-STORAGE:storage', 'M-OFFLINE'].flatMap((id) => [
     id,

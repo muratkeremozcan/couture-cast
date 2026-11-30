@@ -67,6 +67,19 @@ describe('apt source rewrite', () => {
     assert.equal(f.sources.get(f.options.files[1]), deb822)
   })
 
+  test('the three-engine browser matrix keeps the signed runner sources during installation', async () => {
+    const { provisionShareCardBrowsers, shareCardBrowserEngines } = await helper()
+    const f = fixture({ browsers: shareCardBrowserEngines([]) })
+    let installs = 0
+    f.options.install = async () => {
+      installs++
+      assert.deepEqual([...f.sources.values()], [legacy, deb822])
+    }
+    await provisionShareCardBrowsers(f.options)
+    assert.equal(installs, 1)
+    assert.deepEqual(f.writes, [])
+  })
+
   test('install failure preserves its original error and restores sources', async () => {
     const { provisionShareCardBrowsers } = await helper()
     const original = new Error('stub_install_failed')

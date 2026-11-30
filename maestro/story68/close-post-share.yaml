@@ -1,7 +1,24 @@
 appId: ${MAESTRO_APP_ID}
 ---
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-100-finish-scheduled-share-card-verification
-- runFlow: dismiss-share-card.yaml
+# The real receiver can return to the owned detail after Android dismisses the composer.
+# Save still requires the composer and an explicit Cancel.
+- runFlow:
+    when:
+      true: ${typeof MAESTRO_CC101_RECEIVER_RETURN === 'string' && MAESTRO_CC101_RECEIVER_RETURN === '1'}
+    commands:
+      - runFlow:
+          when:
+            visible:
+              id: share-card-(title|save|cancel|preview-loaded-.*)
+          file: dismiss-share-card.yaml
+          label: 'receiver_return_composer_visible'
+      - assertNotVisible:
+          id: share-card-(title|save|cancel|preview-loaded-.*)
+- runFlow:
+    when:
+      true: ${typeof MAESTRO_CC101_RECEIVER_RETURN !== 'string' || MAESTRO_CC101_RECEIVER_RETURN !== '1'}
+    file: dismiss-share-card.yaml
 - extendedWaitUntil:
     visible:
       id: community-post-detail

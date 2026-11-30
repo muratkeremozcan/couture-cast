@@ -19,9 +19,11 @@ import {
 } from '@/src/lib/share-card-focus'
 import {
   acquireShareCardPresentation,
+  changeShareCardHideFaces,
   changeShareCardWatermark,
   closeShareCardPresentation,
   openShareCardPresentation,
+  retainShareCardFaceCovers,
   retireShareCardPresentation,
   shareCardPresentationFocus,
   shareCardPresentationSnapshot,
@@ -41,6 +43,7 @@ import { isNativeNotificationFixtureUrl } from '@/src/lib/native-notification-fi
 import { isShareCardNativeFixtureUrl } from '@/src/lib/share-card-native-fixture-url'
 import { traceShareCardPresentation } from '@/src/lib/share-card-presentation-trace'
 import { ShareCardComposer } from './share-card-composer'
+import type { ShareCardSourceAccess } from '@/src/lib/share-card-source-access'
 
 // Other platforms retain their existing screen-owned composer lifecycle. On Android the
 // screen composer opens only when the root presentation declined the press.
@@ -73,11 +76,12 @@ export function useShareCardPresentationOpener() {
   return (
     source: ShareCardSource,
     scope: ShareCardHeadingScope,
-    node?: () => number | null
+    node?: () => number | null,
+    sourceAccess?: ShareCardSourceAccess
   ) => {
     // false sends the press to the screen's own composer, which opens visibly.
     if (!root) return false
-    return openShareCardPresentation(root, source, scope, node) === 'opened'
+    return openShareCardPresentation(root, source, scope, node, sourceAccess) === 'opened'
   }
 }
 
@@ -157,6 +161,15 @@ export function AndroidShareCardPresentation({
           source={current.source}
           open={current.open}
           watermark={current.watermark}
+          hideFaces={current.hideFaces === true}
+          onHideFacesChange={(next) =>
+            changeShareCardHideFaces(root, current.serial, next)
+          }
+          retainedFaceCovers={current.faceCovers}
+          onRetainedFaceCoversChange={(next) =>
+            retainShareCardFaceCovers(root, current.serial, next)
+          }
+          sourceAccess={current.sourceAccess}
           onWatermarkChange={(next) =>
             changeShareCardWatermark(root, current.serial, next)
           }

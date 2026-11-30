@@ -34,6 +34,7 @@ const sections = (platform) =>
     'pre-locale': Object.freeze([
       'M-CANCEL:preparation-before-commit',
       'M-POST M-SAVE',
+      'M-POST:face-cover-original-resource',
       ...(platform === 'ios' ? ['M-A11Y:community-draft-native-host-foreground'] : []),
       'M-CANCEL M-WATERMARK',
       'M-STORAGE:cache_failure',

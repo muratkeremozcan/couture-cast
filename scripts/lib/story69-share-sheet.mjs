@@ -9,6 +9,15 @@ import { execFile, spawn, spawnSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { promisify } from 'node:util'
 import { xcodebuildFailureReport } from './share-card-audit-report.mjs'
+import {
+  captureAndroidReceiverReturnCursor,
+  captureAndroidReceiverReturnTrace,
+  readAndroidReceiverReturnShape,
+} from './share-card-native-diagnostics.mjs'
+import {
+  assertNativeFaceCoverLandmarks,
+  NATIVE_COVER_FLOW,
+} from './story101-native-face-cover.mjs'
 import { story68FocusObservationHandler } from './story68-ios-focus-observation.mjs'
 
 /** A handoff is named by its per-share directory, which holds one `couturecast-card.png`. */
@@ -29,6 +38,7 @@ export const SHARE_FIXTURE_MODES = Object.freeze([
   'share_not_confirmed',
   'share_failed',
   'share_unavailable',
+  'face_encode_failure_once',
 ])
 
 /** Catalog keys under `shareCard` and the Maestro variables the share flows read them from. */
@@ -127,7 +137,7 @@ const CLOSE_FLOW = 'maestro/story68/cancel.yaml'
 const SAVE_FLOW = 'maestro/story68/save.yaml'
 
 /** Every Maestro flow the command runs on a platform, in order; the lane budget counts these. */
-export function shareSheetFlowRuns(platform) {
+export function shareSheetFlowRuns(platform, { ownedDevice = true } = {}) {
   const steps = SHARE_SHEET_STEPS[platform]
   if (!steps) throw new Error('share_sheet_platform_required')
   return [
@@ -139,6 +149,9 @@ export function shareSheetFlowRuns(platform) {
       ...(step.relaunch ? [CLOSE_FLOW, ...FRESH_RUNTIME_FLOWS, OPEN_FLOW] : []),
     ]),
     CLOSE_FLOW,
+    ...(platform === 'android' && ownedDevice
+      ? [OPEN_POST_FLOW, NATIVE_COVER_FLOW, COVERED_SHARE_FLOW, CLOSE_POST_FLOW]
+      : []),
   ]
 }
 
@@ -353,6 +366,9 @@ export const SHARE_RECEIVER_PROJECT =
 export const SHARE_RECEIVER_GRADLE_TASK = ':test-receiver:assembleDebug'
 export const SHARE_RECEIVER_APK =
   'apps/mobile/modules/share-card-native-share/android/test-receiver/build/outputs/apk/debug/test-receiver-debug.apk'
+const COVERED_SHARE_FLOW = 'maestro/story68/share-covered-community-android.yaml'
+const OPEN_POST_FLOW = 'maestro/story68/open-post.yaml'
+const CLOSE_POST_FLOW = 'maestro/story68/close-post-share.yaml'
 export const SHARE_RECEIVER_PACKAGE = 'expo.modules.sharecardnativeshare.receiver'
 
 /** The receive androidTest source, under the module's namespace package. */
@@ -452,6 +468,8 @@ export function shareReceiveFailureSummary(log) {
 export const SHARE_SHEET_UITEST_CLASS = 'ShareCardShareSheetUITests'
 export const SHARE_SHEET_UITEST_MARKERS = Object.freeze([
   'CC69_PRESENTER_ITEM_PASS',
+  'CC101_IOS_EDITED_ITEM_PASS',
+  'CC101_IOS_EDITOR_FOCUS_PASS',
   'CC69_PRESENTER_PUBLIC_NAME_PASS',
   'CC69_PRESENTER_ANCHOR_PASS',
   'CC69_PRESENTER_CLOSED_PASS',
@@ -758,7 +776,14 @@ export function shareHandoffHandler({ store }) {
         const digest = url.searchParams.get('digest') ?? ''
         if (before === undefined || !/^[a-f0-9]{64}$/.test(digest))
           throw new Error('share_handoff_mark_required')
-        assertFreshShareFile(files, before, digest)
+        const file = assertFreshShareFile(files, before, digest)
+        if (url.searchParams.get('edited') === 'true') {
+          return assertNativeFaceCoverLandmarks(files.read(file)).then(() => ({
+            fresh: 1,
+            leased: true,
+            maskedLandmarks: true,
+          }))
+        }
         return { fresh: 1, leased: true }
       })
       .then(
@@ -890,6 +915,7 @@ export async function runShareSheetUITest(ctx) {
       save: copy.save,
       title: copy.title,
       cancel: copy.cancel,
+      postId: ctx.read('fixtures.json').postId,
     }),
     { mode: 0o600 }
   )
@@ -950,6 +976,15 @@ export async function runShareSheetUITest(ctx) {
     )
     throw new Error('share_sheet_ios_uitest_failed')
   }
+  const editorWidth = log.log.match(/CC101_IOS_EDITOR_WIDTH\|([0-9]{3})/)?.[1]
+  if (editorWidth)
+    console.log(
+      JSON.stringify({
+        editor: 'attached_focus_requests',
+        platform: 'ios',
+        widthPt: Number(editorWidth),
+      })
+    )
   const summary = JSON.parse(
     ctx.run('xcrun', ['xcresulttool', 'get', 'test-results', 'summary', '--path', result])
   )
@@ -1068,7 +1103,70 @@ export function assertShareReceivePrebuilt(root) {
  * N-AND-RECEIVE: the module's receiving-Activity androidTest on the owned emulator. It builds both
  * APKs first unless `ctx.shareReceivePrebuilt` says CI already built, scanned and placed them.
  */
-export function runShareReceiveTest(ctx) {
+
+async function proveAndroidEditedReceipt(ctx) {
+  const execute = ctx.spawnSync ?? spawnSync
+  const store = androidShareFileStore(ctx, execute)
+  ctx.maestro(OPEN_POST_FLOW)
+  const original = ctx.composerLayout().digest
+  ctx.maestro(NATIVE_COVER_FLOW, { MAESTRO_NATIVE_FACE_ENCODER: 'required' })
+  const edited = ctx.composerLayout().digest
+  if (edited === original) throw new Error('share_handoff_digest_mismatch')
+  const before = store.list()
+  ctx.run(ctx.adb, [
+    '-s',
+    ctx.device,
+    'shell',
+    'run-as',
+    SHARE_RECEIVER_PACKAGE,
+    'rm',
+    '-f',
+    'cache/received.png',
+  ])
+  const returnCursor = captureAndroidReceiverReturnCursor(ctx, execute)
+  ctx.maestro(COVERED_SHARE_FLOW)
+  const received = execute(
+    ctx.adb,
+    [
+      '-s',
+      ctx.device,
+      'exec-out',
+      'run-as',
+      SHARE_RECEIVER_PACKAGE,
+      'cat',
+      'cache/received.png',
+    ],
+    { timeout: 10_000, maxBuffer: 3 * 1024 * 1024 + 1 }
+  )
+  if (received.status !== 0 || !received.stdout || sha256(received.stdout) !== edited)
+    throw new Error('share_handoff_digest_mismatch')
+  await assertNativeFaceCoverLandmarks(received.stdout)
+  assertFreshShareFile(store, before, edited)
+  console.log(
+    JSON.stringify({
+      editedReceiver: {
+        originalSha256: original,
+        receivedSha256: edited,
+        bytes: received.stdout.length,
+      },
+    })
+  )
+  const recentTrace = captureAndroidReceiverReturnTrace(ctx, execute, returnCursor)
+  const returnOutput = ctx.maestro(CLOSE_POST_FLOW, {
+    MAESTRO_CC101_RECEIVER_RETURN: '1',
+  })
+  console.log(
+    JSON.stringify({
+      editedReceiverReturn: {
+        shape: readAndroidReceiverReturnShape(returnOutput),
+        recentTrace,
+      },
+    })
+  )
+  console.log('CC101_ANDROID_EDITED_RECEIVER_PASS')
+}
+
+export async function runShareReceiveTest(ctx) {
   const namespace = shareModuleNamespace(ctx.root)
   const expected = shareReceiveExpectedTests(ctx.root, namespace)
   if (ctx.shareReceivePrebuilt) assertShareReceivePrebuilt(ctx.root)
@@ -1093,6 +1191,12 @@ export function runShareReceiveTest(ctx) {
     '-t',
     path.join(ctx.root, SHARE_RECEIVE_APK),
   ])
+  try {
+    if (ctx.ownedDevice) await proveAndroidEditedReceipt(ctx)
+  } catch (error) {
+    ctx.run(ctx.adb, ['-s', ctx.device, 'uninstall', SHARE_RECEIVER_PACKAGE])
+    throw error
+  }
   const instrument = recorded(
     ctx,
     ctx.adb,
@@ -1198,7 +1302,7 @@ export async function runStory69ShareSheet(ctx) {
     fixture('real')
     ctx.maestro(CLOSE_FLOW)
     if (ctx.platform === 'ios') await runShareSheetUITest(ctx)
-    else runShareReceiveTest(ctx)
+    else await runShareReceiveTest(ctx)
     for (const id of SHARE_SHEET_NATIVE_CASES[ctx.platform]) mark(id)
     report.passed = true
     ctx.privateJson(name, report)

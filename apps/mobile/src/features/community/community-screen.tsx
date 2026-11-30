@@ -8,6 +8,7 @@ import {
 } from '@/components/android-share-card-presentation'
 import { focusShareCardElement, shareCardHeadingNode } from '@/src/lib/share-card-focus'
 import { shareCardPresentationSnapshot } from '@/src/lib/share-card-presentation'
+import { ShareCardSourceAccess } from '@/src/lib/share-card-source-access'
 import {
   type ShareCardSource,
   abortError,
@@ -358,17 +359,71 @@ export function CommunityScreen() {
   const [servedMode, setServedMode] = useState<CommunityFeedMode>('auto')
   const [experimentVariant, setExperimentVariant] =
     useState<CommunityExperimentVariant | null>(null)
+  const shareCardInvoker = useRef<{
+    node: (() => number | null) | null
+    member: string | null
+    resumeDetail?: () => boolean
+    access?: ShareCardSourceAccess
+    postId?: string
+  }>({
+    node: null,
+    member: null,
+  })
+  const updateShareCardAccess = useCallback(
+    (
+      available: boolean,
+      removedPost?: string,
+      transition: 'regular' | 'inactive' | 'denied' = 'regular'
+    ) => {
+      const member = mobileApplicationUserId()
+      const local = shareCardInvoker.current
+      const android = shareCardPresentationSnapshot().draft
+      const apply = (
+        access: ShareCardSourceAccess | undefined,
+        postId: string | undefined
+      ) => {
+        if (removedPost !== undefined) {
+          if (postId === removedPost) access?.retire()
+        } else if (transition === 'denied') {
+          access?.retire()
+        } else if (transition === 'inactive') {
+          access?.suspendAfterInactive()
+        } else {
+          access?.update(available)
+        }
+      }
+      if (local.member === member) apply(local.access, local.postId)
+      if (
+        android?.open &&
+        android.member === member &&
+        android.source.kind === 'community_post'
+      )
+        apply(android.sourceAccess, android.source.postId)
+    },
+    []
+  )
   const [realtimeAvailable, setCommunityAvailable] = useState(true)
   const [feedReadDenied, setFeedReadDeniedState] = useState(false)
   const feedReadDeniedRef = useRef(false)
-  const setFeedReadDenied = useCallback((denied: boolean) => {
-    feedReadDeniedRef.current = denied
-    setFeedReadDeniedState(denied)
-  }, [])
+  const setFeedReadDenied = useCallback(
+    (denied: boolean) => {
+      if (denied) updateShareCardAccess(false, undefined, 'denied')
+      feedReadDeniedRef.current = denied
+      setFeedReadDeniedState(denied)
+    },
+    [updateShareCardAccess]
+  )
   // Story 6.11: everything that follows availability closes with a ban.
-  const [bannedSanction, setBannedSanction] = useState<
+  const [bannedSanction, setBannedSanctionState] = useState<
     CommunityBannedError['sanction'] | null
   >(null)
+  const setBannedSanction = useCallback(
+    (sanction: CommunityBannedError['sanction'] | null) => {
+      if (sanction) updateShareCardAccess(false, undefined, 'denied')
+      setBannedSanctionState(sanction)
+    },
+    [updateShareCardAccess]
+  )
   const bannedRef = useRef(false)
   // A denial stops the sync for good, so an authorized read has to start a new one.
   const syncDeniedRef = useRef(false)
@@ -558,14 +613,6 @@ export function CommunityScreen() {
    * their timers and frames.
    */
   const openAndroidShareCard = useShareCardPresentationOpener()
-  const shareCardInvoker = useRef<{
-    node: (() => number | null) | null
-    member: string | null
-    resumeDetail?: () => boolean
-  }>({
-    node: null,
-    member: null,
-  })
   const [shareCardSource, setShareCardSource] = useState<ShareCardSource | null>(null)
   const [shareCardOpen, setShareCardOpen] = useState(false)
   const [webShareCardVisit, setWebShareCardVisit] = useState(0)
@@ -579,12 +626,23 @@ export function CommunityScreen() {
     opener: () => number | null,
     resumeDetail?: () => boolean
   ) => {
-    if (openAndroidShareCard({ kind: 'community_post', postId }, 'community', opener))
+    if (!communityAvailable) return
+    const access = new ShareCardSourceAccess(true)
+    if (
+      openAndroidShareCard(
+        { kind: 'community_post', postId },
+        'community',
+        opener,
+        access
+      )
+    )
       return
     shareCardInvoker.current = {
       node: opener,
       member: mobileApplicationUserId(),
       resumeDetail,
+      access,
+      postId,
     }
     // RN Web's modal portals share a z-index. Append the composer portal
     // after the active detail on each open, then keep it through dismissal.
@@ -599,6 +657,7 @@ export function CommunityScreen() {
       screenFocusedRef.current = true
       setScreenFocused(true)
       return () => {
+        shareCardInvoker.current.access?.retire()
         setShareCardSource(null)
         setShareCardOpen(false)
         screenFocusedRef.current = false
@@ -1104,7 +1163,7 @@ export function CommunityScreen() {
         setActionError({ error, fallbackKey: 'community.error.load' })
       }
     },
-    [selectPhoto, setIsLoadingMore, setNextCursor]
+    [selectPhoto, setIsLoadingMore, setNextCursor, setFeedReadDenied, setBannedSanction]
   )
 
   const announcePhoto = useCallback((post: CommunityFeedItem, atEnd = false) => {
@@ -1195,6 +1254,7 @@ export function CommunityScreen() {
           else unverified.push(...batch)
         }
       }
+      for (const id of evicted) updateShareCardAccess(false, id)
       // A transient batch failure protects whichever photo the member is reading now.
       unverified
         .filter((id) => id !== activePhotoRef.current)
@@ -1202,7 +1262,7 @@ export function CommunityScreen() {
       evictPhotos(evicted)
       return [...page, ...refreshed]
     },
-    [evictPhotos, reactionState, reportFeedFailure]
+    [evictPhotos, reactionState, reportFeedFailure, updateShareCardAccess]
   )
 
   const loadFeed = useCallback(
@@ -1397,6 +1457,7 @@ export function CommunityScreen() {
             if (syncDeniedRef.current) {
               syncDeniedRef.current = false
               setCommunityAvailable(true)
+              updateShareCardAccess(true)
               setSyncEpoch((epoch) => epoch + 1)
             }
             setFeedState('ready')
@@ -1746,8 +1807,12 @@ export function CommunityScreen() {
       }
     }
     // D3: shown content outlives a reconnect only while access was verified recently.
+    let wentToBackground = AppState.currentState === 'background'
+    let resumingFromInactive = false
     const verification = new CommunityVerification(() => {
-      if (active) setCommunityAvailable(false)
+      if (!active) return
+      setCommunityAvailable(false)
+      updateShareCardAccess(false)
     })
     const sync = new CommunitySyncState(communitySyncFromMobile(), mode, {
       rendered: () => [
@@ -1767,6 +1832,7 @@ export function CommunityScreen() {
       apply: (target) => {
         if (!active) return
         if (target.status === 'unavailable' || !isPublishedCommunityPhoto(target.post)) {
+          updateShareCardAccess(false, target.key)
           requestGenerationRef.current++
           detailGenerationRef.current++
           if (realtimeOpenPost.current === target.key) realtimeOpenPost.current = null
@@ -1825,8 +1891,17 @@ export function CommunityScreen() {
         // authorization, so routine reconnects and HTTP polling do not flicker. Content
         // hidden as unverified stays hidden until a catch-up reports 'connected'.
         const { visible, verify } = verification.update(state, realtime)
-        if (state === 'connected') setCommunityAvailable(true)
-        else if (!visible) setCommunityAvailable(false)
+        if (state === 'connected') {
+          setCommunityAvailable(true)
+          if (!feedReadDeniedRef.current) updateShareCardAccess(true)
+        } else if (!visible) {
+          setCommunityAvailable(false)
+          updateShareCardAccess(
+            false,
+            undefined,
+            state === 'recovering' && resumingFromInactive ? 'inactive' : 'regular'
+          )
+        }
         if (verify) void realtimeSyncRef.current?.catchUp()
         if (state !== 'connected' && state !== 'recovering') {
           requestGenerationRef.current++
@@ -1842,6 +1917,7 @@ export function CommunityScreen() {
           setBannedSanction(null)
         }
         if (state === 'denied') {
+          updateShareCardAccess(false, undefined, 'denied')
           syncDeniedRef.current = true
           setIsPostSheetVisible(false)
           actionControllerRef.current?.abort()
@@ -1878,10 +1954,14 @@ export function CommunityScreen() {
     realtimeSyncRef.current = sync
     sync.start(resolveMobileApiBaseUrl(), resolveMobileAccessToken)
     const lifecycle = AppState.addEventListener('change', (state) => {
+      if (state === 'background') wentToBackground = true
       if (state !== 'active') return
       // Revalidate before restoring anything shown before the app went to background.
+      resumingFromInactive = !wentToBackground
+      wentToBackground = false
       verification.foreground()
       sync.foreground()
+      resumingFromInactive = false
     })
     return () => {
       active = false
@@ -1904,6 +1984,7 @@ export function CommunityScreen() {
     setNextCursor,
     sponsorships,
     syncEpoch,
+    updateShareCardAccess,
   ])
 
   const modeLabel = useMemo(
@@ -3160,35 +3241,42 @@ export function CommunityScreen() {
     AccessibilityInfo.announceForAccessibility(edgeErrorText)
   }, [edgeErrorOwner, edgeErrorText, screenFocused, spotlightOpen])
 
-  const renderPhotoControl = (direction: 'previous' | 'next', disabled: boolean) => (
-    <Pressable
-      testID={`community-feed-${direction}`}
-      ref={direction === 'previous' ? previousPhotoControl : nextPhotoControl}
-      accessible
-      focusable
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      style={[
-        styles.outlineButton,
-        styles.photoControl,
-        { borderColor: palette.inkMuted },
-      ]}
-      onPress={() => browsePhoto(direction)}
-    >
-      <Text
+  const renderPhotoControl = (direction: 'previous' | 'next', disabled: boolean) => {
+    const label = t(
+      direction === 'next' && atLastLoaded && edgeStalled
+        ? 'community.feed.retry'
+        : `community.photoBrowser.${direction}`
+    )
+    // iOS can expose the Next button's paragraph as a second element after live font scaling.
+    const labelButton = Platform.OS === 'ios' && direction === 'next'
+    return (
+      <Pressable
+        testID={`community-feed-${direction}`}
+        ref={direction === 'previous' ? previousPhotoControl : nextPhotoControl}
+        accessible
+        focusable
+        accessibilityRole="button"
+        accessibilityLabel={labelButton ? label : undefined}
+        accessibilityState={{ disabled }}
         style={[
-          styles.outlineButtonText,
-          { color: disabled ? palette.inkMuted : palette.ink },
+          styles.outlineButton,
+          styles.photoControl,
+          { borderColor: palette.inkMuted },
         ]}
+        onPress={() => browsePhoto(direction)}
       >
-        {t(
-          direction === 'next' && atLastLoaded && edgeStalled
-            ? 'community.feed.retry'
-            : `community.photoBrowser.${direction}`
-        )}
-      </Text>
-    </Pressable>
-  )
+        <Text
+          accessible={labelButton ? false : undefined}
+          style={[
+            styles.outlineButtonText,
+            { color: disabled ? palette.inkMuted : palette.ink },
+          ]}
+        >
+          {label}
+        </Text>
+      </Pressable>
+    )
+  }
 
   const renderPhotoHeader = () => (
     <View style={styles.photoHeader}>
@@ -3607,6 +3695,7 @@ export function CommunityScreen() {
       <ScreenShareCardComposer
         key={webShareCardVisit}
         source={shareCardSource}
+        sourceAccess={shareCardInvoker.current.access}
         open={
           shareCardOpen && shareCardInvoker.current.member === mobileApplicationUserId()
         }

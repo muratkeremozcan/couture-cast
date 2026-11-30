@@ -1260,6 +1260,31 @@
       "warm_wet": "Quente e húmido"
     }
   },
+  "shareCardPrivacy": {
+    "hide": "Ocultar rostos",
+    "original": "Usar a original",
+    "editedPreview": "Pré-visualização editada",
+    "edit": "Editar coberturas",
+    "coverArea": "Área de cobertura",
+    "rendering": "A criar a pré-visualização…",
+    "secondCorner": "Primeiro canto marcado. Escolhe o canto oposto.",
+    "oppositeCorner": "Escolhe um canto na diagonal oposta ao primeiro.",
+    "renderFailed": "Não foi possível carregar a pré-visualização editada. Tenta de novo.",
+    "retryPreview": "Recriar pré-visualização",
+    "review": "Confirmar coberturas",
+    "undo": "Anular a última cobertura",
+    "coverCount_one": "{{count}} cobertura colocada.",
+    "coverCount_other": "{{count}} coberturas colocadas.",
+    "position": "Posição a {{horizontal}}% da esquerda e a {{vertical}}% do topo.",
+    "moveMarker": "Mover o marcador",
+    "markCorner": "Marcar canto",
+    "markerInstructions": "Move o marcador e escolhe «{{markCorner}}». Repete para o canto oposto.",
+    "ArrowLeft": "Mover o marcador para a esquerda",
+    "ArrowRight": "Mover o marcador para a direita",
+    "ArrowUp": "Mover o marcador para cima",
+    "ArrowDown": "Mover o marcador para baixo",
+    "instructions": "Toca em dois cantos opostos à volta de cada rosto. Verifica se todos os rostos que queres ocultar estão totalmente cobertos."
+  },
   "feedback": {
     "save": "Guardar",
     "saving": "A guardar",

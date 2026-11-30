@@ -38,6 +38,7 @@ describe('TalkBack driver handoff', () => {
       const start = source.indexOf(marker) + marker.length
       const end = source.indexOf("} else if (command === 'a11y'", start)
       const previousService = initiallyEnabled ? 'owned.reader/Service' : 'null'
+      const postId = 'cc68-native-00000000-0000-4000-8000-000000000101'
       let touchExploration = initiallyEnabled
       let modalOpen = true
       let instrumented = false
@@ -56,7 +57,7 @@ describe('TalkBack driver handoff', () => {
         requireDevice: () => undefined,
         activeLocale: 'en-US',
         platform: 'android',
-        read: () => ({}),
+        read: (name) => (name === 'fixtures.json' ? { postId } : {}),
         device: 'owned-device',
         adb: '/owned/adb',
         appId: 'com.couturecast.story68',
@@ -78,8 +79,11 @@ describe('TalkBack driver handoff', () => {
           if (binary === 'bash' && args[1] === 'enable') touchExploration = true
           if (args.includes('instrument')) {
             assert.equal(touchExploration, true, 'TalkBack must recover from Maestro')
+            const postArg = args.indexOf('story101PostId')
+            assert.ok(postArg >= 0)
+            assert.equal(args[postArg + 1], postId)
             instrumented = true
-            return 'OK (2 tests)'
+            return 'CC101_ANDROID_EDITOR_FOCUS_PASS|392\nOK (3 tests)'
           }
           if (args.includes('settings')) {
             const [, operation, , key, value] = args.slice(args.indexOf('settings'))
@@ -97,6 +101,7 @@ describe('TalkBack driver handoff', () => {
       assert.equal(instrumented, true)
       // The closed evidence is printed on a passing run too, and no failure summary is.
       assert.equal(logs.filter((line) => line.includes('talkbackEvidence')).length, 1)
+      assert.ok(logs.some((line) => line.includes('"widthDp":392')))
       assert.equal(
         logs.some((line) => line.includes('talkbackComposer')),
         false

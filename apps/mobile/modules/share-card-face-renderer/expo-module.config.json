@@ -1,0 +1,7 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["ShareCardFaceRendererModule"] },
+  "android": {
+    "modules": ["expo.modules.sharecardfacerenderer.ShareCardFaceRendererModule"]
+  }
+}

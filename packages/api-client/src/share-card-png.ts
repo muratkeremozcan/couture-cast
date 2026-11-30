@@ -4,11 +4,15 @@ const signature = [137, 80, 78, 71, 13, 10, 26, 10]
 function uint32(bytes: Uint8Array, offset: number): number {
   return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(offset)
 }
+const crcTable = Uint32Array.from({ length: 256 }, (_, index) => {
+  let crc = index
+  for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0)
+  return crc
+})
 function crc32(bytes: Uint8Array): number {
   let crc = 0xffffffff
   for (const byte of bytes) {
-    crc ^= byte
-    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0)
+    crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 255]!
   }
   return (crc ^ 0xffffffff) >>> 0
 }
@@ -62,6 +66,12 @@ export function validateShareCardPng(bytes: Uint8Array): void {
   if (state !== 'end') throw new Error('invalid_png')
 }
 
+const base64Alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+const base64Value = new Uint8Array(128)
+for (let index = 0; index < base64Alphabet.length; index++) {
+  base64Value[base64Alphabet.charCodeAt(index)] = index
+}
+
 /** Portable bounded base64 decoder, including Hermes runtimes without atob. */
 export function decodeShareCardBase64(base64: string): Uint8Array<ArrayBuffer> {
   if (
@@ -70,18 +80,18 @@ export function decodeShareCardBase64(base64: string): Uint8Array<ArrayBuffer> {
     !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(base64)
   )
     throw new Error('invalid_png')
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
   const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0
   const output = new Uint8Array((base64.length / 4) * 3 - padding)
   let at = 0
   for (let i = 0; i < base64.length; i += 4) {
     const block =
-      (alphabet.indexOf(base64[i]!) << 18) |
-      (alphabet.indexOf(base64[i + 1]!) << 12) |
-      (Math.max(0, alphabet.indexOf(base64[i + 2]!)) << 6) |
-      Math.max(0, alphabet.indexOf(base64[i + 3]!))
-    for (const shift of [16, 8, 0])
-      if (at < output.length) output[at++] = (block >>> shift) & 255
+      (base64Value[base64.charCodeAt(i)]! << 18) |
+      (base64Value[base64.charCodeAt(i + 1)]! << 12) |
+      (base64Value[base64.charCodeAt(i + 2)]! << 6) |
+      base64Value[base64.charCodeAt(i + 3)]!
+    output[at++] = block >>> 16
+    if (at < output.length) output[at++] = block >>> 8
+    if (at < output.length) output[at++] = block
   }
   validateShareCardPng(output)
   return output

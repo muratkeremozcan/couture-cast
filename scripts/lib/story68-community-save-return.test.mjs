@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 import { parseAllDocuments } from 'yaml'
 
 const root = new URL('../../', import.meta.url)
@@ -40,7 +41,18 @@ test('real Community Save extracts the original before leaving detail for the ne
       "maestro('maestro/story68/save.yaml')",
       "extract('post')",
       "mark('M-POST M-SAVE')",
+      'await proveEditedCommunitySave(extract, mark)',
       "maestro('maestro/story68/close-post-share.yaml')",
+      'const detector = await runNativeFaceDetectorProbe({',
+      'root,',
+      'device,',
+      'platform,',
+      'appId,',
+      'adb,',
+      'run,',
+      'openUrl,',
+      '})',
+      'console.log(JSON.stringify({ osLocalFaceDetector: detector }))',
       "if (platform === 'ios') {",
       "maestro('maestro/story68/community-draft-background-ios.yaml')",
       "mark('M-A11Y:community-draft-native-host-foreground')",
@@ -53,7 +65,8 @@ test('real Community Save extracts the original before leaving detail for the ne
 test('Community detail exposes the exact saved post before Back restores the Today tab', () => {
   // Android API36 and API32 run 46375641230 showed Back and the fixture Share control
   // after real Save. The failed Today tap had no tab to select on that screen.
-  const [dismiss, detail, fixture, leave, gone, tab, ...extra] = flow('close-post-share')
+  const [, dismiss, detail, fixture, leave, gone, tab, ...extra] =
+    flow('close-post-share')
   assert.deepEqual(extra, [], 'one Back and no recovery commands')
   assert.equal(subflow(dismiss), 'dismiss-share-card.yaml')
   assert.equal(detail.extendedWaitUntil.visible.id, postDetail)
@@ -68,6 +81,47 @@ test('Community detail exposes the exact saved post before Back restores the Tod
   const [today, outfit] = flow('open-outfit')
   assert.deepEqual(today.tapOn, { id: todayTab })
   assert.equal(subflow(outfit), '../subflows/open-today-outfit-details.yaml')
+})
+
+test('Step 101 receiver return dismisses only a visible composer before checking its owned post', () => {
+  const [{ runFlow: receiver }, { runFlow: ordinary }, { extendedWaitUntil: detail }] =
+    flow('close-post-share')
+  const [dismiss, closed] = receiver.commands
+  assert.equal(receiver.commands.length, 2)
+  assert.equal(subflow(dismiss), 'dismiss-share-card.yaml')
+  const selector = dismiss.runFlow.when.visible.id
+  assert.equal(selector, 'share-card-(title|save|cancel|preview-loaded-.*)')
+  assert.deepEqual(closed, { assertNotVisible: { id: selector } })
+  assert.equal(detail.visible.id, postDetail)
+
+  const enabled = (branch, env) => runInNewContext(branch.when.true.slice(2, -1), env)
+  const receiverEnv = { MAESTRO_CC101_RECEIVER_RETURN: '1' }
+  assert.equal(enabled(receiver, receiverEnv), true)
+  assert.equal(enabled(ordinary, receiverEnv), false)
+  assert.equal(enabled(receiver, {}), false)
+  assert.equal(enabled(ordinary, {}), true)
+
+  const composerIsVisible = (elements) =>
+    elements.some((id) => new RegExp(`^${selector}$`).test(id))
+  assert.equal(composerIsVisible([postDetail, 'share-card-title']), true)
+  assert.equal(composerIsVisible([back, postDetail, postShare]), false)
+})
+
+test('Step 101 real chooser waits for the composer or its exact owned post', () => {
+  const receipt = flow('share-covered-community-android')
+  assert.deepEqual(receipt.at(-2), { tapOn: { text: 'CC69 Receiver' } })
+  const { extendedWaitUntil: returned } = receipt.at(-1)
+  assert.equal(returned.timeout, 20_000)
+  const fixtureId = 'cc68-native-00000000-0000-4000-8000-000000000101'
+  const opener = postShare.replace('${MAESTRO_POST_ID}', fixtureId)
+  const selector = new RegExp(
+    returned.visible.id.replace('${MAESTRO_POST_ID}', fixtureId)
+  )
+  assert.equal(selector.test('share-card-title'), true)
+  assert.equal(selector.test(opener), true)
+  for (const unrelated of [postDetail, back, 'chooser', opener + '-other']) {
+    assert.equal(selector.test(unrelated), false)
+  }
 })
 
 test('ordinary iOS cancellation still requires a restored tab', () => {

@@ -1,3 +1,4 @@
+// Learning path Step 101: Cover faces in the native Community Share card.
 // Learning path Step 49: Native platform sharing.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-49-native-platform-sharing
 import { Platform } from 'react-native'
@@ -210,6 +211,31 @@ describe('U-SHARE-LIB-BYTES: only the previewed bytes reach the share sheet', ()
     expect(shareFiles()).toHaveLength(1)
     expect(mocks.shareFile).not.toHaveBeenCalled()
   })
+  it.each(['ios', 'android'] as const)(
+    'Step 101 %s: tampered edited bytes cannot reach the file writer or system sheet',
+    async (os) => {
+      setOS(os)
+      const source = { kind: 'community_post', postId: 'synthetic-photo' } as const
+      const edited = {
+        originalSha256: card.sha256,
+        card: {
+          ...card,
+          pngBase64: tamperedPngBase64(card.pngBase64),
+          sha256: 'b'.repeat(64),
+        },
+      }
+      await expect(
+        shareShareCard({ ...input, source }, options({ editedCard: edited }))
+      ).rejects.toThrow('render')
+      expect(mocks.prepare).toHaveBeenCalledWith(
+        { ...input, source, purpose: 'share' },
+        expect.any(AbortSignal)
+      )
+      expect(mocks.write).not.toHaveBeenCalled()
+      expect(mocks.shareFile).not.toHaveBeenCalled()
+    }
+  )
+
   it('an anchor that cannot be measured hands off with no anchor', async () => {
     await shareShareCard(
       input,

@@ -1,0 +1,65 @@
+appId: ${MAESTRO_APP_ID}
+---
+# Step 101: cover both synthetic faces through the product editor at its rendered scale.
+- scrollUntilVisible:
+    element:
+      id: share-card-hide-faces
+    direction: DOWN
+    timeout: 12000
+    centerElement: true
+- tapOn:
+    id: share-card-hide-faces
+- scrollUntilVisible:
+    element:
+      id: share-card-cover-area
+    direction: UP
+    timeout: 12000
+    centerElement: true
+- tapOn:
+    id: share-card-cover-area
+    point: '12%, 10%'
+- tapOn:
+    id: share-card-cover-area
+    point: '36%, 33%'
+- tapOn:
+    id: share-card-cover-area
+    point: '64%, 10%'
+- tapOn:
+    id: share-card-cover-area
+    point: '88%, 33%'
+- scrollUntilVisible:
+    element:
+      id: share-card-review-covers
+    direction: DOWN
+    timeout: 12000
+    centerElement: true
+- assertVisible:
+    id: share-card-cover-status
+    text: '2 covers placed.'
+- tapOn:
+    id: share-card-review-covers
+# The original loaded preview is still visible while Expo Go encodes the edit.
+- extendedWaitUntil:
+    visible:
+      id: share-card-preview-loaded(-.*)?
+      above:
+        id: share-card-edit-covers
+    timeout: 20000
+    label: 'edited_preview_not_loaded'
+- scrollUntilVisible:
+    element:
+      id: share-card-edit-covers
+    direction: DOWN
+    timeout: 12000
+    centerElement: true
+- runFlow:
+    when:
+      true: ${typeof MAESTRO_NATIVE_FACE_ENCODER === 'string' && MAESTRO_NATIVE_FACE_ENCODER === 'required'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: share-card-edited-native-encoder
+          direction: UP
+          timeout: 12000
+      - assertVisible:
+          id: share-card-edited-native-encoder

@@ -51,10 +51,21 @@ final class ShareCardShareSheetUITests: XCTestCase {
     let posted: Bool
   }
 
-  struct Copy: Decodable { let share: String; let shareClosed: String; let save: String }
+  struct Copy: Decodable {
+    let share: String
+    let sharing: String
+    let shareClosed: String
+    let save: String
+    let postId: String
+  }
 
   /// The harness's answer to a handoff check: 200 with the proof, 409 with a closed code.
-  struct HandoffReport: Decodable { let fresh: Int?; let leased: Bool?; let code: String? }
+  struct HandoffReport: Decodable {
+    let fresh: Int?
+    let leased: Bool?
+    let code: String?
+    let maskedLandmarks: Bool?
+  }
 
   enum ReadError: Error { case unavailable, timedOut }
 
@@ -70,6 +81,10 @@ final class ShareCardShareSheetUITests: XCTestCase {
     dismissShareSheetIfPresent()
     fixture("real")
     closeShareCardIfOpen(app)
+    if element("community-post-detail").exists {
+      let back = element("app-top-bar-back")
+      if back.isHittable { back.tap() }
+    }
   }
 
   func element(_ id: String) -> XCUIElement {
@@ -202,6 +217,100 @@ final class ShareCardShareSheetUITests: XCTestCase {
     return digest
   }
 
+
+  private func latestFocus() -> FocusObservation? {
+    try? read("/focus-observation", as: FocusObservation.self)
+  }
+
+  private func assertPostedFocus(_ identifier: String, after previous: FocusObservation?) throws {
+    _ = try poll("/focus-observation", as: FocusObservation.self) {
+      (previous == nil || $0.session != previous?.session || $0.sequence > (previous?.sequence ?? -1))
+        && $0.posted && $0.attached && $0.identifier == identifier
+    }
+  }
+
+  /// Step 101: exercise the real Community opener and place two covers in photo coordinates.
+  func openEditedCommunityCard(_ postId: String) throws -> String {
+    element("tab-community").tap()
+    let post = element("community-card-title-\(postId)")
+    let next = element("community-feed-next")
+    XCTAssertTrue(next.waitForExistence(timeout: 20))
+    for _ in 0..<2 where !post.exists && next.isEnabled { next.tap() }
+    for _ in 0..<8 where !post.isHittable { app.swipeUp() }
+    XCTAssertTrue(post.isHittable, "owned synthetic post reachable")
+    post.tap()
+    let opener = element("community-share-card-open-\(postId)")
+    for _ in 0..<8 where !opener.isHittable { app.swipeUp() }
+    XCTAssertTrue(opener.isHittable, "owned Community opener reachable")
+    opener.tap()
+    let prefix = "share-card-preview-loaded-"
+    let loaded = app.images.matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix)).firstMatch
+    XCTAssertTrue(loaded.waitForExistence(timeout: 20))
+    let original = String(loaded.identifier.dropFirst(prefix.count))
+    let hide = element("share-card-hide-faces")
+    for _ in 0..<6 where !hide.isHittable { app.swipeUp() }
+    XCTAssertTrue(hide.isHittable)
+    let beforeOpen = latestFocus()
+    hide.tap()
+    try assertPostedFocus("share-card-privacy-title", after: beforeOpen)
+
+    // Device geometry and posted accessibility focus are distinct proofs.
+    XCTAssertLessThanOrEqual(app.frame.width, 440, "phone-sized viewport")
+    let area = element("share-card-cover-area")
+    for _ in 0..<6 where !area.isHittable || area.frame.minY < app.frame.minY + 96 {
+      app.swipeDown(velocity: .slow)
+    }
+    XCTAssertTrue(area.isHittable)
+    XCTAssertGreaterThan(area.frame.width, 0)
+    XCTAssertLessThanOrEqual(area.frame.width, app.frame.width)
+    XCTAssertEqual(area.frame.width / area.frame.height, 936.0 / 900.0, accuracy: 0.02)
+    let place = { (left: Double, right: Double) in
+      area.coordinate(withNormalizedOffset: CGVector(dx: left, dy: 0.10)).tap()
+      area.coordinate(withNormalizedOffset: CGVector(dx: right, dy: 0.33)).tap()
+    }
+    place(0.12, 0.36)
+    let undo = element("share-card-undo-cover")
+    for _ in 0..<6 where !undo.isHittable { app.swipeUp() }
+    XCTAssertTrue(undo.isHittable && undo.isEnabled)
+    let beforeUndo = latestFocus()
+    undo.tap()
+    try assertPostedFocus("share-card-cover-area", after: beforeUndo)
+    XCTAssertFalse(undo.exists, "Undo removed the only cover")
+
+    for _ in 0..<6 where !area.isHittable || area.frame.minY < app.frame.minY + 96 {
+      app.swipeDown(velocity: .slow)
+    }
+    XCTAssertTrue(area.isHittable)
+    place(0.12, 0.36)
+    place(0.64, 0.88)
+    let attachment = XCTAttachment(screenshot: app.screenshot())
+    attachment.name = "Step 101 synthetic Community editor"
+    attachment.lifetime = .keepAlways
+    add(attachment)
+    let review = element("share-card-review-covers")
+    for _ in 0..<6 where !review.isHittable { app.swipeUp() }
+    XCTAssertTrue(review.isHittable && review.isEnabled)
+    fixture("face_encode_failure_once")
+    let beforeFailure = latestFocus()
+    review.tap()
+    let retry = element("share-card-retry-preview")
+    XCTAssertTrue(retry.waitForExistence(timeout: 20))
+    try assertPostedFocus("share-card-retry-preview", after: beforeFailure)
+    XCTAssertFalse(element("share-card-save").isEnabled)
+    XCTAssertFalse(element("share-card-share").isEnabled)
+    let beforeReview = latestFocus()
+    retry.tap()
+    let approved = app.images.matching(NSPredicate(
+      format: "identifier BEGINSWITH %@ AND identifier != %@", prefix, prefix + original
+    )).firstMatch
+    XCTAssertTrue(approved.waitForExistence(timeout: 20))
+    try assertPostedFocus("share-card-privacy-title", after: beforeReview)
+    XCTAssertTrue(element("share-card-edited-native-encoder").waitForExistence(timeout: 10), "native face encoder produced the approved preview")
+    let digest = String(approved.identifier.dropFirst(prefix.count))
+    XCTAssertNotNil(digest.range(of: "^[a-f0-9]{64}$", options: .regularExpression))
+    return digest
+  }
+
   /// Scrolls Share into view and waits until it can be pressed.
   func readyShare() -> XCUIElement {
     let share = element("share-card-share")
@@ -311,6 +420,60 @@ final class ShareCardShareSheetUITests: XCTestCase {
     XCTAssertEqual(handoff.fresh, 1, "exactly one fresh handoff file")
     XCTAssertEqual(handoff.leased, true, "the handoff file holds the previewed bytes inside its lease")
     print("CC69_PRESENTER_HANDOFF_PASS")
+  }
+
+  func testEditedCommunityPreviewReachesUIKitAndRestoresOpenerFocus() throws {
+    let labels = try localizedCopy()
+    fixture("real")
+    let digest = try openEditedCommunityCard(labels.postId)
+    let share = readyShare()
+    let previousAnchor = try read("/share-anchor", as: AnchorReport.self)
+    let previousItem = try read("/share-item", as: ItemReport.self)
+    XCTAssertNotNil(try read("/share-handoff/mark", as: HandoffReport.self, within: 30))
+    share.tap()
+    let item = try poll("/share-item", as: ItemReport.self) { $0.id != previousItem?.id }
+    XCTAssertTrue(item.itemIsFileURL)
+    XCTAssertEqual(item.itemSha256, digest)
+
+    // UIKit can request the placeholder while it loads activities. Wait for the actual
+    // presentation and the localized opening feedback before attempting dismissal.
+    let anchor = try poll("/share-anchor", as: AnchorReport.self) {
+      $0.session != previousAnchor?.session || $0.sequence != previousAnchor?.sequence
+    }
+    XCTAssertTrue(anchor.presented, "edited card presented by the top-most controller")
+    XCTAssertTrue(anchor.mainThread, "edited card presented on the main thread")
+    let publicName = NSPredicate(format: "label == %@ OR label == %@", "couturecast-card.png", "couturecast-card")
+    XCTAssertTrue(
+      app.descendants(matching: .any).matching(publicName).firstMatch.waitForExistence(timeout: 10),
+      "edited sheet header shows the public filename")
+
+    let feedback = element("share-card-feedback")
+    let settlementFacts = {
+      let feedbackPresent = feedback.exists
+      let label = feedbackPresent ? feedback.label : ""
+      return "modernClose=\(self.shareSheetClose().exists) legacyClose=\(self.legacyShareSheetClose().exists) "
+        + "activityList=\(self.element("ActivityListView").exists) composer=\(self.element("share-card-title").exists) "
+        + "feedback=\(feedbackPresent) opening=\(label == labels.sharing) closed=\(label == labels.shareClosed) "
+        + "error=\(self.element("share-card-error").exists)"
+    }
+    XCTAssertTrue(waitUntil(20) { feedback.exists && feedback.label == labels.sharing },
+                  "edited opening feedback: \(settlementFacts())")
+    XCTAssertTrue(closeShareSheet(settlingOn: labels.shareClosed), "edited shareClosed: \(settlementFacts())")
+    XCTAssertTrue(waitForShareSheet(false, timeout: 10), "edited share sheet dismissed: \(settlementFacts())")
+
+    let handoff = try XCTUnwrap(
+      read("/share-handoff/check?digest=\(digest)&edited=true", as: HandoffReport.self, accepting: [409], within: 60))
+    XCTAssertNil(handoff.code)
+    XCTAssertEqual(handoff.fresh, 1)
+    XCTAssertEqual(handoff.leased, true)
+    XCTAssertEqual(handoff.maskedLandmarks, true, "both synthetic faces are covered in the UIKit item's bytes")
+    print("CC101_IOS_EDITED_ITEM_PASS")
+
+    let beforeCancel = latestFocus()
+    closeShareCardIfOpen(app)
+    try assertPostedFocus("community-share-card-open-\(labels.postId)", after: beforeCancel)
+    print("CC101_IOS_EDITOR_FOCUS_PASS")
+    print("CC101_IOS_EDITOR_WIDTH|\(Int(app.frame.width))")
   }
 
   /// M-SHARE-FAILED's focus half, which Maestro cannot observe: a failed share shows the error and

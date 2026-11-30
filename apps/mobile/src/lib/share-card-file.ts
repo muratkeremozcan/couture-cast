@@ -2,7 +2,11 @@
 import { shareCardFixtureMode } from './share-card-native-fixture'
 import * as FileSystem from 'expo-file-system/legacy'
 import * as Crypto from 'expo-crypto'
-import { decodeShareCardBase64, type PreparedShareCard } from '@couture/api-client'
+import {
+  abortError,
+  decodeShareCardBase64,
+  type PreparedShareCard,
+} from '@couture/api-client'
 import {
   enqueueShareCardCleanup,
   reserveShareCardFile,
@@ -51,11 +55,15 @@ export async function deleteShareCardFile(fileUri: string) {
 export async function writeVerifiedShareCardFile(
   card: PreparedShareCard,
   prefix: ShareCardFilePrefix,
-  expectedSha256: string = card.sha256
+  expectedSha256: string = card.sha256,
+  isCurrent: () => boolean = () => true
 ) {
-  if (card.sha256 !== expectedSha256) throw new Error('render')
-  if ((await digestHex(decodeShareCardBase64(card.pngBase64))) !== card.sha256)
+  const { pngBase64, sha256 } = card
+  if (!isCurrent()) throw abortError('Share card file cancelled')
+  if (sha256 !== expectedSha256) throw new Error('render')
+  if ((await digestHex(decodeShareCardBase64(pngBase64))) !== sha256)
     throw new Error('render')
+  if (!isCurrent()) throw abortError('Share card file cancelled')
   const entry = `${shareCardCacheDirectory()}${prefix}-${Crypto.randomUUID()}`
   const fileUri =
     prefix === 'cc68' ? `${entry}.png` : `${entry}/${SHARE_CARD_PUBLIC_NAME}`
@@ -65,7 +73,8 @@ export async function writeVerifiedShareCardFile(
     await FileSystem.makeDirectoryAsync(fileUri.slice(0, fileUri.lastIndexOf('/') + 1), {
       intermediates: true,
     })
-    await FileSystem.writeAsStringAsync(fileUri, card.pngBase64, {
+    if (!isCurrent()) throw abortError('Share card file cancelled')
+    await FileSystem.writeAsStringAsync(fileUri, pngBase64, {
       encoding: FileSystem.EncodingType.Base64,
     })
   } catch (failure) {

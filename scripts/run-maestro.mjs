@@ -140,6 +140,10 @@ import {
   runPrivateMaestro,
   startIssuedCodeFile,
 } from './lib/guest-preview-conversion.mjs'
+import {
+  EXPO_GO_FACE_COVER_FLOW,
+  expoGoFaceCoverFixture,
+} from './lib/story101-expo-go-fixture.mjs'
 import { EXPO_GO_VERSION } from './lib/expo-go-version.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
@@ -1724,10 +1728,19 @@ const WEATHER_DOUBLE_ORIGIN =
  * flow's empty member, and the long root `community-comments.yaml` replies to.
  * See `mobileE2EFlowStateHooks` for when each hook runs.
  */
-const FLOW_STATE_HOOKS = mobileE2EFlowStateHooks({
-  locationSentinelKeySuffix: LOCATION_SENTINEL_KEY_SUFFIX,
-  cleanupComments: cleanupCommunityCommentFixtures,
-})
+const FLOW_STATE_HOOKS = {
+  ...mobileE2EFlowStateHooks({
+    locationSentinelKeySuffix: LOCATION_SENTINEL_KEY_SUFFIX,
+    cleanupComments: cleanupCommunityCommentFixtures,
+  }),
+  [EXPO_GO_FACE_COVER_FLOW]: expoGoFaceCoverFixture(() => {
+    const { url, serviceRoleKey } = resolveLocalSupabase(process.env, readSupabaseStatus)
+    const { createClient } = require('@supabase/supabase-js')
+    return createClient(url, serviceRoleKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    }).storage.from('community-images')
+  }),
+}
 
 const withMobileE2EPrisma = async (work) => {
   const prisma = new PrismaClient({ datasourceUrl: mobileE2eDatabaseUrl() })
@@ -4947,6 +4960,7 @@ const USER_SCOPED_FLOWS = [
   // Story 6.4: replies to a long root seeded and removed by its per-flow
   // hooks, which only a serial run calls.
   COMMUNITY_COMMENTS_FLOW,
+  EXPO_GO_FACE_COVER_FLOW,
   // Story 7.6: deletes the dress its per-flow hook seeds, and the after hook
   // proves the DELETE landed; only a serial run calls those hooks.
   GARMENT_DELETE_FLOW,

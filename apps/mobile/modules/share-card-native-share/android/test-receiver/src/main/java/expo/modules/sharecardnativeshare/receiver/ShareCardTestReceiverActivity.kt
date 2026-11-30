@@ -29,7 +29,19 @@ class ShareCardTestReceiverActivity : Activity() {
         .putExtra("clipItems", intent.clipData?.itemCount ?: 0)
         .putExtra("extras", ArrayList(intent.extras?.keySet().orEmpty().sorted()))
     try {
-      val bytes = contentResolver.openInputStream(stream!!)!!.use { it.readBytes() }
+      val bytes = contentResolver.openInputStream(stream!!)!!.use { input ->
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        while (true) {
+          val count = input.read(buffer)
+          if (count == -1) break
+          require(output.size() + count <= 3 * 1024 * 1024)
+          output.write(buffer, 0, count)
+        }
+        output.toByteArray()
+      }
+      // Private fixture evidence, read by the owned emulator harness after the chooser settles.
+      cacheDir.resolve("received.png").writeBytes(bytes)
       result.putExtra(
         "sha256",
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) },

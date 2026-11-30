@@ -1,3 +1,4 @@
+// Learning path Step 101: Cover faces in the native Community Share card.
 // Learning path Step 48: Safe branded share-card export.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-48-safe-branded-share-card-export
 // Learning path Step 49: Native platform sharing.
@@ -136,6 +137,21 @@ describe('native immutable file and permission adapter', () => {
       expect(mocks.originalSave).not.toHaveBeenCalled()
     }
   )
+  it.each(['ios', 'android'] as const)(
+    'Step 101 %s: mismatched reviewed digest stops before writing or calling the photo library',
+    async (os) => {
+      platform(os, os === 'ios' ? 26 : 34)
+      mocks.originalAvailable = true
+      const edited = { ...card, sha256: 'b'.repeat(64) }
+      await expect(
+        saveShareCard(edited, new AbortController().signal, () => true)
+      ).rejects.toThrow('render')
+      expect(mocks.write).not.toHaveBeenCalled()
+      expect(mocks.originalSave).not.toHaveBeenCalled()
+      expect(mocks.nativeSave).not.toHaveBeenCalled()
+    }
+  )
+
   it('requests the iOS original-resource module by its Swift module name', () => {
     expect(mocks.photoSaveName).toBe('ShareCardPhotoSave')
     platform('ios', 26)

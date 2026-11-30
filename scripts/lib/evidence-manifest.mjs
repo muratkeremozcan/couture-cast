@@ -35,11 +35,12 @@ export const APP_INPUTS = [
 // tree (TEA, Antigravity r9: a false rerun is cheap, a false pass is not).
 const SERVER_INPUTS = ['apps/api', 'packages/db', 'supabase']
 const SHARED_INPUTS = [...APP_INPUTS, 'maestro']
-// Data the story68 native harness reads: the native Supabase bootstrap and Maestro flow budgets.
+// Data the native harness reads for setup, flow budgets, and synthetic photo evidence.
 const HARNESS_DATA = [
   'scripts/lib/fixtures',
   'scripts/ci/native-supabase-bootstrap.sql',
   'scripts/maestro-flow-durations.json',
+  'playwright/support/fixtures/share-card-worker-portraits.png',
 ]
 
 /**

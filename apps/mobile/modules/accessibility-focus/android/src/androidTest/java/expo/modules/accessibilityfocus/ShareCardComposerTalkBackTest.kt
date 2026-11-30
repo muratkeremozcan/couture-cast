@@ -7,6 +7,8 @@ package expo.modules.accessibilityfocus
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Instrumentation
 import android.app.UiAutomation
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Rect
 import android.os.SystemClock
 import android.os.Bundle
@@ -19,6 +21,7 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.math.abs
 
 /** Real TalkBack and the real signed-in Story68 app, separate from module fixture activities. */
 @RunWith(AndroidJUnit4::class)
@@ -106,12 +109,51 @@ class ShareCardComposerTalkBackTest {
   }
   private fun label(node: AccessibilityNodeInfo) = (node.contentDescription ?: node.text ?: "").toString()
 
+  private fun showOnScreen(id: String) {
+    find(id)?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
+  }
+
+  private fun waitForCoverStatus(expected: String) {
+    showOnScreen("share-card-cover-status")
+    waitFor(expected) {
+      find("share-card-cover-status")?.let { it.isVisibleToUser && label(it) == expected } == true
+    }
+  }
+
+  private fun waitForMarker(horizontal: Int, vertical: Int) {
+    waitFor("Placement marker at $horizontal% across, $vertical% down") {
+      all().any { it.isVisibleToUser && label(it) == "Position $horizontal% across, $vertical% down." }
+    }
+  }
+
+  /** The center of the rectangle placed between (50%, 50%) and (55%, 55%). */
+  private fun coverInteriorPixel(): Int? {
+    val area = find("share-card-cover-area")?.takeIf { it.isVisibleToUser } ?: return null
+    val bounds = Rect()
+    area.getBoundsInScreen(bounds)
+    if (bounds.isEmpty || abs(bounds.width().toDouble() / bounds.height() - 936.0 / 900.0) > 0.02) return null
+    val screenshot = automation.takeScreenshot() ?: return null
+    try {
+      if (!Rect(0, 0, screenshot.width, screenshot.height).contains(bounds)) return null
+      val pixels = screenshot.copy(Bitmap.Config.ARGB_8888, false) ?: return null
+      try {
+        val x = bounds.left + (bounds.width() * 0.525).toInt()
+        val y = bounds.top + (bounds.height() * 0.525).toInt()
+        return pixels.getPixel(x, y)
+      } finally {
+        pixels.recycle()
+      }
+    } finally {
+      screenshot.recycle()
+    }
+  }
+
   private fun shell(command: String): String = ParcelFileDescriptor.AutoCloseInputStream(
     automation.executeShellCommand(command)
   ).use { String(it.readBytes()) }
 
   private fun fixture(mode: String) {
-    require(mode in listOf("real", "deferred", "release"))
+    require(mode in listOf("real", "deferred", "release", "face_encode_failure_once"))
     // Runtime.exec treats shell quotes as literal URI characters.
     val result = shell("am start -W -a android.intent.action.VIEW -d couturecast-story68://__story68__/share-card?mode=$mode com.couturecast.story68")
     assertTrue("Fixture $mode must reach the Story68 activity: $result", result.lineSequence().any { it.trim() == "Status: ok" })
@@ -153,6 +195,110 @@ class ShareCardComposerTalkBackTest {
         .any { it.id.contains("com.google.android.marvin.talkback") }
     }
     waitFor("Active window available") { automation.rootInActiveWindow != null }
+  }
+
+  @Test
+  fun actualTalkBackCommunityFaceEditorFocusAndRecovery() {
+    awaitTalkBackReady()
+    fixture("real")
+    closeComposerIfOpen()
+    // Arm the one-shot failure before the real composer opens.
+    fixture("face_encode_failure_once")
+    val postId = requireNotNull(InstrumentationRegistry.getArguments().getString("story101PostId"))
+    require(postId.matches(Regex("cc68-native-[a-f0-9-]{36}")))
+    val opener = "community-share-card-open-$postId"
+    val title = "community-card-title-$postId"
+    click("tab-community")
+    waitFor("Community feed") { find("community-feed-list") != null && find("community-feed-skeleton") == null }
+    repeat(2) { if (find(title) == null && find("community-feed-next")?.isEnabled == true) click("community-feed-next") }
+    click(title)
+    click(opener)
+    waitFor("Original Community preview") { all().any { it.viewIdResourceName?.contains("share-card-preview-loaded-") == true } }
+    click("share-card-hide-faces")
+    waitForFocus("Face editor heading") { find("share-card-privacy-title")?.isAccessibilityFocused == true }
+
+    val widthDp = instrumentation.targetContext.resources.configuration.screenWidthDp
+    assertTrue("Phone-width viewport", widthDp in 280..440)
+    val coverArea = "share-card-cover-area"
+    val undo = "share-card-undo-cover"
+    val review = "share-card-review-covers"
+    val oneCoverStatus = "1 cover placed."
+    val coverFill = Color.rgb(0x38, 0x2d, 0x43) // SHARE_CARD_FACE_COVER_COLOR
+    showOnScreen(coverArea)
+    var originalPixel: Int? = null
+    waitFor("Original photo has a visible uncovered sample") {
+      originalPixel = coverInteriorPixel()
+      originalPixel != null && originalPixel != coverFill
+    }
+    click("share-card-move-marker")
+    click("share-card-mark-corner")
+    waitForCoverStatus("First corner placed. Choose the opposite corner.")
+    click("share-card-marker-right")
+    waitForMarker(55, 50)
+    click("share-card-marker-down")
+    waitForMarker(55, 55)
+    click("share-card-mark-corner")
+    waitForCoverStatus(oneCoverStatus)
+    showOnScreen(coverArea)
+    waitFor("Placed rectangle draws the opaque cover sample") { coverInteriorPixel() == coverFill }
+    click(undo)
+    waitForFocus("Face editor placement after final Undo") { find("share-card-cover-area")?.isAccessibilityFocused == true }
+    waitForCoverStatus("0 covers placed.")
+    showOnScreen(coverArea)
+    waitFor("Final Undo restores the original photo sample") { coverInteriorPixel() == originalPixel }
+    showOnScreen(review)
+    waitFor("Review disabled after final Undo") {
+      find(review)?.let { it.isVisibleToUser && !it.isEnabled } == true
+    }
+    waitFor("Final Undo leaves no live visible Undo control") {
+      val node = find(undo)
+      node == null || !node.refresh() || !node.isVisibleToUser
+    }
+
+    click("share-card-mark-corner")
+    waitForCoverStatus("First corner placed. Choose the opposite corner.")
+    click("share-card-marker-left")
+    waitForMarker(50, 55)
+    click("share-card-marker-up")
+    waitForMarker(50, 50)
+    click("share-card-mark-corner")
+    waitForCoverStatus(oneCoverStatus)
+    click(review)
+    var retrySeen = false
+    var retryEnabled = false
+    var coverRetained = false
+    var exportsBlocked = false
+    try {
+      waitForFocus("Face editor Retry preview") {
+        val tree = all()
+        val retry = tree.firstOrNull { hasId(it, "share-card-retry-preview") && it.isVisibleToUser }
+        retrySeen = retrySeen || retry != null
+        retryEnabled = retryEnabled || retry?.isEnabled == true
+        coverRetained = tree.any { hasId(it, "share-card-cover-status") && label(it) == oneCoverStatus }
+        exportsBlocked = tree.none {
+          (hasId(it, "share-card-save") || hasId(it, "share-card-share")) && it.isEnabled
+        }
+        retry?.let { it.isEnabled && it.isAccessibilityFocused } == true && coverRetained && exportsBlocked
+      }
+    } catch (failure: AssertionError) {
+      // The host's closed assertion summary keeps this line and omits the private tree dump.
+      throw AssertionError(
+        "Face editor Retry focus within ${TreeSettling.FOCUS_BOUND_MS} ms " +
+          "retrySeen $retrySeen retryEnabled $retryEnabled coverRetained $coverRetained exportsBlocked $exportsBlocked",
+        failure,
+      )
+    }
+    click("share-card-retry-preview")
+    waitFor("Native encoder approved preview") { find("share-card-edited-native-encoder") != null }
+    waitForFocus("Edited preview heading") { find("share-card-privacy-title")?.isAccessibilityFocused == true }
+
+    click("share-card-cancel")
+    waitForFocus("Community opener after editor Cancel") { find(opener)?.isAccessibilityFocused == true }
+    click("app-top-bar-back")
+    waitFor("Community detail dismissed") { find("community-post-detail") == null && find("tab-home") != null }
+    instrumentation.sendStatus(0, Bundle().apply {
+      putString(Instrumentation.REPORT_KEY_STREAMRESULT, "\nCC101_ANDROID_EDITOR_FOCUS_PASS|$widthDp\n")
+    })
   }
 
   @Test

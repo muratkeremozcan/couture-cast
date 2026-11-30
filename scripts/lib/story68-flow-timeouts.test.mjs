@@ -20,6 +20,8 @@ import {
   FLOW_TIMEOUT_MARGIN,
   OPEN_APP_WORST_CASE_MS,
   OPEN_POST_WORST_CASE_MS,
+  SHARE_COVERED_FLOW,
+  SHARE_COVERED_WORST_CASE_MS,
   SHARE_SHEET_DISMISS_MS,
   SHARE_SHEET_DISMISS_WAIT_MS,
   SHARE_SHEET_EXTRACT_ESTIMATE_MS,
@@ -105,16 +107,28 @@ function declaredOpenPostWorstCase() {
   // The guarded opener tap is a retry; every attempt repeats its waits and steps.
   const guarded = (b) => b.startsWith('- retry:')
   const attempts = (b) => Number(/maxRetries:\s*(\d+)/.exec(b)[1]) + 1
-  const sharedBlocks = blocks.filter(
-    (b) => guarded(b) || !/platform: (iOS|Android)/.test(b)
+  const titleSearches = blocks.filter((b) =>
+    b.includes("label: 'owned_post_title_not_reachable'")
   )
-  const shared = sum(
-    sharedBlocks.map((b) => {
+  assert.equal(titleSearches.length, 2)
+  const titleCosts = titleSearches.map(cost)
+  // The app ID checks both run. Exactly one waits for the owned post title.
+  const titleBudget = {
+    waits: Math.max(...titleCosts.map(({ waits }) => waits)),
+    steps: titleSearches.length + Math.max(...titleCosts.map(({ steps }) => steps)),
+  }
+  const sharedBlocks = blocks.filter(
+    (b) =>
+      !titleSearches.includes(b) && (guarded(b) || !/platform: (iOS|Android)/.test(b))
+  )
+  const shared = sum([
+    titleBudget,
+    ...sharedBlocks.map((b) => {
       const part = cost(b)
       const n = guarded(b) ? attempts(b) : 1
       return { waits: part.waits * n, steps: part.steps * n }
-    })
-  )
+    }),
+  ])
   const worst = (platform) => {
     const own = sum(
       blocks.filter((b) => !guarded(b) && b.includes(`platform: ${platform}`)).map(cost)
@@ -255,8 +269,11 @@ describe('Story 6.9 share flow timeouts', () => {
     .map((name) => `maestro/story68/${name}`)
     .sort()
 
-  test('every share-*.yaml flow has a budget above the default that covers its Share tap', () => {
-    assert.deepEqual(shareFlows, [...SHARE_TAP_FLOWS, SHARE_SHEET_FLOW].sort())
+  test('every share-*.yaml flow has an explicit budget above the default', () => {
+    assert.deepEqual(
+      shareFlows,
+      [...SHARE_TAP_FLOWS, SHARE_SHEET_FLOW, SHARE_COVERED_FLOW].sort()
+    )
     for (const flow of SHARE_TAP_FLOWS) {
       assert.equal(
         flowTimeoutMs(flow),
@@ -282,6 +299,44 @@ describe('Story 6.9 share flow timeouts', () => {
     )
     for (const flow of shareFlows)
       assert.ok(flowTimeoutMs(flow) > DEFAULT_FLOW_TIMEOUT_MS, flow)
+  })
+
+  test('the edited Android chooser counts its own waits, repeat guards, swipes and taps', () => {
+    const [scroll, share, chooser, search, receiver, handoff, returned, ...rest] =
+      commands(SHARE_COVERED_FLOW.split('/').at(-1))
+    assert.deepEqual(rest, [])
+    assert.equal(scroll.scrollUntilVisible.element.id, 'share-card-share')
+    assert.equal(share.tapOn.id, 'share-card-share')
+    assert.match(chooser.extendedWaitUntil.visible.id, /chooser/)
+    assert.deepEqual(search.repeat.while, { notVisible: { text: 'CC69 Receiver' } })
+    assert.equal(search.repeat.commands.length, 1)
+    assert.equal(receiver.extendedWaitUntil.visible.text, 'CC69 Receiver')
+    assert.equal(handoff.tapOn.text, 'CC69 Receiver')
+    assert.equal(
+      returned.extendedWaitUntil.visible.id,
+      '^(share-card-title|community-share-card-open-${MAESTRO_POST_ID})$'
+    )
+
+    const waits = [
+      scroll.scrollUntilVisible.timeout,
+      chooser.extendedWaitUntil.timeout,
+      receiver.extendedWaitUntil.timeout,
+      returned.extendedWaitUntil.timeout,
+    ]
+    const iterations = search.repeat.times
+    const swipesMs = iterations * search.repeat.commands[0].swipe.duration
+    const checks = waits.length + (iterations + 1) + 2
+    assert.equal(
+      SHARE_COVERED_WORST_CASE_MS,
+      FLOW_STARTUP_MS +
+        waits.reduce((total, wait) => total + wait, 0) +
+        checks * CONDITION_CHECK_MS +
+        swipesMs
+    )
+    assert.equal(
+      flowTimeoutMs(SHARE_COVERED_FLOW),
+      Math.ceil(SHARE_COVERED_WORST_CASE_MS * FLOW_TIMEOUT_MARGIN)
+    )
   })
 
   test('tap-share declares exactly the scroll, settle and retry the budget counts', () => {
