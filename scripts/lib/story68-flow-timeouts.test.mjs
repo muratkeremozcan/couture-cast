@@ -312,7 +312,10 @@ describe('Story 6.9 share flow timeouts', () => {
     assert.equal(search.repeat.commands.length, 1)
     assert.equal(receiver.extendedWaitUntil.visible.text, 'CC69 Receiver')
     assert.equal(handoff.tapOn.text, 'CC69 Receiver')
-    assert.equal(returned.extendedWaitUntil.visible.id, 'share-card-title')
+    assert.equal(
+      returned.extendedWaitUntil.visible.id,
+      '^(share-card-title|community-share-card-open-${MAESTRO_POST_ID})$'
+    )
 
     const waits = [
       scroll.scrollUntilVisible.timeout,
