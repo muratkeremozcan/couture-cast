@@ -220,7 +220,13 @@ export function LooksLinkTile({
   const stateText = useLooksTileStateText()
   const line = stateText(state)
   return (
-    <Link href={href} data-testid={testId} className={TILE_CLASS} onClick={onNavigate}>
+    <Link
+      href={href}
+      data-testid={testId}
+      aria-label={`${name}, ${line}`}
+      className={TILE_CLASS}
+      onClick={onNavigate}
+    >
       <LooksCollage cells={cells} />
       <TileText name={name} line={line} />
     </Link>

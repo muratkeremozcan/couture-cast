@@ -425,7 +425,7 @@ describe('RootLayout startup', () => {
       layout.screens.filter((screen) => screen.name === name).at(-1)?.options?.title
     expect(title('settings-account')).toBe('settings.profile.account')
     expect(title('settings-premium')).toBe('settings.profile.premium')
-    expect(title('settings-language')).toBe('settings.profile.language')
+    expect(title('settings-language')).toBe('display.title')
     expect(title('settings-about')).toBe('settings.profile.about')
     expect(title('settings-style')).toBe('settings.profile.style')
     expect(title('guardian-dashboard')).toBe('guardian.dashboard.title')

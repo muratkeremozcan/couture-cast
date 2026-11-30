@@ -178,6 +178,21 @@ describe('Mobile Hero Experience (TabOneScreen)', () => {
   // Story CC-7.7 D2 (7.7-NAT-002): the member sample no longer shows while loading; the gate's
   // placeholder holds the body until the ritual read settles.
   it('shows the placeholder while loading, then current weather and a live outfit with collapsed details', async () => {
+    server.use(
+      http.get('*/api/v1/ritual', () => {
+        const observedAt = new Date().toISOString()
+        return HttpResponse.json({
+          data: {
+            ...mockRitualResponse.data,
+            weather: {
+              ...mockRitualResponse.data.weather,
+              providerUpdatedAt: observedAt,
+              fetchedAt: observedAt,
+            },
+          },
+        })
+      })
+    )
     await render(<TabOneScreen />)
 
     expect(screen.getByTestId('screen-placeholder')).toBeVisible()

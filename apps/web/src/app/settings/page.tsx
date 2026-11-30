@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { I18nextProvider, useTranslation } from 'react-i18next'
 import {
@@ -8,10 +8,7 @@ import {
   resolveSupportedLocale,
 } from '@couture/api-client/contracts/http'
 import { getI18n } from '../../i18n'
-import {
-  focusProfileDisplayOpener,
-  takeProfileDisplayFocus,
-} from './profile-display-focus'
+import { useProfileDisplayReturn } from './profile-display-focus'
 import { AppPage, APP_MAIN_NARROW_CLASS } from '../components/app-page'
 import { AppTopBar } from '../components/app-top-bar'
 import { ProfileSignOut } from '../components/guest-preview/guest-preview-entry'
@@ -85,19 +82,25 @@ function ProfileRows() {
   const session = useWebSession()
   const scope = useWebSessionScope()
   const gateOpen = useScreenGateOpen()
-  const restoreFocus = useRef(false)
-  useEffect(() => {
-    // Keep the request with this visit, including while its reads settle.
-    if (takeProfileDisplayFocus()) restoreFocus.current = true
-  }, [])
-  useEffect(() => {
-    if (!gateOpen || !restoreFocus.current) return
+  const returnFromDisplay = useProfileDisplayReturn()
+  const restoredFocus = useRef(false)
+  useLayoutEffect(() => {
+    if (!returnFromDisplay) {
+      restoredFocus.current = false
+      return
+    }
+    if (!gateOpen || restoredFocus.current) return
     const frame = requestAnimationFrame(() => {
-      restoreFocus.current = false
-      focusProfileDisplayOpener()
+      const opener = document.querySelector<HTMLAnchorElement>(
+        '[data-screen="profile"][data-ready="true"] [data-testid="profile-language-row"]'
+      )
+      if (opener) {
+        opener.focus({ preventScroll: true })
+        restoredFocus.current = document.activeElement === opener
+      }
     })
     return () => cancelAnimationFrame(frame)
-  }, [gateOpen])
+  }, [gateOpen, returnFromDisplay])
   return (
     <MemberProfileRows
       key={scope}

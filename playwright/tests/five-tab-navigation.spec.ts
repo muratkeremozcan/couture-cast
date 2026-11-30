@@ -9,6 +9,7 @@
 import { APP_TABS, TAB_ICON_PATHS } from '@couture/utils'
 import { expect, test } from '../support/fixtures/merged-fixtures'
 import {
+  FIXED_NOW,
   openFixtureShell,
   SHELL_TABS,
   waitForShellSettled,
@@ -203,6 +204,7 @@ test.describe('CC-7.11 five tabs @local-lane', () => {
       }, testInfo) => {
         if (screen === 'closet' && mode === 'guardian-pending')
           testInfo.annotations.push({ type: 'expectGuardianClosetInsightsRefusal' })
+        await page.clock.setFixedTime(FIXED_NOW)
         const { router } = await openFixtureShell(page, interceptNetworkCall, {
           mode,
           screen,

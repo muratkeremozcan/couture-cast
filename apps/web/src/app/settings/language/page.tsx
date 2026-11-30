@@ -4,9 +4,7 @@ import {
   defaultSupportedLocale,
   resolveSupportedLocale,
 } from '@couture/api-client/contracts/http'
-import { useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
-import { hasAppHistoryBelow } from '../../../lib/app-history'
+import { useState } from 'react'
 import { APPEARANCE_OPTIONS, TEMPERATURE_OPTIONS } from '@couture/utils'
 import { usePageTranslation } from '../../../i18n'
 import {
@@ -14,31 +12,15 @@ import {
   useDisplayPreferences,
 } from '../../../lib/display-preferences'
 import { SettingsHelp } from '../../components/settings-help'
-import {
-  listenForProfileDisplayReturn,
-  requestProfileDisplayFocus,
-} from '../profile-display-focus'
 import { SettingsDestination } from '../settings-destination'
 
 export default function LanguagePage() {
   const { t, locale: language } = usePageTranslation()
   const preferences = useDisplayPreferences()
-  const router = useRouter()
   const [failed, setFailed] = useState(false)
-  useEffect(listenForProfileDisplayReturn, [])
   const locale = resolveSupportedLocale(language) ?? defaultSupportedLocale
   return (
-    <SettingsDestination
-      topic="language"
-      titleKey="display.title"
-      onBack={() => {
-        if (hasAppHistoryBelow()) router.back()
-        else {
-          requestProfileDisplayFocus()
-          router.replace('/settings')
-        }
-      }}
-    >
+    <SettingsDestination topic="language" titleKey="display.title">
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="grid min-w-0 gap-2 font-semibold">
           {t('display.appearance')}

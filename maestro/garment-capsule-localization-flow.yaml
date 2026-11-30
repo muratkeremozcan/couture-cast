@@ -70,6 +70,8 @@ tags:
       LOCALE: en-US
 
 - extendedWaitUntil:
-    visible: 'Language'
+    visible:
+      id: 'profile-language-row'
+      text: '^Appearance and temperature, Language · English \(US\)$'
     timeout: 15000
     label: 'Locale is back to English for the flows that follow'

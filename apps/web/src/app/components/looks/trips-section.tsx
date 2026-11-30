@@ -534,11 +534,13 @@ function TripSummaries({
             <li key={trip.id}>
               <button
                 type="button"
+                aria-label={trip.destination.label}
+                aria-describedby={`trip-range-${trip.id}`}
                 className={`${button} w-full flex-col items-start`}
                 onClick={() => void plan.openTrip(trip.id)}
               >
                 <span>{trip.destination.label}</span>
-                <span className="font-normal text-ink-muted">
+                <span id={`trip-range-${trip.id}`} className="font-normal text-ink-muted">
                   {span(trip.startDate, trip.endDate)}
                 </span>
               </button>

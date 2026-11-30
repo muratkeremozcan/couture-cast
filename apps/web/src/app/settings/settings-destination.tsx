@@ -11,22 +11,15 @@ export function SettingsDestination({
   topic,
   titleKey = `settings.profile.${topic}`,
   children,
-  onBack,
 }: {
   topic: string
   titleKey?: string
-  onBack?: () => void
   children: ReactNode
 }) {
   return (
     <I18nextProvider i18n={getI18n()}>
       <AppPage>
-        <AppTopBar
-          titleKey={titleKey}
-          parentHref={onBack ? undefined : '/settings'}
-          onBack={onBack}
-          wrapTitle
-        />
+        <AppTopBar titleKey={titleKey} parentHref="/settings" wrapTitle />
         <main id="main-content" tabIndex={-1} className={APP_MAIN_NARROW_CLASS}>
           {children}
         </main>

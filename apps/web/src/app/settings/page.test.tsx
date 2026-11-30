@@ -45,16 +45,16 @@ import AboutPage from './about/page'
 import LanguagePage from './language/page'
 import PlacesPage from './places/page'
 import PremiumPage from './premium/page'
-import { requestProfileDisplayFocus } from './profile-display-focus'
+import SettingsLayout from './layout'
 
-const navigation = vi.hoisted(() => ({ prerendering: false }))
+const navigation = vi.hoisted(() => ({ prerendering: false, pathname: '/settings' }))
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }))
 
 vi.mock('next/navigation', async () => {
   const { use } = await import('react')
   const unanswered = new Promise<never>(() => undefined)
   return {
-    usePathname: () => '/settings',
+    usePathname: () => navigation.pathname,
     useRouter: () => router,
     useSearchParams: () => {
       // A statically rendered page bails out of search params during prerender: the reader
@@ -743,6 +743,7 @@ describe('Web settings page', () => {
 describe('7.7 Profile without flashes', () => {
   afterEach(async () => {
     navigation.prerendering = false
+    navigation.pathname = '/settings'
     vi.unstubAllEnvs()
     window.sessionStorage.clear()
     document.documentElement.removeAttribute('data-session')
@@ -773,23 +774,39 @@ describe('7.7 Profile without flashes', () => {
       })
     )
 
-    requestProfileDisplayFocus()
-    const abandoned = render(<SettingsPage />)
+    navigation.pathname = '/settings/language'
+    const visit = render(<SettingsLayout>{null}</SettingsLayout>)
+    navigation.pathname = '/settings'
+    visit.rerender(
+      <SettingsLayout>
+        <SettingsPage />
+      </SettingsLayout>
+    )
     expect(screen.getByTestId('screen-gate')).not.toHaveAttribute('data-ready')
-    abandoned.unmount()
+    navigation.pathname = '/settings/about'
+    visit.rerender(<SettingsLayout>{null}</SettingsLayout>)
     coldRead.resolve()
     useMswHandlers(profileHandler())
 
-    const direct = render(<SettingsPage />)
+    navigation.pathname = '/settings'
+    visit.rerender(
+      <SettingsLayout>
+        <SettingsPage />
+      </SettingsLayout>
+    )
     await waitFor(() =>
       expect(screen.getByTestId('screen-gate')).toHaveAttribute('data-ready', 'true')
     )
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
     expect(screen.getByTestId('profile-language-row')).not.toHaveFocus()
-    direct.unmount()
-
-    requestProfileDisplayFocus()
-    render(<SettingsPage />)
+    navigation.pathname = '/settings/language'
+    visit.rerender(<SettingsLayout>{null}</SettingsLayout>)
+    navigation.pathname = '/settings'
+    visit.rerender(
+      <SettingsLayout>
+        <SettingsPage />
+      </SettingsLayout>
+    )
     await waitFor(() => expect(screen.getByTestId('profile-language-row')).toHaveFocus())
   })
 
