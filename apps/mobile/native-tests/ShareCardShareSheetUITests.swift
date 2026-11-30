@@ -53,6 +53,7 @@ final class ShareCardShareSheetUITests: XCTestCase {
 
   struct Copy: Decodable {
     let share: String
+    let sharing: String
     let shareClosed: String
     let save: String
     let postId: String
@@ -426,13 +427,40 @@ final class ShareCardShareSheetUITests: XCTestCase {
     fixture("real")
     let digest = try openEditedCommunityCard(labels.postId)
     let share = readyShare()
+    let previousAnchor = try read("/share-anchor", as: AnchorReport.self)
     let previousItem = try read("/share-item", as: ItemReport.self)
     XCTAssertNotNil(try read("/share-handoff/mark", as: HandoffReport.self, within: 30))
     share.tap()
     let item = try poll("/share-item", as: ItemReport.self) { $0.id != previousItem?.id }
     XCTAssertTrue(item.itemIsFileURL)
     XCTAssertEqual(item.itemSha256, digest)
-    XCTAssertTrue(closeShareSheet(settlingOn: labels.shareClosed))
+
+    // UIKit can request the placeholder while it loads activities. Wait for the actual
+    // presentation and the localized opening feedback before attempting dismissal.
+    let anchor = try poll("/share-anchor", as: AnchorReport.self) {
+      $0.session != previousAnchor?.session || $0.sequence != previousAnchor?.sequence
+    }
+    XCTAssertTrue(anchor.presented, "edited card presented by the top-most controller")
+    XCTAssertTrue(anchor.mainThread, "edited card presented on the main thread")
+    let publicName = NSPredicate(format: "label == %@ OR label == %@", "couturecast-card.png", "couturecast-card")
+    XCTAssertTrue(
+      app.descendants(matching: .any).matching(publicName).firstMatch.waitForExistence(timeout: 10),
+      "edited sheet header shows the public filename")
+
+    let feedback = element("share-card-feedback")
+    let settlementFacts = {
+      let feedbackPresent = feedback.exists
+      let label = feedbackPresent ? feedback.label : ""
+      return "modernClose=\(self.shareSheetClose().exists) legacyClose=\(self.legacyShareSheetClose().exists) "
+        + "activityList=\(self.element("ActivityListView").exists) composer=\(self.element("share-card-title").exists) "
+        + "feedback=\(feedbackPresent) opening=\(label == labels.sharing) closed=\(label == labels.shareClosed) "
+        + "error=\(self.element("share-card-error").exists)"
+    }
+    XCTAssertTrue(waitUntil(20) { feedback.exists && feedback.label == labels.sharing },
+                  "edited opening feedback: \(settlementFacts())")
+    XCTAssertTrue(closeShareSheet(settlingOn: labels.shareClosed), "edited shareClosed: \(settlementFacts())")
+    XCTAssertTrue(waitForShareSheet(false, timeout: 10), "edited share sheet dismissed: \(settlementFacts())")
+
     let handoff = try XCTUnwrap(
       read("/share-handoff/check?digest=\(digest)&edited=true", as: HandoffReport.self, accepting: [409], within: 60))
     XCTAssertNil(handoff.code)

@@ -18,6 +18,7 @@ import {
 } from '@couture/api-client'
 import { SHARE_CARD_FACE_COVER_COLOR } from '@couture/utils'
 import { preparedShareCardFixture as card } from '@couture/api-client/testing/share-card-fixture'
+import i18n from '@/src/lib/i18n'
 import { ShareCardSourceAccess } from '@/src/lib/share-card-source-access'
 import { sha256Hex } from '@/src/lib/share-card-digest'
 import { setViewport } from '@/src/test-utils/viewport'
@@ -607,6 +608,89 @@ describe('Step 101 native photo privacy', () => {
     expect(nativeShareCardSavePending()).toBe(false)
     expect(shareCaptures()).toEqual([])
   })
+
+  it.each(['owned', 'retired', 'reverified'] as const)(
+    '101-SETTLEMENT: an iOS edited Share cancels with %s access',
+    async (ownership) => {
+      const access = new ShareCardSourceAccess(true)
+      await openEditor({ sourceAccess: access })
+      await placeCoverWithButtons()
+      const edited = await loadEditedPreview()
+      const editedSha256 = await sha256Hex(decodeShareCardBase64(edited))
+      const settlement = deferred<{ target: 'none'; outcome: 'cancelled' }>()
+      boundary.shareFile.mockReturnValueOnce(settlement.promise)
+
+      await click('share')
+      await waitFor(() => expect(boundary.shareFile).toHaveBeenCalledOnce())
+      const [uri, digest] = boundary.shareFile.mock.calls[0] as [string, string]
+      expect(digest).toBe(editedSha256)
+      expect(digest).not.toBe(card.sha256)
+      expect(boundary.files.get(uri)).toBe(edited)
+      expect(boundary.prepare.mock.calls[1]?.[0]).toMatchObject({
+        source: community,
+        expectedSha256: card.sha256,
+        purpose: 'share',
+      })
+      expect(nativeShareCardSavePending()).toBe(true)
+      expect(screen.getByTestId('share-card-feedback').textContent).toBe(
+        i18n.t('shareCard.sharing')
+      )
+      expectExportsBlocked()
+      boundary.focus.mockClear()
+      boundary.announce.mockClear()
+
+      if (ownership === 'retired') act(() => access.retire())
+      if (ownership === 'reverified') {
+        act(() => access.suspendAfterInactive())
+        await waitFor(() =>
+          expect(screen.queryByTestId('share-card-edit-covers')).not.toBeInTheDocument()
+        )
+        act(() => access.update(true))
+        await screen.findByTestId('share-card-cover-area')
+        fireEvent.load(screen.getByTestId('share-card-preview-image'))
+        expect(nativeShareCardSavePending()).toBe(true)
+        expectExportsBlocked()
+      }
+
+      await act(async () => {
+        settlement.resolve({ target: 'none', outcome: 'cancelled' })
+        await settlement.promise
+      })
+      await settleShareAttempt()
+      expect(nativeShareCardSavePending()).toBe(false)
+      expect(boundary.files.get(uri)).toBe(edited)
+      expect(boundary.shareFile).toHaveBeenCalledOnce()
+      expect(boundary.write).toHaveBeenCalledOnce()
+      expect(boundary.save).not.toHaveBeenCalled()
+      expect(purposes()).toEqual(
+        ownership === 'reverified'
+          ? ['preview', 'share', 'preview']
+          : ['preview', 'share']
+      )
+
+      const closed = i18n.t('shareCard.shareClosed')
+      if (ownership === 'owned') {
+        expect(screen.getByTestId('share-card-feedback').textContent).toBe(closed)
+        expect(boundary.announce).toHaveBeenCalledWith(closed, { queue: true })
+        await waitFor(() => expect(boundary.focus).toHaveBeenLastCalledWith(45))
+        expect(screen.getByTestId('share-card-preview-image')).toHaveAttribute(
+          'data-preview-uri',
+          `data:image/png;base64,${edited}`
+        )
+        for (const action of ['save', 'share'])
+          expect(screen.getByTestId(`share-card-${action}`)).not.toHaveAttribute(
+            'aria-disabled',
+            'true'
+          )
+      } else {
+        expect(screen.queryByText(closed, { exact: true })).not.toBeInTheDocument()
+        expect(boundary.announce).not.toHaveBeenCalledWith(closed, expect.anything())
+        expect(boundary.focus).not.toHaveBeenCalledWith(45)
+        expect(screen.queryByTestId('share-card-edit-covers')).not.toBeInTheDocument()
+        expectExportsBlocked()
+      }
+    }
+  )
 
   it('101-A11Y: Cancel at 320 px restores the composer opener', async () => {
     await setViewport(320, 600)
