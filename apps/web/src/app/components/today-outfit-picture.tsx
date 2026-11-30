@@ -67,6 +67,7 @@ function usePictureLayout(count: number) {
   return {
     compact: environment !== 'standard' || count > 4,
     enlarged: environment === 'enlarged',
+    narrow: environment === 'narrow',
   }
 }
 
@@ -117,7 +118,7 @@ export function TodayOutfitPicture({
   onChoose: (index: number, slot: TodaySlot) => void
 }) {
   const { t } = useTranslation()
-  const { compact, enlarged } = usePictureLayout(slots.length)
+  const { compact, enlarged, narrow } = usePictureLayout(slots.length)
   const [swappingIndex, setSwappingIndex] = useState<number | null>(null)
   const invoker = useRef<HTMLButtonElement | null>(null)
   const firstOption = useRef<HTMLButtonElement | null>(null)
@@ -204,8 +205,10 @@ export function TodayOutfitPicture({
                   </span>
                 )}
                 <span aria-hidden="true" className="max-w-full [overflow-wrap:anywhere]">
-                  {t(`wardrobe.tagEditor.category.${slot.category}`)} ↔
+                  {t(`wardrobe.tagEditor.category.${slot.category}`)}
+                  {!narrow && ' ↔'}
                 </span>
+                {narrow && <span aria-hidden="true">↔</span>}
               </button>
             )
           })}

@@ -232,7 +232,16 @@ async function warmNextDev() {
     await context.route('**/ingest/**', (route) => route.abort())
     const page = await context.newPage()
     await page.goto(`${webOrigin}/guardian/accept`)
-    await page.waitForLoadState('networkidle')
+    // The tokenless action proves the Guardian page has hydrated.
+    const accept = page.getByRole('button', { name: 'Accept invitation' })
+    const missingToken = page.getByTestId('guardian-accept-error')
+    await waitFor(async () => {
+      await accept.click({ timeout: 1_000 })
+      return (await missingToken.isVisible()) ? true : undefined
+    }, 30_000)
+    expect(await missingToken.textContent()).toBe(
+      'Invitation token is missing from this link.'
+    )
   } finally {
     await context.close()
   }
