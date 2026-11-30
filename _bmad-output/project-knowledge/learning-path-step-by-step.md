@@ -23710,6 +23710,8 @@ the week, including combinations such as Evening alone or Morning and Evening.
   disclosure, selection, and reshuffle.
 - [Web figure preview](../../playwright/tests/outfit-figure-plan.spec.ts) checks that the
   dialog follows the chosen periods.
+- [Web Planner reshuffle](../../playwright/tests/planner.spec.ts) checks the real request
+  and its own live status.
 - [Mobile fold](../../apps/mobile/src/screens/screen-budget-looks.test.tsx) and
   [premium palette contrast](../../playwright/tests/app-shell-premium-palettes.spec.ts)
   check compact placement and the visibility of chooser boundaries.
