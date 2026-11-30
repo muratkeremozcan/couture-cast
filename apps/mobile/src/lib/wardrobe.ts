@@ -1,4 +1,8 @@
-import { ResponseError, withRequestDeadline } from '@couture/api-client'
+import {
+  outfitFigureMediaRequest,
+  ResponseError,
+  withRequestDeadline,
+} from '@couture/api-client'
 import {
   type GarmentItemContract,
   type GarmentWithTags,
@@ -125,7 +129,7 @@ export async function listGarmentsFromMobile(
           xCoutureGarmentSubtype: '1',
           ...(today ? { xCoutureTodayWardrobe: '1' as const } : {}),
         },
-        { signal: requestSignal }
+        today ? outfitFigureMediaRequest(requestSignal) : { signal: requestSignal }
       )
     )
     return garmentListClientResponseSchema.parse(response).data

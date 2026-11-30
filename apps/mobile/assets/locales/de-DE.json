@@ -1360,6 +1360,9 @@
     }
   },
   "looks": {
+    "outfitPreview": "Outfit ansehen",
+    "dayOutfitPreview": "Outfit für {{day}} ansehen",
+    "unnamedGarment": "Kleidungsstück",
     "empty": "Speichere einen Look, um ihn hier zu sehen",
     "segments": {
       "label": "Looks-Bereiche",

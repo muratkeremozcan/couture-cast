@@ -6207,10 +6207,10 @@ export interface CreateGarmentItemResponseData {
   committedAt: string | null
   /**
    *
-   * @type {ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerImageAccess}
+   * @type {CreateGarmentItemResponseDataImageAccess}
    * @memberof CreateGarmentItemResponseData
    */
-  imageAccess: ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerImageAccess | null
+  imageAccess: CreateGarmentItemResponseDataImageAccess | null
 }
 
 /**
@@ -6292,6 +6292,41 @@ export const CreateGarmentItemResponseDataRetentionStatusEnum = {
 } as const
 export type CreateGarmentItemResponseDataRetentionStatusEnum =
   (typeof CreateGarmentItemResponseDataRetentionStatusEnum)[keyof typeof CreateGarmentItemResponseDataRetentionStatusEnum]
+
+/**
+ *
+ * @export
+ * @interface CreateGarmentItemResponseDataImageAccess
+ */
+export interface CreateGarmentItemResponseDataImageAccess {
+  /**
+   *
+   * @type {string}
+   * @memberof CreateGarmentItemResponseDataImageAccess
+   */
+  url: string
+  /**
+   *
+   * @type {string}
+   * @memberof CreateGarmentItemResponseDataImageAccess
+   */
+  expiresAt: string
+  /**
+   * Capture recorded background cleanup. Returned only to clients opting in to outfit figure media.
+   * @type {CreateGarmentItemResponseDataImageAccessCutoutEnum}
+   * @memberof CreateGarmentItemResponseDataImageAccess
+   */
+  cutout?: CreateGarmentItemResponseDataImageAccessCutoutEnum
+}
+
+/**
+ * @export
+ */
+export const CreateGarmentItemResponseDataImageAccessCutoutEnum = {
+  true: true,
+} as const
+export type CreateGarmentItemResponseDataImageAccessCutoutEnum =
+  (typeof CreateGarmentItemResponseDataImageAccessCutoutEnum)[keyof typeof CreateGarmentItemResponseDataImageAccessCutoutEnum]
 
 /**
  *
@@ -8498,10 +8533,10 @@ export interface GarmentListResponseDataInner {
   committedAt: string | null
   /**
    *
-   * @type {ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerImageAccess}
+   * @type {CreateGarmentItemResponseDataImageAccess}
    * @memberof GarmentListResponseDataInner
    */
-  imageAccess: ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerImageAccess | null
+  imageAccess: CreateGarmentItemResponseDataImageAccess | null
   /**
    * Color family of the stored dominant garment color, null when none was computed. Present only when the request sends x-couture-garment-color: 1.
    * @type {GarmentListResponseDataInnerColorFamilyEnum}
@@ -15242,10 +15277,10 @@ export interface OutfitCapsuleResponseDataGarmentsInner {
   comfortRange: OutfitCapsuleResponseDataGarmentsInnerComfortRangeEnum | null
   /**
    *
-   * @type {ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerImageAccess}
+   * @type {CreateGarmentItemResponseDataImageAccess}
    * @memberof OutfitCapsuleResponseDataGarmentsInner
    */
-  imageAccess: ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerImageAccess | null
+  imageAccess: CreateGarmentItemResponseDataImageAccess | null
   /**
    *
    * @type {OutfitCapsuleResponseDataGarmentsInnerAvailabilityStatusEnum}
@@ -16314,10 +16349,10 @@ export interface PlannerDayResultOneOfOutfitsInnerDisplayGarmentsInner {
   category: PlannerDayResultOneOfOutfitsInnerDisplayGarmentsInnerCategoryEnum | null
   /**
    *
-   * @type {ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerImageAccess}
+   * @type {CreateGarmentItemResponseDataImageAccess}
    * @memberof PlannerDayResultOneOfOutfitsInnerDisplayGarmentsInner
    */
-  imageAccess: ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerImageAccess | null
+  imageAccess: CreateGarmentItemResponseDataImageAccess | null
 }
 
 /**
@@ -19369,10 +19404,10 @@ export interface SavedLookResponseDataCompositionInner {
   missing: boolean
   /**
    *
-   * @type {ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerImageAccess}
+   * @type {CreateGarmentItemResponseDataImageAccess}
    * @memberof SavedLookResponseDataCompositionInner
    */
-  imageAccess: ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerImageAccess | null
+  imageAccess: CreateGarmentItemResponseDataImageAccess | null
 }
 
 /**
@@ -19625,7 +19660,23 @@ export interface ScenarioOutfitDisplayGarmentsInnerImageAccess {
    * @memberof ScenarioOutfitDisplayGarmentsInnerImageAccess
    */
   expiresAt: string
+  /**
+   * Capture recorded background cleanup. Returned only to clients opting in to outfit figure media.
+   * @type {ScenarioOutfitDisplayGarmentsInnerImageAccessCutoutEnum}
+   * @memberof ScenarioOutfitDisplayGarmentsInnerImageAccess
+   */
+  cutout?: ScenarioOutfitDisplayGarmentsInnerImageAccessCutoutEnum
 }
+
+/**
+ * @export
+ */
+export const ScenarioOutfitDisplayGarmentsInnerImageAccessCutoutEnum = {
+  true: true,
+} as const
+export type ScenarioOutfitDisplayGarmentsInnerImageAccessCutoutEnum =
+  (typeof ScenarioOutfitDisplayGarmentsInnerImageAccessCutoutEnum)[keyof typeof ScenarioOutfitDisplayGarmentsInnerImageAccessCutoutEnum]
+
 /**
  *
  * @export
@@ -20624,10 +20675,10 @@ export interface SilhouetteProfileResponseDataMyFormOneOf3 {
   committedAt: string
   /**
    *
-   * @type {ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerImageAccess}
+   * @type {CreateGarmentItemResponseDataImageAccess}
    * @memberof SilhouetteProfileResponseDataMyFormOneOf3
    */
-  imageAccess: ApiV1CommunityFeedGet200ResponseAnyOfDataItemsInnerImageAccess
+  imageAccess: CreateGarmentItemResponseDataImageAccess
 }
 
 /**

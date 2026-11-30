@@ -1,10 +1,13 @@
 import React from 'react'
 
-// Story 6.16: the guest preview draws sample garments with react-native-svg. Under
-// vitest browser mode the native module is absent, so Svg and Path render plain DOM
-// SVG with the same accessibility props mapped to ARIA.
+// Garment previews use react-native-svg. Vitest browser mode renders plain DOM
+// SVG because the native module is absent, with accessibility props mapped to ARIA.
 export function Path({ d, fill, stroke, strokeWidth }) {
   return <path d={d} fill={fill} stroke={stroke} strokeWidth={strokeWidth} />
+}
+
+export function Rect({ width, height, fill }) {
+  return <rect width={width} height={height} fill={fill} />
 }
 
 export default function Svg({

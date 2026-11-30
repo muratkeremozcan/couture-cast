@@ -24,6 +24,7 @@ import { LocationPreferencesService } from '../location-preferences/location-pre
 import { FeatureFlagsService } from '../feature-flags/feature-flags.service.js'
 import { TelemetryService } from '../telemetry/telemetry.service.js'
 import { SupabaseWardrobeStorageAdapter } from '../wardrobe/wardrobe-storage.adapter.js'
+import { garmentCutoutHint } from '../wardrobe/garment-cutout-hint.js'
 import { isOwnGarmentObject } from '../wardrobe/wardrobe-upload-paths.js'
 import type { CapsuleWithJoins } from './capsule-recommendation.engine.js'
 import {
@@ -571,7 +572,8 @@ export class PlannerService {
    * per garment rather than failing the whole response. */
   private async enrichDisplayGarments(
     userId: string,
-    days: PlannerDayResult[]
+    days: PlannerDayResult[],
+    includeCutout: boolean
   ): Promise<void> {
     const ids = new Set<string>()
     for (const day of days) {
@@ -589,7 +591,10 @@ export class PlannerService {
     })
     const byId = new Map(garments.map((g) => [g.id, g]))
 
-    const signed = new Map<string, { url: string; expiresAt: string } | null>()
+    const signed = new Map<
+      string,
+      { url: string; expiresAt: string; cutout?: true } | null
+    >()
     await Promise.all(
       garments.map(async (garment) => {
         if (!garment.object_path) {
@@ -613,6 +618,7 @@ export class PlannerService {
             expiresAt: new Date(
               Date.now() + READ_URL_EXPIRY_SECONDS * 1000
             ).toISOString(),
+            ...garmentCutoutHint(garment, includeCutout),
           })
         } catch (error) {
           this.logger.warn(
@@ -649,7 +655,8 @@ export class PlannerService {
     locationId: string | undefined,
     acceptLanguage: string | undefined,
     localeOverride: SupportedLocale | undefined,
-    platform: PlannerPlatform
+    platform: PlannerPlatform,
+    includeCutout = false
   ): Promise<PlannerResponse> {
     await this.assertPlannerEnabled(userId)
 
@@ -720,7 +727,7 @@ export class PlannerService {
     )
 
     const days = resolved.map((r) => r.result)
-    await this.enrichDisplayGarments(userId, days)
+    await this.enrichDisplayGarments(userId, days, includeCutout)
 
     const daysReady = days.filter((d) => d.status === 'ready').length
 
@@ -752,7 +759,8 @@ export class PlannerService {
     acceptLanguage: string | undefined,
     localeOverride: SupportedLocale | undefined,
     expectedVersion: number,
-    platform: PlannerPlatform
+    platform: PlannerPlatform,
+    includeCutout = false
   ): Promise<PlannerReshuffleResponse> {
     await this.assertPlannerEnabled(userId)
 
@@ -877,7 +885,7 @@ export class PlannerService {
 
     const day = this.toReadyDay(planDate, updatedRow.version, persistedPayload)
     const days = [day]
-    await this.enrichDisplayGarments(userId, days)
+    await this.enrichDisplayGarments(userId, days, includeCutout)
 
     this.telemetry
       .captureEvent(userId, 'premium_planner_day_reshuffled', {

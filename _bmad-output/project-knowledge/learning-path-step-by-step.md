@@ -1,6 +1,7 @@
 # Couture Cast Learning Path (step by step)
 
 Updated: 2026-11-29.
+Added Step 95 for the outfit figure in Today and Looks.
 Added Step 94 for one-photo browsing in Community.
 Added Step 93 for face privacy on the web Community Share card.
 Added Step 92 for Looks per day (PR #322).
@@ -180,7 +181,10 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: Step 94, Swipe through Community photos. Its plan is
+- Latest step: Step 95, See an outfit on a figure. Its
+  [spec](../implementation-artifacts/spec-outfit-figure-preview.md) maps Today and Looks.
+- Previous completed step: Step 94, Swipe through Community photos, merged on main as
+  `2f0c9158` (PR #324). Its plan is
   `_bmad-output/implementation-artifacts/spec-community-photo-swipe.md`.
   Browser and device verification is pending.
 - Previous completed step: Step 93, Face privacy for shared photos, merged on main as `8b92e339` (PR #323).
@@ -369,6 +373,7 @@ Read it before changing or adding a numbered step.
 |   92 | Show one look per day in Plan and let the member show two or three.          |
 |   93 | Cover faces and check the exact Community card before sending it.            |
 |   94 | Swipe through Community photos and return to the one you were reading.       |
+|   95 | See an outfit on a figure in Today and Looks.                                |
 
 ## Special feature: AI garment tagging
 
@@ -23491,3 +23496,94 @@ reached the cancelled gesture and post menu. [Earlier Chromium burn-in](https://
 Android at that pin passed horizontal swipes and the short-drag cancellation.
 [Android gesture shard](https://github.com/muratkeremozcan/couture-cast/actions/runs/46320657450/job/141527801694)
 Spoken VoiceOver and TalkBack behavior and Safari touch still need direct evidence.
+
+## Step 95: See an outfit on a figure
+
+**User/business impact**
+
+Members can see how the pieces in one outfit go together on a neutral figure in Today and Looks.
+The same view follows their current selection on web and native.
+
+**Key takeaways**
+
+1. The shared model uses piece order, category and item identity from the current selection.
+   Layer positions cover tops, bottoms, dresses, outerwear, shoes and accessories.
+2. An owner-scoped signed image can supply the artwork when capture recorded background cleanup.
+   Missing, opaque, expired and failed images use category art at the same position.
+3. Today uses the existing 176px picture frame at standard text size. At narrow widths,
+   enlarged text, or with five or more pieces, open Outfit details or Edit sample to see the figure.
+   At enlarged text sizes the Swap grid grows with its labels.
+4. The Plan preview follows the scenarios visible in the ready day. The compact week and
+   existing Reshuffle and Retry retain their jobs.
+
+**Story reference**
+
+- [Outfit figure preview spec](../implementation-artifacts/spec-outfit-figure-preview.md)
+- [Acceptance plan](../test-artifacts/test-design-outfit-figure-preview.md)
+- [Step 71](#step-71-todays-outfit-as-a-picture) introduces Today's picture and named Swap.
+- [Step 79](#step-79-lookbook-with-shuffle-and-pinned-pieces) introduces Ideas and pinning.
+
+**Sequence to follow**
+
+1. Open **Today** with a sample or own-wardrobe outfit. Open a named **Swap** control
+   and choose a different piece. The figure updates with the new selection. Confirm
+   that **Wear this** is still reachable. If the figure moves out of the picture frame,
+   open **Outfit details** for a live look or **Edit sample** for a sample look.
+2. Open **Looks > Ideas**. Pin a piece, shuffle, and check that it stays in the figure.
+   Save the result. Open it from **Looks > Saved** and review its figure and piece list.
+3. Open **Looks > Plan** with an entitled account. Select **Preview outfit** after the week.
+   Choose a ready date, then a scenario when the dialog offers
+   more than one. Close it and confirm focus returns to **Preview outfit**.
+4. For a trip, select a saved look from the compact date picker. Open the look from
+   **Looks > Saved** to inspect its figure. Closet's multi-recipe **Style this piece**
+   panel remains a candidate for when a single recipe has its own detail.
+
+**Task owner map**
+
+- [Shared layers](../../packages/utils/src/sample-wardrobe/outfit-figure.ts) position garment
+  slots and preserve input indices. The [web figure](../../apps/web/src/app/components/outfit-figure.tsx)
+  and [native figure](../../apps/mobile/src/features/looks/outfit-figure.tsx) render the form.
+- [Web Today](../../apps/web/src/app/components/today-outfit-picture.tsx) and
+  [native Today](../../apps/mobile/components/home/today-outfit-picture.tsx)
+  keep the existing Swap sheet and live selection.
+- [Web Plan](../../apps/web/src/app/components/looks/planner-outfit-preview.tsx) and
+  [native Plan](../../apps/mobile/src/features/looks/planner-outfit-preview.tsx)
+  show a single day and scenario in a dialog.
+- The [ritual signer](../../apps/api/src/modules/personalization/ritual-garment-photo.service.ts)
+  attaches opt-in cutout metadata only to signed access for the existing owner and consent scope.
+
+**Tests that cover this step**
+
+- The [Today picture component](../../apps/web/src/app/components/today-outfit-picture.test.tsx)
+  checks original photo access and expiry.
+- [Web Today](../../playwright/tests/today-outfit-picture.spec.ts) covers the first-action fold,
+  swap, image failure and consent. [Native Today](../../apps/mobile/src/screens/screen-budget-home.test.tsx)
+  and the [native hero](../../apps/mobile/src/screens/hero-experience.test.tsx) cover the same
+  entry point.
+- [Web Ideas](../../playwright/tests/member-lookbook.spec.ts) and
+  [native Looks](../../apps/mobile/src/screens/looks-screen.test.tsx) cover the current draft,
+  Pin, Shuffle and Save.
+- [Web Saved detail](../../playwright/tests/looks-saved-look-detail.spec.ts) and
+  [native Saved detail](../../apps/mobile/src/features/looks/saved-look-detail.test.tsx)
+  cover the reopened composition and missing pieces.
+- The [web Saved account-switch test](../../apps/web/src/app/components/looks/saved-look-detail-screen.test.tsx)
+  checks that a late response cannot display the prior member's figure or photo.
+- [Web Plan](../../playwright/tests/outfit-figure-plan.spec.ts) and
+  [native Looks Plan](../../apps/mobile/src/screens/looks-screen.test.tsx) cover the selected day,
+  scenario choices, reshuffle and focus return.
+- The [web mixed-week keyboard test](../../playwright/tests/looks-plan.spec.ts) and
+  [native mixed-week keyboard test](../../apps/mobile/src/screens/planner-screen.test.tsx)
+  cover travel from the pending Reshuffle to Retry and back.
+- The [ritual signing tests](../../apps/api/src/modules/personalization/ritual-garment-photo.service.spec.ts)
+  cover owner scope, guardian permission and the opt-in hint.
+- The [wardrobe](../../apps/api/src/modules/wardrobe/wardrobe.controller.spec.ts),
+  [Saved](../../apps/api/src/modules/wardrobe/wardrobe-saved-look.controller.spec.ts) and
+  [Planner](../../apps/api/src/modules/personalization/planner.controller.spec.ts) controller tests
+  check which requests pass the media opt-in to the service.
+- The [shared figure tests](../../packages/utils/src/sample-wardrobe/outfit-figure.spec.ts),
+  [Today slot tests](../../packages/utils/src/sample-wardrobe/today-outfit.spec.ts) and
+  [media request test](../../packages/api-client/testing/outfit-figure-media.spec.ts) cover
+  placement, unknown pieces and the opt-in request's headers and cancellation.
+- The [Android visual flow](../../maestro/shell-visual-snapshots.yaml) checks the figure through
+  the packaged native app and retains screenshot comparison. Spoken assistive output needs
+  separate device evidence.

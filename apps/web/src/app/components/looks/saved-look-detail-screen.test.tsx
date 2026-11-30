@@ -10,6 +10,7 @@
 // Learning path Step 60: Saved looks follow the account.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-60-saved-looks-follow-the-account
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-88-wear-log
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-95-see-an-outfit-on-a-figure
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useSyncExternalStore } from 'react'
@@ -590,6 +591,50 @@ describe('7.12 saved look detail hardening (Codex 7.12 #3, #7, #10)', () => {
     expect(await screen.findByTestId('app-top-bar-title')).toHaveTextContent(
       'Member B look'
     )
+  })
+
+  it('[FIGURE-WEB-SESSION] discards a late previous-member figure and photo', async () => {
+    const previousUrl = 'https://photos.example.test/previous-owner.png'
+    const previous = Promise.withResolvers<SavedLookContract>()
+    publishVerified('member-a')
+    api.get.mockReturnValueOnce(previous.promise)
+    renderDetail()
+    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(1))
+
+    const current = homeSampleLook({ ownerUserId: 'member-b', title: 'Member B look' })
+    api.get.mockResolvedValueOnce(current)
+    publishVerified('member-b')
+    const figure = await screen.findByTestId('outfit-figure')
+    expect(within(figure).getByTestId('outfit-figure-piece-0')).toHaveAttribute(
+      'data-garment-id',
+      current.composition[0]!.itemId
+    )
+
+    const late = photo(previousUrl)
+    await act(async () => {
+      previous.resolve({
+        ...late,
+        ownerUserId: 'member-a',
+        composition: late.composition.map((slot) => ({
+          ...slot,
+          itemId: 'previous-owner-garment',
+          imageAccess: {
+            url: previousUrl,
+            expiresAt: '2099-01-01T00:00:00.000Z',
+            cutout: true,
+          },
+        })),
+      })
+      await previous.promise
+    })
+
+    expect(screen.getByTestId('app-top-bar-title')).toHaveTextContent('Member B look')
+    const currentFigure = within(screen.getByTestId('outfit-figure'))
+    expect(currentFigure.getByTestId('outfit-figure-piece-0')).toHaveAttribute(
+      'data-garment-id',
+      current.composition[0]!.itemId
+    )
+    expect(document.querySelector(`img[src="${previousUrl}"]`)).toBeNull()
   })
 
   it('7.12-UNIT-040u a photo whose signed URL has expired shows the placeholder, not the image', async () => {

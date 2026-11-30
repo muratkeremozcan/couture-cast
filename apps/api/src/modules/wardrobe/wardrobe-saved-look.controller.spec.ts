@@ -1,3 +1,4 @@
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-95-see-an-outfit-on-a-figure
 // Learning path Step 60: Saved looks follow the account.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-60-saved-looks-follow-the-account
 import { BadRequestException, HttpStatus, UnauthorizedException } from '@nestjs/common'
@@ -154,6 +155,9 @@ describe('WardrobeSavedLookController', () => {
     const fetched = await controller.getSavedLook(req, 'sl-1', res)
     expect(fetched.data.id).toBe('sl-1')
     expect(setHeader).toHaveBeenCalledWith('ETag', '"saved-look:sl-1:0"')
+    expect(service.getSavedLook).toHaveBeenLastCalledWith(req.auth, 'sl-1')
+    await controller.getSavedLook(req, 'sl-1', res, '1')
+    expect(service.getSavedLook).toHaveBeenLastCalledWith(req.auth, 'sl-1', true)
 
     await expect(
       controller.deleteSavedLook(req, 'sl-1', '"saved-look:sl-1:0"')

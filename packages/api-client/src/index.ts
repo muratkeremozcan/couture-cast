@@ -130,3 +130,5 @@ export {
   type FlatLayCaptureState,
 } from './flat-lay-capture'
 export { createTripsClient, TripsPlan } from './trips-client'
+
+export { outfitFigureMediaRequest } from './outfit-figure-media'

@@ -76,6 +76,7 @@ import { useAppTheme } from '@/src/theme/theme-context'
 import { useTokens } from '@/src/theme/tokens'
 import { SampleGarmentArt } from '@/src/features/preview/guest-preview-parts'
 import { formatTemperature } from '@/src/lib/formatters'
+import { PlannerOutfitPreview } from '@/src/features/looks/planner-outfit-preview'
 import { TripsSection } from '@/src/features/looks/trips-section'
 import {
   formatPlannerDayLabel,
@@ -446,20 +447,22 @@ function ErrorDayCard({ onRetry }: { onRetry: () => void }) {
 
 function ReadyDayCard({
   day,
-  looksPerDay,
+  visibleOutfits,
+  dayLabel,
   isBusy,
   isReshuffling,
   notice,
   onReshuffle,
 }: {
   day: PlannerReadyDay
-  looksPerDay: PlannerLooksPerDay
+  visibleOutfits: readonly PlannerScenarioOutfit[]
+  dayLabel: string
   isBusy: boolean
   isReshuffling: boolean
   notice: DayNotice | undefined
   onReshuffle: () => void
 }) {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
   const palette = useAppTheme().palette
   const tone = useTone()
   // RN Web turns Pressable's disabled state into a native button attribute.
@@ -480,9 +483,7 @@ function ReadyDayCard({
       ]}
       testID={`planner-day-${day.planDate}`}
     >
-      <Text style={[styles.dayLabel, { color: palette.cardText }]}>
-        {formatPlannerDayLabel(day.planDate, i18n.resolvedLanguage ?? i18n.language)}
-      </Text>
+      <Text style={[styles.dayLabel, { color: palette.cardText }]}>{dayLabel}</Text>
       {day.isStarterWardrobe ? (
         <Text style={styles.starterBadge} testID={`planner-starter-${day.planDate}`}>
           {t('commerce.premium.planner.starterWardrobe')}
@@ -490,7 +491,7 @@ function ReadyDayCard({
       ) : null}
       <DayWeatherLine weather={day.weather} />
 
-      {visiblePlannerOutfits(day.outfits, looksPerDay).map((outfit) => (
+      {visibleOutfits.map((outfit) => (
         <OutfitBlock key={outfit.scenario} outfit={outfit} />
       ))}
 
@@ -745,6 +746,28 @@ function MemberPlannerBody({
   )
 
   const freePreview = screenState === 'signed_out' || screenState === 'locked'
+  const readyDays = new Map(
+    week?.days.flatMap((day) =>
+      day.status === 'ready'
+        ? [
+            [
+              day.planDate,
+              {
+                date: day.planDate,
+                dayLabel: formatPlannerDayLabel(
+                  day.planDate,
+                  i18n.resolvedLanguage ?? i18n.language
+                ),
+                outfits: visiblePlannerOutfits(day.outfits, preference?.count ?? 1),
+              },
+            ] as const,
+          ]
+        : []
+    )
+  )
+  const previewDays = Array.from(readyDays.values()).filter(({ outfits }) =>
+    outfits.some(({ garmentIds }) => garmentIds.length > 0)
+  )
   return (
     <>
       {/* Story CC-7.9 D6: the top bar or the Looks segment names the section, so the body
@@ -809,20 +832,25 @@ function MemberPlannerBody({
               hasReadyDays={week.daysReady > 0}
               onChange={changeLooksPerDay}
             />
-            {week.days.map((day) =>
-              day.status === 'ready' ? (
-                <ReadyDayCard
-                  key={day.planDate}
-                  day={day}
-                  looksPerDay={preference.count}
-                  isBusy={busyDate === day.planDate}
-                  isReshuffling={busyDate !== null}
-                  notice={dayNotices[day.planDate]}
-                  onReshuffle={() => {
-                    void handleReshuffle(day)
-                  }}
-                />
-              ) : (
+            {week.days.map((day) => {
+              if (day.status === 'ready') {
+                const ready = readyDays.get(day.planDate)!
+                return (
+                  <ReadyDayCard
+                    key={day.planDate}
+                    day={day}
+                    visibleOutfits={ready.outfits}
+                    dayLabel={ready.dayLabel}
+                    isBusy={busyDate === day.planDate}
+                    isReshuffling={busyDate !== null}
+                    notice={dayNotices[day.planDate]}
+                    onReshuffle={() => {
+                      void handleReshuffle(day)
+                    }}
+                  />
+                )
+              }
+              return (
                 <ErrorDayCard
                   key={day.planDate}
                   onRetry={() => {
@@ -830,7 +858,8 @@ function MemberPlannerBody({
                   }}
                 />
               )
-            )}
+            })}
+            <PlannerOutfitPreview days={previewDays} />
           </>
         ) : (
           <PlannerLoading />

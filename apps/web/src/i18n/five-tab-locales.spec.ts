@@ -117,6 +117,9 @@ describe('7.11 Looks tab and Closet More menu strings (web)', () => {
       'looks.freePlan.line': 'With Premium, you can plan what to wear all week.',
       'looks.freePlan.upgrade': 'Upgrade',
       'looks.loadMore': 'Show more',
+      'looks.outfitPreview': 'Preview outfit',
+      'looks.dayOutfitPreview': 'Preview outfit for {{day}}',
+      'looks.unnamedGarment': 'Garment',
       'wardrobe.menu.add': 'Add',
       'wardrobe.menu.more': 'More',
       // Codex 7.11 gap (a): the More button's name starts with its visible label (WCAG 2.5.3).

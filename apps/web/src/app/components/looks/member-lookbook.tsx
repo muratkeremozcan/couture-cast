@@ -21,6 +21,7 @@ import {
   readMemberLookbookDraft,
   resolveMemberLookbookDraft,
   sampleGarmentText,
+  todayCatalogSlot,
   sampleLookText,
   shuffleMemberLookbook,
   styleForecastSampleWeather,
@@ -61,7 +62,7 @@ import {
   UNVERIFIED_BEARER_OWNER,
   useMountSignal,
 } from '../../../lib/use-web-session'
-import { SampleGarmentArt } from '../guest-preview/sample-garment-art'
+import { OutfitFigure } from '../outfit-figure'
 import { SaveActionButton } from '../save-feedback'
 import { useSectionSnapshot } from '../screen-gate'
 import { StyleDayControls } from '../style-profile-controls'
@@ -193,7 +194,7 @@ export function MemberLookbook({
   scope: string
   style: ReturnType<typeof useWebStyleProfile>
 }) {
-  const { i18n } = useTranslation('translation', { useSuspense: false })
+  const { t, i18n } = useTranslation('translation', { useSuspense: false })
   const locale = i18n.language
   const strings = getGuestPreviewStrings(locale)
   const controls = getMemberLookbookStrings(locale)
@@ -411,47 +412,49 @@ export function MemberLookbook({
             </p>
           )}
         </div>
-        <ul className="grid grid-cols-2 gap-2 min-[361px]:grid-cols-3">
-          {result.garments.map((piece) => {
-            const { category } = piece
-            const name = sampleGarmentText(piece, strings).name
-            const selected = pinned.includes(category)
-            return (
-              <li
-                key={category}
-                data-testid={`lookbook-piece-${category}`}
-                data-piece-id={piece.id}
-                className="flex min-w-0 flex-col items-stretch rounded-lg border border-line bg-page p-2"
-              >
-                <SampleGarmentArt
-                  garment={piece}
-                  className="mx-auto h-14 w-full max-w-20"
-                />
-                <p className="mt-1 flex-1 text-center text-xs font-semibold text-ink [overflow-wrap:anywhere]">
-                  {name}
-                </p>
-                <button
-                  type="button"
-                  data-testid={`lookbook-pin-${category}`}
-                  aria-pressed={selected}
-                  aria-label={`${controls.pin} ${name}`}
-                  disabled={busy}
-                  className={`mt-1 ${control} rounded-lg ${selected ? 'border-ink bg-inverse text-on-inverse' : neutral}`}
-                  onClick={() =>
-                    edit(
-                      result,
-                      selected
-                        ? pinned.filter((pin) => pin !== category)
-                        : [...pinned, category]
-                    )
-                  }
+        <div className="flex flex-wrap items-start gap-2">
+          <OutfitFigure
+            pieces={result.garments.map(todayCatalogSlot)}
+            label={t('looks.outfitPreview')}
+          />
+          <ul className="grid min-w-36 flex-1 grid-cols-2 gap-2">
+            {result.garments.map((piece) => {
+              const { category } = piece
+              const name = sampleGarmentText(piece, strings).name
+              const selected = pinned.includes(category)
+              return (
+                <li
+                  key={category}
+                  data-testid={`lookbook-piece-${category}`}
+                  data-piece-id={piece.id}
+                  className="flex min-w-0 flex-col items-stretch rounded-lg border border-line bg-page p-2"
                 >
-                  {controls.pin}
-                </button>
-              </li>
-            )
-          })}
-        </ul>
+                  <p className="mt-1 flex-1 text-center text-xs font-semibold text-ink [overflow-wrap:anywhere]">
+                    {name}
+                  </p>
+                  <button
+                    type="button"
+                    data-testid={`lookbook-pin-${category}`}
+                    aria-pressed={selected}
+                    aria-label={`${controls.pin} ${name}`}
+                    disabled={busy}
+                    className={`mt-1 ${control} rounded-lg ${selected ? 'border-ink bg-inverse text-on-inverse' : neutral}`}
+                    onClick={() =>
+                      edit(
+                        result,
+                        selected
+                          ? pinned.filter((pin) => pin !== category)
+                          : [...pinned, category]
+                      )
+                    }
+                  >
+                    {controls.pin}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
         {look && (
           <div className="flex flex-wrap gap-2">
             <button

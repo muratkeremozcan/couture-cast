@@ -139,6 +139,7 @@ import { server } from '@/src/test-utils/msw/server'
 import { http, HttpResponse } from 'msw'
 import { screenFocus } from '@/src/test-utils/focus-effect'
 import { press } from '@/src/test-utils/press'
+import { setViewport } from '@/src/test-utils/viewport'
 import { notifyWardrobeChanged } from '@/src/lib/wardrobe-changes'
 import { createReadyGarmentFixture } from '@couture/api-client/testing/wardrobe-fixtures'
 import { createWearLogFixture } from '@couture/api-client/testing/wear-log-fixtures'
@@ -318,8 +319,9 @@ describe('Screen budget: native Today', () => {
     vi.useRealTimers()
   })
 
+  // Step 95: _bmad-output/project-knowledge/learning-path-step-by-step.md#step-95-see-an-outfit-on-a-figure
   it.each(['loaded', 'failed'] as const)(
-    '[P0] [7.14-PIC-001/004/005] native reserves the outfit when an image is %s',
+    '[P0] [7.14-PIC-001/004/005] [FIGURE-NATIVE-TODAY] native reserves the outfit when an image is %s',
     async (outcome) => {
       await setFoldViewport()
       serveScreenBudgetFixture('populated', MEMBER)
@@ -358,6 +360,7 @@ describe('Screen budget: native Today', () => {
                     imageAccess: {
                       url,
                       expiresAt: new Date(Date.now() + 900_000).toISOString(),
+                      cutout: true,
                     },
                   },
                 ],
@@ -374,13 +377,26 @@ describe('Screen budget: native Today', () => {
         })
       let before: ReturnType<typeof bounds>
       let tracked: HTMLElement[]
+      let pendingImage: HTMLImageElement
       try {
         renderToday(WithFoldScene)
         await todaySettled('populated')
         const picture = await screen.findByTestId('today-outfit-picture')
+        const figure = within(picture).getByTestId('outfit-figure')
+        expect(figure).toHaveAccessibleName(/\S/)
+        expect(within(figure).getByTestId('outfit-figure-piece-0')).toHaveAttribute(
+          'id',
+          'outfit-figure-garment-member-top'
+        )
+        expect(within(figure).getByTestId('outfit-figure-fallback-0')).toBeVisible()
         const slots = within(picture).getAllByRole('button')
         expect(slots).toHaveLength(3)
         await waitFor(() => expect(requested).toBe(true))
+        pendingImage = within(figure)
+          .getByTestId('outfit-figure-piece-0')
+          .querySelector('img')!
+        expect(pendingImage).toBeInTheDocument()
+        expect(pendingImage).toHaveAttribute('src', url)
         expect(screen.getByTestId('today-outfit-catalog-0')).toBeVisible()
         expect(screen.getByTestId('today-outfit-catalog-1')).toBeVisible()
         expect(screen.getByTestId('today-outfit-catalog-2')).toBeVisible()
@@ -391,23 +407,36 @@ describe('Screen budget: native Today', () => {
         }
         const [first, second, third] = slotBounds
         expect(second!.x - (first!.x + first!.width)).toBeGreaterThanOrEqual(8)
-        expect(third!.x - (second!.x + second!.width)).toBeGreaterThanOrEqual(8)
-        tracked = [picture, ...slots, screen.getByTestId('today-primary-action')]
+        expect(second!.y).toBe(first!.y)
+        expect(third!.y - (first!.y + first!.height)).toBeGreaterThanOrEqual(8)
+        const wear = screen.getByTestId('today-primary-action')
+        expect(wear.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+          foldBand().bottom + 1
+        )
+        tracked = [picture, figure, ...slots, wear]
         before = bounds(tracked)
         expect((await measureNativeScreen('today')).stats.tileTargets).toBe(3)
       } finally {
         release()
       }
       if (outcome === 'loaded') {
-        expect(await screen.findByTestId('today-outfit-photo-0')).toBeVisible()
+        const original = await screen.findByTestId('today-outfit-photo-0')
+        expect(original).toBeVisible()
+        const { width, height } = original.getBoundingClientRect()
+        expect(width).toBeGreaterThan(0)
+        expect(height).toBeGreaterThan(0)
         expect(screen.queryByTestId('today-outfit-catalog-0')).toBeNull()
-      } else {
-        await waitFor(() =>
-          expect(
-            screen.getByTestId('today-outfit-slot-0').querySelector('img')
-          ).toBeNull()
+        expect(await screen.findByTestId('outfit-figure-photo-0')).toBeVisible()
+        expect(screen.getByTestId('outfit-figure-photo-0')).toHaveAttribute(
+          'data-cache-policy',
+          'none'
         )
+      } else {
+        await waitFor(() => expect(pendingImage).not.toBeInTheDocument())
+        expect(screen.queryByTestId('today-outfit-photo-0')).toBeNull()
         expect(screen.getByTestId('today-outfit-catalog-0')).toBeVisible()
+        expect(screen.getByTestId('outfit-figure-fallback-0')).toBeVisible()
+        expect(screen.queryByTestId('outfit-figure-photo-0')).toBeNull()
       }
       expect(bounds(tracked)).toEqual(before)
     },
@@ -415,7 +444,7 @@ describe('Screen budget: native Today', () => {
   )
 
   it.each(['view', 'undo'] as const)(
-    '[7.14-PIC-002/005] a guardian-pending member wears a catalog outfit, retries safely and can %s the save',
+    '[7.14-PIC-002/005] [FIGURE-NATIVE-CONSENT] a guardian-pending member wears a catalog outfit, retries safely and can %s the save',
     async (action) => {
       serveScreenBudgetFixture('guardian-pending', MEMBER)
       const store = createWearLogFixture()
@@ -469,6 +498,9 @@ describe('Screen budget: native Today', () => {
       expect(await screen.findByTestId('today-outfit-catalog-0')).toBeVisible()
       expect(screen.getByTestId('today-outfit-catalog-1')).toBeVisible()
       expect(screen.getByTestId('today-outfit-picture').querySelector('img')).toBeNull()
+      const figure = screen.getByTestId('outfit-figure')
+      expect(within(figure).getAllByTestId(/^outfit-figure-piece-/)).toHaveLength(2)
+      expect(within(figure).queryAllByTestId(/^outfit-figure-photo-/)).toEqual([])
       press(screen.getByTestId('today-outfit-details'))
       expect(screen.getByTestId('outfit-comfort-notes')).toBeVisible()
       expect(screen.queryByTestId('shop-this-look-block')).toBeNull()
@@ -568,6 +600,35 @@ describe('Screen budget: native Today', () => {
     }, 30_000)
   }
 
+  it('[FIGURE-NATIVE-NARROW-SAMPLE] Edit sample reveals the catalog figure at 320 px', async () => {
+    await setViewport(320, 640)
+    serveScreenBudgetFixture('empty', MEMBER)
+    renderToday(WithFoldScene)
+    await todaySettled('empty')
+
+    const sample = within(screen.getByTestId('member-sample-outfit'))
+    const edit = sample.getByRole('button', { name: 'Edit sample' })
+    expect(sample.queryByTestId('outfit-figure')).toBeNull()
+
+    press(edit)
+    const figure = await sample.findByTestId('outfit-figure')
+    expect(edit).toHaveAttribute('aria-expanded', 'true')
+    expect(figure).toBeVisible()
+    expect(figure).toHaveAccessibleName('Preview outfit')
+    const swaps = within(sample.getByTestId('today-outfit-picture')).getAllByRole(
+      'button',
+      { name: /swap/i }
+    )
+    const pieces = within(figure).getAllByTestId(/^outfit-figure-piece-/)
+    expect(pieces).toHaveLength(swaps.length)
+    expect(pieces[0]!.id).toMatch(/^outfit-figure-garment-sample:g:/)
+    expect(await sample.findByTestId('sample-save-look')).toBeVisible()
+
+    press(edit)
+    await waitFor(() => expect(sample.queryByTestId('outfit-figure')).toBeNull())
+    expect(edit).toHaveAttribute('aria-expanded', 'false')
+  })
+
   it('[P0] [7.13-NAT-001/003] a failed forecast with a saved city offers the sample and Locations within the height budget', async () => {
     serveScreenBudgetFixture('populated', MEMBER)
     server.use(
@@ -609,7 +670,7 @@ describe('Screen budget: native Today', () => {
     expect(screen.queryByTestId('hourly-forecast-ribbon')).toBeNull()
   }, 30_000)
 
-  it('[P0] [7.13-NAT-002] differing periods show one selector and changing period picks that outfit', async () => {
+  it('[P0] [7.13-NAT-002] [FIGURE-NATIVE-PERIOD] differing periods show one selector and changing period picks that outfit', async () => {
     serveScreenBudgetFixture('populated', MEMBER)
     serveTodayForecast(true)
     renderToday()
@@ -624,12 +685,24 @@ describe('Screen budget: native Today', () => {
     press(picker)
     expect(within(periods).getAllByRole('tab')).toHaveLength(3)
     expect(screen.getByTestId('outfit-comfort-notes').textContent).toMatch(/trench coat/i)
+    expect(screen.getByTestId('outfit-figure-piece-0')).toHaveAttribute(
+      'id',
+      'outfit-figure-garment-sample:g:trench-coat'
+    )
     press(within(periods).getByTestId('scenario-toggle-midday'))
     expect(within(periods).getByTestId('scenario-toggle-midday')).toHaveAttribute(
       'aria-selected',
       'true'
     )
     expect(screen.getByTestId('outfit-comfort-notes').textContent).toMatch(/light tee/i)
+    expect(screen.getByTestId('outfit-figure-piece-0')).toHaveAttribute(
+      'id',
+      'outfit-figure-garment-sample:g:cotton-tee'
+    )
+    expect(screen.getByTestId('outfit-figure-piece-1')).toHaveAttribute(
+      'id',
+      'outfit-figure-garment-sample:g:chinos'
+    )
     expect(picker).toHaveAttribute('aria-expanded', 'true')
     press(picker)
     expect(within(periods).queryByRole('tablist')).toBeNull()

@@ -1,5 +1,6 @@
 // Learning path Step 92: Looks per day.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-92-looks-per-day
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-95-see-an-outfit-on-a-figure
 // Story 5.5 Task 8 owner: the mobile 7-day outfit planner screen.
 // Learning path Step 69: Looks tab for saved looks, ideas and plans.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-69-looks-tab-for-saved-looks-ideas-and-plans
@@ -684,12 +685,17 @@ describe('PlannerScreen (Story 5.5)', () => {
     await render(<PlannerScreen />)
 
     const button = await screen.findByTestId(`planner-reshuffle-${target}`)
+    const preview = screen.getByTestId(`planner-preview-outfit-${target}`)
     const next = screen.getByTestId(`planner-reshuffle-${other}`)
     const retry = screen.getByTestId('planner-day-error-retry')
+    expect(screen.getAllByTestId(/^planner-preview-outfit-/)).toEqual([preview])
     const reshuffles = screen.getAllByTestId(/^planner-reshuffle-\d/)
     expect(reshuffles).toHaveLength(6)
     for (const action of reshuffles)
       expect(action).not.toHaveAttribute('aria-disabled', 'true')
+    reshuffles.at(-1)!.focus()
+    await userEvent.keyboard('{Tab}')
+    expect(preview).toHaveFocus()
     button.focus()
     expect(button).toHaveFocus()
 

@@ -1,3 +1,4 @@
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-95-see-an-outfit-on-a-figure
 // Story 5.5: premium 7-day outfit planner.
 //
 // PlannerService's own generation/reshuffle logic is unit-tested directly in
@@ -258,6 +259,37 @@ describe('PlannerController', () => {
       const parsed = plannerResponseSchema.parse(response.body)
       expect(parsed.data.days).toHaveLength(7)
     })
+  })
+
+  it('forwards the figure media opt-in on both authorized Planner requests', async () => {
+    await boot()
+    const header = 'x-couture-outfit-figure'
+    const fetched = await authedGet().set(header, '1')
+    const reshuffled = await authedPost('2026-07-16', { expectedVersion: 1 }).set(
+      header,
+      '1'
+    )
+
+    expect(fetched.status).toBe(200)
+    expect(reshuffled.status).toBe(200)
+    expect(planner.getPlannerWindow).toHaveBeenCalledExactlyOnceWith(
+      AUTHENTICATED_USER_ID,
+      undefined,
+      undefined,
+      undefined,
+      'web',
+      true
+    )
+    expect(planner.reshuffleDay).toHaveBeenCalledExactlyOnceWith(
+      AUTHENTICATED_USER_ID,
+      '2026-07-16',
+      undefined,
+      undefined,
+      undefined,
+      1,
+      'web',
+      true
+    )
   })
 
   describe('reshuffle body and path validation', () => {

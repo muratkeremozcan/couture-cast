@@ -6,6 +6,7 @@
 // Reopen in Style this piece included (TEA T3).
 // Learning path Step 69: Looks tab for saved looks, ideas and plans.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-69-looks-tab-for-saved-looks-ideas-and-plans
+import { OutfitFigure } from './outfit-figure'
 import { router, Stack } from 'expo-router'
 import { Image as ExpoImage } from 'expo-image'
 import {
@@ -512,6 +513,7 @@ function MemberSavedLookDetail({
 
   const body = { gap: space[3], padding: space[4] }
   const { look } = state
+  const slots = sortedSlots(look)
   const anchor = reopenAnchorFor(look, garments)
   return (
     <View style={styles.screen} testID="saved-look-detail">
@@ -522,10 +524,17 @@ function MemberSavedLookDetail({
         <Text style={[styles.sectionLabel, { color: colors.ink }]}>
           {t('savedLooks.slotOrderLabel')}
         </Text>
-        <View style={styles.slotsRow}>
-          {sortedSlots(look).map((slot) =>
-            renderSlot(look.id, slot, Boolean(look.wornOn))
-          )}
+        <View style={styles.figureRow}>
+          <OutfitFigure
+            label={t('looks.outfitPreview')}
+            pieces={slots.map((slot) => ({
+              ...slot,
+              imageAccess: slot.missing ? null : slot.imageAccess,
+            }))}
+          />
+          <View style={styles.slotsRow}>
+            {slots.map((slot) => renderSlot(look.id, slot, Boolean(look.wornOn)))}
+          </View>
         </View>
         <WearLogControl
           owner={owner}
@@ -697,7 +706,13 @@ function DetailStatus({
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   sectionLabel: { fontSize: 16, fontWeight: '600' },
-  slotsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  figureRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  slotsRow: { flex: 1, minWidth: 144, flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   slotChip: {
     flexDirection: 'row',
     alignItems: 'center',

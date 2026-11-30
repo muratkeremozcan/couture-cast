@@ -1,5 +1,6 @@
 // Learning path Step 92: Looks per day.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-92-looks-per-day
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-95-see-an-outfit-on-a-figure
 // Learning path Step 69: Looks tab for saved looks, ideas and plans.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-69-looks-tab-for-saved-looks-ideas-and-plans
 // Story CC-7.12 test owner (TEA): Looks > Plan at 390 x 664. A free member and a visitor see the
@@ -285,6 +286,8 @@ function countPlannerReads(page: Page) {
 async function expectFreePreview(page: Page, upgradeHref: string) {
   const preview = page.getByTestId('plan-free-preview')
   await expect(preview).toBeVisible()
+  await expect(page.getByTestId(/^planner-preview-outfit-/)).toHaveCount(0)
+  await expect(page.getByTestId('outfit-figure')).toHaveCount(0)
   await expect(preview.locator('[data-testid^="plan-free-day-"]')).toHaveCount(7)
   for (let day = 0; day < 7; day += 1)
     await expect(preview.getByTestId(`plan-free-day-${day}`)).toBeVisible()
@@ -437,6 +440,14 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
     await expectWithinBudget(testInfo, 'looks', 'populated', measurement, {
       label: '-plan',
     })
+    expect(measurement.targetsAboveFold.map(({ key }) => key)).toEqual([
+      'looks-segment-saved',
+      'looks-segment-ideas',
+      'looks-segment-plan',
+      'planner-looks-per-day',
+      'planner-reshuffle-2026-11-20',
+      'planner-reshuffle-2026-11-21',
+    ])
     await page.setViewportSize(FOLD_VIEWPORT)
 
     const initialReads = plannerReads()
@@ -487,6 +498,15 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
     await expectWithinBudget(testInfo, 'looks', 'populated', measurement, {
       label: '-plan-sparse',
     })
+    expect(measurement.targetsAboveFold.map(({ key }) => key)).toEqual([
+      'looks-segment-saved',
+      'looks-segment-ideas',
+      'looks-segment-plan',
+      'planner-looks-per-day',
+      'planner-reshuffle-2026-11-20',
+      'planner-retry-2026-11-21',
+      'planner-reshuffle-2026-11-22',
+    ])
   })
 
   test('keeps keyboard focus on the initiating Reshuffle until the request settles', async ({
@@ -518,8 +538,10 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
     await page.goto('/looks?segment=plan')
     await waitForShellSettled(page, fixture.router)
     const action = page.getByTestId(`planner-reshuffle-${PLAN_DATE}`)
+    const preview = page.getByTestId(`planner-preview-outfit-${PLAN_DATE}`)
     const other = page.getByTestId('planner-reshuffle-2026-11-22')
     const retry = page.getByTestId('planner-retry-2026-11-21')
+    await expect(page.getByTestId(/^planner-preview-outfit-/)).toHaveCount(1)
     await expect(action).toBeEnabled()
     await action.focus()
     await expect(action).toBeFocused()
@@ -535,6 +557,7 @@ test.describe('CC-7.12 Plan for free and entitled members @local-lane', () => {
       await expect(action).toHaveAttribute('aria-disabled', 'true')
       await expect(action).toBeFocused()
       await expect(other).toBeDisabled()
+      await expect(preview).toBeEnabled()
       await expect(retry).toBeEnabled()
       // Use the current keyboard focus. Locator.press would focus the button again.
       await page.keyboard.press('Space')

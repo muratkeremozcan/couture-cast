@@ -37,14 +37,7 @@ import {
 import { readStorage } from '../../lib/browser-persistence'
 import { SET_CITY_FROM_PLANNER } from '../../lib/ritual'
 import { TripsSection } from './looks/trips-section'
-import React, {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type {
   PlannerDayResult,
@@ -72,6 +65,7 @@ import {
   type MemberSession,
 } from '../../lib/use-web-session'
 import { acquireScrollLock } from './modal-stack'
+import { PlannerOutfitPreview } from './looks/planner-outfit-preview'
 import { FreePlanPreview } from './looks/free-plan-preview'
 
 export interface PlannerRailProps {
@@ -280,8 +274,8 @@ function WeatherSummary({
 
 function ReadyDayCard({
   day,
-  looksPerDay,
-  index,
+  visibleOutfits,
+  dayLabel,
   locale,
   isBusy,
   isReshuffling,
@@ -290,8 +284,8 @@ function ReadyDayCard({
   t,
 }: {
   day: PlannerReadyDay
-  looksPerDay: PlannerLooksPerDay
-  index: number
+  visibleOutfits: readonly PlannerScenarioOutfit[]
+  dayLabel: string
   locale: string
   isBusy: boolean
   isReshuffling: boolean
@@ -299,8 +293,6 @@ function ReadyDayCard({
   onReshuffle: () => void
   t: (key: string, options?: Record<string, unknown>) => string
 }) {
-  const dayLabel = plannerDayLabel(day.planDate, index, locale, t)
-
   return (
     <li
       className="space-y-3 border-t border-theme-card-border pt-4 first:border-t-0 first:pt-0"
@@ -322,7 +314,7 @@ function ReadyDayCard({
       </div>
 
       <ul className="space-y-2">
-        {visiblePlannerOutfits(day.outfits, looksPerDay).map((outfit) => (
+        {visibleOutfits.map((outfit) => (
           <OutfitCard key={outfit.scenario} outfit={outfit} t={t} />
         ))}
       </ul>
@@ -993,7 +985,26 @@ function PlannerWeek({
     startRead()
   }, [startRead, retry, status])
 
-  const days = useMemo(() => plannerData?.days ?? [], [plannerData])
+  const days = plannerData?.days ?? []
+  const readyDays = new Map(
+    days.flatMap((day, index) =>
+      day.status === 'ready'
+        ? [
+            [
+              day.planDate,
+              {
+                date: day.planDate,
+                dayLabel: plannerDayLabel(day.planDate, index, locale, t),
+                outfits: visiblePlannerOutfits(day.outfits, looksPerDay),
+              },
+            ] as const,
+          ]
+        : []
+    )
+  )
+  const previewDays = Array.from(readyDays.values()).filter(({ outfits }) =>
+    outfits.some(({ garmentIds }) => garmentIds.length > 0)
+  )
 
   return (
     <>
@@ -1017,21 +1028,25 @@ function PlannerWeek({
             onChange={changeLooksPerDay}
           />
           <ol className="space-y-3" data-testid="planner-days">
-            {days.map((day, index) =>
-              day.status === 'ready' ? (
-                <ReadyDayCard
-                  key={day.planDate}
-                  day={day}
-                  looksPerDay={looksPerDay}
-                  index={index}
-                  locale={locale}
-                  isBusy={busyPlanDate === day.planDate}
-                  isReshuffling={busyPlanDate !== null}
-                  notice={dayNotices[day.planDate]}
-                  onReshuffle={() => void handleReshuffle(day, index)}
-                  t={t}
-                />
-              ) : (
+            {days.map((day, index) => {
+              if (day.status === 'ready') {
+                const ready = readyDays.get(day.planDate)!
+                return (
+                  <ReadyDayCard
+                    key={day.planDate}
+                    day={day}
+                    visibleOutfits={ready.outfits}
+                    dayLabel={ready.dayLabel}
+                    locale={locale}
+                    isBusy={busyPlanDate === day.planDate}
+                    isReshuffling={busyPlanDate !== null}
+                    notice={dayNotices[day.planDate]}
+                    onReshuffle={() => void handleReshuffle(day, index)}
+                    t={t}
+                  />
+                )
+              }
+              return (
                 <ErrorDayCard
                   key={day.planDate}
                   day={day}
@@ -1041,8 +1056,9 @@ function PlannerWeek({
                   t={t}
                 />
               )
-            )}
+            })}
           </ol>
+          <PlannerOutfitPreview days={previewDays} />
         </div>
       )}
 

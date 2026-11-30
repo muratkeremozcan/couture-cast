@@ -1,4 +1,5 @@
 // Story CC-7.2: Account-backed saved looks service (ownership, idempotency, ETag/If-Match, derived status).
+import { garmentCutoutHint } from './garment-cutout-hint.js'
 import { createHash } from 'node:crypto'
 import { Prisma, PrismaClient, type SavedLook } from '@prisma/client'
 import {
@@ -60,6 +61,8 @@ type GarmentProjection = {
   retention_status: string
   deletion_requested_at: Date | null
   object_path: string | null
+  has_bg_cleanup?: boolean
+  mime_type?: string | null
 }
 
 function matchesStylePieceCompanion(
@@ -356,7 +359,8 @@ export class WardrobeSavedLookService {
 
   private async formatSavedLooks(
     actor: RequestAuthContext,
-    rows: SavedLook[]
+    rows: SavedLook[],
+    includeCutout = false
   ): Promise<SavedLookContract[]> {
     if (rows.length === 0) return []
 
@@ -380,6 +384,8 @@ export class WardrobeSavedLookService {
               retention_status: true,
               deletion_requested_at: true,
               object_path: true,
+              mime_type: true,
+              has_bg_cleanup: true,
             },
           })
         : []
@@ -467,7 +473,10 @@ export class WardrobeSavedLookService {
           itemId: slot.itemId,
           label: slot.label ?? null,
           missing: false,
-          imageAccess: url ? { url, expiresAt } : null,
+          imageAccess:
+            url && live
+              ? { url, expiresAt, ...garmentCutoutHint(live, includeCutout) }
+              : null,
         }
       })
 
@@ -869,7 +878,8 @@ export class WardrobeSavedLookService {
 
   async getSavedLook(
     actor: RequestAuthContext,
-    savedLookId: string
+    savedLookId: string,
+    includeCutout = false
   ): Promise<{ data: SavedLookContract }> {
     const row = await this.prisma.savedLook.findFirst({
       where: {
@@ -881,7 +891,7 @@ export class WardrobeSavedLookService {
     if (!row) {
       throw new NotFoundException('SAVED_LOOK_NOT_FOUND')
     }
-    const [formatted] = await this.formatSavedLooks(actor, [row])
+    const [formatted] = await this.formatSavedLooks(actor, [row], includeCutout)
     return { data: formatted! }
   }
 

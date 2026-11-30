@@ -1,3 +1,4 @@
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-95-see-an-outfit-on-a-figure
 // Learning path Step 29: Garment capture flow.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-29-garment-capture-flow
 // Learning path Step 30: Smart tagging and comfort metadata.
@@ -137,6 +138,22 @@ describe('WardrobeController', () => {
       includeColor: true,
       today: true,
     })
+  })
+
+  it('requests cutout metadata only for an allowed Today wardrobe read', async () => {
+    canTeenViewPrivateGarmentPhotos.mockResolvedValue(true)
+    mockListGarments.mockResolvedValue({ data: [] })
+
+    await controller.listGarments(mockAuth, '1', '1', '1', '1')
+    expect(mockListGarments).toHaveBeenLastCalledWith('user_123', {
+      includeColor: true,
+      includeSubtype: true,
+      includeCutout: true,
+      today: true,
+    })
+
+    await controller.listGarments(mockAuth, undefined, undefined, undefined, '1')
+    expect(mockListGarments).toHaveBeenLastCalledWith('user_123', undefined)
   })
 
   it('validates upload url allocation payload and idempotency key', async () => {

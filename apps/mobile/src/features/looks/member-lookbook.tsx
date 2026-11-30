@@ -1,3 +1,4 @@
+import { OutfitFigure } from './outfit-figure'
 import { requestLookIdeas, withRequestDeadline } from '@couture/api-client'
 import {
   resolveSupportedLocale,
@@ -24,6 +25,7 @@ import {
   readMemberLookbookDraft,
   resolveMemberLookbookDraft,
   sampleGarmentText,
+  todayCatalogSlot,
   sampleLookText,
   shuffleMemberLookbook,
   styleForecastSampleWeather,
@@ -71,7 +73,7 @@ import {
 } from '@/src/lib/sample-recipe-storage'
 import type { useMobileStyleProfile } from '@/src/lib/style-profile'
 import { useTokens } from '@/src/theme/tokens'
-import { PreviewButton, SampleGarmentArt } from '../preview/guest-preview-parts'
+import { PreviewButton } from '../preview/guest-preview-parts'
 import { StyleDayControls } from '../preview/style-profile-controls'
 import { savedLookRoute } from './looks-routes'
 
@@ -240,7 +242,7 @@ export function MemberLookbook({
   epoch: number
   style: ReturnType<typeof useMobileStyleProfile>
 }) {
-  const { i18n } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { colors, fontWeight, radius, space, type } = useTokens()
   const { fontScale, width } = useWindowDimensions()
   const language = i18n.resolvedLanguage ?? i18n.language
@@ -305,7 +307,7 @@ export function MemberLookbook({
   const canShuffle = canShuffleMemberLookbook(result, pinned)
   const edited = isMemberLookbookDraftEdited(base, result, pinned)
   const busy = mutating || draft === undefined
-  const singleColumn = fontScale >= 1.5 && width <= 400
+  const singleColumn = width < 360 || (fontScale >= 1.5 && width <= 400)
 
   const commit = (next: MemberLookbookDraft) => {
     if (!isCurrent()) return
@@ -468,49 +470,56 @@ export function MemberLookbook({
           </Text>
         )}
 
-        <View style={[styles.rows, { gap: space[2] }]}>
-          {result.garments.map((garment) => {
-            const { category } = garment
-            const isPinned = pinned.includes(category)
-            const name = sampleGarmentText(garment, strings).name
-            return (
-              <View
-                key={category}
-                testID={`lookbook-piece-${category}`}
-                style={[
-                  styles.piece,
-                  { width: singleColumn ? '100%' : '48%', gap: space[1] },
-                ]}
-              >
-                <SampleGarmentArt garment={garment} size={58} />
-                <Text
-                  style={{
-                    color: colors.ink,
-                    fontSize: type.sm.fontSize,
-                    textAlign: 'center',
-                  }}
+        <View
+          style={[styles.rows, { gap: space[2] }, singleColumn && styles.stackedFigure]}
+        >
+          <OutfitFigure
+            pieces={result.garments.map(todayCatalogSlot)}
+            label={t('looks.outfitPreview')}
+          />
+          <View style={[styles.rows, styles.figurePieces, { gap: space[1] }]}>
+            {result.garments.map((garment) => {
+              const { category } = garment
+              const isPinned = pinned.includes(category)
+              const name = sampleGarmentText(garment, strings).name
+              return (
+                <View
+                  key={category}
+                  testID={`lookbook-piece-${category}`}
+                  style={[
+                    styles.piece,
+                    { width: singleColumn ? '100%' : '48%', gap: space[1] },
+                  ]}
                 >
-                  {name}
-                </Text>
-                <Choice
-                  id={`lookbook-pin-${category}`}
-                  label={copy.pin}
-                  accessibilityLabel={`${copy.pin}: ${name}`}
-                  selected={isPinned}
-                  disabled={busy}
-                  onPress={() => {
-                    if (activeMutation.current) return
-                    updateLook(
-                      result,
-                      isPinned
-                        ? pinned.filter((value) => value !== category)
-                        : [...pinned, category]
-                    )
-                  }}
-                />
-              </View>
-            )
-          })}
+                  <Text
+                    style={{
+                      color: colors.ink,
+                      fontSize: type.sm.fontSize,
+                      textAlign: 'center',
+                    }}
+                  >
+                    {name}
+                  </Text>
+                  <Choice
+                    id={`lookbook-pin-${category}`}
+                    label={copy.pin}
+                    accessibilityLabel={`${copy.pin}: ${name}`}
+                    selected={isPinned}
+                    disabled={busy}
+                    onPress={() => {
+                      if (activeMutation.current) return
+                      updateLook(
+                        result,
+                        isPinned
+                          ? pinned.filter((value) => value !== category)
+                          : [...pinned, category]
+                      )
+                    }}
+                  />
+                </View>
+              )
+            })}
+          </View>
         </View>
 
         <View style={[styles.rows, { gap: space[2] }]}>
@@ -576,5 +585,7 @@ const styles = StyleSheet.create({
   moodRow: { flexDirection: 'row' },
   outfit: { borderWidth: 1 },
   rows: { flexDirection: 'row', flexWrap: 'wrap' },
+  stackedFigure: { flexDirection: 'column' },
+  figurePieces: { flex: 1, minWidth: 144 },
   piece: { alignItems: 'center' },
 })

@@ -1,3 +1,5 @@
+// Learning path Step 95: See an outfit on a figure.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-95-see-an-outfit-on-a-figure
 // Learning path Step 71: Today's outfit as a picture.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-71-todays-outfit-as-a-picture
 // Learning path Step 75: Find mini skirts, tights and socks.
@@ -12,7 +14,11 @@ import {
 } from '@couture/utils'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useLayoutEffect, type ReactElement } from 'react'
+import { I18nextProvider } from 'react-i18next'
 import { afterEach, expect, it, vi } from 'vitest'
+import { getI18n } from '../../i18n'
+import { OutfitPieceArt } from './outfit-figure'
 import { TodayOutfitPicture } from './today-outfit-picture'
 
 const top: TodaySlot = {
@@ -34,13 +40,21 @@ const bottom: TodaySlot = {
 const alternative: TodaySlot = { ...bottom, itemId: 'sample:g:dark-jeans' }
 const strings = getGuestPreviewStrings('en-US')
 
+function renderPicture(picture: ReactElement, locale = 'en-US') {
+  const i18n = getI18n(locale)
+  return render(picture, {
+    wrapper: ({ children }) => <I18nextProvider i18n={i18n}>{children}</I18nextProvider>,
+  })
+}
+
 function mount(
   slots: TodaySlot[],
   getOptions = (index: number) => [slots[index]!, alternative]
 ) {
   const choose = vi.fn()
-  const view = render(
+  const view = renderPicture(
     <TodayOutfitPicture
+      figureLabel="Preview outfit"
       slots={slots}
       strings={strings}
       getOptions={getOptions}
@@ -59,14 +73,16 @@ it('[7.19-SWAP] names an owned slot and its current option with the localized su
     subtype: 'ankle-boots',
     imageAccess: undefined,
   }
-  render(
+  renderPicture(
     <TodayOutfitPicture
+      figureLabel="Preview outfit"
       slots={[slot]}
       strings={getGuestPreviewStrings('fr-FR')}
       locale="fr-FR"
       getOptions={() => [slot]}
       onChoose={vi.fn()}
-    />
+    />,
+    'fr-FR'
   )
   const opener = screen.getByTestId('today-outfit-slot-0')
   expect(opener).toHaveAccessibleName(/Bottines/)
@@ -79,11 +95,14 @@ it('exchanges only a loaded photo, then restores catalog art when its access exp
   vi.setSystemTime(new Date('2026-11-20T15:09:59.000Z'))
   mount([top, bottom])
   const first = screen.getByTestId('today-outfit-slot-0')
+  const figure = screen.getByRole('img', { name: 'Preview outfit' })
+  expect(within(figure).getByTestId('outfit-figure-fallback-0')).toBeVisible()
   expect(within(first).getByTestId('today-outfit-catalog-0')).toBeVisible()
   const image = first.querySelector('img')!
   expect(image).toHaveAttribute('referrerpolicy', 'no-referrer')
   fireEvent.load(image)
   expect(within(first).getByTestId('today-outfit-photo-0')).toBeVisible()
+  expect(within(figure).getByTestId('outfit-figure-fallback-0')).toBeVisible()
   expect(screen.getByTestId('today-outfit-catalog-1')).toBeVisible()
 
   act(() => {
@@ -91,6 +110,28 @@ it('exchanges only a loaded photo, then restores catalog art when its access exp
   })
   expect(within(first).getByTestId('today-outfit-catalog-0')).toBeVisible()
   expect(first.querySelector('img')).toBeNull()
+})
+
+it('removes a signed source that expires before its passive effect is scheduled', () => {
+  vi.useFakeTimers()
+  const expiresAt = Date.parse(top.imageAccess!.expiresAt)
+  vi.setSystemTime(expiresAt - 1)
+
+  function Photo() {
+    useLayoutEffect(() => {
+      expect(screen.getByTestId('expiry-photo').querySelector('img')).not.toBeNull()
+      vi.setSystemTime(expiresAt)
+    }, [])
+    return (
+      <div data-testid="expiry-photo">
+        <OutfitPieceArt piece={top} index={0} figure />
+      </div>
+    )
+  }
+
+  render(<Photo />)
+  expect(screen.getByTestId('expiry-photo').querySelector('img')).toBeNull()
+  expect(screen.getByTestId('outfit-figure-fallback-0')).toBeVisible()
 })
 
 it('keeps failed photo art and lets a neighboring slot open, select and return focus', async () => {
@@ -142,8 +183,9 @@ it('[7.18-SWAP-002] expands the sample picture sheet and focuses the first revea
   ]
   const user = userEvent.setup()
   const choose = vi.fn()
-  render(
+  renderPicture(
     <TodayOutfitPicture
+      figureLabel="Preview outfit"
       slots={[todayCatalogSlot(current)]}
       strings={strings}
       getSampleOptions={() => ({ current, candidates, range: 'mild' })}

@@ -1,5 +1,5 @@
-import { Image } from 'expo-image'
 import { useId, useRef, useState, type ComponentRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   AccessibilityInfo,
   Pressable,
@@ -7,6 +7,7 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native'
 import {
   formatPreviewString,
@@ -25,13 +26,10 @@ import {
 } from '@/components/edge-to-edge-modal'
 import { useHeroPalette } from '@/components/hero/hero-theme'
 import { useModalAnimation } from '@/src/hooks/use-modal-animation'
-import { usePhotoBeforeExpiry } from '@/src/hooks/use-photo-before-expiry'
 import { safeFindNodeHandle } from '@/src/lib/accessibility-focus'
-import {
-  PreviewSampleSwapRows,
-  SampleGarmentArt,
-} from '@/src/features/preview/guest-preview-parts'
+import { PreviewSampleSwapRows } from '@/src/features/preview/guest-preview-parts'
 import { useTokens } from '@/src/theme/tokens'
+import { OutfitFigure, OutfitPieceArt } from '@/src/features/looks/outfit-figure'
 
 type Button = ComponentRef<typeof Pressable>
 const pictureHeight = 176
@@ -49,103 +47,36 @@ function slotName(
       : strings.values.category[slot.category]
 }
 
-function usePiecePhoto(slot: TodaySlot) {
-  const access = slot.imageAccess
-  const [loadedUrl, setLoadedUrl] = useState<string>()
-  const [unavailableUrl, setUnavailableUrl] = useState<string>()
-  const beforeExpiry = usePhotoBeforeExpiry(
-    access ? Date.parse(access.expiresAt) : undefined
-  )
-  const url =
-    access && beforeExpiry && unavailableUrl !== access.url ? access.url : undefined
-
-  return {
-    url,
-    loaded: url !== undefined && loadedUrl === url,
-    onLoad: () => setLoadedUrl(url),
-    onError: () => setUnavailableUrl(url),
-  }
+function usePictureLayout(count: number) {
+  const { width, fontScale } = useWindowDimensions()
+  const enlarged = fontScale >= 1.5
+  return { compact: width < 360 || enlarged || count > 4, enlarged }
 }
 
-function PieceArt({
-  slot,
-  photo,
-  size,
+export function TodayOutfitDetailsFigure({
+  slots,
+  label,
 }: {
-  slot: TodaySlot
-  photo: ReturnType<typeof usePiecePhoto>
-  size: number
+  slots: readonly TodaySlot[]
+  label: string
 }) {
+  const { t } = useTranslation()
+  const { compact } = usePictureLayout(slots.length)
   return (
     <>
-      <View
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-        style={photo.loaded && styles.loading}
-      >
-        <SampleGarmentArt garment={slot} size={size} />
-      </View>
-      {photo.url && (
-        <Image
-          key={photo.url}
-          source={{ uri: photo.url }}
-          contentFit="contain"
-          cachePolicy="none"
-          recyclingKey={photo.url}
-          accessible={false}
-          style={[StyleSheet.absoluteFill, !photo.loaded && styles.loading]}
-          onLoad={photo.onLoad}
-          onError={photo.onError}
-        />
+      {compact && <OutfitFigure pieces={slots} label={label} />}
+      {slots.map(({ unplacedItemId }, index) =>
+        unplacedItemId ? (
+          <Text
+            key={index}
+            testID={`outfit-figure-unplaced-${index}`}
+            nativeID={`outfit-figure-garment-${unplacedItemId}`}
+          >
+            {t('looks.unnamedGarment')}
+          </Text>
+        ) : null
       )}
     </>
-  )
-}
-
-function PictureSlot({
-  slot,
-  index,
-  label,
-  setButton,
-  onPress,
-}: {
-  slot: TodaySlot
-  index: number
-  label: string
-  setButton: (node: Button | null) => void
-  onPress: () => void
-}) {
-  const palette = useHeroPalette()
-  const photo = usePiecePhoto(slot)
-  return (
-    <View
-      collapsable={false}
-      testID={`today-outfit-${photo.loaded ? 'photo' : 'catalog'}-${index}`}
-      style={styles.tile}
-    >
-      <Pressable
-        ref={setButton}
-        testID={`today-outfit-slot-${index}`}
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        style={[
-          styles.slot,
-          { backgroundColor: palette.cardMuted, borderColor: palette.line },
-        ]}
-        onPress={onPress}
-      >
-        <PieceArt slot={slot} photo={photo} size={68} />
-      </Pressable>
-    </View>
-  )
-}
-
-function OptionArt({ slot }: { slot: TodaySlot }) {
-  const photo = usePiecePhoto(slot)
-  return (
-    <View style={styles.optionArt}>
-      <PieceArt slot={slot} photo={photo} size={32} />
-    </View>
   )
 }
 
@@ -153,6 +84,7 @@ export function TodayOutfitPicture({
   slots,
   strings,
   locale,
+  figureLabel,
   getOptions,
   getSampleOptions,
   onChoose,
@@ -160,10 +92,13 @@ export function TodayOutfitPicture({
   slots: readonly TodaySlot[]
   strings: GuestPreviewStrings
   locale?: string
+  figureLabel: string
   getOptions?: (index: number) => readonly TodaySlot[]
   getSampleOptions?: (index: number) => SampleSwapOptions | undefined
   onChoose: (index: number, slot: TodaySlot) => void
 }) {
+  const { t } = useTranslation()
+  const { compact, enlarged } = usePictureLayout(slots.length)
   const palette = useHeroPalette()
   const { scrim } = useTokens()
   const { bottom } = useModalInsets()
@@ -200,7 +135,9 @@ export function TodayOutfitPicture({
         setSwappingIndex(null)
       }}
     >
-      <OptionArt slot={slot} />
+      <View style={styles.optionArt}>
+        <OutfitPieceArt key={slot.itemId} piece={slot} size={32} />
+      </View>
       <Text style={[styles.optionLabel, { color: palette.ink }]}>{name}</Text>
       {selected && (
         <Text style={{ color: palette.inkMuted }}>{strings.outfit.current}</Text>
@@ -208,35 +145,76 @@ export function TodayOutfitPicture({
     </Pressable>
   )
 
+  const slotButtons = slots.map((slot, index) => {
+    const category = strings.values.category[slot.category]
+    const ownPhoto = slot.imageAccess && !slot.imageAccess.cutout
+    const pictureSlot = compact || ownPhoto ? slot : { ...slot, imageAccess: null }
+    return (
+      <Pressable
+        key={index}
+        ref={(node) => {
+          if (node) buttons.current.set(index, node)
+          else buttons.current.delete(index)
+        }}
+        testID={`today-outfit-slot-${index}`}
+        accessibilityRole="button"
+        accessibilityLabel={`${formatPreviewString(strings.outfit.swap, { category })}: ${slotName(slot, strings, locale)}`}
+        style={[
+          styles.slot,
+          compact && !enlarged ? styles.compactTile : styles.splitTile,
+          enlarged ? styles.enlargedTile : styles.fixedTile,
+          { backgroundColor: palette.cardMuted, borderColor: palette.line },
+        ]}
+        onPress={() => {
+          invoker.current = buttons.current.get(index) ?? null
+          setSwappingIndex(index)
+        }}
+      >
+        {!enlarged && (compact || ownPhoto) && (
+          <View style={styles.tilePhoto}>
+            <OutfitPieceArt
+              key={slot.itemId}
+              piece={pictureSlot}
+              index={index}
+              size={26}
+              today
+            />
+          </View>
+        )}
+        <Text style={[styles.category, { color: palette.ink }]}>
+          {t(`wardrobe.tagging.options.category.${slot.category}`)} ↔
+        </Text>
+      </Pressable>
+    )
+  })
+
   return (
     <>
-      <ScrollView
+      <View
         testID="today-outfit-picture"
-        style={[styles.picture, { backgroundColor: palette.page }]}
-        contentContainerStyle={[
-          styles.pictureContent,
-          slots.length <= 3 && styles.singleRow,
+        style={[
+          styles.picture,
+          enlarged ? styles.enlargedPicture : styles.fixedPicture,
+          { backgroundColor: palette.page },
         ]}
-        nestedScrollEnabled
-        scrollEnabled={slots.length > 6}
       >
-        {slots.map((slot, index) => (
-          <PictureSlot
-            key={index}
-            slot={slot}
-            index={index}
-            setButton={(node) => {
-              if (node) buttons.current.set(index, node)
-              else buttons.current.delete(index)
-            }}
-            label={`${formatPreviewString(strings.outfit.swap, { category: strings.values.category[slot.category] })}: ${slotName(slot, strings, locale)}`}
-            onPress={() => {
-              invoker.current = buttons.current.get(index) ?? null
-              setSwappingIndex(index)
-            }}
-          />
-        ))}
-      </ScrollView>
+        {!compact && <OutfitFigure pieces={slots} label={figureLabel} today />}
+        {enlarged ? (
+          <View style={styles.pictureContent}>{slotButtons}</View>
+        ) : (
+          <ScrollView
+            style={styles.slotArea}
+            contentContainerStyle={[
+              styles.pictureContent,
+              slots.length <= (compact ? 3 : 2) && styles.singleRow,
+            ]}
+            nestedScrollEnabled
+            scrollEnabled={compact && slots.length > 6}
+          >
+            {slotButtons}
+          </ScrollView>
+        )}
+      </View>
       <EdgeToEdgeModal
         visible={current !== undefined}
         animationType={animation}
@@ -318,23 +296,42 @@ export function TodayOutfitPicture({
 }
 
 const styles = StyleSheet.create({
-  picture: { height: pictureHeight, flexGrow: 0, borderRadius: 8 },
+  picture: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 4,
+    borderRadius: 8,
+  },
+  fixedPicture: { height: pictureHeight },
+  enlargedPicture: {
+    minHeight: pictureHeight,
+    flexDirection: 'column',
+    alignItems: 'stretch',
+  },
+  slotArea: { height: pictureHeight, flex: 1 },
   pictureContent: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, padding: 4 },
   singleRow: { minHeight: pictureHeight, alignContent: 'center' },
-  tile: {
-    width: '31%',
-    minWidth: 44,
-    height: 80,
-  },
+  compactTile: { width: '31%' },
+  splitTile: { width: '46%' },
   slot: {
-    flex: 1,
+    minWidth: 44,
     borderWidth: 1,
     borderRadius: 8,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  loading: { opacity: 0 },
+  fixedTile: { height: 80 },
+  enlargedTile: { width: '100%', minHeight: 80, paddingVertical: 8 },
+  tilePhoto: { position: 'relative' },
+  category: {
+    fontSize: 12,
+    fontWeight: '600',
+    paddingHorizontal: 2,
+    textAlign: 'center',
+    maxWidth: '100%',
+  },
   overlay: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
     borderTopLeftRadius: 16,

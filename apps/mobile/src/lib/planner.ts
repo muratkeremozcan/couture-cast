@@ -23,7 +23,7 @@ import {
   type PlannerReshuffleResponse,
   type SupportedLocale,
 } from '@couture/api-client/contracts/http'
-import { ResponseError } from '@couture/api-client'
+import { outfitFigureMediaRequest, ResponseError } from '@couture/api-client'
 import { createMobileApiClient } from './api-client'
 import { withRequestTimeout } from './commerce'
 import { resolveMobileAccessToken } from './mobile-auth'
@@ -160,7 +160,7 @@ export async function getPlannerFromMobile({
     const response = await withRequestTimeout(signal, (requestSignal) =>
       plannerClient(accessToken).apiV1CommercePremiumPlannerGet(
         { xCouturePlatform: 'mobile', locationId, locale },
-        { signal: requestSignal }
+        outfitFigureMediaRequest(requestSignal)
       )
     )
     return plannerResponseSchema.parse(response).data
@@ -220,7 +220,7 @@ export async function reshufflePlannerDayFromMobile({
           locationId,
           locale,
         },
-        { signal: requestSignal }
+        outfitFigureMediaRequest(requestSignal)
       )
     )
     return plannerReshuffleResponseSchema.parse(response).data

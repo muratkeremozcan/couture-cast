@@ -352,6 +352,15 @@ describe('Screen budget and first content: native Looks', () => {
     const measurement = await measureNativeScreen('looks')
     expectNativeMeasureFloors(measurement, 'looks')
     expectNativeWithinBudget('looks', 'populated', measurement)
+    expect(measurement.targetsAboveFold.map(({ key }) => key)).toEqual([
+      'looks-segment-saved',
+      'looks-segment-ideas',
+      'looks-segment-plan',
+      'planner-looks-per-day',
+      'planner-reshuffle-2026-11-20',
+      'planner-day-error-retry',
+      'planner-reshuffle-2026-11-22',
+    ])
   })
 
   it('keeps the localized chooser label and count inside the 360px trigger with doubled RN Web text', async () => {
@@ -455,6 +464,16 @@ describe('Screen budget and first content: native Looks', () => {
           'primary buttons'
         ).toEqual(primary)
         expectNativeWithinBudget('looks', fixture, measurement)
+        if (segment === 'plan' && fixture === 'populated') {
+          expect(targets).toEqual([
+            'looks-segment-saved',
+            'looks-segment-ideas',
+            'looks-segment-plan',
+            'planner-looks-per-day',
+            'planner-reshuffle-2026-11-20',
+            'planner-reshuffle-2026-11-21',
+          ])
+        }
       }, 30_000)
 
   for (const fixture of SCREEN_BUDGET_MODES)
@@ -492,6 +511,8 @@ describe('Screen budget and first content: native Looks', () => {
         }
         if (segment === 'plan' && fixture !== 'populated') {
           // TEA P4: a member who never scrolls sees what Premium adds and its one Upgrade.
+          expect(screen.queryAllByTestId(/^planner-preview-outfit-/)).toEqual([])
+          expect(screen.queryByTestId('outfit-figure')).toBeNull()
           const upgrade = within(first).getByTestId('plan-upgrade')
           const band = foldBand()
           const box = upgrade.getBoundingClientRect()

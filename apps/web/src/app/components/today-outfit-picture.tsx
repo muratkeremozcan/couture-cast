@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useRef, useState, useSyncExternalStore } from 'react'
 import {
   formatPreviewString,
   garmentSubtypeStrings,
@@ -11,8 +11,9 @@ import {
   type SampleSwapOptions,
   type TodaySlot,
 } from '@couture/utils'
+import { useTranslation } from 'react-i18next'
 import { AccessibleModal } from './accessible-modal'
-import { SampleGarmentArt } from './guest-preview/sample-garment-art'
+import { OutfitFigure, OutfitPieceArt } from './outfit-figure'
 import {
   SampleSwapRows,
   type SampleSwapOptionFocus,
@@ -31,52 +32,71 @@ function slotName(
       : strings.values.category[slot.category]
 }
 
-function SlotArt({ slot, index }: { slot: TodaySlot; index?: number }) {
-  const access = slot.imageAccess
-  const [loadedUrl, setLoadedUrl] = useState<string>()
-  const [unavailableUrl, setUnavailableUrl] = useState<string>()
-  const url =
-    access && Date.parse(access.expiresAt) > Date.now() && unavailableUrl !== access.url
-      ? access.url
-      : undefined
-  const loaded = url !== undefined && loadedUrl === url
+const compactPictureQuery = '(max-width: 359px)'
 
-  useEffect(() => {
-    if (!access) return
-    const remaining = Date.parse(access.expiresAt) - Date.now()
-    if (remaining <= 0) return
-    const timer = setTimeout(() => setUnavailableUrl(access.url), remaining)
-    return () => clearTimeout(timer)
-  }, [access])
+function subscribeToCompactPicture(onChange: () => void) {
+  const query = window.matchMedia?.(compactPictureQuery)
+  query?.addEventListener?.('change', onChange)
+  const root = document.documentElement
+  const observer = new MutationObserver(onChange)
+  observer.observe(root, { attributeFilter: ['class', 'style'] })
+  observer.observe(document.head, { childList: true, subtree: true, characterData: true })
+  const resize =
+    typeof ResizeObserver === 'function' ? new ResizeObserver(onChange) : null
+  resize?.observe(root)
+  return () => {
+    query?.removeEventListener?.('change', onChange)
+    observer.disconnect()
+    resize?.disconnect()
+  }
+}
 
+function currentPictureEnvironment() {
+  if (Number.parseFloat(getComputedStyle(document.documentElement).fontSize) >= 22) {
+    return 'enlarged'
+  }
+  return window.matchMedia?.(compactPictureQuery).matches ? 'narrow' : 'standard'
+}
+
+function usePictureLayout(count: number) {
+  const environment = useSyncExternalStore(
+    subscribeToCompactPicture,
+    currentPictureEnvironment,
+    () => 'standard'
+  )
+  return {
+    compact: environment !== 'standard' || count > 4,
+    enlarged: environment === 'enlarged',
+    narrow: environment === 'narrow',
+  }
+}
+
+export function TodayOutfitDetailsFigure({
+  slots,
+  label,
+}: {
+  slots: readonly TodaySlot[]
+  label: string
+}) {
+  const { t } = useTranslation()
+  const { compact } = usePictureLayout(slots.length)
+  const unplaced = slots.flatMap((slot, index) =>
+    slot.unplacedItemId ? [{ index, id: slot.unplacedItemId }] : []
+  )
+  if (!compact && unplaced.length === 0) return null
   return (
-    <>
-      <span
-        aria-hidden="true"
-        data-testid={
-          !loaded && index !== undefined ? `today-outfit-catalog-${index}` : undefined
-        }
-        className="absolute inset-0 grid place-items-center"
-      >
-        <SampleGarmentArt garment={slot} className="h-full w-full max-w-24 p-1" />
-      </span>
-      {url && (
-        // Signed wardrobe photos bypass optimization and never carry the page referrer.
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          key={url}
-          src={url}
-          alt=""
-          referrerPolicy="no-referrer"
-          data-testid={
-            loaded && index !== undefined ? `today-outfit-photo-${index}` : undefined
-          }
-          className={`absolute inset-0 h-full w-full bg-card-muted object-contain ${loaded ? '' : 'opacity-0'}`}
-          onLoad={() => setLoadedUrl(url)}
-          onError={() => setUnavailableUrl(url)}
-        />
-      )}
-    </>
+    <div className="space-y-2">
+      {compact && <OutfitFigure pieces={slots} label={label} />}
+      {unplaced.map(({ index, id }) => (
+        <p
+          key={index}
+          data-testid={`outfit-figure-unplaced-${index}`}
+          data-garment-id={id}
+        >
+          {t('looks.unnamedGarment')}
+        </p>
+      ))}
+    </div>
   )
 }
 
@@ -84,6 +104,7 @@ export function TodayOutfitPicture({
   slots,
   strings,
   locale,
+  figureLabel,
   getOptions,
   getSampleOptions,
   onChoose,
@@ -91,10 +112,13 @@ export function TodayOutfitPicture({
   slots: readonly TodaySlot[]
   strings: GuestPreviewStrings
   locale?: string
+  figureLabel: string
   getOptions?: (index: number) => readonly TodaySlot[]
   getSampleOptions?: (index: number) => SampleSwapOptions | undefined
   onChoose: (index: number, slot: TodaySlot) => void
 }) {
+  const { t } = useTranslation()
+  const { compact, enlarged, narrow } = usePictureLayout(slots.length)
   const [swappingIndex, setSwappingIndex] = useState<number | null>(null)
   const invoker = useRef<HTMLButtonElement | null>(null)
   const firstOption = useRef<HTMLButtonElement | null>(null)
@@ -129,7 +153,7 @@ export function TodayOutfitPicture({
       }}
     >
       <span className="relative h-11 w-11 shrink-0 overflow-hidden rounded-md bg-card-muted">
-        <SlotArt slot={slot} />
+        <OutfitPieceArt key={slot.itemId} piece={slot} />
       </span>
       <span>{name}</span>
       {selected && (
@@ -142,24 +166,53 @@ export function TodayOutfitPicture({
     <>
       <div
         data-testid="today-outfit-picture"
-        className={`grid h-[176px] grid-cols-3 auto-rows-[80px] gap-2 overflow-y-auto rounded-lg bg-page p-1 ${slots.length <= 3 ? 'content-center' : ''}`}
+        className={`flex items-center gap-2 rounded-lg bg-page p-1 ${enlarged ? 'min-h-[176px]' : 'h-[176px]'}`}
       >
-        {slots.map((slot, index) => (
-          <button
-            type="button"
-            key={index}
-            data-testid={`today-outfit-slot-${index}`}
-            aria-label={`${formatPreviewString(strings.outfit.swap, { category: strings.values.category[slot.category] })}: ${slotName(slot, strings, locale)}`}
-            aria-haspopup="dialog"
-            className="relative min-h-touch min-w-touch overflow-hidden rounded-md border border-line bg-card-muted hover:border-ink"
-            onClick={(event) => {
-              invoker.current = event.currentTarget
-              setSwappingIndex(index)
-            }}
-          >
-            <SlotArt key={slot.itemId} slot={slot} index={index} />
-          </button>
-        ))}
+        {!compact && <OutfitFigure pieces={slots} label={figureLabel} today />}
+        <div
+          className={`grid min-w-0 flex-1 gap-2 ${enlarged ? 'grid-cols-2' : `h-full auto-rows-[80px] overflow-y-auto ${compact ? 'grid-cols-3' : 'grid-cols-2'} ${slots.length <= (compact ? 3 : 2) ? 'content-center' : 'content-start'}`}`}
+        >
+          {slots.map((slot, index) => {
+            const name = slotName(slot, strings, locale)
+            const category = strings.values.category[slot.category]
+            const ownPhoto = slot.imageAccess && !slot.imageAccess.cutout
+            const pictureSlot =
+              compact || ownPhoto ? slot : { ...slot, imageAccess: null }
+            return (
+              <button
+                type="button"
+                key={index}
+                data-testid={`today-outfit-slot-${index}`}
+                aria-label={`${formatPreviewString(strings.outfit.swap, { category })}: ${name}`}
+                aria-haspopup="dialog"
+                className="relative flex min-h-touch min-w-touch flex-col items-center justify-center gap-1 rounded-md border border-line bg-card-muted px-1 text-xs font-semibold text-ink hover:border-ink"
+                onClick={(event) => {
+                  invoker.current = event.currentTarget
+                  setSwappingIndex(index)
+                }}
+              >
+                {!enlarged && (compact || ownPhoto) && (
+                  <span
+                    aria-hidden="true"
+                    className="relative block h-9 w-9 shrink-0 overflow-hidden rounded-sm"
+                  >
+                    <OutfitPieceArt
+                      key={slot.itemId}
+                      piece={pictureSlot}
+                      index={index}
+                      today
+                    />
+                  </span>
+                )}
+                <span aria-hidden="true" className="max-w-full [overflow-wrap:anywhere]">
+                  {t(`wardrobe.tagEditor.category.${slot.category}`)}
+                  {!narrow && ' ↔'}
+                </span>
+                {narrow && <span aria-hidden="true">↔</span>}
+              </button>
+            )
+          })}
+        </div>
       </div>
       <AccessibleModal
         isOpen={current !== undefined}

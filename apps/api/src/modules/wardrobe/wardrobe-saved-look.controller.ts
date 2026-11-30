@@ -21,6 +21,7 @@ import type { Response } from 'express'
 import { z } from 'zod'
 import {
   createSavedLookInputSchema,
+  OUTFIT_FIGURE_MEDIA_HEADER,
   listSavedLooksQuerySchema,
   savedLookIdPathParamsSchema,
 } from '@couture/api-client/contracts/http'
@@ -114,7 +115,8 @@ export class WardrobeSavedLookController {
   async getSavedLook(
     @Req() req: AuthenticatedRequest,
     @Param('savedLookId') savedLookIdParam: string,
-    @Res({ passthrough: true }) res: Response
+    @Res({ passthrough: true }) res: Response,
+    @Headers(OUTFIT_FIGURE_MEDIA_HEADER) figureMedia?: string
   ) {
     if (!req.auth) {
       throw new UnauthorizedException('Missing or invalid bearer token')
@@ -129,7 +131,8 @@ export class WardrobeSavedLookController {
 
     const result = await this.savedLookService.getSavedLook(
       req.auth,
-      parsedParams.data.savedLookId
+      parsedParams.data.savedLookId,
+      ...(figureMedia === '1' ? ([true] as const) : [])
     )
     applyETag(res, result.data.id, result.data.revision)
     return result

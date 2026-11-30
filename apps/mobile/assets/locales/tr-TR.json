@@ -1360,6 +1360,9 @@
     }
   },
   "looks": {
+    "outfitPreview": "Kombini önizle",
+    "dayOutfitPreview": "{{day}} kombinini önizle",
+    "unnamedGarment": "Giysi",
     "empty": "Burada görmek için bir kombin kaydet",
     "segments": {
       "label": "Kombin bölümleri",

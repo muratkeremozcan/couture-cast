@@ -11,6 +11,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-71-todays-outfit-as-a-picture
 // Learning path Step 88: Wear log.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-88-wear-log
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-95-see-an-outfit-on-a-figure
 import type { Page, Request, Route } from '@playwright/test'
 import {
   createSavedLookInputSchema,
@@ -32,6 +33,7 @@ import {
   openLooksFixture,
   type LookSeed,
 } from '../support/helpers/looks-fixtures'
+import { expectFigurePieces } from '../support/helpers/outfit-figure'
 
 // The fixture shell seeds its own bearer; the stored auth session would sign in a real member.
 test.use({ authSessionEnabled: false, viewport: FOLD_VIEWPORT })
@@ -194,10 +196,10 @@ async function serveSavedLookWrites(page: Page, memberId: string) {
 }
 
 test.describe('CC-7.12 View opens the saved look @local-lane', () => {
-  test('[P0] [7.31-REOPEN] logs an independent mixed look from its saved detail', async ({
+  test('[P0] [7.31-REOPEN] [FIGURE-WEB-SAVED] logs an independent mixed look from its saved detail', async ({
     page,
     interceptNetworkCall,
-  }) => {
+  }, testInfo) => {
     const savedLookId = 'mixed-wear-look'
     const store = createWearLogFixture('2026-11-20')
     const fixture = await openLooksFixture(page, interceptNetworkCall, {
@@ -208,20 +210,20 @@ test.describe('CC-7.12 View opens the saved look @local-lane', () => {
           created: 10,
           composition: [
             {
-              slotIndex: 0,
-              category: 'top',
-              kind: 'garment',
-              itemId: 'separate-saved-top',
-              label: 'Owned top',
-              missing: false,
-              imageAccess: null,
-            },
-            {
               slotIndex: 1,
               category: 'shoes',
               kind: 'catalog',
               itemId: 'sample:g:loafers',
               label: null,
+              missing: false,
+              imageAccess: null,
+            },
+            {
+              slotIndex: 0,
+              category: 'top',
+              kind: 'garment',
+              itemId: 'separate-saved-top',
+              label: 'Owned top',
               missing: false,
               imageAccess: null,
             },
@@ -247,10 +249,19 @@ test.describe('CC-7.12 View opens the saved look @local-lane', () => {
     })
     await page.goto('/looks?segment=saved')
     await waitForShellSettled(page, fixture.router)
+    const figure = page.getByTestId('outfit-figure')
+    await expect(page.getByTestId(`saved-look-card-${savedLookId}`)).toBeVisible()
+    await expect(figure).toHaveCount(0)
     await page.getByTestId(`saved-look-card-${savedLookId}`).click()
     await expect(
       page.getByTestId('saved-look-detail').locator('[data-slot-item-id]')
     ).toHaveCount(2)
+    await expectFigurePieces(figure, ['separate-saved-top', 'sample:g:loafers'])
+    await expect(figure.getByTestId('outfit-figure-fallback-0')).toBeVisible()
+    await testInfo.attach('opened-saved-outfit-figure', {
+      body: await page.screenshot({ animations: 'disabled' }),
+      contentType: 'image/png',
+    })
     const wear = page.getByRole('button', { name: 'Wear this', exact: true })
     await expect(wear).toBeEnabled()
     await wear.click()
@@ -263,6 +274,7 @@ test.describe('CC-7.12 View opens the saved look @local-lane', () => {
       wornOn: '2026-11-20',
     })
     await page.reload()
+    await expectFigurePieces(figure, ['separate-saved-top', 'sample:g:loafers'])
     await expect(page.getByTestId('saved-look-wear-action')).toHaveAccessibleName(
       'Worn today'
     )
@@ -637,6 +649,7 @@ test.describe('CC-7.12 gone, foreign and signed-out deep links @local-lane', () 
           'This look is no longer saved'
         )
         await expect(page.getByTestId('saved-look-detail')).toHaveCount(0)
+        await expect(page.getByTestId('outfit-figure')).toHaveCount(0)
         // No look name in the top bar: the tab's own label.
         await expect(page.getByTestId('app-top-bar-title')).toHaveText('Saved')
         goneText.push(await page.locator('main').innerText())
@@ -655,6 +668,7 @@ test.describe('CC-7.12 gone, foreign and signed-out deep links @local-lane', () 
       // Control: a look that is there shows its name and requests its photo.
       await page.goto('/looks/saved/look-photo')
       await expect(page.getByTestId('app-top-bar-title')).toHaveText('Photo look')
+      await expectFigurePieces(page.getByTestId('outfit-figure'), ['photo-garment'])
       await expect(page.getByTestId('saved-look-slot-0').locator('img')).toHaveJSProperty(
         'naturalWidth',
         1

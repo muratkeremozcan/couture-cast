@@ -6,6 +6,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-69-looks-tab-for-saved-looks-ideas-and-plans
 'use client'
 
+import { OutfitFigure } from '../outfit-figure'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
@@ -415,13 +416,28 @@ function DetailBody({
         <h2 id="saved-look-pieces" className="text-sm font-semibold text-ink">
           {t('savedLooks.slotOrderLabel')}
         </h2>
-        <ol className="mt-2">
-          {[...look.composition]
-            .sort((a, b) => a.slotIndex - b.slotIndex)
-            .map((slot) => (
-              <SlotRow key={`${slot.slotIndex}-${slot.itemId}`} look={look} slot={slot} />
-            ))}
-        </ol>
+        <div className="mt-2 flex flex-wrap items-start gap-3">
+          <OutfitFigure
+            label={t('looks.outfitPreview')}
+            pieces={[...look.composition]
+              .sort((a, b) => a.slotIndex - b.slotIndex)
+              .map((slot) => ({
+                ...slot,
+                imageAccess: slot.missing ? null : slot.imageAccess,
+              }))}
+          />
+          <ol className="min-w-36 flex-1">
+            {[...look.composition]
+              .sort((a, b) => a.slotIndex - b.slotIndex)
+              .map((slot) => (
+                <SlotRow
+                  key={`${slot.slotIndex}-${slot.itemId}`}
+                  look={look}
+                  slot={slot}
+                />
+              ))}
+          </ol>
+        </div>
       </section>
       <div className="flex flex-wrap items-center gap-2">
         <WearLogControl

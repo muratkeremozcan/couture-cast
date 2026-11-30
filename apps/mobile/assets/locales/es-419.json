@@ -1360,6 +1360,9 @@
     }
   },
   "looks": {
+    "outfitPreview": "Ver atuendo",
+    "dayOutfitPreview": "Ver el atuendo para {{day}}",
+    "unnamedGarment": "Prenda",
     "empty": "Guarda un look para verlo aquí",
     "segments": {
       "label": "Secciones de looks",

@@ -7,6 +7,7 @@ import {
   SupabaseWardrobeStorageAdapter,
   type WardrobeStorage,
 } from '../wardrobe/wardrobe-storage.adapter.js'
+import { garmentCutoutHint } from '../wardrobe/garment-cutout-hint.js'
 import { isOwnGarmentObject } from '../wardrobe/wardrobe-upload-paths.js'
 
 type DisplayGarment = NonNullable<ScenarioOutfit['displayGarments']>[number]
@@ -26,7 +27,8 @@ export class RitualGarmentPhotoService {
 
   async resolve(
     actor: RequestAuthContext,
-    outfits: readonly Pick<ScenarioOutfit, 'garmentIds'>[]
+    outfits: readonly Pick<ScenarioOutfit, 'garmentIds'>[],
+    includeCutout = false
   ): Promise<Map<string, DisplayGarment> | null> {
     const ids = [
       ...new Set(
@@ -59,7 +61,14 @@ export class RitualGarmentPhotoService {
           retention_status: 'active',
           deletion_requested_at: null,
         },
-        select: { id: true, user_id: true, category: true, object_path: true },
+        select: {
+          id: true,
+          user_id: true,
+          category: true,
+          object_path: true,
+          mime_type: true,
+          has_bg_cleanup: true,
+        },
       })
       await Promise.all(
         garments.map(async (garment) => {
@@ -77,7 +86,11 @@ export class RitualGarmentPhotoService {
               garment.object_path,
               READ_URL_EXPIRY_SECONDS
             )
-            display.imageAccess = { url, expiresAt }
+            display.imageAccess = {
+              url,
+              expiresAt,
+              ...garmentCutoutHint(garment, includeCutout),
+            }
           } catch {
             this.logger.warn('Could not sign a ritual garment photo')
           }
