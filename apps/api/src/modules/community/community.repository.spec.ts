@@ -1,5 +1,6 @@
 // Learning path Step 38: Community feed by climate band.
 // Learning path Step 40: Community screening release gate and hosted worker.
+// Learning path Step 106: Community backend correctness (story 8.3, raw feed keyset).
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-40-community-screening-release-gate-and-hosted-worker
 import { describe, expect, it } from 'vitest'
 import {
@@ -56,42 +57,47 @@ describe('CommunityRepository reads', () => {
       published_at: new Date(publishedAt),
     })
 
+    /**
+     * Story 8.3 AC2: the page is one hand-written `$queryRaw`. These cases read the rendered
+     * statement and its bound values; the integration specs (`community-feed-keyset` for the
+     * pages, `community-feed-query-plan` for the plan) prove what PostgreSQL does with it.
+     */
+    function renderedFeedQuery(queryRaw: ReturnType<typeof createRepo>['queryRaw']) {
+      expect(queryRaw).toHaveBeenCalledTimes(1)
+      const statement = queryRaw.mock.calls[0]![0] as { text: string; values: unknown[] }
+      return { text: statement.text.replace(/\s+/g, ' '), values: statement.values }
+    }
+
     it('returns published rows only, ordered on published_at', async () => {
       // Ordering on `created_at` was a correctness bug: moderation stamps
       // `published_at` long after `created_at`, so a post clearing screening an
       // hour after it was drafted lands BEHIND a cursor the reader has already
       // consumed and is never seen.
-      const { repo, lookbookPostFindMany } = createRepo()
-      lookbookPostFindMany.mockResolvedValue([])
+      const { repo, queryRaw, lookbookPostFindMany } = createRepo()
 
       await repo.findPublishedFeedPosts({ limit: 10, mode: 'auto' })
 
-      expect(lookbookPostFindMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: {
-            AND: [
-              {
-                status: 'published',
-                erasure_requested_at: null,
-                anonymized_at: null,
-                published_at: { not: null },
-                // Story 6.2b final review (RF8): the operations canary's
-                // synthetic posts are never served, whatever the flags say.
-                NOT: { user_id: { startsWith: 'canary-user-' } },
-              },
-              {},
-              {},
-            ],
-          },
-          orderBy: [{ published_at: 'desc' }, { id: 'desc' }],
-          take: 11,
-        })
-      )
+      const { text, values } = renderedFeedQuery(queryRaw)
+      expect(lookbookPostFindMany).not.toHaveBeenCalled()
+      expect(text).toMatch(/^SELECT /)
+      // Every predicate of PUBLICLY_VISIBLE_POST_WHERE, restated in SQL.
+      expect(text).toMatch(/"status" = \$\d+::"CommunityPostStatus"/)
+      expect(values).toContain('published')
+      expect(text).toContain('"published_at" IS NOT NULL')
+      expect(text).toContain('"erasure_requested_at" IS NULL')
+      expect(text).toContain('"anonymized_at" IS NULL')
+      // Story 6.2b final review (RF8): the operations canary's synthetic posts
+      // are never served, whatever the flags say.
+      expect(text).toMatch(/NOT starts_with\("user_id", \$\d+\)/)
+      expect(values).toContain('canary-user-')
+      expect(text).toMatch(/ORDER BY "published_at" DESC, "id" DESC LIMIT \$\d+$/)
+      expect(values.at(-1)).toBe(11)
+      expect(text).not.toContain('"climate_band" =')
+      expect(text).not.toMatch(/\("published_at", "id"\) </)
     })
 
     it('filters by climate_band when filterBand is specified', async () => {
-      const { repo, lookbookPostFindMany } = createRepo()
-      lookbookPostFindMany.mockResolvedValue([])
+      const { repo, queryRaw } = createRepo()
 
       await repo.findPublishedFeedPosts({
         filterBand: 'warm_wet',
@@ -99,18 +105,14 @@ describe('CommunityRepository reads', () => {
         mode: 'warm_wet',
       })
 
-      expect(lookbookPostFindMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: {
-            AND: [expect.any(Object), { climate_band: 'warm_wet' }, expect.any(Object)],
-          },
-        })
-      )
+      const { text, values } = renderedFeedQuery(queryRaw)
+      expect(text).toMatch(/"climate_band" = \$\d+::"ClimateBand"/)
+      expect(values).toContain('warm_wet')
+      expect(values.at(-1)).toBe(13)
     })
 
-    it('applies the keyset cursor condition on published_at', async () => {
-      const { repo, lookbookPostFindMany } = createRepo()
-      lookbookPostFindMany.mockResolvedValue([])
+    it('applies the keyset as one row comparison on (published_at, id)', async () => {
+      const { repo, queryRaw } = createRepo()
 
       const publishedAt = '2026-09-05T10:00:00.000Z'
 
@@ -120,22 +122,16 @@ describe('CommunityRepository reads', () => {
         mode: 'auto',
       })
 
-      expect(lookbookPostFindMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: {
-            AND: [
-              expect.any(Object),
-              {},
-              {
-                OR: [
-                  { published_at: { lt: new Date(publishedAt) } },
-                  { published_at: new Date(publishedAt), id: { lt: 'post-cursor-id' } },
-                ],
-              },
-            ],
-          },
-        })
-      )
+      const { text, values } = renderedFeedQuery(queryRaw)
+      expect(text).toMatch(/\("published_at", "id"\) < \(\$\d+::timestamp\(3\), \$\d+\)/)
+      expect(text).not.toMatch(/\bOR\b/)
+      expect(values).toContain(publishedAt)
+      expect(values).toContain('post-cursor-id')
+      // The row comparison already excludes a NULL `published_at`; restating it on a cursor
+      // page made PostgreSQL count that fraction twice and plan a sort (8.3 review of PLAN-04).
+      expect(text).not.toContain('"published_at" IS NOT NULL')
+      expect(text).toContain('"erasure_requested_at" IS NULL')
+      expect(text).toContain('"anonymized_at" IS NULL')
     })
 
     it('mints the next cursor through the contract encoder, stamped with the mode and the band', async () => {
@@ -143,8 +139,8 @@ describe('CommunityRepository reads', () => {
       // apart; the cursor also has to carry its mode so it cannot page a
       // different feed, and the BAND it was actually filtered on, which is a
       // different value that can move between two pages of one scroll.
-      const { repo, lookbookPostFindMany } = createRepo()
-      lookbookPostFindMany.mockResolvedValue([
+      const { repo, queryRaw } = createRepo()
+      queryRaw.mockResolvedValue([
         publishedRow('post-1', '2026-09-05T12:00:00.000Z'),
         publishedRow('post-2', '2026-09-05T11:00:00.000Z'),
         publishedRow('post-3', '2026-09-05T10:00:00.000Z'),
@@ -175,8 +171,8 @@ describe('CommunityRepository reads', () => {
       // cursor has to say so explicitly: an absent band would be indistinguishable
       // from a band that has since resolved, which is the whole failure the field
       // exists to catch.
-      const { repo, lookbookPostFindMany } = createRepo()
-      lookbookPostFindMany.mockResolvedValue([
+      const { repo, queryRaw } = createRepo()
+      queryRaw.mockResolvedValue([
         publishedRow('post-1', '2026-09-05T12:00:00.000Z'),
         publishedRow('post-2', '2026-09-05T11:00:00.000Z'),
         publishedRow('post-3', '2026-09-05T10:00:00.000Z'),
@@ -191,10 +187,8 @@ describe('CommunityRepository reads', () => {
     })
 
     it('returns nextCursor: null on the last page', async () => {
-      const { repo, lookbookPostFindMany } = createRepo()
-      lookbookPostFindMany.mockResolvedValue([
-        publishedRow('post-only', '2026-09-05T12:00:00.000Z'),
-      ])
+      const { repo, queryRaw } = createRepo()
+      queryRaw.mockResolvedValue([publishedRow('post-only', '2026-09-05T12:00:00.000Z')])
 
       const result = await repo.findPublishedFeedPosts({ limit: 5, mode: 'auto' })
 

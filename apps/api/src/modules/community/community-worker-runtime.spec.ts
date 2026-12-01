@@ -53,6 +53,9 @@ const harness = vi.hoisted(() => {
     sweepExpiredUploads: vi
       .fn()
       .mockResolvedValue({ objectsDeleted: 0, draftsDeleted: 0 }),
+    sweepOrphanedObjects: vi
+      .fn()
+      .mockResolvedValue({ scanned: 0, referenced: 0, young: 0, deleted: 0, failed: 0 }),
     sweepErasureRequests: vi.fn().mockResolvedValue({
       hidden: 0,
       anonymized: 0,
@@ -111,6 +114,7 @@ vi.mock('./community-maintenance.service.js', () => ({
     sweepStalePendingReview = harness.sweepStalePendingReview
     sweepExpiredUploads = harness.sweepExpiredUploads
     sweepErasureRequests = harness.sweepErasureRequests
+    sweepOrphanedObjects = harness.sweepOrphanedObjects
   },
 }))
 
@@ -384,7 +388,7 @@ describe('createCommunityWorkerRuntime', () => {
     }
   })
 
-  it('exposes exactly the seven sweeps both process groups drive', async () => {
+  it('exposes exactly the eight sweeps both process groups drive', async () => {
     const runtime = await createCommunityWorkerRuntime({
       prisma,
       telemetryService,
@@ -416,6 +420,8 @@ describe('createCommunityWorkerRuntime', () => {
     await runtime.sweeps.sweepStalePendingReview()
     await runtime.sweeps.sweepExpiredUploads()
     await runtime.sweeps.sweepErasureRequests()
+    // Story 8.3: the bucket reconciliation is delegated to the maintenance service as well.
+    await runtime.sweeps.sweepOrphanedObjects()
 
     expect(Object.keys(runtime.sweeps).sort()).toEqual([
       'dispatchPending',
@@ -425,12 +431,14 @@ describe('createCommunityWorkerRuntime', () => {
       'sweepModerationHistoryRetention',
       'sweepModerationSla',
       'sweepOrphanAuthUsers',
+      'sweepOrphanedObjects',
       'sweepStalePendingReview',
     ])
     expect(harness.dispatchPending).toHaveBeenCalled()
     expect(harness.sweepStalePendingReview).toHaveBeenCalled()
     expect(harness.sweepExpiredUploads).toHaveBeenCalled()
     expect(harness.sweepErasureRequests).toHaveBeenCalled()
+    expect(harness.sweepOrphanedObjects).toHaveBeenCalledOnce()
   })
 
   it('U-W-FACTORY: the one sweep both process groups call is the one it is given', async () => {

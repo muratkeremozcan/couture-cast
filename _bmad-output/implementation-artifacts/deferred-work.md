@@ -1043,6 +1043,10 @@ open item without waiting for the story to close.
   allocates without publishing leaks a row per call forever.
 
 - **The feed's keyset page sorts a materialised set where it could seek.**
+  Resolved by Story 8.3 (2026-12-01): `findPublishedFeedPosts` now issues the
+  row comparison through `$queryRaw`, and 6.1-PLAN-04 and 8.3-PLAN-07 pin an
+  Index Scan with the row condition in Index Cond and no Sort node. Re-running
+  the plan at production row counts still waits for deploys after 2026-12-30.
   Prisma expresses the cursor condition as an OR of two predicates, and
   PostgreSQL plans that differently from the row-comparison form. Measured on
   2000 seeded rows with identical parameters under `EXPLAIN ANALYZE`, and
@@ -1085,7 +1089,10 @@ open item without waiting for the story to close.
   carries performance criteria, which is what this attaches to, so it is
   scheduled work rather than something someone has to remember.
 
-- **Orphaned storage objects have no reconciliation path.** Two of the three
+- **Orphaned storage objects have no reconciliation path.** Resolved by Story
+  8.3 (2026-12-01): `CommunityMaintenanceService.sweepOrphanedObjects` runs
+  daily and deletes `community/` objects older than 72 hours that no post,
+  draft, moderation event or report names. Two of the three
   community maintenance sweeps purge objects, and each covers one route:
   `sweepErasureRequests` purges objects for posts carrying
   `erasure_requested_at`, and `sweepExpiredUploads` purges drafts past
@@ -1422,7 +1429,7 @@ file's own Code Review Findings section.
   summary: Move the community worker's `DATABASE_URL` to the Supabase transaction pooler (port 6543, `pgbouncer=true&connection_limit=3`, keeping `sslmode=require&sslcert=/app/apps/api/certs/supabase-root-2021-ca.pem&sslaccept=strict`) so it stops holding session-pool slots that `prisma migrate deploy` needs.
   evidence: Repository config only; the Northflank value is not declarative here. The deployment guide lists the worker's URL as the production Supabase connection string, and the release-gate spec and the canary notes model it on the Story 0.7 session pooler (`<region>.pooler.supabase.com:5432`) with no `connection_limit`, so Prisma sizes its pool at `num_cpus * 2 + 1`. Supavisor's session `pool_size` (15) is per user and database, so that worker draws on the same 15 slots as migrations through `DIRECT_URL`. The worker needs no session features: every advisory lock is transaction-scoped (`pg_advisory_xact_lock*`), every setting is `SET LOCAL` inside an interactive transaction, nothing uses LISTEN/NOTIFY (BullMQ queues live in Redis), and `pgbouncer=true` turns off Prisma's prepared statements. Session mode matters only to the operator canary, whose cancel check follows `pg_backend_pid()`; it must keep a 5432 URL when `.env.prod` mirrors the 6543 runtime value. `COMMUNITY_GUARD_DATABASE_URL` must stay off the session pooler before dispatch is enabled, because its pool asks for 36 connections. No code change: the pool size lives in the hosted URL. Apply with a Northflank env change, restart, then run the hosted canary.
 - source_spec: `_bmad-output/implementation-artifacts/6-2b-community-screening-release-gate.md`
-  summary: Make the admin retry re-screen a `review_failed` community post end to end: move the post back to `pending_review` (and re-arm its outbox row) in the same transaction that queues the job, under the deterministic job id after removing any retained job, and prove it with an integration test against real Redis and PostgreSQL.
+  summary: Resolved by Story 8.3 (2026-12-01). Make the admin retry re-screen a `review_failed` community post end to end: move the post back to `pending_review` (and re-arm its outbox row) in the same transaction that queues the job, under the deterministic job id after removing any retained job, and prove it with an integration test against real Redis and PostgreSQL.
   evidence: Story 6.2b review (RF14). `AdminService.retryFailedJob` adds a job named `retry` with a BullMQ-generated id and changes no post; the processor skips any post not in `pending_review`, so retrying a stalled or exhausted community post reports `retried: true`, deletes the `JobFailure` row and re-screens nothing. The same holds for the retained-job replay in the deployment guide, which needs the post in `pending_review` too.
 - source_spec: `_bmad-output/implementation-artifacts/6-2b-community-screening-release-gate.md`
   summary: Correct the crash-recovery ceiling stated in `community-moderation.worker.ts` (423 s) so it counts every bounded processing stage (download 20 s, normalization/upload 30 s, screening 30 s) plus database and queue assumptions.

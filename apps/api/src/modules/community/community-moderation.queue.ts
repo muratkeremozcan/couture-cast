@@ -1,7 +1,7 @@
 // Story 6.1 Task 4: BullMQ producer for community moderation screening (ADR-013).
 // Enqueues posts to the "community-moderation" queue with deterministic job IDs.
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common'
-import { Queue } from 'bullmq'
+import { Queue, type JobsOptions } from 'bullmq'
 import { z } from 'zod'
 
 import { queueConfigs, type QueueConfig } from '../../config/queues.js'
@@ -65,10 +65,10 @@ export interface CommunityModerationPublisher {
  * enough and looks like it worked. Either way the post must still be in
  * `pending_review`, because the processor skips every other status.
  *
- * `AdminService.retryFailedJob` does not go through this id: it adds a job
- * with an id BullMQ generates. It still re-screens nothing, because a post
- * whose job was dead-lettered is already `review_failed` (Story 6.2b review,
- * RF14; recorded in deferred work).
+ * `AdminService.retryFailedJob` goes through this id (Story 8.3, closing Story 6.2b review RF14):
+ * it moves a `review_failed` post back to `pending_review`, bumps the outbox generation, and after
+ * commit removes any retained job under the previous and the new id before adding the new one
+ * through `enqueueCommunityPostScreening`.
  */
 export function buildCommunityModerationJobId(
   postId: string,
@@ -77,6 +77,56 @@ export function buildCommunityModerationJobId(
 ): string {
   const base = `${postId}__${uploadSessionId}`
   return generation > 0 ? `${base}__g${generation}` : base
+}
+
+/**
+ * Job options for a community post screening job. The attempts and backoff restate the queue's
+ * `defaultJobOptions`, so a job added through a bare `Queue` (the admin retry) behaves the same as
+ * one the producer adds. Retention keeps a settled job for seven days: see the trap above.
+ */
+export const COMMUNITY_MODERATION_JOB_OPTIONS = {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 1000 },
+  removeOnComplete: { age: JOB_RETENTION_SECONDS },
+  removeOnFail: { age: JOB_RETENTION_SECONDS },
+} as const satisfies JobsOptions
+
+type CommunityModerationQueueClient = Pick<
+  Queue<CommunityModerationJob | CommentJob>,
+  'add' | 'getJob'
+>
+
+/**
+ * The one way a post screening job reaches the queue: the producer and the admin retry both call
+ * it, so the job name, id and options cannot drift apart.
+ *
+ * `replaceRetainedIds` names job ids whose retained COMPLETED or FAILED job must go first, because
+ * `queue.add` returns a retained job under the same id instead of adding one. A waiting, delayed or
+ * active job is left alone: it is work still to run, and the add then no-ops onto it. Ordinary
+ * dispatch passes nothing, which keeps a duplicate dispatch a no-op. Returns the job id it added.
+ */
+export async function enqueueCommunityPostScreening(
+  queue: CommunityModerationQueueClient,
+  data: CommunityModerationJob,
+  options: { replaceRetainedIds?: readonly string[] } = {}
+): Promise<string> {
+  const parsed = communityModerationJobSchema.parse(data)
+  const jobId = buildCommunityModerationJobId(
+    parsed.postId,
+    parsed.uploadSessionId,
+    communityModerationJobGeneration(parsed)
+  )
+  for (const retainedId of new Set(options.replaceRetainedIds ?? [])) {
+    const retained = await queue.getJob(retainedId)
+    if (!retained) continue
+    const state = await retained.getState()
+    if (state === 'completed' || state === 'failed') await retained.remove()
+  }
+  await queue.add(COMMUNITY_MODERATION_JOB, parsed, {
+    ...COMMUNITY_MODERATION_JOB_OPTIONS,
+    jobId,
+  })
+  return jobId
 }
 
 /**
@@ -116,16 +166,11 @@ export class CommunityModerationQueue
     platform?: 'web' | 'mobile',
     generation = 0
   ): Promise<void> {
-    const data = communityModerationJobSchema.parse({
+    await enqueueCommunityPostScreening(this.getQueue(), {
       postId,
       uploadSessionId,
       platform,
       generation,
-    })
-    await this.getQueue().add(COMMUNITY_MODERATION_JOB, data, {
-      jobId: buildCommunityModerationJobId(postId, uploadSessionId, generation),
-      removeOnComplete: { age: JOB_RETENTION_SECONDS },
-      removeOnFail: { age: JOB_RETENTION_SECONDS },
     })
   }
 

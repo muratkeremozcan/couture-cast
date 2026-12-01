@@ -2,6 +2,7 @@ import { ServiceUnavailableException } from '@nestjs/common'
 import {
   CommunityObjectDownloadError,
   COMMUNITY_SIGNED_UPLOAD_LIFETIME_MS,
+  type CommunityObjectListing,
   type CommunityOverwriteCapability,
   type CommunityStorage,
   type CommunityUploadSession,
@@ -23,11 +24,55 @@ import {
 export class InMemoryCommunityStorage implements CommunityStorage {
   readonly objects = new Map<string, Buffer>()
   readonly removed: string[] = []
+  /** Listing timestamps per path. A path put without times lists both as null. */
+  readonly objectTimes = new Map<
+    string,
+    { createdAt: Date | null; updatedAt: Date | null }
+  >()
+  /** Set to make every `listObjects` call reject, as a storage outage would. */
+  listError: Error | null = null
 
   constructor(private readonly options: { signPrefix?: string } = {}) {}
 
-  put(objectPath: string, bytes: Buffer): void {
+  put(
+    objectPath: string,
+    bytes: Buffer,
+    times?: { createdAt?: Date | null; updatedAt?: Date | null }
+  ): void {
     this.objects.set(objectPath, bytes)
+    if (times) {
+      this.objectTimes.set(objectPath, {
+        createdAt: times.createdAt ?? null,
+        updatedAt: times.updatedAt ?? null,
+      })
+    }
+  }
+
+  /** Pages in path order; the cursor is the last path of the previous page. */
+  listObjects({
+    prefix,
+    cursor,
+    limit = 1000,
+  }: {
+    prefix: string
+    cursor?: string
+    limit?: number
+  }): Promise<CommunityObjectListing> {
+    if (this.listError) return Promise.reject(this.listError)
+    const paths = [...this.objects.keys()]
+      .filter(
+        (path) => path.startsWith(prefix) && (cursor === undefined || path > cursor)
+      )
+      .sort()
+    const page = paths.slice(0, limit)
+    return Promise.resolve({
+      objects: page.map((path) => ({
+        path,
+        createdAt: this.objectTimes.get(path)?.createdAt ?? null,
+        updatedAt: this.objectTimes.get(path)?.updatedAt ?? null,
+      })),
+      nextCursor: paths.length > limit ? (page[page.length - 1] ?? null) : null,
+    })
   }
 
   signReadUrl(objectPath: string, expiresInSeconds: number): Promise<string> {
@@ -90,12 +135,15 @@ export class InMemoryCommunityStorage implements CommunityStorage {
     _capability: CommunityOverwriteCapability
   ): Promise<void> {
     this.objects.set(objectPath, bytes)
+    const times = this.objectTimes.get(objectPath)
+    if (times) this.objectTimes.set(objectPath, { ...times, updatedAt: new Date() })
     return Promise.resolve()
   }
 
   remove(objectPaths: string[]): Promise<void> {
     for (const objectPath of objectPaths) {
       this.objects.delete(objectPath)
+      this.objectTimes.delete(objectPath)
       this.removed.push(objectPath)
     }
     return Promise.resolve()

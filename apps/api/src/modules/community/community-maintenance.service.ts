@@ -17,8 +17,10 @@ import {
 } from './community-privacy.js'
 import { createBaseLogger } from '../../logger/pino.config.js'
 import {
+  COMMUNITY_SIGNED_UPLOAD_LIFETIME_MS,
   SupabaseCommunityStorageAdapter,
   type CommunityStorage,
+  type CommunityStoredObject,
 } from './community-storage.adapter.js'
 import { COMMUNITY_MODERATION_QUEUE } from './community-moderation.queue.js'
 
@@ -53,6 +55,28 @@ export const COMMUNITY_ERASURE_LATE_WRITE_WINDOW_MS = 70 * 60 * 60 * 1000
 const ERASURE_REPEAT_DELETE_MS = 15 * 60 * 1000
 
 const MAX_SWEEP_BATCH = 200
+
+/**
+ * Story 8.3: how old an unreferenced object must be before the orphan sweep deletes it, measured
+ * from the newer of its storage `created_at` and `updated_at`. 72 hours: the 70-hour late-write
+ * window erasure and the upload expiry sweep allow, plus the 2-hour signed upload lifetime. Both are
+ * far above the 900-second draft upload expiry, so an object whose row is still being written, or
+ * whose upload is still landing, is never old enough.
+ */
+export const COMMUNITY_ORPHAN_OBJECT_GRACE_MS =
+  COMMUNITY_ERASURE_LATE_WRITE_WINDOW_MS + COMMUNITY_SIGNED_UPLOAD_LIFETIME_MS
+
+/**
+ * Every community post object lives under this prefix (`buildCommunityObjectPath`). The orphan sweep
+ * lists only this prefix and never deletes a listed path outside it.
+ */
+export const COMMUNITY_OBJECT_PREFIX = 'community/'
+/** At most this many objects go per run, so a wrong reference read cannot empty the bucket. */
+const MAX_ORPHAN_DELETES_PER_RUN = 1000
+const ORPHAN_DELETE_BATCH = 200
+const ORPHAN_LIST_PAGE = 1000
+/** Paths per reference query, which keeps the bound array small. */
+const ORPHAN_REFERENCE_BATCH = 500
 
 /**
  * The sweep's clock at a later moment, to the whole minute. Deletes run one at a time, so a slow one
@@ -101,6 +125,18 @@ export interface CommunityStaleReviewSweepResult {
 export interface CommunityUploadExpirySweepResult {
   objectsDeleted: number
   draftsDeleted: number
+}
+
+export interface CommunityOrphanObjectSweepResult {
+  /** Objects the listing returned under `community/`. */
+  scanned: number
+  /** Old enough to delete, but a post, draft, moderation event or report names the path. */
+  referenced: number
+  /** Inside the grace window, or with no timestamp to judge it by. */
+  young: number
+  deleted: number
+  /** In a delete batch storage refused; the next run tries them again. */
+  failed: number
 }
 
 export interface CommunityBanExpirySweepResult {
@@ -722,4 +758,139 @@ export class CommunityMaintenanceService {
 
     return { objectsDeleted, draftsDeleted: deleted.count }
   }
+
+  /**
+   * Story 8.3: deletes `community-images` objects nothing references any more. Only the erasure and
+   * upload expiry sweeps delete objects, so every other way a row goes (an operator, a fixture
+   * teardown, a cascade) left its bytes behind for good.
+   *
+   * An object goes only when it is older than `COMMUNITY_ORPHAN_OBJECT_GRACE_MS` and its path is on
+   * no `LookbookPost` (published or draft), `ModerationEvent` or `CommunityPostReport` row; the last
+   * two keep the path after the post row is gone precisely so the object stays findable. An object
+   * with no timestamp counts as young and stays.
+   *
+   * The whole listing and every reference read finish before the first delete: an error in either
+   * deletes nothing this run, logs `community_orphan_object_sweep_aborted` and throws, so the job
+   * fails visibly and the next run starts over. A refused delete batch is counted and retried next
+   * run. At most 1000 objects go per run, in batches of 200.
+   */
+  async sweepOrphanedObjects(
+    now: Date = new Date()
+  ): Promise<CommunityOrphanObjectSweepResult> {
+    const cutoff = now.getTime() - COMMUNITY_ORPHAN_OBJECT_GRACE_MS
+    let scanned = 0
+    let young = 0
+    let foreign = 0
+    const old: string[] = []
+    let candidates: string[]
+    let referenced: Set<string>
+    try {
+      let cursor: string | undefined
+      do {
+        const page = await this.storage.listObjects({
+          prefix: COMMUNITY_OBJECT_PREFIX,
+          cursor,
+          limit: ORPHAN_LIST_PAGE,
+        })
+        for (const object of page.objects) {
+          scanned += 1
+          // The listing asked for the prefix, but a path outside it is never ours to delete,
+          // whatever storage returned.
+          if (!object.path.startsWith(COMMUNITY_OBJECT_PREFIX)) {
+            foreign += 1
+            continue
+          }
+          const touched = newestObjectTime(object)
+          if (touched === null || touched >= cutoff) young += 1
+          else old.push(object.path)
+        }
+        cursor = page.nextCursor ?? undefined
+      } while (cursor)
+
+      if (foreign > 0) {
+        this.logger.warn(
+          { event: 'community_orphan_object_foreign_paths_skipped', count: foreign },
+          'Community orphan object sweep skipped listed paths outside the community prefix'
+        )
+      }
+      candidates = [...new Set(old)]
+      referenced = await this.referencedObjectPaths(candidates)
+    } catch (error: unknown) {
+      this.logger.error(
+        {
+          event: 'community_orphan_object_sweep_aborted',
+          scanned,
+          error: error instanceof Error ? error.message : 'unknown error',
+        },
+        'Community orphan object sweep aborted before any delete; nothing was removed'
+      )
+      throw error
+    }
+
+    const orphans = candidates.filter((path) => !referenced.has(path))
+    const due = orphans.slice(0, MAX_ORPHAN_DELETES_PER_RUN)
+    let deleted = 0
+    let failed = 0
+    for (let start = 0; start < due.length; start += ORPHAN_DELETE_BATCH) {
+      const batch = due.slice(start, start + ORPHAN_DELETE_BATCH)
+      try {
+        await this.storage.remove(batch)
+        deleted += batch.length
+      } catch (error: unknown) {
+        failed += batch.length
+        this.logger.error(
+          {
+            event: 'community_orphan_object_delete_failed',
+            count: batch.length,
+            error: error instanceof Error ? error.message : 'unknown error',
+          },
+          'Failed to delete orphaned community objects; the next run retries them'
+        )
+      }
+    }
+
+    const result = {
+      scanned,
+      referenced: candidates.length - orphans.length,
+      young,
+      deleted,
+      failed,
+    }
+    this.logger.info(
+      {
+        event: 'community_orphan_objects_swept',
+        ...result,
+        deferred: orphans.length - due.length,
+      },
+      'Orphaned community storage objects swept'
+    )
+    return result
+  }
+
+  /** The candidate paths any post, draft, moderation event or report still names. */
+  private async referencedObjectPaths(paths: string[]): Promise<Set<string>> {
+    const referenced = new Set<string>()
+    for (let start = 0; start < paths.length; start += ORPHAN_REFERENCE_BATCH) {
+      const batch = paths.slice(start, start + ORPHAN_REFERENCE_BATCH)
+      const rows = await this.prisma.$queryRaw<{ path: string }[]>(Prisma.sql`
+        SELECT image_object_path AS path FROM "LookbookPost"
+          WHERE image_object_path = ANY(${batch}::text[])
+        UNION
+        SELECT image_object_path AS path FROM "ModerationEvent"
+          WHERE image_object_path = ANY(${batch}::text[])
+        UNION
+        SELECT image_object_path AS path FROM "CommunityPostReport"
+          WHERE image_object_path = ANY(${batch}::text[])`)
+      for (const row of rows) referenced.add(row.path)
+    }
+    return referenced
+  }
+}
+
+/** The newer of an object's two storage timestamps in ms, or null when storage gave neither. */
+function newestObjectTime(object: CommunityStoredObject): number | null {
+  const times = [object.createdAt, object.updatedAt]
+    .filter((time): time is Date => time !== null)
+    .map((time) => time.getTime())
+  return times.length === 0 ? null : Math.max(...times)
 }

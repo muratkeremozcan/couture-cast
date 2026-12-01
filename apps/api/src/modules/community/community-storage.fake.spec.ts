@@ -77,4 +77,47 @@ describe('InMemoryCommunityStorage', () => {
       'STORAGE_PERMISSION_DENIED'
     )
   })
+  // Story 8.3 AC3: the orphan sweep integration spec runs on this double, so its listing must
+  // page and filter the way the sweep relies on.
+  it('lists only the prefix, in pages, with the timestamps each object was put with', async () => {
+    const storage = new InMemoryCommunityStorage()
+    const at = new Date('2026-11-01T00:00:00.000Z')
+    storage.put('community/a/1.jpg', Buffer.from('a'), { createdAt: at, updatedAt: at })
+    storage.put('community/b/2.jpg', Buffer.from('b'))
+    storage.put('community/c/3.jpg', Buffer.from('c'), { createdAt: at })
+    storage.put('wardrobe/x/9.jpg', Buffer.from('x'), { createdAt: at, updatedAt: at })
+
+    const first = await storage.listObjects({ prefix: 'community/', limit: 2 })
+    expect(first.objects).toEqual([
+      { path: 'community/a/1.jpg', createdAt: at, updatedAt: at },
+      { path: 'community/b/2.jpg', createdAt: null, updatedAt: null },
+    ])
+    expect(first.nextCursor).not.toBeNull()
+
+    const second = await storage.listObjects({
+      prefix: 'community/',
+      limit: 2,
+      cursor: first.nextCursor!,
+    })
+    expect(second).toEqual({
+      objects: [{ path: 'community/c/3.jpg', createdAt: at, updatedAt: null }],
+      nextCursor: null,
+    })
+  })
+
+  it('rejects every listing while listError is set, and forgets a removed object', async () => {
+    const storage = new InMemoryCommunityStorage()
+    storage.put('community/a/1.jpg', Buffer.from('a'))
+    storage.listError = new Error('storage unavailable')
+    await expect(storage.listObjects({ prefix: 'community/' })).rejects.toThrow(
+      'storage unavailable'
+    )
+
+    storage.listError = null
+    await storage.remove(['community/a/1.jpg'])
+    await expect(storage.listObjects({ prefix: 'community/' })).resolves.toEqual({
+      objects: [],
+      nextCursor: null,
+    })
+  })
 })

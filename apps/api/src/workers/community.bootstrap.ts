@@ -7,6 +7,7 @@ import { ComplimentaryAccessService } from '../modules/feature-flags/complimenta
 import { FeatureFlagsRepository } from '../modules/feature-flags/feature-flags.repository.js'
 import type { Worker } from 'bullmq'
 import { createCommunityWorkerRuntime } from '../modules/community/community-worker-runtime'
+import { COMMUNITY_ORPHAN_OBJECT_SWEEP_INTERVAL_MS } from '../modules/community/community-maintenance.scheduler'
 import {
   startBackoffLoop,
   tickFromCount,
@@ -309,6 +310,15 @@ export async function startCommunityWorkers(state: CommunityWorkerProcessState) 
       'moderation-history-retention',
       MODERATION_HISTORY_RETENTION_INTERVAL_MS,
       community.sweeps.sweepModerationHistoryRetention,
+      { runAtStart: true }
+    )
+    // Story 8.3: bucket reconciliation, daily and once now for the same reason. This is the
+    // production path; the `maintenance` queue's cron runs it where a general worker consumes.
+    schedule(
+      state,
+      'orphan-object-sweep',
+      COMMUNITY_ORPHAN_OBJECT_SWEEP_INTERVAL_MS,
+      community.sweeps.sweepOrphanedObjects,
       { runAtStart: true }
     )
     // Story 6.17 TEA-4: the production path for the orphan Auth user sweep, daily and once now,

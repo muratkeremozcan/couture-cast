@@ -144,6 +144,7 @@ function storageThatCannotRemove(storage: InMemoryCommunityStorage): CommunitySt
     upload: (path, bytes, mimeType, capability) =>
       storage.upload(path, bytes, mimeType, capability),
     remove: () => Promise.reject(new Error('STORAGE_PERMISSION_DENIED')),
+    listObjects: (options) => storage.listObjects(options),
   }
 }
 

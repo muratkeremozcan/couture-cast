@@ -7,7 +7,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common'
-import { AdminService } from './admin.service'
+import { AdminService, FailedJobRetryRefusedError } from './admin.service'
 import { Roles } from '../modules/auth/security.decorators'
 import { RequestAuthGuard, RolesGuard } from '../modules/auth/security.guards'
 
@@ -29,12 +29,28 @@ export class AdminController {
     return this.adminService.listFailedJobs(queue)
   }
 
-  // Flow ref S0.4/T3: request replay by failure id.
+  // Flow ref S0.4/T3: request replay by failure id. A refused retry (Story 8.3: a community
+  // failure whose post is not `review_failed`, or a comment job) is a 409 and keeps the row.
   @Get('failed-jobs/retry')
-  retryFailedJob(@Query('id') id?: string) {
+  async retryFailedJob(@Query('id') id?: string) {
     if (!id) {
       throw new HttpException('id is required', HttpStatus.BAD_REQUEST)
     }
-    return this.adminService.retryFailedJob(id)
+    try {
+      return await this.adminService.retryFailedJob(id)
+    } catch (error) {
+      if (error instanceof FailedJobRetryRefusedError) {
+        throw new HttpException(
+          {
+            statusCode: HttpStatus.CONFLICT,
+            error: 'Conflict',
+            reason: error.reason,
+            message: error.message,
+          },
+          HttpStatus.CONFLICT
+        )
+      }
+      throw error
+    }
   }
 }

@@ -42,6 +42,8 @@ const harness = vi.hoisted(() => ({
   ],
 }))
 
+import type * as MaintenanceScheduler from './maintenance.scheduler'
+
 vi.mock('../modules/community/community-engagement.runtime.js', () => ({
   startCommunityEngagementRuntime: harness.engagement,
 }))
@@ -95,14 +97,16 @@ vi.mock('../modules/weather/weather-scheduler', () => ({
   registerWeatherRefreshScheduler: vi.fn().mockResolvedValue(undefined),
 }))
 
-vi.mock('./maintenance.scheduler', () => ({
+// Partial: the job name constants stay real, because the maintenance processor builds its route
+// table from every one of them when it is created (Story 8.3), and a hand-listed subset breaks
+// startWorkers the moment a sweep is added.
+vi.mock('./maintenance.scheduler', async (importOriginal) => ({
+  ...(await importOriginal<typeof MaintenanceScheduler>()),
   registerMaintenanceSchedulers: vi.fn().mockResolvedValue(undefined),
   registerModerationSlaScheduler: harness.registerModerationSlaScheduler,
   registerModerationHistoryScheduler: harness.registerModerationHistoryScheduler,
   registerOrphanAuthUserSweepScheduler: harness.registerOrphanAuthUserSweepScheduler,
   removeOrphanAuthUserSweepScheduler: harness.removeOrphanAuthUserSweepScheduler,
-  MODERATION_SLA_SWEEP_JOB_NAME: 'moderation-sla-sweep',
-  MODERATION_HISTORY_RETENTION_JOB_NAME: 'moderation-history-retention',
 }))
 
 vi.mock('../instrumentation', () => ({

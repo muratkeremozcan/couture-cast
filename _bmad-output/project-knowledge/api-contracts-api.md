@@ -125,25 +125,30 @@ quiet-hours values. Equal start/end values are rejected when quiet hours are ena
 
 ### Health, operator, and publication surfaces
 
-| Method | Path                              | Auth                | Request                | Response                       | Canonical contract                                                    |
-| ------ | --------------------------------- | ------------------- | ---------------------- | ------------------------------ | --------------------------------------------------------------------- |
-| GET    | `/`                               | Public              | None                   | 200 plain `Hello World!`       | None                                                                  |
-| GET    | `/api/health`                     | Public              | None                   | 200 deployment metadata        | [`health.ts`](../../packages/api-client/src/contracts/http/health.ts) |
-| GET    | `/api/v1/health/queues`           | Public              | None                   | 200 queue names, empty metrics | [`health.ts`](../../packages/api-client/src/contracts/http/health.ts) |
-| GET    | `/api/v1/admin/failed-jobs`       | Public              | Optional `queue` query | Up to 100 raw failure rows     | None                                                                  |
-| GET    | `/api/v1/admin/failed-jobs/retry` | Public              | Required `id` query    | Replay result                  | None                                                                  |
-| GET    | `/api/v1/openapi.json`            | Public when enabled | None                   | Canonical OpenAPI JSON         | Generated registry                                                    |
-| GET    | `/api/docs`                       | Public when enabled | Swagger UI assets      | Interactive API docs           | Generated registry                                                    |
+| Method | Path                              | Auth                | Request                | Response                   | Canonical contract                                                    |
+| ------ | --------------------------------- | ------------------- | ---------------------- | -------------------------- | --------------------------------------------------------------------- |
+| GET    | `/`                               | Public              | None                   | 200 plain `Hello World!`   | None                                                                  |
+| GET    | `/api/health`                     | Public              | None                   | 200 deployment metadata    | [`health.ts`](../../packages/api-client/src/contracts/http/health.ts) |
+| GET    | `/api/v1/health/queues`           | Public              | None                   | 200 names and job counts   | [`health.ts`](../../packages/api-client/src/contracts/http/health.ts) |
+| GET    | `/api/v1/admin/failed-jobs`       | Admin role          | Optional `queue` query | Up to 100 raw failure rows | None                                                                  |
+| GET    | `/api/v1/admin/failed-jobs/retry` | Admin role          | Required `id` query    | Replay result, 409 refusal | None                                                                  |
+| GET    | `/api/v1/openapi.json`            | Public when enabled | None                   | Canonical OpenAPI JSON     | Generated registry                                                    |
+| GET    | `/api/docs`                       | Public when enabled | Swagger UI assets      | Interactive API docs       | Generated registry                                                    |
 
 OpenAPI publication defaults on outside production and off in production. `OPENAPI_ENABLED`
 can override that behavior. See
 [`apps/api/src/openapi.ts`](../../apps/api/src/openapi.ts) and
 [`main.ts`](../../apps/api/src/main.ts).
 
-Queue health is a placeholder: it reports configured names and `{ metrics: {} }`, not live
-queue depth or failure counts. The two admin routes are neither guarded nor represented in
-OpenAPI. Retry mutates state through GET, requeues stored job data, and deletes the failure
-record after a successful enqueue.
+Queue health reports configured names and, since Story 8.3, each queue's six BullMQ job counts
+from `Queue.getJobCounts()` (`queueCounts`, summed in `metrics`) with
+`countsStatus: 'available'`. When Redis does not answer within 2 seconds it still answers 200,
+with `countsStatus: 'unavailable'` and `metrics: {}`, and never carries Redis host, URL or error
+text. The two admin routes are not represented in OpenAPI. Retry mutates state through GET. For
+a `community-moderation` failure it moves a `review_failed` post back to `pending_review`,
+re-arms its outbox, enqueues under the deterministic job id and deletes the post's failure rows;
+any other post status, and a comment job, is refused with 409 and keeps the row. Other queues
+requeue the stored job data and delete the failure record after a successful enqueue.
 
 ## OpenAPI and SDK generation
 

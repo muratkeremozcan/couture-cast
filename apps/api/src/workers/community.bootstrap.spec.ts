@@ -101,6 +101,9 @@ function idleSweeps(overrides: Record<string, () => Promise<unknown>> = {}) {
     sweepModerationSla: vi.fn().mockResolvedValue({ skipped: 1, recorded: 0 }),
     sweepModerationHistoryRetention: vi.fn().mockResolvedValue({ skipped: true }),
     sweepOrphanAuthUsers: vi.fn().mockResolvedValue({ skipped: true }),
+    sweepOrphanedObjects: vi
+      .fn()
+      .mockResolvedValue({ scanned: 0, referenced: 0, young: 0, deleted: 0, failed: 0 }),
     ...overrides,
   }
 }
@@ -381,10 +384,10 @@ describe('dedicated community worker bootstrap', () => {
         expect.not.objectContaining({ orphanAuthUsers: expect.anything() as unknown })
       )
       expect(sweep).not.toHaveBeenCalled()
-      // Only the history retention keeps a daily timer.
+      // The history retention and the orphan object sweep (Story 8.3) keep daily timers.
       expect(
         setIntervalSpy.mock.calls.filter(([, delay]) => delay === dayMs)
-      ).toHaveLength(1)
+      ).toHaveLength(2)
       setIntervalSpy.mockRestore()
       await bootstrap.performShutdown()
     })
@@ -408,7 +411,37 @@ describe('dedicated community worker bootstrap', () => {
       expect(sweep).toHaveBeenCalledTimes(1)
       expect(
         setIntervalSpy.mock.calls.filter(([, delay]) => delay === dayMs)
-      ).toHaveLength(2)
+      ).toHaveLength(3)
+      setIntervalSpy.mockRestore()
+      await bootstrap.performShutdown()
+    })
+  })
+
+  // Story 8.3 AC3: the hosted worker is where the orphan object sweep runs in production, so it
+  // has to run at boot (a daily restart would otherwise starve a 24-hour timer) and every day.
+  describe('U-W-ORPHAN-OBJECTS: the hosted path of the orphan object sweep', () => {
+    const dayMs = 86_400_000
+
+    it('runs once at boot and again on its 24-hour timer', async () => {
+      const setIntervalSpy = vi.spyOn(globalThis, 'setInterval')
+      const sweepOrphanedObjects = vi
+        .fn()
+        .mockResolvedValue({ scanned: 3, referenced: 1, young: 1, deleted: 1, failed: 0 })
+      harness.createCommunityWorkerRuntime.mockResolvedValue({
+        worker: { on: vi.fn(), close: vi.fn() },
+        sweeps: idleSweeps({ sweepOrphanedObjects }),
+        readiness: { selector: 'fixture', engineVersion: 'x', startupDurationMs: 1 },
+        close: harness.communityClose,
+      })
+      const bootstrap = freshProcess()
+      await bootstrap.startCommunityWorkers()
+      expect(sweepOrphanedObjects).toHaveBeenCalledTimes(1)
+
+      for (let turn = 0; turn < 5; turn++) await Promise.resolve()
+      for (const [tick, delay] of setIntervalSpy.mock.calls)
+        if (delay === dayMs) (tick as () => void)()
+      expect(sweepOrphanedObjects).toHaveBeenCalledTimes(2)
+
       setIntervalSpy.mockRestore()
       await bootstrap.performShutdown()
     })

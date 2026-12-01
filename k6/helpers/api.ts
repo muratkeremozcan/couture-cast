@@ -25,9 +25,22 @@ export type GuardianInvitationAcceptResponse = {
   consentLevel: 'read_only' | 'full_access'
 }
 
+type QueueJobCounts = {
+  waiting: number
+  active: number
+  completed: number
+  failed: number
+  delayed: number
+  paused: number
+}
+
+/** Mirrors `queueHealthResponseSchema` in `@couture/api-client` (Story 8.3 added the counts). */
 export type QueueHealthResponse = {
   status: string
   queues: string[]
+  countsStatus: 'available' | 'unavailable'
+  queueCounts?: Record<string, QueueJobCounts>
+  metrics: Partial<QueueJobCounts>
 }
 
 /**

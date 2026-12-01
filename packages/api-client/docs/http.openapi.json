@@ -1054,6 +1054,50 @@
           }
         }
       },
+      "QueueJobCounts": {
+        "type": "object",
+        "properties": {
+          "waiting": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "active": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "completed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "delayed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "paused": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "waiting",
+          "active",
+          "completed",
+          "failed",
+          "delayed",
+          "paused"
+        ]
+      },
+      "QueueCountsStatus": {
+        "type": "string",
+        "enum": [
+          "available",
+          "unavailable"
+        ]
+      },
       "QueueHealthResponse": {
         "type": "object",
         "properties": {
@@ -1068,6 +1112,53 @@
             "items": {
               "type": "string",
               "minLength": 1
+            }
+          },
+          "countsStatus": {
+            "type": "string",
+            "enum": [
+              "available",
+              "unavailable"
+            ]
+          },
+          "queueCounts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "waiting": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "active": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "completed": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "failed": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "delayed": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "paused": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "waiting",
+                "active",
+                "completed",
+                "failed",
+                "delayed",
+                "paused"
+              ]
             }
           },
           "metrics": {
@@ -1103,6 +1194,7 @@
         "required": [
           "status",
           "queues",
+          "countsStatus",
           "metrics"
         ]
       },
@@ -24591,10 +24683,10 @@
         "tags": [
           "health"
         ],
-        "summary": "Queue health snapshot",
+        "summary": "Queue health snapshot with per-queue BullMQ job counts",
         "responses": {
           "200": {
-            "description": "Configured queue names returned successfully",
+            "description": "Configured queue names, and per-queue job counts when Redis answers within the deadline",
             "content": {
               "application/json": {
                 "schema": {
@@ -24611,6 +24703,53 @@
                       "items": {
                         "type": "string",
                         "minLength": 1
+                      }
+                    },
+                    "countsStatus": {
+                      "type": "string",
+                      "enum": [
+                        "available",
+                        "unavailable"
+                      ]
+                    },
+                    "queueCounts": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "waiting": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "active": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "completed": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "failed": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "delayed": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "paused": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "waiting",
+                          "active",
+                          "completed",
+                          "failed",
+                          "delayed",
+                          "paused"
+                        ]
                       }
                     },
                     "metrics": {
@@ -24646,6 +24785,7 @@
                   "required": [
                     "status",
                     "queues",
+                    "countsStatus",
                     "metrics"
                   ]
                 }

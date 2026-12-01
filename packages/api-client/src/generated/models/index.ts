@@ -1857,6 +1857,18 @@ export interface ApiV1HealthQueuesGet200Response {
   queues: Array<string>
   /**
    *
+   * @type {ApiV1HealthQueuesGet200ResponseCountsStatusEnum}
+   * @memberof ApiV1HealthQueuesGet200Response
+   */
+  countsStatus: ApiV1HealthQueuesGet200ResponseCountsStatusEnum
+  /**
+   *
+   * @type {{ [key: string]: ApiV1HealthQueuesGet200ResponseQueueCountsValue; }}
+   * @memberof ApiV1HealthQueuesGet200Response
+   */
+  queueCounts?: { [key: string]: ApiV1HealthQueuesGet200ResponseQueueCountsValue }
+  /**
+   *
    * @type {ApiV1HealthQueuesGet200ResponseMetrics}
    * @memberof ApiV1HealthQueuesGet200Response
    */
@@ -1871,6 +1883,16 @@ export const ApiV1HealthQueuesGet200ResponseStatusEnum = {
 } as const
 export type ApiV1HealthQueuesGet200ResponseStatusEnum =
   (typeof ApiV1HealthQueuesGet200ResponseStatusEnum)[keyof typeof ApiV1HealthQueuesGet200ResponseStatusEnum]
+
+/**
+ * @export
+ */
+export const ApiV1HealthQueuesGet200ResponseCountsStatusEnum = {
+  available: 'available',
+  unavailable: 'unavailable',
+} as const
+export type ApiV1HealthQueuesGet200ResponseCountsStatusEnum =
+  (typeof ApiV1HealthQueuesGet200ResponseCountsStatusEnum)[keyof typeof ApiV1HealthQueuesGet200ResponseCountsStatusEnum]
 
 /**
  *
@@ -1914,6 +1936,49 @@ export interface ApiV1HealthQueuesGet200ResponseMetrics {
    * @memberof ApiV1HealthQueuesGet200ResponseMetrics
    */
   paused?: number
+}
+/**
+ *
+ * @export
+ * @interface ApiV1HealthQueuesGet200ResponseQueueCountsValue
+ */
+export interface ApiV1HealthQueuesGet200ResponseQueueCountsValue {
+  /**
+   *
+   * @type {number}
+   * @memberof ApiV1HealthQueuesGet200ResponseQueueCountsValue
+   */
+  waiting: number
+  /**
+   *
+   * @type {number}
+   * @memberof ApiV1HealthQueuesGet200ResponseQueueCountsValue
+   */
+  active: number
+  /**
+   *
+   * @type {number}
+   * @memberof ApiV1HealthQueuesGet200ResponseQueueCountsValue
+   */
+  completed: number
+  /**
+   *
+   * @type {number}
+   * @memberof ApiV1HealthQueuesGet200ResponseQueueCountsValue
+   */
+  failed: number
+  /**
+   *
+   * @type {number}
+   * @memberof ApiV1HealthQueuesGet200ResponseQueueCountsValue
+   */
+  delayed: number
+  /**
+   *
+   * @type {number}
+   * @memberof ApiV1HealthQueuesGet200ResponseQueueCountsValue
+   */
+  paused: number
 }
 /**
  *
@@ -17609,6 +17674,17 @@ export interface PublishCommunityPostResponse {
    */
   data: CommunityFeedItemsInner
 }
+
+/**
+ *
+ * @export
+ */
+export const QueueCountsStatus = {
+  available: 'available',
+  unavailable: 'unavailable',
+} as const
+export type QueueCountsStatus = (typeof QueueCountsStatus)[keyof typeof QueueCountsStatus]
+
 /**
  *
  * @export
@@ -17629,6 +17705,18 @@ export interface QueueHealthResponse {
   queues: Array<string>
   /**
    *
+   * @type {QueueHealthResponseCountsStatusEnum}
+   * @memberof QueueHealthResponse
+   */
+  countsStatus: QueueHealthResponseCountsStatusEnum
+  /**
+   *
+   * @type {{ [key: string]: ApiV1HealthQueuesGet200ResponseQueueCountsValue; }}
+   * @memberof QueueHealthResponse
+   */
+  queueCounts?: { [key: string]: ApiV1HealthQueuesGet200ResponseQueueCountsValue }
+  /**
+   *
    * @type {ApiV1HealthQueuesGet200ResponseMetrics}
    * @memberof QueueHealthResponse
    */
@@ -17644,6 +17732,59 @@ export const QueueHealthResponseStatusEnum = {
 export type QueueHealthResponseStatusEnum =
   (typeof QueueHealthResponseStatusEnum)[keyof typeof QueueHealthResponseStatusEnum]
 
+/**
+ * @export
+ */
+export const QueueHealthResponseCountsStatusEnum = {
+  available: 'available',
+  unavailable: 'unavailable',
+} as const
+export type QueueHealthResponseCountsStatusEnum =
+  (typeof QueueHealthResponseCountsStatusEnum)[keyof typeof QueueHealthResponseCountsStatusEnum]
+
+/**
+ *
+ * @export
+ * @interface QueueJobCounts
+ */
+export interface QueueJobCounts {
+  /**
+   *
+   * @type {number}
+   * @memberof QueueJobCounts
+   */
+  waiting: number
+  /**
+   *
+   * @type {number}
+   * @memberof QueueJobCounts
+   */
+  active: number
+  /**
+   *
+   * @type {number}
+   * @memberof QueueJobCounts
+   */
+  completed: number
+  /**
+   *
+   * @type {number}
+   * @memberof QueueJobCounts
+   */
+  failed: number
+  /**
+   *
+   * @type {number}
+   * @memberof QueueJobCounts
+   */
+  delayed: number
+  /**
+   *
+   * @type {number}
+   * @memberof QueueJobCounts
+   */
+  paused: number
+}
 /**
  *
  * @export

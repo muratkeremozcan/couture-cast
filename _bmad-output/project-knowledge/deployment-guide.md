@@ -904,10 +904,10 @@ remove the retained job first (`queue.getJob(<postId>__<uploadSessionId>)` then 
 re-arm its outbox row by clearing `dispatched_at`, or give the post a new upload session, which
 changes the object path and therefore the job id. The processor screens only a post in
 `pending_review` and skips every other status, so a replayed job leaves a post that is already
-`flagged` or `review_failed` as it is. No operator action moves a post back to `pending_review`
-yet, and the admin retry of a `JobFailure` row (`AdminService.retryFailedJob`) does not either:
-it adds a new job with a generated id, the job skips the post, and the row is deleted. Both are
-recorded in deferred work.
+`flagged` or `review_failed` as it is. For a `review_failed` post, use the admin retry of its
+`JobFailure` row (`GET /api/v1/admin/failed-jobs/retry?id=<id>`, Story 8.3): it moves the post back
+to `pending_review`, bumps the outbox generation, removes any retained job and enqueues under the
+new deterministic id. It answers 409 for any other status.
 
 **Draining the review queue.** Posts refused during the incident carry
 `moderation_reason = 'screening_unavailable'` and
@@ -1310,9 +1310,10 @@ mandatory gate the generator builds exactly once and no other (`MANDATORY_GATE_I
 generator's rule over those gates also gives `pass`. `npm run community:screening:verify-signature` exits 0 only for a
 current signature that approves, and reports a signature as stale once the payload changes.
 
-[`GET /api/v1/health/queues`](../../apps/api/src/controllers/health.controller.ts) only reports
-configured queue names. Queue depth, failure count, latency, worker liveness, and Redis reachability
-are TODOs, so this route cannot verify that deployed workers are running.
+[`GET /api/v1/health/queues`](../../apps/api/src/controllers/health.controller.ts) reports configured
+queue names and, since Story 8.3, each queue's BullMQ job counts, or `countsStatus: 'unavailable'`
+when Redis does not answer within 2 seconds. Latency and worker liveness are not reported, so this
+route cannot verify that deployed workers are running.
 
 ## Observability
 

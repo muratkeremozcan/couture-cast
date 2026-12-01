@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   COMMUNITY_BAN_EXPIRY_JOB_NAME,
+  COMMUNITY_ORPHAN_OBJECT_JOB_NAME,
   registerCommunityMaintenanceSchedulers,
 } from '../modules/community/community-maintenance.scheduler.js'
 import {
@@ -48,6 +49,13 @@ function build() {
         .fn()
         .mockResolvedValue({ subjects: 1, posts: 1, comments: 0 }),
       sweepModerationSla: vi.fn().mockResolvedValue({ recorded: 1, delivered: 1 }),
+      sweepOrphanedObjects: vi.fn().mockResolvedValue({
+        scanned: 4,
+        referenced: 2,
+        young: 1,
+        deleted: 1,
+        failed: 0,
+      }),
     },
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   } as unknown as MaintenanceProcessorDeps & {
@@ -208,6 +216,40 @@ describe('createMaintenanceProcessor: routing', () => {
       COMMUNITY_BAN_EXPIRY_JOB_NAME,
       { pattern: '*/5 * * * *' },
       { name: COMMUNITY_BAN_EXPIRY_JOB_NAME, data: {} }
+    )
+  })
+
+  // Story 8.3 AC3: the bucket reconciliation runs from the worker scheduler with its own log event.
+  it('runs the orphan object sweep daily with its own completion event', async () => {
+    await harness.process({ name: COMMUNITY_ORPHAN_OBJECT_JOB_NAME })
+    expect(harness.deps.community.sweepOrphanedObjects).toHaveBeenCalledOnce()
+    expect(harness.deps.logger.info).toHaveBeenCalledWith(
+      expect.objectContaining({
+        job: COMMUNITY_ORPHAN_OBJECT_JOB_NAME,
+        result: { scanned: 4, referenced: 2, young: 1, deleted: 1, failed: 0 },
+      }),
+      'community_orphan_object_sweep_completed'
+    )
+
+    const upsertJobScheduler = vi.fn().mockResolvedValue(undefined)
+    await registerCommunityMaintenanceSchedulers({ upsertJobScheduler })
+    expect(upsertJobScheduler).toHaveBeenCalledWith(
+      COMMUNITY_ORPHAN_OBJECT_JOB_NAME,
+      { pattern: '45 3 * * *' },
+      { name: COMMUNITY_ORPHAN_OBJECT_JOB_NAME, data: {} }
+    )
+  })
+
+  it('logs the orphan object sweep failure event and rethrows so BullMQ records it', async () => {
+    const failure = new Error('storage unavailable')
+    vi.mocked(harness.deps.community.sweepOrphanedObjects).mockRejectedValueOnce(failure)
+
+    await expect(
+      harness.process({ name: COMMUNITY_ORPHAN_OBJECT_JOB_NAME })
+    ).rejects.toBe(failure)
+    expect(harness.deps.logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ err: failure }),
+      'community_orphan_object_sweep_failed'
     )
   })
 

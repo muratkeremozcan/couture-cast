@@ -145,6 +145,37 @@ async function explainWithoutIndexes(sql: string, ...params: unknown[]): Promise
   })
 }
 
+/**
+ * Story 8.3 AC2: the captured SQL carries the keyset as one row comparison and no
+ * OR. Quoting, table aliases and parameter casts are allowed so the assertion
+ * pins the shape and not the formatting.
+ */
+function assertRowComparisonKeyset(sql: string): void {
+  const column = (name: string) => `(?:"?\\w+"?\\.)?"?${name}"?`
+  const param = '\\$\\d+(?:::[\\w"()]+)?'
+  const rowComparison = new RegExp(
+    `\\(\\s*${column('published_at')}\\s*,\\s*${column('id')}\\s*\\)\\s*<\\s*\\(\\s*${param}\\s*,\\s*${param}\\s*\\)`
+  )
+  expect(sql, `captured SQL was:\n${sql}`).toMatch(rowComparison)
+  expect(sql, 'the keyset must not fall back to the OR form').not.toMatch(/\bOR\b/)
+}
+
+/**
+ * Story 8.3 AC2: one index scan on the named index whose Index Cond carries the
+ * row comparison, so the seek happens in the index and not in a Filter, and no
+ * node re-sorts or bitmaps the matched set.
+ */
+function assertSeekingKeysetPlan(plan: string, indexName: string): void {
+  const message = `plan was:\n${plan}`
+  expect(plan, message).toMatch(
+    new RegExp(`Index Scan (?:Backward )?using "?${indexName}"?`)
+  )
+  expect(plan, message).toMatch(/Index Cond: .*ROW\(published_at, id\) < ROW\(/)
+  expect(plan, message).not.toMatch(/Sort/)
+  expect(plan, message).not.toMatch(/Bitmap/)
+  expect(plan, message).not.toMatch(/Seq Scan on "?LookbookPost"?/)
+}
+
 describe('6.1 community feed query plans', () => {
   const namespace = `plan-${randomUUID().slice(0, 8)}`
   let authorUserId: string
@@ -186,7 +217,11 @@ describe('6.1 community feed query plans', () => {
     // here without anyone remembering to edit this file.
     const rows = Array.from({ length: SEED_COUNT }, (_, index) => {
       const timestamp = new Date(baseTime + index * 60000)
-      const status = statuses[index % statuses.length]!
+      // Story 8.3: the status cycle advances once per full band cycle. Both lists have six
+      // entries, so stepping them together pinned every band to one status and left
+      // `temperate_dry`, the band these plans filter on, with no published row at all; the
+      // planner then chose a bitmap plan for an empty match and the keyset was never measured.
+      const status = statuses[Math.floor(index / bands.length) % statuses.length]!
       return buildLookbookPostCreateInput(
         createLookbookPost({
           userId: authorUserId,
@@ -290,40 +325,37 @@ describe('6.1 community feed query plans', () => {
       mode: 'temperate_dry',
     })
 
-    // Prisma expresses the keyset as an OR of two predicates, not as the
-    // row-comparison `(published_at, id) < ($3, $4)` this file used to explain.
-    // Pinning the shape here means a rewrite of the cursor condition shows up as
-    // a failure in this test rather than silently leaving it explaining SQL the
-    // application no longer issues.
-    //
-    // THE TWO FORMS DO NOT PLAN THE SAME WAY, measured on 2000 seeded rows:
-    //
-    //   row-comparison  Index Scan using ..._climate_band_status_published_at_id_idx
-    //                   Index Cond: ... AND (ROW(published_at, id) < ROW($3, $4))
-    //                   no Sort node, 5 shared buffers
-    //
-    //   OR form         BitmapOr of TWO bitmap index scans (band index + global
-    //                   index) -> Bitmap Heap Scan with Recheck -> Sort
-    //                   Sort Key: published_at DESC, id DESC, 8 shared buffers
-    //
-    // Both use the band index and neither scans the table, which is what this
-    // test asserts and both satisfy. The difference is that the row-comparison
-    // seeks once and the index supplies the ordering, while the OR form
-    // materialises the matched set and sorts it, so its cost tracks the size of
-    // that set rather than staying bounded by LIMIT. At this fixture size both
-    // execute in about 0.03ms, so this is a scaling observation and not a
-    // present-day latency problem.
-    //
-    // Changing it means a raw keyset query in `community.repository.ts`, which
-    // this suite does not own. Recorded here so the choice is visible rather
-    // than rediscovered.
-    expect(sql).toMatch(/published_at"? < \$\d/)
-    expect(sql).toMatch(/OR .*published_at"? = \$\d/s)
-    expect(sql).not.toContain('(published_at, id) <')
+    // Story 8.3 AC2 pins the row comparison. The repository used to let Prisma
+    // emit the keyset as an OR of two predicates, which PostgreSQL planned as a
+    // BitmapOr over both feed indexes, a Bitmap Heap Scan and a Sort over the
+    // whole matched set (8 shared buffers on 2000 rows), so its cost tracked the
+    // size of the band. The row comparison `(published_at, id) < ($n, $m)` lets
+    // the band index seek once and supply the order, bounded by LIMIT (5 shared
+    // buffers). Every assertion below is about that structure; none is a timing.
+    assertRowComparisonKeyset(sql)
 
     const plan = await explain(sql, ...params)
-    expect(plan, `plan was:\n${plan}`).toContain(BAND_FEED_INDEX)
-    expect(plan).not.toMatch(/Seq Scan on "?LookbookPost"?/)
+    assertSeekingKeysetPlan(plan, BAND_FEED_INDEX)
+  })
+
+  it('8.3-PLAN-07 serves the global keyset page from the global index without a sort', async (context) => {
+    if (!requireSchema(context)) return
+
+    const { sql, params } = await captureFeedQuery({
+      cursor: {
+        publishedAt: cursorSeedDate.toISOString(),
+        id: cursorSeedId,
+        mode: 'all',
+        band: null,
+      },
+      limit: 20,
+      mode: 'all',
+    })
+
+    assertRowComparisonKeyset(sql)
+
+    const plan = await explain(sql, ...params)
+    assertSeekingKeysetPlan(plan, GLOBAL_FEED_INDEX)
   })
 
   it('6.1-PLAN-06 proves the captured-SQL assertions can fail with index scans disabled', async (context) => {

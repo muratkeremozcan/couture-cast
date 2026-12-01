@@ -133,6 +133,7 @@ describe('CommunityModerationProcessor & Worker', () => {
     signReadUrls: vi.fn(),
     createUploadSession: vi.fn(),
     remove: vi.fn(),
+    listObjects: vi.fn(),
   }
 
   const mockCaptureEvent = vi.fn().mockResolvedValue(undefined)

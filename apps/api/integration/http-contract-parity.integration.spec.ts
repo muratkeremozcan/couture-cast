@@ -30,6 +30,7 @@ import {
 import { queueConfigs } from '../src/config/queues'
 import { ApiHealthController } from '../src/controllers/api-health.controller'
 import { HealthController } from '../src/controllers/health.controller'
+import { QueueHealthService } from '../src/health/queue-health.service'
 import { AccessTokenIdentityService } from '../src/modules/auth/access-token-identity.service'
 import { GuardianConsentStateService } from '../src/modules/auth/guardian-consent-state.service'
 import { RequestAuthGuard } from '../src/modules/auth/security.guards'
@@ -110,6 +111,9 @@ describe('HTTP contract parity (integration)', () => {
         UserController,
       ],
       providers: [
+        // Story 8.3: the real service, so the route is parsed as it answers against this run's
+        // Redis (counts) or without one (unavailable after the deadline).
+        QueueHealthService,
         EventsRepository,
         EventsService,
         UserService,
@@ -165,6 +169,13 @@ describe('HTTP contract parity (integration)', () => {
     const body = queueHealthResponseSchema.parse(response.body)
     expect(body.status).toBe('ok')
     expect(body.queues).toEqual(queueConfigs.map((queue) => queue.name))
+    // Story 8.3 AC4: counts for every queue, or none at all with the stated unavailable result.
+    if (body.countsStatus === 'available') {
+      expect(Object.keys(body.queueCounts ?? {}).sort()).toEqual([...body.queues].sort())
+    } else {
+      expect(body.queueCounts).toBeUndefined()
+      expect(body.metrics).toEqual({})
+    }
   })
 
   it('validates the poll route against the shared events schema', async () => {

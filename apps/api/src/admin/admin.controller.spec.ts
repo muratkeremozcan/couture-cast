@@ -3,7 +3,7 @@
 import { HttpException, HttpStatus } from '@nestjs/common'
 import { describe, expect, it, vi } from 'vitest'
 import { AdminController } from './admin.controller'
-import type { AdminService } from './admin.service'
+import { FailedJobRetryRefusedError, type AdminService } from './admin.service'
 
 const createController = () => {
   const listFailedJobs = vi.fn()
@@ -62,21 +62,44 @@ describe('AdminController', () => {
 
     it.each([undefined, ''])(
       'rejects a replay request with a %s id before touching the queue',
-      (id) => {
+      async (id) => {
         // A missing id would otherwise reach the service and surface as a 500.
         const { controller, retryFailedJob } = createController()
 
-        let thrown: unknown
-        try {
-          void controller.retryFailedJob(id)
-        } catch (error) {
-          thrown = error
-        }
+        const thrown = await controller
+          .retryFailedJob(id)
+          .catch((error: unknown) => error)
 
         expect(thrown).toBeInstanceOf(HttpException)
         expect((thrown as HttpException).getStatus()).toBe(HttpStatus.BAD_REQUEST)
         expect(retryFailedJob).not.toHaveBeenCalled()
       }
     )
+
+    it.each(['post_not_retryable', 'not_a_post_job'] as const)(
+      'answers 409 with the reason when the service refuses a retry (%s)',
+      async (reason) => {
+        // Story 8.3 AC1: a community failure whose post is not review_failed, or a comment job,
+        // names a real failure the retry cannot act on, so it is a conflict and not a 500.
+        const { controller, retryFailedJob } = createController()
+        retryFailedJob.mockRejectedValue(new FailedJobRetryRefusedError(reason))
+
+        const thrown = await controller
+          .retryFailedJob('failure-1')
+          .catch((error: unknown) => error)
+
+        expect(thrown).toBeInstanceOf(HttpException)
+        expect((thrown as HttpException).getStatus()).toBe(HttpStatus.CONFLICT)
+        expect((thrown as HttpException).getResponse()).toMatchObject({ reason })
+      }
+    )
+
+    it('passes any other service error through unchanged', async () => {
+      const { controller, retryFailedJob } = createController()
+      const failure = new Error('failed job not found')
+      retryFailedJob.mockRejectedValue(failure)
+
+      await expect(controller.retryFailedJob('missing')).rejects.toBe(failure)
+    })
   })
 })

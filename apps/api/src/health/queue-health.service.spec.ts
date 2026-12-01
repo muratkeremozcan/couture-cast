@@ -1,0 +1,162 @@
+// Story 8.3 Task 4 test owner: queue health reports per-queue BullMQ counts or a stated unavailable result
+// Learning path Step 106: Community backend correctness (story 8.3, queue health counts).
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Queue } from 'bullmq'
+import { queueHealthResponseSchema } from '../contracts/http'
+import { queueConfigs, type QueueName } from '../config/queues'
+import {
+  QUEUE_HEALTH_DEADLINE_MS,
+  QueueHealthService,
+  type QueueHealthQueueFactory,
+} from './queue-health.service'
+
+const SECRET_URL = 'rediss://default:hunter2-secret@redis.internal.example:6380'
+const names = queueConfigs.map((config) => config.name)
+
+type FakeQueue = {
+  name: QueueName
+  getJobCounts: ReturnType<typeof vi.fn>
+  on: ReturnType<typeof vi.fn>
+  close: ReturnType<typeof vi.fn>
+}
+
+/** One fake client per opened queue, so each read and each close can be checked. */
+function factory(
+  read: (name: QueueName, index: number) => Promise<Record<string, number>>
+) {
+  const opened: FakeQueue[] = []
+  const openQueue: QueueHealthQueueFactory = (name) => {
+    const index = names.indexOf(name)
+    const queue: FakeQueue = {
+      name,
+      getJobCounts: vi.fn(() => read(name, index)),
+      on: vi.fn(),
+      close: vi.fn().mockResolvedValue(undefined),
+    }
+    opened.push(queue)
+    return queue as unknown as Queue
+  }
+  return { openQueue, opened }
+}
+
+const countsFor = (index: number) => ({
+  waiting: index + 1,
+  active: 1,
+  completed: 10 * index,
+  failed: index % 2,
+  delayed: 0,
+  paused: index === 0 ? 2 : 0,
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe('QueueHealthService', () => {
+  it('8.3-UNIT-030 reports every configured queue with its six counts and the sum as metrics', async () => {
+    const { openQueue, opened } = factory((_name, index) =>
+      Promise.resolve(countsFor(index))
+    )
+
+    const body = await new QueueHealthService(openQueue).snapshot()
+
+    expect(queueHealthResponseSchema.parse(body)).toEqual(body)
+    expect(body.status).toBe('ok')
+    expect(body.countsStatus).toBe('available')
+    expect(body.queues).toEqual(names)
+    expect(Object.keys(body.queueCounts ?? {}).sort()).toEqual([...names].sort())
+    names.forEach((name, index) =>
+      expect(body.queueCounts?.[name]).toEqual(countsFor(index))
+    )
+    const sum = (type: keyof ReturnType<typeof countsFor>) =>
+      names.reduce((total, _name, index) => total + countsFor(index)[type], 0)
+    expect(body.metrics).toEqual({
+      waiting: sum('waiting'),
+      active: sum('active'),
+      completed: sum('completed'),
+      failed: sum('failed'),
+      delayed: sum('delayed'),
+      paused: sum('paused'),
+    })
+    // Every short-lived client is closed and asked for exactly the six contract counts.
+    expect(opened).toHaveLength(names.length)
+    for (const queue of opened) {
+      expect(queue.getJobCounts).toHaveBeenCalledWith(
+        'waiting',
+        'active',
+        'completed',
+        'failed',
+        'delayed',
+        'paused'
+      )
+      expect(queue.close).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it('8.3-UNIT-030 fills a count BullMQ omitted with zero, so a reported queue is always complete', async () => {
+    const { openQueue } = factory(() => Promise.resolve({ waiting: 3 }))
+
+    const body = await new QueueHealthService(openQueue).snapshot()
+
+    expect(body.countsStatus).toBe('available')
+    expect(body.queueCounts?.[names[0]!]).toEqual({
+      waiting: 3,
+      active: 0,
+      completed: 0,
+      failed: 0,
+      delayed: 0,
+      paused: 0,
+    })
+  })
+
+  it('8.3-UNIT-031 reports unavailable with no Redis detail when one queue read rejects', async () => {
+    const { openQueue, opened } = factory((_name, index) =>
+      index === 2
+        ? Promise.reject(new Error(`connect ECONNREFUSED ${SECRET_URL}`))
+        : Promise.resolve(countsFor(index))
+    )
+
+    const body = await new QueueHealthService(openQueue).snapshot()
+
+    expect(body).toEqual({
+      status: 'ok',
+      queues: names,
+      countsStatus: 'unavailable',
+      metrics: {},
+    })
+    const text = JSON.stringify(body)
+    for (const leak of ['hunter2', 'redis.internal', 'ECONNREFUSED', '6380', 'rediss'])
+      expect(text).not.toContain(leak)
+    for (const queue of opened) expect(queue.close).toHaveBeenCalledTimes(1)
+  })
+
+  it('8.3-UNIT-031 reports unavailable at the deadline when Redis never answers', async () => {
+    vi.useFakeTimers()
+    const { openQueue, opened } = factory(() => new Promise(() => undefined))
+
+    const pending = new QueueHealthService(openQueue).snapshot()
+    await vi.advanceTimersByTimeAsync(QUEUE_HEALTH_DEADLINE_MS - 1)
+    let settled = false
+    void pending.then(() => (settled = true))
+    await Promise.resolve()
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+
+    await expect(pending).resolves.toMatchObject({
+      countsStatus: 'unavailable',
+      metrics: {},
+    })
+    expect((await pending).queueCounts).toBeUndefined()
+    for (const queue of opened) expect(queue.close).toHaveBeenCalledTimes(1)
+    expect(QUEUE_HEALTH_DEADLINE_MS).toBeLessThanOrEqual(2000)
+  })
+
+  it('8.3-UNIT-031 reports unavailable when opening a client throws', async () => {
+    const body = await new QueueHealthService(() => {
+      throw new Error(`bad url ${SECRET_URL}`)
+    }).snapshot()
+
+    expect(body.countsStatus).toBe('unavailable')
+    expect(JSON.stringify(body)).not.toContain('hunter2')
+  })
+})

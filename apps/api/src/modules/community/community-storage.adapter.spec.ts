@@ -41,6 +41,7 @@ describe('SupabaseCommunityStorageAdapter', () => {
     upload: vi.fn(),
     uploadToSignedUrl: vi.fn(),
     remove: vi.fn(),
+    listV2: vi.fn(),
   }
 
   beforeEach(() => {
@@ -453,6 +454,109 @@ describe('SupabaseCommunityStorageAdapter', () => {
 
       const adapter = new SupabaseCommunityStorageAdapter()
       await expect(adapter.remove(['community/p/s.jpg'])).resolves.toBeUndefined()
+    })
+  })
+  // Story 8.3 AC3: the orphan sweep reads the bucket through this one listing. A page that is
+  // wrong in the "too few objects" direction only keeps orphans; a page wrong in the "error read
+  // as empty" or "walk ends early" direction is what these cases pin.
+  describe('listObjects', () => {
+    const listed = (overrides: Record<string, unknown> = {}) => ({
+      id: 'object-id',
+      name: 'community/p/s.jpg',
+      key: 'community/p/s.jpg',
+      created_at: '2026-11-01T10:00:00.000Z',
+      updated_at: '2026-11-02T10:00:00.000Z',
+      metadata: null,
+      last_accessed_at: '2026-11-02T10:00:00.000Z',
+      ...overrides,
+    })
+
+    it('asks for one flat page under the prefix and maps each object with its timestamps', async () => {
+      bucketApi.listV2.mockResolvedValueOnce({
+        data: { hasNext: true, nextCursor: 'cursor-2', folders: [], objects: [listed()] },
+        error: null,
+      })
+
+      const adapter = new SupabaseCommunityStorageAdapter()
+      const page = await adapter.listObjects({
+        prefix: 'community/',
+        cursor: 'cursor-1',
+        limit: 50,
+      })
+
+      expect(supabaseHarness.from).toHaveBeenCalledWith(COMMUNITY_IMAGES_BUCKET)
+      expect(bucketApi.listV2).toHaveBeenCalledWith(
+        expect.objectContaining({
+          prefix: 'community/',
+          cursor: 'cursor-1',
+          limit: 50,
+          with_delimiter: false,
+        })
+      )
+      expect(page).toEqual({
+        objects: [
+          {
+            path: 'community/p/s.jpg',
+            createdAt: new Date('2026-11-01T10:00:00.000Z'),
+            updatedAt: new Date('2026-11-02T10:00:00.000Z'),
+          },
+        ],
+        nextCursor: 'cursor-2',
+      })
+    })
+
+    it('ends the walk with a null cursor on the last page', async () => {
+      bucketApi.listV2.mockResolvedValueOnce({
+        data: { hasNext: false, nextCursor: 'stale', folders: [], objects: [] },
+        error: null,
+      })
+
+      const adapter = new SupabaseCommunityStorageAdapter()
+      await expect(adapter.listObjects({ prefix: 'community/' })).resolves.toEqual({
+        objects: [],
+        nextCursor: null,
+      })
+    })
+
+    it('falls back to the name when storage omits the key, and reads a bad timestamp as null', async () => {
+      bucketApi.listV2.mockResolvedValueOnce({
+        data: {
+          hasNext: false,
+          folders: [],
+          objects: [
+            listed({ key: undefined, created_at: 'not a date', updated_at: null }),
+          ],
+        },
+        error: null,
+      })
+
+      const adapter = new SupabaseCommunityStorageAdapter()
+      const page = await adapter.listObjects({ prefix: 'community/' })
+
+      expect(page.objects).toEqual([
+        { path: 'community/p/s.jpg', createdAt: null, updatedAt: null },
+      ])
+    })
+
+    it('raises on an error result instead of reporting an empty bucket', async () => {
+      bucketApi.listV2.mockResolvedValueOnce({ data: null, error: { message: 'denied' } })
+
+      const adapter = new SupabaseCommunityStorageAdapter()
+      await expect(adapter.listObjects({ prefix: 'community/' })).rejects.toBeInstanceOf(
+        ServiceUnavailableException
+      )
+    })
+
+    it('raises when a page says more follows but gives no cursor to reach it', async () => {
+      bucketApi.listV2.mockResolvedValueOnce({
+        data: { hasNext: true, folders: [], objects: [listed()] },
+        error: null,
+      })
+
+      const adapter = new SupabaseCommunityStorageAdapter()
+      await expect(adapter.listObjects({ prefix: 'community/' })).rejects.toBeInstanceOf(
+        ServiceUnavailableException
+      )
     })
   })
 })
