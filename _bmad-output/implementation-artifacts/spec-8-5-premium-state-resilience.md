@@ -214,13 +214,22 @@ after; the response side reports "changed" with no failure. An `x-optic-exemptio
 cannot clear it: Optic 1.0.9's `createRequestPropertyResult`
 (`@useoptic/rulesets-base/build/rule-runner/request.js`) drops the `exempted` flag for property
 assertions inside a request rule, so a media-type or property exemption is computed and then
-lost. The marker was tried at both levels and removed. Builder decision (owner not asked, per
-RULES): `info.version` moves to 2.0.0, the repository's documented one-time Optic acceptance
-(`openapi.ts` 1.0.0 comment, `api-versioning.md` CI enforcement row). `/api/v1` and the wire are
-unchanged. **Optic diff review (AC2):** against main `d76888103`, 2 operations changed, both
-premium theme (`GET` response `data.theme`, `PUT` request `theme` and response `data.theme`), all
-component-structure moves with an identical accepted and returned set; no other operation
-changed; with the major bump the check passes.
+lost. The marker was tried at both levels and removed. Schema forms that keep the `$ref` were
+also tried (a `type: [string, null]` sibling, `oneOf`, reversed branches, the old enum beside the
+`anyOf`): Optic still fails each, because every new branch must match a split branch of the old
+node and the old string branch's enum lists `null`. Coordinator decision (2026-12-01): no major
+bump, since the wire is identical. `info.version` takes a patch bump to 1.14.1, and the PUT
+operation carries `x-optic-accepted-change: cc-8-5-premium-theme-components`, honored only by
+the object-form `exclude_operations_with_extension` entry in `optic.dev.yml` that lists exactly
+that value, so a tag alone exempts nothing. The exclusion covers that one operation while the tag
+stays; `5.3-CONTRACT-15` and `premium-theme-sdk.spec.ts` pin its request and response shapes, so
+a later change to the operation still fails tests. **Optic diff review (AC2):** against main
+`d76888103` with the repo config: 2 operations changed, both premium theme; `GET` response
+`data.theme` changed, checks 3/3 passed; `PUT` request `theme` and response `data.theme` changed
+plus `/x-optic-accepted-change added`, excluded by the reviewed acceptance. Without the tag the
+same diff fails only `prevent expanded in request union types` on `PUT` request property
+`theme` ("request property changed to anyOf did not overlap with the previous schema. anyOf/0:
+enums were added"); every other operation is unchanged.
 
 **Nullable publication (AC2).** `premiumThemeKeySchema.nullable()` on the registered enum
 publishes `allOf: [$ref, { type: [string, null] }]`, which no validator satisfies with `null`.
@@ -266,10 +275,11 @@ last stop and draws the gradient as an absolute `ThemeCardSurface` layer clipped
 
 - 2026-12-01: AC5 native gradient points follow the CSS angle on the measured card instead of
   a fixed 0,0 to 1,1 (coordinator and TEA); see the Decision 6 deviation above.
-- 2026-12-01: Decision 2's patch bump became a major bump (2.0.0). Optic 1.0.9 fails the
-  wire-identical request `theme` move as `prevent expanded in request union types` and cannot
-  exempt request properties, so a patch bump leaves contract-testing red. KEEP: the
-  `anyOf: [$ref PremiumThemeKey, null]` shape and one SDK palette enum.
+- 2026-12-01: Decision 2's patch bump briefly became a major bump (2.0.0) to clear Optic; the
+  coordinator rejected it because a major tells consumers a break happened when the wire is
+  identical. Final: patch bump 1.14.1 plus a single operation-scoped, value-listed Optic
+  acceptance (`x-optic-accepted-change`). KEEP: the `anyOf: [$ref PremiumThemeKey, null]` shape
+  and one SDK palette enum.
 
 ## Review Triage Log
 

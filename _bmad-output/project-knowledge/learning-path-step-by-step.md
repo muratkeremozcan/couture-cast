@@ -24437,8 +24437,9 @@ Glacier-to-Ice gradient the design always had.
   it splits the old `type: [string, null]` node into a string branch whose enum still listed
   `null`. Its request-rule results also drop the `exempted` flag
   (`createRequestPropertyResult` in `@useoptic/rulesets-base`), so no `x-optic-exemptions`
-  marker clears it. The contract takes the documented one-time acceptance instead, a major
-  `info.version` bump to 2.0.0 with `/api/v1` and the wire unchanged; the spec records the diff.
+  marker clears it. A major bump would also pass but tells consumers a break happened, so the
+  PUT operation carries `x-optic-accepted-change` and `optic.dev.yml` excludes only operations
+  with exactly that value; `info.version` takes a patch bump. The spec records the diff.
 - The guard's `synced_at` rule from the test plan would hide the cancel on the exact flow it is
   for: the portal return pulls the ledger and stamps `synced_at` before RevenueCat learns of
   the cancel. Ordering among Stripe subscription events carries the reactivation case.

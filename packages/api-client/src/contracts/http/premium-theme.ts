@@ -208,6 +208,12 @@ export function registerPremiumThemeContracts(
   registry.registerPath({
     method: 'put',
     path: '/api/v1/commerce/premium/theme',
+    // CC-8.5: the one Optic acceptance for this operation's wire-identical move of `theme`
+    // from an inline `type: [string, null]` enum to `anyOf: [$ref PremiumThemeKey, null]`.
+    // Optic 1.0.9 misreads it as `prevent expanded in request union types` and drops
+    // `x-optic-exemptions` on request properties; optic.dev.yml excludes only operations
+    // carrying exactly this value, so the tag alone exempts nothing.
+    'x-optic-accepted-change': 'cc-8-5-premium-theme-components',
     tags: ['premium-theme'],
     summary: 'Select or reset the premium theme',
     description: `Stores the acting user's palette choice and returns the freshly resolved state, the same shape the GET returns. Null resets to Default by upserting the stored row to null; the row is never deleted, not on reset and not on entitlement loss. Status precedence is fixed so assertions are deterministic: 403 ("${PREMIUM_REQUIRED_MESSAGE}") outranks 503 ("${PREMIUM_THEMES_DISABLED_MESSAGE}"), because the entitlement guard runs pre-handler and the flag check lives in the service body. A non-entitled caller therefore never observes the kill switch.`,

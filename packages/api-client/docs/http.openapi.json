@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "CoutureCast HTTP API",
-    "version": "2.0.0",
+    "version": "1.14.1",
     "description": "Canonical HTTP contracts shared across API, web, mobile, and tests."
   },
   "servers": [
@@ -31139,6 +31139,7 @@
         }
       },
       "put": {
+        "x-optic-accepted-change": "cc-8-5-premium-theme-components",
         "tags": [
           "premium-theme"
         ],
