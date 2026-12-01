@@ -194,7 +194,16 @@ export function generateHttpOpenApiDocument() {
       // CC-7.19 adds independently negotiated garment subtypes and optional update fields.
       // CC-7.20 adds the three owner-scoped style profile operations.
       // CC-7.31 adds three owner-scoped wear log operations.
-      version: '1.14.0',
+      // CC-8.5 bumps the major as the one-time Optic acceptance described under 1.0.0. The
+      // premium theme responses now reference the registered PremiumTheme component and
+      // every palette field references PremiumThemeKey, so the SDK carries one palette
+      // enum. The wire shape is identical and /api/v1 is unchanged: the same three palettes
+      // plus null are accepted and returned before and after. Optic 1.0.9 still reads the
+      // request `theme` move from `type: [string, null]` to `anyOf: [$ref, null]` as a
+      // narrowing (it compares the new string branch with the old split string branch,
+      // whose enum kept `null`), and it drops `x-optic-exemptions` on request properties,
+      // so the major bump is the only gate that records the reviewed change.
+      version: '2.0.0',
       description: 'Canonical HTTP contracts shared across API, web, mobile, and tests.',
     },
     servers: [

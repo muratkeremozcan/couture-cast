@@ -32,7 +32,7 @@
 'use client'
 
 import { SettingsHelp } from './settings-help'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { PremiumTheme, PremiumThemeKey } from '@couture/api-client/contracts/http'
 import { formatLocalizedList } from '@couture/utils'
@@ -53,6 +53,7 @@ import {
   type MemberSession,
 } from '../../lib/use-web-session'
 import { SessionRetryButton } from './session-retry-button'
+import { usePremiumRereads, usePremiumUpdates } from '../../lib/premium-realtime'
 import {
   GuestText,
   useGuestFirstPaint,
@@ -400,8 +401,14 @@ function MemberThemeSection({ session }: { session: MemberSession }) {
    */
   const saveGenerationRef = useRef(0)
   const savePendingRef = useRef(false)
+  /** A bell arrived, or a bell's read was dropped, while a save was out (review F7). */
+  const rereadAfterSaveRef = useRef(false)
 
   useEffect(() => () => saveControllerRef.current?.abort(), [])
+
+  // Story CC-8.5: AC1's retry and AC4's bell send the read below again (premium-realtime.ts).
+  const { readAttempt, readOnUpdate, startRead, retryWhenFailed } =
+    usePremiumRereads(sectionStateRef)
 
   /*
    * Resolved outside the effect and depended on by value, mirroring
@@ -436,11 +443,15 @@ function MemberThemeSection({ session }: { session: MemberSession }) {
 
     const controller = new AbortController()
     const current = () => !controller.signal.aborted && isLiveOwner(owner)
-    const inPlace = restoredFor === owner && sectionStateRef.current === 'ready'
+    const ticket = startRead()
+    const inPlace =
+      (restoredFor === owner || ticket.quiet) && sectionStateRef.current === 'ready'
     const saveGeneration = saveGenerationRef.current
     const superseded = () =>
       saveGeneration !== saveGenerationRef.current || savePendingRef.current
     beginRead()
+    /** Whether the section shows ready content once this read settles. */
+    let readyAfter = inPlace
     setError(null)
     // CodeRabbit r3 on #8: a read sent while a save is out is superseded by that save, so it never
     // takes the section to loading; nothing would bring a ready section back when it is dropped.
@@ -455,13 +466,18 @@ function MemberThemeSection({ session }: { session: MemberSession }) {
           (error) => premiumThemeFailureReason(error) === 'signed_out'
         )
         if (!current() || superseded()) {
+          // A bell's read dropped for a save is read again once the save settles (F7).
+          if (ticket.quiet && current()) rereadAfterSaveRef.current = true
           return
         }
         setTheme(next)
         applyMemberTheme(next.theme, owner)
         setSectionState('ready')
+        readyAfter = true
       } catch (loadError: unknown) {
         if (!current() || superseded()) {
+          // A bell's read dropped for a save is read again once the save settles (F7).
+          if (ticket.quiet && current()) rereadAfterSaveRef.current = true
           return
         }
         // A restored palette stays on screen when its refresh fails, unless the member is out.
@@ -472,6 +488,7 @@ function MemberThemeSection({ session }: { session: MemberSession }) {
          * showing a palette the server no longer confirms.
          */
         applyMemberTheme(null, null)
+        readyAfter = false
         if (premiumThemeFailureReason(loadError) === 'signed_out') {
           // An expired or cleared token is not a broken read. Show the locked panel the
           // signed-out branch already renders instead of an error the reader cannot act
@@ -479,13 +496,31 @@ function MemberThemeSection({ session }: { session: MemberSession }) {
           setSectionState('signed_out')
           return
         }
+        readyAfter = false
         setError(loadErrorMessage)
         setSectionState('load_failed')
+      } finally {
+        if (!controller.signal.aborted) ticket.settle(readyAfter)
       }
     })()
 
-    return () => controller.abort()
-  }, [status, owner, loadErrorMessage, restoredFor, beginRead])
+    return () => {
+      controller.abort()
+      ticket.release()
+    }
+  }, [status, owner, loadErrorMessage, restoredFor, beginRead, readAttempt, startRead])
+
+  // AC4: the member's recorded premium state changed; read it again.
+  /*
+   * Review F7: a bell during a save is queued, never dropped. A read that overlaps a save may
+   * answer for the palette the save replaced, so the section reads again once the save settles;
+   * an entitlement lost meanwhile still reaches the gallery.
+   */
+  const onPremiumUpdate = useCallback(() => {
+    if (savePendingRef.current) rereadAfterSaveRef.current = true
+    else readOnUpdate()
+  }, [readOnUpdate])
+  usePremiumUpdates(onPremiumUpdate, status === 'signed_in' && isLiveOwner(owner))
 
   // What a return to Profile shows first: the palettes once read, nothing after a failure.
   useEffect(() => {
@@ -559,6 +594,10 @@ function MemberThemeSection({ session }: { session: MemberSession }) {
       }
       if (!controller.signal.aborted) {
         setSavingTheme(null)
+        if (rereadAfterSaveRef.current) {
+          rereadAfterSaveRef.current = false
+          readOnUpdate()
+        }
       }
     }
   }
@@ -689,7 +728,11 @@ function MemberThemeSection({ session }: { session: MemberSession }) {
         </p>
       )}
 
-      <SessionRetryButton session={session} testId="premium-theme-session-retry" />
+      <SessionRetryButton
+        session={session}
+        testId="premium-theme-session-retry"
+        recheck={retryWhenFailed(sectionState)}
+      />
     </section>
   )
 }

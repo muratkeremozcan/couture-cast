@@ -541,6 +541,7 @@
       "status": {
         "none": "Vous n'avez pas d'abonnement Premium.",
         "active": "Premium est actif avec le forfait {{plan}}. La période en cours se termine le {{date}}.",
+        "activeEnding": "Premium est actif avec le forfait {{plan}}. Il ne sera pas renouvelé ; l'accès se poursuit jusqu'au {{date}}.",
         "gracePeriod": "Premium est en période de grâce avec le forfait {{plan}}. La période en cours se termine le {{date}}.",
         "expired": "Votre abonnement Premium est expiré.",
         "revoked": "Votre abonnement Premium a été révoqué.",

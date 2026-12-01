@@ -1,3 +1,5 @@
+// Learning path Step 108: Premium state resilience.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-108-premium-state-resilience
 // Story 5.3 Task 6: the settings "Interface palettes" section.
 //
 // The mobile counterpart of `apps/web/src/app/components/premium-theme-section.test.tsx`,
@@ -95,10 +97,13 @@ vi.mock('@/src/lib/api-health', () => ({
 // every request this suite is meant to make.
 // Premium belongs to a signed-in member; the screen only reads it with an access token.
 // Plain functions, not vi.fn: restoreMocks would strip a mock implementation per test.
+// Story CC-8.5 review F7: a test that needs the palette provider's bell names a member first;
+// every other test keeps the null member these suites always had.
+const identity = vi.hoisted(() => ({ member: null as string | null }))
 vi.mock('@/src/lib/mobile-auth', () => ({
   resolveMobileAccessToken: () => Promise.resolve('member-token'),
   subscribeMobileApplicationUser: () => () => undefined,
-  mobileApplicationUserId: () => null,
+  mobileApplicationUserId: () => identity.member,
   // Settings drops a return read whose member changed; no member change happens here.
   mobileIdentityEpoch: () => 0,
   setMobileApplicationUserId: () => undefined,
@@ -120,10 +125,41 @@ vi.mock('@/src/lib/premium', () => ({
   isEntitledSubscription: isEntitledSubscriptionMock,
 }))
 
+// Story CC-8.5 AC4: the `/premium` socket subscription is the replaced seam; a test rings the
+// bell by hand. A static factory (browser-mode mocking cannot resolve importOriginal), and the
+// hook keeps React's effect semantics so a listener exists only while its owner enables it.
+const premiumBell = vi.hoisted(() => {
+  const listeners = new Set<() => void>()
+  return {
+    listeners,
+    ring() {
+      for (const listener of [...listeners]) listener()
+    },
+  }
+})
+vi.mock('@/src/lib/premium-realtime', async () => {
+  const { useEffect, useRef } = await import('react')
+  return {
+    usePremiumUpdates(onUpdate: () => void, enabled: boolean) {
+      const latest = useRef(onUpdate)
+      latest.current = onUpdate
+      useEffect(() => {
+        if (!enabled) return
+        const listener = () => latest.current()
+        premiumBell.listeners.add(listener)
+        return () => {
+          premiumBell.listeners.delete(listener)
+        }
+      }, [enabled])
+    },
+  }
+})
+
 import i18n, { initI18n } from '../lib/i18n'
 import { server } from '../test-utils/msw/server'
 import { mockSubscriptionNone } from '../test-utils/msw/handlers'
 import { press } from '../test-utils/press'
+import { drainMacrotask } from '../test-utils/drain-macrotask'
 import { setMobileAccessTokenResolver } from '../lib/mobile-auth'
 import { AppThemeProvider, useAppTheme } from '../theme/theme-context'
 import SettingsScreen from '../../app/settings-premium'
@@ -209,6 +245,7 @@ describe('SettingsScreen interface palettes section', () => {
   afterEach(() => {
     restoreAccessTokenResolver?.()
     restoreAccessTokenResolver = undefined
+    identity.member = null
   })
 
   describe('the gallery', () => {
@@ -414,14 +451,56 @@ describe('SettingsScreen interface palettes section', () => {
         const roles = colorRoles[scheme]
         for (const key of ['default', ...PREMIUM_PALETTE_KEYS] as const) {
           const { cardText, cardBg } = premiumPalettes[key][scheme]
-          for (const under of [roles.page, roles.card, roles.cardMuted]) {
-            const ratio = contrastRatio(
-              composite(cardText, under, opacity),
-              composite(cardBg, under, opacity)
-            )
-            expect(ratio, `${scheme} ${key} over ${under}`).toBeGreaterThanOrEqual(4.5)
+          // Story CC-8.5 AC5: a gradient card is judged at every stop.
+          for (const stop of cardBg) {
+            for (const under of [roles.page, roles.card, roles.cardMuted]) {
+              const ratio = contrastRatio(
+                composite(cardText, under, opacity),
+                composite(stop, under, opacity)
+              )
+              expect(
+                ratio,
+                `${scheme} ${key} ${stop} over ${under}`
+              ).toBeGreaterThanOrEqual(4.5)
+            }
           }
         }
+      }
+    })
+
+    /**
+     * Story CC-8.5 AC5. Learning path Step 108, see
+     * _bmad-output/project-knowledge/learning-path-step-by-step.md#step-108-premium-state-resilience
+     * The real `expo-linear-gradient` web view derives its CSS angle from the start and end points
+     * in pixel space, so a measured 135deg proves `gradientPointsForCssAngle` end to end on a
+     * card that is not square: corner-to-corner points would read 90 + atan(h / w) instead.
+     */
+    it('8.5-MOB-CARD-01 Winter Metallic paints the 135deg Glacier to Ice gradient on the preview and only on its own card', async () => {
+      serveTheme(themeResponse({ theme: 'winter_metallic' }))
+      await renderSettings()
+
+      await waitFor(() => {
+        const image = getComputedStyle(
+          screen.getByTestId('premium-theme-preview')
+        ).backgroundImage
+        const match = /^linear-gradient\(([\d.]+)deg, (.+)\)$/.exec(image)
+        expect(match, image).not.toBeNull()
+        expect(Number(match![1])).toBeCloseTo(135, 3)
+        expect(match![2]).toBe('rgb(247, 251, 255), rgb(233, 237, 246)')
+      })
+      const preview = screen.getByTestId('premium-theme-preview')
+      expect(preview.getBoundingClientRect().width).toBeGreaterThan(
+        preview.getBoundingClientRect().height
+      )
+
+      const winterLayer = screen.getByTestId(
+        'premium-theme-card-gradient-winter_metallic'
+      )
+      expect(getComputedStyle(winterLayer).backgroundImage).toMatch(
+        /^linear-gradient\([\d.]+deg, rgb\(247, 251, 255\), rgb\(233, 237, 246\)\)$/
+      )
+      for (const key of ['default', 'jewel_radiance', 'autumn_umber']) {
+        expect(screen.queryByTestId(`premium-theme-card-gradient-${key}`), key).toBeNull()
       }
     })
 
@@ -550,5 +629,82 @@ describe('SettingsScreen interface palettes section', () => {
 
     await waitFor(() => expect(screen.getByTestId('premium-theme-gallery')).toBeVisible())
     expect(screen.queryByTestId('premium-theme-locked')).toBeNull()
+  })
+
+  /**
+   * Review F7. A bell read the provider sent before a save cannot speak for the saved palette:
+   * its late answer is dropped, so the palette the member just chose stays applied, and the
+   * provider reads once more so a change recorded after the save still arrives.
+   */
+  it('8.5-MOB-F7-01 a bell read sent before a palette save cannot undo the save, and exactly one more read follows', async () => {
+    identity.member = 'member-a'
+    let stored: string | null = null
+    let holdNextRead = false
+    let releaseBellRead!: () => void
+    const bellReadHeld = new Promise<void>((resolve) => {
+      releaseBellRead = resolve
+    })
+    const reads = { total: 0 }
+    server.use(
+      http.get(THEME_ROUTE, async () => {
+        reads.total += 1
+        if (holdNextRead) {
+          holdNextRead = false
+          // The answer reflects the server as it stood when the read arrived: before the save.
+          const before = stored
+          await bellReadHeld
+          return HttpResponse.json(themeResponse({ theme: before }))
+        }
+        return HttpResponse.json(themeResponse({ theme: stored }))
+      }),
+      http.put(THEME_ROUTE, async ({ request }) => {
+        stored = ((await request.json()) as { theme: string | null }).theme
+        return HttpResponse.json(themeResponse({ theme: stored }))
+      })
+    )
+    const seen: string[] = []
+    function Recorder() {
+      seen.push(useAppTheme().themeKey ?? 'null')
+      return null
+    }
+    await render(
+      <AppThemeProvider>
+        <Recorder />
+        <SettingsScreen />
+      </AppThemeProvider>
+    )
+    const preview = await screen.findByTestId('premium-theme-preview')
+    await waitFor(() => expect(screen.getByTestId('premium-theme-gallery')).toBeVisible())
+    expect(getComputedStyle(preview).backgroundColor).toBe(DEFAULT_CARD_BG)
+    await waitFor(() => expect(premiumBell.listeners.size).toBeGreaterThan(0))
+    await act(async () => {
+      await drainMacrotask()
+    })
+
+    const readsBeforeBell = reads.total
+    holdNextRead = true
+    act(() => premiumBell.ring())
+    await waitFor(() => expect(reads.total).toBe(readsBeforeBell + 1))
+
+    press(screen.getByTestId('premium-theme-option-jewel_radiance'))
+    await waitFor(() => {
+      expect(getComputedStyle(preview).backgroundColor).toBe(JEWEL_CARD_BG)
+    })
+    expect(stored).toBe('jewel_radiance')
+    const afterSave = seen.length
+
+    // The bell read answers late, with the palette stored before the save.
+    act(() => releaseBellRead())
+    await waitFor(() => expect(reads.total).toBe(readsBeforeBell + 2))
+    await act(async () => {
+      for (let hop = 0; hop < 3; hop += 1) await drainMacrotask()
+    })
+
+    expect(getComputedStyle(preview).backgroundColor).toBe(JEWEL_CARD_BG)
+    expect(screen.getByTestId('premium-theme-state-jewel_radiance').textContent).toBe(
+      'Selected'
+    )
+    expect(seen.slice(afterSave)).not.toContain('null')
+    expect(reads.total).toBe(readsBeforeBell + 2)
   })
 })

@@ -1,3 +1,5 @@
+// Learning path Step 108: Premium state resilience.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-108-premium-state-resilience
 // Story 5.3 Task 6: the app-wide premium palette provider.
 //
 // The settings section's suite covers the states a reader can see. This one covers the
@@ -7,8 +9,8 @@
 // is where the decision is made.
 import type * as ReactNativeModule from 'react-native'
 import { http, HttpResponse } from 'msw'
-import { screen, waitFor } from '@testing-library/react'
-import { render } from 'vitest-browser-react'
+import { act, screen, waitFor } from '@testing-library/react'
+import { cleanup, render } from 'vitest-browser-react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { premiumPalettes } from '@couture/utils'
 
@@ -19,8 +21,41 @@ vi.mock('react-native', async (importOriginal) => {
   return { ...actual, useColorScheme: () => scheme.current }
 })
 
+// Story CC-8.5 AC4: the `/premium` socket subscription is the replaced seam; a test rings the
+// bell by hand. Effect semantics are kept, so a listener exists only while the provider enables it.
+const premiumBell = vi.hoisted(() => {
+  const listeners = new Set<() => void>()
+  return {
+    listeners,
+    ring() {
+      for (const listener of [...listeners]) listener()
+    },
+  }
+})
+vi.mock('@/src/lib/premium-realtime', async () => {
+  const { useEffect, useRef } = await import('react')
+  return {
+    usePremiumUpdates(onUpdate: () => void, enabled: boolean) {
+      const latest = useRef(onUpdate)
+      latest.current = onUpdate
+      useEffect(() => {
+        if (!enabled) return
+        const listener = () => latest.current()
+        premiumBell.listeners.add(listener)
+        return () => {
+          premiumBell.listeners.delete(listener)
+        }
+      }, [enabled])
+    },
+  }
+})
+
 import { server } from '../test-utils/msw/server'
-import { setMobileAccessTokenResolver } from '../lib/mobile-auth'
+import { drainMacrotask } from '../test-utils/drain-macrotask'
+import {
+  setMobileAccessTokenResolver,
+  setMobileApplicationUserId,
+} from '../lib/mobile-auth'
 import { AppThemeProvider, useAppTheme } from './theme-context'
 import { DEFAULT_THEME_PALETTE, PREMIUM_THEME_PALETTES } from './theme-palettes'
 
@@ -40,7 +75,8 @@ function ThemeProbe() {
       data-theme-key={themeKey ?? 'null'}
       data-entitled={String(isEntitled)}
       data-themes-enabled={String(themesEnabled)}
-      data-card-bg={palette.cardBg}
+      // Story CC-8.5 AC5: a stop list, rendered as its comma-joined stops.
+      data-card-bg={palette.cardBg.join(',')}
     />
   )
 }
@@ -87,7 +123,9 @@ describe('AppThemeProvider', () => {
       expect(probe.dataset.status).toBe('ready')
     })
     expect(probe.dataset.themeKey).toBe('jewel_radiance')
-    expect(probe.dataset.cardBg).toBe(PREMIUM_THEME_PALETTES.jewel_radiance.cardBg)
+    expect(probe.dataset.cardBg).toBe(
+      PREMIUM_THEME_PALETTES.jewel_radiance.cardBg.join(',')
+    )
     expect(probe.dataset.entitled).toBe('true')
   })
 
@@ -107,8 +145,12 @@ describe('AppThemeProvider', () => {
       expect(probe.dataset.status).toBe('ready')
     })
     expect(probe.dataset.themeKey).toBe('jewel_radiance')
-    expect(probe.dataset.cardBg).toBe(premiumPalettes.jewel_radiance.dark.cardBg)
-    expect(probe.dataset.cardBg).not.toBe(PREMIUM_THEME_PALETTES.jewel_radiance.cardBg)
+    expect(probe.dataset.cardBg).toBe(
+      premiumPalettes.jewel_radiance.dark.cardBg.join(',')
+    )
+    expect(probe.dataset.cardBg).not.toBe(
+      PREMIUM_THEME_PALETTES.jewel_radiance.cardBg.join(',')
+    )
   })
 
   /**
@@ -126,7 +168,7 @@ describe('AppThemeProvider', () => {
       expect(probe.dataset.status).toBe('signed-out')
     })
     expect(probe.dataset.themeKey).toBe('null')
-    expect(probe.dataset.cardBg).toBe(DEFAULT_THEME_PALETTE.cardBg)
+    expect(probe.dataset.cardBg).toBe(DEFAULT_THEME_PALETTE.cardBg.join(','))
   })
 
   it('reads a 403 as a resolved, non-entitled reader on Default', async () => {
@@ -172,7 +214,7 @@ describe('AppThemeProvider', () => {
       expect(probe.dataset.status).toBe('failed')
     })
     expect(probe.dataset.themeKey).toBe('null')
-    expect(probe.dataset.cardBg).toBe(DEFAULT_THEME_PALETTE.cardBg)
+    expect(probe.dataset.cardBg).toBe(DEFAULT_THEME_PALETTE.cardBg.join(','))
   })
 
   /**
@@ -185,7 +227,7 @@ describe('AppThemeProvider', () => {
     const probe = screen.getByTestId('probe')
 
     expect(probe.dataset.status).toBe('loading')
-    expect(probe.dataset.cardBg).toBe(DEFAULT_THEME_PALETTE.cardBg)
+    expect(probe.dataset.cardBg).toBe(DEFAULT_THEME_PALETTE.cardBg.join(','))
     expect(probe.dataset.entitled).toBe('false')
   })
 
@@ -195,7 +237,7 @@ describe('AppThemeProvider', () => {
     const probe = screen.getByTestId('probe')
 
     expect(probe.dataset.status).toBe('loading')
-    expect(probe.dataset.cardBg).toBe(premiumPalettes.default.dark.cardBg)
+    expect(probe.dataset.cardBg).toBe(premiumPalettes.default.dark.cardBg.join(','))
   })
 
   it('exposes no-op mutators and a resolving refresh outside a provider', async () => {
@@ -220,5 +262,238 @@ describe('AppThemeProvider', () => {
     expect(probe.dataset.reason).toBe('unknown')
     expect(probe.dataset.applied).toBe('true')
     expect(probe.dataset.refresh).toBe('true')
+  })
+})
+
+// Learning path Step 108, see
+// _bmad-output/project-knowledge/learning-path-step-by-step.md#step-108-premium-state-resilience
+describe('AppThemeProvider on premium:update (CC-8.5 AC4)', () => {
+  let restoreAccessTokenResolver: (() => void) | undefined
+
+  beforeAll(() => {
+    process.env.EXPO_PUBLIC_API_BASE_URL =
+      typeof window !== 'undefined' ? window.location.origin : 'https://mock-api.test'
+  })
+
+  beforeEach(() => {
+    restoreAccessTokenResolver = setMobileAccessTokenResolver(() => 'session-token')
+  })
+
+  afterEach(async () => {
+    // Unmount first: a provider still mounted when the member resets reads again, and that stray
+    // read would take the next test's first scripted answer.
+    await cleanup()
+    restoreAccessTokenResolver?.()
+    restoreAccessTokenResolver = undefined
+    setMobileApplicationUserId(null)
+  })
+
+  function serveThemes(...bodies: Record<string, unknown>[]) {
+    const calls = { count: 0 }
+    server.use(
+      http.get(THEME_ROUTE, () => {
+        const body = bodies[Math.min(calls.count, bodies.length - 1)]!
+        calls.count += 1
+        return HttpResponse.json({ data: body })
+      })
+    )
+    return calls
+  }
+
+  it('8.5-MOB-BELL-THEME-01 a bell re-reads entitlement and palette: a lapsed member returns to Default', async () => {
+    setMobileApplicationUserId('member-a')
+    const calls = serveThemes(
+      { theme: 'winter_metallic', isEntitled: true, themesEnabled: true },
+      { theme: null, isEntitled: false, themesEnabled: true }
+    )
+    const probe = await renderProbe()
+    await waitFor(() => expect(probe.dataset.themeKey).toBe('winter_metallic'))
+    await waitFor(() => expect(premiumBell.listeners.size).toBe(1))
+    // Counted from the bell: a provider left over from an earlier test can read once at setup.
+    const before = calls.count
+
+    act(() => premiumBell.ring())
+
+    await waitFor(() => expect(probe.dataset.themeKey).toBe('null'))
+    expect(probe.dataset.entitled).toBe('false')
+    expect(probe.dataset.cardBg).toBe(DEFAULT_THEME_PALETTE.cardBg.join(','))
+    expect(calls.count).toBe(before + 1)
+  })
+
+  it('8.5-MOB-BELL-THEME-02 a bell after a purchase applies the palette the member had stored', async () => {
+    setMobileApplicationUserId('member-a')
+    serveThemes(
+      { theme: null, isEntitled: false, themesEnabled: true },
+      { theme: 'jewel_radiance', isEntitled: true, themesEnabled: true }
+    )
+    const probe = await renderProbe()
+    await waitFor(() => expect(probe.dataset.status).toBe('ready'))
+    await waitFor(() => expect(premiumBell.listeners.size).toBe(1))
+
+    act(() => premiumBell.ring())
+
+    await waitFor(() => expect(probe.dataset.themeKey).toBe('jewel_radiance'))
+    expect(probe.dataset.entitled).toBe('true')
+  })
+
+  it('8.5-MOB-BELL-THEME-03 no member, no listener; signing in starts listening', async () => {
+    serveThemes({ theme: null, isEntitled: false, themesEnabled: true })
+    const probe = await renderProbe()
+    await waitFor(() => expect(probe.dataset.status).not.toBe('loading'))
+    expect(premiumBell.listeners.size).toBe(0)
+
+    act(() => setMobileApplicationUserId('member-a'))
+    await waitFor(() => expect(premiumBell.listeners.size).toBe(1))
+  })
+
+  function held() {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    return { gate, release }
+  }
+
+  /** Lets a released response reach the provider, with every chained update flushed. */
+  async function settle() {
+    await act(async () => {
+      for (let hop = 0; hop < 3; hop += 1) await drainMacrotask()
+    })
+  }
+
+  /** The probe plus every `themeKey` the provider rendered, in order. */
+  async function renderRecordedProbe() {
+    const seen: string[] = []
+    function Recorder() {
+      seen.push(useAppTheme().themeKey ?? 'null')
+      return null
+    }
+    await render(
+      <AppThemeProvider>
+        <Recorder />
+        <ThemeProbe />
+      </AppThemeProvider>
+    )
+    return { probe: screen.getByTestId('probe'), seen }
+  }
+
+  // Review F5: the provider outlives sign-in and sign-out, so a read still out for the previous
+  // member must never paint that member's palette for whoever is signed in now.
+  it("8.5-MOB-F5-01 an account switch drops the previous member's palette at once and ignores their late read", async () => {
+    setMobileApplicationUserId('member-a')
+    const memberARead = held()
+    const memberBRead = held()
+    // The phase names whose read the server is answering; a stray read from an earlier test's
+    // provider can only ever land in the first one.
+    const reads = {
+      phase: 'member-a' as 'member-a' | 'member-a-bell' | 'member-b',
+      a: 0,
+      b: 0,
+    }
+    server.use(
+      http.get(THEME_ROUTE, async () => {
+        if (reads.phase === 'member-a')
+          return HttpResponse.json({
+            data: { theme: 'winter_metallic', isEntitled: true, themesEnabled: true },
+          })
+        if (reads.phase === 'member-a-bell') {
+          // Member A's bell read: their purchase of another palette, answered late.
+          reads.a += 1
+          await memberARead.gate
+          return HttpResponse.json({
+            data: { theme: 'jewel_radiance', isEntitled: true, themesEnabled: true },
+          })
+        }
+        reads.b += 1
+        await memberBRead.gate
+        return HttpResponse.json({
+          data: { theme: 'autumn_umber', isEntitled: true, themesEnabled: true },
+        })
+      })
+    )
+    const { probe, seen } = await renderRecordedProbe()
+    await waitFor(() => expect(probe.dataset.themeKey).toBe('winter_metallic'))
+    await waitFor(() => expect(premiumBell.listeners.size).toBe(1))
+    reads.phase = 'member-a-bell'
+    act(() => premiumBell.ring())
+    await waitFor(() => expect(reads.a).toBe(1))
+
+    reads.phase = 'member-b'
+    act(() => setMobileApplicationUserId('member-b'))
+    const afterSwitch = seen.length
+    // Member A's palette and entitlement are gone before any read for member B answers.
+    expect(probe.dataset.themeKey).toBe('null')
+    expect(probe.dataset.entitled).toBe('false')
+    expect(probe.dataset.cardBg).toBe(DEFAULT_THEME_PALETTE.cardBg.join(','))
+    await waitFor(() => expect(reads.b).toBe(1))
+
+    memberARead.release()
+    await settle()
+    expect(probe.dataset.themeKey).toBe('null')
+
+    memberBRead.release()
+    await waitFor(() => expect(probe.dataset.themeKey).toBe('autumn_umber'))
+    await settle()
+    expect(probe.dataset.themeKey).toBe('autumn_umber')
+    expect(probe.dataset.cardBg).toBe(
+      PREMIUM_THEME_PALETTES.autumn_umber.cardBg.join(',')
+    )
+    const shownToMemberB = seen.slice(afterSwitch)
+    expect(shownToMemberB).not.toContain('winter_metallic')
+    expect(shownToMemberB).not.toContain('jewel_radiance')
+    expect(reads).toMatchObject({ a: 1, b: 1 })
+  })
+
+  it("8.5-MOB-F5-02 signing out returns to Default at once, and the departed member's late read never lands", async () => {
+    setMobileApplicationUserId('member-a')
+    const memberARead = held()
+    const signedOutRead = held()
+    const reads = {
+      phase: 'member-a' as 'member-a' | 'member-a-bell' | 'signed-out',
+      a: 0,
+    }
+    server.use(
+      http.get(THEME_ROUTE, async () => {
+        if (reads.phase === 'member-a')
+          return HttpResponse.json({
+            data: { theme: 'winter_metallic', isEntitled: true, themesEnabled: true },
+          })
+        if (reads.phase === 'member-a-bell') {
+          reads.a += 1
+          await memberARead.gate
+          return HttpResponse.json({
+            data: { theme: 'jewel_radiance', isEntitled: true, themesEnabled: true },
+          })
+        }
+        await signedOutRead.gate
+        return errorEnvelope(401, 'Unauthorized')
+      })
+    )
+    const { probe, seen } = await renderRecordedProbe()
+    await waitFor(() => expect(probe.dataset.themeKey).toBe('winter_metallic'))
+    await waitFor(() => expect(premiumBell.listeners.size).toBe(1))
+    reads.phase = 'member-a-bell'
+    act(() => premiumBell.ring())
+    await waitFor(() => expect(reads.a).toBe(1))
+
+    reads.phase = 'signed-out'
+    act(() => setMobileApplicationUserId(null))
+    const afterSignOut = seen.length
+    expect(probe.dataset.themeKey).toBe('null')
+    expect(probe.dataset.entitled).toBe('false')
+    expect(probe.dataset.themesEnabled).toBe('false')
+    expect(probe.dataset.cardBg).toBe(DEFAULT_THEME_PALETTE.cardBg.join(','))
+    // No member, no bell.
+    expect(premiumBell.listeners.size).toBe(0)
+
+    memberARead.release()
+    await settle()
+    expect(probe.dataset.themeKey).toBe('null')
+    expect(probe.dataset.cardBg).toBe(DEFAULT_THEME_PALETTE.cardBg.join(','))
+
+    signedOutRead.release()
+    await waitFor(() => expect(probe.dataset.status).toBe('signed-out'))
+    expect(probe.dataset.themeKey).toBe('null')
+    expect(seen.slice(afterSignOut).every((key) => key === 'null')).toBe(true)
   })
 })

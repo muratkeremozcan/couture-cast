@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "CoutureCast HTTP API",
-    "version": "1.14.0",
+    "version": "2.0.0",
     "description": "Canonical HTTP contracts shared across API, web, mobile, and tests."
   },
   "servers": [
@@ -10537,15 +10537,13 @@
         "type": "object",
         "properties": {
           "theme": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "jewel_radiance",
-              "autumn_umber",
-              "winter_metallic",
-              null
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PremiumThemeKey"
+              },
+              {
+                "type": "null"
+              }
             ],
             "description": "The palette to render, already resolved server-side. Null is the Default monochrome-and-gold system, which is also what a non-entitled caller reads regardless of what is stored."
           },
@@ -10569,36 +10567,7 @@
         "type": "object",
         "properties": {
           "data": {
-            "type": "object",
-            "properties": {
-              "theme": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "enum": [
-                  "jewel_radiance",
-                  "autumn_umber",
-                  "winter_metallic",
-                  null
-                ],
-                "description": "The palette to render, already resolved server-side. Null is the Default monochrome-and-gold system, which is also what a non-entitled caller reads regardless of what is stored."
-              },
-              "isEntitled": {
-                "type": "boolean",
-                "description": "Whether the acting user currently passes the premium entitlement check. False forces theme to null in the same response, so a client never has to combine entitlement with preference itself."
-              },
-              "themesEnabled": {
-                "type": "boolean",
-                "description": "Server-evaluated premium_themes_enabled flag. The only flag exposure path: clients render the gallery as selectable only when true. Reading the current theme stays available regardless."
-              }
-            },
-            "required": [
-              "theme",
-              "isEntitled",
-              "themesEnabled"
-            ],
-            "additionalProperties": false
+            "$ref": "#/components/schemas/PremiumTheme"
           }
         },
         "required": [
@@ -10609,15 +10578,13 @@
         "type": "object",
         "properties": {
           "theme": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "jewel_radiance",
-              "autumn_umber",
-              "winter_metallic",
-              null
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PremiumThemeKey"
+              },
+              {
+                "type": "null"
+              }
             ],
             "description": "The palette to store. Null resets to Default; it upserts the stored row to null and never deletes it, so reset and downgrade stay distinguishable from \"never chose\"."
           }
@@ -10631,36 +10598,7 @@
         "type": "object",
         "properties": {
           "data": {
-            "type": "object",
-            "properties": {
-              "theme": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "enum": [
-                  "jewel_radiance",
-                  "autumn_umber",
-                  "winter_metallic",
-                  null
-                ],
-                "description": "The palette to render, already resolved server-side. Null is the Default monochrome-and-gold system, which is also what a non-entitled caller reads regardless of what is stored."
-              },
-              "isEntitled": {
-                "type": "boolean",
-                "description": "Whether the acting user currently passes the premium entitlement check. False forces theme to null in the same response, so a client never has to combine entitlement with preference itself."
-              },
-              "themesEnabled": {
-                "type": "boolean",
-                "description": "Server-evaluated premium_themes_enabled flag. The only flag exposure path: clients render the gallery as selectable only when true. Reading the current theme stays available regardless."
-              }
-            },
-            "required": [
-              "theme",
-              "isEntitled",
-              "themesEnabled"
-            ],
-            "additionalProperties": false
+            "$ref": "#/components/schemas/PremiumTheme"
           }
         },
         "required": [

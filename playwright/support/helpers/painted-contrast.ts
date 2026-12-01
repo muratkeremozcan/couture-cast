@@ -821,11 +821,24 @@ function enumerate(root: Locator): Promise<Target[]> {
         if (el.type === 'file' || el.type === 'checkbox') return ''
         return el.value || null
       }
-      return Array.from(el.childNodes)
+      const own = Array.from(el.childNodes)
         .filter((node) => node.nodeType === Node.TEXT_NODE)
         .map((node) => node.textContent ?? '')
         .join('')
         .trim()
+      // Story CC-8.5 (review follow-up): a glyph the markup declares decorative
+      // (`data-decorative-glyph`, a reaction's emoji beside its count) is not text, so SC 1.4.3
+      // does not rate it: color emoji ink is the font's artwork, which text-fill-color cannot set,
+      // and under a gradient card it was rated apart from the label beside it. The marker is
+      // required, and even a marked element stays a text target while its own text holds a
+      // letter, number or punctuation, or anything but pictographs and their joiners, selectors,
+      // keycaps, skin tones and flags. Unmarked symbols (an info sign, a double exclamation) are
+      // always measured.
+      if (!el.hasAttribute('data-decorative-glyph') || /[\p{L}\p{N}\p{P}]/u.test(own))
+        return own
+      const glyphs =
+        /\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|\u{FE0E}|\u{FE0F}|\u{200D}|\u{20E3}|\s/gu
+      return own.replace(glyphs, '') === '' ? '' : own
     }
     const all = [scope, ...Array.from(scope.querySelectorAll('*'))]
     all.forEach((el, index) => {
@@ -1090,6 +1103,35 @@ export async function surfacePixel(target: Locator, inset = 3): Promise<string> 
     const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data
     return `rgb(${r}, ${g}, ${b})`
   }, png.toString('base64'))
+}
+
+/**
+ * Story CC-8.5 review: the painted colour at each `[x, y]` offset (CSS pixels from the element's
+ * top-left), read from one screenshot of the element, so a gradient fill can be sampled at two
+ * points and proven to vary. A computed `background-image` alone passes for a gradient that
+ * paints nothing (`background-size: 0 0` over the solid fallback).
+ */
+export async function paintedPixelsAt(
+  target: Locator,
+  points: readonly (readonly [number, number])[]
+): Promise<[number, number, number][]> {
+  const png = await target.screenshot({ animations: 'disabled', scale: 'css' })
+  return target.page().evaluate(
+    async ({ base64, at }) => {
+      const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+      const canvas = document.createElement('canvas')
+      canvas.width = bitmap.width
+      canvas.height = bitmap.height
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+      ctx.drawImage(bitmap, 0, 0)
+      return at.map(([x = 0, y = 0]) => {
+        const [r, g, b] = ctx.getImageData(Math.round(x), Math.round(y), 1, 1).data
+        return [r!, g!, b!] as [number, number, number]
+      })
+    },
+    { base64: png.toString('base64'), at: points.map(([x, y]) => [x, y]) }
+  )
 }
 
 /**

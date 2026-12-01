@@ -1,3 +1,5 @@
+// Learning path Step 108: Premium state resilience.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-108-premium-state-resilience
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type Stripe from 'stripe'
 import type { PrismaClient } from '@prisma/client'
@@ -71,6 +73,10 @@ describe('payload projection (5.2-API-012): allowlist strips a maximal fixture',
       cancelReason: null,
       environment: 'PRODUCTION',
       fetchToken: null,
+      // Story CC-8.5 Decision 3: a Stripe-only field; RevenueCat rows carry null.
+      cancelAtPeriodEnd: null,
+      // Story CC-8.5 review F4: the subscription the event is about; Stripe only.
+      stripeSubscriptionId: null,
     })
     // The projection is the exact persisted object: no price, no email, no
     // offer codes, no transaction ids can ride along.
@@ -109,7 +115,172 @@ describe('payload projection (5.2-API-012): allowlist strips a maximal fixture',
       cancelReason: 'cancellation_requested',
       environment: 'false',
       fetchToken: null,
+      // Neither cancel_at_period_end nor cancel_at is set on this subscription: it renews.
+      cancelAtPeriodEnd: false,
+      // Story CC-8.5 review F4: on customer.subscription.* the object is the subscription.
+      stripeSubscriptionId: 'sub_123',
     })
+  })
+
+  describe('cancelAtPeriodEnd (Story CC-8.5 AC3, spec Decision 3)', () => {
+    function subscriptionEvent(
+      object: Record<string, unknown>,
+      type = 'customer.subscription.updated'
+    ) {
+      return {
+        id: 'evt_stripe_85',
+        type,
+        created: 1_754_998_400,
+        livemode: false,
+        data: {
+          object: {
+            id: 'sub_123',
+            object: 'subscription',
+            customer: 'cus_123',
+            current_period_end: 1_757_676_700,
+            items: { data: [{ price: { lookup_key: 'premium_monthly' } }] },
+            ...object,
+          },
+        },
+      } as unknown as Stripe.Event
+    }
+
+    it.each([
+      [
+        'cancel_at_period_end true',
+        { cancel_at_period_end: true, cancel_at: null },
+        true,
+      ],
+      [
+        'cancel_at set to a date',
+        { cancel_at_period_end: false, cancel_at: 1_757_676_700 },
+        true,
+      ],
+      ['both set', { cancel_at_period_end: true, cancel_at: 1_757_676_700 }, true],
+      [
+        'a reactivation (both cleared)',
+        { cancel_at_period_end: false, cancel_at: null },
+        false,
+      ],
+      ['neither field present', {}, false],
+    ] as const)('8.5-API-PROJ-01 %s', (_label, object, expected) => {
+      expect(
+        projectStripeEventPayload(subscriptionEvent(object), null).cancelAtPeriodEnd
+      ).toBe(expected)
+    })
+
+    it('8.5-API-PROJ-02 customer.subscription.created carries the field too', () => {
+      expect(
+        projectStripeEventPayload(
+          subscriptionEvent(
+            { cancel_at_period_end: true },
+            'customer.subscription.created'
+          ),
+          'sub_123'
+        ).cancelAtPeriodEnd
+      ).toBe(true)
+    })
+
+    it('8.5-API-PROJ-03 a non-subscription event projects null, never a guess', () => {
+      const checkout = {
+        id: 'evt_stripe_checkout',
+        type: 'checkout.session.completed',
+        created: 1_754_998_400,
+        livemode: false,
+        data: {
+          object: {
+            id: 'cs_123',
+            object: 'checkout.session',
+            customer: 'cus_123',
+            subscription: 'sub_456',
+            // A checkout session never carries renewal intent, even if a field of that name rides along.
+            cancel_at_period_end: true,
+          },
+        },
+      } as unknown as Stripe.Event
+      expect(projectStripeEventPayload(checkout, 'sub_456').cancelAtPeriodEnd).toBeNull()
+    })
+
+    it('8.5-API-PROJ-04 the projection stays a boolean flag: no cancel timestamp or other subscription field is persisted', () => {
+      const projection = projectStripeEventPayload(
+        subscriptionEvent({
+          cancel_at_period_end: false,
+          cancel_at: 1_757_676_700,
+          canceled_at: 1_754_998_400,
+          default_payment_method: 'pm_abc',
+        }),
+        null
+      )
+      expect(Object.keys(projection).sort()).toEqual(
+        [
+          'cancelAtPeriodEnd',
+          'cancelReason',
+          'environment',
+          'eventType',
+          'expirationAtMs',
+          'fetchToken',
+          'periodType',
+          'productId',
+          'purchasedAtMs',
+          'store',
+          'stripeSubscriptionId',
+        ].sort()
+      )
+      expect(JSON.stringify(projection)).not.toContain('pm_abc')
+    })
+
+    it.for([
+      'customer.subscription.created',
+      'customer.subscription.updated',
+      'customer.subscription.deleted',
+    ] as const)(
+      '8.5-API-PROJ-05 %s names its own subscription in stripeSubscriptionId (review F4)',
+      (type) => {
+        expect(
+          projectStripeEventPayload(
+            subscriptionEvent({ id: 'sub_parallel_B', cancel_at_period_end: true }, type),
+            null
+          ).stripeSubscriptionId
+        ).toBe('sub_parallel_B')
+      }
+    )
+
+    it.for([
+      [
+        'checkout.session.completed',
+        { id: 'cs_123', object: 'checkout.session', subscription: 'sub_456' },
+      ],
+      ['invoice.paid', { id: 'in_123', object: 'invoice', subscription: 'sub_456' }],
+      ['customer.updated', { id: 'cus_123', object: 'customer' }],
+    ] as const)(
+      '8.5-API-PROJ-06 %s projects stripeSubscriptionId null, even when its object references a subscription',
+      ([type, object]) => {
+        const event = {
+          id: 'evt_stripe_other',
+          type,
+          created: 1_754_998_400,
+          livemode: false,
+          data: { object },
+        } as unknown as Stripe.Event
+        // The forward fetch token is the separate pointer for checkout; the F4 id never guesses.
+        expect(
+          projectStripeEventPayload(event, 'sub_456').stripeSubscriptionId
+        ).toBeNull()
+      }
+    )
+
+    it.for([
+      ['a missing id', { id: undefined }],
+      ['an empty id', { id: '' }],
+      ['a non-string id', { id: 42 }],
+    ] as const)(
+      '8.5-API-PROJ-07 a subscription event with %s projects stripeSubscriptionId null',
+      ([, object]) => {
+        expect(
+          projectStripeEventPayload(subscriptionEvent(object), null).stripeSubscriptionId
+        ).toBeNull()
+      }
+    )
   })
 
   it('records the forward fetch token on checkout events — the outbox re-drive pointer', () => {

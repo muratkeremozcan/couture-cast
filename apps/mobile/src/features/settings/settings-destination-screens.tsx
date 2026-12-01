@@ -11,7 +11,7 @@ import { Linking, Pressable, ScrollView, StyleSheet } from 'react-native'
 import { useFocusEffect } from 'expo-router'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import { formatLocalizedList } from '@couture/utils'
+import { cardBackgroundSolid, formatLocalizedList } from '@couture/utils'
 import {
   defaultSupportedLocale,
   resolveSupportedLocale,
@@ -21,6 +21,7 @@ import {
   type SubscriptionPlan,
   type SupportedLocale,
 } from '@couture/api-client/contracts/http'
+import { coalescePremiumReads } from '@couture/api-client'
 
 import { Text, View, createSchemeStyles } from '@/components/themed'
 import { LiveFontMountMarker } from '@/components/live-font-mount-marker'
@@ -35,6 +36,7 @@ import {
   trackMobilePremiumSubscribeTapped,
 } from '@/src/analytics/track-events'
 import { loadMobileApiHealth } from '@/src/lib/api-health'
+import { usePremiumUpdates } from '@/src/lib/premium-realtime'
 import {
   getCommercePreferenceFromMobile,
   updateCommercePreferenceFromMobile,
@@ -70,6 +72,7 @@ import { getSavedSettings, saveSettings } from '@/src/lib/settings-storage'
 import { getUserProfileFromMobile, updatePreferredLocaleFromMobile } from '@/src/lib/user'
 import { useAccessibilityAnnouncer } from '@/src/hooks/use-accessibility-announcer'
 import { useAppTheme } from '@/src/theme/theme-context'
+import { ThemeCardSurface } from '@/src/theme/theme-card-surface'
 import { resolveThemePalette } from '@/src/theme/theme-palettes'
 import { TAB_BODY_INSET, useTokens } from '@/src/theme/tokens'
 import { PhotoAiConsentSettings } from './photo-ai-consent-settings'
@@ -766,17 +769,22 @@ function premiumStatusLine(
             : 'commerce.premium.planAnnual'
         )
       : renderState.productId
-    return t(
-      `commerce.premium.status.${renderState.showGraceBanner ? 'gracePeriod' : 'active'}`,
-      {
-        plan: planLabel,
-        date: new Date(renderState.currentPeriodEnd).toLocaleDateString(locale, {
-          year: 'numeric',
-          month: 'long',
-          day: 'numeric',
-        }),
-      }
-    )
+    // CC-8.5 AC3: a plan that will not renew (a recorded Stripe cancel included) says so and
+    // names the date access lasts until.
+    const statusKey =
+      subscription?.willRenew === false
+        ? 'activeEnding'
+        : renderState.showGraceBanner
+          ? 'gracePeriod'
+          : 'active'
+    return t(`commerce.premium.status.${statusKey}`, {
+      plan: planLabel,
+      date: new Date(renderState.currentPeriodEnd).toLocaleDateString(locale, {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+      }),
+    })
   }
   if (renderState.kind === 'complimentary') {
     return t('commerce.premium.status.complimentary')
@@ -846,6 +854,16 @@ function isPremiumFlowBusy(premiumFlow: PremiumFlowState): boolean {
  * subscription — while `purchasesEnabled` (the only kill-switch exposure)
  * decides whether any subscribe control exists at all.
  */
+/** Review F6: send order and the newest answer that landed, for one kind of read. */
+type ReadOrder = { sent: number; landed: number }
+const sendRead = (order: ReadOrder) => ++order.sent
+/** Lands an answer unless a newer read's answer already has; true when it may be applied. */
+function landRead(order: ReadOrder, seq: number): boolean {
+  if (seq < order.landed) return false
+  order.landed = seq
+  return true
+}
+
 function PremiumSettingsSection({
   signedIn,
   returns = 0,
@@ -877,6 +895,18 @@ function PremiumSettingsSection({
   // started or ended predates that flow's own subscription read and is dropped.
   const premiumFlowGeneration = useRef(0)
   const premiumPollAbortRef = useRef<AbortController | null>(null)
+  /*
+   * Review F6: the newest plan read wins. Every subscription or access read (first, return, bell)
+   * takes the next number when it is sent, and its answer lands only if no newer read's answer
+   * has landed, so a slow older answer never replaces a fresher one while a failed newer read
+   * still lets an older answer through. A store flow's own plan answer counts as the newest.
+   */
+  const subscriptionReads = useRef<ReadOrder>({ sent: 0, landed: 0 })
+  const accessReads = useRef<ReadOrder>({ sent: 0, landed: 0 })
+  const adoptFlowSubscription = (next: Subscription) => {
+    landRead(subscriptionReads.current, sendRead(subscriptionReads.current))
+    setSubscription(next)
+  }
 
   useEffect(() => {
     if (signedIn !== true) {
@@ -888,15 +918,24 @@ function PremiumSettingsSection({
       return
     }
     const controller = new AbortController()
+    const subscriptionSeq = sendRead(subscriptionReads.current)
+    const accessSeq = sendRead(accessReads.current)
 
     void getSubscriptionFromMobile(controller.signal)
       .then((current) => {
-        if (!controller.signal.aborted) {
+        if (
+          !controller.signal.aborted &&
+          landRead(subscriptionReads.current, subscriptionSeq)
+        ) {
           setSubscription(current)
         }
       })
       .catch(() => {
-        if (!controller.signal.aborted) {
+        // A failure reports only while no plan answer has landed after this read was sent.
+        if (
+          !controller.signal.aborted &&
+          subscriptionReads.current.landed < subscriptionSeq
+        ) {
           setSubscriptionLoadFailed(true)
         }
       })
@@ -910,7 +949,8 @@ function PremiumSettingsSection({
       .catch(() => null)
       .then(async (access) => {
         if (controller.signal.aborted) return
-        setPremiumAccess(access)
+        // A newer access read already answered; the store setup below still runs once.
+        if (landRead(accessReads.current, accessSeq)) setPremiumAccess(access)
         setAccessSettled(true)
         if (isComplimentaryAccess(access)) {
           return
@@ -933,24 +973,39 @@ function PremiumSettingsSection({
   // store round trip in flight owns the section until it ends.
   const signedInRef = useRef(signedIn)
   signedInRef.current = signedIn
-  useEffect(() => {
-    if (returns === 0 || signedInRef.current !== true || premiumFlowInFlight.current)
-      return
-    const controller = new AbortController()
+  /**
+   * One in-place re-read of the subscription and the access source, shared by a return to
+   * Profile and by CC-8.5's `premium:update` bell. Resolves once both answers settle.
+   */
+  const rereadInPlace = useCallback((signal: AbortSignal): Promise<void> => {
     const identity = mobileIdentityEpoch()
     const stillCurrent = () =>
-      !controller.signal.aborted && isSameMember(identity, signedInRef.current)
+      !signal.aborted && isSameMember(identity, signedInRef.current)
     const flowGeneration = premiumFlowGeneration.current
-    void getSubscriptionFromMobile(controller.signal)
+    const subscriptionSeq = sendRead(subscriptionReads.current)
+    const accessSeq = sendRead(accessReads.current)
+    const subscriptionRead = getSubscriptionFromMobile(signal)
       .then((refreshed) => {
-        if (!stillCurrent() || flowGeneration !== premiumFlowGeneration.current) return
+        if (
+          !stillCurrent() ||
+          flowGeneration !== premiumFlowGeneration.current ||
+          !landRead(subscriptionReads.current, subscriptionSeq)
+        )
+          return
         setSubscription(refreshed)
         setSubscriptionLoadFailed(false)
+        // The answer an outcome note was waiting for: the bounded poll gave up before the
+        // activation landed, or an Ask to Buy approval arrived later (review F8).
+        if (isEntitledSubscription(refreshed))
+          setPremiumFlow((flow) =>
+            flow === 'still-processing' || flow === 'pending-approval' ? 'idle' : flow
+          )
       })
       .catch(() => undefined)
-    void getPremiumAccessFromMobile(controller.signal)
+    const accessRead = getPremiumAccessFromMobile(signal)
       .then(async (access) => {
-        if (!stillCurrent() || !access) return
+        if (!stillCurrent() || !access || !landRead(accessReads.current, accessSeq))
+          return
         setPremiumAccess(access)
         // Access that stopped being complimentary needs the store's answer the first read
         // skipped, or the subscribe controls never appear. Complimentary access still never
@@ -961,8 +1016,43 @@ function PremiumSettingsSection({
         if (stillCurrent()) setPurchasesAvailability(availability)
       })
       .catch(() => undefined)
+    return Promise.all([subscriptionRead, accessRead]).then(() => undefined)
+  }, [])
+  useEffect(() => {
+    if (returns === 0 || signedInRef.current !== true || premiumFlowInFlight.current)
+      return
+    const controller = new AbortController()
+    void rereadInPlace(controller.signal)
     return () => controller.abort()
-  }, [returns])
+  }, [returns, rereadInPlace])
+
+  /*
+   * Story CC-8.5 AC4: the member's recorded premium state changed, so the section reads again in
+   * place, a burst of bells costing at most one extra read. A purchase or restore in flight owns
+   * the section until it ends; a bell meanwhile is kept and read once the flow ends (review F6),
+   * so a change after the flow's last read still lands.
+   */
+  const bellDuringFlowRef = useRef(false)
+  const bellControllerRef = useRef<AbortController | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    bellControllerRef.current = controller
+    return () => controller.abort()
+  }, [signedIn])
+  const rereadOnUpdate = useMemo(
+    () =>
+      coalescePremiumReads(async () => {
+        const controller = bellControllerRef.current
+        if (!controller || signedInRef.current !== true) return
+        if (premiumFlowInFlight.current) {
+          bellDuringFlowRef.current = true
+          return
+        }
+        await rereadInPlace(controller.signal)
+      }),
+    [rereadInPlace]
+  )
+  usePremiumUpdates(rereadOnUpdate, signedIn === true)
 
   /**
    * Success-outcome follow-up only: refresh beats webhook latency, then the
@@ -975,7 +1065,7 @@ function PremiumSettingsSection({
     try {
       const refreshed = await refreshSubscriptionFromMobile()
       if (isEntitledSubscription(refreshed)) {
-        setSubscription(refreshed)
+        adoptFlowSubscription(refreshed)
         setPremiumFlow('idle')
         return
       }
@@ -989,11 +1079,18 @@ function PremiumSettingsSection({
       return
     }
     if (activated) {
-      setSubscription(activated)
+      adoptFlowSubscription(activated)
       setPremiumFlow('idle')
     } else {
       setPremiumFlow('still-processing')
     }
+  }
+
+  /** Review F6: a bell kept while the store flow owned the section is read now. */
+  const readBellAfterFlow = () => {
+    if (!bellDuringFlowRef.current) return
+    bellDuringFlowRef.current = false
+    rereadOnUpdate()
   }
 
   const handlePremiumPurchase = async (plan: SubscriptionPlan) => {
@@ -1034,6 +1131,7 @@ function PremiumSettingsSection({
     } finally {
       premiumFlowInFlight.current = false
       premiumFlowGeneration.current += 1
+      readBellAfterFlow()
     }
   }
 
@@ -1052,7 +1150,7 @@ function PremiumSettingsSection({
         // about what, if anything, came back.
         try {
           const refreshed = await refreshSubscriptionFromMobile()
-          setSubscription(refreshed)
+          adoptFlowSubscription(refreshed)
           setPremiumFlow('idle')
         } catch {
           setPremiumFlow('purchase-error')
@@ -1066,6 +1164,7 @@ function PremiumSettingsSection({
     } finally {
       premiumFlowInFlight.current = false
       premiumFlowGeneration.current += 1
+      readBellAfterFlow()
     }
   }
 
@@ -1538,11 +1637,9 @@ function PremiumThemeSection({ returns = 0 }: { returns?: number }) {
             sees what it does. It reads the APPLIED palette from the context, which
             is what makes the choice visible at all — every card pins its own.
           */}
-          <View
-            style={[
-              styles.themePreview,
-              { backgroundColor: palette.cardBg, borderColor: palette.cardBorder },
-            ]}
+          <ThemeCardSurface
+            stops={palette.cardBg}
+            style={[styles.themePreview, { borderColor: palette.cardBorder }]}
             testID="premium-theme-preview"
           >
             <View
@@ -1557,7 +1654,7 @@ function PremiumThemeSection({ returns = 0 }: { returns?: number }) {
             <Text style={[styles.themePreviewBody, { color: palette.cardText }]}>
               {t('commerce.premium.theme.preview.body')}
             </Text>
-          </View>
+          </ThemeCardSurface>
         </>
       ) : null}
 
@@ -1629,7 +1726,12 @@ function PaletteCard({
     <Pressable
       style={[
         styles.themeCard,
-        { backgroundColor: palette.cardBg, borderColor: palette.cardBorder },
+        // CC-8.5 AC5: the last stop is the solid under a gradient card, and the whole card for
+        // one stop. A Pressable cannot be the gradient itself, so the gradient is a layer below.
+        {
+          backgroundColor: cardBackgroundSolid(palette.cardBg),
+          borderColor: palette.cardBorder,
+        },
         isSelected ? styles.themeCardSelected : null,
         isSelectable ? null : styles.themeCardDisabled,
       ]}
@@ -1647,6 +1749,16 @@ function PaletteCard({
       aria-busy={isSaving}
       aria-describedby={isSelectable ? undefined : THEME_UNAVAILABLE_HINT_ID}
     >
+      {palette.cardBg.length > 1 ? (
+        <ThemeCardSurface
+          stops={palette.cardBg}
+          style={styles.themeCardGradient}
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          testID={`premium-theme-card-gradient-${option.id}`}
+        />
+      ) : null}
       <View style={styles.themeCardHeader}>
         {/*
           The two swatches are the only place `primary` and `secondary` appear.
@@ -1900,6 +2012,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderWidth: 1,
     borderRadius: 8,
+    // Clips the gradient layer (CC-8.5 AC5) to the card's rounded inner edge.
+    overflow: 'hidden',
+  },
+  themeCardGradient: {
+    // Fills the card under its content, inside the border; the card's overflow clips its corners.
+    ...StyleSheet.absoluteFillObject,
   },
   themeCardSelected: {
     // Selection is stated in words inside the card too; this is the redundant

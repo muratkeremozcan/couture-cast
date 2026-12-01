@@ -894,7 +894,8 @@ describe('Story 6.4 rendered comments through real web wrappers', () => {
     // The outline meets 3:1 on the field fill and on every themed card it can sit on.
     for (const scheme of ['light', 'dark'] as const) {
       const line = colorRoles[scheme].lineStrong
-      const cards = (['default', ...PREMIUM_PALETTE_KEYS] as const).map(
+      // Story CC-8.5 AC5: every stop of a gradient card is a surface the outline can sit on.
+      const cards = (['default', ...PREMIUM_PALETTE_KEYS] as const).flatMap(
         (key) => premiumPalettes[key][scheme].cardBg
       )
       for (const surface of [colorRoles[scheme].page, ...cards]) {

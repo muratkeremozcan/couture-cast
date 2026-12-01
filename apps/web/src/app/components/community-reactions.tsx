@@ -51,7 +51,9 @@ export function CommunityReactions({
             className="min-h-11 min-w-11 rounded-full border border-theme-card-border px-3 text-xs text-theme-card-text aria-pressed:border-inverse aria-pressed:bg-inverse aria-pressed:text-on-inverse aria-disabled:opacity-60"
           >
             <span aria-hidden="true">
-              {emoji} {summary.counts[id]}
+              {/* CC-8.5: the emoji is a decorative glyph in its own element, so the count is
+                  the only text the pill paints and contrast audits measure it alone. */}
+              <span data-decorative-glyph="">{emoji}</span> {summary.counts[id]}
             </span>
           </button>
         ))}

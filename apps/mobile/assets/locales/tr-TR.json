@@ -541,6 +541,7 @@
       "status": {
         "none": "Premium aboneliğiniz yok.",
         "active": "Premium, {{plan}} planıyla etkin. Geçerli dönem {{date}} tarihinde sona eriyor.",
+        "activeEnding": "Premium, {{plan}} planıyla etkin. Yenilenmeyecek; erişim {{date}} tarihine kadar devam ediyor.",
         "gracePeriod": "Premium ek süre döneminde ({{plan}}). Geçerli dönem {{date}} tarihinde sona eriyor.",
         "expired": "Premium aboneliğinizin süresi doldu.",
         "revoked": "Premium aboneliğiniz feshedildi.",
