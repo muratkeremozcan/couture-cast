@@ -112,7 +112,7 @@ Links: [OpenAI pricing](https://openai.com/api/pricing/),
       outcome, latency and token counts here.
 - [x] TEA: tests T1-T12 per the
       [8.2 test plan](../test-artifacts/test-design-8-2-ai-look-ideas-direct-openai-provider.md) (copied into Verification).
-- [ ] Close the 7.23 Gateway notes with this PR number, sprint-status done, learning path
+- [x] Close the 7.23 Gateway notes with this PR number (#336), sprint-status done, learning path
       Step 105.
 
 **Acceptance Criteria:**

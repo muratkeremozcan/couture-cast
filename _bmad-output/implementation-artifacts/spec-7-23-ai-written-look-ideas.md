@@ -79,7 +79,7 @@ stylist describes and ranks the weather-eligible outfits while the member can ed
 
 ## Design Notes
 
-- Superseded by CC-8.2 on 2026-12-01: the Gateway route, Claude Haiku pin and request-level
+- Superseded by CC-8.2 (PR #336) on 2026-12-01: the Gateway route, Claude Haiku pin and request-level
   zero retention below are replaced by a direct OpenAI provider with `store: false`. See
   [spec-8-2](spec-8-2-ai-look-ideas-direct-openai-provider.md). Quota, deadline and the
   kill switches are unchanged; the credential is now `OPENAI_API_KEY`.
@@ -140,7 +140,7 @@ stylist describes and ranks the weather-eligible outfits while the member can ed
   and their style choices stay within CoutureCast.
 - Local smoke skipped. The worktree and available development environment supplied no
   AI Gateway credential or linked Vercel project.
-- Superseded by CC-8.2 on 2026-12-01: `AI_GATEWAY_API_KEY`, `VERCEL_OIDC_TOKEN` and the
+- Superseded by CC-8.2 (PR #336) on 2026-12-01: `AI_GATEWAY_API_KEY`, `VERCEL_OIDC_TOKEN` and the
   Gateway URL are retired, `OPENAI_API_KEY` is the only credential, and the local smoke ran.
   See [spec-8-2](spec-8-2-ai-look-ideas-direct-openai-provider.md).
 
