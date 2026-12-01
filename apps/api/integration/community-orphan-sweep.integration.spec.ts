@@ -27,6 +27,7 @@ import {
 } from '@couture/testing'
 import {
   COMMUNITY_ORPHAN_OBJECT_GRACE_MS,
+  COMMUNITY_ORPHAN_OBJECT_MAX_LIST_PAGES,
   CommunityMaintenanceService,
 } from '../src/modules/community/community-maintenance.service.js'
 import { InMemoryCommunityStorage } from '../src/modules/community/community-storage.fake.js'
@@ -106,6 +107,29 @@ class RefusesFirstDelete extends InMemoryCommunityStorage {
       return Promise.reject(new Error('storage refused the batch'))
     }
     return super.remove(objectPaths)
+  }
+}
+
+/** The storage double whose listing hands back the same cursor forever, as a paging bug would. */
+class ListingRepeatsCursor extends InMemoryCommunityStorage {
+  override listObjects(options: { prefix: string; cursor?: string; limit?: number }) {
+    return super
+      .listObjects({ ...options, cursor: undefined, limit: 1 })
+      .then((page) => ({ ...page, nextCursor: 'stuck' }))
+  }
+}
+
+/** The storage double whose listing never ends: one old object and a new cursor every page. */
+class ListingNeverEnds extends InMemoryCommunityStorage {
+  calls = 0
+  override listObjects() {
+    this.calls += 1
+    return Promise.resolve({
+      objects: [
+        { path: `community/endless/${this.calls}.jpg`, createdAt: OLD, updatedAt: OLD },
+      ],
+      nextCursor: `page-${this.calls}`,
+    })
   }
 }
 
@@ -357,4 +381,130 @@ describe('8.3 community orphan object sweep', () => {
     expect(events[0]![0]).toMatchObject({ scanned: 1, deleted: 1, failed: 0 })
     expect(JSON.stringify(events[0])).not.toContain(orphan)
   })
+  it('8.3-INT-028 aborts with nothing deleted when the listing repeats a cursor', async (context) => {
+    if (!ready(context)) return
+    // Without a guard a repeated cursor walks forever and holds the job; the abort makes the
+    // job fail visibly and the next run start over.
+    const storage = new ListingRepeatsCursor()
+    for (let index = 0; index < 3; index += 1) stored(storage, objectPath())
+    const sweeps = service(storage)
+    const logError = vi.spyOn(loggerOf(sweeps), 'error')
+
+    await expect(sweeps.sweepOrphanedObjects(NOW)).rejects.toThrow()
+
+    expect(storage.removed).toEqual([])
+    expect(logError).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'community_orphan_object_sweep_aborted' }),
+      expect.any(String)
+    )
+  }, 10_000)
+  it('8.3-INT-029 stops at the page cap and deletes nothing from a listing that never ends', async (context) => {
+    if (!ready(context)) return
+    const storage = new ListingNeverEnds()
+    const remove = vi.spyOn(storage, 'remove')
+    const sweeps = service(storage)
+    const logError = vi.spyOn(loggerOf(sweeps), 'error')
+
+    await expect(sweeps.sweepOrphanedObjects(NOW)).rejects.toThrow()
+
+    expect(storage.calls).toBe(COMMUNITY_ORPHAN_OBJECT_MAX_LIST_PAGES)
+    expect(remove).not.toHaveBeenCalled()
+    expect(logError).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'community_orphan_object_sweep_aborted' }),
+      expect.any(String)
+    )
+  }, 20_000)
+  it('8.3-INT-030 answers the reference read from the three image_object_path indexes', async (context) => {
+    if (!ready(context)) return
+    // Seed enough rows that a sequential scan would be the planner's choice without the indexes.
+    const rows = 3000
+    await prisma.lookbookPost.createMany({
+      data: Array.from({ length: rows }, () =>
+        buildLookbookPostCreateInput(
+          createLookbookPost({
+            userId: authorId,
+            idempotencyKey: `${namespace}-${randomUUID()}`,
+          })
+        )
+      ),
+    })
+    await prisma.moderationEvent.createMany({
+      data: Array.from({ length: rows }, () => ({
+        post_id: null,
+        subject_alias: `${namespace}-plan`,
+        action: 'report_resolved',
+        image_object_path: objectPath(),
+      })),
+    })
+    await prisma.communityPostReport.createMany({
+      data: Array.from({ length: rows }, () =>
+        buildCommunityPostReportCreateInput(
+          createCommunityPostReport({
+            postId: null,
+            reporterId: null,
+            imageObjectPath: objectPath(),
+          })
+        )
+      ),
+    })
+    for (const table of ['LookbookPost', 'ModerationEvent', 'CommunityPostReport'])
+      await prisma.$executeRawUnsafe(`ANALYZE "${table}"`)
+
+    // The statement the sweep really sends, captured from a run rather than copied into this file.
+    const logged = new PrismaClient({
+      datasources: { db: { url: database.url } },
+      log: [{ emit: 'event', level: 'query' }],
+    })
+    const captured: { query: string; params: string }[] = []
+    ;(
+      logged as unknown as {
+        $on: (
+          event: 'query',
+          callback: (entry: { query: string; params: string }) => void
+        ) => void
+      }
+    ).$on('query', (entry) => captured.push(entry))
+    const storage = new InMemoryCommunityStorage()
+    for (let index = 0; index < 5; index += 1) stored(storage, objectPath())
+    try {
+      await new CommunityMaintenanceService(logged, storage).sweepOrphanedObjects(NOW)
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    } finally {
+      await logged.$disconnect()
+    }
+    const reference = captured.find((entry) => entry.query.includes('UNION'))
+    expect(reference, 'the reference read was not captured').toBeDefined()
+    const params = JSON.parse(reference!.params) as unknown[]
+
+    const plan = (
+      await prisma.$queryRawUnsafe<{ 'QUERY PLAN': string }[]>(
+        `EXPLAIN ${reference!.query}`,
+        ...params
+      )
+    )
+      .map((row) => row['QUERY PLAN'])
+      .join('\n')
+    for (const index of [
+      'LookbookPost_image_object_path_idx',
+      'ModerationEvent_image_object_path_idx',
+      'CommunityPostReport_image_object_path_idx',
+    ])
+      expect(plan, `plan was:\n${plan}`).toContain(index)
+    expect(plan).not.toMatch(/Seq Scan/)
+
+    // Falsifiable: with index scans off, the same statement scans the tables and the assertions
+    // above would fail, so they are about the indexes and not about the fixture size.
+    const forced = await prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe('SET LOCAL enable_indexscan = off')
+      await tx.$executeRawUnsafe('SET LOCAL enable_bitmapscan = off')
+      await tx.$executeRawUnsafe('SET LOCAL enable_indexonlyscan = off')
+      return tx.$queryRawUnsafe<{ 'QUERY PLAN': string }[]>(
+        `EXPLAIN ${reference!.query}`,
+        ...params
+      )
+    })
+    const forcedPlan = forced.map((row) => row['QUERY PLAN']).join('\n')
+    expect(forcedPlan, `forced plan was:\n${forcedPlan}`).toMatch(/Seq Scan/)
+    expect(forcedPlan).not.toContain('_image_object_path_idx')
+  }, 60_000)
 })

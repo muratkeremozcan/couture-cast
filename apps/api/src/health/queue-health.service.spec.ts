@@ -5,6 +5,7 @@ import type { Queue } from 'bullmq'
 import { queueHealthResponseSchema } from '../contracts/http'
 import { queueConfigs, type QueueName } from '../config/queues'
 import {
+  QUEUE_HEALTH_CACHE_TTL_MS,
   QUEUE_HEALTH_DEADLINE_MS,
   QueueHealthService,
   type QueueHealthQueueFactory,
@@ -158,5 +159,70 @@ describe('QueueHealthService', () => {
 
     expect(body.countsStatus).toBe('unavailable')
     expect(JSON.stringify(body)).not.toContain('hunter2')
+  })
+})
+
+// Story 8.3 review: every health hit opened one Redis client per queue. Concurrent hits share one
+// read and a result is reused for a short window, so polling the route cannot multiply Redis load.
+describe('QueueHealthService read sharing', () => {
+  it('8.3-UNIT-035 serves concurrent calls from one read', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const { openQueue, opened } = factory((_name, index) =>
+      gate.then(() => countsFor(index))
+    )
+    const service = new QueueHealthService(openQueue)
+
+    const first = service.snapshot()
+    const second = service.snapshot()
+    release()
+    const [a, b] = await Promise.all([first, second])
+
+    expect(a).toEqual(b)
+    expect(opened).toHaveLength(names.length)
+  })
+
+  it('8.3-UNIT-036 reuses a result inside the cache window and reads again after it', async () => {
+    let clock = 1_000_000
+    const { openQueue, opened } = factory((_name, index) =>
+      Promise.resolve(countsFor(index))
+    )
+    const service = new QueueHealthService(openQueue, { now: () => clock })
+
+    await service.snapshot()
+    clock += QUEUE_HEALTH_CACHE_TTL_MS - 1
+    await service.snapshot()
+    expect(opened).toHaveLength(names.length)
+
+    clock += 1
+    await service.snapshot()
+    expect(opened).toHaveLength(names.length * 2)
+    expect(QUEUE_HEALTH_CACHE_TTL_MS).toBeLessThanOrEqual(10_000)
+  })
+
+  it('8.3-UNIT-037 reads fresh on every call with cacheTtlMs 0', async () => {
+    const { openQueue, opened } = factory((_name, index) =>
+      Promise.resolve(countsFor(index))
+    )
+    const service = new QueueHealthService(openQueue, { cacheTtlMs: 0 })
+
+    await service.snapshot()
+    await service.snapshot()
+    expect(opened).toHaveLength(names.length * 2)
+  })
+
+  it('8.3-UNIT-038 also reuses an unavailable result inside the window, so a Redis outage is not hammered', async () => {
+    let clock = 0
+    const { openQueue, opened } = factory(() => Promise.reject(new Error('ECONNREFUSED')))
+    const service = new QueueHealthService(openQueue, { now: () => clock })
+
+    await expect(service.snapshot()).resolves.toMatchObject({
+      countsStatus: 'unavailable',
+    })
+    clock += 1_000
+    await expect(service.snapshot()).resolves.toMatchObject({
+      countsStatus: 'unavailable',
+    })
+    expect(opened).toHaveLength(names.length)
   })
 })

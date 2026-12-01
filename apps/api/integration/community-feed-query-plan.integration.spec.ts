@@ -1,4 +1,6 @@
 // Learning path Step 38: Community feed by climate band.
+// Learning path Step 106: Community backend correctness (6.1-PLAN-04 and 8.3-PLAN-07 pin the row-comparison keyset).
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-106-community-backend-correctness
 // Story 6.1: Community feed by climate band query plan integration tests.
 //
 // EVERY PLAN ASSERTION BELOW RUNS AGAINST SQL PRISMA ACTUALLY EMITTED, captured

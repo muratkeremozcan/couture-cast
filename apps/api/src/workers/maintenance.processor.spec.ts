@@ -3,6 +3,7 @@ import {
   COMMUNITY_BAN_EXPIRY_JOB_NAME,
   COMMUNITY_ORPHAN_OBJECT_JOB_NAME,
   registerCommunityMaintenanceSchedulers,
+  registerCommunityOrphanObjectSweepScheduler,
 } from '../modules/community/community-maintenance.scheduler.js'
 import {
   createMaintenanceProcessor,
@@ -231,9 +232,17 @@ describe('createMaintenanceProcessor: routing', () => {
       'community_orphan_object_sweep_completed'
     )
 
+    // The orphan cron has its own register call behind its gate (Story 8.3 review), and the
+    // shared community registration no longer adds it.
     const upsertJobScheduler = vi.fn().mockResolvedValue(undefined)
     await registerCommunityMaintenanceSchedulers({ upsertJobScheduler })
-    expect(upsertJobScheduler).toHaveBeenCalledWith(
+    expect(upsertJobScheduler).not.toHaveBeenCalledWith(
+      COMMUNITY_ORPHAN_OBJECT_JOB_NAME,
+      expect.anything(),
+      expect.anything()
+    )
+    await registerCommunityOrphanObjectSweepScheduler({ upsertJobScheduler })
+    expect(upsertJobScheduler).toHaveBeenLastCalledWith(
       COMMUNITY_ORPHAN_OBJECT_JOB_NAME,
       { pattern: '45 3 * * *' },
       { name: COMMUNITY_ORPHAN_OBJECT_JOB_NAME, data: {} }

@@ -20,6 +20,7 @@
  */
 import 'reflect-metadata'
 import { createHash, randomUUID } from 'node:crypto'
+import { createServer, type AddressInfo } from 'node:net'
 import { PrismaClient } from '@prisma/client'
 import { Queue, type Worker } from 'bullmq'
 import sharp from 'sharp'
@@ -52,6 +53,7 @@ import type {
   FailedJobRetryRefusedError,
 } from '../src/admin/admin.service.js'
 import { isolatedCommunityDatabase } from './helpers/isolated-community-database.js'
+import { seedDecision } from './helpers/moderation-history-seed.js'
 
 const database = isolatedCommunityDatabase()
 // `AdminService` holds a module-scope client built from DATABASE_URL at import, so the
@@ -83,11 +85,26 @@ function prefixedQueue(name: string): Queue {
 }
 
 /** The production service with only the queue construction moved onto this run's prefix. */
-function adminService(overrides: { add?: Queue['add'] } = {}) {
+function adminService(
+  overrides: { add?: Queue['add']; beforeAdd?: () => Promise<void> } = {}
+) {
   class PrefixedAdminService extends AdminServiceClass {
     protected override openQueue(name: string): Queue {
+      const { add, beforeAdd } = overrides
+      if (beforeAdd) {
+        const hook = beforeAdd
+        class HookedQueue extends Queue {
+          override async add(...args: Parameters<Queue['add']>) {
+            await hook()
+            return super.add(...args)
+          }
+        }
+        const hooked = new HookedQueue(name, { connection, prefix })
+        opened.push(hooked)
+        return hooked
+      }
       const queue = prefixedQueue(name)
-      if (overrides.add) queue.add = overrides.add.bind(queue) as Queue['add']
+      if (add) queue.add = add.bind(queue) as Queue['add']
       return queue
     }
   }
@@ -220,6 +237,53 @@ async function snapshot(seed: Seeded) {
       .map((job) => job.id)
       .sort(),
   }
+}
+
+/**
+ * Runs one real community moderation worker on this case's prefix until `jobId` settles, then
+ * closes it, so no worker outlives the case that started it.
+ */
+async function screenJob(jobId: string): Promise<'completed' | 'failed'> {
+  const screener = createCommunityModerationWorker(
+    {
+      prisma,
+      storage,
+      telemetryService: telemetry,
+      featureFlags: { getFeatureFlag: () => Promise.resolve(true) } as never,
+      engine: new FixtureCommunityModerationEngine({
+        textOutcome: { passed: true, reasons: [] },
+        imageOutcome: { passed: true, reasons: [], disposition: 'pass' },
+      }),
+    },
+    { connection, prefix },
+    COMMUNITY_MODERATION_QUEUE
+  )
+  try {
+    return await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`${jobId} did not settle`)), 30_000)
+      screener.on('completed', (job) => {
+        if (job.id !== jobId) return
+        clearTimeout(timer)
+        resolve('completed')
+      })
+      screener.on('failed', (job) => {
+        if (job?.id !== jobId) return
+        clearTimeout(timer)
+        resolve('failed')
+      })
+    })
+  } finally {
+    await screener.close()
+  }
+}
+
+/** A local port nothing listens on: bound once to learn a free number, then released. */
+async function closedRedisPort(): Promise<number> {
+  const server = createServer()
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address() as AddressInfo
+  await new Promise<void>((resolve) => server.close(() => resolve()))
+  return port
 }
 
 beforeAll(async () => {
@@ -484,5 +548,123 @@ describe('8.3 admin retry of a review_failed community post', () => {
       await prisma.jobFailure.findUnique({ where: { id: failure.id } })
     ).not.toBeNull()
     expect(await queue.getJobCounts()).toEqual(before)
+  })
+  // Story 8.3 review: a retry re-arms the post, and the worker re-checks the author at publish.
+  // An author banned, or whose consent lapsed, since the failure must not be published.
+  const lapsedAuthors: [string, (userId: string, postId: string) => Promise<unknown>][] =
+    [
+      [
+        'banned',
+        async (userId, postId) => {
+          const at = new Date()
+          const caseKey = `post.${postId}`
+          const decision = await seedDecision(prisma, { caseKey, at, action: 'ban' })
+          await prisma.communitySanction.create({
+            data: {
+              user_id: userId,
+              decision_id: decision.id,
+              case_key: caseKey,
+              kind: 'permanent',
+              created_at: at,
+            },
+          })
+        },
+      ],
+      [
+        'whose consent was withdrawn',
+        (userId) =>
+          prisma.userProfile.update({
+            where: { user_id: userId },
+            data: { preferences: { compliance: { accountStatus: 'consent_withdrawn' } } },
+          }),
+      ],
+    ]
+
+  for (const [label, lapse] of lapsedAuthors) {
+    it(`8.3-INT-007 re-screens a retried post whose author is ${label} without publishing it`, async (context) => {
+      if (!ready(context)) return
+      const seed = await seedFailedPost()
+      const { user_id: userId } = await prisma.lookbookPost.findUniqueOrThrow({
+        where: { id: seed.postId },
+        select: { user_id: true },
+      })
+      await lapse(userId, seed.postId)
+
+      await adminService().retryFailedJob(seed.failureId)
+      await screenJob(buildCommunityModerationJobId(seed.postId, seed.uploadSessionId, 1))
+
+      const post = await prisma.lookbookPost.findUniqueOrThrow({
+        where: { id: seed.postId },
+      })
+      expect(post.status).toBe('consent_suspended')
+      expect(post.published_at).toBeNull()
+    }, 60_000)
+  }
+
+  it('8.3-INT-008 fails fast on an unreachable Redis and leaves the post recoverable by the dispatcher', async (context) => {
+    if (!ready(context)) return
+    const seed = await seedFailedPost()
+    const port = await closedRedisPort()
+    const original = process.env.REDIS_URL
+    // The production queue client, not this file's prefixed seam: the default `openQueue` is the
+    // thing that must not hang an admin request while Redis is down.
+    process.env.REDIS_URL = `redis://127.0.0.1:${port}`
+    const unhandled: unknown[] = []
+    const collect = (reason: unknown) => unhandled.push(reason)
+    process.on('unhandledRejection', collect)
+    try {
+      const started = Date.now()
+      const outcome = await new AdminServiceClass().retryFailedJob(seed.failureId).then(
+        () => 'resolved',
+        () => 'rejected'
+      )
+      expect(outcome).toBe('rejected')
+      expect(Date.now() - started).toBeLessThan(6_000)
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      expect(unhandled, 'unhandled rejections after the failed retry').toEqual([])
+    } finally {
+      process.off('unhandledRejection', collect)
+      process.env.REDIS_URL = original
+    }
+
+    const after = await snapshot(seed)
+    expect(after.status).toBe('pending_review')
+    expect(after.generation).toBe(1)
+    expect(after.dispatchedAt).toBeNull()
+    expect(after.failureKept).toBe(true)
+  }, 20_000)
+
+  it('8.3-INT-009 keeps a dead-letter row written for the post while the retry was running', async (context) => {
+    if (!ready(context)) return
+    const seed = await seedFailedPost()
+    let fresh: string | undefined
+    const service = adminService({
+      // Lands between the commit and the delete: a new failure of the re-armed job.
+      beforeAdd: async () => {
+        const row = await prisma.jobFailure.create({
+          data: {
+            queue_name: COMMUNITY_MODERATION_QUEUE,
+            job_id: buildCommunityModerationJobId(seed.postId, seed.uploadSessionId, 1),
+            job_data: {
+              postId: seed.postId,
+              uploadSessionId: seed.uploadSessionId,
+              generation: 1,
+            },
+            error_message: 'failed again after the retry',
+            attempts: 1,
+            failed_at: new Date(Date.now() + 1_000),
+          },
+        })
+        fresh = row.id
+      },
+    })
+
+    await service.retryFailedJob(seed.failureId)
+
+    expect(fresh).toBeDefined()
+    expect(
+      await prisma.jobFailure.findUnique({ where: { id: seed.failureId } })
+    ).toBeNull()
+    expect(await prisma.jobFailure.findUnique({ where: { id: fresh! } })).not.toBeNull()
   })
 })

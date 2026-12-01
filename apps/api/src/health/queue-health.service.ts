@@ -8,7 +8,11 @@ import {
   type QueueMetrics,
 } from '../contracts/http'
 import { queueConfigs, type QueueName } from '../config/queues'
-import { getRedisConfig, redisOptionsFromConfig } from '../config/redis'
+import {
+  FAIL_FAST_CONNECT_TIMEOUT_MS,
+  closeQueueWhenSettled,
+  failFastQueueOptions,
+} from '../config/fail-fast-queue'
 import { createBaseLogger } from '../logger/pino.config.js'
 
 /** Opens the short-lived queue client one health read uses. The service closes it. */
@@ -17,8 +21,25 @@ export type QueueHealthQueueFactory = (name: QueueName) => Queue
 /** Injection token for a test's queue factory: a BullMQ prefix of its own, or a closed port. */
 export const QUEUE_HEALTH_QUEUE_FACTORY = Symbol('QUEUE_HEALTH_QUEUE_FACTORY')
 
+/** Injection token for `QueueHealthOptions`, so a test can ask for a fresh read every call. */
+export const QUEUE_HEALTH_OPTIONS = Symbol('QUEUE_HEALTH_OPTIONS')
+
+export interface QueueHealthOptions {
+  /** How long a result is reused. `0` reads Redis on every call. */
+  cacheTtlMs?: number
+  /** The clock the cache reads, in milliseconds. */
+  now?: () => number
+}
+
 /** The whole read, every queue together, answers within this or reports `unavailable`. */
-export const QUEUE_HEALTH_DEADLINE_MS = 2000
+export const QUEUE_HEALTH_DEADLINE_MS = FAIL_FAST_CONNECT_TIMEOUT_MS
+
+/**
+ * How long one result, available or unavailable, answers every caller. The route is public, and
+ * each read opens a client per queue, so a burst of anonymous requests must not become a burst of
+ * Redis connections.
+ */
+export const QUEUE_HEALTH_CACHE_TTL_MS = 10_000
 
 const COUNT_TYPES = [
   'waiting',
@@ -29,25 +50,11 @@ const COUNT_TYPES = [
   'paused',
 ] as const
 
-/**
- * A client that fails fast. The shared queue connection keeps commands in an offline queue and
- * retries forever (`maxRetriesPerRequest: null`), which would hold a health request open for as
- * long as Redis is down. This one has no offline queue, no reconnect and a connect timeout inside
- * the deadline, so an unreachable Redis is an error at once.
- */
+/** A fail-fast client: no offline queue, no reconnect, and no write to the queue's meta hash. */
 const defaultQueueFactory: QueueHealthQueueFactory = (name) =>
-  new Queue(name, {
-    connection: {
-      ...redisOptionsFromConfig(getRedisConfig()),
-      enableOfflineQueue: false,
-      maxRetriesPerRequest: 1,
-      connectTimeout: QUEUE_HEALTH_DEADLINE_MS,
-      retryStrategy: () => null,
-    },
-  })
+  new Queue(name, failFastQueueOptions())
 
 const DEADLINE_EXCEEDED = Symbol('deadline')
-const noop = () => undefined
 
 /**
  * Reads `Queue.getJobCounts()` for every configured queue. The response never carries the Redis
@@ -58,16 +65,46 @@ const noop = () => undefined
 export class QueueHealthService {
   private readonly logger = createBaseLogger().child({ feature: 'queue-health' })
   private readonly openQueue: QueueHealthQueueFactory
+  private readonly cacheTtlMs: number
+  private readonly now: () => number
+  private inFlight: Promise<QueueHealthResponse> | null = null
+  private cached: { at: number; value: QueueHealthResponse } | null = null
 
   constructor(
     @Optional()
     @Inject(QUEUE_HEALTH_QUEUE_FACTORY)
-    openQueue?: QueueHealthQueueFactory
+    openQueue?: QueueHealthQueueFactory,
+    @Optional()
+    @Inject(QUEUE_HEALTH_OPTIONS)
+    options?: QueueHealthOptions
   ) {
     this.openQueue = openQueue ?? defaultQueueFactory
+    this.cacheTtlMs = options?.cacheTtlMs ?? QUEUE_HEALTH_CACHE_TTL_MS
+    this.now = options?.now ?? Date.now
   }
 
-  async snapshot(): Promise<QueueHealthResponse> {
+  /**
+   * Single-flight with a short cache: concurrent callers share one in-flight read, and a settled
+   * result is reused for `QUEUE_HEALTH_CACHE_TTL_MS`.
+   */
+  snapshot(): Promise<QueueHealthResponse> {
+    if (this.cached && this.now() - this.cached.at < this.cacheTtlMs) {
+      return Promise.resolve(this.cached.value)
+    }
+    if (!this.inFlight) {
+      this.inFlight = this.read()
+        .then((value) => {
+          this.cached = { at: this.now(), value }
+          return value
+        })
+        .finally(() => {
+          this.inFlight = null
+        })
+    }
+    return this.inFlight
+  }
+
+  private async read(): Promise<QueueHealthResponse> {
     const names = queueConfigs.map((config) => config.name)
     const queueCounts = await this.readCounts(names)
     if (!queueCounts) {
@@ -160,18 +197,8 @@ export class QueueHealthService {
       )
       return null
     } finally {
-      // Each close waits for its connection to settle first: closing a client still initializing
-      // makes BullMQ reject an internal init promise nobody handles, which under Node's default
-      // `unhandled-rejections=throw` ends the process.
-      const closing = Promise.all(
-        queues.map((queue) =>
-          Promise.resolve()
-            .then(() => queue.waitUntilReady())
-            .then(noop, noop)
-            .then(() => queue.close())
-            .catch(noop)
-        )
-      )
+      // `closeQueueWhenSettled` waits, bounded, for each connection to settle before closing it.
+      const closing = Promise.all(queues.map((queue) => closeQueueWhenSettled(queue)))
       // Awaited while the deadline lasts, so a request does not leave connections behind it. Past
       // the deadline, or with a connection that never came up, the closes finish on their own.
       if (!expired) await Promise.race([closing, deadline])

@@ -384,10 +384,11 @@ describe('dedicated community worker bootstrap', () => {
         expect.not.objectContaining({ orphanAuthUsers: expect.anything() as unknown })
       )
       expect(sweep).not.toHaveBeenCalled()
-      // The history retention and the orphan object sweep (Story 8.3) keep daily timers.
+      // Only the history retention keeps a daily timer: the orphan object sweep (Story 8.3) is
+      // off unless its own gate names the worker.
       expect(
         setIntervalSpy.mock.calls.filter(([, delay]) => delay === dayMs)
-      ).toHaveLength(2)
+      ).toHaveLength(1)
       setIntervalSpy.mockRestore()
       await bootstrap.performShutdown()
     })
@@ -411,7 +412,7 @@ describe('dedicated community worker bootstrap', () => {
       expect(sweep).toHaveBeenCalledTimes(1)
       expect(
         setIntervalSpy.mock.calls.filter(([, delay]) => delay === dayMs)
-      ).toHaveLength(3)
+      ).toHaveLength(2)
       setIntervalSpy.mockRestore()
       await bootstrap.performShutdown()
     })
@@ -419,11 +420,19 @@ describe('dedicated community worker bootstrap', () => {
 
   // Story 8.3 AC3: the hosted worker is where the orphan object sweep runs in production, so it
   // has to run at boot (a daily restart would otherwise starve a 24-hour timer) and every day.
+  // Learning path Step 106: Community backend correctness (story 8.3, hosted orphan object sweep).
+  // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-106-community-backend-correctness
+  // Story 8.3 AC3 and review: the hosted worker is where the orphan object sweep runs in
+  // production, at boot (a daily restart would otherwise starve a 24-hour timer) and every day, and
+  // only where COMMUNITY_ORPHAN_OBJECT_SWEEP_ENABLED names it.
   describe('U-W-ORPHAN-OBJECTS: the hosted path of the orphan object sweep', () => {
     const dayMs = 86_400_000
 
-    it('runs once at boot and again on its 24-hour timer', async () => {
-      const setIntervalSpy = vi.spyOn(globalThis, 'setInterval')
+    afterEach(() => {
+      vi.unstubAllEnvs()
+    })
+
+    function runtimeWithOrphanObjects() {
       const sweepOrphanedObjects = vi
         .fn()
         .mockResolvedValue({ scanned: 3, referenced: 1, young: 1, deleted: 1, failed: 0 })
@@ -433,6 +442,15 @@ describe('dedicated community worker bootstrap', () => {
         readiness: { selector: 'fixture', engineVersion: 'x', startupDurationMs: 1 },
         close: harness.communityClose,
       })
+      return sweepOrphanedObjects
+    }
+
+    it('runs once at boot and again on its 24-hour timer when the gate names the worker', async () => {
+      vi.stubEnv('COMMUNITY_ORPHAN_OBJECT_SWEEP_ENABLED', 'true')
+      vi.stubEnv('TEST_ENV', '')
+      vi.stubEnv('VERCEL_ENV', '')
+      const setIntervalSpy = vi.spyOn(globalThis, 'setInterval')
+      const sweepOrphanedObjects = runtimeWithOrphanObjects()
       const bootstrap = freshProcess()
       await bootstrap.startCommunityWorkers()
       expect(sweepOrphanedObjects).toHaveBeenCalledTimes(1)
@@ -441,6 +459,38 @@ describe('dedicated community worker bootstrap', () => {
       for (const [tick, delay] of setIntervalSpy.mock.calls)
         if (delay === dayMs) (tick as () => void)()
       expect(sweepOrphanedObjects).toHaveBeenCalledTimes(2)
+
+      setIntervalSpy.mockRestore()
+      await bootstrap.performShutdown()
+    })
+
+    it.each([
+      ['the gate is unset', {}],
+      [
+        'TEST_ENV is local',
+        { COMMUNITY_ORPHAN_OBJECT_SWEEP_ENABLED: 'true', TEST_ENV: 'local' },
+      ],
+      [
+        'TEST_ENV is preview',
+        { COMMUNITY_ORPHAN_OBJECT_SWEEP_ENABLED: 'true', TEST_ENV: 'preview' },
+      ],
+      [
+        'VERCEL_ENV is preview',
+        { COMMUNITY_ORPHAN_OBJECT_SWEEP_ENABLED: 'true', VERCEL_ENV: 'preview' },
+      ],
+    ])('never runs or schedules the sweep when %s', async (_label, env) => {
+      vi.stubEnv('COMMUNITY_ORPHAN_OBJECT_SWEEP_ENABLED', '')
+      vi.stubEnv('TEST_ENV', '')
+      vi.stubEnv('VERCEL_ENV', '')
+      for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value)
+      const setIntervalSpy = vi.spyOn(globalThis, 'setInterval')
+      const sweepOrphanedObjects = runtimeWithOrphanObjects()
+      const bootstrap = freshProcess()
+      await bootstrap.startCommunityWorkers()
+
+      for (const [tick, delay] of setIntervalSpy.mock.calls)
+        if (delay === dayMs) (tick as () => void)()
+      expect(sweepOrphanedObjects).not.toHaveBeenCalled()
 
       setIntervalSpy.mockRestore()
       await bootstrap.performShutdown()

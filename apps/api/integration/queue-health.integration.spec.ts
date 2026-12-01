@@ -13,7 +13,7 @@
  */
 import 'reflect-metadata'
 import { randomUUID } from 'node:crypto'
-import { createServer, type AddressInfo } from 'node:net'
+import { createServer, type AddressInfo, type Socket } from 'node:net'
 import { Test } from '@nestjs/testing'
 import type { INestApplication } from '@nestjs/common'
 import { Queue } from 'bullmq'
@@ -179,4 +179,47 @@ describe('8.3 queue health counts', () => {
       await app.close()
     }
   })
+  it('8.3-INT-034 answers unavailable within the deadline and closes every socket when Redis accepts but never replies', async () => {
+    // A Redis that hangs (a stalled proxy, a frozen instance) connects and then never answers,
+    // so the deadline decides, not a refused connection. Every client must still be closed:
+    // a health route polled while Redis hangs must not grow one open socket per queue per hit.
+    const sockets = new Set<Socket>()
+    const silent = createServer((socket) => {
+      sockets.add(socket)
+      // Read and discard, as Redis would: a paused socket never sees the client's FIN.
+      socket.resume()
+      socket.on('close', () => sockets.delete(socket))
+      socket.on('error', () => undefined)
+    })
+    await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve))
+    const { port } = silent.address() as AddressInfo
+    const unhandled: unknown[] = []
+    const collect = (reason: unknown) => unhandled.push(reason)
+    process.on('unhandledRejection', collect)
+    const app = appWith((name) => new Queue(name, { connection: failFast(port) }))
+    try {
+      const started = Date.now()
+      const response = await request(await listenHttpApp(await app))
+        .get('/api/v1/health/queues')
+        .expect(200)
+      expect(Date.now() - started).toBeLessThan(QUEUE_HEALTH_DEADLINE_MS + 1000)
+      expect(response.body).toEqual({
+        status: 'ok',
+        queues: names,
+        countsStatus: 'unavailable',
+        metrics: {},
+      })
+
+      const closeBy = Date.now() + 5000
+      while (sockets.size > 0 && Date.now() < closeBy)
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      expect(sockets.size, 'sockets the health read left open').toBe(0)
+      expect(unhandled, 'unhandled rejections after the health read').toEqual([])
+    } finally {
+      process.off('unhandledRejection', collect)
+      for (const socket of sockets) socket.destroy()
+      await (await app).close()
+      await new Promise<void>((resolve) => silent.close(() => resolve()))
+    }
+  }, 20_000)
 })

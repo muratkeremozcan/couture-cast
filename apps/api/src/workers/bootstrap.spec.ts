@@ -21,6 +21,8 @@ const harness = vi.hoisted(() => ({
   registerModerationHistoryScheduler: vi.fn().mockResolvedValue(undefined),
   registerOrphanAuthUserSweepScheduler: vi.fn().mockResolvedValue(undefined),
   removeOrphanAuthUserSweepScheduler: vi.fn().mockResolvedValue(undefined),
+  syncCommunityOrphanObjectSweepScheduler: vi.fn().mockResolvedValue(undefined),
+  gateCommunityMaintenanceSweeps: vi.fn(),
   initializeOpenTelemetry: vi.fn(() => false),
   shutdownOpenTelemetry: vi.fn().mockResolvedValue(undefined),
   exit: vi.fn(),
@@ -43,6 +45,7 @@ const harness = vi.hoisted(() => ({
 }))
 
 import type * as MaintenanceScheduler from './maintenance.scheduler'
+import type * as CommunityMaintenanceScheduler from '../modules/community/community-maintenance.scheduler'
 
 vi.mock('../modules/community/community-engagement.runtime.js', () => ({
   startCommunityEngagementRuntime: harness.engagement,
@@ -114,9 +117,24 @@ vi.mock('../instrumentation', () => ({
   shutdownOpenTelemetry: harness.shutdownOpenTelemetry,
 }))
 
-vi.mock('../modules/community/community-maintenance.scheduler', () => ({
-  registerCommunityMaintenanceSchedulers: vi.fn().mockResolvedValue(undefined),
-}))
+// Partial, with the Story 8.3 orphan object gate real behind a spy: the boot wiring is asserted
+// here, the gate's own matrix in community-maintenance.scheduler.spec.ts.
+vi.mock(
+  '../modules/community/community-maintenance.scheduler',
+  async (importOriginal) => {
+    const actual = await importOriginal<typeof CommunityMaintenanceScheduler>()
+    harness.gateCommunityMaintenanceSweeps.mockImplementation(
+      actual.gateCommunityMaintenanceSweeps
+    )
+    return {
+      ...actual,
+      registerCommunityMaintenanceSchedulers: vi.fn().mockResolvedValue(undefined),
+      syncCommunityOrphanObjectSweepScheduler:
+        harness.syncCommunityOrphanObjectSweepScheduler,
+      gateCommunityMaintenanceSweeps: harness.gateCommunityMaintenanceSweeps,
+    }
+  }
+)
 
 vi.mock('../modules/commerce/billing-reconciliation.scheduler', () => ({
   BILLING_RECONCILIATION_JOB_NAME: 'billing-reconciliation',
@@ -234,6 +252,21 @@ describe('general worker bootstrap', () => {
   // Learning path Step 57: Google sign-in.
   // Story 6.17 TEA-14: the general worker registers the orphan Auth user sweep only when
   // ORPHAN_AUTH_USER_SWEEP_ENABLED names it, and never under a local or preview TEST_ENV.
+  // Story 8.3 review: the orphan object sweep deletes storage this database does not name, so the
+  // general worker keeps Redis in line with its gate at boot and runs the sweep through it.
+  it('U-W-ORPHAN-OBJECTS syncs the orphan object scheduler and gates the sweep the maintenance queue runs', async () => {
+    harness.syncCommunityOrphanObjectSweepScheduler.mockClear()
+    harness.gateCommunityMaintenanceSweeps.mockClear()
+    const bootstrap = freshProcess()
+    await bootstrap.startWorkers()
+    expect(harness.syncCommunityOrphanObjectSweepScheduler).toHaveBeenCalledOnce()
+    expect(harness.syncCommunityOrphanObjectSweepScheduler).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'maintenance' })
+    )
+    expect(harness.gateCommunityMaintenanceSweeps).toHaveBeenCalledOnce()
+    await bootstrap.performShutdown()
+  })
+
   describe('U-W-ORPHAN-GATE', () => {
     afterEach(() => {
       vi.unstubAllEnvs()

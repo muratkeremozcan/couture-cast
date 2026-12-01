@@ -959,27 +959,28 @@ attempt, recovery takes at most 423 seconds, inside the 15-minute window after w
 stale-review sweep fails a post (`communityCrashRecoveryMs` in `community-moderation.worker.ts`;
 `community-moderation-crash-recovery.integration.spec.ts` kills a worker mid-screening against
 real Redis). A post the sweep does fail moves to `review_failed` with a `JobFailure` row, the
-redelivered job skips it, and the admin retry of that row does not re-screen it (see the replay
-section above). Production otherwise logs at `warn`; the image
+redelivered job skips it, and the admin retry of that row moves it back to `pending_review` and
+screens it again (Story 8.3; see the replay section above). Production otherwise logs at `warn`; the image
 sets `LOG_LEVEL=info` so the readiness line is visible, and `NO_COLOR=1` so the Nest logger writes
 no escape codes.
 
 **Variables the host injects** (values from the same stores the Vercel API uses; nothing is
 baked into the image):
 
-| Variable                         | Value                                                   |
-| -------------------------------- | ------------------------------------------------------- |
-| `NODE_ENV`                       | `production`                                            |
-| `COMMUNITY_NSFW_SCREENER`        | `tensorflow`                                            |
-| `DATABASE_URL`                   | production session pooler URL, verified (below)         |
-| `REDIS_URL`                      | production Upstash `rediss://` URL                      |
-| `REDIS_TLS`                      | `true`                                                  |
-| `SUPABASE_URL`                   | production Supabase project URL                         |
-| `SUPABASE_SERVICE_ROLE_KEY`      | production service role key                             |
-| `ANALYTICS_ID_SECRET`            | the API's value; the worker exits at startup without it |
-| `POSTHOG_API_KEY`                | the API's value; publication and refusal events         |
-| `POSTHOG_HOST`                   | the API's value                                         |
-| `ORPHAN_AUTH_USER_SWEEP_ENABLED` | `true` (Story 6.17), set at release; see below          |
+| Variable                                | Value                                                   |
+| --------------------------------------- | ------------------------------------------------------- |
+| `NODE_ENV`                              | `production`                                            |
+| `COMMUNITY_NSFW_SCREENER`               | `tensorflow`                                            |
+| `DATABASE_URL`                          | production session pooler URL, verified (below)         |
+| `REDIS_URL`                             | production Upstash `rediss://` URL                      |
+| `REDIS_TLS`                             | `true`                                                  |
+| `SUPABASE_URL`                          | production Supabase project URL                         |
+| `SUPABASE_SERVICE_ROLE_KEY`             | production service role key                             |
+| `ANALYTICS_ID_SECRET`                   | the API's value; the worker exits at startup without it |
+| `POSTHOG_API_KEY`                       | the API's value; publication and refusal events         |
+| `POSTHOG_HOST`                          | the API's value                                         |
+| `ORPHAN_AUTH_USER_SWEEP_ENABLED`        | `true` (Story 6.17), set at release; see below          |
+| `COMMUNITY_ORPHAN_OBJECT_SWEEP_ENABLED` | `true` (Story 8.3), set at release; see below           |
 
 `ORPHAN_AUTH_USER_SWEEP_ENABLED=true` turns on the daily orphan Auth user sweep (Story 6.17,
 TEA-4). A Google sign-in creates a Supabase Auth user, with Google's name and avatar, before the
@@ -989,6 +990,15 @@ signup address lock, and only users this database holds in `auth.users`. It runs
 worker this variable names and never under a local or preview `TEST_ENV` (TEA-14): a laptop or E2E
 worker pairs the local Auth server with an isolated database and would otherwise delete every local
 account that database lacks.
+
+`COMMUNITY_ORPHAN_OBJECT_SWEEP_ENABLED=true` turns on the daily orphaned photo sweep (Story 8.3).
+It deletes `community/` objects in the `community-images` bucket that are older than 72 hours and
+that no post, draft, moderation event or report in this database names, at most 1000 a run. It
+runs only on the worker this variable names and never under a local or preview `TEST_ENV` or a
+Vercel preview: a laptop or E2E worker pairs one storage bucket with an isolated database, and every
+photo that database lacks would look orphaned. With the variable off, a worker removes the
+`maintenance` queue's scheduler for the sweep at boot. Until the variable is set on the hosted
+worker, the sweep does not run anywhere.
 
 The worker verifies the database's certificate. Prisma's `sslmode=require` alone encrypts without
 checking who answers, so the image carries the Supabase Root 2021 CA

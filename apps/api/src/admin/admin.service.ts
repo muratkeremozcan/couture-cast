@@ -1,10 +1,11 @@
 // Step 5 support owner: searchable owner anchor
+// Story 8.3 AC1 owner: re-screen a `review_failed` community post from its dead-letter row in `apps/api/src/admin/admin.service.ts`
 import { Injectable } from '@nestjs/common'
 import type { JobFailure } from '@prisma/client'
 import { parseCommunityObjectPath } from '@couture/utils'
 import { createPrismaClient, interactiveTransaction } from '../prisma/prisma-client.js'
 import { Queue } from 'bullmq'
-import { redisOptionsFromConfig, getRedisConfig } from '../config/redis'
+import { closeQueueWhenSettled, failFastQueueOptions } from '../config/fail-fast-queue'
 import { defaultJobOptions } from '../workers/base.worker'
 import {
   COMMUNITY_MODERATION_QUEUE,
@@ -74,9 +75,19 @@ export class AdminService {
   /**
    * The queue client every retry uses. Tests override it to put the queue under their own BullMQ
    * prefix, so parallel integration files sharing one Redis never take each other's jobs.
+   *
+   * Fail-fast (Story 8.3 review): on the shared connection a Redis outage left `getJob` waiting
+   * forever in the offline queue. With these options the retry rejects within seconds instead.
    */
   protected openQueue(name: string): Queue {
-    return new Queue(name, { connection: redisOptionsFromConfig(getRedisConfig()) })
+    return new Queue(name, failFastQueueOptions())
+  }
+
+  /** Opens a retry's client with its `error` event observed; a failed command reports instead. */
+  private openRetryQueue(name: string): Queue {
+    const queue = this.openQueue(name)
+    queue.on('error', () => undefined)
+    return queue
   }
 
   /**
@@ -95,11 +106,14 @@ export class AdminService {
       return this.retryCommunityPost(failure)
     }
 
-    const queue = this.openQueue(failure.queue_name)
-    // Flow ref S0.4/T3: replay with the same baseline retry behavior used for
-    // normal background jobs.
-    await queue.add('retry', failure.job_data as unknown as object, defaultJobOptions)
-    await queue.close()
+    const queue = this.openRetryQueue(failure.queue_name)
+    try {
+      // Flow ref S0.4/T3: replay with the same baseline retry behavior used for
+      // normal background jobs.
+      await queue.add('retry', failure.job_data as unknown as object, defaultJobOptions)
+    } finally {
+      await closeQueueWhenSettled(queue)
+    }
 
     // Flow ref S0.4/T3: remove the DLQ row only after successful requeue.
     await prisma.jobFailure.delete({ where: { id } })
@@ -125,6 +139,9 @@ export class AdminService {
     if (!job.success) throw new FailedJobRetryRefusedError('not_a_post_job')
     const { postId } = job.data
 
+    // A failure recorded after this moment belongs to the job this retry is about to start (or
+    // to the dispatcher's job for the same generation), so it stays retryable.
+    const retryStartedAt = new Date()
     const armed = await this.armCommunityPostRetry(postId)
     if (!armed) throw new FailedJobRetryRefusedError('post_not_retryable')
 
@@ -146,7 +163,7 @@ export class AdminService {
       armed.generation
     )
 
-    const queue = this.openQueue(COMMUNITY_MODERATION_QUEUE)
+    const queue = this.openRetryQueue(COMMUNITY_MODERATION_QUEUE)
     try {
       await enqueueCommunityPostScreening(
         queue,
@@ -154,7 +171,7 @@ export class AdminService {
         { replaceRetainedIds: [previousJobId, nextJobId] }
       )
     } finally {
-      await queue.close()
+      await closeQueueWhenSettled(queue)
     }
 
     // Only the generation just enqueued: a later re-arm needs its own job.
@@ -162,10 +179,12 @@ export class AdminService {
       where: { post_id: postId, generation: armed.generation, dispatched_at: null },
       data: { dispatched_at: new Date(), attempts: { increment: 1 }, last_error: null },
     })
-    // Every dead-letter row for this post: the worker's failure, a stall alert, an older failure.
+    // Every dead-letter row for this post recorded before the retry began: the worker's failure,
+    // a stall alert, an older failure.
     await prisma.jobFailure.deleteMany({
       where: {
         queue_name: COMMUNITY_MODERATION_QUEUE,
+        failed_at: { lte: retryStartedAt },
         OR: [{ id: failure.id }, { job_data: { path: ['postId'], equals: postId } }],
       },
     })

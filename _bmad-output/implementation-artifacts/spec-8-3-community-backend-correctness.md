@@ -3,7 +3,7 @@ title: 'Story CC-8.3: Community backend correctness'
 type: bugfix
 ticket: '8-3-community-backend-correctness'
 created: '2026-12-01'
-status: in-review
+status: done
 baseline_revision: '88a95ddaf2e6e80b81cf2b155e0c574cc979be58'
 route: full
 route_source: auto
@@ -13,7 +13,7 @@ review_source: pinned
 lenses_ran:
   - 'antigravity-full-review'
   - 'codex-security'
-review_loop_iteration: 0
+review_loop_iteration: 1
 context:
   - '_bmad-output/planning-artifacts/epics.md'
   - '_bmad-output/implementation-artifacts/deferred-work.md'
@@ -150,7 +150,34 @@ per-queue `getJobCounts()` under a hard deadline in the health route.
 
 ## Plan Change Log
 
+- 2026-12-01, review round 1 (fallback reviewers: independent Claude subagent plus Codex Security, agy out
+  of quota). Amended Design Notes: the orphan sweep is env-gated (`COMMUNITY_ORPHAN_OBJECT_SWEEP_ENABLED`,
+  off under a local or preview `TEST_ENV` and `VERCEL_ENV=preview`), because laptop and E2E workers pair
+  the local storage with an isolated database; queue health is single-flight with a 10 s cache; both
+  short-lived queue clients share `config/fail-fast-queue.ts`. Known-bad states avoided: a laptop worker
+  deleting another database's photos; eight Redis connections per anonymous health hit; an admin retry
+  hanging on a Redis outage. KEEP: the guarded transaction, the post-commit enqueue, the row-comparison
+  keyset, the fail-closed sweep and the bounded settle-then-close.
+
 ## Review Triage Log
+
+Round 1: high 2, medium 4, low 3, false 0. All routed to patch and fixed in this branch.
+
+| Finding                                                   | Verdict | Route | Evidence / action                                                                                                                |
+| --------------------------------------------------------- | ------- | ----- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Orphan sweep ungated on isolated-DB workers               | high    | patch | `start-api-e2e-with-workers.mjs` pairs local storage with an isolated DB; env gate plus register/remove scheduler pair           |
+| Health clients left open on a silent Redis                | high    | patch | `waitUntilReady` unbounded; settle wait bounded (TEA 8.3-INT-034)                                                                |
+| Health opens 8 clients and writes meta per hit (security) | medium  | patch | Public route, no cache; single-flight, 10 s cache, `skipMetasUpdate`                                                             |
+| Orphan reference read unindexed, listing unbounded        | medium  | patch | No index on `image_object_path`; migration `20261201120000_community_image_object_path_indexes`, page cap, repeated-cursor abort |
+| Admin retry hangs on Redis outage                         | medium  | patch | Shared connection has offline queue and endless retry; fail-fast helper (TEA 8.3-INT-008)                                        |
+| Retry deletes fresh failure rows                          | low     | patch | `deleteMany` by postId; limited to `failed_at <= retryStartedAt` (TEA 8.3-INT-009)                                               |
+| Stale comments say retry re-screens nothing               | low     | patch | Two comments and a deployment guide sentence corrected                                                                           |
+| Learning path Step 106 misses contract                    | low     | patch | Task owner map, table row, grouped tests, owner anchors twice                                                                    |
+| Retry of banned or consent-lost author untested           | low     | patch | TEA 8.3-INT-007                                                                                                                  |
+
+Decision (owner absent, safest choice): the orphan sweep ships off by default and runs only where
+`COMMUNITY_ORPHAN_OBJECT_SWEEP_ENABLED=true` is set on the hosted worker. Setting it on Northflank is
+outside this run's rules and is left to the coordinator's pending list.
 
 ## Design Notes
 

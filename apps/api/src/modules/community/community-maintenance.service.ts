@@ -1,3 +1,4 @@
+// Story 8.3 AC3 owner: delete storage objects no row names in `apps/api/src/modules/community/community-maintenance.service.ts`
 // Story 6.1 maintenance owner: own the expiry and retention sweeps in `apps/api/src/modules/community/community-maintenance.service.ts` and their schedule in `community-maintenance.scheduler.ts`
 import { Inject, Injectable } from '@nestjs/common'
 import { Prisma, PrismaClient } from '@prisma/client'
@@ -75,6 +76,11 @@ export const COMMUNITY_OBJECT_PREFIX = 'community/'
 const MAX_ORPHAN_DELETES_PER_RUN = 1000
 const ORPHAN_DELETE_BATCH = 200
 const ORPHAN_LIST_PAGE = 1000
+/**
+ * The most listing pages one run walks: 1,000,000 objects. A bucket past that needs a different
+ * sweep, so the run aborts loudly and deletes nothing.
+ */
+export const COMMUNITY_ORPHAN_OBJECT_MAX_LIST_PAGES = 1000
 /** Paths per reference query, which keeps the bound array small. */
 const ORPHAN_REFERENCE_BATCH = 500
 
@@ -263,9 +269,9 @@ export class CommunityMaintenanceService {
    * this repository's existing dead-letter surface: `AdminService.listFailedJobs`
    * lists it and `pruneFailedJobs` ages it out. Writing the alert anywhere else
    * would invent a second operator inbox for the same class of problem.
-   * `retryFailedJob` does not re-screen the post: the post is `review_failed` by
-   * then, and the processor skips any post not in `pending_review` (Story 6.2b
-   * review, RF14; recorded in deferred work).
+   * `retryFailedJob` re-screens the post (Story 8.3, closing Story 6.2b review
+   * RF14): it moves the `review_failed` post back to `pending_review`, bumps the
+   * outbox generation and enqueues under the new deterministic job id.
    */
   async sweepStalePendingReview(
     now: Date = new Date()
@@ -771,55 +777,37 @@ export class CommunityMaintenanceService {
    *
    * The whole listing and every reference read finish before the first delete: an error in either
    * deletes nothing this run, logs `community_orphan_object_sweep_aborted` and throws, so the job
-   * fails visibly and the next run starts over. A refused delete batch is counted and retried next
-   * run. At most 1000 objects go per run, in batches of 200.
+   * fails visibly and the next run starts over. The same abort covers a listing longer than
+   * `COMMUNITY_ORPHAN_OBJECT_MAX_LIST_PAGES` pages and a page that returns the cursor it was given.
+   * A refused delete batch is counted and retried next run. At most 1000 objects go per run, in
+   * batches of 200. It runs only where `communityOrphanObjectSweepEnabled` says so.
    */
   async sweepOrphanedObjects(
     now: Date = new Date()
   ): Promise<CommunityOrphanObjectSweepResult> {
     const cutoff = now.getTime() - COMMUNITY_ORPHAN_OBJECT_GRACE_MS
-    let scanned = 0
-    let young = 0
-    let foreign = 0
-    const old: string[] = []
+    // Filled as the listing walks, so an abort still reports how far it got.
+    const listing: OrphanListing = { scanned: 0, young: 0, foreign: 0, old: [] }
     let candidates: string[]
     let referenced: Set<string>
     try {
-      let cursor: string | undefined
-      do {
-        const page = await this.storage.listObjects({
-          prefix: COMMUNITY_OBJECT_PREFIX,
-          cursor,
-          limit: ORPHAN_LIST_PAGE,
-        })
-        for (const object of page.objects) {
-          scanned += 1
-          // The listing asked for the prefix, but a path outside it is never ours to delete,
-          // whatever storage returned.
-          if (!object.path.startsWith(COMMUNITY_OBJECT_PREFIX)) {
-            foreign += 1
-            continue
-          }
-          const touched = newestObjectTime(object)
-          if (touched === null || touched >= cutoff) young += 1
-          else old.push(object.path)
-        }
-        cursor = page.nextCursor ?? undefined
-      } while (cursor)
-
-      if (foreign > 0) {
+      await this.listOrphanCandidates(cutoff, listing)
+      if (listing.foreign > 0) {
         this.logger.warn(
-          { event: 'community_orphan_object_foreign_paths_skipped', count: foreign },
+          {
+            event: 'community_orphan_object_foreign_paths_skipped',
+            count: listing.foreign,
+          },
           'Community orphan object sweep skipped listed paths outside the community prefix'
         )
       }
-      candidates = [...new Set(old)]
+      candidates = [...new Set(listing.old)]
       referenced = await this.referencedObjectPaths(candidates)
     } catch (error: unknown) {
       this.logger.error(
         {
           event: 'community_orphan_object_sweep_aborted',
-          scanned,
+          scanned: listing.scanned,
           error: error instanceof Error ? error.message : 'unknown error',
         },
         'Community orphan object sweep aborted before any delete; nothing was removed'
@@ -850,9 +838,9 @@ export class CommunityMaintenanceService {
     }
 
     const result = {
-      scanned,
+      scanned: listing.scanned,
       referenced: candidates.length - orphans.length,
-      young,
+      young: listing.young,
       deleted,
       failed,
     }
@@ -865,6 +853,51 @@ export class CommunityMaintenanceService {
       'Orphaned community storage objects swept'
     )
     return result
+  }
+
+  /**
+   * Walks every listing page under `community/`, sorting each object into `listing`: outside the
+   * prefix, young (or without a timestamp), or old enough to delete. Throws past
+   * `COMMUNITY_ORPHAN_OBJECT_MAX_LIST_PAGES` pages or on a page that returns the cursor it was
+   * given, so the caller deletes nothing from a partial listing.
+   */
+  private async listOrphanCandidates(
+    cutoff: number,
+    listing: OrphanListing
+  ): Promise<void> {
+    let cursor: string | undefined
+    let pages = 0
+    do {
+      // Checked before the read, so a bucket of exactly the cap still lists in full.
+      if (pages === COMMUNITY_ORPHAN_OBJECT_MAX_LIST_PAGES) {
+        throw new Error(
+          `listing passed ${COMMUNITY_ORPHAN_OBJECT_MAX_LIST_PAGES} pages; refusing to sweep a partial listing`
+        )
+      }
+      pages += 1
+      const page = await this.storage.listObjects({
+        prefix: COMMUNITY_OBJECT_PREFIX,
+        cursor,
+        limit: ORPHAN_LIST_PAGE,
+      })
+      for (const object of page.objects) {
+        listing.scanned += 1
+        // The listing asked for the prefix, but a path outside it is never ours to delete,
+        // whatever storage returned.
+        if (!object.path.startsWith(COMMUNITY_OBJECT_PREFIX)) {
+          listing.foreign += 1
+          continue
+        }
+        const touched = newestObjectTime(object)
+        if (touched === null || touched >= cutoff) listing.young += 1
+        else listing.old.push(object.path)
+      }
+      // A page that hands back the cursor it was given would walk the same page forever.
+      if (page.nextCursor !== null && page.nextCursor === cursor) {
+        throw new Error('listing returned the cursor it was given; refusing to loop')
+      }
+      cursor = page.nextCursor ?? undefined
+    } while (cursor)
   }
 
   /** The candidate paths any post, draft, moderation event or report still names. */
@@ -885,6 +918,14 @@ export class CommunityMaintenanceService {
     }
     return referenced
   }
+}
+
+/** What one orphan sweep's listing walk found. */
+interface OrphanListing {
+  scanned: number
+  young: number
+  foreign: number
+  old: string[]
 }
 
 /** The newer of an object's two storage timestamps in ms, or null when storage gave neither. */
