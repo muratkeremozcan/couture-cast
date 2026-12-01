@@ -45,11 +45,11 @@ function openAIKey(env: NodeJS.ProcessEnv): string | undefined {
   if (
     env.LOOK_IDEAS_ENABLED !== 'true' ||
     (env.CI && env.CI !== 'false') ||
-    env.NODE_ENV === 'test' ||
+    env.NODE_ENV?.trim().toLowerCase() === 'test' ||
     testEnv === 'local' ||
     testEnv === 'preview' ||
     testEnv === 'test' ||
-    env.VERCEL_ENV === 'preview'
+    env.VERCEL_ENV?.trim().toLowerCase() === 'preview'
   )
     return undefined
   return env.OPENAI_API_KEY?.trim() || undefined

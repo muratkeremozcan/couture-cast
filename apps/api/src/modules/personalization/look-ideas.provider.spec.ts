@@ -212,7 +212,10 @@ describe('CC-8.2 direct OpenAI look ideas provider', () => {
     ['TEST_ENV', 'preview'],
     ['TEST_ENV', 'test'],
     ['TEST_ENV', ' Local '],
+    ['NODE_ENV', ' Test '],
     ['VERCEL_ENV', 'preview'],
+    ['VERCEL_ENV', 'Preview'],
+    ['VERCEL_ENV', ' preview '],
     ['LOOK_IDEAS_ENABLED', undefined],
     ['LOOK_IDEAS_ENABLED', 'false'],
     ['LOOK_IDEAS_ENABLED', 'TRUE'],
@@ -231,8 +234,9 @@ describe('CC-8.2 direct OpenAI look ideas provider', () => {
   )
 
   it('[P0] sends nothing out of the process under CI=true with a key present', async () => {
-    // Real fetch and real sockets: the stub is removed so the only thing between the
-    // provider and api.openai.com is its own CI gate.
+    // The fixture stub is removed. globalThis.fetch is now the test-setup.ts wrapper that
+    // throws on non-loopback hosts, so the fetch spy proves the provider never even tried,
+    // and the socket spy proves no raw connection opened below that wrapper.
     vi.unstubAllGlobals()
     vi.stubEnv('CI', 'true')
     const realFetch = vi.spyOn(globalThis, 'fetch')
@@ -320,6 +324,14 @@ describe('CC-8.2 direct OpenAI look ideas provider', () => {
       expect(cancel).toHaveBeenCalledOnce()
     }
   )
+
+  it('[P1] rejects an empty successful response', async () => {
+    fetch.mockResolvedValueOnce(new Response(null, { status: 200 }))
+
+    await expect(
+      new OpenAILookIdeaProvider().generate(input, new AbortController().signal)
+    ).rejects.toThrow('Look ideas provider returned an empty response')
+  })
 
   it.each([
     [

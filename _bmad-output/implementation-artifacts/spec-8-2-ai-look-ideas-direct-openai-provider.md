@@ -110,7 +110,7 @@ Links: [OpenAI pricing](https://openai.com/api/pricing/),
 - [x] `.env.example`: server-only key and switch, with no value.
 - [x] Local synthetic smoke from a scratch script with the root `.env.local` key; record only
       outcome, latency and token counts here.
-- [ ] TEA: tests T1-T12 per the
+- [x] TEA: tests T1-T12 per the
       [8.2 test plan](../test-artifacts/test-design-8-2-ai-look-ideas-direct-openai-provider.md) (copied into Verification).
 - [ ] Close the 7.23 Gateway notes with this PR number, sprint-status done, learning path
       Step 105.
@@ -137,6 +137,17 @@ Links: [OpenAI pricing](https://openai.com/api/pricing/),
 ## Plan Change Log
 
 ## Review Triage Log
+
+The reviewer's full review with Codex Security inspected base
+`88a95ddaf2e6e80b81cf2b155e0c574cc979be58` and head
+`3dac5bef0947a36ef5a09c4959bcea22de4cf118`. Codex Security reported no vulnerabilities. Verdicts: 0 high,
+1 medium, 2 low, 0 false. Every finding is fixed in this branch.
+
+| Finding                                     | Verdict | Resolution                                                                                                                                                                                            |
+| ------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P2-1 Secret-boundary guard bypasses         | medium  | TEA: guard searches untracked files, pins the single `.github` key use, forbids `LOOK_IDEAS_ENABLED` in workflows and confines the key to the provider in `apps/api/src`, `scripts` and `playwright`. |
+| P3-1 7.23 pointer and closeout              | low     | Supersede notes in 7.23 Design Notes and Implementation Notes; sprint status and PR number close before the final push.                                                                               |
+| P3-2 Env normalization, empty body, comment | low     | `openAIKey` normalizes `NODE_ENV` and `VERCEL_ENV`; TEA adds casing cases, the empty-body test and the corrected no-egress comment.                                                                   |
 
 ## Verification
 

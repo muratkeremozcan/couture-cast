@@ -13,7 +13,9 @@ function gitGrep(pattern: string, ...paths: string[]): string[] {
   try {
     return execFileSync(
       'git',
-      ['grep', '-l', '-I', '-E', '-e', pattern, '--', ...paths],
+      // --untracked also covers new files before git add; ignored files (.env.*,
+      // node_modules, build output) stay excluded.
+      ['grep', '-l', '-I', '--untracked', '-E', '-e', pattern, '--', ...paths],
       { cwd: ROOT, encoding: 'utf8' }
     )
       .split('\n')
@@ -37,14 +39,27 @@ describe('CC-8.2 OpenAI key boundary', () => {
     )
   })
 
-  it('[P0] keeps the key out of every client and shared package', () => {
+  it('[P0] confines every OPENAI_API_KEY reference to the server provider and known config', () => {
+    // Planning docs describe the key by name; every other hit is reviewed here.
+    expect(gitGrep('OPENAI_API_KEY', '.', ':(exclude)_bmad-output')).toStrictEqual([
+      // Server-only documentation with no value.
+      '.env.example',
+      // TEA review action input; asserted line by line below.
+      '.github/workflows/tea-test-review.yml',
+      // The provider and its own guards.
+      'apps/api/src/modules/personalization/look-ideas.provider.spec.ts',
+      'apps/api/src/modules/personalization/look-ideas.provider.ts',
+      'apps/api/src/modules/personalization/look-ideas.secret-boundary.spec.ts',
+      // Community text fixture quoting that workflow line as clean sample text.
+      'apps/api/test/fixtures/community-text-acceptance/clean-symbol-snippets.json',
+      // Local Supabase Studio reads the developer's own key from the shell.
+      'supabase/config.toml',
+    ])
+  })
+
+  it('[P0] exposes no OpenAI value through a client-public prefix', () => {
     expect(
-      gitGrep(
-        'OPENAI_API_KEY|(NEXT_PUBLIC|EXPO_PUBLIC)_[A-Z_]*OPENAI',
-        'apps/web',
-        'apps/mobile',
-        'packages'
-      )
+      gitGrep('(NEXT_PUBLIC|EXPO_PUBLIC)_[A-Z0-9_]*OPENAI', '.', ':(exclude)_bmad-output')
     ).toStrictEqual([])
   })
 
@@ -54,25 +69,19 @@ describe('CC-8.2 OpenAI key boundary', () => {
     ).toStrictEqual([])
   })
 
-  it('[P0] switches live dispatch on in no workflow', () => {
-    expect(
-      gitGrep('LOOK_IDEAS_ENABLED[^A-Za-z0-9_]+["\']?(true|1|yes)', '.github')
-    ).toStrictEqual([])
+  it('[P0] leaves the live dispatch switch out of every workflow', () => {
+    expect(gitGrep('LOOK_IDEAS_ENABLED', '.github')).toStrictEqual([])
   })
 
   it('[P0] passes the OpenAI secret only to the TEA review action input', () => {
-    expect(gitGrep('secrets\\.OPENAI_API_KEY', '.github')).toStrictEqual([
-      '.github/workflows/tea-test-review.yml',
-    ])
     const review = readFileSync(
       resolve(ROOT, '.github/workflows/tea-test-review.yml'),
       'utf8'
     )
     const references = review
       .split('\n')
-      .filter((line) => line.includes('secrets.OPENAI_API_KEY'))
+      .filter((line) => line.includes('OPENAI_API_KEY'))
       .map((line) => line.trim())
     expect(references).toStrictEqual(['openai-api-key: ${{ secrets.OPENAI_API_KEY }}'])
-    expect(review).not.toMatch(/^\s*OPENAI_API_KEY\s*:/m)
   })
 })
