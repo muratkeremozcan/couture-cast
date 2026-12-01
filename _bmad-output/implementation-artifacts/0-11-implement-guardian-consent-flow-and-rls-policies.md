@@ -1,6 +1,6 @@
 # Story 0.11: Implement guardian consent flow and RLS policies
 
-Status: in-progress
+Status: done
 
 ## Story
 

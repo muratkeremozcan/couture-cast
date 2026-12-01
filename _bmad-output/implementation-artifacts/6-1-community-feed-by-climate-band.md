@@ -2,7 +2,7 @@
 title: 'Story 6.1: Community feed by climate band'
 type: 'feature'
 created: '2026-09-05'
-status: 'in-review'
+status: 'done'
 review_loop_iteration: 0
 baseline_commit: '55ab7998a97959b2c0bae9542324b5bb35f01af7'
 story_key: '6-1-community-feed-by-climate-band'

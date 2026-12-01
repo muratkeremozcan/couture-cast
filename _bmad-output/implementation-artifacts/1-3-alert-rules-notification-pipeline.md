@@ -4,7 +4,7 @@ baseline_commit: b9bb9de7033dca7c37674ea02e1546b4e66f005c
 
 # Story 1.3: Alert rules & notification pipeline
 
-Status: review
+Status: done
 
 ## Story
 

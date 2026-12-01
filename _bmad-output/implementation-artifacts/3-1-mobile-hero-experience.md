@@ -4,7 +4,7 @@ baseline_commit: caed7df70c46f2fcbb47474c38559dbeb28d31a3
 
 # Story 3.1: Mobile hero experience
 
-Status: in-progress
+Status: done
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 

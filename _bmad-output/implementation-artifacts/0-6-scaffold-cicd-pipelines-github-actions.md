@@ -1,6 +1,6 @@
 # Story 0.6: Scaffold CI/CD pipelines (GitHub Actions)
 
-Status: review
+Status: done
 
 Current state (2025-12-13)
 
