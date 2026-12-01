@@ -907,7 +907,8 @@ changes the object path and therefore the job id. The processor screens only a p
 `flagged` or `review_failed` as it is. For a `review_failed` post, use the admin retry of its
 `JobFailure` row (`GET /api/v1/admin/failed-jobs/retry?id=<id>`, Story 8.3): it moves the post back
 to `pending_review`, bumps the outbox generation, removes any retained job and enqueues under the
-new deterministic id. It answers 409 for any other status.
+new deterministic id. It answers 409 for any other status, and 503 when Redis does not answer within
+2 seconds; the post then stays re-armed and the outbox dispatcher enqueues it on its next pass.
 
 **Draining the review queue.** Posts refused during the incident carry
 `moderation_reason = 'screening_unavailable'` and

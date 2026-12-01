@@ -1838,145 +1838,202 @@ export interface ApiV1CommunityPostsPostIdReactionPut409ResponseDataCounts {
   inspiration: number
 }
 /**
+ * @type ApiV1HealthQueuesGet200Response
  *
  * @export
- * @interface ApiV1HealthQueuesGet200Response
  */
-export interface ApiV1HealthQueuesGet200Response {
+export type ApiV1HealthQueuesGet200Response =
+  | ApiV1HealthQueuesGet200ResponseOneOf
+  | ApiV1HealthQueuesGet200ResponseOneOf1
+/**
+ *
+ * @export
+ * @interface ApiV1HealthQueuesGet200ResponseOneOf
+ */
+export interface ApiV1HealthQueuesGet200ResponseOneOf {
   /**
    *
-   * @type {ApiV1HealthQueuesGet200ResponseStatusEnum}
-   * @memberof ApiV1HealthQueuesGet200Response
+   * @type {ApiV1HealthQueuesGet200ResponseOneOfStatusEnum}
+   * @memberof ApiV1HealthQueuesGet200ResponseOneOf
    */
-  status: ApiV1HealthQueuesGet200ResponseStatusEnum
+  status: ApiV1HealthQueuesGet200ResponseOneOfStatusEnum
   /**
    *
    * @type {Array<string>}
-   * @memberof ApiV1HealthQueuesGet200Response
+   * @memberof ApiV1HealthQueuesGet200ResponseOneOf
    */
   queues: Array<string>
   /**
    *
-   * @type {ApiV1HealthQueuesGet200ResponseCountsStatusEnum}
-   * @memberof ApiV1HealthQueuesGet200Response
+   * @type {ApiV1HealthQueuesGet200ResponseOneOfCountsStatusEnum}
+   * @memberof ApiV1HealthQueuesGet200ResponseOneOf
    */
-  countsStatus: ApiV1HealthQueuesGet200ResponseCountsStatusEnum
+  countsStatus: ApiV1HealthQueuesGet200ResponseOneOfCountsStatusEnum
   /**
    *
-   * @type {{ [key: string]: ApiV1HealthQueuesGet200ResponseQueueCountsValue; }}
-   * @memberof ApiV1HealthQueuesGet200Response
+   * @type {{ [key: string]: ApiV1HealthQueuesGet200ResponseOneOfQueueCountsValue; }}
+   * @memberof ApiV1HealthQueuesGet200ResponseOneOf
    */
-  queueCounts?: { [key: string]: ApiV1HealthQueuesGet200ResponseQueueCountsValue }
+  queueCounts: { [key: string]: ApiV1HealthQueuesGet200ResponseOneOfQueueCountsValue }
   /**
    *
-   * @type {ApiV1HealthQueuesGet200ResponseMetrics}
-   * @memberof ApiV1HealthQueuesGet200Response
+   * @type {ApiV1HealthQueuesGet200ResponseOneOfMetrics}
+   * @memberof ApiV1HealthQueuesGet200ResponseOneOf
    */
-  metrics: ApiV1HealthQueuesGet200ResponseMetrics
+  metrics: ApiV1HealthQueuesGet200ResponseOneOfMetrics
 }
 
 /**
  * @export
  */
-export const ApiV1HealthQueuesGet200ResponseStatusEnum = {
+export const ApiV1HealthQueuesGet200ResponseOneOfStatusEnum = {
   ok: 'ok',
 } as const
-export type ApiV1HealthQueuesGet200ResponseStatusEnum =
-  (typeof ApiV1HealthQueuesGet200ResponseStatusEnum)[keyof typeof ApiV1HealthQueuesGet200ResponseStatusEnum]
+export type ApiV1HealthQueuesGet200ResponseOneOfStatusEnum =
+  (typeof ApiV1HealthQueuesGet200ResponseOneOfStatusEnum)[keyof typeof ApiV1HealthQueuesGet200ResponseOneOfStatusEnum]
 
 /**
  * @export
  */
-export const ApiV1HealthQueuesGet200ResponseCountsStatusEnum = {
+export const ApiV1HealthQueuesGet200ResponseOneOfCountsStatusEnum = {
   available: 'available',
-  unavailable: 'unavailable',
 } as const
-export type ApiV1HealthQueuesGet200ResponseCountsStatusEnum =
-  (typeof ApiV1HealthQueuesGet200ResponseCountsStatusEnum)[keyof typeof ApiV1HealthQueuesGet200ResponseCountsStatusEnum]
+export type ApiV1HealthQueuesGet200ResponseOneOfCountsStatusEnum =
+  (typeof ApiV1HealthQueuesGet200ResponseOneOfCountsStatusEnum)[keyof typeof ApiV1HealthQueuesGet200ResponseOneOfCountsStatusEnum]
 
 /**
  *
  * @export
- * @interface ApiV1HealthQueuesGet200ResponseMetrics
+ * @interface ApiV1HealthQueuesGet200ResponseOneOf1
  */
-export interface ApiV1HealthQueuesGet200ResponseMetrics {
+export interface ApiV1HealthQueuesGet200ResponseOneOf1 {
+  /**
+   *
+   * @type {ApiV1HealthQueuesGet200ResponseOneOf1StatusEnum}
+   * @memberof ApiV1HealthQueuesGet200ResponseOneOf1
+   */
+  status: ApiV1HealthQueuesGet200ResponseOneOf1StatusEnum
+  /**
+   *
+   * @type {Array<string>}
+   * @memberof ApiV1HealthQueuesGet200ResponseOneOf1
+   */
+  queues: Array<string>
+  /**
+   *
+   * @type {ApiV1HealthQueuesGet200ResponseOneOf1CountsStatusEnum}
+   * @memberof ApiV1HealthQueuesGet200ResponseOneOf1
+   */
+  countsStatus: ApiV1HealthQueuesGet200ResponseOneOf1CountsStatusEnum
+  /**
+   *
+   * @type {object}
+   * @memberof ApiV1HealthQueuesGet200ResponseOneOf1
+   */
+  metrics: object
+}
+
+/**
+ * @export
+ */
+export const ApiV1HealthQueuesGet200ResponseOneOf1StatusEnum = {
+  ok: 'ok',
+} as const
+export type ApiV1HealthQueuesGet200ResponseOneOf1StatusEnum =
+  (typeof ApiV1HealthQueuesGet200ResponseOneOf1StatusEnum)[keyof typeof ApiV1HealthQueuesGet200ResponseOneOf1StatusEnum]
+
+/**
+ * @export
+ */
+export const ApiV1HealthQueuesGet200ResponseOneOf1CountsStatusEnum = {
+  unavailable: 'unavailable',
+} as const
+export type ApiV1HealthQueuesGet200ResponseOneOf1CountsStatusEnum =
+  (typeof ApiV1HealthQueuesGet200ResponseOneOf1CountsStatusEnum)[keyof typeof ApiV1HealthQueuesGet200ResponseOneOf1CountsStatusEnum]
+
+/**
+ *
+ * @export
+ * @interface ApiV1HealthQueuesGet200ResponseOneOfMetrics
+ */
+export interface ApiV1HealthQueuesGet200ResponseOneOfMetrics {
   /**
    *
    * @type {number}
-   * @memberof ApiV1HealthQueuesGet200ResponseMetrics
+   * @memberof ApiV1HealthQueuesGet200ResponseOneOfMetrics
    */
   waiting?: number
   /**
    *
    * @type {number}
-   * @memberof ApiV1HealthQueuesGet200ResponseMetrics
+   * @memberof ApiV1HealthQueuesGet200ResponseOneOfMetrics
    */
   active?: number
   /**
    *
    * @type {number}
-   * @memberof ApiV1HealthQueuesGet200ResponseMetrics
+   * @memberof ApiV1HealthQueuesGet200ResponseOneOfMetrics
    */
   completed?: number
   /**
    *
    * @type {number}
-   * @memberof ApiV1HealthQueuesGet200ResponseMetrics
+   * @memberof ApiV1HealthQueuesGet200ResponseOneOfMetrics
    */
   failed?: number
   /**
    *
    * @type {number}
-   * @memberof ApiV1HealthQueuesGet200ResponseMetrics
+   * @memberof ApiV1HealthQueuesGet200ResponseOneOfMetrics
    */
   delayed?: number
   /**
    *
    * @type {number}
-   * @memberof ApiV1HealthQueuesGet200ResponseMetrics
+   * @memberof ApiV1HealthQueuesGet200ResponseOneOfMetrics
    */
   paused?: number
 }
 /**
  *
  * @export
- * @interface ApiV1HealthQueuesGet200ResponseQueueCountsValue
+ * @interface ApiV1HealthQueuesGet200ResponseOneOfQueueCountsValue
  */
-export interface ApiV1HealthQueuesGet200ResponseQueueCountsValue {
+export interface ApiV1HealthQueuesGet200ResponseOneOfQueueCountsValue {
   /**
    *
    * @type {number}
-   * @memberof ApiV1HealthQueuesGet200ResponseQueueCountsValue
+   * @memberof ApiV1HealthQueuesGet200ResponseOneOfQueueCountsValue
    */
   waiting: number
   /**
    *
    * @type {number}
-   * @memberof ApiV1HealthQueuesGet200ResponseQueueCountsValue
+   * @memberof ApiV1HealthQueuesGet200ResponseOneOfQueueCountsValue
    */
   active: number
   /**
    *
    * @type {number}
-   * @memberof ApiV1HealthQueuesGet200ResponseQueueCountsValue
+   * @memberof ApiV1HealthQueuesGet200ResponseOneOfQueueCountsValue
    */
   completed: number
   /**
    *
    * @type {number}
-   * @memberof ApiV1HealthQueuesGet200ResponseQueueCountsValue
+   * @memberof ApiV1HealthQueuesGet200ResponseOneOfQueueCountsValue
    */
   failed: number
   /**
    *
    * @type {number}
-   * @memberof ApiV1HealthQueuesGet200ResponseQueueCountsValue
+   * @memberof ApiV1HealthQueuesGet200ResponseOneOfQueueCountsValue
    */
   delayed: number
   /**
    *
    * @type {number}
-   * @memberof ApiV1HealthQueuesGet200ResponseQueueCountsValue
+   * @memberof ApiV1HealthQueuesGet200ResponseOneOfQueueCountsValue
    */
   paused: number
 }
@@ -17688,59 +17745,166 @@ export type QueueCountsStatus = (typeof QueueCountsStatus)[keyof typeof QueueCou
 /**
  *
  * @export
- * @interface QueueHealthResponse
+ * @interface QueueHealthAvailableResponse
  */
-export interface QueueHealthResponse {
+export interface QueueHealthAvailableResponse {
   /**
    *
-   * @type {QueueHealthResponseStatusEnum}
-   * @memberof QueueHealthResponse
+   * @type {QueueHealthAvailableResponseStatusEnum}
+   * @memberof QueueHealthAvailableResponse
    */
-  status: QueueHealthResponseStatusEnum
+  status: QueueHealthAvailableResponseStatusEnum
   /**
    *
    * @type {Array<string>}
-   * @memberof QueueHealthResponse
+   * @memberof QueueHealthAvailableResponse
    */
   queues: Array<string>
   /**
    *
-   * @type {QueueHealthResponseCountsStatusEnum}
-   * @memberof QueueHealthResponse
+   * @type {QueueHealthAvailableResponseCountsStatusEnum}
+   * @memberof QueueHealthAvailableResponse
    */
-  countsStatus: QueueHealthResponseCountsStatusEnum
+  countsStatus: QueueHealthAvailableResponseCountsStatusEnum
   /**
    *
-   * @type {{ [key: string]: ApiV1HealthQueuesGet200ResponseQueueCountsValue; }}
-   * @memberof QueueHealthResponse
+   * @type {{ [key: string]: ApiV1HealthQueuesGet200ResponseOneOfQueueCountsValue; }}
+   * @memberof QueueHealthAvailableResponse
    */
-  queueCounts?: { [key: string]: ApiV1HealthQueuesGet200ResponseQueueCountsValue }
+  queueCounts: { [key: string]: ApiV1HealthQueuesGet200ResponseOneOfQueueCountsValue }
   /**
    *
-   * @type {ApiV1HealthQueuesGet200ResponseMetrics}
-   * @memberof QueueHealthResponse
+   * @type {ApiV1HealthQueuesGet200ResponseOneOfMetrics}
+   * @memberof QueueHealthAvailableResponse
    */
-  metrics: ApiV1HealthQueuesGet200ResponseMetrics
+  metrics: ApiV1HealthQueuesGet200ResponseOneOfMetrics
 }
 
 /**
  * @export
  */
-export const QueueHealthResponseStatusEnum = {
+export const QueueHealthAvailableResponseStatusEnum = {
   ok: 'ok',
 } as const
-export type QueueHealthResponseStatusEnum =
-  (typeof QueueHealthResponseStatusEnum)[keyof typeof QueueHealthResponseStatusEnum]
+export type QueueHealthAvailableResponseStatusEnum =
+  (typeof QueueHealthAvailableResponseStatusEnum)[keyof typeof QueueHealthAvailableResponseStatusEnum]
 
 /**
  * @export
  */
-export const QueueHealthResponseCountsStatusEnum = {
+export const QueueHealthAvailableResponseCountsStatusEnum = {
   available: 'available',
+} as const
+export type QueueHealthAvailableResponseCountsStatusEnum =
+  (typeof QueueHealthAvailableResponseCountsStatusEnum)[keyof typeof QueueHealthAvailableResponseCountsStatusEnum]
+
+/**
+ * @type QueueHealthResponse
+ *
+ * @export
+ */
+export type QueueHealthResponse =
+  | ApiV1HealthQueuesGet200ResponseOneOf
+  | QueueHealthResponseOneOf
+/**
+ *
+ * @export
+ * @interface QueueHealthResponseOneOf
+ */
+export interface QueueHealthResponseOneOf {
+  /**
+   *
+   * @type {QueueHealthResponseOneOfStatusEnum}
+   * @memberof QueueHealthResponseOneOf
+   */
+  status: QueueHealthResponseOneOfStatusEnum
+  /**
+   *
+   * @type {Array<string>}
+   * @memberof QueueHealthResponseOneOf
+   */
+  queues: Array<string>
+  /**
+   *
+   * @type {QueueHealthResponseOneOfCountsStatusEnum}
+   * @memberof QueueHealthResponseOneOf
+   */
+  countsStatus: QueueHealthResponseOneOfCountsStatusEnum
+  /**
+   *
+   * @type {object}
+   * @memberof QueueHealthResponseOneOf
+   */
+  metrics: object
+}
+
+/**
+ * @export
+ */
+export const QueueHealthResponseOneOfStatusEnum = {
+  ok: 'ok',
+} as const
+export type QueueHealthResponseOneOfStatusEnum =
+  (typeof QueueHealthResponseOneOfStatusEnum)[keyof typeof QueueHealthResponseOneOfStatusEnum]
+
+/**
+ * @export
+ */
+export const QueueHealthResponseOneOfCountsStatusEnum = {
   unavailable: 'unavailable',
 } as const
-export type QueueHealthResponseCountsStatusEnum =
-  (typeof QueueHealthResponseCountsStatusEnum)[keyof typeof QueueHealthResponseCountsStatusEnum]
+export type QueueHealthResponseOneOfCountsStatusEnum =
+  (typeof QueueHealthResponseOneOfCountsStatusEnum)[keyof typeof QueueHealthResponseOneOfCountsStatusEnum]
+
+/**
+ *
+ * @export
+ * @interface QueueHealthUnavailableResponse
+ */
+export interface QueueHealthUnavailableResponse {
+  /**
+   *
+   * @type {QueueHealthUnavailableResponseStatusEnum}
+   * @memberof QueueHealthUnavailableResponse
+   */
+  status: QueueHealthUnavailableResponseStatusEnum
+  /**
+   *
+   * @type {Array<string>}
+   * @memberof QueueHealthUnavailableResponse
+   */
+  queues: Array<string>
+  /**
+   *
+   * @type {QueueHealthUnavailableResponseCountsStatusEnum}
+   * @memberof QueueHealthUnavailableResponse
+   */
+  countsStatus: QueueHealthUnavailableResponseCountsStatusEnum
+  /**
+   *
+   * @type {object}
+   * @memberof QueueHealthUnavailableResponse
+   */
+  metrics: object
+}
+
+/**
+ * @export
+ */
+export const QueueHealthUnavailableResponseStatusEnum = {
+  ok: 'ok',
+} as const
+export type QueueHealthUnavailableResponseStatusEnum =
+  (typeof QueueHealthUnavailableResponseStatusEnum)[keyof typeof QueueHealthUnavailableResponseStatusEnum]
+
+/**
+ * @export
+ */
+export const QueueHealthUnavailableResponseCountsStatusEnum = {
+  unavailable: 'unavailable',
+} as const
+export type QueueHealthUnavailableResponseCountsStatusEnum =
+  (typeof QueueHealthUnavailableResponseCountsStatusEnum)[keyof typeof QueueHealthUnavailableResponseCountsStatusEnum]
 
 /**
  *

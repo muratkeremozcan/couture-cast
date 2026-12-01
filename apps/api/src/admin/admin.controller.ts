@@ -8,6 +8,7 @@ import {
   UseGuards,
 } from '@nestjs/common'
 import { AdminService, FailedJobRetryRefusedError } from './admin.service'
+import { FailFastDeadlineError } from '../config/fail-fast-queue'
 import { Roles } from '../modules/auth/security.decorators'
 import { RequestAuthGuard, RolesGuard } from '../modules/auth/security.guards'
 
@@ -30,7 +31,8 @@ export class AdminController {
   }
 
   // Flow ref S0.4/T3: request replay by failure id. A refused retry (Story 8.3: a community
-  // failure whose post is not `review_failed`, or a comment job) is a 409 and keeps the row.
+  // failure whose post is not `review_failed`, or a comment job) is a 409 and keeps the row. A
+  // Redis that does not answer within the fail-fast deadline is a 503 and keeps the row too.
   @Get('failed-jobs/retry')
   async retryFailedJob(@Query('id') id?: string) {
     if (!id) {
@@ -48,6 +50,19 @@ export class AdminController {
             message: error.message,
           },
           HttpStatus.CONFLICT
+        )
+      }
+      // Redis did not answer within the fail-fast deadline. The dead-letter row stays, and a
+      // community post stays re-armed for the outbox dispatcher.
+      if (error instanceof FailFastDeadlineError) {
+        throw new HttpException(
+          {
+            statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+            error: 'Service Unavailable',
+            reason: 'queue_unavailable',
+            message: error.message,
+          },
+          HttpStatus.SERVICE_UNAVAILABLE
         )
       }
       throw error

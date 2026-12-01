@@ -5,7 +5,11 @@ import type { JobFailure } from '@prisma/client'
 import { parseCommunityObjectPath } from '@couture/utils'
 import { createPrismaClient, interactiveTransaction } from '../prisma/prisma-client.js'
 import { Queue } from 'bullmq'
-import { closeQueueWhenSettled, failFastQueueOptions } from '../config/fail-fast-queue'
+import {
+  closeQueueWhenSettled,
+  failFastQueueOptions,
+  withinFailFastDeadline,
+} from '../config/fail-fast-queue'
 import { defaultJobOptions } from '../workers/base.worker'
 import {
   COMMUNITY_MODERATION_QUEUE,
@@ -44,6 +48,8 @@ type ArmedRetry = {
   previousGeneration: number
   generation: number
   imageObjectPath: string | null
+  /** The database clock when the arm transaction began: the dead-letter cleanup cutoff. */
+  armedAt: Date
 }
 
 @Injectable()
@@ -110,7 +116,9 @@ export class AdminService {
     try {
       // Flow ref S0.4/T3: replay with the same baseline retry behavior used for
       // normal background jobs.
-      await queue.add('retry', failure.job_data as unknown as object, defaultJobOptions)
+      await withinFailFastDeadline(() =>
+        queue.add('retry', failure.job_data as unknown as object, defaultJobOptions)
+      )
     } finally {
       await closeQueueWhenSettled(queue)
     }
@@ -129,8 +137,9 @@ export class AdminService {
    *
    * The enqueue stays outside the transaction: BullMQ cannot join it, and `interactiveTransaction`
    * may replay its callback. The re-armed outbox row is what makes it durable. If the add fails,
-   * the call fails, the post stays `pending_review` with an undispatched outbox row, the
-   * `JobFailure` rows stay, and the outbox dispatcher enqueues the job on its next pass.
+   * or does not finish within `FAIL_FAST_OPERATION_DEADLINE_MS`, the call fails, the post stays
+   * `pending_review` with an undispatched outbox row, the `JobFailure` rows stay, and the outbox
+   * dispatcher enqueues the job on its next pass.
    *
    * Comment jobs share this queue and are refused: a comment failure has no retry path here.
    */
@@ -139,9 +148,6 @@ export class AdminService {
     if (!job.success) throw new FailedJobRetryRefusedError('not_a_post_job')
     const { postId } = job.data
 
-    // A failure recorded after this moment belongs to the job this retry is about to start (or
-    // to the dispatcher's job for the same generation), so it stays retryable.
-    const retryStartedAt = new Date()
     const armed = await this.armCommunityPostRetry(postId)
     if (!armed) throw new FailedJobRetryRefusedError('post_not_retryable')
 
@@ -165,10 +171,12 @@ export class AdminService {
 
     const queue = this.openRetryQueue(COMMUNITY_MODERATION_QUEUE)
     try {
-      await enqueueCommunityPostScreening(
-        queue,
-        { postId, uploadSessionId, generation: armed.generation },
-        { replaceRetainedIds: [previousJobId, nextJobId] }
+      await withinFailFastDeadline(() =>
+        enqueueCommunityPostScreening(
+          queue,
+          { postId, uploadSessionId, generation: armed.generation },
+          { replaceRetainedIds: [previousJobId, nextJobId] }
+        )
       )
     } finally {
       await closeQueueWhenSettled(queue)
@@ -184,7 +192,7 @@ export class AdminService {
     await prisma.jobFailure.deleteMany({
       where: {
         queue_name: COMMUNITY_MODERATION_QUEUE,
-        failed_at: { lte: retryStartedAt },
+        failed_at: { lte: armed.armedAt },
         OR: [{ id: failure.id }, { job_data: { path: ['postId'], equals: postId } }],
       },
     })
@@ -206,6 +214,13 @@ export class AdminService {
     return interactiveTransaction(prisma, async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('community_member:' || ${source.user_id}))`
       await tx.$queryRaw`SELECT id FROM "LookbookPost" WHERE id = ${postId} FOR UPDATE`
+      // `JobFailure.failed_at` takes the database clock (`DEFAULT CURRENT_TIMESTAMP`), so the
+      // cutoff for the dead-letter cleanup does too: the API clock can run ahead of it.
+      const [clock] = await tx.$queryRaw<
+        { armedAt: Date }[]
+      >`SELECT now()::timestamp(3) AS "armedAt"`
+      if (!clock) throw new Error('the database clock read returned no row')
+      const { armedAt } = clock
       const moved = await tx.lookbookPost.updateMany({
         where: {
           id: postId,
@@ -245,6 +260,7 @@ export class AdminService {
         previousGeneration: previous?.generation ?? 0,
         generation: outbox.generation,
         imageObjectPath: post.image_object_path,
+        armedAt,
       }
     })
   }

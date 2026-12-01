@@ -52,15 +52,32 @@ export const queueCountsStatusSchema = z.enum(['available', 'unavailable'])
 
 export type QueueCountsStatus = z.infer<typeof queueCountsStatusSchema>
 
-export const queueHealthResponseSchema = z.object({
+// Story 8.3 AC4: the two shapes the route answers, split on `countsStatus` so neither can carry
+// the other's fields.
+export const queueHealthAvailableResponseSchema = z.object({
   status: okStatusSchema,
   queues: z.array(nonEmptyStringSchema),
-  countsStatus: queueCountsStatusSchema,
-  /** Per queue name, present only when `countsStatus` is `available`. */
-  queueCounts: z.record(nonEmptyStringSchema, queueJobCountsSchema).optional(),
-  /** The sum across every queue when `countsStatus` is `available`, `{}` otherwise. */
+  countsStatus: z.literal('available'),
+  /** Per queue name. */
+  queueCounts: z.record(nonEmptyStringSchema, queueJobCountsSchema),
+  /** The sum across every queue. */
   metrics: queueMetricsSchema,
 })
+
+export const queueHealthUnavailableResponseSchema = z
+  .object({
+    status: okStatusSchema,
+    queues: z.array(nonEmptyStringSchema),
+    countsStatus: z.literal('unavailable'),
+    /** Always `{}`: no count was read. */
+    metrics: z.object({}).strict(),
+  })
+  .strict()
+
+export const queueHealthResponseSchema = z.discriminatedUnion('countsStatus', [
+  queueHealthAvailableResponseSchema,
+  queueHealthUnavailableResponseSchema,
+])
 
 export type QueueHealthResponse = z.infer<typeof queueHealthResponseSchema>
 
@@ -69,6 +86,11 @@ export function registerHealthContracts(registry: OpenAPIRegistry) {
   registry.register('QueueMetrics', queueMetricsSchema)
   registry.register('QueueJobCounts', queueJobCountsSchema)
   registry.register('QueueCountsStatus', queueCountsStatusSchema)
+  registry.register('QueueHealthAvailableResponse', queueHealthAvailableResponseSchema)
+  registry.register(
+    'QueueHealthUnavailableResponse',
+    queueHealthUnavailableResponseSchema
+  )
   registry.register('QueueHealthResponse', queueHealthResponseSchema)
 
   registry.registerPath({

@@ -24249,7 +24249,12 @@ Unit/repository:
   six counts and their sum, a rejected read, the deadline, the single-flight read and its
   cache, and that no Redis detail reaches the body.
 - [Fail-fast queue](../../apps/api/src/config/fail-fast-queue.spec.ts) covers the client
-  options and a close that waits for the connection, stops at its bound and never rejects.
+  options, the operation deadline, and a close that waits for the connection, stops at its
+  bound, forces a disconnect when `QUIT` hangs and never rejects.
+- [Admin controller](../../apps/api/src/admin/admin.controller.spec.ts) maps a refused retry to
+  409 and a Redis deadline to 503 `queue_unavailable`.
+- [Queue health contract](../../packages/api-client/testing/queue-health-contract.spec.ts)
+  accepts both `countsStatus` shapes and rejects each contradictory one.
 - [Admin service](../../apps/api/src/admin/admin.service.spec.ts) covers the fail-fast retry
   client, its error listener and the swallowed close failure.
 - [Feed repository](../../apps/api/src/modules/community/community.repository.spec.ts) pins
@@ -24265,12 +24270,13 @@ Integration:
 
 - [Admin retry](../../apps/api/integration/community-admin-retry.integration.spec.ts) runs a
   real worker on Redis and PostgreSQL and covers refusals, a failed add, a Redis outage, a
-  failure row written mid-retry, and banned or consent-lost authors.
+  silent Redis answered with 503, a failure row written mid-retry under a skewed API clock, and
+  banned or consent-lost authors.
 - [Feed pages](../../apps/api/integration/community-feed-keyset.integration.spec.ts) compare
   every page against a reference order, and the
   [query plans](../../apps/api/integration/community-feed-query-plan.integration.spec.ts)
   pin the index seek with no Sort node.
 - [Orphan sweep](../../apps/api/integration/community-orphan-sweep.integration.spec.ts)
   covers old, young, referenced and foreign paths and a failed listing.
-- [Queue health](../../apps/api/integration/queue-health.integration.spec.ts) covers reachable
-  and refused Redis through the route.
+- [Queue health](../../apps/api/integration/queue-health.integration.spec.ts) covers reachable,
+  refused and silent Redis through the route.

@@ -175,6 +175,20 @@ Round 1: high 2, medium 4, low 3, false 0. All routed to patch and fixed in this
 | Learning path Step 106 misses contract                    | low     | patch | Task owner map, table row, grouped tests, owner anchors twice                                                                    |
 | Retry of banned or consent-lost author untested           | low     | patch | TEA 8.3-INT-007                                                                                                                  |
 
+CodeRabbit round (PR 337, one round, review at `0a0b64b94`): 7 threads plus 1 review-body nitpick,
+all valid, all fixed in this PR.
+
+| Finding                                                        | Verdict | Route | Evidence / action                                                                                       |
+| -------------------------------------------------------------- | ------- | ----- | ------------------------------------------------------------------------------------------------------- |
+| Fail-fast client has no readiness or command deadline          | major   | patch | Silent TCP server probe: `getJob` pending past 6 s even with `commandTimeout`; `withinFailFastDeadline` |
+| `close()` can wait forever on `QUIT`                           | major   | patch | `close()` bounded by `FAIL_FAST_CLOSE_BOUND_MS`, then `disconnect()`                                    |
+| Retry cleanup cutoff uses the API clock                        | minor   | patch | `failed_at` defaults to the DB clock; cutoff is `now()` read in the arm transaction                     |
+| Health contract admits contradictory states                    | minor   | patch | Discriminated union on `countsStatus`; OpenAPI and SDK regenerated                                      |
+| Retry spec setup errors become skips                           | minor   | patch | TEA: errors fail setup; one explicit `INTEGRATION_SKIP_REDIS=1` opt-out with its reason                 |
+| Orphan sweep schema probe error becomes skips                  | minor   | patch | TEA: probe error propagates                                                                             |
+| Outage factories inherit a remote host and TLS                 | minor   | patch | TEA: loopback without TLS; silent test asserts the accepted connection                                  |
+| Queue fake lacks `waitUntilReady`, so cleanup hits a TypeError | nit     | patch | TEA: controllable `waitUntilReady` and `disconnect`, pending-close case                                 |
+
 Decision (owner absent, safest choice): the orphan sweep ships off by default and runs only where
 `COMMUNITY_ORPHAN_OBJECT_SWEEP_ENABLED=true` is set on the hosted worker. Setting it on Northflank is
 outside this run's rules and is left to the coordinator's pending list.
@@ -191,9 +205,13 @@ path: string; createdAt: Date | null; updatedAt: Date | null }>; nextCursor: str
   `community_orphan_object_sweep_completed` / `_failed`; service events `community_orphan_objects_swept`
   (info) and `community_orphan_object_sweep_aborted` (error, nothing deleted). Hosted worker: daily
   `schedule(..., { runAtStart: true })`. Deletes at most 1000 objects per run in batches of 200.
-- Health contract: `countsStatus: 'available' | 'unavailable'` (required), `queueCounts`
-  (optional record of queue name to the six required counts, present only when available),
-  `metrics` keeps its shape and holds the sum across queues when available, `{}` otherwise.
+- Health contract: a union on `countsStatus`. `available` requires `queueCounts` (queue name to
+  the six required counts) and `metrics` holds the sum across queues; `unavailable` is strict, with
+  `metrics: {}` and no `queueCounts` (CodeRabbit round).
+- Fail-fast helpers: `withinFailFastDeadline(work, deadlineMs?)` rejects `FailFastDeadlineError`
+  after `FAIL_FAST_OPERATION_DEADLINE_MS` (2000); `closeQueueWhenSettled` bounds `close()` by
+  `FAIL_FAST_CLOSE_BOUND_MS` (1000) and then calls `disconnect()`. The admin retry answers 503
+  `queue_unavailable` on the deadline.
 
 Decision (owner absent, safest choice): the AC's "one transaction ... queues the job" is met by the
 transactional outbox re-arm plus an immediate post-commit enqueue; BullMQ cannot join a PostgreSQL
