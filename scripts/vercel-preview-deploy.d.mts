@@ -20,6 +20,17 @@ export declare function configIdentity(
   branch: string
 ): string
 export type PreviewResult = { id: string; url: string; sha: string; reused: boolean }
+export type RunResult = PreviewResult & { alias?: string }
+export declare function previewAliasHost(value: string | undefined): string | null
+export declare const WEB_PREVIEW_PROXY_ENV: { baseUrl: string; bypassSecret: string }
+export declare function ensureWebPreviewProxyEnv(
+  api: (method: string, path: string, body?: unknown) => Promise<unknown>,
+  projectPath: string,
+  scope: URLSearchParams,
+  envs: Record<string, unknown>[],
+  wanted: { baseUrl: string; bypassSecret: string },
+  log: (message: string) => void
+): Promise<boolean>
 export declare function previewDeployment(input: {
   project: PreviewProject
   branch: string
@@ -49,4 +60,4 @@ export declare function run(
     sleep?: (ms: number) => Promise<void>
     log?: (message: string) => void
   }
-): Promise<PreviewResult>
+): Promise<RunResult>

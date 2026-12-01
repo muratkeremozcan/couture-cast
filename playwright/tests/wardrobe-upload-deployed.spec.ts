@@ -21,39 +21,46 @@
 //   route removed the API answers 404. A deployment that brings the relay back turns this red.
 // - DEPLOYED-UP-03 (the Vercel preview lane only, because it writes a member and a garment): a
 //   JPEG of about 5 MB, over the cap, is allocated, put straight at the storage host the API
-//   signed, committed and listed, and the API's host never carries its bytes. The case first
-//   proves the API it is about to write to is a preview deployment.
+//   signed, committed and listed, and the API's host never carries its bytes. The PUT leaves
+//   from a page on the preview web origin with the web upload's own request, so the browser
+//   runs the CORS preflight a member's upload meets. The case first proves the API it is about
+//   to write to is a preview deployment.
 //
 // What stays out of reach of a deployed run, and where it is held instead:
 // - The processing step (the wardrobe worker moving the garment to `awaiting_tags` with the
 //   manual tagging engine) needs a running worker. The preview has none, and production status
 //   runs read-only checks (no upload), so the build-time worker drill in
 //   `Dockerfile.wardrobe-worker` and the worker specs hold it.
-// - The browser half on a phone viewport (picker, crop, upload) needs a signed-in browser
+// - The browser half on a phone viewport (picker, crop, upload UI) needs a signed-in browser
 //   session on the deployed web. The local specs hold it (G-1, G-4, G-5 in
-//   wardrobe-garment-capture-phone.spec.ts, with the cap emulated).
+//   wardrobe-garment-capture-phone.spec.ts, with the cap emulated). DEPLOYED-UP-03 holds only
+//   the storage PUT that UI ends in, sent from the deployed web origin.
 //
 // Retention: DEPLOYED-UP-03's synthetic member stays in the preview database like every other
 // preview spec's signup (that database is shared and has no per-run teardown); its garment is
 // deleted.
 import { createHash, randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import type { TestInfo } from '@playwright/test'
 import {
   createGarmentItemResponseSchema,
   createGarmentUploadUrlResponseSchema,
   garmentListResponseSchema,
   signupResponseSchema,
 } from '@couture/api-client/contracts/http'
-import { VERCEL_BYPASS_STATE_PATH } from '../global-setup-vercel-bypass'
 import { expect, test } from '../support/fixtures/merged-fixtures'
 import { buildUniqueId, resolveApiBaseUrl } from '../support/helpers/api-test'
+import {
+  deployed,
+  environmentOf,
+  expectPreviewApi,
+  jsonOf,
+} from '../support/helpers/deployed-api'
 import { localE2EAccessToken } from '../support/helpers/local-e2e-token'
 import { writePhoneJpegWithin } from '../support/helpers/phone-camera-photo'
 import { VERCEL_FUNCTION_MAX_BODY_BYTES } from '../support/helpers/vercel-function-body-limit'
+import { pageFetch, putGarmentBytesAsWeb } from '../support/helpers/web-storage-upload'
 
 const ALLOCATE_PATH = '/api/v1/wardrobe/upload-url'
 const GARMENTS_PATH = '/api/v1/wardrobe/garments'
@@ -65,74 +72,6 @@ const PHOTO_MAX_BYTES = 6_500_000
 /** A 12 MP portrait frame: the pixel size of the tester's phone photos. */
 const PHOTO_WIDTH = 3024
 const PHOTO_HEIGHT = 4032
-
-const environmentOf = (testInfo: TestInfo) =>
-  testInfo.project.metadata?.environment as string | undefined
-
-/**
- * The deployment-protection cookies global setup minted for this host, as a Cookie header.
- * Tests never hold the bypass secret itself (a trace would copy it); a protected preview takes
- * the cookie, and every other environment has none.
- */
-function deploymentCookie(baseUrl: string): Record<string, string> {
-  const { hostname } = new URL(baseUrl)
-  let state: { cookies?: { name: string; value: string; domain: string }[] }
-  try {
-    state = JSON.parse(readFileSync(VERCEL_BYPASS_STATE_PATH, 'utf8')) as typeof state
-  } catch {
-    return {}
-  }
-  const cookies = (state.cookies ?? []).filter((cookie) => {
-    const domain = cookie.domain.replace(/^\./, '')
-    return hostname === domain || hostname.endsWith(`.${domain}`)
-  })
-  return cookies.length === 0
-    ? {}
-    : { cookie: cookies.map((cookie) => `${cookie.name}=${cookie.value}`).join('; ') }
-}
-
-/**
- * One request to the deployment with nothing inherited: no service-role header the merged
- * request fixture would add, no cookie jar beyond the deployment-protection cookie of a
- * protected preview, and no redirect followed, so the bytes and the writes cannot leave the
- * host that was checked.
- */
-function deployed(
-  testInfo: TestInfo,
-  baseUrl: string,
-  pathname: string,
-  init: { method: string; headers?: Record<string, string>; body?: unknown }
-): Promise<Response> {
-  return fetch(new URL(pathname, baseUrl), {
-    method: init.method,
-    headers: {
-      ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
-      ...(environmentOf(testInfo) === 'preview' ? deploymentCookie(baseUrl) : {}),
-      ...init.headers,
-    },
-    body: init.body === undefined ? undefined : JSON.stringify(init.body),
-    redirect: 'error',
-  })
-}
-
-async function jsonOf(response: Response): Promise<unknown> {
-  const text = await response.text()
-  try {
-    return JSON.parse(text) as unknown
-  } catch {
-    return text
-  }
-}
-
-/** Refuses to go on unless the API at `baseUrl` says it is the couturecast preview API. */
-async function expectPreviewApi(testInfo: TestInfo, baseUrl: string) {
-  const health = await deployed(testInfo, baseUrl, '/api/health', { method: 'GET' })
-  expect(health.status, 'API health').toBe(200)
-  expect(await jsonOf(health), 'API identity').toMatchObject({
-    service: 'couturecast-api',
-    environment: 'preview',
-  })
-}
 
 const asError = (error: unknown) =>
   error instanceof Error ? error : new Error(String(error))
@@ -176,13 +115,18 @@ test.describe('Garment upload on a deployment @deployed-smoke', () => {
     expect(response.status).toBe(404)
   })
 
-  test('DEPLOYED-UP-03: a phone photo over the Vercel body cap goes straight to storage and commits, and the API never carries its bytes', async ({}, testInfo) => {
+  test('DEPLOYED-UP-03: a phone photo over the Vercel body cap goes from a page on the web origin straight to storage and commits, and the API never carries its bytes', async ({
+    page,
+  }, testInfo) => {
     test.skip(
       environmentOf(testInfo) !== 'preview',
       'Writes a member and a garment: the preview lane only. Production status runs read-only checks; local runs have the S-* storage specs.'
     )
     const baseUrl = resolveApiBaseUrl(testInfo)
     const apiOrigin = new URL(baseUrl).origin
+    const webBaseUrl = testInfo.project.use.baseURL
+    if (!webBaseUrl) throw new Error('DEPLOYED-UP-03 needs the deployed web baseURL')
+    const webOrigin = new URL(webBaseUrl).origin
     // Before any write: the target is a preview API, whatever URL a manual run was given.
     await expectPreviewApi(testInfo, baseUrl)
 
@@ -254,14 +198,30 @@ test.describe('Garment upload on a deployment @deployed-smoke', () => {
       )
       expect(signed.searchParams.get('token')).toBeTruthy()
 
-      const put = await fetch(session.uploadUrl, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'image/jpeg' },
-        body: new Uint8Array(bytes),
-        // A redirect could carry the bytes to a host the checks above never saw.
-        redirect: 'error',
-      })
-      expect(put.status, await put.text()).toBe(200)
+      // The bytes leave from a page on the deployed web origin, as a member's do: a
+      // cross-origin PUT whose Authorization, X-Upload-Token and Cache-Control headers make
+      // the browser preflight it, so a storage CORS or allowed-header change fails here. The
+      // shared uploadGarmentBytes builds the request with the web upload's options; the guard
+      // spec web-storage-upload.spec.ts holds the two requests equal. The page sends cookies to
+      // its own origin only, so the bypass cookies never reach storage.
+      expect(signed.origin, 'the PUT must be cross-origin from the web page').not.toBe(
+        webOrigin
+      )
+      const landing = await page.goto('/privacy')
+      expect(landing?.status(), 'web page under the bypass cookie').toBe(200)
+      // A missing or stale bypass cookie lands on Vercel's login host instead.
+      expect(new URL(page.url()).origin, 'page origin').toBe(webOrigin)
+      const put = await putGarmentBytesAsWeb(
+        {
+          uploadUrl: session.uploadUrl,
+          uploadToken: session.uploadToken,
+          bearerToken: accessToken,
+          mimeType: 'image/jpeg',
+          body: new Blob([new Uint8Array(bytes)], { type: 'image/jpeg' }),
+        },
+        pageFetch(page)
+      )
+      expect(put.status, put.body).toBe(200)
 
       const commit = await deployed(testInfo, baseUrl, GARMENTS_PATH, {
         method: 'POST',

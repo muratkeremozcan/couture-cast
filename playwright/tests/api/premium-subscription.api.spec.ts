@@ -89,7 +89,7 @@ test.describe('premium subscription status over the public API', () => {
     }
   })
 
-  test('5.2-E2E-API-003 refuses an unauthenticated read @deployed-smoke', async ({
+  test('5.2-E2E-API-003 refuses an unauthenticated read', async ({
     request,
     premiumApi,
   }) => {

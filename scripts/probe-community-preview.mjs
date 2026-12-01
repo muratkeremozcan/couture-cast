@@ -10,7 +10,11 @@
 // deployment protection (VERCEL_ENV=preview). The protection bypass value is read from the
 // environment, sent only as a request header, and never written to output.
 //
-// CLI: PROBE_API_BASE_URL=... [PROBE_WEB_ORIGIN=...] [VERCEL_AUTOMATION_BYPASS_SECRET=...]
+// PROBE_MODE=handshake runs only the write-free handshake subset (runHandshakeProbe): seconds
+// long, no signup and no owner-prepared state, so the automatic PR preview smoke can prove the
+// hosted socket upgrades on every run. The full probe stays a manual O1 dispatch.
+//
+// CLI: PROBE_API_BASE_URL=... [PROBE_MODE=handshake] [PROBE_WEB_ORIGIN=...] [VERCEL_AUTOMATION_BYPASS_SECRET=...]
 //      [PROBE_READER_USER_ID=... PROBE_WRITER_USER_ID=...] [PROBE_ALLOW_LOCAL_TARGET=1 loopback only] [PROBE_HOLD_MS=320000] [PROBE_SOCKETS=6] [PROBE_SAMPLES=5] [PROBE_OUT=evidence.json]
 //      node scripts/probe-community-preview.mjs
 import fs from 'node:fs'
@@ -33,6 +37,8 @@ const FIXTURE_DIR = new URL(
   import.meta.url
 )
 const FIXTURE_FILE = 'safe-satin-plum-512x512.jpg'
+// A cold realtime instance answers `unavailable` until its dependencies are built; see settledUpgrade.
+const HANDSHAKE_ATTEMPTS = 3
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const expiresAt = (bearer) =>
@@ -356,11 +362,10 @@ async function probePost(api, record, access, readerBearer) {
 }
 
 /**
- * What this run can reach: a preview deployment, two identities, their community access and
- * one look the probe owns. A non-preview target aborts here, before any write. Missing
- * prerequisites narrow what runs; they never fail the run.
+ * The deployment's health answer, recorded as evidence. A non-preview target stops the run
+ * here, before any socket or write.
  */
-async function preflight(api, record, evidence, options) {
+async function checkDeployment(api, record, evidence, options) {
   const health = await api.http('GET', '/api/health')
   const environment = health.json?.environment ?? null
   evidence.deployment = {
@@ -371,13 +376,23 @@ async function preflight(api, record, evidence, options) {
   }
   if (health.status !== 200) {
     record('reachability', 'fail', { reason: `health answered ${health.status}` })
-    return null
+    return false
   }
   const refusal = targetRefusal(api.base, environment, options.allowLocalTarget)
   if (refusal) {
     record('environment', 'fail', { reason: refusal })
-    return null
+    return false
   }
+  return true
+}
+
+/**
+ * What this run can reach: a preview deployment, two identities, their community access and
+ * one look the probe owns. A non-preview target aborts here, before any write. Missing
+ * prerequisites narrow what runs; they never fail the run.
+ */
+async function preflight(api, record, evidence, options) {
+  if (!(await checkDeployment(api, record, evidence, options))) return null
   const reader = await probeIdentity(api, 'reader', options.readerUserId)
   const writer = await probeIdentity(api, 'writer', options.writerUserId)
   evidence.identities = { reader: digest(reader.id), writer: digest(writer.id) }
@@ -398,15 +413,21 @@ async function preflight(api, record, evidence, options) {
   }
 }
 
-/** The raw upgrade, the engine.io open packet and the namespace answer on the hosted route. */
-function rawUpgrade(api, bearer) {
+/**
+ * The raw upgrade, the engine.io open packet and the namespace answer on the hosted route.
+ * Without `origin` the upgrade sends no Origin header, as the native clients' absent Origin.
+ */
+function rawUpgrade(api, bearer, origin) {
   return new Promise((resolve) => {
     const result = { httpStatus: null, vercelId: null, open: null, namespace: null }
     const ws = new WebSocket(
       `${api.base.replace(/^http/, 'ws')}/api/realtime?EIO=4&transport=websocket`,
-      { headers: api.protection }
+      { headers: { ...api.protection, ...(origin ? { origin } : {}) } }
     )
+    // Cleared on the answer so a short handshake run does not wait out the timeout.
+    let timer
     const done = () => {
+      clearTimeout(timer)
       ws.terminate()
       resolve(result)
     }
@@ -438,7 +459,7 @@ function rawUpgrade(api, bearer) {
       }
     })
     ws.on('error', done)
-    setTimeout(done, 10_000)
+    timer = setTimeout(done, 10_000)
   })
 }
 
@@ -777,6 +798,93 @@ export async function runPreviewProbe(options) {
   return evidence
 }
 
+/**
+ * A cold realtime instance builds its dependencies inside the handshake's 1950 ms
+ * authorization budget and answers `unavailable` until they are ready, before it even reads
+ * the Origin. The next handshake reuses them. Retrying only that answer keeps a cold start
+ * from failing the smoke; a persistent outage still ends `unavailable` and fails.
+ */
+async function settledUpgrade(api, bearer, origin) {
+  let upgrade = null
+  for (let attempt = 1; attempt <= HANDSHAKE_ATTEMPTS; attempt++) {
+    upgrade = { ...(await rawUpgrade(api, bearer, origin)), attempts: attempt }
+    if (upgrade.namespace?.control?.status !== 'unavailable') return upgrade
+    await sleep(1000)
+  }
+  return upgrade
+}
+
+const upgraded = (upgrade) => upgrade.httpStatus === 101 && Boolean(upgrade.open)
+// Authorization ran and refused: the Origin passed and identity resolved.
+const deniedByAuthorization = (upgrade) =>
+  upgrade.namespace?.connected === false && upgrade.namespace.control?.status === 'denied'
+// The server's HandshakeRefused: a connect error with no control payload.
+const refusedBeforeIdentity = (upgrade) =>
+  upgrade.namespace?.connected === false && upgrade.namespace.control === null
+
+/**
+ * The write-free handshake subset for the automatic PR preview smoke: seconds, no signup, no
+ * owner-prepared state. The bearer names a random, unregistered member, so the hosted handler
+ * runs Origin, identity and its database authorization read and answers `denied`. That proves
+ * the 101 upgrade through deployment protection, the engine.io open packet, the namespace
+ * handshake and the realtime function's database access. A foreign Origin is refused before
+ * identity with no control payload. Doorbells, latency and the recycle stay with the manual
+ * O1 probe (runPreviewProbe).
+ */
+export async function runHandshakeProbe(options) {
+  const api = client(options)
+  const claims = {}
+  const record = (name, status, detail) => {
+    claims[name] = { status, ...detail }
+  }
+  const evidence = {
+    mode: 'handshake',
+    startedAt: new Date().toISOString(),
+    apiBaseUrl: api.base,
+    claims,
+  }
+  if (await checkDeployment(api, record, evidence, options)) {
+    const bearer = fixtureBearer(randomUUID(), 300)
+    const handshake = await settledUpgrade(api, bearer)
+    record(
+      'handshake',
+      upgraded(handshake) && deniedByAuthorization(handshake) ? 'pass' : 'fail',
+      {
+        ...handshake,
+        note: 'An unregistered member: authorization answers denied after Origin and identity pass.',
+      }
+    )
+    const foreign = await settledUpgrade(api, bearer, FOREIGN_ORIGIN)
+    record(
+      'foreignOriginRefused',
+      upgraded(foreign) && refusedBeforeIdentity(foreign) ? 'pass' : 'fail',
+      { origin: FOREIGN_ORIGIN, ...foreign }
+    )
+    if (options.webOrigin) {
+      const web = await settledUpgrade(api, bearer, options.webOrigin)
+      // A deployment setting, kept apart from the server's rule: HTTP_CORS_ORIGIN is a static
+      // list, and a branch preview's web origin is usually not on it.
+      record(
+        'webOriginAllowed',
+        deniedByAuthorization(web)
+          ? 'pass'
+          : upgraded(web) && refusedBeforeIdentity(web)
+            ? 'not-executed'
+            : 'fail',
+        {
+          origin: options.webOrigin,
+          ...web,
+          ...(refusedBeforeIdentity(web)
+            ? notExecuted('preview HTTP_CORS_ORIGIN does not list this web origin')
+            : {}),
+        }
+      )
+    }
+  }
+  evidence.finishedAt = new Date().toISOString()
+  return evidence
+}
+
 if (
   import.meta.url ===
   pathToFileURL(process.argv[1] ? fs.realpathSync(process.argv[1]) : '').href
@@ -786,7 +894,8 @@ if (
     console.error('PROBE_API_BASE_URL is required.')
     process.exit(2)
   }
-  const evidence = await runPreviewProbe({
+  const run = process.env.PROBE_MODE === 'handshake' ? runHandshakeProbe : runPreviewProbe
+  const evidence = await run({
     apiBaseUrl,
     webOrigin: process.env.PROBE_WEB_ORIGIN,
     bypass: process.env.VERCEL_AUTOMATION_BYPASS_SECRET?.trim() || undefined,

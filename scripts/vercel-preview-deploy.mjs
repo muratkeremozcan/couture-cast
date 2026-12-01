@@ -382,16 +382,23 @@ export async function run(project, env, options = {}) {
   const branch = required('GIT_REF')
   const sha = required('EXPECTED_SHA')
   const force = env.FORCE_BUILD === 'true'
+  // Checked before any request, so a bad value changes nothing.
+  const proxyAlias = previewAliasHost(env.VERCEL_API_PREVIEW_ALIAS)
   const slug = required(
     project === 'web' ? 'VERCEL_WEB_PROJECT_SLUG' : 'VERCEL_API_PROJECT_SLUG'
   )
   const team = await api('GET', `/v2/teams/${required('VERCEL_TEAM_SLUG')}`)
   const scope = new URLSearchParams({ teamId: team.id })
   const projectData = await api('GET', `/v9/projects/${slug}?${scope}`)
-  const envs = await api('GET', `/v9/projects/${projectData.id}/env?${scope}`)
+  const envs = await webProxyReadyEnvs(api, projectData.id, scope, {
+    project,
+    alias: proxyAlias,
+    bypassSecret: env.PREVIEW_API_PROTECTION_BYPASS_SECRET?.trim(),
+    log: log ?? (() => undefined),
+  })
   const repoId = projectData.link?.repoId
   if (!repoId) throw new Error(`${slug} is not linked to a Git repository`)
-  return previewDeployment({
+  const result = await previewDeployment({
     project,
     branch,
     sha,
@@ -419,6 +426,151 @@ export async function run(project, env, options = {}) {
     create: (body) => api('POST', `/v13/deployments?forceNew=1&${scope}`, body),
     get: (id) => api('GET', `/v13/deployments/${id}?${scope}`),
   })
+  if (project !== 'api' || !proxyAlias) return result
+  await assignAlias(
+    () =>
+      api('POST', `/v2/deployments/${result.id}/aliases?${scope}`, { alias: proxyAlias }),
+    {
+      project,
+      id: result.id,
+      alias: proxyAlias,
+      now,
+      deadline,
+      sleep: sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+      log: log ?? (() => undefined),
+    }
+  )
+  return { ...result, alias: `https://${proxyAlias}` }
+}
+
+/**
+ * The project's variables, read after a web run has created any missing preview proxy
+ * variable: the configuration identity covers them, so a build made without them is never
+ * adopted. The API project and a run without the alias or the secret only read.
+ */
+async function webProxyReadyEnvs(api, projectId, scope, settings) {
+  const read = () => api('GET', `/v9/projects/${projectId}/env?${scope}`)
+  const envs = await read()
+  const { project, alias, bypassSecret, log } = settings
+  if (project !== 'web' || !alias || !bypassSecret) return envs
+  const changed = await ensureWebPreviewProxyEnv(
+    api,
+    `/v9/projects/${projectId}`,
+    scope,
+    envs.envs ?? [],
+    { baseUrl: `https://${alias}`, bypassSecret },
+    log
+  )
+  return changed ? read() : envs
+}
+
+/**
+ * The stable host a preview web deployment's /api/v1 proxy reaches (its PREVIEW_API_BASE_URL),
+ * or null when none is configured. Web and API previews build in parallel and are reused across
+ * branches, so a web build cannot know which API preview it pairs with; the workflow points this
+ * one alias at the API preview it just verified instead. A value must be a bare *.vercel.app
+ * host: anything else could move a domain this script has no business touching.
+ * @param {string | undefined} value
+ */
+export function previewAliasHost(value) {
+  const host = value?.trim().toLowerCase() ?? ''
+  if (!host) return null
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.vercel\.app$/.test(host))
+    throw new Error(
+      `VERCEL_API_PREVIEW_ALIAS must be a bare *.vercel.app host, got ${host}`
+    )
+  return host
+}
+
+/** The web variables apps/web/src/lib/preview-api-proxy.ts reads in a preview deployment. */
+export const WEB_PREVIEW_PROXY_ENV = {
+  baseUrl: 'PREVIEW_API_BASE_URL',
+  bypassSecret: 'PREVIEW_API_PROTECTION_BYPASS_SECRET',
+}
+
+/**
+ * Creates the web project's preview proxy variables when they are missing, and corrects the
+ * base URL when it names another host. A preview web without them has no /api/v1 route at all.
+ * The secret is stored as Sensitive, so Vercel never returns it: once it exists it is left
+ * alone, and rotating it means deleting the variable so the next run creates it again. Writing
+ * only on a change keeps the configuration identity, and with it preview reuse, stable.
+ * Returns whether anything was written.
+ * @param {(method: string, path: string, body?: unknown) => Promise<any>} api
+ * @param {string} projectPath @param {URLSearchParams} scope
+ * @param {Array<Record<string, any>>} envs
+ * @param {{ baseUrl: string, bypassSecret: string }} wanted
+ * @param {(message: string) => void} log
+ */
+export async function ensureWebPreviewProxyEnv(
+  api,
+  projectPath,
+  scope,
+  envs,
+  wanted,
+  log
+) {
+  const branchWide = (key) =>
+    envs.find(
+      (env) =>
+        env.key === key && [env.target ?? []].flat().includes('preview') && !env.gitBranch
+    )
+  // Vercel creates variables through v10 and reads, decrypts and edits them through v9 and v1.
+  const createPath = `${projectPath.replace(/^\/v9\//, '/v10/')}/env`
+  let changed = false
+  const base = branchWide(WEB_PREVIEW_PROXY_ENV.baseUrl)
+  if (!base) {
+    await api('POST', `${createPath}?${scope}`, {
+      key: WEB_PREVIEW_PROXY_ENV.baseUrl,
+      value: wanted.baseUrl,
+      type: 'encrypted',
+      target: ['preview'],
+    })
+    log(`web: created ${WEB_PREVIEW_PROXY_ENV.baseUrl} for preview`)
+    changed = true
+  } else {
+    const current = await api('GET', `/v1${projectPath.slice(3)}/env/${base.id}?${scope}`)
+    if (current?.value !== wanted.baseUrl) {
+      await api('PATCH', `${projectPath}/env/${base.id}?${scope}`, {
+        value: wanted.baseUrl,
+      })
+      log(`web: pointed ${WEB_PREVIEW_PROXY_ENV.baseUrl} at ${wanted.baseUrl}`)
+      changed = true
+    }
+  }
+  if (!branchWide(WEB_PREVIEW_PROXY_ENV.bypassSecret)) {
+    await api('POST', `${createPath}?${scope}`, {
+      key: WEB_PREVIEW_PROXY_ENV.bypassSecret,
+      value: wanted.bypassSecret,
+      type: 'sensitive',
+      target: ['preview'],
+    })
+    log(`web: created ${WEB_PREVIEW_PROXY_ENV.bypassSecret} for preview`)
+    changed = true
+  }
+  return changed
+}
+
+/**
+ * Points `alias` at the deployment, retrying a transient failure while the deadline allows. A
+ * stale alias would pair the preview web with an older API, so any other failure fails the job.
+ */
+async function assignAlias(assign, settings) {
+  const { project, id, alias, now, deadline, sleep, log } = settings
+  for (;;) {
+    try {
+      await assign()
+      log(`${project}: ${alias} now serves ${id}`)
+      return
+    } catch (error) {
+      if (!transient(error)) throw error
+      const wait = retryWait(error, 15_000, now)
+      if (deadline - now() <= wait.ms) throw error
+      log(
+        `${project}: aliasing ${alias} failed (${error instanceof Error ? error.message : String(error)}); retrying in ${Math.round(wait.ms / 1000)} s`
+      )
+      await sleep(wait.ms)
+    }
+  }
 }
 
 async function main() {
@@ -427,7 +579,7 @@ async function main() {
     log: (message) => console.error(message),
   })
   console.log(
-    `${project}: ${result.url} serves ${result.sha} (${result.reused ? 'reused' : 'built'}, ${result.id})`
+    `${project}: ${result.url} serves ${result.sha} (${result.reused ? 'reused' : 'built'}, ${result.id})${result.alias ? `, aliased at ${result.alias}` : ''}`
   )
   if (process.env.GITHUB_OUTPUT)
     fs.appendFileSync(

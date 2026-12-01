@@ -4,6 +4,7 @@ export type ProbeClaim = {
 } & Record<string, unknown>
 
 export type ProbeEvidence = {
+  mode?: 'handshake'
   startedAt: string
   finishedAt: string
   apiBaseUrl: string
@@ -35,3 +36,6 @@ export function targetRefusal(
   allowLocalTarget?: boolean
 ): string | null
 export function runPreviewProbe(options: ProbeOptions): Promise<ProbeEvidence>
+export function runHandshakeProbe(
+  options: Pick<ProbeOptions, 'apiBaseUrl' | 'webOrigin' | 'bypass' | 'allowLocalTarget'>
+): Promise<ProbeEvidence>

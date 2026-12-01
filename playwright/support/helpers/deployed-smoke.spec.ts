@@ -14,8 +14,8 @@ import { DEPLOYED_SMOKE_GREP, DEPLOYED_SMOKE_TAG } from '../../config/deployed-s
 const repoRoot = resolve(__dirname, '../../..')
 const configDir = resolve(repoRoot, 'playwright/config')
 
-// 35 listed tests per deployed lane on 2026-11-30; environment skips leave about 15 running on
-// preview and 26 on production. Raising the cap is a decision about the Hobby CDN request
+// 37 listed tests per deployed lane on 2026-11-30; environment skips leave about 19 running on
+// preview and 27 on production. Raising the cap is a decision about the Hobby CDN request
 // allowance, so explain it in the pull request.
 const MAX_LISTED_TESTS = 40
 
