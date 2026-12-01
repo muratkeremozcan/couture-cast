@@ -1,5 +1,9 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common'
-import { Prisma, type PrismaClient } from '@prisma/client'
+import {
+  BadRequestException,
+  ForbiddenException,
+  UnauthorizedException,
+} from '@nestjs/common'
+import type { PrismaClient } from '@prisma/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createGuardianProfileFixture,
@@ -7,45 +11,81 @@ import {
   resetCleanupRegistry,
 } from '../../../test/factories.js'
 import type { AnalyticsClient } from '../../analytics/analytics.service'
-import type { AccessTokenIdentityService } from './access-token-identity.service'
+import type {
+  AccessTokenIdentityService,
+  VerifiedSupabaseIdentity,
+} from './access-token-identity.service'
 import { AuthService } from './auth.service'
 import type { SupabaseAuthAdmin } from './supabase-auth-admin'
 import type { TelemetryService } from '../telemetry/telemetry.service'
 
 const FIXED_TODAY = new Date('2026-04-16T12:00:00.000Z')
+const TOKEN = 'verified-email-session'
+const IDENTITY: VerifiedSupabaseIdentity = {
+  authUserId: 'auth-a',
+  email: 'Person@Example.com',
+  appMetadata: {},
+}
 
-const createService = (findFirst = vi.fn(), create = vi.fn()) => {
+type AddressRow = {
+  id: string
+  auth_user_id: string | null
+  profile: { id: string; birthdate: Date | null; preferences: unknown } | null
+}
+
+/**
+ * Story 8.1: signup runs only for a verified bearer identity. The transaction double holds the
+ * address rows and the row (if any) already bound to the identity.
+ */
+const createService = ({
+  rows = [] as AddressRow[],
+  boundElsewhere = null as { id: string } | null,
+} = {}) => {
   const capture = vi.fn()
-  const analyticsClient = {
-    capture,
-  } as unknown as AnalyticsClient
-
-  // Signup checks and creates inside one transaction that holds the address lock.
-  const lock = vi.fn()
-  const tx = { $executeRaw: lock, user: { findFirst, create } }
+  const analyticsClient = { capture } as unknown as AnalyticsClient
+  const tx = {
+    $executeRaw: vi.fn(),
+    user: {
+      findMany: vi.fn().mockResolvedValue(rows),
+      findUnique: vi.fn().mockResolvedValue(boundElsewhere),
+      create: vi.fn().mockResolvedValue({ id: 'user-new' }),
+      update: vi.fn().mockResolvedValue({}),
+    },
+    guardianConsent: { findFirst: vi.fn().mockResolvedValue(null) },
+    userProfile: { upsert: vi.fn() },
+    comfortPreferences: { upsert: vi.fn() },
+  }
   const prisma = {
+    ...tx,
     $transaction: vi.fn((work: (client: typeof tx) => Promise<unknown>) => work(tx)),
   } as unknown as PrismaClient
-
   const captureEvent = vi.fn()
   const telemetryService = { captureEvent } as unknown as TelemetryService
+  const readVerifiedSupabaseIdentity = vi.fn().mockResolvedValue(IDENTITY)
+  const identityService = {
+    readVerifiedSupabaseIdentity,
+  } as unknown as AccessTokenIdentityService
+  const deleteUser = vi.fn()
+  const authAdmin = { deleteUser } as unknown as SupabaseAuthAdmin
 
   return {
-    // The federated paths (Story 6.17) are covered by federated-signup.spec.ts.
     service: new AuthService(
       analyticsClient,
       prisma,
       telemetryService,
-      {} as AccessTokenIdentityService,
-      {} as SupabaseAuthAdmin
+      identityService,
+      authAdmin
     ),
     capture,
-    findFirst,
-    lock,
-    create,
     captureEvent,
+    deleteUser,
+    readVerifiedSupabaseIdentity,
+    tx,
   }
 }
+
+const finish = (service: AuthService, birthdate: string) =>
+  service.signUpFederated(TOKEN, { birthdate }, { today: FIXED_TODAY })
 
 describe('AuthService', () => {
   afterEach(() => {
@@ -53,261 +93,172 @@ describe('AuthService', () => {
     vi.unstubAllEnvs()
   })
 
-  it('blocks signup when the birthdate is younger than thirteen', async () => {
-    const { service, findFirst, create } = createService()
+  it('refuses under thirteen, deletes the Auth identity and writes no row', async () => {
+    const { service, tx, deleteUser } = createService()
 
-    await expect(
-      service.signUp(
-        {
-          email: 'kid@example.com',
-          birthdate: '2016-04-16',
-        },
-        { today: FIXED_TODAY }
-      )
-    ).rejects.toThrow(ForbiddenException)
+    await expect(finish(service, '2016-04-16')).rejects.toThrow(ForbiddenException)
 
-    expect(findFirst).not.toHaveBeenCalled()
-    expect(create).not.toHaveBeenCalled()
+    expect(deleteUser).toHaveBeenCalledWith('auth-a')
+    expect(tx.user.create).not.toHaveBeenCalled()
   })
 
-  it('creates active accounts for users aged sixteen and older', async () => {
-    const { service, findFirst, lock, create, captureEvent } = createService(
-      vi.fn().mockResolvedValue(null),
-      vi.fn().mockResolvedValue({ id: 'user-16' })
-    )
+  it('creates an active adult account bound to the verified identity', async () => {
+    const { service, tx, captureEvent } = createService()
 
-    await expect(
-      service.signUp(
-        {
-          email: 'adult-teen@example.com',
-          birthdate: '2010-04-15',
-        },
-        { today: FIXED_TODAY }
-      )
-    ).resolves.toEqual({
-      userId: 'user-16',
+    await expect(finish(service, '2010-04-15')).resolves.toEqual({
+      userId: 'user-new',
       age: 16,
       accountStatus: 'active',
       guardianConsentRequired: false,
     })
 
-    expect(findFirst).toHaveBeenCalledWith({
-      where: { email: { equals: 'adult-teen@example.com', mode: 'insensitive' } },
-      select: { id: true },
-    })
-    expect(lock).toHaveBeenCalledTimes(1)
-    expect(create).toHaveBeenCalledWith({
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1)
+    expect(tx.user.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { email: { equals: 'person@example.com', mode: 'insensitive' } },
+      })
+    )
+    expect(tx.user.create).toHaveBeenCalledWith({
       data: {
-        email: 'adult-teen@example.com',
+        email: 'Person@Example.com',
+        auth_user_id: 'auth-a',
         profile: {
           create: {
             birthdate: new Date('2010-04-15T12:00:00.000Z'),
             preferences: {
-              compliance: {
-                accountStatus: 'active',
-                guardianConsentRequired: false,
-              },
+              compliance: { accountStatus: 'active', guardianConsentRequired: false },
             },
           },
         },
-        comfort_profile: {
-          create: {},
-        },
+        comfort_profile: { create: {} },
       },
       select: { id: true },
     })
-
-    expect(captureEvent).toHaveBeenCalledWith('user-16', 'profile_completed', {
-      userId: 'user-16',
+    expect(captureEvent).toHaveBeenCalledWith('user-new', 'profile_completed', {
+      userId: 'user-new',
       age: 16,
       guardianConsentRequired: false,
     })
   })
 
-  it('under policy required_13_15 creates pending consent accounts for users aged thirteen through fifteen', async () => {
+  it('under policy required_13_15 creates a pending consent account for a fourteen year old', async () => {
     vi.stubEnv('GUARDIAN_CONSENT_POLICY', 'required_13_15')
-    const { service, create, captureEvent } = createService(
-      vi.fn().mockResolvedValue(null),
-      vi.fn().mockResolvedValue({ id: 'user-guardian' })
-    )
+    const { service, tx, captureEvent } = createService()
 
-    await expect(
-      service.signUp(
-        {
-          email: 'teen@example.com',
-          birthdate: '2011-04-15',
-        },
-        { today: FIXED_TODAY }
-      )
-    ).resolves.toEqual({
-      userId: 'user-guardian',
-      age: 15,
+    await expect(finish(service, '2012-04-15')).resolves.toEqual({
+      userId: 'user-new',
+      age: 14,
       accountStatus: 'pending_guardian_consent',
       guardianConsentRequired: true,
     })
-
-    expect(create).toHaveBeenCalledWith({
-      data: {
-        email: 'teen@example.com',
-        profile: {
-          create: {
-            birthdate: new Date('2011-04-15T12:00:00.000Z'),
-            preferences: {
-              compliance: {
-                accountStatus: 'pending_guardian_consent',
-                guardianConsentRequired: true,
-              },
-            },
+    const created = tx.user.create.mock.calls[0]?.[0] as {
+      data: { auth_user_id: string; profile: unknown }
+    }
+    expect(created.data.auth_user_id).toBe('auth-a')
+    expect(created.data.profile).toEqual({
+      create: {
+        birthdate: new Date('2012-04-15T12:00:00.000Z'),
+        preferences: {
+          compliance: {
+            accountStatus: 'pending_guardian_consent',
+            guardianConsentRequired: true,
           },
         },
-        comfort_profile: {
-          create: {},
-        },
       },
-      select: { id: true },
     })
-
-    expect(captureEvent).toHaveBeenCalledWith('user-guardian', 'profile_completed', {
-      userId: 'user-guardian',
-      age: 15,
+    // The guardian lock reads these: the stored compliance above and this telemetry payload.
+    expect(captureEvent).toHaveBeenCalledWith('user-new', 'profile_completed', {
+      userId: 'user-new',
+      age: 14,
       guardianConsentRequired: true,
     })
   })
 
-  it('under policy off (the default) creates active accounts for users aged thirteen through fifteen', async () => {
-    const { service, create, captureEvent } = createService(
-      vi.fn().mockResolvedValue(null),
-      vi.fn().mockResolvedValue({ id: 'user-guardian' })
-    )
+  it('under policy off (the default) creates an active account for a fourteen year old', async () => {
+    const { service, tx } = createService()
 
-    await expect(
-      service.signUp(
-        {
-          email: 'teen@example.com',
-          birthdate: '2011-04-15',
-        },
-        { today: FIXED_TODAY }
-      )
-    ).resolves.toEqual({
-      userId: 'user-guardian',
-      age: 15,
+    await expect(finish(service, '2012-04-15')).resolves.toMatchObject({
+      age: 14,
       accountStatus: 'active',
       guardianConsentRequired: false,
     })
-
-    expect(create).toHaveBeenCalledWith({
-      data: {
-        email: 'teen@example.com',
-        profile: {
-          create: {
-            birthdate: new Date('2011-04-15T12:00:00.000Z'),
-            preferences: {
-              compliance: {
-                accountStatus: 'active',
-                guardianConsentRequired: false,
-              },
-            },
-          },
-        },
-        comfort_profile: {
-          create: {},
+    const created = tx.user.create.mock.calls[0]?.[0] as { data: { profile: unknown } }
+    expect(created.data.profile).toEqual({
+      create: {
+        birthdate: new Date('2012-04-15T12:00:00.000Z'),
+        preferences: {
+          compliance: { accountStatus: 'active', guardianConsentRequired: false },
         },
       },
-      select: { id: true },
-    })
-
-    expect(captureEvent).toHaveBeenCalledWith('user-guardian', 'profile_completed', {
-      userId: 'user-guardian',
-      age: 15,
-      guardianConsentRequired: false,
     })
   })
 
-  it('rejects duplicate emails before creating a new account', async () => {
-    const { service, create } = createService(
-      vi.fn().mockResolvedValue({ id: 'existing-user' }),
-      vi.fn()
-    )
+  it('rejects an impossible birthdate before reading the identity', async () => {
+    const { service, tx, readVerifiedSupabaseIdentity } = createService()
 
-    await expect(
-      service.signUp(
+    await expect(finish(service, '2010-02-31')).rejects.toThrow(BadRequestException)
+    expect(readVerifiedSupabaseIdentity).not.toHaveBeenCalled()
+    expect(tx.user.findMany).not.toHaveBeenCalled()
+  })
+
+  it('refuses a row bound to a different identity and leaves it unchanged', async () => {
+    const { service, tx, deleteUser } = createService({
+      rows: [{ id: 'user-b', auth_user_id: 'auth-b', profile: null }],
+    })
+
+    await expect(finish(service, '1990-01-01')).rejects.toThrow(UnauthorizedException)
+
+    expect(tx.user.create).not.toHaveBeenCalled()
+    expect(tx.user.update).not.toHaveBeenCalled()
+    expect(tx.userProfile.upsert).not.toHaveBeenCalled()
+    expect(deleteUser).not.toHaveBeenCalled()
+  })
+
+  it('refuses an identity that already owns a different row', async () => {
+    const { service, tx } = createService({ boundElsewhere: { id: 'user-other' } })
+
+    await expect(finish(service, '1990-01-01')).rejects.toThrow(UnauthorizedException)
+    expect(tx.user.create).not.toHaveBeenCalled()
+  })
+
+  it('binds an unbound row without a birthdate when its verified owner finishes', async () => {
+    const { service, tx } = createService({
+      rows: [{ id: 'guardian-row', auth_user_id: null, profile: null }],
+    })
+
+    await expect(finish(service, '1990-01-01')).resolves.toMatchObject({
+      userId: 'guardian-row',
+      accountStatus: 'active',
+    })
+    expect(tx.user.update).toHaveBeenCalledWith({
+      where: { id: 'guardian-row' },
+      data: { auth_user_id: 'auth-a' },
+    })
+    expect(tx.userProfile.upsert).toHaveBeenCalledTimes(1)
+  })
+
+  it('answers needs_birthdate for a verified identity with no account', async () => {
+    const { service } = createService()
+
+    await expect(service.getFederatedSignupStatus(TOKEN)).resolves.toEqual({
+      status: 'needs_birthdate',
+    })
+  })
+
+  it('answers 401 on the status check for a row bound to a different identity', async () => {
+    const { service } = createService({
+      rows: [
         {
-          email: 'guardian@example.com',
-          birthdate: '2009-04-15',
+          id: 'user-b',
+          auth_user_id: 'auth-b',
+          profile: { id: 'p', birthdate: new Date('1990-01-01'), preferences: {} },
         },
-        { today: FIXED_TODAY }
-      )
-    ).rejects.toThrow(BadRequestException)
-
-    expect(create).not.toHaveBeenCalled()
-  })
-
-  it('rejects impossible birthdates with a bad request error', async () => {
-    const { service, findFirst, create } = createService()
-
-    await expect(
-      service.signUp(
-        {
-          email: 'invalid-date@example.com',
-          birthdate: '2026-02-31',
-        },
-        { today: FIXED_TODAY }
-      )
-    ).rejects.toThrow(BadRequestException)
-
-    expect(findFirst).not.toHaveBeenCalled()
-    expect(create).not.toHaveBeenCalled()
-  })
-
-  it('maps a Prisma unique violation to the duplicate email error and rethrows anything else', async () => {
-    const unique = new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
-      code: 'P2002',
-      clientVersion: 'test',
+      ],
     })
-    const { service } = createService(
-      vi.fn().mockResolvedValue(null),
-      vi.fn().mockRejectedValue(unique)
+
+    await expect(service.getFederatedSignupStatus(TOKEN)).rejects.toThrow(
+      UnauthorizedException
     )
-    await expect(
-      service.signUp(
-        { email: 'race@example.com', birthdate: '2009-04-15' },
-        { today: FIXED_TODAY }
-      )
-    ).rejects.toThrow('Email already registered')
-
-    const foreignKey = new Prisma.PrismaClientKnownRequestError('Foreign key failed', {
-      code: 'P2003',
-      clientVersion: 'test',
-    })
-    const { service: other } = createService(
-      vi.fn().mockResolvedValue(null),
-      vi.fn().mockRejectedValue(foreignKey)
-    )
-    await expect(
-      other.signUp(
-        { email: 'other@example.com', birthdate: '2009-04-15' },
-        { today: FIXED_TODAY }
-      )
-    ).rejects.toBe(foreignKey)
-  })
-
-  it('maps unique constraint races during create to duplicate email errors', async () => {
-    const { service, create } = createService(
-      vi.fn().mockResolvedValue(null),
-      vi.fn().mockRejectedValue({ code: 'P2002' })
-    )
-
-    await expect(
-      service.signUp(
-        {
-          email: 'race@example.com',
-          birthdate: '2009-04-15',
-        },
-        { today: FIXED_TODAY }
-      )
-    ).rejects.toThrow(BadRequestException)
-
-    expect(create).toHaveBeenCalledOnce()
   })
 
   it('tracks guardian_consent_granted with normalized properties', () => {

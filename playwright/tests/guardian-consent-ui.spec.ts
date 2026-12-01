@@ -3,7 +3,6 @@ import {
   guardianConsentRevokeResponseSchema,
   guardianInvitationAcceptResponseSchema,
   guardianInvitationResponseSchema,
-  signupResponseSchema,
   userProfileResponseSchema,
 } from '@couture/api-client/contracts/http'
 import { test, expect } from '../support/fixtures/merged-fixtures'
@@ -27,6 +26,7 @@ import {
   CONSENT_REQUIRED_TAG,
   e2eConsentPolicy,
 } from '../support/helpers/guardian-consent-policy'
+import { signUpVerifiedMember } from '../support/helpers/verified-signup'
 
 test.describe('Guardian consent browser smoke', { tag: CONSENT_REQUIRED_TAG }, () => {
   let cleanupTargets: GuardianConsentCleanupTarget[] = []
@@ -44,69 +44,52 @@ test.describe('Guardian consent browser smoke', { tag: CONSENT_REQUIRED_TAG }, (
     cleanupTargets = []
   })
 
-  test('[P0] teen signup shows guardian invite UI and guardian accept records consent', async ({
+  // Story 8.1: email signup now proves the address with a code before the finish step creates
+  // the account and shows the guardian invite, and only the real-session lane can issue that
+  // code. The teen side of this journey (signup, then the guardian step's invite) runs there
+  // as 8.1-E2E-02 in email-signup-real-session.spec.ts and E-TEEN-APPROVED in
+  // google-sign-in-real-session.spec.ts. This smoke seeds the pending teen and the invitation
+  // through the API and keeps the guardian's acceptance in the browser.
+  test('[P0] a pending teen gets a guardian invitation and guardian accept records consent', async ({
+    apiRequest,
     interceptNetworkCall,
     page,
   }, testInfo) => {
+    const baseUrl = resolveApiBaseUrl(testInfo)
     const teenSignupPayload = createTeenSignupPayload(testInfo, 'guardian-ui-teen')
     const guardianEmail = createGuardianEmail(testInfo, 'guardian-ui-guardian')
-    let signupUserId = ''
-    let invitationLink = ''
 
     cleanupTargets.push({ guardianEmail, teenEmail: teenSignupPayload.email })
 
-    await log.step('Install browser API proxy routes')
-    await installApiProxy(page, testInfo)
-
-    await log.step('Submit teen signup and assert guardian invitation UI')
-    await page.goto('/signup')
-    await page.getByLabel('Email').fill(teenSignupPayload.email)
-    await page.getByLabel('Birthdate').fill(teenSignupPayload.birthdate)
-    // The birthdate hint follows the client's shipped policy (off), so it says nothing for a
-    // teen; the API under test is what requires the guardian.
-    await expect(page.getByTestId('signup-inline-message')).toHaveCount(0)
-
-    const signupCallPromise = proxyApiCall({
-      interceptNetworkCall,
-      method: 'POST',
-      page,
-      path: '/api/v1/auth/signup',
+    await log.step('Create a teen account that waits on guardian consent')
+    const { signup: signupBody } = await signUpVerifiedMember({
+      apiBaseUrl: baseUrl,
+      email: teenSignupPayload.email,
+      birthdate: teenSignupPayload.birthdate,
     })
-    await page.getByRole('button', { name: 'Create account' }).click()
-    const signupCall = await signupCallPromise
-    expect(signupCall.status).toBe(201)
-    const signupBody = signupResponseSchema.parse(signupCall.responseJson)
-    signupUserId = signupBody.userId
+    const signupUserId = signupBody.userId
     cleanupTargets.push({ teenId: signupUserId })
-
-    await expect(page.getByTestId('signup-success-message')).toContainText(
-      'Your guardian must approve it before you can add photos.'
-    )
-    await expect(page.getByRole('heading', { name: 'Invite a guardian' })).toBeVisible()
-
-    await log.step('Send guardian invitation from the signup UI')
-    await page.getByLabel('Guardian email').fill(guardianEmail)
-    await page.getByLabel('Consent level').selectOption('full_access')
-
-    const invitationCallPromise = proxyApiCall({
-      interceptNetworkCall,
-      method: 'POST',
-      page,
-      path: '/api/v1/guardian/invitations',
+    expect(signupBody).toMatchObject({
+      accountStatus: 'pending_guardian_consent',
+      guardianConsentRequired: true,
     })
-    await page.getByRole('button', { name: 'Send guardian invite' }).click()
-    const invitationCall = await invitationCallPromise
-    expect(invitationCall.status).toBe(201)
-    const invitationBody = guardianInvitationResponseSchema.parse(
-      invitationCall.responseJson
-    )
-    invitationLink = invitationBody.invitationLink
 
+    await log.step('Invite the guardian for the teen')
+    const invitationResponse = await apiRequest({
+      method: 'POST',
+      path: '/api/v1/guardian/invitations',
+      baseUrl,
+      body: { teenId: signupUserId, guardianEmail, consentLevel: 'full_access' },
+    })
+    expect(invitationResponse.status).toBe(201)
+    const invitationBody = guardianInvitationResponseSchema.parse(invitationResponse.body)
+    const invitationLink = invitationBody.invitationLink
     expect(invitationBody.teenId).toBe(signupUserId)
     expect(invitationBody.guardianEmail).toBe(guardianEmail)
-    await expect(page.getByTestId('guardian-invite-link')).toContainText(
-      '/guardian/accept?token='
-    )
+    expect(invitationLink).toContain('/guardian/accept?token=')
+
+    await log.step('Install browser API proxy routes')
+    await installApiProxy(page, testInfo)
 
     await log.step('Accept guardian invitation and assert consent feedback')
     const token = extractInvitationToken(invitationLink)

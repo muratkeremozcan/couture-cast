@@ -296,10 +296,12 @@ describe('sign-in failure reasons', () => {
   )
   // TEA sign-off finding 2 (policy required_13_15): a teen the guardian lock refuses reads the
   // profile check's 403 as awaiting_guardian only when the identity-keyed status says so.
+  // Story 8.1: a verified address with no account yet reads as needs_birthdate, which sends
+  // the email signup to the finish step.
   it.each([
     [{ status: 'awaiting_guardian', accountId: 'teen-1' }, 200, 'awaiting_guardian'],
     [{ status: 'complete' }, 200, 'denied'],
-    [{ status: 'needs_birthdate' }, 200, 'denied'],
+    [{ status: 'needs_birthdate' }, 200, 'needs_birthdate'],
     [{}, 503, 'denied'],
   ] as const)(
     'a verified code whose account check answers 403 and status %j (%i) is %s',

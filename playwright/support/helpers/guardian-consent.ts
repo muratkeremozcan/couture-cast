@@ -5,7 +5,6 @@ import { PrismaClient, type Prisma } from '@prisma/client'
 import {
   guardianInvitationAcceptResponseSchema,
   guardianInvitationResponseSchema,
-  signupResponseSchema,
 } from '@couture/api-client/contracts/http'
 import {
   createGuardianEmail,
@@ -14,6 +13,7 @@ import {
   resolveApiBaseUrl,
   type ApiRequestFixture,
 } from './api-test'
+import { deleteVerifiedIdentities, signUpVerifiedMember } from './verified-signup'
 
 type GuardianInvitationPayload = {
   teenId: string
@@ -135,10 +135,12 @@ export async function cleanupGuardianConsentTestData(
     const users = userWhere
       ? await prisma.user.findMany({
           where: userWhere,
-          select: { id: true },
+          select: { id: true, auth_user_id: true },
         })
       : []
     const userIds = uniqueDefined([...discoveredUserIds, ...users.map((user) => user.id)])
+    // Story 8.1: verified signups bind each row to an Auth user, which goes with the row.
+    const authUserIds = uniqueDefined(users.map((user) => user.auth_user_id))
     const finalInvitationWhere = createGuardianInvitationWhere(userIds, discoveredEmails)
 
     if (userIds.length === 0 && !finalInvitationWhere) {
@@ -164,6 +166,7 @@ export async function cleanupGuardianConsentTestData(
       await tx.userProfile.deleteMany({ where: { user_id: { in: userIds } } })
       await tx.user.deleteMany({ where: { id: { in: userIds } } })
     })
+    if (authUserIds.length > 0) await deleteVerifiedIdentities(authUserIds)
   } finally {
     await prisma.$disconnect()
   }
@@ -180,19 +183,13 @@ export async function createAcceptedGuardianConsent(
   )
   const guardianEmail = createGuardianEmail(testInfo, 'guardian-ui-dashboard')
 
-  const signupResponse = await apiRequest({
-    method: 'POST',
-    path: '/api/v1/auth/signup',
-    baseUrl,
-    body: teenSignupPayload,
+  // Story 8.1: the teen account is created from a verified identity through the finish step;
+  // the helper fails unless it answers 201. Cleanup removes the bound Auth user with the row.
+  const { signup: signupBody } = await signUpVerifiedMember({
+    apiBaseUrl: baseUrl,
+    email: teenSignupPayload.email,
+    birthdate: teenSignupPayload.birthdate,
   })
-  assertStatus(
-    signupResponse.status,
-    201,
-    'Guardian consent signup setup',
-    signupResponse.body
-  )
-  const signupBody = signupResponseSchema.parse(signupResponse.body)
 
   const invitationPayload: GuardianInvitationPayload = {
     teenId: signupBody.userId,

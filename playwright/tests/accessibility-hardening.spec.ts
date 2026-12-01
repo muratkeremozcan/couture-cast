@@ -321,15 +321,17 @@ test.describe('Story 3.8 interaction states', () => {
      */
   })
 
-  test('client validation error passes axe with alert semantics', async ({
+  // Story 8.1: the signup page proves the address first and the finish step owns the birthdate,
+  // so the page's alert state is the refused sign-in notice and its status state is the
+  // code-sent confirmation.
+  test('refused sign-in feedback passes axe with alert semantics', async ({
     page,
     interceptNetworkCall,
   }) => {
-    await openStablePage(page, '/signup', interceptNetworkCall)
-    await page.getByLabel('Email').fill('teen@example.com')
-    await page.getByLabel('Birthdate').fill('2020-01-01')
-    await page.getByRole('button', { name: 'Create account' }).click()
-    await expect(page.getByTestId('signup-error-message')).toBeVisible()
+    await openStablePage(page, '/signup?google=refused', interceptNetworkCall)
+    const notice = page.getByTestId('google-sign-in-status')
+    await expect(notice).toBeVisible()
+    await expect(notice).toHaveAttribute('role', 'alert')
     await checkA11y(page)
   })
 
@@ -337,23 +339,21 @@ test.describe('Story 3.8 interaction states', () => {
     page,
     interceptNetworkCall,
   }) => {
-    void interceptNetworkCall({
-      url: '**/api/v1/auth/signup',
-      fulfillResponse: {
-        status: 201,
-        body: {
-          userId: 'accessibility-adult',
-          age: 30,
-          accountStatus: 'active',
-          guardianConsentRequired: false,
-        },
-      },
+    // The Supabase code request is stubbed: no email leaves the run.
+    const sendCode = interceptNetworkCall({
+      method: 'POST',
+      url: '**/auth/v1/otp',
+      fulfillResponse: { status: 200, body: {} },
     })
     await openStablePage(page, '/signup', interceptNetworkCall)
-    await page.getByLabel('Email').fill('adult@example.com')
-    await page.getByLabel('Birthdate').fill('1996-01-01')
-    await page.getByRole('button', { name: 'Create account' }).click()
-    await expect(page.getByTestId('signup-success-message')).toBeVisible()
+    const form = page.getByTestId('signup-email-code-form')
+    await form.getByLabel('Email').fill('adult@example.com')
+    await form.getByRole('button', { name: 'Send sign-in code' }).click()
+    await sendCode
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Check your email' })
+    ).toBeVisible()
+    await expect(form.locator('input[name="code"]')).toBeVisible()
     await checkA11y(page)
   })
 

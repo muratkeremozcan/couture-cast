@@ -6,13 +6,13 @@
 // `couturecast.access-token` session-storage key here means an auth-scheme
 // change only needs one edit instead of three.
 import type { Page, TestInfo } from '@playwright/test'
-import { signupResponseSchema } from '@couture/api-client/contracts/http'
-import { expect, test as base } from '../fixtures/merged-fixtures'
+import { test as base } from '../fixtures/merged-fixtures'
 import { resolveEnvironmentConfig } from '../../config/environments'
 import { buildUniqueId, type ApiRequestFixture } from './api-test'
 import { cleanupWardrobeUserTestData } from './user-test-data'
 import { seedWebSession } from './commerce-session'
 import { localE2EAccessToken } from './local-e2e-token'
+import { signUpVerifiedMember } from './verified-signup'
 
 const environment = resolveEnvironmentConfig('local')
 
@@ -44,27 +44,27 @@ export const wardrobeOnboardingTest = base.extend<{
   },
 })
 
-/** Signs up an isolated user through the real API and authenticates the browser as them. */
+/**
+ * Signs up an isolated user through the real API and authenticates the browser as them.
+ *
+ * Story 8.1: the account is created from a verified identity through the finish step.
+ * `_apiRequest` stays for the existing call sites; cleanup removes the bound Auth user with
+ * the row (`cleanupUserTestData`).
+ */
 export async function signUpAndAuthenticate(
-  apiRequest: ApiRequestFixture,
+  _apiRequest: ApiRequestFixture,
   page: Page,
   cleanupState: WardrobeCleanupState,
   testInfo: TestInfo,
   prefix: string
 ): Promise<string> {
-  const signup = await apiRequest({
-    method: 'POST',
-    path: '/api/v1/auth/signup',
-    baseUrl: environment.apiBaseUrl,
-    body: {
-      email: `${buildUniqueId(prefix, testInfo)}@example.test`,
-      birthdate: '1990-06-15',
-    },
+  const { userId } = await signUpVerifiedMember({
+    apiBaseUrl: environment.apiBaseUrl,
+    email: `${buildUniqueId(prefix, testInfo)}@example.test`,
+    birthdate: '1990-06-15',
   })
-  expect(signup.status).toBe(201)
-  const signupBody = signupResponseSchema.parse(signup.body)
-  cleanupState.userId = signupBody.userId
-  const accessToken = localE2EAccessToken(signupBody.userId)
+  cleanupState.userId = userId
+  const accessToken = localE2EAccessToken(userId)
   cleanupState.accessToken = accessToken
 
   await seedWebSession(page, accessToken)

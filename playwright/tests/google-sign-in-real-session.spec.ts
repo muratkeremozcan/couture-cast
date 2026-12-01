@@ -15,6 +15,7 @@ import { expect, test } from '../support/fixtures/merged-fixtures'
 import {
   createRealCommunityAuthAccount,
   localAuthUsersByEmail,
+  proveAddressOnSignup,
   readGeneratedCommunityCode,
   realCommunityEmail,
   realSessionSkipReason,
@@ -244,16 +245,12 @@ test(
   CONSENT_REQUIRED,
   async ({ page, apiRequest }) => {
     const email = realCommunityEmail()
-    const signup = await apiRequest<{ userId: string }>({
-      method: 'POST',
-      baseUrl: 'http://127.0.0.1:4077',
-      path: '/api/v1/auth/signup',
-      body: { email, birthdate: birthdate(14) },
-    })
-    expect(signup.status).toBe(201)
+    // Story 8.1: the teen account is created through the verified finish step; the helper
+    // fails unless it answers 201.
+    const appUserId = await signupRealCommunityAppUser(apiRequest, email, birthdate(14))
     const teen = await createRealCommunityAuthAccount({
       email,
-      appUserId: signup.body.userId,
+      appUserId,
       mapping: 'email',
       label: 'otp-resign-teen',
     })
@@ -355,44 +352,39 @@ test(
 )
 
 test(
-  'E-OFF-TEEN-EMAIL: a new 14-year-old signs up by email, signs in with a code and lands home',
+  'E-OFF-TEEN-EMAIL: a new 14-year-old proves the address with a code, finishes with a birthdate and lands home',
   EXPECTED_AUTH_ERRORS,
   async ({ page }) => {
     const email = realCommunityEmail()
+    // Story 8.1: email signup proves the address before anything is stored. The address is
+    // recorded with the harness first (no app account yet) so the owned Auth proxy issues
+    // its code; the finish step then asks the birthdate, as it does for Google.
+    const teen = await createRealCommunityAuthAccount({
+      email,
+      appUserId: null,
+      mapping: 'no-app-account',
+      label: 'off-email-teen',
+    })
     await page.goto('/signup')
-    await page.locator('input[name="email"]').fill(email)
-    await page.locator('input[name="birthdate"]').fill(birthdate(14))
+    await proveAddressOnSignup(page, teen)
+
+    await expect(page).toHaveURL(`${WEB}/signup/finish?door=signup`)
+    expect(await accounts(email)).toEqual([])
+    await page.getByLabel('Birthdate').fill(birthdate(14))
     await expect(page.getByText(GUARDIAN_COPY)).toHaveCount(0)
     await page.getByRole('button', { name: 'Create account' }).click()
-    await expect(
-      page.getByText('Account created. Sign in with your email to continue.')
-    ).toBeVisible()
-    // TEA sign-off N-3: the page links to the next step, and the form is done.
-    await expect(page.getByRole('button', { name: 'Create account' })).toHaveCount(0)
-    await expect(page.getByText(GUARDIAN_COPY)).toHaveCount(0)
 
+    await expect(page).toHaveURL(`${WEB}/`)
+    expect(await sessionAuthUserId(page)).toBe(teen.authUserId)
+    await expect(page.getByText(GUARDIAN_COPY)).toHaveCount(0)
+    await expect(page.getByText('This account is unavailable')).toHaveCount(0)
     const [account, ...extra] = await accounts(email)
     expect(extra).toEqual([])
     expect(account!.profile!.preferences).toEqual({
       compliance: { accountStatus: 'active', guardianConsentRequired: false },
     })
-    const teen = await createRealCommunityAuthAccount({
-      email,
-      appUserId: account!.id,
-      mapping: 'email',
-      label: 'off-email-teen',
-    })
-    await page.getByTestId('signup-sign-in-to-continue').click()
-    await expect(page).toHaveURL(`${WEB}/signin`)
-    await page.locator('input[name="email"]').fill(email)
-    await page.locator('button[type="submit"]').click()
-    await page.locator('input[name="code"]').waitFor({ state: 'visible' })
-    await page.locator('input[name="code"]').fill(readGeneratedCommunityCode(teen))
-    await page.locator('button[type="submit"]').click()
-
-    await expect(page).toHaveURL(`${WEB}/`)
-    expect(await sessionAuthUserId(page)).not.toBeNull()
-    await expect(page.getByText('This account is unavailable')).toHaveCount(0)
+    // The row is bound to the identity that proved the address.
+    expect(account!.auth_user_id).toBe(teen.authUserId)
   }
 )
 
@@ -401,16 +393,16 @@ test(
   EXPECTED_AUTH_ERRORS,
   async ({ page, apiRequest }) => {
     const person = standInPerson('google-off-pending-teen')
-    const signup = await apiRequest<{ userId: string }>({
-      method: 'POST',
-      baseUrl: 'http://127.0.0.1:4077',
-      path: '/api/v1/auth/signup',
-      body: { email: person.email, birthdate: birthdate(14) },
-    })
-    expect(signup.status).toBe(201)
+    // Story 8.1: the account is created through the verified finish step, which also creates
+    // the email Auth user the Google identity links to below.
+    const appUserId = await signupRealCommunityAppUser(
+      apiRequest,
+      person.email,
+      birthdate(14)
+    )
     // The stored state Chloe and Mila had before the migration: still waiting on a guardian.
     await prisma.userProfile.update({
-      where: { user_id: signup.body.userId },
+      where: { user_id: appUserId },
       data: {
         preferences: {
           compliance: {
@@ -425,7 +417,7 @@ test(
     // links to the existing Auth user).
     const teen = await createRealCommunityAuthAccount({
       email: person.email,
-      appUserId: signup.body.userId,
+      appUserId,
       mapping: 'email',
       label: 'off-pending-teen-otp',
     })

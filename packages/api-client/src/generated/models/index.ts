@@ -20323,25 +20323,6 @@ export type ShopThisLookGarmentCategoryEnum =
   (typeof ShopThisLookGarmentCategoryEnum)[keyof typeof ShopThisLookGarmentCategoryEnum]
 
 /**
- *
- * @export
- * @interface SignupInput
- */
-export interface SignupInput {
-  /**
-   *
-   * @type {string}
-   * @memberof SignupInput
-   */
-  email: string
-  /**
-   * Invariant enforced at runtime and NOT expressible in this schema: beyond the YYYY-MM-DD pattern, the value must be a real calendar date. The pattern alone accepts 2026-02-31 and 2026-13-01; both are rejected here.
-   * @type {string}
-   * @memberof SignupInput
-   */
-  birthdate: string
-}
-/**
  * @type SignupResponse
  * guardianConsentRequired is a function of accountStatus, never independent of it, so each variant fixes both together. Treat accountStatus as the source of truth; a response where the two disagree is unrepresentable.
  * @export

@@ -27,6 +27,7 @@ import {
   CONSENT_REQUIRED_TAG,
   e2eConsentPolicy,
 } from '../../support/helpers/guardian-consent-policy'
+import { signUpVerifiedMember } from '../../support/helpers/verified-signup'
 
 type GuardianInvitationPayload = {
   teenId: string
@@ -76,20 +77,18 @@ test.describe(
       )
 
       await log.step('Arrange: create a teen account that requires guardian consent.')
-      const signupResponse = await apiRequest({
-        method: 'POST',
-        path: '/api/v1/auth/signup',
-        baseUrl,
-        body: teenSignupPayload,
+      // Story 8.1: the account is created from a verified identity through the finish step;
+      // the helper fails unless it answers 201. Cleanup removes the bound Auth user too.
+      const { signup: signupBody } = await signUpVerifiedMember({
+        apiBaseUrl: baseUrl,
+        email: teenSignupPayload.email,
+        birthdate: teenSignupPayload.birthdate,
       })
-
-      expect(signupResponse.status).toBe(201)
-      const signupBody = signupResponseSchema.parse(signupResponse.body)
       cleanupTargets.push({
         teenEmail: teenSignupPayload.email,
         teenId: signupBody.userId,
       })
-      await validateSchema(signupResponseSchema, signupResponse.body, {
+      await validateSchema(signupResponseSchema, signupBody, {
         shape: {
           age: 15,
           accountStatus: 'pending_guardian_consent',
@@ -253,14 +252,12 @@ test.describe('Guardian consent off: a teen needs no guardian', () => {
   }, testInfo) => {
     const baseUrl = resolveApiBaseUrl(testInfo)
     const payload = createTeenSignupPayload(testInfo, 'guardian-off-teen', 14)
-    const signup = await apiRequest({
-      method: 'POST',
-      path: '/api/v1/auth/signup',
-      baseUrl,
-      body: payload,
+    // Story 8.1: the account is created from a verified identity through the finish step.
+    const { signup: teen } = await signUpVerifiedMember({
+      apiBaseUrl: baseUrl,
+      email: payload.email,
+      birthdate: payload.birthdate,
     })
-    expect(signup.status).toBe(201)
-    const teen = signupResponseSchema.parse(signup.body)
     cleanupTargets.push({ teenEmail: payload.email, teenId: teen.userId })
     expect(teen).toMatchObject({
       accountStatus: 'active',

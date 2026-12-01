@@ -64,7 +64,6 @@ async function expectTags(
 const realTest = test.extend<{ member: SeededMember }>({
   member: async ({ apiRequest }, use, testInfo) => {
     const member = await signUpAdultMember(
-      apiRequest,
       environment.apiBaseUrl,
       `${buildUniqueId('garment-detail', testInfo)}@example.test`
     )

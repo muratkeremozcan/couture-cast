@@ -81,6 +81,7 @@ import {
   standInIdentity,
 } from './lib/google-native-flows.mjs'
 import { manifestBundleUrl } from './lib/expo-manifest-bundle-url.mjs'
+import { signUpVerifiedMember, verifiedSignupAuthConfig } from './lib/verified-signup.mjs'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const mobileRoot = path.join(repoRoot, 'apps/mobile')
@@ -301,18 +302,20 @@ async function main() {
   }
 
   /**
-   * The flow's app account through the product signup endpoint, as E-LINK and E-TEEN-RESIGN-OTP
-   * do: an eligible adult, or a 14-year-old the guardian lock refuses.
+   * The flow's app account through the product email signup, as E-LINK and E-TEEN-RESIGN-OTP
+   * do: an eligible adult, or a 14-year-old the guardian lock refuses. Since Story 8.1 that is a
+   * verified email identity on this run's local Auth, then the finish step
+   * (`scripts/lib/verified-signup.mjs`); the address was recorded first, so the run's Auth
+   * cleanup deletes the identity, and the flow's Google sign-in links its stand-in identity to it.
    */
   const createMember = async (flow, email) => {
-    const response = await fetch(`${API_BASE_URL}/api/v1/auth/signup`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email, birthdate: memberBirthdate(flow) }),
+    const member = await signUpVerifiedMember({
+      apiBaseUrl: API_BASE_URL,
+      email,
+      birthdate: memberBirthdate(flow),
+      config: verifiedSignupAuthConfig(supabase),
     })
-    if (response.status !== 201)
-      throw new Error(`The member signup answered ${response.status}`)
-    return String((await response.json()).userId)
+    return member.userId
   }
 
   /** The stored state the 2026-11-15 production loop left two real teens in. */

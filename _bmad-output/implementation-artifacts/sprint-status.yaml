@@ -168,7 +168,7 @@ development_status:
   # Created 2026-12-01 from the deferred-work ledger and story specs; context in epic-8-context.md.
   # Delivery order: 8-1 to 8-7, then 6-15b to 6-15e above, then 8-8 to 8-14. One PR at a time.
   epic-8: contexted
-  8-1-email-signup-database-identity-safety: ready-for-dev
+  8-1-email-signup-database-identity-safety: in-progress
   8-2-ai-look-ideas-direct-openai-provider: done
   8-3-community-backend-correctness: done
   8-4-affiliate-catalog-validation-neutral-fallback: done

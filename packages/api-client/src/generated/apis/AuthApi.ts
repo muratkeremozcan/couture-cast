@@ -16,7 +16,6 @@ import type {
   FederatedSignupInput,
   FederatedSignupStatusResponse,
   GuardianConsentInput,
-  SignupInput,
   SignupResponse,
   TrackedResponse,
 } from '../models/index'
@@ -27,10 +26,6 @@ export interface ApiV1AuthGuardianConsentPostRequest {
 
 export interface ApiV1AuthSignupFederatedPostRequest {
   federatedSignupInput: FederatedSignupInput
-}
-
-export interface ApiV1AuthSignupPostRequest {
-  signupInput: SignupInput
 }
 
 /**
@@ -175,8 +170,8 @@ export class AuthApi extends runtime.BaseAPI {
   }
 
   /**
-   * Story 6.17 D3: called after a Google sign-in whose profile check answered 401.
-   * Decide whether a federated identity needs the finish step
+   * Story 6.17 D3, Story 8.1: called after an email code or Google sign-in whose profile check found no account. A row bound to a different Auth identity answers 401.
+   * Decide whether a verified identity needs the finish step
    */
   async apiV1AuthSignupFederatedGetRaw(
     initOverrides?: RequestInit | runtime.InitOverrideFunction
@@ -188,8 +183,8 @@ export class AuthApi extends runtime.BaseAPI {
   }
 
   /**
-   * Story 6.17 D3: called after a Google sign-in whose profile check answered 401.
-   * Decide whether a federated identity needs the finish step
+   * Story 6.17 D3, Story 8.1: called after an email code or Google sign-in whose profile check found no account. A row bound to a different Auth identity answers 401.
+   * Decide whether a verified identity needs the finish step
    */
   async apiV1AuthSignupFederatedGet(
     initOverrides?: RequestInit | runtime.InitOverrideFunction
@@ -238,8 +233,8 @@ export class AuthApi extends runtime.BaseAPI {
   }
 
   /**
-   * Story 6.17 D3: runs the signup age gate on the submitted birthdate and creates the account for the verified bearer address. Under 13 deletes the Auth identity.
-   * Create the account for a verified federated identity
+   * Story 6.17 D3, Story 8.1: the only signup route. Runs the age gate on the submitted birthdate (adult active, 13 to 15 pending guardian consent, under 13 refused) and creates the account for the verified bearer address, bound to that Auth identity. Under 13 deletes the Auth identity.
+   * Create the account for a verified identity
    */
   async apiV1AuthSignupFederatedPostRaw(
     requestParameters: ApiV1AuthSignupFederatedPostRequest,
@@ -253,8 +248,8 @@ export class AuthApi extends runtime.BaseAPI {
   }
 
   /**
-   * Story 6.17 D3: runs the signup age gate on the submitted birthdate and creates the account for the verified bearer address. Under 13 deletes the Auth identity.
-   * Create the account for a verified federated identity
+   * Story 6.17 D3, Story 8.1: the only signup route. Runs the age gate on the submitted birthdate (adult active, 13 to 15 pending guardian consent, under 13 refused) and creates the account for the verified bearer address, bound to that Auth identity. Under 13 deletes the Auth identity.
+   * Create the account for a verified identity
    */
   async apiV1AuthSignupFederatedPost(
     requestParameters: ApiV1AuthSignupFederatedPostRequest,
@@ -264,62 +259,6 @@ export class AuthApi extends runtime.BaseAPI {
       requestParameters,
       initOverrides
     )
-    return await response.value()
-  }
-
-  /**
-   * Creates request options for apiV1AuthSignupPost without sending the request
-   */
-  async apiV1AuthSignupPostRequestOpts(
-    requestParameters: ApiV1AuthSignupPostRequest
-  ): Promise<runtime.RequestOpts> {
-    if (requestParameters['signupInput'] == null) {
-      throw new runtime.RequiredError(
-        'signupInput',
-        'Required parameter "signupInput" was null or undefined when calling apiV1AuthSignupPost().'
-      )
-    }
-
-    const queryParameters: any = {}
-
-    const headerParameters: runtime.HTTPHeaders = {}
-
-    headerParameters['Content-Type'] = 'application/json'
-
-    let urlPath = `/api/v1/auth/signup`
-
-    return {
-      path: urlPath,
-      method: 'POST',
-      headers: headerParameters,
-      query: queryParameters,
-      body: requestParameters['signupInput'],
-    }
-  }
-
-  /**
-   * Evaluates the submitted birthdate, blocks signups for children under 13, and flags 13-15 year olds for guardian consent.
-   * Create an account with age verification
-   */
-  async apiV1AuthSignupPostRaw(
-    requestParameters: ApiV1AuthSignupPostRequest,
-    initOverrides?: RequestInit | runtime.InitOverrideFunction
-  ): Promise<runtime.ApiResponse<SignupResponse>> {
-    const requestOptions = await this.apiV1AuthSignupPostRequestOpts(requestParameters)
-    const response = await this.request(requestOptions, initOverrides)
-
-    return new runtime.JSONApiResponse(response)
-  }
-
-  /**
-   * Evaluates the submitted birthdate, blocks signups for children under 13, and flags 13-15 year olds for guardian consent.
-   * Create an account with age verification
-   */
-  async apiV1AuthSignupPost(
-    requestParameters: ApiV1AuthSignupPostRequest,
-    initOverrides?: RequestInit | runtime.InitOverrideFunction
-  ): Promise<SignupResponse> {
-    const response = await this.apiV1AuthSignupPostRaw(requestParameters, initOverrides)
     return await response.value()
   }
 }

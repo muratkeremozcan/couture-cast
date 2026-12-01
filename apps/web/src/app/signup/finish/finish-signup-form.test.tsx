@@ -126,6 +126,7 @@ beforeEach(async () => {
   session.read.mockResolvedValue({
     accessToken: 'signed-waiting-identity',
     email: 'waiting@synthetic.test',
+    emailCode: false,
   })
   session.cancel.mockResolvedValue(undefined)
   session.awaiting.mockResolvedValue(null)
@@ -145,11 +146,46 @@ afterEach(() => {
 describe('W-A11Y-FOCUS: the finish step opens on its only question', () => {
   it('moves focus to the birthdate field and shows the Google address read-only', async () => {
     const field = await renderForm()
+    expect(screen.getByText(strings.finishIntro)).toBeVisible()
+    expect(screen.getByText(strings.googleAccount)).toBeVisible()
     await waitFor(() => expect(field).toHaveFocus())
     expect(screen.getByTestId('finish-signup-email')).toHaveTextContent(
       'waiting@synthetic.test'
     )
     expect(screen.queryByRole('textbox', { name: /email/i })).toBeNull()
+  })
+})
+
+// Story 8.1 AC4: an email-code identity reaches the finish step too; the step names the
+// verified address without talking about Google.
+describe('Story 8.1: the finish step after an email code', () => {
+  it('says the email is verified and labels the address as email', async () => {
+    session.read.mockResolvedValue({
+      accessToken: 'email-code-identity',
+      email: 'new-person@synthetic.test',
+      emailCode: true,
+    })
+    await renderForm({ door: 'signup' })
+    expect(screen.getByText(strings.finishIntroEmail)).toBeVisible()
+    expect(screen.getByText(strings.email)).toBeVisible()
+    expect(screen.queryByText(strings.googleAccount)).toBeNull()
+    expect(screen.getByTestId('finish-signup-email')).toHaveTextContent(
+      'new-person@synthetic.test'
+    )
+  })
+
+  it('fills the preview birthdate on a plain from=preview signup', async () => {
+    const draft = createGuestPreviewState(Date.now(), SAMPLE_CATALOG)
+    const snapshot = { state: draft, persistent: true }
+    preview.load.mockResolvedValue(snapshot)
+    preview.snapshot.mockReturnValue(snapshot)
+    const date = birthdate(30)
+    webGuestPreviewBirthdate.remember(draft, date)
+    session.finish.mockResolvedValue({ kind: 'signed_in' })
+    const field = await renderForm({ fromPreview: true, door: 'signup' })
+    await waitFor(() => expect(field).toHaveValue(date))
+    fireEvent.click(screen.getByRole('button', { name: strings.create }))
+    await waitFor(() => expect(session.finish).toHaveBeenCalledExactlyOnceWith(date))
   })
 })
 
@@ -291,6 +327,33 @@ describe('W-UNDERAGE: the refusal clears stored guest preview state', () => {
     fireEvent.change(input, { target: { value: birthdate(10) } })
     fireEvent.click(screen.getByRole('button', { name: strings.create }))
     await waitFor(() => expect(preview.clear).toHaveBeenCalledTimes(1))
+  })
+})
+
+// Story 8.1 (moved from the email signup form): a failure the visitor can retry (an API
+// outage or a network drop, both `unavailable`) keeps the stored guest preview and the
+// remembered birthdate, and leaves nobody anywhere.
+describe('W-RETRYABLE: a retryable failure keeps the guest preview', () => {
+  it('keeps the preview and the birthdate, says so, and stays on the step', async () => {
+    const draft = createGuestPreviewState(Date.now(), SAMPLE_CATALOG)
+    const snapshot = { state: draft, persistent: true }
+    preview.load.mockResolvedValue(snapshot)
+    preview.snapshot.mockReturnValue(snapshot)
+    const date = birthdate(30)
+    webGuestPreviewBirthdate.remember(draft, date)
+    session.finish.mockResolvedValue({ kind: 'unavailable' })
+    const field = await renderForm({ fromPreview: true, door: 'signup' })
+    await waitFor(() => expect(field).toHaveValue(date))
+    fireEvent.click(screen.getByRole('button', { name: strings.create }))
+    await waitFor(() =>
+      expect(screen.getByTestId('finish-signup-message')).toHaveTextContent(
+        strings.createUnavailable
+      )
+    )
+    expect(preview.clear).not.toHaveBeenCalled()
+    expect(replace).not.toHaveBeenCalled()
+    expect(field).toHaveValue(date)
+    expect(webGuestPreviewBirthdate.read()).toBe(date)
   })
 })
 

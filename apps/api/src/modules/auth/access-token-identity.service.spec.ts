@@ -1,6 +1,6 @@
 import { CommunityUnavailableException } from '../community/community-availability.js'
 import { UnauthorizedException } from '@nestjs/common'
-import type { PrismaClient } from '@prisma/client'
+import { Prisma, type PrismaClient } from '@prisma/client'
 import type { Request } from 'express'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -31,17 +31,26 @@ function mockSupabaseUser(body: unknown, status = 200) {
   return fetchMock
 }
 
-function createService(user: { id: string } | null = null) {
-  const findFirst = vi.fn().mockResolvedValue(user ? [user] : [])
+/** Story 8.1: the Auth identity the email-mapped rows below are bound to by default. */
+const AUTH_ID = 'auth-identity-1'
+
+function createService(user: { id: string; auth_user_id?: string | null } | null = null) {
+  const findFirst = vi
+    .fn()
+    .mockResolvedValue(user ? [{ auth_user_id: AUTH_ID, ...user }] : [])
   const profileLookup = vi.fn().mockResolvedValue(null)
+  const claim = vi.fn().mockResolvedValue({ count: 1 })
+  const boundLookup = vi.fn().mockResolvedValue(null)
   const prisma = {
-    user: { findMany: findFirst },
+    user: { findMany: findFirst, updateMany: claim, findUnique: boundLookup },
     userProfile: { findUnique: profileLookup },
   }
 
   return {
     findFirst,
     profileLookup,
+    claim,
+    boundLookup,
     service: new AccessTokenIdentityService(prisma as unknown as PrismaClient),
   }
 }
@@ -126,6 +135,7 @@ describe('AccessTokenIdentityService', () => {
 
   it('maps a confirmed verified email when trusted app user metadata is absent', async () => {
     mockSupabaseUser({
+      id: AUTH_ID,
       app_metadata: { app_role: 'guardian' },
       email: 'USER@Example.com',
       email_confirmed_at: '2026-07-13T12:00:00.000Z',
@@ -146,8 +156,97 @@ describe('AccessTokenIdentityService', () => {
           mode: 'insensitive',
         },
       },
-      select: { id: true },
+      select: { id: true, auth_user_id: true },
       take: 2,
+    })
+  })
+
+  describe('Story 8.1 ownership invariant', () => {
+    const verified = {
+      id: AUTH_ID,
+      app_metadata: { app_role: 'guardian' },
+      email: 'member@example.com',
+      email_confirmed_at: '2026-07-13T12:00:00.000Z',
+    }
+
+    it('claims an unbound row for its verified owner on first sign-in', async () => {
+      mockSupabaseUser(verified)
+      const { service, claim } = createService({ id: 'legacy-row', auth_user_id: null })
+
+      await expect(service.resolveIdentity('token')).resolves.toEqual({
+        userId: 'legacy-row',
+        role: 'guardian',
+      })
+      expect(claim).toHaveBeenCalledWith({
+        where: { id: 'legacy-row', auth_user_id: null },
+        data: { auth_user_id: AUTH_ID },
+      })
+    })
+
+    it('refuses a row bound to a different identity and writes nothing', async () => {
+      mockSupabaseUser(verified)
+      const { service, claim } = createService({
+        id: 'owned-row',
+        auth_user_id: 'auth-identity-other',
+      })
+
+      await expect(service.resolveIdentity('token')).rejects.toBeInstanceOf(
+        UnauthorizedException
+      )
+      expect(claim).not.toHaveBeenCalled()
+    })
+
+    it('refuses when a concurrent claim bound the row to another identity first', async () => {
+      mockSupabaseUser(verified)
+      const { service, claim, boundLookup } = createService({
+        id: 'legacy-row',
+        auth_user_id: null,
+      })
+      claim.mockResolvedValue({ count: 0 })
+      boundLookup.mockResolvedValue({ auth_user_id: 'auth-identity-other' })
+
+      await expect(service.resolveIdentity('token')).rejects.toBeInstanceOf(
+        UnauthorizedException
+      )
+    })
+
+    it('accepts a concurrent claim by the same identity', async () => {
+      mockSupabaseUser(verified)
+      const { service, claim, boundLookup } = createService({
+        id: 'legacy-row',
+        auth_user_id: null,
+      })
+      claim.mockResolvedValue({ count: 0 })
+      boundLookup.mockResolvedValue({ auth_user_id: AUTH_ID })
+
+      await expect(service.resolveIdentity('token')).resolves.toMatchObject({
+        userId: 'legacy-row',
+      })
+    })
+
+    it('refuses an identity that already owns a different row (unique binding)', async () => {
+      mockSupabaseUser(verified)
+      const { service, claim } = createService({ id: 'legacy-row', auth_user_id: null })
+      claim.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+          code: 'P2002',
+          clientVersion: 'test',
+        })
+      )
+
+      await expect(service.resolveIdentity('token')).rejects.toBeInstanceOf(
+        UnauthorizedException
+      )
+    })
+
+    it('refuses a verified email identity that carries no Auth id', async () => {
+      mockSupabaseUser({ ...verified, id: undefined })
+      const { service, findFirst } = createService({ id: 'legacy-row' })
+
+      await expect(service.resolveIdentity('token')).rejects.toBeInstanceOf(
+        UnauthorizedException
+      )
+      expect(findFirst).not.toHaveBeenCalled()
     })
   })
 
@@ -516,7 +615,7 @@ describe('AccessTokenIdentityService', () => {
     'maps verified OTP email to the canonical app identity with profile birthdate %s',
     async (birthdate, role) => {
       mockSupabaseUser({
-        id: 'different-supabase-principal',
+        id: AUTH_ID,
         email: 'existing@synthetic.test',
         email_confirmed_at: '2026-01-01T00:00:00Z',
         user_metadata: { app_role: 'admin', app_user_id: 'spoofed-identity' },
@@ -537,6 +636,7 @@ describe('AccessTokenIdentityService', () => {
   describe('role resolution from Supabase app metadata', () => {
     it('rejects a verified email identity whose application profile has no eligible age', async () => {
       mockSupabaseUser({
+        id: AUTH_ID,
         email: 'user@example.com',
         confirmed_at: '2026-07-13T12:00:00Z',
       })
@@ -546,7 +646,7 @@ describe('AccessTokenIdentityService', () => {
         UnauthorizedException
       )
       expect(findFirst).toHaveBeenCalledWith(
-        expect.objectContaining({ select: { id: true } })
+        expect.objectContaining({ select: { id: true, auth_user_id: true } })
       )
     })
 
@@ -574,6 +674,7 @@ describe('AccessTokenIdentityService', () => {
 
     it('ignores a blank trusted app_user_id and falls back to the confirmed email', async () => {
       mockSupabaseUser({
+        id: AUTH_ID,
         app_metadata: { app_role: 'guardian', app_user_id: '   ' },
         email: 'guardian@example.com',
         email_verified: true,

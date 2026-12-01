@@ -301,6 +301,8 @@ enum CommunitySanctionAppealStatus {
 model User {
   id                                  String                            @id @default(cuid())
   email                               String                            @unique
+  /// Story 8.1: the one Supabase Auth identity that owns this row; RLS and the API bind to it.
+  auth_user_id                        String?                           @unique
   created_at                          DateTime                          @default(now())
   updated_at                          DateTime                          @updatedAt
   profile                             UserProfile?

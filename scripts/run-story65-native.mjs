@@ -199,39 +199,52 @@ async function apiJson(method, pathname, { body, bearer, headers = {} } = {}) {
   return { status: response.status, body: text ? JSON.parse(text) : null }
 }
 
+/** Writes the account's row, replacing an earlier row for the same address. */
 function recordIdentity(account) {
   const file = path.join(harness, 'created-identities.json')
   const rows = fs.existsSync(file) ? readJson(file) : []
-  fs.writeFileSync(file, `${JSON.stringify([...rows, account], null, 2)}\n`, {
+  const kept = rows.filter((row) => row.email !== account.email)
+  fs.writeFileSync(file, `${JSON.stringify([...kept, account], null, 2)}\n`, {
     mode: 0o600,
   })
 }
 
+/**
+ * Story 8.1: an app account exists only after a verified session finishes signup. The Auth user
+ * is created and recorded first, so the owned proxy issues its code (nodeBearer) and cleanup
+ * finds it even if the finish fails; the finish then binds the new app user to it.
+ */
 async function provisionAccount(admin, { mapping, label }) {
   const email = `story65-real-${randomUUID()}@example.test`
-  const signup = await apiJson('POST', '/api/v1/auth/signup', {
-    body: { email, birthdate: '1990-06-15' },
-  })
-  if (signup.status !== 201) throw new Error(`Owned app signup failed: ${signup.status}`)
-  const appUserId = signup.body.userId
   const { data, error } = await admin.auth.admin.createUser({
     email,
     email_confirm: true,
-    ...(mapping === 'metadata'
-      ? { app_metadata: { app_user_id: appUserId, app_role: 'guardian' } }
-      : {}),
   })
   if (error || !data.user) throw new Error('Owned local Auth account creation failed.')
-  if (data.user.id === appUserId)
-    throw new Error('The auth/app identity mismatch is required.')
   const account = {
-    appUserId,
+    appUserId: null,
     authUserId: data.user.id,
     email,
     mapping,
     issueMode: 'generated',
     label,
   }
+  recordIdentity(account)
+  const signup = await apiJson('POST', '/api/v1/auth/signup/federated', {
+    bearer: await nodeBearer(account),
+    body: { birthdate: '1990-06-15' },
+  })
+  if (signup.status !== 201) throw new Error(`Owned app signup failed: ${signup.status}`)
+  const appUserId = signup.body.userId
+  if (appUserId === account.authUserId)
+    throw new Error('The auth/app identity mismatch is required.')
+  if (mapping === 'metadata') {
+    const updated = await admin.auth.admin.updateUserById(account.authUserId, {
+      app_metadata: { app_user_id: appUserId, app_role: 'guardian' },
+    })
+    if (updated.error) throw new Error('Owned local Auth metadata mapping failed.')
+  }
+  account.appUserId = appUserId
   recordIdentity(account)
   return account
 }

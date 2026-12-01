@@ -340,7 +340,7 @@ export function realSessionConsentPolicy(env = process.env) {
  * named that way and missing here would run nowhere; real-session-harness.spec.ts checks.
  */
 export const REAL_SESSION_SPEC_PATTERN =
-  /(community-real-session(-identity)?|guest-preview-real-session|google-sign-in-real-session|signed-in-landing-real-session|settings-locations-real-session|wardrobe-upload-account-switch-real-session|settings-sections-real-session)\.spec\.ts$/
+  /(community-real-session(-identity)?|guest-preview-real-session|google-sign-in-real-session|signed-in-landing-real-session|settings-locations-real-session|wardrobe-upload-account-switch-real-session|settings-sections-real-session|email-signup-real-session)\.spec\.ts$/
 
 /** A full policy-off run counts both Chromium and iPhone WebKit landing cases. */
 export const EXPECTED_REAL_SESSION_TESTS = 67

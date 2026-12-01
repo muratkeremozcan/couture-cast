@@ -59,6 +59,7 @@ import {
 } from '../support/helpers/deployed-api'
 import { localE2EAccessToken } from '../support/helpers/local-e2e-token'
 import { writePhoneJpegWithin } from '../support/helpers/phone-camera-photo'
+import { createVerifiedIdentity } from '../support/helpers/verified-signup'
 import { VERCEL_FUNCTION_MAX_BODY_BYTES } from '../support/helpers/vercel-function-body-limit'
 import { pageFetch, putGarmentBytesAsWeb } from '../support/helpers/web-storage-upload'
 
@@ -146,15 +147,20 @@ test.describe('Garment upload on a deployment @deployed-smoke', () => {
       // The premise of the whole case: this body is one a Vercel Function would refuse.
       expect(bytes.byteLength).toBeGreaterThan(VERCEL_FUNCTION_MAX_BODY_BYTES)
 
-      const signup = await deployed(testInfo, baseUrl, '/api/v1/auth/signup', {
+      // Story 8.1: an account needs a verified identity. The helper creates one in the
+      // Supabase project the preview API verifies against, and the finish step goes through
+      // `deployed` so it carries the preview's protection cookie.
+      const identity = await createVerifiedIdentity(
+        `${buildUniqueId('deployed-upload', testInfo)}@example.com`
+      )
+      const signup = await deployed(testInfo, baseUrl, '/api/v1/auth/signup/federated', {
         method: 'POST',
-        body: {
-          email: `${buildUniqueId('deployed-upload', testInfo)}@example.com`,
-          birthdate: '1990-06-15',
-        },
+        headers: { Authorization: `Bearer ${identity.accessToken}` },
+        body: { birthdate: '1990-06-15' },
       })
-      expect(signup.status).toBe(201)
-      const { userId } = signupResponseSchema.parse(await jsonOf(signup))
+      const signupBody = await jsonOf(signup)
+      expect(signup.status, JSON.stringify(signupBody)).toBe(201)
+      const { userId } = signupResponseSchema.parse(signupBody)
       accessToken = localE2EAccessToken(userId)
       const headers = { Authorization: `Bearer ${accessToken}` }
 

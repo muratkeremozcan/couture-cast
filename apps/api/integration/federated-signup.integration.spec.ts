@@ -102,10 +102,25 @@ let app: INestApplication
 let url: string
 let nativeFetch: typeof fetch
 
+/**
+ * Story 8.1: Supabase keeps one Auth user per address and links Google and email-code sign-ins
+ * to it, so the double does the same: a live Auth user for the lowercased address is reused, and
+ * a deleted one is replaced by a new id. An explicit `id` override still wins.
+ */
+const liveAuthIds = new Map<string, string>()
+function authIdFor(email: string) {
+  const key = email.toLowerCase()
+  const existing = liveAuthIds.get(key)
+  if (existing && !deletedAuthUsers.has(existing)) return existing
+  const id = randomUUID()
+  liveAuthIds.set(key, id)
+  return id
+}
+
 function googleUser(email: string, overrides: Partial<AuthUser> = {}) {
   const bearer = `fed-bearer-${randomUUID()}`
   const user: AuthUser = {
-    id: randomUUID(),
+    id: authIdFor(email),
     email,
     email_verified: true,
     email_confirmed_at: new Date().toISOString(),
@@ -169,11 +184,49 @@ function signedIn(
   })
 }
 
+/** Story 8.1: an email-code identity, as `verifyOtp` leaves it. */
+function emailUser(email: string, overrides: Partial<AuthUser> = {}) {
+  return googleUser(email, {
+    app_metadata: { provider: 'email', providers: ['email'] },
+    user_metadata: {},
+    ...overrides,
+  })
+}
+
+/**
+ * Story 8.1 AC4: email signup is the verified-identity route. The code is verified first, then
+ * the birthdate goes to `POST /signup/federated` with that identity's bearer.
+ */
 function emailSignup(email: string, birth: string) {
+  const { bearer } = emailUser(email)
+  return federated('POST', bearer, { birthdate: birth })
+}
+
+/** The removed unauthenticated route, called the way pre-8.1 clients did. */
+function unauthenticatedSignup(email: string, birth: string) {
   return nativeFetch(`${url}/api/v1/auth/signup`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ email, birthdate: birth }),
+  })
+}
+
+/** A row the removed route could create before Story 8.1: profile set, no Auth identity bound. */
+async function legacyUnboundAccount(email: string, age: number) {
+  const accountStatus = age >= 16 ? 'active' : 'pending_guardian_consent'
+  return prisma.user.create({
+    data: {
+      email,
+      profile: {
+        create: {
+          birthdate: birthdateForAge(age),
+          preferences: {
+            compliance: { accountStatus, guardianConsentRequired: age < 16 },
+          },
+        },
+      },
+      comfort_profile: { create: {} },
+    },
   })
 }
 
@@ -592,7 +645,10 @@ describe('A-FED-CREATE: POST creates the account from the verified address', () 
       201
     )
     const [account] = await accountsFor(email)
-    const stored = JSON.stringify(account)
+    // Story 8.1: the Supabase Auth user id is the binding itself; no Google value rides with it.
+    const { auth_user_id: boundAuthUserId, ...rest } = account!
+    expect(boundAuthUserId).toBe(user.id)
+    const stored = JSON.stringify(rest)
     for (const value of [
       'Ada Federated',
       String(user.user_metadata!.picture),
@@ -696,7 +752,8 @@ describe('A-FED-BOUNDARY: the email signup age gate, unchanged', () => {
 
   it('refuses a future date as under 13, as email signup does, and deletes the identity', async () => {
     const value = isoDate(new Date(Date.now() + 86_400_000 * 30))
-    const viaEmail = await emailSignup(address(), value)
+    const emailAddress = address()
+    const viaEmail = await emailSignup(emailAddress, value)
     expect([
       viaEmail.status,
       ((await viaEmail.json()) as { message: string }).message,
@@ -708,7 +765,12 @@ describe('A-FED-BOUNDARY: the email signup age gate, unchanged', () => {
       response.status,
       ((await response.json()) as { message: string }).message,
     ]).toEqual([403, AGE_GATE_MESSAGES.underage])
-    expect(admin.deleteUser.mock.calls).toEqual([[user.id]])
+    // Story 8.1: the email-code identity is deleted on refusal too.
+    expect(admin.deleteUser.mock.calls).toEqual([
+      [liveAuthIds.get(emailAddress.toLowerCase())],
+      [user.id],
+    ])
+    expect(await accountsFor(emailAddress)).toEqual([])
     expect(await accountsFor(email)).toEqual([])
   })
 })
@@ -830,17 +892,19 @@ describe('A-FED-409: an address that already has an account', () => {
     expect(profileCompletedCalls()).toHaveLength(1)
   })
 
-  it('A-PREREG-PINNED: a pre-registered row signs in with its stored birthdate (D4)', async () => {
+  it('A-PREREG-PINNED: a legacy unbound row signs in with its stored birthdate (D4, 8.1 residual)', async () => {
     const email = address()
-    const signup = (await (await emailSignup(email, birthdate(17))).json()) as {
-      userId: string
-    }
-    const { bearer } = googleUser(email)
+    const legacy = await legacyUnboundAccount(email, 17)
+    const { bearer, user } = googleUser(email)
     expect(await (await federated('GET', bearer)).json()).toEqual({ status: 'complete' })
     await expect(identity.resolveIdentity(bearer)).resolves.toEqual({
-      userId: signup.userId,
+      userId: legacy.id,
       role: 'teen',
     })
+    // The first verified sign-in claims the unbound row.
+    expect(
+      (await prisma.user.findUniqueOrThrow({ where: { id: legacy.id } })).auth_user_id
+    ).toBe(user.id)
   })
 })
 
@@ -947,18 +1011,16 @@ describe('L-FINISH: ordered pairs and races on account creation', () => {
     expect(await accountsFor(email)).toHaveLength(1)
   })
 
-  it('L-FINISH-VS-EMAIL-SIGNUP: federated first, then email signup is refused', async () => {
+  it('L-FINISH-VS-EMAIL-SIGNUP: federated first, then email signup answers 409', async () => {
     const email = address()
     const { bearer } = googleUser(email)
     expect((await federated('POST', bearer, { birthdate: birthdate(30) })).status).toBe(
       201
     )
-    const refused = await emailSignup(email, birthdate(30))
-    expect(refused.status).toBe(400)
-    expect(((await refused.json()) as { message: string }).message).toBe(
-      'Email already registered'
-    )
-    expect(await accountsFor(email)).toHaveLength(1)
+    const before = await accountsFor(email)
+    const refused = await emailSignup(email, birthdate(14))
+    expect(refused.status).toBe(409)
+    expect(await accountsFor(email)).toEqual(before)
   })
 
   it('L-FINISH-VS-EMAIL-SIGNUP: concurrent attempts leave one account', async () => {
@@ -1287,6 +1349,7 @@ describe('A-OFF: guardian consent off (the default)', () => {
     expect(viaEmail.status).toBe(403)
     expect(await viaEmail.json()).toMatchObject({ message: AGE_GATE_MESSAGES.underage })
     expect(await accountsFor(tooYoung)).toEqual([])
+    const emailChildId = liveAuthIds.get(tooYoung.toLowerCase())
 
     const { bearer: childBearer, user } = googleUser(address())
     const viaGoogle = await federated('POST', childBearer, {
@@ -1297,7 +1360,7 @@ describe('A-OFF: guardian consent off (the default)', () => {
       message: AGE_GATE_MESSAGES.underage,
       code: 'underage',
     })
-    expect(admin.deleteUser.mock.calls).toEqual([[user.id]])
+    expect(admin.deleteUser.mock.calls).toEqual([[emailChildId], [user.id]])
 
     const birthday = address()
     const onTheDay = await emailSignup(birthday, birthdayToday(13))
@@ -1449,5 +1512,217 @@ describe('L-POLICY-FLIP: a policy change between creation and the next request',
       new GuardianConsentStateService(prisma).canTeenAccess(teen!.id)
     ).resolves.toBe(true)
     expect(await (await federated('GET', bearer)).json()).toEqual({ status: 'complete' })
+  })
+})
+
+// Learning path Step 104: Email signup and database identity safety.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-104-email-signup-and-database-identity-safety
+// Story 8.1: email signup proves the address before any row exists, and a row bound to one Auth
+// identity is never reachable from another. Plan:
+// _bmad-output/test-artifacts/test-design/cc81-email-signup-identity-safety-test-design.md
+describe('Story 8.1 email signup on the verified-identity route', () => {
+  const rowFor = (id: string) =>
+    prisma.user.findUniqueOrThrow({
+      where: { id },
+      include: { profile: true, comfort_profile: true },
+    })
+
+  it('8.1-INT-01: the unauthenticated signup route is gone and writes nothing', async () => {
+    const email = address()
+    const response = await unauthenticatedSignup(email, birthdate(30))
+    expect(response.status).toBe(404)
+    expect(await accountsFor(email)).toEqual([])
+    // A verified bearer does not revive it either.
+    const { bearer } = emailUser(email)
+    const withBearer = await nativeFetch(`${url}/api/v1/auth/signup`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ email, birthdate: birthdate(30) }),
+    })
+    expect(withBearer.status).toBe(404)
+    expect(await accountsFor(email)).toEqual([])
+    expect(profileCompletedCalls()).toEqual([])
+  })
+
+  it('8.1-INT-03: a pre-registration attempt leaves nothing, and the owner signs up with their own birthdate', async () => {
+    const email = address()
+    expect((await unauthenticatedSignup(email.toUpperCase(), birthdate(12))).status).toBe(
+      404
+    )
+    expect(await accountsFor(email)).toEqual([])
+
+    const owner = emailUser(email)
+    expect(await (await federated('GET', owner.bearer)).json()).toEqual({
+      status: 'needs_birthdate',
+    })
+    const created = await federated('POST', owner.bearer, { birthdate: birthdate(30) })
+    expect(created.status).toBe(201)
+    const { userId } = (await created.json()) as { userId: string }
+    const row = await rowFor(userId)
+    expect(row.email).toBe(email)
+    expect(row.auth_user_id).toBe(owner.user.id)
+    expect(isoDate(row.profile!.birthdate!)).toBe(birthdate(30))
+    expect(row.comfort_profile).not.toBeNull()
+  })
+
+  it('8.1-INT-04: an email-code adult gets one active account bound to that identity', async () => {
+    const email = address()
+    const { bearer, user } = emailUser(email)
+    const response = await federated('POST', bearer, { birthdate: birthdate(30) })
+    expect(response.status).toBe(201)
+    const body = (await response.json()) as { userId: string; accountStatus: string }
+    expect(body.accountStatus).toBe('active')
+    const accounts = await accountsFor(email)
+    expect(accounts).toHaveLength(1)
+    expect(accounts[0]!.auth_user_id).toBe(user.id)
+    await expect(identity.resolveIdentity(bearer)).resolves.toEqual({
+      userId: body.userId,
+      role: 'guardian',
+    })
+  })
+
+  it('8.1-INT-06: an email-code person under 13 is refused, stores nothing and loses the Auth identity', async () => {
+    const email = address()
+    const { bearer, user } = emailUser(email)
+    const response = await federated('POST', bearer, { birthdate: birthdate(12) })
+    expect(response.status).toBe(403)
+    expect(((await response.json()) as { code?: string }).code).toBe('underage')
+    expect(admin.deleteUser.mock.calls).toEqual([[user.id]])
+    expect(await accountsFor(email)).toEqual([])
+  })
+
+  it('8.1-INT-07: another verified identity only ever creates its own address', async () => {
+    const victimEmail = address()
+    const victim = (await (await emailSignup(victimEmail, birthdate(30))).json()) as {
+      userId: string
+    }
+    const before = await rowFor(victim.userId)
+
+    const attackerEmail = address()
+    const attacker = emailUser(attackerEmail)
+    const named = await federated('POST', attacker.bearer, {
+      birthdate: birthdate(14),
+      email: victimEmail,
+    })
+    expect(named.status).toBe(400)
+    const own = await federated('POST', attacker.bearer, { birthdate: birthdate(14) })
+    expect(own.status).toBe(201)
+
+    expect(await rowFor(victim.userId)).toEqual(before)
+    expect(await accountsFor(victimEmail)).toHaveLength(1)
+    expect((await accountsFor(attackerEmail))[0]!.auth_user_id).toBe(attacker.user.id)
+  })
+
+  it('8.1-INT-08: the owner cannot overwrite a stored birthdate', async () => {
+    const email = address()
+    const owner = emailUser(email)
+    const created = (await (
+      await federated('POST', owner.bearer, { birthdate: birthdate(14) })
+    ).json()) as { userId: string }
+    const before = await rowFor(created.userId)
+    const again = await federated('POST', owner.bearer, { birthdate: birthdate(30) })
+    expect(again.status).toBe(409)
+    expect(await rowFor(created.userId)).toEqual(before)
+  })
+
+  it('8.1-INT-09: a profile-less row bound to one identity refuses another identity for the same address', async () => {
+    const email = address()
+    const { guardian } = await guardianOnlyRow(email)
+    const ownerId = randomUUID()
+    await prisma.user.update({
+      where: { id: guardian.id },
+      data: { auth_user_id: ownerId },
+    })
+    const before = await rowFor(guardian.id)
+
+    const other = emailUser(email, { id: randomUUID() })
+    expect((await federated('GET', other.bearer)).status).toBe(401)
+    expect(
+      (await federated('POST', other.bearer, { birthdate: birthdate(40) })).status
+    ).toBe(401)
+    expect(await rowFor(guardian.id)).toEqual(before)
+    expect(admin.deleteUser).not.toHaveBeenCalled()
+
+    const owner = emailUser(email, { id: ownerId })
+    expect(
+      (await federated('POST', owner.bearer, { birthdate: birthdate(40) })).status
+    ).toBe(201)
+    expect(isoDate((await rowFor(guardian.id)).profile!.birthdate!)).toBe(birthdate(40))
+  })
+
+  it('8.1-INT-12: a row bound to identity B refuses identity C with the same verified address', async () => {
+    const email = address()
+    const owner = emailUser(email)
+    const created = (await (
+      await federated('POST', owner.bearer, { birthdate: birthdate(30) })
+    ).json()) as { userId: string }
+    const before = await rowFor(created.userId)
+
+    const intruder = emailUser(email.toUpperCase(), { id: randomUUID() })
+    await expect(identity.resolveIdentity(intruder.bearer)).rejects.toMatchObject({
+      status: 401,
+    })
+    expect((await signedIn('GET', '/api/v1/user/profile', intruder.bearer)).status).toBe(
+      401
+    )
+    expect((await federated('GET', intruder.bearer)).status).toBe(401)
+    expect(
+      (await federated('POST', intruder.bearer, { birthdate: birthdate(14) })).status
+    ).toBe(401)
+    expect((await signedIn('GET', '/api/v1/user/profile', owner.bearer)).status).toBe(200)
+    expect(await rowFor(created.userId)).toEqual(before)
+  })
+
+  it('8.1-INT-13: the first verified sign-in claims an unbound row and a second identity is refused', async () => {
+    const email = address()
+    const legacy = await legacyUnboundAccount(email, 30)
+    const first = emailUser(email)
+    await expect(identity.resolveIdentity(first.bearer)).resolves.toMatchObject({
+      userId: legacy.id,
+    })
+    expect((await rowFor(legacy.id)).auth_user_id).toBe(first.user.id)
+
+    const second = emailUser(email, { id: randomUUID() })
+    await expect(identity.resolveIdentity(second.bearer)).rejects.toMatchObject({
+      status: 401,
+    })
+    expect((await rowFor(legacy.id)).auth_user_id).toBe(first.user.id)
+  })
+
+  it('8.1-INT-14: an identity bound to one row cannot claim another row after an address change', async () => {
+    const firstEmail = address()
+    const owner = emailUser(firstEmail)
+    const created = (await (
+      await federated('POST', owner.bearer, { birthdate: birthdate(30) })
+    ).json()) as { userId: string }
+    const otherEmail = address()
+    const legacy = await legacyUnboundAccount(otherEmail, 30)
+    const legacyBefore = await rowFor(legacy.id)
+
+    // Supabase now reports the second address for the same Auth user.
+    owner.user.email = otherEmail
+    await expect(identity.resolveIdentity(owner.bearer)).rejects.toMatchObject({
+      status: 401,
+    })
+    expect((await federated('GET', owner.bearer)).status).toBe(401)
+    expect(
+      (await federated('POST', owner.bearer, { birthdate: birthdate(30) })).status
+    ).toBe(401)
+    expect(await rowFor(legacy.id)).toEqual(legacyBefore)
+    expect((await rowFor(created.userId)).auth_user_id).toBe(owner.user.id)
+  })
+
+  it('8.1-INT-10: two identities racing to claim one unbound row bind exactly one', async () => {
+    const email = address()
+    const legacy = await legacyUnboundAccount(email, 30)
+    const a = emailUser(email, { id: randomUUID() })
+    const b = emailUser(email, { id: randomUUID() })
+    const outcomes = await Promise.allSettled([
+      identity.resolveIdentity(a.bearer),
+      identity.resolveIdentity(b.bearer),
+    ])
+    expect(outcomes.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(1)
+    const winner = outcomes[0].status === 'fulfilled' ? a.user.id : b.user.id
+    expect((await rowFor(legacy.id)).auth_user_id).toBe(winner)
   })
 })

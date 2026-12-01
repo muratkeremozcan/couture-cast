@@ -7,10 +7,13 @@ import { isWardrobePathSegment } from '@couture/utils'
 import type { Page } from '@playwright/test'
 import { realSessionSkipReason as harnessSkipReason } from '../../../scripts/e2e-real-session/harness.mjs'
 import {
+  readIdentities,
   recordCreatedIdentity,
   recordPendingIdentity,
+  writeIdentities,
 } from '../../../scripts/e2e-real-session/identities.mjs'
 import type { ApiRequestFixture } from './api-test'
+import { finishSignup } from './verified-signup'
 import { localMailpitUrl } from '../../../scripts/lib/local-supabase-ports.mjs'
 
 export type RealCommunityAccount = {
@@ -101,20 +104,82 @@ export async function removeRealSessionGarmentObjects(userId: string): Promise<v
 
 export const realCommunityEmail = () => `story65-real-${randomUUID()}@example.test`
 
-/** Creates an eligible adult app account through the product signup endpoint. */
-export async function signupRealCommunityAppUser(
-  apiRequest: ApiRequestFixture,
-  email: string
-): Promise<string> {
-  harnessDirectory()
-  const response = await apiRequest({
-    method: 'POST',
-    baseUrl: 'http://127.0.0.1:4077',
-    path: '/api/v1/auth/signup',
-    body: { email, birthdate: '1990-06-15' },
+const REAL_SESSION_API = 'http://127.0.0.1:4077'
+
+/** The Auth user id this run already recorded for `email`, when one exists. */
+function recordedAuthUserId(directory: string, email: string): string | undefined {
+  const row = readIdentities(directory).find(
+    (candidate) => candidate.pending !== true && candidate.email === email
+  )
+  return typeof row?.authUserId === 'string' ? row.authUserId : undefined
+}
+
+/** Replaces the created row for `account.email` in place, so cleanup sees one row per user. */
+function replaceRecordedIdentity(directory: string, account: RealCommunityAccount) {
+  const rows = readIdentities(directory)
+  const index = rows.findIndex(
+    (row) => row.pending !== true && row.email === account.email
+  )
+  if (index === -1) rows.push(account)
+  else rows[index] = account
+  writeIdentities(directory, rows)
+}
+
+/**
+ * A real signed session for an Auth user this run created, minted from Node: Auth Admin issues
+ * a magic link token hash and `verifyOtp` exchanges it, so the bearer is a genuine verified
+ * identity. It goes straight to Supabase, so the harness proxy records no OTP for it.
+ */
+async function mintRealSessionBearer(email: string, authUserId: string): Promise<string> {
+  const link = await adminClient().auth.admin.generateLink({ type: 'magiclink', email })
+  const tokenHash = link.data?.properties?.hashed_token
+  if (link.error || !tokenHash) throw new Error('Owned sign-in token issuance failed.')
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  if (!anonKey) throw new Error('The public Auth configuration is unavailable.')
+  const auth = createClient(new URL(process.env.SUPABASE_URL ?? '').href, anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  }).auth
+  const { data, error } = await auth.verifyOtp({
+    token_hash: tokenHash,
+    type: 'magiclink',
   })
-  if (response.status !== 201) throw new Error('Owned eligible app signup failed.')
-  return signupResponseSchema.parse(response.body).userId
+  if (error || !data.session) throw new Error('Owned sign-in token verification failed.')
+  if (data.session.user.id !== authUserId)
+    throw new Error('The verified Auth subject does not match the owned account.')
+  return data.session.access_token
+}
+
+/**
+ * Creates an app account the way the product does since Story 8.1: a verified Auth identity
+ * for the address first (recorded write-ahead like every harness identity), then the finish
+ * step `POST /api/v1/auth/signup/federated` with that identity's bearer and the birthdate.
+ * The row is bound to the identity, so a later `createRealCommunityAuthAccount` for the same
+ * address reuses that Auth user instead of creating a second one.
+ *
+ * `_apiRequest` stays for the existing call sites. The finish call goes through plain fetch
+ * (playwright-utils deviation) so the minted bearer never reaches request logs.
+ */
+export async function signupRealCommunityAppUser(
+  _apiRequest: ApiRequestFixture,
+  email: string,
+  birthdate = '1990-06-15'
+): Promise<string> {
+  const directory = harnessDirectory()
+  const account = await createRealCommunityAuthAccount({
+    email,
+    appUserId: null,
+    mapping: 'email',
+    label: 'verified-signup',
+  })
+  const bearer = await mintRealSessionBearer(email, account.authUserId)
+  const finish = await finishSignup(REAL_SESSION_API, bearer, { birthdate })
+  if (finish.status !== 201)
+    throw new Error(`Owned verified signup finish answered ${finish.status}.`)
+  const appUserId = signupResponseSchema.parse(finish.body).userId
+  if (appUserId === account.authUserId)
+    throw new Error('The auth/app identity mismatch is required.')
+  replaceRecordedIdentity(directory, { ...account, appUserId })
+  return appUserId
 }
 
 /**
@@ -122,6 +187,10 @@ export async function signupRealCommunityAppUser(
  * bundles. Every identity is recorded write-ahead (`scripts/e2e-real-session/identities.mjs`):
  * a pending row before the Auth Admin call, so a worker stopped mid-call still leaves the
  * address for cleanup to resolve, then the full account, which the Auth harness issues OTPs for.
+ *
+ * Story 8.1: an address that already signed up through `signupRealCommunityAppUser` owns a
+ * verified Auth user; that user is reused (its app metadata applied) and its row rewritten
+ * with this account's mapping and label.
  */
 export async function createRealCommunityAuthAccount(options: {
   email: string
@@ -139,6 +208,20 @@ export async function createRealCommunityAuthAccount(options: {
     mapping: options.mapping,
     issueMode: options.issueMode ?? 'generated',
     label: options.label,
+  }
+  const existing = recordedAuthUserId(directory, options.email)
+  if (existing) {
+    if (options.appMetadata) {
+      const updated = await admin.auth.admin.updateUserById(existing, {
+        app_metadata: options.appMetadata,
+      })
+      if (updated.error) throw new Error('Owned local Auth metadata update failed.')
+    }
+    const account: RealCommunityAccount = { ...pending, authUserId: existing }
+    replaceRecordedIdentity(directory, account)
+    if (existing === options.appUserId)
+      throw new Error('The auth/app identity mismatch is required.')
+    return account
   }
   recordPendingIdentity(directory, pending)
   const { data, error } = await admin.auth.admin.createUser({
@@ -279,6 +362,22 @@ export async function signInRealCommunityWeb(
   await page.locator('input[name="code"]').fill(secret)
   await page.locator('button[type="submit"]').click()
   await page.waitForURL('http://127.0.0.1:3077/')
+}
+
+/**
+ * Story 8.1: the signup page's email step. The address proves itself with a real code from the
+ * owned Auth proxy (the account must be recorded first, with no app account yet), and the app
+ * then routes to the finish step, which asks the birthdate.
+ */
+export async function proveAddressOnSignup(page: Page, account: RealCommunityAccount) {
+  // playwright-utils deviation: the standard provider issues bypass tokens; this lane proves real OTP UI.
+  const form = page.getByTestId('signup-email-code-form')
+  await form.locator('input[name="email"]').fill(account.email)
+  await form.locator('button[type="submit"]').click()
+  const code = form.locator('input[name="code"]')
+  await code.waitFor({ state: 'visible' })
+  await code.fill(readGeneratedCommunityCode(account))
+  await form.locator('button[type="submit"]').click()
 }
 
 /**

@@ -122,7 +122,8 @@ const analytics = { capture: vi.fn() }
 const queue = { listCases: vi.fn(), getCase: vi.fn() }
 const prisma = {
   moderationErasureRequest: { findUnique: vi.fn().mockResolvedValue(null) },
-  user: { findMany: vi.fn().mockResolvedValue([{ id: 'member-1' }]) },
+  // Story 8.1: the email-mapped row is bound to the self-made member's Auth identity (a7).
+  user: { findMany: vi.fn().mockResolvedValue([{ id: 'member-1', auth_user_id: 'a7' }]) },
   userProfile: {
     findUnique: vi.fn().mockResolvedValue({
       birthdate: new Date('1985-05-05T00:00:00.000Z'),

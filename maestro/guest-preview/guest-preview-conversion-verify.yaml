@@ -3,7 +3,12 @@
 # CC-7.21: _bmad-output/project-knowledge/learning-path-step-by-step.md#step-78-first-look-and-account-save
 # Real-stack mobile conversion, step 2 of 2. The
 # signed-out runner runs it right after maestro/guest-preview-conversion.yaml, on the
-# sign-in screen that flow leaves open.
+# signup screen that flow leaves open with the code field showing.
+#
+# Learning path Step 104: Email signup and database identity safety.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-104-email-signup-and-database-identity-safety
+# Story 8.1 AC4 and AC6: the verified code leads to the finish step, which carries the preview's
+# birthdate and creates the account only now, in the order the Google signup already uses.
 #
 # MAESTRO_OTP arrives only as process environment, never argv or artifacts. The runner keeps
 # this run's debug output in a private directory, publishes only a redacted log and report,
@@ -16,7 +21,7 @@ tags:
   - maestro
 env:
   CODE_LABEL: 'Email code'
-  VERIFY: 'Verify code'
+  ADULT_BIRTHDATE: '1990-05-05'
   PROPOSED_THERMAL: 'How warm you feel: I tend to feel cold'
   PROPOSED_WIND: 'How wind feels: Wind bothers me'
   PROPOSED_RAIN: 'When you pack for rain: I pack often'
@@ -24,7 +29,7 @@ env:
 ---
 - extendedWaitUntil:
     visible:
-      id: 'signin-code-input'
+      id: 'signup-code-input'
     timeout: 15000
 # The same field selection maestro/story65/signin-verify.yaml proved on each platform.
 - runFlow:
@@ -32,7 +37,7 @@ env:
       platform: iOS
     commands:
       - tapOn:
-          id: 'signin-code-input'
+          id: 'signup-code-input'
 - runFlow:
     when:
       platform: Android
@@ -44,9 +49,26 @@ env:
 - inputText: ${MAESTRO_OTP}
 - hideKeyboard:
     optional: true
-- tapOn: ${VERIFY}
+- tapOn:
+    id: 'signup-submit'
 
-# D7, D8: a preview sign-in with a stored proposal lands on the carryover review.
+# Story 8.1: a verified address with no account reaches the finish step. The preview's age-gate
+# birthdate is already filled in; creating the account is the first write.
+- extendedWaitUntil:
+    visible:
+      id: 'finish-signup-birthdate'
+    timeout: 45000
+    label: 'The verified address without an account reached the finish step'
+- assertVisible:
+    id: 'finish-signup-email'
+    text: ${GUEST_PREVIEW_EMAIL}
+- assertVisible:
+    id: 'finish-signup-birthdate'
+    text: ${ADULT_BIRTHDATE}
+- tapOn:
+    id: 'finish-signup-create'
+
+# D7, D8: a preview signup with a stored proposal lands on the carryover review.
 - extendedWaitUntil:
     visible:
       id: 'guest-preview-review-proposed'

@@ -28,13 +28,11 @@ import {
   federatedSignupStatusResponseSchema,
   guardianConsentInputSchema,
   guardianConsentResponseSchema,
-  signupInputSchema,
   signupResponseSchema,
   type FederatedSignupInput,
   type FederatedSignupRefusalCode,
   type FederatedSignupStatusResponse,
   type GuardianConsentInput,
-  type SignupInput,
   type SignupResponse,
 } from '../../contracts/http'
 import { interactiveTransaction } from '../../prisma/prisma-client.js'
@@ -105,20 +103,6 @@ function complianceFor(gate: AgeGate) {
   }
 }
 
-function isUniqueConstraintError(
-  error: unknown
-): error is Prisma.PrismaClientKnownRequestError {
-  if (error instanceof Prisma.PrismaClientKnownRequestError) {
-    return error.code === 'P2002'
-  }
-
-  if (typeof error !== 'object' || error === null || !('code' in error)) {
-    return false
-  }
-
-  return error.code === 'P2002'
-}
-
 @Injectable()
 export class AuthService {
   private readonly logger = createBaseLogger().child({ feature: 'auth' })
@@ -133,18 +117,20 @@ export class AuthService {
   ) {}
 
   /**
-   * Shared account creation (Story 6.17 D3): email signup and the federated finish step
-   * create the same rows. Runs inside the caller's address lock.
+   * Account creation for a verified identity (Story 6.17 D3, Story 8.1): email code and
+   * Google signups both finish here, and the row is bound to the identity that verified the
+   * address. Runs inside the caller's address lock.
    */
   private createAccount(
     tx: Prisma.TransactionClient,
-    email: string,
+    identity: VerifiedSupabaseIdentity,
     birthdate: Date,
     gate: AgeGate
   ) {
     return tx.user.create({
       data: {
-        email,
+        email: identity.email,
+        auth_user_id: identity.authUserId,
         profile: {
           create: {
             birthdate,
@@ -187,63 +173,40 @@ export class AuthService {
     })
   }
 
-  async signUp(input: SignupInput, options: SignUpOptions = {}) {
-    const parsed = signupInputSchema.safeParse(input)
-    if (!parsed.success) {
-      throw new BadRequestException('Invalid signup payload')
-    }
-
-    const birthdate = parseBirthdate(parsed.data.birthdate)
-    const gate = evaluateAgeGate(
-      birthdate,
-      options.today ?? new Date(),
-      resolveGuardianConsentPolicy()
-    )
-
-    if (!gate.allowed) {
-      throw new ForbiddenException(gate.message)
-    }
-
-    // One account per address whatever its case: verified-email identity mapping treats
-    // case variants as ambiguous and denies every one of them. The column's unique index
-    // is case-sensitive, so the check runs under a transaction lock on the lowercased
-    // address; concurrent case-variant signups serialize and only the first is created.
-    // The address is stored as typed.
-    const normalized = parsed.data.email.toLowerCase()
-    let user: { id: string }
-    try {
-      user = await interactiveTransaction(this.prisma, async (tx) => {
-        await lockAddress(tx, normalized)
-        const existingUser = await tx.user.findFirst({
-          where: { email: { equals: normalized, mode: 'insensitive' } },
-          select: { id: true },
-        })
-        if (existingUser) {
-          throw new BadRequestException('Email already registered')
-        }
-        return this.createAccount(tx, parsed.data.email, birthdate, gate)
-      })
-    } catch (error) {
-      if (isUniqueConstraintError(error)) {
-        throw new BadRequestException('Email already registered')
-      }
-
-      throw error
-    }
-
-    return this.accountCreated(user.id, gate)
-  }
-
   /** Rows for a verified address, case-insensitively; two or more is ambiguous. */
   private addressRows(tx: Prisma.TransactionClient | PrismaClient, normalized: string) {
     return tx.user.findMany({
       where: { email: { equals: normalized, mode: 'insensitive' } },
       select: {
         id: true,
+        auth_user_id: true,
         profile: { select: { id: true, birthdate: true, preferences: true } },
       },
       take: 2,
     })
+  }
+
+  /**
+   * Story 8.1 ownership invariant: the address's one row, or none, provided neither the row
+   * nor the identity is bound elsewhere. A row bound to a different identity, or an identity
+   * that already owns a different row, is unusable.
+   */
+  private async ownedAddressRow(
+    tx: Prisma.TransactionClient | PrismaClient,
+    identity: VerifiedSupabaseIdentity
+  ) {
+    const rows = await this.addressRows(tx, identity.email.toLowerCase())
+    if (rows.length > 1) throw identityUnusable()
+    const row = rows[0]
+    if (row?.auth_user_id && row.auth_user_id !== identity.authUserId)
+      throw identityUnusable()
+    if (row?.auth_user_id === identity.authUserId) return row
+    const bound = await tx.user.findUnique({
+      where: { auth_user_id: identity.authUserId },
+      select: { id: true },
+    })
+    if (bound) throw identityUnusable()
+    return row
   }
 
   /**
@@ -252,9 +215,7 @@ export class AuthService {
    */
   async getFederatedSignupStatus(token: string): Promise<FederatedSignupStatusResponse> {
     const identity = await this.identityService.readVerifiedSupabaseIdentity(token)
-    const rows = await this.addressRows(this.prisma, identity.email.toLowerCase())
-    if (rows.length > 1) throw identityUnusable()
-    const account = rows[0]
+    const account = await this.ownedAddressRow(this.prisma, identity)
     const birthdate = account?.profile?.birthdate
     if (!account || !birthdate)
       return federatedSignupStatusResponseSchema.parse({ status: 'needs_birthdate' })
@@ -308,9 +269,7 @@ export class AuthService {
       async (tx) => {
         await lockAddress(tx, normalized)
         await this.rereadIdentity(token, identity)
-        const rows = await this.addressRows(tx, normalized)
-        if (rows.length > 1) throw identityUnusable()
-        const row = rows[0]
+        const row = await this.ownedAddressRow(tx, identity)
         if (row?.profile?.birthdate) throw accountConflict()
 
         if (!row) {
@@ -319,7 +278,7 @@ export class AuthService {
             await this.deleteRefusedIdentity(identity.authUserId)
             return { refused: true as const }
           }
-          const created = await this.createAccount(tx, identity.email, birthdate, gate)
+          const created = await this.createAccount(tx, identity, birthdate, gate)
           return { refused: false as const, userId: created.id }
         }
 
@@ -338,7 +297,7 @@ export class AuthService {
             )
         }
         if (!gate.allowed) return { refused: true as const }
-        await this.attachProfile(tx, row, birthdate, gate)
+        await this.attachProfile(tx, row, identity.authUserId, birthdate, gate)
         return { refused: false as const, userId: row.id }
       },
       FEDERATED_TRANSACTION_OPTIONS
@@ -354,9 +313,12 @@ export class AuthService {
       id: string
       profile: { id: string; preferences: Prisma.JsonValue | null } | null
     },
+    authUserId: string,
     birthdate: Date,
     gate: AgeGate
   ) {
+    // The row was unbound or bound to this identity (ownedAddressRow); bind it now.
+    await tx.user.update({ where: { id: row.id }, data: { auth_user_id: authUserId } })
     const existing =
       row.profile?.preferences &&
       typeof row.profile.preferences === 'object' &&

@@ -10,7 +10,6 @@ import {
   createSavedLocationResponseSchema,
   garmentListResponseSchema,
   ritualResponseSchema,
-  signupResponseSchema,
   suggestGarmentTagsResponseSchema,
   WARDROBE_GARMENT_SUBTYPE_HEADER,
 } from '@couture/api-client/contracts/http'
@@ -21,6 +20,7 @@ import { checkA11y, waitForAccessibilityReady } from '../support/helpers/accessi
 import { buildUniqueId, isNonLocalEnvironment } from '../support/helpers/api-test'
 import { cleanupWardrobeUserTestData } from '../support/helpers/user-test-data'
 import { localE2EAccessToken } from '../support/helpers/local-e2e-token'
+import { signUpVerifiedMember } from '../support/helpers/verified-signup'
 
 const environment = resolveEnvironmentConfig('local')
 const garmentFixturePath = path.resolve(
@@ -68,17 +68,12 @@ wardrobeTest.describe('Wardrobe Smart Tagging Flow', () => {
     ) => {
       const accessToken =
         await test.step('Create an isolated wardrobe user', async () => {
-          const signup = await apiRequest({
-            method: 'POST',
-            path: '/api/v1/auth/signup',
-            baseUrl: environment.apiBaseUrl,
-            body: {
-              email: `${buildUniqueId('wardrobe-smart-tagging', testInfo)}@example.test`,
-              birthdate: '1990-06-15',
-            },
+          // Story 8.1: the account is created from a verified identity through the finish step.
+          const signupBody = await signUpVerifiedMember({
+            apiBaseUrl: environment.apiBaseUrl,
+            email: `${buildUniqueId('wardrobe-smart-tagging', testInfo)}@example.test`,
+            birthdate: '1990-06-15',
           })
-          expect(signup.status).toBe(201)
-          const signupBody = signupResponseSchema.parse(signup.body)
           cleanupState.userId = signupBody.userId
           const token = localE2EAccessToken(signupBody.userId)
           cleanupState.accessToken = token

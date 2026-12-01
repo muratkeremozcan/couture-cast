@@ -44,12 +44,15 @@ test('writes a valid HTTP OpenAPI document for the initial contract slice', asyn
     }
 
     expect(paths['/api/health']).toBeDefined()
-    expect(paths['/api/v1/auth/signup']).toBeDefined()
-    expect(paths['/api/v1/auth/signup']?.post).toBeDefined()
-    expect(paths['/api/v1/auth/signup']?.post?.summary).toBe(
-      'Create an account with age verification'
+    // Story 8.1: signup needs a verified bearer; the unauthenticated route is gone.
+    expect(paths['/api/v1/auth/signup']).toBeUndefined()
+    expect(paths['/api/v1/auth/signup/federated']?.post?.summary).toBe(
+      'Create the account for a verified identity'
     )
-    expect(paths['/api/v1/auth/signup']?.post?.responses?.['201']).toBeDefined()
+    expect(paths['/api/v1/auth/signup/federated']?.post?.security).toEqual([
+      { bearerAuth: [] },
+    ])
+    expect(paths['/api/v1/auth/signup/federated']?.post?.responses?.['201']).toBeDefined()
     expect(paths['/api/v1/auth/guardian-consent']).toBeDefined()
     expect(paths['/api/v1/guardian/invitations']).toBeDefined()
     expect(paths['/api/v1/guardian/accept']).toBeDefined()

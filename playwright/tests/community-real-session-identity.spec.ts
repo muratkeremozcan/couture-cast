@@ -17,6 +17,7 @@ import {
   verifyRealCommunityOtp,
 } from '../support/helpers/community-real-session'
 import { expectCommunityFeedLoaded } from '../support/helpers/community-session'
+import { finishSignup } from '../support/helpers/verified-signup'
 
 const skipReason = realSessionSkipReason()
 test.skip(Boolean(skipReason), skipReason ?? '')
@@ -88,14 +89,19 @@ test('N1 case-insensitive duplicate app accounts make verified-email mapping amb
   const lower = realCommunityEmail()
   const mixed = lower.replace('story65-real-', 'Story65-Real-')
   const first = await signupRealCommunityAppUser(apiRequest, lower)
-  // Signup refuses a case variant of an existing address.
-  const refused = await apiRequest({
-    method: 'POST',
-    baseUrl: api,
-    path: '/api/v1/auth/signup',
-    body: { email: mixed, birthdate: '1990-06-15' },
+  // Story 8.1: an account is created only by the verified identity that owns the address, and
+  // Auth folds the address case, so a case variant reaches signup only as that same identity.
+  // Its second finish is refused.
+  const owner = await createRealCommunityAuthAccount({
+    email: lower,
+    appUserId: first,
+    mapping: 'email',
+    label: 'web-case-variant-owner',
   })
-  expect(refused.status).toBe(400)
+  const refused = await finishSignup(api, await verifyRealCommunityOtp(owner), {
+    birthdate: '1990-06-15',
+  })
+  expect(refused.status).toBe(409)
   // Rows created before that rule can still hold case variants. Seed one directly in the
   // owned UUID database so the resolver's ambiguity denial is exercised.
   const prisma = new PrismaClient({ datasourceUrl: process.env.DATABASE_URL })

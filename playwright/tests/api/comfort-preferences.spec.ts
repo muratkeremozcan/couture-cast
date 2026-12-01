@@ -8,6 +8,7 @@ import {
   isProdEnvironment,
   skipSyntheticAuthInProd,
 } from '../../support/helpers/api-test'
+import { signUpVerifiedMember } from '../../support/helpers/verified-signup'
 import { log } from '@seontechnologies/playwright-utils/log'
 import {
   comfortPreferencesResponseSchema,
@@ -20,7 +21,7 @@ test.describe('Comfort Preferences API – user personalized comfort settings', 
   let oldUiMode: string | undefined
   let testUserId = 'comfort-e2e-user'
 
-  test.beforeAll(async ({ apiRequest }, testInfo) => {
+  test.beforeAll(async ({}, testInfo) => {
     oldUiMode = process.env.API_E2E_UI_MODE
     process.env.API_E2E_UI_MODE = 'true'
 
@@ -33,17 +34,14 @@ test.describe('Comfort Preferences API – user personalized comfort settings', 
     // so production gets no signup (or location) written by this suite.
     if (isProdEnvironment(testInfo)) return
 
+    // Story 8.1: the account is created from a verified identity through the finish step.
     const signupPayload = createTeenSignupPayload(testInfo, 'comfort-e2e-user')
-    const signupResponse = await apiRequest({
-      method: 'POST',
-      path: '/api/v1/auth/signup',
-      baseUrl,
-      body: signupPayload,
+    const member = await signUpVerifiedMember({
+      apiBaseUrl: baseUrl,
+      email: signupPayload.email,
+      birthdate: signupPayload.birthdate,
     })
-
-    if (signupResponse.status === 201) {
-      testUserId = (signupResponse.body as { userId: string }).userId
-    }
+    testUserId = member.userId
   })
 
   test.afterAll(() => {

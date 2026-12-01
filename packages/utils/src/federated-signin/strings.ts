@@ -13,6 +13,8 @@ export type FederatedSignInStrings = {
   finishing: string
   finishTitle: string
   finishIntro: string
+  /** Story 8.1: the finish step's intro for an address proved with an email code. */
+  finishIntroEmail: string
   googleAccount: string
   birthdate: string
   birthdateHint: string
@@ -53,8 +55,6 @@ export type FederatedSignInStrings = {
   signupIntro: string
   backHome: string
   email: string
-  /** After an email signup: the account exists, sign in to use it. */
-  signupCreated: string
 }
 
 export const FEDERATED_SIGNIN_STRINGS: Readonly<
@@ -72,6 +72,7 @@ export const FEDERATED_SIGNIN_STRINGS: Readonly<
     finishing: 'Finishing sign-in…',
     finishTitle: 'Finish setup',
     finishIntro: 'You signed in with Google. Add your birthdate to make your account.',
+    finishIntroEmail: 'Your email is verified. Add your birthdate to make your account.',
     googleAccount: 'Google account',
     birthdate: 'Birthdate',
     birthdateHint: 'We use your birthdate only to check your age.',
@@ -109,11 +110,11 @@ export const FEDERATED_SIGNIN_STRINGS: Readonly<
     invalidGuardianEmail: 'Enter a valid guardian email address.',
     inviteFailed: 'The guardian invitation could not be sent. Try again.',
     signupEyebrow: 'Age check',
-    signupHeading: 'Enter your birthdate',
-    signupIntro: 'You must be 13 or older to make an account.',
+    signupHeading: 'Create your account',
+    signupIntro:
+      'Verify your email with a code, then add your birthdate. You must be 13 or older.',
     backHome: 'Back home',
     email: 'Email',
-    signupCreated: 'Account created. Sign in with your email to continue.',
   },
   'en-CA': {
     continueWithGoogle: 'Continue with Google',
@@ -127,6 +128,7 @@ export const FEDERATED_SIGNIN_STRINGS: Readonly<
     finishing: 'Finishing sign-in…',
     finishTitle: 'Finish setup',
     finishIntro: 'You signed in with Google. Add your birthdate to make your account.',
+    finishIntroEmail: 'Your email is verified. Add your birthdate to make your account.',
     googleAccount: 'Google account',
     birthdate: 'Birthdate',
     birthdateHint: 'We use your birthdate only to check your age.',
@@ -164,11 +166,11 @@ export const FEDERATED_SIGNIN_STRINGS: Readonly<
     invalidGuardianEmail: 'Enter a valid guardian email address.',
     inviteFailed: 'The guardian invitation could not be sent. Try again.',
     signupEyebrow: 'Age check',
-    signupHeading: 'Enter your birthdate',
-    signupIntro: 'You must be 13 or older to make an account.',
+    signupHeading: 'Create your account',
+    signupIntro:
+      'Verify your email with a code, then add your birthdate. You must be 13 or older.',
     backHome: 'Back home',
     email: 'Email',
-    signupCreated: 'Account created. Sign in with your email to continue.',
   },
   'es-419': {
     continueWithGoogle: 'Continuar con Google',
@@ -183,6 +185,8 @@ export const FEDERATED_SIGNIN_STRINGS: Readonly<
     finishTitle: 'Termina el registro',
     finishIntro:
       'Ya iniciaste sesión con Google. Escribe tu fecha de nacimiento para crear tu cuenta.',
+    finishIntroEmail:
+      'Tu correo está verificado. Escribe tu fecha de nacimiento para crear tu cuenta.',
     googleAccount: 'Cuenta de Google',
     birthdate: 'Fecha de nacimiento',
     birthdateHint: 'Solo usamos tu fecha de nacimiento para comprobar tu edad.',
@@ -222,12 +226,11 @@ export const FEDERATED_SIGNIN_STRINGS: Readonly<
     invalidGuardianEmail: 'Escribe un correo válido para el tutor.',
     inviteFailed: 'No se pudo enviar la invitación al tutor. Vuelve a intentarlo.',
     signupEyebrow: 'Control de edad',
-    signupHeading: 'Escribe tu fecha de nacimiento',
-    signupIntro: 'Debes tener 13 años o más para crear una cuenta.',
+    signupHeading: 'Crea tu cuenta',
+    signupIntro:
+      'Verifica tu correo con un código y luego escribe tu fecha de nacimiento. Debes tener 13 años o más.',
     backHome: 'Volver al inicio',
     email: 'Correo electrónico',
-    signupCreated:
-      'Cuenta creada. Inicia sesión con tu correo electrónico para continuar.',
   },
   'fr-CA': {
     continueWithGoogle: 'Continuer avec Google',
@@ -242,6 +245,8 @@ export const FEDERATED_SIGNIN_STRINGS: Readonly<
     finishTitle: 'Termine ton inscription',
     finishIntro:
       'Tu es connecté avec Google. Entre ta date de naissance pour créer ton compte.',
+    finishIntroEmail:
+      'Ton courriel est vérifié. Entre ta date de naissance pour créer ton compte.',
     googleAccount: 'Compte Google',
     birthdate: 'Date de naissance',
     birthdateHint: 'On utilise ta date de naissance seulement pour vérifier ton âge.',
@@ -281,12 +286,11 @@ export const FEDERATED_SIGNIN_STRINGS: Readonly<
     invalidGuardianEmail: 'Entrez une adresse courriel valide pour le tuteur.',
     inviteFailed: "L'invitation au tuteur n'a pas pu être envoyée. Réessayez.",
     signupEyebrow: 'Vérification de l’âge',
-    signupHeading: 'Entre ta date de naissance',
-    signupIntro: 'Tu dois avoir 13 ans ou plus pour créer un compte.',
+    signupHeading: 'Crée ton compte',
+    signupIntro:
+      'Vérifie ton courriel avec un code, puis entre ta date de naissance. Tu dois avoir 13 ans ou plus.',
     backHome: "Retour à l'accueil",
     email: 'Adresse courriel',
-    signupCreated:
-      'Compte créé. Connectez-vous avec votre adresse courriel pour continuer.',
   },
   'fr-FR': {
     continueWithGoogle: 'Continuer avec Google',
@@ -301,6 +305,8 @@ export const FEDERATED_SIGNIN_STRINGS: Readonly<
     finishTitle: 'Termine ton inscription',
     finishIntro:
       'Tu es connecté avec Google. Saisis ta date de naissance pour créer ton compte.',
+    finishIntroEmail:
+      'Ton e-mail est vérifié. Saisis ta date de naissance pour créer ton compte.',
     googleAccount: 'Compte Google',
     birthdate: 'Date de naissance',
     birthdateHint: 'On utilise ta date de naissance seulement pour vérifier ton âge.',
@@ -339,12 +345,11 @@ export const FEDERATED_SIGNIN_STRINGS: Readonly<
     invalidGuardianEmail: 'Saisissez une adresse e-mail valide pour le tuteur.',
     inviteFailed: "L'invitation au tuteur n'a pas pu être envoyée. Réessayez.",
     signupEyebrow: 'Vérification de l’âge',
-    signupHeading: 'Saisis ta date de naissance',
-    signupIntro: 'Tu dois avoir 13 ans ou plus pour créer un compte.',
+    signupHeading: 'Crée ton compte',
+    signupIntro:
+      'Vérifie ton e-mail avec un code, puis saisis ta date de naissance. Tu dois avoir 13 ans ou plus.',
     backHome: "Retour à l'accueil",
     email: 'Adresse e-mail',
-    signupCreated:
-      'Compte créé. Connectez-vous avec votre adresse e-mail pour continuer.',
   },
   'tr-TR': {
     continueWithGoogle: 'Google ile devam et',
@@ -358,6 +363,7 @@ export const FEDERATED_SIGNIN_STRINGS: Readonly<
     finishing: 'Giriş tamamlanıyor…',
     finishTitle: 'Kaydını tamamla',
     finishIntro: 'Google ile giriş yaptın. Hesap açmak için doğum tarihini gir.',
+    finishIntroEmail: 'E-postan doğrulandı. Hesap açmak için doğum tarihini gir.',
     googleAccount: 'Google hesabı',
     birthdate: 'Doğum tarihi',
     birthdateHint: 'Doğum tarihini sadece yaşını kontrol etmek için kullanırız.',
@@ -394,11 +400,11 @@ export const FEDERATED_SIGNIN_STRINGS: Readonly<
     invalidGuardianEmail: 'Geçerli bir veli e-posta adresi girin.',
     inviteFailed: 'Veli daveti gönderilemedi. Tekrar deneyin.',
     signupEyebrow: 'Yaş kontrolü',
-    signupHeading: 'Doğum tarihini gir',
-    signupIntro: 'Hesap açmak için en az 13 yaşında olmalısın.',
+    signupHeading: 'Hesabını oluştur',
+    signupIntro:
+      'E-postanı bir kodla doğrula, sonra doğum tarihini gir. En az 13 yaşında olmalısın.',
     backHome: 'Ana sayfaya dön',
     email: 'E-posta adresi',
-    signupCreated: 'Hesap oluşturuldu. Devam etmek için e-posta adresinizle giriş yapın.',
   },
   'de-DE': {
     continueWithGoogle: 'Weiter mit Google',
@@ -413,6 +419,8 @@ export const FEDERATED_SIGNIN_STRINGS: Readonly<
     finishTitle: 'Einrichtung abschließen',
     finishIntro:
       'Du bist mit Google angemeldet. Gib dein Geburtsdatum ein, um dein Konto zu erstellen.',
+    finishIntroEmail:
+      'Deine E-Mail-Adresse ist bestätigt. Gib dein Geburtsdatum ein, um dein Konto zu erstellen.',
     googleAccount: 'Google-Konto',
     birthdate: 'Geburtsdatum',
     birthdateHint: 'Wir nutzen dein Geburtsdatum nur, um dein Alter zu prüfen.',
@@ -453,12 +461,11 @@ export const FEDERATED_SIGNIN_STRINGS: Readonly<
       'Gib eine gültige E-Mail-Adresse der erziehungsberechtigten Person ein.',
     inviteFailed: 'Die Einladung konnte nicht gesendet werden. Versuche es erneut.',
     signupEyebrow: 'Altersprüfung',
-    signupHeading: 'Gib dein Geburtsdatum ein',
-    signupIntro: 'Du musst mindestens 13 sein, um ein Konto zu erstellen.',
+    signupHeading: 'Erstelle dein Konto',
+    signupIntro:
+      'Bestätige deine E-Mail-Adresse mit einem Code und gib dann dein Geburtsdatum ein. Du musst mindestens 13 sein.',
     backHome: 'Zur Startseite',
     email: 'E-Mail-Adresse',
-    signupCreated:
-      'Konto erstellt. Melde dich mit deiner E-Mail-Adresse an, um fortzufahren.',
   },
   'it-IT': {
     continueWithGoogle: 'Continua con Google',
@@ -473,6 +480,8 @@ export const FEDERATED_SIGNIN_STRINGS: Readonly<
     finishTitle: 'Completa la registrazione',
     finishIntro:
       'Hai effettuato l’accesso con Google. Inserisci la data di nascita per creare il tuo account.',
+    finishIntroEmail:
+      'La tua email è verificata. Inserisci la data di nascita per creare il tuo account.',
     googleAccount: 'Account Google',
     birthdate: 'Data di nascita',
     birthdateHint: 'Usiamo la tua data di nascita solo per controllare la tua età.',
@@ -511,11 +520,11 @@ export const FEDERATED_SIGNIN_STRINGS: Readonly<
     invalidGuardianEmail: 'Inserisci un indirizzo email valido per il tutore.',
     inviteFailed: "Non è stato possibile inviare l'invito al tutore. Riprova.",
     signupEyebrow: 'Controllo dell’età',
-    signupHeading: 'Inserisci la tua data di nascita',
-    signupIntro: 'Devi avere almeno 13 anni per creare un account.',
+    signupHeading: 'Crea il tuo account',
+    signupIntro:
+      'Verifica la tua email con un codice, poi inserisci la data di nascita. Devi avere almeno 13 anni.',
     backHome: 'Torna alla home',
     email: 'Indirizzo email',
-    signupCreated: 'Account creato. Accedi con il tuo indirizzo email per continuare.',
   },
   'pt-BR': {
     continueWithGoogle: 'Continuar com o Google',
@@ -530,6 +539,8 @@ export const FEDERATED_SIGNIN_STRINGS: Readonly<
     finishTitle: 'Termine o cadastro',
     finishIntro:
       'Você entrou com o Google. Informe sua data de nascimento para criar sua conta.',
+    finishIntroEmail:
+      'Seu e-mail foi verificado. Informe sua data de nascimento para criar sua conta.',
     googleAccount: 'Conta do Google',
     birthdate: 'Data de nascimento',
     birthdateHint: 'Usamos sua data de nascimento só para verificar sua idade.',
@@ -568,11 +579,11 @@ export const FEDERATED_SIGNIN_STRINGS: Readonly<
     invalidGuardianEmail: 'Digite um e-mail válido para o responsável.',
     inviteFailed: 'Não foi possível enviar o convite ao responsável. Tente de novo.',
     signupEyebrow: 'Verificação de idade',
-    signupHeading: 'Informe sua data de nascimento',
-    signupIntro: 'Você precisa ter 13 anos ou mais para criar uma conta.',
+    signupHeading: 'Crie sua conta',
+    signupIntro:
+      'Confirme seu e-mail com um código e depois informe sua data de nascimento. Você precisa ter 13 anos ou mais.',
     backHome: 'Voltar ao início',
     email: 'Endereço de e-mail',
-    signupCreated: 'Conta criada. Entre com seu e-mail para continuar.',
   },
   'pt-PT': {
     continueWithGoogle: 'Continuar com o Google',
@@ -587,6 +598,8 @@ export const FEDERATED_SIGNIN_STRINGS: Readonly<
     finishTitle: 'Termina o registo',
     finishIntro:
       'Entraste com o Google. Indica a tua data de nascimento para criares a tua conta.',
+    finishIntroEmail:
+      'O teu email foi verificado. Indica a tua data de nascimento para criares a tua conta.',
     googleAccount: 'Conta Google',
     birthdate: 'Data de nascimento',
     birthdateHint: 'Só usamos a tua data de nascimento para confirmar a tua idade.',
@@ -627,11 +640,11 @@ export const FEDERATED_SIGNIN_STRINGS: Readonly<
     invalidGuardianEmail: 'Introduza um email válido do encarregado de educação.',
     inviteFailed: 'Não foi possível enviar o convite. Tente novamente.',
     signupEyebrow: 'Verificação da idade',
-    signupHeading: 'Indica a tua data de nascimento',
-    signupIntro: 'Tens de ter 13 anos ou mais para criar uma conta.',
+    signupHeading: 'Cria a tua conta',
+    signupIntro:
+      'Confirma o teu email com um código e depois indica a tua data de nascimento. Tens de ter 13 anos ou mais.',
     backHome: 'Voltar ao início',
     email: 'Endereço de e-mail',
-    signupCreated: 'Conta criada. Inicie sessão com o seu e-mail para continuar.',
   },
 }
 

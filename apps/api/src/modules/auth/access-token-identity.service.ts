@@ -1,6 +1,6 @@
 import { calculateAge } from '@couture/utils'
 import { Inject, Injectable, UnauthorizedException } from '@nestjs/common'
-import { PrismaClient } from '@prisma/client'
+import { Prisma, PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 import type { Request } from 'express'
 import { CommunityUnavailableException } from '../community/community-availability.js'
@@ -78,6 +78,34 @@ function hasVerifiedEmailEvidence(
     isConfirmedTimestamp(identity.email_confirmed_at) ||
     isConfirmedTimestamp(identity.confirmed_at)
   )
+}
+
+/**
+ * Story 8.1: binds an unbound row to an Auth identity. False when another request bound the
+ * row first to a different identity, or when the identity already owns a different row (the
+ * unique index refuses it); a concurrent claim by the same identity counts as bound.
+ */
+export async function claimUnboundRow(
+  prisma: Pick<PrismaClient, 'user'> | Prisma.TransactionClient,
+  userId: string,
+  authUserId: string
+): Promise<boolean> {
+  try {
+    const claimed = await prisma.user.updateMany({
+      where: { id: userId, auth_user_id: null },
+      data: { auth_user_id: authUserId },
+    })
+    if (claimed.count === 1) return true
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
+      return false
+    throw error
+  }
+  const bound = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { auth_user_id: true },
+  })
+  return bound?.auth_user_id === authUserId
 }
 
 @Injectable()
@@ -233,12 +261,19 @@ export class AccessTokenIdentityService {
     }
   }
 
+  /**
+   * Story 8.1 ownership invariant: a verified address maps to its one row only when that row
+   * is bound to this Auth identity, or is still unbound and this identity claims it now.
+   * A row bound to a different identity is refused, whatever the address says.
+   */
   private async resolveUserIdFromDb(
+    authUserIdValue: unknown,
     emailValue: unknown,
     verified: boolean
   ): Promise<string> {
+    const authUserId = normalizeString(authUserIdValue)
     const parsedEmail = z.string().trim().email().safeParse(emailValue)
-    if (!parsedEmail.success || !verified) {
+    if (!authUserId || !parsedEmail.success || !verified) {
       throw invalidAccessToken()
     }
 
@@ -249,15 +284,17 @@ export class AccessTokenIdentityService {
           mode: 'insensitive',
         },
       },
-      select: { id: true },
+      select: { id: true, auth_user_id: true },
       take: 2,
     })
 
-    if (users.length !== 1 || !users[0]) {
+    const row = users.length === 1 ? users[0] : undefined
+    if (!row) throw invalidAccessToken()
+    if (row.auth_user_id === authUserId) return row.id
+    if (row.auth_user_id !== null) throw invalidAccessToken()
+    if (!(await claimUnboundRow(this.prisma, row.id, authUserId)))
       throw invalidAccessToken()
-    }
-
-    return users[0].id
+    return row.id
   }
 
   async resolveIdentity(
@@ -344,7 +381,8 @@ export class AccessTokenIdentityService {
 
     const verified = hasVerifiedEmailEvidence(identity)
     const userId =
-      trustedAppUserId ?? (await this.resolveUserIdFromDb(identity.email, verified))
+      trustedAppUserId ??
+      (await this.resolveUserIdFromDb(identity.id, identity.email, verified))
     if (role) return { userId, role }
     // Plain email OTP identities obtain their non-privileged role from the existing
     // server-validated profile. Client user_metadata never establishes app identity.
