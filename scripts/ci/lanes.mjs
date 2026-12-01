@@ -190,8 +190,10 @@ export const LANES = {
     workflow: 'pr-checks.yml',
     jobs: ['unit-tests-year-ahead'],
     workspaces: ['api', 'web', 'config', 'utils', 'api-client', 'testing'],
-    // It reruns the web and package suites, which read these mobile files.
-    inputs: MOBILE_READ_BY_WEB_AND_PACKAGE_TESTS,
+    // It reruns the web and package suites, which read these mobile files. The API's
+    // look-ideas.secret-boundary.spec.ts (Story CC-8.2) allowlists the OPENAI_API_KEY
+    // reference in supabase/config.toml.
+    inputs: [...MOBILE_READ_BY_WEB_AND_PACKAGE_TESTS, 'supabase/config.toml'],
   },
   community: {
     title: 'Community realtime and append latency budgets and screening gates',
