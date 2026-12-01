@@ -135,6 +135,24 @@ describe('A-SWEEP-ELIGIBLE: only orphans older than 24 hours are deleted', () =>
   })
 })
 
+// Learning path Step 104: Email signup and database identity safety.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-104-email-signup-and-database-identity-safety
+describe('Story 8.1 review: an identity bound to a row is never an orphan', () => {
+  it('keeps an old identity whose address changed but which owns a row under its old address', async () => {
+    const owner = authUser({ createdAt: ago(90 * 24 * HOUR) })
+    await prisma.user.create({ data: { email: address(), auth_user_id: owner.id } })
+    // The control: the same age and shape with no bound row is still swept.
+    const orphan = authUser({ createdAt: ago(90 * 24 * HOUR) })
+    const { deps, deleted } = await harness([[owner, orphan]])
+    expect(await sweepOrphanAuthUsers(deps, now)).toEqual({
+      scanned: 2,
+      deleted: 1,
+      failed: 0,
+    })
+    expect(deleted).toEqual([orphan.id])
+  })
+})
+
 describe('A-SWEEP-PAGES: every page is read; failures are counted, logged and survived', () => {
   it('reads pages in order until nextPage is null', async () => {
     const pages = [[authUser()], [authUser()], [authUser()]]

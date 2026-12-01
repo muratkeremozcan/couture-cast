@@ -1,4 +1,5 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common'
+import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 
 /**
@@ -53,12 +54,20 @@ export class SupabaseAuthAdmin {
     return { base: url.replace(/\/$/, ''), key }
   }
 
-  private async request(path: string, init: RequestInit): Promise<Response> {
+  private async request(
+    path: string,
+    init: RequestInit,
+    bearer?: string
+  ): Promise<Response> {
     const { base, key } = this.config()
     try {
-      return await fetch(`${base}/auth/v1/admin${path}`, {
+      return await fetch(`${base}/auth/v1${path}`, {
         ...init,
-        headers: { apikey: key, authorization: `Bearer ${key}` },
+        headers: {
+          apikey: key,
+          authorization: `Bearer ${bearer ?? key}`,
+          ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
+        },
         cache: 'no-store',
         signal: AbortSignal.timeout(ADMIN_TIMEOUT_MS),
       })
@@ -72,9 +81,12 @@ export class SupabaseAuthAdmin {
    * when Auth itself says so (`user_not_found`): a 404 from a wrong `SUPABASE_URL` is a failure.
    */
   async deleteUser(authUserId: string): Promise<void> {
-    const response = await this.request(`/users/${encodeURIComponent(authUserId)}`, {
-      method: 'DELETE',
-    })
+    const response = await this.request(
+      `/admin/users/${encodeURIComponent(authUserId)}`,
+      {
+        method: 'DELETE',
+      }
+    )
     if (response.ok) return
     if (response.status === 404) {
       const body: unknown = await response.json().catch(() => null)
@@ -91,7 +103,9 @@ export class SupabaseAuthAdmin {
     perPage: number
   }): Promise<AuthAdminUserPage> {
     const query = new URLSearchParams({ page: String(page), per_page: String(perPage) })
-    const response = await this.request(`/users?${query.toString()}`, { method: 'GET' })
+    const response = await this.request(`/admin/users?${query.toString()}`, {
+      method: 'GET',
+    })
     if (!response.ok) throw adminUnavailable()
     let body: unknown
     try {
@@ -116,5 +130,30 @@ export class SupabaseAuthAdmin {
       })),
       nextPage: morePages && parsed.data.users.length > 0 ? page + 1 : null,
     }
+  }
+
+  /**
+   * Story 8.1 AC8: replaces the identity's password with a random one nobody holds, so a
+   * password someone set before the owner confirmed the address never opens the account.
+   */
+  async replacePassword(authUserId: string): Promise<void> {
+    const response = await this.request(
+      `/admin/users/${encodeURIComponent(authUserId)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ password: randomBytes(48).toString('base64url') }),
+      }
+    )
+    if (!response.ok) throw adminUnavailable()
+  }
+
+  /** Story 8.1 AC8: ends every session of the bearer's identity except the bearer's own. */
+  async signOutOtherSessions(accessToken: string): Promise<void> {
+    const response = await this.request(
+      '/logout?scope=others',
+      { method: 'POST' },
+      accessToken
+    )
+    if (!response.ok) throw adminUnavailable()
   }
 }

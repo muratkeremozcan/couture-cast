@@ -2,7 +2,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
-import { signupResponseSchema } from '@couture/api-client/contracts/http'
+import {
+  guardianInvitationResponseSchema,
+  signupResponseSchema,
+} from '@couture/api-client/contracts/http'
 import { isWardrobePathSegment } from '@couture/utils'
 import type { Page } from '@playwright/test'
 import { realSessionSkipReason as harnessSkipReason } from '../../../scripts/e2e-real-session/harness.mjs'
@@ -14,6 +17,11 @@ import {
 } from '../../../scripts/e2e-real-session/identities.mjs'
 import type { ApiRequestFixture } from './api-test'
 import { finishSignup } from './verified-signup'
+import {
+  acceptGuardianInvitationAs,
+  inviteGuardianAsTeen,
+  type GuardianCallResult,
+} from './guardian-consent'
 import { localMailpitUrl } from '../../../scripts/lib/local-supabase-ports.mjs'
 
 export type RealCommunityAccount = {
@@ -183,6 +191,45 @@ export async function signupRealCommunityAppUser(
 }
 
 /**
+ * Story 8.1 AC7: the teen invites a guardian from Node with the teen's own verified bearer, as
+ * the finish step's invite does. Fails unless the API answers 201; returns the invitation link.
+ */
+export async function inviteGuardianAsRealTeen(
+  teen: RealCommunityAccount & { appUserId: string },
+  guardianEmail: string
+): Promise<string> {
+  const bearer = await mintRealSessionBearer(teen.email, teen.authUserId)
+  const invitation = await inviteGuardianAsTeen(REAL_SESSION_API, bearer, {
+    teenId: teen.appUserId,
+    guardianEmail,
+    consentLevel: 'full_access',
+  })
+  if (invitation.status !== 201)
+    throw new Error(`Owned guardian invitation answered ${invitation.status}.`)
+  return guardianInvitationResponseSchema.parse(invitation.body).invitationLink
+}
+
+/**
+ * Story 8.1 AC7: the invited guardian accepts from Node with a verified identity for the invited
+ * address, which is what the accept screen holds once its email code verifies. The address is
+ * recorded write-ahead like every harness identity, so the run's cleanup deletes its Auth user.
+ */
+export async function acceptGuardianInvitationAsInvitee(
+  token: string,
+  guardianEmail: string,
+  label = 'guardian-invitee'
+): Promise<GuardianCallResult> {
+  const guardian = await createRealCommunityAuthAccount({
+    email: guardianEmail,
+    appUserId: null,
+    mapping: 'no-app-account',
+    label,
+  })
+  const bearer = await mintRealSessionBearer(guardianEmail, guardian.authUserId)
+  return acceptGuardianInvitationAs(REAL_SESSION_API, bearer, token)
+}
+
+/**
  * Node-only local Auth account creation. Admin credentials never enter application code or
  * bundles. Every identity is recorded write-ahead (`scripts/e2e-real-session/identities.mjs`):
  * a pending row before the Auth Admin call, so a worker stopped mid-call still leaves the
@@ -327,6 +374,43 @@ export function readGeneratedCommunityCode(account: RealCommunityAccount): strin
   if (!/^\d{6,10}$/.test(value.code) || Date.now() - value.issuedAt > 120_000)
     throw new Error('A fresh owned OTP is required.')
   return value.code
+}
+
+/**
+ * Story 8.1 AC8: a public-key Auth client through the owned harness proxy, as any visitor (or
+ * an attacker) holding the published anon key has. Nothing here is privileged.
+ */
+export function realSessionPublicAuth() {
+  const config = JSON.parse(
+    fs.readFileSync(path.join(harnessDirectory(), 'auth-harness.json'), 'utf8')
+  ) as { proxyUrl: string }
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  if (!anonKey) throw new Error('The public Auth configuration is unavailable.')
+  return createClient(config.proxyUrl, anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  }).auth
+}
+
+/** Deletes every Mailpit message to `email`, so the next code read is the next one sent. */
+export async function discardCommunityMail(email: string): Promise<number> {
+  const response = await fetch(`${localMailpitUrl()}/api/v1/messages`)
+  if (!response.ok) throw new Error('The local mail catcher is unavailable.')
+  const data = (await response.json()) as {
+    messages: { ID: string; To: { Address: string }[] }[]
+  }
+  const ids = data.messages
+    .filter((row) =>
+      row.To.some((recipient) => recipient.Address.toLowerCase() === email.toLowerCase())
+    )
+    .map((row) => row.ID)
+  if (ids.length === 0) return 0
+  const deleted = await fetch(`${localMailpitUrl()}/api/v1/messages`, {
+    method: 'DELETE',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ IDs: ids }),
+  })
+  if (!deleted.ok) throw new Error('The local mail catcher refused the delete.')
+  return ids.length
 }
 
 /** Mailpit is a harness dependency; message bodies and codes stay out of test logs. */

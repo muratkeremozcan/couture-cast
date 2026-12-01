@@ -73,6 +73,34 @@ signup endpoint; a rename of the `federated` route paths; rewriting birthdates o
    preview birthdate held in page memory (6.16 D2) fills the question; the birthdate is never
    written to browser storage.
 
+8. Coordinator decision 2026-12-01: guardian invitation and accept (AC7) and password
+   pre-registration (AC8) join this story. Invite needs the teen's verified bearer and still
+   returns the link to that teen; accept needs a verified bearer for the invited address, takes
+   the address lock and applies the ownership invariant before consent is granted.
+9. AC8 is app-side: on every first binding of a row to an Auth identity (signup create, attach
+   to an unbound row, sign-in claim, guardian accept) the identity gets a random password through
+   the Admin API (`PUT /auth/v1/admin/users/{id}`) and its other sessions end
+   (`POST /auth/v1/logout?scope=others` with the user's bearer), before the binding commits. An
+   unreachable Admin API fails closed (503, nothing bound). Members never sign in with passwords,
+   so no legitimate flow loses one; identities the operators provision with a password carry
+   `app_metadata.provisioned_by = 'couturecast-ops'` (service-role only) and are skipped. The
+   rule reads no `auth.users`, so it behaves the same on hosted, local, CI and pg17 lanes.
+10. Local `supabase/config.toml` turns `[auth.email] enable_confirmations` on, as hosted has it,
+    so the password pre-registration is reproducible locally (TEA verified email-code signup and
+    sign-in still verify with type `email`).
+
+11. A session whose JWT `amr` lists only `password` never acts for a member: the API refuses
+    it (401) on every identity read and the RLS identity function does not resolve the binding
+    for it. Service-provisioned identities (`provisioned_by`, `app_user_id`, a role in
+    app_metadata) are exempt. This closes the window between the owner confirming the address
+    and finishing signup, and the access JWTs a logout leaves valid until they expire (Codex
+    review, blockers 1 and 2).
+
+12. Post-pause (coordinator list): the hosted production synthetic member needs one
+    `scripts/ops/provision-prod-synthetic-member.mjs --apply` rerun after deploys resume, so its
+    Auth user gains `app_metadata.provisioned_by = 'couturecast-ops'` and its password session
+    keeps working under decision 11. Hosted k6 load runs wait on decision 6.
+
 ## I/O & Edge-Case Matrix
 
 | Scenario                     | Input / State                                 | Expected                                      |
@@ -142,10 +170,48 @@ signup endpoint; a rename of the `federated` route paths; rewriting birthdates o
   binding before it writes one.
 - Unit fixtures that mapped an email to a row now bind the row to the stubbed identity
   (moderation role specs, community sync and realtime A02).
+- AC7: `POST /api/v1/guardian/invitations` resolves the bearer and requires it to be the
+  teenId; `POST /api/v1/guardian/accept` reads the verified bearer, requires its address to be
+  the invited one (403), takes the `user_email:` lock and binds the guardian row through
+  `GuardianService.bindGuardianRow` (the same ownership invariant) before consent is granted.
+  Web and native accept screens prove the address with the shared email code form first.
+- AC8: `apps/api/src/modules/auth/pre-registered-password.ts`; `SUPABASE_AUTH_ADMIN` moved to
+  the global `AuthStateModule` so the identity service and the guardian service can use it.
+- `guardian.service.acceptance.spec.ts` matched the Story 6.5 `**/*.acceptance.spec.ts`
+  exclusion and never ran in a default unit run; renamed to
+  `guardian.service.accept-invitation.spec.ts`.
 
 ## Plan Change Log
 
 ## Review Triage Log
+
+**Pass 2, Codex (owner-assigned reviewer) on 0c4cf63fd plus the AC7/AC8 working tree.** 2
+blockers, 5 major, 1 minor; findings in `backlog-coord/8.1-review.md`.
+
+| #   | Finding                                                                              | Verdict | Action                                                 |
+| --- | ------------------------------------------------------------------------------------ | ------- | ------------------------------------------------------ |
+| B1  | A password session opened after the owner confirms could finish signup first         | patch   | decision 11: password-only sessions refused by the API |
+| B2  | A pre-logout password JWT could read bound rows through RLS until expiry             | patch   | decision 11 in `private.current_app_user_id()`         |
+| M3  | Backfilled bindings keep a confirmed pre-registered password                         | patch   | closed by decision 11                                  |
+| M4  | Session bridge sends a verified guardian without an account away from the invitation | patch   | `/guardian/accept` exempt from the finish resume       |
+| M5  | A concurrent sign-in claim to the same identity made guardian accept answer 401      | patch   | accept and finish treat that row as bound              |
+| M6  | Two Admin calls inside a 5 s guardian transaction                                    | patch   | 10 s wait, 20 s timeout                                |
+| M7  | Synthetic member provisioning lacks `provisioned_by`                                 | TEA     | script sets the marker                                 |
+| m8  | Concurrent signup test asserts only the row count                                    | TEA     | assert status and kept birthdate                       |
+
+**Pass 1, independent review (fable subagent, high effort) of b83a7fe7a.** 3 major, 8 minor;
+no blocker in the changed logic.
+
+| #    | Finding                                                                                                             | Verdict      | Action                                                                               |
+| ---- | ------------------------------------------------------------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------ |
+| 1    | `public."User"` has no RLS and keeps Supabase default client grants, so an anon-key client could set `auth_user_id` | patch        | migration revokes client grants and enables RLS; TEA adds the RLS proof              |
+| 2    | Unauthenticated guardian invite plus token accept creates a row for an unproven guardian address                    | out of scope | sent to coordinator; latent while the guardian policy is off                         |
+| 3    | Password signup may pre-create an unconfirmed Auth user that the owner's code later confirms                        | out of scope | sent to coordinator; needs a hosted GoTrue check and Auth settings RULES forbid here |
+| 4    | Cancel and the orphan sweep could delete an identity bound to a row under another address                           | patch        | both keep an identity that owns any row                                              |
+| 5    | `attachProfile` overwrote `auth_user_id` without a guard                                                            | patch        | `updateMany` guarded by null or self, 401 otherwise                                  |
+| 6    | An unreadable signup status after a spent code read as `denied`                                                     | patch        | `unavailable` on web and native                                                      |
+| 7    | Web email verify left a stale Google finish marker and wrote none                                                   | patch        | verify clears it; the form writes `{from, door}` on `needs_birthdate`                |
+| 8-11 | Test helper cleanup, deployed-smoke key, local verify rate limit, real-session resume assertions                    | TEA          | routed to TEA                                                                        |
 
 ## Verification
 

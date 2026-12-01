@@ -24106,6 +24106,13 @@ that another identity owns.
   `app_user_id` claim, then the row bound to the JWT subject, then the subject itself.
 - The migration links existing members only where one row and one confirmed, live Auth user
   share an address, and it skips the backfill on databases without `auth.users`.
+- Guardian acceptance needs a verified session for the invited address, and the invitation is
+  created only by the teen's own session.
+- The first binding of a row to an identity replaces any password on that identity and ends its
+  other sessions, so a password someone set before the owner confirmed the address never opens
+  the account.
+- `public."User"` is closed to client roles: no grants and RLS on, because the binding decides
+  who a JWT is.
 
 **Hard-won lessons from the implementation and code review of this story**
 

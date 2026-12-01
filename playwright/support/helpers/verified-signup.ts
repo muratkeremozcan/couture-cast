@@ -69,6 +69,26 @@ function adminClient(config: AuthConfig) {
   return createClient(config.url, config.serviceRoleKey, clientOptions)
 }
 
+/**
+ * Deletes an Auth user this helper created when a later step fails, so a failed setup leaves
+ * nothing behind (the scripts/lib/verified-signup.mjs twin does the same). The original
+ * failure is what the caller sees; a cleanup failure is appended to it.
+ */
+async function withCleanup<T>(
+  config: AuthConfig,
+  authUserId: string,
+  step: () => Promise<T>
+): Promise<T> {
+  try {
+    return await step()
+  } catch (failure) {
+    const { error } = await adminClient(config).auth.admin.deleteUser(authUserId)
+    if (error && error.status !== 404 && failure instanceof Error)
+      failure.message += ` (the Auth user it created could not be deleted: ${error.status})`
+    throw failure
+  }
+}
+
 /** Steps 1 and 2: a confirmed Auth user for `email` and a real signed session for it. */
 export async function createVerifiedIdentity(
   email: string,
@@ -80,24 +100,26 @@ export async function createVerifiedIdentity(
     throw new Error(
       `Auth Admin could not create a verified user: ${created.error?.status}`
     )
+  const authUserId = created.data.user.id
 
-  const link = await admin.generateLink({ type: 'magiclink', email })
-  const tokenHash = link.data?.properties?.hashed_token
-  if (link.error || !tokenHash)
-    throw new Error(`Auth Admin could not issue a sign-in token: ${link.error?.status}`)
+  return withCleanup(config, authUserId, async () => {
+    const link = await admin.generateLink({ type: 'magiclink', email })
+    const tokenHash = link.data?.properties?.hashed_token
+    if (link.error || !tokenHash)
+      throw new Error(`Auth Admin could not issue a sign-in token: ${link.error?.status}`)
 
-  const anon = createClient(config.url, config.anonKey, clientOptions)
-  const verified = await anon.auth.verifyOtp({ token_hash: tokenHash, type: 'magiclink' })
-  if (verified.error || !verified.data.session)
-    throw new Error(`verifyOtp rejected the issued token: ${verified.error?.status}`)
-  if (verified.data.session.user.id !== created.data.user.id)
-    throw new Error('The verified session belongs to a different Auth user.')
+    const anon = createClient(config.url, config.anonKey, clientOptions)
+    const verified = await anon.auth.verifyOtp({
+      token_hash: tokenHash,
+      type: 'magiclink',
+    })
+    if (verified.error || !verified.data.session)
+      throw new Error(`verifyOtp rejected the issued token: ${verified.error?.status}`)
+    if (verified.data.session.user.id !== authUserId)
+      throw new Error('The verified session belongs to a different Auth user.')
 
-  return {
-    email,
-    authUserId: created.data.user.id,
-    accessToken: verified.data.session.access_token,
-  }
+    return { email, authUserId, accessToken: verified.data.session.access_token }
+  })
 }
 
 /** Step 3, raw: the finish step's status and body, for specs that assert refusals. */
@@ -134,16 +156,20 @@ export async function signUpVerifiedMember(options: {
   birthdate: string
   config?: AuthConfig
 }): Promise<VerifiedMember> {
-  const identity = await createVerifiedIdentity(options.email, options.config)
-  const finish = await finishSignup(options.apiBaseUrl, identity.accessToken, {
-    birthdate: options.birthdate,
+  const config = options.config ?? verifiedSignupAuthConfig()
+  const identity = await createVerifiedIdentity(options.email, config)
+  // A finish that creates no account leaves no Auth user behind either.
+  return withCleanup(config, identity.authUserId, async () => {
+    const finish = await finishSignup(options.apiBaseUrl, identity.accessToken, {
+      birthdate: options.birthdate,
+    })
+    if (finish.status !== 201)
+      throw new Error(
+        `Verified signup finish answered ${finish.status}: ${JSON.stringify(finish.body)}`
+      )
+    const signup = signupResponseSchema.parse(finish.body)
+    return { ...identity, userId: signup.userId, signup }
   })
-  if (finish.status !== 201)
-    throw new Error(
-      `Verified signup finish answered ${finish.status}: ${JSON.stringify(finish.body)}`
-    )
-  const signup = signupResponseSchema.parse(finish.body)
-  return { ...identity, userId: signup.userId, signup }
 }
 
 /** Removes the Auth users a spec created; app rows are the caller's own cleanup. */

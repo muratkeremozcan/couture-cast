@@ -11,7 +11,7 @@ import 'reflect-metadata'
 import { randomUUID } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
 import { Test } from '@nestjs/testing'
-import type { INestApplication } from '@nestjs/common'
+import { ServiceUnavailableException, type INestApplication } from '@nestjs/common'
 import {
   afterAll,
   afterEach,
@@ -54,7 +54,6 @@ import { TelemetryService } from '../src/modules/telemetry/telemetry.service.js'
 const IDENTITY_ORIGIN = 'https://story617.identity.invalid'
 const database = isolatedCommunityDatabase()
 const prisma = new PrismaClient({ datasources: { db: { url: database.url } } })
-const identity = new AccessTokenIdentityService(prisma)
 const guardianService = {
   inviteGuardian: vi.fn(),
   acceptInvitation: vi.fn(),
@@ -88,7 +87,14 @@ const identityHolds = new Map<string, { onRead: number; gate: Deferred }>()
 const admin = {
   deleteUser: vi.fn<(authUserId: string) => Promise<void>>(),
   listUsers: vi.fn(),
+  // Story 8.1 AC8: every first binding retires a pre-registered password.
+  replacePassword: vi.fn<(authUserId: string) => Promise<void>>(),
+  signOutOtherSessions: vi.fn<(accessToken: string) => Promise<void>>(),
 }
+const identity = new AccessTokenIdentityService(
+  prisma,
+  admin as unknown as SupabaseAuthAdmin
+)
 let deleteHold: Deferred | undefined
 const telemetry = {
   captureEvent: vi.fn(
@@ -182,6 +188,36 @@ function signedIn(
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
+}
+
+/**
+ * Story 8.1 AC8 (review B1, B2): a session whose JWT `amr` lists only `password`, as a password
+ * grant mints it. The double answers `/auth/v1/user` for it like any other bearer; only the
+ * token's own claims say how it was signed in.
+ */
+function passwordSessionBearer(amr: { method: string }[] = [{ method: 'password' }]) {
+  const segment = (value: object) =>
+    Buffer.from(JSON.stringify(value)).toString('base64url')
+  return `${segment({ alg: 'HS256', typ: 'JWT' })}.${segment({ amr, sid: randomUUID() })}.sig-${randomUUID()}`
+}
+
+function passwordUser(
+  email: string,
+  overrides: Partial<AuthUser> = {},
+  amr?: { method: string }[]
+) {
+  const bearer = passwordSessionBearer(amr)
+  const user: AuthUser = {
+    id: authIdFor(email),
+    email,
+    email_verified: true,
+    email_confirmed_at: new Date().toISOString(),
+    app_metadata: { provider: 'email', providers: ['email'] },
+    user_metadata: {},
+    ...overrides,
+  }
+  authUsers.set(bearer, user)
+  return { bearer, user }
 }
 
 /** Story 8.1: an email-code identity, as `verifyOtp` leaves it. */
@@ -356,6 +392,10 @@ beforeEach(() => {
     deletedAuthUsers.add(authUserId)
   })
   admin.listUsers.mockClear()
+  admin.replacePassword.mockReset()
+  admin.replacePassword.mockResolvedValue(undefined)
+  admin.signOutOtherSessions.mockReset()
+  admin.signOutOtherSessions.mockResolvedValue(undefined)
   telemetry.captureEvent.mockClear()
   deleteHold = undefined
   identityHolds.clear()
@@ -1026,11 +1066,19 @@ describe('L-FINISH: ordered pairs and races on account creation', () => {
   it('L-FINISH-VS-EMAIL-SIGNUP: concurrent attempts leave one account', async () => {
     const email = address()
     const { bearer } = googleUser(email)
-    await Promise.all([
+    // One Auth user per address: both requests finish the same identity, so exactly one creates
+    // the account and the other is the conflict, whichever wins the address lock.
+    const responses = await Promise.all([
       federated('POST', bearer, { birthdate: birthdate(30) }),
-      emailSignup(email, birthdate(30)),
+      emailSignup(email, birthdate(14)),
     ])
-    expect(await accountsFor(email)).toHaveLength(1)
+    expect(responses.map((response) => response.status).sort()).toEqual([201, 409])
+    const winner = responses.find((response) => response.status === 201)!
+    const { age } = (await winner.json()) as { age: number }
+    const [account, ...extra] = await accountsFor(email)
+    expect(extra).toEqual([])
+    // The kept birthdate is the winner's; the loser's never lands.
+    expect(isoDate(account!.profile!.birthdate!)).toBe(birthdate(age))
   })
 })
 
@@ -1575,6 +1623,9 @@ describe('Story 8.1 email signup on the verified-identity route', () => {
     const accounts = await accountsFor(email)
     expect(accounts).toHaveLength(1)
     expect(accounts[0]!.auth_user_id).toBe(user.id)
+    // AC8: the first binding retired any pre-registered password and other sessions.
+    expect(admin.replacePassword.mock.calls).toEqual([[user.id]])
+    expect(admin.signOutOtherSessions.mock.calls).toEqual([[bearer]])
     await expect(identity.resolveIdentity(bearer)).resolves.toEqual({
       userId: body.userId,
       role: 'guardian',
@@ -1710,6 +1761,95 @@ describe('Story 8.1 email signup on the verified-identity route', () => {
     ).toBe(401)
     expect(await rowFor(legacy.id)).toEqual(legacyBefore)
     expect((await rowFor(created.userId)).auth_user_id).toBe(owner.user.id)
+  })
+
+  it('8.1-INT-15: Cancel never deletes an identity bound to a row under another address', async () => {
+    const firstEmail = address()
+    const owner = emailUser(firstEmail)
+    const created = (await (
+      await federated('POST', owner.bearer, { birthdate: birthdate(30) })
+    ).json()) as { userId: string }
+    // Supabase now reports an address that has no row; the identity still owns the first row.
+    owner.user.email = address()
+    expect((await federated('DELETE', owner.bearer)).status).toBe(204)
+    expect(admin.deleteUser).not.toHaveBeenCalled()
+    expect((await rowFor(created.userId)).auth_user_id).toBe(owner.user.id)
+
+    // The control: an identity with no row anywhere is still deleted by Cancel.
+    const orphan = emailUser(address())
+    expect((await federated('DELETE', orphan.bearer)).status).toBe(204)
+    expect(admin.deleteUser.mock.calls).toEqual([[orphan.user.id]])
+  })
+
+  it('8.1-INT-16: an Auth Admin outage at the first binding answers 503 and creates nothing (AC8)', async () => {
+    const email = address()
+    const { bearer } = emailUser(email)
+    // What the real SupabaseAuthAdmin throws when Admin is down or answers non-2xx.
+    admin.replacePassword.mockRejectedValue(
+      new ServiceUnavailableException('Account cleanup is unavailable.')
+    )
+    const response = await federated('POST', bearer, { birthdate: birthdate(30) })
+    expect(response.status).toBe(503)
+    expect(await accountsFor(email)).toEqual([])
+    expect(profileCompletedCalls()).toEqual([])
+    // Auth recovers: the same identity finishes normally.
+    admin.replacePassword.mockResolvedValue(undefined)
+    expect((await federated('POST', bearer, { birthdate: birthdate(30) })).status).toBe(
+      201
+    )
+  })
+
+  it('8.1-INT-17: a password-only session is refused on every signup verb and by the identity service', async () => {
+    const email = address()
+    const attacker = passwordUser(email)
+    expect((await federated('GET', attacker.bearer)).status).toBe(401)
+    expect(
+      (await federated('POST', attacker.bearer, { birthdate: birthdate(30) })).status
+    ).toBe(401)
+    expect((await federated('DELETE', attacker.bearer)).status).toBe(401)
+    expect(await accountsFor(email)).toEqual([])
+    expect(admin.deleteUser).not.toHaveBeenCalled()
+
+    // The owner proves the address by code and binds the same Auth user; the password session
+    // of that identity still reaches nothing.
+    const owner = emailUser(email)
+    expect(owner.user.id).toBe(attacker.user.id)
+    const created = (await (
+      await federated('POST', owner.bearer, { birthdate: birthdate(30) })
+    ).json()) as { userId: string }
+    await expect(identity.resolveIdentity(attacker.bearer)).rejects.toMatchObject({
+      status: 401,
+    })
+    expect((await signedIn('GET', '/api/v1/user/profile', attacker.bearer)).status).toBe(
+      401
+    )
+    expect((await signedIn('GET', '/api/v1/user/profile', owner.bearer)).status).toBe(200)
+    expect((await rowFor(created.userId)).auth_user_id).toBe(owner.user.id)
+  })
+
+  it('8.1-INT-18: a password plus code session, and an operator-provisioned password session, still sign in', async () => {
+    const email = address()
+    const owner = emailUser(email)
+    const created = (await (
+      await federated('POST', owner.bearer, { birthdate: birthdate(30) })
+    ).json()) as { userId: string }
+    const mixed = passwordUser(email, {}, [{ method: 'password' }, { method: 'otp' }])
+    await expect(identity.resolveIdentity(mixed.bearer)).resolves.toMatchObject({
+      userId: created.userId,
+    })
+
+    const opsEmail = address()
+    const ops = passwordUser(opsEmail, {
+      app_metadata: { provider: 'email', provisioned_by: 'couturecast-ops' },
+    })
+    const opsAccount = (await (
+      await federated('POST', ops.bearer, { birthdate: birthdate(30) })
+    ).json()) as { userId: string }
+    await expect(identity.resolveIdentity(ops.bearer)).resolves.toMatchObject({
+      userId: opsAccount.userId,
+    })
+    // An operator identity keeps its password: no retirement call.
+    expect(admin.replacePassword.mock.calls).not.toContainEqual([ops.user.id])
   })
 
   it('8.1-INT-10: two identities racing to claim one unbound row bind exactly one', async () => {

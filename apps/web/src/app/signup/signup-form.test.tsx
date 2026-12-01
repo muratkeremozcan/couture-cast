@@ -96,6 +96,10 @@ describe('SignupForm', () => {
         '/signup/finish?door=signup&from=preview'
       )
     )
+    // A reload or a resume of the finish step returns to the same door with the preview hint.
+    expect(
+      JSON.parse(sessionStorage.getItem('couturecast.federated-finish') ?? 'null')
+    ).toEqual({ from: 'preview', door: 'signup' })
   })
 
   it('sends a teen waiting on a guardian to the guardian step', async () => {

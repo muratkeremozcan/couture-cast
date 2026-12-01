@@ -412,6 +412,17 @@ describe('W-TEEN-GUARDIAN: the guardian step after a 13 to 15 account is created
     expect(guardian.invite).not.toHaveBeenCalled()
   })
 
+  it('sends nothing when the session ended before the invite (Story 8.1 AC7)', async () => {
+    await createTeen()
+    session.read.mockResolvedValue(null)
+    fireEvent.change(screen.getByLabelText(strings.guardianEmail), {
+      target: { value: 'guardian@synthetic.test' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: strings.sendInvite }))
+    await screen.findByText(strings.noSession)
+    expect(guardian.invite).not.toHaveBeenCalled()
+  })
+
   it('sends the invite with the chosen consent level and shows the link', async () => {
     guardian.invite.mockResolvedValue({
       guardianEmail: 'guardian@synthetic.test',
@@ -428,11 +439,15 @@ describe('W-TEEN-GUARDIAN: the guardian step after a 13 to 15 account is created
     await screen.findByText(
       strings.inviteSent.replace('{email}', 'guardian@synthetic.test')
     )
-    expect(guardian.invite).toHaveBeenCalledWith({
-      teenId: 'teen-google-1',
-      guardianEmail: 'guardian@synthetic.test',
-      consentLevel: 'full_access',
-    })
+    // Story 8.1 AC7: the teen's own verified session creates the invitation.
+    expect(guardian.invite).toHaveBeenCalledWith(
+      {
+        teenId: 'teen-google-1',
+        guardianEmail: 'guardian@synthetic.test',
+        consentLevel: 'full_access',
+      },
+      'signed-waiting-identity'
+    )
     expect(
       screen.getByText('https://couturecast.synthetic.test/guardian/accept?token=t')
     ).toBeTruthy()
@@ -468,11 +483,14 @@ describe('W-TEEN-RESIGN: the finish step for a teen waiting on a guardian', () =
     })
     fireEvent.click(screen.getByRole('button', { name: strings.sendInvite }))
     await waitFor(() =>
-      expect(guardian.invite).toHaveBeenCalledWith({
-        teenId: 'teen-pending-1',
-        guardianEmail: 'guardian@synthetic.test',
-        consentLevel: 'read_only',
-      })
+      expect(guardian.invite).toHaveBeenCalledWith(
+        {
+          teenId: 'teen-pending-1',
+          guardianEmail: 'guardian@synthetic.test',
+          consentLevel: 'read_only',
+        },
+        'signed-waiting-identity'
+      )
     )
   })
 

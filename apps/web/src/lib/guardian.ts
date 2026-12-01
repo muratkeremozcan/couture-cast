@@ -25,6 +25,8 @@ async function readErrorMessage(response: Response) {
 
 export async function inviteGuardianFromWeb(
   input: GuardianInvitationInput,
+  /** Story 8.1 AC7: the verified session that proves who is calling. */
+  accessToken: string,
   fetchImpl: typeof fetch = fetch
 ): Promise<GuardianInvitationResponse> {
   const payload = guardianInvitationInputSchema.parse(input)
@@ -33,6 +35,7 @@ export async function inviteGuardianFromWeb(
     {
       method: 'POST',
       headers: {
+        authorization: `Bearer ${accessToken}`,
         'content-type': 'application/json',
       },
       credentials: 'include',
@@ -49,12 +52,15 @@ export async function inviteGuardianFromWeb(
 
 export async function acceptGuardianInvitationFromWeb(
   input: GuardianInvitationAcceptInput,
+  /** Story 8.1 AC7: the verified session that proves who is calling. */
+  accessToken: string,
   fetchImpl: typeof fetch = fetch
 ): Promise<GuardianInvitationAcceptResponse> {
   const payload = guardianInvitationAcceptInputSchema.parse(input)
   const response = await fetchImpl(`${resolveWebApiBaseUrl()}/api/v1/guardian/accept`, {
     method: 'POST',
     headers: {
+      authorization: `Bearer ${accessToken}`,
       'content-type': 'application/json',
     },
     credentials: 'include',

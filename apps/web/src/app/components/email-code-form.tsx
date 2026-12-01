@@ -9,6 +9,7 @@ import { finishStepHref, type SignInDoor } from '@couture/utils'
 import { getI18n } from '../../i18n'
 import { destinationAfterSignIn } from '../../lib/post-signin-destination'
 import {
+  rememberEmailFinishStep,
   requestWebOtp,
   verifyWebOtp,
   WebSignInError,
@@ -30,10 +31,16 @@ const FIELD_CLASS =
 export function EmailCodeForm({
   door,
   fromPreview,
+  onVerified,
 }: {
   /** The page that started; the finish step returns to it on Cancel. */
   door: SignInDoor
   fromPreview: boolean
+  /**
+   * Story 8.1 AC7: a page that only needs the address proved (guardian acceptance) stays put
+   * once the code verifies, with or without an account behind it.
+   */
+  onVerified?: () => void
 }) {
   const { t } = useTranslation('translation', { i18n: getI18n() })
   // Client routing to the finish step keeps the in-memory guest preview birthdate (6.16 D2),
@@ -53,7 +60,8 @@ export function EmailCodeForm({
       return
     }
     await verifyWebOtp(email, code, fromPreview)
-    window.location.assign(await destinationAfterSignIn(fromPreview))
+    if (onVerified) onVerified()
+    else window.location.assign(await destinationAfterSignIn(fromPreview))
   }
 
   return (
@@ -69,10 +77,17 @@ export function EmailCodeForm({
             .catch((error: unknown) => {
               const reason =
                 error instanceof WebSignInError ? error.reason : 'unavailable'
+              if (onVerified && reason === 'needs_birthdate') {
+                onVerified()
+                return
+              }
               // A teen waiting on a guardian gets the invitation, and an address with no
               // account yet gets the birthdate question, both on the finish step.
-              if (reason === 'awaiting_guardian' || reason === 'needs_birthdate')
-                router.push(finishStepHref(fromPreview ? 'preview' : null, door))
+              if (reason === 'awaiting_guardian' || reason === 'needs_birthdate') {
+                const from = fromPreview ? 'preview' : null
+                if (reason === 'needs_birthdate') rememberEmailFinishStep(from, door)
+                router.push(finishStepHref(from, door))
+              }
               // Anything unclassified is treated as temporary, so the person retries.
               else setMessage(FAILURE_KEYS[reason])
             })

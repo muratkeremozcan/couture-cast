@@ -357,6 +357,45 @@ test.describe('Story 3.8 interaction states', () => {
     await checkA11y(page)
   })
 
+  // Story 8.1 AC7: an invitation link opened without a session shows the email code step before
+  // Accept. The route scan opens /guardian/accept without a token (the missing-token alert), so
+  // this case scans the code step itself and its code-sent status. The token is never sent:
+  // nothing reaches the accept endpoint until the address is proven.
+  test.describe('guardian accept code step', () => {
+    test.use({ authSessionEnabled: false })
+
+    test('the guardian accept code step passes axe with status semantics', async ({
+      page,
+      interceptNetworkCall,
+    }) => {
+      // The Supabase code request is stubbed: no email leaves the run.
+      const sendCode = interceptNetworkCall({
+        method: 'POST',
+        url: '**/auth/v1/otp',
+        fulfillResponse: { status: 200, body: {} },
+      })
+      await openStablePage(
+        page,
+        '/guardian/accept?token=accessibility-invitation',
+        interceptNetworkCall
+      )
+      const verify = page.getByTestId('guardian-accept-verify')
+      await expect(verify).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Accept invitation' })).toHaveCount(0)
+      await checkA11y(page)
+
+      const form = verify.getByTestId('signin-email-code-form')
+      await form.getByLabel('Email').fill('guardian@example.com')
+      await form.getByRole('button', { name: 'Send sign-in code' }).click()
+      await sendCode
+      await expect(
+        page.getByRole('status').filter({ hasText: 'Check your email' })
+      ).toBeVisible()
+      await expect(form.locator('input[name="code"]')).toBeVisible()
+      await checkA11y(page)
+    })
+  })
+
   test('baseline route inventory has no production web modal', async ({
     page,
     interceptNetworkCall,

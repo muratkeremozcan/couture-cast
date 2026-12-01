@@ -174,3 +174,67 @@ missing variables, and the localhost PR smoke (`k6-smoke-prs.yml`, local Supabas
 signup SLO measured on every PR. Hosted load runs cannot run before deploys resume after
 2026-12-30 in any case; enabling them (preview only, through a GitHub Environment scoped
 secret) is listed for the coordinator's post-pause list.
+
+### Recorded decision: deployed-smoke lanes (review item 9)
+
+The `@deployed-smoke` specs that seed a fresh member (age gate, comfort preferences, location
+search, ritual, premium, wardrobe upload, community preview) now mint a verified identity with
+the target project's service-role key, and `rwf-e2e.yml` passes none to the preview or
+production lanes. Same ruling as the k6 load runs: no service-role key is added to GitHub in
+this story, the helper fails fast naming the missing variables, and those lanes are already
+expected red while Vercel is paused (RULES step 7). For the post-pause list: preview lanes get
+a GitHub Environment scoped secret; production smoke must not create members at all (prod lane
+is read-only, owner 2026-11-20), so its seeded specs move to the provisioned prod synthetic
+member or stay off production.
+
+### Review items 8, 10, 11 (TEA files)
+
+- 8: `verified-signup.ts` deletes the Auth user it created when the token, `verifyOtp` or the
+  finish fails; `verified-signup.spec.ts` proves each path and that a created account keeps it.
+- 10: local `supabase/config.toml` `token_verifications` raised from 30 to 2000 per 5 minutes;
+  every seeded member spends one verification from one loopback IP per shard. Local and CI
+  stacks only.
+- 11: 8.1-E2E-03 pins the under-13 copy; 8.1-E2E-04 leaves for `/` and proves the session
+  bridge returns the person to `/signup/finish?door=signup`.
+- Review 1: 8.1-RLS-05/06 prove no client role reads or writes `"User"` (RLS on, no grant);
+  re-granting the old privileges turns both red.
+- Review 4: 8.1-INT-15 (Cancel) and the sweep case keep an identity bound under another
+  address; the controls still delete a true orphan.
+
+## Addendum: AC7 guardian acceptance and AC8 password pre-registration (2026-12-01)
+
+The review found two more ways to take an address before its owner proves it; the coordinator
+added both to CC-8.1.
+
+| ID         | Lane                             | Given / when                                                                                                                      | Then                                                                                                                      |
+| ---------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| 8.1-G-01   | pg17 HTTP, policy required_13_15 | invite with no bearer                                                                                                             | 401, no invitation, no token in the body                                                                                  |
+| 8.1-G-02   | same                             | invite with a bearer that resolves to another member                                                                              | refused, no invitation                                                                                                    |
+| 8.1-G-03   | same                             | accept with no bearer                                                                                                             | 401, no `User` row, no consent                                                                                            |
+| 8.1-G-04   | same                             | accept with a verified identity of another address                                                                                | 403, no `User` row, no consent, invitation still pending                                                                  |
+| 8.1-G-05   | same                             | accept by the invited address's verified identity, no row yet                                                                     | row created bound to that identity, consent granted                                                                       |
+| 8.1-G-06   | same                             | accept by the owner when the address has an unbound row                                                                           | row claimed, consent granted                                                                                              |
+| 8.1-G-07   | same                             | accept when the address's row is bound to another identity                                                                        | 401, nothing granted                                                                                                      |
+| 8.1-G-08   | same                             | accept by an identity bound to another row                                                                                        | 401, nothing granted                                                                                                      |
+| 8.1-P-01   | pg17 HTTP, Admin doubled         | first binding (signup, attach, sign-in claim, guardian accept)                                                                    | PUT admin user with a random password and logout scope=others, log `pre_registered_password_retired`, nothing else logged |
+| 8.1-P-02   | same                             | Admin unreachable or non-2xx on either call                                                                                       | 503, nothing bound, no consent                                                                                            |
+| 8.1-P-03   | same                             | identity with `app_metadata.provisioned_by = couturecast-ops`                                                                     | no Admin call, binding proceeds                                                                                           |
+| 8.1-P-04   | same                             | an already bound identity signs in again                                                                                          | no Admin call                                                                                                             |
+| 8.1-E2E-05 | real-session                     | attacker password-signs-up the victim address, victim proves it by code, attacker's password works in the window, victim finishes | attacker's password, refresh token and access token all fail; the owner's session survives                                |
+| 8.1-E2E-06 | real-session                     | the guardian opens the invite link, proves the invited address by code, accepts                                                   | consent granted; a different verified address is refused                                                                  |
+
+Local Auth now runs with `enable_confirmations = true`, as hosted does; B reproduces on that
+setting and could not be reproduced with it off.
+
+### Recorded decision: no new Maestro guardian flow
+
+AC7 asks for API integration with the guardian consent policy on, which
+`apps/api/integration/guardian-accept-identity.integration.spec.ts` (8.1-G-01 to G-08, P-01 to
+P-04) covers. AC6's Maestro clause covers the reordered email signup, which the PR Android
+lane's guest preview conversion flow already drives. The native accept screen's new email-code
+step stays on the builder's component tests; a Maestro guardian accept flow would need a second
+runner-orchestrated code read on a PR lane already close to the 20-minute ceiling.
+
+AC8 signup path: 8.1-INT-04 asserts the password retirement on a first binding and 8.1-INT-16
+the 503 fail-closed with nothing created; the Admin doubles throw what the real client throws
+(`ServiceUnavailableException`).

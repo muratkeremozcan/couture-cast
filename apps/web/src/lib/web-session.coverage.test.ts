@@ -284,7 +284,11 @@ describe('sign-in failure reasons', () => {
     'classifies a verified code whose account check answers %i as %s',
     async (status, expected) => {
       useMswHandlers(
-        http.get('*/api/v1/user/profile', () => HttpResponse.json({}, { status }))
+        http.get('*/api/v1/user/profile', () => HttpResponse.json({}, { status })),
+        // Story 8.1: the identity-keyed status names an account this identity cannot use.
+        http.get('*/api/v1/auth/signup/federated', () =>
+          HttpResponse.json({ status: 'complete' })
+        )
       )
       const auth = await import('./web-session')
       expect(await reason(auth.verifyWebOtp('member@example.test', '123456'))).toBe(
@@ -302,7 +306,8 @@ describe('sign-in failure reasons', () => {
     [{ status: 'awaiting_guardian', accountId: 'teen-1' }, 200, 'awaiting_guardian'],
     [{ status: 'complete' }, 200, 'denied'],
     [{ status: 'needs_birthdate' }, 200, 'needs_birthdate'],
-    [{}, 503, 'denied'],
+    // The code is spent and the session stored: an unreadable status is temporary.
+    [{}, 503, 'unavailable'],
   ] as const)(
     'a verified code whose account check answers 403 and status %j (%i) is %s',
     async (body, statusCode, expected) => {

@@ -1362,7 +1362,10 @@
       "failed": "Die Einladung konnte nicht angenommen werden",
       "accepting": "Wird angenommen…",
       "accept": "Einladung annehmen",
-      "acceptingLabel": "Einladung wird angenommen"
+      "acceptingLabel": "Einladung wird angenommen",
+      "verifyIntro": "Melde dich mit der E-Mail-Adresse an, an die diese Einladung ging. Wir senden dir einen Code zur Bestätigung.",
+      "signedInAs": "Angemeldet als {{email}}.",
+      "useDifferentAddress": "Andere Adresse verwenden"
     },
     "dashboard": {
       "title": "Übersicht für Erziehungsberechtigte",

@@ -1775,7 +1775,10 @@
       "success": "Consentimento registado para {{teenEmail}}. A conta do encarregado {{guardianEmail}} está agora associada.",
       "failed": "Não foi possível aceitar o convite do encarregado",
       "accepting": "A aceitar…",
-      "accept": "Aceitar convite"
+      "accept": "Aceitar convite",
+      "verifyIntro": "Inicia sessão com o email para o qual este convite foi enviado. Enviamos-te um código para o confirmar.",
+      "signedInAs": "Sessão iniciada como {{email}}.",
+      "useDifferentAddress": "Usar outro endereço"
     },
     "dashboard": {
       "title": "Painel do encarregado",

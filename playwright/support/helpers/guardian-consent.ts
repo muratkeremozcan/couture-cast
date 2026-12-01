@@ -13,9 +13,13 @@ import {
   resolveApiBaseUrl,
   type ApiRequestFixture,
 } from './api-test'
-import { deleteVerifiedIdentities, signUpVerifiedMember } from './verified-signup'
+import {
+  createVerifiedIdentity,
+  deleteVerifiedIdentities,
+  signUpVerifiedMember,
+} from './verified-signup'
 
-type GuardianInvitationPayload = {
+export type GuardianInvitationPayload = {
   teenId: string
   guardianEmail: string
   consentLevel: 'read_only' | 'full_access'
@@ -37,6 +41,71 @@ export type GuardianConsentCleanupTarget = {
   guardianId?: string
   teenEmail?: string
   teenId?: string
+  /**
+   * Story 8.1 AC7: a verified Auth identity the spec created that may never be bound to a row
+   * (a refused acceptance, a setup that failed before the binding). Deleted even with no rows.
+   */
+  authUserId?: string
+}
+
+export type GuardianCallResult = { status: number; body: unknown }
+
+/**
+ * Story 8.1 AC7: the invitation and acceptance calls carry a real verified Supabase bearer.
+ * playwright-utils deviation: plain fetch, as the verified-signup finish step does, because a
+ * failed Playwright API fixture request prints its outgoing headers (the bearer) into the error.
+ * Without `accessToken` the call goes out with no authorization header at all.
+ */
+async function postGuardianCall(
+  apiBaseUrl: string,
+  path: string,
+  accessToken: string | undefined,
+  body: unknown
+): Promise<GuardianCallResult> {
+  const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}${path}`, {
+    method: 'POST',
+    headers: {
+      ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}),
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  })
+  const text = await response.text()
+  let parsed: unknown = text
+  try {
+    parsed = text ? JSON.parse(text) : undefined
+  } catch {
+    // Non-JSON bodies are returned as text.
+  }
+  return { status: response.status, body: parsed }
+}
+
+/** Story 8.1 AC7: only the teen's own verified bearer may create the invitation. */
+export function inviteGuardianAsTeen(
+  apiBaseUrl: string,
+  teenAccessToken: string | undefined,
+  payload: GuardianInvitationPayload
+): Promise<GuardianCallResult> {
+  return postGuardianCall(
+    apiBaseUrl,
+    '/api/v1/guardian/invitations',
+    teenAccessToken,
+    payload
+  )
+}
+
+/**
+ * Story 8.1 AC7: acceptance needs a verified bearer whose address is the invited guardian
+ * address; the API binds (or creates) the guardian row for that Auth identity.
+ */
+export function acceptGuardianInvitationAs(
+  apiBaseUrl: string,
+  guardianAccessToken: string | undefined,
+  token: string
+): Promise<GuardianCallResult> {
+  return postGuardianCall(apiBaseUrl, '/api/v1/guardian/accept', guardianAccessToken, {
+    token,
+  } satisfies GuardianAcceptPayload)
 }
 
 function assertStatus(
@@ -98,7 +167,14 @@ function createUserWhere(
 export async function cleanupGuardianConsentTestData(
   targets: GuardianConsentCleanupTarget[]
 ): Promise<void> {
-  if (targets.length === 0 || !process.env.DATABASE_URL) {
+  if (targets.length === 0) {
+    return
+  }
+  // Story 8.1 AC7: identities named outright go even when no app row was ever bound to them.
+  const explicitAuthUserIds = uniqueDefined(targets.map((target) => target.authUserId))
+  if (!process.env.DATABASE_URL) {
+    if (explicitAuthUserIds.length > 0)
+      await deleteVerifiedIdentities(explicitAuthUserIds)
     return
   }
 
@@ -140,10 +216,14 @@ export async function cleanupGuardianConsentTestData(
       : []
     const userIds = uniqueDefined([...discoveredUserIds, ...users.map((user) => user.id)])
     // Story 8.1: verified signups bind each row to an Auth user, which goes with the row.
-    const authUserIds = uniqueDefined(users.map((user) => user.auth_user_id))
+    const authUserIds = uniqueDefined([
+      ...explicitAuthUserIds,
+      ...users.map((user) => user.auth_user_id),
+    ])
     const finalInvitationWhere = createGuardianInvitationWhere(userIds, discoveredEmails)
 
     if (userIds.length === 0 && !finalInvitationWhere) {
+      if (authUserIds.length > 0) await deleteVerifiedIdentities(authUserIds)
       return
     }
 
@@ -172,8 +252,12 @@ export async function cleanupGuardianConsentTestData(
   }
 }
 
+/**
+ * A teen with accepted guardian consent. `_apiRequest` stays for the existing call sites; the
+ * bearer-carrying calls go through `postGuardianCall` (see its playwright-utils deviation).
+ */
 export async function createAcceptedGuardianConsent(
-  apiRequest: ApiRequestFixture,
+  _apiRequest: ApiRequestFixture,
   testInfo: TestInfo
 ): Promise<AcceptedGuardianConsent> {
   const baseUrl = resolveApiBaseUrl(testInfo)
@@ -185,51 +269,57 @@ export async function createAcceptedGuardianConsent(
 
   // Story 8.1: the teen account is created from a verified identity through the finish step;
   // the helper fails unless it answers 201. Cleanup removes the bound Auth user with the row.
-  const { signup: signupBody } = await signUpVerifiedMember({
+  const teen = await signUpVerifiedMember({
     apiBaseUrl: baseUrl,
     email: teenSignupPayload.email,
     birthdate: teenSignupPayload.birthdate,
   })
+  // Story 8.1 AC7: the guardian proves the invited address with its own verified identity.
+  let guardianAuthUserId: string | undefined
 
-  const invitationPayload: GuardianInvitationPayload = {
-    teenId: signupBody.userId,
-    guardianEmail,
-    consentLevel: 'full_access',
-  }
-  const invitationResponse = await apiRequest({
-    method: 'POST',
-    path: '/api/v1/guardian/invitations',
-    baseUrl,
-    body: invitationPayload,
-  })
-  assertStatus(
-    invitationResponse.status,
-    201,
-    'Guardian consent invitation setup',
-    invitationResponse.body
-  )
-  const invitationBody = guardianInvitationResponseSchema.parse(invitationResponse.body)
+  try {
+    // Story 8.1 AC7: the teen's own bearer creates the invitation.
+    const invitationResponse = await inviteGuardianAsTeen(baseUrl, teen.accessToken, {
+      teenId: teen.userId,
+      guardianEmail,
+      consentLevel: 'full_access',
+    })
+    assertStatus(
+      invitationResponse.status,
+      201,
+      'Guardian consent invitation setup',
+      invitationResponse.body
+    )
+    const invitationBody = guardianInvitationResponseSchema.parse(invitationResponse.body)
 
-  const acceptResponse = await apiRequest({
-    method: 'POST',
-    path: '/api/v1/guardian/accept',
-    baseUrl,
-    body: {
-      token: extractInvitationToken(invitationBody.invitationLink),
-    } satisfies GuardianAcceptPayload,
-  })
-  assertStatus(
-    acceptResponse.status,
-    200,
-    'Guardian consent acceptance setup',
-    acceptResponse.body
-  )
-  const acceptBody = guardianInvitationAcceptResponseSchema.parse(acceptResponse.body)
+    const guardian = await createVerifiedIdentity(guardianEmail)
+    guardianAuthUserId = guardian.authUserId
+    const acceptResponse = await acceptGuardianInvitationAs(
+      baseUrl,
+      guardian.accessToken,
+      extractInvitationToken(invitationBody.invitationLink)
+    )
+    assertStatus(
+      acceptResponse.status,
+      200,
+      'Guardian consent acceptance setup',
+      acceptResponse.body
+    )
+    const acceptBody = guardianInvitationAcceptResponseSchema.parse(acceptResponse.body)
 
-  return {
-    teenEmail: teenSignupPayload.email,
-    guardianEmail,
-    teenId: signupBody.userId,
-    guardianId: acceptBody.guardianId,
+    return {
+      teenEmail: teenSignupPayload.email,
+      guardianEmail,
+      teenId: teen.userId,
+      guardianId: acceptBody.guardianId,
+    }
+  } catch (failure) {
+    // A setup that stops half way leaves nothing behind: rows, invitation and both identities.
+    await cleanupGuardianConsentTestData([
+      { teenEmail: teenSignupPayload.email, teenId: teen.userId, guardianEmail },
+      { authUserId: teen.authUserId },
+      { authUserId: guardianAuthUserId },
+    ]).catch(() => undefined)
+    throw failure
   }
 }

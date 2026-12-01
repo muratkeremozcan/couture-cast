@@ -14,6 +14,7 @@ import type { InterceptNetworkCallFn } from '@seontechnologies/playwright-utils/
 import { CONSENT_REQUIRED_TAG } from '../../scripts/e2e-real-session/harness.mjs'
 import { expect, test } from '../support/fixtures/merged-fixtures'
 import {
+  acceptGuardianInvitationAsInvitee,
   createRealCommunityAuthAccount,
   localAuthUsersByEmail,
   type RealCommunityAccount,
@@ -358,7 +359,7 @@ test.describe('CC-7.21 first-run save with verified auth', () => {
       // no account yet, so the network monitor (and with it the guardian capsule guard) stands
       // aside; the saved state is asserted in the database below.
       { tag, ...EXPECTED_NO_ACCOUNT_PROFILE },
-      async ({ apiRequest, interceptNetworkCall, page }) => {
+      async ({ interceptNetworkCall, page }) => {
         const birthdate = tag === CONSENT_REQUIRED_TAG ? teenBirthdate() : '1990-06-15'
         const guestPieces = await prepareFirstRunLook(page, birthdate)
         // Story 8.1: the owned real-session harness issues an actual OTP for this synthetic
@@ -380,19 +381,20 @@ test.describe('CC-7.21 first-run save with verified auth', () => {
           await expect(page.getByLabel('Guardian email')).toBeVisible()
         }
         if (member === 'approved teen') {
-          await page.getByLabel('Guardian email').fill(realCommunityEmail())
+          const guardianEmail = realCommunityEmail()
+          await page.getByLabel('Guardian email').fill(guardianEmail)
           await page.getByRole('button', { name: 'Send guardian invite' }).click()
           const invitation = page.getByTestId('guardian-invite-link')
           await expect(invitation).toContainText('/guardian/accept?token=')
           const link = await invitation.innerText()
           const token = new URL(link, page.url()).searchParams.get('token')
           expect(token).toBeTruthy()
-          const accepted = await apiRequest({
-            method: 'POST',
-            baseUrl: 'http://127.0.0.1:4077',
-            path: '/api/v1/guardian/accept',
-            body: { token },
-          })
+          // Story 8.1 AC7: only a verified identity for the invited address can accept.
+          const accepted = await acceptGuardianInvitationAsInvitee(
+            token!,
+            guardianEmail,
+            `first-run-${decision}-guardian`
+          )
           expect(accepted.status).toBe(200)
         }
 

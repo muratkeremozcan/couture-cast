@@ -125,6 +125,10 @@ import { WeatherRepository } from '../src/modules/weather/weather.repository.js'
 import { createCommunityRealtimeServer } from '../src/realtime/community-realtime.server.js'
 import { listenHttpApp } from '../src/testing/loopback-http-app.js'
 import { useGuardianConsentPolicy } from './helpers/guardian-consent-policy.js'
+import {
+  acceptingAuthAdmin,
+  guardianAcceptIdentity,
+} from './helpers/guardian-accept-identity.js'
 
 // Guardian consent is off by default (owner ruling 2026-11-16); its consent-aware overturn cases need the
 // guardian lock, so this file runs under required_13_15.
@@ -151,7 +155,9 @@ const guardian = new GuardianService(
   { capture: vi.fn() },
   prisma,
   { markTeenAccessRevoked: vi.fn(), markTeenAccessGranted: vi.fn() } as never,
-  { invalidateUserSessions: vi.fn().mockResolvedValue(undefined) } as never
+  { invalidateUserSessions: vi.fn().mockResolvedValue(undefined) } as never,
+  undefined,
+  acceptingAuthAdmin()
 )
 
 let boot: DecisionBoot
@@ -3694,13 +3700,15 @@ describe('I-B-TEEN: a ban and guardian consent never touch each other', () => {
     expect(await sanctionOf(applied.sanctionId)).toEqual(sanctionBefore)
     expectBanned(await client.get('/api/v1/community/feed'), refusal)
 
+    const guardianEmail = `${randomUUID()}@cc611.test`
     const invitation = await guardian.inviteGuardian(
       teen.id,
-      `${randomUUID()}@cc611.test`,
+      guardianEmail,
       'full_access'
     )
     const token = new URL(invitation.invitationLink).searchParams.get('token')
-    await guardian.acceptInvitation(token!)
+    // Story 8.1 AC7: the guardian proves the invited address before accepting.
+    await guardian.acceptInvitation(token!, guardianAcceptIdentity(guardianEmail))
     expect(
       await prisma.guardianConsent.count({
         where: { teen_id: teen.id, status: 'granted' },

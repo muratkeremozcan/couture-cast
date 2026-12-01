@@ -1362,7 +1362,10 @@
       "failed": "Unable to accept guardian invitation",
       "accepting": "Accepting…",
       "accept": "Accept invitation",
-      "acceptingLabel": "Accepting invitation"
+      "acceptingLabel": "Accepting invitation",
+      "verifyIntro": "Sign in with the email address this invitation was sent to. We send you a code to confirm it.",
+      "signedInAs": "Signed in as {{email}}.",
+      "useDifferentAddress": "Use a different address"
     },
     "dashboard": {
       "title": "Guardian dashboard",

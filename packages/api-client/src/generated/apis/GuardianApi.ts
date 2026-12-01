@@ -56,6 +56,15 @@ export class GuardianApi extends runtime.BaseAPI {
 
     headerParameters['Content-Type'] = 'application/json'
 
+    if (this.configuration && this.configuration.accessToken) {
+      const token = this.configuration.accessToken
+      const tokenString = await token('bearerAuth', [])
+
+      if (tokenString) {
+        headerParameters['Authorization'] = `Bearer ${tokenString}`
+      }
+    }
+
     let urlPath = `/api/v1/guardian/accept`
 
     return {
@@ -68,7 +77,7 @@ export class GuardianApi extends runtime.BaseAPI {
   }
 
   /**
-   * Validates the signed invitation token, links or creates the guardian account, records consent, and queues confirmation emails.
+   * Validates the signed invitation token, links or creates the guardian account, records consent, and queues confirmation emails. Story 8.1: the caller sends a verified bearer for the invited address; the guardian row is bound to that identity before consent is granted.
    * Accept a guardian invitation
    */
   async apiV1GuardianAcceptPostRaw(
@@ -83,7 +92,7 @@ export class GuardianApi extends runtime.BaseAPI {
   }
 
   /**
-   * Validates the signed invitation token, links or creates the guardian account, records consent, and queues confirmation emails.
+   * Validates the signed invitation token, links or creates the guardian account, records consent, and queues confirmation emails. Story 8.1: the caller sends a verified bearer for the invited address; the guardian row is bound to that identity before consent is granted.
    * Accept a guardian invitation
    */
   async apiV1GuardianAcceptPost(
@@ -116,6 +125,15 @@ export class GuardianApi extends runtime.BaseAPI {
 
     headerParameters['Content-Type'] = 'application/json'
 
+    if (this.configuration && this.configuration.accessToken) {
+      const token = this.configuration.accessToken
+      const tokenString = await token('bearerAuth', [])
+
+      if (tokenString) {
+        headerParameters['Authorization'] = `Bearer ${tokenString}`
+      }
+    }
+
     let urlPath = `/api/v1/guardian/invitations`
 
     return {
@@ -128,7 +146,7 @@ export class GuardianApi extends runtime.BaseAPI {
   }
 
   /**
-   * Creates a signed seven-day invitation token, queues an invitation email, and stores the invitation for later acceptance.
+   * Creates a signed seven-day invitation token, queues an invitation email, and stores the invitation for later acceptance. Story 8.1: only the teen the invitation belongs to may call it, with that teen\'s verified bearer; the link goes back to that teen only.
    * Invite a guardian for a teen account
    */
   async apiV1GuardianInvitationsPostRaw(
@@ -143,7 +161,7 @@ export class GuardianApi extends runtime.BaseAPI {
   }
 
   /**
-   * Creates a signed seven-day invitation token, queues an invitation email, and stores the invitation for later acceptance.
+   * Creates a signed seven-day invitation token, queues an invitation email, and stores the invitation for later acceptance. Story 8.1: only the teen the invitation belongs to may call it, with that teen\'s verified bearer; the link goes back to that teen only.
    * Invite a guardian for a teen account
    */
   async apiV1GuardianInvitationsPost(

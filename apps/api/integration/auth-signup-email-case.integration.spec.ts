@@ -41,7 +41,11 @@ const service = new AuthService(
   prisma,
   { captureEvent: () => Promise.resolve() } as unknown as TelemetryService,
   identityService,
-  { deleteUser: () => Promise.resolve() } as unknown as SupabaseAuthAdmin
+  {
+    deleteUser: () => Promise.resolve(),
+    replacePassword: () => Promise.resolve(),
+    signOutOtherSessions: () => Promise.resolve(),
+  } as unknown as SupabaseAuthAdmin
 )
 const adult = { birthdate: '1990-01-01' }
 

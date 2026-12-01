@@ -743,7 +743,19 @@ async function noAccountError(accessToken: string) {
     )
   if (status === 'needs_birthdate')
     return new NativeSignInError('needs_birthdate', 'This address has no account yet.')
+  // The code is spent and the session stored, so a status that could not be read is a
+  // temporary failure; the Home resume picks the session up on the next launch or focus.
+  if (status === null)
+    return new NativeSignInError('unavailable', 'Session verification is unavailable.')
   return new NativeSignInError('denied', 'This account is unavailable.')
+}
+
+/**
+ * Story 8.1: an email code left a verified identity with no account. The marker carries the
+ * door and `from=preview` so a relaunch resumes the same finish step.
+ */
+export async function rememberEmailFinishStep(from: 'preview' | null, door: SignInDoor) {
+  await writeFederatedFinishMarker(from, door)
 }
 
 async function needsGuardianInvitation(accessToken: string, fromPreview: boolean) {

@@ -411,11 +411,16 @@ function GuardianInvitePanel({ teenId, intro }: { teenId: string; intro: string 
     }
     setInviting(true)
     try {
-      const response = await inviteGuardianFromWeb({
-        teenId,
-        guardianEmail,
-        consentLevel,
-      })
+      // Story 8.1 AC7: only the teen's own verified session may create the invitation.
+      const identity = await readWebFederatedIdentity()
+      if (!identity) {
+        setMessage(strings.noSession)
+        return
+      }
+      const response = await inviteGuardianFromWeb(
+        { teenId, guardianEmail, consentLevel },
+        identity.accessToken
+      )
       setInviteLink(response.invitationLink)
       setMessage(strings.inviteSent.replace('{email}', response.guardianEmail))
     } catch {

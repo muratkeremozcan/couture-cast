@@ -13,6 +13,7 @@ import type { Page } from '@playwright/test'
 import { PrismaClient } from '@prisma/client'
 import { expect, test } from '../support/fixtures/merged-fixtures'
 import {
+  acceptGuardianInvitationAsInvitee,
   createRealCommunityAuthAccount,
   localAuthUsersByEmail,
   proveAddressOnSignup,
@@ -272,18 +273,20 @@ test(
 test(
   'E-TEEN-APPROVED: once the guardian approves, the teen signs in with Google and lands home',
   CONSENT_REQUIRED,
-  async ({ page, apiRequest }) => {
+  async ({ page }) => {
     await createPendingTeen(page, 'google-approved-teen')
-    await page.getByLabel('Guardian email').fill(realCommunityEmail())
+    const guardianEmail = realCommunityEmail()
+    await page.getByLabel('Guardian email').fill(guardianEmail)
     await page.getByRole('button', { name: 'Send guardian invite' }).click()
     const link = await page.getByText(/\/guardian\/accept\?token=/).textContent()
     const token = new URL(link!.trim()).searchParams.get('token')
-    const accepted = await apiRequest({
-      method: 'POST',
-      baseUrl: 'http://127.0.0.1:4077',
-      path: '/api/v1/guardian/accept',
-      body: { token },
-    })
+    // Story 8.1 AC7: only a verified identity for the invited address can accept; the browser
+    // acceptance itself is GA-01 in guardian-accept-real-session.spec.ts.
+    const accepted = await acceptGuardianInvitationAsInvitee(
+      token!,
+      guardianEmail,
+      'google-approved-guardian'
+    )
     expect(accepted.status).toBe(200)
 
     await page.evaluate(() => {

@@ -1,10 +1,15 @@
 import { calculateAge } from '@couture/utils'
-import { Inject, Injectable, UnauthorizedException } from '@nestjs/common'
+import { Inject, Injectable, Optional, UnauthorizedException } from '@nestjs/common'
 import { Prisma, PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 import type { Request } from 'express'
 import { CommunityUnavailableException } from '../community/community-availability.js'
 import { API_ROLES, type ApiRole } from './security.types.js'
+import {
+  PROVISIONED_BY_OPERATORS,
+  retirePreRegisteredPassword,
+} from './pre-registered-password.js'
+import { SUPABASE_AUTH_ADMIN, SupabaseAuthAdmin } from './supabase-auth-admin.js'
 
 /**
  * Marker claim that identifies the mobile Maestro harness's test token.
@@ -81,6 +86,53 @@ function hasVerifiedEmailEvidence(
 }
 
 /**
+ * Story 8.1 AC8: a session whose only proof is a password never acts for a member.
+ *
+ * Hosted Supabase lets anyone create an unconfirmed password user for someone else's address;
+ * once the owner confirms it with an email code, that password opens a session for the same Auth
+ * user. Members sign in with email codes and Google only, so the API (and the RLS identity
+ * function) refuses a session whose `amr` lists nothing but `password`. Identities the service
+ * role provisioned (staff with `app_user_id`, operators with `provisioned_by`) are
+ * exempt; nobody outside the service role can set app_metadata. GoTrue has already accepted the
+ * token, so its payload is only decoded here, never trusted on its own.
+ */
+export function passwordOnlySession(token: string): boolean {
+  const payload = token.split('.')[1]
+  if (!payload) return false
+  let claims: unknown
+  try {
+    claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))
+  } catch {
+    return false
+  }
+  const amr =
+    claims && typeof claims === 'object' && 'amr' in claims ? claims.amr : undefined
+  if (!Array.isArray(amr)) return false
+  return amr.every(
+    (entry: unknown) =>
+      typeof entry === 'object' &&
+      entry !== null &&
+      'method' in entry &&
+      entry.method === 'password'
+  )
+}
+
+/**
+ * The same exemption the RLS identity function applies: operators' `provisioned_by`, or an
+ * `app_user_id` (which RLS resolves before the binding). A role alone does not exempt a session.
+ */
+export function serviceProvisionedIdentity(
+  appMetadata: Record<string, unknown>
+): boolean {
+  if (appMetadata.provisioned_by === PROVISIONED_BY_OPERATORS) return true
+  const appUserId = appMetadata.app_user_id
+  return typeof appUserId === 'string' && appUserId.trim().length > 0
+}
+
+const refusesPasswordSession = (token: string, appMetadata: Record<string, unknown>) =>
+  passwordOnlySession(token) && !serviceProvisionedIdentity(appMetadata)
+
+/**
  * Story 8.1: binds an unbound row to an Auth identity. False when another request bound the
  * row first to a different identity, or when the identity already owns a different row (the
  * unique index refuses it); a concurrent claim by the same identity counts as bound.
@@ -110,7 +162,18 @@ export async function claimUnboundRow(
 
 @Injectable()
 export class AccessTokenIdentityService {
-  constructor(@Inject(PrismaClient) private readonly prisma: PrismaClient) {}
+  constructor(
+    @Inject(PrismaClient) private readonly prisma: PrismaClient,
+    // Story 8.1 AC8: a sign-in that claims an unbound row retires a pre-registered password.
+    // A module or caller that does not provide one gets the real client, which fails closed
+    // without a service role key; it is never skipped.
+    @Optional()
+    @Inject(SUPABASE_AUTH_ADMIN)
+    private readonly authAdmin: Pick<
+      SupabaseAuthAdmin,
+      'replacePassword' | 'signOutOtherSessions'
+    > = new SupabaseAuthAdmin()
+  ) {}
 
   private matchK6Bypass(token: string): AccessTokenIdentity | null {
     // The role must be anchored to the known set rather than a generic
@@ -269,7 +332,9 @@ export class AccessTokenIdentityService {
   private async resolveUserIdFromDb(
     authUserIdValue: unknown,
     emailValue: unknown,
-    verified: boolean
+    verified: boolean,
+    accessToken: string,
+    appMetadata: Record<string, unknown>
   ): Promise<string> {
     const authUserId = normalizeString(authUserIdValue)
     const parsedEmail = z.string().trim().email().safeParse(emailValue)
@@ -292,6 +357,11 @@ export class AccessTokenIdentityService {
     if (!row) throw invalidAccessToken()
     if (row.auth_user_id === authUserId) return row.id
     if (row.auth_user_id !== null) throw invalidAccessToken()
+    await retirePreRegisteredPassword(
+      this.authAdmin,
+      { authUserId, appMetadata },
+      accessToken
+    )
     if (!(await claimUnboundRow(this.prisma, row.id, authUserId)))
       throw invalidAccessToken()
     return row.id
@@ -327,9 +397,11 @@ export class AccessTokenIdentityService {
     )
     const identity = supabaseIdentitySchema.safeParse(body)
     if (!identity.success) throw new CommunityUnavailableException()
+    if (refusesPasswordSession(token, identity.data.app_metadata ?? {}))
+      throw invalidAccessToken()
 
     try {
-      return await this.resolveVerifiedIdentity(identity.data)
+      return await this.resolveVerifiedIdentity(identity.data, token)
     } catch (error) {
       if (error instanceof UnauthorizedException) throw error
       throw new CommunityUnavailableException()
@@ -358,6 +430,8 @@ export class AccessTokenIdentityService {
     const email = z.string().trim().email().safeParse(identity.data.email)
     if (!authUserId || !email.success || !hasVerifiedEmailEvidence(identity.data))
       throw invalidAccessToken()
+    if (refusesPasswordSession(token, identity.data.app_metadata ?? {}))
+      throw invalidAccessToken()
     return {
       authUserId,
       email: email.data,
@@ -366,7 +440,8 @@ export class AccessTokenIdentityService {
   }
 
   private async resolveVerifiedIdentity(
-    identity: z.infer<typeof supabaseIdentitySchema>
+    identity: z.infer<typeof supabaseIdentitySchema>,
+    accessToken: string
   ): Promise<AccessTokenIdentity> {
     const appMetadata = identity.app_metadata ?? {}
     const roleValue =
@@ -382,7 +457,13 @@ export class AccessTokenIdentityService {
     const verified = hasVerifiedEmailEvidence(identity)
     const userId =
       trustedAppUserId ??
-      (await this.resolveUserIdFromDb(identity.id, identity.email, verified))
+      (await this.resolveUserIdFromDb(
+        identity.id,
+        identity.email,
+        verified,
+        accessToken,
+        appMetadata
+      ))
     if (role) return { userId, role }
     // Plain email OTP identities obtain their non-privileged role from the existing
     // server-validated profile. Client user_metadata never establishes app identity.

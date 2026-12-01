@@ -11,9 +11,11 @@ import type { Page, Request } from '@playwright/test'
 import { PrismaClient } from '@prisma/client'
 import { expect, test } from '../support/fixtures/merged-fixtures'
 import {
+  discardCommunityMail,
   localAuthUsersByEmail,
   readCommunityMailCode,
   realCommunityEmail,
+  realSessionPublicAuth,
   realSessionSkipReason,
   recordStandInIdentity,
 } from '../support/helpers/community-real-session'
@@ -30,6 +32,7 @@ const EXPECTED_AUTH_ERRORS = { annotation: [{ type: 'skipNetworkMonitoring' }] }
 const CONSENT_REQUIRED = { ...EXPECTED_AUTH_ERRORS, tag: CONSENT_REQUIRED_TAG }
 
 const WEB = 'http://127.0.0.1:3077'
+const API = 'http://127.0.0.1:4077'
 const prisma = new PrismaClient()
 test.afterAll(() => prisma.$disconnect())
 
@@ -197,7 +200,10 @@ test(
     expect(await localAuthUsersByEmail(email)).toHaveLength(1)
 
     await finish(page, 12)
-    await expect(page.getByTestId('finish-signup-outcome')).toBeVisible()
+    // The outcome region is shared by underage, refused and no_session; the copy names which.
+    await expect(page.getByTestId('finish-signup-outcome')).toContainText(
+      'You must be 13 or older'
+    )
     expect(await accounts(email)).toEqual([])
     expect(await localAuthUsersByEmail(email)).toEqual([])
     expect(await sessionAuthUserId(page)).toBeNull()
@@ -205,12 +211,14 @@ test(
 )
 
 test(
-  '8.1-E2E-04: a verified person who reloads before the birthdate resumes at the finish step',
+  '8.1-E2E-04: a verified person who leaves for another page is sent back to the finish step',
   EXPECTED_AUTH_ERRORS,
   async ({ page }) => {
     const email = newPerson('email-signup-resume')
     await proveAddress(page, email)
-    await page.reload()
+    // The finish URL itself is exempt from the resume, so the person goes somewhere else: the
+    // session bridge reads the server status (needs_birthdate) and returns them to this door.
+    await page.goto('/')
     await expect(page).toHaveURL(`${WEB}/signup/finish?door=signup`)
     await expect(page.getByTestId('finish-signup-email')).toHaveText(email)
     expect(await accounts(email)).toEqual([])
@@ -218,5 +226,77 @@ test(
     await finish(page, 30)
     await expect(page).toHaveURL(`${WEB}/`)
     expect(await accounts(email)).toHaveLength(1)
+  }
+)
+
+// Story 8.1 AC8 (review finding B, reproduced on a local stack with email confirmations on): an
+// attacker who password-signs-up the victim's address first gets an unconfirmed Auth user. The
+// victim's email code confirms that same Auth user, after which the attacker's password opens
+// the victim's session. The first binding of the row to the identity must scrub that password
+// and end every other session of the identity, so the attacker keeps nothing.
+test(
+  '8.1-E2E-05: a password pre-registered address keeps no attacker access once its owner signs up',
+  EXPECTED_AUTH_ERRORS,
+  async ({ page }) => {
+    const email = newPerson('email-signup-password-preregistration')
+    const attacker = realSessionPublicAuth()
+    const password = `attacker-${Date.now()}-chosen`
+    const preregistered = await attacker.signUp({ email, password })
+    expect(preregistered.error).toBeNull()
+    expect(preregistered.data.session).toBeNull()
+    const attackerAuthId = preregistered.data.user?.id
+    expect((await attacker.signInWithPassword({ email, password })).error?.code).toBe(
+      'email_not_confirmed'
+    )
+    // The confirmation mail GoTrue sent for the attacker's signup is not the victim's code.
+    await expect
+      .poll(() => discardCommunityMail(email), { timeout: 15_000 })
+      .toBeGreaterThan(0)
+    // GoTrue spaces mails to one address by max_frequency (1 s locally).
+    await page.waitForTimeout(1_100)
+
+    await proveAddress(page, email)
+    const victimAuthId = await sessionAuthUserId(page)
+    // The code confirmed the attacker's own Auth user: one identity for the address.
+    expect(victimAuthId).toBe(attackerAuthId)
+
+    // The window before the first binding: Auth now accepts the attacker's password, but the API
+    // refuses a session whose only proof is a password, so the attacker cannot finish first
+    // with a birthdate of their own or read anything (review B1, B2).
+    const early = await attacker.signInWithPassword({ email, password })
+    expect(early.error).toBeNull()
+    const attackerSession = early.data.session!
+    const attackerFinish = await page.request.post(
+      `${API}/api/v1/auth/signup/federated`,
+      {
+        headers: { authorization: `Bearer ${attackerSession.access_token}` },
+        data: { birthdate: '1990-01-01' },
+      }
+    )
+    expect(attackerFinish.status()).toBe(401)
+    expect(await accounts(email)).toEqual([])
+
+    await finish(page, 30)
+    await expect(page).toHaveURL(`${WEB}/`)
+    const [account, ...extra] = await accounts(email)
+    expect(extra).toEqual([])
+    expect(account!.auth_user_id).toBe(victimAuthId)
+
+    // AC8: the password is gone and the attacker's session is over.
+    expect(
+      (await attacker.signInWithPassword({ email, password })).data.session
+    ).toBeNull()
+    expect(
+      (await attacker.refreshSession({ refresh_token: attackerSession.refresh_token }))
+        .data.session
+    ).toBeNull()
+    const stolen = await page.request.get(`${API}/api/v1/user/profile`, {
+      headers: { authorization: `Bearer ${attackerSession.access_token}` },
+    })
+    expect(stolen.status()).toBe(401)
+    // The owner's own session is untouched.
+    await page.reload()
+    await expect(page).toHaveURL(`${WEB}/`)
+    expect(await sessionAuthUserId(page)).toBe(victimAuthId)
   }
 )

@@ -1362,7 +1362,10 @@
       "failed": "No se pudo aceptar la invitación del tutor",
       "accepting": "Aceptando…",
       "accept": "Aceptar invitación",
-      "acceptingLabel": "Aceptando invitación"
+      "acceptingLabel": "Aceptando invitación",
+      "verifyIntro": "Inicia sesión con el correo al que se envió esta invitación. Te enviamos un código para confirmarlo.",
+      "signedInAs": "Sesión iniciada como {{email}}.",
+      "useDifferentAddress": "Usar otra dirección"
     },
     "dashboard": {
       "title": "Panel del tutor",

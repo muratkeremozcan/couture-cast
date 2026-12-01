@@ -1,5 +1,14 @@
 // Learning path Step 29: Garment capture flow.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-29-garment-capture-flow
+// Learning path Step 104: Email signup and database identity safety.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-104-email-signup-and-database-identity-safety
+// Story 8.1: renamed from guardian.service.acceptance.spec.ts, which the Story 6.5
+// `**/*.acceptance.spec.ts` exclusion kept out of every default unit run.
+import {
+  ForbiddenException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createGuardianProfileFixture,
@@ -14,7 +23,10 @@ import {
   signInvitationToken,
   buildInvitationTokenPayload,
   registerGuardianServiceLifecycle,
+  verifiedGuardian,
 } from '../../testing/guardian/guardian-service.fixture'
+
+const SEEDED_GUARDIAN = verifiedGuardian('guardian.seeded@example.com')
 
 describe('GuardianService invitation acceptance', () => {
   registerGuardianServiceLifecycle()
@@ -51,7 +63,11 @@ describe('GuardianService invitation acceptance', () => {
       throw new Error('Expected invite link to contain a token')
     }
 
-    const accepted = await service.acceptInvitation(token, '203.0.113.44')
+    const accepted = await service.acceptInvitation(
+      token,
+      verifiedGuardian('guardian.accept@example.com'),
+      '203.0.113.44'
+    )
 
     expect(accepted.teenId).toBe(teen.id)
     expect(accepted.teenEmail).toBe(teen.email)
@@ -131,18 +147,25 @@ describe('GuardianService invitation acceptance', () => {
       throw new Error('Expected invite link to contain a token')
     }
 
-    await service.acceptInvitation(token, '198.51.100.10')
-
-    await expect(service.acceptInvitation(token, '198.51.100.10')).rejects.toThrow(
-      /already been accepted/
+    await service.acceptInvitation(
+      token,
+      verifiedGuardian(guardian.email),
+      '198.51.100.10'
     )
+
+    await expect(
+      service.acceptInvitation(token, verifiedGuardian(guardian.email), '198.51.100.10')
+    ).rejects.toThrow(/already been accepted/)
   })
 
   describe('acceptInvitation token verification', () => {
     beforeEach(() => vi.setSystemTime(INVITATION_REFERENCE_TIME))
     const acceptWith = (token: string) => {
       const { service } = createService()
-      return service.acceptInvitation(token)
+      return service.acceptInvitation(
+        token,
+        verifiedGuardian('guardian.seeded@example.com')
+      )
     }
 
     it('rejects a token that is not three dot-separated segments', async () => {
@@ -199,9 +222,9 @@ describe('GuardianService invitation acceptance', () => {
         buildInvitationTokenPayload({ sub: 'invitation-deleted' })
       )
 
-      await expect(service.acceptInvitation(token)).rejects.toThrow(
-        /Guardian invitation not found/
-      )
+      await expect(
+        service.acceptInvitation(token, verifiedGuardian('guardian.seeded@example.com'))
+      ).rejects.toThrow(/Guardian invitation not found/)
     })
 
     it('rejects an invitation at its stored expiry boundary while the token remains valid', async () => {
@@ -214,7 +237,10 @@ describe('GuardianService invitation acceptance', () => {
       })
 
       await expect(
-        service.acceptInvitation(signInvitationToken(buildInvitationTokenPayload()))
+        service.acceptInvitation(
+          signInvitationToken(buildInvitationTokenPayload()),
+          SEEDED_GUARDIAN
+        )
       ).rejects.toThrow(/Guardian invitation has expired/)
       expect(prisma.consents.size).toBe(0)
     })
@@ -241,7 +267,10 @@ describe('GuardianService invitation acceptance', () => {
 
         await expect(
           service.acceptInvitation(
-            signInvitationToken(buildInvitationTokenPayload(overrides))
+            signInvitationToken(buildInvitationTokenPayload(overrides)),
+            // The caller proves the address the token names, so the mismatch under test is
+            // the token against the stored invitation.
+            verifiedGuardian(String(buildInvitationTokenPayload(overrides).guardianEmail))
           )
         ).rejects.toThrow(/Guardian invitation token is invalid/)
         expect(prisma.consents.size).toBe(0)
@@ -257,7 +286,10 @@ describe('GuardianService invitation acceptance', () => {
       })
 
       await expect(
-        service.acceptInvitation(signInvitationToken(buildInvitationTokenPayload()))
+        service.acceptInvitation(
+          signInvitationToken(buildInvitationTokenPayload()),
+          SEEDED_GUARDIAN
+        )
       ).rejects.toThrow(/must differ from the teen account email/)
       expect(prisma.consents.size).toBe(0)
     })
@@ -270,13 +302,15 @@ describe('GuardianService invitation acceptance', () => {
         teenId: 'teen-seeded',
         guardianEmail: 'guardian.seeded@example.com',
       })
-      prisma.user.findUnique.mockResolvedValueOnce({
-        id: 'teen-seeded',
-        email: 'guardian.seeded@example.com',
-      })
+      prisma.user.findMany.mockResolvedValueOnce([
+        { id: 'teen-seeded', auth_user_id: SEEDED_GUARDIAN.identity.authUserId },
+      ] as never)
 
       await expect(
-        service.acceptInvitation(signInvitationToken(buildInvitationTokenPayload()))
+        service.acceptInvitation(
+          signInvitationToken(buildInvitationTokenPayload()),
+          SEEDED_GUARDIAN
+        )
       ).rejects.toThrow(/must differ from the teen account email/)
       expect(prisma.consents.size).toBe(0)
     })
@@ -294,7 +328,10 @@ describe('GuardianService invitation acceptance', () => {
       })
 
       await expect(
-        service.acceptInvitation(signInvitationToken(buildInvitationTokenPayload()))
+        service.acceptInvitation(
+          signInvitationToken(buildInvitationTokenPayload()),
+          SEEDED_GUARDIAN
+        )
       ).rejects.toThrow(/no longer required for adult accounts/)
       expect(prisma.consents.size).toBe(0)
     })
@@ -312,7 +349,10 @@ describe('GuardianService invitation acceptance', () => {
       })
 
       await expect(
-        service.acceptInvitation(signInvitationToken(buildInvitationTokenPayload()))
+        service.acceptInvitation(
+          signInvitationToken(buildInvitationTokenPayload()),
+          SEEDED_GUARDIAN
+        )
       ).resolves.toMatchObject({ teenId: 'teen-seeded' })
       expect(prisma.consents.size).toBe(1)
     })
@@ -330,7 +370,8 @@ describe('GuardianService invitation acceptance', () => {
       })
 
       const accepted = await service.acceptInvitation(
-        signInvitationToken(buildInvitationTokenPayload())
+        signInvitationToken(buildInvitationTokenPayload()),
+        SEEDED_GUARDIAN
       )
 
       expect(accepted.teenId).toBe('teen-seeded')
@@ -351,6 +392,7 @@ describe('GuardianService invitation acceptance', () => {
 
       await service.acceptInvitation(
         signInvitationToken(buildInvitationTokenPayload()),
+        SEEDED_GUARDIAN,
         '   '
       )
 
@@ -374,7 +416,10 @@ describe('GuardianService invitation acceptance', () => {
         guardianEmail: 'guardian.seeded@example.com',
       })
 
-      await service.acceptInvitation(signInvitationToken(buildInvitationTokenPayload()))
+      await service.acceptInvitation(
+        signInvitationToken(buildInvitationTokenPayload()),
+        SEEDED_GUARDIAN
+      )
 
       expect(prisma.users.get('teen-seeded')?.profile?.preferences).toMatchObject({
         compliance: {
@@ -397,13 +442,134 @@ describe('GuardianService invitation acceptance', () => {
         guardianEmail: 'guardian.seeded@example.com',
       })
 
-      await service.acceptInvitation(signInvitationToken(buildInvitationTokenPayload()))
+      await service.acceptInvitation(
+        signInvitationToken(buildInvitationTokenPayload()),
+        SEEDED_GUARDIAN
+      )
 
       const preferences = prisma.users.get('teen-seeded')?.profile?.preferences
       expect(preferences).toMatchObject({
         theme: 'dark',
         compliance: { accountStatus: 'active', guardianConsentRequired: false },
       })
+    })
+  })
+
+  // Story 8.1 AC7: no guardian row is created or bound, and no consent granted, unless the
+  // caller proves the invited address with a verified identity.
+  describe('Story 8.1 AC7: proof of the guardian address', () => {
+    beforeEach(() => vi.setSystemTime(INVITATION_REFERENCE_TIME))
+    const seeded = () => {
+      const created = createService()
+      seedUser(created.prisma, { id: 'teen-seeded', email: 'teen.seeded@example.com' })
+      seedInvitation(created.prisma, {
+        teenId: 'teen-seeded',
+        guardianEmail: 'guardian.seeded@example.com',
+      })
+      return created
+    }
+    const token = () => signInvitationToken(buildInvitationTokenPayload())
+
+    it('refuses a verified identity for a different address and writes nothing', async () => {
+      const { prisma, service } = seeded()
+
+      await expect(
+        service.acceptInvitation(token(), verifiedGuardian('teen.seeded@example.com'))
+      ).rejects.toBeInstanceOf(ForbiddenException)
+      expect(prisma.user.create).not.toHaveBeenCalled()
+      expect(prisma.consents.size).toBe(0)
+    })
+
+    it('creates the guardian row bound to the verified identity and retires a password', async () => {
+      const { prisma, service, authAdmin } = seeded()
+
+      const accepted = await service.acceptInvitation(token(), SEEDED_GUARDIAN)
+
+      const guardian = prisma.users.get(accepted.guardianId)
+      expect(guardian?.auth_user_id).toBe(SEEDED_GUARDIAN.identity.authUserId)
+      expect(authAdmin.replacePassword).toHaveBeenCalledWith(
+        SEEDED_GUARDIAN.identity.authUserId
+      )
+      expect(authAdmin.signOutOtherSessions).toHaveBeenCalledWith(
+        SEEDED_GUARDIAN.accessToken
+      )
+      expect(prisma.consents.size).toBe(1)
+    })
+
+    it('claims an existing unbound row for the address', async () => {
+      const { prisma, service } = seeded()
+      seedUser(prisma, {
+        id: 'guardian-existing',
+        email: 'Guardian.Seeded@example.com',
+        withProfile: false,
+      })
+
+      const accepted = await service.acceptInvitation(token(), SEEDED_GUARDIAN)
+
+      expect(accepted.guardianId).toBe('guardian-existing')
+      expect(prisma.users.get('guardian-existing')?.auth_user_id).toBe(
+        SEEDED_GUARDIAN.identity.authUserId
+      )
+    })
+
+    it('refuses a row bound to a different identity and grants nothing', async () => {
+      const { prisma, service, authAdmin } = seeded()
+      seedUser(prisma, {
+        id: 'guardian-owned',
+        email: 'guardian.seeded@example.com',
+        withProfile: false,
+      })
+      prisma.users.get('guardian-owned')!.auth_user_id = 'auth-someone-else'
+
+      await expect(
+        service.acceptInvitation(token(), SEEDED_GUARDIAN)
+      ).rejects.toBeInstanceOf(UnauthorizedException)
+      expect(prisma.consents.size).toBe(0)
+      expect(authAdmin.replacePassword).not.toHaveBeenCalled()
+    })
+
+    it('accepts when a concurrent sign-in bound the same row to the same identity', async () => {
+      const { prisma, service, authAdmin } = seeded()
+      seedUser(prisma, {
+        id: 'guardian-existing',
+        email: 'guardian.seeded@example.com',
+        withProfile: false,
+      })
+      // The sign-in claim lands between the address read and the identity read.
+      prisma.user.findUnique.mockImplementationOnce(() => {
+        prisma.users.get('guardian-existing')!.auth_user_id =
+          SEEDED_GUARDIAN.identity.authUserId
+        return Promise.resolve({ id: 'guardian-existing' }) as never
+      })
+
+      const accepted = await service.acceptInvitation(token(), SEEDED_GUARDIAN)
+
+      expect(accepted.guardianId).toBe('guardian-existing')
+      expect(authAdmin.replacePassword).not.toHaveBeenCalled()
+      expect(prisma.consents.size).toBe(1)
+    })
+
+    it('refuses an identity already bound to a row under another address', async () => {
+      const { prisma, service } = seeded()
+      seedUser(prisma, { id: 'elsewhere', email: 'old.address@example.com' })
+      prisma.users.get('elsewhere')!.auth_user_id = SEEDED_GUARDIAN.identity.authUserId
+
+      await expect(
+        service.acceptInvitation(token(), SEEDED_GUARDIAN)
+      ).rejects.toBeInstanceOf(UnauthorizedException)
+      expect(prisma.user.create).not.toHaveBeenCalled()
+      expect(prisma.consents.size).toBe(0)
+    })
+
+    it('binds nothing and grants nothing when the password cannot be retired', async () => {
+      const { prisma, service, authAdmin } = seeded()
+      authAdmin.replacePassword.mockRejectedValue(new ServiceUnavailableException())
+
+      await expect(
+        service.acceptInvitation(token(), SEEDED_GUARDIAN)
+      ).rejects.toBeInstanceOf(ServiceUnavailableException)
+      expect(prisma.user.create).not.toHaveBeenCalled()
+      expect(prisma.consents.size).toBe(0)
     })
   })
 })

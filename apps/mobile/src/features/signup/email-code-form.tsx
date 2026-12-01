@@ -6,7 +6,11 @@ import { Pressable, TextInput } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import type { SignInDoor } from '@couture/utils'
 import { Text, createSchemeStyles } from '@/components/themed'
-import { requestNativeOtp, verifyNativeOtp } from '@/src/lib/native-session'
+import {
+  rememberEmailFinishStep,
+  requestNativeOtp,
+  verifyNativeOtp,
+} from '@/src/lib/native-session'
 import { traceShareCardOpener } from '@/src/lib/share-card-presentation-trace'
 import {
   NativeSignInError,
@@ -29,6 +33,7 @@ export function EmailCodeForm({
   fromPreview,
   onSignedIn,
   onFinishStep,
+  acceptsNewAddress = false,
 }: {
   /** The screen that started; testIDs carry it, and the finish step returns to it. */
   door: SignInDoor
@@ -36,6 +41,11 @@ export function EmailCodeForm({
   onSignedIn: () => Promise<void>
   /** A teen waiting on a guardian, or an address with no account yet. */
   onFinishStep: () => void
+  /**
+   * Story 8.1 AC7: a screen that only needs the address proved (guardian acceptance) takes a
+   * verified address with no account as proved too.
+   */
+  acceptsNewAddress?: boolean
 }) {
   const styles = useStyles()
   const { t } = useTranslation()
@@ -65,7 +75,13 @@ export function EmailCodeForm({
     } catch (error) {
       // Anything unclassified is treated as temporary, so the person retries.
       const reason = error instanceof NativeSignInError ? error.reason : 'unavailable'
+      if (acceptsNewAddress && reason === 'needs_birthdate') {
+        await onSignedIn()
+        return
+      }
       if (isFinishStep(reason)) {
+        if (reason === 'needs_birthdate')
+          await rememberEmailFinishStep(fromPreview ? 'preview' : null, door)
         onFinishStep()
         return
       }

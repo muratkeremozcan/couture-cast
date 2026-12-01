@@ -83,6 +83,12 @@ const cancelSession = async () => (await session()).cancelNativeFederatedSignup(
 const awaitingSessionAccount = async (accessToken: string) =>
   (await session()).fetchNativeAwaitingGuardianAccount(accessToken)
 const ignoreUnderage = () => undefined
+// Story 8.1 AC7: only the teen's own verified session may create the invitation.
+const inviteWithSession = async (input: GuardianInvitationInput) => {
+  const identity = await (await session()).readNativeFederatedIdentity()
+  if (!identity) throw new Error('No verified session for the guardian invitation.')
+  return inviteGuardianFromMobile(input, identity.accessToken)
+}
 
 function birthdateNotice(birthdate: string, strings: FederatedSignInStrings) {
   const check = evaluateBirthdateInput(birthdate)
@@ -186,7 +192,7 @@ export function FinishSignupScreen({
   awaitingAccount = awaitingSessionAccount,
   finish = finishSession,
   cancel = cancelSession,
-  inviteGuardian = inviteGuardianFromMobile,
+  inviteGuardian = inviteWithSession,
   onTitleChange,
 }: FinishSignupScreenProps) {
   const styles = useStyles()

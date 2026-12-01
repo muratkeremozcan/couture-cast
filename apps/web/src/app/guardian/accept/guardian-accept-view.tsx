@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type {
   GuardianInvitationAcceptInput,
@@ -8,35 +8,68 @@ import type {
 } from '@couture/api-client/contracts/http'
 import { getI18n } from '../../../i18n'
 import { acceptGuardianInvitationFromWeb } from '../../../lib/guardian'
+import { readWebFederatedIdentity, signOutWebSession } from '../../../lib/web-session'
+import { EmailCodeForm } from '../../components/email-code-form'
+
+type VerifiedSession = { accessToken: string; email: string | null }
 
 type GuardianAcceptViewProps = {
   initialToken?: string | null
   acceptInvitation?: (
-    input: GuardianInvitationAcceptInput
+    input: GuardianInvitationAcceptInput,
+    accessToken: string
   ) => Promise<GuardianInvitationAcceptResponse>
+  readSession?: () => Promise<VerifiedSession | null>
+  signOut?: () => Promise<void>
 }
 
+/**
+ * Story 8.1 AC7: the guardian proves the invited address with an email code (or an existing
+ * session for it) before Accept; the API grants consent only to that verified identity.
+ */
 export function GuardianAcceptView({
   initialToken,
   acceptInvitation = acceptGuardianInvitationFromWeb,
+  readSession = readWebFederatedIdentity,
+  signOut = signOutWebSession,
 }: GuardianAcceptViewProps) {
   const { t } = useTranslation('translation', { i18n: getI18n() })
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [session, setSession] = useState<VerifiedSession | null | undefined>(undefined)
+  // A link without its token cannot be accepted, whoever signs in.
+  const [errorMessage, setErrorMessage] = useState<string | null>(() =>
+    initialToken ? null : t('guardian.accept.tokenMissing')
+  )
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
+
+  // The first reader stays: a new function each render must not re-read the session after the
+  // guardian chose to sign in with a different address.
+  const reader = useRef(readSession)
+  const refreshSession = useCallback(() => {
+    void reader
+      .current()
+      .then((next) => setSession(next))
+      .catch(() => setSession(null))
+  }, [])
+
+  useEffect(refreshSession, [refreshSession])
 
   async function handleAccept() {
     if (!initialToken) {
       setErrorMessage(t('guardian.accept.tokenMissing'))
       return
     }
+    if (!session) return
 
     setErrorMessage(null)
     setSuccessMessage(null)
     setIsSubmitting(true)
 
     try {
-      const response = await acceptInvitation({ token: initialToken })
+      const response = await acceptInvitation(
+        { token: initialToken },
+        session.accessToken
+      )
       setSuccessMessage(
         t('guardian.accept.success', {
           teenEmail: response.teenEmail,
@@ -50,6 +83,12 @@ export function GuardianAcceptView({
     } finally {
       setIsSubmitting(false)
     }
+  }
+
+  async function switchAddress() {
+    setErrorMessage(null)
+    await signOut().catch(() => undefined)
+    setSession(null)
   }
 
   return (
@@ -86,17 +125,47 @@ export function GuardianAcceptView({
         </p>
       ) : null}
 
-      <button
-        type="button"
-        disabled={isSubmitting}
-        onClick={() => {
-          void handleAccept()
-        }}
-        data-gold="primary"
-        className="rounded-full bg-primary px-6 py-3 text-sm font-semibold uppercase tracking-[0.24em] text-on-primary transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-70"
-      >
-        {isSubmitting ? t('guardian.accept.accepting') : t('guardian.accept.accept')}
-      </button>
+      {session === null && initialToken ? (
+        <div className="space-y-4" data-testid="guardian-accept-verify">
+          <p className="text-sm text-ink-soft">{t('guardian.accept.verifyIntro')}</p>
+          <EmailCodeForm door="signin" fromPreview={false} onVerified={refreshSession} />
+        </div>
+      ) : null}
+
+      {session && initialToken ? (
+        <div className="space-y-4">
+          <p data-testid="guardian-accept-signed-in" className="text-sm text-ink-soft">
+            {t('guardian.accept.signedInAs', { email: session.email ?? '' })}
+          </p>
+          {successMessage ? null : (
+            <div className="flex flex-wrap items-center gap-4">
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => {
+                  void handleAccept()
+                }}
+                data-gold="primary"
+                className="rounded-full bg-primary px-6 py-3 text-sm font-semibold uppercase tracking-[0.24em] text-on-primary transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-70"
+              >
+                {isSubmitting
+                  ? t('guardian.accept.accepting')
+                  : t('guardian.accept.accept')}
+              </button>
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => {
+                  void switchAddress()
+                }}
+                className="inline-flex min-h-11 items-center text-sm text-ink underline underline-offset-4"
+              >
+                {t('guardian.accept.useDifferentAddress')}
+              </button>
+            </div>
+          )}
+        </div>
+      ) : null}
     </section>
   )
 }

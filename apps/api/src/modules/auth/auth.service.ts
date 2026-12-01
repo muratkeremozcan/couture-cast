@@ -42,6 +42,7 @@ import {
 } from './access-token-identity.service.js'
 import { SUPABASE_AUTH_ADMIN, type SupabaseAuthAdmin } from './supabase-auth-admin'
 import { awaitingGuardianConsent } from './guardian-consent-state.service'
+import { retirePreRegisteredPassword } from './pre-registered-password'
 
 /** Story 6.17 TEA-2: a guardian-only account that holds a granted consent stays adult. */
 export const FEDERATED_GUARDIAN_MINOR_MESSAGE =
@@ -205,6 +206,10 @@ export class AuthService {
       where: { auth_user_id: identity.authUserId },
       select: { id: true },
     })
+    // A sign-in claim runs outside the address lock: it may have bound this row to this same
+    // identity since the read above, which is the same outcome.
+    if (bound && row && bound.id === row.id)
+      return { ...row, auth_user_id: identity.authUserId }
     if (bound) throw identityUnusable()
     return row
   }
@@ -278,6 +283,7 @@ export class AuthService {
             await this.deleteRefusedIdentity(identity.authUserId)
             return { refused: true as const }
           }
+          await retirePreRegisteredPassword(this.authAdmin, identity, token)
           const created = await this.createAccount(tx, identity, birthdate, gate)
           return { refused: false as const, userId: created.id }
         }
@@ -297,6 +303,8 @@ export class AuthService {
             )
         }
         if (!gate.allowed) return { refused: true as const }
+        if (row.auth_user_id !== identity.authUserId)
+          await retirePreRegisteredPassword(this.authAdmin, identity, token)
         await this.attachProfile(tx, row, identity.authUserId, birthdate, gate)
         return { refused: false as const, userId: row.id }
       },
@@ -317,8 +325,13 @@ export class AuthService {
     birthdate: Date,
     gate: AgeGate
   ) {
-    // The row was unbound or bound to this identity (ownedAddressRow); bind it now.
-    await tx.user.update({ where: { id: row.id }, data: { auth_user_id: authUserId } })
+    // The row was unbound or bound to this identity (ownedAddressRow). A sign-in claim runs
+    // outside the address lock, so bind only if no other identity claimed it meanwhile.
+    const bound = await tx.user.updateMany({
+      where: { id: row.id, OR: [{ auth_user_id: null }, { auth_user_id: authUserId }] },
+      data: { auth_user_id: authUserId },
+    })
+    if (bound.count !== 1) throw identityUnusable()
     const existing =
       row.profile?.preferences &&
       typeof row.profile.preferences === 'object' &&
@@ -363,6 +376,13 @@ export class AuthService {
         await lockAddress(tx, normalized)
         const rows = await this.addressRows(tx, normalized)
         if (rows.length > 0) return
+        // Story 8.1: an identity that owns a row under another address (its Auth email
+        // changed) is never deleted; the row would stay bound to a dead identity.
+        const owned = await tx.user.findUnique({
+          where: { auth_user_id: identity.authUserId },
+          select: { id: true },
+        })
+        if (owned) return
         await this.authAdmin.deleteUser(identity.authUserId)
       },
       FEDERATED_TRANSACTION_OPTIONS

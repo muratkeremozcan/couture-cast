@@ -200,6 +200,13 @@ async function ensureAppAccount() {
   }
 }
 
+/**
+ * Story 8.1 AC8: the API and RLS refuse a session whose only proof is a password, unless the
+ * service role marked the identity as operator-provisioned. Must match PROVISIONED_BY_OPERATORS
+ * in apps/api/src/modules/auth/pre-registered-password.ts and the RLS identity function.
+ */
+const OPERATOR_PROVISIONED = { provisioned_by: 'couturecast-ops' }
+
 async function ensureAuthUser() {
   const existing = await findAuthUser()
   if (!existing) {
@@ -210,6 +217,7 @@ async function ensureAuthUser() {
         email: SYNTHETIC_MEMBER_EMAIL,
         password,
         email_confirm: true,
+        app_metadata: OPERATOR_PROVISIONED,
       }),
     })
     if (!response.ok) throw new Error(`Auth admin create answered ${response.status}`)
@@ -218,7 +226,11 @@ async function ensureAuthUser() {
   const response = await fetch(`${supabaseUrl}/auth/v1/admin/users/${existing.id}`, {
     method: 'PUT',
     headers: adminHeaders,
-    body: JSON.stringify({ password, email_confirm: true }),
+    body: JSON.stringify({
+      password,
+      email_confirm: true,
+      app_metadata: OPERATOR_PROVISIONED,
+    }),
   })
   if (!response.ok) throw new Error(`Auth admin update answered ${response.status}`)
   return 'repaired'

@@ -392,6 +392,8 @@ export async function requestWebOtp(email: string) {
   if (error) throw new WebSignInError('unavailable', 'Sign-in could not be started.')
 }
 export async function verifyWebOtp(email: string, token: string, fromPreview = false) {
+  // The code's session replaces any Google identity waiting on the finish step.
+  clearFederatedFinishMarker()
   const { data, error } = await webSupabase().auth.verifyOtp({
     email,
     token,
@@ -459,7 +461,19 @@ async function noAccountError(accessToken: string) {
     )
   if (status === 'needs_birthdate')
     return new WebSignInError('needs_birthdate', 'This address has no account yet.')
+  // The code is spent and the session stored, so a status that could not be read is a
+  // temporary failure; the finish-step resume picks the session up on the next page.
+  if (status === null)
+    return new WebSignInError('unavailable', 'Session verification is unavailable.')
   return new WebSignInError('denied', 'This account is unavailable.')
+}
+
+/**
+ * Story 8.1: an email code left a verified identity with no account. The marker carries the
+ * door and `from=preview` so a reload or a resume returns to the same finish step.
+ */
+export function rememberEmailFinishStep(from: 'preview' | null, door: SignInDoor) {
+  writeFederatedFinishMarker({ from, door })
 }
 
 /**

@@ -1362,7 +1362,10 @@
       "failed": "Impossibile accettare l'invito del genitore",
       "accepting": "Accettazione…",
       "accept": "Accetta invito",
-      "acceptingLabel": "Accettazione dell'invito"
+      "acceptingLabel": "Accettazione dell'invito",
+      "verifyIntro": "Accedi con l’indirizzo email a cui è stato inviato questo invito. Ti inviamo un codice per confermarlo.",
+      "signedInAs": "Accesso eseguito come {{email}}.",
+      "useDifferentAddress": "Usa un altro indirizzo"
     },
     "dashboard": {
       "title": "Pannello del genitore",

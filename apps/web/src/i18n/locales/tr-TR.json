@@ -1775,7 +1775,10 @@
       "success": "{{teenEmail}} için onay kaydedildi. {{guardianEmail}} veli hesabı artık bağlı.",
       "failed": "Veli daveti kabul edilemedi",
       "accepting": "Kabul ediliyor…",
-      "accept": "Daveti kabul et"
+      "accept": "Daveti kabul et",
+      "verifyIntro": "Bu davetin gönderildiği e-posta adresiyle giriş yap. Doğrulamak için sana bir kod göndeririz.",
+      "signedInAs": "{{email}} olarak giriş yapıldı.",
+      "useDifferentAddress": "Başka bir adres kullan"
     },
     "dashboard": {
       "title": "Veli paneli",

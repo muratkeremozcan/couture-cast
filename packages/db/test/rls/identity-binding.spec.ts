@@ -13,6 +13,7 @@ import {
   adminPool,
   authUserIdFor,
   buildClaims,
+  expectPermissionDenied,
   scenarioTest,
   useRlsDatabase,
   withRole,
@@ -144,6 +145,111 @@ describe.concurrent('Story 8.1 RLS identity binding', () => {
           app_metadata: { role: 'teen', app_user_id: seeded.otherTeenId },
         })
       ).toBe(seeded.otherTeenId)
+    }
+  )
+
+  // Review finding 1: Supabase grants client roles default privileges on public tables and
+  // "User" had no RLS, so the public anon key could have rewritten auth_user_id over PostgREST.
+  scenarioTest(
+    '8.1-RLS-05: no client role reads or writes "User", its binding included',
+    async ({ scenario: seeded }) => {
+      const attempts: [string, unknown[]][] = [
+        [
+          'SELECT "id", "auth_user_id" FROM public."User" WHERE "id" = $1',
+          [seeded.teenId],
+        ],
+        [
+          'UPDATE public."User" SET "auth_user_id" = $1 WHERE "id" = $2',
+          ['attacker-identity', seeded.otherTeenId],
+        ],
+        [
+          'INSERT INTO public."User" ("id", "email", "auth_user_id", "updated_at") VALUES ($1, $2, $3, NOW())',
+          [
+            `forged-${randomUUID()}`,
+            `forged-${randomUUID()}@example.com`,
+            'attacker-identity',
+          ],
+        ],
+        ['DELETE FROM public."User" WHERE "id" = $1', [seeded.otherTeenId]],
+      ]
+      for (const [role, claims] of [
+        ['anon', null],
+        ['authenticated', buildClaims(seeded.teenEmail, 'teen')],
+        ['authenticated', buildClaims(seeded.guardianFullAccessEmail, 'guardian')],
+      ] as const)
+        await withRole(role, claims, async (client) => {
+          for (const [sql, params] of attempts)
+            await expectPermissionDenied(client, sql, params)
+        })
+
+      const rows = await adminPool.query<{ id: string; auth_user_id: string | null }>(
+        'SELECT "id", "auth_user_id" FROM public."User" WHERE "id" = ANY($1)',
+        [[seeded.teenId, seeded.otherTeenId]]
+      )
+      expect(
+        Object.fromEntries(rows.rows.map((row) => [row.id, row.auth_user_id]))
+      ).toEqual({
+        [seeded.teenId]: authUserIdFor(seeded.teenEmail),
+        [seeded.otherTeenId]: authUserIdFor(seeded.otherTeenEmail),
+      })
+      // The binding still resolves for the policies through the SECURITY DEFINER function.
+      expect(await currentAppUserId(buildClaims(seeded.teenEmail, 'teen'))).toBe(
+        seeded.teenId
+      )
+    }
+  )
+
+  it('8.1-RLS-06: "User" has row level security on and no client grant', async () => {
+    const rls = await adminPool.query<{ relrowsecurity: boolean }>(
+      'SELECT relrowsecurity FROM pg_class WHERE oid = \'public."User"\'::regclass'
+    )
+    expect(rls.rows[0]?.relrowsecurity).toBe(true)
+    const grants = await adminPool.query<{ grantee: string; privilege_type: string }>(
+      `SELECT grantee, privilege_type FROM information_schema.role_table_grants
+       WHERE table_schema = 'public' AND table_name = 'User'
+         AND grantee IN ('PUBLIC', 'anon', 'authenticated')`
+    )
+    expect(grants.rows).toEqual([])
+  })
+
+  // Review B1 and B2 (AC8): a password set on the identity before its owner confirmed the
+  // address can mint a session whose amr lists only `password`; it never resolves the binding.
+  scenarioTest(
+    '8.1-RLS-07: a password-only session does not resolve the bound row',
+    async ({ scenario: seeded }) => {
+      const base = buildClaims(seeded.teenEmail, 'teen')
+      const password = { ...base, amr: [{ method: 'password', timestamp: 1 }] }
+
+      expect(await currentAppUserId(password)).toBe(base.sub)
+      await withRole('authenticated', password, async (client) => {
+        const garments = await client.query(
+          'SELECT "id" FROM public."GarmentItem" WHERE "user_id" = $1',
+          [seeded.teenId]
+        )
+        expect(garments.rows).toHaveLength(0)
+      })
+      // An empty amr proves nothing either.
+      expect(await currentAppUserId({ ...base, amr: [] })).toBe(base.sub)
+
+      // Email code, a code after a password, and a token with no amr (the harness default)
+      // all resolve the member.
+      for (const amr of [
+        [{ method: 'otp', timestamp: 1 }],
+        [
+          { method: 'password', timestamp: 1 },
+          { method: 'otp', timestamp: 2 },
+        ],
+      ])
+        expect(await currentAppUserId({ ...base, amr })).toBe(seeded.teenId)
+      expect(await currentAppUserId(base)).toBe(seeded.teenId)
+
+      // Operators provision some identities with a password on purpose.
+      expect(
+        await currentAppUserId({
+          ...password,
+          app_metadata: { role: 'teen', provisioned_by: 'couturecast-ops' },
+        })
+      ).toBe(seeded.teenId)
     }
   )
 

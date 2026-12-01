@@ -1362,7 +1362,10 @@
       "failed": "Impossible d'accepter l'invitation du tuteur",
       "accepting": "Acceptation…",
       "accept": "Accepter l'invitation",
-      "acceptingLabel": "Acceptation de l'invitation"
+      "acceptingLabel": "Acceptation de l'invitation",
+      "verifyIntro": "Connecte-toi avec l’adresse e-mail à laquelle cette invitation a été envoyée. Nous t’envoyons un code pour la confirmer.",
+      "signedInAs": "Connecté en tant que {{email}}.",
+      "useDifferentAddress": "Utiliser une autre adresse"
     },
     "dashboard": {
       "title": "Tableau de bord du tuteur",

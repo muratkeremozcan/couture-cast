@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ForbiddenException,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
@@ -16,6 +17,7 @@ import type {
   VerifiedSupabaseIdentity,
 } from './access-token-identity.service'
 import { AuthService } from './auth.service'
+import { PROVISIONED_BY_OPERATORS } from './pre-registered-password'
 import type { SupabaseAuthAdmin } from './supabase-auth-admin'
 import type { TelemetryService } from '../telemetry/telemetry.service'
 
@@ -49,7 +51,7 @@ const createService = ({
       findMany: vi.fn().mockResolvedValue(rows),
       findUnique: vi.fn().mockResolvedValue(boundElsewhere),
       create: vi.fn().mockResolvedValue({ id: 'user-new' }),
-      update: vi.fn().mockResolvedValue({}),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     guardianConsent: { findFirst: vi.fn().mockResolvedValue(null) },
     userProfile: { upsert: vi.fn() },
@@ -66,7 +68,13 @@ const createService = ({
     readVerifiedSupabaseIdentity,
   } as unknown as AccessTokenIdentityService
   const deleteUser = vi.fn()
-  const authAdmin = { deleteUser } as unknown as SupabaseAuthAdmin
+  const replacePassword = vi.fn().mockResolvedValue(undefined)
+  const signOutOtherSessions = vi.fn().mockResolvedValue(undefined)
+  const authAdmin = {
+    deleteUser,
+    replacePassword,
+    signOutOtherSessions,
+  } as unknown as SupabaseAuthAdmin
 
   return {
     service: new AuthService(
@@ -80,6 +88,8 @@ const createService = ({
     captureEvent,
     deleteUser,
     readVerifiedSupabaseIdentity,
+    replacePassword,
+    signOutOtherSessions,
     tx,
   }
 }
@@ -209,9 +219,23 @@ describe('AuthService', () => {
     await expect(finish(service, '1990-01-01')).rejects.toThrow(UnauthorizedException)
 
     expect(tx.user.create).not.toHaveBeenCalled()
-    expect(tx.user.update).not.toHaveBeenCalled()
+    expect(tx.user.updateMany).not.toHaveBeenCalled()
     expect(tx.userProfile.upsert).not.toHaveBeenCalled()
     expect(deleteUser).not.toHaveBeenCalled()
+  })
+
+  it('finishes when a concurrent sign-in bound the same row to the same identity', async () => {
+    const { service, tx, replacePassword } = createService({
+      rows: [{ id: 'guardian-row', auth_user_id: null, profile: null }],
+      boundElsewhere: { id: 'guardian-row' },
+    })
+
+    await expect(finish(service, '1990-01-01')).resolves.toMatchObject({
+      userId: 'guardian-row',
+    })
+    // The sign-in claim already retired the password; the finish does not repeat it.
+    expect(replacePassword).not.toHaveBeenCalled()
+    expect(tx.userProfile.upsert).toHaveBeenCalledTimes(1)
   })
 
   it('refuses an identity that already owns a different row', async () => {
@@ -230,11 +254,113 @@ describe('AuthService', () => {
       userId: 'guardian-row',
       accountStatus: 'active',
     })
-    expect(tx.user.update).toHaveBeenCalledWith({
-      where: { id: 'guardian-row' },
+    expect(tx.user.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'guardian-row',
+        OR: [{ auth_user_id: null }, { auth_user_id: 'auth-a' }],
+      },
       data: { auth_user_id: 'auth-a' },
     })
     expect(tx.userProfile.upsert).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses the finish when a sign-in claim bound the row to another identity first', async () => {
+    const { service, tx } = createService({
+      rows: [{ id: 'guardian-row', auth_user_id: null, profile: null }],
+    })
+    tx.user.updateMany.mockResolvedValue({ count: 0 })
+
+    await expect(finish(service, '1990-01-01')).rejects.toThrow(UnauthorizedException)
+    expect(tx.userProfile.upsert).not.toHaveBeenCalled()
+  })
+
+  it('Cancel keeps an identity that owns a row under another address', async () => {
+    const { service, deleteUser } = createService({
+      boundElsewhere: { id: 'user-other' },
+    })
+
+    await service.abandonFederatedSignup(TOKEN)
+
+    expect(deleteUser).not.toHaveBeenCalled()
+  })
+
+  it('Cancel deletes an identity that owns nothing', async () => {
+    const { service, deleteUser } = createService()
+
+    await service.abandonFederatedSignup(TOKEN)
+
+    expect(deleteUser).toHaveBeenCalledWith('auth-a')
+  })
+
+  describe('Story 8.1 AC8: a password set before the owner confirmed the address', () => {
+    it('is replaced and other sessions end before the new account is bound', async () => {
+      const { service, tx, replacePassword, signOutOtherSessions } = createService()
+
+      await expect(finish(service, '1990-01-01')).resolves.toMatchObject({
+        accountStatus: 'active',
+      })
+
+      expect(replacePassword).toHaveBeenCalledWith('auth-a')
+      expect(signOutOtherSessions).toHaveBeenCalledWith(TOKEN)
+      expect(replacePassword.mock.invocationCallOrder[0]).toBeLessThan(
+        tx.user.create.mock.invocationCallOrder[0]!
+      )
+    })
+
+    it('is replaced when an unbound row is claimed by the finish step', async () => {
+      const { service, replacePassword } = createService({
+        rows: [{ id: 'guardian-row', auth_user_id: null, profile: null }],
+      })
+
+      await finish(service, '1990-01-01')
+
+      expect(replacePassword).toHaveBeenCalledWith('auth-a')
+    })
+
+    it('binds nothing when the Admin API cannot replace it (fails closed)', async () => {
+      const { service, tx, replacePassword } = createService()
+      replacePassword.mockRejectedValue(new ServiceUnavailableException())
+
+      await expect(finish(service, '1990-01-01')).rejects.toThrow(
+        ServiceUnavailableException
+      )
+      expect(tx.user.create).not.toHaveBeenCalled()
+    })
+
+    it('is left alone for an operator-provisioned identity', async () => {
+      const {
+        service,
+        replacePassword,
+        signOutOtherSessions,
+        readVerifiedSupabaseIdentity,
+      } = createService()
+      readVerifiedSupabaseIdentity.mockResolvedValue({
+        ...IDENTITY,
+        appMetadata: { provisioned_by: PROVISIONED_BY_OPERATORS },
+      })
+
+      await finish(service, '1990-01-01')
+
+      expect(replacePassword).not.toHaveBeenCalled()
+      expect(signOutOtherSessions).not.toHaveBeenCalled()
+    })
+
+    it('is not replaced when the under-13 refusal binds nothing', async () => {
+      const { service, replacePassword } = createService()
+
+      await expect(finish(service, '2016-04-16')).rejects.toThrow(ForbiddenException)
+      expect(replacePassword).not.toHaveBeenCalled()
+    })
+
+    it('is not touched again for a row already bound to the identity', async () => {
+      const { service, replacePassword } = createService({
+        rows: [{ id: 'mine', auth_user_id: 'auth-a', profile: null }],
+      })
+
+      await finish(service, '1990-01-01')
+
+      expect(replacePassword).not.toHaveBeenCalled()
+    })
   })
 
   it('answers needs_birthdate for a verified identity with no account', async () => {
