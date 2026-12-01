@@ -1,6 +1,7 @@
 # Couture Cast Learning Path (step by step)
 
-Updated: 2026-11-30.
+Updated: 2026-12-01.
+Added Step 105 for AI look ideas on a direct OpenAI provider.
 Added Step 103 for the iOS Home and native Share nightly journeys.
 Added Step 102 for Profile display choices and Today weather freshness.
 Added Step 101 for face covers on the native Community Share card.
@@ -189,7 +190,9 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: [Step 103](#step-103-repair-mobile-nightly-home-and-share-witnesses).
+- Latest step: [Step 105](#step-105-ai-look-ideas-on-a-direct-openai-provider).
+  Send look ideas to one pinned OpenAI snapshot with `store: false`, behind the same switches.
+- Previous completed step: [Step 103](#step-103-repair-mobile-nightly-home-and-share-witnesses).
   Verify compact Today Details and the native Share return on owned fixtures.
 - Previous completed step: [Step 102](#step-102-find-display-preferences-and-read-today-weather).
   Find display preferences, read Today weather, and preview outfits with short bottoms.
@@ -408,6 +411,7 @@ Read it before changing or adding a numbered step.
 |  101 | Cover faces on the phone. Save or share the exact edited card you review.    |
 |  102 | Find display preferences and read Today weather.                             |
 |  103 | Check Today Details and return from native Share to the same Community post. |
+|  105 | Send look ideas straight to one pinned OpenAI model that stores nothing.     |
 
 ## Special feature: AI garment tagging
 
@@ -22669,7 +22673,8 @@ for each.
 - [API acceptance](../../apps/api/src/modules/personalization/look-ideas.controller.spec.ts),
   [web journey](../../playwright/tests/member-lookbook-ai.spec.ts), and
   [native editor](../../apps/mobile/src/features/looks/member-lookbook-ai.test.tsx).
-- [Gateway adapter](../../apps/api/src/modules/personalization/look-ideas.provider.spec.ts),
+- [Provider adapter](../../apps/api/src/modules/personalization/look-ideas.provider.spec.ts)
+  (OpenAI since [Step 105](#step-105-ai-look-ideas-on-a-direct-openai-provider)),
   [concurrent budget](../../apps/api/integration/look-ideas-budget.integration.spec.ts), and
   [shared ranking](../../packages/utils/src/sample-wardrobe/member-lookbook-ranking.spec.ts).
 - [API client](../../packages/api-client/testing/look-ideas-client.spec.ts) and
@@ -24069,3 +24074,71 @@ and [native face privacy](../implementation-artifacts/spec-native-share-face-pri
   and close evidence.
 - [Android fallback TalkBack](../../apps/mobile/modules/accessibility-focus/android/src/androidTest/java/expo/modules/accessibilityfocus/ShareCardFallbackTalkBackTest.kt)
   checks the actual unavailable composer and Community header cursor after Cancel.
+
+## Step 105: AI look ideas on a direct OpenAI provider
+
+**User/business impact**
+
+Look ideas from Step 80 can be switched on with the OpenAI key the owner approved on
+2026-12-01. Members see the same Ideas editor; only the server's upstream changes.
+
+**Key takeaways**
+
+- One provider module owns the upstream. Swapping the Vercel AI Gateway for OpenAI changed
+  the URL, model, token field and privacy flags, and nothing in the service, budget, contract
+  or clients.
+- Pin a dated snapshot (`gpt-5.4-nano-2026-03-17`) so ranking quality cannot move under a
+  floating alias. `reasoning_effort: 'none'` keeps the 400-token budget for visible output.
+- The direct API has no per-request zero data retention. Every request sets `store: false`,
+  sends no account identifier, and the spec records the 30-day abuse-monitoring retention
+  next to the CC-7.23 requirement it replaces.
+- The key is read at each call from `OPENAI_API_KEY`. Retired Gateway credentials no longer
+  enable dispatch, and the kill switches (CI, test environments, preview) are unchanged.
+
+**Hard-won lessons from the implementation and code review of this story**
+
+- One local synthetic call returned a valid ranking in 2,631 ms with 587 prompt and 76
+  completion tokens, about $0.0002. The $0.01 reservation per dispatch stays conservative.
+- A fresh worktree needs `npm run db:generate` and `npm run build:packages` after `npm ci`
+  before `apps/api` typechecks; the install skips dependency scripts.
+
+**Story/Task mapping**
+
+Step 105 follows main `88a95ddaf2e6e80b81cf2b155e0c574cc979be58`. It covers every task of
+CC-8.2. Production enablement waits for deploys after 2026-12-30.
+
+**Story reference**
+
+[Story spec](../implementation-artifacts/spec-8-2-ai-look-ideas-direct-openai-provider.md) and
+[test design](../test-artifacts/test-design-8-2-ai-look-ideas-direct-openai-provider.md).
+
+**Cross-links**
+
+[Step 80](#step-80-ai-written-look-ideas).
+
+**Sequence to follow**
+
+1. Read the provider decision in the spec: snapshot, cost, deadline, quota, cap and retention.
+2. Follow `OpenAILookIdeaProvider.generate` from the key check through the request body to the
+   size-capped completion read.
+3. Run the provider spec with `CI=true` and a fixture key. Check that no fetch or socket call
+   leaves the process.
+
+**Task owner map**
+
+| Row                | Owner                                                                                                           |
+| ------------------ | --------------------------------------------------------------------------------------------------------------- |
+| Upstream request   | [OpenAI provider](../../apps/api/src/modules/personalization/look-ideas.provider.ts)                            |
+| Provider binding   | [Personalization module](../../apps/api/src/modules/personalization/personalization.module.ts)                  |
+| Key documentation  | [Environment example](../../.env.example)                                                                       |
+| Contract and quota | [Generation service](../../apps/api/src/modules/personalization/look-ideas.service.ts) (unchanged from Step 80) |
+
+**Tests that cover this step**
+
+- [Provider unit tests](../../apps/api/src/modules/personalization/look-ideas.provider.spec.ts)
+  pin the URL, the exact request keys, the dated snapshot, `store: false`, key rotation, fail
+  closed, the kill switches, the no-egress proof, the fixed upstream diagnostic and the 32 KiB cap.
+- [API acceptance](../../apps/api/src/modules/personalization/look-ideas.controller.spec.ts)
+  keeps the CC-7.23 cases and adds secret-free logs and the module binding.
+- [Secret boundary guard](../../apps/api/src/modules/personalization/look-ideas.secret-boundary.spec.ts)
+  keeps the key out of web, mobile, packages, fixtures and test workflows.
