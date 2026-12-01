@@ -243,6 +243,21 @@ describe.concurrent('Story 8.1 RLS identity binding', () => {
         expect(await currentAppUserId({ ...base, amr })).toBe(seeded.teenId)
       expect(await currentAppUserId(base)).toBe(seeded.teenId)
 
+      // A role alone exempts nothing: password claims above already carry app_metadata.role.
+      // A service-set app_user_id wins before the binding is read, so it still resolves.
+      expect(
+        await currentAppUserId({
+          ...password,
+          app_metadata: { role: 'moderator', app_role: 'moderator' },
+        })
+      ).toBe(base.sub)
+      expect(
+        await currentAppUserId({
+          ...password,
+          app_metadata: { role: 'teen', app_user_id: seeded.teenId },
+        })
+      ).toBe(seeded.teenId)
+
       // Operators provision some identities with a password on purpose.
       expect(
         await currentAppUserId({
