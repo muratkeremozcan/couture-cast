@@ -3,9 +3,10 @@
 // CC-8.2 AC3 and AC4: the OpenAI key stays server-only and no CI job can switch live dispatch on.
 // The provider-level gates live in look-ideas.provider.spec.ts; this file guards the repository.
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { parse as parseYaml } from 'yaml'
 
 const ROOT = resolve(__dirname, '../../../../..')
 
@@ -74,14 +75,45 @@ describe('CC-8.2 OpenAI key boundary', () => {
   })
 
   it('[P0] passes the OpenAI secret only to the TEA review action input', () => {
-    const review = readFileSync(
-      resolve(ROOT, '.github/workflows/tea-test-review.yml'),
-      'utf8'
+    // Parsed, so the same line moved into a job or step env mapping fails here.
+    const workflows = readdirSync(resolve(ROOT, '.github/workflows')).filter((name) =>
+      /\.ya?ml$/.test(name)
     )
-    const references = review
-      .split('\n')
-      .filter((line) => line.includes('OPENAI_API_KEY'))
-      .map((line) => line.trim())
-    expect(references).toStrictEqual(['openai-api-key: ${{ secrets.OPENAI_API_KEY }}'])
+    const references: { file: string; path: string; value: unknown }[] = []
+    for (const file of workflows) {
+      const visit = (node: unknown, path: string[]) => {
+        if (typeof node === 'string') {
+          if (node.includes('OPENAI_API_KEY'))
+            references.push({ file, path: path.join('.'), value: node })
+          return
+        }
+        if (node === null || typeof node !== 'object') return
+        for (const [key, child] of Object.entries(node)) {
+          if (key.includes('OPENAI_API_KEY'))
+            references.push({ file, path: [...path, key].join('.'), value: child })
+          visit(child, [...path, key])
+        }
+      }
+      visit(parseYaml(readFileSync(resolve(ROOT, '.github/workflows', file), 'utf8')), [])
+    }
+
+    expect(references).toHaveLength(1)
+    const [reference] = references
+    expect(reference?.file).toBe('tea-test-review.yml')
+    expect(reference?.value).toBe('${{ secrets.OPENAI_API_KEY }}')
+    const match = /^jobs\.([^.]+)\.steps\.(\d+)\.with\.openai-api-key$/.exec(
+      reference?.path ?? ''
+    )
+    expect(match).not.toBeNull()
+
+    const review = parseYaml(
+      readFileSync(resolve(ROOT, '.github/workflows/tea-test-review.yml'), 'utf8')
+    ) as {
+      jobs: Record<string, { env?: unknown; steps: { uses?: string; env?: unknown }[] }>
+    }
+    const job = review.jobs[match![1]!]!
+    const step = job.steps[Number(match![2])]!
+    expect(step.uses).toMatch(/^muratkeremozcan\/tea-test-review@/)
+    expect(JSON.stringify([job.env ?? null, step.env ?? null])).not.toContain('OPENAI')
   })
 })

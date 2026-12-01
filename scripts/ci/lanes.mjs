@@ -191,7 +191,7 @@ export const LANES = {
     jobs: ['unit-tests-year-ahead'],
     workspaces: ['api', 'web', 'config', 'utils', 'api-client', 'testing'],
     // It reruns the web and package suites, which read these mobile files. The API's
-    // look-ideas.secret-boundary.spec.ts (Story CC-8.2) allowlists the OPENAI_API_KEY
+    // look-ideas.secret-boundary.spec.ts (Story CC-8.2) allowlists the OpenAI key
     // reference in supabase/config.toml.
     inputs: [...MOBILE_READ_BY_WEB_AND_PACKAGE_TESTS, 'supabase/config.toml'],
   },
