@@ -611,10 +611,12 @@ describe('the lane runs the tests of its guardian consent policy', () => {
     ).toBe('required_13_15')
   })
 
+  // Story 8.1: email-signup-real-session adds three policy-off cases and one consent case, and two
+  // 6.16 signup refusals moved into guest-preview-real-session (67 to 72, 7 to 8).
   it('counts both first-run save cases in each consent policy lane', () => {
-    expect(expectedRealSessionTests('off')).toBe(67)
-    expect(expectedRealSessionTests('required_13_15')).toBe(7)
-    expect(EXPECTED_CONSENT_REQUIRED_TESTS).toBe(7)
+    expect(expectedRealSessionTests('off')).toBe(72)
+    expect(expectedRealSessionTests('required_13_15')).toBe(8)
+    expect(EXPECTED_CONSENT_REQUIRED_TESTS).toBe(8)
   })
 
   it('keeps each lane to its own tests, tags included in the matched title', () => {
