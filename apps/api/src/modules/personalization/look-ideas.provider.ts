@@ -7,9 +7,10 @@ import { z } from 'zod'
 import type { LookIdeasInput } from '../../contracts/http.js'
 
 export const LOOK_IDEA_PROVIDER = Symbol('LOOK_IDEA_PROVIDER')
-export const LOOK_IDEA_MODEL = 'anthropic/claude-haiku-5.5'
+// Dated snapshot so ranking behavior cannot drift under a floating alias (CC-8.2).
+export const LOOK_IDEA_MODEL = 'gpt-5.4-nano-2026-03-17'
 
-const GATEWAY_URL = 'https://ai-gateway.vercel.sh/v1/chat/completions'
+const OPENAI_URL = 'https://api.openai.com/v1/chat/completions'
 const MAX_COMPLETION_BYTES = 32_768
 const SYSTEM_PROMPT = [
   'Rank the three catalog outfits from best to least suited to the supplied weather and style choices.',
@@ -37,7 +38,9 @@ export interface LookIdeaProvider {
   generate(input: LookIdeaProviderInput, signal: AbortSignal): Promise<unknown>
 }
 
-function gatewayKey(env: NodeJS.ProcessEnv): string | undefined {
+// Read at every call so a rotated key applies without a restart. Only OPENAI_API_KEY enables
+// dispatch; the retired Gateway credentials are ignored.
+function openAIKey(env: NodeJS.ProcessEnv): string | undefined {
   const testEnv = env.TEST_ENV?.trim().toLowerCase()
   if (
     env.LOOK_IDEAS_ENABLED !== 'true' ||
@@ -49,20 +52,20 @@ function gatewayKey(env: NodeJS.ProcessEnv): string | undefined {
     env.VERCEL_ENV === 'preview'
   )
     return undefined
-  return env.AI_GATEWAY_API_KEY?.trim() || env.VERCEL_OIDC_TOKEN?.trim() || undefined
+  return env.OPENAI_API_KEY?.trim() || undefined
 }
 
 @Injectable()
-export class GatewayLookIdeaProvider implements LookIdeaProvider {
+export class OpenAILookIdeaProvider implements LookIdeaProvider {
   get enabled() {
-    return Boolean(gatewayKey(process.env))
+    return Boolean(openAIKey(process.env))
   }
 
   async generate(input: LookIdeaProviderInput, signal: AbortSignal): Promise<unknown> {
-    const key = gatewayKey(process.env)
+    const key = openAIKey(process.env)
     if (!key) return null
 
-    const response = await fetch(GATEWAY_URL, {
+    const response = await fetch(OPENAI_URL, {
       method: 'POST',
       headers: {
         authorization: `Bearer ${key}`,
@@ -72,15 +75,10 @@ export class GatewayLookIdeaProvider implements LookIdeaProvider {
       signal,
       body: JSON.stringify({
         model: LOOK_IDEA_MODEL,
-        max_tokens: 400,
-        reasoning: { effort: 'none' },
-        providerOptions: {
-          gateway: {
-            only: ['anthropic'],
-            zeroDataRetention: true,
-            disallowPromptTraining: true,
-          },
-        },
+        max_completion_tokens: 400,
+        reasoning_effort: 'none',
+        // OpenAI keeps no stored completion. No end-user identifier is sent (CC-8.2 spec).
+        store: false,
         messages: [
           { role: 'system', content: SYSTEM_PROMPT },
           { role: 'user', content: JSON.stringify(input) },

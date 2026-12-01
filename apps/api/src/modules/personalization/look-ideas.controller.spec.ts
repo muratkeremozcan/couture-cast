@@ -1,5 +1,7 @@
 // Learning path Step 80: AI-written look ideas.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-80-ai-written-look-ideas
+// Learning path Step 105: AI look ideas on a direct OpenAI provider.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-105-ai-look-ideas-on-a-direct-openai-provider
 import 'reflect-metadata'
 import { SAMPLE_CATALOG } from '@couture/utils'
 import {
@@ -21,8 +23,13 @@ import {
   type LookIdeaBudget,
 } from './look-ideas.budget.js'
 import { LookIdeasController } from './look-ideas.controller.js'
-import { LOOK_IDEA_PROVIDER, type LookIdeaProvider } from './look-ideas.provider.js'
+import {
+  LOOK_IDEA_PROVIDER,
+  OpenAILookIdeaProvider,
+  type LookIdeaProvider,
+} from './look-ideas.provider.js'
 import { LookIdeasService } from './look-ideas.service.js'
+import { PersonalizationModule } from './personalization.module.js'
 
 const PATH = '/api/v1/personalization/look-ideas'
 const OWNER = 'synthetic-lookbook-member'
@@ -327,6 +334,35 @@ describe('CC-7.23 look ideas acceptance', () => {
     expect(logs.error).not.toHaveBeenCalled()
   })
 
+  it('[P0] CC-8.2 keeps a credential inside a provider failure out of logs and the response', async () => {
+    const secret = 'fixture-openai-credential-in-error'
+    generate.mockRejectedValueOnce(
+      Object.assign(new Error(`Incorrect API key provided: ${secret}`), {
+        cause: { authorization: `Bearer ${secret}` },
+      })
+    )
+
+    const response = await request(httpTestUrl(app))
+      .post(PATH)
+      .set(HEADERS)
+      .send(INPUT)
+      .expect(200)
+
+    expect(response.text).not.toContain(secret)
+    expect(JSON.stringify(response.headers)).not.toContain(secret)
+    expect(response.body).toEqual({ data: null })
+    const logged = JSON.stringify([
+      logs.info.mock.calls,
+      logs.warn.mock.calls,
+      logs.error.mock.calls,
+    ])
+    expect(logged).not.toContain(secret)
+    expect(logs.info).toHaveBeenCalledWith(
+      { outcome: 'provider_error', durationMs: expect.any(Number) as number },
+      'look_ideas_generation'
+    )
+  })
+
   it('delivers 20 valid fixture generations at a p95 of five seconds or less', async () => {
     const durations: number[] = []
     for (let index = 0; index < 20; index += 1) {
@@ -339,5 +375,21 @@ describe('CC-7.23 look ideas acceptance', () => {
     expect(generate).toHaveBeenCalledTimes(20)
     const p95 = durations.sort((a, b) => a - b)[Math.ceil(0.95 * durations.length) - 1]!
     expect(p95).toBeLessThanOrEqual(5_000)
+  })
+})
+
+describe('CC-8.2 look ideas provider wiring', () => {
+  it('[P0] binds LOOK_IDEA_PROVIDER to the direct OpenAI provider', () => {
+    const providers = (Reflect.getMetadata('providers', PersonalizationModule) ??
+      []) as unknown[]
+    const bindings = providers.filter(
+      (provider): provider is { provide: unknown; useClass: unknown } =>
+        typeof provider === 'object' &&
+        provider !== null &&
+        (provider as { provide?: unknown }).provide === LOOK_IDEA_PROVIDER
+    )
+
+    expect(bindings).toHaveLength(1)
+    expect(bindings[0]!.useClass).toBe(OpenAILookIdeaProvider)
   })
 })

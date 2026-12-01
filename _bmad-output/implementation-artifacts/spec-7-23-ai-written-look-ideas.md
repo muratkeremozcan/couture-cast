@@ -79,6 +79,11 @@ stylist describes and ranks the weather-eligible outfits while the member can ed
 
 ## Design Notes
 
+- Superseded by CC-8.2 on 2026-12-01: the Gateway route, Claude Haiku pin and request-level
+  zero retention below are replaced by a direct OpenAI provider with `store: false`. See
+  [spec-8-2](spec-8-2-ai-look-ideas-direct-openai-provider.md). Quota, deadline and switches
+  are unchanged.
+
 - Vercel AI Gateway routes to Anthropic Claude Haiku 5.5, pinned as
   `anthropic/claude-haiku-5.5`. Anthropic documents the dateless model ID as a fixed
   snapshot. Use one allowed provider and request-level zero data retention. Vercel says
