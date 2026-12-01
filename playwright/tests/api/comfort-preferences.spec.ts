@@ -71,7 +71,7 @@ test.describe('Comfort Preferences API – user personalized comfort settings', 
     expect(response.status).toBe(401)
   })
 
-  test('[P1] CRUD comfort preferences returns valid responses', async ({
+  test('[P1] CRUD comfort preferences returns valid responses @deployed-smoke', async ({
     apiRequest,
     validateSchema,
   }, testInfo) => {

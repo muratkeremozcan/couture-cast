@@ -20,7 +20,7 @@ import {
 const SEARCH_PATH = '/api/v1/locations/search'
 
 test.describe('Location search on the deployed API', () => {
-  test('[P0] an adult member searching for Chicago gets Chicago candidates with save tokens', async ({
+  test('[P0] an adult member searching for Chicago gets Chicago candidates with save tokens @deployed-smoke', async ({
     apiRequest,
   }, testInfo) => {
     skipSyntheticAuthInProd(testInfo)

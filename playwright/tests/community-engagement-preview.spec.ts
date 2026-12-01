@@ -23,6 +23,7 @@ type Claim = { status: 'pass' | 'fail' | 'not-executed' | 'observed-single' } & 
   unknown
 >
 type Evidence = {
+  mode?: 'handshake'
   deployment: { status: number; gitSha: string | null; environment: string | null }
   claims: Record<string, Claim>
 }
@@ -47,7 +48,63 @@ function runProbe(env: Record<string, string>, timeoutMs: number) {
   })
 }
 
-test.describe('Story 6.5 hosted realtime on the protected preview', () => {
+// The automatic half: every PR preview run proves the hosted socket still upgrades, in seconds
+// and with no write, through the probe's handshake mode. The probe child reads the bypass from
+// the inherited environment and sends it only as an upgrade header, so this test never holds
+// it. Its bearer names an unregistered member, so no owner-prepared state is needed.
+test.describe('Story 6.5 hosted realtime handshake on the protected preview @deployed-smoke', () => {
+  test('[P0] the hosted socket upgrades, answers the namespace handshake and enforces the Origin rule', async ({}, testInfo) => {
+    // Production is a read-only lane and local runs have no hosted function; the handshake
+    // also relies on the preview accepting fixture bearers.
+    test.skip(
+      !isPreview(testInfo.project.metadata ?? {}),
+      'The hosted realtime handshake targets a deployed preview only.'
+    )
+    // Seconds when warm. The ceiling covers a cold start's retried handshakes, each bounded
+    // at 10 s by the probe, and the child is stopped before the test times out.
+    test.setTimeout(90_000)
+    const apiBaseUrl = resolveApiBaseUrl(testInfo)
+    const webOrigin = new URL(testInfo.project.use.baseURL ?? '').origin
+    const out = testInfo.outputPath('preview-handshake-evidence.json')
+    const code = await runProbe(
+      {
+        PROBE_MODE: 'handshake',
+        PROBE_API_BASE_URL: apiBaseUrl,
+        PROBE_WEB_ORIGIN: webOrigin,
+        PROBE_OUT: out,
+      },
+      60_000
+    )
+    // A probe that crashed or was stopped writes no evidence; say so instead of ENOENT.
+    const raw = await readFile(out, 'utf8').catch(() => {
+      throw new Error(`The handshake probe exited ${code} without writing evidence.`)
+    })
+    const evidence = JSON.parse(raw) as Evidence
+    await testInfo.attach('preview-handshake-evidence.json', {
+      path: out,
+      contentType: 'application/json',
+    })
+    const { claims } = evidence
+    expect(evidence.deployment.environment).toBe('preview')
+    for (const name of ['handshake', 'foreignOriginRefused'])
+      expect(claims[name], `${name}: ${JSON.stringify(claims[name])}`).toMatchObject({
+        status: 'pass',
+      })
+    // The web origin is a deployment setting (a static HTTP_CORS_ORIGIN list a branch preview
+    // is usually not on), so its outcome is reported, and only a real failure fails the run.
+    // No web client opens this socket today (the web app polls), so a refusal breaks nothing
+    // a member sees; assert it once a browser client ships.
+    const web = claims.webOriginAllowed
+    testInfo.annotations.push({
+      type: 'realtime:webOriginAllowed',
+      description: `${web?.status}${typeof web?.reason === 'string' ? ` (${web.reason})` : ''}`,
+    })
+    expect(web?.status, JSON.stringify(web)).not.toBe('fail')
+    expect(code, 'probe exit code').toBe(0)
+  })
+})
+
+test.describe('Story 6.5 hosted realtime on the protected preview @deployed-smoke', () => {
   test.beforeEach(({}, testInfo) => {
     test.skip(
       !isPreview(testInfo.project.metadata ?? {}),

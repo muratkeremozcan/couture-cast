@@ -17,7 +17,7 @@ import {
 import { projectMetadata } from '../support/helpers/api-test'
 import { expect, test } from '../support/fixtures/prod-member-fixture'
 
-test.describe('The production synthetic member', () => {
+test.describe('The production synthetic member @deployed-smoke', () => {
   test('[P0] production accepts its session and names the member', async ({
     prodMember,
   }, testInfo) => {

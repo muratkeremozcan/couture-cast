@@ -13,8 +13,10 @@ import {
   BUILD_SETTINGS,
   configIdentity,
   PREVIEW_SOURCE,
+  previewAliasHost,
   previewDeployment,
   run,
+  WEB_PREVIEW_PROXY_ENV,
   type Deployment,
 } from '../../../scripts/vercel-preview-deploy.mjs'
 
@@ -1356,4 +1358,340 @@ describe('Vercel preview PR trigger', () => {
       )
     }
   )
+})
+
+describe('Vercel preview API alias and web proxy variables', () => {
+  type Call = { method: string; path: string; body?: Record<string, unknown> }
+  const ALIAS = 'couture-cast-api-preview.vercel.app'
+  const SECRET = 'bypass-secret-for-test'
+
+  function vercel(options: {
+    webEnvs?: Record<string, unknown>[]
+    decryptedBaseUrl?: string
+    aliasFailures?: number[]
+  }) {
+    const calls: Call[] = []
+    let webEnvs = [...(options.webEnvs ?? [])]
+    const aliasFailures = [...(options.aliasFailures ?? [])]
+    const reply = (value: unknown, status = 200) =>
+      Promise.resolve(new Response(JSON.stringify(value), { status }))
+    const addWebEnv = (call: Call) => {
+      webEnvs = [
+        ...webEnvs,
+        {
+          id: `env_${webEnvs.length + 1}`,
+          key: call.body?.key,
+          target: call.body?.target,
+          updatedAt: 100 + webEnvs.length,
+        },
+      ]
+      return reply({ created: call.body?.key })
+    }
+    const aliasReply = (call: Call) => {
+      const status = aliasFailures.shift()
+      if (status) return reply({ error: { message: 'try later' } }, status)
+      return reply({ alias: call.body?.alias })
+    }
+    // First match wins: [method or any, path test, answer].
+    const routes: [
+      string | null,
+      (path: string) => boolean,
+      (call: Call) => Promise<Response>,
+    ][] = [
+      [null, (p) => p === '/v2/teams/team-slug', () => reply({ id: 'team_1' })],
+      [
+        null,
+        (p) => p === '/v9/projects/couture-cast-web',
+        () => reply({ id: 'prj_web', name: 'couture-cast-web', link: { repoId: 42 } }),
+      ],
+      [
+        null,
+        (p) => p === '/v9/projects/couture-cast-api',
+        () => reply({ id: 'prj_api', name: 'couture-cast-api', link: { repoId: 42 } }),
+      ],
+      ['GET', (p) => p === '/v9/projects/prj_web/env', () => reply({ envs: webEnvs })],
+      [null, (p) => p === '/v9/projects/prj_api/env', () => reply({ envs: [] })],
+      ['POST', (p) => p === '/v10/projects/prj_web/env', addWebEnv],
+      [
+        null,
+        (p) => p.startsWith('/v1/projects/prj_web/env/'),
+        () => reply({ value: options.decryptedBaseUrl }),
+      ],
+      ['PATCH', (p) => p.startsWith('/v9/projects/prj_web/env/'), () => reply({})],
+      [null, (p) => p === '/v6/deployments', () => reply({ deployments: [] })],
+      [
+        'POST',
+        (p) => p === '/v13/deployments',
+        () => reply({ id: 'dpl_new', url: 'built.example', readyState: 'QUEUED' }),
+      ],
+      [
+        null,
+        (p) => p.startsWith('/v13/deployments/'),
+        () => reply({ id: 'dpl_new', url: 'built.example', readyState: 'READY' }),
+      ],
+      [null, (p) => p === '/v2/deployments/dpl_new/aliases', aliasReply],
+    ]
+    const fetchImpl = (url: string | URL | Request, init?: RequestInit) => {
+      const target = new URL(url instanceof Request ? url.url : url.toString())
+      const call: Call = {
+        method: init?.method ?? 'GET',
+        path: `${target.pathname}${target.search}`,
+        ...(typeof init?.body === 'string'
+          ? { body: JSON.parse(init.body) as Record<string, unknown> }
+          : {}),
+      }
+      calls.push(call)
+      const route = routes.find(
+        ([method, matches]) =>
+          (!method || method === call.method) && matches(target.pathname)
+      )
+      return route ? route[2](call) : Promise.resolve(new Response('{}', { status: 404 }))
+    }
+    return { calls, fetchImpl: fetchImpl as typeof fetch }
+  }
+
+  const env = (project: 'web' | 'api', extra: Record<string, string> = {}) => ({
+    VERCEL_TOKEN: 'token',
+    GIT_REF: 'preview',
+    EXPECTED_SHA: 'c'.repeat(40),
+    FORCE_BUILD: 'true',
+    VERCEL_WEB_PROJECT_SLUG: 'couture-cast-web',
+    VERCEL_API_PROJECT_SLUG: 'couture-cast-api',
+    VERCEL_TEAM_SLUG: 'team-slug',
+    VERCEL_API_PREVIEW_ALIAS: ALIAS,
+    ...(project === 'web' ? { PREVIEW_API_PROTECTION_BYPASS_SECRET: SECRET } : {}),
+    ...extra,
+  })
+  const options = (fetchImpl: typeof fetch) => ({
+    fetchImpl,
+    cwd: fixture,
+    sleep: () => Promise.resolve(),
+  })
+  const writes = (calls: Call[]) => calls.filter((call) => call.method !== 'GET')
+
+  it('points the alias at the API preview it provides, once the deployment is ready', async () => {
+    const api = vercel({})
+
+    await expect(run('api', env('api'), options(api.fetchImpl))).resolves.toMatchObject({
+      id: 'dpl_new',
+      alias: `https://${ALIAS}`,
+    })
+    const aliasCall = api.calls.findIndex((call) =>
+      call.path.startsWith('/v2/deployments/')
+    )
+    expect(api.calls[aliasCall]).toEqual({
+      method: 'POST',
+      path: '/v2/deployments/dpl_new/aliases?teamId=team_1',
+      body: { alias: ALIAS },
+    })
+    // Only a ready deployment gets the alias: the last poll answered READY before it.
+    expect(api.calls[aliasCall - 1]?.path).toMatch(/^\/v13\/deployments\/dpl_new/)
+  })
+
+  it('retries a transient alias failure and fails at once on a refusal', async () => {
+    const flaky = vercel({ aliasFailures: [503] })
+    await expect(run('api', env('api'), options(flaky.fetchImpl))).resolves.toMatchObject(
+      {
+        alias: `https://${ALIAS}`,
+      }
+    )
+    expect(
+      flaky.calls.filter((call) => call.path.startsWith('/v2/deployments/'))
+    ).toHaveLength(2)
+
+    const refused = vercel({ aliasFailures: [403] })
+    await expect(run('api', env('api'), options(refused.fetchImpl))).rejects.toThrow(
+      'answered 403'
+    )
+  })
+
+  it('leaves aliases alone for the web project and when no alias is configured', async () => {
+    const web = vercel({})
+    await run('web', env('web'), options(web.fetchImpl))
+    expect(web.calls.some((call) => call.path.startsWith('/v2/deployments/'))).toBe(false)
+
+    const api = vercel({})
+    await expect(
+      run('api', env('api', { VERCEL_API_PREVIEW_ALIAS: '' }), options(api.fetchImpl))
+    ).resolves.not.toHaveProperty('alias')
+    expect(api.calls.some((call) => call.path.startsWith('/v2/deployments/'))).toBe(false)
+  })
+
+  it.each([
+    'evil.example.com',
+    'https://couture-cast-api-preview.vercel.app',
+    'couture-cast-api-preview.vercel.app/path',
+    'a.b.vercel.app',
+  ])('refuses %s as an alias, before any request', async (alias) => {
+    expect(() => previewAliasHost(alias)).toThrow('bare *.vercel.app host')
+    const api = vercel({})
+    await expect(
+      run('api', env('api', { VERCEL_API_PREVIEW_ALIAS: alias }), options(api.fetchImpl))
+    ).rejects.toThrow('bare *.vercel.app host')
+    expect(writes(api.calls)).toHaveLength(0)
+  })
+
+  it('creates both web proxy variables before the build and builds against them', async () => {
+    const api = vercel({})
+
+    await run('web', env('web'), options(api.fetchImpl))
+    const created = writes(api.calls).filter((call) => call.path.startsWith('/v10/'))
+    expect(created).toEqual([
+      {
+        method: 'POST',
+        path: '/v10/projects/prj_web/env?teamId=team_1',
+        body: {
+          key: WEB_PREVIEW_PROXY_ENV.baseUrl,
+          value: `https://${ALIAS}`,
+          type: 'encrypted',
+          target: ['preview'],
+        },
+      },
+      {
+        method: 'POST',
+        path: '/v10/projects/prj_web/env?teamId=team_1',
+        body: {
+          key: WEB_PREVIEW_PROXY_ENV.bypassSecret,
+          value: SECRET,
+          type: 'sensitive',
+          target: ['preview'],
+        },
+      },
+    ])
+    // The configuration identity is read after the variables exist, so a build made without
+    // them is never adopted: the env list is fetched again and the build carries the new hash.
+    const envReads = api.calls.filter((call) =>
+      call.path.startsWith('/v9/projects/prj_web/env?')
+    )
+    expect(envReads).toHaveLength(2)
+    const build = api.calls.find((call) => call.path.startsWith('/v13/deployments?'))
+    const withVariables = configIdentity(
+      { id: 'prj_web', name: 'couture-cast-web', link: { repoId: 42 } },
+      [
+        {
+          id: 'env_1',
+          key: WEB_PREVIEW_PROXY_ENV.baseUrl,
+          target: ['preview'],
+          updatedAt: 100,
+        },
+        {
+          id: 'env_2',
+          key: WEB_PREVIEW_PROXY_ENV.bypassSecret,
+          target: ['preview'],
+          updatedAt: 101,
+        },
+      ],
+      'preview'
+    )
+    expect(build?.body).toMatchObject({ meta: { ccPreviewConfig: withVariables } })
+  })
+
+  it('writes nothing when both variables exist and the base URL is current', async () => {
+    const api = vercel({
+      decryptedBaseUrl: `https://${ALIAS}`,
+      webEnvs: [
+        {
+          id: 'e1',
+          key: WEB_PREVIEW_PROXY_ENV.baseUrl,
+          target: ['preview'],
+          updatedAt: 1,
+        },
+        {
+          id: 'e2',
+          key: WEB_PREVIEW_PROXY_ENV.bypassSecret,
+          target: 'preview',
+          updatedAt: 2,
+        },
+      ],
+    })
+
+    await run('web', env('web'), options(api.fetchImpl))
+    expect(writes(api.calls).filter((call) => !call.path.startsWith('/v13/'))).toEqual([])
+  })
+
+  it('corrects a base URL that names another host and keeps the existing secret', async () => {
+    const api = vercel({
+      decryptedBaseUrl: 'https://older-api.vercel.app',
+      webEnvs: [
+        {
+          id: 'e1',
+          key: WEB_PREVIEW_PROXY_ENV.baseUrl,
+          target: ['preview'],
+          updatedAt: 1,
+        },
+        {
+          id: 'e2',
+          key: WEB_PREVIEW_PROXY_ENV.bypassSecret,
+          target: ['preview'],
+          updatedAt: 2,
+        },
+      ],
+    })
+
+    await run('web', env('web'), options(api.fetchImpl))
+    expect(writes(api.calls).filter((call) => !call.path.startsWith('/v13/'))).toEqual([
+      {
+        method: 'PATCH',
+        path: '/v9/projects/prj_web/env/e1?teamId=team_1',
+        body: { value: `https://${ALIAS}` },
+      },
+    ])
+  })
+
+  it('ignores branch-scoped and production variables when deciding what exists', async () => {
+    const api = vercel({
+      webEnvs: [
+        {
+          id: 'b1',
+          key: WEB_PREVIEW_PROXY_ENV.baseUrl,
+          target: ['preview'],
+          gitBranch: 'x',
+        },
+        { id: 'p2', key: WEB_PREVIEW_PROXY_ENV.bypassSecret, target: ['production'] },
+      ],
+    })
+
+    await run('web', env('web'), options(api.fetchImpl))
+    expect(
+      writes(api.calls)
+        .filter((call) => call.path.startsWith('/v10/'))
+        .map((call) => call.body?.key)
+    ).toEqual([WEB_PREVIEW_PROXY_ENV.baseUrl, WEB_PREVIEW_PROXY_ENV.bypassSecret])
+  })
+
+  it('touches no web variable when the run carries no bypass secret', async () => {
+    const api = vercel({})
+
+    await run(
+      'web',
+      env('web', { PREVIEW_API_PROTECTION_BYPASS_SECRET: '' }),
+      options(api.fetchImpl)
+    )
+    expect(
+      api.calls.some(
+        (call) => call.path.includes('/env/') || call.path.startsWith('/v10/')
+      )
+    ).toBe(false)
+  })
+
+  it('passes the alias to both deploy jobs and the bypass secret to the web job only', () => {
+    const workflow = parseYaml(
+      fs.readFileSync(
+        path.join(repoRoot, '.github/workflows/rwf-vercel-preview-ready.yml'),
+        'utf8'
+      )
+    ) as {
+      jobs: Record<string, { steps: { id?: string; env?: Record<string, string> }[] }>
+    }
+    const deployEnv = (job: string) =>
+      workflow.jobs[job]?.steps.find((step) => step.id === 'deploy')?.env ?? {}
+    for (const job of ['deploy-web', 'deploy-api'])
+      expect(deployEnv(job).VERCEL_API_PREVIEW_ALIAS).toContain(ALIAS)
+    expect(deployEnv('deploy-web').PREVIEW_API_PROTECTION_BYPASS_SECRET).toBe(
+      '${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}'
+    )
+    expect(deployEnv('deploy-api')).not.toHaveProperty(
+      'PREVIEW_API_PROTECTION_BYPASS_SECRET'
+    )
+  })
 })

@@ -12,7 +12,7 @@ const healthResponseSchema = z.object({
 test.describe('Web smoke', () => {
   test.use({ authSessionEnabled: false })
 
-  test('guest Today renders with healthy services and passes accessibility scan', async ({
+  test('guest Today renders with healthy services and passes accessibility scan @deployed-smoke', async ({
     apiRequest,
     page,
     validateSchema,

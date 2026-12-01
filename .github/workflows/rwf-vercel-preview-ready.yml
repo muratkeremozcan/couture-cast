@@ -102,7 +102,7 @@ jobs:
           node-version-file: '.nvmrc'
       - name: Web preview deployment
         id: deploy
-        env: &deploy-env
+        env:
           EXPECTED_SHA: ${{ inputs.expected_sha }}
           GIT_REF: ${{ inputs.git_ref }}
           FORCE_BUILD: ${{ inputs.force_build }}
@@ -110,6 +110,14 @@ jobs:
           VERCEL_WEB_PROJECT_SLUG: ${{ vars.VERCEL_WEB_PROJECT_SLUG || 'couture-cast-web' }}
           VERCEL_API_PROJECT_SLUG: ${{ vars.VERCEL_API_PROJECT_SLUG || 'couture-cast-api' }}
           VERCEL_TEAM_SLUG: ${{ vars.VERCEL_TEAM_SLUG || 'muratkeremozcans-projects' }}
+          # The API job points this alias at the API preview it provides. Preview web builds
+          # proxy /api/v1 to it (PREVIEW_API_BASE_URL on the web project), since a web build
+          # cannot know which API preview it pairs with.
+          VERCEL_API_PREVIEW_ALIAS: ${{ vars.VERCEL_API_PREVIEW_ALIAS || 'couture-cast-api-preview.vercel.app' }}
+          # The web job creates the web project's preview proxy variables when they are missing:
+          # PREVIEW_API_BASE_URL (the alias above) and PREVIEW_API_PROTECTION_BYPASS_SECRET (the
+          # API's automation bypass, which this secret holds for both projects).
+          PREVIEW_API_PROTECTION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         run: node scripts/vercel-preview-deploy.mjs web
 
   deploy-api:
@@ -134,7 +142,18 @@ jobs:
           node-version-file: '.nvmrc'
       - name: API preview deployment
         id: deploy
-        env: *deploy-env
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          GIT_REF: ${{ inputs.git_ref }}
+          FORCE_BUILD: ${{ inputs.force_build }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_WEB_PROJECT_SLUG: ${{ vars.VERCEL_WEB_PROJECT_SLUG || 'couture-cast-web' }}
+          VERCEL_API_PROJECT_SLUG: ${{ vars.VERCEL_API_PROJECT_SLUG || 'couture-cast-api' }}
+          VERCEL_TEAM_SLUG: ${{ vars.VERCEL_TEAM_SLUG || 'muratkeremozcans-projects' }}
+          # The API job points this alias at the API preview it provides. Preview web builds
+          # proxy /api/v1 to it (PREVIEW_API_BASE_URL on the web project), since a web build
+          # cannot know which API preview it pairs with.
+          VERCEL_API_PREVIEW_ALIAS: ${{ vars.VERCEL_API_PREVIEW_ALIAS || 'couture-cast-api-preview.vercel.app' }}
         run: node scripts/vercel-preview-deploy.mjs api
 
   wait-web:

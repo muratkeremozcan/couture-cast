@@ -28,7 +28,7 @@ function completedFeedRead(page: Page) {
   )
 }
 
-test.describe('Community, as the production synthetic member', () => {
+test.describe('Community, as the production synthetic member @deployed-smoke', () => {
   test('[P0] JADE-COMMUNITY-004 the feed answers 200 with a list, so community is not switched off', async ({
     prodMember,
   }, testInfo) => {

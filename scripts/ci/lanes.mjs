@@ -255,7 +255,9 @@ export const LANES = {
     // workflows, Maestro flows and mobile sources as well as the helpers themselves.
     // Its pretest hook verifies the community screening corpus, which
     // probe-community-preview.spec.ts reads too; playwright/config/environments.ts imports
-    // apps/web/git-metadata.ts.
+    // apps/web/git-metadata.ts. web-storage-upload.spec.ts runs the web upload helper
+    // (apps/web/src/lib/wardrobe.ts) and the modules it imports, so a change there must
+    // re-check that DEPLOYED-UP-03 still sends the request the web app sends.
     workspaces: ['utils', 'api-client', 'config', 'testing', 'db', 'mobile'],
     inputs: [
       SUPABASE,
@@ -263,6 +265,11 @@ export const LANES = {
       'maestro/**',
       'apps/api/test/fixtures/community-moderation/**',
       'apps/web/git-metadata.ts',
+      'apps/web/src/lib/wardrobe.ts',
+      'apps/web/src/lib/upload-attempts.ts',
+      'apps/web/src/lib/api-client.ts',
+      'apps/web/src/lib/garment-background.ts',
+      'apps/web/src/lib/browser-persistence.ts',
     ],
   },
   maestro: {

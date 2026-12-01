@@ -1,7 +1,7 @@
 import { log } from '@seontechnologies/playwright-utils/log'
 import { test, expect } from '../../support/fixtures/merged-fixtures'
 
-test.describe('API smoke', () => {
+test.describe('API smoke @deployed-smoke', () => {
   test('root endpoint responds with hello message', async ({ apiRequest }, testInfo) => {
     const metadata = (testInfo.project.metadata ?? {}) as Record<string, string>
     const apiBaseUrl = metadata.apiBaseUrl ?? 'http://localhost:4000'

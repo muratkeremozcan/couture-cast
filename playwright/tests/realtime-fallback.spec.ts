@@ -18,7 +18,7 @@ class FakeSocket {
 }
 
 test.describe('Realtime fallback', () => {
-  test('[P1] switches to polling on disconnect and stops on reconnect', async ({
+  test('[P1] switches to polling on disconnect and stops on reconnect @deployed-smoke', async ({
     recurse,
   }) => {
     const socket = new FakeSocket()

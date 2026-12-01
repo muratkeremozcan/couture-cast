@@ -110,7 +110,7 @@ test.describe('Ritual API – daily scenario outfit recommendations', () => {
     await validateSchema(unauthorizedHttpErrorSchema, body)
   })
 
-  test('[P1] authenticated request returns valid ritual response', async ({
+  test('[P1] authenticated request returns valid ritual response @deployed-smoke', async ({
     apiRequest,
     validateSchema,
   }, testInfo) => {
