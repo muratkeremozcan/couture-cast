@@ -518,9 +518,9 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
     function markPartnerHealth(available: boolean): Promise<unknown> {
       const data = {
         available,
-        failure_reason: available ? null : 'all_entries_failed',
+        failure_reason: available ? null : 'invalid_allowed_host',
         entries_checked: 1,
-        entries_failed: available ? 0 : 1,
+        entries_failed: 0,
         checked_at: new Date(),
       }
       return prisma.commercePartnerHealth.upsert({

@@ -1536,10 +1536,11 @@ model CommercePartner {
 }
 
 /// Story 8.4: the latest weekly catalog validation result for one partner.
-/// `failure_reason` is `invalid_allowed_host` or `all_entries_failed` when
-/// `available` is false and NULL otherwise (migration check constraints). An
-/// unavailable partner hides every offer it owns from every catalog read. A
-/// partner with no row has not been validated yet and counts as available.
+/// `failure_reason` is `invalid_allowed_host` when `available` is false and
+/// NULL otherwise (migration check constraints). An unavailable partner hides
+/// every offer it owns from every catalog read. `entries_checked` and
+/// `entries_failed` count the partner's offers in that run. A partner with no
+/// row has not been validated yet and counts as available.
 /// RLS: enabled with zero policies and zero grants, like the catalog.
 model CommercePartnerHealth {
   partner         CommercePartner @relation(fields: [partner_id], references: [id], onDelete: Cascade)

@@ -134,10 +134,8 @@ export type CreateAffiliateClickInput = {
 }
 
 /**
- * Story 8.4: every catalog row the validation job reads. `offers` carries
- * every offer of the partner, any status, because AC 1 validates the whole
- * catalog; `status` rides along so the partner roll-up can count active
- * entries only.
+ * Story 8.4: every catalog row the validation job reads, any status, because
+ * AC 1 validates the whole catalog.
  */
 export type CatalogValidationPartner = {
   readonly id: string
@@ -148,7 +146,6 @@ export type CatalogValidationOffer = {
   readonly id: string
   readonly partner_id: string
   readonly deep_link_template: string
-  readonly status: 'active' | 'inactive'
 }
 
 export type CatalogValidationSnapshot = {
@@ -156,10 +153,18 @@ export type CatalogValidationSnapshot = {
   readonly offers: readonly CatalogValidationOffer[]
 }
 
+/**
+ * One verdict plus the exact inputs it was computed from. The write is
+ * conditioned on those inputs still being the catalog's (Story 8.4 review), so
+ * a verdict computed from a row an operator has since changed is dropped
+ * rather than overwriting a newer result.
+ */
 export type OfferHealthResult = {
   readonly offerId: string
   readonly available: boolean
   readonly failureReason: string | null
+  readonly deepLinkTemplate: string
+  readonly allowedHost: string
 }
 
 export type PartnerHealthResult = {
@@ -168,6 +173,7 @@ export type PartnerHealthResult = {
   readonly failureReason: string | null
   readonly entriesChecked: number
   readonly entriesFailed: number
+  readonly allowedHost: string
 }
 
 export type CatalogHealthResult = {
@@ -578,7 +584,7 @@ export class CommerceRepository {
         orderBy: { id: 'asc' },
       }),
       this.prisma.affiliateOffer.findMany({
-        select: { id: true, partner_id: true, deep_link_template: true, status: true },
+        select: { id: true, partner_id: true, deep_link_template: true },
         orderBy: { id: 'asc' },
       }),
     ])
@@ -586,52 +592,89 @@ export class CommerceRepository {
   }
 
   /**
-   * Writes one run's results in ONE transaction, so a failure part-way
-   * leaves the previous run's results untouched rather than a catalog that is
-   * half new and half stale. `INSERT ... ON CONFLICT` keeps two overlapping
-   * runs from colliding on the primary key; the later commit wins, and both
-   * computed the same answer from the same rows. `checked_at` is the database
-   * clock in the UTC frame the other commerce timestamps use.
+   * Writes one run's results atomically: two set-based statements in one
+   * transaction, so a failure leaves the previous run's results untouched and
+   * the cost stays two round trips whatever the catalog size.
+   *
+   * Each row is written only when the catalog still holds the inputs its
+   * verdict was computed from: the offer's `deep_link_template` and its
+   * partner's `allowed_host` for an offer, the `allowed_host` for a partner.
+   * A row changed since the read is skipped, so a slow run never restores an
+   * offer an operator or a click marked broken after the read, and the next
+   * run decides it. `ON CONFLICT` keeps two overlapping runs from colliding on
+   * the primary key. `checked_at` is the database clock in the UTC frame the
+   * other commerce timestamps use.
    */
   async saveCatalogHealth(result: CatalogHealthResult): Promise<void> {
-    await interactiveTransaction(this.prisma, async (tx) => {
-      for (const partner of result.partners) {
-        await tx.$executeRaw(Prisma.sql`
-          INSERT INTO "CommercePartnerHealth"
-            ("partner_id", "available", "failure_reason", "entries_checked", "entries_failed", "checked_at")
-          VALUES (${partner.partnerId}, ${partner.available}, ${partner.failureReason},
-                  ${partner.entriesChecked}, ${partner.entriesFailed}, (now() AT TIME ZONE 'UTC'))
-          ON CONFLICT ("partner_id") DO UPDATE SET
-            "available" = EXCLUDED."available",
-            "failure_reason" = EXCLUDED."failure_reason",
-            "entries_checked" = EXCLUDED."entries_checked",
-            "entries_failed" = EXCLUDED."entries_failed",
-            "checked_at" = EXCLUDED."checked_at"
-        `)
-      }
-      for (const offer of result.offers) {
-        await tx.$executeRaw(Prisma.sql`
-          INSERT INTO "AffiliateOfferHealth" ("offer_id", "available", "failure_reason", "checked_at")
-          VALUES (${offer.offerId}, ${offer.available}, ${offer.failureReason},
-                  (now() AT TIME ZONE 'UTC'))
-          ON CONFLICT ("offer_id") DO UPDATE SET
-            "available" = EXCLUDED."available",
-            "failure_reason" = EXCLUDED."failure_reason",
-            "checked_at" = EXCLUDED."checked_at"
-        `)
-      }
-    })
+    const partners = result.partners
+    const offers = result.offers
+    await this.prisma.$transaction([
+      this.prisma.$executeRaw(Prisma.sql`
+        INSERT INTO "CommercePartnerHealth"
+          ("partner_id", "available", "failure_reason", "entries_checked", "entries_failed", "checked_at")
+        SELECT v."partner_id", v."available", v."failure_reason", v."entries_checked",
+               v."entries_failed", (now() AT TIME ZONE 'UTC')
+        FROM unnest(
+          ${partners.map((row) => row.partnerId)}::text[],
+          ${partners.map((row) => row.available)}::boolean[],
+          ${partners.map((row) => row.failureReason)}::text[],
+          ${partners.map((row) => row.entriesChecked)}::int[],
+          ${partners.map((row) => row.entriesFailed)}::int[],
+          ${partners.map((row) => row.allowedHost)}::text[]
+        ) AS v("partner_id", "available", "failure_reason", "entries_checked", "entries_failed", "allowed_host")
+        JOIN "CommercePartner" p
+          ON p."id" = v."partner_id" AND p."allowed_host" = v."allowed_host"
+        ON CONFLICT ("partner_id") DO UPDATE SET
+          "available" = EXCLUDED."available",
+          "failure_reason" = EXCLUDED."failure_reason",
+          "entries_checked" = EXCLUDED."entries_checked",
+          "entries_failed" = EXCLUDED."entries_failed",
+          "checked_at" = EXCLUDED."checked_at"
+      `),
+      this.prisma.$executeRaw(Prisma.sql`
+        INSERT INTO "AffiliateOfferHealth" ("offer_id", "available", "failure_reason", "checked_at")
+        SELECT v."offer_id", v."available", v."failure_reason", (now() AT TIME ZONE 'UTC')
+        FROM unnest(
+          ${offers.map((row) => row.offerId)}::text[],
+          ${offers.map((row) => row.available)}::boolean[],
+          ${offers.map((row) => row.failureReason)}::text[],
+          ${offers.map((row) => row.deepLinkTemplate)}::text[],
+          ${offers.map((row) => row.allowedHost)}::text[]
+        ) AS v("offer_id", "available", "failure_reason", "deep_link_template", "allowed_host")
+        JOIN "AffiliateOffer" o
+          ON o."id" = v."offer_id" AND o."deep_link_template" = v."deep_link_template"
+        JOIN "CommercePartner" p
+          ON p."id" = o."partner_id" AND p."allowed_host" = v."allowed_host"
+        ON CONFLICT ("offer_id") DO UPDATE SET
+          "available" = EXCLUDED."available",
+          "failure_reason" = EXCLUDED."failure_reason",
+          "checked_at" = EXCLUDED."checked_at"
+      `),
+    ])
   }
 
   /**
    * Story 8.4 Decision 5: the click-time guard rejected this offer's resolved
    * URL, so it is marked unavailable until the next passing validation run.
-   * Only the rejection reason is stored, never the template, URL or token.
+   * Conditioned on the template and host the guard checked, like the weekly
+   * write, so a click that read a row before its repair cannot hide the
+   * repaired offer. Only the rejection reason is stored, never the template,
+   * URL or token.
    */
-  async recordOfferUnavailable(offerId: string, failureReason: string): Promise<void> {
+  async recordOfferUnavailable(input: {
+    readonly offerId: string
+    readonly deepLinkTemplate: string
+    readonly allowedHost: string
+    readonly failureReason: string
+  }): Promise<void> {
     await this.prisma.$executeRaw(Prisma.sql`
       INSERT INTO "AffiliateOfferHealth" ("offer_id", "available", "failure_reason", "checked_at")
-      VALUES (${offerId}, false, ${failureReason}, (now() AT TIME ZONE 'UTC'))
+      SELECT o."id", false, ${input.failureReason}, (now() AT TIME ZONE 'UTC')
+      FROM "AffiliateOffer" o
+      JOIN "CommercePartner" p ON p."id" = o."partner_id"
+      WHERE o."id" = ${input.offerId}
+        AND o."deep_link_template" = ${input.deepLinkTemplate}
+        AND p."allowed_host" = ${input.allowedHost}
       ON CONFLICT ("offer_id") DO UPDATE SET
         "available" = false,
         "failure_reason" = EXCLUDED."failure_reason",

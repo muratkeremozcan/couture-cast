@@ -32,7 +32,8 @@ describe('registerBillingReconciliationSchedulers', () => {
     )
     expect(upsertJobScheduler).toHaveBeenCalledWith(
       COMMERCE_RETENTION_JOB_NAME,
-      { pattern: COMMERCE_RETENTION_CRON_PATTERN },
+      // 8.4 review P3: cron patterns resolve in UTC, never the worker's zone.
+      { pattern: COMMERCE_RETENTION_CRON_PATTERN, tz: 'UTC' },
       expect.objectContaining({ name: COMMERCE_RETENTION_JOB_NAME })
     )
     // 8.4-UNIT-030: a stable scheduler id, so every worker boot upserts the
@@ -40,7 +41,7 @@ describe('registerBillingReconciliationSchedulers', () => {
     // backoff because a failed run leaves the previous results in place.
     expect(upsertJobScheduler).toHaveBeenCalledWith(
       AFFILIATE_CATALOG_VALIDATION_JOB_NAME,
-      { pattern: AFFILIATE_CATALOG_VALIDATION_CRON_PATTERN },
+      { pattern: AFFILIATE_CATALOG_VALIDATION_CRON_PATTERN, tz: 'UTC' },
       expect.objectContaining({
         name: AFFILIATE_CATALOG_VALIDATION_JOB_NAME,
         opts: expect.objectContaining({ attempts: 3 }) as unknown,

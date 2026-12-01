@@ -1,5 +1,7 @@
 // Learning path Step 33: Affiliate "Shop this look" CTA.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-33-affiliate-shop-this-look-cta
+// Learning path Step 107: Affiliate catalog validation and the neutral outfit card.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-107-affiliate-catalog-validation-and-the-neutral-outfit-card
 import { describe, expect, it } from 'vitest'
 import { buildAffiliateRedirectUrl } from './affiliate-deep-link.js'
 
@@ -126,6 +128,61 @@ describe('buildAffiliateRedirectUrl', () => {
         ok: false,
         reason,
       })
+    })
+  })
+
+  /*
+   * Story 8.4: the verdict must not depend on the token, or the weekly sweep's
+   * probe and a real minted token could disagree about the same row.
+   */
+  describe('8.4 the token never shapes the authority', () => {
+    it.each([
+      {
+        name: 'the token as a subdomain of the allowed host',
+        template: `https://{clickToken}.${ALLOWED_HOST}/shop`,
+      },
+      {
+        name: 'the token as the userinfo',
+        template: `https://{clickToken}@${ALLOWED_HOST}/shop`,
+      },
+      {
+        name: 'the token as a label of a foreign host',
+        template: 'https://evil.test.{clickToken}/shop',
+      },
+      {
+        name: 'the token as the scheme',
+        template: '{clickToken}://partner.couturecast.test/shop',
+      },
+    ])('8.4-UNIT-040 rejects $name as token_in_authority', ({ template }) => {
+      expect(buildAffiliateRedirectUrl(template, ALLOWED_HOST, TOKEN)).toEqual({
+        ok: false,
+        reason: 'token_in_authority',
+      })
+    })
+
+    it('8.4-UNIT-041 reports missing_placeholder before token_in_authority', () => {
+      expect(
+        buildAffiliateRedirectUrl(`https://${ALLOWED_HOST}/shop`, ALLOWED_HOST, TOKEN)
+      ).toEqual({ ok: false, reason: 'missing_placeholder' })
+    })
+
+    it('8.4-UNIT-042 leaves a token in the port to the unparseable rule', () => {
+      expect(
+        buildAffiliateRedirectUrl(
+          `https://${ALLOWED_HOST}:{clickToken}/`,
+          ALLOWED_HOST,
+          TOKEN
+        )
+      ).toEqual({ ok: false, reason: 'unparseable' })
+    })
+
+    it.each([
+      { name: 'the path', template: `https://${ALLOWED_HOST}/p/{clickToken}` },
+      { name: 'the query', template: `https://${ALLOWED_HOST}/shop?cc={clickToken}` },
+      { name: 'the fragment', template: `https://${ALLOWED_HOST}/shop#{clickToken}` },
+    ])('8.4-UNIT-043 accepts the token in $name', ({ template }) => {
+      const result = buildAffiliateRedirectUrl(template, ALLOWED_HOST, TOKEN)
+      expect(result.ok).toBe(true)
     })
   })
 

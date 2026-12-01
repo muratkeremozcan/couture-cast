@@ -666,10 +666,19 @@ test.describe('Story 8.4 affiliate catalog health', () => {
       })
 
       await log.step(
-        'The next ritual drops the shop action for that offer; the card stays'
+        'The same outfit drops the unavailable partner; the card stays and the ritual answers 200'
       )
+      // The seeded catalog publishes wildcard offers for every required slot
+      // (top, bottom, shoes), so on a real ritual the outfit falls back to the
+      // next AVAILABLE offer instead of to null. A literal null block from a real
+      // validation run is 8.4-INT-040 (private slots, no wildcard fallback), and
+      // the rendered neutral card is today-outfit-commerce-neutral.spec.ts.
       const after = await readOffers()
-      expect(after.length).toBe(before.length)
+      expect(after.map((outfit) => outfit.id)).toEqual(before.map((outfit) => outfit.id))
+      const sameOutfit = after.find((outfit) => outfit.id === served[0]!.id)
+      expect(sameOutfit).toBeDefined()
+      expect(sameOutfit!.shopThisLook?.offerId).not.toBe(entry.offerId)
+      expect(sameOutfit!.shopThisLook?.partnerId).not.toBe(entry.partnerSlug)
       expect(carrying(after)).toEqual([])
 
       await log.step('A held offer id still answers 404, never 500')
@@ -680,11 +689,13 @@ test.describe('Story 8.4 affiliate catalog health', () => {
       expect(replay.status).toBe(404)
 
       await log.step(
-        'After the fix and a passing run, the shop action and the click return'
+        'After the fix and a recorded passing result, the same outfit carries the offer again'
       )
+      // The worker's weekly job is not reachable from Playwright, so the helper
+      // writes the passing result; the job's own recovery is 8.4-INT-004 and 040.
       await entry.recover()
       const recovered = carrying(await readOffers())
-      expect(recovered.length).toBeGreaterThan(0)
+      expect(recovered.map((outfit) => outfit.id)).toContain(served[0]!.id)
       const minted = await recordClick(apiRequest, commerceApi, {
         offerId: entry.offerId,
         recommendationId: recovered[0]!.id,
@@ -697,8 +708,11 @@ test.describe('Story 8.4 affiliate catalog health', () => {
       expect(redirect.protocol).toBe('https:')
       expect(redirect.hostname).toBe(entry.allowedHost)
     } finally {
-      await entry.cleanup(commerceApi.userId)
-      await release()
+      try {
+        await entry.cleanup(commerceApi.userId)
+      } finally {
+        await release()
+      }
     }
   })
 })

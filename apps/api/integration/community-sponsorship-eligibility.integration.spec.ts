@@ -228,7 +228,7 @@ describe('6.7b eligibility rule (real SQL)', () => {
       data: {
         partner_id: downPartner.id,
         available: false,
-        failure_reason: 'all_entries_failed',
+        failure_reason: 'invalid_allowed_host',
         entries_checked: 1,
         entries_failed: 1,
         checked_at: new Date(),

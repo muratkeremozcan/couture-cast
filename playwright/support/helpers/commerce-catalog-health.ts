@@ -9,8 +9,21 @@
 import { PrismaClient } from '@prisma/client'
 import { localDatabaseUrl } from '../../../scripts/lib/local-supabase-ports.mjs'
 import { acquireAdvisoryLock } from './advisory-lock'
+import { isLocalDatabaseUrl } from './db-reset-policy'
 
-const databaseUrl = process.env.DATABASE_URL ?? localDatabaseUrl()
+/**
+ * The fixture publishes a priority-10000 offer, so it must never reach a shared
+ * catalog: a remote or missing target refuses before any connection is made.
+ */
+function localTestDatabaseUrl(): string {
+  const url = process.env.DATABASE_URL ?? localDatabaseUrl()
+  if (!isLocalDatabaseUrl(url)) {
+    throw new Error(
+      'commerce-catalog-health writes catalog rows and runs against a loopback test database only; DATABASE_URL is not local.'
+    )
+  }
+  return url
+}
 
 /**
  * A supported UI locale no other commerce journey requests, so this file's
@@ -45,34 +58,39 @@ export async function seedBrokenCatalogEntry(uniqueSuffix: string): Promise<{
   entry: TestCatalogEntry
   release: () => Promise<void>
 }> {
+  const databaseUrl = localTestDatabaseUrl()
   const release = await acquireAdvisoryLock(databaseUrl, 'e2e-commerce-catalog-health', {
     timeoutMs: 60_000,
   })
   const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
   const allowedHost = 'health.couturecast.test'
   try {
-    const partner = await prisma.commercePartner.create({
-      data: {
-        slug: `e2e-health-${uniqueSuffix}`.slice(0, 64),
-        display_name: 'Health Check Partner',
-        allowed_host: allowedHost,
-        status: 'active',
-        webhook_secret_ref: 'COMMERCE_PARTNER_E2E_HEALTH_WEBHOOK_SECRET',
-      },
-    })
-    const offer = await prisma.affiliateOffer.create({
-      data: {
-        partner_id: partner.id,
-        garment_category: 'top',
-        comfort_range: null,
-        locale_region: CATALOG_HEALTH_REGION,
-        title: 'Health Check Layer',
-        deep_link_template: `http://${allowedHost}/shop?cc={clickToken}`,
-        priority: 10_000,
-        status: 'active',
-        effective_from: new Date('2020-01-01T00:00:00.000Z'),
-        effective_to: null,
-      },
+    // One transaction: a failed offer insert leaves no orphan partner behind.
+    const { partner, offer } = await prisma.$transaction(async (tx) => {
+      const partner = await tx.commercePartner.create({
+        data: {
+          slug: `e2e-health-${uniqueSuffix}`.slice(0, 64),
+          display_name: 'Health Check Partner',
+          allowed_host: allowedHost,
+          status: 'active',
+          webhook_secret_ref: 'COMMERCE_PARTNER_E2E_HEALTH_WEBHOOK_SECRET',
+        },
+      })
+      const offer = await tx.affiliateOffer.create({
+        data: {
+          partner_id: partner.id,
+          garment_category: 'top',
+          comfort_range: null,
+          locale_region: CATALOG_HEALTH_REGION,
+          title: 'Health Check Layer',
+          deep_link_template: `http://${allowedHost}/shop?cc={clickToken}`,
+          priority: 10_000,
+          status: 'active',
+          effective_from: new Date('2020-01-01T00:00:00.000Z'),
+          effective_to: null,
+        },
+      })
+      return { partner, offer }
     })
 
     const entry: TestCatalogEntry = {
@@ -98,15 +116,18 @@ export async function seedBrokenCatalogEntry(uniqueSuffix: string): Promise<{
           select: { available: true, failure_reason: true },
         }),
       async cleanup(userId: string) {
-        await prisma.affiliateClick.deleteMany({ where: { user_id: userId } })
-        await prisma.affiliateClick.deleteMany({ where: { offer_id: offer.id } })
-        await prisma.affiliateOffer.deleteMany({ where: { id: offer.id } })
-        await prisma.commercePartner.deleteMany({ where: { id: partner.id } })
+        await prisma.$transaction([
+          prisma.affiliateClick.deleteMany({ where: { user_id: userId } }),
+          prisma.affiliateClick.deleteMany({ where: { offer_id: offer.id } }),
+          prisma.affiliateOffer.deleteMany({ where: { id: offer.id } }),
+          prisma.commercePartner.deleteMany({ where: { id: partner.id } }),
+        ])
       },
     }
 
     return {
       entry,
+      // Always releases the lock, whatever the disconnect does.
       release: async () => {
         try {
           await prisma.$disconnect()

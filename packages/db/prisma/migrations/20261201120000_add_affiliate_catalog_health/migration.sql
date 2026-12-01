@@ -12,13 +12,17 @@ CREATE TABLE "AffiliateOfferHealth" (
 
     CONSTRAINT "AffiliateOfferHealth_pkey" PRIMARY KEY ("offer_id"),
     -- The `AffiliateRedirectRejection` values of the shared validator, and
-    -- nothing else: the row never carries the template, URL or token.
+    -- nothing else: the row never carries the template, URL or token. The
+    -- explicit IS NOT NULL matters: `NULL IN (...)` is unknown, and a CHECK
+    -- accepts unknown, so without it an unavailable row could carry no reason.
     CONSTRAINT "AffiliateOfferHealth_failure_reason_check" CHECK (
         ("available" AND "failure_reason" IS NULL)
         OR (
             NOT "available"
+            AND "failure_reason" IS NOT NULL
             AND "failure_reason" IN (
                 'missing_placeholder',
+                'token_in_authority',
                 'unparseable',
                 'not_https',
                 'has_userinfo',
@@ -42,7 +46,8 @@ CREATE TABLE "CommercePartnerHealth" (
         ("available" AND "failure_reason" IS NULL)
         OR (
             NOT "available"
-            AND "failure_reason" IN ('invalid_allowed_host', 'all_entries_failed')
+            AND "failure_reason" IS NOT NULL
+            AND "failure_reason" = 'invalid_allowed_host'
         )
     ),
     CONSTRAINT "CommercePartnerHealth_entries_check" CHECK (

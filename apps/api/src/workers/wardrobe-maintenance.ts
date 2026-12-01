@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Queue } from 'bullmq'
 import type { Logger } from 'pino'
+import type { AffiliateCatalogValidationService } from '../modules/commerce/affiliate-catalog-validation.service'
 import type { WardrobeRetentionService } from '../modules/wardrobe/wardrobe-retention.service'
 import {
   WARDROBE_DELETION_DRAIN_JOB_NAME,
@@ -68,6 +69,8 @@ export interface MaintenanceLockRedis {
     ttlMs: number,
     flag: 'NX'
   ): Promise<'OK' | null>
+  /** Only a task with `releaseLockOnFailure` calls it, on the lock it just took. */
+  del(key: string): Promise<number>
 }
 
 export const WARDROBE_MAINTENANCE_LOCK_PREFIX = 'wardrobe-maintenance'
@@ -75,12 +78,19 @@ export const WARDROBE_MAINTENANCE_LOCK_PREFIX = 'wardrobe-maintenance'
 export type WardrobeMaintenanceTaskName =
   | 'wardrobe-retention-purge'
   | 'wardrobe-deletion-drain'
+  | 'affiliate-catalog-validation'
 
 /**
  * How often each task runs, and how long its lock lasts. The lock is held for the interval less
  * a margin and never released, so it is the rate limit: one copy runs a task per interval and the
  * next tick (the interval plus up to the jitter, which is under the margin) finds it expired.
  * Hourly purge and 15-minute drain are the cadence the general worker's schedulers carry.
+ *
+ * Story 8.4: the weekly affiliate catalog validation runs here too, because this is the hosted
+ * process that owns scheduled maintenance (the general worker has no hosted target). It ticks
+ * hourly, but its lock lives a week less an hour in Redis, so every tick, restart or rollout
+ * inside the week finds it held and skips: one run a week. A failed run releases its lock
+ * (`releaseLockOnFailure`), so the next hourly tick retries instead of waiting a week.
  */
 export const WARDROBE_MAINTENANCE_TASKS = {
   'wardrobe-retention-purge': {
@@ -88,16 +98,31 @@ export const WARDROBE_MAINTENANCE_TASKS = {
     lockMs: 60 * 60_000 - 5 * 60_000,
     jitterMs: 2 * 60_000,
     startDelayMs: 60_000,
+    releaseLockOnFailure: false,
   },
   'wardrobe-deletion-drain': {
     intervalMs: 15 * 60_000,
     lockMs: 15 * 60_000 - 2 * 60_000,
     jitterMs: 60_000,
     startDelayMs: 30_000,
+    releaseLockOnFailure: false,
+  },
+  'affiliate-catalog-validation': {
+    intervalMs: 60 * 60_000,
+    lockMs: 7 * 24 * 60 * 60_000 - 60 * 60_000,
+    jitterMs: 10 * 60_000,
+    startDelayMs: 3 * 60_000,
+    releaseLockOnFailure: true,
   },
 } as const satisfies Record<
   WardrobeMaintenanceTaskName,
-  { intervalMs: number; lockMs: number; jitterMs: number; startDelayMs: number }
+  {
+    intervalMs: number
+    lockMs: number
+    jitterMs: number
+    startDelayMs: number
+    releaseLockOnFailure: boolean
+  }
 >
 
 /** Takes the task's lock; false when another copy holds it. A Redis failure rejects. */
@@ -153,8 +178,11 @@ export function lockedWardrobeRetention(
   }
 }
 
+type CatalogValidation = Pick<AffiliateCatalogValidationService, 'validateCatalog'>
+
 export type WardrobeMaintenanceLoopDeps = {
   retention: RetentionSweeps
+  catalogValidation: CatalogValidation
   redis: MaintenanceLockRedis
   logger: MaintenanceLogger
   /** This copy's identity in the lock value; a log reader can tell which copy ran a tick. */
@@ -231,17 +259,8 @@ export class WardrobeMaintenanceLoop {
   }
 
   private async runTask(task: WardrobeMaintenanceTaskName): Promise<void> {
-    const { logger, redis, retention } = this.deps
-    const events =
-      task === 'wardrobe-retention-purge'
-        ? {
-            done: 'wardrobe_retention_purge_completed',
-            failed: 'wardrobe_retention_purge_failed',
-          }
-        : {
-            done: 'wardrobe_deletion_drain_completed',
-            failed: 'wardrobe_deletion_drain_failed',
-          }
+    const { logger, redis } = this.deps
+    const events = MAINTENANCE_TASK_EVENTS[task]
     try {
       if (!(await acquireWardrobeMaintenanceLock(redis, task, this.holder))) {
         logger.info({ task }, 'wardrobe_maintenance_skipped_lock_held')
@@ -253,13 +272,47 @@ export class WardrobeMaintenanceLoop {
       return
     }
     try {
-      const result =
-        task === 'wardrobe-retention-purge'
-          ? await retention.purgeExpiredAndDeletedGarments()
-          : await retention.drainDeletions()
+      const result = await this.runSweep(task)
       logger.info({ job: task, result }, events.done)
     } catch (error) {
       logger.error({ err: error, job: task }, events.failed)
+      if (WARDROBE_MAINTENANCE_TASKS[task].releaseLockOnFailure) {
+        await redis
+          .del(`${WARDROBE_MAINTENANCE_LOCK_PREFIX}:${task}`)
+          .catch((releaseError) => {
+            logger.error(
+              { err: releaseError, task },
+              'wardrobe_maintenance_lock_release_failed'
+            )
+          })
+      }
+    }
+  }
+
+  private runSweep(task: WardrobeMaintenanceTaskName): Promise<unknown> {
+    const { retention, catalogValidation } = this.deps
+    switch (task) {
+      case 'wardrobe-retention-purge':
+        return retention.purgeExpiredAndDeletedGarments()
+      case 'wardrobe-deletion-drain':
+        return retention.drainDeletions()
+      case 'affiliate-catalog-validation':
+        return catalogValidation.validateCatalog()
     }
   }
 }
+
+const MAINTENANCE_TASK_EVENTS = {
+  'wardrobe-retention-purge': {
+    done: 'wardrobe_retention_purge_completed',
+    failed: 'wardrobe_retention_purge_failed',
+  },
+  'wardrobe-deletion-drain': {
+    done: 'wardrobe_deletion_drain_completed',
+    failed: 'wardrobe_deletion_drain_failed',
+  },
+  'affiliate-catalog-validation': {
+    done: 'affiliate_catalog_validation_completed',
+    failed: 'affiliate_catalog_validation_failed',
+  },
+} as const satisfies Record<WardrobeMaintenanceTaskName, { done: string; failed: string }>

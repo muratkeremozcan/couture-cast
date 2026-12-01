@@ -432,7 +432,12 @@ export class AffiliateClickService {
         'affiliate_offer_redirect_invalid'
       )
       try {
-        await this.repository.recordOfferUnavailable(offer.offer_id, result.reason)
+        await this.repository.recordOfferUnavailable({
+          offerId: offer.offer_id,
+          deepLinkTemplate: offer.deep_link_template,
+          allowedHost: offer.allowed_host,
+          failureReason: result.reason,
+        })
       } catch (error) {
         this.logger.error(
           { error, offerId: offer.offer_id },

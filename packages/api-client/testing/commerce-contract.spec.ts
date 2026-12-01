@@ -400,11 +400,12 @@ describe('conversion webhook', () => {
    * this test, which is the regression worth catching at this level.
    */
   /**
-   * Story 8.4 decision 5: bad catalog data never surfaces as a 500. The
-   * constant is gone and the committed click operation documents no 500, so a
-   * client generator cannot grow an "invalid offer" branch again.
+   * Story 8.4 decision 5: bad catalog data answers 404, never 500. The click
+   * operation keeps a generic 500 for unexpected server errors (Optic treats
+   * removing a documented response as breaking), but no 500 names an invalid
+   * offer, and the 404 names rejected catalog URLs.
    */
-  it('8.4-CONTRACT-001 documents no 500 and no invalid-offer message on the click operation', () => {
+  it('8.4-CONTRACT-001 documents bad catalog URLs as 404 and keeps only a generic 500 on the click operation', () => {
     expect(Object.keys(commerceContractExports)).not.toContain(
       'COMMERCE_OFFER_INVALID_MESSAGE'
     )
@@ -413,14 +414,24 @@ describe('conversion webhook', () => {
     ) as {
       paths: Record<
         string,
-        { post?: { responses: Record<string, { description: string }> } }
+        {
+          post?: {
+            description?: string
+            responses: Record<string, { description: string }>
+          }
+        }
       >
     }
-    const responses =
-      committed.paths['/api/v1/commerce/affiliate/clicks']?.post?.responses
+    const operation = committed.paths['/api/v1/commerce/affiliate/clicks']?.post
+    const responses = operation?.responses
     expect(responses).toBeDefined()
-    expect(Object.keys(responses ?? {})).not.toContain('500')
-    expect(responses?.['404']?.description).toContain('unavailable')
+    expect(responses?.['404']?.description).toMatch(/unavailable/i)
+    expect(responses?.['404']?.description).toMatch(/URL/)
+    expect(responses?.['500']).toBeDefined()
+    expect(responses?.['500']?.description).not.toMatch(/offer|URL|catalog|valid/i)
+    // The precedence prose states the rule and no longer lists a 500 step.
+    expect(operation?.description).toContain('Bad catalog data never answers 500.')
+    expect(operation?.description).not.toMatch(/\b500 \(/)
     expect(JSON.stringify(committed)).not.toContain(
       'Affiliate offer is not configured correctly.'
     )

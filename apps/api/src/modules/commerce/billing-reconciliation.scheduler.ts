@@ -13,7 +13,12 @@ import type { Queue } from 'bullmq'
  *     rows at the same 24-month horizon.
  *   - `affiliate-catalog-validation` weekly (Story 8.4, PRD NFR Integration
  *     2): validates every affiliate offer and partner with the per-request
- *     rules and records the health result the catalog reads gate on.
+ *     rules and records the health result the catalog reads gate on. This is
+ *     the general worker's copy for local development; the hosted owner is
+ *     the wardrobe worker's maintenance loop (`wardrobe-maintenance.ts`).
+ *
+ * Both cron patterns pin `tz: 'UTC'`: without it BullMQ reads the pattern in
+ * the worker process's time zone, and the comments below mean UTC.
  */
 
 export const BILLING_RECONCILIATION_JOB_NAME = 'billing-reconciliation-sweep'
@@ -48,7 +53,7 @@ export async function registerBillingReconciliationSchedulers(
     ),
     queue.upsertJobScheduler(
       COMMERCE_RETENTION_JOB_NAME,
-      { pattern: COMMERCE_RETENTION_CRON_PATTERN },
+      { pattern: COMMERCE_RETENTION_CRON_PATTERN, tz: 'UTC' },
       {
         name: COMMERCE_RETENTION_JOB_NAME,
         data: { type: 'commerce-retention' },
@@ -60,7 +65,7 @@ export async function registerBillingReconciliationSchedulers(
     ),
     queue.upsertJobScheduler(
       AFFILIATE_CATALOG_VALIDATION_JOB_NAME,
-      { pattern: AFFILIATE_CATALOG_VALIDATION_CRON_PATTERN },
+      { pattern: AFFILIATE_CATALOG_VALIDATION_CRON_PATTERN, tz: 'UTC' },
       {
         name: AFFILIATE_CATALOG_VALIDATION_JOB_NAME,
         data: { type: 'affiliate-catalog-validation' },

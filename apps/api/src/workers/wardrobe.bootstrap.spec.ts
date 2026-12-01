@@ -166,6 +166,10 @@ describe('U-W-QUEUES: which bootstrap consumes which queue', () => {
       /if \(wardrobeMaintenanceEnabled\(\)\) \{\s+await startWardrobeMaintenance\(/
     )
     expect(wardrobe).toContain('new WardrobeMaintenanceLoop(')
+    // 8.4 review P1: the hosted owner of the weekly affiliate catalog validation.
+    expect(wardrobe).toMatch(
+      /catalogValidation: new AffiliateCatalogValidationService\(\s*new CommerceRepository\(/
+    )
     expect(wardrobe).not.toMatch(
       /upsertJobScheduler|registerWardrobeMaintenanceSchedulers|createWardrobeMaintenanceProcessor|new Worker\(/
     )

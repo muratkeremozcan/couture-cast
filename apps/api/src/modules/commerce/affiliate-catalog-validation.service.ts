@@ -30,8 +30,6 @@ import {
  */
 export const CATALOG_VALIDATION_PROBE_TOKEN = 'catalogValidationProbe'
 
-export type PartnerFailureReason = 'invalid_allowed_host' | 'all_entries_failed'
-
 /**
  * An `allowed_host` is usable only when it is a bare hostname: what the URL
  * parser reads back as the hostname of `https://<host>/` must be the value
@@ -57,9 +55,10 @@ export function isUsableAllowedHost(allowedHost: string): boolean {
  * Offer rule (Decision 2): unavailable when the shared validator rejects the
  * template against its partner's `allowed_host`, with the validator's reason.
  * Partner rule (Decision 3): unavailable with `invalid_allowed_host` when the
- * host is not a bare hostname, otherwise with `all_entries_failed` when it has
- * at least one active entry and every active entry failed. One failing entry
- * never hides a healthy sibling.
+ * host is not a bare hostname. A failing offer hides only itself, so every
+ * verdict depends on its own row's inputs alone and none can go stale through
+ * an edit to a sibling. Each result carries those inputs for the conditioned
+ * write.
  */
 export function evaluateCatalog(
   snapshot: CatalogValidationSnapshot
@@ -67,43 +66,38 @@ export function evaluateCatalog(
   const hostByPartner = new Map(
     snapshot.partners.map((partner) => [partner.id, partner.allowed_host])
   )
+  const countsByPartner = new Map<string, { checked: number; failed: number }>()
 
   const offers: OfferHealthResult[] = snapshot.offers.map((offer) => {
+    const allowedHost = hostByPartner.get(offer.partner_id) ?? ''
     const verdict = buildAffiliateRedirectUrl(
       offer.deep_link_template,
-      hostByPartner.get(offer.partner_id) ?? '',
+      allowedHost,
       CATALOG_VALIDATION_PROBE_TOKEN
     )
-    return verdict.ok
-      ? { offerId: offer.id, available: true, failureReason: null }
-      : { offerId: offer.id, available: false, failureReason: verdict.reason }
+    const counts = countsByPartner.get(offer.partner_id) ?? { checked: 0, failed: 0 }
+    counts.checked += 1
+    if (!verdict.ok) counts.failed += 1
+    countsByPartner.set(offer.partner_id, counts)
+    return {
+      offerId: offer.id,
+      available: verdict.ok,
+      failureReason: verdict.ok ? null : verdict.reason,
+      deepLinkTemplate: offer.deep_link_template,
+      allowedHost,
+    }
   })
 
-  const availableByOffer = new Map(
-    offers.map((offer) => [offer.offerId, offer.available])
-  )
-
   const partners: PartnerHealthResult[] = snapshot.partners.map((partner) => {
-    const owned = snapshot.offers.filter((offer) => offer.partner_id === partner.id)
-    const failed = owned.filter((offer) => availableByOffer.get(offer.id) === false)
-    const active = owned.filter((offer) => offer.status === 'active')
-    const activeFailed = active.filter(
-      (offer) => availableByOffer.get(offer.id) === false
-    )
-
-    let failureReason: PartnerFailureReason | null = null
-    if (!isUsableAllowedHost(partner.allowed_host)) {
-      failureReason = 'invalid_allowed_host'
-    } else if (active.length > 0 && activeFailed.length === active.length) {
-      failureReason = 'all_entries_failed'
-    }
-
+    const usable = isUsableAllowedHost(partner.allowed_host)
+    const counts = countsByPartner.get(partner.id) ?? { checked: 0, failed: 0 }
     return {
       partnerId: partner.id,
-      available: failureReason === null,
-      failureReason,
-      entriesChecked: owned.length,
-      entriesFailed: failed.length,
+      available: usable,
+      failureReason: usable ? null : 'invalid_allowed_host',
+      entriesChecked: counts.checked,
+      entriesFailed: counts.failed,
+      allowedHost: partner.allowed_host,
     }
   })
 
@@ -129,39 +123,35 @@ export class AffiliateCatalogValidationService {
   ) {}
 
   /**
-   * Reads the catalog, evaluates it and saves every result in one
-   * transaction. A failure logs and rethrows so BullMQ retries the job; the
-   * previous run's results stay in place, and the catalog is never marked
-   * all-healthy or all-down by accident. Logs carry counts and ids only.
+   * Reads the catalog, evaluates it and saves every result atomically. A
+   * failure rejects to the caller (the hosted maintenance loop logs
+   * `affiliate_catalog_validation_failed` and retries next tick; BullMQ retries
+   * the general worker's job); the previous run's results stay in place, so
+   * the catalog is never marked all-healthy or all-down by accident. The log
+   * carries counts, ids and reasons only.
    */
   async validateCatalog(): Promise<CatalogValidationSummary> {
-    try {
-      const result = evaluateCatalog(await this.repository.listCatalogForValidation())
-      await this.repository.saveCatalogHealth(result)
+    const result = evaluateCatalog(await this.repository.listCatalogForValidation())
+    await this.repository.saveCatalogHealth(result)
 
-      const summary: CatalogValidationSummary = {
-        partnersChecked: result.partners.length,
-        partnersUnavailable: result.partners.filter((partner) => !partner.available)
-          .length,
-        offersChecked: result.offers.length,
-        offersUnavailable: result.offers.filter((offer) => !offer.available).length,
-      }
-      this.logger.info(
-        {
-          ...summary,
-          unavailableOffers: result.offers
-            .filter((offer) => !offer.available)
-            .map(({ offerId, failureReason }) => ({ offerId, failureReason })),
-          unavailablePartners: result.partners
-            .filter((partner) => !partner.available)
-            .map(({ partnerId, failureReason }) => ({ partnerId, failureReason })),
-        },
-        'affiliate_catalog_validated'
-      )
-      return summary
-    } catch (error) {
-      this.logger.error({ error }, 'affiliate_catalog_validation_failed')
-      throw error
+    const summary: CatalogValidationSummary = {
+      partnersChecked: result.partners.length,
+      partnersUnavailable: result.partners.filter((partner) => !partner.available).length,
+      offersChecked: result.offers.length,
+      offersUnavailable: result.offers.filter((offer) => !offer.available).length,
     }
+    this.logger.info(
+      {
+        ...summary,
+        unavailableOffers: result.offers
+          .filter((offer) => !offer.available)
+          .map(({ offerId, failureReason }) => ({ offerId, failureReason })),
+        unavailablePartners: result.partners
+          .filter((partner) => !partner.available)
+          .map(({ partnerId, failureReason }) => ({ partnerId, failureReason })),
+      },
+      'affiliate_catalog_validated'
+    )
+    return summary
   }
 }

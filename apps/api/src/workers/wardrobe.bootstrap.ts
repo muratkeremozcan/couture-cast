@@ -11,6 +11,8 @@ import type { GarmentTaggingEngine } from '../modules/wardrobe/garment-tagging.e
 import { ManualGarmentTaggingEngine } from '../modules/wardrobe/manual-garment-tagging.engine'
 import { invalidateRitualCacheForUser } from '../modules/personalization/ritual-cache'
 import { WardrobeRetentionService } from '../modules/wardrobe/wardrobe-retention.service'
+import { AffiliateCatalogValidationService } from '../modules/commerce/affiliate-catalog-validation.service'
+import { CommerceRepository } from '../modules/commerce/commerce.repository'
 import {
   garmentColorProcessingJobSchema,
   WardrobeProcessingQueue,
@@ -178,8 +180,9 @@ export function createPaletteAnalysisEngine(): PaletteAnalysisEngine {
 }
 
 /**
- * The wardrobe maintenance loop (`WARDROBE_MAINTENANCE_ENABLED=true`): the retention purge hourly
- * and the deletion drain every 15 minutes, in this process, under a Redis lock per tick
+ * The wardrobe maintenance loop (`WARDROBE_MAINTENANCE_ENABLED=true`): the retention purge hourly,
+ * the deletion drain every 15 minutes and the weekly affiliate catalog validation (Story 8.4), in
+ * this process, under a Redis lock per tick
  * ({@link WardrobeMaintenanceLoop}). It consumes no BullMQ queue. Hand-wired like the general
  * worker (Nest DI does not work under tsx).
  *
@@ -232,6 +235,9 @@ async function startWardrobeMaintenance(
           invalidateRitualCacheForUser(maintenanceRedis, userId),
       },
       { garment: garmentHandoff, silhouette: silhouetteHandoff, palette: paletteHandoff }
+    ),
+    catalogValidation: new AffiliateCatalogValidationService(
+      new CommerceRepository(prisma)
     ),
     redis: maintenanceRedis,
     logger: logger.child({ feature: 'wardrobe-maintenance' }),

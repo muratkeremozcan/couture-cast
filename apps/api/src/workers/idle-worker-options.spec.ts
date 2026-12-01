@@ -67,9 +67,10 @@ describe('hosted wardrobe worker idle backoff', () => {
 
   it('projects the empty-queue idle service at least 5x under the 950 an hour the old settings read', () => {
     expect(idleCommandsPerHour()).toBeLessThanOrEqual(BASELINE_COMMANDS_PER_HOUR / 5)
-    // An empty, warmed queue model: 3 x (4 x 7 + 2 x 8) plus 5 maintenance locks. It leaves out
+    // An empty, warmed queue model: 3 x (4 x 7 + 2 x 8) plus 6 maintenance locks (Story 8.4
+    // adds one hourly SET NX for the weekly affiliate catalog validation). It leaves out
     // reconnects, delayed retries and maintenance that finds work; the live totals are in the guide.
-    expect(Math.round(idleCommandsPerHour())).toBe(137)
+    expect(Math.round(idleCommandsPerHour())).toBe(138)
   })
 
   it('gives a standalone wardrobe worker the previous settings, only the hosted entry the slow ones', () => {

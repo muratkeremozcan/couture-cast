@@ -245,7 +245,12 @@ describe('AffiliateClickService', () => {
           message: COMMERCE_OFFER_NOT_FOUND_MESSAGE,
         })
         expect(repository.recordOfferUnavailable).toHaveBeenCalledTimes(1)
-        expect(repository.recordOfferUnavailable).toHaveBeenCalledWith('offer-1', reason)
+        expect(repository.recordOfferUnavailable).toHaveBeenCalledWith({
+          offerId: 'offer-1',
+          deepLinkTemplate: offer.deep_link_template,
+          allowedHost: offer.allowed_host,
+          failureReason: reason,
+        })
         expect(repository.createClick).not.toHaveBeenCalled()
         expect(telemetry.recordCtaClicked).not.toHaveBeenCalled()
       }
@@ -280,10 +285,12 @@ describe('AffiliateClickService', () => {
         status: 404,
         message: COMMERCE_OFFER_NOT_FOUND_MESSAGE,
       })
-      expect(repository.recordOfferUnavailable).toHaveBeenCalledWith(
-        'offer-1',
-        'host_not_allowed'
-      )
+      expect(repository.recordOfferUnavailable).toHaveBeenCalledWith({
+        offerId: 'offer-1',
+        deepLinkTemplate: 'https://evil.test/shop?cc={clickToken}',
+        allowedHost: 'partner.couturecast.test',
+        failureReason: 'host_not_allowed',
+      })
     })
 
     it('8.4-UNIT-023 never records health for a valid template', async () => {

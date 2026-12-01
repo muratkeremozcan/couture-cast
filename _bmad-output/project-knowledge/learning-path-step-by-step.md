@@ -24299,19 +24299,26 @@ back after the next passing run.
 - One validator, two callers. The weekly job and the click endpoint both run
   `buildAffiliateRedirectUrl`, so a row cannot pass one and fail the other.
 - Health is the latest result per offer and per partner, in two private tables. A row with no
-  result has not been validated yet and counts as available.
+  result has not been validated yet and counts as available. Each write is conditioned on the
+  template and host its verdict came from, so a stale verdict never overwrites a newer one.
 - One SQL predicate in the four catalog reads (outfit, advisor, click and community
   sponsorship) is the whole fallback. Clients already render a card with `shopThisLook: null`.
 - The click-time guard records a newly broken row unavailable and answers 404, so the next
   ritual hides it before the weekly run.
-- Validation is string rules only. No request goes to a partner host.
+- Validation is string rules only. No request goes to a partner host. A placeholder in the URL
+  authority is rejected (`token_in_authority`), so the verdict does not depend on the token.
+- The hosted wardrobe worker's maintenance loop owns the weekly run (an hourly tick under a
+  week-long Redis lock); the general worker has no hosted target.
 
 **Hard-won lessons from the implementation and code review of this story**
 
-- The worker builds services by hand (`workers/bootstrap.ts`), so a new job is a scheduler
-  constant, a constructor call and a job-name branch, plus the matching bootstrap spec mock.
-- One transaction per run with `INSERT ... ON CONFLICT` keeps a failed or overlapping run from
-  leaving half the catalog on new results.
+- A scheduled job needs a hosted owner. The first version registered only on the general worker,
+  which no hosted service runs; review moved it to the wardrobe maintenance loop.
+- Removing a documented response fails the Optic contract check. Keep the operation's generic 500
+  and change what the 404 documents.
+- Two set-based `INSERT ... SELECT FROM unnest(...)` statements in one transaction keep the write
+  at two round trips whatever the catalog size, well inside the five-second interactive limit
+  that per-row upserts would hit.
 
 **Story/Task mapping**
 
@@ -24337,14 +24344,15 @@ CC-8.4 and closes deferred-work entries L30 and L37 (PRD NFR Integration 2).
 
 **Task owner map**
 
-| Row             | Owner                                                                                                      |
-| --------------- | ---------------------------------------------------------------------------------------------------------- |
-| Health tables   | [Migration](../../packages/db/prisma/migrations/20261201120000_add_affiliate_catalog_health/migration.sql) |
-| Validation run  | [Catalog validation service](../../apps/api/src/modules/commerce/affiliate-catalog-validation.service.ts)  |
-| Health gate     | [Commerce repository](../../apps/api/src/modules/commerce/commerce.repository.ts)                          |
-| Click guard     | [Click service](../../apps/api/src/modules/commerce/affiliate-click.service.ts)                            |
-| Weekly schedule | [Billing queue schedulers](../../apps/api/src/modules/commerce/billing-reconciliation.scheduler.ts)        |
-| Worker dispatch | [Worker bootstrap](../../apps/api/src/workers/bootstrap.ts)                                                |
+| Row               | Owner                                                                                                      |
+| ----------------- | ---------------------------------------------------------------------------------------------------------- |
+| Health tables     | [Migration](../../packages/db/prisma/migrations/20261201120000_add_affiliate_catalog_health/migration.sql) |
+| Validation run    | [Catalog validation service](../../apps/api/src/modules/commerce/affiliate-catalog-validation.service.ts)  |
+| Health gate       | [Commerce repository](../../apps/api/src/modules/commerce/commerce.repository.ts)                          |
+| Click guard       | [Click service](../../apps/api/src/modules/commerce/affiliate-click.service.ts)                            |
+| Hosted weekly run | [Wardrobe maintenance loop](../../apps/api/src/workers/wardrobe-maintenance.ts)                            |
+| Weekly schedule   | [Billing queue schedulers](../../apps/api/src/modules/commerce/billing-reconciliation.scheduler.ts)        |
+| Worker dispatch   | [Worker bootstrap](../../apps/api/src/workers/bootstrap.ts)                                                |
 
 **Tests that cover this step**
 
@@ -24358,14 +24366,19 @@ CC-8.4 and closes deferred-work entries L30 and L37 (PRD NFR Integration 2).
 - [Community sponsorship eligibility](../../apps/api/integration/community-sponsorship-eligibility.integration.spec.ts)
   covers the sponsored card.
 - [Scheduler spec](../../apps/api/src/modules/commerce/billing-reconciliation.scheduler.spec.ts)
-  and [bootstrap spec](../../apps/api/src/workers/bootstrap.spec.ts) pin the weekly pattern and
-  the job routing.
+  and [bootstrap spec](../../apps/api/src/workers/bootstrap.spec.ts) pin the local weekly pattern
+  in UTC and the job routing.
+- [Wardrobe maintenance spec](../../apps/api/src/workers/wardrobe-maintenance.spec.ts) and
+  [wardrobe bootstrap spec](../../apps/api/src/workers/wardrobe.bootstrap.spec.ts) cover the hosted
+  weekly task, its lock and its wiring.
 - [Web neutral card](../../playwright/tests/today-outfit-commerce-neutral.spec.ts) proves the card
   without the shop block, the 404 inline error with no navigation, and recovery.
 - [Commerce API journey](../../playwright/tests/api/commerce-affiliate.api.spec.ts) runs a broken
-  row on the real API: the click answers 404 and records `not_https`, the ritual drops the offer,
-  and a passing run restores it with a 201 click. The
-  [catalog health helper](../../playwright/support/helpers/commerce-catalog-health.ts) seeds it.
+  row on the real API: the click answers 404 and records `not_https`, and the same outfit comes
+  back with `shopThisLook: null`. The
+  [catalog health helper](../../playwright/support/helpers/commerce-catalog-health.ts) seeds the
+  row and simulates the passing run by writing health directly; the validation integration spec
+  proves recovery through the real service.
 - [Web commerce client](../../apps/web/src/lib/commerce.test.ts) and
   [web CTA](../../apps/web/src/app/components/today-outfit-commerce.test.tsx) map the 404 to the
   existing error.

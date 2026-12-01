@@ -16,6 +16,7 @@ import {
   isUsableAllowedHost,
 } from './affiliate-catalog-validation.service.js'
 import { buildAffiliateRedirectUrl } from './affiliate-deep-link.js'
+import { mintClickToken } from './commerce-click-token.js'
 import type {
   CatalogHealthResult,
   CatalogValidationSnapshot,
@@ -31,13 +32,29 @@ function partner(id: string, allowedHost = HOST): CatalogValidationPartner {
   return { id, allowed_host: allowedHost }
 }
 
-function offer(
-  id: string,
-  partnerId: string,
-  template = VALID,
-  status: 'active' | 'inactive' = 'active'
-): CatalogValidationOffer {
-  return { id, partner_id: partnerId, deep_link_template: template, status }
+function offer(id: string, partnerId: string, template = VALID): CatalogValidationOffer {
+  return { id, partner_id: partnerId, deep_link_template: template }
+}
+
+/** The verdict fields; the read inputs that ride along are asserted in 8.4-UNIT-014. */
+function verdicts(offers: CatalogHealthResult['offers']) {
+  return offers.map(({ offerId, available, failureReason }) => ({
+    offerId,
+    available,
+    failureReason,
+  }))
+}
+
+function partnerVerdicts(partners: CatalogHealthResult['partners']) {
+  return partners.map(
+    ({ partnerId, available, failureReason, entriesChecked, entriesFailed }) => ({
+      partnerId,
+      available,
+      failureReason,
+      entriesChecked,
+      entriesFailed,
+    })
+  )
 }
 
 describe('8.4 evaluateCatalog', () => {
@@ -50,11 +67,11 @@ describe('8.4 evaluateCatalog', () => {
       ],
     })
 
-    expect(result.offers).toEqual([
+    expect(verdicts(result.offers)).toEqual([
       { offerId: 'o-exact', available: true, failureReason: null },
       { offerId: 'o-sub', available: true, failureReason: null },
     ])
-    expect(result.partners).toEqual([
+    expect(partnerVerdicts(result.partners)).toEqual([
       {
         partnerId: 'p1',
         available: true,
@@ -83,6 +100,16 @@ describe('8.4 evaluateCatalog', () => {
       reason: 'has_userinfo',
     },
     {
+      name: 'the token in the host',
+      template: `https://{clickToken}.${HOST}/?cc=1`,
+      reason: 'token_in_authority',
+    },
+    {
+      name: 'the token in the userinfo',
+      template: `https://{clickToken}@${HOST}/`,
+      reason: 'token_in_authority',
+    },
+    {
       name: 'a look-alike host that only ends with the allowed host',
       template: `https://not${HOST}/?cc={clickToken}`,
       reason: 'host_not_allowed',
@@ -101,11 +128,11 @@ describe('8.4 evaluateCatalog', () => {
         offers: [offer('o-bad', 'p1', template), offer('o-good', 'p1')],
       })
 
-      expect(result.offers).toEqual([
+      expect(verdicts(result.offers)).toEqual([
         { offerId: 'o-bad', available: false, failureReason: reason },
         { offerId: 'o-good', available: true, failureReason: null },
       ])
-      expect(result.partners[0]).toEqual({
+      expect(partnerVerdicts(result.partners)[0]).toEqual({
         partnerId: 'p1',
         available: true,
         failureReason: null,
@@ -133,7 +160,7 @@ describe('8.4 evaluateCatalog', () => {
         HOST,
         CATALOG_VALIDATION_PROBE_TOKEN
       )
-      expect(result.offers[index]).toEqual({
+      expect(verdicts(result.offers)[index]).toEqual({
         offerId: `o${index}`,
         available: perRequest.ok,
         failureReason: perRequest.ok ? null : perRequest.reason,
@@ -141,48 +168,63 @@ describe('8.4 evaluateCatalog', () => {
     })
   })
 
-  it('8.4-UNIT-004 marks a partner whose every active entry failed as all_entries_failed', () => {
+  it('8.4-UNIT-003b agrees with real minted tokens, not only the sweep probe', () => {
+    // A synthetic key, never the configured secret: the claim is that the
+    // verdict cannot depend on WHICH token is substituted.
+    const tokens = Array.from({ length: 200 }, (_, index) =>
+      mintClickToken(`synthetic-click-${index}`, 'synthetic-test-key-for-parity-only-000')
+    )
+    const templates = [
+      VALID,
+      `https://shop.${HOST}/p/{clickToken}`,
+      `https://{clickToken}.${HOST}/`,
+      `https://{clickToken}@${HOST}/`,
+      `https://x{clickToken}x.evil.test/?h=${HOST}`,
+      `https://${HOST}/#{clickToken}`,
+    ]
+    const verdicts = evaluateCatalog({
+      partners: [partner('p1')],
+      offers: templates.map((template, index) => offer(`o${index}`, 'p1', template)),
+    }).offers
+
+    templates.forEach((template, index) => {
+      for (const token of tokens) {
+        const minted = buildAffiliateRedirectUrl(template, HOST, token)
+        expect(minted.ok, `${template} with a minted token`).toBe(
+          verdicts[index]?.available
+        )
+      }
+    })
+  })
+
+  it('8.4-UNIT-004 keeps a partner available when every active entry failed: each entry hides itself', () => {
     const result = evaluateCatalog({
       partners: [partner('p1')],
       offers: [
         offer('o-a', 'p1', `http://${HOST}/?cc={clickToken}`),
         offer('o-b', 'p1', `https://${HOST}/`),
-        // An inactive healthy entry does not rescue the partner: it serves nothing.
-        offer('o-off', 'p1', VALID, 'inactive'),
+        offer('o-good', 'p1'),
       ],
     })
 
-    expect(result.partners[0]).toEqual({
+    // The partner verdict is about the partner row alone, so it cannot go stale
+    // when another row changes; the counts still describe the run.
+    expect(partnerVerdicts(result.partners)[0]).toEqual({
       partnerId: 'p1',
-      available: false,
-      failureReason: 'all_entries_failed',
+      available: true,
+      failureReason: null,
       entriesChecked: 3,
       entriesFailed: 2,
     })
+    expect(
+      result.offers.filter((entry) => !entry.available).map((entry) => entry.offerId)
+    ).toEqual(['o-a', 'o-b'])
   })
 
-  it('8.4-UNIT-005 keeps a partner available when only inactive entries failed or it has no active entry', () => {
-    const result = evaluateCatalog({
-      partners: [partner('p-inactive-bad'), partner('p-empty')],
-      offers: [
-        offer('o-good', 'p-inactive-bad'),
-        offer('o-old', 'p-inactive-bad', `http://${HOST}/?cc={clickToken}`, 'inactive'),
-      ],
-    })
+  it('8.4-UNIT-005 keeps a partner with no entries available with zero counts', () => {
+    const result = evaluateCatalog({ partners: [partner('p-empty')], offers: [] })
 
-    expect(result.offers).toContainEqual({
-      offerId: 'o-old',
-      available: false,
-      failureReason: 'not_https',
-    })
-    expect(result.partners).toEqual([
-      {
-        partnerId: 'p-inactive-bad',
-        available: true,
-        failureReason: null,
-        entriesChecked: 2,
-        entriesFailed: 1,
-      },
+    expect(partnerVerdicts(result.partners)).toEqual([
       {
         partnerId: 'p-empty',
         available: true,
@@ -191,6 +233,20 @@ describe('8.4 evaluateCatalog', () => {
         entriesFailed: 0,
       },
     ])
+  })
+
+  it('8.4-UNIT-014 carries the exact inputs each verdict was computed from, so a stale write can be refused', () => {
+    const template = `https://${HOST}/edited?cc={clickToken}`
+    const result = evaluateCatalog({
+      partners: [partner('p1', ` ${HOST} `)],
+      offers: [offer('o1', 'p1', template)],
+    })
+
+    expect(result.offers[0]).toMatchObject({
+      deepLinkTemplate: template,
+      allowedHost: ` ${HOST} `,
+    })
+    expect(result.partners[0]).toMatchObject({ allowedHost: ` ${HOST} ` })
   })
 
   const badHosts = [
@@ -247,7 +303,7 @@ describe('8.4 evaluateCatalog', () => {
       offers: [offer('o-orphan', 'p-gone')],
     })
 
-    expect(result.offers).toEqual([
+    expect(verdicts(result.offers)).toEqual([
       { offerId: 'o-orphan', available: false, failureReason: 'host_not_allowed' },
     ])
   })
@@ -309,15 +365,11 @@ describe('8.4 AffiliateCatalogValidationService.validateCatalog', () => {
     expect(serialized).not.toContain(CATALOG_VALIDATION_PROBE_TOKEN)
   })
 
-  it('8.4-UNIT-012 logs affiliate_catalog_validation_failed and rethrows when the save fails, so BullMQ retries', async () => {
+  it('8.4-UNIT-012 rejects to its caller when the save fails, logging no success line (the hosted loop logs the failure)', async () => {
     const failure = new Error('write failed')
     repository.saveCatalogHealth.mockRejectedValue(failure)
 
     await expect(service.validateCatalog()).rejects.toBe(failure)
-    expect(logError).toHaveBeenCalledWith(
-      { error: failure },
-      'affiliate_catalog_validation_failed'
-    )
     expect(logInfo).not.toHaveBeenCalled()
   })
 
