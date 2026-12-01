@@ -30,23 +30,34 @@ import { queueConfigs } from '../src/config/queues.js'
 import { getRedisConfig, redisOptionsFromConfig } from '../src/config/redis.js'
 import { queueHealthResponseSchema } from '../src/contracts/http.js'
 import { listenHttpApp } from '../src/testing/loopback-http-app.js'
+import { redisOptOutReason, redisProbeFailure } from './helpers/redis-opt-out.js'
 
 const connection = redisOptionsFromConfig(getRedisConfig())
 const prefix = `tea83-health-${randomUUID().slice(0, 8)}`
 const names = queueConfigs.map((config) => config.name)
 
-let redisReady = false
+// Null unless the run opted out of Redis on purpose (helpers/redis-opt-out.ts).
+const redisSkip = redisOptOutReason()
 
-/** Fail-fast client options, as the production factory builds them, at a given port. */
-function failFast(port: number) {
-  return {
-    ...connection,
-    port,
-    enableOfflineQueue: false,
-    maxRetriesPerRequest: 1,
-    connectTimeout: QUEUE_HEALTH_DEADLINE_MS,
-    retryStrategy: () => null,
-  }
+const failFastOptions = {
+  enableOfflineQueue: false,
+  maxRetriesPerRequest: 1,
+  connectTimeout: QUEUE_HEALTH_DEADLINE_MS,
+  retryStrategy: () => null,
+} as const
+
+/** Fail-fast client options, as the production factory builds them, on the configured Redis. */
+function failFast() {
+  return { ...connection, ...failFastOptions }
+}
+
+/**
+ * Fail-fast options for a local outage on this machine's loopback. Only the port and the fail-fast
+ * settings: a configured hosted Redis would otherwise lend its TLS settings and credentials, and a
+ * TLS handshake against a plain local socket fails for a reason the outage case is not about.
+ */
+function failFastOutage(port: number) {
+  return { host: '127.0.0.1', port, tls: undefined, ...failFastOptions }
 }
 
 async function appWith(openQueue: QueueHealthQueueFactory): Promise<INestApplication> {
@@ -70,16 +81,13 @@ async function closedPort(): Promise<number> {
 }
 
 beforeAll(async () => {
-  const probe = new Queue(`${prefix}-probe`, {
-    connection: failFast(connection.port ?? 6379),
-    prefix,
-  })
+  if (redisSkip) return
+  const probe = new Queue(`${prefix}-probe`, { connection: failFast(), prefix })
   probe.on('error', () => undefined)
   try {
     await probe.getJobCounts()
-    redisReady = true
-  } catch {
-    redisReady = false
+  } catch (error: unknown) {
+    throw redisProbeFailure(connection, error)
   } finally {
     await probe.close().catch(() => undefined)
   }
@@ -96,7 +104,7 @@ describe('8.3 queue health counts', () => {
   })
 
   it('8.3-INT-032 reports a job added to one queue in that queue and in the sum', async (context) => {
-    if (!redisReady) return context.skip()
+    if (redisSkip) return context.skip(redisSkip)
     const target = names[0]!
     const queue = new Queue(target, { connection, prefix })
     seeded.push(queue)
@@ -104,7 +112,7 @@ describe('8.3 queue health counts', () => {
     await queue.add('health-probe-delayed', { at: Date.now() }, { delay: 60_000 })
 
     const app = await appWith(
-      (name) => new Queue(name, { connection: failFast(connection.port ?? 6379), prefix })
+      (name) => new Queue(name, { connection: failFast(), prefix })
     )
     try {
       const response = await request(await listenHttpApp(app))
@@ -112,9 +120,10 @@ describe('8.3 queue health counts', () => {
         .expect(200)
       const body = queueHealthResponseSchema.parse(response.body)
 
-      expect(body.countsStatus).toBe('available')
+      if (body.countsStatus !== 'available')
+        throw new Error(`expected available counts, got ${body.countsStatus}`)
       expect(body.queues).toEqual(names)
-      expect(body.queueCounts?.[target]).toEqual({
+      expect(body.queueCounts[target]).toEqual({
         waiting: 1,
         active: 0,
         completed: 0,
@@ -123,7 +132,7 @@ describe('8.3 queue health counts', () => {
         paused: 0,
       })
       for (const name of names.slice(1))
-        expect(body.queueCounts?.[name]).toEqual({
+        expect(body.queueCounts[name]).toEqual({
           waiting: 0,
           active: 0,
           completed: 0,
@@ -152,7 +161,9 @@ describe('8.3 queue health counts', () => {
     const unhandled: unknown[] = []
     const collect = (reason: unknown) => unhandled.push(reason)
     process.on('unhandledRejection', collect)
-    const app = await appWith((name) => new Queue(name, { connection: failFast(port) }))
+    const app = await appWith(
+      (name) => new Queue(name, { connection: failFastOutage(port) })
+    )
     try {
       const started = Date.now()
       const response = await request(await listenHttpApp(app))
@@ -184,7 +195,9 @@ describe('8.3 queue health counts', () => {
     // so the deadline decides, not a refused connection. Every client must still be closed:
     // a health route polled while Redis hangs must not grow one open socket per queue per hit.
     const sockets = new Set<Socket>()
+    let accepted = 0
     const silent = createServer((socket) => {
+      accepted += 1
       sockets.add(socket)
       // Read and discard, as Redis would: a paused socket never sees the client's FIN.
       socket.resume()
@@ -196,7 +209,7 @@ describe('8.3 queue health counts', () => {
     const unhandled: unknown[] = []
     const collect = (reason: unknown) => unhandled.push(reason)
     process.on('unhandledRejection', collect)
-    const app = appWith((name) => new Queue(name, { connection: failFast(port) }))
+    const app = appWith((name) => new Queue(name, { connection: failFastOutage(port) }))
     try {
       const started = Date.now()
       const response = await request(await listenHttpApp(await app))
@@ -210,6 +223,9 @@ describe('8.3 queue health counts', () => {
         metrics: {},
       })
 
+      // The deadline must have decided against a live connection, not a refused one: without
+      // this, a client that never reached the server would pass the socket check below vacuously.
+      expect(accepted, 'connections the silent server accepted').toBeGreaterThan(0)
       const closeBy = Date.now() + 5000
       while (sockets.size > 0 && Date.now() < closeBy)
         await new Promise((resolve) => setTimeout(resolve, 100))

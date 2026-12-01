@@ -43,7 +43,6 @@ const NOW = new Date('2026-12-01T12:00:00.000Z')
 const OLD = new Date(NOW.getTime() - COMMUNITY_ORPHAN_OBJECT_GRACE_MS - HOUR_MS)
 const BYTES = Buffer.from('image')
 
-let schemaReady = false
 let authorId: string
 
 const objectPath = () => `community/${randomUUID()}/${randomUUID()}.jpg`
@@ -145,21 +144,10 @@ function loggerOf(sweeps: CommunityMaintenanceService) {
   ).logger
 }
 
-function ready(context: { skip: () => void }): boolean {
-  if (schemaReady) return true
-  context.skip()
-  return false
-}
-
 beforeAll(async () => {
   await database.migrate()
-  try {
-    await prisma.$queryRaw`SELECT 1 FROM "CommunityPostReport" LIMIT 1`
-    schemaReady = true
-  } catch {
-    schemaReady = false
-    return
-  }
+  // The isolated database migrates itself, so a missing table is a broken run: let it throw.
+  await prisma.$queryRaw`SELECT 1 FROM "CommunityPostReport" LIMIT 1`
   const author = await prisma.user.create({
     data: { email: `${namespace}@synthetic.test` },
   })
@@ -176,8 +164,7 @@ afterAll(async () => {
 })
 
 describe('8.3 community orphan object sweep', () => {
-  it('8.3-INT-020 deletes an old unreferenced object and keeps every referenced one', async (context) => {
-    if (!ready(context)) return
+  it('8.3-INT-020 deletes an old unreferenced object and keeps every referenced one', async () => {
     const storage = new InMemoryCommunityStorage()
 
     const orphan = stored(storage, objectPath())
@@ -222,8 +209,7 @@ describe('8.3 community orphan object sweep', () => {
     expect(result).toEqual({ scanned: 6, referenced: 5, young: 0, deleted: 1, failed: 0 })
   })
 
-  it('8.3-INT-021 keeps an unreferenced object inside the grace window, at its edge, or with no timestamp', async (context) => {
-    if (!ready(context)) return
+  it('8.3-INT-021 keeps an unreferenced object inside the grace window, at its edge, or with no timestamp', async () => {
     const storage = new InMemoryCommunityStorage()
     const cutoff = NOW.getTime() - COMMUNITY_ORPHAN_OBJECT_GRACE_MS
 
@@ -251,8 +237,7 @@ describe('8.3 community orphan object sweep', () => {
     expect(COMMUNITY_ORPHAN_OBJECT_GRACE_MS).toBeGreaterThanOrEqual(72 * HOUR_MS)
   })
 
-  it('8.3-INT-022 deletes nothing and logs the abort when the listing fails part way', async (context) => {
-    if (!ready(context)) return
+  it('8.3-INT-022 deletes nothing and logs the abort when the listing fails part way', async () => {
     // First page succeeds, second page fails: a half-read bucket must not be acted on.
     const storage = new ListingFailsOnSecondPage()
     for (let index = 0; index < 5; index += 1) stored(storage, objectPath())
@@ -269,8 +254,7 @@ describe('8.3 community orphan object sweep', () => {
     )
   })
 
-  it('8.3-INT-022 deletes nothing when the reference read fails', async (context) => {
-    if (!ready(context)) return
+  it('8.3-INT-022 deletes nothing when the reference read fails', async () => {
     const storage = new InMemoryCommunityStorage()
     for (let index = 0; index < 3; index += 1) stored(storage, objectPath())
     const sweeps = service(storage)
@@ -286,8 +270,7 @@ describe('8.3 community orphan object sweep', () => {
     )
   })
 
-  it('8.3-INT-023 walks every listing page, keeps referenced objects across pages and caps deletes per run', async (context) => {
-    if (!ready(context)) return
+  it('8.3-INT-023 walks every listing page, keeps referenced objects across pages and caps deletes per run', async () => {
     const storage = new InMemoryCommunityStorage()
     // More than one 1000-object listing page and more than one 500-path reference batch.
     const orphans = Array.from({ length: 1150 }, () => stored(storage, objectPath()))
@@ -323,8 +306,7 @@ describe('8.3 community orphan object sweep', () => {
     for (const kept of referenced) expect(storage.objects.has(kept)).toBe(true)
   })
 
-  it('8.3-INT-024 never deletes an object the listing returns outside community/', async (context) => {
-    if (!ready(context)) return
+  it('8.3-INT-024 never deletes an object the listing returns outside community/', async () => {
     // A listing that ignores its prefix (a storage regression, a wrong key mapping) must not
     // turn into a delete outside the community folder.
     const foreign = 'wardrobe/some-member/garment.jpg'
@@ -342,8 +324,7 @@ describe('8.3 community orphan object sweep', () => {
     expect(storage.objects.has(foreign)).toBe(true)
   })
 
-  it('8.3-INT-025 counts a refused delete batch as failed and deletes it on the next run', async (context) => {
-    if (!ready(context)) return
+  it('8.3-INT-025 counts a refused delete batch as failed and deletes it on the next run', async () => {
     const storage = new RefusesFirstDelete()
     const orphans = Array.from({ length: 250 }, () => stored(storage, objectPath()))
     const sweeps = service(storage)
@@ -364,8 +345,7 @@ describe('8.3 community orphan object sweep', () => {
     expect(new Set(storage.removed)).toEqual(new Set(orphans))
   })
 
-  it('8.3-INT-026 logs one completion event with the counts and no object path', async (context) => {
-    if (!ready(context)) return
+  it('8.3-INT-026 logs one completion event with the counts and no object path', async () => {
     const storage = new InMemoryCommunityStorage()
     const orphan = stored(storage, objectPath())
     const sweeps = service(storage)
@@ -381,8 +361,7 @@ describe('8.3 community orphan object sweep', () => {
     expect(events[0]![0]).toMatchObject({ scanned: 1, deleted: 1, failed: 0 })
     expect(JSON.stringify(events[0])).not.toContain(orphan)
   })
-  it('8.3-INT-028 aborts with nothing deleted when the listing repeats a cursor', async (context) => {
-    if (!ready(context)) return
+  it('8.3-INT-028 aborts with nothing deleted when the listing repeats a cursor', async () => {
     // Without a guard a repeated cursor walks forever and holds the job; the abort makes the
     // job fail visibly and the next run start over.
     const storage = new ListingRepeatsCursor()
@@ -398,8 +377,7 @@ describe('8.3 community orphan object sweep', () => {
       expect.any(String)
     )
   }, 10_000)
-  it('8.3-INT-029 stops at the page cap and deletes nothing from a listing that never ends', async (context) => {
-    if (!ready(context)) return
+  it('8.3-INT-029 stops at the page cap and deletes nothing from a listing that never ends', async () => {
     const storage = new ListingNeverEnds()
     const remove = vi.spyOn(storage, 'remove')
     const sweeps = service(storage)
@@ -414,8 +392,7 @@ describe('8.3 community orphan object sweep', () => {
       expect.any(String)
     )
   }, 20_000)
-  it('8.3-INT-030 answers the reference read from the three image_object_path indexes', async (context) => {
-    if (!ready(context)) return
+  it('8.3-INT-030 answers the reference read from the three image_object_path indexes', async () => {
     // Seed enough rows that a sequential scan would be the planner's choice without the indexes.
     const rows = 3000
     await prisma.lookbookPost.createMany({

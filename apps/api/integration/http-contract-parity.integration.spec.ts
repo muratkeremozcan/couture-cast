@@ -171,9 +171,9 @@ describe('HTTP contract parity (integration)', () => {
     expect(body.queues).toEqual(queueConfigs.map((queue) => queue.name))
     // Story 8.3 AC4: counts for every queue, or none at all with the stated unavailable result.
     if (body.countsStatus === 'available') {
-      expect(Object.keys(body.queueCounts ?? {}).sort()).toEqual([...body.queues].sort())
+      expect(Object.keys(body.queueCounts).sort()).toEqual([...body.queues].sort())
     } else {
-      expect(body.queueCounts).toBeUndefined()
+      expect(body).not.toHaveProperty('queueCounts')
       expect(body.metrics).toEqual({})
     }
   })

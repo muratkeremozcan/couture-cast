@@ -20,7 +20,7 @@
  */
 import 'reflect-metadata'
 import { createHash, randomUUID } from 'node:crypto'
-import { createServer, type AddressInfo } from 'node:net'
+import { createServer, type AddressInfo, type Socket } from 'node:net'
 import { PrismaClient } from '@prisma/client'
 import { Queue, type Worker } from 'bullmq'
 import sharp from 'sharp'
@@ -47,12 +47,17 @@ import {
 import { createCommunityModerationWorker } from '../src/modules/community/community-moderation.worker.js'
 import { CommunityModerationOutboxDispatcher } from '../src/modules/community/community-moderation.outbox.js'
 import { getRedisConfig, redisOptionsFromConfig } from '../src/config/redis.js'
+import { FailFastDeadlineError } from '../src/config/fail-fast-queue.js'
+import { HttpException, HttpStatus } from '@nestjs/common'
 // Type-only: the module itself is imported after DATABASE_URL points at the isolated database.
+// Type-only for the same reason: the controller imports the service module.
+import type { AdminController } from '../src/admin/admin.controller.js'
 import type {
   AdminService,
   FailedJobRetryRefusedError,
 } from '../src/admin/admin.service.js'
 import { isolatedCommunityDatabase } from './helpers/isolated-community-database.js'
+import { redisOptOutReason, redisProbeFailure } from './helpers/redis-opt-out.js'
 import { seedDecision } from './helpers/moderation-history-seed.js'
 
 const database = isolatedCommunityDatabase()
@@ -73,8 +78,9 @@ const telemetry = {
 
 let AdminServiceClass: typeof AdminService
 let RefusedError: typeof FailedJobRetryRefusedError
-let schemaReady = false
-let redisReady = false
+let AdminControllerClass: typeof AdminController
+// Null unless the run opted out of Redis on purpose (helpers/redis-opt-out.ts).
+const redisSkip = redisOptOutReason()
 const storage = new InMemoryCommunityStorage()
 const opened: Queue[] = []
 
@@ -286,29 +292,75 @@ async function closedRedisPort(): Promise<number> {
   return port
 }
 
+/**
+ * A Redis that accepts TCP and never replies (a stalled proxy, a frozen instance). It reads and
+ * discards what the client sends, so the client's FIN arrives and a torn-down socket closes.
+ */
+async function silentRedis() {
+  const sockets = new Set<Socket>()
+  let accepted = 0
+  const server = createServer((socket) => {
+    accepted += 1
+    sockets.add(socket)
+    socket.resume()
+    socket.on('close', () => sockets.delete(socket))
+    socket.on('error', () => undefined)
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address() as AddressInfo
+  return {
+    port,
+    accepted: () => accepted,
+    open: () => sockets.size,
+    async close() {
+      for (const socket of sockets) socket.destroy()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    },
+  }
+}
+
+/** Runs `work` with the production queue clients pointed at a local port, then restores. */
+async function withRedisAt<T>(port: number, work: () => Promise<T>): Promise<T> {
+  const original = process.env.REDIS_URL
+  process.env.REDIS_URL = `redis://127.0.0.1:${port}`
+  try {
+    return await work()
+  } finally {
+    if (original === undefined) delete process.env.REDIS_URL
+    else process.env.REDIS_URL = original
+  }
+}
+
 beforeAll(async () => {
   await database.migrate()
-  try {
-    await prisma.$queryRaw`SELECT 1 FROM "CommunityModerationOutbox" LIMIT 1`
-    schemaReady = true
-  } catch {
-    schemaReady = false
-  }
-  const probe = new Queue(`${runPrefix}-probe`, {
-    connection: { ...connection, maxRetriesPerRequest: 1, enableOfflineQueue: false },
-    prefix,
-  })
-  try {
-    await probe.waitUntilReady()
-    await probe.getJobCounts()
-    redisReady = true
-  } catch {
-    redisReady = false
-  } finally {
-    await probe.close().catch(() => undefined)
+  // The isolated database migrates itself, so a missing table is a broken run: let it throw.
+  await prisma.$queryRaw`SELECT 1 FROM "CommunityModerationOutbox" LIMIT 1`
+  if (!redisSkip) {
+    const probe = new Queue(`${runPrefix}-probe`, {
+      connection: {
+        ...connection,
+        maxRetriesPerRequest: 1,
+        enableOfflineQueue: false,
+        connectTimeout: 2_000,
+        retryStrategy: () => null,
+      },
+      prefix,
+    })
+    probe.on('error', () => undefined)
+    try {
+      await probe.waitUntilReady()
+      await probe.getJobCounts()
+    } catch (error: unknown) {
+      throw redisProbeFailure(connection, error)
+    } finally {
+      await probe.close().catch(() => undefined)
+    }
   }
   ;({ AdminService: AdminServiceClass, FailedJobRetryRefusedError: RefusedError } =
     await import('../src/admin/admin.service.js'))
+  ;({ AdminController: AdminControllerClass } = await import(
+    '../src/admin/admin.controller.js'
+  ))
 }, 120_000)
 
 beforeEach(() => {
@@ -329,9 +381,9 @@ afterAll(async () => {
   await database.drop()
 })
 
-function ready(context: { skip: () => void }): boolean {
-  if (schemaReady && redisReady) return true
-  context.skip()
+function ready(context: { skip: (note?: string) => void }): boolean {
+  if (!redisSkip) return true
+  context.skip(redisSkip)
   return false
 }
 
@@ -666,5 +718,134 @@ describe('8.3 admin retry of a review_failed community post', () => {
       await prisma.jobFailure.findUnique({ where: { id: seed.failureId } })
     ).toBeNull()
     expect(await prisma.jobFailure.findUnique({ where: { id: fresh! } })).not.toBeNull()
+  })
+
+  // Story 8.3 review: a Redis that accepts and never answers left getJob and add pending past 6 s
+  // even with an ioredis commandTimeout. Both retry paths now give up at the fail-fast deadline,
+  // the controller answers 503, and nothing the dispatcher needs is lost.
+  it('8.3-INT-035 answers 503 at the deadline on a silent Redis and leaves the community post recoverable', async (context) => {
+    if (!ready(context)) return
+    const seed = await seedFailedPost()
+    const silent = await silentRedis()
+    const unhandled: unknown[] = []
+    const collect = (reason: unknown) => unhandled.push(reason)
+    process.on('unhandledRejection', collect)
+    try {
+      const started = Date.now()
+      const thrown = await withRedisAt(silent.port, () =>
+        new AdminControllerClass(new AdminServiceClass())
+          .retryFailedJob(seed.failureId)
+          .catch((error: unknown) => error)
+      )
+      const elapsed = Date.now() - started
+
+      expect(thrown).toBeInstanceOf(HttpException)
+      expect((thrown as HttpException).getStatus()).toBe(HttpStatus.SERVICE_UNAVAILABLE)
+      expect((thrown as HttpException).getResponse()).toMatchObject({
+        reason: 'queue_unavailable',
+      })
+      // The deadline decided against a live connection, not a refused one.
+      expect(silent.accepted()).toBeGreaterThan(0)
+      // Deadline 2 s, then the bounded settle (3 s) and close (1 s) of the client.
+      expect(elapsed).toBeGreaterThanOrEqual(2_000)
+      expect(elapsed).toBeLessThan(8_000)
+      const closeBy = Date.now() + 3_000
+      while (silent.open() > 0 && Date.now() < closeBy)
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      expect(silent.open(), 'sockets the retry left open').toBe(0)
+      expect(unhandled, 'unhandled rejections after the timed-out retry').toEqual([])
+    } finally {
+      process.off('unhandledRejection', collect)
+      await silent.close()
+    }
+
+    const after = await snapshot(seed)
+    expect(after.status).toBe('pending_review')
+    expect(after.generation).toBe(1)
+    expect(after.dispatchedAt).toBeNull()
+    expect(after.failureKept).toBe(true)
+
+    // The re-armed outbox row is still what recovers it once Redis answers again.
+    const queue = prefixedQueue(COMMUNITY_MODERATION_QUEUE)
+    await new CommunityModerationOutboxDispatcher(
+      prisma,
+      prefixedPublisher(queue)
+    ).dispatchPending()
+    expect((await snapshot(seed)).jobIds).toContain(
+      buildCommunityModerationJobId(seed.postId, seed.uploadSessionId, 1)
+    )
+  }, 30_000)
+
+  it('8.3-INT-036 answers 503 at the deadline on a silent Redis for a non-community failure and keeps its row', async (context) => {
+    if (!ready(context)) return
+    const failure = await prisma.jobFailure.create({
+      data: {
+        queue_name: 'weather-refresh',
+        job_id: `${runPrefix}-weather`,
+        job_data: { locationId: 'synthetic-location' },
+        error_message: 'provider timeout',
+        attempts: 3,
+      },
+    })
+    const silent = await silentRedis()
+    try {
+      const service = new AdminServiceClass()
+      const started = Date.now()
+      const raw = await withRedisAt(silent.port, () =>
+        service.retryFailedJob(failure.id).catch((error: unknown) => error)
+      )
+      expect(raw).toBeInstanceOf(FailFastDeadlineError)
+      expect(Date.now() - started).toBeLessThan(8_000)
+      expect(silent.accepted()).toBeGreaterThan(0)
+
+      const mapped = await withRedisAt(silent.port, () =>
+        new AdminControllerClass(service)
+          .retryFailedJob(failure.id)
+          .catch((error: unknown) => error)
+      )
+      expect((mapped as HttpException).getStatus()).toBe(HttpStatus.SERVICE_UNAVAILABLE)
+    } finally {
+      await silent.close()
+    }
+    expect(
+      await prisma.jobFailure.findUnique({ where: { id: failure.id } })
+    ).not.toBeNull()
+  }, 30_000)
+
+  // Story 8.3 review: JobFailure.failed_at is the database clock, so the cleanup cutoff is too.
+  // The API clock is pushed an hour ahead here: a cutoff taken from it would delete a failure the
+  // database recorded after the arm, which belongs to the re-armed job.
+  it('8.3-INT-037 keeps a failure the database recorded after the arm even when the API clock runs ahead', async (context) => {
+    if (!ready(context)) return
+    const seed = await seedFailedPost()
+    const freshId = `${runPrefix}-after-arm-${randomUUID().slice(0, 8)}`
+    const service = adminService({
+      beforeAdd: async () => {
+        // failed_at from the column default: the database clock, after the arm committed.
+        await prisma.$executeRaw`
+          INSERT INTO "JobFailure" (id, queue_name, job_id, job_data, error_message, attempts)
+          VALUES (
+            ${freshId},
+            ${COMMUNITY_MODERATION_QUEUE},
+            ${buildCommunityModerationJobId(seed.postId, seed.uploadSessionId, 1)},
+            ${JSON.stringify({ postId: seed.postId, uploadSessionId: seed.uploadSessionId, generation: 1 })}::jsonb,
+            'failed again after the retry',
+            1
+          )`
+      },
+    })
+
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.now() + 60 * 60_000)
+    try {
+      await service.retryFailedJob(seed.failureId)
+    } finally {
+      vi.useRealTimers()
+    }
+
+    expect(
+      await prisma.jobFailure.findUnique({ where: { id: seed.failureId } })
+    ).toBeNull()
+    expect(await prisma.jobFailure.findUnique({ where: { id: freshId } })).not.toBeNull()
   })
 })
