@@ -2,7 +2,7 @@
 title: 'Story 1.2: Multi-location preferences'
 type: 'feature'
 created: '2026-07-07T00:00:00-05:00'
-status: 'blocked'
+status: 'done'
 review_loop_iteration: 0
 followup_review_recommended: false
 context:

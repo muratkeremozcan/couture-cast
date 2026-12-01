@@ -4,7 +4,7 @@ baseline_commit: 797023c843217874eb7c4e89628f85ed2cf1343d
 
 # Story 2.3: Reasoning badges & explanations
 
-Status: review
+Status: done
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 

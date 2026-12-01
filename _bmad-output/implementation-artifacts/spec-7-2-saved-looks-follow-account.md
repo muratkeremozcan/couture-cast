@@ -2,7 +2,7 @@
 title: 'CC-7.2: Saved looks follow the account'
 slug: 'saved-looks-follow-account'
 created: '2026-11-21'
-status: 'ready-for-dev'
+status: 'done'
 story_id: 'CC-7.2'
 epic_id: 'epic-7'
 branch: 'feat/epic7-story-7-2-saved-looks-follow-account'

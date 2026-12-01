@@ -7,6 +7,9 @@
 **Project Level:** Level 3  
 **Target Scale:** 2–3 cross-functional squads with shared moderation support
 
+_Updated: 2026-12-01: added Epic 8 (deferred backlog burn-down) and split CC-6.15b into one
+story per Expo SDK step (CC-6.15b to CC-6.15e)._
+
 _Updated: 2026-11-26: CC-7.8 formal usability studies dropped by owner decision; the owner
 reviews Epic 7 with her own account after it ships._
 
@@ -736,6 +739,104 @@ at the new size so that enlarged text is never clipped or blanked until the next
    **Prerequisites:** CC-6.8.
    **Facts:** `_bmad-output/test-artifacts/story-6-8/review-font-three-facts.md`.
 
+_CC-6.15 closed after Step 0 (PR #226, owner ruling 2026-11-14). Its Steps 1 to 4 are the four
+stories below, one SDK per pull request, in order. Each cites its step in
+`_bmad-output/implementation-artifacts/spec-6-15-expo-sdk58-live-font-scale-layout.md`, which stays
+their plan. The D7 production-shaped run and the D11 store gates are outside all four stories
+until deploys resume and store accounts exist._
+
+**Rules for CC-6.15b to CC-6.15e**
+
+1. Given a step's pull request, when it merges, then the D1 exit gate holds: `npx expo-doctor`
+   reports nothing, a fresh `expo prebuild --clean` succeeds on both platforms, Debug and Release
+   build on Android and iOS, every D9 suite is green with no skipped, quarantined or
+   expected-failure test, native evidence passes on the exact head SHA (CX-10), and the step's
+   row in the D1 table is ticked with its PR number.
+2. No macOS runner job runs on the pull request. iOS evidence is a recorded local run on the head
+   SHA, and the next step opens only after a green nightly on main.
+
+**Story CC-6.15b: Expo SDK 55 upgrade**
+As a member, I want the app on Expo SDK 55, so that the path to the live font-scale fix in SDK 58
+moves forward on a green app.
+**Acceptance Criteria**
+
+1. Given `apps/mobile` on SDK 54, when `npx expo install expo@^55 --fix` and one root lockfile
+   regeneration run, then the app is on SDK 55 with React Native 0.83.x and every module at the
+   version the SDK's `bundledNativeModules.json` names (D2).
+2. Given the monorepo, when the upgrade lands, then React 19.2.0 and its types match across every
+   workspace and the lockfile, checked by the node test from Step 0 (D3).
+3. Given the live font proof, when it runs on SDK 55, then it records the first observed baseline
+   above the React Native 0.82 flag change and classifies the result for that version (D5).
+4. Given the CC-6.15 AC5 vitest setup, when the mobile suite starts on SDK 55, then both Expo
+   internal imports resolve and the console guard still rejects the missing-`ExponentConstants`
+   warning.
+   **Prerequisites:** CC-6.15.
+   **Sources:** spec-6-15 D1 table row 1 (line 61), task line 273, D2 and D3.
+
+**Story CC-6.15c: Expo SDK 56 upgrade**
+As a member, I want the app on Expo SDK 56, so that the upgrade path continues with the router and
+media changes that SDK requires.
+**Acceptance Criteria**
+
+1. Given the Step 2 entry criterion, when the story opens, then iOS builds use Xcode 26.4 or later
+   (the D6 `macos-26` runner move for nightly and dispatch jobs, or D6's fallback), with the
+   build identity recorded (D14).
+2. Given SDK 56 with React Native 0.85.x and React 19.2.3, when the app runs, then navigation uses
+   `expo-router/react-navigation` after the codemod with `@react-navigation/native` removed,
+   media library saves use the new API on Android with the iOS adapter kept, every iOS target sets
+   minimum 16.4 with the podspecs and watchOS left at 9.0, the app launches on iOS 16.4, and the
+   `expo/fetch` global and async file-system calls are in place.
+3. Given the TypeScript decision in D3, when the step closes, then it is recorded in the spec.
+4. Given Release builds on Step 1 and Step 2, when Hermes memory is measured, then the result is
+   recorded and `deploy-mobile` refuses a production build unless Step 2 memory stayed within 10%
+   of Step 1 (D12).
+   **Prerequisites:** CC-6.15b.
+   **Sources:** spec-6-15 D1 table row 2 (line 62), Step 2 entry criterion (line 66), task line
+   274, D12, D14.
+
+**Story CC-6.15d: Expo SDK 57 upgrade**
+As a member, I want the app on Expo SDK 57, so that the memory regression is fixed and the release
+hold is lifted before the final step.
+**Acceptance Criteria**
+
+1. Given SDK 57 with React Native 0.86.3, when prebuild runs, then it cleans native folders by
+   default and every config plugin is re-proved against a clean tree (D4).
+2. Given `expo` 57.0.17 or later, when Release memory is measured against the Step 1 control,
+   then it is within 10% and the release hold lift is recorded (D12).
+3. Given iOS on Xcode 26.x, when the app builds, then the iOS scene lifecycle is opted in (D14).
+   **Prerequisites:** CC-6.15c.
+   **Sources:** spec-6-15 D1 table row 3 (line 63), task line 275, D4, D12, D14.
+
+**Story CC-6.15e: Expo SDK 58 upgrade and live font-scale fix**
+As a member who changes the system text size while the app is open, I want every screen to
+relayout at the new size, so that enlarged text is never clipped.
+**Acceptance Criteria**
+
+1. Given SDK 58 with React Native 0.88.x, when `npx expo-doctor` runs and Debug and Release builds
+   are made for Android (every shipped ABI) and iOS from a clean prebuild, then doctor reports
+   nothing and every build succeeds (CC-6.15 AC1).
+2. Given each Story 6.8 font workaround, when the step closes, then each is deleted with its
+   tests or kept with its recorded reason, and the D5 verdicts are recorded with their
+   measurements (AC2).
+3. Given Android and iOS, Debug and non-debuggable Release, when the system font scale changes
+   live with Home, Community, Settings or the composer open, then the live font proof asserts the
+   complete fix with its below-0.87 branch deleted (AC3).
+4. Given every Step 4 row of D4, when the step closes, then the strict TypeScript API,
+   expo-router 58, `SceneDelegate.swift`, R8 keep rules with Release minify on, the `NODE_ENV`
+   env-file selection and the foreground notification default are in place, and the targeted R8
+   reflection mutant turns the check red.
+5. Given a member who bought through the RevenueCat Test Store on the previous build, when the
+   SDK 58 debuggable build installs over it on the Android emulator and the iOS simulator, then
+   the entitlement survives and a restore succeeds (D15).
+6. Given an SDK 54 install, when the SDK 58 build installs directly over it, then the upgrade
+   succeeds (D13), and iOS 27 simulator and resizable iPad checks pass for the Xcode 27 artifact
+   (D14).
+7. Given SDK 58 packages, when the mobile vitest suite starts, then both Expo internal imports
+   resolve and the console guard still rejects the missing-`ExponentConstants` warning (AC5).
+   **Prerequisites:** CC-6.15d.
+   **Sources:** spec-6-15 D1 table row 4 (line 64), task line 276, acceptance criteria lines
+   284-292 (line 290, D7, excluded), D4, D5, D13, D14, D15.
+
 ### Epic 6 refinement decision
 
 The product brief requires follow and unfollow behavior from feed and profile views. FR4 and the
@@ -758,8 +859,8 @@ sequencing and guardrails: `_bmad-output/implementation-artifacts/epic-7-context
 `_bmad-output/implementation-artifacts/reviews/epic-7-ux-review.md`.
 
 _Numbering: this planning Epic 7 is unrelated to brief Epic 7 (Cross-Platform Delivery), which
-maps to planning Epic 3. CC-6.15b, CC-6.16 and CC-6.17 live in `sprint-status.yaml` and their
-spec files under `_bmad-output/implementation-artifacts/`._
+maps to planning Epic 3. CC-6.16 and CC-6.17 live in `sprint-status.yaml` and their spec files
+under `_bmad-output/implementation-artifacts/`; CC-6.15b to CC-6.15e are listed under Epic 6._
 
 **Rules for every story in this epic**
 
@@ -1385,6 +1486,393 @@ As a member traveling, I want a packing list from my trip looks, so that I pack 
 
 ---
 
+## Epic 8: Deferred backlog burn-down
+
+Close the open items in the deferred-work ledger and the story specs that can be built and proven
+on a laptop and in GitHub Actions jobs that run against localhost, while preview and production
+deploys are paused (Vercel Hobby, until 2026-12-30). Each story is one pull request. Context,
+sequencing and the source sweep: `_bmad-output/implementation-artifacts/epic-8-context.md`.
+
+_Ledger citations: `L<n>` is a line in `_bmad-output/implementation-artifacts/deferred-work.md` at
+main `053f7d479`. Every item below was re-verified as open against main on 2026-12-01._
+
+**Rules for every story in this epic**
+
+1. Every acceptance criterion is proven locally or in a localhost CI job. Nothing in this epic
+   waits on a live deploy, an app store, a vendor, legal review or an owner call.
+2. The acceptance criteria and the ledger or spec lines they cite are the whole scope. A gap found
+   while building goes to the coordinator; the story does not widen on its own.
+3. When a story merges, every ledger or spec item it closes is marked closed at its source with
+   the PR number, and `sprint-status.yaml` moves the story to done.
+4. Database, API integration and Playwright runs use an isolated `DATABASE_URL` and
+   `INTEGRATION_TEST_DATABASE_URL`; none of them touch the local Supabase on port 54322.
+
+**Out of scope for Epic 8**
+
+Blocked on deploys, stores, vendors, legal or owner decisions, and listed here so nobody re-adds
+them: production E2E and live checks; production enablement of CC-8.2; the external SLA alert
+(L1402-1405); the CC-6.15 D7 production-shaped run and D11 store gates; store purchase E2E (L111);
+hosted worker operations, including the worker pooler move (L1421-1423), the hosted memory
+measurement (L1500-1502) and the Northflank image deploys for CC-8.11 and CC-8.13; the
+staged-upload legal hold residual (L1491-1493); WeatherAPI depth on a paid plan (L722); a
+silhouette vendor; CC-7.24 photo AI, which stays off; human review of nine community locales and
+disclosure copy; member self-service account deletion, appeals, a following graph, the teen
+selfie notice, a guardian palette view, commerce jurisdiction, opt-in and console work, watch
+tint, closet multi-recipe and challenge counts; the `feature_flags.updated_at` type; physical
+device rows; the screening `canary-hosted` gate. The UX specification refresh for the five-tab
+shell (UX-07 in the 2026-11-30 web UX audit) needs the UX designer in a separate session and stays
+out of this epic.
+
+**Stories**
+
+**Story CC-8.1: Email signup and database identity safety**
+As a person signing up with my email, I want an account and birthdate tied to my address only
+after I prove I own it, so that nobody can claim my email first.
+**Acceptance Criteria**
+
+1. Given an unauthenticated `POST /api/v1/auth/signup` with an email and a birthdate, when it
+   completes, then no `User`, profile or comfort profile row exists for that address.
+2. Given a person who verified the email code on web or native, when the client sends the
+   birthdate with the bearer token of that verified identity, then the account is created with
+   the age gate outcomes the current flow produces: adult, teen pending guardian consent, and
+   refusal under the minimum age.
+3. Given an account row that already exists for an address, when a request without that
+   address's verified identity sends a birthdate for it, then the row and its birthdate are
+   unchanged.
+4. Given the web or native email signup screen, when a person signs up, then the email code is
+   verified before the account and birthdate are stored, in the verified-identity-then-birthdate
+   order the federated signup already uses (`needs_birthdate`, then attach profile).
+5. Given a JWT whose verified email matches a `User` row linked to a different auth identity,
+   when an RLS policy calls `private.current_app_user_id()`, then it does not return that row's
+   id. A new migration removes the verified-email lookup per its `TODO(CC-0.11)`, binding the app
+   user id to the auth identity with an auth hook or an ownership invariant.
+6. Given the RLS actor matrix, the guardian consent paths and the Google sign-in suites, when the
+   change is in place, then they pass unchanged, API integration tests on the pg17 harness cover
+   the pre-registration attempt, and Playwright and Maestro cover the reordered email signup.
+   **Prerequisites:** CC-0.11, CC-6.17.
+   **Sources:** `spec-6-17-google-sign-in.md:153-156` and `:603-604` (recorded as out of scope,
+   existing behavior);
+   `packages/db/prisma/migrations/20260420113000_add_guardian_shared_rls_policies/migration.sql:16-38`.
+   **Facts:** `apps/api/src/modules/auth/auth.controller.ts:40-48` accepts `{email, birthdate}`
+   with no guard; `auth.service.ts:139-160` creates the user, profile and comfort profile in one
+   transaction before any email proof. The email code steps run client-side through Supabase
+   (`apps/web/src/lib/web-session.ts:385-393`, `apps/mobile/src/lib/native-session.ts:333-344`)
+   and never touch the birthdate. The federated routes (`auth.controller.ts:50-73`,
+   `auth.service.ts:253-395`) already require a verified bearer before attaching a birthdate.
+   Only the cited migration defines the identity function; the Supabase custom access token hook
+   is commented out in `supabase/config.toml:248`.
+
+**Story CC-8.2: AI look ideas on a direct OpenAI provider**
+As a member, I want the AI-written look ideas from CC-7.23 to run on the provider the owner
+approved, so that the feature can be switched on once deploys resume.
+**Acceptance Criteria**
+
+1. Given the story spec, when it is reviewed, then it records the provider decision: the OpenAI
+   API called directly, a pinned model snapshot, cost per call, timeout, per-account quota and
+   total spend cap, with links to the pricing and data-control pages used. It records the
+   retention change against CC-7.23's request-level zero data retention requirement, the owner
+   approval dated 2026-12-01, and that every request sets `store: false`.
+2. Given a look ideas request, when the provider dispatches, then one provider module calls
+   OpenAI in place of the Vercel AI Gateway route and keeps the CC-7.23 contract: text input of
+   enumerated style choices, coarse weather and catalog ids only; JSON schema output; the 32 KiB
+   response cap; one five-second deadline shared with budget accounting; the budget reservation
+   before dispatch; and output validation that drops unknown ids and stale responses.
+3. Given the server-only `OPENAI_API_KEY`, when the provider runs, then it reads the key at use
+   time and the key never appears in logs, telemetry, fixtures, client bundles, test output or
+   committed files. Live dispatch still requires `LOOK_IDEAS_ENABLED=true` and stays off in CI,
+   test, the local test environment and Vercel preview.
+4. Given `CI=true` and a key present, when the provider tests run, then they use a local stub and
+   a test proves no request leaves the process. No CI job or test calls the real API.
+5. Given the key in the root `.env.local`, when the builder runs one local synthetic smoke call,
+   then the spec records only its outcome, latency and token counts.
+6. Given a guardian-pending teen, when they open look ideas, then they keep the rule-based
+   editor, and every CC-7.23 acceptance test passes.
+   **Prerequisites:** CC-7.23.
+   **Sources:** owner approval 2026-12-01 (backlog triage, AI addition);
+   `spec-7-23-ai-written-look-ideas.md:82-103` (Gateway, zero retention and rollout notes) and
+   `:128-137` (live dispatch switch); CC-7.23 AC1 in this file.
+   **Facts:** `apps/api/src/modules/personalization/look-ideas.provider.ts` already sends a
+   chat-completions request with a strict JSON schema to the Gateway URL, pinned to
+   `anthropic/claude-haiku-5.5` with `zeroDataRetention: true`. Production enablement (Vercel
+   env and the server switch) waits for deploys after 2026-12-30 and is outside this story.
+
+**Story CC-8.3: Community backend correctness**
+As a member and a moderator, I want the community backend to recover failed posts, page the feed
+efficiently, clean up stray photos and report its queues, so that the feed stays correct as it
+grows.
+**Acceptance Criteria**
+
+1. Given a post in `review_failed`, when an admin retries it, then one transaction moves the post
+   back to `pending_review`, re-arms its outbox row and queues the job under
+   `buildCommunityModerationJobId` after removing any retained job; an integration test against
+   real Redis and PostgreSQL proves the post is screened again end to end, and the known-limit
+   docblock in `admin.service.ts` is removed.
+2. Given the seeded feed plan fixture, when `EXPLAIN ANALYZE` runs the feed page, then the keyset
+   uses the row comparison `(published_at, id) < ($n, $m)`, the plan is an Index Scan on
+   `LookbookPost_climate_band_status_published_at_id_idx` with the row condition in the index
+   condition and no Sort node, 6.1-PLAN-04 pins the row form, and the feed paging specs return
+   the same pages as before.
+3. Given a storage object that no post, draft, moderation event or report references, when the
+   new maintenance sweep runs after a grace window at least as long as the draft upload expiry,
+   then the object is deleted and every referenced object survives; the sweep runs from the
+   worker scheduler with its own log event and an integration test proves both paths.
+4. Given reachable or unreachable Redis, when `GET /health` runs, then it reports per-queue BullMQ
+   job counts from `Queue.getJobCounts()` within the existing health contract, or a stated
+   unavailable result, and a test covers both.
+   **Prerequisites:** CC-6.1, CC-6.2b.
+   **Sources:** L1424-1426 (admin retry, review RF14); L1045-1086 (feed keyset); L1088-1106
+   (orphaned storage objects); `apps/api/src/controllers/health.controller.ts:6-20`, with CC-0.4
+   AC5 in this file and the CC-0.7 and CC-0.9 specs (queue depth metrics).
+   **Facts:** `apps/api/src/admin/admin.service.ts:62-80` re-adds the job with no job id and no
+   post update, and the processor skips posts outside `pending_review`.
+   `community.repository.ts:467-474` builds the Prisma OR form, and
+   `community-feed-query-plan.integration.spec.ts:320-322` asserts it. The maintenance service
+   has no bucket listing. The health contract's count fields are optional, so `{}` passes today.
+   Re-running the plan at production row counts waits for deploys.
+
+**Story CC-8.4: Affiliate catalog validation and neutral fallback**
+As a member, I want outfit cards to stay clean when a partner link breaks, so that I never hit a
+dead shop link or an error.
+**Acceptance Criteria**
+
+1. Given the affiliate catalog, when the weekly scheduled job runs, then it validates every entry
+   with the per-request rules (https, no userinfo, host equal to or a dot-suffix of the
+   partner's `allowed_host`, `{clickToken}` present) and records a health result per entry and
+   partner.
+2. Given an entry or partner marked unavailable, when an outfit card renders on web or native,
+   then the card shows without the shop action and no request returns
+   `COMMERCE_OFFER_INVALID_MESSAGE` with a 500.
+3. Given the next validation passes, when the card renders, then the shop action returns.
+4. Given the job and the card, when tests run, then integration tests cover the pass and fail
+   paths and Playwright and a native test cover the neutral card.
+   **Prerequisites:** CC-5.1.
+   **Sources:** L30-35 and L37-42; `prd.md:280` (NFR Integration 2: weekly link validation and a
+   neutral outfit card when the partner feed is unavailable).
+
+**Story CC-8.5: Premium state resilience**
+As a premium member, I want my plan and palettes to recover from a failed load and to update
+promptly, so that I always see what I paid for.
+**Acceptance Criteria**
+
+1. Given the premium theme or subscription GET fails on web, when the section shows its failed
+   state, then a retry control using the existing `session.retry` copy re-issues the GET and
+   reaches the ready state, on both sections.
+2. Given the premium theme contract, when the SDK is regenerated, then the responses reference
+   the registered `PremiumThemeKey` and `PremiumTheme` components, the SDK carries one palette
+   enum, the `optic diff` review is recorded, and 5.3-CONTRACT-15 guards the component the
+   operations use.
+3. Given a recorded Stripe `customer.subscription.updated` event that cancels renewal, when the
+   member's plan renders, then it shows `willRenew: false` before RevenueCat syncs and no
+   entitlement state is written (one-writer rule).
+4. Given an entitlement change, when the server records it, then a `premium:update` socket event
+   reaches the member's sessions and web and native refresh premium state on it; the bounded
+   poll stays as the fallback.
+5. Given the Winter Metallic theme, when a card renders on web or native, then it shows the
+   two-stop gradient `linear-gradient(135deg,#F7FBFF,#E9EDF6)`, `cardBg` is a stop list on both
+   surfaces, and text contrast is audited at both stops.
+   **Prerequisites:** CC-5.2, CC-5.3.
+   **Sources:** L295-301 (retry); L303-313 (palette enum); L124-129 (`willRenew`); L118-122
+   (socket push); L224-236 (gradient).
+   **Facts:** `apps/web/src/app/components/premium-theme-section.tsx:482-488` sets
+   `load_failed` and nothing re-runs the read. `expo-linear-gradient` is not a mobile dependency
+   yet. `premium-entitlement.service.ts:214` reads `willRenew` only from the entitlement row.
+
+**Story CC-8.6: Test data hygiene**
+As a developer, I want every throwaway test account in one sweepable namespace and integration
+runs that do not collide, so that local and CI databases stay clean and failures are real.
+**Acceptance Criteria**
+
+1. Given API integration, Playwright, Maestro and k6 runs, when they create accounts, then every
+   ephemeral account uses the reserved `@synthetic.test` namespace with the existing prefixes as
+   sub-tier labels, the seed keeps `@example.com`, and no test uses a random email domain.
+2. Given a database with seed and ephemeral accounts, when the repository-level sweep runs, then
+   it deletes every account in the namespace with the rows and storage objects it owns, leaves
+   seed accounts and their posts untouched, and refuses a non-local database.
+3. Given two concurrent local runs of the commerce affiliate offer, click and webhook integration
+   specs against one database, when both finish, then both pass because their assertions are
+   scoped to a per-run prefix or schema, and the "run one at a time" note leaves the development
+   guide.
+   **Prerequisites:** CC-0.10.
+   **Sources:** L931-1044 (fixture identification and its 2026-09-05 amendments); L1108-1125
+   (unbounded accounts); L315-322 (concurrent runs).
+   **Facts:** four domains are in use today: `@example.com` (seed and Playwright helpers),
+   `@synthetic.test` (API integration), `@k6.couturecast.test` (`k6/helpers/config.ts:194`) and
+   `@example.test` (`packages/testing/src/factories/user.factory.ts:102`);
+   `playwright/support/helpers/factories/user.ts:29` uses a faker email. `cleanup()` in
+   `packages/testing/src/cleanup.ts:704` deletes only registered ids.
+
+**Story CC-8.7: Contract and integration test reliability**
+As a developer, I want contract tests without flakes and integration suites that cannot pass
+empty, so that a green check means the code works.
+**Acceptance Criteria**
+
+1. Given `@pact-foundation/pact` on the 17.x release the ledger names (17.1.2 or a later 17.x),
+   when provider verification runs 42 consecutive times on Linux (the ledger's sample), then no
+   run fails with "request was expected but not received".
+2. Given the Pact consumer suites, when they run, then each interaction binds a distinct explicit
+   port or an equivalent upstream fix, the consumer `retry: 1` is gone, and the determinism check
+   passes.
+3. Given a missing or unmigrated schema, when an integration suite runs in CI or locally, then it
+   fails unless one documented opt-out is set, and one shared schema helper replaces the per-file
+   `requireSchema`, `probeSchema` and `context.skip()` copies.
+4. Given the premium integration bootstrap and `RequestAuthGuard` override, the duplicated
+   locale-parity scaffolding and the last inline `contrastRatio`, when the story merges, then
+   each lives in one shared helper that its callers import.
+   **Prerequisites:** CC-0.14.
+   **Sources:** L95 (provider flake); L584-680 (consumer port race); L400 (skip pattern); L154
+   (premium bootstrap); L146 (locale parity); L238 (`contrastRatio`).
+   **Facts:** 23 files define their own `requireSchema` with 285 calls, and 31 `context.skip()`
+   sites exist. `integration-schema-required.spec.ts` fails a missing table only under `CI=true`.
+   `new PactV4({` sets no port in `web-api-client.pacttest.ts:244` or
+   `mobile-api-client.pacttest.ts:220`.
+
+**Story CC-8.8: CI coverage gaps**
+As the owner, I want CI to run the checks the ledger says are missing, so that regressions in
+those areas are caught before merge.
+**Acceptance Criteria**
+
+1. Given the four Story 6.5 acceptance suites and the `maestro/story65/` notification journeys,
+   when CI runs, then the suites run with `RUN_STORY65_ACCEPTANCE=true` and
+   `scripts/run-story65-native.mjs` runs on main, nightly and manual dispatch, with no PR job
+   over 20 minutes.
+2. Given the pruned production tree of the API and the community worker image, when the
+   dependency scan runs, then it blocks merge on a high or critical advisory, and any advisory it
+   cannot clear is recorded with its upstream fix.
+3. Given `shadowDatabaseUrl` in `schema.prisma` and a `db:shadow:prepare` script that creates the
+   `auth` schema and `auth.jwt()` stub, when the drift job runs `prisma migrate diff` from the
+   migrations to the schema, then it reports no difference and fails CI on any difference.
+4. Given a seeded user with a seeded premium entitlement, when the Maestro harness runs a flow as
+   that user, then flows cover the premium theme section and its locked state.
+   **Prerequisites:** CC-6.15e (the scan needs the Expo majors moved).
+   **Sources:** L1482-1484 (Story 6.5 lanes); L1399-1401 (vulnerability scan, review BH22); L1184
+   onward (shadow database recipe, P3006 entry at L1190); L160 and L249 (Maestro premium reach).
+   **Facts:** no workflow sets `RUN_STORY65_ACCEPTANCE` (`apps/api/vitest.config.ts:158`). The
+   ledger baseline for `npm audit --omit=dev --audit-level=high` was 54 high and 4 critical
+   advisories. `migrate diff` fails today with P3006 at
+   `20260420113000_add_guardian_shared_rls_policies`. `scripts/run-maestro.mjs` bakes a fresh
+   signup's token into the bundle with no override.
+
+**Story CC-8.9: Native nightly reds**
+As the owner, I want every nightly native lane green, so that a red nightly means a new problem.
+**Acceptance Criteria**
+
+1. Given SDK 58, when the iOS live-font legs and `ios-live-font-evidence` run, then they pass, and
+   any remaining iOS residual baseline entry is approved by TEA against the six handoff rules as
+   a reviewed diff of `scripts/lib/fixtures/live-font-residual-baselines.json`.
+2. Given the Android API 36 lanes, when the Google sign-in and network-timeout lanes and the
+   `:app:packageDebug` build run, then they pass and the story spec records each root cause.
+3. Given the Share follow-ups, when the device lanes run, then the presentation trace keeps the
+   cursor needed to see `retire:detail`, Android and iOS compact Details reach parity, and the
+   pt-PT Share opener positions within its budget.
+4. Given OS dark mode on Android, when the share-card composer opens, then the watermark switch
+   track and thumb stay visible on the cream sheet, and the X-IPAD-ANCHOR proof is re-recorded in
+   the same change.
+5. Given the story's head SHA, when `android-native.yml` and `ios-native.yml` run by manual
+   dispatch, then every lane passes.
+   **Prerequisites:** CC-6.15e.
+   **Sources:** `spec-6-15-expo-sdk58-live-font-scale-layout.md:432`; L1480-1481 (watermark
+   switch); `/Users/murat/opensource/cc/epic7-coord/HANDOFF-CODEX-COORDINATOR.md:48-50` and
+   `MOBILE-NIGHTLY-FOLLOWUP-TEA.md` in the same folder (Share follow-ups, packaging failure).
+   **Facts:** the residual baselines file holds ten Android entries and no iOS entry. The latest
+   nightly runs failed the iOS community live-font leg and the Android Google sign-in and
+   network-timeout lanes. `share-card-composer.tsx:1293` renders the switch with no color props
+   and is an iPad anchor source (`scripts/lib/story69-ipad-evidence.mjs:19-22`).
+
+**Story CC-8.10: Community worker image re-baseline**
+As the owner, I want the community worker image cleaned up in one deliberate re-baseline, so that
+its build scripts, telemetry and documented limits are right.
+**Acceptance Criteria**
+
+1. Given the community and wardrobe worker images, when they build, then both Dockerfiles, the
+   screening input-set hash and the worker image specs use one parameterized prune library that
+   replaces `scripts/prune-community-worker-deps.mjs` and `scripts/prune-wardrobe-worker-deps.mjs`.
+2. Given the community worker, when it starts, then it exports traces through OTLP with its
+   pruned `node_modules` at or under the 150 MB budget the Dockerfile enforces, and U-W-OTEL
+   asserts the export.
+3. Given `community-moderation.worker.ts`, when the crash-recovery ceiling comment is read, then
+   it counts every bounded stage (download 20 s, normalization and upload 30 s, screening 30 s)
+   plus the database and queue assumptions.
+4. Given those changes, when the screening input set is re-baselined once, then its evidence is
+   re-measured and the release gate specs pass.
+   **Prerequisites:** CC-6.2b.
+   **Sources:** L1497-1499 (prune merge); L1415-1417 (OTLP, review BH18); L1427-1429
+   (crash-recovery ceiling).
+
+**Story CC-8.11: Image screening classifier and safe corpus**
+As a member, I want ordinary outfit photos to pass screening, so that posting works for real
+photos.
+**Acceptance Criteria**
+
+1. Given the safe corpus fetch, when it runs, then dolls, rendered avatars and AI-generated
+   portraits are filtered out and a manifest check proves the six triaged entries are gone.
+2. Given the refetched corpus, when the local container scripts measure the creator-split
+   holdout, then a stronger SFW classifier (for example CLIP zero-shot through the existing
+   FashionCLIP stack) withholds 5% or less with a Wilson upper bound at or under 0.05.
+3. Given the new classifier, when the readiness payload is regenerated, then every gate that runs
+   locally passes and the `canary-hosted` gate is reported as pending deploy.
+   **Prerequisites:** CC-8.10.
+   **Sources:** L1407-1408 (classifier); L1412-1414 (dolls and AI portraits);
+   `_bmad-output/test-artifacts/community-content-screening-model-readiness.json` (verdict fail,
+   safe-corpus withheld rate 0.0906).
+
+**Story CC-8.12: Fresh sealed caption holdout**
+As the owner, I want a fresh caption holdout, so that release-evidence runs can measure caption
+screening again.
+**Acceptance Criteria**
+
+1. Given the clean captions the retired holdouts withheld in es, fr, it and pt, when the fix is
+   tuned, then it is tuned against development data only.
+2. Given a new author and the v6 rules, when the holdout is written for de, en, es, fr, it, pt and
+   tr, then each locale has 2000 single-scenario items disjoint from holdout-v1 to holdout-v8,
+   sealed and hashed before any evaluation.
+3. Given the new holdout released as eligible, when a release-evidence run starts, then the
+   selector picks it, the run completes, and the caption gate results are recorded.
+   **Prerequisites:** CC-8.11.
+   **Sources:** L1410-1411 (clean captions, review BH10); L1489-1490 (fresh holdout);
+   `apps/api/test/fixtures/community-text-corpus/holdout-retirements.json` (no eligible holdout).
+
+**Story CC-8.13: Quantized FashionCLIP for the hosted wardrobe worker**
+As a member, I want tag suggestions back on the hosted worker, so that I do not have to choose
+every tag by hand.
+**Acceptance Criteria**
+
+1. Given a committed export script, when it runs, then it reproducibly builds an int8 ONNX export
+   of the FashionCLIP snapshot.
+2. Given a `docker run` capped at 512 MB, when the wardrobe worker tags garments with the int8
+   model, then it stays under 300 MB resident.
+3. Given the existing garment tagging evaluation (`garment-tagging.smoke.spec.ts` and the pinned
+   prompts), when the int8 model runs it, then it passes, with fp32 and int8 results recorded
+   side by side.
+4. Given the hosted wardrobe image, when it starts with `GARMENT_TAGGING_ENGINE=fashion-clip`,
+   then it loads the int8 model; switching the Northflank service is outside this story.
+   **Prerequisites:** CC-4.2.
+   **Sources:** L1494-1495; `apps/api/src/workers/hosted-wardrobe-config.ts:66-75` (manual
+   engine forced on the hosted worker).
+
+**Story CC-8.14: Docs and status consistency**
+As a developer, I want the tracker, story files and guides to agree with the code, so that
+nobody acts on a stale status or a missing setting.
+**Acceptance Criteria**
+
+1. Given a story or spec file whose status disagrees with `sprint-status.yaml`, when the quality
+   gate runs, then a `node --test` check fails; or story files stop carrying a status and the
+   BMAD template override points at `sprint-status.yaml`. The story spec records which.
+2. Given the 18 test files listed in L763, when they are read, then each carries the Learning
+   path Step 37 cross-link comment, and the learning path has one Step 37 heading.
+3. Given the development guide, when a developer follows it, then it lists `ANALYTICS_ID_SECRET`
+   (32 characters or more), `WEATHER_REFRESH_MINUTES` (1 to 5) and
+   `WEATHER_INGESTION_TARGETS_JSON` (each target needs a `locationName`), and
+   `npm run start:workers` starts from the documented env files.
+   **Prerequisites:** none.
+   **Sources:** L794 (status drift); L763 (Step 37 cross-links); L453 (worker env vars).
+
+**Delivery order**
+
+CC-8.1, CC-8.2, CC-8.3, CC-8.4, CC-8.5, CC-8.6, CC-8.7, then CC-6.15b to CC-6.15e, then CC-8.8,
+CC-8.9, CC-8.10, CC-8.11, CC-8.12, CC-8.13 and CC-8.14. One pull request is open at a time.
+
+---
+
 ## UX Design alignment updates (2025-11-10)
 
 **New stories added**
@@ -1462,9 +1950,10 @@ As a member traveling, I want a packing list from my trip looks, so that I pack 
 
 ## Summary
 
-- **Epics:** 8 (including Epic 0: Platform Foundation)
-- **Stories:** 90 in this document (14 Epic 0 infrastructure + 76 feature stories, including 34 in Epic 7)
-- **Epic 6 tracker:** one backlog story, CC-6.15b.
+- **Epics:** 9 (including Epic 0: Platform Foundation)
+- **Stories:** 108 in this document (14 Epic 0 infrastructure + 94 feature stories, including 34 in
+  Epic 7 and 14 in Epic 8)
+- **Epic 6 tracker:** four ready stories, CC-6.15b to CC-6.15e, one per Expo SDK step.
 - **Sequential dependency chains:** Epic 0 → all other epics (critical path); Epic 6 chains are listed under Parallelization hints
 - **Estimated cadence:** Sprint 0 and Phases 1 to 3 are complete. Size Epic 7 lane by lane as each lane starts.
 - **Total duration:** The original 7-8 sprint estimate is retired because it treated the four former Epic 6 feature packages as single-session stories.

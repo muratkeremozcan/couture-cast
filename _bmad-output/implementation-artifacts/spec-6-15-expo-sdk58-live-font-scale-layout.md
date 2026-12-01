@@ -45,7 +45,7 @@ It first ships in stable 0.87.0 and is present through 0.88.1.
 `enableFontScaleChangesUpdatingLayout` is false on 0.81.5 and true on 0.87 and 0.88; commit `4b2aef2` removes the flag in 0.89.
 Expo SDK 57 pins 0.86.3, which lacks the fix. Expo SDK 58 pins 0.88.1 with React 19.3.0 (`expo@58.0.25`, read from the `sdk-58` `bundledNativeModules.json` on 2026-11-12).
 
-**Scope at close (owner ruling, 2026-11-14):** Story 6.15 closed after Step 0 (PR #226, `814ce811`) and its review follow-ups (PR #229, `f49027e4`, and PR #230). Steps 1 to 4 below, SDK 55 to 58, moved to Story 6.15b (`6-15b-expo-sdk-55-58-upgrade`, backlog); this spec stays their plan.
+**Scope at close (owner ruling, 2026-11-14):** Story 6.15 closed after Step 0 (PR #226, `814ce811`) and its review follow-ups (PR #229, `f49027e4`, and PR #230). Steps 1 to 4 below, SDK 55 to 58, moved to Story 6.15b; on 2026-12-01 that story split into one story per step (CC-6.15b SDK 55, CC-6.15c SDK 56, CC-6.15d SDK 57, CC-6.15e SDK 58 in `epics.md` and `sprint-status.yaml`); this spec stays their plan.
 
 **Approach:** One story, five sequential steps: pre-work on SDK 54, then SDK 55, 56, 57 and 58, one SDK at a time as Expo recommends.
 Each step is its own pull request, merged to `main` through the full merge gate before the next step starts, so `main` holds a green app at every SDK. Shippable at every step means Android, the only platform distributed today (`deploy-mobile.yml:56` builds Android only); every iOS release stays held until the D11 physical-device gates pass (coordinator 2026-11-12, R2-01).

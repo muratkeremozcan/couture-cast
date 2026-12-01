@@ -3,7 +3,7 @@ title: 'Story CC-7.7: Signed-in shell without flashes'
 type: feature
 ticket: '7-7-signed-in-shell-without-flashes'
 created: '2026-11-25'
-status: in-review
+status: done
 baseline_revision: '11c26918aff1b599c824f39ac2a0945d38abe6fe'
 route: full
 route_source: auto

@@ -4,7 +4,7 @@ Updated: 2026-10-20. Administrative approval and implementation-status record.
 Updated: 2026-11-11. D1 amendment: a key PostHog omits resolves closed to its declared default; bounded throw-path deferral.
 Updated: 2026-11-11. D2 amendment: append runs in the database, four round trips per batch.
 
-Status: in-progress; both independent story reviews are READY for implementation.
+Status: done
 Amendment provenance: document editor verified as GPT-6.1-Sol high. Final independent
 TEA approval comes from the fresh verified `gpt-6-astra high` reviewer recorded below.
 Parent: [Story 6.5](spec-6-5-realtime-engagement-notifications.md).

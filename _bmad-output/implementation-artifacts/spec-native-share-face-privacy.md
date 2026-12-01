@@ -3,7 +3,7 @@ title: 'Step 101: Cover faces in native Community Share cards'
 type: feature
 ticket: ''
 created: '2026-11-30'
-status: in-review
+status: done
 baseline_revision: 'ca372f5f2815192dfdc19f97744a3af1c4caab7f'
 route: full
 route_source: auto

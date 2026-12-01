@@ -2,7 +2,7 @@
 title: 'Deferred backlog wave 1 — API runtime defects'
 type: 'bugfix'
 created: '2026-08-20'
-status: 'in-review'
+status: 'done'
 baseline_commit: '08112aa671847cac854eb4b6b9a4ba000139126e'
 review_loop_iteration: 0
 context:
