@@ -1,5 +1,7 @@
 // Learning path Step 33: Affiliate "Shop this look" CTA.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-33-affiliate-shop-this-look-cta
+// Learning path Step 107: Affiliate catalog validation and the neutral outfit card.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-107-affiliate-catalog-validation-and-the-neutral-outfit-card
 // Story 5.1 Task 7 owner: the web commerce preference client.
 import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -11,10 +13,13 @@ import {
   commerceErrorMessage,
   getCommercePreferenceFromWeb,
   hasWebSession,
+  mintAffiliateClickFromWeb,
   updateCommercePreferenceFromWeb,
 } from './commerce'
+import { COMMERCE_OFFER_NOT_FOUND_MESSAGE } from '@couture/api-client/contracts/http'
 
 const PREFERENCES_PATH = '/api/v1/commerce/preferences'
+const CLICKS_PATH = '/api/v1/commerce/affiliate/clicks'
 
 afterEach(() => {
   window.sessionStorage.clear()
@@ -188,5 +193,35 @@ describe('updateCommercePreferenceFromWeb', () => {
     await expect(
       updateCommercePreferenceFromWeb({ affiliateCtasEnabled: false })
     ).rejects.toThrow('Affiliate suggestions are temporarily unavailable.')
+  })
+})
+
+describe('mintAffiliateClickFromWeb', () => {
+  it('8.4-WEB-LIB-01 rejects a stale offer the catalog validation marked unavailable as a 404, never a 500', async () => {
+    signIn()
+    useMswHandlers(
+      http.post(CLICKS_PATH, () =>
+        HttpResponse.json(
+          {
+            statusCode: 404,
+            message: COMMERCE_OFFER_NOT_FOUND_MESSAGE,
+            error: 'Not Found',
+          },
+          { status: 404 }
+        )
+      )
+    )
+
+    const failure = await mintAffiliateClickFromWeb({
+      offerId: 'offer-1',
+      recommendationId: 'look-1',
+      surface: 'web_hero',
+    }).catch((error: unknown) => error)
+
+    expect(failure).toBeInstanceOf(CommerceRequestError)
+    expect(failure).toMatchObject({
+      status: 404,
+      message: COMMERCE_OFFER_NOT_FOUND_MESSAGE,
+    })
   })
 })

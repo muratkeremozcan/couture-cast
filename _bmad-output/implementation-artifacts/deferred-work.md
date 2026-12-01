@@ -33,6 +33,10 @@ later story does not have to rediscover the reasoning.
   `{clickToken}` present). A scheduled validation sweep over the catalog is a
   real gap, not an oversight.
   [Source: prd.md, NFR Integration 2]
+  **Closed 2026-12-01 by CC-8.4 (PR #PENDING):** the weekly
+  `affiliate-catalog-validation` worker job validates every offer and partner
+  with the same rules and records the latest result in `AffiliateOfferHealth`
+  and `CommercePartnerHealth`.
 
 - **No neutral-card fallback for an unavailable partner feed.** Also PRD NFR
   Integration 2. Story 5.1 has no feed and no validation job, so bad catalog
@@ -40,6 +44,10 @@ later story does not have to rediscover the reasoning.
   500 with `COMMERCE_OFFER_INVALID_MESSAGE`, creates no click row, and logs at
   `error`. A neutral card requires a feed-health signal that does not exist yet.
   [Source: prd.md, NFR Integration 2]
+  **Closed 2026-12-01 by CC-8.4 (PR #PENDING):** every catalog read skips an
+  unavailable offer or partner, so the card renders without the shop action on
+  web and native; a click on one answers 404, and the per-request guard marks a
+  newly broken row unavailable and answers 404, so the 500 is gone.
 
 - **The outfit detail view CTA is not implemented.** PRD Key Interactions
   describes a "full-screen look with garment cards ... optional click-to-buy

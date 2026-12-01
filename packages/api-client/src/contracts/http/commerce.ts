@@ -273,15 +273,6 @@ export const COMMERCE_OFFER_NOT_FOUND_MESSAGE = 'Affiliate offer not found.'
  */
 export const COMMERCE_SPONSORSHIP_NOT_FOUND_MESSAGE = 'Community sponsorship not found.'
 
-/**
- * Operator error surfaced as a user-visible failure: a catalog row whose
- * resolved URL does not parse, is not https, carries userinfo, points off the
- * partner's allowed host, or lacks the {clickToken} placeholder. No click row is
- * created and nothing is redirected.
- */
-export const COMMERCE_OFFER_INVALID_MESSAGE =
-  'Affiliate offer is not configured correctly.'
-
 export const COMMERCE_DISABLED_MESSAGE =
   'Affiliate suggestions are temporarily unavailable.'
 
@@ -454,17 +445,9 @@ export function registerCommerceContracts(
         },
       },
       404: {
-        description: `No eligible community sponsorship for a community surface ("${COMMERCE_SPONSORSHIP_NOT_FOUND_MESSAGE}"), or an unknown, inactive, or out-of-window offer ("${COMMERCE_OFFER_NOT_FOUND_MESSAGE}")`,
+        description: `No eligible community sponsorship for a community surface ("${COMMERCE_SPONSORSHIP_NOT_FOUND_MESSAGE}"), or an unknown, inactive, out-of-window or unavailable offer, including one whose resolved URL fails validation at click time ("${COMMERCE_OFFER_NOT_FOUND_MESSAGE}")`,
         content: {
           'application/json': { schema: commonSchemas.notFoundHttpErrorSchema },
-        },
-      },
-      500: {
-        description: `The offer's resolved URL failed validation ("${COMMERCE_OFFER_INVALID_MESSAGE}")`,
-        content: {
-          'application/json': {
-            schema: commonSchemas.internalServerErrorHttpErrorSchema,
-          },
         },
       },
       503: {

@@ -1,5 +1,7 @@
 // Learning path Step 47: Sponsored community highlights.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-47-sponsored-community-highlights
+// Learning path Step 107: Affiliate catalog validation and the neutral outfit card.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-107-affiliate-catalog-validation-and-the-neutral-outfit-card
 // Story 6.7b: the sponsorship eligibility rule against real PostgreSQL. Every
 // data row of the I/O matrix runs through the one batched query the community
 // reads and the click re-check share, in a database this file owns.
@@ -208,6 +210,58 @@ describe('6.7b eligibility rule (real SQL)', () => {
     expect(
       await eligiblePostIds([...posts.map((post) => post.postId), control.postId])
     ).toEqual([control.postId])
+  })
+
+  it('8.4-INT-030 an offer or partner the catalog validation marked unavailable gives no sponsored block, and the next passing run brings it back', async () => {
+    const brokenOffer = await seedOffer(prisma, partner.id)
+    const downPartner = await seedPartner(prisma)
+    const downPartnerOffer = await seedOffer(prisma, downPartner.id)
+    await prisma.affiliateOfferHealth.create({
+      data: {
+        offer_id: brokenOffer.id,
+        available: false,
+        failure_reason: 'host_not_allowed',
+        checked_at: new Date(),
+      },
+    })
+    await prisma.commercePartnerHealth.create({
+      data: {
+        partner_id: downPartner.id,
+        available: false,
+        failure_reason: 'all_entries_failed',
+        entries_checked: 1,
+        entries_failed: 1,
+        checked_at: new Date(),
+      },
+    })
+    const brokenPost = await livePost(brokenOffer.id)
+    const downPartnerPost = await livePost(downPartnerOffer.id)
+    const control = await livePost()
+
+    expect(
+      await eligiblePostIds([brokenPost.postId, downPartnerPost.postId, control.postId])
+    ).toEqual([control.postId])
+    // The click re-check reads the same gate through the offer filter.
+    await expect(
+      repository.findEligibleCommunitySponsorships(
+        [brokenPost.postId],
+        'US',
+        brokenOffer.id
+      )
+    ).resolves.toEqual([])
+
+    await prisma.affiliateOfferHealth.update({
+      where: { offer_id: brokenOffer.id },
+      data: { available: true, failure_reason: null },
+    })
+    await prisma.commercePartnerHealth.update({
+      where: { partner_id: downPartner.id },
+      data: { available: true, failure_reason: null, entries_failed: 0 },
+    })
+
+    expect(
+      await eligiblePostIds([brokenPost.postId, downPartnerPost.postId, control.postId])
+    ).toEqual([brokenPost.postId, control.postId, downPartnerPost.postId].sort())
   })
 
   it("6.7b-INT-005 a region-specific offer needs an exact region match while '*' matches every region", async () => {

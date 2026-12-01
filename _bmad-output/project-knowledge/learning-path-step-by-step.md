@@ -1,6 +1,7 @@
 # Couture Cast Learning Path (step by step)
 
 Updated: 2026-12-01.
+Added Step 107 for affiliate catalog validation and the neutral outfit card.
 Added Step 106 for CC-8.3, community backend correctness.
 Added Step 105 for AI look ideas on a direct OpenAI provider.
 Added Step 103 for the iOS Home and native Share nightly journeys.
@@ -191,7 +192,9 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: [Step 106](#step-106-community-backend-correctness).
+- Latest step: [Step 107](#step-107-affiliate-catalog-validation-and-the-neutral-outfit-card).
+  Validate the affiliate catalog weekly and fall back to the neutral outfit card.
+- Previous completed step: [Step 106](#step-106-community-backend-correctness).
   Re-screen a failed post, seek the feed index, sweep orphaned photos and count queue jobs.
 - Previous completed step: [Step 105](#step-105-ai-look-ideas-on-a-direct-openai-provider).
   Send look ideas to one pinned OpenAI snapshot with `store: false`, behind the same switches.
@@ -24280,3 +24283,91 @@ Integration:
   covers old, young, referenced and foreign paths and a failed listing.
 - [Queue health](../../apps/api/integration/queue-health.integration.spec.ts) covers reachable,
   refused and silent Redis through the route.
+
+## Step 107: Affiliate catalog validation and the neutral outfit card
+
+**User/business impact**
+
+A broken partner link no longer reaches members. The outfit card from
+[Step 33](#step-33-affiliate-shop-this-look-cta) drops its shop action when the catalog row or
+its partner fails validation, and a tap on an offer a client still holds answers 404 with the
+existing inline error. Nothing answers 500 for bad catalog data any more. The shop action comes
+back after the next passing run.
+
+**Key takeaways**
+
+- One validator, two callers. The weekly job and the click endpoint both run
+  `buildAffiliateRedirectUrl`, so a row cannot pass one and fail the other.
+- Health is the latest result per offer and per partner, in two private tables. A row with no
+  result has not been validated yet and counts as available.
+- One SQL predicate in the four catalog reads (outfit, advisor, click and community
+  sponsorship) is the whole fallback. Clients already render a card with `shopThisLook: null`.
+- The click-time guard records a newly broken row unavailable and answers 404, so the next
+  ritual hides it before the weekly run.
+- Validation is string rules only. No request goes to a partner host.
+
+**Hard-won lessons from the implementation and code review of this story**
+
+- The worker builds services by hand (`workers/bootstrap.ts`), so a new job is a scheduler
+  constant, a constructor call and a job-name branch, plus the matching bootstrap spec mock.
+- One transaction per run with `INSERT ... ON CONFLICT` keeps a failed or overlapping run from
+  leaving half the catalog on new results.
+
+**Story/Task mapping**
+
+Step 107 follows main `d76888103a868af9cc3a65cd27a8fa9691f3c439`. It covers every task of
+CC-8.4 and closes deferred-work entries L30 and L37 (PRD NFR Integration 2).
+
+**Story reference**
+
+[Story spec](../implementation-artifacts/spec-8-4-affiliate-catalog-validation-neutral-fallback.md).
+
+**Cross-links**
+
+[Step 33](#step-33-affiliate-shop-this-look-cta).
+
+**Sequence to follow**
+
+1. Read Decisions 1 to 6 in the spec: storage, entry rule, partner rule, gate, click path and
+   schedule.
+2. Follow `AffiliateCatalogValidationService.validateCatalog` from `listCatalogForValidation`
+   through `evaluateCatalog` to `saveCatalogHealth`.
+3. Read `catalogHealthGateSql` and the four reads that use it, then the click guard in
+   `AffiliateClickService.resolveRedirectUrl`.
+
+**Task owner map**
+
+| Row             | Owner                                                                                                      |
+| --------------- | ---------------------------------------------------------------------------------------------------------- |
+| Health tables   | [Migration](../../packages/db/prisma/migrations/20261201120000_add_affiliate_catalog_health/migration.sql) |
+| Validation run  | [Catalog validation service](../../apps/api/src/modules/commerce/affiliate-catalog-validation.service.ts)  |
+| Health gate     | [Commerce repository](../../apps/api/src/modules/commerce/commerce.repository.ts)                          |
+| Click guard     | [Click service](../../apps/api/src/modules/commerce/affiliate-click.service.ts)                            |
+| Weekly schedule | [Billing queue schedulers](../../apps/api/src/modules/commerce/billing-reconciliation.scheduler.ts)        |
+| Worker dispatch | [Worker bootstrap](../../apps/api/src/workers/bootstrap.ts)                                                |
+
+**Tests that cover this step**
+
+- [Validation unit tests](../../apps/api/src/modules/commerce/affiliate-catalog-validation.service.spec.ts)
+  cover every rejection reason through the shared validator, the partner roll-up and log hygiene.
+- [Validation integration](../../apps/api/integration/commerce-affiliate-validation.integration.spec.ts)
+  covers the pass, fail, partner, recovery, fail-closed and concurrent runs on Postgres.
+- [Offer selection integration](../../apps/api/integration/commerce-affiliate-offers.integration.spec.ts)
+  and [click integration](../../apps/api/integration/commerce-affiliate-clicks.integration.spec.ts)
+  cover the gate on outfit, advisor and click reads, and the 404 that replaced the 500.
+- [Community sponsorship eligibility](../../apps/api/integration/community-sponsorship-eligibility.integration.spec.ts)
+  covers the sponsored card.
+- [Scheduler spec](../../apps/api/src/modules/commerce/billing-reconciliation.scheduler.spec.ts)
+  and [bootstrap spec](../../apps/api/src/workers/bootstrap.spec.ts) pin the weekly pattern and
+  the job routing.
+- [Web neutral card](../../playwright/tests/today-outfit-commerce-neutral.spec.ts) proves the card
+  without the shop block, the 404 inline error with no navigation, and recovery.
+- [Commerce API journey](../../playwright/tests/api/commerce-affiliate.api.spec.ts) runs a broken
+  row on the real API: the click answers 404 and records `not_https`, the ritual drops the offer,
+  and a passing run restores it with a 201 click. The
+  [catalog health helper](../../playwright/support/helpers/commerce-catalog-health.ts) seeds it.
+- [Web commerce client](../../apps/web/src/lib/commerce.test.ts) and
+  [web CTA](../../apps/web/src/app/components/today-outfit-commerce.test.tsx) map the 404 to the
+  existing error.
+- [Mobile outfit card](../../apps/mobile/components/hero/outfit-recommendation-card.test.tsx)
+  covers the neutral card, the 404 error with no browser open, and the returning block.

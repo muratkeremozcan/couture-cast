@@ -30721,21 +30721,11 @@
             }
           },
           "404": {
-            "description": "No eligible community sponsorship for a community surface (\"Community sponsorship not found.\"), or an unknown, inactive, or out-of-window offer (\"Affiliate offer not found.\")",
+            "description": "No eligible community sponsorship for a community surface (\"Community sponsorship not found.\"), or an unknown, inactive, out-of-window or unavailable offer, including one whose resolved URL fails validation at click time (\"Affiliate offer not found.\")",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/NotFoundHttpError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "The offer's resolved URL failed validation (\"Affiliate offer is not configured correctly.\")",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InternalServerErrorHttpError"
                 }
               }
             }

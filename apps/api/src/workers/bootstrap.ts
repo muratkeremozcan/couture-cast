@@ -58,7 +58,9 @@ import {
   WeatherAlertFanoutQueue,
   type AlertFanoutJobData,
 } from '../modules/alerts/weather-alert-fanout.queue'
+import { AffiliateCatalogValidationService } from '../modules/commerce/affiliate-catalog-validation.service'
 import {
+  AFFILIATE_CATALOG_VALIDATION_JOB_NAME,
   BILLING_RECONCILIATION_JOB_NAME,
   COMMERCE_RETENTION_JOB_NAME,
   registerBillingReconciliationSchedulers,
@@ -265,8 +267,10 @@ export async function startWorkers(state: WorkerProcessState) {
       premiumEntitlementService,
       telemetryService
     )
-    const commerceRetentionService = new CommerceRetentionService(
-      new CommerceRepository(prisma)
+    const commerceRepository = new CommerceRepository(prisma)
+    const commerceRetentionService = new CommerceRetentionService(commerceRepository)
+    const affiliateCatalogValidationService = new AffiliateCatalogValidationService(
+      commerceRepository
     )
 
     await registerBillingReconciliationSchedulers(billingReconciliationQueue)
@@ -295,9 +299,10 @@ export async function startWorkers(state: WorkerProcessState) {
     )
 
     workers.push(
-      // One consumer, one process group (the bootstrap.ts:144-151 rule): both
-      // billing jobs are DB/HTTP-bound sweeps, serial on purpose so a slow
-      // ledger cannot stack concurrent sweeps against RC's rate limits.
+      // One consumer, one process group (the bootstrap.ts:144-151 rule): every
+      // job on this queue is a DB/HTTP-bound sweep, serial on purpose so a slow
+      // ledger cannot stack concurrent sweeps against RC's rate limits, and so
+      // two catalog validation runs never overlap on one worker.
       createWorker(
         'billing-reconciliation',
         async (job) => {
@@ -307,6 +312,10 @@ export async function startWorkers(state: WorkerProcessState) {
           }
           if (job.name === COMMERCE_RETENTION_JOB_NAME) {
             await commerceRetentionService.pruneExpiredCommerceRecords()
+            return
+          }
+          if (job.name === AFFILIATE_CATALOG_VALIDATION_JOB_NAME) {
+            await affiliateCatalogValidationService.validateCatalog()
             return
           }
           logger.warn({ jobName: job.name }, 'Unknown billing-reconciliation job')

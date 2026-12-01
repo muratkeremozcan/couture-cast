@@ -419,18 +419,18 @@ model UserProfile {
 }
 
 model GuardianConsent {
-  id                 String        @id @default(cuid())
-  guardian           User          @relation("GuardianRole", fields: [guardian_id], references: [id])
+  id                 String         @id @default(cuid())
+  guardian           User           @relation("GuardianRole", fields: [guardian_id], references: [id])
   guardian_id        String
-  teen               User          @relation("TeenRole", fields: [teen_id], references: [id])
+  teen               User           @relation("TeenRole", fields: [teen_id], references: [id])
   teen_id            String
-  consent_level      ConsentLevel  @default(read_only)
-  consent_granted_at DateTime      @default(now())
+  consent_level      ConsentLevel   @default(read_only)
+  consent_granted_at DateTime       @default(now())
   revoked_at         DateTime?
   ip_address         String?
   revoked_ip_address String?
-  status             ConsentStatus @default(pending)
-  created_at         DateTime      @default(now())
+  status             ConsentStatus  @default(pending)
+  created_at         DateTime       @default(now())
   photo_ai_grants    PhotoAiGrant[]
 
   @@unique([guardian_id, teen_id])
@@ -1511,27 +1511,46 @@ model OutfitCapsuleGarment {
 /// rows arrive by seed or migration. Carries no user_id, so RLS is enabled with
 /// no grant to the `authenticated` role.
 model CommercePartner {
-  id                 String                @id @default(cuid())
-  slug               String                @unique
+  id                 String                 @id @default(cuid())
+  slug               String                 @unique
   display_name       String
   /// Registrable host the outbound deep link must equal, or be a dot-suffix of,
   /// after IDN normalization. `shop.example.com` matches `example.com`;
   /// `notexample.com` does not.
   allowed_host       String
-  status             CommercePartnerStatus @default(inactive)
+  status             CommercePartnerStatus  @default(inactive)
   /// The NAME of the environment variable holding this partner's webhook
   /// signing secret, never the secret itself. A check constraint pins it to
   /// ^COMMERCE_PARTNER_[A-Z0-9_]{1,40}_WEBHOOK_SECRET$ so a database row can
   /// never address an arbitrary environment variable.
   webhook_secret_ref String
-  created_at         DateTime              @default(now())
-  updated_at         DateTime              @updatedAt
+  created_at         DateTime               @default(now())
+  updated_at         DateTime               @updatedAt
   offers             AffiliateOffer[]
   clicks             AffiliateClick[]
   conversions        AffiliateConversion[]
+  health             CommercePartnerHealth?
 
   @@index([status, slug])
   @@map("CommercePartner")
+}
+
+/// Story 8.4: the latest weekly catalog validation result for one partner.
+/// `failure_reason` is `invalid_allowed_host` or `all_entries_failed` when
+/// `available` is false and NULL otherwise (migration check constraints). An
+/// unavailable partner hides every offer it owns from every catalog read. A
+/// partner with no row has not been validated yet and counts as available.
+/// RLS: enabled with zero policies and zero grants, like the catalog.
+model CommercePartnerHealth {
+  partner         CommercePartner @relation(fields: [partner_id], references: [id], onDelete: Cascade)
+  partner_id      String          @id
+  available       Boolean
+  failure_reason  String?
+  entries_checked Int
+  entries_failed  Int
+  checked_at      DateTime
+
+  @@map("CommercePartnerHealth")
 }
 
 /// Story 5.1: one publication row per (partner, garment slot, region) window.
@@ -1591,10 +1610,29 @@ model AffiliateOffer {
   updated_at         DateTime                   @updatedAt
   clicks             AffiliateClick[]
   sponsorships       CommunityPostSponsorship[]
+  health             AffiliateOfferHealth?
 
   @@index([status, locale_region, garment_category, priority(sort: Desc)])
   @@index([partner_id])
   @@map("AffiliateOffer")
+}
+
+/// Story 8.4: the latest catalog validation result for one offer, written by
+/// the weekly `affiliate-catalog-validation` job and by the click-time guard
+/// when it rejects a resolved URL. `failure_reason` is the
+/// `AffiliateRedirectRejection` the shared validator returned when `available`
+/// is false and NULL otherwise (migration check constraints). It never holds
+/// the template, the resolved URL or a token. An offer with no row has not been
+/// validated yet and counts as available.
+/// RLS: enabled with zero policies and zero grants, like the catalog.
+model AffiliateOfferHealth {
+  offer          AffiliateOffer @relation(fields: [offer_id], references: [id], onDelete: Cascade)
+  offer_id       String         @id
+  available      Boolean
+  failure_reason String?
+  checked_at     DateTime
+
+  @@map("AffiliateOfferHealth")
 }
 
 /// RLS: owner-only, deliberately NOT guardian-shared. A purchase-intent signal
@@ -2474,13 +2512,13 @@ model CommunityPostSponsorship {
 /// dropping the look. Ownership is enforced via user_id FK (ON DELETE CASCADE) + RLS
 /// and strict API owner scoping on every garment lookup.
 model SavedLook {
-  id                       String          @id @default(cuid())
-  user                     User            @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  id                       String             @id @default(cuid())
+  user                     User               @relation(fields: [user_id], references: [id], onDelete: Cascade)
   user_id                  String
   source                   SavedLookSource
   look_id                  String
   weather                  String
-  worn_on                  DateTime?       @db.Date
+  worn_on                  DateTime?          @db.Date
   title                    String?
   anchor_garment_id        String?
   anchor_snapshot          Json?
@@ -2488,12 +2526,12 @@ model SavedLook {
   swaps                    Json
   collection               String?
   comfort                  Json?
-  revision                 Int             @default(0)
+  revision                 Int                @default(0)
   idempotency_key          String?
   idempotency_payload_hash String?
   deleted_at               DateTime?
-  created_at               DateTime        @default(now())
-  updated_at               DateTime        @updatedAt
+  created_at               DateTime           @default(now())
+  updated_at               DateTime           @updatedAt
   wear_log_actions         WearLogAction[]
   trip_day_selections      TripDaySelection[]
 
