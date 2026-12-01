@@ -3,7 +3,7 @@ title: 'Story CC-8.2: AI look ideas on a direct OpenAI provider'
 type: feature
 ticket: '8-2-ai-look-ideas-direct-openai-provider'
 created: '2026-12-01'
-status: in-review
+status: done
 baseline_revision: '88a95ddaf2e6e80b81cf2b155e0c574cc979be58'
 route: full
 route_source: auto
