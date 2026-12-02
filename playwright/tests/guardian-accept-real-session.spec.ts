@@ -17,7 +17,7 @@ import {
   readCommunityMailCode,
   realCommunityEmail,
   realSessionSkipReason,
-  recordStandInIdentity,
+  recordSignupIdentity,
   signupRealCommunityAppUser,
 } from '../support/helpers/community-real-session'
 import type { ApiRequestFixture } from '../support/helpers/api-test'
@@ -55,7 +55,7 @@ function birthdate(age: number) {
 /** A fresh address, recorded for the run's Auth cleanup before GoTrue creates its user. */
 function newPerson(label: string) {
   const email = realCommunityEmail()
-  recordStandInIdentity(email, label)
+  recordSignupIdentity(email, label)
   return email
 }
 

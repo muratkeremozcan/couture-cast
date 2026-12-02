@@ -263,9 +263,29 @@ describe('write-ahead identity records (R53)', () => {
   it('R53-RS-03 never issues an OTP for a pending row', () => {
     const rows = [{ email: EMAIL, pending: true }]
     expect(findIssuableAccount(rows, EMAIL)).toBeUndefined()
+    expect(
+      findIssuableAccount(
+        [{ email: EMAIL, pending: true, issueMode: 'generated' }],
+        EMAIL
+      )
+    ).toBeUndefined()
     expect(findIssuableAccount([...rows, { email: EMAIL }], EMAIL)).toEqual({
       email: EMAIL,
     })
+  })
+
+  it('R53-RS-03b forwards a pending real-email signup address to local Auth, and no other', () => {
+    // Story 8.1: the app's own OTP request creates the Auth user of an address that signs up.
+    const signup = { email: EMAIL, pending: true, issueMode: 'real-email' }
+    expect(findIssuableAccount([signup], EMAIL)).toEqual(signup)
+    expect(findIssuableAccount([signup], OTHER_EMAIL)).toBeUndefined()
+    expect(findIssuableAccount([signup], EMAIL.toUpperCase())).toBeUndefined()
+    expect(
+      findIssuableAccount(
+        [{ ...signup, email: 'someone@example.com' }],
+        'someone@example.com'
+      )
+    ).toBeUndefined()
   })
 
   it('R53-RS-04 resolves pending rows by address: deletes a found user, drops an absent one, keeps a failed lookup', async () => {

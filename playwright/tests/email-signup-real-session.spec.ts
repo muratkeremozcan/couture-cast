@@ -17,7 +17,7 @@ import {
   realCommunityEmail,
   realSessionPublicAuth,
   realSessionSkipReason,
-  recordStandInIdentity,
+  recordSignupIdentity,
 } from '../support/helpers/community-real-session'
 import { CONSENT_REQUIRED_TAG } from '../../scripts/e2e-real-session/harness.mjs'
 
@@ -104,7 +104,7 @@ function recordSignupOrder(page: Page) {
 /** A fresh address, recorded for the run's Auth cleanup before GoTrue creates its user. */
 function newPerson(label: string) {
   const email = realCommunityEmail()
-  recordStandInIdentity(email, label)
+  recordSignupIdentity(email, label)
   return email
 }
 

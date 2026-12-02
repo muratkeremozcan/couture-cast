@@ -45,7 +45,7 @@ function recordProbe(name: string, result: Record<string, unknown>) {
 }
 
 test(
-  'N1 a verified Auth identity without an app account is denied by the sign-in UI',
+  'N1 a verified Auth identity without an app account gets no app access and is sent to the finish step',
   // The 401 profile response is the subject of this test. The auto networkErrorMonitor
   // fixture would otherwise fail the test before its assertions run.
   { annotation: [{ type: 'skipNetworkMonitoring' }] },
@@ -65,13 +65,27 @@ test(
     await page.locator('input[name="code"]').fill(readGeneratedCommunityCode(account))
     await page.locator('button[type="submit"]').click()
 
+    // Story 8.1: a verified identity with no account is a signup in progress. The API still
+    // gives it nothing (401), and the sign-in door sends it to the finish step for the
+    // birthdate instead of a member surface.
     expect((await profile).status()).toBe(401)
-    await expect(page.getByRole('status')).not.toHaveText('')
-    await expect(page.getByRole('status')).not.toHaveText(/Check your email/)
-    await expect(page).toHaveURL(/\/signin$/)
+    await expect(page).toHaveURL(/\/signup\/finish$/)
+    await expect(page.getByTestId('finish-signup-email')).toHaveText(account.email)
+    // No member bearer is published: the web session stores one only for a verified account.
     expect(
       await page.evaluate((key) => sessionStorage.getItem(key), bearerKey)
     ).toBeNull()
+    // Reaching the finish step stores nothing: no app account exists for the address.
+    const prisma = new PrismaClient({ datasourceUrl: process.env.DATABASE_URL })
+    try {
+      expect(
+        await prisma.user.count({
+          where: { email: { equals: account.email, mode: 'insensitive' } },
+        })
+      ).toBe(0)
+    } finally {
+      await prisma.$disconnect()
+    }
 
     const bearer = await verifyRealCommunityOtp(account)
     expect((await profileWithBearer(apiRequest, bearer)).status).toBe(401)

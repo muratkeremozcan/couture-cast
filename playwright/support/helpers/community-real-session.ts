@@ -480,6 +480,23 @@ export function recordStandInIdentity(email: string, label: string) {
 }
 
 /**
+ * Story 8.1: an address that signs up through the app with an email code (the signup screen,
+ * a guardian accepting an invitation). The Auth user does not exist until the app's OTP request
+ * creates it, so the address is recorded write-ahead as a pending `real-email` row: the Auth
+ * harness forwards that request to local Auth, which creates the user and mails the code to
+ * Mailpit, and the run's cleanup deletes whatever user carries the address.
+ */
+export function recordSignupIdentity(email: string, label: string) {
+  recordPendingIdentity(harnessDirectory(), {
+    appUserId: null,
+    email,
+    mapping: 'no-app-account',
+    issueMode: 'real-email',
+    label,
+  })
+}
+
+/**
  * The local Auth users carrying `email` (case-insensitive) with their identity providers. The
  * Admin listing omits identities, so each match is read again by id.
  */
