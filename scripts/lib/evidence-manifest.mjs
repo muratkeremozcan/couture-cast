@@ -50,6 +50,14 @@ const HARNESS_DATA = [
  * named by repository path, which a harness spawns). Data a harness reads by repository path is
  * listed here; evidence-manifest.test.mjs fails when a harness names one its leg does not cover.
  */
+// CodeRabbit on PR 343: an Android job that starts local Supabase first exports its host ports
+// from the port file through this action and script, and the harness reads them, so a port-only
+// change reruns every leg such a job runs (android-native.yml: live font, Test Store, upgrade).
+const CI_SUPABASE_PORTS = [
+  '.github/supabase-ci-ports.env',
+  '.github/actions/configure-ci-supabase-ports/action.yml',
+  'scripts/ci/ci-supabase-ports.mjs',
+]
 // The story68 harness and the Gradle retry its Android build runs through (PR 256), a script
 // story68-native-build.mjs spawns by repository path.
 const STORY68_HARNESS = [
@@ -68,6 +76,7 @@ export const LEGS = {
       ...HARNESS_DATA,
       'scripts/lib/evidence-manifest.mjs',
       '.github/workflows/android-native.yml',
+      ...CI_SUPABASE_PORTS,
     ],
     globs: ['scripts/lib/live-font-*'],
     entries: [
@@ -103,6 +112,7 @@ export const LEGS = {
       ...HARNESS_DATA,
       'scripts/lib/evidence-manifest.mjs',
       '.github/workflows/android-native.yml',
+      ...CI_SUPABASE_PORTS,
     ],
     globs: [],
     entries: [
@@ -124,6 +134,7 @@ export const LEGS = {
       ...HARNESS_DATA,
       '.github/workflows/android-native.yml',
       '.github/workflows/ios-native-jobs.yml',
+      ...CI_SUPABASE_PORTS,
     ],
     globs: [],
     entries: [

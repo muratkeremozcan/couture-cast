@@ -190,6 +190,17 @@ describe('android-test-store', () => {
     store(w).steps.find((item) => item.with?.name === ARTIFACTS.testStore.name).if =
       'always()'
   })
+  // CodeRabbit on PR 343.
+  rejected(
+    'Test Store evidence without its run attempt',
+    /must name its run attempt/,
+    (w) => {
+      const item = store(w).steps.find(
+        (entry) => entry.with?.name === ARTIFACTS.testStore.name
+      )
+      item.with.name = 'android-test-store-${{ matrix.leg }}'
+    }
+  )
   rejected(
     'a scan that skips the secret key',
     /the evidence scan does not execute/,
@@ -256,6 +267,24 @@ describe('android-upgrade', () => {
     upgrade(w).steps.find((item) => item.with?.name === ARTIFACTS.upgrade.name).if =
       'always()'
   })
+  // CodeRabbit on PR 343.
+  for (const name of [ARTIFACTS.upgrade.name, ARTIFACTS.upgradeHost.name])
+    rejected(`${name} without its run attempt`, /must name its run attempt/, (w) => {
+      const item = upgrade(w).steps.find((entry) => entry.with?.name === name)
+      item.with.name = name.replace('-${{ github.run_attempt }}', '')
+    })
+  rejected(
+    'upgrade host evidence uploaded before it is selected',
+    /select and scan the host evidence/,
+    (w) => {
+      const rows = upgrade(w).steps
+      const at = rows.findIndex(
+        (item) => item.run === 'node scripts/e2e-share-card/public-evidence.mjs'
+      )
+      const [select] = rows.splice(at, 1)
+      rows.push(select)
+    }
+  )
   rejected('a scan of another directory', /the evidence scan does not execute/, (w) => {
     row(upgrade(w), 'upgrade_scan').run =
       'node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP" "$CC68_HARNESS_DIR"'

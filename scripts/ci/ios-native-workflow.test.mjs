@@ -21,6 +21,7 @@ import {
   LIVE_FONT_ARTIFACT,
   LIVE_FONT_EVIDENCE_JOB,
   APP_RELEASE_PLIST,
+  UPGRADE_ARTIFACT,
   UPGRADE_BASE,
   UPGRADE_BOOT,
   UPGRADE_BUILDS,
@@ -1489,7 +1490,7 @@ describe('the iOS upgrade from the previous step', () => {
   )
   rejected('an upgrade evidence upload before its scan', /then upload/, (jobs) => {
     const rows = upgrade(jobs).steps
-    const at = rows.findIndex((row) => row.with?.name === 'ios-upgrade')
+    const at = rows.findIndex((row) => row.with?.name === UPGRADE_ARTIFACT.name)
     const [upload] = rows.splice(at, 1)
     rows.splice(
       rows.findIndex((row) => row.id === 'upgrade_scan'),
@@ -1497,8 +1498,27 @@ describe('the iOS upgrade from the previous step', () => {
       upload
     )
   })
+  // CodeRabbit on PR 343.
+  rejected(
+    'an upgrade upload named without its run attempt',
+    /must name its run attempt/,
+    (jobs) => {
+      const host = step(
+        upgrade(jobs),
+        (row) => row.with?.name === 'ios-upgrade-host-${{ github.run_attempt }}'
+      )
+      host.with.name = 'ios-upgrade-host'
+    }
+  )
+  rejected(
+    'a shallow live font checkout',
+    /ios-live-font: check out the whole history/,
+    (jobs) => {
+      delete jobs['ios-live-font'].steps[0].with['fetch-depth']
+    }
+  )
   rejected('an unscanned upgrade upload', /scanned upgrade evidence/, (jobs) => {
-    step(upgrade(jobs), (row) => row.with?.name === 'ios-upgrade').if = 'always()'
+    step(upgrade(jobs), (row) => row.with?.name === UPGRADE_ARTIFACT.name).if = 'always()'
   })
   rejected(
     'an upgrade at another commit',

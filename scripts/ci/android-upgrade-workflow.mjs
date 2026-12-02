@@ -52,19 +52,19 @@ const UPGRADE_SHAS = {
 }
 export const ARTIFACTS = Object.freeze({
   testStore: {
-    name: 'android-test-store-${{ matrix.leg }}',
+    name: 'android-test-store-${{ matrix.leg }}-${{ github.run_attempt }}',
     path: '${{ runner.temp }}/android-test-store/evidence/',
     'retention-days': 7,
     'if-no-files-found': 'error',
   },
   upgrade: {
-    name: 'android-upgrade',
+    name: 'android-upgrade-${{ github.run_attempt }}',
     path: '${{ runner.temp }}/android-upgrade/',
     'retention-days': 7,
     'if-no-files-found': 'error',
   },
   upgradeHost: {
-    name: 'android-upgrade-host',
+    name: 'android-upgrade-host-${{ github.run_attempt }}',
     path: '_bmad-output/test-artifacts/story-6-8/runtime/public-evidence/',
     'retention-days': 7,
     'if-no-files-found': 'error',
@@ -86,6 +86,52 @@ const startLogUpload = (step) =>
   step.with?.path === '${{ runner.temp }}/supabase-start/start.log' &&
   step.if === "${{ !cancelled() && steps.supabase.outcome == 'failure' }}"
 const emulator = (step) => step?.uses === 'reactivecircus/android-emulator-runner@v2'
+
+/**
+ * CodeRabbit on PR 343: a rerun of a job keeps its run id, and upload-artifact@v4 refuses a name
+ * an earlier attempt already uploaded (overwrite is off), so every evidence upload of the jobs
+ * Story 6.15b added names its attempt and a rerun keeps the first attempt's evidence beside its
+ * own.
+ */
+export const ATTEMPT = '-${{ github.run_attempt }}'
+export function attemptProblems(name, job, check) {
+  for (const step of steps(job).filter((item) => isUpload(item) && !startLogUpload(item)))
+    check(
+      String(step.with?.name ?? '').endsWith(ATTEMPT) &&
+        step.with?.overwrite === undefined,
+      `${name}: "${step.name ?? step.with?.name}" must name its run attempt (${ATTEMPT}), so a rerun uploads beside the first attempt instead of failing on its name`
+    )
+}
+
+/** The whole history: the job reads commits before HEAD (the previous step, a proof's run). */
+export function fullHistoryProblems(name, job, check, why) {
+  const [checkout] = steps(job)
+  check(
+    checkout?.uses === 'actions/checkout@v4' && checkout.with?.['fetch-depth'] === 0,
+    `${name}: check out the whole history, ${why}`
+  )
+}
+
+export const HOST_EVIDENCE = 'node scripts/e2e-share-card/public-evidence.mjs'
+/**
+ * CodeRabbit on PR 343: the host evidence upload fails on a fresh runner unless the step that
+ * selects and scans it ran first, on every outcome, as an Android API 36 job.
+ */
+export function hostEvidenceProblems(name, job, host, check) {
+  const select = indexOf(
+    job,
+    (step) =>
+      step.run === HOST_EVIDENCE &&
+      step.if === 'always()' &&
+      step.env?.CC68_CI_PLATFORM === 'android' &&
+      String(step.env?.CC68_CI_API) === '36' &&
+      step.env?.CC68_CI_JOB_STATUS === '${{ job.status }}'
+  )
+  check(
+    select >= 0 && select < indexOf(job, (step) => step === host),
+    `${name}: select and scan the host evidence (${HOST_EVIDENCE}) on every outcome before its upload`
+  )
+}
 
 /** A step that must exist on exactly its condition and run its lines, failing its job. */
 function stepProblems(label, step, condition, required, check) {
@@ -151,7 +197,6 @@ export function testStoreProblems(job, check) {
 
 /** The legs, the whole history, the key check before anything is installed, and the API. */
 function testStoreSetupProblems(job, check) {
-  const rows = steps(job)
   check(
     job?.strategy?.['fail-fast'] === false &&
       same(job?.strategy?.matrix, { leg: Object.keys(TEST_STORE_LEGS) }) &&
@@ -160,10 +205,13 @@ function testStoreSetupProblems(job, check) {
       job?.services?.redis?.image === 'redis:7-alpine',
     `${TEST_STORE_JOB}: one leg each of ${Object.keys(TEST_STORE_LEGS).join(', ')}, none cancelling another, on the job's own Redis`
   )
-  check(
-    rows[0]?.uses === 'actions/checkout@v4' && rows[0]?.with?.['fetch-depth'] === 0,
-    `${TEST_STORE_JOB}: check out the whole history, so the upgrade leg finds the previous step`
+  fullHistoryProblems(
+    TEST_STORE_JOB,
+    job,
+    check,
+    'so the upgrade leg finds the previous step'
   )
+  attemptProblems(TEST_STORE_JOB, job, check)
   const keys = byId(job, 'test_store_keys')
   stepProblems(`${TEST_STORE_JOB}: the key check`, keys, undefined, [KEY_CHECK], check)
   check(
@@ -277,10 +325,8 @@ function testStoreRunProblems(job, check) {
 /** android-upgrade: the previous step and this head built, then the journey, scan and upload. */
 export function upgradeProblems(job, check) {
   const rows = steps(job)
-  check(
-    rows[0]?.uses === 'actions/checkout@v4' && rows[0]?.with?.['fetch-depth'] === 0,
-    `${UPGRADE_JOB}: check out the whole history, so the previous step can be found`
-  )
+  fullHistoryProblems(UPGRADE_JOB, job, check, 'so the previous step can be found')
+  attemptProblems(UPGRADE_JOB, job, check)
   const base = byId(job, 'upgrade_base')
   stepProblems(
     `${UPGRADE_JOB}: the previous step's commit`,
@@ -339,6 +385,7 @@ export function upgradeProblems(job, check) {
       host?.if === 'always()',
     `${UPGRADE_JOB}: upload the scanned upgrade evidence as ${ARTIFACTS.upgrade.name} and the host evidence as ${ARTIFACTS.upgradeHost.name}`
   )
+  hostEvidenceProblems(UPGRADE_JOB, job, host, check)
   check(
     ordered([
       indexOf(job, (step) => step === base),

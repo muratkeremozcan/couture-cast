@@ -36,6 +36,9 @@ import {
 import {
   TEST_STORE_JOB,
   UPGRADE_JOB,
+  attemptProblems,
+  fullHistoryProblems,
+  hostEvidenceProblems,
   secretProblems,
   testStoreProblems,
   upgradeProblems,
@@ -189,13 +192,13 @@ export const LIVE_FONT_SCANNED =
   "${{ !cancelled() && steps.live_font_scan.outcome == 'success' }}"
 export const LIVE_FONT_ARTIFACTS = {
   proof: {
-    name: 'android-live-font-proof-${{ matrix.build }}-${{ matrix.screen }}',
+    name: 'android-live-font-proof-${{ matrix.build }}-${{ matrix.screen }}-${{ github.run_attempt }}',
     path: '${{ env.LIVE_FONT_PROOF }}/',
     'retention-days': 7,
     'if-no-files-found': 'error',
   },
   host: {
-    name: 'android-live-font-host-${{ matrix.build }}-${{ matrix.screen }}',
+    name: 'android-live-font-host-${{ matrix.build }}-${{ matrix.screen }}-${{ github.run_attempt }}',
     path: '_bmad-output/test-artifacts/story-6-8/runtime/public-evidence/',
     'retention-days': 7,
     'if-no-files-found': 'error',
@@ -521,6 +524,21 @@ function googleProblems(job, script, check) {
  * emulator, then the secret scan, and the proof uploaded only once the scan cleared it.
  */
 function liveFontProblems(job, check) {
+  // CodeRabbit on PR 343: a reviewed volatile residual names the commit its evidence ran on,
+  // which the proof accepts only as HEAD or an ancestor of it.
+  fullHistoryProblems(
+    LIVE_FONT_JOB,
+    job,
+    check,
+    'so a volatile proof can find the earlier commit its evidence ran on'
+  )
+  attemptProblems(LIVE_FONT_JOB, job, check)
+  hostEvidenceProblems(
+    LIVE_FONT_JOB,
+    job,
+    steps(job).find((step) => same(step.with, LIVE_FONT_ARTIFACTS.host)),
+    check
+  )
   liveFontLegProblems(job, check)
   liveFontManifestProblems(job, check)
   liveFontStepProblems(job, check)
@@ -635,10 +653,12 @@ function liveFontStepProblems(job, check) {
     indexOf(job, (step) => step === services),
     indexOf(job, runs('test -r /dev/kvm && test -w /dev/kvm')),
     indexOf(job, (step) => step.id === 'live_font'),
+    // CodeRabbit on PR 343: the scan reads what the proof wrote, so it follows the proof.
+    indexOf(job, (step) => step.id === 'live_font_scan'),
   ]
   check(
     order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1])),
-    `${LIVE_FONT_JOB}: start Supabase, prepare the runtime, prebuild, build, stop its daemons, start the services, enable KVM, then run the proof`
+    `${LIVE_FONT_JOB}: start Supabase, prepare the runtime, prebuild, build, stop its daemons, start the services, enable KVM, run the proof, then scan it`
   )
   const scan = rows.find((step) => step.id === 'live_font_scan')
   stepProblems(

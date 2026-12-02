@@ -211,6 +211,18 @@ test('every leg resolves on this repository and covers the app inputs', () => {
     '.github/workflows/android-native.yml',
   ])
     assert.match(liveFont[file], /^[0-9a-f]{40}$/, file)
+  // CodeRabbit on PR 343: the CI Supabase port file, the action that exports it and its script
+  // decide the ports every Android job of these legs runs on.
+  const ports = [
+    '.github/supabase-ci-ports.env',
+    '.github/actions/configure-ci-supabase-ports/action.yml',
+    'scripts/ci/ci-supabase-ports.mjs',
+  ]
+  for (const leg of ['live-font', 'test-store', 'upgrade']) {
+    const inputs = writeManifest({ leg, requireClean: false }).inputs
+    for (const file of ports)
+      assert.match(inputs[file], /^[0-9a-f]{40}$/, `${leg}: ${file}`)
+  }
   const detectorFixture = 'playwright/support/fixtures/share-card-worker-portraits.png'
   assert.equal(liveFont[detectorFixture], objectId('HEAD', detectorFixture))
 })

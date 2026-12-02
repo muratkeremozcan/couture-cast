@@ -125,7 +125,7 @@ const UPGRADE_SHAS = Object.freeze({
   UPGRADE_HEAD_SHA: '${{ steps.upgrade_base.outputs.head }}',
 })
 export const UPGRADE_ARTIFACT = {
-  name: 'ios-upgrade',
+  name: 'ios-upgrade-${{ github.run_attempt }}',
   path: '${{ runner.temp }}/ios-upgrade/',
   'retention-days': 7,
   'if-no-files-found': 'error',
@@ -988,6 +988,12 @@ function runtimeProblems(jobs, check) {
  * the canary skips it.
  */
 function liveFontProblems(job, check) {
+  // CodeRabbit on PR 343: a reviewed volatile residual names the commit its evidence ran on, which
+  // the proof accepts only as HEAD or an ancestor of it (live-font-volatile-proof.mjs).
+  check(
+    steps(job)[0]?.with?.['fetch-depth'] === 0,
+    `${LIVE_FONT_JOB}: check out the whole history, so a volatile proof can find the earlier commit its evidence ran on`
+  )
   check(
     job?.needs === undefined && job?.if === LIVE_FONT_IF,
     `${LIVE_FONT_JOB}: start with the run, beside the builds, and skip only under the canary (${LIVE_FONT_IF})`
@@ -1106,6 +1112,16 @@ function upgradeProblems(job, check) {
   check(
     steps(job).filter(upgradeUpload).length === 1,
     `${UPGRADE_JOB}: upload the scanned upgrade evidence once as ${UPGRADE_ARTIFACT.name}`
+  )
+  // CodeRabbit on PR 343: a rerun keeps its run id, and upload-artifact@v4 refuses a name an
+  // earlier attempt uploaded, so every upload names its attempt.
+  check(
+    steps(job)
+      .filter((step) => String(step.uses).startsWith('actions/upload-artifact'))
+      .every((step) =>
+        String(step.with?.name ?? '').endsWith('-${{ github.run_attempt }}')
+      ),
+    `${UPGRADE_JOB}: every upload must name its run attempt, so a rerun uploads beside the first attempt`
   )
 }
 

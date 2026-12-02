@@ -878,9 +878,49 @@ describe('android-native.yml android-live-font', () => {
         'node scripts/run-story68-native.mjs build --platform android'
     }
   )
-  rejected('the build after the emulator', /then run the proof/, (w) =>
+  rejected('the build after the emulator', /enable KVM, run the proof/, (w) =>
     move(w, 'live_font_build', 'live_font_scan')
   )
+  // CodeRabbit on PR 343.
+  rejected('a shallow live font checkout', /check out the whole history/, (w) => {
+    delete live(w).steps[0].with
+  })
+  rejected('the secret scan before the proof', /run the proof, then scan it/, (w) =>
+    move(w, 'live_font_scan', 'live_font')
+  )
+  for (const which of ['proof', 'host'])
+    rejected(
+      `a ${which} upload named without its run attempt`,
+      /must name its run attempt/,
+      (w) => {
+        const row = upload(w, which)
+        row.with.name = row.with.name.replace('-${{ github.run_attempt }}', '')
+      }
+    )
+  rejected(
+    'a proof upload that overwrites the first attempt',
+    /must name its run attempt/,
+    (w) => {
+      upload(w, 'proof').with.overwrite = true
+    }
+  )
+  rejected(
+    'host evidence uploaded before it is selected',
+    /select and scan the host evidence/,
+    (w) => {
+      const rows = live(w).steps
+      const at = rows.findIndex(
+        (item) => item.run === 'node scripts/e2e-share-card/public-evidence.mjs'
+      )
+      const [select] = rows.splice(at, 1)
+      rows.splice(rows.indexOf(upload(w, 'host')) + 1, 0, select)
+    }
+  )
+  rejected('host evidence never selected', /select and scan the host evidence/, (w) => {
+    live(w).steps = live(w).steps.filter(
+      (item) => item.run !== 'node scripts/e2e-share-card/public-evidence.mjs'
+    )
+  })
   rejected('the emulator beside the build daemons', /stop its daemons/, (w) => {
     live(w).steps = live(w).steps.filter(
       (item) => !String(item.run).includes('stop-gradle-daemons.sh')

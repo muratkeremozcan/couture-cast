@@ -417,6 +417,11 @@ jobs:
       LIVE_FONT_PROOF: _bmad-output/test-artifacts/story-6-15/runs/live-font-ci/android-${{ matrix.build }}-${{ matrix.screen }}-${{ github.run_id }}-${{ github.run_attempt }}/proof
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The proof checks a reviewed volatile residual against the commit its evidence ran on,
+          # which must be HEAD or an ancestor of it (live-font-volatile-proof.mjs commitAncestor):
+          # a single-commit checkout knows no ancestor and would refuse a valid proof.
+          fetch-depth: 0
       # First step after checkout: every later step reads the CI Supabase ports
       # (.github/supabase-ci-ports.env) and LOCAL_DATABASE_URL from here.
       - name: Configure the CI Supabase host ports
@@ -558,7 +563,7 @@ jobs:
         if: ${{ !cancelled() && steps.live_font_scan.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
-          name: android-live-font-proof-${{ matrix.build }}-${{ matrix.screen }}
+          name: android-live-font-proof-${{ matrix.build }}-${{ matrix.screen }}-${{ github.run_attempt }}
           path: ${{ env.LIVE_FONT_PROOF }}/
           retention-days: 7
           if-no-files-found: error
@@ -573,7 +578,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: android-live-font-host-${{ matrix.build }}-${{ matrix.screen }}
+          name: android-live-font-host-${{ matrix.build }}-${{ matrix.screen }}-${{ github.run_attempt }}
           path: _bmad-output/test-artifacts/story-6-8/runtime/public-evidence/
           retention-days: 7
           if-no-files-found: error
@@ -801,7 +806,7 @@ jobs:
         if: ${{ !cancelled() && steps.test_store_scan.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
-          name: android-test-store-${{ matrix.leg }}
+          name: android-test-store-${{ matrix.leg }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/android-test-store/evidence/
           retention-days: 7
           if-no-files-found: error
@@ -971,7 +976,7 @@ jobs:
         if: ${{ !cancelled() && steps.upgrade_scan.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
-          name: android-upgrade
+          name: android-upgrade-${{ github.run_attempt }}
           path: ${{ runner.temp }}/android-upgrade/
           retention-days: 7
           if-no-files-found: error
@@ -986,7 +991,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: android-upgrade-host
+          name: android-upgrade-host-${{ github.run_attempt }}
           path: _bmad-output/test-artifacts/story-6-8/runtime/public-evidence/
           retention-days: 7
           if-no-files-found: error
