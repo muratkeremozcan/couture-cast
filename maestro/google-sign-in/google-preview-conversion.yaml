@@ -74,6 +74,12 @@ env:
     label: 'Signup opened from the preview'
 - runFlow: steps/continue-with-google.yaml
 - runFlow: steps/finish-step.yaml
+# Android's hideKeyboard is a Back press (google-finish-android-back.yaml). The birthdate field
+# takes focus on mount, but the keyboard may not be up yet, and then the press leaves the finish
+# step for the signup door: PR 347 android-native 46888297250 failed here on finish-signup-create
+# with the door on screen. Tapping the field first makes sure the keyboard is up.
+- tapOn:
+    id: 'finish-signup-birthdate'
 - hideKeyboard:
     optional: true
 - tapOn:

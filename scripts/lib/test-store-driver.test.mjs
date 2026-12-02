@@ -375,15 +375,22 @@ test('Android: the crash path removes the reverse of the actual proxy and Metro 
   assert.equal(result.pids.length, 1, 'Metro started')
   const lines = result.reverse.trim().split('\n')
   const added = lines
-    .filter((line) => !line.includes('--remove'))
+    .filter((line) => !line.includes('--remove') && !line.includes('--list'))
     .map((line) => line.split(' ').at(-1))
   const removed = lines
     .filter((line) => line.includes('--remove'))
     .map((line) => line.split(' ').at(-1))
   // The proxy bound a real port for --proxy-port 0; the remove names that port, never tcp:0.
-  assert.equal(added.length, 2, result.reverse)
+  // The launch adds both reverses and every flow re-asserts them (PR 347 android-native
+  // 46888297250), so each port is added more than once and removed exactly once.
+  assert.equal(new Set(added).size, 2, result.reverse)
   assert.ok(!added.includes('tcp:0'))
   assert.deepEqual([...removed].sort(), [...new Set(added)].sort())
+  // A failed flow reads the reverse list into its evidence (ports only).
+  assert.ok(
+    lines.some((line) => line.endsWith('reverse --list')),
+    result.reverse
+  )
   // TEA: Maestro keeps the driver it installed; the flow pins the driver port.
   assert.ok(result.maestroArgs.length > 0)
   for (const args of result.maestroArgs) assert.match(args, /--no-reinstall-driver/)
