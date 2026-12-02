@@ -37,6 +37,7 @@ import {
   resolveAdb,
   resolveMaestroBin,
 } from './maestro-version.mjs'
+import { privateFlowFailure } from './lib/maestro-closed-trace.mjs'
 import { syntheticEmail } from './lib/synthetic-account.mjs'
 import { androidReversePorts } from './lib/story68-native-safety.mjs'
 import {
@@ -751,6 +752,13 @@ function maestro(flow, label, env, { secrets = [], privateOutput = false } = {})
   let text = `${result.stdout}\n${result.stderr}`
   for (const secret of secrets) text = text.split(secret).join('[REDACTED]')
   fs.writeFileSync(path.join(evidence, `maestro-${label}.log`), text)
+  // A private flow's output is deleted; on failure its closed command trace (types, statuses,
+  // targeted testIDs, no values) is kept for the published evidence (ios-native 46848384939).
+  if (privateOutput && result.status !== 0)
+    fs.writeFileSync(
+      path.join(evidence, 'failed-private-flow.json'),
+      `${JSON.stringify(privateFlowFailure({ flow, label, status: result.status, output }), null, 2)}\n`
+    )
   if (privateOutput) fs.rmSync(output, { recursive: true, force: true })
   if (platform === 'android') ensureAndroidReverses()
   log('maestro', { flow, label, status: result.status })

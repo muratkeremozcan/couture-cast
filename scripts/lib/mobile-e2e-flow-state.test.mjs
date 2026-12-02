@@ -482,6 +482,19 @@ describe('Premium theme flow state hooks', () => {
     assert.deepEqual(wheres['premiumThemePreference.deleteMany'], { user_id: member })
   })
 
+  test('the shared per-flow reset clears the member wear log, so a retry starts unworn', async () => {
+    // PR 347 shard 11: a watchdog retry of the shell snapshots opened on "Worn today".
+    const { prisma, calls } = recordingPrisma()
+    await resetMobileE2EFlowState(prisma, member)
+    const wheres = Object.fromEntries(
+      calls
+        .filter(([name]) => name.endsWith('deleteMany'))
+        .map(([name, args]) => [name, args.where])
+    )
+    assert.deepEqual(wheres['wearLogAction.deleteMany'], { user_id: member })
+    assert.deepEqual(wheres['wearLog.deleteMany'], { user_id: member })
+  })
+
   test('hooks and reset refuse a missing member instead of deleting every row', async () => {
     const { prisma } = recordingPrisma()
     await assert.rejects(() => resetMobileE2EFlowState(prisma, ''), /member ID/)
@@ -645,5 +658,33 @@ describe('user-scoped flows are judged by their own JUnit report', () => {
       body,
       /'--format',\s*'junit',\s*'--output',\s*getFlowReportPath\(flowPath\)/
     )
+  })
+})
+
+// PR 347 (Epic 8 closeout): Looks shows the seeded capsule as "Saved <month> <day>", so a
+// run-day date moved the CC-7.9 Looks baselines every day.
+describe('seeded capsule date', () => {
+  const runner = readFileSync(new URL('../run-maestro.mjs', import.meta.url), 'utf8')
+  const seed = runner.slice(
+    runner.indexOf('const seedMobileE2ECapsule = '),
+    runner.indexOf(
+      'const ownedGarments = ',
+      runner.indexOf('const seedMobileE2ECapsule = ')
+    )
+  )
+
+  test('the capsule is saved on one fixed day, at noon UTC', () => {
+    assert.match(
+      runner,
+      /const MOBILE_E2E_CAPSULE_CREATED_AT = new Date\('2026-12-02T12:00:00\.000Z'\)/
+    )
+  })
+
+  test('both the create and the update of the seeded capsule set that date', () => {
+    assert.ok(seed.length > 0, 'seed found')
+    const update = seed.slice(seed.indexOf('update: {'), seed.indexOf('create: {'))
+    const create = seed.slice(seed.indexOf('create: {'))
+    assert.match(update, /created_at: MOBILE_E2E_CAPSULE_CREATED_AT/)
+    assert.match(create, /created_at: MOBILE_E2E_CAPSULE_CREATED_AT/)
   })
 })

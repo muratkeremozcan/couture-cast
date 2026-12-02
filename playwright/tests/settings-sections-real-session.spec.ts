@@ -1,5 +1,7 @@
 // Learning path Step 58: Production follow-ups after the project close.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#production-follow-ups-after-the-project-close
+// Learning path Step 117: Epic 8 closeout.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-117-epic-8-closeout
 // Production follow-up (2026-11-19), found by the owner on production 8b0fed06 right after the
 // Locations fix: a direct load of /settings while signed in showed "Sign in to change this" under
 // Shopping and partners, "Sign in to subscribe or manage Premium" under Premium, and "Sign in and
@@ -279,8 +281,23 @@ for (const destination of DESTINATIONS) {
     const account = await member(apiRequest)
     await signIn(page, account)
     await watchSignInHints(page)
+    // The page before the reload finishes its own reads before the reload's are counted. Its
+    // sections paint from the server before they hydrate and read, so on a slow runner its
+    // first reads went out after counting began: 4 reads, 2 from the old document (PR 347 runs
+    // on 2c8a7b950 and e8be95a47; reproduced locally with a 12x CPU throttle and a held reload
+    // document). Its /premium socket stays closed too, so no connect re-read of the old
+    // document reaches the count either.
+    await page.routeWebSocket('**/api/realtime**', (socket) => socket.close())
+    const firstPageReads = destination.reads.map((name) =>
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === 'GET' &&
+          new URL(response.url()).pathname === READS[name]
+      )
+    )
     await page.goto(destination.path)
     await expect(page.getByTestId(destination.sections[0])).toBeVisible()
+    await Promise.all(firstPageReads)
 
     await expectSignedInSettings(page, () => page.reload(), destination, {
       restored: true,

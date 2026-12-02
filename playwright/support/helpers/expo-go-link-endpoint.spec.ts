@@ -1,5 +1,7 @@
 // Learning path Step 45: Client location capture.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-45-client-location-capture
+// Learning path Step 117: Epic 8 closeout.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-117-epic-8-closeout
 /**
  * Story 1.2b R24: the runner endpoint Android flows open Expo Go deep links
  * through, so every launch carries the extra that turns Expo Go's developer-menu
@@ -11,6 +13,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   DISABLE_ONBOARDING_EXTRA,
+  expoGoDevMenuArgs,
   expoGoOpenLinkArgs,
   listAdbDevices,
   startExpoGoLinkEndpoint,
@@ -41,6 +44,63 @@ async function endpoint(
 }
 
 describe('Expo Go link endpoint', () => {
+  // PR 347 (Expo Go 55): the flows open the developer menu through the runner to switch the
+  // floating Tools button off; the button's touch area sits below where it is drawn.
+  it('8.15-EXPOGO-01 opens the developer menu with the menu key on the asking device', async () => {
+    const { run, url } = await endpoint()
+
+    const response = await fetch(url.replace(/\/open$/, '/dev-menu'), {
+      method: 'POST',
+      body: JSON.stringify({ device: 'emulator-5556' }),
+    })
+
+    expect(response.status).toBe(200)
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(run).toHaveBeenCalledWith(
+      '/sdk/adb',
+      ['-s', 'emulator-5556', 'shell', 'input', 'keyevent', '82'],
+      expect.any(AbortSignal)
+    )
+    expect(expoGoDevMenuArgs('emulator-5556')).toEqual([
+      '-s',
+      'emulator-5556',
+      'shell',
+      'input',
+      'keyevent',
+      '82',
+    ])
+  })
+
+  it.each([
+    ['an unknown device', JSON.stringify({ device: 'emulator-9999' }), 400],
+    ['a body that is not JSON', 'not json', 400],
+  ])(
+    '8.15-EXPOGO-02 refuses a developer menu request with %s without running adb',
+    async (_name, body, status) => {
+      const { run, url } = await endpoint()
+
+      const response = await fetch(url.replace(/\/open$/, '/dev-menu'), {
+        method: 'POST',
+        body,
+      })
+
+      expect(response.status).toBe(status)
+      expect(run).not.toHaveBeenCalled()
+    }
+  )
+
+  it('8.15-EXPOGO-03 answers 404 for any other route without running adb', async () => {
+    const { run, url } = await endpoint()
+
+    const response = await fetch(url.replace(/\/open$/, '/reboot'), {
+      method: 'POST',
+      body: JSON.stringify({ device: 'emulator-5556' }),
+    })
+
+    expect(response.status).toBe(404)
+    expect(run).not.toHaveBeenCalled()
+  })
+
   it('1.2b-R24-01 opens the link on the asking device with onboarding off', async () => {
     const { run, post } = await endpoint()
 

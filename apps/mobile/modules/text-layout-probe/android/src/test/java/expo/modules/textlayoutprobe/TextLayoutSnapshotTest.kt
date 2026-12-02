@@ -1,3 +1,5 @@
+// Learning path Step 117: Epic 8 closeout.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-117-epic-8-closeout
 package expo.modules.textlayoutprobe
 
 import android.app.Activity
@@ -119,6 +121,42 @@ class TextLayoutSnapshotTest {
     orientation = LinearLayout.VERTICAL
     clipChildren = false
     children.forEach { addView(it) }
+  }
+
+  // PR 347 android-native 46880107626: the Home and Composer outfit figure is a react-native-svg
+  // SvgView, a ReactCompoundView that draws shapes only, and it failed both legs as unknown.
+  @Test
+  fun anSvgViewWithoutTextNodesIsNoTextRendererButOneWithThemStaysUnknown() {
+    host { context ->
+      column(context).apply {
+        addView(
+          com.horcrux.svg.SvgView(context).apply {
+            addView(com.horcrux.svg.GroupView(context))
+          },
+          LinearLayout.LayoutParams(100, 100)
+        )
+        addView(label(context), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+      }
+    }
+    assertEquals(listOf("ReactTextView"), snapshot().records.map { it.kind })
+
+    host { context ->
+      column(context).apply {
+        addView(
+          com.horcrux.svg.SvgView(context).apply {
+            addView(
+              com.horcrux.svg.GroupView(context).apply {
+                addView(com.horcrux.svg.TSpanView(context))
+              }
+            )
+          },
+          LinearLayout.LayoutParams(100, 100)
+        )
+      }
+    }
+    assertTrue(
+      snapshot().records.any { it.kind == "unknown:com.horcrux.svg.SvgView" }
+    )
   }
 
   @Test

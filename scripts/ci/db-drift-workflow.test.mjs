@@ -126,12 +126,12 @@ describe('dependency-audit job', () => {
   })
 
   test('builds the worker tree through the prune script before the gate reads it', () => {
-    const prune = indexOf(job, /prune-community-worker-deps\.mjs|dependency-audit\.mjs/)
+    const prune = indexOf(job, /worker-prune\.mjs|dependency-audit\.mjs/)
     assert.ok(prune >= 0)
     const text = runs(job).join('\n') + read('scripts/ci/dependency-audit.mjs')
     assert.match(
       text,
-      /prune-community-worker-deps/,
+      /scripts\/lib\/worker-prune\.mjs/,
       'the worker scan input comes from the prune step'
     )
   })

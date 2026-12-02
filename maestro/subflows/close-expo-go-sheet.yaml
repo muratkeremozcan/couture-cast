@@ -1,0 +1,126 @@
+# Learning path Step 117: Epic 8 closeout.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-117-epic-8-closeout
+#
+# Closes the SDK 55 Expo Go developer sheet once, if it is up, and hides its floating Tools button. Expo Go 55 on Android ignores the
+# EXKernelDisableNuxDefaultsKey launch extra (scripts/lib/expo-go-link-endpoint.mjs), so after
+# every clearState launch its new developer menu shows its onboarding over the mounted app, and
+# Continue leaves the full menu open (Reload, Go home, Toggle performance monitor) with no
+# "Connected to expo-cli" row. Both hide the app from the accessibility tree: PR 347 run
+# 46871732898, mobile-e2e-android shards 2, 6 and 11, every flow failed waiting for
+# app-root-mounted with that sheet on screen. Every step here is guarded, so it is safe to run in
+# a wait loop, and it records in `output.expoGoSheetClosed` that it closed a sheet.
+appId: ${MAESTRO_APP_ID}
+---
+- runFlow:
+    when:
+      visible:
+        text: 'This is the developer menu.*'
+    commands:
+      - tapOn:
+          text: 'Continue'
+          label: 'Finish the Expo Go developer-menu onboarding with its own button'
+      # Continue opens the full menu, which animates in after the onboarding leaves: in PR 347
+      # run 46880048395 (shard 4, 7-day planner) the tab bar showed in between, the open flow
+      # took the sheet as closed, and the menu then covered the Looks screen. Wait for it here
+      # so the branch below closes it; only that close counts as closing the sheet.
+      - extendedWaitUntil:
+          visible:
+            text: 'Toggle performance monitor'
+          timeout: 10000
+          optional: true
+          label: 'The full Expo Go developer menu follows the onboarding'
+# The full menu's close control is its "Close" icon button; the menu lists Toggle performance
+# monitor and nothing in the app does.
+- runFlow:
+    when:
+      visible:
+        text: 'Toggle performance monitor'
+    commands:
+      - tapOn:
+          text: 'Close'
+          label: 'Close the Expo Go developer menu with its Close button'
+      - extendedWaitUntil:
+          notVisible:
+            text: 'Toggle performance monitor'
+          timeout: 10000
+          label: 'The Expo Go developer menu is gone'
+      - evalScript: ${output.expoGoSheetClosed = true}
+# The SDK 55 floating "Tools" button. Expo Go 55 shows it by default after every clearState launch,
+# top right, over each tab's top bar actions: in PR 347 run 46900387798 (shards 1 to 6) taps on
+# Closet's More, Create capsule, Looks' Plan and Community's Post landed on it and opened this menu
+# instead. Its switch exposes no checked state, so it is switched off only while the button shows:
+# open the menu, switch "Tools button" off, close the menu. The preference holds until the next
+# clearState. The button itself is not tapped: on an API 36 emulator its touch area sits about
+# 63 px below where it is drawn, so a tap on its node opens nothing. The runner opens the menu
+# with the Android menu key instead (scripts/lib/expo-go-link-endpoint.mjs). Only the closed menu
+# shows the button; the menu's own "TOOLS" header must not match.
+# Hidden once, it stays hidden until the next clearState, and open-app.yaml clears the flag on
+# every open. Without the flag every closer call looked for the button again: two more screen
+# reads per tab change pushed the visual flow past its watchdog (PR 347 run 46913971184).
+- runFlow:
+    when:
+      true: ${output.expoGoToolsHidden !== true}
+    commands:
+      - runFlow:
+          when:
+            visible:
+              text: 'Tools'
+            notVisible:
+              text: 'Toggle performance monitor'
+          commands:
+            - runFlow:
+                when:
+                  true: ${maestro.platform === 'android' && typeof MAESTRO_EXPO_GO_OPEN_URL === 'string' && MAESTRO_EXPO_GO_OPEN_URL !== ''}
+                commands:
+                  - runScript:
+                      file: open-expo-go-dev-menu.js
+                      label: 'Open the Expo Go developer menu with the menu key'
+            - runFlow:
+                when:
+                  true: ${maestro.platform !== 'android' || typeof MAESTRO_EXPO_GO_OPEN_URL !== 'string' || MAESTRO_EXPO_GO_OPEN_URL === ''}
+                commands:
+                  - tapOn:
+                      text: 'Tools'
+                      label: 'Open the developer menu with its floating Tools button'
+            - extendedWaitUntil:
+                visible:
+                  text: 'Toggle performance monitor'
+                timeout: 10000
+                label: 'The Expo Go developer menu is open'
+            # On the visual shard's small phone (360 x 640 dp) the switch sits below the fold: PR 347
+            # run 46908463641, shard 11, the menu ended at Open DevTools.
+            - scrollUntilVisible:
+                element:
+                  text: 'Tools button'
+                direction: DOWN
+                timeout: 10000
+                label: 'The Expo Go developer menu lists its Tools button switch'
+            - tapOn:
+                text: 'Tools button'
+                label: 'Switch the floating Tools button off'
+            - runFlow:
+                when:
+                  visible:
+                    text: 'Toggle performance monitor|Tools button'
+                commands:
+                  # The menu scrolled to its switch may hold its Close button above the fold.
+                  - scrollUntilVisible:
+                      element:
+                        text: 'Close'
+                      direction: UP
+                      timeout: 10000
+                      label: 'The Expo Go developer menu shows its Close button'
+                  - tapOn:
+                      text: 'Close'
+                      label: 'Close the Expo Go developer menu after hiding the Tools button'
+                  - extendedWaitUntil:
+                      notVisible:
+                        text: 'Toggle performance monitor|Tools button'
+                      timeout: 10000
+                      label: 'The Expo Go developer menu is gone'
+            - extendedWaitUntil:
+                notVisible:
+                  text: 'Tools'
+                timeout: 10000
+                label: 'The floating Tools button is gone'
+            - evalScript: ${output.expoGoToolsHidden = true}

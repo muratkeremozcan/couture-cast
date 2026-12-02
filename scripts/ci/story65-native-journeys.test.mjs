@@ -400,6 +400,22 @@ describe('case flow Maestro output', () => {
     }
   })
 
+  // ios-native 46848384939: the second sign-in failed in signin-verify.yaml and its private
+  // output said nothing. Only the closed trace (scripts/lib/maestro-closed-trace.mjs) of a
+  // failed private flow joins the case files; its raw log and output still never do.
+  test('publishes the closed trace of a failed private flow, never its log or output', () => {
+    const { dir, source, out } = tree()
+    try {
+      writeFileSync(path.join(source, 'failed-private-flow.json'), '{"failed":[]}')
+      selectStory65Evidence(source, out, 'android')
+      assert.ok(readdirSync(out).includes('failed-private-flow.json'))
+      for (const name of readdirSync(out))
+        assert.doesNotMatch(name, /signin|session|open-/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   test('a published case log that carries an owned secret fails the scan', () => {
     const SECRET = 'sentinel-auth-admin-1a2b3c4d5e6f7a8b'
     const { dir, source, out } = tree()

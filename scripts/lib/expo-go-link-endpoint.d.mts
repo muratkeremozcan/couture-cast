@@ -16,6 +16,8 @@ export declare function expoGoOpenLinkArgs(
   options?: { disableOnboarding?: boolean }
 ): string[]
 
+export declare function expoGoDevMenuArgs(device: string): string[]
+
 export declare function startExpoGoLinkEndpoint(options: {
   adbBinary: string
   devices: string[]

@@ -1,5 +1,7 @@
 // Learning path Step 110: contract and integration test reliability (shared premium auth double).
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-110-contract-and-integration-test-reliability
+// Learning path Step 117: Epic 8 closeout.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-117-epic-8-closeout
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { UnauthorizedException } from '@nestjs/common'
@@ -95,7 +97,7 @@ describe('premium test auth double has one home (8.7-UNIT-011)', () => {
     expect(stragglers).toEqual([])
   })
 
-  it('is imported by the five premium suites', () => {
+  it('is imported by every premium suite', () => {
     const importers = suites
       .filter((suite) => /from '\.\/helpers\/premium-auth\.js'/.test(suite.source))
       .map((suite) => suite.name)
@@ -104,6 +106,7 @@ describe('premium test auth double has one home (8.7-UNIT-011)', () => {
     expect(importers).toEqual([
       'complimentary-access-premium.integration.spec.ts',
       'premium-revenuecat-webhook.integration.spec.ts',
+      'premium-stripe-cancel-display.integration.spec.ts',
       'premium-stripe-rail.integration.spec.ts',
       'premium-subscription.integration.spec.ts',
       'premium-theme.integration.spec.ts',

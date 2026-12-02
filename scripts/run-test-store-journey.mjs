@@ -430,6 +430,14 @@ const io = {
   // device showed after it, both redacted (flowFailureEvidence) and scanned with the rest of the
   // evidence before any upload.
   flow: async (name) => {
+    // The Story 6.5 runner re-asserts its reverses around every Maestro run (an adb transport
+    // reset or the Maestro driver can drop them). PR 347 android-native 46888297250: every Android
+    // leg reached the Premium screen and failed "Unable to load your subscription status" with no
+    // request in this proxy's log, so the app could not reach the proxy port.
+    if (platform === 'android' && proxy) {
+      adb('reverse', `tcp:${metroPort}`, `tcp:${metroPort}`)
+      adb('reverse', `tcp:${proxy.port}`, `tcp:${proxy.port}`)
+    }
     try {
       flow(name)
     } catch (error) {
@@ -443,6 +451,16 @@ const io = {
         output: error.output ?? error.message,
         hierarchy,
       })
+      // Which device ports still reach the host after the failure: ports only, no host data.
+      if (platform === 'android') {
+        try {
+          error.diagnostics.reversedPorts = [
+            ...adb('reverse', '--list').matchAll(/ tcp:(\d+) tcp:\d+/g),
+          ].map(([, port]) => Number(port))
+        } catch {
+          error.diagnostics.reversedPorts = null
+        }
+      }
       throw error
     }
   },

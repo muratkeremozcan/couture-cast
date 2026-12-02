@@ -22,6 +22,11 @@ const config: BurnInConfig = {
     // Production-only specs (signed in as the production synthetic member) skip every case
     // outside the production run, so burning one in proves nothing and fails the run.
     '**/*.prod.spec.ts',
+    // Real-session specs skip every case outside the stack scripts/e2e-real-session/run.mjs owns,
+    // so the generic burn-in ran 12 skipped tests and failed the PSP check (PR 347, 0314fa163).
+    // Their own Real-session burn-in job runs them on that stack; rwf-burn-in.yml's plan step
+    // drops them from its changed list for the same reason.
+    '**/*-real-session.spec.ts',
   ],
   testPatterns: [
     'playwright/tests/**/*.spec.ts',

@@ -487,8 +487,13 @@ describe('U-GF-METRICS: couturecast-moderation-sla.json', () => {
   })
 
   it('filters on the service name the exporter defaults to', () => {
-    const exporterDefault = /OTEL_SERVICE_NAME \?\? '([^']+)'/.exec(
-      read('apps/api/src/instrumentation.ts')
+    // CC-8.10 moved the resource into otlp-exporter-config.ts: OTEL_SERVICE_NAME, else the
+    // caller's default, which is API_SERVICE_NAME for the API.
+    const exporterConfig = read('apps/api/src/otlp-exporter-config.ts')
+    expect(exporterConfig).toMatch(/env\.OTEL_SERVICE_NAME \?\? defaultServiceName/)
+    expect(exporterConfig).toMatch(/defaultServiceName: string = API_SERVICE_NAME/)
+    const exporterDefault = /export const API_SERVICE_NAME = '([^']+)'/.exec(
+      exporterConfig
     )?.[1]
     expect(exporterDefault).toBeDefined()
     const metricQueries = expressions.filter((expr) => expr.includes('moderation_sla_'))

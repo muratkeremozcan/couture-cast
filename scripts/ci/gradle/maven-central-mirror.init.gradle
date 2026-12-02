@@ -1,0 +1,30 @@
+// Learning path Step 117: Epic 8 closeout.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-117-epic-8-closeout
+//
+// Google's mirror of Maven Central, put first in every repository list of every build of the
+// composite (React Native's included gradle-plugin build too). Only a retry of
+// scripts/ci/gradle-resolution-retry.mjs passes this script. Maven Central answered one runner
+// "not found" (PR 347 run 46888312533) and GitHub's runners 429 Too Many Requests (run
+// 46890081060's rerun) on every attempt for minutes; Gradle stops at a repository that fails
+// with a 429, so the mirror must be asked first. An artifact the mirror lacks (Google's Maven,
+// the plugin portal) is a 404 there, and Gradle goes on to the next repository.
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
+def mirrorFirst = { repositories ->
+  def repository = repositories.maven {
+    name = 'MavenCentralMirror'
+    url = mirror
+  }
+  repositories.remove(repository)
+  repositories.addFirst(repository)
+}
+
+beforeSettings { settings ->
+  mirrorFirst(settings.pluginManagement.repositories)
+  mirrorFirst(settings.dependencyResolutionManagement.repositories)
+}
+
+allprojects {
+  mirrorFirst(buildscript.repositories)
+  mirrorFirst(repositories)
+}

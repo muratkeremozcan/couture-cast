@@ -214,9 +214,11 @@ function isTransientResolutionFailure(result) {
 /**
  * Runs `run` until it succeeds, fails for a real reason, or the waits run out, and logs each
  * retry with the attempt number and the error that caused it. `run` returns a spawnSync-like
- * result ({ status, stdout, stderr }) and receives `{ refreshDependencies }`: true on every
- * attempt after one that failed on an artifact miss, so a Gradle caller re-checks the cached
- * miss. A caller that runs no Gradle launcher may ignore it.
+ * result ({ status, stdout, stderr }) and receives `{ refreshDependencies, retry }`:
+ * `refreshDependencies` is true on every attempt after one that failed on an artifact miss, so a
+ * Gradle caller re-checks the cached miss; `retry` is true on every attempt after the first, so a
+ * caller can route the retry another way (gradle-resolution-retry.mjs: Maven Central's mirror). A
+ * caller that runs no Gradle launcher may ignore both.
  */
 function runWithResolutionRetry(
   run,
@@ -228,7 +230,7 @@ function runWithResolutionRetry(
 ) {
   const attempts = delaysMs.length + 1
   let refreshDependencies = false
-  let result = run({ refreshDependencies })
+  let result = run({ refreshDependencies, retry: false })
   for (const [index, delay] of delaysMs.entries()) {
     const failure = transientResolutionFailure(result)
     if (failure === undefined) return result
@@ -238,7 +240,7 @@ function runWithResolutionRetry(
         `retrying in ${delay / 1000} s${refreshDependencies ? ' with --refresh-dependencies' : ''}.`
     )
     wait(delay)
-    result = run({ refreshDependencies })
+    result = run({ refreshDependencies, retry: true })
   }
   const failure = transientResolutionFailure(result)
   if (failure !== undefined)

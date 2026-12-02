@@ -1860,6 +1860,10 @@ screening again.
    sealed and hashed before any evaluation.
 3. Given the new holdout released as eligible, when a release-evidence run starts, then the
    selector picks it, the run completes, and the caption gate results are recorded.
+4. Given the new holdout active, when the CC-8.10 AC4 readiness measurement is re-run (every
+   measuring command, then `scripts/generate-community-screening-readiness.mjs`), then the
+   regenerated `community-content-screening-model-readiness.{json,md}` are committed and
+   `8-10-community-worker-image-rebaseline` moves to done in sprint-status.
    **Prerequisites:** CC-8.11.
    **Sources:** L1410-1411 (clean captions, review BH10); L1489-1490 (fresh holdout);
    `apps/api/test/fixtures/community-text-corpus/holdout-retirements.json` (no eligible holdout).

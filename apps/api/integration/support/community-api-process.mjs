@@ -21,6 +21,7 @@ const redis = new URL(process.env.REDIS_URL)
 if (redis.hostname !== '127.0.0.1') throw new Error('Owned loopback Redis required')
 const port = Number(process.env.PORT)
 if (!Number.isInteger(port) || port <= 0) throw new Error('Owned port required')
+// eslint-disable-next-line import/no-unresolved -- the built API; its caller runs npm run build --workspace api first
 await import('../../dist/src/main.js')
 const deadline = performance.now() + 30_000
 let healthy = false

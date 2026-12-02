@@ -188,6 +188,16 @@ build-env` rewrites the prepared `public-build-env.json` to `STORY65_NATIVE_TEST
   The flag-cache timeline lane measures the first unavailable answer at completion with the
   measured clock bound, and the retention lane waits for the outbox append (its own loop).
 
+- Proof runs (2026-12-02):
+  - Story 6.5 acceptance lanes green on the proof branch `diag/8-8-story65-proof` (a38f3b8a1):
+    https://github.com/muratkeremozcan/couture-cast/actions/runs/46840027264. The branch was
+    deleted after the merge; its CC-8.8 commits are in the merged head 910232ba3.
+  - iOS native on 910232ba3:
+    https://github.com/muratkeremozcan/couture-cast/actions/runs/46848384939. `ios-story65`
+    failed: the denied-permission case passed, then the second sign-in (the reinstall for the
+    granted case) failed at `signin-verify.yaml`. That flow carries the OTP, so its Maestro
+    output stays private and the run published no cause. PR 347 reruns it in ios-native 46865093727.
+
 ## Plan Change Log
 
 - Existing suites updated for the new jobs: `lanes.test.mjs` (db-drift lane),

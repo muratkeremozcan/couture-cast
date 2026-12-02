@@ -460,8 +460,11 @@ jobs:
           MOBILE_E2E_DATABASE_URL: ${{ env.LOCAL_DATABASE_URL }}
           MOBILE_E2E_PLATFORM: android
           # The visual flow captures twelve baselines plus enlarged-text proofs. A cold
-          # run reached the last proof at the default six-minute watchdog limit.
-          MOBILE_E2E_CI_FLOW_TIMEOUT_MS: ${{ matrix.lane == 'visual' && '450000' || '' }}
+          # run reached the last proof at the default six-minute watchdog limit. It then
+          # took 437 s of a 450 s cap (PR 347, e8be95a47), and switching off the Expo Go 55
+          # Tools button pushed it over (run 46913971184), so the cap keeps 20% margin. A
+          # passing visual shard stays near 15 minutes, under the 20-minute job budget.
+          MOBILE_E2E_CI_FLOW_TIMEOUT_MS: ${{ matrix.lane == 'visual' && '540000' || '' }}
           # The action supplies the emulator, so the runner must not try to boot
           # a second one through scripts/start-android-emulator.sh.
           MOBILE_E2E_AUTO_BOOT_ANDROID: '0'

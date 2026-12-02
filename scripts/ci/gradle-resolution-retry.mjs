@@ -62,20 +62,40 @@ export function runOnce(command, { spawn = spawnSync } = {}) {
   }
 }
 
+/** Google's Maven Central mirror, which every retry asks first (gradle/maven-central-mirror.init.gradle). */
+export const MAVEN_CENTRAL_MIRROR_INIT_SCRIPT = fileURLToPath(
+  new URL('./gradle/maven-central-mirror.init.gradle', import.meta.url)
+)
+
 /**
- * The command with Gradle's --refresh-dependencies, when it runs a Gradle launcher (`gradlew` or
- * `gradle`): Gradle keeps a missing-artifact result for 24 hours, so a retry after an artifact
- * miss must ask it to re-check. Any other command is returned unchanged.
+ * The command for one attempt, when it runs a Gradle launcher (`gradlew` or `gradle`); any other
+ * command is returned unchanged.
+ * - `refreshDependencies`: Gradle keeps a missing-artifact result for 24 hours, so a retry after an
+ *   artifact miss asks it to re-check (--refresh-dependencies).
+ * - `retry`: every retry asks Google's Maven Central mirror before the build's own repositories.
+ *   PR 347 run 46888312533 got "not found" and run 46890081060's rerun got 429 Too Many Requests
+ *   from Maven Central on every attempt, so asking the same repository again could not pass.
  */
-export function withRefreshDependencies(command) {
+export function gradleAttempt(
+  command,
+  { refreshDependencies = false, retry = false } = {}
+) {
   const launcher = path.basename(command[0] ?? '')
-  if (
-    !['gradlew', 'gradle'].includes(launcher) ||
-    command.includes('--refresh-dependencies')
-  )
-    return command
-  return [...command, '--refresh-dependencies']
+  if (!['gradlew', 'gradle'].includes(launcher)) return command
+  return [
+    ...command,
+    ...(refreshDependencies && !command.includes('--refresh-dependencies')
+      ? ['--refresh-dependencies']
+      : []),
+    ...(retry && !command.includes(MAVEN_CENTRAL_MIRROR_INIT_SCRIPT)
+      ? ['--init-script', MAVEN_CENTRAL_MIRROR_INIT_SCRIPT]
+      : []),
+  ]
 }
+
+/** The command with --refresh-dependencies and the mirror, as an attempt after a miss runs it. */
+export const withRefreshDependencies = (command) =>
+  gradleAttempt(command, { refreshDependencies: true, retry: true })
 
 /**
  * The waits before this wrapper's second, third and fourth attempts. Maven Central's rate limit
@@ -98,8 +118,8 @@ export function runGradleWithResolutionRetry(
 ) {
   const command = parseArgs(argv)
   const result = runWithResolutionRetry(
-    ({ refreshDependencies } = {}) =>
-      runOnce(refreshDependencies ? withRefreshDependencies(command) : command, {
+    ({ refreshDependencies, retry } = {}) =>
+      runOnce(gradleAttempt(command, { refreshDependencies, retry }), {
         spawn,
       }),
     {

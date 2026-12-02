@@ -1,5 +1,7 @@
 // Learning path Step 58: Production status and nightly health.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-58-production-status-and-nightly-health
+// Learning path Step 117: Epic 8 closeout.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-117-epic-8-closeout
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -11,6 +13,8 @@ import { parse } from 'yaml'
 import {
   GRADLE_RETRY_DELAYS_MS,
   parseArgs,
+  MAVEN_CENTRAL_MIRROR_INIT_SCRIPT,
+  gradleAttempt,
   runGradleWithResolutionRetry,
 } from './gradle-resolution-retry.mjs'
 import { EXPECTED_TESTS, NEED_OS_REPORT } from './check-accessibility-focus-results.mjs'
@@ -67,6 +71,34 @@ process.exit(outcome === 'rate-limit' ? 1 : 3)
     attempts: () => Number(fs.readFileSync(counter, 'utf8')),
   }
 }
+
+// PR 347 run 46890081060's rerun: Maven Central answered 429 on every attempt, and the retry
+// only reached the mirror after a not-found. Every retry now asks the mirror first; only a miss
+// adds --refresh-dependencies.
+test('every retry routes a Gradle run through the mirror; only a miss refreshes', () => {
+  const gradlew = ['./gradlew', ':m:testDebugUnitTest']
+  assert.deepEqual(gradleAttempt(gradlew), gradlew)
+  assert.deepEqual(gradleAttempt(gradlew, { retry: true }), [
+    ...gradlew,
+    '--init-script',
+    MAVEN_CENTRAL_MIRROR_INIT_SCRIPT,
+  ])
+  assert.deepEqual(gradleAttempt(gradlew, { refreshDependencies: true, retry: true }), [
+    ...gradlew,
+    '--refresh-dependencies',
+    '--init-script',
+    MAVEN_CENTRAL_MIRROR_INIT_SCRIPT,
+  ])
+  assert.deepEqual(gradleAttempt(['npx', 'expo'], { retry: true }), ['npx', 'expo'])
+  const init = fs.readFileSync(MAVEN_CENTRAL_MIRROR_INIT_SCRIPT, 'utf8')
+  assert.match(init, /repositories\.addFirst\(repository\)/)
+  for (const list of [
+    'settings.pluginManagement.repositories',
+    'settings.dependencyResolutionManagement.repositories',
+    'buildscript.repositories',
+  ])
+    assert.ok(init.includes(`mirrorFirst(${list})`), list)
+})
 
 test('the command comes after --, with nothing before it', () => {
   assert.deepEqual(parseArgs(['--', './gradlew', ':m:test', '--console=plain']), [
@@ -513,8 +545,8 @@ describe('an artifact the repository did not serve for a resolved module', () =>
     )
     assert.equal(result.status, 0)
     assert.deepEqual(calls, [
-      { refreshDependencies: false },
-      { refreshDependencies: true },
+      { refreshDependencies: false, retry: false },
+      { refreshDependencies: true, retry: true },
     ])
     assert.deepEqual(logs, [
       'Attempt 1/3 hit a transient download error (Could not find junit-4.13.2.jar (junit:junit:4.13.2)); retrying in 20 s with --refresh-dependencies.',
@@ -546,8 +578,23 @@ exit 1
     assert.equal(status, 0)
     assert.deepEqual(fs.readFileSync(record, 'utf8').trim().split('\n'), [
       'assembleDebug',
-      'assembleDebug --refresh-dependencies',
+      `assembleDebug --refresh-dependencies --init-script ${MAVEN_CENTRAL_MIRROR_INIT_SCRIPT}`,
     ])
+    // PR 347 run 46888312533: Maven Central said "not found" on every attempt on one runner, so
+    // the retry also asks Google's mirror of it, after the build's own repositories.
+    const init = fs.readFileSync(MAVEN_CENTRAL_MIRROR_INIT_SCRIPT, 'utf8')
+    assert.match(
+      init,
+      /'https:\/\/maven-central\.storage-download\.googleapis\.com\/maven2\/'/
+    )
+    assert.match(
+      init,
+      /beforeSettings \{ settings ->[\s\S]*pluginManagement\.repositories/
+    )
+    assert.match(
+      init,
+      /allprojects \{[\s\S]*buildscript\.repositories[\s\S]*repositories/
+    )
     assert.equal(logs.length, 1)
     assert.match(
       logs[0],

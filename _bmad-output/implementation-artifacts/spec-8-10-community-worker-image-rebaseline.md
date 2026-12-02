@@ -133,7 +133,8 @@ event on a span. No `OTEL_*` or Grafana value baked into either image. No Northf
 - [ ] `community-moderation.processor.ts` -- `MODERATION_NORMALIZATION_TIMEOUT_MS` -- AC3.
 - [ ] `scripts/start-community-worker-production.mjs` -- OTLP self-test -- AC2.
 - [ ] Docs (deployment guide, observability, 6.2b spec mentions) -- state the export and 623 s.
-- [ ] Re-measure and regenerate the readiness evidence -- AC4.
+- [ ] Re-measure and regenerate the readiness evidence -- AC4. Blocked on CC-8.12 (see
+      Implementation Notes, AC4 re-measurement); CC-8.12 AC4 finishes it.
 - [ ] Close L1431, L1443, L1513 in `deferred-work.md`; sprint-status done; learning path Step 116.
 
 **Acceptance Criteria:**
@@ -173,6 +174,28 @@ event on a span. No `OTEL_*` or Grafana value baked into either image. No Northf
 - **Span helper.** The span lives in `community-job-span.ts`, which imports only
   `@opentelemetry/api`, so the general worker and the API run the same job code with a no-op
   tracer; only `community.bootstrap.ts` registers a provider.
+
+- **AC4 re-measurement (2026-12-02, PR 347 at 0cdd805ed, input-set hash
+  `5a7f5de9702c2765b926d9c944e554f15699b800e2f32f8df696d3cfc6b5fcf0`).** The readiness evidence
+  cannot be regenerated yet. `scripts/generate-community-screening-readiness.mjs` and
+  `npm run community:screening:text` refuse at their first step: `active-holdout.json` points
+  de, en, es, fr, it and tr at holdout-v6 and pt at holdout-v8, and `holdout-retirements.json`
+  retires both (be06d3d27, 2026-11-19). The fresh holdout is CC-8.12, which this story excludes.
+  Coordinator decision A: no generator change; this story stays in progress, and CC-8.12 AC4
+  re-runs the measurement once its holdout is active, commits the regenerated readiness files and
+  moves this story to done. Every run product is bound to the input-set hash, which the new
+  holdout changes, so the rest was not run. Measured on that head:
+  - `npm run community:screening:image:build`: prune 103 compiled files, 161 packages, 120.7 MB
+    of `node_modules` against the 150 MB budget; build-time self-test passed;
+    `community_worker_trace_drill_passed` (`POST /otlp/v1/traces`, 706 bytes); start and shutdown
+    drill exited 0.
+  - `npm run verify:community-screening-lists`: passed against LDNOOBW 5faf2ba4.
+  - `npm run community:screening:corpus:verify`: 640 photographs, bytes checked.
+  - `npm run community:screening:sweep`: 11 of 11 passed.
+  - `apps/api/integration/community-worker-release-gate.spec.ts`: 164 of 164 passed.
+  - Not run (bound to the hash CC-8.12 changes): canary local and restart drill, container
+    runtime and memory, Redis, corpus evaluation, model calibration. Hosted canary and the
+    `--remote` list check need hosted access.
 
 ## Plan Change Log
 

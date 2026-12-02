@@ -25,6 +25,11 @@
 # `- runFlow: subflows/open-app.yaml` immediately after it.
 appId: ${MAESTRO_APP_ID}
 ---
+# close-expo-go-sheet.yaml sets this once it has closed an SDK 55 developer sheet.
+- evalScript: ${output.expoGoSheetClosed = false}
+# close-expo-go-sheet.yaml sets this once it has switched the floating Tools button off; a new
+# open may follow a clearState, which shows the button again.
+- evalScript: ${output.expoGoToolsHidden = false}
 - retry:
     maxRetries: 2
     commands:
@@ -182,10 +187,25 @@ appId: ${MAESTRO_APP_ID}
       # flow then sat on Expo Go's home for the 45 s wait below on both launches
       # and ran out its 360 s cap. A mount that never happens fails here and the
       # `retry` re-opens the link, exactly as the wait below would.
+      # SDK 55 Expo Go raises its developer sheet over the app on every clearState launch, and
+      # the sheet hides the app from the accessibility tree (close-expo-go-sheet.yaml), so the
+      # mount wait closes it whenever it is up.
+      - repeat:
+          while:
+            notVisible:
+              id: 'app-root-mounted'
+          times: 45
+          commands:
+            - runFlow: close-expo-go-sheet.yaml
+            - extendedWaitUntil:
+                visible:
+                  id: 'app-root-mounted'
+                timeout: 1000
+                optional: true
       - extendedWaitUntil:
           visible:
             id: 'app-root-mounted'
-          timeout: 45000
+          timeout: 5000
           label: 'App JS tree mounted'
       - runFlow:
           when:
@@ -275,10 +295,22 @@ appId: ${MAESTRO_APP_ID}
       # The tab bar is the app's own first painted chrome, so a failure to mount
       # is reported here, at the launch step, rather than as a confusing
       # assertion failure deep inside the calling flow.
+      - repeat:
+          while:
+            notVisible:
+              id: 'tab-home'
+          times: 45
+          commands:
+            - runFlow: close-expo-go-sheet.yaml
+            - extendedWaitUntil:
+                visible:
+                  id: 'tab-home'
+                timeout: 1000
+                optional: true
       - extendedWaitUntil:
           visible:
             id: 'tab-home'
-          timeout: 45000
+          timeout: 5000
           label: 'App mounted and tab bar painted'
 
 # Close the Expo Go developer sheet that rises after mount.
@@ -299,7 +331,7 @@ appId: ${MAESTRO_APP_ID}
 # The wait is optional: a flow launched without `clearState` may find no sheet,
 # and then the wait costs its timeout once. iOS only: Android launches with the
 # onboarding off (Story 1.2b R24), so there it could only time out, 15 s on
-# every launch. The guarded closers in `absorb-expo-dev-sheet.yaml` still run
+# every launch; SDK 55 Expo Go stopped honouring that, see the Android wait below. The guarded closers in `absorb-expo-dev-sheet.yaml` still run
 # on both platforms for a menu something else opened.
 - runFlow:
     when:
@@ -311,6 +343,20 @@ appId: ${MAESTRO_APP_ID}
           timeout: 15000
           optional: true
           label: 'An Expo Go developer sheet has risen'
+# SDK 55 Expo Go on Android shows its onboarding on every clearState launch despite the launch
+# extra (close-expo-go-sheet.yaml). When the mount waits above did not already close it, it can
+# still rise over the painted tab bar, so wait for it here.
+- runFlow:
+    when:
+      platform: Android
+      true: ${output.expoGoSheetClosed !== true}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            text: 'This is the developer menu.*|Toggle performance monitor'
+          timeout: 15000
+          optional: true
+          label: 'An SDK 55 Expo Go developer sheet has risen'
 - runFlow: absorb-expo-dev-sheet.yaml
 
 # If closing the sheet left the app off screen (the full menu's backdrop tap is
