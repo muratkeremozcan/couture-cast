@@ -156,7 +156,8 @@ export async function startWorkers(state: WorkerProcessState) {
     // AppModule does (TEA sign-off F-4).
     resolveGuardianConsentPolicy()
     // Story 6.12: worker meters export nothing without this, and only `main.ts` started it.
-    // The hosted community worker omits the SDK for its image budget, so PostHog is its signal.
+    // The hosted community worker exports traces only (`community-tracing.ts`, Story 8.10), so
+    // PostHog stays its metric signal.
     initializeOpenTelemetry()
     // Flow ref S0.4/T5: create queue clients for the known queues before any
     // workers start consuming jobs.

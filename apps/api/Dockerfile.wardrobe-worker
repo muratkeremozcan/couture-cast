@@ -16,8 +16,8 @@
 # build needs and compiles them. `assemble` derives the worker's own runtime tree from its import
 # graph and fails when node_modules exceeds the 150 MB budget. `runtime` carries only that tree,
 # proves it loads and shuts down during the build, and runs the worker as the unprivileged `node`
-# user under tini. This file shares nothing with the community image but the pinned base: the
-# community Dockerfile, launcher and prune script are not touched.
+# user under tini. This file shares the pinned base and the prune library
+# (scripts/lib/worker-prune.mjs, one config per image) with the screening image.
 #
 # The base image is pinned by digest so a rebuild of the same commit installs onto the same
 # operating system and Node build.
@@ -70,7 +70,7 @@ RUN npx prisma generate --schema packages/db/prisma/schema.prisma \
 FROM build AS assemble
 # Fails the build when the worker's node_modules passes 150 MB, or when its closure reaches a model
 # runtime (onnxruntime, transformers, TensorFlow) or the OpenTelemetry SDK.
-RUN node scripts/prune-wardrobe-worker-deps.mjs --out /worker --max-node-modules-mb 150
+RUN node scripts/lib/worker-prune.mjs --image wardrobe --out /worker --max-node-modules-mb 150
 
 FROM ${NODE_IMAGE} AS runtime
 # tini reaps zombies and forwards SIGTERM to the worker, which Node does not do as PID 1. `-s`

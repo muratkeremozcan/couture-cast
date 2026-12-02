@@ -23,9 +23,12 @@ import {
 } from './community-moderation.queue.js'
 import {
   CommunityModerationProcessor,
+  MODERATION_DOWNLOAD_TIMEOUT_MS,
+  MODERATION_NORMALIZATION_TIMEOUT_MS,
   MODERATION_SCREENING_TIMEOUT_MS,
 } from './community-moderation.processor.js'
 import type { CommunityModerationMeter } from './community-moderation.telemetry.js'
+import { runInCommunityJobSpan } from './community-job-span.js'
 
 const logger = createBaseLogger().child({ feature: 'community-moderation' })
 
@@ -97,8 +100,8 @@ export const COMMUNITY_WORKER_RESTART_BUDGET_MS = 180_000
  * `pending_review`) fails the post (Story 6.2b review, RF13). With 120 seconds
  * and a three-minute restart the job is redelivered within 300 seconds; adding
  * the attempts the job may already have spent and the redelivered attempt
- * (`communityCrashRecoveryMs`) gives 423 seconds, under the 900-second sweep.
- * The 600 seconds this was before gave 1,323 seconds, past the sweep, so a valid
+ * (`communityCrashRecoveryMs`) gives 623 seconds, under the 900-second sweep.
+ * The 600 seconds this was before gave 1,523 seconds, past the sweep, so a valid
  * post could reach `review_failed` while its job waited to be redelivered. The
  * cost is one stalled check every two minutes while idle; the Redis section of
  * the readiness evidence measures it.
@@ -122,19 +125,46 @@ const MODERATION_ATTEMPTS = 3
 const MODERATION_BACKOFF_TOTAL_MS = 1_000 + 2_000
 
 /**
+ * The longest one attempt can run before a stage ceiling fails it: the image
+ * download (20 s, `MODERATION_DOWNLOAD_TIMEOUT_MS`), the normalization and upload
+ * (30 s, `MODERATION_NORMALIZATION_TIMEOUT_MS`) and the screening (30 s,
+ * `MODERATION_SCREENING_TIMEOUT_MS`), 80 seconds in all.
+ */
+export const COMMUNITY_MODERATION_ATTEMPT_CEILING_MS =
+  MODERATION_DOWNLOAD_TIMEOUT_MS +
+  MODERATION_NORMALIZATION_TIMEOUT_MS +
+  MODERATION_SCREENING_TIMEOUT_MS
+
+/**
  * The longest a post can wait in `pending_review` when its worker crashes on
- * the job's last attempt: every attempt screening to its ceiling, the backoff
- * between them, the redelivery after the crash, and the redelivered attempt.
+ * the job's last attempt, 623 seconds with the defaults, under the 900-second
+ * stale-review sweep:
+ *
+ * - three attempts, each running every bounded stage to its ceiling: download
+ *   20 s, normalization and upload 30 s, screening 30 s, so 3 x 80 s = 240 s;
+ * - the exponential backoff between them, 1 s and 2 s, so 3 s;
+ * - the redelivery after the crash (`communityCrashRedeliveryMs`), 300 s with
+ *   the 120-second stalled check and a three-minute restart;
+ * - the redelivered attempt, another 80 s.
+ *
+ * Database assumption: the reads and the publish, flag and failure transactions
+ * around the stages are not counted. Each is a short Prisma call bounded by
+ * Prisma's interactive transaction defaults (5 s timeout, 2 s wait for a
+ * connection), and nothing in the moderation path holds a row lock across a stage.
+ * Queue (Redis) assumption: the stalled interval is at least the lock duration
+ * and `maxStalledCount` is 1, so the first stall requeues the job without using
+ * an attempt; Redis being down longer than a stalled interval delays the
+ * redelivery by that outage, which this bound does not cover.
  */
 export function communityCrashRecoveryMs(
   stalledIntervalMs: number = COMMUNITY_MODERATION_STALLED_INTERVAL_MS,
   restartMs: number = COMMUNITY_WORKER_RESTART_BUDGET_MS
 ): number {
   return (
-    MODERATION_ATTEMPTS * MODERATION_SCREENING_TIMEOUT_MS +
+    MODERATION_ATTEMPTS * COMMUNITY_MODERATION_ATTEMPT_CEILING_MS +
     MODERATION_BACKOFF_TOTAL_MS +
     communityCrashRedeliveryMs(stalledIntervalMs, restartMs) +
-    MODERATION_SCREENING_TIMEOUT_MS
+    COMMUNITY_MODERATION_ATTEMPT_CEILING_MS
   )
 }
 
@@ -237,30 +267,21 @@ export function createCommunityModerationWorker(
   const comments = new CommunityCommentsProcessor(deps.prisma, engine, deps.featureFlags)
   const workerOpts = communityModerationWorkerOptions(options)
 
-  return createWorker(
+  const worker = createWorker(
     queueName,
     async (job: Job) => {
       if (job.name === COMMUNITY_COMMENT_JOB) {
         const data = communityCommentJobSchema.parse(job.data)
-        try {
-          await comments.process(data.commentId, data.generation)
-        } catch (error) {
-          if (job.attemptsMade + 1 >= (job.opts.attempts ?? 3)) {
-            try {
-              await comments.markFailed(data.commentId, data.generation)
-            } catch {
-              logger.warn(
-                {
-                  event: 'community_comment_failure_settlement_failed',
-                  reason: 'settlement_failed',
-                  attempt: job.attemptsMade + 1,
-                },
-                'Comment screening failure settlement deferred'
-              )
-            }
-          }
-          throw error
-        }
+        await runInCommunityJobSpan(
+          {
+            queueName,
+            jobName: job.name,
+            attempt: job.attemptsMade + 1,
+            maxAttempts: job.opts.attempts ?? 3,
+            commentId: data.commentId,
+          },
+          () => processCommentJob(job, data)
+        )
         return
       }
       const data = communityModerationJobSchema.parse(job.data)
@@ -269,19 +290,50 @@ export function createCommunityModerationWorker(
       // processor is executing is one higher. Evidence that says "failed on
       // attempt 0" is evidence nobody can reconcile with a three-attempt policy.
       const attempt = job.attemptsMade + 1
-      try {
-        await processor.process(data, { attempt, maxAttempts })
-      } catch (error) {
-        if (attempt >= maxAttempts) {
-          await processor.markFailed(data.postId, terminalReason(error), {
-            attempt,
-            maxAttempts,
-            generation: communityModerationJobGeneration(data),
-          })
+      await runInCommunityJobSpan(
+        { queueName, jobName: job.name, attempt, maxAttempts, postId: data.postId },
+        async () => {
+          try {
+            await processor.process(data, { attempt, maxAttempts })
+          } catch (error) {
+            if (attempt >= maxAttempts) {
+              await processor.markFailed(data.postId, terminalReason(error), {
+                attempt,
+                maxAttempts,
+                generation: communityModerationJobGeneration(data),
+              })
+            }
+            throw error
+          }
         }
-        throw error
-      }
+      )
     },
     workerOpts
   )
+  return worker
+
+  async function processCommentJob(
+    job: Job,
+    data: ReturnType<typeof communityCommentJobSchema.parse>
+  ): Promise<void> {
+    try {
+      await comments.process(data.commentId, data.generation)
+    } catch (error) {
+      if (job.attemptsMade + 1 >= (job.opts.attempts ?? 3)) {
+        try {
+          await comments.markFailed(data.commentId, data.generation)
+        } catch {
+          logger.warn(
+            {
+              event: 'community_comment_failure_settlement_failed',
+              reason: 'settlement_failed',
+              attempt: job.attemptsMade + 1,
+            },
+            'Comment screening failure settlement deferred'
+          )
+        }
+      }
+      throw error
+    }
+  }
 }

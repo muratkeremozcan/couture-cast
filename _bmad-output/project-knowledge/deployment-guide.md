@@ -941,13 +941,15 @@ hosted target is `couture-cast/wardrobe-worker` (see Hosted wardrobe worker abov
 **Image.** [`apps/api/Dockerfile.community-worker`](../../apps/api/Dockerfile.community-worker)
 builds from the repository root (`npm run community:screening:image:build`). The build stage
 installs the API workspaces and compiles them; the assemble stage runs
-[`scripts/prune-community-worker-deps.mjs`](../../scripts/prune-community-worker-deps.mjs), which
-derives the worker's dependency tree from its compiled import graph and fails the build when
-`node_modules` passes 150 MB (the measured size is in the evidence payload's `image` section); the
+[`scripts/lib/worker-prune.mjs`](../../scripts/lib/worker-prune.mjs) `--image community` (the
+same library builds the wardrobe image with its own config since Story 8.10), which derives the
+worker's dependency tree from its compiled import graph and fails the build when `node_modules`
+passes 150 MB or the closure reaches the full OpenTelemetry SDK, its auto-instrumentation or a
+transformers or ONNX runtime (the measured size is in the evidence payload's `image` section); the
 runtime stage runs as the unprivileged `node` user under `tini`, and the build itself runs the
 launcher's `--self-test`, which verifies the pinned model artifacts, loads the model, screens the
-committed safe fixture and requires it to publish, validates the term lists, and loads the whole
-consumer graph. A dependency the trace misses fails the build rather than the first job.
+committed safe fixture and requires it to publish, validates the term lists, loads the whole
+consumer graph, and exports one span to an OTLP receiver on loopback (`drillTraceExport`). A dependency the trace misses fails the build rather than the first job.
 
 The build takes two arguments, which `npm run community:screening:image:build` sets and a hosted
 builder must set too: `COMMIT_SHA`, the commit being built, and `INPUT_SET_HASH`, the output of
@@ -964,13 +966,14 @@ bootstrap's graceful shutdown: the consumer stops taking jobs and waits for the 
 20-second deadline, and the launcher exits at 25 seconds whatever happens. Northflank sends
 `SIGKILL` 30 seconds after `SIGTERM` by default (`gracePeriodSeconds`, 15 to 1,800 seconds,
 northflank.com/docs/v1/application/scale/scale-instances, read 2026-10-17); leave it at 30 or
-above. One screening may take up to 30 seconds, so a deploy can cut off a slow job. That job is
+above. One attempt may take up to 80 seconds (download 20, normalization and upload 30, screening 30),
+so a deploy can cut off a slow job. That job is
 abandoned, as is a job whose worker crashed: it neither completes nor fails, its 30-second lock
 expires, and a stalled check returns it to `waiting`. The check runs every 120 seconds across all
 workers and when a worker starts, and it requeues a job an earlier check marked, so the job is
 back at most two checks after the crash or the restart, whichever is later: 300 seconds with a
 three-minute restart. Counting the attempts the job may already have spent and the redelivered
-attempt, recovery takes at most 423 seconds, inside the 15-minute window after which the
+attempt, recovery takes at most 623 seconds, inside the 15-minute window after which the
 stale-review sweep fails a post (`communityCrashRecoveryMs` in `community-moderation.worker.ts`;
 `community-moderation-crash-recovery.integration.spec.ts` kills a worker mid-screening against
 real Redis). A post the sweep does fail moves to `review_failed` with a `JobFailure` row, the
@@ -1063,9 +1066,15 @@ The canary's synthetic account (`canary-user-` prefix) is excluded from analytic
 (`isCommunityCanaryUser` in `community-analytics.ts`), so real posts report to PostHog and the
 canary's publication does not.
 
-`GRAFANA_OTLP_ENDPOINT` and its credentials are deliberately absent. The worker image does not
-start the OpenTelemetry SDK: `@opentelemetry/sdk-node` and its exporters would push `node_modules`
-past the 150 MB budget, so the variables would do nothing there. Worker liveness rests on the host's
+**Traces (Story 8.10).** The worker exports one span per moderation or comment job
+(`community.moderation.job`, service `couturecast-community-worker`) over OTLP/HTTP when
+`GRAFANA_OTLP_ENDPOINT` and its credentials (`GRAFANA_OTLP_AUTH_HEADER`, or `GRAFANA_INSTANCE_ID`
+and `GRAFANA_API_KEY`) are set, the same variables the API reads. It starts a trace-only provider
+(`apps/api/src/workers/community-tracing.ts`), because `@opentelemetry/sdk-node` with its
+auto-instrumentation and metric exporter does not fit the 150 MB budget; it exports no metrics, so
+the hosted moderation SLA panels stay empty. Spans carry job metadata and opaque post or comment
+ids only. Unset, nothing starts. The hosted service does not carry these variables yet; adding them
+on Northflank is an operator step after the deploy pause. Worker liveness rests on the host's
 restart policy, the readiness log line and the hosted canary. Since Story 6.12 the `/moderation/sla`
 page, served by the API with no worker running, shows the oldest `pending_review` time and a stale
 monitor once the flag is on. See the [moderation SLA runbook](./moderation-sla-runbook.md) for which
@@ -1479,7 +1488,8 @@ Follow the rollout and rollback steps in the [moderation SLA runbook](./moderati
 10. **Observability does not cover the deployed serverless bootstrap or critical dependencies.**
     Current custom queue/cache/realtime/database dashboards are placeholders rather than live
     operational signals. The moderation SLA dashboard has real metrics locally, and its hosted
-    panels stay empty because neither hosted runtime starts the OpenTelemetry SDK.
+    panels stay empty because neither hosted runtime exports metrics (the community worker exports
+    traces only, since Story 8.10).
 11. **Moderation alerts can reach moderators by push.** `MODERATION_OPS_WEBHOOK_URL` has no
     production destination. Since 2026-11-19 the sweep can push alerts to the devices of the
     accounts in `MODERATION_OPS_PUSH_USER_IDS` on the community worker (see the moderation SLA

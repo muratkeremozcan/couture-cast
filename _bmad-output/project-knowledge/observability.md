@@ -103,8 +103,10 @@ Moderation SLA (Story 6.12):
   a request URL into span attributes and that URL is a secret.
 - The general worker now starts the OpenTelemetry SDK, so these metrics export from
   the local stack.
-- The hosted community worker omits the SDK for its 150 MB image budget, so the
-  hosted panels stay empty.
+- The hosted community worker omits the metric SDK for its 150 MB image budget, so
+  the hosted panels stay empty. Since Story 8.10 it exports traces only: one
+  `community.moderation.job` span per job through a trace-only provider
+  (`apps/api/src/workers/community-tracing.ts`), when the Grafana OTLP variables are set.
   Its signal is PostHog: `moderation_sla_snapshot`, `moderation_sla_alert_recorded`
   and `moderation_sla_delivery_failed`.
 - The no-notification policy below stands, so this dashboard has no alert rule.
