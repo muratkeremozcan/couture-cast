@@ -94,3 +94,29 @@ export async function ageWeatherSnapshot({
     },
   }
 }
+
+/**
+ * CC-6.15b (iOS run 46815842473, home): since #332 Today labels weather older than an hour "Last
+ * known weather", live, on a timer. The device keeps the ritual read at sign-in for 15 minutes,
+ * before the run aged the snapshot, and that read's observation (the seed's provider time, 30
+ * minutes before the seed) crossed the hour mid-run: the weather header's label changed during a
+ * Home scroll-through and the run stopped with live_font_scroll_not_restored. So a run that shows
+ * Today first brings the device to the aged weather: it leaves Today and comes back, the tab return
+ * reads the ritual again past the device cache, and the flow waits for the aged state on screen.
+ * The device cache then holds the aged read, and a later read finds the same aged snapshot.
+ */
+export const TODAY_WEATHER_FLOW = 'age-today-weather'
+/** The screens whose captures show Today's weather header. */
+export const TODAY_WEATHER_SCREENS = Object.freeze(['home'])
+
+/**
+ * Brings Today to the aged weather before the run's first capture, when a screen of `screens`
+ * shows it: `launch()` opens the app on Today and `runFlow(name)` runs one live-font flow. Resolves
+ * to whether it ran.
+ */
+export async function primeTodayWeather({ screens, launch, runFlow }) {
+  if (!screens.some((screen) => TODAY_WEATHER_SCREENS.includes(screen))) return false
+  await launch()
+  await runFlow(TODAY_WEATHER_FLOW)
+  return true
+}

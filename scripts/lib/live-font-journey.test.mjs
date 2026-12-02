@@ -605,6 +605,50 @@ describe('runScreenJourney', () => {
     assert.match(verdict.reasons.join(' '), /visited nothing of 1\.5,1/)
   })
 
+  // CC-6.15b (iOS run 46815842473, community): a failed flow left no screen in the report.
+  test('a journey stopped by an error records what the device showed there', async () => {
+    const fake = fakeDevice('ios', { throwAt: 'cold:large' })
+    const witnessed = []
+    fake.io.witness = async () => {
+      witnessed.push(fake.calls.at(-1))
+      return {
+        image: 'community-failure.png',
+        hierarchy: 'community-failure-hierarchy.json',
+        appRunning: true,
+      }
+    }
+    const result = await run('ios', fake)
+    assert.deepEqual(witnessed, ['cold:large'], 'once, right where the journey stopped')
+    assert.deepEqual(result.error, {
+      error: 'live_font_hierarchy_invalid',
+      message: 'live_font_hierarchy_invalid: fake',
+      witness: {
+        image: 'community-failure.png',
+        hierarchy: 'community-failure-hierarchy.json',
+        appRunning: true,
+      },
+    })
+    assert.equal(aggregateVerdict([result], 'ios').pass, false)
+  })
+
+  test('a witness that fails itself keeps the journey error and records its own', async () => {
+    const fake = fakeDevice('ios', { throwAt: 'cold:large' })
+    fake.io.witness = async () => {
+      throw new Error('maestro hierarchy failed')
+    }
+    const result = await run('ios', fake)
+    assert.equal(result.error.error, 'live_font_hierarchy_invalid')
+    assert.deepEqual(result.error.witness, { error: 'maestro hierarchy failed' })
+  })
+
+  test('a passing journey never calls the witness, and one without a witness keeps its shape', async () => {
+    const passing = fakeDevice('ios')
+    passing.io.witness = async () => assert.fail('no witness on a journey that finishes')
+    assert.equal((await run('ios', passing)).error, undefined)
+    const plain = fakeDevice('ios', { throwAt: 'cold:large' })
+    assert.deepEqual(Object.keys((await run('ios', plain)).error), ['error', 'message'])
+  })
+
   test('no screen is a failed run', () => {
     assert.equal(aggregateVerdict([], 'android').pass, false)
   })

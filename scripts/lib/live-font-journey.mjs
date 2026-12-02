@@ -224,7 +224,8 @@ export function residualBaselineFor(entries, leg) {
  * with full text), `launch()`, `setScale(scale)`, `navigate()`, `capture(stage, scale)`,
  * `settle(stage, scale)` and `fullText(capture)` for the live launch, and `update()`/`revert()`.
  * `timezone` is the device timezone of the run and `weatherBanner` the banner state it set up; a
- * residual entry approves only in its own.
+ * residual entry approves only in its own. An optional `witness()` records what the device shows
+ * when the journey stops on an error (failureWitness).
  */
 export async function runScreenJourney({
   io,
@@ -390,8 +391,26 @@ export async function runScreenJourney({
     }
   } catch (error) {
     report.error = failure(error)
+    const witness = await failureWitness(io)
+    if (witness) report.error.witness = witness
   }
   return report
+}
+
+/**
+ * CC-6.15b (iOS run 46815842473, community): a journey that stops on a failed flow kept nothing
+ * of the screen it stopped on, so the report could not say what showed instead of the anchor.
+ * `io.witness()` saves the screen there and resolves to what it saved (file names, whether the
+ * app still runs); a witness that fails itself is recorded as its error and never replaces the
+ * journey's own. Undefined when `io` has no witness.
+ */
+async function failureWitness(io) {
+  if (typeof io.witness !== 'function') return undefined
+  try {
+    return await io.witness()
+  } catch (error) {
+    return { error: error?.message ?? String(error) }
+  }
 }
 
 /**

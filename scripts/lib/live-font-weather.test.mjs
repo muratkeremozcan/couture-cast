@@ -4,12 +4,17 @@
 // TEA ruling on Antigravity r30 item 1: the run ages the harness location's weather snapshot past
 // the hour, through the harness's own local database only.
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import { describe, test } from 'node:test'
+import { parseAllDocuments } from 'yaml'
 
 import {
   ageWeatherSnapshot,
   AGED_WEATHER_BANNER,
   harnessDatabaseUrl,
+  primeTodayWeather,
+  TODAY_WEATHER_FLOW,
+  TODAY_WEATHER_SCREENS,
   WEATHER_AGE_MINUTES,
 } from './live-font-weather.mjs'
 
@@ -138,6 +143,101 @@ describe('ageWeatherSnapshot', () => {
       (error) =>
         error.code === 'live_font_weather_aging_failed' &&
         /no snapshot for san-francisco-ca/.test(error.message)
+    )
+  })
+})
+
+// CC-6.15b (iOS run 46815842473, home): the ritual the device kept from sign-in crossed the hour
+// mid-run, so the weather header's label changed during a Home scroll-through.
+describe('primeTodayWeather', () => {
+  const device = () => {
+    const calls = []
+    return {
+      calls,
+      launch: async () => calls.push('launch'),
+      runFlow: async (flow) => calls.push(`flow:${flow}`),
+    }
+  }
+
+  test('opens Today and runs the aging flow before a run that shows Today', async () => {
+    for (const screens of [['home'], ['community', 'home', 'settings']]) {
+      const fake = device()
+      assert.equal(await primeTodayWeather({ screens, ...fake }), true)
+      assert.deepEqual(fake.calls, ['launch', `flow:${TODAY_WEATHER_FLOW}`])
+    }
+    assert.deepEqual(TODAY_WEATHER_SCREENS, ['home'])
+  })
+
+  test('leaves a run that never shows Today alone', async () => {
+    for (const screens of [['community'], ['settings', 'composer'], []]) {
+      const fake = device()
+      assert.equal(await primeTodayWeather({ screens, ...fake }), false)
+      assert.deepEqual(fake.calls, [])
+    }
+  })
+
+  test('a failed flow fails the priming', async () => {
+    const failing = {
+      launch: async () => undefined,
+      runFlow: async () => {
+        throw new Error('live_font_command_failed:maestro age-today-weather.yaml')
+      },
+    }
+    await assert.rejects(primeTodayWeather({ screens: ['home'], ...failing }), {
+      message: /live_font_command_failed/,
+    })
+  })
+
+  const flowFile = new URL(
+    `../../maestro/live-font/${TODAY_WEATHER_FLOW}.yaml`,
+    import.meta.url
+  )
+  const steps = () => {
+    const documents = parseAllDocuments(fs.readFileSync(flowFile, 'utf8'))
+    assert.equal(documents.length, 2, 'a config document and a command list')
+    return documents[1].toJS()
+  }
+
+  test('the flow returns to Today from another tab and waits for the aged label', () => {
+    const [away, back, wait] = steps()
+    assert.ok(away.tapOn.id.startsWith('tab-') && away.tapOn.id !== 'tab-home')
+    assert.deepEqual(back, { tapOn: { id: 'tab-home' } })
+    assert.equal(wait.extendedWaitUntil.visible.id, 'weather-header')
+    assert.equal(wait.extendedWaitUntil.timeout, 30000)
+  })
+
+  test('the aged label the flow waits for is the en-US descriptor Today appends', () => {
+    const [, , wait] = steps()
+    const locale = JSON.parse(
+      fs.readFileSync(
+        new URL('../../apps/mobile/assets/locales/en-US.json', import.meta.url),
+        'utf8'
+      )
+    )
+    const descriptor = locale.display.weatherStale
+    // Maestro matches the whole label against the pattern.
+    const label = new RegExp(`^(?:${wait.extendedWaitUntil.visible.text})$`)
+    assert.ok(wait.extendedWaitUntil.visible.text.endsWith(descriptor))
+    // The two labels of the weather header in that run: before and after the hour.
+    assert.match('Cloudy, 57.2 degrees Fahrenheit, and Last known weather', label)
+    assert.doesNotMatch('Cloudy and 57.2 degrees Fahrenheit', label)
+  })
+
+  test('the driver primes Today after aging the snapshot and before any screen', () => {
+    const driver = fs.readFileSync(
+      new URL('../run-live-font-proof.mjs', import.meta.url),
+      'utf8'
+    )
+    assert.equal(driver.split('primeTodayWeather({').length, 2, 'one call')
+    const aging = driver.indexOf('weather = await ageWeatherSnapshot(')
+    const priming = driver.indexOf('await primeTodayWeather({')
+    const probeCheck = driver.indexOf('assertTextProbeLinked({ platform')
+    const loop = driver.indexOf('for (const name of screens) {')
+    assert.ok(aging > 0 && aging < priming, 'after the aging')
+    assert.ok(priming < probeCheck && probeCheck < loop, 'before the first screen')
+    // Inside the run's own try, whose catch still writes the report.
+    assert.ok(
+      driver.lastIndexOf('\ntry {\n', priming) > driver.lastIndexOf('\n} catch', priming)
     )
   })
 })

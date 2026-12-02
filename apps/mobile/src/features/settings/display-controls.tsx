@@ -32,6 +32,15 @@ async function updateWidgetUnit(locale: SupportedLocale) {
   await shareWidgetData(entry.data, locale, entry.timestamp, entry.alertPreferences)
 }
 
+/**
+ * Each radio group takes its name from the visible heading above it. A second copy of the heading
+ * as the group's own accessibilityLabel is a label VoiceOver never reads (React Native gives the
+ * non-accessible container no container type) while XCUITest still lists it as a labelled element
+ * with no text drawn, which the iOS live font-scale proof cannot pair with any text (CC-6.15b).
+ */
+const APPEARANCE_HEADING = 'display-appearance-heading'
+const TEMPERATURE_HEADING = 'display-temperature-heading'
+
 export function NativeDisplayControls() {
   const { t, i18n } = useTranslation()
   const preferences = useNativeDisplayPreferences()
@@ -82,22 +91,30 @@ export function NativeDisplayControls() {
 
   return (
     <View style={styles.section}>
-      <Text accessibilityRole="header" style={styles.heading}>
+      <Text
+        accessibilityRole="header"
+        nativeID={APPEARANCE_HEADING}
+        style={styles.heading}
+      >
         {t('display.appearance')}
       </Text>
       <View
         accessibilityRole="radiogroup"
-        accessibilityLabel={t('display.appearance')}
+        aria-labelledby={APPEARANCE_HEADING}
         style={styles.row}
       >
         {renderOptions('appearance', APPEARANCE_OPTIONS)}
       </View>
-      <Text accessibilityRole="header" style={styles.heading}>
+      <Text
+        accessibilityRole="header"
+        nativeID={TEMPERATURE_HEADING}
+        style={styles.heading}
+      >
         {t('display.temperature')}
       </Text>
       <View
         accessibilityRole="radiogroup"
-        accessibilityLabel={t('display.temperature')}
+        aria-labelledby={TEMPERATURE_HEADING}
         style={styles.row}
       >
         {renderOptions('temperatureUnit', TEMPERATURE_OPTIONS)}

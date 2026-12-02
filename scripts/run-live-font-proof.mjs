@@ -81,7 +81,7 @@ import {
   scopeCommunityFeed,
   scopesCommunityFeed,
 } from './lib/live-font-community-feed.mjs'
-import { ageWeatherSnapshot } from './lib/live-font-weather.mjs'
+import { ageWeatherSnapshot, primeTodayWeather } from './lib/live-font-weather.mjs'
 import { androidAdbBinary } from './lib/android-adb-binary.mjs'
 import { screencapPng } from './lib/live-font-screencap.mjs'
 import { createSyncMaestro } from './lib/maestro-driver-sync.mjs'
@@ -601,7 +601,53 @@ function deviceIo(name) {
       maestro(`revert-${name}`)
       await scrollToTop(name)
     },
+    witness: async () => witnessFailure(name),
   }
+}
+
+/**
+ * CC-6.15b: what the device shows when a screen's journey stops on an error (failureWitness in
+ * live-font-journey.mjs): a screenshot, the app's text nodes from an unchecked hierarchy read (a
+ * crashed app or a system alert has none of the build's markers, which a checked read refuses),
+ * and whether the app still runs. Each part is read on its own, so one that fails leaves the rest.
+ */
+async function witnessFailure(name) {
+  const witness = {}
+  const part = (key, read) => {
+    try {
+      witness[key] = read()
+    } catch (error) {
+      witness[`${key}Error`] = error.message.slice(0, 300)
+    }
+  }
+  part('image', () => {
+    const image = `${name}-failure.png`
+    screenshot(image)
+    return image
+  })
+  part('hierarchy', () => {
+    const raw = maestroRun(['--device', device, 'hierarchy'])
+    const start = raw.indexOf('{')
+    if (start < 0) throw new Error('live_font_hierarchy_invalid')
+    const flat = flattenHierarchy(JSON.parse(raw.slice(start)), {
+      platform,
+      volatile: activeVolatile,
+      markVolatile: true,
+    })
+    const file = `${name}-failure-hierarchy.json`
+    fs.writeFileSync(
+      path.join(out, file),
+      JSON.stringify({
+        nodes: flat.nodes,
+        controls: flat.controls,
+        markers: flat.markers,
+      }),
+      { mode: 0o600 }
+    )
+    return file
+  })
+  part('appRunning', () => pid() !== undefined)
+  return witness
 }
 
 function androidDensity() {
@@ -806,6 +852,12 @@ try {
     onPrevious: (previous) => {
       previousTimezone = previous
     },
+  })
+  // CC-6.15b: Today shows the aged weather from the first capture on (primeTodayWeather).
+  await primeTodayWeather({
+    screens,
+    launch: async () => launch(),
+    runFlow: async (flow) => maestro(flow),
   })
   // F-00i (nightly run 43707223465): a build without the probe would fail every capture after
   // three asks each, screen after screen, so the run checks once, before its first screen, and
