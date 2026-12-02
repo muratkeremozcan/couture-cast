@@ -47,7 +47,7 @@ describe('worker prune temporary output', () => {
     })
   }
 
-  // PR 347 run 46871732887: CC-8.10 deleted scripts/prune-community-worker-deps.mjs and the audit
+  // PR 347 run 46871732887: CC-8.10 deleted the per-image community prune script and the audit
   // still spawned it. The audit runs the prune script and image the community Dockerfile runs.
   test('spawns the prune script and image the community worker Dockerfile runs', () => {
     const [script, ...rest] = WORKER_PRUNE_ARGS

@@ -837,7 +837,9 @@ describe('AccessTokenIdentityService', () => {
     }
 
     it('8.5-UNIT-ID-01 an email OTP identity calls Supabase at once, and reads the app user and profile only through the gate', async () => {
+      // Story 8.1: the email-mapped row is bound to this Auth identity (createService).
       const fetchMock = mockSupabaseUser({
+        id: AUTH_ID,
         email: 'existing@synthetic.test',
         email_confirmed_at: '2026-01-01T00:00:00Z',
       })

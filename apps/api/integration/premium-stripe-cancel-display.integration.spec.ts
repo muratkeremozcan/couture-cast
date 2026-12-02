@@ -4,7 +4,7 @@ import { listenHttpApp, httpTestUrl } from '../src/testing/loopback-http-app.js'
 import 'reflect-metadata'
 import { randomUUID } from 'node:crypto'
 import { PrismaClient, type Prisma } from '@prisma/client'
-import { UnauthorizedException, type INestApplication } from '@nestjs/common'
+import { type INestApplication } from '@nestjs/common'
 import { HttpAdapterHost } from '@nestjs/core'
 import { Test, type TestingModule } from '@nestjs/testing'
 import request from 'supertest'
@@ -12,7 +12,6 @@ import Stripe from 'stripe'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiExceptionFilter } from '../src/filters/api-exception.filter.js'
 import { RequestAuthGuard } from '../src/modules/auth/security.guards.js'
-import type { AuthenticatedRequest } from '../src/modules/auth/security.types.js'
 import { STRIPE_WEBHOOK_ROUTE } from '../src/modules/commerce/billing-webhook.controller.js'
 import { buildTestOnlyStripeWebhookSecret } from '../src/modules/commerce/billing-webhook.service.js'
 import { CommerceModule } from '../src/modules/commerce/commerce.module.js'
@@ -25,6 +24,7 @@ import { FeatureFlagsService } from '../src/modules/feature-flags/feature-flags.
 import { TelemetryService } from '../src/modules/telemetry/telemetry.service.js'
 import { createSchemaGate, integrationDatabaseUrl } from './helpers/schema-gate.js'
 import { deleteMembers } from './helpers/privacy-guards.js'
+import { premiumTestGuardOverride, premiumTestToken } from './helpers/premium-auth.js'
 
 /**
  * Story CC-8.5 AC3 over real PostgreSQL and real HTTP: a recorded Stripe
@@ -76,7 +76,7 @@ describe('8.5 AC3 Stripe cancel shows willRenew false before RevenueCat syncs', 
 
   const featureFlags = { getFeatureFlag: vi.fn() }
   const telemetry = { captureEvent: vi.fn() }
-  const tokenFor = (userId: string) => `Bearer premium-test:${userId}`
+  const tokenFor = premiumTestToken
 
   function httpServer() {
     if (!app) throw new Error('App is not initialized')
@@ -203,20 +203,7 @@ describe('8.5 AC3 Stripe cancel shows willRenew false before RevenueCat syncs', 
       .overrideProvider(TelemetryService)
       .useValue(telemetry)
       .overrideGuard(RequestAuthGuard)
-      .useValue({
-        canActivate: (context: {
-          switchToHttp: () => { getRequest: () => AuthenticatedRequest }
-        }) => {
-          const req = context.switchToHttp().getRequest()
-          const header = req.headers.authorization ?? ''
-          const match = /^Bearer premium-test:(.+)$/.exec(header)
-          if (!match || !match[1]) {
-            throw new UnauthorizedException('Missing or invalid bearer token')
-          }
-          req.auth = { token: header, userId: match[1], role: 'guardian' }
-          return true
-        },
-      })
+      .useValue(premiumTestGuardOverride())
       .compile()
 
     app = moduleFixture.createNestApplication({ rawBody: true })

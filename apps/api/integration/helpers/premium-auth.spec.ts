@@ -95,7 +95,7 @@ describe('premium test auth double has one home (8.7-UNIT-011)', () => {
     expect(stragglers).toEqual([])
   })
 
-  it('is imported by the five premium suites', () => {
+  it('is imported by every premium suite', () => {
     const importers = suites
       .filter((suite) => /from '\.\/helpers\/premium-auth\.js'/.test(suite.source))
       .map((suite) => suite.name)
@@ -104,6 +104,7 @@ describe('premium test auth double has one home (8.7-UNIT-011)', () => {
     expect(importers).toEqual([
       'complimentary-access-premium.integration.spec.ts',
       'premium-revenuecat-webhook.integration.spec.ts',
+      'premium-stripe-cancel-display.integration.spec.ts',
       'premium-stripe-rail.integration.spec.ts',
       'premium-subscription.integration.spec.ts',
       'premium-theme.integration.spec.ts',

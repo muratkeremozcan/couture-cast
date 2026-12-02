@@ -486,7 +486,7 @@ async function fetchWorkerAdvisories(body) {
 /**
  * The prune command apps/api/Dockerfile.community-worker runs. CC-8.10 merged the two worker prune
  * scripts into scripts/lib/worker-prune.mjs; PR 347 run 46871732887 failed the audit because it
- * still spawned the deleted scripts/prune-community-worker-deps.mjs.
+ * still spawned the deleted per-image community prune script.
  */
 export const WORKER_PRUNE_ARGS = Object.freeze([
   'scripts/lib/worker-prune.mjs',
