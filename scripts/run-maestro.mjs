@@ -68,6 +68,7 @@ import {
   sentinelPlace,
 } from './lib/weather-provider-double-data.mjs'
 import { startExpoGoLinkEndpoint } from './lib/expo-go-link-endpoint.mjs'
+import { expoServerReusePolicy } from './lib/expo-server-reuse.mjs'
 import { startDeviceAppearanceEndpoint } from './lib/device-appearance-endpoint.mjs'
 import { startTodayVisualFixtures } from './lib/today-visual-fixtures.mjs'
 import {
@@ -282,6 +283,8 @@ const metroLog = createLineLog()
 const CI_FLOW_TIMEOUT_MS = Number(process.env.MOBILE_E2E_CI_FLOW_TIMEOUT_MS || 360_000)
 
 const START_SERVER = process.env.MOBILE_E2E_SKIP_SERVER !== '1'
+// The run signs up its own member unless an external API and identity are named.
+const PROVISIONS_MOBILE_IDENTITY = process.env.MOBILE_E2E_SKIP_API !== '1'
 const AUTO_BOOT_ANDROID = process.env.MOBILE_E2E_AUTO_BOOT_ANDROID !== '0'
 // How Android addresses Metro and the API on the host. `127.0.0.1` is the
 // starting guess because `adb reverse` maps it and that works on a developer
@@ -4527,6 +4530,7 @@ const runUserScopedFlows = async (
 
     log(`Running user-scoped flow on ${SHARD_DEVICE_IDS[0]}: ${flowPath}`)
     const flowStartedAt = Date.now()
+    let maestroExitError
     try {
       await runMaestroCommandWithWatchdogRetry(
         withTestOptions(serialArgs, driverArgs),
@@ -4541,17 +4545,24 @@ const runUserScopedFlows = async (
           : () => Promise.resolve(),
         launchStallCheckFor(flowPath, target.platform, SHARD_DEVICE_IDS[0])
       )
-      flowPasses.add(flowPath)
-      log(`PASS ${flowPath}`)
     } catch (error) {
-      flowFailures.push(flowPath)
-      log(`FAIL ${flowPath} (${error.message})`)
+      maestroExitError = error
     }
     maestroDriverReuse.recordInvocation(target.platform, SHARD_DEVICE_IDS[0])
     const restoreCause = await restoreMobileE2EStateOrCause(identity, flowPath, {
-      passed: flowPasses.has(flowPath),
+      passed: !maestroExitError,
     })
     const doubleCause = await doubleWatch?.verify?.()
+    // Review (CodeRabbit, PR 344): an exit 0 is not a pass on its own. The flow's JUnit report
+    // must record it passed, the same rule as the single-device and sharded paths.
+    recordSingleFlowOutcome(
+      flowPath,
+      maestroExitError,
+      flowFailures,
+      flowStartedAt,
+      target.platform,
+      SHARD_DEVICE_IDS[0]
+    )
     for (const cause of [doubleCause, restoreCause]) {
       if (cause) failFlowWithCause(flowPath, cause, flowFailures)
     }
@@ -5018,6 +5029,30 @@ const runParallelSuite = async (target, maestroEnv, mobileIdentities, flowFailur
 }
 
 /**
+ * The Metro addresses this run may wait on. A signed-out run, and a member run that provisions
+ * its own member (scripts/lib/expo-server-reuse.mjs), wait only on the Metro they start: the env
+ * override and 8081 fallbacks could answer from a server left running with another bundle, and
+ * a server already on their own port refuses the run.
+ *
+ * @param {'android' | 'ios'} platform
+ * @param {number} metroPort
+ */
+const runPortPairs = async (platform, metroPort) => {
+  const { ownPortOnly } = expoServerReusePolicy({
+    signedOut: SIGNED_OUT,
+    startServer: START_SERVER,
+    provisionsIdentity: PROVISIONS_MOBILE_IDENTITY,
+  })
+  if (ownPortOnly && !(await isPortFree(metroPort)))
+    throw new Error(
+      `Metro port ${metroPort} is held by another server, and this run needs a Metro of its own (its bundle bakes this run's member token). Stop that server or set MOBILE_E2E_METRO_PORT to a free port.`
+    )
+  return buildPortPairs(platform, metroPort).filter(
+    (pair) => !ownPortOnly || pair.health === `http://127.0.0.1:${metroPort}`
+  )
+}
+
+/**
  * Decide whether this run has to start Expo at all, reusing a dev server that
  * is already serving one of the candidate pairs.
  *
@@ -5027,18 +5062,19 @@ const runParallelSuite = async (target, maestroEnv, mobileIdentities, flowFailur
 const resolveExpoServerReuse = async (portPairs) => {
   let resolvedPair
   let startServer = START_SERVER
-
   // A running dev server's env is unknowable from here, and a member one bakes
-  // a token in, so a signed-out run always starts its own.
+  // a token in, so a signed-out run, and a member run that provisions its own member
+  // (scripts/lib/expo-server-reuse.mjs), always start their own.
+  const policy = expoServerReusePolicy({
+    signedOut: SIGNED_OUT,
+    startServer,
+    provisionsIdentity: PROVISIONS_MOBILE_IDENTITY,
+  })
   if (SIGNED_OUT) {
-    if (!startServer)
-      throw new Error(
-        'Signed-out mode starts its own Expo dev server: MOBILE_E2E_SKIP_SERVER=1 would reuse a bundle that may carry a member token.'
-      )
     return { resolvedPair, startServer }
   }
 
-  if (startServer) {
+  if (policy.mayReuseRunning) {
     const runningPair = await findRunningExpoServer(portPairs)
     if (runningPair) {
       resolvedPair = runningPair
@@ -5306,11 +5342,7 @@ const run = async () => {
     await reverseAndroidPorts(androidHostPorts(metroPort))
   }
 
-  // A signed-out run waits only on the Metro it starts: the env override and
-  // 8081 fallbacks could answer from a member server left running.
-  const portPairs = buildPortPairs(target.platform, metroPort).filter(
-    (pair) => !SIGNED_OUT || pair.health === `http://127.0.0.1:${metroPort}`
-  )
+  const portPairs = await runPortPairs(target.platform, metroPort)
   const { resolvedPair: reusedPair, startServer } =
     await resolveExpoServerReuse(portPairs)
 

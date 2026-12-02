@@ -125,6 +125,7 @@ function viaFinding(vulnerabilities, scope, name, entry, via) {
     severity: requireSeverity(via.severity, `${scope} ${name}`),
     title: String(via.title ?? ''),
     url: String(via.url ?? ''),
+    range: typeof via.range === 'string' ? via.range : undefined,
     nodes: Array.isArray(entry.nodes) ? entry.nodes.map(String) : [],
   }
 }
@@ -203,6 +204,94 @@ export function withinInventory(findings, inventory) {
       finding.nodes.length === 0 ||
       finding.nodes.some((node) => inventory.has(node))
   )
+}
+
+const VERSION = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/
+
+function parseVersion(text) {
+  const match = VERSION.exec(String(text ?? '').trim())
+  if (!match) return null
+  return { parts: match.slice(1, 4).map(Number), prerelease: match[4] ?? null }
+}
+
+/** Compares two release versions; a prerelease sorts before its release. */
+function compareVersions(a, b) {
+  for (let index = 0; index < 3; index++)
+    if (a.parts[index] !== b.parts[index]) return a.parts[index] - b.parts[index]
+  if (a.prerelease === b.prerelease) return 0
+  if (a.prerelease === null) return 1
+  if (b.prerelease === null) return -1
+  return a.prerelease < b.prerelease ? -1 : 1
+}
+
+/**
+ * Whether `version` falls in an advisory range as npm writes them: comparator sets joined by
+ * `||`, each a space-separated list of `<`, `<=`, `>`, `>=` or `=` bounds (or a bare version,
+ * or `*`). Throws when the range or the version cannot be read, so an unreadable advisory
+ * never reads as out of range.
+ */
+export function satisfiesAdvisoryRange(version, range) {
+  const parsed = parseVersion(version)
+  if (!parsed) throw new Error(`unreadable version ${JSON.stringify(version)}`)
+  if (typeof range !== 'string' || range.trim() === '')
+    throw new Error(`unreadable advisory range ${JSON.stringify(range)}`)
+  return range.split('||').some((set) => {
+    const comparators = set.trim().split(/\s+/).filter(Boolean)
+    if (comparators.length === 0)
+      throw new Error(`unreadable advisory range ${JSON.stringify(range)}`)
+    return comparators.every((comparator) => {
+      if (comparator === '*') return true
+      const match = /^(<=|>=|<|>|=)?(.+)$/.exec(comparator)
+      const bound = parseVersion(match?.[2])
+      if (!bound) throw new Error(`unreadable advisory range ${JSON.stringify(range)}`)
+      const order = compareVersions(parsed, bound)
+      switch (match[1] ?? '=') {
+        case '<':
+          return order < 0
+        case '<=':
+          return order <= 0
+        case '>':
+          return order > 0
+        case '>=':
+          return order >= 0
+        default:
+          return order === 0
+      }
+    })
+  })
+}
+
+/**
+ * Review (CodeRabbit, PR 344): npm lists every installed copy of a package under one entry, so
+ * a high or critical advisory counts only when a copy on a production path of the API has a
+ * version inside that advisory's own range. A finding with no node list, no readable range or a
+ * production copy with no readable version makes the scan incomplete, and it throws. Moderate
+ * and low findings, which never block, keep the package-level check of `withinInventory`.
+ *
+ * @param {Array<{ severity: string, package: string, id: string, range?: string, nodes?: string[] }>} findings
+ * @param {{ inventory: Set<string>, lockfile: { packages: Record<string, { version?: string }> } }} production
+ */
+export function productionFindings(findings, { inventory, lockfile }) {
+  return findings.filter((finding) => {
+    if (!BLOCKING_SEVERITIES.has(finding.severity))
+      return withinInventory([finding], inventory).length > 0
+    if (!Array.isArray(finding.nodes) || finding.nodes.length === 0)
+      throw new Error(
+        `api: incomplete scan: ${finding.package} ${finding.id} names no installed path`
+      )
+    return finding.nodes
+      .filter((node) => inventory.has(node))
+      .some((node) => {
+        const version = lockfile.packages?.[node]?.version
+        try {
+          return satisfiesAdvisoryRange(version, finding.range)
+        } catch (error) {
+          throw new Error(
+            `api: incomplete scan: ${finding.package} ${finding.id} at ${node}: ${error.message}`
+          )
+        }
+      })
+  })
 }
 
 /** Findings from the npm bulk advisory endpoint: `{ package: [advisory, ...] }`. */
@@ -366,7 +455,10 @@ function apiFindings({ auditJson, lockfile }) {
     assertAuditRunCompleted({ status: result.status, signal: result.signal, offline })
     text = result.stdout
   }
-  return withinInventory(npmAuditFindings(text, 'api'), apiProductionInventory(lockfile))
+  return productionFindings(npmAuditFindings(text, 'api'), {
+    inventory: apiProductionInventory(lockfile),
+    lockfile,
+  })
 }
 
 /** The bulk advisory response for the worker tree's package set. */
@@ -391,15 +483,22 @@ async function fetchWorkerAdvisories(body) {
   }
 }
 
-/** The worker tree the Dockerfile ships, assembled by its own prune step. */
-function pruneWorkerTree() {
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-worker-audit-'))
-  const result = spawnSync(
+/**
+ * The worker tree the Dockerfile ships, assembled by its own prune step. `run` and `tmpRoot` are
+ * injectable so a test can prove a failed or killed prune leaves no partial tree behind.
+ */
+export function pruneWorkerTree({ run = spawnSync, tmpRoot = os.tmpdir() } = {}) {
+  const out = fs.mkdtempSync(path.join(tmpRoot, 'cc-worker-audit-'))
+  const result = run(
     process.execPath,
     ['scripts/prune-community-worker-deps.mjs', '--out', out, '--json'],
     { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }
   )
-  if (result.status !== 0) throw new Error('the community worker prune step failed')
+  if (result.status !== 0 || result.signal) {
+    // Only this function's own temporary output; a caller's --worker-tree is never touched.
+    fs.rmSync(out, { recursive: true, force: true })
+    throw new Error('the community worker prune step failed')
+  }
   return out
 }
 
@@ -417,11 +516,42 @@ const describeFinding = (finding) =>
  * and asking the registry, so a test can drive each scan's verdict offline. `--lockfile <file>`
  * names the lockfile the API inventory comes from (package-lock.json by default).
  */
-export async function main(argv = process.argv.slice(2)) {
-  const option = (name) => {
-    const at = argv.indexOf(`--${name}`)
-    return at < 0 ? undefined : argv[at + 1]
+/** The options `main` reads; each takes one value. */
+export const AUDIT_OPTIONS = Object.freeze([
+  'exceptions',
+  'lockfile',
+  'worker-tree',
+  'api-audit-json',
+  'worker-advisories-json',
+])
+
+/**
+ * `--name value` pairs. An unknown option, a repeated one, a stray argument, or an option whose
+ * value is missing or is itself an option throws: a defaulted input must mean the option was
+ * omitted, never that its value was lost.
+ */
+export function parseAuditArgs(argv) {
+  const options = {}
+  for (let index = 0; index < argv.length; index++) {
+    const arg = argv[index]
+    const name = arg.startsWith('--') ? arg.slice(2) : null
+    if (!name || !AUDIT_OPTIONS.includes(name))
+      throw new Error(
+        `unknown argument ${arg}; options are --${AUDIT_OPTIONS.join(', --')}`
+      )
+    if (name in options) throw new Error(`--${name} is given twice`)
+    const value = argv[index + 1]
+    if (value === undefined || value === '' || value.startsWith('--'))
+      throw new Error(`--${name} needs a value`)
+    options[name] = value
+    index++
   }
+  return options
+}
+
+export async function main(argv = process.argv.slice(2)) {
+  const options = parseAuditArgs(argv)
+  const option = (name) => options[name]
   const readText = (name) => {
     const file = option(name)
     return file === undefined ? undefined : fs.readFileSync(path.resolve(file), 'utf8')

@@ -15,6 +15,10 @@ import { spawnSync } from 'node:child_process'
 import {
   apiProductionInventory,
   assertAuditRunCompleted,
+  AUDIT_OPTIONS,
+  parseAuditArgs,
+  productionFindings,
+  satisfiesAdvisoryRange,
   bulkAdvisoryFindings,
   evaluateFindings,
   npmAuditFindings,
@@ -682,7 +686,10 @@ describe('dependency audit CLI', () => {
   test('an unlisted worker critical fails and names it', () => {
     const run = cli({ api: {}, worker: workerAdvisory('critical') })
     assert.equal(run.status, 1)
-    assert.match(run.out, /GHSA-ghv9-86vm-4v8m/)
+    assert.match(
+      run.out,
+      /::error::unlisted critical cross-spawn GHSA-ghv9-86vm-4v8m \[community-worker\]/
+    )
   })
 
   test('an API-scoped exception does not clear the worker finding', () => {
@@ -694,6 +701,12 @@ describe('dependency audit CLI', () => {
       ],
     })
     assert.equal(run.status, 1)
+    // The worker finding is the one named as unlisted, and the API exception is stale.
+    assert.match(
+      run.out,
+      /::error::unlisted high cross-spawn GHSA-ghv9-86vm-4v8m \[community-worker\]/
+    )
+    assert.match(run.out, /stale exception: api cross-spawn GHSA-ghv9-86vm-4v8m/)
   })
 
   test('a listed finding in its own scope passes', () => {
@@ -734,4 +747,173 @@ describe('dependency audit CLI', () => {
       assert.equal(cli({ api, worker }).status, 1)
     })
   }
+})
+
+// CodeRabbit PR 344: a high or critical advisory blocks only when a production copy of the
+// package is inside that advisory's own range; anything the gate cannot read fails it.
+describe('advisory ranges on production versions', () => {
+  for (const [version, range, inside] of [
+    ['7.0.5', '>=7.0.0 <7.1.0', true],
+    ['7.1.2', '>=7.0.0 <7.1.0', false],
+    ['8.17.1', '<8.17.1', false],
+    ['8.17.1', '<=8.17.1', true],
+    ['8.17.2', '>8.17.1', true],
+    ['1.2.3', '1.2.3', true],
+    ['1.2.3', '=1.2.4', false],
+    ['1.0.0', '*', true],
+    ['2.0.0', '<1.0.0 || >=2.0.0', true],
+    ['1.5.0', '<1.0.0 || >=2.0.0', false],
+    ['7.5.24', '>=7.5.22 <8.0.0', true],
+    ['8.0.2', '<8.0.2', false],
+  ]) {
+    test(`${version} ${inside ? 'is' : 'is not'} in ${range}`, () => {
+      assert.equal(satisfiesAdvisoryRange(version, range), inside)
+    })
+  }
+
+  for (const [name, version, range] of [
+    ['an unreadable version', 'latest', '<1.0.0'],
+    ['a missing version', undefined, '<1.0.0'],
+    ['an empty range', '1.0.0', ''],
+    ['a missing range', '1.0.0', undefined],
+    ['an unreadable bound', '1.0.0', '>=abc'],
+    ['an empty alternative', '1.0.0', '<1.0.0 ||'],
+  ]) {
+    test(`${name} throws`, () => {
+      assert.throws(() => satisfiesAdvisoryRange(version, range))
+    })
+  }
+
+  describe('production findings', () => {
+    const lockfile = {
+      packages: {
+        'node_modules/ws': { version: '8.23.1' },
+        'node_modules/engine.io-client/node_modules/ws': { version: '8.17.1' },
+        'node_modules/dev-only/node_modules/ws': { version: '8.0.0' },
+        'node_modules/no-version': {},
+      },
+    }
+    const inventory = new Set([
+      'node_modules/ws',
+      'node_modules/engine.io-client/node_modules/ws',
+      'node_modules/no-version',
+    ])
+    const finding = (nodes, range = '<8.17.2', severity = 'high', pkg = 'ws') => ({
+      scope: 'api',
+      id: 'GHSA-3h5v-q93c-6h6q',
+      package: pkg,
+      severity,
+      title: 't',
+      url: 'u',
+      nodes,
+      range,
+    })
+    const kept = (findings) => productionFindings(findings, { inventory, lockfile })
+
+    test('a production copy inside the range blocks', () => {
+      assert.equal(
+        kept([
+          finding(['node_modules/ws', 'node_modules/engine.io-client/node_modules/ws']),
+        ]).length,
+        1
+      )
+    })
+
+    test('production copies all outside the range do not, even if a dev copy is inside', () => {
+      assert.deepEqual(
+        kept([
+          finding(
+            ['node_modules/ws', 'node_modules/dev-only/node_modules/ws'],
+            '<8.17.0'
+          ),
+        ]),
+        []
+      )
+    })
+
+    test('a high finding with no installed path fails the scan', () => {
+      assert.throws(() => kept([finding([])]), /incomplete scan/)
+      assert.throws(() => kept([finding(undefined)]), /incomplete scan/)
+    })
+
+    test('a production copy with no readable version fails the scan', () => {
+      assert.throws(
+        () =>
+          kept([finding(['node_modules/no-version'], '<1.0.0', 'high', 'no-version')]),
+        /incomplete scan/
+      )
+    })
+
+    test('an unreadable advisory range on a production copy fails the scan', () => {
+      assert.throws(
+        () => kept([finding(['node_modules/ws'], 'garbage')]),
+        /incomplete scan/
+      )
+    })
+
+    test('moderate findings keep the package-level inventory check', () => {
+      assert.equal(kept([finding(['node_modules/ws'], undefined, 'moderate')]).length, 1)
+      assert.equal(
+        kept([finding(['node_modules/dev-only/node_modules/ws'], undefined, 'moderate')])
+          .length,
+        0
+      )
+    })
+  })
+})
+
+// CodeRabbit PR 344: an option whose value is lost must never fall back to a default input.
+describe('audit arguments', () => {
+  test('reads every option once', () => {
+    assert.deepEqual(
+      parseAuditArgs([
+        '--exceptions',
+        'e.json',
+        '--lockfile',
+        'l.json',
+        '--worker-tree',
+        't',
+      ]),
+      { exceptions: 'e.json', lockfile: 'l.json', 'worker-tree': 't' }
+    )
+    assert.deepEqual(parseAuditArgs([]), {})
+    assert.deepEqual([...AUDIT_OPTIONS].sort(), [
+      'api-audit-json',
+      'exceptions',
+      'lockfile',
+      'worker-advisories-json',
+      'worker-tree',
+    ])
+  })
+
+  for (const [name, argv, message] of [
+    ['an unknown option', ['--lock-file', 'l.json'], /unknown argument --lock-file/],
+    ['a stray argument', ['l.json'], /unknown argument l\.json/],
+    [
+      'a repeated option',
+      ['--lockfile', 'a', '--lockfile', 'b'],
+      /--lockfile is given twice/,
+    ],
+    ['a missing value', ['--lockfile'], /--lockfile needs a value/],
+    ['an empty value', ['--lockfile', ''], /--lockfile needs a value/],
+    [
+      'an option as the value',
+      ['--lockfile', '--exceptions', 'e'],
+      /--lockfile needs a value/,
+    ],
+  ]) {
+    test(`${name} throws`, () => {
+      assert.throws(() => parseAuditArgs(argv), message)
+    })
+  }
+
+  test('the CLI exits 1 on a bad option before reading anything', () => {
+    const result = spawnSync(
+      process.execPath,
+      [path.join(root, 'scripts/ci/dependency-audit.mjs'), '--lockfile'],
+      { encoding: 'utf8', env: { PATH: process.env.PATH } }
+    )
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /--lockfile needs a value/)
+  })
 })

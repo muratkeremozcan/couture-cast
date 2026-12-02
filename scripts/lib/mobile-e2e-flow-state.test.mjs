@@ -616,3 +616,34 @@ describe('final identity cleanup of premium rows', () => {
     assert.ok(replica - remove < 600, 'in the same cleanup transaction')
   })
 })
+
+// CodeRabbit PR 344: the serial (user-scoped) path judged a flow by Maestro's exit alone. An
+// exit 0 with a skipped or missing JUnit entry passed there while the other paths failed it.
+describe('user-scoped flows are judged by their own JUnit report', () => {
+  const runner = readFileSync(new URL('../run-maestro.mjs', import.meta.url), 'utf8')
+  const start = runner.indexOf('const runUserScopedFlows = async (')
+  const body = runner.slice(start, runner.indexOf('\n}\n', start))
+
+  test('each serial flow goes through recordSingleFlowOutcome on the first device', () => {
+    assert.ok(start > 0, 'runUserScopedFlows exists')
+    assert.match(
+      body,
+      /recordSingleFlowOutcome\(\s*flowPath,\s*maestroExitError,\s*flowFailures,\s*flowStartedAt,\s*target\.platform,\s*SHARD_DEVICE_IDS\[0\]\s*\)/
+    )
+  })
+
+  test('its state hooks are told the Maestro outcome, and no exit-only verdict remains', () => {
+    assert.match(
+      body,
+      /restoreMobileE2EStateOrCause\(identity, flowPath, \{\s*passed: !maestroExitError,/
+    )
+    assert.doesNotMatch(body, /if \(maestroExitError\)[^\n]*flowFailures\.push/)
+  })
+
+  test('the JUnit report is written for every serial flow that writes artifacts', () => {
+    assert.match(
+      body,
+      /'--format',\s*'junit',\s*'--output',\s*getFlowReportPath\(flowPath\)/
+    )
+  })
+})

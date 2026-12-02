@@ -270,9 +270,19 @@ describe('run-maestro.mjs wiring', () => {
     assert.ok(
       reuse.indexOf('if (SIGNED_OUT) {') < reuse.indexOf('findRunningExpoServer(')
     )
+    // The own-port filter lives in runPortPairs, driven by expoServerReusePolicy
+    // (scripts/lib/expo-server-reuse.test.mjs pins the policy: signed-out is own-port only).
+    const pairs = runner.slice(
+      at('const runPortPairs = async (platform, metroPort) => {')
+    )
+    assert.match(pairs, /signedOut: SIGNED_OUT,/)
+    assert.match(
+      pairs,
+      /buildPortPairs\(platform, metroPort\)\.filter\(\n\s+\(pair\) => !ownPortOnly \|\| pair\.health === `http:\/\/127\.0\.0\.1:\$\{metroPort\}`/
+    )
     assert.match(
       runner,
-      /buildPortPairs\(target\.platform, metroPort\)\.filter\(\n\s+\(pair\) => !SIGNED_OUT \|\| pair\.health === `http:\/\/127\.0\.0\.1:\$\{metroPort\}`/
+      /const portPairs = await runPortPairs\(target\.platform, metroPort\)/
     )
   })
 

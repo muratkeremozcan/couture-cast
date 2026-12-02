@@ -22,13 +22,32 @@
  * The database itself is created when missing, through the server's `postgres` database.
  */
 import fs from 'node:fs'
-import { pathToFileURL } from 'node:url'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { parse as parseEnvFile } from 'dotenv'
 import pg from 'pg'
 // pg's own connection-string parser: query options such as `host`, `port` or `password` override
 // the URL's authority there, so the target is checked the way pg will dial it.
 import { parse as parseConnectionString } from 'pg-connection-string'
 
 export const SUPABASE_LOCAL_DB_PORT = '54322'
+/** PostgreSQL truncates identifiers past this many bytes, which could drop `shadow`. */
+export const MAX_DATABASE_NAME_BYTES = 63
+
+/** A refusal this script makes on purpose; its message is safe to print. */
+export class ShadowGuardError extends Error {
+  constructor(message) {
+    super(message)
+    this.name = 'ShadowGuardError'
+  }
+}
+
+const packageDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+/** Where the Prisma CLI reads DATABASE_URL from when the environment has none. */
+export const PRISMA_ENV_FILES = [
+  path.join(packageDirectory, '.env'),
+  path.join(packageDirectory, 'prisma', '.env'),
+]
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
 const normalizedHost = (host) => (LOOPBACK.has(host) ? 'loopback' : host)
@@ -36,15 +55,15 @@ const databaseOf = (url) => decodeURIComponent(url.pathname.replace(/^\/+|\/+$/g
 
 function parsePostgresUrl(value, label) {
   if (typeof value !== 'string' || value.trim() === '')
-    throw new Error(`${label} is required`)
+    throw new ShadowGuardError(`${label} is required`)
   let url
   try {
     url = new URL(value.trim())
   } catch {
-    throw new Error(`${label} is not a URL`)
+    throw new ShadowGuardError(`${label} is not a URL`)
   }
   if (!['postgres:', 'postgresql:'].includes(url.protocol))
-    throw new Error(`${label} must be a postgres URL, got ${url.protocol}`)
+    throw new ShadowGuardError(`${label} must be a postgres URL, got ${url.protocol}`)
   return url
 }
 
@@ -83,18 +102,29 @@ export function resolveShadowConnection(shadowUrl, env = process.env) {
     port: url.port || '5432',
     database: databaseOf(url),
   }
-  if (!checked.host) throw new Error('SHADOW_DATABASE_URL must name its host')
+  if (!checked.host) throw new ShadowGuardError('SHADOW_DATABASE_URL must name its host')
+  // pg reads a port of 0 as unset and dials PGPORT or 5432 instead of the checked one.
+  if (
+    !/^\d+$/.test(checked.port) ||
+    Number(checked.port) < 1 ||
+    Number(checked.port) > 65535
+  )
+    throw new ShadowGuardError(
+      `Refusing ${shadowDestinationLabel(checked)}: the port must be 1 to 65535`
+    )
   const effective = effectiveTarget(url, env)
   const label = shadowDestinationLabel(checked)
   if (effective.host.startsWith('/'))
-    throw new Error(`Refusing ${label}: a socket path is not a checked network target`)
+    throw new ShadowGuardError(
+      `Refusing ${label}: a socket path is not a checked network target`
+    )
   if (
     normalizedHost(effective.host.replace(/^\[|\]$/g, '')) !==
       normalizedHost(checked.host.replace(/^\[|\]$/g, '')) ||
     effective.port !== checked.port ||
     effective.database !== checked.database
   )
-    throw new Error(
+    throw new ShadowGuardError(
       `Refusing ${label}: connection options would connect pg to a different host, port or database`
     )
   const config = {
@@ -115,35 +145,60 @@ export function resolveShadowConnection(shadowUrl, env = process.env) {
  * the local Supabase port, and named as a shadow. Returns the validated pg client config.
  * Messages carry only host, port and database.
  */
-export function assertShadowTarget(shadowUrl, env = process.env) {
+export function assertShadowTarget(
+  shadowUrl,
+  env = process.env,
+  envFiles = PRISMA_ENV_FILES
+) {
   const config = resolveShadowConnection(shadowUrl, env)
   const label = shadowDestinationLabel(config)
   if (String(config.port) === SUPABASE_LOCAL_DB_PORT)
-    throw new Error(
+    throw new ShadowGuardError(
       `Refusing ${label}: port ${SUPABASE_LOCAL_DB_PORT} is the local Supabase database, which tests and the app read`
     )
+  if (Buffer.byteLength(config.database, 'utf8') > MAX_DATABASE_NAME_BYTES)
+    throw new ShadowGuardError(
+      `Refusing ${label}: the database name is over ${MAX_DATABASE_NAME_BYTES} bytes, and PostgreSQL would truncate it`
+    )
   if (!/shadow/i.test(config.database))
-    throw new Error(
+    throw new ShadowGuardError(
       `Refusing ${label}: the database name must contain "shadow", so a stub auth.jwt() never lands in a database anything reads`
     )
-  if (env.DATABASE_URL) {
-    let main = null
-    try {
-      main = effectiveTarget(parsePostgresUrl(env.DATABASE_URL, 'DATABASE_URL'), env)
-    } catch {
-      main = null
-    }
-    if (
-      main &&
-      normalizedHost(main.host) === normalizedHost(config.host) &&
-      main.port === String(config.port) &&
-      main.database === config.database
+  const mainUrl = databaseUrlFor(env, envFiles)
+  if (mainUrl !== undefined) {
+    // An unreadable DATABASE_URL cannot be told apart from the shadow, so it refuses.
+    const main = parsePostgresUrl(mainUrl, 'DATABASE_URL')
+    const effective = effectiveTarget(main, env)
+    const hosts = new Set(
+      [main.hostname || 'localhost', effective.host].map(normalizedHost)
     )
-      throw new Error(
+    // The authority's port (Prisma's 5432 when absent) and the one pg would dial.
+    const ports = new Set([main.port || '5432', effective.port])
+    const databases = new Set([databaseOf(main), effective.database])
+    if (
+      hosts.has(normalizedHost(config.host)) &&
+      ports.has(String(config.port)) &&
+      databases.has(config.database)
+    )
+      throw new ShadowGuardError(
         `Refusing ${label}: it is the database DATABASE_URL names; the shadow must be its own database`
       )
   }
   return config
+}
+
+/**
+ * DATABASE_URL as the Prisma CLI would see it: the environment's, else the first one a Prisma
+ * .env file of this package sets, else undefined.
+ */
+function databaseUrlFor(env, envFiles) {
+  if (env.DATABASE_URL !== undefined && env.DATABASE_URL !== '') return env.DATABASE_URL
+  for (const file of envFiles) {
+    if (!fs.existsSync(file)) continue
+    const value = parseEnvFile(fs.readFileSync(file)).DATABASE_URL
+    if (value) return value
+  }
+  return undefined
 }
 
 /** Marks the stub this script owns, so it never replaces an auth.jwt() someone else made. */
@@ -208,6 +263,17 @@ async function ensureDatabase(config) {
   }
 }
 
+/**
+ * What a failure prints: a refusal's own message, the stub guard's fixed reason, or only the
+ * error code of anything else. A driver message can echo connection details, so it never prints.
+ */
+export function shadowFailureMessage(error) {
+  if (error instanceof ShadowGuardError) return error.message
+  if (error?.code === 'P0001')
+    return 'auth.jwt() exists and is not the shadow stub; refusing to replace it'
+  return `the shadow database could not be prepared (${error?.code ?? 'no error code'})`
+}
+
 export async function prepareShadowDatabase(shadowUrl, env = process.env) {
   const config = assertShadowTarget(shadowUrl, env)
   const created = await ensureDatabase(config)
@@ -228,7 +294,7 @@ if (
   import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href
 ) {
   prepareShadowDatabase(process.env.SHADOW_DATABASE_URL).catch((error) => {
-    console.error(`db:shadow:prepare: ${error.message}`)
+    console.error(`db:shadow:prepare: ${shadowFailureMessage(error)}`)
     process.exitCode = 1
   })
 }

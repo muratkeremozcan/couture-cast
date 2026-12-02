@@ -11,8 +11,15 @@
 // the prepare step twice against its own service, which proves the same property there.
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import {
   assertShadowTarget,
+  MAX_DATABASE_NAME_BYTES,
+  PRISMA_ENV_FILES,
+  ShadowGuardError,
+  shadowFailureMessage,
   prepareShadowDatabase,
   resolveShadowConnection,
   SHADOW_SETUP_SQL,
@@ -30,8 +37,8 @@ describe('shadow target guard', () => {
     )
   })
 
-  test('accepts when DATABASE_URL is unset', () => {
-    assert.doesNotThrow(() => assertShadowTarget(SHADOW, {}))
+  test('accepts when DATABASE_URL is unset and no Prisma env file names one', () => {
+    assert.doesNotThrow(() => assertShadowTarget(SHADOW, {}, []))
   })
 
   test('refuses a missing or empty target', () => {
@@ -96,16 +103,19 @@ describe('shadow target guard', () => {
     )
   })
 
-  test('the refusal never prints the password', () => {
-    try {
-      assertShadowTarget(
-        'postgresql://postgres:hunter2-secret@127.0.0.1:54322/postgres',
-        {}
-      )
-      assert.fail('should refuse')
-    } catch (error) {
-      assert.doesNotMatch(String(error?.message), /hunter2-secret/)
-    }
+  test('the refusal names its reason and never prints the password', () => {
+    assert.throws(
+      () =>
+        assertShadowTarget(
+          'postgresql://postgres:hunter2-secret@127.0.0.1:54322/postgres',
+          {}
+        ),
+      (error) => {
+        assert.match(error.message, /port 54322 is the local Supabase database/)
+        assert.doesNotMatch(error.message, /hunter2-secret/)
+        return true
+      }
+    )
   })
 })
 
@@ -247,6 +257,146 @@ describe('credentials never reach a message (review M1)', () => {
   })
 })
 
+// CodeRabbit PR 344 review: the port pg would dial, the 63-byte name PostgreSQL would truncate
+// to, the DATABASE_URL Prisma reads from packages/db/.env, and pg errors that can quote
+// credentials.
+describe('guard edges (CodeRabbit)', () => {
+  const at = (database, port = 55432) =>
+    `postgresql://postgres:postgres@127.0.0.1:${port}/${database}`
+
+  test('refuses port 0, which pg would treat as its default', () => {
+    assert.throws(
+      () => resolveShadowConnection(at('cc_shadow', 0), {}),
+      /the port must be 1 to 65535/
+    )
+  })
+
+  test('refuses a name PostgreSQL would truncate, by UTF-8 bytes', () => {
+    assert.equal(MAX_DATABASE_NAME_BYTES, 63)
+    const fits = `cc_shadow_${'x'.repeat(63 - 10)}`
+    assert.equal(Buffer.byteLength(fits), 63)
+    assert.doesNotThrow(() => assertShadowTarget(at(fits), {}, []))
+    assert.throws(
+      () => assertShadowTarget(at(`${fits}x`), {}, []),
+      /the database name is over 63 bytes, and PostgreSQL would truncate it/
+    )
+    // 'é' is two bytes: 29 of them plus 'shadow_' is 65 bytes in 36 characters.
+    const wide = encodeURIComponent(`shadow_${'é'.repeat(29)}`)
+    assert.throws(() => assertShadowTarget(at(wide), {}, []), /over 63 bytes/)
+  })
+
+  describe('DATABASE_URL from the Prisma env files', () => {
+    const withEnvFile = (body, run) => {
+      const dir = mkdtempSync(path.join(os.tmpdir(), 'cc88-prisma-env-'))
+      const file = path.join(dir, '.env')
+      writeFileSync(file, body)
+      try {
+        return run([file])
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    }
+
+    test('the defaults are the two files the Prisma CLI reads', () => {
+      assert.deepEqual(
+        PRISMA_ENV_FILES.map((file) =>
+          path.relative(path.resolve(import.meta.dirname, '..'), file)
+        ),
+        ['.env', path.join('prisma', '.env')]
+      )
+    })
+
+    test('a file DATABASE_URL naming the shadow is refused when the environment has none', () => {
+      withEnvFile(`DATABASE_URL="${at('cc_shadow')}"\n`, (files) => {
+        assert.throws(
+          () => assertShadowTarget(at('cc_shadow'), {}, files),
+          /DATABASE_URL/
+        )
+      })
+    })
+
+    test('the environment DATABASE_URL wins over the file', () => {
+      withEnvFile(`DATABASE_URL="${at('cc_shadow')}"\n`, (files) => {
+        assert.doesNotThrow(() =>
+          assertShadowTarget(at('cc_shadow'), { DATABASE_URL: at('cc_main') }, files)
+        )
+      })
+    })
+
+    test('a file without DATABASE_URL passes', () => {
+      withEnvFile('OTHER=1\n', (files) => {
+        assert.doesNotThrow(() => assertShadowTarget(at('cc_shadow'), {}, files))
+      })
+    })
+  })
+
+  test('an unparseable DATABASE_URL is refused, never ignored', () => {
+    assert.throws(
+      () => assertShadowTarget(at('cc_shadow'), { DATABASE_URL: 'not a url' }, []),
+      /DATABASE_URL is not a URL/
+    )
+    assert.throws(
+      () => assertShadowTarget(at('cc_shadow'), { DATABASE_URL: 'mysql://r@h/db' }, []),
+      /DATABASE_URL must be a postgres URL/
+    )
+  })
+
+  test('a DATABASE_URL whose pg-effective port is the shadow port is the same database', () => {
+    assert.throws(
+      () =>
+        assertShadowTarget(
+          at('cc_shadow'),
+          { DATABASE_URL: 'postgresql://postgres@127.0.0.1:5432/cc_shadow?port=55432' },
+          []
+        ),
+      /DATABASE_URL/
+    )
+    // Its authority default (5432) is checked too.
+    assert.throws(
+      () =>
+        assertShadowTarget(
+          at('cc_shadow', 5432),
+          { DATABASE_URL: 'postgresql://postgres@localhost/cc_shadow' },
+          []
+        ),
+      /DATABASE_URL/
+    )
+  })
+
+  test('every guard refusal is a ShadowGuardError', () => {
+    for (const url of [at('cc_shadow', 54322), at('postgres'), at('cc_shadow', 0)]) {
+      assert.throws(() => assertShadowTarget(url, {}, []), ShadowGuardError, url)
+    }
+  })
+
+  describe('failure messages', () => {
+    const SECRET = 'SYNTHETIC-pg-secret-77'
+    test('a guard refusal prints its own message', () => {
+      assert.equal(shadowFailureMessage(new ShadowGuardError('Refusing x')), 'Refusing x')
+    })
+    test('the stub refusal (P0001) prints the fixed refusal', () => {
+      assert.equal(
+        shadowFailureMessage(
+          Object.assign(new Error(`raw ${SECRET}`), { code: 'P0001' })
+        ),
+        'auth.jwt() exists and is not the shadow stub; refusing to replace it'
+      )
+    })
+    test('any other pg error prints its code only, never its text', () => {
+      const message = shadowFailureMessage(
+        Object.assign(new Error(`password authentication failed: ${SECRET}`), {
+          code: '28P01',
+        })
+      )
+      assert.equal(message, 'the shadow database could not be prepared (28P01)')
+      assert.equal(
+        shadowFailureMessage(new Error(`connect ${SECRET}`)),
+        'the shadow database could not be prepared (no error code)'
+      )
+    })
+  })
+})
+
 describe('shadow setup SQL', () => {
   const sql = SHADOW_SETUP_SQL
 
@@ -266,11 +416,15 @@ describe('shadow setup SQL', () => {
     }
     // Role creation sits behind a pg_roles existence check, never a bare CREATE ROLE that
     // fails on a server that has them (local Supabase) or a second run.
-    assert.match(sql, /pg_roles/)
-    for (const statement of sql.match(/CREATE ROLE[^;]*;/gi) ?? []) {
-      assert.ok(
-        /IF NOT EXISTS[\s\S]*pg_roles/i.test(sql),
-        `unguarded role creation: ${statement}`
+    // Each CREATE ROLE sits inside its own role's guard, and there is no other.
+    assert.equal((sql.match(/CREATE ROLE\b/gi) ?? []).length, 3)
+    for (const role of ['anon', 'authenticated', 'service_role']) {
+      assert.match(
+        sql,
+        new RegExp(
+          `IF NOT EXISTS \\(SELECT 1 FROM pg_roles WHERE rolname = '${role}'\\) THEN\\s*CREATE ROLE ${role}\\b`
+        ),
+        `${role} is created only inside its own guard`
       )
     }
   })
@@ -286,6 +440,10 @@ describe('shadow setup SQL', () => {
 })
 
 const liveUrl = process.env.SHADOW_PREPARE_TEST_URL
+/** The database a URL names, decoded, as pg sees it. */
+const databaseName = (url) => decodeURIComponent(new URL(url).pathname.slice(1))
+/** A Postgres identifier, quoted with embedded quotes doubled. */
+const quoted = (name) => `"${name.replaceAll('"', '""')}"`
 describe(
   'shadow setup on a disposable database',
   { skip: !liveUrl && 'SHADOW_PREPARE_TEST_URL unset' },
@@ -302,7 +460,9 @@ describe(
         const client = new pg.Client({ connectionString: admin.href })
         await client.connect()
         try {
-          await client.query(`DROP DATABASE IF EXISTS "${target.pathname.slice(1)}"`)
+          await client.query(
+            `DROP DATABASE IF EXISTS ${quoted(databaseName(target.href))}`
+          )
         } finally {
           await client.end()
         }
@@ -351,19 +511,22 @@ describe(
           await client.end()
         }
       }
-      const name = target.pathname.slice(1)
-      await sql(admin.href, `DROP DATABASE IF EXISTS "${name}"`)
-      await sql(admin.href, `CREATE DATABASE "${name}"`)
+      const name = quoted(databaseName(target.href))
+      await sql(admin.href, `DROP DATABASE IF EXISTS ${name}`)
+      await sql(admin.href, `CREATE DATABASE ${name}`)
       try {
         await sql(
           target.href,
           'CREATE SCHEMA auth; CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT \'{"real":true}\'::jsonb $$'
         )
-        await assert.rejects(() => prepareShadowDatabase(target.href, {}))
+        await assert.rejects(
+          () => prepareShadowDatabase(target.href, {}),
+          /auth\.jwt\(\) exists and is not the shadow stub/
+        )
         const { rows } = await sql(target.href, "SELECT auth.jwt() ->> 'real' AS real")
         assert.equal(rows[0].real, 'true', 'the real function is unchanged')
       } finally {
-        await sql(admin.href, `DROP DATABASE IF EXISTS "${name}"`)
+        await sql(admin.href, `DROP DATABASE IF EXISTS ${name}`)
       }
     })
 
@@ -379,8 +542,11 @@ describe(
         env: { ...process.env, SHADOW_DATABASE_URL: refused.href },
         encoding: 'utf8',
       })
-      assert.notEqual(result.status, 0)
-      assert.match(result.stderr, /shadow/)
+      assert.equal(result.status, 1, result.stderr)
+      assert.match(
+        result.stderr,
+        /^db:shadow:prepare: Refusing .*the database name must contain "shadow"/m
+      )
       const { default: pg } = await import('pg')
       const admin = new URL(liveUrl)
       admin.pathname = '/postgres'
