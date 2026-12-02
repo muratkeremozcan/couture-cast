@@ -242,6 +242,14 @@ and owns `integration-schema-required.spec.ts`; do not create or edit those file
   10/10 on a 16.4.0 control. Local stress no longer reproduces the race, so it gives no
   before/after. The `provider_runs=42` Linux dispatch, which runs the consumer suite and then
   provider verification in every iteration, is the evidence for AC1 and AC2.
+- AC1/AC2 result: Contract testing dispatch run 46789424715 on 0bbd7784 with `provider_runs=42`
+  finished "Completed 42 of 42 consumer and provider iterations" with no port collision, no
+  request-not-found and no pact hash drift between iterations.
+- The 120-minute `provider-repeat` job is dispatch-only, so `scripts/ci/pr-job-ceilings.test.mjs`
+  counts a `github.event_name == 'workflow_dispatch'` condition with no `||` as skipped on pull
+  requests and pins `contract-testing.yml:provider-repeat` in the skipped set.
+- The 42-run evidence carries to the final head: `git diff 0bbd7784..HEAD --stat` lists only
+  `scripts/ci/pr-job-ceilings.test.mjs` and this spec, with no pact, api or workflow file.
 
 **Commands:**
 
