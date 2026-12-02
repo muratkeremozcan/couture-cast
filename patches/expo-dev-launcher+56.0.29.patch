@@ -1,0 +1,26 @@
+diff --git a/node_modules/expo-dev-launcher/android/src/debug/java/expo/modules/devlauncher/DevLauncherController.kt b/node_modules/expo-dev-launcher/android/src/debug/java/expo/modules/devlauncher/DevLauncherController.kt
+index 2998808..5a2dc4a 100644
+--- a/node_modules/expo-dev-launcher/android/src/debug/java/expo/modules/devlauncher/DevLauncherController.kt
++++ b/node_modules/expo-dev-launcher/android/src/debug/java/expo/modules/devlauncher/DevLauncherController.kt
+@@ -346,7 +346,20 @@ class DevLauncherController private constructor(
+         // consumers like `react-native-launch-arguments` read nothing.
+         // Mirrors `handleExternalIntent`, which already stores extras.
+         pendingIntentExtras = intent.extras
+-        launchDefaultUrlOrNavigateToLauncher(coroutineScope, defaultLaunchUrl, activityToBeInvalidated)
++        // CoutureCast patch (Story 6.15c): load the last opened bundle, as 55.x and 58.x do.
++        // 56.0.29 loads the default launcher URL here, which is empty unless
++        // DEV_CLIENT_DEFAULT_LAUNCHER_URL is set, so every icon launch opened the launcher home.
++        coroutineScope.launch {
++          try {
++            loadApp(lastOpenedApp.url.toUri(), activityToBeInvalidated)
++          } catch (_: Throwable) {
++            if (useDefaultLaunchUrlFallback) {
++              launchDefaultUrlOrNavigateToLauncher(coroutineScope, defaultLaunchUrl, activityToBeInvalidated)
++            } else {
++              navigateToLauncher()
++            }
++          }
++        }
+         return true
+       }
+ 
