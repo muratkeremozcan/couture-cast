@@ -31,4 +31,5 @@ dependencyResolutionManagement {
 }
 gradle.ext.expoModulesCore = installedPackage('expo-modules-core')
 gradle.ext.expoTaskManager = installedPackage('expo-task-manager')
+gradle.ext.reactNative = installedPackage('react-native')
 rootProject.name = 'task-manager-migration-unit-tests'

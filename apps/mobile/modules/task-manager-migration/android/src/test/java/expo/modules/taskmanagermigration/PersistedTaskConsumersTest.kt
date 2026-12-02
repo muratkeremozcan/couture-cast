@@ -111,11 +111,21 @@ class PersistedTaskConsumersTest {
     assertEquals("""{"appUrl":"x"}""", preferences.getString("noTasks", null))
   }
 
-  /** expo-task-manager renames its Java package in SDK 58; the restore is the same code. */
+  /**
+   * expo-task-manager renames its Java package in SDK 58; the restore is the same code. Only an
+   * absent name is skipped: a class that is there but cannot link (SDK 55 added React Native
+   * types to TaskService) fails with its own error instead of reading as not found.
+   */
   private fun newTaskService(): TaskServiceInterface {
     val type =
       listOf("expo.modules.taskManager.TaskService", "expo.modules.taskmanager.TaskService")
-        .firstNotNullOf { runCatching { Class.forName(it) }.getOrNull() }
+        .firstNotNullOf { name ->
+          try {
+            Class.forName(name)
+          } catch (missing: ClassNotFoundException) {
+            null
+          }
+        }
     return type.getConstructor(Context::class.java).newInstance(context) as TaskServiceInterface
   }
 }

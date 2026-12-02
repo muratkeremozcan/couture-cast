@@ -74,6 +74,10 @@ tasks.withType(Test).configureEach {
 
 // The version the installed expo-task-manager publishes, so a task manager bump runs the
 // regression against the new restore code.
+def reactNativeVersion = new JsonSlurper()
+  .parse(new File(gradle.ext.reactNative, 'package.json'))
+  .version
+
 def taskManagerPublication = new JsonSlurper()
   .parse(new File(gradle.ext.expoTaskManager, 'expo-module.config.json'))
   .android.publication
@@ -87,6 +91,11 @@ dependencies {
     taskManagerPublication.artifactId,
     taskManagerPublication.version,
   ].join(':')
+  // Story 6.15b: from SDK 55 TaskService links React Native's headless JS classes (ReactHost,
+  // ReactApplication, HeadlessJsTaskContext) directly, so the restore loads only with React
+  // Native's own published classes at the installed version beside it. The cleanup itself
+  // still compiles without React Native.
+  testRuntimeOnly "com.facebook.react:react-android:${reactNativeVersion}"
   testImplementation 'junit:junit:4.13.2'
   testImplementation 'org.robolectric:robolectric:4.16.1'
   testImplementation 'androidx.test:core:1.6.1'
