@@ -24351,7 +24351,7 @@ CC-8.4 and closes deferred-work entries L30 and L37 (PRD NFR Integration 2).
 
 | Row               | Owner                                                                                                      |
 | ----------------- | ---------------------------------------------------------------------------------------------------------- |
-| Health tables     | [Migration](../../packages/db/prisma/migrations/20261201120000_add_affiliate_catalog_health/migration.sql) |
+| Health tables     | [Migration](../../packages/db/prisma/migrations/20261201130000_add_affiliate_catalog_health/migration.sql) |
 | Validation run    | [Catalog validation service](../../apps/api/src/modules/commerce/affiliate-catalog-validation.service.ts)  |
 | Health gate       | [Commerce repository](../../apps/api/src/modules/commerce/commerce.repository.ts)                          |
 | Click guard       | [Click service](../../apps/api/src/modules/commerce/affiliate-click.service.ts)                            |

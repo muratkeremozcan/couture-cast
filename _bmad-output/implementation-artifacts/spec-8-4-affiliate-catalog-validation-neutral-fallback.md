@@ -119,7 +119,7 @@ token in a health row or log line. Test data namespace work stays in CC-8.6.
 ## Code Map
 
 - `packages/db/prisma/schema.prisma` -- the two health models with back-relations.
-- `packages/db/prisma/migrations/20261201120000_add_affiliate_catalog_health/migration.sql` --
+- `packages/db/prisma/migrations/20261201130000_add_affiliate_catalog_health/migration.sql` --
   tables, reason checks (unavailable requires a reason), cascades, RLS on with no grants.
 - `apps/api/src/modules/commerce/affiliate-deep-link.ts` -- `buildAffiliateRedirectUrl`, shared
   by the job and the click guard; adds `token_in_authority`.
