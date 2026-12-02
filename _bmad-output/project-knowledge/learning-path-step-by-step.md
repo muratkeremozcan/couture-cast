@@ -1,6 +1,7 @@
 # Couture Cast Learning Path (step by step)
 
 Updated: 2026-12-01.
+Added Step 107 for affiliate catalog validation and the neutral outfit card.
 Added Step 106 for CC-8.3, community backend correctness.
 Added Step 105 for AI look ideas on a direct OpenAI provider.
 Added Step 103 for the iOS Home and native Share nightly journeys.
@@ -191,7 +192,9 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: [Step 106](#step-106-community-backend-correctness).
+- Latest step: [Step 107](#step-107-affiliate-catalog-validation-and-the-neutral-outfit-card).
+  Validate the affiliate catalog weekly and fall back to the neutral outfit card.
+- Previous completed step: [Step 106](#step-106-community-backend-correctness).
   Re-screen a failed post, seek the feed index, sweep orphaned photos and count queue jobs.
 - Previous completed step: [Step 105](#step-105-ai-look-ideas-on-a-direct-openai-provider).
   Send look ideas to one pinned OpenAI snapshot with `store: false`, behind the same switches.
@@ -24280,3 +24283,115 @@ Integration:
   covers old, young, referenced and foreign paths and a failed listing.
 - [Queue health](../../apps/api/integration/queue-health.integration.spec.ts) covers reachable,
   refused and silent Redis through the route.
+
+## Step 107: Affiliate catalog validation and the neutral outfit card
+
+**User/business impact**
+
+A broken partner link no longer reaches members. The outfit card from
+[Step 33](#step-33-affiliate-shop-this-look-cta) drops its shop action when the catalog row or
+its partner fails validation, and a tap on an offer a client still holds answers 404 with the
+existing inline error. Nothing answers 500 for bad catalog data any more. The shop action comes
+back after the next passing run.
+
+**Key takeaways**
+
+- One validator, two callers. The weekly job and the click endpoint both run
+  `buildAffiliateRedirectUrl`, so a row cannot pass one and fail the other.
+- Health is the latest result per offer and per partner, in two private tables. A row with no
+  result has not been validated yet and counts as available. Each write is conditioned on the
+  template and host its verdict came from, so a stale verdict never overwrites a newer one.
+- One SQL predicate in the four catalog reads (outfit, advisor, click and community
+  sponsorship) is the whole fallback. Clients already render a card with `shopThisLook: null`.
+- The click-time guard records a newly broken row unavailable and answers 404, so the next
+  ritual hides it before the weekly run.
+- Validation is string rules only. No request goes to a partner host. A placeholder in the URL
+  authority is rejected (`token_in_authority`), so the verdict does not depend on the token.
+  Two checks guard it: the raw template's scheme and authority span, and two parse probes. The
+  text check matters because a probe can fail to parse where a minted token parses, as with
+  `%{clickToken}` decoding a token's first two hex digits into a host letter.
+- The hosted wardrobe worker's maintenance loop owns the weekly run (an hourly tick under a
+  week-long Redis lock); the general worker has no hosted target. A failed run releases its own
+  lock with a compare-and-delete, and a release that fails is retried before the next
+  acquisition, or the week-long lock would block every retry.
+
+**Hard-won lessons from the implementation and code review of this story**
+
+- A scheduled job needs a hosted owner. The first version registered only on the general worker,
+  which no hosted service runs; review moved it to the wardrobe maintenance loop.
+- Removing a documented response fails the Optic contract check. Keep the operation's generic 500
+  and change what the 404 documents.
+- Two set-based `INSERT ... SELECT FROM unnest(...)` statements in one transaction keep the write
+  at two round trips whatever the catalog size, well inside the five-second interactive limit
+  that per-row upserts would hit.
+
+**Story/Task mapping**
+
+Step 107 follows main `d76888103a868af9cc3a65cd27a8fa9691f3c439`. It covers every task of
+CC-8.4 and closes deferred-work entries L30 and L37 (PRD NFR Integration 2).
+
+**Story reference**
+
+[Story spec](../implementation-artifacts/spec-8-4-affiliate-catalog-validation-neutral-fallback.md).
+
+**Cross-links**
+
+[Step 33](#step-33-affiliate-shop-this-look-cta).
+
+**Sequence to follow**
+
+1. Read Decisions 1 to 6 in the spec: storage, entry rule, partner rule, gate, click path and
+   schedule.
+2. Follow `AffiliateCatalogValidationService.validateCatalog` from `listCatalogForValidation`
+   through `evaluateCatalog` to `saveCatalogHealth`.
+3. Read `catalogHealthGateSql` and the four reads that use it, then the click guard in
+   `AffiliateClickService.resolveRedirectUrl`.
+
+**Task owner map**
+
+| Row               | Owner                                                                                                      |
+| ----------------- | ---------------------------------------------------------------------------------------------------------- |
+| Health tables     | [Migration](../../packages/db/prisma/migrations/20261201130000_add_affiliate_catalog_health/migration.sql) |
+| Validation run    | [Catalog validation service](../../apps/api/src/modules/commerce/affiliate-catalog-validation.service.ts)  |
+| Health gate       | [Commerce repository](../../apps/api/src/modules/commerce/commerce.repository.ts)                          |
+| Click guard       | [Click service](../../apps/api/src/modules/commerce/affiliate-click.service.ts)                            |
+| Hosted weekly run | [Wardrobe maintenance loop](../../apps/api/src/workers/wardrobe-maintenance.ts)                            |
+| Weekly schedule   | [Billing queue schedulers](../../apps/api/src/modules/commerce/billing-reconciliation.scheduler.ts)        |
+| Worker dispatch   | [Worker bootstrap](../../apps/api/src/workers/bootstrap.ts)                                                |
+
+**Tests that cover this step**
+
+- [Validation unit tests](../../apps/api/src/modules/commerce/affiliate-catalog-validation.service.spec.ts)
+  cover every rejection reason through the shared validator, the partner roll-up and log hygiene.
+- [Validation integration](../../apps/api/integration/commerce-affiliate-validation.integration.spec.ts)
+  covers the pass, fail, partner, recovery, fail-closed and concurrent runs on Postgres.
+- [Offer selection integration](../../apps/api/integration/commerce-affiliate-offers.integration.spec.ts)
+  and [click integration](../../apps/api/integration/commerce-affiliate-clicks.integration.spec.ts)
+  cover the gate on outfit, advisor and click reads, and the 404 that replaced the 500.
+- [Community sponsorship eligibility](../../apps/api/integration/community-sponsorship-eligibility.integration.spec.ts)
+  covers the sponsored card.
+- [Scheduler spec](../../apps/api/src/modules/commerce/billing-reconciliation.scheduler.spec.ts)
+  and [bootstrap spec](../../apps/api/src/workers/bootstrap.spec.ts) pin the local weekly pattern
+  in UTC and the job routing.
+- [Wardrobe maintenance spec](../../apps/api/src/workers/wardrobe-maintenance.spec.ts) and
+  [wardrobe bootstrap spec](../../apps/api/src/workers/wardrobe.bootstrap.spec.ts) cover the hosted
+  weekly task, its lock, the release retried before the next acquisition, and its wiring.
+- [Maintenance lock integration](../../apps/api/integration/wardrobe-maintenance-lock.integration.spec.ts)
+  runs the release script on real Redis: it deletes only this copy's lock.
+- [Offer query plan](../../apps/api/integration/commerce-affiliate-offers-query-plan.integration.spec.ts)
+  shares a session advisory lock
+  ([volume lock helper](../../apps/api/integration/helpers/affiliate-catalog-volume-lock.ts)) with
+  the 2,000-offer validation case, so neither measures the other's rows.
+- [Web neutral card](../../playwright/tests/today-outfit-commerce-neutral.spec.ts) proves the card
+  without the shop block, the 404 inline error with no navigation, and recovery.
+- [Commerce API journey](../../playwright/tests/api/commerce-affiliate.api.spec.ts) runs a broken
+  row on the real API: the click answers 404 and records `not_https`, and the same outfit comes
+  back with `shopThisLook: null`. The
+  [catalog health helper](../../playwright/support/helpers/commerce-catalog-health.ts) seeds the
+  row and simulates the passing run by writing health directly; the validation integration spec
+  proves recovery through the real service.
+- [Web commerce client](../../apps/web/src/lib/commerce.test.ts) and
+  [web CTA](../../apps/web/src/app/components/today-outfit-commerce.test.tsx) map the 404 to the
+  existing error.
+- [Mobile outfit card](../../apps/mobile/components/hero/outfit-recommendation-card.test.tsx)
+  covers the neutral card, the 404 error with no browser open, and the returning block.

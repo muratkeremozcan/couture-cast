@@ -1,5 +1,7 @@
 // Learning path Step 33: Affiliate "Shop this look" CTA.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-33-affiliate-shop-this-look-cta
+// Learning path Step 107: Affiliate catalog validation and the neutral outfit card.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-107-affiliate-catalog-validation-and-the-neutral-outfit-card
 import { randomUUID } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import {
@@ -208,6 +210,9 @@ describe.concurrent('guardian-aware RLS policies', () => {
       'PremiumEntitlement',
       'BillingEvent',
       'BillingCustomer',
+      // Story 8.4: the catalog validation results share the catalog's posture.
+      'AffiliateOfferHealth',
+      'CommercePartnerHealth',
     ] as const
     const client = await adminPool.connect()
 
@@ -265,6 +270,30 @@ describe.concurrent('guardian-aware RLS policies', () => {
             ).rejects.toMatchObject({ code: '42501' })
           }
         )
+      }
+    }
+  )
+
+  scenarioTest(
+    '8.4-DB-001 rejects a direct authenticated or anonymous read of the catalog health tables',
+    async ({ scenario: seeded }) => {
+      // Health rows reveal which partner links are broken; only the API and the
+      // worker read them.
+      for (const table of ['AffiliateOfferHealth', 'CommercePartnerHealth']) {
+        await withRole(
+          'authenticated',
+          buildClaims(seeded.teenEmail, 'teen'),
+          async (client) => {
+            await expect(
+              client.query(`SELECT 1 FROM public."${table}" LIMIT 1`)
+            ).rejects.toMatchObject({ code: '42501' })
+          }
+        )
+        await withRole('anon', null, async (client) => {
+          await expect(
+            client.query(`SELECT 1 FROM public."${table}" LIMIT 1`)
+          ).rejects.toMatchObject({ code: '42501' })
+        })
       }
     }
   )

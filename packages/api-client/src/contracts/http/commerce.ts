@@ -273,15 +273,6 @@ export const COMMERCE_OFFER_NOT_FOUND_MESSAGE = 'Affiliate offer not found.'
  */
 export const COMMERCE_SPONSORSHIP_NOT_FOUND_MESSAGE = 'Community sponsorship not found.'
 
-/**
- * Operator error surfaced as a user-visible failure: a catalog row whose
- * resolved URL does not parse, is not https, carries userinfo, points off the
- * partner's allowed host, or lacks the {clickToken} placeholder. No click row is
- * created and nothing is redirected.
- */
-export const COMMERCE_OFFER_INVALID_MESSAGE =
-  'Affiliate offer is not configured correctly.'
-
 export const COMMERCE_DISABLED_MESSAGE =
   'Affiliate suggestions are temporarily unavailable.'
 
@@ -411,7 +402,7 @@ export function registerCommerceContracts(
     tags: ['commerce'],
     summary: 'Mint an attributed affiliate click',
     description:
-      'Creates one AffiliateClick and returns the outbound partner URL. 201 on a fresh mint, 200 when an identical activation inside 60 seconds is deduped to the existing row. Status precedence is fixed so assertions are deterministic: 503 (feature disabled) outranks 403 (audience), which outranks 403 (opted out), which outranks 404 (no eligible community sponsorship for a community surface, then unknown, inactive, or out-of-window offer), which outranks 500 (invalid resolved URL). A community surface (community_feed, community_spotlight, home_teaser) sends the post id as recommendationId and is re-checked against the live sponsorship link before the dedupe lookup.',
+      'Creates one AffiliateClick and returns the outbound partner URL. 201 on a fresh mint, 200 when an identical activation inside 60 seconds is deduped to the existing row. Status precedence is fixed so assertions are deterministic: 503 (feature disabled) outranks 403 (audience), which outranks 403 (opted out), which outranks 404 (no eligible community sponsorship for a community surface, then an unknown, inactive, out-of-window or unavailable offer, then an offer whose resolved URL fails validation, which is also recorded unavailable). Bad catalog data never answers 500. A community surface (community_feed, community_spotlight, home_teaser) sends the post id as recommendationId and is re-checked against the live sponsorship link before the dedupe lookup.',
     security: [{ bearerAuth: [] }],
     request: {
       body: {
@@ -454,13 +445,13 @@ export function registerCommerceContracts(
         },
       },
       404: {
-        description: `No eligible community sponsorship for a community surface ("${COMMERCE_SPONSORSHIP_NOT_FOUND_MESSAGE}"), or an unknown, inactive, or out-of-window offer ("${COMMERCE_OFFER_NOT_FOUND_MESSAGE}")`,
+        description: `No eligible community sponsorship for a community surface ("${COMMERCE_SPONSORSHIP_NOT_FOUND_MESSAGE}"), or an unknown, inactive, out-of-window or unavailable offer, including one whose resolved URL fails validation at click time ("${COMMERCE_OFFER_NOT_FOUND_MESSAGE}")`,
         content: {
           'application/json': { schema: commonSchemas.notFoundHttpErrorSchema },
         },
       },
       500: {
-        description: `The offer's resolved URL failed validation ("${COMMERCE_OFFER_INVALID_MESSAGE}")`,
+        description: 'Internal server error occurred',
         content: {
           'application/json': {
             schema: commonSchemas.internalServerErrorHttpErrorSchema,

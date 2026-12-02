@@ -79,4 +79,10 @@ regexes = [
   '''^[a-z0-9]+(?:-[a-z0-9]+)*-\d{1,3}-\d{3}[ns]-\d{1,3}-\d{3}[ew]$''',
   # Placeholder value for LOCATION_CANDIDATE_SECRET in .env.example.
   '''^replace-with-a-third-at-least-32-byte-secret$''',
+  # Story CC-8.4: an affiliate click token minted from the synthetic key
+  # 'synthetic-test-key-for-parity-only-000' (no real secret) in
+  # affiliate-deep-link.spec.ts. A later commit on the same branch mints it at
+  # runtime instead, but gitleaks scans every commit's diff, so this entry
+  # covers the literal already committed in 9a571d337 without a history rewrite.
+  '''^6aws6JOqeN6O900IMvrTKBaGNt5ESh1RgsdgG7HS5gQ$''',
 ]

@@ -1,5 +1,7 @@
 // Learning path Step 33: Affiliate "Shop this look" CTA.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-33-affiliate-shop-this-look-cta
+// Learning path Step 107: Affiliate catalog validation and the neutral outfit card.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-107-affiliate-catalog-validation-and-the-neutral-outfit-card
 // Story 5.1 Task 6: the affiliate "Shop this look" block on the outfit card.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -143,6 +145,43 @@ describe('OutfitRecommendationCard affiliate CTA', () => {
     renderCard({ outfit: ineligibleOutfit })
 
     expect(screen.queryByTestId('shop-this-look-block')).toBeNull()
+  })
+
+  it('8.4-MOB-01 renders the whole card, neutral, when the partner is unavailable (null offer)', () => {
+    // The API sends `shopThisLook: null` for an entry or partner the weekly
+    // validation marked unavailable; the card must stay complete and calm.
+    renderCard({ outfit: ineligibleOutfit })
+
+    expect(screen.getByText('Mild morning with gentle winds.')).toBeTruthy()
+    expect(screen.queryByTestId('shop-this-look-block')).toBeNull()
+    expect(screen.queryByTestId('shop-this-look-cta')).toBeNull()
+    expect(screen.queryByTestId('shop-this-look-error')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('8.4-MOB-02 shows the inline alert and never opens the browser when a stale offer answers 404', async () => {
+    mintAffiliateClickMock.mockRejectedValue(
+      Object.assign(new Error('Affiliate offer not found.'), { status: 404 })
+    )
+
+    renderCard({})
+    fireEvent.click(screen.getByTestId('shop-this-look-cta'))
+
+    const alert = await screen.findByTestId('shop-this-look-error')
+    expect(alert.textContent).toBe('Unable to open the partner site. Please try again.')
+    expect(openAffiliatePartnerSiteMock).not.toHaveBeenCalled()
+  })
+
+  it('8.4-MOB-03 brings the shop action back when the next payload carries the offer again', () => {
+    const view = renderCard({ outfit: ineligibleOutfit })
+    expect(screen.queryByTestId('shop-this-look-block')).toBeNull()
+
+    view.rerender(
+      <OutfitRecommendationCard outfit={eligibleOutfit} onSwapGarment={vi.fn()} />
+    )
+
+    expect(screen.getByTestId('shop-this-look-block')).toBeTruthy()
+    expect(screen.getByTestId('shop-this-look-cta')).toBeTruthy()
   })
 
   it('5.1-MOB-CTA-04 renders no block from a cache-served payload even when an offer is present', () => {

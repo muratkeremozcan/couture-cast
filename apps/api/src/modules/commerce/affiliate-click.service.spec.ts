@@ -4,12 +4,13 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-33-affiliate-shop-this-look-cta
 // Learning path Step 47: Sponsored community highlights.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-47-sponsored-community-highlights
+// Learning path Step 107: Affiliate catalog validation and the neutral outfit card.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-107-affiliate-catalog-validation-and-the-neutral-outfit-card
 import { Prisma } from '@prisma/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   COMMERCE_AUDIENCE_INELIGIBLE_MESSAGE,
   COMMERCE_DISABLED_MESSAGE,
-  COMMERCE_OFFER_INVALID_MESSAGE,
   COMMERCE_OFFER_NOT_FOUND_MESSAGE,
   COMMERCE_OPTED_OUT_MESSAGE,
   COMMERCE_SPONSORSHIP_NOT_FOUND_MESSAGE,
@@ -56,6 +57,7 @@ describe('AffiliateClickService', () => {
     findPaletteProfileId: vi.fn(),
     createClick: vi.fn(),
     findLatestClick: vi.fn(),
+    recordOfferUnavailable: vi.fn(),
   }
   const telemetry = { recordCtaClicked: vi.fn(), recordAdvisorOfferClicked: vi.fn() }
   const sponsorships = { isClickable: vi.fn() }
@@ -69,6 +71,7 @@ describe('AffiliateClickService', () => {
       .mockResolvedValue({ birthdate: null, locale: 'en-US' })
     repository.findAffiliateCtasEnabled.mockReset().mockResolvedValue(null)
     repository.findActiveClickOffer.mockReset().mockResolvedValue(OFFER)
+    repository.recordOfferUnavailable.mockReset().mockResolvedValue(undefined)
     repository.findRecentClick.mockReset().mockResolvedValue(null)
     repository.findRecommendationScenario.mockReset().mockResolvedValue('morning')
     repository.findPaletteProfileId.mockReset().mockResolvedValue('palette-profile-1')
@@ -200,10 +203,12 @@ describe('AffiliateClickService', () => {
     it.each([
       {
         name: 'a template with no {clickToken}',
+        reason: 'missing_placeholder',
         offer: { ...OFFER, deep_link_template: 'https://partner.couturecast.test/shop' },
       },
       {
         name: 'a non-https template',
+        reason: 'not_https',
         offer: {
           ...OFFER,
           deep_link_template: 'http://partner.couturecast.test/shop?cc={clickToken}',
@@ -211,6 +216,7 @@ describe('AffiliateClickService', () => {
       },
       {
         name: 'a template carrying userinfo',
+        reason: 'has_userinfo',
         offer: {
           ...OFFER,
           deep_link_template: 'https://a:b@partner.couturecast.test/shop?cc={clickToken}',
@@ -218,6 +224,7 @@ describe('AffiliateClickService', () => {
       },
       {
         name: 'a template pointing off the allowed host',
+        reason: 'host_not_allowed',
         offer: {
           ...OFFER,
           deep_link_template: 'https://notpartner.couturecast.test/shop?cc={clickToken}',
@@ -225,20 +232,45 @@ describe('AffiliateClickService', () => {
       },
       {
         name: 'a template that does not parse',
+        reason: 'unparseable',
         offer: { ...OFFER, deep_link_template: 'shop?cc={clickToken}' },
       },
-    ])('returns 500 and creates no row for $name', async ({ offer }) => {
-      repository.findActiveClickOffer.mockResolvedValue(offer)
+    ])(
+      '8.4-UNIT-020 answers 404, records the offer unavailable with $reason, and creates no row for $name',
+      async ({ offer, reason }) => {
+        repository.findActiveClickOffer.mockResolvedValue(offer)
+
+        await expect(service.recordClick(REQUEST)).rejects.toMatchObject({
+          status: 404,
+          message: COMMERCE_OFFER_NOT_FOUND_MESSAGE,
+        })
+        expect(repository.recordOfferUnavailable).toHaveBeenCalledTimes(1)
+        expect(repository.recordOfferUnavailable).toHaveBeenCalledWith({
+          offerId: 'offer-1',
+          deepLinkTemplate: offer.deep_link_template,
+          allowedHost: offer.allowed_host,
+          failureReason: reason,
+        })
+        expect(repository.createClick).not.toHaveBeenCalled()
+        expect(telemetry.recordCtaClicked).not.toHaveBeenCalled()
+      }
+    )
+
+    it('8.4-UNIT-021 still answers 404, never 500, when the health write itself fails', async () => {
+      repository.findActiveClickOffer.mockResolvedValue({
+        ...OFFER,
+        deep_link_template: 'http://partner.couturecast.test/shop?cc={clickToken}',
+      })
+      repository.recordOfferUnavailable.mockRejectedValue(new Error('database down'))
 
       await expect(service.recordClick(REQUEST)).rejects.toMatchObject({
-        status: 500,
-        message: COMMERCE_OFFER_INVALID_MESSAGE,
+        status: 404,
+        message: COMMERCE_OFFER_NOT_FOUND_MESSAGE,
       })
       expect(repository.createClick).not.toHaveBeenCalled()
-      expect(telemetry.recordCtaClicked).not.toHaveBeenCalled()
     })
 
-    it('returns 500 when a deduped replay resolves against a since-broken template', async () => {
+    it('8.4-UNIT-022 answers 404 and records the offer when a deduped replay resolves against a since-broken template', async () => {
       repository.findRecentClick.mockResolvedValue({
         id: 'click-0',
         token: 'existing-token',
@@ -249,7 +281,22 @@ describe('AffiliateClickService', () => {
         deep_link_template: 'https://evil.test/shop?cc={clickToken}',
       })
 
-      await expect(service.recordClick(REQUEST)).rejects.toMatchObject({ status: 500 })
+      await expect(service.recordClick(REQUEST)).rejects.toMatchObject({
+        status: 404,
+        message: COMMERCE_OFFER_NOT_FOUND_MESSAGE,
+      })
+      expect(repository.recordOfferUnavailable).toHaveBeenCalledWith({
+        offerId: 'offer-1',
+        deepLinkTemplate: 'https://evil.test/shop?cc={clickToken}',
+        allowedHost: 'partner.couturecast.test',
+        failureReason: 'host_not_allowed',
+      })
+    })
+
+    it('8.4-UNIT-023 never records health for a valid template', async () => {
+      await service.recordClick(REQUEST)
+
+      expect(repository.recordOfferUnavailable).not.toHaveBeenCalled()
     })
   })
 

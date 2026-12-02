@@ -748,6 +748,19 @@ worker without the flag is stopped by the single-instance and `Recreate` setting
 rule that a local `start:workers` or E2E stack never points at production Redis. If it does run, its
 two wardrobe jobs run behind the same Redis lock.
 
+**Affiliate catalog validation (Story 8.4).** The same loop runs the weekly
+`affiliate-catalog-validation` task. It ticks hourly under the Redis lock
+`wardrobe-maintenance:affiliate-catalog-validation`, which lives a week less an hour, so the
+catalog is validated once a week whatever the restarts; a failed run releases the lock (an
+ownership-checked compare-and-delete) and the next hourly tick retries. If that release fails
+too, the copy retries it before its next acquisition. It reads every `AffiliateOffer` and `CommercePartner` row, applies the
+click endpoint's own URL rules (no request reaches a partner host) and writes
+`AffiliateOfferHealth` and `CommercePartnerHealth`, which every catalog read gates on. The general
+worker's BullMQ copy (`billing-reconciliation` queue, Mondays 04:00 UTC) is for local development;
+its writes are conditioned on the catalog rows they read, so an overlap with the hosted task is
+harmless. To recheck after a catalog fix before the next weekly run, delete that lock key; the
+next hourly tick validates.
+
 **Manual mode.** With `GARMENT_TAGGING_ENGINE=manual` no model loads, and the worker's import graph
 reaches no onnxruntime or transformers (the image build fails if it does). A committed garment gets
 its colours and moves to `awaiting_tags` with no suggestions, recorded as
@@ -771,15 +784,16 @@ settings; a developer's or separately deployed wardrobe worker keeps 300 s and 1
 the connection sets TCP keepalive with a 60 second first probe delay. On a healthy socket a new
 job still wakes the blocking wait at once; keepalive helps preserve an idle flow through a NAT or
 load balancer and reveals a dead peer, while probe retry timing and the network's idle policy are
-separate. The loop adds a Redis `SET` and a database read per tick (about 5 ticks an hour).
+separate. The loop adds a Redis `SET` and a database read per tick (about 6 ticks an hour, including the
+hourly affiliate catalog validation tick, which is a single `SET NX` while its weekly lock holds).
 
 The cost model covers an empty, warmed queue: one idle consumer spends 7 commands per stalled
 check and 8 per empty blocking wait (counted on a local Redis, script commands included; it
 reproduces the community worker's recorded 138 and 306 commands an hour). It leaves out reconnects,
 delayed retries and maintenance that finds work. At 300 s and 120 s the model gives 923 an hour for
 three consumers and the live service read about 950 (23.4 commands a minute with the worker
-running against 7.6 with it paused). At 1800 s and 900 s the model projects about 137 an hour with
-the five maintenance locks, and `idle-worker-options.spec.ts` pins that projection at least 5x
+running against 7.6 with it paused). At 1800 s and 900 s the model projects about 138 an hour with
+the six maintenance locks (the sixth is the Story 8.4 hourly affiliate tick), and `idle-worker-options.spec.ts` pins that projection at least 5x
 under the old reading. Observed on the live service after the change: the whole Redis idled at 9.1
 commands a minute over 41 minutes without uploads against 23.4 before, a 2.6-fold drop in the
 total. Subtracting the paused baseline puts the worker's own share near 2 a minute (about 90 an

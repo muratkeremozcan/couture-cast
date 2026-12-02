@@ -352,6 +352,10 @@ validation job. Instead, an invalid resolved URL returns `500` with the message
 `Affiliate offer is not configured correctly.`, creates no click row, and logs
 at `error`. The client shows the localized generic failure. Log the missing
 neutral-fallback behaviour in `deferred-work.md` with the PRD citation.
+Superseded 2026-12-01 by CC-8.4
+([spec](spec-8-4-affiliate-catalog-validation-neutral-fallback.md)): a weekly
+validation job records catalog health, unavailable rows fall back to the neutral
+card, and the click path answers 404 instead of 500.
 
 **Failure handling.** If the click call fails, show an inline localized error
 and **do not navigate**. Unattributed traffic is worthless to the partner and

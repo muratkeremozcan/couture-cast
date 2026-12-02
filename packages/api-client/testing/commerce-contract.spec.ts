@@ -2,6 +2,10 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-33-affiliate-shop-this-look-cta
 // Learning path Step 47: Sponsored community highlights.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-47-sponsored-community-highlights
+// Learning path Step 107: Affiliate catalog validation and the neutral outfit card.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-107-affiliate-catalog-validation-and-the-neutral-outfit-card
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   affiliateClickRequestSchema,
@@ -24,7 +28,6 @@ import {
   updateCommercePreferenceResponseSchema,
   COMMERCE_AUDIENCE_INELIGIBLE_MESSAGE,
   COMMERCE_DISABLED_MESSAGE,
-  COMMERCE_OFFER_INVALID_MESSAGE,
   COMMERCE_OFFER_NOT_FOUND_MESSAGE,
   COMMERCE_OPTED_OUT_MESSAGE,
   WEBHOOK_SIGNATURE_INVALID_MESSAGE,
@@ -396,6 +399,44 @@ describe('conversion webhook', () => {
    * A future draft that adds a second, more specific webhook 401 constant fails
    * this test, which is the regression worth catching at this level.
    */
+  /**
+   * Story 8.4 decision 5: bad catalog data answers 404, never 500. The click
+   * operation keeps a generic 500 for unexpected server errors (Optic treats
+   * removing a documented response as breaking), but no 500 names an invalid
+   * offer, and the 404 names rejected catalog URLs.
+   */
+  it('8.4-CONTRACT-001 documents bad catalog URLs as 404 and keeps only a generic 500 on the click operation', () => {
+    expect(Object.keys(commerceContractExports)).not.toContain(
+      'COMMERCE_OFFER_INVALID_MESSAGE'
+    )
+    const committed = JSON.parse(
+      readFileSync(resolve(__dirname, '../docs/http.openapi.json'), 'utf8')
+    ) as {
+      paths: Record<
+        string,
+        {
+          post?: {
+            description?: string
+            responses: Record<string, { description: string }>
+          }
+        }
+      >
+    }
+    const operation = committed.paths['/api/v1/commerce/affiliate/clicks']?.post
+    const responses = operation?.responses
+    expect(responses).toBeDefined()
+    expect(responses?.['404']?.description).toMatch(/unavailable/i)
+    expect(responses?.['404']?.description).toMatch(/URL/)
+    expect(responses?.['500']).toBeDefined()
+    expect(responses?.['500']?.description).not.toMatch(/offer|URL|catalog|valid/i)
+    // The precedence prose states the rule and no longer lists a 500 step.
+    expect(operation?.description).toContain('Bad catalog data never answers 500.')
+    expect(operation?.description).not.toMatch(/\b500 \(/)
+    expect(JSON.stringify(committed)).not.toContain(
+      'Affiliate offer is not configured correctly.'
+    )
+  })
+
   it('publishes exactly one webhook rejection message', () => {
     const webhookErrorMessages = Object.entries(commerceContractExports)
       .filter(([name]) => name.startsWith('WEBHOOK_') && name.endsWith('_MESSAGE'))
@@ -520,18 +561,13 @@ describe('commerce error envelopes', () => {
       message: COMMERCE_OPTED_OUT_MESSAGE,
     },
     {
-      name: 'an unknown, inactive, or out-of-window offer',
+      // Story 8.4: an unavailable offer, and one whose URL fails the click-time
+      // guard, answer this same 404. There is no 500 for bad catalog data.
+      name: 'an unknown, inactive, out-of-window, or unavailable offer',
       schema: notFoundHttpErrorSchema,
       statusCode: 404,
       error: 'Not Found',
       message: COMMERCE_OFFER_NOT_FOUND_MESSAGE,
-    },
-    {
-      name: 'a misconfigured offer URL',
-      schema: internalServerErrorHttpErrorSchema,
-      statusCode: 500,
-      error: 'Internal Server Error',
-      message: COMMERCE_OFFER_INVALID_MESSAGE,
     },
   ])(
     'carries $name as status plus an exported message',

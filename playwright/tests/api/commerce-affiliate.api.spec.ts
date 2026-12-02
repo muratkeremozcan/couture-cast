@@ -1,5 +1,7 @@
 // Learning path Step 33: Affiliate "Shop this look" CTA.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-33-affiliate-shop-this-look-cta
+// Learning path Step 107: Affiliate catalog validation and the neutral outfit card.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-107-affiliate-catalog-validation-and-the-neutral-outfit-card
 //
 // SETUP SHAPE. Decision 14: seeded catalog plus public-API user setup. There is no
 // public catalog API and there is not supposed to be one, so the partner and its
@@ -41,6 +43,10 @@ import {
   type CommerceApiContext,
 } from '../../support/helpers/commerce-session'
 import { buildUniqueId } from '../../support/helpers/api-test'
+import {
+  CATALOG_HEALTH_LOCALE,
+  seedBrokenCatalogEntry,
+} from '../../support/helpers/commerce-catalog-health'
 
 const RITUAL_PATH = '/api/v1/ritual'
 
@@ -601,3 +607,112 @@ test.describe('Story 5.1 affiliate commerce API', () => {
  *   - `apps/api/src/modules/commerce/affiliate-click.service.spec.ts` (503 precedence)
  *   - `apps/api/integration/commerce-affiliate-clicks.integration.spec.ts` (over HTTP)
  */
+
+/*
+ * Story 8.4 AC 2 and AC 3 through the real API: a catalog row that broke after
+ * the last weekly run never answers 500. The click-time guard records it
+ * unavailable and answers 404, the next ritual drops the shop action, and the
+ * next passing run brings it back.
+ */
+test.describe('Story 8.4 affiliate catalog health', () => {
+  test('[P0] 8.4-E2E-API-01 drops a broken offer to a neutral card with a 404, never a 500, and restores it after a passing run', async ({
+    apiRequest,
+    commerceApi,
+    validateSchema,
+  }) => {
+    const { entry, release } = await seedBrokenCatalogEntry(
+      buildUniqueId('health', test.info())
+    )
+    try {
+      const ritualPath = `${RITUAL_PATH}?locale=${CATALOG_HEALTH_LOCALE}`
+      const readOffers = async (): Promise<ScenarioOutfit[]> => {
+        const { status, body } = await apiRequest({
+          method: 'GET',
+          path: ritualPath,
+          baseUrl: commerceApi.apiBaseUrl,
+          headers: commerceApi.headers,
+        })
+        expect(status).toBe(200)
+        await validateSchema(ritualResponseSchema, body)
+        return (body as RitualBody).data?.outfits ?? []
+      }
+      const carrying = (outfits: ScenarioOutfit[]) =>
+        outfits.filter((outfit) => outfit.shopThisLook?.offerId === entry.offerId)
+
+      await log.step(
+        'A never-validated row is served, because a missing result counts as available'
+      )
+      const before = await readOffers()
+      const served = carrying(before)
+      expect(served.length).toBeGreaterThan(0)
+      expect(served[0]?.shopThisLook?.partnerId).toBe(entry.partnerSlug)
+      expect(await entry.offerHealth()).toBeNull()
+
+      await log.step(
+        'Its click fails the per-request guard: 404 offer-not-found, not 500'
+      )
+      const click = await recordClick(apiRequest, commerceApi, {
+        offerId: entry.offerId,
+        recommendationId: served[0]!.id,
+      })
+      expect(click.status).toBe(404)
+      await validateSchema(notFoundHttpErrorSchema, click.body)
+      expect((click.body as { message: string }).message).toBe(
+        COMMERCE_OFFER_NOT_FOUND_MESSAGE
+      )
+      expect(await entry.offerHealth()).toEqual({
+        available: false,
+        failure_reason: 'not_https',
+      })
+
+      await log.step(
+        'The same outfit drops the unavailable partner; the card stays and the ritual answers 200'
+      )
+      // The seeded catalog publishes wildcard offers for every required slot
+      // (top, bottom, shoes), so on a real ritual the outfit falls back to the
+      // next AVAILABLE offer instead of to null. A literal null block from a real
+      // validation run is 8.4-INT-040 (private slots, no wildcard fallback), and
+      // the rendered neutral card is today-outfit-commerce-neutral.spec.ts.
+      const after = await readOffers()
+      expect(after.map((outfit) => outfit.id)).toEqual(before.map((outfit) => outfit.id))
+      const sameOutfit = after.find((outfit) => outfit.id === served[0]!.id)
+      expect(sameOutfit).toBeDefined()
+      expect(sameOutfit!.shopThisLook?.offerId).not.toBe(entry.offerId)
+      expect(sameOutfit!.shopThisLook?.partnerId).not.toBe(entry.partnerSlug)
+      expect(carrying(after)).toEqual([])
+
+      await log.step('A held offer id still answers 404, never 500')
+      const replay = await recordClick(apiRequest, commerceApi, {
+        offerId: entry.offerId,
+        recommendationId: `${served[0]!.id}-replay`,
+      })
+      expect(replay.status).toBe(404)
+
+      await log.step(
+        'After the fix and a recorded passing result, the same outfit carries the offer again'
+      )
+      // The worker's weekly job is not reachable from Playwright, so the helper
+      // writes the passing result; the job's own recovery is 8.4-INT-004 and 040.
+      await entry.recover()
+      const recovered = carrying(await readOffers())
+      expect(recovered.map((outfit) => outfit.id)).toContain(served[0]!.id)
+      const minted = await recordClick(apiRequest, commerceApi, {
+        offerId: entry.offerId,
+        recommendationId: recovered[0]!.id,
+      })
+      expect(minted.status).toBe(201)
+      await validateSchema(affiliateClickResponseSchema, minted.body)
+      const redirect = new URL(
+        affiliateClickResponseSchema.parse(minted.body).data.redirectUrl
+      )
+      expect(redirect.protocol).toBe('https:')
+      expect(redirect.hostname).toBe(entry.allowedHost)
+    } finally {
+      try {
+        await entry.cleanup(commerceApi.userId)
+      } finally {
+        await release()
+      }
+    }
+  })
+})

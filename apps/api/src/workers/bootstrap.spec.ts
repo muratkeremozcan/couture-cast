@@ -1,4 +1,6 @@
 // Learning path Step 39: Production content-screening readiness.
+// Learning path Step 107: Affiliate catalog validation and the neutral outfit card.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-107-affiliate-catalog-validation-and-the-neutral-outfit-card
 // Story 6.2 Task 5: the general worker process closes what it opens.
 //
 // THIS FILE EXISTS BECAUSE OF A LIVE DEFECT, not to reach a coverage number.
@@ -30,6 +32,8 @@ const harness = vi.hoisted(() => ({
   communityClose: vi.fn().mockResolvedValue(undefined),
   createCommunityWorkerRuntime: vi.fn(),
   shutdownWorkerResources: vi.fn().mockResolvedValue(undefined),
+  /** Story 8.4: the weekly catalog validation the billing queue routes to. */
+  validateCatalog: vi.fn().mockResolvedValue(undefined),
   /** Round 4: the hourly wardrobe job's producers for stranded processing photos. */
   silhouetteHandoffClose: vi.fn().mockResolvedValue(undefined),
   paletteHandoffClose: vi.fn().mockResolvedValue(undefined),
@@ -139,7 +143,14 @@ vi.mock(
 vi.mock('../modules/commerce/billing-reconciliation.scheduler', () => ({
   BILLING_RECONCILIATION_JOB_NAME: 'billing-reconciliation',
   COMMERCE_RETENTION_JOB_NAME: 'commerce-retention',
+  AFFILIATE_CATALOG_VALIDATION_JOB_NAME: 'affiliate-catalog-validation',
   registerBillingReconciliationSchedulers: vi.fn().mockResolvedValue(undefined),
+}))
+
+vi.mock('../modules/commerce/affiliate-catalog-validation.service', () => ({
+  AffiliateCatalogValidationService: class {
+    validateCatalog = harness.validateCatalog
+  },
 }))
 
 vi.mock('../modules/community/community-worker-runtime', () => ({
@@ -238,6 +249,27 @@ describe('general worker bootstrap', () => {
         }) as unknown,
       })
     )
+    await bootstrap.performShutdown()
+  })
+
+  it('8.4-UNIT-032 routes the affiliate-catalog-validation job on the billing queue to validateCatalog', async () => {
+    const { createWorker } = await import('./base.worker.js')
+    const createWorkerMock = vi.mocked(createWorker)
+    createWorkerMock.mockClear()
+    harness.validateCatalog.mockClear()
+    const bootstrap = freshProcess()
+    await bootstrap.startWorkers()
+
+    const billingCall = createWorkerMock.mock.calls.find(
+      ([queueName]) => queueName === 'billing-reconciliation'
+    )
+    const processor = billingCall?.[1] as
+      | ((job: { name: string }) => Promise<void>)
+      | undefined
+    expect(processor).toBeTypeOf('function')
+    await processor?.({ name: 'affiliate-catalog-validation' })
+
+    expect(harness.validateCatalog).toHaveBeenCalledOnce()
     await bootstrap.performShutdown()
   })
 

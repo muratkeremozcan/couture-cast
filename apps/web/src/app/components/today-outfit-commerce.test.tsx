@@ -1,5 +1,7 @@
 // Learning path Step 71: Today's outfit as a picture.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-71-todays-outfit-as-a-picture
+// Learning path Step 107: Affiliate catalog validation and the neutral outfit card.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-107-affiliate-catalog-validation-and-the-neutral-outfit-card
 import type { ScenarioOutfit, ShopThisLook } from '@couture/api-client/contracts/http'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -121,6 +123,23 @@ it.each(['scope change', 'unmount'] as const)(
     expect(mocks.navigate).not.toHaveBeenCalled()
   }
 )
+
+it('8.4-WEB-CTA-01 shows the inline error and closes the claimed tab when a stale offer answers 404', async () => {
+  const notFound = Object.assign(new Error('Affiliate offer not found.'), { status: 404 })
+  mocks.mint.mockRejectedValueOnce(notFound)
+  render(
+    <TodayOutfitCommerce outfit={outfit} offer={offer} scope="member" shown={new Set()} />
+  )
+
+  await userEvent.setup().click(button())
+
+  const alert = await screen.findByRole('alert')
+  expect(alert).toBeVisible()
+  // The localized generic copy, never the raw server message.
+  expect(alert).not.toHaveTextContent('Affiliate offer not found.')
+  expect(mocks.cancel).toHaveBeenCalledOnce()
+  expect(mocks.navigate).not.toHaveBeenCalled()
+})
 
 it('keeps the offer functional when impression tracking throws', async () => {
   mocks.distinctId.mockReturnValue('fixture-identity')

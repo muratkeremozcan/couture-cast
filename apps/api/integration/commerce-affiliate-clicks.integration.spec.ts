@@ -1,6 +1,8 @@
 import { listenHttpApp, httpTestUrl } from '../src/testing/loopback-http-app.js'
 // Learning path Step 33: Affiliate "Shop this look" CTA.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-33-affiliate-shop-this-look-cta
+// Learning path Step 107: Affiliate catalog validation and the neutral outfit card.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-107-affiliate-catalog-validation-and-the-neutral-outfit-card
 import 'reflect-metadata'
 import { createHmac, randomUUID } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
@@ -19,11 +21,11 @@ import {
 } from 'vitest'
 import {
   COMMERCE_DISABLED_MESSAGE,
-  COMMERCE_OFFER_INVALID_MESSAGE,
   COMMERCE_OFFER_NOT_FOUND_MESSAGE,
   COMMERCE_OPTED_OUT_MESSAGE,
 } from '../src/contracts/http.js'
 import { AffiliateClickService } from '../src/modules/commerce/affiliate-click.service.js'
+import type { AffiliateRedirectRejection } from '../src/modules/commerce/affiliate-deep-link.js'
 import { AffiliateClickTelemetry } from '../src/modules/commerce/affiliate-click.telemetry.js'
 import { TelemetryService } from '../src/modules/telemetry/telemetry.service.js'
 import { CommerceModule } from '../src/modules/commerce/commerce.module.js'
@@ -587,37 +589,177 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
       })
     }
 
-    const invalidTemplateCases: { name: string; template: string }[] = [
-      { name: 'no {clickToken} placeholder', template: `https://${ALLOWED_HOST}/shop` },
-      { name: 'plain http', template: `http://${ALLOWED_HOST}/shop?cc={clickToken}` },
+    /*
+     * Story 8.4 decision 5: a catalog row that broke after the last weekly run
+     * no longer answers 500. The click-time guard records the entry unavailable
+     * with the validator's reason and answers the same 404 an inactive offer
+     * gets, so the member sees the localized error line and the next ritual
+     * drops the shop action.
+     */
+    const invalidTemplateCases: {
+      name: string
+      template: string
+      reason: AffiliateRedirectRejection
+    }[] = [
+      {
+        name: 'no {clickToken} placeholder',
+        template: `https://${ALLOWED_HOST}/shop`,
+        reason: 'missing_placeholder',
+      },
+      {
+        name: 'plain http',
+        template: `http://${ALLOWED_HOST}/shop?cc={clickToken}`,
+        reason: 'not_https',
+      },
       {
         name: 'a userinfo component',
         template: `https://a:b@${ALLOWED_HOST}/?cc={clickToken}`,
+        reason: 'has_userinfo',
       },
       {
         name: 'a host outside allowed_host',
         template: 'https://evil.test/?cc={clickToken}',
+        reason: 'host_not_allowed',
       },
-      { name: 'an unparseable template', template: 'shop?cc={clickToken}' },
+      {
+        name: 'an unparseable template',
+        template: 'shop?cc={clickToken}',
+        reason: 'unparseable',
+      },
     ]
 
-    for (const { name, template } of invalidTemplateCases) {
-      it(`answers 500 for a template with ${name} and creates no row`, async (context) => {
+    for (const { name, template, reason } of invalidTemplateCases) {
+      it(`8.4-INT-021 answers 404 for a never-validated template with ${name}, records it unavailable, and creates no row`, async (context) => {
         if (!requireSchema(context)) return
         cleanupClickArtifacts()
         const offerId = await seedOffer(`bad-${name.replaceAll(/\W+/g, '-')}`, {
           deepLinkTemplate: template,
         })
+        await expect(
+          prismaA.affiliateOfferHealth.count({ where: { offer_id: offerId } })
+        ).resolves.toBe(0)
 
         const response = await post({ ...validBody(), offerId })
 
-        expect(response.status).toBe(500)
-        expect(response.body).toMatchObject({ message: COMMERCE_OFFER_INVALID_MESSAGE })
+        expect(response.status).toBe(404)
+        expect(response.body).toMatchObject({ message: COMMERCE_OFFER_NOT_FOUND_MESSAGE })
+        expect(JSON.stringify(response.body)).not.toContain(template)
         await expect(
           prismaA.affiliateClick.count({ where: { user_id: userId } })
         ).resolves.toBe(0)
+        const health = await prismaA.affiliateOfferHealth.findUnique({
+          where: { offer_id: offerId },
+        })
+        expect(health).toMatchObject({ available: false, failure_reason: reason })
+
+        // The recorded row now gates the read itself: the replay never reaches
+        // the guard and still answers the same 404.
+        const replay = await post({ ...validBody(), offerId })
+        expect(replay.status).toBe(404)
+        expect(replay.body).toMatchObject({ message: COMMERCE_OFFER_NOT_FOUND_MESSAGE })
       })
     }
+
+    it('8.4-INT-020 answers 404 for a valid offer the last run marked unavailable, and creates no row', async (context) => {
+      if (!requireSchema(context)) return
+      cleanupClickArtifacts()
+      const offerId = await seedOffer('marked-unavailable')
+      await prismaA.affiliateOfferHealth.create({
+        data: {
+          offer_id: offerId,
+          available: false,
+          failure_reason: 'host_not_allowed',
+          checked_at: new Date(),
+        },
+      })
+
+      const response = await post({ ...validBody(), offerId })
+
+      expect(response.status).toBe(404)
+      expect(response.body).toMatchObject({ message: COMMERCE_OFFER_NOT_FOUND_MESSAGE })
+      await expect(
+        prismaA.affiliateClick.count({ where: { user_id: userId } })
+      ).resolves.toBe(0)
+    })
+
+    it('8.4-INT-020b answers 404 for every offer of a partner the last run marked unavailable', async (context) => {
+      if (!requireSchema(context)) return
+      cleanupClickArtifacts()
+      const partner = await prismaA.commercePartner.create({
+        data: {
+          slug: `${namespace}-down-partner`,
+          display_name: 'Unavailable Partner',
+          allowed_host: ALLOWED_HOST,
+          status: 'active',
+          webhook_secret_ref: 'COMMERCE_PARTNER_INTEGRATION_WEBHOOK_SECRET',
+        },
+      })
+      onTestFinished(async () => {
+        await prismaA.affiliateOffer.deleteMany({ where: { partner_id: partner.id } })
+        await prismaA.commercePartner.deleteMany({ where: { id: partner.id } })
+      })
+      const offer = await prismaA.affiliateOffer.create({
+        data: {
+          id: `${namespace}-down-partner-offer`,
+          partner_id: partner.id,
+          garment_category: 'top',
+          comfort_range: null,
+          locale_region: CLICK_OFFER_LOCALE_REGION,
+          title: 'Offer of an unavailable partner',
+          deep_link_template: VALID_TEMPLATE,
+          priority: 0,
+          status: 'active',
+          effective_from: new Date('2020-01-01T00:00:00.000Z'),
+          effective_to: null,
+        },
+      })
+      await prismaA.commercePartnerHealth.create({
+        data: {
+          partner_id: partner.id,
+          available: false,
+          failure_reason: 'invalid_allowed_host',
+          entries_checked: 1,
+          entries_failed: 0,
+          checked_at: new Date(),
+        },
+      })
+
+      const response = await post({ ...validBody(), offerId: offer.id })
+
+      expect(response.status).toBe(404)
+      expect(response.body).toMatchObject({ message: COMMERCE_OFFER_NOT_FOUND_MESSAGE })
+      await expect(
+        prismaA.affiliateClick.count({ where: { user_id: userId } })
+      ).resolves.toBe(0)
+    })
+
+    it('8.4-INT-022 mints again once a passing run flips the offer back to available', async (context) => {
+      if (!requireSchema(context)) return
+      cleanupClickArtifacts()
+      const offerId = await seedOffer('recovered')
+      await prismaA.affiliateOfferHealth.create({
+        data: {
+          offer_id: offerId,
+          available: false,
+          failure_reason: 'not_https',
+          checked_at: new Date(),
+        },
+      })
+      expect((await post({ ...validBody(), offerId })).status).toBe(404)
+
+      await prismaA.affiliateOfferHealth.update({
+        where: { offer_id: offerId },
+        data: { available: true, failure_reason: null, checked_at: new Date() },
+      })
+      const response = await post({ ...validBody(), offerId })
+
+      expect(response.status).toBe(201)
+      const { redirectUrl } = (response.body as { data: { redirectUrl: string } }).data
+      expect(new URL(redirectUrl).hostname).toBe(ALLOWED_HOST)
+      await expect(
+        prismaA.affiliateClick.count({ where: { user_id: userId } })
+      ).resolves.toBe(1)
+    })
 
     it('answers 400 for a body the contract rejects', async (context) => {
       if (!requireSchema(context)) return

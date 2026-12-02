@@ -12,8 +12,9 @@ import { defaultWorkerOptions } from './base.worker'
  * including script commands (it reproduces the community worker's recorded 138 and 306 an hour):
  * - a stalled check costs 7 commands and runs every `stalledInterval`;
  * - an empty blocking wait costs 8 commands and ends every `drainDelay`.
- * Three consumers at 900 s and 1800 s project to about 137 commands an hour, with the five
- * maintenance locks (`idle-worker-options.spec.ts` pins the arithmetic). It does not cover
+ * Three consumers at 900 s and 1800 s project to about 138 commands an hour, with the six
+ * maintenance locks (the sixth is the hourly affiliate catalog tick, Story 8.4;
+ * `idle-worker-options.spec.ts` pins the arithmetic). It does not cover
  * reconnects, retries with delayed jobs or maintenance that finds work. The live service moved the
  * whole Redis from 23.4 to 9.1 commands a minute (see the deployment guide).
  *

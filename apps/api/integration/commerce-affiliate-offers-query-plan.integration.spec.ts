@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PrismaClient } from '@prisma/client'
 import { CommerceRepository } from '../src/modules/commerce/commerce.repository.js'
 import type { AdvisorSlot, SkinUndertone } from '@couture/api-client/contracts/http'
+import { holdAffiliateCatalogVolumeLock } from './helpers/affiliate-catalog-volume-lock.js'
 
 /**
  * Story 5.1 Task 9: query-plan evidence for the affiliate offer lookup.
@@ -38,6 +39,13 @@ const prisma = new PrismaClient({
   datasources: { db: { url: databaseUrl } },
   log: [{ emit: 'event', level: 'query' }],
 })
+
+/**
+ * A full read of the catalog table itself. The lookahead matters since Story
+ * 8.4 joined `AffiliateOfferHealth` into the same plan: a sequential scan of
+ * that small health table must not read as a scan of the catalog.
+ */
+const CATALOG_SEQ_SCAN = /Seq Scan on "?AffiliateOffer"?(?![A-Za-z0-9_])/
 
 const OFFER_LOOKUP_INDEX =
   'AffiliateOffer_status_locale_region_garment_category_priori_idx'
@@ -238,9 +246,13 @@ describe('5.1 affiliate offer query plans', () => {
     }
   }
 
+  /** Held from seeding to cleanup; see `holdAffiliateCatalogVolumeLock`. */
+  let releaseVolumeLock: (() => Promise<void>) | undefined
+
   beforeAll(async () => {
     await probeSchema()
     if (!schemaReady) return
+    releaseVolumeLock = await holdAffiliateCatalogVolumeLock(databaseUrl)
 
     prisma.$on('query', (event) => {
       if (!event.query.includes('"AffiliateOffer"')) return
@@ -438,6 +450,7 @@ describe('5.1 affiliate offer query plans', () => {
       await prisma.commercePartner.deleteMany({ where: { id: { in: partnerIds } } })
       await prisma.$executeRawUnsafe('ANALYZE "AffiliateOffer"')
     }
+    await releaseVolumeLock?.()
     await prisma.$disconnect()
   })
 
@@ -467,9 +480,7 @@ describe('5.1 affiliate offer query plans', () => {
     // Unaided: `enable_seqscan` is left on, so this asserts the planner actually
     // PREFERS the index at this volume rather than merely being able to use it.
     expect(plan, `plan was:\n${plan}`).toContain(OFFER_LOOKUP_INDEX)
-    expect(plan, 'the catalog must not be read end to end').not.toMatch(
-      /Seq Scan on "?AffiliateOffer"?/
-    )
+    expect(plan, 'the catalog must not be read end to end').not.toMatch(CATALOG_SEQ_SCAN)
   })
 
   it('5.1-PLAN-03 keeps using the index when several outfit slots widen the predicate', async (context) => {
@@ -490,7 +501,7 @@ describe('5.1 affiliate offer query plans', () => {
 
     expect(matched).toBe(true)
     expect(plan, `plan was:\n${plan}`).toContain(OFFER_LOOKUP_INDEX)
-    expect(plan).not.toMatch(/Seq Scan on "?AffiliateOffer"?/)
+    expect(plan).not.toMatch(CATALOG_SEQ_SCAN)
   })
 
   it('5.1-PLAN-04 explains the query the repository actually runs', async (context) => {
@@ -571,9 +582,12 @@ describe('5.1 affiliate offer query plans', () => {
     const forcedPlan = await explainWithoutIndexes(statement)
     const indexedPlan = await explainCaptured(statement)
 
-    expect(forcedPlan, `forced plan was:\n${forcedPlan}`).toMatch(
-      /Seq Scan on "?AffiliateOffer"?/
-    )
+    expect(forcedPlan, `forced plan was:\n${forcedPlan}`).toMatch(CATALOG_SEQ_SCAN)
+    // The detector names the catalog alone: the 8.4 health tables it joins
+    // may be scanned in full without that reading as a catalog scan.
+    expect('Seq Scan on "AffiliateOfferHealth" oh').not.toMatch(CATALOG_SEQ_SCAN)
+    expect('Seq Scan on AffiliateOfferHealth oh').not.toMatch(CATALOG_SEQ_SCAN)
+    expect('Seq Scan on AffiliateOffer o').toMatch(CATALOG_SEQ_SCAN)
     expect(forcedPlan).not.toContain(OFFER_LOOKUP_INDEX)
     // And the forced scan really is the expensive shape the index avoids. Both
     // plans are resolved above rather than inside the assertion, so the values
@@ -614,9 +628,7 @@ describe('5.1 affiliate offer query plans', () => {
     // Unaided: `enable_seqscan` is left on, so the planner is choosing the index
     // on merit at this volume rather than merely being capable of using it.
     expect(plan, `plan was:\n${plan}`).toContain(ADVISOR_LOOKUP_INDEX)
-    expect(plan, 'the catalog must not be read end to end').not.toMatch(
-      /Seq Scan on "?AffiliateOffer"?/
-    )
+    expect(plan, 'the catalog must not be read end to end').not.toMatch(CATALOG_SEQ_SCAN)
     /*
      * And `advisor_slot` is IN the index condition, not left to a heap filter.
      * Mere presence of the index name is the weak claim: both indexes lead with
@@ -699,9 +711,7 @@ describe('5.1 affiliate offer query plans', () => {
     const forcedPlan = await explainWithoutIndexes(statement)
     const indexedPlan = await explainCaptured(statement)
 
-    expect(forcedPlan, `forced plan was:\n${forcedPlan}`).toMatch(
-      /Seq Scan on "?AffiliateOffer"?/
-    )
+    expect(forcedPlan, `forced plan was:\n${forcedPlan}`).toMatch(CATALOG_SEQ_SCAN)
     expect(forcedPlan).not.toContain(ADVISOR_LOOKUP_INDEX)
     expect(peakBuffers(forcedPlan)).toBeGreaterThan(peakBuffers(indexedPlan))
   })

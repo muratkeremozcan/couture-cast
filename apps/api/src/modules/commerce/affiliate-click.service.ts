@@ -5,7 +5,6 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
-  InternalServerErrorException,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common'
@@ -13,7 +12,6 @@ import { Prisma } from '@prisma/client'
 import {
   COMMERCE_AUDIENCE_INELIGIBLE_MESSAGE,
   COMMERCE_DISABLED_MESSAGE,
-  COMMERCE_OFFER_INVALID_MESSAGE,
   COMMERCE_OFFER_NOT_FOUND_MESSAGE,
   COMMERCE_OPTED_OUT_MESSAGE,
   COMMERCE_SPONSORSHIP_NOT_FOUND_MESSAGE,
@@ -106,8 +104,9 @@ const UNRESOLVED_RECOMMENDATION_ID = 'unresolved'
  *
  * The evaluation order below is fixed by decision 9 and is the reason status
  * assertions in this feature are deterministic: 503 (feature disabled), then 403
- * (audience), then 403 (opted out), then 404 (unknown, inactive, or
- * out-of-window offer), then 500 (invalid resolved URL). The kill switch
+ * (audience), then 403 (opted out), then 404 (unknown, inactive, out-of-window
+ * or unavailable offer, Story 8.4), then 404 again when the resolved URL fails
+ * the per-request guard (which also marks the offer unavailable). The kill switch
  * outranks everything, because a disabled feature must report as disabled rather
  * than as a permission problem the user could try to fix.
  */
@@ -362,7 +361,7 @@ export class AffiliateClickService {
     )
     if (existing) {
       return {
-        redirectUrl: this.resolveRedirectUrl(input.offer, existing.token),
+        redirectUrl: await this.resolveRedirectUrl(input.offer, existing.token),
         created: false,
       }
     }
@@ -372,7 +371,7 @@ export class AffiliateClickService {
     // Built and validated BEFORE the insert. An offer whose resolved URL fails
     // validation must create no click row at all, so the check cannot come after
     // the write.
-    const redirectUrl = this.resolveRedirectUrl(input.offer, token)
+    const redirectUrl = await this.resolveRedirectUrl(input.offer, token)
 
     const click = await this.insertClick({
       id: clickId,
@@ -390,7 +389,7 @@ export class AffiliateClickService {
       // The unique dedupe index rejected this insert and the winner's row was
       // re-read. That is a deduped replay, not a fresh mint.
       return {
-        redirectUrl: this.resolveRedirectUrl(input.offer, click.token),
+        redirectUrl: await this.resolveRedirectUrl(input.offer, click.token),
         created: false,
       }
     }
@@ -399,13 +398,21 @@ export class AffiliateClickService {
   }
 
   /**
-   * Bad catalog data is an operator error surfaced as a user-visible failure.
-   * There is no partner feed and no validation job in this story, so a neutral
-   * fallback card would be a fiction; the request fails with 500, the client
-   * shows its localized generic error, and the reason is logged for whoever owns
-   * the catalog row.
+   * Story 8.4 Decision 5: the per-request guard, kept as defence in depth.
+   *
+   * The weekly `affiliate-catalog-validation` job marks a bad row unavailable,
+   * and every catalog read (this endpoint's `findActiveClickOffer` included)
+   * then skips it, so the card renders neutral and a held offer id answers
+   * 404. This guard catches a row that broke after the last run: it records
+   * the offer unavailable with the same rejection reason, so the next ritual
+   * drops the shop action, and answers the same 404 an unavailable offer gets.
+   * No request answers 500 for bad catalog data. A failed health write is
+   * logged and still answers 404; the next weekly run records the result.
    */
-  private resolveRedirectUrl(offer: CommerceClickOffer, token: string): string {
+  private async resolveRedirectUrl(
+    offer: CommerceClickOffer,
+    token: string
+  ): Promise<string> {
     const result = buildAffiliateRedirectUrl(
       offer.deep_link_template,
       offer.allowed_host,
@@ -424,7 +431,20 @@ export class AffiliateClickService {
         },
         'affiliate_offer_redirect_invalid'
       )
-      throw new InternalServerErrorException(COMMERCE_OFFER_INVALID_MESSAGE)
+      try {
+        await this.repository.recordOfferUnavailable({
+          offerId: offer.offer_id,
+          deepLinkTemplate: offer.deep_link_template,
+          allowedHost: offer.allowed_host,
+          failureReason: result.reason,
+        })
+      } catch (error) {
+        this.logger.error(
+          { error, offerId: offer.offer_id },
+          'affiliate_offer_health_write_failed'
+        )
+      }
+      throw new NotFoundException(COMMERCE_OFFER_NOT_FOUND_MESSAGE)
     }
 
     return result.url
