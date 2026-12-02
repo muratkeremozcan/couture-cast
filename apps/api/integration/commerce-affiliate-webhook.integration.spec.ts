@@ -72,7 +72,28 @@ const databaseUrl =
   process.env.DATABASE_URL ??
   'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
 
-const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+const prisma = new PrismaClient({
+  datasources: { db: { url: databaseUrl } },
+  log: [{ emit: 'event', level: 'query' }],
+})
+
+/**
+ * Telemetry rows THIS process wrote, as the parameters of each insert. The table is shared
+ * with every other run against the database, so a read of it by event type and time counts
+ * their rows too (Story 8.6 AC3); the insert log is this app's own.
+ */
+const telemetryInserts: string[] = []
+prisma.$on('query', (event) => {
+  if (/INSERT INTO\s+"public"\."telemetry_events"/.test(event.query))
+    telemetryInserts.push(event.params)
+})
+
+/** This app's telemetry inserts since `mark` that carry every one of `values`. */
+function telemetryInsertsSince(mark: number, ...values: string[]): string[] {
+  return telemetryInserts
+    .slice(mark)
+    .filter((params) => values.every((value) => params.includes(value)))
+}
 
 const NAMESPACE = `webhook-it-${randomUUID().slice(0, 8)}`
 
@@ -327,6 +348,11 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
       // The subject is the HMAC pseudonym, never the click owner's raw id.
       expect(emitted[0]?.distinctId).not.toBe(click.userId)
       expect(emitted[0]?.distinctId).not.toBe(partner.slug)
+      // The insert log sees this app's telemetry rows, so the negative checks on it
+      // below are not vacuous.
+      expect(
+        telemetryInsertsSince(0, 'affiliate_conversion_recorded', partner.slug)
+      ).toHaveLength(1)
     })
 
     it('5.1-INT-02 records an unknown click token unattributed and emits matched false', async (context) => {
@@ -736,7 +762,7 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
       // configured, which is the property the uniform 401 protects. The
       // amplification guard still holds, asserted below.
       const partner = await createPartner()
-      const since = new Date(Date.now() - 1000)
+      const mark = telemetryInserts.length
 
       const response = await request(httpServer())
         .post(AFFILIATE_WEBHOOK_ROUTE)
@@ -754,15 +780,8 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
 
       // The route exclusion is matched on the path, and the parser error carries
       // the same path, so this cannot be used to amplify telemetry writes either.
-      const errorRows = await prisma.telemetryEvent.findMany({
-        where: { event_type: 'api_error_occurred', created_at: { gte: since } },
-      })
       expect(
-        errorRows.filter(
-          (row) =>
-            (row.properties as { route?: string } | null)?.route ===
-            AFFILIATE_WEBHOOK_ROUTE
-        )
+        telemetryInsertsSince(mark, 'api_error_occurred', AFFILIATE_WEBHOOK_ROUTE)
       ).toHaveLength(0)
     })
   })
@@ -812,7 +831,7 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
       // An unauthenticated endpoint that persists a row per rejected request is a
       // free amplification vector against a table pruned only hourly.
       const partner = await createPartner()
-      const since = new Date(Date.now() - 1000)
+      const mark = telemetryInserts.length
 
       const response = await post(
         withHeader(
@@ -827,14 +846,9 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
       )
       expect(response.status).toBe(401)
 
-      const errorRows = await prisma.telemetryEvent.findMany({
-        where: { event_type: 'api_error_occurred', created_at: { gte: since } },
-      })
-      const webhookRows = errorRows.filter(
-        (row) =>
-          (row.properties as { route?: string } | null)?.route === AFFILIATE_WEBHOOK_ROUTE
-      )
-      expect(webhookRows).toHaveLength(0)
+      expect(
+        telemetryInsertsSince(mark, 'api_error_occurred', AFFILIATE_WEBHOOK_ROUTE)
+      ).toHaveLength(0)
       expect(capturedEvents.filter((e) => e.event === 'api_error_occurred')).toHaveLength(
         0
       )
@@ -852,41 +866,60 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
       const click = await createMatchableClick(partner.id)
       const aged = new Date(Date.now() - 72 * 60 * 60 * 1000)
 
-      await prisma.affiliateClick.update({
-        where: { id: click.clickId },
-        data: { created_at: aged },
-      })
-      const conversion = await prisma.affiliateConversion.create({
-        data: {
-          partner_id: partner.id,
-          external_event_id: `evt-${randomUUID()}`,
-          affiliate_click_id: click.clickId,
-          status: 'confirmed',
-          order_value_minor_units: 1000,
-          currency: 'USD',
-          occurred_at: aged,
-          received_at: aged,
-        },
-      })
-      const agedTelemetry = await prisma.telemetryEvent.create({
-        data: {
-          event_type: 'forecast_viewed',
-          properties: { namespace: NAMESPACE },
-          created_at: aged,
-        },
-      })
+      // The production pruner deletes every aged telemetry row in the database. Run
+      // against the shared table it removes rows other runs are about to assert on,
+      // and theirs removes this test's fixture, which would pass this assertion for
+      // them. So the aged rows and the prune live in one transaction that is rolled
+      // back: the prune sees only committed rows and this test's own, and nothing it
+      // deletes is ever gone for anyone else (Story 8.6 AC3).
+      class RollbackRetentionCheck extends Error {}
+      await expect(
+        prisma.$transaction(
+          async (tx) => {
+            await tx.affiliateClick.update({
+              where: { id: click.clickId },
+              data: { created_at: aged },
+            })
+            const conversion = await tx.affiliateConversion.create({
+              data: {
+                partner_id: partner.id,
+                external_event_id: `evt-${randomUUID()}`,
+                affiliate_click_id: click.clickId,
+                status: 'confirmed',
+                order_value_minor_units: 1000,
+                currency: 'USD',
+                occurred_at: aged,
+                received_at: aged,
+              },
+            })
+            const agedTelemetry = await tx.telemetryEvent.create({
+              data: {
+                event_type: 'forecast_viewed',
+                properties: { namespace: NAMESPACE },
+                created_at: aged,
+              },
+            })
 
-      // Only rows older than 24 hours are removed, which no concurrent suite can
-      // be relying on: every test in this repo creates its telemetry rows now.
-      await app?.get(TelemetryService).pruneOldTelemetryEvents()
+            const telemetry = new TelemetryService(
+              tx as unknown as PrismaClient,
+              app!.get<AnalyticsClient>(ANALYTICS_CLIENT)
+            )
+            await telemetry.pruneOldTelemetryEvents()
 
-      expect(await prisma.affiliateClick.count({ where: { id: click.clickId } })).toBe(1)
-      expect(
-        await prisma.affiliateConversion.count({ where: { id: conversion.id } })
-      ).toBe(1)
-      expect(await prisma.telemetryEvent.count({ where: { id: agedTelemetry.id } })).toBe(
-        0
-      )
+            expect(await tx.affiliateClick.count({ where: { id: click.clickId } })).toBe(
+              1
+            )
+            expect(
+              await tx.affiliateConversion.count({ where: { id: conversion.id } })
+            ).toBe(1)
+            expect(
+              await tx.telemetryEvent.count({ where: { id: agedTelemetry.id } })
+            ).toBe(0)
+            throw new RollbackRetentionCheck()
+          },
+          { maxWait: 10_000, timeout: 60_000 }
+        )
+      ).rejects.toBeInstanceOf(RollbackRetentionCheck)
     })
   })
 })

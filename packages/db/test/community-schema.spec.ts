@@ -99,8 +99,8 @@ const seedCommunityGraph = async (client: PoolClient): Promise<CommunityFixture>
     challengeId: `community-challenge-${suffix}`,
   }
 
-  await insertUser(client, fixture.authorId, `${fixture.authorId}@example.com`)
-  await insertUser(client, fixture.reporterId, `${fixture.reporterId}@example.com`)
+  await insertUser(client, fixture.authorId, `${fixture.authorId}@synthetic.test`)
+  await insertUser(client, fixture.reporterId, `${fixture.reporterId}@synthetic.test`)
 
   await client.query(
     `INSERT INTO public."CommunityChallenge"

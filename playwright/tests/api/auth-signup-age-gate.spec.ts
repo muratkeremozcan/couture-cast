@@ -50,7 +50,7 @@ async function verifiedIdentity(
   prefix: string
 ): Promise<VerifiedIdentity> {
   const identity = await createVerifiedIdentity(
-    `${buildUniqueId(prefix, testInfo)}@example.com`
+    `${buildUniqueId(prefix, testInfo)}@synthetic.test`
   )
   createdAuthUserIds.push(identity.authUserId)
   return identity
@@ -226,7 +226,7 @@ test.describe('Signup age-gate API contracts', () => {
     apiRequest,
   }, testInfo) => {
     const baseUrl = resolveApiBaseUrl(testInfo)
-    const email = `${buildUniqueId('signup-removed-route', testInfo)}@example.com`
+    const email = `${buildUniqueId('signup-removed-route', testInfo)}@synthetic.test`
 
     // Story 8.1: an address nobody proved can no longer create an account.
     const { status } = await apiRequest({

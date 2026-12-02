@@ -170,7 +170,7 @@ function accessCommand(args: string[]) {
 
 /** Story 8.1: a verified identity, then the finish step, as the clients create accounts. */
 async function signUp(label: string): Promise<Account> {
-  const email = `cc614-${label}-${randomUUID().slice(0, 12)}@example.com`
+  const email = `cc614-${label}-${randomUUID().slice(0, 12)}@synthetic.test`
   const { userId } = await signUpVerifiedMember({
     apiBaseUrl,
     email,

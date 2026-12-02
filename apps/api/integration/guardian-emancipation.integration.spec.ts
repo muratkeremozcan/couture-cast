@@ -327,19 +327,19 @@ describe('Guardian emancipation sweep (integration)', () => {
 
     const pendingTeen = createTeenProfileFixture({
       id: 'teen-pending-emancipation',
-      email: 'teen.pending.emancipation@example.com',
+      email: 'teen.pending.emancipation@synthetic.test',
       age: 18,
       birthdate: adultBirthdate,
     })
     const consentedTeen = createTeenProfileFixture({
       id: 'teen-consented-emancipation',
-      email: 'teen.consented.emancipation@example.com',
+      email: 'teen.consented.emancipation@synthetic.test',
       age: 18,
       birthdate: adultBirthdate,
     })
     const guardian = createGuardianProfileFixture({
       id: 'guardian-emancipation',
-      email: 'guardian.emancipation@example.com',
+      email: 'guardian.emancipation@synthetic.test',
     })
 
     prisma.users.set(pendingTeen.id, {

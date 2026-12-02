@@ -4,8 +4,10 @@
 // each has a dark variant so a palette follows the system setting. Contrast for both schemes is
 // pinned once in `design-tokens.spec.ts`.
 //
-// - **Every field is a plain color string, `cardBg` included.** Winter Metallic's card preview is
-//   flattened to its Ice stop (Story 5.3 Decision 2), which keeps one table for web and native.
+// - **`cardBg` is a stop list; every other field is a plain color string.** Story CC-8.5 AC5
+//   restored Winter Metallic light's Glacier-to-Ice gradient, which 5.3 Decision 2 had flattened to
+//   its Ice stop. Paint it with `ThemeCardSurface` (`./theme-card-surface.tsx`), never as a
+//   `backgroundColor`; one table still serves web and native.
 // - **This is a different axis from `constants/colors.ts`.** Those are the OS light/dark roles.
 //   A premium palette is the reader's own paid choice and rides on top of the active scheme.
 import type { PremiumThemeKey } from '@couture/api-client/contracts/http'

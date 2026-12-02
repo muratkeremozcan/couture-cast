@@ -3700,7 +3700,7 @@ describe('I-B-TEEN: a ban and guardian consent never touch each other', () => {
     expect(await sanctionOf(applied.sanctionId)).toEqual(sanctionBefore)
     expectBanned(await client.get('/api/v1/community/feed'), refusal)
 
-    const guardianEmail = `${randomUUID()}@cc611.test`
+    const guardianEmail = `cc611-${randomUUID()}@synthetic.test`
     const invitation = await guardian.inviteGuardian(
       teen.id,
       guardianEmail,

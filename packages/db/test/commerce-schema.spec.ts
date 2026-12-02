@@ -67,8 +67,8 @@ const seedCommerceGraph = async (client: PoolClient): Promise<CommerceFixture> =
   }
 
   for (const [id, email] of [
-    [fixture.userId, `commerce-owner-${suffix}@example.com`],
-    [fixture.otherUserId, `commerce-other-${suffix}@example.com`],
+    [fixture.userId, `commerce-owner-${suffix}@synthetic.test`],
+    [fixture.otherUserId, `commerce-other-${suffix}@synthetic.test`],
   ]) {
     await client.query(
       'INSERT INTO public."User" ("id", "email", "updated_at") VALUES ($1, $2, NOW())',
@@ -226,7 +226,7 @@ describe('commerce affiliate schema and migration', () => {
 
       await client.query(
         'INSERT INTO public."User" ("id", "email", "updated_at") VALUES ($1, $2, NOW())',
-        [`user-${suffix}`, `defaults-${suffix}@example.com`]
+        [`user-${suffix}`, `defaults-${suffix}@synthetic.test`]
       )
 
       // The opt-out defaults to enabled: epic AC 3 says "opt-out toggle", and a

@@ -28,6 +28,7 @@ import {
   readWorkspaceDependencies,
   selectLanes,
 } from './lanes.mjs'
+import { CENSUS_ROOTS, censusFiles } from './synthetic-account-census.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const dependencies = readWorkspaceDependencies(root)
@@ -509,6 +510,9 @@ const CODE = /\.(m?[jt]sx?|cjs)$/
 const NAMES_WITHOUT_READING = new Set([
   'scripts/ci/lanes.mjs',
   'scripts/lib/mobile-e2e-flow-state.mjs',
+  // Its node:test suite runs it on a throwaway repository; the repository scan itself runs in
+  // the typecheck job, which the census-wakes-typecheck test below holds to every tree it reads.
+  'scripts/ci/synthetic-account-census.mjs',
 ])
 
 /**
@@ -851,4 +855,29 @@ test('a plan that fails to compute runs every lane and still writes its outputs'
   assert.ok(everyLaneRuns(plan))
   assert.match(plan.maestro.reason, /could not be computed/)
   assert.ok(Object.values(written).every(Boolean))
+})
+
+test('every tree the synthetic account census reads wakes the typecheck job that runs it', () => {
+  const workflow = readFileSync(
+    path.join(root, '.github/workflows/pr-checks.yml'),
+    'utf8'
+  )
+  const typecheckJob = workflow.slice(
+    workflow.indexOf('\n  typecheck:\n'),
+    workflow.indexOf('\n  lint:\n')
+  )
+  assert.match(typecheckJob, /run: node scripts\/ci\/synthetic-account-census\.mjs/)
+  const scanned = [
+    ...censusFiles(root),
+    ...tracked.filter((file) => file.startsWith('packages/db/prisma/seeds/')),
+  ]
+  for (const prefix of CENSUS_ROOTS)
+    assert.ok(
+      scanned.some((file) => file.startsWith(prefix)),
+      `nothing scanned under ${prefix}`
+    )
+  const asleep = scanned.filter(
+    (file) => !classify(file, inputs).lanes.includes('typecheck')
+  )
+  assert.deepEqual(asleep, [], 'these census inputs do not wake the typecheck job')
 })

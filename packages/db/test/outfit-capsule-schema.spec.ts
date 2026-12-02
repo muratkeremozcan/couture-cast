@@ -59,8 +59,8 @@ const seedCapsuleGraph = async (client: PoolClient): Promise<CapsuleFixture> => 
   }
 
   for (const [id, email] of [
-    [fixture.userId, `owner-${suffix}@example.com`],
-    [fixture.otherUserId, `other-${suffix}@example.com`],
+    [fixture.userId, `owner-${suffix}@synthetic.test`],
+    [fixture.otherUserId, `other-${suffix}@synthetic.test`],
   ]) {
     await client.query(
       'INSERT INTO public."User" ("id", "email", "updated_at") VALUES ($1, $2, NOW())',

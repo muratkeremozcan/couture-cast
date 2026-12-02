@@ -298,7 +298,7 @@ test.describe('6.1 community feed HTTP contract', () => {
       // Story 8.1: the second account is created from a verified identity through the finish step.
       const { userId: otherUserId } = await signUpVerifiedMember({
         apiBaseUrl: communityApi.apiBaseUrl,
-        email: `community-other-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`,
+        email: `community-other-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@synthetic.test`,
         birthdate: '1995-01-01',
       })
       // The draft allocated below belongs to THIS account, so the teardown has to

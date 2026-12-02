@@ -496,7 +496,7 @@ export function bodies(
     ? {
         user: {
           id: memberId,
-          email: 'shell-member@example.test',
+          email: 'shell-member@synthetic.test',
           displayName: SHELL_PROFILE_NAME,
           // 14 at the fixed clock (2026-11-20), inside the 13 to 15 consent band.
           birthdate: '2012-06-01T00:00:00.000Z',
@@ -514,7 +514,7 @@ export function bodies(
     : {
         user: {
           id: memberId,
-          email: 'shell-member@example.test',
+          email: 'shell-member@synthetic.test',
           displayName: SHELL_PROFILE_NAME,
           birthdate: null,
           role: 'guardian',

@@ -28,10 +28,20 @@ import {
   enterCommunitySpotlight,
   selectLatestCommunityPost,
 } from '../support/helpers/community-ui'
-import { surfacePixel, textContrastFailures } from '../support/helpers/painted-contrast'
+import {
+  paintedPixelsAt,
+  surfacePixel,
+  textContrastFailures,
+} from '../support/helpers/painted-contrast'
 import { contrastRatio } from '../support/helpers/accessibility'
 import { plannerResponseSchema } from '@couture/api-client/contracts/http'
-import { hexToChannels, PREMIUM_PALETTE_KEYS, premiumPalettes } from '@couture/utils'
+import {
+  CARD_BACKGROUND_ANGLE_DEG,
+  cardBackgroundSolid,
+  hexToChannels,
+  PREMIUM_PALETTE_KEYS,
+  premiumPalettes,
+} from '@couture/utils'
 
 test.use({
   authSessionEnabled: false,
@@ -104,9 +114,73 @@ test.describe('CC-7.9 premium palette follows the system scheme (7.9-E2E-008) @l
         // D5: the variant for this scheme, from the one token source (D1); the other scheme's
         // variant is what a palette that ignored the system setting would paint.
         const other = scheme === 'dark' ? 'light' : 'dark'
-        const expectedTriple = hexToChannels(premiumPalettes[palette][scheme].cardBg)
+        const expectedTriple = hexToChannels(
+          cardBackgroundSolid(premiumPalettes[palette][scheme].cardBg)
+        )
         const expectedSurface = rgbOf(expectedTriple)
-        const otherSurface = rgbOf(hexToChannels(premiumPalettes[palette][other].cardBg))
+        const otherSurface = rgbOf(
+          hexToChannels(cardBackgroundSolid(premiumPalettes[palette][other].cardBg))
+        )
+        // Story CC-8.5 AC5: a multi-stop `cardBg` (Winter Metallic light) layers its 135deg
+        // gradient over the solid last stop; every one-stop entry layers nothing.
+        const stops = premiumPalettes[palette][scheme].cardBg
+        const expectedImage =
+          stops.length > 1
+            ? `linear-gradient(${CARD_BACKGROUND_ANGLE_DEG}deg, ${stops
+                .map((stop) => rgbOf(hexToChannels(stop)))
+                .join(', ')})`
+            : 'none'
+        /** A painted pixel on the card: the solid fill, or a colour between the gradient's stops. */
+        const expectPaintedSurface = (pixel: string, label: string) => {
+          if (stops.length === 1) {
+            expect(pixel, label).toBe(expectedSurface)
+            return
+          }
+          expect(pixel, `${label} is not the ${other} variant`).not.toBe(otherSurface)
+          const channels = (pixel.match(/\d+/g) ?? []).map(Number)
+          const stopChannels = stops.map((stop) =>
+            hexToChannels(stop).split(' ').map(Number)
+          )
+          expect(channels, label).toHaveLength(3)
+          channels.forEach((value, index) => {
+            const ends = stopChannels.map((stop) => stop[index]!)
+            expect(
+              value,
+              `${label} channel ${index} between the stops`
+            ).toBeGreaterThanOrEqual(Math.min(...ends))
+            expect(
+              value,
+              `${label} channel ${index} between the stops`
+            ).toBeLessThanOrEqual(Math.max(...ends))
+          })
+        }
+        /**
+         * Review follow-up: the computed image alone passes for a gradient that paints nothing
+         * (`background-size: 0 0` over the solid Ice fallback, 8.5-PROBE-005). For a multi-stop
+         * card, two unobstructed samples on the left padding, one high and one low, must both lie
+         * between the stops and the upper (Glacier side) must be measurably lighter.
+         */
+        const expectGradientPainted = async (
+          surface: Locator,
+          upperY: number,
+          label: string
+        ) => {
+          if (stops.length === 1) return
+          const box = (await surface.boundingBox())!
+          const samples = await paintedPixelsAt(surface, [
+            [10, upperY],
+            [10, box.height - 14],
+          ])
+          const [upper, lower] = samples.map((pixel) => `rgb(${pixel.join(', ')})`)
+          expectPaintedSurface(upper!, `${label} upper sample`)
+          expectPaintedSurface(lower!, `${label} lower sample`)
+          const sum = (pixel: number[]) =>
+            pixel.reduce((total, value) => total + value, 0)
+          expect(
+            sum(samples[0]!) - sum(samples[1]!),
+            `${label}: the Glacier side paints lighter than the Ice side`
+          ).toBeGreaterThanOrEqual(3)
+        }
         const normal = (triple: string | undefined) =>
           (triple ?? '').trim().split(/\s+/).join(' ')
 
@@ -172,15 +246,20 @@ test.describe('CC-7.9 premium palette follows the system scheme (7.9-E2E-008) @l
           )
           expect(computed, `${name} computed surface`).toBe(expectedSurface)
           expect(computed, `${name} is not the ${other} variant`).not.toBe(otherSurface)
+          expect(
+            await card.evaluate((el) => getComputedStyle(el).backgroundImage),
+            `${name} computed gradient`
+          ).toBe(expectedImage)
           // Read painted card fill at the edge of the transparent title button.
           const title = card.getByRole('heading').getByRole('button')
           // Center the sample above the fixed bottom nav, which can cover a title in the viewport.
           await title.evaluate((button) =>
             button.scrollIntoView({ block: 'center', behavior: 'instant' })
           )
-          expect(await surfacePixel(title, 2), `${name} painted surface`).toBe(
-            expectedSurface
-          )
+          expectPaintedSurface(await surfacePixel(title, 2), `${name} painted surface`)
+          const titleBox = (await title.boundingBox())!
+          const cardBox = (await card.boundingBox())!
+          await expectGradientPainted(card, titleBox.y - cardBox.y + 2, name)
           await measureThroughOverlays(page)
           const report = card.getByRole('button', { name: enUS.community.card.report })
           await expect(report).toBeHidden()
@@ -229,7 +308,12 @@ test.describe('CC-7.9 premium palette follows the system scheme (7.9-E2E-008) @l
         )
         expect(railSurface, 'planner computed surface').toBe(expectedSurface)
         expect(railSurface, `planner is not the ${other} variant`).not.toBe(otherSurface)
-        expect(await surfacePixel(rail), 'planner painted surface').toBe(expectedSurface)
+        expect(
+          await rail.evaluate((el) => getComputedStyle(el).backgroundImage),
+          'planner computed gradient'
+        ).toBe(expectedImage)
+        expectPaintedSurface(await surfacePixel(rail), 'planner painted surface')
+        await expectGradientPainted(rail, 10, 'planner')
         const strings = enUS.commerce.premium.planner
         const choice = rail.getByRole('button', {
           name: `${strings.timesOfDay}, ${strings.scenario.morning}`,

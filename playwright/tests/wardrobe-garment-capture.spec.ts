@@ -45,7 +45,7 @@ captureTest.describe('Wardrobe Garment Capture Flow @local-lane', () => {
       // Story 8.1: the account is created from a verified identity through the finish step.
       const { userId } = await signUpVerifiedMember({
         apiBaseUrl: environment.apiBaseUrl,
-        email: `${buildUniqueId('garment-capture', testInfo)}@example.test`,
+        email: `${buildUniqueId('garment-capture', testInfo)}@synthetic.test`,
         birthdate: '1990-06-15',
       })
       const accessToken = localE2EAccessToken(userId)

@@ -69,7 +69,8 @@ export class SubscriptionService {
 
   async getSubscription(userId: string): Promise<Subscription> {
     const [entitlement, purchasesEnabled] = await Promise.all([
-      this.entitlements.getEntitlement(userId),
+      // CC-8.5 AC3: the plan shows a recorded Stripe cancel before RevenueCat syncs it.
+      this.entitlements.getEntitlementForDisplay(userId),
       this.resolvePurchasesEnabled(userId),
     ])
     return this.serialize(entitlement, purchasesEnabled)

@@ -146,6 +146,7 @@ import {
   expoGoFaceCoverFixture,
 } from './lib/story101-expo-go-fixture.mjs'
 import { EXPO_GO_VERSION } from './lib/expo-go-version.mjs'
+import { syntheticEmail } from './lib/synthetic-account.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(scriptDir, '..')
@@ -2198,7 +2199,7 @@ const signUpAutoArmMobileE2EMember = async (apiBaseUrl) => {
     // eslint-disable-next-line no-await-in-loop -- one draw at a time
     const member = await signUpVerifiedMember({
       apiBaseUrl,
-      email: `mobile-e2e-${randomUUID()}@example.com`,
+      email: syntheticEmail('mobile-e2e-'),
       birthdate: '2000-01-15',
       config: auth,
     })

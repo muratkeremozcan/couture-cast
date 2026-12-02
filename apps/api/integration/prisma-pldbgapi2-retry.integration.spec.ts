@@ -22,7 +22,7 @@ async function inject(failures: number) {
   await admin.$executeRawUnsafe('ALTER SEQUENCE pldbgapi2_attempts RESTART')
   // AuditLog rows are immutable, so each test counts the rows of its own user.
   user = (
-    await admin.user.create({ data: { email: `pldbgapi2-${++users}@example.test` } })
+    await admin.user.create({ data: { email: `pldbgapi2-${++users}@synthetic.test` } })
   ).id
 }
 async function attempts() {

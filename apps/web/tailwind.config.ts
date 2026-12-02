@@ -74,9 +74,18 @@ const shellClearance = {
   'tab-bar': `calc(var(--cc-web-tab-bar-height, ${shell.tabBarHeight}px) + ${space[8]}px + env(safe-area-inset-bottom, 0px))`,
 }
 
-/** Emits every `--cc-*` variable: `:root`, the dark media query and each `[data-theme]`. */
+/**
+ * Emits every `--cc-*` variable: `:root`, the dark media query and each `[data-theme]`.
+ *
+ * Story CC-8.5 AC5: `bg-theme-card-bg` also layers `--cc-theme-card-bg-image` (Winter Metallic
+ * light's 135 degree gradient, `none` everywhere else) over the solid `--cc-theme-card-bg` color
+ * utility, which stays the fallback and the opacity-modifier form.
+ */
 export const designTokenPlugin = plugin((api) => {
   api.addBase(buildDesignTokenCssRules())
+  api.addUtilities({
+    '.bg-theme-card-bg': { 'background-image': 'var(--cc-theme-card-bg-image)' },
+  })
 })
 
 export default {

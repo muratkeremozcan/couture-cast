@@ -63,7 +63,7 @@ afterAll(async () => {
 type Party = { id: string; email: string }
 
 async function newMember(label: string): Promise<Party> {
-  const email = `cc614-${label}-${randomUUID()}@erasure.test`
+  const email = `cc614-${label}-${randomUUID()}@synthetic.test`
   const user = await prisma.user.create({ data: { email } })
   return { id: user.id, email }
 }

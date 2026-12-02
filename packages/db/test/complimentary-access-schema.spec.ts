@@ -70,7 +70,7 @@ const insertUser = async (client: PoolClient, label: string): Promise<string> =>
   const id = `cc614-${label}-${randomUUID()}`
   await client.query(
     'INSERT INTO public."User" ("id", "email", "updated_at") VALUES ($1, $2, NOW())',
-    [id, `${id}@example.test`]
+    [id, `${id}@synthetic.test`]
   )
   return id
 }

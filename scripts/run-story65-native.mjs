@@ -32,6 +32,7 @@ import { createClient } from '@supabase/supabase-js'
 import { config as loadEnv } from 'dotenv'
 import pg from 'pg'
 import { MAESTRO_PINNED_VERSION } from './maestro-version.mjs'
+import { syntheticEmail } from './lib/synthetic-account.mjs'
 import { androidReversePorts } from './lib/story68-native-safety.mjs'
 import { AUTH_PROXY_PORT } from './e2e-real-session/harness.mjs'
 
@@ -215,7 +216,7 @@ function recordIdentity(account) {
  * finds it even if the finish fails; the finish then binds the new app user to it.
  */
 async function provisionAccount(admin, { mapping, label }) {
-  const email = `story65-real-${randomUUID()}@example.test`
+  const email = syntheticEmail('story65-real-')
   const { data, error } = await admin.auth.admin.createUser({
     email,
     email_confirm: true,

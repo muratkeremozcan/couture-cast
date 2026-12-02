@@ -27,7 +27,7 @@ const DAY_MS = 86_400_000
 async function member(id: string) {
   await db.query('INSERT INTO "User" (id, email, updated_at) VALUES ($1, $2, now())', [
     id,
-    `${id}@example.test`,
+    `${id}@synthetic.test`,
   ])
 }
 

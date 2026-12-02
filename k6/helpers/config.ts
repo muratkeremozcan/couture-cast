@@ -191,5 +191,7 @@ export function uniqueEmail(prefix: string) {
     .toString(36)
     .slice(2, 8)}`
 
-  return `${prefix}+${suffix}@k6.couturecast.test`
+  // `k6-` marks the load-test tier inside the sweepable namespace (CC-8.6). k6 runs in its own
+  // runtime, so it carries the `synthetic.test` domain literally.
+  return `k6-${prefix}+${suffix}@synthetic.test`
 }

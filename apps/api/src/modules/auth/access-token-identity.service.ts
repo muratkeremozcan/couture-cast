@@ -160,6 +160,11 @@ export async function claimUnboundRow(
   return bound?.auth_user_id === authUserId
 }
 
+/** Runs one database read; a realtime handshake passes its connection gate here. */
+export type DatabaseRead = <T>(read: () => Promise<T>) => Promise<T>
+
+const directRead: DatabaseRead = (read) => read()
+
 @Injectable()
 export class AccessTokenIdentityService {
   constructor(
@@ -367,9 +372,15 @@ export class AccessTokenIdentityService {
     return row.id
   }
 
+  /**
+   * `database` wraps each database read the resolution makes (the app user lookup and the
+   * profile read), so a realtime handshake can hold one of its pool's gate slots only for those
+   * reads and never across the Supabase HTTP call. Without it the reads run directly.
+   */
   async resolveIdentity(
     rawToken: string,
-    request?: Request
+    request?: Request,
+    database: DatabaseRead = directRead
   ): Promise<AccessTokenIdentity> {
     const token = rawToken.trim()
 
@@ -401,7 +412,7 @@ export class AccessTokenIdentityService {
       throw invalidAccessToken()
 
     try {
-      return await this.resolveVerifiedIdentity(identity.data, token)
+      return await this.resolveVerifiedIdentity(identity.data, token, database)
     } catch (error) {
       if (error instanceof UnauthorizedException) throw error
       throw new CommunityUnavailableException()
@@ -441,7 +452,8 @@ export class AccessTokenIdentityService {
 
   private async resolveVerifiedIdentity(
     identity: z.infer<typeof supabaseIdentitySchema>,
-    accessToken: string
+    accessToken: string,
+    database: DatabaseRead
   ): Promise<AccessTokenIdentity> {
     const appMetadata = identity.app_metadata ?? {}
     const roleValue =
@@ -457,19 +469,23 @@ export class AccessTokenIdentityService {
     const verified = hasVerifiedEmailEvidence(identity)
     const userId =
       trustedAppUserId ??
-      (await this.resolveUserIdFromDb(
-        identity.id,
-        identity.email,
-        verified,
-        accessToken,
-        appMetadata
+      (await database(() =>
+        this.resolveUserIdFromDb(
+          identity.id,
+          identity.email,
+          verified,
+          accessToken,
+          appMetadata
+        )
       ))
     if (role) return { userId, role }
     // Plain email OTP identities obtain their non-privileged role from the existing
     // server-validated profile. Client user_metadata never establishes app identity.
-    const profile = await this.prisma.userProfile.findUnique({
-      where: { user_id: userId },
-    })
+    const profile = await database(() =>
+      this.prisma.userProfile.findUnique({
+        where: { user_id: userId },
+      })
+    )
     if (!profile?.birthdate || calculateAge(profile.birthdate) < 13)
       throw invalidAccessToken()
     return { userId, role: calculateAge(profile.birthdate) >= 18 ? 'guardian' : 'teen' }

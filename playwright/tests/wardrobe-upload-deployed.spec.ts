@@ -151,7 +151,7 @@ test.describe('Garment upload on a deployment @deployed-smoke', () => {
       // Supabase project the preview API verifies against, and the finish step goes through
       // `deployed` so it carries the preview's protection cookie.
       const identity = await createVerifiedIdentity(
-        `${buildUniqueId('deployed-upload', testInfo)}@example.com`
+        `${buildUniqueId('deployed-upload', testInfo)}@synthetic.test`
       )
       const signup = await deployed(testInfo, baseUrl, '/api/v1/auth/signup/federated', {
         method: 'POST',

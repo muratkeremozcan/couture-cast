@@ -78,7 +78,7 @@ test.describe('Premium billing on a deployment @deployed-smoke', () => {
     // project the preview API verifies against (SUPABASE_URL and its keys), and the finish step
     // goes through `deployed` so it carries the preview's protection cookie.
     const identity = await createVerifiedIdentity(
-      `${buildUniqueId('deployed-billing', testInfo)}@example.com`
+      `${buildUniqueId('deployed-billing', testInfo)}@synthetic.test`
     )
     const signup = await deployed(testInfo, baseUrl, '/api/v1/auth/signup/federated', {
       method: 'POST',

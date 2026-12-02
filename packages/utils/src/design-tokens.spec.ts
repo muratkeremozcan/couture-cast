@@ -54,6 +54,14 @@ function isGold(hex: string): boolean {
   return hue >= 35 && hue <= 55
 }
 
+/**
+ * The solid value a palette field paints with: the field itself, or for the `cardBg` stop list
+ * its last stop (Story CC-8.5 Decision 6: the solid fallback and the worst-case contrast stop).
+ */
+function solidOf(value: string | readonly string[]): string {
+  return typeof value === 'string' ? value : value[value.length - 1]!
+}
+
 describe('7.9-UNIT-001 text roles meet 4.5:1 on every surface of their scheme', () => {
   const cases = SCHEMES.flatMap((scheme) =>
     TEXT_COLOR_ROLES.flatMap((role) =>
@@ -96,32 +104,41 @@ describe('7.9-UNIT-002 premium palettes keep 4.5:1 text on their card in both sc
     SCHEMES.map((scheme) => ({ key, scheme }))
   )
 
-  it.each(cases)('$key $scheme cardText on cardBg', ({ key, scheme }) => {
+  // Story CC-8.5 AC5: `cardBg` is a stop list, so text contrast is audited at every stop.
+  it.each(cases)('$key $scheme cardText on every cardBg stop', ({ key, scheme }) => {
     const palette = premiumPalettes[key][scheme]
-    expect(contrastRatio(palette.cardText, palette.cardBg)).toBeGreaterThanOrEqual(4.5)
+    expect(palette.cardBg.length).toBeGreaterThanOrEqual(1)
+    for (const stop of palette.cardBg) {
+      expect(contrastRatio(palette.cardText, stop), stop).toBeGreaterThanOrEqual(4.5)
+    }
   })
 
   it.each(PREMIUM_PALETTE_KEYS)('%s dark variant sits on a dark card', (key) => {
     const { dark, light } = premiumPalettes[key]
     // A dark card is darker than the dark page's ink and far from the light card.
-    expect(contrastRatio(dark.cardBg, colorRoles.dark.ink)).toBeGreaterThanOrEqual(4.5)
-    expect(contrastRatio(dark.cardBg, light.cardBg)).toBeGreaterThanOrEqual(4.5)
+    for (const darkStop of dark.cardBg) {
+      expect(contrastRatio(darkStop, colorRoles.dark.ink)).toBeGreaterThanOrEqual(4.5)
+      for (const lightStop of light.cardBg) {
+        expect(contrastRatio(darkStop, lightStop)).toBeGreaterThanOrEqual(4.5)
+      }
+    }
   })
 
   it('keeps the light palettes on the Story 5.3 Decision 2 reference values', () => {
     expect(premiumPalettes.jewel_radiance.light).toMatchObject({
       primary: '#0D6F62',
-      cardBg: '#F4F6FB',
+      cardBg: ['#F4F6FB'],
       cardText: '#1F4E79',
     })
     expect(premiumPalettes.autumn_umber.light).toMatchObject({
       primary: '#B1683A',
-      cardBg: '#F3EDE6',
+      cardBg: ['#F3EDE6'],
       cardText: '#3E2A23',
     })
     expect(premiumPalettes.winter_metallic.light).toMatchObject({
       primary: '#7E889A',
-      cardBg: '#E9EDF6',
+      // Story CC-8.5 AC5: the real two-stop Glacier to Ice preview (ux-color-themes.html:57).
+      cardBg: ['#F7FBFF', '#E9EDF6'],
       cardText: '#2F333D',
     })
   })
@@ -229,10 +246,10 @@ describe('7.9-UNIT-007 the helpers both apps build their styles from', () => {
       for (const field of PREMIUM_PALETTE_FIELDS) {
         const variable = `--cc-theme-${kebabTokenName(field)}`
         expect((rules[selector] as Record<string, string>)[variable]).toBe(
-          hexToChannels(premiumPalettes[key].light[field])
+          hexToChannels(solidOf(premiumPalettes[key].light[field]))
         )
         expect(dark[selector]![variable]).toBe(
-          hexToChannels(premiumPalettes[key].dark[field])
+          hexToChannels(solidOf(premiumPalettes[key].dark[field]))
         )
       }
     }

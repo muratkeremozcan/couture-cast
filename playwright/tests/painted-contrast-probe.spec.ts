@@ -2,9 +2,15 @@
 // probe rule is proven on the shape that broke it before it runs on product screens. Each skip
 // branch is exercised alone, next to visible low-contrast text that must still fail (Codex
 // check 3), and the focus ring rule has negative controls.
+// Learning path Step 108: Premium state resilience.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-108-premium-state-resilience
 import type { Page } from '@playwright/test'
 import { expect, test } from '../support/fixtures/merged-fixtures'
-import { focusRing, textContrastFailures } from '../support/helpers/painted-contrast'
+import {
+  focusRing,
+  paintedPixelsAt,
+  textContrastFailures,
+} from '../support/helpers/painted-contrast'
 
 const PAGE = (body: string, css = '') => `<!doctype html>
 <html><head><style>
@@ -18,6 +24,26 @@ const VISIBLE = '<span>City Spotlight</span><p class="faint">Faint visible line.
 const root = (page: Page) => page.getByTestId('probe-root')
 const failingTexts = async (page: Page) =>
   (await textContrastFailures(root(page))).map((failure) => failure.text)
+
+/**
+ * Removes `timed-faint` from the element once its first reading is done (at its first mask
+ * shot): a faint state that ends while the failure's evidence is being measured.
+ */
+const clearAfterFirstReading = (page: Page, selector: string) =>
+  page.evaluate((target) => {
+    const element = document.querySelector(target)!
+    const observer = new MutationObserver(() => {
+      if (!element.hasAttribute('data-tea-ink')) return
+      if (getComputedStyle(element).webkitTextFillColor !== 'rgb(255, 0, 255)') return
+      element.classList.remove('timed-faint')
+      observer.disconnect()
+    })
+    observer.observe(document.head, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    })
+  }, selector)
 
 test.describe('painted-contrast probe @local-lane', () => {
   test.use({ authSessionEnabled: false })
@@ -204,5 +230,161 @@ test.describe('painted-contrast probe @local-lane', () => {
       "<script>document.querySelector('button').addEventListener('blur', (event) => event.target.classList.add('moved'))</script>"
     )
     expect(result!.qualifying).toBeLessThan(result!.required!)
+  })
+
+  // Story CC-8.5 review follow-up: only a glyph the markup marks decorative leaves the text scan,
+  // and only while its own text is nothing but pictographs.
+  test('[P1] [8.5-PROBE-001] unmarked symbol and punctuation labels are still measured', async ({
+    page,
+  }) => {
+    await page.setContent(
+      PAGE(
+        '<section data-testid="probe-root"><span class="faint">\u203C</span> <span class="faint">\u2139\uFE0E</span> <span class="faint">\u00A9</span></section>'
+      )
+    )
+    expect((await failingTexts(page)).sort()).toEqual(
+      ['\u00A9', '\u203C', '\u2139\uFE0E'].sort()
+    )
+  })
+
+  test('[P1] [8.5-PROBE-002] a faint count beside a marked emoji still fails', async ({
+    page,
+  }) => {
+    await page.setContent(
+      PAGE(
+        '<section data-testid="probe-root"><span class="faint"><span data-decorative-glyph="">\u{1F44F}</span> 7</span></section>'
+      )
+    )
+    expect(await failingTexts(page)).toEqual(['7'])
+  })
+
+  test('[P1] [8.5-PROBE-003] the marker never exempts text: a marked faint label with a number still fails', async ({
+    page,
+  }) => {
+    // Letters, numbers and punctuation keep a marked element a text target. (A marked emoji with
+    // a count beside it in one text node is measured too, but its own dark outline can carry the
+    // rating, so the proof uses text alone.)
+    await page.setContent(
+      PAGE(
+        '<section data-testid="probe-root"><span class="faint" data-decorative-glyph="">7 likes</span></section>'
+      )
+    )
+    expect(await failingTexts(page)).toEqual(['7 likes'])
+  })
+
+  test('[P1] [8.5-PROBE-004] a marked emoji alone is skipped; the faint visible line still fails', async ({
+    page,
+  }) => {
+    await page.setContent(
+      PAGE(
+        `<section data-testid="probe-root"><span class="faint" data-decorative-glyph="">\u{1F44F}</span>${VISIBLE}</section>`
+      )
+    )
+    expect(await failingTexts(page)).toEqual(['Faint visible line.'])
+  })
+
+  // CI 62266827: "0 reactions" read 3.959 on a Winter Metallic light card where its ink reads 5.19.
+  // On Linux CI the first repaint of a text run after it is marked paints its glyphs lighter, and
+  // over a dithered gradient that pair rated the run low; an immediate second pair read true.
+  // Each run's ink is now toggled once before its shots. The card below is that shape: on Linux,
+  // its black 12 px button label read 3.09 without the warm-up. Its layout is load-bearing: the
+  // effect depends on where the text sits over the gradient.
+  test('[P1] [8.5-PROBE-006] a first repaint over a gradient does not decide the ratio: readable text passes, faint text still fails', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.setContent(
+      PAGE(
+        '<section data-testid="probe-root" style="padding:16px"><div style="border-radius:8px;padding:8px;background-color:#E9EDF6;background-image:linear-gradient(135deg,#F7FBFF,#E9EDF6)"><button style="min-height:44px;border-radius:9999px;border:1px solid #ccc;padding:0 12px;font-size:12px;background:transparent">x 0</button><p style="font:400 12px sans-serif;color:#5c5c66;margin:8px 0 0">0 reactions</p></div><p class="faint">Faint visible line.</p><p class="ghost">Barely there.</p></section>',
+        '.ghost { color: #f0f0f0; }'
+      )
+    )
+    const failures = await textContrastFailures(root(page))
+    expect(failures.map((failure) => failure.text)).toEqual([
+      'Faint visible line.',
+      'Barely there.',
+    ])
+    // Both are measured as painted ink, the lightest included (#f0f0f0 is 45 from white).
+    for (const failure of failures) {
+      expect(failure.painted).toBeGreaterThan(0)
+      expect(failure.ratio).toBeGreaterThan(1)
+      expect(failure.ratio).toBeLessThan(4.5)
+    }
+  })
+
+  test('[P1] [8.5-PROBE-007] steady faint text under a resting pointer still fails', async ({
+    page,
+  }) => {
+    await page.setContent(
+      PAGE(
+        `<section data-testid="probe-root"><p class="hover-faint">Faint while hovered.</p>${VISIBLE}</section>`,
+        '.hover-faint:hover { color: #c8c8c8; }'
+      )
+    )
+    const hovered = page.getByText('Faint while hovered.')
+    await hovered.hover()
+    await expect(hovered).toHaveCSS('color', 'rgb(200, 200, 200)')
+    expect(await failingTexts(page)).toEqual([
+      'Faint while hovered.',
+      'Faint visible line.',
+    ])
+  })
+
+  // The failure's evidence is measured once more; parking the pointer for it closed the popover,
+  // the scan restarted on the changed list, and the failure was lost.
+  test('[P1] [8.5-PROBE-008] faint text in a hover-opened popover fails, and the popover stays open', async ({
+    page,
+  }) => {
+    await page.setContent(
+      PAGE(
+        '<section data-testid="probe-root"><div class="trigger">Options<div class="pop"><p class="faint">Faint popover item.</p></div></div></section>',
+        '.pop { display: none; } .trigger:hover .pop { display: block; }'
+      )
+    )
+    await page.getByText('Options').hover()
+    const item = page.getByText('Faint popover item.')
+    await expect(item).toBeVisible()
+    expect(await failingTexts(page)).toEqual(['Faint popover item.'])
+    await expect(item).toBeVisible()
+  })
+
+  test('[P1] [8.5-PROBE-009] a faint reading stands even when the faint state ends right after it', async ({
+    page,
+  }) => {
+    await page.setContent(
+      PAGE(
+        '<section data-testid="probe-root"><p class="timed-faint">Faint for a moment.</p></section>',
+        '.timed-faint { color: #c8c8c8; }'
+      )
+    )
+    await clearAfterFirstReading(page, '.timed-faint')
+    expect(await failingTexts(page)).toEqual(['Faint for a moment.'])
+  })
+
+  test('[P1] [8.5-PROBE-005] two painted samples tell a 135deg gradient from a gradient that paints nothing', async ({
+    page,
+  }) => {
+    const card = (size: string) =>
+      `<div data-testid="${size}" style="width:300px;height:120px;background-color:#E9EDF6;background-image:linear-gradient(135deg,#F7FBFF,#E9EDF6);${size === 'empty' ? 'background-size:0 0;background-repeat:no-repeat;' : ''}"></div>`
+    await page.setContent(PAGE(`${card('painted')}${card('empty')}`))
+    const lighterBy = async (testId: string) => {
+      const [upper, lower] = await paintedPixelsAt(page.getByTestId(testId), [
+        [10, 10],
+        [290, 106],
+      ])
+      return (
+        upper!.reduce((sum, value) => sum + value, 0) -
+        lower!.reduce((sum, value) => sum + value, 0)
+      )
+    }
+    // The painted gradient is lighter on the Glacier side; the empty one paints solid Ice
+    // everywhere while its computed background-image is the same gradient.
+    expect(await lighterBy('painted')).toBeGreaterThanOrEqual(20)
+    expect(await lighterBy('empty')).toBe(0)
+    expect(
+      await page
+        .getByTestId('empty')
+        .evaluate((el) => getComputedStyle(el).backgroundImage)
+    ).toContain('linear-gradient(135deg')
   })
 })

@@ -166,7 +166,7 @@ describe.concurrent('Story 8.1 RLS identity binding', () => {
           'INSERT INTO public."User" ("id", "email", "auth_user_id", "updated_at") VALUES ($1, $2, $3, NOW())',
           [
             `forged-${randomUUID()}`,
-            `forged-${randomUUID()}@example.com`,
+            `forged-${randomUUID()}@synthetic.test`,
             'attacker-identity',
           ],
         ],

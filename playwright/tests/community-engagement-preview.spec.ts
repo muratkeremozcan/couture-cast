@@ -179,7 +179,7 @@ test.describe('Story 6.5 hosted realtime on the protected preview @deployed-smok
       // Story 8.1: an account needs a verified identity in the Supabase project the preview API
       // verifies against; the finish step carries the same protection-bypass headers.
       const identity = await createVerifiedIdentity(
-        `preview-browser-${randomUUID()}@example.com`
+        `preview-browser-${randomUUID()}@synthetic.test`
       )
       const signup = await fetch(`${apiBaseUrl}/api/v1/auth/signup/federated`, {
         method: 'POST',

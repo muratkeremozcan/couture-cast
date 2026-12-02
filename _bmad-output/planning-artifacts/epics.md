@@ -1879,10 +1879,62 @@ nobody acts on a stale status or a missing setting.
    **Prerequisites:** none.
    **Sources:** L794 (status drift); L763 (Step 37 cross-links); L453 (worker env vars).
 
+**Story CC-8.15: GitHub Actions cache budget**
+As the owner, I want main's Actions caches to survive while several pull requests are open, so
+that every new pull request restores its browser packages and dependencies and its tests run.
+**Acceptance Criteria**
+
+1. Given every `actions/cache`, `actions/cache/restore`, `actions/cache/save`, `setup-node`,
+   `setup-java` and `setup-gradle` step in `.github/workflows` and `.github/actions`, when the
+   inventory is written, then the story spec lists each cache key with its measured size, the
+   refs that save it and the jobs that restore it.
+2. Given a cache whose content does not depend on the branch (Ubuntu browser packages, Playwright
+   browsers, Gradle, Expo and Metro, Supabase images), when a pull request run uses it, then the
+   run restores the main-scoped entry and saves nothing. Main pushes and a scheduled refresh on
+   main save these entries, and the refresh runs early in each ISO week so the weekly Ubuntu
+   package key exists on main before pull requests ask for it.
+3. Given a cache whose key follows branch content (for example `node-modules-v1` for a changed
+   lockfile), when a pull request saves it, then the inventory names it as PR-saved with its
+   size, and it counts toward the budget in criterion 5.
+4. Given a pull request that closes or merges, when the cleanup workflow runs, then it deletes
+   every cache entry scoped to `refs/pull/<n>/merge`, logs the count and bytes freed, and leaves
+   `refs/heads/main` entries in place.
+5. Given main's entries and the largest per-PR total measured on this story's own pull request,
+   when usage is computed as main's total plus seven times that per-PR total, then it stays at or
+   under 7 GB, and the repository cache listing shows no `refs/heads/main` entry evicted during
+   the story. The story spec records each measurement per ref with its date and command.
+6. Given a cache miss on the Ubuntu WebKit packages and a slow apt mirror, when the browser setup
+   step runs, then it either retries against a fallback mirror or stops inside a bound the story
+   spec states, shorter than today's 600 s. On failure it prints an `::error::` naming the mirror,
+   the bytes fetched and the missed cache key. `apt-install.test.mjs` covers both paths.
+7. Given one file that lists the main-only cache keys, when a workflow or composite action adds a
+   pull-request save of one of them (`actions/cache` or `actions/cache/save` with no main guard,
+   or `setup-gradle` without `cache-read-only` off main), then a `node --test` policy spec in PR
+   checks fails and names the workflow, job and step.
+8. Given the story's pull request, when it merges, then `learning-path-step-by-step.md` carries
+   this story's step (Step TBD by builder), the prior step moves to merged, and the new policy
+   spec and changed workflows carry the learning-path cross-link comment.
+   **Boundaries:** no Vercel, preview or production change; no macOS job runs on pull requests.
+   **Prerequisites:** none.
+   **Sources:** owner measurement 2026-12-02 from the repository cache listing; PR checks on
+   commit `9a12fced8` (Real-session community E2E browser-cache step hit its 600 s bound and no
+   test ran).
+   **Facts:** on 2026-12-02 the cache held 25 entries and 10.45 GB against the 10 GB cap:
+   `refs/heads/main` 3.41 GB, and per open pull request 0.7 to 1.85 GB (`refs/pull/343/merge`
+   1.85, 339 1.42, 338 1.29, 342 1.08, 341 0.7, 344 0.7). LRU eviction then removed main's
+   entries, so new pull requests missed the weekly Ubuntu package cache. In
+   `.github/actions/setup-playwright-browsers` the Playwright browser `actions/cache` step and
+   the Ubuntu package save run on every ref, and `scripts/ci/apt-install.sh` retries inside one
+   `timeout 600` bound. `node-dependencies` saves `node-modules-v1` (about 1 GB compressed) on
+   any Linux ref. `android-native.yml` and `pr-share-card-native.yml` set `cache-read-only` off
+   main; `pr-share-native-unit.yml` sets no `cache-read-only`. No workflow deletes a pull
+   request's caches when it closes.
+
 **Delivery order**
 
 CC-8.1, CC-8.2, CC-8.3, CC-8.4, CC-8.5, CC-8.6, CC-8.7, then CC-6.15b to CC-6.15e, then CC-8.8,
-CC-8.9, CC-8.10, CC-8.11, CC-8.12, CC-8.13 and CC-8.14. One pull request is open at a time.
+CC-8.9, CC-8.10, CC-8.11, CC-8.12, CC-8.13, CC-8.14 and CC-8.15. One pull request is open at a
+time.
 
 ---
 

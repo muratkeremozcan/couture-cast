@@ -112,15 +112,17 @@ describe('5.3 premium palette contrast fixtures', () => {
     expect(largeTextOnly).toEqual(['Autumn Umber', 'Winter Metallic'])
   })
 
-  it('5.3-UTIL-008 flattens Winter Metallic to the worse of its two gradient stops', () => {
-    // Decision 2 collapses `linear-gradient(135deg,#F7FBFF,#E9EDF6)` to solid Ice
-    // because neither carrier holds a gradient. This proves nothing was lost
-    // accessibility-wise: the shipped stop is the darker, lower-contrast one.
+  it('5.3-UTIL-008 Winter Metallic text clears AA at both gradient stops (amended by CC-8.5 AC5)', () => {
+    // Story 5.3 Decision 2 once collapsed `linear-gradient(135deg,#F7FBFF,#E9EDF6)` to solid Ice.
+    // CC-8.5 ships the real gradient, so both stops carry body text and both are pinned here;
+    // the palette-driven audit is in card-background.spec.ts.
     const ice = contrastRatio('#2F333D', '#E9EDF6')
     const glacier = contrastRatio('#2F333D', '#F7FBFF')
 
     expect(glacier).toBeCloseTo(12.15, 2)
-    expect(ice).toBeLessThan(glacier)
+    expect(ice).toBeCloseTo(10.78, 2)
+    expect(meetsWcagAA('#2F333D', '#F7FBFF')).toBe(true)
+    expect(meetsWcagAA('#2F333D', '#E9EDF6')).toBe(true)
   })
 })
 

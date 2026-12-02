@@ -130,7 +130,7 @@ test.describe('Wardrobe capsule repair and lifecycle', () => {
     // Story 8.1: the account is created from a verified identity through the finish step.
     const { userId } = await signUpVerifiedMember({
       apiBaseUrl: environment.apiBaseUrl,
-      email: `${buildUniqueId('capsule-repair', testInfo)}@example.test`,
+      email: `${buildUniqueId('capsule-repair', testInfo)}@synthetic.test`,
       birthdate: '1990-06-15',
     })
     const accessToken = localE2EAccessToken(userId)

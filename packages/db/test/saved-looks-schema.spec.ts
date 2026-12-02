@@ -129,7 +129,7 @@ describe('saved looks schema, cascade, and RLS invariants', () => {
 
       await client.query(
         'INSERT INTO public."User" ("id", "email", "updated_at") VALUES ($1, $2, NOW())',
-        [userId, `sl-${suffix}@example.com`]
+        [userId, `sl-${suffix}@synthetic.test`]
       )
       await client.query(
         'INSERT INTO public."GarmentItem" ("id", "user_id", "category", "updated_at") VALUES ($1, $2, \'top\', NOW())',
@@ -177,9 +177,9 @@ describe('saved looks schema, cascade, and RLS invariants', () => {
   it('scopes idempotency keys per owner and enforces RLS isolation across authenticated and anon roles', async () => {
     const suffix = randomUUID()
     const ownerId = `sl-rls-owner-${suffix}`
-    const ownerEmail = `sl-rls-owner-${suffix}@example.com`
+    const ownerEmail = `sl-rls-owner-${suffix}@synthetic.test`
     const otherId = `sl-rls-other-${suffix}`
-    const otherEmail = `sl-rls-other-${suffix}@example.com`
+    const otherEmail = `sl-rls-other-${suffix}@synthetic.test`
     const ownerLookId = `sl-rls-look-${suffix}`
     const sharedKey = randomUUID()
 
@@ -237,7 +237,7 @@ describe('saved looks schema, cascade, and RLS invariants', () => {
       for (const [role, claims] of [
         ['authenticated', buildClaims(ownerEmail, 'teen')],
         ['authenticated', buildClaims(otherEmail, 'teen')],
-        ['authenticated', buildClaims(`mod-${suffix}@example.com`, 'moderator')],
+        ['authenticated', buildClaims(`mod-${suffix}@synthetic.test`, 'moderator')],
         ['anon', null],
       ] as const) {
         await withRole(role, claims, async (client) => {

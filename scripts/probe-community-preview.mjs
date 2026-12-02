@@ -36,6 +36,7 @@ import {
   deleteAuthUser,
   verifiedSignupAuthConfig,
 } from './lib/verified-signup.mjs'
+import { syntheticEmail } from './lib/synthetic-account.mjs'
 
 const DOORBELL = JSON.stringify({ version: 1, type: 'community:changed' })
 const RECYCLE_MS = 295_000
@@ -176,7 +177,7 @@ function instanceNonce(events) {
 async function signup(api, label, auth) {
   if (!auth) throw new Error('no Supabase project configured for verified signup')
   const identity = await createVerifiedIdentity(
-    `preview-probe-${label}-${randomUUID()}@example.com`,
+    syntheticEmail(`preview-probe-${label}-`),
     auth
   )
   const response = await api.http('POST', FINISH_SIGNUP_PATH, {

@@ -12,10 +12,10 @@
 //
 // Secrets are read by name and handed straight to a header or a child env; nothing here prints,
 // logs or returns one.
-import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import { parse } from 'dotenv'
 import { buildMobileE2EAccessToken } from './mobile-e2e-token.mjs'
+import { syntheticEmail } from './synthetic-account.mjs'
 import { JourneyError, readData } from './test-store-journey.mjs'
 import { signUpVerifiedMember, verifiedSignupAuthConfig } from './verified-signup.mjs'
 
@@ -82,7 +82,7 @@ export function journeyApi({ origin, headers = {}, auth, fetchImpl = fetch }) {
       try {
         member = await signUpVerifiedMember({
           apiBaseUrl: new URL(origin).origin,
-          email: `test-store-${randomUUID()}@example.com`,
+          email: syntheticEmail('test-store-'),
           birthdate: '2000-01-15',
           config: auth,
           headers,

@@ -123,7 +123,7 @@ signup endpoint; a rename of the `federated` route paths; rewriting birthdates o
 ## Code Map
 
 - `packages/db/prisma/schema.prisma` `User.auth_user_id String? @unique`.
-- `packages/db/prisma/migrations/20261202120000_bind_user_auth_identity/migration.sql` column,
+- `packages/db/prisma/migrations/20261202150000_bind_user_auth_identity/migration.sql` column,
   unique index, guarded backfill, new `private.current_app_user_id()`.
 - `apps/api/src/modules/auth/auth.controller.ts`, `auth.service.ts` delete `signUp`; `createAccount`
   binds; `ownedAddressRow` enforces the invariant for GET/POST federated; `attachProfile` binds.

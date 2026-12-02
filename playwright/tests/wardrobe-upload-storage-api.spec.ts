@@ -60,7 +60,7 @@ const storageTest = test.extend<{ member: Member }>({
     // Story 8.1: the account is created from a verified identity through the finish step.
     const { userId } = await signUpVerifiedMember({
       apiBaseUrl: environment.apiBaseUrl,
-      email: `${buildUniqueId('wardrobe-upload-storage', testInfo)}@example.test`,
+      email: `${buildUniqueId('wardrobe-upload-storage', testInfo)}@synthetic.test`,
       birthdate: '1990-06-15',
     })
     const member = { userId, accessToken: localE2EAccessToken(userId) }

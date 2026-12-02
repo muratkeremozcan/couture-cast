@@ -210,10 +210,10 @@ Add a real provider before enabling auth-session outside `TEST_ENV=local`.
 - `support/helpers/api-client.ts`: pure function for HTTP verbs that
   returns structured responses and surfaces failures with body
   snippets.
-- `support/helpers/factories/user.ts`: Faker-driven factories with
-  overrides and cleanup hooks so specs never rely on static fixtures.
-- Extend this folder with additional domain entities such as outfits
-  and wardrobes before specs need them.
+- Throwaway accounts use `syntheticEmail(label)` from
+  `scripts/lib/synthetic-account.mjs` (or `@couture/testing`), so every
+  address lands in `@synthetic.test` with its tier prefix as the label.
+  Local data is collected with `npm run db:sweep-synthetic`.
 
 ## Environment management
 

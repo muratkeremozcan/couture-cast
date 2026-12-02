@@ -71,7 +71,7 @@ wardrobeTest.describe('Wardrobe Smart Tagging Flow', () => {
           // Story 8.1: the account is created from a verified identity through the finish step.
           const signupBody = await signUpVerifiedMember({
             apiBaseUrl: environment.apiBaseUrl,
-            email: `${buildUniqueId('wardrobe-smart-tagging', testInfo)}@example.test`,
+            email: `${buildUniqueId('wardrobe-smart-tagging', testInfo)}@synthetic.test`,
             birthdate: '1990-06-15',
           })
           cleanupState.userId = signupBody.userId

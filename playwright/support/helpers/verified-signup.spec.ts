@@ -52,7 +52,7 @@ afterEach(() => {
 describe('verified signup cleanup', () => {
   it('deletes the Auth user when the sign-in token cannot be issued', async () => {
     auth.generateLink.mockResolvedValue({ data: null, error: { status: 500 } })
-    await expect(createVerifiedIdentity('a@example.test', config)).rejects.toThrow(
+    await expect(createVerifiedIdentity('a@synthetic.test', config)).rejects.toThrow(
       'could not issue a sign-in token: 500'
     )
     expect(auth.deleteUser.mock.calls).toEqual([[AUTH_ID]])
@@ -60,7 +60,7 @@ describe('verified signup cleanup', () => {
 
   it('deletes the Auth user when verifyOtp rejects the token', async () => {
     auth.verifyOtp.mockResolvedValue({ data: { session: null }, error: { status: 429 } })
-    await expect(createVerifiedIdentity('a@example.test', config)).rejects.toThrow(
+    await expect(createVerifiedIdentity('a@synthetic.test', config)).rejects.toThrow(
       'verifyOtp rejected the issued token: 429'
     )
     expect(auth.deleteUser.mock.calls).toEqual([[AUTH_ID]])
@@ -73,7 +73,7 @@ describe('verified signup cleanup', () => {
     await expect(
       signUpVerifiedMember({
         apiBaseUrl: 'http://api.invalid',
-        email: 'a@example.test',
+        email: 'a@synthetic.test',
         birthdate: '1990-01-01',
         config,
       })
@@ -84,7 +84,7 @@ describe('verified signup cleanup', () => {
   it('keeps the original failure and names a cleanup that failed too', async () => {
     auth.verifyOtp.mockResolvedValue({ data: { session: null }, error: { status: 429 } })
     auth.deleteUser.mockResolvedValue({ error: { status: 500 } })
-    await expect(createVerifiedIdentity('a@example.test', config)).rejects.toThrow(
+    await expect(createVerifiedIdentity('a@synthetic.test', config)).rejects.toThrow(
       /verifyOtp rejected the issued token: 429 \(the Auth user it created could not be deleted: 500\)/
     )
   })
@@ -104,7 +104,7 @@ describe('verified signup cleanup', () => {
     await expect(
       signUpVerifiedMember({
         apiBaseUrl: 'http://api.invalid',
-        email: 'a@example.test',
+        email: 'a@synthetic.test',
         birthdate: '1990-01-01',
         config,
       })

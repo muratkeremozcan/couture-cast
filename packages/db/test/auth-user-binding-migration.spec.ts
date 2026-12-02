@@ -152,8 +152,8 @@ describe.runIf(reachable || automated)('Story 8.1 auth user binding migration', 
 
   it('8.1-MIG-01: applies on the stub-auth database, keeps every row and links none', async () => {
     const { db, apply } = await prepare(false)
-    await member(db, 'legacy-a', 'legacy.a@example.test')
-    await member(db, 'legacy-b', 'Legacy.B@Example.test')
+    await member(db, 'legacy-a', 'legacy.a@synthetic.test')
+    await member(db, 'legacy-b', 'Legacy.B@Synthetic.Test')
 
     await apply()
 
@@ -162,25 +162,25 @@ describe.runIf(reachable || automated)('Story 8.1 auth user binding migration', 
 
   it('8.1-MIG-02: links only one-to-one confirmed matches by lowercased address', async () => {
     const { db, apply } = await prepare(true)
-    await member(db, 'exact', 'exact@example.test')
-    const exact = await authUser(db, 'exact@example.test')
-    await member(db, 'mixed-case', 'Mixed.Case@Example.test')
-    const mixed = await authUser(db, 'mixed.case@example.test')
-    await member(db, 'unconfirmed', 'unconfirmed@example.test')
-    await authUser(db, 'unconfirmed@example.test', { confirmed: false })
-    await member(db, 'deleted', 'deleted@example.test')
-    await authUser(db, 'deleted@example.test', { deleted: true })
-    await member(db, 'anonymous', 'anonymous@example.test')
-    await authUser(db, 'anonymous@example.test', { anonymous: true })
+    await member(db, 'exact', 'exact@synthetic.test')
+    const exact = await authUser(db, 'exact@synthetic.test')
+    await member(db, 'mixed-case', 'Mixed.Case@Synthetic.Test')
+    const mixed = await authUser(db, 'mixed.case@synthetic.test')
+    await member(db, 'unconfirmed', 'unconfirmed@synthetic.test')
+    await authUser(db, 'unconfirmed@synthetic.test', { confirmed: false })
+    await member(db, 'deleted', 'deleted@synthetic.test')
+    await authUser(db, 'deleted@synthetic.test', { deleted: true })
+    await member(db, 'anonymous', 'anonymous@synthetic.test')
+    await authUser(db, 'anonymous@synthetic.test', { anonymous: true })
     // Two rows for one address in different case: neither row is provably the owner's.
-    await member(db, 'dup-row-1', 'dup.row@example.test')
-    await member(db, 'dup-row-2', 'DUP.ROW@example.test')
-    await authUser(db, 'dup.row@example.test')
+    await member(db, 'dup-row-1', 'dup.row@synthetic.test')
+    await member(db, 'dup-row-2', 'DUP.ROW@synthetic.test')
+    await authUser(db, 'dup.row@synthetic.test')
     // Two Auth users for one address: no single identity owns the row.
-    await member(db, 'dup-auth', 'dup.auth@example.test')
-    await authUser(db, 'dup.auth@example.test')
-    await authUser(db, 'DUP.AUTH@example.test')
-    await member(db, 'no-auth', 'no.auth@example.test')
+    await member(db, 'dup-auth', 'dup.auth@synthetic.test')
+    await authUser(db, 'dup.auth@synthetic.test')
+    await authUser(db, 'DUP.AUTH@synthetic.test')
+    await member(db, 'no-auth', 'no.auth@synthetic.test')
 
     await apply()
 
@@ -203,16 +203,16 @@ describe.runIf(reachable || automated)('Story 8.1 auth user binding migration', 
     const identity = randomUUID()
     await db.query(
       'INSERT INTO "User" (id, email, auth_user_id, updated_at) VALUES ($1, $2, $3, now())',
-      ['first', 'first@example.test', identity]
+      ['first', 'first@synthetic.test', identity]
     )
     await expect(
       db.query(
         'INSERT INTO "User" (id, email, auth_user_id, updated_at) VALUES ($1, $2, $3, now())',
-        ['second', 'second@example.test', identity]
+        ['second', 'second@synthetic.test', identity]
       )
     ).rejects.toMatchObject({ code: '23505' })
     // Nullable: any number of rows may still be unlinked.
-    await member(db, 'unlinked-1', 'unlinked.1@example.test')
-    await member(db, 'unlinked-2', 'unlinked.2@example.test')
+    await member(db, 'unlinked-1', 'unlinked.1@synthetic.test')
+    await member(db, 'unlinked-2', 'unlinked.2@synthetic.test')
   }, 120_000)
 })

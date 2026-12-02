@@ -99,18 +99,20 @@ function placeholders(value: string): string[] {
 const reference = flatten(premiumTree(enUS as Catalog))
 
 describe('5.2 mobile premium locale parity', () => {
-  it('5.2-I18N-MOB-01 ships the 25 mobile premium keys in the reference catalog', () => {
+  it('5.2-I18N-MOB-01 ships the 26 mobile premium keys in the reference catalog', () => {
     // Story 6.14 adds `status.complimentary` and `complimentaryNote`; mobile has no checkout
     // refusal key, because purchases go through the store SDK there.
     // 21 shared keys, the mobile-only `unavailableInBuild`, and `signedOutHint`: the
     // settings tab is reachable signed out, so it says what signing in unlocks
     // instead of a load failure. Story CC-7.12 D10 removed `plannerLocked.*` with the lock
     // panel; it is no longer excluded, so the count and the check below catch its return.
-    expect(reference.size).toBe(25)
+    // Story CC-8.5 review F1 adds `status.activeEnding`: a plan that will not renew.
+    expect(reference.size).toBe(26)
     expect(
       [...reference.keys()].filter((key) => key.startsWith('plannerLocked'))
     ).toEqual([])
     expect(reference.has('status.complimentary')).toBe(true)
+    expect(reference.has('status.activeEnding')).toBe(true)
     expect(reference.has('complimentaryNote')).toBe(true)
     expect(reference.has('unavailableInBuild')).toBe(true)
     expect(reference.has('signedOutHint')).toBe(true)

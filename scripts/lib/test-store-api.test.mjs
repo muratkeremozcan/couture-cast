@@ -116,7 +116,10 @@ test('signup mints a verified identity, finishes it, and makes a mobile E2E bear
   assert.ok(
     authCalls.every((call) => !('x-vercel-protection-bypass' in call.init.headers))
   )
-  assert.match(JSON.parse(authCalls[0].init.body).email, /^test-store-.+@example\.com$/)
+  assert.match(
+    JSON.parse(authCalls[0].init.body).email,
+    /^test-store-.+@synthetic\.test$/
+  )
   // The finish carries the minted session and the birthdate alone.
   assert.equal(apiCalls[0].init.headers.authorization, 'Bearer fixture-session')
   assert.deepEqual(JSON.parse(apiCalls[0].init.body), { birthdate: '2000-01-15' })

@@ -13,6 +13,7 @@ import { cleanupWardrobeUserTestData } from './user-test-data'
 import { seedWebSession } from './commerce-session'
 import { localE2EAccessToken } from './local-e2e-token'
 import { signUpVerifiedMember } from './verified-signup'
+import { SYNTHETIC_EMAIL_DOMAIN } from '../../../scripts/lib/synthetic-account.mjs'
 
 const environment = resolveEnvironmentConfig('local')
 
@@ -60,7 +61,7 @@ export async function signUpAndAuthenticate(
 ): Promise<string> {
   const { userId } = await signUpVerifiedMember({
     apiBaseUrl: environment.apiBaseUrl,
-    email: `${buildUniqueId(prefix, testInfo)}@example.test`,
+    email: `${buildUniqueId(prefix, testInfo)}@${SYNTHETIC_EMAIL_DOMAIN}`,
     birthdate: '1990-06-15',
   })
   cleanupState.userId = userId

@@ -816,4 +816,72 @@ describe('AccessTokenIdentityService', () => {
       expect(findFirst).not.toHaveBeenCalled()
     })
   })
+
+  /*
+   * Story CC-8.5 (CodeRabbit review): a realtime handshake passes its connection gate as
+   * `database`. The app user lookup and the profile read each wait for a slot; the Supabase call
+   * never holds one.
+   */
+  describe('8.5 database reads behind a handshake gate', () => {
+    function heldGate() {
+      let open!: () => void
+      const slot = new Promise<void>((resolve) => {
+        open = resolve
+      })
+      const entered: number[] = []
+      const gate = <T>(read: () => Promise<T>): Promise<T> => {
+        entered.push(entered.length + 1)
+        return slot.then(read)
+      }
+      return { gate, open, entered }
+    }
+
+    it('8.5-UNIT-ID-01 an email OTP identity calls Supabase at once, and reads the app user and profile only through the gate', async () => {
+      const fetchMock = mockSupabaseUser({
+        email: 'existing@synthetic.test',
+        email_confirmed_at: '2026-01-01T00:00:00Z',
+      })
+      const { service, findFirst, profileLookup } = createService({
+        id: 'canonical-application-user',
+      })
+      profileLookup.mockResolvedValue({ birthdate: birthdateForAge(36) })
+      const { gate, open, entered } = heldGate()
+
+      const resolved = service.resolveIdentity(
+        'verified-otp-access-token',
+        undefined,
+        gate
+      )
+      await vi.waitFor(() => expect(entered).toHaveLength(1))
+      // Every slot is taken: Supabase answered, and no database read has started.
+      expect(fetchMock).toHaveBeenCalledOnce()
+      expect(findFirst).not.toHaveBeenCalled()
+      expect(profileLookup).not.toHaveBeenCalled()
+
+      open()
+      await expect(resolved).resolves.toEqual({
+        userId: 'canonical-application-user',
+        role: 'guardian',
+      })
+      // Both reads went through the gate, one slot request each.
+      expect(entered).toEqual([1, 2])
+      expect(findFirst).toHaveBeenCalledOnce()
+      expect(profileLookup).toHaveBeenCalledOnce()
+    })
+
+    it('8.5-UNIT-ID-02 trusted app metadata with a role needs no database read, so the gate is never asked', async () => {
+      mockSupabaseUser({
+        app_metadata: { app_role: 'guardian', app_user_id: 'app-user-1' },
+      })
+      const { service, findFirst, profileLookup } = createService()
+      const { gate, entered } = heldGate()
+
+      await expect(
+        service.resolveIdentity('valid-token', undefined, gate)
+      ).resolves.toEqual({ userId: 'app-user-1', role: 'guardian' })
+      expect(entered).toEqual([])
+      expect(findFirst).not.toHaveBeenCalled()
+      expect(profileLookup).not.toHaveBeenCalled()
+    })
+  })
 })

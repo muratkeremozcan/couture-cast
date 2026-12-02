@@ -71,26 +71,29 @@ afterAll(async () => {
 describe('signup email uniqueness ignores case', () => {
   it('refuses a case-variant duplicate and keeps the first account', async () => {
     const first = await service.signUpFederated(
-      verified('Case.Variant@Example.com'),
+      verified('Case.Variant@Synthetic.Test'),
       adult
     )
-    const duplicate = service.signUpFederated(verified('case.variant@example.COM'), adult)
+    const duplicate = service.signUpFederated(
+      verified('case.variant@synthetic.TEST'),
+      adult
+    )
     // The address already has a row bound to another Auth identity, so the second identity
     // cannot use it (Story 8.1 ownership invariant).
     await expect(duplicate).rejects.toBeInstanceOf(UnauthorizedException)
     const accounts = await prisma.user.findMany({
-      where: { email: { equals: 'case.variant@example.com', mode: 'insensitive' } },
+      where: { email: { equals: 'case.variant@synthetic.test', mode: 'insensitive' } },
     })
     expect(accounts.map((account) => account.id)).toEqual([first.userId])
     // The stored address is the one the verified identity carries.
-    expect(accounts[0]!.email).toBe('Case.Variant@Example.com')
+    expect(accounts[0]!.email).toBe('Case.Variant@Synthetic.Test')
   })
 
   it('admits exactly one of three concurrent case-variant signups', async () => {
     const outcomes = await Promise.allSettled([
-      service.signUpFederated(verified('Race@Example.com'), adult),
-      service.signUpFederated(verified('race@example.com'), adult),
-      service.signUpFederated(verified('RACE@EXAMPLE.COM'), adult),
+      service.signUpFederated(verified('Race@Synthetic.Test'), adult),
+      service.signUpFederated(verified('race@synthetic.test'), adult),
+      service.signUpFederated(verified('RACE@SYNTHETIC.TEST'), adult),
     ])
     expect(outcomes.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(1)
     for (const outcome of outcomes.filter((outcome) => outcome.status === 'rejected'))
@@ -99,17 +102,17 @@ describe('signup email uniqueness ignores case', () => {
       )
     expect(
       await prisma.user.count({
-        where: { email: { equals: 'race@example.com', mode: 'insensitive' } },
+        where: { email: { equals: 'race@synthetic.test', mode: 'insensitive' } },
       })
     ).toBe(1)
   })
 
   it('still admits distinct addresses', async () => {
     await expect(
-      service.signUpFederated(verified('one@example.com'), adult)
+      service.signUpFederated(verified('one@synthetic.test'), adult)
     ).resolves.toBeDefined()
     await expect(
-      service.signUpFederated(verified('two@example.com'), adult)
+      service.signUpFederated(verified('two@synthetic.test'), adult)
     ).resolves.toBeDefined()
   })
 })

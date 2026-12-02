@@ -65,7 +65,7 @@ const realTest = test.extend<{ member: SeededMember }>({
   member: async ({ apiRequest }, use, testInfo) => {
     const member = await signUpAdultMember(
       environment.apiBaseUrl,
-      `${buildUniqueId('garment-detail', testInfo)}@example.test`
+      `${buildUniqueId('garment-detail', testInfo)}@synthetic.test`
     )
     try {
       await use(member)
