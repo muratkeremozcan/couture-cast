@@ -50,6 +50,14 @@ const HARNESS_DATA = [
  * named by repository path, which a harness spawns). Data a harness reads by repository path is
  * listed here; evidence-manifest.test.mjs fails when a harness names one its leg does not cover.
  */
+// CodeRabbit on PR 343: an Android job that starts local Supabase first exports its host ports
+// from the port file through this action and script, and the harness reads them, so a port-only
+// change reruns every leg such a job runs (android-native.yml: live font, Test Store, upgrade).
+const CI_SUPABASE_PORTS = [
+  '.github/supabase-ci-ports.env',
+  '.github/actions/configure-ci-supabase-ports/action.yml',
+  'scripts/ci/ci-supabase-ports.mjs',
+]
 // The story68 harness and the Gradle retry its Android build runs through (PR 256), a script
 // story68-native-build.mjs spawns by repository path.
 const STORY68_HARNESS = [
@@ -59,15 +67,23 @@ const STORY68_HARNESS = [
 
 export const LEGS = {
   'live-font': {
-    // The runner loads the manifest module by URL for the volatile-key proof.
+    // The runner loads the manifest module by URL for the volatile-key proof. Story 6.15b review
+    // finding 5: the Android CI legs launch the proof through android-live-font-legs.mjs (APK
+    // paths, build flags, launch order) from android-native.yml, so both are inputs too.
     paths: [
       ...SHARED_INPUTS,
       ...SERVER_INPUTS,
       ...HARNESS_DATA,
       'scripts/lib/evidence-manifest.mjs',
+      '.github/workflows/android-native.yml',
+      ...CI_SUPABASE_PORTS,
     ],
     globs: ['scripts/lib/live-font-*'],
-    entries: ['scripts/run-live-font-proof.mjs', ...STORY68_HARNESS],
+    entries: [
+      'scripts/run-live-font-proof.mjs',
+      'scripts/ci/android-live-font-legs.mjs',
+      ...STORY68_HARNESS,
+    ],
   },
   'ios-build': {
     paths: [...SHARED_INPUTS, ...SERVER_INPUTS, ...HARNESS_DATA],
@@ -95,6 +111,8 @@ export const LEGS = {
       ...SERVER_INPUTS,
       ...HARNESS_DATA,
       'scripts/lib/evidence-manifest.mjs',
+      '.github/workflows/android-native.yml',
+      ...CI_SUPABASE_PORTS,
     ],
     globs: [],
     entries: [
@@ -102,12 +120,29 @@ export const LEGS = {
       'scripts/lib/minified-debuggable-evidence.mjs',
       'scripts/run-test-store-journey.mjs',
       'scripts/test-store-preview-webhook.mjs',
+      // Story 6.15b review finding 7: the CI legs that build, pick and launch the journey.
+      'scripts/ci/android-test-store-legs.mjs',
+      'scripts/ci/test-store-ci-keys.mjs',
     ],
   },
+  // Story 6.15b review finding 7 (spec-6-15 D13): the installed-predecessor upgrade, its builds
+  // of both commits and the jobs that run it.
   upgrade: {
-    paths: [...SHARED_INPUTS, ...SERVER_INPUTS, ...HARNESS_DATA],
+    paths: [
+      ...SHARED_INPUTS,
+      ...SERVER_INPUTS,
+      ...HARNESS_DATA,
+      '.github/workflows/android-native.yml',
+      '.github/workflows/ios-native-jobs.yml',
+      ...CI_SUPABASE_PORTS,
+    ],
     globs: [],
-    entries: [...STORY68_HARNESS],
+    entries: [
+      ...STORY68_HARNESS,
+      'scripts/run-upgrade-journey.mjs',
+      'scripts/ci/upgrade-base.mjs',
+      'scripts/ci/upgrade-builds.mjs',
+    ],
   },
 }
 

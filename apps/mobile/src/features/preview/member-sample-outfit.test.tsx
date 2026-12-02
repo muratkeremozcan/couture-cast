@@ -15,6 +15,7 @@ import { render } from 'vitest-browser-react'
 import { userEvent } from 'vitest/browser'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HttpResponse } from 'msw'
+import { ScrollView } from 'react-native'
 import {
   reportNetworkOffline,
   reportNetworkOnline,
@@ -67,68 +68,115 @@ describe('MemberSampleOutfit (mobile)', () => {
     setMobileApplicationUserId(null)
   })
 
-  it.each([
+  // 7.18 runs as three journeys per weather. Each userEvent action is a Playwright round trip
+  // that costs 0.3 to 2.5 s on a loaded host, and the single 20-click journey these replace timed
+  // out at 15 s. PICK-001 clicks every pick; SWAP-001 and SAVE-001 arrange the same picks through
+  // the same controls with in-page events, then click only the steps they prove.
+  const WEATHERS = [
     { temperature: 'cool', weather: 'cool-windy', weatherLabel: 'Cool and windy' },
     { temperature: 'mild', weather: 'mild-dry', weatherLabel: 'Mild and dry' },
-  ])(
-    '[7.18-PICK-001/SAVE-001/SWAP-001] previews and saves a mini skirt with socks in $weatherLabel weather',
-    async ({ temperature, weather, weatherLabel }) => {
-      const { store, handlers } = createSavedLooksMswHandlers()
-      server.use(...handlers)
-      const view = await render(
-        <SaveFeedbackProvider>
+  ]
+  const PICKS = [
+    { filter: 'skirts', id: 'mini-skirt', label: 'Mini skirt' },
+    { filter: 'tights', id: 'opaque-tights', label: 'Opaque tights' },
+  ]
+
+  /**
+   * Clicks `element` once it sits mid-screen. A pick or swap leaves the floating status bar
+   * over the bottom of the content, and a click on a control under it waits out the bar's
+   * 5 s display; a member scrolls the control clear of it first.
+   */
+  async function tap(element: Element | Promise<Element>) {
+    const target = await element
+    target.scrollIntoView({ block: 'center' })
+    await userEvent.click(target)
+  }
+
+  async function renderSample() {
+    const { store, handlers } = createSavedLooksMswHandlers()
+    server.use(...handlers)
+    // As on Home: the content scrolls inside a screen-tall frame, under the floating status bar.
+    const view = await render(
+      <SaveFeedbackProvider>
+        <ScrollView style={{ height: window.innerHeight }}>
           <MemberSampleOutfit
             owner="mobile-member-1"
             error="no-location"
             busy={false}
             onRetry={vi.fn()}
           />
-        </SaveFeedbackProvider>
-      )
+        </ScrollView>
+      </SaveFeedbackProvider>
+    )
+    return { store, view }
+  }
 
-      await userEvent.click(screen.getByTestId('style-day-open'))
+  /** PICK-001's end state: the day's temperature, then a mini skirt and opaque tights. */
+  async function arrangePicks(temperature: string) {
+    fireEvent.click(screen.getByTestId('style-day-open'))
+    fireEvent.click(await screen.findByTestId(`style-day-temperature-${temperature}`))
+    fireEvent.click(await screen.findByTestId('home-edit-sample'))
+    for (const { filter, id } of PICKS) {
+      fireEvent.click(await screen.findByTestId('guest-preview-browse-wardrobe'))
+      fireEvent.click(await screen.findByTestId(`guest-preview-category-${filter}`))
+      fireEvent.click(await screen.findByTestId(`guest-preview-item-${id}`))
+      fireEvent.click(await screen.findByTestId('guest-preview-use-item'))
+      expect(await screen.findByTestId(`guest-preview-garment-${id}`)).toBeVisible()
+    }
+  }
+
+  it.each(WEATHERS)(
+    '[7.18-PICK-001] picks a mini skirt and opaque tights from the wardrobe in $weatherLabel weather',
+    async ({ temperature, weatherLabel }) => {
+      const { view } = await renderSample()
+
+      await tap(screen.getByTestId('style-day-open'))
       const dayTemperature = screen.getByTestId(`style-day-temperature-${temperature}`)
-      await userEvent.click(dayTemperature)
+      await tap(dayTemperature)
       expect(dayTemperature).toHaveAttribute('aria-pressed', 'true')
-      await userEvent.click(screen.getByTestId('home-edit-sample'))
+      await tap(screen.getByTestId('home-edit-sample'))
       expect(screen.getByTestId('guest-preview-weather-chip')).toHaveTextContent(
         weatherLabel
       )
 
-      for (const { filter, id, label } of [
-        { filter: 'skirts', id: 'mini-skirt', label: 'Mini skirt' },
-        { filter: 'tights', id: 'opaque-tights', label: 'Opaque tights' },
-      ]) {
-        await userEvent.click(screen.getByTestId('guest-preview-browse-wardrobe'))
+      for (const { filter, id, label } of PICKS) {
+        await tap(screen.getByTestId('guest-preview-browse-wardrobe'))
         expect(screen.getByTestId('guest-preview-collection-all')).toBeChecked()
         const category = screen.getByTestId(`guest-preview-category-${filter}`)
-        await userEvent.click(category)
+        await tap(category)
         expect(category).toBeChecked()
-        await userEvent.click(screen.getByTestId(`guest-preview-item-${id}`))
+        await tap(screen.getByTestId(`guest-preview-item-${id}`))
         const detail = await screen.findByTestId('guest-preview-item-detail')
         expect(within(detail).getByRole('heading', { name: label })).toBeVisible()
         expect(within(detail).getByTestId('sample-garment-art')).toBeVisible()
-        await userEvent.click(within(detail).getByTestId('guest-preview-use-item'))
+        await tap(within(detail).getByTestId('guest-preview-use-item'))
         expect(await screen.findByTestId(`guest-preview-garment-${id}`)).toBeVisible()
       }
+      await view.unmount()
+    }
+  )
+
+  it.each(WEATHERS)(
+    '[7.18-SWAP-001] swaps the opaque tights for socks with one announcement, then undoes it in $weatherLabel weather',
+    async ({ temperature }) => {
+      const { view } = await renderSample()
+      await arrangePicks(temperature)
 
       const swapTrigger = screen.getByTestId('guest-preview-swap-accessory')
-      await userEvent.click(swapTrigger)
+      await tap(swapTrigger)
       const sheet = await screen.findByTestId('guest-preview-swap-sheet')
       const selected = within(sheet).getByRole('radio', { checked: true })
       expect(selected).toHaveAccessibleName(/Opaque tights.*current/i)
       const socks = within(sheet).getByRole('group', { name: 'Socks' })
       expect(within(socks).getByRole('radio', { name: 'Ribbed socks' })).toBeVisible()
-      await userEvent.click(selected)
+      await tap(selected)
       await waitFor(() =>
         expect(screen.queryByTestId('guest-preview-swap-sheet')).toBeNull()
       )
       expect(screen.getByTestId('guest-preview-garment-opaque-tights')).toBeVisible()
 
-      await userEvent.click(swapTrigger)
-      await userEvent.click(
-        await screen.findByTestId('guest-preview-swap-option-ribbed-socks')
-      )
+      await tap(swapTrigger)
+      await tap(screen.findByTestId('guest-preview-swap-option-ribbed-socks'))
       expect(
         await screen.findByTestId('guest-preview-garment-ribbed-socks')
       ).toBeVisible()
@@ -138,28 +186,34 @@ describe('MemberSampleOutfit (mobile)', () => {
       expect(liveRegion).toHaveTextContent('Piece swapped.')
       const announcement = liveRegion.firstElementChild
       expect(announcement).not.toBeNull()
-      await userEvent.click(swapTrigger)
-      await userEvent.click(
-        await screen.findByTestId('guest-preview-swap-option-ribbed-socks')
-      )
+      await tap(swapTrigger)
+      await tap(screen.findByTestId('guest-preview-swap-option-ribbed-socks'))
       await waitFor(() =>
         expect(screen.queryByTestId('guest-preview-swap-sheet')).toBeNull()
       )
       expect(liveRegion.firstElementChild).toBe(announcement)
-      await userEvent.click(screen.getByTestId('status-bar-action-undo'))
+      await tap(screen.getByTestId('status-bar-action-undo'))
       expect(
         await screen.findByTestId('guest-preview-garment-opaque-tights')
       ).toBeVisible()
       expect(liveRegion).toHaveTextContent('Change undone.')
+      await view.unmount()
+    }
+  )
 
-      await userEvent.click(swapTrigger)
-      await userEvent.click(
-        await screen.findByTestId('guest-preview-swap-option-ribbed-socks')
-      )
+  it.each(WEATHERS)(
+    '[7.18-SAVE-001] saves the mini skirt with socks and reopens it in $weatherLabel weather',
+    async ({ temperature, weather }) => {
+      const { store, view } = await renderSample()
+      await arrangePicks(temperature)
+
+      const swapTrigger = screen.getByTestId('guest-preview-swap-accessory')
+      await tap(swapTrigger)
+      await tap(screen.findByTestId('guest-preview-swap-option-ribbed-socks'))
       expect(
         await screen.findByTestId('guest-preview-garment-ribbed-socks')
       ).toBeVisible()
-      await userEvent.click(await screen.findByTestId('sample-save-look'))
+      await tap(screen.findByTestId('sample-save-look'))
       await waitFor(() =>
         expect(screen.getByTestId('status-feedback-bar')).toHaveTextContent(
           'Saved to your looks.'
@@ -177,17 +231,13 @@ describe('MemberSampleOutfit (mobile)', () => {
         }),
       ])
 
-      await userEvent.click(swapTrigger)
-      await userEvent.click(
-        await screen.findByTestId('guest-preview-swap-option-opaque-tights')
-      )
+      await tap(swapTrigger)
+      await tap(screen.findByTestId('guest-preview-swap-option-opaque-tights'))
       expect(
         await screen.findByTestId('guest-preview-garment-opaque-tights')
       ).toBeVisible()
       const saved = within(await screen.findByTestId('sample-saved-looks'))
-      await userEvent.click(
-        saved.getByRole('button', { name: /^Mini skirt and tights$/ })
-      )
+      await tap(saved.getByRole('button', { name: /^Mini skirt and tights$/ }))
       expect(await screen.findByTestId('guest-preview-garment-mini-skirt')).toBeVisible()
       expect(screen.getByTestId('guest-preview-garment-ribbed-socks')).toBeVisible()
       expect(screen.queryByTestId('guest-preview-garment-opaque-tights')).toBeNull()

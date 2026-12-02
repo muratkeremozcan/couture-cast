@@ -170,7 +170,7 @@ vi.mock('@/src/lib/native-notification-fixture', () => ({
   startNativeNotificationFixture: () => Promise.resolve(() => undefined),
 }))
 
-import { Platform } from 'react-native'
+import { Appearance, Platform } from 'react-native'
 import RootLayout from '@/app/_layout'
 import { renderStackTopBar, tabsAnchorListeners } from '@/src/components/app-top-bar'
 import { updateNativeDisplayPreferences } from '@/src/lib/display-preferences'
@@ -325,6 +325,39 @@ describe('RootLayout startup', () => {
       await updateNativeDisplayPreferences({ appearance: 'system' })
     }
   })
+
+  // Story 6.15b: React Native 0.83 takes 'unspecified' for "follow the system"; null is no
+  // longer in its type, and the native module reads it as no override only by accident.
+  it.each([
+    ['android', 'system', 'unspecified'],
+    ['ios', 'system', 'unspecified'],
+    ['android', 'dark', 'dark'],
+    ['ios', 'light', 'light'],
+  ] as const)(
+    'on %s hands the %s app appearance to the native scheme as %s',
+    async (os, choice, scheme) => {
+      const setColorScheme = vi.fn()
+      const appearance = Appearance as { setColorScheme?: unknown }
+      const original = Object.getOwnPropertyDescriptor(appearance, 'setColorScheme')
+      Object.defineProperty(appearance, 'setColorScheme', {
+        configurable: true,
+        value: setColorScheme,
+      })
+      await expect(updateNativeDisplayPreferences({ appearance: choice })).resolves.toBe(
+        true
+      )
+      setOS(os)
+      try {
+        await mountLayout()
+        await waitFor(() => expect(setColorScheme).toHaveBeenLastCalledWith(scheme))
+        expect(setColorScheme).not.toHaveBeenCalledWith(null)
+      } finally {
+        await updateNativeDisplayPreferences({ appearance: 'system' })
+        if (original) Object.defineProperty(appearance, 'setColorScheme', original)
+        else delete appearance.setColorScheme
+      }
+    }
+  )
 
   it('waits for saved display settings when language initialization fails', async () => {
     let finishLoad: () => void = () => undefined

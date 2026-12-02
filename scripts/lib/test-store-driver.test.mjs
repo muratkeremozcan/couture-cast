@@ -60,8 +60,12 @@ function writeStub(dir, name, body) {
   fs.writeFileSync(file, `#!/bin/sh\n${body}\n`, { mode: 0o755 })
 }
 
-/** The API and Metro status stand-in. Once `planted` exists, subscription reads hang. */
-async function stubServer(t, stubDir, member) {
+/**
+ * The API and Metro stand-in. Once `planted` exists, subscription reads hang. Metro answers the
+ * manifest and its launch bundle, which records `bundle` in the run's order log once served, or
+ * answers HTTP 500 when `bundleFails` is set.
+ */
+async function stubServer(t, stubDir, member, { bundleFails = false } = {}) {
   const hung = []
   const server = http.createServer((request, response) => {
     const url = new URL(request.url, 'http://stub.invalid')
@@ -70,6 +74,20 @@ async function stubServer(t, stubDir, member) {
       response.end(JSON.stringify(body))
     }
     if (url.pathname === '/status') return response.end('packager-status:running')
+    if (url.pathname === '/' && request.headers['expo-platform'])
+      return json(200, {
+        launchAsset: { url: `http://10.0.2.2:1${BUNDLE_PATH}?platform=android&dev=true` },
+      })
+    if (url.pathname === BUNDLE_PATH) {
+      if (bundleFails) {
+        response.writeHead(500)
+        return response.end('SyntaxError')
+      }
+      return setTimeout(() => {
+        fs.appendFileSync(path.join(stubDir, 'order.log'), 'bundle\n')
+        response.end('bundle')
+      }, 200)
+    }
     if (url.pathname === '/api/health') return json(200, { ok: true })
     // Story 8.1: the stub is also the Supabase Auth the member is minted on, then the finish.
     if (url.pathname === '/auth/v1/admin/users')
@@ -100,6 +118,8 @@ async function stubServer(t, stubDir, member) {
   return server.address().port
 }
 
+const BUNDLE_PATH = '/.expo/.virtual-metro-entry.bundle'
+
 const alive = (pid) => {
   try {
     process.kill(pid, 0)
@@ -113,7 +133,7 @@ async function runDriver(
   t,
   mode,
   platform = 'ios',
-  { hang = '', fail = '', git = '', extraArgs = [] } = {}
+  { hang = '', fail = '', git = '', extraArgs = [], bundleFails = false } = {}
 ) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'test-store-driver-'))
   t.after(() => fs.rmSync(base, { recursive: true, force: true }))
@@ -126,7 +146,7 @@ async function runDriver(
   fs.mkdirSync(path.join(androidHome, 'platform-tools'), { recursive: true })
   const member = `stub-member-${randomUUID()}`
   fs.writeFileSync(path.join(stubDir, 'member'), member)
-  const port = await stubServer(t, stubDir, member)
+  const port = await stubServer(t, stubDir, member, { bundleFails })
   writeStub(bin, 'npx', 'echo $$ > "$STUB_DIR/metro.pid"\nexec sleep 300')
   // STUB_HANG makes one side call hang past the driver's shortened bound.
   writeStub(
@@ -162,7 +182,10 @@ async function runDriver(
     [
       'touch "$STUB_DIR/driver"',
       'echo "$*" >> "$STUB_DIR/maestro-args.log"',
-      'case "$*" in *hierarchy*) echo \'{"id":"live-font-env-root~0.81.5~light~ltr~3~en-US"}\'; exit 0;; esac',
+      'case "$*" in *hierarchy*) echo \'{"attributes":{"resource-id":"live-font-env-root~0.81.5~light~ltr~3~en-US"},"children":[{"attributes":{"resource-id":"android:id/aerr_wait","text":"Wait"}}]}\'; exit 0;; esac',
+      'echo maestro >> "$STUB_DIR/order.log"',
+      // A flow that fails on its own, as the open step did in android-native run 46815846004.
+      '[ "$STUB_MODE" = fail ] && { for n in 1 2 3 4 5; do echo "    Tap on id: filler-$n... COMPLETED"; done; echo "    Assert that id: tab-home is visible... FAILED"; exit 1; }',
       'printf \'{"u":"%s"}\' "$(cat "$STUB_DIR/member")" > "$STUB_EVIDENCE/leak.json"',
       'touch "$STUB_DIR/planted"',
       '[ "$STUB_MODE" = crash ] && exit 1',
@@ -261,6 +284,9 @@ async function runDriver(
     member,
     pids: stubPids(),
     reverse: fs.existsSync(reverseLog) ? fs.readFileSync(reverseLog, 'utf8') : '',
+    order: fs.existsSync(path.join(stubDir, 'order.log'))
+      ? fs.readFileSync(path.join(stubDir, 'order.log'), 'utf8').trim().split('\n')
+      : [],
     maestroArgs: fs.existsSync(path.join(stubDir, 'maestro-args.log'))
       ? fs.readFileSync(path.join(stubDir, 'maestro-args.log'), 'utf8').trim().split('\n')
       : [],
@@ -422,3 +448,81 @@ for (const value of ['0', 'abc', '-5', '1.5', '9007199254740993'])
     )
     assert.deepEqual(result.pids, [])
   })
+
+// Learning path Step 111: Expo SDK 55 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
+// android-native run 46815846004: every Test Store leg's open step waited on tab-home while a
+// cold Metro built the launch bundle. The driver builds it before any flow runs.
+for (const platform of ['android', 'ios'])
+  test(`${platform}: Metro has served the launch bundle before the first flow runs`, async (t) => {
+    const result = await runDriver(t, 'crash', platform)
+    assert.equal(result.code, 1, result.stderr)
+    assert.deepEqual(
+      result.order.slice(0, 2),
+      ['bundle', 'maestro'],
+      result.order.join(',')
+    )
+    assert.match(result.stdout, /"failed":\["open"\]/)
+  })
+
+test('a launch bundle Metro cannot build fails the preflight before any flow', async (t) => {
+  const result = await runDriver(t, 'crash', 'android', { bundleFails: true })
+  assert.equal(result.code, 1, result.stderr)
+  assert.match(result.stdout, /"failed":\["preflight"\]/)
+  assert.match(result.stdout, /test_store_metro_bundle_unavailable/)
+  assert.deepEqual(result.maestroArgs, [])
+  for (const pid of result.pids)
+    assert.equal(await goneWithin(pid), true, `stub process ${pid} is gone`)
+})
+
+test('a failed flow leaves its Maestro tail and the screen in the uploaded evidence', async (t) => {
+  const result = await runDriver(t, 'fail', 'android')
+  assert.equal(result.code, 1, result.stderr)
+  const report = JSON.parse(
+    fs.readFileSync(
+      path.join(result.out, 'test-store-android-debug-local-purchase.json'),
+      'utf8'
+    )
+  )
+  const open = report.records.find((record) => record.step === 'open')
+  assert.equal(open.error, 'test_store_command_failed')
+  assert.equal(
+    open.diagnostics.maestroTail.at(-1),
+    '    Assert that id: tab-home is visible... FAILED'
+  )
+  assert.equal(open.diagnostics.maestroTail.length, 6)
+  // Redacted like any message: the dotted version reads as a token.
+  assert.deepEqual(open.diagnostics.screen.ids, [
+    'live-font-env-root~<redacted>~light~ltr~3~en-US',
+    'android:id/aerr_wait',
+  ])
+  assert.deepEqual(open.diagnostics.screen.labels, ['Wait'])
+  // The report is written whether or not this checkout is clean enough for the build manifest;
+  // a dirty one still fails the run, after the report.
+  assert.ok(
+    report.manifests.length === 1 ||
+      report.manifestError === 'evidence_manifest_dirty_inputs',
+    JSON.stringify(report.manifests)
+  )
+  // The screen was read after the flow failed.
+  assert.match(result.maestroArgs.at(-1), / hierarchy /)
+  assert.deepEqual(scanForLeaks(result.out, [result.member]), [])
+})
+
+test('a build manifest that cannot be written still leaves the report, and fails the run', async (t) => {
+  // An over-install artifact that does not exist: its hash, and so its manifest, fails.
+  const result = await runDriver(t, 'fail', 'android', {
+    extraArgs: ['--over-install', path.join(os.tmpdir(), `missing-${randomUUID()}.apk`)],
+  })
+  assert.equal(result.code, 1, result.stderr)
+  const report = JSON.parse(
+    fs.readFileSync(
+      path.join(result.out, 'test-store-android-debug-local-purchase.json'),
+      'utf8'
+    )
+  )
+  assert.match(report.manifestError, /^(ENOENT|evidence_manifest_dirty_inputs)$/)
+  assert.deepEqual(report.verdict.failed, ['open'])
+  assert.ok(report.records.find((record) => record.step === 'open').diagnostics)
+  assert.match(result.stderr, /ENOENT|evidence_manifest_dirty_inputs/)
+})

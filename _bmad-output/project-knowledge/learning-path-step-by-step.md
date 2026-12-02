@@ -3,6 +3,7 @@
 Updated: 2026-12-02.
 Added Step 116 for the community worker image re-baseline.
 Added Step 115 for CC-8.8, CI coverage gaps.
+Added Step 111 for the Expo SDK 55 upgrade.
 Added Step 110 for contract and integration test reliability.
 Added Step 109 for test data hygiene.
 Added Step 108 for premium state resilience (CC-8.5).
@@ -24781,6 +24782,70 @@ CC-8.7 and closes deferred-work L95, L146, L154, L238, L400 and L584.
   [locale harness guard](../../apps/web/src/i18n/testing/locale-harness.guard.spec.ts) and
   [accessibility adapter spec](../../playwright/support/helpers/accessibility.spec.ts) cover the
   shared helpers.
+
+## Step 111: Expo SDK 55 upgrade
+
+**User/business impact**
+
+The mobile app moves from Expo SDK 54 to SDK 55 (React Native 0.83.10, React 19.2.0), the
+first of four one-SDK pull requests toward React Native 0.87, where live font-size changes stop
+clipping text. Members see no change in this step; the web app moves to React 19.2.0 with it.
+
+**Key takeaways**
+
+- `npx expo install expo@^55 --fix` sets the versions; the lockfile is a separate job. An
+  incremental install kept SDK 54 placement: a hoisted `react-native` 0.81.5, `expo-modules-core`
+  and four other `expo` dependencies nested under `node_modules/expo`, and three copies of
+  `expo-constants`. Starting from the `main` lock with every SDK-owned entry dropped, then one
+  `npm install`, gives a flat tree that `npm ls --all` and `expo-doctor` both accept.
+- Check what a drop pattern catches. `react-native-*` also matched `react-native-purchases`,
+  which floated from 10.7.0 to 10.16.2 against the decision to keep it; the minifiedDebuggable
+  R8 evidence failed on a shrunk RevenueCat class and the HEAD entries came back.
+- Code that relied on hoisting breaks first: config plugins now require `expo/config-plugins`,
+  and `@expo/plist` is a declared dependency.
+- Vitest is not Metro. `@expo/log-box` requires a Flow-typed React Native file behind a runtime
+  `EXPO_OS` check that Metro inlines; Vite follows the require, so the path is aliased to a stub.
+
+**Story/Task mapping**
+
+Step 111 follows main `d76888103a868af9cc3a65cd27a8fa9691f3c439` and covers CC-6.15b, spec-6-15
+D1 row 1. CC-6.15c to CC-6.15e carry SDK 56 to 58.
+
+**Story reference**
+
+[Story spec](../implementation-artifacts/spec-6-15b-expo-sdk-55-upgrade.md) and the plan it
+steps through, [spec-6-15](../implementation-artifacts/spec-6-15-expo-sdk58-live-font-scale-layout.md).
+
+**Cross-links**
+
+[Step 55](#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout).
+
+**Sequence to follow**
+
+1. Read the decisions in the spec, then the lockfile note in Implementation Notes.
+2. Run `npx expo-doctor` in `apps/mobile` and `npm ls --all` at the root.
+3. Run the SDK alignment and React parity node tests, then the mobile vitest suite.
+
+**Task owner map**
+
+| Row               | Owner                                                       |
+| ----------------- | ----------------------------------------------------------- |
+| Versions          | [Mobile package](../../apps/mobile/package.json)            |
+| SDK alignment     | [Alignment check](../../scripts/lib/expo-sdk-alignment.mjs) |
+| Config plugins    | [Plugins](../../apps/mobile/plugins)                        |
+| Vitest Expo setup | [Vitest config](../../apps/mobile/vitest.config.ts)         |
+| Expo Go pin       | [Expo Go version](../../scripts/lib/expo-go-version.mjs)    |
+
+**Tests that cover this step**
+
+- [SDK alignment](../../scripts/lib/expo-sdk-alignment.test.mjs) fails on a module off the
+  SDK's specifier, an installed version outside it, a prerelease or an `expo` dependency that
+  does not resolve from `apps/mobile`.
+- [React parity](../../scripts/lib/react-parity.test.mjs) binds the monorepo React to the SDK's.
+- [Expo web setup](../../apps/mobile/src/test-utils/expo-env-setup.spec.ts) proves both Expo
+  internal imports resolve and the missing-`ExponentConstants` guard still fires.
+- [Live font journey](../../scripts/lib/live-font-journey.test.mjs) classifies React Native
+  0.83.10 runs against `sdk55-*` residual entries.
 
 ## Step 115: CI coverage gaps
 

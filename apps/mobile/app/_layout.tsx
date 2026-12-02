@@ -158,7 +158,7 @@ function RootLayoutNav() {
 
   useEffect(() => {
     if (Platform.OS !== 'web') {
-      Appearance.setColorScheme?.(appearance === 'system' ? null : appearance)
+      Appearance.setColorScheme?.(appearance === 'system' ? 'unspecified' : appearance)
     }
   }, [appearance])
 

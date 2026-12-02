@@ -38,6 +38,7 @@ export const MACOS_JOBS = [
   'ios-expo-go',
   'ios-app-build',
   'ios-live-font',
+  'ios-upgrade',
   'ios-story65',
 ]
 // The client and the Release app build on macos-26 with Xcode 26.4 or later, which SDK 56 needs;
@@ -51,6 +52,7 @@ export const RUNNERS = {
   'ios-expo-go': CONSUMER_RUNNER,
   'ios-app-build': 'macos-26',
   'ios-live-font': 'macos-26',
+  'ios-upgrade': 'macos-26',
   'ios-story65': 'macos-26',
   'ios-evidence': 'ubuntu-latest',
   'ios-live-font-evidence': 'ubuntu-latest',
@@ -61,6 +63,7 @@ export const XCODE_CHOICES = {
   'ios-expo-go': CONSUMER_XCODE,
   'ios-app-build': '26.4+',
   'ios-live-font': '26.4+',
+  'ios-upgrade': '26.4+',
   'ios-story65': '26.4+',
 }
 const XCODE_LABELS = {
@@ -103,6 +106,34 @@ export const LIVE_FONT_RELEASE_BUILD =
 // probe and every capture fails as live_font_text_probe_missing (nightly run 43707223465).
 export const LIVE_FONT_PROBE_ENV = Object.freeze({ COUTURE_TEXT_LAYOUT_PROBE: '1' })
 export const LIVE_FONT_INSTALL = `node scripts/ci/native-ios-startup-probe.mjs --for-native-flow --app ${IOS_RELEASE_APP}`
+// Learning path Step 111 (#step-111-expo-sdk-55-upgrade), Story 6.15b decision 6 and review
+// finding 3: each built Release app carries neither local network key expo-dev-launcher adds for
+// a Debug build, read from the product (scripts/ci/ios-release-local-network.mjs).
+export const LIVE_FONT_RELEASE_PLIST = `node scripts/ci/ios-release-local-network.mjs ${IOS_RELEASE_APP}`
+export const APP_RELEASE_PLIST =
+  'node scripts/ci/ios-release-local-network.mjs "apps/mobile/ios/build/Build/Products/Release-iphonesimulator/$scheme.app"'
+// Learning path Step 111 (#step-111-expo-sdk-55-upgrade), Story 6.15b review finding 7 (spec-6-15
+// D13): ios-upgrade installs the previous step's Release test build, then this head's over it.
+export const UPGRADE_JOB = 'ios-upgrade'
+export const UPGRADE_BASE = 'node scripts/ci/upgrade-base.mjs >> "$GITHUB_OUTPUT"'
+export const UPGRADE_CHECKOUT = 'node scripts/ci/upgrade-builds.mjs base-checkout'
+export const UPGRADE_BUILDS = 'node scripts/ci/upgrade-builds.mjs ios-d13'
+export const UPGRADE_BOOT =
+  'node scripts/ci/native-ios-startup-probe.mjs --for-native-flow --app "$RUNNER_TEMP/upgrade/base-CoutureCastStory68.app"'
+export const UPGRADE_RUN = `node scripts/run-upgrade-journey.mjs --platform ios --device "$device" --base "$RUNNER_TEMP/upgrade/base-CoutureCastStory68.app" --head ${IOS_RELEASE_APP} --out "$RUNNER_TEMP/ios-upgrade"`
+export const UPGRADE_SCAN =
+  'node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/ios-upgrade" "$CC68_HARNESS_DIR"'
+const UPGRADE_SHAS = Object.freeze({
+  UPGRADE_BASE_SHA: '${{ steps.upgrade_base.outputs.sha }}',
+  UPGRADE_HEAD_SHA: '${{ steps.upgrade_base.outputs.head }}',
+})
+export const UPGRADE_ARTIFACT = {
+  name: 'ios-upgrade-${{ github.run_attempt }}',
+  path: '${{ runner.temp }}/ios-upgrade/',
+  'retention-days': 7,
+  'if-no-files-found': 'error',
+}
+const UPGRADE_UPLOAD_IF = "${{ !cancelled() && steps.upgrade_scan.outcome == 'success' }}"
 export const LIVE_FONT_PROOF = `node scripts/run-live-font-proof.mjs --platform ios --device "$device" --build release --screens "$SCREEN" --out ${LIVE_FONT_OUT}`
 export const LIVE_FONT_SCAN = `node scripts/ci/native-ios-app-secret-scan.mjs ${LIVE_FONT_OUT} "$CC68_HARNESS_DIR"`
 const LIVE_FONT_SCAN_IF = "${{ !cancelled() && steps.live_font.outcome != 'skipped' }}"
@@ -186,6 +217,11 @@ const clientUpload = (step) =>
     'retention-days': 1,
     'if-no-files-found': 'error',
   })
+const upgradeUpload = (step) =>
+  step.uses === 'actions/upload-artifact@v4' &&
+  step.if === UPGRADE_UPLOAD_IF &&
+  same(step.with, UPGRADE_ARTIFACT)
+
 const story65Upload = (step) =>
   step.uses === 'actions/upload-artifact@v4' &&
   step.with?.path === STORY65_EVIDENCE_PATH &&
@@ -326,6 +362,12 @@ export const MANDATORY = [
       'bash scripts/ci/check-accessibility-focus-builds.sh ios-app "apps/mobile/ios/build/Build/Products/Release-iphonesimulator/$scheme.app/$scheme" apps/mobile/ios',
     ],
   ],
+  [
+    'ios-app-build',
+    (step) => step.id === 'release_plist',
+    "${{ !cancelled() && steps.app_build.outcome == 'success' }}",
+    [APP_RELEASE_PLIST],
+  ],
   // PR 237 review P1: the prebuild links the probe, so it is as mandatory as the build.
   [LIVE_FONT_JOB, (step) => step.id === 'prebuild', undefined, [LIVE_FONT_PREBUILD]],
   [
@@ -333,6 +375,12 @@ export const MANDATORY = [
     (step) => step.id === 'release_build',
     undefined,
     [LIVE_FONT_RELEASE_BUILD],
+  ],
+  [
+    LIVE_FONT_JOB,
+    (step) => step.id === 'release_plist',
+    "${{ !cancelled() && steps.release_build.outcome == 'success' }}",
+    [LIVE_FONT_RELEASE_PLIST],
   ],
   [LIVE_FONT_JOB, runs('native-ios-startup-probe.mjs'), undefined, [LIVE_FONT_INSTALL]],
   [
@@ -350,6 +398,17 @@ export const MANDATORY = [
     (step) => step.id === 'live_font_scan',
     LIVE_FONT_SCAN_IF,
     [LIVE_FONT_SCAN],
+  ],
+  [UPGRADE_JOB, (step) => step.id === 'upgrade_base', undefined, [UPGRADE_BASE]],
+  [UPGRADE_JOB, (step) => step.id === 'base_checkout', undefined, [UPGRADE_CHECKOUT]],
+  [UPGRADE_JOB, (step) => step.id === 'upgrade_builds', undefined, [UPGRADE_BUILDS]],
+  [UPGRADE_JOB, runs('native-ios-startup-probe.mjs'), undefined, [UPGRADE_BOOT]],
+  [UPGRADE_JOB, (step) => step.id === 'upgrade', undefined, [UPGRADE_RUN]],
+  [
+    UPGRADE_JOB,
+    (step) => step.id === 'upgrade_scan',
+    "${{ !cancelled() && steps.upgrade.outcome != 'skipped' }}",
+    [UPGRADE_SCAN],
   ],
   [
     LIVE_FONT_EVIDENCE_JOB,
@@ -894,8 +953,9 @@ function artifactProblems(jobs, check) {
         evidenceUpload(step) ||
           (name === 'ios-build' && clientUpload(step)) ||
           (name === LIVE_FONT_JOB && liveFontUpload(step)) ||
+          (name === UPGRADE_JOB && upgradeUpload(step)) ||
           (name === STORY65_JOB && story65Upload(step)),
-        `${name}: upload only closed evidence, always, failing when it is missing, or from ios-build on a dispatch the scanned client, or from ${LIVE_FONT_JOB} the scanned live font proof`
+        `${name}: upload only closed evidence, always, failing when it is missing, or from ios-build on a dispatch the scanned client, or from ${LIVE_FONT_JOB} the scanned live font proof, or from ${UPGRADE_JOB} the scanned upgrade evidence, or from ${STORY65_JOB} the scanned Story 6.5 journey results`
       )
     }
 }
@@ -907,6 +967,7 @@ function runtimeProblems(jobs, check) {
     'ios-shard',
     'ios-expo-go',
     LIVE_FONT_JOB,
+    UPGRADE_JOB,
     STORY65_JOB,
   ]) {
     check(
@@ -946,6 +1007,12 @@ function runtimeProblems(jobs, check) {
  * the canary skips it.
  */
 function liveFontProblems(job, check) {
+  // CodeRabbit on PR 343: a reviewed volatile residual names the commit its evidence ran on, which
+  // the proof accepts only as HEAD or an ancestor of it (live-font-volatile-proof.mjs).
+  check(
+    steps(job)[0]?.with?.['fetch-depth'] === 0,
+    `${LIVE_FONT_JOB}: check out the whole history, so a volatile proof can find the earlier commit its evidence ran on`
+  )
   check(
     job?.needs === undefined && job?.if === LIVE_FONT_IF,
     `${LIVE_FONT_JOB}: start with the run, beside the builds, and skip only under the canary (${LIVE_FONT_IF})`
@@ -963,12 +1030,13 @@ function liveFontProblems(job, check) {
     at((step) => step.id === 'live_font'),
     at((step) => step.id === 'live_font_scan'),
     at(liveFontUpload),
+    at((step) => step.id === 'release_plist'),
   ]
   check(
     order.every(
       (index, position) => index >= 0 && (position === 0 || index > order[position - 1])
     ),
-    `${LIVE_FONT_JOB}: prebuild, build the Release test build, install it, sign in, run the proof, scan it, then upload it`
+    `${LIVE_FONT_JOB}: prebuild, build the Release test build, install it, sign in, run the proof, scan it, upload it, then check the Release plist`
   )
   // PR 237 review P1: the body is the one command, so no inline assignment, unset or export can
   // change the variable the step's env sets.
@@ -1015,6 +1083,64 @@ function liveFontProblems(job, check) {
       /needs\.ios-build|ios-dev-client|Debug-iphonesimulator/.test(JSON.stringify(step))
     ),
     `${LIVE_FONT_JOB}: test the Release build this job made, never the development client`
+  )
+}
+
+/**
+ * Story 6.15b review finding 7 (spec-6-15 D13): ios-upgrade starts with the run and skips the
+ * canary, checks out the whole history, finds the previous step before anything else runs,
+ * builds both Release test builds, boots a simulator with the previous one, runs the journey,
+ * scans its evidence and uploads it only then.
+ */
+function upgradeProblems(job, check) {
+  const at = (predicate) => stepIndex(job, predicate)
+  check(
+    job?.needs === undefined && job?.if === LIVE_FONT_IF,
+    `${UPGRADE_JOB}: start with the run and skip only under the canary (${LIVE_FONT_IF})`
+  )
+  check(
+    steps(job)[0]?.with?.['fetch-depth'] === 0,
+    `${UPGRADE_JOB}: check out the whole history, so the previous step can be found`
+  )
+  const run = steps(job).find((step) => step.id === 'upgrade')
+  check(
+    same(run?.env, UPGRADE_SHAS) &&
+      Number.isInteger(run?.['timeout-minutes']) &&
+      steps(job)
+        .filter((step) => step.id === 'base_checkout')
+        .every((step) => step.env?.UPGRADE_BASE_SHA === UPGRADE_SHAS.UPGRADE_BASE_SHA),
+    `${UPGRADE_JOB}: build and record the commit upgrade-base.mjs found, the journey with its own limit`
+  )
+  const order = [
+    at((step) => step.id === 'xcode'),
+    at((step) => step.id === 'upgrade_base'),
+    at((step) => step.id === 'runtime'),
+    at((step) => step.id === 'base_checkout'),
+    at((step) => step.id === 'upgrade_builds'),
+    at(runs('native-ios-startup-probe.mjs')),
+    at((step) => step.id === 'upgrade'),
+    at((step) => step.id === 'upgrade_scan'),
+    at(upgradeUpload),
+  ]
+  check(
+    order.every(
+      (index, position) => index >= 0 && (position === 0 || index > order[position - 1])
+    ),
+    `${UPGRADE_JOB}: find the previous step, prepare the runtime, check it out, build both, boot the simulator, run the journey, scan, then upload`
+  )
+  check(
+    steps(job).filter(upgradeUpload).length === 1,
+    `${UPGRADE_JOB}: upload the scanned upgrade evidence once as ${UPGRADE_ARTIFACT.name}`
+  )
+  // CodeRabbit on PR 343: a rerun keeps its run id, and upload-artifact@v4 refuses a name an
+  // earlier attempt uploaded, so every upload names its attempt.
+  check(
+    steps(job)
+      .filter((step) => String(step.uses).startsWith('actions/upload-artifact'))
+      .every((step) =>
+        String(step.with?.name ?? '').endsWith('-${{ github.run_attempt }}')
+      ),
+    `${UPGRADE_JOB}: every upload must name its run attempt, so a rerun uploads beside the first attempt`
   )
 }
 
@@ -1176,6 +1302,7 @@ export function iosNativeProblems(files) {
   artifactProblems(jobs, check)
   runtimeProblems(jobs, check)
   liveFontProblems(jobs[LIVE_FONT_JOB], check)
+  upgradeProblems(jobs[UPGRADE_JOB], check)
   liveFontEvidenceProblems(jobs[LIVE_FONT_EVIDENCE_JOB], check)
   story65Problems(jobs[STORY65_JOB], check)
   for (const [name, job] of Object.entries(jobs))

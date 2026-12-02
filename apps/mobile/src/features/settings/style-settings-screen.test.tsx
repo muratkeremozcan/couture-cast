@@ -130,8 +130,11 @@ describe('CC-7.20 Profile style on native', () => {
     }
   )
 
-  it('[P1] [7.20-NATIVE] retries the same answers after a save failure, then reads and clears them', async () => {
-    let profile: StyleProfile = {
+  describe('[7.20-NATIVE] saved answers', () => {
+    // Two journeys split at the new visit. Each userEvent action is a real Playwright round
+    // trip that takes 1 s or more on a starved host; the single 12-action journey these replace
+    // timed out at 15 s mid-flow. The second visit starts from the answers the retry saved.
+    const SAVED_PROFILE: StyleProfile = {
       ...EMPTY_PROFILE,
       mood: 'cozy',
       palette: 'neutral',
@@ -139,69 +142,84 @@ describe('CC-7.20 Profile style on native', () => {
       fit: 'fitted',
       avoid: ['crop-top'],
     }
-    const writes: (UpdateStyleProfileInput | 'clear')[] = []
-    const reply = () =>
-      HttpResponse.json(styleProfileResponseSchema.parse({ data: profile }))
-    const unauthorized = () => new HttpResponse(null, { status: 401 })
-    const isMember = (request: Request) =>
-      request.headers.get('authorization') === `Bearer ${TOKEN}`
-    server.use(
-      http.get(PATH, ({ request }) => (isMember(request) ? reply() : unauthorized())),
-      http.patch(PATH, async ({ request }) => {
-        if (!isMember(request)) return unauthorized()
-        const patch = updateStyleProfileInputSchema.parse(await request.json())
-        writes.push(patch)
-        if (writes.length === 1) return new HttpResponse(null, { status: 503 })
-        profile = { ...profile, ...patch }
-        return reply()
-      }),
-      http.delete(PATH, ({ request }) => {
-        if (!isMember(request)) return unauthorized()
-        writes.push('clear')
-        profile = EMPTY_PROFILE
-        return reply()
-      })
-    )
 
-    const view = renderStyleSettings()
+    /**
+     * Serves the member's style profile from `initial` and records every write. The first
+     * PATCH answers 503; any other caller gets 401.
+     */
+    function serveStyleProfile(initial: StyleProfile) {
+      let profile = initial
+      const writes: (UpdateStyleProfileInput | 'clear')[] = []
+      const reply = () =>
+        HttpResponse.json(styleProfileResponseSchema.parse({ data: profile }))
+      const unauthorized = () => new HttpResponse(null, { status: 401 })
+      const isMember = (request: Request) =>
+        request.headers.get('authorization') === `Bearer ${TOKEN}`
+      server.use(
+        http.get(PATH, ({ request }) => (isMember(request) ? reply() : unauthorized())),
+        http.patch(PATH, async ({ request }) => {
+          if (!isMember(request)) return unauthorized()
+          const patch = updateStyleProfileInputSchema.parse(await request.json())
+          writes.push(patch)
+          if (writes.length === 1) return new HttpResponse(null, { status: 503 })
+          profile = { ...profile, ...patch }
+          return reply()
+        }),
+        http.delete(PATH, ({ request }) => {
+          if (!isMember(request)) return unauthorized()
+          writes.push('clear')
+          profile = EMPTY_PROFILE
+          return reply()
+        })
+      )
+      return writes
+    }
+
     const control = (name: string) => screen.getByTestId(`style-${name}`)
     const click = (name: string) => userEvent.click(control(name))
-    await waitFor(() =>
-      expect(control('mood-cozy')).toHaveAttribute('aria-pressed', 'true')
-    )
-    await click('tune-open')
-    expect(control('palette-neutral')).toHaveAttribute('aria-pressed', 'true')
-    await click('tune-skip')
-    expect(control('texture-smooth')).toHaveAttribute('aria-pressed', 'true')
-    expect(control('fit-fitted')).toHaveAttribute('aria-pressed', 'true')
-    await click('fit-relaxed')
-    await click('tune-next')
-    expect(await screen.findByRole('alert')).toBeVisible()
-    expect(control('fit-relaxed')).toHaveAttribute('aria-pressed', 'true')
-    await click('tune-next')
-    const avoid = await screen.findByTestId('style-avoid-crop-top')
-    expect(avoid).toHaveAttribute('aria-pressed', 'true')
-    expect(writes).toEqual([
-      { texture: 'smooth', fit: 'relaxed' },
-      { texture: 'smooth', fit: 'relaxed' },
-    ])
-    await click('tune-skip')
 
-    view.unmount()
-    renderStyleSettings()
-    await waitFor(() =>
-      expect(control('mood-cozy')).toHaveAttribute('aria-pressed', 'true')
-    )
-    await click('tune-open')
-    await click('tune-skip')
-    expect(control('fit-relaxed')).toHaveAttribute('aria-pressed', 'true')
-    await click('tune-skip')
-    await click('tune-skip')
-    await click('profile-clear')
-    await waitFor(() =>
-      expect(control('mood-cozy')).toHaveAttribute('aria-pressed', 'false')
-    )
-    expect(writes.at(-1)).toBe('clear')
-    expect(writes).toHaveLength(3)
+    it('[P1] [7.20-NATIVE] retries the same answers after a save failure', async () => {
+      const writes = serveStyleProfile(SAVED_PROFILE)
+      renderStyleSettings()
+      await waitFor(() =>
+        expect(control('mood-cozy')).toHaveAttribute('aria-pressed', 'true')
+      )
+      await click('tune-open')
+      expect(control('palette-neutral')).toHaveAttribute('aria-pressed', 'true')
+      await click('tune-skip')
+      expect(control('texture-smooth')).toHaveAttribute('aria-pressed', 'true')
+      expect(control('fit-fitted')).toHaveAttribute('aria-pressed', 'true')
+      await click('fit-relaxed')
+      await click('tune-next')
+      expect(await screen.findByRole('alert')).toBeVisible()
+      expect(control('fit-relaxed')).toHaveAttribute('aria-pressed', 'true')
+      await click('tune-next')
+      const avoid = await screen.findByTestId('style-avoid-crop-top')
+      expect(avoid).toHaveAttribute('aria-pressed', 'true')
+      expect(writes).toEqual([
+        { texture: 'smooth', fit: 'relaxed' },
+        { texture: 'smooth', fit: 'relaxed' },
+      ])
+    })
+
+    it('[P1] [7.20-NATIVE] reads the saved answers on a new visit, then clears them', async () => {
+      // The profile as the retry above leaves it.
+      const writes = serveStyleProfile({ ...SAVED_PROFILE, fit: 'relaxed' })
+      renderStyleSettings()
+      await waitFor(() =>
+        expect(control('mood-cozy')).toHaveAttribute('aria-pressed', 'true')
+      )
+      await click('tune-open')
+      await click('tune-skip')
+      expect(control('fit-relaxed')).toHaveAttribute('aria-pressed', 'true')
+      await click('tune-skip')
+      await click('tune-skip')
+      await click('profile-clear')
+      await waitFor(() =>
+        expect(control('mood-cozy')).toHaveAttribute('aria-pressed', 'false')
+      )
+      // Skipping every step wrote nothing; the clear is the visit's only write.
+      expect(writes).toEqual(['clear'])
+    })
   })
 })

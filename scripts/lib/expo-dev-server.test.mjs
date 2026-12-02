@@ -2,7 +2,12 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { METRO_RUNNING, expoStatusUrl, waitForExpoStatus } from './expo-dev-server.mjs'
+import {
+  METRO_RUNNING,
+  expoStatusUrl,
+  waitForExpoStatus,
+  warmLaunchBundle,
+} from './expo-dev-server.mjs'
 
 test('the readiness probe asks /status and never renders the web page', async (t) => {
   const paths = []
@@ -76,4 +81,80 @@ test('a server that accepts and never answers is cut at the deadline', async (t)
     /not running before 500 ms/
   )
   assert.ok(Date.now() - started < 1_500, `took ${Date.now() - started} ms`)
+})
+
+// Learning path Step 111: Expo SDK 55 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
+const ENTRY =
+  '/.expo/.virtual-metro-entry.bundle?platform=android&dev=true&hot=false&lazy=true'
+
+/** A dev server whose manifest names ENTRY on another host and whose bundle takes `buildMs`. */
+async function devServer(
+  t,
+  { buildMs = 0, bundle = 'bundle', status = 200, manifest } = {}
+) {
+  const requests = []
+  const server = createServer((req, res) => {
+    requests.push({ url: req.url, platform: req.headers['expo-platform'] })
+    if (req.url === '/') {
+      res.setHeader('content-type', 'application/expo+json')
+      return res.end(
+        manifest ??
+          JSON.stringify({ launchAsset: { url: `http://10.0.2.2:8081${ENTRY}` } })
+      )
+    }
+    if (req.url === ENTRY)
+      return setTimeout(() => {
+        res.statusCode = status
+        res.end(bundle)
+      }, buildMs)
+    res.statusCode = 404
+    res.end()
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => server.close())
+  return { base: `http://127.0.0.1:${server.address().port}`, requests }
+}
+
+test('the warm-up builds the bundle the manifest names, on the dev server, before it resolves', async (t) => {
+  const { base, requests } = await devServer(t, {
+    buildMs: 400,
+    bundle: 'x'.repeat(2048),
+  })
+  const started = Date.now()
+  const warm = await warmLaunchBundle(base, 'android')
+  // It waited for the build: the bundle's answer, not Metro's first byte, ends the warm-up.
+  assert.ok(Date.now() - started >= 400)
+  assert.equal(warm.bytes, 2048)
+  assert.ok(warm.seconds >= 0.4)
+  assert.deepEqual(requests, [
+    { url: '/', platform: 'android' },
+    { url: ENTRY, platform: undefined },
+  ])
+})
+
+test('a bundle that fails to build, an empty bundle or no launch asset each reject the warm-up', async (t) => {
+  const failing = await devServer(t, { status: 500, bundle: 'SyntaxError' })
+  await assert.rejects(
+    warmLaunchBundle(failing.base, 'android'),
+    /expo_launch_bundle_unavailable:500/
+  )
+  const empty = await devServer(t, { bundle: '' })
+  await assert.rejects(
+    warmLaunchBundle(empty.base, 'android'),
+    /expo_launch_bundle_unavailable:200/
+  )
+  const bare = await devServer(t, { manifest: '{}' })
+  await assert.rejects(
+    warmLaunchBundle(bare.base, 'android'),
+    /expo_manifest_no_launch_asset_url/
+  )
+})
+
+test('a bundle slower than the bound rejects at the bound', async (t) => {
+  const { base } = await devServer(t, { buildMs: 1_500 })
+  await assert.rejects(
+    warmLaunchBundle(base, 'ios', { timeoutMs: 300 }),
+    (error) => error.name === 'TimeoutError'
+  )
 })

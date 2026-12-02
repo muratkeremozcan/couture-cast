@@ -5,6 +5,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const test = require('node:test')
 const plist = require('@expo/plist').default
+const xcode = require('xcode')
 const {
   assertCommand,
   createExpoPrebuildFixture,
@@ -48,10 +49,38 @@ test(
       [
         'NSCameraUsageDescription',
         'NSFaceIDUsageDescription',
+        'NSLocalNetworkUsageDescription',
         'NSLocationWhenInUseUsageDescription',
         'NSPhotoLibraryAddUsageDescription',
         'NSPhotoLibraryUsageDescription',
       ]
+    )
+    // Story 6.15b (SDK 55): expo-dev-launcher asks for the local network so a Debug build finds
+    // Metro. Only its own key, text and Bonjour service may appear, because its Release build
+    // phase strips them only when the text is its default; that phase must sit on the app
+    // target, so no member's build ever asks for local network access.
+    assert.match(
+      info.NSLocalNetworkUsageDescription,
+      /^Expo Dev Launcher uses the local network/
+    )
+    assert.deepEqual(info.NSBonjourServices, ['_expo._tcp'])
+    const project = xcode.project(
+      path.join(root, 'ios/CoutureCast.xcodeproj/project.pbxproj')
+    )
+    project.parseSync()
+    const target = project.pbxTargetByName('CoutureCast')
+    const phases = project.hash.project.objects.PBXShellScriptBuildPhase
+    const strip = target.buildPhases
+      .map(({ value }) => phases[value])
+      .filter((phase) => phase?.name?.includes('Strip Local Network Keys for Release'))
+    assert.equal(strip.length, 1)
+    // ios-native run 46815842473: with no input the phase ran before ProcessInfoPlistFile and
+    // stripped nothing, so it must declare the processed Info.plist to run after it.
+    assert.deepEqual(strip[0].inputPaths, ['"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)"'])
+    // The project file keeps the script quoted, with its own quotes escaped.
+    assert.match(
+      strip[0].shellScript,
+      /if \[ \\?"\$CONFIGURATION\\?" != \\?"Debug\\?" \]/
     )
     const catalogs = fs.readdirSync(path.join(root, 'locales')).sort()
     assert.deepEqual(
@@ -321,7 +350,7 @@ test(
 )
 
 test('U-PLUGIN-MANIFEST: the share module merges one unexported provider and no permission, query or plugin', async () => {
-  const { AndroidConfig } = require('@expo/config-plugins')
+  const { AndroidConfig } = require('expo/config-plugins')
   const { mobileRoot } = require('./prebuild-test-helpers')
   const moduleRoot = path.join(mobileRoot, 'modules/share-card-native-share')
   const { manifest } = await AndroidConfig.Manifest.readAndroidManifestAsync(

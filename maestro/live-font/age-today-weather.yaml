@@ -1,0 +1,15 @@
+# Story 6.15 live font-scale proof (scripts/run-live-font-proof.mjs). Learning path Step 55.
+# CC-6.15b: brings Today to the aged weather the run set up (primeTodayWeather in
+# scripts/lib/live-font-weather.mjs). The tab return reads the ritual again past the device cache,
+# and the weather header's label then names the weather as last known.
+appId: ${MAESTRO_APP_ID}
+---
+- tapOn:
+    id: tab-wardrobe
+- tapOn:
+    id: tab-home
+- extendedWaitUntil:
+    visible:
+      id: weather-header
+      text: '.*Last known weather'
+    timeout: 30000

@@ -174,6 +174,14 @@ export default defineConfig({
         ),
       },
       {
+        // @expo/log-box (SDK 55) requires it; see the stub's header.
+        find: /^react-native\/Libraries\/Core\/Devtools\/getDevServer$/,
+        replacement: path.resolve(
+          __dirname,
+          './src/test-utils/mocks/react-native-dev-server.js'
+        ),
+      },
+      {
         // Only `app/_layout.tsx` imports it, as a side effect; see the stub's header.
         find: /^react-native-reanimated$/,
         replacement: path.resolve(

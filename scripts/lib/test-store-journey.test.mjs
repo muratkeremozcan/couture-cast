@@ -12,10 +12,12 @@ import {
   attributeRestore,
   attributeServerPath,
   evidenceRecord,
+  flowFailureEvidence,
   jsDevEvidence,
   journeyOptions,
   journeySteps,
   journeyVerdict,
+  MAESTRO_TAIL_LINES,
   premiumStatusPatterns,
   readData,
   redactMessage,
@@ -23,6 +25,8 @@ import {
   refreshPolicyFor,
   REFRESH_PATH,
   restoreBoundaryObserved,
+  SCREEN_ENTRY_CAP,
+  screenEvidence,
   SERVER_PATHS,
   signerSha256,
 } from './test-store-journey.mjs'
@@ -448,4 +452,87 @@ test('an unpaid cancel or failure fails when a refresh reached the API', () => {
     () => assertNoForwardedRefresh(log, at),
     code(/^test_store_unpaid_refresh_forwarded$/)
   )
+})
+
+// Learning path Step 111: Expo SDK 55 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
+// android-native run 46815846004: the open step's record ended at "Assert that ...", cut before
+// the assertion that failed, with nothing of the screen.
+const MEMBER_ID = '6f0c2a4e-1b7d-4c55-9a51-0f3e2d1c4b8a'
+const BEARER = 'eyJhbGciOiJub25lIn0.eyJzdWIiOiJtZW1iZXItMSJ9.couturecast-mobile-e2e'
+const maestroOutput = [
+  '\u001b[32mRunning on emulator-5554\u001b[0m',
+  ...Array.from({ length: 60 }, (_, at) => `    Tap on id: filler-${at}... COMPLETED`),
+  '    Run flow when Platform is ANDROID and id: android:id/aerr_wait is visible... SKIPPED',
+  '    Assert that id: tab-home is visible... FAILED',
+  `Element not found: Id matching regex: tab-home (member ${MEMBER_ID}, ${BEARER})`,
+  '',
+].join('\n')
+
+const androidHierarchy = JSON.stringify({
+  attributes: {},
+  children: [
+    {
+      attributes: { 'resource-id': 'android:id/content', text: '' },
+      children: [
+        {
+          attributes: { 'resource-id': '', text: 'Unable to load script.' },
+          children: [],
+        },
+        {
+          attributes: {
+            'resource-id': 'signed-in-as',
+            accessibilityText: `test-store-${MEMBER_ID}@example.com`,
+          },
+          children: [{ attributes: { text: 'Unable to load script.' }, children: [] }],
+        },
+      ],
+    },
+  ],
+})
+
+test('a failed flow keeps the failing assertion, the lines before it and the screen, redacted', () => {
+  const evidence = flowFailureEvidence({
+    output: maestroOutput,
+    hierarchy: `WARNING: noise\n${androidHierarchy}`,
+  })
+  assert.equal(evidence.maestroTail.length, MAESTRO_TAIL_LINES)
+  assert.equal(
+    evidence.maestroTail.at(-2),
+    '    Assert that id: tab-home is visible... FAILED'
+  )
+  assert.match(
+    evidence.maestroTail.at(-1),
+    /^Element not found: Id matching regex: tab-home/
+  )
+  assert.ok(evidence.maestroTail.some((line) => line.includes('aerr_wait is visible')))
+  assert.deepEqual(evidence.screen, {
+    captured: true,
+    ids: ['android:id/content', 'signed-in-as'],
+    labels: ['Unable to load script.', 'test-store-<redacted>@example.com'],
+  })
+  const kept = JSON.stringify(evidence)
+  for (const secret of [MEMBER_ID, BEARER, 'eyJ', '\u001b['])
+    assert.ok(!kept.includes(secret), secret)
+})
+
+test('a screen read that failed or is not JSON says so, and the lists stay capped', () => {
+  assert.deepEqual(flowFailureEvidence({ output: 'boom', hierarchy: null }), {
+    maestroTail: ['boom'],
+    screen: { captured: false },
+  })
+  assert.deepEqual(screenEvidence('maestro: no device'), {
+    captured: false,
+    reason: 'hierarchy_not_json',
+  })
+  const wide = screenEvidence(
+    JSON.stringify({
+      attributes: {},
+      children: Array.from({ length: SCREEN_ENTRY_CAP + 20 }, (_, at) => ({
+        attributes: { 'resource-id': `row-${at}`, text: `Row ${at}` },
+      })),
+    })
+  )
+  assert.equal(wide.ids.length, SCREEN_ENTRY_CAP)
+  assert.equal(wide.labels.length, SCREEN_ENTRY_CAP)
 })

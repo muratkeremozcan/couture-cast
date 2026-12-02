@@ -121,6 +121,7 @@ import {
   readComposerLayout,
   runStory69ShareSheet,
 } from './lib/story69-share-sheet.mjs'
+import { EXPO_GO_SDK_VERSION } from './lib/expo-go-version.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const argv = process.argv.slice(2)
@@ -1410,7 +1411,7 @@ if (command === 'prebuild') {
       await import('../node_modules/@expo/cli/build/src/utils/downloadExpoGoAsync.js')
     ).default
     const downloaded = await expoDownloads.downloadExpoGoAsync('ios', {
-      sdkVersion: '54.0.0',
+      sdkVersion: EXPO_GO_SDK_VERSION,
     })
     privateJson('expo-go-owned-install.json', {
       device,

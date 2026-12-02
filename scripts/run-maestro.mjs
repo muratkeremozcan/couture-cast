@@ -150,7 +150,7 @@ import {
   EXPO_GO_FACE_COVER_FLOW,
   expoGoFaceCoverFixture,
 } from './lib/story101-expo-go-fixture.mjs'
-import { EXPO_GO_VERSION } from './lib/expo-go-version.mjs'
+import { EXPO_GO_SDK_VERSION, EXPO_GO_VERSION } from './lib/expo-go-version.mjs'
 import { syntheticEmail } from './lib/synthetic-account.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
@@ -176,7 +176,7 @@ const mobilePackageJson = JSON.parse(
 const expoSdkMajor = String(mobilePackageJson.dependencies?.expo ?? '').match(/\d+/)?.[0]
 const EXPO_SDK_VERSION =
   process.env.MOBILE_E2E_EXPO_SDK_VERSION ||
-  (expoSdkMajor ? `${expoSdkMajor}.0.0` : '54.0.0')
+  (expoSdkMajor ? `${expoSdkMajor}.0.0` : EXPO_GO_SDK_VERSION)
 const cliArgs = process.argv.slice(2)
 let cliPlatform
 const FLOW_PATHS = []

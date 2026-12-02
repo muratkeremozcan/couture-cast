@@ -17,7 +17,13 @@ import {
   GOOGLE_JOB,
   GOOGLE_PREBUILD_ENV,
   GOOGLE_SCRIPT,
+  JOBS,
   LIMITS,
+  LIVE_FONT_ARTIFACTS,
+  LIVE_FONT_EMULATOR,
+  LIVE_FONT_ENV,
+  LIVE_FONT_JOB,
+  LIVE_FONT_RUN,
   MINIFIED_EVIDENCE,
   NETWORK_JOB,
   NETWORK_SCRIPT,
@@ -25,6 +31,8 @@ import {
   RELEASE_ABI_LIST,
   RELEASE_BUILD,
   RELEASE_JOB,
+  TEST_STORE_JOB,
+  UPGRADE_JOB,
   androidNativeProblems,
   readAndroidNative,
 } from './android-native-workflow.mjs'
@@ -64,10 +72,20 @@ describe('android-native.yml', () => {
     ])
     assert.deepEqual(Object.keys(workflow.jobs).sort(), [
       GOOGLE_JOB,
+      LIVE_FONT_JOB,
       NETWORK_JOB,
       RELEASE_JOB,
+      TEST_STORE_JOB,
+      UPGRADE_JOB,
     ])
-    assert.deepEqual(LIMITS, { [RELEASE_JOB]: 120, [NETWORK_JOB]: 60, [GOOGLE_JOB]: 75 })
+    assert.deepEqual(LIMITS, {
+      [RELEASE_JOB]: 120,
+      [NETWORK_JOB]: 60,
+      [GOOGLE_JOB]: 75,
+      [LIVE_FONT_JOB]: 150,
+      [TEST_STORE_JOB]: 120,
+      [UPGRADE_JOB]: 150,
+    })
     for (const [name, limit] of Object.entries(LIMITS)) {
       assert.equal(workflow.jobs[name]['runs-on'], 'ubuntu-latest')
       assert.equal(workflow.jobs[name]['timeout-minutes'], limit)
@@ -147,13 +165,13 @@ describe('android-native.yml', () => {
   rejected('a third job', /holds exactly/, (workflow) => {
     workflow.jobs.extra = { 'runs-on': 'ubuntu-latest', steps: [{ run: 'echo' }] }
   })
-  rejected('a secret in reach', /reads no secret/, (workflow) => {
+  rejected('a secret in reach', /may not read a secret/, (workflow) => {
     step(release(workflow), (row) => row.id === 'android_build').env.TOKEN =
       '${{ secrets.EXPO_TOKEN }}'
   })
 
   // Each job.
-  for (const name of [RELEASE_JOB, NETWORK_JOB, GOOGLE_JOB]) {
+  for (const name of JOBS) {
     const job = (workflow) => workflow.jobs[name]
     rejected(
       `${name} on macOS`,
@@ -189,6 +207,10 @@ describe('android-native.yml', () => {
         job(w).steps.find((row) => row['timeout-minutes'])['timeout-minutes'] = 600
       }
     )
+  }
+  // The live font legs upload two artifacts (android-native.yml android-live-font below).
+  for (const name of [RELEASE_JOB, NETWORK_JOB, GOOGLE_JOB]) {
+    const job = (workflow) => workflow.jobs[name]
     // The evidence upload is the job's last upload; a Supabase start-log upload may precede it.
     const upload = (w) =>
       job(w)
@@ -703,4 +725,216 @@ describe('android-native.yml android-google-sign-in', () => {
     /does not execute: node scripts\/run-google-native/,
     (_, script) => script.replace(/^node scripts\/run-google-native.*$/m, '')
   )
+})
+
+// Learning path Step 111: Expo SDK 55 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
+// Story 6.15b AC3: the live font-scale proof legs, nightly and on dispatch, one per build and
+// screen, each uploading its proof only after the secret scan cleared it.
+describe('android-native.yml android-live-font', () => {
+  const live = (workflow) => workflow.jobs[LIVE_FONT_JOB]
+  const row = (workflow, predicate) => step(live(workflow), predicate)
+  const upload = (workflow, which) =>
+    row(workflow, (item) => item.with?.name === LIVE_FONT_ARTIFACTS[which].name)
+  const move = (workflow, id, beforeId) => {
+    const rows = live(workflow).steps
+    const [moved] = rows.splice(
+      rows.findIndex((item) => item.id === id),
+      1
+    )
+    rows.splice(
+      rows.findIndex((item) => item.id === beforeId),
+      0,
+      moved
+    )
+  }
+
+  test('eight legs prove their screen on the emulator and upload the scanned proof', () => {
+    const job = live(source.workflow)
+    assert.deepEqual(job.strategy.matrix, {
+      build: ['release', 'debug'],
+      screen: ['home', 'community', 'settings', 'composer'],
+    })
+    assert.deepEqual(job.env, LIVE_FONT_ENV)
+    assert.deepEqual(
+      step(job, (item) => item.id === 'live_font').with,
+      LIVE_FONT_EMULATOR
+    )
+    assert.equal(step(job, (item) => item.id === 'live_font').with.script, LIVE_FONT_RUN)
+    assert.deepEqual(upload(source.workflow, 'proof').with, LIVE_FONT_ARTIFACTS.proof)
+    assert.deepEqual(upload(source.workflow, 'host').with, LIVE_FONT_ARTIFACTS.host)
+  })
+
+  for (const [title, change] of [
+    [
+      'a leg matrix without the debug client',
+      (w) => (live(w).strategy.matrix.build = ['release']),
+    ],
+    [
+      'a leg matrix without the composer',
+      (w) => (live(w).strategy.matrix.screen = ['home', 'community', 'settings']),
+    ],
+    ['one leg cancelling the others', (w) => (live(w).strategy['fail-fast'] = true)],
+  ])
+    rejected(title, /one leg per build/, change)
+  // Review finding 5: approved evidence paths never collide across runs or attempts.
+  for (const [what, from] of [
+    [
+      'a proof directory shared by every run',
+      '-${{ github.run_id }}-${{ github.run_attempt }}',
+    ],
+    ['a proof directory shared by every attempt', '-${{ github.run_attempt }}'],
+  ])
+    rejected(what, /proof directory/, (w) => {
+      assert.ok(live(w).env.LIVE_FONT_PROOF.includes(from), from)
+      live(w).env.LIVE_FONT_PROOF = live(w).env.LIVE_FONT_PROOF.replace(from, '')
+    })
+  const manifest = (w) => row(w, (item) => item.id === 'input_manifest')
+  rejected('a proof without its input manifest', /the input manifest must exist/, (w) => {
+    live(w).steps = live(w).steps.filter((item) => item.id !== 'input_manifest')
+  })
+  rejected(
+    'a manifest written outside the proof',
+    /the input manifest does not execute/,
+    (w) => {
+      manifest(w).run = manifest(w).run.replace(
+        '"$LIVE_FONT_PROOF/manifest.json"',
+        '"$RUNNER_TEMP/manifest.json"'
+      )
+    }
+  )
+  rejected('a manifest of another leg', /the input manifest does not execute/, (w) => {
+    manifest(w).run = manifest(w).run.replace('--leg live-font', '--leg ios-build')
+  })
+  rejected(
+    'a manifest whose failure is ignored',
+    /the input manifest must exist/,
+    (w) => {
+      manifest(w).run = manifest(w).run.replace(
+        'manifest.json"',
+        'manifest.json" || true'
+      )
+    }
+  )
+  rejected(
+    'a manifest recorded after the install',
+    /before the install and the proof/,
+    (w) => {
+      const rows = live(w).steps
+      const [moved] = rows.splice(rows.indexOf(manifest(w)), 1)
+      rows.splice(
+        rows.findIndex((item) => item.uses === './.github/actions/install') + 1,
+        0,
+        moved
+      )
+    }
+  )
+  rejected('a proof directory shared by every leg', /proof directory/, (w) => {
+    live(w).env.LIVE_FONT_PROOF =
+      '_bmad-output/test-artifacts/story-6-15/runs/live-font-ci/proof'
+  })
+  rejected('a leg without its screen', /proof directory/, (w) => {
+    delete live(w).env.LIVE_FONT_SCREEN
+  })
+  rejected('the proof uploaded unscanned', /only once the scan cleared it/, (w) => {
+    upload(w, 'proof').if = 'always()'
+  })
+  rejected('the proof uploaded before the scan', /only once the scan cleared it/, (w) => {
+    const rows = live(w).steps
+    const [proof] = rows.splice(rows.indexOf(upload(w, 'proof')), 1)
+    rows.splice(
+      rows.findIndex((item) => item.id === 'live_font_scan'),
+      0,
+      proof
+    )
+  })
+  rejected('a second proof upload', /only once the scan cleared it/, (w) => {
+    const rows = live(w).steps
+    rows.push({
+      ...upload(w, 'proof'),
+      if: 'always()',
+      with: { ...upload(w, 'proof').with },
+    })
+  })
+  rejected('the proof kept for 90 days', /only once the scan cleared it/, (w) => {
+    upload(w, 'proof').with['retention-days'] = 90
+  })
+  rejected('the scan removed', /the secret scan must exist/, (w) => {
+    live(w).steps = live(w).steps.filter((item) => item.id !== 'live_font_scan')
+  })
+  rejected('a scan whose failure is ignored', /the secret scan must exist/, (w) => {
+    const scan = row(w, (item) => item.id === 'live_font_scan')
+    scan.run = `${scan.run} || true`
+  })
+  rejected('a scan of another directory', /the secret scan does not execute/, (w) => {
+    row(w, (item) => item.id === 'live_font_scan').run =
+      'node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP" "$CC68_HARNESS_DIR"'
+  })
+  rejected(
+    'a build that skips the leg script and its probe environment',
+    /the build does not execute/,
+    (w) => {
+      row(w, (item) => item.id === 'live_font_build').run =
+        'node scripts/run-story68-native.mjs build --platform android'
+    }
+  )
+  rejected('the build after the emulator', /enable KVM, run the proof/, (w) =>
+    move(w, 'live_font_build', 'live_font_scan')
+  )
+  // CodeRabbit on PR 343.
+  rejected('a shallow live font checkout', /check out the whole history/, (w) => {
+    delete live(w).steps[0].with
+  })
+  rejected('the secret scan before the proof', /run the proof, then scan it/, (w) =>
+    move(w, 'live_font_scan', 'live_font')
+  )
+  for (const which of ['proof', 'host'])
+    rejected(
+      `a ${which} upload named without its run attempt`,
+      /must name its run attempt/,
+      (w) => {
+        const row = upload(w, which)
+        row.with.name = row.with.name.replace('-${{ github.run_attempt }}', '')
+      }
+    )
+  rejected(
+    'a proof upload that overwrites the first attempt',
+    /must name its run attempt/,
+    (w) => {
+      upload(w, 'proof').with.overwrite = true
+    }
+  )
+  rejected(
+    'host evidence uploaded before it is selected',
+    /select and scan the host evidence/,
+    (w) => {
+      const rows = live(w).steps
+      const at = rows.findIndex(
+        (item) => item.run === 'node scripts/e2e-share-card/public-evidence.mjs'
+      )
+      const [select] = rows.splice(at, 1)
+      rows.splice(rows.indexOf(upload(w, 'host')) + 1, 0, select)
+    }
+  )
+  rejected('host evidence never selected', /select and scan the host evidence/, (w) => {
+    live(w).steps = live(w).steps.filter(
+      (item) => item.run !== 'node scripts/e2e-share-card/public-evidence.mjs'
+    )
+  })
+  rejected('the emulator beside the build daemons', /stop its daemons/, (w) => {
+    live(w).steps = live(w).steps.filter(
+      (item) => !String(item.run).includes('stop-gradle-daemons.sh')
+    )
+  })
+  rejected('the proof without the owned services', /owned auth, API and Metro/, (w) => {
+    live(w).steps = live(w).steps.filter(
+      (item) => !String(item.run).includes('run-story68-native.mjs metro')
+    )
+  })
+  rejected('the proof on an API 35 emulator', /on an API 36 emulator/, (w) => {
+    row(w, (item) => item.id === 'live_font').with['api-level'] = 35
+  })
+  rejected('the proof after a failed build', /after every earlier success/, (w) => {
+    row(w, (item) => item.id === 'live_font').if = 'always()'
+  })
 })

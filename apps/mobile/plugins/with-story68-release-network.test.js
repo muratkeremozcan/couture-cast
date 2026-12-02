@@ -221,11 +221,11 @@ describe('story68 release network plugin', () => {
           fs.writeFileSync(path.join(root, 'app.json'), JSON.stringify(app))
           const plugin =
             kind === 'manifest'
-              ? `const { withAndroidManifest } = require('@expo/config-plugins')
+              ? `const { withAndroidManifest } = require('expo/config-plugins')
 module.exports = config => withAndroidManifest(config, mod => { mod.modResults.manifest.application[0].$['android:networkSecurityConfig'] = '@xml/existing_policy'; return mod })`
               : `const fs = require('node:fs')
 const path = require('node:path')
-const { withDangerousMod } = require('@expo/config-plugins')
+const { withDangerousMod } = require('expo/config-plugins')
 module.exports = config => withDangerousMod(config, ['android', mod => { const file = path.join(mod.modRequest.platformProjectRoot, 'app/src/main/res/xml/cc68_release_proof_network_security.xml'); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, '<network-security-config />'); return mod }])`
           fs.writeFileSync(path.join(root, 'plugins/with-network-conflict.js'), plugin)
         })
@@ -339,7 +339,7 @@ module.exports = config => withDangerousMod(config, ['android', mod => { const f
         fs.writeFileSync(
           path.join(root, 'plugins/with-normal-network.js'),
           `
-const { withAndroidManifest } = require('@expo/config-plugins')
+const { withAndroidManifest } = require('expo/config-plugins')
 module.exports = config => withAndroidManifest(config, mod => {
   mod.modResults.manifest.application[0].$['android:networkSecurityConfig'] = '@xml/normal_policy'
   return mod

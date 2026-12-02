@@ -60,6 +60,15 @@ function render(args: unknown[]) {
     .join(' ')
 }
 
+/**
+ * Fails when the environment reported a signal since the last check, and clears them. Every
+ * test runs it after it ends; expo-env-setup.spec.ts runs it directly to prove a signal fails.
+ */
+export function assertNoUnwantedSignals() {
+  const found = seen.splice(0)
+  expect(found, 'unwanted signals from the test environment').toEqual([])
+}
+
 export function failOnUnwantedConsoleOutput() {
   for (const channel of ['warn', 'error'] as const) {
     const forward = console[channel].bind(console)
@@ -70,13 +79,9 @@ export function failOnUnwantedConsoleOutput() {
         reportUnwantedEnvironmentSignal(`${channel}: ${text}`)
     }
   }
-  const check = () => {
-    const found = seen.splice(0)
-    expect(found, 'unwanted signals from the test environment').toEqual([])
-  }
-  afterEach(check)
+  afterEach(assertNoUnwantedSignals)
   afterAll(() => {
     finished = true
-    check()
+    assertNoUnwantedSignals()
   })
 }

@@ -1,6 +1,8 @@
 // Learning path Step 48: Safe branded share-card export.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-48-safe-branded-share-card-export
+// Step 111 (Story 6.15b): the owned Metro listens on IPv4 under Expo SDK 55.
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
@@ -20,9 +22,13 @@ test('the iOS Metro runs with lazy bundling disabled and keeps the build environ
 test('Android and unspecified platforms leave Expo lazy bundling untouched', () => {
   const build = { STORY68_NATIVE_TEST_BUILD: '1' }
   for (const platform of ['android', undefined, 'web']) {
-    const env = metroServerEnv(build, platform)
+    const env = metroServerEnv(build, platform, undefined)
     assert.equal('EXPO_NO_METRO_LAZY' in env, false, String(platform))
-    assert.deepEqual(env, { ...build, EXPO_OFFLINE: '1' })
+    assert.deepEqual(env, {
+      ...build,
+      EXPO_OFFLINE: '1',
+      NODE_OPTIONS: '--dns-result-order=ipv4first',
+    })
   }
   assert.notEqual(metroServerEnv(build, 'android'), build)
 })
@@ -89,4 +95,46 @@ test('only the iOS Metro runs a single transform worker, and the installed Expo 
   assert.match(cli, /--max-workers/)
   const harness = fs.readFileSync(`${root}scripts/run-story68-native.mjs`, 'utf8')
   assert.match(harness, /\.\.\.metroServerArgs\(platform\)/)
+})
+
+// Story 6.15b: @expo/cli 55 listens on 'localhost', which Node resolved to [::1] only, so the
+// harness's curl to 127.0.0.1:8089 was refused (curl exit 7) in every Android live font and Test
+// Store leg of run 46815846004.
+test('the installed Expo CLI listens on the name localhost under --localhost', () => {
+  const cli = fs.readFileSync(
+    `${root}node_modules/@expo/cli/build/src/start/server/metro/MetroBundlerDevServer.js`,
+    'utf8'
+  )
+  assert.match(
+    cli,
+    /host: options\.location\.hostType === 'localhost' \? 'localhost' : undefined/
+  )
+})
+
+test('every owned Metro resolves localhost IPv4 first and keeps the NODE_OPTIONS it inherits', () => {
+  for (const platform of ['ios', 'android', undefined])
+    assert.equal(
+      metroServerEnv({}, platform, undefined).NODE_OPTIONS,
+      '--dns-result-order=ipv4first',
+      String(platform)
+    )
+  assert.equal(
+    metroServerEnv({}, 'android', '--max-old-space-size=8192').NODE_OPTIONS,
+    '--max-old-space-size=8192 --dns-result-order=ipv4first'
+  )
+  assert.equal(
+    metroServerEnv({ NODE_OPTIONS: '--trace-warnings' }, 'ios', '--inspect').NODE_OPTIONS,
+    '--trace-warnings --dns-result-order=ipv4first'
+  )
+})
+
+test('a server under those NODE_OPTIONS that listens on localhost answers on 127.0.0.1', () => {
+  const listen =
+    "const s=require('node:net').createServer();s.listen(0,'localhost',()=>{console.log(s.address().address);s.close()})"
+  const run = (options) =>
+    spawnSync(process.execPath, ['-e', listen], {
+      env: { ...process.env, NODE_OPTIONS: options },
+      encoding: 'utf8',
+    }).stdout.trim()
+  assert.equal(run(metroServerEnv({}, 'android', undefined).NODE_OPTIONS), '127.0.0.1')
 })

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import test from 'node:test'
 import {
   DEV_CLIENT_APP,
@@ -7,6 +8,7 @@ import {
   RELEASE_APP,
   finishOwnedStartup,
   probeAppPath,
+  upgradeBaseApp,
   settleHostLoad,
 } from './native-ios-startup-probe.mjs'
 
@@ -191,4 +193,28 @@ test('a native-flow probe installs the client unless --app names the Release app
     ['--for-native-flow', '--app', `${RELEASE_APP}/../../Debug-iphonesimulator/x.app`],
   ])
     assert.throws(() => probeAppPath(argv), /owned_story68_app_path_required/)
+})
+
+// Story 6.15b: ios-upgrade boots on the previous step's Release app (run 46815842473 refused it).
+test('a native-flow probe installs the upgrade base app the workflow names, and no other', () => {
+  const env = { RUNNER_TEMP: '/runner/temp' }
+  const base = '/runner/temp/upgrade/base-CoutureCastStory68.app'
+  assert.equal(upgradeBaseApp(env), base)
+  assert.equal(probeAppPath(['--for-native-flow', '--app', base], env), base)
+  assert.throws(
+    () =>
+      probeAppPath(
+        ['--for-native-flow', '--app', '/elsewhere/upgrade/base-CoutureCastStory68.app'],
+        env
+      ),
+    /owned_story68_app_path_required/
+  )
+  const workflow = fs.readFileSync(
+    new URL('../../.github/workflows/ios-native-jobs.yml', import.meta.url),
+    'utf8'
+  )
+  assert.match(
+    workflow,
+    /native-ios-startup-probe\.mjs --for-native-flow --app "\$RUNNER_TEMP\/upgrade\/base-CoutureCastStory68\.app"/
+  )
 })

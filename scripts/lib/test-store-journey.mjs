@@ -209,6 +209,62 @@ export function redactMessage(message) {
   return text.length > MESSAGE_CAP ? `${text.slice(0, MESSAGE_CAP)}...` : text
 }
 
+// Learning path Step 111: Expo SDK 55 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
+//
+// Story 6.15b: android-native run 46815846004 failed every Test Store leg's open step, and the
+// evidence kept only the first MESSAGE_CAP characters of the last 900 of Maestro's output, which
+// ended before the failing assertion, and nothing of the screen. A failed flow now keeps the last
+// MAESTRO_TAIL_LINES lines of that output and the ids and labels on screen after it, each line
+// redacted like any message.
+export const MAESTRO_TAIL_LINES = 40
+export const SCREEN_ENTRY_CAP = 80
+// Terminal colour codes: ESC, `[`, parameters, a final letter.
+const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*[A-Za-z]`, 'g')
+
+/** The ids and labels of a `maestro hierarchy` answer, each list unique and capped. */
+export function screenEvidence(hierarchy) {
+  if (hierarchy === null || hierarchy === undefined) return { captured: false }
+  const text = String(hierarchy)
+  let root
+  try {
+    root = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1))
+  } catch {
+    return { captured: false, reason: 'hierarchy_not_json' }
+  }
+  const ids = new Set()
+  const labels = new Set()
+  const visit = (node) => {
+    if (!node || typeof node !== 'object') return
+    const attributes = node.attributes ?? {}
+    const id = attributes['resource-id']
+    if (id) ids.add(redactMessage(id))
+    for (const label of [attributes.text, attributes.accessibilityText])
+      if (typeof label === 'string' && label.trim())
+        labels.add(redactMessage(label.trim()))
+    for (const child of node.children ?? []) visit(child)
+  }
+  visit(root)
+  return {
+    captured: true,
+    ids: [...ids].slice(0, SCREEN_ENTRY_CAP),
+    labels: [...labels].slice(0, SCREEN_ENTRY_CAP),
+  }
+}
+
+/** What a failed flow leaves in the evidence: Maestro's last lines and the screen after it. */
+export function flowFailureEvidence({ output, hierarchy }) {
+  const lines = String(output ?? '')
+    .replace(ANSI, '')
+    .split(/\r?\n/)
+    .map((line) => line.trimEnd())
+    .filter((line) => line.trim())
+  return {
+    maestroTail: lines.slice(-MAESTRO_TAIL_LINES).map(redactMessage),
+    screen: screenEvidence(hierarchy),
+  }
+}
+
 /**
  * TEA-18: which path delivered the entitlement now on the server.
  *

@@ -1,0 +1,17 @@
+# Learning path Step 111: Expo SDK 55 upgrade.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
+# Story 6.15b review finding 7 (spec-6-15 D13): after the update ${MAESTRO_LOCALE}, chosen on the
+# previous build, is still the selected language: the screen disables the current locale's
+# button.
+appId: ${MAESTRO_APP_ID}
+---
+- runFlow: open-language.yaml
+- scrollUntilVisible:
+    element:
+      id: 'locale-btn-${MAESTRO_LOCALE}'
+    direction: DOWN
+    centerElement: false
+    timeout: 15000
+- assertVisible:
+    id: 'locale-btn-${MAESTRO_LOCALE}'
+    enabled: false

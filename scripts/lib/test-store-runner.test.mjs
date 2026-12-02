@@ -82,7 +82,15 @@ function fakeIo({ server, faults = {} }) {
     if (server === 'preview' && !faults.noWebhook) paid = true
   }
   const handlers = {
-    'open-premium': () => launches.push('opened'),
+    'open-premium': () => {
+      launches.push('opened')
+      if (faults.openDiagnostics) {
+        const error = new Error('test_store_command_failed: maestro open-premium.yaml:1')
+        error.code = 'test_store_command_failed'
+        error.diagnostics = faults.openDiagnostics
+        throw error
+      }
+    },
     'assert-entitled': () => {
       if (!paid) throw new Error('maestro: premium-status-line active not visible')
     },
@@ -133,7 +141,11 @@ function fakeIo({ server, faults = {} }) {
     flows,
     policies,
     async preflight() {
-      return { userId: 'member-1', ledger: 'pull answered 200' }
+      return {
+        userId: 'member-1',
+        ledger: 'pull answered 200',
+        ...(faults.metroBundle ? { metroBundle: faults.metroBundle } : {}),
+      }
     },
     async launch() {
       launches.push('launch')
@@ -499,4 +511,32 @@ test('every code the journey can raise prints as itself', () => {
     records: codes.map((error) => ({ pass: false, error })),
   }).errors
   assert.deepEqual(printed, codes)
+})
+
+// Learning path Step 111: Expo SDK 55 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
+test('a failed flow keeps its Maestro tail and screen in the step record', async () => {
+  const diagnostics = {
+    maestroTail: ['Assert that id: tab-home is visible... FAILED'],
+    screen: { captured: true, ids: ['android:id/aerr_wait'], labels: ['Wait'] },
+  }
+  const { records, verdict } = await run('local', 'purchase', {
+    openDiagnostics: diagnostics,
+  })
+  assert.deepEqual(verdict.failed, ['open'])
+  const open = records.at(-1)
+  assert.equal(open.error, 'test_store_command_failed')
+  assert.deepEqual(open.diagnostics, diagnostics)
+  // A step that failed without any keeps the record as before.
+  const { records: plain } = await run('local', 'purchase', { refreshOnCancel: true })
+  assert.equal('diagnostics' in plain.at(-1), false)
+})
+
+test('the preflight record names how long Metro took to build the launch bundle', async () => {
+  const { records } = await run('local', 'purchase', {
+    metroBundle: { bytes: 1024, seconds: 212.4 },
+  })
+  assert.deepEqual(records[0].metroBundle, { bytes: 1024, seconds: 212.4 })
+  const { records: without } = await run('local', 'purchase', {})
+  assert.equal('metroBundle' in without[0], false)
 })

@@ -7,6 +7,9 @@
 **Project Level:** Level 3  
 **Target Scale:** 2–3 cross-functional squads with shared moderation support
 
+_Updated: 2026-12-01: CC-6.15b to CC-6.15e rule 2 takes native evidence from dispatched CI
+runs on the head SHA (coordinator ruling after local builds filled the shared disk)._
+
 _Updated: 2026-12-01: added Epic 8 (deferred backlog burn-down) and split CC-6.15b into one
 story per Expo SDK step (CC-6.15b to CC-6.15e)._
 
@@ -752,8 +755,10 @@ until deploys resume and store accounts exist._
    build on Android and iOS, every D9 suite is green with no skipped, quarantined or
    expected-failure test, native evidence passes on the exact head SHA (CX-10), and the step's
    row in the D1 table is ticked with its PR number.
-2. No macOS runner job runs on the pull request. iOS evidence is a recorded local run on the head
-   SHA, and the next step opens only after a green nightly on main.
+2. No macOS runner job runs on the pull request. Native evidence for the head SHA comes from
+   `ios-native.yml` and `android-native.yml` dispatched on that SHA (coordinator, 2026-12-01:
+   native builds run in CI only after local builds filled the shared disk), and the next step
+   opens only after a green nightly on main.
 
 **Story CC-6.15b: Expo SDK 55 upgrade**
 As a member, I want the app on Expo SDK 55, so that the path to the live font-scale fix in SDK 58
@@ -793,6 +798,13 @@ media changes that SDK requires.
    **Prerequisites:** CC-6.15b.
    **Sources:** spec-6-15 D1 table row 2 (line 62), Step 2 entry criterion (line 66), task line
    274, D12, D14.
+   **Dev Notes:** CC-6.15b applies `patches/react-native-screens+4.23.0.patch` (the upstream
+   removal listener fix, react-native-screens PR 4413, v4 backport PR 4637) on postinstall, since
+   4.23.0 crashed Android in `MountingCoordinator::pullTransaction`. When this step moves
+   react-native-screens to 4.28.0 or later, delete the patch, its guard test
+   (`scripts/lib/react-native-screens-listener-patch.test.mjs`) and the `patch-package` postinstall
+   together. Below 4.28.0, rebase the backport onto the new version and rename the patch; the
+   guard test fails until one of the two is done.
 
 **Story CC-6.15d: Expo SDK 57 upgrade**
 As a member, I want the app on Expo SDK 57, so that the memory regression is fixed and the release

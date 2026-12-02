@@ -188,29 +188,28 @@ function composerGeometry(platform, androidDensity, captures) {
   }
 }
 
-/** The fields that name a residual entry: one entry per leg, run timezone and weather banner. */
-const ENTRY_IDENTITY = [
-  'platform',
-  'build',
-  'screen',
-  'from',
-  'to',
-  'timezone',
-  'weatherBanner',
-]
+/**
+ * The fields that name a residual entry: one entry per leg, run timezone and weather banner. A
+ * leg is the platform, the build label, the React Native version the build bundles (read from
+ * the test-build marker, so a label reused across an SDK step never borrows the earlier SDK's
+ * approval; Story 6.15b AC3), the screen and the scale change.
+ */
+const ENTRY_LEG = ['platform', 'build', 'reactNativeVersion', 'screen', 'from', 'to']
+const ENTRY_IDENTITY = [...ENTRY_LEG, 'timezone', 'weatherBanner']
 const sameIdentity = (a, b) =>
   ENTRY_IDENTITY.every((field) => String(a[field]) === String(b[field]))
 
 /**
- * The baseline entry that judges a leg: the one for its platform, build, screen, from, to,
- * timezone and weather banner. Without one, an entry for the same leg in another timezone or
+ * The baseline entry that judges a leg: the one for its platform, build, bundled React Native
+ * version, screen, from, to, timezone and weather banner. Without one, an entry for the same leg in another timezone or
  * banner state (in that order), so the leg reports live_font_residual_environment_differs and
  * proposes the entry for its own environment; undefined when the leg has no entry at all.
  */
 export function residualBaselineFor(entries, leg) {
+  // An entry missing a field (one written before 6.15b has no reactNativeVersion) judges nothing.
   const sameLeg = entries.filter((entry) =>
-    ENTRY_IDENTITY.slice(0, 5).every(
-      (field) => String(entry[field]) === String(leg[field])
+    ENTRY_LEG.every(
+      (field) => entry[field] !== undefined && String(entry[field]) === String(leg[field])
     )
   )
   return (
@@ -225,7 +224,8 @@ export function residualBaselineFor(entries, leg) {
  * with full text), `launch()`, `setScale(scale)`, `navigate()`, `capture(stage, scale)`,
  * `settle(stage, scale)` and `fullText(capture)` for the live launch, and `update()`/`revert()`.
  * `timezone` is the device timezone of the run and `weatherBanner` the banner state it set up; a
- * residual entry approves only in its own.
+ * residual entry approves only in its own. An optional `witness()` records what the device shows
+ * when the journey stops on an error (failureWitness).
  */
 export async function runScreenJourney({
   io,
@@ -326,6 +326,7 @@ export async function runScreenJourney({
       const residualBaseline = residualBaselineFor(residualBaselines, {
         platform,
         build: label,
+        reactNativeVersion,
         screen: name,
         from,
         to,
@@ -368,6 +369,7 @@ export async function runScreenJourney({
         leg.residualProposal = {
           platform,
           build: label,
+          reactNativeVersion,
           screen: name,
           from: String(from),
           to: String(to),
@@ -389,8 +391,26 @@ export async function runScreenJourney({
     }
   } catch (error) {
     report.error = failure(error)
+    const witness = await failureWitness(io)
+    if (witness) report.error.witness = witness
   }
   return report
+}
+
+/**
+ * CC-6.15b (iOS run 46815842473, community): a journey that stops on a failed flow kept nothing
+ * of the screen it stopped on, so the report could not say what showed instead of the anchor.
+ * `io.witness()` saves the screen there and resolves to what it saved (file names, whether the
+ * app still runs); a witness that fails itself is recorded as its error and never replaces the
+ * journey's own. Undefined when `io` has no witness.
+ */
+async function failureWitness(io) {
+  if (typeof io.witness !== 'function') return undefined
+  try {
+    return await io.witness()
+  } catch (error) {
+    return { error: error?.message ?? String(error) }
+  }
 }
 
 /**

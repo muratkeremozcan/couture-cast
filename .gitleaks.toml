@@ -14,6 +14,9 @@ paths = [
   '''packages/k6-utils/src/jwt\.ts''',
 ]
 regexes = [
+  # Story CC-6.15b: a made-up RevenueCat secret key shape in test-store-ci-keys.test.mjs, so the
+  # CI key check can prove it refuses a sk_ value in the public slot; it was never a key.
+  '''^sk_AbCdEfGhIjKlMnOpQrStUvWxYz012345$''',
   # Story 8.8: synthetic credentials prepare-shadow-database.test.mjs plants in shadow database
   # URLs and pg errors to prove the guard and its failure messages never print them; never keys.
   '''^SYNTHETIC-SECRET-8f3a91$''',

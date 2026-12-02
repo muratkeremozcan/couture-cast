@@ -25,7 +25,7 @@
 // three (signin-request killed at 120 s, runs 43680002723 attempts 1 and 2).
 const fs = require('node:fs')
 const path = require('node:path')
-const { withAppBuildGradle, withDangerousMod } = require('@expo/config-plugins')
+const { withAppBuildGradle, withDangerousMod } = require('expo/config-plugins')
 
 const BUILD_TYPE = 'minifiedDebuggable'
 const KEYSTORE_SOURCE = path.join(
