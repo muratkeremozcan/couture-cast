@@ -180,6 +180,14 @@ build-env` rewrites the prepared `public-build-env.json` to `STORY65_NATIVE_TEST
     branch's testID is absent, so the gallery flow run as the ordinary member fails on
     `premium-theme-gallery`; pr-mobile-e2e runs both on the PR.
 
+- AC1 CI findings on the first device runs: the expired and unavailable notification fallback
+  notice sits below the first Community card by the CC-7.11 D4 decision (nothing comes before
+  Community's own first content), so `maestro/story65/community-notification-tap.yaml` scrolls to
+  `deep-link-info-banner` before asserting it. The emulator clock offset was measured at about
+  -150 ms, so clock drift was ruled out; the fixtures keep day offsets for clock independence.
+  The flag-cache timeline lane measures the first unavailable answer at completion with the
+  measured clock bound, and the retention lane waits for the outbox append (its own loop).
+
 ## Plan Change Log
 
 - Existing suites updated for the new jobs: `lanes.test.mjs` (db-drift lane),

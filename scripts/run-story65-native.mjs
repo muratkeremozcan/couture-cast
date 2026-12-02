@@ -563,10 +563,10 @@ function notificationData(target, { expired = false } = {}) {
     source: 'notification',
     type: 'community',
     ...target,
-    // The app judges expiry on the device clock (packages/utils deep-link.ts). An emulator clock
-    // can trail the host by minutes, and an expiry one minute back then still read as valid on
-    // the device (Story 8.8 first CI run: the expired case opened no fallback). A day back is
-    // expired on any device clock within a day of the host's; a day ahead is valid likewise.
+    // The app judges expiry on the device clock (packages/utils deep-link.ts), and the fixture
+    // is made on the host's. A day either way keeps every case independent of how far the two
+    // clocks sit apart; each case records the measured offset (clockOffsetMs, -153 ms in Story
+    // 8.8's CI run, so a minute was already enough there).
     expiresAt: new Date(Date.now() + (expired ? -DAY_MS : DAY_MS)).toISOString(),
   }
 }

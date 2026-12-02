@@ -406,6 +406,33 @@ describe('Story 6.5 native notification journeys', () => {
     }
   })
 
+  // Story 8.8 CI run 46832064922: the fallback notice follows the first feed card (CC-7.11 D4),
+  // below the fold under a tall card, so the tap flow must scroll to it, never wait for it.
+  test('the fallback destination scrolls to the notice the first card can push off screen', () => {
+    const flow = parse(
+      read('maestro/story65/community-notification-tap.yaml').split('\n---\n')[1]
+    )
+    const fallback = flow.find(
+      (step) => step.runFlow?.when?.true === "${MAESTRO_EXPECT == 'fallback'}"
+    )
+    assert.ok(fallback, 'a fallback branch')
+    const commands = fallback.runFlow.commands
+    const scroll = commands.findIndex(
+      (command) => command.scrollUntilVisible?.element?.id === 'deep-link-info-banner'
+    )
+    const invalid = commands.findIndex(
+      (command) => command.assertVisible === '${MAESTRO_INVALID}'
+    )
+    assert.ok(scroll >= 0, 'scrollUntilVisible the deep-link-info-banner')
+    assert.ok(invalid > scroll, 'the invalid-link copy is asserted after the scroll')
+    assert.ok(
+      !commands.some(
+        (command) => command.extendedWaitUntil?.visible?.id === 'deep-link-info-banner'
+      ),
+      'no on-screen wait for a notice that can sit below the fold'
+    )
+  })
+
   test('the runner holds no machine-local tool path', () => {
     const runner = read(NATIVE_RUNNER)
     assert.doesNotMatch(runner, /['"`]\/Users\//, 'no /Users/ literal')
