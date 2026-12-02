@@ -36,6 +36,7 @@ on:
       - '!apps/api/integration/**'
       - 'apps/mobile/plugins/with-share-card-permissions.test.js'
       - 'apps/mobile/plugins/with-story68-release-network.test.js'
+      - 'apps/mobile/plugins/with-dev-launcher-strip-order.test.js'
       - 'apps/mobile/components/share-card-composer.test.tsx'
       - 'apps/mobile/src/lib/share-card-focus.spec.ts'
   schedule:

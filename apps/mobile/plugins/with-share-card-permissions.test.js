@@ -74,6 +74,9 @@ test(
       .map(({ value }) => phases[value])
       .filter((phase) => phase?.name?.includes('Strip Local Network Keys for Release'))
     assert.equal(strip.length, 1)
+    // ios-native run 46815842473: with no input the phase ran before ProcessInfoPlistFile and
+    // stripped nothing, so it must declare the processed Info.plist to run after it.
+    assert.deepEqual(strip[0].inputPaths, ['"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)"'])
     // The project file keeps the script quoted, with its own quotes escaped.
     assert.match(
       strip[0].shellScript,

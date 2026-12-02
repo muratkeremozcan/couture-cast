@@ -9,7 +9,8 @@
     "worklets-staging": ["scripts/lib/story68-worklets-staging.test.mjs"],
     "share-card-plugins": [
       "apps/mobile/plugins/with-share-card-permissions.test.js",
-      "apps/mobile/plugins/with-story68-release-network.test.js"
+      "apps/mobile/plugins/with-story68-release-network.test.js",
+      "apps/mobile/plugins/with-dev-launcher-strip-order.test.js"
     ],
     "native-harness": "discover",
     "playwright-spec-loading": ["scripts/ci/playwright-spec-loading.test.mjs"]
