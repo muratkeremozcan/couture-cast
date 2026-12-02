@@ -147,10 +147,15 @@ export const COMMUNITY_MODERATION_ATTEMPT_CEILING_MS =
  *   the 120-second stalled check and a three-minute restart;
  * - the redelivered attempt, another 80 s.
  *
- * Database assumption: the reads and the publish, flag and failure transactions
- * around the stages are not counted. Each is a short Prisma call bounded by
- * Prisma's interactive transaction defaults (5 s timeout, 2 s wait for a
- * connection), and nothing in the moderation path holds a row lock across a stage.
+ * Database assumption: the calls around the stages are not counted and are
+ * assumed short. The post and generation reads carry no client-side timeout.
+ * The publish, flag and failure transactions are bounded by Prisma's interactive
+ * transaction defaults (5 s timeout, 2 s wait for a connection), and one may run
+ * up to three times when PostgreSQL reports the pldbgapi2 stack error
+ * (`retryPldbgapi2`). The publish step also reads a feature flag, assumed
+ * answered from the flag cache or within the analytics client's request timeout.
+ * The 277 seconds between this bound and the sweep absorb them; nothing in the
+ * moderation path holds a row lock across a stage.
  * Queue (Redis) assumption: the stalled interval is at least the lock duration
  * and `maxStalledCount` is 1, so the first stall requeues the job without using
  * an attempt; Redis being down longer than a stalled interval delays the

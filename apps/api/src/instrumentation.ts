@@ -1,11 +1,6 @@
 // Step 10 step 1 owner: searchable owner anchor
 import type { IncomingMessage, RequestOptions } from 'node:http'
-import {
-  DiagConsoleLogger,
-  DiagLogLevel,
-  diag,
-  type Attributes,
-} from '@opentelemetry/api'
+import type { Attributes } from '@opentelemetry/api'
 import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node'
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http'
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http'
@@ -17,7 +12,9 @@ import {
 } from '@opentelemetry/sdk-node'
 import { redactTripRequestPath } from './logger/private-trip-path.js'
 import {
+  configureOpenTelemetryDiagnostics,
   createTelemetryResource,
+  resetOpenTelemetryDiagnosticsForTests,
   resolveOtlpExporterConfig,
   resolveSignalEndpoint,
 } from './otlp-exporter-config.js'
@@ -25,7 +22,9 @@ import {
 // Story 8.10: the OTLP config moved to `otlp-exporter-config.ts` so the community worker reads the
 // same settings without importing the full SDK; these re-exports keep the API's callers unchanged.
 export {
+  configureOpenTelemetryDiagnostics,
   createTelemetryResource,
+  resolveOtelDiagnosticLogLevel,
   normalizeGrafanaOtlpAuthHeader,
   resolveGrafanaOtlpAuthHeader,
   resolveOtlpExporterConfig,
@@ -52,43 +51,6 @@ type InitializeRuntime = {
 }
 
 let telemetrySdk: TelemetrySdk | null = null
-let diagnosticsLoggerConfigured = false
-
-export function resolveOtelDiagnosticLogLevel(
-  env: EnvVars = process.env
-): DiagLogLevel | null {
-  const value = env.OTEL_LOG_LEVEL?.toLowerCase().trim()
-
-  switch (value) {
-    case 'all':
-      return DiagLogLevel.ALL
-    case 'debug':
-      return DiagLogLevel.DEBUG
-    case 'info':
-      return DiagLogLevel.INFO
-    case 'warn':
-      return DiagLogLevel.WARN
-    case 'error':
-      return DiagLogLevel.ERROR
-    case 'verbose':
-      return DiagLogLevel.VERBOSE
-    case 'none':
-      return DiagLogLevel.NONE
-    default:
-      return null
-  }
-}
-
-export function configureOpenTelemetryDiagnostics(env: EnvVars = process.env): boolean {
-  const logLevel = resolveOtelDiagnosticLogLevel(env)
-  if (logLevel === null || diagnosticsLoggerConfigured) {
-    return false
-  }
-
-  diag.setLogger(new DiagConsoleLogger(), logLevel)
-  diagnosticsLoggerConfigured = true
-  return true
-}
 
 /**
  * Span URL attributes carry no query string. Outgoing provider calls put the API key
@@ -223,5 +185,5 @@ export async function shutdownOpenTelemetry(): Promise<void> {
 
 export function resetOpenTelemetryForTests() {
   telemetrySdk = null
-  diagnosticsLoggerConfigured = false
+  resetOpenTelemetryDiagnosticsForTests()
 }

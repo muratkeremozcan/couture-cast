@@ -1,4 +1,5 @@
 // Story 8.10 OTLP config owner: one Grafana OTLP endpoint, auth and resource contract for the API and the community worker in `apps/api/src/otlp-exporter-config.ts`
+import { DiagConsoleLogger, DiagLogLevel, diag } from '@opentelemetry/api'
 import { resourceFromAttributes } from '@opentelemetry/resources'
 import {
   ATTR_SERVICE_NAME,
@@ -18,6 +19,8 @@ export type OtlpExporterConfig = {
 }
 
 const DEPLOYMENT_ENVIRONMENT_ATTRIBUTE = 'deployment.environment.name'
+
+let diagnosticsLoggerConfigured = false
 
 /** The API's service name, used when neither `OTEL_SERVICE_NAME` nor a caller default is given. */
 export const API_SERVICE_NAME = 'couturecast-api'
@@ -121,4 +124,45 @@ export function resolveOtlpExporterConfig(
       Authorization: authHeader,
     },
   }
+}
+
+/** OpenTelemetry's own diagnostics level from `OTEL_LOG_LEVEL`, or null when unset or unknown. */
+export function resolveOtelDiagnosticLogLevel(
+  env: EnvVars = process.env
+): DiagLogLevel | null {
+  const value = env.OTEL_LOG_LEVEL?.toLowerCase().trim()
+
+  switch (value) {
+    case 'all':
+      return DiagLogLevel.ALL
+    case 'debug':
+      return DiagLogLevel.DEBUG
+    case 'info':
+      return DiagLogLevel.INFO
+    case 'warn':
+      return DiagLogLevel.WARN
+    case 'error':
+      return DiagLogLevel.ERROR
+    case 'verbose':
+      return DiagLogLevel.VERBOSE
+    case 'none':
+      return DiagLogLevel.NONE
+    default:
+      return null
+  }
+}
+
+export function configureOpenTelemetryDiagnostics(env: EnvVars = process.env): boolean {
+  const logLevel = resolveOtelDiagnosticLogLevel(env)
+  if (logLevel === null || diagnosticsLoggerConfigured) {
+    return false
+  }
+
+  diag.setLogger(new DiagConsoleLogger(), logLevel)
+  diagnosticsLoggerConfigured = true
+  return true
+}
+
+export function resetOpenTelemetryDiagnosticsForTests() {
+  diagnosticsLoggerConfigured = false
 }

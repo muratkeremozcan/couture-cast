@@ -178,6 +178,21 @@ event on a span. No `OTEL_*` or Grafana value baked into either image. No Northf
 
 ## Review Triage Log
 
+**Pass 1 (2026-12-02), commit abb1d875f.** The BRIEF's Codex reviewer pane did not exist and the
+Codex CLI hung on start, so the coordinator ordered the RULES fallback: an independent Claude
+subagent given the diff and the story, with the Codex Security diff-scan lens applied by hand
+(findings: `backlog-coord/8.10-review.md`). Verdicts: 0 blocker, 0 major, 4 minor, 2 nit; all six
+patched in this branch.
+
+| Id  | Severity | Verdict | Action                                                                                                                                                                                                                                         |
+| --- | -------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R1  | minor    | real    | A per-start global error handler logs `community_tracing_export_failed` with the error name and HTTP status only, once a minute; `OTEL_LOG_LEVEL` is honoured through `configureOpenTelemetryDiagnostics`, moved to `otlp-exporter-config.ts`. |
+| R2  | minor    | real    | An exporter configuration the SDK refuses (schemeless endpoint) logs `community_tracing_config_refused` and returns null; the worker runs without export.                                                                                      |
+| R3  | minor    | real    | `performShutdown` bounds the tracing shutdown by `min(5 s, time left - 2 s)` (`communityTracingShutdownBudgetMs`), so a hung collector after a long drain cannot push past the 20-second deadline.                                             |
+| R4  | minor    | real    | The ceiling comment now names the unbounded reads, the pldbgapi2 retry (up to three runs), the flag read and the 277-second margin.                                                                                                            |
+| R5  | nit      | real    | The SLA runbook and the 6.12 test design no longer say the worker has no OpenTelemetry or name the deleted script.                                                                                                                             |
+| R6  | nit      | real    | TEA: the drain test title states what it asserts; the never-settling shutdown asserts exit 1.                                                                                                                                                  |
+
 ## Verification
 
 **Commands:**

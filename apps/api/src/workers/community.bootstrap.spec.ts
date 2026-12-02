@@ -36,7 +36,8 @@ const harness = vi.hoisted(() => ({
   tracingFlush: vi.fn(),
 }))
 
-vi.mock('./community-tracing', () => ({
+vi.mock('./community-tracing', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   startCommunityTracing: harness.startCommunityTracing,
 }))
 
@@ -659,7 +660,7 @@ describe('dedicated community worker bootstrap', () => {
       await bootstrap.performShutdown()
     })
 
-    it('flushes and stops tracing once, after the worker drained, and exits 0', async () => {
+    it('stops tracing once, after the worker drained, and exits 0', async () => {
       const exit = vi
         .spyOn(process, 'exit')
         .mockImplementation((() => undefined) as never)
@@ -729,10 +730,62 @@ describe('dedicated community worker bootstrap', () => {
 
         expect(settled).toBe(true)
         expect(exit).toHaveBeenCalledTimes(1)
+        // The forced close is a failed shutdown, never reported as a clean one.
+        expect(exit).toHaveBeenCalledWith(1)
       } finally {
         vi.useRealTimers()
       }
     })
+
+    // Review R3: a drain that ran long must not let a stalled collector turn a clean shutdown
+    // into a deadline exit. Tracing gets min(5 s, time left before the deadline minus 2 s).
+    for (const { drainMs, maxTracingMs } of [
+      { drainMs: 1_000, maxTracingMs: 5_000 },
+      { drainMs: 17_000, maxTracingMs: 1_000 },
+      { drainMs: 19_500, maxTracingMs: 0 },
+    ]) {
+      it(`bounds tracing by the time left after a ${drainMs / 1_000} s drain and still exits 0`, async () => {
+        const exit = vi
+          .spyOn(process, 'exit')
+          .mockImplementation((() => undefined) as never)
+        useRealShutdown()
+        // A collector that never answers: the handle gives up exactly at the bound it is given.
+        harness.tracingShutdown.mockImplementation(
+          (timeoutMs?: number) =>
+            new Promise<void>((resolve) =>
+              setTimeout(resolve, Math.max(0, timeoutMs ?? 5_000))
+            )
+        )
+        harness.createCommunityWorkerRuntime.mockResolvedValueOnce({
+          worker: {
+            on: vi.fn(),
+            close: vi.fn(
+              () => new Promise<void>((resolve) => setTimeout(resolve, drainMs))
+            ),
+          },
+          sweeps: idleSweeps(),
+          close: harness.communityClose,
+        })
+        const bootstrap = freshProcess()
+        await bootstrap.startCommunityWorkers()
+
+        vi.useFakeTimers()
+        try {
+          const done = bootstrap.performShutdown()
+          await vi.advanceTimersByTimeAsync(COMMUNITY_SHUTDOWN_TIMEOUT_MS + 1_000)
+          await done
+
+          expect(harness.tracingShutdown.mock.calls.length).toBeLessThanOrEqual(1)
+          const given = harness.tracingShutdown.mock.calls[0]?.[0] as number | undefined
+          if (given !== undefined) expect(given).toBeLessThanOrEqual(maxTracingMs)
+          else expect(maxTracingMs).toBe(0)
+          expect(exit).toHaveBeenCalledTimes(1)
+          expect(exit).toHaveBeenCalledWith(0)
+        } finally {
+          vi.useRealTimers()
+        }
+      })
+    }
   })
 
   it('lets a job screening at SIGTERM finish with its real disposition', async () => {

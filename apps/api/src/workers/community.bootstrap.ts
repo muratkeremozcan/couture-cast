@@ -38,7 +38,11 @@ import { SupabaseAuthAdmin } from '../modules/auth/supabase-auth-admin'
 import { disconnectPrismaClient, getPrismaClient } from './prisma'
 import { shutdownWorkerResources } from './shutdown-resources'
 import { resolveGuardianConsentPolicy } from '../modules/auth/guardian-consent-policy.js'
-import { startCommunityTracing, type CommunityTracing } from './community-tracing.js'
+import {
+  communityTracingShutdownBudgetMs,
+  startCommunityTracing,
+  type CommunityTracing,
+} from './community-tracing.js'
 
 /**
  * The community moderation pipeline as its own process group.
@@ -87,6 +91,12 @@ import { startCommunityTracing, type CommunityTracing } from './community-tracin
 const logger = createBaseLogger().child({ feature: 'community-workers' })
 
 export const COMMUNITY_SHUTDOWN_TIMEOUT_MS = 20_000
+
+/**
+ * What the trace export's shutdown leaves of the deadline for the database disconnect after it.
+ * A drain that ran long shortens the export's bound, never the disconnect's.
+ */
+export const COMMUNITY_TRACING_SHUTDOWN_MARGIN_MS = 2_000
 
 /**
  * The cadence of each sweep while it finds work, and its longest sleep while idle.
@@ -416,6 +426,16 @@ export async function performShutdown(state: CommunityWorkerProcessState) {
   const runtime = state.closeRuntime
   const posthog = state.posthogService
   const tracing = state.tracing
+  const shutdownStartedAt = Date.now()
+  const closeTracing = () =>
+    tracing
+      ? tracing.shutdown(
+          communityTracingShutdownBudgetMs(
+            shutdownStartedAt + COMMUNITY_SHUTDOWN_TIMEOUT_MS - Date.now(),
+            COMMUNITY_TRACING_SHUTDOWN_MARGIN_MS
+          )
+        )
+      : Promise.resolve()
   try {
     await shutdownWorkerResources(
       {
@@ -440,11 +460,9 @@ export async function performShutdown(state: CommunityWorkerProcessState) {
                 },
               ]
             : []),
-          // After the workers drained, so the last job's span is in the final export. The
-          // tracing shutdown gives up on its own after `COMMUNITY_TRACING_SHUTDOWN_TIMEOUT_MS`.
-          ...(tracing
-            ? [{ close: () => tracing.shutdown(), disconnect: () => tracing.shutdown() }]
-            : []),
+          // After the workers drained, so the last job's span is in the final export. It gives
+          // up after at most five seconds, less when the drain left less of the deadline.
+          ...(tracing ? [{ close: closeTracing, disconnect: closeTracing }] : []),
         ],
         redisClients: [],
         disconnectPrisma: disconnectPrismaClient,

@@ -1075,6 +1075,13 @@ describe('CommunityModerationProcessor & Worker', () => {
       expect(comments).toMatch(/screening[^.]*30 s/i)
       expect(comments).toMatch(/database/i)
       expect(comments).toMatch(/queue|redis/i)
+      // Review R4: the calls outside every stage ceiling are named, with the margin that absorbs
+      // them: unbounded reads, transactions retried up to three times, the publish flag check.
+      expect(comments).toMatch(/no client[- ]side timeout/i)
+      expect(comments).toMatch(/retr(y|ied|ies)[^.]*three|three[^.]*retr(y|ied|ies)/i)
+      expect(comments).toMatch(/flag/i)
+      const marginSeconds = STALE_PENDING_REVIEW_MINUTES * 60 - seconds
+      expect(comments).toContain(`${marginSeconds} seconds`)
     })
 
     it('counts the attempt being executed, not the attempts already made', async () => {
