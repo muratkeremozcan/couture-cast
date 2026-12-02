@@ -3,7 +3,7 @@ title: 'Story CC-8.5: Premium state resilience'
 type: feature
 ticket: '8-5-premium-state-resilience'
 created: '2026-12-01'
-status: in-review
+status: done
 baseline_revision: 'd76888103a868af9cc3a65cd27a8fa9691f3c439'
 route: full
 route_source: auto
@@ -167,9 +167,9 @@ Recorded under the RULES file: owner not asked; safest product-and-privacy choic
       sections, mobile settings sections and theme context.
 - [x] Tokens -- `CardBackgroundStops`, CSS variables, Tailwind utility, `ThemeCardSurface`,
       `expo install expo-linear-gradient`, three native consumers.
-- [ ] Bookkeeping -- sprint-status, ledger lines L118, L124, L224, L295, L303 closed with the PR
+- [x] Bookkeeping -- sprint-status, ledger lines L118, L124, L224, L295, L303 closed with the PR
       number, learning path Step 108. Ledger lines and Step 108 are written; the five ledger
-      lines carry `PR #TBD-8.5` until the PR opens, and sprint-status flips to done at merge.
+      lines carry PR #338, and sprint-status flips to done in this PR.
 
 **Acceptance Criteria:** CC-8.5 AC1 to AC5 as written in epics.md:1652-1675; tests per the TEA plan
 with the AC3 guard of Decision 3.
