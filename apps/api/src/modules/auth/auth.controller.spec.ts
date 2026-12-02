@@ -1,4 +1,8 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common'
+import {
+  BadRequestException,
+  ForbiddenException,
+  UnauthorizedException,
+} from '@nestjs/common'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createGuardianProfileFixture,
@@ -10,14 +14,18 @@ import { AuthController } from './auth.controller'
 import type { RequestAuthContext } from './security.types'
 
 const createController = () => {
-  const signUp = vi.fn()
+  const signUpFederated = vi.fn()
   const grantGuardianConsent = vi.fn().mockReturnValue({ tracked: true })
   const service = {
-    signUp,
+    signUpFederated,
     grantGuardianConsent,
   } as unknown as AuthService
 
-  return { controller: new AuthController(service), signUp, grantGuardianConsent }
+  return {
+    controller: new AuthController(service),
+    signUpFederated,
+    grantGuardianConsent,
+  }
 }
 
 describe('AuthController', () => {
@@ -38,40 +46,43 @@ describe('AuthController', () => {
     resetCleanupRegistry()
   })
 
-  it('passes valid signup payloads through to the auth service', () => {
-    const payload = {
-      email: 'new-user@example.com',
+  // Story 8.1: the unauthenticated email signup route is gone; signup needs a verified bearer.
+  it('exposes no unauthenticated signup handler', () => {
+    const { controller } = createController()
+
+    expect('signUp' in controller).toBe(false)
+  })
+
+  it('passes a verified bearer and its birthdate through to the auth service', () => {
+    const { controller, signUpFederated } = createController()
+    signUpFederated.mockResolvedValue({ userId: 'user-1' })
+
+    void controller.signUpFederated('Bearer verified-token', { birthdate: '2010-04-15' })
+
+    expect(signUpFederated).toHaveBeenCalledWith('verified-token', {
       birthdate: '2010-04-15',
-    }
-    const { controller, signUp } = createController()
-    signUp.mockReturnValue({
-      userId: 'user-1',
-      age: 16,
-      accountStatus: 'active',
-      guardianConsentRequired: false,
-    })
-
-    const result = controller.signUp(payload)
-
-    expect(signUp).toHaveBeenCalledWith(payload)
-    expect(result).toEqual({
-      userId: 'user-1',
-      age: 16,
-      accountStatus: 'active',
-      guardianConsentRequired: false,
     })
   })
 
-  it('rejects invalid signup payloads', () => {
-    const { controller, signUp } = createController()
+  it('refuses signup without a bearer before reading the body', () => {
+    const { controller, signUpFederated } = createController()
 
     expect(() =>
-      controller.signUp({
-        email: 'not-an-email',
-        birthdate: '04/15/2010',
+      controller.signUpFederated(undefined, { birthdate: '2010-04-15' })
+    ).toThrow(UnauthorizedException)
+    expect(signUpFederated).not.toHaveBeenCalled()
+  })
+
+  it('refuses an address in the signup body', () => {
+    const { controller, signUpFederated } = createController()
+
+    expect(() =>
+      controller.signUpFederated('Bearer verified-token', {
+        email: 'someone-else@example.com',
+        birthdate: '2010-04-15',
       })
     ).toThrow(BadRequestException)
-    expect(signUp).not.toHaveBeenCalled()
+    expect(signUpFederated).not.toHaveBeenCalled()
   })
 
   it('records guardian consent for valid payloads', () => {

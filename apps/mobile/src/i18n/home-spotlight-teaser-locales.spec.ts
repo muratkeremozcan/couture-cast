@@ -2,18 +2,9 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-46-home-spotlight-teaser
 // Story 6.7: the Home teaser and its Community notices ship in all ten mobile
 // locales, with the same keys, placeholders and plural forms as web.
+import { placeholderTokens } from '@couture/utils/testing/locale-parity'
 import { describe, expect, it } from 'vitest'
 
-import deDE from '../../assets/locales/de-DE.json'
-import enCA from '../../assets/locales/en-CA.json'
-import enUS from '../../assets/locales/en-US.json'
-import es419 from '../../assets/locales/es-419.json'
-import frCA from '../../assets/locales/fr-CA.json'
-import frFR from '../../assets/locales/fr-FR.json'
-import itIT from '../../assets/locales/it-IT.json'
-import ptBR from '../../assets/locales/pt-BR.json'
-import ptPT from '../../assets/locales/pt-PT.json'
-import trTR from '../../assets/locales/tr-TR.json'
 import webDeDE from '../../../web/src/i18n/locales/de-DE.json'
 import webEnCA from '../../../web/src/i18n/locales/en-CA.json'
 import webEnUS from '../../../web/src/i18n/locales/en-US.json'
@@ -25,36 +16,12 @@ import webPtBR from '../../../web/src/i18n/locales/pt-BR.json'
 import webPtPT from '../../../web/src/i18n/locales/pt-PT.json'
 import webTrTR from '../../../web/src/i18n/locales/tr-TR.json'
 
-// Listed here rather than imported: the mobile i18n entry point pulls in
-// `expo-localization`, which cannot be evaluated under the node test environment.
-const SUPPORTED_LOCALES = [
-  'en-US',
-  'en-CA',
-  'de-DE',
-  'es-419',
-  'fr-CA',
-  'fr-FR',
-  'it-IT',
-  'pt-BR',
-  'pt-PT',
-  'tr-TR',
-] as const
-
-type SupportedLocale = (typeof SUPPORTED_LOCALES)[number]
-type Catalog = Record<string, unknown>
-
-const MOBILE: Record<SupportedLocale, Catalog> = {
-  'en-US': enUS as Catalog,
-  'en-CA': enCA as Catalog,
-  'de-DE': deDE as Catalog,
-  'es-419': es419 as Catalog,
-  'fr-CA': frCA as Catalog,
-  'fr-FR': frFR as Catalog,
-  'it-IT': itIT as Catalog,
-  'pt-BR': ptBR as Catalog,
-  'pt-PT': ptPT as Catalog,
-  'tr-TR': trTR as Catalog,
-}
+import {
+  LOCALE_CATALOGS as MOBILE,
+  SUPPORTED_LOCALES,
+  type Catalog,
+  type SupportedLocale,
+} from './testing/locale-catalogs'
 
 const WEB: Record<SupportedLocale, Catalog> = {
   'en-US': webEnUS as Catalog,
@@ -95,10 +62,6 @@ function lookup(catalog: Catalog, path: string): unknown {
     )
 }
 
-function placeholders(value: string): string[] {
-  return [...value.matchAll(/\{\{(\w+)\}\}/g)].map((match) => match[1] ?? '').sort()
-}
-
 describe('6.7 Home teaser locale parity', () => {
   it('6.7-I18N-MOB-001 ships every key with its placeholders in every mobile and web locale', () => {
     for (const [surface, catalogs] of [
@@ -113,9 +76,10 @@ describe('6.7 Home teaser locale parity', () => {
             (value as string).trim().length,
             `${surface} ${locale}.${key}`
           ).toBeGreaterThan(0)
-          expect(placeholders(value as string), `${surface} ${locale}.${key}`).toEqual(
-            expected
-          )
+          expect(
+            placeholderTokens(value as string),
+            `${surface} ${locale}.${key}`
+          ).toEqual(expected)
         }
   })
 

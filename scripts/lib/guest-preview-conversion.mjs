@@ -28,6 +28,7 @@ import {
   recordPendingIdentity,
   writeIdentities,
 } from '../e2e-real-session/identities.mjs'
+import { syntheticEmail } from './synthetic-account.mjs'
 
 // The three helpers below mirror scripts/e2e-real-session/harness.mjs, which resolves the
 // Mailpit URL from supabase/config.toml when imported. This module keeps no import-time side
@@ -74,11 +75,23 @@ export const GUEST_CONVERSION_PROPOSAL = Object.freeze({
 
 /** The only addresses this leg creates, and so the only ones cleanup deletes. */
 export const GUEST_EMAIL =
+  /^mobile-guest-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}@synthetic\.test$/
+
+/**
+ * The exact shape this leg recorded before Story CC-8.6 moved it to `@synthetic.test`. Only
+ * cleanup accepts it, so a journal an interrupted older run left still cleans up; nothing
+ * records or creates it.
+ */
+export const LEGACY_GUEST_EMAIL =
   /^mobile-guest-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}@example\.test$/
+
+/** @param {unknown} email True for an address guest cleanup may delete. */
+export const isRecordedGuestEmail = (email) =>
+  typeof email === 'string' && (GUEST_EMAIL.test(email) || LEGACY_GUEST_EMAIL.test(email))
 
 /** @param {() => string} [uuid] */
 export const guestConversionEmail = (uuid = randomUUID) =>
-  `mobile-guest-${uuid()}@example.test`
+  syntheticEmail('mobile-guest-', uuid())
 
 /** Where the write-ahead account record lives between runs, relative to the repo. */
 export const GUEST_STATE_DIR = '.maestro-guest-preview'
@@ -101,7 +114,7 @@ const message = (error) => (error instanceof Error ? error.message : String(erro
 export function recordGuestAccount(directory, email) {
   if (!GUEST_EMAIL.test(email))
     throw new Error(
-      'Refusing to record an address outside mobile-guest-<uuid>@example.test.'
+      'Refusing to record an address outside mobile-guest-<uuid>@synthetic.test.'
     )
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
   recordPendingIdentity(directory, { email, label: 'guest-conversion' })
@@ -453,7 +466,7 @@ export function verifyScreenshotsArePublishable(debugDir, code, leftSignInMarker
 export async function cleanupGuestAccounts({ directory, deleteAppUser, deleteAuthUser }) {
   const rows = readIdentities(directory)
   if (rows.length === 0) return { recorded: 0, settled: 0, failed: [] }
-  const refused = rows.filter((row) => !GUEST_EMAIL.test(String(row.email)))
+  const refused = rows.filter((row) => !isRecordedGuestEmail(row.email))
   if (refused.length > 0)
     throw new Error(
       `Refusing guest cleanup: ${refused.length} recorded row(s) are not guest preview addresses.`
@@ -534,7 +547,7 @@ export function localGuestAuthAdmin({ url, serviceRoleKey }) {
   return {
     /** @param {string} email */
     async deleteByEmail(email) {
-      if (!GUEST_EMAIL.test(email)) throw new Error('not a guest preview address')
+      if (!isRecordedGuestEmail(email)) throw new Error('not a guest preview address')
       for (let page = 1; ; page++) {
         // eslint-disable-next-line no-await-in-loop -- pages in order
         const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 })

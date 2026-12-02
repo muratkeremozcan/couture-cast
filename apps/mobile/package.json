@@ -56,6 +56,7 @@
     "expo-image": "~55.0.11",
     "expo-image-manipulator": "~55.0.21",
     "expo-image-picker": "~55.0.24",
+    "expo-linear-gradient": "~55.0.18",
     "expo-linking": "~55.0.17",
     "expo-localization": "~55.0.19",
     "expo-location": "~55.1.15",

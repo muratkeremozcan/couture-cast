@@ -42,7 +42,16 @@ import {
   type PactEvent,
 } from './provider-helper'
 
-type StateHandlers = NonNullable<VerifierOptions['stateHandlers']>
+// Pact 17 types `buildVerifierOptions`' `stateHandlers` as `StateHandlers & MessageStateHandlers`;
+// the `{ setup, teardown }` object form satisfies only the first, so every handler here is the
+// plain function form.
+type StateHandlers = Record<
+  string,
+  Extract<
+    NonNullable<VerifierOptions['stateHandlers']>[string],
+    (...args: never[]) => unknown
+  >
+>
 
 export type WarningAlertStateParams = {
   since: string

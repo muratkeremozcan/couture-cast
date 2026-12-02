@@ -39,6 +39,7 @@ export const MACOS_JOBS = [
   'ios-app-build',
   'ios-live-font',
   'ios-upgrade',
+  'ios-story65',
 ]
 // The client and the Release app build on macos-26 with Xcode 26.4 or later, which SDK 56 needs;
 // the shards and Expo Go run that client on macos-15's iOS 18.5 simulator, from Xcode 16.4, and
@@ -52,6 +53,7 @@ export const RUNNERS = {
   'ios-app-build': 'macos-26',
   'ios-live-font': 'macos-26',
   'ios-upgrade': 'macos-26',
+  'ios-story65': 'macos-26',
   'ios-evidence': 'ubuntu-latest',
   'ios-live-font-evidence': 'ubuntu-latest',
 }
@@ -62,6 +64,7 @@ export const XCODE_CHOICES = {
   'ios-app-build': '26.4+',
   'ios-live-font': '26.4+',
   'ios-upgrade': '26.4+',
+  'ios-story65': '26.4+',
 }
 const XCODE_LABELS = {
   '26.4+': '26.4 or later',
@@ -153,6 +156,14 @@ export const LIVE_FONT_RESULT = 'test "$CC68_LIVE_FONT_RESULT" = success'
 export const LIVE_FONT_RESULT_ENV = Object.freeze({
   CC68_LIVE_FONT_RESULT: '${{ needs.ios-live-font.result }}',
 })
+// Story 8.8 AC1: the Story 6.5 iOS notification journeys, on the client this job builds.
+export const STORY65_JOB = 'ios-story65'
+export const STORY65_IF = LIVE_FONT_IF
+export const STORY65_JOURNEYS =
+  'node scripts/ci/story65-native-journeys.mjs journeys --platform ios --device "$device" --app /tmp/cc68-ios-build/Build/Products/Debug-iphonesimulator/CoutureCastStory65.app'
+export const STORY65_EVIDENCE_PATH = '${{ runner.temp }}/story65-evidence/'
+export const STORY65_EVIDENCE_SCAN =
+  'node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/story65-evidence" "$CC68_HARNESS_DIR"'
 export const COMMIT = '${{ inputs.sha }}'
 export const NIGHTLY_COMMIT = '${{ github.sha }}'
 export const NIGHTLY_RUN_NAME = 'iOS native ${{ github.sha }}'
@@ -210,6 +221,12 @@ const upgradeUpload = (step) =>
   step.uses === 'actions/upload-artifact@v4' &&
   step.if === UPGRADE_UPLOAD_IF &&
   same(step.with, UPGRADE_ARTIFACT)
+
+const story65Upload = (step) =>
+  step.uses === 'actions/upload-artifact@v4' &&
+  step.with?.path === STORY65_EVIDENCE_PATH &&
+  step.with?.['if-no-files-found'] === 'error' &&
+  String(step.if ?? '').includes("steps.story65_evidence.outcome == 'success'")
 const liveFontUpload = (step) =>
   step.uses === 'actions/upload-artifact@v4' &&
   step.if === LIVE_FONT_UPLOAD_IF &&
@@ -936,8 +953,9 @@ function artifactProblems(jobs, check) {
         evidenceUpload(step) ||
           (name === 'ios-build' && clientUpload(step)) ||
           (name === LIVE_FONT_JOB && liveFontUpload(step)) ||
-          (name === UPGRADE_JOB && upgradeUpload(step)),
-        `${name}: upload only closed evidence, always, failing when it is missing, or from ios-build on a dispatch the scanned client, or from ${LIVE_FONT_JOB} the scanned live font proof, or from ${UPGRADE_JOB} the scanned upgrade evidence`
+          (name === UPGRADE_JOB && upgradeUpload(step)) ||
+          (name === STORY65_JOB && story65Upload(step)),
+        `${name}: upload only closed evidence, always, failing when it is missing, or from ios-build on a dispatch the scanned client, or from ${LIVE_FONT_JOB} the scanned live font proof, or from ${UPGRADE_JOB} the scanned upgrade evidence, or from ${STORY65_JOB} the scanned Story 6.5 journey results`
       )
     }
 }
@@ -950,6 +968,7 @@ function runtimeProblems(jobs, check) {
     'ios-expo-go',
     LIVE_FONT_JOB,
     UPGRADE_JOB,
+    STORY65_JOB,
   ]) {
     check(
       jobs[name]?.env?.CC68_HARNESS_DIR === HARNESS_DIRECTORY &&
@@ -1150,6 +1169,54 @@ function liveFontEvidenceProblems(job, check) {
   )
 }
 
+/**
+ * Story 8.8 AC1: ios-story65 starts with the run and skips under the canary, builds the Story 6.5
+ * client, starts the community worker beside the API, and runs every journey through the
+ * journeys script on its own simulator, which it always deletes.
+ */
+function story65Problems(job, check) {
+  check(
+    job?.needs === undefined && job?.if === STORY65_IF,
+    `${STORY65_JOB}: start with the run and skip only under the canary (${STORY65_IF})`
+  )
+  const runs = steps(job).map((step) => String(step.run ?? ''))
+  const at = (fragment) => runs.findIndex((run) => run.includes(fragment))
+  const order = [
+    at('node scripts/e2e-share-card/prepare.mjs'),
+    at('node scripts/ci/story65-native-journeys.mjs build-env'),
+    at('node scripts/run-story68-native.mjs build --platform ios'),
+    // The cold bundle builds before the simulator boots, on the quiet host (Story 8.8 CI run).
+    at('node scripts/e2e-share-card/warm-metro.mjs --platform ios'),
+    at('node scripts/ci/story65-native-journeys.mjs simulator'),
+    at(STORY65_JOURNEYS),
+  ]
+  check(
+    order.every((index, i) => index >= 0 && (i === 0 || index >= order[i - 1])),
+    `${STORY65_JOB}: prepare the runtime, write the Story 6.5 build environment before Metro, build the client, build its bundle, boot its simulator, then run ${STORY65_JOURNEYS}`
+  )
+  const runtime = runs[at('story65-native-journeys.mjs build-env')] ?? ''
+  check(
+    runtime.indexOf('build-env') < runtime.indexOf('run-story68-native.mjs metro') &&
+      runtime.includes('node scripts/ci/story65-native-journeys.mjs worker'),
+    `${STORY65_JOB}: Metro starts after the Story 6.5 build environment, beside the community worker`
+  )
+  check(
+    steps(job).some(
+      (step) =>
+        step.if === 'always()' &&
+        step.run === 'node scripts/ci/story65-native-journeys.mjs simulator-delete'
+    ),
+    `${STORY65_JOB}: always delete the job's own simulator`
+  )
+  const scan = steps(job).find((step) => step.id === 'story65_evidence')
+  check(
+    String(scan?.run ?? '').includes(
+      'node scripts/ci/story65-native-journeys.mjs evidence --platform ios'
+    ) && String(scan?.run ?? '').includes(STORY65_EVIDENCE_SCAN),
+    `${STORY65_JOB}: select the case results and run the secret scan on them before the upload`
+  )
+}
+
 /** Where a step can run: only on a dispatch, never on one, or either. */
 function dispatchReach(job, step) {
   return {
@@ -1237,6 +1304,7 @@ export function iosNativeProblems(files) {
   liveFontProblems(jobs[LIVE_FONT_JOB], check)
   upgradeProblems(jobs[UPGRADE_JOB], check)
   liveFontEvidenceProblems(jobs[LIVE_FONT_EVIDENCE_JOB], check)
+  story65Problems(jobs[STORY65_JOB], check)
   for (const [name, job] of Object.entries(jobs))
     for (const step of steps(job)) cacheStepProblems(name, job, step, check)
   return problems

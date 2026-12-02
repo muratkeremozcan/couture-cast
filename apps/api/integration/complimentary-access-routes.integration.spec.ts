@@ -103,7 +103,7 @@ async function adult() {
   return (
     await prisma.user.create({
       data: {
-        email: `canary-614-route-${randomUUID()}@example.test`,
+        email: `canary-614-route-${randomUUID()}@synthetic.test`,
         profile: {
           create: {
             birthdate: new Date('1990-01-01'),

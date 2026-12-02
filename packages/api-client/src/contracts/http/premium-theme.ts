@@ -34,42 +34,42 @@ import { PREMIUM_REQUIRED_MESSAGE } from './subscription'
  * The three shipped palettes. A closed enum: an unknown key fails the PUT at
  * the schema with a 400 before any write happens, and a stale key stored by an
  * older client is resolved to Default on read rather than rendered blindly.
+ *
+ * Story CC-8.5 AC2: `.openapi('PremiumThemeKey')` makes this the one published
+ * palette enum. Every field that carries a palette references the component, so
+ * the generated SDK holds one enum type where it used to hold four copies
+ * (`PremiumThemeKey`, `PremiumThemeThemeEnum`, `PremiumThemeResponseDataThemeEnum`,
+ * `UpdatePremiumThemeInputThemeEnum`) of the same three values.
  */
-export const premiumThemeKeySchema = z.enum([
-  'jewel_radiance',
-  'autumn_umber',
-  'winter_metallic',
-])
+export const premiumThemeKeySchema = z
+  .enum(['jewel_radiance', 'autumn_umber', 'winter_metallic'])
+  .openapi('PremiumThemeKey')
 
 /**
- * The nullable publication of the palette key. Every field that carries `theme`
- * on the wire goes through this, and the explicit `enum` is load-bearing rather
- * than decoration.
+ * The nullable publication of the palette key, used by every field that carries
+ * `theme` on the wire.
  *
- * zod-to-openapi renders `enum.nullable()` as
- * `{"type": ["string", "null"], "enum": [...values]}` and drops the `null`
- * member, which would document a schema that rejects the very value its type
- * allows. `openapi.ts` compensates with a `preserveNullableEnumValues` post-pass
- * that appends `null` in place, into an array zod-to-openapi hands out by
- * reference from the ZodEnum's own `_def.values`. Appending there would also add
- * `null` to the standalone `PremiumThemeKey` component and to the SDK enum
- * generated from it, neither of which accepts null. `premiumThemeKeySchema` is
- * this repository's first enum published both standalone and nullable, which is
- * why no earlier contract tripped it.
+ * Spelled as a union with `z.null()` because that is the form zod-to-openapi
+ * publishes as `anyOf: [{ $ref: PremiumThemeKey }, { type: 'null' }]`. The
+ * shorter `premiumThemeKeySchema.nullable()` publishes `allOf` of the ref and a
+ * nullable type, which no validator can satisfy with `null` (the referenced enum
+ * still refuses it), or, when the nullable use is generated first, leaks `null`
+ * into the `PremiumThemeKey` component itself. The parsed values and the inferred
+ * type are identical either way. The `PremiumThemeKey` component carries no
+ * `null`: the null lives only in the wrapper, so the standalone enum and the SDK
+ * enum generated from it accept exactly the three palettes.
  *
- * Supplying the finished array here means the post-pass finds `null` already
- * present and leaves the shared values array untouched. Each call builds its own
- * array, so no two publications can alias one another either.
- * `premium-theme-contract.spec.ts` generates the document and pins both halves
- * of this: `PremiumThemeKey` without `null`, the nullable nodes with it.
- * `openapi.ts` records why the post-pass itself is not corrected in this change.
+ * Before CC-8.5 the nullable field inlined its own enum, and a fresh values
+ * array was built here on purpose: `openapi.ts`'s `preserveNullableEnumValues`
+ * post-pass appends `null` to any inline enum whose type allows null, and doing
+ * that in place on zod's own `_def.values` would have leaked `null` into the
+ * standalone component. A `$ref` wrapper has no inline enum for the post-pass to
+ * touch, so that hazard is gone by construction. `premium-theme-contract.spec.ts`
+ * and `premium-theme-sdk.spec.ts` pin both halves: `PremiumThemeKey` without
+ * `null`, and each nullable field as the ref plus a null branch.
  */
 const nullablePremiumThemeKeySchema = (description: string) =>
-  premiumThemeKeySchema.nullable().openapi({
-    type: ['string', 'null'],
-    enum: [...premiumThemeKeySchema.options, null],
-    description,
-  })
+  z.union([premiumThemeKeySchema, z.null()]).describe(description)
 
 export const premiumThemeSchema = z
   .object({
@@ -88,6 +88,7 @@ export const premiumThemeSchema = z
       ),
   })
   .strict()
+  .openapi('PremiumTheme')
 
 export const premiumThemeResponseSchema = z.object({
   data: premiumThemeSchema,
@@ -153,6 +154,8 @@ export function registerPremiumThemeContracts(
   registry: OpenAPIRegistry,
   commonSchemas: RegisteredCommonHttpSchemas
 ) {
+  // `PremiumThemeKey` and `PremiumTheme` register through their `.openapi()` names
+  // (CC-8.5 AC2), so the response and input schemas below reference them by `$ref`.
   registry.register('PremiumThemeKey', premiumThemeKeySchema)
   registry.register('PremiumTheme', premiumThemeSchema)
 
@@ -205,6 +208,12 @@ export function registerPremiumThemeContracts(
   registry.registerPath({
     method: 'put',
     path: '/api/v1/commerce/premium/theme',
+    // CC-8.5: the one Optic acceptance for this operation's wire-identical move of `theme`
+    // from an inline `type: [string, null]` enum to `anyOf: [$ref PremiumThemeKey, null]`.
+    // Optic 1.0.9 misreads it as `prevent expanded in request union types` and drops
+    // `x-optic-exemptions` on request properties; optic.dev.yml excludes only operations
+    // carrying exactly this value, so the tag alone exempts nothing.
+    'x-optic-accepted-change': 'cc-8-5-premium-theme-components',
     tags: ['premium-theme'],
     summary: 'Select or reset the premium theme',
     description: `Stores the acting user's palette choice and returns the freshly resolved state, the same shape the GET returns. Null resets to Default by upserting the stored row to null; the row is never deleted, not on reset and not on entitlement loss. Status precedence is fixed so assertions are deterministic: 403 ("${PREMIUM_REQUIRED_MESSAGE}") outranks 503 ("${PREMIUM_THEMES_DISABLED_MESSAGE}"), because the entitlement guard runs pre-handler and the flag check lives in the service body. A non-entitled caller therefore never observes the kill switch.`,

@@ -10,61 +10,27 @@
 // Test design: _bmad-output/test-artifacts/test-design-7-11-five-tab-navigation-back-pattern.md
 // Learning path Step 81: Photo AI consent and processor approval.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-81-photo-ai-consent-and-processor-approval
+import {
+  emptyKeys,
+  flattenCatalog,
+  keyTreeDiff,
+  placeholderMismatches,
+  untranslatedKeys,
+} from '@couture/utils/testing/locale-parity'
 import { describe, expect, it } from 'vitest'
-import { SUPPORTED_LOCALES, type SupportedLocale } from './index'
-
-import deDE from './locales/de-DE.json'
-import enCA from './locales/en-CA.json'
-import enUS from './locales/en-US.json'
-import es419 from './locales/es-419.json'
-import frCA from './locales/fr-CA.json'
-import frFR from './locales/fr-FR.json'
-import itIT from './locales/it-IT.json'
-import ptBR from './locales/pt-BR.json'
-import ptPT from './locales/pt-PT.json'
-import trTR from './locales/tr-TR.json'
-
-type Catalog = Record<string, unknown>
-
-const CATALOGS: Record<SupportedLocale, Catalog> = {
-  'en-US': enUS as Catalog,
-  'en-CA': enCA as Catalog,
-  'de-DE': deDE as Catalog,
-  'es-419': es419 as Catalog,
-  'fr-CA': frCA as Catalog,
-  'fr-FR': frFR as Catalog,
-  'it-IT': itIT as Catalog,
-  'pt-BR': ptBR as Catalog,
-  'pt-PT': ptPT as Catalog,
-  'tr-TR': trTR as Catalog,
-}
+import {
+  LOCALE_CATALOGS as CATALOGS,
+  NON_ENGLISH_LOCALES,
+  SUPPORTED_LOCALES,
+  type Catalog,
+  type SupportedLocale,
+} from './testing/locale-catalogs'
 
 const TREES = ['nav', 'settings'] as const
 
-/** Adds every leaf under `node` as `prefix.key`, descending into nested trees. */
-function addLeaves(out: Map<string, string>, prefix: string, node: unknown) {
-  if (typeof node !== 'object' || node === null) {
-    out.set(prefix, String(node))
-    return
-  }
-  for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
-    addLeaves(out, `${prefix}.${key}`, value)
-  }
-}
-
 /** Flat dotted key to value for the Profile trees of one catalog. */
 function profileStrings(catalog: Catalog): Map<string, string> {
-  const out = new Map<string, string>()
-  for (const tree of TREES) {
-    const node = catalog[tree]
-    if (typeof node !== 'object' || node === null) continue
-    addLeaves(out, tree, node)
-  }
-  return out
-}
-
-function placeholders(value: string): string[] {
-  return [...value.matchAll(/\{\{(\w+)\}\}/g)].map((match) => match[1] ?? '').sort()
+  return new Map(TREES.flatMap((tree) => [...flattenCatalog(catalog[tree], tree)]))
 }
 
 const reference = profileStrings(CATALOGS['en-US'])
@@ -166,25 +132,23 @@ describe('Profile and navigation locale parity (web)', () => {
   it('PROFILE-I18N-WEB-02 ships the same keys and placeholders in every locale', () => {
     for (const locale of SUPPORTED_LOCALES) {
       const strings = profileStrings(CATALOGS[locale])
-      expect([...strings.keys()].sort(), locale).toEqual([...reference.keys()].sort())
-      for (const [key, english] of reference) {
-        const value = strings.get(key) ?? ''
-        expect(value.trim().length, `${locale}.${key}`).toBeGreaterThan(0)
-        expect(placeholders(value), `${locale}.${key}`).toEqual(placeholders(english))
-      }
+      expect(keyTreeDiff(reference, strings), `${locale} key tree`).toEqual({
+        missing: [],
+        extra: [],
+      })
+      expect(emptyKeys(strings), `${locale} empty values`).toEqual([])
+      expect(placeholderMismatches(reference, strings), `${locale} placeholders`).toEqual(
+        []
+      )
     }
   })
 
   it('PROFILE-I18N-WEB-03 translates every string outside English', () => {
-    for (const locale of SUPPORTED_LOCALES.filter((tag) => !tag.startsWith('en-'))) {
+    for (const locale of NON_ENGLISH_LOCALES) {
       const strings = profileStrings(CATALOGS[locale])
-      const untranslated = [...reference]
-        .filter(
-          ([key, english]) =>
-            !key.startsWith('settings.profile.languages.') && strings.get(key) === english
-        )
-        .filter(([, english]) => !SHARED_WORDS.has(english))
-        .map(([key]) => key)
+      const untranslated = untranslatedKeys(reference, strings, locale)
+        .filter((key) => !key.startsWith('settings.profile.languages.'))
+        .filter((key) => !SHARED_WORDS.has(reference.get(key) ?? ''))
       expect(untranslated, locale).toEqual([])
     }
   })

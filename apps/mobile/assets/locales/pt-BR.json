@@ -541,6 +541,7 @@
       "status": {
         "none": "Você não tem uma assinatura Premium.",
         "active": "O Premium está ativo no plano {{plan}}. O período atual termina em {{date}}.",
+        "activeEnding": "O Premium está ativo no plano {{plan}}. Ele não será renovado; o acesso continua até {{date}}.",
         "gracePeriod": "O Premium está em período de carência ({{plan}}). O período atual termina em {{date}}.",
         "expired": "Sua assinatura Premium expirou.",
         "revoked": "Sua assinatura Premium foi revogada.",
@@ -1362,7 +1363,10 @@
       "failed": "Não foi possível aceitar o convite do responsável",
       "accepting": "Aceitando…",
       "accept": "Aceitar convite",
-      "acceptingLabel": "Aceitando convite"
+      "acceptingLabel": "Aceitando convite",
+      "verifyIntro": "Entre com o e-mail para o qual este convite foi enviado. Enviamos um código para confirmar.",
+      "signedInAs": "Conectado como {{email}}.",
+      "useDifferentAddress": "Usar outro endereço"
     },
     "dashboard": {
       "title": "Painel do responsável",

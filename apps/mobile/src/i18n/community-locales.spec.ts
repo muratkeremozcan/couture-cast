@@ -21,6 +21,13 @@
 // until that review lands.
 import { CLIMATE_BANDS } from '@couture/utils'
 import {
+  emptyKeys,
+  flattenCatalog,
+  keyTreeDiff,
+  placeholderMismatches,
+  untranslatedKeys,
+} from '@couture/utils/testing/locale-parity'
+import {
   communityBandUnresolvedReasonSchema,
   communityModerationReasonCategorySchema,
   communityPostStatusSchema,
@@ -28,46 +35,14 @@ import {
 } from '@couture/api-client/contracts/http'
 import { describe, expect, it } from 'vitest'
 
-import deDE from '../../assets/locales/de-DE.json'
-import enCA from '../../assets/locales/en-CA.json'
-import enUS from '../../assets/locales/en-US.json'
-import es419 from '../../assets/locales/es-419.json'
-import frCA from '../../assets/locales/fr-CA.json'
-import frFR from '../../assets/locales/fr-FR.json'
-import itIT from '../../assets/locales/it-IT.json'
-import ptBR from '../../assets/locales/pt-BR.json'
-import ptPT from '../../assets/locales/pt-PT.json'
-import trTR from '../../assets/locales/tr-TR.json'
-
-type Catalog = Record<string, unknown>
-
-const SUPPORTED_LOCALES = [
-  'en-US',
-  'en-CA',
-  'de-DE',
-  'es-419',
-  'fr-CA',
-  'fr-FR',
-  'it-IT',
-  'pt-BR',
-  'pt-PT',
-  'tr-TR',
-] as const
-
-type SupportedLocale = (typeof SUPPORTED_LOCALES)[number]
-
-const CATALOGS: Record<SupportedLocale, Catalog> = {
-  'en-US': enUS as Catalog,
-  'en-CA': enCA as Catalog,
-  'de-DE': deDE as Catalog,
-  'es-419': es419 as Catalog,
-  'fr-CA': frCA as Catalog,
-  'fr-FR': frFR as Catalog,
-  'it-IT': itIT as Catalog,
-  'pt-BR': ptBR as Catalog,
-  'pt-PT': ptPT as Catalog,
-  'tr-TR': trTR as Catalog,
-}
+import {
+  ENGLISH_CATALOG,
+  LOCALE_CATALOGS as CATALOGS,
+  NON_ENGLISH_LOCALES,
+  SUPPORTED_LOCALES,
+  type Catalog,
+  type SupportedLocale,
+} from './testing/locale-catalogs'
 
 /**
  * Values legitimately spelled the same as the English source in a target
@@ -95,30 +70,7 @@ function childKeys(catalog: Catalog, path: string): string[] {
   return Object.keys((node ?? {}) as Record<string, unknown>).sort()
 }
 
-function flatten(value: unknown, prefix = ''): Map<string, string> {
-  const out = new Map<string, string>()
-  if (typeof value !== 'object' || value === null) {
-    return out
-  }
-  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-    const path = prefix ? `${prefix}.${key}` : key
-    if (typeof child === 'object' && child !== null) {
-      for (const [nested, nestedValue] of flatten(child, path)) {
-        out.set(nested, nestedValue)
-      }
-    } else {
-      out.set(path, String(child))
-    }
-  }
-  return out
-}
-
-/** `{{token}}` placeholders must match exactly, or interpolation breaks. */
-function placeholders(value: string): string[] {
-  return [...value.matchAll(/\{\{(\w+)\}\}/g)].map((match) => match[1] ?? '').sort()
-}
-
-const reference = flatten(communityTree(enUS as Catalog))
+const reference = flattenCatalog(communityTree(ENGLISH_CATALOG))
 
 const WEB_CATALOG_PATHS: Record<SupportedLocale, () => Promise<{ default: Catalog }>> = {
   'en-US': () => import('../../../web/src/i18n/locales/en-US.json'),
@@ -136,47 +88,39 @@ const WEB_CATALOG_PATHS: Record<SupportedLocale, () => Promise<{ default: Catalo
 describe('6.1 community locale parity', () => {
   it('6.1-I18N-MOB-01 ships a non-empty community tree for every supported locale', () => {
     for (const locale of SUPPORTED_LOCALES) {
-      const catalog = flatten(communityTree(CATALOGS[locale]))
+      const catalog = flattenCatalog(communityTree(CATALOGS[locale]))
       expect(catalog.size, `${locale} community tree`).toBeGreaterThan(0)
-      for (const [key, value] of catalog) {
-        expect(value.trim().length, `${locale}.${key}`).toBeGreaterThan(0)
-      }
+      expect(emptyKeys(catalog), `${locale} empty values`).toEqual([])
     }
   })
 
   it('6.1-I18N-MOB-02 uses an identical key tree in every locale', () => {
-    const expected = [...reference.keys()].sort()
     for (const locale of SUPPORTED_LOCALES) {
-      const actual = [...flatten(communityTree(CATALOGS[locale])).keys()].sort()
-      expect(actual, `${locale} key tree`).toEqual(expected)
+      const catalog = flattenCatalog(communityTree(CATALOGS[locale]))
+      expect(keyTreeDiff(reference, catalog), `${locale} key tree`).toEqual({
+        missing: [],
+        extra: [],
+      })
     }
   })
 
   it('6.1-I18N-MOB-03 keeps interpolation placeholders identical across locales', () => {
     for (const locale of SUPPORTED_LOCALES) {
-      const catalog = flatten(communityTree(CATALOGS[locale]))
-      for (const [key, englishValue] of reference) {
-        expect(placeholders(catalog.get(key) ?? ''), `${locale}.${key}`).toEqual(
-          placeholders(englishValue)
-        )
-      }
+      const catalog = flattenCatalog(communityTree(CATALOGS[locale]))
+      expect(placeholderMismatches(reference, catalog), `${locale} placeholders`).toEqual(
+        []
+      )
     }
   })
 
   /** An untranslated value means the catalog silently fell back to English. */
   it('6.1-I18N-MOB-04 does not leave English values in non-English catalogs', () => {
-    const nonEnglish = SUPPORTED_LOCALES.filter((locale) => !locale.startsWith('en-'))
-
-    for (const locale of nonEnglish) {
-      const catalog = flatten(communityTree(CATALOGS[locale]))
-      const untranslated = [...reference.entries()]
-        .filter(([key, englishValue]) => {
-          if (APPROVED_COGNATES[key]?.includes(locale)) return false
-          return catalog.get(key) === englishValue
-        })
-        .map(([key]) => key)
-
-      expect(untranslated, `${locale} untranslated keys`).toEqual([])
+    for (const locale of NON_ENGLISH_LOCALES) {
+      const catalog = flattenCatalog(communityTree(CATALOGS[locale]))
+      expect(
+        untranslatedKeys(reference, catalog, locale, APPROVED_COGNATES),
+        `${locale} untranslated keys`
+      ).toEqual([])
     }
   })
 
@@ -272,12 +216,12 @@ describe('6.1 community locale parity', () => {
   it('6.1-I18N-MOB-09 ships the same community tree on web and mobile in every locale', async () => {
     for (const locale of SUPPORTED_LOCALES) {
       const web = await WEB_CATALOG_PATHS[locale]()
-      const webTree = Object.fromEntries(flatten(communityTree(web.default)))
+      const webTree = Object.fromEntries(flattenCatalog(communityTree(web.default)))
       for (const key of WEB_ONLY_KEYS) {
         delete webTree[key]
       }
       expect(webTree, `${locale} web/mobile community tree`).toEqual(
-        Object.fromEntries(flatten(communityTree(CATALOGS[locale])))
+        Object.fromEntries(flattenCatalog(communityTree(CATALOGS[locale])))
       )
     }
   })
@@ -292,7 +236,7 @@ describe('6.1 community locale parity', () => {
   it('6.1-I18N-MOB-10 still requires the documented web-only keys to exist and be translated', async () => {
     for (const locale of SUPPORTED_LOCALES) {
       const web = await WEB_CATALOG_PATHS[locale]()
-      const webTree = Object.fromEntries(flatten(communityTree(web.default)))
+      const webTree = Object.fromEntries(flattenCatalog(communityTree(web.default)))
       for (const key of WEB_ONLY_KEYS) {
         expect(webTree[key], `${locale} ${key}`).toBeTruthy()
         expect(webTree[key]?.trim().length, `${locale} ${key}`).toBeGreaterThan(0)

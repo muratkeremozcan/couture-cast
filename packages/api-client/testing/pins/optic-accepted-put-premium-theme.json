@@ -1,0 +1,244 @@
+{
+  "operation": {
+    "x-optic-accepted-change": "cc-8-5-premium-theme-components",
+    "tags": ["premium-theme"],
+    "summary": "Select or reset the premium theme",
+    "description": "Stores the acting user's palette choice and returns the freshly resolved state, the same shape the GET returns. Null resets to Default by upserting the stored row to null; the row is never deleted, not on reset and not on entitlement loss. Status precedence is fixed so assertions are deterministic: 403 (\"A Premium subscription is required for this feature.\") outranks 503 (\"Premium themes are temporarily unavailable.\"), because the entitlement guard runs pre-handler and the flag check lives in the service body. A non-entitled caller therefore never observes the kill switch.",
+    "security": [
+      {
+        "bearerAuth": []
+      }
+    ],
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "theme": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": ["jewel_radiance", "autumn_umber", "winter_metallic"]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The palette to store. Null resets to Default; it upserts the stored row to null and never deletes it, so reset and downgrade stay distinguishable from \"never chose\"."
+              }
+            },
+            "required": ["theme"],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    "responses": {
+      "200": {
+        "description": "Theme stored, including when the value was unchanged",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "properties": {
+                    "theme": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["jewel_radiance", "autumn_umber", "winter_metallic"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The palette to render, already resolved server-side. Null is the Default monochrome-and-gold system, which is also what a non-entitled caller reads regardless of what is stored."
+                    },
+                    "isEntitled": {
+                      "type": "boolean",
+                      "description": "Whether the acting user currently passes the premium entitlement check. False forces theme to null in the same response, so a client never has to combine entitlement with preference itself."
+                    },
+                    "themesEnabled": {
+                      "type": "boolean",
+                      "description": "Server-evaluated premium_themes_enabled flag. The only flag exposure path: clients render the gallery as selectable only when true. Reading the current theme stays available regardless."
+                    }
+                  },
+                  "required": ["theme", "isEntitled", "themesEnabled"],
+                  "additionalProperties": false
+                }
+              },
+              "required": ["data"]
+            }
+          }
+        }
+      },
+      "400": {
+        "description": "Invalid input payload (unknown palette key or extra properties)",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "statusCode": {
+                  "type": "number",
+                  "enum": [400]
+                },
+                "message": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "error": {
+                  "type": "string",
+                  "enum": ["Bad Request"]
+                }
+              },
+              "required": ["statusCode", "message", "error"],
+              "additionalProperties": false
+            }
+          }
+        }
+      },
+      "401": {
+        "description": "Missing or invalid authentication headers",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "statusCode": {
+                  "type": "number",
+                  "enum": [401]
+                },
+                "message": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "error": {
+                  "type": "string",
+                  "enum": ["Unauthorized"]
+                }
+              },
+              "required": ["statusCode", "message", "error"],
+              "additionalProperties": false
+            }
+          }
+        }
+      },
+      "403": {
+        "description": "The acting user has no active Premium entitlement (\"A Premium subscription is required for this feature.\"). Returned before the feature flag is consulted.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "statusCode": {
+                  "type": "number",
+                  "enum": [403]
+                },
+                "message": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "error": {
+                  "type": "string",
+                  "enum": ["Forbidden"]
+                }
+              },
+              "required": ["statusCode", "message", "error"],
+              "additionalProperties": false
+            }
+          }
+        }
+      },
+      "404": {
+        "description": "The acting user's account no longer exists (\"Account not found.\"). One request wide: the upsert violates the preference table's user foreign key because the User row was deleted while the write was in flight. Documented on the PUT only — the GET reads and cannot hit the constraint.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "statusCode": {
+                  "type": "number",
+                  "enum": [404]
+                },
+                "message": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "error": {
+                  "type": "string",
+                  "enum": ["Not Found"]
+                }
+              },
+              "required": ["statusCode", "message", "error"],
+              "additionalProperties": false
+            }
+          }
+        }
+      },
+      "500": {
+        "description": "Internal server error occurred",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "statusCode": {
+                  "type": "number",
+                  "enum": [500]
+                },
+                "message": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "error": {
+                  "type": "string",
+                  "enum": ["Internal Server Error"]
+                }
+              },
+              "required": ["statusCode", "message", "error"],
+              "additionalProperties": false
+            }
+          }
+        }
+      },
+      "503": {
+        "description": "premium_themes_enabled resolved false (\"Premium themes are temporarily unavailable.\"). Reachable only by an entitled caller.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "statusCode": {
+                  "type": "number",
+                  "enum": [503]
+                },
+                "message": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "error": {
+                  "type": "string",
+                  "enum": ["Service Unavailable"]
+                }
+              },
+              "required": ["statusCode", "message", "error"],
+              "additionalProperties": false
+            }
+          }
+        }
+      }
+    }
+  },
+  "securitySchemes": {
+    "bearerAuth": {
+      "type": "http",
+      "scheme": "bearer",
+      "bearerFormat": "JWT"
+    }
+  }
+}

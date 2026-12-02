@@ -1,3 +1,4 @@
+// Learning path Step 116: Community worker image re-baseline.
 // Learning path Step 39: Production content-screening readiness.
 // Learning path Step 40: Community screening release gate and hosted worker.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-40-community-screening-release-gate-and-hosted-worker
@@ -30,6 +31,14 @@ const harness = vi.hoisted(() => ({
   shutdownWorkerResources: vi.fn(),
   realShutdownWorkerResources: undefined as RealShutdown | undefined,
   posthogShutdown: vi.fn(),
+  startCommunityTracing: vi.fn(),
+  tracingShutdown: vi.fn(),
+  tracingFlush: vi.fn(),
+}))
+
+vi.mock('./community-tracing', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  startCommunityTracing: harness.startCommunityTracing,
 }))
 
 vi.mock('./prisma', () => ({
@@ -120,6 +129,12 @@ describe('dedicated community worker bootstrap', () => {
       return Promise.resolve()
     })
     harness.posthogShutdown.mockReset()
+    harness.tracingShutdown.mockReset().mockResolvedValue(undefined)
+    harness.tracingFlush.mockReset().mockResolvedValue(undefined)
+    harness.startCommunityTracing.mockReset().mockReturnValue({
+      forceFlush: harness.tracingFlush,
+      shutdown: harness.tracingShutdown,
+    })
     harness.createCommunityWorkerRuntime.mockReset().mockResolvedValue({
       worker: { on: vi.fn(), close: vi.fn() },
       sweeps: idleSweeps(),
@@ -244,10 +259,14 @@ describe('dedicated community worker bootstrap', () => {
       await bootstrap.performShutdown()
     })
 
-    it('U-W-OTEL: starts no SDK and subscribes to no maintenance queue in this image', () => {
+    it('U-W-OTEL: traces through the trace-only setup and subscribes to no maintenance queue', () => {
+      // Story 8.10 AC2: the community image exports traces through `community-tracing`, never
+      // through the API's `instrumentation` module, which loads the SDK the image forbids.
       const source = readFileSync(join(__dirname, 'community.bootstrap.ts'), 'utf8')
       const code = source.replace(/^\s*(\/\/|\*|\/\*).*$/gm, '')
-      expect(code).not.toMatch(/initializeOpenTelemetry|instrumentation/)
+      expect(code).toMatch(/startCommunityTracing/)
+      expect(code).not.toMatch(/initializeOpenTelemetry/)
+      expect(code).not.toMatch(/from ['"](\.\.?\/)+instrumentation(\.js)?['"]/)
       expect(code).not.toMatch(
         /createWorker\(\s*'maintenance'|new Worker\(\s*'maintenance'/
       )
@@ -616,6 +635,157 @@ describe('dedicated community worker bootstrap', () => {
 
     expect(harness.order).toEqual(['workerClose', 'communityClose', 'posthogShutdown'])
     expect(exit).toHaveBeenCalledWith(0)
+  })
+
+  describe('U-W-OTEL: trace export lifecycle (Story 8.10 AC2)', () => {
+    it('starts tracing once, before it composes the runtime', async () => {
+      harness.startCommunityTracing.mockImplementation(() => {
+        harness.order.push('tracingStart')
+        return { forceFlush: harness.tracingFlush, shutdown: harness.tracingShutdown }
+      })
+      harness.createCommunityWorkerRuntime.mockImplementationOnce(() => {
+        harness.order.push('runtime')
+        return Promise.resolve({
+          worker: { on: vi.fn(), close: vi.fn() },
+          sweeps: idleSweeps(),
+          close: harness.communityClose,
+        })
+      })
+      const bootstrap = freshProcess()
+
+      await bootstrap.startCommunityWorkers()
+
+      expect(harness.startCommunityTracing).toHaveBeenCalledTimes(1)
+      expect(harness.order.slice(0, 2)).toEqual(['tracingStart', 'runtime'])
+      await bootstrap.performShutdown()
+    })
+
+    it('stops tracing once, after the worker drained, and exits 0', async () => {
+      const exit = vi
+        .spyOn(process, 'exit')
+        .mockImplementation((() => undefined) as never)
+      useRealShutdown()
+      harness.tracingShutdown.mockImplementation(() => {
+        harness.order.push('tracingShutdown')
+        return Promise.resolve()
+      })
+      harness.createCommunityWorkerRuntime.mockResolvedValueOnce({
+        worker: {
+          on: vi.fn(),
+          close: vi.fn(() => {
+            harness.order.push('workerClose')
+            return Promise.resolve()
+          }),
+        },
+        sweeps: idleSweeps(),
+        close: harness.communityClose,
+      })
+      const bootstrap = freshProcess()
+
+      await bootstrap.startCommunityWorkers()
+      await bootstrap.performShutdown()
+
+      // Spans of the last jobs end while the worker drains; stopping tracing first loses them.
+      expect(harness.tracingShutdown).toHaveBeenCalledTimes(1)
+      expect(harness.order.indexOf('workerClose')).toBeGreaterThanOrEqual(0)
+      expect(harness.order.indexOf('tracingShutdown')).toBeGreaterThan(
+        harness.order.indexOf('workerClose')
+      )
+      expect(exit).toHaveBeenCalledWith(0)
+    })
+
+    it('runs and shuts down clean with tracing off', async () => {
+      const exit = vi
+        .spyOn(process, 'exit')
+        .mockImplementation((() => undefined) as never)
+      useRealShutdown()
+      harness.startCommunityTracing.mockReturnValue(null)
+      const bootstrap = freshProcess()
+
+      await bootstrap.startCommunityWorkers()
+      await bootstrap.performShutdown()
+
+      expect(harness.createCommunityWorkerRuntime).toHaveBeenCalledTimes(1)
+      expect(harness.communityClose).toHaveBeenCalledTimes(1)
+      expect(exit).toHaveBeenCalledWith(0)
+    })
+
+    it('does not let a tracing shutdown that never settles hold the process past its deadline', async () => {
+      const exit = vi
+        .spyOn(process, 'exit')
+        .mockImplementation((() => undefined) as never)
+      useRealShutdown()
+      harness.tracingShutdown.mockImplementation(() => new Promise<void>(() => undefined))
+      const bootstrap = freshProcess()
+      await bootstrap.startCommunityWorkers()
+
+      vi.useFakeTimers()
+      try {
+        let settled = false
+        const done = bootstrap.performShutdown().then(() => {
+          settled = true
+        })
+        await vi.advanceTimersByTimeAsync(COMMUNITY_SHUTDOWN_TIMEOUT_MS + 1_000)
+        await done
+
+        expect(settled).toBe(true)
+        expect(exit).toHaveBeenCalledTimes(1)
+        // The forced close is a failed shutdown, never reported as a clean one.
+        expect(exit).toHaveBeenCalledWith(1)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    // Review R3: a drain that ran long must not let a stalled collector turn a clean shutdown
+    // into a deadline exit. Tracing gets min(5 s, time left before the deadline minus 2 s).
+    for (const { drainMs, maxTracingMs } of [
+      { drainMs: 1_000, maxTracingMs: 5_000 },
+      { drainMs: 17_000, maxTracingMs: 1_000 },
+      { drainMs: 19_500, maxTracingMs: 0 },
+    ]) {
+      it(`bounds tracing by the time left after a ${drainMs / 1_000} s drain and still exits 0`, async () => {
+        const exit = vi
+          .spyOn(process, 'exit')
+          .mockImplementation((() => undefined) as never)
+        useRealShutdown()
+        // A collector that never answers: the handle gives up exactly at the bound it is given.
+        harness.tracingShutdown.mockImplementation(
+          (timeoutMs?: number) =>
+            new Promise<void>((resolve) =>
+              setTimeout(resolve, Math.max(0, timeoutMs ?? 5_000))
+            )
+        )
+        harness.createCommunityWorkerRuntime.mockResolvedValueOnce({
+          worker: {
+            on: vi.fn(),
+            close: vi.fn(
+              () => new Promise<void>((resolve) => setTimeout(resolve, drainMs))
+            ),
+          },
+          sweeps: idleSweeps(),
+          close: harness.communityClose,
+        })
+        const bootstrap = freshProcess()
+        await bootstrap.startCommunityWorkers()
+
+        vi.useFakeTimers()
+        try {
+          const done = bootstrap.performShutdown()
+          await vi.advanceTimersByTimeAsync(COMMUNITY_SHUTDOWN_TIMEOUT_MS + 1_000)
+          await done
+
+          expect(harness.tracingShutdown.mock.calls.length).toBeLessThanOrEqual(1)
+          const given = harness.tracingShutdown.mock.calls[0]?.[0] as number | undefined
+          if (given !== undefined) expect(given).toBeLessThanOrEqual(maxTracingMs)
+          else expect(maxTracingMs).toBe(0)
+          expect(exit).toHaveBeenCalledTimes(1)
+          expect(exit).toHaveBeenCalledWith(0)
+        } finally {
+          vi.useRealTimers()
+        }
+      })
+    }
   })
 
   it('lets a job screening at SIGTERM finish with its real disposition', async () => {

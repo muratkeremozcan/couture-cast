@@ -153,10 +153,33 @@ test('a plugin outcome other than success or skipped fails the shard and names t
 
 test('the job other checks read keeps its name and waits for every shard', () => {
   const workflow = readFileSync('.github/workflows/pr-checks.yml', 'utf8')
-  assert.match(
-    workflow,
-    /\n {2}tests:\n {4}name: Workspace tests with coverage\n(?: {4}#.*\n)* {4}needs: \[lanes, tests-shard, typecheck, lint, lighthouse, garment-tagging-model\]\n {4}if: \$\{\{ always\(\) \}\}/
+  // This suite runs where nothing is installed (workflow-node-deps.test.mjs), so the job is
+  // read from the text: its block runs to the next two-space job key.
+  const block = workflow.match(/\n {2}tests:\n([\s\S]*?)\n {2}[\w-]+:\n/)?.[1]
+  assert.ok(block, 'pr-checks.yml has a tests job')
+  const scalar = (key) => block.match(new RegExp(`^ {4}${key}: (.+)$`, 'm'))?.[1]
+  const needsText = block.match(/^ {4}needs:\s*\[([^\]]*)\]/m)?.[1]
+  assert.ok(needsText !== undefined, 'tests lists its needs')
+  const needs = needsText
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+  assert.equal(scalar('name'), 'Workspace tests with coverage')
+  assert.deepEqual(
+    new Set(needs),
+    new Set([
+      'lanes',
+      'tests-shard',
+      'typecheck',
+      'lint',
+      'lighthouse',
+      'garment-tagging-model',
+      'dependency-audit',
+      'db-drift',
+    ])
   )
+  assert.equal(needs.length, 8, 'no duplicate need')
+  assert.equal(scalar('if'), '${{ always() }}')
   assert.match(workflow, /needs\.tests-shard\.result != 'success'/)
   // The merge reads the plan's shard list, and a skipped matrix passes only when that list is
   // empty.

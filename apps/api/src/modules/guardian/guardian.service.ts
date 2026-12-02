@@ -7,9 +7,12 @@ import { assertWardrobeParticipationAllowed } from './guardian-participation.js'
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import {
   BadRequestException,
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
+  UnauthorizedException,
 } from '@nestjs/common'
 import { Prisma, PrismaClient } from '@prisma/client'
 import {
@@ -32,6 +35,9 @@ import { calculateAge } from '@couture/utils'
 import { z } from 'zod'
 import { interactiveTransaction } from '../../prisma/prisma-client.js'
 import { PhotoAiAttemptRegistry } from '../photo-ai/photo-ai-attempt-registry.js'
+import type { VerifiedSupabaseIdentity } from '../auth/access-token-identity.service.js'
+import { retirePreRegisteredPassword } from '../auth/pre-registered-password.js'
+import { SUPABASE_AUTH_ADMIN, SupabaseAuthAdmin } from '../auth/supabase-auth-admin.js'
 
 type InvitationTokenPayload = {
   sub: string
@@ -94,6 +100,12 @@ const invitationTokenPayloadSchema = z.object({
   iat: z.number().int(),
   exp: z.number().int(),
 })
+
+/**
+ * Story 8.1 AC8: acceptance makes two Auth Admin calls (five seconds each at most) inside the
+ * address lock, so the transaction gets room for both, as the signup finish step does.
+ */
+const GUARDIAN_ACCEPT_TRANSACTION_OPTIONS = { maxWait: 10_000, timeout: 20_000 }
 
 function normalizeEmail(email: string) {
   return email.trim().toLowerCase()
@@ -427,7 +439,15 @@ export class GuardianService {
     @Inject(UserSessionService)
     private readonly userSessionService: UserSessionService,
     @Inject(PhotoAiAttemptRegistry)
-    private readonly photoAiAttempts = new PhotoAiAttemptRegistry()
+    private readonly photoAiAttempts = new PhotoAiAttemptRegistry(),
+    // Story 8.1 AC8: accepting binds the guardian row, which retires a pre-registered password.
+    // Without a provider the real client applies, failing closed without a service role key.
+    @Optional()
+    @Inject(SUPABASE_AUTH_ADMIN)
+    private readonly authAdmin: Pick<
+      SupabaseAuthAdmin,
+      'replacePassword' | 'signOutOtherSessions'
+    > = new SupabaseAuthAdmin()
   ) {}
 
   private logConsentAuditEvent(tx: Prisma.TransactionClient, event: ConsentAuditEvent) {
@@ -548,169 +568,227 @@ export class GuardianService {
     })
   }
 
-  async acceptInvitation(token: string, ipAddress?: string) {
+  /**
+   * Story 8.1 ownership invariant for the guardian row: the address's one row, bound to the
+   * verified identity (claimed when unbound), or a new row bound to it. A row bound to another
+   * identity, an identity bound to another row, or two rows for the address refuse (401).
+   */
+  private async bindGuardianRow(
+    tx: Prisma.TransactionClient,
+    normalizedGuardianEmail: string,
+    identity: VerifiedSupabaseIdentity,
+    accessToken: string
+  ): Promise<{ id: string }> {
+    const { authUserId } = identity
+    const refused = () => new UnauthorizedException('Invalid access token')
+    const rows = await tx.user.findMany({
+      where: { email: { equals: normalizedGuardianEmail, mode: 'insensitive' } },
+      select: { id: true, auth_user_id: true },
+      take: 2,
+    })
+    if (rows.length > 1) throw refused()
+    const row = rows[0]
+    if (row?.auth_user_id === authUserId) return { id: row.id }
+    if (row?.auth_user_id) throw refused()
+    const owned = await tx.user.findUnique({
+      where: { auth_user_id: authUserId },
+      select: { id: true },
+    })
+    // A sign-in claim runs outside the address lock: it may have bound this row to this same
+    // identity since the read above, which is the same outcome.
+    if (owned && row && owned.id === row.id) return { id: row.id }
+    if (owned) throw refused()
+    await retirePreRegisteredPassword(this.authAdmin, identity, accessToken)
+    if (!row)
+      return tx.user.create({
+        data: { email: normalizedGuardianEmail, auth_user_id: authUserId },
+        select: { id: true },
+      })
+    const bound = await tx.user.updateMany({
+      where: { id: row.id, OR: [{ auth_user_id: null }, { auth_user_id: authUserId }] },
+      data: { auth_user_id: authUserId },
+    })
+    if (bound.count !== 1) throw refused()
+    return { id: row.id }
+  }
+
+  /**
+   * Story 8.1 AC7: the token names the invitation; the verified identity proves the caller owns
+   * the invited address. No guardian row is created or bound, and no consent granted, without
+   * both.
+   */
+  async acceptInvitation(
+    token: string,
+    guardianIdentity: { identity: VerifiedSupabaseIdentity; accessToken: string },
+    ipAddress?: string
+  ) {
     const payload = verifyJwt(token, resolveInvitationSecret())
     const normalizedGuardianEmail = normalizeEmail(payload.guardianEmail)
+    const { identity, accessToken } = guardianIdentity
+    if (normalizeEmail(identity.email) !== normalizedGuardianEmail)
+      throw new ForbiddenException('Sign in with the invited guardian address to accept.')
     const acceptedAt = new Date()
     const normalizedIpAddress = ipAddress?.trim() || null
 
-    const result = await interactiveTransaction(this.prisma, async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('community_member:' || ${payload.teenId}))`
-      const invitation = await tx.guardianInvitation.findUnique({
-        where: { id: payload.sub },
-        include: {
-          teen: {
-            include: {
-              profile: true,
+    const result = await interactiveTransaction(
+      this.prisma,
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('community_member:' || ${payload.teenId}))`
+        // The signup address lock (Story 6.17 TEA-1): a signup for the guardian address and this
+        // acceptance never create or bind its row at the same time.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('user_email:' || ${normalizedGuardianEmail}))`
+        const invitation = await tx.guardianInvitation.findUnique({
+          where: { id: payload.sub },
+          include: {
+            teen: {
+              include: {
+                profile: true,
+              },
             },
           },
-        },
-      })
-
-      if (!invitation) {
-        throw new NotFoundException('Guardian invitation not found')
-      }
-
-      if (invitation.accepted_at) {
-        throw new BadRequestException('Guardian invitation has already been accepted')
-      }
-
-      if (invitation.expires_at.getTime() <= Date.now()) {
-        throw new BadRequestException('Guardian invitation has expired')
-      }
-
-      if (
-        invitation.teen_id !== payload.teenId ||
-        normalizeEmail(invitation.guardian_email) !== normalizedGuardianEmail ||
-        invitation.consent_level !== payload.consentLevel
-      ) {
-        throw new BadRequestException('Guardian invitation token is invalid')
-      }
-
-      if (normalizeEmail(invitation.teen.email) === normalizedGuardianEmail) {
-        throw new BadRequestException(
-          'Guardian email must differ from the teen account email'
-        )
-      }
-
-      if (hasReachedAgeOfMajority(invitation.teen.profile?.birthdate, acceptedAt)) {
-        throw new BadRequestException(GUARDIAN_CONSENT_NO_LONGER_REQUIRED_MESSAGE)
-      }
-
-      let guardian = await tx.user.findUnique({
-        where: { email: normalizedGuardianEmail },
-      })
-
-      if (guardian?.id === invitation.teen.id) {
-        throw new BadRequestException(
-          'Guardian email must differ from the teen account email'
-        )
-      }
-
-      if (!guardian) {
-        guardian = await tx.user.create({
-          data: {
-            email: normalizedGuardianEmail,
-          },
         })
-      }
 
-      await tx.guardianConsent.upsert({
-        where: {
-          guardian_id_teen_id: {
+        if (!invitation) {
+          throw new NotFoundException('Guardian invitation not found')
+        }
+
+        if (invitation.accepted_at) {
+          throw new BadRequestException('Guardian invitation has already been accepted')
+        }
+
+        if (invitation.expires_at.getTime() <= Date.now()) {
+          throw new BadRequestException('Guardian invitation has expired')
+        }
+
+        if (
+          invitation.teen_id !== payload.teenId ||
+          normalizeEmail(invitation.guardian_email) !== normalizedGuardianEmail ||
+          invitation.consent_level !== payload.consentLevel
+        ) {
+          throw new BadRequestException('Guardian invitation token is invalid')
+        }
+
+        if (normalizeEmail(invitation.teen.email) === normalizedGuardianEmail) {
+          throw new BadRequestException(
+            'Guardian email must differ from the teen account email'
+          )
+        }
+
+        if (hasReachedAgeOfMajority(invitation.teen.profile?.birthdate, acceptedAt)) {
+          throw new BadRequestException(GUARDIAN_CONSENT_NO_LONGER_REQUIRED_MESSAGE)
+        }
+
+        const guardian = await this.bindGuardianRow(
+          tx,
+          normalizedGuardianEmail,
+          identity,
+          accessToken
+        )
+
+        if (guardian.id === invitation.teen.id) {
+          throw new BadRequestException(
+            'Guardian email must differ from the teen account email'
+          )
+        }
+
+        await tx.guardianConsent.upsert({
+          where: {
+            guardian_id_teen_id: {
+              guardian_id: guardian.id,
+              teen_id: invitation.teen.id,
+            },
+          },
+          update: {
+            consent_level: invitation.consent_level,
+            consent_granted_at: acceptedAt,
+            revoked_at: null,
+            ip_address: normalizedIpAddress,
+            revoked_ip_address: null,
+            status: 'granted',
+          },
+          create: {
             guardian_id: guardian.id,
             teen_id: invitation.teen.id,
-          },
-        },
-        update: {
-          consent_level: invitation.consent_level,
-          consent_granted_at: acceptedAt,
-          revoked_at: null,
-          ip_address: normalizedIpAddress,
-          revoked_ip_address: null,
-          status: 'granted',
-        },
-        create: {
-          guardian_id: guardian.id,
-          teen_id: invitation.teen.id,
-          consent_level: invitation.consent_level,
-          consent_granted_at: acceptedAt,
-          revoked_at: null,
-          ip_address: normalizedIpAddress,
-          revoked_ip_address: null,
-          status: 'granted',
-        },
-      })
-
-      if (invitation.teen.profile) {
-        await tx.userProfile.update({
-          where: { user_id: invitation.teen.id },
-          data: {
-            preferences: buildUpdatedPreferences(
-              invitation.teen.profile.preferences,
-              acceptedAt
-            ),
+            consent_level: invitation.consent_level,
+            consent_granted_at: acceptedAt,
+            revoked_at: null,
+            ip_address: normalizedIpAddress,
+            revoked_ip_address: null,
+            status: 'granted',
           },
         })
-      }
 
-      await tx.guardianInvitation.update({
-        where: { id: invitation.id },
-        data: {
-          accepted_at: acceptedAt,
-          accepted_guardian_id: guardian.id,
-        },
-      })
-
-      await tx.eventEnvelope.createMany({
-        data: [
-          {
-            channel: 'email.guardian-consent-confirmation',
-            user_id: invitation.teen.id,
-            payload: {
-              to: invitation.teen.email,
-              teenId: invitation.teen.id,
-              guardianId: guardian.id,
-              guardianEmail: normalizedGuardianEmail,
-              consentLevel: invitation.consent_level,
-              grantedAt: acceptedAt.toISOString(),
-              recipientRole: 'teen',
+        if (invitation.teen.profile) {
+          await tx.userProfile.update({
+            where: { user_id: invitation.teen.id },
+            data: {
+              preferences: buildUpdatedPreferences(
+                invitation.teen.profile.preferences,
+                acceptedAt
+              ),
             },
+          })
+        }
+
+        await tx.guardianInvitation.update({
+          where: { id: invitation.id },
+          data: {
+            accepted_at: acceptedAt,
+            accepted_guardian_id: guardian.id,
           },
-          {
-            channel: 'email.guardian-consent-confirmation',
-            user_id: guardian.id,
-            payload: {
-              to: normalizedGuardianEmail,
-              teenId: invitation.teen.id,
-              teenEmail: invitation.teen.email,
-              guardianId: guardian.id,
-              consentLevel: invitation.consent_level,
-              grantedAt: acceptedAt.toISOString(),
-              recipientRole: 'guardian',
+        })
+
+        await tx.eventEnvelope.createMany({
+          data: [
+            {
+              channel: 'email.guardian-consent-confirmation',
+              user_id: invitation.teen.id,
+              payload: {
+                to: invitation.teen.email,
+                teenId: invitation.teen.id,
+                guardianId: guardian.id,
+                guardianEmail: normalizedGuardianEmail,
+                consentLevel: invitation.consent_level,
+                grantedAt: acceptedAt.toISOString(),
+                recipientRole: 'teen',
+              },
             },
-          },
-        ],
-      })
+            {
+              channel: 'email.guardian-consent-confirmation',
+              user_id: guardian.id,
+              payload: {
+                to: normalizedGuardianEmail,
+                teenId: invitation.teen.id,
+                teenEmail: invitation.teen.email,
+                guardianId: guardian.id,
+                consentLevel: invitation.consent_level,
+                grantedAt: acceptedAt.toISOString(),
+                recipientRole: 'guardian',
+              },
+            },
+          ],
+        })
 
-      await this.logConsentAuditEvent(tx, {
-        eventType: 'consent_granted',
-        teenId: invitation.teen.id,
-        guardianId: guardian.id,
-        consentLevel: invitation.consent_level,
-        ipAddress: normalizedIpAddress,
-        timestamp: acceptedAt,
-      })
+        await this.logConsentAuditEvent(tx, {
+          eventType: 'consent_granted',
+          teenId: invitation.teen.id,
+          guardianId: guardian.id,
+          consentLevel: invitation.consent_level,
+          ipAddress: normalizedIpAddress,
+          timestamp: acceptedAt,
+        })
 
-      return {
-        teenId: invitation.teen.id,
-        teenEmail: invitation.teen.email,
-        guardianId: guardian.id,
-        guardianEmail: normalizedGuardianEmail,
-        consentLevel: invitation.consent_level,
-        grantedAt: acceptedAt.toISOString(),
-      }
-    })
+        return {
+          teenId: invitation.teen.id,
+          teenEmail: invitation.teen.email,
+          guardianId: guardian.id,
+          guardianEmail: normalizedGuardianEmail,
+          consentLevel: invitation.consent_level,
+          grantedAt: acceptedAt.toISOString(),
+        }
+      },
+      GUARDIAN_ACCEPT_TRANSACTION_OPTIONS
+    )
 
     this.analyticsClient.capture({
       distinctId: result.guardianId,

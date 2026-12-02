@@ -3,12 +3,23 @@
 // Production follow-up (2026-11-19): the runner's verdict on what the weather provider double saw
 // while maestro/location-use-my-location.yaml ran, and the saved-location hooks around that flow.
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, test } from 'node:test'
 import {
+  canonicalFlowPath,
+  FLOW_STATE_HOOKED_FLOWS,
+  partitionParallelSuiteFlows,
+  removeMobileE2EPremiumRows,
   GARMENT_DELETE_FLOW,
   garmentDeleteFixtureId,
   LOCATION_CAPTURE_FLOW,
   mobileE2EFlowStateHooks,
+  PREMIUM_THEME_GALLERY_FLOW,
+  PREMIUM_THEME_LOCKED_FLOW,
+  resetMobileE2EFlowState,
   settleMobileE2EFlowState,
   USE_MY_LOCATION_DEVICE,
   USE_MY_LOCATION_FLOW,
@@ -353,6 +364,286 @@ describe('Garment delete flow state hooks', () => {
     await assert.rejects(
       hooks[GARMENT_DELETE_FLOW].verify(prisma, ''),
       /requires a member ID/
+    )
+  })
+})
+
+// Story 8.8 AC4: the premium theme flows. The gallery flow runs as the run's own member with a
+// premium entitlement seeded for that flow only; the locked flow runs as the same member with
+// none. The global `premium-active-user` is never touched: shards and parallel runs would share
+// and mutate it. The shared per-flow reset also removes the entitlement and any theme the
+// gallery flow chose, so a gallery flow that crashed before its after hook cannot make the next
+// flow (the locked one, or a visual snapshot) run entitled or themed.
+// Learning path Step 115: CI coverage gaps.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-115-ci-coverage-gaps
+describe('Premium theme flow state hooks', () => {
+  const member = 'member-1'
+  const hooks = mobileE2EFlowStateHooks({
+    locationSentinelKeySuffix: '-sentinel',
+    cleanupComments: () => Promise.resolve(),
+  })
+
+  const recordingPrisma = () => {
+    const calls = []
+    const model = (name) =>
+      new Proxy(
+        {},
+        {
+          get: (_, method) => (args) => {
+            calls.push([`${name}.${String(method)}`, args])
+            return Promise.resolve(
+              method === 'deleteMany' ? { count: 0 } : (args?.data ?? {})
+            )
+          },
+        }
+      )
+    const prisma = new Proxy(
+      { $transaction: async (operations) => Promise.all(operations) },
+      { get: (target, key) => (key in target ? target[key] : model(String(key))) }
+    )
+    return { prisma, calls }
+  }
+  const seeded = (calls) =>
+    calls.filter(([name]) =>
+      /^premiumEntitlement\.(create|upsert|createMany)$/.test(name)
+    )
+
+  test('the flows are the two premium theme files and both exist', () => {
+    assert.equal(PREMIUM_THEME_GALLERY_FLOW, 'maestro/premium-theme-gallery.yaml')
+    assert.equal(PREMIUM_THEME_LOCKED_FLOW, 'maestro/premium-theme-locked.yaml')
+  })
+
+  test('the gallery before hook seeds one active, unexpired entitlement for the member only', async () => {
+    const { prisma, calls } = recordingPrisma()
+    const started = Date.now()
+    await hooks[PREMIUM_THEME_GALLERY_FLOW].before(prisma, member)
+    const writes = seeded(calls)
+    assert.equal(writes.length, 1, 'one entitlement write')
+    const [name, args] = writes[0]
+    const data = name.endsWith('upsert') ? args.create : args.data
+    assert.equal(data.user_id, member)
+    assert.equal(data.status, 'active')
+    assert.ok(
+      new Date(data.current_period_end).getTime() > started + 60 * 60 * 1000,
+      'ends after the run'
+    )
+    if (name.endsWith('upsert')) assert.deepEqual(args.where, { user_id: member })
+    assert.doesNotMatch(
+      JSON.stringify(calls),
+      /premium-active-user|premium-active@example\.com/
+    )
+  })
+
+  test('the gallery before hook is safe on a retry: a second attempt does not hit the unique user_id', async () => {
+    // `before` runs ahead of every attempt. Either the hook upserts, or it clears first.
+    const { prisma, calls } = recordingPrisma()
+    await hooks[PREMIUM_THEME_GALLERY_FLOW].before(prisma, member)
+    const [name] = seeded(calls)[0]
+    if (name.endsWith('upsert')) return
+    const clearAt = calls.findIndex(
+      ([call, args]) =>
+        call === 'premiumEntitlement.deleteMany' && args?.where?.user_id === member
+    )
+    const createAt = calls.findIndex(([call]) => call === 'premiumEntitlement.create')
+    assert.ok(
+      clearAt >= 0 && clearAt < createAt,
+      'clears the member entitlement before creating'
+    )
+  })
+
+  test('the gallery after hook removes the entitlement and the chosen theme, for the member only', async () => {
+    const { prisma, calls } = recordingPrisma()
+    await hooks[PREMIUM_THEME_GALLERY_FLOW].after(prisma, member)
+    const wheres = Object.fromEntries(
+      calls
+        .filter(([name]) => name.endsWith('deleteMany'))
+        .map(([name, args]) => [name, args.where])
+    )
+    assert.deepEqual(wheres['premiumEntitlement.deleteMany'], { user_id: member })
+    assert.deepEqual(wheres['premiumThemePreference.deleteMany'], { user_id: member })
+    assert.deepEqual(seeded(calls), [])
+  })
+
+  test('the locked flow seeds nothing', async () => {
+    const { prisma, calls } = recordingPrisma()
+    await hooks[PREMIUM_THEME_LOCKED_FLOW]?.before?.(prisma, member)
+    assert.deepEqual(seeded(calls), [])
+  })
+
+  test('the shared per-flow reset removes the member entitlement and theme before any flow', async () => {
+    const { prisma, calls } = recordingPrisma()
+    await resetMobileE2EFlowState(prisma, member)
+    const wheres = Object.fromEntries(
+      calls
+        .filter(([name]) => name.endsWith('deleteMany'))
+        .map(([name, args]) => [name, args.where])
+    )
+    assert.deepEqual(wheres['premiumEntitlement.deleteMany'], { user_id: member })
+    assert.deepEqual(wheres['premiumThemePreference.deleteMany'], { user_id: member })
+  })
+
+  test('hooks and reset refuse a missing member instead of deleting every row', async () => {
+    const { prisma } = recordingPrisma()
+    await assert.rejects(() => resetMobileE2EFlowState(prisma, ''), /member ID/)
+    for (const hook of ['before', 'after']) {
+      await assert.rejects(
+        async () => hooks[PREMIUM_THEME_GALLERY_FLOW][hook](prisma, ''),
+        /member/i,
+        hook
+      )
+    }
+  })
+})
+
+// Review M4: hooks are keyed by the repository-relative flow path. A run that names the flow as
+// `./maestro/...` or by its absolute path must still find the gallery's entitlement hook, or the
+// gallery runs as an unentitled member.
+describe('canonical flow paths for hook lookup', () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url))
+  const hooks = mobileE2EFlowStateHooks({
+    locationSentinelKeySuffix: '-sentinel',
+    cleanupComments: () => Promise.resolve(),
+  })
+
+  for (const spelling of [
+    'maestro/premium-theme-gallery.yaml',
+    './maestro/premium-theme-gallery.yaml',
+    'maestro//premium-theme-gallery.yaml',
+    'maestro/subflows/../premium-theme-gallery.yaml',
+    path.join(root, 'maestro/premium-theme-gallery.yaml'),
+  ]) {
+    test(`${spelling} resolves to the gallery hook`, () => {
+      assert.equal(canonicalFlowPath(spelling), PREMIUM_THEME_GALLERY_FLOW)
+      assert.ok(hooks[canonicalFlowPath(spelling)]?.before, 'the before hook is found')
+    })
+  }
+
+  test('a flow outside the repository is never mapped onto a repository hook', () => {
+    const outside = path.join(os.tmpdir(), 'maestro/premium-theme-gallery.yaml')
+    assert.notEqual(canonicalFlowPath(outside), PREMIUM_THEME_GALLERY_FLOW)
+  })
+})
+
+// Review M4: a multi-device run used to shard the gallery flow into a batch that runs no hooks,
+// so it reached the screen unentitled. Every hooked flow runs serially, with its hooks.
+describe('multi-device routing of hooked flows', () => {
+  const hooks = mobileE2EFlowStateHooks({
+    locationSentinelKeySuffix: '-sentinel',
+    cleanupComments: () => Promise.resolve(),
+  })
+
+  test('every flow with a hook is in the hooked list the runner serializes', () => {
+    for (const flow of Object.keys(hooks)) {
+      assert.ok(FLOW_STATE_HOOKED_FLOWS.includes(flow), `${flow} is serialized`)
+    }
+    assert.ok(
+      FLOW_STATE_HOOKED_FLOWS.includes(PREMIUM_THEME_LOCKED_FLOW),
+      'locked runs after'
+    )
+  })
+
+  test('the runner serializes the whole hooked list and looks hooks up by canonical path', () => {
+    const runner = readFileSync(new URL('../run-maestro.mjs', import.meta.url), 'utf8')
+    const scoped = runner.match(/const USER_SCOPED_FLOWS = \[([\s\S]*?)\n\]/)
+    assert.ok(scoped, 'USER_SCOPED_FLOWS is declared')
+    assert.match(scoped[1], /\.\.\.FLOW_STATE_HOOKED_FLOWS/)
+    assert.match(runner, /partitionParallelSuiteFlows\(\s*[\w.]+,\s*USER_SCOPED_FLOWS/)
+    assert.match(runner, /FLOW_STATE_HOOKS\[canonicalFlowPath\(flowPath\)\]/)
+    assert.doesNotMatch(runner, /FLOW_STATE_HOOKS\[flowPath\]/, 'no raw-path hook lookup')
+  })
+
+  test('the partition keeps order and catches every spelling of a hooked flow', () => {
+    const flows = [
+      'maestro/sanity.yaml',
+      './maestro/premium-theme-gallery.yaml',
+      'maestro/hero-experience.yaml',
+      'maestro//premium-theme-locked.yaml',
+      'maestro/analytics.yaml',
+    ]
+    const { sharded, serial } = partitionParallelSuiteFlows(
+      flows,
+      FLOW_STATE_HOOKED_FLOWS
+    )
+    assert.deepEqual(sharded, [
+      'maestro/sanity.yaml',
+      'maestro/hero-experience.yaml',
+      'maestro/analytics.yaml',
+    ])
+    assert.deepEqual(serial, [
+      './maestro/premium-theme-gallery.yaml',
+      'maestro//premium-theme-locked.yaml',
+    ])
+  })
+
+  test('nothing is lost or duplicated', () => {
+    const flows = [...FLOW_STATE_HOOKED_FLOWS, 'maestro/sanity.yaml']
+    const { sharded, serial } = partitionParallelSuiteFlows(
+      flows,
+      FLOW_STATE_HOOKED_FLOWS
+    )
+    assert.equal(sharded.length + serial.length, flows.length)
+  })
+})
+
+// Review L5: final teardown deletes the member with referential triggers off; premium rows a
+// crashed run left must go first or they outlive the user in a persistent local database.
+describe('final identity cleanup of premium rows', () => {
+  test('removes the member entitlement and theme only', async () => {
+    const calls = []
+    const tx = {
+      premiumEntitlement: {
+        deleteMany: async (args) => calls.push(['entitlement', args]),
+      },
+      premiumThemePreference: { deleteMany: async (args) => calls.push(['theme', args]) },
+    }
+    await removeMobileE2EPremiumRows(tx, 'member-1')
+    assert.deepEqual(calls, [
+      ['entitlement', { where: { user_id: 'member-1' } }],
+      ['theme', { where: { user_id: 'member-1' } }],
+    ])
+    await assert.rejects(() => removeMobileE2EPremiumRows(tx, ''), /member/i)
+  })
+
+  test('the runner calls it before it turns referential triggers off', () => {
+    const runner = readFileSync(new URL('../run-maestro.mjs', import.meta.url), 'utf8')
+    const remove = runner.indexOf('await removeMobileE2EPremiumRows(tx, identity.userId)')
+    const replica = runner.indexOf(
+      "SET LOCAL session_replication_role = 'replica'",
+      remove
+    )
+    assert.ok(remove > 0, 'final cleanup removes the premium rows')
+    assert.ok(replica > remove, 'and does so before the replication role change')
+    assert.ok(replica - remove < 600, 'in the same cleanup transaction')
+  })
+})
+
+// CodeRabbit PR 344: the serial (user-scoped) path judged a flow by Maestro's exit alone. An
+// exit 0 with a skipped or missing JUnit entry passed there while the other paths failed it.
+describe('user-scoped flows are judged by their own JUnit report', () => {
+  const runner = readFileSync(new URL('../run-maestro.mjs', import.meta.url), 'utf8')
+  const start = runner.indexOf('const runUserScopedFlows = async (')
+  const body = runner.slice(start, runner.indexOf('\n}\n', start))
+
+  test('each serial flow goes through recordSingleFlowOutcome on the first device', () => {
+    assert.ok(start > 0, 'runUserScopedFlows exists')
+    assert.match(
+      body,
+      /recordSingleFlowOutcome\(\s*flowPath,\s*maestroExitError,\s*flowFailures,\s*flowStartedAt,\s*target\.platform,\s*SHARD_DEVICE_IDS\[0\]\s*\)/
+    )
+  })
+
+  test('its state hooks are told the Maestro outcome, and no exit-only verdict remains', () => {
+    assert.match(
+      body,
+      /restoreMobileE2EStateOrCause\(identity, flowPath, \{\s*passed: !maestroExitError,/
+    )
+    assert.doesNotMatch(body, /if \(maestroExitError\)[^\n]*flowFailures\.push/)
+  })
+
+  test('the JUnit report is written for every serial flow that writes artifacts', () => {
+    assert.match(
+      body,
+      /'--format',\s*'junit',\s*'--output',\s*getFlowReportPath\(flowPath\)/
     )
   })
 })

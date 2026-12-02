@@ -25,6 +25,7 @@ import {
   type FindFeedPostsParams,
 } from '../src/modules/community/community.repository.js'
 import { isolatedCommunityDatabase } from './helpers/isolated-community-database.js'
+import { createSchemaGate } from './helpers/schema-gate.js'
 
 // A database of its own: deleting the 2000 seeded posts afterwards makes the
 // realtime triggers queue one anonymous public resync per published post, and in
@@ -43,28 +44,7 @@ const BAND_FEED_INDEX = 'LookbookPost_climate_band_status_published_at_id_idx'
 
 const SEED_COUNT = Number(process.env.COMMUNITY_PLAN_SEED_COUNT ?? '2000')
 
-let schemaReady = false
-
-async function probeSchema(): Promise<void> {
-  try {
-    await prisma.$queryRaw`SELECT 1 FROM "LookbookPost" LIMIT 1`
-    schemaReady = true
-  } catch {
-    schemaReady = false
-    console.warn(
-      '[community-feed-query-plan] Skipped: PostgreSQL is missing the Story 6.1 community schema. ' +
-        'Run npm run db:migrate to execute this suite.'
-    )
-  }
-}
-
-function requireSchema(context: { skip: () => void }): boolean {
-  if (!schemaReady) {
-    context.skip()
-    return false
-  }
-  return true
-}
+const schema = createSchemaGate('community-feed-query-plan.integration')
 
 type PlanRow = { 'QUERY PLAN': string }
 
@@ -185,9 +165,16 @@ describe('6.1 community feed query plans', () => {
   let cursorSeedId: string
 
   beforeAll(async () => {
+    // Connectivity goes through the gate first, so the opt-out applies before the isolated
+    // migration opens its own connection. A migration failure after that still fails the hook.
+    const reachable = await schema.probeWith('PostgreSQL reachable', async () => {
+      if (!(await database.reachable()))
+        throw new Error('connection refused or timed out')
+    })
+    if (!reachable) return
     await database.migrate()
-    await probeSchema()
-    if (!schemaReady) return
+    await schema.probeTables(prisma, ['LookbookPost'])
+    if (!schema.ready) return
 
     const user = await prisma.user.create({
       data: { email: `${namespace}@synthetic.test` },
@@ -272,7 +259,7 @@ describe('6.1 community feed query plans', () => {
    */
 
   it('6.1-PLAN-02 serves the global published feed from the composite index', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const { sql, params } = await captureFeedQuery({ limit: 20, mode: 'all' })
 
@@ -297,7 +284,7 @@ describe('6.1 community feed query plans', () => {
   })
 
   it('6.1-PLAN-03 serves the band-filtered published feed from the composite index', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const { sql, params } = await captureFeedQuery({
       filterBand: 'temperate_dry',
@@ -313,7 +300,7 @@ describe('6.1 community feed query plans', () => {
   })
 
   it('6.1-PLAN-04 serves the keyset-paginated page from the composite index', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const { sql, params } = await captureFeedQuery({
       filterBand: 'temperate_dry',
@@ -341,7 +328,7 @@ describe('6.1 community feed query plans', () => {
   })
 
   it('8.3-PLAN-07 serves the global keyset page from the global index without a sort', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const { sql, params } = await captureFeedQuery({
       cursor: {
@@ -361,7 +348,7 @@ describe('6.1 community feed query plans', () => {
   })
 
   it('6.1-PLAN-06 proves the captured-SQL assertions can fail with index scans disabled', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     // The same falsifiability proof 6.1-PLAN-05 makes, applied to the query the
     // application actually issues. PLAN-05 is kept unchanged because it is the
@@ -384,7 +371,7 @@ describe('6.1 community feed query plans', () => {
   })
 
   it('6.1-PLAN-05 proves index assertions can fail when index scans are disabled', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const sql =
       'SELECT * FROM "LookbookPost" WHERE climate_band = $1::"ClimateBand" AND status = $2::"CommunityPostStatus" ORDER BY published_at DESC, id DESC LIMIT 20'

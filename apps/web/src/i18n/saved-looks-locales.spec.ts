@@ -1,9 +1,15 @@
 // Learning path Step 60: Saved looks follow the account.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-60-saved-looks-follow-the-account
 import fs from 'node:fs'
+import {
+  emptyKeys,
+  flattenCatalog,
+  untranslatedKeys,
+} from '@couture/utils/testing/locale-parity'
 import { describe, expect, it } from 'vitest'
 import { supportedLocales } from '@couture/api-client/contracts/http'
-import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from './index'
+import { DEFAULT_LOCALE } from './index'
+import { LOCALE_CATALOGS, SUPPORTED_LOCALES } from './testing/locale-catalogs'
 
 type SavedLooksCatalog = Record<string, string>
 
@@ -36,7 +42,7 @@ const json = (relative: string) =>
 
 const catalogs = SUPPORTED_LOCALES.map((locale) => ({
   locale,
-  web: json(`./locales/${locale}.json`).savedLooks!,
+  web: LOCALE_CATALOGS[locale].savedLooks as SavedLooksCatalog,
   mobile: json(`../../../mobile/assets/locales/${locale}.json`).savedLooks!,
 }))
 
@@ -59,16 +65,15 @@ describe('saved-looks catalog parity (web)', () => {
       for (const key of REQUIRED_KEYS) {
         const value = web[key]
         expect(typeof value).toBe('string')
-        expect(value!.trim().length).toBeGreaterThan(0)
         expect(value).not.toContain('savedLooks.')
       }
+      expect(emptyKeys(flattenCatalog(web)), `${locale} empty values`).toEqual([])
 
       if (!locale.startsWith('en-')) {
-        for (const key of REQUIRED_KEYS) {
-          expect(web[key], `${locale}.${key} should be translated`).not.toBe(
-            baseline.web[key]
-          )
-        }
+        expect(
+          untranslatedKeys(flattenCatalog(baseline.web), flattenCatalog(web), locale),
+          `${locale} should be translated`
+        ).toEqual([])
       }
     }
   )

@@ -27,10 +27,15 @@
  * started line, sends SIGTERM and requires one shutdown and exit 0. The Docker
  * build runs it against the pruned dependency tree, so a dependency the prune
  * trace missed, or a start or shutdown call the compiled bootstrap no longer
- * accepts, fails the build rather than the first job.
+ * accepts, fails the build rather than the first job. Between the two it drills
+ * the OTLP trace export (Story 8.10, `drillTraceExport`): the compiled tracing
+ * module, loaded from the pruned tree, must deliver a span to a receiver on
+ * loopback, because exporters load parts of themselves lazily and a trace the
+ * prune missed would otherwise surface as a worker that silently exports nothing.
  */
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import http from 'node:http'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -350,6 +355,91 @@ async function start(selector) {
   await startCommunityWorkers(state)
 }
 
+/** The span the trace drill exports, and the receiver path its export must reach. */
+export const TRACE_DRILL_SPAN_NAME = 'community.worker.self_test'
+export const TRACE_DRILL_ENDPOINT_PATH = '/otlp'
+const TRACE_DRILL_SERVICE_NAME = 'couturecast-community-worker'
+
+/**
+ * Starts the compiled community tracing against an OTLP receiver on 127.0.0.1, exports one span
+ * and requires the receiver to get a `POST <endpoint>/v1/traces` carrying the worker's service
+ * name and that span. Throws with a `report` when it does not. Reaches no network beyond loopback.
+ */
+export async function drillTraceExport() {
+  const received = []
+  const server = http.createServer((request, response) => {
+    const chunks = []
+    request.on('data', (chunk) => chunks.push(chunk))
+    request.on('end', () => {
+      received.push({
+        method: request.method,
+        url: request.url,
+        body: Buffer.concat(chunks).toString('utf8'),
+      })
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end('{}')
+    })
+  })
+  await new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+  const { port } = server.address()
+  const startedAt = Date.now()
+  try {
+    const tracingModule = await importCompiled('workers/community-tracing.js')
+    const startCommunityTracing =
+      tracingModule.startCommunityTracing ?? tracingModule.default?.startCommunityTracing
+    if (typeof startCommunityTracing !== 'function') {
+      throw Object.assign(
+        new Error(
+          'The compiled community tracing does not export startCommunityTracing.'
+        ),
+        { report: {} }
+      )
+    }
+    const tracing = startCommunityTracing({
+      NODE_ENV: 'production',
+      APP_ENV: 'self-test',
+      GRAFANA_OTLP_ENDPOINT: `http://127.0.0.1:${port}${TRACE_DRILL_ENDPOINT_PATH}`,
+      GRAFANA_OTLP_AUTH_HEADER: 'disabled',
+    })
+    if (!tracing) {
+      throw Object.assign(
+        new Error('Community tracing did not start with an endpoint set.'),
+        {
+          report: {},
+        }
+      )
+    }
+    tracing.tracer.startSpan(TRACE_DRILL_SPAN_NAME).end()
+    await tracing.forceFlush()
+    await tracing.shutdown()
+    const exported = received.find(
+      (entry) =>
+        entry.method === 'POST' &&
+        entry.url === `${TRACE_DRILL_ENDPOINT_PATH}/v1/traces` &&
+        entry.body.includes(TRACE_DRILL_SERVICE_NAME) &&
+        entry.body.includes(TRACE_DRILL_SPAN_NAME)
+    )
+    const report = {
+      requests: received.map((entry) => `${entry.method} ${entry.url}`),
+      durationMs: Date.now() - startedAt,
+    }
+    if (!exported) {
+      throw Object.assign(
+        new Error(
+          `The receiver got no POST ${TRACE_DRILL_ENDPOINT_PATH}/v1/traces with the ${TRACE_DRILL_SERVICE_NAME} span.`
+        ),
+        { report }
+      )
+    }
+    return { ...report, exportedBytes: Buffer.byteLength(exported.body) }
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
+}
+
 async function main() {
   const selection = resolveStartableSelector()
   if (!selection.ok) {
@@ -366,6 +456,11 @@ async function main() {
       )
     }
     await selfTest()
+    try {
+      log('community_worker_trace_drill_passed', await drillTraceExport())
+    } catch (error) {
+      fail('community_worker_trace_drill_failed', error.message, error.report ?? {})
+    }
     try {
       log('community_worker_drill_passed', await drillStartAndShutdown())
     } catch (error) {

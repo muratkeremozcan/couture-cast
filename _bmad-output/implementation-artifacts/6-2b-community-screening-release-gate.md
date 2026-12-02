@@ -850,7 +850,7 @@ signature depends on the verdict being correct.
 | BH19 auto-deploy has no gate                              | low     | rejected: PR gates, build self-test, flags off               |
 | BH20 / EC11 / EC15 / EC32 stale or dirty products pass    | high    | design (group 1)                                             |
 | BH21 self-test accepts any disposition                    | low     | patch                                                        |
-| BH22 no image vulnerability scan                          | medium  | defer: project-wide gap, pre-existing                        |
+| BH22 no image vulnerability scan                          | medium  | defer; closed by CC-8.8 in PR #344 (`dependency-audit` job)  |
 | BH23 measure scripts fail without the cache directory     | low     | patch                                                        |
 | BH24 lifecycle fixture uses 0.15 where the policy has 0.1 | low     | patch (fix along the way)                                    |
 | EC1 sweep product writes literal zeros                    | medium  | patch (group 1)                                              |

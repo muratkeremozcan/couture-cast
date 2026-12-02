@@ -59,6 +59,7 @@ import {
   REPEATING_REMOVAL_INTERVAL_MS,
 } from '../src/modules/wardrobe/wardrobe-publication.js'
 import { deleteMembers } from './helpers/privacy-guards.js'
+import { createSchemaGate, integrationDatabaseUrl } from './helpers/schema-gate.js'
 
 /**
  * Real-PostgreSQL (and, for the moderation-review handoff, real Redis)
@@ -75,38 +76,14 @@ import { deleteMembers } from './helpers/privacy-guards.js'
  * serialization).
  */
 
-const databaseUrl =
-  process.env.INTEGRATION_TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
+const prismaA = new PrismaClient({
+  datasources: { db: { url: integrationDatabaseUrl() } },
+})
+const prismaB = new PrismaClient({
+  datasources: { db: { url: integrationDatabaseUrl() } },
+})
 
-const prismaA = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
-const prismaB = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
-
-let schemaReady = false
-
-async function probeSchema(): Promise<void> {
-  try {
-    await prismaA.$queryRaw`SELECT 1`
-    await prismaA.$queryRaw`SELECT 1 FROM "SilhouetteProfile" LIMIT 1`
-    schemaReady = true
-  } catch {
-    schemaReady = false
-    // eslint-disable-next-line no-console
-    console.warn(
-      '[wardrobe-silhouette.integration] Skipped: PostgreSQL is missing the Story 4.4 schema. ' +
-        'Run `npm run db:migrate` to execute this suite.'
-    )
-  }
-}
-
-function requireSchema(context: { skip: () => void }): boolean {
-  if (!schemaReady) {
-    context.skip()
-    return false
-  }
-  return true
-}
+const schema = createSchemaGate('wardrobe-silhouette.integration')
 
 /**
  * THE QUEUE NAME IS PER RUN, not the production `moderation-review`.
@@ -446,12 +423,12 @@ describe('4.4 wardrobe silhouette against real PostgreSQL', () => {
   let serviceB: WardrobeSilhouetteService
 
   beforeAll(async () => {
-    await probeSchema()
-    if (schemaReady) await reapPreviousRunQueues()
+    await schema.probeTables(prismaA, ['SilhouetteProfile'])
+    if (schema.ready) await reapPreviousRunQueues()
   })
 
   beforeEach(async () => {
-    if (!schemaReady) return
+    if (!schema.ready) return
 
     const user = await prismaA.user.create({
       data: { email: `${namespace}-${randomUUID().slice(0, 8)}@synthetic.test` },
@@ -481,7 +458,7 @@ describe('4.4 wardrobe silhouette against real PostgreSQL', () => {
   })
 
   afterAll(async () => {
-    if (!schemaReady) {
+    if (!schema.ready) {
       await prismaA.$disconnect()
       await prismaB.$disconnect()
       return
@@ -498,7 +475,7 @@ describe('4.4 wardrobe silhouette against real PostgreSQL', () => {
   })
 
   afterEach(async () => {
-    if (!schemaReady) return
+    if (!schema.ready) return
     // `beforeEach` constructs a fresh queue per test; `getQueue()` lazily
     // opens a real ioredis connection on first `enqueue`, and nothing else
     // in this file (there is no Nest module here) ever calls
@@ -525,7 +502,7 @@ describe('4.4 wardrobe silhouette against real PostgreSQL', () => {
   // any test-ID-based traceability tooling -- two different tests claiming
   // the same id is a real collision, not just a cosmetic clash.
   it('4.4-INT-19 returns the virtual default profile with no persisted row', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const { response, etag } = await serviceA.getProfile(userId)
     expect(response.data).toEqual({
@@ -546,7 +523,7 @@ describe('4.4 wardrobe silhouette against real PostgreSQL', () => {
   })
 
   it('4.4-INT-11 saves sliders, always reverting mode to default_mannequin', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const created = await serviceA.updateSliders(
       userId,
@@ -572,7 +549,7 @@ describe('4.4 wardrobe silhouette against real PostgreSQL', () => {
   })
 
   it('4.4-INT-12 rejects a stale slider write and requires If-Match', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     // `toBeInstanceOf(HttpException)`, not the generic `Error`: `HttpException`
     // is a subclass of `Error`, so the looser assertion would still pass if a
@@ -607,7 +584,7 @@ describe('4.4 wardrobe silhouette against real PostgreSQL', () => {
 
   /** Risk 4.4-R02, mirrors the onboarding suite's concurrent-PATCH case. */
   it('4.4-INT-13 serializes two concurrent slider writes with no lost update', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     await serviceA.updateSliders(userId, formatSilhouetteETag(userId, 0), {
       heightSlider: 10,
@@ -640,7 +617,7 @@ describe('4.4 wardrobe silhouette against real PostgreSQL', () => {
   })
 
   it('4.4-INT-14 declines to allocate an upload session when guardian consent is required', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     guardian.allowed = false
 
     await expect(
@@ -660,7 +637,7 @@ describe('4.4 wardrobe silhouette against real PostgreSQL', () => {
   })
 
   it('4.4-INT-15 runs the full My Form pipeline end to end through a real BullMQ worker', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const photo = await portraitPhoto()
 
@@ -798,7 +775,7 @@ describe('4.4 wardrobe silhouette against real PostgreSQL', () => {
    * cannot reproduce.
    */
   it('4.4-INT-18 enqueues a distinct job for a second My Form commit on the same profile', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const bullQueue = new Queue(queueName, { connection: redisOptions })
     const enqueuedJobIds: string[] = []
@@ -856,7 +833,7 @@ describe('4.4 wardrobe silhouette against real PostgreSQL', () => {
   }, 15_000)
 
   it('4.4-INT-16 hard-deletes the My Form photo and reverts to default_mannequin', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     await prismaA.silhouetteProfile.create({
       data: {
@@ -903,7 +880,7 @@ describe('4.4 wardrobe silhouette against real PostgreSQL', () => {
    * replay instead of always 201.
    */
   it('4.4-INT-17 replays an identical commit idempotently and conflicts on a reused key with a different session', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const photo = await portraitPhoto()
 
@@ -984,7 +961,7 @@ describe('4.4 wardrobe silhouette against real PostgreSQL', () => {
    * open for the retry, and the row must not move until the object is there.
    */
   it('4.4-INT-20 keeps a session pending when commit runs before the bytes land, then commits once they do', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const photo = await portraitPhoto()
     const uploadUrlResult = await serviceA.createMyFormUploadUrl(
@@ -1025,7 +1002,7 @@ describe('4.4 wardrobe silhouette against real PostgreSQL', () => {
   }, 15_000)
 
   it('4.4-INT-21 rejects and removes stored bytes that do not match the declaration', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const photo = await portraitPhoto()
     const uploadUrlResult = await serviceA.createMyFormUploadUrl(
@@ -1094,7 +1071,7 @@ describe('4.4 wardrobe silhouette against real PostgreSQL', () => {
    */
   for (const ending of ['replaced', 'deleted'] as const) {
     it(`4.4-INT-22 keeps a late write after the session was ${ending} in staging until the sweep removes it`, async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const photo = await portraitPhoto()
       const first = await serviceA.createMyFormUploadUrl(
@@ -1188,7 +1165,7 @@ describe('4.4 wardrobe silhouette against real PostgreSQL', () => {
    * publishes, so no second write of the final key can land after a later purge.
    */
   it('4.4-INT-23 answers a concurrent commit UPLOAD_IN_PROGRESS without touching storage, then replays the owner', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const photo = await portraitPhoto()
     const allocation = await serviceA.createMyFormUploadUrl(
@@ -1252,7 +1229,7 @@ describe('4.4 wardrobe silhouette against real PostgreSQL', () => {
    * Round 4 waited for the lease and settled after one removal.
    */
   it('4.4-INT-24 removes a publish that lands after a delete with its answer lost on the next repeat, settling after the horizon', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const photo = await portraitPhoto()
     const allocation = await serviceA.createMyFormUploadUrl(
@@ -1342,7 +1319,7 @@ describe('4.4 wardrobe silhouette against real PostgreSQL', () => {
    * same-key retry enqueues the job under its deterministic id and records the handoff.
    */
   it('4.4-INT-25 re-enqueues on the same-key retry after the enqueue failed, recording the handoff', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     let refuseNext = true
     const flakyQueue = {
@@ -1411,7 +1388,7 @@ describe('4.4 wardrobe silhouette against real PostgreSQL', () => {
    * (round 5, Codex C4-5).
    */
   it('4.4-INT-26 makes a delete wait for a commit holding the claim and the row lock, then removes its keys and repeats the removal', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const photo = await portraitPhoto()
     const allocation = await serviceA.createMyFormUploadUrl(

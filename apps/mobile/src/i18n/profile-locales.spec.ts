@@ -3,48 +3,15 @@
 // Production follow-up (2026-11-19): the Settings tab became the Profile, with an account header.
 // Both strings ship in all ten mobile locales, and the copy that sent members to Settings now
 // names the Profile in each locale's own word.
+import { flattenCatalog } from '@couture/utils/testing/locale-parity'
 import { describe, expect, it } from 'vitest'
 
-import deDE from '../../assets/locales/de-DE.json'
-import enCA from '../../assets/locales/en-CA.json'
-import enUS from '../../assets/locales/en-US.json'
-import es419 from '../../assets/locales/es-419.json'
-import frCA from '../../assets/locales/fr-CA.json'
-import frFR from '../../assets/locales/fr-FR.json'
-import itIT from '../../assets/locales/it-IT.json'
-import ptBR from '../../assets/locales/pt-BR.json'
-import ptPT from '../../assets/locales/pt-PT.json'
-import trTR from '../../assets/locales/tr-TR.json'
-
-// Listed here rather than imported: the mobile i18n entry point pulls in `expo-localization`.
-const SUPPORTED_LOCALES = [
-  'en-US',
-  'en-CA',
-  'de-DE',
-  'es-419',
-  'fr-CA',
-  'fr-FR',
-  'it-IT',
-  'pt-BR',
-  'pt-PT',
-  'tr-TR',
-] as const
-
-type SupportedLocale = (typeof SUPPORTED_LOCALES)[number]
-type Catalog = Record<string, unknown>
-
-const CATALOGS: Record<SupportedLocale, Catalog> = {
-  'en-US': enUS as Catalog,
-  'en-CA': enCA as Catalog,
-  'de-DE': deDE as Catalog,
-  'es-419': es419 as Catalog,
-  'fr-CA': frCA as Catalog,
-  'fr-FR': frFR as Catalog,
-  'it-IT': itIT as Catalog,
-  'pt-BR': ptBR as Catalog,
-  'pt-PT': ptPT as Catalog,
-  'tr-TR': trTR as Catalog,
-}
+import {
+  LOCALE_CATALOGS as CATALOGS,
+  SUPPORTED_LOCALES,
+  type Catalog,
+  type SupportedLocale,
+} from './testing/locale-catalogs'
 
 function lookup(catalog: Catalog, key: string): unknown {
   return key
@@ -109,7 +76,7 @@ describe('Profile locale parity (mobile)', () => {
   it('PROFILE-I18N-MOB-03 points premium palette copy at the Profile, never Settings', () => {
     for (const locale of SUPPORTED_LOCALES) {
       for (const key of POINTERS) {
-        const value = String(lookup(CATALOGS[locale], key))
+        const value = String(flattenCatalog(CATALOGS[locale]).get(key))
         expect(value, `${locale} ${key}`).toContain(PROFILE_WORD[locale])
         expect(value, `${locale} ${key}`).not.toContain(SETTINGS_WORD[locale])
       }

@@ -44,6 +44,7 @@ import {
   trackOwnedIosDrivers,
 } from './lib/maestro-ios-driver-ownership.mjs'
 import {
+  canonicalFlowPath,
   COMMUNITY_COMMENTS_FLOW,
   COMMUNITY_COMMENTS_LONG_ROOT,
   GARMENT_DELETE_FLOW,
@@ -51,6 +52,9 @@ import {
   locationCaptureWeatherDoubleCause,
   mobileE2EBaselineLocationRequestBody,
   mobileE2EFlowStateHooks,
+  FLOW_STATE_HOOKED_FLOWS,
+  partitionParallelSuiteFlows,
+  removeMobileE2EPremiumRows,
   resetMobileE2EFlowState,
   settleMobileE2EFlowState,
   USE_MY_LOCATION_DEVICE,
@@ -64,6 +68,7 @@ import {
   sentinelPlace,
 } from './lib/weather-provider-double-data.mjs'
 import { startExpoGoLinkEndpoint } from './lib/expo-go-link-endpoint.mjs'
+import { expoServerReusePolicy } from './lib/expo-server-reuse.mjs'
 import { startDeviceAppearanceEndpoint } from './lib/device-appearance-endpoint.mjs'
 import { startTodayVisualFixtures } from './lib/today-visual-fixtures.mjs'
 import {
@@ -140,11 +145,13 @@ import {
   runPrivateMaestro,
   startIssuedCodeFile,
 } from './lib/guest-preview-conversion.mjs'
+import { deleteAuthUser, signUpVerifiedMember } from './lib/verified-signup.mjs'
 import {
   EXPO_GO_FACE_COVER_FLOW,
   expoGoFaceCoverFixture,
 } from './lib/story101-expo-go-fixture.mjs'
 import { EXPO_GO_SDK_VERSION, EXPO_GO_VERSION } from './lib/expo-go-version.mjs'
+import { syntheticEmail } from './lib/synthetic-account.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(scriptDir, '..')
@@ -181,7 +188,9 @@ for (let index = 0; index < cliArgs.length; index += 1) {
   } else if (arg.startsWith('--platform=')) {
     cliPlatform = arg.slice('--platform='.length)
   } else if (!arg.startsWith('--')) {
-    FLOW_PATHS.push(arg)
+    // Story 8.8: every flow is named by its repository-relative path, so `./maestro/x.yaml`
+    // and an absolute path find the same state hooks and serial list as `maestro/x.yaml`.
+    FLOW_PATHS.push(canonicalFlowPath(arg))
   }
 }
 /**
@@ -276,6 +285,8 @@ const metroLog = createLineLog()
 const CI_FLOW_TIMEOUT_MS = Number(process.env.MOBILE_E2E_CI_FLOW_TIMEOUT_MS || 360_000)
 
 const START_SERVER = process.env.MOBILE_E2E_SKIP_SERVER !== '1'
+// The run signs up its own member unless an external API and identity are named.
+const PROVISIONS_MOBILE_IDENTITY = process.env.MOBILE_E2E_SKIP_API !== '1'
 const AUTO_BOOT_ANDROID = process.env.MOBILE_E2E_AUTO_BOOT_ANDROID !== '0'
 // How Android addresses Metro and the API on the host. `127.0.0.1` is the
 // starting guess because `adb reverse` maps it and that works on a developer
@@ -1751,14 +1762,18 @@ const withMobileE2EPrisma = async (work) => {
   }
 }
 
+/** The flow's state hooks, looked up by its canonical path (none for a suite-wide reset). */
+const flowStateHook = (flowPath) =>
+  flowPath === undefined ? undefined : FLOW_STATE_HOOKS[canonicalFlowPath(flowPath)]
+
 const resetMobileE2EPerFlowState = async (identity, flowPath) =>
   withMobileE2EPrisma(async (prisma) => {
     await resetMobileE2EFlowState(prisma, identity.userId)
-    await FLOW_STATE_HOOKS[flowPath]?.before(prisma, identity.userId)
+    await flowStateHook(flowPath)?.before(prisma, identity.userId)
   })
 
 const restoreMobileE2EStateAfterFlow = async (identity, flowPath, passed) => {
-  const hook = FLOW_STATE_HOOKS[flowPath]
+  const hook = flowStateHook(flowPath)
   if (!identity || !hook) return
   await withMobileE2EPrisma((prisma) =>
     settleMobileE2EFlowState(hook, prisma, identity.userId, { passed })
@@ -2183,34 +2198,58 @@ const communityExperimentArm = (userId) =>
  * flip (run 39881035993 shard 1). Signing up again until the arm is `auto` is
  * bounded: twelve independent fair draws all landing on `all` is 1 in 4096.
  *
+ * Story 8.1: a signup is a verified Supabase identity on the local Auth the API
+ * verifies against, then the finish step (`scripts/lib/verified-signup.mjs`).
+ * An `all`-arm draw's Auth user is deleted at once; the Auth Admin key stays in
+ * this process.
+ *
  * @param {string} apiBaseUrl
- * @returns {Promise<string>}
+ * @returns {Promise<{ userId: string, authUserId: string }>}
  */
 const signUpAutoArmMobileE2EMember = async (apiBaseUrl) => {
+  const auth = mobileE2EAuthConfig()
   for (let attempt = 0; attempt < 12; attempt += 1) {
-    const signup = await requestJson(`${apiBaseUrl}/api/v1/auth/signup`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        email: `mobile-e2e-${randomUUID()}@example.com`,
-        birthdate: '2000-01-15',
-      }),
+    // eslint-disable-next-line no-await-in-loop -- one draw at a time
+    const member = await signUpVerifiedMember({
+      apiBaseUrl,
+      email: syntheticEmail('mobile-e2e-'),
+      birthdate: '2000-01-15',
+      config: auth,
     })
-    const userId = signup?.userId
-    if (typeof userId !== 'string' || userId.length === 0) {
-      throw new Error('Mobile E2E signup did not return a userId')
-    }
-    if (communityExperimentArm(userId) === 'auto') return userId
+    if (communityExperimentArm(member.userId) === 'auto')
+      return { userId: member.userId, authUserId: member.authUserId }
+    // eslint-disable-next-line no-await-in-loop -- one draw at a time
+    await deleteAuthUser(auth, member.authUserId)
   }
   throw new Error('No auto-arm mobile E2E member after 12 signups; the arm hash changed.')
 }
 
+/** @type {{ url: string, anonKey: string, serviceRoleKey: string } | undefined} */
+let mobileE2EAuth
+
+/**
+ * The local Supabase the local API verifies bearers against: CI's export, else
+ * `supabase status` (read once per run).
+ *
+ * @returns {{ url: string, anonKey: string, serviceRoleKey: string }}
+ */
+const mobileE2EAuthConfig = () => {
+  if (!mobileE2EAuth) {
+    const { url, anonKey, serviceRoleKey } = resolveLocalSupabase(
+      process.env,
+      readSupabaseStatus
+    )
+    mobileE2EAuth = { url: url.replace(/\/+$/, ''), anonKey, serviceRoleKey }
+  }
+  return mobileE2EAuth
+}
+
 const setupMobileE2EIdentity = async (apiBaseUrl) => {
-  const userId = await signUpAutoArmMobileE2EMember(apiBaseUrl)
+  const { userId, authUserId } = await signUpAutoArmMobileE2EMember(apiBaseUrl)
 
   const accessToken = buildMobileE2EAccessToken(userId)
   const authorization = `Bearer ${accessToken}`
-  const identity = { accessToken, userId }
+  const identity = { accessToken, userId, authUserId }
 
   try {
     // The same place `restoreMobileE2EBaselineLocation` puts back after a flow
@@ -2344,6 +2383,9 @@ const cleanupMobileE2EIdentity = async (apiBaseUrl, identity) => {
       await tx.garmentItem.deleteMany({ where: { user_id: identity.userId } })
       await tx.comfortPreferences.deleteMany({ where: { user_id: identity.userId } })
       await tx.userProfile.deleteMany({ where: { user_id: identity.userId } })
+      // Story 8.8: a run that aborted inside a premium theme flow leaves these; replica-mode
+      // identity cleanup below would not cascade to them.
+      await removeMobileE2EPremiumRows(tx, identity.userId)
 
       await tx.$executeRawUnsafe('SAVEPOINT maestro_audit_cleanup')
       let canDeleteImmutableAuditRows = false
@@ -2366,6 +2408,10 @@ const cleanupMobileE2EIdentity = async (apiBaseUrl, identity) => {
   } finally {
     await prisma.$disconnect()
   }
+  // Story 8.1: the verified Auth user the fixture member was minted with. A guest account's
+  // Auth user is deleted by its own cleanup, which passes no authUserId.
+  if (identity.authUserId)
+    await deleteAuthUser(mobileE2EAuthConfig(), identity.authUserId)
 }
 
 /**
@@ -4514,6 +4560,7 @@ const runUserScopedFlows = async (
 
     log(`Running user-scoped flow on ${SHARD_DEVICE_IDS[0]}: ${flowPath}`)
     const flowStartedAt = Date.now()
+    let maestroExitError
     try {
       await runMaestroCommandWithWatchdogRetry(
         withTestOptions(serialArgs, driverArgs),
@@ -4528,17 +4575,24 @@ const runUserScopedFlows = async (
           : () => Promise.resolve(),
         launchStallCheckFor(flowPath, target.platform, SHARD_DEVICE_IDS[0])
       )
-      flowPasses.add(flowPath)
-      log(`PASS ${flowPath}`)
     } catch (error) {
-      flowFailures.push(flowPath)
-      log(`FAIL ${flowPath} (${error.message})`)
+      maestroExitError = error
     }
     maestroDriverReuse.recordInvocation(target.platform, SHARD_DEVICE_IDS[0])
     const restoreCause = await restoreMobileE2EStateOrCause(identity, flowPath, {
-      passed: flowPasses.has(flowPath),
+      passed: !maestroExitError,
     })
     const doubleCause = await doubleWatch?.verify?.()
+    // Review (CodeRabbit, PR 344): an exit 0 is not a pass on its own. The flow's JUnit report
+    // must record it passed, the same rule as the single-device and sharded paths.
+    recordSingleFlowOutcome(
+      flowPath,
+      maestroExitError,
+      flowFailures,
+      flowStartedAt,
+      target.platform,
+      SHARD_DEVICE_IDS[0]
+    )
     for (const cause of [doubleCause, restoreCause]) {
       if (cause) failFlowWithCause(flowPath, cause, flowFailures)
     }
@@ -4964,6 +5018,10 @@ const USER_SCOPED_FLOWS = [
   // Story 7.6: deletes the dress its per-flow hook seeds, and the after hook
   // proves the DELETE landed; only a serial run calls those hooks.
   GARMENT_DELETE_FLOW,
+  // Story 8.8: every flow with state hooks (scripts/lib/mobile-e2e-flow-state.mjs), the
+  // premium theme pair included: the gallery's hooks entitle the first device's member for
+  // that flow only, and the locked flow then runs as the same member after they removed it.
+  ...FLOW_STATE_HOOKED_FLOWS,
 ]
 
 /**
@@ -4977,8 +5035,10 @@ const USER_SCOPED_FLOWS = [
  * @returns {Promise<void>}
  */
 const runParallelSuite = async (target, maestroEnv, mobileIdentities, flowFailures) => {
-  const shardedFlows = flowsToRun.filter((flow) => !USER_SCOPED_FLOWS.includes(flow))
-  const serialFlows = flowsToRun.filter((flow) => USER_SCOPED_FLOWS.includes(flow))
+  const { sharded: shardedFlows, serial: serialFlows } = partitionParallelSuiteFlows(
+    flowsToRun,
+    USER_SCOPED_FLOWS
+  )
 
   for (const identity of mobileIdentities) {
     await resetMobileE2EPerFlowState(identity)
@@ -4999,6 +5059,30 @@ const runParallelSuite = async (target, maestroEnv, mobileIdentities, flowFailur
 }
 
 /**
+ * The Metro addresses this run may wait on. A signed-out run, and a member run that provisions
+ * its own member (scripts/lib/expo-server-reuse.mjs), wait only on the Metro they start: the env
+ * override and 8081 fallbacks could answer from a server left running with another bundle, and
+ * a server already on their own port refuses the run.
+ *
+ * @param {'android' | 'ios'} platform
+ * @param {number} metroPort
+ */
+const runPortPairs = async (platform, metroPort) => {
+  const { ownPortOnly } = expoServerReusePolicy({
+    signedOut: SIGNED_OUT,
+    startServer: START_SERVER,
+    provisionsIdentity: PROVISIONS_MOBILE_IDENTITY,
+  })
+  if (ownPortOnly && !(await isPortFree(metroPort)))
+    throw new Error(
+      `Metro port ${metroPort} is held by another server, and this run needs a Metro of its own (its bundle bakes this run's member token). Stop that server or set MOBILE_E2E_METRO_PORT to a free port.`
+    )
+  return buildPortPairs(platform, metroPort).filter(
+    (pair) => !ownPortOnly || pair.health === `http://127.0.0.1:${metroPort}`
+  )
+}
+
+/**
  * Decide whether this run has to start Expo at all, reusing a dev server that
  * is already serving one of the candidate pairs.
  *
@@ -5008,18 +5092,19 @@ const runParallelSuite = async (target, maestroEnv, mobileIdentities, flowFailur
 const resolveExpoServerReuse = async (portPairs) => {
   let resolvedPair
   let startServer = START_SERVER
-
   // A running dev server's env is unknowable from here, and a member one bakes
-  // a token in, so a signed-out run always starts its own.
+  // a token in, so a signed-out run, and a member run that provisions its own member
+  // (scripts/lib/expo-server-reuse.mjs), always start their own.
+  const policy = expoServerReusePolicy({
+    signedOut: SIGNED_OUT,
+    startServer,
+    provisionsIdentity: PROVISIONS_MOBILE_IDENTITY,
+  })
   if (SIGNED_OUT) {
-    if (!startServer)
-      throw new Error(
-        'Signed-out mode starts its own Expo dev server: MOBILE_E2E_SKIP_SERVER=1 would reuse a bundle that may carry a member token.'
-      )
     return { resolvedPair, startServer }
   }
 
-  if (startServer) {
+  if (policy.mayReuseRunning) {
     const runningPair = await findRunningExpoServer(portPairs)
     if (runningPair) {
       resolvedPair = runningPair
@@ -5287,11 +5372,7 @@ const run = async () => {
     await reverseAndroidPorts(androidHostPorts(metroPort))
   }
 
-  // A signed-out run waits only on the Metro it starts: the env override and
-  // 8081 fallbacks could answer from a member server left running.
-  const portPairs = buildPortPairs(target.platform, metroPort).filter(
-    (pair) => !SIGNED_OUT || pair.health === `http://127.0.0.1:${metroPort}`
-  )
+  const portPairs = await runPortPairs(target.platform, metroPort)
   const { resolvedPair: reusedPair, startServer } =
     await resolveExpoServerReuse(portPairs)
 

@@ -38,6 +38,7 @@ async function metro(
     bundleStatus = 200,
     bundleBody = 'x'.repeat(4096),
     lazy = 'false',
+    bundleDelayMs = 0,
   } = {}
 ) {
   const seen = []
@@ -49,8 +50,11 @@ async function metro(
       res.end(JSON.stringify({ launchAsset: { url } }))
       return
     }
-    res.writeHead(bundleStatus, { 'content-type': 'application/javascript' })
-    res.end(bundleBody)
+    // Metro sends no headers until the bundle is built.
+    setTimeout(() => {
+      res.writeHead(bundleStatus, { 'content-type': 'application/javascript' })
+      res.end(bundleBody)
+    }, bundleDelayMs)
   })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -98,4 +102,34 @@ test('a lazy dev bundle is refused so no module builds during a flow', async (t)
   )
   // Nothing was fetched past the manifest.
   assert.equal(lazy.seen.length, 1)
+})
+
+// Story 8.8: the ios-story65 job's cold bundle took over 300 s on a loaded macOS runner, and
+// global fetch (undici) failed it at its own 300 s headers timeout while the warm-up allowed 600.
+// The caller's deadline must be the only one, for headers and body alike.
+test('a bundle whose headers arrive late is waited for up to the caller deadline', async (t) => {
+  const slow = await metro(t, { bundleDelayMs: 1200 })
+  const result = await warmMetro({ baseUrl: slow.url, platform: 'ios', timeoutMs: 5000 })
+  assert.equal(result.bytes, 4096)
+})
+
+test('the caller deadline still ends a bundle that never arrives', async (t) => {
+  const stuck = await metro(t, { bundleDelayMs: 3000 })
+  await assert.rejects(
+    warmMetro({ baseUrl: stuck.url, platform: 'ios', timeoutMs: 300 }),
+    /metro_warm_timeout:300ms/
+  )
+})
+
+test('no global fetch, whose own headers timeout would cap the deadline', async (t) => {
+  const server = await metro(t)
+  const original = globalThis.fetch
+  globalThis.fetch = () => {
+    throw new Error('global fetch used')
+  }
+  t.after(() => {
+    globalThis.fetch = original
+  })
+  const result = await warmMetro({ baseUrl: server.url, platform: 'ios' })
+  assert.equal(result.bytes, 4096)
 })

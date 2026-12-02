@@ -39,7 +39,7 @@ async function seedSelection(client: PoolClient) {
   const savedLook = randomUUID()
   await client.query(
     'INSERT INTO public."User" (id, email, updated_at) VALUES ($1, $2, NOW()), ($3, $4, NOW())',
-    [owner, `${owner}@example.test`, other, `${other}@example.test`]
+    [owner, `${owner}@synthetic.test`, other, `${other}@synthetic.test`]
   )
   await client.query(
     'INSERT INTO public."GarmentItem" (id, user_id, updated_at) VALUES ($1, $2, NOW())',

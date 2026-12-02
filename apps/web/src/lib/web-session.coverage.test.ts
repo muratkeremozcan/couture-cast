@@ -284,7 +284,11 @@ describe('sign-in failure reasons', () => {
     'classifies a verified code whose account check answers %i as %s',
     async (status, expected) => {
       useMswHandlers(
-        http.get('*/api/v1/user/profile', () => HttpResponse.json({}, { status }))
+        http.get('*/api/v1/user/profile', () => HttpResponse.json({}, { status })),
+        // Story 8.1: the identity-keyed status names an account this identity cannot use.
+        http.get('*/api/v1/auth/signup/federated', () =>
+          HttpResponse.json({ status: 'complete' })
+        )
       )
       const auth = await import('./web-session')
       expect(await reason(auth.verifyWebOtp('member@example.test', '123456'))).toBe(
@@ -296,11 +300,14 @@ describe('sign-in failure reasons', () => {
   )
   // TEA sign-off finding 2 (policy required_13_15): a teen the guardian lock refuses reads the
   // profile check's 403 as awaiting_guardian only when the identity-keyed status says so.
+  // Story 8.1: a verified address with no account yet reads as needs_birthdate, which sends
+  // the email signup to the finish step.
   it.each([
     [{ status: 'awaiting_guardian', accountId: 'teen-1' }, 200, 'awaiting_guardian'],
     [{ status: 'complete' }, 200, 'denied'],
-    [{ status: 'needs_birthdate' }, 200, 'denied'],
-    [{}, 503, 'denied'],
+    [{ status: 'needs_birthdate' }, 200, 'needs_birthdate'],
+    // The code is spent and the session stored: an unreadable status is temporary.
+    [{}, 503, 'unavailable'],
   ] as const)(
     'a verified code whose account check answers 403 and status %j (%i) is %s',
     async (body, statusCode, expected) => {

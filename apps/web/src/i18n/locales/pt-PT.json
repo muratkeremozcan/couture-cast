@@ -24,6 +24,7 @@
       "status": {
         "none": "Ainda não tens uma subscrição Premium.",
         "active": "O Premium está ativo: {{plan}}. O período atual termina a {{date}}.",
+        "activeEnding": "O Premium está ativo: {{plan}}. Não será renovado; o acesso mantém-se até {{date}}.",
         "gracePeriod": "O Premium está ativo, mas há um problema com o pagamento.",
         "expired": "A tua subscrição Premium expirou.",
         "revoked": "A tua subscrição Premium foi revogada.",
@@ -1775,7 +1776,10 @@
       "success": "Consentimento registado para {{teenEmail}}. A conta do encarregado {{guardianEmail}} está agora associada.",
       "failed": "Não foi possível aceitar o convite do encarregado",
       "accepting": "A aceitar…",
-      "accept": "Aceitar convite"
+      "accept": "Aceitar convite",
+      "verifyIntro": "Inicia sessão com o email para o qual este convite foi enviado. Enviamos-te um código para o confirmar.",
+      "signedInAs": "Sessão iniciada como {{email}}.",
+      "useDifferentAddress": "Usar outro endereço"
     },
     "dashboard": {
       "title": "Painel do encarregado",

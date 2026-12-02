@@ -15,9 +15,10 @@
 # run in parallel; ios-evidence proves every shard reported its exact cases; ios-app-build builds
 # the Release app beside them; ios-live-font builds the Story 6.8 Release test build and runs the
 # AC3 live font-scale proof on it, one leg per screen, from the first minute, outside the canary,
-# and ios-live-font-evidence proves every leg reported its screen passing. Without it the shards
-# finish in about 75 minutes (client build up to 31 when its key misses, then the longest shard, 44
-# at p95). Each ios-live-font leg takes about 100 to 130 minutes (setup 15, Release build up to 31,
+# and ios-live-font-evidence proves every leg reported its screen passing; ios-story65 (Story 8.8)
+# builds the Story 6.5 client and runs its notification journeys outside the canary. Without
+# them the shards finish in about 75 minutes (client build up to 31 when its key misses, then the
+# longest shard, 44 at p95). Each ios-live-font leg takes about 100 to 130 minutes (setup 15, Release build up to 31,
 # simulator and sign-in 10, the proof 45 to 70 for its screen; limit 180). The run then needs
 # about 700 macOS runner minutes, and GitHub runs five macOS jobs at a time, so jobs queue for a
 # runner and the nightly run takes about 3 hours. The canary, which skips ios-live-font, keeps the
@@ -1330,6 +1331,142 @@ jobs:
       - *supabase_logs
       - *supabase_stop
       - *delete_simulator
+
+  # Story 8.8 AC1: the Story 6.5 iOS notification journeys (scripts/ci/story65-native-journeys.mjs)
+  # through scripts/run-story65-native.mjs. One macos-26 job builds the Story 6.5 development
+  # client (com.couturecast.story65, whose notification fixture and simctl push target only that
+  # id) on the owned runtime and runs every journey on a fresh simulator of its own: iOS asks for
+  # notification permission once per install, so the denied and granted cases each reinstall it.
+  # The canary skips it, like the live font legs.
+  ios-story65:
+    if: ${{ !inputs.ios26-canary }}
+    runs-on: macos-26
+    timeout-minutes: 150
+    env: *runtime_env
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
+      - name: Stop unless HEAD is the commit under test
+        env:
+          SHA: ${{ inputs.sha }}
+        run: |
+          echo "$SHA" | grep -Eqx '[0-9a-f]{40}' || { echo "::error::sha must be a full 40-character commit SHA, got '$SHA'"; exit 1; }
+          test "$(git rev-parse HEAD)" = "$SHA" || { echo "::error::checked out $(git rev-parse HEAD), expected $SHA"; exit 1; }
+      - name: Select Xcode 26.4 or later
+        id: xcode
+        env:
+          XCODE: '26.4+'
+        run: *select_xcode
+      - *disable_spotlight
+      - *node22_storage
+      - *node22_record
+      - *install_shared
+      - *node_dispatch
+      - *install_dispatch
+      - *java21
+      - *native_pin
+      - *postgres_restore
+      - *postgres_build
+      - *postgres_save
+      - *redis_restore
+      - *redis_build
+      - *redis_save
+      - *gotrue_restore
+      - *gotrue_fetch
+      - *gotrue_go
+      - *gotrue_build
+      - *gotrue_save
+      - *storage_restore
+      - *storage_build
+      - *storage_save
+      - *supabase_start
+      - *storage_buckets
+      # The shared runtime, with the Story 6.5 public build environment written before Metro
+      # starts, and the community worker that publishes the comments the journeys tap through to.
+      - name: Prepare the isolated UUID runtime for the Story 6.5 client
+        id: runtime
+        run: |
+          npm run db:generate
+          npm run build:packages
+          npm run build --workspace api
+          node scripts/e2e-share-card/prepare.mjs
+          node scripts/ci/story65-native-journeys.mjs build-env
+          (set +e; node scripts/e2e-share-card/auth.mjs > /tmp/cc68-auth.log 2>&1; echo $? > /tmp/cc68-auth.exit) &
+          (set +e; node scripts/run-story68-native.mjs serve > /tmp/cc68-api.log 2>&1; echo $? > /tmp/cc68-api.exit) &
+          (set +e; node scripts/ci/story65-native-journeys.mjs worker > /tmp/cc68-worker.log 2>&1; echo $? > /tmp/cc68-worker.exit) &
+          (set +e; node scripts/run-story68-native.mjs metro --platform ios > /tmp/cc68-metro.log 2>&1; echo $? > /tmp/cc68-metro.exit) &
+          node scripts/maestro-install.mjs
+      - name: Generate the Story 6.5 development client
+        run: node scripts/run-story68-native.mjs prebuild --platform ios
+      - name: Mark the owned iOS build-service window
+        id: build_window
+        run: node scripts/ci/native-build-daemons.mjs mark
+      - name: Build the Story 6.5 development client
+        timeout-minutes: 45
+        run: node scripts/run-story68-native.mjs build --platform ios
+      - name: Release the owned iOS build services
+        if: ${{ !cancelled() && steps.build_window.outcome == 'success' }}
+        run: node scripts/ci/native-build-daemons.mjs stop
+      # Unlike the shards, this job builds its client on the same 3-CPU host, and a booting
+      # simulator competes with Metro's cold bundle build: the first CI run waited over 300 s for
+      # it (run 46817620057). The bundle is built first, on the quiet host, within its own limit.
+      - name: Build the Story 6.5 bundle on the owned Metro
+        timeout-minutes: 12
+        run: node scripts/e2e-share-card/warm-metro.mjs --platform ios
+      - name: Boot a fresh simulator of this job
+        run: node scripts/ci/story65-native-journeys.mjs simulator
+      - name: iOS notification journeys
+        id: journeys
+        timeout-minutes: 60
+        run: |
+          device=$(cat /tmp/cc65-simulator)
+          node scripts/ci/story65-native-journeys.mjs journeys --platform ios --device "$device" --app /tmp/cc68-ios-build/Build/Products/Debug-iphonesimulator/CoutureCastStory65.app
+      - name: Record closed iOS host diagnostics
+        if: ${{ !cancelled() && failure() }}
+        run: node scripts/ci/native-host-evidence.mjs sample failure --platform ios
+      - name: Report owned background service exits
+        if: always()
+        # Logs stay private: they can carry owned-runtime credentials.
+        run: |
+          status=0
+          for service in auth api worker metro; do
+            if [ -f "/tmp/cc68-$service.exit" ]; then
+              echo "::error::owned $service service exited early with status $(cat "/tmp/cc68-$service.exit"); its private log has $(wc -l < "/tmp/cc68-$service.log") lines"
+              status=1
+            fi
+          done
+          exit "$status"
+      # Only the case results are published (story65-native-journeys.mjs evidence), and the owned
+      # environment's secret scan runs on them before the upload. Maestro's raw diagnostics and
+      # the account state stay private.
+      - name: Select and scan the Story 6.5 iOS journey evidence
+        id: story65_evidence
+        if: ${{ !cancelled() && steps.journeys.outcome != 'skipped' }}
+        run: |
+          node scripts/ci/story65-native-journeys.mjs evidence --platform ios --out "$RUNNER_TEMP/story65-evidence"
+          node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/story65-evidence" "$CC68_HARNESS_DIR"
+      - name: Collect the Story 6.5 iOS journey evidence
+        if: ${{ !cancelled() && steps.story65_evidence.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: story65-ios-notifications
+          path: ${{ runner.temp }}/story65-evidence/
+          if-no-files-found: error
+      - *select_evidence
+      - name: Collect Story 6.5 iOS host evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: story65-ios-host
+          path: _bmad-output/test-artifacts/story-6-8/runtime/public-evidence/
+          if-no-files-found: error
+      - *clean_runtime
+      - *supabase_logs
+      - *supabase_stop
+      - name: Delete the owned simulator
+        if: always()
+        run: node scripts/ci/story65-native-journeys.mjs simulator-delete
 
   # Every screen's leg must report exactly that screen, passing; a skipped or killed leg has no
   # report, so this job fails. The canary runs no leg and skips it.

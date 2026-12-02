@@ -30,12 +30,15 @@ const emojis = ['👏', '❤️', '✨'] as const
 // in place of the X that read "Close this look".
 const modalHeaderClose = (page: Page) =>
   page.getByRole('dialog').getByTestId('app-top-bar-back')
+// The pill's painted text: the button's own span, which holds the emoji (in its own decorative
+// span since CC-8.5) and the count.
+const PILL_TEXT = ':scope > span'
 async function visibleCounts(controls: Locator) {
   const counts = await Promise.all(
     labels.map(async (label) => {
       const text = await controls
         .getByRole('button', { name: new RegExp(`^${label},`) })
-        .locator('span')
+        .locator(PILL_TEXT)
         .innerText()
       return Number(text.match(/\d+/)![0])
     })
@@ -49,7 +52,9 @@ async function expectCounts(controls: Locator, counts: number[], total: number) 
       name: `${label}, ${counts[index]}`,
       includeHidden: true,
     })
-    await expect(button.locator('span')).toHaveText(`${emojis[index]} ${counts[index]}`)
+    await expect(button.locator(PILL_TEXT)).toHaveText(
+      `${emojis[index]} ${counts[index]}`
+    )
   }
   await expect(controls.locator('p').first()).toHaveText(
     new RegExp(`^${total} reactions?$`)

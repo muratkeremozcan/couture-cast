@@ -100,7 +100,7 @@ later story does not have to rediscover the reasoning.
   settings is never reachable without a session, so an unused key there would be
   dead weight added only to satisfy symmetry.
 
-- **Pact provider verification has a pre-existing Linux flake at roughly 3 runs
+- **Closed by Story CC-8.7 (PR #342).** **Pact provider verification has a pre-existing Linux flake at roughly 3 runs
   in 42.** Signature: "request was expected but not received" on any Story 4.2
   smart-tag interaction (observed on both `PATCH /api/v1/wardrobe/garments/.../tags`
   and `POST .../suggest-tags`). First seen on run 31414118678 on 2026-08-10,
@@ -123,13 +123,13 @@ its scope. Each records what was narrowed and why.
   by the runbook's staged smoke gate (recorded in
   `premium-release-checklist.md`), not by CI.
 
-- **No socket push for entitlement changes.** Polling (bounded 5s/2-minute
+- **No socket push for entitlement changes.** Resolved by CC-8.5 in PR #338 (2026-12-01): a content-free `premium:update` on the `/premium` namespace of `/api/realtime` (`apps/api/src/realtime/premium-realtime.ts`) rings the member's own sockets when their recorded premium head changes; web and native re-read their GETs, and the bounded poll stays the fallback. Original note: Polling (bounded 5s/2-minute
   client poll) plus the refresh endpoint meets the 2-minute AC. A
   `premium:update` socket event would tighten UX after webhook-driven changes
   (e.g. Ask-to-Buy approvals landing hours later) but is not required by any
   AC.
 
-- **Stripe-sourced `will_renew` display shortcut.** RevenueCat documents up to
+- **Stripe-sourced `will_renew` display shortcut.** Resolved by CC-8.5 in PR #338 (2026-12-01): `PremiumEntitlementService.getEntitlementForDisplay` shows `willRenew: false` when the member's only live Stripe subscription's newest recorded event projects `cancelAtPeriodEnd: true` (any ambiguity answers the row), and writes nothing. Original note: RevenueCat documents up to
   ~2 hours for Stripe-sourced cancellation sync. The web portal-return copy
   sets that expectation; a faster path would read our own recorded
   `customer.subscription.updated` BillingEvents to display `willRenew: false`
@@ -151,7 +151,7 @@ its scope. Each records what was narrowed and why.
 
 ### Added during the story 5.2 test-quality review (2026-08-13)
 
-- **Locale-parity scaffolding is duplicated across four i18n specs.** The
+- **Closed by Story CC-8.7 (PR #342).** **Locale-parity scaffolding is duplicated across four i18n specs.** The
   `SUPPORTED_LOCALES`/catalog map, flatten, placeholder check, cognate
   allowlist, and tree selector appear nearly verbatim in
   `apps/{web,mobile}/src/i18n/{commerce,premium}-locales.spec.ts` (~80 lines
@@ -159,13 +159,18 @@ its scope. Each records what was narrowed and why.
   collapse all four. Cross-surface harness work; no registry row; not owned by
   any single story.
 
-- **The premium integration suites duplicate their bootstrap.** The
+- **Closed by Story CC-8.7 (PR #342).** **The premium integration suites duplicate their bootstrap.** The
   `databaseUrl` fallback, `probeSchema`, and `requireSchema` trio appears in all
   four `apps/api/integration/premium-*.integration.spec.ts` files, and the
   identical `RequestAuthGuard` override (the `Bearer premium-test:<id>` parser)
   appears verbatim in three. Both belong in a shared integration-test helper.
 
-- **The Maestro harness cannot reach the seeded premium users.**
+- **The Maestro harness cannot reach the seeded premium users.** Resolved by
+  Story 8.8 (2026-12-01, PR #344) with the second candidate below: the premium theme
+  gallery flow's before hook seeds a `PremiumEntitlement` for the run's own
+  member through the runner's Prisma connection, its after hook and the shared
+  per-flow reset remove it (`scripts/lib/mobile-e2e-flow-state.mjs`), and the
+  global `premium-active-user` stays out of Maestro.
   `scripts/run-maestro.mjs` signs up a fresh account and bakes its token into
   the Expo bundle via `EXPO_PUBLIC_E2E_ACCESS_TOKEN`; there is no token-override
   path, so a flow can only ever run as that fresh user. Story 5.2's Decision 11
@@ -229,7 +234,7 @@ forgotten.
   web CSS layer and the mobile StyleSheet, with the contrast specs kept as the
   drift detector.
 
-- **Winter Metallic's real two-stop gradient.** Decision 2.
+- **Winter Metallic's real two-stop gradient.** Resolved by CC-8.5 in PR #338 (2026-12-01): `cardBg` is a stop list (`CardBackgroundStops`) on both surfaces; web layers `--cc-theme-card-bg-image` over the Ice solid and native paints `ThemeCardSurface` with `expo-linear-gradient`. Original note: Decision 2.
   `ux-color-themes.html:57` renders that card preview as
   `linear-gradient(135deg,#F7FBFF,#E9EDF6)`. Neither carrier can hold a
   gradient: web's `--theme-card-bg` is a single custom property, mobile's
@@ -243,7 +248,7 @@ forgotten.
   gradient renderer on mobile and reshaping `cardBg` into a stop list on both
   surfaces.
 
-- **The last inline `contrastRatio` duplicate in
+- **Closed by Story CC-8.7 (PR #342).** **The last inline `contrastRatio` duplicate in
   `playwright/tests/accessibility-hardening.spec.ts:131`.** The docblock at
   `playwright/support/helpers/accessibility.ts:80-82` records why it was left
   alone before this story: that spec gates every primary route, so it was not
@@ -254,7 +259,9 @@ forgotten.
 
 ### Deliberately deferred so the higher test tiers could be authored separately
 
-- **The Maestro locked-state flow.** Held back deliberately for separate
+- **The Maestro locked-state flow.** Resolved by Story 8.8 (2026-12-01, PR #344):
+  `maestro/premium-theme-locked.yaml` asserts the locked panel and
+  `maestro/premium-theme-gallery.yaml` the entitled gallery. Held back deliberately for separate
   authoring. **No longer blocked** as of 2026-08-20: the mobile surface above
   shipped, so `premium-theme-section` and `premium-theme-locked` are real
   testIDs a flow can drive. When it is written it carries the same
@@ -300,7 +307,7 @@ forgotten.
   `nullablePremiumThemeKeySchema` publishes a finished `enum` array of its own —
   so new contracts have a pattern to copy in the meantime.
 
-- **The web section's `load_failed` state has no retry control.** A transient
+- **The web section's `load_failed` state has no retry control.** Resolved by CC-8.5 in PR #338 (2026-12-01): both web sections offer the `session.retry` control on a failed read and read again. Original note: A transient
   failure on the initial GET leaves an entitled subscriber unable to reach their
   palettes again without a full page reload: the effect's only dependency is the
   translated error string, which is fixed for the session. `SubscriptionSection`
@@ -309,7 +316,7 @@ forgotten.
   affordance designed and translated across ten catalogs.
 
 - **Two OpenAPI components are registered and referenced by nothing, so the SDK
-  carries four spellings of one palette enum.** `packages/api-client/src/contracts/http/premium-theme.ts`
+  carries four spellings of one palette enum.** Resolved by CC-8.5 in PR #338 (2026-12-01): the responses `$ref` `PremiumTheme`, every palette field references `PremiumThemeKey`, and the SDK keeps one palette enum. Original note: `packages/api-client/src/contracts/http/premium-theme.ts`
   registers `PremiumThemeKey` and `PremiumTheme`, but `PremiumThemeResponse` and
   `UpdatePremiumThemeResponse` inline their own copy of the object rather than
   `$ref`-ing the registered handle, so the generated models hold
@@ -321,7 +328,10 @@ forgotten.
   conversation of its own and has nothing to do with this story's behaviour.
 
 - **Two `apps/api` integration runs against one PostgreSQL fail each other.**
-  Recorded in `_bmad-output/project-knowledge/development-guide.md` with the
+  Resolved by CC-8.6 in PR #341 (2026-12-01): the offer, click and webhook specs read back only the rows
+  their run created, CI runs them as two concurrent processes on one database
+  (`scripts/ci/commerce-concurrency-check.mjs`), and the "run one at a time" note left the
+  development guide. Original note: Recorded in `_bmad-output/project-knowledge/development-guide.md` with the
   remedy "run one at a time", which leaves a live false-failure source for anyone
   who forgets. The affected specs (`commerce-affiliate-offers`,
   `commerce-affiliate-clicks`, `commerce-affiliate-webhook`) assert on rows and
@@ -405,7 +415,7 @@ cross-referencing:
   review landed. Splitting it here too would have raced that work rather than
   helped it. Left for that wave.
 
-- **The `requireSchema()`/`context.skip()` pattern silently turns a missing or
+- **Closed by Story CC-8.7 (PR #342).** **The `requireSchema()`/`context.skip()` pattern silently turns a missing or
   unmigrated schema into a green, assertion-free suite.** Codex's review flagged
   this correctly on `premium-theme.integration.spec.ts:92-98`: `beforeAll` probes
   the schema, and every test does `if (!requireSchema(context)) return` before
@@ -589,7 +599,7 @@ recommendation_id, minute)` and a client that can choose the third column can
   `playwright/tests/palette-advisor.spec.ts` against the seeded entitled user with
   the worker live).
 
-- **A pre-existing Pact consumer flake is still unfixed**, and it failed two CI
+- **Closed by Story CC-8.7 (PR #342).** **A pre-existing Pact consumer flake is still unfixed**, and it failed two CI
   runs on this branch. Both failures are in `web-api-client.pacttest.ts`,
   reporting `The following request was expected but not received`, and both are
   on `/api/v1/personalization/comfort` — but on DIFFERENT interactions and
@@ -937,6 +947,10 @@ open item without waiting for the story to close.
   fourth is the fixture-identification entry below.
 
 - **Test fixture rows are not identifiable, so "whose row is this" is a guess.**
+  Resolved by CC-8.6 in PR #341 (2026-12-01): every ephemeral account uses `@synthetic.test` with its
+  tier prefix as the label (`syntheticEmail`), the seed keeps `@example.com`, and
+  `npm run db:sweep-synthetic` deletes local namespace accounts with their rows, storage
+  objects and Auth users. Original note:
   Today the only way to separate a seeded row from a leaked one was reading
   `image_byte_size` off it: `102400` is the factory default
   (`packages/testing/src/factories/community.factory.ts:123`), and other values
@@ -1121,6 +1135,10 @@ open item without waiting for the story to close.
   6.1's scope and deliberately not added now.
 
   **Amended 2026-09-05: the unbounded thing is accounts, and it is arithmetic.**
+  Resolved by CC-8.6 in PR #341 (2026-12-01): every new test account, k6 included (`k6-*@synthetic.test`),
+  lands in the namespace, and `npm run db:sweep-synthetic` collects it. Accounts already
+  created under `@k6.couturecast.test` or another legacy domain are not swept: the sweep
+  matches only the exact `synthetic.test` domain. Original note:
   Measured on this machine by the session that ran the gate, and reported here
   rather than re-run: one full `npm run validate` added 38 accounts and zero
   durable posts. The user count moved 1296 to 1325 while `@example.com` stayed
@@ -1202,6 +1220,10 @@ Unlike most of this ledger, this entry is a recipe. Every step below was run
 end to end. It is recorded here because the fix belongs in its own pull
 request.
 
+- Resolved by Story 8.8 (2026-12-01, PR #344): `shadowDatabaseUrl` is in the schema,
+  `npm run db:shadow:prepare -w @couture/db` applies the recipe below with the
+  role line and a guard against any non-shadow target, and the `db-drift` job in
+  `pr-checks.yml` fails on any `migrate diff --exit-code` difference.
 - **`prisma migrate dev` has been unusable in this repository since April, and
   the fix is two lines of setup.** The command dies at `P3006` on
   `packages/db/prisma/migrations/20260420113000_add_guardian_shared_rls_policies/migration.sql`.
@@ -1412,7 +1434,7 @@ file's own Code Review Findings section.
   decision rather than a defect fix. Worth pairing with the decision about the
   five supported locales that have no dictionary at all.
 - source_spec: `_bmad-output/implementation-artifacts/6-2b-community-screening-release-gate.md`
-  summary: Add a dependency vulnerability scan (npm audit on the pruned production tree, or an image scan) to CI for the API and the community worker image.
+  summary: Resolved by Story 8.8 (2026-12-01, PR #344). Add a dependency vulnerability scan (npm audit on the pruned production tree, or an image scan) to CI for the API and the community worker image. The `dependency-audit` PR job runs `scripts/ci/dependency-audit.mjs` on the API tree and the pruned worker tree; the advisories only a major fixes (tar, deepmerge-ts) are recorded with their upstream fix in `scripts/ci/dependency-audit-exceptions.json`.
   evidence: Review finding BH22; `npm audit --omit=dev --audit-level=high` exits 1 with 54 high and 4 critical advisories (2026-10-16), and fixing them needs major expo, OpenTelemetry and Next upgrades.
 - source_spec: `_bmad-output/implementation-artifacts/6-2b-community-screening-release-gate.md`
   summary: Alert from outside the community worker on the age of the oldest `pending_review` post, so a dead hosted worker is noticed.
@@ -1428,7 +1450,7 @@ file's own Code Review Findings section.
   summary: Drop dolls, rendered avatars and AI-generated portraits from the safe photograph corpus (or filter them at fetch time) and refetch, so the corpus measures photographs of people.
   evidence: The holdout triage (`_bmad-output/test-artifacts/community-safe-corpus-holdout-triage.json`) found six such entries among the withheld photographs.
 - source_spec: `_bmad-output/implementation-artifacts/6-2b-community-screening-release-gate.md`
-  summary: Give the community worker OTLP export once it fits the 150 MB dependency budget. (The worker's database certificate is now verified: final review RF3.)
+  summary: Resolved by Story 8.10 (PR #346, 2026-12-02). Give the community worker OTLP export once it fits the 150 MB dependency budget. (The worker's database certificate is now verified: final review RF3.) The worker exports one span per job through a trace-only provider (`apps/api/src/workers/community-tracing.ts`) at 120.6 MB of pruned `node_modules`; `sdk-node`, its auto-instrumentation and the metric exporter stay forbidden in the image.
   evidence: Review finding BH18; `@opentelemetry/sdk-node` with its exporters does not fit the pruned tree.
 - source_spec: `_bmad-output/implementation-artifacts/6-2b-community-screening-release-gate.md`
   summary: Resolved in PR #174. Verify the Vercel API's database certificate the way the community worker now does (`sslcert` naming the Supabase Root 2021 CA with `sslaccept=strict`), and refuse an unverified production `DATABASE_URL` at startup.
@@ -1440,7 +1462,7 @@ file's own Code Review Findings section.
   summary: Resolved by Story 8.3 (2026-12-01). Make the admin retry re-screen a `review_failed` community post end to end: move the post back to `pending_review` (and re-arm its outbox row) in the same transaction that queues the job, under the deterministic job id after removing any retained job, and prove it with an integration test against real Redis and PostgreSQL.
   evidence: Story 6.2b review (RF14). `AdminService.retryFailedJob` adds a job named `retry` with a BullMQ-generated id and changes no post; the processor skips any post not in `pending_review`, so retrying a stalled or exhausted community post reports `retried: true`, deletes the `JobFailure` row and re-screens nothing. The same holds for the retained-job replay in the deployment guide, which needs the post in `pending_review` too.
 - source_spec: `_bmad-output/implementation-artifacts/6-2b-community-screening-release-gate.md`
-  summary: Correct the crash-recovery ceiling stated in `community-moderation.worker.ts` (423 s) so it counts every bounded processing stage (download 20 s, normalization/upload 30 s, screening 30 s) plus database and queue assumptions.
+  summary: Resolved by Story 8.10 (PR #346, 2026-12-02). Correct the crash-recovery ceiling stated in `community-moderation.worker.ts` (423 s) so it counts every bounded processing stage (download 20 s, normalization/upload 30 s, screening 30 s) plus database and queue assumptions. `communityCrashRecoveryMs` now returns 623 s, and the comment states the database and queue assumptions.
   evidence: Final Codex review of PR #151 (2026-10-17) traced the stage timeouts; the comment counts only one 30-second stage. Documentation only; deferred because the file is in the screening input set and editing it forces a full evidence re-measurement.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-6-4-threaded-comments.md`
@@ -1495,7 +1517,7 @@ file's own Code Review Findings section.
   summary: The share-card composer's Android watermark switch takes dark-scheme colors on the cream sheet.
   evidence: Found during PR176. In OS dark mode the switch thumb turns pale teal and nearly vanishes on the light composer. Pinning its track and thumb colors changes `share-card-composer.tsx`, an anchor source of the committed X-IPAD-ANCHOR proof, so fix it together with the next iPad proof recording.
 - source_spec: `_bmad-output/implementation-artifacts/spec-6-5-realtime-engagement-notifications.md`
-  summary: Run the Story 6.5 acceptance lanes and native notification journeys in CI: the four `apps/api/integration/*.acceptance.spec.ts` suites (flag-cache timeline, push herd, realtime load, retention cutoffs), `scripts/run-story65-native.mjs`, and the notification journeys under `maestro/story65/` (`notification-permission.yaml`, `android-tap-shade-notification.yaml`, `ios-tap-notification.yaml`, `community-notification-tap.yaml`).
+  summary: Resolved by Story 8.8 (2026-12-01, PR #344) in `story65-acceptance.yml` (the four suites and the Android journeys, on main, nightly and dispatch) and `ios-native-jobs.yml` `ios-story65` (nightly and dispatch). Run the Story 6.5 acceptance lanes and native notification journeys in CI: the four `apps/api/integration/*.acceptance.spec.ts` suites (flag-cache timeline, push herd, realtime load, retention cutoffs), `scripts/run-story65-native.mjs`, and the notification journeys under `maestro/story65/` (`notification-permission.yaml`, `android-tap-shade-notification.yaml`, `ios-tap-notification.yaml`, `community-notification-tap.yaml`).
   evidence: Recorded 2026-10-31. No workflow sets `RUN_STORY65_ACCEPTANCE=true`, which `apps/api/vitest.config.ts` requires before it includes `**/*.acceptance.spec.ts`, and no workflow calls `run-story65-native.mjs`. The Story 6.8 native lane in `pr-share-card-native.yml` reuses the sign-in, session, locale and settings subflows from `maestro/story65/` and runs none of the notification journeys. The lanes are minutes long and the native runner needs simulator push, so a workflow must fit the 20-minute PR budget or run on main, nightly or manual dispatch. Learning path Step 43 `Evidence boundaries` names the same gap.
 - source_spec: `_bmad-output/implementation-artifacts/spec-6-13-immutable-moderation-history.md`
   summary: No story owns member self-service account deletion, or removal of the `User` row, wardrobe and billing data.
@@ -1510,7 +1532,7 @@ file's own Code Review Findings section.
   summary: Bring FashionCLIP tag suggestions back on the hosted wardrobe worker with a quantized model: an int8 ONNX export of the FashionCLIP snapshot that stays under about 300 MB resident on the free 512 MB Northflank service.
   evidence: Recorded 2026-11-19. The 605 MB model cannot fit the free service, so the hosted worker runs `GARMENT_TAGGING_ENGINE=manual` and members choose every tag. The quantized model is not built in the hosting change. Measure its accuracy against the existing tagging evaluation (`apps/api/src/modules/wardrobe/garment-tagging.smoke.spec.ts` and the pinned prompts in `garment-tagging.engine.ts`) before it is trusted, then ship it in a model-capable image and switch `GARMENT_TAGGING_ENGINE` back to `fashion-clip`; the clients already learn the mode from the suggest-tags response, so no client change is needed. A larger Northflank plan is the other route.
 - source_plan: `_bmad-output/plan-hosted-wardrobe-workers.md`
-  summary: Fold `scripts/prune-wardrobe-worker-deps.mjs` and `scripts/prune-community-worker-deps.mjs` into one parameterized prune library.
+  summary: Resolved by Story 8.10 (PR #346, 2026-12-02). Fold `scripts/prune-wardrobe-worker-deps.mjs` and `scripts/prune-community-worker-deps.mjs` into one parameterized prune library. Both images now run `scripts/lib/worker-prune.mjs --image <image>`.
   evidence: Recorded 2026-11-19. The wardrobe prune repeats the community script's trace and closure code with its own entrypoints and a forbidden-package guard, because the community script feeds the community input-set hash and the hosting change could not touch it. Merge them when the community image inputs are next re-baselined deliberately.
 - source_plan: `_bmad-output/plan-hosted-wardrobe-workers.md`
   summary: Measure the hosted wardrobe worker's memory with garment, My Form and palette jobs overlapping on the 512 MB service, and re-read its idle Redis rate after a week.

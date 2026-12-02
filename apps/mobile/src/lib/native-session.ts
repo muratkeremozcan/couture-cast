@@ -379,16 +379,7 @@ async function finishNativeOtpVerification(
 ) {
   if (failure && !sessionDenied(failure))
     throw new NativeSignInError('unavailable', 'Session verification is unavailable.')
-  if (failure || !member) {
-    // A denial is the server saying this identity has no account, unless the account is a
-    // teen the guardian lock refuses until a guardian approves.
-    if (await awaitingGuardian(accessToken))
-      throw new NativeSignInError(
-        'awaiting_guardian',
-        'A guardian has to approve this account.'
-      )
-    throw new NativeSignInError('denied', 'This account is unavailable.')
-  }
+  if (failure || !member) throw await noAccountError(accessToken)
   const needsInvitation = await needsGuardianInvitation(accessToken, fromPreview)
   if (needsInvitation === null)
     throw new NativeSignInError('unavailable', 'Session verification is unavailable.')
@@ -735,8 +726,36 @@ export async function federatedFinishResumeHref(): Promise<string | null> {
   return finishStepHref(marker?.from ?? null, marker?.door ?? 'signin', '/signup-finish')
 }
 
-async function awaitingGuardian(accessToken: string) {
-  return (await fetchNativeAwaitingGuardianAccount(accessToken)) !== null
+/**
+ * Why a verified identity has no usable account: a teen the guardian lock refuses until a
+ * guardian approves, or (Story 8.1) an address with no account yet, which email signup sends
+ * to the finish step as Google does.
+ */
+async function noAccountError(accessToken: string) {
+  const status = await fetchMobileFederatedSignupStatus(accessToken).then(
+    (response) => response.status,
+    () => null
+  )
+  if (status === 'awaiting_guardian')
+    return new NativeSignInError(
+      'awaiting_guardian',
+      'A guardian has to approve this account.'
+    )
+  if (status === 'needs_birthdate')
+    return new NativeSignInError('needs_birthdate', 'This address has no account yet.')
+  // The code is spent and the session stored, so a status that could not be read is a
+  // temporary failure; the Home resume picks the session up on the next launch or focus.
+  if (status === null)
+    return new NativeSignInError('unavailable', 'Session verification is unavailable.')
+  return new NativeSignInError('denied', 'This account is unavailable.')
+}
+
+/**
+ * Story 8.1: an email code left a verified identity with no account. The marker carries the
+ * door and `from=preview` so a relaunch resumes the same finish step.
+ */
+export async function rememberEmailFinishStep(from: 'preview' | null, door: SignInDoor) {
+  await writeFederatedFinishMarker(from, door)
 }
 
 async function needsGuardianInvitation(accessToken: string, fromPreview: boolean) {
@@ -772,6 +791,8 @@ export async function fetchNativeAwaitingGuardianAccount(
 export async function readNativeFederatedIdentity(): Promise<{
   accessToken: string
   email: string | null
+  /** Story 8.1: the address was proved with an email code, so the step stops naming Google. */
+  emailCode: boolean
 } | null> {
   if (localSignedOut) return null
   const client = await nativeSupabase()
@@ -780,6 +801,7 @@ export async function readNativeFederatedIdentity(): Promise<{
   return {
     accessToken: data.session.access_token,
     email: data.session.user.email ?? null,
+    emailCode: data.session.user.app_metadata?.provider === 'email',
   }
 }
 

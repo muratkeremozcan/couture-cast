@@ -5,9 +5,17 @@
 // Learning path Step 93: Face privacy for shared photos.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-93-face-privacy-for-shared-photos
 import fs from 'node:fs'
+import {
+  emptyKeys,
+  flattenCatalog,
+  keyTreeDiff,
+  placeholderMismatches,
+  placeholderTokensInOrder,
+} from '@couture/utils/testing/locale-parity'
 import { describe, expect, it } from 'vitest'
 import { supportedLocales } from '@couture/api-client/contracts/http'
-import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from './index'
+import { DEFAULT_LOCALE } from './index'
+import { LOCALE_CATALOGS, SUPPORTED_LOCALES } from './testing/locale-catalogs'
 type Catalog = Record<string, unknown> & {
   title: string
   sourceOutfit: string
@@ -28,7 +36,7 @@ const catalogFiles = (relative: string) =>
     .sort()
 // Every supported locale owns all three catalogs, so a new locale cannot skip parity.
 const catalogs = SUPPORTED_LOCALES.map((locale) => {
-  const web = json(`./locales/${locale}.json`)
+  const web = LOCALE_CATALOGS[locale]
   return {
     locale,
     client: web.shareCard as Catalog,
@@ -74,15 +82,8 @@ const withoutSurfaceKeys = (catalog: Catalog) =>
       ([key]) => !(SURFACE_KEYS as readonly string[]).includes(key)
     )
   )
-function flatten(value: unknown, prefix = ''): Record<string, string> {
-  if (typeof value === 'string') return { [prefix]: value }
-  if (!value || typeof value !== 'object') return {}
-  return Object.fromEntries(
-    Object.entries(value).flatMap(([key, child]) =>
-      Object.entries(flatten(child, prefix ? `${prefix}.${key}` : key))
-    )
-  )
-}
+const toRecord = (value: unknown): Record<string, string> =>
+  Object.fromEntries(flattenCatalog(value))
 describe('share-card catalog parity', () => {
   it('U-LOCALES: the catalogs cover exactly the supported locales on every surface', () => {
     const expected = [...supportedLocales].sort()
@@ -99,8 +100,9 @@ describe('share-card catalog parity', () => {
       expect(render.community).toBe(client.sourceCommunity)
       expect(render.scenarios).toEqual(client.scenarios)
       expect(render.climateBands).toEqual(client.climateBands)
-      for (const text of Object.values(flatten(client))) {
-        expect(text.trim().length).toBeGreaterThan(0)
+      const values = flattenCatalog(client)
+      expect(emptyKeys(values)).toEqual([])
+      for (const text of values.values()) {
         expect(text).not.toContain('shareCard.')
       }
     }
@@ -108,42 +110,37 @@ describe('share-card catalog parity', () => {
   it.each(catalogs.filter(({ locale }) => locale !== DEFAULT_LOCALE))(
     'U-LOCALES: $locale matches the en-US keys and placeholders',
     ({ locale, client }) => {
-      const values = flatten(client)
-      const reference = flatten(baseline.client)
-      expect(Object.keys(values).sort()).toEqual(Object.keys(reference).sort())
-      for (const [key, text] of Object.entries(values))
-        expect(text.match(/{{[^}]+}}/g) ?? []).toEqual(
-          reference[key]!.match(/{{[^}]+}}/g) ?? []
-        )
+      const values = flattenCatalog(client)
+      const reference = flattenCatalog(baseline.client)
+      expect(keyTreeDiff(reference, values)).toEqual({ missing: [], extra: [] })
+      // Share copy keeps every `{{...}}` token as written and in English order.
+      expect(placeholderMismatches(reference, values, { ordered: true })).toEqual([])
       if (!locale.startsWith('en')) expect(client.title).not.toBe(baseline.client.title)
     }
   )
   it.each(catalogs)(
     'U-SHARE-PRIVACY-LOCALES: $locale matches the web privacy keys and placeholders',
     ({ privacy }) => {
-      const values = flatten(privacy)
-      const reference = flatten(baseline.privacy)
-      expect(Object.keys(values).sort()).toEqual(Object.keys(reference).sort())
-      expect(values.markCorner?.trim()).toBeTruthy()
-      expect(values.markerInstructions).toContain('{{markCorner}}')
-      for (const [key, text] of Object.entries(values)) {
-        expect(text.trim()).toBeTruthy()
-        expect(text).not.toContain('shareCardPrivacy.')
-        expect((text.match(/{{[^}]+}}/g) ?? []).sort()).toEqual(
-          (reference[key]!.match(/{{[^}]+}}/g) ?? []).sort()
-        )
-      }
+      const values = flattenCatalog(privacy)
+      const reference = flattenCatalog(baseline.privacy)
+      expect(keyTreeDiff(reference, values)).toEqual({ missing: [], extra: [] })
+      expect(values.get('markCorner')?.trim()).toBeTruthy()
+      expect(values.get('markerInstructions')).toContain('{{markCorner}}')
+      expect(emptyKeys(values)).toEqual([])
+      for (const text of values.values()) expect(text).not.toContain('shareCardPrivacy.')
+      expect(placeholderMismatches(reference, values)).toEqual([])
     }
   )
   it.each(catalogs)(
     'U-SHARE-LOCALES: $locale has every share key, truthful outcome copy and Download wording',
     ({ locale, client, other }) => {
-      const values = flatten(client)
+      const values = toRecord(client)
+      const reference = toRecord(baseline.client)
       for (const key of SHARE_KEYS) {
         expect(typeof values[key]).toBe('string')
         expect(values[key]!.trim().length).toBeGreaterThan(0)
-        expect(values[key]!.match(/{{[^}]+}}/g) ?? []).toEqual(
-          flatten(baseline.client)[key]!.match(/{{[^}]+}}/g) ?? []
+        expect(placeholderTokensInOrder(values[key]!)).toEqual(
+          placeholderTokensInOrder(reference[key]!)
         )
       }
       // A handoff or a closed sheet never reads as a finished post. The chosen app may be
@@ -159,8 +156,8 @@ describe('share-card catalog parity', () => {
       expect(values.shareTapAgain).toContain(values.share!)
       // Web offers Download where mobile offers Save.
       for (const key of SURFACE_KEYS) {
-        expect(typeof flatten(other)[key]).toBe('string')
-        expect(values[key]).not.toBe(flatten(other)[key])
+        expect(typeof toRecord(other)[key]).toBe('string')
+        expect(values[key]).not.toBe(toRecord(other)[key])
       }
     }
   )

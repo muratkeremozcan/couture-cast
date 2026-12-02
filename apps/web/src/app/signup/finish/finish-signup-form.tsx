@@ -1,6 +1,7 @@
 'use client'
-// Story 6.17 D3: "Finish creating your account". The Google identity is already verified;
-// the only question is the birthdate, and the server's age gate decides.
+// Story 6.17 D3: "Finish creating your account". The identity (Google, or an email code since
+// Story 8.1) is already verified; the only question is the birthdate, and the server's age
+// gate decides.
 import Link from 'next/link'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -34,7 +35,7 @@ import {
 type Phase =
   | { kind: 'loading' }
   | { kind: 'no_session' }
-  | { kind: 'form'; email: string | null }
+  | { kind: 'form'; email: string | null; emailCode: boolean }
   | { kind: 'refused' }
   | { kind: 'underage' }
   | { kind: 'created'; account: SignupResponse }
@@ -105,7 +106,7 @@ export function FinishSignupForm({
           setPhase(
             accountId
               ? { kind: 'awaiting_guardian', accountId }
-              : { kind: 'form', email: identity.email }
+              : { kind: 'form', email: identity.email, emailCode: identity.emailCode }
           )
       })
       .catch(() => {
@@ -122,10 +123,12 @@ export function FinishSignupForm({
     void webGuestPreviewStore()
       .load()
       .then(({ state }) => {
-        if (!active || state?.conversion?.intent !== GUEST_PREVIEW_SAVE_INTENT) return
-        setSavingLook(true)
+        if (!active) return
+        // The birthdate the preview asked for fills the question, as the email signup form
+        // did before it moved here (Story 8.1).
         const date = webGuestPreviewBirthdate.read()
         if (date) setBirthdate((current) => current || date)
+        if (state?.conversion?.intent === GUEST_PREVIEW_SAVE_INTENT) setSavingLook(true)
       })
     return () => {
       active = false
@@ -253,15 +256,7 @@ export function FinishSignupForm({
       }}
       aria-label={strings.finishTitle}
     >
-      <p className="text-ink-soft">{strings.finishIntro}</p>
-      {phase.email ? (
-        <div className="space-y-1">
-          <p className="text-sm font-medium text-ink">{strings.googleAccount}</p>
-          <p data-testid="finish-signup-email" className="break-all text-ink-soft">
-            {phase.email}
-          </p>
-        </div>
-      ) : null}
+      <VerifiedIdentity email={phase.email} emailCode={phase.emailCode} />
       <div className="space-y-2">
         <label htmlFor="finish-signup-birthdate" className="text-sm font-medium text-ink">
           {strings.birthdate}
@@ -317,6 +312,38 @@ export function FinishSignupForm({
         {busy === 'cancel' ? strings.cancelling : strings.cancel}
       </button>
     </form>
+  )
+}
+
+/**
+ * Story 8.1: who the finish step is for. An email-code identity reads as a verified email,
+ * a Google one as the Google account.
+ */
+function VerifiedIdentity({
+  email,
+  emailCode,
+}: {
+  email: string | null
+  emailCode: boolean
+}) {
+  const { i18n } = useTranslation('translation', { i18n: getI18n() })
+  const strings = getFederatedSignInStrings(i18n.language)
+  return (
+    <>
+      <p className="text-ink-soft">
+        {emailCode ? strings.finishIntroEmail : strings.finishIntro}
+      </p>
+      {email ? (
+        <div className="space-y-1">
+          <p className="text-sm font-medium text-ink">
+            {emailCode ? strings.email : strings.googleAccount}
+          </p>
+          <p data-testid="finish-signup-email" className="break-all text-ink-soft">
+            {email}
+          </p>
+        </div>
+      ) : null}
+    </>
   )
 }
 
@@ -384,11 +411,16 @@ function GuardianInvitePanel({ teenId, intro }: { teenId: string; intro: string 
     }
     setInviting(true)
     try {
-      const response = await inviteGuardianFromWeb({
-        teenId,
-        guardianEmail,
-        consentLevel,
-      })
+      // Story 8.1 AC7: only the teen's own verified session may create the invitation.
+      const identity = await readWebFederatedIdentity()
+      if (!identity) {
+        setMessage(strings.noSession)
+        return
+      }
+      const response = await inviteGuardianFromWeb(
+        { teenId, guardianEmail, consentLevel },
+        identity.accessToken
+      )
       setInviteLink(response.invitationLink)
       setMessage(strings.inviteSent.replace('{email}', response.guardianEmail))
     } catch {

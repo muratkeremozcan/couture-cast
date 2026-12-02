@@ -24,6 +24,7 @@
       "status": {
         "none": "You don't have a Premium subscription yet.",
         "active": "Premium is active: {{plan}}. The current period ends {{date}}.",
+        "activeEnding": "Premium is active: {{plan}}. It won't renew; access continues until {{date}}.",
         "gracePeriod": "Premium is active, but there is a payment issue.",
         "expired": "Your Premium subscription has expired.",
         "revoked": "Your Premium subscription was revoked.",
@@ -1775,7 +1776,10 @@
       "success": "Consent recorded for {{teenEmail}}. Guardian account {{guardianEmail}} is now linked.",
       "failed": "Unable to accept guardian invitation",
       "accepting": "Accepting…",
-      "accept": "Accept invitation"
+      "accept": "Accept invitation",
+      "verifyIntro": "Sign in with the email address this invitation was sent to. We send you a code to confirm it.",
+      "signedInAs": "Signed in as {{email}}.",
+      "useDifferentAddress": "Use a different address"
     },
     "dashboard": {
       "title": "Guardian dashboard",

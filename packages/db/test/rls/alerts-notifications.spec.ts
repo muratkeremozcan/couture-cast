@@ -330,7 +330,7 @@ describe.concurrent('guardian-aware RLS policies', () => {
     async ({ scenario: seeded }) => {
       await withRole(
         'authenticated',
-        buildClaims(`admin-${randomUUID()}@example.com`, 'admin'),
+        buildClaims(`admin-${randomUUID()}@synthetic.test`, 'admin'),
         async (client) => {
           for (const tableName of [
             'AlertRule',

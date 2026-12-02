@@ -89,7 +89,15 @@ async function stubServer(t, stubDir, member, { bundleFails = false } = {}) {
       }, 200)
     }
     if (url.pathname === '/api/health') return json(200, { ok: true })
-    if (url.pathname === '/api/v1/auth/signup') return json(201, { userId: member })
+    // Story 8.1: the stub is also the Supabase Auth the member is minted on, then the finish.
+    if (url.pathname === '/auth/v1/admin/users')
+      return json(200, { id: `auth-${member}` })
+    if (url.pathname === '/auth/v1/admin/generate_link')
+      return json(200, { hashed_token: 'stub-hash' })
+    if (url.pathname === '/auth/v1/verify')
+      return json(200, { access_token: 'stub-session', user: { id: `auth-${member}` } })
+    if (url.pathname === '/api/v1/auth/signup/federated')
+      return json(201, { userId: member, accountStatus: 'active' })
     if (url.pathname === '/api/v1/commerce/premium/access')
       return json(200, { data: { premium: false, source: 'none' } })
     if (url.pathname.startsWith('/api/v1/commerce/subscription')) {
@@ -187,7 +195,14 @@ async function runDriver(
   const secrets = path.join(base, '.env.local')
   fs.writeFileSync(
     secrets,
-    'EXPO_PUBLIC_REVENUECAT_TEST_STORE_API_KEY=test_stubkey000000\nREVENUECAT_SECRET_API_KEY=sk_stub\n'
+    [
+      'EXPO_PUBLIC_REVENUECAT_TEST_STORE_API_KEY=test_stubkey000000',
+      'REVENUECAT_SECRET_API_KEY=sk_stub',
+      `SUPABASE_URL=http://127.0.0.1:${port}`,
+      'SUPABASE_SERVICE_ROLE_KEY=stub-service-role',
+      'SUPABASE_ANON_KEY=stub-anon',
+      '',
+    ].join('\n')
   )
   const artifact = path.join(
     base,

@@ -14,7 +14,7 @@
  * imports, the logger, the telemetry service, the workspace packages). Listing
  * them by hand is how one was missed, so the set also carries the worker's own
  * repo-local import graph, traced from its entrypoints the way
- * `prune-community-worker-deps.mjs` traces the compiled tree, plus the Prisma
+ * `worker-prune.mjs --image community` traces the compiled tree, plus the Prisma
  * schema the generated client is built from.
  *
  * Run directly, it prints the hash, which the image build passes in as a build
@@ -50,7 +50,7 @@ export const INPUT_FILES = [
   // The CA the image verifies the hosted database against.
   'apps/api/certs/supabase-root-2021-ca.pem',
   'scripts/start-community-worker-production.mjs',
-  'scripts/prune-community-worker-deps.mjs',
+  'scripts/lib/worker-prune.mjs',
   'scripts/community-screening-canary.mjs',
   'scripts/measure-community-worker-runtime.mjs',
   'scripts/measure-community-worker-memory.mjs',
@@ -60,11 +60,13 @@ export const INPUT_FILES = [
   'scripts/lib/community-screening-input-set.mjs',
   'scripts/lib/community-rollout-flags.mjs',
   'scripts/lib/community-worker-heartbeat.mjs',
+  // The canary mints its account address through it.
+  'scripts/lib/synthetic-account.mjs',
 ]
 
 /**
  * The source of every file the worker container executes: the TypeScript the
- * compiled entrypoints in `prune-community-worker-deps.mjs` come from, and the
+ * compiled entrypoints in `worker-prune.mjs` (`WORKER_IMAGES.community`) come from, and the
  * scripts it runs directly.
  */
 export const WORKER_SOURCE_ENTRIES = [

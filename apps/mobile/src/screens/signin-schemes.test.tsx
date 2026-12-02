@@ -13,6 +13,8 @@ vi.mock('react-native', async (importOriginal) => {
   return { ...actual, useColorScheme: () => scheme.current }
 })
 vi.mock('@/src/lib/native-session', () => ({
+  // Story 8.1: the shared email code form records the finish-step door.
+  rememberEmailFinishStep: vi.fn(),
   requestNativeOtp: vi.fn(),
   verifyNativeOtp: vi.fn(),
   startNativeGoogleSignIn: vi.fn(),

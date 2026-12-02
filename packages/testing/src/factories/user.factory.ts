@@ -7,6 +7,7 @@ import {
 } from '@prisma/client'
 
 import { createFactory, faker } from './factory.js'
+import { syntheticEmail } from '../synthetic-account.js'
 import { registerCreatedEntity } from './registry.js'
 
 export type UserFixtureRole = 'user' | 'teen' | 'guardian'
@@ -99,7 +100,8 @@ function buildDefaultUserFixture(role: UserFixtureRole, age: number): UserFixtur
   return {
     id: faker.string.uuid(),
     // `User.email` is unique and faker's names come from a small pool, so large suites collide.
-    email: `${faker.string.uuid()}@example.test`,
+    // `fx-` marks the shared factory tier inside the sweepable namespace (CC-8.6).
+    email: syntheticEmail('fx-', faker.string.uuid()),
     role,
     age,
     displayName: faker.person.fullName(),

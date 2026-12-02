@@ -349,9 +349,18 @@ describe('retention cutoffs', { concurrent: false }, () => {
       await react(actor.id, target.post)
       // Append and send progress with every analytics acknowledgement held.
       const delivery = await accepted(target.id)
-      const appended = await prisma.communityDomainOutbox.findFirst({
-        where: { post_id: target.post, appended_at: { not: null } },
-      })
+      // Append is its own runtime loop (community-engagement.runtime.ts `append`), independent of
+      // the notification fan-out, and it backs off under budget pressure; an accepted push does
+      // not mean the stream append has landed. Story 8.8 first CI run: read once here, it was
+      // still pending on the 4 vCPU runner. Wait for it within the same bound as the delivery.
+      const appended = await until(
+        () =>
+          prisma.communityDomainOutbox.findFirst({
+            where: { post_id: target.post, appended_at: { not: null } },
+          }),
+        (row) => row !== null,
+        20_000
+      )
       expect(appended).not.toBeNull()
       const sentMs = delivery!.attempts[0]!.completed_at!.getTime() - heldAt
       // Receipt lookup progress: bring the first lookup forward to now.

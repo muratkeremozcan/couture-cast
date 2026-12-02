@@ -53,6 +53,26 @@ const MERGE_TIMEOUT_MS = 120000
  */
 const GRADLE_HTTP_TIMEOUT_MS = 10000
 
+/**
+ * The merger's Gradle arguments for one attempt. After an attempt that failed on an artifact or
+ * module miss, runWithResolutionRetry passes `refreshDependencies: true`, and Gradle must re-check
+ * its cached miss (it keeps one for 24 hours) or the retry repeats it. Every other argument is the
+ * same on every attempt.
+ */
+function mergerGradleArgs(proof, { refreshDependencies = false } = {}) {
+  return [
+    '--project-dir',
+    proof,
+    '--project-cache-dir',
+    path.join(proof, '.gradle'),
+    '--no-daemon',
+    '--max-workers=1',
+    '--console=plain',
+    ...(refreshDependencies ? ['--refresh-dependencies'] : []),
+    'processMainManifest',
+  ]
+}
+
 /** The merger project's gradle.properties: Gradle's HTTP timeouts, bounded. */
 function mergerGradleProperties() {
   return (
@@ -162,19 +182,10 @@ tasks.register('processMainManifest', JavaExec) {
 `
   )
   const javaHome = gradleJavaHome(process.env)
-  const merged = runWithResolutionRetry(() =>
+  const merged = runWithResolutionRetry((options) =>
     spawnSync(
       path.join(owned.root, 'android/gradlew'),
-      [
-        '--project-dir',
-        proof,
-        '--project-cache-dir',
-        path.join(proof, '.gradle'),
-        '--no-daemon',
-        '--max-workers=1',
-        '--console=plain',
-        'processMainManifest',
-      ],
+      mergerGradleArgs(proof, options),
       {
         cwd: proof,
         encoding: 'utf8',
@@ -211,6 +222,7 @@ module.exports = {
   GRADLE_HTTP_TIMEOUT_MS,
   MERGE_TIMEOUT_MS,
   generateAndroidPermissionProof,
+  mergerGradleArgs,
   mergerGradleProperties,
   isTransientResolutionFailure,
   runWithResolutionRetry,

@@ -81,11 +81,29 @@ const NESTED_CAUSE = /^(\s*)> /
  * An artifact file the repository did not serve for a module whose metadata already resolved, as
  * Gradle prints it in its cause tree: `> Could not find junit-4.13.2.jar (junit:junit:4.13.2).`
  * PR 256 dispatch 44523800625 failed this way on two jars Maven Central serves, with the same
- * restored Gradle cache that built green 22 minutes earlier. A missing module or version
- * (`> Could not find junit:junit:9.99.`) names no file and still fails at once.
+ * restored Gradle cache that built green 22 minutes earlier.
  */
 const MISSING_ARTIFACT =
   /^\s*> (Could not find [^\s()]+\.(?:jar|aar|pom|module|klib) \([^\s():]+:[^\s():]+:[^\s()]+\))\.?\s*$/
+
+/**
+ * A module whose metadata no repository served, as Gradle prints it in its cause tree with the
+ * repositories it tried on the next line:
+ *
+ *   > Could not find com.google.code.gson:gson:2.9.1.
+ *     Searched in the following locations:
+ *
+ * PR 342 run 46797169465 failed the modal system bars module this way in 17 s, on a gson version
+ * Maven Central serves, while the same job passed on two earlier heads of the branch. A version
+ * that really does not exist prints the same lines, so it is retried too, and still fails once
+ * the bounded waits run out (about a minute later, with --refresh-dependencies so Gradle does not
+ * answer from its own cached miss).
+ */
+// No quote in any part: Gradle prints a coordinate bare, so a quoted one (a message that quotes a
+// coordinate, even inside the cause tree) is not a module miss (PR 342 review of cb98bf03).
+const MISSING_MODULE =
+  /^\s*> (Could not find [^\s():'"`]+:[^\s():'"`]+:[^\s()'"`]+?)\.?\s*$/
+const SEARCHED_LOCATIONS = /^\s*Searched in the following locations:\s*$/
 
 /** For each line, whether it sits in a Gradle cause tree rooted at column 0. */
 function gradleOwnedLines(lines) {
@@ -122,19 +140,26 @@ function transientDownloadFailure(output, { toolOwnedOnly = false } = {}) {
   return undefined
 }
 
-/** The first artifact miss Gradle's own cause tree prints, or undefined. */
+/**
+ * The first artifact or module miss Gradle's own cause tree prints, or undefined. A module miss
+ * counts only with Gradle's "Searched in the following locations:" line right after it.
+ */
 function missingArtifact(output) {
   const lines = output.split('\n')
   const owned = gradleOwnedLines(lines)
   for (const [at, line] of lines.entries()) {
-    const match = owned[at] ? MISSING_ARTIFACT.exec(line) : null
-    if (match) return match[1]
+    if (!owned[at]) continue
+    const artifact = MISSING_ARTIFACT.exec(line)
+    if (artifact) return artifact[1]
+    const module = MISSING_MODULE.exec(line)
+    if (module && SEARCHED_LOCATIONS.test(lines[at + 1] ?? '')) return module[1]
   }
   return undefined
 }
 
 /**
- * Whether a failed run's cause is an artifact miss (MISSING_ARTIFACT). Gradle 8.14.3 keeps a
+ * Whether a failed run's cause is an artifact or module miss (MISSING_ARTIFACT, MISSING_MODULE).
+ * Gradle 8.14.3 keeps a
  * missing-artifact result for 24 hours (DefaultCachePolicy), so a plain rerun in the same Gradle
  * home fails on its own cached miss; the retry has Gradle re-check with --refresh-dependencies.
  */
@@ -151,7 +176,8 @@ const RESOLUTION_RETRY_DELAYS_MS = Object.freeze([20000, 40000])
  *
  * - A run killed by a signal (a timeout) is never retried.
  * - A run whose Gradle cause tree names an artifact miss for a resolved module
- *   (MISSING_ARTIFACT) is retried, with --refresh-dependencies (see runWithResolutionRetry).
+ *   (MISSING_ARTIFACT) or a module miss with its searched locations (MISSING_MODULE) is retried,
+ *   with --refresh-dependencies (see runWithResolutionRetry).
  * - A run whose test cases failed (GRADLE_TEST_FAILURE: a failed case, the failing-tests
  *   summary or a connected run's per-device summary) is retried only when it also printed a
  *   failed artifact download whose own line or nested cause is transient, and only where the

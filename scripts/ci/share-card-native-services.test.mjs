@@ -65,6 +65,8 @@ describe('owned background services in native CI', () => {
       [`${ios} ios-live-font`]: 3,
       // Story 6.15b review finding 7 (learning path Step 111): the D13 simulator upgrade.
       [`${ios} ios-upgrade`]: 3,
+      // Story 8.8: the Story 6.5 iOS journeys also run the community worker.
+      [`${ios} ios-story65`]: 4,
     })
   })
 

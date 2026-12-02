@@ -170,7 +170,11 @@ token_refresh = 150
 # Number of sign up and sign-in requests that can be made in a 5 minute interval per IP address (excludes anonymous users).
 sign_in_sign_ups = 30
 # Number of OTP / Magic link verifications that can be made in a 5 minute interval per IP address.
-token_verifications = 30
+# Story 8.1: local and CI stacks only. Every seeded test member is a real verified identity
+# (playwright/support/helpers/verified-signup.ts, scripts/lib/verified-signup.mjs, k6), and a
+# shard seeds far more than 30 in five minutes from one loopback IP. Hosted projects keep
+# their own limits; this file is never pushed to them.
+token_verifications = 2000
 # Number of Web3 logins that can be made in a 5 minute interval per IP address.
 web3 = 30
 
@@ -187,7 +191,10 @@ enable_signup = true
 # addresses. If disabled, only the new email is required to confirm.
 double_confirm_changes = true
 # If enabled, users need to confirm their email address before signing in.
-enable_confirmations = false
+# Story 8.1 AC8: on, as on the hosted projects. Off, a password signup is confirmed at once, so
+# local lanes would test a weaker Auth than production and could not reproduce the password
+# pre-registration takeover. Email-code signup and sign-in verify unchanged with it on.
+enable_confirmations = true
 # If enabled, users will need to reauthenticate or have logged in recently to change their password.
 secure_password_change = false
 # Controls the minimum amount of time that must pass before sending another signup confirmation or password reset email.

@@ -4,7 +4,7 @@ import { listenHttpApp, httpTestUrl } from '../src/testing/loopback-http-app.js'
 import 'reflect-metadata'
 import { randomUUID } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
-import { UnauthorizedException, type INestApplication } from '@nestjs/common'
+import type { INestApplication } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import request from 'supertest'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -14,7 +14,6 @@ import {
 } from '@couture/testing'
 import { isolatedCommunityDatabase } from './helpers/isolated-community-database.js'
 import { RequestAuthGuard } from '../src/modules/auth/security.guards.js'
-import type { AuthenticatedRequest } from '../src/modules/auth/security.types.js'
 import { REVENUECAT_WEBHOOK_ROUTE } from '../src/modules/commerce/billing-webhook.controller.js'
 import { buildTestOnlyRevenueCatWebhookAuth } from '../src/modules/commerce/billing-webhook.service.js'
 import { BillingReconciliationService } from '../src/modules/commerce/billing-reconciliation.service.js'
@@ -27,6 +26,7 @@ import { FeatureFlagsService } from '../src/modules/feature-flags/feature-flags.
 import { FeatureFlagsWarmup } from '../src/modules/feature-flags/feature-flags.warmup.js'
 import { REMOTE_FEATURE_FLAG_PROVIDER } from '../src/modules/feature-flags/remote-feature-flag-provider.js'
 import { TelemetryService } from '../src/modules/telemetry/telemetry.service.js'
+import { premiumTestGuardOverride, premiumTestToken } from './helpers/premium-auth.js'
 
 /**
  * Story 6.14 D5 against real PostgreSQL (I-SWEEP-KEEPS, I-WEBHOOK-KEEPS, I-REFRESH-KEEPS,
@@ -258,22 +258,7 @@ describe('the webhook and the refresh through the real commerce module', () => {
       .overrideProvider(TelemetryService)
       .useValue(telemetry)
       .overrideGuard(RequestAuthGuard)
-      .useValue({
-        canActivate: (context: {
-          switchToHttp: () => { getRequest: () => AuthenticatedRequest }
-        }) => {
-          const req = context.switchToHttp().getRequest()
-          const match = /^Bearer premium-test:(.+)$/.exec(req.headers.authorization ?? '')
-          if (!match?.[1])
-            throw new UnauthorizedException('Missing or invalid bearer token')
-          req.auth = {
-            token: req.headers.authorization!,
-            userId: match[1],
-            role: 'guardian',
-          }
-          return true
-        },
-      })
+      .useValue(premiumTestGuardOverride())
       .compile()
     app = moduleFixture.createNestApplication({ rawBody: true })
     await listenHttpApp(app)
@@ -321,7 +306,7 @@ describe('the webhook and the refresh through the real commerce module', () => {
     // The subscription contract keeps reporting the paid row only (D6).
     const status = await request(httpServer())
       .get('/api/v1/commerce/subscription')
-      .set('authorization', `Bearer premium-test:${grantee}`)
+      .set('authorization', premiumTestToken(grantee))
     expect(status.status).toBe(200)
     expect((status.body as { data: { status: string } }).data.status).toBe('expired')
   })
@@ -335,7 +320,7 @@ describe('the webhook and the refresh through the real commerce module', () => {
     for (const userId of [grantee, control]) {
       const response = await request(httpServer())
         .post('/api/v1/commerce/subscription/refresh')
-        .set('authorization', `Bearer premium-test:${userId}`)
+        .set('authorization', premiumTestToken(userId))
       expect(response.status, response.text).toBe(200)
       expect((response.body as { data: { status: string } }).data.status).toBe('none')
       expect(await paidRow(userId)).toBeNull()

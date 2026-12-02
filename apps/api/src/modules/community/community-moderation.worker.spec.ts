@@ -1,3 +1,4 @@
+// Learning path Step 116: Community worker image re-baseline.
 // Learning path Step 58: Production status and nightly health, production follow-ups.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#production-follow-ups-after-the-project-close
 // Learning path Step 38: Community feed by climate band.
@@ -6,6 +7,8 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment -- assertions nest expect.objectContaining() and expect.any(), which is the established pattern for these suites. */
 // Story 6.1: Community moderation worker and processor tests (ADR-013).
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import sharp from 'sharp'
 import type { PrismaClient } from '@prisma/client'
@@ -18,6 +21,7 @@ import {
 import {
   CommunityModerationProcessor,
   MODERATION_DOWNLOAD_TIMEOUT_MS,
+  MODERATION_NORMALIZATION_TIMEOUT_MS,
   MODERATION_SCREENING_TIMEOUT_MS,
   withModerationTimeout,
 } from './community-moderation.processor'
@@ -1038,9 +1042,46 @@ describe('CommunityModerationProcessor & Worker', () => {
         COMMUNITY_MODERATION_LOCK_DURATION_MS
       )
       const sweepMs = STALE_PENDING_REVIEW_MINUTES * 60_000
-      expect(communityCrashRecoveryMs()).toBe(423_000)
+      // Story 8.10 AC3: every attempt can spend each bounded stage in full
+      // (download 20 s, normalization and upload 30 s, screening 30 s), so the
+      // ceiling is 3 x 80 s + 3 s backoff + 300 s redelivery + 80 s redelivered
+      // attempt. The 6.2b figure (423 s) counted one 30-second stage per attempt.
+      const attemptMs =
+        MODERATION_DOWNLOAD_TIMEOUT_MS +
+        MODERATION_NORMALIZATION_TIMEOUT_MS +
+        MODERATION_SCREENING_TIMEOUT_MS
+      expect(attemptMs).toBe(80_000)
+      expect(communityCrashRecoveryMs()).toBe(3 * attemptMs + 3_000 + 300_000 + attemptMs)
+      expect(communityCrashRecoveryMs()).toBe(623_000)
       expect(communityCrashRecoveryMs()).toBeLessThan(sweepMs)
       expect(communityCrashRecoveryMs(600_000)).toBeGreaterThan(sweepMs)
+    })
+
+    it('states the ceiling the function computes, stage by stage, with its assumptions', () => {
+      // Story 8.10 AC3: the comment is the operator's reading of the bound, so it
+      // must name every bounded stage and state the same total the code returns.
+      const source = readFileSync(
+        join(__dirname, 'community-moderation.worker.ts'),
+        'utf8'
+      )
+      const comments = (source.match(/\/\*\*[\s\S]*?\*\//g) ?? [])
+        .join('\n')
+        .replace(/\s*\*\s?/g, ' ')
+      const seconds = communityCrashRecoveryMs() / 1_000
+      expect(comments).toContain(`${seconds} seconds`)
+      expect(comments).not.toMatch(/\b423 seconds\b/)
+      expect(comments).toMatch(/download[^.]*20 s/i)
+      expect(comments).toMatch(/normali[sz]ation[^.]*30 s/i)
+      expect(comments).toMatch(/screening[^.]*30 s/i)
+      expect(comments).toMatch(/database/i)
+      expect(comments).toMatch(/queue|redis/i)
+      // Review R4: the calls outside every stage ceiling are named, with the margin that absorbs
+      // them: unbounded reads, transactions retried up to three times, the publish flag check.
+      expect(comments).toMatch(/no client[- ]side timeout/i)
+      expect(comments).toMatch(/retr(y|ied|ies)[^.]*three|three[^.]*retr(y|ied|ies)/i)
+      expect(comments).toMatch(/flag/i)
+      const marginSeconds = STALE_PENDING_REVIEW_MINUTES * 60 - seconds
+      expect(comments).toContain(`${marginSeconds} seconds`)
     })
 
     it('counts the attempt being executed, not the attempts already made', async () => {
@@ -1488,11 +1529,12 @@ describe('CommunityModerationProcessor & Worker', () => {
       ).resolves.toBe('done')
     })
 
-    it('pins the two timeout budgets so a change to either is a visible diff', () => {
+    it('pins the three stage budgets so a change to any is a visible diff', () => {
       // These are operational promises, not tuning knobs: they bound how long a
       // post can sit in `pending_review` before the stale sweep has to rescue
       // it, so moving one silently changes an author-visible guarantee.
       expect(MODERATION_DOWNLOAD_TIMEOUT_MS).toBe(20_000)
+      expect(MODERATION_NORMALIZATION_TIMEOUT_MS).toBe(30_000)
       expect(MODERATION_SCREENING_TIMEOUT_MS).toBe(30_000)
     })
 

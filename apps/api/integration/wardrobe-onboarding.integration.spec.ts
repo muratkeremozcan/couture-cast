@@ -11,6 +11,7 @@ import {
 } from '../src/modules/wardrobe/wardrobe-onboarding.service.js'
 import type { AnalyticsClient } from '../src/analytics/analytics.service.js'
 import { deleteMembers } from './helpers/privacy-guards.js'
+import { createSchemaGate, integrationDatabaseUrl } from './helpers/schema-gate.js'
 
 /**
  * Real-PostgreSQL coverage for the onboarding state machine.
@@ -22,39 +23,14 @@ import { deleteMembers } from './helpers/privacy-guards.js'
  * suite uses two real Postgres connections for the concurrent-PATCH cases.
  */
 
-const databaseUrl =
-  process.env.INTEGRATION_TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
+const prismaA = new PrismaClient({
+  datasources: { db: { url: integrationDatabaseUrl() } },
+})
+const prismaB = new PrismaClient({
+  datasources: { db: { url: integrationDatabaseUrl() } },
+})
 
-const prismaA = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
-const prismaB = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
-
-let schemaReady = false
-
-async function probeSchema(): Promise<void> {
-  try {
-    await prismaA.$queryRaw`SELECT 1`
-    await prismaA.$queryRaw`SELECT 1 FROM "WardrobeOnboardingState" LIMIT 1`
-    await prismaA.$queryRaw`SELECT "started_telemetry_emitted_at" FROM "WardrobeOnboardingState" LIMIT 1`
-    schemaReady = true
-  } catch {
-    schemaReady = false
-    // eslint-disable-next-line no-console
-    console.warn(
-      '[wardrobe-onboarding.integration] Skipped: PostgreSQL is missing the Story 4.4 schema. ' +
-        'Run `npm run db:migrate` to execute this suite.'
-    )
-  }
-}
-
-function requireSchema(context: { skip: () => void }): boolean {
-  if (!schemaReady) {
-    context.skip()
-    return false
-  }
-  return true
-}
+const schema = createSchemaGate('wardrobe-onboarding.integration')
 
 function createAnalyticsStub(): { client: AnalyticsClient; events: unknown[] } {
   const events: unknown[] = []
@@ -73,11 +49,13 @@ describe('4.4 wardrobe onboarding state machine against real PostgreSQL', () => 
   let analyticsB: ReturnType<typeof createAnalyticsStub>
 
   beforeAll(async () => {
-    await probeSchema()
+    await schema.probeTables(prismaA, ['WardrobeOnboardingState'], {
+      WardrobeOnboardingState: ['started_telemetry_emitted_at'],
+    })
   })
 
   beforeEach(async () => {
-    if (!schemaReady) return
+    if (!schema.ready) return
 
     const user = await prismaA.user.create({
       data: { email: `${namespace}-${randomUUID().slice(0, 8)}@synthetic.test` },
@@ -91,7 +69,7 @@ describe('4.4 wardrobe onboarding state machine against real PostgreSQL', () => 
   })
 
   afterAll(async () => {
-    if (!schemaReady) {
+    if (!schema.ready) {
       await prismaA.$disconnect()
       await prismaB.$disconnect()
       return
@@ -109,7 +87,7 @@ describe('4.4 wardrobe onboarding state machine against real PostgreSQL', () => 
   })
 
   it('4.4-INT-01 returns the virtual not_started default with no persisted row', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const { response, etag } = await serviceA.getState(userId)
 
@@ -131,7 +109,7 @@ describe('4.4 wardrobe onboarding state machine against real PostgreSQL', () => 
   })
 
   it('4.4-INT-02 advances the full happy path and captures garments at the silhouette transition', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const started = await serviceA.advanceStep(userId, formatOnboardingETag(userId, 0), {
       targetStep: 'capture',
@@ -202,7 +180,7 @@ describe('4.4 wardrobe onboarding state machine against real PostgreSQL', () => 
   })
 
   it('4.4-INT-03 takes the starter-wardrobe skip path without creating synthetic garments', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     await serviceA.advanceStep(userId, formatOnboardingETag(userId, 0), {
       targetStep: 'capture',
@@ -223,7 +201,7 @@ describe('4.4 wardrobe onboarding state machine against real PostgreSQL', () => 
   })
 
   it('4.4-INT-04 rejects a transition that is not forward-reachable', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     await expect(
       serviceA.advanceStep(userId, formatOnboardingETag(userId, 0), {
@@ -244,7 +222,7 @@ describe('4.4 wardrobe onboarding state machine against real PostgreSQL', () => 
   })
 
   it('4.4-INT-05 requires If-Match and rejects a stale revision', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     await expect(
       serviceA.advanceStep(userId, undefined, { targetStep: 'capture' })
@@ -262,7 +240,7 @@ describe('4.4 wardrobe onboarding state machine against real PostgreSQL', () => 
   })
 
   it('4.4-INT-06 treats an identical replay as a safe no-op that does not bump revision or telemetry', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     await serviceA.advanceStep(userId, formatOnboardingETag(userId, 0), {
       targetStep: 'capture',
@@ -293,7 +271,7 @@ describe('4.4 wardrobe onboarding state machine against real PostgreSQL', () => 
    * constraint, or worse, silently double-count.
    */
   it('4.4-INT-07 serializes two concurrent first-ever transitions with no lost update', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const results = await Promise.allSettled([
       serviceA.advanceStep(userId, formatOnboardingETag(userId, 0), {
@@ -333,7 +311,7 @@ describe('4.4 wardrobe onboarding state machine against real PostgreSQL', () => 
    * final revision must reflect exactly one applied change, never two.
    */
   it('4.4-INT-08 rejects the loser of a concurrent update against an existing row', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     await serviceA.advanceStep(userId, formatOnboardingETag(userId, 0), {
       targetStep: 'capture',
@@ -372,7 +350,7 @@ describe('4.4 wardrobe onboarding state machine against real PostgreSQL', () => 
    * illegal transition instead of replayed.
    */
   it('4.4-INT-09 keeps usedStarterWardrobe set when a later step omits it', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     await serviceA.advanceStep(userId, formatOnboardingETag(userId, 0), {
       targetStep: 'capture',
@@ -420,7 +398,7 @@ describe('4.4 wardrobe onboarding state machine against real PostgreSQL', () => 
    * post-crash state, so seeding one is a faithful reproduction.
    */
   it('4.4-INT-10 emits telemetry lost to a crash on the next identical replay, exactly once', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const startedAt = new Date(Date.now() - 60_000)
     await prismaA.wardrobeOnboardingState.create({

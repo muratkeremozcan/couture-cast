@@ -2,7 +2,7 @@ import { listenHttpApp, httpTestUrl } from '../src/testing/loopback-http-app.js'
 import 'reflect-metadata'
 import { randomUUID } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
-import { UnauthorizedException, type INestApplication } from '@nestjs/common'
+import type { INestApplication } from '@nestjs/common'
 import { HttpAdapterHost } from '@nestjs/core'
 import { Test, type TestingModule } from '@nestjs/testing'
 import request from 'supertest'
@@ -23,7 +23,6 @@ import {
 } from '../src/contracts/http.js'
 import { ApiExceptionFilter } from '../src/filters/api-exception.filter.js'
 import { RequestAuthGuard } from '../src/modules/auth/security.guards.js'
-import type { AuthenticatedRequest } from '../src/modules/auth/security.types.js'
 import { STRIPE_WEBHOOK_ROUTE } from '../src/modules/commerce/billing-webhook.controller.js'
 import { buildTestOnlyStripeWebhookSecret } from '../src/modules/commerce/billing-webhook.service.js'
 import { CommerceModule } from '../src/modules/commerce/commerce.module.js'
@@ -39,6 +38,8 @@ import { FeatureFlagsWarmup } from '../src/modules/feature-flags/feature-flags.w
 import { FeatureFlagsService } from '../src/modules/feature-flags/feature-flags.service.js'
 import { TelemetryService } from '../src/modules/telemetry/telemetry.service.js'
 import { deleteMembers } from './helpers/privacy-guards.js'
+import { createSchemaGate, integrationDatabaseUrl } from './helpers/schema-gate.js'
+import { premiumTestGuardOverride, premiumTestToken } from './helpers/premium-auth.js'
 
 /**
  * Story 5.2 Task 4: the Stripe rail over real PostgreSQL and real HTTP.
@@ -56,37 +57,11 @@ import { deleteMembers } from './helpers/privacy-guards.js'
  * database.
  */
 
-const databaseUrl =
-  process.env.INTEGRATION_TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
+const prisma = new PrismaClient({
+  datasources: { db: { url: integrationDatabaseUrl() } },
+})
 
-const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
-
-let schemaReady = false
-
-async function probeSchema(): Promise<void> {
-  try {
-    await prisma.$queryRaw`SELECT 1 FROM "BillingCustomer" LIMIT 1`
-    await prisma.$queryRaw`SELECT 1 FROM "BillingEvent" LIMIT 1`
-    schemaReady = true
-  } catch {
-    schemaReady = false
-    // eslint-disable-next-line no-console
-    console.warn(
-      '[premium-stripe-rail.integration] Skipped: PostgreSQL is missing the Story 5.2 billing schema. ' +
-        'Run `npm run db:migrate` to execute this suite.'
-    )
-  }
-}
-
-function requireSchema(context: { skip: () => void }): boolean {
-  if (!schemaReady) {
-    context.skip()
-    return false
-  }
-  return true
-}
+const schema = createSchemaGate('premium-stripe-rail.integration')
 
 /** Signing helper: the REAL stripe library, exactly what the server verifies with. */
 const stripeSigner = new Stripe('sk_test_signing_helper_only')
@@ -134,7 +109,7 @@ describe('5.2 Stripe rail against real PostgreSQL and real HTTP', () => {
   const featureFlags = { getFeatureFlag: vi.fn() }
   const telemetry = { captureEvent: vi.fn() }
 
-  const tokenFor = (userId: string) => `Bearer premium-test:${userId}`
+  const tokenFor = premiumTestToken
 
   function httpServer() {
     if (!app) {
@@ -187,8 +162,8 @@ describe('5.2 Stripe rail against real PostgreSQL and real HTTP', () => {
   }
 
   beforeAll(async () => {
-    await probeSchema()
-    if (!schemaReady) return
+    await schema.probeTables(prisma, ['BillingCustomer', 'BillingEvent'])
+    if (!schema.ready) return
 
     const buyer = await prisma.user.create({
       data: { email: `${namespace}-buyer@synthetic.test` },
@@ -207,20 +182,7 @@ describe('5.2 Stripe rail against real PostgreSQL and real HTTP', () => {
       .overrideProvider(TelemetryService)
       .useValue(telemetry)
       .overrideGuard(RequestAuthGuard)
-      .useValue({
-        canActivate: (context: {
-          switchToHttp: () => { getRequest: () => AuthenticatedRequest }
-        }) => {
-          const req = context.switchToHttp().getRequest()
-          const header = req.headers.authorization ?? ''
-          const match = /^Bearer premium-test:(.+)$/.exec(header)
-          if (!match || !match[1]) {
-            throw new UnauthorizedException('Missing or invalid bearer token')
-          }
-          req.auth = { token: header, userId: match[1], role: 'guardian' }
-          return true
-        },
-      })
+      .useValue(premiumTestGuardOverride())
       .compile()
 
     app = moduleFixture.createNestApplication({ rawBody: true })
@@ -254,7 +216,7 @@ describe('5.2 Stripe rail against real PostgreSQL and real HTTP', () => {
     telemetry.captureEvent.mockReset().mockResolvedValue(undefined)
     fakeStripe?.reset()
     fakeLedger?.reset()
-    if (schemaReady) {
+    if (schema.ready) {
       await prisma.premiumEntitlement.deleteMany({ where: { user_id: buyerId } })
       await prisma.billingCustomer.deleteMany({ where: { user_id: buyerId } })
     }
@@ -264,7 +226,7 @@ describe('5.2 Stripe rail against real PostgreSQL and real HTTP', () => {
     if (app) {
       await app.close()
     }
-    if (schemaReady) {
+    if (schema.ready) {
       await prisma.billingEvent.deleteMany({
         where: { external_event_id: { startsWith: namespace } },
       })
@@ -277,7 +239,7 @@ describe('5.2 Stripe rail against real PostgreSQL and real HTTP', () => {
 
   describe('checkout-session status precedence (Decision 4)', () => {
     it('5.2-INT-030: the 503 kill switch outranks even an invalid body', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       featureFlags.getFeatureFlag.mockResolvedValue(false)
 
@@ -293,7 +255,7 @@ describe('5.2 Stripe rail against real PostgreSQL and real HTTP', () => {
     })
 
     it('answers 400 from the schema for an unknown plan once the flag is on', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const response = await request(httpServer())
         .post('/api/v1/commerce/subscription/checkout-session')
@@ -304,7 +266,7 @@ describe('5.2 Stripe rail against real PostgreSQL and real HTTP', () => {
     })
 
     it('answers 409 for an already-active subscriber', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       await prisma.premiumEntitlement.create({
         data: buildPremiumEntitlementCreateInput(
@@ -338,7 +300,7 @@ describe('5.2 Stripe rail against real PostgreSQL and real HTTP', () => {
     ] as const) {
       const open = testEnv === 'local' || testEnv === 'preview'
       it(`answers ${open ? '409' : '201'} over an active test_store row (TEST_ENV ${testEnv ?? 'unset'})`, async (context) => {
-        if (!requireSchema(context)) return
+        if (!schema.check(context)) return
         const savedEnv = process.env.TEST_ENV
         if (testEnv === undefined) delete process.env.TEST_ENV
         else process.env.TEST_ENV = testEnv
@@ -368,7 +330,7 @@ describe('5.2 Stripe rail against real PostgreSQL and real HTTP', () => {
     }
 
     it('creates the session, upserts BillingCustomer, and emits premium_checkout_started', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const response = await request(httpServer())
         .post('/api/v1/commerce/subscription/checkout-session')
@@ -398,7 +360,7 @@ describe('5.2 Stripe rail against real PostgreSQL and real HTTP', () => {
     })
 
     it('turns a Stripe API failure into the honest 500', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       fakeStripe.failNextCall()
 
@@ -413,7 +375,7 @@ describe('5.2 Stripe rail against real PostgreSQL and real HTTP', () => {
 
   describe('portal-session (5.2-INT-032: never gated)', () => {
     it('answers 404 with no billing profile', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const response = await request(httpServer())
         .post('/api/v1/commerce/subscription/portal-session')
@@ -426,7 +388,7 @@ describe('5.2 Stripe rail against real PostgreSQL and real HTTP', () => {
     })
 
     it('answers 409 for a store-managed subscription', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       await prisma.billingCustomer.create({
         data: buildBillingCustomerCreateInput(
@@ -460,7 +422,7 @@ describe('5.2 Stripe rail against real PostgreSQL and real HTTP', () => {
     })
 
     it('serves the portal with the kill switch OFF — a paying user can always cancel', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       featureFlags.getFeatureFlag.mockResolvedValue(false)
       await prisma.billingCustomer.create({
@@ -485,7 +447,7 @@ describe('5.2 Stripe rail against real PostgreSQL and real HTTP', () => {
 
   describe('webhook signature quartet (5.2-INT-020..023, real verifier)', () => {
     it('5.2-INT-020: a validly-signed event answers 200 and records', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const fixture = checkoutEventFixture()
       const payload = JSON.stringify(fixture)
@@ -498,7 +460,7 @@ describe('5.2 Stripe rail against real PostgreSQL and real HTTP', () => {
     })
 
     it('5.2-INT-021: a tampered body answers the uniform 401', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const fixture = checkoutEventFixture()
       const payload = JSON.stringify(fixture)
@@ -515,7 +477,7 @@ describe('5.2 Stripe rail against real PostgreSQL and real HTTP', () => {
     })
 
     it('5.2-INT-022: a stale timestamp answers the identical 401', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const fixture = checkoutEventFixture()
       const payload = JSON.stringify(fixture)
@@ -533,7 +495,7 @@ describe('5.2 Stripe rail against real PostgreSQL and real HTTP', () => {
     })
 
     it('5.2-INT-023: a wrong secret answers the identical 401', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const fixture = checkoutEventFixture()
       const payload = JSON.stringify(fixture)
@@ -550,7 +512,7 @@ describe('5.2 Stripe rail against real PostgreSQL and real HTTP', () => {
     })
 
     it('rejections on this route never emit api_error_occurred (excluded path)', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       await postSigned('{}', 'not-a-signature')
 
@@ -563,7 +525,7 @@ describe('5.2 Stripe rail against real PostgreSQL and real HTTP', () => {
 
   describe('forward outbox (Decision 4: persist-then-attempt)', () => {
     it('a completed checkout forwards to the ledger inline and stamps the outbox', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const fixture = checkoutEventFixture()
       const payload = JSON.stringify(fixture)
@@ -583,7 +545,7 @@ describe('5.2 Stripe rail against real PostgreSQL and real HTTP', () => {
     })
 
     it('5.2-INT-024: a failed forward still 200s and leaves the obligation due', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       fakeLedger.failNextCall()
       const fixture = checkoutEventFixture()
@@ -599,7 +561,7 @@ describe('5.2 Stripe rail against real PostgreSQL and real HTTP', () => {
     })
 
     it('5.2-INT-026: replays and redundant triggers stay idempotent end to end', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const fixture = checkoutEventFixture()
       const payload = JSON.stringify(fixture)
@@ -638,7 +600,7 @@ describe('5.2 Stripe rail against real PostgreSQL and real HTTP', () => {
     })
 
     it('5.2-INT-031: webhooks record while the kill switch is off', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       featureFlags.getFeatureFlag.mockResolvedValue(false)
       const fixture = checkoutEventFixture()
@@ -651,7 +613,7 @@ describe('5.2 Stripe rail against real PostgreSQL and real HTTP', () => {
     })
 
     it('5.2-INT-041: an unknown customer records user_id null, writes no entitlement, emits no api_error_occurred', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const fixture = checkoutEventFixture({
         client_reference_id: `${namespace}-ghost`,
@@ -679,7 +641,7 @@ describe('5.2 Stripe rail against real PostgreSQL and real HTTP', () => {
     })
 
     it('records lifecycle events without transitioning anything (one entitlement writer)', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const lifecycle: StripeEventFixture = {
         ...checkoutEventFixture(),

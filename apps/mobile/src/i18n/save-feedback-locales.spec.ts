@@ -1,26 +1,24 @@
 // Learning path Step 59: Shared save, undo and status feedback.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-59-shared-save-undo-and-status-feedback
+import {
+  emptyKeys,
+  flattenCatalog,
+  keyTreeDiff,
+  untranslatedKeys,
+} from '@couture/utils/testing/locale-parity'
 import { describe, expect, it } from 'vitest'
-import mobileDeDe from '../../assets/locales/de-DE.json'
 import webDeDe from '../../../web/src/i18n/locales/de-DE.json'
-import mobileEnCa from '../../assets/locales/en-CA.json'
 import webEnCa from '../../../web/src/i18n/locales/en-CA.json'
-import mobileEnUs from '../../assets/locales/en-US.json'
 import webEnUs from '../../../web/src/i18n/locales/en-US.json'
-import mobileEs419 from '../../assets/locales/es-419.json'
 import webEs419 from '../../../web/src/i18n/locales/es-419.json'
-import mobileFrCa from '../../assets/locales/fr-CA.json'
 import webFrCa from '../../../web/src/i18n/locales/fr-CA.json'
-import mobileFrFr from '../../assets/locales/fr-FR.json'
 import webFrFr from '../../../web/src/i18n/locales/fr-FR.json'
-import mobileItIt from '../../assets/locales/it-IT.json'
 import webItIt from '../../../web/src/i18n/locales/it-IT.json'
-import mobilePtBr from '../../assets/locales/pt-BR.json'
 import webPtBr from '../../../web/src/i18n/locales/pt-BR.json'
-import mobilePtPt from '../../assets/locales/pt-PT.json'
 import webPtPt from '../../../web/src/i18n/locales/pt-PT.json'
-import mobileTrTr from '../../assets/locales/tr-TR.json'
 import webTrTr from '../../../web/src/i18n/locales/tr-TR.json'
+
+import { LOCALE_CATALOGS as CATALOGS } from './testing/locale-catalogs'
 
 const REQUIRED_KEYS = [
   'save',
@@ -56,17 +54,20 @@ const BUTTON_LABEL_KEYS = [
   'close',
 ] as const
 
+/** The required key set as a flat catalog, so the key-tree diff names missing and extra keys. */
+const REQUIRED = new Map<string, string>(REQUIRED_KEYS.map((key) => [key, key]))
+
 const catalogs = [
-  { locale: 'de-DE', mobile: mobileDeDe.feedback, web: webDeDe.feedback },
-  { locale: 'en-CA', mobile: mobileEnCa.feedback, web: webEnCa.feedback },
-  { locale: 'en-US', mobile: mobileEnUs.feedback, web: webEnUs.feedback },
-  { locale: 'es-419', mobile: mobileEs419.feedback, web: webEs419.feedback },
-  { locale: 'fr-CA', mobile: mobileFrCa.feedback, web: webFrCa.feedback },
-  { locale: 'fr-FR', mobile: mobileFrFr.feedback, web: webFrFr.feedback },
-  { locale: 'it-IT', mobile: mobileItIt.feedback, web: webItIt.feedback },
-  { locale: 'pt-BR', mobile: mobilePtBr.feedback, web: webPtBr.feedback },
-  { locale: 'pt-PT', mobile: mobilePtPt.feedback, web: webPtPt.feedback },
-  { locale: 'tr-TR', mobile: mobileTrTr.feedback, web: webTrTr.feedback },
+  { locale: 'de-DE', mobile: CATALOGS['de-DE'].feedback, web: webDeDe.feedback },
+  { locale: 'en-CA', mobile: CATALOGS['en-CA'].feedback, web: webEnCa.feedback },
+  { locale: 'en-US', mobile: CATALOGS['en-US'].feedback, web: webEnUs.feedback },
+  { locale: 'es-419', mobile: CATALOGS['es-419'].feedback, web: webEs419.feedback },
+  { locale: 'fr-CA', mobile: CATALOGS['fr-CA'].feedback, web: webFrCa.feedback },
+  { locale: 'fr-FR', mobile: CATALOGS['fr-FR'].feedback, web: webFrFr.feedback },
+  { locale: 'it-IT', mobile: CATALOGS['it-IT'].feedback, web: webItIt.feedback },
+  { locale: 'pt-BR', mobile: CATALOGS['pt-BR'].feedback, web: webPtBr.feedback },
+  { locale: 'pt-PT', mobile: CATALOGS['pt-PT'].feedback, web: webPtPt.feedback },
+  { locale: 'tr-TR', mobile: CATALOGS['tr-TR'].feedback, web: webTrTr.feedback },
 ] as const
 
 const baseline = catalogs.find((item) => item.locale === 'en-US')!
@@ -81,21 +82,20 @@ describe('save-feedback catalog parity (mobile)', () => {
     ({ locale, mobile, web }) => {
       const mobileMap = mobile as Record<string, string>
       const webMap = web as Record<string, string>
-      expect(Object.keys(mobileMap).sort()).toEqual([...REQUIRED_KEYS].sort())
+      const mobileFlat = flattenCatalog(mobile)
+      expect(keyTreeDiff(REQUIRED, mobileFlat)).toEqual({ missing: [], extra: [] })
       expect(mobileMap).toEqual(webMap)
+      expect(emptyKeys(mobileFlat), `${locale} empty values`).toEqual([])
 
       for (const key of REQUIRED_KEYS) {
-        expect(mobileMap[key]!.trim().length).toBeGreaterThan(0)
         expect(mobileMap[key]).not.toContain('feedback.')
       }
 
       if (!locale.startsWith('en-')) {
-        const baselineMap = baseline.mobile as Record<string, string>
-        for (const key of REQUIRED_KEYS) {
-          expect(mobileMap[key], `${locale}.${key} should be translated`).not.toBe(
-            baselineMap[key]
-          )
-        }
+        expect(
+          untranslatedKeys(flattenCatalog(baseline.mobile), mobileFlat, locale),
+          `${locale} untranslated keys`
+        ).toEqual([])
       }
     }
   )

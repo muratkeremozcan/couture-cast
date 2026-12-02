@@ -251,6 +251,9 @@ async function cacheCycle(id: string, offsetMs: number) {
       ...grantedBoundary.map((r) => r.wall + skewMs - origin)
     ),
     unavailableOnsetMs: firstUnavailable.wall + skewMs - origin,
+    // When that request answered: the evaluator decides somewhere between its start and this.
+    unavailableAnsweredMs:
+      firstUnavailable.wall + firstUnavailable.elapsedMs + skewMs - origin,
     recoveredAtMs: recovered!.wall + skewMs - origin,
     unavailableIntervalMs: recovered!.wall - firstUnavailable.wall,
     maxElapsedMs: Math.max(...records.map((record) => record.elapsedMs)),
@@ -362,7 +365,12 @@ it('holds a cached grant to its original 60 s expiry across a failed 45 s refres
   evidence.cycles = cycles
   evidence.races = { late, hang, false: falsy, abandoned }
   for (const cycle of cycles) {
-    expect(cycle.unavailableOnsetMs).toBeGreaterThanOrEqual(60_000)
+    // The first unavailable answer must come from a request still in flight at expiry. Its
+    // start can sit a few ms before 60 s (Story 8.8 first CI run: 59995) and be decided after
+    // it, so the bound is on when it answered, within the measured local-to-DB clock bound.
+    // A request that ended before expiry and still answered unavailable fails here.
+    expect(cycle.unavailableAnsweredMs).toBeGreaterThanOrEqual(60_000 - clockBoundMs)
+    expect(cycle.unavailableOnsetMs).toBeGreaterThan(60_000 - 2000)
     expect(cycle.lastGrantBeforeExpiryMs).toBeLessThan(60_000)
     expect(cycle.maxElapsedMs).toBeLessThanOrEqual(2000)
   }

@@ -15,8 +15,9 @@ export default function SignupRoute() {
     <SignupScreen
       fromPreview={fromPreview}
       googleOutcome={googleOutcome}
-      onGoogleSignedIn={(outcome) => {
-        // A teen waiting on a guardian gets the guardian invitation on the finish step.
+      onSignedIn={(outcome) => {
+        // Story 8.1: Google and a verified email code end the same way. A new address gets the
+        // birthdate question and a teen waiting on a guardian the invitation, on the finish step.
         if (outcome === 'no_account' || outcome === 'awaiting_guardian') {
           router.replace(
             finishStepHref(
@@ -31,11 +32,7 @@ export default function SignupRoute() {
           router.replace(review ? '/preview-continue' : '/')
         )
       }}
-      onPreviewNavigate={(href) => {
-        if (href === '/preview') router.dismissTo(href)
-        else if (fromPreview) router.replace(href)
-        else router.push(href)
-      }}
+      onPreviewNavigate={(href) => router.dismissTo(href)}
     />
   )
 }

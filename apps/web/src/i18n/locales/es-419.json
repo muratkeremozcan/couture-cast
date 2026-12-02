@@ -24,6 +24,7 @@
       "status": {
         "none": "Todavía no tienes una suscripción Premium.",
         "active": "Premium está activo: {{plan}}. El período actual termina el {{date}}.",
+        "activeEnding": "Premium está activo: {{plan}}. No se renovará; el acceso continúa hasta el {{date}}.",
         "gracePeriod": "Premium está activo, pero hay un problema con el pago.",
         "expired": "Tu suscripción Premium venció.",
         "revoked": "Tu suscripción Premium fue revocada.",
@@ -1775,7 +1776,10 @@
       "success": "Consentimiento registrado para {{teenEmail}}. La cuenta de tutor {{guardianEmail}} ya está vinculada.",
       "failed": "No se pudo aceptar la invitación del tutor",
       "accepting": "Aceptando…",
-      "accept": "Aceptar invitación"
+      "accept": "Aceptar invitación",
+      "verifyIntro": "Inicia sesión con el correo al que se envió esta invitación. Te enviamos un código para confirmarlo.",
+      "signedInAs": "Sesión iniciada como {{email}}.",
+      "useDifferentAddress": "Usar otra dirección"
     },
     "dashboard": {
       "title": "Panel del tutor",

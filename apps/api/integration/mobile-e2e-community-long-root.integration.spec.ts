@@ -55,7 +55,7 @@ const memberRoots = () =>
 
 beforeAll(async () => {
   for (const id of [memberId, authorId])
-    await prisma.user.create({ data: { id, email: `${id}@example.com` } })
+    await prisma.user.create({ data: { id, email: `${id}@synthetic.test` } })
   await prisma.lookbookPost.create({
     data: buildLookbookPostCreateInput(
       createLookbookPost({

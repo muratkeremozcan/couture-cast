@@ -74,7 +74,7 @@ describe('closedShareCardAuditReport', () => {
         {
           ...nodes[0]!,
           result: 'Failed',
-          failureText: 'PRIVATE_TOKEN@example.test',
+          failureText: 'PRIVATE_TOKEN@synthetic.test',
         } as (typeof nodes)[number],
         {
           nodeType: 'Test Case',
@@ -82,7 +82,7 @@ describe('closedShareCardAuditReport', () => {
           result: 'Failed',
         },
       ],
-      'CC68_STATE_PASS es-419 open on\nCC68_STATE_PASS PRIVATE_TOKEN open on\nCC68_AUDIT_CLOSED saved|2|false|PRIVATE_TOKEN@example.test\nCC68_AUDIT_CLOSED saved|2|false|Potentially inaccessible text'
+      'CC68_STATE_PASS es-419 open on\nCC68_STATE_PASS PRIVATE_TOKEN open on\nCC68_AUDIT_CLOSED saved|2|false|PRIVATE_TOKEN@synthetic.test\nCC68_AUDIT_CLOSED saved|2|false|Potentially inaccessible text'
     )
     expect(output.passed).toBe(false)
     expect(output.failedTestIDs).toEqual([nodes[0]!.nodeIdentifier])

@@ -459,7 +459,8 @@ test('the driver installs the exit guard right after its dirs and feeds it every
   for (const push of [
     'scanIds.push(testStoreKey)',
     'scanIds.push(...Object.values(bypassHeaders))',
-    'scanIds.push(member.userId, member.token)',
+    'scanIds.push(authConfig.serviceRoleKey, authConfig.anonKey)',
+    'scanIds.push(member.userId, member.authUserId, member.token)',
   ])
     assert.ok(driver.includes(push), push)
   // adb reverse --remove cannot hang the exit path (Antigravity r18).

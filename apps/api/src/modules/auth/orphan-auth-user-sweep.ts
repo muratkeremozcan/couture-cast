@@ -112,8 +112,15 @@ export async function sweepOrphanAuthUsers(
         deps.prisma,
         async (tx) => {
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('user_email:' || ${email}))`
+          // Story 8.1: a row for the address, or a row bound to this identity under another
+          // address, keeps the identity.
           const account = await tx.user.findFirst({
-            where: { email: { equals: email, mode: 'insensitive' } },
+            where: {
+              OR: [
+                { email: { equals: email, mode: 'insensitive' } },
+                { auth_user_id: candidate.id },
+              ],
+            },
             select: { id: true },
           })
           if (account) return false

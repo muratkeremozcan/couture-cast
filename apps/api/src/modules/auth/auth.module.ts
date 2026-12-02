@@ -5,17 +5,13 @@ import { AuthStateModule } from './auth-state.module'
 import { AuthController } from './auth.controller'
 import { AuthService } from './auth.service'
 import { RequestAuthGuard, RolesGuard } from './security.guards'
-import { SUPABASE_AUTH_ADMIN, SupabaseAuthAdmin } from './supabase-auth-admin'
 import { TelemetryModule } from '../telemetry/telemetry.module'
 
 @Module({
   imports: [AnalyticsModule, PrismaModule, AuthStateModule, TelemetryModule],
   controllers: [AuthController],
-  providers: [
-    AuthService,
-    RequestAuthGuard,
-    RolesGuard,
-    { provide: SUPABASE_AUTH_ADMIN, useClass: SupabaseAuthAdmin },
-  ],
+  // SUPABASE_AUTH_ADMIN comes from the global AuthStateModule (Story 8.1: the sign-in claim
+  // needs it too).
+  providers: [AuthService, RequestAuthGuard, RolesGuard],
 })
 export class AuthModule {}
