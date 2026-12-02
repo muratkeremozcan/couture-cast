@@ -4,9 +4,18 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-107-affiliate-catalog-validation-and-the-neutral-outfit-card
 import { describe, expect, it } from 'vitest'
 import { buildAffiliateRedirectUrl } from './affiliate-deep-link.js'
+import { mintClickToken } from './commerce-click-token.js'
 
 const ALLOWED_HOST = 'partner.couturecast.test'
 const TOKEN = 'AbC-123_xyz'
+/**
+ * A real minted token that starts with `6a`, made at runtime from a synthetic
+ * key so no token-shaped literal sits in the source for secret scanners.
+ */
+const SIX_A_MINTED_TOKEN = mintClickToken(
+  'synthetic-click-6a-1630',
+  'synthetic-test-key-for-parity-only-000'
+)
 
 describe('buildAffiliateRedirectUrl', () => {
   it('substitutes the token and returns an absolute https URL', () => {
@@ -233,7 +242,8 @@ describe('buildAffiliateRedirectUrl', () => {
       // `%{clickToken}` into `%6a`, which the parser decodes to `j`, so this one
       // token lands under the allowed host while the sweep's probes cannot parse.
       const template = `https://%{clickToken}.${ALLOWED_HOST}/`
-      const mintedToken = '6aws6JOqeN6O900IMvrTKBaGNt5ESh1RgsdgG7HS5gQ'
+      const mintedToken = SIX_A_MINTED_TOKEN
+      expect(mintedToken.startsWith('6a')).toBe(true)
       expect(
         new URL(template.replace('{clickToken}', mintedToken)).hostname.endsWith(
           `.${ALLOWED_HOST}`
@@ -254,7 +264,7 @@ describe('buildAffiliateRedirectUrl', () => {
     ])(
       '8.4-UNIT-045 reports $name as unparseable for every token, when neither probe parses',
       ({ template }) => {
-        for (const token of [TOKEN, '6aws6JOqeN6O900IMvrTKBaGNt5ESh1RgsdgG7HS5gQ']) {
+        for (const token of [TOKEN, SIX_A_MINTED_TOKEN]) {
           expect(buildAffiliateRedirectUrl(template, ALLOWED_HOST, token)).toEqual({
             ok: false,
             reason: 'unparseable',
