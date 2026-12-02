@@ -66,6 +66,12 @@ describe('no call of a removed Expo root export', () => {
     "const { saveToLibraryAsync } = await import('expo-media-library')\nawait saveToLibraryAsync(uri)",
     /destructures saveToLibraryAsync from the expo-media-library root/
   )
+  // CodeRabbit (PR 350): the enclosing function's brace is not part of the destructuring.
+  caught(
+    'a root stub destructured inside a function',
+    "async function save(uri) {\n  const { saveToLibraryAsync } = await import('expo-media-library')\n  await saveToLibraryAsync(uri)\n}",
+    /destructures saveToLibraryAsync from the expo-media-library root/
+  )
   caught(
     'a root stub destructured from a require, renamed',
     "const { copyAsync: copy } = require('expo-file-system')",

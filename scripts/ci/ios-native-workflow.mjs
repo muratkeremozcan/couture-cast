@@ -153,6 +153,28 @@ export const MEMORY_ARTIFACT = {
   'if-no-files-found': 'error',
 }
 const MEMORY_UPLOAD_IF = "${{ !cancelled() && steps.memory_scan.outcome == 'success' }}"
+// CodeRabbit (PR 350): the watch sync needs the session the memory run signs in, and both compat
+// proofs keep their Maestro output: the watch sync's scanned, the iOS 16.4 launch's (a production
+// Release build in a job with no harness or owned environment) only when it failed.
+const WATCH_SYNC_IF = "${{ !cancelled() && steps.memory.outcome == 'success' }}"
+export const WATCH_SYNC_SCAN =
+  'node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/ios-compat" "$CC68_HARNESS_DIR"'
+const WATCH_SYNC_SCAN_IF = "${{ !cancelled() && steps.watch_sync.outcome != 'skipped' }}"
+export const WATCH_SYNC_ARTIFACT = {
+  name: 'ios-watch-sync-${{ github.run_attempt }}',
+  path: '${{ runner.temp }}/ios-compat/',
+  'retention-days': 7,
+  'if-no-files-found': 'error',
+}
+const WATCH_SYNC_UPLOAD_IF =
+  "${{ !cancelled() && steps.watch_sync_scan.outcome == 'success' }}"
+export const MIN_LAUNCH_ARTIFACT = {
+  name: 'ios-min-launch-${{ github.run_attempt }}',
+  path: '${{ runner.temp }}/ios-compat/',
+  'retention-days': 7,
+  'if-no-files-found': 'error',
+}
+const MIN_LAUNCH_UPLOAD_IF = "${{ !cancelled() && steps.min_ios.outcome == 'failure' }}"
 // Story 6.15c review H1: the iOS 16.4 launch (ios-app-build) and the paired watch sync (ios-upgrade).
 export const MIN_IOS_RUN =
   'node scripts/ci/ios-compat.mjs min-launch --app "apps/mobile/ios/build/Build/Products/Release-iphonesimulator/$scheme.app" --app-id com.couturecast.app --out "$RUNNER_TEMP/ios-compat"'
@@ -260,6 +282,16 @@ const memoryUpload = (step) =>
   step.uses === 'actions/upload-artifact@v4' &&
   step.if === MEMORY_UPLOAD_IF &&
   same(step.with, MEMORY_ARTIFACT)
+
+const watchSyncUpload = (step) =>
+  step.uses === 'actions/upload-artifact@v4' &&
+  step.if === WATCH_SYNC_UPLOAD_IF &&
+  same(step.with, WATCH_SYNC_ARTIFACT)
+
+const minLaunchUpload = (step) =>
+  step.uses === 'actions/upload-artifact@v4' &&
+  step.if === MIN_LAUNCH_UPLOAD_IF &&
+  same(step.with, MIN_LAUNCH_ARTIFACT)
 
 const story65Upload = (step) =>
   step.uses === 'actions/upload-artifact@v4' &&
@@ -978,6 +1010,15 @@ const allowedDownload = (name, step) =>
   (['ios-shard', 'ios-expo-go'].includes(name) && clientDownload(step))
 
 /** Artifacts carry closed evidence, the shard reports, and on a dispatch the scanned client. */
+/** The uploads a job may make beyond the closed evidence every job uploads. */
+const JOB_UPLOADS = {
+  'ios-build': [clientUpload],
+  [LIVE_FONT_JOB]: [liveFontUpload],
+  [UPGRADE_JOB]: [upgradeUpload, memoryUpload, watchSyncUpload],
+  'ios-app-build': [minLaunchUpload],
+  [STORY65_JOB]: [story65Upload],
+}
+
 function artifactProblems(jobs, check) {
   for (const [name, job] of Object.entries(jobs))
     for (const step of steps(job)) {
@@ -989,11 +1030,8 @@ function artifactProblems(jobs, check) {
       if (!String(step.uses).startsWith('actions/upload-artifact')) continue
       check(
         evidenceUpload(step) ||
-          (name === 'ios-build' && clientUpload(step)) ||
-          (name === LIVE_FONT_JOB && liveFontUpload(step)) ||
-          (name === UPGRADE_JOB && (upgradeUpload(step) || memoryUpload(step))) ||
-          (name === STORY65_JOB && story65Upload(step)),
-        `${name}: upload only closed evidence, always, failing when it is missing, or from ios-build on a dispatch the scanned client, or from ${LIVE_FONT_JOB} the scanned live font proof, or from ${UPGRADE_JOB} the scanned upgrade and memory evidence, or from ${STORY65_JOB} the scanned Story 6.5 journey results`
+          (JOB_UPLOADS[name] ?? []).some((allowed) => allowed(step)),
+        `${name}: upload only closed evidence, always, failing when it is missing, or from ios-build on a dispatch the scanned client, or from ${LIVE_FONT_JOB} the scanned live font proof, or from ${UPGRADE_JOB} the scanned upgrade, memory and watch sync evidence, or from ios-app-build a failed iOS 16.4 launch's evidence, or from ${STORY65_JOB} the scanned Story 6.5 journey results`
       )
     }
 }
@@ -1329,30 +1367,44 @@ function memoryAndWatchProblems(job, check) {
   capProblems(UPGRADE_JOB, job, check)
   // Review H1 (CX-08): the paired watch sync after the memory run, on the job's iPhone.
   const sync = steps(job).find((step) => step.id === 'watch_sync')
-  const syncLines = String(sync?.run ?? '')
-    .split('\n')
-    .map((line) => line.trim())
+  // CodeRabbit (PR 350): each command must execute, unconditionally, and fail its step.
+  const executes = (step, run) =>
+    step !== undefined &&
+    requiredLineProblems(step.run, ['device=$(cat /tmp/cc68-simulator)', run]).length ===
+      0 &&
+    !neutralizedRun(step.run)
   check(
-    sync?.if === MEMORY_IF &&
+    sync?.if === WATCH_SYNC_IF &&
       Number.isInteger(sync?.['timeout-minutes']) &&
-      syncLines.includes('device=$(cat /tmp/cc68-simulator)') &&
-      syncLines.includes(WATCH_SYNC_RUN) &&
+      executes(sync, WATCH_SYNC_RUN) &&
       at((step) => step.id === 'watch_sync') > at(memoryUpload),
-    `${UPGRADE_JOB}: sync a paired watch from the Release app after the memory run, with its own limit`
+    `${UPGRADE_JOB}: sync a paired watch from the Release app after the memory run succeeds, with its own limit`
+  )
+  const syncScan = steps(job).find((step) => step.id === 'watch_sync_scan')
+  const syncOrder = [
+    at((step) => step.id === 'watch_sync'),
+    at((step) => step.id === 'watch_sync_scan'),
+    at(watchSyncUpload),
+  ]
+  check(
+    syncScan?.if === WATCH_SYNC_SCAN_IF &&
+      syncScan?.run === WATCH_SYNC_SCAN &&
+      steps(job).filter(watchSyncUpload).length === 1 &&
+      syncOrder.every(
+        (index, position) =>
+          index >= 0 && (position === 0 || index > syncOrder[position - 1])
+      ),
+    `${UPGRADE_JOB}: scan the watch sync evidence, then upload it once as ${WATCH_SYNC_ARTIFACT.name}`
   )
   // Story 6.15c T11 (spec-6-15 D12): the Release memory run after the journey, whatever the
   // journey found, its evidence scanned before its one upload.
   const memory = steps(job).find((step) => step.id === 'memory')
-  const memoryLines = String(memory?.run ?? '')
-    .split('\n')
-    .map((line) => line.trim())
   check(
     memory?.if === MEMORY_IF &&
       same(memory?.env, MEMORY_SHAS) &&
       Number.isInteger(memory?.['timeout-minutes']) &&
       memory['timeout-minutes'] < job['timeout-minutes'] &&
-      memoryLines.includes('device=$(cat /tmp/cc68-simulator)') &&
-      memoryLines.includes(MEMORY_RUN),
+      executes(memory, MEMORY_RUN),
     `${UPGRADE_JOB}: measure Release memory on the simulator after the builds succeed, with its own limit`
   )
   const memoryScan = steps(job).find((step) => step.id === 'memory_scan')
@@ -1403,6 +1455,11 @@ function minIosProblems(job, check) {
         at((step) => step.id === 'compat_maestro') &&
       at((step) => step.id === 'compat_maestro') < at((step) => step.id === 'min_ios'),
     'ios-app-build: launch the Release app on iOS 16.4 after the build, with Maestro installed first'
+  )
+  check(
+    steps(job).filter(minLaunchUpload).length === 1 &&
+      at(minLaunchUpload) > at((step) => step.id === 'min_ios'),
+    `ios-app-build: upload a failed iOS 16.4 launch's evidence once, as ${MIN_LAUNCH_ARTIFACT.name}`
   )
   capProblems('ios-app-build', job, check)
 }

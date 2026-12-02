@@ -65,11 +65,13 @@ const median = (values) => {
  * @param {{ phase: 'journey' | 'settle', at: number, mb: number | null | undefined }[]} samples
  *   `at` in ms from the cold start; `mb` null when the app was not running at that sample,
  *   undefined when the reading failed
+ * @param {{ journeyMs?: number, settleMs?: number, journeyRanMs?: number }} [options]
+ *   `journeyRanMs`: the journey's end less its start, by the runner's clock
  * @returns {{ peakMb: number, settledMb: number } | { problem: string }}
  */
 export function summarizeRun(
   samples,
-  { journeyMs = JOURNEY_MS, settleMs = SETTLE_MS } = {}
+  { journeyMs = JOURNEY_MS, settleMs = SETTLE_MS, journeyRanMs } = {}
 ) {
   if (!Array.isArray(samples) || samples.length === 0) return { problem: 'no samples' }
   if (samples.some((sample) => sample.mb === null))
@@ -85,9 +87,17 @@ export function summarizeRun(
   const journey = read.filter((sample) => sample.phase === 'journey')
   const settle = read.filter((sample) => sample.phase === 'settle')
   const journeyEnd = Math.max(...journey.map((sample) => sample.at), 0)
-  if (journey.length === 0 || journeyEnd < journeyMs)
+  // CodeRabbit (PR 350): how long the journey ran is the runner's clock (`journeyRanMs`, its end
+  // less its start); the last journey reading can fall up to one sampler tick before that end.
+  // Coverage is its own check: the readings must reach to within two ticks of the end.
+  const ran = journeyRanMs ?? journeyEnd
+  if (journey.length === 0 || ran < journeyMs)
     return {
-      problem: `the journey ran ${Math.round(journeyEnd / 1000)} s, under ${journeyMs / 1000} s`,
+      problem: `the journey ran ${Math.round(ran / 1000)} s, under ${journeyMs / 1000} s`,
+    }
+  if (journeyEnd < ran - 2 * SAMPLE_EVERY_MS)
+    return {
+      problem: `the journey readings stop ${Math.round((ran - journeyEnd) / 1000)} s before its end`,
     }
   const settleSpan =
     settle.length > 0

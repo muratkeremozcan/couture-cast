@@ -16,6 +16,29 @@ import { pathToFileURL } from 'node:url'
 import { memoryArtifact } from '../lib/mobile-memory.mjs'
 import { liftProblem } from './mobile-release-hold.mjs'
 
+/**
+ * Why the two reports cannot be joined under `commit` and `controlCommit`. CodeRabbit (PR 350):
+ * the artifact names the commits, so each report must have measured exactly those builds
+ * (`candidateSha`, `controlSha`, set by the workflows from the upgrade base step).
+ */
+export function legIdentityProblems({ android, ios, commit, controlCommit }) {
+  const problems = []
+  for (const [name, report] of [
+    ['android', android],
+    ['ios', ios],
+  ]) {
+    if (report?.candidateSha !== commit)
+      problems.push(
+        `${name} measured candidate ${report?.candidateSha ?? 'unknown'}, not ${commit}`
+      )
+    if (report?.controlSha !== controlCommit)
+      problems.push(
+        `${name} measured control ${report?.controlSha ?? 'unknown'}, not ${controlCommit}`
+      )
+  }
+  return problems
+}
+
 /** The artifact and the hold's verdict on it, from both legs' reports. */
 export function joinMemoryLegs({
   android,
@@ -27,6 +50,9 @@ export function joinMemoryLegs({
   controlExpo,
   measuredAt,
 }) {
+  const identity = legIdentityProblems({ android, ios, commit, controlCommit })
+  if (identity.length)
+    throw new Error(`memory reports do not match the artifact: ${identity.join('; ')}`)
   const leg = (report) => ({
     control: report.control.summary,
     candidate: report.candidate.summary,

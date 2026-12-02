@@ -311,6 +311,9 @@ describe('journey evidence selection and scan', () => {
       writeFileSync(path.join(source, 'logcat-open-dev-client-1796245612902.txt'), 'x\n')
       writeFileSync(path.join(source, 'logcat-open-recipient-1796245722141.txt'), 'x\n')
       writeFileSync(path.join(source, 'logcat-signin-request-recipient.txt'), 'x\n')
+      // CodeRabbit (PR 350): the case label keeps its end anchor.
+      writeFileSync(path.join(source, 'logcat-cold-en-US.backup.txt'), 'x\n')
+      writeFileSync(path.join(source, 'logcat-open-1796245722141.old.txt'), 'x\n')
       const summary = selectStory65Evidence(source, out, 'android')
       assert.deepEqual(summary.launchLogs, [
         'logcat-open-1796245722141.txt',

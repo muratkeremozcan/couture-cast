@@ -1514,6 +1514,56 @@ describe('the iOS upgrade from the previous step', () => {
   rejected('a watch sync before the memory run', /sync a paired watch/, (jobs) => {
     move(upgrade(jobs), 'watch_sync', 'memory')
   })
+  // CodeRabbit (PR 350): the sync waits for the session the memory run signs in.
+  rejected('a watch sync gated only on the builds', /sync a paired watch/, (jobs) => {
+    upgrade(jobs).steps.find((row) => row.id === 'watch_sync').if =
+      "${{ !cancelled() && steps.upgrade_builds.outcome == 'success' }}"
+  })
+  // CodeRabbit (PR 350): the memory and watch commands execute, unconditionally, and can fail.
+  rejected(
+    'a memory run that never executes',
+    /measure Release memory on the simulator/,
+    (jobs) => {
+      const row = upgrade(jobs).steps.find((item) => item.id === 'memory')
+      row.run = `if false; then\n${row.run}\nfi`
+    }
+  )
+  rejected('a memory run whose failure is ignored', /measure Release memory/, (jobs) => {
+    const row = upgrade(jobs).steps.find((item) => item.id === 'memory')
+    row.run = `${row.run} || true`
+  })
+  rejected('a watch sync that never executes', /sync a paired watch/, (jobs) => {
+    const row = upgrade(jobs).steps.find((item) => item.id === 'watch_sync')
+    row.run = `if false; then\n${row.run}\nfi`
+  })
+  // CodeRabbit (PR 350): both compat proofs keep their Maestro output.
+  rejected(
+    'watch sync evidence never uploaded',
+    /scan the watch sync evidence/,
+    (jobs) => {
+      upgrade(jobs).steps = upgrade(jobs).steps.filter(
+        (row) => row.with?.name !== 'ios-watch-sync-${{ github.run_attempt }}'
+      )
+    }
+  )
+  rejected(
+    'watch sync evidence uploaded unscanned',
+    /scan the watch sync evidence/,
+    (jobs) => {
+      upgrade(jobs).steps = upgrade(jobs).steps.filter(
+        (row) => row.id !== 'watch_sync_scan'
+      )
+    }
+  )
+  rejected(
+    "a failed iOS 16.4 launch's evidence never uploaded",
+    /upload a failed iOS 16\.4 launch's evidence/,
+    (jobs) => {
+      jobs['ios-app-build'].steps = jobs['ios-app-build'].steps.filter(
+        (row) => row.with?.name !== 'ios-min-launch-${{ github.run_attempt }}'
+      )
+    }
+  )
   rejected(
     'an upgrade job limit under its step limits',
     /must exceed the sum of its step limits/,

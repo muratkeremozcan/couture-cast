@@ -1100,6 +1100,17 @@ jobs:
         if: ${{ !cancelled() && steps.compat_maestro.outcome == 'success' }}
         timeout-minutes: 60
         run: node scripts/ci/ios-compat.mjs min-launch --app "apps/mobile/ios/build/Build/Products/Release-iphonesimulator/$scheme.app" --app-id com.couturecast.app --out "$RUNNER_TEMP/ios-compat"
+      # CodeRabbit (PR 350): a failed launch keeps its Maestro screenshots and logs. This job builds
+      # the production Release app and holds no harness or owned environment, so the signed-out
+      # first screen is all the evidence can show; it uploads only when the launch failed.
+      - name: Collect the failed iOS 16.4 launch evidence
+        if: ${{ !cancelled() && steps.min_ios.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-min-launch-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ios-compat/
+          retention-days: 7
+          if-no-files-found: error
 
   # Story 6.15 AC3 on iOS: scripts/run-live-font-proof.mjs takes Home, Community, Settings and the
   # composer from large to extra-extra-extra-large, accessibility-medium and back to large on one
@@ -1398,13 +1409,28 @@ jobs:
       # job's iPhone, signed in by the memory run, scripts/ci/ios-compat.mjs pairs a watchOS
       # simulator, installs the Release app (and with it the watch app), opens Home and requires
       # the payload in the watch app's App Group defaults. Its report is printed to the log.
+      # CodeRabbit (PR 350): it runs only when the memory run succeeded, the run that signs the
+      # member in, so a sign-in that never happened is reported by the memory step, not as a
+      # watch sync failure. Its Maestro output is scanned and uploaded like the other evidence.
       - name: Sync the paired watch from the Release app
         id: watch_sync
-        if: ${{ !cancelled() && steps.upgrade_builds.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.memory.outcome == 'success' }}
         timeout-minutes: 25
         run: |
           device=$(cat /tmp/cc68-simulator)
           node scripts/ci/ios-compat.mjs watch-sync --device "$device" --app /tmp/cc68-ios-build/Build/Products/Release-iphonesimulator/CoutureCastStory68.app --out "$RUNNER_TEMP/ios-compat"
+      - name: Refuse to upload watch sync evidence that embeds a secret
+        id: watch_sync_scan
+        if: ${{ !cancelled() && steps.watch_sync.outcome != 'skipped' }}
+        run: node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/ios-compat" "$CC68_HARNESS_DIR"
+      - name: Collect the watch sync evidence
+        if: ${{ !cancelled() && steps.watch_sync_scan.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-watch-sync-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ios-compat/
+          retention-days: 7
+          if-no-files-found: error
       - *report_exits
       - *api_requests
       - *select_evidence

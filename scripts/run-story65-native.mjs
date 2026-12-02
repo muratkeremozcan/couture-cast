@@ -447,8 +447,8 @@ async function prepare() {
 // ---------------------------------------------------------------------------------------
 // Devices
 
-function run(command, commandArgs, { allowFail = false, env } = {}) {
-  const result = spawnSync(command, commandArgs, { encoding: 'utf8', env })
+function run(command, commandArgs, { allowFail = false, env, maxBuffer } = {}) {
+  const result = spawnSync(command, commandArgs, { encoding: 'utf8', env, maxBuffer })
   if (!allowFail && result.status !== 0)
     throw new Error(
       `${command} ${commandArgs.join(' ')} failed: ${result.stderr || result.stdout}`
@@ -580,13 +580,26 @@ async function terminateKeepingNotification() {
 // recent entry listed, and the artifact held no device log to say why; scripts/lib/story65-
 // launch-log.mjs keeps only the launch-path tags.
 /** The filtered device log of one tap case, written beside its evidence (Android only). */
+// CodeRabbit (PR 350): a whole-buffer dump (a failed open runs no logcat -c first) can pass
+// spawnSync's 1 MiB default, which kills adb and leaves a cut dump. The limit sits far above the
+// emulator's ring buffers, and a capture that still fails says so in place of a partial log.
+const LAUNCH_LOG_MAX_BUFFER = 256 * 1024 * 1024
+
 function saveLaunchLog(label) {
   if (platform !== 'android') return
-  const out = run(adbPath, ['-s', device, 'logcat', '-d', '-v', 'threadtime'], {
+  const file = path.join(evidence, `logcat-${label}.txt`)
+  const dump = run(adbPath, ['-s', device, 'logcat', '-d', '-v', 'threadtime'], {
     allowFail: true,
-  }).stdout
-  const lines = launchLogLines(out)
-  fs.writeFileSync(path.join(evidence, `logcat-${label}.txt`), `${lines.join('\n')}\n`)
+    maxBuffer: LAUNCH_LOG_MAX_BUFFER,
+  })
+  if (dump.error || dump.status !== 0) {
+    const reason = dump.error?.code ?? `adb exited ${dump.status}`
+    fs.writeFileSync(file, `launch log capture failed: ${reason}\n`)
+    log('launch_log_capture_failed', { label, reason })
+    return
+  }
+  const lines = launchLogLines(dump.stdout)
+  fs.writeFileSync(file, `${lines.join('\n')}\n`)
 }
 
 function androidNotificationCount() {

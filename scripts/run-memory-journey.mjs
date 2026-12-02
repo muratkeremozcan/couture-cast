@@ -134,7 +134,7 @@ const digest = (file) => {
 }
 
 /** One journey pass through the driver, killed past its limit; true when it passed. */
-function journeyPass(label) {
+function journeyPass(label, flow = 'maestro/memory/journey.yaml') {
   try {
     maestroRun(
       [
@@ -145,7 +145,7 @@ function journeyPass(label) {
         path.join(out, 'maestro', label),
         '-e',
         `MAESTRO_APP_ID=${appId}`,
-        path.join(root, 'maestro/memory/journey.yaml'),
+        path.join(root, flow),
       ],
       { timeout: PASS_TIMEOUT_MS }
     )
@@ -221,13 +221,19 @@ function measure(name) {
       const [last, before] = progress.failedPasses.slice(-2).reverse()
       if (last === progress.passes && before === progress.passes - 1) break
     }
+    // CodeRabbit (PR 350): the settle is measured on Home. The last pass can end elsewhere when
+    // its own Home tap failed, so Home is shown and checked before the settle begins.
+    progress.homeBeforeSettle = journeyPass(`${name}-home`, 'maestro/memory/home.yaml')
     const journeyEndAt = Date.now()
     pause(SETTLE_MS + SAMPLE_EVERY_MS)
     const samples = readSamples(fs.readFileSync(samplesFile, 'utf8'), {
       startedAt,
       journeyEndAt,
     })
-    Object.assign(progress, { summary: summarizeRun(samples), samples })
+    const summary = progress.homeBeforeSettle
+      ? summarizeRun(samples, { journeyRanMs: journeyEndAt - startedAt })
+      : { problem: 'Home was not showing when the settle began' }
+    Object.assign(progress, { summary, samples })
   } finally {
     sampler.kill('SIGKILL')
     writeReport()

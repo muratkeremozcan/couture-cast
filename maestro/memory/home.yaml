@@ -1,0 +1,14 @@
+# Learning path Step 119: Expo SDK 56 upgrade.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
+# Story 6.15c AC4 (CodeRabbit, PR 350): the settle is measured on Home. scripts/run-memory-journey.mjs
+# runs this after the last journey pass, which can end elsewhere when its own Home tap failed; when
+# Home cannot be shown, the run is incomplete.
+appId: ${MAESTRO_APP_ID}
+---
+- tapOn:
+    id: 'tab-home'
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: 'weather-header'
+    timeout: 60000

@@ -276,7 +276,7 @@ export const STORY65_CASE_LABEL =
  * the dev launcher home. The open flows' own Maestro output stays private.
  */
 export const STORY65_LAUNCH_LOG_LABEL = new RegExp(
-  `${STORY65_CASE_LABEL.source.slice(0, -1)}|^open(?:-dev-client)?-\\d+$`
+  `(?:${STORY65_CASE_LABEL.source})|^open(?:-dev-client)?-\\d+$`
 )
 
 /**

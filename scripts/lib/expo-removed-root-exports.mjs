@@ -92,7 +92,7 @@ export function removedRootProblems(files, removed) {
       // Destructured from the root (review L2): `const { saveToLibraryAsync } = await
       // import('expo-media-library')` and the `require` form bind the stub without a `.` call.
       const destructured = new RegExp(
-        `\\{([^}]*)\\}\\s*=\\s*(?:await\\s+)?(?:import|require)\\s*\\(\\s*['"]${escape(name)}['"]`,
+        `\\{([^{}]*)\\}\\s*=\\s*(?:await\\s+)?(?:import|require)\\s*\\(\\s*['"]${escape(name)}['"]`,
         'g'
       )
       for (const [, list] of text.matchAll(destructured))
