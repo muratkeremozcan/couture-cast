@@ -1,9 +1,11 @@
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
+// Step 111 (Story 6.15b AC2): the parity binds to the React the installed Expo SDK names.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { describe, test } from 'node:test'
 
+import { repositoryAlignmentInput } from './expo-sdk-alignment.mjs'
 import { reactParityProblems } from './react-parity.mjs'
 
 const read = (relative) =>
@@ -26,6 +28,19 @@ function repository() {
 describe('react parity', () => {
   test('every workspace and the lockfile run one React', () => {
     assert.deepEqual(reactParityProblems(repository()), [])
+  })
+
+  // Story 6.15b AC2: parity alone passes on a monorepo that never moved, so the one React must
+  // also be the React the installed Expo SDK names (19.2.0 on SDK 55).
+  test('that React is the one the installed Expo SDK names', () => {
+    const { bundled } = repositoryAlignmentInput(
+      new URL('../../', import.meta.url).pathname
+    )
+    const { manifests, lock } = repository()
+    for (const name of ['react', 'react-dom']) {
+      assert.equal(manifests['apps/mobile'].dependencies[name], bundled[name], name)
+      assert.equal(lock.packages[`node_modules/${name}`]?.version, bundled[name], name)
+    }
   })
 
   const pair = (web, mobile, lock = {}) => ({

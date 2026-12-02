@@ -88,6 +88,11 @@ beforeAll(async () => {
 })
 
 afterAll(() => {
+  // Story 6.15b (TEA): cleanup runs before each test, so a file's last test kept its tree
+  // mounted, and a request answered after jsdom's teardown made React 19.2 schedule work
+  // that read the gone `window` ("window is not defined" in the full run). Unmounting before
+  // the MSW server stops ends that work while the environment still exists.
+  cleanup()
   mockServer?.stop()
   mockServer = null
   globalThis.__MSW_RUNTIME_CONTROLLER__ = undefined

@@ -54,7 +54,9 @@ describe('GuardianDashboardView', () => {
         teenId: 'teen-4',
       })
     })
-    expect(screen.getByTestId('guardian-dashboard-message')).toHaveTextContent(
+    // The message renders after the revoke resolves, a turn after the call itself, so the
+    // test waits for it (a full run under load read it a render early; Story 6.15b TEA).
+    expect(await screen.findByTestId('guardian-dashboard-message')).toHaveTextContent(
       'Consent revoked for teen-4'
     )
     expect(screen.getByTestId('linked-teen-teen-4')).toHaveTextContent('revoked')

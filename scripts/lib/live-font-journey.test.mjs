@@ -1,5 +1,6 @@
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
+// Step 111 (Story 6.15b AC3): residual entries bind to the React Native version a build bundles.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-103-repair-mobile-nightly-home-and-share-witnesses
 //
 // F-13, F-16, F-17 (Codex R4-03, R4-06, R4-07): the journey's order, coverage, unit choice and
@@ -28,6 +29,7 @@ import {
 } from './live-font-journey.mjs'
 import {
   expectedTextRatio,
+  fixExpectedFor,
   WEATHER_BANNER_MARKER,
   WEATHER_STALE_TEXT,
 } from './live-font-scale-proof.mjs'
@@ -336,6 +338,7 @@ describe('runScreenJourney', () => {
     assert.deepEqual(leg.residualProposal, {
       platform: 'android',
       build: 'sdk54-release',
+      reactNativeVersion: '0.81.5',
       screen: 'community',
       from: '1',
       to: '1.5',
@@ -406,6 +409,29 @@ describe('runScreenJourney', () => {
         residualBaselines: [leg.residualProposal],
       }
     )
+    assert.equal(approved.legs[0].pass, true)
+  })
+
+  // Story 6.15b AC3: the same residual on the SDK 55 build (React Native 0.83.10), run under the
+  // SDK 54 label, is not approved by the SDK 54 entry; it fails and proposes its own entry,
+  // which then approves it.
+  test('an SDK 54 entry never approves the SDK 55 build, even under its label', async () => {
+    const breaking = () => fakeDevice('android', { breakAt: 'settled:1.5' })
+    const sdk54 = { reactNativeVersion: '0.81.5', label: 'sdk54-release' }
+    const entry = (await run('android', breaking(), sdk54)).legs[0].residualProposal
+    assert.equal(
+      (await run('android', breaking(), { ...sdk54, residualBaselines: [entry] })).legs[0]
+        .pass,
+      true
+    )
+    const sdk55 = { ...sdk54, reactNativeVersion: '0.83.10', residualBaselines: [entry] }
+    const refused = (await run('android', breaking(), sdk55)).legs[0]
+    assert.equal(refused.pass, false)
+    assert.equal(refused.residualProposal.reactNativeVersion, '0.83.10')
+    const approved = await run('android', breaking(), {
+      ...sdk55,
+      residualBaselines: [entry, refused.residualProposal],
+    })
     assert.equal(approved.legs[0].pass, true)
   })
 
@@ -588,6 +614,7 @@ describe('residualBaselineFor', () => {
   const leg = {
     platform: 'android',
     build: 'sdk54-release',
+    reactNativeVersion: '0.81.5',
     screen: 'home',
     from: '1',
     to: '1.5',
@@ -622,11 +649,42 @@ describe('residualBaselineFor', () => {
     for (const other of [
       { platform: 'ios' },
       { build: 'sdk54-debug' },
+      // Story 6.15b AC3: the SDK 55 build under a reused label is another leg.
+      { reactNativeVersion: '0.83.10' },
       { screen: 'settings' },
       { from: '1.5' },
       { to: '1' },
     ])
       assert.equal(residualBaselineFor([chicago], { ...leg, ...other }), undefined)
+  })
+
+  // Story 6.15b AC3: an entry written before entries named their React Native version judges
+  // nothing, so no run on any SDK falls back to it.
+  test('an entry without a React Native version judges no leg', () => {
+    const { reactNativeVersion, ...unversioned } = leg
+    assert.equal(reactNativeVersion, '0.81.5')
+    assert.equal(residualBaselineFor([unversioned], leg), undefined)
+    assert.equal(residualBaselineFor([unversioned], unversioned), undefined)
+  })
+
+  // Story 6.15b AC3: every committed entry approves a residual on one stable React Native
+  // version below the fix, and its build label names the SDK that bundles that version.
+  test('every committed residual entry names a stable pre-fix version its SDK bundles', () => {
+    const file = JSON.parse(
+      fs.readFileSync(
+        new URL('./fixtures/live-font-residual-baselines.json', import.meta.url)
+      )
+    )
+    const SDK_REACT_NATIVE = { 54: '0.81.5', 55: '0.83.10' }
+    assert.ok(file.entries.length > 0)
+    for (const entry of file.entries) {
+      const where = `${entry.platform} ${entry.build} ${entry.screen} ${entry.from}>${entry.to}`
+      assert.match(entry.reactNativeVersion ?? '', /^\d+\.\d+\.\d+$/, where)
+      assert.equal(fixExpectedFor(entry.reactNativeVersion), false, where)
+      const sdk = /^sdk(\d+)-(release|debug)$/.exec(entry.build)?.[1]
+      assert.ok(sdk, `${where}: build label must be sdk<N>-release or sdk<N>-debug`)
+      assert.equal(entry.reactNativeVersion, SDK_REACT_NATIVE[sdk], where)
+    }
   })
 
   test('proposedBaselines replaces the entry with the same identity and keeps the others', () => {

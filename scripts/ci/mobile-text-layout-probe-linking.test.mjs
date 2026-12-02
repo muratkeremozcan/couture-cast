@@ -5,7 +5,8 @@
 // runs a real `expo prebuild` of apps/mobile in a scratch copy, then reproduces what the native
 // builds do with the generated files:
 //   Android  the settings plugin passes expoAutolinking.exclude from the generated
-//            settings.gradle to generate-package-list, which writes ExpoModulesPackageList.java
+//            settings.gradle to `autolinking resolve`, whose JSON Gradle turns into
+//            ExpoModulesPackageList (SDK 55, Step 111; scripts/lib/expo-android-autolinking.mjs)
 //   iOS      use_expo_modules!(exclude:) in the generated Podfile resolves the pods, and the
 //            ExpoModulesProvider is generated from the resolved package names with the same
 //            exclude (autolinking_manager.rb); the Podfile itself needs CocoaPods on macOS, so
@@ -20,6 +21,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+
+import { resolveAndroidLinkedClasses } from '../lib/expo-android-autolinking.mjs'
 
 const mobile = fileURLToPath(new URL('../../apps/mobile/', import.meta.url))
 const resolveFromMobile = createRequire(path.join(mobile, 'package.json')).resolve
@@ -129,23 +132,12 @@ export function podfileExcludes(contents) {
   return quoted(exclude[1])
 }
 
-/** ExpoModulesPackageList.java as the Android build generates it from settings.gradle. */
+/** What the Android build links, resolved with the excludes the generated settings.gradle sets. */
 function androidPackageList(root) {
   const exclude = settingsGradleExcludes(
     fs.readFileSync(path.join(root, 'android/settings.gradle'), 'utf8')
   )
-  const target = path.join(root, 'ExpoModulesPackageList.java')
-  autolinking(root, [
-    'generate-package-list',
-    '--platform',
-    'android',
-    '--namespace',
-    'expo.modules',
-    '--target',
-    target,
-    ...exclude.flatMap((name) => ['--exclude', name]),
-  ])
-  return fs.readFileSync(target, 'utf8')
+  return resolveAndroidLinkedClasses(root, { exclude }).packages
 }
 
 /** The pods use_expo_modules! links and the ExpoModulesProvider.swift generated from them. */
@@ -172,8 +164,8 @@ function iosLinking(root) {
   }
 }
 
-const androidLinked = (list) =>
-  /^\s*new expo\.modules\.textlayoutprobe\.TextLayoutProbePackage\(\),?$/m.test(list)
+const androidLinked = (packages) =>
+  packages.includes('expo.modules.textlayoutprobe.TextLayoutProbePackage')
 const iosLinked = ({ pods, provider }) =>
   pods.includes('TextLayoutProbe') ||
   /^\s*TextLayoutProbeAppDelegateSubscriber\.self,?$/m.test(provider)
@@ -186,9 +178,8 @@ function assertProbeAbsent(root) {
     'the Android package list links the text layout probe'
   )
   // The list is the real one: the modules every build links are in it.
-  assert.match(
-    list,
-    /new expo\.modules\.taskmanagermigration\.TaskManagerMigrationPackage\(\)/
+  assert.ok(
+    list.includes('expo.modules.taskmanagermigration.TaskManagerMigrationPackage')
   )
   const ios = iosLinking(root)
   assert.equal(iosLinked(ios), false, 'the iOS build links the text layout probe')

@@ -923,6 +923,47 @@ describe('R46 unsent comment across an unverified-access hide', () => {
     await waitFor(() => expect(document.activeElement).toBe(composer))
   })
 
+  // Story 6.15b (TEA): the feed behind the sheet sits in a modal layer too. On the web, the
+  // modal that was active keeps its focus trap until the render that the sheet's onShow
+  // schedules, so a composer focused in the same pass was pulled back out to the layer's
+  // first control and then onto Close (community-screen 6.5-R46-MOB-001, about one run in
+  // two under React 19.2). The restored focus has to survive that layer.
+  it('restores the composer focus over a modal layer that was active behind the sheet', async () => {
+    const state = makeState()
+    const drafts = new CommunityCommentDrafts()
+    const layered = (props: Parameters<typeof sheet>[0]) => (
+      <>
+        <ReactNative.Modal visible>
+          <ReactNative.Pressable testID="layer-back" accessibilityRole="button" />
+        </ReactNative.Modal>
+        {sheet(props)}
+      </>
+    )
+    const view = render(layered({ state, drafts }))
+    await screen.findByText('A lovely layered look.')
+    const composer = screen.getByTestId<HTMLInputElement>('comment-body')
+    composer.focus()
+    fireEvent.change(composer, { target: { value: 'Half a thought about the coat' } })
+    expect(document.activeElement).toBe(composer)
+
+    view.rerender(layered({ state, drafts, postId: null }))
+    expect(screen.queryByTestId('comment-body')).toBeNull()
+    // The request is applied after a commit, never in a frame callback: a frame that fires
+    // before React commits finds no composer (7.12), so no frame runs until focus is back.
+    const frames = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 0)
+    try {
+      view.rerender(layered({ state, drafts }))
+      const restored = await screen.findByTestId<HTMLInputElement>('comment-body')
+      expect(restored).toHaveValue('Half a thought about the coat')
+      await waitFor(() => expect(document.activeElement).toBe(restored))
+    } finally {
+      frames.mockRestore()
+    }
+    // The layer's trap is inactive again, so focus stays where the sheet put it.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(document.activeElement).toBe(screen.getByTestId('comment-body'))
+  })
+
   it('restores a draft whose composer was not focused without taking focus', async () => {
     const { composer } = await typeHideWipeAndReturn({ focused: false })
     expect(composer).toHaveValue('Half a thought about the coat')

@@ -132,6 +132,16 @@ export function CommunityCommentsSheet({
   const focused = useRef<string | null>(null)
   const removedFocus = useRef<string | null>(null)
   const refocusComposer = useRef(false)
+  // Story 6.15b (TEA): a restored composer focus is requested, never applied in place. On
+  // the web the modal that was active behind this sheet keeps its focus trap until the
+  // render this sheet's onShow schedules, and that trap pulls any focus taken earlier back
+  // out of the sheet. A passive effect of the next commit runs after it lets go; native
+  // focus needs the modal on screen, which onShow already guarantees.
+  const [composerFocusRequest, setComposerFocusRequest] = useState(0)
+  const requestComposerFocus = () => setComposerFocusRequest((request) => request + 1)
+  useEffect(() => {
+    if (composerFocusRequest > 0) composerRef.current?.focus()
+  }, [composerFocusRequest])
   const closedByMember = useRef(false)
   const visiblePostRef = useRef(postId)
   useLayoutEffect(() => {
@@ -179,7 +189,7 @@ export function CommunityCommentsSheet({
     if (held.unresolved) state.resumeUnresolved(postId, held.unresolved)
     if (!held.focused) return
     refocusComposer.current = true
-    composerRef.current?.focus()
+    requestComposerFocus()
   }, [drafts, member, postId, state])
   useEffect(() => {
     if (!postId) return
@@ -425,7 +435,7 @@ export function CommunityCommentsSheet({
         // A native composer can only take focus once its modal is on screen.
         if (refocusComposer.current) {
           refocusComposer.current = false
-          composerRef.current?.focus()
+          requestComposerFocus()
           return
         }
         if (!target) focus(titleRef)

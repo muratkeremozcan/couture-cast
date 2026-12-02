@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import userEvent from '@testing-library/user-event'
 import { AccessibleModal } from './accessible-modal'
 import { acquireScrollLock } from './modal-stack'
@@ -440,6 +440,10 @@ describe('AccessibleModal stack', () => {
       const earlier = screen.getByTestId('earlier-focus')
       earlier.focus()
       view.rerender(<Ordered open withRecorded={false} />)
+      // Removed behind React's back, so it is put back for the unmount at the end of the
+      // file (Story 6.15b: vitest.setup.ts unmounts the last test's tree).
+      const { parentNode, nextSibling } = earlier
+      onTestFinished(() => parentNode?.insertBefore(earlier, nextSibling))
       earlier.remove()
       await close(view, false)
       expect(screen.getByTestId('section-target')).toHaveFocus()
