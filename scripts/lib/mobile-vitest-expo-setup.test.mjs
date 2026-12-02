@@ -78,5 +78,9 @@ describe('mobile vitest Expo web setup (6.15b AC4)', () => {
       patterns.some((pattern) => pattern.test(missing[0])),
       `no unwanted console pattern matches: ${missing[0]}`
     )
+    // The browser spec that proves the guard fails a test logs exactly this warning.
+    const spec = read(path.join(mobile, 'src/test-utils/expo-env-setup.spec.ts'))
+    const logged = /MISSING_CONSTANTS_WARNING =\s*(["'`])(.*?)\1/.exec(spec)?.[2]
+    assert.equal(logged, missing[0])
   })
 })

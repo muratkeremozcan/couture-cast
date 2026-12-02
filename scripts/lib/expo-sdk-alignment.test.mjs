@@ -1,6 +1,8 @@
 // Learning path Step 111: Expo SDK 55 upgrade.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, test } from 'node:test'
 
@@ -154,4 +156,27 @@ describe('Expo SDK alignment (6.15b AC1, D2)', () => {
     assert.equal(satisfies('15.0.2-beta.1', '^15.0.2'), false)
     assert.equal(satisfies('55.0.1', '>=55.0.0'), null)
   })
+})
+
+// Story 6.15b decision 1 and review 8 (spec-6-15 D2, R2-07): a third-party native library moves
+// only in a step that runs its gate. RevenueCat needs the D15 Test Store journey and PostHog the
+// S4-06 Release capture, and neither runs while preview deploys are paused, so this step holds
+// the resolutions main had. A lock regeneration once floated react-native-purchases to 10.16.2.
+// The step that runs those gates moves these pins together with this list.
+const HELD_RESOLUTIONS = {
+  'react-native-purchases': '10.7.0',
+  '@revenuecat/purchases-js': '1.49.1',
+  '@revenuecat/purchases-js-hybrid-mappings': '18.29.0',
+  '@revenuecat/purchases-typescript-internal': '18.29.0',
+  'posthog-react-native': '4.36.1',
+}
+
+test('the lockfile holds every gated native library at its held version, in one copy', () => {
+  const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'))
+  for (const [name, version] of Object.entries(HELD_RESOLUTIONS)) {
+    const copies = Object.entries(lock.packages)
+      .filter(([location]) => location.endsWith(`node_modules/${name}`))
+      .map(([location, entry]) => `${location}@${entry.version}`)
+    assert.deepEqual(copies, [`node_modules/${name}@${version}`], name)
+  }
 })

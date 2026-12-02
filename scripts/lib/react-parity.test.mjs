@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { describe, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 
 import { repositoryAlignmentInput } from './expo-sdk-alignment.mjs'
 import { reactParityProblems } from './react-parity.mjs'
@@ -34,7 +35,7 @@ describe('react parity', () => {
   // also be the React the installed Expo SDK names (19.2.0 on SDK 55).
   test('that React is the one the installed Expo SDK names', () => {
     const { bundled } = repositoryAlignmentInput(
-      new URL('../../', import.meta.url).pathname
+      fileURLToPath(new URL('../../', import.meta.url))
     )
     const { manifests, lock } = repository()
     for (const name of ['react', 'react-dom']) {
