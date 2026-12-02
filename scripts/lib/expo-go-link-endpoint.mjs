@@ -18,6 +18,13 @@
  * (`maestro/subflows/open-link.yaml`). Maestro injects `MAESTRO_DEVICE_UDID`,
  * which is the adb serial, so a run that drives several emulators opens each
  * link on the device that asked.
+ *
+ * `POST /dev-menu` opens Expo Go's developer menu with the Android menu key. Expo
+ * Go 55 shows a floating Tools button over the top right of every screen, and the
+ * flows switch it off from that menu (`maestro/subflows/close-expo-go-sheet.yaml`).
+ * The button cannot be tapped reliably: on an API 36 emulator its touch area sits
+ * about 63 px below where it is drawn, so a tap on its accessibility node opens
+ * nothing (PR 347, Expo Go 55.0.7).
  */
 import { spawn } from 'node:child_process'
 import http from 'node:http'
@@ -97,7 +104,56 @@ const readBody = async (request) => {
 }
 
 /**
- * Starts the loopback endpoint `POST /open` with a JSON body `{ device, url }`.
+ * The adb arguments that open Expo Go's developer menu on `device`: the menu key
+ * (KEYCODE_MENU) toggles it in the foreground experience.
+ *
+ * @param {string} device adb serial
+ * @returns {string[]}
+ */
+export function expoGoDevMenuArgs(device) {
+  return ['-s', device, 'shell', 'input', 'keyevent', '82']
+}
+
+/**
+ * Validates one request into the adb arguments it runs, or the status and message
+ * that refuse it before adb runs.
+ *
+ * @param {'/open' | '/dev-menu'} route
+ * @param {string} raw the request body
+ * @param {string[]} devices
+ * @param {boolean} disableOnboarding
+ * @returns {{ args: string[], device: string, action: string } | { status: number, message: string }}
+ */
+function planRequest(route, raw, devices, disableOnboarding) {
+  /** @type {{ device?: unknown, url?: unknown }} */
+  let body
+  try {
+    body = JSON.parse(raw) ?? {}
+  } catch {
+    const shape = route === '/open' ? '{ "device", "url" }' : '{ "device" }'
+    return { status: 400, message: `Body must be JSON: ${shape}` }
+  }
+  const { device, url } = body
+  if (typeof device !== 'string' || !devices.includes(device))
+    return { status: 400, message: `Unknown device ${String(device)}` }
+  if (route === '/dev-menu')
+    return {
+      args: expoGoDevMenuArgs(device),
+      device,
+      action: 'opening the developer menu',
+    }
+  if (typeof url !== 'string' || !/^exps?:\/\//.test(url))
+    return { status: 400, message: 'Only exp:// and exps:// links open in Expo Go' }
+  return {
+    args: expoGoOpenLinkArgs(device, url, { disableOnboarding }),
+    device,
+    action: 'opening the link',
+  }
+}
+
+/**
+ * Starts the loopback endpoint `POST /open` with a JSON body `{ device, url }`,
+ * and `POST /dev-menu` with a JSON body `{ device }`.
  *
  * Answers 200 once `am start` has delivered the intent, 400 for a body
  * that names an unknown device or a link that is not exp:// or exps://, and 502
@@ -123,28 +179,17 @@ export async function startExpoGoLinkEndpoint({
   run = runCommand,
 }) {
   const server = http.createServer(async (request, response) => {
-    if (request.method !== 'POST' || request.url !== '/open') {
+    const route = request.url
+    if (request.method !== 'POST' || (route !== '/open' && route !== '/dev-menu')) {
       response.writeHead(404).end()
       return
     }
-    /** @type {{ device?: unknown, url?: unknown }} */
-    let body
-    try {
-      body = JSON.parse(await readBody(request)) ?? {}
-    } catch {
-      response.writeHead(400).end('Body must be JSON: { "device", "url" }')
+    const plan = planRequest(route, await readBody(request), devices, disableOnboarding)
+    if ('status' in plan) {
+      response.writeHead(plan.status).end(plan.message)
       return
     }
-    const { device, url } = body
-    if (typeof device !== 'string' || !devices.includes(device)) {
-      response.writeHead(400).end(`Unknown device ${String(device)}`)
-      return
-    }
-    if (typeof url !== 'string' || !/^exps?:\/\//.test(url)) {
-      response.writeHead(400).end('Only exp:// and exps:// links open in Expo Go')
-      return
-    }
-    const args = expoGoOpenLinkArgs(device, url, { disableOnboarding })
+    const { args, device, action } = plan
     const controller = new AbortController()
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let timer
@@ -161,7 +206,7 @@ export async function startExpoGoLinkEndpoint({
       response
         .writeHead(504)
         .end(
-          `adb did not finish opening the link on ${device} within ${timeoutMs} ms: ` +
+          `adb did not finish ${action} on ${device} within ${timeoutMs} ms: ` +
             `${adbBinary} ${args.join(' ')}`
         )
       return

@@ -11,6 +11,32 @@ appId: ${MAESTRO_APP_ID}
       - tapOn:
           id: 'com.android.chrome:id/close_button'
           label: 'Close the Custom Tab'
+      # expo-web-browser 55 opens the Custom Tab from its BrowserProxyActivity trampoline, which on
+      # close starts the package's launcher intent to return to the app. In Expo Go that intent
+      # is Expo Go's own Home, so the experience stays stopped behind it: PR 347 run 46900387798
+      # (shard 7, Community sponsored highlights), logcat "START ... cmp=host.exp.exponent/
+      # .experience.HomeActivity" right after the tab closed. A standalone or dev client build
+      # launches the app itself. Expo Go's Recent history entry brings the running experience
+      # back to the front with its state, so the caller's own assertions still check where the
+      # app returned to.
+      - waitForAnimationToEnd
+      - runFlow:
+          when:
+            true: ${MAESTRO_APP_ID === 'host.exp.exponent'}
+            visible:
+              text: 'Recent history'
+          commands:
+            - tapOn:
+                text: 'Couture Cast'
+                below:
+                  text: 'Recent history'
+                label: 'Return to the running experience from Expo Go Home'
+            - extendedWaitUntil:
+                visible:
+                  id: 'tab-home'
+                timeout: 30000
+                label: 'The experience is back after the Custom Tab closed'
+            - runFlow: absorb-expo-dev-sheet.yaml
 - runFlow:
     when:
       platform: iOS

@@ -35,9 +35,10 @@ appId: ${MAESTRO_APP_ID}
       - waitForAnimationToEnd
 
 # The onboarding goes through close-expo-go-sheet.yaml: on SDK 55 its Continue opens the full
-# menu a moment later, and a branch here that only tapped Continue let that menu rise over the
-# calling flow (PR 347 run 46894794538, shard 3, CC-7.11 five tabs: the menu covered the Closet
-# More menu). The subflow waits for the full menu after Continue and closes it.
+# menu a moment later, and the subflow waits for that menu and closes it. It also switches off
+# the floating Tools button, which sits over the top bar actions: in PR 347 runs 46894794538 and
+# 46900387798 (shard 3, CC-7.11 five tabs) the tap on Closet's More landed on that button and
+# opened the full menu over the Closet screen.
 - runFlow: close-expo-go-sheet.yaml
 - runFlow:
     when:

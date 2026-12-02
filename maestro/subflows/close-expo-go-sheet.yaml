@@ -1,7 +1,7 @@
 # Learning path Step 117: Epic 8 closeout.
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-117-epic-8-closeout
 #
-# Closes the SDK 55 Expo Go developer sheet once, if it is up. Expo Go 55 on Android ignores the
+# Closes the SDK 55 Expo Go developer sheet once, if it is up, and hides its floating Tools button. Expo Go 55 on Android ignores the
 # EXKernelDisableNuxDefaultsKey launch extra (scripts/lib/expo-go-link-endpoint.mjs), so after
 # every clearState launch its new developer menu shows its onboarding over the mounted app, and
 # Continue leaves the full menu open (Reload, Go home, Toggle performance monitor) with no
@@ -45,3 +45,59 @@ appId: ${MAESTRO_APP_ID}
           timeout: 10000
           label: 'The Expo Go developer menu is gone'
       - evalScript: ${output.expoGoSheetClosed = true}
+# The SDK 55 floating "Tools" button. Expo Go 55 shows it by default after every clearState launch,
+# top right, over each tab's top bar actions: in PR 347 run 46900387798 (shards 1 to 6) taps on
+# Closet's More, Create capsule, Looks' Plan and Community's Post landed on it and opened this menu
+# instead. Its switch exposes no checked state, so it is switched off only while the button shows:
+# open the menu, switch "Tools button" off, close the menu. The preference holds until the next
+# clearState. The button itself is not tapped: on an API 36 emulator its touch area sits about
+# 63 px below where it is drawn, so a tap on its node opens nothing. The runner opens the menu
+# with the Android menu key instead (scripts/lib/expo-go-link-endpoint.mjs). Only the closed menu
+# shows the button; the menu's own "TOOLS" header must not match.
+- runFlow:
+    when:
+      visible:
+        text: 'Tools'
+      notVisible:
+        text: 'Toggle performance monitor'
+    commands:
+      - runFlow:
+          when:
+            true: ${maestro.platform === 'android' && typeof MAESTRO_EXPO_GO_OPEN_URL === 'string' && MAESTRO_EXPO_GO_OPEN_URL !== ''}
+          commands:
+            - runScript:
+                file: open-expo-go-dev-menu.js
+                label: 'Open the Expo Go developer menu with the menu key'
+      - runFlow:
+          when:
+            true: ${maestro.platform !== 'android' || typeof MAESTRO_EXPO_GO_OPEN_URL !== 'string' || MAESTRO_EXPO_GO_OPEN_URL === ''}
+          commands:
+            - tapOn:
+                text: 'Tools'
+                label: 'Open the developer menu with its floating Tools button'
+      - extendedWaitUntil:
+          visible:
+            text: 'Tools button'
+          timeout: 10000
+          label: 'The Expo Go developer menu lists its Tools button switch'
+      - tapOn:
+          text: 'Tools button'
+          label: 'Switch the floating Tools button off'
+      - runFlow:
+          when:
+            visible:
+              text: 'Toggle performance monitor'
+          commands:
+            - tapOn:
+                text: 'Close'
+                label: 'Close the Expo Go developer menu after hiding the Tools button'
+            - extendedWaitUntil:
+                notVisible:
+                  text: 'Toggle performance monitor'
+                timeout: 10000
+                label: 'The Expo Go developer menu is gone'
+      - extendedWaitUntil:
+          notVisible:
+            text: 'Tools'
+          timeout: 10000
+          label: 'The floating Tools button is gone'

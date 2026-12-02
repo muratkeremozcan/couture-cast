@@ -25117,6 +25117,11 @@ story starts from a trusted base.
   and stopped as an unknown view. It now skips an SVG view with no text nodes.
 - SDK 55 Expo Go on Android shows its developer menu onboarding on every clean launch and leaves
   the full menu open, so every mount wait closes it in a bounded loop.
+- Expo Go 55 also draws a floating Tools button over every screen, and taps meant for Closet More,
+  Create capsule, Looks Plan and Community Post landed on it. Its touch area sits about 63 px
+  below where it is drawn, so the flows open the developer menu with the Android menu key (the
+  runner endpoint's `POST /dev-menu`) and switch the button off there. `expo-web-browser` 55 also
+  returns to Expo Go Home when a Custom Tab closes, so the flows resume the running experience.
 - A private Maestro flow deletes its output because it carries a sign-in code. A failed one now
   leaves `failed-private-flow.json`: command types, statuses and test IDs, never a value.
 - One runner got "Could not find" from Maven Central for four minutes while others resolved the
