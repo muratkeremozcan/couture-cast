@@ -170,7 +170,7 @@ development_status:
   epic-8: contexted
   8-1-email-signup-database-identity-safety: ready-for-dev
   8-2-ai-look-ideas-direct-openai-provider: done
-  8-3-community-backend-correctness: ready-for-dev
+  8-3-community-backend-correctness: done
   8-4-affiliate-catalog-validation-neutral-fallback: ready-for-dev
   8-5-premium-state-resilience: ready-for-dev
   8-6-test-data-hygiene: ready-for-dev

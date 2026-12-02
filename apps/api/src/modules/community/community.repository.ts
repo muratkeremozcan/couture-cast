@@ -1,5 +1,6 @@
 // Story 6.1 repository owner: own the advisory-locked quota transaction, the report transaction and SQLSTATE mapping in `apps/api/src/modules/community/community.repository.ts`
 // Story 6.2b canary-visibility owner: exclude `canary-user-` accounts from every public read in `apps/api/src/modules/community/community.repository.ts`
+// Story 8.3 AC2 owner: page the public feed with a row-comparison keyset in `apps/api/src/modules/community/community.repository.ts`
 // Story 6.3 mutation owner: lock, check visibility, replay receipts, compare revisions, enforce the quota and enqueue analytics in `apps/api/src/modules/community/community.repository.ts`
 import type { CommunityAuthorizationBudget } from './community-availability.js'
 import {
@@ -168,6 +169,16 @@ export const PUBLICLY_VISIBLE_POST_WHERE = {
   anonymized_at: null,
   NOT: { user_id: { startsWith: COMMUNITY_CANARY_USER_ID_PREFIX } },
 } as const satisfies Prisma.LookbookPostWhereInput
+
+/**
+ * Every scalar column of `LookbookPost`, quoted, so the hand-written feed query returns the same
+ * row shape `findMany` did. Built from Prisma's own field enum, so a new column is never dropped.
+ */
+const LOOKBOOK_POST_COLUMNS = Prisma.join(
+  Object.values(Prisma.LookbookPostScalarFieldEnum).map((column) =>
+    Prisma.raw(`"${column}"`)
+  )
+)
 
 /** The same rule as `PUBLICLY_VISIBLE_POST_WHERE`, for a row already read. */
 export function isPubliclyVisiblePost(post: {
@@ -461,27 +472,42 @@ export class CommunityRepository {
   async findPublishedFeedPosts(params: FindFeedPostsParams): Promise<FeedPostsResult> {
     const { filterBand, cursor, limit, mode } = params
 
-    const bandCondition = filterBand ? { climate_band: filterBand } : {}
+    // Story 8.3 AC2: hand-written so the keyset is one row comparison. Prisma's `findMany` can only
+    // say `published_at < $c OR (published_at = $c AND id < $i)`, which PostgreSQL plans as a
+    // BitmapOr over both feed indexes and a Sort of the whole matched set. The row comparison lets
+    // the feed index seek once and supply the order, so the cost stays bounded by LIMIT.
+    // `community-feed-query-plan.integration.spec.ts` (6.1-PLAN-04, 8.3-PLAN-07) pins that plan and
+    // `community-feed-keyset.integration.spec.ts` pins the pages.
+    //
+    // The WHERE restates `PUBLICLY_VISIBLE_POST_WHERE` predicate for predicate; change both
+    // together. Enum values are cast so the index condition compares like with like, and the
+    // cursor time is cast from its ISO text to the column's `timestamp(3)`, where the trailing `Z`
+    // is ignored and the value stays UTC whatever the session time zone.
+    const bandCondition = filterBand
+      ? Prisma.sql`AND "climate_band" = ${filterBand}::"ClimateBand"`
+      : Prisma.empty
+    // `published_at IS NOT NULL` is written only on the first page. On a cursor page the row
+    // comparison already excludes a NULL `published_at`: comparing NULL yields NULL and the row is
+    // filtered out, so visibility is unchanged. Stating it twice made PostgreSQL count the non-null
+    // fraction twice, estimate about 22 rows on 2000, and plan the band page as a Bitmap Heap Scan
+    // plus Sort instead of the index seek (measured on pg17, Story 8.3 test architect).
+    const keysetCondition = cursor
+      ? Prisma.sql`AND ("published_at", "id") < (${new Date(cursor.publishedAt).toISOString()}::timestamp(3), ${cursor.id})`
+      : Prisma.sql`AND "published_at" IS NOT NULL`
 
-    const cursorCondition = cursor
-      ? {
-          OR: [
-            { published_at: { lt: new Date(cursor.publishedAt) } },
-            {
-              published_at: new Date(cursor.publishedAt),
-              id: { lt: cursor.id },
-            },
-          ],
-        }
-      : {}
-
-    const rows = await this.prisma.lookbookPost.findMany({
-      where: {
-        AND: [PUBLICLY_VISIBLE_POST_WHERE, bandCondition, cursorCondition],
-      },
-      orderBy: [{ published_at: 'desc' }, { id: 'desc' }],
-      take: limit + 1,
-    })
+    // `SELECT` must be the first token: the plan spec captures the first SELECT on "LookbookPost".
+    const rows = await this.prisma.$queryRaw<
+      LookbookPost[]
+    >(Prisma.sql`SELECT ${LOOKBOOK_POST_COLUMNS}
+      FROM "LookbookPost"
+      WHERE "status" = ${PUBLICLY_VISIBLE_POST_WHERE.status}::"CommunityPostStatus"
+        AND "erasure_requested_at" IS NULL
+        AND "anonymized_at" IS NULL
+        AND NOT starts_with("user_id", ${COMMUNITY_CANARY_USER_ID_PREFIX})
+        ${bandCondition}
+        ${keysetCondition}
+      ORDER BY "published_at" DESC, "id" DESC
+      LIMIT ${limit + 1}`)
 
     const hasMore = rows.length > limit
     const posts = hasMore ? rows.slice(0, limit) : rows

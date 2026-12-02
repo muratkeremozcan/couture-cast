@@ -80,7 +80,7 @@ export class HealthApi extends runtime.BaseAPI {
   }
 
   /**
-   * Queue health snapshot
+   * Queue health snapshot with per-queue BullMQ job counts
    */
   async apiV1HealthQueuesGetRaw(
     initOverrides?: RequestInit | runtime.InitOverrideFunction
@@ -92,7 +92,7 @@ export class HealthApi extends runtime.BaseAPI {
   }
 
   /**
-   * Queue health snapshot
+   * Queue health snapshot with per-queue BullMQ job counts
    */
   async apiV1HealthQueuesGet(
     initOverrides?: RequestInit | runtime.InitOverrideFunction

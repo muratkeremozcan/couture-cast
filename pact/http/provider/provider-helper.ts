@@ -45,6 +45,8 @@ import type { AddressInfo } from 'node:net'
 import type { NextFunction, Request, Response } from 'express'
 import { ApiHealthController } from '../../../apps/api/src/controllers/api-health.controller'
 import { HealthController } from '../../../apps/api/src/controllers/health.controller'
+import { QueueHealthService } from '../../../apps/api/src/health/queue-health.service'
+import { queueConfigs } from '../../../apps/api/src/config/queues'
 import { AccessTokenIdentityService } from '../../../apps/api/src/modules/auth/access-token-identity.service'
 import { GuardianConsentStateService } from '../../../apps/api/src/modules/auth/guardian-consent-state.service'
 import { GuardianService } from '../../../apps/api/src/modules/guardian/guardian.service'
@@ -348,6 +350,20 @@ export async function startLocalPactProvider({
       LocationPreferencesController,
     ],
     providers: [
+      // Story 8.3: no pact covers the queue health route, and the provider run has no Redis to
+      // count, so the double answers the contract's unavailable shape without opening a client.
+      {
+        provide: QueueHealthService,
+        useValue: {
+          snapshot: () =>
+            Promise.resolve({
+              status: 'ok',
+              queues: queueConfigs.map((queue) => queue.name),
+              countsStatus: 'unavailable',
+              metrics: {},
+            }),
+        },
+      },
       { provide: ShareCardsService, useValue: shareCardServiceDouble },
       { provide: ModerationQueueService, useValue: moderationQueueServiceDouble },
       { provide: ModerationDecisionsService, useValue: moderationDecisionsServiceDouble },

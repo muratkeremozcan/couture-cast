@@ -31,17 +31,66 @@ export const queueMetricsSchema = z.object({
 
 export type QueueMetrics = z.infer<typeof queueMetricsSchema>
 
-export const queueHealthResponseSchema = z.object({
+// Story 8.3 AC4: one queue's BullMQ job counts, from `Queue.getJobCounts()`. All six are required,
+// so a queue that is reported is reported in full.
+export const queueJobCountsSchema = z.object({
+  waiting: z.number().int().nonnegative(),
+  active: z.number().int().nonnegative(),
+  completed: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  delayed: z.number().int().nonnegative(),
+  paused: z.number().int().nonnegative(),
+})
+
+export type QueueJobCounts = z.infer<typeof queueJobCountsSchema>
+
+/**
+ * Whether the counts were read. `unavailable` means Redis did not answer every queue within the
+ * deadline; the route still answers 200 because the API itself is up.
+ */
+export const queueCountsStatusSchema = z.enum(['available', 'unavailable'])
+
+export type QueueCountsStatus = z.infer<typeof queueCountsStatusSchema>
+
+// Story 8.3 AC4: the two shapes the route answers, split on `countsStatus` so neither can carry
+// the other's fields.
+export const queueHealthAvailableResponseSchema = z.object({
   status: okStatusSchema,
   queues: z.array(nonEmptyStringSchema),
+  countsStatus: z.literal('available'),
+  /** Per queue name. */
+  queueCounts: z.record(nonEmptyStringSchema, queueJobCountsSchema),
+  /** The sum across every queue. */
   metrics: queueMetricsSchema,
 })
+
+export const queueHealthUnavailableResponseSchema = z
+  .object({
+    status: okStatusSchema,
+    queues: z.array(nonEmptyStringSchema),
+    countsStatus: z.literal('unavailable'),
+    /** Always `{}`: no count was read. */
+    metrics: z.object({}).strict(),
+  })
+  .strict()
+
+export const queueHealthResponseSchema = z.discriminatedUnion('countsStatus', [
+  queueHealthAvailableResponseSchema,
+  queueHealthUnavailableResponseSchema,
+])
 
 export type QueueHealthResponse = z.infer<typeof queueHealthResponseSchema>
 
 export function registerHealthContracts(registry: OpenAPIRegistry) {
   registry.register('ApiHealthResponse', apiHealthResponseSchema)
   registry.register('QueueMetrics', queueMetricsSchema)
+  registry.register('QueueJobCounts', queueJobCountsSchema)
+  registry.register('QueueCountsStatus', queueCountsStatusSchema)
+  registry.register('QueueHealthAvailableResponse', queueHealthAvailableResponseSchema)
+  registry.register(
+    'QueueHealthUnavailableResponse',
+    queueHealthUnavailableResponseSchema
+  )
   registry.register('QueueHealthResponse', queueHealthResponseSchema)
 
   registry.registerPath({
@@ -65,10 +114,11 @@ export function registerHealthContracts(registry: OpenAPIRegistry) {
     method: 'get',
     path: '/api/v1/health/queues',
     tags: ['health'],
-    summary: 'Queue health snapshot',
+    summary: 'Queue health snapshot with per-queue BullMQ job counts',
     responses: {
       200: {
-        description: 'Configured queue names returned successfully',
+        description:
+          'Configured queue names, and per-queue job counts when Redis answers within the deadline',
         content: {
           'application/json': {
             schema: queueHealthResponseSchema,

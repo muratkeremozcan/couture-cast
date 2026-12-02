@@ -11,6 +11,7 @@ import { AppController } from './app.controller'
 import { AppService } from './app.service'
 import { ApiHealthController } from './controllers/api-health.controller'
 import { HealthController } from './controllers/health.controller'
+import { QueueHealthService } from './health/queue-health.service'
 import { AdminController } from './admin/admin.controller'
 import { AdminService } from './admin/admin.service'
 import { AlertsModule } from './modules/alerts/alerts.module'
@@ -70,6 +71,7 @@ const websocketModules = process.env.DISABLE_WEBSOCKETS === 'true' ? [] : [Gatew
   providers: [
     AppService,
     AdminService,
+    QueueHealthService,
     // Boot fails on an unknown GUARDIAN_CONSENT_POLICY, or on required_13_15 outside test
     // environments (teen-path finding B-1).
     guardianConsentPolicyBootCheck,

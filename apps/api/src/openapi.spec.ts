@@ -11,6 +11,7 @@ import { listenHttpApp, httpTestUrl } from './testing/loopback-http-app.js'
 import request from 'supertest'
 import { ApiHealthController } from './controllers/api-health.controller'
 import { HealthController } from './controllers/health.controller'
+import { QueueHealthService } from './health/queue-health.service'
 import {
   configureOpenApi,
   isOpenApiEnabled,
@@ -40,6 +41,13 @@ describe('OpenAPI integration', () => {
   beforeEach(async () => {
     const moduleFixture = await Test.createTestingModule({
       controllers: [ApiHealthController, HealthController],
+      // Story 8.3: this spec reads the docs only, so the queue health route needs no Redis.
+      providers: [
+        {
+          provide: QueueHealthService,
+          useValue: { snapshot: () => Promise.resolve({}) },
+        },
+      ],
     }).compile()
 
     // createNestApplication() gives us a real Nest app instance for routing/middleware/docs.

@@ -255,6 +255,46 @@ describe.runIf(process.env.COMMUNITY_REAL_STORAGE_TEST === 'true')(
       await database.drop()
     })
 
+    // Story 8.3 AC3: the orphan sweep reads the bucket only through `listObjects`. A wrong path
+    // shape or a walk that stops early is invisible on the in-memory double, so this runs the real
+    // listing. It lists one folder this run owns and never sweeps, because the bucket is shared with
+    // every other suite in the job.
+    describe('8.3 listObjects against real storage', () => {
+      it('8.3-INT-027 pages a flat listing with full paths and storage timestamps', async () => {
+        const folder = `community/tea-83-${randomUUID()}/`
+        const paths = [`${folder}a.jpg`, `${folder}b.jpg`, `${folder}nested/c.jpg`]
+        created.push(...paths)
+        const before = Date.now() - 60_000
+        for (const path of paths) await put(path, Buffer.from('listing'))
+
+        const adapter = new SupabaseCommunityStorageAdapter()
+        const first = await adapter.listObjects({ prefix: folder, limit: 2 })
+        expect(first.objects).toHaveLength(2)
+        expect(first.nextCursor).not.toBeNull()
+        const second = await adapter.listObjects({
+          prefix: folder,
+          limit: 2,
+          cursor: first.nextCursor!,
+        })
+        expect(second.nextCursor).toBeNull()
+
+        const listed = [...first.objects, ...second.objects]
+        // Full bucket paths, nested folders included, each exactly once.
+        expect(listed.map((object) => object.path).sort()).toEqual([...paths].sort())
+        for (const object of listed) {
+          expect(object.createdAt?.getTime()).toBeGreaterThan(before)
+          expect(object.updatedAt?.getTime()).toBeGreaterThan(before)
+        }
+      })
+
+      it('8.3-INT-027 lists nothing for a prefix no object has', async () => {
+        const adapter = new SupabaseCommunityStorageAdapter()
+        await expect(
+          adapter.listObjects({ prefix: `community/tea-83-empty-${randomUUID()}/` })
+        ).resolves.toEqual({ objects: [], nextCursor: null })
+      })
+    })
+
     describe('what storage itself enforces', () => {
       const adapter = () => new SupabaseCommunityStorageAdapter()
 

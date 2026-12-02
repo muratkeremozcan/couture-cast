@@ -1,6 +1,7 @@
 # Couture Cast Learning Path (step by step)
 
 Updated: 2026-12-01.
+Added Step 106 for CC-8.3, community backend correctness.
 Added Step 105 for AI look ideas on a direct OpenAI provider.
 Added Step 103 for the iOS Home and native Share nightly journeys.
 Added Step 102 for Profile display choices and Today weather freshness.
@@ -190,7 +191,9 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: [Step 105](#step-105-ai-look-ideas-on-a-direct-openai-provider).
+- Latest step: [Step 106](#step-106-community-backend-correctness).
+  Re-screen a failed post, seek the feed index, sweep orphaned photos and count queue jobs.
+- Previous completed step: [Step 105](#step-105-ai-look-ideas-on-a-direct-openai-provider).
   Send look ideas to one pinned OpenAI snapshot with `store: false`, behind the same switches.
 - Previous completed step: [Step 103](#step-103-repair-mobile-nightly-home-and-share-witnesses).
   Verify compact Today Details and the native Share return on owned fixtures.
@@ -412,6 +415,7 @@ Read it before changing or adding a numbered step.
 |  102 | Find display preferences and read Today weather.                             |
 |  103 | Check Today Details and return from native Share to the same Community post. |
 |  105 | Send look ideas straight to one pinned OpenAI model that stores nothing.     |
+|  106 | Re-screen failed posts, page fast, sweep stray photos, count queue jobs.     |
 
 ## Special feature: AI garment tagging
 
@@ -24142,3 +24146,137 @@ CC-8.2. Production enablement waits for deploys after 2026-12-30.
   keeps the CC-7.23 cases and adds secret-free logs and the module binding.
 - [Secret boundary guard](../../apps/api/src/modules/personalization/look-ideas.secret-boundary.spec.ts)
   keeps the key out of web, mobile, packages, fixtures and test workflows.
+
+## Step 106: Community backend correctness
+
+**User/business impact**
+
+An admin retry of a failed Community post screens the post again. The feed keeps a bounded
+cost per page as the band grows. Photos that no row names leave storage. Operators read real
+queue depth from `GET /api/v1/health/queues`.
+
+**Key takeaways**
+
+- A retry has to change the row the worker reads. The processor screens only
+  `pending_review`, so replaying a `review_failed` job alone did nothing and still reported
+  success. The retry moves the post back and bumps the outbox generation in one transaction,
+  then enqueues after commit under the deterministic job id.
+- BullMQ cannot join a PostgreSQL transaction, and `interactiveTransaction` may replay its
+  callback. The re-armed outbox row is what makes the post-commit enqueue durable: if the add
+  fails, the dispatcher enqueues the same generation on its next pass.
+- `queue.add` returns a retained job under the same id. The retry removes a completed or
+  failed job under the previous and the new id first; ordinary dispatch removes nothing, which
+  keeps a duplicate dispatch a no-op.
+- Prisma writes a keyset as `published_at < $c OR (published_at = $c AND id < $i)`, and
+  PostgreSQL sorts the whole matched set for it. The row comparison
+  `(published_at, id) < ($c, $i)` seeks the feed index once and stops at `LIMIT`.
+- The orphan sweep finishes the whole listing and every reference read before its first
+  delete, so an error in either deletes nothing that run. It also aborts past 1000 listing
+  pages or on a page that returns the cursor it was given.
+- A sweep that deletes what "no row names" is only safe where the bucket and the database
+  belong together. It runs only where `COMMUNITY_ORPHAN_OBJECT_SWEEP_ENABLED=true` and never
+  under a local or preview `TEST_ENV` or a Vercel preview, because laptop and E2E workers pair
+  one bucket with an isolated database. A worker booting with the gate off removes the cron.
+
+**Hard-won lessons from the implementation and code review of this story**
+
+- On a cursor page, `published_at IS NOT NULL` next to the row comparison made PostgreSQL
+  count the non-null fraction twice. The estimate fell to about 22 rows on 2000 and the band
+  page planned as a Bitmap Heap Scan plus Sort. The row comparison already rejects a NULL
+  `published_at`, so the predicate is written only on the first page.
+- With Redis refusing connections, closing a BullMQ client whose connection was still
+  initializing left an unhandled rejection that ends a Node process. The health read
+  observes every queue with `Promise.allSettled` and closes each client only after its
+  connection settles.
+- A storage listing may hand back a path outside the requested prefix. The sweep counts it
+  and never deletes it.
+- Review found three costs of a public or operator route that opens Redis clients. The
+  queue health route is single-flight with a 10-second result cache, and its clients skip the
+  `meta` hash write BullMQ's constructor makes. The admin retry first used the shared
+  connection, whose offline queue made `getJob` wait forever on a Redis outage; both now use
+  the fail-fast options and bounded close in one helper. The retry deletes only failure rows
+  recorded before it began, so a failure of the job it starts stays retryable.
+- The reference read batches 500 paths per `= ANY(...)` query. Without an index on
+  `image_object_path` each batch scanned three tables, so a migration adds one per table.
+
+**Story/Task mapping**
+
+Step 106 follows `main` at `88a95ddaf2e6e80b81cf2b155e0c574cc979be58`. It closes the
+Story 6.2b review item RF14 and the 6.1 deferred feed keyset and orphaned object items.
+
+**Story reference**
+
+[Story CC-8.3 spec](../implementation-artifacts/spec-8-3-community-backend-correctness.md).
+
+**Cross-links**
+
+[Step 38](#step-38-community-feed-by-climate-band) for the feed and its cursor, and
+[Step 40](#step-40-community-screening-release-gate-and-hosted-worker) for the hosted worker
+this sweep runs on.
+
+**Sequence to follow**
+
+1. [Admin retry](../../apps/api/src/admin/admin.service.ts) re-arms a `review_failed` post
+   and enqueues through
+   [`enqueueCommunityPostScreening`](../../apps/api/src/modules/community/community-moderation.queue.ts).
+   The [controller](../../apps/api/src/admin/admin.controller.ts) answers 409 for any other
+   status and for comment jobs.
+2. [Feed query](../../apps/api/src/modules/community/community.repository.ts) restates the
+   public visibility rule in SQL and keys the page on the row comparison.
+3. [Storage listing](../../apps/api/src/modules/community/community-storage.adapter.ts) walks
+   `community/` with `listV2`, and the
+   [maintenance service](../../apps/api/src/modules/community/community-maintenance.service.ts)
+   deletes unreferenced objects older than 72 hours. The
+   [scheduler](../../apps/api/src/modules/community/community-maintenance.scheduler.ts) and the
+   [hosted worker](../../apps/api/src/workers/community.bootstrap.ts) run it daily.
+4. [Queue health](../../apps/api/src/health/queue-health.service.ts) reads
+   `Queue.getJobCounts()` under a 2-second deadline, within the
+   [health contract](../../packages/api-client/src/contracts/http/health.ts).
+
+**Task owner map**
+
+- Story 8.3 AC1 owner: re-screen a `review_failed` community post from its dead-letter row in `apps/api/src/admin/admin.service.ts`, mapped to 409 in `apps/api/src/admin/admin.controller.ts`, enqueued through `apps/api/src/modules/community/community-moderation.queue.ts`.
+- Story 8.3 AC2 owner: page the public feed with a row-comparison keyset in `apps/api/src/modules/community/community.repository.ts`.
+- Story 8.3 AC3 owner: delete storage objects no row names in `apps/api/src/modules/community/community-maintenance.service.ts`, listed by `apps/api/src/modules/community/community-storage.adapter.ts`, gated and scheduled by `apps/api/src/modules/community/community-maintenance.scheduler.ts`, `apps/api/src/workers/bootstrap.ts` and `apps/api/src/workers/community.bootstrap.ts`, with path indexes in `packages/db/prisma/migrations/20261201120000_community_image_object_path_indexes/migration.sql`.
+- Story 8.3 AC4 owner: real BullMQ job counts for `GET /api/v1/health/queues` in `apps/api/src/health/queue-health.service.ts`, shaped by `packages/api-client/src/contracts/http/health.ts`.
+- Story 8.3 AC4 step 2 owner: short-lived BullMQ clients that a request opens and closes in `apps/api/src/config/fail-fast-queue.ts`, shared by the queue health read and the admin retry.
+
+**Tests that cover this step**
+
+Unit/repository:
+
+- [Queue health service](../../apps/api/src/health/queue-health.service.spec.ts) covers the
+  six counts and their sum, a rejected read, the deadline, the single-flight read and its
+  cache, and that no Redis detail reaches the body.
+- [Fail-fast queue](../../apps/api/src/config/fail-fast-queue.spec.ts) covers the client
+  options, the operation deadline, and a close that waits for the connection, stops at its
+  bound, forces a disconnect when `QUIT` hangs and never rejects.
+- [Admin controller](../../apps/api/src/admin/admin.controller.spec.ts) maps a refused retry to
+  409 and a Redis deadline to 503 `queue_unavailable`.
+- [Queue health contract](../../packages/api-client/testing/queue-health-contract.spec.ts)
+  accepts both `countsStatus` shapes and rejects each contradictory one.
+- [Admin service](../../apps/api/src/admin/admin.service.spec.ts) covers the fail-fast retry
+  client, its error listener and the swallowed close failure.
+- [Feed repository](../../apps/api/src/modules/community/community.repository.spec.ts) pins
+  the hand-written feed query's predicates and cursor.
+- [Maintenance scheduler](../../apps/api/src/modules/community/community-maintenance.scheduler.spec.ts)
+  covers the orphan sweep gate matrix and the register/remove sync.
+- [Maintenance service](../../apps/api/src/modules/community/community-maintenance.service.spec.ts)
+  covers the repeated cursor and the listing page cap.
+- [Community worker bootstrap](../../apps/api/src/workers/community.bootstrap.spec.ts) runs the
+  orphan sweep at boot and daily only with the gate on.
+
+Integration:
+
+- [Admin retry](../../apps/api/integration/community-admin-retry.integration.spec.ts) runs a
+  real worker on Redis and PostgreSQL and covers refusals, a failed add, a Redis outage, a
+  silent Redis answered with 503, a failure row written mid-retry under a skewed API clock, and
+  banned or consent-lost authors.
+- [Feed pages](../../apps/api/integration/community-feed-keyset.integration.spec.ts) compare
+  every page against a reference order, and the
+  [query plans](../../apps/api/integration/community-feed-query-plan.integration.spec.ts)
+  pin the index seek with no Sort node.
+- [Orphan sweep](../../apps/api/integration/community-orphan-sweep.integration.spec.ts)
+  covers old, young, referenced and foreign paths and a failed listing.
+- [Queue health](../../apps/api/integration/queue-health.integration.spec.ts) covers reachable,
+  refused and silent Redis through the route.

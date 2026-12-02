@@ -1,13 +1,17 @@
 // Learning path Step 38: Community feed by climate band.
+// Learning path Step 106: Community backend correctness (story 8.3, orphan sweep listing guards).
 import { describe, expect, it, vi } from 'vitest'
 import type { PrismaClient } from '@prisma/client'
 import {
   COMMUNITY_ERASURE_LATE_WRITE_WINDOW_MS,
+  COMMUNITY_ORPHAN_OBJECT_GRACE_MS,
+  COMMUNITY_ORPHAN_OBJECT_MAX_LIST_PAGES,
   CommunityMaintenanceService,
   ERASURE_DEADLINE_HOURS,
   STALE_PENDING_REVIEW_MINUTES,
 } from './community-maintenance.service'
 import { InMemoryCommunityStorage } from './community-storage.fake'
+import type { CommunityObjectListing } from './community-storage.adapter'
 
 describe('CommunityMaintenanceService', () => {
   const now = new Date('2026-09-05T12:00:00.000Z')
@@ -391,5 +395,73 @@ describe('CommunityMaintenanceService', () => {
       expect(storage.removed).toEqual([])
       expect(result).toEqual({ objectsDeleted: 0, draftsDeleted: 1 })
     })
+  })
+})
+
+// Story 8.3 review: a listing that never ends must abort the run before any delete, never walk
+// forever. The integration spec (8.3-INT-028/029) proves the same against real PostgreSQL.
+describe('CommunityMaintenanceService.sweepOrphanedObjects listing guards', () => {
+  const now = new Date('2026-12-01T12:00:00.000Z')
+  const old = new Date(now.getTime() - COMMUNITY_ORPHAN_OBJECT_GRACE_MS - 60_000)
+
+  function sweepOver(listObjects: (cursor?: string) => Promise<CommunityObjectListing>) {
+    const storage = new InMemoryCommunityStorage()
+    const remove = vi.spyOn(storage, 'remove')
+    const list = vi
+      .spyOn(storage, 'listObjects')
+      .mockImplementation(({ cursor }) => listObjects(cursor))
+    const queryRaw = vi.fn().mockResolvedValue([])
+    const prisma = { $queryRaw: queryRaw } as unknown as PrismaClient
+    return {
+      service: new CommunityMaintenanceService(prisma, storage),
+      remove,
+      list,
+      queryRaw,
+    }
+  }
+
+  const page = (index: number, nextCursor: string | null): CommunityObjectListing => ({
+    objects: [{ path: `community/p${index}/s.jpg`, createdAt: old, updatedAt: old }],
+    nextCursor,
+  })
+
+  it('aborts with nothing read or deleted when a page hands back the cursor it was given', async () => {
+    const { service, remove, list, queryRaw } = sweepOver((cursor) =>
+      Promise.resolve(page(1, cursor ?? 'first'))
+    )
+
+    await expect(service.sweepOrphanedObjects(now)).rejects.toThrow(/cursor/)
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(queryRaw).not.toHaveBeenCalled()
+    expect(remove).not.toHaveBeenCalled()
+  })
+
+  it('aborts at the page cap with nothing deleted', async () => {
+    let calls = 0
+    const { service, remove, list } = sweepOver(() => {
+      calls += 1
+      return Promise.resolve(page(calls, `page-${calls}`))
+    })
+
+    await expect(service.sweepOrphanedObjects(now)).rejects.toThrow(/pages/)
+    expect(list).toHaveBeenCalledTimes(COMMUNITY_ORPHAN_OBJECT_MAX_LIST_PAGES)
+    expect(remove).not.toHaveBeenCalled()
+  })
+
+  it('still sweeps a listing of exactly the cap', async () => {
+    let calls = 0
+    const { service, remove } = sweepOver(() => {
+      calls += 1
+      return Promise.resolve(
+        page(
+          calls,
+          calls < COMMUNITY_ORPHAN_OBJECT_MAX_LIST_PAGES ? `page-${calls}` : null
+        )
+      )
+    })
+
+    const result = await service.sweepOrphanedObjects(now)
+    expect(result.scanned).toBe(COMMUNITY_ORPHAN_OBJECT_MAX_LIST_PAGES)
+    expect(remove).toHaveBeenCalled()
   })
 })

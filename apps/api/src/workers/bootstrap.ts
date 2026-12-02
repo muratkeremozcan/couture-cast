@@ -21,7 +21,11 @@ import { invalidateRitualCacheForUser } from '../modules/personalization/ritual-
 import { WardrobeRetentionService } from '../modules/wardrobe/wardrobe-retention.service'
 import { SupabaseWardrobeStorageAdapter } from '../modules/wardrobe/wardrobe-storage.adapter'
 import { createCommunityWorkerRuntime } from '../modules/community/community-worker-runtime'
-import { registerCommunityMaintenanceSchedulers } from '../modules/community/community-maintenance.scheduler'
+import {
+  gateCommunityMaintenanceSweeps,
+  registerCommunityMaintenanceSchedulers,
+  syncCommunityOrphanObjectSweepScheduler,
+} from '../modules/community/community-maintenance.scheduler'
 import { createModerationHistoryRetention } from '../modules/moderation/moderation-history.retention'
 import { createModerationSlaSweep } from '../modules/moderation/moderation-sla.sweep'
 import { initializeOpenTelemetry, shutdownOpenTelemetry } from '../instrumentation'
@@ -429,13 +433,15 @@ export async function startWorkers(state: WorkerProcessState) {
         maintenanceRedis,
         logger.child({ feature: 'wardrobe-maintenance' })
       ),
-      community: community.sweeps,
+      // Story 8.3 review: a job left from before the gate turned off must not sweep either.
+      community: gateCommunityMaintenanceSweeps(community.sweeps),
       orphanAuthUsers: { run: community.sweeps.sweepOrphanAuthUsers },
       logger: logger.child({ feature: 'maintenance' }),
     })
 
     await registerMaintenanceSchedulers(maintenanceQueue)
     await registerCommunityMaintenanceSchedulers(maintenanceQueue)
+    await syncCommunityOrphanObjectSweepScheduler(maintenanceQueue)
     await registerModerationSlaScheduler(maintenanceQueue)
     await registerModerationHistoryScheduler(maintenanceQueue)
     if (orphanAuthUserSweepEnabled())

@@ -594,6 +594,8 @@ export function ShareCardComposer({
   const faceHeading = useRef<Text>(null)
   const hideFacesTarget = useRef<View>(null)
   const faceRetryTarget = useRef<View>(null)
+  // A Retry focus requested by a failed face-cover review, served once the failed render commits.
+  const [retryFocusRequest, setRetryFocusRequest] = useState(0)
   const restoreEditorFocus = useRef(false)
   const restorePending = useRef(false)
   const title = useRef<Text>(null)
@@ -750,8 +752,20 @@ export function ShareCardComposer({
   const notifyFaceFailure = () => {
     if (Platform.OS === 'ios')
       AccessibilityInfo.announceForAccessibility(t('shareCardPrivacy.renderFailed'))
-    focusPrivacy(() => faceRetryTarget.current)
+    // Batched with the review's `fail()`, so the request commits with the failed render. Focusing
+    // here instead, a frame that ran before that commit read the Retry ref while the button was
+    // still Review, and TalkBack focus was lost (PR 337, mobile coverage job 143090474373).
+    setRetryFocusRequest((request) => request + 1)
   }
+  const retryFocusFailed = currentDraft?.status === 'failed'
+  useLayoutEffect(() => {
+    // After the commit that rendered Retry, so its ref is attached; a later edit or review that
+    // left the failed state first drops the request.
+    if (retryFocusRequest > 0 && retryFocusFailed)
+      focusPrivacy(() => faceRetryTarget.current)
+    // Keyed on the request alone, so it runs once per failure; `focusPrivacy` checks the
+    // current scope again when its frame runs.
+  }, [retryFocusRequest])
   const reviewCovers = () => {
     if (!privatePreview || !valid || loaded !== presentation) return
     const captured = generation.current

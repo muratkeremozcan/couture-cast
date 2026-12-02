@@ -9,6 +9,7 @@ import { allowsTestOnlySecrets } from '../../config/runtime-environment.js'
 import {
   CommunityMaintenanceService,
   type CommunityBanExpirySweepResult,
+  type CommunityOrphanObjectSweepResult,
   type CommunityErasureSweepResult,
   type CommunityUploadExpirySweepResult,
 } from './community-maintenance.service.js'
@@ -123,6 +124,8 @@ export interface CommunitySweeps {
   sweepExpiredUploads: () => Promise<CommunityUploadExpirySweepResult>
   sweepErasureRequests: () => Promise<CommunityErasureSweepResult>
   sweepExpiredBanHolds: () => Promise<CommunityBanExpirySweepResult>
+  /** Story 8.3: daily bucket reconciliation, deleting objects no row references. */
+  sweepOrphanedObjects: () => Promise<CommunityOrphanObjectSweepResult>
   /** Story 6.12: at-risk and breach alerts, driven by whichever substrate this process has. */
   sweepModerationSla: () => Promise<unknown>
   /** Story 6.13: the daily alert prune and enforcement drift check. */
@@ -544,6 +547,7 @@ export async function createCommunityWorkerRuntime(deps: {
       sweepExpiredUploads: () => maintenance.sweepExpiredUploads(),
       sweepErasureRequests: () => maintenance.sweepErasureRequests(),
       sweepExpiredBanHolds: () => maintenance.sweepExpiredBanHolds(),
+      sweepOrphanedObjects: () => maintenance.sweepOrphanedObjects(),
       sweepModerationSla: () =>
         deps.moderationSla?.run() ?? Promise.resolve({ skipped: 1, recorded: 0 }),
       sweepModerationHistoryRetention: () =>

@@ -35,7 +35,7 @@
       },
       "id": 1,
       "options": {
-        "content": "## Pending custom BullMQ / Redis instrumentation\n\nNo `bull*`, `queue*`, or `redis*` metrics were present in the local Grafana inventory pass.\n\nCurrent repo evidence:\n\n- `apps/api/src/controllers/health.controller.ts` still returns placeholder queue metrics\n- `apps/api/src/config/queues.ts` defines queues but does not expose queue depth metrics\n\nDo not add queue-depth or cache-hit alerts until real metrics exist.",
+        "content": "## Pending custom BullMQ / Redis instrumentation\n\nNo `bull*`, `queue*`, or `redis*` metrics were present in the local Grafana inventory pass.\n\nCurrent repo evidence:\n\n- `GET /api/v1/health/queues` reports per-queue BullMQ job counts (`queueCounts`, summed in `metrics`) from `Queue.getJobCounts()` since Story 8.3, or `countsStatus: unavailable` when Redis does not answer within 2 s\n- those counts are an HTTP snapshot only; nothing exports them as Grafana metrics yet\n\nDo not add queue-depth or cache-hit alerts until a metric source exists.",
         "mode": "markdown"
       },
       "pluginVersion": "11.2.0",

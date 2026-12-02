@@ -50,6 +50,19 @@ export interface CommunityOverwriteCapability {
   expiresAt: Date
 }
 
+/** One stored object as a bucket listing reports it. A timestamp storage did not give is null. */
+export interface CommunityStoredObject {
+  path: string
+  createdAt: Date | null
+  updatedAt: Date | null
+}
+
+export interface CommunityObjectListing {
+  objects: CommunityStoredObject[]
+  /** Pass back as `cursor` for the next page; null when this was the last page. */
+  nextCursor: string | null
+}
+
 export interface CommunityStorage {
   signReadUrl(objectPath: string, expiresInSeconds: number): Promise<string>
   /** One round trip for a whole feed page. Resolves to a path -> URL map. */
@@ -81,6 +94,22 @@ export interface CommunityStorage {
     capability: CommunityOverwriteCapability
   ): Promise<void>
   remove(objectPaths: string[]): Promise<void>
+  /**
+   * Story 8.3: one page of a flat listing of every object under `prefix`, for the orphan
+   * reconciliation sweep. A listing error throws, so a caller never mistakes a failed page for an
+   * empty bucket.
+   */
+  listObjects(options: {
+    prefix: string
+    cursor?: string
+    limit?: number
+  }): Promise<CommunityObjectListing>
+}
+
+function listedTimestamp(value: string | null | undefined): Date | null {
+  if (!value) return null
+  const parsed = new Date(value)
+  return Number.isNaN(parsed.getTime()) ? null : parsed
 }
 
 function storageUnavailable(): ServiceUnavailableException {
@@ -378,6 +407,42 @@ export class SupabaseCommunityStorageAdapter implements CommunityStorage {
     const { error } = await this.storage().remove(objectPaths)
     if (error) {
       throw storageUnavailable()
+    }
+  }
+
+  async listObjects({
+    prefix,
+    cursor,
+    limit = 1000,
+  }: {
+    prefix: string
+    cursor?: string
+    limit?: number
+  }): Promise<CommunityObjectListing> {
+    const { data, error } = await this.storage().listV2({
+      prefix,
+      cursor,
+      limit,
+      with_delimiter: false,
+    })
+    if (error || !data) {
+      throw storageUnavailable()
+    }
+    // A page that says more follows but gives no cursor would end the walk early, and an early end
+    // reads as "the rest of the bucket is not there".
+    if (data.hasNext && !data.nextCursor) {
+      throw storageUnavailable()
+    }
+    return {
+      // A flat listV2 page names each object by its full path from the bucket root (checked against
+      // storage-api v1.32.0). The path is passed through as given: a key outside `prefix` must stay
+      // visibly foreign, so the orphan sweep skips it, and is never rewritten into the prefix.
+      objects: data.objects.map((object) => ({
+        path: object.key ?? object.name,
+        createdAt: listedTimestamp(object.created_at),
+        updatedAt: listedTimestamp(object.updated_at),
+      })),
+      nextCursor: data.hasNext ? (data.nextCursor ?? null) : null,
     }
   }
 }

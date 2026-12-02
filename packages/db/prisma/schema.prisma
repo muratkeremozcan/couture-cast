@@ -892,6 +892,8 @@ model LookbookPost {
   @@index([upload_expires_at])
   @@index([user_id, submitted_at(sort: Desc)])
   @@index([erasure_requested_at, objects_purged_at])
+  /// Story 8.3: the orphan object sweep's reference read looks paths up here.
+  @@index([image_object_path])
 }
 
 /// Story 6.1: the persisted pseudonym a community post is attributed to.
@@ -942,6 +944,8 @@ model CommunityPostReport {
   @@index([origin_post_id])
   @@index([reporter_id])
   @@index([resolved_at, sla_due_at])
+  /// Story 8.3: the orphan object sweep's reference read looks paths up here.
+  @@index([image_object_path])
 }
 
 /// Worker-owned transactional handoff from post publish to moderation screening.
@@ -1209,6 +1213,8 @@ model ModerationEvent {
   @@index([post_id])
   @@index([origin_post_id])
   @@index([flagged_by_id])
+  /// Story 8.3: the orphan object sweep's reference read looks paths up here.
+  @@index([image_object_path])
 }
 
 /// Story 6.11: one row per applied moderation decision or appeal step, and the

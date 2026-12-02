@@ -5,9 +5,11 @@ import type { QueueConfig } from '../../config/queues'
 import {
   buildCommunityModerationJobId,
   COMMUNITY_MODERATION_JOB,
+  COMMUNITY_MODERATION_JOB_OPTIONS,
   COMMUNITY_MODERATION_QUEUE,
   communityModerationJobSchema,
   CommunityModerationQueue,
+  enqueueCommunityPostScreening,
 } from './community-moderation.queue'
 
 const harness = vi.hoisted(() => ({
@@ -152,6 +154,10 @@ describe('CommunityModerationQueue', () => {
       },
       {
         jobId: 'post-1__session-1',
+        // Story 8.3: the producer and the admin retry share one option set, so the attempts and
+        // backoff the queue defaults gave are now stated on the job itself.
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 1000 },
         removeOnComplete: { age: 7 * 24 * 60 * 60 },
         removeOnFail: { age: 7 * 24 * 60 * 60 },
       }
@@ -186,5 +192,85 @@ describe('CommunityModerationQueue', () => {
     await queue.onModuleDestroy()
 
     expect(queueClose).toHaveBeenCalledTimes(1)
+  })
+})
+
+// Story 8.3 AC1: the one enqueue path the producer and the admin retry share.
+describe('enqueueCommunityPostScreening', () => {
+  function queueHolding(states: Record<string, string>) {
+    const removed: string[] = []
+    const added: { name: string; data: unknown; options: unknown }[] = []
+    const queue = {
+      getJob: vi.fn((id: string) =>
+        Promise.resolve(
+          states[id]
+            ? {
+                id,
+                getState: () => Promise.resolve(states[id]),
+                remove: () => {
+                  removed.push(id)
+                  return Promise.resolve()
+                },
+              }
+            : undefined
+        )
+      ),
+      add: vi.fn((name: string, data: unknown, options: unknown) => {
+        added.push({ name, data, options })
+        return Promise.resolve({})
+      }),
+    }
+    return { queue, removed, added }
+  }
+
+  it('removes a retained completed or failed job under a named id before adding the new one', async () => {
+    const { queue, removed, added } = queueHolding({
+      'post-1__session-1': 'failed',
+      'post-1__session-1__g1': 'completed',
+    })
+
+    const jobId = await enqueueCommunityPostScreening(
+      queue as never,
+      { postId: 'post-1', uploadSessionId: 'session-1', generation: 1 },
+      { replaceRetainedIds: ['post-1__session-1', 'post-1__session-1__g1'] }
+    )
+
+    expect(jobId).toBe('post-1__session-1__g1')
+    expect(removed).toEqual(['post-1__session-1', 'post-1__session-1__g1'])
+    expect(added).toEqual([
+      {
+        name: COMMUNITY_MODERATION_JOB,
+        data: { postId: 'post-1', uploadSessionId: 'session-1', generation: 1 },
+        options: { ...COMMUNITY_MODERATION_JOB_OPTIONS, jobId: 'post-1__session-1__g1' },
+      },
+    ])
+  })
+
+  it.each(['waiting', 'delayed', 'active', 'prioritized'])(
+    'leaves a %s job alone, so work still to run is never dropped',
+    async (state) => {
+      const { queue, removed, added } = queueHolding({ 'post-1__session-1': state })
+
+      await enqueueCommunityPostScreening(
+        queue as never,
+        { postId: 'post-1', uploadSessionId: 'session-1', generation: 0 },
+        { replaceRetainedIds: ['post-1__session-1'] }
+      )
+
+      expect(removed).toEqual([])
+      expect(added).toHaveLength(1)
+    }
+  )
+
+  it('removes nothing on an ordinary dispatch, which keeps a duplicate dispatch a no-op', async () => {
+    const { queue, removed } = queueHolding({ 'post-1__session-1': 'completed' })
+
+    await enqueueCommunityPostScreening(queue as never, {
+      postId: 'post-1',
+      uploadSessionId: 'session-1',
+    })
+
+    expect(queue.getJob).not.toHaveBeenCalled()
+    expect(removed).toEqual([])
   })
 })
