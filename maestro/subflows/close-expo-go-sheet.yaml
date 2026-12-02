@@ -77,7 +77,15 @@ appId: ${MAESTRO_APP_ID}
                 label: 'Open the developer menu with its floating Tools button'
       - extendedWaitUntil:
           visible:
+            text: 'Toggle performance monitor'
+          timeout: 10000
+          label: 'The Expo Go developer menu is open'
+      # On the visual shard's small phone (360 x 640 dp) the switch sits below the fold: PR 347
+      # run 46908463641, shard 11, the menu ended at Open DevTools.
+      - scrollUntilVisible:
+          element:
             text: 'Tools button'
+          direction: DOWN
           timeout: 10000
           label: 'The Expo Go developer menu lists its Tools button switch'
       - tapOn:
@@ -86,14 +94,21 @@ appId: ${MAESTRO_APP_ID}
       - runFlow:
           when:
             visible:
-              text: 'Toggle performance monitor'
+              text: 'Toggle performance monitor|Tools button'
           commands:
+            # The menu scrolled to its switch may hold its Close button above the fold.
+            - scrollUntilVisible:
+                element:
+                  text: 'Close'
+                direction: UP
+                timeout: 10000
+                label: 'The Expo Go developer menu shows its Close button'
             - tapOn:
                 text: 'Close'
                 label: 'Close the Expo Go developer menu after hiding the Tools button'
             - extendedWaitUntil:
                 notVisible:
-                  text: 'Toggle performance monitor'
+                  text: 'Toggle performance monitor|Tools button'
                 timeout: 10000
                 label: 'The Expo Go developer menu is gone'
       - extendedWaitUntil:

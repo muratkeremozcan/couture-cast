@@ -1,5 +1,9 @@
+// Learning path Step 117: Epic 8 closeout.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-117-epic-8-closeout
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import burnInConfig from '../../config/.burn-in.config'
 import {
   BURN_IN_MAX_SHARDS,
   BURN_IN_RUNS_PER_SHARD,
@@ -83,6 +87,40 @@ describe('burn-in plan sizing', () => {
     expect(workspaceSources(at('packages/utils/src/index.ts'), root)).toEqual([])
     expect(workspaceSources(at('playwright/support/helpers/api-test.ts'), root)).toEqual(
       []
+    )
+  })
+})
+
+describe('burn-in selection', () => {
+  // The library's own matcher over the committed config, as burn-in-changed.ts loads them.
+  const entry = createRequire(path.resolve(__dirname, '../../../package.json')).resolve(
+    '@seontechnologies/playwright-utils/burn-in'
+  )
+  const { BurnInAnalyzer } = createRequire(entry)('./core/analyzer') as {
+    BurnInAnalyzer: new (
+      config: typeof burnInConfig,
+      options: object
+    ) => { isSkipBurnInFile: (file: string) => boolean }
+  }
+  const analyzer = new BurnInAnalyzer(burnInConfig, {})
+
+  it('leaves real-session and production-only specs to their own lanes', () => {
+    // PR 347 (0314fa163): the generic burn-in picked the changed real-session spec, skipped all
+    // 12 runs outside its stack and failed the PSP check.
+    expect(
+      analyzer.isSkipBurnInFile('playwright/tests/settings-sections-real-session.spec.ts')
+    ).toBe(true)
+    expect(analyzer.isSkipBurnInFile('playwright/tests/prod-status.prod.spec.ts')).toBe(
+      true
+    )
+  })
+
+  it('still burns in an ordinary spec', () => {
+    expect(analyzer.isSkipBurnInFile('playwright/tests/settings-sections.spec.ts')).toBe(
+      false
+    )
+    expect(analyzer.isSkipBurnInFile('playwright/tests/real-session-notes.spec.ts')).toBe(
+      false
     )
   })
 })

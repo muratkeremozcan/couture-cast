@@ -25122,6 +25122,9 @@ story starts from a trusted base.
   below where it is drawn, so the flows open the developer menu with the Android menu key (the
   runner endpoint's `POST /dev-menu`) and switch the button off there. `expo-web-browser` 55 also
   returns to Expo Go Home when a Custom Tab closes, so the flows resume the running experience.
+- The generic Playwright burn-in picked the changed PS-2 spec, which skips outside its own stack, so
+  every burned test skipped and the finish check failed. Burn-in now leaves real-session specs to
+  the real-session burn-in job that already covers them.
 - A private Maestro flow deletes its output because it carries a sign-in code. A failed one now
   leaves `failed-private-flow.json`: command types, statuses and test IDs, never a value.
 - One runner got "Could not find" from Maven Central for four minutes while others resolved the
