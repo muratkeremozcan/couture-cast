@@ -13,6 +13,7 @@ import { buildUniqueId, type ApiRequestFixture } from './api-test'
 import { cleanupWardrobeUserTestData } from './user-test-data'
 import { seedWebSession } from './commerce-session'
 import { localE2EAccessToken } from './local-e2e-token'
+import { SYNTHETIC_EMAIL_DOMAIN } from '../../../scripts/lib/synthetic-account.mjs'
 
 const environment = resolveEnvironmentConfig('local')
 
@@ -57,7 +58,7 @@ export async function signUpAndAuthenticate(
     path: '/api/v1/auth/signup',
     baseUrl: environment.apiBaseUrl,
     body: {
-      email: `${buildUniqueId(prefix, testInfo)}@example.test`,
+      email: `${buildUniqueId(prefix, testInfo)}@${SYNTHETIC_EMAIL_DOMAIN}`,
       birthdate: '1990-06-15',
     },
   })

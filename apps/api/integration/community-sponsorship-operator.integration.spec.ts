@@ -391,7 +391,7 @@ describe('6.7b operator refusals write nothing', () => {
     appMetadata: Record<string, unknown> | null,
     appUserEmail?: string | null
   ): Promise<string> {
-    const email = `actor-${randomUUID()}@sponsorship.test`
+    const email = `actor-${randomUUID()}@synthetic.test`
     if (appUserEmail !== null) {
       await prisma.user.create({ data: { email: appUserEmail ?? email } })
     }
@@ -407,7 +407,7 @@ describe('6.7b operator refusals write nothing', () => {
     [
       {
         name: 'an actor with no auth user',
-        email: () => Promise.resolve(`ghost-${randomUUID()}@sponsorship.test`),
+        email: () => Promise.resolve(`ghost-${randomUUID()}@synthetic.test`),
         stderr: 'actor_auth_user_missing',
       },
       {
@@ -429,11 +429,11 @@ describe('6.7b operator refusals write nothing', () => {
         name: 'an admin whose app_user_id names a user with another email',
         email: async () => {
           const other = await prisma.user.create({
-            data: { email: `other-${randomUUID()}@sponsorship.test` },
+            data: { email: `other-${randomUUID()}@synthetic.test` },
           })
           return authUserWith(
             { app_role: 'admin', app_user_id: other.id },
-            `mirror-${randomUUID()}@sponsorship.test`
+            `mirror-${randomUUID()}@synthetic.test`
           )
         },
         stderr: 'actor_identity_mismatch',
@@ -478,7 +478,7 @@ describe('6.7b operator refusals write nothing', () => {
     ...[
       ['too short', 'agr_01HZX3K4Q8'],
       ['without the prefix', agreementReference().slice(4)],
-      ['an email', 'jane.doe@example.com'],
+      ['an email', 'jane.doe@synthetic.test'],
       ['with spaces', 'agr_01HZX3K4Q8 VJ6T2M9N5R7C1B0'],
       ['a URL', 'https://drive.example.com/agreements/jane-doe'],
       ['a name', 'Jane Doe'],
@@ -742,7 +742,7 @@ describe('6.7b operator atomicity and database constraints', () => {
         '',
         'Partner Campaign',
         'campaign_ended',
-        'jane@example.com',
+        'jane@synthetic.test',
       ]) {
         expect(await refusal(() => insert({ create_reason: reason }))).toMatchObject({
           code: '23514',

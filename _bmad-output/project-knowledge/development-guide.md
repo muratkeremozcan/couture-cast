@@ -317,16 +317,18 @@ so:
   nothing listening the same tree gives 8 failed files, 17 failed, 15 passed, 96
   skipped. That one is unambiguous: the failures name the connection.
 
-**Run one database-backed suite at a time.** Two Vitest processes against a single
-PostgreSQL cross-talk, because the `apps/api` integration suites assert on rows and row
-counts in shared tables. Two full `apps/api` runs started together on 2026-08-18 both
-went red, on different tests each: six failures in one and two in the other, spread
-across `commerce-affiliate-offers`, `commerce-affiliate-clicks`, and
-`commerce-affiliate-webhook`. Every one of those specs passes alone, and six sequential
-full runs of the same tree were green. So a failure in those files after you have
-started a second run is contention, not a flake to chase; finish one run first, then
-re-run to confirm. CI is unaffected: `pr-checks.yml` gives the job its own ephemeral
-`postgres:16-alpine` service container.
+**Scope shared-table assertions to your own run.** The commerce affiliate offer, click and
+webhook specs read back only rows their run created, by their own ids or per-run prefix (the
+pattern `weather-alert-cooldown.integration.spec.ts` uses), and CI runs them as two concurrent
+processes on one database to keep it so. They are the only specs proven concurrency-safe;
+others, such as `community-delivery` and `community-dispatch-guard-pool`, still switch
+`privacy_version` mid-file. New specs follow the per-run pattern.
+
+Throwaway accounts use `@synthetic.test` (`syntheticEmail(label)`), and
+`npm run db:sweep-synthetic` (dry run; `--apply` to delete) clears them from a local
+database with their rows, storage objects and Auth users. It defers accounts with an open
+upload or cleanup window, and with an explicit `DATABASE_URL` it needs that stack's own
+`SUPABASE_URL` and service role key (`--no-storage` only for a database without Storage).
 
 ## Full validation
 

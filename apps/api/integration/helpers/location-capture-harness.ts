@@ -376,7 +376,7 @@ export function useLocationCaptureSuite() {
 
   async function member(harness: Harness): Promise<{ id: string; token: string }> {
     const id = `cc12b-member-${randomUUID()}`
-    await harness.prisma.user.create({ data: { id, email: `${id}@example.com` } })
+    await harness.prisma.user.create({ data: { id, email: `${id}@synthetic.test` } })
     userIds.push(id)
     const token = `token-${id}`
     harness.tokens.set(token, id)

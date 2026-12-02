@@ -22,6 +22,7 @@ import {
 } from './api-test'
 import { seedWebSession } from './commerce-session'
 import { localDatabaseUrl } from '../../../scripts/lib/local-supabase-ports.mjs'
+import { SYNTHETIC_EMAIL_DOMAIN } from '../../../scripts/lib/synthetic-account.mjs'
 import { localE2EAccessToken } from './local-e2e-token'
 import { deletePosts } from '../../../apps/api/integration/helpers/privacy-guards'
 
@@ -176,7 +177,7 @@ export async function signUpCommunityUser(
 ): Promise<string> {
   const response = await request.post(`${apiBaseUrl}/api/v1/auth/signup`, {
     data: {
-      email: `community-e2e-${uniqueSuffix}@example.com`,
+      email: `community-e2e-${uniqueSuffix}@${SYNTHETIC_EMAIL_DOMAIN}`,
       // Adult on purpose, for the reason `communityAccessToken` records.
       birthdate: createBirthdate(30),
     },

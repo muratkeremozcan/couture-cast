@@ -32,6 +32,7 @@ import { createClient } from '@supabase/supabase-js'
 import { config as loadEnv } from 'dotenv'
 import pg from 'pg'
 import { MAESTRO_PINNED_VERSION } from './maestro-version.mjs'
+import { syntheticEmail } from './lib/synthetic-account.mjs'
 import { androidReversePorts } from './lib/story68-native-safety.mjs'
 import { AUTH_PROXY_PORT } from './e2e-real-session/harness.mjs'
 
@@ -208,7 +209,7 @@ function recordIdentity(account) {
 }
 
 async function provisionAccount(admin, { mapping, label }) {
-  const email = `story65-real-${randomUUID()}@example.test`
+  const email = syntheticEmail('story65-real-')
   const signup = await apiJson('POST', '/api/v1/auth/signup', {
     body: { email, birthdate: '1990-06-15' },
   })

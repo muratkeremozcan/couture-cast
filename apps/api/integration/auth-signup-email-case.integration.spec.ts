@@ -35,40 +35,40 @@ afterAll(async () => {
 
 describe('signup email uniqueness ignores case', () => {
   it('rejects a case-variant duplicate with the existing conflict', async () => {
-    const first = await service.signUp({ email: 'Case.Variant@Example.com', ...adult })
-    const duplicate = service.signUp({ email: 'case.variant@example.COM', ...adult })
+    const first = await service.signUp({ email: 'Case.Variant@Synthetic.Test', ...adult })
+    const duplicate = service.signUp({ email: 'case.variant@synthetic.TEST', ...adult })
     await expect(duplicate).rejects.toBeInstanceOf(BadRequestException)
     await expect(duplicate).rejects.toThrow('Email already registered')
     const accounts = await prisma.user.findMany({
-      where: { email: { equals: 'case.variant@example.com', mode: 'insensitive' } },
+      where: { email: { equals: 'case.variant@synthetic.test', mode: 'insensitive' } },
     })
     expect(accounts.map((account) => account.id)).toEqual([first.userId])
     // The stored address is the one the person typed.
-    expect(accounts[0]!.email).toBe('Case.Variant@Example.com')
+    expect(accounts[0]!.email).toBe('Case.Variant@Synthetic.Test')
   })
 
   it('admits exactly one of two concurrent case-variant signups', async () => {
     const outcomes = await Promise.allSettled([
-      service.signUp({ email: 'Race@Example.com', ...adult }),
-      service.signUp({ email: 'race@example.com', ...adult }),
-      service.signUp({ email: 'RACE@EXAMPLE.COM', ...adult }),
+      service.signUp({ email: 'Race@Synthetic.Test', ...adult }),
+      service.signUp({ email: 'race@synthetic.test', ...adult }),
+      service.signUp({ email: 'RACE@SYNTHETIC.TEST', ...adult }),
     ])
     expect(outcomes.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(1)
     for (const outcome of outcomes.filter((outcome) => outcome.status === 'rejected'))
       expect(outcome.reason).toBeInstanceOf(BadRequestException)
     expect(
       await prisma.user.count({
-        where: { email: { equals: 'race@example.com', mode: 'insensitive' } },
+        where: { email: { equals: 'race@synthetic.test', mode: 'insensitive' } },
       })
     ).toBe(1)
   })
 
   it('still admits distinct addresses', async () => {
     await expect(
-      service.signUp({ email: 'one@example.com', ...adult })
+      service.signUp({ email: 'one@synthetic.test', ...adult })
     ).resolves.toBeDefined()
     await expect(
-      service.signUp({ email: 'two@example.com', ...adult })
+      service.signUp({ email: 'two@synthetic.test', ...adult })
     ).resolves.toBeDefined()
   })
 })

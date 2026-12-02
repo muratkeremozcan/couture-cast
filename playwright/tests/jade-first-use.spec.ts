@@ -352,7 +352,7 @@ test.describe('Jade first use on a phone', () => {
           body: {
             user: {
               id: memberId,
-              email: 'jade-capture@example.test',
+              email: 'jade-capture@synthetic.test',
               displayName: null,
               birthdate: null,
               role: 'guardian',

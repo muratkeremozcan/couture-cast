@@ -143,7 +143,7 @@ phoneTest.describe('Garment capture on a phone', () => {
       path: '/api/v1/auth/signup',
       baseUrl: environment.apiBaseUrl,
       body: {
-        email: `${buildUniqueId('garment-capture-phone', testInfo)}@example.test`,
+        email: `${buildUniqueId('garment-capture-phone', testInfo)}@synthetic.test`,
         birthdate: '1990-06-15',
       },
     })

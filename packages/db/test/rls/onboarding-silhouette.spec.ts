@@ -102,7 +102,7 @@ describe.concurrent('guardian-aware RLS policies', () => {
     async ({ scenario: seeded }) => {
       await withRole(
         'authenticated',
-        buildClaims(`admin-${randomUUID()}@example.com`, 'admin'),
+        buildClaims(`admin-${randomUUID()}@synthetic.test`, 'admin'),
         async (client) => {
           const onboarding = await client.query(
             'SELECT "id" FROM public."WardrobeOnboardingState" WHERE "user_id" = $1',
@@ -253,7 +253,7 @@ describe.concurrent('guardian-aware RLS policies', () => {
         'authenticated',
         {
           sub: randomUUID(),
-          email: `spoofed-${randomUUID()}@example.com`,
+          email: `spoofed-${randomUUID()}@synthetic.test`,
           email_verified: true,
           role: 'authenticated',
           user_metadata: { role: 'admin', email: seeded.teenEmail },

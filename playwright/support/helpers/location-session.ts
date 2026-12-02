@@ -28,6 +28,7 @@ import {
 } from './api-test'
 import { seedWebSession } from './commerce-session'
 import { localDatabaseUrl } from '../../../scripts/lib/local-supabase-ports.mjs'
+import { SYNTHETIC_EMAIL_DOMAIN } from '../../../scripts/lib/synthetic-account.mjs'
 import { communityAccessToken, deleteCommunityRowsForUser } from './community-session'
 
 export { expect }
@@ -64,7 +65,7 @@ async function seedAutoArmMember(unique: string): Promise<string> {
     await prisma.user.create({
       data: {
         id: userId,
-        email: `community-e2e-${unique}@example.com`,
+        email: `community-e2e-${unique}@${SYNTHETIC_EMAIL_DOMAIN}`,
         profile: {
           create: {
             birthdate: new Date(createBirthdate(30)),

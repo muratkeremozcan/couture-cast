@@ -430,6 +430,9 @@ describe('assertPublicAuditScreen', () => {
       ['an email in an iTXt', iTXt('Author', 'owner@personal.invalid')],
       ['an email in a tEXt', tEXt('Author', 'owner@personal.invalid')],
       ['a fixture account in a tEXt', tEXt('Author', 'member@cc68.test')],
+      // Story 8.6: throwaway accounts now live in the sweepable namespace.
+      ['a namespace account in a tEXt', tEXt('Author', 'story65-real-x@synthetic.test')],
+      ['a namespace account in a zTXt', zTXt('Comment', 'MEMBER@Synthetic.Test')],
       ['a local path in a tEXt', tEXt('Source', '/Users/runner/work/couture-cast/x.png')],
       ['a private folder in a zTXt', zTXt('Source', 'at /private/var/folders/x')],
       [

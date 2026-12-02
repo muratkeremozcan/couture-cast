@@ -62,7 +62,7 @@ const storageTest = test.extend<{ member: Member }>({
       path: '/api/v1/auth/signup',
       baseUrl: environment.apiBaseUrl,
       body: {
-        email: `${buildUniqueId('wardrobe-upload-storage', testInfo)}@example.test`,
+        email: `${buildUniqueId('wardrobe-upload-storage', testInfo)}@synthetic.test`,
         birthdate: '1990-06-15',
       },
     })

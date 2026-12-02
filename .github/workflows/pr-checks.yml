@@ -103,6 +103,13 @@ jobs:
         if: ${{ !cancelled() && steps.prisma.outcome == 'success' }}
         run: npm run typecheck
 
+      # Story 8.6 AC1: every throwaway account a test tier creates is in @synthetic.test, where the
+      # repository sweep finds it. Here because this job runs whenever any lane wakes, so a change
+      # to any tree the census reads runs it (scripts/ci/lanes.test.mjs holds that).
+      - name: Synthetic account census
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node scripts/ci/synthetic-account-census.mjs
+
   lint:
     name: Lint sources
     runs-on: ubuntu-latest
@@ -381,6 +388,14 @@ jobs:
           # The Prisma and build steps above already did what each workspace's pre-hook repeats.
           COVERAGE_SHARED_DEPS_BUILT: 'true'
         run: npm run test:coverage
+
+      # Story 8.6 AC3: the commerce offer, click and webhook integration specs run as two processes at
+      # once against this job's database, three rounds, and every test in both must pass. They once
+      # asserted on rows another run could write, so two runs started together failed each other.
+      - name: Commerce integration specs under concurrent runs
+        if: ${{ !cancelled() && matrix.shard == 'api' && steps.build.outcome == 'success' && steps.migrations.outcome == 'success' }}
+        timeout-minutes: 5
+        run: node scripts/ci/commerce-concurrency-check.mjs --processes 2 --rounds 3
 
       # The mobile config plugin prebuild suites the coverage run (Vitest) leaves out: widgets, the
       # background task, the font-scale configChanges and the minifiedDebuggable build type. They

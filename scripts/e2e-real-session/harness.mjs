@@ -60,7 +60,28 @@ export const ISOLATED_DATABASE_NAME = /^tea_community_[a-f0-9]{32}$/
  * `playwright/support/helpers/community-real-session.ts`.
  */
 export const REAL_SESSION_EMAIL =
+  /^story65-real-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}@synthetic\.test$/
+
+/**
+ * The exact address shape runs wrote before Story CC-8.6 moved them to `@synthetic.test`. Only
+ * cleanup of recorded identities accepts it, so a run interrupted before the move can still be
+ * cleaned up; nothing provisions it and no OTP is issued for it.
+ */
+export const LEGACY_REAL_SESSION_EMAIL =
   /^story65-real-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}@example\.test$/
+
+/**
+ * True for an address cleanup may resolve and delete: the current harness shape or the exact
+ * legacy one.
+ *
+ * @param {unknown} email
+ */
+export function isRecordedRealSessionEmail(email) {
+  return (
+    typeof email === 'string' &&
+    (REAL_SESSION_EMAIL.test(email) || LEGACY_REAL_SESSION_EMAIL.test(email))
+  )
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -170,8 +191,7 @@ export function selectRecordedUsers(rows) {
   const pendingSeen = new Set()
   for (const row of rows) {
     const label = typeof row.label === 'string' ? row.label : 'unlabelled'
-    const harnessEmail =
-      typeof row.email === 'string' && REAL_SESSION_EMAIL.test(row.email)
+    const harnessEmail = isRecordedRealSessionEmail(row.email)
     if (row.pending === true) {
       if (!harnessEmail || row.authUserId !== undefined) {
         refused.push(label)

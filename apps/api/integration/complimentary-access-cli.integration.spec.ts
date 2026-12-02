@@ -110,7 +110,7 @@ const revokeArgs = (
 ]
 
 async function newMember() {
-  const email = `canary-614-member-${randomUUID()}@example.test`
+  const email = `canary-614-member-${randomUUID()}@synthetic.test`
   const user = await prisma.user.create({ data: { email } })
   return { email, id: user.id }
 }
@@ -266,7 +266,7 @@ describe('complimentary access command', () => {
 
   it('I-CLI-ACTOR-NONADMIN: an actor without app_role admin writes nothing', async () => {
     const member = await newMember()
-    const email = `not-admin-${randomUUID()}@example.test`
+    const email = `not-admin-${randomUUID()}@synthetic.test`
     await prisma.user.create({ data: { email } })
     await insertAuthUser(prisma, email, { app_role: 'member' })
     const before = await snapshot()
@@ -281,21 +281,21 @@ describe('complimentary access command', () => {
 
     refusal(
       await cli(
-        grantArgs(member.email, CANARY_REASON, `nobody-${randomUUID()}@example.test`)
+        grantArgs(member.email, CANARY_REASON, `nobody-${randomUUID()}@synthetic.test`)
       ),
       'actor_auth_user_missing'
     )
 
-    const orphan = `orphan-${randomUUID()}@example.test`
+    const orphan = `orphan-${randomUUID()}@synthetic.test`
     await insertAuthUser(prisma, orphan, { app_role: 'admin' })
     refusal(
       await cli(grantArgs(member.email, CANARY_REASON, orphan)),
       'actor_app_user_missing'
     )
 
-    const authEmail = `auth-${randomUUID()}@example.test`
+    const authEmail = `auth-${randomUUID()}@synthetic.test`
     const other = await prisma.user.create({
-      data: { email: `other-${randomUUID()}@example.test` },
+      data: { email: `other-${randomUUID()}@synthetic.test` },
     })
     await insertAuthUser(prisma, authEmail, { app_role: 'admin', app_user_id: other.id })
     refusal(
@@ -309,7 +309,7 @@ describe('complimentary access command', () => {
   it('I-CLI-MEMBER-MISSING: an unknown member email writes nothing', async () => {
     const before = await snapshot()
     refusal(
-      await cli(grantArgs(`ghost-${randomUUID()}@example.test`)),
+      await cli(grantArgs(`ghost-${randomUUID()}@synthetic.test`)),
       'member_not_found'
     )
     expect(await snapshot()).toEqual(before)
@@ -366,7 +366,7 @@ describe('complimentary access command', () => {
     for (const args of [
       [],
       ['grant'],
-      ['grant', '--actor-email', 'a@example.test'],
+      ['grant', '--actor-email', 'a@synthetic.test'],
       ['erase'],
     ]) {
       const run = await cli(args)
@@ -423,7 +423,7 @@ describe('complimentary access command', () => {
     const codes = new Set<string>()
     for (const run of [
       await cli(revokeArgs(member.email)),
-      await cli(grantArgs(`ghost-${randomUUID()}@example.test`)),
+      await cli(grantArgs(`ghost-${randomUUID()}@synthetic.test`)),
     ])
       codes.add(/\(([a-z_]+)\)/.exec(run.stderr[0]!)![1]!)
     for (const code of codes) expect(CLOSED_CODES).toContain(code)

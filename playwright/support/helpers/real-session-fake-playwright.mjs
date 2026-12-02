@@ -64,7 +64,7 @@ if (role === 'leader') {
   const label = (step, index) => `${name}-${step}-${index}`
   for (let index = 0; ; index++) {
     await waitFor(label('go', index))
-    const email = `story65-real-${randomUUID()}@example.test`
+    const email = `story65-real-${randomUUID()}@synthetic.test`
     const row = {
       email,
       appUserId: null,

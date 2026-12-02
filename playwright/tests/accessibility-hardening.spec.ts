@@ -66,7 +66,7 @@ function installAuthenticatedProfile(
       ? {
           user: {
             id: 'guardian-accessibility',
-            email: 'guardian-accessibility@example.com',
+            email: 'guardian-accessibility@synthetic.test',
             displayName: 'Accessibility Guardian',
             birthdate: '1987-03-04T00:00:00.000Z',
             role: 'guardian',
@@ -83,7 +83,7 @@ function installAuthenticatedProfile(
       : {
           user: {
             id: 'teen-accessibility',
-            email: 'teen-accessibility@example.com',
+            email: 'teen-accessibility@synthetic.test',
             displayName: 'Accessibility Teen',
             birthdate: '2011-04-15T00:00:00.000Z',
             role: 'teen',
@@ -326,7 +326,7 @@ test.describe('Story 3.8 interaction states', () => {
     interceptNetworkCall,
   }) => {
     await openStablePage(page, '/signup', interceptNetworkCall)
-    await page.getByLabel('Email').fill('teen@example.com')
+    await page.getByLabel('Email').fill('teen@synthetic.test')
     await page.getByLabel('Birthdate').fill('2020-01-01')
     await page.getByRole('button', { name: 'Create account' }).click()
     await expect(page.getByTestId('signup-error-message')).toBeVisible()
@@ -350,7 +350,7 @@ test.describe('Story 3.8 interaction states', () => {
       },
     })
     await openStablePage(page, '/signup', interceptNetworkCall)
-    await page.getByLabel('Email').fill('adult@example.com')
+    await page.getByLabel('Email').fill('adult@synthetic.test')
     await page.getByLabel('Birthdate').fill('1996-01-01')
     await page.getByRole('button', { name: 'Create account' }).click()
     await expect(page.getByTestId('signup-success-message')).toBeVisible()

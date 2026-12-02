@@ -23,7 +23,7 @@ const MEMBER_B = 'synthetic-look-ideas-budget-b'
 beforeAll(async () => {
   await database.migrate()
   await prisma.user.createMany({
-    data: [MEMBER_A, MEMBER_B].map((id) => ({ id, email: `${id}@example.com` })),
+    data: [MEMBER_A, MEMBER_B].map((id) => ({ id, email: `${id}@synthetic.test` })),
   })
 }, 60_000)
 
@@ -78,7 +78,7 @@ describe('CC-7.23 persistent look-ideas budgets', () => {
 
   it('deletes the account quota with its member and keeps aggregate spend', async () => {
     const member = await prisma.user.create({
-      data: { email: 'synthetic-quota-erasure@example.com' },
+      data: { email: 'synthetic-quota-erasure@synthetic.test' },
     })
     await expect(service.generate(member.id, INPUT)).resolves.toHaveLength(3)
     await expect(
