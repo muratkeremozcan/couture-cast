@@ -1,0 +1,20 @@
+# Learning path Step 111: Expo SDK 55 upgrade.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
+# Story 6.15b review finding 7 (spec-6-15 D13, iOS simulator): the runner sent the app's
+# language-screen link (UPGRADE_LINK) to the updated app; iOS may first ask to open it in the
+# app. The link must land on the language screen, inside the app's scene.
+appId: ${MAESTRO_APP_ID}
+---
+- extendedWaitUntil:
+    visible: 'Open'
+    timeout: 5000
+    optional: true
+- runFlow:
+    when:
+      visible: 'Open'
+    commands:
+      - tapOn: 'Open'
+- extendedWaitUntil:
+    visible:
+      id: 'settings-language-screen'
+    timeout: 30000

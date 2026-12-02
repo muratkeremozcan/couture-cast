@@ -63,6 +63,8 @@ describe('owned background services in native CI', () => {
       [`${ios} ios-shard`]: 3,
       [`${ios} ios-expo-go`]: 3,
       [`${ios} ios-live-font`]: 3,
+      // Story 6.15b review finding 7 (learning path Step 111): the D13 simulator upgrade.
+      [`${ios} ios-upgrade`]: 3,
     })
   })
 

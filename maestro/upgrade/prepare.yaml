@@ -1,0 +1,25 @@
+# Learning path Step 111: Expo SDK 55 upgrade.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
+# Story 6.15b review finding 7 (spec-6-15 D13): on the previous step's Release build, signed in,
+# choose ${MAESTRO_LOCALE} and the dark appearance on the language screen, then open Home so the
+# ritual is fetched and cached under that locale. scripts/run-upgrade-journey.mjs runs it, with
+# UPGRADE_DARK the dark appearance's label in ${MAESTRO_LOCALE}.
+appId: ${MAESTRO_APP_ID}
+---
+- runFlow: ../story65/set-locale.yaml
+# set-locale.yaml ends on the language screen, whose display controls lead it.
+- scrollUntilVisible:
+    element:
+      text: ${UPGRADE_DARK}
+    direction: UP
+    centerElement: false
+    timeout: 15000
+- tapOn:
+    text: ${UPGRADE_DARK}
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      text: ${UPGRADE_DARK}
+      checked: true
+    timeout: 15000
+- runFlow: home-ritual.yaml

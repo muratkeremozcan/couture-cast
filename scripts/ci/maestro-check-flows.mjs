@@ -74,6 +74,16 @@ export const CHECKED_FLOWS = Object.freeze([
   // Story 6.15 F-00i: the text layout probe fixture (scripts/run-live-font-proof.mjs).
   'maestro/live-font/text-clip-fixture.yaml',
   'maestro/live-font/compact-home-figure.yaml',
+  // Story 6.15b review finding 7 (learning path Step 111): the D13 upgrade journey
+  // (scripts/run-upgrade-journey.mjs).
+  'maestro/upgrade/prepare.yaml',
+  'maestro/upgrade/home-ritual.yaml',
+  'maestro/upgrade/session.yaml',
+  'maestro/upgrade/open-language.yaml',
+  'maestro/upgrade/locale.yaml',
+  'maestro/upgrade/theme.yaml',
+  'maestro/upgrade/deep-link.yaml',
+  'maestro/upgrade/resume.yaml',
 ])
 
 // The pinned install on CI, the PATH binary on a developer machine.

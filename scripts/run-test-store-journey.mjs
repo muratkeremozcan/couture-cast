@@ -483,10 +483,16 @@ const label = `test-store-${platform}-${build}-${server}-${scenario}`
 const { writeManifest } = await import(
   new URL('./lib/evidence-manifest.mjs', import.meta.url).href
 )
+// Story 6.15b review finding 7 (learning path Step 111): the D15 upgrade leg of android-native.yml
+// pays on the previous step's build, made in its own worktree of the base commit, so its manifest
+// reads that commit's inputs from git; only a build of this checkout's HEAD is held to a clean
+// tree here, as writeManifest refuses any other commit under that rule.
+const headSha = rev('HEAD')
 const manifests = writeArtifactManifests({
   out,
   cwd: root,
-  manifest: writeManifest,
+  manifest: (options) =>
+    writeManifest({ ...options, requireClean: options.rev === headSha }),
   artifacts: [
     { name: `${label}-installed`, file: artifact, rev: buildSha },
     ...(overInstallArtifact

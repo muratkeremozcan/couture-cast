@@ -32,6 +32,15 @@
 #                             its proof dir, input manifest included, as
 #                             android-live-font-proof-<build>-<screen>. About 55 to 90 minutes a
 #                             leg, a Release leg about 12 more; limit 150.
+#   android-test-store        Story 6.15b review finding 7 (spec-6-15 D15): the RevenueCat Test
+#                             Store journey, --server local, five legs (debug and minifiedDebuggable,
+#                             purchase and restore, and the paid over-install from the previous
+#                             step). The only job that reads a secret: the Test Store project's two
+#                             keys, in four steps that build nothing. About 45 to 70 minutes a leg;
+#                             limit 120.
+#   android-upgrade           Story 6.15b review finding 7 (spec-6-15 D13): the previous step's
+#                             Release build used, then this head's installed over it, and what the
+#                             member had checked. About 75 to 100 minutes; limit 150.
 #
 # Every emulator job stops the build's Gradle and Kotlin daemons before the emulator boots
 # (scripts/ci/stop-gradle-daemons.sh): they held about 5.5 GB of the runner's 16 GB through the
@@ -565,6 +574,419 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: android-live-font-host-${{ matrix.build }}-${{ matrix.screen }}
+          path: _bmad-output/test-artifacts/story-6-8/runtime/public-evidence/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Clean exact owned runtime
+        if: always()
+        run: node scripts/e2e-share-card/cleanup.mjs
+
+  # Learning path Step 111: Expo SDK 55 upgrade.
+  # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
+  #
+  # Story 6.15b review finding 7 (spec-6-15 D15, coordinator option A): the RevenueCat Test Store
+  # journey (scripts/run-test-store-journey.mjs, --server local) on an API 36 emulator, one leg
+  # per build and scenario (scripts/ci/android-test-store-legs.mjs): debug and the TEA-17
+  # minifiedDebuggable type, purchase and restore, plus debug-upgrade, which pays on the previous
+  # step's debug build (scripts/ci/upgrade-base.mjs: the merge base with main, or on main HEAD's
+  # first parent, built in its own worktree by scripts/ci/upgrade-builds.mjs) and installs this
+  # head's over the paid install under the pinned test key (TEA-19). It serves every SDK step
+  # (CC-6.15b to CC-6.15e), so no SDK is named here.
+  #
+  # The Test Store project's two keys are GitHub secrets. scripts/ci/test-store-ci-keys.mjs
+  # refuses a public key without the test_ prefix before anything is installed, and only four
+  # steps see a key: that check, the local API (TEST_ENV=local, the secret key only), the step that
+  # hands both to the journey as a file, and the scan that keeps both out of the evidence. No
+  # build step sees either: the debuggable builds load the Test Store key from Metro at run time,
+  # and no step here builds a Release app (scripts/ci/android-native-workflow.mjs holds both).
+  # Each leg takes about 45 to 70 minutes: setup 12, the build 10 to 15 (the upgrade leg adds the
+  # base install and build, about 15), the API stack beside the build, the emulator 5, the
+  # journey 10 to 25; limit 120. No pull request runs it.
+  android-test-store:
+    name: Android Test Store (${{ matrix.leg }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [debug-purchase, debug-restore, minified-purchase, minified-restore, debug-upgrade]
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      MAESTRO_CLI_NO_ANALYTICS: '1'
+      # The job owns this Redis service, so no other stack shares the run's queues.
+      REDIS_URL: redis://127.0.0.1:6379
+      TEST_STORE_LEG: ${{ matrix.leg }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The upgrade leg finds the previous step through origin/main's history.
+          fetch-depth: 0
+      # First step after checkout: every later step reads the CI Supabase ports
+      # (.github/supabase-ci-ports.env) and LOCAL_DATABASE_URL from here.
+      - name: Configure the CI Supabase host ports
+        uses: ./.github/actions/configure-ci-supabase-ports
+      - name: Free runner disk
+        uses: ./.github/actions/free-runner-disk
+      # Loads the cached Supabase images while the dependencies install.
+      - name: Preload the Supabase images
+        uses: ./.github/actions/preload-supabase-images
+      # Before anything is installed or built: node and the repository only.
+      - name: Refuse Test Store keys that are not the Test Store project's
+        id: test_store_keys
+        env:
+          REVENUECAT_TEST_STORE_API_KEY: ${{ secrets.REVENUECAT_TEST_STORE_API_KEY }}
+          REVENUECAT_TEST_STORE_SECRET_API_KEY: ${{ secrets.REVENUECAT_TEST_STORE_SECRET_API_KEY }}
+        run: node scripts/ci/test-store-ci-keys.mjs check
+      - name: Setup Node environment
+        uses: ./.github/actions/install
+        with:
+          install-command: npm ci
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      # NDK 27.1.12297006, CMake, build tools and the platform the Gradle build needs, with
+      # retries, before Gradle runs: Gradle's own one-shot download of the NDK hit a 429 and
+      # failed android36-controls in main run 43927343722 (scripts/ci/android-sdk-install.sh).
+      - name: Install the Android SDK packages Gradle builds with
+        # Normally about a minute; the script holds every attempt to a 420 s budget.
+        timeout-minutes: 8
+        run: bash scripts/ci/android-sdk-install.sh --gradle
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - name: Start local Supabase services
+        id: supabase
+        uses: ./.github/actions/start-local-supabase
+        # Normal start 2 minutes (p95 2.4, 300 runs); a stuck one fails here, named.
+        timeout-minutes: 10
+      - name: Upload the Supabase start log
+        # The start's own log names the command that failed or hung.
+        if: ${{ !cancelled() && steps.supabase.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: supabase-start-log-${{ github.job }}-${{ matrix.leg }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/supabase-start/start.log
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Stop the Supabase containers a failed start left
+        if: ${{ always() && steps.supabase.outcome == 'failure' }}
+        timeout-minutes: 2
+        run: timeout --kill-after=10 90 npx supabase stop --no-backup
+      - name: Build the Prisma client and the shared packages
+        run: |
+          npm run db:generate
+          npm run build:packages
+      # Beside the build: the launcher migrates, seeds, builds the API and starts it with its
+      # workers. It records its exit status, so an early crash is reported by name. TEST_ENV=local
+      # and the Test Store project's secret key, nothing else from RevenueCat.
+      - name: Start the local API with the Test Store secret key
+        id: api
+        env:
+          TEST_ENV: local
+          DATABASE_URL: ${{ env.LOCAL_DATABASE_URL }}
+          PORT: '4000'
+          API_LISTEN_HOST: 127.0.0.1
+          COMMUNITY_SCREENING_EVIDENCE_MODE: fixture
+          POSTHOG_API_KEY: ''
+          REVENUECAT_SECRET_API_KEY: ${{ secrets.REVENUECAT_TEST_STORE_SECRET_API_KEY }}
+        run: |
+          (set +e; node scripts/start-api-e2e-with-workers.mjs > "$RUNNER_TEMP/test-store-api.log" 2>&1; echo $? > "$RUNNER_TEMP/test-store-api.exit") &
+      - name: Generate the Android project
+        working-directory: apps/mobile
+        env:
+          CI: '1'
+          EXPO_NO_GIT_STATUS: '1'
+        run: npx expo prebuild --platform android --no-install
+      - name: Fetch the Gradle wrapper
+        run: bash scripts/ci/fetch-gradle-wrapper.sh apps/mobile/android
+      - name: Build this head's debuggable app
+        id: test_store_build
+        timeout-minutes: 40
+        run: node scripts/ci/android-test-store-legs.mjs build
+      - name: Find the previous step's commit
+        id: upgrade_base
+        if: ${{ !cancelled() && matrix.leg == 'debug-upgrade' }}
+        run: node scripts/ci/upgrade-base.mjs >> "$GITHUB_OUTPUT"
+      # The previous step's debug build, from its own worktree and install, signed with the pinned
+      # test key like this head's; it is the paid install the head build goes over.
+      - name: Build the previous step's debug app
+        id: base_build
+        if: ${{ !cancelled() && steps.upgrade_base.outcome == 'success' }}
+        timeout-minutes: 45
+        env:
+          UPGRADE_BASE_SHA: ${{ steps.upgrade_base.outputs.sha }}
+        run: |
+          node scripts/ci/upgrade-builds.mjs base-checkout
+          node scripts/ci/upgrade-builds.mjs test-store-base
+      # The build's Gradle daemon, Kotlin compile daemons and javac workers would idle through the
+      # emulator step: about 5.5 GB of the runner's 16 GB (diag run 44008046979).
+      - name: Stop the build's Gradle and Kotlin daemons
+        run: bash scripts/ci/stop-gradle-daemons.sh apps/mobile/android
+      - name: Wait for the local API
+        timeout-minutes: 20
+        run: |
+          until curl -fsS --max-time 5 http://127.0.0.1:4000/api/health > /dev/null; do
+            if [ -f "$RUNNER_TEMP/test-store-api.exit" ]; then
+              echo "::error::the local API stack exited with status $(cat "$RUNNER_TEMP/test-store-api.exit") before it answered"
+              exit 1
+            fi
+            sleep 5
+          done
+      - name: Hand the Test Store keys to the journey
+        id: test_store_secrets_env
+        env:
+          REVENUECAT_TEST_STORE_API_KEY: ${{ secrets.REVENUECAT_TEST_STORE_API_KEY }}
+          REVENUECAT_TEST_STORE_SECRET_API_KEY: ${{ secrets.REVENUECAT_TEST_STORE_SECRET_API_KEY }}
+        run: node scripts/ci/test-store-ci-keys.mjs write "$RUNNER_TEMP/test-store.env"
+      - name: Install the pinned Maestro CLI
+        run: node scripts/maestro-install.mjs
+      - name: Enable and verify Android hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          # trigger only queues the uevent; wait until the rule has applied before testing.
+          sudo udevadm settle --timeout=30
+          ls -l /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+      # The journey exits nonzero unless every step of the leg passed, and that fails the leg.
+      - name: Test Store journey of this leg
+        id: test_store_journey
+        timeout-minutes: 60
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          UPGRADE_BASE_SHA: ${{ steps.upgrade_base.outputs.sha }}
+          UPGRADE_HEAD_SHA: ${{ steps.upgrade_base.outputs.head }}
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: true
+          script: node scripts/ci/android-test-store-legs.mjs run
+      - name: Report a local API stack that exited
+        if: always()
+        # The log stays private: it can carry the stack's credentials.
+        run: |
+          if [ -f "$RUNNER_TEMP/test-store-api.exit" ]; then
+            echo "::error::the local API stack exited early with status $(cat "$RUNNER_TEMP/test-store-api.exit")"
+            exit 1
+          fi
+      # The journey writes redacted records only and quarantines a leak it finds; this scan also
+      # refuses either Test Store key in any form before the evidence uploads.
+      - name: Refuse to upload Test Store evidence that holds a key
+        id: test_store_scan
+        if: ${{ !cancelled() && steps.test_store_journey.outcome != 'skipped' }}
+        env:
+          REVENUECAT_TEST_STORE_API_KEY: ${{ secrets.REVENUECAT_TEST_STORE_API_KEY }}
+          REVENUECAT_TEST_STORE_SECRET_API_KEY: ${{ secrets.REVENUECAT_TEST_STORE_SECRET_API_KEY }}
+        run: node scripts/check-artifact-secrets.mjs --names REVENUECAT_TEST_STORE_API_KEY,REVENUECAT_TEST_STORE_SECRET_API_KEY "$RUNNER_TEMP/android-test-store/evidence"
+      - name: Collect the Test Store evidence
+        if: ${{ !cancelled() && steps.test_store_scan.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-store-${{ matrix.leg }}
+          path: ${{ runner.temp }}/android-test-store/evidence/
+          retention-days: 7
+          if-no-files-found: error
+
+  # Learning path Step 111: Expo SDK 55 upgrade.
+  # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
+  #
+  # Story 6.15b review finding 7 (spec-6-15 D13, CX-09): the installed-predecessor upgrade on an
+  # API 36 emulator. scripts/ci/upgrade-base.mjs finds the previous step (the merge base with
+  # main, or on main HEAD's first parent); scripts/ci/upgrade-builds.mjs builds, every one under
+  # the pinned test key, its Story 6.8 debug client and Release proof build in its own worktree,
+  # and this head's Release proof build. scripts/run-upgrade-journey.mjs signs in on the base
+  # debug client (on the base's own Metro), installs the base Release build over it, picks a
+  # language and the dark appearance, warms the ritual cache and lets the ritual task register,
+  # then installs the head Release build with install -r (no uninstall, no data clear) and checks
+  # the install, the task, the cache (API paused), the session, the language and the appearance
+  # (scripts/lib/upgrade-retention.mjs). It serves every SDK step, CC-6.15b to CC-6.15e. About 75
+  # to 100 minutes: setup 12, the base install 6, three builds 10 to 15 each (Gradle reads main's
+  # cache), the emulator 5, the journey 15 to 25; limit 150. No pull request runs it.
+  android-upgrade:
+    name: Android upgrade from the previous step
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      PLAYWRIGHT_SKIP_DB_RESET: 'true'
+      CC68_HARNESS_DIR: _bmad-output/test-artifacts/story-6-8/runtime
+      MAESTRO_CLI_NO_ANALYTICS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The previous step is found through origin/main's history.
+          fetch-depth: 0
+      # First step after checkout: every later step reads the CI Supabase ports
+      # (.github/supabase-ci-ports.env) and LOCAL_DATABASE_URL from here.
+      - name: Configure the CI Supabase host ports
+        uses: ./.github/actions/configure-ci-supabase-ports
+      - name: Free runner disk
+        uses: ./.github/actions/free-runner-disk
+      # Loads the cached Supabase images while the dependencies install.
+      - name: Preload the Supabase images
+        uses: ./.github/actions/preload-supabase-images
+      - name: Find the previous step's commit
+        id: upgrade_base
+        run: node scripts/ci/upgrade-base.mjs >> "$GITHUB_OUTPUT"
+      - name: Setup Node environment
+        uses: ./.github/actions/install
+        with:
+          install-command: npm ci
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      # NDK 27.1.12297006, CMake, build tools and the platform the Gradle build needs, with
+      # retries, before Gradle runs: Gradle's own one-shot download of the NDK hit a 429 and
+      # failed android36-controls in main run 43927343722 (scripts/ci/android-sdk-install.sh).
+      - name: Install the Android SDK packages Gradle builds with
+        # Normally about a minute; the script holds every attempt to a 420 s budget.
+        timeout-minutes: 8
+        run: bash scripts/ci/android-sdk-install.sh --gradle
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - name: Start local Supabase services
+        id: supabase
+        uses: ./.github/actions/start-local-supabase
+        # Normal start 2 minutes (p95 2.4, 300 runs); a stuck one fails here, named.
+        timeout-minutes: 10
+      - name: Upload the Supabase start log
+        # The start's own log names the command that failed or hung.
+        if: ${{ !cancelled() && steps.supabase.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: supabase-start-log-${{ github.job }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/supabase-start/start.log
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Stop the Supabase containers a failed start left
+        if: ${{ always() && steps.supabase.outcome == 'failure' }}
+        timeout-minutes: 2
+        run: timeout --kill-after=10 90 npx supabase stop --no-backup
+      # The isolated UUID runtime writes the public build env both trees' builds read.
+      - name: Prepare isolated UUID runtime and built renderer
+        id: runtime
+        run: |
+          npm run db:generate
+          npm run build:packages
+          npm run build --workspace api
+          node scripts/e2e-share-card/prepare.mjs
+          node scripts/lib/story68-built-render.mjs
+          node scripts/maestro-install.mjs
+      - name: Install the previous step in its own worktree
+        id: base_checkout
+        timeout-minutes: 20
+        env:
+          UPGRADE_BASE_SHA: ${{ steps.upgrade_base.outputs.sha }}
+        run: node scripts/ci/upgrade-builds.mjs base-checkout
+      # Through each tree's own harness, which stages Worklets for every build.
+      - name: Build the previous step's and this head's apps
+        id: upgrade_builds
+        timeout-minutes: 90
+        run: node scripts/ci/upgrade-builds.mjs android-d13
+      - name: Stop the build's Gradle and Kotlin daemons
+        run: bash scripts/ci/stop-gradle-daemons.sh apps/mobile/android
+      # After the builds. Metro serves the previous step's bundle to its debug client, from its
+      # worktree; the auth proxy and the API are this head's. Each records its exit status.
+      - name: Start the owned auth and API and the previous step's Metro
+        run: |
+          (set +e; node scripts/e2e-share-card/auth.mjs > /tmp/cc68-auth.log 2>&1; echo $? > /tmp/cc68-auth.exit) &
+          (set +e; node scripts/run-story68-native.mjs serve > /tmp/cc68-api.log 2>&1; echo $? > /tmp/cc68-api.exit) &
+          (set +e; cd "$RUNNER_TEMP/upgrade-base" && node scripts/run-story68-native.mjs metro --platform android --harness "$GITHUB_WORKSPACE/$CC68_HARNESS_DIR" > /tmp/cc68-metro.log 2>&1; echo $? > /tmp/cc68-metro.exit) &
+      - name: Enable and verify Android hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          # trigger only queues the uevent; wait until the rule has applied before testing.
+          sudo udevadm settle --timeout=30
+          ls -l /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+      # Retry and verify the image before the emulator runner attempts its one-shot install.
+      - name: Install the Android system image
+        timeout-minutes: 8
+        env:
+          SDK_PACKAGES: system-images;android-36;google_apis_playstore;x86_64
+        run: bash scripts/ci/android-sdk-install.sh
+      # The driver exits nonzero unless every retained item passed, and that fails the job.
+      - name: Upgrade from the previous step's Release build
+        id: upgrade
+        timeout-minutes: 45
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          UPGRADE_BASE_SHA: ${{ steps.upgrade_base.outputs.sha }}
+          UPGRADE_HEAD_SHA: ${{ steps.upgrade_base.outputs.head }}
+        with:
+          api-level: 36
+          avd-name: cc68-api36
+          target: google_apis_playstore
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: true
+          script: node scripts/run-upgrade-journey.mjs --platform android --device emulator-5554 --base-debug "$RUNNER_TEMP/upgrade/base-story68-debug.apk" --base "$RUNNER_TEMP/upgrade/base-story68-release.apk" --head "$RUNNER_TEMP/upgrade/head-story68-release.apk" --out "$RUNNER_TEMP/android-upgrade"
+      - name: Report owned background service exits
+        if: always()
+        # Logs stay private: they can carry owned-runtime credentials.
+        run: |
+          status=0
+          for service in auth api metro; do
+            if [ -f "/tmp/cc68-$service.exit" ]; then
+              echo "::error::owned $service service exited early with status $(cat "/tmp/cc68-$service.exit"); its private log has $(wc -l < "/tmp/cc68-$service.log") lines"
+              status=1
+            fi
+          done
+          exit "$status"
+      # The repository is public. The report and the Maestro output show the job's loopback
+      # fixtures only; the scan fails on any non-anon JWT or long owned environment value first.
+      - name: Refuse to upload upgrade evidence that embeds a secret
+        id: upgrade_scan
+        if: ${{ !cancelled() && steps.upgrade.outcome != 'skipped' }}
+        run: node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/android-upgrade" "$CC68_HARNESS_DIR"
+      - name: Collect the upgrade evidence
+        if: ${{ !cancelled() && steps.upgrade_scan.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-upgrade
+          path: ${{ runner.temp }}/android-upgrade/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Select and scan closed evidence
+        if: always()
+        env:
+          CC68_CI_PLATFORM: android
+          CC68_CI_API: 36
+          CC68_CI_JOB_STATUS: ${{ job.status }}
+        run: node scripts/e2e-share-card/public-evidence.mjs
+      - name: Collect upgrade host evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-upgrade-host
           path: _bmad-output/test-artifacts/story-6-8/runtime/public-evidence/
           retention-days: 7
           if-no-files-found: error

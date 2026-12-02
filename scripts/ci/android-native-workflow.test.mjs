@@ -31,6 +31,8 @@ import {
   RELEASE_ABI_LIST,
   RELEASE_BUILD,
   RELEASE_JOB,
+  TEST_STORE_JOB,
+  UPGRADE_JOB,
   androidNativeProblems,
   readAndroidNative,
 } from './android-native-workflow.mjs'
@@ -73,12 +75,16 @@ describe('android-native.yml', () => {
       LIVE_FONT_JOB,
       NETWORK_JOB,
       RELEASE_JOB,
+      TEST_STORE_JOB,
+      UPGRADE_JOB,
     ])
     assert.deepEqual(LIMITS, {
       [RELEASE_JOB]: 120,
       [NETWORK_JOB]: 60,
       [GOOGLE_JOB]: 75,
       [LIVE_FONT_JOB]: 150,
+      [TEST_STORE_JOB]: 120,
+      [UPGRADE_JOB]: 150,
     })
     for (const [name, limit] of Object.entries(LIMITS)) {
       assert.equal(workflow.jobs[name]['runs-on'], 'ubuntu-latest')
@@ -159,7 +165,7 @@ describe('android-native.yml', () => {
   rejected('a third job', /holds exactly/, (workflow) => {
     workflow.jobs.extra = { 'runs-on': 'ubuntu-latest', steps: [{ run: 'echo' }] }
   })
-  rejected('a secret in reach', /reads no secret/, (workflow) => {
+  rejected('a secret in reach', /may not read a secret/, (workflow) => {
     step(release(workflow), (row) => row.id === 'android_build').env.TOKEN =
       '${{ secrets.EXPO_TOKEN }}'
   })

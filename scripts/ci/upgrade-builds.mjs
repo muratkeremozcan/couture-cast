@@ -1,0 +1,223 @@
+// Learning path Step 111: Expo SDK 55 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
+//
+// Story 6.15b review finding 7 (spec-6-15 D13 and D15): the builds the upgrade legs install. The
+// previous step's builds come from a worktree of the base commit (upgrade-base.mjs) with its own
+// install, built by the base's own scripts, so the predecessor is what main shipped; this head's
+// builds come from the checkout. Each APK or app is copied to the job's upgrade directory, since
+// the next prebuild --clean deletes the native project it came from.
+//
+//   node scripts/ci/upgrade-builds.mjs base-checkout          worktree of UPGRADE_BASE_SHA, npm ci
+//   node scripts/ci/upgrade-builds.mjs <plan>                 one plan below, by name
+//
+// The base worktree is $RUNNER_TEMP/upgrade-base and the outputs go to $RUNNER_TEMP/upgrade;
+// UPGRADE_BASE_SHA names the base, CC68_HARNESS_DIR the head's Story 6.8 runtime. Plans:
+//   test-store-base       Android debug of the base, the paid install of the D15 over-install leg
+//   android-d13           Android: base debug client (its sign-in), base and head Release proof
+//                         builds, every one under the pinned test key (with-minified-debuggable.js)
+//   ios-d13               iOS simulator: base and head Release test builds
+// No plan reads a RevenueCat secret: the Test Store key reaches the app only through Metro, at run
+// time (run-test-store-journey.mjs), and a Release build never sees it.
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { command, runPlan } from '../lib/ci-command-plan.mjs'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+const ANDROID_OUT = 'apps/mobile/android/app/build/outputs/apk'
+export const ANDROID_APKS = Object.freeze({
+  debug: `${ANDROID_OUT}/debug/app-debug.apk`,
+  release: `${ANDROID_OUT}/release/app-release.apk`,
+})
+export const IOS_DERIVED = Object.freeze({
+  base: '/tmp/cc68-ios-build-upgrade-base',
+  head: '/tmp/cc68-ios-build',
+})
+export const IOS_APP = 'Build/Products/Release-iphonesimulator/CoutureCastStory68.app'
+/** The head's Release test build stays where the harness builds it (ios-live-font's path). */
+export const IOS_HEAD_APP = path.join(IOS_DERIVED.head, IOS_APP)
+/** The outputs each plan leaves in UPGRADE_DIR, by role. */
+export const OUTPUTS = Object.freeze({
+  'test-store-base': { baseDebug: 'base-app-debug.apk' },
+  'android-d13': {
+    baseDebug: 'base-story68-debug.apk',
+    baseRelease: 'base-story68-release.apk',
+    headRelease: 'head-story68-release.apk',
+  },
+  'ios-d13': { baseRelease: 'base-CoutureCastStory68.app' },
+})
+/** The isolated Story 6.8 build; the Android Release adds the loopback proof profile. */
+const STORY68_ENV = Object.freeze({ STORY68_NATIVE_TEST_BUILD: '1' })
+const STORY68_RELEASE_ENV = Object.freeze({
+  STORY68_NATIVE_TEST_BUILD: '1',
+  CC68_RELEASE_PROOF_LOOPBACK: '1',
+  EAS_BUILD_PROFILE: 'cc68-release-proof',
+})
+const PREBUILD_ENV = Object.freeze({ CI: '1', EXPO_NO_GIT_STATUS: '1' })
+
+const SHA = /^[0-9a-f]{40}$/
+
+/** The base worktree: the base commit, checked out beside this one, with its own install. */
+export function baseCheckoutPlan({ sha, dir }) {
+  if (!SHA.test(String(sha))) throw new Error(`upgrade_base_sha_invalid:${sha}`)
+  if (!path.isAbsolute(String(dir))) throw new Error(`upgrade_base_dir_invalid:${dir}`)
+  return [
+    command('git', ['worktree', 'add', '--detach', dir, sha]),
+    command('npm', ['ci'], { cwd: dir }),
+    command('npm', ['run', 'db:generate'], { cwd: dir }),
+    command('npm', ['run', 'build:packages'], { cwd: dir }),
+  ]
+}
+
+/** The Story 6.8 harness of the tree at `cwd`, on the head's runtime. */
+const harness = (cwd, harnessDir, args, env) =>
+  command(
+    process.execPath,
+    ['scripts/run-story68-native.mjs', ...args, '--harness', harnessDir],
+    {
+      cwd,
+      env,
+    }
+  )
+
+const story68Android = (cwd, harnessDir, configuration) => {
+  const env = configuration === 'Release' ? STORY68_RELEASE_ENV : STORY68_ENV
+  return [
+    harness(
+      cwd,
+      harnessDir,
+      ['prebuild', '--platform', 'android', '--clean', 'yes'],
+      env
+    ),
+    command('bash', ['scripts/ci/fetch-gradle-wrapper.sh', 'apps/mobile/android'], {
+      cwd,
+    }),
+    harness(
+      cwd,
+      harnessDir,
+      [
+        'build',
+        '--platform',
+        'android',
+        '--configuration',
+        configuration,
+        '--arch',
+        'x86_64',
+      ],
+      env
+    ),
+  ]
+}
+
+const keep = (from, to) => command('cp', ['-R', from, to])
+
+/** The commands of one plan. */
+export function buildPlan(name, { baseDir, harnessDir, upgradeDir, evidenceDir }) {
+  for (const [key, value] of Object.entries({ baseDir, upgradeDir }))
+    if (!path.isAbsolute(String(value)))
+      throw new Error(`upgrade_${key}_invalid:${value}`)
+  const out = (role) => path.join(upgradeDir, OUTPUTS[name][role])
+  if (name === 'test-store-base')
+    return [
+      command('npx', ['expo', 'prebuild', '--platform', 'android', '--no-install'], {
+        cwd: path.join(baseDir, 'apps/mobile'),
+        env: PREBUILD_ENV,
+      }),
+      command('bash', ['scripts/ci/fetch-gradle-wrapper.sh', 'apps/mobile/android'], {
+        cwd: baseDir,
+      }),
+      command(
+        process.execPath,
+        [
+          'scripts/ci/worklets-staged-gradle.mjs',
+          '--project',
+          'apps/mobile/android',
+          '--configuration',
+          'Debug',
+          '--abis',
+          'x86_64',
+          '--evidence',
+          evidenceDir,
+          '--',
+          ':app:assembleDebug',
+          '-PreactNativeArchitectures=x86_64',
+          '--console=plain',
+        ],
+        { cwd: baseDir }
+      ),
+      keep(path.join(baseDir, ANDROID_APKS.debug), out('baseDebug')),
+    ]
+  if (!path.isAbsolute(String(harnessDir)))
+    throw new Error(`upgrade_harnessDir_invalid:${harnessDir}`)
+  if (name === 'android-d13')
+    return [
+      ...story68Android(baseDir, harnessDir, 'Debug'),
+      keep(path.join(baseDir, ANDROID_APKS.debug), out('baseDebug')),
+      ...story68Android(baseDir, harnessDir, 'Release'),
+      keep(path.join(baseDir, ANDROID_APKS.release), out('baseRelease')),
+      ...story68Android(root, harnessDir, 'Release'),
+      keep(path.join(root, ANDROID_APKS.release), out('headRelease')),
+    ]
+  if (name === 'ios-d13') {
+    const ios = (cwd, derived) => [
+      harness(cwd, harnessDir, ['prebuild', '--platform', 'ios'], STORY68_ENV),
+      harness(
+        cwd,
+        harnessDir,
+        [
+          'build',
+          '--platform',
+          'ios',
+          '--configuration',
+          'Release',
+          '--derived-data',
+          derived,
+        ],
+        STORY68_ENV
+      ),
+    ]
+    return [
+      ...ios(baseDir, IOS_DERIVED.base),
+      keep(path.join(IOS_DERIVED.base, IOS_APP), out('baseRelease')),
+      ...ios(root, IOS_DERIVED.head),
+    ]
+  }
+  throw new Error(`upgrade_build_plan_unknown:${name}`)
+}
+
+/** The plan's inputs from the job: the base sha and the directories it builds in and into. */
+export function planInputs(env) {
+  const temp = env.RUNNER_TEMP || os.tmpdir()
+  const upgradeDir = path.join(temp, 'upgrade')
+  return {
+    sha: env.UPGRADE_BASE_SHA,
+    baseDir: path.join(temp, 'upgrade-base'),
+    upgradeDir,
+    harnessDir: env.CC68_HARNESS_DIR && path.resolve(root, env.CC68_HARNESS_DIR),
+    evidenceDir: path.join(upgradeDir, 'worklets'),
+  }
+}
+
+function main(name, env = process.env) {
+  const inputs = planInputs(env)
+  if (name === 'base-checkout')
+    return runPlan(baseCheckoutPlan({ sha: inputs.sha, dir: inputs.baseDir }), {
+      cwd: root,
+    })
+  fs.mkdirSync(inputs.upgradeDir, { recursive: true })
+  fs.mkdirSync(inputs.evidenceDir, { recursive: true })
+  return runPlan(buildPlan(name, inputs), { cwd: root })
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href
+) {
+  try {
+    process.exitCode = main(process.argv[2])
+  } catch (error) {
+    console.error(`::error::${error.message}`)
+    process.exitCode = 1
+  }
+}

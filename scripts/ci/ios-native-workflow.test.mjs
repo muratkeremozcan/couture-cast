@@ -21,6 +21,12 @@ import {
   LIVE_FONT_ARTIFACT,
   LIVE_FONT_EVIDENCE_JOB,
   APP_RELEASE_PLIST,
+  UPGRADE_BASE,
+  UPGRADE_BOOT,
+  UPGRADE_BUILDS,
+  UPGRADE_CHECKOUT,
+  UPGRADE_RUN,
+  UPGRADE_SCAN,
   LIVE_FONT_INSTALL,
   LIVE_FONT_RELEASE_PLIST,
   LIVE_FONT_JOB,
@@ -1431,6 +1437,88 @@ describe('the iOS live font-scale proof', () => {
 })
 
 // Story 6.15 AC3: the legs' proofs, merged. A skipped or killed leg has no report and fails it.
+// Learning path Step 111: Expo SDK 55 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
+// Story 6.15b review finding 7 (spec-6-15 D13): the iOS simulator upgrade from the previous step.
+describe('the iOS upgrade from the previous step', () => {
+  const upgrade = (jobs) => jobs['ios-upgrade']
+  const move = (job, id, beforeId) => {
+    const [moved] = job.steps.splice(
+      job.steps.findIndex((row) => row.id === id),
+      1
+    )
+    job.steps.splice(
+      job.steps.findIndex((row) => row.id === beforeId),
+      0,
+      moved
+    )
+  }
+  test('runs on macos-26 with Xcode 26.4 or later and the journey on the head build', () => {
+    const job = source[J].jobs['ios-upgrade']
+    assert.equal(job['runs-on'], 'macos-26')
+    assert.ok(MACOS_JOBS.includes('ios-upgrade'))
+    assert.equal(XCODE_CHOICES['ios-upgrade'], '26.4+')
+    assert.ok(step(job, (row) => row.id === 'upgrade').run.includes(UPGRADE_RUN))
+  })
+  rejected('an upgrade under the canary', /skip only under the canary/, (jobs) => {
+    upgrade(jobs).if = undefined
+  })
+  rejected('a shallow upgrade checkout', /whole history/, (jobs) => {
+    delete upgrade(jobs).steps[0].with['fetch-depth']
+  })
+  rejected(
+    'an upgrade journey before the builds',
+    /build both, boot the simulator/,
+    (jobs) => move(upgrade(jobs), 'upgrade', 'upgrade_builds')
+  )
+  rejected(
+    'upgrade builds after the simulator boots',
+    /build both, boot the simulator/,
+    (jobs) => {
+      const rows = upgrade(jobs).steps
+      const [builds] = rows.splice(
+        rows.findIndex((row) => row.id === 'upgrade_builds'),
+        1
+      )
+      rows.splice(
+        rows.findIndex((row) => row.id === 'upgrade'),
+        0,
+        builds
+      )
+    }
+  )
+  rejected('an upgrade evidence upload before its scan', /then upload/, (jobs) => {
+    const rows = upgrade(jobs).steps
+    const at = rows.findIndex((row) => row.with?.name === 'ios-upgrade')
+    const [upload] = rows.splice(at, 1)
+    rows.splice(
+      rows.findIndex((row) => row.id === 'upgrade_scan'),
+      0,
+      upload
+    )
+  })
+  rejected('an unscanned upgrade upload', /scanned upgrade evidence/, (jobs) => {
+    step(upgrade(jobs), (row) => row.with?.name === 'ios-upgrade').if = 'always()'
+  })
+  rejected(
+    'an upgrade at another commit',
+    /the commit upgrade-base\.mjs found/,
+    (jobs) => {
+      step(upgrade(jobs), (row) => row.id === 'base_checkout').env.UPGRADE_BASE_SHA =
+        '${{ inputs.sha }}'
+    }
+  )
+  rejected(
+    'an upgrade without the harness cleanup',
+    /cleanup\.mjs must always run/,
+    (jobs) => {
+      upgrade(jobs).steps = upgrade(jobs).steps.filter(
+        (row) => row.run !== 'node scripts/e2e-share-card/cleanup.mjs'
+      )
+    }
+  )
+})
+
 describe('the iOS live font legs evidence', () => {
   const job = source[J].jobs[LIVE_FONT_EVIDENCE_JOB]
 
@@ -1609,6 +1697,12 @@ describe('mandatory checks fail their step', () => {
       'ios-release-local-network.mjs /tmp/cc68-ios-build',
     ],
     [APP_RELEASE_PLIST]: ['node', 'ios-release-local-network.mjs apps/mobile'],
+    [UPGRADE_BASE]: ['node', 'upgrade-base.mjs'],
+    [UPGRADE_CHECKOUT]: ['node', 'upgrade-builds.mjs base-checkout'],
+    [UPGRADE_BUILDS]: ['node', 'upgrade-builds.mjs ios-d13'],
+    [UPGRADE_BOOT]: ['node', 'native-ios-startup-probe.mjs --for-native-flow --app'],
+    [UPGRADE_RUN]: ['node', 'run-upgrade-journey.mjs'],
+    [UPGRADE_SCAN]: ['node', 'native-ios-app-secret-scan.mjs'],
     'xcrun simctl launch "$device" com.couturecast.story68': ['xcrun', 'simctl launch'],
     'node scripts/run-story68-native.mjs signin --platform ios --device "$device"': [
       'node',

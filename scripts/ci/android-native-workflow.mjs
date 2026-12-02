@@ -34,6 +34,13 @@ import {
   proofDir,
 } from './android-live-font-legs.mjs'
 import {
+  TEST_STORE_JOB,
+  UPGRADE_JOB,
+  secretProblems,
+  testStoreProblems,
+  upgradeProblems,
+} from './android-upgrade-workflow.mjs'
+import {
   disabledCondition,
   executedLines,
   neutralizedRun,
@@ -52,8 +59,18 @@ export const LIMITS = {
   [NETWORK_JOB]: 60,
   [GOOGLE_JOB]: 75,
   [LIVE_FONT_JOB]: 150,
+  [TEST_STORE_JOB]: 120,
+  [UPGRADE_JOB]: 150,
 }
-export const JOBS = [RELEASE_JOB, NETWORK_JOB, GOOGLE_JOB, LIVE_FONT_JOB]
+export { TEST_STORE_JOB, UPGRADE_JOB }
+export const JOBS = [
+  RELEASE_JOB,
+  NETWORK_JOB,
+  GOOGLE_JOB,
+  LIVE_FONT_JOB,
+  TEST_STORE_JOB,
+  UPGRADE_JOB,
+]
 const NIGHTLY = /^([0-5]?\d) ([01]?\d|2[0-3]) \* \* \*$/
 const HOSTED_JOB_LIMIT = 360
 const BUILT = "${{ !cancelled() && steps.android_build.outcome == 'success' }}"
@@ -248,10 +265,8 @@ function workflowProblems(workflow, check) {
     same(Object.keys(workflow?.jobs ?? {}).sort(), [...JOBS].sort()),
     `android-native.yml holds exactly ${JOBS.join(', ')}`
   )
-  check(
-    !/\bsecrets\./.test(JSON.stringify(workflow ?? {})),
-    'android-native.yml reads no secret'
-  )
+  // Story 6.15b review finding 7: only android-test-store's four key steps read a secret.
+  secretProblems(workflow, check)
 }
 
 /** Each job: Linux, its fixed limit, no gate, nothing that hides a failure, short evidence. */
@@ -283,8 +298,12 @@ function jobProblems(name, job, check) {
     ),
     `${name}: every step limit stays inside the job's`
   )
-  // The live font legs upload their scanned proof and their host evidence (liveFontProblems).
-  if (name === LIVE_FONT_JOB) return
+  // The live font legs and the upgrade jobs upload their scanned proof (and the live font legs
+  // and android-upgrade their host evidence) under their own rules.
+  if ([LIVE_FONT_JOB, TEST_STORE_JOB, UPGRADE_JOB].includes(name)) {
+    if (name === TEST_STORE_JOB) prebuildProblems(name, job, check)
+    return
+  }
   // The one other upload allowed: a failed Supabase start's own log, the step
   // supabase-start-bounds.test.mjs requires after every start.
   const uploads = steps(job).filter(
@@ -299,6 +318,11 @@ function jobProblems(name, job, check) {
       indexOf(job, (step) => step === uploads[0]) === steps(job).length - 1,
     `${name}: upload its evidence once, last, on every outcome, as ${ARTIFACTS[name]?.name}, kept for 7 days, failing when it is missing`
   )
+  prebuildProblems(name, job, check)
+}
+
+/** The plain prebuild of the app's Android project, from apps/mobile, on every earlier success. */
+function prebuildProblems(name, job, check) {
   const prebuild = indexOf(job, (step) => step.run === PREBUILD)
   check(
     prebuild >= 0 &&
@@ -652,6 +676,8 @@ export function androidNativeProblems(workflow, script, googleScript) {
   networkProblems(workflow?.jobs?.[NETWORK_JOB], String(script ?? ''), check)
   googleProblems(workflow?.jobs?.[GOOGLE_JOB], String(googleScript ?? ''), check)
   liveFontProblems(workflow?.jobs?.[LIVE_FONT_JOB], check)
+  testStoreProblems(workflow?.jobs?.[TEST_STORE_JOB], check)
+  upgradeProblems(workflow?.jobs?.[UPGRADE_JOB], check)
   return problems
 }
 

@@ -1,0 +1,19 @@
+# Learning path Step 111: Expo SDK 55 upgrade.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
+# Story 6.15b review finding 7 (spec-6-15 D13): Home shows the member's ritual. Before the update
+# it fetches and caches it; after the update, with the API paused by the runner, only the cache
+# the previous build wrote can show it (the request outlives Home's 15 s abort).
+appId: ${MAESTRO_APP_ID}
+---
+- runFlow: ../story65/open-app.yaml
+- tapOn:
+    id: 'tab-home'
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: 'weather-header'
+    timeout: 60000
+- assertNotVisible:
+    id: 'hero-retry'
+- assertNotVisible:
+    id: 'home-session-unavailable'

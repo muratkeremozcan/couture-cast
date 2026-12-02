@@ -181,8 +181,25 @@ test('every leg resolves on this repository and covers the app inputs', () => {
     'scripts/lib/test-store-runner.mjs',
     'scripts/lib/test-store-proxy.mjs',
     'scripts/lib/minified-debuggable-evidence.mjs',
+    // Story 6.15b review finding 7: the CI legs that build and launch it, and their workflow.
+    'scripts/ci/android-test-store-legs.mjs',
+    'scripts/ci/test-store-ci-keys.mjs',
+    'scripts/ci/upgrade-builds.mjs',
+    '.github/workflows/android-native.yml',
   ])
     assert.match(server[file], /^[0-9a-f]{40}$/, file)
+  // Story 6.15b review finding 7 (D13): the upgrade driver, both builds and both jobs.
+  const upgrade = writeManifest({ leg: 'upgrade', requireClean: false }).inputs
+  for (const file of [
+    'scripts/run-upgrade-journey.mjs',
+    'scripts/lib/upgrade-retention.mjs',
+    'scripts/ci/upgrade-base.mjs',
+    'scripts/ci/upgrade-builds.mjs',
+    'scripts/lib/ci-command-plan.mjs',
+    '.github/workflows/android-native.yml',
+    '.github/workflows/ios-native-jobs.yml',
+  ])
+    assert.match(upgrade[file], /^[0-9a-f]{40}$/, file)
   const liveFont = writeManifest({ leg: 'live-font', requireClean: false }).inputs
   assert.ok('scripts/lib/live-font-scale-proof.mjs' in liveFont)
   assert.ok('scripts/lib/live-font-capture.mjs' in liveFont)

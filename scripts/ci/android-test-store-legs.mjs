@@ -1,0 +1,171 @@
+// Learning path Step 111: Expo SDK 55 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
+//
+// Story 6.15b review finding 7 (spec-6-15 D15): android-native.yml's android-test-store job runs
+// the RevenueCat Test Store journey (scripts/run-test-store-journey.mjs) with --server local on an
+// API 36 emulator, nightly and on a manual dispatch, one leg each:
+//
+//   debug-purchase        debug build: offerings, cancel, failure, success, paid controls,
+//                         reinstall with the entitlement
+//   debug-restore         debug build: a purchase the server never hears of, reinstall, restore
+//                         refused, then restored
+//   minified-purchase     the TEA-17 minifiedDebuggable type, the purchase scenario, plus its
+//                         debuggable and R8 proof
+//   minified-restore      minifiedDebuggable, the restore scenario
+//   debug-upgrade         the previous step's debug build (upgrade-base.mjs: the base commit,
+//                         built from its own worktree) bought on, then this head's debug build
+//                         installed over the paid install under the pinned test key, the
+//                         entitlement checked again (TEA-19)
+//
+//   node scripts/ci/android-test-store-legs.mjs build   this head's debuggable build of the leg
+//   node scripts/ci/android-test-store-legs.mjs run     on the emulator: the journey
+//
+// The leg comes from TEST_STORE_LEG. The local API runs with TEST_ENV=local and the Test Store
+// project's secret key only; the journey reads both keys from $RUNNER_TEMP/test-store.env
+// (test-store-ci-keys.mjs), never from its environment, and writes its redacted evidence under
+// $RUNNER_TEMP/android-test-store/evidence, its raw logs beside it in evidence.private, which
+// never uploads.
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { command, runPlan } from '../lib/ci-command-plan.mjs'
+import { ANDROID_APKS, OUTPUTS } from './upgrade-builds.mjs'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+export const TEST_STORE_LEGS = Object.freeze({
+  'debug-purchase': { build: 'debug', scenario: 'purchase' },
+  'debug-restore': { build: 'debug', scenario: 'restore' },
+  'minified-purchase': { build: 'minifiedDebuggable', scenario: 'purchase' },
+  'minified-restore': { build: 'minifiedDebuggable', scenario: 'restore' },
+  'debug-upgrade': { build: 'debug', scenario: 'purchase', overInstall: true },
+})
+export const TEST_STORE_API = 'http://127.0.0.1:4000'
+const MINIFIED_APK =
+  'apps/mobile/android/app/build/outputs/apk/minifiedDebuggable/app-minifiedDebuggable.apk'
+const SHA = /^[0-9a-f]{40}$/
+
+/** The leg a job runs, or why it names none. */
+export function legOf(name) {
+  const leg = TEST_STORE_LEGS[name]
+  if (!leg) throw new Error(`test_store_leg_required:${name}`)
+  return { name, ...leg }
+}
+
+/** The head's debuggable APK of a build. */
+export const headApk = (build) => (build === 'debug' ? ANDROID_APKS.debug : MINIFIED_APK)
+
+/** The Gradle build of this head's debuggable APK, through the Worklets staging. */
+export function buildCommand(name, evidence) {
+  const { build } = legOf(name)
+  const debug = build === 'debug'
+  return command(process.execPath, [
+    'scripts/ci/worklets-staged-gradle.mjs',
+    '--project',
+    'apps/mobile/android',
+    '--configuration',
+    // minifiedDebuggable links every library's release variant (with-minified-debuggable.js).
+    debug ? 'Debug' : 'Release',
+    '--abis',
+    'x86_64',
+    '--evidence',
+    evidence,
+    '--',
+    debug ? ':app:assembleDebug' : ':app:assembleMinifiedDebuggable',
+    '-PreactNativeArchitectures=x86_64',
+    '--console=plain',
+  ])
+}
+
+/**
+ * The journey of a leg. The over-install leg pays on the base's debug build and installs this
+ * head's over it; its manifests name the base as the build and the head as the over-install.
+ */
+export function journeyCommand(
+  name,
+  { device, out, secretsEnv, upgradeDir, base, head }
+) {
+  const leg = legOf(name)
+  const args = [
+    'scripts/run-test-store-journey.mjs',
+    '--platform',
+    'android',
+    '--device',
+    device,
+    '--build',
+    leg.build,
+    '--server',
+    'local',
+    '--scenario',
+    leg.scenario,
+    '--api-url',
+    TEST_STORE_API,
+    '--secrets-env',
+    secretsEnv,
+    '--out',
+    out,
+  ]
+  if (!leg.overInstall)
+    return command(process.execPath, [...args, '--artifact', headApk(leg.build)])
+  for (const [key, value] of Object.entries({ base, head }))
+    if (!SHA.test(String(value)))
+      throw new Error(`test_store_upgrade_${key}_invalid:${value}`)
+  return command(process.execPath, [
+    ...args,
+    '--artifact',
+    path.join(upgradeDir, OUTPUTS['test-store-base'].baseDebug),
+    '--build-sha',
+    base,
+    '--over-install',
+    headApk(leg.build),
+    '--over-install-build',
+    leg.build,
+    '--over-install-sha',
+    head,
+  ])
+}
+
+/** Where a leg's evidence, the journey's key file and the upgrade outputs live on the runner. */
+export function legPaths(env) {
+  const temp = env.RUNNER_TEMP || os.tmpdir()
+  return {
+    out: path.join(temp, 'android-test-store', 'evidence'),
+    secretsEnv: path.join(temp, 'test-store.env'),
+    upgradeDir: path.join(temp, 'upgrade'),
+    worklets: path.join(temp, 'worklets'),
+  }
+}
+
+function main(action, env = process.env) {
+  const name = env.TEST_STORE_LEG
+  legOf(name)
+  const paths = legPaths(env)
+  if (action === 'build')
+    return runPlan([buildCommand(name, paths.worklets)], { cwd: root })
+  if (action !== 'run') throw new Error(`test_store_action_required:${action}`)
+  const journey = journeyCommand(name, {
+    device: env.ANDROID_SERIAL || 'emulator-5554',
+    out: paths.out,
+    secretsEnv: paths.secretsEnv,
+    upgradeDir: paths.upgradeDir,
+    base: env.UPGRADE_BASE_SHA,
+    head: env.UPGRADE_HEAD_SHA,
+  })
+  // The journey calls the pinned Maestro (scripts/maestro-install.mjs) by name.
+  return runPlan([journey], {
+    cwd: root,
+    env: { ...env, PATH: `${path.join(os.homedir(), '.maestro/bin')}:${env.PATH}` },
+  })
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href
+) {
+  try {
+    process.exitCode = main(process.argv[2])
+  } catch (error) {
+    console.error(`::error::${error.message}`)
+    process.exitCode = 1
+  }
+}
