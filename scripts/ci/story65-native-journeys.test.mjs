@@ -416,6 +416,27 @@ describe('case flow Maestro output', () => {
     }
   })
 
+  // Story CC-8.15: ios-native 46929113975 lost prepare to a 503 signup finish; the retry record
+  // (account label and statuses only) is published so a later run shows how often it happens.
+  test('publishes the signup retry record and nothing else from the account state', () => {
+    const { dir, source, out } = tree()
+    try {
+      writeFileSync(
+        path.join(source, 'signup-retries.json'),
+        '[{"label":"recipient","statuses":[503,201],"pauseMs":3000}]'
+      )
+      writeFileSync(path.join(source, 'signed-in-member.json'), '{"email":"x"}')
+      writeFileSync(path.join(source, 'state.json'), '{}')
+      selectStory65Evidence(source, out, 'android')
+      const published = readdirSync(out)
+      assert.ok(published.includes('signup-retries.json'))
+      assert.ok(!published.includes('signed-in-member.json'))
+      assert.ok(!published.includes('state.json'))
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   test('a published case log that carries an owned secret fails the scan', () => {
     const SECRET = 'sentinel-auth-admin-1a2b3c4d5e6f7a8b'
     const { dir, source, out } = tree()

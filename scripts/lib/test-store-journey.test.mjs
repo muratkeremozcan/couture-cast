@@ -1,9 +1,15 @@
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
+// Learning path Step 118: GitHub Actions cache budget (Test Store crash excerpt, carry item 3).
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { test } from 'node:test'
 import {
+  CRASH_EXCERPT_LINES,
+  MESSAGE_CAP,
+  crashExcerpt,
+  redactLogLine,
   assertEntitlementPreserved,
   assertNonComplimentary,
   assertSameSigner,
@@ -535,4 +541,215 @@ test('a screen read that failed or is not JSON says so, and the lists stay cappe
   )
   assert.equal(wide.ids.length, SCREEN_ENTRY_CAP)
   assert.equal(wide.labels.length, SCREEN_ENTRY_CAP)
+})
+
+// Story CC-8.15 carry item 3: android-native run 46929123829 showed the launcher right after
+// `am start` on both minifiedDebuggable legs, and the only logcat stayed in the private evidence
+// dir. A failed Android flow now uploads a crash excerpt, so each case below pins what it may and
+// may not carry: the crash lines a reader needs, nothing the app logged about a member.
+const APP = 'com.couturecast.story68'
+const logLine = (level, tag, pid, message) =>
+  `12-02 16:58:0${pid % 10}.123 ${level}/${tag}(${pid}): ${message}`
+
+test('8.15-CRASH-01 keeps the FATAL EXCEPTION block with readable class names', () => {
+  const logcat = [
+    logLine(
+      'I',
+      'ActivityTaskManager',
+      512,
+      'START u0 {cmp=com.couturecast.story68/.MainActivity}'
+    ),
+    logLine('E', 'AndroidRuntime', 4321, 'FATAL EXCEPTION: main'),
+    logLine('E', 'AndroidRuntime', 4321, `Process: ${APP}, PID: 4321`),
+    logLine(
+      'E',
+      'AndroidRuntime',
+      4321,
+      "java.lang.UnsatisfiedLinkError: couldn't find DSO to load: libreactnative.so"
+    ),
+    logLine(
+      'E',
+      'AndroidRuntime',
+      4321,
+      '\tat com.facebook.react.internal.featureflags.ReactNativeFeatureFlagsCxxInterop.<clinit>(ReactNativeFeatureFlagsCxxInterop.kt:28)'
+    ),
+    logLine(
+      'E',
+      'AndroidRuntime',
+      4321,
+      '\tat com.couturecast.story68.MainApplication.onCreate(MainApplication.kt:42)'
+    ),
+    logLine('W', 'AndroidRuntime', 4321, 'a warning, not part of the block'),
+  ].join('\n')
+  const excerpt = crashExcerpt({ logcat, appId: APP, pidof: '' })
+  assert.deepEqual(excerpt, {
+    appPid: null,
+    lines: [
+      'E/AndroidRuntime: FATAL EXCEPTION: main',
+      `E/AndroidRuntime: Process: ${APP}, PID: 4321`,
+      "E/AndroidRuntime: java.lang.UnsatisfiedLinkError: couldn't find DSO to load: libreactnative.so",
+      'E/AndroidRuntime: \tat com.facebook.react.internal.featureflags.ReactNativeFeatureFlagsCxxInterop.<clinit>(ReactNativeFeatureFlagsCxxInterop.kt:28)',
+      'E/AndroidRuntime: \tat com.couturecast.story68.MainApplication.onCreate(MainApplication.kt:42)',
+    ],
+    omitted: 0,
+  })
+})
+
+test('8.15-CRASH-02 never reads ReactNativeJS, whatever it says', () => {
+  const logcat = [
+    logLine(
+      'E',
+      'ReactNativeJS',
+      4321,
+      'FATAL EXCEPTION: member jane@example.test signed in with token abc'
+    ),
+    logLine(
+      'F',
+      'ReactNativeJS',
+      4321,
+      'Fatal signal 6 (SIGABRT) in com.couturecast.story68 has died'
+    ),
+    logLine('E', 'AndroidRuntime', 4321, 'FATAL EXCEPTION: main'),
+  ].join('\n')
+  const { lines } = crashExcerpt({ logcat, appId: APP })
+  assert.deepEqual(lines, ['E/AndroidRuntime: FATAL EXCEPTION: main'])
+  assert.ok(!JSON.stringify(lines).includes('jane'))
+})
+
+test('8.15-CRASH-03 keeps the app ANR and its PID and Reason lines, and only the app', () => {
+  const logcat = [
+    logLine('E', 'ActivityManager', 512, `ANR in ${APP} (${APP}/.MainActivity)`),
+    logLine('E', 'ActivityManager', 512, 'PID: 4321'),
+    logLine('E', 'ActivityManager', 512, 'Reason: Input dispatching timed out'),
+    logLine('E', 'ActivityManager', 512, 'Load: 12.5 / 10.1 / 8.0'),
+    logLine('E', 'ActivityManager', 512, 'Parent: not a follow line any more'),
+    logLine(
+      'E',
+      'ActivityManager',
+      512,
+      'ANR in com.google.android.gms (com.google.android.gms/.Service)'
+    ),
+    logLine('E', 'ActivityManager', 512, 'PID: 999'),
+    logLine('I', 'ActivityManager', 512, `Process ${APP} (pid 4321) has died: fg TOP`),
+    logLine(
+      'I',
+      'ActivityManager',
+      512,
+      'Process com.android.chrome (pid 777) has died: cch'
+    ),
+  ].join('\n')
+  assert.deepEqual(crashExcerpt({ logcat, appId: APP, pidof: null }).lines, [
+    `E/ActivityManager: ANR in ${APP} (${APP}/.MainActivity)`,
+    'E/ActivityManager: PID: 4321',
+    'E/ActivityManager: Reason: Input dispatching timed out',
+    `I/ActivityManager: Process ${APP} (pid 4321) has died: fg TOP`,
+  ])
+})
+
+test('8.15-CRASH-04 keeps native fatal signals and tombstone lines, not other libc output', () => {
+  const logcat = [
+    logLine(
+      'F',
+      'libc',
+      4321,
+      'Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0 in tid 4400 (mqt_js)'
+    ),
+    logLine('E', 'libc', 4321, 'Access denied finding property "ro.serialno"'),
+    logLine('F', 'libc', 4321, 'not a fatal signal line'),
+    logLine('F', 'DEBUG', 4500, `Cmdline: ${APP}`),
+  ].join('\n')
+  assert.deepEqual(crashExcerpt({ logcat, appId: APP }).lines, [
+    'F/libc: Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0 in tid 4400 (mqt_js)',
+    `F/DEBUG: Cmdline: ${APP}`,
+  ])
+})
+
+test('8.15-CRASH-05 redacts every value a crash line can carry, and leaves class names readable', () => {
+  const cases = [
+    [
+      'Unable to load https://api.example.test/v1/feed?member=42&token=abc',
+      'Unable to load <redacted>',
+    ],
+    [
+      'bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl rejected',
+      '<redacted> rejected',
+    ],
+    [
+      'jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl rejected',
+      'jwt <redacted> rejected',
+    ],
+    ['no member jane.doe+cc@example.test', 'no member <redacted>'],
+    ['password=hunter2 sent', '<redacted> sent'],
+    ['apikey: sk_live_0123456789abcdef', '<redacted>'],
+    [
+      'receipt 4f1c2b9e-7a3d-4e21-9c0b-1d2e3f4a5b6c missing',
+      'receipt <redacted> missing',
+    ],
+    ['device token A1b2C3d4E5f6G7h8I9 rejected', 'device <redacted> rejected'],
+    ['session A1b2C3d4E5f6G7h8I9 rejected', 'session <redacted> rejected'],
+    ['GET /v1/members/7f3a9c/premium failed', 'GET /v1/members/:id/premium failed'],
+  ]
+  for (const [input, expected] of cases)
+    assert.equal(redactLogLine(input), expected, input)
+  for (const readable of [
+    "java.lang.UnsatisfiedLinkError: couldn't find DSO to load",
+    'at com.facebook.react.internal.featureflags.ReactNativeFeatureFlagsCxxInterop.<clinit>',
+    'Caused by: kotlinx.coroutines.JobCancellationException: StandaloneCoroutine was cancelled',
+  ])
+    assert.equal(redactLogLine(readable), readable)
+  assert.equal(redactLogLine('x'.repeat(MESSAGE_CAP + 50)).length, MESSAGE_CAP + 3)
+})
+
+test('8.15-CRASH-06 a FATAL EXCEPTION message that names a member is redacted in the excerpt', () => {
+  const logcat = logLine(
+    'E',
+    'AndroidRuntime',
+    4321,
+    'com.facebook.react.common.JavascriptException: Error: no profile for jane@example.test at https://api.example.test/v1/members/abc?x=1'
+  )
+  const [line] = crashExcerpt({ logcat, appId: APP }).lines
+  assert.equal(
+    line,
+    'E/AndroidRuntime: com.facebook.react.common.JavascriptException: Error: no profile for <redacted> at <redacted>'
+  )
+})
+
+test('8.15-CRASH-07 caps the excerpt and counts what it left out', () => {
+  const logcat = Array.from({ length: CRASH_EXCERPT_LINES + 7 }, (_, index) =>
+    logLine(
+      'E',
+      'AndroidRuntime',
+      4321,
+      `\tat frame.Number${'x'.repeat(index % 3)}(Frame.kt)`
+    )
+  ).join('\r\n')
+  const excerpt = crashExcerpt({ logcat, appId: APP })
+  assert.equal(excerpt.lines.length, CRASH_EXCERPT_LINES)
+  assert.equal(excerpt.omitted, 7)
+})
+
+test('8.15-CRASH-08 the app pid comes from pidof, null when the app is not running', () => {
+  const pid = (pidof) => crashExcerpt({ logcat: '', appId: APP, pidof }).appPid
+  assert.equal(pid('4321\n'), 4321)
+  assert.equal(pid(' 4321 4400\n'), 4321)
+  assert.equal(pid(''), null)
+  assert.equal(pid(null), null)
+  assert.equal(pid(undefined), null)
+  assert.equal(pid('pidof: not found'), null)
+})
+
+test('8.15-CRASH-09 lines outside the logcat time format are ignored', () => {
+  const logcat = [
+    '--------- beginning of crash',
+    `FATAL EXCEPTION: main ${APP}`,
+    logLine('E', 'AndroidRuntime', 4321, 'FATAL EXCEPTION: main'),
+  ].join('\n')
+  assert.deepEqual(crashExcerpt({ logcat, appId: APP }).lines, [
+    'E/AndroidRuntime: FATAL EXCEPTION: main',
+  ])
+  assert.deepEqual(crashExcerpt({ logcat: undefined, appId: APP }), {
+    appPid: null,
+    lines: [],
+    omitted: 0,
+  })
 })

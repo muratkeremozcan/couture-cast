@@ -37,6 +37,7 @@ import {
   resolveMaestroBin,
 } from './maestro-version.mjs'
 import { runPrivateFlow } from './lib/maestro-closed-trace.mjs'
+import { finishSignupWithRetry } from './lib/story65-signup-retry.mjs'
 import { syntheticEmail } from './lib/synthetic-account.mjs'
 import { androidReversePorts } from './lib/story68-native-safety.mjs'
 import {
@@ -229,6 +230,16 @@ async function apiJson(method, pathname, { body, bearer, headers = {} } = {}) {
   return { status: response.status, body: text ? JSON.parse(text) : null }
 }
 
+/** Appends a signup retry (label and statuses only) to the evidence, and says so in the log. */
+function recordSignupRetry(retry) {
+  const file = path.join(evidence, 'signup-retries.json')
+  const rows = fs.existsSync(file) ? readJson(file) : []
+  fs.writeFileSync(file, `${JSON.stringify([...rows, retry], null, 2)}\n`)
+  console.log(
+    `::warning::The app signup finish for ${retry.label} answered ${retry.statuses[0]}; one retry after ${retry.pauseMs} ms answered ${retry.statuses[1]}.`
+  )
+}
+
 /** Writes the account's row, replacing an earlier row for the same address. */
 function recordIdentity(account) {
   const file = path.join(harness, 'created-identities.json')
@@ -260,9 +271,17 @@ async function provisionAccount(admin, { mapping, label }) {
     label,
   }
   recordIdentity(account)
-  const signup = await apiJson('POST', '/api/v1/auth/signup/federated', {
-    bearer: await nodeBearer(account),
-    body: { birthdate: '1990-06-15' },
+  // A 503 is the API giving up on Auth's password change under runner load (GoTrue PUT /user
+  // 500 after 5.87 s, ios-native 46929113975): retried once, recorded (story65-signup-retry.mjs).
+  const bearer = await nodeBearer(account)
+  const signup = await finishSignupWithRetry({
+    label,
+    request: () =>
+      apiJson('POST', '/api/v1/auth/signup/federated', {
+        bearer,
+        body: { birthdate: '1990-06-15' },
+      }),
+    record: recordSignupRetry,
   })
   if (signup.status !== 201) throw new Error(`Owned app signup failed: ${signup.status}`)
   const appUserId = signup.body.userId

@@ -165,6 +165,15 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 // F-00i: the text layout probe of the installed proof build, asked once per capture.
 const textProbe = createTextProbe({ platform, device, appId, adbBinary })
 
+// The development client link launch() opens. app.config.ts gives the isolated Story 6.8 build
+// (com.couturecast.story68) the scheme couturecast-story68.
+const DEV_CLIENT_LINK = `couturecast-story68://expo-development-client/?url=${encodeURIComponent('http://127.0.0.1:8089')}`
+// What a retry reopens the app with (maestro/subflows/relaunch-app.yaml through open-app.yaml,
+// which open-settings.yaml reaches): the development client link, or the release build's own
+// scheme. Unset, the live font settings retry opened an empty VIEW intent (Story CC-8.15, Step 118;
+// scripts/ci/dev-client-relaunch.test.mjs).
+const APP_URL = build === 'release' ? 'couturecast-story68://' : DEV_CLIENT_LINK
+
 function maestro(flow, timeout = 240_000) {
   maestroRun(
     [
@@ -173,6 +182,8 @@ function maestro(flow, timeout = 240_000) {
       'test',
       '-e',
       `MAESTRO_APP_ID=${appId}`,
+      '-e',
+      `APP_URL=${APP_URL}`,
       '-e',
       'MAESTRO_BACK=Back',
       path.join(root, 'maestro/live-font', `${flow}.yaml`),
@@ -533,7 +544,7 @@ function launch() {
         '-a',
         'android.intent.action.VIEW',
         '-d',
-        `couturecast-story68://expo-development-client/?url=${encodeURIComponent('http://127.0.0.1:8089')}`
+        DEV_CLIENT_LINK
       )
   } else {
     // A terminate with no running app exits nonzero, so its status is not checked.
