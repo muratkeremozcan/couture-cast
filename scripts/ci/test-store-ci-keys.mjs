@@ -42,6 +42,33 @@ export function testStoreKeyProblems(env) {
   return problems
 }
 
+/**
+ * The job's local Supabase project (start-local-supabase exports it), which the journey mints its
+ * verified member on since Story 8.1 (scripts/lib/test-store-api.mjs journeyAuthConfig). PR 347
+ * android-native 46880107626: every Test Store leg stopped at test_store_env_missing because the
+ * file held only the RevenueCat keys. Only a loopback project is written, so a hosted project's
+ * keys never reach the journey's file.
+ */
+export const LOCAL_SUPABASE_VARIABLES = Object.freeze([
+  'SUPABASE_URL',
+  'SUPABASE_ANON_KEY',
+  'SUPABASE_SERVICE_ROLE_KEY',
+])
+
+function localSupabaseLines(env) {
+  const values = LOCAL_SUPABASE_VARIABLES.map((name) => String(env?.[name] ?? '').trim())
+  if (values.some((value) => !value || /\s/.test(value))) return []
+  let url
+  try {
+    url = new URL(values[0])
+  } catch {
+    return []
+  }
+  if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(url.hostname))
+    return []
+  return LOCAL_SUPABASE_VARIABLES.map((name, index) => `${name}=${values[index]}`)
+}
+
 /** The journey's dotenv file body; refuses keys the check refuses. */
 export function secretsEnvBody(env) {
   const problems = testStoreKeyProblems(env)
@@ -49,6 +76,7 @@ export function secretsEnvBody(env) {
   return [
     `${TEST_STORE_KEY_VARIABLE}=${env[PUBLIC_SECRET]}`,
     `${API_SECRET_VARIABLE}=${env[SECRET_SECRET]}`,
+    ...localSupabaseLines(env),
     '',
   ].join('\n')
 }

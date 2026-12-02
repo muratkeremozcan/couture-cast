@@ -388,10 +388,34 @@ class TextLayoutSnapshot(private val classes: ReactNativeTextClasses) {
         preparedUnlimitedLines(prepared.layout, maxLines)
       )
     }
+    // react-native-svg's SvgView is a ReactCompoundView for touch targeting only; it draws text
+    // solely through its <Text> nodes (com.horcrux.svg.TextView and its TSpan and TextPath
+    // subclasses), which sit in its own child views. An SVG with none of them draws shapes, no
+    // text, so it is skipped; one with them stays unknown, so SVG text can never pass unread.
+    // PR 347 android-native 46880107626: the Home and Composer outfit figure SvgView failed both
+    // legs as live_font_text_probe_unknown_view.
+    if (type.name == SVG_VIEW && !drawsSvgText(view)) return null
     if (classes.compoundView?.isInstance(view) == true) {
       return Reading("unknown:${type.name}", reflectedText(view), null, 0, 0, null, null)
     }
     return null
+  }
+
+  private fun drawsSvgText(view: View): Boolean {
+    if (view !is ViewGroup) return false
+    return (0 until view.childCount).any { index ->
+      val child = view.getChildAt(index)
+      isSvgText(child.javaClass) || drawsSvgText(child)
+    }
+  }
+
+  private fun isSvgText(type: Class<*>): Boolean {
+    var current: Class<*>? = type
+    while (current != null) {
+      if (current.name == SVG_TEXT_VIEW) return true
+      current = current.superclass
+    }
+    return false
   }
 
   /**
@@ -485,6 +509,10 @@ class TextLayoutSnapshot(private val classes: ReactNativeTextClasses) {
   }
 
   companion object {
+    /** react-native-svg's root view, and its <Text> node class (TSpan and TextPath extend it). */
+    const val SVG_VIEW = "com.horcrux.svg.SvgView"
+    const val SVG_TEXT_VIEW = "com.horcrux.svg.TextView"
+
     /**
      * visibleRect: [viewRect] cut by every level's cuts and the window. clipRect: the text's
      * reach ([reach]). scrolledAway: not visible, yet within reach, on the window or off it;

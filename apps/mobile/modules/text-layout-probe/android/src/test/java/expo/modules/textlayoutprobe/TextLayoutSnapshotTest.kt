@@ -121,6 +121,42 @@ class TextLayoutSnapshotTest {
     children.forEach { addView(it) }
   }
 
+  // PR 347 android-native 46880107626: the Home and Composer outfit figure is a react-native-svg
+  // SvgView, a ReactCompoundView that draws shapes only, and it failed both legs as unknown.
+  @Test
+  fun anSvgViewWithoutTextNodesIsNoTextRendererButOneWithThemStaysUnknown() {
+    host { context ->
+      column(context).apply {
+        addView(
+          com.horcrux.svg.SvgView(context).apply {
+            addView(com.horcrux.svg.GroupView(context))
+          },
+          LinearLayout.LayoutParams(100, 100)
+        )
+        addView(label(context), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+      }
+    }
+    assertEquals(listOf("ReactTextView"), snapshot().records.map { it.kind })
+
+    host { context ->
+      column(context).apply {
+        addView(
+          com.horcrux.svg.SvgView(context).apply {
+            addView(
+              com.horcrux.svg.GroupView(context).apply {
+                addView(com.horcrux.svg.TSpanView(context))
+              }
+            )
+          },
+          LinearLayout.LayoutParams(100, 100)
+        )
+      }
+    }
+    assertTrue(
+      snapshot().records.any { it.kind == "unknown:com.horcrux.svg.SvgView" }
+    )
+  }
+
   @Test
   fun aFixedHeightTextViewWithTwoLinesHasContentTallerThanItsVisibleRect() {
     lateinit var text: ReactTextView

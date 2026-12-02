@@ -101,3 +101,40 @@ test('an unknown command is a usage error', () => {
   assert.equal(main(['print'], { env: keys(), log: quiet().log }), 2)
   assert.equal(main(['write'], { env: keys(), log: quiet().log }), 2)
 })
+
+// PR 347 android-native 46880107626: since Story 8.1 the journey mints a verified member on the
+// job's local Supabase project, so the file carries that project too, and only a loopback one.
+test('the journey file carries the local Supabase project the job started, and no other', () => {
+  const local = {
+    SUPABASE_URL: 'http://127.0.0.1:54321',
+    SUPABASE_ANON_KEY: 'local-anon-key',
+    SUPABASE_SERVICE_ROLE_KEY: 'local-service-role-key',
+  }
+  assert.deepEqual(parse(secretsEnvBody(keys(local))), {
+    EXPO_PUBLIC_REVENUECAT_TEST_STORE_API_KEY: PUBLIC,
+    REVENUECAT_SECRET_API_KEY: SECRET,
+    ...local,
+  })
+  assert.deepEqual(
+    Object.keys(
+      parse(secretsEnvBody(keys({ ...local, SUPABASE_URL: 'http://localhost:54321' })))
+    ),
+    [
+      'EXPO_PUBLIC_REVENUECAT_TEST_STORE_API_KEY',
+      'REVENUECAT_SECRET_API_KEY',
+      ...Object.keys(local),
+    ]
+  )
+  for (const change of [
+    { SUPABASE_URL: 'https://abcdefghij.supabase.co' },
+    { SUPABASE_URL: 'http://10.0.2.2:54321' },
+    { SUPABASE_URL: 'not a url' },
+    { SUPABASE_SERVICE_ROLE_KEY: '' },
+    { SUPABASE_ANON_KEY: 'two\nlines' },
+  ])
+    assert.deepEqual(
+      Object.keys(parse(secretsEnvBody(keys({ ...local, ...change })))),
+      ['EXPO_PUBLIC_REVENUECAT_TEST_STORE_API_KEY', 'REVENUECAT_SECRET_API_KEY'],
+      JSON.stringify(change)
+    )
+})
