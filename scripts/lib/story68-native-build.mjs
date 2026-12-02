@@ -89,6 +89,50 @@ export const IOS_POD_INSTALL = Object.freeze({
 })
 
 /**
+ * A `pod install` failure a retry can clear: a download the network cut, refused or rate limited.
+ * CocoaPods fetches prebuilt tarballs with curl and reports a broken one as `[!] Error installing
+ * <pod>`; Story 8.8's ios-story65 (run 46827958278) failed that way with the tarball 37% in,
+ * while ios-build ran the same install in the same run. A Podfile or version error matches none.
+ */
+export const POD_INSTALL_TRANSIENT =
+  /curl: \(\d+\)|Failed to connect|Could not resolve host|Connection reset|Operation timed out|timed out after|SSL connect error|SSL_ERROR|The requested URL returned error: (?:429|5\d\d)|\[!\] Error installing [\w.-]+/i
+
+/** Waits before the second and third `pod install` attempts. */
+export const POD_INSTALL_RETRY_DELAYS_MS = Object.freeze([20000, 60000])
+
+/** The last `limit` characters of a run's stdout and stderr, where CocoaPods prints its reason. */
+export const commandOutputTail = (result, limit = 1500) =>
+  `${String(result.stdout ?? '')}\n${String(result.stderr ?? '')}`.trim().slice(-limit)
+
+/**
+ * Runs `pod install` through `run` (spawnSync-like: { status, signal, stdout, stderr }) and
+ * retries it after a transient download failure, waiting `delaysMs` between attempts. Any other
+ * failure, or a transient one that outlasts the attempts, throws `owned_command_failed:pod`
+ * with the output tail, stdout included.
+ */
+export function runPodInstallWithRetry(
+  run,
+  { wait, log = () => undefined, delaysMs = POD_INSTALL_RETRY_DELAYS_MS } = {}
+) {
+  const attempts = delaysMs.length + 1
+  for (let attempt = 1; ; attempt++) {
+    const result = run()
+    if (result.status === 0 && !result.signal) return result
+    const tail = commandOutputTail(result)
+    const transient = !result.signal && POD_INSTALL_TRANSIENT.test(tail)
+    if (!transient || attempt === attempts)
+      throw new Error(
+        `owned_command_failed:pod:${result.status}:${transient ? `transient download error after ${attempts} attempts: ` : ''}${tail}`
+      )
+    const delay = delaysMs[attempt - 1]
+    log(
+      `pod install attempt ${attempt}/${attempts} hit a transient download error; retrying in ${delay / 1000} s.`
+    )
+    wait(delay)
+  }
+}
+
+/**
  * The environment of the native build: the host's, then the public build environment, then the
  * Android SDK the harness found when the host names none.
  */

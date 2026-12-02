@@ -79,6 +79,7 @@ import { assertStory68DiskSpace } from './lib/test-disk-space.mjs'
 import {
   IOS_DERIVED_DATA,
   IOS_POD_INSTALL,
+  runPodInstallWithRetry,
   MOBILE_DIRECTORY,
   buildSelection,
   nativeBuildCommand,
@@ -834,11 +835,20 @@ if (command === 'prebuild') {
   }
   assertNativeProbeMode({ ...probeModeCheck, pods: false })
   if (platform === 'ios') {
-    run(
-      IOS_POD_INSTALL.binary,
-      [...IOS_POD_INSTALL.args],
-      {},
-      path.join(root, nativeProjectDirectory('ios'))
+    // Story 8.8: a pod tarball download the network cut is retried; the error keeps stdout,
+    // where CocoaPods prints why it stopped.
+    runPodInstallWithRetry(
+      () =>
+        spawnSync(IOS_POD_INSTALL.binary, [...IOS_POD_INSTALL.args], {
+          cwd: path.join(root, nativeProjectDirectory('ios')),
+          env: process.env,
+          encoding: 'utf8',
+          maxBuffer: 30 * 1024 * 1024,
+        }),
+      {
+        wait: (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms),
+        log: (message) => console.log(`::warning::${message}`),
+      }
     )
     assertNativeProbeMode(probeModeCheck)
   }
