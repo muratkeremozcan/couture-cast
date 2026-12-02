@@ -19,8 +19,16 @@ appId: ${MAESTRO_APP_ID}
       - tapOn:
           text: 'Continue'
           label: 'Finish the Expo Go developer-menu onboarding with its own button'
-      - waitForAnimationToEnd
-      - evalScript: ${output.expoGoSheetClosed = true}
+      # Continue opens the full menu, which animates in after the onboarding leaves: in PR 347
+      # run 46880048395 (shard 4, 7-day planner) the tab bar showed in between, the open flow
+      # took the sheet as closed, and the menu then covered the Looks screen. Wait for it here
+      # so the branch below closes it; only that close counts as closing the sheet.
+      - extendedWaitUntil:
+          visible:
+            text: 'Toggle performance monitor'
+          timeout: 10000
+          optional: true
+          label: 'The full Expo Go developer menu follows the onboarding'
 # The full menu's close control is its "Close" icon button; the menu lists Toggle performance
 # monitor and nothing in the app does.
 - runFlow:
