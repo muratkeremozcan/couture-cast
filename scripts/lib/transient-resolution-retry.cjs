@@ -67,6 +67,37 @@ const ROBOLECTRIC_RUNTIME_DOWNLOAD_FAILURE =
   /^\s*(?:Caused by: )?java\.io\.IOException: Server returned HTTP response code: \d{3} for URL: \S*\/org\/robolectric\//
 
 /**
+ * Gradle's short test exception format prints Robolectric's runtime fetch without the URL or the
+ * status: the fetcher's AssertionError, then an IOException from the HTTP connection among its
+ * causes (PR 350 run 46983005357, accessibility-focus, a Maven Central 429):
+ *
+ *   AccessibilityFocusObserverTest > classMethod FAILED
+ *       java.lang.AssertionError at MavenArtifactFetcher.java:129
+ *           Caused by: java.util.concurrent.ExecutionException at AbstractFuture.java:292
+ *               Caused by: java.io.IOException at HttpURLConnection.java:2059
+ *
+ * The fetcher fails only on a download, so that pair is a transient download failure.
+ */
+const ROBOLECTRIC_FETCHER_FAILURE =
+  /^\s+java\.lang\.AssertionError at MavenArtifactFetcher\.java:\d+\s*$/
+const ROBOLECTRIC_FETCHER_IO_CAUSE = /^\s+Caused by: java\.io\.IOException at \S+\s*$/
+
+function robolectricFetcherFailure(output) {
+  const lines = output.split('\n')
+  for (const [at, line] of lines.entries()) {
+    if (!ROBOLECTRIC_FETCHER_FAILURE.test(line)) continue
+    const depth = /^(\s*)/.exec(line)[1].length
+    for (let next = at + 1; next < lines.length; next += 1) {
+      const cause = lines[next]
+      if (/^(\s*)/.exec(cause)[1].length <= depth) break
+      if (ROBOLECTRIC_FETCHER_IO_CAUSE.test(cause))
+        return 'Robolectric runtime fetch IOException'
+    }
+  }
+  return undefined
+}
+
+/**
  * Gradle nests a failure's causes as indented `>` lines under the line they explain:
  *
  *   > Could not resolve com.android.tools.utp:android-device-provider-ddmlib:31.11.0.
@@ -207,7 +238,10 @@ function transientResolutionFailure(result) {
   const miss = missingArtifact(output)
   if (miss !== undefined) return miss
   if (GRADLE_TEST_FAILURE.test(output) || GRADLE_TEST_TASK_FAILURE.test(output))
-    return transientDownloadFailure(output, { toolOwnedOnly: true })
+    return (
+      transientDownloadFailure(output, { toolOwnedOnly: true }) ??
+      robolectricFetcherFailure(output)
+    )
   const download = transientDownloadFailure(output)
   if (download !== undefined) return download
   const match = TRANSIENT_RESOLUTION_FAILURE.exec(output)

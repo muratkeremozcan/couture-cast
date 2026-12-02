@@ -37,4 +37,10 @@ settingsEvaluated { settings ->
 allprojects {
   mirrorFirst(buildscript.repositories)
   if (!settingsOwnRepositories) mirrorFirst(repositories)
+  // Robolectric downloads its Android runtime inside the test JVM, outside Gradle's repositories,
+  // from Maven Central unless told otherwise (PR 350 run 46983005357 got a 429 there).
+  tasks.withType(Test).configureEach {
+    systemProperty 'robolectric.dependency.repo.url', mirror
+    systemProperty 'robolectric.dependency.repo.id', 'MavenCentralMirror'
+  }
 }
