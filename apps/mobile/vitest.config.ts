@@ -204,6 +204,10 @@ export default defineConfig({
         replacement: path.resolve(__dirname, '../../packages/api-client/src/index.ts'),
       },
       {
+        find: /^@couture\/utils\/testing\/(.*)$/,
+        replacement: path.resolve(__dirname, '../../packages/utils/src/testing/$1.ts'),
+      },
+      {
         find: /^@couture\/utils$/,
         replacement: path.resolve(__dirname, '../../packages/utils/src/index.ts'),
       },

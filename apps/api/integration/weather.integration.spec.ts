@@ -3,6 +3,7 @@ import { listenHttpApp, httpTestUrl } from '../src/testing/loopback-http-app.js'
 // Learning path Step 16: Weather API ingestion service and durable worker ingestion.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-16-weather-api-ingestion-service-and-durable-worker-ingestion
 import 'reflect-metadata'
+import { randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type INestApplication } from '@nestjs/common'
 import { Test, type TestingModule } from '@nestjs/testing'
@@ -24,6 +25,7 @@ import { WeatherQueryService } from '../src/modules/weather/weather-query.servic
 import { WeatherRepository } from '../src/modules/weather/weather.repository'
 import { TelemetryService } from '../src/modules/telemetry/telemetry.service'
 import { SavedLocationWeatherTargetSource } from '../src/modules/weather/weather-target-source'
+import { integrationDatabaseUrl } from './helpers/schema-gate.js'
 
 const locationKey = 'new-york-ny'
 
@@ -319,11 +321,15 @@ describe('Weather API integration', () => {
   realDatabaseIt(
     'persists duplicate provider updates idempotently against the migrated database',
     async () => {
-      const realPrisma = new PrismaClient()
+      // The tier's pinned URL (vitest.config.ts), never a bare `DATABASE_URL` that
+      // packages/db/.env can repoint; CC-8.7 AC5 runs this on every PR coverage shard.
+      const realPrisma = new PrismaClient({
+        datasources: { db: { url: integrationDatabaseUrl() } },
+      })
       const repository = new WeatherRepository(realPrisma)
       const forecast = {
         ...buildForecast(),
-        locationKey: `weather-integration-${Date.now()}`,
+        locationKey: `weather-integration-${randomUUID()}`,
       }
 
       try {

@@ -1718,6 +1718,14 @@ empty, so that a green check means the code works.
 4. Given the premium integration bootstrap and `RequestAuthGuard` override, the duplicated
    locale-parity scaffolding and the last inline `contrastRatio`, when the story merges, then
    each lives in one shared helper that its callers import.
+5. Given a spec lane gated on an opt-in env flag, when CI runs, then some workflow sets the flag
+   or the lane is a documented release-only command. Added 2026-12-01 (coordinator): no
+   workflow sets `WEATHER_REAL_DB_INTEGRATION`, so the real-database tests in
+   `apps/api/integration/weather.integration.spec.ts:34` never run; the flag is set beside
+   `LOCATION_PREFERENCES_REAL_DB_INTEGRATION` in `pr-checks.yml` and what it surfaces is fixed.
+   The flag audit found no other unset CI lane: `RUN_STORY65_ACCEPTANCE` is CC-8.8's, and the
+   screening smoke, readiness and safe-corpus evaluation flags gate release-only commands that
+   load the real model or licensed photographs outside Git (Story 6.2 Decision 6, 6.2b AC 4).
    **Prerequisites:** CC-0.14.
    **Sources:** L95 (provider flake); L584-680 (consumer port race); L400 (skip pattern); L154
    (premium bootstrap); L146 (locale parity); L238 (`contrastRatio`).

@@ -8,18 +8,12 @@
  * either way. 2.2 is cited because that is the level the PRD's accessibility NFR
  * targets.
  *
- * Two earlier copies of this maths already live in the Playwright suite, both over CSS
- * `rgb()` strings rather than hex: the exported helper in
- * `playwright/support/helpers/accessibility.ts` and an inline duplicate in
- * `playwright/tests/accessibility-hardening.spec.ts`. Neither is touched here. The
- * Playwright tier is out of scope for this change, so the adapter rewrite Decision 3
- * planned for the exported helper is deferred alongside the inline copy that its own
- * docblock already explains was left alone. Both therefore remain outstanding
- * duplicates and belong in this story's `deferred-work.md` ledger entry rather than
- * being left unowned; `5.3-UTIL-007` in `contrast.spec.ts` is reserved for the
- * both-entry-points-agree test that rewrite would carry. The channel linearization and
- * the ratio below match theirs exactly, so folding either into a thin `rgb()`-to-hex
- * adapter over this module is a pure delegation with no behavior change.
+ * Story CC-8.7 (deferred-work.md L238) folded the last Node-side copies in:
+ * `playwright/support/helpers/accessibility.ts` parses computed `rgb()` strings and calls
+ * `contrastRatioRgb` with the parsed channels, and
+ * `playwright/tests/accessibility-hardening.spec.ts` imports that adapter. Only code that
+ * runs inside `page.evaluate` (`app-shell.ts`, `painted-contrast.ts`) keeps its own
+ * luminance maths, because the browser cannot import this module.
  *
  * Palette hex values live with the surface that renders them (web CSS custom properties,
  * mobile palette table). This module stays pure maths so both surfaces can prove their
@@ -106,10 +100,24 @@ export function linearizeSrgbChannel(channel: number): number {
     : ((normalized + 0.055) / 1.055) ** 2.4
 }
 
+/** Three sRGB channels on the 0-255 scale. Fractional values are allowed. */
+export type RgbChannels = readonly [number, number, number]
+
 /** WCAG relative luminance: gamma-correct sRGB linearization, then the 709 weights. */
-function relativeLuminance(hex: string): number {
-  const channels = srgbChannels(hex).map(linearizeSrgbChannel)
-  return channels[0]! * 0.2126 + channels[1]! * 0.7152 + channels[2]! * 0.0722
+function relativeLuminance(channels: RgbChannels): number {
+  const linear = channels.map(linearizeSrgbChannel)
+  return linear[0]! * 0.2126 + linear[1]! * 0.7152 + linear[2]! * 0.0722
+}
+
+/**
+ * Story CC-8.7 owner: WCAG contrast ratio between two 0-255 sRGB channel triples, the one
+ * maths body every entry point shares. Channels are used as given, so a computed style's
+ * fractional `rgb()` channel is scored without rounding to a byte first.
+ */
+export function contrastRatioRgb(a: RgbChannels, b: RgbChannels): number {
+  const left = relativeLuminance(a)
+  const right = relativeLuminance(b)
+  return (Math.max(left, right) + 0.05) / (Math.min(left, right) + 0.05)
 }
 
 /**
@@ -119,9 +127,7 @@ function relativeLuminance(hex: string): number {
  * anything else throws rather than silently scoring as black.
  */
 export function contrastRatio(hexA: string, hexB: string): number {
-  const a = relativeLuminance(hexA)
-  const b = relativeLuminance(hexB)
-  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+  return contrastRatioRgb(srgbChannels(hexA), srgbChannels(hexB))
 }
 
 /**

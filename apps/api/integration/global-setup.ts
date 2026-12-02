@@ -17,7 +17,11 @@ export default async function setup(project: TestProject) {
   if (!url) return
   const previous = await enablePrivacyGuard(url)
   if (previous === null) {
-    console.info('Integration database unavailable; its suites skip themselves.')
+    // Tolerated here so `vitest run src` needs no database. Each integration suite's
+    // schema gate fails on its own (integration/helpers/schema-gate.ts).
+    console.info(
+      'Integration database unavailable; integration suites fail unless INTEGRATION_SCHEMA_OPTIONAL=true.'
+    )
     return
   }
   return async () => {

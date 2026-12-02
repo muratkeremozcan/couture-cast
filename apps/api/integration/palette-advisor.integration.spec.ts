@@ -50,6 +50,7 @@ import {
   STAGED_UPLOAD_RETENTION_MS,
   WardrobeRetentionService,
 } from '../src/modules/wardrobe/wardrobe-retention.service.js'
+import { createSchemaGate, integrationDatabaseUrl } from './helpers/schema-gate.js'
 
 /**
  * Story 5.4 Task 9: the palette advisor against real PostgreSQL and real HTTP.
@@ -85,39 +86,11 @@ import {
  * a live database.
  */
 
-const databaseUrl =
-  process.env.INTEGRATION_TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
+const prisma = new PrismaClient({
+  datasources: { db: { url: integrationDatabaseUrl() } },
+})
 
-const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
-
-let schemaReady = false
-
-async function probeSchema(): Promise<void> {
-  try {
-    await prisma.$queryRaw`SELECT 1 FROM "PaletteProfile" LIMIT 1`
-    await prisma.$queryRaw`SELECT 1 FROM "AdvisorRecommendationState" LIMIT 1`
-    await prisma.$queryRaw`SELECT 1 FROM "PremiumEntitlement" LIMIT 1`
-    schemaReady = true
-  } catch (error) {
-    schemaReady = false
-    // eslint-disable-next-line no-console
-    console.warn(
-      '[palette-advisor.integration] Skipped: could not query the Story 5.4 palette schema. ' +
-        'If the schema is missing, run `npm run db:migrate`. Underlying error:',
-      error
-    )
-  }
-}
-
-function requireSchema(context: { skip: () => void }): boolean {
-  if (!schemaReady) {
-    context.skip()
-    return false
-  }
-  return true
-}
+const schema = createSchemaGate('palette-advisor.integration')
 
 const ROUTE = '/api/v1/commerce/premium/palette'
 
@@ -438,8 +411,12 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
     process.env.PALETTE_ANALYSIS_ENGINE = 'fixture'
     process.env.ALLOW_TEST_ONLY_SECRETS = 'true'
 
-    await probeSchema()
-    if (!schemaReady) return
+    await schema.probeTables(prisma, [
+      'PaletteProfile',
+      'AdvisorRecommendationState',
+      'PremiumEntitlement',
+    ])
+    if (!schema.ready) return
 
     // Leftovers from a crashed prior run of THIS suite would otherwise win the
     // `id ASC` tie-break against the rows created below and make the
@@ -545,7 +522,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
     storage.loseNextPublishAck = false
     storage.holdNextPublish = null
     storage.publishes.length = 0
-    if (schemaReady) {
+    if (schema.ready) {
       userId = await createEntitledUser('owner')
       otherUserId = await createEntitledUser('other')
     }
@@ -555,7 +532,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
     if (app) {
       await app.close()
     }
-    if (schemaReady) {
+    if (schema.ready) {
       await prisma.advisorRecommendationState.deleteMany({
         where: { user: { email: { startsWith: namespace } } },
       })
@@ -581,7 +558,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
   })
 
   it('5.4-INT-001 writes an immutable AuditLog row on both the grant and the revoke', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const granted = await setConsent(userId, true)
     expect(granted.status).toBe(200)
@@ -605,7 +582,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
   })
 
   it('5.4-INT-002 erases the derived palette and every saved item when consent is revoked', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     expect((await setConsent(userId, true)).status).toBe(200)
 
@@ -652,7 +629,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
   })
 
   it('5.4-INT-003 keeps consent and the derived palette across a fresh request context', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     expect((await setConsent(userId, true)).status).toBe(200)
 
@@ -662,7 +639,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
   })
 
   it('5.4-INT-032 still resolves the current cards for a retired analysis_version', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     /*
      * WHAT A RULES BUMP ACTUALLY DOES TO A STORED PALETTE, pinned against real
@@ -713,7 +690,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
   })
 
   it('5.4-INT-011 purges the selfie and stamps selfie_purged_at on the ready branch', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     // The member's own selfie path: the purge removes nothing a path column names otherwise.
     const { profileId, objectPath, sessionId } = await arrangeProcessingSelfie('ready')
@@ -730,7 +707,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
   })
 
   it('5.4-INT-012 purges the selfie on the in-processor failed branch', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     // The member's own selfie path: the purge removes nothing a path column names otherwise.
     const { profileId, objectPath, sessionId } = await arrangeProcessingSelfie('no_face')
@@ -748,7 +725,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
   })
 
   it('5.4-INT-013 purges the selfie through the third door: retry-exhaustion markFailed', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     // The member's own selfie path: the purge removes nothing a path column names otherwise.
     const { profileId, objectPath, sessionId } = await arrangeProcessingSelfie('ready')
@@ -767,7 +744,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
   })
 
   it('5.4-INT-020 never resolves a garment offer into an advisor slot', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const repository = app?.get(CommerceRepository)
     const match = await repository?.findBestAdvisorOffer(
@@ -785,7 +762,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
   })
 
   it('5.4-INT-021 never resolves an advisor offer onto a ritual card', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const repository = app?.get(CommerceRepository)
     const match = await repository?.findBestOffer(
@@ -810,7 +787,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
    * Asserted against real SQL because the surviving row is the whole point.
    */
   it('5.4-INT-029 resolves the advisor recommendation id only while consent is current', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const repository = app?.get(CommerceRepository)
 
@@ -835,7 +812,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
   })
 
   it('5.4-INT-027 keeps the advisor overlay off when the user opted out of affiliate CTAs', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const offers = app?.get(AffiliateOfferService)
     const withOptIn = await offers?.resolveAdvisorOffers({
@@ -867,7 +844,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
   })
 
   it('5.4-INT-028 scopes recommendation state to its owner', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     expect((await setConsent(userId, true)).status).toBe(200)
     expect((await setConsent(otherUserId, true)).status).toBe(200)
@@ -901,7 +878,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
    * upload-url hands out, and commit verifies the stored object before enqueueing.
    */
   it('5.4-INT-038 uploads a selfie straight to storage and commits it after verifying the bytes', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     // An adult member: the upload routes run the guardian participation check.
     await prisma.userProfile.create({
@@ -993,7 +970,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
   })
 
   it('5.4-INT-039 rejects and removes a stored selfie that does not match its declaration', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     // An adult member: the upload routes run the guardian participation check.
     await prisma.userProfile.create({
@@ -1057,7 +1034,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
    * cannot put the purged photo back at the tracked path, and the hourly sweep removes it.
    */
   it('5.4-INT-040 keeps a late write after the selfie purge in staging until the sweep removes it', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     await prisma.userProfile.create({
       data: { user_id: userId, birthdate: new Date('1990-01-01') },
@@ -1193,7 +1170,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
    * and since round 4 (Codex C3-3) the staged key refuses the second write outright.
    */
   it('5.4-INT-041 publishes exactly the verified bytes when a write overlaps verification', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const bytes = await selfieBytes(210)
     const newer = await selfieBytes(20)
@@ -1222,7 +1199,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
    * recorded in the database, and the hourly drain removes the selfie later.
    */
   it('5.4-INT-042 keeps an erased selfie recorded until the hourly drain removes it', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const bytes = await selfieBytes(210)
     const session = await allocateSelfie(bytes)
@@ -1296,7 +1273,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
    * UPLOAD_IN_PROGRESS and touches no storage, and the first finishes normally.
    */
   it('5.4-INT-043 answers UPLOAD_IN_PROGRESS to a second commit while the first is publishing', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const bytes = await selfieBytes(210)
     const session = await allocateSelfie(bytes)
@@ -1327,7 +1304,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
    * It never writes the final key, so the purged photo stays gone.
    */
   it('5.4-INT-044 replays a same-key commit after the purge without restoring the selfie', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const bytes = await selfieBytes(210)
     const session = await allocateSelfie(bytes)
@@ -1358,7 +1335,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
    * settled after one removal.
    */
   it('5.4-INT-045 removes a published selfie at erasure and a later landing write on the next repeat, settling after the horizon', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const bytes = await selfieBytes(210)
     const session = await allocateSelfie(bytes)
@@ -1445,7 +1422,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
    * (round 5, Codex C4-5).
    */
   it('5.4-INT-046 makes an erasure wait for a commit holding the claim and the row lock, then removes its keys and repeats the removal', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const bytes = await selfieBytes(212)
     const session = await allocateSelfie(bytes)
@@ -1547,7 +1524,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
    * erasure takes and rechecks consent there.
    */
   it('5.4-INT-047 starts no wardrobe analysis when an erasure finished during its feature check', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     await prisma.userProfile.create({
       data: { user_id: userId, birthdate: new Date('1990-01-01') },
@@ -1580,7 +1557,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
    * check owns the profile; the analysis answers in progress and leaves it alone.
    */
   it('5.4-INT-048 leaves a selfie commit that reached processing during the feature check alone', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const bytes = await selfieBytes(214)
     const session = await allocateSelfie(bytes)
@@ -1615,7 +1592,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
    * repeating the removal until the horizon, so the superseded publish never leaves a selfie.
    */
   it('5.4-INT-049 supersedes a selfie mid-publication and removes the late publish', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const bytes = await selfieBytes(216)
     const session = await allocateSelfie(bytes)
@@ -1669,7 +1646,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
    * late write restored the erased selfie.
    */
   it('5.4-INT-050 keeps removing an erased selfie until the recorded horizon after the claim lease ran out', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const bytes = await selfieBytes(218)
     const session = await allocateSelfie(bytes)
@@ -1728,7 +1705,7 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
    * it. Round 5 recorded a one-time removal there, and the late write left the selfie readable.
    */
   it('5.4-INT-051 repeats the analysis purge until the horizon after a takeover and a successful retry', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const bytes = await selfieBytes(219)
     const session = await allocateSelfie(bytes)

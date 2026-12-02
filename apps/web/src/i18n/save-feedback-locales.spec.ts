@@ -1,9 +1,15 @@
 // Learning path Step 59: Shared save, undo and status feedback.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-59-shared-save-undo-and-status-feedback
 import fs from 'node:fs'
+import {
+  emptyKeys,
+  flattenCatalog,
+  untranslatedKeys,
+} from '@couture/utils/testing/locale-parity'
 import { describe, expect, it } from 'vitest'
 import { supportedLocales } from '@couture/api-client/contracts/http'
-import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from './index'
+import { DEFAULT_LOCALE } from './index'
+import { LOCALE_CATALOGS, SUPPORTED_LOCALES } from './testing/locale-catalogs'
 
 type FeedbackCatalog = Record<string, string>
 
@@ -48,7 +54,7 @@ const json = (relative: string) =>
 
 const catalogs = SUPPORTED_LOCALES.map((locale) => ({
   locale,
-  web: json(`./locales/${locale}.json`).feedback!,
+  web: LOCALE_CATALOGS[locale].feedback as FeedbackCatalog,
   mobile: json(`../../../mobile/assets/locales/${locale}.json`).feedback!,
 }))
 
@@ -71,16 +77,15 @@ describe('save-feedback catalog parity (web)', () => {
       for (const key of REQUIRED_KEYS) {
         const value = web[key]
         expect(typeof value).toBe('string')
-        expect(value!.trim().length).toBeGreaterThan(0)
         expect(value).not.toContain('feedback.')
       }
+      expect(emptyKeys(flattenCatalog(web)), `${locale} empty values`).toEqual([])
 
       if (!locale.startsWith('en-')) {
-        for (const key of REQUIRED_KEYS) {
-          expect(web[key], `${locale}.${key} should be translated`).not.toBe(
-            baseline.web[key]
-          )
-        }
+        expect(
+          untranslatedKeys(flattenCatalog(baseline.web), flattenCatalog(web), locale),
+          `${locale} should be translated`
+        ).toEqual([])
       }
     }
   )

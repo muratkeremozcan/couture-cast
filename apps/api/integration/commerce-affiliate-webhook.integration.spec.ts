@@ -48,6 +48,7 @@ import {
 } from '../src/modules/commerce/affiliate-webhook-signature'
 import { TelemetryService } from '../src/modules/telemetry/telemetry.service'
 import { deleteMembers } from './helpers/privacy-guards.js'
+import { createSchemaGate, integrationDatabaseUrl } from './helpers/schema-gate.js'
 
 /**
  * Story 5.1 Task 5, real PostgreSQL and real HTTP.
@@ -67,38 +68,13 @@ import { deleteMembers } from './helpers/privacy-guards.js'
  * unit coverage in `affiliate-webhook.service.spec.ts` for that reason.
  */
 
-const databaseUrl =
-  process.env.INTEGRATION_TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
-
-const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+const prisma = new PrismaClient({
+  datasources: { db: { url: integrationDatabaseUrl() } },
+})
 
 const NAMESPACE = `webhook-it-${randomUUID().slice(0, 8)}`
 
-let schemaReady = false
-
-async function probeSchema(): Promise<void> {
-  try {
-    await prisma.$queryRaw`SELECT 1 FROM "CommercePartner" LIMIT 1`
-    await prisma.$queryRaw`SELECT 1 FROM "AffiliateConversion" LIMIT 1`
-    schemaReady = true
-  } catch {
-    schemaReady = false
-    // eslint-disable-next-line no-console
-    console.warn(
-      '[commerce-affiliate-webhook.integration] Skipped: PostgreSQL is missing the Story 5.1 commerce schema.'
-    )
-  }
-}
-
-function requireSchema(context: { skip: () => void }): boolean {
-  if (!schemaReady) {
-    context.skip()
-    return false
-  }
-  return true
-}
+const schema = createSchemaGate('commerce-affiliate-webhook.integration')
 
 type SignedRequest = {
   headers: Record<string, string>
@@ -236,8 +212,8 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
   }
 
   beforeAll(async () => {
-    await probeSchema()
-    if (!schemaReady) return
+    await schema.probeTables(prisma, ['CommercePartner', 'AffiliateConversion'])
+    if (!schema.ready) return
 
     const analyticsClient: AnalyticsClient = {
       capture: vi.fn(
@@ -279,7 +255,7 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
 
   describe('reachability and the happy path', () => {
     it('5.1-INT-01 records a matched conversion over HTTP with no Authorization header', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const partner = await createPartner()
       const click = await createMatchableClick(partner.id)
@@ -330,7 +306,7 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
     })
 
     it('5.1-INT-02 records an unknown click token unattributed and emits matched false', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const partner = await createPartner()
       const eventId = `evt-${randomUUID()}`
@@ -363,7 +339,7 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
     })
 
     it('5.1-INT-03 records a conversion signed with an operator-configured secret', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const partner = await createPartner()
       const configured = 'an-operator-configured-secret-of-at-least-32-chars'
@@ -396,7 +372,7 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
 
   describe('idempotency', () => {
     it('5.1-INT-04 answers a replayed event id with 200, writing nothing and emitting nothing', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const partner = await createPartner()
       const click = await createMatchableClick(partner.id)
@@ -423,7 +399,7 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
     })
 
     it('5.1-INT-05 keeps one row per event id when two deliveries race on separate connections', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const partner = await createPartner()
       const eventId = `evt-${randomUUID()}`
@@ -447,7 +423,7 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
     })
 
     it('5.1-INT-06 keeps the same event id distinct across two partners', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // Idempotency is keyed on (partner, event id). Two partners numbering their
       // events from one must not collide.
@@ -471,7 +447,7 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
 
   describe('the signature matrix', () => {
     it('5.1-INT-07 rejects every signature failure with the identical 401 and no rows', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // Reading the clock at dispatch was not enough: a request that crossed a second boundary before
       // the server read its clock came back inside the window, and 5.1-INT-07 answered 200 on CI at
@@ -632,19 +608,19 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
     }
 
     it('5.1-INT-08 accepts a timestamp exactly at the tolerance in the past', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       await expectTimestampAccepted(-WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS)
     })
 
     it('5.1-INT-08b accepts a timestamp exactly at the tolerance in the future', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       await expectTimestampAccepted(WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS)
     })
 
     it('5.1-INT-09 rejects a partner whose configured secret is under the length floor', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const partner = await createPartner()
       vi.stubEnv(partner.secretRef, 'too-short')
@@ -669,7 +645,7 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
 
   describe('raw body fidelity', () => {
     it('5.1-INT-10 verifies a body whose key order and whitespace differ from a re-serialization', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const partner = await createPartner()
       const eventId = `evt-${randomUUID()}`
@@ -700,7 +676,7 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
     })
 
     it('5.1-INT-11 returns 400 for a signed body that fails the payload schema', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const partner = await createPartner()
 
@@ -721,7 +697,7 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
     })
 
     it('5.1-INT-11b answers unparseable JSON with 400 at the transport layer, before any signature check', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // A DOCUMENTED DEVIATION from the five-step order, pinned here so it is
       // visible rather than discovered.
@@ -769,7 +745,7 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
 
   describe('degradation and amplification', () => {
     it('5.1-INT-12 records conversions without ever consulting commerce_affiliate_enabled', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // The kill switch gates the CTA and the click endpoint only. Returning 503
       // to a retrying partner is exactly the retry storm the flag exists to
@@ -807,7 +783,7 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
     })
 
     it('5.1-INT-13 writes no api_error_occurred telemetry row for a rejected webhook', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // An unauthenticated endpoint that persists a row per rejected request is a
       // free amplification vector against a table pruned only hourly.
@@ -843,7 +819,7 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
 
   describe('retention', () => {
     it('5.1-INT-14 leaves aged commerce records untouched when the telemetry pruner runs', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // AffiliateClick and AffiliateConversion sit beside TelemetryEvent and the
       // hourly pruner is one generalized `where` clause from deleting commercial

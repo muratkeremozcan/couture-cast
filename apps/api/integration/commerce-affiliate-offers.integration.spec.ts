@@ -22,6 +22,7 @@ import {
 import { CommerceRepository } from '../src/modules/commerce/commerce.repository.js'
 import type { FeatureFlagsService } from '../src/modules/feature-flags/feature-flags.service.js'
 import { deleteMembers } from './helpers/privacy-guards.js'
+import { createSchemaGate, integrationDatabaseUrl } from './helpers/schema-gate.js'
 
 /**
  * Real-PostgreSQL coverage for offer selection.
@@ -34,41 +35,16 @@ import { deleteMembers } from './helpers/privacy-guards.js'
  * flaky product, so it is discharged here.
  */
 
-const databaseUrl =
-  process.env.INTEGRATION_TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
-
-const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+const prisma = new PrismaClient({
+  datasources: { db: { url: integrationDatabaseUrl() } },
+})
 
 /**
  * Probed in `beforeAll` rather than at module scope: these specs compile as
  * CommonJS, where top-level await is not permitted.
  */
-let schemaReady = false
 
-async function probeSchema(): Promise<void> {
-  try {
-    await prisma.$queryRaw`SELECT 1 FROM "AffiliateOffer" LIMIT 1`
-    await prisma.$queryRaw`SELECT 1 FROM "CommercePartner" LIMIT 1`
-    schemaReady = true
-  } catch {
-    schemaReady = false
-    // eslint-disable-next-line no-console
-    console.warn(
-      '[commerce-affiliate-offers.integration] Skipped: PostgreSQL is missing the Story 5.1 commerce schema. ' +
-        'Run `npm run db:migrate` to execute this suite.'
-    )
-  }
-}
-
-function requireSchema(context: { skip: () => void }): boolean {
-  if (!schemaReady) {
-    context.skip()
-    return false
-  }
-  return true
-}
+const schema = createSchemaGate('commerce-affiliate-offers.integration')
 
 describe('5.1 affiliate offer selection against real PostgreSQL', () => {
   const namespace = `commerce-offers-${randomUUID().slice(0, 8)}`
@@ -150,8 +126,8 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
   }
 
   beforeAll(async () => {
-    await probeSchema()
-    if (!schemaReady) {
+    await schema.probeTables(prisma, ['AffiliateOffer', 'CommercePartner'])
+    if (!schema.ready) {
       return
     }
 
@@ -210,7 +186,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
   })
 
   afterAll(async () => {
-    if (schemaReady) {
+    if (schema.ready) {
       // Reverse dependency order: clicks and offers before partners and users.
       await prisma.affiliateClick.deleteMany({ where: { user_id: userId } })
       await prisma.communityPostSponsorship.deleteMany({
@@ -227,7 +203,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
 
   describe('total ordering', () => {
     it('prefers an exact comfort range over a wildcard carrying higher priority', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const wildcard = await seedOffer({ id: 'wildcard', priority: 99 })
       const exact = await seedOffer({ id: 'exact', comfortRange: 'cold', priority: 0 })
@@ -242,7 +218,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
     })
 
     it('ranks by priority within the same exactness group', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const low = await seedOffer({ id: 'low', priority: 1 })
       const high = await seedOffer({ id: 'high', priority: 5 })
@@ -257,7 +233,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
     })
 
     it('breaks a remaining tie on id ASC, which is what makes the result total', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // Seeded in reverse id order so a plan that returns insertion order would
       // pick the wrong row.
@@ -281,7 +257,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
 
   describe('publication window, on the database clock', () => {
     it('excludes an offer whose effective_from has not arrived', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const now = await databaseNow()
       const future = await seedOffer({
@@ -299,7 +275,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
     })
 
     it('includes an offer whose effective_from is the database clock reading', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // `effective_from <= now()` is inclusive; by the time the select runs the
       // clock has advanced past this instant, so this exercises the open side of
@@ -319,7 +295,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
     })
 
     it('excludes an offer whose effective_to has already passed, exclusively', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const ended = await seedOffer({ id: 'ended', effectiveTo: await databaseNow() })
       cleanupOffers([ended])
@@ -333,7 +309,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
     })
 
     it('treats a null effective_to as open-ended', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const open = await seedOffer({ id: 'open', effectiveTo: null })
       cleanupOffers([open])
@@ -349,7 +325,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
 
   describe('predicate', () => {
     it('excludes an inactive offer', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const inactive = await seedOffer({ id: 'inactive', status: 'inactive' })
       cleanupOffers([inactive])
@@ -363,7 +339,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
     })
 
     it('excludes an offer published to a different locale region', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const canadian = await seedOffer({ id: 'ca', localeRegion: 'CA' })
       cleanupOffers([canadian])
@@ -385,7 +361,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
     })
 
     it('excludes an active offer whose partner has been deactivated', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // The operator runbook pauses a partner by setting exactly this column.
       // Without a partner-status predicate that pause is silent: the offers stay
@@ -416,7 +392,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
     })
 
     it('publishes a globally published offer to every request region', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // Decision 4: '*' on a catalog row means "published globally". This is the
       // property decision 14's seeded catalog depends on, and it was absent from
@@ -436,7 +412,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
     })
 
     it('matches a request with no resolvable locale against globally published rows', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // The other direction of the same sentinel: a request that resolves to no
       // region at all also arrives as '*'.
@@ -453,7 +429,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
     })
 
     it('matches a placeholder slot against wildcard rows only', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const exact = await seedOffer({
         id: 'exact-only',
@@ -474,7 +450,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
     })
 
     it('excludes an offer for a garment category the outfit has no slot for', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const wrongCategory = await seedOffer({
         id: 'wrong-category',
@@ -689,7 +665,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
 
   describe('end to end through the eligibility chain', () => {
     it('derives a slot from a real garment row and resolves its offer', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const garment = await prisma.garmentItem.create({
         data: {
@@ -726,7 +702,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
     })
 
     it('emits null for every outfit once the user has opted out', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const offerId = await seedOffer({ id: 'opted-out' })
       cleanupOffers([offerId])
@@ -747,7 +723,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
     })
 
     it('emits null for every outfit while the kill switch is off', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const offerId = await seedOffer({ id: 'flag-off' })
       cleanupOffers([offerId])

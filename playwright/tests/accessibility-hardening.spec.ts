@@ -10,7 +10,11 @@ import { expect } from '../support/fixtures/merged-fixtures'
 // communityTest only adds a lazy `communitySession`; the severe-alert cases
 // destructure it because the events feed behind that alert requires an account.
 import { communityTest as test } from '../support/helpers/community-session'
-import { checkA11y, waitForAccessibilityReady } from '../support/helpers/accessibility'
+import {
+  checkA11y,
+  contrastRatio,
+  waitForAccessibilityReady,
+} from '../support/helpers/accessibility'
 import { focusBackdrop, focusRing } from '../support/helpers/painted-contrast'
 
 // This scan discovers nothing: it iterates this literal array, so a destination
@@ -150,32 +154,6 @@ function installSevereAlert(interceptNetworkCall: InterceptNetworkCallFn) {
       },
     },
   })
-}
-
-function parseRgb(value: string): [number, number, number] {
-  const channels = value
-    .match(/[\d.]+/g)
-    ?.slice(0, 3)
-    .map(Number)
-  if (!channels || channels.length !== 3) {
-    throw new Error(`Expected an RGB color, received ${value}`)
-  }
-  return channels as [number, number, number]
-}
-
-function contrastRatio(left: string, right: string): number {
-  const luminance = (color: string) => {
-    const channels = parseRgb(color).map((channel) => {
-      const normalized = channel / 255
-      return normalized <= 0.04045
-        ? normalized / 12.92
-        : ((normalized + 0.055) / 1.055) ** 2.4
-    })
-    return channels[0]! * 0.2126 + channels[1]! * 0.7152 + channels[2]! * 0.0722
-  }
-  const a = luminance(left)
-  const b = luminance(right)
-  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
 }
 
 /**

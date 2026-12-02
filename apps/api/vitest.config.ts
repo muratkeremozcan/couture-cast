@@ -6,15 +6,16 @@ import { defineConfig } from 'vitest/config'
  * The database `integration/**` probes for, resolved HERE rather than left to each
  * suite's own `process.env` lookup.
  *
- * Those suites skip themselves when their schema probe fails, which is deliberate: a
- * developer with no database still gets the unit tier. What is not deliberate is
- * probing the WRONG database. `packages/db/.env` exists so the Prisma CLI has a
+ * Until CC-8.7 those suites skipped themselves when their schema probe failed; they now
+ * fail through `integration/helpers/schema-gate.ts` unless INTEGRATION_SCHEMA_OPTIONAL=true,
+ * and `vitest run src` still needs no database. Either way, probing the WRONG database is
+ * the trap this pin closes. `packages/db/.env` exists so the Prisma CLI has a
  * `DATABASE_URL`, and importing `@prisma/client` loads it as a side effect, silently
  * overwriting `process.env.DATABASE_URL` inside the worker with whatever database that
  * file names. The suites' `INTEGRATION_TEST_DATABASE_URL ?? DATABASE_URL ?? <local
  * Supabase>` chain then resolves to it, the probe finds no `PremiumEntitlement` table,
- * and sixty-one tests announce themselves skipped for a reason that reads like "no
- * database" when a fully migrated one is running on the machine.
+ * and (before the gate) sixty-one tests announced themselves skipped for a reason that read
+ * like "no database" when a fully migrated one was running on the machine.
  *
  * The cost is a silent coverage hole, not a red run: measured on 2026-08-18 that
  * skipping put the ratchet at 93.28/87.12/93.62/93.27 against 94/88/95/94, and the
@@ -32,8 +33,8 @@ import { defineConfig } from 'vitest/config'
  * This config is evaluated before any test module, and therefore before that dotenv
  * load can run, so the value below is the one the shell or CI actually chose. Pinning
  * it into `test.env` also makes it win afterwards, because dotenv never overwrites a
- * variable that is already set. A machine with no database still skips, exactly as
- * before, because the probe against the local Supabase default simply fails.
+ * variable that is already set. On a machine with no database the probe against the local
+ * Supabase default fails, and the gate reports that as a failure naming the URL.
  */
 const integrationDatabaseUrl = withPinnedPoolSize(
   process.env.INTEGRATION_TEST_DATABASE_URL ??

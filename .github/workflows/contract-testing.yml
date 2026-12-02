@@ -6,6 +6,13 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      provider_runs:
+        description: >-
+          Consecutive Pact provider verifications on Linux (CC-8.7 AC1 evidence uses 42). Above 1
+          runs the provider-repeat job, which stops at the first failure.
+        type: number
+        default: 1
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -180,3 +187,76 @@ jobs:
       - name: Fail if Pact workflow failed
         if: ${{ !cancelled() && steps.pact.outcome == 'failure' }}
         run: exit 1
+
+  # Story CC-8.7 AC1 (deferred-work.md L95): the provider flake was about 3 runs in 42 on Linux,
+  # so the proof is a long consecutive sample on the same runner image. Only a manual dispatch
+  # with provider_runs above 1 starts it; pull requests and pushes never do.
+  provider-repeat:
+    name: Pact provider verification, repeated
+    if: ${{ github.event_name == 'workflow_dispatch' && fromJSON(inputs.provider_runs) > 1 }}
+    runs-on: ubuntu-latest
+    # One consumer plus provider iteration takes a few minutes on this runner; 42 plus setup fit.
+    timeout-minutes: 120
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node environment
+        id: setup
+        uses: ./.github/actions/setup-node-env
+        with:
+          use-npm-ci: 'false'
+
+      # The full workflow once: builds, consumer pacts with the determinism check, provider run 1.
+      - name: Run the Pact workflow once
+        id: pact
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: npm run test:pact
+
+      # Each further iteration samples both sides of the ledger flake. It deletes ./pacts (pact
+      # core merges into an existing file, so a stale interaction could survive), regenerates
+      # with the consumer suite (no retry, a distinct mock-server port per interaction), checks
+      # each pact file's normalized hash against iteration 1, then runs provider verification.
+      - name: Repeat consumer and provider verification
+        if: ${{ !cancelled() && steps.pact.outcome == 'success' }}
+        env:
+          RUNS: ${{ inputs.provider_runs }}
+        run: |
+          if ! [[ "$RUNS" =~ ^[0-9]+$ ]] || [ "$RUNS" -lt 2 ]; then
+            echo "::error::provider_runs must be a whole number of at least 2, got '$RUNS'"
+            exit 1
+          fi
+          baseline="$RUNNER_TEMP/pact-hashes-1"
+          bash scripts/check-pact-determinism.sh --hashes ./pacts > "$baseline"
+          cat "$baseline"
+          completed=1
+          summary() {
+            echo "Completed $completed of $RUNS consumer and provider iterations" | tee -a "$GITHUB_STEP_SUMMARY"
+          }
+          for run in $(seq 2 "$RUNS"); do
+            echo "::group::Pact iteration $run of $RUNS"
+            rm -f ./pacts/*.json
+            if ! npx vitest run --config pact/http/vitest.consumer.config.mts; then
+              echo "::endgroup::"
+              echo "::error::Consumer suite failed on iteration $run of $RUNS"
+              summary
+              exit 1
+            fi
+            current="$RUNNER_TEMP/pact-hashes-$run"
+            if ! bash scripts/check-pact-determinism.sh --hashes ./pacts > "$current" ||
+              ! diff "$baseline" "$current"; then
+              echo "::endgroup::"
+              echo "::error::Pact files on iteration $run of $RUNS differ from iteration 1"
+              summary
+              exit 1
+            fi
+            if ! npm run test:pact:provider; then
+              echo "::endgroup::"
+              echo "::error::Provider verification failed on iteration $run of $RUNS"
+              summary
+              exit 1
+            fi
+            echo "::endgroup::"
+            completed=$run
+          done
+          summary

@@ -39,40 +39,14 @@ import {
   deleteMembers,
   deletePosts,
 } from './helpers/privacy-guards.js'
+import { createSchemaGate, integrationDatabaseUrl } from './helpers/schema-gate.js'
 
-const databaseUrl =
-  process.env.INTEGRATION_TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
-
-const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+const prisma = new PrismaClient({
+  datasources: { db: { url: integrationDatabaseUrl() } },
+})
 const repository = new CommunityRepository(prisma)
 
-let schemaReady = false
-
-async function probeSchema(): Promise<void> {
-  try {
-    await prisma.$queryRaw`SELECT 1 FROM "LookbookPost" LIMIT 1`
-    await prisma.$queryRaw`SELECT 1 FROM "JobFailure" LIMIT 1`
-    schemaReady = true
-  } catch (error) {
-    schemaReady = false
-    // eslint-disable-next-line no-console
-    console.warn(
-      '[community-lifecycle] Skipped: could not query the Story 6.1 community schema. ' +
-        'Run `npm run db:migrate` against the integration database. Underlying error:',
-      error
-    )
-  }
-}
-
-function requireSchema(context: { skip: () => void }): boolean {
-  if (!schemaReady) {
-    context.skip()
-    return false
-  }
-  return true
-}
+const schema = createSchemaGate('community-lifecycle.integration')
 
 const namespace = `community-lifecycle-${randomUUID().slice(0, 8)}`
 
@@ -240,14 +214,14 @@ async function reapPreviousRuns(): Promise<void> {
 }
 
 beforeAll(async () => {
-  await probeSchema()
-  if (schemaReady) {
+  await schema.probeTables(prisma, ['LookbookPost', 'JobFailure'])
+  if (schema.ready) {
     await reapPreviousRuns()
   }
 })
 
 afterAll(async () => {
-  if (schemaReady) {
+  if (schema.ready) {
     const owned = { user: { email: { startsWith: namespace } } }
     await prisma.jobFailure.deleteMany({ where: { job_id: { contains: namespace } } })
     // Consent rows hold a foreign key onto `User`, so they go before the users
@@ -278,7 +252,7 @@ afterAll(async () => {
 
 describe('6.1 community lifecycle sweeps', () => {
   it('shares the rolling draft caption budget across instances and isolates accounts', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     const member = await createUser('caption-budget')
     const other = await createUser('caption-budget-other')
     const secondRepository = new CommunityRepository(prisma)
@@ -314,7 +288,7 @@ describe('6.1 community lifecycle sweeps', () => {
 
   describe('consent suspension', () => {
     it('6.1-INT-030 hides a consent-suspended post from the feed but not from its author', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // A teen's guardian consent lapses. The post must leave the public feed
       // immediately, and the author must still be able to see it and its state,
@@ -420,7 +394,7 @@ describe('6.1 community lifecycle sweeps', () => {
     }
 
     it('6.2b-INT-001 never serves a published canary post in the feed, filtered or not', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const { canary, member } = await publishCanaryAndMemberPosts(
         new InMemoryCommunityStorage()
@@ -447,7 +421,7 @@ describe('6.1 community lifecycle sweeps', () => {
     })
 
     it('6.2b-INT-002 treats a published canary post as not visible to a reporter', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const { canary, member, memberId } = await publishCanaryAndMemberPosts(
         new InMemoryCommunityStorage()
@@ -471,7 +445,7 @@ describe('6.1 community lifecycle sweeps', () => {
 
   describe('erasure', () => {
     it('6.1-INT-031 hides, anonymizes and purges in one sweep', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const storage = new InMemoryCommunityStorage()
       const maintenance = new CommunityMaintenanceService(prisma, storage)
@@ -516,7 +490,7 @@ describe('6.1 community lifecycle sweeps', () => {
     })
 
     it('6.1-INT-032 leaves the work re-drivable when storage refuses', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // The 72-hour deletion deadline is only meetable if a failed purge stays
       // claimable. Stamping `objects_purged_at` on a failure would mark the row
@@ -551,7 +525,7 @@ describe('6.1 community lifecycle sweeps', () => {
     })
 
     it('6.1-INT-033 counts a request past the 72-hour deadline as overdue', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const storage = new InMemoryCommunityStorage()
       const refusing = storageThatCannotRemove(storage)
@@ -584,7 +558,7 @@ describe('6.1 community lifecycle sweeps', () => {
 
   describe('abandoned uploads', () => {
     it('6.1-INT-034 deletes an expired draft and its object', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const storage = new InMemoryCommunityStorage()
       const maintenance = new CommunityMaintenanceService(prisma, storage)
@@ -630,7 +604,7 @@ describe('6.1 community lifecycle sweeps', () => {
 
   describe('stalled moderation', () => {
     it('6.1-INT-035 fails a stuck pending_review post closed and records an operator alert', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // "Fail closed, alert operations, and show author recovery state." A post
       // that has been pending longer than the stall window is not left in limbo:
@@ -674,7 +648,7 @@ describe('6.1 community lifecycle sweeps', () => {
     })
 
     it('6.1-INT-036 leaves a freshly submitted post pending', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const storage = new InMemoryCommunityStorage()
       const maintenance = new CommunityMaintenanceService(prisma, storage)
@@ -800,7 +774,7 @@ describe('6.1 community lifecycle sweeps', () => {
     }
 
     it('6.1-INT-090 hides a teen post inside the revoking transaction, and not outside it', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const storage = new InMemoryCommunityStorage()
       const { guardianId, teenId, postIdValue } =

@@ -302,16 +302,19 @@ the `packages/db/.env` dotenv load cannot redirect a worker mid-run. Export
 aim them somewhere else. Start the database with `npm run supabase:start` and apply
 migrations with `node scripts/prisma-migrate-deploy.mjs`.
 
-What the two workspaces do when no database answers differs, and only one of them says
-so:
+What the two workspaces do when no database answers:
 
-- `apps/api`'s Vitest run includes `integration/**`, and those suites skip themselves
-  when their schema probe fails. Measured on 2026-08-18 against this tree: with the
-  database up, 1773 passed and 5 skipped, coverage 96.03/90.04/96.10/96.14 against the
-  94/88/95/94 ratchet, green. With nothing listening, 1616 passed and 162 skipped,
-  coverage 92.75/86.85/92.79/92.74, and all four thresholds fail. The run is red either
-  way, but the message names coverage, so read a four-threshold failure in this
-  workspace as "no database" before you read it as a regression.
+- `apps/api`'s Vitest run includes `integration/**`. Every integration suite opens with
+  the schema gate in `apps/api/integration/helpers/schema-gate.ts` (Story CC-8.7), which
+  fails the suite when its tables or columns are missing, the connection is refused, or
+  another probe (Redis) fails. The error names the suite, the missing objects and the
+  database URL with its password redacted. `npx vitest run src` needs no database:
+  `integration/global-setup.ts` tolerates an unreachable one.
+- **One opt-out: `INTEGRATION_SCHEMA_OPTIONAL=true`.** Only the exact value `true` counts
+  (`1`, `yes`, `TRUE` and an empty value do not). With it set, each gated test is
+  skipped with that reason, so a skip is never silent. No workflow sets it, and
+  `apps/api/src/testing/integration-schema-gate.guard.spec.ts` fails if one does. It
+  is for a laptop with no database; a run that skipped proves nothing.
 - `packages/db`'s suites hold the RLS actor matrix and every schema-constraint
   assertion, and they talk to PostgreSQL directly rather than probing first. With
   nothing listening the same tree gives 8 failed files, 17 failed, 15 passed, 96

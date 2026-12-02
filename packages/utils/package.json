@@ -11,6 +11,12 @@
       "import": "./dist/index.js",
       "require": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./testing/locale-parity": {
+      "types": "./dist/testing/locale-parity.d.ts",
+      "import": "./dist/testing/locale-parity.js",
+      "require": "./dist/testing/locale-parity.js",
+      "default": "./dist/testing/locale-parity.js"
     }
   },
   "scripts": {

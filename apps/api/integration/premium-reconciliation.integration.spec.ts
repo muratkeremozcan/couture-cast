@@ -25,6 +25,7 @@ import {
 import { FakeStripeBillingClient } from '../src/modules/commerce/stripe-client.js'
 import type { TelemetryService } from '../src/modules/telemetry/telemetry.service.js'
 import { interactiveTransaction } from '../src/prisma/prisma-client.js'
+import { createSchemaGate, integrationDatabaseUrl } from './helpers/schema-gate.js'
 
 /**
  * Story 5.2 Decision 4a: the reconciliation sweep against real PostgreSQL —
@@ -40,37 +41,11 @@ import { interactiveTransaction } from '../src/prisma/prisma-client.js'
  * database.
  */
 
-const databaseUrl =
-  process.env.INTEGRATION_TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
+const prisma = new PrismaClient({
+  datasources: { db: { url: integrationDatabaseUrl() } },
+})
 
-const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
-
-let schemaReady = false
-
-async function probeSchema(): Promise<void> {
-  try {
-    await prisma.$queryRaw`SELECT 1 FROM "PremiumEntitlement" LIMIT 1`
-    await prisma.$queryRaw`SELECT 1 FROM "BillingEvent" LIMIT 1`
-    schemaReady = true
-  } catch {
-    schemaReady = false
-    // eslint-disable-next-line no-console
-    console.warn(
-      '[premium-reconciliation.integration] Skipped: PostgreSQL is missing the Story 5.2 billing schema. ' +
-        'Run `npm run db:migrate` to execute this suite.'
-    )
-  }
-}
-
-function requireSchema(context: { skip: () => void }): boolean {
-  if (!schemaReady) {
-    context.skip()
-    return false
-  }
-  return true
-}
+const schema = createSchemaGate('premium-reconciliation.integration')
 
 /**
  * The sweep's table scans are global by design (that IS the production job),
@@ -157,8 +132,8 @@ describe('5.2 billing reconciliation sweep against real PostgreSQL', () => {
   }
 
   beforeAll(async () => {
-    await probeSchema()
-    if (!schemaReady) return
+    await schema.probeTables(prisma, ['PremiumEntitlement', 'BillingEvent'])
+    if (!schema.ready) return
     const user = await prisma.user.create({
       data: { email: `${namespace}-user@synthetic.test` },
     })
@@ -168,7 +143,7 @@ describe('5.2 billing reconciliation sweep against real PostgreSQL', () => {
   beforeEach(async () => {
     telemetry.captureEvent.mockReset().mockResolvedValue(undefined)
     service = buildService()
-    if (schemaReady) {
+    if (schema.ready) {
       await prisma.billingEvent.deleteMany({
         where: { external_event_id: { startsWith: namespace } },
       })
@@ -177,7 +152,7 @@ describe('5.2 billing reconciliation sweep against real PostgreSQL', () => {
   })
 
   afterAll(async () => {
-    if (schemaReady) {
+    if (schema.ready) {
       await prisma.billingEvent.deleteMany({
         where: { external_event_id: { startsWith: namespace } },
       })
@@ -190,7 +165,7 @@ describe('5.2 billing reconciliation sweep against real PostgreSQL', () => {
   })
 
   it('5.2-INT-025: re-drives a due forward and the entitlement activates', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const rowId = await seedDueForwardRow(`sub_${namespace}`)
 
@@ -217,7 +192,7 @@ describe('5.2 billing reconciliation sweep against real PostgreSQL', () => {
   })
 
   it('a still-failing forward stays due for the next sweep, attempts counted', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const rowId = await seedDueForwardRow(`sub_${namespace}`)
     ledger.failNextCall()
@@ -232,7 +207,7 @@ describe('5.2 billing reconciliation sweep against real PostgreSQL', () => {
   })
 
   it('5.2-INT-042: drift correction downgrades a stale active the ledger disowns, with the audit row', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     // 48 hours against the sweep's 24-hour staleness bound: an order of
     // magnitude of margin, so JS-vs-database clock skew cannot flip this.
@@ -326,7 +301,7 @@ describe('5.2 billing reconciliation sweep against real PostgreSQL', () => {
         continue
       }
       it(`a ${shape} ledger entitlement leaves a paid row unchanged (TEST_ENV ${testEnv ?? 'unset'})`, async (context) => {
-        if (!requireSchema(context)) return
+        if (!schema.check(context)) return
         const savedEnv = process.env.TEST_ENV
         if (testEnv === undefined) delete process.env.TEST_ENV
         else process.env.TEST_ENV = testEnv
@@ -418,7 +393,7 @@ describe('5.2 billing reconciliation sweep against real PostgreSQL', () => {
   // converges a stale Test Store row to the ledger through the real REST projection.
   for (const testEnv of ['local', 'preview'] as const) {
     it(`converges a stale test_store row to the Test Store ledger (TEST_ENV ${testEnv})`, async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       const savedEnv = process.env.TEST_ENV
       process.env.TEST_ENV = testEnv
       const renewedEnd = new Date(Date.now() + 30 * 86_400_000)
@@ -511,7 +486,7 @@ describe('5.2 billing reconciliation sweep against real PostgreSQL', () => {
   ] as const) {
     const open = testEnv === 'local' || testEnv === 'preview'
     it(`${open ? 'pulls' : 'never pulls'} a stale test_store row (TEST_ENV ${testEnv ?? 'unset'})`, async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       const savedEnv = process.env.TEST_ENV
       if (testEnv === undefined) delete process.env.TEST_ENV
       else process.env.TEST_ENV = testEnv
@@ -592,7 +567,7 @@ describe('5.2 billing reconciliation sweep against real PostgreSQL', () => {
     ],
   ] as const) {
     it(label, async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const staleSyncedAt = new Date(Date.now() - 48 * 60 * 60 * 1000)
       await prisma.premiumEntitlement.create({
@@ -701,7 +676,7 @@ describe('5.2 billing reconciliation sweep against real PostgreSQL', () => {
     ],
   ] as const) {
     it(`a ledger response with ${shape} settles nothing and is pulled again next sweep`, async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       const subscriberUrl = `/subscribers/${encodeURIComponent(userId)}`
       const fetchMock = vi.fn((url: string) =>
         Promise.resolve(
@@ -762,7 +737,7 @@ describe('5.2 billing reconciliation sweep against real PostgreSQL', () => {
   // representable would sit behind every never-settled stale row, or out of the batch entirely.
   for (const path of ['webhook apply', 'refresh snapshot', 'drift pull'] as const) {
     it(`a ${path} after a settle clears drift_settled_at and the row is drift-checked by synced_at`, async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const staleSyncedAt = new Date(Date.now() - 48 * 60 * 60 * 1000)
       await prisma.premiumEntitlement.create({
@@ -856,7 +831,7 @@ describe('5.2 billing reconciliation sweep against real PostgreSQL', () => {
   }
 
   it('leaves a freshly-synced entitlement alone (staleness bound respected)', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const freshSyncedAt = new Date()
     await prisma.premiumEntitlement.create({
