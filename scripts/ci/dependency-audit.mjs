@@ -56,6 +56,11 @@ function requireSeverity(value, where) {
   return value
 }
 
+/** The two trees the gate scans; every exception names the one it is about. */
+export const SCOPES = ['api', 'community-worker']
+/** Scope, package and advisory: what one exception covers and one finding is. */
+const findingKey = (entry) => `${entry.scope}\u0000${entry.package}\u0000${entry.id}`
+
 const isRecord = (value) =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
 
@@ -92,19 +97,112 @@ export function npmAuditFindings(text, scope) {
     if (!isRecord(entry) || !Array.isArray(entry.via))
       throw new Error(`${scope}: unreadable vulnerability entry ${name}`)
     for (const via of entry.via) {
-      if (typeof via === 'string') continue
-      if (!isRecord(via)) throw new Error(`${scope}: unreadable advisory in ${name}`)
-      findings.push({
-        scope,
-        id: advisoryId(via.url, via.source),
-        package: String(via.name ?? name),
-        severity: requireSeverity(via.severity, `${scope} ${name}`),
-        title: String(via.title ?? ''),
-        url: String(via.url ?? ''),
-      })
+      const finding = viaFinding(report.vulnerabilities, scope, name, entry, via)
+      if (finding) findings.push(finding)
     }
   }
   return unique(findings)
+}
+
+/**
+ * One `via` item: an advisory object becomes a finding. A string points at another vulnerable
+ * package, whose entry carries the advisory; one with no entry of its own means the report lost
+ * that advisory, so it throws.
+ */
+function viaFinding(vulnerabilities, scope, name, entry, via) {
+  if (typeof via === 'string') {
+    if (!isRecord(vulnerabilities[via]))
+      throw new Error(
+        `${scope}: ${name} names ${via} as its cause, and the report has no entry for ${via}`
+      )
+    return null
+  }
+  if (!isRecord(via)) throw new Error(`${scope}: unreadable advisory in ${name}`)
+  return {
+    scope,
+    id: advisoryId(via.url, via.source),
+    package: String(via.name ?? name),
+    severity: requireSeverity(via.severity, `${scope} ${name}`),
+    title: String(via.title ?? ''),
+    url: String(via.url ?? ''),
+    nodes: Array.isArray(entry.nodes) ? entry.nodes.map(String) : [],
+  }
+}
+
+/**
+ * Throws unless an `npm audit` run completed against the registry: it exited 0 (nothing found)
+ * or 1 (something found) on its own, with no signal, and npm was not in offline mode, where it
+ * answers a valid empty report without asking the registry.
+ */
+export function assertAuditRunCompleted({ status, signal, offline }) {
+  if (signal) throw new Error(`api: npm audit was terminated by ${signal}`)
+  if (status !== 0 && status !== 1)
+    throw new Error(`api: npm audit exited ${status ?? 'without a status'}`)
+  if (offline)
+    throw new Error('api: npm is in offline mode; the audit never read the registry')
+}
+
+/** The lockfile path a package `name` resolves to from `from`, as Node resolves it. */
+function resolveLockPath(packages, from, name) {
+  let base = from
+  for (;;) {
+    const candidate = `${base ? `${base}/` : ''}node_modules/${name}`
+    if (packages[candidate]) return candidate
+    if (!base) return null
+    const nested = base.lastIndexOf('/node_modules/')
+    base = nested >= 0 ? base.slice(0, nested) : ''
+  }
+}
+
+/**
+ * Review L4: the lockfile paths the API ships, following only production edges (dependencies,
+ * optional and peer dependencies) from the workspace, through workspace links. `npm audit
+ * --omit=dev --workspace` also keeps the API's dev-only packages that another workspace uses in
+ * production, so its findings are held to this set.
+ *
+ * @param {{ packages: Record<string, object> }} lockfile parsed package-lock.json (v2 or v3)
+ * @param {string} workspace the workspace's lockfile path
+ * @returns {Set<string>}
+ */
+export function apiProductionInventory(lockfile, workspace = 'apps/api') {
+  const packages = lockfile?.packages
+  if (!isRecord(packages) || !isRecord(packages[workspace]))
+    throw new Error(`the lockfile has no ${workspace} entry`)
+  const inventory = new Set()
+  const visited = new Set()
+  const visit = (location) => {
+    if (visited.has(location)) return
+    visited.add(location)
+    const entry = packages[location]
+    if (entry.link) return visit(entry.resolved)
+    if (location !== workspace) inventory.add(location)
+    const edges = {
+      ...entry.peerDependencies,
+      ...entry.optionalDependencies,
+      ...entry.dependencies,
+    }
+    for (const name of Object.keys(edges)) {
+      const target = resolveLockPath(packages, location, name)
+      if (target) visit(target)
+      else if (
+        !entry.optionalDependencies?.[name] &&
+        !entry.peerDependenciesMeta?.[name]?.optional
+      )
+        throw new Error(`${location} needs ${name}, which the lockfile does not hold`)
+    }
+  }
+  visit(workspace)
+  return inventory
+}
+
+/** The findings whose vulnerable package is installed on a production path of the API. */
+export function withinInventory(findings, inventory) {
+  return findings.filter(
+    (finding) =>
+      !Array.isArray(finding.nodes) ||
+      finding.nodes.length === 0 ||
+      finding.nodes.some((node) => inventory.has(node))
+  )
 }
 
 /** Findings from the npm bulk advisory endpoint: `{ package: [advisory, ...] }`. */
@@ -145,40 +243,43 @@ export function validateExceptions(entries) {
   for (const [index, entry] of entries.entries()) {
     const where = `exception ${index + 1}`
     if (!isRecord(entry)) throw new Error(`${where} is not an object`)
-    for (const field of ['id', 'package', 'reason', 'upstreamFix'])
+    for (const field of ['id', 'package', 'reason', 'upstreamFix', 'scope'])
       if (typeof entry[field] !== 'string' || entry[field].trim() === '')
         throw new Error(`${where} (${entry.id ?? 'no id'}): ${field} is required`)
+    if (!SCOPES.includes(entry.scope))
+      throw new Error(
+        `${where} (${entry.id}): scope must be one of ${SCOPES.join(', ')}, got ${entry.scope}`
+      )
     if (!GHSA.test(entry.id))
       throw new Error(`${where}: id must be one GHSA advisory id, got ${entry.id}`)
     if (!PACKAGE_NAME.test(entry.package))
       throw new Error(`${where}: package must name one package, got ${entry.package}`)
-    const key = `${entry.package}\u0000${entry.id}`
+    const key = findingKey(entry)
     if (seen.has(key))
-      throw new Error(`${where}: duplicate of ${entry.package} ${entry.id}`)
+      throw new Error(
+        `${where}: duplicate of ${entry.scope} ${entry.package} ${entry.id}`
+      )
     seen.add(key)
   }
   return entries
 }
 
 /**
- * The verdict: high and critical findings no exception lists block; an exception that matches
- * no finding of either scan is stale; the rest of the listed findings are excepted.
+ * The verdict, per scan: a high or critical finding blocks unless an exception lists it in that
+ * scan's scope (an API rationale never clears the worker tree, or the reverse); an exception its
+ * own scan no longer reports is stale; the rest of the listed findings are excepted.
  */
 export function evaluateFindings(findings, exceptions) {
-  const listed = new Set(exceptions.map((entry) => `${entry.package}\u0000${entry.id}`))
-  const reported = new Set(
-    findings.map((finding) => `${finding.package}\u0000${finding.id}`)
-  )
+  const listed = new Set(exceptions.map(findingKey))
+  const reported = new Set(findings.map(findingKey))
   const blocking = []
   const excepted = []
   for (const finding of findings) {
     if (!BLOCKING_SEVERITIES.has(finding.severity)) continue
-    if (listed.has(`${finding.package}\u0000${finding.id}`)) excepted.push(finding)
+    if (listed.has(findingKey(finding))) excepted.push(finding)
     else blocking.push(finding)
   }
-  const stale = exceptions.filter(
-    (entry) => !reported.has(`${entry.package}\u0000${entry.id}`)
-  )
+  const stale = exceptions.filter((entry) => !reported.has(findingKey(entry)))
   return { blocking, stale, excepted }
 }
 
@@ -237,19 +338,39 @@ export function workerPackageSet(directory) {
   return set
 }
 
-function apiFindings() {
-  const result = spawnSync(
-    'npm',
-    ['audit', '--omit=dev', '--workspace', 'apps/api', '--json'],
-    { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
-  )
-  if (result.error) throw new Error(`api: npm audit did not run: ${result.error.message}`)
-  // The exit code says only whether something was found; the JSON says what.
-  return npmAuditFindings(result.stdout, 'api')
+/** Whether npm is configured offline, where `npm audit` never asks the registry. */
+function npmOffline() {
+  if (/^(true|1)$/i.test(process.env.npm_config_offline ?? '')) return true
+  const result = spawnSync('npm', ['config', 'get', 'offline'], {
+    cwd: root,
+    encoding: 'utf8',
+  })
+  if (result.status !== 0 || result.signal)
+    throw new Error('api: npm config get offline did not complete')
+  return result.stdout.trim() === 'true'
 }
 
-async function workerFindings(tree) {
-  const body = workerPackageSet(tree)
+/** The API's production findings: npm's workspace audit, held to the production inventory. */
+function apiFindings({ auditJson, lockfile }) {
+  let text = auditJson
+  if (text === undefined) {
+    const offline = npmOffline()
+    const result = spawnSync(
+      'npm',
+      ['audit', '--omit=dev', '--workspace', 'apps/api', '--json'],
+      { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
+    )
+    if (result.error)
+      throw new Error(`api: npm audit did not run: ${result.error.message}`)
+    // The exit code says only whether something was found (0 or 1); the JSON says what.
+    assertAuditRunCompleted({ status: result.status, signal: result.signal, offline })
+    text = result.stdout
+  }
+  return withinInventory(npmAuditFindings(text, 'api'), apiProductionInventory(lockfile))
+}
+
+/** The bulk advisory response for the worker tree's package set. */
+async function fetchWorkerAdvisories(body) {
   const response = await fetch(BULK_ADVISORY_URL, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -261,17 +382,12 @@ async function workerFindings(tree) {
     throw new Error(
       `community-worker: bulk advisory request answered ${response.status}: ${text.slice(0, 200)}`
     )
-  let json
   try {
-    json = JSON.parse(text)
+    return JSON.parse(text)
   } catch {
     throw new Error(
       `community-worker: bulk advisory response is not JSON: ${text.slice(0, 200)}`
     )
-  }
-  return {
-    packages: Object.keys(body).length,
-    findings: bulkAdvisoryFindings(json, 'community-worker'),
   }
 }
 
@@ -295,46 +411,86 @@ function readExceptions(file) {
 const describeFinding = (finding) =>
   `${finding.severity} ${finding.package} ${finding.id} [${finding.scope}] ${finding.title} ${finding.url}`
 
+/**
+ * The gate. `--api-audit-json <file>` reads a saved `npm audit --json` report instead of running
+ * npm, and `--worker-advisories-json <file>` a saved bulk advisory response instead of pruning
+ * and asking the registry, so a test can drive each scan's verdict offline. `--lockfile <file>`
+ * names the lockfile the API inventory comes from (package-lock.json by default).
+ */
 export async function main(argv = process.argv.slice(2)) {
   const option = (name) => {
     const at = argv.indexOf(`--${name}`)
     return at < 0 ? undefined : argv[at + 1]
   }
-  const exceptions = readExceptions(path.resolve(option('exceptions') ?? EXCEPTIONS_FILE))
-  const givenTree = option('worker-tree')
-  const tree = givenTree ? path.resolve(givenTree) : pruneWorkerTree()
-  try {
-    const api = apiFindings()
-    const worker = await workerFindings(tree)
-    console.log(
-      `api: ${api.length} advisories; community-worker: ${worker.findings.length} advisories across ${worker.packages} packages`
-    )
-    const verdict = evaluateFindings([...api, ...worker.findings], exceptions)
-    for (const finding of verdict.excepted) {
-      const entry = exceptions.find(
-        (candidate) =>
-          candidate.id === finding.id && candidate.package === finding.package
-      )
-      console.log(
-        `excepted: ${describeFinding(finding)}\n  upstream fix: ${entry.upstreamFix}`
-      )
-    }
-    for (const finding of verdict.blocking)
-      console.error(`::error::unlisted ${describeFinding(finding)}`)
-    for (const entry of verdict.stale)
-      console.error(
-        `::error::stale exception: ${entry.package} ${entry.id} is no longer reported; remove it from scripts/ci/dependency-audit-exceptions.json`
-      )
-    if (verdict.blocking.length || verdict.stale.length) {
-      process.exitCode = 1
-      return
-    }
-    console.log(
-      'Dependency audit passed: no unlisted high or critical advisory, no stale exception.'
-    )
-  } finally {
-    if (!givenTree) fs.rmSync(tree, { recursive: true, force: true })
+  const readText = (name) => {
+    const file = option(name)
+    return file === undefined ? undefined : fs.readFileSync(path.resolve(file), 'utf8')
   }
+  const exceptions = readExceptions(path.resolve(option('exceptions') ?? EXCEPTIONS_FILE))
+  const lockfile = JSON.parse(
+    fs.readFileSync(
+      path.resolve(option('lockfile') ?? path.join(root, 'package-lock.json')),
+      'utf8'
+    )
+  )
+  const api = apiFindings({ auditJson: readText('api-audit-json'), lockfile })
+  const savedWorker = readText('worker-advisories-json')
+  let worker
+  if (savedWorker !== undefined) {
+    let json
+    try {
+      json = JSON.parse(savedWorker)
+    } catch {
+      throw new Error('community-worker: the saved bulk advisory response is not JSON')
+    }
+    worker = {
+      packages: 'saved',
+      findings: bulkAdvisoryFindings(json, 'community-worker'),
+    }
+  } else {
+    const givenTree = option('worker-tree')
+    const tree = givenTree ? path.resolve(givenTree) : pruneWorkerTree()
+    try {
+      const body = workerPackageSet(tree)
+      worker = {
+        packages: Object.keys(body).length,
+        findings: bulkAdvisoryFindings(
+          await fetchWorkerAdvisories(body),
+          'community-worker'
+        ),
+      }
+    } finally {
+      if (!givenTree) fs.rmSync(tree, { recursive: true, force: true })
+    }
+  }
+  console.log(
+    `api: ${api.length} production advisories; community-worker: ${worker.findings.length} advisories across ${worker.packages} packages`
+  )
+  const verdict = evaluateFindings([...api, ...worker.findings], exceptions)
+  for (const finding of verdict.excepted) {
+    const entry = exceptions.find(
+      (candidate) =>
+        candidate.scope === finding.scope &&
+        candidate.id === finding.id &&
+        candidate.package === finding.package
+    )
+    console.log(
+      `excepted: ${describeFinding(finding)}\n  upstream fix: ${entry.upstreamFix}`
+    )
+  }
+  for (const finding of verdict.blocking)
+    console.error(`::error::unlisted ${describeFinding(finding)}`)
+  for (const entry of verdict.stale)
+    console.error(
+      `::error::stale exception: ${entry.scope} ${entry.package} ${entry.id} is no longer reported by its scan; remove it from scripts/ci/dependency-audit-exceptions.json`
+    )
+  if (verdict.blocking.length || verdict.stale.length) {
+    process.exitCode = 1
+    return
+  }
+  console.log(
+    'Dependency audit passed: no unlisted high or critical advisory, no stale exception.'
+  )
 }
 
 if (

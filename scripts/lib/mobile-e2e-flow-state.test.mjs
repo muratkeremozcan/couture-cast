@@ -3,8 +3,16 @@
 // Production follow-up (2026-11-19): the runner's verdict on what the weather provider double saw
 // while maestro/location-use-my-location.yaml ran, and the saved-location hooks around that flow.
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, test } from 'node:test'
 import {
+  canonicalFlowPath,
+  FLOW_STATE_HOOKED_FLOWS,
+  partitionParallelSuiteFlows,
+  removeMobileE2EPremiumRows,
   GARMENT_DELETE_FLOW,
   garmentDeleteFixtureId,
   LOCATION_CAPTURE_FLOW,
@@ -484,5 +492,127 @@ describe('Premium theme flow state hooks', () => {
         hook
       )
     }
+  })
+})
+
+// Review M4: hooks are keyed by the repository-relative flow path. A run that names the flow as
+// `./maestro/...` or by its absolute path must still find the gallery's entitlement hook, or the
+// gallery runs as an unentitled member.
+describe('canonical flow paths for hook lookup', () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url))
+  const hooks = mobileE2EFlowStateHooks({
+    locationSentinelKeySuffix: '-sentinel',
+    cleanupComments: () => Promise.resolve(),
+  })
+
+  for (const spelling of [
+    'maestro/premium-theme-gallery.yaml',
+    './maestro/premium-theme-gallery.yaml',
+    'maestro//premium-theme-gallery.yaml',
+    'maestro/subflows/../premium-theme-gallery.yaml',
+    path.join(root, 'maestro/premium-theme-gallery.yaml'),
+  ]) {
+    test(`${spelling} resolves to the gallery hook`, () => {
+      assert.equal(canonicalFlowPath(spelling), PREMIUM_THEME_GALLERY_FLOW)
+      assert.ok(hooks[canonicalFlowPath(spelling)]?.before, 'the before hook is found')
+    })
+  }
+
+  test('a flow outside the repository is never mapped onto a repository hook', () => {
+    const outside = path.join(os.tmpdir(), 'maestro/premium-theme-gallery.yaml')
+    assert.notEqual(canonicalFlowPath(outside), PREMIUM_THEME_GALLERY_FLOW)
+  })
+})
+
+// Review M4: a multi-device run used to shard the gallery flow into a batch that runs no hooks,
+// so it reached the screen unentitled. Every hooked flow runs serially, with its hooks.
+describe('multi-device routing of hooked flows', () => {
+  const hooks = mobileE2EFlowStateHooks({
+    locationSentinelKeySuffix: '-sentinel',
+    cleanupComments: () => Promise.resolve(),
+  })
+
+  test('every flow with a hook is in the hooked list the runner serializes', () => {
+    for (const flow of Object.keys(hooks)) {
+      assert.ok(FLOW_STATE_HOOKED_FLOWS.includes(flow), `${flow} is serialized`)
+    }
+    assert.ok(
+      FLOW_STATE_HOOKED_FLOWS.includes(PREMIUM_THEME_LOCKED_FLOW),
+      'locked runs after'
+    )
+  })
+
+  test('the runner serializes the whole hooked list and looks hooks up by canonical path', () => {
+    const runner = readFileSync(new URL('../run-maestro.mjs', import.meta.url), 'utf8')
+    const scoped = runner.match(/const USER_SCOPED_FLOWS = \[([\s\S]*?)\n\]/)
+    assert.ok(scoped, 'USER_SCOPED_FLOWS is declared')
+    assert.match(scoped[1], /\.\.\.FLOW_STATE_HOOKED_FLOWS/)
+    assert.match(runner, /partitionParallelSuiteFlows\(\s*[\w.]+,\s*USER_SCOPED_FLOWS/)
+    assert.match(runner, /FLOW_STATE_HOOKS\[canonicalFlowPath\(flowPath\)\]/)
+    assert.doesNotMatch(runner, /FLOW_STATE_HOOKS\[flowPath\]/, 'no raw-path hook lookup')
+  })
+
+  test('the partition keeps order and catches every spelling of a hooked flow', () => {
+    const flows = [
+      'maestro/sanity.yaml',
+      './maestro/premium-theme-gallery.yaml',
+      'maestro/hero-experience.yaml',
+      'maestro//premium-theme-locked.yaml',
+      'maestro/analytics.yaml',
+    ]
+    const { sharded, serial } = partitionParallelSuiteFlows(
+      flows,
+      FLOW_STATE_HOOKED_FLOWS
+    )
+    assert.deepEqual(sharded, [
+      'maestro/sanity.yaml',
+      'maestro/hero-experience.yaml',
+      'maestro/analytics.yaml',
+    ])
+    assert.deepEqual(serial, [
+      './maestro/premium-theme-gallery.yaml',
+      'maestro//premium-theme-locked.yaml',
+    ])
+  })
+
+  test('nothing is lost or duplicated', () => {
+    const flows = [...FLOW_STATE_HOOKED_FLOWS, 'maestro/sanity.yaml']
+    const { sharded, serial } = partitionParallelSuiteFlows(
+      flows,
+      FLOW_STATE_HOOKED_FLOWS
+    )
+    assert.equal(sharded.length + serial.length, flows.length)
+  })
+})
+
+// Review L5: final teardown deletes the member with referential triggers off; premium rows a
+// crashed run left must go first or they outlive the user in a persistent local database.
+describe('final identity cleanup of premium rows', () => {
+  test('removes the member entitlement and theme only', async () => {
+    const calls = []
+    const tx = {
+      premiumEntitlement: {
+        deleteMany: async (args) => calls.push(['entitlement', args]),
+      },
+      premiumThemePreference: { deleteMany: async (args) => calls.push(['theme', args]) },
+    }
+    await removeMobileE2EPremiumRows(tx, 'member-1')
+    assert.deepEqual(calls, [
+      ['entitlement', { where: { user_id: 'member-1' } }],
+      ['theme', { where: { user_id: 'member-1' } }],
+    ])
+    await assert.rejects(() => removeMobileE2EPremiumRows(tx, ''), /member/i)
+  })
+
+  test('the runner calls it before it turns referential triggers off', () => {
+    const runner = readFileSync(new URL('../run-maestro.mjs', import.meta.url), 'utf8')
+    const remove = runner.indexOf('await removeMobileE2EPremiumRows(tx, identity.userId)')
+    const replica = runner.indexOf(
+      "SET LOCAL session_replication_role = 'replica'",
+      remove
+    )
+    assert.ok(remove > 0, 'final cleanup removes the premium rows')
+    assert.ok(replica > remove, 'and does so before the replication role change')
+    assert.ok(replica - remove < 600, 'in the same cleanup transaction')
   })
 })

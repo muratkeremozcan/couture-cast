@@ -11,11 +11,15 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, test } from 'node:test'
+import { spawnSync } from 'node:child_process'
 import {
+  apiProductionInventory,
+  assertAuditRunCompleted,
   bulkAdvisoryFindings,
   evaluateFindings,
   npmAuditFindings,
   validateExceptions,
+  withinInventory,
   workerPackageSet,
 } from './dependency-audit.mjs'
 
@@ -84,6 +88,7 @@ const exception = (overrides = {}) => ({
   reason:
     'Only socket.io-client 5 drops the vulnerable ws; a major is out of scope for CC-8.8.',
   upstreamFix: 'https://github.com/socketio/socket.io/releases (socket.io-client 5.0.0)',
+  scope: 'api',
   ...overrides,
 })
 
@@ -205,7 +210,7 @@ describe('exceptions file', () => {
     assert.doesNotThrow(() => validateExceptions([exception()]))
   })
 
-  for (const field of ['id', 'package', 'reason', 'upstreamFix']) {
+  for (const field of ['id', 'package', 'reason', 'upstreamFix', 'scope']) {
     test(`an entry without ${field} is rejected`, () => {
       const entry = exception()
       delete entry[field]
@@ -243,6 +248,7 @@ describe('exceptions file', () => {
         )
       }
       assert.match(entry.id, /^GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}$/, entry.id)
+      assert.ok(['api', 'community-worker'].includes(entry.scope), `${entry.id}: scope`)
     }
   })
 })
@@ -320,7 +326,42 @@ describe('gate verdict', () => {
     assert.equal(verdict.stale[0].package, 'ws')
   })
 
-  test('an exception reported in either scope is not stale', () => {
+  // Review M2: an exception's rationale is about one tree. The tar exceptions rest on the worker
+  // image not shipping tar, so the same advisory appearing in the worker output must block.
+  test('an api exception does not clear the same advisory in the worker tree', () => {
+    const verdict = evaluateFindings(
+      [
+        {
+          scope: 'api',
+          id: 'GHSA-3h5v-q93c-6h6q',
+          package: 'ws',
+          severity: 'high',
+          title: 't',
+          url: 'u',
+        },
+        {
+          scope: 'community-worker',
+          id: 'GHSA-3h5v-q93c-6h6q',
+          package: 'ws',
+          severity: 'high',
+          title: 't',
+          url: 'u',
+        },
+      ],
+      [exception()]
+    )
+    assert.deepEqual(
+      verdict.blocking.map((f) => f.scope),
+      ['community-worker']
+    )
+    assert.deepEqual(
+      verdict.excepted.map((f) => f.scope),
+      ['api']
+    )
+    assert.deepEqual(verdict.stale, [])
+  })
+
+  test('an api exception reported only by the worker scan is stale and the finding blocks', () => {
     const verdict = evaluateFindings(
       [
         {
@@ -334,9 +375,79 @@ describe('gate verdict', () => {
       ],
       [exception()]
     )
-    assert.deepEqual(verdict.stale, [])
-    assert.deepEqual(verdict.blocking, [])
+    assert.equal(verdict.blocking.length, 1)
+    assert.equal(verdict.stale.length, 1)
   })
+
+  test('a worker exception clears the worker finding only', () => {
+    const verdict = evaluateFindings(
+      [
+        {
+          scope: 'community-worker',
+          id: 'GHSA-3h5v-q93c-6h6q',
+          package: 'ws',
+          severity: 'high',
+          title: 't',
+          url: 'u',
+        },
+      ],
+      [exception({ scope: 'community-worker' })]
+    )
+    assert.deepEqual(verdict.blocking, [])
+    assert.deepEqual(verdict.stale, [])
+  })
+
+  test('one advisory may carry one exception per scope, never two in one scope', () => {
+    assert.doesNotThrow(() =>
+      validateExceptions([exception(), exception({ scope: 'community-worker' })])
+    )
+    assert.throws(() => validateExceptions([exception(), exception()]), /duplicate/i)
+  })
+
+  test('an unknown scope is rejected', () => {
+    for (const scope of ['root', 'both', '*', 'API']) {
+      assert.throws(() => validateExceptions([exception({ scope })]), /scope/, scope)
+    }
+  })
+})
+
+// Review M3: the API scan can return a valid, empty report without reading the registry (npm in
+// offline mode), or be killed after printing JSON. A report whose `via` names a package with no
+// entry of its own lost the advisory behind it. All three fail closed.
+describe('incomplete API scans', () => {
+  test('a via reference with no entry of its own fails closed', () => {
+    assert.throws(
+      () => npmAuditFindings(npmAudit({ 'engine.io-client': ENGINE_IO_CLIENT }), 'api'),
+      /ws/
+    )
+  })
+
+  test('a complete chain still parses', () => {
+    assert.doesNotThrow(() =>
+      npmAuditFindings(npmAudit({ 'engine.io-client': ENGINE_IO_CLIENT, ws: WS }), 'api')
+    )
+  })
+
+  test('a run that found nothing or something completed', () => {
+    assert.doesNotThrow(() =>
+      assertAuditRunCompleted({ status: 0, signal: null, offline: false })
+    )
+    assert.doesNotThrow(() =>
+      assertAuditRunCompleted({ status: 1, signal: null, offline: false })
+    )
+  })
+
+  for (const [name, run] of [
+    ['killed by a signal', { status: null, signal: 'SIGTERM', offline: false }],
+    ['killed after exiting 0', { status: 0, signal: 'SIGKILL', offline: false }],
+    ['no exit status', { status: null, signal: null, offline: false }],
+    ['an npm crash status', { status: 2, signal: null, offline: false }],
+    ['offline mode', { status: 0, signal: null, offline: true }],
+  ]) {
+    test(`a run ${name} fails closed`, () => {
+      assert.throws(() => assertAuditRunCompleted(run))
+    })
+  }
 })
 
 describe('worker package set', () => {
@@ -396,4 +507,231 @@ describe('worker package set', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+})
+
+// Review L4: npm's workspace audit keeps the API's dev-only packages when another workspace
+// installs them for production. The gate holds API findings to the lockfile paths the API's own
+// production edges reach, through workspace links.
+describe('API production inventory', () => {
+  const lockfile = {
+    packages: {
+      '': { name: 'couture-cast', workspaces: ['apps/*', 'packages/*'] },
+      'apps/api': {
+        name: 'api',
+        dependencies: { ws: '^8', '@couture/utils': '*', 'engine.io-client': '^6' },
+        devDependencies: { 'source-map-support': '*' },
+        optionalDependencies: { 'not-installed-optional': '*' },
+      },
+      'apps/web': { name: 'web', dependencies: { 'source-map-support': '*' } },
+      'packages/utils': { name: '@couture/utils', dependencies: { 'cross-spawn': '^7' } },
+      'node_modules/@couture/utils': { link: true, resolved: 'packages/utils' },
+      'node_modules/ws': { version: '8.23.1' },
+      'node_modules/cross-spawn': { version: '7.1.2' },
+      'node_modules/engine.io-client': {
+        version: '6.6.3',
+        dependencies: { ws: '~8.17.1' },
+      },
+      'node_modules/engine.io-client/node_modules/ws': { version: '8.17.1' },
+      'node_modules/source-map-support': { version: '0.5.21' },
+    },
+  }
+
+  test('follows production edges, workspace links and nested installs', () => {
+    const inventory = apiProductionInventory(lockfile)
+    for (const location of [
+      'node_modules/ws',
+      'node_modules/cross-spawn',
+      'node_modules/engine.io-client',
+      'node_modules/engine.io-client/node_modules/ws',
+    ]) {
+      assert.ok(inventory.has(location), location)
+    }
+  })
+
+  test('leaves out an API dev-only package another workspace ships', () => {
+    assert.equal(
+      apiProductionInventory(lockfile).has('node_modules/source-map-support'),
+      false
+    )
+  })
+
+  test('a missing optional dependency is fine; a missing required one fails closed', () => {
+    assert.doesNotThrow(() => apiProductionInventory(lockfile))
+    const broken = structuredClone(lockfile)
+    delete broken.packages['node_modules/ws']
+    assert.throws(() => apiProductionInventory(broken), /ws/)
+  })
+
+  test('a lockfile without the workspace fails closed', () => {
+    assert.throws(() => apiProductionInventory({ packages: {} }), /apps\/api/)
+    assert.throws(() => apiProductionInventory({}), /apps\/api/)
+  })
+
+  test('findings outside the inventory drop; findings with no node stay (fail safe)', () => {
+    const inventory = apiProductionInventory(lockfile)
+    const finding = (pkg, nodes) => ({
+      scope: 'api',
+      id: `GHSA-${pkg.slice(0, 4).padEnd(4, 'x')}-aaaa-bbbb`,
+      package: pkg,
+      severity: 'high',
+      title: 't',
+      url: 'u',
+      nodes,
+    })
+    const kept = withinInventory(
+      [
+        finding('source-map-support', ['node_modules/source-map-support']),
+        finding('ws', ['node_modules/engine.io-client/node_modules/ws']),
+        finding('mystery', []),
+      ],
+      inventory
+    )
+    assert.deepEqual(
+      kept.map((f) => f.package),
+      ['ws', 'mystery']
+    )
+  })
+
+  test('the real lockfile yields an API inventory without the web-only packages', () => {
+    const real = JSON.parse(readFileSync(path.join(root, 'package-lock.json'), 'utf8'))
+    const inventory = apiProductionInventory(real)
+    assert.ok(inventory.size > 50, `inventory has ${inventory.size} paths`)
+    assert.equal(inventory.has('node_modules/next'), false, 'next is web, not API')
+  })
+})
+
+// Review M3: the CLI end to end, offline, through saved scan output. Each scan's failure shape
+// must exit 1; a clean pair exits 0.
+describe('dependency audit CLI', () => {
+  const script = path.join(root, 'scripts/ci/dependency-audit.mjs')
+  const lockfile = {
+    packages: {
+      '': { name: 'couture-cast' },
+      'apps/api': { name: 'api', dependencies: { ws: '^8', tar: '^7' } },
+      'apps/web': { name: 'web', dependencies: { 'source-map-support': '*' } },
+      'node_modules/ws': { version: '8.17.1' },
+      'node_modules/tar': { version: '7.5.24' },
+      'node_modules/source-map-support': { version: '0.5.21' },
+    },
+  }
+  const auditEntry = (name, ghsa, severity) => ({
+    name,
+    severity,
+    isDirect: true,
+    via: [advisory(name, ghsa, severity)],
+    effects: [],
+    nodes: [`node_modules/${name}`],
+    fixAvailable: true,
+  })
+
+  function cli({ api, worker, exceptions = [] }) {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'cc88-audit-cli-'))
+    try {
+      const file = (name, text) => {
+        writeFileSync(path.join(dir, name), text)
+        return path.join(dir, name)
+      }
+      const result = spawnSync(
+        process.execPath,
+        [
+          script,
+          '--api-audit-json',
+          file('api.json', typeof api === 'string' ? api : npmAudit(api)),
+          '--worker-advisories-json',
+          file(
+            'worker.json',
+            typeof worker === 'string' ? worker : JSON.stringify(worker)
+          ),
+          '--lockfile',
+          file('lock.json', JSON.stringify(lockfile)),
+          '--exceptions',
+          file('exceptions.json', JSON.stringify({ exceptions })),
+        ],
+        { encoding: 'utf8', env: { PATH: process.env.PATH } }
+      )
+      return { status: result.status, out: `${result.stdout}${result.stderr}` }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+  const workerAdvisory = (severity) => ({
+    'cross-spawn': [
+      {
+        id: 1,
+        url: 'https://github.com/advisories/GHSA-ghv9-86vm-4v8m',
+        title: 'x',
+        severity,
+        vulnerable_versions: '<7.1.0',
+      },
+    ],
+  })
+
+  test('clean scans pass', () => {
+    assert.equal(cli({ api: {}, worker: {} }).status, 0)
+  })
+
+  test('an unlisted API high fails and names it', () => {
+    const run = cli({
+      api: { ws: auditEntry('ws', 'GHSA-3h5v-q93c-6h6q', 'high') },
+      worker: {},
+    })
+    assert.equal(run.status, 1)
+    assert.match(run.out, /GHSA-3h5v-q93c-6h6q/)
+  })
+
+  test('an unlisted worker critical fails and names it', () => {
+    const run = cli({ api: {}, worker: workerAdvisory('critical') })
+    assert.equal(run.status, 1)
+    assert.match(run.out, /GHSA-ghv9-86vm-4v8m/)
+  })
+
+  test('an API-scoped exception does not clear the worker finding', () => {
+    const run = cli({
+      api: {},
+      worker: workerAdvisory('high'),
+      exceptions: [
+        exception({ id: 'GHSA-ghv9-86vm-4v8m', package: 'cross-spawn', scope: 'api' }),
+      ],
+    })
+    assert.equal(run.status, 1)
+  })
+
+  test('a listed finding in its own scope passes', () => {
+    const run = cli({
+      api: { ws: auditEntry('ws', 'GHSA-3h5v-q93c-6h6q', 'high') },
+      worker: {},
+      exceptions: [exception()],
+    })
+    assert.equal(run.status, 0, run.out)
+  })
+
+  test('a stale exception fails', () => {
+    assert.equal(cli({ api: {}, worker: {}, exceptions: [exception()] }).status, 1)
+  })
+
+  test('an API dev-only finding outside the production inventory passes (L4 negative fixture)', () => {
+    const run = cli({
+      api: {
+        'source-map-support': auditEntry(
+          'source-map-support',
+          'GHSA-ssss-mmmm-pppp',
+          'critical'
+        ),
+      },
+      worker: {},
+    })
+    assert.equal(run.status, 0, run.out)
+  })
+
+  for (const [name, api, worker] of [
+    ['an API error report', JSON.stringify({ error: { code: 'ENOTFOUND' } }), {}],
+    ['non-JSON API output', 'npm ERR! offline', {}],
+    ['a dangling API via reference', { 'engine.io-client': ENGINE_IO_CLIENT }, {}],
+    ['a worker error body', {}, { error: 'Too many requests' }],
+    ['non-JSON worker output', {}, '<html>502</html>'],
+  ]) {
+    test(`${name} fails closed`, () => {
+      assert.equal(cli({ api, worker }).status, 1)
+    })
+  }
 })

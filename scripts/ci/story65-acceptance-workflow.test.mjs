@@ -9,7 +9,19 @@
 // The 20-minute PR ceiling and the no-macOS-on-PR rule stay with pr-job-ceilings.test.mjs, and
 // the iOS job's place in ios-native-jobs.yml with ios-native-workflow.test.mjs.
 import assert from 'node:assert/strict'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, test } from 'node:test'
@@ -84,27 +96,29 @@ describe('Story 6.5 acceptance workflow triggers', () => {
     assert.equal('pull_request_target' in workflow.on, false)
   })
 
-  test('the push path filter wakes on the suites, their harness, the runner and the workflow', () => {
+  /** Whether a push changing `file` matches the workflow's push path filter. */
+  const wakes = (file) => {
     const paths = workflow.on.push.paths
-    if (!paths) return // no filter: every push to main runs it
-    const matches = (file) => {
-      let hit = false
-      for (const pattern of paths) {
-        const negated = pattern.startsWith('!')
-        const glob = negated ? pattern.slice(1) : pattern
-        const re = new RegExp(
-          '^' +
-            glob
-              .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-              .replace(/\*\*\/?/g, '§DS§')
-              .replace(/\*/g, '[^/]*')
-              .replace(/§DS§/g, '.*') +
-            '$'
-        )
-        if (re.test(file)) hit = !negated
-      }
-      return hit
+    if (!paths) return true // no filter: every push to main runs it
+    let hit = false
+    for (const pattern of paths) {
+      const negated = pattern.startsWith('!')
+      const glob = negated ? pattern.slice(1) : pattern
+      const re = new RegExp(
+        '^' +
+          glob
+            .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+            .replace(/\*\*\/?/g, '§DS§')
+            .replace(/\*/g, '[^/]*')
+            .replace(/§DS§/g, '.*') +
+          '$'
+      )
+      if (re.test(file)) hit = !negated
     }
+    return hit
+  }
+
+  test('the push path filter wakes on the suites, their harness, the runner and the workflow', () => {
     for (const file of [
       ...ACCEPTANCE_FILES.map((name) => `apps/api/integration/${name}`),
       'apps/api/integration/helpers/community-engagement-harness.ts',
@@ -115,8 +129,71 @@ describe('Story 6.5 acceptance workflow triggers', () => {
       'maestro/story65/community-notification-tap.yaml',
       WORKFLOW,
     ]) {
-      assert.ok(matches(file), `a change to ${file} must wake the workflow on main`)
+      assert.ok(wakes(file), `a change to ${file} must wake the workflow on main`)
     }
+  })
+
+  // Review L2: every file the jobs run or read, directly or through a local composite action, and
+  // every repository module those scripts import, must wake the workflow on main. Otherwise a
+  // main push that breaks the lane waits for the nightly run to say so.
+  test('the push path filter covers every direct input and the local modules they import', () => {
+    const inputs = new Set()
+    const queue = []
+    const add = (file) => {
+      const clean = path.normalize(file)
+      if (!/^(scripts|\.github|apps|packages|maestro|supabase)\//.test(clean)) return
+      if (inputs.has(clean) || !existsSync(path.join(root, clean))) return
+      if (!statSync(path.join(root, clean)).isFile()) return
+      inputs.add(clean)
+      queue.push(clean)
+    }
+    const PATH_REF =
+      /(?:^|[\s"'=(])((?:scripts|\.github)\/[\w./-]+\.(?:mjs|cjs|js|sh|json|env|ya?ml))/g
+    const pathsIn = (text) => [...String(text ?? '').matchAll(PATH_REF)].map((m) => m[1])
+    const withoutComments = (text) =>
+      String(text ?? '')
+        .split('\n')
+        .filter((line) => !/^\s*(#|\/\/)/.test(line))
+        .join('\n')
+    /** What steps run: run bodies, with.script, env values, local composite actions. */
+    const stepInputs = (steps) =>
+      (steps ?? []).flatMap((step) => [
+        ...pathsIn(withoutComments(step.run)),
+        ...pathsIn(step.with?.script),
+        ...Object.values(step.env ?? {}).flatMap(pathsIn),
+        ...(String(step.uses ?? '').startsWith('./.github/actions/')
+          ? [`${step.uses.slice(2)}/action.yml`]
+          : []),
+      ])
+    for (const job of Object.values(jobs))
+      for (const file of stepInputs(job.steps)) add(file)
+    while (queue.length) {
+      const file = queue.shift()
+      const text = read(file)
+      if (file.endsWith('action.yml')) {
+        for (const ref of stepInputs(parse(text).runs?.steps)) add(ref)
+      } else if (file.endsWith('.sh')) {
+        for (const ref of pathsIn(withoutComments(text))) add(ref)
+      } else if (/\.(mjs|cjs|js)$/.test(file)) {
+        for (const m of text.matchAll(/(?:from|import\()\s*['"](\.{1,2}\/[^'"]+)['"]/g)) {
+          add(path.join(path.dirname(file), m[1]))
+        }
+      }
+    }
+    assert.ok(
+      inputs.has('scripts/ci/story65-native-journeys.mjs'),
+      'the walk found the driver'
+    )
+    assert.ok(
+      inputs.has('.github/actions/configure-ci-supabase-ports/action.yml'),
+      'the walk followed a composite action'
+    )
+    const missed = [...inputs].filter((file) => !wakes(file)).sort()
+    assert.deepEqual(
+      missed,
+      [],
+      `inputs a main push would not wake on:\n${missed.join('\n')}`
+    )
   })
 
   test('every job has a timeout', () => {
@@ -229,6 +306,70 @@ describe('Story 6.5 acceptance jobs', () => {
   }
 })
 
+describe('the acceptance report check, executed', () => {
+  const suite = 'community-push-herd'
+  /** The check step's script from the workflow, run against `report` (null: no report file). */
+  function check(report) {
+    const [, job] = Object.entries(jobs).find(([, j]) =>
+      /RUN_STORY65_ACCEPTANCE/.test(jobText(j))
+    )
+    const step = stepsOf(job).find((s) => /numPendingTests/.test(String(s.run ?? '')))
+    const body = String(step.run).match(/<<'JS'\n([\s\S]*?)\nJS\s*$/)
+    assert.ok(body, 'the check is a node heredoc')
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'cc88-report-'))
+    try {
+      mkdirSync(path.join(dir, '.cache/story65'), { recursive: true })
+      if (report)
+        writeFileSync(
+          path.join(dir, `.cache/story65/${suite}.json`),
+          JSON.stringify(report)
+        )
+      return spawnSync(process.execPath, ['--input-type=module', '-e', body[1]], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH, SUITE: suite },
+      }).status
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+  const file = `/home/runner/work/couture-cast/apps/api/integration/${suite}.acceptance.spec.ts`
+  const report = (overrides = {}) => ({
+    testResults: [{ name: file }],
+    numTotalTests: 3,
+    numPassedTests: 3,
+    numFailedTests: 0,
+    numPendingTests: 0,
+    numTodoTests: 0,
+    ...overrides,
+  })
+
+  test('passes the one named file with every test passed', () => {
+    assert.equal(check(report()), 0)
+  })
+
+  for (const [name, bad] of [
+    ['no report file', null],
+    [
+      'no file ran (the env flag missing)',
+      report({ testResults: [], numTotalTests: 0, numPassedTests: 0 }),
+    ],
+    [
+      'another file ran',
+      report({ testResults: [{ name: file.replace(suite, 'community-realtime-load') }] }),
+    ],
+    ['two files ran', report({ testResults: [{ name: file }, { name: file }] })],
+    ['a test skipped', report({ numPassedTests: 2, numPendingTests: 1 })],
+    ['a test failed', report({ numPassedTests: 2, numFailedTests: 1 })],
+    ['a todo test', report({ numPassedTests: 2, numTodoTests: 1 })],
+    ['zero tests in the file', report({ numTotalTests: 0, numPassedTests: 0 })],
+  ]) {
+    test(`fails when ${name}`, () => {
+      assert.notEqual(check(bad), 0)
+    })
+  }
+})
+
 describe('Story 6.5 native notification journeys', () => {
   const NATIVE_RUNNER = 'scripts/run-story65-native.mjs'
   const JOURNEYS = [
@@ -271,59 +412,137 @@ describe('Story 6.5 native notification journeys', () => {
     assert.doesNotMatch(runner, /\/opt\/homebrew/, 'no /opt/homebrew literal')
   })
 
-  const androidJob = Object.entries(jobs).find(
-    ([, job]) =>
-      !/RUN_STORY65_ACCEPTANCE/.test(jobText(job)) && /story65/.test(runsOf(job))
-  )
+  const androidJob = ['android-notifications', jobs['android-notifications']]
 
-  test('an Android job runs the journeys on Linux', () => {
-    assert.ok(androidJob, 'a job runs the story65 native journeys')
+  test('the Android job runs the journeys on Linux', () => {
     const [id, job] = androidJob
+    assert.ok(job, 'story65-acceptance.yml has an android-notifications job')
     assert.match(String(job['runs-on']), /ubuntu/, `${id} runs on ubuntu`)
   })
 
-  /** The journeys script the Android job calls, read from disk. */
-  function journeysScript() {
+  /** The emulator step and the wrapper its `with.script` runs, read from disk. */
+  function emulatorWrapper() {
     const [, job] = androidJob
-    const runs = runsOf(job)
-    const ref = runs.match(/scripts\/ci\/story65[\w-]*\.(?:sh|mjs)/)
-    assert.ok(ref, 'the job calls a scripts/ci/story65-* journeys script')
-    return { file: ref[0], text: read(ref[0]) }
+    const step = stepsOf(job).find((s) =>
+      /reactivecircus\/android-emulator-runner/.test(String(s.uses ?? ''))
+    )
+    assert.ok(step, 'the journeys run inside the emulator action')
+    const script = String(step.with?.script ?? '').trim()
+    const ref = script.match(/^bash (scripts\/ci\/[\w-]+\.sh)$/)
+    assert.ok(
+      ref,
+      `with.script runs one wrapper with bash, got ${JSON.stringify(script)}`
+    )
+    return { step, file: ref[1], text: read(ref[1]) }
   }
 
-  test('the journeys script drives every command and case through the runner', () => {
-    const { file, text } = journeysScript()
+  test('the emulator wrapper stops at the first failure and hands off to the journeys driver', () => {
+    const { file, text } = emulatorWrapper()
+    assert.match(text, /^set -euo pipefail$/m, `${file} uses set -euo pipefail`)
+    assert.match(
+      text,
+      /^node scripts\/ci\/story65-native-journeys\.mjs journeys --platform android --device "\$ANDROID_SERIAL"$/m,
+      `${file} runs the driver's journeys command for Android`
+    )
+  })
+
+  test('the journeys driver drives every command and case through the runner', () => {
+    // The plan itself is exercised in story65-native-journeys.test.mjs; this pins that the
+    // driver the wrapper calls is the one whose plan names every case.
+    const file = 'scripts/ci/story65-native-journeys.mjs'
+    const text = read(file)
     assert.match(text, /run-story65-native\.mjs/, `${file} calls the runner`)
-    for (const command of ['prepare', 'signin', 'permission', 'tap']) {
-      assert.match(text, new RegExp(`\\b${command}\\b`), `${file}: ${command}`)
-    }
-    for (const permissionCase of ['denied', 'granted', 'revoked']) {
-      assert.match(
-        text,
-        new RegExp(`\\b${permissionCase}\\b`),
-        `${file}: permission ${permissionCase}`
-      )
-    }
-    for (const tapCase of ['warm', 'background', 'cold', 'expired', 'unavailable']) {
-      assert.match(text, new RegExp(`\\b${tapCase}\\b`), `${file}: tap ${tapCase}`)
+    for (const word of [
+      'prepare',
+      'signin',
+      'permission',
+      'tap',
+      'denied',
+      'granted',
+      'revoked',
+      'warm',
+      'background',
+      'cold',
+      'expired',
+      'unavailable',
+    ]) {
+      assert.match(text, new RegExp(`'${word}'`), `${file}: ${word}`)
     }
   })
 
-  test('the journeys script stops at the first failure', () => {
-    const { file, text } = journeysScript()
-    if (file.endsWith('.sh')) {
-      assert.match(
-        text,
-        /set -[a-z]*e[a-z]*o pipefail|set -euo pipefail|set -eo pipefail/,
-        `${file} uses set -e and pipefail`
-      )
-    } else {
-      assert.doesNotMatch(
-        text,
-        /catch\s*\(\s*\w*\s*\)\s*\{\s*\}/,
-        `${file} swallows no error`
-      )
+  describe('the emulator wrapper, run against stub tools', () => {
+    /**
+     * Runs the wrapper with adb, the emulator binary and node replaced by stubs that log their
+     * arguments. `kvm` is what `emulator -accel-check` prints, `pmPath` what
+     * `adb shell pm path` prints, `nodeExit` the journeys driver's exit status.
+     */
+    function runWrapper({ kvm = true, pmPath = true, nodeExit = 0 } = {}) {
+      const { file } = emulatorWrapper()
+      const dir = mkdtempSync(path.join(os.tmpdir(), 'cc88-wrapper-'))
+      try {
+        const bin = path.join(dir, 'bin')
+        const sdk = path.join(dir, 'sdk')
+        mkdirSync(bin)
+        mkdirSync(path.join(sdk, 'emulator'), { recursive: true })
+        const log = path.join(dir, 'calls.log')
+        const stub = (target, body) => {
+          writeFileSync(target, `#!/usr/bin/env bash\n${body}\n`)
+          chmodSync(target, 0o755)
+        }
+        stub(
+          path.join(sdk, 'emulator', 'emulator'),
+          kvm
+            ? 'echo "accel:"; echo "0"; echo "KVM (version 12) is installed and usable."'
+            : 'echo "accel:"; echo "KVM is not installed on this machine"'
+        )
+        stub(
+          path.join(bin, 'adb'),
+          `echo "adb $*" >> "${log}"\n` +
+            (pmPath
+              ? 'if [ "$3 $4 $5" = "shell pm path" ]; then echo "package:/data/app/base.apk"; fi'
+              : '')
+        )
+        stub(path.join(bin, 'node'), `echo "node $*" >> "${log}"\nexit ${nodeExit}`)
+        const result = spawnSync('bash', [file], {
+          cwd: root,
+          encoding: 'utf8',
+          env: { PATH: `${bin}${path.delimiter}${process.env.PATH}`, ANDROID_HOME: sdk },
+        })
+        const calls = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []
+        return { status: result.status, calls }
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
     }
+
+    test('a usable emulator installs the client, checks its id, then runs the journeys', () => {
+      const { status, calls } = runWrapper()
+      assert.equal(status, 0)
+      const install = calls.findIndex((c) => /^adb -s emulator-5554 install -r /.test(c))
+      const check = calls.findIndex((c) =>
+        c.startsWith('adb -s emulator-5554 shell pm path com.couturecast.story65')
+      )
+      const journeys = calls.indexOf(
+        'node scripts/ci/story65-native-journeys.mjs journeys --platform android --device emulator-5554'
+      )
+      assert.ok(install >= 0 && check > install && journeys > check, calls.join('\n'))
+    })
+
+    test('an emulator without usable KVM stops before installing anything', () => {
+      const { status, calls } = runWrapper({ kvm: false })
+      assert.notEqual(status, 0)
+      assert.deepEqual(calls, [])
+    })
+
+    test('a client that is not com.couturecast.story65 stops before the journeys', () => {
+      const { status, calls } = runWrapper({ pmPath: false })
+      assert.notEqual(status, 0)
+      assert.ok(!calls.some((c) => c.startsWith('node ')), calls.join('\n'))
+    })
+
+    test('a failed journey fails the wrapper with its status', () => {
+      assert.equal(runWrapper({ nodeExit: 3 }).status, 3)
+    })
   })
 
   test('the Android job keeps OTPs and the Auth Admin key out of artifacts', () => {

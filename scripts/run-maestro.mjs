@@ -44,6 +44,7 @@ import {
   trackOwnedIosDrivers,
 } from './lib/maestro-ios-driver-ownership.mjs'
 import {
+  canonicalFlowPath,
   COMMUNITY_COMMENTS_FLOW,
   COMMUNITY_COMMENTS_LONG_ROOT,
   GARMENT_DELETE_FLOW,
@@ -51,6 +52,9 @@ import {
   locationCaptureWeatherDoubleCause,
   mobileE2EBaselineLocationRequestBody,
   mobileE2EFlowStateHooks,
+  FLOW_STATE_HOOKED_FLOWS,
+  partitionParallelSuiteFlows,
+  removeMobileE2EPremiumRows,
   resetMobileE2EFlowState,
   settleMobileE2EFlowState,
   USE_MY_LOCATION_DEVICE,
@@ -181,7 +185,9 @@ for (let index = 0; index < cliArgs.length; index += 1) {
   } else if (arg.startsWith('--platform=')) {
     cliPlatform = arg.slice('--platform='.length)
   } else if (!arg.startsWith('--')) {
-    FLOW_PATHS.push(arg)
+    // Story 8.8: every flow is named by its repository-relative path, so `./maestro/x.yaml`
+    // and an absolute path find the same state hooks and serial list as `maestro/x.yaml`.
+    FLOW_PATHS.push(canonicalFlowPath(arg))
   }
 }
 /**
@@ -1751,14 +1757,18 @@ const withMobileE2EPrisma = async (work) => {
   }
 }
 
+/** The flow's state hooks, looked up by its canonical path (none for a suite-wide reset). */
+const flowStateHook = (flowPath) =>
+  flowPath === undefined ? undefined : FLOW_STATE_HOOKS[canonicalFlowPath(flowPath)]
+
 const resetMobileE2EPerFlowState = async (identity, flowPath) =>
   withMobileE2EPrisma(async (prisma) => {
     await resetMobileE2EFlowState(prisma, identity.userId)
-    await FLOW_STATE_HOOKS[flowPath]?.before(prisma, identity.userId)
+    await flowStateHook(flowPath)?.before(prisma, identity.userId)
   })
 
 const restoreMobileE2EStateAfterFlow = async (identity, flowPath, passed) => {
-  const hook = FLOW_STATE_HOOKS[flowPath]
+  const hook = flowStateHook(flowPath)
   if (!identity || !hook) return
   await withMobileE2EPrisma((prisma) =>
     settleMobileE2EFlowState(hook, prisma, identity.userId, { passed })
@@ -2344,6 +2354,9 @@ const cleanupMobileE2EIdentity = async (apiBaseUrl, identity) => {
       await tx.garmentItem.deleteMany({ where: { user_id: identity.userId } })
       await tx.comfortPreferences.deleteMany({ where: { user_id: identity.userId } })
       await tx.userProfile.deleteMany({ where: { user_id: identity.userId } })
+      // Story 8.8: a run that aborted inside a premium theme flow leaves these; replica-mode
+      // identity cleanup below would not cascade to them.
+      await removeMobileE2EPremiumRows(tx, identity.userId)
 
       await tx.$executeRawUnsafe('SAVEPOINT maestro_audit_cleanup')
       let canDeleteImmutableAuditRows = false
@@ -4964,6 +4977,10 @@ const USER_SCOPED_FLOWS = [
   // Story 7.6: deletes the dress its per-flow hook seeds, and the after hook
   // proves the DELETE landed; only a serial run calls those hooks.
   GARMENT_DELETE_FLOW,
+  // Story 8.8: every flow with state hooks (scripts/lib/mobile-e2e-flow-state.mjs), the
+  // premium theme pair included: the gallery's hooks entitle the first device's member for
+  // that flow only, and the locked flow then runs as the same member after they removed it.
+  ...FLOW_STATE_HOOKED_FLOWS,
 ]
 
 /**
@@ -4977,8 +4994,10 @@ const USER_SCOPED_FLOWS = [
  * @returns {Promise<void>}
  */
 const runParallelSuite = async (target, maestroEnv, mobileIdentities, flowFailures) => {
-  const shardedFlows = flowsToRun.filter((flow) => !USER_SCOPED_FLOWS.includes(flow))
-  const serialFlows = flowsToRun.filter((flow) => USER_SCOPED_FLOWS.includes(flow))
+  const { sharded: shardedFlows, serial: serialFlows } = partitionParallelSuiteFlows(
+    flowsToRun,
+    USER_SCOPED_FLOWS
+  )
 
   for (const identity of mobileIdentities) {
     await resetMobileE2EPerFlowState(identity)

@@ -38,6 +38,10 @@ import {
   resolveMaestroBin,
 } from './maestro-version.mjs'
 import { androidReversePorts } from './lib/story68-native-safety.mjs'
+import {
+  androidLifecycleHolds,
+  resumedActivityPackage,
+} from './lib/story65-android-lifecycle.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const flows = path.join(root, 'maestro', 'story65')
@@ -489,6 +493,39 @@ function appRunning() {
   return out.stdout.includes(`UIKitApplication:${appId}`)
 }
 
+/** The package of the resumed activity, from `dumpsys activity activities`. */
+function androidForegroundPackage() {
+  return resumedActivityPackage(
+    run(adbPath, ['-s', device, 'shell', 'dumpsys', 'activity', 'activities'], {
+      allowFail: true,
+    }).stdout
+  )
+}
+
+/**
+ * Story 8.8: the app is in the state the case names just before the OS tap: warm in the
+ * foreground, background running behind another activity, cold not running.
+ */
+async function assertAndroidLifecycle(lifecycle) {
+  const state = () => ({
+    lifecycle,
+    running: appRunning(),
+    foreground: androidForegroundPackage(),
+    appId,
+  })
+  const holds = await waitFor(
+    `the app to be ${lifecycle}`,
+    () => androidLifecycleHolds(state()),
+    { timeout: 10_000 }
+  ).catch(() => false)
+  const observed = state()
+  if (!holds)
+    throw new Error(
+      `The app is not ${lifecycle} before the tap (running ${observed.running}, foreground ${observed.foreground})`
+    )
+  log('lifecycle', { lifecycle, foreground: observed.foreground })
+}
+
 function goHome() {
   if (platform === 'android') adb('shell', 'input', 'keyevent', 'KEYCODE_HOME')
   else run('xcrun', ['simctl', 'ui', device, 'home'], { allowFail: true })
@@ -801,7 +838,11 @@ async function tap() {
   if (platform === 'android') {
     if (spec.lifecycle === 'background') goHome()
     await present(data)
+    // present() schedules through the app's own VIEW intent, which brings it to the front, so a
+    // background case sends it back after scheduling.
+    if (spec.lifecycle === 'background') goHome()
     if (spec.lifecycle === 'cold') await terminateKeepingNotification()
+    await assertAndroidLifecycle(spec.lifecycle)
   } else {
     // iOS delivers remote pushes to a terminated app, so end it before the push. The flow
     // itself backgrounds the app and triggers the push.

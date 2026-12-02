@@ -24430,6 +24430,12 @@ device flows now run, so a regression there is red before or right after a merge
 - Every `tar` 7.x release carries the 2026-11 advisories; only `tar` 8 fixes them.
   `onnxruntime-node` 1.21.0, pinned by `@huggingface/transformers` 3.8.1, is the one path, so
   the exceptions name `@huggingface/transformers` 4 as the way out.
+- Review found that a guard which checks a URL's host can still let pg dial elsewhere: pg's
+  parser lets `?host=` and `?port=` override the authority and fills gaps from the `PG*` variables.
+  The shadow script now resolves the target the way pg does, refuses any difference and hands
+  pg that one config.
+- An exception is about one tree. Keying exceptions on advisory and package alone let an API
+  rationale clear the same advisory in the worker image, so each one now names its scope.
 - The runner tests that evaluate a slice of `run-story68-native.mjs` in a VM failed on one new
   imported name. The Story 6.5 scheme choice moved into `nativeBuildCommand`, which already
   had the build environment.

@@ -1,5 +1,7 @@
 // Story 6.3 device-reset owner: reset a member's reaction state between flow attempts in `scripts/lib/mobile-e2e-flow-state.mjs` and `scripts/lib/mobile-e2e-flow-retry.mjs`
 import { createHash } from 'node:crypto'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { fold, reversePlaces } from './weather-provider-double-data.mjs'
 
 // The native harness owns an isolated UUID database, genuine identities and source fixtures.
@@ -44,6 +46,22 @@ export const resetMobileE2EFlowState = async (prisma, userId) => {
  * global `premium-active-user` seed is never used: shards and parallel runs would share and
  * mutate it, and the bundle bakes one member token per device anyway.
  */
+const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+
+/**
+ * Story 8.8: a flow's repository-relative path with forward slashes, the one key the state
+ * hooks and the serial flow list use: `./maestro/x.yaml`, `maestro//x.yaml` and the absolute
+ * path all become `maestro/x.yaml`. A path outside the repository stays absolute.
+ */
+export const canonicalFlowPath = (flowPath, root = repositoryRoot) => {
+  if (typeof flowPath !== 'string' || flowPath.trim() === '')
+    throw new Error('A Maestro flow path is required')
+  const absolute = path.resolve(root, flowPath)
+  const relative = path.relative(root, absolute)
+  const outside = relative.startsWith('..') || path.isAbsolute(relative)
+  return (outside ? absolute : relative).split(path.sep).join('/')
+}
+
 export const PREMIUM_THEME_GALLERY_FLOW = 'maestro/premium-theme-gallery.yaml'
 export const PREMIUM_THEME_LOCKED_FLOW = 'maestro/premium-theme-locked.yaml'
 
@@ -436,6 +454,47 @@ export const seedGarmentDeleteTarget = async (prisma, userId) => {
     },
   })
   return garmentId
+}
+
+/**
+ * Story 8.8 (review M4): the flows with per-flow state hooks. A multi-device run calls hooks
+ * only for the flows it runs serially on the first device, so every one of these must run
+ * there; the premium theme pair also needs one member for both, so the locked flow sees the
+ * gallery's cleanup.
+ */
+export const FLOW_STATE_HOOKED_FLOWS = Object.freeze([
+  LOCATION_CAPTURE_FLOW,
+  USE_MY_LOCATION_FLOW,
+  COMMUNITY_COMMENTS_FLOW,
+  GARMENT_DELETE_FLOW,
+  PREMIUM_THEME_GALLERY_FLOW,
+  PREMIUM_THEME_LOCKED_FLOW,
+])
+
+/**
+ * Splits a multi-device run's flows by canonical path: `serial` (in `serialFlows`) run on the
+ * first device with their hooks, `sharded` across every device. Order is kept.
+ *
+ * @param {string[]} flows
+ * @param {string[]} serialFlows
+ */
+export const partitionParallelSuiteFlows = (flows, serialFlows) => {
+  const serial = new Set(serialFlows.map((flow) => canonicalFlowPath(flow)))
+  const isSerial = (flow) => serial.has(canonicalFlowPath(flow))
+  return {
+    sharded: flows.filter((flow) => !isSerial(flow)),
+    serial: flows.filter(isSerial),
+  }
+}
+
+/**
+ * Story 8.8 (review L5): the member rows the final identity cleanup deletes before it turns
+ * referential triggers off to remove the user, which would leave these behind.
+ */
+export const removeMobileE2EPremiumRows = async (tx, userId) => {
+  requirePremiumMember(userId)
+  await tx.premiumEntitlement.deleteMany({ where: { user_id: userId } })
+  await tx.premiumThemePreference.deleteMany({ where: { user_id: userId } })
 }
 
 /**

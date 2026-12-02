@@ -5,7 +5,8 @@
 # Identity. The flow runs as the run's own member, the fresh signup `run-maestro.mjs` bakes into
 # the bundle, with no entitlement: the shared per-flow reset removes any entitlement and theme a
 # premium theme gallery flow left (scripts/lib/mobile-e2e-flow-state.mjs), so this flow sees the
-# locked upsell whatever ran before it.
+# locked upsell whatever ran before it. A rejected token shows the same panel with the signed-out
+# body, so the flow asserts the member body by its testID (Story 8.8 review M5).
 appId: ${MAESTRO_APP_ID}
 name: 'Premium theme locked state for a member with no entitlement'
 tags:
@@ -42,6 +43,13 @@ tags:
     timeout: 20000
     label: 'A member with no entitlement sees the locked upsell'
 
+# The same panel renders for a signed-out reader (a rejected token answers 401), so the body's
+# audience is what proves this member is signed in and simply not entitled.
+- assertVisible:
+    id: 'premium-theme-locked-member-body'
+    label: 'The locked body is the signed-in member copy'
+- assertNotVisible:
+    id: 'premium-theme-locked-signed-out-body'
 - assertNotVisible:
     id: 'premium-theme-gallery'
 - assertNotVisible:

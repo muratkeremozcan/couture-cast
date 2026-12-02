@@ -130,7 +130,9 @@ export const STORY65_JOB = 'ios-story65'
 export const STORY65_IF = LIVE_FONT_IF
 export const STORY65_JOURNEYS =
   'node scripts/ci/story65-native-journeys.mjs journeys --platform ios --device "$device" --app /tmp/cc68-ios-build/Build/Products/Debug-iphonesimulator/CoutureCastStory65.app'
-export const STORY65_EVIDENCE_PATH = `${HARNESS_DIRECTORY}/native/ios/`
+export const STORY65_EVIDENCE_PATH = '${{ runner.temp }}/story65-evidence/'
+export const STORY65_EVIDENCE_SCAN =
+  'node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/story65-evidence" "$CC68_HARNESS_DIR"'
 export const COMMIT = '${{ inputs.sha }}'
 export const NIGHTLY_COMMIT = '${{ github.sha }}'
 export const NIGHTLY_RUN_NAME = 'iOS native ${{ github.sha }}'
@@ -188,7 +190,7 @@ const story65Upload = (step) =>
   step.uses === 'actions/upload-artifact@v4' &&
   step.with?.path === STORY65_EVIDENCE_PATH &&
   step.with?.['if-no-files-found'] === 'error' &&
-  String(step.if ?? '').includes('!cancelled()')
+  String(step.if ?? '').includes("steps.story65_evidence.outcome == 'success'")
 const liveFontUpload = (step) =>
   step.uses === 'actions/upload-artifact@v4' &&
   step.if === LIVE_FONT_UPLOAD_IF &&
@@ -1077,6 +1079,13 @@ function story65Problems(job, check) {
         step.run === 'node scripts/ci/story65-native-journeys.mjs simulator-delete'
     ),
     `${STORY65_JOB}: always delete the job's own simulator`
+  )
+  const scan = steps(job).find((step) => step.id === 'story65_evidence')
+  check(
+    String(scan?.run ?? '').includes(
+      'node scripts/ci/story65-native-journeys.mjs evidence --platform ios'
+    ) && String(scan?.run ?? '').includes(STORY65_EVIDENCE_SCAN),
+    `${STORY65_JOB}: select the case results and run the secret scan on them before the upload`
   )
 }
 

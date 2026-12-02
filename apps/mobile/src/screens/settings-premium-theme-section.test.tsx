@@ -315,6 +315,12 @@ describe('SettingsScreen interface palettes section', () => {
       )
       expect(locked.textContent).toContain('controls above')
       expect(screen.queryByTestId('premium-theme-gallery')).toBeNull()
+      // Story 8.8 review M5: the Maestro locked flow tells this member apart from a rejected
+      // token by the body's testID, so the two audiences must never share one.
+      expect(
+        screen.getByTestId('premium-theme-locked-member-body').textContent
+      ).toContain('controls above')
+      expect(screen.queryByTestId('premium-theme-locked-signed-out-body')).toBeNull()
     })
 
     /**
@@ -330,6 +336,10 @@ describe('SettingsScreen interface palettes section', () => {
       expect(locked.textContent).toContain('Sign in')
       expect(screen.queryByTestId('premium-theme-gallery')).toBeNull()
       expect(screen.queryByTestId('premium-theme-error')).toBeNull()
+      expect(
+        screen.getByTestId('premium-theme-locked-signed-out-body').textContent
+      ).toContain('Sign in')
+      expect(screen.queryByTestId('premium-theme-locked-member-body')).toBeNull()
     })
   })
 

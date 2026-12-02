@@ -1,103 +1,120 @@
 {
-  "description": "Story 8.8 AC2: high and critical advisories scripts/ci/dependency-audit.mjs accepts, one per advisory (GHSA id) in one package, each with why it stays and its upstream fix. An entry the scans no longer report fails the gate as stale; nothing here expires by date.",
+  "description": "Story 8.8 AC2: high and critical advisories scripts/ci/dependency-audit.mjs accepts, one per advisory (GHSA id) in one package and one scan (`api` or `community-worker`), each with why it stays and its upstream fix. An entry the scans no longer report fails the gate as stale; nothing here expires by date.",
   "exceptions": [
     {
+      "scope": "api",
       "id": "GHSA-ggr8-5vv4-36mx",
       "package": "deepmerge-ts",
       "reason": "deepmerge-ts 7.1.5 is pinned by @prisma/config 6.19.3, which the prisma CLI loads to merge this repository's own Prisma configuration, never request data. Every 7.x release is affected, every Prisma 6 release pins 7.1.5, and Prisma 7 is out of scope for CC-8.8.",
       "upstreamFix": "deepmerge-ts 8.0.0. It reaches this tree with prisma 7.10.1: @prisma/config 7.10.1 depends on deepmerge-ts 8.0.2, and 7.10.0 and earlier pin 7.1.5 (https://github.com/prisma/prisma/releases/tag/7.10.1)."
     },
     {
+      "scope": "api",
       "id": "GHSA-25mm-r35j-6hgm",
       "package": "tar",
       "reason": "tar parses only the CUDA binary archive onnxruntime-node 1.21.0 downloads from Microsoft's package feed in its Linux x64 install script (tar.t, writing listed basenames only); no API or worker code path reads an archive, and the community worker image does not ship tar. Every 7.x release is affected; 7.5.24, the newest 7.x, is locked.",
       "upstreamFix": "tar 8.0.0 fixes each one (https://github.com/isaacs/node-tar). onnxruntime-node 1.22.0 and later drop tar; @huggingface/transformers 4.0.0 moves to onnxruntime-node 1.24.3, while 3.8.1, the last 3.x, pins onnxruntime-node 1.21.0."
     },
     {
+      "scope": "api",
       "id": "GHSA-mhqm-9wj8-w7r4",
       "package": "tar",
       "reason": "tar parses only the CUDA binary archive onnxruntime-node 1.21.0 downloads from Microsoft's package feed in its Linux x64 install script (tar.t, writing listed basenames only); no API or worker code path reads an archive, and the community worker image does not ship tar. Every 7.x release is affected; 7.5.24, the newest 7.x, is locked.",
       "upstreamFix": "tar 8.0.0 fixes each one (https://github.com/isaacs/node-tar). onnxruntime-node 1.22.0 and later drop tar; @huggingface/transformers 4.0.0 moves to onnxruntime-node 1.24.3, while 3.8.1, the last 3.x, pins onnxruntime-node 1.21.0."
     },
     {
+      "scope": "api",
       "id": "GHSA-jmj2-9c5q-vw73",
       "package": "tar",
       "reason": "tar parses only the CUDA binary archive onnxruntime-node 1.21.0 downloads from Microsoft's package feed in its Linux x64 install script (tar.t, writing listed basenames only); no API or worker code path reads an archive, and the community worker image does not ship tar. Every 7.x release is affected; 7.5.24, the newest 7.x, is locked.",
       "upstreamFix": "tar 8.0.0 fixes each one (https://github.com/isaacs/node-tar). onnxruntime-node 1.22.0 and later drop tar; @huggingface/transformers 4.0.0 moves to onnxruntime-node 1.24.3, while 3.8.1, the last 3.x, pins onnxruntime-node 1.21.0."
     },
     {
+      "scope": "api",
       "id": "GHSA-hqgx-p3r3-2cfg",
       "package": "tar",
       "reason": "tar parses only the CUDA binary archive onnxruntime-node 1.21.0 downloads from Microsoft's package feed in its Linux x64 install script (tar.t, writing listed basenames only); no API or worker code path reads an archive, and the community worker image does not ship tar. Every 7.x release is affected; 7.5.24, the newest 7.x, is locked.",
       "upstreamFix": "tar 8.0.0 fixes each one (https://github.com/isaacs/node-tar). onnxruntime-node 1.22.0 and later drop tar; @huggingface/transformers 4.0.0 moves to onnxruntime-node 1.24.3, while 3.8.1, the last 3.x, pins onnxruntime-node 1.21.0."
     },
     {
+      "scope": "api",
       "id": "GHSA-gvrf-jx37-rjv5",
       "package": "tar",
       "reason": "tar parses only the CUDA binary archive onnxruntime-node 1.21.0 downloads from Microsoft's package feed in its Linux x64 install script (tar.t, writing listed basenames only); no API or worker code path reads an archive, and the community worker image does not ship tar. Every 7.x release is affected; 7.5.24, the newest 7.x, is locked.",
       "upstreamFix": "tar 8.0.0 fixes each one (https://github.com/isaacs/node-tar). onnxruntime-node 1.22.0 and later drop tar; @huggingface/transformers 4.0.0 moves to onnxruntime-node 1.24.3, while 3.8.1, the last 3.x, pins onnxruntime-node 1.21.0."
     },
     {
+      "scope": "api",
       "id": "GHSA-6wwr-g865-f46r",
       "package": "tar",
       "reason": "tar parses only the CUDA binary archive onnxruntime-node 1.21.0 downloads from Microsoft's package feed in its Linux x64 install script (tar.t, writing listed basenames only); no API or worker code path reads an archive, and the community worker image does not ship tar. Every 7.x release is affected; 7.5.24, the newest 7.x, is locked.",
       "upstreamFix": "tar 8.0.0 fixes each one (https://github.com/isaacs/node-tar). onnxruntime-node 1.22.0 and later drop tar; @huggingface/transformers 4.0.0 moves to onnxruntime-node 1.24.3, while 3.8.1, the last 3.x, pins onnxruntime-node 1.21.0."
     },
     {
+      "scope": "api",
       "id": "GHSA-4pf9-5fpx-xmr6",
       "package": "tar",
       "reason": "tar parses only the CUDA binary archive onnxruntime-node 1.21.0 downloads from Microsoft's package feed in its Linux x64 install script (tar.t, writing listed basenames only); no API or worker code path reads an archive, and the community worker image does not ship tar. Every 7.x release is affected; 7.5.24, the newest 7.x, is locked.",
       "upstreamFix": "tar 8.0.0 fixes each one (https://github.com/isaacs/node-tar). onnxruntime-node 1.22.0 and later drop tar; @huggingface/transformers 4.0.0 moves to onnxruntime-node 1.24.3, while 3.8.1, the last 3.x, pins onnxruntime-node 1.21.0."
     },
     {
+      "scope": "api",
       "id": "GHSA-3wwj-8j6r-q339",
       "package": "tar",
       "reason": "tar parses only the CUDA binary archive onnxruntime-node 1.21.0 downloads from Microsoft's package feed in its Linux x64 install script (tar.t, writing listed basenames only); no API or worker code path reads an archive, and the community worker image does not ship tar. Every 7.x release is affected; 7.5.24, the newest 7.x, is locked.",
       "upstreamFix": "tar 8.0.0 fixes each one (https://github.com/isaacs/node-tar). onnxruntime-node 1.22.0 and later drop tar; @huggingface/transformers 4.0.0 moves to onnxruntime-node 1.24.3, while 3.8.1, the last 3.x, pins onnxruntime-node 1.21.0."
     },
     {
+      "scope": "api",
       "id": "GHSA-98v3-7xjr-fg83",
       "package": "tar",
       "reason": "tar parses only the CUDA binary archive onnxruntime-node 1.21.0 downloads from Microsoft's package feed in its Linux x64 install script (tar.t, writing listed basenames only); no API or worker code path reads an archive, and the community worker image does not ship tar. Every 7.x release is affected; 7.5.24, the newest 7.x, is locked.",
       "upstreamFix": "tar 8.0.0 fixes each one (https://github.com/isaacs/node-tar). onnxruntime-node 1.22.0 and later drop tar; @huggingface/transformers 4.0.0 moves to onnxruntime-node 1.24.3, while 3.8.1, the last 3.x, pins onnxruntime-node 1.21.0."
     },
     {
+      "scope": "api",
       "id": "GHSA-wpwg-r92p-fjjh",
       "package": "tar",
       "reason": "tar parses only the CUDA binary archive onnxruntime-node 1.21.0 downloads from Microsoft's package feed in its Linux x64 install script (tar.t, writing listed basenames only); no API or worker code path reads an archive, and the community worker image does not ship tar. Every 7.x release is affected; 7.5.24, the newest 7.x, is locked.",
       "upstreamFix": "tar 8.0.0 fixes each one (https://github.com/isaacs/node-tar). onnxruntime-node 1.22.0 and later drop tar; @huggingface/transformers 4.0.0 moves to onnxruntime-node 1.24.3, while 3.8.1, the last 3.x, pins onnxruntime-node 1.21.0."
     },
     {
+      "scope": "api",
       "id": "GHSA-rgjp-p5j7-w36x",
       "package": "tar",
       "reason": "tar parses only the CUDA binary archive onnxruntime-node 1.21.0 downloads from Microsoft's package feed in its Linux x64 install script (tar.t, writing listed basenames only); no API or worker code path reads an archive, and the community worker image does not ship tar. Every 7.x release is affected; 7.5.24, the newest 7.x, is locked.",
       "upstreamFix": "tar 8.0.0 fixes each one (https://github.com/isaacs/node-tar). onnxruntime-node 1.22.0 and later drop tar; @huggingface/transformers 4.0.0 moves to onnxruntime-node 1.24.3, while 3.8.1, the last 3.x, pins onnxruntime-node 1.21.0."
     },
     {
+      "scope": "api",
       "id": "GHSA-qv2w-fc3h-pm27",
       "package": "tar",
       "reason": "tar parses only the CUDA binary archive onnxruntime-node 1.21.0 downloads from Microsoft's package feed in its Linux x64 install script (tar.t, writing listed basenames only); no API or worker code path reads an archive, and the community worker image does not ship tar. Every 7.x release is affected; 7.5.24, the newest 7.x, is locked.",
       "upstreamFix": "tar 8.0.0 fixes each one (https://github.com/isaacs/node-tar). onnxruntime-node 1.22.0 and later drop tar; @huggingface/transformers 4.0.0 moves to onnxruntime-node 1.24.3, while 3.8.1, the last 3.x, pins onnxruntime-node 1.21.0."
     },
     {
+      "scope": "api",
       "id": "GHSA-mpg7-vg3p-wc3m",
       "package": "tar",
       "reason": "tar parses only the CUDA binary archive onnxruntime-node 1.21.0 downloads from Microsoft's package feed in its Linux x64 install script (tar.t, writing listed basenames only); no API or worker code path reads an archive, and the community worker image does not ship tar. Every 7.x release is affected; 7.5.24, the newest 7.x, is locked.",
       "upstreamFix": "tar 8.0.0 fixes each one (https://github.com/isaacs/node-tar). onnxruntime-node 1.22.0 and later drop tar; @huggingface/transformers 4.0.0 moves to onnxruntime-node 1.24.3, while 3.8.1, the last 3.x, pins onnxruntime-node 1.21.0."
     },
     {
+      "scope": "api",
       "id": "GHSA-ffhw-4r4q-5cwv",
       "package": "tar",
       "reason": "tar parses only the CUDA binary archive onnxruntime-node 1.21.0 downloads from Microsoft's package feed in its Linux x64 install script (tar.t, writing listed basenames only); no API or worker code path reads an archive, and the community worker image does not ship tar. Every 7.x release is affected; 7.5.24, the newest 7.x, is locked.",
       "upstreamFix": "tar 8.0.0 fixes each one (https://github.com/isaacs/node-tar). onnxruntime-node 1.22.0 and later drop tar; @huggingface/transformers 4.0.0 moves to onnxruntime-node 1.24.3, while 3.8.1, the last 3.x, pins onnxruntime-node 1.21.0."
     },
     {
+      "scope": "api",
       "id": "GHSA-7c32-79xj-j3jp",
       "package": "tar",
       "reason": "tar parses only the CUDA binary archive onnxruntime-node 1.21.0 downloads from Microsoft's package feed in its Linux x64 install script (tar.t, writing listed basenames only); no API or worker code path reads an archive, and the community worker image does not ship tar. Every 7.x release is affected; 7.5.24, the newest 7.x, is locked.",
       "upstreamFix": "tar 8.0.2 fixes it (https://github.com/isaacs/node-tar). onnxruntime-node 1.22.0 and later drop tar; @huggingface/transformers 4.0.0 moves to onnxruntime-node 1.24.3, while 3.8.1, the last 3.x, pins onnxruntime-node 1.21.0."
     },
     {
+      "scope": "api",
       "id": "GHSA-72fp-85cc-g945",
       "package": "tar",
       "reason": "tar parses only the CUDA binary archive onnxruntime-node 1.21.0 downloads from Microsoft's package feed in its Linux x64 install script (tar.t, writing listed basenames only); no API or worker code path reads an archive, and the community worker image does not ship tar. Every 7.x release is affected; 7.5.24, the newest 7.x, is locked.",

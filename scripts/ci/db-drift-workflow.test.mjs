@@ -4,6 +4,7 @@
 // is only a gate if `prisma migrate diff` compares the migrations against the datamodel and
 // turns a difference into a non-zero exit; without `--exit-code` it prints the diff and exits 0.
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -134,4 +135,78 @@ describe('dependency-audit job', () => {
       'the worker scan input comes from the prune step'
     )
   })
+})
+
+// Review L3: the two new jobs feed the `tests` quality gate. Either failing must fail the gate,
+// dependency-audit has no lane so any skip fails, and db-drift passes skipped only when the lane
+// plan skipped it. Runs the gate step's own script, as lanes-wiring.test.mjs does.
+describe('quality gate with dependency-audit and db-drift', () => {
+  const step = jobs.tests.steps.find(
+    (candidate) => candidate.name === 'Quality gate requires every quality check to pass'
+  )
+
+  test('the gate reads both new results', () => {
+    assert.match(
+      step.env.RESULTS,
+      /dependency-audit=\$\{\{ needs\.dependency-audit\.result \}\}/
+    )
+    assert.match(step.env.RESULTS, /db-drift=\$\{\{ needs\.db-drift\.result \}\}/)
+  })
+
+  const gate = (results, plan) =>
+    spawnSync('bash', ['-e', '-c', step.run], {
+      encoding: 'utf8',
+      env: {
+        PATH: process.env.PATH,
+        RESULTS: results,
+        PLAN: plan,
+        COVERAGE_SHARDS: '["api"]',
+      },
+    }).status
+  const all = (overrides) =>
+    Object.entries({
+      'tests-shard': 'success',
+      lighthouse: 'success',
+      lint: 'success',
+      typecheck: 'success',
+      'garment-tagging-model': 'success',
+      'dependency-audit': 'success',
+      'db-drift': 'success',
+      ...overrides,
+    })
+      .map(([job, result]) => `${job}=${result}`)
+      .join(' ')
+  const plan = (drift) =>
+    JSON.stringify({
+      typecheck: true,
+      lighthouse: true,
+      'garment-tagging-model': true,
+      'db-drift': drift,
+    })
+
+  test('jq is available to run the gate', () => {
+    assert.equal(spawnSync('jq', ['--version']).status, 0, 'jq is required')
+  })
+
+  test('all green passes; a planned db-drift skip passes', () => {
+    assert.equal(gate(all(), plan(true)), 0)
+    assert.equal(gate(all({ 'db-drift': 'skipped' }), plan(false)), 0)
+  })
+
+  for (const [name, overrides, drift] of [
+    ['dependency-audit failed', { 'dependency-audit': 'failure' }, true],
+    ['dependency-audit cancelled', { 'dependency-audit': 'cancelled' }, true],
+    [
+      'dependency-audit skipped (it has no lane)',
+      { 'dependency-audit': 'skipped' },
+      false,
+    ],
+    ['db-drift failed', { 'db-drift': 'failure' }, true],
+    ['db-drift failed while unplanned', { 'db-drift': 'failure' }, false],
+    ['db-drift skipped although planned', { 'db-drift': 'skipped' }, true],
+  ]) {
+    test(`fails when ${name}`, () => {
+      assert.equal(gate(all(overrides), plan(drift)), 1)
+    })
+  }
 })

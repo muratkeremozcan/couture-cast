@@ -11,6 +11,8 @@
  *                                     publishes the comments `prepare` creates
  *   journeys --platform <p> --device <d> [--app <built client>]
  *                                     open, prepare, sign in, every permission and tap case
+ *   evidence --platform <p> --out <dir>
+ *                                     copy only the case results for upload (secret-scanned next)
  *   simulator | simulator-delete      create and boot, or delete, the iOS job's own simulator
  *
  * The runtime: scripts/e2e-share-card/prepare.mjs creates the isolated UUID database and the
@@ -244,6 +246,41 @@ function journeys(argv, harness) {
   console.log(`Story 6.5 ${platform} notification journeys passed.`)
 }
 
+/**
+ * The runner's case results, the only evidence a job publishes: each tap and permission case's
+ * JSON (case, locale, claims, payload, destination, binding rows). Maestro's raw diagnostics,
+ * hierarchies, logs and the account state stay in the private harness directory.
+ */
+export const STORY65_EVIDENCE_FILE = /^(tap|permission)-[\w.-]+\.json$/
+
+/**
+ * Copies the selected case files of `source` (the runner's native/<platform> directory) into
+ * `out` with a summary of which ran. The summary is always written, so the secret scan that
+ * runs before the upload never scans an empty directory. Returns the summary.
+ */
+export function selectStory65Evidence(source, out, platform) {
+  fs.mkdirSync(out, { recursive: true, mode: 0o700 })
+  const cases = fs.existsSync(source)
+    ? fs
+        .readdirSync(source)
+        .filter((name) => STORY65_EVIDENCE_FILE.test(name))
+        .sort()
+    : []
+  for (const name of cases) fs.copyFileSync(path.join(source, name), path.join(out, name))
+  const summary = {
+    platform,
+    expected: journeyPlan(platform)
+      .filter((step) => Array.isArray(step) && ['permission', 'tap'].includes(step[0]))
+      .map((step) => `${step[0]} ${step.at(-1)}`),
+    published: cases,
+  }
+  fs.writeFileSync(
+    path.join(out, 'story65-journeys.json'),
+    `${JSON.stringify(summary, null, 2)}\n`
+  )
+  return summary
+}
+
 export function main(argv = process.argv.slice(2)) {
   const harness = path.resolve(
     root,
@@ -253,11 +290,20 @@ export function main(argv = process.argv.slice(2)) {
   if (command === 'build-env') buildEnv(harness)
   else if (command === 'worker') worker(harness)
   else if (command === 'journeys') journeys(argv, harness)
-  else if (command === 'simulator') createSimulator()
+  else if (command === 'evidence') {
+    const platform = requireOption(argv, 'platform')
+    if (!PERMISSION_CASES[platform]) throw new Error('--platform must be android or ios')
+    const summary = selectStory65Evidence(
+      path.join(harness, 'native', platform),
+      path.resolve(root, requireOption(argv, 'out')),
+      platform
+    )
+    console.log(`Selected ${summary.published.length} Story 6.5 case results.`)
+  } else if (command === 'simulator') createSimulator()
   else if (command === 'simulator-delete') deleteSimulator()
   else
     throw new Error(
-      'Command must be build-env, worker, journeys, simulator or simulator-delete'
+      'Command must be build-env, worker, journeys, evidence, simulator or simulator-delete'
     )
 }
 

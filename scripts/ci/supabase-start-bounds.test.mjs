@@ -391,6 +391,15 @@ exit 0`,
               /tail -n \d+ "\$RUNNER_TEMP\/supabase-start\/start\.log"/,
               site
             )
+          // Story 8.8 review L1: the Story 6.5 lane keeps the log in the job log too, filtered,
+          // because the start log carries `supabase status` keys and that lane uploads nothing
+          // a credential could reach.
+          else if (file === 'story65-acceptance.yml')
+            assert.match(
+              keep?.run ?? '',
+              /grep -viE 'key\|secret\|token\|password\|jwt\|eyJ' "\$RUNNER_TEMP\/supabase-start\/start\.log" \| tail -n \d+/,
+              site
+            )
           else {
             assert.equal(
               keep?.uses,

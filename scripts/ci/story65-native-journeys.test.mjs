@@ -5,10 +5,24 @@
 // Story 6.5 client answers the notification fixture), and the runtime pick decides which iOS
 // simulator the nightly job boots.
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, test } from 'node:test'
+import { parse } from 'yaml'
 import {
   journeyPlan,
   newestIosRuntime,
+  selectStory65Evidence,
   story65PublicBuildEnv,
   STORY65_APP_ID,
   TAP_CASES,
@@ -195,5 +209,141 @@ describe('newest iOS runtime', () => {
   test('no available iOS runtime is a named error', () => {
     assert.throws(() => newestIosRuntime({ runtimes: [] }), /ios_runtime_required/)
     assert.throws(() => newestIosRuntime({}), /ios_runtime_required/)
+  })
+})
+
+// Review L1: only the case results are published, and the job scans them against the owned
+// runtime's secrets before the upload. Raw Maestro output, hierarchy dumps, identity state and
+// the owned environment never leave the runner.
+describe('journey evidence selection and scan', () => {
+  const scanner = fileURLToPath(
+    new URL('./native-ios-app-secret-scan.mjs', import.meta.url)
+  )
+  const SENTINEL = 'sentinel-service-role-9f8e7d6c5b4a3210'
+
+  function fixture() {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'cc88-evidence-'))
+    const source = path.join(dir, 'harness/native/android')
+    mkdirSync(path.join(source, 'maestro-debug'), { recursive: true })
+    for (const [name, body] of Object.entries({
+      'tap-warm.json': '{"case":"warm"}',
+      'tap-background.json': '{"case":"background"}',
+      'permission-denied.json': '{"case":"denied"}',
+      'state.json': `{"accounts":{"recipient":{"email":"r@example.com","token":"${SENTINEL}"}}}`,
+      'hierarchy-tap-warm.json': '{"tree":[]}',
+      'evidence.log': `otp 123456 ${SENTINEL}`,
+      'maestro-debug/commands.json': `{"env":"${SENTINEL}"}`,
+    }))
+      writeFileSync(path.join(source, name), body)
+    writeFileSync(
+      path.join(dir, 'harness/owned-env.json'),
+      JSON.stringify({ SUPABASE_SERVICE_ROLE_KEY: SENTINEL })
+    )
+    return { dir, source, out: path.join(dir, 'out'), harness: path.join(dir, 'harness') }
+  }
+  const scan = (out, harness) =>
+    spawnSync(process.execPath, [scanner, out, harness], { encoding: 'utf8' })
+
+  test('publishes only case results plus a summary of what was expected and published', () => {
+    const { dir, source, out } = fixture()
+    try {
+      const summary = selectStory65Evidence(source, out, 'android')
+      assert.deepEqual(readdirSync(out).sort(), [
+        'permission-denied.json',
+        'story65-journeys.json',
+        'tap-background.json',
+        'tap-warm.json',
+      ])
+      assert.deepEqual(summary.published, [
+        'permission-denied.json',
+        'tap-background.json',
+        'tap-warm.json',
+      ])
+      assert.deepEqual(summary.expected, [
+        'permission denied',
+        'permission granted',
+        'permission revoked',
+        'tap warm',
+        'tap background',
+        'tap cold',
+        'tap expired',
+        'tap unavailable',
+      ])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('a run that produced nothing still writes the summary, so the scan never sees an empty folder', () => {
+    const { dir, out } = fixture()
+    try {
+      const summary = selectStory65Evidence(path.join(dir, 'missing'), out, 'ios')
+      assert.deepEqual(summary.published, [])
+      assert.deepEqual(readdirSync(out), ['story65-journeys.json'])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('the selected evidence passes the secret scan', () => {
+    const { dir, source, out, harness } = fixture()
+    try {
+      selectStory65Evidence(source, out, 'android')
+      const result = scan(out, harness)
+      assert.equal(result.status, 0, result.stderr)
+      assert.ok(
+        !`${result.stdout}${result.stderr}`.includes(SENTINEL),
+        'values never printed'
+      )
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('a case result carrying an owned secret fails the scan, without printing it', () => {
+    const { dir, source, out, harness } = fixture()
+    try {
+      writeFileSync(path.join(source, 'tap-cold.json'), `{"leak":"${SENTINEL}"}`)
+      selectStory65Evidence(source, out, 'android')
+      const result = scan(out, harness)
+      assert.notEqual(result.status, 0)
+      assert.ok(
+        !`${result.stdout}${result.stderr}`.includes(SENTINEL),
+        'values never printed'
+      )
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('both workflows select, scan, then upload only the selection', () => {
+    const android = parse(
+      readFileSync(
+        fileURLToPath(
+          new URL('../../.github/workflows/story65-acceptance.yml', import.meta.url)
+        ),
+        'utf8'
+      )
+    ).jobs['android-notifications'].steps
+    const select = android.findIndex((s) =>
+      /story65-native-journeys\.mjs evidence/.test(s.run ?? '')
+    )
+    const upload = android.findIndex(
+      (s) =>
+        /upload-artifact/.test(s.uses ?? '') &&
+        /story65-evidence/.test(s.with?.path ?? '')
+    )
+    assert.ok(select >= 0 && upload > select)
+    assert.match(
+      android[select].run,
+      /native-ios-app-secret-scan\.mjs "\$RUNNER_TEMP\/story65-evidence"/
+    )
+    for (const step of android.filter((s) => /upload-artifact/.test(s.uses ?? ''))) {
+      assert.doesNotMatch(
+        String(step.with?.path),
+        /native\/android|start\.log|runtime\/?$/,
+        step.name
+      )
+    }
   })
 })

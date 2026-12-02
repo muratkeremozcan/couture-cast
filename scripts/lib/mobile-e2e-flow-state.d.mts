@@ -61,6 +61,38 @@ export declare const PREMIUM_THEME_GALLERY_FLOW: 'maestro/premium-theme-gallery.
 
 export declare const PREMIUM_THEME_LOCKED_FLOW: 'maestro/premium-theme-locked.yaml'
 
+/** Story 8.8: a flow's repository-relative path with forward slashes. */
+export declare function canonicalFlowPath(flowPath: string, root?: string): string
+
+/** Story 8.8: the flows with per-flow state hooks, which a multi-device run runs serially. */
+export declare const FLOW_STATE_HOOKED_FLOWS: readonly string[]
+
+export declare function partitionParallelSuiteFlows(
+  flows: string[],
+  serialFlows: readonly string[]
+): { sharded: string[]; serial: string[] }
+
+export declare function mobileE2EPremiumEntitlement(
+  userId: string,
+  now?: Date
+): Record<string, unknown>
+
+export declare function seedMobileE2EPremiumEntitlement(
+  prisma: PrismaClient,
+  userId: string
+): Promise<void>
+
+export declare function removeMobileE2EPremiumState(
+  prisma: PrismaClient,
+  userId: string
+): Promise<void>
+
+/** Story 8.8: the premium rows the final identity cleanup deletes first. */
+export declare function removeMobileE2EPremiumRows(
+  tx: PrismaClient,
+  userId: string
+): Promise<void>
+
 export declare const GARMENT_DELETE_TARGET_CATEGORY: 'dress'
 
 /** The fixture's reserved garment ID for this member. */

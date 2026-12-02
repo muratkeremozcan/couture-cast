@@ -26,16 +26,11 @@ on:
       - 'packages/**'
       - 'supabase/**'
       - 'maestro/story65/**'
-      - 'scripts/run-story65-native.mjs'
-      - 'scripts/run-story68-native.mjs'
-      - 'scripts/maestro-*.mjs'
-      - 'scripts/ci/story65-*'
-      - 'scripts/ci/android-sdk-install.sh'
-      - 'scripts/ci/fetch-gradle-wrapper.sh'
-      - 'scripts/e2e-share-card/**'
-      - 'scripts/e2e-real-session/**'
-      - 'scripts/lib/**'
+      # Every script the jobs run, and what those scripts import.
+      - 'scripts/**'
       - '.github/actions/**'
+      # Read by the configure-ci-supabase-ports action.
+      - '.github/supabase-ci-ports.env'
       - '.github/workflows/story65-acceptance.yml'
       - '!**/*.md'
       # Unit and integration tests run in other workflows; the four suites this one runs stay in.
@@ -187,15 +182,13 @@ jobs:
       - uses: ./.github/actions/start-local-supabase
         id: supabase
         timeout-minutes: 10
-      - name: Upload the Supabase start log
-        # The start's own log names the command that failed or hung.
+      # The start log also holds `supabase status` output with the stack's keys, so it is never
+      # uploaded: its tail goes to the job log without any line that names a key, secret, token,
+      # password or JWT.
+      - name: Show the Supabase start log without credential lines
         if: ${{ !cancelled() && steps.supabase.outcome == 'failure' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: supabase-start-log-${{ github.job }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/supabase-start/start.log
-          if-no-files-found: ignore
-          retention-days: 7
+        run: |
+          grep -viE 'key|secret|token|password|jwt|eyJ' "$RUNNER_TEMP/supabase-start/start.log" | tail -n 300 || true
       - name: Stop the Supabase containers a failed start left
         if: ${{ always() && steps.supabase.outcome == 'failure' }}
         timeout-minutes: 2
@@ -264,14 +257,21 @@ jobs:
             fi
           done
           exit "$status"
-      # Only the runner's evidence directory: OTPs never reach it (the runner redacts them and
-      # deletes the private Maestro output), and the owned environment stays in the harness root.
-      - name: Upload the journey evidence
+      # Only the case results are published (story65-native-journeys.mjs evidence), and the owned
+      # environment's secret scan runs on them before the upload. Maestro's raw diagnostics and
+      # the account state stay private.
+      - name: Select and scan the journey evidence
+        id: evidence
         if: ${{ !cancelled() && steps.journeys.outcome != 'skipped' }}
+        run: |
+          node scripts/ci/story65-native-journeys.mjs evidence --platform android --out "$RUNNER_TEMP/story65-evidence"
+          node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/story65-evidence" "$CC68_HARNESS_DIR"
+      - name: Upload the journey evidence
+        if: ${{ !cancelled() && steps.evidence.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: story65-android-notifications
-          path: ${{ env.CC68_HARNESS_DIR }}/native/android/
+          path: ${{ runner.temp }}/story65-evidence/
           if-no-files-found: error
       - name: Clean the exact owned runtime
         if: always()

@@ -14,7 +14,9 @@ import { describe, test } from 'node:test'
 import {
   assertShadowTarget,
   prepareShadowDatabase,
+  resolveShadowConnection,
   SHADOW_SETUP_SQL,
+  shadowDestinationLabel,
 } from './prepare-shadow-database.mjs'
 
 const SHADOW = 'postgresql://postgres:postgres@127.0.0.1:55432/cc_shadow'
@@ -107,6 +109,144 @@ describe('shadow target guard', () => {
   })
 })
 
+// Review H1 and M1: the guard checks the URL, but pg dials what its own parser resolves: query
+// options (host, port, dbname, password) override the authority and PG* variables fill what is
+// left empty. The config both clients use must be exactly the checked target, and no message may
+// print a credential however it was supplied.
+describe('effective connection (review H1)', () => {
+  const BASE = 'postgresql://postgres:postgres@127.0.0.1:55432/cc_shadow'
+
+  test('the config both clients use is the authority the guard checked', () => {
+    const config = resolveShadowConnection(BASE, {})
+    assert.equal(config.host, '127.0.0.1')
+    assert.equal(Number(config.port), 55432)
+    assert.equal(config.database, 'cc_shadow')
+    assert.equal(config.user, 'postgres')
+    assert.equal(
+      typeof config.connectionString,
+      'undefined',
+      'never a raw string pg re-parses'
+    )
+  })
+
+  test('assertShadowTarget returns that same config', () => {
+    assert.deepEqual(assertShadowTarget(BASE, {}), resolveShadowConnection(BASE, {}))
+  })
+
+  test('PGPORT cannot move a URL without a port to the local Supabase port', () => {
+    // Refusing is as safe as pinning 5432; dialing 54322 is the failure.
+    let config
+    try {
+      config = resolveShadowConnection(
+        'postgresql://postgres:postgres@127.0.0.1/cc_shadow',
+        {
+          PGPORT: '54322',
+        }
+      )
+    } catch {
+      return
+    }
+    assert.equal(Number(config.port), 5432)
+  })
+
+  test('options pg would read beyond the checked target never reach the config', () => {
+    const allowed = new Set(['host', 'port', 'database', 'user', 'password', 'ssl'])
+    let config
+    try {
+      config = resolveShadowConnection(
+        `${BASE}?options=-c%20search_path%3Devil&hostaddr=10.0.0.1&dbname=postgres`,
+        {}
+      )
+    } catch {
+      return
+    }
+    for (const key of Object.keys(config))
+      assert.ok(allowed.has(key), `unexpected ${key}`)
+    assert.equal(config.database, 'cc_shadow')
+  })
+
+  for (const [name, url, env] of [
+    ['a host query option', `${BASE}?host=10.20.30.40`, {}],
+    ['a port query option', `${BASE}?port=54322`, {}],
+    ['a socket host query option', `${BASE}?host=/var/run/postgresql`, {}],
+    [
+      'no host in the URL (pg would use PGHOST)',
+      'postgresql:///cc_shadow',
+      { PGHOST: '10.20.30.40' },
+    ],
+    ['no host and no PGHOST (pg would use its default)', 'postgresql:///cc_shadow', {}],
+  ]) {
+    test(`refuses ${name}`, () => {
+      assert.throws(() => resolveShadowConnection(url, env))
+      assert.throws(() => assertShadowTarget(url, env))
+    })
+  }
+
+  test('a port option cannot smuggle the local Supabase port past the guard', () => {
+    assert.throws(() => assertShadowTarget(`${BASE}?port=54322`, {}))
+  })
+})
+
+describe('credentials never reach a message (review M1)', () => {
+  const SECRET = 'SYNTHETIC-SECRET-8f3a91'
+  const messageOf = (fn) => {
+    try {
+      fn()
+    } catch (error) {
+      return String(error?.message)
+    }
+    return ''
+  }
+
+  test('the destination label is host:port/database only', () => {
+    const config = resolveShadowConnection(
+      `postgresql://user-${SECRET}:${SECRET}@127.0.0.1:55432/cc_shadow`,
+      {}
+    )
+    assert.equal(shadowDestinationLabel(config), '127.0.0.1:55432/cc_shadow')
+  })
+
+  for (const [name, url] of [
+    [
+      'authority password, refused port',
+      `postgresql://postgres:${SECRET}@127.0.0.1:54322/cc_shadow`,
+    ],
+    [
+      'authority password, refused name',
+      `postgresql://postgres:${SECRET}@127.0.0.1:55432/postgres`,
+    ],
+    [
+      'query password, refused name',
+      `postgresql://postgres@127.0.0.1:55432/postgres?password=${SECRET}`,
+    ],
+    [
+      'query password, refused port',
+      `postgresql://postgres@127.0.0.1:54322/cc_shadow?password=${SECRET}`,
+    ],
+    [
+      'query password, host override',
+      `postgresql://postgres@127.0.0.1:55432/cc_shadow?password=${SECRET}&host=10.0.0.9`,
+    ],
+    ['user carrying the secret', `postgresql://${SECRET}@127.0.0.1:54322/cc_shadow`],
+  ]) {
+    test(`refusal with ${name} prints no credential`, () => {
+      const message = messageOf(() => assertShadowTarget(url, {}))
+      assert.ok(message, 'refused')
+      assert.ok(!message.includes(SECRET), message)
+    })
+  }
+
+  test('a DATABASE_URL clash names no credential from either URL', () => {
+    const message = messageOf(() =>
+      assertShadowTarget(`postgresql://postgres:${SECRET}@127.0.0.1:55432/cc_shadow`, {
+        DATABASE_URL: `postgresql://other:${SECRET}-main@127.0.0.1:55432/cc_shadow`,
+      })
+    )
+    assert.match(message, /DATABASE_URL/)
+    assert.ok(!message.includes(SECRET), message)
+  })
+})
+
 describe('shadow setup SQL', () => {
   const sql = SHADOW_SETUP_SQL
 
@@ -193,6 +333,37 @@ describe(
         }
       } finally {
         await drop()
+      }
+    })
+
+    test('refuses to replace an auth.jwt() that is not the stub, and leaves it untouched', async () => {
+      const { default: pg } = await import('pg')
+      const target = new URL(liveUrl)
+      target.pathname = `/${target.pathname.slice(1)}_real_${process.pid}`
+      const admin = new URL(liveUrl)
+      admin.pathname = '/postgres'
+      const sql = async (url, text) => {
+        const client = new pg.Client({ connectionString: url })
+        await client.connect()
+        try {
+          return await client.query(text)
+        } finally {
+          await client.end()
+        }
+      }
+      const name = target.pathname.slice(1)
+      await sql(admin.href, `DROP DATABASE IF EXISTS "${name}"`)
+      await sql(admin.href, `CREATE DATABASE "${name}"`)
+      try {
+        await sql(
+          target.href,
+          'CREATE SCHEMA auth; CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT \'{"real":true}\'::jsonb $$'
+        )
+        await assert.rejects(() => prepareShadowDatabase(target.href, {}))
+        const { rows } = await sql(target.href, "SELECT auth.jwt() ->> 'real' AS real")
+        assert.equal(rows[0].real, 'true', 'the real function is unchanged')
+      } finally {
+        await sql(admin.href, `DROP DATABASE IF EXISTS "${name}"`)
       }
     })
 

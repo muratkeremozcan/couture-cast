@@ -24,27 +24,15 @@
 import fs from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import pg from 'pg'
+// pg's own connection-string parser: query options such as `host`, `port` or `password` override
+// the URL's authority there, so the target is checked the way pg will dial it.
+import { parse as parseConnectionString } from 'pg-connection-string'
 
 export const SUPABASE_LOCAL_DB_PORT = '54322'
 
-/** A URL with its password masked, for messages. */
-function redacted(url) {
-  const copy = new URL(url.href)
-  if (copy.password) copy.password = '***'
-  return copy.href
-}
-
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
-const normalizedHost = (hostname) => (LOOPBACK.has(hostname) ? 'loopback' : hostname)
-
-/** Host, port and database: what makes two URLs the same database. */
-function identity(url) {
-  return [
-    normalizedHost(url.hostname),
-    url.port || '5432',
-    decodeURIComponent(url.pathname.replace(/^\/+|\/+$/g, '')),
-  ].join('|')
-}
+const normalizedHost = (host) => (LOOPBACK.has(host) ? 'loopback' : host)
+const databaseOf = (url) => decodeURIComponent(url.pathname.replace(/^\/+|\/+$/g, ''))
 
 function parsePostgresUrl(value, label) {
   if (typeof value !== 'string' || value.trim() === '')
@@ -61,39 +49,111 @@ function parsePostgresUrl(value, label) {
 }
 
 /**
- * Throws unless `shadowUrl` names a database that may hold the auth.jwt() stub: not the one
- * DATABASE_URL names (user, password, query and localhost/127.0.0.1 spelling ignored), not on
- * the local Supabase port, and named as a shadow. Messages never carry a password.
+ * Where pg would connect for `url`: the parsed connection string, with what it leaves empty
+ * filled from the PG* variables and pg's defaults, as pg fills it.
  */
-export function assertShadowTarget(shadowUrl, env = process.env) {
-  const target = parsePostgresUrl(shadowUrl, 'SHADOW_DATABASE_URL')
-  const database = decodeURIComponent(target.pathname.replace(/^\/+|\/+$/g, ''))
-  if (target.port === SUPABASE_LOCAL_DB_PORT)
-    throw new Error(
-      `Refusing ${redacted(target)}: port ${SUPABASE_LOCAL_DB_PORT} is the local Supabase database, which tests and the app read`
-    )
-  if (!/shadow/i.test(database))
-    throw new Error(
-      `Refusing ${redacted(target)}: the database name must contain "shadow", so a stub auth.jwt() never lands in a database anything reads`
-    )
-  if (env.DATABASE_URL) {
-    let main
-    try {
-      main = parsePostgresUrl(env.DATABASE_URL, 'DATABASE_URL')
-    } catch {
-      main = null
-    }
-    if (main && identity(main) === identity(target))
-      throw new Error(
-        `Refusing ${redacted(target)}: it is the database DATABASE_URL names; the shadow must be its own database`
-      )
+function effectiveTarget(url, env) {
+  const parsed = parseConnectionString(url.href)
+  const user = parsed.user || env.PGUSER || env.USER || ''
+  return {
+    parsed,
+    host: parsed.host || env.PGHOST || 'localhost',
+    port: String(parsed.port || env.PGPORT || 5432),
+    database: parsed.database || env.PGDATABASE || user,
+    user,
   }
-  return target
+}
+
+/** `host:port/database` of a resolved config: the only description messages ever print. */
+export function shadowDestinationLabel(config) {
+  return `${config.host}:${config.port}/${config.database}`
 }
 
 /**
+ * The pg client config for the shadow database: host, port and database exactly as the URL's
+ * authority names them, user and password as pg resolves them, and pg's TLS options. Throws
+ * when a query option or a PG* default would make pg dial anything else, or when the target is
+ * a socket path. Both connections the script opens use this config (the admin one with the
+ * database swapped for `postgres`), so the checked target is the one connected to.
+ */
+export function resolveShadowConnection(shadowUrl, env = process.env) {
+  const url = parsePostgresUrl(shadowUrl, 'SHADOW_DATABASE_URL')
+  const checked = {
+    host: url.hostname,
+    port: url.port || '5432',
+    database: databaseOf(url),
+  }
+  if (!checked.host) throw new Error('SHADOW_DATABASE_URL must name its host')
+  const effective = effectiveTarget(url, env)
+  const label = shadowDestinationLabel(checked)
+  if (effective.host.startsWith('/'))
+    throw new Error(`Refusing ${label}: a socket path is not a checked network target`)
+  if (
+    normalizedHost(effective.host.replace(/^\[|\]$/g, '')) !==
+      normalizedHost(checked.host.replace(/^\[|\]$/g, '')) ||
+    effective.port !== checked.port ||
+    effective.database !== checked.database
+  )
+    throw new Error(
+      `Refusing ${label}: connection options would connect pg to a different host, port or database`
+    )
+  const config = {
+    host: effective.host,
+    port: Number(effective.port),
+    database: effective.database,
+    user: effective.user,
+  }
+  const password = effective.parsed.password || env.PGPASSWORD
+  if (password) config.password = password
+  if (effective.parsed.ssl !== undefined) config.ssl = effective.parsed.ssl
+  return config
+}
+
+/**
+ * Throws unless `shadowUrl` names a database that may hold the auth.jwt() stub: not the one
+ * DATABASE_URL names (user, password, query and localhost/127.0.0.1 spelling ignored), not on
+ * the local Supabase port, and named as a shadow. Returns the validated pg client config.
+ * Messages carry only host, port and database.
+ */
+export function assertShadowTarget(shadowUrl, env = process.env) {
+  const config = resolveShadowConnection(shadowUrl, env)
+  const label = shadowDestinationLabel(config)
+  if (String(config.port) === SUPABASE_LOCAL_DB_PORT)
+    throw new Error(
+      `Refusing ${label}: port ${SUPABASE_LOCAL_DB_PORT} is the local Supabase database, which tests and the app read`
+    )
+  if (!/shadow/i.test(config.database))
+    throw new Error(
+      `Refusing ${label}: the database name must contain "shadow", so a stub auth.jwt() never lands in a database anything reads`
+    )
+  if (env.DATABASE_URL) {
+    let main = null
+    try {
+      main = effectiveTarget(parsePostgresUrl(env.DATABASE_URL, 'DATABASE_URL'), env)
+    } catch {
+      main = null
+    }
+    if (
+      main &&
+      normalizedHost(main.host) === normalizedHost(config.host) &&
+      main.port === String(config.port) &&
+      main.database === config.database
+    )
+      throw new Error(
+        `Refusing ${label}: it is the database DATABASE_URL names; the shadow must be its own database`
+      )
+  }
+  return config
+}
+
+/** Marks the stub this script owns, so it never replaces an auth.jwt() someone else made. */
+export const SHADOW_STUB_MARKER = 'couture-cast shadow stub (db:shadow:prepare)'
+
+/**
  * Idempotent setup: the roles only when missing (cluster-wide, so a local Supabase server
- * already has them), the auth schema, the stub and its usage grant.
+ * already has them), the auth schema, the stub and its usage grant. An auth.jwt() that does
+ * not carry SHADOW_STUB_MARKER is someone else's (Supabase's real one, for one), and the setup
+ * raises instead of replacing it.
  */
 export const SHADOW_SETUP_SQL = `
 DO $roles$
@@ -110,6 +170,15 @@ BEGIN
 END
 $roles$;
 CREATE SCHEMA IF NOT EXISTS auth;
+DO $guard$
+BEGIN
+  IF to_regprocedure('auth.jwt()') IS NOT NULL
+    AND coalesce(obj_description(to_regprocedure('auth.jwt()'), 'pg_proc'), '')
+      <> '${SHADOW_STUB_MARKER}' THEN
+    RAISE EXCEPTION 'auth.jwt() exists and is not the shadow stub; refusing to replace it';
+  END IF;
+END
+$guard$;
 CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $fn$
   SELECT coalesce(
     nullif(current_setting('request.jwt.claim', true), ''),
@@ -117,22 +186,20 @@ CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $fn$
     '{}'
   )::jsonb
 $fn$;
+COMMENT ON FUNCTION auth.jwt() IS '${SHADOW_STUB_MARKER}';
 GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
 `
 
-async function ensureDatabase(target) {
-  const admin = new URL(target.href)
-  admin.pathname = '/postgres'
-  const client = new pg.Client({ connectionString: admin.href })
+async function ensureDatabase(config) {
+  const client = new pg.Client({ ...config, database: 'postgres' })
   await client.connect()
   try {
-    const name = decodeURIComponent(target.pathname.replace(/^\/+|\/+$/g, ''))
     const { rowCount } = await client.query(
       'SELECT 1 FROM pg_database WHERE datname = $1',
-      [name]
+      [config.database]
     )
     if (rowCount === 0) {
-      await client.query(`CREATE DATABASE "${name.replaceAll('"', '""')}"`)
+      await client.query(`CREATE DATABASE "${config.database.replaceAll('"', '""')}"`)
       return true
     }
     return false
@@ -142,9 +209,9 @@ async function ensureDatabase(target) {
 }
 
 export async function prepareShadowDatabase(shadowUrl, env = process.env) {
-  const target = assertShadowTarget(shadowUrl, env)
-  const created = await ensureDatabase(target)
-  const client = new pg.Client({ connectionString: target.href })
+  const config = assertShadowTarget(shadowUrl, env)
+  const created = await ensureDatabase(config)
+  const client = new pg.Client(config)
   await client.connect()
   try {
     await client.query(SHADOW_SETUP_SQL)
@@ -152,7 +219,7 @@ export async function prepareShadowDatabase(shadowUrl, env = process.env) {
     await client.end()
   }
   console.log(
-    `Shadow database ${redacted(target)} ${created ? 'created and ' : ''}prepared: auth.jwt() stub and roles in place.`
+    `Shadow database ${shadowDestinationLabel(config)} ${created ? 'created and ' : ''}prepared: auth.jwt() stub and roles in place.`
   )
 }
 
