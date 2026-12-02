@@ -182,6 +182,13 @@ Owner rule (2026-12-01): decide with the safest product-and-privacy choice and k
 
 ## Implementation Notes
 
+- Story 6.5 cold notification tap (Android): red on `main` since the SDK 55 merge and still red
+  here after decision 11's backport. Run 46986984818 shows no last-bundle attempt at all: the
+  development client declines the forwarder's `ACTION_MAIN` intent earlier. It runs only on
+  push to `main` and nightly, never on a pull request, so it moves to CC-8.9 (Native nightly reds,
+  Dev Notes added); this PR ships the debug-only `DevLauncher` trace lines that name the branch.
+  Sign-in, the permission cases, warm and background taps and the community legs pass.
+
 - `npx expo install --fix` fails at `patch-package --error-on-warn` until the patch is renamed;
   the rename is part of the install, never skipped.
 - npm 11 lists install scripts it did not run (`prisma` and others): a fresh worktree needs

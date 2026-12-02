@@ -1820,6 +1820,14 @@ As the owner, I want every nightly native lane green, so that a red nightly mean
    nightly runs failed the iOS community live-font leg and the Android Google sign-in and
    network-timeout lanes. `share-card-composer.tsx:1293` renders the switch with no color props
    and is an iPad anchor source (`scripts/lib/story69-ipad-evidence.mjs:19-22`).
+   **Dev Notes:** from CC-6.15c (PR 350): the Story 6.5 Android cold notification tap has failed on
+   every push to `main` since the SDK 55 merge. The expo-notifications forwarder relaunches
+   `MainActivity` with `ACTION_MAIN` plus the response extras, and the SDK 56 development client
+   opens its launcher home instead of the app; warm and background taps pass. CC-6.15c ships
+   debug-only `DevLauncher` log lines in `patches/expo-dev-launcher+56.0.29.patch` (intent mode,
+   last-bundle attempt, recent-app presence, redirect decline), so the next nightly
+   `story65-acceptance` launch log names the declining branch. Re-check on SDK 57 or 58 before
+   patching, since 6.15d deletes that patch.
 
 **Story CC-8.10: Community worker image re-baseline**
 As the owner, I want the community worker image cleaned up in one deliberate re-baseline, so that
