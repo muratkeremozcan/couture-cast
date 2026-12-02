@@ -263,6 +263,29 @@ test.describe('painted-contrast probe @local-lane', () => {
     expect(await failingTexts(page)).toEqual(['Faint visible line.'])
   })
 
+  // CI 62266827 burn-in: a first reading taken before the page settled read 3.959 for text that
+  // reads 5.187 at rest. A first reading under the minimum is redone settled (pointer parked,
+  // finite transitions done) and the settled reading decides, so text faint only while hovered
+  // passes, and text faint at rest still fails after the redo (7.9-PROBE-010a keeps the 4.5 floor
+  // exact through the redo).
+  test('[P1] [8.5-PROBE-006] a reading that fails only before the page settles is redone at rest; faint text at rest still fails', async ({
+    page,
+  }) => {
+    await page.setContent(
+      PAGE(
+        `<section data-testid="probe-root"><p class="hover-faint">Faint only while hovered.</p>${VISIBLE}</section>`,
+        '.hover-faint:hover { color: #c8c8c8; }'
+      )
+    )
+    const hovered = page.getByText('Faint only while hovered.')
+    await hovered.hover()
+    // The first reading sees the hovered colour, under the minimum.
+    await expect(hovered).toHaveCSS('color', 'rgb(200, 200, 200)')
+    const failures = await textContrastFailures(root(page))
+    expect(failures.map((failure) => failure.text)).toEqual(['Faint visible line.'])
+    expect(failures[0]!.ratio).toBeLessThan(4.5)
+  })
+
   test('[P1] [8.5-PROBE-005] two painted samples tell a 135deg gradient from a gradient that paints nothing', async ({
     page,
   }) => {

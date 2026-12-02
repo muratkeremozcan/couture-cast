@@ -490,7 +490,7 @@ async function takeShots(
   clip: Clip,
   states: States,
   exclusionAtBare: () => Promise<Exclude | null> = () => Promise.resolve(null)
-): Promise<Ink> {
+): Promise<{ ink: Ink; raw: Record<string, string> }> {
   await states.bare()
   // The excluded border box is read in the bare state, the one the shots compare from: a blur
   // that moves the target would otherwise leave the exclusion where it was (Codex check 4).
@@ -509,7 +509,8 @@ async function takeShots(
     own = await shot(page, clip)
   }
   await setInkStyle(page, '')
-  return compare(page, bare, inked, mask, states.withShots, exclude, own)
+  const ink = await compare(page, bare, inked, mask, states.withShots, exclude, own)
+  return { ink, raw: { bare, inked, ...(mask ? { mask } : {}) } }
 }
 
 /**
@@ -521,7 +522,13 @@ async function takeShots(
 async function measure(
   target: Locator,
   states: States,
-  options: { margin?: number; prepare?: () => Promise<void>; coverRows?: number[] } = {}
+  options: {
+    margin?: number
+    prepare?: () => Promise<void>
+    coverRows?: number[]
+    /** Whether a reading meets the caller's minimum; an unsettled reading that misses it is redone. */
+    passes?: (ink: Ink) => boolean
+  } = {}
 ): Promise<Ink | null> {
   const margin = options.margin ?? 0
   const page = target.page()
@@ -562,15 +569,23 @@ async function measure(
           radius,
         }
       }
-      const ink = await takeShots(page, clip, states, exclusionAtBare)
+      const { ink, raw } = await takeShots(page, clip, states, exclusionAtBare)
       const stable = await handle.evaluate(
         (el, mark) => el.isConnected && el.hasAttribute(mark),
         MARK
       )
       // Recheck empty or uneven samples after the page settles. A native select can repaint
       // between shots, as the report reason did in the CC-7.14 burn-in. Stable uneven samples
-      // and unpainted labels still reach the caller's contrast assertions.
-      if (stable && ((ink.painted > 0 && ink.uniform) || attempt > 0)) return ink
+      // and unpainted labels still reach the caller's contrast assertions. A first reading below
+      // the caller's minimum is redone settled too: the first attempt shoots without settling, and
+      // "0 reactions" on a Winter Metallic light card read 3.959 over 1107 changed pixels, then
+      // 5.187 over its 733 real glyph pixels when measured again (CC-8.5 burn-in, CI 62266827).
+      // A real shortfall fails the settled reading as well, and that one is returned.
+      const next = afterReading(ink, stable, attempt, options.passes)
+      if (next === 'keep') return ink
+      // A reading set aside for the settled one stays on the report, shots and numbers, so a
+      // redo never hides what the first reading saw.
+      if (next === 'redo, recorded') await recordRedoneReading(target, ink, raw)
     } finally {
       await handle
         .evaluate((el, mark) => el.removeAttribute(mark), MARK)
@@ -579,6 +594,44 @@ async function measure(
     }
   }
   throw new Error('painted-contrast: the element kept re-rendering during measurement')
+}
+
+/** Whether `measure` keeps a reading or redoes it settled (recorded when it fell short). */
+function afterReading(
+  ink: Ink,
+  stable: boolean,
+  attempt: number,
+  passes?: (ink: Ink) => boolean
+): 'keep' | 'redo' | 'redo, recorded' {
+  if (!stable) return 'redo'
+  if (attempt > 0) return 'keep'
+  if (ink.painted === 0 || !ink.uniform) return 'redo'
+  return (passes?.(ink) ?? true) ? 'keep' : 'redo, recorded'
+}
+
+/** The first reading that `measure` redid settled: its numbers in the log, its shots attached. */
+async function recordRedoneReading(
+  target: Locator,
+  ink: Ink,
+  raw: Record<string, string>
+) {
+  const text = await target
+    .innerText()
+    .then((value) => value.slice(0, 60))
+    .catch(() => '')
+  const info = test.info()
+  const name = `text-contrast-redone-${info.attachments.length}`
+  for (const [label, body] of Object.entries(raw))
+    await info.attach(`${name}-${label}.png`, {
+      body: Buffer.from(body, 'base64'),
+      contentType: 'image/png',
+    })
+  const report = { text, ratio: ink.ratio, painted: ink.painted, weakest: ink.weakest }
+  await info.attach(`${name}.json`, {
+    body: JSON.stringify(report, null, 2),
+    contentType: 'application/json',
+  })
+  console.log(`[painted-contrast] first reading redone settled ${JSON.stringify(report)}`)
 }
 
 const textStates = (page: Page, extra = '') => ({
@@ -590,9 +643,13 @@ const textStates = (page: Page, extra = '') => ({
 /** The painted contrast of an element's own text (or a field's value, or a closed select's choice). */
 export function inkOfText(
   target: Locator,
-  prepare?: () => Promise<void>
+  prepare?: () => Promise<void>,
+  required?: number
 ): Promise<Ink | null> {
-  return measure(target, textStates(target.page()), { prepare })
+  return measure(target, textStates(target.page()), {
+    prepare,
+    passes: required === undefined ? undefined : (ink) => ink.ratio >= required,
+  })
 }
 
 /** The painted contrast of an empty field's placeholder over the field. */
@@ -979,7 +1036,7 @@ async function scanOnce(root: Locator, rootText: string): Promise<ContrastFailur
     const prepare = async () => {
       if ((await locator.count()) === 0) await settled()
     }
-    const ink = await inkOfText(locator, prepare)
+    const ink = await inkOfText(locator, prepare, requiredFor(target))
     const failure = failureFor(target, ink)
     if (failure) {
       failures.push(failure)
