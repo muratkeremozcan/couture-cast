@@ -15,24 +15,30 @@
 //     --control <apk|app> --candidate <apk|app> --out <dir> [--control-debug <apk>] \
 //     [--harness <Story 6.8 runtime dir>]
 //
-// It writes <out>/memory-<platform>.json: each run's summary and samples, and the candidate
-// build's SHA-256 (scripts/ci/memory-artifact.mjs joins both platforms into the hold's artifact).
+// It writes <out>/memory-<platform>.json after every pass (review M1: a run cut short still leaves
+// its evidence), with each run's summary and samples and the candidate build's SHA-256
+// (scripts/ci/memory-artifact.mjs joins both platforms into the hold's artifact). The passes go
+// through the repository's synchronous Maestro driver (scripts/lib/maestro-driver-sync.mjs),
+// each with its own limit; a separate process samples the memory meanwhile
+// (scripts/lib/memory-sampler.mjs), retrying a failed reading so a tool error is never a crash.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
-import { execFile, spawn, spawnSync } from 'node:child_process'
-import { promisify } from 'node:util'
+import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { androidAdbBinary } from './lib/android-adb-binary.mjs'
+import { createSyncMaestro } from './lib/maestro-driver-sync.mjs'
+import { readSamples } from './lib/memory-sampler.mjs'
 import {
   JOURNEY_MS,
   SAMPLE_EVERY_MS,
   SETTLE_MS,
-  androidPssMb,
-  iosFootprintMb,
   summarizeRun,
 } from './lib/mobile-memory.mjs'
+
+// One pass takes one to three minutes; a pass past this limit is killed and counted as failed.
+const PASS_TIMEOUT_MS = 5 * 60 * 1000
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const argv = process.argv.slice(2)
@@ -68,7 +74,6 @@ if (platform === 'android' && !controlDebug)
 const out = path.resolve(option('out'))
 fs.mkdirSync(out, { recursive: true, mode: 0o700 })
 
-const execFileAsync = promisify(execFile)
 const adbBinary = androidAdbBinary()
 function run(binary, args, { timeout = 180_000, tolerate = false } = {}) {
   const result = spawnSync(binary, args, {
@@ -78,10 +83,16 @@ function run(binary, args, { timeout = 180_000, tolerate = false } = {}) {
     timeout,
     killSignal: 'SIGKILL',
   })
-  if (!tolerate && (result.status !== 0 || result.error))
-    throw new Error(
+  if (!tolerate && (result.status !== 0 || result.error)) {
+    const error = new Error(
       `memory_command_failed:${path.basename(binary)} ${args.slice(0, 3).join(' ')}:${result.status ?? result.error?.code}`
     )
+    // The Maestro driver reads a failed command's whole output to tell a dead driver apart.
+    Object.defineProperty(error, 'output', {
+      value: `${result.stdout}\n${result.stderr}`,
+    })
+    throw error
+  }
   return result.stdout ?? ''
 }
 const adb = (...args) => run(adbBinary, ['-s', device, ...args])
@@ -104,7 +115,13 @@ const harness = (command) =>
 const maestroBinary = fs.existsSync(path.join(os.homedir(), '.maestro/bin/maestro'))
   ? path.join(os.homedir(), '.maestro/bin/maestro')
   : 'maestro'
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const maestroRun = createSyncMaestro({
+  platform,
+  device,
+  adb: (args) => run(adbBinary, ['-s', device, ...args]),
+  maestro: (args, options) => run(maestroBinary, args, options),
+})
+const pause = (ms) => spawnSync('sleep', [String(ms / 1000)])
 const digest = (file) => {
   const hash = createHash('sha256')
   const add = (entry) => {
@@ -116,11 +133,10 @@ const digest = (file) => {
   return hash.digest('hex')
 }
 
-/** One journey pass; resolves with its exit status, never throws. */
+/** One journey pass through the driver, killed past its limit; true when it passed. */
 function journeyPass(label) {
-  return new Promise((resolve) => {
-    const child = spawn(
-      maestroBinary,
+  try {
+    maestroRun(
       [
         '--device',
         device,
@@ -131,43 +147,12 @@ function journeyPass(label) {
         `MAESTRO_APP_ID=${appId}`,
         path.join(root, 'maestro/memory/journey.yaml'),
       ],
-      { cwd: root, stdio: 'ignore' }
+      { timeout: PASS_TIMEOUT_MS }
     )
-    child.on('exit', (status) => resolve(status ?? 1))
-    child.on('error', () => resolve(1))
-  })
-}
-
-/** The app's memory now, in MB, or null when it is not running. */
-async function sampleMb() {
-  if (platform === 'android') {
-    const { stdout } = await execFileAsync(
-      adbBinary,
-      ['-s', device, 'shell', 'dumpsys', 'meminfo', appId],
-      {
-        maxBuffer: 16 * 1024 * 1024,
-      }
-    ).catch(() => ({ stdout: '' }))
-    return androidPssMb(stdout)
+    return true
+  } catch {
+    return false
   }
-  const { stdout: listed } = await execFileAsync('xcrun', [
-    'simctl',
-    'spawn',
-    device,
-    'launchctl',
-    'list',
-  ]).catch(() => ({ stdout: '' }))
-  const pid = listed
-    .split('\n')
-    .find((line) => line.includes(`UIKitApplication:${appId}`))
-    ?.trim()
-    .split(/\s+/)[0]
-  if (!pid || !/^\d+$/.test(pid)) return null
-  // Simulator apps are host processes; footprint reads the app's own physical footprint.
-  const { stdout } = await execFileAsync('footprint', ['-f', 'bytes', pid]).catch(() => ({
-    stdout: '',
-  }))
-  return iosFootprintMb(stdout)
 }
 
 function coldStart() {
@@ -180,48 +165,77 @@ function coldStart() {
   }
 }
 
+const report = {
+  platform,
+  device,
+  appId,
+  controlSha: process.env.MEMORY_CONTROL_SHA ?? null,
+  candidateSha: process.env.MEMORY_CANDIDATE_SHA ?? null,
+  journeyMs: JOURNEY_MS,
+  settleMs: SETTLE_MS,
+  sampleEveryMs: SAMPLE_EVERY_MS,
+  passTimeoutMs: PASS_TIMEOUT_MS,
+}
+const writeReport = () =>
+  fs.writeFileSync(
+    path.join(out, `memory-${platform}.json`),
+    `${JSON.stringify(report, null, 2)}\n`,
+    { mode: 0o600 }
+  )
+
 /** A cold start, the 30-minute journey and the settle, sampled; the run's summary and samples. */
-async function measure(name) {
+function measure(name) {
   coldStart()
-  const started = Date.now()
-  const samples = []
-  let phase = 'journey'
-  let sampling = true
-  const sampler = (async () => {
-    while (sampling) {
-      samples.push({ phase, at: Date.now() - started, mb: await sampleMb() })
-      await sleep(SAMPLE_EVERY_MS)
+  const samplesFile = path.join(out, `samples-${name}.jsonl`)
+  fs.writeFileSync(samplesFile, '', { mode: 0o600 })
+  const startedAt = Date.now()
+  const sampler = spawn(
+    process.execPath,
+    [
+      path.join(root, 'scripts/lib/memory-sampler.mjs'),
+      '--platform',
+      platform,
+      '--device',
+      device,
+      '--app-id',
+      appId,
+      '--adb',
+      adbBinary,
+      '--every',
+      String(SAMPLE_EVERY_MS),
+      '--out',
+      samplesFile,
+    ],
+    { cwd: root, stdio: 'ignore' }
+  )
+  const progress = { name, passes: 0, failedPasses: [] }
+  report[name] = progress
+  try {
+    while (Date.now() - startedAt < JOURNEY_MS) {
+      progress.passes += 1
+      if (!journeyPass(`${name}-${progress.passes}`))
+        progress.failedPasses.push(progress.passes)
+      progress.elapsedMs = Date.now() - startedAt
+      writeReport()
+      // Two failed passes in a row mean the app left the journey (a crash or a stuck screen).
+      const [last, before] = progress.failedPasses.slice(-2).reverse()
+      if (last === progress.passes && before === progress.passes - 1) break
     }
-  })()
-  const failures = []
-  let pass = 0
-  while (Date.now() - started < JOURNEY_MS) {
-    pass += 1
-    const status = await journeyPass(`${name}-${pass}`)
-    if (status !== 0) failures.push(pass)
-    // Two failed passes in a row mean the app left the journey (a crash or a stuck screen).
-    if (failures.length >= 2 && failures.at(-1) === pass && failures.at(-2) === pass - 1)
-      break
+    const journeyEndAt = Date.now()
+    pause(SETTLE_MS + SAMPLE_EVERY_MS)
+    const samples = readSamples(fs.readFileSync(samplesFile, 'utf8'), {
+      startedAt,
+      journeyEndAt,
+    })
+    Object.assign(progress, { summary: summarizeRun(samples), samples })
+  } finally {
+    sampler.kill('SIGKILL')
+    writeReport()
   }
-  phase = 'settle'
-  await sleep(SETTLE_MS + SAMPLE_EVERY_MS)
-  sampling = false
-  await sampler
-  const summary = summarizeRun(samples)
-  return { name, passes: pass, failedPasses: failures, summary, samples }
+  return progress
 }
 
-async function main() {
-  const report = {
-    platform,
-    device,
-    appId,
-    controlSha: process.env.MEMORY_CONTROL_SHA ?? null,
-    candidateSha: process.env.MEMORY_CANDIDATE_SHA ?? null,
-    journeyMs: JOURNEY_MS,
-    settleMs: SETTLE_MS,
-    sampleEveryMs: SAMPLE_EVERY_MS,
-  }
+function main() {
   if (platform === 'android') {
     run(adbBinary, ['-s', device, 'uninstall', appId], { tolerate: true })
     adb('install', controlDebug)
@@ -234,7 +248,10 @@ async function main() {
     simctl('launch', device, appId)
     harness('signin')
   }
-  report.control = await measure('control')
+  report.controlDigest = digest(control)
+  report.candidateDigest = digest(candidate)
+  writeReport()
+  measure('control')
   if (platform === 'android') {
     adb('shell', 'am', 'force-stop', appId)
     adb('install', '-r', candidate)
@@ -242,17 +259,11 @@ async function main() {
     run('xcrun', ['simctl', 'terminate', device, appId], { tolerate: true })
     simctl('install', device, candidate)
   }
-  report.candidate = await measure('candidate')
-  report.candidateDigest = digest(candidate)
-  report.controlDigest = digest(control)
-  fs.writeFileSync(
-    path.join(out, `memory-${platform}.json`),
-    `${JSON.stringify(report, null, 2)}\n`,
-    { mode: 0o600 }
-  )
+  measure('candidate')
   const problems = ['control', 'candidate']
     .map(
-      (name) => report[name].summary.problem && `${name}: ${report[name].summary.problem}`
+      (name) =>
+        report[name].summary?.problem && `${name}: ${report[name].summary.problem}`
     )
     .filter(Boolean)
   console.log(
@@ -265,4 +276,4 @@ async function main() {
   process.exitCode = problems.length ? 1 : 0
 }
 
-await main()
+main()

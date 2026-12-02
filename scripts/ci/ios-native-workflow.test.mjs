@@ -43,6 +43,7 @@ import {
   MANDATORY,
   MEMORY_ARTIFACT,
   MEMORY_RUN,
+  MIN_IOS_RUN,
   NIGHTLY_WORKFLOW,
   PROOF,
   TEST_JOBS,
@@ -1504,6 +1505,40 @@ describe('the iOS upgrade from the previous step', () => {
         (item) => item.with?.name === MEMORY_ARTIFACT.name
       )
       row.with = { ...row.with, name: 'ios-memory' }
+    }
+  )
+  // Story 6.15c review H1 and L3.
+  rejected('no paired watch sync', /sync a paired watch/, (jobs) => {
+    upgrade(jobs).steps = upgrade(jobs).steps.filter((row) => row.id !== 'watch_sync')
+  })
+  rejected('a watch sync before the memory run', /sync a paired watch/, (jobs) => {
+    move(upgrade(jobs), 'watch_sync', 'memory')
+  })
+  rejected(
+    'an upgrade job limit under its step limits',
+    /must exceed the sum of its step limits/,
+    (jobs) => {
+      upgrade(jobs)['timeout-minutes'] = 260
+    }
+  )
+  rejected('no iOS 16.4 launch', /launch the Release app on iOS 16\.4/, (jobs) => {
+    jobs['ios-app-build'].steps = jobs['ios-app-build'].steps.filter(
+      (row) => row.id !== 'min_ios'
+    )
+  })
+  rejected(
+    'an iOS 16.4 launch of another app',
+    /launch the Release app on iOS 16\.4/,
+    (jobs) => {
+      jobs['ios-app-build'].steps.find((row) => row.id === 'min_ios').run =
+        MIN_IOS_RUN.replace('com.couturecast.app', 'com.couturecast.story68')
+    }
+  )
+  rejected(
+    'an app build limit under its step limits',
+    /ios-app-build: the job limit must exceed/,
+    (jobs) => {
+      jobs['ios-app-build']['timeout-minutes'] = 60
     }
   )
   rejected('an upgrade under the canary', /skip only under the canary/, (jobs) => {

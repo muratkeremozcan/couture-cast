@@ -45,7 +45,10 @@ describe('memory readings', () => {
   })
   test('no process is null, never zero', () => {
     assert.equal(androidPssMb('No process found for: com.couturecast.story68'), null)
-    assert.equal(androidPssMb(''), null)
+  })
+  test('a failed or cut-off read is undefined, never a crash (review M2)', () => {
+    assert.equal(androidPssMb(''), undefined)
+    assert.equal(androidPssMb('error: device offline'), undefined)
   })
   test('the iOS footprint in bytes, in MB', () => {
     assert.equal(
@@ -54,7 +57,7 @@ describe('memory readings', () => {
       ),
       300
     )
-    assert.equal(iosFootprintMb('footprint: no process'), null)
+    assert.equal(iosFootprintMb('footprint: no process'), undefined)
   })
 })
 
@@ -63,6 +66,7 @@ describe('summarizeRun', () => {
     assert.deepEqual(summarizeRun(run({ peakAt: 600_000 })), {
       peakMb: 350,
       settledMb: 240,
+      failedReadings: 0,
     })
   })
 
@@ -74,6 +78,30 @@ describe('summarizeRun', () => {
     })
 
   refused('no samples', [], /no samples/)
+
+  // Review M2: a failed reading says nothing about the app.
+  test('a few failed readings are tolerated and counted', () => {
+    const samples = run().map((s, i) => (i % 40 === 5 ? { ...s, mb: undefined } : s))
+    const result = summarizeRun(samples)
+    assert.equal(result.peakMb, 300)
+    assert.equal(result.settledMb, 240)
+    assert.ok(result.failedReadings > 0 && result.failedReadings <= samples.length * 0.05)
+  })
+  refused(
+    'failed readings over 5%',
+    run().map((s, i) => (i % 10 === 0 ? { ...s, mb: undefined } : s)),
+    /readings failed, over 5%/
+  )
+  refused(
+    'a settled minute with fewer than three readings',
+    run().map((s) => {
+      const end = JOURNEY_MS + SETTLE_MS
+      return s.phase === 'settle' && s.at > end - 60_000 && s.at < end
+        ? { ...s, mb: undefined }
+        : s
+    }),
+    /fewer than three readings/
+  )
   refused(
     'a short journey',
     run().filter((s) => s.phase === 'settle' || s.at < JOURNEY_MS / 2),

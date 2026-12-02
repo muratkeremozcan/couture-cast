@@ -426,6 +426,12 @@ export function upgradeProblems(job, check) {
  * upload and uploaded before the host evidence.
  */
 function memoryProblems(job, { uploads, proof, host }, check) {
+  // Review L3: every capped step can use its whole limit and the job still ends on its own.
+  const capped = steps(job).reduce((sum, step) => sum + (step['timeout-minutes'] ?? 0), 0)
+  check(
+    capped < job?.['timeout-minutes'],
+    `${UPGRADE_JOB}: the job limit must exceed the sum of its step limits (${capped} minutes)`
+  )
   const memory = byId(job, 'memory')
   check(
     emulator(memory) &&

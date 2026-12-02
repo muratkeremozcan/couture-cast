@@ -65,6 +65,18 @@ export function removedRootProblems(files, removed) {
             problems.push(
               `${file}: imports ${item} from the ${name} root, a stub that throws on SDK 56`
             )
+      // Destructured from the root (review L2): `const { saveToLibraryAsync } = await
+      // import('expo-media-library')` and the `require` form bind the stub without a `.` call.
+      const destructured = new RegExp(
+        `\\{([^}]*)\\}\\s*=\\s*(?:await\\s+)?(?:import|require)\\s*\\(\\s*['"]${escape(name)}['"]`,
+        'g'
+      )
+      for (const [, list] of text.matchAll(destructured))
+        for (const item of list.split(',').map((part) => part.trim().split(/\s*:\s*/)[0]))
+          if (stubs.includes(item))
+            problems.push(
+              `${file}: destructures ${item} from the ${name} root, a stub that throws on SDK 56`
+            )
       text.split('\n').forEach((line, index) => {
         const call = new RegExp(`\\.(${stubs.map(escape).join('|')})\\s*\\(`).exec(line)
         if (call && stub.test(line))

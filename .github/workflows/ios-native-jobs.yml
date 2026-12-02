@@ -1009,7 +1009,7 @@ jobs:
   ios-app-build:
     name: iOS app build
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         id: checkout
@@ -1083,6 +1083,23 @@ jobs:
         id: release_plist
         if: ${{ !cancelled() && steps.app_build.outcome == 'success' }}
         run: node scripts/ci/ios-release-local-network.mjs "apps/mobile/ios/build/Build/Products/Release-iphonesimulator/$scheme.app"
+
+      # Learning path Step 119: Expo SDK 56 upgrade.
+      # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
+      # Story 6.15c AC2 (decision 5, review H1): SDK 56 raises the iOS floor to 16.4, so this
+      # Release app must launch on iOS 16.4. scripts/ci/ios-compat.mjs installs the 16.4 simulator
+      # runtime when the runner lacks it, boots an iPhone on it and requires the app's first screen
+      # with the app still running; it fails naming the cause when Xcode cannot run 16.4. Its
+      # report is printed to the log. About 20 to 50 minutes, most of it the runtime download.
+      - name: Install Maestro for the iOS 16.4 launch
+        id: compat_maestro
+        if: ${{ !cancelled() && steps.app_build.outcome == 'success' }}
+        run: node scripts/maestro-install.mjs
+      - name: Launch the Release app on iOS 16.4
+        id: min_ios
+        if: ${{ !cancelled() && steps.compat_maestro.outcome == 'success' }}
+        timeout-minutes: 60
+        run: node scripts/ci/ios-compat.mjs min-launch --app "apps/mobile/ios/build/Build/Products/Release-iphonesimulator/$scheme.app" --app-id com.couturecast.app --out "$RUNNER_TEMP/ios-compat"
 
   # Story 6.15 AC3 on iOS: scripts/run-live-font-proof.mjs takes Home, Community, Settings and the
   # composer from large to extra-extra-extra-large, accessibility-medium and back to large on one
@@ -1251,7 +1268,7 @@ jobs:
     name: iOS upgrade from the previous step
     if: ${{ !inputs.ios26-canary }}
     runs-on: macos-26
-    timeout-minutes: 260
+    timeout-minutes: 330
     env: *runtime_env
     steps:
       - uses: actions/checkout@v4
@@ -1374,6 +1391,20 @@ jobs:
           path: ${{ runner.temp }}/ios-memory/
           retention-days: 7
           if-no-files-found: error
+      # Learning path Step 119: Expo SDK 56 upgrade.
+      # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
+      # Story 6.15c AC2 (CX-08, review H1): the watch app keeps watchOS 9.0 while the iPhone floor
+      # moves to 16.4, so a paired watch must still receive the phone's widget payload. On this
+      # job's iPhone, signed in by the memory run, scripts/ci/ios-compat.mjs pairs a watchOS
+      # simulator, installs the Release app (and with it the watch app), opens Home and requires
+      # the payload in the watch app's App Group defaults. Its report is printed to the log.
+      - name: Sync the paired watch from the Release app
+        id: watch_sync
+        if: ${{ !cancelled() && steps.upgrade_builds.outcome == 'success' }}
+        timeout-minutes: 25
+        run: |
+          device=$(cat /tmp/cc68-simulator)
+          node scripts/ci/ios-compat.mjs watch-sync --device "$device" --app /tmp/cc68-ios-build/Build/Products/Release-iphonesimulator/CoutureCastStory68.app --out "$RUNNER_TEMP/ios-compat"
       - *report_exits
       - *api_requests
       - *select_evidence

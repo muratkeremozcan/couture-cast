@@ -234,6 +234,13 @@ describe('android-upgrade', () => {
     assert.ok(ids.indexOf('upgrade') < ids.indexOf('memory'))
     assert.ok(ids.indexOf('memory') < ids.indexOf('memory_scan'))
   })
+  rejected(
+    'a job limit under its step limits (review L3)',
+    /must exceed the sum of its step limits/,
+    (w) => {
+      upgrade(w)['timeout-minutes'] = 230
+    }
+  )
   rejected('no memory run', /measure Release memory on an API 36 emulator/, (w) => {
     upgrade(w).steps = upgrade(w).steps.filter((item) => item.id !== 'memory')
   })

@@ -60,6 +60,16 @@ describe('no call of a removed Expo root export', () => {
     /calls copyAsync on a expo-file-system root import/
   )
 
+  caught(
+    'a root stub destructured from a dynamic import (review L2)',
+    "const { saveToLibraryAsync } = await import('expo-media-library')\nawait saveToLibraryAsync(uri)",
+    /destructures saveToLibraryAsync from the expo-media-library root/
+  )
+  caught(
+    'a root stub destructured from a require, renamed',
+    "const { copyAsync: copy } = require('expo-file-system')",
+    /destructures copyAsync from the expo-file-system root/
+  )
   test('the legacy and next entry points, and the new API, pass', () => {
     assert.deepEqual(
       removedRootProblems(

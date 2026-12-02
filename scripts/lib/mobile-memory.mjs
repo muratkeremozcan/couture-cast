@@ -16,20 +16,41 @@ export const SAMPLE_EVERY_MS = 10 * 1000
 export const SETTLED_WINDOW_MS = 60 * 1000
 const MB = 1024 * 1024
 
-/** The app's total PSS in MB from `dumpsys meminfo <package>`, or null when it is not running. */
+// A sample is a number of MB, null when the app's process is not running (a crash or a
+// restart), or undefined when the reading itself failed (an adb, xcrun or footprint error or
+// timeout) and says nothing about the app (review M2). Only null voids a run; failed readings
+// void it only past MAX_FAILED_SHARE of the samples.
+export const MAX_FAILED_SHARE = 0.05
+
+/**
+ * The app's total PSS in MB from `dumpsys meminfo <package>`: null when Android reports no such
+ * process, undefined when the output carries no total (a failed or cut-off read).
+ */
 export function androidPssMb(dumpsys) {
   const text = String(dumpsys ?? '')
   if (/No process found/i.test(text)) return null
   // Android 14 and later print "TOTAL PSS:  123456"; older releases a "TOTAL" table row.
   const kb =
     /TOTAL PSS:\s+(\d+)/.exec(text)?.[1] ?? /^\s*TOTAL\s+(\d+)\s/m.exec(text)?.[1] ?? null
-  return kb === null ? null : Number(kb) / 1024
+  return kb === null ? undefined : Number(kb) / 1024
 }
 
-/** The process's physical footprint in MB from `footprint -f bytes <pid>`, or null. */
+/** The process's physical footprint in MB from `footprint -f bytes <pid>`, or undefined. */
 export function iosFootprintMb(output) {
   const bytes = /Footprint:\s+(\d+)\s+B\b/.exec(String(output ?? ''))?.[1]
-  return bytes === undefined ? null : Number(bytes) / MB
+  return bytes === undefined ? undefined : Number(bytes) / MB
+}
+
+/**
+ * The app's pid from `launchctl list` inside the simulator: null when the listing holds no
+ * running app process (absent, or listed with a "-" pid after it exited).
+ */
+export function iosAppPid(listing, appId) {
+  const row = String(listing ?? '')
+    .split('\n')
+    .find((line) => line.includes(`UIKitApplication:${appId}`))
+  const pid = row?.trim().split(/\s+/)[0]
+  return pid && /^\d+$/.test(pid) ? Number(pid) : null
 }
 
 const median = (values) => {
@@ -41,8 +62,9 @@ const median = (values) => {
 /**
  * Peak and settled memory of one run, or the reason the run proves nothing.
  *
- * @param {{ phase: 'journey' | 'settle', at: number, mb: number | null }[]} samples
- *   `at` in ms from the cold start; `mb` null when the app was not running at that sample
+ * @param {{ phase: 'journey' | 'settle', at: number, mb: number | null | undefined }[]} samples
+ *   `at` in ms from the cold start; `mb` null when the app was not running at that sample,
+ *   undefined when the reading failed
  * @returns {{ peakMb: number, settledMb: number } | { problem: string }}
  */
 export function summarizeRun(
@@ -52,10 +74,16 @@ export function summarizeRun(
   if (!Array.isArray(samples) || samples.length === 0) return { problem: 'no samples' }
   if (samples.some((sample) => sample.mb === null))
     return { problem: 'the app was not running at every sample (a crash or a restart)' }
-  if (samples.some((sample) => !Number.isFinite(sample.mb) || sample.mb <= 0))
+  const failed = samples.filter((sample) => sample.mb === undefined).length
+  if (failed > samples.length * MAX_FAILED_SHARE)
+    return {
+      problem: `${failed} of ${samples.length} readings failed, over ${MAX_FAILED_SHARE * 100}%`,
+    }
+  const read = samples.filter((sample) => sample.mb !== undefined)
+  if (read.some((sample) => !Number.isFinite(sample.mb) || sample.mb <= 0))
     return { problem: 'a sample is not a finite positive number' }
-  const journey = samples.filter((sample) => sample.phase === 'journey')
-  const settle = samples.filter((sample) => sample.phase === 'settle')
+  const journey = read.filter((sample) => sample.phase === 'journey')
+  const settle = read.filter((sample) => sample.phase === 'settle')
   const journeyEnd = Math.max(...journey.map((sample) => sample.at), 0)
   if (journey.length === 0 || journeyEnd < journeyMs)
     return {
@@ -72,9 +100,12 @@ export function summarizeRun(
     }
   const settleEnd = Math.max(...settle.map((sample) => sample.at))
   const window = settle.filter((sample) => sample.at >= settleEnd - SETTLED_WINDOW_MS)
+  if (window.length < 3)
+    return { problem: 'fewer than three readings in the settled minute' }
   return {
-    peakMb: Math.max(...samples.map((sample) => sample.mb)),
+    peakMb: Math.max(...read.map((sample) => sample.mb)),
     settledMb: median(window.map((sample) => sample.mb)),
+    failedReadings: failed,
   }
 }
 

@@ -84,7 +84,7 @@ describe('android-native.yml', () => {
       [GOOGLE_JOB]: 75,
       [LIVE_FONT_JOB]: 150,
       [TEST_STORE_JOB]: 120,
-      [UPGRADE_JOB]: 230,
+      [UPGRADE_JOB]: 300,
     })
     for (const [name, limit] of Object.entries(LIMITS)) {
       assert.equal(workflow.jobs[name]['runs-on'], 'ubuntu-latest')

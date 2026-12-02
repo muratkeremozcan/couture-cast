@@ -29,6 +29,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { launchLogLines } from './lib/story65-launch-log.mjs'
 import { fileURLToPath } from 'node:url'
 import { createClient } from '@supabase/supabase-js'
 import { config as loadEnv } from 'dotenv'
@@ -576,19 +577,15 @@ async function terminateKeepingNotification() {
 }
 
 // Since the SDK 55 merge a cold Android tap has landed on the dev launcher home with the app's
-// recent entry listed, and the artifact held no device log to say why. Only the launch path is
-// kept: the dev launcher, the activity manager's starts and deaths, crashes and
-// expo-notifications. App JavaScript logs are left out, so no session value reaches the upload.
-const LAUNCH_LOG =
-  /devlauncher|dev-launcher|ActivityTaskManager|ActivityManager|AndroidRuntime|expo-notifications|NotificationForwarder|ReactHost|ReactInstance|FATAL/i
-
+// recent entry listed, and the artifact held no device log to say why; scripts/lib/story65-
+// launch-log.mjs keeps only the launch-path tags.
 /** The filtered device log of one tap case, written beside its evidence (Android only). */
 function saveLaunchLog(label) {
   if (platform !== 'android') return
   const out = run(adbPath, ['-s', device, 'logcat', '-d', '-v', 'threadtime'], {
     allowFail: true,
   }).stdout
-  const lines = out.split('\n').filter((line) => LAUNCH_LOG.test(line))
+  const lines = launchLogLines(out)
   fs.writeFileSync(path.join(evidence, `logcat-${label}.txt`), `${lines.join('\n')}\n`)
 }
 

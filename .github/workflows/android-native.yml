@@ -849,7 +849,7 @@ jobs:
   android-upgrade:
     name: Android upgrade from the previous step
     runs-on: ubuntu-latest
-    timeout-minutes: 230
+    timeout-minutes: 300
     env:
       PLAYWRIGHT_SKIP_DB_RESET: 'true'
       CC68_HARNESS_DIR: _bmad-output/test-artifacts/story-6-8/runtime
