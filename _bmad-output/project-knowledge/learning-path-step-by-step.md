@@ -25126,6 +25126,14 @@ story starts from a trusted base.
   native legs list that init script as an input. The modal system bars and accessibility focus
   modules moved their Robolectric test dependency from 4.11.1 to 4.16.1, the version every other
   module already used.
+- A refused request could still run its database read: the community connection gate admitted a
+  waiter whose deadline had passed before its own timer fired. `release()` now refuses such a
+  waiter, so a request answered "unavailable" never reaches the database.
+- PS-2 counted 4 Premium reads on CI and 2 locally. The CI API log showed three read pairs within
+  550 ms: the first page's own reads, a CC-8.5 socket connect re-read 24 ms after that page's
+  verification answered, and the reload's. On a slow runner the first two landed after counting
+  began. The spec now closes the realtime socket before the first page and waits for that page's
+  reads, so the count stays exactly 2.
 
 **Story/Task mapping**
 
