@@ -1,3 +1,4 @@
+// Learning path Step 116: Community worker image re-baseline.
 // Learning path Step 40: Community screening release gate and hosted worker.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-40-community-screening-release-gate-and-hosted-worker
 // Story 6.2b: static and pure-function checks for the community worker release
@@ -136,6 +137,13 @@ interface InputSetModule {
   }
 }
 interface LauncherModule {
+  drillTraceExport: () => Promise<{
+    requests: string[]
+    durationMs: number
+    exportedBytes: number
+  }>
+  TRACE_DRILL_SPAN_NAME: string
+  TRACE_DRILL_ENDPOINT_PATH: string
   resolveStartableSelector: (env: Record<string, string>) => {
     ok: boolean
     selector?: string
@@ -258,11 +266,38 @@ describe('community worker image', () => {
     ).resolves.toEqual({ started: true, exitCode: 0, signal: null, shutdowns: 1 })
   }, 60_000)
 
+  it('exports a span over OTLP from the compiled tracing in the build-time self-test (Story 8.10)', async () => {
+    // The image runs this drill against its pruned tree, so an exporter module the prune trace
+    // missed fails the build. Here it runs against the compiled workspace tree.
+    const { drillTraceExport, TRACE_DRILL_SPAN_NAME, TRACE_DRILL_ENDPOINT_PATH } =
+      await load<LauncherModule>('scripts/start-community-worker-production.mjs')
+    expect(TRACE_DRILL_SPAN_NAME).toBe('community.worker.self_test')
+    const report = await drillTraceExport()
+    expect(report.requests).toContain(`POST ${TRACE_DRILL_ENDPOINT_PATH}/v1/traces`)
+    expect(report.exportedBytes).toBeGreaterThan(0)
+    expect(report.durationMs).toBeLessThan(10_000)
+
+    const launcher = read('scripts/start-community-worker-production.mjs')
+    const selfTest = launcher.slice(launcher.indexOf('--self-test'))
+    expect(selfTest).toMatch(/drillTraceExport\(/)
+  }, 30_000)
+
   it('bakes no screener selector into the image', () => {
     const envLines = dockerfile
       .split('\n')
       .filter((line) => /^\s*(ENV|\s+[A-Z_]+=)/.test(line))
     expect(envLines.join('\n')).not.toMatch(/COMMUNITY_NSFW_SCREENER=/)
+  })
+
+  it('bakes no telemetry endpoint, credential or switch into the image (Story 8.10)', () => {
+    // Export runs only where the host sets the Grafana config; a baked value would export from
+    // every local `docker run` or ship a credential in a layer.
+    const instructions = dockerfile
+      .split('\n')
+      .filter((line) => !line.trimStart().startsWith('#'))
+      .join('\n')
+    expect(instructions).not.toMatch(/\b(OTEL_[A-Z_]+|GRAFANA_[A-Z_]+)=/)
+    expect(instructions).not.toMatch(/^ARG (OTEL|GRAFANA)_/m)
   })
 
   it('keeps env files and installed trees out of the build context', () => {
@@ -2309,9 +2344,11 @@ describe('evidence input set', () => {
 
   it('carries the source of every entry the image prune trace starts from', async () => {
     const { WORKER_SOURCE_ENTRIES } = await inputSet()
-    const prune = read('scripts/prune-community-worker-deps.mjs')
-    const entries = /const ENTRY_FILES = \[([\s\S]*?)\]/.exec(prune)?.[1] ?? ''
-    const compiled = [...entries.matchAll(/'([^']+)'/g)].map((match) => match[1] ?? '')
+    // Story 8.10: the trace roots live in the shared prune library's community config.
+    const { WORKER_IMAGES } = (await import(
+      path.join(repoRoot, 'scripts/lib/worker-prune.mjs')
+    )) as { WORKER_IMAGES: { community: { entryFiles: readonly string[] } } }
+    const compiled = [...WORKER_IMAGES.community.entryFiles]
     expect(compiled.length).toBeGreaterThan(0)
     for (const entry of compiled) {
       const source = entry

@@ -38,6 +38,11 @@ import { SupabaseAuthAdmin } from '../modules/auth/supabase-auth-admin'
 import { disconnectPrismaClient, getPrismaClient } from './prisma'
 import { shutdownWorkerResources } from './shutdown-resources'
 import { resolveGuardianConsentPolicy } from '../modules/auth/guardian-consent-policy.js'
+import {
+  communityTracingShutdownBudgetMs,
+  startCommunityTracing,
+  type CommunityTracing,
+} from './community-tracing.js'
 
 /**
  * The community moderation pipeline as its own process group.
@@ -86,6 +91,12 @@ import { resolveGuardianConsentPolicy } from '../modules/auth/guardian-consent-p
 const logger = createBaseLogger().child({ feature: 'community-workers' })
 
 export const COMMUNITY_SHUTDOWN_TIMEOUT_MS = 20_000
+
+/**
+ * What the trace export's shutdown leaves of the deadline for the database disconnect after it.
+ * A drain that ran long shortens the export's bound, never the disconnect's.
+ */
+export const COMMUNITY_TRACING_SHUTDOWN_MARGIN_MS = 2_000
 
 /**
  * The cadence of each sweep while it finds work, and its longest sleep while idle.
@@ -142,6 +153,8 @@ export type CommunityWorkerProcessState = {
   readonly running: Set<Promise<unknown>>
   posthogService?: PostHogService
   closeRuntime?: () => Promise<void>
+  /** The OTLP trace export (Story 8.10), absent when no endpoint is configured. */
+  tracing?: CommunityTracing
 }
 
 export function createCommunityWorkerProcessState(): CommunityWorkerProcessState {
@@ -223,6 +236,8 @@ export async function startCommunityWorkers(state: CommunityWorkerProcessState) 
     // Refuse to start on a guardian consent policy this deployment may not run, as the API's
     // AppModule does (TEA sign-off F-4).
     resolveGuardianConsentPolicy()
+    // Before anything that runs a job, so the first job's span has a provider to export through.
+    state.tracing = startCommunityTracing() ?? undefined
     const prisma = getPrismaClient()
     const posthogService = new PostHogService()
     // Story 6.14 D2: one complimentary seam for every evaluator this worker builds.
@@ -374,9 +389,10 @@ export async function startCommunityWorkers(state: CommunityWorkerProcessState) 
  * seconds and the launcher's is 25, so both give up, and log it, before the
  * host's kill.
  *
- * THE SLOW TAIL. One screening may take up to 30 seconds
- * (`MODERATION_SCREENING_TIMEOUT_MS`), longer than this deadline. A job still
- * screening when the deadline expires is abandoned, as is a job whose worker
+ * THE SLOW TAIL. One attempt may take up to 80 seconds
+ * (`COMMUNITY_MODERATION_ATTEMPT_CEILING_MS`: download, normalization and
+ * screening), longer than this deadline. A job still running when the deadline
+ * expires is abandoned, as is a job whose worker
  * crashed: it neither completes nor fails, its BullMQ lock
  * (`COMMUNITY_MODERATION_LOCK_DURATION_MS`, 30 seconds) expires, and a stalled
  * check returns it to `waiting`. The check runs once per
@@ -387,7 +403,7 @@ export async function startCommunityWorkers(state: CommunityWorkerProcessState) 
  * a requeued job wakes the worker's 300-second idle block at once. A first stall
  * (`maxStalledCount` 1) does not use up one of the job's attempts. The post
  * waits in `pending_review` meanwhile, and the whole recovery
- * (`communityCrashRecoveryMs`, 423 seconds) ends before the stale-review sweep
+ * (`communityCrashRecoveryMs`, 623 seconds) ends before the stale-review sweep
  * fails the post at 15 minutes (Story 6.2b review, RF13;
  * `community-moderation-crash-recovery.integration.spec.ts` kills a worker
  * mid-screening against real Redis). If a post does reach `review_failed`
@@ -409,6 +425,17 @@ export async function performShutdown(state: CommunityWorkerProcessState) {
   }
   const runtime = state.closeRuntime
   const posthog = state.posthogService
+  const tracing = state.tracing
+  const shutdownStartedAt = Date.now()
+  const closeTracing = () =>
+    tracing
+      ? tracing.shutdown(
+          communityTracingShutdownBudgetMs(
+            shutdownStartedAt + COMMUNITY_SHUTDOWN_TIMEOUT_MS - Date.now(),
+            COMMUNITY_TRACING_SHUTDOWN_MARGIN_MS
+          )
+        )
+      : Promise.resolve()
   try {
     await shutdownWorkerResources(
       {
@@ -433,6 +460,9 @@ export async function performShutdown(state: CommunityWorkerProcessState) {
                 },
               ]
             : []),
+          // After the workers drained, so the last job's span is in the final export. It gives
+          // up after at most five seconds, less when the drain left less of the deadline.
+          ...(tracing ? [{ close: closeTracing, disconnect: closeTracing }] : []),
         ],
         redisClients: [],
         disconnectPrisma: disconnectPrismaClient,

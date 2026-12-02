@@ -177,7 +177,7 @@ development_status:
   8-7-contract-integration-test-reliability: done
   8-8-ci-coverage-gaps: done
   8-9-native-nightly-reds: ready-for-dev
-  8-10-community-worker-image-rebaseline: ready-for-dev
+  8-10-community-worker-image-rebaseline: in-progress
   8-11-image-screening-classifier-safe-corpus: ready-for-dev
   8-12-fresh-sealed-caption-holdout: ready-for-dev
   8-13-quantized-fashionclip-hosted-wardrobe-worker: ready-for-dev

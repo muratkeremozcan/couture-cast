@@ -1,6 +1,7 @@
 # Couture Cast Learning Path (step by step)
 
-Updated: 2026-12-01.
+Updated: 2026-12-02.
+Added Step 116 for the community worker image re-baseline.
 Added Step 115 for CC-8.8, CI coverage gaps.
 Added Step 110 for contract and integration test reliability.
 Added Step 109 for test data hygiene.
@@ -24882,3 +24883,106 @@ its prune step.
   removal, the reset and the refusal of a missing member.
 - [iOS workflow policy](../../scripts/ci/ios-native-workflow.test.mjs) and
   [lanes](../../scripts/ci/lanes.test.mjs) hold `ios-story65` and the `db-drift` lane.
+
+## Step 116: Community worker image re-baseline
+
+**User/business impact**
+
+The hosted community worker, the only process that screens posts, can now send traces to the
+same Grafana stack as the API, so a slow or failing screening job shows up as a span instead of
+a silence. Both worker images come from one prune library, so a fix to how images are trimmed
+lands in both. The documented crash-recovery bound is now the real one: 623 seconds, still
+inside the 15-minute window before a stuck post is failed.
+
+**Key takeaways**
+
+- One library, one config per image. `scripts/lib/worker-prune.mjs --image community|wardrobe`
+  traces each worker's compiled import graph and copies only what it loads. The configs hold
+  the differences: entry files, runtime files, the model manifest that seeds the community
+  closure, unused NSFWJS model families, excluded peers and forbidden packages. The merge was
+  proven by diffing the old and new trees for both images: only the marker file differed.
+- A trace-only provider fits where the full SDK did not. `NodeTracerProvider`, a batch span
+  processor and the OTLP/HTTP trace exporter add about 2.6 MB; `sdk-node` with the
+  auto-instrumentations and the metric exporter is what broke the 150 MB budget in Story 6.2b,
+  and the community config now forbids those three packages.
+- The span lives in `community-job-span.ts`, which imports only `@opentelemetry/api`. With no
+  provider registered (the API, the general worker, tests) every span is a no-op, so the same
+  job code runs everywhere and only `community.bootstrap.ts` turns export on.
+- Spans leave the process for a third party, so their attributes are an allowlist: queue, job
+  name, attempt, max attempts and the opaque post or comment id. A failure records `error.type`
+  (the screener's reason code or the error class), never the message, which can carry a
+  storage path.
+- Telemetry must never stop screening. A configuration the exporter refuses turns export off
+  with a warning, a failed export logs once a minute with the HTTP status only, and the tracing
+  shutdown takes at most what the 20-second shutdown deadline has left.
+- The crash ceiling counts every bounded stage of every attempt: 3 x (20 + 30 + 30) + 3 s of
+  backoff + 300 s of redelivery + one more 80-second attempt. Normalization now has its own
+  constant instead of borrowing the screening timeout.
+
+**Hard-won lessons from the implementation and code review of this story**
+
+- A unit test against the workspace `node_modules` cannot prove an exporter survives a prune:
+  exporters load parts of themselves lazily. The build-time self-test runs `drillTraceExport`
+  from the pruned tree, exporting a real span to a receiver on loopback.
+- The trace-only provider has no diagnostics logger. Without a global error handler, a wrong
+  Grafana credential would have failed every export with no log line at all.
+- `new OTLPTraceExporter()` throws on an endpoint with no scheme. Inside the worker's start, that
+  meant a restart loop and no screening; the constructor now runs in a try block.
+- `forceFlush` hands an export failure to its caller; only the batch timer's export reaches the
+  global error handler, so the 401 test drives the timer.
+- Every file in the screening input set changes its hash, so documentation-only fixes to the
+  worker waited for this deliberate re-baseline and its one evidence re-measurement.
+
+**Story/Task mapping**
+
+Step 116 follows main `2fda6ced4946653912bcb0b8f6b91596f3c4c7c1`. It covers every task of
+CC-8.10 and closes deferred-work entries L1431 (OTLP export, review BH18), L1443 (crash-recovery
+ceiling) and L1513 (prune merge).
+
+**Story reference**
+
+[Story spec](../implementation-artifacts/spec-8-10-community-worker-image-rebaseline.md).
+
+**Cross-links**
+
+[Step 40](#step-40-community-screening-release-gate-and-hosted-worker) for the hosted worker and
+its release gate.
+
+**Sequence to follow**
+
+1. Read the spec's Decisions 1 to 6.
+2. Read `WORKER_IMAGES` and `assembleWorkerTree` in the prune library, then the two Dockerfile
+   lines that call it.
+3. Follow `startCommunityWorkers` into `startCommunityTracing`, then a job through
+   `runInCommunityJobSpan`, then `performShutdown` and `communityTracingShutdownBudgetMs`.
+4. Read `communityCrashRecoveryMs` and its comment.
+
+**Task owner map**
+
+| Row                | Owner                                                                                    |
+| ------------------ | ---------------------------------------------------------------------------------------- |
+| Prune library      | [Worker prune](../../scripts/lib/worker-prune.mjs)                                       |
+| OTLP config        | [OTLP exporter config](../../apps/api/src/otlp-exporter-config.ts)                       |
+| Trace export       | [Community tracing](../../apps/api/src/workers/community-tracing.ts)                     |
+| Job span           | [Community job span](../../apps/api/src/modules/community/community-job-span.ts)         |
+| Start and shutdown | [Community bootstrap](../../apps/api/src/workers/community.bootstrap.ts)                 |
+| Crash ceiling      | [Moderation worker](../../apps/api/src/modules/community/community-moderation.worker.ts) |
+| Build-time drill   | [Community launcher](../../scripts/start-community-worker-production.mjs)                |
+
+**Tests that cover this step**
+
+- [Worker prune spec](../../apps/api/integration/worker-prune.spec.ts) pins both configs to the
+  scripts they replaced, the forbidden lists, the out-directory refusals including another
+  image's tree, the CLI's refusal of an unknown image and the Dockerfile lines.
+- [Community tracing spec](../../apps/api/src/workers/community-tracing.spec.ts) exports to a
+  real receiver and covers auth, resource, the null cases, the refused config, the 401 warning
+  and the bounded shutdown.
+- [Worker tracing spec](../../apps/api/src/modules/community/community-moderation.worker.tracing.spec.ts)
+  asserts the exact attribute allowlist per job kind and that no member content reaches a span.
+- [Community bootstrap spec](../../apps/api/src/workers/community.bootstrap.spec.ts) (U-W-OTEL)
+  covers start before the runtime and shutdown after the drain, inside the deadline.
+- [Moderation worker spec](../../apps/api/src/modules/community/community-moderation.worker.spec.ts)
+  pins the stage constants, the 623-second ceiling and its comment.
+- [Release gate spec](../../apps/api/integration/community-worker-release-gate.spec.ts) and
+  [wardrobe image spec](../../apps/api/integration/wardrobe-worker-image.spec.ts) cover the input
+  set, the image graph and the Dockerfiles.

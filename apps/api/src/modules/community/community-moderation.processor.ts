@@ -62,13 +62,17 @@ import { interactiveTransaction } from '../../prisma/prisma-client.js'
 import { createHash } from 'node:crypto'
 
 /**
- * Hard ceilings on the two external calls a screening job makes. Without them a hung
- * download or a wedged model leaves the job running forever: BullMQ never fails
- * it, so the worker's catch never runs, `markFailed` never fires, and the post
- * sits in `pending_review` with no author recovery state. The maintenance sweep
- * is the second line of defence; these are the first.
+ * Hard ceilings on the three bounded stages a screening job runs: the image
+ * download, the normalization that verifies, re-encodes and uploads it, and the
+ * screening itself. Without them a hung download, a stuck upload or a wedged
+ * model leaves the job running forever: BullMQ never fails it, so the worker's
+ * catch never runs, `markFailed` never fires, and the post sits in
+ * `pending_review` with no author recovery state. The maintenance sweep is the
+ * second line of defence; these are the first. `communityCrashRecoveryMs` sums
+ * all three per attempt.
  */
 export const MODERATION_DOWNLOAD_TIMEOUT_MS = 20_000
+export const MODERATION_NORMALIZATION_TIMEOUT_MS = 30_000
 export const MODERATION_SCREENING_TIMEOUT_MS = 30_000
 
 /** Minutes an operator has to see a flagged post, per the moderation SLA. */
@@ -236,7 +240,7 @@ export class CommunityModerationProcessor {
     try {
       const normalized = await withModerationTimeout(
         this.normalizeUpload(post, post.image_object_path, rawBytes, generation),
-        MODERATION_SCREENING_TIMEOUT_MS,
+        MODERATION_NORMALIZATION_TIMEOUT_MS,
         'community image verification'
       )
       if (!normalized) return

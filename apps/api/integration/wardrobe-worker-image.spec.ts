@@ -1,3 +1,4 @@
+// Learning path Step 116: Community worker image re-baseline.
 // Learning path Step 58: Hosted wardrobe workers and manual tagging.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#hosted-wardrobe-workers-and-manual-tagging
 // Static checks of the hosted wardrobe worker image: its Dockerfile text, the launcher's refusals
@@ -19,14 +20,6 @@ interface LauncherModule {
   SHUTDOWN_DEADLINE_MS: number
   DRILL_CHILD_ARGUMENT: string
 }
-interface PruneModule {
-  ENTRY_FILES: string[]
-  FORBIDDEN_PACKAGES: string[]
-  forbiddenPackagesIn: (names: string[]) => string[]
-  outDirectoryRefusal: (outDir: string, root?: string) => string | null
-  DEFAULT_MAX_NODE_MODULES_MB: number
-}
-
 async function load<T>(relative: string): Promise<T> {
   return (await import(path.join(repoRoot, relative))) as T
 }
@@ -51,7 +44,7 @@ describe('Dockerfile.wardrobe-worker', () => {
     expect(instructions).toMatch(/^FROM build AS assemble$/m)
     expect(instructions).toMatch(/^FROM \$\{NODE_IMAGE\} AS runtime$/m)
     expect(instructions).toContain(
-      'node scripts/prune-wardrobe-worker-deps.mjs --out /worker --max-node-modules-mb 150'
+      'node scripts/lib/worker-prune.mjs --image wardrobe --out /worker --max-node-modules-mb 150'
     )
     expect(instructions).toContain('COPY --from=assemble --chown=root:root /worker/ ./')
   })
@@ -94,9 +87,17 @@ describe('Dockerfile.wardrobe-worker', () => {
     expect(instructions).toContain('ENV WARDROBE_WORKER_COMMIT_SHA=${COMMIT_SHA}')
   })
 
-  it('shares no file with the community image but the base pin and the CA', () => {
-    expect(instructions).not.toContain('community')
-    expect(community).not.toContain('wardrobe-worker')
+  // Story 8.10: the two images now share the prune library on purpose, each through its own
+  // config (apps/api/integration/worker-prune.spec.ts). Nothing else crosses over.
+  it('shares only the base pin, the CA and the prune library with the community image', () => {
+    const withoutPrune = (text: string) =>
+      text.replace(/^RUN node scripts\/lib\/worker-prune\.mjs --image [a-z]+ /m, '')
+    expect(withoutPrune(instructions)).not.toContain('community')
+    const communityInstructions = community
+      .split('\n')
+      .filter((line) => !line.trimStart().startsWith('#'))
+      .join('\n')
+    expect(withoutPrune(communityInstructions)).not.toContain('wardrobe')
   })
 })
 
@@ -214,49 +215,8 @@ describe('start-wardrobe-worker-production.mjs', () => {
   })
 })
 
-describe('prune-wardrobe-worker-deps.mjs', () => {
-  it('traces the wardrobe bootstrap and both launchers, and no community entry', async () => {
-    const { ENTRY_FILES } = await load<PruneModule>(
-      'scripts/prune-wardrobe-worker-deps.mjs'
-    )
-    expect(ENTRY_FILES).toEqual([
-      'apps/api/dist/src/workers/wardrobe.bootstrap.js',
-      'scripts/start-wardrobe-worker-production.mjs',
-      'scripts/start-community-worker-production.mjs',
-    ])
-    expect(ENTRY_FILES.join(' ')).not.toMatch(/community\.bootstrap|nsfw|screen/)
-  })
-
-  it('names the model and telemetry runtimes whose arrival fails the build', async () => {
-    const { FORBIDDEN_PACKAGES, forbiddenPackagesIn } = await load<PruneModule>(
-      'scripts/prune-wardrobe-worker-deps.mjs'
-    )
-    expect(FORBIDDEN_PACKAGES).toEqual(
-      expect.arrayContaining([
-        '@huggingface/transformers',
-        'onnxruntime-node',
-        '@tensorflow/tfjs-core',
-        '@opentelemetry/sdk-node',
-      ])
-    )
-    expect(forbiddenPackagesIn(['sharp', 'bullmq'])).toEqual([])
-    expect(forbiddenPackagesIn(['sharp', 'onnxruntime-node'])).toEqual([
-      'onnxruntime-node',
-    ])
-  })
-
-  it('refuses to delete the checkout or a directory it did not assemble', async () => {
-    const { outDirectoryRefusal } = await load<PruneModule>(
-      'scripts/prune-wardrobe-worker-deps.mjs'
-    )
-    expect(outDirectoryRefusal(repoRoot)).toMatch(/checkout or a directory above/)
-    expect(outDirectoryRefusal(path.join(repoRoot, 'apps'))).toMatch(
-      /inside the checkout/
-    )
-  })
-
-  it('leaves the community prune script and launcher unaware of the wardrobe worker', () => {
-    expect(read('scripts/prune-community-worker-deps.mjs')).not.toMatch(/wardrobe-worker/)
+describe('community launcher isolation', () => {
+  it('leaves the community launcher unaware of the wardrobe worker', () => {
     expect(read('scripts/start-community-worker-production.mjs')).not.toMatch(
       /wardrobe-worker/
     )
