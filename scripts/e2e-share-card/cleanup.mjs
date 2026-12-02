@@ -6,7 +6,7 @@ import pg from 'pg'
 import { createClient } from '@supabase/supabase-js'
 import { ownedRedisContainer } from './runtime-sources.mjs'
 import { localDatabaseUrl } from '../lib/local-supabase-ports.mjs'
-import { isRecordedRealSessionEmail } from '../e2e-real-session/harness.mjs'
+import { isRecordedRealSessionEmail } from '../e2e-real-session/real-session-email.mjs'
 
 async function resolveOwnedAuthId(admin, identity) {
   if (identity.authUserId) return identity.authUserId

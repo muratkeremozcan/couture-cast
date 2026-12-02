@@ -321,7 +321,7 @@ forgotten.
   conversation of its own and has nothing to do with this story's behaviour.
 
 - **Two `apps/api` integration runs against one PostgreSQL fail each other.**
-  Resolved by CC-8.6 (2026-12-01): the offer, click and webhook specs read back only the rows
+  Resolved by CC-8.6 in PR #341 (2026-12-01): the offer, click and webhook specs read back only the rows
   their run created, CI runs them as two concurrent processes on one database
   (`scripts/ci/commerce-concurrency-check.mjs`), and the "run one at a time" note left the
   development guide. Original note: Recorded in `_bmad-output/project-knowledge/development-guide.md` with the
@@ -940,7 +940,7 @@ open item without waiting for the story to close.
   fourth is the fixture-identification entry below.
 
 - **Test fixture rows are not identifiable, so "whose row is this" is a guess.**
-  Resolved by CC-8.6 (2026-12-01): every ephemeral account uses `@synthetic.test` with its
+  Resolved by CC-8.6 in PR #341 (2026-12-01): every ephemeral account uses `@synthetic.test` with its
   tier prefix as the label (`syntheticEmail`), the seed keeps `@example.com`, and
   `npm run db:sweep-synthetic` deletes local namespace accounts with their rows, storage
   objects and Auth users. Original note:
@@ -1128,7 +1128,7 @@ open item without waiting for the story to close.
   6.1's scope and deliberately not added now.
 
   **Amended 2026-09-05: the unbounded thing is accounts, and it is arithmetic.**
-  Resolved by CC-8.6 (2026-12-01): every new test account, k6 included (`k6-*@synthetic.test`),
+  Resolved by CC-8.6 in PR #341 (2026-12-01): every new test account, k6 included (`k6-*@synthetic.test`),
   lands in the namespace, and `npm run db:sweep-synthetic` collects it. Accounts already
   created under `@k6.couturecast.test` or another legacy domain are not swept: the sweep
   matches only the exact `synthetic.test` domain. Original note:

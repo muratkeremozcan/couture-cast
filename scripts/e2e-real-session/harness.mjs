@@ -55,33 +55,14 @@ export const DEFAULT_HARNESS_DIR = '.real-session-e2e'
 /** The same shape `apps/api/integration/helpers/isolated-community-database.ts` creates. */
 export const ISOLATED_DATABASE_NAME = /^tea_community_[a-f0-9]{32}$/
 
-/**
- * The only Auth users the harness ever creates: `realCommunityEmail()` in
- * `playwright/support/helpers/community-real-session.ts`.
- */
-export const REAL_SESSION_EMAIL =
-  /^story65-real-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}@synthetic\.test$/
+// The address shapes live in their own module (see there); re-exported for the harness users.
+import {
+  LEGACY_REAL_SESSION_EMAIL,
+  REAL_SESSION_EMAIL,
+  isRecordedRealSessionEmail,
+} from './real-session-email.mjs'
 
-/**
- * The exact address shape runs wrote before Story CC-8.6 moved them to `@synthetic.test`. Only
- * cleanup of recorded identities accepts it, so a run interrupted before the move can still be
- * cleaned up; nothing provisions it and no OTP is issued for it.
- */
-export const LEGACY_REAL_SESSION_EMAIL =
-  /^story65-real-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}@example\.test$/
-
-/**
- * True for an address cleanup may resolve and delete: the current harness shape or the exact
- * legacy one.
- *
- * @param {unknown} email
- */
-export function isRecordedRealSessionEmail(email) {
-  return (
-    typeof email === 'string' &&
-    (REAL_SESSION_EMAIL.test(email) || LEGACY_REAL_SESSION_EMAIL.test(email))
-  )
-}
+export { LEGACY_REAL_SESSION_EMAIL, REAL_SESSION_EMAIL, isRecordedRealSessionEmail }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
