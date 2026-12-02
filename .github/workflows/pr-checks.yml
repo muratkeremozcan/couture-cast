@@ -221,12 +221,15 @@ jobs:
   # `scripts/ci/coverage-shards.mjs` keeps every workspace in exactly one of them. The lane
   # plan lists the shards whose workspaces this push changed (coverage-api, coverage-mobile,
   # coverage-other); an empty list skips the job, since a matrix of no rows is an error.
+  # The api shard takes about 10 minutes on a quiet runner and 15m20s on a busy one: its
+  # vitest run went from 459s to 745s with the same tests on PR #341, so the limit is the
+  # 20 minute job budget, leaving room for that slowdown.
   tests-shard:
     name: Workspace coverage (${{ matrix.shard }})
     needs: lanes
     if: needs.lanes.outputs.coverage_shards != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
