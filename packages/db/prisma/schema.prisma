@@ -23,9 +23,13 @@ generator client {
 }
 
 datasource db {
-  provider   = "postgresql"
-  url        = env("DATABASE_URL")
-  extensions = [pgTrgm(map: "pg_trgm")]
+  provider          = "postgresql"
+  url               = env("DATABASE_URL")
+  // Story 8.8 AC3: a prepared shadow database (`npm run db:shadow:prepare -w @couture/db`) holds
+  // the `auth.jwt()` stub 20260420113000 needs, so `migrate dev` and `migrate diff
+  // --from-migrations` can replay every migration. Inert while SHADOW_DATABASE_URL is unset.
+  shadowDatabaseUrl = env("SHADOW_DATABASE_URL")
+  extensions        = [pgTrgm(map: "pg_trgm")]
 }
 
 enum ConsentStatus {

@@ -23,6 +23,17 @@ const GRADLE_RESOLUTION_RETRY = fileURLToPath(
 export const IOS_DERIVED_DATA = '/tmp/cc68-ios-build'
 export const IOS_APP_NAME = 'CoutureCastStory68.app'
 
+/**
+ * The Xcode workspace and scheme of the isolated client a public build environment selects:
+ * app.config.ts names the app `CoutureCast Story68` for a Story 6.8 build and `CoutureCast
+ * Story65` for a Story 6.5 one (STORY65_NATIVE_TEST_BUILD, Story 8.8's notification journeys).
+ */
+export const isolatedNativeScheme = (publicBuildEnv = {}) =>
+  publicBuildEnv.STORY68_NATIVE_TEST_BUILD !== '1' &&
+  publicBuildEnv.STORY65_NATIVE_TEST_BUILD === '1'
+    ? 'CoutureCastStory65'
+    : 'CoutureCastStory68'
+
 /** The development client a Debug build produces, where the lanes install it from. */
 export function nativeDevClientPath(platform, root = '.') {
   if (platform === 'ios')
@@ -97,7 +108,10 @@ export function nativeBuildCommand({
   arch,
   derivedData = IOS_DERIVED_DATA,
   workletsArgs = [],
+  buildEnv = {},
 }) {
+  // The build environment selects the isolated client, and so its Xcode workspace and scheme.
+  const scheme = isolatedNativeScheme(buildEnv)
   if (!['Debug', 'Release'].includes(configuration))
     throw new Error('build_configuration_required')
   if (platform === 'ios')
@@ -105,9 +119,9 @@ export function nativeBuildCommand({
       binary: 'xcodebuild',
       args: [
         '-workspace',
-        'CoutureCastStory68.xcworkspace',
+        `${scheme}.xcworkspace`,
         '-scheme',
-        'CoutureCastStory68',
+        scheme,
         '-configuration',
         configuration,
         '-destination',

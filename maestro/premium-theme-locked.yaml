@@ -1,0 +1,48 @@
+# Learning path Step 115: CI coverage gaps.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-115-ci-coverage-gaps
+# Story 8.8 AC4: the premium theme section as a member with no entitlement sees it.
+#
+# Identity. The flow runs as the run's own member, the fresh signup `run-maestro.mjs` bakes into
+# the bundle, with no entitlement: the shared per-flow reset removes any entitlement and theme a
+# premium theme gallery flow left (scripts/lib/mobile-e2e-flow-state.mjs), so this flow sees the
+# locked upsell whatever ran before it.
+appId: ${MAESTRO_APP_ID}
+name: 'Premium theme locked state for a member with no entitlement'
+tags:
+  - e2e
+  - commerce
+  - premium
+  - maestro
+---
+- launchApp:
+    appId: ${MAESTRO_APP_ID}
+    clearState: true
+    stopApp: false
+
+- runFlow: subflows/open-app.yaml
+
+- runFlow:
+    file: subflows/open-profile-topic.yaml
+    env: { PROFILE_TOPIC: 'premium' }
+
+# The theme section follows the subscription section, below the fold on phone screens.
+- scrollUntilVisible:
+    element:
+      id: 'premium-theme-section'
+    direction: DOWN
+    timeout: 15000
+
+# The locked panel renders only once the entitlement round trip answers `ready` and not
+# entitled, so scrolling to it also waits for that answer.
+- scrollUntilVisible:
+    element:
+      id: 'premium-theme-locked'
+    direction: DOWN
+    centerElement: true
+    timeout: 20000
+    label: 'A member with no entitlement sees the locked upsell'
+
+- assertNotVisible:
+    id: 'premium-theme-gallery'
+- assertNotVisible:
+    id: 'premium-theme-error'

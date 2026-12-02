@@ -175,7 +175,7 @@ development_status:
   8-5-premium-state-resilience: ready-for-dev
   8-6-test-data-hygiene: ready-for-dev
   8-7-contract-integration-test-reliability: ready-for-dev
-  8-8-ci-coverage-gaps: ready-for-dev
+  8-8-ci-coverage-gaps: done
   8-9-native-nightly-reds: ready-for-dev
   8-10-community-worker-image-rebaseline: ready-for-dev
   8-11-image-screening-classifier-safe-corpus: ready-for-dev

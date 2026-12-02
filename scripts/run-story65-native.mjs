@@ -8,6 +8,7 @@
  * database, local Auth proxy and public build environment. Commands:
  *
  *   prepare                       provision accounts and community targets
+ *   open                          point a freshly installed dev client at the owned Metro
  *   signin  --account <label>     real sign-in UI with real verifyNativeOtp
  *   tap     --case <case>         present an OS notification and tap it in the OS UI
  *   permission --case <case>      denied | granted | revoked through the OS
@@ -31,18 +32,16 @@ import { fileURLToPath } from 'node:url'
 import { createClient } from '@supabase/supabase-js'
 import { config as loadEnv } from 'dotenv'
 import pg from 'pg'
-import { MAESTRO_PINNED_VERSION } from './maestro-version.mjs'
+import {
+  MAESTRO_PINNED_VERSION,
+  resolveAdb,
+  resolveMaestroBin,
+} from './maestro-version.mjs'
 import { androidReversePorts } from './lib/story68-native-safety.mjs'
-import { AUTH_PROXY_PORT } from './e2e-real-session/harness.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const flows = path.join(root, 'maestro', 'story65')
 const appId = 'com.couturecast.story65'
-const api = 'http://127.0.0.1:4077'
-const metroUrl = 'http://127.0.0.1:8088'
-const devClientUrl = `exp+couture-cast://expo-development-client/?url=${encodeURIComponent(metroUrl)}`
-const adbPath = '/Users/murat/Library/Android/sdk/platform-tools/adb'
-const maestroPath = '/opt/homebrew/bin/maestro'
 const notificationBody = 'Your post has new engagement.'
 
 const args = parseArgs(process.argv.slice(2))
@@ -50,6 +49,10 @@ const harness = path.resolve(requireArg('harness'))
 const platform = requireArg('platform')
 if (!['android', 'ios'].includes(platform))
   throw new Error('--platform must be android or ios')
+// Story 8.8: the tools come from the environment or PATH (scripts/maestro-version.mjs), so the
+// runner works on a hosted runner as well as a developer machine. adb is Android-only.
+const adbPath = platform === 'android' ? resolveAdb(process.env) : null
+const maestroPath = resolveMaestroBin(process.env)
 const device =
   platform === 'android'
     ? (args.device ?? 'emulator-5580')
@@ -63,6 +66,15 @@ const publicEnv = readJson(path.join(harness, 'public-build-env.json'))
 const authHarness = readJson(path.join(harness, 'auth-harness.json'))
 if (!/^\/tea_community_[a-f0-9]{32}$/.test(new URL(owned.DATABASE_URL).pathname))
   throw new Error('An isolated UUID database is required.')
+// The owned API is the one the build was made against, and Metro is the harness's own: the
+// Story 6.5 harness used 4077 and 8088, the CI runtime (scripts/ci/story65-native-journeys.mjs)
+// reuses the Story 6.8 services on 4088 and 8089. Both stay on loopback.
+const api = loopbackOrigin(publicEnv.EXPO_PUBLIC_API_BASE_URL ?? 'http://127.0.0.1:4077')
+const metroUrl = loopbackOrigin(
+  args.metro ?? process.env.STORY65_METRO_URL ?? 'http://127.0.0.1:8088'
+)
+const devClientUrl = `exp+couture-cast://expo-development-client/?url=${encodeURIComponent(metroUrl)}`
+const authProxyPort = Number(new URL(authHarness.proxyUrl).port)
 
 const strings = Object.fromEntries(
   ['en-US', 'es-419', 'fr-FR'].map((locale) => {
@@ -79,6 +91,13 @@ function parseArgs(argv) {
     else parsed._.push(value)
   }
   return parsed
+}
+
+function loopbackOrigin(value) {
+  const url = new URL(value)
+  if (!['127.0.0.1', 'localhost'].includes(url.hostname))
+    throw new Error(`The native harness needs loopback origins, got ${url.origin}`)
+  return url.origin
 }
 
 function requireArg(name) {
@@ -172,9 +191,15 @@ function visibleTexts(label) {
 // Accounts and local Auth
 
 function adminClient() {
-  // Load the local Admin credential into this process only; children get explicit envs.
+  // Load the local Admin credential into this process only; children get explicit envs. The
+  // owned runtime records its own stack's credentials (scripts/e2e-share-card/prepare.mjs); a
+  // harness without them falls back to the developer's .env.local.
   const local = {}
   loadEnv({ path: path.join(root, '.env.local'), processEnv: local, quiet: true })
+  if (owned.SUPABASE_URL && owned.SUPABASE_SERVICE_ROLE_KEY) {
+    local.SUPABASE_URL = owned.SUPABASE_URL
+    local.SUPABASE_SERVICE_ROLE_KEY = owned.SUPABASE_SERVICE_ROLE_KEY
+  }
   const origin = new URL(local.SUPABASE_URL ?? '')
   if (!['localhost', '127.0.0.1'].includes(origin.hostname))
     throw new Error('Native fixtures require local Supabase Auth.')
@@ -400,7 +425,11 @@ function ensureAndroidReverses() {
   // reverses, so wait for the device and re-assert the owned ones before each use.
   run(adbPath, ['-s', device, 'wait-for-device'])
   // Signed community image URLs point at the local Supabase API port.
-  for (const port of androidReversePorts([4077, 8088, AUTH_PROXY_PORT]))
+  for (const port of androidReversePorts([
+    Number(new URL(api).port),
+    Number(new URL(metroUrl).port),
+    authProxyPort,
+  ]))
     adb('reverse', `tcp:${port}`, `tcp:${port}`)
 }
 
@@ -676,6 +705,27 @@ async function freshApp() {
   stopApp()
   openApp()
   maestro('open-app.yaml', `open-${Date.now()}`, localeEnv('en-US'))
+}
+
+/**
+ * First open of a freshly installed dev client: it has no recent bundle yet, so it is pointed at
+ * the owned Metro by URL. Later opens launch like the home-screen icon (openApp).
+ */
+async function open() {
+  if (platform === 'android') {
+    ensureAndroidReverses()
+    adb(
+      'shell',
+      'am',
+      'start',
+      '-a',
+      'android.intent.action.VIEW',
+      '-d',
+      `'${devClientUrl}'`,
+      appId
+    )
+  } else openIosApp()
+  maestro('open-app.yaml', `open-dev-client-${Date.now()}`, localeEnv('en-US'))
 }
 
 async function signin() {
@@ -1256,10 +1306,13 @@ async function disableEngagementNotifications(account) {
 const command = args._[0]
 checkMaestro()
 if (command === 'prepare') await prepare()
+else if (command === 'open') await open()
 else if (command === 'signin') await signin()
 else if (command === 'tap') await tap()
 else if (command === 'permission') await permission()
 else if (command === 'session') await session()
 else if (command === 'locate') await locate()
 else
-  throw new Error('Command must be prepare, locate, signin, tap, permission or session')
+  throw new Error(
+    'Command must be prepare, open, locate, signin, tap, permission or session'
+  )

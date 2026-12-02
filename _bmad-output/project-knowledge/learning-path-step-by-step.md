@@ -1,6 +1,7 @@
 # Couture Cast Learning Path (step by step)
 
 Updated: 2026-12-01.
+Added Step 115 for CC-8.8, CI coverage gaps.
 Added Step 107 for affiliate catalog validation and the neutral outfit card.
 Added Step 106 for CC-8.3, community backend correctness.
 Added Step 105 for AI look ideas on a direct OpenAI provider.
@@ -24395,3 +24396,99 @@ CC-8.4 and closes deferred-work entries L30 and L37 (PRD NFR Integration 2).
   existing error.
 - [Mobile outfit card](../../apps/mobile/components/hero/outfit-recommendation-card.test.tsx)
   covers the neutral card, the 404 error with no browser open, and the returning block.
+
+## Step 115: CI coverage gaps
+
+**User/business impact**
+
+Four checks the ledger named never ran in CI. The Story 6.5 notification lanes, a dependency
+audit of what the API and the community worker ship, a schema drift gate and the premium theme
+device flows now run, so a regression there is red before or right after a merge.
+
+**Key takeaways**
+
+- A gate is only worth its green if it can be red. Each acceptance leg names its one file and a
+  later step reads the JSON report: exactly that file ran, every test passed, none skipped. A
+  missing `RUN_STORY65_ACCEPTANCE` excludes the file and the leg fails on the count.
+- The audit reads severities from the advisory JSON, never the exit code, and fails closed on
+  anything it cannot read. Each exception names one GHSA id in one package with its upstream fix,
+  and an exception the scans stop reporting fails as stale. Nothing expires by date.
+- The worker scan reads the tree the image ships: the prune step the Dockerfile runs, sent to
+  the same bulk advisory endpoint `npm audit` uses.
+- `prisma migrate diff` needs `--exit-code`; without it a difference prints and exits 0. The
+  shadow database holds an `auth.jwt()` stub, so the preparing script refuses any target that is
+  `DATABASE_URL`, port 54322 or a database not named as a shadow.
+- A Maestro flow that needs an entitled member seeds the entitlement for the run's own member in
+  its before hook and removes it in its after hook, and the shared per-flow reset removes it too,
+  so a crash cannot leak premium access into the next flow.
+
+**Hard-won lessons from the implementation and code review of this story**
+
+- `npm install --package-lock-only` kept the hoisted `tar` at 7.5.23 under a new `tar@7`
+  override, and deleting its lock entry dropped `tar` from the tree. Running
+  `npm update tar --package-lock-only` with the override in place resolved 7.5.24 once.
+- Every `tar` 7.x release carries the 2026-11 advisories; only `tar` 8 fixes them.
+  `onnxruntime-node` 1.21.0, pinned by `@huggingface/transformers` 3.8.1, is the one path, so
+  the exceptions name `@huggingface/transformers` 4 as the way out.
+- The runner tests that evaluate a slice of `run-story68-native.mjs` in a VM failed on one new
+  imported name. The Story 6.5 scheme choice moved into `nativeBuildCommand`, which already
+  had the build environment.
+
+**Story/Task mapping**
+
+Step 115 follows `main` at `ab1fcc8c6e2d67bc2ba2f9e7f36573000ca04919`. It closes the ledger's
+Story 6.5 lanes (AC1), the BH22 dependency scan (AC2), the shadow database recipe (AC3) and the
+Maestro premium reach (AC4).
+
+**Story reference**
+
+[Story CC-8.8 spec](../implementation-artifacts/spec-8-8-ci-coverage-gaps.md).
+
+**Cross-links**
+
+[Step 43](#step-43-realtime-engagement-and-push-notifications) for the Story 6.5 lanes,
+[Step 40](#step-40-community-screening-release-gate-and-hosted-worker) for the worker image and
+its prune step.
+
+**Sequence to follow**
+
+1. [Story 6.5 lanes](../../.github/workflows/story65-acceptance.yml): four acceptance legs and
+   the Android journeys on main, nightly and dispatch. The iOS journeys are `ios-story65` in
+   [the iOS jobs](../../.github/workflows/ios-native-jobs.yml), nightly and on dispatch.
+2. [Journeys script](../../scripts/ci/story65-native-journeys.mjs) writes the Story 6.5 build
+   environment, starts the community worker and drives
+   [the native runner](../../scripts/run-story65-native.mjs), which finds adb and Maestro
+   through [maestro-version.mjs](../../scripts/maestro-version.mjs).
+3. [Audit gate](../../scripts/ci/dependency-audit.mjs) with
+   [its exceptions](../../scripts/ci/dependency-audit-exceptions.json), the `dependency-audit`
+   job in [PR checks](../../.github/workflows/pr-checks.yml).
+4. [Shadow database script](../../packages/db/scripts/prepare-shadow-database.mjs), the
+   `shadowDatabaseUrl` line in [the schema](../../packages/db/prisma/schema.prisma) and the
+   `db-drift` job.
+5. [Flow state hooks](../../scripts/lib/mobile-e2e-flow-state.mjs) and the
+   [gallery](../../maestro/premium-theme-gallery.yaml) and
+   [locked](../../maestro/premium-theme-locked.yaml) flows.
+
+**Task owner map**
+
+- Story 8.8 AC1 owner: the Story 6.5 acceptance legs and Android journeys in `.github/workflows/story65-acceptance.yml`, the iOS journeys in `.github/workflows/ios-native-jobs.yml` (`ios-story65`, held by `scripts/ci/ios-native-workflow.mjs`), driven by `scripts/ci/story65-native-journeys.mjs` and `scripts/ci/story65-android.sh`.
+- Story 8.8 AC1 tool owner: adb and Maestro resolution in `scripts/maestro-version.mjs`, used by `scripts/run-story65-native.mjs`.
+- Story 8.8 AC2 owner: the audit gate in `scripts/ci/dependency-audit.mjs`, its exceptions in `scripts/ci/dependency-audit-exceptions.json`, the `ws`, `cross-spawn` and `tar` overrides in `package.json`.
+- Story 8.8 AC3 owner: `db:shadow:prepare` in `packages/db/scripts/prepare-shadow-database.mjs`, `shadowDatabaseUrl` in `packages/db/prisma/schema.prisma`, the `db-drift` job and lane in `.github/workflows/pr-checks.yml` and `scripts/ci/lanes.mjs`.
+- Story 8.8 AC4 owner: the premium entitlement hooks in `scripts/lib/mobile-e2e-flow-state.mjs` and the flows `maestro/premium-theme-gallery.yaml` and `maestro/premium-theme-locked.yaml`.
+
+**Tests that cover this step**
+
+- [Acceptance workflow](../../scripts/ci/story65-acceptance-workflow.test.mjs) holds the
+  triggers, one file per leg, the report check, the services and the journeys script.
+- [Tool resolution](../../scripts/maestro-version.test.mjs) covers each adb and Maestro source
+  and the named error.
+- [Audit gate](../../scripts/ci/dependency-audit.test.mjs) covers both JSON shapes, fail-closed
+  input, exception rules, stale entries and the worker package set.
+- [Drift and audit jobs](../../scripts/ci/db-drift-workflow.test.mjs) and the
+  [shadow script](../../packages/db/scripts/prepare-shadow-database.test.mjs) guard and
+  idempotency, live in the `db-drift` job.
+- [Flow state hooks](../../scripts/lib/mobile-e2e-flow-state.test.mjs) cover the seed, the
+  removal, the reset and the refusal of a missing member.
+- [iOS workflow policy](../../scripts/ci/ios-native-workflow.test.mjs) and
+  [lanes](../../scripts/ci/lanes.test.mjs) hold `ios-story65` and the `db-drift` lane.

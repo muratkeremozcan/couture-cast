@@ -811,7 +811,8 @@ GPT-5 Codex. The 2026-10-16 gap closure used Claude Opus 5.5.
   - Task 10: model verify, supply chain, smoke, readiness, and the real-model end-to-end command all
     passed (see Debug log references). `npm audit --omit=dev --audit-level=high` still exits 1 and is
     deferred project-wide in `_bmad-output/implementation-artifacts/deferred-work.md` (Story 6.2b
-    finding BH22, recorded 2026-10-16), so its box stays unticked.
+    finding BH22, recorded 2026-10-16), so its box stays unticked. Story 8.8 (2026-12-01) closed
+    BH22 with the `dependency-audit` PR job on the API and community worker trees.
 
 ### File list
 

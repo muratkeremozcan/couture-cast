@@ -573,7 +573,17 @@ jobs:
   tests:
     name: Workspace tests with coverage
     # The quality gate, its own job until 2026-11-12, is this job's last step.
-    needs: [lanes, tests-shard, typecheck, lint, lighthouse, garment-tagging-model]
+    needs:
+      [
+        lanes,
+        tests-shard,
+        typecheck,
+        lint,
+        lighthouse,
+        garment-tagging-model,
+        dependency-audit,
+        db-drift,
+      ]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -642,7 +652,7 @@ jobs:
           exit 1
 
       # Red when any quality check is red, cancelled or skipped, with every result named. A check
-      # the lane plan skipped passes, and only that: lint has no lane, and an unreadable plan
+      # the lane plan skipped passes, and only that: lint and dependency-audit have no lane, and an unreadable plan
       # (the lanes job failed) lets no skip through.
       - name: Quality gate requires every quality check to pass
         if: ${{ always() }}
@@ -651,6 +661,7 @@ jobs:
             tests-shard=${{ needs.tests-shard.result }} lighthouse=${{ needs.lighthouse.result }}
             lint=${{ needs.lint.result }} typecheck=${{ needs.typecheck.result }}
             garment-tagging-model=${{ needs.garment-tagging-model.result }}
+            dependency-audit=${{ needs.dependency-audit.result }} db-drift=${{ needs.db-drift.result }}
           PLAN: ${{ needs.lanes.outputs.plan }}
           COVERAGE_SHARDS: ${{ needs.lanes.outputs.coverage_shards }}
         run: |
@@ -667,7 +678,7 @@ jobs:
               skip=false
               case "$job" in
                 tests-shard) if [ "$COVERAGE_SHARDS" = '[]' ]; then skip=true; fi ;;
-                lighthouse | typecheck | garment-tagging-model) if [ "$(planned "$job")" = false ]; then skip=true; fi ;;
+                lighthouse | typecheck | garment-tagging-model | db-drift) if [ "$(planned "$job")" = false ]; then skip=true; fi ;;
               esac
               if [ "$skip" = true ]; then
                 echo "$job: skipped by the lane plan (see the Lanes job summary)"
@@ -681,6 +692,73 @@ jobs:
             exit 1
           fi
           echo "Quality gate passed: $RESULTS"
+
+  # Learning path Step 115: CI coverage gaps.
+  # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-115-ci-coverage-gaps
+  # Story 8.8 AC2 (review BH22): no unlisted high or critical advisory in the API's production
+  # tree or the community worker image's tree (scripts/ci/dependency-audit.mjs). It runs on every
+  # pull request with no lane: an advisory can be published on any day, against any change. The
+  # worker tree is the prune step's output, which needs the Prisma client and the built API.
+  dependency-audit:
+    name: Dependency audit (API and community worker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: ./.github/actions/setup-node-env
+      - name: Build the API the worker prune step traces
+        run: |
+          npm run db:generate
+          npm run build --workspace api
+      - name: Audit the API and community worker production trees
+        run: node scripts/ci/dependency-audit.mjs
+
+  # Story 8.8 AC3: the migrations replayed from empty must match schema.prisma. The shadow
+  # database gets the auth.jwt() stub 20260420113000 needs (db:shadow:prepare, run twice to prove
+  # it is idempotent), and `migrate diff --exit-code` exits 2 on any difference and 1 on an error;
+  # both fail the job. The prepare script's guard suite runs here against its own disposable
+  # database, since packages/db/scripts sits outside every other test runner's discovery.
+  db-drift:
+    name: Prisma schema drift against the migrations
+    needs: lanes
+    if: fromJSON(needs.lanes.outputs.plan)['db-drift']
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      SHADOW_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/cc_shadow
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: ./.github/actions/setup-node-env
+      - name: Prepare the shadow database twice
+        run: |
+          npm run db:shadow:prepare --workspace @couture/db
+          npm run db:shadow:prepare --workspace @couture/db
+      - name: Fail on any difference between the migrations and the datamodel
+        run: npx prisma migrate diff --from-migrations packages/db/prisma/migrations --to-schema-datamodel packages/db/prisma/schema.prisma --shadow-database-url "$SHADOW_DATABASE_URL" --exit-code
+      - name: Run the shadow prepare guard suite against a disposable database
+        if: ${{ !cancelled() }}
+        env:
+          SHADOW_PREPARE_TEST_URL: postgresql://postgres:postgres@127.0.0.1:5432/cc_shadow_guard
+        run: node --test packages/db/scripts/prepare-shadow-database.test.mjs
 
   garment-tagging-model:
     name: Garment tagging model accuracy

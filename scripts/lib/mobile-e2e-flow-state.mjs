@@ -28,7 +28,66 @@ export const resetMobileE2EFlowState = async (prisma, userId) => {
     prisma.communityReactionReceipt.deleteMany({ where: { user_id: userId } }),
     prisma.communityReaction.deleteMany({ where: { user_id: userId } }),
     prisma.commercePreference.deleteMany({ where: { user_id: userId } }),
+    // Story 8.8: a premium theme gallery flow that crashed before its after hook must not leave
+    // the next flow entitled or themed.
+    prisma.premiumEntitlement.deleteMany({ where: { user_id: userId } }),
+    prisma.premiumThemePreference.deleteMany({ where: { user_id: userId } }),
   ])
+}
+
+// Learning path Step 115: CI coverage gaps.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-115-ci-coverage-gaps
+/**
+ * Story 8.8 AC4: the premium theme flows. Both run as the run's own member. The gallery flow
+ * needs that member entitled, so its before hook seeds an entitlement for this one flow and its
+ * after hook removes it with any theme the flow chose; the locked flow runs with none. The
+ * global `premium-active-user` seed is never used: shards and parallel runs would share and
+ * mutate it, and the bundle bakes one member token per device anyway.
+ */
+export const PREMIUM_THEME_GALLERY_FLOW = 'maestro/premium-theme-gallery.yaml'
+export const PREMIUM_THEME_LOCKED_FLOW = 'maestro/premium-theme-locked.yaml'
+
+/**
+ * One active entitlement, ending a day after the flow starts. `promotional` is honored by every
+ * API configuration (a `test_store` row counts only under TEST_ENV local or preview, and a run
+ * can reuse an API started without it) and is not a paid store: no billing provider owns it.
+ */
+export const mobileE2EPremiumEntitlement = (userId, now = new Date()) => ({
+  user_id: userId,
+  status: 'active',
+  store: 'promotional',
+  product_id: 'premium_monthly',
+  will_renew: false,
+  current_period_end: new Date(now.getTime() + 24 * 60 * 60 * 1000),
+  synced_at: now,
+  last_event_occurred_at: now,
+  last_event_id: `mobile-e2e-premium-theme:${userId}`,
+})
+
+const requirePremiumMember = (userId) => {
+  if (typeof userId !== 'string' || userId.trim().length === 0) {
+    throw new Error('Mobile E2E premium state requires a member ID')
+  }
+}
+
+/** Removes the member's entitlement and chosen theme. */
+export const removeMobileE2EPremiumState = async (prisma, userId) => {
+  requirePremiumMember(userId)
+  await prisma.$transaction([
+    prisma.premiumEntitlement.deleteMany({ where: { user_id: userId } }),
+    prisma.premiumThemePreference.deleteMany({ where: { user_id: userId } }),
+  ])
+}
+
+/** Entitles the member for the gallery flow; an upsert, so a retried attempt seeds again. */
+export const seedMobileE2EPremiumEntitlement = async (prisma, userId) => {
+  requirePremiumMember(userId)
+  const data = mobileE2EPremiumEntitlement(userId)
+  await prisma.premiumEntitlement.upsert({
+    where: { user_id: userId },
+    create: data,
+    update: data,
+  })
 }
 
 /**
@@ -415,6 +474,10 @@ export const mobileE2EFlowStateHooks = ({
       seedCommunityCommentsLongRoot(prisma, cleanupComments, longRootTarget),
     after: (prisma) =>
       removeCommunityCommentsLongRoot(prisma, cleanupComments, longRootTarget),
+  },
+  [PREMIUM_THEME_GALLERY_FLOW]: {
+    before: (prisma, userId) => seedMobileE2EPremiumEntitlement(prisma, userId),
+    after: (prisma, userId) => removeMobileE2EPremiumState(prisma, userId),
   },
   [GARMENT_DELETE_FLOW]: {
     before: (prisma, userId) => seedGarmentDeleteTarget(prisma, userId),

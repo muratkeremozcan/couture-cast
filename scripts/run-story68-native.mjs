@@ -889,6 +889,7 @@ if (command === 'prebuild') {
     arch,
     derivedData: option('derived-data') ?? IOS_DERIVED_DATA,
     workletsArgs: workletsStaging?.args ?? [],
+    buildEnv,
   })
   const buildStarted = performance.now()
   const result = spawnSync(binary, args, {

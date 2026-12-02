@@ -63,6 +63,8 @@ describe('owned background services in native CI', () => {
       [`${ios} ios-shard`]: 3,
       [`${ios} ios-expo-go`]: 3,
       [`${ios} ios-live-font`]: 3,
+      // Story 8.8: the Story 6.5 iOS journeys also run the community worker.
+      [`${ios} ios-story65`]: 4,
     })
   })
 

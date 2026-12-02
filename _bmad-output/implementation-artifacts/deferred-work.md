@@ -165,7 +165,12 @@ its scope. Each records what was narrowed and why.
   identical `RequestAuthGuard` override (the `Bearer premium-test:<id>` parser)
   appears verbatim in three. Both belong in a shared integration-test helper.
 
-- **The Maestro harness cannot reach the seeded premium users.**
+- **The Maestro harness cannot reach the seeded premium users.** Resolved by
+  Story 8.8 (2026-12-01) with the second candidate below: the premium theme
+  gallery flow's before hook seeds a `PremiumEntitlement` for the run's own
+  member through the runner's Prisma connection, its after hook and the shared
+  per-flow reset remove it (`scripts/lib/mobile-e2e-flow-state.mjs`), and the
+  global `premium-active-user` stays out of Maestro.
   `scripts/run-maestro.mjs` signs up a fresh account and bakes its token into
   the Expo bundle via `EXPO_PUBLIC_E2E_ACCESS_TOKEN`; there is no token-override
   path, so a flow can only ever run as that fresh user. Story 5.2's Decision 11
@@ -254,7 +259,9 @@ forgotten.
 
 ### Deliberately deferred so the higher test tiers could be authored separately
 
-- **The Maestro locked-state flow.** Held back deliberately for separate
+- **The Maestro locked-state flow.** Resolved by Story 8.8 (2026-12-01):
+  `maestro/premium-theme-locked.yaml` asserts the locked panel and
+  `maestro/premium-theme-gallery.yaml` the entitled gallery. Held back deliberately for separate
   authoring. **No longer blocked** as of 2026-08-20: the mobile surface above
   shipped, so `premium-theme-section` and `premium-theme-locked` are real
   testIDs a flow can drive. When it is written it carries the same
@@ -1202,6 +1209,10 @@ Unlike most of this ledger, this entry is a recipe. Every step below was run
 end to end. It is recorded here because the fix belongs in its own pull
 request.
 
+- Resolved by Story 8.8 (2026-12-01): `shadowDatabaseUrl` is in the schema,
+  `npm run db:shadow:prepare -w @couture/db` applies the recipe below with the
+  role line and a guard against any non-shadow target, and the `db-drift` job in
+  `pr-checks.yml` fails on any `migrate diff --exit-code` difference.
 - **`prisma migrate dev` has been unusable in this repository since April, and
   the fix is two lines of setup.** The command dies at `P3006` on
   `packages/db/prisma/migrations/20260420113000_add_guardian_shared_rls_policies/migration.sql`.
@@ -1412,7 +1423,7 @@ file's own Code Review Findings section.
   decision rather than a defect fix. Worth pairing with the decision about the
   five supported locales that have no dictionary at all.
 - source_spec: `_bmad-output/implementation-artifacts/6-2b-community-screening-release-gate.md`
-  summary: Add a dependency vulnerability scan (npm audit on the pruned production tree, or an image scan) to CI for the API and the community worker image.
+  summary: Resolved by Story 8.8 (2026-12-01). Add a dependency vulnerability scan (npm audit on the pruned production tree, or an image scan) to CI for the API and the community worker image. The `dependency-audit` PR job runs `scripts/ci/dependency-audit.mjs` on the API tree and the pruned worker tree; the advisories only a major fixes (tar, deepmerge-ts) are recorded with their upstream fix in `scripts/ci/dependency-audit-exceptions.json`.
   evidence: Review finding BH22; `npm audit --omit=dev --audit-level=high` exits 1 with 54 high and 4 critical advisories (2026-10-16), and fixing them needs major expo, OpenTelemetry and Next upgrades.
 - source_spec: `_bmad-output/implementation-artifacts/6-2b-community-screening-release-gate.md`
   summary: Alert from outside the community worker on the age of the oldest `pending_review` post, so a dead hosted worker is noticed.
@@ -1495,7 +1506,7 @@ file's own Code Review Findings section.
   summary: The share-card composer's Android watermark switch takes dark-scheme colors on the cream sheet.
   evidence: Found during PR176. In OS dark mode the switch thumb turns pale teal and nearly vanishes on the light composer. Pinning its track and thumb colors changes `share-card-composer.tsx`, an anchor source of the committed X-IPAD-ANCHOR proof, so fix it together with the next iPad proof recording.
 - source_spec: `_bmad-output/implementation-artifacts/spec-6-5-realtime-engagement-notifications.md`
-  summary: Run the Story 6.5 acceptance lanes and native notification journeys in CI: the four `apps/api/integration/*.acceptance.spec.ts` suites (flag-cache timeline, push herd, realtime load, retention cutoffs), `scripts/run-story65-native.mjs`, and the notification journeys under `maestro/story65/` (`notification-permission.yaml`, `android-tap-shade-notification.yaml`, `ios-tap-notification.yaml`, `community-notification-tap.yaml`).
+  summary: Resolved by Story 8.8 (2026-12-01) in `story65-acceptance.yml` (the four suites and the Android journeys, on main, nightly and dispatch) and `ios-native-jobs.yml` `ios-story65` (nightly and dispatch). Run the Story 6.5 acceptance lanes and native notification journeys in CI: the four `apps/api/integration/*.acceptance.spec.ts` suites (flag-cache timeline, push herd, realtime load, retention cutoffs), `scripts/run-story65-native.mjs`, and the notification journeys under `maestro/story65/` (`notification-permission.yaml`, `android-tap-shade-notification.yaml`, `ios-tap-notification.yaml`, `community-notification-tap.yaml`).
   evidence: Recorded 2026-10-31. No workflow sets `RUN_STORY65_ACCEPTANCE=true`, which `apps/api/vitest.config.ts` requires before it includes `**/*.acceptance.spec.ts`, and no workflow calls `run-story65-native.mjs`. The Story 6.8 native lane in `pr-share-card-native.yml` reuses the sign-in, session, locale and settings subflows from `maestro/story65/` and runs none of the notification journeys. The lanes are minutes long and the native runner needs simulator push, so a workflow must fit the 20-minute PR budget or run on main, nightly or manual dispatch. Learning path Step 43 `Evidence boundaries` names the same gap.
 - source_spec: `_bmad-output/implementation-artifacts/spec-6-13-immutable-moderation-history.md`
   summary: No story owns member self-service account deletion, or removal of the `User` row, wardrobe and billing data.

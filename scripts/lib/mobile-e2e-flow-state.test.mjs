@@ -9,6 +9,9 @@ import {
   garmentDeleteFixtureId,
   LOCATION_CAPTURE_FLOW,
   mobileE2EFlowStateHooks,
+  PREMIUM_THEME_GALLERY_FLOW,
+  PREMIUM_THEME_LOCKED_FLOW,
+  resetMobileE2EFlowState,
   settleMobileE2EFlowState,
   USE_MY_LOCATION_DEVICE,
   USE_MY_LOCATION_FLOW,
@@ -354,5 +357,132 @@ describe('Garment delete flow state hooks', () => {
       hooks[GARMENT_DELETE_FLOW].verify(prisma, ''),
       /requires a member ID/
     )
+  })
+})
+
+// Story 8.8 AC4: the premium theme flows. The gallery flow runs as the run's own member with a
+// premium entitlement seeded for that flow only; the locked flow runs as the same member with
+// none. The global `premium-active-user` is never touched: shards and parallel runs would share
+// and mutate it. The shared per-flow reset also removes the entitlement and any theme the
+// gallery flow chose, so a gallery flow that crashed before its after hook cannot make the next
+// flow (the locked one, or a visual snapshot) run entitled or themed.
+// Learning path Step 115: CI coverage gaps.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-115-ci-coverage-gaps
+describe('Premium theme flow state hooks', () => {
+  const member = 'member-1'
+  const hooks = mobileE2EFlowStateHooks({
+    locationSentinelKeySuffix: '-sentinel',
+    cleanupComments: () => Promise.resolve(),
+  })
+
+  const recordingPrisma = () => {
+    const calls = []
+    const model = (name) =>
+      new Proxy(
+        {},
+        {
+          get: (_, method) => (args) => {
+            calls.push([`${name}.${String(method)}`, args])
+            return Promise.resolve(
+              method === 'deleteMany' ? { count: 0 } : (args?.data ?? {})
+            )
+          },
+        }
+      )
+    const prisma = new Proxy(
+      { $transaction: async (operations) => Promise.all(operations) },
+      { get: (target, key) => (key in target ? target[key] : model(String(key))) }
+    )
+    return { prisma, calls }
+  }
+  const seeded = (calls) =>
+    calls.filter(([name]) =>
+      /^premiumEntitlement\.(create|upsert|createMany)$/.test(name)
+    )
+
+  test('the flows are the two premium theme files and both exist', () => {
+    assert.equal(PREMIUM_THEME_GALLERY_FLOW, 'maestro/premium-theme-gallery.yaml')
+    assert.equal(PREMIUM_THEME_LOCKED_FLOW, 'maestro/premium-theme-locked.yaml')
+  })
+
+  test('the gallery before hook seeds one active, unexpired entitlement for the member only', async () => {
+    const { prisma, calls } = recordingPrisma()
+    const started = Date.now()
+    await hooks[PREMIUM_THEME_GALLERY_FLOW].before(prisma, member)
+    const writes = seeded(calls)
+    assert.equal(writes.length, 1, 'one entitlement write')
+    const [name, args] = writes[0]
+    const data = name.endsWith('upsert') ? args.create : args.data
+    assert.equal(data.user_id, member)
+    assert.equal(data.status, 'active')
+    assert.ok(
+      new Date(data.current_period_end).getTime() > started + 60 * 60 * 1000,
+      'ends after the run'
+    )
+    if (name.endsWith('upsert')) assert.deepEqual(args.where, { user_id: member })
+    assert.doesNotMatch(
+      JSON.stringify(calls),
+      /premium-active-user|premium-active@example\.com/
+    )
+  })
+
+  test('the gallery before hook is safe on a retry: a second attempt does not hit the unique user_id', async () => {
+    // `before` runs ahead of every attempt. Either the hook upserts, or it clears first.
+    const { prisma, calls } = recordingPrisma()
+    await hooks[PREMIUM_THEME_GALLERY_FLOW].before(prisma, member)
+    const [name] = seeded(calls)[0]
+    if (name.endsWith('upsert')) return
+    const clearAt = calls.findIndex(
+      ([call, args]) =>
+        call === 'premiumEntitlement.deleteMany' && args?.where?.user_id === member
+    )
+    const createAt = calls.findIndex(([call]) => call === 'premiumEntitlement.create')
+    assert.ok(
+      clearAt >= 0 && clearAt < createAt,
+      'clears the member entitlement before creating'
+    )
+  })
+
+  test('the gallery after hook removes the entitlement and the chosen theme, for the member only', async () => {
+    const { prisma, calls } = recordingPrisma()
+    await hooks[PREMIUM_THEME_GALLERY_FLOW].after(prisma, member)
+    const wheres = Object.fromEntries(
+      calls
+        .filter(([name]) => name.endsWith('deleteMany'))
+        .map(([name, args]) => [name, args.where])
+    )
+    assert.deepEqual(wheres['premiumEntitlement.deleteMany'], { user_id: member })
+    assert.deepEqual(wheres['premiumThemePreference.deleteMany'], { user_id: member })
+    assert.deepEqual(seeded(calls), [])
+  })
+
+  test('the locked flow seeds nothing', async () => {
+    const { prisma, calls } = recordingPrisma()
+    await hooks[PREMIUM_THEME_LOCKED_FLOW]?.before?.(prisma, member)
+    assert.deepEqual(seeded(calls), [])
+  })
+
+  test('the shared per-flow reset removes the member entitlement and theme before any flow', async () => {
+    const { prisma, calls } = recordingPrisma()
+    await resetMobileE2EFlowState(prisma, member)
+    const wheres = Object.fromEntries(
+      calls
+        .filter(([name]) => name.endsWith('deleteMany'))
+        .map(([name, args]) => [name, args.where])
+    )
+    assert.deepEqual(wheres['premiumEntitlement.deleteMany'], { user_id: member })
+    assert.deepEqual(wheres['premiumThemePreference.deleteMany'], { user_id: member })
+  })
+
+  test('hooks and reset refuse a missing member instead of deleting every row', async () => {
+    const { prisma } = recordingPrisma()
+    await assert.rejects(() => resetMobileE2EFlowState(prisma, ''), /member ID/)
+    for (const hook of ['before', 'after']) {
+      await assert.rejects(
+        async () => hooks[PREMIUM_THEME_GALLERY_FLOW][hook](prisma, ''),
+        /member/i,
+        hook
+      )
+    }
   })
 })
