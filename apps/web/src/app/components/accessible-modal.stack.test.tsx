@@ -443,7 +443,9 @@ describe('AccessibleModal stack', () => {
       // Removed behind React's back, so it is put back for the unmount at the end of the
       // file (Story 6.15b: vitest.setup.ts unmounts the last test's tree).
       const { parentNode, nextSibling } = earlier
-      onTestFinished(() => parentNode?.insertBefore(earlier, nextSibling))
+      onTestFinished(() => {
+        parentNode?.insertBefore(earlier, nextSibling)
+      })
       earlier.remove()
       await close(view, false)
       expect(screen.getByTestId('section-target')).toHaveFocus()
