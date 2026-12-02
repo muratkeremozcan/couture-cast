@@ -9,6 +9,7 @@ import { quiesceOwnedSimulator } from './native-ios-quiesce.mjs'
 import { preflightObserver, observedRuntimeQuery } from './native-ios-preflight.mjs'
 import { seedOwnedSiriPreferences } from './native-ios-siri-preferences.mjs'
 import { cleanupOwnedDevice } from './native-ios-device-cleanup.mjs'
+import { OUTPUTS, planInputs } from './upgrade-builds.mjs'
 
 /**
  * Runs 28 to 33 installed this 140 MB client in 24 to 33 s under host load 70 to 100. A fresh shard
@@ -72,14 +73,22 @@ export const RELEASE_APP =
   '/tmp/cc68-ios-build/Build/Products/Release-iphonesimulator/CoutureCastStory68.app'
 
 /**
- * The app a native-flow probe installs: the development client, or with `--app` the Release app,
- * the only other build the iOS jobs make. Any other value fails before a simulator exists.
+ * Story 6.15b (spec-6-15 D13): ios-upgrade boots on the previous step's Release test build, which
+ * upgrade-builds.mjs keeps under $RUNNER_TEMP/upgrade (ios-native run 46815842473 refused it).
  */
-export function probeAppPath(argv) {
+export const upgradeBaseApp = (env = process.env) =>
+  path.join(planInputs(env).upgradeDir, OUTPUTS['ios-d13'].baseRelease)
+
+/**
+ * The app a native-flow probe installs: the development client, or with `--app` the Release app
+ * or the upgrade job's previous-step Release app, the only other builds the iOS jobs make. Any
+ * other value fails before a simulator exists.
+ */
+export function probeAppPath(argv, env = process.env) {
   const at = argv.indexOf('--app')
   if (at < 0) return DEV_CLIENT_APP
   const app = argv[at + 1]
-  if (![DEV_CLIENT_APP, RELEASE_APP].includes(app))
+  if (![DEV_CLIENT_APP, RELEASE_APP, upgradeBaseApp(env)].includes(app))
     throw new Error('owned_story68_app_path_required')
   return app
 }
