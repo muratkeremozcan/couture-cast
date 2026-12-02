@@ -34,19 +34,11 @@ appId: ${MAESTRO_APP_ID}
           label: 'Dismiss the iOS Expo Go menu backdrop after app mount'
       - waitForAnimationToEnd
 
-- runFlow:
-    when:
-      visible:
-        text: 'This is the developer menu.*'
-    commands:
-      - tapOn:
-          text: 'Continue'
-          label: 'Finish Expo Go developer-menu onboarding with its own button'
-      - extendedWaitUntil:
-          notVisible:
-            text: 'This is the developer menu.*'
-          timeout: 10000
-          label: 'Developer-menu onboarding is gone'
+# The onboarding goes through close-expo-go-sheet.yaml: on SDK 55 its Continue opens the full
+# menu a moment later, and a branch here that only tapped Continue let that menu rise over the
+# calling flow (PR 347 run 46894794538, shard 3, CC-7.11 five tabs: the menu covered the Closet
+# More menu). The subflow waits for the full menu after Continue and closes it.
+- runFlow: close-expo-go-sheet.yaml
 - runFlow:
     when:
       visible:
@@ -64,5 +56,5 @@ appId: ${MAESTRO_APP_ID}
     text: 'Open app'
     optional: true
     label: 'Dismiss the Expo Go developer sheet variant that offers Open app'
-# The SDK 55 developer menu: onboarding, then the full menu with no "Connected to expo-cli" row.
+# The SDK 55 full menu, if something else opened it since.
 - runFlow: close-expo-go-sheet.yaml

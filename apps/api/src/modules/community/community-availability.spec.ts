@@ -142,6 +142,35 @@ describe('community connection gate', () => {
     await expect(budget().connection(() => Promise.reject(failure))).rejects.toBe(failure)
     await expect(budget().connection(() => Promise.resolve('next'))).resolves.toBe('next')
   })
+  // PR 347 run 46894794538 (8.5-INT-F3-03): under load the handshake's own deadline refused it
+  // before its gate timer fired, and the freed slot then admitted that expired waiter, so a
+  // refused request still ran its read. Release never admits a waiter past its deadline.
+  it('a release refuses a waiter whose deadline passed before its own timer fired', async () => {
+    vi.useFakeTimers()
+    let clock = 100
+    vi.spyOn(performance, 'now').mockImplementation(() => clock)
+    const gate = new CommunityConnectionGate(1)
+    const holder = held()
+    const holding = new CommunityAuthorizationBudget(10_000, gate).connection(
+      () => holder.done
+    )
+    const expired = vi.fn(() => Promise.resolve())
+    const refused = expect(
+      new CommunityAuthorizationBudget(120, gate).connection(expired)
+    ).rejects.toBeInstanceOf(CommunityUnavailableException)
+    const live = vi.fn(() => Promise.resolve('admitted'))
+    const admitted = new CommunityAuthorizationBudget(10_000, gate).connection(live)
+    // The deadline passes, and the slot frees before the waiter's timer runs.
+    clock = 130
+    holder.release()
+    await holding
+    await refused
+    await expect(admitted).resolves.toBe('admitted')
+    expect(expired).not.toHaveBeenCalled()
+    expect(live).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('refuses an expired budget and drops a waiter at its deadline', async () => {
     vi.useFakeTimers()
     let clock = 100

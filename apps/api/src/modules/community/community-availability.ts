@@ -79,6 +79,7 @@ export class CommunityAuthorizationBudget {
 type GateWaiter = {
   budget: CommunityAuthorizationBudget
   admit: () => void
+  refuse: () => void
   timer?: ReturnType<typeof setTimeout>
 }
 const dueBefore = (a: CommunityAuthorizationBudget, b: CommunityAuthorizationBudget) =>
@@ -118,7 +119,11 @@ export class CommunityConnectionGate {
       return Promise.resolve()
     }
     return new Promise<void>((resolve, reject) => {
-      const waiter: GateWaiter = { budget, admit: resolve }
+      const waiter: GateWaiter = {
+        budget,
+        admit: resolve,
+        refuse: () => reject(new CommunityUnavailableException()),
+      }
       const expire = () => {
         const remaining = budget.deadline - performance.now()
         if (remaining > 0) {
@@ -126,7 +131,7 @@ export class CommunityConnectionGate {
           return
         }
         this.waiting.splice(this.waiting.indexOf(waiter), 1)
-        reject(new CommunityUnavailableException())
+        waiter.refuse()
       }
       waiter.timer = setTimeout(
         expire,
@@ -138,14 +143,25 @@ export class CommunityConnectionGate {
   }
 
   private release() {
-    const next = this.waiting.shift()
-    if (!next) {
-      this.active--
+    for (;;) {
+      const next = this.waiting.shift()
+      if (!next) {
+        this.active--
+        return
+      }
+      clearTimeout(next.timer)
+      // A waiter whose deadline passed is refused here, even when its own timer has not fired
+      // yet: its caller already answered "unavailable" at that deadline, so admitting it would
+      // run database work for a request that was refused (PR 347 run 46894794538,
+      // 8.5-INT-F3-03: the refused handshake still read its baseline once the slot freed).
+      if (performance.now() >= next.budget.deadline) {
+        next.refuse()
+        continue
+      }
+      // The slot passes straight to the earliest deadline, so nothing can barge in.
+      next.admit()
       return
     }
-    // The slot passes straight to the earliest deadline, so nothing can barge in.
-    clearTimeout(next.timer)
-    next.admit()
   }
 }
 
