@@ -563,8 +563,26 @@ function notificationData(target, { expired = false } = {}) {
     source: 'notification',
     type: 'community',
     ...target,
-    expiresAt: new Date(Date.now() + (expired ? -60_000 : 3_600_000)).toISOString(),
+    // The app judges expiry on the device clock (packages/utils deep-link.ts). An emulator clock
+    // can trail the host by minutes, and an expiry one minute back then still read as valid on
+    // the device (Story 8.8 first CI run: the expired case opened no fallback). A day back is
+    // expired on any device clock within a day of the host's; a day ahead is valid likewise.
+    expiresAt: new Date(Date.now() + (expired ? -DAY_MS : DAY_MS)).toISOString(),
   }
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** Device clock minus host clock in ms (Android; an iOS simulator reads the host clock). */
+function deviceClockOffsetMs() {
+  if (platform !== 'android') return 0
+  const before = Date.now()
+  const out = run(adbPath, ['-s', device, 'shell', 'date', '+%s%3N'], { allowFail: true })
+  const after = Date.now()
+  const deviceMs = Number(String(out.stdout).trim())
+  return Number.isFinite(deviceMs) && deviceMs > 0
+    ? Math.round(deviceMs - (before + after) / 2)
+    : null
 }
 
 /** Schedules the OS notification. This is input only; it is never the tap proof. */
@@ -851,11 +869,13 @@ async function tap() {
     finishPush = trigger.finish
     iosEnv = { MAESTRO_PUSH_URL: trigger.url, MAESTRO_LIFECYCLE: spec.lifecycle }
   }
+  const clockOffsetMs = deviceClockOffsetMs()
   log('presented', {
     case: name,
     lifecycle: spec.lifecycle,
     notificationId: data.notificationId,
     running: appRunning(),
+    clockOffsetMs,
   })
   const destination =
     spec.expired || spec.target === 'unavailable'
@@ -888,6 +908,7 @@ async function tap() {
     lifecycle: spec.lifecycle,
     data,
     destination,
+    clockOffsetMs,
     passedAt: new Date().toISOString(),
   }
   writeJson(path.join(evidence, `tap-${label}.json`), result)

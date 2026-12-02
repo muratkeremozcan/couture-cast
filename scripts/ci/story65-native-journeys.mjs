@@ -254,6 +254,15 @@ function journeys(argv, harness) {
 export const STORY65_EVIDENCE_FILE = /^(tap|permission)-[\w.-]+\.json$/
 
 /**
+ * Maestro labels of the tap and permission cases and their setup flows (`expired-en-US`,
+ * `ready-expired-en-US`, `permission-denied-en-US`). Their logs and screenshots say why a case
+ * failed (Story 8.8: an expired tap failed in CI with nothing published to read). These flows get
+ * no secret; the sign-in, session and open flows, which can, never match.
+ */
+export const STORY65_CASE_LABEL =
+  /^(?:(?:ready|locale)-)?(?:permission-(?:denied|granted|revoked)|warm|background|cold|expired|unavailable)-[a-z]{2}-[A-Za-z0-9]{2,3}(?:-[\w-]+)?$/
+
+/**
  * Copies the selected case files of `source` (the runner's native/<platform> directory) into
  * `out` with a summary of which ran. The summary is always written, so the secret scan that
  * runs before the upload never scans an empty directory. Returns the summary.
@@ -267,12 +276,36 @@ export function selectStory65Evidence(source, out, platform) {
         .sort()
     : []
   for (const name of cases) fs.copyFileSync(path.join(source, name), path.join(out, name))
+  const logs = fs.existsSync(source)
+    ? fs
+        .readdirSync(source)
+        .filter((name) => /^maestro-.+\.log$/.test(name))
+        .filter((name) =>
+          STORY65_CASE_LABEL.test(name.slice('maestro-'.length, -'.log'.length))
+        )
+        .sort()
+    : []
+  for (const name of logs) fs.copyFileSync(path.join(source, name), path.join(out, name))
+  const outputs = path.join(source, 'maestro')
+  const flowOutputs = fs.existsSync(outputs)
+    ? fs
+        .readdirSync(outputs, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && STORY65_CASE_LABEL.test(entry.name))
+        .map((entry) => entry.name)
+        .sort()
+    : []
+  for (const name of flowOutputs)
+    fs.cpSync(path.join(outputs, name), path.join(out, 'maestro', name), {
+      recursive: true,
+    })
   const summary = {
     platform,
     expected: journeyPlan(platform)
       .filter((step) => Array.isArray(step) && ['permission', 'tap'].includes(step[0]))
       .map((step) => `${step[0]} ${step.at(-1)}`),
     published: cases,
+    maestroLogs: logs,
+    maestroOutputs: flowOutputs,
   }
   fs.writeFileSync(
     path.join(out, 'story65-journeys.json'),

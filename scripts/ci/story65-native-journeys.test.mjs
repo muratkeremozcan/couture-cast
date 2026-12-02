@@ -347,3 +347,96 @@ describe('journey evidence selection and scan', () => {
     }
   })
 })
+
+// Story 8.8 CI run: the expired tap failed with no Maestro output published, so nothing said
+// why. The case flows (no secret reaches them) now publish their log and output; the sign-in,
+// session and open flows never do.
+describe('case flow Maestro output', () => {
+  function tree() {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'cc88-maestro-out-'))
+    const source = path.join(dir, 'native/android')
+    const write = (rel, body) => {
+      mkdirSync(path.dirname(path.join(source, rel)), { recursive: true })
+      writeFileSync(path.join(source, rel), body)
+    }
+    for (const label of [
+      'expired-en-US',
+      'ready-expired-en-US',
+      'locale-expired-en-US',
+      'permission-denied-en-US',
+      'signin-request-recipient',
+      'signin-verify-recipient',
+      'session-restore-en-US',
+      'open-dev-client-1764658000000',
+      'open-recipient-1764658000000',
+    ]) {
+      write(`maestro-${label}.log`, `log ${label}`)
+      write(`maestro/${label}/screenshot.png`, 'png')
+    }
+    return { dir, source, out: path.join(dir, 'out') }
+  }
+
+  test('publishes case flow logs and outputs, never sign-in, session or open ones', () => {
+    const { dir, source, out } = tree()
+    try {
+      const summary = selectStory65Evidence(source, out, 'android')
+      const cases = [
+        'expired-en-US',
+        'locale-expired-en-US',
+        'permission-denied-en-US',
+        'ready-expired-en-US',
+      ]
+      assert.deepEqual(
+        summary.maestroLogs,
+        cases.map((label) => `maestro-${label}.log`)
+      )
+      assert.deepEqual(summary.maestroOutputs, cases)
+      assert.deepEqual(readdirSync(path.join(out, 'maestro')).sort(), cases)
+      for (const name of readdirSync(out)) {
+        assert.doesNotMatch(name, /signin|session|open-/, name)
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('a published case log that carries an owned secret fails the scan', () => {
+    const SECRET = 'sentinel-auth-admin-1a2b3c4d5e6f7a8b'
+    const { dir, source, out } = tree()
+    try {
+      writeFileSync(path.join(source, 'maestro-expired-en-US.log'), `env ${SECRET}`)
+      const harness = path.join(dir, 'harness')
+      mkdirSync(harness)
+      writeFileSync(
+        path.join(harness, 'owned-env.json'),
+        JSON.stringify({ SUPABASE_SERVICE_ROLE_KEY: SECRET })
+      )
+      selectStory65Evidence(source, out, 'android')
+      const result = spawnSync(
+        process.execPath,
+        [
+          fileURLToPath(new URL('./native-ios-app-secret-scan.mjs', import.meta.url)),
+          out,
+          harness,
+        ],
+        { encoding: 'utf8' }
+      )
+      assert.notEqual(result.status, 0)
+      assert.ok(!`${result.stdout}${result.stderr}`.includes(SECRET))
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('expired notification fixture', () => {
+  test('is expired by a day on the host clock, and the device clock offset is recorded', () => {
+    const runner = readFileSync(
+      fileURLToPath(new URL('../run-story65-native.mjs', import.meta.url)),
+      'utf8'
+    )
+    assert.match(runner, /expired \? -DAY_MS : DAY_MS/)
+    assert.match(runner, /const DAY_MS = 24 \* 60 \* 60 \* 1000/)
+    assert.match(runner, /log\('presented', \{[\s\S]*?clockOffsetMs,/)
+  })
+})
