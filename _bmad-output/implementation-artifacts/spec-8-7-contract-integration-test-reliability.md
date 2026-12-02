@@ -262,7 +262,8 @@ and owns `integration-schema-required.spec.ts`; do not create or edit those file
 - Run 46789424715 covers 0bbd7784 only. The rebase on CC-8.3 (ab1fcc8c6) changed the Pact
   provider harness, API contracts and generated api-client, so a new 42-run dispatch on the
   rebased head 1097ddc2, run 46810021124, is the AC1/AC2 evidence for the final code. Result:
-  pending.
+  success, "Completed 42 of 42 consumer and provider iterations", with no "expected but not
+  received" line.
 - After 1097ddc2 the branch changes only `apps/api/integration/helpers/schema-gate.ts`, the
   queue-health and community-admin-retry integration specs and this spec, all outside the Pact
   consumer, provider and workflow path, so run 46810021124 covers AC1/AC2 on the final head.
