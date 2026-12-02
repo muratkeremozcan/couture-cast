@@ -1,5 +1,5 @@
 // Story 6.5 owner: Xcode 27 rejects transitive pod deployment targets below supported iOS.
-const { withPodfile } = require('@expo/config-plugins')
+const { withPodfile } = require('expo/config-plugins')
 const marker = '# CoutureCast supported iOS pod targets'
 module.exports = (config) =>
   withPodfile(config, (mod) => {

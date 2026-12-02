@@ -4,7 +4,7 @@ const {
   AndroidConfig,
   withAndroidManifest,
   withDangerousMod,
-} = require('@expo/config-plugins')
+} = require('expo/config-plugins')
 
 const reference = '@xml/cc68_release_proof_network_security'
 const policy = `<?xml version="1.0" encoding="utf-8"?>

@@ -12,7 +12,7 @@
 // The probe itself is allowed only in an isolated local native test build (Story 6.5 or 6.8
 // identity) outside EAS, so no production or preview profile can turn it on.
 // scripts/ci/mobile-android-autolinking.test.mjs proves all of it.
-const { withPodfile, withSettingsGradle } = require('@expo/config-plugins')
+const { withPodfile, withSettingsGradle } = require('expo/config-plugins')
 
 const MODULE = 'text-layout-probe'
 const SETTINGS_ANCHOR = 'expoAutolinking.useExpoModules()'

@@ -32,7 +32,7 @@ const {
   isTransientResolutionFailure,
   runWithResolutionRetry,
 } = require('../../../scripts/lib/transient-resolution-retry.cjs')
-const { AndroidConfig } = require('@expo/config-plugins')
+const { AndroidConfig } = require('expo/config-plugins')
 const {
   assertCommand,
   createExpoPrebuildWorkspace,
