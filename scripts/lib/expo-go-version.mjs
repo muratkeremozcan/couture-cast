@@ -6,6 +6,10 @@
 // that moves `expo` without moving this pin (story 6.15 TEA-05).
 export const EXPO_GO_VERSION = '55.0.7'
 
+// The SDK the iOS simulator client is downloaded for (Expo's downloader takes an SDK version,
+// major.0.0), from the same pin, so iOS and Android Expo Go move together with each SDK step.
+export const EXPO_GO_SDK_VERSION = `${EXPO_GO_VERSION.split('.')[0]}.0.0`
+
 export function expoGoApkUrl(version = EXPO_GO_VERSION) {
   return `https://github.com/expo/expo-go-releases/releases/download/Expo-Go-${version}/Expo-Go-${version}.apk`
 }

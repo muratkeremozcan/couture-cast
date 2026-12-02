@@ -7,6 +7,9 @@
 **Project Level:** Level 3  
 **Target Scale:** 2–3 cross-functional squads with shared moderation support
 
+_Updated: 2026-12-01: CC-6.15b to CC-6.15e rule 2 takes native evidence from dispatched CI
+runs on the head SHA (coordinator ruling after local builds filled the shared disk)._
+
 _Updated: 2026-12-01: added Epic 8 (deferred backlog burn-down) and split CC-6.15b into one
 story per Expo SDK step (CC-6.15b to CC-6.15e)._
 
@@ -752,8 +755,10 @@ until deploys resume and store accounts exist._
    build on Android and iOS, every D9 suite is green with no skipped, quarantined or
    expected-failure test, native evidence passes on the exact head SHA (CX-10), and the step's
    row in the D1 table is ticked with its PR number.
-2. No macOS runner job runs on the pull request. iOS evidence is a recorded local run on the head
-   SHA, and the next step opens only after a green nightly on main.
+2. No macOS runner job runs on the pull request. Native evidence for the head SHA comes from
+   `ios-native.yml` and `android-native.yml` dispatched on that SHA (coordinator, 2026-12-01:
+   native builds run in CI only after local builds filled the shared disk), and the next step
+   opens only after a green nightly on main.
 
 **Story CC-6.15b: Expo SDK 55 upgrade**
 As a member, I want the app on Expo SDK 55, so that the path to the live font-scale fix in SDK 58

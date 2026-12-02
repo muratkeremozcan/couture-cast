@@ -79,8 +79,15 @@ Owner rule (2026-12-01): decide with the safest product-and-privacy choice and k
    placement behind (a hoisted `react-native` 0.81.5, `expo-modules-core` and four other `expo`
    dependencies nested under `node_modules/expo`, three copies of `expo-constants`).
    `react-refresh` keeps the `main` single copy 0.14.2, the version React Native and `expo`
-   pin, so the peer of `babel-preset-expo` does not float to 0.19. A full regeneration of every
+   pin, so the peer of `babel-preset-expo` does not float to 0.19. The held third-party
+   closures (decision 1) are excluded from the drop and keep their `main` entries:
+   `react-native-purchases` with `@revenuecat/*`, and `posthog-react-native`; the SDK alignment
+   test asserts their resolutions while their gates are open. A full regeneration of every
    transitive dependency in the monorepo is out of scope for an SDK step.
+   Reproducible procedure: `git show origin/main:package-lock.json > package-lock.json`; delete
+   every `packages` key whose path has a `node_modules/<name>` segment matching the list above,
+   except the held closures; delete `node_modules`; `npm install`; restore the `main`
+   `node_modules/react-refresh` entry and delete its nested copies; `npm install`; `npm ci`.
 5. **Declared specifiers equal the SDK's.** `expo ~55.0.32`; `@expo/vector-icons ^15.0.2`,
    `react-native-safe-area-context ~5.6.2`, `react-native-web ~0.21.0` as the SDK lists them;
    `babel-preset-expo ~55.0.25` (what `expo` 55.0.32 depends on); exact `@types/react` 19.2.18
@@ -159,6 +166,11 @@ CC-6.15d; the strict TypeScript API, R8 keep rules and font workaround verdicts 
 - `cd apps/mobile && npx vitest run --config vitest.config.ts`
 - `node scripts/ci/node-test-gate.mjs native-harness`
 - tsc per workspace: `apps/mobile`, `apps/web`, `apps/api` with `npx tsc --noEmit -p tsconfig.json`
+- Native evidence on the head SHA (decision 6): `ios-native.yml` and `android-native.yml`
+  dispatched on the branch, including the AC3 Android live-font legs, D13 Android and iOS
+  simulator legs and the D15 Android Test Store leg. The D15 job uses the Test Store project's
+  GitHub secrets (`REVENUECAT_TEST_STORE_API_KEY`, `REVENUECAT_TEST_STORE_SECRET_API_KEY`), refuses
+  any key without the `test_` prefix and never passes the secret to a Release build.
 
 ## Implementation Notes
 
@@ -187,3 +199,31 @@ com.revenuecat.purchases.APIKeyValidatorKt`. The HEAD entries for `react-native-
 ## Plan Change Log
 
 ## Review Triage Log
+
+Codex full review of `85cec9fb` with Codex Security, 2026-12-01
+(`backlog-coord/6.15b-review.md`): 0 critical, 1 high, 7 medium, 2 low; no security regression.
+
+| #   | Finding                                                  | Resolution                                                                                                                                                                                |
+| --- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | iOS Expo Go downloaded for SDK 54                        | `EXPO_GO_SDK_VERSION` derived from the shared pin, read by `run-story68-native.mjs` and as `run-maestro.mjs`'s fallback; the Expo Go guard covers the iOS caller                          |
+| 2   | Fresh Release sign-in in every live-font leg             | TEA: Release legs sign in on Debug, then over-install Release under the pinned certificate                                                                                                |
+| 3   | Local-network keys not checked on the built Release app  | TEA: the ios-native Release job asserts both keys absent from the built `Info.plist`                                                                                                      |
+| 4   | Live-font artifact can pass with an empty capture        | TEA: invalid screencaps fail; each leg's report RN version, build and screen are checked                                                                                                  |
+| 5   | Launcher and workflow missing from the evidence manifest | TEA: both added, manifest uploaded, run-specific proof paths                                                                                                                              |
+| 6   | AC4 guard rejection untested                             | TEA: negative fixture through the real setup, red with the hook removed                                                                                                                   |
+| 7   | D13 and D15 every-step journeys missing                  | Coordinator, option A: TEA adds dispatch and nightly legs (never `pull_request`) for D13 Android, D15 Android `--server local` and iOS simulator D13; they serve CC-6.15c to CC-6.15e too |
+| 8   | Lock recipe repeats the RevenueCat bump                  | Decision 4 excludes the held closures and gives the procedure; the alignment test asserts the held resolutions                                                                            |
+| 9   | Parity test breaks on a path with spaces                 | TEA: `fileURLToPath`                                                                                                                                                                      |
+| 10  | Test imports undeclared `xcode`                          | `xcode ^4.0.0` declared as a mobile devDependency, the range `@expo/config-plugins` 55 uses                                                                                               |
+
+Also from the review: the Expo CLI's nested `zod` 3.25.76 carries GHSA-mrhx-c7xc-m3w5. It parses
+developer-installed plugin data in the CLI only; shipped mobile, web and API code use `zod`
+4.6.7. No `overrides` (D2); it moves with the Expo CLI in a later SDK step.
+
+S4-08 (Reanimated `zIndex`): no animated style comes from Reanimated. `app/_layout.tsx` imports
+it for side effects only, and the two `zIndex` styles in `save-feedback-context.tsx` use React
+Native's `Animated`. Nothing to move.
+
+Xcode: SDK 55 needs Xcode 26 or later. `ios-native-jobs.yml` builds the Release app on
+`macos-26` with Xcode 26.4 or later; the dispatched run's log records the exact build identity,
+which replaces the 26.3 named in the test plan.
