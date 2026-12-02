@@ -25145,3 +25145,10 @@ story starts from a trusted base.
 **Evidence boundaries**
 
 - This step was written while #347 was in review; CI on its head is the proof for each item.
+- CC-8.10 stays `in-progress`: its AC4 readiness re-measurement moved to CC-8.12 AC4 by
+  coordinator decision, and the measurements taken at `0cdd805ed` are in
+  [spec-8-10](../implementation-artifacts/spec-8-10-community-worker-image-rebaseline.md).
+- CC-8.8's proof-run links are in
+  [spec-8-8](../implementation-artifacts/spec-8-8-ci-coverage-gaps.md). The iOS Story 6.5 run
+  `46848384939` failed at the second sign-in, after the reinstall for the granted case; #347's
+  iOS native run repeats it.
