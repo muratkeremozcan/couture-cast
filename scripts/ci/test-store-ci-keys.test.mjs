@@ -1,5 +1,7 @@
 // Learning path Step 111: Expo SDK 55 upgrade.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
+// Learning path Step 117: Epic 8 closeout.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-117-epic-8-closeout
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

@@ -25105,6 +25105,23 @@ story starts from a trusted base.
   resolve that path only after `npm run build --workspace api`, so a commit hook in an unbuilt
   checkout failed on it; the import now carries a scoped disable that names the build its caller
   runs first.
+- Each story passed alone and five API tests failed together. CC-8.10 moved the tracing service
+  name into `otlp-exporter-config.ts` while a dashboard spec still read `instrumentation.ts`; CC-8.5
+  added a suite with its own premium-test parser after CC-8.7 centralized it; an 8.5 identity test
+  predated CC-8.1's rule that a row belongs to one Auth identity; and the CC-8.8 dependency audit
+  still ran the prune script CC-8.10 deleted. The year-ahead unit job failed the same identity
+  test for the same reason, which looked like a clock bug and was not.
+- Since CC-8.1 the Test Store journey signs up a verified member on the job's own Supabase, so its
+  env file needs that project's URL and keys too. The writer adds them only for a loopback URL.
+- The live font probe met the outfit figure's `SvgView`, a touch-only compound view with no text,
+  and stopped as an unknown view. It now skips an SVG view with no text nodes.
+- SDK 55 Expo Go on Android shows its developer menu onboarding on every clean launch and leaves
+  the full menu open, so every mount wait closes it in a bounded loop.
+- A private Maestro flow deletes its output because it carries a sign-in code. A failed one now
+  leaves `failed-private-flow.json`: command types, statuses and test IDs, never a value.
+- One runner got "Could not find" from Maven Central for four minutes while others resolved the
+  same artifacts. The Gradle retry now adds Google's Maven Central mirror, and the native legs
+  list that init script as an input.
 
 **Story/Task mapping**
 
@@ -25141,6 +25158,21 @@ story starts from a trusted base.
   pins that the strip phase runs last and reads the processed `Info.plist`.
 - [Share card permissions test](../../apps/mobile/plugins/with-share-card-permissions.test.js)
   checks the prebuilt project carries that input.
+- [Premium auth spec](../../apps/api/integration/helpers/premium-auth.spec.ts) keeps one premium
+  test parser and lists every suite that imports it.
+- [Dependency audit prune test](../../scripts/ci/dependency-audit-prune.test.mjs) pins that the
+  audit runs the prune script and image the community Dockerfile runs.
+- [Test Store keys test](../../scripts/ci/test-store-ci-keys.test.mjs) writes the local Supabase
+  project only for a loopback URL.
+- [Text layout snapshot test](../../apps/mobile/modules/text-layout-probe/android/src/test/java/expo/modules/textlayoutprobe/TextLayoutSnapshotTest.kt)
+  and its [SVG stand-ins](../../apps/mobile/modules/text-layout-probe/android/src/test/java/com/horcrux/svg/SvgStandIns.kt)
+  skip a text-free SVG view and keep one with text unknown.
+- [Web DOM guard spec](../../apps/mobile/src/lib/web-dom-guard.spec.ts) checks the Community
+  aria-disabled sync runs only where the host node has DOM attribute methods.
+- [Closed Maestro trace test](../../scripts/lib/maestro-closed-trace.test.mjs) proves the failure
+  record copies no text, input or variable.
+- [Gradle resolution retry test](../../scripts/ci/gradle-resolution-retry.test.mjs) adds the
+  mirror only on the retry after a miss.
 
 **Evidence boundaries**
 

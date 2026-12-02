@@ -1,5 +1,7 @@
 // Learning path Step 115: CI coverage gaps.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-115-ci-coverage-gaps
+// Learning path Step 117: Epic 8 closeout.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-117-epic-8-closeout
 // CodeRabbit PR 344: the audit's own prune output is a temporary copy of the worker tree; a
 // failed or killed prune must not leave it behind, and a caller's --worker-tree is never touched.
 import assert from 'node:assert/strict'

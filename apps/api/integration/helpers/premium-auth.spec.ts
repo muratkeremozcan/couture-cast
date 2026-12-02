@@ -1,5 +1,7 @@
 // Learning path Step 110: contract and integration test reliability (shared premium auth double).
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-110-contract-and-integration-test-reliability
+// Learning path Step 117: Epic 8 closeout.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-117-epic-8-closeout
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { UnauthorizedException } from '@nestjs/common'

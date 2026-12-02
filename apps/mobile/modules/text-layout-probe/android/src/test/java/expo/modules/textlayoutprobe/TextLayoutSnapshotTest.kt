@@ -1,3 +1,5 @@
+// Learning path Step 117: Epic 8 closeout.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-117-epic-8-closeout
 package expo.modules.textlayoutprobe
 
 import android.app.Activity

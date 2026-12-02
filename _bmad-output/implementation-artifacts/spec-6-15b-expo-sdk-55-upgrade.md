@@ -109,6 +109,12 @@ Owner rule (2026-12-01): decide with the safest product-and-privacy choice and k
    Expo fingerprint, which hashes the installed package directory. The no `patch-package` rule
    covers Expo and React Native only. CC-6.15c removes or rebases the patch (its Dev Note), and
    `scripts/lib/react-native-screens-listener-patch.test.mjs` fails until it does.
+   Condition 4 (the Google sign-in rerun on the patched code): android-native runs 46845223485
+   (`387fe78b8`) and 46880107626 (`b85329b67`) passed all 10 Google sign-in flows, and run
+   46888297250 (`6b2c72ceb`, PR #347) passed 9 of 10. Its job log and all 10 device logcat
+   captures carry no SIGSEGV, no Fatal signal and no `MountingCoordinator` line. The one failure,
+   `google-preview-conversion`, was a Maestro step: Android `hideKeyboard` presses Back, and with
+   no keyboard up it left the finish step; the flow now taps the birthdate field first.
 
 ## Boundaries & Constraints
 
