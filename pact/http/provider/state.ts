@@ -739,6 +739,10 @@ function seedRecords(scenario: ProviderLocationScenario, userId: string) {
 }
 
 const LOCATION_ENV_KEYS = ['LOCATION_CANDIDATE_SECRET', 'NODE_ENV', 'TEST_ENV'] as const
+// The consumer side loads the mobile read wrappers, so Expo's global declarations join this
+// program, and since SDK 56 they narrow `process.env.NODE_ENV` to the app's three values. This
+// harness saves and restores whatever string the process had, so it writes through a plain map.
+const locationEnv: Record<string, string | undefined> = process.env
 let savedLocationEnv: Partial<Record<(typeof LOCATION_ENV_KEYS)[number], string>> | null =
   null
 
@@ -754,8 +758,8 @@ function setLocationEnv(
   for (const key of LOCATION_ENV_KEYS) {
     if (!(key in values)) continue
     const value = values[key]
-    if (value === undefined) delete process.env[key]
-    else process.env[key] = value
+    if (value === undefined) delete locationEnv[key]
+    else locationEnv[key] = value
   }
 }
 
@@ -763,8 +767,8 @@ function restoreLocationEnv() {
   if (!savedLocationEnv) return
   const saved = savedLocationEnv
   for (const key of LOCATION_ENV_KEYS) {
-    if (saved[key] === undefined) delete process.env[key]
-    else process.env[key] = saved[key]
+    if (saved[key] === undefined) delete locationEnv[key]
+    else locationEnv[key] = saved[key]
   }
   savedLocationEnv = null
 }
