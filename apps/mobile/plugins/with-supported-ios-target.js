@@ -14,8 +14,8 @@ module.exports = (config) =>
     installer.pods_project.targets.each do |target|
       target.build_configurations.each do |configuration|
         current = configuration.build_settings['IPHONEOS_DEPLOYMENT_TARGET']
-        if current && current.match?(/\\A\\d+(?:\\.\\d+)*\\z/) && Gem::Version.new(current) < Gem::Version.new('15.1')
-          configuration.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.1'
+        if current && current.match?(/\\A\\d+(?:\\.\\d+)*\\z/) && Gem::Version.new(current) < Gem::Version.new('16.4')
+          configuration.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '16.4'
         end
       end
     end`

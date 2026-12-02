@@ -1,5 +1,7 @@
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
+// Learning path Step 119: Expo SDK 56 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
 // Step 111 (Story 6.15b AC3): residual entries bind to the React Native version a build bundles.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-103-repair-mobile-nightly-home-and-share-witnesses
 //
@@ -433,6 +435,49 @@ describe('runScreenJourney', () => {
       residualBaselines: [entry, refused.residualProposal],
     })
     assert.equal(approved.legs[0].pass, true)
+  })
+
+  // Story 6.15c (T9, learning path Step 119): SDK 56 runs React Native 0.85.3, still below the
+  // 0.87 fix. An entry approved on SDK 55 approves nothing on SDK 56; the leg proposes the SDK 56
+  // entry, which then approves it.
+  test('an SDK 55 entry never approves the SDK 56 build, even under its label', async () => {
+    const breaking = () => fakeDevice('android', { breakAt: 'settled:1.5' })
+    const sdk55 = { reactNativeVersion: '0.83.10', label: 'sdk55-release' }
+    const entry = (await run('android', breaking(), sdk55)).legs[0].residualProposal
+    const sdk56 = {
+      reactNativeVersion: '0.85.3',
+      label: 'sdk55-release',
+      residualBaselines: [entry],
+    }
+    const refused = (await run('android', breaking(), sdk56)).legs[0]
+    assert.equal(refused.pass, false)
+    assert.equal(refused.residualProposal.reactNativeVersion, '0.85.3')
+    const approved = await run('android', breaking(), {
+      ...sdk56,
+      residualBaselines: [entry, refused.residualProposal],
+    })
+    assert.equal(approved.legs[0].pass, true)
+    // The CI leg labels the build by its own SDK: the same holds under sdk56-release.
+    const labelled = { ...sdk56, label: 'sdk56-release' }
+    const own = (await run('android', breaking(), labelled)).legs[0]
+    assert.equal(own.pass, false)
+    assert.equal(
+      (
+        await run('android', breaking(), {
+          ...labelled,
+          residualBaselines: [entry, own.residualProposal],
+        })
+      ).legs[0].pass,
+      true
+    )
+  })
+
+  test('on SDK 56 a healthy run passes with no residual entry', async () => {
+    const result = await run('android', fakeDevice('android'), {
+      reactNativeVersion: '0.85.3',
+      label: 'sdk56-release',
+    })
+    assert.equal(result.legs[0].pass, true)
   })
 
   // TEA, 2026-11-13: an entry approved in one timezone approves nothing in another, and the leg

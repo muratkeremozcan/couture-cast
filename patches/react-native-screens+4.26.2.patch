@@ -1,4 +1,5 @@
 diff --git a/node_modules/react-native-screens/android/src/main/cpp/NativeProxy.cpp b/node_modules/react-native-screens/android/src/main/cpp/NativeProxy.cpp
+index 239e03a..3e32c09 100644
 --- a/node_modules/react-native-screens/android/src/main/cpp/NativeProxy.cpp
 +++ b/node_modules/react-native-screens/android/src/main/cpp/NativeProxy.cpp
 @@ -2,6 +2,7 @@
@@ -75,6 +76,7 @@ diff --git a/node_modules/react-native-screens/android/src/main/cpp/NativeProxy.
  }
  
 diff --git a/node_modules/react-native-screens/android/src/main/cpp/NativeProxy.h b/node_modules/react-native-screens/android/src/main/cpp/NativeProxy.h
+index c4dbb12..4361c93 100644
 --- a/node_modules/react-native-screens/android/src/main/cpp/NativeProxy.h
 +++ b/node_modules/react-native-screens/android/src/main/cpp/NativeProxy.h
 @@ -4,6 +4,7 @@
@@ -107,6 +109,7 @@ diff --git a/node_modules/react-native-screens/android/src/main/cpp/NativeProxy.
  
    void nativeAddMutationsListener(
 diff --git a/node_modules/react-native-screens/cpp/RNSScreenRemovalListener.cpp b/node_modules/react-native-screens/cpp/RNSScreenRemovalListener.cpp
+index 50dee1e..13b8545 100644
 --- a/node_modules/react-native-screens/cpp/RNSScreenRemovalListener.cpp
 +++ b/node_modules/react-native-screens/cpp/RNSScreenRemovalListener.cpp
 @@ -1,12 +1,42 @@
@@ -162,6 +165,7 @@ diff --git a/node_modules/react-native-screens/cpp/RNSScreenRemovalListener.cpp 
    }
  
 diff --git a/node_modules/react-native-screens/cpp/RNSScreenRemovalListener.h b/node_modules/react-native-screens/cpp/RNSScreenRemovalListener.h
+index 5bf6629..f1868a3 100644
 --- a/node_modules/react-native-screens/cpp/RNSScreenRemovalListener.h
 +++ b/node_modules/react-native-screens/cpp/RNSScreenRemovalListener.h
 @@ -4,12 +4,22 @@

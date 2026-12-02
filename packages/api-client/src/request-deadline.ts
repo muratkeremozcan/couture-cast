@@ -44,6 +44,27 @@ export async function withRequestDeadline<T>(
   if (!controller.signal.aborted) timer = setTimeout(() => abort(), timeoutMs)
   try {
     return await request(controller.signal)
+  } catch (error) {
+    // SDK 56: `expo/fetch` rejects a cancelled request with its own FetchError ("fetch failed:
+    // The operation was aborted."), a plain Error, where React Native's fetch rejected with an
+    // AbortError. Callers tell a deadline or cancellation from a transport failure by the name, so
+    // a rejection after this signal aborted keeps that contract, with the transport's error as
+    // its cause. An AbortError or TimeoutError passes through, and so does any failure that
+    // happened before an abort.
+    if (
+      controller.signal.aborted &&
+      !(
+        error instanceof Error &&
+        (error.name === 'AbortError' || error.name === 'TimeoutError')
+      )
+    ) {
+      const cancelled = abortError(
+        error instanceof Error ? error.message : 'Request aborted'
+      )
+      ;(cancelled as Error & { cause?: unknown }).cause = error
+      throw cancelled
+    }
+    throw error
   } finally {
     cleanup()
   }

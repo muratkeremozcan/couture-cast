@@ -1,5 +1,7 @@
 // Learning path Step 111: Expo SDK 55 upgrade.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
+// Learning path Step 119: Expo SDK 56 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
 //
 // Story 6.15b (coordinator decision A): react-native-screens 4.23.0, the version SDK 55 pins,
 // creates its RNSScreenRemovalListener lazily without a lock and captures `this` in its callback.
@@ -7,8 +9,12 @@
 // shared_ptr writes tear, and the next MountingCoordinator::pullTransaction calls through a freed
 // delegate: the SIGSEGV that closed the Android Google sign-in app in run 46815846004. Upstream
 // fixed it in PR 4413 (first release 4.28.0, which needs React Native 0.84); the v4 backport
-// (PR 4637) is applied to 4.23.0 by patch-package on postinstall. This suite pins that the
-// installed native source carries the fix, and tells the next SDK step what to do with the patch.
+// (PR 4637) is applied by patch-package on postinstall. This suite pins that the installed native
+// source carries the fix, and tells the next SDK step what to do with the patch.
+//
+// Story 6.15c (Dev Note, decision 2): SDK 56 pins react-native-screens ~4.26.0, and 4.26.2 still
+// creates the listener lazily, so the backport is rebased onto 4.26.2 and the patch renamed.
+// 4.28.0 would carry the fix but sits outside the SDK's pin (spec-6-15 D2).
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { describe, test } from 'node:test'
@@ -16,7 +22,7 @@ import { describe, test } from 'node:test'
 const root = new URL('../../', import.meta.url)
 const read = (relative) => fs.readFileSync(new URL(relative, root), 'utf8')
 const SCREENS = 'node_modules/react-native-screens'
-const PATCHED_VERSION = '4.23.0'
+const PATCHED_VERSION = '4.26.2'
 const PATCH = `patches/react-native-screens+${PATCHED_VERSION}.patch`
 const PATCHED_FILES = [
   'android/src/main/cpp/NativeProxy.cpp',
@@ -111,11 +117,19 @@ describe('the react-native-screens removal listener patch', () => {
 
   test('the next SDK step is told to revisit the patch', () => {
     const epics = read('_bmad-output/planning-artifacts/epics.md')
-    const story = epics.slice(
-      epics.indexOf('**Story CC-6.15c:'),
-      epics.indexOf('**Story CC-6.15d:')
-    )
-    assert.match(story, /patches\/react-native-screens\+4\.23\.0\.patch/)
+    const start = epics.indexOf('**Story CC-6.15d:')
+    const end = epics.indexOf('**Story CC-6.15e:')
+    assert.ok(start >= 0 && end > start, 'CC-6.15d story not found before CC-6.15e')
+    assert.ok(epics.slice(start, end).includes(PATCH), `CC-6.15d must name ${PATCH}`)
+  })
+
+  test('the patch was made against the racy source: it removes the lazy member and the this capture', () => {
+    const removed = read(PATCH)
+      .split('\n')
+      .filter((line) => line.startsWith('-') && !line.startsWith('---'))
+      .join('\n')
+    assert.match(removed, /screenRemovalListener_/)
+    assert.match(removed, /RNSScreenRemovalListener>\(\[this\]/)
   })
 
   // The checker itself: the unpatched 4.23.0 shape (lazy member, `this` capture) is caught.

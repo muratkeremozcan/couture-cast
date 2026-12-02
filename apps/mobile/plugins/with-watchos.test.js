@@ -1,5 +1,7 @@
 // Learning path Step 24: watchOS glance companion app and complications.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-24-watchos-glance-companion-app-and-complications
+// Learning path Step 119: Expo SDK 56 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
@@ -163,6 +165,48 @@ test(
     assert.ok(mainTarget)
     assert.ok(watchAppTarget)
     assert.ok(watchWidgetTarget)
+
+    // Story 6.15c AC2 (spec-6-15 D4, CX-08; learning path Step 119): SDK 56 raises the iOS floor
+    // to 16.4 for the app and its widget; the watch app and watch widget keep watchOS 9.0, and the
+    // iOS floor never reaches them.
+    const sectionSettings = parsedProject.pbxXCBuildConfigurationSection()
+    const settingsOf = (target) =>
+      parsedProject
+        .pbxXCConfigurationList()
+        [
+          target.buildConfigurationList
+        ].buildConfigurations.map((reference) => sectionSettings[reference.value].buildSettings)
+    for (const [name, target] of [
+      ['CoutureCast', mainTarget],
+      ['OutfitWidget', findTarget(parsedProject, 'OutfitWidget')],
+    ]) {
+      assert.ok(target, `${name} target missing`)
+      const floors = settingsOf(target).map((settings) =>
+        String(settings.IPHONEOS_DEPLOYMENT_TARGET).replace(/"/g, '')
+      )
+      assert.ok(floors.length > 0)
+      assert.deepEqual([...new Set(floors)], ['16.4'], `${name} iOS floor`)
+    }
+    for (const [name, target] of [
+      ['WatchApp', watchAppTarget],
+      ['WatchWidget', watchWidgetTarget],
+    ]) {
+      const settings = settingsOf(target)
+      assert.ok(settings.length > 0)
+      assert.deepEqual(
+        [...new Set(settings.map((row) => String(row.WATCHOS_DEPLOYMENT_TARGET)))],
+        ['9.0'],
+        `${name} watchOS floor`
+      )
+      assert.ok(
+        settings.every((row) => row.IPHONEOS_DEPLOYMENT_TARGET === undefined),
+        `${name} must not carry an iOS floor`
+      )
+    }
+    const podfile = fs.readFileSync(path.join(fixtureRoot, 'ios/Podfile'), 'utf8')
+    assert.match(podfile, /Gem::Version\.new\('16\.4'\)/)
+    assert.match(podfile, /\['IPHONEOS_DEPLOYMENT_TARGET'\] = '16\.4'/)
+
     const targetDependencies =
       parsedProject.hash.project.objects.PBXTargetDependency ?? {}
     const watchDependencyNames = watchAppTarget.dependencies.map(

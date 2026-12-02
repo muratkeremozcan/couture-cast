@@ -29,7 +29,7 @@ let uikitTests: [Target] = [
 
 let package = Package(
   name: "AccessibilityFocusTarget",
-  platforms: [.iOS(.v15)],
+  platforms: [.iOS("16.4")],
   products: [.library(name: "AccessibilityFocusTarget", targets: ["AccessibilityFocusTarget"])],
   targets: [
     .target(

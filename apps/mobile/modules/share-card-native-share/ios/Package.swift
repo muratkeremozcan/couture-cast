@@ -38,7 +38,7 @@ let appleOnlyTests: [String] = []
 
 let package = Package(
   name: "ShareCardShareCore",
-  platforms: [.macOS(.v13), .iOS(.v15)],
+  platforms: [.macOS(.v13), .iOS("16.4")],
   products: [.library(name: "ShareCardShareCore", targets: ["ShareCardShareCore"])],
   dependencies: dependencies,
   targets: [

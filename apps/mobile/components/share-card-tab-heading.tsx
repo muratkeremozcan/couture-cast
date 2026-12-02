@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useRef } from 'react'
-import { Text } from 'react-native'
-import { useTheme } from '@react-navigation/native'
+import { Text, type ColorValue } from 'react-native'
+import { useTheme } from 'expo-router/react-navigation'
 import { safeFindNodeHandle } from '@/src/lib/accessibility-focus'
 import {
   registerShareCardHeading,
@@ -16,7 +16,7 @@ export function ShareCardTabHeading({
   wrapTitle = false,
 }: {
   children: string
-  tintColor?: string
+  tintColor?: ColorValue
   scope: ShareCardHeadingScope
   wrapTitle?: boolean
 }) {

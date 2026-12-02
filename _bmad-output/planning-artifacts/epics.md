@@ -818,6 +818,13 @@ hold is lifted before the final step.
 3. Given iOS on Xcode 26.x, when the app builds, then the iOS scene lifecycle is opted in (D14).
    **Prerequisites:** CC-6.15c.
    **Sources:** spec-6-15 D1 table row 3 (line 63), task line 275, D4, D12, D14.
+   **Dev Notes:** CC-6.15c rebased the react-native-screens removal listener backport (upstream PR
+   4413, v4 backport PR 4637) onto the SDK 56 pin and renamed it
+   `patches/react-native-screens+4.26.2.patch`, applied by the `patch-package` postinstall. When
+   this step moves react-native-screens to 4.28.0 or later, delete the patch, its guard test
+   (`scripts/lib/react-native-screens-listener-patch.test.mjs`) and the postinstall together.
+   Below 4.28.0, rebase the backport onto the new version and rename the patch; the guard test
+   fails until one of the two is done.
 
 **Story CC-6.15e: Expo SDK 58 upgrade and live font-scale fix**
 As a member who changes the system text size while the app is open, I want every screen to

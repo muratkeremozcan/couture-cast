@@ -7,7 +7,7 @@ import PackageDescription
 
 let package = Package(
   name: "TextLayoutProbeRules",
-  platforms: [.macOS(.v13), .iOS(.v15)],
+  platforms: [.macOS(.v13), .iOS("16.4")],
   products: [.library(name: "TextLayoutProbeRules", targets: ["TextLayoutProbeRules"])],
   targets: [
     .target(

@@ -4,7 +4,7 @@ import { cleanOrphanShareCards } from '@/src/lib/share-card-save'
 import { sweepExpiredShareCardFiles } from '@/src/lib/share-card-share'
 // Step 2 step 3 owner: searchable owner anchor
 import FontAwesome from '@expo/vector-icons/FontAwesome'
-import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native'
+import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router/react-navigation'
 import Constants, { AppOwnership } from 'expo-constants'
 import { useFonts } from 'expo-font'
 import type { Notification } from 'expo-notifications'

@@ -2049,7 +2049,7 @@ const styles = StyleSheet.create({
   },
   themeCardGradient: {
     // Fills the card under its content, inside the border; the card's overflow clips its corners.
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
   },
   themeCardSelected: {
     // Selection is stated in words inside the card too; this is the redundant

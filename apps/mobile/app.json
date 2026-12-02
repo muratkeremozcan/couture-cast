@@ -8,11 +8,6 @@
     "scheme": ["couturecast", "mobile"],
     "userInterfaceStyle": "automatic",
     "owner": "muratkerem",
-    "splash": {
-      "image": "./assets/images/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
-    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.couturecast.app",
@@ -97,6 +92,16 @@
         "expo-dev-client",
         {
           "toolsButton": false
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/splash-icon.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#ffffff",
+          "imageWidth": 200,
+          "enableFullScreenImage_legacy": true
         }
       ]
     ],

@@ -1,0 +1,110 @@
+// Learning path Step 119: Expo SDK 56 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
+//
+// Story 6.15c AC2 (spec-6-15 D4 `expo-media-library` save and `expo-file-system` rows; T4 and T5
+// in backlog-coord/6.15c-test-plan.md): on SDK 56 the root module of expo-media-library and of
+// expo-file-system is the new API. The old function names are still exported from the root, as
+// stubs that type-check and throw when called (each package's build/legacyWarnings). A call
+// through the root import therefore compiles, passes every spec that mocks the module, and fails
+// only on a device: Android Save broke this way when the SDK moved. The names are read from the
+// installed packages, so the next SDK's list is checked without editing this file.
+import fs from 'node:fs'
+import path from 'node:path'
+import { createRequire } from 'node:module'
+import { MOBILE, sourceFiles } from './no-react-navigation.mjs'
+
+export const PACKAGES = ['expo-media-library', 'expo-file-system']
+
+/** The throwing root stubs a package declares in build/legacyWarnings.d.ts. */
+export function removedRootNames(declarations) {
+  return [...declarations.matchAll(/export declare function (\w+)\s*\(/g)].map(
+    (m) => m[1]
+  )
+}
+
+export function installedRemovedNames(base = MOBILE) {
+  const require = createRequire(path.resolve(base, 'package.json'))
+  return Object.fromEntries(
+    PACKAGES.map((name) => {
+      const root = path.dirname(require.resolve(`${name}/package.json`))
+      const file = path.join(root, 'build/legacyWarnings.d.ts')
+      return [
+        name,
+        fs.existsSync(file) ? removedRootNames(fs.readFileSync(file, 'utf8')) : [],
+      ]
+    })
+  )
+}
+
+const escape = (text) => text.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&')
+
+/**
+ * Every call of a removed root stub in a file that imports the package root.
+ *
+ * @param {Record<string, string>} files path to text
+ * @param {Record<string, string[]>} removed package to its throwing root names
+ */
+export function removedRootProblems(files, removed) {
+  const problems = []
+  for (const [file, text] of Object.entries(files))
+    for (const [name, stubs] of Object.entries(removed)) {
+      const root = new RegExp(
+        `(?:from\\s*|import\\s*\\(\\s*|require\\s*\\(\\s*)['"]${escape(name)}['"]`
+      )
+      if (!root.test(text) || stubs.length === 0) continue
+      const stub = new RegExp(`\\b(${stubs.map(escape).join('|')})\\b`)
+      const named = new RegExp(
+        `import\\s*\\{([^}]*)\\}\\s*from\\s*['"]${escape(name)}['"]`,
+        'g'
+      )
+      for (const [, list] of text.matchAll(named))
+        for (const item of list
+          .split(',')
+          .map((part) => part.trim().split(/\s+as\s+/)[0]))
+          if (stubs.includes(item))
+            problems.push(
+              `${file}: imports ${item} from the ${name} root, a stub that throws on SDK 56`
+            )
+      text.split('\n').forEach((line, index) => {
+        const call = new RegExp(`\\.(${stubs.map(escape).join('|')})\\s*\\(`).exec(line)
+        if (call && stub.test(line))
+          problems.push(
+            `${file}:${index + 1}: calls ${call[1]} on a ${name} root import: ${line.trim()}`
+          )
+      })
+    }
+  return problems
+}
+
+export function readMobileSources(base = MOBILE) {
+  return Object.fromEntries(
+    sourceFiles(base).map((file) => [file, fs.readFileSync(file, 'utf8')])
+  )
+}
+
+/**
+ * Story 6.15c T5 (spec-6-15 D4 `expo-file-system` row): on SDK 56 `File` and `Directory` `copy`
+ * and `move` return promises (expo-file-system src/internal/NativeFileSystem.types.ts). A call
+ * that is neither awaited nor returned lets share or save read a file that is not there yet. The
+ * app calls neither today; this keeps any new call in a file that imports the root awaited.
+ *
+ * @param {Record<string, string>} files path to text
+ */
+export function floatingRelocationProblems(files) {
+  const problems = []
+  const root = /(?:from\s*|import\s*\(\s*|require\s*\(\s*)['"]expo-file-system['"]/
+  for (const [file, text] of Object.entries(files)) {
+    if (!root.test(text)) continue
+    text.split('\n').forEach((line, index) => {
+      const call = /\.(copy|move)\s*\(/.exec(line)
+      if (!call || /^\s*(?:\/\/|\*)/.test(line)) return
+      const before = line.slice(0, call.index)
+      // Awaited, returned, or the body of an arrow function (`() => file.copy(target)`).
+      if (!/\b(?:await|return)\b/.test(before) && !/=>\s*[\w.$]*$/.test(before))
+        problems.push(
+          `${file}:${index + 1}: ${call[1]}() is not awaited or returned: ${line.trim()}`
+        )
+    })
+  }
+  return problems
+}

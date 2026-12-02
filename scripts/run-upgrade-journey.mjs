@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Learning path Step 111: Expo SDK 55 upgrade.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
+// Learning path Step 119: Expo SDK 56 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
 //
 // Story 6.15b review finding 7 (spec-6-15 D13, CX-09): the installed-predecessor upgrade on one
 // device. The previous step's Release build (from the base commit, scripts/ci/upgrade-base.mjs)
@@ -24,6 +26,13 @@
 // (back from the background) and a deep link instead.
 // Both then check, on the head build: Home with the API paused (only the cache can answer), the
 // member's notification controls (the session), the selected language and the dark appearance.
+// From SDK 56 (Story 6.15c T10, spec-6-15 D13 Step 2) both also save a real share card on the head
+// build: the outfit composer saves its PNG, and exactly one new library image must hash to the
+// approved card (the Story 6.8 harness snapshot and extract commands). On the iOS simulator the
+// base build holds the add-only Photos grant with read access denied; the grant must survive the
+// update, the save must land with no prompt, and once add-only access is revoked the next Save
+// must show the permanent-denial message and add nothing. Android 13 and later save to MediaStore
+// with no permission at all, so the Android leg has no denied state to carry.
 // The report goes to <out>/upgrade-report.json; the run exits nonzero unless every item passed.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -36,6 +45,7 @@ import {
   androidUpdatedInPlace,
   backgroundTaskRetained,
   iosContainerRetained,
+  iosPhotoAccess,
   retentionVerdict,
   scheduledJobs,
   upgradeFlowEnv,
@@ -124,8 +134,8 @@ function flow(name) {
   )
 }
 
-/** The Story 6.8 harness command (open, signin) on this device and runtime. */
-const harness = (command) =>
+/** A Story 6.8 harness command (open, signin, flow, snapshot, extract) on this device and runtime. */
+const harness = (command, ...extra) =>
   run(
     process.execPath,
     [
@@ -137,9 +147,70 @@ const harness = (command) =>
       device,
       '--harness',
       harnessDir,
+      ...extra,
     ],
     { timeout: 900_000 }
   )
+/** A Story 6.8 share-card flow, with the strings of the language the member picked. */
+const shareFlow = (name) => harness('flow', '--flow', name, '--locale', locale)
+
+/** The iOS simulator's Photos grants for the app, from its TCC database. */
+function iosPhotoGrants() {
+  const devices = JSON.parse(simctl('list', 'devices', '--json'))
+  const selected = Object.values(devices.devices)
+    .flat()
+    .find((entry) => entry.udid === device)
+  if (!selected) throw new Error('upgrade_simulator_not_found')
+  return iosPhotoAccess(
+    run('python3', [
+      '-c',
+      'import sqlite3,json,sys; c=sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True); r=dict(c.execute("select service,auth_value from access where client=? and service in (\'kTCCServicePhotos\',\'kTCCServicePhotosAdd\')",(sys.argv[2],))); c.close(); print(json.dumps({"read":r.get("kTCCServicePhotos"),"addOnly":r.get("kTCCServicePhotosAdd")}))',
+      path.join(selected.dataPath, 'Library/TCC/TCC.db'),
+      appId,
+    ])
+  )
+}
+
+/** The library images the app saved (cc68-*.png), for the denied check: none may appear. */
+function savedOriginals() {
+  if (platform === 'android')
+    return [
+      ...adb(
+        'shell',
+        'content',
+        'query',
+        '--uri',
+        'content://media/external/images/media',
+        '--projection',
+        '_data'
+      ).matchAll(/_data=([^,\r\n]+cc68-[a-f0-9-]+\.png)/g),
+    ].map((match) => match[1])
+  const devices = JSON.parse(simctl('list', 'devices', '--json'))
+  const selected = Object.values(devices.devices)
+    .flat()
+    .find((entry) => entry.udid === device)
+  const dcim = path.join(selected.dataPath, 'Media/DCIM')
+  const visit = (directory) =>
+    fs.existsSync(directory)
+      ? fs
+          .readdirSync(directory, { withFileTypes: true })
+          .flatMap((entry) =>
+            entry.isDirectory()
+              ? visit(path.join(directory, entry.name))
+              : [path.join(directory, entry.name)]
+          )
+      : []
+  return visit(dcim).sort()
+}
+
+/** A real share-card save on the head build: one new library PNG, the approved card's bytes. */
+function realPngSave() {
+  shareFlow('release-open-outfit')
+  harness('snapshot')
+  shareFlow('save')
+  harness('extract')
+  return { pass: true, detail: 'one new library PNG with the approved card digest' }
+}
 
 const pause = (ms) => spawnSync('sleep', [String(ms / 1000)])
 
@@ -258,6 +329,7 @@ function android() {
   observe('session', viaFlow('session'))
   observe('locale', viaFlow('locale'))
   observe('theme', viaFlow('theme'))
+  observe('photoSave', realPngSave)
 }
 
 function ios() {
@@ -271,6 +343,16 @@ function ios() {
     harness('signin')
   })
   step('base-release-use', () => flow('prepare'))
+  const photosBefore = step('base-photos-add-only', () => {
+    run('xcrun', ['simctl', 'privacy', device, 'revoke', 'photos', appId], {
+      tolerate: true,
+    })
+    simctl('privacy', device, 'grant', 'photos-add', appId)
+    const grants = iosPhotoGrants()
+    if (!grants.addOnly || grants.read)
+      throw new Error(`upgrade_photos_setup: ${JSON.stringify(grants)}`)
+    return grants
+  })
   const containerBefore = step('base-container', container)
   step('head-release-install', () => {
     run('xcrun', ['simctl', 'terminate', device, appId], { tolerate: true })
@@ -301,6 +383,31 @@ function ios() {
   })
   observe('locale', viaFlow('locale'))
   observe('theme', viaFlow('theme'))
+  observe('photoGrant', () => {
+    const after = iosPhotoGrants()
+    const pass = after.addOnly && !after.read
+    return {
+      pass,
+      detail: `before ${JSON.stringify(photosBefore)}, after ${JSON.stringify(after)}`,
+    }
+  })
+  observe('photoSave', realPngSave)
+  observe('photoDenied', () => {
+    // Revoking a grant ends the app on iOS; it is opened again before the composer.
+    simctl('privacy', device, 'revoke', 'photos-add', appId)
+    run('xcrun', ['simctl', 'terminate', device, appId], { tolerate: true })
+    simctl('launch', device, appId)
+    const before = savedOriginals()
+    shareFlow('release-open-outfit')
+    shareFlow('permanent')
+    const added = savedOriginals().filter((file) => !before.includes(file))
+    return {
+      pass: added.length === 0,
+      detail: added.length
+        ? `a denied save added ${added.length} image(s)`
+        : 'Save showed the permanent denial and added nothing',
+    }
+  })
 }
 
 const started = Date.now()

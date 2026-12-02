@@ -2,6 +2,8 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-43-realtime-engagement-and-push-notifications
 // Learning path Step 82: Suggested Community descriptions.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-82-suggested-community-descriptions
+// Learning path Step 119: Expo SDK 56 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
 import { afterEach, expect, it, vi } from 'vitest'
 import {
   withCommunityDescriptionDeadline,
@@ -174,4 +176,61 @@ it('skips dispatch when the clock advances to the deadline before the queued cal
   await expect(flight).rejects.toMatchObject({ name: 'TimeoutError' })
   expect(request).not.toHaveBeenCalled()
   expect(vi.getTimerCount()).toBe(0)
+})
+
+// Story 6.15c AC2 (T6): on SDK 56 the native global fetch is `expo/fetch`. A request it cancels
+// rejects with its own FetchError ("fetch failed: ..."), a plain Error, where React Native's fetch
+// rejected with an AbortError. Callers tell a deadline or cancellation from a transport failure
+// by that name (style-one-piece revokes the photo anchor on it), so the deadline keeps the
+// AbortError a cancelled request always produced, whatever the transport throws.
+class ExpoFetchError extends Error {
+  constructor(message: string) {
+    super(`fetch failed: ${message}`)
+  }
+}
+/** A request that rejects the way expo/fetch does once its signal aborts. */
+const expoFetchRequest = (signal: AbortSignal) =>
+  new Promise<never>((_, reject) => {
+    signal.addEventListener('abort', () =>
+      reject(new ExpoFetchError('The operation was aborted.'))
+    )
+  })
+
+it.each(['timeout', 'caller'] as const)(
+  'a %s abort that expo/fetch rejects as a plain error settles as an AbortError',
+  async (mode) => {
+    vi.useFakeTimers()
+    const owner = new AbortController()
+    const flight = withRequestDeadline(2000, [owner.signal], expoFetchRequest)
+    const settled = flight.catch((error: unknown) => error)
+    if (mode === 'timeout') await vi.advanceTimersByTimeAsync(2000)
+    else owner.abort()
+    const error = (await settled) as Error
+    expect(error).toBeInstanceOf(Error)
+    expect(error.name).toBe('AbortError')
+    expect(error.cause).toBeInstanceOf(ExpoFetchError)
+    expect(vi.getTimerCount()).toBe(0)
+  }
+)
+
+it('an AbortError from the transport passes through unchanged', async () => {
+  vi.useFakeTimers()
+  const owner = new AbortController()
+  const original = Object.assign(new Error('Aborted'), { name: 'AbortError' })
+  const flight = withRequestDeadline(2000, [owner.signal], (signal) => {
+    return new Promise<never>((_, reject) => {
+      signal.addEventListener('abort', () => reject(original))
+    })
+  })
+  const settled = flight.catch((error: unknown) => error)
+  owner.abort()
+  expect(await settled).toBe(original)
+})
+
+it('a transport failure before any abort is not renamed', async () => {
+  vi.useFakeTimers()
+  const failure = new ExpoFetchError('Network request failed')
+  await expect(withRequestDeadline(2000, [], () => Promise.reject(failure))).rejects.toBe(
+    failure
+  )
 })

@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// Learning path Step 119: Expo SDK 56 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
 // Story 6.5 owner: N1/N2 native acceptance runner for the isolated com.couturecast.story65 build.
 
 /**
@@ -573,6 +575,23 @@ async function terminateKeepingNotification() {
   await waitFor('the app process to end', () => !appRunning(), { timeout: 15_000 })
 }
 
+// Since the SDK 55 merge a cold Android tap has landed on the dev launcher home with the app's
+// recent entry listed, and the artifact held no device log to say why. Only the launch path is
+// kept: the dev launcher, the activity manager's starts and deaths, crashes and
+// expo-notifications. App JavaScript logs are left out, so no session value reaches the upload.
+const LAUNCH_LOG =
+  /devlauncher|dev-launcher|ActivityTaskManager|ActivityManager|AndroidRuntime|expo-notifications|NotificationForwarder|ReactHost|ReactInstance|FATAL/i
+
+/** The filtered device log of one tap case, written beside its evidence (Android only). */
+function saveLaunchLog(label) {
+  if (platform !== 'android') return
+  const out = run(adbPath, ['-s', device, 'logcat', '-d', '-v', 'threadtime'], {
+    allowFail: true,
+  }).stdout
+  const lines = out.split('\n').filter((line) => LAUNCH_LOG.test(line))
+  fs.writeFileSync(path.join(evidence, `logcat-${label}.txt`), `${lines.join('\n')}\n`)
+}
+
 function androidNotificationCount() {
   // dumpsys can fail transiently while the emulator is loaded; callers poll, so count 0.
   const out = run(
@@ -890,6 +909,8 @@ async function tap() {
   // Every case starts from a stopped app: force-stop also clears earlier notifications, so
   // the shade holds exactly this case's notification and never a group summary.
   stopApp()
+  if (platform === 'android')
+    run(adbPath, ['-s', device, 'logcat', '-c'], { allowFail: true })
   openApp()
   maestro('open-app.yaml', `ready-${label}`, localeEnv('en-US'))
   maestro('set-locale.yaml', `locale-${label}`, localeEnv(locale))
@@ -940,9 +961,11 @@ async function tap() {
   } catch (error) {
     // End the push trigger even when the flow fails, then report the flow failure.
     await finishPush().catch(() => undefined)
+    saveLaunchLog(label)
     throw error
   }
   await finishPush()
+  saveLaunchLog(label)
   captureHierarchy(label)
   const result = {
     case: name,

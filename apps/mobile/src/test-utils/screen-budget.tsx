@@ -21,7 +21,7 @@ import {
   type ScreenBudgetMeasurement,
   type ScreenBudgetScreen,
 } from '@couture/utils'
-import { DefaultTheme, ThemeProvider } from '@react-navigation/native'
+import { DefaultTheme, ThemeProvider } from 'expo-router/react-navigation'
 import { act } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { View } from 'react-native'

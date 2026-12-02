@@ -1,6 +1,8 @@
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-103-repair-mobile-nightly-home-and-share-witnesses
+// Learning path Step 119: Expo SDK 56 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
 //
 // F-00: the oracle judged on recorded and derived hierarchies before it judges any device run.
 import assert from 'node:assert/strict'
@@ -123,6 +125,8 @@ describe('fixExpectedFor', () => {
   test('expects the fix from React Native 0.87.0', () => {
     assert.equal(fixExpectedFor('0.81.5'), false)
     assert.equal(fixExpectedFor('0.83.10'), false)
+    // Story 6.15c: SDK 56 (React Native 0.85.3) is still below the fix.
+    assert.equal(fixExpectedFor('0.85.3'), false)
     assert.equal(fixExpectedFor('0.86.3'), false)
     assert.equal(fixExpectedFor('0.87.0-rc.0'), false)
     assert.equal(fixExpectedFor('0.87.0'), true)
@@ -1110,12 +1114,11 @@ describe('assertLiveFontProof', () => {
   })
 
   test('below 0.87 an early correct relayout passes and flags the baseline for review', () => {
-    const result = assertLiveFontProof({
-      reactNativeVersion: '0.83.10',
-      ...fixedChange(),
-    })
-    assert.equal(result.verdict, 'fixed')
-    assert.equal(result.baselineReview, true)
+    for (const reactNativeVersion of ['0.83.10', '0.85.3']) {
+      const result = assertLiveFontProof({ reactNativeVersion, ...fixedChange() })
+      assert.equal(result.verdict, 'fixed')
+      assert.equal(result.baselineReview, true)
+    }
   })
 
   test('a restored screen is red at every version', () => {
