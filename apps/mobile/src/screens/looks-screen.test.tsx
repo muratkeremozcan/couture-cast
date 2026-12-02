@@ -24,6 +24,8 @@ import {
   memberLookbookDraftKey,
   plannerTimeSlotsPreferenceKey,
   SAMPLE_CATALOG,
+  serializePlannerTimeSlots,
+  type PlannerTimeSlots,
 } from '@couture/utils'
 import {
   act,
@@ -1553,37 +1555,47 @@ describe('Native Looks tab (Story CC-7.12)', () => {
   })
 
   describe('[7.12-NAT-030] Plan', () => {
-    it('[P0] [FIGURE-NATIVE-PLAN] previews a selected date with the current reshuffle result', async () => {
+    // FIGURE-NATIVE-PLAN runs as four focused journeys. Each userEvent action is a real
+    // Playwright round trip that takes 1 to 3 s while the full suite loads the host; the single
+    // 18-action journey these replace timed out at 15 s mid-flow. Each journey below arranges its
+    // starting state (the open segment, the stored times of day) directly, so only the steps it
+    // proves are clicks.
+    const date = '2026-11-20'
+    const failedDate = '2026-11-21'
+    const nextDate = '2026-11-22'
+    const readyDay = (planDate: string, version: number): PlannerReadyDay => ({
+      status: 'ready',
+      planDate,
+      version,
+      weather: {
+        confidence: 'hourly',
+        freshness: 'fresh',
+        condition: 'clear',
+        temperatureLow: 12,
+        temperatureHigh: 20,
+      },
+      isStarterWardrobe: false,
+      outfits: (['morning', 'midday', 'evening'] as const).map((scenario) => {
+        const id = `${planDate}-${scenario}-v${version}`
+        return {
+          id: `outfit-${id}`,
+          scenario,
+          garmentIds: [id],
+          reasoningBadges: [],
+          comfortNotes: `Light layer version ${version}.`,
+          displayGarments: [{ id, category: 'outerwear', imageAccess: null }],
+          shopThisLook: null,
+        }
+      }),
+    })
+
+    /**
+     * Opens Looks on the fold scene with a week whose only ready days are `date` and `nextDate`;
+     * `date` reshuffles from version 1 to 2. `segment` is where the tab params start.
+     */
+    async function openPlanWeek(segment: 'saved' | 'plan') {
       await setFoldViewport()
-      const date = '2026-11-20'
-      const failedDate = '2026-11-21'
-      const nextDate = '2026-11-22'
-      const readyDay = (planDate: string, version: number): PlannerReadyDay => ({
-        status: 'ready',
-        planDate,
-        version,
-        weather: {
-          confidence: 'hourly',
-          freshness: 'fresh',
-          condition: 'clear',
-          temperatureLow: 12,
-          temperatureHigh: 20,
-        },
-        isStarterWardrobe: false,
-        outfits: (['morning', 'midday', 'evening'] as const).map((scenario) => {
-          const id = `${planDate}-${scenario}-v${version}`
-          return {
-            id: `outfit-${id}`,
-            scenario,
-            garmentIds: [id],
-            reasoningBadges: [],
-            comfortNotes: `Light layer version ${version}.`,
-            displayGarments: [{ id, category: 'outerwear', imageAccess: null }],
-            shopThisLook: null,
-          }
-        }),
-      })
-      tabParams.set({ segment: 'saved' })
+      tabParams.set({ segment })
       serveFeed({ looks: [look('look-1', at(20))] })
       server.use(
         http.get(PLANNER_ROUTE, () =>
@@ -1621,17 +1633,34 @@ describe('Native Looks tab (Story CC-7.12)', () => {
         })
       )
       await openLooks(WithFoldScene)
-      await userEvent.click(segmentTab('plan'))
-      expectOpenSegment('plan')
+    }
+
+    /** The first ready day and its single preview entry, once Plan has painted the week. */
+    async function planEntries() {
       const day = within(await screen.findByTestId(`planner-day-${date}`))
       const preview = screen.getByTestId(`planner-preview-outfit-${date}`)
+      expect(screen.getAllByTestId(/^planner-preview-outfit-/)).toEqual([preview])
+      return { day, preview }
+    }
+
+    /** The member's stored times of day, as the chooser saves them. */
+    const storeTimesOfDay = (slots: PlannerTimeSlots) =>
+      localStorage.setItem(
+        plannerTimeSlotsPreferenceKey(MEMBER),
+        serializePlannerTimeSlots(slots)
+      )
+
+    it('[P0] [FIGURE-NATIVE-PLAN] previews the first ready date from the Plan entry and returns focus on close', async () => {
+      await openPlanWeek('saved')
+      await userEvent.click(segmentTab('plan'))
+      expectOpenSegment('plan')
+      const { day, preview } = await planEntries()
       const reshuffle = day.getByTestId(`planner-reshuffle-${date}`)
       expectFirstContentInFold(
         reshuffle,
         'first Plan daily action with the preview entry'
       )
       expect(screen.queryByTestId('outfit-figure')).toBeNull()
-      expect(screen.getAllByTestId(/^planner-preview-outfit-/)).toEqual([preview])
       await userEvent.click(preview)
       const dialog = await screen.findByRole('dialog', {
         name: /^Preview outfit for .+/i,
@@ -1650,6 +1679,12 @@ describe('Native Looks tab (Story CC-7.12)', () => {
       await userEvent.click(within(dialog).getByTestId('planner-outfit-preview-close'))
       await waitFor(() => expect(screen.queryByTestId('outfit-figure')).toBeNull())
       await waitFor(() => expect(preview).toHaveFocus())
+    })
+
+    it('[P0] [FIGURE-NATIVE-PLAN] previews only the times of day the member just chose', async () => {
+      await openPlanWeek('plan')
+      expectOpenSegment('plan')
+      const { preview } = await planEntries()
 
       const chooser = screen.getByTestId('planner-time-of-day')
       await userEvent.click(chooser)
@@ -1670,20 +1705,22 @@ describe('Native Looks tab (Story CC-7.12)', () => {
       ])
       await userEvent.click(eveningOnly.getByTestId('planner-outfit-preview-close'))
       await waitFor(() => expect(preview).toHaveFocus())
+    })
 
-      await userEvent.click(chooser)
-      await userEvent.click(screen.getByRole('checkbox', { name: 'Morning' }))
-      await userEvent.click(chooser)
+    it('[P0] [FIGURE-NATIVE-PLAN] previews a selected date with the current reshuffle result', async () => {
+      storeTimesOfDay(['morning', 'evening'])
+      await openPlanWeek('plan')
+      expectOpenSegment('plan')
+      const { day, preview } = await planEntries()
 
-      await userEvent.click(reshuffle)
+      await userEvent.click(day.getByTestId(`planner-reshuffle-${date}`))
       await waitFor(() =>
         expect(day.getAllByText('Light layer version 2.').length).toBeGreaterThan(0)
       )
       await userEvent.click(preview)
-      const updatedDialog = await screen.findByRole('dialog', {
-        name: /^Preview outfit for .+/i,
-      })
-      const updated = within(updatedDialog)
+      const updated = within(
+        await screen.findByRole('dialog', { name: /^Preview outfit for .+/i })
+      )
       const figure = updated.getByTestId('outfit-figure')
       expect(figurePieceIds(figure)).toEqual([`${date}-morning-v2`])
       expect(within(figure).getByTestId('outfit-figure-fallback-0')).toBeVisible()
@@ -1697,16 +1734,30 @@ describe('Native Looks tab (Story CC-7.12)', () => {
       expect(evening).toHaveFocus()
       expect(evening).toHaveAttribute('aria-pressed', 'true')
       expect(figurePieceIds(figure)).toEqual([`${date}-evening-v2`])
+    })
 
-      const nextChoice = updated.getByTestId(`planner-preview-date-${nextDate}`)
+    it('[P0] [FIGURE-NATIVE-PLAN] switches the preview to another ready date and returns focus on close', async () => {
+      storeTimesOfDay(['morning', 'evening'])
+      await openPlanWeek('plan')
+      expectOpenSegment('plan')
+      const { preview } = await planEntries()
+
+      await userEvent.click(preview)
+      const dialog = await screen.findByRole('dialog', {
+        name: /^Preview outfit for .+/i,
+      })
+      const choices = within(dialog)
+      const figure = choices.getByTestId('outfit-figure')
+      await userEvent.click(choices.getByRole('button', { name: 'Evening' }))
+      expect(figurePieceIds(figure)).toEqual([`${date}-evening-v1`])
+
+      const nextChoice = choices.getByTestId(`planner-preview-date-${nextDate}`)
       await userEvent.click(nextChoice)
       expect(nextChoice).toHaveAttribute('aria-pressed', 'true')
-      expect(updatedDialog).toHaveAccessibleName(
-        `Preview outfit for ${nextChoice.textContent}`
-      )
-      await userEvent.click(updated.getByRole('button', { name: 'Morning' }))
+      expect(dialog).toHaveAccessibleName(`Preview outfit for ${nextChoice.textContent}`)
+      await userEvent.click(choices.getByRole('button', { name: 'Morning' }))
       expect(figurePieceIds(figure)).toEqual([`${nextDate}-morning-v1`])
-      await userEvent.click(updated.getByTestId('planner-outfit-preview-close'))
+      await userEvent.click(choices.getByTestId('planner-outfit-preview-close'))
       await waitFor(() => expect(preview).toHaveFocus())
     })
 
