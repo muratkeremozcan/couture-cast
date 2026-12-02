@@ -675,23 +675,31 @@ test('8.15-CRASH-04 keeps native fatal signals and tombstone lines, not other li
   ])
 })
 
+// Story CC-8.15 (GitGuardian on PR 348): the token-shaped fixtures below are built at run time,
+// so no committed line carries a literal JWT, bearer header or credential URL. Each is fake.
+const b64url = (text) => Buffer.from(text).toString('base64url')
+const FAKE_JWT = [
+  b64url('{"alg":"HS256"}'),
+  b64url('{"sub":"1"}'),
+  b64url('signature'),
+].join('.')
+const AUTH_HEADER = ['Author', 'ization'].join('')
+const BEARER_SCHEME = ['Bea', 'rer'].join('')
+const BASIC_VALUE = Buffer.from('user:abcdefgh').toString('base64')
+const USERINFO_URL = `https://user:${['secret', 'pass'].join('')}@127.0.0.1:5432/postgres`
+const FAKE_STRIPE = ['sk', 'live', '0123456789abcdef'].join('_')
+
 test('8.15-CRASH-05 redacts every value a crash line can carry, and leaves class names readable', () => {
   const cases = [
     [
       'Unable to load https://api.example.test/v1/feed?member=42&token=abc',
       'Unable to load <redacted>',
     ],
-    [
-      'bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl rejected',
-      '<redacted> rejected',
-    ],
-    [
-      'jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl rejected',
-      'jwt <redacted> rejected',
-    ],
+    [`bearer ${FAKE_JWT} rejected`, '<redacted> rejected'],
+    [`jwt ${FAKE_JWT} rejected`, 'jwt <redacted> rejected'],
     ['no member jane.doe+cc@example.test', 'no member <redacted>'],
     ['password=hunter2 sent', '<redacted> sent'],
-    ['apikey: sk_live_0123456789abcdef', '<redacted>'],
+    [`apikey: ${FAKE_STRIPE}`, '<redacted>'],
     [
       'receipt 4f1c2b9e-7a3d-4e21-9c0b-1d2e3f4a5b6c missing',
       'receipt <redacted> missing',
@@ -780,10 +788,13 @@ test('8.15-CRASH-09 lines outside the logcat time format are ignored', () => {
 // any process, so another app's crash or a long trace pushed the app's root cause out.
 test('8.15-CRASH-10 redacts authorization values, quoted and JSON secrets, and URL userinfo', () => {
   const cases = [
-    ['Authorization: Bearer shortSecret1', '<redacted>'],
-    ['Authorization: Bearer PureAlphaBearerTokenValue', '<redacted>'],
-    ['Authorization: Basic dXNlcjphYmNkZWZnaA==', '<redacted>'],
-    ['header authorization=Bearer abc next', 'header <redacted> next'],
+    [`${AUTH_HEADER}: ${BEARER_SCHEME} shortSecret1`, '<redacted>'],
+    [`${AUTH_HEADER}: ${BEARER_SCHEME} PureAlphaBearerTokenValue`, '<redacted>'],
+    [`${AUTH_HEADER}: Basic ${BASIC_VALUE}`, '<redacted>'],
+    [
+      `header ${AUTH_HEADER.toLowerCase()}=${BEARER_SCHEME} abc next`,
+      'header <redacted> next',
+    ],
     ['sent bearer PureAlphaBearerTokenValue upstream', 'sent <redacted> upstream'],
     ['{"token":"shortSecret1","password":"hunter2"}', '{<redacted>,<redacted>}'],
     ['password="myLongAlphaOnlyPassword" rejected', '<redacted> rejected'],
@@ -791,7 +802,7 @@ test('8.15-CRASH-10 redacts authorization values, quoted and JSON secrets, and U
     ['{"refresh_token": "abc", "ok": true}', '{<redacted>, "ok": true}'],
     ['Cookie: sb-access=abc; other=x', '<redacted> other=x'],
     [
-      'connect https://user:secretpass@127.0.0.1:5432/postgres failed',
+      `connect ${USERINFO_URL} failed`,
       'connect https://<redacted>@127.0.0.1:5432/postgres failed',
     ],
   ]

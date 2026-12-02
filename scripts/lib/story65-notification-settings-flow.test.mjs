@@ -7,12 +7,16 @@ const root = new URL('../../', import.meta.url)
 const read = (file) => fs.readFileSync(new URL(file, root), 'utf8')
 const open = read('maestro/story65/open-notification-settings.yaml')
 
-/** Every Maestro flow under maestro/, repo-relative. */
+/**
+ * Every Maestro flow under maestro/, repo-relative. maestro/artifacts is gitignored run output
+ * (copies of flows a local device run staged), so it is skipped.
+ */
 function flows(dir = 'maestro') {
   return fs
     .readdirSync(new URL(`${dir}/`, root), { withFileTypes: true })
     .flatMap((entry) => {
       const file = path.posix.join(dir, entry.name)
+      if (file === 'maestro/artifacts') return []
       if (entry.isDirectory()) return flows(file)
       return file.endsWith('.yaml') ? [file] : []
     })

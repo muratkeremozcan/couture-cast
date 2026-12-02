@@ -3,7 +3,7 @@ title: 'Story CC-8.15: GitHub Actions cache budget'
 type: chore
 ticket: '8-15-actions-cache-budget'
 created: '2026-12-02'
-status: in-review
+status: done
 baseline_revision: '04158f54efe4325c215582d6ec55fc5d975da965'
 route: full
 route_source: auto
