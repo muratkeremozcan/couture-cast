@@ -512,6 +512,35 @@ describe('Step 101 native photo privacy', () => {
     expect(boundary.save.mock.calls[0]?.[0].sha256).not.toBe(card.sha256)
   })
 
+  // PR 337 mobile coverage red (job 143090474373): the failure handler asked for the Retry focus
+  // in the next frame, and a frame that ran before React committed the failed render read the
+  // Retry button's ref while it was still unattached, so focus went nowhere (tag 41 here). Every
+  // frame runs at once in this case, which is the worst order a device can produce.
+  it('101-EDIT: an encoder failure focuses Retry even when the next frame runs before the commit', async () => {
+    await openEditor()
+    await waitFor(() => expect(boundary.focus).toHaveBeenCalledWith(55))
+    await placeCoverWithButtons()
+    vi.mocked(coverShareCardFaces).mockRejectedValueOnce(
+      new Error('synthetic encode failure')
+    )
+    boundary.focus.mockClear()
+    const frame = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((callback: FrameRequestCallback) => {
+        callback(performance.now())
+        return 0
+      })
+    try {
+      await click('review-covers')
+      await screen.findByTestId('share-card-retry-preview')
+      await waitFor(() => expect(boundary.focus).toHaveBeenCalledWith(52))
+    } finally {
+      frame.mockRestore()
+    }
+    expect(boundary.focus).not.toHaveBeenCalledWith(41)
+    expectExportsBlocked()
+  })
+
   it('101-OWNER: same-source re-verification preserves intent and revokes approval', async () => {
     const access = new ShareCardSourceAccess(true)
     await openEditor({ sourceAccess: access })
