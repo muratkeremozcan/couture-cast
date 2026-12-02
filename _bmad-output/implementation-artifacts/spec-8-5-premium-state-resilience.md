@@ -222,8 +222,13 @@ bump, since the wire is identical. `info.version` takes a patch bump to 1.14.1, 
 operation carries `x-optic-accepted-change: cc-8-5-premium-theme-components`, honored only by
 the object-form `exclude_operations_with_extension` entry in `optic.dev.yml` that lists exactly
 that value, so a tag alone exempts nothing. The exclusion covers that one operation while the tag
-stays; `5.3-CONTRACT-15` and `premium-theme-sdk.spec.ts` pin its request and response shapes, so
-a later change to the operation still fails tests. **Optic diff review (AC2):** against main
+stays, so `packages/api-client/testing/optic-accepted-change-guard.spec.ts` pins it: the
+generated and the checked-in PUT operation, every `$ref` resolved (request body, parameters,
+each response status and body, security), must equal the literal pin
+`testing/pins/optic-accepted-put-premium-theme.json`; exactly the pinned operations may carry
+the marker; and `optic.dev.yml` may list only pinned values in one object-form entry. Seven
+counterexamples (dropped enum value, non-nullable `theme`, changed status, marker on the GET,
+unreviewed config value, blanket exclusion, drifted checked-in document) each fail it. **Optic diff review (AC2):** against main
 `d76888103` with the repo config: 2 operations changed, both premium theme; `GET` response
 `data.theme` changed, checks 3/3 passed; `PUT` request `theme` and response `data.theme` changed
 plus `/x-optic-accepted-change added`, excluded by the reviewed acceptance. Without the tag the
