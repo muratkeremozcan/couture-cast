@@ -56,6 +56,9 @@ async function create() {
     // the three auth.users columns the operator command reads to resolve its admin.
     // Supabase's real auth schema lives in the default database only; the stack signs
     // members in with the local E2E bearer, so no other auth table is needed.
+    // Story 8.1: the auth_user_id migration backfills from auth.users whenever the table
+    // exists and filters on email_confirmed_at, deleted_at and is_anonymous, so the stub
+    // carries those Supabase columns too (empty here, so nothing is linked).
     await client.query(`
       CREATE SCHEMA auth;
       CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $fn$
@@ -67,7 +70,14 @@ async function create() {
       GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
       ALTER DEFAULT PRIVILEGES IN SCHEMA public
         GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO authenticated;
-      CREATE TABLE auth.users (id uuid PRIMARY KEY, email text, raw_app_meta_data jsonb);
+      CREATE TABLE auth.users (
+        id uuid PRIMARY KEY,
+        email text,
+        raw_app_meta_data jsonb,
+        email_confirmed_at timestamptz,
+        deleted_at timestamptz,
+        is_anonymous boolean NOT NULL DEFAULT false
+      );
     `)
   } finally {
     await client.end()
