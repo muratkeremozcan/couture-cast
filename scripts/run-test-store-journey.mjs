@@ -28,7 +28,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { waitForExpoStatus } from './lib/expo-dev-server.mjs'
+import { waitForExpoStatus, warmLaunchBundle } from './lib/expo-dev-server.mjs'
 import {
   collectEvidence,
   findAapt2,
@@ -47,7 +47,9 @@ import {
   journeyOptions,
   journeySteps,
   JourneyError,
+  flowFailureEvidence,
   premiumStatusPatterns,
+  redactMessage,
   signerSha256,
 } from './lib/test-store-journey.mjs'
 import {
@@ -233,7 +235,19 @@ async function startMetro() {
   )
   // Metro leads its own process group; the group is stopped on any exit while a member lives.
   guard.child('metro', metro, { group: true })
-  await waitForExpoStatus(`http://127.0.0.1:${metroPort}`, 180_000)
+  const base = `http://127.0.0.1:${metroPort}`
+  await waitForExpoStatus(base, 180_000)
+  // Story 6.15b (learning path Step 111): the cold `--clear` build happens here, before the open
+  // step, and never inside open-app.yaml's wait for the tab bar (expo-dev-server.mjs
+  // warmLaunchBundle). minifiedDebuggable asks Metro for the same entry without the manifest and
+  // reuses the transforms this build made.
+  try {
+    return await warmLaunchBundle(base, platform)
+  } catch (error) {
+    throw new JourneyError('test_store_metro_bundle_unavailable', error.message, {
+      cause: error,
+    })
+  }
 }
 
 const devClientUrl = `mobile://expo-development-client/?url=${encodeURIComponent(`http://127.0.0.1:${metroPort}`)}`
@@ -399,12 +413,31 @@ const io = {
       port: proxyPort,
       headers: bypassHeaders,
     })
-    await startMetro()
+    const metroBundle = await startMetro()
     startDeviceLog()
-    return { userId: member.userId, ledger }
+    return { userId: member.userId, ledger, metroBundle }
   },
   launch,
-  flow: async (name) => flow(name),
+  // A failed flow keeps what explains it: the tail of Maestro's own output and the screen the
+  // device showed after it, both redacted (flowFailureEvidence) and scanned with the rest of the
+  // evidence before any upload.
+  flow: async (name) => {
+    try {
+      flow(name)
+    } catch (error) {
+      let hierarchy = null
+      try {
+        hierarchy = maestroRun(['--device', device, 'hierarchy'], { timeout: 60_000 })
+      } catch {
+        // No screen read; the Maestro tail still goes to the evidence.
+      }
+      error.diagnostics = flowFailureEvidence({
+        output: error.output ?? error.message,
+        hierarchy,
+      })
+      throw error
+    }
+  },
   hierarchy: async () => maestroRun(['--device', device, 'hierarchy']),
   serverState: () => serverState(api, member.token),
   waitForPaid: () =>
@@ -488,24 +521,33 @@ const { writeManifest } = await import(
 // reads that commit's inputs from git; only a build of this checkout's HEAD is held to a clean
 // tree here, as writeManifest refuses any other commit under that rule.
 const headSha = rev('HEAD')
-const manifests = writeArtifactManifests({
-  out,
-  cwd: root,
-  manifest: (options) =>
-    writeManifest({ ...options, requireClean: options.rev === headSha }),
-  artifacts: [
-    { name: `${label}-installed`, file: artifact, rev: buildSha },
-    ...(overInstallArtifact
-      ? [
-          {
-            name: `${label}-over-install`,
-            file: overInstallArtifact,
-            rev: rev(option('over-install-sha', 'HEAD')),
-          },
-        ]
-      : []),
-  ],
-})
+// A manifest that cannot be written (a dirty input, an unreadable artifact) still fails the run,
+// after the report: the journey's records, a failed step's Maestro tail and screen among them,
+// reach the evidence either way (Story 6.15b, learning path Step 111).
+let manifests = []
+let manifestError
+try {
+  manifests = writeArtifactManifests({
+    out,
+    cwd: root,
+    manifest: (options) =>
+      writeManifest({ ...options, requireClean: options.rev === headSha }),
+    artifacts: [
+      { name: `${label}-installed`, file: artifact, rev: buildSha },
+      ...(overInstallArtifact
+        ? [
+            {
+              name: `${label}-over-install`,
+              file: overInstallArtifact,
+              rev: rev(option('over-install-sha', 'HEAD')),
+            },
+          ]
+        : []),
+    ],
+  })
+} catch (error) {
+  manifestError = error
+}
 const report = {
   platform,
   device,
@@ -524,6 +566,9 @@ const report = {
   records: result.records,
   proxyLog: proxy?.log ?? [],
   manifests: manifests.map((file) => path.basename(file)),
+  ...(manifestError
+    ? { manifestError: redactMessage(String(manifestError.message).split(':')[0]) }
+    : {}),
 }
 // Android logcat is a raw log too: kept in the private dir for diagnosis.
 if (platform === 'android') {
@@ -548,4 +593,5 @@ writeRunOutputs({
 console.log(
   JSON.stringify({ label, verdict: result.verdict, wallSeconds: report.wallSeconds })
 )
+if (manifestError) throw manifestError
 process.exitCode = result.verdict.pass ? 0 : 1

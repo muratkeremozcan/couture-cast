@@ -9,7 +9,8 @@
 // `io` is:
 //   preflight()         -> { userId, token, ledger } after the unpaid and plain-member checks
 //   launch()            opens the installed app on the journey's Metro
-//   flow(name)          runs maestro/test-store/<name>.yaml; throws on a failed step
+//   flow(name)          runs maestro/test-store/<name>.yaml; throws on a failed step, with
+//                       `diagnostics` (flowFailureEvidence) when it can say what the device showed
 //   hierarchy()         the device's view hierarchy as text
 //   serverState()       -> { subscription, access } for the member
 //   waitForPaid()       -> state once assertServerPaid holds (the webhook may lag the UI)
@@ -89,7 +90,12 @@ export async function runJourney({ steps, io, server, platform, appId, metroEnv 
       const state = await io.serverState()
       assertNonComplimentary(state.access)
       assertServerUnpaid(state)
-      return { memberRef: memberRef(member.userId), ledger: member.ledger }
+      return {
+        memberRef: memberRef(member.userId),
+        ledger: member.ledger,
+        // How long Metro took to build the launch bundle before the app opened.
+        ...(member.metroBundle ? { metroBundle: member.metroBundle } : {}),
+      }
     },
     open: async () => {
       await io.launch()
@@ -222,6 +228,8 @@ export async function runJourney({ steps, io, server, platform, appId, metroEnv 
           pass: false,
           error: error.code ?? redactMessage(String(error.message).split(':')[0]),
           message: redactMessage(error.message),
+          // A failed flow's Maestro tail and screen, already redacted (flowFailureEvidence).
+          ...(error.diagnostics ? { diagnostics: error.diagnostics } : {}),
         })
       )
       break
