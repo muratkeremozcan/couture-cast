@@ -1,6 +1,8 @@
 # Couture Cast Learning Path (step by step)
 
 Updated: 2026-12-02.
+Added Step 117 for the Epic 8 closeout (PR #347), and brought `Current position` and the plain
+English table up to Steps 104 to 116.
 Added Step 116 for the community worker image re-baseline.
 Added Step 115 for CC-8.8, CI coverage gaps.
 Added Step 111 for the Expo SDK 55 upgrade.
@@ -199,11 +201,21 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: [Step 110](#step-110-contract-and-integration-test-reliability).
+- Latest step: [Step 117](#step-117-epic-8-closeout).
+  One closing pull request after the Epic 8 and CC-6.15b merges: fix the reds the merged stories
+  left on `main`, record the evidence they still owed, and bring this map up to date.
+- Previous completed step: [Step 116](#step-116-community-worker-image-re-baseline).
+  Build both worker images from one prune library, trace the community worker, and state the real
+  crash-recovery bound.
+- Previous completed step: [Step 115](#step-115-ci-coverage-gaps).
+  Run the Story 6.5 lanes, a shipped-dependency audit, a schema drift gate and the premium theme
+  device flows in CI.
+- Previous completed step: [Step 111](#step-111-expo-sdk-55-upgrade).
+  Move the mobile app to Expo SDK 55 and React 19.2, the first of four one-SDK steps toward the
+  live font-size fix. Steps 112 to 114 are kept for CC-6.15c to CC-6.15e, `ready-for-dev`.
+- Previous completed step: [Step 110](#step-110-contract-and-integration-test-reliability).
   Make a green contract or integration check mean the code ran: distinct Pact ports, no retry,
   and a schema gate that fails by default.
-- Previous completed step: [Step 104](#step-104-email-signup-and-database-identity-safety).
-  Prove the email address before an account or birthdate exists, and bind rows to one identity.
 - Previous completed step: [Step 109](#step-109-test-data-hygiene).
   Put every throwaway account in `@synthetic.test` and sweep it with `npm run db:sweep-synthetic`.
 - Previous completed step: [Step 108](#step-108-premium-state-resilience).
@@ -215,6 +227,8 @@ Read it before changing or adding a numbered step.
   Re-screen a failed post, seek the feed index, sweep orphaned photos and count queue jobs.
 - Previous completed step: [Step 105](#step-105-ai-look-ideas-on-a-direct-openai-provider).
   Send look ideas to one pinned OpenAI snapshot with `store: false`, behind the same switches.
+- Previous completed step: [Step 104](#step-104-email-signup-and-database-identity-safety).
+  Prove the email address before an account or birthdate exists, and bind rows to one identity.
 - Previous completed step: [Step 102](#step-102-find-display-preferences-and-read-today-weather).
   Find display preferences, read Today weather, and preview outfits with short bottoms.
 - Previous completed step: Step 101, Cover faces in the native Community Share card. Its
@@ -252,7 +266,7 @@ Read it before changing or adding a numbered step.
 - Previous completed step: Step 89, Story CC-7.32, Closet insights, merged on `main` as `684d4c02` (PR #316).
 - Previous completed step: Step 58, production status and nightly health, the project close on 2026-11-19, merged on `main` (including its production follow-ups: image uploads straight to storage, hosted wardrobe workers and manual tagging, community lookbook fix, advisor erase and planner week races, and production profile/location checks).
   It has no story; its `Evidence boundaries` section names what only GitHub's runners can prove.
-  Delivery for Epic 6 stays `in-progress` while `6-15b-expo-sdk-55-58-upgrade` stays `backlog`.
+  Delivery for Epic 6 stays `in-progress` while CC-6.15c to CC-6.15e stay `ready-for-dev`.
 - Step 57, Story 6.17, Google sign-in, status `done`, merged as `5bd54123` (PR #238) on 2026-11-15.
   Its plan is `_bmad-output/implementation-artifacts/spec-6-17-google-sign-in.md`.
   Step 57 was written before review and merge, and its `Evidence boundaries` section says what ran and what did not.
@@ -432,11 +446,17 @@ Read it before changing or adding a numbered step.
 |  101 | Cover faces on the phone. Save or share the exact edited card you review.    |
 |  102 | Find display preferences and read Today weather.                             |
 |  103 | Check Today Details and return from native Share to the same Community post. |
+|  104 | Verify an email before the account exists; bind each row to one identity.    |
 |  105 | Send look ideas straight to one pinned OpenAI model that stores nothing.     |
 |  106 | Re-screen failed posts, page fast, sweep stray photos, count queue jobs.     |
 |  107 | Check the affiliate catalog weekly; show the neutral card when it fails.     |
 |  108 | Retry a failed plan read, see plan changes live, Winter Metallic's gradient. |
 |  109 | Keep test accounts in one sweepable domain; run commerce specs in parallel.  |
+|  110 | Make a green contract or integration check mean the code really ran.         |
+|  111 | Move the app to Expo SDK 55, the first step toward live text growth.         |
+|  115 | Run the notification lanes, audit, drift gate and theme flows in CI.         |
+|  116 | Build worker images one way, trace screening, state the real crash bound.    |
+|  117 | Close Epic 8: fix what the merges broke and record the missing evidence.     |
 
 ## Special feature: AI garment tagging
 
@@ -25051,3 +25071,77 @@ its release gate.
 - [Release gate spec](../../apps/api/integration/community-worker-release-gate.spec.ts) and
   [wardrobe image spec](../../apps/api/integration/wardrobe-worker-image.spec.ts) cover the input
   set, the image graph and the Dockerfiles.
+
+## Step 117: Epic 8 closeout
+
+**User/business impact**
+
+Members see no change. The eleven Epic 8 and CC-6.15b pull requests (#336 to #346) merged as
+they stood, several with conflicts resolved and no CI run on the result. This one pull request
+(#347) makes `main` green again and records the evidence those stories still owed, so the next
+story starts from a trusted base.
+
+**Key takeaways**
+
+- A merge that skips CI on a resolved conflict moves the integration test to the next pull
+  request. Stories that each pass alone can still break together: an identity binding, a read
+  gate, a synthetic account namespace and a schema gate all touch the same test setup.
+- One closing pull request with a written list of leftovers keeps the cleanup finite. Each item
+  names its source story, so a fix lands where the story's spec can record it.
+
+**Hard-won lessons from the implementation and code review of this story**
+
+- Expo SDK 55's Android dev menu stays open after Continue. Every Maestro flow that opened the
+  app waited for a "Connected to" row that SDK 55 no longer shows, so each Android live font and
+  Test Store leg stopped at `open-app`. The flows now close the menu on its Performance monitor
+  row as well.
+- On iOS, the step that strips the dev launcher's local network keys had to run after Xcode
+  writes `Info.plist`; placing it ahead of Embed Watch Content created a build cycle, so the
+  plugin now moves it to the end as a finalized mod.
+- The CC-8.6 real-session red on `9a12fced8` was the WebKit package install: no cached Ubuntu
+  packages existed for the week, and the runner's mirror delivered about 0.23 MB a second, so the
+  600-second install bound ended the job before any spec ran.
+- `apps/api/integration/support/community-api-process.mjs` imports the built API. ESLint can
+  resolve that path only after `npm run build --workspace api`, so a commit hook in an unbuilt
+  checkout failed on it; the import now carries a scoped disable that names the build its caller
+  runs first.
+
+**Story/Task mapping**
+
+- Items 1 to 8 of the final closeout brief: main CI reds, CC-6.15b evidence, the CC-8.6
+  real-session lane, CC-8.8 proof links, the CC-8.10 AC4 re-measurement, CC-8.1 locale and
+  Maestro confirmation, this learning path update, and ESLint on `apps/api`.
+
+**Story reference**
+
+- [Epic 8 stories](../planning-artifacts/epics.md) and
+  [sprint status](../implementation-artifacts/sprint-status.yaml).
+
+**Cross-links**
+
+- [Step 111](#step-111-expo-sdk-55-upgrade) for the SDK 55 native legs.
+- [Step 109](#step-109-test-data-hygiene) for the synthetic account namespace.
+- [Step 116](#step-116-community-worker-image-re-baseline) for the worker images.
+
+**Sequence to follow**
+
+1. `maestro/story65/open-app.yaml` and `maestro/story65/community-notification-tap.yaml`.
+2. `apps/mobile/plugins/with-dev-launcher-strip-order.js`.
+3. `apps/api/integration/support/community-api-process.mjs`.
+
+**Task owner map**
+
+- SDK 55 Android dev menu: `maestro/story65/open-app.yaml`.
+- iOS local network strip order: `apps/mobile/plugins/with-dev-launcher-strip-order.js`.
+- Built API import: `apps/api/integration/support/community-api-process.mjs`.
+
+**Tests that cover this step**
+
+- [Strip order plugin test](../../apps/mobile/plugins/with-dev-launcher-strip-order.test.js)
+  pins that the strip phase runs last and reads the processed `Info.plist`.
+- [Share card permissions test](../../apps/mobile/plugins/with-share-card-permissions.test.js)
+  checks the prebuilt project carries that input.
+
+**Evidence boundaries**
+
+- This step was written while #347 was in review; CI on its head is the proof for each item.

@@ -1,5 +1,7 @@
 // Learning path Step 111: Expo SDK 55 upgrade.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
+// Learning path Step 117: Epic 8 closeout.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-117-epic-8-closeout
 // The prebuild check lives in with-share-card-permissions.test.js; this pins the plugin's edges.
 const assert = require('node:assert/strict')
 const test = require('node:test')
