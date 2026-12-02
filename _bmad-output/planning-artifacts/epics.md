@@ -824,7 +824,10 @@ hold is lifted before the final step.
    this step moves react-native-screens to 4.28.0 or later, delete the patch, its guard test
    (`scripts/lib/react-native-screens-listener-patch.test.mjs`) and the postinstall together.
    Below 4.28.0, rebase the backport onto the new version and rename the patch; the guard test
-   fails until one of the two is done.
+   fails until one of the two is done. CC-6.15c also added
+   `patches/expo-dev-launcher+56.0.29.patch` (Android debug only: an icon or notification launch
+   loads the last opened bundle, as 55.x and 57.x do). SDK 57's expo-dev-launcher has that branch,
+   so delete the patch and `scripts/lib/expo-dev-launcher-last-bundle-patch.test.mjs` together.
 
 **Story CC-6.15e: Expo SDK 58 upgrade and live font-scale fix**
 As a member who changes the system text size while the app is open, I want every screen to

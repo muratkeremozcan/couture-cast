@@ -97,6 +97,18 @@ Owner rule (2026-12-01): decide with the safest product-and-privacy choice and k
    Hermes V1 and no worklets flag (D12: no source patch or experimental flag dodges it).
 10. **`expo/fetch` stays the global** (AC2). Its multipart encoder rejects React Native
     `{ uri }` parts, so the native flat-lay upload appends an expo-file-system `File`.
+11. **expo-dev-launcher 56.0.29 carries a debug-only backport** (coordinator, 2026-12-02). On an
+    Android `ACTION_MAIN` launch with a recent app (an icon launch, and the expo-notifications
+    cold-tap relaunch), 56.0.29 loads `DEV_CLIENT_DEFAULT_LAUNCHER_URL`, empty here, where 55.0.42,
+    57.0.23 and 58.1.0 load `lastOpenedApp.url`, so the development client opened its launcher home
+    and every Story 6.5 open failed. 56.0.29 is the newest SDK 56 release.
+    `patches/expo-dev-launcher+56.0.29.patch` backports the 55 and 57 branch in
+    `android/src/debug` only; no Release build contains it. This is a recorded exception to the
+    spec-6-15 rule against `patch-package` on Expo, which Story 6.8 set for the live font-scale fix:
+    a per-lane `DEV_CLIENT_DEFAULT_LAUNCHER_URL` cannot fit lanes that serve Metro on different
+    ports, and a harness workaround would stop testing the real cold-tap path.
+    `scripts/lib/expo-dev-launcher-last-bundle-patch.test.mjs` fails once expo-dev-launcher moves,
+    so CC-6.15d deletes the patch with its guard (its Dev Notes say so).
 
 </frozen-after-approval>
 
