@@ -296,7 +296,7 @@ test.describe('6.1 community feed HTTP contract', () => {
     try {
       const signup = await other.post(`${communityApi.apiBaseUrl}/api/v1/auth/signup`, {
         data: {
-          email: `community-other-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`,
+          email: `community-other-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@synthetic.test`,
           birthdate: '1995-01-01',
         },
       })

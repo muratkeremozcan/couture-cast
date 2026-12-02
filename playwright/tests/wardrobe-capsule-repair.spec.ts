@@ -134,7 +134,7 @@ test.describe('Wardrobe capsule repair and lifecycle', () => {
       path: '/api/v1/auth/signup',
       baseUrl: environment.apiBaseUrl,
       body: {
-        email: `${buildUniqueId('capsule-repair', testInfo)}@example.test`,
+        email: `${buildUniqueId('capsule-repair', testInfo)}@synthetic.test`,
         birthdate: '1990-06-15',
       },
     })

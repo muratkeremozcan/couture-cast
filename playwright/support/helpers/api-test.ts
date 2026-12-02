@@ -2,6 +2,7 @@
 // do not duplicate environment guards or generated user data.
 import { createHash, randomBytes } from 'node:crypto'
 import type { TestInfo } from '@playwright/test'
+import { SYNTHETIC_EMAIL_DOMAIN } from '../../../scripts/lib/synthetic-account.mjs'
 
 export type ApiRole = 'guardian' | 'teen' | 'moderator' | 'admin'
 export type ApiRequestMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
@@ -142,7 +143,7 @@ export function createSignupPayload(
   prefix: string
 ): SignupPayload {
   return {
-    email: `${buildUniqueId(prefix, testInfo)}@example.com`,
+    email: `${buildUniqueId(prefix, testInfo)}@${SYNTHETIC_EMAIL_DOMAIN}`,
     birthdate: createBirthdate(age),
   }
 }
@@ -156,7 +157,7 @@ export function createTeenSignupPayload(
 }
 
 export function createGuardianEmail(testInfo: TestInfo, prefix: string): string {
-  return `${buildUniqueId(prefix, testInfo)}@example.com`
+  return `${buildUniqueId(prefix, testInfo)}@${SYNTHETIC_EMAIL_DOMAIN}`
 }
 
 export function extractErrorMessage(body: unknown): string {

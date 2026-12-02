@@ -168,7 +168,7 @@ function accessCommand(args: string[]) {
 }
 
 async function signUp(request: APIRequestContext, label: string): Promise<Account> {
-  const email = `cc614-${label}-${randomUUID().slice(0, 12)}@example.com`
+  const email = `cc614-${label}-${randomUUID().slice(0, 12)}@synthetic.test`
   const response = await request.post(`${apiBaseUrl}/api/v1/auth/signup`, {
     data: { email, birthdate: createBirthdate(30) },
   })

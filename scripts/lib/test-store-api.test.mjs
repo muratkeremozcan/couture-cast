@@ -61,7 +61,7 @@ test('signup makes a mobile E2E bearer for the new member; every call carries th
     calls.every((call) => call.init.headers['x-vercel-protection-bypass'] === 'fixture')
   )
   assert.equal(calls[1].init.headers.authorization, `Bearer ${member.token}`)
-  assert.match(JSON.parse(calls[0].init.body).email, /^test-store-.+@example\.com$/)
+  assert.match(JSON.parse(calls[0].init.body).email, /^test-store-.+@synthetic\.test$/)
 })
 
 test('a failed signup is a coded failure', async () => {

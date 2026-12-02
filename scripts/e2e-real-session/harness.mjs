@@ -55,12 +55,14 @@ export const DEFAULT_HARNESS_DIR = '.real-session-e2e'
 /** The same shape `apps/api/integration/helpers/isolated-community-database.ts` creates. */
 export const ISOLATED_DATABASE_NAME = /^tea_community_[a-f0-9]{32}$/
 
-/**
- * The only Auth users the harness ever creates: `realCommunityEmail()` in
- * `playwright/support/helpers/community-real-session.ts`.
- */
-export const REAL_SESSION_EMAIL =
-  /^story65-real-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}@example\.test$/
+// The address shapes live in their own module (see there); re-exported for the harness users.
+import {
+  LEGACY_REAL_SESSION_EMAIL,
+  REAL_SESSION_EMAIL,
+  isRecordedRealSessionEmail,
+} from './real-session-email.mjs'
+
+export { LEGACY_REAL_SESSION_EMAIL, REAL_SESSION_EMAIL, isRecordedRealSessionEmail }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -170,8 +172,7 @@ export function selectRecordedUsers(rows) {
   const pendingSeen = new Set()
   for (const row of rows) {
     const label = typeof row.label === 'string' ? row.label : 'unlabelled'
-    const harnessEmail =
-      typeof row.email === 'string' && REAL_SESSION_EMAIL.test(row.email)
+    const harnessEmail = isRecordedRealSessionEmail(row.email)
     if (row.pending === true) {
       if (!harnessEmail || row.authUserId !== undefined) {
         refused.push(label)

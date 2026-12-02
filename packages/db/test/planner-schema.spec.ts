@@ -88,7 +88,7 @@ const seedPlannerGraph = async (client: PoolClient): Promise<PlannerFixture> => 
     planId: `planner-day-plan-${suffix}`,
   }
 
-  await insertUser(client, fixture.userId, `planner-owner-${suffix}@example.com`)
+  await insertUser(client, fixture.userId, `planner-owner-${suffix}@synthetic.test`)
   await insertSavedLocation(client, fixture.locationId, fixture.userId)
 
   await client.query(
@@ -160,7 +160,7 @@ describe('planner schema', () => {
       await inRolledBackTransaction(async (client) => {
         const fixture = await seedPlannerGraph(client)
         const strangerId = `planner-stranger-${randomUUID()}`
-        await insertUser(client, strangerId, `${strangerId}@example.com`)
+        await insertUser(client, strangerId, `${strangerId}@synthetic.test`)
 
         // The composite FK to SavedLocation(id, user_id) is what makes this
         // fail: `fixture.locationId` exists, but not paired with `strangerId`.

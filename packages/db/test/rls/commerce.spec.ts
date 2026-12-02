@@ -128,7 +128,7 @@ describe.concurrent('guardian-aware RLS policies', () => {
     async ({ scenario: seeded }) => {
       await withRole(
         'authenticated',
-        buildClaims(`admin-${randomUUID()}@example.com`, 'admin'),
+        buildClaims(`admin-${randomUUID()}@synthetic.test`, 'admin'),
         async (client) => {
           const preferences = await client.query(
             'SELECT "id" FROM public."CommercePreference" WHERE "user_id" = $1',

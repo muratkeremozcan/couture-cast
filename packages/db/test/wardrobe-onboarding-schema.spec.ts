@@ -51,8 +51,8 @@ const seedUsers = async (client: PoolClient): Promise<UserFixture> => {
   }
 
   for (const [id, email] of [
-    [fixture.userId, `onboarding-owner-${suffix}@example.com`],
-    [fixture.otherUserId, `onboarding-other-${suffix}@example.com`],
+    [fixture.userId, `onboarding-owner-${suffix}@synthetic.test`],
+    [fixture.otherUserId, `onboarding-other-${suffix}@synthetic.test`],
   ]) {
     await client.query(
       'INSERT INTO public."User" ("id", "email", "updated_at") VALUES ($1, $2, NOW())',

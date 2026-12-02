@@ -6,6 +6,7 @@ import pg from 'pg'
 import { createClient } from '@supabase/supabase-js'
 import { ownedRedisContainer } from './runtime-sources.mjs'
 import { localDatabaseUrl } from '../lib/local-supabase-ports.mjs'
+import { isRecordedRealSessionEmail } from '../e2e-real-session/real-session-email.mjs'
 
 async function resolveOwnedAuthId(admin, identity) {
   if (identity.authUserId) return identity.authUserId
@@ -21,7 +22,8 @@ async function removeOwnedIdentities(admin, directory) {
   const file = path.join(directory, 'created-identities.json')
   const identities = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file)) : []
   for (const identity of identities) {
-    if (!/^story65-real-[a-f0-9-]+@example\.test$/.test(identity.email))
+    // The legacy `@example.test` shape stays accepted so an interrupted pre-CC-8.6 run cleans up.
+    if (!isRecordedRealSessionEmail(identity.email))
       throw new Error('owned_identity_required')
     const id = await resolveOwnedAuthId(admin, identity)
     if (id) {

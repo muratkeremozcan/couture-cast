@@ -166,14 +166,14 @@ development_status:
 
   # Epic 8: Deferred backlog burn-down
   # Created 2026-12-01 from the deferred-work ledger and story specs; context in epic-8-context.md.
-  # Delivery order: 8-1 to 8-7, then 6-15b to 6-15e above, then 8-8 to 8-14. One PR at a time.
+  # Delivery order: 8-1 to 8-7, then 6-15b to 6-15e above, then 8-8 to 8-15. One PR at a time.
   epic-8: contexted
   8-1-email-signup-database-identity-safety: ready-for-dev
   8-2-ai-look-ideas-direct-openai-provider: done
   8-3-community-backend-correctness: done
   8-4-affiliate-catalog-validation-neutral-fallback: done
   8-5-premium-state-resilience: done
-  8-6-test-data-hygiene: ready-for-dev
+  8-6-test-data-hygiene: done
   8-7-contract-integration-test-reliability: ready-for-dev
   8-8-ci-coverage-gaps: ready-for-dev
   8-9-native-nightly-reds: ready-for-dev
@@ -182,3 +182,4 @@ development_status:
   8-12-fresh-sealed-caption-holdout: ready-for-dev
   8-13-quantized-fashionclip-hosted-wardrobe-worker: ready-for-dev
   8-14-docs-status-consistency: ready-for-dev
+  8-15-actions-cache-budget: ready-for-dev

@@ -112,7 +112,7 @@ describe(
       // asserting anything about cooldown behaviour. Nothing reported it because
       // nothing ever ran the suite; see the gate note at the top of this file.
       await prisma.user.create({
-        data: { id: `${testPrefix}-user`, email: `${testPrefix}@couture-cast.test` },
+        data: { id: `${testPrefix}-user`, email: `${testPrefix}@synthetic.test` },
       })
       repository = new PrismaWeatherAlertProcessingRepository(prisma)
     })

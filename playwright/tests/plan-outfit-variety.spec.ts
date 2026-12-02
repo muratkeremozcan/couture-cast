@@ -63,7 +63,7 @@ for (const { name, categories } of wardrobes) {
       await createUser(
         {
           id: userId,
-          email: `plan-variety-${userId}@example.test`,
+          email: `plan-variety-${userId}@synthetic.test`,
           displayName: 'Synthetic Plan Member',
           birthdate: new Date('1990-06-15T00:00:00.000Z'),
           comfortPreferences,

@@ -178,7 +178,7 @@ test.describe('Story 6.5 hosted realtime on the protected preview @deployed-smok
         method: 'POST',
         headers,
         body: JSON.stringify({
-          email: `preview-browser-${randomUUID()}@example.com`,
+          email: `preview-browser-${randomUUID()}@synthetic.test`,
           birthdate: '1990-06-15',
         }),
       })

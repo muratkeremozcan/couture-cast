@@ -3696,7 +3696,7 @@ describe('I-B-TEEN: a ban and guardian consent never touch each other', () => {
 
     const invitation = await guardian.inviteGuardian(
       teen.id,
-      `${randomUUID()}@cc611.test`,
+      `cc611-${randomUUID()}@synthetic.test`,
       'full_access'
     )
     const token = new URL(invitation.invitationLink).searchParams.get('token')

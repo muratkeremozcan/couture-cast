@@ -1,7 +1,8 @@
 # Couture Cast Learning Path (step by step)
 
 Updated: 2026-12-01.
-Added Step 108 for premium state resilience (CC-8.5) while its PR is in review.
+Added Step 109 for test data hygiene.
+Added Step 108 for premium state resilience (CC-8.5).
 Added Step 107 for affiliate catalog validation and the neutral outfit card.
 Added Step 106 for CC-8.3, community backend correctness.
 Added Step 105 for AI look ideas on a direct OpenAI provider.
@@ -193,7 +194,9 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: [Step 108](#step-108-premium-state-resilience).
+- Latest step: [Step 109](#step-109-test-data-hygiene).
+  Put every throwaway account in `@synthetic.test` and sweep it with `npm run db:sweep-synthetic`.
+- Previous completed step: [Step 108](#step-108-premium-state-resilience).
   Recover premium sections from a failed read, ring a content-free `premium:update`, show a
   Stripe cancel early without writing it, and paint Winter Metallic's gradient on both surfaces.
 - Previous completed step: [Step 107](#step-107-affiliate-catalog-validation-and-the-neutral-outfit-card).
@@ -421,7 +424,9 @@ Read it before changing or adding a numbered step.
 |  103 | Check Today Details and return from native Share to the same Community post. |
 |  105 | Send look ideas straight to one pinned OpenAI model that stores nothing.     |
 |  106 | Re-screen failed posts, page fast, sweep stray photos, count queue jobs.     |
+|  107 | Check the affiliate catalog weekly; show the neutral card when it fails.     |
 |  108 | Retry a failed plan read, see plan changes live, Winter Metallic's gradient. |
+|  109 | Keep test accounts in one sweepable domain; run commerce specs in parallel.  |
 
 ## Special feature: AI garment tagging
 
@@ -24500,3 +24505,100 @@ reshapes.
   [card surface](../../apps/mobile/src/theme/theme-card-surface.test.tsx) and
   [native palette section](../../apps/mobile/src/screens/settings-premium-theme-section.test.tsx).
 - End to end: [premium state resilience](../../playwright/tests/premium-state-resilience.spec.ts).
+
+## Step 109: Test data hygiene
+
+**User/business impact**
+
+No member-facing change. Every throwaway account a test tier creates now lands in one
+sweepable domain, so local and CI databases stop growing by about 38 accounts per gate run,
+and the commerce integration specs no longer fail each other when two runs share a database.
+
+**Key takeaways**
+
+- Mark the actor, find the rows by join. An account is created in one place per tier, so the
+  account's email carries the marker: `@synthetic.test`, with the tier's old prefix kept as
+  the label (`fx-`, `community-e2e-`, `mobile-e2e-`, `story65-real-`, `test-store-`, `k6-`).
+- The namespace is one exact domain after the only `@`, case-insensitive.
+  `isSyntheticEmail` and the sweep's SQL predicate agree on it; subdomains and look-alikes
+  such as `a@synthetic.test.example.com` stay outside.
+- The seed, `synthetic-prod-member@example.com` and `tester@example.com` stay on
+  `@example.com`, so the sweep can never reach them.
+- `npm run db:sweep-synthetic` refuses before it connects unless every host is loopback. The
+  plan pins a cutoff from the database clock (now minus 60 minutes). Apply is one
+  transaction: it re-selects the planned accounts under `FOR UPDATE`, removes their objects,
+  confirms this database's own `storage.objects` no longer lists them, then deletes the rows
+  under the community privacy guards. Auth users go last, one at a time, under the signup
+  address lock, and only when no app account holds the address.
+- Accounts a write may still reach are deferred and listed: an open signed-upload window
+  (70 hours for community drafts, 2 hours for wardrobe, silhouette and palette uploads), a
+  publication or held-copy cleanup horizon, a repeating wardrobe deletion, or a sponsorship
+  the account created or ended on a post that stays.
+- Retained history keeps its rows. A swept image's path is cleared from `ModerationEvent`
+  and `CommunityPostReport`, as account erasure does. A published comment a swept member
+  left on a seed post is erased by the existing triggers, and the seed post is untouched.
+
+**Hard-won lessons from the implementation and code review of this story**
+
+- Twelve foreign-key columns on "User" are RESTRICT (`UserProfile`, both `GuardianConsent`
+  sides, `ComfortPreferences`, `GarmentItem`, `PaletteInsights`, `OutfitRecommendation`,
+  `AuditLog`, `GuardianInvitation.teen_id`, `PushToken` and both sponsorship actor columns),
+  so a bare `DELETE FROM "User"` fails. The sweep deletes those children first; `PushToken`
+  goes through the User delete trigger, and `AuditLog` only under
+  `session_replication_role = 'replica'` inside a savepoint because it is append-only.
+- Every screened post has a `screening_passed` moderation event naming its image, so keeping
+  objects that history names kept every published image forever. The sweep keeps an object
+  only when a post that stays names it, and clears the history pointers instead.
+- Storage and database must be one stack. Wardrobe objects are listed from the database's own
+  `storage.objects`, and the removal is checked there before any row goes, so a
+  `SUPABASE_URL` for another local stack rolls the sweep back. `--no-storage` is refused on a
+  database that has `storage.objects`.
+- Interrupted runs from before the move still clean up: recorded-identity cleanup accepts the
+  exact legacy `@example.test` shapes, while provisioning and OTP issuance accept only
+  `@synthetic.test`.
+- Matchers and privacy scrubbers key on the domain too. The real-session cleanup matcher, the
+  guest-conversion recorder and the two share-card evidence scrubbers moved with the emails;
+  the scrubbers keep the old domains as well, so old artifacts still redact.
+
+**Story/Task mapping**
+
+Step 109 follows main `d76888103a868af9cc3a65cd27a8fa9691f3c439`. It covers every task of
+CC-8.6 and closes deferred-work L315, L931 and L1108.
+
+**Story reference**
+
+[Story spec](../implementation-artifacts/spec-8-6-test-data-hygiene.md).
+
+**Cross-links**
+
+[Step 3](#step-3-data-model-and-deterministic-seeds) for the seed this sweep never reaches.
+
+**Sequence to follow**
+
+1. Read `scripts/lib/synthetic-account-sweep.mjs` top to bottom: guard, plan, execute.
+2. Start an isolated pg17 database with `scripts/integration-postgres.mjs` and migrate it.
+   Run `npm run db:sweep-synthetic -- --no-storage` with its `DATABASE_URL`: the dry run
+   prints counts and ids only.
+3. Run `node scripts/ci/commerce-concurrency-check.mjs` against the same database to see two
+   commerce runs pass side by side.
+
+**Task owner map**
+
+| Row                    | Owner                                                                             |
+| ---------------------- | --------------------------------------------------------------------------------- |
+| Namespace (TypeScript) | [synthetic-account.ts](../../packages/testing/src/synthetic-account.ts)           |
+| Namespace (Node)       | [synthetic-account.mjs](../../scripts/lib/synthetic-account.mjs)                  |
+| Factory email          | [User factory](../../packages/testing/src/factories/user.factory.ts)              |
+| Sweep rules            | [synthetic-account-sweep.mjs](../../scripts/lib/synthetic-account-sweep.mjs)      |
+| Sweep CLI              | [sweep-synthetic-accounts.mjs](../../scripts/sweep-synthetic-accounts.mjs)        |
+| Concurrency check      | [commerce-concurrency-check.mjs](../../scripts/ci/commerce-concurrency-check.mjs) |
+
+**Tests that cover this step**
+
+- [Sweep unit tests](../../scripts/lib/synthetic-account-sweep.test.mjs) pin the loopback
+  guard matrix, the dry run, the grace window, the object-rows-Auth order and rerun after a
+  storage failure.
+- [Account census](../../scripts/ci/synthetic-account-census.test.mjs) fails on any account
+  address outside the namespace in the test tiers and keeps the seed on `@example.com`.
+- [Concurrency check tests](../../scripts/ci/commerce-concurrency-check.test.mjs) cover the
+  two-process commerce run.

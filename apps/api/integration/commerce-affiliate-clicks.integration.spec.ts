@@ -5,7 +5,7 @@ import { listenHttpApp, httpTestUrl } from '../src/testing/loopback-http-app.js'
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-107-affiliate-catalog-validation-and-the-neutral-outfit-card
 import 'reflect-metadata'
 import { createHmac, randomUUID } from 'node:crypto'
-import { PrismaClient } from '@prisma/client'
+import { type Prisma, PrismaClient } from '@prisma/client'
 import { UnauthorizedException, type INestApplication } from '@nestjs/common'
 import { Test, type TestingModule } from '@nestjs/testing'
 import request from 'supertest'
@@ -104,7 +104,17 @@ function requireSchema(context: { skip: () => void }): boolean {
 
 describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
   const namespace = `commerce-clicks-${randomUUID().slice(0, 8)}`
-  const suiteStartedAt = new Date()
+  const partnerSlug = `${namespace}-partner`
+  /**
+   * This run's click events and nobody else's. The rows carry `user_id: null` by
+   * design, so the partner slug the event names is the only per-run key. A second
+   * run of this file against the same database mints its own events at the same
+   * moment; a filter on event type and time alone counted them as this run's.
+   */
+  const runClickEvents = {
+    event_type: 'affiliate_cta_clicked',
+    properties: { path: ['partner_id'], equals: partnerSlug },
+  } satisfies Prisma.TelemetryEventWhereInput
 
   let app: INestApplication | undefined
   let userId: string
@@ -177,10 +187,7 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
     onTestFinished(async () => {
       await prismaA.affiliateClick.deleteMany({ where: { user_id: userId } })
       await prismaA.telemetryEvent.deleteMany({
-        where: {
-          event_type: 'affiliate_cta_clicked',
-          created_at: { gte: suiteStartedAt },
-        },
+        where: runClickEvents,
       })
     })
   }
@@ -214,7 +221,7 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
 
     const partner = await prismaA.commercePartner.create({
       data: {
-        slug: `${namespace}-partner`,
+        slug: partnerSlug,
         display_name: 'Integration Partner',
         allowed_host: ALLOWED_HOST,
         status: 'active',
@@ -272,10 +279,7 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
     }
     if (schemaReady) {
       await prismaA.telemetryEvent.deleteMany({
-        where: {
-          event_type: 'affiliate_cta_clicked',
-          created_at: { gte: suiteStartedAt },
-        },
+        where: runClickEvents,
       })
       await prismaA.affiliateClick.deleteMany({ where: { user_id: userId } })
       // Story 6.7b: a sponsorship link holds its offer with ON DELETE RESTRICT.
@@ -329,10 +333,7 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
       await post(validBody())
 
       const events = await prismaA.telemetryEvent.findMany({
-        where: {
-          event_type: 'affiliate_cta_clicked',
-          created_at: { gte: suiteStartedAt },
-        },
+        where: runClickEvents,
       })
       expect(events).toHaveLength(1)
       expect(events[0]?.user_id).toBeNull()
