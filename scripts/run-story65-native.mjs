@@ -798,7 +798,12 @@ function maestro(flow, label, env, { secrets = [], privateOutput = false } = {})
   }
   if (platform === 'android') ensureAndroidReverses()
   log('maestro', { flow, label, status: result.status })
-  if (result.status !== 0) throw new Error(`Maestro flow ${flow} failed (${label})`)
+  if (result.status !== 0) {
+    // Story 6.15c: a failed open (the dev launcher left on its home screen) needs the same
+    // launch-path log as a failed tap; the tag filter keeps app output out of it.
+    saveLaunchLog(label)
+    throw new Error(`Maestro flow ${flow} failed (${label})`)
+  }
 }
 
 function captureHierarchy(label) {

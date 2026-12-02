@@ -25,6 +25,7 @@ import {
   journeyPlan,
   newestIosRuntime,
   selectStory65Evidence,
+  STORY65_CASE_LABEL,
   story65PublicBuildEnv,
   STORY65_APP_ID,
   TAP_CASES,
@@ -295,6 +296,27 @@ describe('journey evidence selection and scan', () => {
       assert.ok(readdirSync(out).includes('logcat-cold-en-US.txt'))
       assert.ok(!readdirSync(out).includes('logcat-signin-recipient.txt'))
       assert.ok(!readdirSync(out).includes('logcat-cold-en-US.log'))
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('a failed plain open publishes its launch log, never its Maestro output', () => {
+    const { dir, source, out } = fixture()
+    try {
+      writeFileSync(
+        path.join(source, 'logcat-open-1796245722141.txt'),
+        'DevLauncher: x\n'
+      )
+      writeFileSync(path.join(source, 'logcat-open-dev-client-1796245612902.txt'), 'x\n')
+      writeFileSync(path.join(source, 'logcat-open-recipient-1796245722141.txt'), 'x\n')
+      writeFileSync(path.join(source, 'logcat-signin-request-recipient.txt'), 'x\n')
+      const summary = selectStory65Evidence(source, out, 'android')
+      assert.deepEqual(summary.launchLogs, [
+        'logcat-open-1796245722141.txt',
+        'logcat-open-dev-client-1796245612902.txt',
+      ])
+      assert.doesNotMatch('open-1796245722141', STORY65_CASE_LABEL)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

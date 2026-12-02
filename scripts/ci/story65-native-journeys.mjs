@@ -270,6 +270,16 @@ export const STORY65_CASE_LABEL =
   /^(?:(?:ready|locale)-)?(?:permission-(?:denied|granted|revoked)|warm|background|cold|expired|unavailable)-[a-z]{2}-[A-Za-z0-9]{2,3}(?:-[\w-]+)?$/
 
 /**
+ * Story 6.15c: the launch logs a job publishes, filtered to the launch-path tags
+ * (scripts/lib/story65-launch-log.mjs): each tap or permission case's, and a failed plain open's
+ * of the dev client (`open-<ms>`, `open-dev-client-<ms>`): since SDK 55 a fresh open can land on
+ * the dev launcher home. The open flows' own Maestro output stays private.
+ */
+export const STORY65_LAUNCH_LOG_LABEL = new RegExp(
+  `${STORY65_CASE_LABEL.source.slice(0, -1)}|^open(?:-dev-client)?-\\d+$`
+)
+
+/**
  * Copies the selected case files of `source` (the runner's native/<platform> directory) into
  * `out` with a summary of which ran. The summary is always written, so the secret scan that
  * runs before the upload never scans an empty directory. Returns the summary.
@@ -293,15 +303,15 @@ export function selectStory65Evidence(source, out, platform) {
         .sort()
     : []
   for (const name of logs) fs.copyFileSync(path.join(source, name), path.join(out, name))
-  // Story 6.15c (learning path Step 119): each Android tap case's launch log, filtered in
-  // run-story65-native.mjs saveLaunchLog to the launch path, without app JavaScript output. The
-  // secret scan still reads it before the upload.
+  // Story 6.15c (learning path Step 119): each Android tap case's and failed plain open's launch
+  // log (STORY65_LAUNCH_LOG_LABEL), filtered in run-story65-native.mjs saveLaunchLog to the
+  // launch path, without app JavaScript output. The secret scan still reads it before the upload.
   const launchLogs = fs.existsSync(source)
     ? fs
         .readdirSync(source)
         .filter((name) => /^logcat-.+\.txt$/.test(name))
         .filter((name) =>
-          STORY65_CASE_LABEL.test(name.slice('logcat-'.length, -'.txt'.length))
+          STORY65_LAUNCH_LOG_LABEL.test(name.slice('logcat-'.length, -'.txt'.length))
         )
         .sort()
     : []
