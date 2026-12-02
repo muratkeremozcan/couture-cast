@@ -105,12 +105,19 @@ const MISSING_MODULE =
   /^\s*> (Could not find [^\s():'"`]+:[^\s():'"`]+:[^\s()'"`]+?)\.?\s*$/
 const SEARCHED_LOCATIONS = /^\s*Searched in the following locations:\s*$/
 
+// Inside a cause tree Gradle also prints indented lines that are not causes: the `Required by:`
+// block under each unresolved module (`     Required by:`, `         root project :`). They keep
+// the tree open, so the causes nested after them still count; a blank or column-0 line ends it.
+// Story CC-8.15, PR 348 f80616e3e: text-layout-probe got Maven Central 429s for robolectric
+// 4.16.1 under `Required by:` blocks, the tree closed at the first one, and no retry ran.
+const GRADLE_TREE_LINE = /^\s+\S/
+
 /** For each line, whether it sits in a Gradle cause tree rooted at column 0. */
 function gradleOwnedLines(lines) {
   let inTree = false
   return lines.map((line) => {
     if (GRADLE_CAUSE_ROOT.test(line)) inTree = true
-    else if (inTree && !/^\s+> /.test(line)) inTree = false
+    else if (inTree && !GRADLE_TREE_LINE.test(line)) inTree = false
     return inTree
   })
 }

@@ -328,6 +328,61 @@ test('a test task that failed resolving before its tests ran retries on a nested
   )
 })
 
+// Story CC-8.15, PR 348 f80616e3e (Text layout records, job 143674910969): Maven Central answered
+// 429 for robolectric 4.16.1 and kotlinx-coroutines, Gradle printed each unresolved module with a
+// `Required by:` block, and the classifier closed the cause tree at the first one, so the run
+// failed on its first attempt without the mirror retry. The output below is that run's, trimmed.
+const REQUIRED_BY_429 = [
+  '> Task :generateDebugRFile',
+  '> Task :checkDebugUnitTestAarMetadata FAILED',
+  '',
+  'FAILURE: Build failed with an exception.',
+  '',
+  '* What went wrong:',
+  "Execution failed for task ':checkDebugUnitTestAarMetadata'.",
+  "> Could not resolve all files for configuration ':debugUnitTestRuntimeClasspath'.",
+  '   > Could not resolve org.robolectric:robolectric:4.16.1.',
+  '     Required by:',
+  '         root project :',
+  '      > Could not resolve org.robolectric:robolectric:4.16.1.',
+  "         > Could not get resource 'https://repo.maven.apache.org/maven2/org/robolectric/robolectric/4.16.1/robolectric-4.16.1.pom'.",
+  "            > Could not GET 'https://repo.maven.apache.org/maven2/org/robolectric/robolectric/4.16.1/robolectric-4.16.1.pom'. Received status code 429 from server: Too Many Requests",
+  '   > Could not resolve org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.7.1.',
+  '     Required by:',
+  '         root project : > androidx.test:core:1.6.1',
+  '      > Could not resolve org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.7.1.',
+  "         > Could not GET 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.7.1/kotlinx-coroutines-core-jvm-1.7.1.pom'. Received status code 429 from server: Too Many Requests",
+  '',
+  '* Try:',
+  '> Run with --stacktrace option to get the stack trace.',
+  '',
+  'BUILD FAILED in 41s',
+].join('\n')
+
+test('a 429 under a Required by block in the cause tree retries', () => {
+  assert.equal(
+    transientResolutionFailure({ status: 1, signal: null, stdout: REQUIRED_BY_429 }),
+    'status code 429'
+  )
+})
+
+test('a failed case whose own output carries an indented Required by block and a 429 still runs once', () => {
+  const quoted = [
+    'TextLayoutWireTest > rejectsRateLimitedFixture FAILED',
+    '    java.lang.AssertionError: expected the fixture to say',
+    '     Required by:',
+    "      > Could not GET 'https://repo.maven.apache.org/x.pom'. Received status code 429 from server",
+    '',
+    '1 test completed, 1 failed',
+    '> Task :testDebugUnitTest FAILED',
+    'There were failing tests. See the report at: file:///tmp/index.html',
+  ].join('\n')
+  assert.equal(
+    transientResolutionFailure({ status: 1, signal: null, stdout: quoted }),
+    undefined
+  )
+})
+
 // Codex review 6: with a failed case in the output, a download failure counts only as Gradle or
 // Robolectric prints it, never quoted inside an assertion's message.
 test('a failing test is not retried by an assertion that quotes a rate-limited download', () => {
