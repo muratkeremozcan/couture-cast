@@ -1,6 +1,7 @@
 # Couture Cast Learning Path (step by step)
 
 Updated: 2026-12-01.
+Added Step 110 for contract and integration test reliability.
 Added Step 109 for test data hygiene.
 Added Step 108 for premium state resilience (CC-8.5).
 Added Step 107 for affiliate catalog validation and the neutral outfit card.
@@ -195,7 +196,10 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: [Step 104](#step-104-email-signup-and-database-identity-safety).
+- Latest step: [Step 110](#step-110-contract-and-integration-test-reliability).
+  Make a green contract or integration check mean the code ran: distinct Pact ports, no retry,
+  and a schema gate that fails by default.
+- Previous completed step: [Step 104](#step-104-email-signup-and-database-identity-safety).
   Prove the email address before an account or birthdate exists, and bind rows to one identity.
 - Previous completed step: [Step 109](#step-109-test-data-hygiene).
   Put every throwaway account in `@synthetic.test` and sweep it with `npm run db:sweep-synthetic`.
@@ -208,8 +212,6 @@ Read it before changing or adding a numbered step.
   Re-screen a failed post, seek the feed index, sweep orphaned photos and count queue jobs.
 - Previous completed step: [Step 105](#step-105-ai-look-ideas-on-a-direct-openai-provider).
   Send look ideas to one pinned OpenAI snapshot with `store: false`, behind the same switches.
-- Previous completed step: [Step 103](#step-103-repair-mobile-nightly-home-and-share-witnesses).
-  Verify compact Today Details and the native Share return on owned fixtures.
 - Previous completed step: [Step 102](#step-102-find-display-preferences-and-read-today-weather).
   Find display preferences, read Today weather, and preview outfits with short bottoms.
 - Previous completed step: Step 101, Cover faces in the native Community Share card. Its
@@ -24693,3 +24695,87 @@ CC-8.6 and closes deferred-work L315, L931 and L1108.
   address outside the namespace in the test tiers and keeps the seed on `@example.com`.
 - [Concurrency check tests](../../scripts/ci/commerce-concurrency-check.test.mjs) cover the
   two-process commerce run.
+
+## Step 110: Contract and integration test reliability
+
+**User/business impact**
+
+Members see no change. The team can trust a green check again: the Pact suites no longer hide a
+mock-server race behind a retry, and an integration suite against an unmigrated database fails
+with the missing tables named.
+
+**Key takeaways**
+
+- PactV4 identifies each mock server by its port. With port 0 per interaction, a new server can
+  land on a port the FFI still holds for a torn-down one, and the verification reads the stale
+  entry. `allocateDistinctPort()` hands every interaction a port this process never used.
+- `@pact-foundation/pact` 17.1.4 fixes the verifier `beforeEach`/`afterEach` desync (#1865), the
+  likely provider-side flake. A `provider_runs` dispatch input repeats consumer and provider
+  verification on Linux and stops at the first failure.
+- `createSchemaGate(label)` replaces 28 private probe copies. A missing table or column, a
+  refused connection or a failed Redis ping fails `beforeAll`; only
+  `INTEGRATION_SCHEMA_OPTIONAL=true` turns that into a skip with a reason, and no workflow sets it.
+- One shared helper each for the premium `RequestAuthGuard` double, locale parity
+  (`@couture/utils/testing/locale-parity`) and contrast maths (`contrastRatioRgb`).
+- The weather real-database tests run on every PR coverage shard (`WEATHER_REAL_DB_INTEGRATION`).
+
+**Hard-won lessons from the implementation and code review of this story**
+
+- A skip-on-probe pattern reports a broken database as green. Fail by default and make the
+  opt-out loud, exact and absent from CI.
+- A cleanup hook guarded on the probe matters: an unset id in `deleteMany({ where })` can match
+  every row, so cleanup still runs only when `schema.ready` is true.
+- Rounding computed `rgb()` channels to hex bytes moved ratios near the 3:1 and 4.5:1 lines;
+  the Playwright adapter now passes the parsed channels straight through.
+- In zsh an unquoted `$FILES` is one argument; `${=FILES}` splits it. A run that "passed 4 of 4
+  files" was really one filter.
+
+**Story/Task mapping**
+
+Step 110 follows main `d76888103a868af9cc3a65cd27a8fa9691f3c439`. It covers every task of
+CC-8.7 and closes deferred-work L95, L146, L154, L238, L400 and L584.
+
+**Story reference**
+
+[Story spec](../implementation-artifacts/spec-8-7-contract-integration-test-reliability.md).
+
+**Cross-links**
+
+[Step 105](#step-105-ai-look-ideas-on-a-direct-openai-provider).
+
+**Sequence to follow**
+
+1. Read `allocateDistinctPort` and `createConsumerPact`, then a consumer file's `createConsumerPact`
+   call.
+2. Read `createSchemaGate` and one migrated suite: `probeTables` in `beforeAll`, `schema.check`
+   in each test, `schema.ready` around cleanup.
+3. Point `INTEGRATION_TEST_DATABASE_URL` at an empty pg17 database and run one suite with and
+   without `INTEGRATION_SCHEMA_OPTIONAL=true`.
+
+**Task owner map**
+
+| Row                  | Owner                                                                    |
+| -------------------- | ------------------------------------------------------------------------ |
+| Pact ports           | [distinct-port.ts](../../pact/http/consumer/support/distinct-port.ts)    |
+| Consumer config      | [vitest.consumer.config.mts](../../pact/http/vitest.consumer.config.mts) |
+| Provider evidence    | [contract-testing.yml](../../.github/workflows/contract-testing.yml)     |
+| Schema gate          | [schema-gate.ts](../../apps/api/integration/helpers/schema-gate.ts)      |
+| Premium auth double  | [premium-auth.ts](../../apps/api/integration/helpers/premium-auth.ts)    |
+| Locale parity        | [locale-parity.ts](../../packages/utils/src/testing/locale-parity.ts)    |
+| Contrast maths       | [contrast.ts](../../packages/utils/src/contrast.ts)                      |
+| Weather real-DB lane | [pr-checks.yml](../../.github/workflows/pr-checks.yml)                   |
+
+**Tests that cover this step**
+
+- [Distinct port spec](../../pact/http/consumer/support/distinct-port.spec.ts) proves 500
+  distinct bindable ports, a distinct port per test and no retry.
+- [Schema gate unit spec](../../apps/api/integration/helpers/schema-gate.spec.ts) and
+  [real PostgreSQL spec](../../apps/api/integration/schema-gate.integration.spec.ts) pin the
+  exact opt-out, the redacted URL and failure on missing tables, columns and connections.
+- [Schema gate guard](../../apps/api/src/testing/integration-schema-gate.guard.spec.ts) bans
+  private probes and unlisted skips and keeps the opt-out out of every workflow.
+- [Premium auth spec](../../apps/api/integration/helpers/premium-auth.spec.ts),
+  [locale parity spec](../../packages/utils/src/testing/locale-parity.spec.ts),
+  [locale harness guard](../../apps/web/src/i18n/testing/locale-harness.guard.spec.ts) and
+  [accessibility adapter spec](../../playwright/support/helpers/accessibility.spec.ts) cover the
+  shared helpers.

@@ -42,13 +42,11 @@ import {
 import { getRedisConfig, redisOptionsFromConfig } from '../src/config/redis.js'
 import { disconnectPrismaClient } from '../src/workers/prisma.js'
 import { deleteMembers, deletePosts } from './helpers/privacy-guards.js'
+import { createSchemaGate, integrationDatabaseUrl } from './helpers/schema-gate.js'
 
-const databaseUrl =
-  process.env.INTEGRATION_TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
-
-const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+const prisma = new PrismaClient({
+  datasources: { db: { url: integrationDatabaseUrl() } },
+})
 const telemetry = {
   captureEvent: vi.fn().mockResolvedValue(undefined),
 } as unknown as TelemetryService
@@ -63,21 +61,7 @@ const namespace = `community-crash-${randomUUID().slice(0, 8)}`
 const queueName = `${namespace}-moderation`
 const crashWorkerScript = path.join(__dirname, 'support/community-crash-worker.mjs')
 
-let schemaReady = false
-
-async function probeSchema(): Promise<void> {
-  try {
-    await prisma.$queryRaw`SELECT 1 FROM "LookbookPost" LIMIT 1`
-    await prisma.$queryRaw`SELECT 1 FROM "CommunityModerationOutbox" LIMIT 1`
-    schemaReady = true
-  } catch (error) {
-    // eslint-disable-next-line no-console
-    console.warn(
-      '[community-moderation-crash-recovery] Skipped: could not query the community schema. Underlying error:',
-      error
-    )
-  }
-}
+const schema = createSchemaGate('community-moderation-crash-recovery.integration')
 
 /** A post in `pending_review` whose bytes are in the storage double. */
 async function createPendingPost(storage: InMemoryCommunityStorage) {
@@ -183,10 +167,12 @@ function stdoutLines(child: ChildProcess) {
 /** Ceiling for each crash-worker stage, so a hang fails at the stage that hung. */
 const STAGE_TIMEOUT_MS = 15_000
 
-beforeAll(probeSchema)
+beforeAll(async () => {
+  await schema.probeTables(prisma, ['LookbookPost', 'CommunityModerationOutbox'])
+})
 
 afterAll(async () => {
-  if (schemaReady) {
+  if (schema.ready) {
     const owned = { user: { email: { startsWith: namespace } } }
     await prisma.moderationEvent.deleteMany({ where: { post: owned } })
     await prisma.communityModerationOutbox.deleteMany({ where: { post: owned } })
@@ -215,10 +201,7 @@ describe('6.2b community moderation crash recovery', () => {
   })
 
   it('6.2b-INT-001 finishes a job whose worker was killed mid-screening before the stale-review sweep', async (context) => {
-    if (!schemaReady) {
-      context.skip()
-      return
-    }
+    if (!schema.check(context)) return
     // The ordering the production numbers guarantee, at test scale.
     expect(stalledInterval).toBeGreaterThanOrEqual(lockDuration)
     const connection = redisOptionsFromConfig(getRedisConfig())

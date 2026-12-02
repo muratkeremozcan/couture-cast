@@ -28,6 +28,7 @@ import {
   runSweep,
 } from '../../../scripts/lib/synthetic-account-sweep.mjs'
 import { isolatedCommunityDatabase } from './helpers/isolated-community-database.js'
+import { createSchemaGate } from './helpers/schema-gate.js'
 import { commentRow } from './helpers/community-comments-context.js'
 import {
   insertLink,
@@ -43,7 +44,9 @@ const sql = new Client({ connectionString: database.url })
 const storageSql = new Client({ connectionString: database.url })
 
 const TWO_HOURS_AGO = new Date(Date.now() - 2 * 60 * 60 * 1000)
-let reachable = false
+// The shared gate (CC-8.7): an unreachable database fails the suite unless the run sets
+// INTEGRATION_SCHEMA_OPTIONAL=true.
+const schema = createSchemaGate('synthetic-account-sweep.integration')
 
 type Member = { id: string; email: string }
 
@@ -195,13 +198,11 @@ async function userIds(): Promise<string[]> {
 
 describe('Story 8.6 AC2: the synthetic account sweep against real PostgreSQL', () => {
   beforeAll(async () => {
-    reachable = await database.reachable()
-    if (!reachable) {
-      // A green skip in the database lane would hide the only real-database proof of AC2.
-      if (process.env.CI)
-        throw new Error('The integration database must be reachable in CI.')
-      return
-    }
+    await schema.probeWith('PostgreSQL reachable', async () => {
+      if (!(await database.reachable()))
+        throw new Error('connection refused or timed out')
+    })
+    if (!schema.ready) return
     await database.migrate()
     await sql.connect()
     await storageSql.connect()
@@ -222,7 +223,7 @@ describe('Story 8.6 AC2: the synthetic account sweep against real PostgreSQL', (
   }, 120_000)
 
   beforeEach(async (context) => {
-    if (!reachable) return context.skip()
+    if (!schema.check(context)) return
     // A database of its own, emptied for each case: the "User" truncate cascades to every
     // row an account owns. AuditLog refuses a TRUNCATE by trigger, so triggers stand down for
     // this one statement, which only this throwaway database ever sees.
@@ -235,7 +236,7 @@ describe('Story 8.6 AC2: the synthetic account sweep against real PostgreSQL', (
 
   afterAll(async () => {
     await prisma.$disconnect()
-    if (reachable) await Promise.all([sql.end(), storageSql.end()])
+    if (schema.ready) await Promise.all([sql.end(), storageSql.end()])
     await database.drop()
   })
 

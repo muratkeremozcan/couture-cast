@@ -7,6 +7,14 @@
 // report reason, finding category or media reason turns this spec red before a raw code reaches a
 // moderator. The hand-pinned lists below are the closed states the console maps by `code`.
 import {
+  emptyKeys,
+  flattenCatalog,
+  keyTreeDiff,
+  placeholderMismatches,
+  placeholderTokens,
+  untranslatedKeys,
+} from '@couture/utils/testing/locale-parity'
+import {
   communityModerationReasonCategorySchema,
   communityReportReasonSchema,
   moderationActorKindSchema,
@@ -36,49 +44,16 @@ import {
   RETRYABLE_DECISION_FAILURES,
   type ModerationDecisionFailure,
 } from '../lib/moderation'
-import { SUPPORTED_LOCALES, type SupportedLocale } from './index'
-
-import deDE from './locales/de-DE.json'
-import enCA from './locales/en-CA.json'
-import enUS from './locales/en-US.json'
-import es419 from './locales/es-419.json'
-import frCA from './locales/fr-CA.json'
-import frFR from './locales/fr-FR.json'
-import itIT from './locales/it-IT.json'
-import ptBR from './locales/pt-BR.json'
-import ptPT from './locales/pt-PT.json'
-import trTR from './locales/tr-TR.json'
-
-type Catalog = Record<string, unknown>
-
-const CATALOGS: Record<SupportedLocale, Catalog> = {
-  'en-US': enUS as Catalog,
-  'en-CA': enCA as Catalog,
-  'de-DE': deDE as Catalog,
-  'es-419': es419 as Catalog,
-  'fr-CA': frCA as Catalog,
-  'fr-FR': frFR as Catalog,
-  'it-IT': itIT as Catalog,
-  'pt-BR': ptBR as Catalog,
-  'pt-PT': ptPT as Catalog,
-  'tr-TR': trTR as Catalog,
-}
+import {
+  ENGLISH_CATALOG,
+  LOCALE_CATALOGS as CATALOGS,
+  SUPPORTED_LOCALES,
+  type Catalog,
+  type SupportedLocale,
+} from './testing/locale-catalogs'
 
 function tree(catalog: Catalog): Record<string, unknown> {
   return (catalog.moderation ?? {}) as Record<string, unknown>
-}
-
-function flatten(value: unknown, prefix = ''): Map<string, string> {
-  const out = new Map<string, string>()
-  if (typeof value !== 'object' || value === null) return out
-  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-    const path = prefix ? `${prefix}.${key}` : key
-    if (typeof child === 'object' && child !== null) {
-      for (const [nested, nestedValue] of flatten(child, path))
-        out.set(nested, nestedValue)
-    } else out.set(path, String(child))
-  }
-  return out
 }
 
 function childKeys(catalog: Catalog, path: string): string[] {
@@ -91,16 +66,12 @@ function childKeys(catalog: Catalog, path: string): string[] {
   return Object.keys((node ?? {}) as Record<string, unknown>).sort()
 }
 
-function placeholders(value: string): string[] {
-  return [...value.matchAll(/\{\{(\w+)\}\}/g)].map((match) => match[1] ?? '').sort()
-}
-
 function bannedTree(catalog: Catalog): Record<string, unknown> {
   const community = (catalog.community ?? {}) as Record<string, unknown>
   return (community.banned ?? {}) as Record<string, unknown>
 }
 
-const reference = flatten(tree(enUS as Catalog))
+const reference = flattenCatalog(tree(ENGLISH_CATALOG))
 const sorted = (values: readonly string[]) => [...values].sort()
 
 /**
@@ -121,33 +92,31 @@ describe('6.10 moderation locale parity', () => {
   it('6.10-I18N-WEB-01 ships a non-empty moderation tree for every supported locale', () => {
     expect(SUPPORTED_LOCALES).toHaveLength(10)
     for (const locale of SUPPORTED_LOCALES) {
-      const catalog = flatten(tree(CATALOGS[locale]))
+      const catalog = flattenCatalog(tree(CATALOGS[locale]))
       expect(catalog.size, `${locale} moderation tree`).toBeGreaterThan(0)
-      for (const [key, value] of catalog)
-        expect(value.trim().length, `${locale}.${key}`).toBeGreaterThan(0)
+      expect(emptyKeys(catalog), `${locale} empty values`).toEqual([])
     }
   })
 
   it('6.10-I18N-WEB-02 uses an identical key tree in every locale', () => {
-    const expected = [...reference.keys()].sort()
     for (const locale of SUPPORTED_LOCALES)
       expect(
-        [...flatten(tree(CATALOGS[locale])).keys()].sort(),
+        keyTreeDiff(reference, flattenCatalog(tree(CATALOGS[locale]))),
         `${locale} key tree`
-      ).toEqual(expected)
+      ).toEqual({ missing: [], extra: [] })
   })
 
   it('6.10-I18N-WEB-03 keeps interpolation placeholders identical across locales', () => {
     for (const locale of SUPPORTED_LOCALES)
-      for (const [key, value] of flatten(tree(CATALOGS[locale])))
-        expect(placeholders(value), `${locale}.${key}`).toEqual(
-          placeholders(reference.get(key) ?? '')
-        )
+      expect(
+        placeholderMismatches(reference, flattenCatalog(tree(CATALOGS[locale]))),
+        `${locale} placeholders`
+      ).toEqual([])
   })
 
   it('6.10-I18N-WEB-04 never ships a raw key, a code or a stray brace as a value', () => {
     for (const locale of SUPPORTED_LOCALES)
-      for (const [key, value] of flatten(tree(CATALOGS[locale]))) {
+      for (const [key, value] of flattenCatalog(tree(CATALOGS[locale]))) {
         expect(value, `${locale}.${key}`).not.toMatch(/^moderation\./)
         expect(value.replace(/\{\{\w+\}\}/g, ''), `${locale}.${key}`).not.toMatch(/[{}]/)
       }
@@ -156,15 +125,15 @@ describe('6.10 moderation locale parity', () => {
   it('6.10-I18N-WEB-05 leaves no value in English except the approved ones', () => {
     for (const locale of SUPPORTED_LOCALES) {
       if (locale === 'en-US' || locale === 'en-CA') continue
-      const same: string[] = []
-      for (const [key, value] of flatten(tree(CATALOGS[locale])))
-        if (
-          value === reference.get(key) &&
-          !APPROVED_SAME_AS_ENGLISH[key]?.includes(locale) &&
-          // A single short word such as "Spam" is the same word in several languages.
-          value.trim().split(/\s+/).length > 1
-        )
-          same.push(key)
+      const same = untranslatedKeys(
+        reference,
+        flattenCatalog(tree(CATALOGS[locale])),
+        locale,
+        APPROVED_SAME_AS_ENGLISH
+      ).filter(
+        // A single short word such as "Spam" is the same word in several languages.
+        (key) => (reference.get(key) ?? '').trim().split(/\s+/).length > 1
+      )
       expect(same, `${locale} values still in English`).toEqual([])
     }
   })
@@ -197,7 +166,7 @@ describe('6.10 moderation enum coverage derives from the contract', () => {
 
   it('6.10-I18N-WEB-07 holds no label for a value the contract no longer has', () => {
     for (const [path, options] of enums) {
-      const extras = childKeys(enUS as Catalog, path).filter(
+      const extras = childKeys(ENGLISH_CATALOG, path).filter(
         (key) => !options.includes(key)
       )
       // `state` also carries loading, retry, stale and the states that are not failures.
@@ -339,42 +308,44 @@ describe('U-D-ENUM-COVERAGE: the 6.11 key set derives from the exported contract
 describe('U-WEB-D-LOCALES: decision, standing and banned copy in ten locales', () => {
   const sub = (catalog: Catalog, name: string) =>
     new Map(
-      [...flatten(tree(catalog)).entries()].filter(([key]) => key.startsWith(`${name}.`))
+      [...flattenCatalog(tree(catalog)).entries()].filter(([key]) =>
+        key.startsWith(`${name}.`)
+      )
     )
   const groups: [string, (catalog: Catalog) => Map<string, string>][] = [
     ['moderation.decision', (catalog) => sub(catalog, 'decision')],
     ['moderation.standing', (catalog) => sub(catalog, 'standing')],
-    ['community.banned', (catalog) => flatten(bannedTree(catalog))],
+    ['community.banned', (catalog) => flattenCatalog(bannedTree(catalog))],
   ]
   it.each(groups)('%s has the same keys and placeholders everywhere', (_name, read) => {
-    const english = read(enUS as Catalog)
+    const english = read(ENGLISH_CATALOG)
     expect(english.size).toBeGreaterThan(0)
     for (const locale of SUPPORTED_LOCALES) {
       const catalog = read(CATALOGS[locale])
-      expect([...catalog.keys()].sort(), locale).toEqual([...english.keys()].sort())
-      for (const [key, value] of catalog) {
-        expect(value.trim().length, `${locale}.${key}`).toBeGreaterThan(0)
-        expect(placeholders(value), `${locale}.${key}`).toEqual(
-          placeholders(english.get(key) ?? '')
-        )
-      }
+      expect(keyTreeDiff(english, catalog), `${locale} key tree`).toEqual({
+        missing: [],
+        extra: [],
+      })
+      expect(emptyKeys(catalog), `${locale} empty values`).toEqual([])
+      expect(placeholderMismatches(english, catalog), `${locale} placeholders`).toEqual(
+        []
+      )
     }
   })
 
   it.each(groups)('%s holds no English-only value outside English', (_name, read) => {
-    const english = read(enUS as Catalog)
+    const english = read(ENGLISH_CATALOG)
     for (const locale of SUPPORTED_LOCALES) {
       if (locale === 'en-US' || locale === 'en-CA') continue
-      const same: string[] = []
-      for (const [key, value] of read(CATALOGS[locale]))
-        if (value === english.get(key) && value.trim().split(/\s+/).length > 1)
-          same.push(key)
+      const same = untranslatedKeys(english, read(CATALOGS[locale]), locale).filter(
+        (key) => (english.get(key) ?? '').trim().split(/\s+/).length > 1
+      )
       expect(same, `${locale} values still in English`).toEqual([])
     }
   })
 
   it('community.banned keeps the support directive and names no reason or moderator', () => {
-    const english = flatten(bannedTree(enUS as Catalog))
+    const english = flattenCatalog(bannedTree(ENGLISH_CATALOG))
     expect(english.get('appeal.not_requested')).toContain('support')
     for (const value of english.values())
       expect(value).not.toMatch(/moderator|operator|reason/i)
@@ -395,17 +366,19 @@ describe('U-WEB-LOCALES: the SLA page copy in ten locales', () => {
 
   it('holds no moderation.sla value equal to its key', () => {
     for (const locale of SUPPORTED_LOCALES)
-      for (const [key, value] of flatten(tree(CATALOGS[locale])))
+      for (const [key, value] of flattenCatalog(tree(CATALOGS[locale])))
         if (key.startsWith('sla.'))
           expect(value, `${locale} ${key}`).not.toBe(key.split('.').at(-1))
   })
 
   it('tells the moderator in every locale that a stale monitor sends nothing', () => {
-    const stale = flatten(tree(enUS as Catalog)).get('sla.monitorStale')
+    const stale = flattenCatalog(tree(ENGLISH_CATALOG)).get('sla.monitorStale')
     expect(stale).toContain('{{time}}')
     for (const locale of SUPPORTED_LOCALES)
       expect(
-        placeholders(flatten(tree(CATALOGS[locale])).get('sla.monitorStale') ?? ''),
+        placeholderTokens(
+          flattenCatalog(tree(CATALOGS[locale])).get('sla.monitorStale') ?? ''
+        ),
         locale
       ).toEqual(['time'])
   })

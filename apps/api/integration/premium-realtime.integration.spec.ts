@@ -45,7 +45,7 @@ import { FeatureFlagsRepository } from '../src/modules/feature-flags/feature-fla
 import { useGuardianConsentPolicy } from './helpers/guardian-consent-policy.js'
 import { noComplimentaryGrants } from './helpers/no-complimentary-grants.js'
 import { PremiumEntitlementService } from '../src/modules/commerce/premium-entitlement.service.js'
-import { probeIntegrationSchema } from './helpers/integration-schema-probe.js'
+import { createSchemaGate, integrationDatabaseUrl } from './helpers/schema-gate.js'
 import { deleteMembers } from './helpers/privacy-guards.js'
 
 /**
@@ -69,12 +69,9 @@ import { deleteMembers } from './helpers/privacy-guards.js'
  * the head).
  */
 
-const databaseUrl =
-  process.env.INTEGRATION_TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
-
-const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+const prisma = new PrismaClient({
+  datasources: { db: { url: integrationDatabaseUrl() } },
+})
 const identity = new AccessTokenIdentityService(prisma)
 const ORIGIN = 'https://premium85.synthetic.test'
 const namespaceTag = `premium85-${randomUUID().slice(0, 8)}`
@@ -83,13 +80,14 @@ const sockets: Socket[] = []
 const closers: (() => Promise<void>)[] = []
 const members: string[] = []
 
-// Read once: with no integration database (the year-ahead unit lane, a laptop without one) every
-// case skips itself, as the tier's global setup expects, and teardown touches nothing.
-let databaseReady = false
+// Read once through the shared gate: a missing table or an unreachable database fails the suite
+// unless the run sets INTEGRATION_SCHEMA_OPTIONAL=true, the one integration opt-out (CC-8.7).
+// Teardown touches nothing when the probe failed.
+const schema = createSchemaGate('premium-realtime.integration')
 
 beforeAll(async () => {
   vi.stubEnv('TEST_ENV', 'local')
-  databaseReady = await probeIntegrationSchema(prisma, 'premium-realtime.integration', [
+  await schema.probeTables(prisma, [
     'User',
     'UserProfile',
     'PremiumEntitlement',
@@ -98,7 +96,7 @@ beforeAll(async () => {
 })
 
 beforeEach((context) => {
-  if (!databaseReady) context.skip()
+  schema.check(context)
 })
 
 afterEach(async () => {
@@ -107,7 +105,7 @@ afterEach(async () => {
 })
 
 afterAll(async () => {
-  if (databaseReady) {
+  if (schema.ready) {
     await prisma.userProfile.deleteMany({ where: { user_id: { in: members } } })
     for (const id of members) {
       await prisma.billingEvent.deleteMany({ where: { user_id: id } })

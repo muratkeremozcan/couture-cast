@@ -34,36 +34,13 @@ import type {
   StagedUploadPage,
 } from '../src/modules/wardrobe/wardrobe-storage.adapter.js'
 import { deleteMembers } from './helpers/privacy-guards.js'
+import { createSchemaGate, integrationDatabaseUrl } from './helpers/schema-gate.js'
 
-const databaseUrl =
-  process.env.INTEGRATION_TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
-const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+const prisma = new PrismaClient({
+  datasources: { db: { url: integrationDatabaseUrl() } },
+})
 
-let schemaReady = false
-
-async function probeSchema(): Promise<void> {
-  try {
-    await prisma.$queryRaw`SELECT held_source_object_path, held_source_cleanup_until, processing_deferred_at FROM "GarmentItem" LIMIT 1`
-    schemaReady = true
-  } catch {
-    schemaReady = false
-    // eslint-disable-next-line no-console
-    console.warn(
-      '[wardrobe-maintenance.integration] Skipped: PostgreSQL is missing the 2026-11-19 ' +
-        'round 6 schema. Run `npm run db:migrate` to execute this suite.'
-    )
-  }
-}
-
-function requireSchema(context: { skip: () => void }): boolean {
-  if (!schemaReady) {
-    context.skip()
-    return false
-  }
-  return true
-}
+const schema = createSchemaGate('wardrobe-maintenance.integration')
 
 const namespace = `wardrobe-maint-it-${randomUUID().slice(0, 8)}`
 /** Per run, so a worker sharing this Redis (the E2E stack's color worker) never claims a job. */
@@ -131,11 +108,17 @@ describe('wardrobe maintenance against real PostgreSQL (upload review round 6)',
   let retention: WardrobeRetentionService
 
   beforeAll(async () => {
-    await probeSchema()
+    await schema.probeTables(prisma, [], {
+      GarmentItem: [
+        'held_source_object_path',
+        'held_source_cleanup_until',
+        'processing_deferred_at',
+      ],
+    })
   })
 
   beforeEach(async () => {
-    if (!schemaReady) return
+    if (!schema.ready) return
     const user = await prisma.user.create({
       data: { email: `${namespace}-${randomUUID().slice(0, 8)}@synthetic.test` },
     })
@@ -151,7 +134,7 @@ describe('wardrobe maintenance against real PostgreSQL (upload review round 6)',
   })
 
   afterEach(async () => {
-    if (!schemaReady) return
+    if (!schema.ready) return
     // Only this test's own outbox rows: the database is shared with other suites.
     await prisma.wardrobeObjectDeletion.deleteMany({
       where: { object_path: { contains: userId } },
@@ -159,7 +142,7 @@ describe('wardrobe maintenance against real PostgreSQL (upload review round 6)',
   })
 
   afterAll(async () => {
-    if (schemaReady) {
+    if (schema.ready) {
       const members = { user: { email: { startsWith: namespace } } }
       await prisma.paletteInsights.deleteMany({ where: members })
       await prisma.garmentItem.deleteMany({ where: members })
@@ -208,7 +191,7 @@ describe('wardrobe maintenance against real PostgreSQL (upload review round 6)',
    * Capture now takes the least recently checked first (never checked first), in SQL.
    */
   it('reaches a capturable held source behind a full page of garments with no staged bytes', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     // Older than any held row another suite could have left, so this page is the oldest.
     const base = new Date('2000-01-01T00:00:00.000Z')
     for (let index = 0; index < 20; index += 1) {
@@ -249,7 +232,7 @@ describe('wardrobe maintenance against real PostgreSQL (upload review round 6)',
    * and clears every held column.
    */
   it('removes a held copy whose write acknowledgement was lost once the hold is released and the garment purged', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     const declared = Buffer.from('held source bytes')
     const garment = await heldPendingGarment(declared, new Date())
     bucket.objects.set(garment.staging, declared)
@@ -312,7 +295,7 @@ describe('wardrobe maintenance against real PostgreSQL (upload review round 6)',
    * removes the late copy, and the removal settles only past the horizon.
    */
   it('removes a held copy that lands after the release removed its still-absent key', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     const declared = Buffer.from('held source bytes, landing late')
     const garment = await heldPendingGarment(declared, new Date())
     bucket.objects.set(garment.staging, declared)
@@ -359,7 +342,7 @@ describe('wardrobe maintenance against real PostgreSQL (upload review round 6)',
    * removes the copy with no capture in between.
    */
   it('removes the copy after a hold is reapplied and released again before the removal settled', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     const declared = Buffer.from('held source bytes, held twice')
     const garment = await heldPendingGarment(declared, new Date())
     bucket.objects.set(garment.staging, declared)
@@ -394,7 +377,7 @@ describe('wardrobe maintenance against real PostgreSQL (upload review round 6)',
   })
 
   it('stores a digest mismatch where the operator reads it, and writes nothing', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     const garment = await heldPendingGarment(Buffer.from('declared'), new Date())
     bucket.objects.set(garment.staging, Buffer.from('a later generation'))
 
@@ -417,7 +400,7 @@ describe('wardrobe maintenance against real PostgreSQL (upload review round 6)',
    * that job completes the analysis; the old job still exits without writing.
    */
   it('recovers a wardrobe analysis an old API instance started with no attempt', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     const profile = await prisma.paletteProfile.create({
       data: {
         user_id: userId,
@@ -482,7 +465,7 @@ describe('wardrobe maintenance against real PostgreSQL (upload review round 6)',
    * it once the garment is active again. The queue here is real.
    */
   it('finishes a garment a hold deferred once the hold is released, on a real queue', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     const found = queueConfigs.find((config) => config.name === 'color-extraction')
     if (!found) throw new Error('color-extraction queue configuration is missing')
     const producer = new WardrobeProcessingQueue({

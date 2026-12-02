@@ -8,11 +8,14 @@
 import { Client } from 'pg'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { isolatedCommunityDatabase } from './helpers/isolated-community-database.js'
+import { createSchemaGate } from './helpers/schema-gate.js'
 import { PRIVACY_LEASE_CLASS, leasePrivacyGuard } from './helpers/privacy-capability.js'
 
 const database = isolatedCommunityDatabase()
 const admin = new Client({ connectionString: database.url })
-let reachable = false
+// The shared gate (CC-8.7): an unreachable database fails the suite unless the run sets
+// INTEGRATION_SCHEMA_OPTIONAL=true.
+const schema = createSchemaGate('privacy-capability-lease.integration')
 
 async function version(): Promise<number> {
   const { rows } = await admin.query<{ privacy_version: number }>(
@@ -36,24 +39,23 @@ async function lease() {
 
 describe('Story 8.6 AC3: the integration privacy guard lease', () => {
   beforeAll(async () => {
-    reachable = await database.reachable()
-    if (!reachable) {
-      if (process.env.CI)
-        throw new Error('The integration database must be reachable in CI.')
-      return
-    }
+    await schema.probeWith('PostgreSQL reachable', async () => {
+      if (!(await database.reachable()))
+        throw new Error('connection refused or timed out')
+    })
+    if (!schema.ready) return
     await database.migrate()
     await admin.connect()
   }, 120_000)
 
   beforeEach(async (context) => {
-    if (!reachable) return context.skip()
+    if (!schema.check(context)) return
     // The migrated default; isolatedCommunityDatabase turned the guard on after migrating.
     await setVersion(0)
   })
 
   afterAll(async () => {
-    if (reachable) await admin.end()
+    if (schema.ready) await admin.end()
     await database.drop()
   })
 

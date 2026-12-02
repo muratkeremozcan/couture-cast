@@ -47,13 +47,14 @@ export type { WeatherAltTextInput, AccessibilityAnnouncementEvent } from './acce
 
 export {
   contrastRatio,
+  contrastRatioRgb,
   linearizeSrgbChannel,
   meetsWcagAA,
   srgbChannels,
   WCAG_AA_LARGE_TEXT_RATIO,
   WCAG_AA_NORMAL_TEXT_RATIO,
 } from './contrast'
-export type { WcagContrastOptions } from './contrast'
+export type { RgbChannels, WcagContrastOptions } from './contrast'
 
 export {
   buildCommunityObjectPath,

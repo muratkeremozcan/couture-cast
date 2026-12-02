@@ -23,7 +23,7 @@ import {
 import { FeatureFlagsWarmup } from '../src/modules/feature-flags/feature-flags.warmup.js'
 import { FeatureFlagsService } from '../src/modules/feature-flags/feature-flags.service.js'
 import { TelemetryService } from '../src/modules/telemetry/telemetry.service.js'
-import { probeIntegrationSchema } from './helpers/integration-schema-probe.js'
+import { createSchemaGate, integrationDatabaseUrl } from './helpers/schema-gate.js'
 import { deleteMembers } from './helpers/privacy-guards.js'
 
 /**
@@ -47,31 +47,13 @@ import { deleteMembers } from './helpers/privacy-guards.js'
  * projection, the recorded row and the display read are exercised together.
  */
 
-const databaseUrl =
-  process.env.INTEGRATION_TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
+const prisma = new PrismaClient({
+  datasources: { db: { url: integrationDatabaseUrl() } },
+})
 
-const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
-
-let schemaReady = false
-
-/** Reads the probe once; see integration/helpers/integration-schema-probe.ts for what may skip. */
-async function probeSchema(): Promise<void> {
-  schemaReady = await probeIntegrationSchema(
-    prisma,
-    'premium-stripe-cancel-display.integration',
-    ['PremiumEntitlement', 'BillingEvent']
-  )
-}
-
-function requireSchema(context: { skip: () => void }): boolean {
-  if (!schemaReady) {
-    context.skip()
-    return false
-  }
-  return true
-}
+// The shared gate (CC-8.7): a missing table or an unreachable database fails the suite unless the
+// run sets INTEGRATION_SCHEMA_OPTIONAL=true.
+const schema = createSchemaGate('premium-stripe-cancel-display.integration')
 
 const stripeSigner = new Stripe('sk_test_signing_helper_only')
 
@@ -199,8 +181,8 @@ describe('8.5 AC3 Stripe cancel shows willRenew false before RevenueCat syncs', 
   }
 
   beforeAll(async () => {
-    await probeSchema()
-    if (!schemaReady) return
+    await schema.probeTables(prisma, ['PremiumEntitlement', 'BillingEvent'])
+    if (!schema.ready) return
 
     memberId = (
       await prisma.user.create({ data: { email: `${namespace}-member@synthetic.test` } })
@@ -259,7 +241,7 @@ describe('8.5 AC3 Stripe cancel shows willRenew false before RevenueCat syncs', 
     featureFlags.getFeatureFlag.mockReset().mockResolvedValue(true)
     telemetry.captureEvent.mockReset().mockResolvedValue(undefined)
     fakeLedger?.reset()
-    if (schemaReady) {
+    if (schema.ready) {
       const members = [memberId, otherMemberId]
       await prisma.premiumEntitlement.deleteMany({ where: { user_id: { in: members } } })
       await prisma.billingEvent.deleteMany({ where: { user_id: { in: members } } })
@@ -268,7 +250,7 @@ describe('8.5 AC3 Stripe cancel shows willRenew false before RevenueCat syncs', 
 
   afterAll(async () => {
     if (app) await app.close()
-    if (schemaReady) {
+    if (schema.ready) {
       await prisma.billingEvent.deleteMany({
         where: { external_event_id: { startsWith: namespace } },
       })
@@ -282,7 +264,7 @@ describe('8.5 AC3 Stripe cancel shows willRenew false before RevenueCat syncs', 
   })
 
   it('8.5-INT-AC3-01 a recorded cancel at period end shows willRenew false and writes no entitlement state', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     await seedEntitlement(memberId)
 
     const eventId = await postSubscriptionEvent(memberId, 10, cancelsAtPeriodEnd)
@@ -302,7 +284,7 @@ describe('8.5 AC3 Stripe cancel shows willRenew false before RevenueCat syncs', 
   })
 
   it('8.5-INT-AC3-02 the portal-return refresh that stamps syncedAt before RevenueCat learns of the cancel still shows willRenew false', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     await seedEntitlement(memberId)
     await postSubscriptionEvent(memberId, 10, cancelsAtPeriodEnd)
     // RevenueCat has not synced the cancel yet: the ledger still answers "renews".
@@ -329,7 +311,7 @@ describe('8.5 AC3 Stripe cancel shows willRenew false before RevenueCat syncs', 
   })
 
   it('8.5-INT-AC3-03 cancel_at set to a date also counts as cancelling renewal', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     await seedEntitlement(memberId)
     await postSubscriptionEvent(memberId, 10, cancelsAtDate)
 
@@ -337,7 +319,7 @@ describe('8.5 AC3 Stripe cancel shows willRenew false before RevenueCat syncs', 
   })
 
   it('8.5-INT-AC3-04 a newer reactivation returns the row value', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     await seedEntitlement(memberId)
     await postSubscriptionEvent(memberId, 10, cancelsAtPeriodEnd)
     expect((await readPlanWithoutWrites(memberId)).willRenew).toBe(false)
@@ -348,7 +330,7 @@ describe('8.5 AC3 Stripe cancel shows willRenew false before RevenueCat syncs', 
   })
 
   it('8.5-INT-AC3-05 ordering is by occurred_at, so a late-delivered older cancel does not override a newer reactivation', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     await seedEntitlement(memberId)
     // Delivered in reverse: the reactivation (t=20) arrives before the cancel (t=10).
     await postSubscriptionEvent(memberId, 20, renews)
@@ -358,7 +340,7 @@ describe('8.5 AC3 Stripe cancel shows willRenew false before RevenueCat syncs', 
   })
 
   it('8.5-INT-AC3-06 a newer subscription.created (a new subscription) returns the row value', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     await seedEntitlement(memberId)
     await postSubscriptionEvent(memberId, 10, cancelsAtPeriodEnd)
     await postSubscriptionEvent(memberId, 20, renews, 'customer.subscription.created')
@@ -373,7 +355,7 @@ describe('8.5 AC3 Stripe cancel shows willRenew false before RevenueCat syncs', 
   ] as const)(
     '8.5-INT-AC3-07 %s is answered from the row, untouched by a Stripe cancel',
     async ([, row, expectedWillRenew], context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       await seedEntitlement(memberId, row)
       await postSubscriptionEvent(memberId, 10, cancelsAtPeriodEnd)
 
@@ -382,7 +364,7 @@ describe('8.5 AC3 Stripe cancel shows willRenew false before RevenueCat syncs', 
   )
 
   it('8.5-INT-AC3-08 a grace_period stripe row shows the cancel too', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     await seedEntitlement(memberId, { status: 'grace_period' })
     await postSubscriptionEvent(memberId, 10, cancelsAtPeriodEnd)
 
@@ -390,7 +372,7 @@ describe('8.5 AC3 Stripe cancel shows willRenew false before RevenueCat syncs', 
   })
 
   it("8.5-INT-AC3-09 another member's cancel never changes this member's plan", async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     await seedEntitlement(memberId)
     await seedEntitlement(otherMemberId)
     await postSubscriptionEvent(otherMemberId, 10, cancelsAtPeriodEnd)
@@ -400,7 +382,7 @@ describe('8.5 AC3 Stripe cancel shows willRenew false before RevenueCat syncs', 
   })
 
   it('8.5-INT-AC3-10 a recorded event from before the field existed never overrides', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     await seedEntitlement(memberId)
     // A row recorded before 8.5: its projection has no cancelAtPeriodEnd at all.
     await prisma.billingEvent.create({
@@ -430,7 +412,7 @@ describe('8.5 AC3 Stripe cancel shows willRenew false before RevenueCat syncs', 
   })
 
   it('8.5-INT-AC3-11 a member with no entitlement row still reads none, with no row created', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     await postSubscriptionEvent(memberId, 10, cancelsAtPeriodEnd)
 
     const plan = await readPlan(memberId)
@@ -476,7 +458,7 @@ describe('8.5 AC3 Stripe cancel shows willRenew false before RevenueCat syncs', 
     }
 
     it('8.5-INT-F4-01 a newer cancel of a parallel subscription leaves the live one renewing: the row answers', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       await seedEntitlement(memberId)
       await postSubscriptionEvent(memberId, 10, { ...subB(), ...renews })
       // The newest event overall cancels a different subscription than the one still renewing.
@@ -486,7 +468,7 @@ describe('8.5 AC3 Stripe cancel shows willRenew false before RevenueCat syncs', 
     })
 
     it('8.5-INT-F4-02 a cancel followed by that subscription being deleted leaves nothing live: the row answers', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       await seedEntitlement(memberId)
       await postSubscriptionEvent(memberId, 10, { ...subA(), ...cancelsAtPeriodEnd })
       expect((await readPlanWithoutWrites(memberId)).willRenew).toBe(false)
@@ -502,7 +484,7 @@ describe('8.5 AC3 Stripe cancel shows willRenew false before RevenueCat syncs', 
     })
 
     it('8.5-INT-F4-03 a deleted subscription is not live, so the one remaining subscription that cancels still shows willRenew false', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       await seedEntitlement(memberId)
       await postSubscriptionEvent(memberId, 10, { ...subA(), ...renews })
       await postSubscriptionEvent(
@@ -522,7 +504,7 @@ describe('8.5 AC3 Stripe cancel shows willRenew false before RevenueCat syncs', 
     ] as const)(
       '8.5-INT-F4-04 one subscription with a cancel and a renew at the same instant is ambiguous, %s: the row answers',
       async ([, [first, second]], context) => {
-        if (!requireSchema(context)) return
+        if (!schema.check(context)) return
         await seedEntitlement(memberId)
         await postSubscriptionEvent(memberId, 10, { ...subA(), ...first })
         await postSubscriptionEvent(memberId, 10, { ...subA(), ...second })
@@ -532,7 +514,7 @@ describe('8.5 AC3 Stripe cancel shows willRenew false before RevenueCat syncs', 
     )
 
     it('8.5-INT-F4-05 two events at the same instant that agree on the cancel are not ambiguous: willRenew false', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       await seedEntitlement(memberId)
       await postSubscriptionEvent(memberId, 10, { ...subA(), ...cancelsAtPeriodEnd })
       await postSubscriptionEvent(memberId, 10, { ...subA(), ...cancelsAtDate })
@@ -541,7 +523,7 @@ describe('8.5 AC3 Stripe cancel shows willRenew false before RevenueCat syncs', 
     })
 
     it('8.5-INT-F4-06 the single live subscription cancelling still shows willRenew false when it is not the only id ever seen', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       await seedEntitlement(memberId)
       await postSubscriptionEvent(
         memberId,
@@ -568,7 +550,7 @@ describe('8.5 AC3 Stripe cancel shows willRenew false before RevenueCat syncs', 
     ] as const)(
       '8.5-INT-F4-07 an event naming no subscription never decides: %s',
       async ([, { stripe, legacyCancel }, expectedWillRenew], context) => {
-        if (!requireSchema(context)) return
+        if (!schema.check(context)) return
         await seedEntitlement(memberId)
         await postSubscriptionEvent(memberId, 10, { ...subA(), ...stripe })
         await prisma.billingEvent.createMany({
@@ -591,7 +573,7 @@ describe('8.5 AC3 Stripe cancel shows willRenew false before RevenueCat syncs', 
     ] as const)(
       '8.5-INT-F4-08 with %i recorded subscription events, the newest a cancel of the one subscription, willRenew is %s (a full 50-event window answers the row)',
       async ([count, expectedWillRenew], context) => {
-        if (!requireSchema(context)) return
+        if (!schema.check(context)) return
         await seedEntitlement(memberId)
         const subscription = subA().id
         await prisma.billingEvent.createMany({

@@ -19,37 +19,13 @@ import type { RequestAuthContext } from '../src/modules/auth/security.types.js'
 import { WardrobeCapsuleRepository } from '../src/modules/wardrobe/wardrobe-capsule.repository.js'
 import { WardrobeSavedLookService } from '../src/modules/wardrobe/wardrobe-saved-look.service.js'
 import { deleteMembers } from './helpers/privacy-guards.js'
+import { createSchemaGate, integrationDatabaseUrl } from './helpers/schema-gate.js'
 
-const databaseUrl =
-  process.env.INTEGRATION_TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
+const prisma = new PrismaClient({
+  datasources: { db: { url: integrationDatabaseUrl() } },
+})
 
-const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
-
-let schemaReady = false
-
-async function probeSchema(): Promise<void> {
-  try {
-    await prisma.$queryRaw`SELECT created_at FROM "SavedLook" LIMIT 1`
-    await prisma.$queryRaw`SELECT created_at FROM "OutfitCapsule" LIMIT 1`
-    schemaReady = true
-  } catch {
-    schemaReady = false
-    console.warn(
-      '[looks-feed-created-order] Skipped: PostgreSQL is missing the saved look or capsule ' +
-        'schema. Run `npm run db:migrate` to execute this suite.'
-    )
-  }
-}
-
-function requireSchema(context: { skip: () => void }): boolean {
-  if (!schemaReady) {
-    context.skip()
-    return false
-  }
-  return true
-}
+const schema = createSchemaGate('looks-feed-created-order.integration')
 
 const BASE = Date.parse('2026-11-01T12:00:00.000Z')
 const at = (minutes: number) => new Date(BASE + minutes * 60_000)
@@ -125,8 +101,11 @@ describe('7.12 Looks feed created order against real PostgreSQL', () => {
   }
 
   beforeAll(async () => {
-    await probeSchema()
-    if (!schemaReady) return
+    await schema.probeTables(prisma, [], {
+      SavedLook: ['created_at'],
+      OutfitCapsule: ['created_at'],
+    })
+    if (!schema.ready) return
 
     ownerId = (
       await prisma.user.create({ data: { email: `${namespace}-owner@synthetic.test` } })
@@ -200,7 +179,7 @@ describe('7.12 Looks feed created order against real PostgreSQL', () => {
   })
 
   afterAll(async () => {
-    if (schemaReady) {
+    if (schema.ready) {
       await prisma.savedLook.deleteMany({
         where: { user: { email: { contains: namespace } } },
       })
@@ -232,7 +211,7 @@ describe('7.12 Looks feed created order against real PostgreSQL', () => {
   }
 
   it('7.12-INT-001 pages saved looks created_at desc, id asc across pages', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const ids = await pagedLooks({ sort: 'created_desc' }, 2)
 
@@ -240,7 +219,7 @@ describe('7.12 Looks feed created order against real PostgreSQL', () => {
   })
 
   it('7.12-INT-002 pages capsules created_at desc, id asc with favorites unpinned', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const ids: string[] = []
     for (const offset of [0, 1, 2]) {
@@ -256,7 +235,7 @@ describe('7.12 Looks feed created order against real PostgreSQL', () => {
   })
 
   it('7.12-INT-003 keeps the old order without sort and rejects an unknown sort', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     expect(await pagedLooks({}, 2)).toEqual(
       idsOf(looks, ['a', 'b', 'tie-2', 'tie-1', 'e'])
@@ -279,7 +258,7 @@ describe('7.12 Looks feed created order against real PostgreSQL', () => {
   })
 
   it('7.12-INT-004 filters by source and orders by created_at together (Today filter)', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const ids = await pagedLooks({ source: 'home_sample', sort: 'created_desc' }, 2)
 
@@ -287,7 +266,7 @@ describe('7.12 Looks feed created order against real PostgreSQL', () => {
   })
 
   it('7.12-INT-005 both created-order listings can use the P11 indexes', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const indexes = await prisma.$queryRaw<{ indexname: string }[]>`
       SELECT indexname FROM pg_indexes WHERE tablename IN ('SavedLook', 'OutfitCapsule')
@@ -329,7 +308,7 @@ describe('7.12 Looks feed created order against real PostgreSQL', () => {
   })
 
   it('7.12-INT-010 a removed look and another member look read the same not found', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const read = (id: string) =>
       service.getSavedLook(owner, id).then(
