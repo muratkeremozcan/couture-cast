@@ -32,12 +32,20 @@ function findRepoRoot(): string {
 }
 
 const rootDir = findRepoRoot()
-const rootEnvFiles = [
-  '.env.local',
-  process.env.NODE_ENV === 'production' ? '.env.prod' : '.env.preview',
-  '.env',
-]
 const shouldForceLocalEnv = (process.env.TEST_ENV ?? '').toLowerCase() === 'local'
+// A TEST_ENV=local run loads no deployed environment's file. `.env.preview` carries the preview
+// deployment's own credentials (RevenueCat, OpenAI, Upstash), and filling unset keys from it sent
+// a local E2E stack's RevenueCat forwards to the real api.revenuecat.com with the preview key and
+// made its webhook reject the test-only credential the specs sign with (CC-8.15 local e2e run).
+// CI has no such file, so this only ever differed on a laptop. `rootEnvFiles` in
+// `scripts/lib/caller-owned-env.mjs` is the launcher's copy of this rule.
+const rootEnvFiles = shouldForceLocalEnv
+  ? ['.env.local', '.env']
+  : [
+      '.env.local',
+      process.env.NODE_ENV === 'production' ? '.env.prod' : '.env.preview',
+      '.env',
+    ]
 
 // A caller that explicitly sets a var to the empty string (the local E2E
 // harness does this for POSTHOG_API_KEY, to keep feature-flag reads on the

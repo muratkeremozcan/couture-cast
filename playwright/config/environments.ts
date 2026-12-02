@@ -2,7 +2,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { resolveGitMetadata } from '../../apps/web/git-metadata'
 import { config as loadEnv } from 'dotenv'
-import { loadEnvKeepingLocalStack } from '../../scripts/lib/caller-owned-env.mjs'
+import {
+  loadEnvKeepingLocalStack,
+  loadEnvWithholdingCallerOnly,
+} from '../../scripts/lib/caller-owned-env.mjs'
 
 // Load environment file based on TEST_ENV (falls back to .env).
 const envSuffix = (
@@ -14,7 +17,7 @@ const envFiles = [`.env.${envSuffix}`, '.env']
 // stack (DATABASE_URL, REDIS_URL, Supabase) is the caller's isolated choice and
 // survives, in the runner and in every worker; the webServer launcher then
 // inherits it and keeps it for its own children.
-loadEnvKeepingLocalStack(() => {
+const loadEnvFiles = () => {
   for (const file of envFiles) {
     const envPath = path.resolve(process.cwd(), file)
     if (fs.existsSync(envPath)) {
@@ -22,7 +25,12 @@ loadEnvKeepingLocalStack(() => {
       break
     }
   }
-})
+}
+// A local run's paid-provider credentials come from the shell only (LOCAL_CALLER_ONLY_KEYS): the
+// stack then runs its fakes, as CI does, whatever real keys a developer's .env.local carries.
+loadEnvKeepingLocalStack(
+  envSuffix === 'local' ? () => loadEnvWithholdingCallerOnly(loadEnvFiles) : loadEnvFiles
+)
 
 export type EnvironmentName = 'local' | 'preview' | 'prod'
 

@@ -17,7 +17,10 @@ import path from 'node:path'
 import { config as loadEnv } from 'dotenv'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  LOCAL_CALLER_ONLY_KEYS,
   loadEnvKeepingCallerOwned,
+  loadEnvKeepingLocalStack,
+  loadEnvWithholdingCallerOnly,
   loadLauncherEnv,
 } from '../../../scripts/lib/caller-owned-env.mjs'
 
@@ -293,6 +296,85 @@ describe('caller-owned environment keys survive the .env.local override', () => 
     const unlisted = resolve({ PORT: '4077', HTTP_CORS_ORIGIN: 'http://127.0.0.1:3077' })
     expect(unlisted.PORT).toBe('4000')
     expect(unlisted.HTTP_CORS_ORIGIN).toBe('http://127.0.0.1:3005')
+  })
+
+  it('8.15-ENV-04 takes paid-provider credentials from the caller only, never from .env.local', () => {
+    // CC-8.15 local e2e: a developer .env.local with a real RevenueCat key sent the local
+    // lane's receipts to the real API, so the fake ledger the specs read never saw them.
+    fs.writeFileSync(
+      path.join(directory, '.env.local'),
+      `${LOCAL_CALLER_ONLY_KEYS.map((key) => `${key}=from-env-local-${key}`).join('\n')}\n`
+    )
+    const resolve = (env: NodeJS.ProcessEnv) => {
+      loadLauncherEnv(env, () => {
+        loadEnv({
+          path: path.join(directory, '.env.local'),
+          override: true,
+          processEnv: env as Record<string, string>,
+          quiet: true,
+        })
+      })
+      return env
+    }
+
+    const unset = resolve({ TEST_ENV: 'local' })
+    for (const key of LOCAL_CALLER_ONLY_KEYS) expect(unset[key], key).toBe('')
+    expect(unset.E2E_CALLER_OWNED_ENV_KEYS?.split(',')).not.toContain(
+      'REVENUECAT_SECRET_API_KEY'
+    )
+
+    // android-native's Test Store leg passes the real Test Store key in the step env.
+    const fromCaller = resolve({
+      TEST_ENV: 'local',
+      REVENUECAT_SECRET_API_KEY: 'from-the-step-env',
+    })
+    expect(fromCaller.REVENUECAT_SECRET_API_KEY).toBe('from-the-step-env')
+    expect(fromCaller.E2E_CALLER_OWNED_ENV_KEYS?.split(',')).toContain(
+      'REVENUECAT_SECRET_API_KEY'
+    )
+    expect(fromCaller.OPENAI_API_KEY).toBe('')
+    expect(LOCAL_CALLER_ONLY_KEYS).toEqual(
+      expect.arrayContaining([
+        'REVENUECAT_SECRET_API_KEY',
+        'STRIPE_SECRET_KEY',
+        'OPENAI_API_KEY',
+      ])
+    )
+  })
+
+  it('8.15-ENV-05 the local runner hands the launcher no .env.local provider key', () => {
+    // The runner loads .env.local before it starts the launcher, so without the same rule
+    // there the real key reached the launcher as if the shell had set it (rerun of 5.2-E2E-API-050).
+    fs.writeFileSync(
+      path.join(directory, '.env.local'),
+      `${LOCAL_CALLER_ONLY_KEYS.map((key) => `${key}=from-env-local-${key}`).join('\n')}\n`
+    )
+    const fromEnvLocal = (target: NodeJS.ProcessEnv) => () => {
+      loadEnv({
+        path: path.join(directory, '.env.local'),
+        override: true,
+        processEnv: target as Record<string, string>,
+        quiet: true,
+      })
+    }
+    // What playwright/config/environments.ts does for TEST_ENV=local.
+    const runner: NodeJS.ProcessEnv = {
+      TEST_ENV: 'local',
+      STRIPE_SECRET_KEY: 'from-the-shell',
+    }
+    loadEnvKeepingLocalStack(
+      () => loadEnvWithholdingCallerOnly(fromEnvLocal(runner), runner),
+      runner
+    )
+    expect(runner.REVENUECAT_SECRET_API_KEY).toBe('')
+    expect(runner.OPENAI_API_KEY).toBe('')
+    expect(runner.STRIPE_SECRET_KEY).toBe('from-the-shell')
+
+    const launcher: NodeJS.ProcessEnv = { ...runner }
+    loadLauncherEnv(launcher, fromEnvLocal(launcher))
+    expect(launcher.REVENUECAT_SECRET_API_KEY).toBe('')
+    expect(launcher.STRIPE_SECRET_KEY).toBe('from-the-shell')
+    expect(launcher.E2E_CALLER_OWNED_ENV_KEYS?.split(',')).toContain('STRIPE_SECRET_KEY')
   })
 
   it('6.14-ENV-05 keeps the test stack and its maintenance cap through the launcher and every child', () => {

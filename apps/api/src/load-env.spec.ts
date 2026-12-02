@@ -4,7 +4,11 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-45-client-location-capture
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { loadEnvKeepingCallerOwned } from '../../../scripts/lib/caller-owned-env.mjs'
+import path from 'node:path'
+import {
+  loadEnvKeepingCallerOwned,
+  rootEnvFiles,
+} from '../../../scripts/lib/caller-owned-env.mjs'
 
 const loadEnvMock = vi.fn()
 const existsSyncMock = vi.fn()
@@ -26,6 +30,10 @@ describe('load-env', () => {
     // `mockImplementation` override needs to be undone here rather than
     // left to `afterEach` to leave the next test with the right default.
     loadEnvMock.mockReset()
+    // A shell that exports TEST_ENV=local (any isolated local e2e run) must not change what
+    // these cases load; each sets the environment it means.
+    delete process.env.NODE_ENV
+    delete process.env.TEST_ENV
     existsSyncMock
       .mockReset()
       .mockImplementation((target: string) => target.endsWith('.env.local'))
@@ -83,6 +91,53 @@ describe('load-env', () => {
 
     expect(process.env.POSTHOG_API_KEY).toBe('')
   })
+
+  it('8.15-ENV-01 a TEST_ENV=local run never loads a deployed environment file', async () => {
+    // CC-8.15 local e2e: .env.preview filled the stack's unset RevenueCat keys, so its
+    // forwards reached the real API with the preview key and its webhook rejected the
+    // test-only credential the specs sign with.
+    process.env.TEST_ENV = 'local'
+    existsSyncMock.mockReturnValue(true)
+
+    await import('#load-env')
+
+    const loaded = loadEnvMock.mock.calls.map((call) =>
+      path.basename(String(call[0]?.path))
+    )
+    expect(loaded).toEqual(['.env.local', '.env'])
+  })
+
+  it('8.15-ENV-02 a development run still fills unset keys from .env.preview', async () => {
+    existsSyncMock.mockReturnValue(true)
+
+    await import('#load-env')
+
+    const loaded = loadEnvMock.mock.calls.map((call) =>
+      path.basename(String(call[0]?.path))
+    )
+    expect(loaded).toEqual(['.env.local', '.env.preview', '.env'])
+  })
+
+  it.each([
+    { name: 'development', env: {} },
+    { name: 'local', env: { TEST_ENV: 'local' } },
+    { name: 'LOCAL', env: { TEST_ENV: 'LOCAL' } },
+    { name: 'production', env: { NODE_ENV: 'production' } },
+    { name: 'production local', env: { NODE_ENV: 'production', TEST_ENV: 'local' } },
+  ])(
+    '8.15-ENV-03 loads the same files as the launcher and migrate rule ($name)',
+    async ({ env }) => {
+      Object.assign(process.env, env)
+      existsSyncMock.mockReturnValue(true)
+
+      await import('#load-env')
+
+      const loaded = loadEnvMock.mock.calls.map((call) =>
+        path.basename(String(call[0]?.path))
+      )
+      expect(loaded).toEqual(rootEnvFiles(env))
+    }
+  )
 
   it('checks the production env file when NODE_ENV=production', async () => {
     process.env.NODE_ENV = 'production'
