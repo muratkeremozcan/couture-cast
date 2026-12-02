@@ -275,6 +275,10 @@ describe('6.7 mobile Home spotlight teaser', () => {
         expect(screen.getByTestId('screen-gate')).toHaveAttribute('data-ready', 'true')
       )
       await screen.findByTestId('outfit-recommendation-card')
+      // Home's own reads settle first: Wear this is enabled once its wear status read lands.
+      await waitFor(() =>
+        expect(screen.getByTestId('today-primary-action')).toBeEnabled()
+      )
       // Reference: the same Home while the teaser read is still out.
       await waitFor(() => expect(reads).toHaveLength(1))
       const expected = screen.getByTestId('hero-experience-scrollview').innerHTML

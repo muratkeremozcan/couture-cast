@@ -139,6 +139,27 @@ async function placeCoverWithButtons() {
   await userEvent.click(markCorner)
 }
 
+/**
+ * Places one cover with two photo-local touches, the input path 101-GEOMETRY proves. Tests whose
+ * subject is not cover placement use it: every Playwright click costs 0.5 to 2.5 s on a loaded
+ * host, and the five clicks of the button path alone took up to 11.6 s of a 15 s budget. A touch
+ * before the photo frame has its layout is ignored, so the first corner retries until it lands.
+ */
+async function placeCoverWithTouches() {
+  const touchAt = (share: number) => {
+    const area = screen.getByTestId('share-card-cover-area')
+    const { width, height } = area.getBoundingClientRect()
+    touchPhoto(area, width * share, height * share)
+  }
+  const status = () => screen.getByTestId('share-card-cover-status')
+  await waitFor(() => {
+    touchAt(0.2)
+    expect(status()).toHaveTextContent('First corner placed. Choose the opposite corner.')
+  })
+  touchAt(0.4)
+  expect(status()).toHaveTextContent('1 cover placed.')
+}
+
 async function editedPreview() {
   const prefix = 'data:image/png;base64,'
   const preview = await waitFor(() => {
@@ -304,7 +325,7 @@ describe('Step 101 native photo privacy', () => {
 
   it('101-EDIT: an edited preview image error requires a new image load before export', async () => {
     await openEditor()
-    await placeCoverWithButtons()
+    await placeCoverWithTouches()
     await click('review-covers')
     const { preview, edited } = await editedPreview()
     fireEvent.error(preview)
@@ -393,7 +414,7 @@ describe('Step 101 native photo privacy', () => {
 
   it('101-EDIT: undoing the final cover keeps both handoffs blocked until Use original', async () => {
     await openEditor()
-    await placeCoverWithButtons()
+    await placeCoverWithTouches()
     await click('undo-cover')
     await waitFor(() => expect(boundary.focus).toHaveBeenLastCalledWith(49))
     expect(screen.getByTestId('share-card-cover-status')).toHaveTextContent(
@@ -421,7 +442,7 @@ describe('Step 101 native photo privacy', () => {
   it('101-OWNER: a retired source cannot restore a loaded edited preview', async () => {
     const access = new ShareCardSourceAccess(true)
     await openEditor({ sourceAccess: access })
-    await placeCoverWithButtons()
+    await placeCoverWithTouches()
     await loadEditedPreview()
     const load = boundary.imageLoads.at(-1)
     expect(load).toBeDefined()
@@ -446,7 +467,7 @@ describe('Step 101 native photo privacy', () => {
 
   it('101-OWNER: sign-out during Share authorization drops its late success', async () => {
     await openEditor()
-    await placeCoverWithButtons()
+    await placeCoverWithTouches()
     await loadEditedPreview()
     const authorization = deferred<PreparedShareCard>()
     boundary.prepare.mockReturnValueOnce(authorization.promise)
@@ -467,7 +488,7 @@ describe('Step 101 native photo privacy', () => {
 
   it('101-ASYNC: late photo permission cannot authorize the previous source', async () => {
     const view = await openEditor()
-    await placeCoverWithButtons()
+    await placeCoverWithTouches()
     await loadEditedPreview()
     const permission = deferred<{ granted: boolean; canAskAgain: boolean }>()
     boundary.permission.mockReturnValueOnce(permission.promise)
@@ -487,7 +508,7 @@ describe('Step 101 native photo privacy', () => {
   it('101-EDIT: encoder failure preserves privacy and Retry requires the new image load', async () => {
     await openEditor()
     await waitFor(() => expect(boundary.focus).toHaveBeenCalledWith(55))
-    await placeCoverWithButtons()
+    await placeCoverWithTouches()
     vi.mocked(coverShareCardFaces).mockRejectedValueOnce(
       new Error('synthetic encode failure')
     )
@@ -544,7 +565,7 @@ describe('Step 101 native photo privacy', () => {
   it('101-OWNER: same-source re-verification preserves intent and revokes approval', async () => {
     const access = new ShareCardSourceAccess(true)
     await openEditor({ sourceAccess: access })
-    await placeCoverWithButtons()
+    await placeCoverWithTouches()
     const firstEdited = await loadEditedPreview()
     const authorization = deferred<PreparedShareCard>()
     boundary.prepare.mockReturnValueOnce(authorization.promise)
@@ -576,7 +597,7 @@ describe('Step 101 native photo privacy', () => {
     '101-OWNER: %s during edited Save keeps Refresh enabled and requires a fresh review',
     async (_case, status) => {
       await openEditor()
-      await placeCoverWithButtons()
+      await placeCoverWithTouches()
       await loadEditedPreview()
       boundary.prepare.mockRejectedValueOnce(
         new ResponseError(new Response(null, { status }))
@@ -607,7 +628,7 @@ describe('Step 101 native photo privacy', () => {
 
   it('101-ASYNC: denied photo permission never authorizes Save', async () => {
     await openEditor()
-    await placeCoverWithButtons()
+    await placeCoverWithTouches()
     await loadEditedPreview()
     boundary.permission.mockResolvedValueOnce({ granted: false, canAskAgain: true })
     await click('save')
@@ -618,7 +639,7 @@ describe('Step 101 native photo privacy', () => {
 
   it('101-ASYNC: a pending Share owns its file until settlement through sign-out', async () => {
     await openEditor()
-    await placeCoverWithButtons()
+    await placeCoverWithTouches()
     const edited = await loadEditedPreview()
     const settlement = deferred<{ target: string; outcome: string }>()
     boundary.shareFile.mockReturnValueOnce(settlement.promise)
@@ -643,7 +664,7 @@ describe('Step 101 native photo privacy', () => {
     async (ownership) => {
       const access = new ShareCardSourceAccess(true)
       await openEditor({ sourceAccess: access })
-      await placeCoverWithButtons()
+      await placeCoverWithTouches()
       const edited = await loadEditedPreview()
       const editedSha256 = await sha256Hex(decodeShareCardBase64(edited))
       const settlement = deferred<{ target: 'none'; outcome: 'cancelled' }>()
@@ -729,7 +750,7 @@ describe('Step 101 native photo privacy', () => {
     const view = render(composer(community, { onClose: close, onRestoreFocus: restore }))
     await ready()
     await click('hide-faces')
-    await placeCoverWithButtons()
+    await placeCoverWithTouches()
     const cancel = screen.getByTestId('share-card-cancel')
     expect(cancel).toHaveAccessibleName()
     expect(cancel.getBoundingClientRect().width).toBeLessThanOrEqual(320)
@@ -743,7 +764,7 @@ describe('Step 101 native photo privacy', () => {
 
   it('101-EDIT: a Share flag refusal preserves the approved edited Save preview', async () => {
     await openEditor()
-    await placeCoverWithButtons()
+    await placeCoverWithTouches()
     const edited = await loadEditedPreview()
     boundary.prepare.mockRejectedValueOnce(
       new ResponseError(
@@ -771,7 +792,7 @@ describe('Step 101 native photo privacy', () => {
   it('101-ASYNC: a Settings grant clears the permission result through re-verification', async () => {
     const access = new ShareCardSourceAccess(true)
     await openEditor({ sourceAccess: access })
-    await placeCoverWithButtons()
+    await placeCoverWithTouches()
     const edited = await loadEditedPreview()
     boundary.permission.mockResolvedValueOnce({ granted: false, canAskAgain: false })
     await click('save')
@@ -805,7 +826,7 @@ describe('Step 101 native photo privacy', () => {
 
   it('101-EDIT: offline Share keeps the approved edit for a new explicit attempt', async () => {
     await openEditor()
-    await placeCoverWithButtons()
+    await placeCoverWithTouches()
     const edited = await loadEditedPreview()
     const editedSha256 = await sha256Hex(decodeShareCardBase64(edited))
     boundary.prepare.mockRejectedValueOnce(new Error('offline'))
@@ -832,7 +853,7 @@ describe('Step 101 native photo privacy', () => {
 
   it('101-EDIT: failed cache write receives only the edited PNG and opens no sheet', async () => {
     await openEditor()
-    await placeCoverWithButtons()
+    await placeCoverWithTouches()
     const edited = await loadEditedPreview()
     boundary.write.mockRejectedValueOnce(new Error('synthetic cache failure'))
     await click('share')
