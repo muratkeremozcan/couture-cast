@@ -849,7 +849,7 @@ jobs:
   android-upgrade:
     name: Android upgrade from the previous step
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 230
     env:
       PLAYWRIGHT_SKIP_DB_RESET: 'true'
       CC68_HARNESS_DIR: _bmad-output/test-artifacts/story-6-8/runtime
@@ -1000,6 +1000,42 @@ jobs:
         with:
           name: android-upgrade-${{ github.run_attempt }}
           path: ${{ runner.temp }}/android-upgrade/
+          retention-days: 7
+          if-no-files-found: error
+      # Learning path Step 119: Expo SDK 56 upgrade.
+      # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
+      # Story 6.15c AC4 (spec-6-15 D12, T11): Release memory of this head against the previous
+      # step's, from the same builds, on a fresh API 36 emulator: each a cold start, a 30-minute
+      # journey through Home, the composer and Community, then two minutes idle, with the PSS
+      # sampled every 10 s (scripts/run-memory-journey.mjs). It runs after the upgrade journey
+      # whatever that found, so a red upgrade still gets its measurement. About 75 minutes.
+      - name: Measure Release memory against the previous step
+        id: memory
+        if: ${{ !cancelled() && steps.upgrade_builds.outcome == 'success' }}
+        timeout-minutes: 90
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          MEMORY_CONTROL_SHA: ${{ steps.upgrade_base.outputs.sha }}
+          MEMORY_CANDIDATE_SHA: ${{ steps.upgrade_base.outputs.head }}
+        with:
+          api-level: 36
+          avd-name: cc68-api36
+          target: google_apis_playstore
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: true
+          script: node scripts/run-memory-journey.mjs --platform android --device emulator-5554 --control-debug "$RUNNER_TEMP/upgrade/base-story68-debug.apk" --control "$RUNNER_TEMP/upgrade/base-story68-release.apk" --candidate "$RUNNER_TEMP/upgrade/head-story68-release.apk" --out "$RUNNER_TEMP/android-memory"
+      - name: Refuse to upload memory evidence that embeds a secret
+        id: memory_scan
+        if: ${{ !cancelled() && steps.memory.outcome != 'skipped' }}
+        run: node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/android-memory" "$CC68_HARNESS_DIR"
+      - name: Collect the memory evidence
+        if: ${{ !cancelled() && steps.memory_scan.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-memory-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/android-memory/
           retention-days: 7
           if-no-files-found: error
       - name: Select and scan closed evidence

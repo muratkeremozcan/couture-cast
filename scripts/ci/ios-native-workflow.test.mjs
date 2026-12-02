@@ -41,6 +41,8 @@ import {
   LIVE_FONT_SCREENS,
   MACOS_JOBS,
   MANDATORY,
+  MEMORY_ARTIFACT,
+  MEMORY_RUN,
   NIGHTLY_WORKFLOW,
   PROOF,
   TEST_JOBS,
@@ -1461,6 +1463,49 @@ describe('the iOS upgrade from the previous step', () => {
     assert.equal(XCODE_CHOICES['ios-upgrade'], '26.4+')
     assert.ok(step(job, (row) => row.id === 'upgrade').run.includes(UPGRADE_RUN))
   })
+  // Learning path Step 119: Expo SDK 56 upgrade.
+  // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
+  // Story 6.15c T11 (spec-6-15 D12): the Release memory run after the journey.
+  test('measures Release memory after the journey', () => {
+    const job = source[J].jobs['ios-upgrade']
+    assert.ok(step(job, (row) => row.id === 'memory').run.includes(MEMORY_RUN))
+    const ids = job.steps.map((row) => row.id)
+    assert.ok(ids.indexOf('upgrade') < ids.indexOf('memory'))
+  })
+  rejected('no memory run', /measure Release memory on the simulator/, (jobs) => {
+    upgrade(jobs).steps = upgrade(jobs).steps.filter((row) => row.id !== 'memory')
+  })
+  rejected(
+    'a memory run skipped when the journey fails',
+    /measure Release memory/,
+    (jobs) => {
+      upgrade(jobs).steps.find((row) => row.id === 'memory').if = undefined
+    }
+  )
+  rejected('a memory run as long as the job', /measure Release memory/, (jobs) => {
+    upgrade(jobs).steps.find((row) => row.id === 'memory')['timeout-minutes'] =
+      upgrade(jobs)['timeout-minutes']
+  })
+  rejected('memory evidence without its scan', /scan the memory evidence/, (jobs) => {
+    upgrade(jobs).steps = upgrade(jobs).steps.filter((row) => row.id !== 'memory_scan')
+  })
+  rejected(
+    'the memory run before the journey',
+    /after the upgrade evidence, measure memory/,
+    (jobs) => {
+      move(upgrade(jobs), 'memory', 'upgrade')
+    }
+  )
+  rejected(
+    'memory evidence uploaded under another name',
+    /upload only closed evidence/,
+    (jobs) => {
+      const row = upgrade(jobs).steps.find(
+        (item) => item.with?.name === MEMORY_ARTIFACT.name
+      )
+      row.with = { ...row.with, name: 'ios-memory' }
+    }
+  )
   rejected('an upgrade under the canary', /skip only under the canary/, (jobs) => {
     upgrade(jobs).if = undefined
   })

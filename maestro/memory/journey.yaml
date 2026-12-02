@@ -1,0 +1,32 @@
+# Learning path Step 119: Expo SDK 56 upgrade.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
+# Story 6.15c AC4 (spec-6-15 D12, T11): one pass of the memory journey on a signed-in Release build,
+# with animations: Home, the share-card composer for today's outfit (opened and dismissed), then
+# Community scrolled down and back. scripts/run-memory-journey.mjs repeats it for 30 minutes while
+# it samples the app's memory, and ends each pass on Home.
+appId: ${MAESTRO_APP_ID}
+---
+- runFlow: ../story68/release-open-outfit.yaml
+- runFlow: ../story68/dismiss-share-card.yaml
+- tapOn:
+    id: tab-community
+- extendedWaitUntil:
+    visible:
+      id: community-screen
+    timeout: 30000
+- repeat:
+    times: 3
+    commands:
+      - swipe:
+          start: 50%, 75%
+          end: 50%, 25%
+          duration: 400
+- repeat:
+    times: 3
+    commands:
+      - swipe:
+          start: 50%, 25%
+          end: 50%, 75%
+          duration: 400
+- tapOn:
+    id: tab-home

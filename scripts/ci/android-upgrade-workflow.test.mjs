@@ -1,5 +1,7 @@
 // Learning path Step 111: Expo SDK 55 upgrade.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
+// Learning path Step 119: Expo SDK 56 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
 //
 // Story 6.15b review finding 7 (spec-6-15 D13 and D15): android-native.yml's android-test-store
 // and android-upgrade jobs. Each control below breaks one rule and must be rejected; the committed
@@ -10,6 +12,7 @@ import { androidNativeProblems, readAndroidNative } from './android-native-workf
 import {
   ARTIFACTS,
   KEY_CHECK,
+  MEMORY_RUN,
   SECRET_STEPS,
   TEST_STORE_JOB,
   TEST_STORE_RUN,
@@ -222,6 +225,54 @@ describe('android-upgrade', () => {
       'node scripts/ci/upgrade-base.mjs >> "$GITHUB_OUTPUT"'
     )
   })
+
+  // Story 6.15c T11 (spec-6-15 D12): the Release memory run after the journey.
+  test('measures Release memory after the journey, on its own emulator', () => {
+    const job = upgrade(source.workflow)
+    assert.equal(row(job, 'memory').with.script, MEMORY_RUN)
+    const ids = job.steps.map((item) => item.id)
+    assert.ok(ids.indexOf('upgrade') < ids.indexOf('memory'))
+    assert.ok(ids.indexOf('memory') < ids.indexOf('memory_scan'))
+  })
+  rejected('no memory run', /measure Release memory on an API 36 emulator/, (w) => {
+    upgrade(w).steps = upgrade(w).steps.filter((item) => item.id !== 'memory')
+  })
+  rejected(
+    'a memory run skipped when the journey fails',
+    /measure Release memory/,
+    (w) => {
+      row(upgrade(w), 'memory').if = undefined
+    }
+  )
+  rejected('a memory run with another script', /measure Release memory/, (w) => {
+    row(upgrade(w), 'memory').with.script = MEMORY_RUN.replace(
+      '--control-debug',
+      '--debug'
+    )
+  })
+  rejected(
+    'memory evidence uploaded without its scan',
+    /the memory evidence scan/,
+    (w) => {
+      upgrade(w).steps = upgrade(w).steps.filter((item) => item.id !== 'memory_scan')
+    }
+  )
+  rejected(
+    'the memory run before the upgrade journey',
+    /after the upgrade evidence, measure memory/,
+    (w) => {
+      move(upgrade(w), 'memory', 'upgrade')
+    }
+  )
+  rejected(
+    'a missing memory upload',
+    /after the upgrade evidence, measure memory/,
+    (w) => {
+      upgrade(w).steps = upgrade(w).steps.filter(
+        (item) => item.with?.name !== ARTIFACTS.memory.name
+      )
+    }
+  )
 
   rejected('a secret in the upgrade job', /may not read a secret/, (w) => {
     row(upgrade(w), 'upgrade_builds').env = {

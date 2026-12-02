@@ -63,7 +63,8 @@ export const LIMITS = {
   [GOOGLE_JOB]: 75,
   [LIVE_FONT_JOB]: 150,
   [TEST_STORE_JOB]: 120,
-  [UPGRADE_JOB]: 150,
+  // Story 6.15c T11: the upgrade journey and then the Release memory run (about 75 minutes).
+  [UPGRADE_JOB]: 230,
 }
 export { TEST_STORE_JOB, UPGRADE_JOB }
 export const JOBS = [

@@ -134,6 +134,25 @@ export const UPGRADE_ARTIFACT = {
   'if-no-files-found': 'error',
 }
 const UPGRADE_UPLOAD_IF = "${{ !cancelled() && steps.upgrade_scan.outcome == 'success' }}"
+// Learning path Step 119: Expo SDK 56 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
+// Story 6.15c T11 (spec-6-15 D12): ios-upgrade measures Release memory after its journey.
+export const MEMORY_RUN = `node scripts/run-memory-journey.mjs --platform ios --device "$device" --control "$RUNNER_TEMP/upgrade/base-CoutureCastStory68.app" --candidate ${IOS_RELEASE_APP} --out "$RUNNER_TEMP/ios-memory"`
+export const MEMORY_SCAN =
+  'node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/ios-memory" "$CC68_HARNESS_DIR"'
+const MEMORY_SHAS = Object.freeze({
+  MEMORY_CONTROL_SHA: '${{ steps.upgrade_base.outputs.sha }}',
+  MEMORY_CANDIDATE_SHA: '${{ steps.upgrade_base.outputs.head }}',
+})
+const MEMORY_IF = "${{ !cancelled() && steps.upgrade_builds.outcome == 'success' }}"
+const MEMORY_SCAN_IF = "${{ !cancelled() && steps.memory.outcome != 'skipped' }}"
+export const MEMORY_ARTIFACT = {
+  name: 'ios-memory-${{ github.run_attempt }}',
+  path: '${{ runner.temp }}/ios-memory/',
+  'retention-days': 7,
+  'if-no-files-found': 'error',
+}
+const MEMORY_UPLOAD_IF = "${{ !cancelled() && steps.memory_scan.outcome == 'success' }}"
 export const LIVE_FONT_PROOF = `node scripts/run-live-font-proof.mjs --platform ios --device "$device" --build release --screens "$SCREEN" --out ${LIVE_FONT_OUT}`
 export const LIVE_FONT_SCAN = `node scripts/ci/native-ios-app-secret-scan.mjs ${LIVE_FONT_OUT} "$CC68_HARNESS_DIR"`
 const LIVE_FONT_SCAN_IF = "${{ !cancelled() && steps.live_font.outcome != 'skipped' }}"
@@ -232,6 +251,11 @@ const upgradeUpload = (step) =>
   step.uses === 'actions/upload-artifact@v4' &&
   step.if === UPGRADE_UPLOAD_IF &&
   same(step.with, UPGRADE_ARTIFACT)
+
+const memoryUpload = (step) =>
+  step.uses === 'actions/upload-artifact@v4' &&
+  step.if === MEMORY_UPLOAD_IF &&
+  same(step.with, MEMORY_ARTIFACT)
 
 const story65Upload = (step) =>
   step.uses === 'actions/upload-artifact@v4' &&
@@ -963,9 +987,9 @@ function artifactProblems(jobs, check) {
         evidenceUpload(step) ||
           (name === 'ios-build' && clientUpload(step)) ||
           (name === LIVE_FONT_JOB && liveFontUpload(step)) ||
-          (name === UPGRADE_JOB && upgradeUpload(step)) ||
+          (name === UPGRADE_JOB && (upgradeUpload(step) || memoryUpload(step))) ||
           (name === STORY65_JOB && story65Upload(step)),
-        `${name}: upload only closed evidence, always, failing when it is missing, or from ios-build on a dispatch the scanned client, or from ${LIVE_FONT_JOB} the scanned live font proof, or from ${UPGRADE_JOB} the scanned upgrade evidence, or from ${STORY65_JOB} the scanned Story 6.5 journey results`
+        `${name}: upload only closed evidence, always, failing when it is missing, or from ios-build on a dispatch the scanned client, or from ${LIVE_FONT_JOB} the scanned live font proof, or from ${UPGRADE_JOB} the scanned upgrade and memory evidence, or from ${STORY65_JOB} the scanned Story 6.5 journey results`
       )
     }
 }
@@ -1141,6 +1165,40 @@ function upgradeProblems(job, check) {
   check(
     steps(job).filter(upgradeUpload).length === 1,
     `${UPGRADE_JOB}: upload the scanned upgrade evidence once as ${UPGRADE_ARTIFACT.name}`
+  )
+  // Story 6.15c T11 (spec-6-15 D12): the Release memory run after the journey, whatever the
+  // journey found, its evidence scanned before its one upload.
+  const memory = steps(job).find((step) => step.id === 'memory')
+  const memoryLines = String(memory?.run ?? '')
+    .split('\n')
+    .map((line) => line.trim())
+  check(
+    memory?.if === MEMORY_IF &&
+      same(memory?.env, MEMORY_SHAS) &&
+      Number.isInteger(memory?.['timeout-minutes']) &&
+      memory['timeout-minutes'] < job['timeout-minutes'] &&
+      memoryLines.includes('device=$(cat /tmp/cc68-simulator)') &&
+      memoryLines.includes(MEMORY_RUN),
+    `${UPGRADE_JOB}: measure Release memory on the simulator after the builds succeed, with its own limit`
+  )
+  const memoryScan = steps(job).find((step) => step.id === 'memory_scan')
+  check(
+    memoryScan?.if === MEMORY_SCAN_IF && memoryScan?.run === MEMORY_SCAN,
+    `${UPGRADE_JOB}: scan the memory evidence before it uploads`
+  )
+  const memoryOrder = [
+    at(upgradeUpload),
+    at((step) => step.id === 'memory'),
+    at((step) => step.id === 'memory_scan'),
+    at(memoryUpload),
+  ]
+  check(
+    steps(job).filter(memoryUpload).length === 1 &&
+      memoryOrder.every(
+        (index, position) =>
+          index >= 0 && (position === 0 || index > memoryOrder[position - 1])
+      ),
+    `${UPGRADE_JOB}: after the upgrade evidence, measure memory, scan, then upload it once as ${MEMORY_ARTIFACT.name}`
   )
   // CodeRabbit on PR 343: a rerun keeps its run id, and upload-artifact@v4 refuses a name an
   // earlier attempt uploaded, so every upload names its attempt.

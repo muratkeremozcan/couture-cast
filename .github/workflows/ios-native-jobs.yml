@@ -1251,7 +1251,7 @@ jobs:
     name: iOS upgrade from the previous step
     if: ${{ !inputs.ios26-canary }}
     runs-on: macos-26
-    timeout-minutes: 180
+    timeout-minutes: 260
     env: *runtime_env
     steps:
       - uses: actions/checkout@v4
@@ -1343,6 +1343,35 @@ jobs:
         with:
           name: ios-upgrade-${{ github.run_attempt }}
           path: ${{ runner.temp }}/ios-upgrade/
+          retention-days: 7
+          if-no-files-found: error
+      # Learning path Step 119: Expo SDK 56 upgrade.
+      # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
+      # Story 6.15c AC4 (spec-6-15 D12, T11): Release memory of this head against the previous
+      # step's, from the same builds, on the same simulator: each a cold start, a 30-minute
+      # journey through Home, the composer and Community, then two minutes idle, with the
+      # app's physical footprint sampled every 10 s (scripts/run-memory-journey.mjs). It runs
+      # after the upgrade journey whatever that found. About 70 minutes.
+      - name: Measure Release memory against the previous step
+        id: memory
+        if: ${{ !cancelled() && steps.upgrade_builds.outcome == 'success' }}
+        timeout-minutes: 90
+        env:
+          MEMORY_CONTROL_SHA: ${{ steps.upgrade_base.outputs.sha }}
+          MEMORY_CANDIDATE_SHA: ${{ steps.upgrade_base.outputs.head }}
+        run: |
+          device=$(cat /tmp/cc68-simulator)
+          node scripts/run-memory-journey.mjs --platform ios --device "$device" --control "$RUNNER_TEMP/upgrade/base-CoutureCastStory68.app" --candidate /tmp/cc68-ios-build/Build/Products/Release-iphonesimulator/CoutureCastStory68.app --out "$RUNNER_TEMP/ios-memory"
+      - name: Refuse to upload memory evidence that embeds a secret
+        id: memory_scan
+        if: ${{ !cancelled() && steps.memory.outcome != 'skipped' }}
+        run: node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/ios-memory" "$CC68_HARNESS_DIR"
+      - name: Collect the memory evidence
+        if: ${{ !cancelled() && steps.memory_scan.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-memory-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ios-memory/
           retention-days: 7
           if-no-files-found: error
       - *report_exits
