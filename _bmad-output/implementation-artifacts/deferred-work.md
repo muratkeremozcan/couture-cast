@@ -33,7 +33,7 @@ later story does not have to rediscover the reasoning.
   `{clickToken}` present). A scheduled validation sweep over the catalog is a
   real gap, not an oversight.
   [Source: prd.md, NFR Integration 2]
-  **Closed 2026-12-01 by CC-8.4 (PR #PENDING):** the weekly
+  **Closed 2026-12-01 by CC-8.4 (PR #340):** the weekly
   `affiliate-catalog-validation` worker job validates every offer and partner
   with the same rules and records the latest result in `AffiliateOfferHealth`
   and `CommercePartnerHealth`.
@@ -44,7 +44,7 @@ later story does not have to rediscover the reasoning.
   500 with `COMMERCE_OFFER_INVALID_MESSAGE`, creates no click row, and logs at
   `error`. A neutral card requires a feed-health signal that does not exist yet.
   [Source: prd.md, NFR Integration 2]
-  **Closed 2026-12-01 by CC-8.4 (PR #PENDING):** every catalog read skips an
+  **Closed 2026-12-01 by CC-8.4 (PR #340):** every catalog read skips an
   unavailable offer or partner, so the card renders without the shop action on
   web and native; a click on one answers 404, and the per-request guard marks a
   newly broken row unavailable and answers 404, so the 500 is gone.

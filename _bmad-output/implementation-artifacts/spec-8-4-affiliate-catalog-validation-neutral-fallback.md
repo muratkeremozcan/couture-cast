@@ -3,7 +3,7 @@ title: 'Story CC-8.4: Affiliate catalog validation and neutral fallback'
 type: feature
 ticket: '8-4-affiliate-catalog-validation-neutral-fallback'
 created: '2026-12-01'
-status: in-progress
+status: done
 baseline_revision: 'd76888103a868af9cc3a65cd27a8fa9691f3c439'
 route: full
 route_source: auto
@@ -143,7 +143,7 @@ token in a health row or log line. Test data namespace work stays in CC-8.6.
 - [x] Hosted weekly task and the local scheduler (D6).
 - [x] Click guard per D5, contract and OpenAPI regeneration, 5.1 spec pointer to this story.
 - [x] TEA: tests per `/Users/murat/opensource/cc/backlog-coord/8.4-test-plan.md`.
-- [ ] Close deferred-work L30 and L37 with the PR number, sprint-status done, learning path
+- [x] Close deferred-work L30 and L37 with the PR number, sprint-status done, learning path
       Step 107.
 
 **Acceptance Criteria:**
