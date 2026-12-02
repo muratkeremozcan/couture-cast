@@ -24,7 +24,17 @@ beforeSettings { settings ->
   mirrorFirst(settings.dependencyResolutionManagement.repositories)
 }
 
+// A build whose settings own the repositories (the Robolectric unit-test projects set
+// FAIL_ON_PROJECT_REPOS) fails resolution when an init script adds a project repository, and
+// PREFER_SETTINGS ignores one. Their settings repositories already ask the mirror first, so the
+// project repositories are left alone (PR 350 run 46964159053 failed its retry this way).
+def settingsOwnRepositories = false
+settingsEvaluated { settings ->
+  settingsOwnRepositories =
+    settings.dependencyResolutionManagement.repositoriesMode.get() != RepositoriesMode.PREFER_PROJECT
+}
+
 allprojects {
   mirrorFirst(buildscript.repositories)
-  mirrorFirst(repositories)
+  if (!settingsOwnRepositories) mirrorFirst(repositories)
 }
