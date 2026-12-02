@@ -1563,6 +1563,14 @@ const seedMobileE2EGarments = async (apiBaseUrl, identity) => {
  */
 const mobileE2ECapsuleId = (userId) => `mobile-e2e-capsule-${userId}`
 
+/**
+ * The seeded capsule's saved date, fixed. Looks shows it as "Saved <month> <day>" (no year,
+ * `useLooksTileStateText`), so a run-day date moved the CC-7.9 Looks baselines every day
+ * (PR 347: Saved Nov 26 against Saved Dec 2). Noon UTC keeps the same day in every zone a
+ * device runs in. The 2026-12-02 baselines show this date.
+ */
+const MOBILE_E2E_CAPSULE_CREATED_AT = new Date('2026-12-02T12:00:00.000Z')
+
 const seedMobileE2ECapsule = async (identity, garmentIds) => {
   const capsuleId = mobileE2ECapsuleId(identity.userId)
   const prisma = new PrismaClient({ datasourceUrl: mobileE2eDatabaseUrl() })
@@ -1573,10 +1581,12 @@ const seedMobileE2ECapsule = async (identity, garmentIds) => {
         name: 'Maestro seeded capsule',
         user_id: identity.userId,
         occasions: ['casual'],
+        created_at: MOBILE_E2E_CAPSULE_CREATED_AT,
       },
       create: {
         id: capsuleId,
         user_id: identity.userId,
+        created_at: MOBILE_E2E_CAPSULE_CREATED_AT,
         name: 'Maestro seeded capsule',
         description: 'Seeded so the repair flow has a capsule to open.',
         // Required: `occasions` is a non-nullable `CapsuleOccasion[]`, so

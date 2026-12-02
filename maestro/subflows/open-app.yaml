@@ -27,6 +27,9 @@ appId: ${MAESTRO_APP_ID}
 ---
 # close-expo-go-sheet.yaml sets this once it has closed an SDK 55 developer sheet.
 - evalScript: ${output.expoGoSheetClosed = false}
+# close-expo-go-sheet.yaml sets this once it has switched the floating Tools button off; a new
+# open may follow a clearState, which shows the button again.
+- evalScript: ${output.expoGoToolsHidden = false}
 - retry:
     maxRetries: 2
     commands:

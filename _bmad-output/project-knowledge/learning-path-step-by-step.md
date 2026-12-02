@@ -25125,6 +25125,9 @@ story starts from a trusted base.
 - The generic Playwright burn-in picked the changed PS-2 spec, which skips outside its own stack, so
   every burned test skipped and the finish check failed. Burn-in now leaves real-session specs to
   the real-session burn-in job that already covers them.
+- The Expo Go 55 shell visual baselines were retaken from one approved run (`ee8f41fa0`), and the
+  seeded Maestro capsule now carries a fixed `created_at`, so Looks reads "Saved Dec 2" on any day
+  and the captures stay comparable.
 - A private Maestro flow deletes its output because it carries a sign-in code. A failed one now
   leaves `failed-private-flow.json`: command types, statuses and test IDs, never a value.
 - One runner got "Could not find" from Maven Central for four minutes while others resolved the

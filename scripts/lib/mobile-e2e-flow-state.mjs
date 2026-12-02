@@ -34,6 +34,11 @@ export const resetMobileE2EFlowState = async (prisma, userId) => {
     // the next flow entitled or themed.
     prisma.premiumEntitlement.deleteMany({ where: { user_id: userId } }),
     prisma.premiumThemePreference.deleteMany({ where: { user_id: userId } }),
+    // A flow that wears a look (Today's Wear this) leaves the day logged. Its watchdog retry
+    // then opened on "Worn today" and a 25% closet line, and failed (PR 347 run 46913971184,
+    // shard 11, CC-7.9 shell snapshots). Sources cascade from both.
+    prisma.wearLogAction.deleteMany({ where: { user_id: userId } }),
+    prisma.wearLog.deleteMany({ where: { user_id: userId } }),
   ])
 }
 
