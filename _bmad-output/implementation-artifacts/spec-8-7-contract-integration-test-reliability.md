@@ -86,6 +86,15 @@ name them). CI coverage gaps belong to CC-8.8; test-data hygiene to CC-8.6.
    workflow level in `pr-checks.yml` beside `LOCATION_PREFERENCES_REAL_DB_INTEGRATION` and fix
    whatever those tests surface. Audit result: every other opt-in lane is set by a workflow, is
    CC-8.8's (`RUN_STORY65_ACCEPTANCE`), or is a release-only model or licensed-corpus command.
+10. **CC-8.3 specs after the rebase (2026-12-02).** CC-8.3 merged first with four integration
+    specs outside the gate and a second opt-out, `INTEGRATION_SKIP_REDIS=1`
+    (`helpers/redis-opt-out.ts`). AC3 allows one opt-out, so `community-feed-keyset`,
+    `community-admin-retry` and `queue-health` now probe PostgreSQL and Redis through
+    `createSchemaGate`, the leftover `requireSchema` call in `community-feed-query-plan` uses
+    `schema.check`, and `redis-opt-out.ts` is deleted. A failed Redis probe still fails the suite
+    and names the host and port; `INTEGRATION_SCHEMA_OPTIONAL=true` is the only way to skip it.
+    The two queue-health outage cases drive a local refused or silent port and carry the
+    no-database marker.
 
 ## I/O & Edge-Case Matrix
 
@@ -198,6 +207,8 @@ accessibility.ts:80-121` adapter; `playwright/tests/accessibility-hardening.spec
   themselves. Ledger lines carry `PR #342`.
 
 ## Plan Change Log
+
+- 2026-12-02: rebased on CC-8.3 (ab1fcc8c6); Decision 10 folds its Redis opt-out into the gate.
 
 ## Review Triage Log
 

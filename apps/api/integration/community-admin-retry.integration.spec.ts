@@ -57,7 +57,7 @@ import type {
   FailedJobRetryRefusedError,
 } from '../src/admin/admin.service.js'
 import { isolatedCommunityDatabase } from './helpers/isolated-community-database.js'
-import { redisOptOutReason, redisProbeFailure } from './helpers/redis-opt-out.js'
+import { createSchemaGate } from './helpers/schema-gate.js'
 import { seedDecision } from './helpers/moderation-history-seed.js'
 
 const database = isolatedCommunityDatabase()
@@ -79,8 +79,9 @@ const telemetry = {
 let AdminServiceClass: typeof AdminService
 let RefusedError: typeof FailedJobRetryRefusedError
 let AdminControllerClass: typeof AdminController
-// Null unless the run opted out of Redis on purpose (helpers/redis-opt-out.ts).
-const redisSkip = redisOptOutReason()
+// PostgreSQL and Redis both go through the shared gate: a failed probe fails the suite unless
+// the run sets INTEGRATION_SCHEMA_OPTIONAL=true, the one integration opt-out (CC-8.7).
+const schema = createSchemaGate('community-admin-retry.integration')
 const storage = new InMemoryCommunityStorage()
 const opened: Queue[] = []
 
@@ -332,30 +333,38 @@ async function withRedisAt<T>(port: number, work: () => Promise<T>): Promise<T> 
 }
 
 beforeAll(async () => {
+  // Connectivity goes through the gate first, so the opt-out applies before the isolated
+  // migration opens its own connection. A migration failure after that still fails the hook.
+  const reachable = await schema.probeWith('PostgreSQL reachable', async () => {
+    if (!(await database.reachable())) throw new Error('connection refused or timed out')
+  })
+  if (!reachable) return
   await database.migrate()
-  // The isolated database migrates itself, so a missing table is a broken run: let it throw.
-  await prisma.$queryRaw`SELECT 1 FROM "CommunityModerationOutbox" LIMIT 1`
-  if (!redisSkip) {
-    const probe = new Queue(`${runPrefix}-probe`, {
-      connection: {
-        ...connection,
-        maxRetriesPerRequest: 1,
-        enableOfflineQueue: false,
-        connectTimeout: 2_000,
-        retryStrategy: () => null,
-      },
-      prefix,
-    })
-    probe.on('error', () => undefined)
-    try {
-      await probe.waitUntilReady()
-      await probe.getJobCounts()
-    } catch (error: unknown) {
-      throw redisProbeFailure(connection, error)
-    } finally {
-      await probe.close().catch(() => undefined)
-    }
+  await schema.probeTables(prisma, ['CommunityModerationOutbox'])
+  if (!schema.ready) return
+  const probe = new Queue(`${runPrefix}-probe`, {
+    connection: {
+      ...connection,
+      maxRetriesPerRequest: 1,
+      enableOfflineQueue: false,
+      connectTimeout: 2_000,
+      retryStrategy: () => null,
+    },
+    prefix,
+  })
+  probe.on('error', () => undefined)
+  try {
+    await schema.probeWith(
+      `Redis at ${connection.host ?? '127.0.0.1'}:${connection.port ?? 6379}`,
+      async () => {
+        await probe.waitUntilReady()
+        await probe.getJobCounts()
+      }
+    )
+  } finally {
+    await probe.close().catch(() => undefined)
   }
+  if (!schema.ready) return
   ;({ AdminService: AdminServiceClass, FailedJobRetryRefusedError: RefusedError } =
     await import('../src/admin/admin.service.js'))
   ;({ AdminController: AdminControllerClass } = await import(
@@ -381,12 +390,6 @@ afterAll(async () => {
   await database.drop()
 })
 
-function ready(context: { skip: (note?: string) => void }): boolean {
-  if (!redisSkip) return true
-  context.skip(redisSkip)
-  return false
-}
-
 describe('8.3 admin retry of a review_failed community post', () => {
   let worker: Worker | undefined
 
@@ -395,7 +398,7 @@ describe('8.3 admin retry of a review_failed community post', () => {
   })
 
   it('8.3-INT-001 re-arms the post, replaces the retained job and screens the post again end to end', async (context) => {
-    if (!ready(context)) return
+    if (!schema.check(context)) return
     const seed = await seedFailedPost()
     const oldJobId = buildCommunityModerationJobId(seed.postId, seed.uploadSessionId, 0)
     const newJobId = buildCommunityModerationJobId(seed.postId, seed.uploadSessionId, 1)
@@ -490,7 +493,7 @@ describe('8.3 admin retry of a review_failed community post', () => {
 
   for (const [label, overrides] of refused) {
     it(`8.3-INT-002 refuses a post that is ${label} and changes nothing`, async (context) => {
-      if (!ready(context)) return
+      if (!schema.check(context)) return
       const seed = await seedFailedPost(overrides)
       const before = await snapshot(seed)
 
@@ -509,7 +512,7 @@ describe('8.3 admin retry of a review_failed community post', () => {
   }
 
   it('8.3-INT-003 keeps the dead-letter row and leaves a recoverable outbox when the enqueue fails after commit', async (context) => {
-    if (!ready(context)) return
+    if (!schema.check(context)) return
     const seed = await seedFailedPost()
     const newJobId = buildCommunityModerationJobId(seed.postId, seed.uploadSessionId, 1)
 
@@ -536,7 +539,7 @@ describe('8.3 admin retry of a review_failed community post', () => {
   })
 
   it('8.3-INT-004 two concurrent retries of one failure bump the generation once and queue one job', async (context) => {
-    if (!ready(context)) return
+    if (!schema.check(context)) return
     const seed = await seedFailedPost()
     const service = adminService()
 
@@ -558,7 +561,7 @@ describe('8.3 admin retry of a review_failed community post', () => {
   })
 
   it('8.3-INT-005 a dispatcher pass right after a successful retry queues no second job', async (context) => {
-    if (!ready(context)) return
+    if (!schema.check(context)) return
     const seed = await seedFailedPost()
     const service = adminService()
     await service.retryFailedJob(seed.failureId)
@@ -576,7 +579,7 @@ describe('8.3 admin retry of a review_failed community post', () => {
   })
 
   it('8.3-INT-006 refuses a comment screening failure on the community queue and keeps its row', async (context) => {
-    if (!ready(context)) return
+    if (!schema.check(context)) return
     const failure = await prisma.jobFailure.create({
       data: {
         queue_name: COMMUNITY_MODERATION_QUEUE,
@@ -634,7 +637,7 @@ describe('8.3 admin retry of a review_failed community post', () => {
 
   for (const [label, lapse] of lapsedAuthors) {
     it(`8.3-INT-007 re-screens a retried post whose author is ${label} without publishing it`, async (context) => {
-      if (!ready(context)) return
+      if (!schema.check(context)) return
       const seed = await seedFailedPost()
       const { user_id: userId } = await prisma.lookbookPost.findUniqueOrThrow({
         where: { id: seed.postId },
@@ -654,7 +657,7 @@ describe('8.3 admin retry of a review_failed community post', () => {
   }
 
   it('8.3-INT-008 fails fast on an unreachable Redis and leaves the post recoverable by the dispatcher', async (context) => {
-    if (!ready(context)) return
+    if (!schema.check(context)) return
     const seed = await seedFailedPost()
     const port = await closedRedisPort()
     const original = process.env.REDIS_URL
@@ -687,7 +690,7 @@ describe('8.3 admin retry of a review_failed community post', () => {
   }, 20_000)
 
   it('8.3-INT-009 keeps a dead-letter row written for the post while the retry was running', async (context) => {
-    if (!ready(context)) return
+    if (!schema.check(context)) return
     const seed = await seedFailedPost()
     let fresh: string | undefined
     const service = adminService({
@@ -724,7 +727,7 @@ describe('8.3 admin retry of a review_failed community post', () => {
   // even with an ioredis commandTimeout. Both retry paths now give up at the fail-fast deadline,
   // the controller answers 503, and nothing the dispatcher needs is lost.
   it('8.3-INT-035 answers 503 at the deadline on a silent Redis and leaves the community post recoverable', async (context) => {
-    if (!ready(context)) return
+    if (!schema.check(context)) return
     const seed = await seedFailedPost()
     const silent = await silentRedis()
     const unhandled: unknown[] = []
@@ -777,7 +780,7 @@ describe('8.3 admin retry of a review_failed community post', () => {
   }, 30_000)
 
   it('8.3-INT-036 answers 503 at the deadline on a silent Redis for a non-community failure and keeps its row', async (context) => {
-    if (!ready(context)) return
+    if (!schema.check(context)) return
     const failure = await prisma.jobFailure.create({
       data: {
         queue_name: 'weather-refresh',
@@ -816,7 +819,7 @@ describe('8.3 admin retry of a review_failed community post', () => {
   // The API clock is pushed an hour ahead here: a cutoff taken from it would delete a failure the
   // database recorded after the arm, which belongs to the re-armed job.
   it('8.3-INT-037 keeps a failure the database recorded after the arm even when the API clock runs ahead', async (context) => {
-    if (!ready(context)) return
+    if (!schema.check(context)) return
     const seed = await seedFailedPost()
     const freshId = `${runPrefix}-after-arm-${randomUUID().slice(0, 8)}`
     const service = adminService({

@@ -328,7 +328,7 @@ describe('6.1 community feed query plans', () => {
   })
 
   it('8.3-PLAN-07 serves the global keyset page from the global index without a sort', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const { sql, params } = await captureFeedQuery({
       cursor: {

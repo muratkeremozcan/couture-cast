@@ -30,14 +30,15 @@ import { queueConfigs } from '../src/config/queues.js'
 import { getRedisConfig, redisOptionsFromConfig } from '../src/config/redis.js'
 import { queueHealthResponseSchema } from '../src/contracts/http.js'
 import { listenHttpApp } from '../src/testing/loopback-http-app.js'
-import { redisOptOutReason, redisProbeFailure } from './helpers/redis-opt-out.js'
+import { createSchemaGate } from './helpers/schema-gate.js'
 
 const connection = redisOptionsFromConfig(getRedisConfig())
 const prefix = `tea83-health-${randomUUID().slice(0, 8)}`
 const names = queueConfigs.map((config) => config.name)
 
-// Null unless the run opted out of Redis on purpose (helpers/redis-opt-out.ts).
-const redisSkip = redisOptOutReason()
+// Redis goes through the shared gate: a failed probe fails the suite unless the run sets
+// INTEGRATION_SCHEMA_OPTIONAL=true, the one integration opt-out (CC-8.7).
+const redisGate = createSchemaGate('queue-health.integration')
 
 const failFastOptions = {
   enableOfflineQueue: false,
@@ -81,13 +82,15 @@ async function closedPort(): Promise<number> {
 }
 
 beforeAll(async () => {
-  if (redisSkip) return
   const probe = new Queue(`${prefix}-probe`, { connection: failFast(), prefix })
   probe.on('error', () => undefined)
   try {
-    await probe.getJobCounts()
-  } catch (error: unknown) {
-    throw redisProbeFailure(connection, error)
+    await redisGate.probeWith(
+      `Redis at ${connection.host ?? '127.0.0.1'}:${connection.port ?? 6379}`,
+      async () => {
+        await probe.getJobCounts()
+      }
+    )
   } finally {
     await probe.close().catch(() => undefined)
   }
@@ -104,7 +107,7 @@ describe('8.3 queue health counts', () => {
   })
 
   it('8.3-INT-032 reports a job added to one queue in that queue and in the sum', async (context) => {
-    if (redisSkip) return context.skip(redisSkip)
+    if (!redisGate.check(context)) return
     const target = names[0]!
     const queue = new Queue(target, { connection, prefix })
     seeded.push(queue)
@@ -153,6 +156,7 @@ describe('8.3 queue health counts', () => {
     }
   })
 
+  // schema-gate: no database: drives a refused local port, never the configured Redis.
   it('8.3-INT-033 answers 200 unavailable within the deadline when Redis refuses connections', async () => {
     const port = await closedPort()
     // A client closed while its connection is still failing rejects a BullMQ-internal promise
@@ -190,6 +194,7 @@ describe('8.3 queue health counts', () => {
       await app.close()
     }
   })
+  // schema-gate: no database: drives a local server that never replies, never the configured Redis.
   it('8.3-INT-034 answers unavailable within the deadline and closes every socket when Redis accepts but never replies', async () => {
     // A Redis that hangs (a stalled proxy, a frozen instance) connects and then never answers,
     // so the deadline decides, not a refused connection. Every client must still be closed:
