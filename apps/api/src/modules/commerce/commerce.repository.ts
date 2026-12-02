@@ -594,7 +594,9 @@ export class CommerceRepository {
   /**
    * Writes one run's results atomically: two set-based statements in one
    * transaction, so a failure leaves the previous run's results untouched and
-   * the cost stays two round trips whatever the catalog size.
+   * the statement count stays at two whatever the catalog size. Both are
+   * idempotent upserts with no effect outside the transaction, so it runs
+   * through interactiveTransaction, which repeats it after a pldbgapi2 abort.
    *
    * Each row is written only when the catalog still holds the inputs its
    * verdict was computed from: the offer's `deep_link_template` and its
@@ -608,8 +610,8 @@ export class CommerceRepository {
   async saveCatalogHealth(result: CatalogHealthResult): Promise<void> {
     const partners = result.partners
     const offers = result.offers
-    await this.prisma.$transaction([
-      this.prisma.$executeRaw(Prisma.sql`
+    await interactiveTransaction(this.prisma, async (tx) => {
+      await tx.$executeRaw(Prisma.sql`
         INSERT INTO "CommercePartnerHealth"
           ("partner_id", "available", "failure_reason", "entries_checked", "entries_failed", "checked_at")
         SELECT v."partner_id", v."available", v."failure_reason", v."entries_checked",
@@ -630,8 +632,8 @@ export class CommerceRepository {
           "entries_checked" = EXCLUDED."entries_checked",
           "entries_failed" = EXCLUDED."entries_failed",
           "checked_at" = EXCLUDED."checked_at"
-      `),
-      this.prisma.$executeRaw(Prisma.sql`
+      `)
+      await tx.$executeRaw(Prisma.sql`
         INSERT INTO "AffiliateOfferHealth" ("offer_id", "available", "failure_reason", "checked_at")
         SELECT v."offer_id", v."available", v."failure_reason", (now() AT TIME ZONE 'UTC')
         FROM unnest(
@@ -649,8 +651,8 @@ export class CommerceRepository {
           "available" = EXCLUDED."available",
           "failure_reason" = EXCLUDED."failure_reason",
           "checked_at" = EXCLUDED."checked_at"
-      `),
-    ])
+      `)
+    })
   }
 
   /**
