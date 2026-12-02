@@ -14,6 +14,7 @@
   },
   "scripts": {
     "preinstall": "node scripts/check-node-version.mjs",
+    "postinstall": "patch-package --error-on-fail --error-on-warn",
     "dev": "turbo run dev --parallel",
     "build": "npm-run-all2 --sequential build:packages build:apps",
     "build:apps": "npm run build --workspace api && npm run build --workspace web",
@@ -175,6 +176,7 @@
     "lint-staged": "15.5.2",
     "lodash.merge": "4.6.2",
     "npm-run-all2": "8.0.4",
+    "patch-package": "8.0.1",
     "pg": "8.16.3",
     "picomatch": "4.0.4",
     "prettier": "3.6.2",

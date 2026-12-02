@@ -98,6 +98,17 @@ Owner rule (2026-12-01): decide with the safest product-and-privacy choice and k
    names the build identity and shows the built Release `Info.plist` without
    `NSLocalNetworkUsageDescription` and `NSBonjourServices` (TEA plugin spec, below). Every iOS
    release stays held until the D11 device gates, as spec-6-15 states.
+7. **react-native-screens 4.23.0 carries the upstream removal listener fix** (coordinator,
+   2026-12-02, option A). Android run 46815846004 closed the Google sign-in app with a SIGSEGV in
+   `MountingCoordinator::pullTransaction`: 4.23.0 creates its removal listener lazily without a
+   lock and captures `this`. Upstream fixed it in PR 4413 (4.28.0, which needs React Native 0.84).
+   `patches/react-native-screens+4.23.0.patch` is the v4 backport (PR 4637), byte-identical to
+   upstream, four Android and shared C++ files. Root `postinstall` runs `patch-package` 8.0.1
+   with `--error-on-fail --error-on-warn`, so a version mismatch or failed apply fails the
+   install. The CI dependency tree cache keys on `patches/**`; the native client cache keys on the
+   Expo fingerprint, which hashes the installed package directory. The no `patch-package` rule
+   covers Expo and React Native only. CC-6.15c removes or rebases the patch (its Dev Note), and
+   `scripts/lib/react-native-screens-listener-patch.test.mjs` fails until it does.
 
 ## Boundaries & Constraints
 

@@ -798,6 +798,13 @@ media changes that SDK requires.
    **Prerequisites:** CC-6.15b.
    **Sources:** spec-6-15 D1 table row 2 (line 62), Step 2 entry criterion (line 66), task line
    274, D12, D14.
+   **Dev Notes:** CC-6.15b applies `patches/react-native-screens+4.23.0.patch` (the upstream
+   removal listener fix, react-native-screens PR 4413, v4 backport PR 4637) on postinstall, since
+   4.23.0 crashed Android in `MountingCoordinator::pullTransaction`. When this step moves
+   react-native-screens to 4.28.0 or later, delete the patch, its guard test
+   (`scripts/lib/react-native-screens-listener-patch.test.mjs`) and the `patch-package` postinstall
+   together. Below 4.28.0, rebase the backport onto the new version and rename the patch; the
+   guard test fails until one of the two is done.
 
 **Story CC-6.15d: Expo SDK 57 upgrade**
 As a member, I want the app on Expo SDK 57, so that the memory regression is fixed and the release

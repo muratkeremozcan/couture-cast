@@ -44,7 +44,7 @@ runs:
           node_modules
           apps/*/node_modules
           packages/*/node_modules
-        key: node-modules-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(inputs.node-version-file, '.npmrc', 'package-lock.json', 'package.json', 'apps/*/package.json', 'packages/*/package.json') }}
+        key: node-modules-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(inputs.node-version-file, '.npmrc', 'package-lock.json', 'package.json', 'apps/*/package.json', 'packages/*/package.json', 'patches/**') }}
 
     - name: Setup Node
       uses: actions/setup-node@v4
@@ -82,7 +82,7 @@ runs:
       # Concurrent misses race for the key; the losers' saves fail and must not fail their jobs.
       if: >-
         steps.modules.outcome == 'success' && steps.modules.outputs.cache-hit != 'true' &&
-        steps.modules.outputs.cache-primary-key == format('node-modules-v1-{0}-{1}-{2}', runner.os, runner.arch, hashFiles(inputs.node-version-file, '.npmrc', 'package-lock.json', 'package.json', 'apps/*/package.json', 'packages/*/package.json'))
+        steps.modules.outputs.cache-primary-key == format('node-modules-v1-{0}-{1}-{2}', runner.os, runner.arch, hashFiles(inputs.node-version-file, '.npmrc', 'package-lock.json', 'package.json', 'apps/*/package.json', 'packages/*/package.json', 'patches/**'))
       continue-on-error: true
       uses: actions/cache/save@v4
       with:
