@@ -4,6 +4,7 @@
 // Story 6.15b review finding 7 (spec-6-15 D13 and D15): what each upgrade leg builds, where, under
 // which env, and the journey each Test Store leg runs, without a device or a build.
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, test } from 'node:test'
@@ -22,6 +23,7 @@ import {
   IOS_DERIVED,
   IOS_HEAD_APP,
   OUTPUTS,
+  BASE_INSTALL_ENV,
   baseCheckoutPlan,
   buildPlan,
   planInputs,
@@ -51,6 +53,19 @@ describe('the previous step', () => {
         ['npm run build:packages', '/runner/temp/upgrade-base'],
       ]
     )
+  })
+  // Run 46815846004: the base's npm ci ran onnxruntime-node's CUDA download (a 404) and failed.
+  test('installs with the onnxruntime CUDA download skipped, as the shared install action does', () => {
+    const install = baseCheckoutPlan({ sha: BASE, dir: inputs.baseDir }).find(
+      (item) => line(item) === 'npm ci'
+    )
+    assert.deepEqual(install.env, { ONNXRUNTIME_NODE_INSTALL_CUDA: 'skip' })
+    assert.equal(BASE_INSTALL_ENV, install.env)
+    const action = fs.readFileSync(
+      `${repo}/.github/actions/node-dependencies/action.yml`,
+      'utf8'
+    )
+    assert.match(action, /^\s+ONNXRUNTIME_NODE_INSTALL_CUDA: skip$/m)
   })
   for (const [what, sha, dir] of [
     ['a branch name', 'main', '/runner/temp/upgrade-base'],

@@ -57,6 +57,13 @@ const STORY68_RELEASE_ENV = Object.freeze({
 const PREBUILD_ENV = Object.freeze({ CI: '1', EXPO_NO_GIT_STATUS: '1' })
 
 const SHA = /^[0-9a-f]{40}$/
+/**
+ * The base's install runs outside .github/actions/node-dependencies, so it carries that action's
+ * onnxruntime setting itself: onnxruntime-node fetches CUDA binaries from a GitHub release that
+ * returns 404, and its install script failed the base's npm ci (run 46815846004). No runner has a
+ * GPU; the package's CPU binaries suffice.
+ */
+export const BASE_INSTALL_ENV = Object.freeze({ ONNXRUNTIME_NODE_INSTALL_CUDA: 'skip' })
 
 /** The base worktree: the base commit, checked out beside this one, with its own install. */
 export function baseCheckoutPlan({ sha, dir }) {
@@ -64,7 +71,7 @@ export function baseCheckoutPlan({ sha, dir }) {
   if (!path.isAbsolute(String(dir))) throw new Error(`upgrade_base_dir_invalid:${dir}`)
   return [
     command('git', ['worktree', 'add', '--detach', dir, sha]),
-    command('npm', ['ci'], { cwd: dir }),
+    command('npm', ['ci'], { cwd: dir, env: BASE_INSTALL_ENV }),
     command('npm', ['run', 'db:generate'], { cwd: dir }),
     command('npm', ['run', 'build:packages'], { cwd: dir }),
   ]
