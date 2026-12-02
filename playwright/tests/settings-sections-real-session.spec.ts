@@ -295,9 +295,15 @@ for (const destination of DESTINATIONS) {
           new URL(response.url()).pathname === READS[name]
       )
     )
-    await page.goto(destination.path)
-    await expect(page.getByTestId(destination.sections[0])).toBeVisible()
-    await Promise.all(firstPageReads)
+    // One Promise.all, so the response waits have a rejection handler before navigation can
+    // fail: a failed goto then reports itself, not a later timeout of an orphaned wait.
+    await Promise.all([
+      ...firstPageReads,
+      (async () => {
+        await page.goto(destination.path)
+        await expect(page.getByTestId(destination.sections[0])).toBeVisible()
+      })(),
+    ])
 
     await expectSignedInSettings(page, () => page.reload(), destination, {
       restored: true,

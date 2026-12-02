@@ -793,8 +793,13 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: ./.github/actions/setup-node-env
+      # Learning path Step 118: GitHub Actions cache budget.
+      # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
+      # The snapshot is pinned by its manifest, so every ref restores main's entry and only main
+      # saves it (scripts/ci/cache-policy.mjs MAIN_ONLY).
       - name: Restore the pinned FashionCLIP snapshot
-        uses: actions/cache@v4
+        id: fashion_clip_cache
+        uses: actions/cache/restore@v4
         with:
           path: apps/api/.cache/garment-tagging-model
           key: fashion-clip-${{ runner.os }}-${{ hashFiles('apps/api/model-manifests/fashion-clip-7e3ba62.json') }}
@@ -803,7 +808,15 @@ jobs:
           npm run build --workspace @couture/utils
           npm run build --workspace @couture/api-client
       - name: Enforce accuracy on the fixed wardrobe holdout
+        id: tagging_smoke
         run: npm run test:tagging-model:smoke --workspace api
+      - name: Save the pinned FashionCLIP snapshot
+        if: ${{ !cancelled() && steps.tagging_smoke.outcome == 'success' && github.ref == 'refs/heads/main' && steps.fashion_clip_cache.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: apps/api/.cache/garment-tagging-model
+          key: ${{ steps.fashion_clip_cache.outputs.cache-primary-key }}
 
   community-realtime-budget:
     name: Community realtime cold-handshake budget

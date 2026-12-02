@@ -1,5 +1,7 @@
 // Learning path Step 66: One app shell and visual system.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-66-one-app-shell-and-visual-system
+// Learning path Step 118: GitHub Actions cache budget (no AVD cache).
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 // Story CC-7.9 test owner (TEA): the native shell snapshots (7.9-NVIS-001..008) run in one
 // extra shard of pr-mobile-e2e.yml on the Android small_phone, the device their baselines were
 // taken on. These cases hold that row, its device and its flow list, and keep the snapshot
@@ -112,13 +114,9 @@ describe('pr-mobile-e2e.yml visual row', () => {
     assert.equal(workflow.env.ANDROID_PROFILE, 'medium_phone')
   })
 
-  test('[7.9-NVIS-U09] the AVD cache key and both emulator steps follow the row device', () => {
-    const restore = step('Restore cached AVD and snapshot')
-    assert.match(restore.with.key, /\$\{\{ env\.ANDROID_PROFILE \}\}$/)
-    assert.equal(
-      step('Create AVD and generate snapshot for caching').with.profile,
-      '${{ env.ANDROID_PROFILE }}'
-    )
+  // Story CC-8.15 (Step 118) replaced "the AVD cache key and both emulator steps follow the row
+  // device": the AVD cache steps are gone, so the one emulator step carries the row device.
+  test('[7.9-NVIS-U09] the emulator step follows the row device', () => {
     assert.equal(step('Run Maestro suite').with.profile, '${{ env.ANDROID_PROFILE }}')
   })
 
@@ -131,20 +129,29 @@ describe('pr-mobile-e2e.yml visual row', () => {
 })
 
 // CI 5f2043f2: the visual shard's own 1.5 GB AVD cache entry pushed the repository to its 10 GB
-// cache limit and evicted main's Gradle dependency cache. The visual row neither restores,
-// generates nor saves an AVD snapshot; every other row keeps the shared cache.
-test('[7.9-NVIS-U16] the visual row keeps no AVD cache, the other rows keep theirs', () => {
+// cache limit and evicted main's Gradle dependency cache. Story CC-8.15 (Step 118) replaced "the
+// visual row keeps no AVD cache, the other rows keep theirs": main's 1.72 GB AVD entry alone kept
+// main plus seven pull requests over the 7 GB budget, so no row caches an AVD. The emulator step
+// creates it each run; the non-visual rows set the RAM and disk the cached AVD had, and the
+// visual row keeps the profile's own sizes its baselines were taken with.
+test('[7.9-NVIS-U16] no row caches an AVD; only non-visual rows size the fresh one', () => {
+  const avdCaches = job.steps.filter(
+    (row) =>
+      /^actions\/cache(?:\/(?:restore|save))?@/.test(String(row.uses ?? '')) &&
+      /^avd-/.test(String(row.with?.key ?? ''))
+  )
+  assert.deepEqual(
+    avdCaches.map((row) => row.name),
+    []
+  )
   for (const name of [
     'Restore cached AVD and snapshot',
     'Create AVD and generate snapshot for caching',
     'Save AVD and snapshot to cache',
-  ]) {
-    const row = step(name)
-    assert.ok(row, `${name} present`)
-    assert.match(String(row.if), /matrix\.lane != 'visual'/, name)
-  }
-  assert.match(
-    String(step('Create AVD and generate snapshot for caching').if),
-    /steps\.avd-cache\.outputs\.cache-hit != 'true'/
-  )
+  ])
+    assert.equal(step(name), undefined, `${name} is gone`)
+  const emulator = step('Run Maestro suite').with
+  assert.equal(emulator['ram-size'], "${{ matrix.lane != 'visual' && '2048M' || '' }}")
+  assert.equal(emulator['disk-size'], "${{ matrix.lane != 'visual' && '4096M' || '' }}")
+  assert.match(emulator['emulator-options'], /-no-snapshot-save/)
 })

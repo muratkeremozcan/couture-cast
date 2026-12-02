@@ -92,7 +92,13 @@
           "isAndroidForegroundServiceEnabled": false
         }
       ],
-      "./plugins/with-dev-launcher-strip-order"
+      "./plugins/with-dev-launcher-strip-order",
+      [
+        "expo-dev-client",
+        {
+          "toolsButton": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

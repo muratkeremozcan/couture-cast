@@ -1,0 +1,267 @@
+# Learning path Step 118: GitHub Actions cache budget.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
+#
+# Story CC-8.15: the Monday refresh of main's branch-independent caches. Only main saves the
+# main-only keys (scripts/ci/cache-policy.mjs MAIN_ONLY), and the Ubuntu package keys name the ISO
+# week, so without this run the first pull request of each week missed them until a merge to main
+# saved them. One run on main early each Monday UTC saves this week's entries through the same
+# composite actions every job uses, then looks each key up and fails red when one is missing, so
+# a miss shows here before pull requests pay for it. The lookups do not use fail-on-cache-miss,
+# which scripts/ci/prune-actions-cache.test.mjs keeps for protected handoff keys; a check step
+# fails instead.
+#
+#   web-browsers       Playwright browsers and the WebKit Ubuntu packages
+#                      (setup-playwright-browsers), and the OpenAPI generator jar, which
+#                      contract-testing restores but never saves (its step skips pushes).
+#   share-card-packages  the browser-acceptance Ubuntu packages (pr-share-card-native.yml).
+#   supabase-images    the one canonical Supabase image set (start-local-supabase).
+#
+# A dispatch from another ref runs the same steps and saves nothing; its lookups are skipped.
+name: Actions cache refresh
+
+on:
+  schedule:
+    # 00:37 UTC Monday, the first hour of the ISO week.
+    - cron: '37 0 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: actions-cache-refresh-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  web-browsers:
+    name: Playwright browsers, WebKit packages and the OpenAPI generator jar
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node environment
+        uses: ./.github/actions/install
+        with:
+          install-command: npm ci
+
+      - name: Setup Playwright browsers
+        uses: ./.github/actions/setup-playwright-browsers
+
+      - name: Restore the OpenAPI generator jar
+        id: openapi_jar
+        uses: actions/cache/restore@v4
+        with:
+          path: node_modules/@openapitools/openapi-generator-cli/versions
+          key: openapi-generator-jar-${{ hashFiles('openapitools.json') }}
+
+      # The wrapper downloads the jar openapitools.json pins on its first command.
+      - name: Download the pinned OpenAPI generator jar
+        id: openapi_download
+        if: steps.openapi_jar.outputs.cache-hit != 'true'
+        run: |
+          for attempt in 1 2 3; do
+            if npx --no-install openapi-generator-cli version; then exit 0; fi
+            echo "::warning::The OpenAPI generator jar download failed (attempt $attempt)."
+            find node_modules/@openapitools/openapi-generator-cli/versions -name '*.jar' -size -1000k -delete 2>/dev/null || true
+            sleep $((attempt * 10))
+          done
+          exit 1
+
+      - name: Save the OpenAPI generator jar
+        if: ${{ github.ref == 'refs/heads/main' && steps.openapi_jar.outputs.cache-hit != 'true' && steps.openapi_download.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        with:
+          path: node_modules/@openapitools/openapi-generator-cli/versions
+          key: ${{ steps.openapi_jar.outputs.cache-primary-key }}
+
+      - name: Key this week's WebKit Ubuntu packages
+        id: ubuntu_packages_key
+        if: github.ref == 'refs/heads/main'
+        run: node scripts/ci/ubuntu-package-cache.mjs --playwright webkit >> "$GITHUB_OUTPUT"
+
+      - name: Look up this week's WebKit Ubuntu packages on main
+        id: webkit_lookup
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/restore@v4
+        with:
+          key: ${{ steps.ubuntu_packages_key.outputs.key }}
+          path: ${{ steps.ubuntu_packages_key.outputs.path }}/*.deb
+          lookup-only: true
+
+      - name: Look up the Playwright browsers on main
+        id: playwright_lookup
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('**/package-lock.json') }}-false
+          lookup-only: true
+
+      - name: Look up the OpenAPI generator jar on main
+        id: openapi_lookup
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/restore@v4
+        with:
+          path: node_modules/@openapitools/openapi-generator-cli/versions
+          key: openapi-generator-jar-${{ hashFiles('openapitools.json') }}
+          lookup-only: true
+
+      - name: Fail when a weekly key is missing on main
+        if: github.ref == 'refs/heads/main'
+        env:
+          HITS: ${{ steps.webkit_lookup.outputs.cache-hit }} ${{ steps.playwright_lookup.outputs.cache-hit }} ${{ steps.openapi_lookup.outputs.cache-hit }}
+        run: |
+          set -u
+          read -r -a hits <<< "$HITS"
+          names=(webkit_lookup playwright_lookup openapi_lookup)
+          missing=0
+          for i in "${!names[@]}"; do
+            if [ "${hits[$i]:-}" != true ]; then
+              echo "::error::The Monday refresh left no main entry for ${names[$i]}."
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+  share-card-packages:
+    name: Browser-acceptance Ubuntu packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node environment
+        uses: ./.github/actions/install
+        with:
+          install-command: npm ci
+
+      - name: Key this week's browser-acceptance Ubuntu packages
+        id: ubuntu_packages_key
+        run: node scripts/ci/ubuntu-package-cache.mjs >> "$GITHUB_OUTPUT"
+
+      - name: Restore the Ubuntu package files
+        id: ubuntu_packages_cache
+        uses: actions/cache/restore@v4
+        with:
+          key: ${{ steps.ubuntu_packages_key.outputs.key }}
+          path: ${{ steps.ubuntu_packages_key.outputs.path }}/*.deb
+
+      - name: Provision pinned share-card browser dependencies
+        id: browser_deps
+        if: steps.ubuntu_packages_cache.outputs.cache-hit != 'true'
+        timeout-minutes: 12
+        env:
+          APT_INSTALL_ARCHIVES: ${{ steps.ubuntu_packages_key.outputs.path }}
+          APT_INSTALL_CACHE_KEY: ${{ steps.ubuntu_packages_key.outputs.key }}
+        run: node scripts/ci/share-card-browser-deps.mjs
+
+      - name: Save the Ubuntu package files
+        if: ${{ github.ref == 'refs/heads/main' && steps.ubuntu_packages_cache.outputs.cache-hit != 'true' && steps.browser_deps.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ steps.ubuntu_packages_key.outputs.key }}
+          path: ${{ steps.ubuntu_packages_key.outputs.path }}/*.deb
+
+      - name: Look up this week's browser-acceptance Ubuntu packages on main
+        id: share_card_lookup
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/restore@v4
+        with:
+          key: ${{ steps.ubuntu_packages_key.outputs.key }}
+          path: ${{ steps.ubuntu_packages_key.outputs.path }}/*.deb
+          lookup-only: true
+
+      - name: Fail when this week's browser-acceptance key is missing on main
+        if: github.ref == 'refs/heads/main'
+        env:
+          HITS: ${{ steps.share_card_lookup.outputs.cache-hit }}
+        run: |
+          set -u
+          read -r -a hits <<< "$HITS"
+          names=(share_card_lookup)
+          missing=0
+          for i in "${!names[@]}"; do
+            if [ "${hits[$i]:-}" != true ]; then
+              echo "::error::The Monday refresh left no main entry for ${names[$i]}."
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+  supabase-images:
+    name: Canonical Supabase image set
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure the CI Supabase host ports
+        uses: ./.github/actions/configure-ci-supabase-ports
+
+      - name: Preload the Supabase images
+        uses: ./.github/actions/preload-supabase-images
+        with:
+          exclude: 'realtime,studio,postgres-meta,logflare,vector,edge-runtime,supavisor,imgproxy'
+
+      - name: Setup Node environment
+        uses: ./.github/actions/install
+        with:
+          install-command: npm ci
+
+      # The canonical set (scripts/ci/supabase-image-cache.mjs CANONICAL_EXCLUDE): the default
+      # exclude list with Mailpit started, so the action saves it on a miss.
+      - name: Start local Supabase with the canonical image set
+        id: supabase
+        uses: ./.github/actions/start-local-supabase
+        # Normal start 2 minutes; a cold pull and the image archive fit; a stuck one fails here.
+        timeout-minutes: 10
+        with:
+          exclude: 'realtime,studio,postgres-meta,logflare,vector,edge-runtime,supavisor,imgproxy'
+          provision-storage-buckets: 'false'
+      - name: Upload the Supabase start log
+        if: ${{ !cancelled() && steps.supabase.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: supabase-start-log-${{ github.job }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/supabase-start/start.log
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Stop the Supabase containers a failed start left
+        if: ${{ always() && steps.supabase.outcome == 'failure' }}
+        timeout-minutes: 2
+        run: timeout --kill-after=10 90 npx supabase stop --no-backup
+
+      - name: Key the canonical Supabase image set
+        id: supabase_key
+        if: github.ref == 'refs/heads/main'
+        env:
+          EXCLUDE: 'realtime,studio,postgres-meta,logflare,vector,edge-runtime,supavisor,imgproxy'
+          CONFIG_HASH: ${{ hashFiles('supabase/config.toml') }}
+        run: node scripts/ci/supabase-image-cache.mjs
+
+      - name: Look up the canonical Supabase image set on main
+        id: supabase_lookup
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.supabase_key.outputs.dir }}
+          key: ${{ steps.supabase_key.outputs.key }}
+          lookup-only: true
+
+      - name: Fail when the canonical image set is missing on main
+        if: github.ref == 'refs/heads/main'
+        env:
+          HITS: ${{ steps.supabase_lookup.outputs.cache-hit }}
+        run: |
+          set -u
+          read -r -a hits <<< "$HITS"
+          names=(supabase_lookup)
+          missing=0
+          for i in "${!names[@]}"; do
+            if [ "${hits[$i]:-}" != true ]; then
+              echo "::error::The Monday refresh left no main entry for ${names[$i]}."
+              missing=1
+            fi
+          done
+          exit "$missing"

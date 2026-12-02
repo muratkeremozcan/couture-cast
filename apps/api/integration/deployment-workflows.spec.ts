@@ -2,6 +2,8 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-7-ci-and-cd-automated-quality-gates
 // Learning path Step 58: Production status and nightly health.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-58-production-status-and-nightly-health
+// Learning path Step 118: GitHub Actions cache budget.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -401,6 +403,8 @@ describe('deployment workflows', () => {
       }
     }
     expect(callers.sort()).toEqual([
+      // Story CC-8.15: the Monday refresh starts it once to save main's Supabase image cache.
+      'actions-cache-refresh.yml',
       'android-native.yml',
       'k6-smoke-prs.yml',
       'pr-mobile-e2e.yml',
@@ -439,8 +443,9 @@ describe('deployment workflows', () => {
     // burn-in job, and android-native.yml Story 6.17's Google sign-in lane (learning path Step 57)
     // and Story 6.15b's live font legs, Test Store legs and upgrade job (learning path Step 111).
     // story65-acceptance.yml adds Story 8.8's Android notification journeys (learning path
-    // Step 115).
-    expect(startingJobs).toBe(20)
+    // Step 115). actions-cache-refresh.yml adds Story CC-8.15's Monday refresh of main's Supabase
+    // image cache (learning path Step 118).
+    expect(startingJobs).toBe(21)
   })
 
   it('the burn-in fans out across planned shards that each fit the 20-minute PR job limit', () => {

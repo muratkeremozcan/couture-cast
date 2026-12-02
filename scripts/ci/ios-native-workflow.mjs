@@ -175,10 +175,14 @@ export const PROOF = [
 ].join('\n')
 const ON_DISPATCH = "github.event_name == 'workflow_dispatch'"
 const NOT_DISPATCH = "github.event_name != 'workflow_dispatch'"
+// Story CC-8.15 (Step 118): every save and setup cache also requires main
+// (scripts/ci/cache-policy.mjs MAIN_ONLY), ahead of the dispatch guard.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
+const ON_MAIN = "github.ref == 'refs/heads/main'"
 // The only cache values that are off on a dispatch: the condition itself, or a cache name chosen
 // only when it holds. A substring match let `${{ NOT_DISPATCH || 'npm' }}` cache on a dispatch.
 const DISPATCH_FREE_CACHE = new RegExp(
-  `^\\$\\{\\{ ${NOT_DISPATCH.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?: && '[a-z]+' \\|\\| '')? \\}\\}$`
+  `^\\$\\{\\{ ${`${ON_MAIN} && ${NOT_DISPATCH}`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?: && '[a-z]+' \\|\\| '')? \\}\\}$`
 )
 
 export const CONSUMER_IF = "${{ !cancelled() && needs.ios-build.result == 'success' }}"
@@ -282,7 +286,7 @@ export const MANDATORY = [
   [
     'ios-build',
     (step) => step.id === 'native_save',
-    `\${{ ${NOT_DISPATCH} && !cancelled() && steps.app_scan.outcome == 'success' }}`,
+    `\${{ ${ON_MAIN} && ${NOT_DISPATCH} && !cancelled() && steps.app_scan.outcome == 'success' }}`,
     [],
   ],
   [

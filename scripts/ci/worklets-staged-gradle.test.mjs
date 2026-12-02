@@ -1,10 +1,13 @@
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
+// Learning path Step 118: GitHub Actions cache budget (Gradle through the resolution retry).
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { parseArgs, runStagedGradle } from './worklets-staged-gradle.mjs'
 
 const TASKS = [
@@ -86,7 +89,20 @@ test('Gradle runs with the staging init script, and the proofs are verified only
         evidenceDirectory: evidence,
       },
     ],
-    ['gradle', './gradlew', [...plan.args, ...TASKS], 'apps/mobile/android'],
+    // Story CC-8.15: the wrapper runs through the resolution retry (its retries put Google's
+    // Maven Central mirror first), with the staging arguments unchanged after it.
+    [
+      'gradle',
+      process.execPath,
+      [
+        fileURLToPath(new URL('./gradle-resolution-retry.mjs', import.meta.url)),
+        '--',
+        './gradlew',
+        ...plan.args,
+        ...TASKS,
+      ],
+      'apps/mobile/android',
+    ],
     ['verify', plan],
   ])
   // A failed build never reaches verification.

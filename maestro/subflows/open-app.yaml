@@ -25,14 +25,16 @@
 # `- runFlow: subflows/open-app.yaml` immediately after it.
 appId: ${MAESTRO_APP_ID}
 ---
-# close-expo-go-sheet.yaml sets this once it has closed an SDK 55 developer sheet.
-- evalScript: ${output.expoGoSheetClosed = false}
 # close-expo-go-sheet.yaml sets this once it has switched the floating Tools button off; a new
 # open may follow a clearState, which shows the button again.
 - evalScript: ${output.expoGoToolsHidden = false}
 - retry:
     maxRetries: 2
     commands:
+      # close-expo-go-sheet.yaml sets this once it has closed an SDK 55 developer sheet. It is
+      # reset on every attempt: a retry re-opens the link, which can raise a new sheet, and a flag
+      # left by the failed attempt would skip the Android wait below (CodeRabbit r4769483529).
+      - evalScript: ${output.expoGoSheetClosed = false}
       - runFlow:
           file: open-link.yaml
           env:

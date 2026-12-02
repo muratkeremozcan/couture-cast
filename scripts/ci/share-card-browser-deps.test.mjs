@@ -1,5 +1,7 @@
 // Learning path Step 48: Safe branded share-card export.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-48-safe-branded-share-card-export
+// Learning path Step 118: GitHub Actions cache budget.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { describe, test } from 'node:test'
@@ -482,7 +484,8 @@ describe('browser dependency workflow', () => {
     assert.deepEqual(steps[save].with, cached)
     assert.equal(
       steps[save].if,
-      "${{ !cancelled() && steps.ubuntu_packages_key.outcome == 'success' && steps.ubuntu_packages_cache.outputs.cache-hit != 'true' && steps.browser_deps.outcome == 'success' }}"
+      // Story CC-8.15: only main saves this main-only key (scripts/ci/cache-policy.mjs).
+      "${{ !cancelled() && github.ref == 'refs/heads/main' && steps.ubuntu_packages_key.outcome == 'success' && steps.ubuntu_packages_cache.outputs.cache-hit != 'true' && steps.browser_deps.outcome == 'success' }}"
     )
     assert.equal(
       steps[provisioning].env?.APT_INSTALL_ARCHIVES,

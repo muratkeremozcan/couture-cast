@@ -21,6 +21,10 @@ on:
       - 'packages/**'
       - 'supabase/**'
       - 'scripts/**'
+      # Named as well, so scripts/ci/gradle-unwrapped.test.mjs sees the Gradle retry's inputs.
+      - 'scripts/ci/gradle-resolution-retry.mjs'
+      - 'scripts/lib/transient-resolution-retry.cjs'
+      - 'scripts/ci/gradle/**'
       - 'maestro/**'
       - 'playwright/share-card.config.ts'
       - 'playwright/tests/share-card-*.spec.ts'
@@ -169,12 +173,14 @@ jobs:
       # A restored client skips the Debug build, so the Gradle work left in the journey (the
       # share-sheet androidTest, the Release font build, the TalkBack androidTest) starts cold:
       # 13 minutes more in android36-interaction on run 41332254336. This restores Gradle's
-      # dependencies and transforms; main writes the cache, every other ref reads it.
+      # dependencies and transforms; this job reads main's cache.
       - uses: gradle/actions/setup-gradle@v4
         id: gradle_cache
         if: ${{ !cancelled() && steps.java.outcome == 'success' }}
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          # Read only: android-native's release build is the one Gradle cache writer, on main
+          # (scripts/ci/cache-policy.mjs GRADLE_WRITER, Step 118).
+          cache-read-only: true
       - name: Verify startup deadline controls
         id: deadline_controls
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -263,7 +269,9 @@ jobs:
         if: ${{ !cancelled() && matrix.platform == 'android' && steps.native_build.outcome == 'success' }}
         working-directory: apps/mobile/android
         run: |
-          ./gradlew --no-daemon --max-workers=2 :modal-system-bars:testDebugUnitTest --tests expo.modules.modalsystembars.ModalSystemBarsTest
+          # A 429 or 5xx from Maven Central is retried through Google's Maven Central mirror.
+          node ../../../scripts/ci/gradle-resolution-retry.mjs -- ./gradlew --no-daemon --max-workers=2 \
+            :modal-system-bars:testDebugUnitTest --tests expo.modules.modalsystembars.ModalSystemBarsTest
           # Both SDK branches ran (at least two cases), and none was skipped, failed or errored.
           node ../../../scripts/ci/junit-report-check.mjs ../modules/modal-system-bars/android/build/test-results/testDebugUnitTest/TEST-expo.modules.modalsystembars.ModalSystemBarsTest.xml expo.modules.modalsystembars.ModalSystemBarsTest 2
       # A fork's pull request can restore this cache, so the APK is scanned like the iOS client:
@@ -434,7 +442,9 @@ jobs:
         id: gradle_cache
         if: ${{ !cancelled() && steps.java.outcome == 'success' }}
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          # Read only: android-native's release build is the one Gradle cache writer, on main
+          # (scripts/ci/cache-policy.mjs GRADLE_WRITER, Step 118).
+          cache-read-only: true
       - name: Verify startup deadline controls
         id: deadline_controls
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -523,7 +533,9 @@ jobs:
         if: ${{ !cancelled() && steps.native_build.outcome == 'success' }}
         working-directory: apps/mobile/android
         run: |
-          ./gradlew --no-daemon --max-workers=2 :modal-system-bars:testDebugUnitTest --tests expo.modules.modalsystembars.ModalSystemBarsTest
+          # A 429 or 5xx from Maven Central is retried through Google's Maven Central mirror.
+          node ../../../scripts/ci/gradle-resolution-retry.mjs -- ./gradlew --no-daemon --max-workers=2 \
+            :modal-system-bars:testDebugUnitTest --tests expo.modules.modalsystembars.ModalSystemBarsTest
           # Both SDK branches ran (at least two cases), and none was skipped, failed or errored.
           node ../../../scripts/ci/junit-report-check.mjs ../modules/modal-system-bars/android/build/test-results/testDebugUnitTest/TEST-expo.modules.modalsystembars.ModalSystemBarsTest.xml expo.modules.modalsystembars.ModalSystemBarsTest 2
       # A fork's pull request can restore this cache, so the APK is scanned like the iOS client:
@@ -787,11 +799,15 @@ jobs:
         timeout-minutes: 12
         env:
           APT_INSTALL_ARCHIVES: ${{ steps.ubuntu_packages_key.outputs.path }}
+          APT_INSTALL_CACHE_KEY: ${{ steps.ubuntu_packages_key.outputs.key }}
         run: |
           node scripts/ci/node-test-gate.mjs browser-deps
           node scripts/ci/share-card-browser-deps.mjs
+      # Main only (Story CC-8.15, Step 118; scripts/ci/cache-policy.mjs MAIN_ONLY): main pushes
+      # and the Monday refresh (actions-cache-refresh.yml) save this week's package files; a pull
+      # request restores them and saves none.
       - name: Save the Ubuntu package files
-        if: ${{ !cancelled() && steps.ubuntu_packages_key.outcome == 'success' && steps.ubuntu_packages_cache.outputs.cache-hit != 'true' && steps.browser_deps.outcome == 'success' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.ubuntu_packages_key.outcome == 'success' && steps.ubuntu_packages_cache.outputs.cache-hit != 'true' && steps.browser_deps.outcome == 'success' }}
         uses: actions/cache/save@v4
         with:
           key: ${{ steps.ubuntu_packages_key.outputs.key }}

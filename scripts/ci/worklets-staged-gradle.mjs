@@ -18,6 +18,12 @@ import {
   verifyWorkletsStaging,
 } from '../lib/story68-worklets-staging.mjs'
 
+// Story CC-8.15 (Step 118): Gradle runs through the resolution retry, whose retries ask Google's
+// Maven Central mirror first, so a Maven Central 429 does not fail the build.
+const GRADLE_RESOLUTION_RETRY = fileURLToPath(
+  new URL('./gradle-resolution-retry.mjs', import.meta.url)
+)
+
 /** The options before `--` and the Gradle arguments after it. */
 export function parseArgs(argv) {
   const split = argv.indexOf('--')
@@ -64,10 +70,14 @@ export function runStagedGradle(
     architectures: options.abis,
     evidenceDirectory: options.evidence,
   })
-  const result = spawn('./gradlew', [...plan.args, ...options.gradle], {
-    cwd: options.project,
-    stdio: 'inherit',
-  })
+  const result = spawn(
+    process.execPath,
+    [GRADLE_RESOLUTION_RETRY, '--', './gradlew', ...plan.args, ...options.gradle],
+    {
+      cwd: options.project,
+      stdio: 'inherit',
+    }
+  )
   if (result.status !== 0) throw new Error(`worklets_gradle_failed:${result.status}`)
   return verify(plan)
 }

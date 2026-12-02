@@ -265,6 +265,90 @@ export function flowFailureEvidence({ output, hierarchy }) {
   }
 }
 
+// Learning path Step 118: GitHub Actions cache budget (CC-8.15 carry item 3).
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
+//
+// android-native run 46929123829: both minifiedDebuggable legs showed the Android launcher right
+// after `am start`, on every SDK 55 run and once with an ANR dialog, and the only logcat went to the
+// private evidence dir, which is never uploaded. A failed Android flow now keeps a crash excerpt:
+// AndroidRuntime (the FATAL EXCEPTION block), ActivityManager ANR, crash and died lines for the
+// app, native fatal signal lines, and whether the app still has a pid. ReactNativeJS lines are
+// never read, and every kept line is redacted.
+export const CRASH_EXCERPT_LINES = 60
+// `logcat -v time`: `MM-DD HH:MM:SS.mmm P/Tag( pid): message`.
+const LOGCAT_TIME =
+  /^\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} ([VDIWEFA])\/([^(]+?)\(\s*(\d+)\):\s?(.*)$/
+const ACTIVITY_MANAGER_FOLLOW = /^(?:PID|Reason|Parent|Frozen|ErrorId):/
+const APP_EXIT = /ANR in|has died|crash|Force finishing|Process .* died|Killing/i
+// A key or token in a log line: a 16+ character run that carries a digit. Java and Kotlin names
+// (UnsatisfiedLinkError, ReactNativeFeatureFlags) have none and stay readable, unlike in
+// redactMessage, whose dotted-triple rule would hide every class name.
+const LOG_TOKEN = /[A-Za-z0-9+_=-]{16,}/g
+const LOG_REDACTIONS = [
+  // A URL with a query, or any query or fragment: the query is where values travel.
+  /[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s'"]*\?[^\s'"]*/g,
+  /\?[^\s'"]*/g,
+  /\$RCAnonymousID:[^\s'"]*/gi,
+  /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,
+  // A JWT or other base64url triple.
+  /eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g,
+  /[^\s@'"<>]+@[^\s@'"<>]+\.[A-Za-z]{2,}/g,
+  /(?:bearer|token|key|secret|password|apikey|authorization)[=:\s]+[^\s'"]+/gi,
+]
+
+/** One logcat line as the evidence keeps it: values, queries and tokens replaced, capped. */
+export function redactLogLine(line) {
+  let text = String(line ?? '')
+  text = text.replace(/(\/(?:users|members|receipts|subscribers)\/)[^/\s'"?]+/g, '$1:id')
+  for (const pattern of LOG_REDACTIONS) text = text.replace(pattern, '<redacted>')
+  text = text.replace(LOG_TOKEN, (run) => (/\d/.test(run) ? '<redacted>' : run))
+  return text.length > MESSAGE_CAP ? `${text.slice(0, MESSAGE_CAP)}...` : text
+}
+
+/**
+ * The crash lines of `logcat -d -v time` for `appId`, redacted and capped at
+ * CRASH_EXCERPT_LINES, and the app's pid from `pidof` (null when it is not running).
+ *
+ * @param {{ logcat: string, appId: string, pidof?: string | null }} input
+ */
+export function crashExcerpt({ logcat, appId, pidof = null }) {
+  const kept = []
+  // After an ANR line, the ActivityManager lines that name its process and reason.
+  const state = { follow: 0 }
+  for (const raw of String(logcat ?? '').split(/\r?\n/)) {
+    const match = LOGCAT_TIME.exec(raw.trimEnd())
+    if (!match) continue
+    const [, level, rawTag, , message] = match
+    const tag = rawTag.trim()
+    if (keepCrashLine({ level, tag, message, appId }, state))
+      kept.push(redactLogLine(`${level}/${tag}: ${message}`))
+  }
+  const pid = /^\s*(\d+)/.exec(String(pidof ?? ''))
+  return {
+    appPid: pid ? Number(pid[1]) : null,
+    lines: kept.slice(0, CRASH_EXCERPT_LINES),
+    omitted: Math.max(0, kept.length - CRASH_EXCERPT_LINES),
+  }
+}
+
+/** Whether one parsed logcat line belongs to the crash excerpt. ReactNativeJS never does. */
+function keepCrashLine({ level, tag, message, appId }, state) {
+  if (tag === 'AndroidRuntime') return level === 'E'
+  if (tag === 'libc') return level === 'F' && /Fatal signal/.test(message)
+  if (tag === 'DEBUG') return level === 'F'
+  if (tag !== 'ActivityManager') return false
+  if (message.includes(appId) && APP_EXIT.test(message)) {
+    state.follow = /ANR in/.test(message) ? 4 : 0
+    return true
+  }
+  if (state.follow > 0 && ACTIVITY_MANAGER_FOLLOW.test(message.trim())) {
+    state.follow--
+    return true
+  }
+  state.follow = 0
+  return false
+}
+
 /**
  * TEA-18: which path delivered the entitlement now on the server.
  *

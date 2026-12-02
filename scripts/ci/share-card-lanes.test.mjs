@@ -2,6 +2,8 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-48-safe-branded-share-card-export
 // Learning path Step 49: Native platform sharing.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-49-native-platform-sharing
+// Learning path Step 118: GitHub Actions cache budget.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -15,7 +17,7 @@ import {
   shareCardLaneProblems,
 } from './share-card-lanes.mjs'
 import { shareCardLaneCondition } from './share-card-job-gate.mjs'
-import { runWithStubs } from './workflow-step-stubs.mjs'
+import { runWithStubs as runStepWithStubs } from './workflow-step-stubs.mjs'
 
 const source = parse(
   fs.readFileSync('.github/workflows/pr-share-card-native.yml', 'utf8')
@@ -996,9 +998,13 @@ describe('share native unit workflow', () => {
   const unit = parse(
     fs.readFileSync('.github/workflows/pr-share-native-unit.yml', 'utf8')
   )
+  // Story CC-8.15: Gradle runs through the resolution retry, so its files rebuild the lane too.
   const paths = [
     'apps/mobile/modules/share-card-native-share/**',
     'apps/mobile/modules/share-card-photo-save/**',
+    'scripts/ci/gradle-resolution-retry.mjs',
+    'scripts/lib/transient-resolution-retry.cjs',
+    'scripts/ci/gradle/**',
     '.github/workflows/pr-share-native-unit.yml',
   ]
   const testSteps = Object.values(unit.jobs).flatMap((job) =>
@@ -1073,10 +1079,22 @@ describe('share native unit workflow', () => {
     assert.equal(testSteps.length, 3)
   })
 
+  // Story CC-8.15: the Gradle step calls `node scripts/ci/gradle-resolution-retry.mjs -- gradle
+  // ...`. This stand-in for the retry runs the command it wraps once, and fails on any other node
+  // call. scripts/ci/gradle-unwrapped.test.mjs proves the step goes through the retry.
+  const retryStub = [
+    '[ "$1" = scripts/ci/gradle-resolution-retry.mjs ] && [ "$2" = -- ] ||',
+    '  { echo "unexpected node $*" >&2; exit 98; }',
+    'shift 2',
+    'exec "$@"',
+  ].join('\n')
+
   test('each test step passes with tests and fails on zero tests, all skipped or a failure', () => {
     for (const row of testSteps) {
       const swift = /swift test/.test(row.run)
       const tool = swift ? 'swift' : 'gradle'
+      const runWithStubs = (step, stubs) =>
+        runStepWithStubs(step, swift ? stubs : { ...stubs, node: retryStub })
       const pass = swift ? swiftSummary(21) : gradleReports([4, 11])
       assert.equal(runWithStubs(row, { [tool]: pass }), 0, `${row.name} passes`)
       if (swift) assert.equal(runWithStubs(row, { swift: swiftSummary(1) }), 0, row.name)

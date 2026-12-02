@@ -1,3 +1,6 @@
+# Learning path Step 118: GitHub Actions cache budget.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
+#
 # Story 6.9: unit tests for the share-card native modules, without a prebuild. The native app
 # lanes skip pull requests, so this path-filtered workflow runs, on every PR that touches them
 # (the Swift job nightly and on demand only, since it needs macOS):
@@ -14,12 +17,18 @@ on:
     paths:
       - 'apps/mobile/modules/share-card-native-share/**'
       - 'apps/mobile/modules/share-card-photo-save/**'
+      - 'scripts/ci/gradle-resolution-retry.mjs'
+      - 'scripts/lib/transient-resolution-retry.cjs'
+      - 'scripts/ci/gradle/**'
       - '.github/workflows/pr-share-native-unit.yml'
   push:
     branches: [main]
     paths:
       - 'apps/mobile/modules/share-card-native-share/**'
       - 'apps/mobile/modules/share-card-photo-save/**'
+      - 'scripts/ci/gradle-resolution-retry.mjs'
+      - 'scripts/lib/transient-resolution-retry.cjs'
+      - 'scripts/ci/gradle/**'
       - '.github/workflows/pr-share-native-unit.yml'
   schedule:
     - cron: '43 4 * * *'
@@ -78,6 +87,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The Gradle resolution retry is a dependency-free Node script.
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
       # Robolectric's SDK 35+ runtimes need Java 21.
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -95,18 +110,27 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14.3'
+          # Only android-native's release build writes Gradle's cache, on main
+          # (scripts/ci/cache-policy.mjs GRADLE_WRITER); this job reads it.
+          cache-read-only: true
 
-      - name: Cache Robolectric Android runtimes
-        uses: actions/cache@v4
+      # Robolectric fetches its Android runtimes outside Gradle's cache. Every ref restores main's
+      # entry; only main saves it, after the tests (scripts/ci/cache-policy.mjs MAIN_ONLY).
+      - name: Restore Robolectric Android runtimes
+        id: robolectric_cache
+        uses: actions/cache/restore@v4
         with:
           path: ~/.m2/repository/org/robolectric
           key: robolectric-${{ hashFiles('apps/mobile/modules/share-card-native-share/android/unit-tests/build.gradle') }}
 
       - name: Robolectric tests for the share module
+        id: robolectric_tests
         run: |
           set -euo pipefail
           project=apps/mobile/modules/share-card-native-share/android/unit-tests
-          gradle -p "$project" testDebugUnitTest --console=plain
+          # A 429 or 5xx from Maven Central is retried through Google's Maven Central mirror.
+          node scripts/ci/gradle-resolution-retry.mjs -- \
+            gradle -p "$project" testDebugUnitTest --console=plain
           shopt -s nullglob
           reports=("$project"/build/test-results/testDebugUnitTest/TEST-*.xml)
           count=0
@@ -121,6 +145,13 @@ jobs:
           ran=$((count - skipped))
           if [ "$ran" -le 0 ]; then echo "::error::testDebugUnitTest ran zero tests ($count reported, $skipped skipped)"; exit 1; fi
           echo "testDebugUnitTest ran $ran tests ($skipped skipped)"
+
+      - name: Save Robolectric Android runtimes
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.robolectric_cache.outputs.cache-hit != 'true' && steps.robolectric_tests.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ steps.robolectric_cache.outputs.cache-primary-key }}
 
       - name: Upload Robolectric reports
         if: ${{ !cancelled() }}

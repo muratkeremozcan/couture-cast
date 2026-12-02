@@ -6,8 +6,18 @@
 # - apt's own: each failed fetch is retried 5 times, and a fetch that hangs gives up after 30 s;
 # - this script: a failed install runs again after 15, 30, 60 and 120 s.
 #
-# It never signals anything. The bound is the calling step's `timeout-minutes`, which the runner
-# enforces on the whole process tree; every step that runs this script sets one.
+# Learning path Step 118: GitHub Actions cache budget.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
+# The whole run holds itself to APT_INSTALL_BUDGET_SECONDS (default 300, under 600). The runner's
+# mirror gets the first half: each attempt is bounded by `timeout -s TERM` (when the host has it),
+# so apt and dpkg stop on SIGTERM and release their locks, with SIGKILL only a few seconds later.
+# An attempt cut by the bound is not repeated, since a mirror serving 10 MB a minute (9a12fced8
+# spent its whole 600 s here) will not finish the next one either; a quick failure is retried
+# after the pauses that still fit. Then one attempt runs against APT_INSTALL_FALLBACK_MIRROR
+# (default http://archive.ubuntu.com/ubuntu), from a copy of the runner's Ubuntu sources with
+# the mirror swapped, inside the rest of the budget. On failure one ::error:: names the mirrors,
+# the bytes of package files held and the cache key the restore missed (APT_INSTALL_CACHE_KEY).
+# The calling step keeps a `timeout` above the budget as a backstop.
 #
 # With APT_INSTALL_ARCHIVES set to an absolute directory, apt keeps the package files it downloads
 # there, so a workflow can cache them and a later run downloads none of them again. Before the
@@ -33,6 +43,40 @@ read -r -a pauses <<< "${APT_INSTALL_PAUSES:-15 30 60 120}"
 for pause in "${pauses[@]}"; do
   [[ "$pause" =~ ^[0-9]{1,3}$ ]] || { echo "APT_INSTALL_PAUSES must be whole seconds." >&2; exit 2; }
 done
+
+budget=${APT_INSTALL_BUDGET_SECONDS:-300}
+# At least 10 s, so each half leaves an attempt time once the SIGKILL grace is taken.
+[[ "$budget" =~ ^[0-9]{1,3}$ ]] && (( 10#$budget >= 10 && 10#$budget < 600 )) ||
+  { echo "APT_INSTALL_BUDGET_SECONDS must be whole seconds from 10 to 599." >&2; exit 2; }
+budget=$((10#$budget))
+fallback_mirror=${APT_INSTALL_FALLBACK_MIRROR:-http://archive.ubuntu.com/ubuntu}
+[[ "$fallback_mirror" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?$ ]] ||
+  { echo "APT_INSTALL_FALLBACK_MIRROR must be an http(s) URL of a host and a plain path." >&2; exit 2; }
+fallback_mirror=${fallback_mirror%/}
+# The runner's Ubuntu sources, which the fallback attempt copies with the mirror swapped.
+ubuntu_sources=${APT_INSTALL_UBUNTU_SOURCES:-/etc/apt/sources.list.d/ubuntu.sources}
+[[ "$ubuntu_sources" =~ ^/[A-Za-z0-9._/-]+$ ]] ||
+  { echo "APT_INSTALL_UBUNTU_SOURCES must be an absolute path of letters, digits and ._/-" >&2; exit 2; }
+cache_key=${APT_INSTALL_CACHE_KEY:-}
+
+# The runner's mirror gets the first half of the budget, the fallback attempt the rest. `grace` is
+# how long an attempt has to exit after SIGTERM before SIGKILL; it comes out of each bound.
+started=$SECONDS
+primary_deadline=$(( started + budget - budget / 2 ))
+final_deadline=$(( started + budget ))
+deadline=$primary_deadline
+grace=1
+(( budget < 60 )) || grace=5
+have_timeout=false
+if command -v timeout >/dev/null 2>&1; then have_timeout=true; fi
+
+# Runs a command inside what is left of the current phase: SIGTERM at the bound, SIGKILL `grace`
+# seconds later. 124 (timeout's own status) when the phase has no time left.
+bounded() {
+  local left=$(( deadline - SECONDS - grace ))
+  (( left > 0 )) || return 124
+  if $have_timeout; then timeout -s TERM -k "$grace" "$left" "$@"; else "$@"; fi
+}
 
 retries=$'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n'
 config=$retries
@@ -178,7 +222,7 @@ verify_archives() {
   # from names that version, and dropping it buys nothing. PR 256 run 44523768936: security.ubuntu.com
   # refused one refresh, the old rule dropped the whole WebKit cache, and the re-download from a
   # slow mirror ran into the step's 600 s bound while install-deps' own update, 15 s later, worked.
-  if ! sudo -n apt-get -o APT::Update::Error-Mode=any update; then
+  if ! bounded sudo -n apt-get -o APT::Update::Error-Mode=any update; then
     echo "::warning::The package index refresh was partial; checking the restored package files against the indexes apt holds."
   fi
   local index=$work/index
@@ -224,23 +268,53 @@ if [[ "$1" == "--playwright" ]]; then
   shift
   (( $# > 0 )) || usage
   # The lockfile's Playwright, so the packages match the browsers it downloads.
-  install() { npx --no-install playwright install-deps "$@"; }
+  install() { bounded npx --no-install playwright install-deps "$@"; }
 else
   install() {
-    sudo -n apt-get update &&
-      sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$@"
+    bounded sudo -n apt-get update &&
+      bounded sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$@"
   }
 fi
 
+# The host of the first mirror the runner's Ubuntu sources name (deb822 or one-line format).
+mirror_host() {
+  local uri
+  uri=$(sed -n -E \
+    -e 's/^URIs:[[:space:]]*([^[:space:]]+).*/\1/p' \
+    -e 's/^deb(-src)?([[:space:]]+\[[^]]*\])?[[:space:]]+([a-z]+:\/\/[^[:space:]]+).*/\3/p' \
+    "$ubuntu_sources" 2>/dev/null | head -n 1)
+  uri=${uri#*://}
+  uri=${uri%%/*}
+  if [[ -n "$uri" ]]; then printf '%s' "$uri"; else printf "the runner's configured mirror"; fi
+}
+
+# Bytes of package files apt holds for this install: finished files and partial downloads,
+# restored cache files included.
+held_bytes() {
+  local dir=${archives:-/var/cache/apt/archives}
+  [[ -d "$dir" ]] || { echo 0; return; }
+  find "$dir" -maxdepth 2 -type f \( -name '*.deb' -o -path "$dir/partial/*" \) -exec cat {} + 2>/dev/null |
+    wc -c | tr -d ' '
+}
+
+primary=$(mirror_host)
 attempt=1
+status=0
+cut=false
 while true; do
   install "$@" && exit 0
   status=$?
-  if (( attempt > ${#pauses[@]} )); then
-    echo "::error::Package install failed $attempt times; the last exit status was $status." >&2
-    exit "$status"
+  if (( status == 124 || status == 137 )); then
+    echo "::warning::Package install attempt $attempt on $primary hit its bound ($(( primary_deadline - started ))s for this mirror, status $status); a mirror that slow will not finish another attempt."
+    cut=true
+    break
   fi
+  (( attempt <= ${#pauses[@]} )) || break
   pause=${pauses[attempt - 1]}
+  if (( SECONDS + pause + grace >= primary_deadline )); then
+    echo "::warning::Package install failed (attempt $attempt, status $status); no time is left on $primary for a pause of ${pause}s and another attempt."
+    break
+  fi
   echo "::warning::Package install failed (attempt $attempt, status $status); retrying in ${pause}s in case an Ubuntu mirror or the runner's resolver is briefly unavailable."
   if [[ -n "$archives" ]]; then
     # A restored package file may be what failed, so the retry downloads every package.
@@ -250,3 +324,43 @@ while true; do
   sleep "$pause"
   attempt=$((attempt + 1))
 done
+
+# One attempt against the fallback mirror, from a copy of the runner's Ubuntu sources with every
+# mirror URI swapped; apt's configuration points at the copy and is put back on exit.
+fallback_host=${fallback_mirror#*://}
+fallback_host=${fallback_host%%/*}
+fallback=''
+fallback_dir=''
+if [[ -r "$ubuntu_sources" ]] && fallback_dir=$(mktemp -d); then
+  trap 'write_apt_config "$config"; rm -rf -- "$fallback_dir"' EXIT
+  chmod 755 "$fallback_dir"
+  fallback_file=$fallback_dir/$(basename "$ubuntu_sources")
+  if sed -E \
+    -e "s#^(URIs:[[:space:]]*).*#\\1$fallback_mirror#" \
+    -e "s#^(deb(-src)?([[:space:]]+\\[[^]]*\\])?[[:space:]]+)[a-z]+://[^[:space:]]+#\\1$fallback_mirror#" \
+    "$ubuntu_sources" > "$fallback_file" && grep -qF "$fallback_mirror" "$fallback_file"; then
+    fallback=$fallback_file
+  fi
+fi
+if [[ -n "$fallback" ]]; then
+  deadline=$final_deadline
+  echo "::warning::Switching from $primary to the fallback mirror $fallback_host for one last attempt ($(( deadline - SECONDS ))s left of the ${budget}s budget)."
+  # A slow download's finished files are kept, since apt checked each one it fetched; after a
+  # quick failure a restored file may be the cause, so the attempt downloads every package.
+  if [[ -n "$archives" ]] && ! $cut; then drop_archives; fi
+  # A SIGTERM during dpkg's unpack leaves dpkg interrupted, and every later install refuses to
+  # run until it is configured; on a clean system this does nothing. Inside the same budget.
+  if $cut && ! bounded sudo -n dpkg --configure -a; then
+    echo "::warning::dpkg --configure -a did not finish after the cut attempt; the fallback attempt runs anyway."
+  fi
+  write_apt_config "$config"$'Dir::Etc::sourcelist "'"$fallback"$'";\nDir::Etc::sourceparts "/dev/null";\n'
+  attempt=$((attempt + 1))
+  install "$@" && exit 0
+  status=$?
+  mirrors="$primary, then the fallback $fallback_host"
+else
+  echo "::warning::No fallback mirror attempt: $ubuntu_sources could not be read or rewritten."
+  mirrors="$primary (no fallback attempt)"
+fi
+echo "::error::Package install failed $attempt times; the last exit status was $status. Mirrors: $mirrors. Package files held: $(held_bytes) bytes in ${archives:-/var/cache/apt/archives}, restored files included. Missed cache key: ${cache_key:-none}." >&2
+exit "$status"

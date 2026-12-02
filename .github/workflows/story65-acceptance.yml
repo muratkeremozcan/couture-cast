@@ -178,7 +178,9 @@ jobs:
         run: bash scripts/ci/android-sdk-install.sh --gradle
       - uses: gradle/actions/setup-gradle@v4
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          # Read only: android-native's release build is the one Gradle cache writer, on main
+          # (scripts/ci/cache-policy.mjs GRADLE_WRITER, Step 118).
+          cache-read-only: true
       - uses: ./.github/actions/start-local-supabase
         id: supabase
         timeout-minutes: 10

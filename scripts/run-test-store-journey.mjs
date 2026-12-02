@@ -48,6 +48,7 @@ import {
 import {
   assertSameSigner,
   assertServerPaid,
+  crashExcerpt,
   FLOW_DIR,
   journeyOptions,
   journeySteps,
@@ -307,6 +308,14 @@ async function launch() {
   }
 }
 
+// The link a shared subflow reopens the app with (subflows/open-app.yaml via relaunch-app.yaml,
+// which open-settings.yaml runs on a retry): the same development client URL launch() opens, or,
+// for minifiedDebuggable, which has no dev launcher, the app's own scheme. Unset, the retry opened
+// an empty VIEW intent and failed (android-native 46929123829, Story CC-8.15 carry 3), the way
+// scripts/ci/android-network-timeout.sh already avoids by passing its own APP_URL.
+const relaunchUrl = () =>
+  installedBuild === 'minifiedDebuggable' ? 'couturecast://' : devClientUrl
+
 function flow(name) {
   maestroRun(
     [
@@ -317,6 +326,8 @@ function flow(name) {
       privatePath(dirs, path.join('maestro', `${Date.now()}-${name}`)),
       '-e',
       `MAESTRO_APP_ID=${appId}`,
+      '-e',
+      `APP_URL=${relaunchUrl()}`,
       '-e',
       'MAESTRO_BACK=Back',
       '-e',
@@ -459,6 +470,22 @@ const io = {
           ].map(([, port]) => Number(port))
         } catch {
           error.diagnostics.reversedPorts = null
+        }
+        // Story CC-8.15 carry 3: a minifiedDebuggable leg showed the launcher right after its
+        // launch on every SDK 55 run. The crash lines of logcat, redacted and capped, and whether
+        // the app still runs (crashExcerpt); the raw log stays in the private dir.
+        try {
+          const pidof = spawnSync(adbBinary, ['-s', device, 'shell', 'pidof', appId], {
+            encoding: 'utf8',
+            ...BOUNDED,
+          })
+          error.diagnostics.crash = crashExcerpt({
+            logcat: adb('logcat', '-d', '-v', 'time'),
+            appId,
+            pidof: pidof.status === 0 ? pidof.stdout : null,
+          })
+        } catch {
+          error.diagnostics.crash = null
         }
       }
       throw error

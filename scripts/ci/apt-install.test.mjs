@@ -2,6 +2,8 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-54-complimentary-full-access
 // Learning path Step 58: Production status and nightly health.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-58-production-status-and-nightly-health
+// Learning path Step 118: GitHub Actions cache budget (the bounded install and fallback mirror).
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 //
 // CI installs Ubuntu packages in one place, scripts/ci/apt-install.sh. Its calls (apt-get, apt with
 // a verb, dpkg -i, Playwright's dependency installer) may appear nowhere else under .github or
@@ -26,6 +28,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { parse } from 'yaml'
 
 const repository = fileURLToPath(new URL('../../', import.meta.url))
 const SCRIPT = 'scripts/ci/apt-install.sh'
@@ -182,13 +185,33 @@ describe('CI installs Ubuntu packages only through apt-install.sh', () => {
     )
   })
 
-  test('the script never signals or times out anything: the step timeout bounds it', () => {
-    const body = original(SCRIPT)
+  // Story CC-8.15 replaced "the script never signals or times out anything: the step timeout
+  // bounds it". The script now holds itself to APT_INSTALL_BUDGET_SECONDS, so it does bound its
+  // attempts; what must hold is that apt and dpkg get SIGTERM first (they release their locks on
+  // it) and SIGKILL only after a grace period, and that the script signals nothing else.
+  test('the script bounds attempts only through timeout -s TERM -k, and signals nothing else', () => {
+    const code = original(SCRIPT)
       .split('\n')
       .filter((line) => !line.trim().startsWith('#'))
-      .filter((line) => !/^trap 'write_apt_config "\$config"' EXIT$/.test(line.trim()))
-      .join('\n')
-    assert.doesNotMatch(body, /\bkill\b|\btimeout\b|\btrap\b/)
+    const timeouts = code.filter((line) => /\btimeout\b/.test(line))
+    const calls = timeouts.filter((line) =>
+      /(?:^|[;&|]|then|else)\s*timeout\s/.test(line.trim())
+    )
+    assert.deepEqual(
+      calls.map((line) => line.trim().replace(/^.*?(timeout\s)/, '$1')),
+      ['timeout -s TERM -k "$grace" "$left" "$@"; else "$@"; fi']
+    )
+    const body = code.join('\n')
+    assert.doesNotMatch(body, /\bkill\b|\bpkill\b|\bkillall\b/)
+    // The two EXIT traps: restore apt's config (CI Playwright), and restore it and delete the
+    // fallback sources copy.
+    assert.deepEqual(
+      code.filter((line) => /\btrap\b/.test(line)).map((line) => line.trim()),
+      [
+        'trap \'write_apt_config "$config"\' EXIT',
+        'trap \'write_apt_config "$config"; rm -rf -- "$fallback_dir"\' EXIT',
+      ]
+    )
   })
 })
 
@@ -207,6 +230,7 @@ function runScript(
     env = {},
     index = '',
     extraStubs = {},
+    cuts = [],
   } = {}
 ) {
   const stubs = mkdtempSync(path.join(os.tmpdir(), 'apt-install-'))
@@ -229,9 +253,39 @@ ${next}`
   // The installer records the apt settings it ran with, so a test sees what the install used.
   stub(
     'npx',
-    `echo "npx $*${held}" >> "${stubs}/calls"\ncat "${stubs}/tee" >> "${stubs}/install-config" 2>/dev/null\necho "--" >> "${stubs}/install-config"\n${next}`
+    `echo "npx $*${held}" >> "${stubs}/calls"\ncat "${stubs}/tee" >> "${stubs}/install-config" 2>/dev/null\necho "--" >> "${stubs}/install-config"\nsrc=$(sed -n 's/^Dir::Etc::sourcelist "\\(.*\\)";$/\\1/p' "${stubs}/tee" 2>/dev/null)\ncase "$src" in ''|/etc/*) ;; *) echo "$src" >> "${stubs}/sources-path"; cat "$src" >> "${stubs}/sources-seen";; esac\n${next}`
   )
   stub('sleep', `echo "$1" >> "${stubs}/sleeps"`)
+  // `timeout`: records its bound, then either runs the command or, while `cuts` lasts, stands for
+  // an attempt the bound cut: it leaves the package bytes a slow download had fetched by then
+  // (partial and finished files) in APT_INSTALL_ARCHIVES and exits with the cut's status. A
+  // 'run' entry lets that bounded command run.
+  writeFileSync(
+    path.join(stubs, 'cuts'),
+    cuts
+      .map((cut) =>
+        cut === 'run' ? 'run' : `${cut.status ?? 124} ${cut.partial ?? 0} ${cut.deb ?? 0}`
+      )
+      .join('\n')
+  )
+  stub(
+    'timeout',
+    `echo "$*" >> "${stubs}/bounds"
+[ "$1" = -s ] && [ "$3" = -k ] || { echo "unexpected timeout arguments: $*" >&2; exit 99; }
+shift 5
+cut=$(head -n 1 "${stubs}/cuts"); tail -n +2 "${stubs}/cuts" > "${stubs}/cuts.rest"; mv "${stubs}/cuts.rest" "${stubs}/cuts"
+if [ -n "$cut" ] && [ "$cut" != run ]; then
+  read -r status partial deb <<< "$cut"
+  echo "cut $*" >> "${stubs}/calls"
+  if [ -n "$APT_INSTALL_ARCHIVES" ]; then
+    mkdir -p "$APT_INSTALL_ARCHIVES/partial"
+    [ "$partial" -gt 0 ] && head -c "$partial" /dev/zero > "$APT_INSTALL_ARCHIVES/partial/slow_1.0_amd64.deb"
+    [ "$deb" -gt 0 ] && head -c "$deb" /dev/zero > "$APT_INSTALL_ARCHIVES/done_1.0_amd64.deb"
+  fi
+  exit "$status"
+fi
+exec "$@"`
+  )
   // A package file is named <package>_<version>_<architecture>.deb; one named broken_* is not
   // a readable archive. A <file>.control next to it gives control fields that differ from the
   // name. The package index is the `index` text.
@@ -256,6 +310,8 @@ printf 'Package: %s\\nVersion: %s\\nArchitecture: %s\\n' "$p" "$v" "$a"`
         PATH: `${stubs}:${process.env.PATH}`,
         APT_INSTALL_PAUSES: pauses,
         GITHUB_ACTIONS: '',
+        // Hermetic on a Linux runner too: no fallback unless a test hands in a sources file.
+        APT_INSTALL_UBUNTU_SOURCES: path.join(stubs, 'no-ubuntu-sources'),
         ...env,
       },
       encoding: 'utf8',
@@ -274,6 +330,9 @@ printf 'Package: %s\\nVersion: %s\\nArchitecture: %s\\n' "$p" "$v" "$a"`
       sleeps: lines('sleeps'),
       config: read('tee'),
       installConfigs: read('install-config').split('--\n').filter(Boolean),
+      bounds: lines('bounds'),
+      sourcesSeen: read('sources-seen'),
+      sourcesPath: read('sources-path').trim(),
       stdout: result.stdout,
       stderr: result.stderr,
     }
@@ -781,5 +840,306 @@ describe('apt-install.sh', () => {
     const unconfigured = runScript(['jq'], { teeStatus: 1 })
     assert.equal(unconfigured.status, 1)
     assert.deepEqual(unconfigured.calls, [])
+  })
+})
+
+// Story CC-8.15 (AC6): PR checks on 9a12fced8 lost Real-session community E2E to a slow Ubuntu
+// mirror on a missed package cache: the install spent its whole 600 s bound and no test ran. The
+// script now holds itself to APT_INSTALL_BUDGET_SECONDS: the runner's mirror gets the first half,
+// then one attempt runs against a fallback mirror inside the rest, and a failure names the mirrors,
+// the bytes fetched and the missed cache key.
+describe('apt-install.sh: the budget and the fallback mirror (AC6)', () => {
+  const RUNNER_SOURCES = [
+    'Types: deb',
+    'URIs: http://azure.archive.ubuntu.com/ubuntu/',
+    'Suites: resolute resolute-updates resolute-backports',
+    'Components: main universe restricted multiverse',
+    'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg',
+    '',
+    'Types: deb',
+    'URIs: http://security.ubuntu.com/ubuntu/',
+    'Suites: resolute-security',
+    'Components: main universe restricted multiverse',
+    'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg',
+    '',
+  ].join('\n')
+  const KEY = 'ubuntu-packages-v1-Linux-X64-ubuntu26.04-playwright1.64.1-webkit-2026-W49'
+
+  /** A scratch directory with the runner's sources file and a package directory. */
+  function scratch(t) {
+    const directory = mkdtempSync(path.join(os.tmpdir(), 'apt-budget-'))
+    t.after(() => rmSync(directory, { recursive: true, force: true }))
+    const sources = path.join(directory, 'ubuntu.sources')
+    writeFileSync(sources, RUNNER_SOURCES)
+    return { sources, archives: path.join(directory, 'ubuntu-packages') }
+  }
+  /** `-s TERM -k <grace> <seconds> ...` from a recorded bound. */
+  const bound = (line) => {
+    const [flag, signal, kill, grace, seconds] = line.split(' ')
+    assert.deepEqual([flag, signal, kill], ['-s', 'TERM', '-k'], line)
+    return { grace: Number(grace), seconds: Number(seconds) }
+  }
+
+  test('slow runner mirror: the bound cuts it, the fallback mirror installs inside the budget', (t) => {
+    const { sources, archives } = scratch(t)
+    const run = runScript(['--playwright', 'webkit'], {
+      env: {
+        APT_INSTALL_UBUNTU_SOURCES: sources,
+        APT_INSTALL_ARCHIVES: archives,
+        APT_INSTALL_BUDGET_SECONDS: '300',
+        APT_INSTALL_CACHE_KEY: KEY,
+      },
+      cuts: [{ status: 124, partial: 4096, deb: 1000 }],
+    })
+    assert.equal(run.status, 0, run.stderr)
+    // One cut attempt on the runner mirror, no retry of it, then one fallback attempt that runs.
+    // A SIGTERM during dpkg's unpack leaves dpkg interrupted, so the cut is followed by
+    // dpkg --configure -a before the fallback (a no-op when nothing was interrupted).
+    assert.deepEqual(run.calls, [
+      'cut npx --no-install playwright install-deps webkit',
+      'sudo dpkg --configure -a',
+      'npx --no-install playwright install-deps webkit holding 1',
+    ])
+    assert.deepEqual(
+      run.sleeps,
+      [],
+      'a mirror cut by the bound is not retried after a pause'
+    )
+    assert.match(run.stdout, /hit its bound \(150s for this mirror, status 124\)/)
+    assert.match(
+      run.stdout,
+      /Switching from azure\.archive\.ubuntu\.com to the fallback mirror archive\.ubuntu\.com/
+    )
+    // SIGTERM with 5 s grace (a budget of 60 s or more); the two bounds fit the 300 s budget.
+    const [primary, repair, fallback] = run.bounds.map(bound)
+    assert.match(run.bounds[1], / sudo -n dpkg --configure -a$/)
+    assert.ok(
+      repair.seconds > primary.seconds && repair.seconds <= 295,
+      'inside the final deadline'
+    )
+    assert.equal(primary.grace, 5)
+    assert.ok(
+      primary.seconds > 135 && primary.seconds <= 145,
+      `primary ${primary.seconds}`
+    )
+    assert.ok(fallback.seconds > primary.seconds && fallback.seconds <= 295)
+    // Each bound is counted from the script's start: the fallback's ends, SIGKILL grace included,
+    // by the 300 s budget however long the runner mirror took (here the stubs take no time).
+    assert.ok(fallback.seconds + fallback.grace <= 300)
+    // The fallback reads a copy of the runner's sources with every mirror swapped, and nothing else.
+    assert.equal(
+      run.sourcesSeen,
+      RUNNER_SOURCES.replace(/^URIs: .*$/gm, 'URIs: http://archive.ubuntu.com/ubuntu')
+    )
+    assert.equal(
+      run.installConfigs.length,
+      1,
+      'only the fallback attempt reached the installer'
+    )
+    assert.match(run.installConfigs[0], /Dir::Etc::sourceparts "\/dev\/null";/)
+    // The finished file a slow download fetched is kept for the fallback (apt checked it).
+    assert.ok(existsSync(path.join(archives, 'done_1.0_amd64.deb')))
+    // On exit: apt's config is back, the copy is gone.
+    assert.doesNotMatch(run.config, /Dir::Etc::source/)
+    assert.equal(
+      existsSync(run.sourcesPath),
+      false,
+      'the fallback sources copy is deleted'
+    )
+  })
+
+  test('slow on both mirrors: stops inside the budget with one error naming mirrors, bytes and key', (t) => {
+    const { sources, archives } = scratch(t)
+    const run = runScript(['--playwright', 'webkit'], {
+      env: {
+        APT_INSTALL_UBUNTU_SOURCES: sources,
+        APT_INSTALL_ARCHIVES: archives,
+        APT_INSTALL_BUDGET_SECONDS: '300',
+        APT_INSTALL_CACHE_KEY: KEY,
+      },
+      cuts: [
+        { status: 124, partial: 4096, deb: 1000 },
+        'run',
+        { status: 137, partial: 8192, deb: 1000 },
+      ],
+    })
+    assert.equal(run.status, 137)
+    assert.deepEqual(run.calls, [
+      'cut npx --no-install playwright install-deps webkit',
+      'sudo dpkg --configure -a',
+      'cut npx --no-install playwright install-deps webkit',
+    ])
+    assert.equal(run.bounds.length, 3)
+    const errors = run.stderr.split('\n').filter((line) => line.startsWith('::error::'))
+    assert.deepEqual(errors, [
+      `::error::Package install failed 2 times; the last exit status was 137. Mirrors: azure.archive.ubuntu.com, then the fallback archive.ubuntu.com. Package files held: ${8192 + 1000} bytes in ${archives}, restored files included. Missed cache key: ${KEY}.`,
+    ])
+    assert.doesNotMatch(run.config, /Dir::Etc::source/)
+  })
+
+  test('quick failures retry on the runner mirror, then the fallback downloads every package', (t) => {
+    const { sources, archives } = scratch(t)
+    mkdirSync(archives)
+    const run = runScript(['--playwright', 'webkit'], {
+      env: { APT_INSTALL_UBUNTU_SOURCES: sources, APT_INSTALL_ARCHIVES: archives },
+      // The pauses are stubbed, so the runner mirror's half of the budget is not spent.
+      statuses: [100, 100, 100, 100],
+      pauses: '1 2',
+    })
+    assert.equal(run.status, 100)
+    assert.deepEqual(run.sleeps, ['1', '2'])
+    assert.equal(run.calls.length, 4, 'three on the runner mirror, one on the fallback')
+    assert.ok(
+      !run.calls.some((call) => call.includes('dpkg --configure')),
+      'a quick failure interrupted no dpkg run, so nothing is repaired'
+    )
+    assert.match(run.calls[3], /holding 0$/)
+    assert.match(
+      run.stderr,
+      /::error::Package install failed 4 times; the last exit status was 100\. Mirrors: azure\.archive\.ubuntu\.com, then the fallback archive\.ubuntu\.com\. Package files held: 0 bytes in .*, restored files included\. Missed cache key: none\./
+    )
+  })
+
+  test('a pause that no longer fits before the runner mirror deadline skips to the fallback', (t) => {
+    const { sources } = scratch(t)
+    const run = runScript(['--playwright', 'webkit'], {
+      env: { APT_INSTALL_UBUNTU_SOURCES: sources, APT_INSTALL_BUDGET_SECONDS: '60' },
+      statuses: [100, 0],
+      pauses: '45',
+    })
+    assert.equal(run.status, 0)
+    assert.deepEqual(run.sleeps, [], 'a 45 s pause does not fit the 30 s half')
+    assert.match(
+      run.stdout,
+      /no time is left on azure\.archive\.ubuntu\.com for a pause of 45s/
+    )
+    assert.equal(run.calls.length, 2)
+    assert.ok(run.sourcesSeen.includes('URIs: http://archive.ubuntu.com/ubuntu'))
+  })
+
+  test('the fallback mirror comes from APT_INSTALL_FALLBACK_MIRROR, and a one-line sources file works', (t) => {
+    const { sources } = scratch(t)
+    writeFileSync(
+      sources,
+      'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://azure.archive.ubuntu.com/ubuntu/ resolute main\ndeb http://security.ubuntu.com/ubuntu resolute-security main\n'
+    )
+    const run = runScript(['--playwright', 'webkit'], {
+      env: {
+        APT_INSTALL_UBUNTU_SOURCES: sources,
+        APT_INSTALL_FALLBACK_MIRROR: 'https://mirror.example.test/ubuntu/',
+      },
+      cuts: [{ status: 124 }],
+    })
+    assert.equal(run.status, 0, run.stderr)
+    assert.equal(
+      run.sourcesSeen,
+      'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://mirror.example.test/ubuntu resolute main\ndeb https://mirror.example.test/ubuntu resolute-security main\n'
+    )
+  })
+
+  test('a dpkg repair that fails after the cut only warns, and the fallback still runs', (t) => {
+    const { sources } = scratch(t)
+    const run = runScript(['--playwright', 'webkit'], {
+      env: { APT_INSTALL_UBUNTU_SOURCES: sources },
+      cuts: [{ status: 124 }, { status: 124 }],
+    })
+    assert.equal(run.status, 0, run.stderr)
+    assert.deepEqual(run.calls, [
+      'cut npx --no-install playwright install-deps webkit',
+      'cut sudo -n dpkg --configure -a',
+      'npx --no-install playwright install-deps webkit',
+    ])
+    assert.match(
+      run.stdout,
+      /::warning::dpkg --configure -a did not finish after the cut attempt/
+    )
+  })
+
+  test('the smallest budget, 10 s, still runs an attempt', (t) => {
+    const { sources } = scratch(t)
+    const run = runScript(['--playwright', 'webkit'], {
+      env: { APT_INSTALL_UBUNTU_SOURCES: sources, APT_INSTALL_BUDGET_SECONDS: '10' },
+    })
+    assert.equal(run.status, 0, run.stderr)
+    assert.deepEqual(run.calls, ['npx --no-install playwright install-deps webkit'])
+    assert.ok(bound(run.bounds[0]).seconds >= 3)
+  })
+
+  test('an unreadable sources file: no fallback attempt, and the error says so', () => {
+    const run = runScript(['--playwright', 'webkit'], {
+      env: { APT_INSTALL_CACHE_KEY: KEY },
+      cuts: [{ status: 124 }],
+    })
+    assert.equal(run.status, 124)
+    assert.equal(run.calls.length, 1)
+    assert.match(run.stdout, /::warning::No fallback mirror attempt/)
+    assert.match(
+      run.stderr,
+      /::error::Package install failed 1 times; the last exit status was 124\. Mirrors: .* \(no fallback attempt\)\. .*Missed cache key: ubuntu-packages-v1-/
+    )
+  })
+
+  test('the grace before SIGKILL is 1 s under a 60 s budget', (t) => {
+    const { sources } = scratch(t)
+    const run = runScript(['--playwright', 'webkit'], {
+      env: { APT_INSTALL_UBUNTU_SOURCES: sources, APT_INSTALL_BUDGET_SECONDS: '20' },
+    })
+    assert.equal(run.status, 0)
+    const [only] = run.bounds.map(bound)
+    assert.equal(only.grace, 1)
+    assert.ok(
+      only.seconds > 0 && only.seconds <= 9,
+      `half of 20 s less the grace: ${only.seconds}`
+    )
+  })
+
+  test('the index refresh before checking restored files is bounded too', (t) => {
+    const { sources, archives } = scratch(t)
+    mkdirSync(archives)
+    writeFileSync(path.join(archives, 'libone_1.0_amd64.deb'), 'one')
+    const run = runScript(['--playwright', 'webkit'], {
+      env: { APT_INSTALL_UBUNTU_SOURCES: sources, APT_INSTALL_ARCHIVES: archives },
+      index: indexOf([['libone', '1.0', 'amd64', 'one']]),
+    })
+    assert.equal(run.status, 0)
+    assert.match(run.bounds[0], / sudo -n apt-get -o APT::Update::Error-Mode=any update$/)
+    assert.match(run.bounds[1], / npx --no-install playwright install-deps webkit$/)
+  })
+
+  test('refuses a budget, fallback mirror or sources path it cannot trust, before any apt call', () => {
+    for (const env of [
+      { APT_INSTALL_BUDGET_SECONDS: '0' },
+      { APT_INSTALL_BUDGET_SECONDS: '1' },
+      { APT_INSTALL_BUDGET_SECONDS: '9' },
+      { APT_INSTALL_BUDGET_SECONDS: '600' },
+      { APT_INSTALL_BUDGET_SECONDS: '5m' },
+      { APT_INSTALL_BUDGET_SECONDS: '-3' },
+      { APT_INSTALL_FALLBACK_MIRROR: 'ftp://archive.ubuntu.com/ubuntu' },
+      { APT_INSTALL_FALLBACK_MIRROR: 'http://archive.ubuntu.com/ubuntu#x' },
+      { APT_INSTALL_FALLBACK_MIRROR: 'http://archive.ubuntu.com/$(id)' },
+      { APT_INSTALL_FALLBACK_MIRROR: 'http://a.test/ubuntu main' },
+      { APT_INSTALL_UBUNTU_SOURCES: 'relative/ubuntu.sources' },
+      { APT_INSTALL_UBUNTU_SOURCES: '/etc/apt/with space' },
+    ]) {
+      const run = runScript(['jq'], { env })
+      assert.equal(run.status, 2, JSON.stringify(env))
+      assert.deepEqual(run.calls, [], JSON.stringify(env))
+      assert.equal(run.config, '', JSON.stringify(env))
+    }
+  })
+
+  test('the browser setup step passes the budget and the key, under a backstop below 600 s', () => {
+    const action = parse(original('.github/actions/setup-playwright-browsers/action.yml'))
+    const step = action.runs.steps.find((one) => /apt-install\.sh/.test(one.run ?? ''))
+    assert.equal(step.env.APT_INSTALL_BUDGET_SECONDS, '300')
+    assert.equal(
+      step.env.APT_INSTALL_CACHE_KEY,
+      '${{ steps.ubuntu_packages_key.outputs.key }}'
+    )
+    const backstop =
+      /timeout --kill-after=(\d+) (\d+) bash scripts\/ci\/apt-install\.sh/.exec(step.run)
+    assert.ok(backstop, step.run)
+    const [, kill, seconds] = backstop.map(Number)
+    assert.ok(seconds > 300 && seconds + kill < 600, `backstop ${seconds}+${kill}`)
   })
 })

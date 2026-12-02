@@ -962,8 +962,13 @@ if (command === 'prebuild') {
   ]).trim()
   try {
     run(
-      path.join(root, 'apps/mobile/android/gradlew'),
+      // Through the resolution retry, whose retries ask Google's Maven Central mirror first
+      // (Story CC-8.15, Step 118).
+      process.execPath,
       [
+        path.join(root, 'scripts/ci/gradle-resolution-retry.mjs'),
+        '--',
+        path.join(root, 'apps/mobile/android/gradlew'),
         '-p',
         path.join(root, 'apps/mobile/android'),
         ':accessibility-focus:assembleDebugAndroidTest',

@@ -84,8 +84,6 @@ env:
   # the way of an out-of-process UI driver.
   # https://github.com/ReactiveCircus/android-emulator-runner/issues/140
   #
-  # Bumping the level changes the AVD cache key, so the next run pays one cold
-  # snapshot generation by design.
   ANDROID_API_LEVEL: '34'
   ANDROID_TARGET: google_apis
   ANDROID_ARCH: x86_64
@@ -107,9 +105,6 @@ env:
   # from a screen-height artifact. Flows should still scroll to what they assert
   # on, and several now do, but that is defence in depth rather than a reason to
   # keep the asymmetry.
-  #
-  # This changes the AVD cache key, so the next run pays one cold snapshot
-  # generation, exactly as the API-level comment above describes.
   ANDROID_PROFILE: medium_phone
 
 jobs:
@@ -152,8 +147,8 @@ jobs:
     #
     # Measured on a clean run (job 96438220797 of run 32373171812): each shard
     # pays about 11 minutes of fixed cost before its first flow assertion runs
-    # -- Node/Android SDK setup, the AVD cache restore, Supabase, the database
-    # reset, and the emulator boot plus Expo/Metro warm-up inside the "Run
+    # -- Node/Android SDK setup, Supabase, the database reset, and the emulator
+    # boot (cold since Step 118, about 17 s more) plus Expo/Metro warm-up inside the "Run
     # Maestro suite" step itself -- on top of its own slice of flow time. Wall
     # clock is that fixed cost plus the slowest shard's slice, so the shard
     # count is chosen to keep the slowest slice under about 4.5 minutes against
@@ -165,8 +160,8 @@ jobs:
     # 20-minute ceiling. Past twelve one expensive flow sets the floor (14: 188 s).
     #
     # Each shard is a full, independent job: its own emulator, Supabase, API and
-    # Metro, running a slice of the flow list. They share the AVD snapshot cache,
-    # so the expensive part is paid once per key rather than once per shard.
+    # Metro, running a slice of the flow list. Each creates and cold-boots its own AVD;
+    # no snapshot is cached (Step 118, the cache budget).
     #
     # `scripts/resolve-maestro-shard.mjs` assigns flows by recorded DURATION
     # (longest-processing-time-first bin packing), not by count or alphabetical
@@ -290,74 +285,14 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      # Restore and save are deliberately split rather than using the combined
-      # `actions/cache@v4`. That action declares `post-if: success()`, so its
-      # save step is skipped the moment any earlier step fails, and a failing
-      # Maestro flow is exactly the case this job exists to produce. Combined,
-      # the cache would therefore never be written on a red run, and every red
-      # run would pay a full cold boot: the optimisation would cancel itself
-      # out at precisely the times it is most needed. `save-always` is the
-      # documented-but-deprecated patch for this; the restore/save split is
-      # what the action's own docs point to instead.
-      # The visual shard (small_phone) keeps no AVD cache: its 1.5 GB entry pushed the repository
-      # to its 10 GB cache limit on CC-7.9 and evicted main's Gradle dependency cache, so the
-      # TalkBack job downloaded every artifact from Maven Central and hit 429s (CI 5f2043f2). It
-      # boots cold instead, inside its 20-minute limit (its job ran about 8 minutes with the cache).
-      - name: Restore cached AVD and snapshot
-        if: ${{ matrix.lane != 'visual' }}
-        uses: actions/cache/restore@v4
-        id: avd-cache
-        with:
-          path: |
-            ~/.android/avd/*
-            ~/.android/adb*
-          # The runner image is part of the key on purpose. A snapshot is only
-          # valid for the emulator binary and system image it was captured with,
-          # and this job reinstalls the SDK from the runner image every time. On
-          # a key without it, an emulator bump on the image silently invalidates
-          # the snapshot while the key still HITS, so every later run restores a
-          # snapshot it cannot load and pays a full cold boot with nothing in the
-          # log to say why. That is the failure this cache exists to avoid.
-          key: avd-${{ runner.os }}-${{ env.ImageOS }}-${{ env.ANDROID_API_LEVEL }}-${{ env.ANDROID_TARGET }}-${{ env.ANDROID_ARCH }}-${{ env.ANDROID_PROFILE }}
-
-      # First run for a given key boots a cold emulator and saves a snapshot.
-      # Every later run restores it, which is the whole point of the cache: the
-      # old job passed `-no-snapshot` and so paid a full cold boot every time.
-      - name: Create AVD and generate snapshot for caching
-        if: ${{ matrix.lane != 'visual' && steps.avd-cache.outputs.cache-hit != 'true' }}
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: ${{ env.ANDROID_API_LEVEL }}
-          target: ${{ env.ANDROID_TARGET }}
-          arch: ${{ env.ANDROID_ARCH }}
-          profile: ${{ env.ANDROID_PROFILE }}
-          ram-size: 2048M
-          disk-size: 4096M
-          force-avd-creation: false
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          emulator-boot-timeout: 900
-          disable-animations: false
-          script: echo "Generated AVD snapshot for caching."
-
-      # Saved here, immediately after generation, rather than at job end. The
-      # snapshot is complete the moment the step above shuts its emulator down,
-      # so caching it does not need to wait on the test result that follows, nor
-      # be forfeited by it.
-      #
-      # No `always()`: a bare `if:` is implicitly `success() && (...)`, which is
-      # exactly right. Forcing the save to run regardless would publish a
-      # half-written AVD under the primary key whenever generation itself
-      # failed, and a poisoned cache is worse than no cache because every later
-      # run restores it instead of rebuilding.
-      - name: Save AVD and snapshot to cache
-        if: ${{ matrix.lane != 'visual' && steps.avd-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.android/avd/*
-            ~/.android/adb*
-          key: ${{ steps.avd-cache.outputs.cache-primary-key }}
-
+      # Learning path Step 118: GitHub Actions cache budget.
+      # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
+      # No AVD snapshot cache (Story CC-8.15). Its 1.72 GB main entry alone put main past the 7 GB
+      # budget the repository's 10 GB cache needs while pull requests are open, and the evictions it
+      # caused cost every pull request its browser packages and Gradle cache. Each shard creates
+      # the AVD and boots it cold inside "Run Maestro suite": PR 347 run 46920024684 measured the
+      # cold boot of the visual shard at 53 s from step start against 36 s for a cached shard
+      # (an 18 s restore plus an 18 s snapshot boot), about 17 s more per shard.
       - name: Start local Supabase services
         id: supabase
         uses: ./.github/actions/start-local-supabase
@@ -485,27 +420,16 @@ jobs:
           target: ${{ env.ANDROID_TARGET }}
           arch: ${{ env.ANDROID_ARCH }}
           profile: ${{ env.ANDROID_PROFILE }}
-          # `ram-size` and `disk-size` are deliberately absent here, unlike in
-          # the generation step above. The action applies them by appending
-          # `hw.ramSize` and `disk.dataPartition.size` to the AVD's config.ini,
-          # and this step runs against a config.ini restored from cache that
-          # already carries those lines from creation. Appending them a second
-          # time changes the hardware configuration the snapshot was captured
-          # against, so the emulator rejects it:
-          #
-          #   ERROR | The emulator hardware cannot load snapshot: default_boot
-          #   USER_INFO | The emulator is starting from scratch.
-          #               Reason: different AVD configuration
-          #
-          # The cache was therefore paying 25 seconds to restore a snapshot that
-          # was never loaded, and every run still took a ~40 second cold boot.
-          # The values themselves are not lost by omitting them: they live in
-          # the cached config.ini, which is the whole point of caching it.
+          # This step creates the AVD each run (no snapshot cache, Step 118). The member and
+          # signed-out rows keep the RAM and data partition the cached AVD was created with; the
+          # visual row keeps the device defaults its baselines were taken on.
+          ram-size: ${{ matrix.lane != 'visual' && '2048M' || '' }}
+          disk-size: ${{ matrix.lane != 'visual' && '4096M' || '' }}
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          # This boot restores the snapshot the previous step saved, so it is
-          # short. A long ceiling here only buys a longer hang before the job
-          # gives up, and it competes with `timeout-minutes` for the same budget.
+          # A cold boot measured 43 s to boot completion (run 46920024684). A long ceiling here
+          # only buys a longer hang before the job gives up, and it competes with
+          # `timeout-minutes` for the same budget.
           emulator-boot-timeout: 600
           disable-animations: true
           # Several flows type into text fields (wardrobe onboarding, capsule

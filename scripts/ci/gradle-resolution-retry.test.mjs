@@ -2,6 +2,8 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-58-production-status-and-nightly-health
 // Learning path Step 117: Epic 8 closeout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-117-epic-8-closeout
+// Learning path Step 118: GitHub Actions cache budget.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -643,12 +645,11 @@ test('the modal system bars workflow runs its Gradle build through the retry', (
     /node \.\.\/\.\.\/\.\.\/scripts\/ci\/gradle-resolution-retry\.mjs -- \.\/gradlew /
   )
   assert.doesNotMatch(workflow, /^\s+\.\/gradlew /m)
-  // Only main writes either cache: Setup Gradle reads only off main, and the Robolectric runtimes
-  // are restored on every ref and saved only on main after a miss.
-  assert.match(
-    workflow,
-    /^ {10}cache-read-only: \$\{\{ github\.ref != 'refs\/heads\/main' \}\}$/m
-  )
+  // Story CC-8.15: Setup Gradle only reads here, on every ref; one job on main writes Gradle's
+  // cache (scripts/ci/cache-policy.mjs GRADLE_WRITER). The Robolectric runtimes are restored on
+  // every ref and saved only on main after a miss.
+  assert.match(workflow, /^ {10}cache-read-only: true$/m)
+  assert.doesNotMatch(workflow, /cache-read-only: \$\{\{/)
   assert.doesNotMatch(workflow, /uses: actions\/cache@/)
   assert.match(workflow, /id: robolectric_cache\n {8}uses: actions\/cache\/restore@v4\n/)
   const save = workflow.match(
@@ -719,7 +720,9 @@ describe('the accessibility focus workflow', () => {
     )
   })
 
-  test("restores Gradle's cache in every Android job, written only on main, before generation", () => {
+  // Story CC-8.15: these jobs only read Gradle's cache; the one writer is GRADLE_WRITER in
+  // scripts/ci/cache-policy.mjs (android-native release builds, on main).
+  test("restores Gradle's cache read-only in every Android job, before generation", () => {
     for (const id of ['android', 'android-robolectric', 'android-talkback']) {
       const steps = jobs[id].steps
       const setup = steps.findIndex((step) =>
@@ -728,8 +731,8 @@ describe('the accessibility focus workflow', () => {
       assert.notEqual(setup, -1, `${id} sets up Gradle's cache`)
       assert.equal(
         steps[setup].with['cache-read-only'],
-        "${{ github.ref != 'refs/heads/main' }}",
-        `${id}: only main writes Gradle's cache`
+        true,
+        `${id}: reads Gradle's cache and never writes it`
       )
       const generate = steps.findIndex(
         (step) => step.name === 'Generate the Android project'

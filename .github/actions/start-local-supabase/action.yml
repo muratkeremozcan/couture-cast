@@ -82,16 +82,18 @@ inputs:
   image-cache:
     description: >-
       Restore the Supabase images from the Actions cache before starting. The
-      key covers the Supabase CLI version, supabase/config.toml and the exclude
-      list, so a hit holds every image this start needs and pulls nothing.
+      key covers the Supabase CLI version, supabase/config.toml and the one
+      canonical image set (the default exclude list with Mailpit started), so a
+      hit holds every image a default or Mailpit start needs and pulls nothing.
     required: false
     default: 'true'
   save-image-cache:
     description: >-
       Save the pulled images to the Actions cache after a start that missed it,
-      so the first job anywhere that gets its images seeds the cache for every
-      other. Concurrent saves of one key are safe: the first upload wins and
-      the rest are skipped, and the save step never fails the job.
+      on main only and only when the start ran every canonical image, so main
+      seeds the cache for every other ref. Concurrent saves of one key are
+      safe: the first upload wins and the rest are skipped, and the save step
+      never fails the job.
     required: false
     default: 'true'
   provision-storage-buckets:
@@ -207,7 +209,9 @@ runs:
         FALLBACK_REGISTRIES: ${{ inputs.fallback-registries }}
         CACHE_LOADED: ${{ steps.cache-load.outputs.loaded == 'true' }}
         CACHED_REGISTRY: ${{ steps.cache-load.outputs.registry }}
-        SAVE_IMAGE_CACHE: ${{ inputs.image-cache == 'true' && inputs.save-image-cache == 'true' && steps.cache-restore.outputs.cache-hit != 'true' && steps.preload.outputs.hit != 'true' }}
+        # Main only, and only a start of the whole canonical image set (Step 118): pull requests
+        # restore main's entry and save nothing, so they skip the archive too.
+        SAVE_IMAGE_CACHE: ${{ github.ref == 'refs/heads/main' && steps.cache-key.outputs.canonical == 'true' && inputs.image-cache == 'true' && inputs.save-image-cache == 'true' && steps.cache-restore.outputs.cache-hit != 'true' && steps.preload.outputs.hit != 'true' }}
         CACHE_DIR: ${{ steps.cache-key.outputs.dir }}
         REGISTRY_TOKEN: ${{ github.token }}
       run: |
@@ -638,13 +642,18 @@ runs:
       # The provisioning waits up to 60 s for Storage; 120 s bounds it with room.
       run: timeout --kill-after=10 120 node scripts/local-storage-buckets.mjs provision
 
+    # Learning path Step 118: GitHub Actions cache budget.
+    # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
     - name: Save the Supabase image cache
-      # Any caller, only on a miss, and only after a start that produced the
-      # archive; a failed or empty archive is never published. A lost race for
-      # the key or a cache service error must not fail the job.
+      # Main only (scripts/ci/cache-policy.mjs MAIN_ONLY): main pushes and the Monday refresh
+      # (actions-cache-refresh.yml) save the one canonical image set; every other ref restores it.
+      # Only a start of every canonical image, only on a miss, and only after a start that
+      # produced the archive; a failed or empty archive is never published. A lost race for the
+      # key or a cache service error must not fail the job.
       continue-on-error: true
       if: >-
-        always() && inputs.image-cache == 'true' && inputs.save-image-cache == 'true' &&
+        always() && github.ref == 'refs/heads/main' && steps.cache-key.outputs.canonical == 'true' &&
+        inputs.image-cache == 'true' && inputs.save-image-cache == 'true' &&
         steps.cache-restore.outputs.cache-hit != 'true' && steps.preload.outputs.hit != 'true' &&
         steps.start.outputs.cache_written == 'true'
       uses: actions/cache/save@v4

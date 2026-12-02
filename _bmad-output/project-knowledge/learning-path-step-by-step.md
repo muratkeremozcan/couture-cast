@@ -1,6 +1,8 @@
 # Couture Cast Learning Path (step by step)
 
 Updated: 2026-12-02.
+Added Step 118 for CC-8.15, the GitHub Actions cache budget, and moved Step 117 to merged
+(`04158f54e`, PR #347).
 Added Step 117 for the Epic 8 closeout (PR #347), and brought `Current position` and the plain
 English table up to Steps 104 to 116.
 Added Step 116 for the community worker image re-baseline.
@@ -201,7 +203,10 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: [Step 117](#step-117-epic-8-closeout).
+- Latest step: [Step 118](#step-118-github-actions-cache-budget).
+  Keep main's Actions caches inside GitHub's 10 GB cap while pull requests are open: one policy
+  list, main-only saves, a Monday refresh, closed pull request cleanup and a bounded apt install.
+- Previous completed step: [Step 117](#step-117-epic-8-closeout), merged as `04158f54e` (PR #347).
   One closing pull request after the Epic 8 and CC-6.15b merges: fix the reds the merged stories
   left on `main`, record the evidence they still owed, and bring this map up to date.
 - Previous completed step: [Step 116](#step-116-community-worker-image-re-baseline).
@@ -457,6 +462,7 @@ Read it before changing or adding a numbered step.
 |  115 | Run the notification lanes, audit, drift gate and theme flows in CI.         |
 |  116 | Build worker images one way, trace screening, state the real crash bound.    |
 |  117 | Close Epic 8: fix what the merges broke and record the missing evidence.     |
+|  118 | Keep main's CI caches alive: main-only saves, cleanup, bounded apt install.  |
 
 ## Special feature: AI garment tagging
 
@@ -25207,3 +25213,109 @@ story starts from a trusted base.
   [spec-8-8](../implementation-artifacts/spec-8-8-ci-coverage-gaps.md). The iOS Story 6.5 run
   `46848384939` failed at the second sign-in, after the reinstall for the granted case; #347's
   iOS native run repeats it.
+
+## Step 118: GitHub Actions cache budget
+
+**User/business impact**
+
+Members see no change. Every pull request now restores main's browser packages, Playwright
+browsers, Supabase images and Gradle caches, so its tests run instead of spending the job on
+downloads. On 2026-12-02 the repository cache sat above GitHub's 10 GB cap, eviction removed
+main's entries, and one real-session job spent its whole 600 s on a slow Ubuntu mirror and ran
+no test (`9a12fced8`).
+
+**Key takeaways**
+
+- A cache whose content does not depend on the branch is saved by main alone. Pull requests
+  restore main's entry; each pull request saving its own copy is what filled the cap.
+- `actions/cache` saves in its post step on every ref, so a main-only key is always an
+  `actions/cache/restore` plus an `actions/cache/save` whose `if:` ANDs
+  `github.ref == 'refs/heads/main'`. One file, `scripts/ci/cache-policy.mjs`, lists every key
+  family as main-only, PR-saved or action-saved, and its spec fails on any step that breaks it.
+- A weekly key needs a weekly writer. The Monday refresh saves this ISO week's Ubuntu package
+  keys, the browsers, the canonical Supabase image set and the OpenAPI generator jar on main, then
+  fails red if one is missing.
+- A bound that only kills is not enough. The apt install now gives the runner's mirror half of a
+  300 s budget, stops a slow attempt with SIGTERM, tries a fallback mirror once, and on failure
+  names the mirrors, the bytes fetched and the missed cache key.
+
+**Hard-won lessons from the implementation and code review of this story**
+
+- Main alone held 12.88 GB: seven Gradle entries (6.3 GB) from eight writers, two Supabase image
+  sets that differed only by Mailpit (2.4 GB), and the 1.7 GB AVD snapshot. Stopping pull request
+  saves could not meet the budget; main had to shrink too. One Gradle writer (android-native's
+  release build) that leaves Gradle's artifact transforms out, one Supabase image set with
+  Mailpit started, no npm download cache, and no AVD snapshot cache: the pull request emulator
+  shards boot cold, about 17 s more each. The projection from measured sizes is 4.63 GB on main,
+  5.68 GB with seven pull requests.
+- One writer alone would not shrink main: each read-only Gradle job kept restoring its own old
+  `gradle-home-v1` entry, which kept the dependency and transform entries it names alive. The
+  daily prune now deletes main's home entries of every job but the writer
+  (`scripts/ci/gradle-cache-writer.mjs`), so those jobs fall back to the writer's newest entry.
+- The closed pull request cleanup lists only `refs/pull/<n>/merge`, so it cannot reach main or
+  another pull request, and a 404 counts as already deleted.
+- Three Robolectric workflows and the share-card modal check ran Gradle bare, so the PR 347
+  mirror retry never ran there and a Maven Central 429 failed the job. Every CI Gradle call now
+  goes through `scripts/ci/gradle-resolution-retry.mjs`, the Node launchers included.
+- A private Maestro flow's output carries a sign-in code. Its cleanup now sits in `finally`, so a
+  trace write that throws can no longer leave it on the runner.
+- The SDK 55 development client drew Expo's floating Tools button, and a tap on it opens nothing
+  on API 36, so every debug Test Store leg failed closing a menu that never opened. The client
+  now starts with the button off (`toolsButton: false`); shake and Metro's `m` key still open the
+  menu. A failed Android Test Store flow also keeps a redacted logcat crash excerpt, since the
+  minified legs fell back to the launcher with no uploaded log saying why.
+
+**Story/Task mapping**
+
+- CC-8.15 AC1 to AC8 (`_bmad-output/planning-artifacts/epics.md`), and the PR 347 carry items in
+  `backlog-coord/815-carry.md`: five CodeRabbit threads and the unwrapped Gradle calls.
+
+**Story reference**
+
+- [Epic 8 stories](../planning-artifacts/epics.md),
+  [spec-8-15](../implementation-artifacts/spec-8-15-actions-cache-budget.md) and
+  [sprint status](../implementation-artifacts/sprint-status.yaml).
+
+**Cross-links**
+
+- [Step 117](#step-117-epic-8-closeout) for the Maven Central mirror retry and the closed
+  Maestro trace this step builds on.
+- [Step 58](#step-58-production-status-and-nightly-health) for apt-install.sh's retries.
+
+**Sequence to follow**
+
+1. `scripts/ci/cache-policy.mjs`.
+2. `.github/actions/setup-playwright-browsers/action.yml` and `scripts/ci/apt-install.sh`.
+3. `.github/workflows/actions-cache-refresh.yml`.
+4. `scripts/ci/prune-actions-cache.mjs` and `.github/workflows/actions-cache-prune.yml`.
+5. `scripts/ci/supabase-image-cache.mjs` and `.github/actions/start-local-supabase/action.yml`.
+
+**Task owner map**
+
+- Cache key families and the policy check: `scripts/ci/cache-policy.mjs`.
+- Bounded apt install with a fallback mirror: `scripts/ci/apt-install.sh`.
+- Monday refresh: `.github/workflows/actions-cache-refresh.yml`.
+- Closed pull request cleanup: `scripts/ci/prune-actions-cache.mjs` (`--closed-pr`).
+- One Supabase image set: `scripts/ci/supabase-image-cache.mjs` (`CANONICAL_EXCLUDE`).
+- One Gradle writer: `.github/workflows/android-native.yml`, job `android-release-builds`.
+- Private Maestro output: `scripts/lib/maestro-closed-trace.mjs` (`runPrivateFlow`).
+- Expo Go link endpoint errors: `scripts/lib/expo-go-link-endpoint.mjs`.
+
+**Tests that cover this step**
+
+- [Cache policy test](../../scripts/ci/cache-policy.test.mjs) classifies every cache step and
+  fails, naming workflow, job and step, on a pull request save of a main-only key.
+- [Gradle unwrapped test](../../scripts/ci/gradle-unwrapped.test.mjs) fails on any CI Gradle call
+  outside the resolution retry and on a workflow whose path filters miss the retry's inputs.
+- [Prune test](../../scripts/ci/prune-actions-cache.test.mjs) covers the closed pull request
+  planner, paging, 404 and 403.
+- [apt install test](../../scripts/ci/apt-install.test.mjs) covers the budget, the fallback
+  mirror and the error line.
+- [Closed Maestro trace test](../../scripts/lib/maestro-closed-trace.test.mjs) makes the trace
+  write throw and checks the private output is gone.
+
+**Evidence boundaries**
+
+- This step was written while the CC-8.15 pull request was in review; CI on its head and the
+  cache listing measurement recorded in
+  [spec-8-15](../implementation-artifacts/spec-8-15-actions-cache-budget.md) are the proof.
