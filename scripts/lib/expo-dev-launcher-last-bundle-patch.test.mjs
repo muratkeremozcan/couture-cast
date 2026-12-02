@@ -40,8 +40,14 @@ export function lastBundleProblems(controller) {
   const beforeLoad = branch.slice(0, branch.indexOf('loadApp(lastOpenedApp'))
   if (/launchDefaultUrlOrNavigateToLauncher\(/.test(beforeLoad))
     problems.push('the branch opens the default launcher URL before the last opened app')
-  if (!/catch \(_: Throwable\) \{[\s\S]*navigateToLauncher\(\)/.test(branch))
+  if (!/catch \(\w+: Throwable\) \{[\s\S]*navigateToLauncher\(\)/.test(branch))
     problems.push('a failed load does not fall back to the launcher')
+  if (
+    !/catch \((\w+): Throwable\) \{[\s\S]*Log\.w\("DevLauncher", [^\n]*, \1\)/.test(
+      branch
+    )
+  )
+    problems.push('a failed load is not logged under the DevLauncher tag')
   return problems
 }
 
@@ -96,6 +102,7 @@ describe('the expo-dev-launcher last opened bundle patch', () => {
       'the branch does not load lastOpenedApp.url',
       'the branch opens the default launcher URL before the last opened app',
       'a failed load does not fall back to the launcher',
+      'a failed load is not logged under the DevLauncher tag',
     ])
     assert.deepEqual(lastBundleProblems('class DevLauncherController {}'), [
       'the last-opened-bundle branch of handleIntent is missing',
@@ -113,6 +120,26 @@ describe('the expo-dev-launcher last opened bundle patch', () => {
     ].join('\n')
     assert.deepEqual(lastBundleProblems(noFallback), [
       'a failed load does not fall back to the launcher',
+      'a failed load is not logged under the DevLauncher tag',
+    ])
+  })
+
+  // Story 6.15c: the swallowed failure is what a cold notification tap needs to explain itself.
+  test('a fallback that swallows the failure without logging it is reported', () => {
+    const silent = [
+      'if (shouldTryToLaunchLastOpenedBundle && lastOpenedApp != null) {',
+      '  coroutineScope.launch {',
+      '    try {',
+      '      loadApp(lastOpenedApp.url.toUri(), activityToBeInvalidated)',
+      '    } catch (_: Throwable) {',
+      '      navigateToLauncher()',
+      '    }',
+      '  }',
+      '  return true',
+      '}',
+    ].join('\n')
+    assert.deepEqual(lastBundleProblems(silent), [
+      'a failed load is not logged under the DevLauncher tag',
     ])
   })
 })
