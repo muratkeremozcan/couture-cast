@@ -3,15 +3,17 @@ title: 'Story CC-8.8: CI coverage gaps'
 type: chore
 ticket: '8-8-ci-coverage-gaps'
 created: '2026-12-01'
-status: in-progress
+status: done
 baseline_revision: 'ab1fcc8c6e2d67bc2ba2f9e7f36573000ca04919'
 route: full
 route_source: auto
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
-review_loop_iteration: 0
+review: thorough
+review_source: pinned
+lenses_ran:
+  - 'codex-full-review'
+  - 'codex-security'
+review_loop_iteration: 1
 context:
   - '_bmad-output/planning-artifacts/epics.md'
   - '_bmad-output/implementation-artifacts/deferred-work.md'
