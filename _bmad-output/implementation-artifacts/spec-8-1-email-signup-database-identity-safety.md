@@ -3,7 +3,7 @@ title: 'Story CC-8.1: Email signup and database identity safety'
 type: bugfix
 ticket: '8-1-email-signup-database-identity-safety'
 created: '2026-12-01'
-status: in-progress
+status: done
 baseline_revision: '88a95ddaf2e6e80b81cf2b155e0c574cc979be58'
 route: full
 route_source: auto
