@@ -95,6 +95,12 @@ name them). CI coverage gaps belong to CC-8.8; test-data hygiene to CC-8.6.
     and names the host and port; `INTEGRATION_SCHEMA_OPTIONAL=true` is the only way to skip it.
     The two queue-health outage cases drive a local refused or silent port and carry the
     no-database marker.
+11. **CC-8.4 specs after the second rebase (2026-12-02).** CC-8.4 (2fda6ced4) merged
+    `commerce-affiliate-validation` with a private schema probe and `wardrobe-maintenance-lock`
+    with a private Redis skip, and new `requireSchema` calls in the offers and clicks suites.
+    All four now use `createSchemaGate`; the wardrobe lock probe is bounded at 5 s like the
+    CC-8.3 Redis probes, and 8.4-INT-063 carries the no-database marker. This branch adds no
+    migration, so nothing reorders after 20261201130000_add_affiliate_catalog_health.
 
 ## I/O & Edge-Case Matrix
 
@@ -209,6 +215,7 @@ accessibility.ts:80-121` adapter; `playwright/tests/accessibility-hardening.spec
 ## Plan Change Log
 
 - 2026-12-02: rebased on CC-8.3 (ab1fcc8c6); Decision 10 folds its Redis opt-out into the gate.
+- 2026-12-02: rebased on CC-8.4 (2fda6ced4); Decision 11 gates its new integration suites.
 
 ## Review Triage Log
 
@@ -264,9 +271,10 @@ and owns `integration-schema-required.spec.ts`; do not create or edit those file
   rebased head 1097ddc2, run 46810021124, is the AC1/AC2 evidence for the final code. Result:
   success, "Completed 42 of 42 consumer and provider iterations", with no "expected but not
   received" line.
-- After 1097ddc2 the branch changes only `apps/api/integration/helpers/schema-gate.ts`, the
-  queue-health and community-admin-retry integration specs and this spec, all outside the Pact
-  consumer, provider and workflow path, so run 46810021124 covers AC1/AC2 on the final head.
+- The second rebase on CC-8.4 (2fda6ced4) changed the commerce contract and generated
+  api-client, so run 46810021124 covers 1097ddc2 only. A third 42-run dispatch on the commit
+  that carries this line is the AC1/AC2 evidence for the final head; its run id and result are
+  recorded in a PR #342 comment so recording them does not restart CI.
 
 **Commands:**
 

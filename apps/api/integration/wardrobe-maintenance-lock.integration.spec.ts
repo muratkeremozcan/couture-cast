@@ -7,6 +7,8 @@
 import Redis from 'ioredis'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { getRedisConfig, redisOptionsFromConfig } from '../src/config/redis.js'
+import { withinFailFastDeadline } from '../src/config/fail-fast-queue.js'
+import { createSchemaGate } from './helpers/schema-gate.js'
 import {
   WARDROBE_MAINTENANCE_LOCK_PREFIX,
   WARDROBE_MAINTENANCE_TASKS,
@@ -21,7 +23,11 @@ const LOCK_KEY = `${WARDROBE_MAINTENANCE_LOCK_PREFIX}:${TASK}`
 const ISOLATED_DB = 13
 
 let redis: Redis
-let redisReady = false
+// Redis goes through the shared gate: a failed probe fails the suite unless the run sets
+// INTEGRATION_SCHEMA_OPTIONAL=true, the one integration opt-out (CC-8.7). The probe is bounded
+// so a Redis that accepts TCP and never replies fails it instead of hanging the hook.
+const redisGate = createSchemaGate('wardrobe-maintenance-lock.integration')
+const REDIS_PROBE_DEADLINE_MS = 5_000
 
 beforeAll(async () => {
   redis = new Redis({
@@ -31,18 +37,17 @@ beforeAll(async () => {
     lazyConnect: true,
   })
   redis.on('error', () => undefined)
-  try {
-    await redis.connect()
-    await redis.ping()
-    redisReady = true
-  } catch (error) {
-    // eslint-disable-next-line no-console
-    console.warn('[wardrobe-maintenance-lock] Skipped: Redis is not reachable.', error)
-  }
+  const { host = '127.0.0.1', port = 6379 } = redis.options
+  await redisGate.probeWith(`Redis at ${host}:${port}`, () =>
+    withinFailFastDeadline(async () => {
+      await redis.connect()
+      await redis.ping()
+    }, REDIS_PROBE_DEADLINE_MS)
+  )
 })
 
 afterEach(async () => {
-  if (redisReady) await redis.del(LOCK_KEY)
+  if (redisGate.ready) await redis.del(LOCK_KEY)
 })
 
 afterAll(() => {
@@ -51,10 +56,7 @@ afterAll(() => {
 
 describe('8.4 wardrobe maintenance lock release against Redis', () => {
   it('8.4-INT-060 releases the lock this copy holds, so the next tick can take it', async (context) => {
-    if (!redisReady) {
-      context.skip()
-      return
-    }
+    if (!redisGate.check(context)) return
     expect(await acquireWardrobeMaintenanceLock(redis, TASK, 'copy-a')).toBe(true)
     const ttl = await redis.pttl(LOCK_KEY)
     expect(ttl).toBeGreaterThan(WARDROBE_MAINTENANCE_TASKS[TASK].lockMs - 60_000)
@@ -67,10 +69,7 @@ describe('8.4 wardrobe maintenance lock release against Redis', () => {
   })
 
   it('8.4-INT-061 leaves a lock another copy took after this copy lost it', async (context) => {
-    if (!redisReady) {
-      context.skip()
-      return
-    }
+    if (!redisGate.check(context)) return
     // copy-a's lock expired mid-run and copy-b took the key.
     await redis.set(LOCK_KEY, 'copy-b', 'PX', 60_000)
 
@@ -82,16 +81,14 @@ describe('8.4 wardrobe maintenance lock release against Redis', () => {
   })
 
   it('8.4-INT-062 resolves on a missing key, so a retried release after a lost reply is safe', async (context) => {
-    if (!redisReady) {
-      context.skip()
-      return
-    }
+    if (!redisGate.check(context)) return
     await expect(
       releaseWardrobeMaintenanceLock(redis, TASK, 'copy-a')
     ).resolves.toBeUndefined()
     expect(await redis.exists(LOCK_KEY)).toBe(0)
   })
 
+  // schema-gate: no database: drives an unreachable port, never the configured Redis.
   it('8.4-INT-063 rejects when Redis is unreachable, so the loop remembers the release', async () => {
     const unreachable = new Redis({
       host: '127.0.0.1',

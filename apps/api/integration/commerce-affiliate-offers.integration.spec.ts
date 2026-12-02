@@ -539,7 +539,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
     const accessorySlot = [{ category: 'accessory' as const, comfortRange: null }]
 
     it('8.4-INT-013 still serves a never-validated active offer', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       const offer = await seedOffer({ id: 'never-validated' })
       cleanupOffers([offer])
 
@@ -555,7 +555,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
     })
 
     it('8.4-INT-010 skips an unavailable entry and falls to the next available one by priority', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       const broken = await seedOffer({ id: 'gate-broken', priority: 50 })
       const healthy = await seedOffer({ id: 'gate-healthy', priority: 10 })
       cleanupOffers([broken, healthy])
@@ -572,7 +572,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
     })
 
     it('8.4-INT-010b emits a null block, never an error, when the only matching entry is unavailable', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       const garment = await prisma.garmentItem.create({
         data: {
           user_id: userId,
@@ -608,7 +608,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
     })
 
     it('8.4-INT-011 hides every entry of an unavailable partner on the outfit, advisor and click reads', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       const outfitOffer = await seedOffer({ id: 'gate-partner-outfit' })
       const advisorOffer = await seedAdvisorOffer('gate-partner-advisor')
       cleanupOffers([outfitOffer, advisorOffer])
@@ -633,7 +633,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
     })
 
     it('8.4-INT-011b hides an unavailable advisor entry while its partner stays available', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       const advisorOffer = await seedAdvisorOffer('gate-advisor-entry')
       cleanupOffers([advisorOffer])
       await markOfferHealth(advisorOffer, false)
@@ -643,7 +643,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
     })
 
     it('8.4-INT-012 serves the entry again once the next run records it available', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       const offer = await seedOffer({ id: 'gate-recovered' })
       cleanupOffers([offer])
       clearPartnerHealthAfterTest()
