@@ -471,6 +471,50 @@ export function registerCommunityFeedCases() {
     }
   })
 
+  it('highlights the linked card from a retry when its first read runs out after comments open', async () => {
+    // The first target read never answers, so its 2 s attempt bound runs out after the member
+    // opened the card's comments. The retry, answered then, still highlights the card: a slow
+    // first answer and a member who acts meanwhile cost the highlight nothing.
+    const reactions = {
+      counts: { applause: 0, love: 0, inspiration: 0 },
+      total: 0,
+      revision: 0,
+      generation: 0,
+      viewerReaction: null,
+    }
+    let reads = 0
+    let release!: () => void
+    const answered = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let unstall!: () => void
+    const stalled = new Promise<void>((resolve) => {
+      unstall = resolve
+    })
+    setMockParams({ source: 'notification', type: 'community', cardId: 'post-a' })
+    serveFeed(() => feedJson({ items: [{ ...item(), reactions }] }))
+    server.use(
+      http.get('*/api/v1/community/posts/post-a', async () => {
+        reads += 1
+        await (reads === 1 ? stalled : answered)
+        return HttpResponse.json({ data: { ...item(), reactions } })
+      })
+    )
+    try {
+      await render(<CommunityScreen />)
+      await openCommunityPostComments('post-a')
+      await screen.findByRole('button', { name: 'Close comments' })
+      await waitFor(() => expect(reads).toBe(2))
+      release()
+      const highlight = await screen.findByTestId('highlighted-community-card-post-a')
+      expect(within(highlight).getByTestId('community-card-title-post-a')).toBeVisible()
+      expect(screen.getAllByTestId('community-card-title-post-a')).toHaveLength(1)
+    } finally {
+      unstall()
+      release()
+    }
+  })
+
   it('retains the last confirmed session through token read faults and resets on resolved sign-out', async () => {
     let unavailable = false,
       identity: string | undefined = 'session-token',

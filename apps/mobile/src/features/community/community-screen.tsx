@@ -868,11 +868,13 @@ export function CommunityScreen() {
           )
             return attempt
         } catch (error) {
+          // A member who acts on the feed meanwhile (opens the card's comments) still gets the
+          // highlight from a read that lands later, so a retryable failure keeps retrying inside
+          // the deadline after the intent moved on too; only the focus waits on the intent.
           if (
             !notificationFailureIsRetryable(error) ||
             controller.signal.aborted ||
-            !active ||
-            intent !== notificationIntentRef.current
+            !active
           )
             throw error
           await new Promise<void>((resolve) => {
