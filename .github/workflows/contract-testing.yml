@@ -56,10 +56,13 @@ jobs:
 
   # Its own job on every pull request: a secret can land in any file, so no lane plan skips
   # this scan. A push to main scans nothing (the commits were scanned on their pull request),
-  # so it does not start a runner there.
+  # so it does not start a runner there. A workflow_dispatch (the CC-8.7 `provider_runs` sample)
+  # has no pull request, so gitleaks-action would scan the whole history instead of new commits:
+  # on 2026-12-02 that reported 40 committed test fixtures and doc examples, all fake, and turned
+  # every dispatch red. The dispatched ref's commits are scanned on their own pull request.
   secrets:
     name: Gitleaks secrets scan
-    if: ${{ github.event_name != 'push' }}
+    if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -71,13 +74,13 @@ jobs:
           fetch-depth: 0
 
       - name: Gitleaks secrets scan
-        if: ${{ github.event_name != 'push' }}
+        if: ${{ github.event_name == 'pull_request' }}
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload gitleaks report
-        if: ${{ always() && github.event_name != 'push' }}
+        if: ${{ always() && github.event_name == 'pull_request' }}
         uses: actions/upload-artifact@v4
         with:
           name: gitleaks-report
