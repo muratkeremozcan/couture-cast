@@ -26,7 +26,6 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createClient } from '@supabase/supabase-js'
@@ -37,7 +36,8 @@ import {
   resolveAdb,
   resolveMaestroBin,
 } from './maestro-version.mjs'
-import { privateFlowFailure } from './lib/maestro-closed-trace.mjs'
+import { runPrivateFlow } from './lib/maestro-closed-trace.mjs'
+import { finishSignupWithRetry } from './lib/story65-signup-retry.mjs'
 import { syntheticEmail } from './lib/synthetic-account.mjs'
 import { androidReversePorts } from './lib/story68-native-safety.mjs'
 import {
@@ -230,6 +230,16 @@ async function apiJson(method, pathname, { body, bearer, headers = {} } = {}) {
   return { status: response.status, body: text ? JSON.parse(text) : null }
 }
 
+/** Appends a signup retry (label and statuses only) to the evidence, and says so in the log. */
+function recordSignupRetry(retry) {
+  const file = path.join(evidence, 'signup-retries.json')
+  const rows = fs.existsSync(file) ? readJson(file) : []
+  fs.writeFileSync(file, `${JSON.stringify([...rows, retry], null, 2)}\n`)
+  console.log(
+    `::warning::The app signup finish for ${retry.label} answered ${retry.statuses[0]}; one retry after ${retry.pauseMs} ms answered ${retry.statuses[1]}.`
+  )
+}
+
 /** Writes the account's row, replacing an earlier row for the same address. */
 function recordIdentity(account) {
   const file = path.join(harness, 'created-identities.json')
@@ -261,9 +271,17 @@ async function provisionAccount(admin, { mapping, label }) {
     label,
   }
   recordIdentity(account)
-  const signup = await apiJson('POST', '/api/v1/auth/signup/federated', {
-    bearer: await nodeBearer(account),
-    body: { birthdate: '1990-06-15' },
+  // A 503 is the API giving up on Auth's password change under runner load (GoTrue PUT /user
+  // 500 after 5.87 s, ios-native 46929113975): retried once, recorded (story65-signup-retry.mjs).
+  const bearer = await nodeBearer(account)
+  const signup = await finishSignupWithRetry({
+    label,
+    request: () =>
+      apiJson('POST', '/api/v1/auth/signup/federated', {
+        bearer,
+        body: { birthdate: '1990-06-15' },
+      }),
+    record: recordSignupRetry,
   })
   if (signup.status !== 201) throw new Error(`Owned app signup failed: ${signup.status}`)
   const appUserId = signup.body.userId
@@ -716,11 +734,6 @@ function localeEnv(locale) {
  * runs keep Maestro's own debug output out of the evidence tree.
  */
 function maestro(flow, label, env, { secrets = [], privateOutput = false } = {}) {
-  const output = privateOutput
-    ? fs.mkdtempSync(path.join(os.tmpdir(), 'story65-maestro-'))
-    : path.join(evidence, 'maestro', label)
-  if (privateOutput) fs.chmodSync(output, 0o700)
-  else fs.mkdirSync(output, { recursive: true })
   const childEnv = {
     PATH: process.env.PATH,
     HOME: process.env.HOME,
@@ -734,32 +747,39 @@ function maestro(flow, label, env, { secrets = [], privateOutput = false } = {})
   }
   // Maestro's Android driver shutdown can drop adb reverses, so re-assert them around runs.
   if (platform === 'android') ensureAndroidReverses()
-  const result = spawnSync(
-    maestroPath,
-    [
-      '--device',
-      device,
-      'test',
-      '--test-output-dir',
-      output,
-      '--flatten-debug-output',
-      '--debug-output',
-      output,
-      path.join(flows, flow),
-    ],
-    { encoding: 'utf8', env: childEnv, maxBuffer: 50 * 1024 * 1024 }
-  )
-  let text = `${result.stdout}\n${result.stderr}`
-  for (const secret of secrets) text = text.split(secret).join('[REDACTED]')
-  fs.writeFileSync(path.join(evidence, `maestro-${label}.log`), text)
-  // A private flow's output is deleted; on failure its closed command trace (types, statuses,
-  // targeted testIDs, no values) is kept for the published evidence (ios-native 46848384939).
-  if (privateOutput && result.status !== 0)
-    fs.writeFileSync(
-      path.join(evidence, 'failed-private-flow.json'),
-      `${JSON.stringify(privateFlowFailure({ flow, label, status: result.status, output }), null, 2)}\n`
+  const runFlow = (output) => {
+    const result = spawnSync(
+      maestroPath,
+      [
+        '--device',
+        device,
+        'test',
+        '--test-output-dir',
+        output,
+        '--flatten-debug-output',
+        '--debug-output',
+        output,
+        path.join(flows, flow),
+      ],
+      { encoding: 'utf8', env: childEnv, maxBuffer: 50 * 1024 * 1024 }
     )
-  if (privateOutput) fs.rmSync(output, { recursive: true, force: true })
+    let text = `${result.stdout}\n${result.stderr}`
+    for (const secret of secrets) text = text.split(secret).join('[REDACTED]')
+    fs.writeFileSync(path.join(evidence, `maestro-${label}.log`), text)
+    return result
+  }
+  // A private flow's output is deleted on every exit path; on failure its closed command trace
+  // (types, statuses, targeted testIDs, no values) is kept for the published evidence
+  // (ios-native 46848384939). A trace write that throws is logged and the flow's own failure
+  // is what this run reports (CodeRabbit r4769483540).
+  let result
+  if (privateOutput) {
+    result = runPrivateFlow({ flow, label, evidence, run: runFlow })
+  } else {
+    const output = path.join(evidence, 'maestro', label)
+    fs.mkdirSync(output, { recursive: true })
+    result = runFlow(output)
+  }
   if (platform === 'android') ensureAndroidReverses()
   log('maestro', { flow, label, status: result.status })
   if (result.status !== 0) throw new Error(`Maestro flow ${flow} failed (${label})`)

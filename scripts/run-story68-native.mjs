@@ -515,6 +515,14 @@ function maestro(flow, env = {}, secret = '', attempt = 0) {
         '--debug-output',
         output,
         '--flatten-debug-output',
+        // What a retry reopens the app with (maestro/subflows/relaunch-app.yaml through
+        // open-app.yaml, which maestro/story68/signout.yaml reaches): the development client link
+        // every open here uses. Unset, a retry opened an empty VIEW intent (Story CC-8.15,
+        // Step 118; scripts/ci/dev-client-relaunch.test.mjs). The Release build's flows
+        // (release-live-font) never reach that path. Spelled inline: sandboxed specs run this
+        // function on its own.
+        '-e',
+        `APP_URL=couturecast-story68://expo-development-client/?url=${encodeURIComponent('http://127.0.0.1:8089')}`,
         path.join(root, flow),
       ],
       {
@@ -962,8 +970,13 @@ if (command === 'prebuild') {
   ]).trim()
   try {
     run(
-      path.join(root, 'apps/mobile/android/gradlew'),
+      // Through the resolution retry, whose retries ask Google's Maven Central mirror first
+      // (Story CC-8.15, Step 118).
+      process.execPath,
       [
+        path.join(root, 'scripts/ci/gradle-resolution-retry.mjs'),
+        '--',
+        path.join(root, 'apps/mobile/android/gradlew'),
         '-p',
         path.join(root, 'apps/mobile/android'),
         ':accessibility-focus:assembleDebugAndroidTest',

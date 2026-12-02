@@ -146,9 +146,13 @@ jobs:
       # The generator jar downloads from Maven Central on first use. A one-off 404 there failed
       # this job on 2026-11-19 (the artifact exists), so the jar is cached by the pinned version
       # in openapitools.json and a cold download retries with backoff.
+      # Learning path Step 118: GitHub Actions cache budget.
+      # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
+      # Restore only: this step never runs on a push, so the Monday refresh on main
+      # (actions-cache-refresh.yml) saves the jar (scripts/ci/cache-policy.mjs MAIN_ONLY).
       - name: Schema validation, cache the OpenAPI generator jar
         if: ${{ !cancelled() && github.event_name != 'push' && steps.utils.outcome == 'success' }}
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: node_modules/@openapitools/openapi-generator-cli/versions
           key: openapi-generator-jar-${{ hashFiles('openapitools.json') }}

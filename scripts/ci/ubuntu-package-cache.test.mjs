@@ -1,6 +1,8 @@
 // browser-acceptance and setup-playwright-browsers cache the Ubuntu package files their browser
 // steps download. The key names
 // everything that decides that package list, so a change to any of them starts a fresh cache.
+// Learning path Step 118: GitHub Actions cache budget.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
@@ -182,25 +184,37 @@ describe('Ubuntu package cache key', () => {
     assert.equal(steps[restore].uses, 'actions/cache/restore@v4')
     assert.deepEqual(steps[restore].with, cached)
     assert.deepEqual(steps[save].with, cached)
-    // A composite step without `if` runs only when every earlier step succeeded, so a failed or
-    // timed-out install never saves.
+    // An `if` with no status function carries an implicit success(), so a failed or timed-out
+    // install never saves. Story CC-8.15: only main saves (scripts/ci/cache-policy.mjs MAIN_ONLY),
+    // and a lost race between two main runs for the same key does not fail the job.
     assert.equal(
       steps[save].if,
-      "${{ steps.ubuntu_packages_cache.outputs.cache-hit != 'true' }}"
+      "${{ github.ref == 'refs/heads/main' && steps.ubuntu_packages_cache.outputs.cache-hit != 'true' }}"
     )
+    assert.equal(steps[save]['continue-on-error'], true)
     assert.equal(
       steps[install].env?.APT_INSTALL_ARCHIVES,
       '${{ steps.ubuntu_packages_key.outputs.path }}'
     )
     assert.match(
       steps[install].run,
-      /^timeout --kill-after=10 600 bash scripts\/ci\/apt-install\.sh --playwright webkit$/m
+      /^timeout --kill-after=10 330 bash scripts\/ci\/apt-install\.sh --playwright webkit$/m
     )
     for (const step of [key, restore, install]) assert.equal(steps[step].if, undefined)
-    assert.equal(
-      steps.filter((step) => /^actions\/cache\/(restore|save)@/.test(String(step.uses)))
-        .length,
-      2
+    // The Ubuntu package files have one restore and one save; the browsers' own pair (Story
+    // CC-8.15: restored on every ref, saved on main) is the action's only other cache step.
+    const cacheSteps = steps.filter((step) =>
+      /^actions\/cache(?:\/(restore|save))?@/.test(String(step.uses))
+    )
+    assert.equal(cacheSteps.filter((step) => step.with?.key === cached.key).length, 2)
+    assert.deepEqual(
+      cacheSteps.map((step) => step.uses),
+      [
+        'actions/cache/restore@v4',
+        'actions/cache/restore@v4',
+        'actions/cache/save@v4',
+        'actions/cache/save@v4',
+      ]
     )
   })
 

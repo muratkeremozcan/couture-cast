@@ -84,6 +84,7 @@ import {
 import { ageWeatherSnapshot, primeTodayWeather } from './lib/live-font-weather.mjs'
 import { androidAdbBinary } from './lib/android-adb-binary.mjs'
 import { screencapPng } from './lib/live-font-screencap.mjs'
+import { lightStatusBar, statusBarBounds } from './lib/status-bar-appearance.mjs'
 import { createSyncMaestro } from './lib/maestro-driver-sync.mjs'
 
 // Loaded by URL: the manifest module is a recorded input of the leg (evidence-manifest.mjs lists
@@ -165,6 +166,15 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 // F-00i: the text layout probe of the installed proof build, asked once per capture.
 const textProbe = createTextProbe({ platform, device, appId, adbBinary })
 
+// The development client link launch() opens. app.config.ts gives the isolated Story 6.8 build
+// (com.couturecast.story68) the scheme couturecast-story68.
+const DEV_CLIENT_LINK = `couturecast-story68://expo-development-client/?url=${encodeURIComponent('http://127.0.0.1:8089')}`
+// What a retry reopens the app with (maestro/subflows/relaunch-app.yaml through open-app.yaml,
+// which open-settings.yaml reaches): the development client link, or the release build's own
+// scheme. Unset, the live font settings retry opened an empty VIEW intent (Story CC-8.15, Step 118;
+// scripts/ci/dev-client-relaunch.test.mjs).
+const APP_URL = build === 'release' ? 'couturecast-story68://' : DEV_CLIENT_LINK
+
 function maestro(flow, timeout = 240_000) {
   maestroRun(
     [
@@ -173,6 +183,8 @@ function maestro(flow, timeout = 240_000) {
       'test',
       '-e',
       `MAESTRO_APP_ID=${appId}`,
+      '-e',
+      `APP_URL=${APP_URL}`,
       '-e',
       'MAESTRO_BACK=Back',
       path.join(root, 'maestro/live-font', `${flow}.yaml`),
@@ -344,7 +356,25 @@ async function makeCapture(screenName, stage, scale) {
   })
   persist(capture)
   screenshot(pageImage(capture.file, 0))
+  checkStatusBar(capture, tree)
   return capture
+}
+
+// Story CC-8.15 carry 7: the Expo Go 55 shell baselines paint the status bar black, so this lane
+// checks the light status bar the product draws: in every light Android capture the bar is light
+// with dark icons (scripts/lib/status-bar-appearance.mjs), read from the capture's own
+// screenshot and hierarchy. A dark-scheme capture is not judged here.
+const statusBarChecks = []
+function checkStatusBar(capture, tree) {
+  if (platform !== 'android' || capture.environment?.scheme !== 'light') return
+  const image = pageImage(capture.file, 0)
+  let result
+  try {
+    result = lightStatusBar(fs.readFileSync(path.join(out, image)), statusBarBounds(tree))
+  } catch (error) {
+    result = { light: false, reason: String(error.message).split(':')[0] }
+  }
+  statusBarChecks.push({ image, ...result })
 }
 
 /**
@@ -533,7 +563,7 @@ function launch() {
         '-a',
         'android.intent.action.VIEW',
         '-d',
-        `couturecast-story68://expo-development-client/?url=${encodeURIComponent('http://127.0.0.1:8089')}`
+        DEV_CLIENT_LINK
       )
   } else {
     // A terminate with no running app exits nonzero, so its status is not checked.
@@ -968,6 +998,15 @@ guard.finish((restoreErrors) => {
       }
     : aggregateVerdict(results, platform)
   if (runError) verdict = { pass: false, reasons: [runError.error, ...verdict.reasons] }
+  const darkBars = statusBarChecks.filter((check) => !check.light)
+  if (darkBars.length)
+    verdict = {
+      pass: false,
+      reasons: [
+        ...verdict.reasons,
+        ...darkBars.map((check) => `status bar: ${check.reason} in ${check.image}`),
+      ],
+    }
   // A device left changed fails the run, whatever the screens showed.
   if (restoreErrors.length)
     verdict = {
@@ -992,6 +1031,7 @@ guard.finish((restoreErrors) => {
     scalePath,
     wallSeconds: Math.round((Date.now() - started) / 1000),
     verdict,
+    statusBar: statusBarChecks,
     ...(runError ? { error: runError } : {}),
     restoreErrors,
     results,

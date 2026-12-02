@@ -32,6 +32,14 @@
 # dispatch, a dispatch installs with npm alone and no local action, and setup caches are off for
 # it, so a dispatch of any ref leaves main's caches as the nightly run wrote them.
 #
+# Learning path Step 118: GitHub Actions cache budget.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
+# Every cache save, and the Go and npm setup caches, also require github.ref == 'refs/heads/main'
+# (scripts/ci/cache-policy.mjs MAIN_ONLY). Both callers start these jobs only by schedule, which
+# runs on main, or by dispatch, which already saves nothing, so the guard changes no run today. A
+# new caller on another ref must hand the client over as the dispatch does, since the shards'
+# restore then finds no saved client.
+#
 # Every job checks out `sha` and fails unless HEAD is exactly that commit, which the callers' run
 # names carry.
 name: iOS native jobs
@@ -194,7 +202,8 @@ jobs:
         if: ${{ !cancelled() && steps.native.outcome == 'success' && steps.postgres-cache.outputs.cache-hit != 'true' }}
         run: node scripts/ci/native-supabase.mjs build postgres
       - name: Save PostgreSQL
-        if: ${{ github.event_name != 'workflow_dispatch' && !cancelled() && steps.postgres_build.outcome == 'success' && steps.postgres-cache.outputs.cache-hit != 'true' }}
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'workflow_dispatch' && !cancelled() && steps.postgres_build.outcome == 'success' && steps.postgres-cache.outputs.cache-hit != 'true' }}
+        continue-on-error: true
         uses: actions/cache/save@v5.1.0
         with:
           path: ${{ steps.native.outputs.postgres-path }}
@@ -211,7 +220,8 @@ jobs:
         if: ${{ !cancelled() && steps.native.outcome == 'success' && steps.redis-cache.outputs.cache-hit != 'true' }}
         run: node scripts/ci/native-supabase.mjs build redis
       - name: Save Redis
-        if: ${{ github.event_name != 'workflow_dispatch' && !cancelled() && steps.redis_build.outcome == 'success' && steps.redis-cache.outputs.cache-hit != 'true' }}
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'workflow_dispatch' && !cancelled() && steps.redis_build.outcome == 'success' && steps.redis-cache.outputs.cache-hit != 'true' }}
+        continue-on-error: true
         uses: actions/cache/save@v5.1.0
         with:
           path: ${{ steps.native.outputs.redis-path }}
@@ -232,14 +242,17 @@ jobs:
         with:
           go-version-file: ${{ runner.temp }}/native-supabase/sources/auth/go.mod
           cache-dependency-path: ${{ runner.temp }}/native-supabase/sources/auth/go.sum
-          # The module and build caches would save on a dispatch.
-          cache: ${{ github.event_name != 'workflow_dispatch' }}
+          # No Go cache (Story CC-8.15, Step 118): GoTrue builds only when its pinned build misses
+          # the native-supabase cache, so the module and build caches only took room from the
+          # repository's 10 GB budget.
+          cache: false
       - name: Build GoTrue
         id: gotrue_build
         if: ${{ !cancelled() && steps.native.outcome == 'success' && steps.gotrue-cache.outputs.cache-hit != 'true' }}
         run: node scripts/ci/native-supabase.mjs build gotrue
       - name: Save GoTrue
-        if: ${{ github.event_name != 'workflow_dispatch' && !cancelled() && steps.gotrue_build.outcome == 'success' && steps.gotrue-cache.outputs.cache-hit != 'true' }}
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'workflow_dispatch' && !cancelled() && steps.gotrue_build.outcome == 'success' && steps.gotrue-cache.outputs.cache-hit != 'true' }}
+        continue-on-error: true
         uses: actions/cache/save@v5.1.0
         with:
           path: ${{ steps.native.outputs.gotrue-path }}
@@ -256,7 +269,8 @@ jobs:
         if: ${{ !cancelled() && steps.native.outcome == 'success' && steps.storage-cache.outputs.cache-hit != 'true' }}
         run: node scripts/ci/native-supabase.mjs build storage
       - name: Save storage-api
-        if: ${{ github.event_name != 'workflow_dispatch' && !cancelled() && steps.storage_build.outcome == 'success' && steps.storage-cache.outputs.cache-hit != 'true' }}
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'workflow_dispatch' && !cancelled() && steps.storage_build.outcome == 'success' && steps.storage-cache.outputs.cache-hit != 'true' }}
+        continue-on-error: true
         uses: actions/cache/save@v5.1.0
         with:
           path: ${{ steps.native.outputs.storage-path }}
@@ -311,7 +325,8 @@ jobs:
         run: node scripts/ci/native-ios-app-secret-scan.mjs /tmp/cc68-ios-build/Build/Products/Debug-iphonesimulator/CoutureCastStory68.app "$CC68_HARNESS_DIR"
       - name: Save the scanned development client of this fingerprint
         id: native_save
-        if: ${{ github.event_name != 'workflow_dispatch' && !cancelled() && steps.app_scan.outcome == 'success' }}
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'workflow_dispatch' && !cancelled() && steps.app_scan.outcome == 'success' }}
+        continue-on-error: true
         uses: actions/cache/save@v5.1.0
         with:
           path: ${{ steps.native_key.outputs.path }}
@@ -319,7 +334,7 @@ jobs:
       # A save that lost a race to a concurrent run leaves no entry of this run's own; the shards
       # need one, so the job fails here, once, ahead of the four shards.
       - name: Require the saved development client for the shards
-        if: ${{ github.event_name != 'workflow_dispatch' && !cancelled() && steps.native_save.outcome == 'success' }}
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'workflow_dispatch' && !cancelled() && steps.native_save.outcome == 'success' }}
         uses: actions/cache/restore@v5.1.0
         with:
           path: ${{ steps.native_key.outputs.path }}
@@ -479,7 +494,8 @@ jobs:
         run: node scripts/ci/native-supabase.mjs build postgres
       - &postgres_save
         name: Save PostgreSQL
-        if: ${{ github.event_name != 'workflow_dispatch' && steps.postgres-cache.outputs.cache-hit != 'true' }}
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'workflow_dispatch' && steps.postgres-cache.outputs.cache-hit != 'true' }}
+        continue-on-error: true
         uses: actions/cache/save@v5.1.0
         with:
           path: ${{ steps.native.outputs.postgres-path }}
@@ -497,7 +513,8 @@ jobs:
         run: node scripts/ci/native-supabase.mjs build redis
       - &redis_save
         name: Save Redis
-        if: ${{ github.event_name != 'workflow_dispatch' && steps.redis-cache.outputs.cache-hit != 'true' }}
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'workflow_dispatch' && steps.redis-cache.outputs.cache-hit != 'true' }}
+        continue-on-error: true
         uses: actions/cache/save@v5.1.0
         with:
           path: ${{ steps.native.outputs.redis-path }}
@@ -520,15 +537,18 @@ jobs:
         with:
           go-version-file: ${{ runner.temp }}/native-supabase/sources/auth/go.mod
           cache-dependency-path: ${{ runner.temp }}/native-supabase/sources/auth/go.sum
-          # The module and build caches would save on a dispatch.
-          cache: ${{ github.event_name != 'workflow_dispatch' }}
+          # No Go cache (Story CC-8.15, Step 118): GoTrue builds only when its pinned build misses
+          # the native-supabase cache, so the module and build caches only took room from the
+          # repository's 10 GB budget.
+          cache: false
       - &gotrue_build
         name: Build GoTrue
         if: steps.gotrue-cache.outputs.cache-hit != 'true'
         run: node scripts/ci/native-supabase.mjs build gotrue
       - &gotrue_save
         name: Save GoTrue
-        if: ${{ github.event_name != 'workflow_dispatch' && steps.gotrue-cache.outputs.cache-hit != 'true' }}
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'workflow_dispatch' && steps.gotrue-cache.outputs.cache-hit != 'true' }}
+        continue-on-error: true
         uses: actions/cache/save@v5.1.0
         with:
           path: ${{ steps.native.outputs.gotrue-path }}
@@ -546,7 +566,8 @@ jobs:
         run: node scripts/ci/native-supabase.mjs build storage
       - &storage_save
         name: Save storage-api
-        if: ${{ github.event_name != 'workflow_dispatch' && steps.storage-cache.outputs.cache-hit != 'true' }}
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'workflow_dispatch' && steps.storage-cache.outputs.cache-hit != 'true' }}
+        continue-on-error: true
         uses: actions/cache/save@v5.1.0
         with:
           path: ${{ steps.native.outputs.storage-path }}
@@ -770,7 +791,8 @@ jobs:
         if: steps.postgres-cache.outputs.cache-hit != 'true'
         run: node scripts/ci/native-supabase.mjs build postgres
       - name: Save PostgreSQL
-        if: ${{ github.event_name != 'workflow_dispatch' && steps.postgres-cache.outputs.cache-hit != 'true' }}
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'workflow_dispatch' && steps.postgres-cache.outputs.cache-hit != 'true' }}
+        continue-on-error: true
         uses: actions/cache/save@v5.1.0
         with:
           path: ${{ steps.native.outputs.postgres-path }}
@@ -785,7 +807,8 @@ jobs:
         if: steps.redis-cache.outputs.cache-hit != 'true'
         run: node scripts/ci/native-supabase.mjs build redis
       - name: Save Redis
-        if: ${{ github.event_name != 'workflow_dispatch' && steps.redis-cache.outputs.cache-hit != 'true' }}
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'workflow_dispatch' && steps.redis-cache.outputs.cache-hit != 'true' }}
+        continue-on-error: true
         uses: actions/cache/save@v5.1.0
         with:
           path: ${{ steps.native.outputs.redis-path }}
@@ -805,13 +828,16 @@ jobs:
         with:
           go-version-file: ${{ runner.temp }}/native-supabase/sources/auth/go.mod
           cache-dependency-path: ${{ runner.temp }}/native-supabase/sources/auth/go.sum
-          # The module and build caches would save on a dispatch.
-          cache: ${{ github.event_name != 'workflow_dispatch' }}
+          # No Go cache (Story CC-8.15, Step 118): GoTrue builds only when its pinned build misses
+          # the native-supabase cache, so the module and build caches only took room from the
+          # repository's 10 GB budget.
+          cache: false
       - name: Build GoTrue
         if: steps.gotrue-cache.outputs.cache-hit != 'true'
         run: node scripts/ci/native-supabase.mjs build gotrue
       - name: Save GoTrue
-        if: ${{ github.event_name != 'workflow_dispatch' && steps.gotrue-cache.outputs.cache-hit != 'true' }}
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'workflow_dispatch' && steps.gotrue-cache.outputs.cache-hit != 'true' }}
+        continue-on-error: true
         uses: actions/cache/save@v5.1.0
         with:
           path: ${{ steps.native.outputs.gotrue-path }}
@@ -826,7 +852,8 @@ jobs:
         if: steps.storage-cache.outputs.cache-hit != 'true'
         run: node scripts/ci/native-supabase.mjs build storage
       - name: Save storage-api
-        if: ${{ github.event_name != 'workflow_dispatch' && steps.storage-cache.outputs.cache-hit != 'true' }}
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'workflow_dispatch' && steps.storage-cache.outputs.cache-hit != 'true' }}
+        continue-on-error: true
         uses: actions/cache/save@v5.1.0
         with:
           path: ${{ steps.native.outputs.storage-path }}
@@ -1008,7 +1035,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version-file: '.nvmrc'
-          cache: ${{ github.event_name != 'workflow_dispatch' && 'npm' || '' }}
+          # No npm download cache (Story CC-8.15, Step 118): this nightly job downloads its
+          # packages; the entry only took room from the repository's 10 GB budget.
 
       - name: Install dependencies
         id: deps

@@ -2,6 +2,8 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-48-safe-branded-share-card-export
 // Learning path Step 49: Native platform sharing.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-49-native-platform-sharing
+// Learning path Step 118: GitHub Actions cache budget.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -15,7 +17,7 @@ import {
   shareCardLaneProblems,
 } from './share-card-lanes.mjs'
 import { shareCardLaneCondition } from './share-card-job-gate.mjs'
-import { runWithStubs } from './workflow-step-stubs.mjs'
+import { runWithStubs as runStepWithStubs } from './workflow-step-stubs.mjs'
 
 const source = parse(
   fs.readFileSync('.github/workflows/pr-share-card-native.yml', 'utf8')
@@ -996,9 +998,13 @@ describe('share native unit workflow', () => {
   const unit = parse(
     fs.readFileSync('.github/workflows/pr-share-native-unit.yml', 'utf8')
   )
+  // Story CC-8.15: Gradle runs through the resolution retry, so its files rebuild the lane too.
   const paths = [
     'apps/mobile/modules/share-card-native-share/**',
     'apps/mobile/modules/share-card-photo-save/**',
+    'scripts/ci/gradle-resolution-retry.mjs',
+    'scripts/lib/transient-resolution-retry.cjs',
+    'scripts/ci/gradle/**',
     '.github/workflows/pr-share-native-unit.yml',
   ]
   const testSteps = Object.values(unit.jobs).flatMap((job) =>
@@ -1040,8 +1046,15 @@ describe('share native unit workflow', () => {
       assert.ok(job['timeout-minutes'] > 0 && job['timeout-minutes'] <= 20, name)
       assert.equal(job.if, expected[name], `${name} condition`)
       assert.notEqual(job['continue-on-error'], true, name)
+      // Story CC-8.15: only a main cache save may continue on error (a lost save race must not
+      // fail main); every step that tests or builds still fails its job.
       assert.ok(
-        job.steps.every((row) => row['continue-on-error'] !== true),
+        job.steps.every(
+          (row) =>
+            row['continue-on-error'] !== true ||
+            (String(row.uses).startsWith('actions/cache/save@') &&
+              /github\.ref == 'refs\/heads\/main'/.test(String(row.if)))
+        ),
         name
       )
     }
@@ -1073,10 +1086,52 @@ describe('share native unit workflow', () => {
     assert.equal(testSteps.length, 3)
   })
 
+  // Story CC-8.15: the Gradle step calls `node scripts/ci/gradle-resolution-retry.mjs -- gradle
+  // ...`. This stand-in for the retry runs the command it wraps once and marks it as wrapped; the
+  // gradle stand-in refuses to run without that mark, and any other node call fails. So a step
+  // that runs Gradle bare, under any wrapper (`timeout 300 gradle ...`), fails its pass case.
+  const retryStub = [
+    '[ "$1" = scripts/ci/gradle-resolution-retry.mjs ] && [ "$2" = -- ] ||',
+    '  { echo "unexpected node $*" >&2; exit 98; }',
+    'shift 2',
+    'CC_GRADLE_RETRY_ACTIVE=1 exec "$@"',
+  ].join('\n')
+  const insideRetry = (body) =>
+    [
+      '[ "${CC_GRADLE_RETRY_ACTIVE:-}" = 1 ] ||',
+      '  { echo "gradle ran outside gradle-resolution-retry.mjs" >&2; exit 97; }',
+      body,
+    ].join('\n')
+  const gradleStubs = (stubs) =>
+    Object.fromEntries(
+      Object.entries(stubs).map(([name, body]) => [
+        name,
+        name === 'gradle' ? insideRetry(body) : body,
+      ])
+    )
+
+  test('a Gradle step that runs gradle outside the retry fails its pass case', () => {
+    const [gradleStep] = testSteps.filter((row) => /testDebugUnitTest/.test(row.run))
+    assert.ok(gradleStep, 'the share module Robolectric step runs Gradle')
+    const bare = {
+      ...gradleStep,
+      run: gradleStep.run.replace(
+        /node scripts\/ci\/gradle-resolution-retry\.mjs -- \\\n\s*gradle/,
+        'timeout 300 gradle'
+      ),
+    }
+    assert.notEqual(bare.run, gradleStep.run, 'the fixture rewrote the Gradle call')
+    const stubs = gradleStubs({ gradle: gradleReports([4, 11]), node: retryStub })
+    assert.equal(runStepWithStubs(bare, stubs), 97)
+    assert.equal(runStepWithStubs(gradleStep, stubs), 0)
+  })
+
   test('each test step passes with tests and fails on zero tests, all skipped or a failure', () => {
     for (const row of testSteps) {
       const swift = /swift test/.test(row.run)
       const tool = swift ? 'swift' : 'gradle'
+      const runWithStubs = (step, stubs) =>
+        runStepWithStubs(step, swift ? stubs : gradleStubs({ ...stubs, node: retryStub }))
       const pass = swift ? swiftSummary(21) : gradleReports([4, 11])
       assert.equal(runWithStubs(row, { [tool]: pass }), 0, `${row.name} passes`)
       if (swift) assert.equal(runWithStubs(row, { swift: swiftSummary(1) }), 0, row.name)

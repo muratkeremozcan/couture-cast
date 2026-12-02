@@ -10,8 +10,16 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Cache Playwright browsers
-      uses: actions/cache@v4
+    # Learning path Step 118: GitHub Actions cache budget.
+    # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
+    # The browsers and the Ubuntu package files do not depend on the branch, so every ref restores
+    # main's entries and only main saves them (scripts/ci/cache-policy.mjs MAIN_ONLY): main pushes
+    # and the Monday refresh (.github/workflows/actions-cache-refresh.yml), which saves this ISO
+    # week's Ubuntu key before pull requests ask for it. Pull request saves had pushed the
+    # repository past its 10 GB cap and evicted main's entries (Story CC-8.15).
+    - name: Restore Playwright browsers
+      id: playwright_cache
+      uses: actions/cache/restore@v4
       with:
         path: ~/.cache/ms-playwright
         key: playwright-${{ runner.os }}-${{ hashFiles('**/package-lock.json') }}-${{ inputs.browser-cache-bust }}
@@ -38,17 +46,36 @@ runs:
     # WebKit runs the iPhone guards (the webkit-iphone projects in playwright/config): the owner's
     # 2026-11-16 sign-in loop and header overflow were seen in iPhone Safari. Its Ubuntu packages
     # are not on the hosted image, so they install through apt-install.sh, bounded.
+    # The package install holds itself to 300 s (APT_INSTALL_BUDGET_SECONDS): half on the runner's
+    # mirror, then one attempt on the fallback mirrors. A miss on main's package cache that meets a
+    # slow mirror (9a12fced8 spent its whole 600 s here) now fails inside that bound with an
+    # ::error:: naming the mirrors, the package bytes held and the missed key. The outer 330 s
+    # timeout is only a backstop.
     - name: Install Playwright browsers (chromium, webkit)
+      id: install_browsers
       shell: bash
       env:
         APT_INSTALL_ARCHIVES: ${{ steps.ubuntu_packages_key.outputs.path }}
+        APT_INSTALL_BUDGET_SECONDS: '300'
+        APT_INSTALL_CACHE_KEY: ${{ steps.ubuntu_packages_key.outputs.key }}
       run: |
-        timeout --kill-after=10 600 bash scripts/ci/apt-install.sh --playwright webkit
+        timeout --kill-after=10 330 bash scripts/ci/apt-install.sh --playwright webkit
         npx playwright install chromium webkit
 
+    # Main only; concurrent main runs race for the key, and the loser's failed save must not fail
+    # its job.
     - name: Save the Ubuntu package files
-      if: ${{ steps.ubuntu_packages_cache.outputs.cache-hit != 'true' }}
+      if: ${{ github.ref == 'refs/heads/main' && steps.ubuntu_packages_cache.outputs.cache-hit != 'true' }}
+      continue-on-error: true
       uses: actions/cache/save@v4
       with:
         key: ${{ steps.ubuntu_packages_key.outputs.key }}
         path: ${{ steps.ubuntu_packages_key.outputs.path }}/*.deb
+
+    - name: Save Playwright browsers
+      if: ${{ github.ref == 'refs/heads/main' && steps.playwright_cache.outputs.cache-hit != 'true' && steps.install_browsers.outcome == 'success' }}
+      continue-on-error: true
+      uses: actions/cache/save@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: ${{ steps.playwright_cache.outputs.cache-primary-key }}

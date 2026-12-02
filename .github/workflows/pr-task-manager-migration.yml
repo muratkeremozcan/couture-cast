@@ -1,3 +1,6 @@
+# Learning path Step 118: GitHub Actions cache budget.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
+#
 # Story 6.15 P0-07: the persisted task cleanup (apps/mobile/modules/task-manager-migration). An
 # install upgraded from SDK 54 persists a task whose consumer, expo-background-fetch's, the app no
 # longer ships; the cleanup drops it before expo-task-manager's TaskService restores it. The
@@ -16,6 +19,9 @@ on:
       - 'scripts/ci/junit-report-check.mjs'
       - '.nvmrc'
       - '.github/actions/install/**'
+      - 'scripts/ci/gradle-resolution-retry.mjs'
+      - 'scripts/lib/transient-resolution-retry.cjs'
+      - 'scripts/ci/gradle/**'
       - '.github/workflows/pr-task-manager-migration.yml'
   push:
     branches: [main]
@@ -25,6 +31,9 @@ on:
       - 'scripts/ci/junit-report-check.mjs'
       - '.nvmrc'
       - '.github/actions/install/**'
+      - 'scripts/ci/gradle-resolution-retry.mjs'
+      - 'scripts/lib/transient-resolution-retry.cjs'
+      - 'scripts/ci/gradle/**'
       - '.github/workflows/pr-task-manager-migration.yml'
   workflow_dispatch:
 
@@ -43,6 +52,12 @@ jobs:
     name: Persisted task cleanup against the TaskService restore
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Story CC-8.15 (Step 118): this job shares its Gradle cache key with the Monday refresh's
+    # robolectric-gradle job, the one writer of the Gradle 8.14.3 unit-test projects' cache
+    # (scripts/ci/cache-families.mjs GRADLE_WRITERS), so it restores that entry first.
+    env:
+      GRADLE_BUILD_ACTION_CACHE_KEY_JOB: robolectric-unit-tests
+      GRADLE_BUILD_ACTION_CACHE_KEY_JOB_INSTANCE: gradle-8.14.3
     steps:
       - uses: actions/checkout@v4
 
@@ -70,9 +85,15 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14.3'
+          # Read only: actions-cache-refresh.yml's robolectric-gradle job writes this cache on
+          # main (scripts/ci/cache-families.mjs GRADLE_WRITERS).
+          cache-read-only: true
 
-      - name: Cache Robolectric Android runtimes
-        uses: actions/cache@v4
+      # Robolectric fetches its Android runtimes outside Gradle's cache. Every ref restores main's
+      # entry; only main saves it, after the tests (scripts/ci/cache-policy.mjs MAIN_ONLY).
+      - name: Restore Robolectric Android runtimes
+        id: robolectric_cache
+        uses: actions/cache/restore@v4
         with:
           path: ~/.m2/repository/org/robolectric
           # The build files pin the Robolectric version, which picks the runtimes.
@@ -81,15 +102,26 @@ jobs:
             hashFiles('apps/mobile/modules/task-manager-migration/**/build.gradle') }}
 
       - name: Robolectric regression for the persisted task cleanup
+        id: robolectric_tests
         run: |
           set -euo pipefail
           project=apps/mobile/modules/task-manager-migration/android/unit-tests
-          gradle -p "$project" testDebugUnitTest --console=plain
+          # A 429 or 5xx from Maven Central is retried through Google's Maven Central mirror.
+          node scripts/ci/gradle-resolution-retry.mjs -- \
+            gradle -p "$project" testDebugUnitTest --console=plain
           # At least the three cases ran, and none was skipped, failed or errored.
           report="$project/build/test-results/testDebugUnitTest"
           report="$report/TEST-expo.modules.taskmanagermigration.PersistedTaskConsumersTest.xml"
           node scripts/ci/junit-report-check.mjs "$report" \
             expo.modules.taskmanagermigration.PersistedTaskConsumersTest 3
+
+      - name: Save Robolectric Android runtimes
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.robolectric_cache.outputs.cache-hit != 'true' && steps.robolectric_tests.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ steps.robolectric_cache.outputs.cache-primary-key }}
 
       - name: Upload Robolectric reports
         if: ${{ !cancelled() }}

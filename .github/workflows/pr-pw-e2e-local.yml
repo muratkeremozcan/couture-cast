@@ -1,4 +1,6 @@
 # Step 7 step 2 owner: searchable owner anchor
+# Learning path Step 118: GitHub Actions cache budget.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 name: Playwright e2e
 
 on:

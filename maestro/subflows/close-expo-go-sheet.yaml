@@ -57,6 +57,9 @@ appId: ${MAESTRO_APP_ID}
 # Hidden once, it stays hidden until the next clearState, and open-app.yaml clears the flag on
 # every open. Without the flag every closer call looked for the button again: two more screen
 # reads per tab change pushed the visual flow past its watchdog (PR 347 run 46913971184).
+# Closing this menu does not set `expoGoSheetClosed` (CodeRabbit r4771618803, Story CC-8.15,
+# Step 118): opening it by the menu key is not proven to consume the onboarding sheet, so
+# open-app.yaml keeps its 15 s Android wait for that sheet. The cost is time, never a failure.
 - runFlow:
     when:
       true: ${output.expoGoToolsHidden !== true}

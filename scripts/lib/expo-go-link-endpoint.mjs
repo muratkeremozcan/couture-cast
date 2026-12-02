@@ -178,13 +178,30 @@ export async function startExpoGoLinkEndpoint({
   timeoutMs = OPEN_LINK_TIMEOUT_MS,
   run = runCommand,
 }) {
-  const server = http.createServer(async (request, response) => {
+  /**
+   * One request. A body that cannot be read (the client aborted mid-upload) is answered 400.
+   *
+   * @param {import('node:http').IncomingMessage} request
+   * @param {import('node:http').ServerResponse} response
+   */
+  const handle = async (request, response) => {
     const route = request.url
     if (request.method !== 'POST' || (route !== '/open' && route !== '/dev-menu')) {
       response.writeHead(404).end()
       return
     }
-    const plan = planRequest(route, await readBody(request), devices, disableOnboarding)
+    let raw
+    try {
+      raw = await readBody(request)
+    } catch (error) {
+      response
+        .writeHead(400)
+        .end(
+          `Could not read the request body: ${error instanceof Error ? error.message : String(error)}`
+        )
+      return
+    }
+    const plan = planRequest(route, raw, devices, disableOnboarding)
     if ('status' in plan) {
       response.writeHead(plan.status).end(plan.message)
       return
@@ -216,6 +233,23 @@ export async function startExpoGoLinkEndpoint({
       return
     }
     response.writeHead(200).end(result.output)
+  }
+  // Learning path Step 118 (CodeRabbit r4771618838 on PR 347): an async handler that throws would
+  // leave an unhandled rejection and could stop the runner, so every failure is answered here:
+  // 500 while the headers are unsent, else the half-sent response is destroyed.
+  // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
+  const server = http.createServer((request, response) => {
+    handle(request, response).catch((error) => {
+      if (response.headersSent) {
+        response.destroy(error instanceof Error ? error : undefined)
+        return
+      }
+      response
+        .writeHead(500)
+        .end(
+          `The Expo Go link endpoint failed: ${error instanceof Error ? error.message : String(error)}`
+        )
+    })
   })
   await new Promise((resolve, reject) => {
     server.once('error', reject)

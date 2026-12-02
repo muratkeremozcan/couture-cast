@@ -1,3 +1,5 @@
+# Learning path Step 118: GitHub Actions cache budget.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 # Story 6.7: the accessibility-focus native module. CI has no development-build
 # lane for the mobile app, so this workflow unit-tests the module's Android side,
 # builds a release Android app that compiles and registers it, and runs its
@@ -106,12 +108,13 @@ jobs:
           java-version: '21'
 
       # Gradle's plugins, dependencies and wrapper distribution, so a run does not download them
-      # all from Maven Central and the plugin portal again; main writes the cache, every other
-      # ref reads it.
+      # all from Maven Central and the plugin portal again; this job reads main's cache.
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          # Read only: android-native's release build is the one Gradle cache writer, on main
+          # (scripts/ci/cache-policy.mjs GRADLE_WRITER, Step 118).
+          cache-read-only: true
 
       # Expo's generated gradle.properties gives the Gradle daemon 2 GiB of heap and
       # 512 MiB of metaspace. The release app, its lint and the module's test APK in one
@@ -191,12 +194,13 @@ jobs:
           java-version: '21'
 
       # Gradle's plugins, dependencies and wrapper distribution, so a run does not download them
-      # all from Maven Central and the plugin portal again; main writes the cache, every other
-      # ref reads it.
+      # all from Maven Central and the plugin portal again; this job reads main's cache.
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          # Read only: android-native's release build is the one Gradle cache writer, on main
+          # (scripts/ci/cache-policy.mjs GRADLE_WRITER, Step 118).
+          cache-read-only: true
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
@@ -270,12 +274,13 @@ jobs:
           java-version: '21'
 
       # Gradle's plugins, dependencies and wrapper distribution, so a run does not download them
-      # all from Maven Central and the plugin portal again; main writes the cache, every other
-      # ref reads it.
+      # all from Maven Central and the plugin portal again; this job reads main's cache.
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          # Read only: android-native's release build is the one Gradle cache writer, on main
+          # (scripts/ci/cache-policy.mjs GRADLE_WRITER, Step 118).
+          cache-read-only: true
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3

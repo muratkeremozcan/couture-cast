@@ -1,5 +1,7 @@
 // Story 6.14 follow-up: every job restores the dependency tree its lockfile pins, whole, or
 // installs and saves it. About 30 jobs a push each spent 50 to 85 s installing it.
+// Learning path Step 118: GitHub Actions cache budget.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -62,11 +64,11 @@ test('a hit skips the install; a miss installs and saves before any later step',
     /cache-primary-key == format\('node-modules-v1-\{0\}-\{1\}-\{2\}', runner\.os, runner\.arch, hashFiles\(inputs\.node-version-file, '\.npmrc', 'package-lock\.json', 'package\.json', 'apps\/\*\/package\.json', 'packages\/\*\/package\.json', 'patches\/\*\*'\)\)/
   )
   assert.equal(save['continue-on-error'], true)
-  // The npm download cache is restored only for an install.
-  assert.equal(
-    step('Setup Node').with.cache,
-    "${{ steps.modules.outputs.cache-hit != 'true' && 'npm' || '' }}"
-  )
+  // Story CC-8.15: no npm download cache. A hit restores the whole tree, and a miss saves the
+  // tree the next run of that lockfile restores, so the extra per-lockfile entry only took room
+  // from main's caches.
+  assert.equal(step('Setup Node').with.cache, undefined)
+  assert.equal(step('Setup Node').with['cache-dependency-path'], undefined)
 })
 
 test('both setup actions take their tree from it', () => {

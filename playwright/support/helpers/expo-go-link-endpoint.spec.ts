@@ -8,6 +8,7 @@
  * onboarding off. See scripts/lib/expo-go-link-endpoint.mjs.
  */
 import fs from 'node:fs'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -88,6 +89,46 @@ describe('Expo Go link endpoint', () => {
       expect(run).not.toHaveBeenCalled()
     }
   )
+
+  // CodeRabbit on PR 347 (r4771618838): a client that drops mid-body made readBody reject outside
+  // the handler's try, so the rejection escaped the request callback; under Node 24's default
+  // policy an unhandled rejection ends the runner and every later flow loses its endpoint.
+  it('8.15-EXPOGO-04 survives a client that disconnects mid-body and answers the next request', async () => {
+    const rejections: unknown[] = []
+    const onRejection = (reason: unknown) => rejections.push(reason)
+    process.on('unhandledRejection', onRejection)
+    try {
+      const { run, url } = await endpoint()
+      const { port } = new URL(url)
+
+      await new Promise<void>((resolve, reject) => {
+        const socket = net.connect(Number(port), '127.0.0.1', () => {
+          socket.write(
+            'POST /dev-menu HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{"device":'
+          )
+          // Let the server start reading the body before the client drops.
+          setTimeout(() => {
+            socket.destroy()
+            resolve()
+          }, 50)
+        })
+        socket.on('error', reject)
+      })
+      // An escaped rejection surfaces on a later turn of the event loop.
+      await new Promise((resolve) => setTimeout(resolve, 200))
+
+      expect(rejections).toEqual([])
+      expect(run).not.toHaveBeenCalled()
+      const response = await fetch(url.replace(/\/open$/, '/dev-menu'), {
+        method: 'POST',
+        body: JSON.stringify({ device: 'emulator-5556' }),
+      })
+      expect(response.status).toBe(200)
+      expect(run).toHaveBeenCalledTimes(1)
+    } finally {
+      process.off('unhandledRejection', onRejection)
+    }
+  })
 
   it('8.15-EXPOGO-03 answers 404 for any other route without running adb', async () => {
     const { run, url } = await endpoint()

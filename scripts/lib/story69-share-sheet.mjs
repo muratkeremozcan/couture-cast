@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto'
 import { execFile, spawn, spawnSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { promisify } from 'node:util'
+import { fileURLToPath } from 'node:url'
 import { xcodebuildFailureReport } from './share-card-audit-report.mjs'
 import {
   captureAndroidReceiverReturnCursor,
@@ -19,6 +20,12 @@ import {
   NATIVE_COVER_FLOW,
 } from './story101-native-face-cover.mjs'
 import { story68FocusObservationHandler } from './story68-ios-focus-observation.mjs'
+
+// Story CC-8.15 (Step 118): every Gradle build runs through the resolution retry, whose retries
+// ask Google's Maven Central mirror first, so a Maven Central 429 does not fail the lane.
+const GRADLE_RESOLUTION_RETRY = fileURLToPath(
+  new URL('../ci/gradle-resolution-retry.mjs', import.meta.url)
+)
 
 /** A handoff is named by its per-share directory, which holds one `couturecast-card.png`. */
 export const SHARE_FILE_PATTERN = /^cc69-share-[a-f0-9-]+$/i
@@ -1059,8 +1066,11 @@ export const shareReceiveBuildEnv = (ctx) => ({
  */
 export function buildShareReceiveApks(ctx, env = shareReceiveBuildEnv(ctx)) {
   ctx.run(
-    path.join(ctx.root, 'apps/mobile/android/gradlew'),
+    process.execPath,
     [
+      GRADLE_RESOLUTION_RETRY,
+      '--',
+      path.join(ctx.root, 'apps/mobile/android/gradlew'),
       '-p',
       path.join(ctx.root, 'apps/mobile/android'),
       SHARE_RECEIVE_GRADLE_TASK,
@@ -1070,8 +1080,11 @@ export function buildShareReceiveApks(ctx, env = shareReceiveBuildEnv(ctx)) {
   )
   assertShareReceiveManifests(ctx.root)
   ctx.run(
-    path.join(ctx.root, 'apps/mobile/android/gradlew'),
+    process.execPath,
     [
+      GRADLE_RESOLUTION_RETRY,
+      '--',
+      path.join(ctx.root, 'apps/mobile/android/gradlew'),
       '-p',
       path.join(ctx.root, SHARE_RECEIVER_PROJECT),
       SHARE_RECEIVER_GRADLE_TASK,

@@ -1,5 +1,7 @@
 // Learning path Step 49: Native platform sharing.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-49-native-platform-sharing
+// Learning path Step 118: GitHub Actions cache budget (Gradle through the resolution retry).
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
@@ -7,6 +9,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
 import {
   SHARE_COPY_ENV,
@@ -49,6 +52,23 @@ import {
   shareSheetUITestProject,
   withShareFixtureIngress,
 } from './story69-share-sheet.mjs'
+
+// Story CC-8.15 (Step 118): every Gradle build runs through scripts/ci/gradle-resolution-retry.mjs
+// (`node <retry> -- <gradlew> ...`), whose retries put Google's Maven Central mirror first. The
+// recorders below see each run as the Gradle command it wraps, and a bare wrapper call fails.
+const GRADLE_RETRY = fileURLToPath(
+  new URL('../ci/gradle-resolution-retry.mjs', import.meta.url)
+)
+function throughRetry(binary, args) {
+  assert.notEqual(
+    path.basename(binary),
+    'gradlew',
+    'Gradle must run through the resolution retry'
+  )
+  if (binary !== process.execPath || args[0] !== GRADLE_RETRY) return [binary, args]
+  assert.equal(args[1], '--', 'the retry takes its command after --')
+  return [args[2], args.slice(3)]
+}
 
 const repo = path.resolve(import.meta.dirname, '../..')
 const png = (seed) =>
@@ -1130,7 +1150,8 @@ describe('runStory69ShareSheet', () => {
           files[`cc69-share-${String(++counter).padStart(8, '0')}-aaaa`] = bytes
         }
       },
-      run: (binary, args) => {
+      run: (wrapped, wrappedArgs) => {
+        const [binary, args] = throughRetry(wrapped, wrappedArgs)
         events.push(`run ${path.basename(binary)} ${args[0]}`)
         if (binary === 'xcrun' && args.includes('summary'))
           return JSON.stringify({
@@ -1494,7 +1515,8 @@ describe('runStory69ShareSheet', () => {
         arg.startsWith(ctx.root) ? path.relative(ctx.root, arg) : arg
       const run = ctx.run
       ctx.run = (binary, args, env) => {
-        calls.push([path.basename(binary), ...args.map(relative)])
+        const [command, commandArgs] = throughRetry(binary, args)
+        calls.push([path.basename(command), ...commandArgs.map(relative)])
         return run(binary, args, env)
       }
       const spawnSync = ctx.spawnSync
@@ -1573,7 +1595,8 @@ describe('runStory69ShareSheet', () => {
     const calls = []
     const run = ctx.run
     ctx.run = (binary, args, env) => {
-      calls.push([path.basename(binary), ...args])
+      const [command, commandArgs] = throughRetry(binary, args)
+      calls.push([path.basename(command), ...commandArgs])
       return run(binary, args, env)
     }
     await runStory69ShareSheet(ctx)
@@ -1605,7 +1628,8 @@ describe('runStory69ShareSheet', () => {
       const calls = []
       const run = ctx.run
       ctx.run = (binary, args, env) => {
-        calls.push([path.basename(binary), ...args])
+        const [command, commandArgs] = throughRetry(binary, args)
+        calls.push([path.basename(command), ...commandArgs])
         return run(binary, args, env)
       }
       await assert.rejects(runStory69ShareSheet(ctx), /share_receive_prebuilt_missing/)
@@ -1752,7 +1776,8 @@ describe('share-receive build', () => {
           assert.equal(name, 'public-build-env.json')
           return { EXPO_PUBLIC_API_BASE_URL: 'http://127.0.0.1:4000' }
         },
-        run: (binary, args, env) => {
+        run: (wrapped, wrappedArgs, env) => {
+          const [binary, args] = throughRetry(wrapped, wrappedArgs)
           calls.push({ binary: path.relative(root, binary), args, env })
           return ''
         },

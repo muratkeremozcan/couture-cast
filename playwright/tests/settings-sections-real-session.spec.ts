@@ -18,7 +18,7 @@
 // About and privacy and Premium destinations the ways a member does. The member has no Premium, so each section's signed-in state is the one a
 // signed-in non-subscriber sees: the opt-out toggle, the subscribe controls, and the locked
 // palette gallery that points at those controls.
-import type { Page, Request } from '@playwright/test'
+import type { Frame, Page, Request } from '@playwright/test'
 import { expect, test } from '../support/fixtures/merged-fixtures'
 import {
   createRealCommunityAuthAccount,
@@ -147,6 +147,28 @@ async function settledAfterSessionEvent(page: Page, reads: Request[]) {
 }
 
 /**
+ * One line per counted read: its path, the main-frame document that sent it (0 before the first
+ * navigation the test watched), its HTTP status or failure, and whether it carried a bearer. The
+ * bearer itself is never printed.
+ */
+async function describeReads(all: Request[], documentOf: Map<Request, number>) {
+  const lines = await Promise.all(
+    all.map(async (request, index) => {
+      const response = await Promise.race([
+        request.response(),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 2_000)),
+      ])
+      const outcome = response
+        ? `status ${response.status()}`
+        : `no response (${request.failure()?.errorText ?? 'pending'})`
+      const bearer = (await request.headerValue('authorization')) ? 'bearer' : 'no bearer'
+      return `#${index + 1} ${new URL(request.url()).pathname} document ${documentOf.get(request)} ${outcome} ${bearer}`
+    })
+  )
+  return lines.join('\n')
+}
+
+/**
  * Opens one settings destination while holding the session profile check, and expects its sections to
  * reach the member's signed-in state. From first paint to the end no sign-in hint is ever on
  * the page, and each read goes out exactly once, counted from before navigation through the end
@@ -177,6 +199,14 @@ async function expectSignedInSettings(
     theme: [],
   }
   const all: Request[] = []
+  // Story CC-8.15 carry 1 (8.15-review.md L4): each read remembers which main-frame document
+  // sent it, so a count that is off says whether the extra reads came from the document before
+  // a reload, a retry after an error, or a second mount.
+  let documents = 0
+  const documentOf = new Map<Request, number>()
+  const countDocument = (frame: Frame) => {
+    if (frame === page.mainFrame()) documents += 1
+  }
   const record = (request: Request) => {
     if (request.method() !== 'GET') return
     const pathname = new URL(request.url()).pathname
@@ -184,7 +214,21 @@ async function expectSignedInSettings(
       if (pathname === path) {
         reads[name].push(request)
         all.push(request)
+        documentOf.set(request, documents)
       }
+  }
+  const expectReadCount = async (count: number, label: string, poll: boolean) => {
+    try {
+      if (poll) await expect.poll(() => all.length, { timeout: 10_000 }).toBe(count)
+      else expect(all).toHaveLength(count)
+    } catch (error) {
+      throw new Error(
+        `${label}: ${all.length} reads, expected ${count}\n${await describeReads(all, documentOf)}`,
+        {
+          cause: error,
+        }
+      )
+    }
   }
   const profileChecks: Request[] = []
   let release!: () => void
@@ -196,6 +240,7 @@ async function expectSignedInSettings(
     await verificationHeld
     await route.continue()
   })
+  page.on('framenavigated', countDocument)
   page.on('request', record)
   try {
     // A reload keeps the tab's bearer; read it now, before the page goes away.
@@ -219,7 +264,7 @@ async function expectSignedInSettings(
     expect(await signInHintsSeen(page)).toEqual([])
     if (restored) {
       // The tab holds the member and the bearer already: every section reads once with it.
-      await expect.poll(() => all.length).toBe(expectedReads.length)
+      await expectReadCount(expectedReads.length, 'reads while verifying', true)
       for (const name of expectedReads) {
         expect(reads[name], `${name} reads while verifying`).toHaveLength(1)
         expect(await reads[name][0]!.headerValue('authorization')).toBe(
@@ -250,11 +295,16 @@ async function expectSignedInSettings(
       expect((await reads[name][0]!.response())?.status(), `${name} status`).toBe(200)
     }
     expect(await signInHintsSeen(page)).toEqual([])
-    expect(all, 'only reads owned by this destination').toHaveLength(expectedReads.length)
+    await expectReadCount(
+      expectedReads.length,
+      'only reads owned by this destination',
+      false
+    )
     await expect(page.getByTestId('commerce-signed-out-hint')).toHaveCount(0)
     await expect(page.getByTestId('premium-signed-out-hint')).toHaveCount(0)
   } finally {
     page.off('request', record)
+    page.off('framenavigated', countDocument)
     await page.unroute(PROFILE_CHECK)
   }
 }
@@ -295,9 +345,15 @@ for (const destination of DESTINATIONS) {
           new URL(response.url()).pathname === READS[name]
       )
     )
-    await page.goto(destination.path)
-    await expect(page.getByTestId(destination.sections[0])).toBeVisible()
-    await Promise.all(firstPageReads)
+    // One Promise.all, so the response waits have a rejection handler before navigation can
+    // fail: a failed goto then reports itself, not a later timeout of an orphaned wait.
+    await Promise.all([
+      ...firstPageReads,
+      (async () => {
+        await page.goto(destination.path)
+        await expect(page.getByTestId(destination.sections[0])).toBeVisible()
+      })(),
+    ])
 
     await expectSignedInSettings(page, () => page.reload(), destination, {
       restored: true,

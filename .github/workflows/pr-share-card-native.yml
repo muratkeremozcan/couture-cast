@@ -1,3 +1,5 @@
+# Learning path Step 118: GitHub Actions cache budget.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 name: Share-card native originals
 # Pull requests run the browser lane and the lanes gate only. Every device lane takes over an hour,
 # so the Android lanes run on main, nightly and on demand, and the iOS lanes, which need macOS,
@@ -21,6 +23,10 @@ on:
       - 'packages/**'
       - 'supabase/**'
       - 'scripts/**'
+      # Named as well, so scripts/ci/gradle-unwrapped.test.mjs sees the Gradle retry's inputs.
+      - 'scripts/ci/gradle-resolution-retry.mjs'
+      - 'scripts/lib/transient-resolution-retry.cjs'
+      - 'scripts/ci/gradle/**'
       - 'maestro/**'
       - 'playwright/share-card.config.ts'
       - 'playwright/tests/share-card-*.spec.ts'
@@ -169,12 +175,14 @@ jobs:
       # A restored client skips the Debug build, so the Gradle work left in the journey (the
       # share-sheet androidTest, the Release font build, the TalkBack androidTest) starts cold:
       # 13 minutes more in android36-interaction on run 41332254336. This restores Gradle's
-      # dependencies and transforms; main writes the cache, every other ref reads it.
+      # dependencies and transforms; this job reads main's cache.
       - uses: gradle/actions/setup-gradle@v4
         id: gradle_cache
         if: ${{ !cancelled() && steps.java.outcome == 'success' }}
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          # Read only: android-native's release build is the one Gradle cache writer, on main
+          # (scripts/ci/cache-policy.mjs GRADLE_WRITER, Step 118).
+          cache-read-only: true
       - name: Verify startup deadline controls
         id: deadline_controls
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -263,7 +271,9 @@ jobs:
         if: ${{ !cancelled() && matrix.platform == 'android' && steps.native_build.outcome == 'success' }}
         working-directory: apps/mobile/android
         run: |
-          ./gradlew --no-daemon --max-workers=2 :modal-system-bars:testDebugUnitTest --tests expo.modules.modalsystembars.ModalSystemBarsTest
+          # A 429 or 5xx from Maven Central is retried through Google's Maven Central mirror.
+          node ../../../scripts/ci/gradle-resolution-retry.mjs -- ./gradlew --no-daemon --max-workers=2 \
+            :modal-system-bars:testDebugUnitTest --tests expo.modules.modalsystembars.ModalSystemBarsTest
           # Both SDK branches ran (at least two cases), and none was skipped, failed or errored.
           node ../../../scripts/ci/junit-report-check.mjs ../modules/modal-system-bars/android/build/test-results/testDebugUnitTest/TEST-expo.modules.modalsystembars.ModalSystemBarsTest.xml expo.modules.modalsystembars.ModalSystemBarsTest 2
       # A fork's pull request can restore this cache, so the APK is scanned like the iOS client:
@@ -275,8 +285,11 @@ jobs:
           rm -rf "$RUNNER_TEMP/cc68-apk"
           unzip -q "${{ steps.native_key.outputs.path }}" -d "$RUNNER_TEMP/cc68-apk"
           node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/cc68-apk" "$CC68_HARNESS_DIR"
+      # Main only (scripts/ci/cache-policy.mjs MAIN_ONLY): these device lanes run on main pushes,
+      # nightly and by dispatch; a dispatch of another branch builds its client and saves none.
       - name: Save the development client of this fingerprint
-        if: ${{ !cancelled() && steps.apk_scan.outcome == 'success' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.apk_scan.outcome == 'success' }}
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.native_key.outputs.path }}
@@ -434,7 +447,9 @@ jobs:
         id: gradle_cache
         if: ${{ !cancelled() && steps.java.outcome == 'success' }}
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          # Read only: android-native's release build is the one Gradle cache writer, on main
+          # (scripts/ci/cache-policy.mjs GRADLE_WRITER, Step 118).
+          cache-read-only: true
       - name: Verify startup deadline controls
         id: deadline_controls
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -523,7 +538,9 @@ jobs:
         if: ${{ !cancelled() && steps.native_build.outcome == 'success' }}
         working-directory: apps/mobile/android
         run: |
-          ./gradlew --no-daemon --max-workers=2 :modal-system-bars:testDebugUnitTest --tests expo.modules.modalsystembars.ModalSystemBarsTest
+          # A 429 or 5xx from Maven Central is retried through Google's Maven Central mirror.
+          node ../../../scripts/ci/gradle-resolution-retry.mjs -- ./gradlew --no-daemon --max-workers=2 \
+            :modal-system-bars:testDebugUnitTest --tests expo.modules.modalsystembars.ModalSystemBarsTest
           # Both SDK branches ran (at least two cases), and none was skipped, failed or errored.
           node ../../../scripts/ci/junit-report-check.mjs ../modules/modal-system-bars/android/build/test-results/testDebugUnitTest/TEST-expo.modules.modalsystembars.ModalSystemBarsTest.xml expo.modules.modalsystembars.ModalSystemBarsTest 2
       # A fork's pull request can restore this cache, so the APK is scanned like the iOS client:
@@ -535,8 +552,11 @@ jobs:
           rm -rf "$RUNNER_TEMP/cc68-apk"
           unzip -q "${{ steps.native_key.outputs.path }}" -d "$RUNNER_TEMP/cc68-apk"
           node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/cc68-apk" "$CC68_HARNESS_DIR"
+      # Main only (scripts/ci/cache-policy.mjs MAIN_ONLY): these device lanes run on main pushes,
+      # nightly and by dispatch; a dispatch of another branch builds its client and saves none.
       - name: Save the development client of this fingerprint
-        if: ${{ !cancelled() && steps.apk_scan.outcome == 'success' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.apk_scan.outcome == 'success' }}
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.native_key.outputs.path }}
@@ -589,7 +609,8 @@ jobs:
           node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/cc69-share-receive" "$CC68_HARNESS_DIR"
       - name: Save the share-receive APKs of this fingerprint
         id: share_receive_save
-        if: ${{ !cancelled() && steps.share_receive_scan.outcome == 'success' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.share_receive_scan.outcome == 'success' }}
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: *share_receive_files
@@ -606,16 +627,17 @@ jobs:
           ls -l /dev/kvm
           test -r /dev/kvm && test -w /dev/kvm
       - *android_system_image
-      # The share-sheet lane runs only with both share-receive APKs restored or built and scanned;
+      # The share-sheet lane runs only with both share-receive APKs restored or built and scanned
+      # (the scan, since a dispatch off main saves nothing);
       # CC68_SHARE_RECEIVE_PREBUILT tells share-sheet to install them without building.
       - name: Android isolated native journey
         timeout-minutes: ${{ matrix.journey_timeout }}
-        if: ${{ !cancelled() && (steps.native_build.outcome == 'success' || steps.native_cache.outputs.cache-hit == 'true') && steps.share_receive_key.outcome == 'success' && (steps.share_receive_key.outputs.key == '' || steps.share_receive_cache.outputs.cache-hit == 'true' || steps.share_receive_save.outcome == 'success') && steps.android_sdk_packages.outcome == 'success' && steps.kvm.outcome == 'success' && steps.emulator_image.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.native_build.outcome == 'success' || steps.native_cache.outputs.cache-hit == 'true') && steps.share_receive_key.outcome == 'success' && (steps.share_receive_key.outputs.key == '' || steps.share_receive_cache.outputs.cache-hit == 'true' || steps.share_receive_scan.outcome == 'success') && steps.android_sdk_packages.outcome == 'success' && steps.kvm.outcome == 'success' && steps.emulator_image.outcome == 'success' }}
         uses: reactivecircus/android-emulator-runner@v2
         env:
           CC68_ANDROID_API: ${{ matrix.api }}
           CC68_ANDROID_SUITE: ${{ matrix.suite }}
-          CC68_SHARE_RECEIVE_PREBUILT: ${{ (steps.share_receive_cache.outputs.cache-hit == 'true' || steps.share_receive_save.outcome == 'success') && '1' || '0' }}
+          CC68_SHARE_RECEIVE_PREBUILT: ${{ (steps.share_receive_cache.outputs.cache-hit == 'true' || steps.share_receive_scan.outcome == 'success') && '1' || '0' }}
         with:
           api-level: ${{ matrix.api }}
           avd-name: cc68-api${{ matrix.api }}
@@ -790,8 +812,12 @@ jobs:
         run: |
           node scripts/ci/node-test-gate.mjs browser-deps
           node scripts/ci/share-card-browser-deps.mjs
+      # Main only (Story CC-8.15, Step 118; scripts/ci/cache-policy.mjs MAIN_ONLY): main pushes
+      # and the Monday refresh (actions-cache-refresh.yml) save this week's package files; a pull
+      # request restores them and saves none.
       - name: Save the Ubuntu package files
-        if: ${{ !cancelled() && steps.ubuntu_packages_key.outcome == 'success' && steps.ubuntu_packages_cache.outputs.cache-hit != 'true' && steps.browser_deps.outcome == 'success' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.ubuntu_packages_key.outcome == 'success' && steps.ubuntu_packages_cache.outputs.cache-hit != 'true' && steps.browser_deps.outcome == 'success' }}
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           key: ${{ steps.ubuntu_packages_key.outputs.key }}

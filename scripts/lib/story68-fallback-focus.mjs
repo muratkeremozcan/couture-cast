@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import pg from 'pg'
 import { createServer } from 'node:http'
 import {
@@ -14,6 +15,12 @@ import {
 } from './story68-fallback-post.mjs'
 import { scopeCommunityFeed } from './live-font-community-feed.mjs'
 import { xcodebuildFailureReport } from './share-card-audit-report.mjs'
+
+// Story CC-8.15 (Step 118): every Gradle build runs through the resolution retry, whose retries
+// ask Google's Maven Central mirror first, so a Maven Central 429 does not fail the lane.
+const GRADLE_RESOLUTION_RETRY = fileURLToPath(
+  new URL('../ci/gradle-resolution-retry.mjs', import.meta.url)
+)
 
 function recorded(ctx, binary, args, name, env = {}) {
   const file = path.join(ctx.directory, name)
@@ -257,8 +264,11 @@ async function withTalkBack(ctx, work) {
   }
   try {
     ctx.run(
-      path.join(ctx.root, 'apps/mobile/android/gradlew'),
+      process.execPath,
       [
+        GRADLE_RESOLUTION_RETRY,
+        '--',
+        path.join(ctx.root, 'apps/mobile/android/gradlew'),
         '-p',
         path.join(ctx.root, 'apps/mobile/android'),
         ':accessibility-focus:assembleDebugAndroidTest',

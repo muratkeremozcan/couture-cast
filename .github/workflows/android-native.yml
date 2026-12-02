@@ -1,3 +1,5 @@
+# Learning path Step 118: GitHub Actions cache budget.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 # Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
 #
@@ -112,10 +114,20 @@ jobs:
         # Normally about a minute; the script holds every attempt to a 420 s budget.
         timeout-minutes: 8
         run: bash scripts/ci/android-sdk-install.sh --gradle
-      # Gradle's dependencies and transforms; main writes the cache, every other ref reads it.
+      # Gradle's dependencies and transforms. This step is the one Gradle cache writer, on main
+      # (scripts/ci/cache-policy.mjs GRADLE_WRITER, Step 118); every other setup-gradle reads it.
+      # Artifact transforms stay out of the cache: one release build's transforms entry measured
+      # about 0.75 to 1.0 GB, and the pull request Gradle jobs (Robolectric, accessibility focus,
+      # modal system bars) need the downloaded dependencies, not the release app's transforms.
+      # setup-gradle v4 deletes these Gradle User Home paths before it extracts its entries, so no
+      # gradle-transforms-v1 entry is saved; the patterns are its own transforms entry patterns
+      # (caches/9.0.0/transforms on the app's Gradle 9.0.0 wrapper, android-native run 46929123829).
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          gradle-home-cache-excludes: |
+            caches/transforms-4
+            caches/*/transforms
       - name: Generate the Android project
         working-directory: apps/mobile
         env:
@@ -189,7 +201,9 @@ jobs:
         run: bash scripts/ci/android-sdk-install.sh --gradle
       - uses: gradle/actions/setup-gradle@v4
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          # Read only: android-native's release build is the one Gradle cache writer, on main
+          # (scripts/ci/cache-policy.mjs GRADLE_WRITER, Step 118).
+          cache-read-only: true
       - name: Generate the Android project
         working-directory: apps/mobile
         env:
@@ -301,7 +315,9 @@ jobs:
         run: bash scripts/ci/android-sdk-install.sh --gradle
       - uses: gradle/actions/setup-gradle@v4
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          # Read only: android-native's release build is the one Gradle cache writer, on main
+          # (scripts/ci/cache-policy.mjs GRADLE_WRITER, Step 118).
+          cache-read-only: true
       - name: Start local Supabase services with Mailpit
         id: supabase
         uses: ./.github/actions/start-local-supabase
@@ -460,7 +476,9 @@ jobs:
         run: bash scripts/ci/android-sdk-install.sh --gradle
       - uses: gradle/actions/setup-gradle@v4
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          # Read only: android-native's release build is the one Gradle cache writer, on main
+          # (scripts/ci/cache-policy.mjs GRADLE_WRITER, Step 118).
+          cache-read-only: true
       - name: Start local Supabase services
         id: supabase
         uses: ./.github/actions/start-local-supabase
@@ -673,7 +691,9 @@ jobs:
         run: bash scripts/ci/android-sdk-install.sh --gradle
       - uses: gradle/actions/setup-gradle@v4
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          # Read only: android-native's release build is the one Gradle cache writer, on main
+          # (scripts/ci/cache-policy.mjs GRADLE_WRITER, Step 118).
+          cache-read-only: true
       - name: Start local Supabase services
         id: supabase
         uses: ./.github/actions/start-local-supabase
@@ -873,7 +893,9 @@ jobs:
         run: bash scripts/ci/android-sdk-install.sh --gradle
       - uses: gradle/actions/setup-gradle@v4
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          # Read only: android-native's release build is the one Gradle cache writer, on main
+          # (scripts/ci/cache-policy.mjs GRADLE_WRITER, Step 118).
+          cache-read-only: true
       - name: Start local Supabase services
         id: supabase
         uses: ./.github/actions/start-local-supabase
