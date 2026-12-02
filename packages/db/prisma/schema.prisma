@@ -1801,6 +1801,8 @@ model BillingEvent {
   @@unique([provider, external_event_id])
   @@index([received_at])
   @@index([forward_due, forwarded_at])
+  /// Story CC-8.5 AC3: the plan read looks up the member's newest Stripe subscription event.
+  @@index([user_id, provider, occurred_at])
   @@map("BillingEvent")
 }
 

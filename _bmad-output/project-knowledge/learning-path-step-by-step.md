@@ -2,6 +2,7 @@
 
 Updated: 2026-12-01.
 Added Step 109 for test data hygiene.
+Added Step 108 for premium state resilience (CC-8.5).
 Added Step 107 for affiliate catalog validation and the neutral outfit card.
 Added Step 106 for CC-8.3, community backend correctness.
 Added Step 105 for AI look ideas on a direct OpenAI provider.
@@ -195,12 +196,13 @@ Read it before changing or adding a numbered step.
 
 - Latest step: [Step 109](#step-109-test-data-hygiene).
   Put every throwaway account in `@synthetic.test` and sweep it with `npm run db:sweep-synthetic`.
+- Previous completed step: [Step 108](#step-108-premium-state-resilience).
+  Recover premium sections from a failed read, ring a content-free `premium:update`, show a
+  Stripe cancel early without writing it, and paint Winter Metallic's gradient on both surfaces.
 - Previous completed step: [Step 107](#step-107-affiliate-catalog-validation-and-the-neutral-outfit-card).
   Validate the affiliate catalog weekly and fall back to the neutral outfit card.
 - Previous completed step: [Step 106](#step-106-community-backend-correctness).
   Re-screen a failed post, seek the feed index, sweep orphaned photos and count queue jobs.
-- Previous completed step: [Step 105](#step-105-ai-look-ideas-on-a-direct-openai-provider).
-  Send look ideas to one pinned OpenAI snapshot with `store: false`, behind the same switches.
 - Previous completed step: [Step 103](#step-103-repair-mobile-nightly-home-and-share-witnesses).
   Verify compact Today Details and the native Share return on owned fixtures.
 - Previous completed step: [Step 102](#step-102-find-display-preferences-and-read-today-weather).
@@ -423,6 +425,7 @@ Read it before changing or adding a numbered step.
 |  105 | Send look ideas straight to one pinned OpenAI model that stores nothing.     |
 |  106 | Re-screen failed posts, page fast, sweep stray photos, count queue jobs.     |
 |  107 | Check the affiliate catalog weekly; show the neutral card when it fails.     |
+|  108 | Retry a failed plan read, see plan changes live, Winter Metallic's gradient. |
 |  109 | Keep test accounts in one sweepable domain; run commerce specs in parallel.  |
 
 ## Special feature: AI garment tagging
@@ -24400,6 +24403,108 @@ CC-8.4 and closes deferred-work entries L30 and L37 (PRD NFR Integration 2).
   existing error.
 - [Mobile outfit card](../../apps/mobile/components/hero/outfit-recommendation-card.test.tsx)
   covers the neutral card, the 404 error with no browser open, and the returning block.
+
+## Step 108: Premium state resilience
+
+**User/business impact**
+
+A premium member always sees what they paid for. A failed plan or palette read offers Try
+again instead of a reload. A purchase, lapse or complimentary grant reaches an open settings
+screen within a tick of the realtime server instead of waiting for the five-second poll. A
+Stripe cancel shows "ends" before RevenueCat syncs it, and Winter Metallic's card shows the
+Glacier-to-Ice gradient the design always had.
+
+**Key takeaways**
+
+- A retry is the same read run again: a counter in the read effect's dependencies re-runs it
+  with its owner check, abort and supersede-by-save rules intact. Moving to `loading` hides the
+  control, so a double press sends one GET.
+- A socket push can be a content-free doorbell. `premium:update` carries no status, store,
+  product or date; each client re-issues the GETs it already authorizes, and the bounded poll
+  stays the fallback.
+- The realtime server detects changes itself. Serverless REST instances cannot reach its
+  sockets, so it reads one batched per-member head (entitlement fields, unrevoked grant ids,
+  newest Stripe subscription event) per tick for connected members only. Every writer is
+  covered with no emitter call site, and a failed tick never touches a webhook or a write.
+- A display override can respect the one-writer rule: `getEntitlementForDisplay` computes
+  `willRenew: false` at read time from recorded Stripe events and never writes the entitlement.
+- A design token can be a stop list. `cardBg` is `CardBackgroundStops`; one stop is a solid,
+  web keeps the last stop as the solid fallback under `--cc-theme-card-bg-image`, and native
+  maps the CSS angle onto `expo-linear-gradient` points for the measured card.
+
+**Hard-won lessons from the implementation and code review of this story**
+
+- `enum.nullable()` on a registered zod-to-openapi component publishes `allOf` of the ref and
+  a nullable type, which rejects `null`, or leaks `null` into the component when the nullable
+  use is generated first. `z.union([key, z.null()])` publishes the `anyOf` of the `$ref` and
+  `{ type: 'null' }` that the SDK turns into `PremiumThemeKey | null`.
+- Optic 1.0.9 flags that move as `prevent expanded in request union types`, a false positive:
+  it splits the old `type: [string, null]` node into a string branch whose enum still listed
+  `null`. Its request-rule results also drop the `exempted` flag
+  (`createRequestPropertyResult` in `@useoptic/rulesets-base`), so no `x-optic-exemptions`
+  marker clears it. A major bump would also pass but tells consumers a break happened, so the
+  PUT operation carries `x-optic-accepted-change` and `optic.dev.yml` excludes only operations
+  with exactly that value; `info.version` takes a patch bump. The spec records the diff.
+- The guard's `synced_at` rule from the test plan would hide the cancel on the exact flow it is
+  for: the portal return pulls the ledger and stamps `synced_at` before RevenueCat learns of
+  the cancel. Ordering among Stripe subscription events carries the reactivation case.
+- Corner to corner (0,0 to 1,1) equals CSS 135deg only on a square card; a wide settings card
+  needs the CSS gradient line length `w*|sin a| + h*|cos a|` mapped back to unit points.
+
+**Story/Task mapping**
+
+Step 108 follows main `d76888103a868af9cc3a65cd27a8fa9691f3c439` on
+`feat/story-8-5-premium-state-resilience`. It covers every task of CC-8.5 (AC1 to AC5). The
+merge commit and PR number are recorded when the story merges.
+
+**Story reference**
+
+[Story spec](../implementation-artifacts/spec-8-5-premium-state-resilience.md) and
+[Epic 8 context](../implementation-artifacts/epic-8-context.md).
+
+**Cross-links**
+
+[Step 35](#step-35-premium-theme-switcher) built the palettes and the contract this step
+reshapes.
+
+**Sequence to follow**
+
+1. Read the five decisions in the spec, then the Implementation Notes for the deviations.
+2. Follow a retry in `MemberThemeSection`: `usePremiumRereads` bumps `readAttempt`, and the read
+   effect runs again.
+3. Follow a bell: `attachPremiumRealtime` reads heads each tick, emits `premium:update`,
+   `connectPremiumTransport` hears it, `usePremiumUpdates` calls the section's re-read.
+4. Follow `getEntitlementForDisplay` from the Stripe projection's `cancelAtPeriodEnd` to the
+   serialized `willRenew`.
+5. Follow `cardBg` from `premiumPalettes` to `--cc-theme-card-bg-image` on web and
+   `ThemeCardSurface` on native.
+
+**Task owner map**
+
+| Row                    | Owner                                                                                                                                                                                                                          |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Web retry and re-reads | [Web premium realtime](../../apps/web/src/lib/premium-realtime.ts), [palette section](../../apps/web/src/app/components/premium-theme-section.tsx), [plan section](../../apps/web/src/app/components/subscription-section.tsx) |
+| Contract and SDK       | [Premium theme contract](../../packages/api-client/src/contracts/http/premium-theme.ts), [OpenAPI document](../../packages/api-client/docs/http.openapi.json)                                                                  |
+| Stripe cancel display  | [Webhook projection](../../apps/api/src/modules/commerce/billing-webhook.service.ts), [display read](../../apps/api/src/modules/commerce/premium-entitlement.service.ts)                                                       |
+| Realtime doorbell      | [Premium namespace](../../apps/api/src/realtime/premium-realtime.ts), [shared handshake](../../apps/api/src/realtime/realtime-handshake.ts), [transport](../../packages/api-client/src/realtime/premium-transport.ts)          |
+| Native listeners       | [Mobile premium realtime](../../apps/mobile/src/lib/premium-realtime.ts), [theme provider](../../apps/mobile/src/theme/theme-context.tsx)                                                                                      |
+| Card gradient          | [Design tokens](../../packages/utils/src/design-tokens.ts), [Tailwind config](../../apps/web/tailwind.config.ts), [card surface](../../apps/mobile/src/theme/theme-card-surface.tsx)                                           |
+
+**Tests that cover this step**
+
+- Web: [palette retry](../../apps/web/src/app/components/premium-theme-section.retry.test.tsx)
+  and [plan retry](../../apps/web/src/app/components/subscription-section.retry.test.tsx) prove
+  one more GET per press, a second failure keeping the control, and the localized label.
+- Contract: [SDK guard](../../packages/api-client/testing/premium-theme-sdk.spec.ts) proves the
+  `$ref`s and the single palette enum.
+- API integration: [Stripe cancel display](../../apps/api/integration/premium-stripe-cancel-display.integration.spec.ts)
+  and [premium realtime](../../apps/api/integration/premium-realtime.integration.spec.ts) run on
+  pg17.
+- Tokens and native: [card background](../../packages/utils/src/card-background.spec.ts),
+  [gradient points](../../apps/mobile/src/theme/theme-card-surface.points.test.ts),
+  [card surface](../../apps/mobile/src/theme/theme-card-surface.test.tsx) and
+  [native palette section](../../apps/mobile/src/screens/settings-premium-theme-section.test.tsx).
+- End to end: [premium state resilience](../../playwright/tests/premium-state-resilience.spec.ts).
 
 ## Step 109: Test data hygiene
 

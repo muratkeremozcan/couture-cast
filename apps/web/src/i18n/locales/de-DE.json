@@ -24,6 +24,7 @@
       "status": {
         "none": "Du hast noch kein Premium-Abonnement.",
         "active": "Premium ist aktiv: {{plan}}. Der aktuelle Zeitraum endet am {{date}}.",
+        "activeEnding": "Premium ist aktiv: {{plan}}. Es wird nicht verlängert; der Zugang bleibt bis zum {{date}} bestehen.",
         "gracePeriod": "Premium ist aktiv, aber es gibt ein Zahlungsproblem.",
         "expired": "Dein Premium-Abonnement ist abgelaufen.",
         "revoked": "Dein Premium-Abonnement wurde widerrufen.",

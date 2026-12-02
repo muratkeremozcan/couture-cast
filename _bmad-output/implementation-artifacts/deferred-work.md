@@ -123,13 +123,13 @@ its scope. Each records what was narrowed and why.
   by the runbook's staged smoke gate (recorded in
   `premium-release-checklist.md`), not by CI.
 
-- **No socket push for entitlement changes.** Polling (bounded 5s/2-minute
+- **No socket push for entitlement changes.** Resolved by CC-8.5 in PR #338 (2026-12-01): a content-free `premium:update` on the `/premium` namespace of `/api/realtime` (`apps/api/src/realtime/premium-realtime.ts`) rings the member's own sockets when their recorded premium head changes; web and native re-read their GETs, and the bounded poll stays the fallback. Original note: Polling (bounded 5s/2-minute
   client poll) plus the refresh endpoint meets the 2-minute AC. A
   `premium:update` socket event would tighten UX after webhook-driven changes
   (e.g. Ask-to-Buy approvals landing hours later) but is not required by any
   AC.
 
-- **Stripe-sourced `will_renew` display shortcut.** RevenueCat documents up to
+- **Stripe-sourced `will_renew` display shortcut.** Resolved by CC-8.5 in PR #338 (2026-12-01): `PremiumEntitlementService.getEntitlementForDisplay` shows `willRenew: false` when the member's only live Stripe subscription's newest recorded event projects `cancelAtPeriodEnd: true` (any ambiguity answers the row), and writes nothing. Original note: RevenueCat documents up to
   ~2 hours for Stripe-sourced cancellation sync. The web portal-return copy
   sets that expectation; a faster path would read our own recorded
   `customer.subscription.updated` BillingEvents to display `willRenew: false`
@@ -229,7 +229,7 @@ forgotten.
   web CSS layer and the mobile StyleSheet, with the contrast specs kept as the
   drift detector.
 
-- **Winter Metallic's real two-stop gradient.** Decision 2.
+- **Winter Metallic's real two-stop gradient.** Resolved by CC-8.5 in PR #338 (2026-12-01): `cardBg` is a stop list (`CardBackgroundStops`) on both surfaces; web layers `--cc-theme-card-bg-image` over the Ice solid and native paints `ThemeCardSurface` with `expo-linear-gradient`. Original note: Decision 2.
   `ux-color-themes.html:57` renders that card preview as
   `linear-gradient(135deg,#F7FBFF,#E9EDF6)`. Neither carrier can hold a
   gradient: web's `--theme-card-bg` is a single custom property, mobile's
@@ -300,7 +300,7 @@ forgotten.
   `nullablePremiumThemeKeySchema` publishes a finished `enum` array of its own —
   so new contracts have a pattern to copy in the meantime.
 
-- **The web section's `load_failed` state has no retry control.** A transient
+- **The web section's `load_failed` state has no retry control.** Resolved by CC-8.5 in PR #338 (2026-12-01): both web sections offer the `session.retry` control on a failed read and read again. Original note: A transient
   failure on the initial GET leaves an entitled subscriber unable to reach their
   palettes again without a full page reload: the effect's only dependency is the
   translated error string, which is fixed for the session. `SubscriptionSection`
@@ -309,7 +309,7 @@ forgotten.
   affordance designed and translated across ten catalogs.
 
 - **Two OpenAPI components are registered and referenced by nothing, so the SDK
-  carries four spellings of one palette enum.** `packages/api-client/src/contracts/http/premium-theme.ts`
+  carries four spellings of one palette enum.** Resolved by CC-8.5 in PR #338 (2026-12-01): the responses `$ref` `PremiumTheme`, every palette field references `PremiumThemeKey`, and the SDK keeps one palette enum. Original note: `packages/api-client/src/contracts/http/premium-theme.ts`
   registers `PremiumThemeKey` and `PremiumTheme`, but `PremiumThemeResponse` and
   `UpdatePremiumThemeResponse` inline their own copy of the object rather than
   `$ref`-ing the registered handle, so the generated models hold

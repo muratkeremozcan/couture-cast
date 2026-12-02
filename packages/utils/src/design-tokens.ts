@@ -263,12 +263,39 @@ export const shell = Object.freeze({
   touchTarget: 44,
 } as const)
 
+/**
+ * Story CC-8.5 AC5: a card background as color stops, painted as a 135 degree linear gradient.
+ * One stop is a solid fill. The last stop is the worst-case contrast stop: web paints it as the
+ * solid fallback under the gradient, and `cardText` is audited against every stop.
+ */
+export type CardBackgroundStops = readonly [string, ...string[]]
+
+/** The angle every multi-stop card background is drawn at, as in `ux-color-themes.html:57`. */
+export const CARD_BACKGROUND_ANGLE_DEG = 135
+
+/** The CSS `background-image` for a card background: the gradient, or `none` for one stop. */
+export function cardBackgroundImage(stops: CardBackgroundStops): string {
+  return stops.length > 1
+    ? `linear-gradient(${CARD_BACKGROUND_ANGLE_DEG}deg,${stops.join(',')})`
+    : 'none'
+}
+
+/** The stop a solid surface paints: the last one, the worst case for contrast. */
+export function cardBackgroundSolid(stops: CardBackgroundStops): string {
+  return stops[stops.length - 1]!
+}
+
+/** A frozen stop list; the tuple type keeps it non-empty. */
+const stops = (...values: [string, ...string[]]): CardBackgroundStops =>
+  Object.freeze(values)
+
 export interface PremiumPaletteColors {
   /** A swatch fill; never carries text. */
   readonly primary: string
   /** A swatch fill; never carries text. */
   readonly secondary: string
-  readonly cardBg: string
+  /** Story CC-8.5 AC5: stops, one for a solid card; see {@link CardBackgroundStops}. */
+  readonly cardBg: CardBackgroundStops
   readonly cardText: string
   /** A solid card edge (the old alpha borders flattened onto `cardBg`). */
   readonly cardBorder: string
@@ -283,8 +310,9 @@ export const PREMIUM_PALETTE_KEYS = Object.freeze([
 
 /**
  * D5: each palette in both schemes. The light values are `refs/ux/ux-color-themes.html`'s
- * (Story 5.3 Decision 2, Winter Metallic flattened to its Ice stop); each dark variant keeps the
- * palette's hue on a dark card. `default` is the Default system every member has before choosing,
+ * (Story 5.3 Decision 2; CC-8.5 AC5 restores Winter Metallic's Glacier-to-Ice gradient, which 5.3
+ * had flattened to its Ice stop); each dark variant keeps the palette's hue on a dark card and is
+ * one stop. `default` is the Default system every member has before choosing,
  * and its gold swatch is the `premium` role's gold.
  */
 export const premiumPalettes: Readonly<
@@ -297,14 +325,14 @@ export const premiumPalettes: Readonly<
     light: Object.freeze({
       primary: '#111111',
       secondary: GOLD_FILL,
-      cardBg: '#F5F5F7',
+      cardBg: stops('#F5F5F7'),
       cardText: '#111111',
       cardBorder: '#C7C7CB',
     }),
     dark: Object.freeze({
       primary: '#F5F5F7',
       secondary: GOLD_FILL,
-      cardBg: '#1C1C21',
+      cardBg: stops('#1C1C21'),
       cardText: '#F5F5F7',
       cardBorder: '#3A3A42',
     }),
@@ -313,14 +341,14 @@ export const premiumPalettes: Readonly<
     light: Object.freeze({
       primary: '#0D6F62',
       secondary: '#6C3AA8',
-      cardBg: '#F4F6FB',
+      cardBg: stops('#F4F6FB'),
       cardText: '#1F4E79',
       cardBorder: '#BDCBDB',
     }),
     dark: Object.freeze({
       primary: '#3FB5A3',
       secondary: '#B48EE0',
-      cardBg: '#16212D',
+      cardBg: stops('#16212D'),
       cardText: '#A9CBEA',
       cardBorder: '#2C4257',
     }),
@@ -329,14 +357,14 @@ export const premiumPalettes: Readonly<
     light: Object.freeze({
       primary: '#B1683A',
       secondary: '#D9B38C',
-      cardBg: '#F3EDE6',
+      cardBg: stops('#F3EDE6'),
       cardText: '#3E2A23',
       cardBorder: '#D0C6BE',
     }),
     dark: Object.freeze({
       primary: '#D08A5C',
       secondary: '#D9B38C',
-      cardBg: '#2A1F1A',
+      cardBg: stops('#2A1F1A'),
       cardText: '#F0DCCB',
       cardBorder: '#4A3A31',
     }),
@@ -345,14 +373,14 @@ export const premiumPalettes: Readonly<
     light: Object.freeze({
       primary: '#7E889A',
       secondary: '#C9CDD8',
-      cardBg: '#E9EDF6',
+      cardBg: stops('#F7FBFF', '#E9EDF6'),
       cardText: '#2F333D',
       cardBorder: '#D0D4DD',
     }),
     dark: Object.freeze({
       primary: '#9AA4B6',
       secondary: '#C9CDD8',
-      cardBg: '#1E222A',
+      cardBg: stops('#1E222A'),
       cardText: '#DCE1EA',
       cardBorder: '#3A404C',
     }),
@@ -407,13 +435,25 @@ function roleVariables(scheme: ColorScheme): CssDeclarations {
   )
 }
 
+/**
+ * A palette's `--cc-theme-*` variables. `cardBg` is a stop list (CC-8.5 AC5), so it emits two:
+ * `--cc-theme-card-bg` carries the last stop as channels, the solid the `bg-theme-card-bg`
+ * utility paints (and any `/opacity` form), and `--cc-theme-card-bg-image` the gradient that
+ * utility layers over it, or `none`.
+ */
 function paletteVariables(palette: PremiumPaletteColors): CssDeclarations {
-  return Object.fromEntries(
-    PREMIUM_PALETTE_FIELDS.map((field) => [
-      `--cc-theme-${kebabTokenName(field)}`,
-      hexToChannels(palette[field]),
-    ])
-  )
+  return {
+    ...Object.fromEntries(
+      PREMIUM_PALETTE_FIELDS.map((field) => {
+        const value = palette[field]
+        return [
+          `--cc-theme-${kebabTokenName(field)}`,
+          hexToChannels(typeof value === 'string' ? value : cardBackgroundSolid(value)),
+        ]
+      })
+    ),
+    '--cc-theme-card-bg-image': cardBackgroundImage(palette.cardBg),
+  }
 }
 
 const DARK_MEDIA = '@media (prefers-color-scheme: dark)'

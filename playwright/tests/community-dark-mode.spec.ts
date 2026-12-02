@@ -11,7 +11,7 @@
 // feed. The lookbook now reads surface tokens with dark values for the Default system, and the
 // feed's actions (New post and a bell for members, Sign in for guests) sit in the heading row.
 import { type Locator, type Page } from '@playwright/test'
-import { hexToChannels, premiumPalettes } from '@couture/utils'
+import { cardBackgroundSolid, hexToChannels, premiumPalettes } from '@couture/utils'
 import enUS from '../../apps/web/src/i18n/locales/en-US.json'
 import es419 from '../../apps/web/src/i18n/locales/es-419.json'
 import frFR from '../../apps/web/src/i18n/locales/fr-FR.json'
@@ -201,10 +201,10 @@ test.describe('Community lookbook under the system color scheme (production foll
       expect((await surfaceAndInk(page)).surface, palette).toBe(DARK_SURFACE)
       const card = await paletteCardColors(page)
       expect(card.surface, palette).toBe(
-        rgbOf(hexToChannels(premiumPalettes[palette].dark.cardBg))
+        rgbOf(hexToChannels(cardBackgroundSolid(premiumPalettes[palette].dark.cardBg)))
       )
       expect(card.surface, palette).not.toBe(
-        rgbOf(hexToChannels(premiumPalettes[palette].light.cardBg))
+        rgbOf(hexToChannels(cardBackgroundSolid(premiumPalettes[palette].light.cardBg)))
       )
       expect(contrastRatio(card.ink, card.surface), palette).toBeGreaterThanOrEqual(4.5)
       // Painted, not only declared: a run of the palette's card text on its card surface.
@@ -352,7 +352,7 @@ test.describe('Community lookbook contrast and fit (Codex review 31)', () => {
       // dimming overlay; the panel is its first child, sampled as rendered.
       const paletteSurface = await paletteCardSurface(page)
       expect(paletteSurface).toBe(
-        rgbOf(hexToChannels(premiumPalettes[palette].dark.cardBg))
+        rgbOf(hexToChannels(cardBackgroundSolid(premiumPalettes[palette].dark.cardBg)))
       )
       const panelSurface = (dialog: Locator) =>
         surfacePixel(dialog.locator(':scope > div').first())
@@ -424,7 +424,11 @@ test.describe('Community lookbook contrast and fit (Codex review 31)', () => {
       // Story CC-7.9 D5: the dark variant of the palette (Default included) under a dark setting.
       const cardSurface = await paletteCardSurface(page)
       expect(cardSurface).toBe(
-        rgbOf(hexToChannels(premiumPalettes[palette ?? 'default'].dark.cardBg))
+        rgbOf(
+          hexToChannels(
+            cardBackgroundSolid(premiumPalettes[palette ?? 'default'].dark.cardBg)
+          )
+        )
       )
 
       const card = await selectLatestCommunityPost(page, published.postId)

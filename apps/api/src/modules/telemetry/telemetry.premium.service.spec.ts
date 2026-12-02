@@ -94,6 +94,12 @@ describe('TelemetryService premium events', () => {
     it.each([
       { name: 'a raw user id', extra: { userId: 'raw-user-1' } },
       { name: 'a palette hex value', extra: { cardBg: '#E9EDF6' } },
+      // Story CC-8.5 AC5: `cardBg` is a stop list now; a list of hex values is refused too.
+      { name: 'a palette stop list', extra: { cardBg: ['#F7FBFF', '#E9EDF6'] } },
+      {
+        name: 'a card gradient',
+        extra: { cardBgImage: 'linear-gradient(135deg,#F7FBFF,#E9EDF6)' },
+      },
       { name: 'the previous palette', extra: { previousTheme: 'winter_metallic' } },
       { name: 'a surface', extra: { surface: 'web_settings' } },
     ])(

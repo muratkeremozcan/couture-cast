@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { defineConfig } from 'vitest/config'
+import { transform as esbuildTransform } from 'esbuild'
 import { playwright } from '@vitest/browser-playwright' // eslint-disable-line import/no-unresolved
 
 const resolveFromMobile = createRequire(path.join(__dirname, 'package.json')).resolve
@@ -15,6 +16,19 @@ const expoConstantsWebModule = path.join(
   'build/ExponentConstants.web.js'
 )
 
+// Story CC-8.5 AC5: expo-linear-gradient picks its view by platform extension
+// (`NativeLinearGradient.web.js` on web). Vite does not prefer `.web.js`, so it resolves the
+// unsupported-platform shim, which renders a plain View and drops the gradient. The tests point
+// the package's own relative import at the web view, the one Expo web and react-native-web run.
+const expoLinearGradientDirectory = path.join(
+  packageDirectory('expo-linear-gradient'),
+  'build'
+)
+const expoLinearGradientWebView = path.join(
+  expoLinearGradientDirectory,
+  'NativeLinearGradient.web.js'
+)
+
 // The MSW browser shim registers its Service Worker from `/mockServiceWorker.js`. Vitest 4
 // resolved that path to msw's worker internally; Vitest 5 dropped it, and the mobile app has
 // no public directory, so the path is served here from the installed msw. The worker script
@@ -25,6 +39,31 @@ const isWatchMode = !process.argv.includes('run') && !process.argv.includes('--r
 
 export default defineConfig({
   plugins: [
+    {
+      // See expoLinearGradientWebView above. `expo-linear-gradient` is excluded from the
+      // prebundle (optimizeDeps.exclude) so its own relative import reaches this hook.
+      name: 'couture:expo-linear-gradient-web-view',
+      enforce: 'pre',
+      resolveId(id, importer) {
+        return id === './NativeLinearGradient' &&
+          importer?.startsWith(expoLinearGradientDirectory)
+          ? expoLinearGradientWebView
+          : undefined
+      },
+      // Its `.js` build output keeps JSX for babel-preset-expo's automatic runtime.
+      async transform(code, id) {
+        const file = id.split('?')[0]!
+        if (!file.startsWith(expoLinearGradientDirectory) || !file.endsWith('.js')) return
+        const result = await esbuildTransform(code, {
+          loader: 'jsx',
+          jsx: 'automatic',
+          format: 'esm',
+          sourcefile: file,
+          sourcemap: true,
+        })
+        return { code: result.code, map: result.map }
+      },
+    },
     {
       name: 'couture:msw-service-worker',
       resolveId(id) {
@@ -75,6 +114,8 @@ export default defineConfig({
       'react-dom',
       'react-i18next',
       'react/jsx-dev-runtime',
+      // The automatic runtime the expo-linear-gradient transform above imports.
+      'react/jsx-runtime',
       'vitest-browser-react',
     ],
     // A run never trusts an earlier run's prebundle. Vite reuses a cached optimizer result whose
@@ -85,6 +126,8 @@ export default defineConfig({
     // Forcing the optimizer makes every run crawl its own entries first, as a cold CI checkout
     // does; a full local run still takes 78 s with the rest of the cache warm. Watch mode keeps
     // the prebundle, where a reload only reruns the affected files.
+    // Served file by file instead of prebundled, so the plugin above resolves its web view.
+    exclude: ['expo-linear-gradient'],
     force: !isWatchMode,
     esbuildOptions: {
       loader: {
