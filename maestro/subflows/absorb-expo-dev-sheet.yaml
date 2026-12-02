@@ -64,3 +64,5 @@ appId: ${MAESTRO_APP_ID}
     text: 'Open app'
     optional: true
     label: 'Dismiss the Expo Go developer sheet variant that offers Open app'
+# The SDK 55 developer menu: onboarding, then the full menu with no "Connected to expo-cli" row.
+- runFlow: close-expo-go-sheet.yaml

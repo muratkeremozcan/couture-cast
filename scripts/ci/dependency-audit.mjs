@@ -8,7 +8,7 @@
  * - `api`: `npm audit --omit=dev --workspace apps/api --json`, the API's production tree with
  *   the workspace packages it depends on.
  * - `community-worker`: the tree the worker image ships, which is what
- *   `scripts/prune-community-worker-deps.mjs` assembles inside apps/api/Dockerfile.community-worker.
+ *   `scripts/lib/worker-prune.mjs --image community` assembles inside apps/api/Dockerfile.community-worker.
  *   Every installed package.json of that output is sent to the npm bulk advisory endpoint, the
  *   database `npm audit` itself reads, so both scans judge by the same advisories.
  *
@@ -484,16 +484,27 @@ async function fetchWorkerAdvisories(body) {
 }
 
 /**
+ * The prune command apps/api/Dockerfile.community-worker runs. CC-8.10 merged the two worker prune
+ * scripts into scripts/lib/worker-prune.mjs; PR 347 run 46871732887 failed the audit because it
+ * still spawned the deleted scripts/prune-community-worker-deps.mjs.
+ */
+export const WORKER_PRUNE_ARGS = Object.freeze([
+  'scripts/lib/worker-prune.mjs',
+  '--image',
+  'community',
+])
+
+/**
  * The worker tree the Dockerfile ships, assembled by its own prune step. `run` and `tmpRoot` are
  * injectable so a test can prove a failed or killed prune leaves no partial tree behind.
  */
 export function pruneWorkerTree({ run = spawnSync, tmpRoot = os.tmpdir() } = {}) {
   const out = fs.mkdtempSync(path.join(tmpRoot, 'cc-worker-audit-'))
-  const result = run(
-    process.execPath,
-    ['scripts/prune-community-worker-deps.mjs', '--out', out, '--json'],
-    { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }
-  )
+  const result = run(process.execPath, [...WORKER_PRUNE_ARGS, '--out', out, '--json'], {
+    cwd: root,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
   if (result.status !== 0 || result.signal) {
     // Only this function's own temporary output; a caller's --worker-tree is never touched.
     fs.rmSync(out, { recursive: true, force: true })
