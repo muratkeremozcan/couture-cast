@@ -3,7 +3,7 @@ title: 'Story CC-8.7: Contract and integration test reliability'
 type: chore
 ticket: '8-7-contract-integration-test-reliability'
 created: '2026-12-01'
-status: built
+status: done
 baseline_revision: 'd76888103a868af9cc3a65cd27a8fa9691f3c439'
 route: full
 route_source: auto
@@ -142,7 +142,7 @@ accessibility.ts:80-121` adapter; `playwright/tests/accessibility-hardening.spec
 - [x] `packages/utils/src/testing/locale-parity.ts` + catalog modules + locale specs -- AC4.
 - [x] `.github/workflows/pr-checks.yml` -- `WEATHER_REAL_DB_INTEGRATION: 'true'`; fix what
       `apps/api/integration/weather.integration.spec.ts` surfaces -- AC5.
-- [ ] Ledger L95, L584, L400, L154, L146, L238 closed with the PR number; sprint-status done;
+- [x] Ledger L95, L584, L400, L154, L146, L238 closed with the PR number; sprint-status done;
       learning path Step 110.
 
 **Acceptance Criteria:**
@@ -195,7 +195,7 @@ accessibility.ts:80-121` adapter; `playwright/tests/accessibility-hardening.spec
   real-database test now opens Prisma on `integrationDatabaseUrl()` (it used the bare
   `DATABASE_URL`) and keys its rows with `randomUUID()`.
 - **Docs.** `vitest.config.ts` and `global-setup.ts` comments no longer say suites skip
-  themselves. Ledger lines carry `PR #TBD`: replace with the PR number once it exists.
+  themselves. Ledger lines carry `PR #342`.
 
 ## Plan Change Log
 

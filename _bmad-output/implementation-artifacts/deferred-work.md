@@ -100,7 +100,7 @@ later story does not have to rediscover the reasoning.
   settings is never reachable without a session, so an unused key there would be
   dead weight added only to satisfy symmetry.
 
-- **Closed by Story CC-8.7 (PR #TBD).** **Pact provider verification has a pre-existing Linux flake at roughly 3 runs
+- **Closed by Story CC-8.7 (PR #342).** **Pact provider verification has a pre-existing Linux flake at roughly 3 runs
   in 42.** Signature: "request was expected but not received" on any Story 4.2
   smart-tag interaction (observed on both `PATCH /api/v1/wardrobe/garments/.../tags`
   and `POST .../suggest-tags`). First seen on run 31414118678 on 2026-08-10,
@@ -151,7 +151,7 @@ its scope. Each records what was narrowed and why.
 
 ### Added during the story 5.2 test-quality review (2026-08-13)
 
-- **Closed by Story CC-8.7 (PR #TBD).** **Locale-parity scaffolding is duplicated across four i18n specs.** The
+- **Closed by Story CC-8.7 (PR #342).** **Locale-parity scaffolding is duplicated across four i18n specs.** The
   `SUPPORTED_LOCALES`/catalog map, flatten, placeholder check, cognate
   allowlist, and tree selector appear nearly verbatim in
   `apps/{web,mobile}/src/i18n/{commerce,premium}-locales.spec.ts` (~80 lines
@@ -159,7 +159,7 @@ its scope. Each records what was narrowed and why.
   collapse all four. Cross-surface harness work; no registry row; not owned by
   any single story.
 
-- **Closed by Story CC-8.7 (PR #TBD).** **The premium integration suites duplicate their bootstrap.** The
+- **Closed by Story CC-8.7 (PR #342).** **The premium integration suites duplicate their bootstrap.** The
   `databaseUrl` fallback, `probeSchema`, and `requireSchema` trio appears in all
   four `apps/api/integration/premium-*.integration.spec.ts` files, and the
   identical `RequestAuthGuard` override (the `Bearer premium-test:<id>` parser)
@@ -243,7 +243,7 @@ forgotten.
   gradient renderer on mobile and reshaping `cardBg` into a stop list on both
   surfaces.
 
-- **Closed by Story CC-8.7 (PR #TBD).** **The last inline `contrastRatio` duplicate in
+- **Closed by Story CC-8.7 (PR #342).** **The last inline `contrastRatio` duplicate in
   `playwright/tests/accessibility-hardening.spec.ts:131`.** The docblock at
   `playwright/support/helpers/accessibility.ts:80-82` records why it was left
   alone before this story: that spec gates every primary route, so it was not
@@ -405,7 +405,7 @@ cross-referencing:
   review landed. Splitting it here too would have raced that work rather than
   helped it. Left for that wave.
 
-- **Closed by Story CC-8.7 (PR #TBD).** **The `requireSchema()`/`context.skip()` pattern silently turns a missing or
+- **Closed by Story CC-8.7 (PR #342).** **The `requireSchema()`/`context.skip()` pattern silently turns a missing or
   unmigrated schema into a green, assertion-free suite.** Codex's review flagged
   this correctly on `premium-theme.integration.spec.ts:92-98`: `beforeAll` probes
   the schema, and every test does `if (!requireSchema(context)) return` before
@@ -589,7 +589,7 @@ recommendation_id, minute)` and a client that can choose the third column can
   `playwright/tests/palette-advisor.spec.ts` against the seeded entitled user with
   the worker live).
 
-- **Closed by Story CC-8.7 (PR #TBD).** **A pre-existing Pact consumer flake is still unfixed**, and it failed two CI
+- **Closed by Story CC-8.7 (PR #342).** **A pre-existing Pact consumer flake is still unfixed**, and it failed two CI
   runs on this branch. Both failures are in `web-api-client.pacttest.ts`,
   reporting `The following request was expected but not received`, and both are
   on `/api/v1/personalization/comfort` — but on DIFFERENT interactions and
