@@ -751,8 +751,9 @@ two wardrobe jobs run behind the same Redis lock.
 **Affiliate catalog validation (Story 8.4).** The same loop runs the weekly
 `affiliate-catalog-validation` task. It ticks hourly under the Redis lock
 `wardrobe-maintenance:affiliate-catalog-validation`, which lives a week less an hour, so the
-catalog is validated once a week whatever the restarts; a failed run releases the lock and the
-next hourly tick retries. It reads every `AffiliateOffer` and `CommercePartner` row, applies the
+catalog is validated once a week whatever the restarts; a failed run releases the lock (an
+ownership-checked compare-and-delete) and the next hourly tick retries. If that release fails
+too, the copy retries it before its next acquisition. It reads every `AffiliateOffer` and `CommercePartner` row, applies the
 click endpoint's own URL rules (no request reaches a partner host) and writes
 `AffiliateOfferHealth` and `CommercePartnerHealth`, which every catalog read gates on. The general
 worker's BullMQ copy (`billing-reconciliation` queue, Mondays 04:00 UTC) is for local development;

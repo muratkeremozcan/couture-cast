@@ -2,7 +2,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-107-affiliate-catalog-validation-and-the-neutral-outfit-card
 import 'reflect-metadata'
 import { randomUUID } from 'node:crypto'
-import { PrismaClient } from '@prisma/client'
+import { Prisma, PrismaClient } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
   AffiliateCatalogValidationService,
@@ -10,6 +10,7 @@ import {
 } from '../src/modules/commerce/affiliate-catalog-validation.service.js'
 import { AffiliateOfferService } from '../src/modules/commerce/affiliate-offer.service.js'
 import type { FeatureFlagsService } from '../src/modules/feature-flags/feature-flags.service.js'
+import { holdAffiliateCatalogVolumeLock } from './helpers/affiliate-catalog-volume-lock.js'
 import { deleteMembers } from './helpers/privacy-guards.js'
 import {
   CommerceRepository,
@@ -44,16 +45,36 @@ const VALID = `https://${HOST}/shop?cc={clickToken}`
 
 let schemaReady = false
 
+/**
+ * Not ready means no database answered (the year-ahead unit job points at a port
+ * nothing listens on) or the database predates the 8.4 migration. Any other
+ * error is a real failure and must turn the suite red, not skip it.
+ */
+function isSchemaUnavailable(error: unknown): boolean {
+  if (error instanceof Prisma.PrismaClientInitializationError) return true
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2010' &&
+    (error.meta as { code?: unknown } | undefined)?.code === '42P01'
+  )
+}
+
 async function probeSchema(): Promise<void> {
   try {
     await prisma.$queryRaw`SELECT 1 FROM "AffiliateOfferHealth" LIMIT 1`
     await prisma.$queryRaw`SELECT 1 FROM "CommercePartnerHealth" LIMIT 1`
     schemaReady = true
-  } catch {
+  } catch (error) {
     schemaReady = false
+    if (!isSchemaUnavailable(error)) {
+      throw new Error(
+        '[commerce-affiliate-validation.integration] The catalog health schema probe failed.',
+        { cause: error }
+      )
+    }
     // eslint-disable-next-line no-console
     console.warn(
-      '[commerce-affiliate-validation.integration] Skipped: PostgreSQL is missing the Story 8.4 catalog health schema. ' +
+      '[commerce-affiliate-validation.integration] Skipped: no database answered, or it is missing the Story 8.4 catalog health schema. ' +
         'Run `npm run db:migrate` to execute this suite.'
     )
   }
@@ -92,13 +113,17 @@ describe('8.4 affiliate catalog validation against real PostgreSQL', () => {
   const repository = new ScopedCommerceRepository(prisma, () => partnerIds)
   const service = new AffiliateCatalogValidationService(repository)
 
-  async function seedPartner(id: string, allowedHost = HOST): Promise<string> {
+  async function seedPartner(
+    id: string,
+    allowedHost = HOST,
+    status: 'active' | 'inactive' = 'active'
+  ): Promise<string> {
     const partner = await prisma.commercePartner.create({
       data: {
         slug: `${namespace}-${id}`,
         display_name: `Validation partner ${id}`,
         allowed_host: allowedHost,
-        status: 'active',
+        status,
         webhook_secret_ref: 'COMMERCE_PARTNER_INTEGRATION_WEBHOOK_SECRET',
       },
     })
@@ -618,50 +643,77 @@ describe('8.4 affiliate catalog validation against real PostgreSQL', () => {
     ).resolves.toMatchObject({ failure_reason: 'token_in_authority' })
   })
 
-  it('8.4-INT-054 saves a representative catalog (40 partners, 2,000 offers) in one run, well inside the transaction budget', async (context) => {
-    if (!requireSchema(context)) return
-    isolatePartners()
-    const partners = await Promise.all(
-      Array.from({ length: 40 }, (_, index) => seedPartner(`bulk-${index}`))
-    )
-    await prisma.affiliateOffer.createMany({
-      data: partners.flatMap((partnerId, partnerIndex) =>
-        Array.from({ length: 50 }, (_, index) => ({
-          id: `${namespace}-bulk-${partnerIndex}-${index}`,
-          partner_id: partnerId,
-          garment_category: 'accessory' as const,
-          comfort_range: null,
-          locale_region: 'ZY',
-          title: `Bulk ${partnerIndex}-${index}`,
-          deep_link_template:
-            index % 10 === 0 ? `http://${HOST}/?cc={clickToken}` : VALID,
-          priority: 0,
-          status: 'active' as const,
-          effective_from: new Date('2020-01-01T00:00:00.000Z'),
-          effective_to: null,
-        }))
-      ),
-    })
+  it(
+    '8.4-INT-054 saves a representative catalog (40 partners, 2,000 offers) in one run, well inside the transaction budget',
+    // Seeding 2,000 rows on a loaded runner is not what is measured; the
+    // validation run alone is timed below.
+    { timeout: 60_000 },
+    async (context) => {
+      if (!requireSchema(context)) return
+      // The query-plan file caps buffers on a plan that joins CommercePartner;
+      // forty extra partners mid-run would trip it on a query that had not
+      // regressed. The lock keeps the two volumes apart.
+      const releaseVolumeLock = await holdAffiliateCatalogVolumeLock(databaseUrl)
+      const bulkPartnerIds: string[] = []
+      try {
+        // Inactive: the sweep validates every partner of any status
+        // (8.4-INT-000), and no lookup that joins active partners sees them.
+        for (let index = 0; index < 40; index += 1) {
+          bulkPartnerIds.push(await seedPartner(`bulk-${index}`, HOST, 'inactive'))
+        }
+        await prisma.affiliateOffer.createMany({
+          data: bulkPartnerIds.flatMap((partnerId, partnerIndex) =>
+            Array.from({ length: 50 }, (_, index) => ({
+              id: `${namespace}-bulk-${partnerIndex}-${index}`,
+              partner_id: partnerId,
+              garment_category: 'accessory' as const,
+              comfort_range: null,
+              locale_region: 'ZY',
+              title: `Bulk ${partnerIndex}-${index}`,
+              deep_link_template:
+                index % 10 === 0 ? `http://${HOST}/?cc={clickToken}` : VALID,
+              priority: 0,
+              status: 'active' as const,
+              effective_from: new Date('2020-01-01T00:00:00.000Z'),
+              effective_to: null,
+            }))
+          ),
+        })
 
-    const startedAt = performance.now()
-    const summary = await service.validateCatalog()
-    const elapsedMs = performance.now() - startedAt
+        const startedAt = performance.now()
+        const summary = await service.validateCatalog()
+        const elapsedMs = performance.now() - startedAt
 
-    expect(summary).toEqual({
-      partnersChecked: 40,
-      partnersUnavailable: 0,
-      offersChecked: 2_000,
-      offersUnavailable: 200,
-    })
-    await expect(
-      prisma.affiliateOfferHealth.count({
-        where: { offer: { partner_id: { in: partners } } },
-      })
-    ).resolves.toBe(2_000)
-    // Prisma's interactive-transaction default is 5 s; set-based writes keep a
-    // catalog this size far below it.
-    expect(elapsedMs).toBeLessThan(5_000)
-  })
+        expect(summary).toEqual({
+          partnersChecked: 40,
+          partnersUnavailable: 0,
+          offersChecked: 2_000,
+          offersUnavailable: 200,
+        })
+        await expect(
+          prisma.affiliateOfferHealth.count({
+            where: { offer: { partner_id: { in: bulkPartnerIds } } },
+          })
+        ).resolves.toBe(2_000)
+        // Prisma's interactive-transaction default is 5 s; set-based writes keep a
+        // catalog this size far below it.
+        expect(elapsedMs).toBeLessThan(5_000)
+      } finally {
+        // The volume leaves before the lock does; health rows cascade.
+        try {
+          await prisma.affiliateOffer.deleteMany({
+            where: { partner_id: { in: bulkPartnerIds } },
+          })
+          await prisma.commercePartner.deleteMany({
+            where: { id: { in: bulkPartnerIds } },
+          })
+          partnerIds.splice(0)
+        } finally {
+          await releaseVolumeLock()
+        }
+      }
+    }
+  )
 
   it('8.4-INT-040 a real validation run turns an outfit card neutral (null block) and the next passing run restores it', async (context) => {
     if (!requireSchema(context)) return

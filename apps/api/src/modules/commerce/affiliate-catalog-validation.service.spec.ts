@@ -171,9 +171,17 @@ describe('8.4 evaluateCatalog', () => {
   it('8.4-UNIT-003b agrees with real minted tokens, not only the sweep probe', () => {
     // A synthetic key, never the configured secret: the claim is that the
     // verdict cannot depend on WHICH token is substituted.
-    const tokens = Array.from({ length: 200 }, (_, index) =>
-      mintClickToken(`synthetic-click-${index}`, 'synthetic-test-key-for-parity-only-000')
-    )
+    const key = 'synthetic-test-key-for-parity-only-000'
+    // CodeRabbit's counterexample: this click id mints a token that starts with
+    // `6a`, so `%{clickToken}` decodes to a valid label under the allowed host.
+    const sixA = mintClickToken('synthetic-click-6a-1630', key)
+    expect(sixA.startsWith('6a')).toBe(true)
+    const tokens = [
+      sixA,
+      ...Array.from({ length: 200 }, (_, index) =>
+        mintClickToken(`synthetic-click-${index}`, key)
+      ),
+    ]
     const templates = [
       VALID,
       `https://shop.${HOST}/p/{clickToken}`,
@@ -181,6 +189,12 @@ describe('8.4 evaluateCatalog', () => {
       `https://{clickToken}@${HOST}/`,
       `https://x{clickToken}x.evil.test/?h=${HOST}`,
       `https://${HOST}/#{clickToken}`,
+      `https://%{clickToken}.${HOST}/`,
+      `https://${HOST}:{clickToken}/`,
+      'https://[::{clickToken}]/',
+      `https:{clickToken}.${HOST}/`,
+      `https:\\{clickToken}.${HOST}/`,
+      `  https://{clickToken}.${HOST}/`,
     ]
     const verdicts = evaluateCatalog({
       partners: [partner('p1')],
@@ -192,6 +206,10 @@ describe('8.4 evaluateCatalog', () => {
         const minted = buildAffiliateRedirectUrl(template, HOST, token)
         expect(minted.ok, `${template} with a minted token`).toBe(
           verdicts[index]?.available
+        )
+        // The same reason too, so the health row names what a click would hit.
+        expect(minted.ok ? null : minted.reason, `${template} reason`).toBe(
+          verdicts[index]?.failureReason
         )
       }
     })

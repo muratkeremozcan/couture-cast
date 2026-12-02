@@ -153,6 +153,54 @@ describe('buildAffiliateRedirectUrl', () => {
         name: 'the token as the scheme',
         template: '{clickToken}://partner.couturecast.test/shop',
       },
+      {
+        name: 'a percent sign before the token in the host',
+        template: `https://%{clickToken}.${ALLOWED_HOST}/`,
+      },
+      {
+        name: 'the token inside an IPv6 literal',
+        template: 'https://[::{clickToken}]/',
+      },
+      {
+        name: 'the token as a whole IPv6 literal',
+        template: 'https://[{clickToken}]/',
+      },
+      {
+        name: 'the token as the host of https: with no slashes',
+        template: `https:{clickToken}.${ALLOWED_HOST}/`,
+      },
+      {
+        name: 'the token as the host of https: with one slash',
+        template: `https:/{clickToken}.${ALLOWED_HOST}/`,
+      },
+      {
+        name: 'the token as the host after backslashes',
+        template: `https:\\\\{clickToken}.${ALLOWED_HOST}/`,
+      },
+      {
+        name: 'the token as the host after a slash and a backslash',
+        template: `https:/\\{clickToken}.${ALLOWED_HOST}/`,
+      },
+      {
+        name: 'the token as the host behind leading spaces',
+        template: `   https://{clickToken}.${ALLOWED_HOST}/`,
+      },
+      {
+        name: 'the token as the host behind leading control characters',
+        template: `\u0001\u001f https://{clickToken}.${ALLOWED_HOST}/`,
+      },
+      {
+        name: 'the token as the host behind a tab inside the scheme',
+        template: `ht\ttps://{clickToken}.${ALLOWED_HOST}/`,
+      },
+      {
+        name: 'the token as the host of an upper-case scheme',
+        template: `HTTPS://{clickToken}.${ALLOWED_HOST}/`,
+      },
+      {
+        name: 'the token in the authority of a non-special scheme',
+        template: 'foo://{clickToken}.example.test/',
+      },
     ])('8.4-UNIT-040 rejects $name as token_in_authority', ({ template }) => {
       expect(buildAffiliateRedirectUrl(template, ALLOWED_HOST, TOKEN)).toEqual({
         ok: false,
@@ -166,20 +214,75 @@ describe('buildAffiliateRedirectUrl', () => {
       ).toEqual({ ok: false, reason: 'missing_placeholder' })
     })
 
-    it('8.4-UNIT-042 leaves a token in the port to the unparseable rule', () => {
-      expect(
-        buildAffiliateRedirectUrl(
-          `https://${ALLOWED_HOST}:{clickToken}/`,
-          ALLOWED_HOST,
-          TOKEN
-        )
-      ).toEqual({ ok: false, reason: 'unparseable' })
+    it('8.4-UNIT-042 rejects a token in the port as token_in_authority, though a numeric token parses', () => {
+      const template = `https://${ALLOWED_HOST}:{clickToken}/`
+      // The parser alone would accept this token: the text check must catch it.
+      expect(new URL(template.replace('{clickToken}', '8443')).host).toBe(
+        `${ALLOWED_HOST}:8443`
+      )
+      for (const token of [TOKEN, '8443']) {
+        expect(buildAffiliateRedirectUrl(template, ALLOWED_HOST, token)).toEqual({
+          ok: false,
+          reason: 'token_in_authority',
+        })
+      }
     })
+
+    it('8.4-UNIT-044 rejects the percent-host template for a minted token that decodes to an allowed host', () => {
+      // CodeRabbit's case: a real minted token that starts with `6a` turns
+      // `%{clickToken}` into `%6a`, which the parser decodes to `j`, so this one
+      // token lands under the allowed host while the sweep's probes cannot parse.
+      const template = `https://%{clickToken}.${ALLOWED_HOST}/`
+      const mintedToken = '6aws6JOqeN6O900IMvrTKBaGNt5ESh1RgsdgG7HS5gQ'
+      expect(
+        new URL(template.replace('{clickToken}', mintedToken)).hostname.endsWith(
+          `.${ALLOWED_HOST}`
+        )
+      ).toBe(true)
+
+      for (const token of [mintedToken, 'catalogValidationProbe']) {
+        expect(buildAffiliateRedirectUrl(template, ALLOWED_HOST, token)).toEqual({
+          ok: false,
+          reason: 'token_in_authority',
+        })
+      }
+    })
+
+    it.each([
+      { name: 'a space in the host', template: 'https://exa mple.test/{clickToken}' },
+      { name: 'no scheme at all', template: 'not a url {clickToken}' },
+    ])(
+      '8.4-UNIT-045 reports $name as unparseable for every token, when neither probe parses',
+      ({ template }) => {
+        for (const token of [TOKEN, '6aws6JOqeN6O900IMvrTKBaGNt5ESh1RgsdgG7HS5gQ']) {
+          expect(buildAffiliateRedirectUrl(template, ALLOWED_HOST, token)).toEqual({
+            ok: false,
+            reason: 'unparseable',
+          })
+        }
+      }
+    )
 
     it.each([
       { name: 'the path', template: `https://${ALLOWED_HOST}/p/{clickToken}` },
       { name: 'the query', template: `https://${ALLOWED_HOST}/shop?cc={clickToken}` },
       { name: 'the fragment', template: `https://${ALLOWED_HOST}/shop#{clickToken}` },
+      {
+        name: 'the path right after the host',
+        template: `https://${ALLOWED_HOST}/{clickToken}`,
+      },
+      {
+        name: 'the path after a backslash, which https reads as a slash',
+        template: `https://${ALLOWED_HOST}\\{clickToken}`,
+      },
+      {
+        name: 'the query right after the host',
+        template: `https://${ALLOWED_HOST}?{clickToken}`,
+      },
+      {
+        name: 'the path behind leading spaces',
+        template: `  https://${ALLOWED_HOST}/p/{clickToken}`,
+      },
     ])('8.4-UNIT-043 accepts the token in $name', ({ template }) => {
       const result = buildAffiliateRedirectUrl(template, ALLOWED_HOST, TOKEN)
       expect(result.ok).toBe(true)

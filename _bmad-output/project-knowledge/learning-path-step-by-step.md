@@ -24307,8 +24307,13 @@ back after the next passing run.
   ritual hides it before the weekly run.
 - Validation is string rules only. No request goes to a partner host. A placeholder in the URL
   authority is rejected (`token_in_authority`), so the verdict does not depend on the token.
+  Two checks guard it: the raw template's scheme and authority span, and two parse probes. The
+  text check matters because a probe can fail to parse where a minted token parses, as with
+  `%{clickToken}` decoding a token's first two hex digits into a host letter.
 - The hosted wardrobe worker's maintenance loop owns the weekly run (an hourly tick under a
-  week-long Redis lock); the general worker has no hosted target.
+  week-long Redis lock); the general worker has no hosted target. A failed run releases its own
+  lock with a compare-and-delete, and a release that fails is retried before the next
+  acquisition, or the week-long lock would block every retry.
 
 **Hard-won lessons from the implementation and code review of this story**
 
@@ -24370,7 +24375,13 @@ CC-8.4 and closes deferred-work entries L30 and L37 (PRD NFR Integration 2).
   in UTC and the job routing.
 - [Wardrobe maintenance spec](../../apps/api/src/workers/wardrobe-maintenance.spec.ts) and
   [wardrobe bootstrap spec](../../apps/api/src/workers/wardrobe.bootstrap.spec.ts) cover the hosted
-  weekly task, its lock and its wiring.
+  weekly task, its lock, the release retried before the next acquisition, and its wiring.
+- [Maintenance lock integration](../../apps/api/integration/wardrobe-maintenance-lock.integration.spec.ts)
+  runs the release script on real Redis: it deletes only this copy's lock.
+- [Offer query plan](../../apps/api/integration/commerce-affiliate-offers-query-plan.integration.spec.ts)
+  shares a session advisory lock
+  ([volume lock helper](../../apps/api/integration/helpers/affiliate-catalog-volume-lock.ts)) with
+  the 2,000-offer validation case, so neither measures the other's rows.
 - [Web neutral card](../../playwright/tests/today-outfit-commerce-neutral.spec.ts) proves the card
   without the shop block, the 404 inline error with no navigation, and recovery.
 - [Commerce API journey](../../playwright/tests/api/commerce-affiliate.api.spec.ts) runs a broken

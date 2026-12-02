@@ -69,8 +69,11 @@ export interface MaintenanceLockRedis {
     ttlMs: number,
     flag: 'NX'
   ): Promise<'OK' | null>
-  /** Only a task with `releaseLockOnFailure` calls it, on the lock it just took. */
-  del(key: string): Promise<number>
+  /**
+   * Only a task with `releaseLockOnFailure` calls it, to run the ownership-checked release
+   * script on the lock this copy took.
+   */
+  eval(script: string, numKeys: 1, key: string, holder: string): Promise<unknown>
 }
 
 export const WARDROBE_MAINTENANCE_LOCK_PREFIX = 'wardrobe-maintenance'
@@ -90,7 +93,9 @@ export type WardrobeMaintenanceTaskName =
  * process that owns scheduled maintenance (the general worker has no hosted target). It ticks
  * hourly, but its lock lives a week less an hour in Redis, so every tick, restart or rollout
  * inside the week finds it held and skips: one run a week. A failed run releases its lock
- * (`releaseLockOnFailure`), so the next hourly tick retries instead of waiting a week.
+ * (`releaseLockOnFailure`), so the next hourly tick retries instead of waiting a week. When that
+ * release itself fails, the copy remembers it and retries the release before its next
+ * acquisition, so a Redis blip cannot leave the week-long lock blocking every retry.
  */
 export const WARDROBE_MAINTENANCE_TASKS = {
   'wardrobe-retention-purge': {
@@ -124,6 +129,29 @@ export const WARDROBE_MAINTENANCE_TASKS = {
     releaseLockOnFailure: boolean
   }
 >
+
+/** Deletes the lock only while it still holds this copy's value. */
+const RELEASE_OWNED_LOCK_SCRIPT = `if redis.call('get', KEYS[1]) == ARGV[1] then
+  return redis.call('del', KEYS[1])
+end
+return 0`
+
+/**
+ * Releases the task's lock when this copy still holds it, so a release that lands after the
+ * lock expired and another copy took it leaves that copy's lock alone. A Redis failure rejects.
+ */
+export async function releaseWardrobeMaintenanceLock(
+  redis: MaintenanceLockRedis,
+  task: WardrobeMaintenanceTaskName,
+  holder: string
+): Promise<void> {
+  await redis.eval(
+    RELEASE_OWNED_LOCK_SCRIPT,
+    1,
+    `${WARDROBE_MAINTENANCE_LOCK_PREFIX}:${task}`,
+    holder
+  )
+}
 
 /** Takes the task's lock; false when another copy holds it. A Redis failure rejects. */
 export async function acquireWardrobeMaintenanceLock(
@@ -209,6 +237,8 @@ export class WardrobeMaintenanceLoop {
   private readonly setTimer: (callback: () => void, ms: number) => NodeJS.Timeout
   private readonly clearTimer: (timer: NodeJS.Timeout) => void
   private readonly timers = new Map<WardrobeMaintenanceTaskName, NodeJS.Timeout>()
+  /** Tasks whose failure release did not reach Redis; retried before the next acquisition. */
+  private readonly pendingReleases = new Set<WardrobeMaintenanceTaskName>()
   private chain: Promise<void> = Promise.resolve()
   private stopped = true
 
@@ -261,6 +291,7 @@ export class WardrobeMaintenanceLoop {
   private async runTask(task: WardrobeMaintenanceTaskName): Promise<void> {
     const { logger, redis } = this.deps
     const events = MAINTENANCE_TASK_EVENTS[task]
+    if (this.pendingReleases.has(task) && !(await this.releaseLock(task))) return
     try {
       if (!(await acquireWardrobeMaintenanceLock(redis, task, this.holder))) {
         logger.info({ task }, 'wardrobe_maintenance_skipped_lock_held')
@@ -277,15 +308,28 @@ export class WardrobeMaintenanceLoop {
     } catch (error) {
       logger.error({ err: error, job: task }, events.failed)
       if (WARDROBE_MAINTENANCE_TASKS[task].releaseLockOnFailure) {
-        await redis
-          .del(`${WARDROBE_MAINTENANCE_LOCK_PREFIX}:${task}`)
-          .catch((releaseError) => {
-            logger.error(
-              { err: releaseError, task },
-              'wardrobe_maintenance_lock_release_failed'
-            )
-          })
+        await this.releaseLock(task)
       }
+    }
+  }
+
+  /**
+   * True once this copy's lock for the task is gone. A failed release is remembered, and the
+   * next tick retries it before acquiring: acquiring first would find this copy's own lock
+   * held and skip for the rest of the week.
+   */
+  private async releaseLock(task: WardrobeMaintenanceTaskName): Promise<boolean> {
+    try {
+      await releaseWardrobeMaintenanceLock(this.deps.redis, task, this.holder)
+      this.pendingReleases.delete(task)
+      return true
+    } catch (error) {
+      this.pendingReleases.add(task)
+      this.deps.logger.error(
+        { err: error, task },
+        'wardrobe_maintenance_lock_release_failed'
+      )
+      return false
     }
   }
 

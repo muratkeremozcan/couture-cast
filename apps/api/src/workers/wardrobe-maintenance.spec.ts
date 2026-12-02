@@ -18,7 +18,12 @@ import {
   type MaintenanceLockRedis,
 } from './wardrobe-maintenance'
 
-/** One Redis shared by every copy under test: `SET key value PX ttl NX`, keys expire by hand. */
+/**
+ * One Redis shared by every copy under test: `SET key value PX ttl NX`, keys expire by hand.
+ * `eval` plays the ownership-checked release (delete only while the key holds the caller's
+ * value); the script itself runs against real Redis in
+ * integration/wardrobe-maintenance-lock.integration.spec.ts.
+ */
 function sharedRedis() {
   const keys = new Map<string, { value: string; ttlMs: number }>()
   const calls: [string, string, number][] = []
@@ -30,13 +35,25 @@ function sharedRedis() {
       return Promise.resolve('OK' as const)
     }
   )
-  const dels: string[] = []
-  const del = vi.fn((key: string) => {
-    dels.push(key)
-    return Promise.resolve(keys.delete(key) ? 1 : 0)
-  })
-  const redis: MaintenanceLockRedis = { set, del }
-  return { redis, set, del, dels, keys, calls, expireAll: () => keys.clear() }
+  const evalScript = vi.fn(
+    (_script: string, _numKeys: 1, key: string, holder: string): Promise<unknown> => {
+      if (keys.get(key)?.value !== holder) return Promise.resolve(0)
+      keys.delete(key)
+      return Promise.resolve(1)
+    }
+  )
+  const redis: MaintenanceLockRedis = { set, eval: evalScript }
+  return {
+    redis,
+    set,
+    eval: evalScript,
+    /** Every release attempt as [key, holder], failed and foreign-holder ones included. */
+    releases: () =>
+      evalScript.mock.calls.map(([, , key, holder]): [string, string] => [key, holder]),
+    keys,
+    calls,
+    expireAll: () => keys.clear(),
+  }
 }
 
 function timers() {
@@ -359,7 +376,7 @@ describe('WardrobeMaintenanceLoop', () => {
     const lockFailure = new Error('redis down')
     const redis: MaintenanceLockRedis = {
       set: vi.fn().mockRejectedValue(lockFailure),
-      del: vi.fn().mockResolvedValue(0),
+      eval: vi.fn().mockResolvedValue(0),
     }
     const { loop, clock, sweeps, log } = loopFor(redis)
     loop.start()
@@ -463,7 +480,7 @@ describe('8.4 affiliate catalog validation on the hosted wardrobe loop', () => {
       },
       'affiliate_catalog_validation_completed'
     )
-    expect(shared.dels).toEqual([])
+    expect(shared.releases()).toEqual([])
     expect(shared.keys.has(LOCK_KEY)).toBe(true)
   })
 
@@ -518,7 +535,7 @@ describe('8.4 affiliate catalog validation on the hosted wardrobe loop', () => {
       expect.objectContaining({ err: failure, job: TASK }),
       'affiliate_catalog_validation_failed'
     )
-    expect(shared.dels).toEqual([LOCK_KEY])
+    expect(shared.releases()).toEqual([[LOCK_KEY, 'copy-a']])
     expect(shared.keys.has(LOCK_KEY)).toBe(false)
     expect(clock.armed().map((timer) => timer.ms)).toContain(3_600_000)
 
@@ -531,10 +548,10 @@ describe('8.4 affiliate catalog validation on the hosted wardrobe loop', () => {
     )
   })
 
-  it('8.4-UNIT-054 logs a failed lock release and keeps looping', async () => {
+  it('8.4-UNIT-054 logs a failed lock release, retries it on the next tick before acquiring, then runs', async () => {
     const shared = sharedRedis()
     const releaseFailure = new Error('redis gone')
-    shared.del.mockRejectedValueOnce(releaseFailure)
+    shared.eval.mockRejectedValueOnce(releaseFailure)
     const validation = catalog()
     validation.validateCatalog.mockRejectedValueOnce(new Error('database unavailable'))
     const { loop, clock, log } = loopFor(
@@ -554,7 +571,139 @@ describe('8.4 affiliate catalog validation on the hosted wardrobe loop', () => {
       { err: releaseFailure, task: TASK },
       'wardrobe_maintenance_lock_release_failed'
     )
+    // The week-long lock is still this copy's: acquiring first would skip all week.
+    expect(shared.keys.get(LOCK_KEY)?.value).toBe('copy-a')
     expect(clock.armed().map((timer) => timer.ms)).toContain(3_600_000)
+
+    shared.set.mockClear()
+    catalogTimer(clock)?.callback()
+    await flush()
+
+    expect(shared.releases()).toEqual([
+      [LOCK_KEY, 'copy-a'],
+      [LOCK_KEY, 'copy-a'],
+    ])
+    expect(shared.eval.mock.invocationCallOrder[1]).toBeLessThan(
+      shared.set.mock.invocationCallOrder[0] ?? 0
+    )
+    expect(validation.validateCatalog).toHaveBeenCalledTimes(2)
+    expect(log.info).toHaveBeenCalledWith(
+      expect.objectContaining({ job: TASK }),
+      'affiliate_catalog_validation_completed'
+    )
+    expect(log.info).not.toHaveBeenCalledWith(
+      { task: TASK },
+      'wardrobe_maintenance_skipped_lock_held'
+    )
+  })
+
+  it('8.4-UNIT-056 skips the tick while the remembered release keeps failing, and runs once it succeeds', async () => {
+    const shared = sharedRedis()
+    const releaseFailure = new Error('redis gone')
+    shared.eval
+      .mockRejectedValueOnce(releaseFailure)
+      .mockRejectedValueOnce(releaseFailure)
+    const validation = catalog()
+    validation.validateCatalog.mockRejectedValueOnce(new Error('database unavailable'))
+    const { loop, clock, log } = loopFor(
+      shared.redis,
+      retention(),
+      timers(),
+      logger(),
+      'copy-a',
+      validation
+    )
+    loop.start()
+
+    catalogTimer(clock)?.callback()
+    await flush()
+    shared.set.mockClear()
+
+    // Second tick: the retried release fails again, so the tick neither acquires nor runs.
+    catalogTimer(clock)?.callback()
+    await flush()
+    expect(shared.set).not.toHaveBeenCalled()
+    expect(validation.validateCatalog).toHaveBeenCalledOnce()
+    expect(
+      log.error.mock.calls.filter(
+        ([, event]) => event === 'wardrobe_maintenance_lock_release_failed'
+      )
+    ).toHaveLength(2)
+    expect(clock.armed().map((timer) => timer.ms)).toContain(3_600_000)
+
+    // Third tick: the release lands, the copy acquires normally and runs.
+    catalogTimer(clock)?.callback()
+    await flush()
+    expect(shared.set).toHaveBeenCalledOnce()
+    expect(validation.validateCatalog).toHaveBeenCalledTimes(2)
+    expect(shared.keys.get(LOCK_KEY)?.value).toBe('copy-a')
+
+    // Fourth tick: nothing is pending any more, so the held lock skips without a release.
+    catalogTimer(clock)?.callback()
+    await flush()
+    expect(shared.releases()).toHaveLength(3)
+    expect(validation.validateCatalog).toHaveBeenCalledTimes(2)
+    expect(log.info).toHaveBeenCalledWith(
+      { task: TASK },
+      'wardrobe_maintenance_skipped_lock_held'
+    )
+  })
+
+  it('8.4-UNIT-057 a late failure release leaves the lock another copy took after expiry', async () => {
+    const shared = sharedRedis()
+    let failRun: (error: Error) => void = () => undefined
+    const slow = catalog()
+    slow.validateCatalog.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        failRun = reject
+      })
+    )
+    const first = loopFor(shared.redis, retention(), timers(), logger(), 'copy-a', slow)
+    const second = loopFor(shared.redis, retention(), timers(), logger(), 'copy-b')
+    first.loop.start()
+    second.loop.start()
+
+    catalogTimer(first.clock)?.callback()
+    await flush()
+    expect(shared.keys.get(LOCK_KEY)?.value).toBe('copy-a')
+
+    // copy-a's run outlives its lock; copy-b takes the expired lock and runs.
+    shared.expireAll()
+    catalogTimer(second.clock)?.callback()
+    await flush()
+    expect(second.catalogValidation.validateCatalog).toHaveBeenCalledOnce()
+
+    failRun(new Error('database unavailable'))
+    await flush()
+
+    expect(shared.releases()).toEqual([[LOCK_KEY, 'copy-a']])
+    expect(shared.keys.get(LOCK_KEY)?.value).toBe('copy-b')
+  })
+
+  it('8.4-UNIT-058 a pending catalog release never holds back the wardrobe tasks', async () => {
+    const shared = sharedRedis()
+    shared.eval.mockRejectedValue(new Error('redis gone'))
+    const validation = catalog()
+    validation.validateCatalog.mockRejectedValueOnce(new Error('database unavailable'))
+    const { loop, clock, sweeps } = loopFor(
+      shared.redis,
+      retention(),
+      timers(),
+      logger(),
+      'copy-a',
+      validation
+    )
+    loop.start()
+
+    catalogTimer(clock)?.callback()
+    await flush()
+    clock
+      .armed()
+      .find((timer) => timer.ms === 30_000)
+      ?.callback()
+    await flush()
+
+    expect(sweeps.drainDeletions).toHaveBeenCalledOnce()
   })
 
   it('8.4-UNIT-055 a failed wardrobe sweep keeps its lock (only the catalog task releases)', async () => {
@@ -570,7 +719,7 @@ describe('8.4 affiliate catalog validation on the hosted wardrobe loop', () => {
       ?.callback()
     await flush()
 
-    expect(shared.dels).toEqual([])
+    expect(shared.releases()).toEqual([])
     expect(shared.keys.has('wardrobe-maintenance:wardrobe-deletion-drain')).toBe(true)
   })
 })

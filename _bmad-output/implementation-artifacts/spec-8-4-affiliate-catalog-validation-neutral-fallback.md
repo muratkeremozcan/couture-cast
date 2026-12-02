@@ -63,7 +63,8 @@ token in a health row or log line. Test data namespace work stays in CC-8.6.
    `buildAffiliateRedirectUrl(deep_link_template, partner.allowed_host, probe)` where `probe` is
    the fixed base64url-shaped string `catalogValidationProbe`. Unavailable when it returns
    `ok: false`; `failure_reason` is the returned reason. The shared validator rejects a
-   placeholder in the scheme, userinfo, host or port (`token_in_authority`), so its verdict does
+   placeholder in the scheme, userinfo, host or port (`token_in_authority`, judged on the raw
+   template's authority span and on two parse probes), so its verdict does
    not depend on the token and the probe agrees with every minted token.
 3. **Partner rule.** Every `CommercePartner` row, any status. Unavailable with
    `invalid_allowed_host` when the trimmed lowercase `allowed_host` is empty or differs from
@@ -88,8 +89,9 @@ token in a health row or log line. Test data namespace work stays in CC-8.6.
 6. **Schedule and hosted owner.** The hosted wardrobe worker's maintenance loop
    (`WARDROBE_MAINTENANCE_ENABLED=true`, `wardrobe-maintenance.ts`) owns the weekly run as task
    `affiliate-catalog-validation`: it ticks hourly, and its Redis lock lives a week less an hour,
-   so every tick, restart or rollout inside the week skips. A failed run releases the lock and
-   the next hourly tick retries. The general worker keeps a BullMQ copy for local development
+   so every tick, restart or rollout inside the week skips. A failed run releases the lock with
+   an ownership-checked compare-and-delete and the next hourly tick retries; a release that
+   fails is retried before the next acquisition. The general worker keeps a BullMQ copy for local development
    (`affiliate-catalog-validation` on `billing-reconciliation`, pattern `0 4 * * 1`, `tz: 'UTC'`,
    attempts 3), as it does for the wardrobe sweeps; the general worker has no hosted target and
    refuses to start where the hosted loop owns maintenance.
@@ -198,6 +200,14 @@ Reviewer (Codex, full review with Codex Security) at `f4b6e63a3c102a4a8e4e27ac83
 | P3 null reason accepted                   | low     | Builder: `IS NOT NULL` in both checks; TEA: rejection on both tables                          |
 | P3 real API journey weak neutral evidence | low     | TEA: same-outfit `shopThisLook: null` with no wildcard fallback                               |
 | P3 Playwright fixture DB safety           | low     | TEA: local-database guard, atomic fixture, nested `finally` for the lock                      |
+
+CodeRabbit (PR #340) at `5818c4fbe14dd8a943e3f7c62ad587041a7f0cf6`: 3 minor findings, all fixed.
+
+| Finding                                          | Verdict | Resolution                                                                              |
+| ------------------------------------------------ | ------- | --------------------------------------------------------------------------------------- |
+| Placeholder in authority passes when probes fail | medium  | Builder: raw authority-span check before the probes; TEA: percent, port, IPv6 cases     |
+| Failed lock release blocks a week                | low     | Builder: ownership-checked release, retried before the next acquisition; TEA: loop spec |
+| Schema probe hides unexpected DB errors          | low     | TEA: rethrow anything but a missing table, with its cause                               |
 
 ## Verification
 
