@@ -1,0 +1,124 @@
+// Learning path Step 119: Expo SDK 56 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
+//
+// Story 6.15c (PR 350 run 46964159053): a Maven Central 429 sent the Robolectric unit-test build to
+// scripts/ci/gradle-resolution-retry.mjs, whose mirror init script
+// (scripts/ci/gradle/maven-central-mirror.init.gradle) added a project repository, and the build's
+// settings (FAIL_ON_PROJECT_REPOS) refused it: the retry failed in half a second. This suite runs
+// the init script under real Gradle against one tiny Java build per repositories mode and requires
+// each to configure, with the mirror asked first wherever repositories are declared. Every CI
+// runner that runs it has Gradle; only a machine without Gradle skips it, and on CI a missing
+// Gradle fails.
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { describe, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const INIT_SCRIPT = fileURLToPath(
+  new URL('./gradle/maven-central-mirror.init.gradle', import.meta.url)
+)
+const GRADLE = process.env.GRADLE_BIN ?? 'gradle'
+const hasGradle =
+  spawnSync(GRADLE, ['--version'], { encoding: 'utf8', timeout: 120_000 }).status === 0
+const MIRROR = 'MavenCentralMirror'
+
+/** A Java build whose settings use `mode`; PREFER_PROJECT declares its repositories in the project. */
+function fixture(mode) {
+  const dir = fs.mkdtempSync(
+    path.join(os.tmpdir(), `cc615c-gradle-${mode.toLowerCase()}-`)
+  )
+  const settingsRepositories =
+    mode === 'PREFER_PROJECT' ? '' : 'repositories { mavenCentral() }'
+  fs.writeFileSync(
+    path.join(dir, 'settings.gradle'),
+    [
+      'dependencyResolutionManagement {',
+      `  repositoriesMode.set(RepositoriesMode.${mode})`,
+      `  ${settingsRepositories}`,
+      '}',
+      "rootProject.name = 'mirror-fixture'",
+      'gradle.settingsEvaluated { s ->',
+      "  println 'SETTINGS_REPOS=' + s.dependencyResolutionManagement.repositories*.name.join(',')",
+      '}',
+    ].join('\n')
+  )
+  fs.writeFileSync(
+    path.join(dir, 'build.gradle'),
+    [
+      "plugins { id 'java' }",
+      mode === 'PREFER_PROJECT' ? 'repositories { mavenCentral() }' : '',
+      "tasks.register('printRepositories') {",
+      '  def names = project.repositories*.name.join(",")',
+      "  doLast { println 'PROJECT_REPOS=' + names }",
+      '}',
+    ].join('\n')
+  )
+  return dir
+}
+
+function configure(dir, withInit = true) {
+  return spawnSync(
+    GRADLE,
+    [
+      '-p',
+      dir,
+      ...(withInit ? ['--init-script', INIT_SCRIPT] : []),
+      '--offline',
+      '--console=plain',
+      '-q',
+      'printRepositories',
+    ],
+    { encoding: 'utf8', timeout: 300_000 }
+  )
+}
+const line = (output, key) =>
+  (new RegExp(`^${key}=(.*)$`, 'm').exec(output)?.[1] ?? '').split(',').filter(Boolean)
+
+describe(
+  'the Maven Central mirror init script under Gradle',
+  { skip: !hasGradle && !process.env.CI && 'no Gradle on this machine' },
+  () => {
+    test('CI has Gradle to run this suite', () => {
+      assert.ok(hasGradle, `${GRADLE} --version failed`)
+    })
+
+    for (const mode of ['FAIL_ON_PROJECT_REPOS', 'PREFER_SETTINGS']) {
+      test(`${mode}: the build configures, the settings ask the mirror first, no project repository is added`, () => {
+        const dir = fixture(mode)
+        try {
+          const run = configure(dir)
+          assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`)
+          assert.deepEqual(line(run.stdout, 'SETTINGS_REPOS'), [MIRROR, 'MavenRepo'])
+          assert.deepEqual(line(run.stdout, 'PROJECT_REPOS'), [])
+        } finally {
+          fs.rmSync(dir, { recursive: true, force: true })
+        }
+      })
+    }
+
+    test('PREFER_PROJECT: the project repositories ask the mirror first', () => {
+      const dir = fixture('PREFER_PROJECT')
+      try {
+        const run = configure(dir)
+        assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`)
+        assert.deepEqual(line(run.stdout, 'PROJECT_REPOS'), [MIRROR, 'MavenRepo'])
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true })
+      }
+    })
+
+    test('the fixtures configure without the init script too, so the script is what is under test', () => {
+      const dir = fixture('FAIL_ON_PROJECT_REPOS')
+      try {
+        const run = configure(dir, false)
+        assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`)
+        assert.deepEqual(line(run.stdout, 'SETTINGS_REPOS'), ['MavenRepo'])
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true })
+      }
+    })
+  }
+)
