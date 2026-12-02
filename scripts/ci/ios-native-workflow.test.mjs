@@ -20,7 +20,9 @@ import {
   JOBS_WORKFLOW,
   LIVE_FONT_ARTIFACT,
   LIVE_FONT_EVIDENCE_JOB,
+  APP_RELEASE_PLIST,
   LIVE_FONT_INSTALL,
+  LIVE_FONT_RELEASE_PLIST,
   LIVE_FONT_JOB,
   LIVE_FONT_MERGE,
   LIVE_FONT_PREBUILD,
@@ -1255,8 +1257,24 @@ describe('the iOS live font-scale proof', () => {
       },
     ],
     [
+      'a Release plist check before the Release test build exists',
+      /upload it, then check the Release plist/,
+      (live) => {
+        const rows = live.steps
+        const [check] = rows.splice(
+          rows.findIndex((row) => row.id === 'release_plist'),
+          1
+        )
+        rows.splice(
+          rows.findIndex((row) => row.id === 'release_build'),
+          0,
+          check
+        )
+      },
+    ],
+    [
       'a live font proof uploaded before its scan',
-      /scan it, then upload it/,
+      /scan it, upload it/,
       (live) => {
         const rows = live.steps
         const [scan] = rows.splice(
@@ -1586,6 +1604,11 @@ describe('mandatory checks fail their step', () => {
     [LIVE_FONT_PREBUILD]: ['node', 'prebuild --platform ios'],
     [LIVE_FONT_RELEASE_BUILD]: ['node', 'build --platform ios --configuration Release'],
     [LIVE_FONT_INSTALL]: ['node', 'native-ios-startup-probe.mjs'],
+    [LIVE_FONT_RELEASE_PLIST]: [
+      'node',
+      'ios-release-local-network.mjs /tmp/cc68-ios-build',
+    ],
+    [APP_RELEASE_PLIST]: ['node', 'ios-release-local-network.mjs apps/mobile'],
     'xcrun simctl launch "$device" com.couturecast.story68': ['xcrun', 'simctl launch'],
     'node scripts/run-story68-native.mjs signin --platform ios --device "$device"': [
       'node',

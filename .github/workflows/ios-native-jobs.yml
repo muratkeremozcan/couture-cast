@@ -1043,6 +1043,15 @@ jobs:
           bash scripts/ci/check-accessibility-focus-builds.sh ios-app \
             "apps/mobile/ios/build/Build/Products/Release-iphonesimulator/$scheme.app/$scheme" apps/mobile/ios
 
+      # Learning path Step 111: Expo SDK 55 upgrade.
+      # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
+      # Story 6.15b decision 6: expo-dev-launcher's Release build phase must have stripped the local
+      # network usage text and Bonjour service it adds for a Debug build, from the built product.
+      - name: Check the Release app carries no local network keys
+        id: release_plist
+        if: ${{ !cancelled() && steps.app_build.outcome == 'success' }}
+        run: node scripts/ci/ios-release-local-network.mjs "apps/mobile/ios/build/Build/Products/Release-iphonesimulator/$scheme.app"
+
   # Story 6.15 AC3 on iOS: scripts/run-live-font-proof.mjs takes Home, Community, Settings and the
   # composer from large to extra-extra-extra-large, accessibility-medium and back to large on one
   # live launch of the Story 6.8 Release test build, against a cold launch at each size. That
@@ -1165,6 +1174,13 @@ jobs:
           path: ${{ runner.temp }}/live-font-ios/
           retention-days: 7
           if-no-files-found: error
+      # Story 6.15b decision 6 (learning path Step 111): the Release test build the proof ran
+      # carries none of the local network keys expo-dev-launcher adds for a Debug build. After the
+      # proof and its upload, so a failure here never costs the leg its evidence.
+      - name: Check the Release test build carries no local network keys
+        id: release_plist
+        if: ${{ !cancelled() && steps.release_build.outcome == 'success' }}
+        run: node scripts/ci/ios-release-local-network.mjs /tmp/cc68-ios-build/Build/Products/Release-iphonesimulator/CoutureCastStory68.app
       - *report_exits
       - *api_requests
       - *select_evidence

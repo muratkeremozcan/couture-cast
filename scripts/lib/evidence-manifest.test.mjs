@@ -51,6 +51,7 @@ function fixtureRepo(t) {
   write('scripts/run-live-font-proof.mjs', "import './lib/live-font-journey.mjs'\n")
   write('scripts/run-story68-native.mjs', '')
   write('scripts/ci/gradle-resolution-retry.mjs', '')
+  write('scripts/ci/android-live-font-legs.mjs', '')
   const commit = (message) => {
     git('add', '-A')
     git('commit', '-q', '-m', message)
@@ -185,6 +186,14 @@ test('every leg resolves on this repository and covers the app inputs', () => {
   const liveFont = writeManifest({ leg: 'live-font', requireClean: false }).inputs
   assert.ok('scripts/lib/live-font-scale-proof.mjs' in liveFont)
   assert.ok('scripts/lib/live-font-capture.mjs' in liveFont)
+  // Story 6.15b review finding 5: the Android CI launcher and its workflow decide which APK is
+  // built and installed and how the proof starts, so a change to either reruns the leg.
+  for (const file of [
+    'scripts/ci/android-live-font-legs.mjs',
+    'scripts/lib/android-adb-binary.mjs',
+    '.github/workflows/android-native.yml',
+  ])
+    assert.match(liveFont[file], /^[0-9a-f]{40}$/, file)
   const detectorFixture = 'playwright/support/fixtures/share-card-worker-portraits.png'
   assert.equal(liveFont[detectorFixture], objectId('HEAD', detectorFixture))
 })

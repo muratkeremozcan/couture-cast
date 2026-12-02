@@ -83,6 +83,7 @@ import {
 } from './lib/live-font-community-feed.mjs'
 import { ageWeatherSnapshot } from './lib/live-font-weather.mjs'
 import { androidAdbBinary } from './lib/android-adb-binary.mjs'
+import { screencapPng } from './lib/live-font-screencap.mjs'
 import { createSyncMaestro } from './lib/maestro-driver-sync.mjs'
 
 // Loaded by URL: the manifest module is a recorded input of the leg (evidence-manifest.mjs lists
@@ -275,7 +276,9 @@ function screenshot(name) {
       timeout: 60_000,
       killSignal: 'SIGKILL',
     })
-    fs.writeFileSync(file, shot.stdout, { mode: 0o600 })
+    // Story 6.15b: only a screencap that exited 0 with a whole PNG is written; anything else
+    // fails the capture (scripts/lib/live-font-screencap.mjs).
+    fs.writeFileSync(file, screencapPng(shot, name), { mode: 0o600 })
   } else run('xcrun', ['simctl', 'io', device, 'screenshot', file])
 }
 function persist(capture) {

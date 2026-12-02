@@ -78,7 +78,7 @@ describe('android-native.yml', () => {
       [RELEASE_JOB]: 120,
       [NETWORK_JOB]: 60,
       [GOOGLE_JOB]: 75,
-      [LIVE_FONT_JOB]: 120,
+      [LIVE_FONT_JOB]: 150,
     })
     for (const [name, limit] of Object.entries(LIMITS)) {
       assert.equal(workflow.jobs[name]['runs-on'], 'ubuntu-latest')
@@ -771,6 +771,58 @@ describe('android-native.yml android-live-font', () => {
     ['one leg cancelling the others', (w) => (live(w).strategy['fail-fast'] = true)],
   ])
     rejected(title, /one leg per build/, change)
+  // Review finding 5: approved evidence paths never collide across runs or attempts.
+  for (const [what, from] of [
+    [
+      'a proof directory shared by every run',
+      '-${{ github.run_id }}-${{ github.run_attempt }}',
+    ],
+    ['a proof directory shared by every attempt', '-${{ github.run_attempt }}'],
+  ])
+    rejected(what, /proof directory/, (w) => {
+      assert.ok(live(w).env.LIVE_FONT_PROOF.includes(from), from)
+      live(w).env.LIVE_FONT_PROOF = live(w).env.LIVE_FONT_PROOF.replace(from, '')
+    })
+  const manifest = (w) => row(w, (item) => item.id === 'input_manifest')
+  rejected('a proof without its input manifest', /the input manifest must exist/, (w) => {
+    live(w).steps = live(w).steps.filter((item) => item.id !== 'input_manifest')
+  })
+  rejected(
+    'a manifest written outside the proof',
+    /the input manifest does not execute/,
+    (w) => {
+      manifest(w).run = manifest(w).run.replace(
+        '"$LIVE_FONT_PROOF/manifest.json"',
+        '"$RUNNER_TEMP/manifest.json"'
+      )
+    }
+  )
+  rejected('a manifest of another leg', /the input manifest does not execute/, (w) => {
+    manifest(w).run = manifest(w).run.replace('--leg live-font', '--leg ios-build')
+  })
+  rejected(
+    'a manifest whose failure is ignored',
+    /the input manifest must exist/,
+    (w) => {
+      manifest(w).run = manifest(w).run.replace(
+        'manifest.json"',
+        'manifest.json" || true'
+      )
+    }
+  )
+  rejected(
+    'a manifest recorded after the install',
+    /before the install and the proof/,
+    (w) => {
+      const rows = live(w).steps
+      const [moved] = rows.splice(rows.indexOf(manifest(w)), 1)
+      rows.splice(
+        rows.findIndex((item) => item.uses === './.github/actions/install') + 1,
+        0,
+        moved
+      )
+    }
+  )
   rejected('a proof directory shared by every leg', /proof directory/, (w) => {
     live(w).env.LIVE_FONT_PROOF =
       '_bmad-output/test-artifacts/story-6-15/runs/live-font-ci/proof'

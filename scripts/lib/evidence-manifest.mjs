@@ -59,15 +59,22 @@ const STORY68_HARNESS = [
 
 export const LEGS = {
   'live-font': {
-    // The runner loads the manifest module by URL for the volatile-key proof.
+    // The runner loads the manifest module by URL for the volatile-key proof. Story 6.15b review
+    // finding 5: the Android CI legs launch the proof through android-live-font-legs.mjs (APK
+    // paths, build flags, launch order) from android-native.yml, so both are inputs too.
     paths: [
       ...SHARED_INPUTS,
       ...SERVER_INPUTS,
       ...HARNESS_DATA,
       'scripts/lib/evidence-manifest.mjs',
+      '.github/workflows/android-native.yml',
     ],
     globs: ['scripts/lib/live-font-*'],
-    entries: ['scripts/run-live-font-proof.mjs', ...STORY68_HARNESS],
+    entries: [
+      'scripts/run-live-font-proof.mjs',
+      'scripts/ci/android-live-font-legs.mjs',
+      ...STORY68_HARNESS,
+    ],
   },
   'ios-build': {
     paths: [...SHARED_INPUTS, ...SERVER_INPUTS, ...HARNESS_DATA],

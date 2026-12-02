@@ -100,6 +100,12 @@ export const LIVE_FONT_RELEASE_BUILD =
 // probe and every capture fails as live_font_text_probe_missing (nightly run 43707223465).
 export const LIVE_FONT_PROBE_ENV = Object.freeze({ COUTURE_TEXT_LAYOUT_PROBE: '1' })
 export const LIVE_FONT_INSTALL = `node scripts/ci/native-ios-startup-probe.mjs --for-native-flow --app ${IOS_RELEASE_APP}`
+// Learning path Step 111 (#step-111-expo-sdk-55-upgrade), Story 6.15b decision 6 and review
+// finding 3: each built Release app carries neither local network key expo-dev-launcher adds for
+// a Debug build, read from the product (scripts/ci/ios-release-local-network.mjs).
+export const LIVE_FONT_RELEASE_PLIST = `node scripts/ci/ios-release-local-network.mjs ${IOS_RELEASE_APP}`
+export const APP_RELEASE_PLIST =
+  'node scripts/ci/ios-release-local-network.mjs "apps/mobile/ios/build/Build/Products/Release-iphonesimulator/$scheme.app"'
 export const LIVE_FONT_PROOF = `node scripts/run-live-font-proof.mjs --platform ios --device "$device" --build release --screens "$SCREEN" --out ${LIVE_FONT_OUT}`
 export const LIVE_FONT_SCAN = `node scripts/ci/native-ios-app-secret-scan.mjs ${LIVE_FONT_OUT} "$CC68_HARNESS_DIR"`
 const LIVE_FONT_SCAN_IF = "${{ !cancelled() && steps.live_font.outcome != 'skipped' }}"
@@ -310,6 +316,12 @@ export const MANDATORY = [
       'bash scripts/ci/check-accessibility-focus-builds.sh ios-app "apps/mobile/ios/build/Build/Products/Release-iphonesimulator/$scheme.app/$scheme" apps/mobile/ios',
     ],
   ],
+  [
+    'ios-app-build',
+    (step) => step.id === 'release_plist',
+    "${{ !cancelled() && steps.app_build.outcome == 'success' }}",
+    [APP_RELEASE_PLIST],
+  ],
   // PR 237 review P1: the prebuild links the probe, so it is as mandatory as the build.
   [LIVE_FONT_JOB, (step) => step.id === 'prebuild', undefined, [LIVE_FONT_PREBUILD]],
   [
@@ -317,6 +329,12 @@ export const MANDATORY = [
     (step) => step.id === 'release_build',
     undefined,
     [LIVE_FONT_RELEASE_BUILD],
+  ],
+  [
+    LIVE_FONT_JOB,
+    (step) => step.id === 'release_plist',
+    "${{ !cancelled() && steps.release_build.outcome == 'success' }}",
+    [LIVE_FONT_RELEASE_PLIST],
   ],
   [LIVE_FONT_JOB, runs('native-ios-startup-probe.mjs'), undefined, [LIVE_FONT_INSTALL]],
   [
@@ -940,12 +958,13 @@ function liveFontProblems(job, check) {
     at((step) => step.id === 'live_font'),
     at((step) => step.id === 'live_font_scan'),
     at(liveFontUpload),
+    at((step) => step.id === 'release_plist'),
   ]
   check(
     order.every(
       (index, position) => index >= 0 && (position === 0 || index > order[position - 1])
     ),
-    `${LIVE_FONT_JOB}: prebuild, build the Release test build, install it, sign in, run the proof, scan it, then upload it`
+    `${LIVE_FONT_JOB}: prebuild, build the Release test build, install it, sign in, run the proof, scan it, upload it, then check the Release plist`
   )
   // PR 237 review P1: the body is the one command, so no inline assignment, unset or export can
   // change the variable the step's env sets.

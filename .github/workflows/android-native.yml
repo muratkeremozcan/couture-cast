@@ -27,9 +27,11 @@
 #   android-live-font         Story 6.15b AC3 (learning path Step 111): the live font-scale proof
 #                             (scripts/run-live-font-proof.mjs) on an API 36 emulator, eight legs,
 #                             one per build (Release proof build, debug client) and screen
-#                             (scripts/ci/android-live-font-legs.mjs). Each uploads its proof dir as
+#                             (scripts/ci/android-live-font-legs.mjs). A Release leg signs in on
+#                             the debug client and installs the Release build over it. Each uploads
+#                             its proof dir, input manifest included, as
 #                             android-live-font-proof-<build>-<screen>. About 55 to 90 minutes a
-#                             leg; limit 120.
+#                             leg, a Release leg about 12 more; limit 150.
 #
 # Every emulator job stops the build's Gradle and Kotlin daemons before the emulator boots
 # (scripts/ci/stop-gradle-daemons.sh): they held about 5.5 GB of the runner's 16 GB through the
@@ -375,18 +377,23 @@ jobs:
   # build and screen (scripts/ci/android-live-font-legs.mjs): the Release proof build (loopback
   # proof profile) and the debug development client on this job's Metro, both with the text layout
   # probe linked. The Release build embeds the anon key of this job's own Supabase stack and the
-  # cached development client links no probe, so each leg builds the app it tests, before the
-  # emulator boots, then stops the build's daemons. Each leg
-  # takes about 55 to 90 minutes: setup 12, the prebuild and build 12 to 20 (Gradle reads main's
-  # cache), the services, image and emulator boot 5, install and sign-in 3, the proof 20 to 45 for
-  # its screen; limit 120. It cannot fit the 20-minute PR job ceiling, which binds pull request
-  # jobs only, so it never runs on one. A screen whose residual no reviewed entry approves for the
-  # build's React Native version fails its leg and writes live-font-residual-baselines.proposed.json
-  # into its proof, which the scan below clears for upload with the report and captures.
+  # cached development client links no probe, so each leg builds the apps it tests, before the
+  # emulator boots, then stops the build's daemons. A Release leg signs in on the debug client and
+  # installs the Release proof build over it (review finding 2: a fresh Release sign-in timed out
+  # in two of three attempts), so it builds both. A leg takes about 55 to 90 minutes, a Release leg
+  # about 12 more: setup 12, the prebuilds and builds 12 to 20 each (Gradle reads main's cache),
+  # the services, image and emulator boot 5, install and sign-in 3, the proof 20 to 45 for its
+  # screen; limit 150. It cannot fit the 20-minute PR job ceiling, which binds pull request jobs
+  # only, so it never runs on one. The leg records its input manifest (evidence-manifest.mjs) into
+  # its run-specific proof directory before anything is installed or built, and fails unless the
+  # report names its build, label, screen and the installed React Native. A screen whose residual
+  # no reviewed entry approves for that version fails its leg and writes
+  # live-font-residual-baselines.proposed.json into its proof, which the scan below clears for
+  # upload with the report, the manifest and the captures.
   android-live-font:
     name: Android live font scale (${{ matrix.build }}, ${{ matrix.screen }})
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -398,7 +405,7 @@ jobs:
       MAESTRO_CLI_NO_ANALYTICS: '1'
       LIVE_FONT_BUILD: ${{ matrix.build }}
       LIVE_FONT_SCREEN: ${{ matrix.screen }}
-      LIVE_FONT_PROOF: _bmad-output/test-artifacts/story-6-15/runs/live-font-ci/android-${{ matrix.build }}-${{ matrix.screen }}/proof
+      LIVE_FONT_PROOF: _bmad-output/test-artifacts/story-6-15/runs/live-font-ci/android-${{ matrix.build }}-${{ matrix.screen }}-${{ github.run_id }}-${{ github.run_attempt }}/proof
     steps:
       - uses: actions/checkout@v4
       # First step after checkout: every later step reads the CI Supabase ports
@@ -410,6 +417,13 @@ jobs:
       # Loads the cached Supabase images while the dependencies install.
       - name: Preload the Supabase images
         uses: ./.github/actions/preload-supabase-images
+      # Review finding 5 (CX-10): the leg's inputs at this commit, recorded on the clean checkout
+      # before anything is installed or built, uploaded with the proof.
+      - name: Record the live font input manifest
+        id: input_manifest
+        run: |
+          mkdir -p "$LIVE_FONT_PROOF"
+          node scripts/lib/evidence-manifest.mjs write --leg live-font --out "$LIVE_FONT_PROOF/manifest.json"
       - name: Setup Node environment
         uses: ./.github/actions/install
         with:
@@ -461,15 +475,17 @@ jobs:
           node scripts/e2e-share-card/prepare.mjs
           node scripts/lib/story68-built-render.mjs
           node scripts/maestro-install.mjs
-      - name: Generate the proof build's native project
+      - name: Generate the debug client's native project
         id: prebuild
         run: node scripts/ci/android-live-font-legs.mjs prebuild
       - name: Fetch the Gradle wrapper
         run: bash scripts/ci/fetch-gradle-wrapper.sh apps/mobile/android
-      # Through the harness, which stages Worklets for the build (scripts/lib/story68-worklets-staging.mjs).
-      - name: Build the proof build
+      # Through the harness, which stages Worklets for each build
+      # (scripts/lib/story68-worklets-staging.mjs): the debug client, and on a Release leg the
+      # Release proof build after a clean prebuild, the debug client kept in RUNNER_TEMP.
+      - name: Build the leg's apps
         id: live_font_build
-        timeout-minutes: 40
+        timeout-minutes: 70
         run: node scripts/ci/android-live-font-legs.mjs build
       - name: Stop the build's Gradle and Kotlin daemons
         run: bash scripts/ci/stop-gradle-daemons.sh apps/mobile/android

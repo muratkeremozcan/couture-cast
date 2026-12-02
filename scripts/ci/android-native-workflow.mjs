@@ -51,7 +51,7 @@ export const LIMITS = {
   [RELEASE_JOB]: 120,
   [NETWORK_JOB]: 60,
   [GOOGLE_JOB]: 75,
-  [LIVE_FONT_JOB]: 120,
+  [LIVE_FONT_JOB]: 150,
 }
 export const JOBS = [RELEASE_JOB, NETWORK_JOB, GOOGLE_JOB, LIVE_FONT_JOB]
 const NIGHTLY = /^([0-5]?\d) ([01]?\d|2[0-3]) \* \* \*$/
@@ -144,7 +144,15 @@ export const NETWORK_APK =
 // Story 6.15b AC3 (learning path Step 111): the live font legs. Each leg's proof directory is the
 // one android-live-font-legs.mjs writes, so a proposed residual entry names the directory its
 // artifact restores.
-export const LIVE_FONT_PROOF = `${LIVE_FONT_PROOF_ROOT}/android-\${{ matrix.build }}-\${{ matrix.screen }}/proof`
+// Review finding 5: one directory per leg and run, so approved evidence paths never collide.
+export const LIVE_FONT_RUN_ID = '${{ github.run_id }}-${{ github.run_attempt }}'
+export const LIVE_FONT_PROOF = `${LIVE_FONT_PROOF_ROOT}/android-\${{ matrix.build }}-\${{ matrix.screen }}-${LIVE_FONT_RUN_ID}/proof`
+// Review finding 5 (CX-10): the leg's input manifest, written on the clean checkout before the
+// install, inside the proof directory the artifact uploads.
+export const LIVE_FONT_MANIFEST = [
+  'mkdir -p "$LIVE_FONT_PROOF"',
+  'node scripts/lib/evidence-manifest.mjs write --leg live-font --out "$LIVE_FONT_PROOF/manifest.json"',
+]
 export const LIVE_FONT_ENV = {
   PLAYWRIGHT_SKIP_DB_RESET: 'true',
   CC68_HARNESS_DIR: '_bmad-output/test-artifacts/story-6-8/runtime',
@@ -490,7 +498,27 @@ function googleProblems(job, script, check) {
  */
 function liveFontProblems(job, check) {
   liveFontLegProblems(job, check)
+  liveFontManifestProblems(job, check)
   liveFontStepProblems(job, check)
+}
+
+/** The input manifest, recorded into the proof directory before the install changes the tree. */
+function liveFontManifestProblems(job, check) {
+  const manifest = steps(job).find((step) => step.id === 'input_manifest')
+  stepProblems(
+    `${LIVE_FONT_JOB}: the input manifest`,
+    manifest,
+    undefined,
+    LIVE_FONT_MANIFEST,
+    check
+  )
+  const at = indexOf(job, (step) => step === manifest)
+  check(
+    at >= 0 &&
+      at < indexOf(job, (step) => step.uses === './.github/actions/install') &&
+      at < indexOf(job, (step) => step.id === 'live_font'),
+    `${LIVE_FONT_JOB}: record the input manifest before the install and the proof`
+  )
 }
 
 /** One leg per build and screen, each with its own proof directory. */
@@ -505,10 +533,10 @@ function liveFontLegProblems(job, check) {
   )
   check(
     same(job?.env, LIVE_FONT_ENV) &&
-      LIVE_FONT_PROOF.replace('${{ matrix.build }}', 'debug').replace(
-        '${{ matrix.screen }}',
-        'home'
-      ) === proofDir({ build: 'debug', screen: 'home' }),
+      LIVE_FONT_PROOF.replace('${{ matrix.build }}', 'debug')
+        .replace('${{ matrix.screen }}', 'home')
+        .replace(LIVE_FONT_RUN_ID, '1-1') ===
+        proofDir({ build: 'debug', screen: 'home' }, '1-1'),
     `${LIVE_FONT_JOB}: the leg's build, screen and proof directory (${LIVE_FONT_PROOF}) come from its matrix`
   )
 }
