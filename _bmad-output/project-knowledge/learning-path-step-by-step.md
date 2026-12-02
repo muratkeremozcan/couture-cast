@@ -25120,8 +25120,12 @@ story starts from a trusted base.
 - A private Maestro flow deletes its output because it carries a sign-in code. A failed one now
   leaves `failed-private-flow.json`: command types, statuses and test IDs, never a value.
 - One runner got "Could not find" from Maven Central for four minutes while others resolved the
-  same artifacts. The Gradle retry now adds Google's Maven Central mirror, and the native legs
-  list that init script as an input.
+  same artifacts, and Gradle stops at a repository that answers 429, so a mirror placed last is
+  never asked. On a retry only, Google's Maven Central mirror goes first in every repository
+  list; it holds only Central coordinates, so Google Maven artifacts still come from Google. The
+  native legs list that init script as an input. The modal system bars and accessibility focus
+  modules moved their Robolectric test dependency from 4.11.1 to 4.16.1, the version every other
+  module already used.
 
 **Story/Task mapping**
 
@@ -25172,7 +25176,7 @@ story starts from a trusted base.
 - [Closed Maestro trace test](../../scripts/lib/maestro-closed-trace.test.mjs) proves the failure
   record copies no text, input or variable.
 - [Gradle resolution retry test](../../scripts/ci/gradle-resolution-retry.test.mjs) adds the
-  mirror only on the retry after a miss.
+  mirror only on a retry, ahead of every declared repository.
 
 **Evidence boundaries**
 
