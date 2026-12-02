@@ -1,4 +1,8 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common'
+import {
+  BadRequestException,
+  ForbiddenException,
+  UnauthorizedException,
+} from '@nestjs/common'
 import { describe, expect, it, vi } from 'vitest'
 import type {
   GuardianConsentRevokeResponse,
@@ -9,6 +13,7 @@ import type {
 import { GuardianController } from './guardian.controller'
 import type { GuardianService } from './guardian.service'
 import type { RequestAuthContext } from '../auth/security.types'
+import type { AccessTokenIdentityService } from '../auth/access-token-identity.service'
 
 const createController = () => {
   const inviteGuardian =
@@ -21,7 +26,11 @@ const createController = () => {
     >()
   const acceptInvitation =
     vi.fn<
-      (token: string, ipAddress?: string) => Promise<GuardianInvitationAcceptResponse>
+      (
+        token: string,
+        guardian: { identity: unknown; accessToken: string },
+        ipAddress?: string
+      ) => Promise<GuardianInvitationAcceptResponse>
     >()
   const revokeConsent =
     vi.fn<
@@ -37,14 +46,34 @@ const createController = () => {
     revokeConsent,
   } as unknown as GuardianService
 
+  // Story 8.1 AC7: the teen bearer resolves to teen-1; the guardian bearer is verified for
+  // guardian2@example.com.
+  const resolveIdentity = vi.fn().mockResolvedValue({ userId: 'teen-1', role: 'teen' })
+  const guardianIdentity = {
+    authUserId: 'auth-guardian-2',
+    email: 'guardian2@example.com',
+    appMetadata: {},
+  }
+  const readVerifiedSupabaseIdentity = vi.fn().mockResolvedValue(guardianIdentity)
+  const identityService = {
+    resolveIdentity,
+    readVerifiedSupabaseIdentity,
+  } as unknown as AccessTokenIdentityService
+
   return {
     inviteGuardian,
     acceptInvitation,
     revokeConsent,
     guardianService,
-    controller: new GuardianController(guardianService),
+    resolveIdentity,
+    readVerifiedSupabaseIdentity,
+    guardianIdentity,
+    controller: new GuardianController(guardianService, identityService),
   }
 }
+
+const TEEN_BEARER = 'Bearer teen-session'
+const GUARDIAN_BEARER = 'Bearer guardian-session'
 
 describe('GuardianController', () => {
   const guardianAuthContext: RequestAuthContext = {
@@ -65,7 +94,7 @@ describe('GuardianController', () => {
       deliveryQueued: true,
     })
 
-    const result = await controller.inviteGuardian({
+    const result = await controller.inviteGuardian(TEEN_BEARER, {
       teenId: 'teen-1',
       guardianEmail: 'guardian@example.com',
       consentLevel: 'read_only',
@@ -79,19 +108,59 @@ describe('GuardianController', () => {
     expect(result.deliveryQueued).toBe(true)
   })
 
-  it('rejects invalid invitation payloads', () => {
+  it('rejects invalid invitation payloads', async () => {
     const { controller } = createController()
 
-    expect(() =>
-      controller.inviteGuardian({
+    await expect(
+      controller.inviteGuardian(TEEN_BEARER, {
         teenId: '',
         guardianEmail: 'not-an-email',
       })
-    ).toThrow(BadRequestException)
+    ).rejects.toThrow(BadRequestException)
+  })
+
+  // Story 8.1 AC7: the accept token goes back only to the teen the invitation belongs to.
+  it('refuses an invitation without a bearer and returns no link', async () => {
+    const { controller, inviteGuardian } = createController()
+
+    await expect(
+      controller.inviteGuardian(undefined, {
+        teenId: 'teen-1',
+        guardianEmail: 'guardian@example.com',
+      })
+    ).rejects.toThrow(UnauthorizedException)
+    expect(inviteGuardian).not.toHaveBeenCalled()
+  })
+
+  it('refuses an invitation for a teen the bearer is not', async () => {
+    const { controller, inviteGuardian, resolveIdentity } = createController()
+    resolveIdentity.mockResolvedValue({ userId: 'someone-else', role: 'teen' })
+
+    await expect(
+      controller.inviteGuardian(TEEN_BEARER, {
+        teenId: 'teen-1',
+        guardianEmail: 'guardian@example.com',
+      })
+    ).rejects.toThrow(ForbiddenException)
+    expect(inviteGuardian).not.toHaveBeenCalled()
+  })
+
+  it('refuses an accept without a bearer before reading the token', async () => {
+    const { controller, acceptInvitation, readVerifiedSupabaseIdentity } =
+      createController()
+
+    await expect(
+      controller.acceptInvitation(undefined, { token: 'signed-token' }, {
+        headers: {},
+        ip: '127.0.0.1',
+      } as never)
+    ).rejects.toThrow(UnauthorizedException)
+    expect(readVerifiedSupabaseIdentity).not.toHaveBeenCalled()
+    expect(acceptInvitation).not.toHaveBeenCalled()
   })
 
   it('accepts invitations with the caller IP address', async () => {
-    const { controller, acceptInvitation } = createController()
+    const { controller, acceptInvitation, guardianIdentity } = createController()
     acceptInvitation.mockResolvedValue({
       teenId: 'teen-2',
       teenEmail: 'teen2@example.com',
@@ -101,12 +170,17 @@ describe('GuardianController', () => {
       grantedAt: '2026-04-17T06:00:00.000Z',
     })
 
-    const result = await controller.acceptInvitation({ token: 'signed-token' }, {
-      headers: {},
-      ip: '203.0.113.44',
-    } as never)
+    const result = await controller.acceptInvitation(
+      GUARDIAN_BEARER,
+      { token: 'signed-token' },
+      { headers: {}, ip: '203.0.113.44' } as never
+    )
 
-    expect(acceptInvitation).toHaveBeenCalledWith('signed-token', '203.0.113.44')
+    expect(acceptInvitation).toHaveBeenCalledWith(
+      'signed-token',
+      { identity: guardianIdentity, accessToken: 'guardian-session' },
+      '203.0.113.44'
+    )
     expect(result.guardianId).toBe('guardian-2')
   })
 
@@ -121,25 +195,29 @@ describe('GuardianController', () => {
       grantedAt: '2026-04-17T06:00:00.000Z',
     })
 
-    await controller.acceptInvitation({ token: 'signed-token' }, {
+    await controller.acceptInvitation(GUARDIAN_BEARER, { token: 'signed-token' }, {
       headers: {
         'x-forwarded-for': '198.51.100.10, 203.0.113.44',
       },
       ip: '10.0.0.1',
     } as never)
 
-    expect(acceptInvitation).toHaveBeenCalledWith('signed-token', '198.51.100.10')
+    expect(acceptInvitation).toHaveBeenCalledWith(
+      'signed-token',
+      expect.anything(),
+      '198.51.100.10'
+    )
   })
 
-  it('rejects invalid accept payloads', () => {
+  it('rejects invalid accept payloads', async () => {
     const { controller } = createController()
 
-    expect(() =>
-      controller.acceptInvitation({ token: '' }, {
+    await expect(
+      controller.acceptInvitation(GUARDIAN_BEARER, { token: '' }, {
         headers: {},
         ip: '127.0.0.1',
       } as never)
-    ).toThrow(BadRequestException)
+    ).rejects.toThrow(BadRequestException)
   })
 
   it('revokes guardian consent for matching authenticated guardians', async () => {

@@ -28,6 +28,7 @@ import {
   readWorkspaceDependencies,
   selectLanes,
 } from './lanes.mjs'
+import { CENSUS_ROOTS, censusFiles } from './synthetic-account-census.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const dependencies = readWorkspaceDependencies(root)
@@ -172,6 +173,11 @@ const STARTS = {
     'packages/utils/src/sample-wardrobe/garment-subtypes.ts',
     'packages/utils/test/fixtures/garment-cutouts/plain.jpg',
   ],
+  'db-drift': [
+    'packages/db/prisma/schema.prisma',
+    'packages/db/prisma/migrations/20260101000000_x/migration.sql',
+    'packages/db/scripts/prepare-shadow-database.mjs',
+  ],
   contract: [
     'apps/api/src/main.ts',
     'pact/consumer.pact.spec.ts',
@@ -247,6 +253,8 @@ const EXPECTED_SKIPS = {
   'year-ahead': [204, 192, 148],
   community: [204, 199, 192, 148],
   'garment-tagging-model': [209, 208, 204, 199, 192, 180, 148],
+  // Story 8.8: only #208 changed packages/db (a migration).
+  'db-drift': [209, 204, 202, 199, 192, 180, 148],
   contract: [204, 199, 192, 148],
   'web-e2e': [204, 199, 192],
   preview: [204, 199, 192],
@@ -509,6 +517,9 @@ const CODE = /\.(m?[jt]sx?|cjs)$/
 const NAMES_WITHOUT_READING = new Set([
   'scripts/ci/lanes.mjs',
   'scripts/lib/mobile-e2e-flow-state.mjs',
+  // Its node:test suite runs it on a throwaway repository; the repository scan itself runs in
+  // the typecheck job, which the census-wakes-typecheck test below holds to every tree it reads.
+  'scripts/ci/synthetic-account-census.mjs',
 ])
 
 /**
@@ -851,4 +862,29 @@ test('a plan that fails to compute runs every lane and still writes its outputs'
   assert.ok(everyLaneRuns(plan))
   assert.match(plan.maestro.reason, /could not be computed/)
   assert.ok(Object.values(written).every(Boolean))
+})
+
+test('every tree the synthetic account census reads wakes the typecheck job that runs it', () => {
+  const workflow = readFileSync(
+    path.join(root, '.github/workflows/pr-checks.yml'),
+    'utf8'
+  )
+  const typecheckJob = workflow.slice(
+    workflow.indexOf('\n  typecheck:\n'),
+    workflow.indexOf('\n  lint:\n')
+  )
+  assert.match(typecheckJob, /run: node scripts\/ci\/synthetic-account-census\.mjs/)
+  const scanned = [
+    ...censusFiles(root),
+    ...tracked.filter((file) => file.startsWith('packages/db/prisma/seeds/')),
+  ]
+  for (const prefix of CENSUS_ROOTS)
+    assert.ok(
+      scanned.some((file) => file.startsWith(prefix)),
+      `nothing scanned under ${prefix}`
+    )
+  const asleep = scanned.filter(
+    (file) => !classify(file, inputs).lanes.includes('typecheck')
+  )
+  assert.deepEqual(asleep, [], 'these census inputs do not wake the typecheck job')
 })

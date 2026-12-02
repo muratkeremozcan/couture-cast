@@ -4,6 +4,7 @@ import { Server, type Socket } from 'socket.io'
 import { ForbiddenException, UnauthorizedException } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
 import type { AccessTokenIdentityService } from '../modules/auth/access-token-identity.service.js'
+import type { GuardianConsentStateService } from '../modules/auth/guardian-consent-state.service.js'
 import type { CommunityAccessService } from '../modules/community/community-access.service.js'
 import {
   CommunityAuthorizationBudget,
@@ -13,6 +14,14 @@ import {
 import type { CommunityStreamRepository } from '../modules/community/community-stream.repository.js'
 import { createBaseLogger } from '../logger/pino.config.js'
 import { communityRealtimeInstance } from './community-realtime-instance.js'
+import { attachPremiumRealtime } from './premium-realtime.js'
+import {
+  HandshakeRefused,
+  REALTIME_CONNECTION_CAP_MS,
+  acceptHandshake,
+  failureReason,
+  shareRealtimeDependencies,
+} from './realtime-handshake.js'
 
 export type CommunityRealtimeDependencies = {
   prisma: PrismaClient
@@ -20,6 +29,8 @@ export type CommunityRealtimeDependencies = {
   access: Pick<CommunityAccessService, 'assert'> &
     Partial<Pick<CommunityAccessService, 'authorize'>>
   streams: Pick<CommunityStreamRepository, 'assist'>
+  /** CC-8.5 F11: the teen consent check `/premium` applies, as the commerce GETs do. */
+  consent?: Pick<GuardianConsentStateService, 'canTeenAccess'>
   origins: string[]
   release?: () => Promise<void>
 }
@@ -49,66 +60,18 @@ const revalidationInterval = () => 4000 + Math.random() * 2000
  * Supabase Auth plus at most two single-row reads.
  */
 const DATABASE_CONNECTIONS = 5
-/** Why a check failed, for logs: an error class or code, never an identifier. */
-function failureReason(error: unknown): string {
-  if (error instanceof ForbiddenException) return 'denied'
-  const cause: unknown =
-    error && typeof error === 'object' && 'cause' in error ? error.cause : undefined
-  for (const candidate of [error, cause])
-    if (
-      candidate &&
-      typeof candidate === 'object' &&
-      'code' in candidate &&
-      typeof candidate.code === 'string'
-    )
-      return candidate.code
-  return error instanceof Error ? error.name : 'unknown'
-}
-/**
- * A handshake refused before any identity is verified: a foreign Origin, no bearer, or a
- * bearer already past its own expiry. It is a transport refusal, not an affirmative denial,
- * so it carries no `community:availability` control. Clients treat it as an ordinary
- * disconnect and keep polling HTTP, which authorizes independently.
- */
-class HandshakeRefused extends Error {}
-/**
- * React Native's WebSocket always sends a default Origin built from the socket URL. An Origin
- * naming this server's own host is therefore the native client's absent Origin: it is allowed
- * only with a bearer in handshake auth, which is then verified like any other.
- */
-function sameHostOrigin(origin: string, host: string | undefined) {
-  try {
-    return Boolean(host) && new URL(origin).host === host
-  } catch {
-    return false
-  }
-}
 const control = (socket: Socket, status: 'denied' | 'unavailable') => {
   socket.emit('community:availability', { version: 1, status })
   socket.disconnect(true)
 }
-function expiry(token: string): number {
-  try {
-    const payload: unknown = JSON.parse(
-      Buffer.from(token.split('.')[1] ?? '', 'base64url').toString()
-    )
-    if (
-      payload &&
-      typeof payload === 'object' &&
-      'exp' in payload &&
-      typeof payload.exp === 'number'
-    )
-      return payload.exp * 1000
-  } catch {
-    /* Unverified input still requires real identity validation. */
-  }
-  return 0
-}
-
 export function attachCommunityRealtime(
   server: HttpServer,
-  dependencies: () => Promise<CommunityRealtimeDependencies>
+  loadDependencies: () => Promise<CommunityRealtimeDependencies>
 ) {
+  // CC-8.5: `/premium` shares this server and its dependencies; each namespace releases them
+  // only for itself, so the context closes once both are idle.
+  const lease = shareRealtimeDependencies(loadDependencies)
+  const dependencies = lease.acquire('community')
   const io = new Server(server, {
     path: '/api/realtime',
     addTrailingSlash: false,
@@ -126,6 +89,12 @@ export function attachCommunityRealtime(
   const namespace = io.of('/community')
   const logger = createBaseLogger().child({ feature: 'community-realtime' })
   const gate = new CommunityConnectionGate(DATABASE_CONNECTIONS)
+  // CC-8.5: `/premium` waits at this same gate, so the two namespaces together never hold
+  // more than the pool's connections and a premium reconnect burst queues in deadline order.
+  const premium = attachPremiumRealtime(io, lease.acquire('premium'), {
+    gate,
+    release: () => lease.release('premium'),
+  })
   const connections = new Map<Socket, Connection>()
   const authorized = new WeakMap<Socket, Connection>()
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -133,7 +102,6 @@ export function attachCommunityRealtime(
   let running = false
   let assistance: Promise<void> | undefined
   let idleTimer: ReturnType<typeof setTimeout> | undefined
-  let lastDependencies: CommunityRealtimeDependencies | undefined
   let handshakes = 0
   const releaseIdle = () => {
     if (idleTimer) clearTimeout(idleTimer)
@@ -143,9 +111,7 @@ export function attachCommunityRealtime(
         if (!connections.size) releaseIdle()
         return
       }
-      const previous = lastDependencies
-      lastDependencies = undefined
-      void previous?.release?.().catch(() => undefined)
+      void lease.release('community').catch(() => undefined)
     }, 1000)
     idleTimer.unref?.()
   }
@@ -193,7 +159,6 @@ export function attachCommunityRealtime(
     const budget = new CommunityAuthorizationBudget(undefined, gate)
     try {
       const deps = await budget.run(dependencies)
-      lastDependencies = deps
       if (!assistance) {
         assistance = Promise.resolve()
           .then(() => deps.streams.assist())
@@ -229,7 +194,7 @@ export function attachCommunityRealtime(
         [...connections].map(async ([socket, state]) => {
           if (
             Date.now() >= state.expiresAt ||
-            Date.now() - state.connectedAt >= 295_000
+            Date.now() - state.connectedAt >= REALTIME_CONNECTION_CAP_MS
           ) {
             socket.disconnect(true)
             return
@@ -304,21 +269,12 @@ export function attachCommunityRealtime(
     void (async () => {
       const budget = new CommunityAuthorizationBudget(undefined, gate)
       const deps = await budget.run(dependencies)
-      lastDependencies = deps
-      const origin = socket.handshake.headers.origin
-      if (
-        origin &&
-        !deps.origins.includes(origin) &&
-        !sameHostOrigin(origin, socket.handshake.headers.host)
+      // Origin, bearer and expiry; cookies are never read (realtime-handshake.ts).
+      const { token, expiresAt } = acceptHandshake(socket.handshake, deps.origins)
+      // The Supabase call runs outside the gate; the app user and profile reads wait for a slot.
+      const identity = await budget.run(() =>
+        deps.identity.resolveIdentity(token, undefined, (read) => budget.connection(read))
       )
-        throw new HandshakeRefused()
-      // Cookies are never read: a bearer in handshake auth is the only credential.
-      const token: unknown = socket.handshake.auth.token
-      if (typeof token !== 'string' || !token || token.length > 8192)
-        throw new HandshakeRefused()
-      const expiresAt = expiry(token)
-      if (expiresAt <= Date.now()) throw new HandshakeRefused()
-      const identity = await budget.run(() => deps.identity.resolveIdentity(token))
       const checkedAt = performance.now()
       const grant = await authorize(deps, identity.userId, budget)
       const heads = await budget.run(() =>
@@ -384,7 +340,10 @@ export function attachCommunityRealtime(
       () => socket.disconnect(true),
       Math.max(
         1,
-        Math.min(state.expiresAt - Date.now(), 295_000 - (Date.now() - state.connectedAt))
+        Math.min(
+          state.expiresAt - Date.now(),
+          REALTIME_CONNECTION_CAP_MS - (Date.now() - state.connectedAt)
+        )
       )
     )
     expiration.unref?.()
@@ -394,25 +353,23 @@ export function attachCommunityRealtime(
   })
   const close = async () => {
     closing = true
+    premium.stop()
     if (timer) clearTimeout(timer)
     if (idleTimer) clearTimeout(idleTimer)
     for (const socket of connections.keys()) {
       remove(socket)
       socket.disconnect(true)
     }
-    const previous = lastDependencies
-    lastDependencies = undefined
     await io.close()
-    await previous?.release?.()
+    await lease.release('community')
   }
   server.once('close', () => {
     closing = true
+    premium.stop()
     if (timer) clearTimeout(timer)
     if (idleTimer) clearTimeout(idleTimer)
     for (const socket of connections.keys()) remove(socket)
-    const previous = lastDependencies
-    lastDependencies = undefined
-    void previous?.release?.().catch(() => undefined)
+    void lease.release('community').catch(() => undefined)
   })
   return { io, close }
 }

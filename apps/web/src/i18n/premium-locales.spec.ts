@@ -19,38 +19,22 @@
 // All non-English values are machine-translation drafts pending human review
 // before release (AC 7 / PRD NFR Localization 1). The parity checks hold the
 // tree together until that review lands.
+import {
+  emptyKeys,
+  flattenCatalog,
+  keyTreeDiff,
+  placeholderMismatches,
+  untranslatedKeys,
+} from '@couture/utils/testing/locale-parity'
 import { describe, expect, it } from 'vitest'
-import { SUPPORTED_LOCALES, type SupportedLocale } from './index'
-
-import deDE from './locales/de-DE.json'
-import enCA from './locales/en-CA.json'
-import enUS from './locales/en-US.json'
-import es419 from './locales/es-419.json'
-import frCA from './locales/fr-CA.json'
-import frFR from './locales/fr-FR.json'
-import itIT from './locales/it-IT.json'
-import ptBR from './locales/pt-BR.json'
-import ptPT from './locales/pt-PT.json'
-import trTR from './locales/tr-TR.json'
-
-type Catalog = Record<string, unknown>
-
-const CATALOGS: Record<SupportedLocale, Catalog> = {
-  'en-US': enUS as Catalog,
-  'en-CA': enCA as Catalog,
-  'de-DE': deDE as Catalog,
-  'es-419': es419 as Catalog,
-  'fr-CA': frCA as Catalog,
-  'fr-FR': frFR as Catalog,
-  'it-IT': itIT as Catalog,
-  'pt-BR': ptBR as Catalog,
-  'pt-PT': ptPT as Catalog,
-  'tr-TR': trTR as Catalog,
-}
-
-const NON_ENGLISH_LOCALES = SUPPORTED_LOCALES.filter(
-  (locale) => !locale.startsWith('en-')
-)
+import {
+  ENGLISH_CATALOG,
+  LOCALE_CATALOGS as CATALOGS,
+  NON_ENGLISH_LOCALES,
+  SUPPORTED_LOCALES,
+  type Catalog,
+  type SupportedLocale,
+} from './testing/locale-catalogs'
 
 /**
  * Cognates that are legitimately spelled identically in some target languages,
@@ -81,30 +65,7 @@ function premiumTree(catalog: Catalog): Record<string, unknown> {
   )
 }
 
-function flatten(value: unknown, prefix = ''): Map<string, string> {
-  const out = new Map<string, string>()
-  if (typeof value !== 'object' || value === null) {
-    return out
-  }
-  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-    const path = prefix ? `${prefix}.${key}` : key
-    if (typeof child === 'object' && child !== null) {
-      for (const [nested, nestedValue] of flatten(child, path)) {
-        out.set(nested, nestedValue)
-      }
-    } else {
-      out.set(path, String(child))
-    }
-  }
-  return out
-}
-
-/** `{{token}}` placeholders must match exactly, or interpolation breaks. */
-function placeholders(value: string): string[] {
-  return [...value.matchAll(/\{\{(\w+)\}\}/g)].map((match) => match[1] ?? '').sort()
-}
-
-const reference = flatten(premiumTree(enUS as Catalog))
+const reference = flattenCatalog(premiumTree(ENGLISH_CATALOG))
 
 describe('5.2 premium locale parity (web)', () => {
   it('5.2-I18N-WEB-01 ships a premium tree for every supported locale', () => {
@@ -114,10 +75,12 @@ describe('5.2 premium locale parity (web)', () => {
   })
 
   it('5.2-I18N-WEB-02 uses an identical key tree in every locale', () => {
-    const expected = [...reference.keys()].sort()
     for (const locale of SUPPORTED_LOCALES) {
-      const actual = [...flatten(premiumTree(CATALOGS[locale])).keys()].sort()
-      expect(actual, `${locale} key tree`).toEqual(expected)
+      const catalog = flattenCatalog(premiumTree(CATALOGS[locale]))
+      expect(keyTreeDiff(reference, catalog), `${locale} key tree`).toEqual({
+        missing: [],
+        extra: [],
+      })
     }
   })
 
@@ -153,6 +116,8 @@ describe('5.2 premium locale parity (web)', () => {
       'sectionTitle',
       'signedOutHint',
       'status.active',
+      // Story CC-8.5 F1: an active or grace plan that will not renew.
+      'status.activeEnding',
       'status.complimentary',
       'status.expired',
       'status.gracePeriod',
@@ -165,35 +130,27 @@ describe('5.2 premium locale parity (web)', () => {
 
   it('5.2-I18N-WEB-04 keeps interpolation placeholders identical across locales', () => {
     for (const locale of SUPPORTED_LOCALES) {
-      const catalog = flatten(premiumTree(CATALOGS[locale]))
-      for (const [key, englishValue] of reference) {
-        expect(placeholders(catalog.get(key) ?? ''), `${locale}.${key}`).toEqual(
-          placeholders(englishValue)
-        )
-      }
+      const catalog = flattenCatalog(premiumTree(CATALOGS[locale]))
+      expect(placeholderMismatches(reference, catalog), `${locale} placeholders`).toEqual(
+        []
+      )
     }
   })
 
   /** An untranslated value means the catalog silently fell back to English. */
   it('5.2-I18N-WEB-05 does not leave English values in non-English catalogs', () => {
     for (const locale of NON_ENGLISH_LOCALES) {
-      const catalog = flatten(premiumTree(CATALOGS[locale]))
-      const untranslated = [...reference.entries()]
-        .filter(([key, englishValue]) => {
-          if (APPROVED_COGNATES[key]?.includes(locale)) return false
-          return catalog.get(key) === englishValue
-        })
-        .map(([key]) => key)
-
-      expect(untranslated, `${locale} untranslated keys`).toEqual([])
+      const catalog = flattenCatalog(premiumTree(CATALOGS[locale]))
+      expect(
+        untranslatedKeys(reference, catalog, locale, APPROVED_COGNATES),
+        `${locale} untranslated keys`
+      ).toEqual([])
     }
   })
 
   it('5.2-I18N-WEB-06 never ships an empty string', () => {
     for (const locale of SUPPORTED_LOCALES) {
-      for (const [key, value] of flatten(premiumTree(CATALOGS[locale]))) {
-        expect(value.trim().length, `${locale}.${key}`).toBeGreaterThan(0)
-      }
+      expect(emptyKeys(flattenCatalog(premiumTree(CATALOGS[locale]))), locale).toEqual([])
     }
   })
 
@@ -204,7 +161,7 @@ describe('5.2 premium locale parity (web)', () => {
    */
   it('5.2-I18N-WEB-07 keeps the processor disclosure substantive in every locale', () => {
     for (const locale of SUPPORTED_LOCALES) {
-      const catalog = flatten(premiumTree(CATALOGS[locale]))
+      const catalog = flattenCatalog(premiumTree(CATALOGS[locale]))
       const disclosure = catalog.get('disclosure') ?? ''
       expect(disclosure.length, `${locale} disclosure length`).toBeGreaterThan(120)
       expect(
@@ -223,7 +180,7 @@ describe('5.2 premium locale parity (web)', () => {
 
   it('7.12-UNIT-071 5.2-I18N-WEB-08 ships no Planner lock string in any locale', () => {
     for (const locale of SUPPORTED_LOCALES) {
-      const keys = [...flatten(premiumTree(CATALOGS[locale])).keys()]
+      const keys = [...flattenCatalog(premiumTree(CATALOGS[locale])).keys()]
       expect(
         keys.filter((key) => key.startsWith('plannerLocked')),
         locale

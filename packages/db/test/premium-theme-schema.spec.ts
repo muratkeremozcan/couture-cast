@@ -81,7 +81,7 @@ const seedThemeGraph = async (client: PoolClient): Promise<ThemeFixture> => {
 
   await client.query(
     'INSERT INTO public."User" ("id", "email", "updated_at") VALUES ($1, $2, NOW())',
-    [fixture.userId, `theme-owner-${suffix}@example.com`]
+    [fixture.userId, `theme-owner-${suffix}@synthetic.test`]
   )
 
   await insertThemePreference(
@@ -130,7 +130,7 @@ describe('premium theme preference schema', () => {
         const suffix = randomUUID()
         await client.query(
           'INSERT INTO public."User" ("id", "email", "updated_at") VALUES ($1, $2, NOW())',
-          [`theme-unknown-${suffix}`, `theme-unknown-${suffix}@example.com`]
+          [`theme-unknown-${suffix}`, `theme-unknown-${suffix}@synthetic.test`]
         )
 
         await expect(
@@ -151,7 +151,7 @@ describe('premium theme preference schema', () => {
         const suffix = randomUUID()
         await client.query(
           'INSERT INTO public."User" ("id", "email", "updated_at") VALUES ($1, $2, NOW())',
-          [`theme-null-${suffix}`, `theme-null-${suffix}@example.com`]
+          [`theme-null-${suffix}`, `theme-null-${suffix}@synthetic.test`]
         )
 
         await insertThemePreference(

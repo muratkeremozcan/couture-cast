@@ -49,7 +49,7 @@ function sessionFor(id: string) {
     refresh_token: `local-refresh-style-piece-${id}`,
     expires_at: Math.floor(Date.now() / 1000) + 3600,
     token_type: 'bearer',
-    user: { id, aud: 'authenticated', email: `${id}@example.test` },
+    user: { id, aud: 'authenticated', email: `${id}@synthetic.test` },
   }
 }
 
@@ -138,7 +138,7 @@ export async function mockStyleWardrobe(
     userProfileResponseSchema.parse({
       user: {
         id,
-        email: `${id}@example.test`,
+        email: `${id}@synthetic.test`,
         displayName: null,
         birthdate: null,
         role: 'guardian',

@@ -84,7 +84,7 @@ export async function seedAdmin(
   client: Client,
   label = 'owner'
 ): Promise<{ email: string; userId: string }> {
-  const email = `${label}-${randomUUID()}@sponsorship.test`
+  const email = `sponsorship-${label}-${randomUUID()}@synthetic.test`
   await installAuthUsers(client)
   const user = await client.user.create({ data: { email } })
   await insertAuthUser(client, email, { app_role: 'admin' })

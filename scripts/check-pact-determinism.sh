@@ -14,9 +14,19 @@
 
 set -euo pipefail
 
-CMD="${1:?usage: ./scripts/check-pact-determinism.sh \"<cmd>\" [runs] [pact-dir]}"
-RUNS="${2:-3}"
-PACT_DIR="${3:-./pacts}"
+# `--hashes <pact-dir>` prints "<file> <normalized hash> <interaction count>" for each pact
+# file in the directory and exits, so a caller can compare later generations with the same
+# normalization (contract-testing.yml's provider-repeat job, Story CC-8.7).
+HASHES_ONLY=false
+if [ "${1:-}" = "--hashes" ]; then
+  HASHES_ONLY=true
+  PACT_DIR="${2:?usage: ./scripts/check-pact-determinism.sh --hashes <pact-dir>}"
+  RUNS=2
+else
+  CMD="${1:?usage: ./scripts/check-pact-determinism.sh \"<cmd>\" [runs] [pact-dir]}"
+  RUNS="${2:-3}"
+  PACT_DIR="${3:-./pacts}"
+fi
 
 if ! command -v jq >/dev/null 2>&1; then
   echo "error: jq is required for Pact determinism checks" >&2
@@ -49,6 +59,20 @@ hash_pact_file() {
     end
   ' "$1" | $HASH_CMD | awk '{print $1}'
 }
+
+if [ "$HASHES_ONLY" = true ]; then
+  found=false
+  for pact_file in "$PACT_DIR"/*.json; do
+    [ -f "$pact_file" ] || continue
+    found=true
+    echo "$(basename "$pact_file") $(hash_pact_file "$pact_file") $(jq '.interactions // [] | length' "$pact_file")"
+  done
+  if [ "$found" != true ]; then
+    echo "error: no Pact files in $PACT_DIR" >&2
+    exit 1
+  fi
+  exit 0
+fi
 
 TMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TMP_DIR"' EXIT

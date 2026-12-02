@@ -14,6 +14,10 @@ paths = [
   '''packages/k6-utils/src/jwt\.ts''',
 ]
 regexes = [
+  # Story 8.8: synthetic credentials prepare-shadow-database.test.mjs plants in shadow database
+  # URLs and pg errors to prove the guard and its failure messages never print them; never keys.
+  '''^SYNTHETIC-SECRET-8f3a91$''',
+  '''^SYNTHETIC-pg-secret-77$''',
   # Story CC-7.9: a React Navigation route key ("wardrobe-garment-1") in the native garment
   # detail test's stack header mock (garment-detail-screen.test.tsx); a route name, no secret.
   '''^wardrobe-garment-1$''',

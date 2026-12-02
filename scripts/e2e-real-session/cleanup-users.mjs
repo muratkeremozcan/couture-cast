@@ -9,7 +9,7 @@
  * a pending row with the address goes in before the Auth Admin call, and the full
  * row with the Auth id replaces it after. `run.mjs` starts every run from an empty
  * file, so the file is exactly the run's users. A created row must carry a harness
- * address (`story65-real-<uuid>@example.test`) and a UUID Auth id; a pending row a
+ * address (`story65-real-<uuid>@synthetic.test`) and a UUID Auth id; a pending row a
  * harness address and no id, which is resolved here through the Auth Admin user
  * list. One row of any other shape and nothing is deleted. A deleted or absent
  * user leaves the file; a failed delete stays in it, so running this again retries
@@ -25,7 +25,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createClient } from '@supabase/supabase-js'
 import {
-  REAL_SESSION_EMAIL,
+  isRecordedRealSessionEmail,
   isLoopbackHost,
   resolveHarnessDir,
   selectRecordedUsers,
@@ -132,7 +132,7 @@ export function localAuthUsers(env = process.env) {
      * @param {string} email
      */
     async findUserByEmail(email) {
-      if (!REAL_SESSION_EMAIL.test(email))
+      if (!isRecordedRealSessionEmail(email))
         return /** @type {const} */ ({
           status: 'failed',
           reason: 'not a harness address',

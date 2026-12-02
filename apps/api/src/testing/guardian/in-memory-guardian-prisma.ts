@@ -6,6 +6,8 @@ import { vi } from 'vitest'
 export type StoredUser = {
   id: string
   email: string
+  /** Story 8.1: the Auth identity bound to the row. */
+  auth_user_id?: string | null
   profile: {
     user_id: string
     preferences: Record<string, unknown> | null
@@ -124,7 +126,7 @@ export class InMemoryGuardianPrisma {
         where,
         include,
       }: {
-        where: { id?: string; email?: string }
+        where: { id?: string; email?: string; auth_user_id?: string }
         include?: {
           profile?: boolean
           teen_roles?: {
@@ -146,6 +148,13 @@ export class InMemoryGuardianPrisma {
           return Promise.resolve(user ? this.hydrateUser(user, include) : null)
         }
 
+        if (where.auth_user_id) {
+          const user = [...this.users.values()].find(
+            (candidate) => candidate.auth_user_id === where.auth_user_id
+          )
+          return Promise.resolve(user ? this.hydrateUser(user, include) : null)
+        }
+
         return Promise.resolve(null)
       }
     ),
@@ -155,6 +164,8 @@ export class InMemoryGuardianPrisma {
         include,
       }: {
         where?: {
+          // Story 8.1: the guardian row lookup by address, case-insensitively.
+          email?: { equals: string; mode: 'insensitive' }
           profile?: {
             is?: {
               birthdate?: {
@@ -174,7 +185,9 @@ export class InMemoryGuardianPrisma {
         }
       }) => {
         const birthdateLte = where?.profile?.is?.birthdate?.lte
+        const address = where?.email?.equals.toLowerCase()
         const users = [...this.users.values()].filter((user) => {
+          if (address !== undefined && user.email.toLowerCase() !== address) return false
           if (!(birthdateLte instanceof Date)) {
             return true
           }
@@ -188,16 +201,35 @@ export class InMemoryGuardianPrisma {
         return Promise.resolve(users.map((user) => this.hydrateUser(user, include)))
       }
     ),
-    create: vi.fn(({ data }: { data: { email: string } }) => {
-      const id = `guardian-created-${this.users.size + 1}`
-      const user: StoredUser = {
-        id,
-        email: data.email,
-        profile: null,
+    create: vi.fn(
+      ({ data }: { data: { email: string; auth_user_id?: string | null } }) => {
+        const id = `guardian-created-${this.users.size + 1}`
+        const user: StoredUser = {
+          id,
+          email: data.email,
+          auth_user_id: data.auth_user_id ?? null,
+          profile: null,
+        }
+        this.users.set(id, user)
+        return Promise.resolve(user)
       }
-      this.users.set(id, user)
-      return Promise.resolve(user)
-    }),
+    ),
+    // Story 8.1: binding an unbound row, guarded by `auth_user_id: null`.
+    updateMany: vi.fn(
+      ({
+        where,
+        data,
+      }: {
+        where: { id: string; auth_user_id: null }
+        data: { auth_user_id: string }
+      }) => {
+        const user = this.users.get(where.id)
+        if (!user || (user.auth_user_id ?? null) !== null)
+          return Promise.resolve({ count: 0 })
+        user.auth_user_id = data.auth_user_id
+        return Promise.resolve({ count: 1 })
+      }
+    ),
   }
 
   guardianInvitation = {

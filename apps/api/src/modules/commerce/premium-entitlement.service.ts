@@ -46,6 +46,70 @@ export type EntitlementView = {
   syncedAt: Date
 }
 
+/**
+ * The Stripe events whose object is the subscription itself, so their projection names the
+ * subscription (`stripeSubscriptionId`) and its renewal intent (`cancelAtPeriodEnd`). The plan
+ * read consults them (CC-8.5 AC3) and the `/premium` head watches the newest of them.
+ */
+export const STRIPE_SUBSCRIPTION_STATE_EVENTS = [
+  'customer.subscription.created',
+  'customer.subscription.updated',
+  'customer.subscription.deleted',
+] as const
+
+/**
+ * How many of a member's newest Stripe subscription events the plan read weighs. A member with
+ * more is ambiguous by construction (an older live subscription could sit past the window), so
+ * the read answers the row.
+ */
+export const STRIPE_DISPLAY_EVENT_WINDOW = 50
+
+type StripeDisplayEvent = {
+  event_type: string
+  occurred_at: Date
+  payload: Prisma.JsonValue
+}
+
+/** The projection fields the plan read uses, or null for a row that cannot be attributed. */
+function stripeSubscriptionIntent(
+  payload: Prisma.JsonValue
+): { subscription: string; cancel: boolean | null } | null {
+  if (payload === null || typeof payload !== 'object' || Array.isArray(payload))
+    return null
+  const subscription = payload.stripeSubscriptionId
+  if (typeof subscription !== 'string' || !subscription) return null
+  const cancel = payload.cancelAtPeriodEnd
+  return { subscription, cancel: typeof cancel === 'boolean' ? cancel : null }
+}
+
+/**
+ * True only when the member's recorded Stripe events say, without ambiguity, that the one live
+ * subscription stops at period end (review F4). Events are taken newest first; each subscription
+ * is judged by its newest event, a deleted subscription is not live, and a subscription whose
+ * newest instant holds conflicting events is ambiguous. Exactly one live subscription, whose
+ * newest event says `cancelAtPeriodEnd: true`, overrides; anything else answers the row.
+ * Events recorded before CC-8.5 name no subscription and are ignored.
+ */
+function recordedStripeCancel(events: readonly StripeDisplayEvent[]): boolean {
+  if (events.length >= STRIPE_DISPLAY_EVENT_WINDOW) return false
+  const newest = new Map<string, { at: number; state: string }>()
+  for (const event of events) {
+    const intent = stripeSubscriptionIntent(event.payload)
+    if (!intent) continue
+    const at = event.occurred_at.getTime()
+    const state =
+      event.event_type === 'customer.subscription.deleted'
+        ? 'deleted'
+        : String(intent.cancel)
+    const seen = newest.get(intent.subscription)
+    if (!seen) newest.set(intent.subscription, { at, state })
+    else if (seen.at === at && seen.state !== state)
+      newest.set(intent.subscription, { at, state: 'ambiguous' })
+  }
+  const live = [...newest.values()].filter(({ state }) => state !== 'deleted')
+  return live.length === 1 && live[0]!.state === 'true'
+}
+
 /** The ledger-derived target state one webhook event or pull row carries. */
 export type LedgerEntitlementState = {
   status: PremiumEntitlementStatus
@@ -215,6 +279,49 @@ export class PremiumEntitlementService {
       currentPeriodEnd: row.current_period_end,
       syncedAt: row.synced_at,
     }
+  }
+
+  /**
+   * Story CC-8.5 AC3: the entitlement as the member's plan shows it. Identical to
+   * {@link getEntitlement} except for one read-time override: a Stripe plan whose newest
+   * recorded subscription event cancels renewal shows `willRenew: false` before RevenueCat
+   * syncs the cancel into the row. Read only, never written: the row stays the one-writer
+   * ledger state that `applyLedgerSnapshot`/`applyRevenueCatEvent` own.
+   *
+   * The override applies only when the row is Stripe-store, active or in grace, and says it
+   * renews, and the member's recorded Stripe subscription events name exactly one live
+   * subscription whose newest event projected `cancelAtPeriodEnd: true` (`recordedStripeCancel`:
+   * per subscription id, deleted subscriptions excluded, a conflicting tie or a full window is
+   * ambiguous). A newer reactivation projects false and the row answers again; any ambiguity
+   * answers the row. There is deliberately no
+   * `synced_at` guard: the portal return pulls the ledger and stamps `synced_at` before
+   * RevenueCat learns of the cancel, so such a guard would hide the cancel on the very flow it
+   * exists for. Rows recorded before CC-8.5 carry no projection field and never override.
+   * Entitlement guards keep calling {@link getEntitlement}: renewal intent changes no access.
+   */
+  async getEntitlementForDisplay(userId: string): Promise<EntitlementView | null> {
+    const entitlement = await this.getEntitlement(userId)
+    if (
+      !entitlement ||
+      entitlement.store !== 'stripe' ||
+      entitlement.willRenew !== true ||
+      (entitlement.status !== 'active' && entitlement.status !== 'grace_period')
+    ) {
+      return entitlement
+    }
+    const events = await this.prisma.billingEvent.findMany({
+      where: {
+        user_id: userId,
+        provider: 'stripe',
+        event_type: { in: [...STRIPE_SUBSCRIPTION_STATE_EVENTS] },
+      },
+      orderBy: [{ occurred_at: 'desc' }, { received_at: 'desc' }],
+      take: STRIPE_DISPLAY_EVENT_WINDOW,
+      select: { event_type: true, occurred_at: true, payload: true },
+    })
+    return recordedStripeCancel(events)
+      ? { ...entitlement, willRenew: false }
+      : entitlement
   }
 
   /**

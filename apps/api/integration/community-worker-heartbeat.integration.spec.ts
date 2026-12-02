@@ -15,6 +15,7 @@ import path from 'node:path'
 import Redis from 'ioredis'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getRedisConfig, redisOptionsFromConfig } from '../src/config/redis.js'
+import { createSchemaGate } from './helpers/schema-gate.js'
 
 const repoRoot = path.resolve(__dirname, '../../..')
 const childScript = path.join(__dirname, 'support/community-heartbeat-worker.ts')
@@ -32,25 +33,21 @@ interface HeartbeatLib {
 }
 
 let redis: Redis
-let redisReady = false
+const redisGate = createSchemaGate('community-worker-heartbeat.integration')
 const children: ChildProcess[] = []
 
 beforeAll(async () => {
   redis = new Redis({ ...connection, maxRetriesPerRequest: 1, lazyConnect: true })
   redis.on('error', () => undefined)
-  try {
+  await redisGate.probeWith('Redis ping', async () => {
     await redis.connect()
     await redis.ping()
-    redisReady = true
-  } catch (error) {
-    // eslint-disable-next-line no-console
-    console.warn('[community-worker-heartbeat] Skipped: Redis is not reachable.', error)
-  }
+  })
 })
 
 afterAll(async () => {
   for (const child of children) child.kill('SIGKILL')
-  if (redisReady) {
+  if (redisGate.ready) {
     const leftover = await redis.keys(`community-worker:heartbeat:${namespace}*`)
     if (leftover.length > 0) await redis.del(...leftover)
   }
@@ -96,10 +93,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 describe('6.2b community worker heartbeat against Redis', () => {
   it('6.2b-INT-002 stays live while the worker runs and is gone the moment it shuts down gracefully', async (context) => {
-    if (!redisReady) {
-      context.skip()
-      return
-    }
+    if (!redisGate.check(context)) return
     const { child, key } = await startWorker('graceful')
     const { readHeartbeats } = (await import(
       path.join(repoRoot, 'scripts/lib/community-worker-heartbeat.mjs')
@@ -131,10 +125,7 @@ describe('6.2b community worker heartbeat against Redis', () => {
   }, 30_000)
 
   it('6.2b-INT-003 outlives a SIGKILLed worker only until its TTL passes', async (context) => {
-    if (!redisReady) {
-      context.skip()
-      return
-    }
+    if (!redisGate.check(context)) return
     const { child, key } = await startWorker('crash')
     await sleep(INTERVAL_MS * 2)
 

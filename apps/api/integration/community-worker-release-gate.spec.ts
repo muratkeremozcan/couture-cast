@@ -2358,6 +2358,34 @@ describe('evidence input set', () => {
     }
   })
 
+  it('carries every repo-local import of the scripts it hashes, so a helper change moves the hash', async () => {
+    // Story 8.6 review L2: the canary imports scripts/lib/synthetic-account.mjs, and an
+    // input set that listed only the canary let a helper-only change keep old evidence.
+    const ts = await import('typescript')
+    const { INPUT_FILES, inputSetFiles } = await inputSet()
+    const set = new Set(inputSetFiles())
+    const queue = INPUT_FILES.filter((file) => /\.m?js$/.test(file))
+    expect(queue).toContain('scripts/community-screening-canary.mjs')
+    const seen = new Set<string>()
+    while (queue.length > 0) {
+      const file = queue.shift() as string
+      if (seen.has(file)) continue
+      seen.add(file)
+      expect(set.has(file), `${file} is outside the evidence input set`).toBe(true)
+      const { importedFiles } = ts.preProcessFile(read(file), true, true)
+      for (const { fileName } of importedFiles) {
+        if (!fileName.startsWith('.')) continue
+        const resolved = path.join(path.dirname(file), fileName)
+        expect(
+          fs.existsSync(path.join(repoRoot, resolved)),
+          `${file} imports ${fileName}`
+        ).toBe(true)
+        queue.push(resolved)
+      }
+    }
+    expect(seen).toContain('scripts/lib/synthetic-account.mjs')
+  })
+
   it('names every input path as a git pathspec', async () => {
     const { inputSetPathspecs, INPUT_DIRECTORIES } = await inputSet()
     const pathspecs = inputSetPathspecs()

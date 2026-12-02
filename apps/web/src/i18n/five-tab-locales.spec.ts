@@ -9,34 +9,21 @@
 // Story CC-7.12 test owner (TEA): 7.12-UNIT-070 (the looks.* tree is the 7.12 one in all ten web
 // locales, placeholders matching en-US) and 7.12-UNIT-071 (the removed keys are absent).
 // Test design: _bmad-output/test-artifacts/test-design-7-12-looks-tab-saved-looks-ideas-plans.md
+import {
+  emptyKeys,
+  flattenCatalog,
+  keyTreeDiff,
+  placeholderMismatches,
+  untranslatedKeys,
+} from '@couture/utils/testing/locale-parity'
 import { describe, expect, it } from 'vitest'
-import { SUPPORTED_LOCALES, type SupportedLocale } from './index'
-
-import deDE from './locales/de-DE.json'
-import enCA from './locales/en-CA.json'
-import enUS from './locales/en-US.json'
-import es419 from './locales/es-419.json'
-import frCA from './locales/fr-CA.json'
-import frFR from './locales/fr-FR.json'
-import itIT from './locales/it-IT.json'
-import ptBR from './locales/pt-BR.json'
-import ptPT from './locales/pt-PT.json'
-import trTR from './locales/tr-TR.json'
-
-type Catalog = Record<string, unknown>
-
-const CATALOGS: Record<SupportedLocale, Catalog> = {
-  'en-US': enUS as Catalog,
-  'en-CA': enCA as Catalog,
-  'de-DE': deDE as Catalog,
-  'es-419': es419 as Catalog,
-  'fr-CA': frCA as Catalog,
-  'fr-FR': frFR as Catalog,
-  'it-IT': itIT as Catalog,
-  'pt-BR': ptBR as Catalog,
-  'pt-PT': ptPT as Catalog,
-  'tr-TR': trTR as Catalog,
-}
+import {
+  LOCALE_CATALOGS as CATALOGS,
+  NON_ENGLISH_LOCALES,
+  SUPPORTED_LOCALES,
+  type Catalog,
+  type SupportedLocale,
+} from './testing/locale-catalogs'
 
 /** The leaf at a dotted path, or undefined. */
 function at(catalog: Catalog, path: string): unknown {
@@ -53,17 +40,7 @@ function at(catalog: Catalog, path: string): unknown {
 
 /** Every leaf under `root` as `root.key` to its value. */
 function stringsUnder(catalog: Catalog, root: string): Map<string, string> {
-  const out = new Map<string, string>()
-  const walk = (prefix: string, node: unknown) => {
-    if (typeof node !== 'object' || node === null) {
-      out.set(prefix, String(node))
-      return
-    }
-    for (const [key, value] of Object.entries(node as Record<string, unknown>))
-      walk(`${prefix}.${key}`, value)
-  }
-  walk(root, at(catalog, root))
-  return out
+  return flattenCatalog(at(catalog, root), root)
 }
 
 const ROOTS = ['looks', 'wardrobe.menu'] as const
@@ -136,23 +113,24 @@ describe('7.11 Looks tab and Closet More menu strings (web)', () => {
     '7.11-I18N-WEB-02 %s ships every key, non-empty',
     (locale) => {
       const strings = newStrings(CATALOGS[locale])
-      expect([...strings.keys()].sort()).toEqual([...reference.keys()].sort())
+      expect(keyTreeDiff(reference, strings), `${locale} key tree`).toEqual({
+        missing: [],
+        extra: [],
+      })
+      expect(emptyKeys(strings), `${locale} empty values`).toEqual([])
       for (const [key, value] of strings) {
-        expect(value.trim().length, `${locale}.${key}`).toBeGreaterThan(0)
         expect(value, `${locale}.${key}`).not.toMatch(/^(looks|wardrobe)\./)
       }
     }
   )
 
-  it.each(SUPPORTED_LOCALES.filter((tag) => !tag.startsWith('en-')))(
+  it.each(NON_ENGLISH_LOCALES)(
     '7.11-I18N-WEB-03 %s translates every string outside the shared words',
     (locale) => {
       const strings = newStrings(CATALOGS[locale])
-      const untranslated = [...reference]
-        .filter(([key, english]) => strings.get(key) === english)
-        .filter(([, english]) => !SHARED_WORDS.has(english))
-        .filter(([key]) => !SHARED_KEYS[locale]?.has(key))
-        .map(([key]) => key)
+      const untranslated = untranslatedKeys(reference, strings, locale)
+        .filter((key) => !SHARED_WORDS.has(reference.get(key) ?? ''))
+        .filter((key) => !SHARED_KEYS[locale]?.has(key))
       expect(untranslated).toEqual([])
     }
   )
@@ -166,18 +144,14 @@ describe('7.11 Looks tab and Closet More menu strings (web)', () => {
     expect(done.length).toBeGreaterThan(setup.length)
   })
 
-  /** `{{token}}` placeholders must match en-US exactly, or interpolation breaks. */
-  const placeholders = (value: string) =>
-    [...value.matchAll(/\{\{(\w+)\}\}/g)].map((match) => match[1] ?? '').sort()
-
   it.each(SUPPORTED_LOCALES)(
     '7.12-UNIT-070 %s keeps every looks placeholder of en-US',
     (locale) => {
       const strings = newStrings(CATALOGS[locale])
-      for (const [key, english] of reference)
-        expect(placeholders(strings.get(key) ?? ''), `${locale}.${key}`).toEqual(
-          placeholders(english)
-        )
+      // `{{token}}` placeholders must match en-US exactly, or interpolation breaks.
+      expect(placeholderMismatches(reference, strings), `${locale} placeholders`).toEqual(
+        []
+      )
       // The missing-pieces line keeps its count in the plural form.
       expect(strings.get('looks.state.missing_other'), locale).toContain('{{count}}')
       expect(strings.get('looks.state.savedOn'), locale).toContain('{{date}}')

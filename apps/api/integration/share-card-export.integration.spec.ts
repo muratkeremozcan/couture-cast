@@ -378,7 +378,7 @@ describe('share-card actual API and isolated database', () => {
     await prisma.user.create({
       data: {
         id: canary,
-        email: `${randomUUID()}@cc68.test`,
+        email: `cc68-${randomUUID()}@synthetic.test`,
         profile: { create: { birthdate: new Date('1990-01-01') } },
       },
     })

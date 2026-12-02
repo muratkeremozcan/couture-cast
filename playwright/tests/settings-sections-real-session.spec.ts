@@ -201,6 +201,11 @@ async function expectSignedInSettings(
       ? await page.evaluate((key) => window.sessionStorage.getItem(key), BEARER_KEY)
       : null
     if (restored) expect(storedBearer).toBeTruthy()
+    // Story CC-8.5 (review F2): once the /premium socket is accepted it re-reads the premium
+    // sections, so a change made before the handshake is never missed. These cases count the
+    // reads the session itself causes, so the socket stays closed here; the connect re-read is
+    // proven in premium-state-resilience.spec.ts (8.5-E2E-020) and the web bell unit tests.
+    await page.routeWebSocket('**/api/realtime**', (socket) => socket.close())
     await open()
     const sections = destination.sections.map((id) => page.getByTestId(id))
 

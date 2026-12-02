@@ -36,18 +36,21 @@ test('forwards with the bypass header, keeps the bearer and body, and logs no qu
     headers: { 'x-vercel-protection-bypass': 'fixture-bypass' },
   })
   t.after(() => proxy.close())
-  const response = await fetch(`${proxy.url}/api/v1/auth/signup?token=fixture-query`, {
-    method: 'POST',
-    headers: {
-      authorization: 'Bearer fixture-token',
-      'content-type': 'application/json',
-    },
-    body: '{"a":1}',
-  })
+  const response = await fetch(
+    `${proxy.url}/api/v1/auth/signup/federated?token=fixture-query`,
+    {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer fixture-token',
+        'content-type': 'application/json',
+      },
+      body: '{"a":1}',
+    }
+  )
   assert.equal(response.status, 200)
   assert.deepEqual(api.seen[0], {
     method: 'POST',
-    url: '/api/v1/auth/signup?token=fixture-query',
+    url: '/api/v1/auth/signup/federated?token=fixture-query',
     bypass: 'fixture-bypass',
     authorization: 'Bearer fixture-token',
     body: '{"a":1}',
@@ -55,7 +58,13 @@ test('forwards with the bypass header, keeps the bearer and body, and logs no qu
   assert.equal(proxy.log.length, 1)
   assert.deepEqual(
     { ...proxy.log[0], at: 0 },
-    { at: 0, method: 'POST', path: '/api/v1/auth/signup', action: 'forward', status: 200 }
+    {
+      at: 0,
+      method: 'POST',
+      path: '/api/v1/auth/signup/federated',
+      action: 'forward',
+      status: 200,
+    }
   )
   assert.doesNotMatch(JSON.stringify(proxy.log), /fixture-(bypass|token|query)/)
 })

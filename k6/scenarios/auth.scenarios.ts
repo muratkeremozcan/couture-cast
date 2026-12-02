@@ -14,7 +14,7 @@ import { getJson, postJson, putJson } from '../helpers/http'
 export function testGuardianWritePath() {
   // Sign up teen — data flows downstream so the call is outside the describe block
   const { status: teenStatus, body: teen } = signUp(uniqueEmail('teen'), '2012-05-18')
-  describe('POST /api/v1/auth/signup (teen)', () => {
+  describe('POST /api/v1/auth/signup/federated (teen)', () => {
     expect(teenStatus, 'status is 201').to.equal(201)
     expect(teen?.accountStatus, 'is active').to.equal('active')
     expect(teen?.guardianConsentRequired, 'needs no guardian').to.equal(false)
@@ -65,7 +65,7 @@ export function testGuardianWritePath() {
 export function testProfileAndModeration() {
   // Sign up adult — userId needed for both subsequent requests
   const { status: signupStatus, body: adult } = signUp(uniqueEmail('adult'), '1990-05-18')
-  describe('POST /api/v1/auth/signup (adult)', () => {
+  describe('POST /api/v1/auth/signup/federated (adult)', () => {
     expect(signupStatus, 'status is 201').to.equal(201)
   })
   if (signupStatus !== 201) fail(`adult signup failed: ${signupStatus}`)

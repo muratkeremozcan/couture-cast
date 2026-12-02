@@ -113,6 +113,21 @@ export type BillingEventPayloadProjection = {
   cancelReason: string | null
   environment: string | null
   fetchToken: string | null
+  /**
+   * Story CC-8.5 AC3: whether a Stripe subscription event says the plan stops at period end
+   * (`cancel_at_period_end` true, or a `cancel_at` date set). False when a subscription object
+   * carries neither, which is also what a reactivation looks like. Null for every event that is
+   * not a `customer.subscription.*` event, RevenueCat included, so nothing is ever guessed.
+   * Rows recorded before CC-8.5 have no such key and read as null. Read only by
+   * `PremiumEntitlementService.getEntitlementForDisplay`; it never writes the entitlement.
+   */
+  cancelAtPeriodEnd: boolean | null
+  /**
+   * Story CC-8.5 AC3 (review F4): the Stripe subscription a `customer.subscription.*` event is
+   * about, so the plan read can tell one subscription's cancel from another's. An opaque `sub_…`
+   * reference like `fetchToken`, not PII. Null for every other event, RevenueCat included.
+   */
+  stripeSubscriptionId: string | null
 }
 
 const rcStoreMap: Readonly<Record<string, EntitlementStore>> = {
@@ -185,6 +200,8 @@ export function projectRevenueCatEventPayload(
     cancelReason: event.cancel_reason ?? null,
     environment: event.environment ?? null,
     fetchToken: null,
+    cancelAtPeriodEnd: null,
+    stripeSubscriptionId: null,
   }
 }
 
@@ -204,6 +221,19 @@ function stripePriceLookupKey(object: StripeEventObject): string | null {
   const items = object.items as { data?: Record<string, unknown>[] } | undefined
   const price = items?.data?.[0]?.price as Record<string, unknown> | undefined
   return asString(price?.lookup_key) ?? null
+}
+
+/**
+ * Renewal intent on a `customer.subscription.*` event (CC-8.5 AC3): true when the subscription
+ * is set to stop, by `cancel_at_period_end` or by a `cancel_at` date. Any other event type is
+ * null, even when a field of that name rides along on its object.
+ */
+function stripeCancelAtPeriodEnd(
+  event: Stripe.Event,
+  object: StripeEventObject
+): boolean | null {
+  if (!event.type.startsWith('customer.subscription.')) return null
+  return object.cancel_at_period_end === true || typeof object.cancel_at === 'number'
 }
 
 function stripeMetadataValue(object: StripeEventObject, key: string): string | null {
@@ -232,6 +262,10 @@ export function projectStripeEventPayload(
     cancelReason: asString(cancellationDetails?.reason),
     environment: typeof event.livemode === 'boolean' ? String(event.livemode) : null,
     fetchToken,
+    cancelAtPeriodEnd: stripeCancelAtPeriodEnd(event, object),
+    stripeSubscriptionId: event.type.startsWith('customer.subscription.')
+      ? asString(object.id)
+      : null,
   }
 }
 

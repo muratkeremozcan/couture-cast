@@ -541,6 +541,7 @@
       "status": {
         "none": "Vous n'avez pas d'abonnement Premium.",
         "active": "Premium est actif avec la formule {{plan}}. La période en cours se termine le {{date}}.",
+        "activeEnding": "Premium est actif avec la formule {{plan}}. Elle ne sera pas renouvelée ; l'accès se poursuit jusqu'au {{date}}.",
         "gracePeriod": "Premium est en période de grâce avec la formule {{plan}}. La période en cours se termine le {{date}}.",
         "expired": "Votre abonnement Premium a expiré.",
         "revoked": "Votre abonnement Premium a été révoqué.",
@@ -1098,11 +1099,11 @@
       "conflict": "Les réglages ont changé sur un autre appareil. Vérifiez les valeurs et réessayez.",
       "permission": "Autorisez les notifications dans les réglages de votre appareil, puis réessayez.",
       "signin": "Se connecter",
-      "email": "Adresse courriel",
-      "code": "Code reçu par courriel",
+      "email": "Adresse e-mail",
+      "code": "Code reçu par e-mail",
       "sendCode": "Envoyer le code de connexion",
       "verify": "Vérifier le code",
-      "codeSent": "Consultez votre courriel pour le code de connexion.",
+      "codeSent": "Consulte tes e-mails pour le code de connexion.",
       "signinDenied": "Tu ne peux pas te connecter avec cette adresse e-mail. Vérifie-la et réessaie.",
       "signinUnavailable": "La connexion ne marche pas pour l’instant. Réessaie bientôt.",
       "signinCodeInvalid": "Ce code est faux ou a expiré. Vérifie tes e-mails ou demande un nouveau code.",
@@ -1362,7 +1363,10 @@
       "failed": "Impossible d'accepter l'invitation du tuteur",
       "accepting": "Acceptation…",
       "accept": "Accepter l'invitation",
-      "acceptingLabel": "Acceptation de l'invitation"
+      "acceptingLabel": "Acceptation de l'invitation",
+      "verifyIntro": "Connecte-toi avec l’adresse e-mail à laquelle cette invitation a été envoyée. Nous t’envoyons un code pour la confirmer.",
+      "signedInAs": "Connecté en tant que {{email}}.",
+      "useDifferentAddress": "Utiliser une autre adresse"
     },
     "dashboard": {
       "title": "Tableau de bord du tuteur",

@@ -33,44 +33,17 @@ import {
   REPORT_SLA_HOURS,
 } from '../src/modules/community/community.service.js'
 import { deleteMembers, deletePosts } from './helpers/privacy-guards.js'
+import { createSchemaGate, integrationDatabaseUrl } from './helpers/schema-gate.js'
 
-const databaseUrl =
-  process.env.INTEGRATION_TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
-
-const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+const prisma = new PrismaClient({
+  datasources: { db: { url: integrationDatabaseUrl() } },
+})
 const repository = new CommunityRepository(prisma)
 
 /** The cap the spec fixes at ten accepted submissions per rolling 24 hours. */
 const CAP = 10
 
-let schemaReady = false
-
-async function probeSchema(): Promise<void> {
-  try {
-    await prisma.$queryRaw`SELECT 1 FROM "LookbookPost" LIMIT 1`
-    await prisma.$queryRaw`SELECT 1 FROM "CommunityPostReport" LIMIT 1`
-    await prisma.$queryRaw`SELECT 1 FROM "CommunityModerationOutbox" LIMIT 1`
-    schemaReady = true
-  } catch (error) {
-    schemaReady = false
-    // eslint-disable-next-line no-console
-    console.warn(
-      '[community-submission-limits] Skipped: could not query the Story 6.1 community schema. ' +
-        'Run `npm run db:migrate` against the integration database. Underlying error:',
-      error
-    )
-  }
-}
-
-function requireSchema(context: { skip: () => void }): boolean {
-  if (!schemaReady) {
-    context.skip()
-    return false
-  }
-  return true
-}
+const schema = createSchemaGate('community-submission-limits.integration')
 
 const namespace = `community-limits-${randomUUID().slice(0, 8)}`
 
@@ -156,11 +129,15 @@ const PUBLISH_DATA = {
 }
 
 beforeAll(async () => {
-  await probeSchema()
+  await schema.probeTables(prisma, [
+    'LookbookPost',
+    'CommunityPostReport',
+    'CommunityModerationOutbox',
+  ])
 })
 
 afterAll(async () => {
-  if (schemaReady) {
+  if (schema.ready) {
     // Reverse dependency order. ModerationEvent and CommunityPostReport hold
     // ON DELETE SET NULL keys onto the post, so deleting the post first would
     // orphan them rather than remove them.
@@ -187,7 +164,7 @@ afterAll(async () => {
 describe('6.1 community submission and report limits', () => {
   describe('rolling 24-hour submission cap', () => {
     it('6.1-INT-010 accepts the tenth submission and rate limits the eleventh', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const userId = await createUser('cap')
       for (let index = 0; index < CAP - 1; index += 1) {
@@ -220,7 +197,7 @@ describe('6.1 community submission and report limits', () => {
     })
 
     it('6.1-INT-011 admits exactly ten of twelve genuinely parallel submissions', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // THE test this file exists for. Twelve transactions race the same user's
       // quota at once; the count-then-update is only atomic because
@@ -253,7 +230,7 @@ describe('6.1 community submission and report limits', () => {
     })
 
     it('6.1-INT-019 counts only the in-window half when twelve race across the boundary', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // The matrix row is "parallel submissions around the rolling 24-hour
       // boundary", and it is two properties at once. 6.1-INT-011 races entirely
@@ -296,7 +273,7 @@ describe('6.1 community submission and report limits', () => {
     })
 
     it('6.1-INT-012 ignores submissions that fell out of the rolling window', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // A fixed-bucket quota table would have counted these; a rolling window
       // must not. Twenty-five hours ago is outside `(now-24h, now]`.
@@ -319,7 +296,7 @@ describe('6.1 community submission and report limits', () => {
     })
 
     it('6.1-INT-013 writes the moderation outbox row in the same transaction as the publish', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // The transactional outbox: the row that tells the worker to screen this
       // post is written by the same transaction that moves the post out of
@@ -352,7 +329,7 @@ describe('6.1 community submission and report limits', () => {
     })
 
     it('6.1-INT-014 refuses to publish a row that is no longer a draft', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const userId = await createUser('not-draft')
       const postId = await publishAPublishedPost(userId)
@@ -379,7 +356,7 @@ describe('6.1 community submission and report limits', () => {
     })
 
     it('6.1-INT-015 creates exactly one row when two identical reports race', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // The matrix's "duplicate request" case, run as an actual race rather than
       // sequentially. `recordReport` locks the reporter and then takes
@@ -405,7 +382,7 @@ describe('6.1 community submission and report limits', () => {
     })
 
     it('6.1-INT-016 persists the snapshot and the SLA clock on the created report', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const authorId = await createUser('report-sla-author')
       const reporterId = await createUser('report-sla-reporter')
@@ -440,7 +417,7 @@ describe('6.1 community submission and report limits', () => {
     })
 
     it('6.1-INT-017 rejects a second report that changes the reason', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const authorId = await createUser('reason-author')
       const reporterId = await createUser('reason-reporter')
@@ -458,7 +435,7 @@ describe('6.1 community submission and report limits', () => {
     })
 
     it('6.1-INT-018 refuses a self-report and an invisible post', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const authorId = await createUser('self-report')
       const publishedId = await publishAPublishedPost(authorId)

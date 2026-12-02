@@ -1,5 +1,7 @@
 // Story 6.3 device-reset owner: reset a member's reaction state between flow attempts in `scripts/lib/mobile-e2e-flow-state.mjs` and `scripts/lib/mobile-e2e-flow-retry.mjs`
 import { createHash } from 'node:crypto'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { fold, reversePlaces } from './weather-provider-double-data.mjs'
 
 // The native harness owns an isolated UUID database, genuine identities and source fixtures.
@@ -28,7 +30,82 @@ export const resetMobileE2EFlowState = async (prisma, userId) => {
     prisma.communityReactionReceipt.deleteMany({ where: { user_id: userId } }),
     prisma.communityReaction.deleteMany({ where: { user_id: userId } }),
     prisma.commercePreference.deleteMany({ where: { user_id: userId } }),
+    // Story 8.8: a premium theme gallery flow that crashed before its after hook must not leave
+    // the next flow entitled or themed.
+    prisma.premiumEntitlement.deleteMany({ where: { user_id: userId } }),
+    prisma.premiumThemePreference.deleteMany({ where: { user_id: userId } }),
   ])
+}
+
+// Learning path Step 115: CI coverage gaps.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-115-ci-coverage-gaps
+/**
+ * Story 8.8 AC4: the premium theme flows. Both run as the run's own member. The gallery flow
+ * needs that member entitled, so its before hook seeds an entitlement for this one flow and its
+ * after hook removes it with any theme the flow chose; the locked flow runs with none. The
+ * global `premium-active-user` seed is never used: shards and parallel runs would share and
+ * mutate it, and the bundle bakes one member token per device anyway.
+ */
+const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+
+/**
+ * Story 8.8: a flow's repository-relative path with forward slashes, the one key the state
+ * hooks and the serial flow list use: `./maestro/x.yaml`, `maestro//x.yaml` and the absolute
+ * path all become `maestro/x.yaml`. A path outside the repository stays absolute.
+ */
+export const canonicalFlowPath = (flowPath, root = repositoryRoot) => {
+  if (typeof flowPath !== 'string' || flowPath.trim() === '')
+    throw new Error('A Maestro flow path is required')
+  const absolute = path.resolve(root, flowPath)
+  const relative = path.relative(root, absolute)
+  const outside = relative.startsWith('..') || path.isAbsolute(relative)
+  return (outside ? absolute : relative).split(path.sep).join('/')
+}
+
+export const PREMIUM_THEME_GALLERY_FLOW = 'maestro/premium-theme-gallery.yaml'
+export const PREMIUM_THEME_LOCKED_FLOW = 'maestro/premium-theme-locked.yaml'
+
+/**
+ * One active entitlement, ending a day after the flow starts. `promotional` is honored by every
+ * API configuration (a `test_store` row counts only under TEST_ENV local or preview, and a run
+ * can reuse an API started without it) and is not a paid store: no billing provider owns it.
+ */
+export const mobileE2EPremiumEntitlement = (userId, now = new Date()) => ({
+  user_id: userId,
+  status: 'active',
+  store: 'promotional',
+  product_id: 'premium_monthly',
+  will_renew: false,
+  current_period_end: new Date(now.getTime() + 24 * 60 * 60 * 1000),
+  synced_at: now,
+  last_event_occurred_at: now,
+  last_event_id: `mobile-e2e-premium-theme:${userId}`,
+})
+
+const requirePremiumMember = (userId) => {
+  if (typeof userId !== 'string' || userId.trim().length === 0) {
+    throw new Error('Mobile E2E premium state requires a member ID')
+  }
+}
+
+/** Removes the member's entitlement and chosen theme. */
+export const removeMobileE2EPremiumState = async (prisma, userId) => {
+  requirePremiumMember(userId)
+  await prisma.$transaction([
+    prisma.premiumEntitlement.deleteMany({ where: { user_id: userId } }),
+    prisma.premiumThemePreference.deleteMany({ where: { user_id: userId } }),
+  ])
+}
+
+/** Entitles the member for the gallery flow; an upsert, so a retried attempt seeds again. */
+export const seedMobileE2EPremiumEntitlement = async (prisma, userId) => {
+  requirePremiumMember(userId)
+  const data = mobileE2EPremiumEntitlement(userId)
+  await prisma.premiumEntitlement.upsert({
+    where: { user_id: userId },
+    create: data,
+    update: data,
+  })
 }
 
 /**
@@ -380,6 +457,47 @@ export const seedGarmentDeleteTarget = async (prisma, userId) => {
 }
 
 /**
+ * Story 8.8 (review M4): the flows with per-flow state hooks. A multi-device run calls hooks
+ * only for the flows it runs serially on the first device, so every one of these must run
+ * there; the premium theme pair also needs one member for both, so the locked flow sees the
+ * gallery's cleanup.
+ */
+export const FLOW_STATE_HOOKED_FLOWS = Object.freeze([
+  LOCATION_CAPTURE_FLOW,
+  USE_MY_LOCATION_FLOW,
+  COMMUNITY_COMMENTS_FLOW,
+  GARMENT_DELETE_FLOW,
+  PREMIUM_THEME_GALLERY_FLOW,
+  PREMIUM_THEME_LOCKED_FLOW,
+])
+
+/**
+ * Splits a multi-device run's flows by canonical path: `serial` (in `serialFlows`) run on the
+ * first device with their hooks, `sharded` across every device. Order is kept.
+ *
+ * @param {string[]} flows
+ * @param {string[]} serialFlows
+ */
+export const partitionParallelSuiteFlows = (flows, serialFlows) => {
+  const serial = new Set(serialFlows.map((flow) => canonicalFlowPath(flow)))
+  const isSerial = (flow) => serial.has(canonicalFlowPath(flow))
+  return {
+    sharded: flows.filter((flow) => !isSerial(flow)),
+    serial: flows.filter(isSerial),
+  }
+}
+
+/**
+ * Story 8.8 (review L5): the member rows the final identity cleanup deletes before it turns
+ * referential triggers off to remove the user, which would leave these behind.
+ */
+export const removeMobileE2EPremiumRows = async (tx, userId) => {
+  requirePremiumMember(userId)
+  await tx.premiumEntitlement.deleteMany({ where: { user_id: userId } })
+  await tx.premiumThemePreference.deleteMany({ where: { user_id: userId } })
+}
+
+/**
  * State a flow needs beyond the shared per-flow reset, keyed by flow path.
  * `before` runs ahead of every attempt; `verify`, when present, runs once a
  * flow passed (see `settleMobileE2EFlowState`); `after` runs once the flow
@@ -415,6 +533,10 @@ export const mobileE2EFlowStateHooks = ({
       seedCommunityCommentsLongRoot(prisma, cleanupComments, longRootTarget),
     after: (prisma) =>
       removeCommunityCommentsLongRoot(prisma, cleanupComments, longRootTarget),
+  },
+  [PREMIUM_THEME_GALLERY_FLOW]: {
+    before: (prisma, userId) => seedMobileE2EPremiumEntitlement(prisma, userId),
+    after: (prisma, userId) => removeMobileE2EPremiumState(prisma, userId),
   },
   [GARMENT_DELETE_FLOW]: {
     before: (prisma, userId) => seedGarmentDeleteTarget(prisma, userId),

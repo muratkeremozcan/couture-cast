@@ -77,13 +77,22 @@ export function withRefreshDependencies(command) {
   return [...command, '--refresh-dependencies']
 }
 
+/**
+ * The waits before this wrapper's second, third and fourth attempts. Maven Central's rate limit
+ * on a busy runner pool can outlast the shared 20 s + 40 s: Story 8.8's PR 344 run 46845171663
+ * got 429 for gson on all three attempts inside a minute. The wrapper's callers (the modal system
+ * bars and accessibility focus jobs) have the budget for 3.5 minutes of waiting; a real failure
+ * still fails at once.
+ */
+export const GRADLE_RETRY_DELAYS_MS = Object.freeze([30000, 60000, 120000])
+
 /** Runs the command with the shared retry; returns the exit status of the last attempt. */
 export function runGradleWithResolutionRetry(
   argv,
   {
     spawn = spawnSync,
     wait,
-    delaysMs,
+    delaysMs = GRADLE_RETRY_DELAYS_MS,
     log = (message) => console.log(`::warning::${message}`),
   } = {}
 ) {
@@ -96,7 +105,7 @@ export function runGradleWithResolutionRetry(
     {
       log,
       ...(wait ? { wait } : {}),
-      ...(delaysMs ? { delaysMs } : {}),
+      delaysMs,
     }
   )
   return result.status ?? 1

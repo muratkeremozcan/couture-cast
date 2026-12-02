@@ -41,6 +41,9 @@ function build(
 ) {
   const entitlements = {
     getEntitlement: vi.fn().mockResolvedValue(overrides.entitlement ?? null),
+    // Story CC-8.5 AC3: the status read serializes the display view (the Stripe cancel override
+    // is computed inside it and proven in premium-stripe-cancel-display.integration.spec.ts).
+    getEntitlementForDisplay: vi.fn().mockResolvedValue(overrides.entitlement ?? null),
     applyLedgerSnapshot: vi.fn().mockResolvedValue({
       applied: true,
       from: 'none',

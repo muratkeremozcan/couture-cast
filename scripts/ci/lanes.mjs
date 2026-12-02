@@ -223,6 +223,13 @@ export const LANES = {
       'packages/utils/test/fixtures/garment-cutouts/plain.jpg',
     ],
   },
+  // Story 8.8 AC3: the migrations against schema.prisma, through the prepared shadow database.
+  'db-drift': {
+    title: 'Prisma schema drift against the migrations',
+    workflow: 'pr-checks.yml',
+    jobs: ['db-drift'],
+    workspaces: ['db'],
+  },
   contract: {
     title: 'Local schema and Pact contracts',
     workflow: 'contract-testing.yml',

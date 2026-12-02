@@ -15,10 +15,12 @@ import {
   GUEST_CONVERSION_PROPOSAL,
   GUEST_CONVERSION_VERIFY_FLOW,
   GUEST_EMAIL,
+  LEGACY_GUEST_EMAIL,
   cleanupGuestAccounts,
   comfortMismatch,
   deviceSupabaseUrl,
   guestConversionEmail,
+  isRecordedGuestEmail,
   nextGuestConversionAttempt,
   publishRedacted,
   publishRedactedTree,
@@ -45,7 +47,10 @@ const CODE = '482913'
 
 describe('guest accounts are recorded write-ahead', () => {
   test('the synthetic address is the only shape recorded', () => {
-    assert.equal(EMAIL, 'mobile-guest-0f8f2c1e-3b4d-4c5e-9a6b-7c8d9e0f1a2b@example.test')
+    assert.equal(
+      EMAIL,
+      'mobile-guest-0f8f2c1e-3b4d-4c5e-9a6b-7c8d9e0f1a2b@synthetic.test'
+    )
     assert.match(guestConversionEmail(), GUEST_EMAIL)
     const directory = path.join(fresh('record'), 'state')
     recordGuestAccount(directory, EMAIL)
@@ -53,10 +58,16 @@ describe('guest accounts are recorded write-ahead', () => {
       { email: EMAIL, label: 'guest-conversion', pending: true },
     ])
     assert.equal(fs.statSync(path.join(directory, IDENTITIES_FILE)).mode & 0o777, 0o600)
-    assert.throws(
-      () => recordGuestAccount(directory, 'someone@example.com'),
-      /Refusing to record an address outside/
-    )
+    for (const outside of [
+      'someone@example.com',
+      // Story 8.6: the pre-namespace shape is outside now too.
+      'mobile-guest-0f8f2c1e-3b4d-4c5e-9a6b-7c8d9e0f1a2b@example.test',
+    ]) {
+      assert.throws(
+        () => recordGuestAccount(directory, outside),
+        /Refusing to record an address outside/
+      )
+    }
     assert.equal(readIdentities(directory).length, 1)
   })
 
@@ -636,6 +647,47 @@ describe('cleanupGuestAccounts', () => {
       readIdentities(directory).map((row) => row.email),
       [second]
     )
+  })
+
+  test('an interrupted pre-namespace run still cleans up beside a current one', async () => {
+    // Story 8.6 review M6: a journal written before the move holds the exact legacy shape;
+    // cleanup must finish it, while recording and sign-in stay on the namespace.
+    const legacy = 'mobile-guest-2f8f2c1e-3b4d-4c5e-9a6b-7c8d9e0f1a2b@example.test'
+    assert.match(legacy, LEGACY_GUEST_EMAIL)
+    assert.equal(isRecordedGuestEmail(legacy), true)
+    assert.equal(isRecordedGuestEmail(EMAIL), true)
+    for (const outside of [
+      'mobile-guest-2f8f2c1e-3b4d-4c5e-9a6b-7c8d9e0f1a2b@example.com',
+      'Mobile-Guest-2f8f2c1e-3b4d-4c5e-9a6b-7c8d9e0f1a2b@example.test',
+      'mobile-guest-not-a-uuid@example.test',
+      'someone@example.test',
+    ])
+      assert.equal(isRecordedGuestEmail(outside), false, outside)
+    assert.throws(() => recordGuestAccount(fresh('legacy-record'), legacy), /outside/)
+
+    const directory = fresh('mixed')
+    recordGuestAccount(directory, EMAIL)
+    fs.writeFileSync(
+      path.join(directory, IDENTITIES_FILE),
+      JSON.stringify([
+        ...readIdentities(directory),
+        { email: legacy, label: 'guest-conversion', pending: true },
+      ])
+    )
+    const events = []
+    const summary = await cleanupGuestAccounts({
+      directory,
+      deleteAppUser: async (email) => events.push(`app ${email}`),
+      deleteAuthUser: async (email) => events.push(`auth ${email}`),
+    })
+    assert.deepEqual(events, [
+      `app ${EMAIL}`,
+      `auth ${EMAIL}`,
+      `app ${legacy}`,
+      `auth ${legacy}`,
+    ])
+    assert.deepEqual(summary, { recorded: 2, settled: 2, failed: [] })
+    assert.deepEqual(readIdentities(directory), [])
   })
 
   test('a row of any other address refuses the whole cleanup', async () => {

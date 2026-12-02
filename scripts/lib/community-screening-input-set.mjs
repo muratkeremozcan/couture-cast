@@ -60,6 +60,8 @@ export const INPUT_FILES = [
   'scripts/lib/community-screening-input-set.mjs',
   'scripts/lib/community-rollout-flags.mjs',
   'scripts/lib/community-worker-heartbeat.mjs',
+  // The canary mints its account address through it.
+  'scripts/lib/synthetic-account.mjs',
 ]
 
 /**

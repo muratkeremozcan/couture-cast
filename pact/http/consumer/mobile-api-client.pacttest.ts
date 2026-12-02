@@ -59,14 +59,14 @@ import {
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-47-sponsored-community-highlights
 // Learning path Step 48: Safe branded share-card export.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-48-safe-branded-share-card-export
-import { PactV4, type V3MockServer } from '@pact-foundation/pact'
+import type { V3MockServer } from '@pact-foundation/pact'
+import { createConsumerPact } from './support/distinct-port'
 import { verifyClosetInsightsInteraction } from './interactions/wardrobe-closet-insights'
 import { tripInteractions, verifyTripInteraction } from './interactions/trips'
 import {
   verifyWearLogInteraction,
   wearLogInteractions,
 } from './interactions/wardrobe-wear-log'
-import path from 'node:path'
 import { describe, it } from 'vitest'
 import { createMobileApiClient } from '../../../apps/mobile/src/lib/api-client'
 import {
@@ -217,12 +217,8 @@ import {
   verifyLocationRenameInteraction,
 } from './api-contract-interactions'
 
-const pact = new PactV4({
-  dir: path.resolve(process.cwd(), 'pacts'),
-  consumer: 'CoutureCastMobile',
-  provider: 'CoutureCastApi',
-  logLevel: 'warn',
-})
+// Story CC-8.7 AC2: every interaction gets its own never-reused mock-server port.
+const pact = createConsumerPact({ consumer: 'CoutureCastMobile' })
 
 function createMobileClientForMockServer(mockServer: V3MockServer) {
   return createMobileApiClient({

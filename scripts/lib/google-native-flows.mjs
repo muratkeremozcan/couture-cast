@@ -11,6 +11,7 @@
 // U-CALLBACK-ROUTES and the native-session unit tests (TEA-11), and hosted autoconfirm is pinned
 // off by H-SETTINGS.
 import { randomUUID } from 'node:crypto'
+import { syntheticEmail } from './synthetic-account.mjs'
 
 export const GOOGLE_NATIVE_APP_ID = 'com.couturecast.story65'
 export const GOOGLE_NATIVE_FLOW_DIR = 'maestro/google-sign-in'
@@ -191,7 +192,7 @@ export function flowBirthdate(flow, now = new Date()) {
 }
 
 /** The harness address shape cleanup accepts (scripts/e2e-real-session/harness.mjs). */
-export const harnessEmail = (uuid = randomUUID) => `story65-real-${uuid()}@example.test`
+export const harnessEmail = (uuid = randomUUID) => syntheticEmail('story65-real-', uuid())
 
 /** The stand-in identity the mock answers the flow's authorize with. */
 export function standInIdentity(flow, email, uuid = randomUUID) {

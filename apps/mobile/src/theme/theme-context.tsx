@@ -33,8 +33,10 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type PropsWithChildren,
 } from 'react'
+import { coalescePremiumReads } from '@couture/api-client'
 import type { PremiumTheme, PremiumThemeKey } from '@couture/api-client/contracts/http'
 import {
   getThemeFromMobile,
@@ -42,6 +44,12 @@ import {
   type PremiumThemeFailureReason,
 } from '@/src/lib/premium-theme'
 import { useAppColorScheme } from '@/src/lib/display-preferences'
+import {
+  mobileApplicationUserId,
+  mobileIdentityEpoch,
+  subscribeMobileApplicationUser,
+} from '@/src/lib/mobile-auth'
+import { usePremiumUpdates } from '@/src/lib/premium-realtime'
 import {
   DEFAULT_THEME_PALETTE,
   resolveThemePalette,
@@ -140,15 +148,21 @@ export function AppThemeProvider({ children }: PropsWithChildren) {
    * and write a palette back over the Default the sign-out applied.
    */
   const controllerRef = useRef<AbortController | null>(null)
+  /**
+   * Review F7: advances whenever a caller adopts a save's answer (`applyResolvedTheme`,
+   * `applyFailure`). A read sent before that cannot speak for the saved palette, so its answer
+   * is dropped and the provider reads once more.
+   */
+  const adoptedGenerationRef = useRef(0)
 
-  const applyResolvedTheme = useCallback((theme: PremiumTheme) => {
+  const adoptTheme = useCallback((theme: PremiumTheme) => {
     setThemeKey(theme.theme)
     setIsEntitled(theme.isEntitled)
     setThemesEnabled(theme.themesEnabled)
     setStatus('ready')
   }, [])
 
-  const applyFailure = useCallback((error: unknown): PremiumThemeFailureReason => {
+  const classifyFailure = useCallback((error: unknown): PremiumThemeFailureReason => {
     const reason = premiumThemeFailureReason(error)
     switch (reason) {
       case 'signed_out':
@@ -180,20 +194,43 @@ export function AppThemeProvider({ children }: PropsWithChildren) {
     return reason
   }, [])
 
-  const refresh = useCallback(async () => {
+  const applyResolvedTheme = useCallback(
+    (theme: PremiumTheme) => {
+      adoptedGenerationRef.current += 1
+      adoptTheme(theme)
+    },
+    [adoptTheme]
+  )
+
+  const applyFailure = useCallback(
+    (error: unknown): PremiumThemeFailureReason => {
+      adoptedGenerationRef.current += 1
+      return classifyFailure(error)
+    },
+    [classifyFailure]
+  )
+
+  const refresh = useCallback(async (): Promise<void> => {
     controllerRef.current?.abort()
     const controller = new AbortController()
     controllerRef.current = controller
     setReading(true)
+    // Review F5: an answer applies only to the member it was asked for.
+    const identity = mobileIdentityEpoch()
+    const generation = adoptedGenerationRef.current
+    const current = () => !controller.signal.aborted && identity === mobileIdentityEpoch()
+    let readAgain = false
 
     try {
       const next = await getThemeFromMobile(controller.signal)
-      if (!controller.signal.aborted) {
-        applyResolvedTheme(next)
+      if (current()) {
+        if (generation === adoptedGenerationRef.current) adoptTheme(next)
+        else readAgain = true
       }
     } catch (error: unknown) {
-      if (!controller.signal.aborted) {
-        applyFailure(error)
+      if (current()) {
+        if (generation === adoptedGenerationRef.current) classifyFailure(error)
+        else readAgain = true
       }
     } finally {
       if (controllerRef.current === controller) {
@@ -201,29 +238,60 @@ export function AppThemeProvider({ children }: PropsWithChildren) {
         setReading(false)
       }
     }
-  }, [applyResolvedTheme, applyFailure])
+    // A save landed while this read was out; read once more so a later change still arrives.
+    if (readAgain) await refresh()
+  }, [adoptTheme, classifyFailure])
 
   useEffect(() => {
     void refresh()
     return () => controllerRef.current?.abort()
   }, [refresh])
 
+  // Story CC-8.5 AC4: the member's recorded premium state changed (a purchase, a lapse, a
+  // complimentary grant), so entitlement and palette are read again. A burst of bells costs at
+  // most one extra read.
+  const member = useSyncExternalStore(
+    subscribeMobileApplicationUser,
+    mobileApplicationUserId,
+    mobileApplicationUserId
+  )
+  // Review F5: a change of member drops the previous member's palette and entitlement at once
+  // (and any read still out for them), then reads for whoever is signed in now. The theme state
+  // records the member it belongs to: the render that first sees a new member (before the reset
+  // effect runs) already publishes Default and `loading`, so an open section never shows the
+  // previous member's palette or a locked upsell to an entitled member while the read is out.
+  const [stateMember, setStateMember] = useState(member)
+  const switching = stateMember !== member
+  useEffect(() => {
+    if (stateMember === member) return
+    setStateMember(member)
+    controllerRef.current?.abort()
+    setThemeKey(null)
+    setIsEntitled(false)
+    setThemesEnabled(false)
+    setStatus('loading')
+    void refresh()
+  }, [member, stateMember, refresh])
+  const refreshOnUpdate = useMemo(() => coalescePremiumReads(refresh), [refresh])
+  usePremiumUpdates(refreshOnUpdate, member !== null)
+
   const scheme = useAppColorScheme()
 
   const value = useMemo<AppThemeValue>(
     () => ({
-      themeKey,
+      themeKey: switching ? null : themeKey,
       // Story CC-7.9 D5: the palette follows the system setting through its dark variant.
-      palette: resolveThemePalette(themeKey, scheme),
-      isEntitled,
-      themesEnabled,
-      status,
+      palette: resolveThemePalette(switching ? null : themeKey, scheme),
+      isEntitled: switching ? false : isEntitled,
+      themesEnabled: switching ? false : themesEnabled,
+      status: switching ? 'loading' : status,
       reading,
       refresh,
       applyResolvedTheme,
       applyFailure,
     }),
     [
+      switching,
       themeKey,
       scheme,
       isEntitled,

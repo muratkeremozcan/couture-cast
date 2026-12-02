@@ -2,13 +2,7 @@ import { listenHttpApp, httpTestUrl } from '../src/testing/loopback-http-app.js'
 import 'reflect-metadata'
 import { randomUUID } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
-import {
-  Controller,
-  Get,
-  UnauthorizedException,
-  UseGuards,
-  type INestApplication,
-} from '@nestjs/common'
+import { Controller, Get, UseGuards, type INestApplication } from '@nestjs/common'
 import { Test, type TestingModule } from '@nestjs/testing'
 import request from 'supertest'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -23,7 +17,6 @@ import {
   subscriptionResponseSchema,
 } from '../src/contracts/http.js'
 import { RequestAuthGuard } from '../src/modules/auth/security.guards.js'
-import type { AuthenticatedRequest } from '../src/modules/auth/security.types.js'
 import { CommerceModule } from '../src/modules/commerce/commerce.module.js'
 import { PremiumEntitlementGuard } from '../src/modules/commerce/premium-entitlement.guard.js'
 import { PremiumEntitlementService } from '../src/modules/commerce/premium-entitlement.service.js'
@@ -35,6 +28,8 @@ import {
 import { SubscriptionService } from '../src/modules/commerce/subscription.service.js'
 import { FeatureFlagsWarmup } from '../src/modules/feature-flags/feature-flags.warmup.js'
 import { FeatureFlagsService } from '../src/modules/feature-flags/feature-flags.service.js'
+import { createSchemaGate, integrationDatabaseUrl } from './helpers/schema-gate.js'
+import { premiumTestGuardOverride, premiumTestToken } from './helpers/premium-auth.js'
 
 /**
  * Story 5.2 Task 3: the entitlement core over real PostgreSQL and real HTTP.
@@ -56,32 +51,14 @@ import { FeatureFlagsService } from '../src/modules/feature-flags/feature-flags.
  * database.
  */
 
-const databaseUrl =
-  process.env.INTEGRATION_TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
-
-const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+const prisma = new PrismaClient({
+  datasources: { db: { url: integrationDatabaseUrl() } },
+})
 // A year from the real clock: the database compares Test Store expiries with now() (date bomb
 // guard, src/testing/integration-clock-literals.guard.spec.ts).
 const TEST_STORE_EXPIRY = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
 
-let schemaReady = false
-
-async function probeSchema(): Promise<void> {
-  try {
-    await prisma.$queryRaw`SELECT 1 FROM "PremiumEntitlement" LIMIT 1`
-    await prisma.$queryRaw`SELECT 1 FROM "BillingEvent" LIMIT 1`
-    schemaReady = true
-  } catch {
-    schemaReady = false
-    // eslint-disable-next-line no-console
-    console.warn(
-      '[premium-subscription.integration] Skipped: PostgreSQL is missing the Story 5.2 billing schema. ' +
-        'Run `npm run db:migrate` to execute this suite.'
-    )
-  }
-}
+const schema = createSchemaGate('premium-subscription.integration')
 
 /** Typed view over a supertest body so assertions stay lint-clean. */
 type ResponseEnvelope = {
@@ -91,14 +68,6 @@ type ResponseEnvelope = {
 
 function envelope(response: { body: unknown }): ResponseEnvelope {
   return response.body as ResponseEnvelope
-}
-
-function requireSchema(context: { skip: () => void }): boolean {
-  if (!schemaReady) {
-    context.skip()
-    return false
-  }
-  return true
 }
 
 /**
@@ -129,7 +98,7 @@ describe('5.2 premium entitlement core against real PostgreSQL and real HTTP', (
 
   const featureFlags = { getFeatureFlag: vi.fn() }
 
-  const tokenFor = (userId: string) => `Bearer premium-test:${userId}`
+  const tokenFor = premiumTestToken
 
   function get(path: string, userId?: string) {
     if (!app) {
@@ -182,8 +151,8 @@ describe('5.2 premium entitlement core against real PostgreSQL and real HTTP', (
   }
 
   beforeAll(async () => {
-    await probeSchema()
-    if (!schemaReady) return
+    await schema.probeTables(prisma, ['PremiumEntitlement', 'BillingEvent'])
+    if (!schema.ready) return
 
     const subscriber = await prisma.user.create({
       data: { email: `${namespace}-subscriber@synthetic.test` },
@@ -205,20 +174,7 @@ describe('5.2 premium entitlement core against real PostgreSQL and real HTTP', (
       .overrideProvider(FeatureFlagsWarmup)
       .useValue({ onModuleInit: () => Promise.resolve() })
       .overrideGuard(RequestAuthGuard)
-      .useValue({
-        canActivate: (context: {
-          switchToHttp: () => { getRequest: () => AuthenticatedRequest }
-        }) => {
-          const req = context.switchToHttp().getRequest()
-          const header = req.headers.authorization ?? ''
-          const match = /^Bearer premium-test:(.+)$/.exec(header)
-          if (!match || !match[1]) {
-            throw new UnauthorizedException('Missing or invalid bearer token')
-          }
-          req.auth = { token: header, userId: match[1], role: 'guardian' }
-          return true
-        },
-      })
+      .useValue(premiumTestGuardOverride())
       .compile()
 
     app = moduleFixture.createNestApplication()
@@ -237,7 +193,7 @@ describe('5.2 premium entitlement core against real PostgreSQL and real HTTP', (
     featureFlags.getFeatureFlag.mockReset().mockResolvedValue(false)
     fakeLedger?.reset()
     app?.get(SubscriptionService).resetRefreshThrottle()
-    if (schemaReady) {
+    if (schema.ready) {
       await clearEntitlement(subscriberId)
       await clearEntitlement(bystanderId)
     }
@@ -247,7 +203,7 @@ describe('5.2 premium entitlement core against real PostgreSQL and real HTTP', (
     if (app) {
       await app.close()
     }
-    if (schemaReady) {
+    if (schema.ready) {
       // Bounded by the suite's start instant, NOT by user id. Both premium
       // entitlement events are in PSEUDONYMOUS_EVENT_TYPES, so TelemetryService
       // persists them with `user_id: null` on purpose — a `user_id: { in: [...] }`
@@ -278,7 +234,7 @@ describe('5.2 premium entitlement core against real PostgreSQL and real HTTP', (
 
   describe('status endpoint', () => {
     it('5.2-INT-003 serializes never-subscribed as status none with null keys present', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const response = await get('/api/v1/commerce/subscription', subscriberId)
 
@@ -297,7 +253,7 @@ describe('5.2 premium entitlement core against real PostgreSQL and real HTTP', (
     })
 
     it('5.2-INT-004 reflects the entitlement mirror and the server-evaluated flag', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       await seedEntitlement(subscriberId, 'active')
       featureFlags.getFeatureFlag.mockResolvedValue(true)
@@ -319,7 +275,7 @@ describe('5.2 premium entitlement core against real PostgreSQL and real HTTP', (
     })
 
     it('5.2-INT-005 rejects an unauthenticated read', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const response = await get('/api/v1/commerce/subscription')
       expect(response.status).toBe(401)
@@ -328,7 +284,7 @@ describe('5.2 premium entitlement core against real PostgreSQL and real HTTP', (
 
   describe('cross-user authorization (5.2-API-014)', () => {
     it('answers each token about its own subscription only, and exposes no id route', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       await seedEntitlement(subscriberId, 'active')
 
@@ -347,7 +303,7 @@ describe('5.2 premium entitlement core against real PostgreSQL and real HTTP', (
 
   describe('refresh endpoint (5.2-INT-002)', () => {
     it('applies the ledger snapshot on demand and writes the audit row', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       fakeLedger.setEntitlement(subscriberId, {
         status: 'active',
@@ -380,7 +336,7 @@ describe('5.2 premium entitlement core against real PostgreSQL and real HTTP', (
     })
 
     it('answers 503 with the ledger-unavailable message when the pull fails', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       fakeLedger.failNextCall()
 
@@ -448,7 +404,7 @@ describe('5.2 premium entitlement core against real PostgreSQL and real HTTP', (
           continue
         }
         it(`keeps a paid row when the ledger holds ${label} (TEST_ENV ${testEnv ?? 'unset'})`, async (context) => {
-          if (!requireSchema(context)) return
+          if (!schema.check(context)) return
           const savedEnv = process.env.TEST_ENV
           if (testEnv === undefined) delete process.env.TEST_ENV
           else process.env.TEST_ENV = testEnv
@@ -543,7 +499,7 @@ describe('5.2 premium entitlement core against real PostgreSQL and real HTTP', (
       ],
     ] as const) {
       it(`answers 503 and keeps a paid row when the ledger response has ${shape}`, async (context) => {
-        if (!requireSchema(context)) return
+        if (!schema.check(context)) return
 
         await seedEntitlement(subscriberId, 'active')
         const before = await prisma.premiumEntitlement.findUnique({
@@ -582,7 +538,7 @@ describe('5.2 premium entitlement core against real PostgreSQL and real HTTP', (
     // access read all report test_store premium.
     for (const testEnv of ['local', 'preview'] as const) {
       it(`applies a Test Store entitlement on refresh (TEST_ENV ${testEnv})`, async (context) => {
-        if (!requireSchema(context)) return
+        if (!schema.check(context)) return
         const savedEnv = process.env.TEST_ENV
         process.env.TEST_ENV = testEnv
         vi.stubGlobal(
@@ -640,7 +596,7 @@ describe('5.2 premium entitlement core against real PostgreSQL and real HTTP', (
     }
 
     it('serves local state inside the 10-second window instead of re-hammering the ledger', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       fakeLedger.setEntitlement(subscriberId, {
         status: 'active',
@@ -661,7 +617,7 @@ describe('5.2 premium entitlement core against real PostgreSQL and real HTTP', (
     })
 
     it('applies a ledger-asserted downgrade (drift correction path)', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       await seedEntitlement(subscriberId, 'active')
       // Ledger reports no entitlement: the mirror must follow, not argue.
@@ -693,7 +649,7 @@ describe('5.2 premium entitlement core against real PostgreSQL and real HTTP', (
     ] as const) {
       const open = testEnv === 'local' || testEnv === 'preview'
       it(`${open ? 'expires' : 'leaves'} the row under TEST_ENV ${testEnv ?? 'unset'}`, async (context) => {
-        if (!requireSchema(context)) return
+        if (!schema.check(context)) return
         const savedEnv = process.env.TEST_ENV
         if (testEnv === undefined) delete process.env.TEST_ENV
         else process.env.TEST_ENV = testEnv
@@ -762,7 +718,7 @@ describe('5.2 premium entitlement core against real PostgreSQL and real HTTP', (
     ] as const) {
       const open = testEnv === 'local' || testEnv === 'preview'
       it(`${open ? 'honors' : 'ignores'} it under TEST_ENV ${testEnv ?? 'unset'}`, async (context) => {
-        if (!requireSchema(context)) return
+        if (!schema.check(context)) return
         const savedEnv = process.env.TEST_ENV
         if (testEnv === undefined) delete process.env.TEST_ENV
         else process.env.TEST_ENV = testEnv
@@ -794,7 +750,7 @@ describe('5.2 premium entitlement core against real PostgreSQL and real HTTP', (
 
   describe('premium guard over HTTP (5.2-API-011)', () => {
     it('passes active and grace_period, denies expired, revoked, and absent', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const expectations = [
         { status: 'active', expected: 200 },
@@ -819,12 +775,13 @@ describe('5.2 premium entitlement core against real PostgreSQL and real HTTP', (
     })
 
     it('answers 401, not 403, for a missing token', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const response = await get('/api/v1/premium-fixture')
       expect(response.status).toBe(401)
     })
 
+    // schema-gate: no database: reads CommerceModule controller metadata only.
     it('5.2-API-015 keeps the fixture controller out of the production module', () => {
       const controllers = (Reflect.getMetadata('controllers', CommerceModule) ??
         []) as unknown[]
@@ -842,7 +799,7 @@ describe('5.2 premium entitlement core against real PostgreSQL and real HTTP', (
     })
 
     it('drops strictly-older events, applies equal-distinct and newer events', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const service = app?.get(PremiumEntitlementService)
       if (!service) throw new Error('App is not initialized')

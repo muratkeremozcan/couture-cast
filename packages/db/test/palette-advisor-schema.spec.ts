@@ -77,7 +77,7 @@ const seedPaletteGraph = async (client: PoolClient): Promise<PaletteFixture> => 
     recommendationId: `palette-recommendation-${suffix}`,
   }
 
-  await insertUser(client, fixture.userId, `palette-owner-${suffix}@example.com`)
+  await insertUser(client, fixture.userId, `palette-owner-${suffix}@synthetic.test`)
 
   await client.query(
     `INSERT INTO public."PaletteProfile"
@@ -194,7 +194,7 @@ describe('palette advisor schema', () => {
         await insertUser(
           client,
           `palette-empty-${suffix}`,
-          `palette-empty-${suffix}@example.com`
+          `palette-empty-${suffix}@synthetic.test`
         )
 
         await client.query(

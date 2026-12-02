@@ -16,6 +16,7 @@ import {
   resolveApiBaseUrl,
   skipSyntheticAuthInProd,
 } from '../../support/helpers/api-test'
+import { signUpVerifiedMember } from '../../support/helpers/verified-signup'
 
 const SEARCH_PATH = '/api/v1/locations/search'
 
@@ -27,13 +28,9 @@ test.describe('Location search on the deployed API', () => {
     const baseUrl = resolveApiBaseUrl(testInfo, { fallback: 'http://localhost:4000' })
 
     await log.step('Arrange: an adult member account')
-    const signup = await apiRequest<{ userId: string }>({
-      method: 'POST',
-      path: '/api/v1/auth/signup',
-      baseUrl,
-      body: createSignupPayload(testInfo, 30, 'location-search'),
-    })
-    expect(signup.status).toBe(201)
+    // Story 8.1: the account is created from a verified identity through the finish step.
+    const { email, birthdate } = createSignupPayload(testInfo, 30, 'location-search')
+    const member = await signUpVerifiedMember({ apiBaseUrl: baseUrl, email, birthdate })
 
     await log.step('Act: search for Chicago as the web does')
     const response = await apiRequest({
@@ -41,7 +38,7 @@ test.describe('Location search on the deployed API', () => {
       path: SEARCH_PATH,
       baseUrl,
       headers: {
-        ...authHeaders(signup.body.userId, 'guardian'),
+        ...authHeaders(member.userId, 'guardian'),
         'x-couture-platform': 'web',
       },
       params: { q: 'Chicago', locale: 'en-US' },

@@ -24,40 +24,14 @@ import {
   CommunityRepository,
 } from '../src/modules/community/community.repository.js'
 import { deleteMembers, deletePosts } from './helpers/privacy-guards.js'
+import { createSchemaGate, integrationDatabaseUrl } from './helpers/schema-gate.js'
 
-const databaseUrl =
-  process.env.INTEGRATION_TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
-
-const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+const prisma = new PrismaClient({
+  datasources: { db: { url: integrationDatabaseUrl() } },
+})
 const repository = new CommunityRepository(prisma)
 
-let schemaReady = false
-
-async function probeSchema(): Promise<void> {
-  try {
-    await prisma.$queryRaw`SELECT 1 FROM "CommunityChallenge" LIMIT 1`
-    await prisma.$queryRaw`SELECT 1 FROM "LookbookPost" LIMIT 1`
-    schemaReady = true
-  } catch (error) {
-    schemaReady = false
-    // eslint-disable-next-line no-console
-    console.warn(
-      '[community-challenges] Skipped: could not query the Story 6.1 community schema. ' +
-        'Run `npm run db:migrate` against the integration database. Underlying error:',
-      error
-    )
-  }
-}
-
-function requireSchema(context: { skip: () => void }): boolean {
-  if (!schemaReady) {
-    context.skip()
-    return false
-  }
-  return true
-}
+const schema = createSchemaGate('community-challenges.integration')
 
 const namespace = `community-challenge-${randomUUID().slice(0, 8)}`
 
@@ -99,11 +73,11 @@ async function createUser(label: string): Promise<string> {
 }
 
 beforeAll(async () => {
-  await probeSchema()
+  await schema.probeTables(prisma, ['CommunityChallenge', 'LookbookPost'])
 })
 
 afterAll(async () => {
-  if (schemaReady) {
+  if (schema.ready) {
     const owned = { user: { email: { startsWith: namespace } } }
     await prisma.moderationEvent.deleteMany({
       where: { post: { user: { email: { startsWith: namespace } } } },
@@ -123,7 +97,7 @@ afterAll(async () => {
 describe('6.1 community challenges', () => {
   describe('overlap protection', () => {
     it('6.1-INT-040 rejects a second active challenge on the same band and window', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const { startsAt, endsAt } = nextWindow()
       const first = await repository.createChallengeWithoutOverlap(
@@ -153,7 +127,7 @@ describe('6.1 community challenges', () => {
     })
 
     it('6.1-INT-041 rejects a global challenge overlapping a band-scoped one', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // THE case the application-level band filter cannot catch. A NULL band
       // means every band, so it competes with cold_wet, but `climate_band: null`
@@ -187,7 +161,7 @@ describe('6.1 community challenges', () => {
     })
 
     it('6.1-INT-042 rejects a band-scoped challenge overlapping a global one', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const { startsAt, endsAt } = nextWindow()
       const global = await repository.createChallengeWithoutOverlap(
@@ -217,7 +191,7 @@ describe('6.1 community challenges', () => {
     })
 
     it('6.1-INT-043 allows two bands to run overlapping windows', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const { startsAt, endsAt } = nextWindow()
       const cold = await repository.createChallengeWithoutOverlap(
@@ -246,7 +220,7 @@ describe('6.1 community challenges', () => {
     })
 
     it('6.1-INT-044 frees the slot once a challenge is closed', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // Only active rows participate in the constraint, so archiving last
       // week's challenge lets this week's take the same band without anyone
@@ -279,7 +253,7 @@ describe('6.1 community challenges', () => {
     })
 
     it('6.1-INT-045 allows back-to-back weeks that touch at the boundary', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // The range is half-open, so a challenge ending exactly when the next
       // begins is legal. A weekly calendar is built entirely out of that case,
@@ -311,7 +285,7 @@ describe('6.1 community challenges', () => {
     })
 
     it('6.1-INT-050 rejects an UPDATE that moves a window onto another challenge', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // The update path had no integration coverage at all; only create did.
       // Editing a window is how an overlap is most likely to be introduced in
@@ -364,7 +338,7 @@ describe('6.1 community challenges', () => {
     })
 
     it('6.1-INT-051 lets a challenge update its own window without self-conflict', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // The exclusion constraint compares a row against every OTHER row, so an
       // in-place edit must not collide with the row being edited. A naive
@@ -396,7 +370,7 @@ describe('6.1 community challenges', () => {
     })
 
     it('6.1-INT-052 refuses to reactivate an archived challenge into an occupied slot', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // 6.1-INT-044 proves closing a challenge frees its slot. This proves the
       // slot cannot be taken back while somebody else holds it -- the other
@@ -448,7 +422,7 @@ describe('6.1 community challenges', () => {
     })
 
     it('6.1-INT-053 admits exactly one of two concurrent overlapping creates', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // The application pre-check is a SELECT followed by an INSERT, so two
       // concurrent creates both see an empty calendar and both proceed. The
@@ -486,7 +460,7 @@ describe('6.1 community challenges', () => {
     })
 
     it('6.1-INT-046 raises a window error for a challenge that ends before it starts', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // The database CHECK, surfaced as the typed error the service turns into
       // a 400 rather than leaking a raw constraint name to the caller.
@@ -518,7 +492,7 @@ describe('6.1 community challenges', () => {
 
   describe('association and participation', () => {
     it('6.1-INT-047 keeps a post associated after its challenge closes', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // "Retain association after close." The association is what a
       // participation count is computed from, so losing it on close would erase
@@ -559,7 +533,7 @@ describe('6.1 community challenges', () => {
     })
 
     it('6.1-INT-048 keeps the post when the challenge itself is deleted', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // ON DELETE SET NULL rather than cascade: removing an editorial row must
       // never remove members' posts with it.

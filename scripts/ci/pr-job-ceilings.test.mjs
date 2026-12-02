@@ -37,6 +37,16 @@ const SKIPPED_ON_PULL_REQUEST = [
   `always() && (${NIGHTLY_ONLY})`,
 ]
 const NIGHTLY_CONDITIONS = [NIGHTLY_ONLY, `always() && (${NIGHTLY_ONLY})`]
+/**
+ * A manual-dispatch-only job: the condition is `github.event_name == 'workflow_dispatch'`, alone
+ * or joined by `&&` to terms that hold no `||`, so no pull request can satisfy it. Story CC-8.7's
+ * 42-run Pact sample (contract-testing.yml provider-repeat) is the first; an `||` anywhere could
+ * let a pull request through, so it does not count.
+ */
+const DISPATCH_ONLY = /^github\.event_name == 'workflow_dispatch'(?:\s*&&\s*[^|]+)?$/
+/** Whether a job's condition (without its ${{ }} wrapper) keeps it off every pull request. */
+export const skippedOnPullRequest = (condition) =>
+  SKIPPED_ON_PULL_REQUEST.includes(condition) || DISPATCH_ONLY.test(condition)
 /** A job's `if` without its ${{ }} wrapper. */
 const conditionOf = (job) =>
   String(job?.if ?? '')
@@ -70,7 +80,7 @@ function pullRequestJobs(directory = dir) {
     const visit = (name, job, inputs, via) => {
       const id = `${via}:${name}`
       // Only a job whose whole condition is a pull request exclusion is skipped there.
-      if (SKIPPED_ON_PULL_REQUEST.includes(conditionOf(job))) {
+      if (skippedOnPullRequest(conditionOf(job))) {
         skipped.push(id)
         return
       }
@@ -107,8 +117,31 @@ test(`every job a pull request runs stops within ${CEILING} minutes`, () => {
   assert.deepEqual(over, [])
 })
 
-test('the jobs skipped on pull requests are exactly the device and release lanes', () => {
+test('a dispatch-only condition is skipped on pull requests, and an || is not', () => {
+  assert.equal(skippedOnPullRequest("github.event_name == 'workflow_dispatch'"), true)
+  assert.equal(
+    skippedOnPullRequest(
+      "github.event_name == 'workflow_dispatch' && fromJSON(inputs.provider_runs) > 1"
+    ),
+    true
+  )
+  assert.equal(
+    skippedOnPullRequest(
+      "github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'"
+    ),
+    false
+  )
+  assert.equal(
+    skippedOnPullRequest("github.event_name == 'workflow_dispatch' && (a || b)"),
+    false
+  )
+  assert.equal(skippedOnPullRequest("github.event_name == 'pull_request'"), false)
+  assert.equal(skippedOnPullRequest(''), false)
+})
+
+test('the jobs skipped on pull requests are exactly the device, release and dispatch lanes', () => {
   assert.deepEqual(pullRequestJobs().skipped.sort(), [
+    'contract-testing.yml:provider-repeat',
     'pr-accessibility-focus.yml:ios',
     'pr-share-card-native.yml:android36-controls',
     'pr-share-card-native.yml:android36-interaction',

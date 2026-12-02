@@ -541,6 +541,7 @@
       "status": {
         "none": "Premium aboneliğiniz yok.",
         "active": "Premium, {{plan}} planıyla etkin. Geçerli dönem {{date}} tarihinde sona eriyor.",
+        "activeEnding": "Premium, {{plan}} planıyla etkin. Yenilenmeyecek; erişim {{date}} tarihine kadar devam ediyor.",
         "gracePeriod": "Premium ek süre döneminde ({{plan}}). Geçerli dönem {{date}} tarihinde sona eriyor.",
         "expired": "Premium aboneliğinizin süresi doldu.",
         "revoked": "Premium aboneliğiniz feshedildi.",
@@ -1362,7 +1363,10 @@
       "failed": "Veli daveti kabul edilemedi",
       "accepting": "Kabul ediliyor…",
       "accept": "Daveti kabul et",
-      "acceptingLabel": "Davet kabul ediliyor"
+      "acceptingLabel": "Davet kabul ediliyor",
+      "verifyIntro": "Bu davetin gönderildiği e-posta adresiyle giriş yap. Doğrulamak için sana bir kod göndeririz.",
+      "signedInAs": "{{email}} olarak giriş yapıldı.",
+      "useDifferentAddress": "Başka bir adres kullan"
     },
     "dashboard": {
       "title": "Veli paneli",

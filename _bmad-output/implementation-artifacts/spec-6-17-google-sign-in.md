@@ -153,7 +153,8 @@ An adult does steps 1 to 3 and lands signed in. A returning member does steps 1 
 - Rows pre-registered by unauthenticated email signup carry a profile, so the verified owner of
   that address signs in to them with Google, exactly as with an email code today. The birthdate
   on such a row was typed by whoever pre-registered it; that is an existing property of email
-  signup and stays out of scope here, recorded in the change log.
+  signup and stays out of scope here, recorded in the change log. Closed by CC-8.1 (PR 339):
+  email signup now verifies the code before any row or birthdate exists.
 - Account-picker mismatch during a guest conversion: the review belongs to whichever identity
   Supabase verified. The stored intent is device-local and is applied only after that member's
   explicit review (6.16 D8), so picking a different Google account changes whose review it is and
@@ -602,6 +603,7 @@ real-Google run. iOS Maestro and VoiceOver run nightly and on dispatch.
     delete falling to the sweep, the whole 13 to 15 lock and the coordinates OpenWeather gets.
   - Out of scope, existing behavior: unauthenticated email signup lets anyone pre-register an
     address with a birthdate of their choosing; the address owner then signs in to that row.
+    Closed by CC-8.1 (PR 339), which removed unauthenticated email signup.
   - Post-merge fix (`fix/pending-teen-sign-in`): a teen waiting on a guardian looped back to
     sign-in on every Google attempt in production, because the guardian lock 403s the profile
     check and the federated status answered `complete`. The status now answers

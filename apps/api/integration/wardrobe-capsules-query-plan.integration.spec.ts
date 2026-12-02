@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PrismaClient } from '@prisma/client'
 import { deleteMembers } from './helpers/privacy-guards.js'
+import { createSchemaGate, integrationDatabaseUrl } from './helpers/schema-gate.js'
 
 /**
  * Query-plan evidence for the capsule read paths.
@@ -19,51 +20,23 @@ import { deleteMembers } from './helpers/privacy-guards.js'
  * representative owner through the performance fixtures.
  */
 
-const databaseUrl =
-  process.env.INTEGRATION_TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
-
-const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+const prisma = new PrismaClient({
+  datasources: { db: { url: integrationDatabaseUrl() } },
+})
 
 /**
  * Schema availability is probed inside `beforeAll` rather than at module scope:
  * these specs compile as CommonJS, where top-level await is not permitted.
- * Every test guards on the result, so an unmigrated database skips cleanly
- * instead of failing with an unrelated column error.
+ * Every test checks the gate first, so an unmigrated database fails with the
+ * missing table named instead of an unrelated column error.
+ *
+ * Table availability only. A missing *index* stays an assertion failure in
+ * 4.3-PLAN-01, which exists precisely to catch a regressed migration and names
+ * the plan it expected. The original probe also queried pg_indexes, but a
+ * missing index returns zero rows without throwing, so that query never
+ * affected the outcome.
  */
-let schemaReady = false
-
-async function probeSchema(): Promise<void> {
-  try {
-    /*
-     * Table availability only. A missing *index* must stay an assertion
-     * failure: 4.3-PLAN-01 exists precisely to catch a regressed migration, so
-     * folding an index check in here would skip the suite in the one case it
-     * is meant to report. The original probe also queried pg_indexes, but a
-     * missing index returns zero rows without throwing, so that query never
-     * affected the outcome.
-     */
-    await prisma.$queryRaw`SELECT 1 FROM "OutfitCapsule" LIMIT 1`
-    schemaReady = true
-  } catch {
-    schemaReady = false
-    // eslint-disable-next-line no-console
-    console.warn(
-      '[wardrobe-capsules-query-plan] Skipped: PostgreSQL is missing the Story 4.3 schema. ' +
-        'Run `npm run db:migrate` to execute this suite.'
-    )
-  }
-}
-
-/** Returns false and marks the test skipped when the schema is absent. */
-function requireSchema(context: { skip: () => void }): boolean {
-  if (!schemaReady) {
-    context.skip()
-    return false
-  }
-  return true
-}
+const schema = createSchemaGate('wardrobe-capsules-query-plan.integration')
 
 type PlanRow = { 'QUERY PLAN': string }
 
@@ -99,8 +72,8 @@ describe('4.3 capsule query plans', () => {
   let ownerUserId: string
 
   beforeAll(async () => {
-    await probeSchema()
-    if (!schemaReady) return
+    await schema.probeTables(prisma, ['OutfitCapsule'])
+    if (!schema.ready) return
 
     const user = await prisma.user.create({
       data: { email: `${namespace}@synthetic.test` },
@@ -126,7 +99,7 @@ describe('4.3 capsule query plans', () => {
   })
 
   afterAll(async () => {
-    if (!schemaReady) {
+    if (!schema.ready) {
       await prisma.$disconnect()
       return
     }
@@ -140,7 +113,7 @@ describe('4.3 capsule query plans', () => {
 
   /** The indexes the migration creates must actually exist. */
   it('4.3-PLAN-01 creates every index the read paths depend on', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const rows = await prisma.$queryRaw<{ indexname: string }[]>`
       SELECT indexname FROM pg_indexes WHERE tablename = 'OutfitCapsule'
@@ -154,7 +127,7 @@ describe('4.3 capsule query plans', () => {
   })
 
   it('4.3-PLAN-02 orders the owner listing without a sort of the whole table', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const plan = await explainIndexPreference(
       `SELECT * FROM "OutfitCapsule" WHERE user_id = '${ownerUserId}'
@@ -178,7 +151,7 @@ describe('4.3 capsule query plans', () => {
    * the index is present and covers this query shape.
    */
   it('4.3-PLAN-03 serves keyword search from the trigram indexes', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const plan = await explainIndexPreference(
       `SELECT * FROM "OutfitCapsule"
@@ -191,7 +164,7 @@ describe('4.3 capsule query plans', () => {
 
   /** Same isolation rationale: prove the GIN index serves array containment. */
   it('4.3-PLAN-04 serves occasion filtering from the GIN index', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const plan = await explainIndexPreference(
       `SELECT * FROM "OutfitCapsule"
@@ -203,7 +176,7 @@ describe('4.3 capsule query plans', () => {
   })
 
   it('4.3-PLAN-05 filters favorites through the composite listing index', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const plan = await explainIndexPreference(
       `SELECT * FROM "OutfitCapsule"
@@ -219,7 +192,7 @@ describe('4.3 capsule query plans', () => {
    * must resolve them as a set operation, never as a per-capsule lookup.
    */
   it('4.3-PLAN-06 resolves garment filtering without a per-capsule subquery', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const plan = await explain(
       `SELECT c.* FROM "OutfitCapsule" c

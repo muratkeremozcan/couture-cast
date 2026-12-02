@@ -1,0 +1,11 @@
+-- Story CC-8.5 AC3: the subscription read finds the member's newest recorded Stripe
+-- subscription event to show a cancel before RevenueCat syncs. This keeps that lookup off a
+-- table scan.
+--
+-- CONCURRENTLY keeps billing webhook writes flowing while the index builds. It cannot run in a
+-- transaction block, so this file holds exactly one statement (Prisma sends a single-statement
+-- migration without an implicit transaction). If the build fails it leaves an INVALID index
+-- and Prisma records the migration as failed: drop "BillingEvent_user_id_provider_occurred_at_idx",
+-- run `prisma migrate resolve --rolled-back 20261202140000_add_billing_event_user_provider_index`,
+-- and deploy again.
+CREATE INDEX CONCURRENTLY "BillingEvent_user_id_provider_occurred_at_idx" ON "BillingEvent"("user_id", "provider", "occurred_at");
