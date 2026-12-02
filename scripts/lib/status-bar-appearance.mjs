@@ -147,10 +147,12 @@ export function lightStatusBar(png, bounds) {
   for (let y = bounds.top; y < bottom; y += 1)
     for (let x = bounds.left; x < right; x += 1) {
       const at = (y * image.width + x) * image.channels
+      // Rec. 601 luma: a pixel's brightness, to sort bar pixels into light and dark. This is no
+      // contrast ratio (that maths lives in @couture/utils, 8.7-UNIT-009).
       const luma =
-        (0.2126 * image.pixels[at] +
-          0.7152 * image.pixels[at + 1] +
-          0.0722 * image.pixels[at + 2]) /
+        (0.299 * image.pixels[at] +
+          0.587 * image.pixels[at + 1] +
+          0.114 * image.pixels[at + 2]) /
         255
       total += 1
       if (luma >= LIGHT) lightPixels += 1
