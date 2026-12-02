@@ -82,6 +82,10 @@ Owner rule (2026-12-01): decide with the safest product-and-privacy choice and k
 7. **Memory runs as dispatch-only CI legs** (Android emulator in `android-native.yml`, iOS
    simulator in `ios-native-jobs.yml`), never on `pull_request`, no local native builds. Control:
    SDK 55 Release build of `main` `6c19b0f1c`; candidate: the head SHA. TEA owns drivers and legs.
+   Amended 2026-12-02 (TEA, T11): both native workflow guards forbid dispatch inputs and
+   conditional jobs, so the memory run is a step after the upgrade journey in `android-upgrade`
+   (job limit 150 to 230 minutes) and `ios-upgrade` (180 to 260). It reuses that job's base
+   and head Release builds and runs on every nightly and dispatch, never on a pull request.
 8. **TypeScript stays 5.9.3 (AC3, D3).** SDK 56 recommends 6.0.3; on 5.9.3, `tsc --noEmit` is 0
    errors in `apps/mobile`, `apps/web` and `apps/api` against SDK 56 types (2026-12-02), so the
    monorepo keeps one TypeScript and records that 5.9.x compiles them.
