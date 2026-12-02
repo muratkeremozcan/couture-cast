@@ -11,6 +11,7 @@ import { parse } from 'yaml'
 import {
   GRADLE_RETRY_DELAYS_MS,
   parseArgs,
+  MAVEN_CENTRAL_MIRROR_INIT_SCRIPT,
   runGradleWithResolutionRetry,
 } from './gradle-resolution-retry.mjs'
 import { EXPECTED_TESTS, NEED_OS_REPORT } from './check-accessibility-focus-results.mjs'
@@ -546,8 +547,23 @@ exit 1
     assert.equal(status, 0)
     assert.deepEqual(fs.readFileSync(record, 'utf8').trim().split('\n'), [
       'assembleDebug',
-      'assembleDebug --refresh-dependencies',
+      `assembleDebug --refresh-dependencies --init-script ${MAVEN_CENTRAL_MIRROR_INIT_SCRIPT}`,
     ])
+    // PR 347 run 46888312533: Maven Central said "not found" on every attempt on one runner, so
+    // the retry also asks Google's mirror of it, after the build's own repositories.
+    const init = fs.readFileSync(MAVEN_CENTRAL_MIRROR_INIT_SCRIPT, 'utf8')
+    assert.match(
+      init,
+      /'https:\/\/maven-central\.storage-download\.googleapis\.com\/maven2\/'/
+    )
+    assert.match(
+      init,
+      /beforeSettings \{ settings ->[\s\S]*pluginManagement\.repositories/
+    )
+    assert.match(
+      init,
+      /allprojects \{[\s\S]*buildscript\.repositories[\s\S]*repositories/
+    )
     assert.equal(logs.length, 1)
     assert.match(
       logs[0],

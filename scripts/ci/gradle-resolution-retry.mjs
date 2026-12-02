@@ -62,10 +62,18 @@ export function runOnce(command, { spawn = spawnSync } = {}) {
   }
 }
 
+/** Google's Maven Central mirror, added by init script to a retry after an artifact miss. */
+export const MAVEN_CENTRAL_MIRROR_INIT_SCRIPT = fileURLToPath(
+  new URL('./gradle/maven-central-mirror.init.gradle', import.meta.url)
+)
+
 /**
  * The command with Gradle's --refresh-dependencies, when it runs a Gradle launcher (`gradlew` or
  * `gradle`): Gradle keeps a missing-artifact result for 24 hours, so a retry after an artifact
- * miss must ask it to re-check. Any other command is returned unchanged.
+ * miss must ask it to re-check. The retry also adds Google's Maven Central mirror
+ * (gradle/maven-central-mirror.init.gradle): PR 347 run 46888312533 got "Could not find" from
+ * Maven Central for four minutes on one runner, so asking the same repository again could not
+ * pass. Any other command is returned unchanged.
  */
 export function withRefreshDependencies(command) {
   const launcher = path.basename(command[0] ?? '')
@@ -74,7 +82,12 @@ export function withRefreshDependencies(command) {
     command.includes('--refresh-dependencies')
   )
     return command
-  return [...command, '--refresh-dependencies']
+  return [
+    ...command,
+    '--refresh-dependencies',
+    '--init-script',
+    MAVEN_CENTRAL_MIRROR_INIT_SCRIPT,
+  ]
 }
 
 /**

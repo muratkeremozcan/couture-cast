@@ -41,6 +41,8 @@ const REQUIRED = [
   'scripts/ci/android-gradle-sdk-packages.mjs',
   // Every Gradle call in the lane goes through the resolution retry.
   'scripts/ci/gradle-resolution-retry.mjs',
+  // Its retry's Maven Central mirror init script (PR 347 run 46888312533).
+  'scripts/ci/gradle/**',
   'scripts/lib/transient-resolution-retry.cjs',
   'scripts/ci/check-accessibility-focus-results.mjs',
   'scripts/ci/check-accessibility-focus-builds.sh',

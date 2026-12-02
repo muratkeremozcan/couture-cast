@@ -1,0 +1,21 @@
+// Learning path Step 117: Epic 8 closeout.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-117-epic-8-closeout
+//
+// Google's mirror of Maven Central, added after the repositories each build declares. Only the
+// retry of scripts/ci/gradle-resolution-retry.mjs passes it, after an attempt that could not find
+// an artifact: PR 347 run 46888312533 (modal system bars) got "Could not find" for
+// org.robolectric:robolectric:4.11.1 and com.google.code.gson:gson:2.9.1 from Maven Central on
+// all four attempts over four minutes on one runner, while another job resolved both at the same
+// time. Init scripts reach every build of the composite, so React Native's included
+// gradle-plugin build gets the mirror too.
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
+beforeSettings { settings ->
+  settings.pluginManagement.repositories { maven { url mirror } }
+  settings.dependencyResolutionManagement.repositories { maven { url mirror } }
+}
+
+allprojects {
+  buildscript.repositories { maven { url mirror } }
+  repositories { maven { url mirror } }
+}
