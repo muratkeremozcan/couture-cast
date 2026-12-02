@@ -2,6 +2,7 @@
 import type { APIRequestContext, BrowserContext, Page } from '@playwright/test'
 import { expect, test } from '../fixtures/merged-fixtures'
 import { localE2EAccessToken } from './local-e2e-token'
+import { SYNTHETIC_EMAIL_DOMAIN } from '../../../scripts/lib/synthetic-account.mjs'
 import {
   authHeaders,
   buildUniqueId,
@@ -55,7 +56,7 @@ export async function signUpCommerceUser(
 ): Promise<string> {
   const response = await request.post(`${apiBaseUrl}/api/v1/auth/signup`, {
     data: {
-      email: `${prefix}-${uniqueSuffix}@example.com`,
+      email: `${prefix}-${uniqueSuffix}@${SYNTHETIC_EMAIL_DOMAIN}`,
       // An adult birthdate on purpose. A teen account is gated behind active
       // guardian consent by `RequestAuthGuard`, so every commerce call would be
       // rejected with 403 before any commerce code ran. Decision 1 settled that

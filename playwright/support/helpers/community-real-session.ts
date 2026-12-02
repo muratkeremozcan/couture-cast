@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 import { signupResponseSchema } from '@couture/api-client/contracts/http'
 import { isWardrobePathSegment } from '@couture/utils'
@@ -12,6 +12,7 @@ import {
 } from '../../../scripts/e2e-real-session/identities.mjs'
 import type { ApiRequestFixture } from './api-test'
 import { localMailpitUrl } from '../../../scripts/lib/local-supabase-ports.mjs'
+import { syntheticEmail } from '../../../scripts/lib/synthetic-account.mjs'
 
 export type RealCommunityAccount = {
   /** Null when the probe deliberately has no single canonical app account. */
@@ -99,7 +100,7 @@ export async function removeRealSessionGarmentObjects(userId: string): Promise<v
   }
 }
 
-export const realCommunityEmail = () => `story65-real-${randomUUID()}@example.test`
+export const realCommunityEmail = () => syntheticEmail('story65-real-')
 
 /** Creates an eligible adult app account through the product signup endpoint. */
 export async function signupRealCommunityAppUser(

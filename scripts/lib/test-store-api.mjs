@@ -8,10 +8,10 @@
 //
 // Secrets are read by name and handed straight to a header or a child env; nothing here prints,
 // logs or returns one.
-import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import { parse } from 'dotenv'
 import { buildMobileE2EAccessToken } from './mobile-e2e-token.mjs'
+import { syntheticEmail } from './synthetic-account.mjs'
 import { JourneyError, readData } from './test-store-journey.mjs'
 
 /** One variable from a dotenv file, or undefined. The value is never echoed. */
@@ -51,7 +51,7 @@ export function journeyApi({ origin, headers = {}, fetchImpl = fetch }) {
       const response = await call('/api/v1/auth/signup', {
         method: 'POST',
         body: {
-          email: `test-store-${randomUUID()}@example.com`,
+          email: syntheticEmail('test-store-'),
           birthdate: '2000-01-15',
         },
       })

@@ -322,7 +322,7 @@ describe('hostile and malformed stored values never fail a read', () => {
         snapshot: {
           caption: 'visible',
           user_id: 'leaked-user-id',
-          email: 'leak@example.test',
+          email: 'leak@synthetic.test',
           secretKey: 'leaked-secret',
           nested: { deep: 'leaked-deep' },
         } as never,

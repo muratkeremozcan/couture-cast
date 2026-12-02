@@ -83,7 +83,7 @@ describe('audit log immutability', { concurrent: false }, () => {
       await client.query('BEGIN')
       await client.query(
         'INSERT INTO public."User" ("id", "email", "updated_at") VALUES ($1, $2, NOW())',
-        [userId, `${userId}@example.com`]
+        [userId, `${userId}@synthetic.test`]
       )
       await client.query(
         `INSERT INTO public."AuditLog"

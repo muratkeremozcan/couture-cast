@@ -586,7 +586,7 @@ test.describe('Guest preview (signed out)', () => {
           }),
         })
       )
-      await page.getByLabel('Email').fill('guest-preview-server-refusal@example.test')
+      await page.getByLabel('Email').fill('guest-preview-server-refusal@synthetic.test')
       await page.getByLabel('Birthdate').fill('2000-01-15')
       await page.getByRole('button', { name: 'Create account' }).click()
       await expect(page.getByText('You must be 13 or older').first()).toBeVisible()
@@ -606,7 +606,7 @@ test.describe('Guest preview (signed out)', () => {
     await page.getByTestId('guest-preview-nav-preferences').click()
     await page.getByTestId('guest-preview-garment-create-account').click()
     await expect(page).toHaveURL(/\/signup\?from=preview$/)
-    await page.getByLabel('Email').fill('guest-preview-kid@example.test')
+    await page.getByLabel('Email').fill('guest-preview-kid@synthetic.test')
     await page.getByLabel('Birthdate').fill('2020-01-01')
     await page.getByRole('button', { name: 'Create account' }).click()
     await expect(page.getByText('You must be 13 or older').first()).toBeVisible()

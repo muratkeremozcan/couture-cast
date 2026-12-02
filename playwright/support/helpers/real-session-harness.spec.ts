@@ -33,6 +33,7 @@ import {
   assertIsolatedDatabaseUrl,
   envKeysToBlank,
   findIssuableAccount,
+  isRecordedRealSessionEmail,
   isolatedDatabaseName,
   isolatedDatabaseUrl,
   junitOutcome,
@@ -50,8 +51,8 @@ import {
 
 const SOURCE = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
 const ISOLATED = `tea_community_${'a1'.repeat(16)}`
-const EMAIL = 'story65-real-0f8e2a4c-1b3d-4e5f-8a9b-0c1d2e3f4a5b@example.test'
-const OTHER_EMAIL = 'story65-real-9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d@example.test'
+const EMAIL = 'story65-real-0f8e2a4c-1b3d-4e5f-8a9b-0c1d2e3f4a5b@synthetic.test'
+const OTHER_EMAIL = 'story65-real-9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d@synthetic.test'
 const AUTH_ID = '1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f'
 const OTHER_AUTH_ID = '2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f6a'
 const DUMMY_JWT =
@@ -112,12 +113,18 @@ describe('OTP issuance scope', () => {
   it('R50-RS-04 issues only for an exact harness address the specs recorded', () => {
     const rows = [
       { email: EMAIL, issueMode: 'generated' },
-      { email: 'someone@example.com', issueMode: 'generated' },
+      { email: 'someone@synthetic.test', issueMode: 'generated' },
     ]
     expect(findIssuableAccount(rows, EMAIL)).toEqual(rows[0])
     expect(findIssuableAccount(rows, OTHER_EMAIL)).toBeUndefined()
-    expect(findIssuableAccount(rows, 'someone@example.com')).toBeUndefined()
+    expect(findIssuableAccount(rows, 'someone@synthetic.test')).toBeUndefined()
     expect(findIssuableAccount(rows, EMAIL.toUpperCase())).toBeUndefined()
+    // Story 8.6: the harness address moved into the sweepable namespace; the old
+    // domain with the same shape is no longer a harness address.
+    const oldDomain = EMAIL.replace('@synthetic.test', '@example.test')
+    expect(
+      findIssuableAccount([{ email: oldDomain, issueMode: 'generated' }], oldDomain)
+    ).toBeUndefined()
     expect(findIssuableAccount(rows, { email: EMAIL })).toBeUndefined()
   })
 
@@ -142,12 +149,50 @@ describe('Auth user cleanup', () => {
     const { deletable, refused } = selectRecordedUsers([
       { email: EMAIL, authUserId: AUTH_ID, label: 'first' },
       { email: EMAIL, authUserId: AUTH_ID, label: 'first-again' },
-      { email: 'admin@example.com', authUserId: OTHER_AUTH_ID, label: 'foreign' },
+      { email: 'admin@synthetic.test', authUserId: OTHER_AUTH_ID, label: 'foreign' },
       { email: OTHER_EMAIL, authUserId: 'not-a-uuid', label: 'bad-id' },
       { email: OTHER_EMAIL },
     ])
     expect(deletable).toEqual([{ authUserId: AUTH_ID, email: EMAIL, label: 'first' }])
     expect(refused).toEqual(['foreign', 'bad-id', 'unlabelled'])
+  })
+
+  it('R50-RS-07b also finishes the exact pre-namespace shape an interrupted run recorded', () => {
+    // Story 8.6 review M6: a journal written before the move mixes the legacy shape with the
+    // current one. Cleanup accepts only that exact legacy shape; OTP issuance does not.
+    const legacy = EMAIL.replace('@synthetic.test', '@example.test')
+    const legacyPending = OTHER_EMAIL.replace('@synthetic.test', '@example.test')
+    expect(isRecordedRealSessionEmail(legacy)).toBe(true)
+    for (const outside of [
+      EMAIL.replace('@synthetic.test', '@example.com'),
+      EMAIL.replace('story65-real-', 'Story65-Real-').replace(
+        '@synthetic.test',
+        '@example.test'
+      ),
+      'story65-real-not-a-uuid@example.test',
+      `${EMAIL}.example.test`,
+    ])
+      expect(isRecordedRealSessionEmail(outside), outside).toBe(false)
+    expect(
+      findIssuableAccount([{ email: legacy, issueMode: 'generated' }], legacy)
+    ).toBeUndefined()
+
+    const { deletable, pending, refused } = selectRecordedUsers([
+      { email: EMAIL, authUserId: AUTH_ID, label: 'current' },
+      { email: legacy, authUserId: OTHER_AUTH_ID, label: 'legacy' },
+      { email: legacyPending, pending: true, label: 'legacy-pending' },
+      {
+        email: EMAIL.replace('@synthetic.test', '@example.com'),
+        authUserId: OTHER_AUTH_ID,
+        label: 'look-alike',
+      },
+    ])
+    expect(deletable).toEqual([
+      { authUserId: AUTH_ID, email: EMAIL, label: 'current' },
+      { authUserId: OTHER_AUTH_ID, email: legacy, label: 'legacy' },
+    ])
+    expect(pending).toEqual([{ email: legacyPending, label: 'legacy-pending' }])
+    expect(refused).toEqual(['look-alike'])
   })
 
   it('R50-RS-08 deletes the recorded users and keeps only a failed one for a retry', async () => {
@@ -186,7 +231,7 @@ describe('Auth user cleanup', () => {
   it('R50-RS-10 deletes nothing when the file holds a row the specs did not write', async () => {
     const rows = [
       { email: EMAIL, authUserId: AUTH_ID, label: 'first' },
-      { email: 'admin@example.com', authUserId: OTHER_AUTH_ID, label: 'foreign' },
+      { email: 'admin@synthetic.test', authUserId: OTHER_AUTH_ID, label: 'foreign' },
     ]
     recordIdentities(rows)
     const deleteUser = vi.fn(() => Promise.resolve({ status: 'deleted' as const }))
@@ -211,7 +256,7 @@ describe('Auth user cleanup', () => {
 })
 
 describe('write-ahead identity records (R53)', () => {
-  const THIRD_EMAIL = 'story65-real-3b4c5d6e-7f80-4a91-8b2c-3d4e5f6a7b8c@example.test'
+  const THIRD_EMAIL = 'story65-real-3b4c5d6e-7f80-4a91-8b2c-3d4e5f6a7b8c@synthetic.test'
   const THIRD_AUTH_ID = '3e4f5a6b-7c8d-4e9f-8a0b-1c2d3e4f5a6b'
 
   it('R53-RS-01 records a pending row before the Auth call and replaces it after', () => {
@@ -247,7 +292,7 @@ describe('write-ahead identity records (R53)', () => {
       { email: EMAIL, pending: true, label: 'created-pending' },
       { email: OTHER_EMAIL, pending: true, label: 'pending' },
       { email: OTHER_EMAIL, pending: true, label: 'pending-again' },
-      { email: 'admin@example.com', pending: true, label: 'foreign-pending' },
+      { email: 'admin@synthetic.test', pending: true, label: 'foreign-pending' },
       {
         email: THIRD_EMAIL,
         pending: true,
@@ -536,7 +581,7 @@ describe('Auth proxy', () => {
     recordIdentities([{ email: OTHER_EMAIL, issueMode: 'generated' }])
 
     expect((await requestOtp(EMAIL)).status).toBe(403)
-    expect((await requestOtp('admin@example.com')).status).toBe(403)
+    expect((await requestOtp('admin@synthetic.test')).status).toBe(403)
 
     expect(seen).toEqual([])
     expect(fs.readdirSync(proxy!.otpDir)).toEqual([])

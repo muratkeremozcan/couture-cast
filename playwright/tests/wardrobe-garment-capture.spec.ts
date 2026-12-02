@@ -47,7 +47,7 @@ captureTest.describe('Wardrobe Garment Capture Flow @local-lane', () => {
         path: '/api/v1/auth/signup',
         baseUrl: environment.apiBaseUrl,
         body: {
-          email: `${buildUniqueId('garment-capture', testInfo)}@example.test`,
+          email: `${buildUniqueId('garment-capture', testInfo)}@synthetic.test`,
           birthdate: '1990-06-15',
         },
       })

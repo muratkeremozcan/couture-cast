@@ -75,7 +75,7 @@ test.describe('Premium billing on a deployment @deployed-smoke', () => {
     const signup = await deployed(testInfo, baseUrl, '/api/v1/auth/signup', {
       method: 'POST',
       body: {
-        email: `${buildUniqueId('deployed-billing', testInfo)}@example.com`,
+        email: `${buildUniqueId('deployed-billing', testInfo)}@synthetic.test`,
         birthdate: '1990-06-15',
       },
     })

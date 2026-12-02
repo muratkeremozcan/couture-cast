@@ -23,6 +23,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { io } from 'socket.io-client'
 import WebSocket from 'ws'
+import { syntheticEmail } from './lib/synthetic-account.mjs'
 
 const DOORBELL = JSON.stringify({ version: 1, type: 'community:changed' })
 const RECYCLE_MS = 295_000
@@ -159,7 +160,7 @@ function instanceNonce(events) {
 async function signup(api, label) {
   const response = await api.http('POST', '/api/v1/auth/signup', {
     body: {
-      email: `preview-probe-${label}-${randomUUID()}@example.com`,
+      email: syntheticEmail(`preview-probe-${label}-`),
       birthdate: birthdate(30),
     },
   })

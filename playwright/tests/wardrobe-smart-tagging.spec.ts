@@ -73,7 +73,7 @@ wardrobeTest.describe('Wardrobe Smart Tagging Flow', () => {
             path: '/api/v1/auth/signup',
             baseUrl: environment.apiBaseUrl,
             body: {
-              email: `${buildUniqueId('wardrobe-smart-tagging', testInfo)}@example.test`,
+              email: `${buildUniqueId('wardrobe-smart-tagging', testInfo)}@synthetic.test`,
               birthdate: '1990-06-15',
             },
           })

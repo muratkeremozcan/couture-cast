@@ -149,7 +149,7 @@ test.describe('Garment upload on a deployment @deployed-smoke', () => {
       const signup = await deployed(testInfo, baseUrl, '/api/v1/auth/signup', {
         method: 'POST',
         body: {
-          email: `${buildUniqueId('deployed-upload', testInfo)}@example.com`,
+          email: `${buildUniqueId('deployed-upload', testInfo)}@synthetic.test`,
           birthdate: '1990-06-15',
         },
       })

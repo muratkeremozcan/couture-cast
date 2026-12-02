@@ -73,8 +73,8 @@ describe('Google device flow table', () => {
   test('gives every flow each value it reads', () => {
     for (const flow of GOOGLE_NATIVE_FLOWS) {
       const env = flowEnv(flow, {
-        email: 'a@example.test',
-        otpEmail: 'b@example.test',
+        email: 'a@synthetic.test',
+        otpEmail: 'b@synthetic.test',
         strings,
       })
       const missing = [...variablesOf(path.join(flowDir, `${flow.name}.yaml`))].filter(
@@ -87,7 +87,7 @@ describe('Google device flow table', () => {
   test('gives every screen capture flow each value it reads', () => {
     for (const flow of GOOGLE_NATIVE_CAPTURES) {
       const env = {
-        ...flowEnv(flow, { email: 'a@example.test', strings }),
+        ...flowEnv(flow, { email: 'a@synthetic.test', strings }),
         SCREEN_MODE: 'dark',
       }
       assert.ok(env.BIRTHDATE, `${flow.name} types a birthdate`)
@@ -177,13 +177,13 @@ describe('Google device flow values', () => {
     assert.equal(birthdateYearsAgo(10, now), '2016-05-17')
     const under13 = flowEnv(
       GOOGLE_NATIVE_FLOWS.find((flow) => flow.name === 'google-under13'),
-      { email: 'a@example.test', strings, now }
+      { email: 'a@synthetic.test', strings, now }
     )
     assert.equal(under13.BIRTHDATE, '2016-05-17')
     assert.equal(under13.UNDERAGE_TEXT, strings.underage)
     const adult = flowEnv(
       GOOGLE_NATIVE_FLOWS.find((flow) => flow.name === 'google-new-account'),
-      { email: 'a@example.test', strings, now }
+      { email: 'a@synthetic.test', strings, now }
     )
     assert.equal(adult.BIRTHDATE, '1996-05-17')
   })
@@ -192,19 +192,19 @@ describe('Google device flow values', () => {
     const cancel = GOOGLE_NATIVE_FLOWS.find(
       (flow) => flow.name === 'google-cancel-chooser'
     )
-    assert.equal(standInIdentity(cancel, 'a@example.test', () => 'u').deny, true)
+    assert.equal(standInIdentity(cancel, 'a@synthetic.test', () => 'u').deny, true)
     assert.throws(
-      () => flowEnv(cancel, { email: 'a@example.test', strings }),
+      () => flowEnv(cancel, { email: 'a@synthetic.test', strings }),
       /email code/
     )
     for (const flow of GOOGLE_NATIVE_FLOWS.filter((row) => row !== cancel))
-      assert.equal('deny' in standInIdentity(flow, 'a@example.test', () => 'u'), false)
+      assert.equal('deny' in standInIdentity(flow, 'a@synthetic.test', () => 'u'), false)
   })
 
   test('addresses match the shape cleanup accepts', () => {
     assert.match(
       harnessEmail(),
-      /^story65-real-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}@example\.test$/
+      /^story65-real-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}@synthetic\.test$/
     )
   })
 
@@ -252,7 +252,7 @@ describe('Google device flow checks', () => {
     assert.equal(memberBirthdate(teen, now), '2012-05-17')
     assert.equal(memberBirthdate(flow('google-existing-member'), now), '1990-06-15')
     assert.equal(memberBirthdate(flow('google-new-account'), now), undefined)
-    const env = flowEnv(teen, { email: 'a@example.test', strings })
+    const env = flowEnv(teen, { email: 'a@synthetic.test', strings })
     assert.equal(env.AWAITING_TEXT, strings.awaitingGuardian)
     assert.equal(env.BIRTHDATE, undefined)
   })
