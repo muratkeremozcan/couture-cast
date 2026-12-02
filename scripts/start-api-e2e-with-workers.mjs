@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
 import { config as loadEnv } from 'dotenv'
 import { applyLocalE2eDatabaseUrl, isLocalTestRun } from './local-e2e-database.mjs'
-import { isLoopbackUrl, loadLauncherEnv } from './lib/caller-owned-env.mjs'
+import { isLoopbackUrl, loadLauncherEnv, rootEnvFiles } from './lib/caller-owned-env.mjs'
 import {
   e2eStackLauncherPath,
   e2eStackRecordPath,
@@ -102,11 +102,9 @@ const env = {
 // seed step ran, reported success, and silently left the real target database
 // on stale fixture data (feature flags included) with nothing in this script's
 // own output to suggest why.
-const rootEnvFiles = [
-  '.env.local',
-  process.env.NODE_ENV === 'production' ? '.env.prod' : '.env.preview',
-  '.env',
-]
+// This launcher always runs TEST_ENV=local, so no deployed environment's file is loaded
+// (`rootEnvFiles`): `.env.preview` credentials once sent the stack's RevenueCat calls to the real API.
+const launcherEnvFiles = rootEnvFiles(env)
 const shouldForceLocalEnv = (env.TEST_ENV ?? '').toLowerCase() === 'local'
 
 // Three things a caller may already have decided must survive the `.env.local`
@@ -142,7 +140,7 @@ const shouldForceLocalEnv = (env.TEST_ENV ?? '').toLowerCase() === 'local'
 // `.env.local`, which is what the override exists for. The Playwright runner
 // above this script applies the same rule, so its workers agree with it.
 loadLauncherEnv(env, () => {
-  for (const file of rootEnvFiles) {
+  for (const file of launcherEnvFiles) {
     const fullPath = path.join(repoRoot, file)
     if (!existsSync(fullPath)) continue
 
@@ -189,7 +187,7 @@ for (const key of WEATHER_ORIGIN_KEYS) {
 // writes anything there.
 if (evidenceMode === REAL_MODEL_MODE && !isLocalTestRun(env)) {
   refuse(
-    `COMMUNITY_SCREENING_EVIDENCE_MODE=${REAL_MODEL_MODE} requires NODE_ENV=test or TEST_ENV=local. Resolved NODE_ENV=${env.NODE_ENV}, TEST_ENV=${env.TEST_ENV} after loading ${rootEnvFiles.join(', ')}.`
+    `COMMUNITY_SCREENING_EVIDENCE_MODE=${REAL_MODEL_MODE} requires NODE_ENV=test or TEST_ENV=local. Resolved NODE_ENV=${env.NODE_ENV}, TEST_ENV=${env.TEST_ENV} after loading ${launcherEnvFiles.join(', ')}.`
   )
 }
 

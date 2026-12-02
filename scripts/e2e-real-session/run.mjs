@@ -50,7 +50,7 @@ import {
 } from '../local-storage-buckets.mjs'
 import { RAW_DIR, finalizeArtifacts, resetArtifacts } from './artifacts.mjs'
 import { startAuthProxy } from './auth-proxy.mjs'
-import { startMockOidcContainer } from './mock-oidc-container.mjs'
+import { startMockOidcContainer, supabaseProjectId } from './mock-oidc-container.mjs'
 import { deleteRecordedUsers, localAuthUsers } from './cleanup-users.mjs'
 import {
   API_BASE_URL,
@@ -261,7 +261,9 @@ async function main() {
     log(`Auth proxy listening at ${state.proxy.proxyUrl}.`)
 
     // Story 6.17 D10: GoTrue's Keycloak provider (supabase/config.toml) points at this mock.
-    state.mockOidc = await startMockOidcContainer()
+    state.mockOidc = await startMockOidcContainer({
+      projectId: supabaseProjectId(process.env),
+    })
     owner.assertRunning()
     log('Mock OIDC provider (Google stand-in) is running.')
     const database = /** @type {{ name: string; url: string }} */ (state.database)

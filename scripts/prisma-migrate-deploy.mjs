@@ -22,7 +22,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { config as loadEnv } from 'dotenv'
 import { applyLocalE2eDatabaseUrl } from './local-e2e-database.mjs'
-import { loadEnvKeepingCallerOwned } from './lib/caller-owned-env.mjs'
+import { loadEnvKeepingCallerOwned, rootEnvFiles } from './lib/caller-owned-env.mjs'
 import { withVerifiedDatabaseTls } from './lib/database-tls.mjs'
 import {
   OUTPUT_TAIL_LIMIT,
@@ -69,11 +69,9 @@ function findRepoRoot() {
 }
 
 const repoRoot = findRepoRoot()
-const rootEnvFiles = [
-  '.env.local',
-  process.env.NODE_ENV === 'production' ? '.env.prod' : '.env.preview',
-  '.env',
-]
+// A TEST_ENV=local run loads no deployed environment's file (`rootEnvFiles`): without a
+// DATABASE_URL anywhere else, `.env.preview` would hand this local migrate the preview database.
+const envFiles = rootEnvFiles(process.env)
 const shouldForceLocalEnv = (process.env.TEST_ENV ?? '').toLowerCase() === 'local'
 
 // Load env files in the same order the local API path expects: the most
@@ -83,7 +81,7 @@ const shouldForceLocalEnv = (process.env.TEST_ENV ?? '').toLowerCase() === 'loca
 // local E2E launcher settled itself (E2E_CALLER_OWNED_ENV_KEYS), such as an
 // isolated DATABASE_URL: those are what this run must migrate.
 loadEnvKeepingCallerOwned(() => {
-  for (const file of rootEnvFiles) {
+  for (const file of envFiles) {
     const fullPath = path.join(repoRoot, file)
     if (!existsSync(fullPath)) continue
 

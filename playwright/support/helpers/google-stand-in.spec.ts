@@ -9,6 +9,7 @@ import {
   MOCK_OIDC_PORT,
   MOCK_OIDC_URL,
   mockOidcContainerArgs,
+  supabaseProjectId,
 } from '../../../scripts/e2e-real-session/mock-oidc-container.mjs'
 import { createMockOidcServer } from '../../../scripts/e2e-real-session/mock-oidc.mjs'
 import {
@@ -99,6 +100,26 @@ describe('mock OIDC topology', () => {
     expect(forwarder.join(' ')).toContain('--network supabase_network_couture-cast')
     expect(forwarder.join(' ')).toContain('-p 127.0.0.1:23052:23052')
     expect(forwarder.at(-1)).toContain('net.connect(23052, "supabase_auth_couture-cast")')
+  })
+
+  it("joins an isolated stack's GoTrue and network, never the development stack's", () => {
+    const [mock, forwarder] = mockOidcContainerArgs({
+      projectId: supabaseProjectId({ SUPABASE_PROJECT_ID: ' s815 ' }),
+    })
+    expect(mock.join(' ')).toContain('--network container:supabase_auth_s815')
+    expect(forwarder.join(' ')).toContain('--network supabase_network_s815')
+    expect(forwarder.at(-1)).toContain('net.connect(23052, "supabase_auth_s815")')
+    expect([...mock, ...forwarder].join(' ')).not.toContain('_couture-cast')
+  })
+
+  it('reads the project id the Supabase CLI runs the stack as', () => {
+    expect(supabaseProjectId({})).toBe('couture-cast')
+    expect(supabaseProjectId({ SUPABASE_PROJECT_ID: '  ' })).toBe('couture-cast')
+    expect(supabaseProjectId({ SUPABASE_PROJECT_ID: 'tea_815-a' })).toBe('tea_815-a')
+    for (const unsafe of ['s815 --privileged', 'a:b', '../x', '-s815'])
+      expect(() => supabaseProjectId({ SUPABASE_PROJECT_ID: unsafe })).toThrow(
+        /SUPABASE_PROJECT_ID is not a Supabase project id/
+      )
   })
 })
 

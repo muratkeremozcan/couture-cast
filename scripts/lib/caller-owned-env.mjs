@@ -21,6 +21,24 @@
  */
 
 /**
+ * The root env files a process loads, in precedence order. A TEST_ENV=local run loads no deployed
+ * environment's file: `.env.preview` carries the preview deployment's credentials (RevenueCat,
+ * OpenAI, Upstash), and filling unset keys from it pointed a local E2E stack at real services
+ * with them. `apps/api/src/load-env.ts` keeps the same rule; its spec checks the two agree.
+ *
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {string[]}
+ */
+export function rootEnvFiles(env = process.env) {
+  if ((env.TEST_ENV ?? '').toLowerCase() === 'local') return ['.env.local', '.env']
+  return [
+    '.env.local',
+    env.NODE_ENV === 'production' ? '.env.prod' : '.env.preview',
+    '.env',
+  ]
+}
+
+/**
  * The caller-owned keys that currently hold a value, with those values.
  *
  * @param {NodeJS.ProcessEnv} [env]
@@ -132,6 +150,43 @@ export const LAUNCHER_CALLER_OWNED_KEYS = [
 ]
 
 /**
+ * Paid-provider credentials a local E2E stack takes only from its caller, never from an env file.
+ * Without one the API runs its fakes (the RevenueCat ledger, Stripe, the look-ideas fallback),
+ * which is what CI runs and what the local specs assert against. A developer's `.env.local`
+ * carries real ones for manual work: the local lane then forwarded receipts to the real
+ * api.revenuecat.com and 5.2-E2E-API-050 found no fake ledger entry (CC-8.15 local e2e run). A
+ * job that means a real key passes it in the step's environment (android-native's Test Store
+ * leg sets REVENUECAT_SECRET_API_KEY), and that value is kept and owned like any other.
+ */
+export const LOCAL_CALLER_ONLY_KEYS = [
+  'REVENUECAT_SECRET_API_KEY',
+  'REVENUECAT_WEBHOOK_AUTH',
+  'STRIPE_SECRET_KEY',
+  'STRIPE_WEBHOOK_SECRET',
+  'OPENAI_API_KEY',
+]
+
+/**
+ * Runs `loadEnvFiles`, then gives every LOCAL_CALLER_ONLY_KEYS key the value the caller set before
+ * it, or an explicit empty value when the caller set none. The local Playwright runner loads
+ * `.env.local` before it starts the launcher, so without this a developer's real key would reach
+ * the launcher looking like the caller's own.
+ *
+ * @param {() => void} loadEnvFiles
+ * @param {NodeJS.ProcessEnv} [env]
+ */
+export function loadEnvWithholdingCallerOnly(loadEnvFiles, env = process.env) {
+  /** @type {Record<string, string>} */
+  const given = {}
+  for (const key of LOCAL_CALLER_ONLY_KEYS) {
+    const value = env[key]
+    if (value) given[key] = value
+  }
+  loadEnvFiles()
+  for (const key of LOCAL_CALLER_ONLY_KEYS) env[key] = given[key] ?? ''
+}
+
+/**
  * The launcher's env resolution: runs `loadEnvFiles`, keeps what the caller
  * settled (explicit empty-string disables, the launcher's own keys, the
  * inherited loopback stack, and any keys a caller above the launcher already
@@ -149,12 +204,16 @@ export function loadLauncherEnv(env, loadEnvFiles) {
   )
   /** @type {Record<string, string>} */
   const kept = {}
-  for (const key of LAUNCHER_CALLER_OWNED_KEYS) {
+  for (const key of [...LAUNCHER_CALLER_OWNED_KEYS, ...LOCAL_CALLER_ONLY_KEYS]) {
     const value = env[key]
     if (value) kept[key] = value
   }
   Object.assign(kept, inheritedLocalStackEnv(env), callerOwnedEnv(env))
   loadEnvFiles()
-  Object.assign(env, explicitlyDisabled, kept)
+  // An explicit empty value: every child's load-env keeps it against `.env.local`.
+  const fromFilesOnly = Object.fromEntries(
+    LOCAL_CALLER_ONLY_KEYS.filter((key) => !(key in kept)).map((key) => [key, ''])
+  )
+  Object.assign(env, explicitlyDisabled, fromFilesOnly, kept)
   env.E2E_CALLER_OWNED_ENV_KEYS = Object.keys(kept).join(',')
 }

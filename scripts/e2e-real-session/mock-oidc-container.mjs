@@ -39,13 +39,31 @@ export const MOCK_OIDC_URL = `http://127.0.0.1:${MOCK_OIDC_PORT}`
 const IMAGE = 'node:24-slim'
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'mock-oidc.mjs')
 
+const DEFAULT_PROJECT_ID = 'couture-cast'
+
+/**
+ * The project id the run's Supabase stack runs as: `SUPABASE_PROJECT_ID`, the Supabase CLI's own
+ * override of `config.toml`'s `project_id`, else that file's `couture-cast`. A stack started
+ * under another id (an isolated copy such as `s815`) names its containers and network after it,
+ * so the mock must join that stack's GoTrue and never the development stack's.
+ * @param {NodeJS.ProcessEnv} [env]
+ */
+export function supabaseProjectId(env = process.env) {
+  const id = env.SUPABASE_PROJECT_ID?.trim() || DEFAULT_PROJECT_ID
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(id))
+    throw new Error(
+      `SUPABASE_PROJECT_ID is not a Supabase project id: ${JSON.stringify(id)}`
+    )
+  return id
+}
+
 /** `supabase_network_<project_id>`, the network `supabase start` creates. */
-export function supabaseNetwork(projectId = 'couture-cast') {
+export function supabaseNetwork(projectId = DEFAULT_PROJECT_ID) {
   return `supabase_network_${projectId}`
 }
 
 /** `supabase_auth_<project_id>`, the GoTrue container `supabase start` creates. */
-export function supabaseAuthContainer(projectId = 'couture-cast') {
+export function supabaseAuthContainer(projectId = DEFAULT_PROJECT_ID) {
   return `supabase_auth_${projectId}`
 }
 
@@ -76,10 +94,10 @@ export function forwarderScript(target) {
 
 /**
  * The two `docker run` argument lists, mock first.
- * @param {{ network?: string; authContainer?: string }} [options]
+ * @param {{ projectId?: string; network?: string; authContainer?: string }} [options]
  */
 export function mockOidcContainerArgs(options = {}) {
-  const authContainer = options.authContainer ?? supabaseAuthContainer()
+  const authContainer = options.authContainer ?? supabaseAuthContainer(options.projectId)
   return [
     [
       'run',
@@ -106,7 +124,7 @@ export function mockOidcContainerArgs(options = {}) {
       '--name',
       MOCK_OIDC_FORWARDER_CONTAINER,
       '--network',
-      options.network ?? supabaseNetwork(),
+      options.network ?? supabaseNetwork(options.projectId),
       '-p',
       `127.0.0.1:${MOCK_OIDC_PORT}:${MOCK_OIDC_PORT}`,
       IMAGE,
@@ -160,7 +178,7 @@ async function containerLogs() {
 
 /**
  * Starts the mock and its forwarder, replacing containers a killed earlier run left behind.
- * @param {{ network?: string; authContainer?: string; timeoutMs?: number }} [options]
+ * @param {{ projectId?: string; network?: string; authContainer?: string; timeoutMs?: number }} [options]
  * @returns {Promise<{ close: () => Promise<void>; logs: () => Promise<string> }>}
  */
 export async function startMockOidcContainer(options = {}) {
