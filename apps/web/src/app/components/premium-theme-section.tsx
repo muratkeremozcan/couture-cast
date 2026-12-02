@@ -449,6 +449,16 @@ function MemberThemeSection({ session }: { session: MemberSession }) {
     const saveGeneration = saveGenerationRef.current
     const superseded = () =>
       saveGeneration !== saveGenerationRef.current || savePendingRef.current
+    /*
+     * A bell's read dropped for a save is read again (F7): by the save's own `finally` while the
+     * save is out, or, when the save already settled before this answer, as this ticket's
+     * follow-up once it settles. The dropped answer itself is never applied.
+     */
+    const readAgainAfterSave = () => {
+      if (!ticket.quiet || !current()) return
+      if (savePendingRef.current) rereadAfterSaveRef.current = true
+      else readOnUpdate()
+    }
     beginRead()
     /** Whether the section shows ready content once this read settles. */
     let readyAfter = inPlace
@@ -466,8 +476,7 @@ function MemberThemeSection({ session }: { session: MemberSession }) {
           (error) => premiumThemeFailureReason(error) === 'signed_out'
         )
         if (!current() || superseded()) {
-          // A bell's read dropped for a save is read again once the save settles (F7).
-          if (ticket.quiet && current()) rereadAfterSaveRef.current = true
+          readAgainAfterSave()
           return
         }
         setTheme(next)
@@ -476,8 +485,7 @@ function MemberThemeSection({ session }: { session: MemberSession }) {
         readyAfter = true
       } catch (loadError: unknown) {
         if (!current() || superseded()) {
-          // A bell's read dropped for a save is read again once the save settles (F7).
-          if (ticket.quiet && current()) rereadAfterSaveRef.current = true
+          readAgainAfterSave()
           return
         }
         // A restored palette stays on screen when its refresh fails, unless the member is out.
@@ -508,7 +516,16 @@ function MemberThemeSection({ session }: { session: MemberSession }) {
       controller.abort()
       ticket.release()
     }
-  }, [status, owner, loadErrorMessage, restoredFor, beginRead, readAttempt, startRead])
+  }, [
+    status,
+    owner,
+    loadErrorMessage,
+    restoredFor,
+    beginRead,
+    readAttempt,
+    startRead,
+    readOnUpdate,
+  ])
 
   // AC4: the member's recorded premium state changed; read it again.
   /*

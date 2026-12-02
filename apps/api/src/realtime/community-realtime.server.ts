@@ -271,7 +271,10 @@ export function attachCommunityRealtime(
       const deps = await budget.run(dependencies)
       // Origin, bearer and expiry; cookies are never read (realtime-handshake.ts).
       const { token, expiresAt } = acceptHandshake(socket.handshake, deps.origins)
-      const identity = await budget.run(() => deps.identity.resolveIdentity(token))
+      // The Supabase call runs outside the gate; the app user and profile reads wait for a slot.
+      const identity = await budget.run(() =>
+        deps.identity.resolveIdentity(token, undefined, (read) => budget.connection(read))
+      )
       const checkedAt = performance.now()
       const grant = await authorize(deps, identity.userId, budget)
       const heads = await budget.run(() =>

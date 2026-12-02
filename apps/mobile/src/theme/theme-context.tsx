@@ -256,17 +256,22 @@ export function AppThemeProvider({ children }: PropsWithChildren) {
     mobileApplicationUserId
   )
   // Review F5: a change of member drops the previous member's palette and entitlement at once
-  // (and any read still out for them), then reads for whoever is signed in now.
-  const previousMemberRef = useRef(member)
+  // (and any read still out for them), then reads for whoever is signed in now. The theme state
+  // records the member it belongs to: the render that first sees a new member (before the reset
+  // effect runs) already publishes Default and `loading`, so an open section never shows the
+  // previous member's palette or a locked upsell to an entitled member while the read is out.
+  const [stateMember, setStateMember] = useState(member)
+  const switching = stateMember !== member
   useEffect(() => {
-    if (previousMemberRef.current === member) return
-    previousMemberRef.current = member
+    if (stateMember === member) return
+    setStateMember(member)
     controllerRef.current?.abort()
     setThemeKey(null)
     setIsEntitled(false)
     setThemesEnabled(false)
+    setStatus('loading')
     void refresh()
-  }, [member, refresh])
+  }, [member, stateMember, refresh])
   const refreshOnUpdate = useMemo(() => coalescePremiumReads(refresh), [refresh])
   usePremiumUpdates(refreshOnUpdate, member !== null)
 
@@ -274,18 +279,19 @@ export function AppThemeProvider({ children }: PropsWithChildren) {
 
   const value = useMemo<AppThemeValue>(
     () => ({
-      themeKey,
+      themeKey: switching ? null : themeKey,
       // Story CC-7.9 D5: the palette follows the system setting through its dark variant.
-      palette: resolveThemePalette(themeKey, scheme),
-      isEntitled,
-      themesEnabled,
-      status,
+      palette: resolveThemePalette(switching ? null : themeKey, scheme),
+      isEntitled: switching ? false : isEntitled,
+      themesEnabled: switching ? false : themesEnabled,
+      status: switching ? 'loading' : status,
       reading,
       refresh,
       applyResolvedTheme,
       applyFailure,
     }),
     [
+      switching,
       themeKey,
       scheme,
       isEntitled,

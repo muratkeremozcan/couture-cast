@@ -308,6 +308,25 @@ PR (RULES: nothing deferred); production fixes by the builder, test changes by T
 | F12 | low     | patch | Dependency lease registers a holder before the loader settles; a Community deadline can strand it. Make acquire and release deadline-safe.                                                                                                                    |
 | F13 | medium  | patch | Web checkout poll rejection after a bell-observed activation can restore `still_processing`. Check activation first.                                                                                                                                          |
 
+CodeRabbit, one round on PR #338 (13 threads and 1 review-body finding), all fixed in this PR:
+
+| ID   | Severity | Fix                                                                                                   |
+| ---- | -------- | ----------------------------------------------------------------------------------------------------- |
+| CR1  | major    | Premium realtime integration suite skips itself without a database; teardown only runs with one.      |
+| CR2  | major    | Handshake identity reads (app user, profile) wait for a shared gate slot; the Supabase call does not. |
+| CR3  | minor    | Alice's connections are fenced before asserting Bob's update did not reach them.                      |
+| CR4  | minor    | Integration schema probes print the original error and skip only for no database or a missing table.  |
+| CR5  | minor    | The premium head fingerprints every Stripe event id in the display read's window.                     |
+| CR6  | minor    | A loaded realtime context is released at most once, however many abandoned loads reach it.            |
+| CR7  | minor    | A superseded first access answer never configures RevenueCat; the accepted answer decides.            |
+| CR8  | minor    | A native plan read a store flow made stale is read again unless the flow's own answer landed.         |
+| CR9  | minor    | The theme provider publishes Default and `loading` on the first render for a new member.              |
+| CR10 | minor    | A web palette read dropped for an already settled save is followed by one more quiet read.            |
+| CR11 | minor    | Checkout poll and bell reads land in send order; a read sent after activation still shows.            |
+| CR12 | minor    | The billing event index builds `CONCURRENTLY` (single statement, proven through `migrate deploy`).    |
+| CR13 | minor    | Premium-local closes leave only `/premium`; a multiplexed `/community` stays connected.               |
+| CR14 | trivial  | Theme provider tests assert the first render after an account switch.                                 |
+
 ## Verification
 
 **Commands:**

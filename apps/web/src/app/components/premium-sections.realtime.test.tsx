@@ -354,6 +354,96 @@ describe('SubscriptionSection on premium:update (CC-8.5 AC4)', () => {
     expect(reads.count).toBe(FINAL_POLL_READ + 1)
     expect(refreshes).toBe(1)
   })
+
+  /*
+   * CodeRabbit review: a scheduled poll GET sent before the member cancels can answer after a
+   * bell GET sent after the cancel was recorded. The poll's renewing plan activates; the bell's
+   * non-renewing plan must still be shown, never dropped because activation came first.
+   */
+  it('8.5-WEB-F13-02 a bell read sent after a cancel still lands when an older poll read activated first', async () => {
+    vi.useFakeTimers()
+    signInFixtureMember()
+    window.history.replaceState(null, '', '/settings?checkout=success')
+    useMswHandlers(http.post(REFRESH_PATH, () => HttpResponse.json({ data: NONE })))
+    const ENDING = { ...ACTIVE, willRenew: false }
+    const pollRead = deferred()
+    const bellRead = deferred()
+    const reads = useScriptedGet(SUBSCRIPTION_PATH, [
+      async () => {
+        await pollRead.promise
+        return HttpResponse.json({ data: ACTIVE })
+      },
+      async () => {
+        await bellRead.promise
+        return HttpResponse.json({ data: ENDING })
+      },
+      () => HttpResponse.json({ data: ENDING }),
+    ])
+
+    renderWith(<SubscriptionSection />)
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    const region = screen.getByTestId('premium-status-region')
+    await vi.waitFor(() => expect(region).toHaveTextContent('Activating'))
+
+    // The poll's scheduled read goes out, then the member cancels and the bell reads again.
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    await vi.waitFor(() => expect(reads.count).toBe(1))
+    ring()
+    await vi.waitFor(() => expect(reads.count).toBe(2))
+
+    // The older poll read answers first, with the plan from before the cancel.
+    pollRead.resolve()
+    await vi.waitFor(() =>
+      expect(screen.getByTestId('premium-manage-button')).toBeInTheDocument()
+    )
+    // The bell read from after the cancel answers last; its plan is what the member sees.
+    bellRead.resolve()
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    expect(region).not.toHaveTextContent('Activating')
+    expect(screen.getByTestId('premium-status-line')).toHaveTextContent(
+      "It won't renew; access continues until"
+    )
+  })
+
+  it('8.5-WEB-F13-03 an older poll read that answers after a newer bell read never replaces its plan', async () => {
+    vi.useFakeTimers()
+    signInFixtureMember()
+    window.history.replaceState(null, '', '/settings?checkout=success')
+    useMswHandlers(http.post(REFRESH_PATH, () => HttpResponse.json({ data: NONE })))
+    const ENDING = { ...ACTIVE, willRenew: false }
+    const pollRead = deferred()
+    const reads = useScriptedGet(SUBSCRIPTION_PATH, [
+      async () => {
+        await pollRead.promise
+        return HttpResponse.json({ data: ACTIVE })
+      },
+      () => HttpResponse.json({ data: ENDING }),
+    ])
+
+    renderWith(<SubscriptionSection />)
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    const region = screen.getByTestId('premium-status-region')
+    await vi.waitFor(() => expect(region).toHaveTextContent('Activating'))
+
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    await vi.waitFor(() => expect(reads.count).toBe(1))
+    // The member cancels; the bell's newer read answers first and activates.
+    ring()
+    await vi.waitFor(() => expect(reads.count).toBe(2))
+    await vi.waitFor(() =>
+      expect(screen.getByTestId('premium-status-line')).toHaveTextContent(
+        "It won't renew; access continues until"
+      )
+    )
+    // The older poll read answers last with the plan from before the cancel.
+    pollRead.resolve()
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    expect(region).not.toHaveTextContent('Activating')
+    expect(screen.getByTestId('premium-status-line')).toHaveTextContent(
+      "It won't renew; access continues until"
+    )
+    expect(reads.count).toBe(2)
+  })
 })
 
 describe('PremiumThemeSection on premium:update (CC-8.5 AC4)', () => {
@@ -534,6 +624,41 @@ describe('PremiumThemeSection bell during a palette save (CC-8.5 review F7)', ()
     expect(reads.count).toBe(2)
 
     save.release()
+    expect(await screen.findByTestId('premium-theme-locked')).toBeInTheDocument()
+    await drainSettledResponses()
+    expect(reads.count).toBe(3)
+    expect(activeTheme()).toBe('')
+  })
+
+  // CodeRabbit review: the bell's read outlives the save. Dropping it for the save is right, but
+  // the save has already settled, so the reread must be scheduled by the dropped read itself.
+  it('8.5-WEB-F7-05 a bell read that settles after the save finished is dropped and read again once', async () => {
+    signInFixtureMember()
+    const save = useHeldSave('jewel_radiance')
+    const bellRead = deferred()
+    const reads = useScriptedGet(THEME_PATH, [
+      () => HttpResponse.json(themeBody()),
+      async () => {
+        await bellRead.promise
+        // Answers for the palette the save is about to replace.
+        return HttpResponse.json(themeBody())
+      },
+      () => HttpResponse.json(themeBody({ theme: null, isEntitled: false })),
+    ])
+    await openGallery()
+
+    ring()
+    await waitFor(() => expect(reads.count).toBe(2))
+    fireEvent.click(screen.getByTestId('premium-theme-option-jewel_radiance'))
+    await waitFor(() => expect(save.calls.count).toBe(1))
+    save.release()
+    await waitFor(() => expect(activeTheme()).toBe('jewel_radiance'))
+    await drainSettledResponses()
+    expect(reads.count).toBe(2)
+
+    // The bell's read lands only now, after the save settled: its stale answer is never applied,
+    // and the change it was sent for is read once more.
+    bellRead.resolve()
     expect(await screen.findByTestId('premium-theme-locked')).toBeInTheDocument()
     await drainSettledResponses()
     expect(reads.count).toBe(3)

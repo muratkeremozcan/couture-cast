@@ -96,22 +96,34 @@ export function acceptHandshake(
  * `release(name)` drops that hold by name, so a namespace that gave up on a load (a handshake
  * deadline that won the race) still releases what it asked for. The underlying release runs only
  * once no namespace holds the dependencies, so one idle namespace never closes the database
- * client another is still using. Releasing a name that holds nothing is a no-op.
+ * client another is still using. Releasing a name that holds nothing is a no-op. Each loaded
+ * context is released at most once, however many abandoned loads or idle holds reach it.
  */
 export function shareRealtimeDependencies<T extends { release?: () => Promise<void> }>(
   load: () => Promise<T>
 ) {
   const holders = new Set<string>()
+  const releases = new WeakMap<T, Promise<void>>()
   let latest: T | undefined
+  const releaseOnce = (deps: T): Promise<void> => {
+    if (latest === deps) latest = undefined
+    let pending = releases.get(deps)
+    if (!pending) {
+      pending = deps.release?.() ?? Promise.resolve()
+      releases.set(deps, pending)
+    }
+    return pending
+  }
   return {
     acquire: (name: string) => async (): Promise<T> => {
       holders.add(name)
       const deps = await load()
       // Every holder gave up while the load was in flight (a handshake deadline released its
       // name): nobody owns these dependencies, so release them now instead of stranding the
-      // context and its pool. A holder that arrived during the load keeps them.
+      // context and its pool. A holder that arrived during the load keeps them. Two namespaces
+      // abandoning the same cold load share one release.
       if (!holders.size) {
-        await deps.release?.().catch(() => undefined)
+        await releaseOnce(deps).catch(() => undefined)
         return deps
       }
       latest = deps
@@ -119,10 +131,8 @@ export function shareRealtimeDependencies<T extends { release?: () => Promise<vo
     },
     release: async (name: string): Promise<void> => {
       holders.delete(name)
-      if (holders.size) return
-      const previous = latest
-      latest = undefined
-      await previous?.release?.()
+      if (holders.size || !latest) return
+      await releaseOnce(latest)
     },
   }
 }

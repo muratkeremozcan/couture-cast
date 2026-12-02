@@ -23,6 +23,7 @@ import {
 import { FeatureFlagsWarmup } from '../src/modules/feature-flags/feature-flags.warmup.js'
 import { FeatureFlagsService } from '../src/modules/feature-flags/feature-flags.service.js'
 import { TelemetryService } from '../src/modules/telemetry/telemetry.service.js'
+import { probeIntegrationSchema } from './helpers/integration-schema-probe.js'
 import { deleteMembers } from './helpers/privacy-guards.js'
 
 /**
@@ -55,19 +56,13 @@ const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
 
 let schemaReady = false
 
+/** Reads the probe once; see integration/helpers/integration-schema-probe.ts for what may skip. */
 async function probeSchema(): Promise<void> {
-  try {
-    await prisma.$queryRaw`SELECT 1 FROM "PremiumEntitlement" LIMIT 1`
-    await prisma.$queryRaw`SELECT 1 FROM "BillingEvent" LIMIT 1`
-    schemaReady = true
-  } catch {
-    schemaReady = false
-    // eslint-disable-next-line no-console
-    console.warn(
-      '[premium-stripe-cancel-display.integration] Skipped: PostgreSQL is missing the billing schema. ' +
-        'Run `npm run db:migrate` to execute this suite.'
-    )
-  }
+  schemaReady = await probeIntegrationSchema(
+    prisma,
+    'premium-stripe-cancel-display.integration',
+    ['PremiumEntitlement', 'BillingEvent']
+  )
 }
 
 function requireSchema(context: { skip: () => void }): boolean {

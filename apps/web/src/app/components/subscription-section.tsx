@@ -524,29 +524,44 @@ function MemberSubscriptionSection({
       const entitled = (next: Subscription) =>
         next.status === 'active' || next.status === 'grace_period'
       /*
+       * Poll ticks and bell reads overlap, so each takes a number when it is sent and its answer
+       * shows only if no read sent later has answered. Activation ends the poll, never the
+       * ordering: a bell read sent after the read that activated (a cancel made meanwhile) still
+       * lands, and an older answer never replaces it.
+       */
+      let sent = 0
+      let landed = 0
+      const land = (seq: number) => {
+        if (seq < landed) return false
+        landed = seq
+        return true
+      }
+      /*
        * CC-8.5 AC4: a bell during the poll reads once more. The poll keeps its own schedule and
        * attempt count; only a read that lands on an entitled plan ends it early.
        */
       pollBellRef.current = coalescePremiumReads(async () => {
         if (!current() || activated) return
+        const seq = ++sent
         const next = await getSubscriptionFromWeb(controller.signal)
-        if (!current() || activated) return
+        if (!current() || !land(seq)) return
         setSubscription(next)
-        if (entitled(next)) activate()
+        if (!activated && entitled(next)) activate()
       })
 
       const tick = async (viaRefresh: boolean): Promise<void> => {
         // A timer that fires after the member changed sends nothing.
         if (!current() || activated) return
+        const seq = ++sent
         try {
           const next = viaRefresh
             ? await refreshSubscriptionFromWeb(controller.signal)
             : await getSubscriptionFromWeb(controller.signal)
-          if (!current() || activated) {
-            return
-          }
-          setSubscription(next)
-          if (entitled(next)) {
+          if (!current()) return
+          const fresh = land(seq)
+          if (fresh) setSubscription(next)
+          if (activated) return
+          if (fresh && entitled(next)) {
             activate()
             return
           }

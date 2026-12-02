@@ -9,7 +9,10 @@ import {
   CommunityConnectionGate,
 } from '../modules/community/community-availability.js'
 import { createBaseLogger } from '../logger/pino.config.js'
-import { STRIPE_SUBSCRIPTION_STATE_EVENTS } from '../modules/commerce/premium-entitlement.service.js'
+import {
+  STRIPE_DISPLAY_EVENT_WINDOW,
+  STRIPE_SUBSCRIPTION_STATE_EVENTS,
+} from '../modules/commerce/premium-entitlement.service.js'
 import {
   HandshakeRefused,
   REALTIME_CONNECTION_CAP_MS,
@@ -86,12 +89,15 @@ type HeadRow = {
   product_id: string | null
   current_period_end: Date | null
   grants: string | null
-  stripe_event: string | null
+  stripe_events: string | null
 }
 
 /**
  * One statement for every given member: the entitlement fields a plan renders, the member's
- * unrevoked complimentary grant ids, and the newest Stripe subscription event id. A member with
+ * unrevoked complimentary grant ids, and the ids of the Stripe subscription events the display
+ * read weighs (the same newest-first window). A delayed event that lands inside that window
+ * without becoming the newest can still flip the displayed renewal, so every id in the window
+ * is part of the head. A member with
  * none of them still gets a row, so "nothing yet" is a head too.
  */
 async function readHeads(
@@ -108,13 +114,14 @@ async function readHeads(
            (SELECT string_agg(g.id, ',' ORDER BY g.id)
               FROM "ComplimentaryAccessGrant" g
              WHERE g.member_id = m.member_id AND g.revoked_at IS NULL) AS grants,
-           (SELECT b.id
-              FROM "BillingEvent" b
-             WHERE b.user_id = m.member_id
-               AND b.provider = 'stripe'
-               AND b.event_type = ANY(${[...STRIPE_SUBSCRIPTION_STATE_EVENTS]}::text[])
-             ORDER BY b.occurred_at DESC, b.received_at DESC
-             LIMIT 1) AS stripe_event
+           (SELECT string_agg(w.id, ',' ORDER BY w.id)
+              FROM (SELECT b.id
+                      FROM "BillingEvent" b
+                     WHERE b.user_id = m.member_id
+                       AND b.provider = 'stripe'
+                       AND b.event_type = ANY(${[...STRIPE_SUBSCRIPTION_STATE_EVENTS]}::text[])
+                     ORDER BY b.occurred_at DESC, b.received_at DESC
+                     LIMIT ${STRIPE_DISPLAY_EVENT_WINDOW}) w) AS stripe_events
       FROM unnest(${members}::text[]) AS m(member_id)
       LEFT JOIN "PremiumEntitlement" e ON e.user_id = m.member_id
   `)
@@ -128,7 +135,7 @@ async function readHeads(
         row.product_id,
         row.current_period_end?.toISOString() ?? null,
         row.grants,
-        row.stripe_event,
+        row.stripe_events,
       ]),
     ])
   )
@@ -148,9 +155,14 @@ async function assertConsent(
   if (!allowed) throw new ForbiddenException()
 }
 
+/**
+ * Every premium-local close leaves only `/premium` (`disconnect()` without closing the
+ * underlying connection), so a client that multiplexes `/community` on the same manager keeps
+ * it. The shipped premium transport opens its own manager and retries on any disconnect.
+ */
 const availability = (socket: Socket, status: 'denied' | 'unavailable') => {
   socket.emit('premium:availability', { version: 1, status })
-  socket.disconnect(true)
+  socket.disconnect()
 }
 
 /**
@@ -235,7 +247,7 @@ export function attachPremiumRealtime(
           now >= state.expiresAt ||
           now - state.connectedAt >= REALTIME_CONNECTION_CAP_MS
         )
-          socket.disconnect(true)
+          socket.disconnect()
       }
       if (!connections.size) return
       const budget = new CommunityAuthorizationBudget(undefined, gate)
@@ -311,7 +323,10 @@ export function attachPremiumRealtime(
       const deps = await budget.run(dependencies)
       lastDependencies = deps
       const { token, expiresAt } = acceptHandshake(socket.handshake, deps.origins)
-      const identity = await budget.run(() => deps.identity.resolveIdentity(token))
+      // The Supabase call runs outside the gate; the app user and profile reads wait for a slot.
+      const identity = await budget.run(() =>
+        deps.identity.resolveIdentity(token, undefined, (read) => budget.connection(read))
+      )
       const teen = identity.role === 'teen'
       if (teen) await assertConsent(deps, identity.userId, budget)
       const head = await budget.run(() => baseline(deps, identity.userId, budget))
@@ -356,13 +371,13 @@ export function attachPremiumRealtime(
   namespace.on('connection', (socket) => {
     const state = authorized.get(socket)
     if (!state || stopped) {
-      socket.disconnect(true)
+      socket.disconnect()
       return
     }
     connections.set(socket, state)
     socket.emit('premium:connected', { version: 1 })
     const expiration = setTimeout(
-      () => socket.disconnect(true),
+      () => socket.disconnect(),
       Math.max(
         1,
         Math.min(

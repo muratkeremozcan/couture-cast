@@ -8,7 +8,16 @@ import { PrismaClient, type Prisma } from '@prisma/client'
 import { ServiceUnavailableException, UnauthorizedException } from '@nestjs/common'
 import { Server } from 'socket.io'
 import { Manager, type Socket } from 'socket.io-client'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
 import {
   premiumAvailabilityEventSchema,
   premiumConnectedEventSchema,
@@ -35,6 +44,8 @@ import { FeatureFlagsService } from '../src/modules/feature-flags/feature-flags.
 import { FeatureFlagsRepository } from '../src/modules/feature-flags/feature-flags.repository.js'
 import { useGuardianConsentPolicy } from './helpers/guardian-consent-policy.js'
 import { noComplimentaryGrants } from './helpers/no-complimentary-grants.js'
+import { PremiumEntitlementService } from '../src/modules/commerce/premium-entitlement.service.js'
+import { probeIntegrationSchema } from './helpers/integration-schema-probe.js'
 import { deleteMembers } from './helpers/privacy-guards.js'
 
 /**
@@ -72,8 +83,22 @@ const sockets: Socket[] = []
 const closers: (() => Promise<void>)[] = []
 const members: string[] = []
 
-beforeAll(() => {
+// Read once: with no integration database (the year-ahead unit lane, a laptop without one) every
+// case skips itself, as the tier's global setup expects, and teardown touches nothing.
+let databaseReady = false
+
+beforeAll(async () => {
   vi.stubEnv('TEST_ENV', 'local')
+  databaseReady = await probeIntegrationSchema(prisma, 'premium-realtime.integration', [
+    'User',
+    'UserProfile',
+    'PremiumEntitlement',
+    'BillingEvent',
+  ])
+})
+
+beforeEach((context) => {
+  if (!databaseReady) context.skip()
 })
 
 afterEach(async () => {
@@ -82,10 +107,12 @@ afterEach(async () => {
 })
 
 afterAll(async () => {
-  await prisma.userProfile.deleteMany({ where: { user_id: { in: members } } })
-  for (const id of members) {
-    await prisma.billingEvent.deleteMany({ where: { user_id: id } })
-    await deleteMembers(prisma, { id })
+  if (databaseReady) {
+    await prisma.userProfile.deleteMany({ where: { user_id: { in: members } } })
+    for (const id of members) {
+      await prisma.billingEvent.deleteMany({ where: { user_id: id } })
+      await deleteMembers(prisma, { id })
+    }
   }
   await prisma.$disconnect()
   vi.unstubAllEnvs()
@@ -332,8 +359,10 @@ describe('8.5 AC4 premium:update on /api/realtime', () => {
     await grantEntitlement(bob)
     await premium.tick()
     await updates(bobWeb, 1)
-    expect(aliceWeb.updates).toHaveLength(1)
-    expect(alicePhone.updates).toHaveLength(1)
+    // Each Alice connection is fenced after Bob's tick, so an update wrongly sent to her by that
+    // tick would already be counted here.
+    await updates(aliceWeb, 1)
+    await updates(alicePhone, 1)
   })
 
   it('8.5-INT-AC4-04 every recorded writer moves the head: entitlement row, renewal flag, complimentary grant and revoke, Stripe subscription event', async () => {
@@ -474,6 +503,9 @@ describe('8.5 AC4 premium:update on /api/realtime', () => {
     const id = await member()
     const socket = client(baseUrl, fixtureToken(id))
     await connect(socket)
+    // The fence namespace rides the same engine connection, as `/community` does for a client
+    // that multiplexes both on one manager.
+    await updates(socket, 0)
     const dropped = new Promise<void>((resolve) =>
       socket.socket.once('disconnect', () => resolve())
     )
@@ -481,6 +513,14 @@ describe('8.5 AC4 premium:update on /api/realtime', () => {
     fail.next = true
     await premium.tick()
     await dropped
+
+    // CodeRabbit review: the failure leaves `/premium` only; the shared connection and every
+    // other namespace on it stay open.
+    expect(socket.socket.connected).toBe(false)
+    expect(socket.fence.connected).toBe(true)
+    await expect(
+      socket.fence.timeout(5_000).emitWithAck('fence')
+    ).resolves.toBeUndefined()
 
     expect(socket.availability).toEqual([{ version: 1, status: 'unavailable' }])
     expect(premiumAvailabilityEventSchema.safeParse(socket.availability[0]).success).toBe(
@@ -787,6 +827,97 @@ describe('8.5 review F3: /premium database work waits at the shared admission ga
     expect(burst.every((socket) => socket.connected.length === 1)).toBe(true)
     expect(peak).toBe(DATABASE_CONNECTIONS)
   }, 20_000)
+
+  /*
+   * CodeRabbit review: an email OTP token (no trusted app user id or role) makes identity read
+   * the app user and the profile. Those reads take a slot of the same shared gate on both
+   * namespaces, while the Supabase call holds none. Fixture tokens (F3-04) skip those reads.
+   */
+  it('8.5-INT-F3-05 on the real server, email OTP identity reads on /premium and /community wait at the shared gate: a mixed burst never holds more than the five shared connections', async () => {
+    const DATABASE_CONNECTIONS = 5
+    const HOLD_MS = 100
+    let inFlight = 0
+    let peak = 0
+    let supabaseCalls = 0
+    const metered = async <T>(work: () => Promise<T>): Promise<T> => {
+      inFlight += 1
+      peak = Math.max(peak, inFlight)
+      try {
+        await new Promise((resolve) => setTimeout(resolve, HOLD_MS))
+        return await work()
+      } finally {
+        inFlight -= 1
+      }
+    }
+    // The real service's email OTP path: the Supabase call, then the app user and profile reads
+    // through whatever database reader the handshake passes (a direct read when none).
+    const otpIdentity: Pick<AccessTokenIdentityService, 'resolveIdentity'> = {
+      resolveIdentity: async (token, request, database = (read) => read()) => {
+        const { userId, role } = await identity.resolveIdentity(token, request)
+        supabaseCalls += 1
+        await database(() =>
+          metered(() => prisma.user.findUniqueOrThrow({ where: { id: userId } }))
+        )
+        await database(() =>
+          metered(() => prisma.userProfile.findUnique({ where: { user_id: userId } }))
+        )
+        return { userId, role }
+      },
+    }
+    const sharedClient = {
+      $queryRaw: (query: Prisma.Sql) => metered(() => prisma.$queryRaw(query)),
+      communityStreamHead: {
+        findMany: (args: Prisma.CommunityStreamHeadFindManyArgs) =>
+          metered(() => prisma.communityStreamHead.findMany(args)),
+      },
+    } as unknown as PrismaClient
+    const runtime = createCommunityRealtimeServer(() =>
+      Promise.resolve({
+        prisma: sharedClient,
+        access: {
+          assert: () => metered(() => prisma.$queryRaw`SELECT 1`).then(() => undefined),
+        },
+        streams: new CommunityStreamRepository(prisma),
+        identity: otpIdentity,
+        origins: [ORIGIN],
+      })
+    )
+    closers.push(() => runtime.close())
+    await new Promise<void>((resolve) => runtime.server.listen(0, '127.0.0.1', resolve))
+    const baseUrl = `http://127.0.0.1:${(runtime.server.address() as AddressInfo).port}`
+    const premiumMembers: string[] = []
+    for (let index = 0; index < 8; index += 1) premiumMembers.push(await member())
+    const communityMembers: string[] = []
+    for (let index = 0; index < 4; index += 1) communityMembers.push(await member())
+
+    const premiumBurst = premiumMembers.map((id) => client(baseUrl, fixtureToken(id)))
+    const premiumConnecting = premiumBurst.map(connect)
+    const communityAdmitted = communityMembers.map((id) => {
+      const manager = new Manager(baseUrl, {
+        path: '/api/realtime',
+        addTrailingSlash: false,
+        transports: ['websocket'],
+        reconnection: false,
+        autoConnect: false,
+        extraHeaders: { Origin: ORIGIN },
+      })
+      const community = manager.socket('/community', {
+        auth: { token: fixtureToken(id) },
+      })
+      sockets.push(community)
+      const admitted = new Promise<unknown>((resolve, reject) => {
+        community.once('community:connected', resolve)
+        community.once('connect_error', reject)
+      })
+      community.connect()
+      return admitted
+    })
+
+    await Promise.all([...premiumConnecting, ...communityAdmitted])
+    expect(premiumBurst.every((socket) => socket.connected.length === 1)).toBe(true)
+    expect(supabaseCalls).toBe(premiumMembers.length + communityMembers.length)
+    expect(peak).toBe(DATABASE_CONNECTIONS)
+  }, 20_000)
 })
 
 describe('8.5 review F11: /premium applies the commerce guardian-consent check to a teen', () => {
@@ -1042,5 +1173,65 @@ describe('8.5 review F4: a deleted Stripe subscription moves the head', () => {
     })
     await premium.tick()
     await updates(socket, 1)
+  })
+
+  it('8.5-INT-F4-10 a delayed older event that changes the shown renewal rings, though it is not the newest', async () => {
+    const { baseUrl, premium } = await premiumServer()
+    const id = await member()
+    await grantEntitlement(id)
+    const display = new PremiumEntitlementService(
+      prisma,
+      {} as never,
+      {} as never,
+      noComplimentaryGrants
+    )
+    const socket = client(baseUrl, fixtureToken(id))
+    await connect(socket)
+    const now = Date.now()
+    const subscriptionEvent = (
+      type: 'customer.subscription.created' | 'customer.subscription.updated',
+      subscription: string,
+      cancelAtPeriodEnd: boolean,
+      occurredAt: Date
+    ) =>
+      prisma.billingEvent.create({
+        data: {
+          provider: 'stripe',
+          external_event_id: `${namespaceTag}_${randomUUID()}`,
+          event_type: type,
+          user_id: id,
+          store: 'stripe',
+          product_id: 'premium_monthly',
+          payload: {
+            eventType: type,
+            cancelAtPeriodEnd,
+            stripeSubscriptionId: `sub_${namespaceTag}_${subscription}`,
+          },
+          occurred_at: occurredAt,
+        },
+      })
+
+    // Subscription A cancels at the newest instant: the plan shows no renewal, and it rings.
+    await subscriptionEvent(
+      'customer.subscription.updated',
+      'a',
+      true,
+      new Date(now - 10_000)
+    )
+    expect((await display.getEntitlementForDisplay(id))?.willRenew).toBe(false)
+    await premium.tick()
+    await updates(socket, 1)
+
+    // Subscription B's creation arrives late, stamped before A's cancel: two live subscriptions,
+    // so the plan shows renewal again, while A's cancel is still the newest event.
+    await subscriptionEvent(
+      'customer.subscription.created',
+      'b',
+      false,
+      new Date(now - 20_000)
+    )
+    expect((await display.getEntitlementForDisplay(id))?.willRenew).toBe(true)
+    await premium.tick()
+    await updates(socket, 2)
   })
 })

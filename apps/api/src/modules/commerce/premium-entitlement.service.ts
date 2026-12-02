@@ -62,7 +62,7 @@ export const STRIPE_SUBSCRIPTION_STATE_EVENTS = [
  * more is ambiguous by construction (an older live subscription could sit past the window), so
  * the read answers the row.
  */
-const STRIPE_DISPLAY_EVENT_WINDOW = 50
+export const STRIPE_DISPLAY_EVENT_WINDOW = 50
 
 type StripeDisplayEvent = {
   event_type: string

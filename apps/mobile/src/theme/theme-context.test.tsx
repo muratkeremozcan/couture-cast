@@ -8,6 +8,7 @@
 // instead of throwing. Both are AC 6 surface area: the section renders them, but this
 // is where the decision is made.
 import type * as ReactNativeModule from 'react-native'
+import { useSyncExternalStore } from 'react'
 import { http, HttpResponse } from 'msw'
 import { act, screen, waitFor } from '@testing-library/react'
 import { cleanup, render } from 'vitest-browser-react'
@@ -53,8 +54,10 @@ vi.mock('@/src/lib/premium-realtime', async () => {
 import { server } from '../test-utils/msw/server'
 import { drainMacrotask } from '../test-utils/drain-macrotask'
 import {
+  mobileApplicationUserId,
   setMobileAccessTokenResolver,
   setMobileApplicationUserId,
+  subscribeMobileApplicationUser,
 } from '../lib/mobile-auth'
 import { AppThemeProvider, useAppTheme } from './theme-context'
 import { DEFAULT_THEME_PALETTE, PREMIUM_THEME_PALETTES } from './theme-palettes'
@@ -361,11 +364,30 @@ describe('AppThemeProvider on premium:update (CC-8.5 AC4)', () => {
     })
   }
 
-  /** The probe plus every `themeKey` the provider rendered, in order. */
+  /**
+   * The probe plus every `themeKey` the provider rendered, in order, each with the member signed
+   * in during that same render, so the first render after a switch is part of the record.
+   */
   async function renderRecordedProbe() {
-    const seen: string[] = []
+    const seen: {
+      member: string | null
+      themeKey: string
+      status: string
+      entitled: boolean
+    }[] = []
     function Recorder() {
-      seen.push(useAppTheme().themeKey ?? 'null')
+      const member = useSyncExternalStore(
+        subscribeMobileApplicationUser,
+        mobileApplicationUserId,
+        mobileApplicationUserId
+      )
+      const theme = useAppTheme()
+      seen.push({
+        member,
+        themeKey: theme.themeKey ?? 'null',
+        status: theme.status,
+        entitled: theme.isEntitled,
+      })
       return null
     }
     await render(
@@ -420,7 +442,6 @@ describe('AppThemeProvider on premium:update (CC-8.5 AC4)', () => {
 
     reads.phase = 'member-b'
     act(() => setMobileApplicationUserId('member-b'))
-    const afterSwitch = seen.length
     // Member A's palette and entitlement are gone before any read for member B answers.
     expect(probe.dataset.themeKey).toBe('null')
     expect(probe.dataset.entitled).toBe('false')
@@ -438,9 +459,26 @@ describe('AppThemeProvider on premium:update (CC-8.5 AC4)', () => {
     expect(probe.dataset.cardBg).toBe(
       PREMIUM_THEME_PALETTES.autumn_umber.cardBg.join(',')
     )
-    const shownToMemberB = seen.slice(afterSwitch)
-    expect(shownToMemberB).not.toContain('winter_metallic')
-    expect(shownToMemberB).not.toContain('jewel_radiance')
+    // Every render with member B signed in, the very first included, shows Default, unentitled
+    // and loading until their own read answers (an open theme section must not read member A's
+    // answer as B's), and never member A's palettes.
+    const shownToMemberB = seen.filter((entry) => entry.member === 'member-b')
+    const beforeOwnRead = shownToMemberB.slice(
+      0,
+      shownToMemberB.findIndex((entry) => entry.themeKey === 'autumn_umber')
+    )
+    expect(beforeOwnRead.length).toBeGreaterThan(0)
+    expect(beforeOwnRead).toEqual(
+      beforeOwnRead.map(() => ({
+        member: 'member-b',
+        themeKey: 'null',
+        status: 'loading',
+        entitled: false,
+      }))
+    )
+    const keysShownToMemberB = shownToMemberB.map((entry) => entry.themeKey)
+    expect(keysShownToMemberB).not.toContain('winter_metallic')
+    expect(keysShownToMemberB).not.toContain('jewel_radiance')
     expect(reads).toMatchObject({ a: 1, b: 1 })
   })
 
@@ -478,7 +516,6 @@ describe('AppThemeProvider on premium:update (CC-8.5 AC4)', () => {
 
     reads.phase = 'signed-out'
     act(() => setMobileApplicationUserId(null))
-    const afterSignOut = seen.length
     expect(probe.dataset.themeKey).toBe('null')
     expect(probe.dataset.entitled).toBe('false')
     expect(probe.dataset.themesEnabled).toBe('false')
@@ -494,6 +531,13 @@ describe('AppThemeProvider on premium:update (CC-8.5 AC4)', () => {
     signedOutRead.release()
     await waitFor(() => expect(probe.dataset.status).toBe('signed-out'))
     expect(probe.dataset.themeKey).toBe('null')
-    expect(seen.slice(afterSignOut).every((key) => key === 'null')).toBe(true)
+    // Every render signed out, the very first included, shows Default and unentitled, and none
+    // reads as a settled answer before the signed-out read lands.
+    const shownSignedOut = seen.filter((entry) => entry.member === null)
+    expect(shownSignedOut.length).toBeGreaterThan(0)
+    expect(
+      shownSignedOut.every((entry) => entry.themeKey === 'null' && !entry.entitled)
+    ).toBe(true)
+    expect(shownSignedOut.map((entry) => entry.status)).not.toContain('ready')
   })
 })

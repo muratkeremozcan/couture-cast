@@ -949,9 +949,13 @@ function PremiumSettingsSection({
       .catch(() => null)
       .then(async (access) => {
         if (controller.signal.aborted) return
-        // A newer access read already answered; the store setup below still runs once.
-        if (landRead(accessReads.current, accessSeq)) setPremiumAccess(access)
         setAccessSettled(true)
+        // A newer access read already answered, and that accepted answer decided the store
+        // setup (the in-place re-read configures it unless the access is complimentary), so
+        // this superseded answer never configures RevenueCat. A failed first read with no newer
+        // answer still lands as null and configures as before.
+        if (!landRead(accessReads.current, accessSeq)) return
+        setPremiumAccess(access)
         if (isComplimentaryAccess(access)) {
           return
         }
@@ -973,6 +977,14 @@ function PremiumSettingsSection({
   // store round trip in flight owns the section until it ends.
   const signedInRef = useRef(signedIn)
   signedInRef.current = signedIn
+  /*
+   * Story CC-8.5 AC4 (review F6): a bell during a store flow is kept and read once the flow
+   * ends, so a change after the flow's last read still lands. A plan read the flow made stale is
+   * kept by its number: it is read again only if no newer plan answer (the flow's own) landed.
+   */
+  const bellDuringFlowRef = useRef(false)
+  const staleReadRef = useRef<number | null>(null)
+  const replayAfterFlowRef = useRef<() => void>(() => undefined)
   /**
    * One in-place re-read of the subscription and the access source, shared by a return to
    * Profile and by CC-8.5's `premium:update` bell. Resolves once both answers settle.
@@ -986,12 +998,18 @@ function PremiumSettingsSection({
     const accessSeq = sendRead(accessReads.current)
     const subscriptionRead = getSubscriptionFromMobile(signal)
       .then((refreshed) => {
-        if (
-          !stillCurrent() ||
-          flowGeneration !== premiumFlowGeneration.current ||
-          !landRead(subscriptionReads.current, subscriptionSeq)
-        )
+        if (!stillCurrent()) return
+        if (flowGeneration !== premiumFlowGeneration.current) {
+          // A purchase or restore started or ended while this read was out, so its answer is
+          // dropped. A cancelled flow reads nothing itself, so unless a newer plan answer has
+          // landed the plan is read once more: after the flow if it is still running, at once
+          // if it already ended.
+          if (subscriptionReads.current.landed > subscriptionSeq) return
+          staleReadRef.current = Math.max(staleReadRef.current ?? 0, subscriptionSeq)
+          if (!premiumFlowInFlight.current) replayAfterFlowRef.current()
           return
+        }
+        if (!landRead(subscriptionReads.current, subscriptionSeq)) return
         setSubscription(refreshed)
         setSubscriptionLoadFailed(false)
         // The answer an outcome note was waiting for: the bounded poll gave up before the
@@ -1032,7 +1050,6 @@ function PremiumSettingsSection({
    * the section until it ends; a bell meanwhile is kept and read once the flow ends (review F6),
    * so a change after the flow's last read still lands.
    */
-  const bellDuringFlowRef = useRef(false)
   const bellControllerRef = useRef<AbortController | null>(null)
   useEffect(() => {
     const controller = new AbortController()
@@ -1088,10 +1105,14 @@ function PremiumSettingsSection({
 
   /** Review F6: a bell kept while the store flow owned the section is read now. */
   const readBellAfterFlow = () => {
-    if (!bellDuringFlowRef.current) return
+    const stale = staleReadRef.current
+    staleReadRef.current = null
+    const staleUnanswered = stale !== null && subscriptionReads.current.landed < stale
+    if (!bellDuringFlowRef.current && !staleUnanswered) return
     bellDuringFlowRef.current = false
     rereadOnUpdate()
   }
+  replayAfterFlowRef.current = readBellAfterFlow
 
   const handlePremiumPurchase = async (plan: SubscriptionPlan) => {
     if (premiumFlowInFlight.current) {

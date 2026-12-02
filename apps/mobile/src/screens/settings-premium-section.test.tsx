@@ -53,6 +53,8 @@ const {
   showManageSubscriptionsMock,
   resolvePremiumSectionStateMock,
   isEntitledSubscriptionMock,
+  getPremiumAccessMock,
+  isComplimentaryAccessMock,
 } = vi.hoisted(() => ({
   analyticsCaptureMock: vi.fn(),
   analyticsDistinctIdMock: vi.fn(() => 'test-user-id'),
@@ -69,6 +71,8 @@ const {
   showManageSubscriptionsMock: vi.fn(),
   resolvePremiumSectionStateMock: vi.fn(),
   isEntitledSubscriptionMock: vi.fn(),
+  getPremiumAccessMock: vi.fn(),
+  isComplimentaryAccessMock: vi.fn(),
 }))
 
 vi.mock('@/src/analytics/mobile-analytics', async () =>
@@ -115,9 +119,9 @@ vi.mock('@/src/lib/mobile-auth', () => ({
 
 vi.mock('@/src/lib/premium', () => ({
   getSubscriptionFromMobile: getSubscriptionMock,
-  // Story 6.14: the access source; these suites cover members with no grant.
-  getPremiumAccessFromMobile: () => Promise.resolve({ premium: false, source: 'none' }),
-  isComplimentaryAccess: () => false,
+  // Story 6.14: the access source; most suites cover members with no grant (beforeEach).
+  getPremiumAccessFromMobile: getPremiumAccessMock,
+  isComplimentaryAccess: isComplimentaryAccessMock,
   ensurePurchasesConfigured: ensurePurchasesConfiguredMock,
   refreshSubscriptionFromMobile: refreshSubscriptionMock,
   pollSubscriptionUntilEntitled: pollSubscriptionMock,
@@ -186,6 +190,9 @@ describe('SettingsScreen premium section', () => {
       actualPremium.resolvePremiumSectionState
     )
     isEntitledSubscriptionMock.mockImplementation(actualPremium.isEntitledSubscription)
+    isComplimentaryAccessMock.mockImplementation(actualPremium.isComplimentaryAccess)
+    getPremiumAccessMock.mockReset()
+    getPremiumAccessMock.mockResolvedValue({ premium: false, source: 'none' })
     localStorage.clear()
     analyticsCaptureMock.mockReset()
     analyticsDistinctIdMock.mockReturnValue('test-user-id')
@@ -911,6 +918,63 @@ describe('SettingsScreen premium section', () => {
       await waitFor(() => expect(statusText()).toContain('Premium Monthly'))
       expect(screen.queryByTestId('premium-still-processing')).toBeNull()
       expect(getSubscriptionMock).toHaveBeenCalledTimes(reads + 1)
+    })
+
+    // CodeRabbit review: the first access read is superseded by a newer one that already decided
+    // the store setup; its late answer must not configure RevenueCat for a complimentary member.
+    it('8.5-MOB-F6-07 a superseded first access answer never configures the store over a newer complimentary answer', async () => {
+      const firstAccess = held<{ premium: false; source: 'none' }>()
+      getPremiumAccessMock.mockReturnValueOnce(firstAccess.promise)
+      getPremiumAccessMock.mockResolvedValue({ premium: true, source: 'complimentary' })
+
+      await render(<SettingsScreen />)
+      await waitFor(() => expect(premiumBell.listeners.size).toBeGreaterThan(0))
+      ring()
+      await waitFor(() => expect(getPremiumAccessMock).toHaveBeenCalledTimes(2))
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      })
+
+      // The first read answers last, as a member with no grant.
+      firstAccess.resolve({ premium: false, source: 'none' })
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      })
+      expect(ensurePurchasesConfiguredMock).not.toHaveBeenCalled()
+      expect(screen.queryByTestId('premium-subscribe-monthly')).toBeNull()
+    })
+
+    // CodeRabbit review: a bell read sent before a purchase starts is dropped when the flow moves
+    // on; a cancelled flow reads nothing itself, so that read is replayed once.
+    it('8.5-MOB-F6-08 a bell read made stale by a cancelled purchase is read once more and its answer shows', async () => {
+      const purchase = held<{ kind: 'user-cancelled' }>()
+      purchasePremiumPlanMock.mockReturnValue(purchase.promise)
+      await render(<SettingsScreen />)
+      await screen.findByTestId('premium-subscribe-monthly')
+      await waitFor(() => expect(premiumBell.listeners.size).toBeGreaterThan(0))
+      const reads = getSubscriptionMock.mock.calls.length
+
+      const bellRead = held<typeof mockSubscriptionNone.data>()
+      getSubscriptionMock.mockReturnValueOnce(bellRead.promise)
+      ring()
+      await waitFor(() => expect(getSubscriptionMock).toHaveBeenCalledTimes(reads + 1))
+      // A purchase starts while the bell's read is out, and the member cancels it.
+      fireEvent.click(screen.getByTestId('premium-subscribe-monthly'))
+      await waitFor(() => expect(purchasePremiumPlanMock).toHaveBeenCalledOnce())
+      purchase.resolve({ kind: 'user-cancelled' })
+      getSubscriptionMock.mockResolvedValue(entitled())
+
+      // The bell's read answers after the flow: dropped, then read once more.
+      bellRead.resolve(mockSubscriptionNone.data)
+      await waitFor(() =>
+        expect(screen.getByTestId('premium-status-line').textContent).toContain(
+          'Premium Monthly'
+        )
+      )
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      })
+      expect(getSubscriptionMock).toHaveBeenCalledTimes(reads + 2)
     })
 
     // Review F8: the bell that confirms the plan retires the outcome note that was waiting for it.

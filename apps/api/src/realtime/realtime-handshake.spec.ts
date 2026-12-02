@@ -172,4 +172,44 @@ describe('8.5 F12 shareRealtimeDependencies holds and releases by namespace name
     await lease.release('premium')
     expect(loader.contexts.map(loader.releases)).toEqual([1])
   })
+
+  // CodeRabbit review: both namespaces time out on the same cold load; each continuation then
+  // finds no holder, and the production release clears the loader memo and closes the app.
+  it('8.5-UNIT-F12-09 two namespaces abandoning the same delayed load release it exactly once', async () => {
+    const loader = contextLoader({ held: true })
+    const lease = shareRealtimeDependencies(loader.load)
+
+    const community = lease.acquire('community')()
+    const premium = lease.acquire('premium')()
+    await lease.release('community')
+    await lease.release('premium')
+    await loader.settle()
+    await Promise.all([community, premium])
+
+    expect(loader.contexts).toHaveLength(1)
+    expect(loader.contexts.map(loader.releases)).toEqual([1])
+    // A later idle release of either name finds nothing to close again.
+    await lease.release('community')
+    await lease.release('premium')
+    expect(loader.contexts.map(loader.releases)).toEqual([1])
+  })
+
+  it('8.5-UNIT-F12-10 after a doubly abandoned load, the next holder gets a fresh context that stays open until it releases', async () => {
+    const loader = contextLoader({ held: true })
+    const lease = shareRealtimeDependencies(loader.load)
+
+    const community = lease.acquire('community')()
+    const premium = lease.acquire('premium')()
+    await lease.release('community')
+    await lease.release('premium')
+    await loader.settle()
+    await Promise.all([community, premium])
+
+    const next = lease.acquire('premium')()
+    await loader.settle()
+    await expect(next).resolves.toBe(loader.contexts[1])
+    expect(loader.contexts.map(loader.releases)).toEqual([1, 0])
+    await lease.release('premium')
+    expect(loader.contexts.map(loader.releases)).toEqual([1, 1])
+  })
 })
