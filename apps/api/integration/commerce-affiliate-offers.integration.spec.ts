@@ -507,7 +507,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
       available: boolean,
       reason: 'host_not_allowed' | null = available ? null : 'host_not_allowed'
     ): Promise<unknown> {
-      return prisma.affiliateOfferHealth.upsert({
+      return db.affiliateOfferHealth.upsert({
         where: { offer_id: offerId },
         create: {
           offer_id: offerId,
@@ -527,18 +527,10 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
         entries_failed: 0,
         checked_at: new Date(),
       }
-      return prisma.commercePartnerHealth.upsert({
+      return db.commercePartnerHealth.upsert({
         where: { partner_id: partnerId },
         create: { partner_id: partnerId, ...data },
         update: data,
-      })
-    }
-
-    function clearPartnerHealthAfterTest(): void {
-      onTestFinished(async () => {
-        await prisma.commercePartnerHealth.deleteMany({
-          where: { partner_id: partnerId },
-        })
       })
     }
 
@@ -546,7 +538,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
       // Priority far above the seeded advisor catalog (priority 10 at '*'), so
       // this row wins whenever it is visible and the assertion can be "not
       // mine" rather than "null", which the shared seed would make false.
-      const offer = await prisma.affiliateOffer.create({
+      const offer = await db.affiliateOffer.create({
         data: {
           id: `${namespace}-${id}`,
           partner_id: partnerId,
@@ -569,10 +561,9 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
     it('8.4-INT-013 still serves a never-validated active offer', async (context) => {
       if (!requireSchema(context)) return
       const offer = await seedOffer({ id: 'never-validated' })
-      cleanupOffers([offer])
 
       await expect(
-        prisma.affiliateOfferHealth.count({ where: { offer_id: offer } })
+        db.affiliateOfferHealth.count({ where: { offer_id: offer } })
       ).resolves.toBe(0)
       await expect(repository.findBestOffer(accessorySlot, 'US')).resolves.toMatchObject({
         offer_id: offer,
@@ -586,7 +577,6 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
       if (!requireSchema(context)) return
       const broken = await seedOffer({ id: 'gate-broken', priority: 50 })
       const healthy = await seedOffer({ id: 'gate-healthy', priority: 10 })
-      cleanupOffers([broken, healthy])
       await markOfferHealth(broken, false)
       await markOfferHealth(healthy, true)
 
@@ -601,7 +591,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
 
     it('8.4-INT-010b emits a null block, never an error, when the only matching entry is unavailable', async (context) => {
       if (!requireSchema(context)) return
-      const garment = await prisma.garmentItem.create({
+      const garment = await db.garmentItem.create({
         data: {
           user_id: userId,
           object_path: `${namespace}/${randomUUID()}.png`,
@@ -612,11 +602,7 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
           retention_status: 'active',
         },
       })
-      onTestFinished(async () => {
-        await prisma.garmentItem.deleteMany({ where: { id: garment.id } })
-      })
       const onlyOffer = await seedOffer({ id: 'gate-only' })
-      cleanupOffers([onlyOffer])
       const resolve = () =>
         service.resolveShopThisLook({
           userId,
@@ -639,8 +625,6 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
       if (!requireSchema(context)) return
       const outfitOffer = await seedOffer({ id: 'gate-partner-outfit' })
       const advisorOffer = await seedAdvisorOffer('gate-partner-advisor')
-      cleanupOffers([outfitOffer, advisorOffer])
-      clearPartnerHealthAfterTest()
 
       await expect(repository.findBestOffer(accessorySlot, 'US')).resolves.toMatchObject({
         offer_id: outfitOffer,
@@ -663,7 +647,6 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
     it('8.4-INT-011b hides an unavailable advisor entry while its partner stays available', async (context) => {
       if (!requireSchema(context)) return
       const advisorOffer = await seedAdvisorOffer('gate-advisor-entry')
-      cleanupOffers([advisorOffer])
       await markOfferHealth(advisorOffer, false)
 
       const advisorMatch = await repository.findBestAdvisorOffer('jewelry', 'warm', 'US')
@@ -673,8 +656,6 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
     it('8.4-INT-012 serves the entry again once the next run records it available', async (context) => {
       if (!requireSchema(context)) return
       const offer = await seedOffer({ id: 'gate-recovered' })
-      cleanupOffers([offer])
-      clearPartnerHealthAfterTest()
       await markOfferHealth(offer, false)
       await markPartnerHealth(false)
       await expect(repository.findBestOffer(accessorySlot, 'US')).resolves.toBeNull()
