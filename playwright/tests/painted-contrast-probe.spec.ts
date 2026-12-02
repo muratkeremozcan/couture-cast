@@ -25,6 +25,60 @@ const root = (page: Page) => page.getByTestId('probe-root')
 const failingTexts = async (page: Page) =>
   (await textContrastFailures(root(page))).map((failure) => failure.text)
 
+/** The labels whose first reading `measure` set aside for a settled one, from their attachments. */
+const redoneTexts = () =>
+  test
+    .info()
+    .attachments.filter(
+      (attachment) =>
+        attachment.name.startsWith('text-contrast-redone-') &&
+        attachment.name.endsWith('.json')
+    )
+    .map(
+      (attachment) => (JSON.parse(attachment.body!.toString()) as { text: string }).text
+    )
+
+/**
+ * Adds `repainting` to the element the moment its first inked shot is set up, and removes it at
+ * the next ink rule, so only that one shot sees it: a page that repainted between the shots.
+ */
+const repaintOnceBetweenShots = (page: Page, selector: string) =>
+  page.evaluate((target) => {
+    const element = document.querySelector(target)!
+    let state: 'armed' | 'fired' | 'done' = 'armed'
+    new MutationObserver(() => {
+      if (state === 'done' || !element.hasAttribute('data-tea-ink')) return
+      const fill = getComputedStyle(element).webkitTextFillColor
+      if (state === 'armed' && fill !== 'rgba(0, 0, 0, 0)') {
+        element.classList.add('repainting')
+        state = 'fired'
+      } else if (state === 'fired') {
+        element.classList.remove('repainting')
+        state = 'done'
+      }
+    }).observe(document.head, { childList: true, subtree: true, characterData: true })
+  }, selector)
+
+/**
+ * Removes `timed-faint` from the element once its first reading is done (at its first mask
+ * shot): a faint state that ends inside the window where a redo would read again.
+ */
+const clearAfterFirstReading = (page: Page, selector: string) =>
+  page.evaluate((target) => {
+    const element = document.querySelector(target)!
+    const observer = new MutationObserver(() => {
+      if (!element.hasAttribute('data-tea-ink')) return
+      if (getComputedStyle(element).webkitTextFillColor !== 'rgb(255, 0, 255)') return
+      element.classList.remove('timed-faint')
+      observer.disconnect()
+    })
+    observer.observe(document.head, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    })
+  }, selector)
+
 test.describe('painted-contrast probe @local-lane', () => {
   test.use({ authSessionEnabled: false })
 
@@ -263,27 +317,81 @@ test.describe('painted-contrast probe @local-lane', () => {
     expect(await failingTexts(page)).toEqual(['Faint visible line.'])
   })
 
-  // CI 62266827 burn-in: a first reading taken before the page settled read 3.959 for text that
-  // reads 5.187 at rest. A first reading under the minimum is redone settled (pointer parked,
-  // finite transitions done) and the settled reading decides, so text faint only while hovered
-  // passes, and text faint at rest still fails after the redo (7.9-PROBE-010a keeps the 4.5 floor
-  // exact through the redo).
-  test('[P1] [8.5-PROBE-006] a reading that fails only before the page settles is redone at rest; faint text at rest still fails', async ({
+  // CI 62266827: "0 reactions" read 3.959 over 1107 changed pixels in a first reading whose page
+  // repainted between the bare and inked shots, then 5.187 over its 733 glyph pixels at rest. A
+  // failing first reading is redone settled only when its shots were unsteady (the ink changed
+  // pixels outside the glyph mask); a steady failing reading stands. 006 proves the redo on an
+  // unsteady pair; 007, 008 and 009 are faint states the redo must never rescue.
+  test('[P1] [8.5-PROBE-006] a failing first reading whose shots were unsteady is redone settled and recorded', async ({
     page,
   }) => {
     await page.setContent(
       PAGE(
-        `<section data-testid="probe-root"><p class="hover-faint">Faint only while hovered.</p>${VISIBLE}</section>`,
+        `<section data-testid="probe-root"><p class="unsteady">Steady once settled.</p>${VISIBLE}</section>`,
+        '.unsteady.repainting { color: #d0d0d0; background: linear-gradient(90deg, #e0e0e0 0 50%, transparent 50%); }'
+      )
+    )
+    // The page repaints once, between the first bare and inked shots of this label: its ink turns
+    // faint and a stripe paints beside the glyphs, then both are gone by the mask shot.
+    await repaintOnceBetweenShots(page, '.unsteady')
+    expect(await failingTexts(page)).toEqual(['Faint visible line.'])
+    expect(redoneTexts()).toEqual(['Steady once settled.'])
+  })
+
+  test('[P1] [8.5-PROBE-007] steady faint text under a resting pointer still fails and is not redone', async ({
+    page,
+  }) => {
+    await page.setContent(
+      PAGE(
+        `<section data-testid="probe-root"><p class="hover-faint">Faint while hovered.</p>${VISIBLE}</section>`,
         '.hover-faint:hover { color: #c8c8c8; }'
       )
     )
-    const hovered = page.getByText('Faint only while hovered.')
+    const hovered = page.getByText('Faint while hovered.')
     await hovered.hover()
-    // The first reading sees the hovered colour, under the minimum.
     await expect(hovered).toHaveCSS('color', 'rgb(200, 200, 200)')
-    const failures = await textContrastFailures(root(page))
-    expect(failures.map((failure) => failure.text)).toEqual(['Faint visible line.'])
-    expect(failures[0]!.ratio).toBeLessThan(4.5)
+    expect(await failingTexts(page)).toEqual([
+      'Faint while hovered.',
+      'Faint visible line.',
+    ])
+    expect(redoneTexts()).toEqual([])
+  })
+
+  for (const [id, label, unsteady] of [
+    ['8.5-PROBE-008a', 'read in one steady pair', false],
+    ['8.5-PROBE-008b', 'redone after an unsteady pair, the pointer kept', true],
+  ] as const) {
+    test(`[P1] [${id}] faint text in a hover-opened popover, ${label}, stays open and fails`, async ({
+      page,
+    }) => {
+      await page.setContent(
+        PAGE(
+          '<section data-testid="probe-root"><div class="trigger">Options<div class="pop"><p class="faint">Faint popover item.</p></div></div></section>',
+          '.pop { display: none; } .trigger:hover .pop { display: block; } .faint.repainting { background: linear-gradient(90deg, #e0e0e0 0 50%, transparent 50%); }'
+        )
+      )
+      await page.getByText('Options').hover()
+      const item = page.getByText('Faint popover item.')
+      await expect(item).toBeVisible()
+      if (unsteady) await repaintOnceBetweenShots(page, '.faint')
+      expect(await failingTexts(page)).toEqual(['Faint popover item.'])
+      expect(redoneTexts()).toEqual(unsteady ? ['Faint popover item.'] : [])
+      await expect(item).toBeVisible()
+    })
+  }
+
+  test('[P1] [8.5-PROBE-009] a steady faint reading stands even when the faint state ends right after it', async ({
+    page,
+  }) => {
+    await page.setContent(
+      PAGE(
+        '<section data-testid="probe-root"><p class="timed-faint">Faint for a moment.</p></section>',
+        '.timed-faint { color: #c8c8c8; }'
+      )
+    )
+    await clearAfterFirstReading(page, '.timed-faint')
+    expect(await failingTexts(page)).toEqual(['Faint for a moment.'])
+    expect(redoneTexts()).toEqual([])
   })
 
   test('[P1] [8.5-PROBE-005] two painted samples tell a 135deg gradient from a gradient that paints nothing', async ({
