@@ -179,7 +179,12 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
   })
 
   beforeAll(async () => {
-    await schema.probeTables(prismaA, ['AffiliateClick', 'AffiliateOffer'])
+    await schema.probeTables(prismaA, [
+      'AffiliateClick',
+      'AffiliateOffer',
+      'AffiliateOfferHealth',
+      'CommercePartnerHealth',
+    ])
     if (!schema.ready) {
       return
     }

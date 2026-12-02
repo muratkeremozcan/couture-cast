@@ -99,7 +99,9 @@ name them). CI coverage gaps belong to CC-8.8; test-data hygiene to CC-8.6.
     `commerce-affiliate-validation` with a private schema probe and `wardrobe-maintenance-lock`
     with a private Redis skip, and new `requireSchema` calls in the offers and clicks suites.
     All four now use `createSchemaGate`; the wardrobe lock probe is bounded at 5 s like the
-    CC-8.3 Redis probes, and 8.4-INT-063 carries the no-database marker. This branch adds no
+    CC-8.3 Redis probes, and 8.4-INT-063 carries the no-database marker. The offers, clicks,
+    offers-query-plan and palette-advisor probes also name `AffiliateOfferHealth` and
+    `CommercePartnerHealth`, since the shared catalog query reads them. This branch adds no
     migration, so nothing reorders after 20261201130000_add_affiliate_catalog_health.
 
 ## I/O & Edge-Case Matrix
@@ -272,9 +274,11 @@ and owns `integration-schema-required.spec.ts`; do not create or edit those file
   success, "Completed 42 of 42 consumer and provider iterations", with no "expected but not
   received" line.
 - The second rebase on CC-8.4 (2fda6ced4) changed the commerce contract and generated
-  api-client, so run 46810021124 covers 1097ddc2 only. A third 42-run dispatch on the commit
-  that carries this line is the AC1/AC2 evidence for the final head; its run id and result are
-  recorded in a PR #342 comment so recording them does not restart CI.
+  api-client, so run 46810021124 covers 1097ddc2 only. A third 42-run dispatch, run 46845766645
+  on 87367fad, is the AC1/AC2 evidence for the final head; its result is recorded in a PR #342
+  comment so recording it does not restart CI.
+- After 87367fad the branch changes only `apps/api/integration` probes and this spec, outside the
+  Pact consumer, provider and workflow path, so run 46845766645 covers the final head.
 
 **Commands:**
 

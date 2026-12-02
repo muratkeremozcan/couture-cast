@@ -126,7 +126,12 @@ describe('5.1 affiliate offer selection against real PostgreSQL', () => {
   }
 
   beforeAll(async () => {
-    await schema.probeTables(prisma, ['AffiliateOffer', 'CommercePartner'])
+    await schema.probeTables(prisma, [
+      'AffiliateOffer',
+      'CommercePartner',
+      'AffiliateOfferHealth',
+      'CommercePartnerHealth',
+    ])
     if (!schema.ready) {
       return
     }

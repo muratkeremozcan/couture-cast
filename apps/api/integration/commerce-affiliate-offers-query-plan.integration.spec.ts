@@ -225,7 +225,12 @@ describe('5.1 affiliate offer query plans', () => {
   let releaseVolumeLock: (() => Promise<void>) | undefined
 
   beforeAll(async () => {
-    await schema.probeTables(prisma, ['AffiliateOffer', 'CommercePartner'])
+    await schema.probeTables(prisma, [
+      'AffiliateOffer',
+      'CommercePartner',
+      'AffiliateOfferHealth',
+      'CommercePartnerHealth',
+    ])
     if (!schema.ready) return
     releaseVolumeLock = await holdAffiliateCatalogVolumeLock(integrationDatabaseUrl())
 

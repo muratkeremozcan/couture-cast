@@ -411,10 +411,16 @@ describe('5.4 palette advisor against real PostgreSQL and real HTTP', () => {
     process.env.PALETTE_ANALYSIS_ENGINE = 'fixture'
     process.env.ALLOW_TEST_ONLY_SECRETS = 'true'
 
+    // The advisor and garment offer slots go through the shared catalog query, which reads the
+    // CC-8.4 health tables, so they are part of this suite's schema too.
     await schema.probeTables(prisma, [
       'PaletteProfile',
       'AdvisorRecommendationState',
       'PremiumEntitlement',
+      'AffiliateOffer',
+      'CommercePartner',
+      'AffiliateOfferHealth',
+      'CommercePartnerHealth',
     ])
     if (!schema.ready) return
 
