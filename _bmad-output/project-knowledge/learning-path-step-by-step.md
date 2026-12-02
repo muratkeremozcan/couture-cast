@@ -24141,7 +24141,7 @@ reuses.
 
 **Sequence to follow**
 
-1. [Migration](../../packages/db/prisma/migrations/20261201120000_bind_user_auth_identity/migration.sql)
+1. [Migration](../../packages/db/prisma/migrations/20261202120000_bind_user_auth_identity/migration.sql)
    adds the binding, backfills it and replaces the RLS identity function.
 2. [Auth service](../../apps/api/src/modules/auth/auth.service.ts) creates and binds accounts
    for a verified identity only, and the
