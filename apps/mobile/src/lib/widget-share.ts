@@ -1,6 +1,7 @@
 // Story 3.3 Task 1 step 1 owner: serialize localized widget data and persist one atomic native payload.
 import { currentNativeDisplayPreferences } from './display-preferences'
 import { formatWeatherTemperatureText, type TemperaturePreference } from '@couture/utils'
+import Constants, { AppOwnership } from 'expo-constants'
 import { NativeModules, Platform } from 'react-native'
 import type {
   AlertPreferences,
@@ -297,15 +298,34 @@ export async function shareWidgetData(
   )
   const payload = JSON.stringify(widgetData)
 
-  if (Platform.OS === 'web') {
-    globalThis.localStorage?.setItem('OutfitWidgetData', payload)
-    return
-  }
-
   const widgetSharedModule = getWidgetSharedModule()
-  if (!widgetSharedModule?.setWidgetData) {
-    throw new Error('WidgetSharedModule is unavailable in this native build')
+  switch (
+    widgetPublicationTarget(Platform.OS, Constants.appOwnership, widgetSharedModule)
+  ) {
+    case 'web':
+      globalThis.localStorage?.setItem('OutfitWidgetData', payload)
+      return
+    case 'none':
+      return
+    case 'missing':
+      throw new Error('WidgetSharedModule is unavailable in this native build')
+    case 'native':
+      await widgetSharedModule?.setWidgetData(payload)
   }
+}
 
-  await widgetSharedModule.setWidgetData(payload)
+/**
+ * Where a widget payload goes. Story 6.15c: Expo Go hosts no widget and ships no
+ * WidgetSharedModule, so it has nowhere to publish ('none'); before, every ritual save there
+ * logged a publication failure, a LogBox toast over the screen in Expo Go 56. A native build of
+ * the app without the module is broken, and still fails ('missing').
+ */
+export function widgetPublicationTarget(
+  platform: string,
+  appOwnership: AppOwnership | null | undefined,
+  widgetSharedModule: Pick<WidgetSharedModuleInterface, 'setWidgetData'> | undefined
+): 'web' | 'none' | 'missing' | 'native' {
+  if (platform === 'web') return 'web'
+  if (appOwnership === AppOwnership.Expo) return 'none'
+  return widgetSharedModule?.setWidgetData ? 'native' : 'missing'
 }

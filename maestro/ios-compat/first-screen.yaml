@@ -1,0 +1,11 @@
+# Learning path Step 119: Expo SDK 56 upgrade.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
+# Story 6.15c AC2 (review H1): the production Release app, signed out, renders its first screen on
+# the iOS 16.4 simulator: the tabs, the sign-in screen or the guest preview gate. A launch crash, a
+# missing symbol or a blank root never shows one. scripts/ci/ios-compat.mjs min-launch runs it.
+appId: ${MAESTRO_APP_ID}
+---
+- extendedWaitUntil:
+    visible:
+      id: 'tab-home|signin-screen|guest-preview-gate|today-first-content'
+    timeout: 120000

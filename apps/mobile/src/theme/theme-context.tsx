@@ -4,7 +4,7 @@
 // Follows `AccessibilityAnnouncerProvider`'s shape exactly (Decision 12): a Context, a
 // Provider holding `useState`, and a consumer hook with a safe no-provider fallback. It
 // is named `AppThemeProvider` rather than `ThemeProvider` on purpose —
-// `app/_layout.tsx:2` already imports `ThemeProvider` from `@react-navigation/native`,
+// `app/_layout.tsx` already imports `ThemeProvider` from `expo-router/react-navigation`,
 // and a same-named export would shadow or collide on import at the one file that has to
 // mount both.
 //

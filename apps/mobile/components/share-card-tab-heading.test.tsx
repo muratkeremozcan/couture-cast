@@ -31,7 +31,7 @@ import { StyleSheet } from 'react-native'
 import { fontWeight, typeScale } from '@couture/utils'
 import { Text as ThemedText } from './themed'
 import { shareCardHeadingNode } from '@/src/lib/share-card-focus'
-import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native'
+import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router/react-navigation'
 
 // The tab header renders its title inside the navigation theme, as app/_layout.tsx mounts it.
 const inTheme =

@@ -11,7 +11,7 @@ import {
 import { ShareCardTabHeading } from '@/components/share-card-tab-heading'
 import { APP_TABS, type AppTab, type AppTabId } from '@couture/utils'
 import { Tabs } from 'expo-router'
-import { StyleSheet, View } from 'react-native'
+import { StyleSheet, View, type ColorValue } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useTranslation } from 'react-i18next'
 
@@ -35,7 +35,7 @@ type TabExtraOptions = Pick<TabScreenOptions, 'headerTitle' | 'headerRight'>
  * the active tab with the gold and the semibold label, so the state never relies on color alone.
  */
 function TabBarIcon(props: {
-  color: string
+  color: ColorValue
   focused: boolean
   tabId: AppTabId
   /** How far the underline drops below the icon as the bar grows (useTabBarSizing). */
@@ -138,7 +138,7 @@ export default function TabLayout() {
           focused,
           position,
         }: {
-          color: string
+          color: ColorValue
           children: string
           focused: boolean
           position: 'below-icon' | 'beside-icon'
@@ -171,7 +171,13 @@ export default function TabLayout() {
               title: label,
               tabBarButtonTestID: TAB_TEST_IDS[tab.id],
               tabBarAccessibilityLabel: label,
-              tabBarIcon: ({ color, focused }: { color: string; focused: boolean }) => (
+              tabBarIcon: ({
+                color,
+                focused,
+              }: {
+                color: ColorValue
+                focused: boolean
+              }) => (
                 <TabBarIcon
                   growth={indicatorDrop}
                   color={color}

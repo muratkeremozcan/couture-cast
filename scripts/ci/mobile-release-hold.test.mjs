@@ -1,9 +1,12 @@
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
+// Learning path Step 119: Expo SDK 56 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
 //
 // S2-08 and S3-02 (D12, R2-06, R3-02): deploy-mobile refuses a production build from SDK 56
 // until a committed measurement artifact on the current SDK clears the hold.
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, test } from 'node:test'
@@ -267,10 +270,61 @@ describe('evaluateReleaseHold', () => {
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
     assert.equal(readReleaseHold(root).readArtifact('../../etc/hosts'), null)
   })
+})
 
-  test('the repository today is consistent with its SDK', () => {
-    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-    assert.equal(evaluateReleaseHold(readReleaseHold(root)).allowed, true)
+// Story 6.15c AC4 (T7, decision 6): SDK 56 is on main, so the committed repository must refuse a
+// production build. The hold lands with no lift; Step 2's memory result is recorded beside it
+// but releases nothing, and Step 3 lifts the hold on expo 57.0.17 or later.
+describe('the repository on SDK 56', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+  const repo = readReleaseHold(root)
+  const sdk = Number(/(\d+)\./.exec(repo.expoRange)?.[1])
+
+  test('is on SDK 56 or later, so the hold applies', () => {
+    assert.ok(sdk >= 56, `apps/mobile declares expo ${repo.expoRange}`)
+  })
+
+  test('commits the hold from SDK 56 with a reason and no lift', () => {
+    assert.ok(repo.hold, 'apps/mobile/release-hold.json is missing')
+    assert.equal(repo.hold.heldFrom, 56)
+    assert.equal(typeof repo.hold.reason, 'string')
+    assert.ok(repo.hold.reason.trim().length > 0)
+    assert.deepEqual(repo.hold.lifts, [])
+  })
+
+  test('refuses a production build', () => {
+    const result = evaluateReleaseHold(repo)
+    assert.equal(result.allowed, false)
+    assert.match(result.reason, new RegExp(`SDK ${sdk} is held`))
+  })
+
+  test('refuses a production build from the command deploy-mobile runs', () => {
+    const run = spawnSync(process.execPath, ['scripts/ci/mobile-release-hold.mjs'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+    assert.equal(run.status, 1, run.stdout + run.stderr)
+    assert.match(run.stdout, /mobile-release-hold: SDK \d+ is held/)
+  })
+
+  test('still refuses with the hold file deleted', () => {
+    const result = evaluateReleaseHold({ ...repo, hold: null })
+    assert.equal(result.allowed, false)
+    assert.match(result.reason, /it was removed/)
+  })
+
+  test('still refuses a lift measured on the SDK 55 control build', () => {
+    const evidence = '_bmad-output/implementation-artifacts/story-6-15/memory/sdk-55.json'
+    const result = evaluateReleaseHold({
+      ...repo,
+      hold: { ...repo.hold, lifts: [evidence] },
+      readArtifact: (relative) =>
+        relative === evidence
+          ? artifact({ sdk: 55, expoVersion: '55.0.32' })
+          : repo.readArtifact(relative),
+    })
+    assert.equal(result.allowed, false)
+    assert.match(result.reason, /measured on SDK 55/)
   })
 })
 

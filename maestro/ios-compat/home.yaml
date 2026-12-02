@@ -1,0 +1,20 @@
+# Learning path Step 119: Expo SDK 56 upgrade.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
+# Story 6.15c AC2 (review H1): a signed-in Release test build shows Home with the member's
+# ritual. scripts/ci/ios-compat.mjs runs it on the iOS 16.4 simulator and, for the watch sync,
+# on the job's iPhone, whose Home load sends the widget payload to the paired watch.
+appId: ${MAESTRO_APP_ID}
+---
+- extendedWaitUntil:
+    visible:
+      id: 'tab-home'
+    timeout: 90000
+- tapOn:
+    id: 'tab-home'
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: 'weather-header'
+    timeout: 60000
+- assertNotVisible:
+    id: 'home-session-unavailable'

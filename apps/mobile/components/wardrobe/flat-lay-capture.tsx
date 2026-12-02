@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ElementRef, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
+import { File } from 'expo-file-system'
 import { Image } from 'expo-image'
 import * as ImagePicker from 'expo-image-picker'
 import {
@@ -60,12 +61,11 @@ export function MobileFlatLayPicker({
       const body = new FormData()
       if (asset.file) body.append('photo', asset.file, 'photo')
       else {
-        // Native FormData resolves the selected file URI when it encodes the multipart part.
-        body.append('photo', {
-          uri: asset.uri,
-          name: 'photo',
-          type: asset.mimeType ?? 'image/jpeg',
-        } as unknown as Blob)
+        // SDK 56: `expo/fetch` is the global fetch, and its multipart encoder reads a part's
+        // bytes through `bytes()`; a React Native `{ uri }` part throws "Unsupported FormDataPart
+        // implementation". An expo-file-system File reads the picked file. The API keeps only
+        // the part's bytes (flat-lay.controller.ts), so the file's own name and type pass as is.
+        body.append('photo', new File(asset.uri) as unknown as Blob)
       }
       await capture.review(ticket, body)
     } catch {

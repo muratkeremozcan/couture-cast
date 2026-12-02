@@ -2,6 +2,8 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-8-shared-analytics-contracts-and-event-tracking
 // Learning path Step 49: Native platform sharing.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-49-native-platform-sharing
+// Learning path Step 119: Expo SDK 56 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
 import { describe, expect, it, vi } from 'vitest'
 
 /**
@@ -12,16 +14,23 @@ import { describe, expect, it, vi } from 'vitest'
  */
 const bootstrap = vi.hoisted(() => {
   const warnings: unknown[][] = []
+  const notices: unknown[][] = []
   const constructions: { apiKey: string; options: Record<string, unknown> }[] = []
   const originalWarn = console.warn
+  const originalInfo = console.info
   console.warn = (...args: unknown[]) => {
     warnings.push(args)
   }
+  console.info = (...args: unknown[]) => {
+    notices.push(args)
+  }
   return {
     warnings,
+    notices,
     constructions,
     restoreConsole: () => {
       console.warn = originalWarn
+      console.info = originalInfo
     },
   }
 })
@@ -41,8 +50,10 @@ vi.mock('posthog-react-native', () => {
 })
 
 import {
+  POSTHOG_UNCONFIGURED_NOTICE,
   isPostHogEnabled,
   mobilePostHogBeforeSend,
+  reportUnconfiguredAnalytics,
   posthog,
   posthogProviderClient,
 } from './posthog'
@@ -75,11 +86,27 @@ describe('mobile PostHog provider configuration', () => {
     })
   })
 
-  /** Silent analytics is a support trap; the operator has to be told. */
-  it('warns that analytics is disabled and names the env var to set', () => {
-    const message = bootstrap.warnings.flat().join(' ')
+  /**
+   * Silent analytics is a support trap; the operator has to be told. Story 6.15c: a development
+   * bundle tells them at info level, because a warning is a LogBox toast over the screen in
+   * Expo Go 56; a release bundle without a key still warns.
+   */
+  it('tells a development bundle that analytics is disabled and names the env var to set', () => {
+    const message = bootstrap.notices.flat().join(' ')
     expect(message).toContain('PostHog API key not configured')
     expect(message).toContain('POSTHOG_API_KEY')
+    expect(bootstrap.warnings.flat().join(' ')).not.toContain('PostHog API key')
+  })
+
+  it('warns in a release bundle and informs in a development bundle', () => {
+    const log = { info: vi.fn(), warn: vi.fn() }
+    reportUnconfiguredAnalytics(false, log)
+    expect(log.warn).toHaveBeenCalledExactlyOnceWith(POSTHOG_UNCONFIGURED_NOTICE)
+    expect(log.info).not.toHaveBeenCalled()
+    log.warn.mockClear()
+    reportUnconfiguredAnalytics(true, log)
+    expect(log.info).toHaveBeenCalledExactlyOnceWith(POSTHOG_UNCONFIGURED_NOTICE)
+    expect(log.warn).not.toHaveBeenCalled()
   })
 
   /**

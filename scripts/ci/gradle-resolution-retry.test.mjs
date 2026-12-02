@@ -430,6 +430,74 @@ test('a crashed test task is not retried when its timeout sits under no failed d
   )
 })
 
+// Learning path Step 119 (Story 6.15c, PR 350 run 46983005357): Gradle's short test format prints
+// Robolectric's runtime fetch as the fetcher's AssertionError with an IOException among its causes,
+// without the URL or the status. That pair is a download; anything else is a test failure.
+describe("Robolectric's runtime fetch in Gradle's short test format", () => {
+  const fetchFailed = (causes) =>
+    [
+      'AccessibilityFocusObserverTest > classMethod FAILED',
+      '    java.lang.AssertionError at MavenArtifactFetcher.java:129',
+      ...causes,
+      TEST_TASK_FAILED,
+    ].join('\n')
+  const classify = (stdout) =>
+    transientResolutionFailure({ status: 1, signal: null, stdout })
+
+  test('the fetcher failing on an IOException retries', () => {
+    assert.equal(
+      classify(
+        fetchFailed([
+          '        Caused by: java.util.concurrent.ExecutionException at AbstractFuture.java:292',
+          '            Caused by: java.io.IOException at HttpURLConnection.java:2059',
+        ])
+      ),
+      'Robolectric runtime fetch IOException'
+    )
+  })
+
+  test('the fetcher failing on any other cause does not retry', () => {
+    assert.equal(
+      classify(
+        fetchFailed([
+          '        Caused by: java.lang.IllegalStateException at MavenArtifactFetcher.java:140',
+        ])
+      ),
+      undefined
+    )
+  })
+
+  test('a plain test assertion does not retry, even with an IOException beside it', () => {
+    assert.equal(classify(`${TEST_FAILED}\n${TEST_TASK_FAILED}`), undefined)
+    // The IOException belongs to another case, not to a fetcher failure.
+    assert.equal(
+      classify(
+        [
+          TEST_FAILED,
+          '        Caused by: java.io.IOException at HttpURLConnection.java:2059',
+          TEST_TASK_FAILED,
+        ].join('\n')
+      ),
+      undefined
+    )
+  })
+
+  test('an IOException after the fetcher, but not nested under it, does not retry', () => {
+    assert.equal(
+      classify(
+        [
+          'AccessibilityFocusObserverTest > classMethod FAILED',
+          '    java.lang.AssertionError at MavenArtifactFetcher.java:129',
+          'OtherTest > reads FAILED',
+          '    Caused by: java.io.IOException at HttpURLConnection.java:2059',
+          TEST_TASK_FAILED,
+        ].join('\n')
+      ),
+      undefined
+    )
+  })
+})
+
 test('a failing test is not retried by a transient word beside, not under, a failed download', () => {
   // A case's own output: the timeout is not a nested cause of the download line above it.
   const assertion = [

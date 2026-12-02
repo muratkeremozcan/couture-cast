@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Learning path Step 115: CI coverage gaps.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-115-ci-coverage-gaps
+// Learning path Step 119: Expo SDK 56 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
 /**
  * Story 8.8 AC1: runs the Story 6.5 native notification journeys in CI, through
  * scripts/run-story65-native.mjs, on the owned runtime the Story 6.8 lanes already provision.
@@ -268,6 +270,16 @@ export const STORY65_CASE_LABEL =
   /^(?:(?:ready|locale)-)?(?:permission-(?:denied|granted|revoked)|warm|background|cold|expired|unavailable)-[a-z]{2}-[A-Za-z0-9]{2,3}(?:-[\w-]+)?$/
 
 /**
+ * Story 6.15c: the launch logs a job publishes, filtered to the launch-path tags
+ * (scripts/lib/story65-launch-log.mjs): each tap or permission case's, and a failed plain open's
+ * of the dev client (`open-<ms>`, `open-dev-client-<ms>`): since SDK 55 a fresh open can land on
+ * the dev launcher home. The open flows' own Maestro output stays private.
+ */
+export const STORY65_LAUNCH_LOG_LABEL = new RegExp(
+  `(?:${STORY65_CASE_LABEL.source})|^open(?:-dev-client)?-\\d+$`
+)
+
+/**
  * Copies the selected case files of `source` (the runner's native/<platform> directory) into
  * `out` with a summary of which ran. The summary is always written, so the secret scan that
  * runs before the upload never scans an empty directory. Returns the summary.
@@ -291,6 +303,20 @@ export function selectStory65Evidence(source, out, platform) {
         .sort()
     : []
   for (const name of logs) fs.copyFileSync(path.join(source, name), path.join(out, name))
+  // Story 6.15c (learning path Step 119): each Android tap case's and failed plain open's launch
+  // log (STORY65_LAUNCH_LOG_LABEL), filtered in run-story65-native.mjs saveLaunchLog to the
+  // launch path, without app JavaScript output. The secret scan still reads it before the upload.
+  const launchLogs = fs.existsSync(source)
+    ? fs
+        .readdirSync(source)
+        .filter((name) => /^logcat-.+\.txt$/.test(name))
+        .filter((name) =>
+          STORY65_LAUNCH_LOG_LABEL.test(name.slice('logcat-'.length, -'.txt'.length))
+        )
+        .sort()
+    : []
+  for (const name of launchLogs)
+    fs.copyFileSync(path.join(source, name), path.join(out, name))
   const outputs = path.join(source, 'maestro')
   const flowOutputs = fs.existsSync(outputs)
     ? fs
@@ -310,6 +336,7 @@ export function selectStory65Evidence(source, out, platform) {
       .map((step) => `${step[0]} ${step.at(-1)}`),
     published: cases,
     maestroLogs: logs,
+    launchLogs,
     maestroOutputs: flowOutputs,
   }
   fs.writeFileSync(

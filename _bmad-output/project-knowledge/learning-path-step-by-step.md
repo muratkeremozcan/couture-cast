@@ -1,6 +1,8 @@
 # Couture Cast Learning Path (step by step)
 
 Updated: 2026-12-02.
+Added Step 119 for CC-6.15c, the Expo SDK 56 upgrade, and moved Step 118 to merged
+(`70eae1a25`, PR #348).
 Added Step 118 for CC-8.15, the GitHub Actions cache budget, and moved Step 117 to merged
 (`04158f54e`, PR #347).
 Added Step 117 for the Epic 8 closeout (PR #347), and brought `Current position` and the plain
@@ -203,7 +205,12 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: [Step 118](#step-118-github-actions-cache-budget).
+- Latest step: [Step 119](#step-119-expo-sdk-56-upgrade).
+  Move the app to Expo SDK 56 one step at a time: the router's navigation import, the new media
+  library save, the iOS 16.4 floor, `expo/fetch` as the global fetch, and a production release
+  hold for SDK 56's Hermes memory regression.
+- Previous completed step: [Step 118](#step-118-github-actions-cache-budget), merged as
+  `70eae1a25` (PR #348).
   Keep main's Actions caches inside GitHub's 10 GB cap while pull requests are open: one policy
   list, main-only saves, a Monday refresh, closed pull request cleanup and a bounded apt install.
 - Previous completed step: [Step 117](#step-117-epic-8-closeout), merged as `04158f54e` (PR #347).
@@ -25326,3 +25333,73 @@ no test (`9a12fced8`).
 - This step was written while the CC-8.15 pull request was in review; CI on its head and the
   cache listing measurement recorded in
   [spec-8-15](../implementation-artifacts/spec-8-15-actions-cache-budget.md) are the proof.
+
+## Step 119: Expo SDK 56 upgrade
+
+**User/business impact**
+
+Members see the same app. Underneath, it moves from Expo SDK 55 (React Native 0.83.10) to SDK
+56 (React Native 0.85.3, React 19.2.3), the third of the five SDK steps toward the SDK 58 live
+font-scale fix. Android share-card Save and the flat-lay photo upload keep working on SDK 56's
+new APIs, and no production mobile build can ship while SDK 56's Hermes memory regression is
+unmeasured or unfixed.
+
+**Key takeaways**
+
+- An SDK step breaks at runtime where the types and unit tests stay green. On SDK 56 the root
+  `expo-media-library` `saveToLibraryAsync` is a stub that throws, so Android Save moved to
+  `MediaLibrary.Asset.create(fileUri)`, and an asset without an id counts as a failed save.
+- `expo/fetch` is now the global `fetch`. Its multipart encoder reads each part through
+  `bytes()`, so the React Native `{ uri, name, type }` FormData part throws. The native flat-lay
+  upload appends an expo-file-system `File` instead.
+- Expo Router stopped accepting app imports from `@react-navigation/*`. The codemod moves them
+  to `expo-router/react-navigation`; a source scan guards it, because a stray import would still
+  resolve through expo-router's own dependencies.
+- `apps/mobile/release-hold.json` (`heldFrom: 56`, no lift) makes `deploy-mobile` refuse a
+  production build. The SDK 56 memory result is recorded; the lift waits for SDK 57's fix.
+
+**Hard-won lessons from the implementation and code review of this story**
+
+- `npx expo install --fix` stops at `patch-package --error-on-warn` once react-native-screens
+  moves. The SDK pins 4.26.x, which still lacks the removal listener fix, so the backport was
+  rebased and renamed `react-native-screens+4.26.2.patch`.
+- SDK 56 drops the top-level `splash` key without an error at build time; `expo-doctor` caught
+  it. The values move into the `expo-splash-screen` plugin with SDK 55's effective `imageWidth`
+  200, so the splash looks the same.
+- react-native-screens 4.26 ships three modules only as `.ios`, `.android` and `.web` files, which
+  stopped the mobile vitest prebundle. A narrow esbuild plugin resolves them to `.web.js` only
+  inside that package and only when the plain file is missing.
+- Every macOS job that compiles iOS or watchOS code now runs on `macos-26` with the one Xcode
+  26.4+ selector step, since SDK 56 needs Xcode 26.4.
+
+**Story/Task mapping**
+
+- CC-6.15c AC1 to AC4 (`_bmad-output/planning-artifacts/epics.md`), spec-6-15 D1 row 2, D3, D12
+  and D14; story spec `_bmad-output/implementation-artifacts/spec-6-15c-expo-sdk-56-upgrade.md`.
+
+**Task owner map**
+
+- Versions and lockfile: `apps/mobile/package.json`, `apps/web/package.json`, `package-lock.json`.
+- Screens backport: `patches/react-native-screens+4.26.2.patch`.
+- Android save: `apps/mobile/src/lib/share-card-save.native.ts`.
+- Flat-lay upload: `apps/mobile/components/wardrobe/flat-lay-capture.tsx`.
+- iOS floor: `apps/mobile/plugins/with-supported-ios-target.js`, `apps/mobile/modules/*/ios`.
+- Release hold: `apps/mobile/release-hold.json`, `scripts/ci/mobile-release-hold.mjs`.
+- Expo Go pin: `scripts/lib/expo-go-version.mjs`.
+
+**Tests that cover this step**
+
+- [No React Navigation test](../../scripts/lib/no-react-navigation.test.mjs) scans the app for
+  `@react-navigation/*` imports and mocks.
+- [iOS deployment floor test](../../scripts/lib/ios-deployment-floor.test.mjs) holds every
+  podspec, Swift package and the Pods floor at 16.4.
+- [macOS Xcode floor test](../../scripts/ci/macos-xcode-floor.test.mjs) requires `macos-26` and
+  the selector step on every job that compiles Apple code.
+- [Release hold test](../../scripts/ci/mobile-release-hold.test.mjs) refuses production on SDK 56.
+- [Screens patch test](../../scripts/lib/react-native-screens-listener-patch.test.mjs) pins the
+  rebased backport.
+
+**Evidence boundaries**
+
+- This step was written while the CC-6.15c pull request was in review; the native dispatches on
+  its head SHA and the memory artifact recorded in the story spec are the proof.

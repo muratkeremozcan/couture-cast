@@ -17,6 +17,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-68-five-tab-navigation-and-back-pattern
 import React, { useCallback, useRef, useState } from 'react'
 import {
+  type ColorValue,
   type LayoutChangeEvent,
   type NativeSyntheticEvent,
   PixelRatio,
@@ -173,7 +174,7 @@ export function useTabBarSizing() {
 }
 
 type TabBarLabelProps = {
-  color: string
+  color: ColorValue
   children: string
   /** D3 (P6): the active tab's label is semibold, the others medium. */
   focused?: boolean

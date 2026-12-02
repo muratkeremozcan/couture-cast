@@ -6,7 +6,7 @@ Pod::Spec.new do |s|
   s.license        = 'UNLICENSED'
   s.author         = 'CoutureCast'
   s.homepage       = 'https://github.com/muratkeremozcan/couture-cast'
-  s.platforms      = { :ios => '15.1' }
+  s.platforms      = { :ios => '16.4' }
   s.swift_version  = '5.9'
   s.source         = { git: 'https://github.com/muratkeremozcan/couture-cast.git' }
   s.static_framework = true

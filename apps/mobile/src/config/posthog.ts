@@ -26,12 +26,25 @@ const host =
   extra.posthogHost || process.env.EXPO_PUBLIC_POSTHOG_HOST || 'https://us.i.posthog.com'
 const isPostHogConfigured = Boolean(apiKey && apiKey !== 'phc_your_project_key')
 
-if (!isPostHogConfigured) {
-  console.warn(
-    'PostHog API key not configured. Analytics will be disabled. ' +
-      'Set POSTHOG_API_KEY in root env files to enable analytics.'
-  )
+export const POSTHOG_UNCONFIGURED_NOTICE =
+  'PostHog API key not configured. Analytics will be disabled. ' +
+  'Set POSTHOG_API_KEY in root env files to enable analytics.'
+
+/**
+ * Tells the operator that analytics is off. A development bundle has no key on every CI runner and
+ * most laptops, so the notice goes out at info level there: a warning is a LogBox toast, and in
+ * Expo Go 56 that toast covers the bottom of the screen (Story 6.15c). A release bundle without a
+ * key is misconfigured, so it still warns.
+ */
+export function reportUnconfiguredAnalytics(
+  development: boolean,
+  log: Pick<Console, 'info' | 'warn'> = console
+): void {
+  if (development) log.info(POSTHOG_UNCONFIGURED_NOTICE)
+  else log.warn(POSTHOG_UNCONFIGURED_NOTICE)
 }
+
+if (!isPostHogConfigured) reportUnconfiguredAnalytics(__DEV__)
 
 type BeforeSend = Extract<
   NonNullable<PostHogOptions['before_send']>,

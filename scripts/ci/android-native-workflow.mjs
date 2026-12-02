@@ -63,7 +63,9 @@ export const LIMITS = {
   [GOOGLE_JOB]: 75,
   [LIVE_FONT_JOB]: 150,
   [TEST_STORE_JOB]: 120,
-  [UPGRADE_JOB]: 150,
+  // Story 6.15c T11 and review L3: the upgrade journey and then the Release memory run; the job
+  // limit covers the sum of its step limits (273 minutes) with room for the uncapped setup.
+  [UPGRADE_JOB]: 300,
 }
 export { TEST_STORE_JOB, UPGRADE_JOB }
 export const JOBS = [

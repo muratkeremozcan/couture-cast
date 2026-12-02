@@ -41,6 +41,9 @@ import {
   LIVE_FONT_SCREENS,
   MACOS_JOBS,
   MANDATORY,
+  MEMORY_ARTIFACT,
+  MEMORY_RUN,
+  MIN_IOS_RUN,
   NIGHTLY_WORKFLOW,
   PROOF,
   TEST_JOBS,
@@ -1461,6 +1464,133 @@ describe('the iOS upgrade from the previous step', () => {
     assert.equal(XCODE_CHOICES['ios-upgrade'], '26.4+')
     assert.ok(step(job, (row) => row.id === 'upgrade').run.includes(UPGRADE_RUN))
   })
+  // Learning path Step 119: Expo SDK 56 upgrade.
+  // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
+  // Story 6.15c T11 (spec-6-15 D12): the Release memory run after the journey.
+  test('measures Release memory after the journey', () => {
+    const job = source[J].jobs['ios-upgrade']
+    assert.ok(step(job, (row) => row.id === 'memory').run.includes(MEMORY_RUN))
+    const ids = job.steps.map((row) => row.id)
+    assert.ok(ids.indexOf('upgrade') < ids.indexOf('memory'))
+  })
+  rejected('no memory run', /measure Release memory on the simulator/, (jobs) => {
+    upgrade(jobs).steps = upgrade(jobs).steps.filter((row) => row.id !== 'memory')
+  })
+  rejected(
+    'a memory run skipped when the journey fails',
+    /measure Release memory/,
+    (jobs) => {
+      upgrade(jobs).steps.find((row) => row.id === 'memory').if = undefined
+    }
+  )
+  rejected('a memory run as long as the job', /measure Release memory/, (jobs) => {
+    upgrade(jobs).steps.find((row) => row.id === 'memory')['timeout-minutes'] =
+      upgrade(jobs)['timeout-minutes']
+  })
+  rejected('memory evidence without its scan', /scan the memory evidence/, (jobs) => {
+    upgrade(jobs).steps = upgrade(jobs).steps.filter((row) => row.id !== 'memory_scan')
+  })
+  rejected(
+    'the memory run before the journey',
+    /after the upgrade evidence, measure memory/,
+    (jobs) => {
+      move(upgrade(jobs), 'memory', 'upgrade')
+    }
+  )
+  rejected(
+    'memory evidence uploaded under another name',
+    /upload only closed evidence/,
+    (jobs) => {
+      const row = upgrade(jobs).steps.find(
+        (item) => item.with?.name === MEMORY_ARTIFACT.name
+      )
+      row.with = { ...row.with, name: 'ios-memory' }
+    }
+  )
+  // Story 6.15c review H1 and L3.
+  rejected('no paired watch sync', /sync a paired watch/, (jobs) => {
+    upgrade(jobs).steps = upgrade(jobs).steps.filter((row) => row.id !== 'watch_sync')
+  })
+  rejected('a watch sync before the memory run', /sync a paired watch/, (jobs) => {
+    move(upgrade(jobs), 'watch_sync', 'memory')
+  })
+  // CodeRabbit (PR 350): the sync waits for the session the memory run signs in.
+  rejected('a watch sync gated only on the builds', /sync a paired watch/, (jobs) => {
+    upgrade(jobs).steps.find((row) => row.id === 'watch_sync').if =
+      "${{ !cancelled() && steps.upgrade_builds.outcome == 'success' }}"
+  })
+  // CodeRabbit (PR 350): the memory and watch commands execute, unconditionally, and can fail.
+  rejected(
+    'a memory run that never executes',
+    /measure Release memory on the simulator/,
+    (jobs) => {
+      const row = upgrade(jobs).steps.find((item) => item.id === 'memory')
+      row.run = `if false; then\n${row.run}\nfi`
+    }
+  )
+  rejected('a memory run whose failure is ignored', /measure Release memory/, (jobs) => {
+    const row = upgrade(jobs).steps.find((item) => item.id === 'memory')
+    row.run = `${row.run} || true`
+  })
+  rejected('a watch sync that never executes', /sync a paired watch/, (jobs) => {
+    const row = upgrade(jobs).steps.find((item) => item.id === 'watch_sync')
+    row.run = `if false; then\n${row.run}\nfi`
+  })
+  // CodeRabbit (PR 350): both compat proofs keep their Maestro output.
+  rejected(
+    'watch sync evidence never uploaded',
+    /scan the watch sync evidence/,
+    (jobs) => {
+      upgrade(jobs).steps = upgrade(jobs).steps.filter(
+        (row) => row.with?.name !== 'ios-watch-sync-${{ github.run_attempt }}'
+      )
+    }
+  )
+  rejected(
+    'watch sync evidence uploaded unscanned',
+    /scan the watch sync evidence/,
+    (jobs) => {
+      upgrade(jobs).steps = upgrade(jobs).steps.filter(
+        (row) => row.id !== 'watch_sync_scan'
+      )
+    }
+  )
+  rejected(
+    "a failed iOS 16.4 launch's evidence never uploaded",
+    /upload a failed iOS 16\.4 launch's evidence/,
+    (jobs) => {
+      jobs['ios-app-build'].steps = jobs['ios-app-build'].steps.filter(
+        (row) => row.with?.name !== 'ios-min-launch-${{ github.run_attempt }}'
+      )
+    }
+  )
+  rejected(
+    'an upgrade job limit under its step limits',
+    /must exceed the sum of its step limits/,
+    (jobs) => {
+      upgrade(jobs)['timeout-minutes'] = 260
+    }
+  )
+  rejected('no iOS 16.4 launch', /launch the Release app on iOS 16\.4/, (jobs) => {
+    jobs['ios-app-build'].steps = jobs['ios-app-build'].steps.filter(
+      (row) => row.id !== 'min_ios'
+    )
+  })
+  rejected(
+    'an iOS 16.4 launch of another app',
+    /launch the Release app on iOS 16\.4/,
+    (jobs) => {
+      jobs['ios-app-build'].steps.find((row) => row.id === 'min_ios').run =
+        MIN_IOS_RUN.replace('com.couturecast.app', 'com.couturecast.story68')
+    }
+  )
+  rejected(
+    'an app build limit under its step limits',
+    /ios-app-build: the job limit must exceed/,
+    (jobs) => {
+      jobs['ios-app-build']['timeout-minutes'] = 60
+    }
+  )
   rejected('an upgrade under the canary', /skip only under the canary/, (jobs) => {
     upgrade(jobs).if = undefined
   })

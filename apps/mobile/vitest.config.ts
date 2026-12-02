@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { defineConfig } from 'vitest/config'
@@ -33,6 +34,32 @@ const expoLinearGradientWebView = path.join(
 // resolved that path to msw's worker internally; Vitest 5 dropped it, and the mobile app has
 // no public directory, so the path is served here from the installed msw. The worker script
 // then always matches the msw version that runs the handlers.
+// SDK 56 (react-native-screens 4.26): `components/tabs/host`, `tabs/screen` and
+// `gamma/stack/header` re-export modules that exist only as `.ios.js`, `.android.js` and `.web.js`,
+// so the prebundle cannot resolve them. Only within react-native-screens, and only when the plain
+// file is missing, the relative import resolves to its `.web.js` file, the one Expo web loads.
+const reactNativeScreensDirectory = packageDirectory('react-native-screens')
+const reactNativeScreensWebVariant = {
+  name: 'couture:react-native-screens-web-variant',
+  setup(build: {
+    onResolve: (
+      options: { filter: RegExp },
+      callback: (args: { path: string; importer: string }) => { path: string } | undefined
+    ) => void
+  }) {
+    build.onResolve({ filter: /^\.\.?\// }, ({ path: request, importer }) => {
+      if (!importer.startsWith(reactNativeScreensDirectory)) return undefined
+      const target = path.resolve(path.dirname(importer), request)
+      const plain = ['.js', '.ts', '.tsx', '/index.js'].some((suffix) =>
+        existsSync(target + suffix)
+      )
+      if (plain || existsSync(target)) return undefined
+      const web = `${target}.web.js`
+      return existsSync(web) ? { path: web } : undefined
+    })
+  },
+}
+
 const mswServiceWorkerScript = resolveFromMobile('msw/mockServiceWorker.js')
 
 const isWatchMode = !process.argv.includes('run') && !process.argv.includes('--run')
@@ -133,6 +160,7 @@ export default defineConfig({
       loader: {
         '.js': 'jsx',
       },
+      plugins: [reactNativeScreensWebVariant],
     },
   },
   resolve: {

@@ -1,5 +1,7 @@
 // Learning path Step 115: CI coverage gaps.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-115-ci-coverage-gaps
+// Learning path Step 119: Expo SDK 56 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
 // Story 8.8 AC1: the pure parts of the CI journeys driver. The plan decides which notification
 // cases a green run proved, the build environment decides which client CI builds (only the
 // Story 6.5 client answers the notification fixture), and the runtime pick decides which iOS
@@ -23,6 +25,7 @@ import {
   journeyPlan,
   newestIosRuntime,
   selectStory65Evidence,
+  STORY65_CASE_LABEL,
   story65PublicBuildEnv,
   STORY65_APP_ID,
   TAP_CASES,
@@ -269,6 +272,70 @@ describe('journey evidence selection and scan', () => {
         'tap expired',
         'tap unavailable',
       ])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  // Story 6.15c (learning path Step 119): a cold tap's launch log is published so the dev
+  // launcher's decision can be read; logs of flows outside the case labels stay private.
+  test('publishes each tap case launch log and no other log', () => {
+    const { dir, source, out } = fixture()
+    try {
+      writeFileSync(
+        path.join(source, 'logcat-cold-en-US.txt'),
+        'ActivityTaskManager: START\n'
+      )
+      writeFileSync(
+        path.join(source, 'logcat-signin-recipient.txt'),
+        `token ${SENTINEL}\n`
+      )
+      writeFileSync(path.join(source, 'logcat-cold-en-US.log'), 'not a launch log\n')
+      const summary = selectStory65Evidence(source, out, 'android')
+      assert.deepEqual(summary.launchLogs, ['logcat-cold-en-US.txt'])
+      assert.ok(readdirSync(out).includes('logcat-cold-en-US.txt'))
+      assert.ok(!readdirSync(out).includes('logcat-signin-recipient.txt'))
+      assert.ok(!readdirSync(out).includes('logcat-cold-en-US.log'))
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('a failed plain open publishes its launch log, never its Maestro output', () => {
+    const { dir, source, out } = fixture()
+    try {
+      writeFileSync(
+        path.join(source, 'logcat-open-1796245722141.txt'),
+        'DevLauncher: x\n'
+      )
+      writeFileSync(path.join(source, 'logcat-open-dev-client-1796245612902.txt'), 'x\n')
+      writeFileSync(path.join(source, 'logcat-open-recipient-1796245722141.txt'), 'x\n')
+      writeFileSync(path.join(source, 'logcat-signin-request-recipient.txt'), 'x\n')
+      // CodeRabbit (PR 350): the case label keeps its end anchor.
+      writeFileSync(path.join(source, 'logcat-cold-en-US.backup.txt'), 'x\n')
+      writeFileSync(path.join(source, 'logcat-open-1796245722141.old.txt'), 'x\n')
+      const summary = selectStory65Evidence(source, out, 'android')
+      assert.deepEqual(summary.launchLogs, [
+        'logcat-open-1796245722141.txt',
+        'logcat-open-dev-client-1796245612902.txt',
+      ])
+      assert.doesNotMatch('open-1796245722141', STORY65_CASE_LABEL)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('a launch log carrying an owned secret fails the scan, without printing it', () => {
+    const { dir, source, out, harness } = fixture()
+    try {
+      writeFileSync(path.join(source, 'logcat-cold-en-US.txt'), `leak ${SENTINEL}\n`)
+      selectStory65Evidence(source, out, 'android')
+      const result = scan(out, harness)
+      assert.notEqual(result.status, 0)
+      assert.ok(
+        !`${result.stdout}${result.stderr}`.includes(SENTINEL),
+        'values never printed'
+      )
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

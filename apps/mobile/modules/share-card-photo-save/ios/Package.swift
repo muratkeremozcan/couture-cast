@@ -20,7 +20,7 @@ let resolved: [String] = []
 
 let package = Package(
   name: "ShareCardPngFile",
-  platforms: [.macOS(.v13), .iOS(.v15)],
+  platforms: [.macOS(.v13), .iOS("16.4")],
   products: [.library(name: "ShareCardPngFile", targets: ["ShareCardPngFile"])],
   dependencies: dependencies,
   targets: [

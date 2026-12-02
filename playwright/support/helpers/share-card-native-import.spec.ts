@@ -50,12 +50,26 @@ function boot(os: string, mediaPresent: boolean, originalPresent: boolean, versi
     ExponentFileSystem: {},
     ...(mediaPresent
       ? {
+          // Learning path Step 119: Expo SDK 56 upgrade. The legacy module still registers (the
+          // app's availability check reads it); the root `expo-media-library` import is the next
+          // API, whose native module is ExpoMediaLibraryNext and whose Android save is
+          // Asset.create, resolving the created asset.
           ExpoMediaLibrary: {
             MediaType: {},
             SortBy: {},
+          },
+          ExpoMediaLibraryNext: {
             getPermissionsAsync: getPermission,
             requestPermissionsAsync: requestPermission,
-            saveToLibraryAsync: imported,
+            Asset: class {
+              static create(uri: string) {
+                return imported(uri).then(() => ({
+                  id: 'content://media/external/images/1',
+                }))
+              }
+            },
+            Album: class {},
+            Query: class {},
           },
         }
       : {}),
@@ -102,6 +116,8 @@ function boot(os: string, mediaPresent: boolean, originalPresent: boolean, versi
           createPermissionHook: () => () => undefined,
           UnavailabilityError: Error,
         }
+      // SDK 56: expo-media-library's root module builds its permission hook from `expo`.
+      if (id === 'expo') return { createPermissionHook: () => () => undefined }
       if (id === './NativeModulesProxy') return { __esModule: true, default: {} }
       if (id === './TurboModuleToExpoModuleProxy')
         return { createTurboModuleToExpoProxy: () => null }
@@ -109,7 +125,7 @@ function boot(os: string, mediaPresent: boolean, originalPresent: boolean, versi
         return { ensureNativeModulesAreInstalled: () => undefined }
       if (id === 'expo-media-library') {
         mediaImports++
-        return load('node_modules/expo-media-library/src/MediaLibrary.ts')
+        return load('node_modules/expo-media-library/src/index.ts')
       }
       if (id === 'expo-file-system/legacy')
         return {
@@ -158,7 +174,7 @@ function boot(os: string, mediaPresent: boolean, originalPresent: boolean, versi
   }
   return {
     loadSave: () => load('apps/mobile/src/lib/share-card-save.native.ts') as SaveModule,
-    loadSdk: () => load('node_modules/expo-media-library/src/MediaLibrary.ts'),
+    loadSdk: () => load('node_modules/expo-media-library/src/index.ts'),
     mediaImports: () => mediaImports,
     imported,
     getPermission,
@@ -170,9 +186,11 @@ function boot(os: string, mediaPresent: boolean, originalPresent: boolean, versi
 }
 
 describe('share-card startup with actual Expo native-registry requirements', () => {
+  // SDK 56 (learning path Step 119): the root module the app imports initializes the next
+  // API's native module, so a client without it throws on that name.
   it('keeps the real SDK throwing initialization in the missing-registry reproduction', () => {
     expect(() => boot('ios', false, false).loadSdk()).toThrow(
-      "Cannot find native module 'ExpoMediaLibrary'"
+      "Cannot find native module 'ExpoMediaLibraryNext'"
     )
   })
 

@@ -1009,7 +1009,7 @@ jobs:
   ios-app-build:
     name: iOS app build
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         id: checkout
@@ -1083,6 +1083,34 @@ jobs:
         id: release_plist
         if: ${{ !cancelled() && steps.app_build.outcome == 'success' }}
         run: node scripts/ci/ios-release-local-network.mjs "apps/mobile/ios/build/Build/Products/Release-iphonesimulator/$scheme.app"
+
+      # Learning path Step 119: Expo SDK 56 upgrade.
+      # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
+      # Story 6.15c AC2 (decision 5, review H1): SDK 56 raises the iOS floor to 16.4, so this
+      # Release app must launch on iOS 16.4. scripts/ci/ios-compat.mjs installs the 16.4 simulator
+      # runtime when the runner lacks it, boots an iPhone on it and requires the app's first screen
+      # with the app still running; it fails naming the cause when Xcode cannot run 16.4. Its
+      # report is printed to the log. About 20 to 50 minutes, most of it the runtime download.
+      - name: Install Maestro for the iOS 16.4 launch
+        id: compat_maestro
+        if: ${{ !cancelled() && steps.app_build.outcome == 'success' }}
+        run: node scripts/maestro-install.mjs
+      - name: Launch the Release app on iOS 16.4
+        id: min_ios
+        if: ${{ !cancelled() && steps.compat_maestro.outcome == 'success' }}
+        timeout-minutes: 60
+        run: node scripts/ci/ios-compat.mjs min-launch --app "apps/mobile/ios/build/Build/Products/Release-iphonesimulator/$scheme.app" --app-id com.couturecast.app --out "$RUNNER_TEMP/ios-compat"
+      # CodeRabbit (PR 350): a failed launch keeps its Maestro screenshots and logs. This job builds
+      # the production Release app and holds no harness or owned environment, so the signed-out
+      # first screen is all the evidence can show; it uploads only when the launch failed.
+      - name: Collect the failed iOS 16.4 launch evidence
+        if: ${{ !cancelled() && steps.min_ios.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-min-launch-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ios-compat/
+          retention-days: 7
+          if-no-files-found: error
 
   # Story 6.15 AC3 on iOS: scripts/run-live-font-proof.mjs takes Home, Community, Settings and the
   # composer from large to extra-extra-extra-large, accessibility-medium and back to large on one
@@ -1251,7 +1279,7 @@ jobs:
     name: iOS upgrade from the previous step
     if: ${{ !inputs.ios26-canary }}
     runs-on: macos-26
-    timeout-minutes: 180
+    timeout-minutes: 330
     env: *runtime_env
     steps:
       - uses: actions/checkout@v4
@@ -1343,6 +1371,64 @@ jobs:
         with:
           name: ios-upgrade-${{ github.run_attempt }}
           path: ${{ runner.temp }}/ios-upgrade/
+          retention-days: 7
+          if-no-files-found: error
+      # Learning path Step 119: Expo SDK 56 upgrade.
+      # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
+      # Story 6.15c AC4 (spec-6-15 D12, T11): Release memory of this head against the previous
+      # step's, from the same builds, on the same simulator: each a cold start, a 30-minute
+      # journey through Home, the composer and Community, then two minutes idle, with the
+      # app's physical footprint sampled every 10 s (scripts/run-memory-journey.mjs). It runs
+      # after the upgrade journey whatever that found. About 70 minutes.
+      - name: Measure Release memory against the previous step
+        id: memory
+        if: ${{ !cancelled() && steps.upgrade_builds.outcome == 'success' }}
+        timeout-minutes: 90
+        env:
+          MEMORY_CONTROL_SHA: ${{ steps.upgrade_base.outputs.sha }}
+          MEMORY_CANDIDATE_SHA: ${{ steps.upgrade_base.outputs.head }}
+        run: |
+          device=$(cat /tmp/cc68-simulator)
+          node scripts/run-memory-journey.mjs --platform ios --device "$device" --control "$RUNNER_TEMP/upgrade/base-CoutureCastStory68.app" --candidate /tmp/cc68-ios-build/Build/Products/Release-iphonesimulator/CoutureCastStory68.app --out "$RUNNER_TEMP/ios-memory"
+      - name: Refuse to upload memory evidence that embeds a secret
+        id: memory_scan
+        if: ${{ !cancelled() && steps.memory.outcome != 'skipped' }}
+        run: node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/ios-memory" "$CC68_HARNESS_DIR"
+      - name: Collect the memory evidence
+        if: ${{ !cancelled() && steps.memory_scan.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-memory-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ios-memory/
+          retention-days: 7
+          if-no-files-found: error
+      # Learning path Step 119: Expo SDK 56 upgrade.
+      # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
+      # Story 6.15c AC2 (CX-08, review H1): the watch app keeps watchOS 9.0 while the iPhone floor
+      # moves to 16.4, so a paired watch must still receive the phone's widget payload. On this
+      # job's iPhone, signed in by the memory run, scripts/ci/ios-compat.mjs pairs a watchOS
+      # simulator, installs the Release app (and with it the watch app), opens Home and requires
+      # the payload in the watch app's App Group defaults. Its report is printed to the log.
+      # CodeRabbit (PR 350): it runs only when the memory run succeeded, the run that signs the
+      # member in, so a sign-in that never happened is reported by the memory step, not as a
+      # watch sync failure. Its Maestro output is scanned and uploaded like the other evidence.
+      - name: Sync the paired watch from the Release app
+        id: watch_sync
+        if: ${{ !cancelled() && steps.memory.outcome == 'success' }}
+        timeout-minutes: 25
+        run: |
+          device=$(cat /tmp/cc68-simulator)
+          node scripts/ci/ios-compat.mjs watch-sync --device "$device" --app /tmp/cc68-ios-build/Build/Products/Release-iphonesimulator/CoutureCastStory68.app --out "$RUNNER_TEMP/ios-compat"
+      - name: Refuse to upload watch sync evidence that embeds a secret
+        id: watch_sync_scan
+        if: ${{ !cancelled() && steps.watch_sync.outcome != 'skipped' }}
+        run: node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/ios-compat" "$CC68_HARNESS_DIR"
+      - name: Collect the watch sync evidence
+        if: ${{ !cancelled() && steps.watch_sync_scan.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-watch-sync-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ios-compat/
           retention-days: 7
           if-no-files-found: error
       - *report_exits

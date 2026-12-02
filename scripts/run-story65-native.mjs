@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// Learning path Step 119: Expo SDK 56 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
 // Story 6.5 owner: N1/N2 native acceptance runner for the isolated com.couturecast.story65 build.
 
 /**
@@ -27,6 +29,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { launchLogLines } from './lib/story65-launch-log.mjs'
 import { fileURLToPath } from 'node:url'
 import { createClient } from '@supabase/supabase-js'
 import { config as loadEnv } from 'dotenv'
@@ -444,8 +447,8 @@ async function prepare() {
 // ---------------------------------------------------------------------------------------
 // Devices
 
-function run(command, commandArgs, { allowFail = false, env } = {}) {
-  const result = spawnSync(command, commandArgs, { encoding: 'utf8', env })
+function run(command, commandArgs, { allowFail = false, env, maxBuffer } = {}) {
+  const result = spawnSync(command, commandArgs, { encoding: 'utf8', env, maxBuffer })
   if (!allowFail && result.status !== 0)
     throw new Error(
       `${command} ${commandArgs.join(' ')} failed: ${result.stderr || result.stdout}`
@@ -571,6 +574,32 @@ async function terminateKeepingNotification() {
   if (platform === 'android') adb('shell', 'am', 'kill', appId)
   else simctl('terminate', device, appId)
   await waitFor('the app process to end', () => !appRunning(), { timeout: 15_000 })
+}
+
+// Since the SDK 55 merge a cold Android tap has landed on the dev launcher home with the app's
+// recent entry listed, and the artifact held no device log to say why; scripts/lib/story65-
+// launch-log.mjs keeps only the launch-path tags.
+/** The filtered device log of one tap case, written beside its evidence (Android only). */
+// CodeRabbit (PR 350): a whole-buffer dump (a failed open runs no logcat -c first) can pass
+// spawnSync's 1 MiB default, which kills adb and leaves a cut dump. The limit sits far above the
+// emulator's ring buffers, and a capture that still fails says so in place of a partial log.
+const LAUNCH_LOG_MAX_BUFFER = 256 * 1024 * 1024
+
+function saveLaunchLog(label) {
+  if (platform !== 'android') return
+  const file = path.join(evidence, `logcat-${label}.txt`)
+  const dump = run(adbPath, ['-s', device, 'logcat', '-d', '-v', 'threadtime'], {
+    allowFail: true,
+    maxBuffer: LAUNCH_LOG_MAX_BUFFER,
+  })
+  if (dump.error || dump.status !== 0) {
+    const reason = dump.error?.code ?? `adb exited ${dump.status}`
+    fs.writeFileSync(file, `launch log capture failed: ${reason}\n`)
+    log('launch_log_capture_failed', { label, reason })
+    return
+  }
+  const lines = launchLogLines(dump.stdout)
+  fs.writeFileSync(file, `${lines.join('\n')}\n`)
 }
 
 function androidNotificationCount() {
@@ -782,7 +811,12 @@ function maestro(flow, label, env, { secrets = [], privateOutput = false } = {})
   }
   if (platform === 'android') ensureAndroidReverses()
   log('maestro', { flow, label, status: result.status })
-  if (result.status !== 0) throw new Error(`Maestro flow ${flow} failed (${label})`)
+  if (result.status !== 0) {
+    // Story 6.15c: a failed open (the dev launcher left on its home screen) needs the same
+    // launch-path log as a failed tap; the tag filter keeps app output out of it.
+    saveLaunchLog(label)
+    throw new Error(`Maestro flow ${flow} failed (${label})`)
+  }
 }
 
 function captureHierarchy(label) {
@@ -873,6 +907,39 @@ const tapCases = {
   unavailable: { target: 'unavailable', lifecycle: 'warm' },
 }
 
+/** Presents a tap case's notification in its lifecycle; iOS returns its push trigger. */
+async function presentCase(spec, data) {
+  if (platform === 'android') {
+    if (spec.lifecycle === 'background') goHome()
+    await present(data)
+    // present() schedules through the app's own VIEW intent, which brings it to the front, so a
+    // background case sends it back after scheduling.
+    if (spec.lifecycle === 'background') goHome()
+    if (spec.lifecycle === 'cold') await terminateKeepingNotification()
+    await assertAndroidLifecycle(spec.lifecycle)
+    return { finish: () => Promise.resolve(), iosEnv: {} }
+  }
+  // iOS delivers remote pushes to a terminated app, so end it before the push. The flow
+  // itself backgrounds the app and triggers the push.
+  if (spec.lifecycle === 'cold') await terminateKeepingNotification()
+  const trigger = await present(data)
+  return {
+    finish: trigger.finish,
+    iosEnv: { MAESTRO_PUSH_URL: trigger.url, MAESTRO_LIFECYCLE: spec.lifecycle },
+  }
+}
+
+/** Where a tap case must land: the fallback, a comment or a highlighted card. */
+function tapDestination(spec, target) {
+  if (spec.expired || spec.target === 'unavailable') return { MAESTRO_EXPECT: 'fallback' }
+  if (target.commentId)
+    return { MAESTRO_EXPECT: 'comment', MAESTRO_TARGET_ID: `comment-${target.commentId}` }
+  return {
+    MAESTRO_EXPECT: 'card',
+    MAESTRO_TARGET_ID: `highlighted-community-card-${target.cardId}`,
+  }
+}
+
 async function tap() {
   const name = requireArg('case')
   const spec = tapCases[name]
@@ -890,45 +957,29 @@ async function tap() {
   // Every case starts from a stopped app: force-stop also clears earlier notifications, so
   // the shade holds exactly this case's notification and never a group summary.
   stopApp()
-  openApp()
-  maestro('open-app.yaml', `ready-${label}`, localeEnv('en-US'))
-  maestro('set-locale.yaml', `locale-${label}`, localeEnv(locale))
+  if (platform === 'android')
+    run(adbPath, ['-s', device, 'logcat', '-c'], { allowFail: true })
+  // CodeRabbit (PR 350): the launch log is kept for every failure from the open on (the dev
+  // launcher left on its home, a presentation or lifecycle step), not only a failed tap; the push
+  // trigger is always ended; and a failure while collecting the log never replaces the original.
   let finishPush = () => Promise.resolve()
-  let iosEnv = {}
-  if (platform === 'android') {
-    if (spec.lifecycle === 'background') goHome()
-    await present(data)
-    // present() schedules through the app's own VIEW intent, which brings it to the front, so a
-    // background case sends it back after scheduling.
-    if (spec.lifecycle === 'background') goHome()
-    if (spec.lifecycle === 'cold') await terminateKeepingNotification()
-    await assertAndroidLifecycle(spec.lifecycle)
-  } else {
-    // iOS delivers remote pushes to a terminated app, so end it before the push. The flow
-    // itself backgrounds the app and triggers the push.
-    if (spec.lifecycle === 'cold') await terminateKeepingNotification()
-    const trigger = await present(data)
-    finishPush = trigger.finish
-    iosEnv = { MAESTRO_PUSH_URL: trigger.url, MAESTRO_LIFECYCLE: spec.lifecycle }
-  }
-  const clockOffsetMs = deviceClockOffsetMs()
-  log('presented', {
-    case: name,
-    lifecycle: spec.lifecycle,
-    notificationId: data.notificationId,
-    running: appRunning(),
-    clockOffsetMs,
-  })
-  const destination =
-    spec.expired || spec.target === 'unavailable'
-      ? { MAESTRO_EXPECT: 'fallback' }
-      : target.commentId
-        ? { MAESTRO_EXPECT: 'comment', MAESTRO_TARGET_ID: `comment-${target.commentId}` }
-        : {
-            MAESTRO_EXPECT: 'card',
-            MAESTRO_TARGET_ID: `highlighted-community-card-${target.cardId}`,
-          }
+  let iosEnv
+  let clockOffsetMs
+  let destination
   try {
+    openApp()
+    maestro('open-app.yaml', `ready-${label}`, localeEnv('en-US'))
+    maestro('set-locale.yaml', `locale-${label}`, localeEnv(locale))
+    ;({ finish: finishPush, iosEnv } = await presentCase(spec, data))
+    clockOffsetMs = deviceClockOffsetMs()
+    log('presented', {
+      case: name,
+      lifecycle: spec.lifecycle,
+      notificationId: data.notificationId,
+      running: appRunning(),
+      clockOffsetMs,
+    })
+    destination = tapDestination(spec, target)
     maestro('community-notification-tap.yaml', label, {
       ...localeEnv(locale),
       ...destination,
@@ -937,12 +988,20 @@ async function tap() {
       MAESTRO_CASE: label,
       MAESTRO_NOTIFICATION_BODY: notificationBody,
     })
+    // Ended once: a failure while ending it is not retried by the catch below.
+    const finish = finishPush
+    finishPush = () => Promise.resolve()
+    await finish()
   } catch (error) {
-    // End the push trigger even when the flow fails, then report the flow failure.
     await finishPush().catch(() => undefined)
     throw error
+  } finally {
+    try {
+      saveLaunchLog(label)
+    } catch (logError) {
+      log('launch_log_failed', { label, error: String(logError?.message ?? logError) })
+    }
   }
-  await finishPush()
   captureHierarchy(label)
   const result = {
     case: name,

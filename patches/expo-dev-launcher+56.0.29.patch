@@ -1,0 +1,55 @@
+diff --git a/node_modules/expo-dev-launcher/android/src/debug/java/expo/modules/devlauncher/DevLauncherController.kt b/node_modules/expo-dev-launcher/android/src/debug/java/expo/modules/devlauncher/DevLauncherController.kt
+index 2998808..97d9dc6 100644
+--- a/node_modules/expo-dev-launcher/android/src/debug/java/expo/modules/devlauncher/DevLauncherController.kt
++++ b/node_modules/expo-dev-launcher/android/src/debug/java/expo/modules/devlauncher/DevLauncherController.kt
+@@ -332,6 +332,9 @@ class DevLauncherController private constructor(
+       }
+ 
+     intent?.let {
++      // CoutureCast patch (Story 6.5 cold notification tap): trace each launch decision, so a
++      // launch that lands on the launcher home names the branch that sent it there.
++      Log.i("DevLauncher", "handleIntent action=${intent.action} mode=$mode hasExtras=${intent.extras != null}")
+       // If the app is already open or the intent is not a main intent, we don't want to handle it.
+       if (mode == Mode.APP || intent.action != Intent.ACTION_MAIN) {
+         return@let
+@@ -339,6 +342,7 @@ class DevLauncherController private constructor(
+ 
+       val shouldTryToLaunchLastOpenedBundle = getMetadataValue(context, "DEV_CLIENT_TRY_TO_LAUNCH_LAST_BUNDLE", "true").toBoolean()
+       val lastOpenedApp = recentlyOpedAppsRegistry.getMostRecentApp()
++      Log.i("DevLauncher", "handleIntent tryLastBundle=$shouldTryToLaunchLastOpenedBundle lastOpenedApp=${lastOpenedApp != null}")
+       if (shouldTryToLaunchLastOpenedBundle && lastOpenedApp != null) {
+         // Forward the launching intent's extras (e.g. launch arguments passed by
+         // Maestro / Detox / `adb am start -e`) so they reach the loaded app via
+@@ -346,7 +350,23 @@ class DevLauncherController private constructor(
+         // consumers like `react-native-launch-arguments` read nothing.
+         // Mirrors `handleExternalIntent`, which already stores extras.
+         pendingIntentExtras = intent.extras
+-        launchDefaultUrlOrNavigateToLauncher(coroutineScope, defaultLaunchUrl, activityToBeInvalidated)
++        // CoutureCast patch (Story 6.15c): load the last opened bundle, as 55.x and 58.x do.
++        // 56.0.29 loads the default launcher URL here, which is empty unless
++        // DEV_CLIENT_DEFAULT_LAUNCHER_URL is set, so every icon launch opened the launcher home.
++        coroutineScope.launch {
++          try {
++            loadApp(lastOpenedApp.url.toUri(), activityToBeInvalidated)
++          } catch (e: Throwable) {
++            // CoutureCast patch: say why, so a launch that lands on the launcher home can be read
++            // from the device log (Story 6.5 cold notification tap).
++            Log.w("DevLauncher", "Could not load the last opened app ${lastOpenedApp.url}", e)
++            if (useDefaultLaunchUrlFallback) {
++              launchDefaultUrlOrNavigateToLauncher(coroutineScope, defaultLaunchUrl, activityToBeInvalidated)
++            } else {
++              navigateToLauncher()
++            }
++          }
++        }
+         return true
+       }
+ 
+@@ -398,6 +418,7 @@ class DevLauncherController private constructor(
+ 
+   private fun redirectFromStartActivity(intent: Intent?) {
+     if (!handleIntent(intent, null)) {
++      Log.i("DevLauncher", "redirectFromStartActivity: handleIntent declined action=${intent?.action}, opening the launcher")
+       navigateToLauncher()
+     }
+   }

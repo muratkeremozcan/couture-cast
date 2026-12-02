@@ -1,0 +1,324 @@
+// Learning path Step 119: Expo SDK 56 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
+//
+// Story 6.15c AC4 (T11): the memory run's parsing, its completeness rules and the artifact the
+// release hold reads. Each incomplete run must be refused with its own reason.
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { describe, test } from 'node:test'
+import { joinMemoryLegs } from '../ci/memory-artifact.mjs'
+import { liftProblem } from '../ci/mobile-release-hold.mjs'
+import {
+  JOURNEY_MS,
+  SAMPLE_EVERY_MS,
+  SETTLE_MS,
+  androidPssMb,
+  iosFootprintMb,
+  memoryArtifact,
+  summarizeRun,
+} from './mobile-memory.mjs'
+
+/** A complete run: journey samples at `journey` MB, settle samples at `settle` MB. */
+function run({ journey = 300, settle = 240, peakAt = null } = {}) {
+  const samples = []
+  for (let at = 0; at <= JOURNEY_MS; at += SAMPLE_EVERY_MS)
+    samples.push({ phase: 'journey', at, mb: at === peakAt ? journey + 50 : journey })
+  for (
+    let at = JOURNEY_MS + SAMPLE_EVERY_MS;
+    at <= JOURNEY_MS + SETTLE_MS;
+    at += SAMPLE_EVERY_MS
+  )
+    samples.push({ phase: 'settle', at, mb: settle })
+  return samples
+}
+
+describe('memory readings', () => {
+  test('Android 14 and later TOTAL PSS, in MB', () => {
+    assert.equal(
+      androidPssMb(
+        'App Summary\n ...\n           TOTAL PSS:   307200            TOTAL RSS:   400000'
+      ),
+      300
+    )
+  })
+  test('the older TOTAL table row, in MB', () => {
+    assert.equal(androidPssMb('        TOTAL   204800    150000      1000'), 200)
+  })
+  test('no process is null, never zero', () => {
+    assert.equal(androidPssMb('No process found for: com.couturecast.story68'), null)
+  })
+  test('a failed or cut-off read is undefined, never a crash (review M2)', () => {
+    assert.equal(androidPssMb(''), undefined)
+    assert.equal(androidPssMb('error: device offline'), undefined)
+  })
+  test('the iOS footprint in bytes, in MB', () => {
+    assert.equal(
+      iosFootprintMb(
+        'CoutureCastStory68 [4242]: 64-bit    Footprint: 314572800 B (16384 bytes per page)'
+      ),
+      300
+    )
+    assert.equal(iosFootprintMb('footprint: no process'), undefined)
+  })
+})
+
+describe('summarizeRun', () => {
+  test('peak over the whole run, settled as the median of the last settle minute', () => {
+    assert.deepEqual(summarizeRun(run({ peakAt: 600_000 })), {
+      peakMb: 350,
+      settledMb: 240,
+      failedReadings: 0,
+    })
+  })
+
+  const refused = (title, samples, reason) =>
+    test(`${title} is refused`, () => {
+      const result = summarizeRun(samples)
+      assert.ok('problem' in result, JSON.stringify(result))
+      assert.match(result.problem, reason)
+    })
+
+  refused('no samples', [], /no samples/)
+
+  // Review M2: a failed reading says nothing about the app.
+  test('a few failed readings are tolerated and counted', () => {
+    const samples = run().map((s, i) => (i % 40 === 5 ? { ...s, mb: undefined } : s))
+    const result = summarizeRun(samples)
+    assert.equal(result.peakMb, 300)
+    assert.equal(result.settledMb, 240)
+    assert.ok(result.failedReadings > 0 && result.failedReadings <= samples.length * 0.05)
+  })
+  refused(
+    'failed readings over 5%',
+    run().map((s, i) => (i % 10 === 0 ? { ...s, mb: undefined } : s)),
+    /readings failed, over 5%/
+  )
+  refused(
+    'a settled minute with fewer than three readings',
+    run().map((s) => {
+      const end = JOURNEY_MS + SETTLE_MS
+      return s.phase === 'settle' && s.at > end - 60_000 && s.at < end
+        ? { ...s, mb: undefined }
+        : s
+    }),
+    /fewer than three readings/
+  )
+  refused(
+    'a short journey',
+    run().filter((s) => s.phase === 'settle' || s.at < JOURNEY_MS / 2),
+    /journey ran/
+  )
+  // CodeRabbit (PR 350): the runner's clock decides the journey length; a sampler tick that falls
+  // just after the end belongs to the settle and costs the journey nothing.
+  test('a full journey whose last reading lands a tick before its end passes', () => {
+    const ranMs = JOURNEY_MS + 50
+    const samples = []
+    for (let at = 100; at <= ranMs; at += SAMPLE_EVERY_MS)
+      samples.push({ phase: 'journey', at, mb: 300 })
+    for (
+      let at = samples.at(-1).at + SAMPLE_EVERY_MS;
+      at <= ranMs + SETTLE_MS + SAMPLE_EVERY_MS;
+      at += SAMPLE_EVERY_MS
+    )
+      samples.push({ phase: 'settle', at, mb: 240 })
+    assert.ok(samples.filter((s) => s.phase === 'journey').at(-1).at < JOURNEY_MS)
+    assert.deepEqual(summarizeRun(samples, { journeyRanMs: ranMs }), {
+      peakMb: 300,
+      settledMb: 240,
+      failedReadings: 0,
+    })
+  })
+  test('a journey the runner ended early is refused by its own clock', () => {
+    const result = summarizeRun(run(), { journeyRanMs: JOURNEY_MS - 60_000 })
+    assert.match(result.problem, /journey ran 1740 s, under 1800 s/)
+  })
+  test('journey readings that stop well before the end are refused', () => {
+    const samples = run().filter(
+      (s) => s.phase === 'settle' || s.at <= JOURNEY_MS - 120_000
+    )
+    const result = summarizeRun(samples, { journeyRanMs: JOURNEY_MS })
+    assert.match(result.problem, /journey readings stop 120 s before its end/)
+  })
+  refused(
+    'a missing settle',
+    run().filter((s) => s.phase === 'journey'),
+    /settle ran/
+  )
+  refused(
+    'a crash mid-journey',
+    run().map((s, i) => (i === 40 ? { ...s, mb: null } : s)),
+    /not running at every sample/
+  )
+  refused(
+    'a non-finite sample',
+    run().map((s, i) => (i === 3 ? { ...s, mb: Number.NaN } : s)),
+    /finite positive/
+  )
+  refused(
+    'a zero sample',
+    run().map((s, i) => (i === 3 ? { ...s, mb: 0 } : s)),
+    /finite positive/
+  )
+})
+
+describe('memoryArtifact', () => {
+  const leg = (control, candidate, digest) => ({
+    control: summarizeRun(run(control)),
+    candidate: summarizeRun(run(candidate)),
+    digest,
+  })
+  const base = {
+    sdk: 56,
+    expoVersion: '56.0.24',
+    measuredAt: '2026-12-03T10:00:00-06:00',
+    commit: 'a'.repeat(40),
+    control: { sdk: 55, expoVersion: '55.0.32', commit: 'd'.repeat(40) },
+  }
+
+  test('a run within 10% writes an artifact the release hold accepts', () => {
+    const artifact = memoryArtifact({
+      ...base,
+      android: leg(
+        { journey: 300, settle: 240 },
+        { journey: 320, settle: 250 },
+        'b'.repeat(64)
+      ),
+      ios: leg(
+        { journey: 280, settle: 210 },
+        { journey: 290, settle: 220 },
+        'c'.repeat(64)
+      ),
+    })
+    assert.equal(liftProblem(artifact, 56, '56.0.24'), null)
+  })
+
+  test('a run over 10% writes an artifact the release hold refuses, with the numbers', () => {
+    const artifact = memoryArtifact({
+      ...base,
+      android: leg(
+        { journey: 300, settle: 240 },
+        { journey: 360, settle: 250 },
+        'b'.repeat(64)
+      ),
+      ios: leg(
+        { journey: 280, settle: 210 },
+        { journey: 290, settle: 220 },
+        'c'.repeat(64)
+      ),
+    })
+    assert.match(liftProblem(artifact, 56, '56.0.24'), /android memory ratios 1\.200/)
+  })
+
+  test('an incomplete leg writes no artifact', () => {
+    assert.throws(
+      () =>
+        memoryArtifact({
+          ...base,
+          android: {
+            control: { problem: 'no samples' },
+            candidate: {},
+            digest: 'b'.repeat(64),
+          },
+          ios: leg({}, {}, 'c'.repeat(64)),
+        }),
+      /memory_android_control_incomplete: no samples/
+    )
+  })
+})
+
+describe('joinMemoryLegs (scripts/ci/memory-artifact.mjs)', () => {
+  const report = (control, candidate, digest, shas = {}) => ({
+    control: { summary: summarizeRun(run(control)) },
+    candidate: { summary: summarizeRun(run(candidate)) },
+    candidateDigest: digest,
+    candidateSha: 'a'.repeat(40),
+    controlSha: 'd'.repeat(40),
+    ...shas,
+  })
+  const joined = (android) =>
+    joinMemoryLegs({
+      android,
+      ios: report({}, {}, 'c'.repeat(64)),
+      sdk: 56,
+      expoVersion: '56.0.24',
+      commit: 'a'.repeat(40),
+      controlCommit: 'd'.repeat(40),
+      controlExpo: '55.0.32',
+      measuredAt: '2026-12-03T10:00:00-06:00',
+    })
+
+  test('both legs join into the hold artifact with its verdict', () => {
+    const { artifact, withinLimit } = joined(report({}, {}, 'b'.repeat(64)))
+    assert.equal(withinLimit, null)
+    assert.deepEqual(artifact.control, {
+      sdk: 55,
+      expoVersion: '55.0.32',
+      commit: 'd'.repeat(40),
+    })
+    assert.deepEqual(artifact.build, {
+      commit: 'a'.repeat(40),
+      android: 'b'.repeat(64),
+      ios: 'c'.repeat(64),
+    })
+  })
+
+  // CodeRabbit (PR 350): the artifact's commits are the ones both legs measured.
+  test('a leg that measured another candidate or control is refused', () => {
+    assert.throws(
+      () => joined(report({}, {}, 'b'.repeat(64), { candidateSha: 'e'.repeat(40) })),
+      /android measured candidate e{40}, not a{40}/
+    )
+    assert.throws(
+      () => joined(report({}, {}, 'b'.repeat(64), { controlSha: null })),
+      /android measured control unknown, not d{40}/
+    )
+    assert.throws(
+      () =>
+        joinMemoryLegs({
+          android: report({}, {}, 'b'.repeat(64)),
+          ios: report({}, {}, 'c'.repeat(64), { candidateSha: 'f'.repeat(40) }),
+          sdk: 56,
+          expoVersion: '56.0.24',
+          commit: 'a'.repeat(40),
+          controlCommit: 'd'.repeat(40),
+          controlExpo: '55.0.32',
+          measuredAt: '2026-12-03T10:00:00-06:00',
+        }),
+      /ios measured candidate f{40}, not a{40}/
+    )
+  })
+
+  test('a regression over 10% is reported as held', () => {
+    assert.match(
+      joined(report({ settle: 240 }, { settle: 280 }, 'b'.repeat(64))).withinLimit,
+      /android memory ratios/
+    )
+  })
+})
+
+// CodeRabbit (PR 350): the settle is measured on Home, and a run whose Home check failed is
+// incomplete. The runner drives devices, so its order is checked in its source.
+describe('scripts/run-memory-journey.mjs settles on Home', () => {
+  const source = readFileSync(
+    new URL('../run-memory-journey.mjs', import.meta.url),
+    'utf8'
+  )
+  const measure = source.slice(
+    source.indexOf('function measure('),
+    source.indexOf('function main(')
+  )
+
+  test('Home is shown and checked after the journey loop and before the settle pause', () => {
+    const loop = measure.indexOf('while (Date.now() - startedAt < JOURNEY_MS)')
+    const home = measure.indexOf("'maestro/memory/home.yaml'")
+    const settle = measure.indexOf('pause(SETTLE_MS + SAMPLE_EVERY_MS)')
+    assert.ok(loop >= 0 && home > loop && settle > home, 'loop, Home check, settle')
+  })
+
+  test('a failed Home check makes the run incomplete, and the duration is the runner clock', () => {
+    assert.match(
+      measure,
+      /progress\.homeBeforeSettle\s*\?\s*summarizeRun\(samples, \{ journeyRanMs: journeyEndAt - startedAt \}\)\s*:\s*\{ problem: 'Home was not showing when the settle began' \}/
+    )
+  })
+})

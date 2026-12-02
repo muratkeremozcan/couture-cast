@@ -42,6 +42,15 @@ export const UPGRADE_BUILDS = 'node scripts/ci/upgrade-builds.mjs android-d13'
 export const TEST_STORE_SCAN = `node scripts/check-artifact-secrets.mjs --names ${PUBLIC_KEY},${SECRET_KEY} "$RUNNER_TEMP/android-test-store/evidence"`
 export const UPGRADE_RUN =
   'node scripts/run-upgrade-journey.mjs --platform android --device emulator-5554 --base-debug "$RUNNER_TEMP/upgrade/base-story68-debug.apk" --base "$RUNNER_TEMP/upgrade/base-story68-release.apk" --head "$RUNNER_TEMP/upgrade/head-story68-release.apk" --out "$RUNNER_TEMP/android-upgrade"'
+// Story 6.15c T11 (learning path Step 119): the Release memory run after the upgrade journey.
+export const MEMORY_RUN =
+  'node scripts/run-memory-journey.mjs --platform android --device emulator-5554 --control-debug "$RUNNER_TEMP/upgrade/base-story68-debug.apk" --control "$RUNNER_TEMP/upgrade/base-story68-release.apk" --candidate "$RUNNER_TEMP/upgrade/head-story68-release.apk" --out "$RUNNER_TEMP/android-memory"'
+export const MEMORY_SCAN =
+  'node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/android-memory" "$CC68_HARNESS_DIR"'
+const MEMORY_SHAS = {
+  MEMORY_CONTROL_SHA: '${{ steps.upgrade_base.outputs.sha }}',
+  MEMORY_CANDIDATE_SHA: '${{ steps.upgrade_base.outputs.head }}',
+}
 export const UPGRADE_SCAN =
   'node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/android-upgrade" "$CC68_HARNESS_DIR"'
 export const BASE_METRO =
@@ -60,6 +69,12 @@ export const ARTIFACTS = Object.freeze({
   upgrade: {
     name: 'android-upgrade-${{ github.run_attempt }}',
     path: '${{ runner.temp }}/android-upgrade/',
+    'retention-days': 7,
+    'if-no-files-found': 'error',
+  },
+  memory: {
+    name: 'android-memory-${{ github.run_attempt }}',
+    path: '${{ runner.temp }}/android-memory/',
     'retention-days': 7,
     'if-no-files-found': 'error',
   },
@@ -379,8 +394,9 @@ export function upgradeProblems(job, check) {
   const uploads = rows.filter((step) => isUpload(step) && !startLogUpload(step))
   const proof = uploads.find((step) => same(step.with, ARTIFACTS.upgrade))
   const host = uploads.find((step) => same(step.with, ARTIFACTS.upgradeHost))
+  memoryProblems(job, { uploads, proof, host }, check)
   check(
-    uploads.length === 2 &&
+    uploads.length === 3 &&
       proof?.if === "${{ !cancelled() && steps.upgrade_scan.outcome == 'success' }}" &&
       host?.if === 'always()',
     `${UPGRADE_JOB}: upload the scanned upgrade evidence as ${ARTIFACTS.upgrade.name} and the host evidence as ${ARTIFACTS.upgradeHost.name}`
@@ -401,5 +417,49 @@ export function upgradeProblems(job, check) {
       indexOf(job, (step) => step === proof),
     ]),
     `${UPGRADE_JOB}: find the previous step, install, start Supabase, prepare the runtime, check out and build both, stop the daemons, start the services, run the journey, scan, then upload`
+  )
+}
+
+/**
+ * Story 6.15c T11 (spec-6-15 D12, learning path Step 119): the Release memory run on its own
+ * emulator after the upgrade journey, whatever the journey found, its evidence scanned before its
+ * upload and uploaded before the host evidence.
+ */
+function memoryProblems(job, { uploads, proof, host }, check) {
+  // Review L3: every capped step can use its whole limit and the job still ends on its own.
+  const capped = steps(job).reduce((sum, step) => sum + (step['timeout-minutes'] ?? 0), 0)
+  check(
+    capped < job?.['timeout-minutes'],
+    `${UPGRADE_JOB}: the job limit must exceed the sum of its step limits (${capped} minutes)`
+  )
+  const memory = byId(job, 'memory')
+  check(
+    emulator(memory) &&
+      memory.if === "${{ !cancelled() && steps.upgrade_builds.outcome == 'success' }}" &&
+      memory.with?.script === MEMORY_RUN &&
+      memory.with?.['api-level'] === 36 &&
+      same(memory.env, MEMORY_SHAS) &&
+      Number.isInteger(memory['timeout-minutes']),
+    `${UPGRADE_JOB}: measure Release memory on an API 36 emulator after the builds succeed, with its own limit`
+  )
+  const memoryScan = byId(job, 'memory_scan')
+  stepProblems(
+    `${UPGRADE_JOB}: the memory evidence scan`,
+    memoryScan,
+    "${{ !cancelled() && steps.memory.outcome != 'skipped' }}",
+    [MEMORY_SCAN],
+    check
+  )
+  const memoryProof = uploads.find((step) => same(step.with, ARTIFACTS.memory))
+  check(
+    memoryProof?.if === "${{ !cancelled() && steps.memory_scan.outcome == 'success' }}" &&
+      ordered([
+        indexOf(job, (step) => step === proof),
+        indexOf(job, (step) => step === memory),
+        indexOf(job, (step) => step === memoryScan),
+        indexOf(job, (step) => step === memoryProof),
+        indexOf(job, (step) => step === host),
+      ]),
+    `${UPGRADE_JOB}: after the upgrade evidence, measure memory, scan, upload it as ${ARTIFACTS.memory.name}, then the host evidence`
   )
 }

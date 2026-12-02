@@ -117,7 +117,7 @@ vi.mock('expo-notifications', () => ({
     return { remove: () => undefined }
   },
 }))
-vi.mock('@react-navigation/native', () => ({
+vi.mock('expo-router/react-navigation', () => ({
   DarkTheme: {},
   DefaultTheme: {},
   ThemeProvider: ({ children }: { children: ReactNode }) => children,

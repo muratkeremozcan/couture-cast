@@ -2,6 +2,9 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-23-home-and-lock-screen-widgets
 // Learning path Step 24: watchOS glance companion app and complications.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-24-watchos-glance-companion-app-and-complications
+// Learning path Step 119: Expo SDK 56 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
+import { AppOwnership } from 'expo-constants'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RitualResponse } from '@couture/api-client/contracts/http'
 import { mockRitualResponse } from '../test-utils/msw/handlers'
@@ -10,6 +13,7 @@ import {
   getScenarioForInstant,
   resolveWidgetScenario,
   shareWidgetData,
+  widgetPublicationTarget,
 } from './widget-share'
 
 function cloneRitual(): RitualResponse {
@@ -172,5 +176,30 @@ describe('widget share serialization', () => {
     expect(getScenarioForInstant(new Date('2026-07-27T08:00:00.000Z'), 'Not/AZone')).toBe(
       'morning'
     )
+  })
+})
+
+// Story 6.15c: Expo Go hosts no widget, so it publishes nowhere and logs nothing; a native build
+// without the module still fails.
+describe('widget publication target', () => {
+  const module = { setWidgetData: () => Promise.resolve() }
+
+  it('publishes to storage on the web', () => {
+    expect(widgetPublicationTarget('web', AppOwnership.Expo, undefined)).toBe('web')
+  })
+
+  it('publishes nowhere in Expo Go, module or not', () => {
+    expect(widgetPublicationTarget('android', AppOwnership.Expo, undefined)).toBe('none')
+    expect(widgetPublicationTarget('ios', AppOwnership.Expo, module)).toBe('none')
+  })
+
+  it('publishes through the module in a build of the app', () => {
+    expect(widgetPublicationTarget('android', null, module)).toBe('native')
+    expect(widgetPublicationTarget('ios', undefined, module)).toBe('native')
+  })
+
+  it('reports a build of the app without the module as broken', () => {
+    expect(widgetPublicationTarget('android', null, undefined)).toBe('missing')
+    expect(widgetPublicationTarget('ios', undefined, {} as typeof module)).toBe('missing')
   })
 })

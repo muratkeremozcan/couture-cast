@@ -3,6 +3,8 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-48-safe-branded-share-card-export
 // Learning path Step 49: Native platform sharing.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-49-native-platform-sharing
+// Learning path Step 119: Expo SDK 56 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
 /// <reference types="vite/client" />
 import { Platform } from 'react-native'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -45,10 +47,16 @@ vi.mock('expo-crypto', () => ({
     crypto.subtle.digest('SHA-256', bytes),
   randomUUID: () => `00000000-0000-4000-8000-${String(++mocks.uuid).padStart(12, '0')}`,
 }))
+// Story 6.15c (learning path Step 119): the SDK 56 root module is the next API. Its
+// saveToLibraryAsync is a stub that throws at runtime (expo-media-library build/legacyWarnings), so
+// the mock throws too; Android saves through Asset.create, which resolves the created asset.
 vi.mock('expo-media-library', () => ({
   getPermissionsAsync: mocks.getPermission,
   requestPermissionsAsync: mocks.requestPermission,
-  saveToLibraryAsync: mocks.nativeSave,
+  saveToLibraryAsync: () => {
+    throw new Error('saveToLibraryAsync is a removed SDK 56 root export')
+  },
+  Asset: { create: mocks.nativeSave },
 }))
 vi.mock('expo-file-system/legacy', () => ({
   cacheDirectory: 'file:///cache/',
@@ -104,7 +112,7 @@ beforeEach(() => {
   mocks.requestPermission
     .mockReset()
     .mockResolvedValue({ granted: true, canAskAgain: true })
-  mocks.nativeSave.mockReset().mockResolvedValue(undefined)
+  mocks.nativeSave.mockReset().mockResolvedValue({ id: 'asset-1' })
   mocks.originalSave.mockReset().mockResolvedValue(undefined)
   mocks.write.mockReset().mockImplementation((uri: string, bytes: string) => {
     mocks.files.set(uri, bytes)
@@ -194,6 +202,7 @@ describe('native immutable file and permission adapter', () => {
       mocks.nativeSave.mockImplementation(async (uri: string) => {
         await native.promise
         expect(mocks.files.get(uri)).toBe(card.pngBase64)
+        return { id: 'asset-1' }
       })
       const cleanup = cleanOrphanShareCards()
       await vi.waitFor(() => expect(mocks.readDirectory).toHaveBeenCalledOnce())
@@ -217,13 +226,38 @@ describe('native immutable file and permission adapter', () => {
     expect(mocks.requestPermission).not.toHaveBeenCalled()
     mocks.nativeSave.mockImplementation((uri: string) => {
       expect(mocks.files.get(uri)).toBe(card.pngBase64)
-      return Promise.resolve()
+      return Promise.resolve({ id: 'asset-1' })
     })
     await saveShareCard(card, new AbortController().signal, () => true)
     expect(mocks.nativeSave).toHaveBeenCalledTimes(1)
     expect(mocks.remove).toHaveBeenCalledTimes(1)
     expect(mocks.files.size).toBe(0)
   })
+  // Story 6.15c AC2 (T4, learning path Step 119): Android saves through the SDK 56 Asset API with
+  // the validated file, and a create that hands back no asset is a failed save, never a success.
+  it('U-SAVE-ASSET: Android creates the asset from the validated file, never the removed root save', async () => {
+    await saveShareCard(card, new AbortController().signal, () => true)
+    expect(mocks.nativeSave).toHaveBeenCalledOnce()
+    expect(mocks.nativeSave.mock.calls[0]?.[0]).toMatch(
+      /^file:\/\/\/cache\/share-cards\/cc68-[a-f0-9-]+\.png$/
+    )
+    expect(mocks.nativeSave.mock.calls[0]).toHaveLength(1)
+  })
+  it.each([
+    ['nothing', undefined],
+    ['null', null],
+    ['an asset without an id', {}],
+    ['an asset with an empty id', { id: '' }],
+  ])(
+    'U-SAVE-ASSET: Android create resolving %s fails the save and cleans the file',
+    async (_name, asset) => {
+      mocks.nativeSave.mockResolvedValue(asset)
+      await expect(
+        saveShareCard(card, new AbortController().signal, () => true)
+      ).rejects.toThrow()
+      expect(mocks.files.size).toBe(0)
+    }
+  )
   it('U-SINGLE-WRITE U-PENDING-FILE: concurrent delayed writes clean the loser while committed bytes survive cancellation', async () => {
     const firstWrite = deferred()
     const secondWrite = deferred()
@@ -240,6 +274,7 @@ describe('native immutable file and permission adapter', () => {
     mocks.nativeSave.mockImplementation(async (uri: string) => {
       await native.promise
       expect(mocks.files.get(uri)).toBe(card.pngBase64)
+      return { id: 'asset-1' }
     })
     const abort = new AbortController()
     const first = saveShareCard(card, abort.signal, () => true)
@@ -402,7 +437,7 @@ describe('native immutable file and permission adapter', () => {
   it('U-SHARE-LIB-BYTES: Save writes through the shared prepare-file helper with its cc68 prefix', async () => {
     mocks.nativeSave.mockImplementation((uri: string) => {
       expect(uri).toMatch(/^file:\/\/\/cache\/share-cards\/cc68-[a-f0-9-]+\.png$/)
-      return Promise.resolve()
+      return Promise.resolve({ id: 'asset-1' })
     })
     await saveShareCard(card, new AbortController().signal, () => true)
     await expect(

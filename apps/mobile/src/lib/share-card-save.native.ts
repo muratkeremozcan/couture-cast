@@ -84,8 +84,11 @@ export async function saveShareCard(
         runShareCardNativeAdapter(fileUri, async () => {
           if (Platform.OS === 'ios' && adapter)
             return adapter.saveOriginalPng(fileUri, handoffSha256)
+          // SDK 56: the root `saveToLibraryAsync` is a stub that throws; `Asset.create` is the
+          // save. An asset without an id means nothing reached the library, so it fails.
           const MediaLibrary = await import('expo-media-library')
-          await MediaLibrary.saveToLibraryAsync(fileUri)
+          const asset = await MediaLibrary.Asset.create(fileUri)
+          if (!asset?.id) throw new Error('nativeSaveFailed')
         }),
       cleanup: () => FileSystem.deleteAsync(fileUri, { idempotent: true }),
     })

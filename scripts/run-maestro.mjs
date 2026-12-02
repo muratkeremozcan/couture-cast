@@ -469,6 +469,12 @@ const getFlowLogPath = (flowPath) => {
   return path.resolve(projectRoot, MAESTRO_ARTIFACT_DIR, `${flowName}-maestro.log`)
 }
 
+// Story 6.15c (learning path Step 119): Expo Go 56 shows LogBox warning toasts over the bottom of
+// the screen, and a tap that lands on one opens the full-screen warning inspector. The app's
+// development bundle hides LogBox when this is off (apps/mobile/src/lib/e2e-logbox.ts); the warnings
+// still reach the Metro log.
+process.env.EXPO_PUBLIC_E2E_LOGBOX = 'off'
+
 if (flowsToRun.some((flowPath) => getFlowName(flowPath) === 'analytics')) {
   process.env.MOBILE_ANALYTICS_DIAGNOSTICS = '1'
   process.env.EXPO_PUBLIC_MOBILE_ANALYTICS_DIAGNOSTICS = '1'

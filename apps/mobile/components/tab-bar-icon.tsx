@@ -10,12 +10,13 @@ import {
   TAB_ICON_VIEWBOX,
   type AppTabId,
 } from '@couture/utils'
+import type { ColorValue } from 'react-native'
 import Svg, { Path } from 'react-native-svg'
 
 export interface TabIconProps {
   tabId: AppTabId
   /** The label color, so the icon follows the active and inactive tint. */
-  color: string
+  color: ColorValue
 }
 
 /** One 24 x 24 outline: a round 2 px stroke and no fill. Decorative: the tab names itself. */

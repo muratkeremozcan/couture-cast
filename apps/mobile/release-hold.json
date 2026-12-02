@@ -1,0 +1,5 @@
+{
+  "heldFrom": 56,
+  "reason": "Expo SDK 56 ships a Hermes V1 memory regression for apps importing react-native-worklets or react-native-reanimated (story 6.15 D12). Production mobile builds stay held until a release measured on expo 57.0.17 or later keeps peak and settled memory within 10% of the SDK 55 control (CC-6.15d).",
+  "lifts": []
+}

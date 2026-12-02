@@ -11,7 +11,7 @@
 // sits wholly in the band, a tall one (the outfit card, a feed card) shows its first 120 px.
 // Test design: _bmad-output/test-artifacts/test-design-7-11-five-tab-navigation-back-pattern.md.
 import { shell } from '@couture/utils'
-import { DefaultTheme, ThemeProvider } from '@react-navigation/native'
+import { DefaultTheme, ThemeProvider } from 'expo-router/react-navigation'
 import type { ReactNode } from 'react'
 import { View } from 'react-native'
 import { expect } from 'vitest'

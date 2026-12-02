@@ -1,5 +1,7 @@
 // Learning path Step 111: Expo SDK 55 upgrade.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
+// Learning path Step 119: Expo SDK 56 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
 //
 // Story 6.15b review finding 7 (spec-6-15 D13, CX-09): what counts as retained when this head's
 // Release build is installed over the previous step's, under one certificate, with no uninstall
@@ -18,6 +20,12 @@
 // is still scheduled for the package, read before the head build first runs. The iOS simulator
 // cannot register a background task (R2-01); it adds scene (the head app comes back to Home from
 // the background) and deepLink (a link into the app opens its screen).
+// From SDK 56 (Story 6.15c T10, spec-6-15 D13 Step 2) both add photoSave: on the head build a
+// real share-card Save adds exactly one library PNG with the approved card's bytes. The iOS
+// simulator also adds photoGrant (the add-only Photos grant, with read access denied, set on the
+// previous build, is unchanged) and photoDenied (with add-only access revoked, Save shows the
+// permanent denial and adds nothing). Android 13 and later save without a permission, so there
+// is no Android Photos state to carry.
 export const RETAINED = Object.freeze({
   android: Object.freeze([
     'install',
@@ -26,6 +34,7 @@ export const RETAINED = Object.freeze({
     'locale',
     'theme',
     'backgroundTask',
+    'photoSave',
   ]),
   ios: Object.freeze([
     'install',
@@ -35,8 +44,23 @@ export const RETAINED = Object.freeze({
     'theme',
     'scene',
     'deepLink',
+    'photoGrant',
+    'photoSave',
+    'photoDenied',
   ]),
 })
+
+// TCC auth_value: 0 denied, 2 allowed, 3 limited (a selection of the library).
+const TCC_ALLOWED = new Set([2, 3])
+
+/**
+ * The app's Photos access from the simulator's TCC row (`{ read, addOnly }`, auth values or null):
+ * `read` is any read access, full or limited; `addOnly` is the add-only grant.
+ */
+export function iosPhotoAccess(text) {
+  const rows = JSON.parse(text)
+  return { read: TCC_ALLOWED.has(rows.read), addOnly: rows.addOnly === 2 }
+}
 
 /** `firstInstallTime` and `lastUpdateTime` of the package `dumpsys package <pkg>` printed. */
 export function androidPackageTimes(dumpsys) {
