@@ -1,3 +1,5 @@
+# Learning path Step 118: GitHub Actions cache budget.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 name: "Reusable E2E (Playwright)"
 run-name: E2E - ${{ inputs.test_env }} - ${{ inputs.test_command }}
 

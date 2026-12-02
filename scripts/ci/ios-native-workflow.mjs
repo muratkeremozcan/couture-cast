@@ -179,6 +179,13 @@ const NOT_DISPATCH = "github.event_name != 'workflow_dispatch'"
 // (scripts/ci/cache-policy.mjs MAIN_ONLY), ahead of the dispatch guard.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 const ON_MAIN = "github.ref == 'refs/heads/main'"
+// A step may not continue on error, except a main-only cache save (Story CC-8.15): it checks
+// nothing, and actions/cache/save only warns on a service error. The shards still need the saved
+// client, which "Require the saved development client for the shards" proves.
+const mayNotHideFailure = (step) =>
+  step['continue-on-error'] === undefined ||
+  (step['continue-on-error'] === true &&
+    /^actions\/cache\/save@/.test(String(step.uses ?? '')))
 // The only cache values that are off on a dispatch: the condition itself, or a cache name chosen
 // only when it holds. A substring match let `${{ NOT_DISPATCH || 'npm' }}` cache on a dispatch.
 const DISPATCH_FREE_CACHE = new RegExp(
@@ -714,8 +721,7 @@ function eligibilityProblems(files, check) {
         `${file} ${name}: the job's condition disables it`
       )
       check(
-        job?.['continue-on-error'] === undefined &&
-          steps(job).every((step) => step['continue-on-error'] === undefined),
+        job?.['continue-on-error'] === undefined && steps(job).every(mayNotHideFailure),
         `${name}: failures must remain visible`
       )
       for (const step of steps(job))
@@ -737,7 +743,7 @@ function mandatoryProblems(jobs, check) {
       found.length === 1 &&
         step.if === condition &&
         step.shell === undefined &&
-        step['continue-on-error'] === undefined &&
+        mayNotHideFailure(step) &&
         !neutralizedRun(step.run),
       `${label} must exist once, run on ${condition ?? 'every earlier success'} and fail its job`
     )
@@ -1274,7 +1280,9 @@ function cacheStepProblems(name, job, step, check) {
     check(
       (cache === undefined && !uses.startsWith('actions/setup-go')) ||
         reach.neverDispatch ||
-        DISPATCH_FREE_CACHE.test(String(cache)),
+        DISPATCH_FREE_CACHE.test(String(cache)) ||
+        // Story CC-8.15: a cache that is off is off on a dispatch too.
+        cache === false,
       `${label}: ${uses.split('@')[0].split('/')[1]} caches on a dispatch; set its cache from ${NOT_DISPATCH}`
     )
   }

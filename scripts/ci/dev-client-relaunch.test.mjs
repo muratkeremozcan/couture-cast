@@ -46,6 +46,34 @@ describe('the development client ships without its floating Tools button', () =>
   })
 })
 
+/** Source text with comment lines and trailing comments removed: `#` for shell, `//` and block comments for Node. */
+function withoutComments(file, text) {
+  if (file.endsWith('.sh'))
+    return text
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('#'))
+      .join('\n')
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('\n')
+    .map((line) => line.replace(/(^|[^:'"`\\])\/\/.*$/, '$1'))
+    .join('\n')
+}
+
+test('a comment that names APP_URL= is not a passed value', () => {
+  const node =
+    "// passes -e APP_URL=x\nconst args = ['-e', 'MAESTRO_APP_ID=x']\n/* APP_URL=y */"
+  assert.doesNotMatch(withoutComments('runner.mjs', node), /APP_URL=/)
+  assert.doesNotMatch(
+    withoutComments('runner.sh', '  # -e APP_URL=x\nmaestro test'),
+    /APP_URL=/
+  )
+  assert.match(
+    withoutComments('runner.mjs', 'args.push(`APP_URL=${url}`) // x'),
+    /APP_URL=\$\{url\}/
+  )
+})
+
 describe('every runner of a flow that can reopen the app passes a non-empty APP_URL', () => {
   const SHARED_OPEN = 'maestro/subflows/open-app.yaml'
   /** The runner of each flow directory whose flows can reach the shared open-app subflow. */
@@ -99,7 +127,9 @@ describe('every runner of a flow that can reopen the app passes a non-empty APP_
 
   for (const [directory, runner] of Object.entries(RUNNERS))
     test(`${runner} passes Maestro a non-empty APP_URL (${directory})`, () => {
-      const text = read(runner)
+      // Comments are dropped first, so a comment that mentions APP_URL= passes nothing
+      // (8.15-review.md L3).
+      const text = withoutComments(runner, read(runner))
       // `-e APP_URL=<value>` on the Maestro command line, in a shell script or a Node argument
       // list; the value may be an expression, never empty.
       const passed = [...text.matchAll(/APP_URL=([^\s'"`]?)/g)].filter(

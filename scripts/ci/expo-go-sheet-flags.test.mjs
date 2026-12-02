@@ -34,13 +34,24 @@ function commands(file) {
   return flow
 }
 
-/** Every evalScript in `list`, nested runFlow and retry bodies included, in order. */
+/** An evalScript's text, in its string form or its `{ script: ... }` form. */
+const scriptOf = (command) =>
+  typeof command?.evalScript === 'object' && command.evalScript !== null
+    ? command.evalScript.script
+    : command?.evalScript
+
+/** The commands nested in one command: runFlow, retry and repeat bodies. */
+const nestedOf = (command) => [
+  ...(command?.runFlow?.commands ?? []),
+  ...(command?.retry?.commands ?? []),
+  ...(command?.repeat?.commands ?? []),
+]
+
+/** Every evalScript in `list`, every nested body included, in order (8.15-review.md H4.5). */
 function evalScripts(list) {
-  return list.flatMap((command) => {
-    if (command?.evalScript) return [command.evalScript]
-    const nested = command?.runFlow?.commands ?? command?.retry?.commands ?? []
-    return evalScripts(nested)
-  })
+  return list.flatMap((command) =>
+    scriptOf(command) ? [scriptOf(command)] : evalScripts(nestedOf(command))
+  )
 }
 
 describe('open-app.yaml resets the sheet flag on every attempt', () => {
@@ -49,13 +60,21 @@ describe('open-app.yaml resets the sheet flag on every attempt', () => {
 
   test('the first command of each retry attempt resets expoGoSheetClosed', () => {
     assert.ok(retry, 'open-app.yaml opens the app inside a retry')
-    assert.deepEqual(retry.commands[0], { evalScript: SHEET_RESET })
+    assert.equal(scriptOf(retry.commands[0]), SHEET_RESET)
   })
 
   test('no reset sits outside the retry, where a failed attempt would leave the flag set', () => {
     const outside = flow.filter((command) => !command?.retry)
     assert.ok(!evalScripts(outside).includes(SHEET_RESET), 'reset only inside the retry')
   })
+})
+
+test('the walker sees an evalScript inside repeat bodies and in its object form', () => {
+  const hidden = [
+    { repeat: { times: 2, commands: [{ evalScript: { script: SHEET_RESET } }] } },
+    { runFlow: { commands: [{ retry: { commands: [{ evalScript: SHEET_CLOSED }] } }] } },
+  ]
+  assert.deepEqual(evalScripts(hidden), [SHEET_RESET, SHEET_CLOSED])
 })
 
 describe('close-expo-go-sheet.yaml records each close it makes', () => {
@@ -66,7 +85,7 @@ describe('close-expo-go-sheet.yaml records each close it makes', () => {
       const run = command?.runFlow
       if (!run) continue
       if (run.when?.visible?.text === 'Tools') return run.commands
-      const inner = toolsBranch(run.commands ?? [])
+      const inner = toolsBranch(nestedOf(command))
       if (inner) return inner
     }
     return undefined
@@ -92,7 +111,7 @@ describe('close-expo-go-sheet.yaml records each close it makes', () => {
       onboarding,
       'a top-level branch that closes the full developer menu sets the flag'
     )
-    const closed = onboarding.findIndex((command) => command?.evalScript === SHEET_CLOSED)
+    const closed = onboarding.findIndex((command) => scriptOf(command) === SHEET_CLOSED)
     assert.ok(
       onboarding
         .slice(0, closed)

@@ -33,6 +33,14 @@ const shardSuites = (job) => {
   const { plan, suite } = shardedAndroidLanes[job]
   return Object.freeze(shardsOf(plan).map((shard) => `${suite}-${shard}`))
 }
+// A step may not continue on error, so a failed check cannot pass the gate. The exception is a
+// main-only cache save (Story CC-8.15, Step 118; scripts/ci/cache-policy.mjs): it checks nothing,
+// and actions/cache/save only warns on a service error, so continuing on error hides no test.
+const mayNotHideFailure = (step) =>
+  step['continue-on-error'] === undefined ||
+  (step['continue-on-error'] === true &&
+    /^actions\/cache\/save@/.test(String(step.uses ?? '')))
+
 // Every other API36 lane runs one row.
 export const android36Lanes = Object.freeze({
   'browser-acceptance': ['browser'],
@@ -188,8 +196,7 @@ function shardEvidenceProblems(shardJob, jobs, artifactsByJob, check) {
     `${name}: free ubuntu-latest runner required`
   )
   check(
-    job?.['continue-on-error'] === undefined &&
-      steps.every((step) => step['continue-on-error'] === undefined),
+    job?.['continue-on-error'] === undefined && steps.every(mayNotHideFailure),
     `${name}: failures must remain visible`
   )
   const limit = job?.['timeout-minutes']
@@ -285,10 +292,7 @@ function commonProblems(name, job, suites, rows, check) {
     Number.isInteger(limit) && limit > 0 && limit <= maxMinutes,
     `${name}: independent limit must stay within ${maxMinutes} minutes`
   )
-  check(
-    steps.every((step) => step['continue-on-error'] === undefined),
-    `${name}: steps cannot hide failures`
-  )
+  check(steps.every(mayNotHideFailure), `${name}: steps cannot hide failures`)
   check(
     job.env?.PLAYWRIGHT_SKIP_DB_RESET === 'true',
     `${name}: shared database reset must remain disabled`
@@ -401,9 +405,9 @@ function androidClientCacheProblems(name, steps, check) {
 
 const shareReceiveKey = '${{ steps.share_receive_key.outputs.key }}'
 const shareReceiveReady =
-  "(steps.share_receive_key.outputs.key == '' || steps.share_receive_cache.outputs.cache-hit == 'true' || steps.share_receive_save.outcome == 'success')"
+  "(steps.share_receive_key.outputs.key == '' || steps.share_receive_cache.outputs.cache-hit == 'true' || steps.share_receive_scan.outcome == 'success')"
 const shareReceivePrebuilt =
-  "${{ (steps.share_receive_cache.outputs.cache-hit == 'true' || steps.share_receive_save.outcome == 'success') && '1' || '0' }}"
+  "${{ (steps.share_receive_cache.outputs.cache-hit == 'true' || steps.share_receive_scan.outcome == 'success') && '1' || '0' }}"
 const cachedPaths = (step) =>
   String(step?.with?.path ?? '')
     .trim()
@@ -482,8 +486,8 @@ function shareReceiveScanProblems(name, steps, { restore, build, scan, save }, c
 /**
  * The lane that runs share-sheet keys its two share-receive APKs by the client's native key and the
  * harness, restores them, builds them only on a miss, caches only what it built and scanned, and
- * starts its journey, told the APKs are prebuilt, only once they are restored or saved. Every other
- * lane leaves the key empty.
+ * starts its journey, told the APKs are prebuilt, only once they are restored or built and scanned
+ * (Story CC-8.15: the save runs on main only). Every other lane leaves the key empty.
  */
 function shareReceiveCacheProblems(name, steps, check) {
   const at = shareReceiveSteps(steps)

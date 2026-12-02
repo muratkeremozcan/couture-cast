@@ -52,6 +52,12 @@ jobs:
     name: Persisted task cleanup against the TaskService restore
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Story CC-8.15 (Step 118): this job shares its Gradle cache key with the Monday refresh's
+    # robolectric-gradle job, the one writer of the Gradle 8.14.3 unit-test projects' cache
+    # (scripts/ci/cache-families.mjs GRADLE_WRITERS), so it restores that entry first.
+    env:
+      GRADLE_BUILD_ACTION_CACHE_KEY_JOB: robolectric-unit-tests
+      GRADLE_BUILD_ACTION_CACHE_KEY_JOB_INSTANCE: gradle-8.14.3
     steps:
       - uses: actions/checkout@v4
 
@@ -79,8 +85,8 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14.3'
-          # Only android-native's release build writes Gradle's cache, on main
-          # (scripts/ci/cache-policy.mjs GRADLE_WRITER); this job reads it.
+          # Read only: actions-cache-refresh.yml's robolectric-gradle job writes this cache on
+          # main (scripts/ci/cache-families.mjs GRADLE_WRITERS).
           cache-read-only: true
 
       # Robolectric fetches its Android runtimes outside Gradle's cache. Every ref restores main's
@@ -111,6 +117,7 @@ jobs:
 
       - name: Save Robolectric Android runtimes
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.robolectric_cache.outputs.cache-hit != 'true' && steps.robolectric_tests.outcome == 'success' }}
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: ~/.m2/repository/org/robolectric

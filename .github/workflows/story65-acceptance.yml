@@ -1,3 +1,5 @@
+# Learning path Step 118: GitHub Actions cache budget.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 # Learning path Step 115: CI coverage gaps.
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-115-ci-coverage-gaps
 # Story 8.8 AC1: the Story 6.5 acceptance suites and Android notification journeys. Each lane
@@ -28,6 +30,10 @@ on:
       - 'maestro/story65/**'
       # Every script the jobs run, and what those scripts import.
       - 'scripts/**'
+      # Named as well, so scripts/ci/gradle-unwrapped.test.mjs sees the Gradle retry's inputs.
+      - 'scripts/ci/gradle-resolution-retry.mjs'
+      - 'scripts/lib/transient-resolution-retry.cjs'
+      - 'scripts/ci/gradle/**'
       - '.github/actions/**'
       # Read by the configure-ci-supabase-ports action.
       - '.github/supabase-ci-ports.env'

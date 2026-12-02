@@ -25219,8 +25219,8 @@ story starts from a trusted base.
 **User/business impact**
 
 Members see no change. Every pull request now restores main's browser packages, Playwright
-browsers, Supabase images and Gradle caches, so its tests run instead of spending the job on
-downloads. On 2026-12-02 the repository cache sat above GitHub's 10 GB cap, eviction removed
+browsers, Supabase images and Gradle caches, so its tests start with everything they need on
+disk. On 2026-12-02 the repository cache sat above GitHub's 10 GB cap, eviction removed
 main's entries, and one real-session job spent its whole 600 s on a slow Ubuntu mirror and ran
 no test (`9a12fced8`).
 
@@ -25230,35 +25230,40 @@ no test (`9a12fced8`).
   restore main's entry; each pull request saving its own copy is what filled the cap.
 - `actions/cache` saves in its post step on every ref, so a main-only key is always an
   `actions/cache/restore` plus an `actions/cache/save` whose `if:` ANDs
-  `github.ref == 'refs/heads/main'`. One file, `scripts/ci/cache-policy.mjs`, lists every key
-  family as main-only, PR-saved or action-saved, and its spec fails on any step that breaks it.
+  `github.ref == 'refs/heads/main'`. One file, `scripts/ci/cache-families.mjs`, lists every key
+  family as main-only, PR-saved or action-saved, and `scripts/ci/cache-policy.mjs` with its spec
+  fails on any step that breaks the list.
 - A weekly key needs a weekly writer. The Monday refresh saves this ISO week's Ubuntu package
   keys, the browsers, the canonical Supabase image set and the OpenAPI generator jar on main, then
   fails red if one is missing.
-- A bound that only kills is not enough. The apt install now gives the runner's mirror half of a
-  300 s budget, stops a slow attempt with SIGTERM, tries a fallback mirror once, and on failure
-  names the mirrors, the bytes fetched and the missed cache key.
+- The WebKit package install holds a 300 s budget: half on the runner's mirror, a SIGTERM stop for
+  a slow attempt, then one attempt across two fallback mirrors. On failure it names the mirrors,
+  the package bytes held and the missed cache key.
 
 **Hard-won lessons from the implementation and code review of this story**
 
 - Main alone held 12.88 GB: seven Gradle entries (6.3 GB) from eight writers, two Supabase image
   sets that differed only by Mailpit (2.4 GB), and the 1.7 GB AVD snapshot. Stopping pull request
-  saves could not meet the budget; main had to shrink too. One Gradle writer (android-native's
-  release build) that leaves Gradle's artifact transforms out, one Supabase image set with
-  Mailpit started, no npm download cache, and no AVD snapshot cache: the pull request emulator
-  shards boot cold, about 17 s more each. The projection from measured sizes is 4.63 GB on main,
-  5.68 GB with seven pull requests.
-- One writer alone would not shrink main: each read-only Gradle job kept restoring its own old
-  `gradle-home-v1` entry, which kept the dependency and transform entries it names alive. The
-  daily prune now deletes main's home entries of every job but the writer
-  (`scripts/ci/gradle-cache-writer.mjs`), so those jobs fall back to the writer's newest entry.
-- The closed pull request cleanup lists only `refs/pull/<n>/merge`, so it cannot reach main or
-  another pull request, and a 404 counts as already deleted.
+  saves left main itself over budget, so main shrank too: two Gradle writers (android-native's
+  release build, and the Monday refresh for the Gradle 8.14.3 Robolectric projects) that leave
+  Gradle's artifact transforms out, one Supabase image set with Mailpit started, no npm or Go
+  download caches, and no AVD snapshot cache, so the pull request emulator shards boot cold,
+  about 17 s more each. The projection is 6.86 GB on main, 2.08 GB of it estimated until the
+  post-merge listing measures it.
+- Each read-only Gradle job kept restoring its own old `gradle-home-v1` entry, which kept the
+  dependency and transform entries it names alive. Once main holds the release writer's home
+  entry, the daily prune deletes the home entries of every other job
+  (`scripts/ci/cache-families.mjs` lists the writers), so those jobs restore a writer's entry. The
+  48 h idle prune keeps the newest main entry of each main-only cache, since some are saved only
+  weekly.
+- The closed pull request cleanup lists only `refs/pull/<n>/merge`, so it touches that pull
+  request's entries alone. A 404 counts as already deleted, and a transient error is retried once
+  and reported after the other deletes.
 - Three Robolectric workflows and the share-card modal check ran Gradle bare, so the PR 347
   mirror retry never ran there and a Maven Central 429 failed the job. Every CI Gradle call now
   goes through `scripts/ci/gradle-resolution-retry.mjs`, the Node launchers included.
-- A private Maestro flow's output carries a sign-in code. Its cleanup now sits in `finally`, so a
-  trace write that throws can no longer leave it on the runner.
+- A private Maestro flow's output carries a sign-in code. Its cleanup now sits in `finally`, so it
+  is gone even when the trace write throws.
 - The SDK 55 development client drew Expo's floating Tools button, and a tap on it opens nothing
   on API 36, so every debug Test Store leg failed closing a menu that never opened. The client
   now starts with the button off (`toolsButton: false`); shake and Metro's `m` key still open the
@@ -25292,12 +25297,14 @@ no test (`9a12fced8`).
 
 **Task owner map**
 
-- Cache key families and the policy check: `scripts/ci/cache-policy.mjs`.
+- Cache key families and Gradle writers: `scripts/ci/cache-families.mjs`; the policy check:
+  `scripts/ci/cache-policy.mjs`.
 - Bounded apt install with a fallback mirror: `scripts/ci/apt-install.sh`.
 - Monday refresh: `.github/workflows/actions-cache-refresh.yml`.
 - Closed pull request cleanup: `scripts/ci/prune-actions-cache.mjs` (`--closed-pr`).
 - One Supabase image set: `scripts/ci/supabase-image-cache.mjs` (`CANONICAL_EXCLUDE`).
-- One Gradle writer: `.github/workflows/android-native.yml`, job `android-release-builds`.
+- Gradle writers: `.github/workflows/android-native.yml` job `android-release-builds`, and
+  `.github/workflows/actions-cache-refresh.yml` job `robolectric-gradle`.
 - Private Maestro output: `scripts/lib/maestro-closed-trace.mjs` (`runPrivateFlow`).
 - Expo Go link endpoint errors: `scripts/lib/expo-go-link-endpoint.mjs`.
 

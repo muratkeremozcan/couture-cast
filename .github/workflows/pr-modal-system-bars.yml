@@ -1,3 +1,5 @@
+# Learning path Step 118: GitHub Actions cache budget.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 # Story 6.15: the modal system bars module (apps/mobile/modules/modal-system-bars). Its
 # Robolectric test drives the module through expo-modules-core's Kotlin runtime on both Android SDK
 # branches, so it is sensitive to an Expo or React Native bump. The native app lanes skip pull
@@ -146,6 +148,7 @@ jobs:
       - name: Save Robolectric Android runtimes
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.robolectric_cache.outputs.cache-hit != 'true' && steps.robolectric_tests.outcome == 'success' }}
         uses: actions/cache/save@v4
+        continue-on-error: true
         with:
           path: ~/.m2/repository/org/robolectric
           key: ${{ steps.robolectric_cache.outputs.cache-primary-key }}

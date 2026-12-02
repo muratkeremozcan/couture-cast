@@ -284,69 +284,157 @@ const APP_EXIT = /ANR in|has died|crash|Force finishing|Process .* died|Killing/
 // (UnsatisfiedLinkError, ReactNativeFeatureFlags) have none and stay readable, unlike in
 // redactMessage, whose dotted-triple rule would hide every class name.
 const LOG_TOKEN = /[A-Za-z0-9+_=-]{16,}/g
+// Field names whose value is a secret, bare or quoted, as code and JSON bodies spell them.
+const SECRET_FIELDS =
+  'access_?token|refresh_?token|id_?token|auth_?token|client_?secret|private_?key|api_?key|' +
+  'apikey|session_?id|password|passwd|secret|token|otp'
 const LOG_REDACTIONS = [
+  // URL userinfo (`scheme://user:pass@host`), with or without a query.
+  [/([A-Za-z][A-Za-z0-9+.-]*:\/\/)[^\s'"/@]+@/g, '$1<redacted>@'],
+  // An Authorization header or field: its scheme and value go together.
+  [
+    /\b(?:proxy-)?authorization["']?\s*[:=]\s*["']?(?:(?:bearer|basic|token)\s+)?[^\s'",;}]+["']?/gi,
+    '<redacted>',
+  ],
+  [/\b(?:set-)?cookie\s*[:=]\s*[^\s;]+;?/gi, '<redacted>'],
+  [/\bbearer\s+[^\s'",;}]+/gi, '<redacted>'],
+  // A secret field with its value, quoted or JSON (`"token":"..."`, `password='...'`).
+  [
+    new RegExp(
+      `["']?(?<![A-Za-z0-9_])(?:${SECRET_FIELDS})["']?\\s*[:=]\\s*(?:"[^"]*"|'[^']*'|[^\\s'",;}]+)`,
+      'gi'
+    ),
+    '<redacted>',
+  ],
   // A URL with a query, or any query or fragment: the query is where values travel.
-  /[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s'"]*\?[^\s'"]*/g,
-  /\?[^\s'"]*/g,
-  /\$RCAnonymousID:[^\s'"]*/gi,
-  /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,
+  [/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s'"]*\?[^\s'"]*/g, '<redacted>'],
+  [/\?[^\s'"]*/g, '<redacted>'],
+  [/\$RCAnonymousID:[^\s'"]*/gi, '<redacted>'],
+  [/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<redacted>'],
   // A JWT or other base64url triple.
-  /eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g,
-  /[^\s@'"<>]+@[^\s@'"<>]+\.[A-Za-z]{2,}/g,
-  /(?:bearer|token|key|secret|password|apikey|authorization)[=:\s]+[^\s'"]+/gi,
+  [/eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, '<redacted>'],
+  [/[^\s@'"<>]+@[^\s@'"<>]+\.[A-Za-z]{2,}/g, '<redacted>'],
+  // A secret word followed by its value (`token A1b2...`, `key: x`), not inside a longer word.
+  [
+    /(?<![A-Za-z])(?:bearer|token|key|secret|password|apikey|authorization)[=:\s]+[^\s'"]+/gi,
+    '<redacted>',
+  ],
 ]
 
 /** One logcat line as the evidence keeps it: values, queries and tokens replaced, capped. */
 export function redactLogLine(line) {
   let text = String(line ?? '')
   text = text.replace(/(\/(?:users|members|receipts|subscribers)\/)[^/\s'"?]+/g, '$1:id')
-  for (const pattern of LOG_REDACTIONS) text = text.replace(pattern, '<redacted>')
+  for (const [pattern, replacement] of LOG_REDACTIONS)
+    text = text.replace(pattern, replacement)
   text = text.replace(LOG_TOKEN, (run) => (/\d/.test(run) ? '<redacted>' : run))
   return text.length > MESSAGE_CAP ? `${text.slice(0, MESSAGE_CAP)}...` : text
 }
 
+// Lines that name a crash rather than one of its frames: kept first when an excerpt is cut.
+const CRASH_HEADLINE =
+  /^(?:FATAL EXCEPTION|Process: |Caused by:|[\w.$]+(?:Exception|Error)\b|ANR in|PID:|Reason:|Cmdline:|pid: \d|signal \d|Abort message:)|has died|Fatal signal/
+// The tombstone lines worth reading: process, signal, abort message and backtrace frames. Memory
+// dumps, registers and open files (paths into the app's data) never leave the device log.
+const TOMBSTONE_SAFE =
+  /^(?:Cmdline:|pid: \d|signal \d|Abort message:|backtrace:|#\d+ pc )/
+
 /**
- * The crash lines of `logcat -d -v time` for `appId`, redacted and capped at
- * CRASH_EXCERPT_LINES, and the app's pid from `pidof` (null when it is not running).
+ * The crash lines of `logcat -d -v time` for `appId`, redacted, and the app's pid from `pidof`
+ * (null when it is not running). Only the app's own crash, ANR, death, native signal and
+ * tombstone lines are read; ReactNativeJS never is. Past CRASH_EXCERPT_LINES the excerpt keeps
+ * every headline (latest first) and then the latest frames, in log order, and counts the rest.
  *
  * @param {{ logcat: string, appId: string, pidof?: string | null }} input
  */
 export function crashExcerpt({ logcat, appId, pidof = null }) {
-  const kept = []
-  // After an ANR line, the ActivityManager lines that name its process and reason.
-  const state = { follow: 0 }
+  const parsed = []
   for (const raw of String(logcat ?? '').split(/\r?\n/)) {
     const match = LOGCAT_TIME.exec(raw.trimEnd())
     if (!match) continue
-    const [, level, rawTag, , message] = match
-    const tag = rawTag.trim()
-    if (keepCrashLine({ level, tag, message, appId }, state))
-      kept.push(redactLogLine(`${level}/${tag}: ${message}`))
+    const [, level, rawTag, pid, message] = match
+    parsed.push({ level, tag: rawTag.trim(), pid: Number(pid), message })
+  }
+  // The app's crashing processes: AndroidRuntime names them in its `Process: <app>, PID: <n>` line.
+  const appPids = new Set(
+    parsed
+      .filter((line) => line.tag === 'AndroidRuntime' && line.level === 'E')
+      .flatMap((line) => {
+        const named = /^Process: (\S+), PID: (\d+)/.exec(line.message)
+        return named && named[1] === appId ? [line.pid] : []
+      })
+  )
+  const kept = []
+  const state = { follow: 0, tombstone: null }
+  for (const line of parsed) {
+    const text = keepCrashLine({ ...line, appId, appPids }, state)
+    if (text !== null)
+      kept.push({
+        text: redactLogLine(`${line.level}/${line.tag}: ${text}`),
+        headline: CRASH_HEADLINE.test(text),
+      })
   }
   const pid = /^\s*(\d+)/.exec(String(pidof ?? ''))
   return {
     appPid: pid ? Number(pid[1]) : null,
-    lines: kept.slice(0, CRASH_EXCERPT_LINES),
-    omitted: Math.max(0, kept.length - CRASH_EXCERPT_LINES),
+    ...selectCrashLines(kept),
   }
 }
 
-/** Whether one parsed logcat line belongs to the crash excerpt. ReactNativeJS never does. */
-function keepCrashLine({ level, tag, message, appId }, state) {
-  if (tag === 'AndroidRuntime') return level === 'E'
-  if (tag === 'libc') return level === 'F' && /Fatal signal/.test(message)
-  if (tag === 'DEBUG') return level === 'F'
-  if (tag !== 'ActivityManager') return false
+/** At most CRASH_EXCERPT_LINES of `kept`: headlines first, latest first; then the latest frames. */
+function selectCrashLines(kept) {
+  if (kept.length <= CRASH_EXCERPT_LINES)
+    return { lines: kept.map((entry) => entry.text), omitted: 0 }
+  const order = kept.map((entry, index) => ({ ...entry, index }))
+  const headlines = order.filter((entry) => entry.headline).slice(-CRASH_EXCERPT_LINES)
+  const room = CRASH_EXCERPT_LINES - headlines.length
+  const frames = room > 0 ? order.filter((entry) => !entry.headline).slice(-room) : []
+  const chosen = [...headlines, ...frames].sort((a, b) => a.index - b.index)
+  return {
+    lines: chosen.map((entry) => entry.text),
+    omitted: kept.length - chosen.length,
+  }
+}
+
+/** The text one parsed logcat line adds to the crash excerpt, or null. ReactNativeJS never does. */
+function keepCrashLine(line, state) {
+  if (line.tag === 'AndroidRuntime')
+    return line.level === 'E' && line.appPids.has(line.pid) ? line.message : null
+  if (line.tag === 'libc') return nativeSignalLine(line)
+  if (line.tag === 'DEBUG') return tombstoneLine(line, state)
+  if (line.tag === 'ActivityManager') return activityManagerLine(line, state)
+  return null
+}
+
+/** A native fatal signal of the app: `... pid 4321 (uturecast.story68)`, the name's last 15. */
+function nativeSignalLine({ level, pid, message, appId, appPids }) {
+  if (level !== 'F' || !/Fatal signal/.test(message)) return null
+  const named = /pid \d+ \(([^)]+)\)/.exec(message)
+  return appPids.has(pid) || (named && appId.endsWith(named[1])) ? message : null
+}
+
+/** The safe lines of the app's tombstone: from its `Cmdline:` to the next tombstone. */
+function tombstoneLine({ level, pid, message, appId }, state) {
+  if (level !== 'F') return null
+  const line = message.trim()
+  const cmdline = /^Cmdline:\s*(\S+)/.exec(line)
+  if (cmdline) state.tombstone = cmdline[1] === appId ? pid : null
+  else if (/^\*\*\* \*\*\*/.test(line)) state.tombstone = null
+  return state.tombstone === pid && TOMBSTONE_SAFE.test(line) ? line : null
+}
+
+/** The app's ANR, crash and death lines, and the PID and Reason lines after its ANR. */
+function activityManagerLine({ message, appId }, state) {
   if (message.includes(appId) && APP_EXIT.test(message)) {
     state.follow = /ANR in/.test(message) ? 4 : 0
-    return true
+    return message
   }
   if (state.follow > 0 && ACTIVITY_MANAGER_FOLLOW.test(message.trim())) {
     state.follow--
-    return true
+    return message
   }
   state.follow = 0
-  return false
+  return null
 }
 
 /**

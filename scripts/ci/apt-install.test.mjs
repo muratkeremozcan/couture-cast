@@ -193,13 +193,15 @@ describe('CI installs Ubuntu packages only through apt-install.sh', () => {
     const code = original(SCRIPT)
       .split('\n')
       .filter((line) => !line.trim().startsWith('#'))
-    const timeouts = code.filter((line) => /\btimeout\b/.test(line))
-    const calls = timeouts.filter((line) =>
-      /(?:^|[;&|]|then|else)\s*timeout\s/.test(line.trim())
-    )
+    // Every line that names timeout or gtimeout, however it is spelled around it (`sudo timeout`,
+    // `(timeout ...)`, `if ! timeout ...`), is one of these two: the probe and the one bounded call
+    // (8.15-review.md H4.2: a filtered list let a SIGKILL-first call through).
     assert.deepEqual(
-      calls.map((line) => line.trim().replace(/^.*?(timeout\s)/, '$1')),
-      ['timeout -s TERM -k "$grace" "$left" "$@"; else "$@"; fi']
+      code.filter((line) => /\bg?timeout\b/.test(line)).map((line) => line.trim()),
+      [
+        'if command -v timeout >/dev/null 2>&1; then have_timeout=true; fi',
+        'if $have_timeout; then timeout -s TERM -k "$grace" "$left" "$@"; else "$@"; fi',
+      ]
     )
     const body = code.join('\n')
     assert.doesNotMatch(body, /\bkill\b|\bpkill\b|\bkillall\b/)
@@ -245,6 +247,9 @@ function runScript(
     'sudo',
     `[ "$1" = -n ] && shift
 if [ "$1" = tee ]; then cat > "${stubs}/tee"; exit ${teeStatus}; fi
+# held_bytes reads the package directory through sudo; the stand-in runs it as this user, or
+# refuses when a test says sudo is unavailable.
+if [ "$1" = find ]; then [ "\${SUDO_FIND_FAILS:-}" = 1 ] && exit 1; exec "$@"; fi
 echo "sudo $*" >> "${stubs}/calls"
 ${next}`
   )
@@ -253,7 +258,7 @@ ${next}`
   // The installer records the apt settings it ran with, so a test sees what the install used.
   stub(
     'npx',
-    `echo "npx $*${held}" >> "${stubs}/calls"\ncat "${stubs}/tee" >> "${stubs}/install-config" 2>/dev/null\necho "--" >> "${stubs}/install-config"\nsrc=$(sed -n 's/^Dir::Etc::sourcelist "\\(.*\\)";$/\\1/p' "${stubs}/tee" 2>/dev/null)\ncase "$src" in ''|/etc/*) ;; *) echo "$src" >> "${stubs}/sources-path"; cat "$src" >> "${stubs}/sources-seen";; esac\n${next}`
+    `echo "npx $*${held}" >> "${stubs}/calls"\ncat "${stubs}/tee" >> "${stubs}/install-config" 2>/dev/null\necho "--" >> "${stubs}/install-config"\nsrc=$(sed -n 's/^Dir::Etc::sourcelist "\\(.*\\)";$/\\1/p' "${stubs}/tee" 2>/dev/null)\ncase "$src" in ''|/etc/*) ;; *) echo "$src" >> "${stubs}/sources-path"; cat "$src" >> "${stubs}/sources-seen"; list=$(sed -n 's/^URIs: mirror+file:\\(.*\\)$/\\1/p' "$src" | head -n 1); [ -n "$list" ] && cat "$list" >> "${stubs}/mirrors-seen";; esac\n${next}`
   )
   stub('sleep', `echo "$1" >> "${stubs}/sleeps"`)
   // `timeout`: records its bound, then either runs the command or, while `cuts` lasts, stands for
@@ -332,6 +337,7 @@ printf 'Package: %s\\nVersion: %s\\nArchitecture: %s\\n' "$p" "$v" "$a"`
       installConfigs: read('install-config').split('--\n').filter(Boolean),
       bounds: lines('bounds'),
       sourcesSeen: read('sources-seen'),
+      mirrorsSeen: read('mirrors-seen'),
       sourcesPath: read('sources-path').trim(),
       stdout: result.stdout,
       stderr: result.stderr,
@@ -908,7 +914,7 @@ describe('apt-install.sh: the budget and the fallback mirror (AC6)', () => {
     assert.match(run.stdout, /hit its bound \(150s for this mirror, status 124\)/)
     assert.match(
       run.stdout,
-      /Switching from azure\.archive\.ubuntu\.com to the fallback mirror archive\.ubuntu\.com/
+      /Switching from azure\.archive\.ubuntu\.com to the fallback mirror archive\.ubuntu\.com, mirrors\.edge\.kernel\.org for one last attempt/
     )
     // SIGTERM with 5 s grace (a budget of 60 s or more); the two bounds fit the 300 s budget.
     const [primary, repair, fallback] = run.bounds.map(bound)
@@ -926,10 +932,14 @@ describe('apt-install.sh: the budget and the fallback mirror (AC6)', () => {
     // Each bound is counted from the script's start: the fallback's ends, SIGKILL grace included,
     // by the 300 s budget however long the runner mirror took (here the stubs take no time).
     assert.ok(fallback.seconds + fallback.grace <= 300)
-    // The fallback reads a copy of the runner's sources with every mirror swapped, and nothing else.
+    // The fallback reads a copy of the runner's sources with every mirror swapped for a mirror
+    // list (apt tries each listed mirror in turn), and nothing else.
+    const list = /^URIs: (mirror\+file:\/\S+\/mirrors\.txt)$/m.exec(run.sourcesSeen)?.[1]
+    assert.ok(list, run.sourcesSeen)
+    assert.equal(run.sourcesSeen, RUNNER_SOURCES.replace(/^URIs: .*$/gm, `URIs: ${list}`))
     assert.equal(
-      run.sourcesSeen,
-      RUNNER_SOURCES.replace(/^URIs: .*$/gm, 'URIs: http://archive.ubuntu.com/ubuntu')
+      run.mirrorsSeen,
+      'http://archive.ubuntu.com/ubuntu\nhttp://mirrors.edge.kernel.org/ubuntu\n'
     )
     assert.equal(
       run.installConfigs.length,
@@ -972,7 +982,7 @@ describe('apt-install.sh: the budget and the fallback mirror (AC6)', () => {
     assert.equal(run.bounds.length, 3)
     const errors = run.stderr.split('\n').filter((line) => line.startsWith('::error::'))
     assert.deepEqual(errors, [
-      `::error::Package install failed 2 times; the last exit status was 137. Mirrors: azure.archive.ubuntu.com, then the fallback archive.ubuntu.com. Package files held: ${8192 + 1000} bytes in ${archives}, restored files included. Missed cache key: ${KEY}.`,
+      `::error::Package install failed 2 times; the last exit status was 137. Mirrors: azure.archive.ubuntu.com, then the fallback archive.ubuntu.com, mirrors.edge.kernel.org. Package files held: ${8192 + 1000} bytes in ${archives}, restored files included. Missed cache key: ${KEY}.`,
     ])
     assert.doesNotMatch(run.config, /Dir::Etc::source/)
   })
@@ -981,7 +991,11 @@ describe('apt-install.sh: the budget and the fallback mirror (AC6)', () => {
     const { sources, archives } = scratch(t)
     mkdirSync(archives)
     const run = runScript(['--playwright', 'webkit'], {
-      env: { APT_INSTALL_UBUNTU_SOURCES: sources, APT_INSTALL_ARCHIVES: archives },
+      env: {
+        APT_INSTALL_UBUNTU_SOURCES: sources,
+        APT_INSTALL_ARCHIVES: archives,
+        APT_INSTALL_BUDGET_SECONDS: '300',
+      },
       // The pauses are stubbed, so the runner mirror's half of the budget is not spent.
       statuses: [100, 100, 100, 100],
       pauses: '1 2',
@@ -996,7 +1010,7 @@ describe('apt-install.sh: the budget and the fallback mirror (AC6)', () => {
     assert.match(run.calls[3], /holding 0$/)
     assert.match(
       run.stderr,
-      /::error::Package install failed 4 times; the last exit status was 100\. Mirrors: azure\.archive\.ubuntu\.com, then the fallback archive\.ubuntu\.com\. Package files held: 0 bytes in .*, restored files included\. Missed cache key: none\./
+      /::error::Package install failed 4 times; the last exit status was 100\. Mirrors: azure\.archive\.ubuntu\.com, then the fallback archive\.ubuntu\.com, mirrors\.edge\.kernel\.org\. Package files held: 0 bytes in .*, restored files included\. Missed cache key: none\./
     )
   })
 
@@ -1014,7 +1028,8 @@ describe('apt-install.sh: the budget and the fallback mirror (AC6)', () => {
       /no time is left on azure\.archive\.ubuntu\.com for a pause of 45s/
     )
     assert.equal(run.calls.length, 2)
-    assert.ok(run.sourcesSeen.includes('URIs: http://archive.ubuntu.com/ubuntu'))
+    assert.match(run.sourcesSeen, /^URIs: mirror\+file:/m)
+    assert.match(run.mirrorsSeen, /^http:\/\/archive\.ubuntu\.com\/ubuntu$/m)
   })
 
   test('the fallback mirror comes from APT_INSTALL_FALLBACK_MIRROR, and a one-line sources file works', (t) => {
@@ -1027,6 +1042,7 @@ describe('apt-install.sh: the budget and the fallback mirror (AC6)', () => {
       env: {
         APT_INSTALL_UBUNTU_SOURCES: sources,
         APT_INSTALL_FALLBACK_MIRROR: 'https://mirror.example.test/ubuntu/',
+        APT_INSTALL_BUDGET_SECONDS: '300',
       },
       cuts: [{ status: 124 }],
     })
@@ -1040,7 +1056,8 @@ describe('apt-install.sh: the budget and the fallback mirror (AC6)', () => {
   test('a dpkg repair that fails after the cut only warns, and the fallback still runs', (t) => {
     const { sources } = scratch(t)
     const run = runScript(['--playwright', 'webkit'], {
-      env: { APT_INSTALL_UBUNTU_SOURCES: sources },
+      // A 10 s budget waits 1 s for dpkg's lock (budget / 10), so one failed repair is the last.
+      env: { APT_INSTALL_UBUNTU_SOURCES: sources, APT_INSTALL_BUDGET_SECONDS: '10' },
       cuts: [{ status: 124 }, { status: 124 }],
     })
     assert.equal(run.status, 0, run.stderr)
@@ -1067,7 +1084,7 @@ describe('apt-install.sh: the budget and the fallback mirror (AC6)', () => {
 
   test('an unreadable sources file: no fallback attempt, and the error says so', () => {
     const run = runScript(['--playwright', 'webkit'], {
-      env: { APT_INSTALL_CACHE_KEY: KEY },
+      env: { APT_INSTALL_CACHE_KEY: KEY, APT_INSTALL_BUDGET_SECONDS: '300' },
       cuts: [{ status: 124 }],
     })
     assert.equal(run.status, 124)
@@ -1098,12 +1115,101 @@ describe('apt-install.sh: the budget and the fallback mirror (AC6)', () => {
     mkdirSync(archives)
     writeFileSync(path.join(archives, 'libone_1.0_amd64.deb'), 'one')
     const run = runScript(['--playwright', 'webkit'], {
-      env: { APT_INSTALL_UBUNTU_SOURCES: sources, APT_INSTALL_ARCHIVES: archives },
+      env: {
+        APT_INSTALL_UBUNTU_SOURCES: sources,
+        APT_INSTALL_ARCHIVES: archives,
+        APT_INSTALL_BUDGET_SECONDS: '300',
+      },
       index: indexOf([['libone', '1.0', 'amd64', 'one']]),
     })
     assert.equal(run.status, 0)
     assert.match(run.bounds[0], / sudo -n apt-get -o APT::Update::Error-Mode=any update$/)
     assert.match(run.bounds[1], / npx --no-install playwright install-deps webkit$/)
+  })
+
+  // Implementer follow-up to 8.15-review.md H3: the budget and fallback are opt-in, so pr-checks
+  // and share-card-browser-deps keep the old retries; the step that sets a budget gets a dpkg lock
+  // wait inside it, a runner sources file that lists mirrors through mirror+file: is named and
+  // rewritten, and the bytes apt holds are read through sudo (apt's partial/ is 0700 _apt).
+  test('without a budget: the old retries, no bound, no fallback and the old one-line error', (t) => {
+    const { sources } = scratch(t)
+    const run = runScript(['--playwright', 'webkit'], {
+      env: { APT_INSTALL_UBUNTU_SOURCES: sources, APT_INSTALL_CACHE_KEY: KEY },
+      statuses: [100, 100, 7],
+    })
+    assert.equal(run.status, 7)
+    assert.deepEqual(run.bounds, [], 'no attempt runs under timeout')
+    assert.equal(run.calls.length, 3)
+    assert.equal(run.sourcesSeen, '', 'no fallback sources were read')
+    assert.doesNotMatch(run.config, /DPkg::Lock::Timeout/)
+    assert.deepEqual(
+      run.stderr.split('\n').filter((line) => line.startsWith('::error::')),
+      ['::error::Package install failed 3 times; the last exit status was 7.']
+    )
+  })
+
+  test("with a budget, apt waits for dpkg's lock a tenth of it", (t) => {
+    const { sources } = scratch(t)
+    const run = runScript(['--playwright', 'webkit'], {
+      env: { APT_INSTALL_UBUNTU_SOURCES: sources, APT_INSTALL_BUDGET_SECONDS: '300' },
+    })
+    assert.equal(run.status, 0)
+    assert.match(run.installConfigs[0], /^DPkg::Lock::Timeout "30";$/m)
+  })
+
+  test('a runner sources file that lists mirrors through mirror+file: is named and rewritten', (t) => {
+    const { sources } = scratch(t)
+    const listed = path.join(path.dirname(sources), 'apt-mirrors.txt')
+    writeFileSync(
+      listed,
+      '# runner mirrors\nhttp://azure.archive.ubuntu.com/ubuntu/\thttp://archive.ubuntu.com/ubuntu/\n'
+    )
+    writeFileSync(
+      sources,
+      RUNNER_SOURCES.replace(/^URIs: http:\/\/azure\S+$/m, `URIs: mirror+file:${listed}`)
+    )
+    const run = runScript(['--playwright', 'webkit'], {
+      env: {
+        APT_INSTALL_UBUNTU_SOURCES: sources,
+        APT_INSTALL_BUDGET_SECONDS: '300',
+        APT_INSTALL_FALLBACK_MIRROR: 'https://mirror.example.test/ubuntu',
+      },
+      cuts: [{ status: 124 }],
+    })
+    assert.equal(run.status, 0, run.stderr)
+    assert.match(run.stdout, /attempt 1 on azure\.archive\.ubuntu\.com hit its bound/)
+    assert.doesNotMatch(run.sourcesSeen, /mirror\+file:|azure/)
+    assert.equal(
+      (run.sourcesSeen.match(/^URIs: https:\/\/mirror\.example\.test\/ubuntu$/gm) ?? [])
+        .length,
+      2
+    )
+  })
+
+  test('the bytes held are read through sudo, and without it as this user', () => {
+    for (const sudoFails of ['', '1']) {
+      const directory = mkdtempSync(path.join(os.tmpdir(), 'apt-held-'))
+      try {
+        const archives = path.join(directory, 'ubuntu-packages')
+        const run = runScript(['--playwright', 'webkit'], {
+          env: {
+            // No readable sources file, so the cut attempt is the last and the error follows it.
+            APT_INSTALL_ARCHIVES: archives,
+            APT_INSTALL_BUDGET_SECONDS: '300',
+            SUDO_FIND_FAILS: sudoFails,
+          },
+          cuts: [{ status: 124, partial: 4096, deb: 1000 }],
+        })
+        assert.equal(run.status, 124, run.stderr)
+        assert.match(
+          run.stderr,
+          new RegExp(`Package files held: ${4096 + 1000} bytes in ${archives}`),
+          `sudo ${sudoFails ? 'refused' : 'allowed'}`
+        )
+      } finally {
+        rmSync(directory, { recursive: true, force: true })
+      }
+    }
   })
 
   test('refuses a budget, fallback mirror or sources path it cannot trust, before any apt call', () => {

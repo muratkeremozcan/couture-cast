@@ -84,6 +84,7 @@ import {
 import { ageWeatherSnapshot, primeTodayWeather } from './lib/live-font-weather.mjs'
 import { androidAdbBinary } from './lib/android-adb-binary.mjs'
 import { screencapPng } from './lib/live-font-screencap.mjs'
+import { lightStatusBar, statusBarBounds } from './lib/status-bar-appearance.mjs'
 import { createSyncMaestro } from './lib/maestro-driver-sync.mjs'
 
 // Loaded by URL: the manifest module is a recorded input of the leg (evidence-manifest.mjs lists
@@ -355,7 +356,25 @@ async function makeCapture(screenName, stage, scale) {
   })
   persist(capture)
   screenshot(pageImage(capture.file, 0))
+  checkStatusBar(capture, tree)
   return capture
+}
+
+// Story CC-8.15 carry 7: the Expo Go 55 shell baselines paint the status bar black, so this lane
+// checks the light status bar the product draws: in every light Android capture the bar is light
+// with dark icons (scripts/lib/status-bar-appearance.mjs), read from the capture's own
+// screenshot and hierarchy. A dark-scheme capture is not judged here.
+const statusBarChecks = []
+function checkStatusBar(capture, tree) {
+  if (platform !== 'android' || capture.environment?.scheme !== 'light') return
+  const image = pageImage(capture.file, 0)
+  let result
+  try {
+    result = lightStatusBar(fs.readFileSync(path.join(out, image)), statusBarBounds(tree))
+  } catch (error) {
+    result = { light: false, reason: String(error.message).split(':')[0] }
+  }
+  statusBarChecks.push({ image, ...result })
 }
 
 /**
@@ -979,6 +998,15 @@ guard.finish((restoreErrors) => {
       }
     : aggregateVerdict(results, platform)
   if (runError) verdict = { pass: false, reasons: [runError.error, ...verdict.reasons] }
+  const darkBars = statusBarChecks.filter((check) => !check.light)
+  if (darkBars.length)
+    verdict = {
+      pass: false,
+      reasons: [
+        ...verdict.reasons,
+        ...darkBars.map((check) => `status bar: ${check.reason} in ${check.image}`),
+      ],
+    }
   // A device left changed fails the run, whatever the screens showed.
   if (restoreErrors.length)
     verdict = {
@@ -1003,6 +1031,7 @@ guard.finish((restoreErrors) => {
     scalePath,
     wallSeconds: Math.round((Date.now() - started) / 1000),
     verdict,
+    statusBar: statusBarChecks,
     ...(runError ? { error: runError } : {}),
     restoreErrors,
     results,

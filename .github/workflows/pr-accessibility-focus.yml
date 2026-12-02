@@ -1,3 +1,5 @@
+# Learning path Step 118: GitHub Actions cache budget.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 # Story 6.7: the accessibility-focus native module. CI has no development-build
 # lane for the mobile app, so this workflow unit-tests the module's Android side,
 # builds a release Android app that compiles and registers it, and runs its

@@ -58,14 +58,22 @@ const tracked = () =>
 
 // A launcher at a shell command position: line start, after a control operator or `(`, or after a
 // keyword that runs the next word. `~/.gradle` and `gradle.properties` are not launchers.
+// A launcher word anywhere on a shell line: after a wrapper (`timeout 300`, `env`, `VAR=val`,
+// `if`, `!`, `sudo`), quoted (`"$project/gradlew"`) or bare. `~/.gradle`, `gradle.properties` and
+// `gradle-resolution-retry.mjs` are not launchers (8.15-review.md H4.1).
 const SHELL_LAUNCHER =
-  /(?:^|[;&|(]\s*|\b(?:then|do|exec|time|else)\s+)((?:[\w.$"{}/-]*\/)?gradlew?)(?=\s|$|\))/g
-// The retry command right before the launcher, as workflows and scripts spell it.
-const SHELL_WRAPPED = /gradle-resolution-retry\.mjs"?\s+--\s+$/
+  /(?<=^|[\s;&|(!=])["']?((?:[^\s;&|()"']*\/)?gradlew?)["']?(?=$|[\s;&|)])/g
+const SHELL_WRAPPED = /gradle-resolution-retry\.mjs["']?\s+--\s+["']?$/
 
 // A quoted launcher in a Node script: './gradlew', 'gradlew', 'gradle', or a path ending in
 // /gradlew. Wrapped when the argument list before it is the retry script and '--'.
-const NODE_LAUNCHER = /(['"`])((?:[^'"`\n]*\/)?gradlew|gradle)\1/g
+// A string literal (one line) and, inside it, a launcher word: './gradlew', a path ending in
+// /gradlew, or gradle/gradlew as a word of a command string ('gradle -p app test').
+const NODE_STRING = /(['"`])((?:\\.|(?!\1)[^\\\n])*)\1/g
+// The launcher opens the command string, follows a shell operator, or ends a path: prose such as
+// 'the resolved gradle properties' is no call.
+const LAUNCHER_WORD = /(?:^|[;&|]\s*|\/)gradlew?(?=\s|$)/
+const STRING_WRAPPED = /gradle-resolution-retry\.mjs['"]?\s+--\s+\S*gradlew?(?:\s|$)/
 const NODE_WRAPPED =
   /(?:RESOLUTION_RETRY|gradle-resolution-retry\.mjs['"`]?)[^,\n]*,\s*['"`]--['"`]\s*,\s*(?:path\.join\([^)]*?)?$/
 
@@ -89,11 +97,15 @@ function shellLines(text) {
 
 function shellHits(text) {
   const hits = []
-  for (const line of shellLines(text))
-    for (const match of line.matchAll(SHELL_LAUNCHER)) {
-      const before = line.slice(0, match.index + match[0].length - match[1].length)
-      if (!SHELL_WRAPPED.test(before)) hits.push(line)
+  for (const line of shellLines(text)) {
+    // A quoted string with spaces is an argument or a message (`echo "after gradlew --stop"`),
+    // unless it is a command a shell runs (`bash -c "gradle ..."`).
+    const words = line.replace(/(?<!-c\s)(["'])[^"']*\s[^"']*\1/g, '""')
+    for (const match of words.matchAll(SHELL_LAUNCHER)) {
+      const before = words.slice(0, match.index + match[0].indexOf(match[1]))
+      if (!SHELL_WRAPPED.test(before.replace(/["']$/, ''))) hits.push(line)
     }
+  }
   return hits
 }
 
@@ -109,8 +121,12 @@ function nodeCode(text) {
 function nodeHits(text) {
   const code = nodeCode(text)
   const hits = []
-  for (const match of code.matchAll(NODE_LAUNCHER)) {
-    // The call's arguments before the launcher, newlines folded, so a multi-line array reads as one.
+  for (const match of code.matchAll(NODE_STRING)) {
+    const content = match[2]
+    if (!LAUNCHER_WORD.test(content)) continue
+    // A command string that runs the launcher through the retry itself.
+    if (STRING_WRAPPED.test(content)) continue
+    // An argument list whose entries before the launcher are the retry and '--'.
     const before = code
       .slice(Math.max(0, match.index - 400), match.index)
       .replace(/\s+/g, ' ')
@@ -321,6 +337,49 @@ describe('the guard catches each way a bare Gradle call is written', () => {
     assert.deepEqual(hits, [`${file}: scripts.probe:gradle`])
   })
 
+  // 8.15-review.md H4.1: each of these ran Gradle bare and passed the first version of this guard.
+  test('a launcher behind a wrapper, an env prefix, a condition or quotes fails', () => {
+    for (const run of [
+      'timeout --kill-after=10 300 ./gradlew :app:testDebugUnitTest',
+      'JAVA_HOME=/opt/java ./gradlew :app:testDebugUnitTest',
+      'env GRADLE_OPTS=-Xmx2g gradle -p "$project" testDebugUnitTest',
+      'if ./gradlew :app:testDebugUnitTest; then echo ok; fi',
+      '! gradle -p "$project" testDebugUnitTest',
+      '"$project/gradlew" testDebugUnitTest',
+      'sudo -E ./gradlew :app:test',
+      'bash -c "gradle -p app testDebugUnitTest"',
+    ])
+      assert.equal(added({ [workflow]: withStep(run) }).length, 1, run)
+  })
+
+  test('the same calls through the retry pass', () => {
+    for (const run of [
+      'timeout 300 node scripts/ci/gradle-resolution-retry.mjs -- ./gradlew :app:test',
+      'JAVA_HOME=/opt/java node scripts/ci/gradle-resolution-retry.mjs -- "$project/gradlew" test',
+      'if node scripts/ci/gradle-resolution-retry.mjs -- gradle -p "$project" test; then echo ok; fi',
+      'echo "Still running after gradlew --stop"',
+    ])
+      assert.deepEqual(added({ [workflow]: withStep(run) }), [], run)
+  })
+
+  test('a Node command string that runs Gradle bare fails; through the retry it passes', () => {
+    const script = 'scripts/lib/probe-gradle.mjs'
+    assert.deepEqual(
+      added({
+        [script]: [
+          "execSync('./gradlew :app:testDebugUnitTest')",
+          "spawnSync('bash', ['-c', 'cd app && gradle -p . testDebugUnitTest'])",
+          "const note = 'the resolved gradle properties'",
+          "execSync('node scripts/ci/gradle-resolution-retry.mjs -- ./gradlew :app:test')",
+        ].join('\n'),
+      }),
+      [
+        `${script}: execSync('./gradlew :app:testDebugUnitTest')`,
+        `${script}: spawnSync('bash', ['-c', 'cd app && gradle -p . testDebugUnitTest'])`,
+      ]
+    )
+  })
+
   test('an allowlisted call that is removed makes its entry stale', () => {
     const file = 'scripts/ci/stop-gradle-daemons.sh'
     const { stale } = repoWith({
@@ -330,26 +389,89 @@ describe('the guard catches each way a bare Gradle call is written', () => {
   })
 })
 
+// 8.15-review.md H4.1: a workflow that reaches the retry only through a helper script
+// (worklets-staged-gradle.mjs, accessibility-focus-device-tests.sh, share-card-android.sh) needs
+// the same path filters as one that names it.
+/** Every script under scripts/ that runs the retry itself or through scripts it calls or imports. */
+function scriptsReachingRetry() {
+  const scripts = tracked().filter(
+    (file) =>
+      /^scripts\/.+\.(?:mjs|cjs|js|sh)$/.test(file) &&
+      !/\.test\.mjs$|\.spec\.mjs$/.test(file) &&
+      !file.includes('/fixtures/')
+  )
+  const code = new Map(
+    scripts.map((file) => {
+      const text = original(file)
+      return [
+        file,
+        file.endsWith('.sh')
+          ? text
+              .split('\n')
+              .filter((line) => !line.trim().startsWith('#'))
+              .join('\n')
+          : nodeCode(text),
+      ]
+    })
+  )
+  const reaching = new Set(
+    scripts.filter((file) =>
+      /gradle-resolution-retry\.mjs|RESOLUTION_RETRY/.test(code.get(file))
+    )
+  )
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const file of scripts) {
+      if (reaching.has(file)) continue
+      const text = code.get(file)
+      if ([...reaching].some((target) => text.includes(path.posix.basename(target)))) {
+        reaching.add(file)
+        grew = true
+      }
+    }
+  }
+  return reaching
+}
+
 describe('each workflow that runs Gradle rebuilds when the retry changes', () => {
   const RETRY_FILES = [
     RETRY,
     'scripts/lib/transient-resolution-retry.cjs',
     'scripts/ci/gradle/**',
   ]
+  const reaching = [...scriptsReachingRetry()].filter((file) => file !== RETRY)
   const workflows = tracked().filter((file) =>
     /^\.github\/workflows\/[^/]+\.ya?ml$/.test(file)
   )
 
+  test('the helper scripts that reach the retry are found', () => {
+    for (const helper of [
+      'scripts/ci/worklets-staged-gradle.mjs',
+      'scripts/ci/accessibility-focus-device-tests.sh',
+      'scripts/lib/story69-share-sheet.mjs',
+      'scripts/lib/story68-native-build.mjs',
+    ])
+      assert.ok(reaching.includes(helper), `${helper} reaches the retry`)
+  })
+
   for (const file of workflows) {
-    const text = original(file)
-    if (!text.includes('gradle-resolution-retry.mjs')) continue
-    const document = parse(text)
+    const runs = yamlRuns(original(file))
+    const via = runs.includes('gradle-resolution-retry.mjs')
+      ? 'the retry'
+      : reaching.find((helper) => runs.includes(path.posix.basename(helper)))
+    if (!via) continue
+    const document = parse(original(file))
     for (const event of ['pull_request', 'push']) {
       const paths = document.on?.[event]?.paths
       if (!paths) continue
-      test(`${file} ${event} paths`, () => {
-        for (const wanted of RETRY_FILES)
-          assert.ok(paths.includes(wanted), `${file} on.${event}.paths lacks '${wanted}'`)
+      test(`${file} ${event} paths (runs Gradle through ${via})`, () => {
+        const missing = RETRY_FILES.filter((wanted) => !paths.includes(wanted))
+        assert.deepEqual(
+          missing,
+          [],
+          `${file} on.${event}.paths lacks ${missing.join(', ')}`
+        )
       })
     }
   }

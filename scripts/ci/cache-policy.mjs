@@ -1,8 +1,8 @@
 // Learning path Step 118: GitHub Actions cache budget.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 //
-// Story CC-8.15: the one list of every Actions cache key family in this repository, and the rule
-// each family follows. The repository holds 10 GB of cache; past that GitHub evicts the least
+// Story CC-8.15: the rule each Actions cache key family follows. The families themselves are
+// listed once, in scripts/ci/cache-families.mjs (re-exported here). The repository holds 10 GB of cache; past that GitHub evicts the least
 // recently used entries, and on 2026-12-02 that removed main's own entries, so new pull requests
 // missed the weekly Ubuntu package cache and one run spent its whole 600 s package install bound (9a12fced8).
 //
@@ -11,7 +11,7 @@
 //   .github/workflows/actions-cache-refresh.yml). A step that saves one of these keys is
 //   `actions/cache/save` whose `if:` ANDs `github.ref == 'refs/heads/main'`; never the combined
 //   `actions/cache`, whose post step saves on every ref. `setup-gradle` sets `cache-read-only`
-//   explicitly, and only GRADLE_WRITER writes.
+//   explicitly, and only GRADLE_WRITERS write.
 // - PR_SAVED: content that follows the branch (a lockfile, a native fingerprint). A pull request
 //   that changes it saves its own entry, which counts toward the budget and is deleted when the
 //   pull request closes (scripts/ci/prune-actions-cache.mjs --closed-pr).
@@ -25,118 +25,25 @@ import { readFileSync, readdirSync, existsSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
-import { GRADLE_WRITER, GRADLE_WRITER_READ_ONLY } from './gradle-cache-writer.mjs'
+import {
+  ACTION_SAVED,
+  GRADLE_WRITER,
+  GRADLE_WRITER_READ_ONLY,
+  GRADLE_WRITERS,
+  MAIN_ONLY,
+  MAIN_REF,
+  PR_SAVED,
+} from './cache-families.mjs'
 
-export { GRADLE_WRITER, GRADLE_WRITER_READ_ONLY }
-
-export const MAIN_REF = 'refs/heads/main'
-
-/**
- * @typedef {{ script: string, args?: string }} Producer a script whose `run:` output is the key
- * @typedef {{ prefix: string, reason: string, producers: (Producer | string)[] }} Family
- *   producers: a script (dynamic keys), `literal` (the key is written in the step), or the action
- *   that builds the key itself (`gradle/actions/setup-gradle`, `actions/setup-node`, ...).
- */
-
-/** @type {Family[]} */
-export const MAIN_ONLY = [
-  {
-    prefix: 'playwright-',
-    reason:
-      'Playwright browser builds, a function of the lockfile Playwright version only',
-    producers: ['literal'],
-  },
-  {
-    prefix: 'ubuntu-packages-v1-',
-    reason:
-      "WebKit and browser-acceptance Ubuntu package files, keyed by Playwright's package list and the ISO week",
-    producers: [{ script: 'scripts/ci/ubuntu-package-cache.mjs' }],
-  },
-  {
-    prefix: 'supabase-images-v2-',
-    reason:
-      'the local Supabase Docker images, keyed by CLI version, config.toml and the canonical exclude set',
-    producers: [{ script: 'scripts/ci/supabase-image-cache.mjs' }],
-  },
-  {
-    prefix: 'gradle-',
-    reason:
-      "Gradle's dependency, transform and wrapper caches; branch content changes few of them, and a miss downloads through the mirror retry",
-    producers: ['gradle/actions/setup-gradle'],
-  },
-  {
-    prefix: 'robolectric-',
-    reason: 'Robolectric Android runtime jars, keyed by the unit-test build files',
-    producers: ['literal'],
-  },
-  {
-    prefix: 'fashion-clip-',
-    reason: 'the pinned FashionCLIP model snapshot, keyed by its manifest',
-    producers: ['literal'],
-  },
-  {
-    prefix: 'swift-linux-',
-    reason:
-      'Swift build directories of the Linux Swift job, keyed by the Package.swift files',
-    producers: ['literal'],
-  },
-  {
-    prefix: 'openapi-generator-jar-',
-    reason: 'the OpenAPI generator jar, keyed by openapitools.json',
-    producers: ['literal'],
-  },
-  {
-    prefix: 'cc68-native-ios-',
-    reason:
-      'the scanned iOS development client; ios-native runs nightly on main and by dispatch only',
-    producers: [{ script: 'scripts/ci/native-build-cache.mjs', args: '--platform ios' }],
-  },
-  {
-    prefix: 'native-supabase-',
-    reason:
-      'PostgreSQL, Redis, GoTrue and storage-api built from pinned sources for the macOS lanes',
-    producers: [{ script: 'scripts/ci/native-supabase.mjs', args: 'cache-keys' }],
-  },
-  {
-    prefix: 'setup-go-',
-    reason: "Go's module and build caches for GoTrue on the macOS lanes",
-    producers: ['actions/setup-go'],
-  },
-  {
-    prefix: 'node-cache-',
-    reason:
-      "npm's download cache on the macOS jobs that install without node-dependencies",
-    producers: ['actions/setup-node'],
-  },
-]
-
-/** @type {Family[]} */
-export const PR_SAVED = [
-  {
-    prefix: 'node-modules-v1-',
-    reason:
-      'the installed dependency tree, keyed by the lockfile and manifests; a pull request that changes them needs its own tree',
-    producers: ['literal'],
-  },
-  {
-    prefix: 'cc68-native-android-',
-    reason:
-      'the scanned Android development client and share-receive APKs, keyed by the native fingerprint; a pull request that changes native inputs builds its own',
-    producers: [
-      { script: 'scripts/ci/native-build-cache.mjs', args: '--platform android' },
-    ],
-  },
-]
-
-/** @type {Family[]} */
-export const ACTION_SAVED = [
-  {
-    prefix: 'psp-',
-    reason:
-      'playwright-smart-parallelization timing history and pins, saved inside that action, under 50 KB each',
-    producers: ['muratkeremozcan/playwright-smart-parallelization'],
-  },
-]
+export {
+  ACTION_SAVED,
+  GRADLE_WRITER,
+  GRADLE_WRITER_READ_ONLY,
+  GRADLE_WRITERS,
+  MAIN_ONLY,
+  MAIN_REF,
+  PR_SAVED,
+}
 
 /** The family a key or key prefix belongs to, with its class, or null when no list names it. */
 export function classifyKey(key) {
@@ -233,6 +140,26 @@ const SETUP_ACTIONS = {
   'actions/setup-java': 'setup-java-',
 }
 const CACHE_ACTIONS = ['actions/cache', 'actions/cache/restore', 'actions/cache/save']
+
+/**
+ * A setup action's `cache` input. actions/setup-go caches unless told not to (its `cache` input
+ * defaults to true); setup-node and setup-java cache only when `cache` names a package manager.
+ */
+function setupCacheInput(action, step) {
+  if (action === 'gradle/actions/setup-gradle') return undefined
+  const raw = step.with?.cache
+  return action === 'actions/setup-go' && raw === undefined ? true : raw
+}
+const cacheOff = (input) =>
+  input === undefined || input === '' || input === false || input === 'false'
+
+// playwright-smart-parallelization restores its timing history and pins in its plan step and
+// saves them in its finish step.
+const ACTION_CACHE_ACTIONS = [
+  'muratkeremozcan/playwright-smart-parallelization',
+  'muratkeremozcan/playwright-smart-parallelization/finish',
+]
+const ACTION_CACHE_ACTIONS_KEY = 'psp-'
 
 const actionName = (uses) => String(uses ?? '').replace(/@.*$/, '')
 
@@ -356,7 +283,7 @@ export function cacheSteps(files, read) {
       steps.forEach((step, index) => {
         const action = actionName(step?.uses)
         const name = step?.name ?? step?.id ?? `step ${index + 1}`
-        const where = { file, job, step: name }
+        const where = { file, job, step: name, runsOn: body?.['runs-on'] }
         if (CACHE_ACTIONS.includes(action)) {
           const resolved = resolveKey(step.with?.key, {
             steps,
@@ -373,13 +300,8 @@ export function cacheSteps(files, read) {
             saves: action !== 'actions/cache/restore',
           })
         } else if (action in SETUP_ACTIONS) {
-          const input =
-            action === 'gradle/actions/setup-gradle' ? undefined : step.with?.cache
-          if (
-            action !== 'gradle/actions/setup-gradle' &&
-            (input === undefined || input === '')
-          )
-            return
+          const input = setupCacheInput(action, step)
+          if (action !== 'gradle/actions/setup-gradle' && cacheOff(input)) return
           records.push({
             ...where,
             action,
@@ -388,6 +310,17 @@ export function cacheSteps(files, read) {
             if: step.if,
             cache: input,
             readOnly: step.with?.['cache-read-only'],
+            restores: true,
+            saves: true,
+          })
+        } else if (ACTION_CACHE_ACTIONS.includes(action)) {
+          // A third-party action that restores and saves its own cache keys (ACTION_SAVED).
+          records.push({
+            ...where,
+            action,
+            key: ACTION_CACHE_ACTIONS_KEY,
+            keyText: ACTION_CACHE_ACTIONS_KEY,
+            if: step.if,
             restores: true,
             saves: true,
           })
@@ -417,7 +350,11 @@ export function policyViolations(records) {
     if (record.composite) continue
     const found = record.key ? classifyKey(record.key) : null
     const at = `${record.file} job ${record.job} step "${record.step}"`
-    if (!found)
+    // A setup action's own cache (setup-go, setup-node) is in no list since Step 118 dropped those
+    // caches; one that saves off main says so first.
+    if (!found && record.action in SETUP_ACTIONS && !setupCacheMainOnly(record.cache))
+      problems.push(`${at}: ${record.action} cache input saves ${record.key} off main`)
+    else if (!found)
       problems.push(
         `${at}: key ${record.keyText || '(none)'} is in no list of scripts/ci/cache-policy.mjs`
       )
@@ -432,7 +369,9 @@ export function policyViolations(records) {
 /** Why a step that touches a main-only key could save it off main, or null when it cannot. */
 function mainOnlyProblem(record) {
   if (record.action === 'gradle/actions/setup-gradle') {
-    const writer = record.file === GRADLE_WRITER.file && record.job === GRADLE_WRITER.job
+    const writer = GRADLE_WRITERS.some(
+      (one) => record.file === one.file && record.job === one.job
+    )
     const ok = writer
       ? record.readOnly === GRADLE_WRITER_READ_ONLY
       : record.readOnly === true || record.readOnly === 'true'
@@ -458,7 +397,7 @@ export function staleFamilies(records) {
       .filter((record) => record.key)
       .map((record) => classifyKey(record.key)?.family.prefix)
   )
-  return [...MAIN_ONLY, ...PR_SAVED]
+  return [...MAIN_ONLY, ...PR_SAVED, ...ACTION_SAVED]
     .map((family) => family.prefix)
     .filter((prefix) => !used.has(prefix))
 }
@@ -472,24 +411,33 @@ function restoringJobs(records) {
         ...(byAction.get(path.dirname(record.file)) ?? []),
         record,
       ])
-  const callers = (dir, seen = new Set()) => {
+  // A composite step guarded to Linux (node-dependencies restores only there) is reached only from
+  // jobs that run on Linux; a runner expression that names only macOS or Windows runners does not.
+  const runsOnLinux = (record) => {
+    const runsOn = [record.runsOn ?? ''].flat().join(' ')
+    return !/macos|windows/i.test(runsOn) || /ubuntu|linux/i.test(runsOn)
+  }
+  const callers = (dir, linuxOnly, seen = new Set()) => {
     if (seen.has(dir)) return []
     seen.add(dir)
     return records
       .filter((record) => record.composite && record.uses === dir)
       .flatMap((record) =>
         record.job === '(composite)'
-          ? callers(path.dirname(record.file), seen)
-          : [`${path.basename(record.file)}:${record.job}`]
+          ? callers(path.dirname(record.file), linuxOnly, seen)
+          : !linuxOnly || runsOnLinux(record)
+            ? [`${path.basename(record.file)}:${record.job}`]
+            : []
       )
   }
   const jobs = new Map()
   for (const record of records) {
     if (record.composite || !record.key || !record.restores) continue
     const prefix = classifyKey(record.key)?.family.prefix ?? record.key
+    const linuxOnly = /runner\.os\s*==\s*'Linux'/.test(String(record.if ?? ''))
     const names =
       record.job === '(composite)'
-        ? callers(path.dirname(record.file))
+        ? callers(path.dirname(record.file), linuxOnly)
         : [`${path.basename(record.file)}:${record.job}`]
     jobs.set(prefix, new Set([...(jobs.get(prefix) ?? []), ...names]))
   }
@@ -500,7 +448,7 @@ function restoringJobs(records) {
  * The AC1 inventory as a Markdown table: family, class, measured size per ref from a cache
  * listing (`id ref key bytes created accessed`, tab separated), and the jobs that restore it.
  */
-export function inventoryMarkdown(records, listing = '') {
+export function inventoryMarkdown(records, listing = '', { summary = false } = {}) {
   const sizes = new Map()
   for (const line of listing.split('\n').filter(Boolean)) {
     const [, ref, key, bytes] = line.split('\t')
@@ -525,9 +473,14 @@ export function inventoryMarkdown(records, listing = '') {
         .map(([ref, bytes]) => `${ref} ${gb(bytes)}`)
         .join('; ')
       const restorers = [...(jobs.get(family.prefix) ?? [])].sort()
+      // The summary names each family's workflows and counts its jobs, for a readable table.
+      const workflows = [...new Set(restorers.map((job) => job.split(':')[0]))]
+      const restoredBy = summary
+        ? `${restorers.length} jobs in ${workflows.length} workflows`
+        : restorers.join(', ')
       rows.push(
         `| \`${family.prefix}\` | ${kind} | ${measured || 'none listed'} | ${savers} | ${
-          restorers.join(', ') || '-'
+          restoredBy || '-'
         } |`
       )
     }
@@ -538,9 +491,14 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.a
   const root = fileURLToPath(new URL('../../', import.meta.url))
   const read = (file) => readFileSync(path.join(root, file), 'utf8')
   const records = cacheSteps(cacheFiles(root), read)
-  const [command, listing] = process.argv.slice(2)
+  const [command, ...rest] = process.argv.slice(2)
+  const listing = rest.find((arg) => !arg.startsWith('--'))
   if (command === 'inventory') {
-    console.log(inventoryMarkdown(records, listing ? readFileSync(listing, 'utf8') : ''))
+    console.log(
+      inventoryMarkdown(records, listing ? readFileSync(listing, 'utf8') : '', {
+        summary: rest.includes('--summary'),
+      })
+    )
   } else if (command === 'check') {
     const problems = [
       ...policyViolations(records),
@@ -550,7 +508,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.a
     process.exit(problems.length ? 1 : 0)
   } else {
     console.error(
-      'usage: node scripts/ci/cache-policy.mjs inventory [listing.tsv] | check'
+      'usage: node scripts/ci/cache-policy.mjs inventory [listing.tsv] [--summary] | check'
     )
     process.exit(2)
   }

@@ -5,6 +5,8 @@
 // rules and the iOS flow syntax on Linux, each on its own lane, and every Swift test step fails
 // when nothing ran. The watchOS suite runs only on macOS, nightly in watchos-native.yml, with
 // WATCHOS_REQUIRE_BUILD=1, so its native builds can never be skipped in silence.
+// Learning path Step 118: GitHub Actions cache budget.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -34,7 +36,15 @@ describe('the Linux Swift rules job', () => {
     assert.match(linux.container, /^swift:\d+\.\d+\.\d+-noble$/)
     assert.ok(linux['timeout-minutes'] > 0 && linux['timeout-minutes'] <= 20)
     assert.equal(linux['continue-on-error'], undefined)
-    assert.ok(linux.steps.every((step) => step['continue-on-error'] === undefined))
+    // Story CC-8.15: only the main save of the Swift build cache may continue on error.
+    assert.ok(
+      linux.steps.every(
+        (step) =>
+          step['continue-on-error'] === undefined ||
+          (String(step.uses).startsWith('actions/cache/save@') &&
+            /github\.ref == 'refs\/heads\/main'/.test(String(step.if)))
+      )
+    )
     assert.deepEqual(
       linux.steps
         .filter((step) => /swift test/.test(step.run ?? ''))

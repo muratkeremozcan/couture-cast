@@ -1,3 +1,5 @@
+# Learning path Step 118: GitHub Actions cache budget.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 name: Share-card native originals
 # Pull requests run the browser lane and the lanes gate only. Every device lane takes over an hour,
 # so the Android lanes run on main, nightly and on demand, and the iOS lanes, which need macOS,
@@ -283,8 +285,11 @@ jobs:
           rm -rf "$RUNNER_TEMP/cc68-apk"
           unzip -q "${{ steps.native_key.outputs.path }}" -d "$RUNNER_TEMP/cc68-apk"
           node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/cc68-apk" "$CC68_HARNESS_DIR"
+      # Main only (scripts/ci/cache-policy.mjs MAIN_ONLY): these device lanes run on main pushes,
+      # nightly and by dispatch; a dispatch of another branch builds its client and saves none.
       - name: Save the development client of this fingerprint
-        if: ${{ !cancelled() && steps.apk_scan.outcome == 'success' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.apk_scan.outcome == 'success' }}
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.native_key.outputs.path }}
@@ -547,8 +552,11 @@ jobs:
           rm -rf "$RUNNER_TEMP/cc68-apk"
           unzip -q "${{ steps.native_key.outputs.path }}" -d "$RUNNER_TEMP/cc68-apk"
           node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/cc68-apk" "$CC68_HARNESS_DIR"
+      # Main only (scripts/ci/cache-policy.mjs MAIN_ONLY): these device lanes run on main pushes,
+      # nightly and by dispatch; a dispatch of another branch builds its client and saves none.
       - name: Save the development client of this fingerprint
-        if: ${{ !cancelled() && steps.apk_scan.outcome == 'success' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.apk_scan.outcome == 'success' }}
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.native_key.outputs.path }}
@@ -601,7 +609,8 @@ jobs:
           node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/cc69-share-receive" "$CC68_HARNESS_DIR"
       - name: Save the share-receive APKs of this fingerprint
         id: share_receive_save
-        if: ${{ !cancelled() && steps.share_receive_scan.outcome == 'success' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.share_receive_scan.outcome == 'success' }}
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: *share_receive_files
@@ -618,16 +627,17 @@ jobs:
           ls -l /dev/kvm
           test -r /dev/kvm && test -w /dev/kvm
       - *android_system_image
-      # The share-sheet lane runs only with both share-receive APKs restored or built and scanned;
+      # The share-sheet lane runs only with both share-receive APKs restored or built and scanned
+      # (the scan, since a dispatch off main saves nothing);
       # CC68_SHARE_RECEIVE_PREBUILT tells share-sheet to install them without building.
       - name: Android isolated native journey
         timeout-minutes: ${{ matrix.journey_timeout }}
-        if: ${{ !cancelled() && (steps.native_build.outcome == 'success' || steps.native_cache.outputs.cache-hit == 'true') && steps.share_receive_key.outcome == 'success' && (steps.share_receive_key.outputs.key == '' || steps.share_receive_cache.outputs.cache-hit == 'true' || steps.share_receive_save.outcome == 'success') && steps.android_sdk_packages.outcome == 'success' && steps.kvm.outcome == 'success' && steps.emulator_image.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.native_build.outcome == 'success' || steps.native_cache.outputs.cache-hit == 'true') && steps.share_receive_key.outcome == 'success' && (steps.share_receive_key.outputs.key == '' || steps.share_receive_cache.outputs.cache-hit == 'true' || steps.share_receive_scan.outcome == 'success') && steps.android_sdk_packages.outcome == 'success' && steps.kvm.outcome == 'success' && steps.emulator_image.outcome == 'success' }}
         uses: reactivecircus/android-emulator-runner@v2
         env:
           CC68_ANDROID_API: ${{ matrix.api }}
           CC68_ANDROID_SUITE: ${{ matrix.suite }}
-          CC68_SHARE_RECEIVE_PREBUILT: ${{ (steps.share_receive_cache.outputs.cache-hit == 'true' || steps.share_receive_save.outcome == 'success') && '1' || '0' }}
+          CC68_SHARE_RECEIVE_PREBUILT: ${{ (steps.share_receive_cache.outputs.cache-hit == 'true' || steps.share_receive_scan.outcome == 'success') && '1' || '0' }}
         with:
           api-level: ${{ matrix.api }}
           avd-name: cc68-api${{ matrix.api }}
@@ -799,7 +809,6 @@ jobs:
         timeout-minutes: 12
         env:
           APT_INSTALL_ARCHIVES: ${{ steps.ubuntu_packages_key.outputs.path }}
-          APT_INSTALL_CACHE_KEY: ${{ steps.ubuntu_packages_key.outputs.key }}
         run: |
           node scripts/ci/node-test-gate.mjs browser-deps
           node scripts/ci/share-card-browser-deps.mjs
@@ -808,6 +817,7 @@ jobs:
       # request restores them and saves none.
       - name: Save the Ubuntu package files
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.ubuntu_packages_key.outcome == 'success' && steps.ubuntu_packages_cache.outputs.cache-hit != 'true' && steps.browser_deps.outcome == 'success' }}
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           key: ${{ steps.ubuntu_packages_key.outputs.key }}

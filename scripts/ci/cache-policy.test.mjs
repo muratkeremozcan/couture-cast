@@ -18,6 +18,7 @@ import { parse } from 'yaml'
 import {
   ACTION_SAVED,
   GRADLE_WRITER,
+  GRADLE_WRITERS,
   GRADLE_WRITER_READ_ONLY,
   MAIN_ONLY,
   PR_SAVED,
@@ -114,22 +115,61 @@ describe('AC2: main saves every main-only family and pull requests save none', (
     assert.deepEqual(missing, [], `main-only families nothing saves on main: ${missing}`)
   })
 
-  test('exactly one setup-gradle step writes, the named writer, and only on main', () => {
+  // Two writers, each on main only: the app's Gradle 9 caches (android-native release builds)
+  // and the Gradle 8.14.3 Robolectric unit-test projects (the Monday refresh). Every other
+  // setup-gradle step reads.
+  test('the setup-gradle writers are exactly GRADLE_WRITERS, each only on main', () => {
     const gradle = records.filter(
       (record) => record.action === 'gradle/actions/setup-gradle'
     )
-    assert.ok(gradle.length > 1, 'the scan sees the setup-gradle steps')
+    assert.ok(gradle.length > 2, 'the scan sees the setup-gradle steps')
     const writers = gradle.filter(
       (record) => record.readOnly !== true && record.readOnly !== 'true'
     )
+    const byPlace = (a, b) => `${a.file}|${a.job}`.localeCompare(`${b.file}|${b.job}`)
     assert.deepEqual(
-      writers.map((record) => ({
-        file: record.file,
-        job: record.job,
-        readOnly: record.readOnly,
-      })),
-      [{ ...GRADLE_WRITER, readOnly: GRADLE_WRITER_READ_ONLY }]
+      writers
+        .map((record) => ({
+          file: record.file,
+          job: record.job,
+          readOnly: record.readOnly,
+        }))
+        .sort(byPlace),
+      GRADLE_WRITERS.map(({ file, job }) => ({
+        file,
+        job,
+        readOnly: GRADLE_WRITER_READ_ONLY,
+      })).sort(byPlace)
     )
+    assert.equal(GRADLE_WRITERS.length, 2)
+    assert.deepEqual(GRADLE_WRITER, GRADLE_WRITERS[0])
+  })
+
+  test('the Robolectric readers restore the Robolectric writer entry by its cache key job', () => {
+    const robolectric = GRADLE_WRITERS.find(
+      (writer) => writer.job === 'robolectric-gradle'
+    )
+    assert.ok(robolectric, 'the Robolectric writer is listed')
+    const jobEnv = (file, job) => parse(read(file)).jobs[job]?.env ?? {}
+    const writerEnv = jobEnv(robolectric.file, robolectric.job)
+    assert.equal(writerEnv.GRADLE_BUILD_ACTION_CACHE_KEY_JOB, robolectric.cacheKeyJob)
+    for (const file of [
+      '.github/workflows/pr-share-native-unit.yml',
+      '.github/workflows/pr-task-manager-migration.yml',
+      '.github/workflows/pr-text-layout-probe.yml',
+    ]) {
+      const env = jobEnv(file, 'robolectric')
+      assert.equal(
+        env.GRADLE_BUILD_ACTION_CACHE_KEY_JOB,
+        writerEnv.GRADLE_BUILD_ACTION_CACHE_KEY_JOB,
+        file
+      )
+      assert.equal(
+        env.GRADLE_BUILD_ACTION_CACHE_KEY_JOB_INSTANCE,
+        writerEnv.GRADLE_BUILD_ACTION_CACHE_KEY_JOB_INSTANCE,
+        file
+      )
+    }
   })
 
   describe('the Monday refresh puts the weekly keys on main before pull requests ask', () => {
@@ -441,5 +481,76 @@ describe('AC1: the inventory names each family, its size per ref and its restore
     assert.doesNotMatch(table, /and \d+ more/)
     for (const family of [...MAIN_ONLY, ...PR_SAVED, ...ACTION_SAVED])
       assert.ok(row(family.prefix), `the inventory has a row for ${family.prefix}`)
+  })
+})
+
+// Antigravity review of CC-8.15 (8.15-review.md H4.4, M4, M5).
+describe('review follow-ups', () => {
+  const records = recordsWith()
+
+  // actions/setup-go caches by default (`cache: true` unless set), unlike setup-node and
+  // setup-java, so a setup-go step with no cache input saves on every ref.
+  test('setup-go with no cache input counts as a save of setup-go-', () => {
+    assert.deepEqual(
+      added({
+        [PROBE]: probe(
+          '      - name: Go\n        uses: actions/setup-go@v5\n        with:\n          go-version-file: go.mod\n'
+        ),
+      }),
+      [
+        `${PROBE} job probe step "Go": actions/setup-go cache input saves setup-go- off main`,
+      ]
+    )
+    assert.deepEqual(
+      added({
+        [PROBE]: probe(
+          '      - name: Go\n        uses: actions/setup-go@v5\n        with:\n          go-version-file: go.mod\n          cache: false\n'
+        ),
+      }),
+      []
+    )
+  })
+
+  // A main save that loses a race for its key, or meets a cache service error, must not turn a
+  // green main job red; the refresh workflow's own lookup steps still fail when an entry is missing.
+  test('every save of a main-only key continues on error', () => {
+    const steps = new Map()
+    for (const file of repoFiles) {
+      const document = parse(read(file)) ?? {}
+      const jobs = document.jobs
+        ? Object.entries(document.jobs)
+        : [['(composite)', { steps: document.runs?.steps ?? [] }]]
+      for (const [job, body] of jobs)
+        (body?.steps ?? []).forEach((step, index) =>
+          steps.set(
+            `${file}|${job}|${step?.name ?? step?.id ?? `step ${index + 1}`}`,
+            step
+          )
+        )
+    }
+    const strict = records
+      .filter((record) => record.action === 'actions/cache/save' && record.key)
+      .filter((record) => classifyKey(record.key)?.kind === 'main-only')
+      .filter(
+        (record) =>
+          steps.get(`${record.file}|${record.job}|${record.step}`)?.[
+            'continue-on-error'
+          ] !== true
+      )
+      .map((record) => `${record.file} job ${record.job} step "${record.step}"`)
+    assert.deepEqual(strict, [])
+  })
+
+  // AC8: the policy spec and every workflow or action it governs carry the Step 118 cross-link.
+  test('every workflow and action with a cache step carries the Step 118 cross-link', () => {
+    const link =
+      '# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget'
+    const files = [
+      ...new Set(records.filter((record) => !record.composite).map((r) => r.file)),
+    ]
+    assert.deepEqual(
+      files.filter((file) => !read(file).includes(link)),
+      []
+    )
   })
 })

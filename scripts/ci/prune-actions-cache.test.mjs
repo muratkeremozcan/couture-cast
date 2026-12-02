@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
 import { GRADLE_WRITER } from './gradle-cache-writer.mjs'
 import {
+  cacheGroup,
   cachesToPrune,
   closedPullRequestCaches,
   closedPullRequestNumber,
@@ -469,5 +470,161 @@ describe('the prune workflow', () => {
     const group = String(workflow.concurrency?.group ?? '')
     assert.match(group, /github\.event\.pull_request\.number/)
     assert.equal(workflow.concurrency['cancel-in-progress'], false)
+  })
+})
+
+// Antigravity review of CC-8.15 (8.15-review.md H2, L2) and the implementer's follow-up.
+describe('review follow-ups: the prune never strands main or stops on one failure', () => {
+  const home = (job, sha = 'abc') =>
+    `gradle-home-v1|Linux-X64|${job}[e9490c29e4e74637a8e90caa860554ab]-${sha}`
+  const dated = (id, ref, key, createdMsAgo, readMsAgo) => ({
+    ...cache(id, ref, key, readMsAgo),
+    created_at: at(createdMsAgo),
+  })
+
+  test('while main holds no release writer home, the other Gradle homes stay', () => {
+    const caches = [
+      cache(1, 'refs/heads/main', home('android'), 60_000),
+      cache(2, 'refs/heads/main', home('android-robolectric'), 60_000),
+    ]
+    assert.deepEqual(cachesToPrune(caches, new Set(), now), [])
+    const withWriter = [
+      ...caches,
+      cache(3, 'refs/heads/main', home(GRADLE_WRITER.job), 60_000),
+    ]
+    assert.deepEqual(
+      cachesToPrune(withWriter, new Set(), now).map(({ id }) => id),
+      [1, 2]
+    )
+  })
+
+  test('an idle main-only entry stays when it is the newest of its group; older ones go', () => {
+    const idle = STALE_AFTER_MS + 3_600_000
+    const caches = [
+      // This and last week's WebKit packages: one group, the newer stays though nobody read it.
+      dated(
+        1,
+        'refs/heads/main',
+        'ubuntu-packages-v1-Linux-X64-ubuntu26.04-playwright1.64.1-webkit-2026-W48',
+        9 * 86_400_000,
+        idle
+      ),
+      dated(
+        2,
+        'refs/heads/main',
+        'ubuntu-packages-v1-Linux-X64-ubuntu26.04-playwright1.64.1-webkit-2026-W49',
+        2 * 86_400_000,
+        idle
+      ),
+      // A branch-content key on main is pruned when idle, newest or not.
+      dated(
+        3,
+        'refs/heads/main',
+        'node-modules-v1-Linux-X64-f4931ae2981415f409845d49c6ceb22b3c9db63475ad68c93bdd12f492733dc8',
+        3 * 86_400_000,
+        idle
+      ),
+      // An idle main-only key on a pull request ref is not main's copy.
+      dated(
+        4,
+        'refs/pull/350/merge',
+        'playwright-Linux-55bfe13268c771a56b06b30d3079eb072685427c722084e325f63d556cb87133-false',
+        3 * 86_400_000,
+        idle
+      ),
+    ]
+    assert.deepEqual(
+      cachesToPrune(caches, new Set([350]), now).map(({ id }) => id),
+      [1, 3, 4]
+    )
+  })
+
+  test('cacheGroup drops the content hash and the ISO week, so successive keys share a group', () => {
+    assert.equal(
+      cacheGroup(
+        'ubuntu-packages-v1-Linux-X64-ubuntu26.04-playwright1.64.1-webkit-2026-W49'
+      ),
+      cacheGroup(
+        'ubuntu-packages-v1-Linux-X64-ubuntu26.04-playwright1.64.1-webkit-2026-W48'
+      )
+    )
+    assert.equal(
+      cacheGroup('gradle-dependencies-v1-35526eace5d629ab8f6b7223e6709b87'),
+      cacheGroup('gradle-dependencies-v1-8782db0950ee4b812cd89dabb9c09461')
+    )
+    assert.notEqual(
+      cacheGroup('gradle-dependencies-v1-35526eace5d629ab'),
+      cacheGroup('gradle-transforms-v1-35526eace5d629ab')
+    )
+  })
+
+  test('a transient delete is retried once; one that keeps failing does not stop the rest', async () => {
+    const statuses = { 51: [503, 204], 52: [500, 502], 53: [204] }
+    const removed = []
+    const client = {
+      list: async () =>
+        [51, 52, 53].map((id) => ({
+          id,
+          ref: 'refs/pull/348/merge',
+          key: `k${id}`,
+          size_in_bytes: 10,
+        })),
+      remove: async (id) => {
+        removed.push(id)
+        const next = statuses[id].shift()
+        if (next === undefined) throw new Error('fetch failed')
+        return next
+      },
+    }
+    const lines = []
+    await assert.rejects(
+      deleteClosedPullRequestCaches(348, { client, log: (line) => lines.push(line) }),
+      /^Error: ::error::Could not delete 1 of 3 cache entries of pull request #348: 52 returned 502\.$/
+    )
+    assert.deepEqual(removed, [51, 51, 52, 52, 53])
+    assert.match(
+      lines.at(-1),
+      /Deleted 2 cache entries .*\(20 bytes\) freed; 0 already gone; 1 failed\./
+    )
+  })
+
+  test('a network error reads as transient and is retried once', async () => {
+    let calls = 0
+    const client = {
+      list: async () => [
+        { id: 61, ref: 'refs/pull/348/merge', key: 'k', size_in_bytes: 5 },
+      ],
+      remove: async () => {
+        calls += 1
+        if (calls === 1) throw new Error('The operation was aborted due to timeout')
+        return 204
+      },
+    }
+    const result = await deleteClosedPullRequestCaches(348, {
+      client,
+      log: () => undefined,
+    })
+    assert.deepEqual(result, { deleted: 1, gone: 0, freed: 5 })
+    assert.equal(calls, 2)
+  })
+
+  test('every request carries a timeout signal', async () => {
+    const signals = []
+    const fetchImpl = async (url, init = {}) => {
+      signals.push(init.signal)
+      return init.method === 'DELETE'
+        ? { status: 204, ok: true }
+        : { status: 200, ok: true, json: async () => ({ actions_caches: [] }) }
+    }
+    const client = githubCacheClient({
+      repository: 'o/r',
+      token: 't',
+      fetchImpl,
+      requestTimeoutMs: 1234,
+    })
+    await client.list('refs/pull/1/merge')
+    await client.remove(9)
+    assert.equal(signals.length, 2)
+    for (const signal of signals) assert.ok(signal instanceof AbortSignal)
   })
 })

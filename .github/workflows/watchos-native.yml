@@ -1,3 +1,5 @@
+# Learning path Step 118: GitHub Actions cache budget.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 name: watchOS native
 
 # macOS runs nightly and on demand only (owner rule, 2026-11-13: no macOS job on a pull request or
@@ -29,9 +31,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version-file: '.nvmrc'
-          # Main only (Step 118, scripts/ci/cache-policy.mjs MAIN_ONLY): the nightly run on main
-          # keeps npm's download cache; a dispatch of another ref neither restores nor saves it.
-          cache: ${{ github.ref == 'refs/heads/main' && 'npm' || '' }}
+          # No npm download cache (Story CC-8.15, Step 118): this nightly job downloads its
+          # packages; the entry only took room from the repository's 10 GB budget.
 
       - name: Install dependencies
         run: npm ci

@@ -165,6 +165,7 @@ jobs:
 
       - name: Save the Swift build directories
         if: ${{ !cancelled() && steps.share_rules.outcome == 'success' && steps.photo_save_rules.outcome == 'success' && steps.focus_rules.outcome == 'success' && github.ref == 'refs/heads/main' && steps.swift_cache.outputs.cache-hit != 'true' }}
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: |

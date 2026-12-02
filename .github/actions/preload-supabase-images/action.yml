@@ -1,3 +1,5 @@
+# Learning path Step 118: GitHub Actions cache budget.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 # Story 6.14 follow-up: loading the cached Supabase images took about 77 s of every job that
 # starts a local Supabase, on the path before the start. Callers run this right after
 # checkout: it restores the image cache and loads it in the background while the

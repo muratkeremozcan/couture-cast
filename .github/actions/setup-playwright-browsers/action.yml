@@ -47,7 +47,7 @@ runs:
     # 2026-11-16 sign-in loop and header overflow were seen in iPhone Safari. Its Ubuntu packages
     # are not on the hosted image, so they install through apt-install.sh, bounded.
     # The package install holds itself to 300 s (APT_INSTALL_BUDGET_SECONDS): half on the runner's
-    # mirror, then one attempt on the fallback mirror. A miss on main's package cache that meets a
+    # mirror, then one attempt on the fallback mirrors. A miss on main's package cache that meets a
     # slow mirror (9a12fced8 spent its whole 600 s here) now fails inside that bound with an
     # ::error:: naming the mirrors, the package bytes held and the missed key. The outer 330 s
     # timeout is only a backstop.

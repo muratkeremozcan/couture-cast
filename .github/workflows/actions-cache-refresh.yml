@@ -15,6 +15,9 @@
 #                      contract-testing restores but never saves (its step skips pushes).
 #   share-card-packages  the browser-acceptance Ubuntu packages (pr-share-card-native.yml).
 #   supabase-images    the one canonical Supabase image set (start-local-supabase).
+#   robolectric-gradle Gradle 8.14.3's dependencies for the standalone Robolectric unit-test
+#                      projects (pr-share-native-unit, pr-task-manager-migration,
+#                      pr-text-layout-probe), the one writer of that key (GRADLE_WRITERS).
 #
 # A dispatch from another ref runs the same steps and saves nothing; its lookups are skipped.
 name: Actions cache refresh
@@ -70,6 +73,7 @@ jobs:
 
       - name: Save the OpenAPI generator jar
         if: ${{ github.ref == 'refs/heads/main' && steps.openapi_jar.outputs.cache-hit != 'true' && steps.openapi_download.outcome == 'success' }}
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: node_modules/@openapitools/openapi-generator-cli/versions
@@ -153,11 +157,11 @@ jobs:
         timeout-minutes: 12
         env:
           APT_INSTALL_ARCHIVES: ${{ steps.ubuntu_packages_key.outputs.path }}
-          APT_INSTALL_CACHE_KEY: ${{ steps.ubuntu_packages_key.outputs.key }}
         run: node scripts/ci/share-card-browser-deps.mjs
 
       - name: Save the Ubuntu package files
         if: ${{ github.ref == 'refs/heads/main' && steps.ubuntu_packages_cache.outputs.cache-hit != 'true' && steps.browser_deps.outcome == 'success' }}
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           key: ${{ steps.ubuntu_packages_key.outputs.key }}
@@ -265,3 +269,56 @@ jobs:
             fi
           done
           exit "$missing"
+
+  # The one writer of the Gradle 8.14.3 cache the Robolectric unit-test jobs restore: the same key
+  # job and instance as theirs (GRADLE_BUILD_ACTION_CACHE_KEY_JOB and _JOB_INSTANCE, read by
+  # setup-gradle v4's cache-key.ts), so they restore this entry first. It runs the three projects'
+  # tests through the mirror retry, which resolves every dependency they compile and run with.
+  robolectric-gradle:
+    name: Gradle 8.14.3 cache of the Robolectric unit-test projects
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GRADLE_BUILD_ACTION_CACHE_KEY_JOB: robolectric-unit-tests
+      GRADLE_BUILD_ACTION_CACHE_KEY_JOB_INSTANCE: gradle-8.14.3
+    steps:
+      - uses: actions/checkout@v4
+
+      # The task manager project resolves expo-task-manager and expo-modules-core from the
+      # installed packages.
+      - name: Setup Node environment
+        uses: ./.github/actions/install
+        with:
+          install-command: npm ci
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platforms;android-36
+
+      # Artifact transforms stay out of the cache, like the release build writer's.
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          gradle-home-cache-excludes: |
+            caches/transforms-4
+            caches/*/transforms
+
+      - name: Resolve and run the Robolectric unit-test projects
+        run: |
+          set -euo pipefail
+          for project in \
+            apps/mobile/modules/share-card-native-share/android/unit-tests \
+            apps/mobile/modules/task-manager-migration/android/unit-tests \
+            apps/mobile/modules/text-layout-probe/android/unit-tests; do
+            node scripts/ci/gradle-resolution-retry.mjs -- \
+              gradle -p "$project" testDebugUnitTest --console=plain
+          done
