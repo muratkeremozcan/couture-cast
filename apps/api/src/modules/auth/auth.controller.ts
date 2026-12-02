@@ -15,15 +15,15 @@ import {
 import {
   federatedSignupInputSchema,
   guardianConsentInputSchema,
-  signupInputSchema,
 } from '../../contracts/http'
 import { AuthService } from './auth.service'
 import { AuthContext, Roles } from './security.decorators'
 import { parseBearerToken, RequestAuthGuard, RolesGuard } from './security.guards'
 
 /**
- * Story 6.17 D3: the federated endpoints act on a Supabase identity that has no app account
- * yet, so they take the raw bearer instead of RequestAuthGuard's app identity.
+ * Story 6.17 D3: the signup endpoints act on a Supabase identity that has no app account
+ * yet, so they take the raw bearer instead of RequestAuthGuard's app identity. Story 8.1:
+ * email code and Google identities both sign up here; no route accepts an unproven address.
  */
 function requireBearer(authorization: string | string[] | undefined) {
   const token = parseBearerToken(authorization)
@@ -36,16 +36,6 @@ import { GuardianConsentPolicyGuard } from './guardian-consent-policy'
 @Controller('/api/v1/auth')
 export class AuthController {
   constructor(@Inject(AuthService) private readonly authService: AuthService) {}
-
-  @Post('signup')
-  signUp(@Body() payload: unknown) {
-    const parsed = signupInputSchema.safeParse(payload)
-    if (!parsed.success) {
-      throw new BadRequestException('Invalid signup payload')
-    }
-
-    return this.authService.signUp(parsed.data)
-  }
 
   @Get('signup/federated')
   federatedSignupStatus(@Headers('authorization') authorization?: string | string[]) {

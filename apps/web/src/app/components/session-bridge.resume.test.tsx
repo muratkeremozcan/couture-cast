@@ -204,7 +204,8 @@ describe('W-RESUME: a stored identity without an account returns to the finish s
   })
 
   // The legal pages too: Google's consent screen and the finish step link to them mid-signup.
-  it.each(['/signup/finish', '/auth/callback', '/privacy', '/terms'])(
+  // Story 8.1 AC7: a guardian who proved the invited address stays on the invitation.
+  it.each(['/signup/finish', '/auth/callback', '/privacy', '/terms', '/guardian/accept'])(
     'leaves %s alone',
     async (path) => {
       at(path)

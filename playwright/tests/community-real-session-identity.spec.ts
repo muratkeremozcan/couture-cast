@@ -17,6 +17,7 @@ import {
   verifyRealCommunityOtp,
 } from '../support/helpers/community-real-session'
 import { expectCommunityFeedLoaded } from '../support/helpers/community-session'
+import { finishSignup } from '../support/helpers/verified-signup'
 
 const skipReason = realSessionSkipReason()
 test.skip(Boolean(skipReason), skipReason ?? '')
@@ -44,7 +45,7 @@ function recordProbe(name: string, result: Record<string, unknown>) {
 }
 
 test(
-  'N1 a verified Auth identity without an app account is denied by the sign-in UI',
+  'N1 a verified Auth identity without an app account gets no app access and is sent to the finish step',
   // The 401 profile response is the subject of this test. The auto networkErrorMonitor
   // fixture would otherwise fail the test before its assertions run.
   { annotation: [{ type: 'skipNetworkMonitoring' }] },
@@ -64,13 +65,27 @@ test(
     await page.locator('input[name="code"]').fill(readGeneratedCommunityCode(account))
     await page.locator('button[type="submit"]').click()
 
+    // Story 8.1: a verified identity with no account is a signup in progress. The API still
+    // gives it nothing (401), and the sign-in door sends it to the finish step for the
+    // birthdate instead of a member surface.
     expect((await profile).status()).toBe(401)
-    await expect(page.getByRole('status')).not.toHaveText('')
-    await expect(page.getByRole('status')).not.toHaveText(/Check your email/)
-    await expect(page).toHaveURL(/\/signin$/)
+    await expect(page).toHaveURL(/\/signup\/finish$/)
+    await expect(page.getByTestId('finish-signup-email')).toHaveText(account.email)
+    // No member bearer is published: the web session stores one only for a verified account.
     expect(
       await page.evaluate((key) => sessionStorage.getItem(key), bearerKey)
     ).toBeNull()
+    // Reaching the finish step stores nothing: no app account exists for the address.
+    const prisma = new PrismaClient({ datasourceUrl: process.env.DATABASE_URL })
+    try {
+      expect(
+        await prisma.user.count({
+          where: { email: { equals: account.email, mode: 'insensitive' } },
+        })
+      ).toBe(0)
+    } finally {
+      await prisma.$disconnect()
+    }
 
     const bearer = await verifyRealCommunityOtp(account)
     expect((await profileWithBearer(apiRequest, bearer)).status).toBe(401)
@@ -88,14 +103,19 @@ test('N1 case-insensitive duplicate app accounts make verified-email mapping amb
   const lower = realCommunityEmail()
   const mixed = lower.replace('story65-real-', 'Story65-Real-')
   const first = await signupRealCommunityAppUser(apiRequest, lower)
-  // Signup refuses a case variant of an existing address.
-  const refused = await apiRequest({
-    method: 'POST',
-    baseUrl: api,
-    path: '/api/v1/auth/signup',
-    body: { email: mixed, birthdate: '1990-06-15' },
+  // Story 8.1: an account is created only by the verified identity that owns the address, and
+  // Auth folds the address case, so a case variant reaches signup only as that same identity.
+  // Its second finish is refused.
+  const owner = await createRealCommunityAuthAccount({
+    email: lower,
+    appUserId: first,
+    mapping: 'email',
+    label: 'web-case-variant-owner',
   })
-  expect(refused.status).toBe(400)
+  const refused = await finishSignup(api, await verifyRealCommunityOtp(owner), {
+    birthdate: '1990-06-15',
+  })
+  expect(refused.status).toBe(409)
   // Rows created before that rule can still hold case variants. Seed one directly in the
   // owned UUID database so the resolver's ambiguity denial is exercised.
   const prisma = new PrismaClient({ datasourceUrl: process.env.DATABASE_URL })

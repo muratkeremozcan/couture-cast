@@ -100,7 +100,8 @@ export function registerGuardianContracts(
     tags: ['guardian'],
     summary: 'Invite a guardian for a teen account',
     description:
-      'Creates a signed seven-day invitation token, queues an invitation email, and stores the invitation for later acceptance.',
+      "Creates a signed seven-day invitation token, queues an invitation email, and stores the invitation for later acceptance. Story 8.1: only the teen the invitation belongs to may call it, with that teen's verified bearer; the link goes back to that teen only.",
+    security: [{ bearerAuth: [] }],
     request: {
       body: {
         required: true,
@@ -129,6 +130,18 @@ export function registerGuardianContracts(
           },
         },
       },
+      401: {
+        description: 'Missing or unverifiable bearer',
+        content: {
+          'application/json': { schema: commonSchemas.unauthorizedHttpErrorSchema },
+        },
+      },
+      403: {
+        description: 'The bearer is not the teen the invitation names',
+        content: {
+          'application/json': { schema: commonSchemas.forbiddenHttpErrorSchema },
+        },
+      },
       404: {
         description: 'Teen account was not found',
         content: {
@@ -146,7 +159,8 @@ export function registerGuardianContracts(
     tags: ['guardian'],
     summary: 'Accept a guardian invitation',
     description:
-      'Validates the signed invitation token, links or creates the guardian account, records consent, and queues confirmation emails.',
+      'Validates the signed invitation token, links or creates the guardian account, records consent, and queues confirmation emails. Story 8.1: the caller sends a verified bearer for the invited address; the guardian row is bound to that identity before consent is granted.',
+    security: [{ bearerAuth: [] }],
     request: {
       body: {
         required: true,
@@ -172,6 +186,19 @@ export function registerGuardianContracts(
           'application/json': {
             schema: commonSchemas.badRequestHttpErrorSchema,
           },
+        },
+      },
+      401: {
+        description:
+          'Missing or unverifiable bearer, or a guardian row bound to a different identity',
+        content: {
+          'application/json': { schema: commonSchemas.unauthorizedHttpErrorSchema },
+        },
+      },
+      403: {
+        description: 'The verified address is not the invited guardian address',
+        content: {
+          'application/json': { schema: commonSchemas.forbiddenHttpErrorSchema },
         },
       },
       404: {

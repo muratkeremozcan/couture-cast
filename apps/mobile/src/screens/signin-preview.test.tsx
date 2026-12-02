@@ -14,6 +14,8 @@ import i18n, { initI18n } from '../lib/i18n'
 
 const auth = vi.hoisted(() => ({ request: vi.fn(), verify: vi.fn() }))
 vi.mock('../lib/native-session', () => ({
+  // Story 8.1: the shared email code form records the finish-step door.
+  rememberEmailFinishStep: vi.fn(),
   requestNativeOtp: auth.request,
   verifyNativeOtp: auth.verify,
 }))

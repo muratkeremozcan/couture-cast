@@ -166,7 +166,7 @@ describe('moderation console RLS', () => {
         try {
           await admin.query(
             'INSERT INTO public."User" ("id", "email", "updated_at") VALUES ($1, $2, NOW())',
-            [userId, `${userId}@example.com`]
+            [userId, `${userId}@synthetic.test`]
           )
           await admin.query(
             `INSERT INTO public."AuditLog" ("id", "user_id", "event_type", "event_data")

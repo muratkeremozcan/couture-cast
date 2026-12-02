@@ -1,12 +1,12 @@
 // Learning path Step 29: Garment capture flow.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-29-garment-capture-flow
 // Story 4.1 Task 8 step 4 owner: E2E Playwright test for wardrobe capture modal accessibility and landmark visibility in `playwright/tests/wardrobe-garment-capture.spec.ts`
-import { signupResponseSchema } from '@couture/api-client/contracts/http'
 import { expect, test } from '../support/fixtures/merged-fixtures'
 import { resolveEnvironmentConfig } from '../config/environments'
 import { checkA11y, waitForAccessibilityReady } from '../support/helpers/accessibility'
 import { buildUniqueId, isNonLocalEnvironment } from '../support/helpers/api-test'
 import { localE2EAccessToken } from '../support/helpers/local-e2e-token'
+import { signUpVerifiedMember } from '../support/helpers/verified-signup'
 import { cleanupWardrobeUserTestData } from '../support/helpers/user-test-data'
 
 const environment = resolveEnvironmentConfig('local')
@@ -37,22 +37,17 @@ captureTest.describe('Wardrobe Garment Capture Flow @local-lane', () => {
 
   captureTest(
     'opens wardrobe hub, launches capture modal, and checks accessibility',
-    async ({ apiRequest, cleanupState, page, interceptNetworkCall }, testInfo) => {
+    async ({ cleanupState, page, interceptNetworkCall }, testInfo) => {
       test.skip(
         isNonLocalEnvironment(testInfo),
         'The member capture modal needs the supervised local API.'
       )
-      const signup = await apiRequest({
-        method: 'POST',
-        path: '/api/v1/auth/signup',
-        baseUrl: environment.apiBaseUrl,
-        body: {
-          email: `${buildUniqueId('garment-capture', testInfo)}@example.test`,
-          birthdate: '1990-06-15',
-        },
+      // Story 8.1: the account is created from a verified identity through the finish step.
+      const { userId } = await signUpVerifiedMember({
+        apiBaseUrl: environment.apiBaseUrl,
+        email: `${buildUniqueId('garment-capture', testInfo)}@synthetic.test`,
+        birthdate: '1990-06-15',
       })
-      expect(signup.status).toBe(201)
-      const { userId } = signupResponseSchema.parse(signup.body)
       const accessToken = localE2EAccessToken(userId)
       cleanupState.userId = userId
       cleanupState.accessToken = accessToken

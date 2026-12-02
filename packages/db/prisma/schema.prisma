@@ -301,6 +301,8 @@ enum CommunitySanctionAppealStatus {
 model User {
   id                                  String                            @id @default(cuid())
   email                               String                            @unique
+  /// Story 8.1: the one Supabase Auth identity that owns this row; RLS and the API bind to it.
+  auth_user_id                        String?                           @unique
   created_at                          DateTime                          @default(now())
   updated_at                          DateTime                          @updatedAt
   profile                             UserProfile?
@@ -1801,6 +1803,8 @@ model BillingEvent {
   @@unique([provider, external_event_id])
   @@index([received_at])
   @@index([forward_due, forwarded_at])
+  /// Story CC-8.5 AC3: the plan read looks up the member's newest Stripe subscription event.
+  @@index([user_id, provider, occurred_at])
   @@map("BillingEvent")
 }
 

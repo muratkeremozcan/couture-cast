@@ -92,6 +92,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readCommunityRolloutDefaults } from './lib/community-rollout-flags.mjs'
 import { readHeartbeats } from './lib/community-worker-heartbeat.mjs'
+import { syntheticEmail } from './lib/synthetic-account.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(__dirname, '..')
@@ -1073,7 +1074,7 @@ function canaryIdentifiers() {
   const runId = `${Date.now().toString(36)}${crypto.randomBytes(4).toString('hex')}`
   const ids = {
     userId: `${CANARY_USER_ID_PREFIX}${runId}`,
-    email: `community-canary+${runId}@couturecast.invalid`,
+    email: syntheticEmail('community-canary+', runId),
     postId: `canary-post-${runId}`,
     uploadSessionId: `canary-upload-${runId}`,
   }

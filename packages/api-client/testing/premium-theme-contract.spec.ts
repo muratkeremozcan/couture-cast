@@ -194,23 +194,33 @@ describe('premium theme published operations', () => {
     expect(themePath?.get?.responses?.['503']).toBeUndefined()
   })
 
-  it('5.3-CONTRACT-15 publishes the palette enum nullable on the wire and closed standalone', () => {
-    // The regression guard for `nullablePremiumThemeKeySchema`. Drop the
-    // explicit `enum` array it supplies and `preserveNullableEnumValues` appends
-    // `null` in place, into the array zod-to-openapi hands out by reference from
-    // the ZodEnum itself, so the standalone component and the SDK enum generated
-    // from it would both gain a `null` member no code path accepts. Both
-    // functions carry the note on why that post-pass is not corrected here.
-    type EnumNode = { enum?: unknown[] }
+  it('5.3-CONTRACT-15 publishes the palette enum closed standalone and nullable only through the reference (amended by CC-8.5 AC2)', () => {
+    // Story CC-8.5 AC2: every palette field references the `PremiumThemeKey`
+    // component the operations now use (premium-theme-sdk.spec.ts pins the
+    // operation side). The regression this guards: publishing the nullable field
+    // as `premiumThemeKeySchema.nullable()` either emits an `allOf` no validator
+    // can satisfy with `null`, or leaks `null` into the shared component and the
+    // SDK enum generated from it. The null therefore lives only in the `anyOf`
+    // wrapper, never in the component.
+    type Node = { enum?: unknown[]; anyOf?: Node[]; $ref?: string; type?: unknown }
     const schemas = document.components?.schemas as
-      | Record<string, EnumNode & { properties?: Record<string, EnumNode> }>
+      | Record<string, Node & { properties?: Record<string, Node> }>
       | undefined
+    const nullableReference = {
+      anyOf: [{ $ref: '#/components/schemas/PremiumThemeKey' }, { type: 'null' }],
+    }
 
     expect(schemas?.PremiumThemeKey?.enum).toEqual([...THEME_KEYS])
-    expect(schemas?.PremiumTheme?.properties?.theme?.enum).toEqual([...THEME_KEYS, null])
-    expect(schemas?.UpdatePremiumThemeInput?.properties?.theme?.enum).toEqual([
-      ...THEME_KEYS,
-      null,
-    ])
+    expect(schemas?.PremiumThemeKey?.enum).not.toContain(null)
+    expect(schemas?.PremiumTheme?.properties?.theme).toMatchObject(nullableReference)
+    expect(schemas?.UpdatePremiumThemeInput?.properties?.theme).toMatchObject(
+      nullableReference
+    )
+    // The parse side is unchanged: null is accepted, an unknown palette is not.
+    expect(updatePremiumThemeInputSchema.safeParse({ theme: null }).success).toBe(true)
+    expect(
+      updatePremiumThemeInputSchema.safeParse({ theme: 'spring_bloom' }).success
+    ).toBe(false)
+    expect(premiumThemeKeySchema.safeParse(null).success).toBe(false)
   })
 })

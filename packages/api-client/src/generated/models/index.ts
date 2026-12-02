@@ -16984,11 +16984,11 @@ export type PremiumAccessSource =
  */
 export interface PremiumTheme {
   /**
-   * The palette to render, already resolved server-side. null is the Default monochrome-and-gold system, which is also what a non-entitled caller reads regardless of what is stored.
-   * @type {PremiumThemeThemeEnum}
+   *
+   * @type {PremiumThemeKey}
    * @memberof PremiumTheme
    */
-  theme: PremiumThemeThemeEnum | null
+  theme: PremiumThemeKey | null
   /**
    * Whether the acting user currently passes the premium entitlement check. False forces theme to null in the same response, so a client never has to combine entitlement with preference itself.
    * @type {boolean}
@@ -17002,17 +17002,6 @@ export interface PremiumTheme {
    */
   themesEnabled: boolean
 }
-
-/**
- * @export
- */
-export const PremiumThemeThemeEnum = {
-  jewel_radiance: 'jewel_radiance',
-  autumn_umber: 'autumn_umber',
-  winter_metallic: 'winter_metallic',
-} as const
-export type PremiumThemeThemeEnum =
-  (typeof PremiumThemeThemeEnum)[keyof typeof PremiumThemeThemeEnum]
 
 /**
  *
@@ -17033,48 +17022,11 @@ export type PremiumThemeKey = (typeof PremiumThemeKey)[keyof typeof PremiumTheme
 export interface PremiumThemeResponse {
   /**
    *
-   * @type {PremiumThemeResponseData}
+   * @type {PremiumTheme}
    * @memberof PremiumThemeResponse
    */
-  data: PremiumThemeResponseData
+  data: PremiumTheme
 }
-/**
- *
- * @export
- * @interface PremiumThemeResponseData
- */
-export interface PremiumThemeResponseData {
-  /**
-   * The palette to render, already resolved server-side. null is the Default monochrome-and-gold system, which is also what a non-entitled caller reads regardless of what is stored.
-   * @type {PremiumThemeResponseDataThemeEnum}
-   * @memberof PremiumThemeResponseData
-   */
-  theme: PremiumThemeResponseDataThemeEnum | null
-  /**
-   * Whether the acting user currently passes the premium entitlement check. False forces theme to null in the same response, so a client never has to combine entitlement with preference itself.
-   * @type {boolean}
-   * @memberof PremiumThemeResponseData
-   */
-  isEntitled: boolean
-  /**
-   * Server-evaluated premium_themes_enabled flag. The only flag exposure path: clients render the gallery as selectable only when true. Reading the current theme stays available regardless.
-   * @type {boolean}
-   * @memberof PremiumThemeResponseData
-   */
-  themesEnabled: boolean
-}
-
-/**
- * @export
- */
-export const PremiumThemeResponseDataThemeEnum = {
-  jewel_radiance: 'jewel_radiance',
-  autumn_umber: 'autumn_umber',
-  winter_metallic: 'winter_metallic',
-} as const
-export type PremiumThemeResponseDataThemeEnum =
-  (typeof PremiumThemeResponseDataThemeEnum)[keyof typeof PremiumThemeResponseDataThemeEnum]
-
 /**
  *
  * @export
@@ -20323,25 +20275,6 @@ export type ShopThisLookGarmentCategoryEnum =
   (typeof ShopThisLookGarmentCategoryEnum)[keyof typeof ShopThisLookGarmentCategoryEnum]
 
 /**
- *
- * @export
- * @interface SignupInput
- */
-export interface SignupInput {
-  /**
-   *
-   * @type {string}
-   * @memberof SignupInput
-   */
-  email: string
-  /**
-   * Invariant enforced at runtime and NOT expressible in this schema: beyond the YYYY-MM-DD pattern, the value must be a real calendar date. The pattern alone accepts 2026-02-31 and 2026-13-01; both are rejected here.
-   * @type {string}
-   * @memberof SignupInput
-   */
-  birthdate: string
-}
-/**
  * @type SignupResponse
  * guardianConsentRequired is a function of accountStatus, never independent of it, so each variant fixes both together. Treat accountStatus as the source of truth; a response where the two disagree is unrepresentable.
  * @export
@@ -22929,23 +22862,12 @@ export type UpdateOutfitCapsuleInputOccasionsEnum =
  */
 export interface UpdatePremiumThemeInput {
   /**
-   * The palette to store. null resets to Default; it upserts the stored row to null and never deletes it, so reset and downgrade stay distinguishable from "never chose".
-   * @type {UpdatePremiumThemeInputThemeEnum}
+   *
+   * @type {PremiumThemeKey}
    * @memberof UpdatePremiumThemeInput
    */
-  theme: UpdatePremiumThemeInputThemeEnum | null
+  theme: PremiumThemeKey | null
 }
-
-/**
- * @export
- */
-export const UpdatePremiumThemeInputThemeEnum = {
-  jewel_radiance: 'jewel_radiance',
-  autumn_umber: 'autumn_umber',
-  winter_metallic: 'winter_metallic',
-} as const
-export type UpdatePremiumThemeInputThemeEnum =
-  (typeof UpdatePremiumThemeInputThemeEnum)[keyof typeof UpdatePremiumThemeInputThemeEnum]
 
 /**
  *
@@ -22955,10 +22877,10 @@ export type UpdatePremiumThemeInputThemeEnum =
 export interface UpdatePremiumThemeResponse {
   /**
    *
-   * @type {PremiumThemeResponseData}
+   * @type {PremiumTheme}
    * @memberof UpdatePremiumThemeResponse
    */
-  data: PremiumThemeResponseData
+  data: PremiumTheme
 }
 /**
  * Cross-field invariants enforced at runtime and NOT expressible in this schema: (1) at least one property must be present, so an empty patch body is rejected rather than treated as a no-op; (2) locationKey, latitude, longitude, and timezone form one identity group and must be sent all together or not at all, because updating a coordinate without its key would leave the row internally inconsistent.

@@ -24,6 +24,7 @@
       "status": {
         "none": "Vous n'avez pas encore d'abonnement Premium.",
         "active": "Premium est actif : {{plan}}. La période en cours se termine le {{date}}.",
+        "activeEnding": "Premium est actif : {{plan}}. Il ne sera pas renouvelé ; l'accès se poursuit jusqu'au {{date}}.",
         "gracePeriod": "Premium est actif, mais il y a un problème de paiement.",
         "expired": "Votre abonnement Premium a expiré.",
         "revoked": "Votre abonnement Premium a été révoqué.",
@@ -1775,7 +1776,10 @@
       "success": "Consentement enregistré pour {{teenEmail}}. Le compte tuteur {{guardianEmail}} est maintenant associé.",
       "failed": "Impossible d'accepter l'invitation du tuteur",
       "accepting": "Acceptation…",
-      "accept": "Accepter l'invitation"
+      "accept": "Accepter l'invitation",
+      "verifyIntro": "Connecte-toi avec l’adresse courriel à laquelle cette invitation a été envoyée. Nous t’envoyons un code pour la confirmer.",
+      "signedInAs": "Connecté en tant que {{email}}.",
+      "useDifferentAddress": "Utiliser une autre adresse"
     },
     "dashboard": {
       "title": "Tableau de bord du tuteur",

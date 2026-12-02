@@ -13,6 +13,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   buildDesignTokenCssRules,
+  cardBackgroundImage,
   colorRoles,
   contrastRatio,
   kebabTokenName,
@@ -111,9 +112,13 @@ const PALETTE_RULES = Object.entries(TOKEN_RULES)
       .join(' '),
   }))
 
-const PALETTE_PROPERTIES = PREMIUM_PALETTE_FIELDS.map(
-  (field) => `--cc-theme-${kebabTokenName(field)}`
-)
+/** Story CC-8.5 AC5: the card gradient carrier, beside the five channel-triple carriers. */
+const CARD_IMAGE_PROPERTY = '--cc-theme-card-bg-image'
+
+const PALETTE_PROPERTIES = [
+  ...PREMIUM_PALETTE_FIELDS.map((field) => `--cc-theme-${kebabTokenName(field)}`),
+  CARD_IMAGE_PROPERTY,
+]
 
 /** Each palette's five carriers as the plugin emits them for the light scheme. */
 function paletteBlocks(): Map<string, Record<string, string>> {
@@ -866,8 +871,11 @@ describe('5.3 premium palette tokens (@couture/utils premiumPalettes)', () => {
     ({ name, scheme }) => {
       const { cardText, cardBg, primary } = premiumPalettes[name][scheme]
 
-      expect(meetsWcagAA(cardText, cardBg, { largeText: true })).toBe(true)
-      expect(meetsWcagAA(primary, cardBg, { largeText: true })).toBe(true)
+      // Story CC-8.5 AC5: a gradient card is judged at every stop.
+      for (const stop of cardBg) {
+        expect(meetsWcagAA(cardText, stop, { largeText: true }), stop).toBe(true)
+        expect(meetsWcagAA(primary, stop, { largeText: true }), stop).toBe(true)
+      }
     }
   )
 
@@ -890,7 +898,7 @@ describe('5.3 premium palette tokens (@couture/utils premiumPalettes)', () => {
    * (the old alpha borders were flattened onto each card), so every carrier is a channel
    * triple the `rgb(var(--cc-theme-*) / <alpha>)` Tailwind colors read.
    */
-  it('5.3-WEB-125 declares all five carriers as channel triples in both schemes', () => {
+  it('5.3-WEB-125 declares all five channel carriers and the card image in both schemes (amended by CC-8.5 AC5)', () => {
     const dark = TOKEN_RULES['@media (prefers-color-scheme: dark)'] as Record<
       string,
       Record<string, string>
@@ -905,6 +913,12 @@ describe('5.3 premium palette tokens (@couture/utils premiumPalettes)', () => {
           [...PALETTE_PROPERTIES].sort()
         )
         for (const [property, value] of Object.entries(block)) {
+          if (property === CARD_IMAGE_PROPERTY) {
+            expect(value, `${name} ${scheme} ${property}`).toBe(
+              cardBackgroundImage(premiumPalettes[name][scheme].cardBg)
+            )
+            continue
+          }
           expect(value, `${name} ${scheme} ${property}`).toMatch(
             /^\d{1,3} \d{1,3} \d{1,3}$/
           )
@@ -942,10 +956,12 @@ describe('5.3 premium palette tokens (@couture/utils premiumPalettes)', () => {
       for (const name of PALETTES) {
         const { cardText, cardBg } = premiumPalettes[name][scheme]
 
-        expect(
-          contrastRatio(composite(cardText), composite(cardBg)),
-          `${name} ${scheme} dimmed`
-        ).toBeGreaterThanOrEqual(4.5)
+        for (const stop of cardBg) {
+          expect(
+            contrastRatio(composite(cardText), composite(stop)),
+            `${name} ${scheme} ${stop} dimmed`
+          ).toBeGreaterThanOrEqual(4.5)
+        }
       }
     }
   )

@@ -10,12 +10,19 @@
 // deployment protection (VERCEL_ENV=preview). The protection bypass value is read from the
 // environment, sent only as a request header, and never written to output.
 //
+// Story 8.1: a member the probe signs up is a verified Supabase identity on the preview's own
+// project (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_ANON_KEY), finished through
+// `POST /api/v1/auth/signup/federated` (scripts/lib/verified-signup.mjs). Without that project
+// configured, or with PROBE_READER_USER_ID / PROBE_WRITER_USER_ID set, no signup runs. The keys
+// go only into Supabase request headers; the bypass header never reaches Supabase.
+//
 // PROBE_MODE=handshake runs only the write-free handshake subset (runHandshakeProbe): seconds
 // long, no signup and no owner-prepared state, so the automatic PR preview smoke can prove the
 // hosted socket upgrades on every run. The full probe stays a manual O1 dispatch.
 //
 // CLI: PROBE_API_BASE_URL=... [PROBE_MODE=handshake] [PROBE_WEB_ORIGIN=...] [VERCEL_AUTOMATION_BYPASS_SECRET=...]
 //      [PROBE_READER_USER_ID=... PROBE_WRITER_USER_ID=...] [PROBE_ALLOW_LOCAL_TARGET=1 loopback only] [PROBE_HOLD_MS=320000] [PROBE_SOCKETS=6] [PROBE_SAMPLES=5] [PROBE_OUT=evidence.json]
+//      [SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... SUPABASE_ANON_KEY=... the preview's project, for signup]
 //      node scripts/probe-community-preview.mjs
 import fs from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
@@ -23,6 +30,13 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { io } from 'socket.io-client'
 import WebSocket from 'ws'
+import {
+  FINISH_SIGNUP_PATH,
+  createVerifiedIdentity,
+  deleteAuthUser,
+  verifiedSignupAuthConfig,
+} from './lib/verified-signup.mjs'
+import { syntheticEmail } from './lib/synthetic-account.mjs'
 
 const DOORBELL = JSON.stringify({ version: 1, type: 'community:changed' })
 const RECYCLE_MS = 295_000
@@ -156,15 +170,24 @@ function instanceNonce(events) {
   return null
 }
 
-async function signup(api, label) {
-  const response = await api.http('POST', '/api/v1/auth/signup', {
-    body: {
-      email: `preview-probe-${label}-${randomUUID()}@example.com`,
-      birthdate: birthdate(30),
-    },
+/**
+ * A verified identity on the preview's Supabase project, then the finish step through the
+ * protected API. A refused finish deletes the Auth user it minted.
+ */
+async function signup(api, label, auth) {
+  if (!auth) throw new Error('no Supabase project configured for verified signup')
+  const identity = await createVerifiedIdentity(
+    syntheticEmail(`preview-probe-${label}-`),
+    auth
+  )
+  const response = await api.http('POST', FINISH_SIGNUP_PATH, {
+    bearer: identity.accessToken,
+    body: { birthdate: birthdate(30) },
   })
-  if (response.status !== 201 || !response.json?.userId)
+  if (response.status !== 201 || !response.json?.userId) {
+    await deleteAuthUser(auth, identity.authUserId).catch(() => undefined)
     throw new Error(`signup ${label} answered ${response.status}`)
+  }
   return response.json.userId
 }
 
@@ -220,10 +243,10 @@ function waitFor(predicate, timeoutMs) {
 
 const notExecuted = (reason) => ({ reason: `not executed: ${reason}` })
 
-async function probeIdentity(api, label, configured) {
+async function probeIdentity(api, label, configured, auth) {
   if (configured) return { id: configured, source: 'configured' }
   try {
-    return { id: await signup(api, label), source: 'signup' }
+    return { id: await signup(api, label, auth), source: 'signup' }
   } catch (error) {
     // An unknown member still exercises Origin and authorization ordering.
     return { id: randomUUID(), source: 'unregistered', error: String(error?.message) }
@@ -393,8 +416,8 @@ async function checkDeployment(api, record, evidence, options) {
  */
 async function preflight(api, record, evidence, options) {
   if (!(await checkDeployment(api, record, evidence, options))) return null
-  const reader = await probeIdentity(api, 'reader', options.readerUserId)
-  const writer = await probeIdentity(api, 'writer', options.writerUserId)
+  const reader = await probeIdentity(api, 'reader', options.readerUserId, options.auth)
+  const writer = await probeIdentity(api, 'writer', options.writerUserId, options.auth)
   evidence.identities = { reader: digest(reader.id), writer: digest(writer.id) }
   recordIdentities(record, reader, writer)
   const writerBearer = fixtureBearer(writer.id, 3600)
@@ -895,7 +918,15 @@ if (
     process.exit(2)
   }
   const run = process.env.PROBE_MODE === 'handshake' ? runHandshakeProbe : runPreviewProbe
+  let auth
+  try {
+    auth = verifiedSignupAuthConfig(process.env)
+  } catch {
+    // Signup then reports itself not executed; configured or unregistered members still run.
+    auth = undefined
+  }
   const evidence = await run({
+    auth,
     apiBaseUrl,
     webOrigin: process.env.PROBE_WEB_ORIGIN,
     bypass: process.env.VERCEL_AUTOMATION_BYPASS_SECRET?.trim() || undefined,

@@ -209,6 +209,15 @@ describe('guest preview flows', () => {
   )
   // SignedOutWelcome keeps its testIDs in an action table.
   for (const m of mobileSource.matchAll(/testID: '([^']+)'/g)) literalIds.add(m[1])
+  // Story 8.1: the shared email code form names its testIDs after the door it renders on
+  // (`${door}-submit`), and SignInDoor is exactly 'signin' | 'signup'. Each door's id counts.
+  const doorSource = fs.readFileSync(
+    path.join(root, 'packages/utils/src/federated-signin/door.ts'),
+    'utf8'
+  )
+  assert.match(doorSource, /export type SignInDoor = 'signin' \| 'signup'/)
+  for (const m of mobileSource.matchAll(/testID=\{`\$\{door\}-([a-z0-9-]+)`\}/g))
+    for (const door of ['signin', 'signup']) literalIds.add(`${door}-${m[1]}`)
   // ChoiceGroup names each option `${testID}-${option.value}` (guest-preview-parts.tsx).
   assert.match(mobileSource, /testID=\{`\$\{testID\}-\$\{option\.value\}`\}/)
   const choiceOption = (id) =>

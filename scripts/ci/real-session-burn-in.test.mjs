@@ -112,17 +112,20 @@ test('at the cap the checkout itself lists the specs, by policy', () => {
   const off = burnInSpecs(capped(COMPARE_FILES_CAP), 'off')
   const consent = burnInSpecs(capped(COMPARE_FILES_CAP), 'required_13_15')
   const lane =
-    /(community-real-session(-identity)?|guest-preview-real-session|google-sign-in-real-session|signed-in-landing-real-session|settings-locations-real-session|wardrobe-upload-account-switch-real-session|settings-sections-real-session)\.spec\.ts$/
-  assert.equal(off.length, 8)
+    /(community-real-session(-identity)?|guest-preview-real-session|google-sign-in-real-session|signed-in-landing-real-session|settings-locations-real-session|wardrobe-upload-account-switch-real-session|settings-sections-real-session|email-signup-real-session|guardian-accept-real-session)\.spec\.ts$/
+  assert.equal(off.length, 10)
   assert.deepEqual(off, [...off].sort())
   for (const file of off) {
     assert.ok(file.startsWith('playwright/tests/') && lane.test(file), file)
     assert.ok(fs.existsSync(new URL(`../../${file}`, import.meta.url)), file)
   }
-  assert.equal(consent.length, 2)
+  assert.equal(consent.length, 4)
   for (const file of consent) {
     assert.ok(off.includes(file), file)
-    assert.match(file, /(?:google-sign-in|guest-preview)-real-session\.spec\.ts$/)
+    assert.match(
+      file,
+      /(?:google-sign-in|guest-preview|email-signup|guardian-accept)-real-session\.spec\.ts$/
+    )
   }
 })
 

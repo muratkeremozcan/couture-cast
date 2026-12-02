@@ -45,11 +45,14 @@ describe('inviteGuardianFromWeb', () => {
       })
     )
 
-    const result = await inviteGuardianFromWeb({
-      teenId: 'teen-1',
-      guardianEmail: 'guardian@example.test',
-      consentLevel: 'read_only',
-    })
+    const result = await inviteGuardianFromWeb(
+      {
+        teenId: 'teen-1',
+        guardianEmail: 'guardian@example.test',
+        consentLevel: 'read_only',
+      },
+      'teen-session'
+    )
 
     expect(result.invitationId).toBe('inv-1')
     expect(result.deliveryQueued).toBe(true)
@@ -78,11 +81,14 @@ describe('inviteGuardianFromWeb', () => {
     )
 
     await expect(
-      inviteGuardianFromWeb({
-        teenId: '',
-        guardianEmail: 'not-an-email',
-        consentLevel: 'read_only',
-      })
+      inviteGuardianFromWeb(
+        {
+          teenId: '',
+          guardianEmail: 'not-an-email',
+          consentLevel: 'read_only',
+        },
+        'teen-session'
+      )
     ).rejects.toThrow()
     expect(requested).not.toHaveBeenCalled()
   })
@@ -95,11 +101,14 @@ describe('inviteGuardianFromWeb', () => {
     )
 
     await expect(
-      inviteGuardianFromWeb({
-        teenId: 'teen-1',
-        guardianEmail: 'guardian@example.test',
-        consentLevel: 'read_only',
-      })
+      inviteGuardianFromWeb(
+        {
+          teenId: 'teen-1',
+          guardianEmail: 'guardian@example.test',
+          consentLevel: 'read_only',
+        },
+        'teen-session'
+      )
     ).rejects.toThrow('Teen account is not eligible')
   })
 
@@ -113,11 +122,14 @@ describe('inviteGuardianFromWeb', () => {
     )
 
     await expect(
-      inviteGuardianFromWeb({
-        teenId: 'teen-1',
-        guardianEmail: 'guardian@example.test',
-        consentLevel: 'read_only',
-      })
+      inviteGuardianFromWeb(
+        {
+          teenId: 'teen-1',
+          guardianEmail: 'guardian@example.test',
+          consentLevel: 'read_only',
+        },
+        'teen-session'
+      )
     ).rejects.toThrow('Guardian request failed with status 502')
   })
 
@@ -133,11 +145,14 @@ describe('inviteGuardianFromWeb', () => {
     )
 
     await expect(
-      inviteGuardianFromWeb({
-        teenId: 'teen-1',
-        guardianEmail: 'guardian@example.test',
-        consentLevel: 'read_only',
-      })
+      inviteGuardianFromWeb(
+        {
+          teenId: 'teen-1',
+          guardianEmail: 'guardian@example.test',
+          consentLevel: 'read_only',
+        },
+        'teen-session'
+      )
     ).rejects.toThrow()
   })
 })
@@ -152,7 +167,10 @@ describe('acceptGuardianInvitationFromWeb', () => {
       })
     )
 
-    const result = await acceptGuardianInvitationFromWeb({ token: 'signed-token' })
+    const result = await acceptGuardianInvitationFromWeb(
+      { token: 'signed-token' },
+      'guardian-session'
+    )
 
     expect(result.consentLevel).toBe('full_access')
     expect(result.guardianId).toBe('guardian-1')
@@ -168,7 +186,9 @@ describe('acceptGuardianInvitationFromWeb', () => {
       })
     )
 
-    await expect(acceptGuardianInvitationFromWeb({ token: '' })).rejects.toThrow()
+    await expect(
+      acceptGuardianInvitationFromWeb({ token: '' }, 'guardian-session')
+    ).rejects.toThrow()
     expect(requested).not.toHaveBeenCalled()
   })
 
@@ -181,7 +201,7 @@ describe('acceptGuardianInvitationFromWeb', () => {
     )
 
     await expect(
-      acceptGuardianInvitationFromWeb({ token: 'expired-token' })
+      acceptGuardianInvitationFromWeb({ token: 'expired-token' }, 'guardian-session')
     ).rejects.toThrow('Invitation has expired')
   })
 
@@ -193,7 +213,7 @@ describe('acceptGuardianInvitationFromWeb', () => {
     )
 
     await expect(
-      acceptGuardianInvitationFromWeb({ token: 'unknown-token' })
+      acceptGuardianInvitationFromWeb({ token: 'unknown-token' }, 'guardian-session')
     ).rejects.toThrow('Guardian request failed with status 404')
   })
 })
@@ -245,5 +265,35 @@ describe('revokeGuardianConsentFromWeb', () => {
     await expect(
       revokeGuardianConsentFromWeb({ guardianId: 'guardian-1', teenId: 'teen-1' })
     ).rejects.toThrow()
+  })
+})
+
+// Story 8.1 AC7: both calls carry the caller's verified session; the API refuses them without it.
+describe('guardian calls carry the verified session', () => {
+  it('sends the teen bearer with the invitation and the guardian bearer with the accept', async () => {
+    const authorization = vi.fn<(path: string, value: string | null) => void>()
+    useMswHandlers(
+      http.post('/api/v1/guardian/invitations', ({ request }) => {
+        authorization('invitations', request.headers.get('authorization'))
+        return HttpResponse.json(invitationResponse, { status: 201 })
+      }),
+      http.post('/api/v1/guardian/accept', ({ request }) => {
+        authorization('accept', request.headers.get('authorization'))
+        return HttpResponse.json(acceptResponse)
+      })
+    )
+
+    await inviteGuardianFromWeb(
+      {
+        teenId: 'teen-1',
+        guardianEmail: 'guardian@example.test',
+        consentLevel: 'read_only',
+      },
+      'teen-session'
+    )
+    await acceptGuardianInvitationFromWeb({ token: 'signed-token' }, 'guardian-session')
+
+    expect(authorization).toHaveBeenNthCalledWith(1, 'invitations', 'Bearer teen-session')
+    expect(authorization).toHaveBeenNthCalledWith(2, 'accept', 'Bearer guardian-session')
   })
 })

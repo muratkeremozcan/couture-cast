@@ -1,10 +1,7 @@
 // Learning path Step 77: Account style profile.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-77-account-style-profile
 import type { TestInfo } from '@playwright/test'
-import {
-  signupResponseSchema,
-  styleProfileResponseSchema,
-} from '@couture/api-client/contracts/http'
+import { styleProfileResponseSchema } from '@couture/api-client/contracts/http'
 import { expect, test } from '../../support/fixtures/merged-fixtures'
 import {
   createSignupPayload,
@@ -13,6 +10,7 @@ import {
 } from '../../support/helpers/api-test'
 import { localE2EAccessToken } from '../../support/helpers/local-e2e-token'
 import { cleanupUserTestData } from '../../support/helpers/user-test-data'
+import { signUpVerifiedMember } from '../../support/helpers/verified-signup'
 
 const PATH = '/api/v1/personalization/style-profile'
 const EMPTY_PROFILE = { mood: null, palette: null, texture: null, fit: null, avoid: [] }
@@ -22,20 +20,15 @@ function readProfile(response: Awaited<ReturnType<ApiRequestFixture>>) {
   return styleProfileResponseSchema.parse(response.body).data
 }
 
-async function signup(
-  apiRequest: ApiRequestFixture,
-  testInfo: TestInfo,
-  age: number,
-  prefix: string
-) {
-  const response = await apiRequest({
-    method: 'POST',
-    path: '/api/v1/auth/signup',
-    baseUrl: resolveApiBaseUrl(testInfo),
-    body: createSignupPayload(testInfo, age, prefix),
+/** Story 8.1: a verified identity, then the finish step; cleanup removes both. */
+async function signup(testInfo: TestInfo, age: number, prefix: string) {
+  const { email, birthdate } = createSignupPayload(testInfo, age, prefix)
+  const { signup } = await signUpVerifiedMember({
+    apiBaseUrl: resolveApiBaseUrl(testInfo),
+    email,
+    birthdate,
   })
-  expect(response.status).toBe(201)
-  return signupResponseSchema.parse(response.body)
+  return signup
 }
 
 test.use({ authSessionEnabled: false })
@@ -48,10 +41,10 @@ test.describe('CC-7.20 style profile API @local-lane', () => {
     const userIds: string[] = []
 
     try {
-      const adult = await signup(apiRequest, testInfo, 28, 'style-adult')
+      const adult = await signup(testInfo, 28, 'style-adult')
       userIds.push(adult.userId)
       expect(adult.accountStatus).toBe('active')
-      const teen = await signup(apiRequest, testInfo, 15, 'style-teen')
+      const teen = await signup(testInfo, 15, 'style-teen')
       userIds.push(teen.userId)
       expect(teen.age).toBe(15)
 

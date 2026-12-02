@@ -4,6 +4,7 @@ import { NestFactory } from '@nestjs/core'
 import { PrismaClient } from '@prisma/client'
 import { CommunityRealtimeModule } from '../src/realtime/community-realtime.module.js'
 import { AccessTokenIdentityService } from '../src/modules/auth/access-token-identity.service.js'
+import { GuardianConsentStateService } from '../src/modules/auth/guardian-consent-state.service.js'
 import { CommunityAccessService } from '../src/modules/community/community-access.service.js'
 import { CommunityStreamRepository } from '../src/modules/community/community-stream.repository.js'
 import { resolveHttpCorsOrigins } from '../src/bootstrap/configure-app.js'
@@ -25,6 +26,7 @@ const runtime = createCommunityRealtimeServer(() => {
     identity: app.get(AccessTokenIdentityService),
     access: app.get(CommunityAccessService),
     streams: app.get(CommunityStreamRepository),
+    consent: app.get(GuardianConsentStateService),
     origins: resolveHttpCorsOrigins(),
   }))
   return dependencies

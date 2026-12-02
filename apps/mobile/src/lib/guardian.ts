@@ -25,6 +25,8 @@ async function readErrorMessage(response: Response) {
 
 export async function inviteGuardianFromMobile(
   input: GuardianInvitationInput,
+  /** Story 8.1 AC7: the verified session that proves who is calling. */
+  accessToken: string,
   fetchImpl: typeof fetch = fetch
 ): Promise<GuardianInvitationResponse> {
   const payload = guardianInvitationInputSchema.parse(input)
@@ -33,6 +35,7 @@ export async function inviteGuardianFromMobile(
     {
       method: 'POST',
       headers: {
+        authorization: `Bearer ${accessToken}`,
         'content-type': 'application/json',
       },
       body: JSON.stringify(payload),
@@ -48,6 +51,8 @@ export async function inviteGuardianFromMobile(
 
 export async function acceptGuardianInvitationFromMobile(
   input: GuardianInvitationAcceptInput,
+  /** Story 8.1 AC7: the verified session that proves who is calling. */
+  accessToken: string,
   fetchImpl: typeof fetch = fetch
 ): Promise<GuardianInvitationAcceptResponse> {
   const payload = guardianInvitationAcceptInputSchema.parse(input)
@@ -56,6 +61,7 @@ export async function acceptGuardianInvitationFromMobile(
     {
       method: 'POST',
       headers: {
+        authorization: `Bearer ${accessToken}`,
         'content-type': 'application/json',
       },
       body: JSON.stringify(payload),

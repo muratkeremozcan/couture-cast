@@ -50,11 +50,6 @@ const birthdateSchema = z
       'accepts 2026-02-31 and 2026-13-01; both are rejected here.',
     ].join(' '),
   })
-export const signupInputSchema = z.object({
-  email: z.string().email(),
-  birthdate: birthdateSchema,
-})
-
 const signupResponseFields = {
   userId: nonEmptyStringSchema,
   age: z.number().int().min(13),
@@ -139,7 +134,6 @@ export type FederatedSignupStatusResponse = z.infer<
   typeof federatedSignupStatusResponseSchema
 >
 
-export type SignupInput = z.infer<typeof signupInputSchema>
 export type SignupResponse = z.infer<typeof signupResponseSchema>
 
 export type GuardianConsentInput = z.infer<typeof guardianConsentInputSchema>
@@ -152,7 +146,6 @@ export function registerAuthContracts(
   registry: OpenAPIRegistry,
   commonSchemas: RegisteredCommonHttpSchemas
 ) {
-  const registeredSignupInputSchema = registry.register('SignupInput', signupInputSchema)
   const registeredSignupResponseSchema = registry.register(
     'SignupResponse',
     signupResponseSchema
@@ -161,51 +154,6 @@ export function registerAuthContracts(
     'GuardianConsentInput',
     guardianConsentInputSchema
   )
-
-  registry.registerPath({
-    method: 'post',
-    path: '/api/v1/auth/signup',
-    tags: ['auth'],
-    summary: 'Create an account with age verification',
-    description:
-      'Evaluates the submitted birthdate, blocks signups for children under 13, and flags 13-15 year olds for guardian consent.',
-    request: {
-      body: {
-        required: true,
-        content: {
-          'application/json': {
-            schema: registeredSignupInputSchema,
-          },
-        },
-      },
-    },
-    responses: {
-      201: {
-        description: 'Account created successfully',
-        content: {
-          'application/json': {
-            schema: registeredSignupResponseSchema,
-          },
-        },
-      },
-      400: {
-        description: 'Signup payload failed validation or email is already registered',
-        content: {
-          'application/json': {
-            schema: commonSchemas.badRequestHttpErrorSchema,
-          },
-        },
-      },
-      403: {
-        description: 'Birthdate indicates a child younger than thirteen',
-        content: {
-          'application/json': {
-            schema: commonSchemas.forbiddenHttpErrorSchema,
-          },
-        },
-      },
-    },
-  })
 
   const registeredFederatedSignupInputSchema = registry.register(
     'FederatedSignupInput',
@@ -222,7 +170,7 @@ export function registerAuthContracts(
   const federatedErrors = {
     401: {
       description:
-        'Missing bearer, an identity without a verified address, or an address that matches more than one account',
+        'Missing bearer, an identity without a verified address, an address that matches more than one account, or an account bound to a different identity',
       content: {
         'application/json': { schema: commonSchemas.unauthorizedHttpErrorSchema },
       },
@@ -239,9 +187,9 @@ export function registerAuthContracts(
     method: 'get',
     path: '/api/v1/auth/signup/federated',
     tags: ['auth'],
-    summary: 'Decide whether a federated identity needs the finish step',
+    summary: 'Decide whether a verified identity needs the finish step',
     description:
-      'Story 6.17 D3: called after a Google sign-in whose profile check answered 401.',
+      'Story 6.17 D3, Story 8.1: called after an email code or Google sign-in whose profile check found no account. A row bound to a different Auth identity answers 401.',
     security: [{ bearerAuth: [] }],
     responses: {
       200: {
@@ -258,9 +206,9 @@ export function registerAuthContracts(
     method: 'post',
     path: '/api/v1/auth/signup/federated',
     tags: ['auth'],
-    summary: 'Create the account for a verified federated identity',
+    summary: 'Create the account for a verified identity',
     description:
-      'Story 6.17 D3: runs the signup age gate on the submitted birthdate and creates the account for the verified bearer address. Under 13 deletes the Auth identity.',
+      'Story 6.17 D3, Story 8.1: the only signup route. Runs the age gate on the submitted birthdate (adult active, 13 to 15 pending guardian consent, under 13 refused) and creates the account for the verified bearer address, bound to that Auth identity. Under 13 deletes the Auth identity.',
     security: [{ bearerAuth: [] }],
     request: {
       body: {

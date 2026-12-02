@@ -28,13 +28,11 @@ import {
   federatedSignupStatusResponseSchema,
   guardianConsentInputSchema,
   guardianConsentResponseSchema,
-  signupInputSchema,
   signupResponseSchema,
   type FederatedSignupInput,
   type FederatedSignupRefusalCode,
   type FederatedSignupStatusResponse,
   type GuardianConsentInput,
-  type SignupInput,
   type SignupResponse,
 } from '../../contracts/http'
 import { interactiveTransaction } from '../../prisma/prisma-client.js'
@@ -44,6 +42,7 @@ import {
 } from './access-token-identity.service.js'
 import { SUPABASE_AUTH_ADMIN, type SupabaseAuthAdmin } from './supabase-auth-admin'
 import { awaitingGuardianConsent } from './guardian-consent-state.service'
+import { retirePreRegisteredPassword } from './pre-registered-password'
 
 /** Story 6.17 TEA-2: a guardian-only account that holds a granted consent stays adult. */
 export const FEDERATED_GUARDIAN_MINOR_MESSAGE =
@@ -105,20 +104,6 @@ function complianceFor(gate: AgeGate) {
   }
 }
 
-function isUniqueConstraintError(
-  error: unknown
-): error is Prisma.PrismaClientKnownRequestError {
-  if (error instanceof Prisma.PrismaClientKnownRequestError) {
-    return error.code === 'P2002'
-  }
-
-  if (typeof error !== 'object' || error === null || !('code' in error)) {
-    return false
-  }
-
-  return error.code === 'P2002'
-}
-
 @Injectable()
 export class AuthService {
   private readonly logger = createBaseLogger().child({ feature: 'auth' })
@@ -133,18 +118,20 @@ export class AuthService {
   ) {}
 
   /**
-   * Shared account creation (Story 6.17 D3): email signup and the federated finish step
-   * create the same rows. Runs inside the caller's address lock.
+   * Account creation for a verified identity (Story 6.17 D3, Story 8.1): email code and
+   * Google signups both finish here, and the row is bound to the identity that verified the
+   * address. Runs inside the caller's address lock.
    */
   private createAccount(
     tx: Prisma.TransactionClient,
-    email: string,
+    identity: VerifiedSupabaseIdentity,
     birthdate: Date,
     gate: AgeGate
   ) {
     return tx.user.create({
       data: {
-        email,
+        email: identity.email,
+        auth_user_id: identity.authUserId,
         profile: {
           create: {
             birthdate,
@@ -187,63 +174,44 @@ export class AuthService {
     })
   }
 
-  async signUp(input: SignupInput, options: SignUpOptions = {}) {
-    const parsed = signupInputSchema.safeParse(input)
-    if (!parsed.success) {
-      throw new BadRequestException('Invalid signup payload')
-    }
-
-    const birthdate = parseBirthdate(parsed.data.birthdate)
-    const gate = evaluateAgeGate(
-      birthdate,
-      options.today ?? new Date(),
-      resolveGuardianConsentPolicy()
-    )
-
-    if (!gate.allowed) {
-      throw new ForbiddenException(gate.message)
-    }
-
-    // One account per address whatever its case: verified-email identity mapping treats
-    // case variants as ambiguous and denies every one of them. The column's unique index
-    // is case-sensitive, so the check runs under a transaction lock on the lowercased
-    // address; concurrent case-variant signups serialize and only the first is created.
-    // The address is stored as typed.
-    const normalized = parsed.data.email.toLowerCase()
-    let user: { id: string }
-    try {
-      user = await interactiveTransaction(this.prisma, async (tx) => {
-        await lockAddress(tx, normalized)
-        const existingUser = await tx.user.findFirst({
-          where: { email: { equals: normalized, mode: 'insensitive' } },
-          select: { id: true },
-        })
-        if (existingUser) {
-          throw new BadRequestException('Email already registered')
-        }
-        return this.createAccount(tx, parsed.data.email, birthdate, gate)
-      })
-    } catch (error) {
-      if (isUniqueConstraintError(error)) {
-        throw new BadRequestException('Email already registered')
-      }
-
-      throw error
-    }
-
-    return this.accountCreated(user.id, gate)
-  }
-
   /** Rows for a verified address, case-insensitively; two or more is ambiguous. */
   private addressRows(tx: Prisma.TransactionClient | PrismaClient, normalized: string) {
     return tx.user.findMany({
       where: { email: { equals: normalized, mode: 'insensitive' } },
       select: {
         id: true,
+        auth_user_id: true,
         profile: { select: { id: true, birthdate: true, preferences: true } },
       },
       take: 2,
     })
+  }
+
+  /**
+   * Story 8.1 ownership invariant: the address's one row, or none, provided neither the row
+   * nor the identity is bound elsewhere. A row bound to a different identity, or an identity
+   * that already owns a different row, is unusable.
+   */
+  private async ownedAddressRow(
+    tx: Prisma.TransactionClient | PrismaClient,
+    identity: VerifiedSupabaseIdentity
+  ) {
+    const rows = await this.addressRows(tx, identity.email.toLowerCase())
+    if (rows.length > 1) throw identityUnusable()
+    const row = rows[0]
+    if (row?.auth_user_id && row.auth_user_id !== identity.authUserId)
+      throw identityUnusable()
+    if (row?.auth_user_id === identity.authUserId) return row
+    const bound = await tx.user.findUnique({
+      where: { auth_user_id: identity.authUserId },
+      select: { id: true },
+    })
+    // A sign-in claim runs outside the address lock: it may have bound this row to this same
+    // identity since the read above, which is the same outcome.
+    if (bound && row && bound.id === row.id)
+      return { ...row, auth_user_id: identity.authUserId }
+    if (bound) throw identityUnusable()
+    return row
   }
 
   /**
@@ -252,9 +220,7 @@ export class AuthService {
    */
   async getFederatedSignupStatus(token: string): Promise<FederatedSignupStatusResponse> {
     const identity = await this.identityService.readVerifiedSupabaseIdentity(token)
-    const rows = await this.addressRows(this.prisma, identity.email.toLowerCase())
-    if (rows.length > 1) throw identityUnusable()
-    const account = rows[0]
+    const account = await this.ownedAddressRow(this.prisma, identity)
     const birthdate = account?.profile?.birthdate
     if (!account || !birthdate)
       return federatedSignupStatusResponseSchema.parse({ status: 'needs_birthdate' })
@@ -308,9 +274,7 @@ export class AuthService {
       async (tx) => {
         await lockAddress(tx, normalized)
         await this.rereadIdentity(token, identity)
-        const rows = await this.addressRows(tx, normalized)
-        if (rows.length > 1) throw identityUnusable()
-        const row = rows[0]
+        const row = await this.ownedAddressRow(tx, identity)
         if (row?.profile?.birthdate) throw accountConflict()
 
         if (!row) {
@@ -319,7 +283,8 @@ export class AuthService {
             await this.deleteRefusedIdentity(identity.authUserId)
             return { refused: true as const }
           }
-          const created = await this.createAccount(tx, identity.email, birthdate, gate)
+          await retirePreRegisteredPassword(this.authAdmin, identity, token)
+          const created = await this.createAccount(tx, identity, birthdate, gate)
           return { refused: false as const, userId: created.id }
         }
 
@@ -338,7 +303,9 @@ export class AuthService {
             )
         }
         if (!gate.allowed) return { refused: true as const }
-        await this.attachProfile(tx, row, birthdate, gate)
+        if (row.auth_user_id !== identity.authUserId)
+          await retirePreRegisteredPassword(this.authAdmin, identity, token)
+        await this.attachProfile(tx, row, identity.authUserId, birthdate, gate)
         return { refused: false as const, userId: row.id }
       },
       FEDERATED_TRANSACTION_OPTIONS
@@ -354,9 +321,17 @@ export class AuthService {
       id: string
       profile: { id: string; preferences: Prisma.JsonValue | null } | null
     },
+    authUserId: string,
     birthdate: Date,
     gate: AgeGate
   ) {
+    // The row was unbound or bound to this identity (ownedAddressRow). A sign-in claim runs
+    // outside the address lock, so bind only if no other identity claimed it meanwhile.
+    const bound = await tx.user.updateMany({
+      where: { id: row.id, OR: [{ auth_user_id: null }, { auth_user_id: authUserId }] },
+      data: { auth_user_id: authUserId },
+    })
+    if (bound.count !== 1) throw identityUnusable()
     const existing =
       row.profile?.preferences &&
       typeof row.profile.preferences === 'object' &&
@@ -401,6 +376,13 @@ export class AuthService {
         await lockAddress(tx, normalized)
         const rows = await this.addressRows(tx, normalized)
         if (rows.length > 0) return
+        // Story 8.1: an identity that owns a row under another address (its Auth email
+        // changed) is never deleted; the row would stay bound to a dead identity.
+        const owned = await tx.user.findUnique({
+          where: { auth_user_id: identity.authUserId },
+          select: { id: true },
+        })
+        if (owned) return
         await this.authAdmin.deleteUser(identity.authUserId)
       },
       FEDERATED_TRANSACTION_OPTIONS

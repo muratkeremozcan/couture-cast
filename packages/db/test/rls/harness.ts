@@ -9,7 +9,7 @@
 // Adding a table to a story: extend the right category array below, add its ids to
 // `SeededScenario`, insert it in `seedScenario`, delete it in `cleanupScenario` before
 // the rows it depends on, and put the actor matrix in that story's own spec file.
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { Pool, type PoolClient } from 'pg'
 import {
@@ -262,8 +262,20 @@ export type SeededScenario = {
   communityModerationEventId: string
 }
 
+/**
+ * Story 8.1 AC5: `private.current_app_user_id()` binds the app user to the Auth identity
+ * through `User.auth_user_id`, with no verified-email lookup. Each seeded actor's `sub` is
+ * derived from its address, and `insertUser` stores the same value, so `buildClaims(email,
+ * role)` still acts as that seeded user and every matrix assertion stays unchanged. An address
+ * with no seeded row yields a `sub` bound to nothing.
+ */
+export const authUserIdFor = (email: string) => {
+  const hex = createHash('sha256').update(email.toLowerCase()).digest('hex')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`
+}
+
 export const buildClaims = (email: string, role: string) => ({
-  sub: randomUUID(),
+  sub: authUserIdFor(email),
   email,
   email_verified: true,
   role: 'authenticated',
@@ -303,8 +315,8 @@ export const withRole = async <T>(
 
 const insertUser = async (client: PoolClient, id: string, email: string) => {
   await client.query(
-    'INSERT INTO public."User" ("id", "email", "updated_at") VALUES ($1, $2, NOW())',
-    [id, email]
+    'INSERT INTO public."User" ("id", "email", "auth_user_id", "updated_at") VALUES ($1, $2, $3, NOW())',
+    [id, email, authUserIdFor(email)]
   )
 }
 
@@ -313,13 +325,13 @@ export const seedScenario = async (): Promise<SeededScenario> => {
 
   const seeded: SeededScenario = {
     teenId: `teen-${suffix}`,
-    teenEmail: `teen-${suffix}@example.com`,
+    teenEmail: `teen-${suffix}@synthetic.test`,
     guardianReadOnlyId: `guardian-read-${suffix}`,
-    guardianReadOnlyEmail: `guardian-read-${suffix}@example.com`,
+    guardianReadOnlyEmail: `guardian-read-${suffix}@synthetic.test`,
     guardianFullAccessId: `guardian-full-${suffix}`,
-    guardianFullAccessEmail: `guardian-full-${suffix}@example.com`,
+    guardianFullAccessEmail: `guardian-full-${suffix}@synthetic.test`,
     outsiderGuardianId: `guardian-outsider-${suffix}`,
-    outsiderGuardianEmail: `guardian-outsider-${suffix}@example.com`,
+    outsiderGuardianEmail: `guardian-outsider-${suffix}@synthetic.test`,
     garmentId: `garment-${suffix}`,
     profileId: `profile-${suffix}`,
     comfortId: `comfort-${suffix}`,
@@ -334,7 +346,7 @@ export const seedScenario = async (): Promise<SeededScenario> => {
     pushToken: `ExponentPushToken[owner-${suffix}]`,
     eventEnvelopeId: `event-envelope-${suffix}`,
     otherTeenId: `other-teen-${suffix}`,
-    otherTeenEmail: `other-teen-${suffix}@example.com`,
+    otherTeenEmail: `other-teen-${suffix}@synthetic.test`,
     otherGarmentId: `other-garment-${suffix}`,
     otherSavedLocationId: `other-saved-location-${suffix}`,
     otherAlertRuleId: `other-alert-rule-${suffix}`,

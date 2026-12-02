@@ -161,3 +161,75 @@ describe('SupabaseAuthAdmin.listUsers', () => {
     ).rejects.toBeInstanceOf(ServiceUnavailableException)
   })
 })
+
+// Story 8.1 AC8: the password change runs as the owner, so Auth keeps the owner's session and
+// ends every other one (the Admin PUT form ends the owner's session too).
+describe('SupabaseAuthAdmin.replacePassword', () => {
+  it("sets a random password through PUT /user with the owner's bearer", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, {}))
+    await new SupabaseAuthAdmin().replacePassword('owner-access-token')
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe('http://auth.example.test/auth/v1/user')
+    expect(init?.method).toBe('PUT')
+    expect(init?.headers).toEqual({
+      apikey: 'service-role-synthetic',
+      authorization: 'Bearer owner-access-token',
+      'content-type': 'application/json',
+    })
+    const { password } = JSON.parse(init?.body as string) as { password: string }
+    expect(password).toHaveLength(68)
+    expect(password).toMatch(/[a-z]/)
+    expect(password).toMatch(/[A-Z]/)
+    expect(password).toMatch(/\d/)
+    expect(password).toMatch(/[^A-Za-z0-9]/)
+  })
+
+  it('never sends the same password twice', async () => {
+    fetchMock.mockResolvedValue(json(200, {}))
+    const admin = new SupabaseAuthAdmin()
+    await admin.replacePassword('a')
+    await admin.replacePassword('b')
+    const sent = fetchMock.mock.calls.map(([, init]) => init?.body as string)
+    expect(sent[0]).not.toBe(sent[1])
+  })
+
+  it.each([
+    ['a 401 (expired bearer)', json(401, {})],
+    ['a 403 (reauthentication needed)', json(403, {})],
+    ['a 422 (password refused)', json(422, {})],
+    ['a 500', json(500, {})],
+  ])('fails closed on %s', async (_label, response) => {
+    fetchMock.mockResolvedValueOnce(response)
+    await expect(new SupabaseAuthAdmin().replacePassword('token')).rejects.toBeInstanceOf(
+      ServiceUnavailableException
+    )
+  })
+
+  it('fails closed on a network error', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('fetch failed'))
+    await expect(new SupabaseAuthAdmin().replacePassword('token')).rejects.toBeInstanceOf(
+      ServiceUnavailableException
+    )
+  })
+})
+
+describe('SupabaseAuthAdmin.signOutOtherSessions', () => {
+  it("ends the other sessions with the owner's bearer", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    await new SupabaseAuthAdmin().signOutOtherSessions('owner-access-token')
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe('http://auth.example.test/auth/v1/logout?scope=others')
+    expect(init?.method).toBe('POST')
+    expect(init?.headers).toEqual({
+      apikey: 'service-role-synthetic',
+      authorization: 'Bearer owner-access-token',
+    })
+  })
+
+  it('fails closed on a non-2xx answer', async () => {
+    fetchMock.mockResolvedValueOnce(json(403, { error_code: 'session_not_found' }))
+    await expect(
+      new SupabaseAuthAdmin().signOutOtherSessions('token')
+    ).rejects.toBeInstanceOf(ServiceUnavailableException)
+  })
+})

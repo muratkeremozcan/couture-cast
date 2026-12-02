@@ -6,6 +6,8 @@
 // Test design: _bmad-output/test-artifacts/test-design-7-9-one-app-shell-visual-system.md
 import {
   COLOR_ROLE_NAMES,
+  cardBackgroundImage,
+  cardBackgroundSolid,
   colorRoles,
   hexToChannels,
   kebabTokenName,
@@ -23,7 +25,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import config, { designTokenFontSize, designTokenSpacing } from '../tailwind.config'
 
 const PROBE_CLASSES = [
-  'bg-page text-ink-muted bg-scrim/50 border-line-strong bg-amber-300 text-white',
+  'bg-page text-ink-muted bg-scrim/50 border-line-strong bg-amber-300 text-white bg-theme-card-bg',
   'text-sm text-3xl text-4xl p-4 p-7 gap-3 -mt-2 mt-auto h-top-bar h-tab-bar min-h-touch',
 ].join(' ')
 
@@ -72,20 +74,36 @@ describe('7.9-UNIT-006 the token plugin emits the --cc-* variables', () => {
   )
   it.each(palettes)("emits [data-theme='$key'] for $scheme", ({ key, scheme }) => {
     const vars = declarations(`[data-theme='${key}']`, scheme === 'dark')
+    const palette = premiumPalettes[key][scheme]
     for (const field of PREMIUM_PALETTE_FIELDS) {
+      const value = palette[field]
+      // Story CC-8.5 AC5: `cardBg` is a stop list; its channel carrier holds the last stop.
       expect(vars[`--cc-theme-${kebabTokenName(field)}`]).toBe(
-        hexToChannels(premiumPalettes[key][scheme][field])
+        hexToChannels(typeof value === 'string' ? value : cardBackgroundSolid(value))
       )
     }
+    expect(vars['--cc-theme-card-bg-image']).toBe(cardBackgroundImage(palette.cardBg))
   })
 
   it('carries the Default palette on :root so an unthemed page has one', () => {
     expect(declarations(':root', false)['--cc-theme-card-bg']).toBe(
-      hexToChannels(premiumPalettes.default.light.cardBg)
+      hexToChannels(cardBackgroundSolid(premiumPalettes.default.light.cardBg))
     )
     expect(declarations(':root', true)['--cc-theme-card-bg']).toBe(
-      hexToChannels(premiumPalettes.default.dark.cardBg)
+      hexToChannels(cardBackgroundSolid(premiumPalettes.default.dark.cardBg))
     )
+    expect(declarations(':root', false)['--cc-theme-card-bg-image']).toBe('none')
+    expect(declarations(':root', true)['--cc-theme-card-bg-image']).toBe('none')
+  })
+
+  it('8.5-WEB-CARD-01 bg-theme-card-bg paints the solid stop and layers the gradient image', () => {
+    const card = declarations('.bg-theme-card-bg', false)
+    expect(card['background-color']).toMatch(/rgb\(var\(--cc-theme-card-bg\)/)
+    expect(card['background-image']).toBe('var(--cc-theme-card-bg-image)')
+    // Winter Metallic light is the one palette entry whose image is a gradient.
+    expect(
+      declarations("[data-theme='winter_metallic']", false)['--cc-theme-card-bg-image']
+    ).toBe('linear-gradient(135deg,#F7FBFF,#E9EDF6)')
   })
 
   it('builds role utilities over the variables, with opacity, and no palette class', () => {

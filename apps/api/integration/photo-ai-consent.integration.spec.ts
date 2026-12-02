@@ -554,7 +554,7 @@ describe('CC-7.24 photo AI execution with persisted consent', () => {
 
   it('erases the grant through the account deletion cascade', async () => {
     const account = await prisma.user.create({
-      data: { email: 'synthetic-photo-erasure@example.test' },
+      data: { email: 'synthetic-photo-erasure@synthetic.test' },
     })
     const id = 'synthetic-erased-photo-grant'
     await prisma.photoAiGrant.create({ data: grant(account.id, id) })

@@ -154,6 +154,9 @@ export { flatLayStrings } from './wardrobe/flat-lay-strings'
 export {
   boxShadowFor,
   buildDesignTokenCssRules,
+  CARD_BACKGROUND_ANGLE_DEG,
+  cardBackgroundImage,
+  cardBackgroundSolid,
   COLOR_ROLE_NAMES,
   colorRoles,
   elevation,
@@ -178,6 +181,7 @@ export {
   withAlpha,
 } from './design-tokens'
 export type {
+  CardBackgroundStops,
   ColorRole,
   ColorRoles,
   ColorScheme,

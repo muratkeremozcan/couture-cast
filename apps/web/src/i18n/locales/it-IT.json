@@ -24,6 +24,7 @@
       "status": {
         "none": "Non hai ancora un abbonamento Premium.",
         "active": "Premium è attivo: {{plan}}. Il periodo corrente termina il {{date}}.",
+        "activeEnding": "Premium è attivo: {{plan}}. Non verrà rinnovato; l'accesso continua fino al {{date}}.",
         "gracePeriod": "Premium è attivo, ma c'è un problema di pagamento.",
         "expired": "Il tuo abbonamento Premium è scaduto.",
         "revoked": "Il tuo abbonamento Premium è stato revocato.",
@@ -1775,7 +1776,10 @@
       "success": "Consenso registrato per {{teenEmail}}. L'account genitore {{guardianEmail}} ora è collegato.",
       "failed": "Impossibile accettare l'invito del genitore",
       "accepting": "Accettazione…",
-      "accept": "Accetta invito"
+      "accept": "Accetta invito",
+      "verifyIntro": "Accedi con l’indirizzo email a cui è stato inviato questo invito. Ti inviamo un codice per confermarlo.",
+      "signedInAs": "Accesso eseguito come {{email}}.",
+      "useDifferentAddress": "Usa un altro indirizzo"
     },
     "dashboard": {
       "title": "Pannello del genitore",

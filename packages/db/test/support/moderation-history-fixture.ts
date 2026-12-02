@@ -36,7 +36,7 @@ export function useEnforcementDatabase() {
     const id = uniqueId(prefix)
     await root.query(
       'INSERT INTO "User" (id, email, updated_at) VALUES ($1, $2, now())',
-      [id, `${id}@example.test`]
+      [id, `${id}@synthetic.test`]
     )
     return id
   }

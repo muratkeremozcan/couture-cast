@@ -87,16 +87,16 @@ describe('Analytics tracking endpoints (integration)', () => {
   let app: INestApplication | undefined
   const guardian = createGuardianProfileFixture({
     id: 'guardian-1',
-    email: 'guardian1@example.com',
+    email: 'guardian1@synthetic.test',
   })
   const alternateGuardian = createGuardianProfileFixture({
     id: 'guardian-2',
-    email: 'guardian2@example.com',
+    email: 'guardian2@synthetic.test',
     displayName: 'Jordan Casey',
   })
   const teen = createTeenProfileFixture({
     id: 'teen-1',
-    email: 'teen1@example.com',
+    email: 'teen1@synthetic.test',
     age: 13,
     birthdate: birthdateForAge(13),
   })

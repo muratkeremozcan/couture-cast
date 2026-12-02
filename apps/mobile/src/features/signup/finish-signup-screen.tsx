@@ -28,7 +28,7 @@ import type {
 type Phase =
   | { kind: 'loading' }
   | { kind: 'no_session' }
-  | { kind: 'form'; email: string | null }
+  | { kind: 'form'; email: string | null; emailCode: boolean }
   | { kind: 'refused' }
   | { kind: 'underage' }
   | { kind: 'created'; account: SignupResponse }
@@ -83,6 +83,12 @@ const cancelSession = async () => (await session()).cancelNativeFederatedSignup(
 const awaitingSessionAccount = async (accessToken: string) =>
   (await session()).fetchNativeAwaitingGuardianAccount(accessToken)
 const ignoreUnderage = () => undefined
+// Story 8.1 AC7: only the teen's own verified session may create the invitation.
+const inviteWithSession = async (input: GuardianInvitationInput) => {
+  const identity = await (await session()).readNativeFederatedIdentity()
+  if (!identity) throw new Error('No verified session for the guardian invitation.')
+  return inviteGuardianFromMobile(input, identity.accessToken)
+}
 
 function birthdateNotice(birthdate: string, strings: FederatedSignInStrings) {
   const check = evaluateBirthdateInput(birthdate)
@@ -144,6 +150,39 @@ function useFinishStepChrome({
   }, [announce, guardianPending, phase, strings])
 }
 
+/**
+ * Story 8.1: who the finish step is for. An email-code identity reads as a verified email,
+ * a Google one as the Google account.
+ */
+function VerifiedIdentity({
+  email,
+  emailCode,
+}: {
+  email: string | null
+  emailCode: boolean
+}) {
+  const styles = useStyles()
+  const { i18n } = useTranslation()
+  const strings = getFederatedSignInStrings(i18n.language)
+  return (
+    <>
+      <Text style={styles.body}>
+        {emailCode ? strings.finishIntroEmail : strings.finishIntro}
+      </Text>
+      {email ? (
+        <View style={styles.field}>
+          <Text style={styles.label}>
+            {emailCode ? strings.email : strings.googleAccount}
+          </Text>
+          <Text testID="finish-signup-email" style={styles.body}>
+            {email}
+          </Text>
+        </View>
+      ) : null}
+    </>
+  )
+}
+
 export function FinishSignupScreen({
   fromPreview = false,
   savingGuestLook = false,
@@ -153,7 +192,7 @@ export function FinishSignupScreen({
   awaitingAccount = awaitingSessionAccount,
   finish = finishSession,
   cancel = cancelSession,
-  inviteGuardian = inviteGuardianFromMobile,
+  inviteGuardian = inviteWithSession,
   onTitleChange,
 }: FinishSignupScreenProps) {
   const styles = useStyles()
@@ -188,7 +227,7 @@ export function FinishSignupScreen({
           setPhase(
             accountId
               ? { kind: 'awaiting_guardian', accountId }
-              : { kind: 'form', email: identity.email }
+              : { kind: 'form', email: identity.email, emailCode: identity.emailCode }
           )
       })
       .catch(() => {
@@ -327,15 +366,7 @@ export function FinishSignupScreen({
       contentContainerStyle={styles.container}
       keyboardShouldPersistTaps="handled"
     >
-      <Text style={styles.body}>{strings.finishIntro}</Text>
-      {phase.email ? (
-        <View style={styles.field}>
-          <Text style={styles.label}>{strings.googleAccount}</Text>
-          <Text testID="finish-signup-email" style={styles.body}>
-            {phase.email}
-          </Text>
-        </View>
-      ) : null}
+      <VerifiedIdentity email={phase.email} emailCode={phase.emailCode} />
       <View style={styles.field}>
         <Text style={styles.label}>{strings.birthdate}</Text>
         <TextInput

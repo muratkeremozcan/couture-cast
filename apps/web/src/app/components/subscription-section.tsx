@@ -31,7 +31,7 @@ import {
   type Subscription,
   type SubscriptionPlan,
 } from '@couture/api-client/contracts/http'
-import { trackPremiumSubscribeTapped } from '@couture/api-client'
+import { coalescePremiumReads, trackPremiumSubscribeTapped } from '@couture/api-client'
 import { browserAnalytics } from '../../analytics/browser-analytics'
 import {
   createCheckoutSessionFromWeb,
@@ -52,6 +52,7 @@ import {
   type MemberSession,
 } from '../../lib/use-web-session'
 import { SessionRetryButton } from './session-retry-button'
+import { usePremiumRereads, usePremiumUpdates } from '../../lib/premium-realtime'
 import {
   GuestText,
   useGuestFirstPaint,
@@ -94,6 +95,7 @@ function planLabelFor(t: TFunction, productId: string | null): string {
 
 function statusLineFor(
   t: TFunction,
+  language: string,
   subscription: Subscription | null,
   complimentary: boolean
 ): string {
@@ -106,12 +108,21 @@ function statusLineFor(
   }
   switch (subscription.status) {
     case 'active':
-      return t('commerce.premium.status.active', {
-        plan: planLabelFor(t, subscription.productId),
-        date: new Date(subscription.currentPeriodEnd).toLocaleDateString(),
-      })
-    case 'grace_period':
-      return t('commerce.premium.status.gracePeriod')
+    case 'grace_period': {
+      const plan = planLabelFor(t, subscription.productId)
+      // CC-8.5: the date follows the reader's app language (as native does), not the browser.
+      const date = new Date(subscription.currentPeriodEnd).toLocaleDateString(
+        language || 'en-US',
+        { year: 'numeric', month: 'long', day: 'numeric' }
+      )
+      // CC-8.5 AC3: a plan that will not renew (a recorded Stripe cancel included) says so and
+      // names the date access lasts until.
+      if (subscription.willRenew === false)
+        return t('commerce.premium.status.activeEnding', { plan, date })
+      return subscription.status === 'active'
+        ? t('commerce.premium.status.active', { plan, date })
+        : t('commerce.premium.status.gracePeriod')
+    }
     case 'expired':
       return t('commerce.premium.status.expired')
     default:
@@ -417,7 +428,7 @@ function MemberSubscriptionSection({
   session: MemberSession
   claimBillingReturn: (owner: string) => BillingReturn
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { status, owner } = session
   // Story CC-7.7 D5 (Codex review P1-2): a return to Profile shows this member's plan at once and
   // reads it again in place; a failed refresh keeps it.
@@ -449,6 +460,21 @@ function MemberSubscriptionSection({
    */
   const loadErrorMessage = t('commerce.premium.errorLoad')
 
+  /*
+   * Story CC-8.5: AC1's retry and AC4's bell send the plan read again (premium-realtime.ts). A
+   * re-run never claims the billing return again: the checkout poll and the portal refresh belong
+   * to the first read alone, and a retry re-issues the plain GET.
+   */
+  const { readAttempt, readOnUpdate, startRead, retryWhenFailed } =
+    usePremiumRereads(sectionStateRef)
+  /** While the checkout activation poll runs, a bell reads through it instead (AC4). */
+  const pollBellRef = useRef<(() => void) | null>(null)
+  const onPremiumUpdate = useCallback(() => {
+    const pollBell = pollBellRef.current
+    if (pollBell) pollBell()
+    else readOnUpdate()
+  }, [readOnUpdate])
+
   // One read (or one activation poll) per member: a session event that names the same member
   // again (a token refresh, the end of a verification already answered) asks nothing.
   useEffect(() => {
@@ -471,7 +497,7 @@ function MemberSubscriptionSection({
     // The bridge publishes again once it names this member; until then nothing is asked.
     if (!isLiveOwner(owner)) return
 
-    const billingReturn = claimBillingReturn(owner)
+    const billingReturn = readAttempt === 0 ? claimBillingReturn(owner) : null
     const controller = new AbortController()
     const current = () => !controller.signal.aborted && isLiveOwner(owner)
     let timer: number | undefined
@@ -487,29 +513,67 @@ function MemberSubscriptionSection({
       setSectionState('ready')
       setActivationState('activating')
       let attempts = 0
+      /** The poll reached an entitled plan, by its own tick or by a bell's read. */
+      let activated = false
+      const activate = () => {
+        activated = true
+        pollBellRef.current = null
+        if (timer !== undefined) window.clearTimeout(timer)
+        setActivationState('idle')
+      }
+      const entitled = (next: Subscription) =>
+        next.status === 'active' || next.status === 'grace_period'
+      /*
+       * Poll ticks and bell reads overlap, so each takes a number when it is sent and its answer
+       * shows only if no read sent later has answered. Activation ends the poll, never the
+       * ordering: a bell read sent after the read that activated (a cancel made meanwhile) still
+       * lands, and an older answer never replaces it.
+       */
+      let sent = 0
+      let landed = 0
+      const land = (seq: number) => {
+        if (seq < landed) return false
+        landed = seq
+        return true
+      }
+      /*
+       * CC-8.5 AC4: a bell during the poll reads once more. The poll keeps its own schedule and
+       * attempt count; only a read that lands on an entitled plan ends it early.
+       */
+      pollBellRef.current = coalescePremiumReads(async () => {
+        if (!current() || activated) return
+        const seq = ++sent
+        const next = await getSubscriptionFromWeb(controller.signal)
+        if (!current() || !land(seq)) return
+        setSubscription(next)
+        if (!activated && entitled(next)) activate()
+      })
 
       const tick = async (viaRefresh: boolean): Promise<void> => {
         // A timer that fires after the member changed sends nothing.
-        if (!current()) return
+        if (!current() || activated) return
+        const seq = ++sent
         try {
           const next = viaRefresh
             ? await refreshSubscriptionFromWeb(controller.signal)
             : await getSubscriptionFromWeb(controller.signal)
-          if (!current()) {
-            return
-          }
-          setSubscription(next)
-          if (next.status === 'active' || next.status === 'grace_period') {
-            setActivationState('idle')
+          if (!current()) return
+          const fresh = land(seq)
+          if (fresh) setSubscription(next)
+          if (activated) return
+          if (fresh && entitled(next)) {
+            activate()
             return
           }
         } catch {
-          if (!current()) {
+          // A bell's read may have seen the activation while this request was out.
+          if (!current() || activated) {
             return
           }
         }
         attempts += 1
         if (attempts >= ACTIVATION_POLL_MAX_ATTEMPTS) {
+          pollBellRef.current = null
           setActivationState('still_processing')
           return
         }
@@ -520,6 +584,7 @@ function MemberSubscriptionSection({
 
       void tick(true)
       return () => {
+        pollBellRef.current = null
         controller.abort()
         if (timer !== undefined) {
           window.clearTimeout(timer)
@@ -529,8 +594,12 @@ function MemberSubscriptionSection({
 
     const isPortalReturn = billingReturn === 'portal'
     const isDenial = (error: unknown) => premiumFailureReason(error) === 'signed_out'
-    const inPlace = restoredFor === owner && sectionStateRef.current === 'ready'
+    const ticket = startRead()
+    const inPlace =
+      (restoredFor === owner || ticket.quiet) && sectionStateRef.current === 'ready'
     beginRead()
+    /** Whether the section shows a plan once this read settles. */
+    let readyAfter = inPlace
     if (!inPlace) setSectionState('loading')
     setShowPortalLagHint(isPortalReturn)
 
@@ -577,6 +646,10 @@ function MemberSubscriptionSection({
         setAccess(nextAccess)
         setSubscription(next)
         setSectionState('ready')
+        readyAfter = true
+        // A bell after the poll gave up can carry the activation it was waiting for.
+        if (next.status === 'active' || next.status === 'grace_period')
+          setActivationState((state) => (state === 'still_processing' ? 'idle' : state))
       } catch (loadError: unknown) {
         if (!current()) {
           return
@@ -585,6 +658,7 @@ function MemberSubscriptionSection({
           // A token that expired mid-session is not a broken read. Fall back to
           // the signed-out branch and its localized hint rather than surfacing
           // PREMIUM_SIGNED_OUT_MESSAGE, which has no catalog entry.
+          readyAfter = false
           setSectionState('signed_out')
           return
         }
@@ -593,13 +667,31 @@ function MemberSubscriptionSection({
         // `status_unavailable` (the 503 ledger pull) and `unknown` both render
         // `errorLoad`, so no reason lookup is needed here — which is what keeps
         // `t` out of this effect and the dependency array down to one value.
+        readyAfter = false
         setError(loadErrorMessage)
         setSectionState('load_failed')
+      } finally {
+        if (!controller.signal.aborted) ticket.settle(readyAfter)
       }
     })()
 
-    return () => controller.abort()
-  }, [status, owner, loadErrorMessage, claimBillingReturn, restoredFor, beginRead])
+    return () => {
+      controller.abort()
+      ticket.release()
+    }
+  }, [
+    status,
+    owner,
+    loadErrorMessage,
+    claimBillingReturn,
+    restoredFor,
+    beginRead,
+    readAttempt,
+    startRead,
+  ])
+
+  // AC4: the member's recorded premium state changed; read it again.
+  usePremiumUpdates(onPremiumUpdate, status === 'signed_in' && isLiveOwner(owner))
 
   // What a return to Profile shows first: the plan once read, nothing after a failure.
   useEffect(() => {
@@ -726,7 +818,7 @@ function MemberSubscriptionSection({
           className="mt-6 text-base text-ink"
           data-testid="premium-status-line"
         >
-          {statusLineFor(t, subscription, complimentary)}
+          {statusLineFor(t, i18n.language, subscription, complimentary)}
         </p>
       )}
 
@@ -811,7 +903,11 @@ function MemberSubscriptionSection({
         </p>
       )}
 
-      <SessionRetryButton session={session} testId="premium-session-retry" />
+      <SessionRetryButton
+        session={session}
+        testId="premium-session-retry"
+        recheck={retryWhenFailed(sectionState)}
+      />
     </section>
   )
 }

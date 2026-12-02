@@ -10,6 +10,7 @@ import { createClient } from '@supabase/supabase-js'
 import sharp from 'sharp'
 import { planRedis, resolveSupabase } from './runtime-sources.mjs'
 import { localDatabaseUrl } from '../lib/local-supabase-ports.mjs'
+import { syntheticEmail } from '../lib/synthetic-account.mjs'
 import { pinNativeJourneyWeather } from '../lib/native-journey-weather.mjs'
 import {
   STORY68_AUTH_PROXY_PORT,
@@ -172,7 +173,7 @@ const authAdmin = createClient(supabaseUrl, supabase.SUPABASE_SERVICE_ROLE_KEY, 
 })
 const identities = []
 for (const label of ['primary', 'secondary']) {
-  const email = `story65-real-${randomUUID()}@example.test`
+  const email = syntheticEmail('story65-real-')
   const appUserId = `cc68-native-${randomUUID()}`
   await prisma.user.create({
     data: {

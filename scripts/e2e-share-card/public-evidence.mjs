@@ -356,7 +356,7 @@ for (const browser of ['chromium', 'firefox', 'webkit']) {
 const closedJSON = (name, value) => {
   const text = JSON.stringify(value, null, 2) + '\n'
   if (
-    /eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.|access_token|refresh_token|service_role|@example\.test|@cc68\.test/i.test(
+    /eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.|access_token|refresh_token|service_role|@synthetic\.test|@example\.test|@cc68\.test/i.test(
       text
     )
   )

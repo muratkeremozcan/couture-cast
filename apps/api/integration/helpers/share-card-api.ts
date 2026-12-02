@@ -119,7 +119,7 @@ export async function user(birthdate = new Date('1990-01-01')) {
   return (
     await prisma.user.create({
       data: {
-        email: `${randomUUID()}@cc68.test`,
+        email: `cc68-${randomUUID()}@synthetic.test`,
         profile: {
           create: { birthdate, preferences: { compliance: { accountStatus: 'active' } } },
         },

@@ -8,6 +8,7 @@ import { birthdateForAge } from '../src/testing/birthdate.js'
 import { reactionTestContext } from './helpers/community-reaction-context.js'
 import { deleteMembers, updatePost } from './helpers/privacy-guards.js'
 import { useGuardianConsentPolicy } from './helpers/guardian-consent-policy.js'
+import { guardianAcceptIdentity } from './helpers/guardian-accept-identity.js'
 
 // Guardian consent is off by default (owner ruling 2026-11-16); its consent gates need the
 // guardian lock, so this file runs under required_13_15.
@@ -173,10 +174,10 @@ describe('Story 6.3 reaction consent, visibility and erasure', () => {
         preferences: { compliance: { accountStatus: 'pending_guardian_consent' } },
       },
     })
-    const invitation = await guardian.inviteGuardian(
-      teen.userId,
-      `${namespace}-second-${randomUUID()}@synthetic.test`
-    )
+    const guardianEmail = `${namespace}-second-${randomUUID()}@synthetic.test`
+    const invitation = await guardian.inviteGuardian(teen.userId, guardianEmail)
+    // Story 8.1 AC7: the guardian proves the invited address before accepting.
+    const proved = guardianAcceptIdentity(guardianEmail)
     await prisma.guardianConsent.create({
       data: { guardian_id: owner.userId, teen_id: teen.userId, status: 'granted' },
     })
@@ -189,7 +190,7 @@ describe('Story 6.3 reaction consent, visibility and erasure', () => {
     if (!token) throw new Error('Invitation token missing')
     const [revocation] = await Promise.all([
       guardian.revokeConsent(owner.userId, teen.userId),
-      guardian.acceptInvitation(token),
+      guardian.acceptInvitation(token, proved),
     ])
     expect(
       await prisma.guardianConsent.count({
@@ -203,7 +204,9 @@ describe('Story 6.3 reaction consent, visibility and erasure', () => {
     await expect(guardian.revokeConsent(owner.userId, teen.userId)).rejects.toMatchObject(
       { status: 404 }
     )
-    await expect(guardian.acceptInvitation(token)).rejects.toMatchObject({ status: 400 })
+    await expect(guardian.acceptInvitation(token, proved)).rejects.toMatchObject({
+      status: 400,
+    })
   })
 
   it('erases member reactions on another retained authors public post without deleting either member', async () => {

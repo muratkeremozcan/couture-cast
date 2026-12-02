@@ -51,9 +51,27 @@ Load tests can be triggered manually via the **k6 load** workflow in GitHub Acti
 - `soak`
 - `spike`
 
+### Verified signup (Story 8.1)
+
+The signup scenarios create members the only way the API allows: a verified Supabase session,
+then `POST /api/v1/auth/signup/federated` with the birthdate (`k6/helpers/api.ts`). k6 mints
+the session over the Supabase Auth REST API, so every run needs `SUPABASE_URL`,
+`SUPABASE_SERVICE_ROLE_KEY` and `SUPABASE_ANON_KEY` for the project the target API verifies
+against. Local and CI smoke runs get them from `.env.local` or the local Supabase start;
+`test:k6:preview` and `test:k6:prod` read them from `.env.preview` and `.env.prod`.
+
+- The `auth/signup-finish` threshold times the finish POST alone. The three minting requests
+  are tagged `supabase/*` with `phase:identity-mint` and stay out of it.
+- Auth caps token verifications per client IP (30 per 5 minutes in `supabase/config.toml`).
+  Arrival-rate profiles verify once per signup iteration and need that limit raised on the
+  target project; the run fails with a 429 message naming the limit otherwise.
+- Every signup leaves a Supabase Auth user and an app account behind on the target.
+
 ## Implementation Details
 
-- **Utility Package**: Core logic (JWT, AES, summary handling) is encapsulated in `packages/k6-utils`.
+- **Utility Package**: Core logic (JWT, AES, summary handling) is encapsulated in
+  `packages/k6-utils`.
 - **Bundling**: Tests are written in TypeScript and bundled via `esbuild` before execution.
 - **Thresholds**: Each scenario has defined SLOs for latency (p95) and error rate.
-- **Infra Delay**: The runner automatically calculates a network baseline before evaluating thresholds.
+- **Infra Delay**: The runner automatically calculates a network baseline before evaluating
+  thresholds.

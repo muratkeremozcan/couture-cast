@@ -140,11 +140,13 @@ import {
   runPrivateMaestro,
   startIssuedCodeFile,
 } from './lib/guest-preview-conversion.mjs'
+import { deleteAuthUser, signUpVerifiedMember } from './lib/verified-signup.mjs'
 import {
   EXPO_GO_FACE_COVER_FLOW,
   expoGoFaceCoverFixture,
 } from './lib/story101-expo-go-fixture.mjs'
 import { EXPO_GO_VERSION } from './lib/expo-go-version.mjs'
+import { syntheticEmail } from './lib/synthetic-account.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(scriptDir, '..')
@@ -2183,34 +2185,58 @@ const communityExperimentArm = (userId) =>
  * flip (run 39881035993 shard 1). Signing up again until the arm is `auto` is
  * bounded: twelve independent fair draws all landing on `all` is 1 in 4096.
  *
+ * Story 8.1: a signup is a verified Supabase identity on the local Auth the API
+ * verifies against, then the finish step (`scripts/lib/verified-signup.mjs`).
+ * An `all`-arm draw's Auth user is deleted at once; the Auth Admin key stays in
+ * this process.
+ *
  * @param {string} apiBaseUrl
- * @returns {Promise<string>}
+ * @returns {Promise<{ userId: string, authUserId: string }>}
  */
 const signUpAutoArmMobileE2EMember = async (apiBaseUrl) => {
+  const auth = mobileE2EAuthConfig()
   for (let attempt = 0; attempt < 12; attempt += 1) {
-    const signup = await requestJson(`${apiBaseUrl}/api/v1/auth/signup`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        email: `mobile-e2e-${randomUUID()}@example.com`,
-        birthdate: '2000-01-15',
-      }),
+    // eslint-disable-next-line no-await-in-loop -- one draw at a time
+    const member = await signUpVerifiedMember({
+      apiBaseUrl,
+      email: syntheticEmail('mobile-e2e-'),
+      birthdate: '2000-01-15',
+      config: auth,
     })
-    const userId = signup?.userId
-    if (typeof userId !== 'string' || userId.length === 0) {
-      throw new Error('Mobile E2E signup did not return a userId')
-    }
-    if (communityExperimentArm(userId) === 'auto') return userId
+    if (communityExperimentArm(member.userId) === 'auto')
+      return { userId: member.userId, authUserId: member.authUserId }
+    // eslint-disable-next-line no-await-in-loop -- one draw at a time
+    await deleteAuthUser(auth, member.authUserId)
   }
   throw new Error('No auto-arm mobile E2E member after 12 signups; the arm hash changed.')
 }
 
+/** @type {{ url: string, anonKey: string, serviceRoleKey: string } | undefined} */
+let mobileE2EAuth
+
+/**
+ * The local Supabase the local API verifies bearers against: CI's export, else
+ * `supabase status` (read once per run).
+ *
+ * @returns {{ url: string, anonKey: string, serviceRoleKey: string }}
+ */
+const mobileE2EAuthConfig = () => {
+  if (!mobileE2EAuth) {
+    const { url, anonKey, serviceRoleKey } = resolveLocalSupabase(
+      process.env,
+      readSupabaseStatus
+    )
+    mobileE2EAuth = { url: url.replace(/\/+$/, ''), anonKey, serviceRoleKey }
+  }
+  return mobileE2EAuth
+}
+
 const setupMobileE2EIdentity = async (apiBaseUrl) => {
-  const userId = await signUpAutoArmMobileE2EMember(apiBaseUrl)
+  const { userId, authUserId } = await signUpAutoArmMobileE2EMember(apiBaseUrl)
 
   const accessToken = buildMobileE2EAccessToken(userId)
   const authorization = `Bearer ${accessToken}`
-  const identity = { accessToken, userId }
+  const identity = { accessToken, userId, authUserId }
 
   try {
     // The same place `restoreMobileE2EBaselineLocation` puts back after a flow
@@ -2366,6 +2392,10 @@ const cleanupMobileE2EIdentity = async (apiBaseUrl, identity) => {
   } finally {
     await prisma.$disconnect()
   }
+  // Story 8.1: the verified Auth user the fixture member was minted with. A guest account's
+  // Auth user is deleted by its own cleanup, which passes no authUserId.
+  if (identity.authUserId)
+    await deleteAuthUser(mobileE2EAuthConfig(), identity.authUserId)
 }
 
 /**

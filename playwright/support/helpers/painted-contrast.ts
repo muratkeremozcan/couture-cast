@@ -393,9 +393,10 @@ type States = {
   inked: () => Promise<void>
   mask?: () => Promise<void>
   /**
-   * Focus rings only: settle the page first (pointer parked, finite transitions done) and keep
-   * both shots and a diff mask of the weakest group on the result. The settle ran before every
-   * text scan on 2e5b5628 and pushed pw-e2e (2, 2) past its 20-minute job limit.
+   * Keep both shots and a diff mask of the weakest group on the result. Focus rings (with
+   * `outsideOnly`) also settle the page first (pointer parked, finite transitions done). The
+   * settle ran before every text scan on 2e5b5628 and pushed pw-e2e (2, 2) past its 20-minute
+   * job limit.
    */
   withShots?: boolean
   /**
@@ -405,6 +406,14 @@ type States = {
    * while the ring around the button held well over 3:1 (reactions, default light).
    */
   outsideOnly?: boolean
+  /**
+   * Toggle the ink off and on once before the shots. On Linux CI the first repaint of a run
+   * after it is marked paints its glyphs lighter than every later one: "0 reactions" on a Winter
+   * Metallic light card read 3.989 in its first pair and 5.187 in an immediate second pair with
+   * nothing else changed (CC-8.5, CI 62266827). Every reading still counts; the warm-up only
+   * makes the first pair a repeat paint, like every later one.
+   */
+  warm?: boolean
 }
 
 /**
@@ -491,6 +500,10 @@ async function takeShots(
   states: States,
   exclusionAtBare: () => Promise<Exclude | null> = () => Promise.resolve(null)
 ): Promise<Ink> {
+  if (states.warm) {
+    await states.bare()
+    await states.inked()
+  }
   await states.bare()
   // The excluded border box is read in the bare state, the one the shots compare from: a blur
   // that moves the target would otherwise leave the exclusion where it was (Codex check 4).
@@ -534,7 +547,7 @@ async function measure(
     const handle = await target.elementHandle()
     await handle.evaluate((el, mark) => el.setAttribute(mark, ''), MARK)
     try {
-      if (states.withShots || attempt > 0) await settle(page)
+      if (states.outsideOnly || attempt > 0) await settle(page)
       const exclusionAtBare = async (): Promise<Exclude | null> => {
         if (!states.outsideOnly) return null
         const box = await handle.boundingBox()
@@ -582,6 +595,7 @@ async function measure(
 }
 
 const textStates = (page: Page, extra = '') => ({
+  warm: true,
   bare: () => setInkStyle(page, `${DESCENDANT_TEXT_OFF}\n${OWN_TEXT_OFF}\n${extra}`),
   inked: () => setInkStyle(page, `${DESCENDANT_TEXT_OFF}\n${extra}`),
   mask: () => setInkStyle(page, `${DESCENDANT_TEXT_OFF}\n${OWN_TEXT_MASK}\n${extra}`),
@@ -599,6 +613,7 @@ export function inkOfText(
 export function inkOfPlaceholder(field: Locator): Promise<Ink | null> {
   const page = field.page()
   return measure(field, {
+    warm: true,
     bare: () => setInkStyle(page, PLACEHOLDER_OFF),
     inked: () => setInkStyle(page, ''),
     mask: () => setInkStyle(page, PLACEHOLDER_MASK),
@@ -821,11 +836,24 @@ function enumerate(root: Locator): Promise<Target[]> {
         if (el.type === 'file' || el.type === 'checkbox') return ''
         return el.value || null
       }
-      return Array.from(el.childNodes)
+      const own = Array.from(el.childNodes)
         .filter((node) => node.nodeType === Node.TEXT_NODE)
         .map((node) => node.textContent ?? '')
         .join('')
         .trim()
+      // Story CC-8.5 (review follow-up): a glyph the markup declares decorative
+      // (`data-decorative-glyph`, a reaction's emoji beside its count) is not text, so SC 1.4.3
+      // does not rate it: color emoji ink is the font's artwork, which text-fill-color cannot set,
+      // and under a gradient card it was rated apart from the label beside it. The marker is
+      // required, and even a marked element stays a text target while its own text holds a
+      // letter, number or punctuation, or anything but pictographs and their joiners, selectors,
+      // keycaps, skin tones and flags. Unmarked symbols (an info sign, a double exclamation) are
+      // always measured.
+      if (!el.hasAttribute('data-decorative-glyph') || /[\p{L}\p{N}\p{P}]/u.test(own))
+        return own
+      const glyphs =
+        /\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|\u{FE0E}|\u{FE0F}|\u{200D}|\u{20E3}|\s/gu
+      return own.replace(glyphs, '') === '' ? '' : own
     }
     const all = [scope, ...Array.from(scope.querySelectorAll('*'))]
     all.forEach((el, index) => {
@@ -887,7 +915,9 @@ function failureFor(target: Target, ink: Ink | null): ContrastFailure | null {
  * A text failure's evidence on the report (CI db90edaa, "Cold and dry" at 4.452): the run
  * measured once more with its shots kept (bare, inked, and the diff with the weakest group in
  * red), plus what the browser computed for it: its color, the first painted background up its
- * ancestors, font, opacity and where it sits.
+ * ancestors, font, opacity and where it sits. The evidence reading leaves the pointer where it
+ * is: parking it closed a hover-opened popover, the scan restarted on the changed list, and the
+ * popover's failure was lost (CC-8.5, 8.5-PROBE-008).
  */
 async function attachTextEvidence(target: Locator, failure: ContrastFailure) {
   const page = target.page()
@@ -1090,6 +1120,35 @@ export async function surfacePixel(target: Locator, inset = 3): Promise<string> 
     const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data
     return `rgb(${r}, ${g}, ${b})`
   }, png.toString('base64'))
+}
+
+/**
+ * Story CC-8.5 review: the painted colour at each `[x, y]` offset (CSS pixels from the element's
+ * top-left), read from one screenshot of the element, so a gradient fill can be sampled at two
+ * points and proven to vary. A computed `background-image` alone passes for a gradient that
+ * paints nothing (`background-size: 0 0` over the solid fallback).
+ */
+export async function paintedPixelsAt(
+  target: Locator,
+  points: readonly (readonly [number, number])[]
+): Promise<[number, number, number][]> {
+  const png = await target.screenshot({ animations: 'disabled', scale: 'css' })
+  return target.page().evaluate(
+    async ({ base64, at }) => {
+      const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+      const canvas = document.createElement('canvas')
+      canvas.width = bitmap.width
+      canvas.height = bitmap.height
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+      ctx.drawImage(bitmap, 0, 0)
+      return at.map(([x = 0, y = 0]) => {
+        const [r, g, b] = ctx.getImageData(Math.round(x), Math.round(y), 1, 1).data
+        return [r!, g!, b!] as [number, number, number]
+      })
+    },
+    { base64: png.toString('base64'), at: points.map(([x, y]) => [x, y]) }
+  )
 }
 
 /**

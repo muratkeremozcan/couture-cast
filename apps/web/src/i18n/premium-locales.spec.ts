@@ -116,6 +116,8 @@ describe('5.2 premium locale parity (web)', () => {
       'sectionTitle',
       'signedOutHint',
       'status.active',
+      // Story CC-8.5 F1: an active or grace plan that will not renew.
+      'status.activeEnding',
       'status.complimentary',
       'status.expired',
       'status.gracePeriod',
