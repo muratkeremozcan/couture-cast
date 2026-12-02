@@ -11,6 +11,7 @@ import {
   readMobileSources,
   removedRootNames,
   removedRootProblems,
+  rootReceivers,
 } from './expo-removed-root-exports.mjs'
 
 const removed = installedRemovedNames()
@@ -70,6 +71,45 @@ describe('no call of a removed Expo root export', () => {
     "const { copyAsync: copy } = require('expo-file-system')",
     /destructures copyAsync from the expo-file-system root/
   )
+  // CodeRabbit (PR 350): a call split across lines is still a call.
+  caught(
+    'a root call split across lines',
+    "import * as MediaLibrary from 'expo-media-library'\nawait MediaLibrary.saveToLibraryAsync\n  (uri)",
+    /save\.ts:2: calls saveToLibraryAsync on a expo-media-library root import \(MediaLibrary\)/
+  )
+  caught(
+    'a root call through a default import',
+    "import MediaLibrary from 'expo-media-library'\nMediaLibrary?.saveToLibraryAsync(uri)",
+    /calls saveToLibraryAsync on a expo-media-library root import/
+  )
+  // CodeRabbit (PR 350): only a receiver bound to the root counts; a legacy alias beside a root
+  // import stays valid.
+  test('a legacy receiver beside a root import passes', () => {
+    assert.deepEqual(
+      removedRootProblems(
+        {
+          'mixed.ts': [
+            "import { Asset } from 'expo-media-library'",
+            "import * as Legacy from 'expo-media-library/legacy'",
+            'await Asset.create(fileUri)',
+            'await Legacy.saveToLibraryAsync(fileUri)',
+          ].join('\n'),
+        },
+        { 'expo-media-library': ['saveToLibraryAsync'] }
+      ),
+      []
+    )
+  })
+  test('root receivers are the namespace, default, dynamic and require bindings only', () => {
+    const text = [
+      "import * as A from 'expo-file-system'",
+      "import B, { File } from 'expo-file-system'",
+      "const C = await import('expo-file-system')",
+      "const D = require('expo-file-system')",
+      "import * as L from 'expo-file-system/legacy'",
+    ].join('\n')
+    assert.deepEqual(rootReceivers(text, 'expo-file-system'), ['A', 'B', 'C', 'D'])
+  })
   test('the legacy and next entry points, and the new API, pass', () => {
     assert.deepEqual(
       removedRootProblems(
@@ -125,6 +165,19 @@ describe('file-system copy and move are awaited (T5)', () => {
     assert.deepEqual(
       floatingRelocationProblems({
         'c.ts': `${root}await file.copy(target)\nreturn file.move(target)\nconst run = () => file.copy(target)`,
+      }),
+      []
+    )
+  })
+  // CodeRabbit (PR 350): each call is judged in its own statement.
+  test('an awaited copy does not clear a floating move on the same line', () => {
+    assert.deepEqual(
+      floatingRelocationProblems({ 'e.ts': `${root}await file.copy(a); file.move(b)` }),
+      ['e.ts:2: move() is not awaited or returned: await file.copy(a); file.move(b)']
+    )
+    assert.deepEqual(
+      floatingRelocationProblems({
+        'f.ts': `${root}await file.copy(a); await file.move(b)`,
       }),
       []
     )

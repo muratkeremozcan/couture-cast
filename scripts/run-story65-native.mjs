@@ -894,6 +894,39 @@ const tapCases = {
   unavailable: { target: 'unavailable', lifecycle: 'warm' },
 }
 
+/** Presents a tap case's notification in its lifecycle; iOS returns its push trigger. */
+async function presentCase(spec, data) {
+  if (platform === 'android') {
+    if (spec.lifecycle === 'background') goHome()
+    await present(data)
+    // present() schedules through the app's own VIEW intent, which brings it to the front, so a
+    // background case sends it back after scheduling.
+    if (spec.lifecycle === 'background') goHome()
+    if (spec.lifecycle === 'cold') await terminateKeepingNotification()
+    await assertAndroidLifecycle(spec.lifecycle)
+    return { finish: () => Promise.resolve(), iosEnv: {} }
+  }
+  // iOS delivers remote pushes to a terminated app, so end it before the push. The flow
+  // itself backgrounds the app and triggers the push.
+  if (spec.lifecycle === 'cold') await terminateKeepingNotification()
+  const trigger = await present(data)
+  return {
+    finish: trigger.finish,
+    iosEnv: { MAESTRO_PUSH_URL: trigger.url, MAESTRO_LIFECYCLE: spec.lifecycle },
+  }
+}
+
+/** Where a tap case must land: the fallback, a comment or a highlighted card. */
+function tapDestination(spec, target) {
+  if (spec.expired || spec.target === 'unavailable') return { MAESTRO_EXPECT: 'fallback' }
+  if (target.commentId)
+    return { MAESTRO_EXPECT: 'comment', MAESTRO_TARGET_ID: `comment-${target.commentId}` }
+  return {
+    MAESTRO_EXPECT: 'card',
+    MAESTRO_TARGET_ID: `highlighted-community-card-${target.cardId}`,
+  }
+}
+
 async function tap() {
   const name = requireArg('case')
   const spec = tapCases[name]
@@ -913,45 +946,27 @@ async function tap() {
   stopApp()
   if (platform === 'android')
     run(adbPath, ['-s', device, 'logcat', '-c'], { allowFail: true })
-  openApp()
-  maestro('open-app.yaml', `ready-${label}`, localeEnv('en-US'))
-  maestro('set-locale.yaml', `locale-${label}`, localeEnv(locale))
+  // CodeRabbit (PR 350): the launch log is kept for every failure from the open on (the dev
+  // launcher left on its home, a presentation or lifecycle step), not only a failed tap; the push
+  // trigger is always ended; and a failure while collecting the log never replaces the original.
   let finishPush = () => Promise.resolve()
-  let iosEnv = {}
-  if (platform === 'android') {
-    if (spec.lifecycle === 'background') goHome()
-    await present(data)
-    // present() schedules through the app's own VIEW intent, which brings it to the front, so a
-    // background case sends it back after scheduling.
-    if (spec.lifecycle === 'background') goHome()
-    if (spec.lifecycle === 'cold') await terminateKeepingNotification()
-    await assertAndroidLifecycle(spec.lifecycle)
-  } else {
-    // iOS delivers remote pushes to a terminated app, so end it before the push. The flow
-    // itself backgrounds the app and triggers the push.
-    if (spec.lifecycle === 'cold') await terminateKeepingNotification()
-    const trigger = await present(data)
-    finishPush = trigger.finish
-    iosEnv = { MAESTRO_PUSH_URL: trigger.url, MAESTRO_LIFECYCLE: spec.lifecycle }
-  }
-  const clockOffsetMs = deviceClockOffsetMs()
-  log('presented', {
-    case: name,
-    lifecycle: spec.lifecycle,
-    notificationId: data.notificationId,
-    running: appRunning(),
-    clockOffsetMs,
-  })
-  const destination =
-    spec.expired || spec.target === 'unavailable'
-      ? { MAESTRO_EXPECT: 'fallback' }
-      : target.commentId
-        ? { MAESTRO_EXPECT: 'comment', MAESTRO_TARGET_ID: `comment-${target.commentId}` }
-        : {
-            MAESTRO_EXPECT: 'card',
-            MAESTRO_TARGET_ID: `highlighted-community-card-${target.cardId}`,
-          }
+  let iosEnv
+  let clockOffsetMs
+  let destination
   try {
+    openApp()
+    maestro('open-app.yaml', `ready-${label}`, localeEnv('en-US'))
+    maestro('set-locale.yaml', `locale-${label}`, localeEnv(locale))
+    ;({ finish: finishPush, iosEnv } = await presentCase(spec, data))
+    clockOffsetMs = deviceClockOffsetMs()
+    log('presented', {
+      case: name,
+      lifecycle: spec.lifecycle,
+      notificationId: data.notificationId,
+      running: appRunning(),
+      clockOffsetMs,
+    })
+    destination = tapDestination(spec, target)
     maestro('community-notification-tap.yaml', label, {
       ...localeEnv(locale),
       ...destination,
@@ -960,14 +975,20 @@ async function tap() {
       MAESTRO_CASE: label,
       MAESTRO_NOTIFICATION_BODY: notificationBody,
     })
+    // Ended once: a failure while ending it is not retried by the catch below.
+    const finish = finishPush
+    finishPush = () => Promise.resolve()
+    await finish()
   } catch (error) {
-    // End the push trigger even when the flow fails, then report the flow failure.
     await finishPush().catch(() => undefined)
-    saveLaunchLog(label)
     throw error
+  } finally {
+    try {
+      saveLaunchLog(label)
+    } catch (logError) {
+      log('launch_log_failed', { label, error: String(logError?.message ?? logError) })
+    }
   }
-  await finishPush()
-  saveLaunchLog(label)
   captureHierarchy(label)
   const result = {
     case: name,

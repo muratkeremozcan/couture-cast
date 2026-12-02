@@ -20,7 +20,29 @@ export const JOBS_WORKFLOW = 'ios-native-jobs.yml'
 export const RUNNER = 'macos-26'
 export const XCODE = '26.4+'
 
-const isMacos = (job) => /macos/i.test(JSON.stringify(job?.['runs-on'] ?? ''))
+/**
+ * The runner labels a job can land on. CodeRabbit (PR 350): `runs-on: ${{ matrix.os }}` resolves
+ * through the job's matrix, its values and its `include` rows, so a `macos-15` entry is checked;
+ * any other value is taken as written.
+ */
+export function runnerValues(job) {
+  const runsOn = job?.['runs-on'] ?? ''
+  const key =
+    typeof runsOn === 'string' && /^\$\{\{\s*matrix\.([\w-]+)\s*\}\}$/.exec(runsOn)?.[1]
+  if (!key) return [runsOn]
+  const matrix = job.strategy?.matrix ?? {}
+  const listed = matrix[key]
+  const values = [
+    ...(Array.isArray(listed) ? listed : listed === undefined ? [] : [listed]),
+    ...(Array.isArray(matrix.include) ? matrix.include : [])
+      .map((row) => row?.[key])
+      .filter((value) => value !== undefined),
+  ]
+  return values.length ? values : [runsOn]
+}
+
+export const isMacos = (job) =>
+  runnerValues(job).some((value) => /macos/i.test(JSON.stringify(value)))
 const isCheckout = (step) => String(step?.uses ?? '').startsWith('actions/checkout@')
 
 /** The selector step every macOS job copies: `ios-build`'s, which takes Xcode 26.4 or later. */
@@ -45,10 +67,9 @@ export function macosXcodeProblems(workflows) {
     for (const [name, job] of Object.entries(workflow?.jobs ?? {})) {
       if (!isMacos(job)) continue
       const where = `${file} ${name}`
-      if (job['runs-on'] !== RUNNER)
-        problems.push(
-          `${where}: runs on ${JSON.stringify(job['runs-on'])}, not ${RUNNER}`
-        )
+      for (const runner of runnerValues(job))
+        if (runner !== RUNNER)
+          problems.push(`${where}: runs on ${JSON.stringify(runner)}, not ${RUNNER}`)
       const steps = job.steps ?? []
       const first = steps.findIndex((step) => !isCheckout(step))
       const step = steps[first]

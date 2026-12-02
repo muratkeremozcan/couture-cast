@@ -11,7 +11,9 @@ import {
   RUNNER,
   XCODE,
   canonicalSelector,
+  isMacos,
   macosXcodeProblems,
+  runnerValues,
   readWorkflows,
 } from './macos-xcode-floor.mjs'
 
@@ -45,7 +47,7 @@ describe('macOS jobs build with Xcode 26.4 or later', () => {
       .filter(([file]) => file !== JOBS_WORKFLOW)
       .flatMap(([file, workflow]) =>
         Object.entries(workflow?.jobs ?? {})
-          .filter(([, job]) => /macos/.test(JSON.stringify(job['runs-on'] ?? '')))
+          .filter(([, job]) => isMacos(job))
           .map(([name]) => `${file} ${name}`)
       )
       .sort()
@@ -79,6 +81,33 @@ describe('macOS jobs build with Xcode 26.4 or later', () => {
   })
   rejected('a runner chosen by expression', /runs on "\$\{\{/, (job) => {
     job['runs-on'] = "${{ inputs.canary && 'macos-26' || 'macos-15' }}"
+  })
+  // CodeRabbit (PR 350): a matrix runner resolves through the matrix before the job is classified.
+  rejected('a matrix entry on macos-15', /runs on "macos-15", not macos-26/, (job) => {
+    job['runs-on'] = '${{ matrix.os }}'
+    job.strategy = { matrix: { os: ['macos-15'] } }
+  })
+  rejected(
+    'a matrix include row on macos-15',
+    /runs on "macos-15", not macos-26/,
+    (job) => {
+      job['runs-on'] = '${{ matrix.runner }}'
+      job.strategy = {
+        matrix: { include: [{ runner: 'macos-26' }, { runner: 'macos-15' }] },
+      }
+    }
+  )
+  test('a matrix job on macos-26 with the selector passes; a Linux matrix job is not a macOS job', () => {
+    const job = good()
+    job['runs-on'] = '${{ matrix.os }}'
+    job.strategy = { matrix: { os: ['macos-26'] } }
+    assert.deepEqual(macosXcodeProblems(fixture(job)), [])
+    const linux = {
+      'runs-on': '${{ matrix.os }}',
+      strategy: { matrix: { os: ['ubuntu-24.04'] } },
+    }
+    assert.equal(isMacos(linux), false)
+    assert.deepEqual(runnerValues(linux), ['ubuntu-24.04'])
   })
   rejected(
     'a job with no selector',

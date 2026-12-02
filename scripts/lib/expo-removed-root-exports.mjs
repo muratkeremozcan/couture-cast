@@ -39,6 +39,31 @@ export function installedRemovedNames(base = MOBILE) {
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&')
 
 /**
+ * The identifiers a file binds to the package root itself: `import * as X`, a default import,
+ * `const X = await import(...)` and `const X = require(...)`. Subpaths such as `/legacy` never
+ * match, since the specifier must be the bare package name.
+ */
+export function rootReceivers(text, name) {
+  const specifier = `['"]${escape(name)}['"]`
+  const patterns = [
+    new RegExp(`import\\s+\\*\\s+as\\s+([\\w$]+)\\s+from\\s*${specifier}`, 'g'),
+    new RegExp(
+      `import\\s+([\\w$]+)\\s*(?:,\\s*\\{[^}]*\\}\\s*)?from\\s*${specifier}`,
+      'g'
+    ),
+    new RegExp(
+      `(?:const|let|var)\\s+([\\w$]+)\\s*=\\s*(?:await\\s+)?(?:import|require)\\s*\\(\\s*${specifier}`,
+      'g'
+    ),
+  ]
+  return [
+    ...new Set(
+      patterns.flatMap((pattern) => [...text.matchAll(pattern)].map((m) => m[1]))
+    ),
+  ]
+}
+
+/**
  * Every call of a removed root stub in a file that imports the package root.
  *
  * @param {Record<string, string>} files path to text
@@ -52,7 +77,6 @@ export function removedRootProblems(files, removed) {
         `(?:from\\s*|import\\s*\\(\\s*|require\\s*\\(\\s*)['"]${escape(name)}['"]`
       )
       if (!root.test(text) || stubs.length === 0) continue
-      const stub = new RegExp(`\\b(${stubs.map(escape).join('|')})\\b`)
       const named = new RegExp(
         `import\\s*\\{([^}]*)\\}\\s*from\\s*['"]${escape(name)}['"]`,
         'g'
@@ -77,13 +101,22 @@ export function removedRootProblems(files, removed) {
             problems.push(
               `${file}: destructures ${item} from the ${name} root, a stub that throws on SDK 56`
             )
-      text.split('\n').forEach((line, index) => {
-        const call = new RegExp(`\\.(${stubs.map(escape).join('|')})\\s*\\(`).exec(line)
-        if (call && stub.test(line))
-          problems.push(
-            `${file}:${index + 1}: calls ${call[1]} on a ${name} root import: ${line.trim()}`
-          )
-      })
+      // CodeRabbit (PR 350): a call counts only on a receiver bound to the package root, so
+      // `Legacy.saveToLibraryAsync` through `expo-media-library/legacy` stays valid beside a root
+      // import, and the whole source is scanned, so a call split across lines is still found.
+      const receivers = rootReceivers(text, name)
+      if (receivers.length === 0) continue
+      const call = new RegExp(
+        `\\b(${receivers.map(escape).join('|')})\\s*\\??\\.\\s*(${stubs.map(escape).join('|')})\\s*\\(`,
+        'g'
+      )
+      for (const match of text.matchAll(call)) {
+        const line = text.slice(0, match.index).split('\n').length
+        const source = text.split('\n')[line - 1].trim()
+        problems.push(
+          `${file}:${line}: calls ${match[2]} on a ${name} root import (${match[1]}): ${source}`
+        )
+      }
     }
   return problems
 }
@@ -108,14 +141,17 @@ export function floatingRelocationProblems(files) {
   for (const [file, text] of Object.entries(files)) {
     if (!root.test(text)) continue
     text.split('\n').forEach((line, index) => {
-      const call = /\.(copy|move)\s*\(/.exec(line)
-      if (!call || /^\s*(?:\/\/|\*)/.test(line)) return
-      const before = line.slice(0, call.index)
-      // Awaited, returned, or the body of an arrow function (`() => file.copy(target)`).
-      if (!/\b(?:await|return)\b/.test(before) && !/=>\s*[\w.$]*$/.test(before))
-        problems.push(
-          `${file}:${index + 1}: ${call[1]}() is not awaited or returned: ${line.trim()}`
-        )
+      if (/^\s*(?:\/\/|\*)/.test(line)) return
+      // CodeRabbit (PR 350): every call on the line is judged in its own statement, so an awaited
+      // `copy` never clears a floating `move` after it.
+      for (const call of line.matchAll(/\.(copy|move)\s*\(/g)) {
+        const before = line.slice(0, call.index).split(';').at(-1)
+        // Awaited, returned, or the body of an arrow function (`() => file.copy(target)`).
+        if (!/\b(?:await|return)\b/.test(before) && !/=>\s*[\w.$]*$/.test(before))
+          problems.push(
+            `${file}:${index + 1}: ${call[1]}() is not awaited or returned: ${line.trim()}`
+          )
+      }
     })
   }
   return problems
