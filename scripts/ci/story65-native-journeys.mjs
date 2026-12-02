@@ -248,10 +248,13 @@ function journeys(argv, harness) {
 
 /**
  * The runner's case results, the only evidence a job publishes: each tap and permission case's
- * JSON (case, locale, claims, payload, destination, binding rows). Maestro's raw diagnostics,
- * hierarchies, logs and the account state stay in the private harness directory.
+ * JSON (case, locale, claims, payload, destination, binding rows), and a failed private flow's
+ * closed command trace (failed-private-flow.json, scripts/lib/maestro-closed-trace.mjs: command
+ * types, statuses and targeted testIDs, no values). Maestro's raw diagnostics, hierarchies, logs
+ * and the account state stay in the private harness directory.
  */
-export const STORY65_EVIDENCE_FILE = /^(tap|permission)-[\w.-]+\.json$/
+export const STORY65_EVIDENCE_FILE =
+  /^(?:(?:tap|permission)-[\w.-]+|failed-private-flow)\.json$/
 
 /**
  * Maestro labels of the tap and permission cases and their setup flows (`expired-en-US`,
