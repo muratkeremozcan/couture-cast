@@ -451,7 +451,22 @@ describe('an artifact the repository did not serve for a resolved module', () =>
       '        Searched in the following locations:',
       TEST_TASK_FAILED,
     ].join('\n')
-    for (const stdout of [bare, quoted]) {
+    const quotedInTree = (coordinate) =>
+      [
+        '* What went wrong:',
+        "> Could not resolve all files for configuration ':app:debugRuntimeClasspath'.",
+        `   > Could not find ${coordinate}.`,
+        '     Searched in the following locations:',
+        '       - https://repo.maven.apache.org/maven2/junit/junit/9.99/junit-9.99.pom',
+        'BUILD FAILED in 9s',
+      ].join('\n')
+    for (const stdout of [
+      bare,
+      quoted,
+      quotedInTree("'junit:junit:9.99'"),
+      quotedInTree('"junit:junit:9.99"'),
+      quotedInTree('`junit:junit:9.99`'),
+    ]) {
       const result = { status: 1, signal: null, stdout }
       assert.equal(transientResolutionFailure(result), undefined)
       assert.equal(missingArtifactFailure(result), false)

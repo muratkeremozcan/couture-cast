@@ -99,7 +99,10 @@ const MISSING_ARTIFACT =
  * the bounded waits run out (about a minute later, with --refresh-dependencies so Gradle does not
  * answer from its own cached miss).
  */
-const MISSING_MODULE = /^\s*> (Could not find [^\s():]+:[^\s():]+:[^\s()]+?)\.?\s*$/
+// No quote in any part: Gradle prints a coordinate bare, so a quoted one (a message that quotes a
+// coordinate, even inside the cause tree) is not a module miss (PR 342 review of cb98bf03).
+const MISSING_MODULE =
+  /^\s*> (Could not find [^\s():'"`]+:[^\s():'"`]+:[^\s()'"`]+?)\.?\s*$/
 const SEARCHED_LOCATIONS = /^\s*Searched in the following locations:\s*$/
 
 /** For each line, whether it sits in a Gradle cause tree rooted at column 0. */

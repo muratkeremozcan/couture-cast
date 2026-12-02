@@ -375,3 +375,46 @@ test('U-PLUGIN-MANIFEST: the share module merges one unexported provider and no 
   )
   assert.match(podspec, /s\.frameworks = 'UIKit', 'CryptoKit'/)
 })
+
+// Learning path Step 110: PR 342 review of cb98bf03. The shared retry now also retries a module
+// miss, and asks each later attempt to refresh Gradle's cached miss; the merger has to pass that
+// on, or both waits replay the same cached result.
+test('the Android merger proof re-checks a missing module on each retry, with the same arguments otherwise', () => {
+  const {
+    mergerGradleArgs,
+    runWithResolutionRetry,
+  } = require('./share-card-android-permissions-proof')
+  const moduleMiss = {
+    status: 1,
+    signal: null,
+    stdout: [
+      '* What went wrong:',
+      "> Could not resolve all files for configuration ':runtimeClasspath'.",
+      '   > Could not find com.android.tools.build:manifest-merger:31.11.0.',
+      '     Searched in the following locations:',
+      '       - https://dl.google.com/dl/android/maven2/com/android/tools/build/manifest-merger/31.11.0/manifest-merger-31.11.0.pom',
+    ].join('\n'),
+    stderr: '',
+  }
+  const passed = { status: 0, signal: null, stdout: 'BUILD SUCCESSFUL', stderr: '' }
+  const outcomes = [moduleMiss, moduleMiss, passed]
+  const attempts = []
+  const result = runWithResolutionRetry(
+    (options) => {
+      attempts.push(mergerGradleArgs('/proof', options))
+      return outcomes.shift()
+    },
+    { wait: () => {}, log: () => {} }
+  )
+
+  assert.equal(result, passed)
+  assert.equal(attempts.length, 3)
+  assert.equal(attempts[0].includes('--refresh-dependencies'), false)
+  assert.equal(attempts[1].includes('--refresh-dependencies'), true)
+  assert.equal(attempts[2].includes('--refresh-dependencies'), true)
+  const withoutRefresh = (args) => args.filter((arg) => arg !== '--refresh-dependencies')
+  assert.deepEqual(withoutRefresh(attempts[1]), attempts[0])
+  assert.deepEqual(withoutRefresh(attempts[2]), attempts[0])
+  assert.equal(attempts[0].at(-1), 'processMainManifest')
+  assert.equal(attempts[1].at(-1), 'processMainManifest')
+})
