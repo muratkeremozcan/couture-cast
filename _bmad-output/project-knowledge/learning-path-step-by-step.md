@@ -6,6 +6,7 @@ Added Step 108 for premium state resilience (CC-8.5).
 Added Step 107 for affiliate catalog validation and the neutral outfit card.
 Added Step 106 for CC-8.3, community backend correctness.
 Added Step 105 for AI look ideas on a direct OpenAI provider.
+Added Step 104 for verified email signup and database identity binding.
 Added Step 103 for the iOS Home and native Share nightly journeys.
 Added Step 102 for Profile display choices and Today weather freshness.
 Added Step 101 for face covers on the native Community Share card.
@@ -194,7 +195,9 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: [Step 109](#step-109-test-data-hygiene).
+- Latest step: [Step 104](#step-104-email-signup-and-database-identity-safety).
+  Prove the email address before an account or birthdate exists, and bind rows to one identity.
+- Previous completed step: [Step 109](#step-109-test-data-hygiene).
   Put every throwaway account in `@synthetic.test` and sweep it with `npm run db:sweep-synthetic`.
 - Previous completed step: [Step 108](#step-108-premium-state-resilience).
   Recover premium sections from a failed read, ring a content-free `premium:update`, show a
@@ -203,6 +206,8 @@ Read it before changing or adding a numbered step.
   Validate the affiliate catalog weekly and fall back to the neutral outfit card.
 - Previous completed step: [Step 106](#step-106-community-backend-correctness).
   Re-screen a failed post, seek the feed index, sweep orphaned photos and count queue jobs.
+- Previous completed step: [Step 105](#step-105-ai-look-ideas-on-a-direct-openai-provider).
+  Send look ideas to one pinned OpenAI snapshot with `store: false`, behind the same switches.
 - Previous completed step: [Step 103](#step-103-repair-mobile-nightly-home-and-share-witnesses).
   Verify compact Today Details and the native Share return on owned fixtures.
 - Previous completed step: [Step 102](#step-102-find-display-preferences-and-read-today-weather).
@@ -24089,6 +24094,92 @@ and [native face privacy](../implementation-artifacts/spec-native-share-face-pri
   and close evidence.
 - [Android fallback TalkBack](../../apps/mobile/modules/accessibility-focus/android/src/androidTest/java/expo/modules/accessibilityfocus/ShareCardFallbackTalkBackTest.kt)
   checks the actual unavailable composer and Community header cursor after Cancel.
+
+## Step 104: Email signup and database identity safety
+
+**User/business impact**
+
+Nobody can claim an email address before its owner does.
+Email signup sends a code first, and the account and birthdate are stored only after the code
+is verified, in the same order Google signup uses.
+A database row belongs to one sign-in identity, so a verified address alone never opens a row
+that another identity owns.
+
+**Key takeaways**
+
+- `POST /api/v1/auth/signup` is gone. Every signup goes through the verified-identity routes:
+  `GET /api/v1/auth/signup/federated` answers `needs_birthdate`, then
+  `POST /api/v1/auth/signup/federated` sends only the birthdate with the bearer.
+- `User.auth_user_id` binds a row to one Supabase Auth identity. Signup writes it, the first
+  verified sign-in claims an unbound row, and a row bound to another identity is refused.
+- `private.current_app_user_id()` no longer looks up the verified email. It reads the
+  `app_user_id` claim, then the row bound to the JWT subject, then the subject itself.
+- The migration links existing members only where one row and one confirmed, live Auth user
+  share an address, and it skips the backfill on databases without `auth.users`.
+- Guardian acceptance needs a verified session for the invited address, and the invitation is
+  created only by the teen's own session.
+- The first binding of a row to an identity replaces any password on that identity and ends its
+  other sessions, so a password someone set before the owner confirmed the address never opens
+  the account.
+- `public."User"` is closed to client roles: no grants and RLS on, because the binding decides
+  who a JWT is.
+
+**Hard-won lessons from the implementation and code review of this story**
+
+- The RLS actor matrix resolved every actor through the email lookup this story removes.
+  The harness now derives the JWT subject from the address and stores it on the seeded row,
+  so the matrix assertions stay unchanged.
+- Identity stubs without an `id` used to reach the database. Supabase always returns one, and
+  the binding now refuses an identity without it before any query.
+- A row pre-registered through the old route keeps the birthdate its creator typed when the
+  real owner claims it. The spec records this residual.
+
+**Story/Task mapping**
+
+Step 104 follows the merged base `88a95ddaf2e6e80b81cf2b155e0c574cc979be58` and delivers
+Story CC-8.1.
+
+**Story reference**
+
+[Story CC-8.1 spec](../implementation-artifacts/spec-8-1-email-signup-database-identity-safety.md)
+and the [test design](../test-artifacts/test-design/cc81-email-signup-identity-safety-test-design.md).
+
+**Cross-links**
+
+[Step 57](#step-57-google-sign-in) introduced the verified-identity finish step this story
+reuses.
+
+**Sequence to follow**
+
+1. [Migration](../../packages/db/prisma/migrations/20261202150000_bind_user_auth_identity/migration.sql)
+   adds the binding, backfills it and replaces the RLS identity function.
+2. [Auth service](../../apps/api/src/modules/auth/auth.service.ts) creates and binds accounts
+   for a verified identity only, and the
+   [identity service](../../apps/api/src/modules/auth/access-token-identity.service.ts)
+   claims or refuses the binding on sign-in.
+3. [Web email code form](../../apps/web/src/app/components/email-code-form.tsx) and the
+   [native form](../../apps/mobile/src/features/signup/email-code-form.tsx) verify the code and
+   route a new address to the finish step.
+4. The finish step on [web](../../apps/web/src/app/signup/finish/finish-signup-form.tsx) and
+   [mobile](../../apps/mobile/src/features/signup/finish-signup-screen.tsx) asks the birthdate
+   and shows every age outcome.
+
+**Tests that cover this step**
+
+- [Identity binding RLS](../../packages/db/test/rls/identity-binding.spec.ts) and the
+  [migration spec](../../packages/db/test/auth-user-binding-migration.spec.ts) cover the new
+  function, a non-UUID subject and both backfill branches.
+- [Verified signup integration](../../apps/api/integration/federated-signup.integration.spec.ts)
+  and [address case integration](../../apps/api/integration/auth-signup-email-case.integration.spec.ts)
+  cover the pre-registration attempt, the age outcomes and a row bound to another identity.
+- [Identity service tests](../../apps/api/src/modules/auth/access-token-identity.service.spec.ts)
+  cover the claim, the race and the refusals.
+- [Web signup form](../../apps/web/src/app/signup/signup-form.test.tsx) and
+  [native signup screen](../../apps/mobile/src/features/signup/signup-screen.test.tsx) check
+  that the code is verified before the finish step.
+- [Real-session email signup](../../playwright/tests/email-signup-real-session.spec.ts) uses
+  the [verified signup helper](../../playwright/support/helpers/verified-signup.ts) against
+  local Supabase.
 
 ## Step 105: AI look ideas on a direct OpenAI provider
 

@@ -139,17 +139,27 @@ export function otpFileName(email) {
  * The recorded account the proxy may issue an OTP for, or undefined. Only an exact
  * match on an address the harness itself created qualifies, so the proxy can never
  * mint a code for any other user of the local Auth server. A pending row (written
- * ahead of the Auth call, see `identities.mjs`) names no user yet and never
- * qualifies.
+ * ahead of the Auth call, see `identities.mjs`) names no user yet, so the proxy never
+ * mints a code for it.
  *
- * @template {{ email?: unknown; pending?: unknown }} T
+ * Story 8.1: a pending `real-email` row is the one exception. It is a run-owned address
+ * that signs up through the app (email signup, a guardian accepting an invitation), so
+ * the Auth user does not exist until the OTP request creates it. The proxy mints
+ * nothing for it: the request goes to the real local Auth server, which creates the
+ * user and sends the code to Mailpit, and the run's cleanup resolves the pending row
+ * by address.
+ *
+ * @template {{ email?: unknown; pending?: unknown; issueMode?: unknown }} T
  * @param {readonly T[]} rows
  * @param {unknown} email
  * @returns {T | undefined}
  */
 export function findIssuableAccount(rows, email) {
   if (typeof email !== 'string' || !REAL_SESSION_EMAIL.test(email)) return undefined
-  return rows.find((row) => row.email === email && row.pending !== true)
+  return rows.find(
+    (row) =>
+      row.email === email && (row.pending !== true || row.issueMode === 'real-email')
+  )
 }
 
 /**
@@ -341,13 +351,16 @@ export function realSessionConsentPolicy(env = process.env) {
  * named that way and missing here would run nowhere; real-session-harness.spec.ts checks.
  */
 export const REAL_SESSION_SPEC_PATTERN =
-  /(community-real-session(-identity)?|guest-preview-real-session|google-sign-in-real-session|signed-in-landing-real-session|settings-locations-real-session|wardrobe-upload-account-switch-real-session|settings-sections-real-session)\.spec\.ts$/
+  /(community-real-session(-identity)?|guest-preview-real-session|google-sign-in-real-session|signed-in-landing-real-session|settings-locations-real-session|wardrobe-upload-account-switch-real-session|settings-sections-real-session|email-signup-real-session|guardian-accept-real-session)\.spec\.ts$/
 
 /** A full policy-off run counts both Chromium and iPhone WebKit landing cases. */
-export const EXPECTED_REAL_SESSION_TESTS = 67
+export const EXPECTED_REAL_SESSION_TESTS = 73
 
-/** The Google sign-in and first-run save cases tagged `@consent-required`. */
-export const EXPECTED_CONSENT_REQUIRED_TESTS = 7
+/**
+ * The Google sign-in, email signup, first-run save and guardian acceptance cases tagged
+ * `@consent-required`.
+ */
+export const EXPECTED_CONSENT_REQUIRED_TESTS = 10
 
 /** @param {'off' | 'required_13_15'} policy */
 export function expectedRealSessionTests(policy) {

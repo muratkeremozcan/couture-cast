@@ -15,9 +15,11 @@
 // With those the lane signs in through Supabase's password grant, which yields a session for this
 // one member only. The admin key never leaves the operator's machine.
 //
-// The member is an ordinary adult account: an app User through the public signup endpoint, and a
-// Supabase Auth user with a confirmed address and a password. Nothing marks it in the app's own
-// tables; its address (`synthetic-prod-member@example.com`) is how an operator recognizes it.
+// The member is an ordinary adult account: a Supabase Auth user with a confirmed address and a
+// password, and the app User that Story 8.1's verified signup binds to it (the member signs in
+// with that password and finishes signup through `POST /api/v1/auth/signup/federated`). Nothing
+// marks it in the app's own tables; its address (`synthetic-prod-member@example.com`) is how an
+// operator recognizes it.
 // The password lives in .env.prod (PROD_SYNTHETIC_MEMBER_PASSWORD, generated on first --apply).
 import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -133,23 +135,77 @@ async function findAuthUser() {
   return undefined
 }
 
-async function ensureAppAccount() {
-  const response = await fetch(`${apiBase}/api/v1/auth/signup`, {
+/** A password-grant session for the member, as the lane opens one. */
+async function passwordSession() {
+  const grant = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=password`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email: SYNTHETIC_MEMBER_EMAIL, birthdate: BIRTHDATE }),
+    headers: { apikey: publishableKey, 'content-type': 'application/json' },
+    body: JSON.stringify({ email: SYNTHETIC_MEMBER_EMAIL, password }),
+    redirect: 'error',
   })
-  if (response.status === 201) return 'created'
-  // Only the documented duplicate answer is the repeat run; any other refusal stops here, before
-  // Auth is touched.
-  if (response.status === 400) {
-    const body = await response.json().catch(() => null)
-    if (JSON.stringify(body?.message ?? '').includes('Email already registered'))
-      return 'exists'
-    throw new Error('App signup refused the address for a reason other than a duplicate')
-  }
-  throw new Error(`App signup answered ${response.status}`)
+  if (!grant.ok) return { error: `password sign-in answered ${grant.status}` }
+  const session = await grant.json()
+  return { accessToken: session.access_token }
 }
+
+/** Always called after a session this script opened, so no session outlives the run. */
+async function revokeSession(accessToken) {
+  await fetch(`${supabaseUrl}/auth/v1/logout?scope=local`, {
+    method: 'POST',
+    headers: {
+      apikey: publishableKey,
+      authorization: `Bearer ${accessToken}`,
+    },
+    redirect: 'error',
+  }).catch(() => undefined)
+}
+
+/**
+ * Story 8.1: the app account exists only after the verified identity finishes signup. The member
+ * signs in with its password, asks the API whether its signup is finished, and finishes it with
+ * the birthdate when it is not. Runs after ensureAuthUser, so the identity and password exist.
+ */
+async function ensureAppAccount() {
+  const session = await passwordSession()
+  if (session.error) throw new Error(`App signup could not sign in: ${session.error}`)
+  const headers = {
+    authorization: `Bearer ${session.accessToken}`,
+    'content-type': 'application/json',
+    'x-couture-platform': 'web',
+  }
+  try {
+    const status = await fetch(`${apiBase}/api/v1/auth/signup/federated`, {
+      headers,
+      redirect: 'error',
+    })
+    if (!status.ok) throw new Error(`App signup status answered ${status.status}`)
+    const body = await status.json()
+    const state = body?.status ?? body?.data?.status
+    if (state === 'complete') return 'exists'
+    // Only the documented unfinished answer is finished here; any other state stops the run.
+    if (state !== 'needs_birthdate')
+      throw new Error(
+        `App signup status is ${JSON.stringify(state)}, not needs_birthdate`
+      )
+    const finish = await fetch(`${apiBase}/api/v1/auth/signup/federated`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ birthdate: BIRTHDATE }),
+      redirect: 'error',
+    })
+    if (finish.status === 201) return 'created'
+    throw new Error(`App signup finish answered ${finish.status}`)
+  } finally {
+    await revokeSession(session.accessToken)
+  }
+}
+
+/**
+ * Story 8.1 AC8: the API and RLS refuse a session whose only proof is a password, unless the
+ * service role marked the identity as operator-provisioned. Must match PROVISIONED_BY_OPERATORS
+ * in apps/api/src/modules/auth/pre-registered-password.ts and the RLS identity function.
+ */
+const OPERATOR_PROVISIONED = { provisioned_by: 'couturecast-ops' }
 
 async function ensureAuthUser() {
   const existing = await findAuthUser()
@@ -161,6 +217,7 @@ async function ensureAuthUser() {
         email: SYNTHETIC_MEMBER_EMAIL,
         password,
         email_confirm: true,
+        app_metadata: OPERATOR_PROVISIONED,
       }),
     })
     if (!response.ok) throw new Error(`Auth admin create answered ${response.status}`)
@@ -169,7 +226,11 @@ async function ensureAuthUser() {
   const response = await fetch(`${supabaseUrl}/auth/v1/admin/users/${existing.id}`, {
     method: 'PUT',
     headers: adminHeaders,
-    body: JSON.stringify({ password, email_confirm: true }),
+    body: JSON.stringify({
+      password,
+      email_confirm: true,
+      app_metadata: OPERATOR_PROVISIONED,
+    }),
   })
   if (!response.ok) throw new Error(`Auth admin update answered ${response.status}`)
   return 'repaired'
@@ -180,18 +241,12 @@ async function ensureAuthUser() {
  * revokes the session it opened.
  */
 async function verifyLaneSignIn() {
-  const grant = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=password`, {
-    method: 'POST',
-    headers: { apikey: publishableKey, 'content-type': 'application/json' },
-    body: JSON.stringify({ email: SYNTHETIC_MEMBER_EMAIL, password }),
-    redirect: 'error',
-  })
-  if (!grant.ok) return `password sign-in answered ${grant.status}`
-  const session = await grant.json()
+  const session = await passwordSession()
+  if (session.error) return session.error
   try {
     const profile = await fetch(`${apiBase}/api/v1/user/profile`, {
       headers: {
-        authorization: `Bearer ${session.access_token}`,
+        authorization: `Bearer ${session.accessToken}`,
         'x-couture-platform': 'web',
       },
       redirect: 'error',
@@ -203,14 +258,7 @@ async function verifyLaneSignIn() {
       ? 'ok'
       : 'profile names another member'
   } finally {
-    await fetch(`${supabaseUrl}/auth/v1/logout?scope=local`, {
-      method: 'POST',
-      headers: {
-        apikey: publishableKey,
-        authorization: `Bearer ${session.access_token}`,
-      },
-      redirect: 'error',
-    }).catch(() => undefined)
+    await revokeSession(session.accessToken)
   }
 }
 
@@ -296,8 +344,9 @@ function pushSecretsToGitHub() {
 const authUser = await findAuthUser()
 console.log(`auth user: ${authUser ? 'present' : 'missing'}`)
 if (apply) {
-  console.log(`app account: ${await ensureAppAccount()}`)
+  // The verified identity first: Story 8.1 signup is finished by a session for it.
   console.log(`auth user: ${await ensureAuthUser()}`)
+  console.log(`app account: ${await ensureAppAccount()}`)
 }
 if (password) {
   const verdict = await verifyLaneSignIn()

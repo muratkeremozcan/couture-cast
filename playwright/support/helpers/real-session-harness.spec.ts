@@ -308,9 +308,29 @@ describe('write-ahead identity records (R53)', () => {
   it('R53-RS-03 never issues an OTP for a pending row', () => {
     const rows = [{ email: EMAIL, pending: true }]
     expect(findIssuableAccount(rows, EMAIL)).toBeUndefined()
+    expect(
+      findIssuableAccount(
+        [{ email: EMAIL, pending: true, issueMode: 'generated' }],
+        EMAIL
+      )
+    ).toBeUndefined()
     expect(findIssuableAccount([...rows, { email: EMAIL }], EMAIL)).toEqual({
       email: EMAIL,
     })
+  })
+
+  it('R53-RS-03b forwards a pending real-email signup address to local Auth, and no other', () => {
+    // Story 8.1: the app's own OTP request creates the Auth user of an address that signs up.
+    const signup = { email: EMAIL, pending: true, issueMode: 'real-email' }
+    expect(findIssuableAccount([signup], EMAIL)).toEqual(signup)
+    expect(findIssuableAccount([signup], OTHER_EMAIL)).toBeUndefined()
+    expect(findIssuableAccount([signup], EMAIL.toUpperCase())).toBeUndefined()
+    expect(
+      findIssuableAccount(
+        [{ ...signup, email: 'someone@example.com' }],
+        'someone@example.com'
+      )
+    ).toBeUndefined()
   })
 
   it('R53-RS-04 resolves pending rows by address: deletes a found user, drops an absent one, keeps a failed lookup', async () => {
@@ -656,10 +676,14 @@ describe('the lane runs the tests of its guardian consent policy', () => {
     ).toBe('required_13_15')
   })
 
+  // Story 8.1: email-signup-real-session adds three policy-off cases and one consent case, and two
+  // 6.16 signup refusals moved into guest-preview-real-session (67 to 72, 7 to 8). Story 8.1 AC8
+  // adds 8.1-E2E-05 (policy off, 73) and AC7 adds guardian-accept-real-session's two consent
+  // cases, GA-01 and GA-02 (10).
   it('counts both first-run save cases in each consent policy lane', () => {
-    expect(expectedRealSessionTests('off')).toBe(67)
-    expect(expectedRealSessionTests('required_13_15')).toBe(7)
-    expect(EXPECTED_CONSENT_REQUIRED_TESTS).toBe(7)
+    expect(expectedRealSessionTests('off')).toBe(73)
+    expect(expectedRealSessionTests('required_13_15')).toBe(10)
+    expect(EXPECTED_CONSENT_REQUIRED_TESTS).toBe(10)
   })
 
   it('keeps each lane to its own tests, tags included in the matched title', () => {

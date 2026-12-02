@@ -10,6 +10,12 @@ const app = fs.readFileSync(
   new URL('../../apps/mobile/app/signin.tsx', import.meta.url),
   'utf8'
 )
+// Story 8.1: the email and code fields moved into the form the sign-in and signup screens share.
+// Its testIDs carry the screen's door and its trace runs on the sign-in door only.
+const form = fs.readFileSync(
+  new URL('../../apps/mobile/src/features/signup/email-code-form.tsx', import.meta.url),
+  'utf8'
+)
 
 test('iOS taps the sign-in code field by its testID after it is on screen', () => {
   const ios = flow.slice(flow.indexOf('platform: iOS'), flow.indexOf('platform: Android'))
@@ -25,12 +31,20 @@ test('Android keeps the label match and no step types before the field is tapped
 })
 
 test('the field carries the testID the flow and the failure projection read', () => {
-  assert.match(app, /testID="signin-code-input"/)
+  // The sign-in screen renders the shared form on the signin door: `${door}-code-input`.
+  assert.match(app, /<EmailCodeForm\s+door="signin"/)
+  assert.match(form, /testID=\{`\$\{door\}-code-input`\}/)
 })
 
 test('the sign-in trace records lengths and outcome classes, never the code', () => {
-  assert.match(app, /traceShareCardOpener\('signin-code-change', next\.length\)/)
-  assert.match(app, /traceShareCardOpener\('signin-verify-press', code\.length\)/)
+  assert.match(
+    form,
+    /const trace = door === 'signin' \? traceShareCardOpener : \(\) => undefined/
+  )
+  assert.match(form, /trace\('signin-code-change', next\.length\)/)
+  assert.match(form, /trace\('signin-verify-press', code\.length\)/)
+  assert.doesNotMatch(form, /\btrace\([^)]*\b(code|next)[,)]/)
+  assert.doesNotMatch(form, /traceShareCardOpener\(/)
   assert.doesNotMatch(app, /traceShareCardOpener\([^)]*(code|next)[,)]/)
 })
 

@@ -56,7 +56,13 @@ test.describe('Web origin forwards the API', () => {
     const request = await playwright.request.newContext(contextOptions(testInfo))
     try {
       const origin = new URL(baseURL ?? 'http://localhost:3005').origin
-      const response = await request.post(`${origin}/api/v1/auth/signup`, { data: {} })
+      // Story 8.1: signup is the verified finish step. The route checks that a bearer is present,
+      // then validates the body before it verifies the bearer, so an empty body with a
+      // placeholder bearer answers the validator's 400 and nothing is verified or written.
+      const response = await request.post(`${origin}/api/v1/auth/signup/federated`, {
+        headers: { authorization: 'Bearer web-proxy-probe' },
+        data: {},
+      })
       expect(response.status()).toBe(400)
       expect(await response.json()).toEqual({
         statusCode: 400,

@@ -1549,6 +1549,19 @@ after I prove I own it, so that nobody can claim my email first.
 6. Given the RLS actor matrix, the guardian consent paths and the Google sign-in suites, when the
    change is in place, then they pass unchanged, API integration tests on the pg17 harness cover
    the pre-registration attempt, and Playwright and Maestro cover the reordered email signup.
+7. Given a guardian invitation, when it is created, then the accept token goes back only to the
+   authenticated teen it belongs to, never to an unauthenticated caller; and when it is
+   accepted, then no `User` row is created or bound for the guardian address and no consent is
+   granted unless the caller proves they own that exact address (a verified email code or a
+   verified session for it). API integration tests cover it with the guardian consent policy
+   on, although it is off in production. (Added 2026-12-01 by the coordinator from the CC-8.1
+   review, `backlog-coord/8.1-review.md`.)
+8. Given an Auth user someone created with a password for an address before its owner
+   confirmed it, when the owner's first verified email code binds that identity to an account,
+   then the pre-registered password is replaced with a random value through the service role
+   and the identity's other sessions are revoked, so the password never opens the account. The
+   attack is reproduced locally with email confirmations on, as on hosted Supabase. (Added
+   2026-12-01 by the coordinator from the CC-8.1 review, `backlog-coord/8.1-review.md`.)
    **Prerequisites:** CC-0.11, CC-6.17.
    **Sources:** `spec-6-17-google-sign-in.md:153-156` and `:603-604` (recorded as out of scope,
    existing behavior);

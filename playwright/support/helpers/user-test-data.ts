@@ -2,6 +2,7 @@ import { PrismaClient } from '@prisma/client'
 import { garmentListResponseSchema } from '@couture/api-client/contracts/http'
 import type { ApiRequestFixture } from './api-test'
 import { localSupabasePorts } from '../../../scripts/lib/local-supabase-ports.mjs'
+import { deleteVerifiedIdentities } from './verified-signup'
 
 export async function cleanupWardrobeUserTestData(
   apiRequest: ApiRequestFixture,
@@ -53,9 +54,15 @@ export async function cleanupUserTestData(userId: string | undefined): Promise<v
 
   const prisma = new PrismaClient({ datasourceUrl: databaseUrl.toString() })
 
+  let boundAuthUserId: string | null = null
   try {
-    await prisma.$transaction(
+    boundAuthUserId = await prisma.$transaction(
       async (tx) => {
+        // Story 8.1: a verified signup binds the row to an Auth user, which goes with the row.
+        const owner = await tx.user.findUnique({
+          where: { id: userId },
+          select: { auth_user_id: true },
+        })
         const garments = await tx.garmentItem.findMany({
           where: { user_id: userId },
           select: { id: true },
@@ -127,13 +134,16 @@ export async function cleanupUserTestData(userId: string | undefined): Promise<v
         if (canDeleteImmutableAuditRows) {
           await tx.auditLog.deleteMany({ where: { user_id: userId } })
           await tx.user.deleteMany({ where: { id: userId } })
+          return owner?.auth_user_id ?? null
         }
+        return null
       },
       { timeout: 30_000 }
     )
   } finally {
     await prisma.$disconnect()
   }
+  if (boundAuthUserId) await deleteVerifiedIdentities([boundAuthUserId])
 }
 
 /** Shared guard for local Playwright database mutations. */

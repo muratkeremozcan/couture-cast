@@ -11,7 +11,6 @@ import {
   createGarmentItemResponseSchema,
   createGarmentUploadUrlResponseSchema,
   garmentListResponseSchema,
-  signupResponseSchema,
   updateGarmentTagsResponseSchema,
   type GarmentItemContract,
   type UpdateGarmentTagsInput,
@@ -20,6 +19,7 @@ import { expect } from '@playwright/test'
 import type { ApiRequestFixtureParams } from '@seontechnologies/playwright-utils/api-request'
 import { recurse } from '@seontechnologies/playwright-utils/recurse'
 import { localE2EAccessToken } from './local-e2e-token'
+import { signUpVerifiedMember } from './verified-signup'
 import { configuredStorageOrigin } from './storage-upload-url'
 
 export const READY_GARMENT_FIXTURE = path.resolve(
@@ -34,19 +34,20 @@ type ApiRequestFn = <T = unknown>(
 
 export type SeededMember = { userId: string; accessToken: string }
 
+/**
+ * Story 8.1: the account is created from a verified identity through the finish step. The
+ * member then acts with the local E2E token, and `cleanupUserTestData` removes the bound Auth
+ * user with the row.
+ */
 export async function signUpAdultMember(
-  apiRequest: ApiRequestFn,
   apiBaseUrl: string,
   email: string
 ): Promise<SeededMember> {
-  const signup = await apiRequest({
-    method: 'POST',
-    path: '/api/v1/auth/signup',
-    baseUrl: apiBaseUrl,
-    body: { email, birthdate: '1990-06-15' },
+  const { userId } = await signUpVerifiedMember({
+    apiBaseUrl,
+    email,
+    birthdate: '1990-06-15',
   })
-  expect(signup.status).toBe(201)
-  const { userId } = signupResponseSchema.parse(signup.body)
   return { userId, accessToken: localE2EAccessToken(userId) }
 }
 

@@ -32,6 +32,7 @@ import { DefaultCommunityModerationEngine } from '../../src/modules/community/co
 import { GuardianService } from '../../src/modules/guardian/guardian.service.js'
 import { listenHttpApp } from '../../src/testing/loopback-http-app.js'
 import { isolatedCommunityDatabase } from './isolated-community-database.js'
+import { acceptingAuthAdmin } from './guardian-accept-identity.js'
 
 export const SECOND_MS = 1000
 export const MINUTE_MS = 60 * SECOND_MS
@@ -122,7 +123,9 @@ export function commentsTestContext() {
     { capture: vi.fn() },
     prisma,
     { markTeenAccessRevoked: vi.fn() } as never,
-    { invalidateUserSessions: vi.fn().mockResolvedValue(undefined) } as never
+    { invalidateUserSessions: vi.fn().mockResolvedValue(undefined) } as never,
+    undefined,
+    acceptingAuthAdmin()
   )
   const service = new CommunityCommentsService(repository, flags as never, guardian)
   const input = commentInput

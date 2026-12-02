@@ -31,22 +31,29 @@ describe('mobile guardian consent API wrappers', () => {
 
   it('sends the invitation payload as JSON and returns the parsed invitation', async () => {
     let contentType: string | null = null
+    let authorization: string | null = null
     let body: unknown
     server.use(
       http.post('*/api/v1/guardian/invitations', async ({ request }) => {
         contentType = request.headers.get('content-type')
+        // Story 8.1 AC7: the teen's verified session proves who invites.
+        authorization = request.headers.get('authorization')
         body = await request.json()
         return HttpResponse.json(invitation, { status: 201 })
       })
     )
 
-    const result = await inviteGuardianFromMobile({
-      teenId: 'teen-1',
-      guardianEmail: 'guardian@example.com',
-      consentLevel: 'read_only',
-    })
+    const result = await inviteGuardianFromMobile(
+      {
+        teenId: 'teen-1',
+        guardianEmail: 'guardian@example.com',
+        consentLevel: 'read_only',
+      },
+      'teen-session'
+    )
 
     expect(contentType).toBe('application/json')
+    expect(authorization).toBe('Bearer teen-session')
     expect(body).toEqual({
       teenId: 'teen-1',
       guardianEmail: 'guardian@example.com',
@@ -67,11 +74,14 @@ describe('mobile guardian consent API wrappers', () => {
       )
     )
 
-    const result = await inviteGuardianFromMobile({
-      teenId: 'teen-1',
-      guardianEmail: 'guardian@example.com',
-      consentLevel: 'full_access',
-    })
+    const result = await inviteGuardianFromMobile(
+      {
+        teenId: 'teen-1',
+        guardianEmail: 'guardian@example.com',
+        consentLevel: 'full_access',
+      },
+      'teen-session'
+    )
 
     expect(result.deliveryQueued).toBe(false)
     expect(result.invitationLink).toBe(invitation.invitationLink)
@@ -87,11 +97,14 @@ describe('mobile guardian consent API wrappers', () => {
     )
 
     await expect(
-      inviteGuardianFromMobile({
-        teenId: 'teen-1',
-        guardianEmail: 'not-an-email',
-        consentLevel: 'read_only',
-      })
+      inviteGuardianFromMobile(
+        {
+          teenId: 'teen-1',
+          guardianEmail: 'not-an-email',
+          consentLevel: 'read_only',
+        },
+        'teen-session'
+      )
     ).rejects.toThrow()
     expect(requested).not.toHaveBeenCalled()
   })
@@ -104,11 +117,14 @@ describe('mobile guardian consent API wrappers', () => {
     )
 
     await expect(
-      inviteGuardianFromMobile({
-        teenId: 'missing',
-        guardianEmail: 'guardian@example.com',
-        consentLevel: 'read_only',
-      })
+      inviteGuardianFromMobile(
+        {
+          teenId: 'missing',
+          guardianEmail: 'guardian@example.com',
+          consentLevel: 'read_only',
+        },
+        'teen-session'
+      )
     ).rejects.toThrow('Teen account was not found')
   })
 
@@ -121,11 +137,14 @@ describe('mobile guardian consent API wrappers', () => {
     )
 
     await expect(
-      inviteGuardianFromMobile({
-        teenId: 'teen-1',
-        guardianEmail: 'guardian@example.com',
-        consentLevel: 'read_only',
-      })
+      inviteGuardianFromMobile(
+        {
+          teenId: 'teen-1',
+          guardianEmail: 'guardian@example.com',
+          consentLevel: 'read_only',
+        },
+        'teen-session'
+      )
     ).rejects.toThrow('Guardian request failed with status 504')
   })
 
@@ -145,7 +164,10 @@ describe('mobile guardian consent API wrappers', () => {
       })
     )
 
-    const result = await acceptGuardianInvitationFromMobile({ token: 'signed-token' })
+    const result = await acceptGuardianInvitationFromMobile(
+      { token: 'signed-token' },
+      'guardian-session'
+    )
 
     expect(body).toEqual({ token: 'signed-token' })
     expect(result.consentLevel).toBe('full_access')
@@ -160,7 +182,7 @@ describe('mobile guardian consent API wrappers', () => {
     )
 
     await expect(
-      acceptGuardianInvitationFromMobile({ token: 'expired-token' })
+      acceptGuardianInvitationFromMobile({ token: 'expired-token' }, 'guardian-session')
     ).rejects.toThrow('Invitation has expired')
   })
 
@@ -172,7 +194,7 @@ describe('mobile guardian consent API wrappers', () => {
     )
 
     await expect(
-      acceptGuardianInvitationFromMobile({ token: 'signed-token' })
+      acceptGuardianInvitationFromMobile({ token: 'signed-token' }, 'guardian-session')
     ).rejects.toThrow('Guardian request failed with status 500')
   })
 

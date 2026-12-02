@@ -20,12 +20,13 @@ import SignInPage from './page'
 
 // Story CC-7.11 D11: the top bar's back reads the router. Outside a mounted app router the real
 // hook throws, so the test supplies one and keeps the rest of next/navigation.
+const navigation = vi.hoisted(() => ({ push: vi.fn() }))
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof NextNavigation>()),
   useRouter: () => ({
     back: vi.fn(),
     replace: vi.fn(),
-    push: vi.fn(),
+    push: navigation.push,
     forward: vi.fn(),
     refresh: vi.fn(),
     prefetch: vi.fn(),
@@ -149,7 +150,9 @@ describe('a teen waiting on a guardian', () => {
       const code = await screen.findByLabelText(label('code'))
       fireEvent.change(code, { target: { value: '123456' } })
       fireEvent.click(screen.getByRole('button', { name: label('verify') }))
-      await waitFor(() => expect(assign).toHaveBeenCalledWith('/signup/finish'))
+      // Story 8.1: client routing keeps the in-memory preview birthdate for the finish step.
+      await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/signup/finish'))
+      expect(assign).not.toHaveBeenCalled()
       expect(screen.queryByText(label('signinDenied'))).toBeNull()
     } finally {
       Object.defineProperty(window, 'location', {

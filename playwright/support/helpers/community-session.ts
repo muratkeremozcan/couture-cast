@@ -24,6 +24,7 @@ import { seedWebSession } from './commerce-session'
 import { localDatabaseUrl } from '../../../scripts/lib/local-supabase-ports.mjs'
 import { SYNTHETIC_EMAIL_DOMAIN } from '../../../scripts/lib/synthetic-account.mjs'
 import { localE2EAccessToken } from './local-e2e-token'
+import { signUpVerifiedMember } from './verified-signup'
 import { deletePosts } from '../../../apps/api/integration/helpers/privacy-guards'
 
 export const COMMUNITY_FEED_PATH = '/api/v1/community/feed'
@@ -171,26 +172,22 @@ export function communityAccessToken(userId: string): string {
 }
 
 export async function signUpCommunityUser(
-  request: APIRequestContext,
+  // Story 8.1: kept so the many call sites stay unchanged; the account is now created
+  // from a verified Supabase identity, which the shared helper signs in outside Playwright's
+  // request context so the bearer never reaches request logs.
+  _request: APIRequestContext,
   apiBaseUrl: string,
   uniqueSuffix: string
 ): Promise<string> {
-  const response = await request.post(`${apiBaseUrl}/api/v1/auth/signup`, {
-    data: {
-      email: `community-e2e-${uniqueSuffix}@${SYNTHETIC_EMAIL_DOMAIN}`,
-      // Adult on purpose, for the reason `communityAccessToken` records.
-      birthdate: createBirthdate(30),
-    },
+  const member = await signUpVerifiedMember({
+    apiBaseUrl,
+    email: `community-e2e-${uniqueSuffix}@${SYNTHETIC_EMAIL_DOMAIN}`,
+    // Adult on purpose, for the reason `communityAccessToken` records.
+    birthdate: createBirthdate(30),
   })
 
-  expect(
-    response.status(),
-    `Signup failed: ${response.status()} ${await response.text()}`
-  ).toBe(201)
-
-  const body = (await response.json()) as { userId: string }
-  expect(body.userId).toBeTruthy()
-  return body.userId
+  expect(member.userId).toBeTruthy()
+  return member.userId
 }
 
 type FeedItem = { id: string; climateBand: string | null; caption: string | null }

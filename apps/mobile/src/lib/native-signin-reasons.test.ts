@@ -96,7 +96,11 @@ describe('native sign-in failure reasons', () => {
     'classifies a verified code whose account check answers %i as %s',
     async (status, expected) => {
       server.use(
-        http.get('*/api/v1/user/profile', () => HttpResponse.json({}, { status }))
+        http.get('*/api/v1/user/profile', () => HttpResponse.json({}, { status })),
+        // Story 8.1: the identity-keyed status names an account this identity cannot use.
+        http.get('*/api/v1/auth/signup/federated', () =>
+          HttpResponse.json({ status: 'complete' })
+        )
       )
       expect(await reason(verifyNativeOtp('member@synthetic.test', '123456'))).toBe(
         expected
@@ -135,13 +139,34 @@ describe('native sign-in failure reasons', () => {
     expect(checks).toBe(3)
   })
 
+  // Story 8.1: after a denied account check the signup status decides: a new address goes to
+  // the finish step, and an unreadable status is temporary because the code is spent.
+  it.each([
+    [{ status: 'needs_birthdate' }, 200, 'needs_birthdate'],
+    [{}, 503, 'unavailable'],
+  ] as const)(
+    'reads status %j (%i) after a denied check as %s',
+    async (body, code, expected) => {
+      server.use(
+        http.get('*/api/v1/user/profile', () => HttpResponse.json({}, { status: 404 })),
+        http.get('*/api/v1/auth/signup/federated', () =>
+          HttpResponse.json(body, { status: code })
+        )
+      )
+      expect(await reason(verifyNativeOtp('new@synthetic.test', '123456'))).toBe(expected)
+    }
+  )
+
   it('does not repeat an account check the server denied', async () => {
     let checks = 0
     server.use(
       http.get('*/api/v1/user/profile', () => {
         checks++
         return HttpResponse.json({}, { status: 404 })
-      })
+      }),
+      http.get('*/api/v1/auth/signup/federated', () =>
+        HttpResponse.json({ status: 'complete' })
+      )
     )
     expect(await reason(verifyNativeOtp('member@synthetic.test', '123456'))).toBe(
       'denied'

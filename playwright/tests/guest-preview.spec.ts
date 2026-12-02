@@ -320,7 +320,9 @@ test.describe('Guest preview (signed out)', () => {
 
     await save.click()
     await sheet.getByTestId('guest-preview-create-account').click()
-    await expect(page.getByLabel('Birthdate')).toHaveValue('2000-01-15')
+    // Story 8.1: signup starts with the email code; the finish step asks the birthdate.
+    await expect(page).toHaveURL(/\/signup\?from=preview$/)
+    await expect(page.getByTestId('signup-email-code-form')).toBeVisible()
     await page.getByTestId('signup-back-to-preview').click()
     await expect(sneakers).toBeVisible()
     expect(await garmentIds(page)).toEqual(editedPieces)
@@ -337,7 +339,7 @@ test.describe('Guest preview (signed out)', () => {
     ['create-account', '/signup'],
     ['sign-in', '/signin'],
   ] as const) {
-    test(`[P0] [7.21-PRIVACY] leaving ${path} clears the date and keeps the guest look`, async ({
+    test(`[P0] [7.21-PRIVACY] leaving ${path} keeps the guest look and shows no date`, async ({
       page,
     }) => {
       await page.setViewportSize({ width: 1100, height: 820 })
@@ -359,7 +361,10 @@ test.describe('Guest preview (signed out)', () => {
       await sheet.getByTestId(`guest-preview-${door}`).click()
       await expect(page).toHaveURL(`${path}?from=preview`)
       if (door === 'create-account') {
-        await expect(page.getByLabel('Birthdate')).toHaveValue('2000-01-15')
+        // Story 8.1: the signup screen asks no birthdate; the preview's date stays in memory
+        // for the finish step only.
+        await expect(page.getByTestId('signup-email-code-form')).toBeVisible()
+        await expect(page.getByLabel('Birthdate')).toHaveCount(0)
         await page.getByTestId('primary-nav').getByTestId('nav-ritual').click()
       } else {
         const legal = page.getByRole('navigation', { name: 'Legal', exact: true })
@@ -378,7 +383,10 @@ test.describe('Guest preview (signed out)', () => {
       await sheet.getByTestId('guest-preview-create-account').click()
       await expect(page).toHaveURL('/signup?from=preview')
       expect(await page.evaluate(() => performance.timeOrigin)).toBe(origin)
-      await expect(page.getByLabel('Birthdate')).toHaveValue('')
+      // Story 8.1: the date never renders on the signup screen. Whether the finish step still
+      // holds it after leaving needs a verified session, which only the real-session lane has.
+      await expect(page.getByTestId('signup-email-code-form')).toBeVisible()
+      await expect(page.getByLabel('Birthdate')).toHaveCount(0)
     })
   }
 
@@ -560,62 +568,9 @@ test.describe('Guest preview (signed out)', () => {
     await expect(page.getByTestId('guest-preview-outfit')).toBeVisible()
   })
 
-  test(
-    '[P0] [6.16-E2E-011] a server age refusal at signup wins over the preview gate (E-GATE-SERVER-WINS)',
-    // The 403 is the scenario under test, so the failed-request monitor stays off here.
-    { annotation: [{ type: 'skipNetworkMonitoring' }] },
-    async ({ page }) => {
-      await page.goto('/preview')
-      await passGate(page)
-      await page.getByTestId('guest-preview-nav-preferences').click()
-      await page.getByTestId('guest-preview-garment-create-account').click()
-      await expect(page).toHaveURL(/\/signup\?from=preview$/)
-      expect(
-        await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY)
-      ).not.toBeNull()
-      // The client rule passes this birthdate; the server refuses it with the body the API's
-      // ForbiddenException sends, as it would on a clock or rule mismatch.
-      await page.route('**/api/v1/auth/signup', (route) =>
-        route.fulfill({
-          status: 403,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            statusCode: 403,
-            message: 'You must be 13 or older',
-            error: 'Forbidden',
-          }),
-        })
-      )
-      await page.getByLabel('Email').fill('guest-preview-server-refusal@synthetic.test')
-      await page.getByLabel('Birthdate').fill('2000-01-15')
-      await page.getByRole('button', { name: 'Create account' }).click()
-      await expect(page.getByText('You must be 13 or older').first()).toBeVisible()
-      await expect
-        .poll(() => page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY))
-        .toBeNull()
-      await page.getByTestId('signup-back-to-preview').click()
-      await expect(page.getByTestId('guest-preview-gate')).toBeVisible()
-    }
-  )
-
-  test('[P0] [6.16-E2E-006] signup under 13 from the preview discards it (client age check)', async ({
-    page,
-  }) => {
-    await page.goto('/preview')
-    await passGate(page)
-    await page.getByTestId('guest-preview-nav-preferences').click()
-    await page.getByTestId('guest-preview-garment-create-account').click()
-    await expect(page).toHaveURL(/\/signup\?from=preview$/)
-    await page.getByLabel('Email').fill('guest-preview-kid@synthetic.test')
-    await page.getByLabel('Birthdate').fill('2020-01-01')
-    await page.getByRole('button', { name: 'Create account' }).click()
-    await expect(page.getByText('You must be 13 or older').first()).toBeVisible()
-    await expect
-      .poll(() => page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY))
-      .toBeNull()
-    await page.getByTestId('signup-back-to-preview').click()
-    await expect(page.getByTestId('guest-preview-gate')).toBeVisible()
-  })
+  // Story 8.1: 6.16-E2E-011 (the server age refusal wins over the preview gate) and 6.16-E2E-006
+  // (an under-13 birthdate discards the preview) moved to guest-preview-real-session.spec.ts.
+  // The birthdate is now asked on the finish step, which needs a verified identity.
 
   test('[P0] [6.16-E2E-007] guest analytics start after the gate and no page view names the preview', async ({
     page,
@@ -729,7 +684,6 @@ test.describe('Guest preview (member) @local-lane', () => {
   }, testInfo) => {
     const apiBaseUrl = resolveApiBaseUrl(testInfo, { fallback: 'http://localhost:4000' })
     const userId = await signUpCommerceUser(
-      request,
       apiBaseUrl,
       'guest-preview-member',
       buildUniqueId('web', testInfo)

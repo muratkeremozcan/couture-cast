@@ -10,6 +10,7 @@ import {
   isProdEnvironment,
   skipSyntheticAuthInProd,
 } from '../../support/helpers/api-test'
+import { signUpVerifiedMember } from '../../support/helpers/verified-signup'
 import { log } from '@seontechnologies/playwright-utils/log'
 import {
   ritualResponseSchema,
@@ -49,35 +50,32 @@ test.describe('Ritual API – daily scenario outfit recommendations', () => {
     // so production gets no signup (or location) written by this suite.
     if (isProdEnvironment(testInfo)) return
 
+    // Story 8.1: the account is created from a verified identity through the finish step.
     const signupPayload = createTeenSignupPayload(testInfo, 'ritual-e2e-user')
-    const signupResponse = await apiRequest({
+    const member = await signUpVerifiedMember({
+      apiBaseUrl: baseUrl,
+      email: signupPayload.email,
+      birthdate: signupPayload.birthdate,
+    })
+    testUserId = member.userId
+
+    const locationResponse = await apiRequest({
       method: 'POST',
-      path: '/api/v1/auth/signup',
+      path: '/api/v1/locations',
       baseUrl,
-      body: signupPayload,
+      headers: authHeaders(testUserId, 'admin'),
+      body: {
+        label: 'Chicago',
+        locationKey: 'chicago-il',
+        latitude: 41.878,
+        longitude: -87.63,
+        timezone: 'America/Chicago',
+      },
     })
 
-    if (signupResponse.status === 201) {
-      testUserId = (signupResponse.body as { userId: string }).userId
-
-      const locationResponse = await apiRequest({
-        method: 'POST',
-        path: '/api/v1/locations',
-        baseUrl,
-        headers: authHeaders(testUserId, 'admin'),
-        body: {
-          label: 'Chicago',
-          locationKey: 'chicago-il',
-          latitude: 41.878,
-          longitude: -87.63,
-          timezone: 'America/Chicago',
-        },
-      })
-
-      if (locationResponse.status === 201) {
-        const bodyData = locationResponse.body as { data: { id: string } }
-        locationId = bodyData.data.id
-      }
+    if (locationResponse.status === 201) {
+      const bodyData = locationResponse.body as { data: { id: string } }
+      locationId = bodyData.data.id
     }
   })
 

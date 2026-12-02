@@ -22,6 +22,8 @@ const auth = vi.hoisted(() => ({
   google: vi.fn(),
 }))
 vi.mock('../lib/native-session', () => ({
+  // Story 8.1: the shared email code form records the finish-step door.
+  rememberEmailFinishStep: vi.fn(),
   requestNativeOtp: auth.request,
   verifyNativeOtp: auth.verify,
   startNativeGoogleSignIn: auth.google,

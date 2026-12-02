@@ -2,15 +2,26 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
-import { signupResponseSchema } from '@couture/api-client/contracts/http'
+import {
+  guardianInvitationResponseSchema,
+  signupResponseSchema,
+} from '@couture/api-client/contracts/http'
 import { isWardrobePathSegment } from '@couture/utils'
 import type { Page } from '@playwright/test'
 import { realSessionSkipReason as harnessSkipReason } from '../../../scripts/e2e-real-session/harness.mjs'
 import {
+  readIdentities,
   recordCreatedIdentity,
   recordPendingIdentity,
+  writeIdentities,
 } from '../../../scripts/e2e-real-session/identities.mjs'
 import type { ApiRequestFixture } from './api-test'
+import { finishSignup } from './verified-signup'
+import {
+  acceptGuardianInvitationAs,
+  inviteGuardianAsTeen,
+  type GuardianCallResult,
+} from './guardian-consent'
 import { localMailpitUrl } from '../../../scripts/lib/local-supabase-ports.mjs'
 import { syntheticEmail } from '../../../scripts/lib/synthetic-account.mjs'
 
@@ -102,20 +113,121 @@ export async function removeRealSessionGarmentObjects(userId: string): Promise<v
 
 export const realCommunityEmail = () => syntheticEmail('story65-real-')
 
-/** Creates an eligible adult app account through the product signup endpoint. */
-export async function signupRealCommunityAppUser(
-  apiRequest: ApiRequestFixture,
-  email: string
-): Promise<string> {
-  harnessDirectory()
-  const response = await apiRequest({
-    method: 'POST',
-    baseUrl: 'http://127.0.0.1:4077',
-    path: '/api/v1/auth/signup',
-    body: { email, birthdate: '1990-06-15' },
+const REAL_SESSION_API = 'http://127.0.0.1:4077'
+
+/** The Auth user id this run already recorded for `email`, when one exists. */
+function recordedAuthUserId(directory: string, email: string): string | undefined {
+  const row = readIdentities(directory).find(
+    (candidate) => candidate.pending !== true && candidate.email === email
+  )
+  return typeof row?.authUserId === 'string' ? row.authUserId : undefined
+}
+
+/** Replaces the created row for `account.email` in place, so cleanup sees one row per user. */
+function replaceRecordedIdentity(directory: string, account: RealCommunityAccount) {
+  const rows = readIdentities(directory)
+  const index = rows.findIndex(
+    (row) => row.pending !== true && row.email === account.email
+  )
+  if (index === -1) rows.push(account)
+  else rows[index] = account
+  writeIdentities(directory, rows)
+}
+
+/**
+ * A real signed session for an Auth user this run created, minted from Node: Auth Admin issues
+ * a magic link token hash and `verifyOtp` exchanges it, so the bearer is a genuine verified
+ * identity. It goes straight to Supabase, so the harness proxy records no OTP for it.
+ */
+async function mintRealSessionBearer(email: string, authUserId: string): Promise<string> {
+  const link = await adminClient().auth.admin.generateLink({ type: 'magiclink', email })
+  const tokenHash = link.data?.properties?.hashed_token
+  if (link.error || !tokenHash) throw new Error('Owned sign-in token issuance failed.')
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  if (!anonKey) throw new Error('The public Auth configuration is unavailable.')
+  const auth = createClient(new URL(process.env.SUPABASE_URL ?? '').href, anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  }).auth
+  const { data, error } = await auth.verifyOtp({
+    token_hash: tokenHash,
+    type: 'magiclink',
   })
-  if (response.status !== 201) throw new Error('Owned eligible app signup failed.')
-  return signupResponseSchema.parse(response.body).userId
+  if (error || !data.session) throw new Error('Owned sign-in token verification failed.')
+  if (data.session.user.id !== authUserId)
+    throw new Error('The verified Auth subject does not match the owned account.')
+  return data.session.access_token
+}
+
+/**
+ * Creates an app account the way the product does since Story 8.1: a verified Auth identity
+ * for the address first (recorded write-ahead like every harness identity), then the finish
+ * step `POST /api/v1/auth/signup/federated` with that identity's bearer and the birthdate.
+ * The row is bound to the identity, so a later `createRealCommunityAuthAccount` for the same
+ * address reuses that Auth user instead of creating a second one.
+ *
+ * `_apiRequest` stays for the existing call sites. The finish call goes through plain fetch
+ * (playwright-utils deviation) so the minted bearer never reaches request logs.
+ */
+export async function signupRealCommunityAppUser(
+  _apiRequest: ApiRequestFixture,
+  email: string,
+  birthdate = '1990-06-15'
+): Promise<string> {
+  const directory = harnessDirectory()
+  const account = await createRealCommunityAuthAccount({
+    email,
+    appUserId: null,
+    mapping: 'email',
+    label: 'verified-signup',
+  })
+  const bearer = await mintRealSessionBearer(email, account.authUserId)
+  const finish = await finishSignup(REAL_SESSION_API, bearer, { birthdate })
+  if (finish.status !== 201)
+    throw new Error(`Owned verified signup finish answered ${finish.status}.`)
+  const appUserId = signupResponseSchema.parse(finish.body).userId
+  if (appUserId === account.authUserId)
+    throw new Error('The auth/app identity mismatch is required.')
+  replaceRecordedIdentity(directory, { ...account, appUserId })
+  return appUserId
+}
+
+/**
+ * Story 8.1 AC7: the teen invites a guardian from Node with the teen's own verified bearer, as
+ * the finish step's invite does. Fails unless the API answers 201; returns the invitation link.
+ */
+export async function inviteGuardianAsRealTeen(
+  teen: RealCommunityAccount & { appUserId: string },
+  guardianEmail: string
+): Promise<string> {
+  const bearer = await mintRealSessionBearer(teen.email, teen.authUserId)
+  const invitation = await inviteGuardianAsTeen(REAL_SESSION_API, bearer, {
+    teenId: teen.appUserId,
+    guardianEmail,
+    consentLevel: 'full_access',
+  })
+  if (invitation.status !== 201)
+    throw new Error(`Owned guardian invitation answered ${invitation.status}.`)
+  return guardianInvitationResponseSchema.parse(invitation.body).invitationLink
+}
+
+/**
+ * Story 8.1 AC7: the invited guardian accepts from Node with a verified identity for the invited
+ * address, which is what the accept screen holds once its email code verifies. The address is
+ * recorded write-ahead like every harness identity, so the run's cleanup deletes its Auth user.
+ */
+export async function acceptGuardianInvitationAsInvitee(
+  token: string,
+  guardianEmail: string,
+  label = 'guardian-invitee'
+): Promise<GuardianCallResult> {
+  const guardian = await createRealCommunityAuthAccount({
+    email: guardianEmail,
+    appUserId: null,
+    mapping: 'no-app-account',
+    label,
+  })
+  const bearer = await mintRealSessionBearer(guardianEmail, guardian.authUserId)
+  return acceptGuardianInvitationAs(REAL_SESSION_API, bearer, token)
 }
 
 /**
@@ -123,6 +235,10 @@ export async function signupRealCommunityAppUser(
  * bundles. Every identity is recorded write-ahead (`scripts/e2e-real-session/identities.mjs`):
  * a pending row before the Auth Admin call, so a worker stopped mid-call still leaves the
  * address for cleanup to resolve, then the full account, which the Auth harness issues OTPs for.
+ *
+ * Story 8.1: an address that already signed up through `signupRealCommunityAppUser` owns a
+ * verified Auth user; that user is reused (its app metadata applied) and its row rewritten
+ * with this account's mapping and label.
  */
 export async function createRealCommunityAuthAccount(options: {
   email: string
@@ -140,6 +256,20 @@ export async function createRealCommunityAuthAccount(options: {
     mapping: options.mapping,
     issueMode: options.issueMode ?? 'generated',
     label: options.label,
+  }
+  const existing = recordedAuthUserId(directory, options.email)
+  if (existing) {
+    if (options.appMetadata) {
+      const updated = await admin.auth.admin.updateUserById(existing, {
+        app_metadata: options.appMetadata,
+      })
+      if (updated.error) throw new Error('Owned local Auth metadata update failed.')
+    }
+    const account: RealCommunityAccount = { ...pending, authUserId: existing }
+    replaceRecordedIdentity(directory, account)
+    if (existing === options.appUserId)
+      throw new Error('The auth/app identity mismatch is required.')
+    return account
   }
   recordPendingIdentity(directory, pending)
   const { data, error } = await admin.auth.admin.createUser({
@@ -247,6 +377,43 @@ export function readGeneratedCommunityCode(account: RealCommunityAccount): strin
   return value.code
 }
 
+/**
+ * Story 8.1 AC8: a public-key Auth client through the owned harness proxy, as any visitor (or
+ * an attacker) holding the published anon key has. Nothing here is privileged.
+ */
+export function realSessionPublicAuth() {
+  const config = JSON.parse(
+    fs.readFileSync(path.join(harnessDirectory(), 'auth-harness.json'), 'utf8')
+  ) as { proxyUrl: string }
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  if (!anonKey) throw new Error('The public Auth configuration is unavailable.')
+  return createClient(config.proxyUrl, anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  }).auth
+}
+
+/** Deletes every Mailpit message to `email`, so the next code read is the next one sent. */
+export async function discardCommunityMail(email: string): Promise<number> {
+  const response = await fetch(`${localMailpitUrl()}/api/v1/messages`)
+  if (!response.ok) throw new Error('The local mail catcher is unavailable.')
+  const data = (await response.json()) as {
+    messages: { ID: string; To: { Address: string }[] }[]
+  }
+  const ids = data.messages
+    .filter((row) =>
+      row.To.some((recipient) => recipient.Address.toLowerCase() === email.toLowerCase())
+    )
+    .map((row) => row.ID)
+  if (ids.length === 0) return 0
+  const deleted = await fetch(`${localMailpitUrl()}/api/v1/messages`, {
+    method: 'DELETE',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ IDs: ids }),
+  })
+  if (!deleted.ok) throw new Error('The local mail catcher refused the delete.')
+  return ids.length
+}
+
 /** Mailpit is a harness dependency; message bodies and codes stay out of test logs. */
 export async function readCommunityMailCode(email: string): Promise<string | undefined> {
   // playwright-utils deviation: secret mail content must bypass response-body logging.
@@ -283,6 +450,22 @@ export async function signInRealCommunityWeb(
 }
 
 /**
+ * Story 8.1: the signup page's email step. The address proves itself with a real code from the
+ * owned Auth proxy (the account must be recorded first, with no app account yet), and the app
+ * then routes to the finish step, which asks the birthdate.
+ */
+export async function proveAddressOnSignup(page: Page, account: RealCommunityAccount) {
+  // playwright-utils deviation: the standard provider issues bypass tokens; this lane proves real OTP UI.
+  const form = page.getByTestId('signup-email-code-form')
+  await form.locator('input[name="email"]').fill(account.email)
+  await form.locator('button[type="submit"]').click()
+  const code = form.locator('input[name="code"]')
+  await code.waitFor({ state: 'visible' })
+  await code.fill(readGeneratedCommunityCode(account))
+  await form.locator('button[type="submit"]').click()
+}
+
+/**
  * Story 6.17 D10: an address the Google stand-in signs in with. GoTrue creates the Auth user
  * during the OAuth flow, so the address is recorded write-ahead as pending and the run's cleanup
  * deletes whatever user carries it, as it does for a stopped `createUser` call.
@@ -293,6 +476,23 @@ export function recordStandInIdentity(email: string, label: string) {
     email,
     mapping: 'no-app-account',
     issueMode: 'generated',
+    label,
+  })
+}
+
+/**
+ * Story 8.1: an address that signs up through the app with an email code (the signup screen,
+ * a guardian accepting an invitation). The Auth user does not exist until the app's OTP request
+ * creates it, so the address is recorded write-ahead as a pending `real-email` row: the Auth
+ * harness forwards that request to local Auth, which creates the user and mails the code to
+ * Mailpit, and the run's cleanup deletes whatever user carries the address.
+ */
+export function recordSignupIdentity(email: string, label: string) {
+  recordPendingIdentity(harnessDirectory(), {
+    appUserId: null,
+    email,
+    mapping: 'no-app-account',
+    issueMode: 'real-email',
     label,
   })
 }

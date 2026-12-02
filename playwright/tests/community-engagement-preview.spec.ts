@@ -14,9 +14,11 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
+import { signupResponseSchema } from '@couture/api-client/contracts/http'
 import { test, expect } from '../support/fixtures/merged-fixtures'
 import { seedWebSession } from '../support/helpers/commerce-session'
 import { resolveApiBaseUrl } from '../support/helpers/api-test'
+import { createVerifiedIdentity } from '../support/helpers/verified-signup'
 
 type Claim = { status: 'pass' | 'fail' | 'not-executed' | 'observed-single' } & Record<
   string,
@@ -174,16 +176,18 @@ test.describe('Story 6.5 hosted realtime on the protected preview @deployed-smok
       'preview'
     )
     const bearer = async () => {
-      const signup = await fetch(`${apiBaseUrl}/api/v1/auth/signup`, {
+      // Story 8.1: an account needs a verified identity in the Supabase project the preview API
+      // verifies against; the finish step carries the same protection-bypass headers.
+      const identity = await createVerifiedIdentity(
+        `preview-browser-${randomUUID()}@synthetic.test`
+      )
+      const signup = await fetch(`${apiBaseUrl}/api/v1/auth/signup/federated`, {
         method: 'POST',
-        headers,
-        body: JSON.stringify({
-          email: `preview-browser-${randomUUID()}@synthetic.test`,
-          birthdate: '1990-06-15',
-        }),
+        headers: { ...headers, authorization: `Bearer ${identity.accessToken}` },
+        body: JSON.stringify({ birthdate: '1990-06-15' }),
       })
       expect(signup.status).toBe(201)
-      const { userId } = (await signup.json()) as { userId: string }
+      const { userId } = signupResponseSchema.parse(await signup.json())
       const claims = {
         sub: userId,
         role: 'guardian',

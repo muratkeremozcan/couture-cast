@@ -7,6 +7,7 @@ import { resetCleanupRegistry } from '../../../test/factories.js'
 import type { AnalyticsClient } from '../../analytics/analytics.service'
 import type { GuardianConsentStateService } from '../../modules/auth/guardian-consent-state.service'
 import type { UserSessionService } from '../../modules/auth/user-session.service'
+import type { VerifiedSupabaseIdentity } from '../../modules/auth/access-token-identity.service'
 import { GuardianService } from '../../modules/guardian/guardian.service'
 import { PhotoAiAttemptRegistry } from '../../modules/photo-ai/photo-ai-attempt-registry'
 import {
@@ -31,6 +32,11 @@ export const createService = (prisma = new InMemoryGuardianPrisma()) => {
     invalidateUserSessions,
   } as unknown as UserSessionService
   const photoAiAttempts = new PhotoAiAttemptRegistry()
+  // Story 8.1 AC8: accepting binds the guardian row and retires a pre-registered password.
+  const authAdmin = {
+    replacePassword: vi.fn().mockResolvedValue(undefined),
+    signOutOtherSessions: vi.fn().mockResolvedValue(undefined),
+  }
 
   return {
     prisma,
@@ -39,12 +45,14 @@ export const createService = (prisma = new InMemoryGuardianPrisma()) => {
     markTeenAccessGranted,
     markTeenAccessRevoked,
     photoAiAttempts,
+    authAdmin,
     service: new GuardianService(
       analyticsClient,
       prisma as unknown as PrismaClient,
       guardianConsentStateService,
       userSessionService,
-      photoAiAttempts
+      photoAiAttempts,
+      authAdmin
     ),
   }
 }
@@ -207,3 +215,15 @@ export const registerGuardianServiceLifecycle = () => {
     resetCleanupRegistry()
   })
 }
+
+/**
+ * Story 8.1 AC7: the verified identity of the invited guardian address, as the accept route
+ * hands it to the service after reading the bearer.
+ */
+export const verifiedGuardian = (
+  email: string,
+  authUserId = `auth-${email}`
+): { identity: VerifiedSupabaseIdentity; accessToken: string } => ({
+  identity: { authUserId, email, appMetadata: {} },
+  accessToken: `session-${authUserId}`,
+})

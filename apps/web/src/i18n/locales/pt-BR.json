@@ -1776,7 +1776,10 @@
       "success": "Consentimento registrado para {{teenEmail}}. A conta do responsável {{guardianEmail}} agora está vinculada.",
       "failed": "Não foi possível aceitar o convite do responsável",
       "accepting": "Aceitando…",
-      "accept": "Aceitar convite"
+      "accept": "Aceitar convite",
+      "verifyIntro": "Entre com o e-mail para o qual este convite foi enviado. Enviamos um código para confirmar.",
+      "signedInAs": "Conectado como {{email}}.",
+      "useDifferentAddress": "Usar outro endereço"
     },
     "dashboard": {
       "title": "Painel do responsável",

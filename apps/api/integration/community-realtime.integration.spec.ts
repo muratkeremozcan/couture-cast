@@ -189,6 +189,7 @@ describe('Story 6.5 real local websocket-only transport with isolated fixture au
     const member = await fixture()
     vi.stubEnv('SUPABASE_URL', 'https://story65.identity.invalid')
     vi.stubEnv('SUPABASE_ANON_KEY', 'synthetic-key')
+    const identityAuthUserId = randomUUID()
     const ambiguousEmail = `ambiguous-${randomUUID()}@synthetic.test`
     await prisma.user.createMany({
       data: [{ email: ambiguousEmail }, { email: ambiguousEmail.toUpperCase() }],
@@ -203,13 +204,19 @@ describe('Story 6.5 real local websocket-only transport with isolated fixture au
       if (mode === 'mapping' || mode === 'ambiguous')
         return Promise.resolve(
           Response.json({
+            // Story 8.1: Supabase always names the Auth user; the binding reads it first.
+            id: identityAuthUserId,
             email: mode === 'mapping' ? 'unmapped@synthetic.test' : ambiguousEmail,
             email_verified: true,
           })
         )
       if (mode === 'db')
         return Promise.resolve(
-          Response.json({ email: member.email, email_verified: true })
+          Response.json({
+            id: identityAuthUserId,
+            email: member.email,
+            email_verified: true,
+          })
         )
       if (mode === 'ready')
         return Promise.resolve(

@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { APIRequestContext, Page, Request } from '@playwright/test'
+import type { Page, Request } from '@playwright/test'
 import { log } from '@seontechnologies/playwright-utils/log'
 import type { InterceptNetworkCallFn } from '@seontechnologies/playwright-utils/intercept-network-call'
 import pg from 'pg'
@@ -27,6 +27,7 @@ import {
   waitForTerminalAuthorState,
 } from '../support/helpers/community-session'
 import { ensurePremiumSeedLocation } from '../support/helpers/premium-session'
+import { signUpVerifiedMember } from '../support/helpers/verified-signup'
 
 const repoRoot = path.resolve(__dirname, '../..')
 const databaseUrl = process.env.COMPLIMENTARY_E2E_DATABASE_URL ?? ''
@@ -167,13 +168,15 @@ function accessCommand(args: string[]) {
   }
 }
 
-async function signUp(request: APIRequestContext, label: string): Promise<Account> {
+/** Story 8.1: a verified identity, then the finish step, as the clients create accounts. */
+async function signUp(label: string): Promise<Account> {
   const email = `cc614-${label}-${randomUUID().slice(0, 12)}@synthetic.test`
-  const response = await request.post(`${apiBaseUrl}/api/v1/auth/signup`, {
-    data: { email, birthdate: createBirthdate(30) },
+  const { userId } = await signUpVerifiedMember({
+    apiBaseUrl,
+    email,
+    birthdate: createBirthdate(30),
   })
-  expect(response.status(), await response.text()).toBe(201)
-  return { userId: ((await response.json()) as { userId: string }).userId, email }
+  return { userId, email }
 }
 
 /**
@@ -222,9 +225,9 @@ test.describe('6.14 complimentary full access, member flags off globally', () =>
 
     const request = await playwright.request.newContext()
     try {
-      run.grantee = await signUp(request, 'grantee')
-      run.control = await signUp(request, 'control')
-      const admin = await signUp(request, 'owner')
+      run.grantee = await signUp('grantee')
+      run.control = await signUp('control')
+      const admin = await signUp('owner')
       run.admin = admin.email
       await sql(
         'INSERT INTO auth.users (id, email, raw_app_meta_data) VALUES ($1::uuid, $2, $3::jsonb)',

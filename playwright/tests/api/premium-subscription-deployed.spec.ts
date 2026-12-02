@@ -16,8 +16,9 @@
 // configured secret from a missing one. The refresh is the one endpoint whose answer depends on
 // a real call to RevenueCat.
 //
-// Retention: DEPLOYED-BILL-02's synthetic member stays in the preview database like every other
-// preview spec's signup (that database is shared and has no per-run teardown), and RevenueCat
+// Retention: DEPLOYED-BILL-02's synthetic member (its app row and, since Story 8.1, its verified
+// Auth user) stays in the preview database like every other preview spec's signup (that
+// database is shared and has no per-run teardown), and RevenueCat
 // keeps the empty subscriber its subscriber GET creates for a new app user id (an accepted quirk,
 // story 5.2 Decision 4). Neither holds an entitlement.
 import {
@@ -42,6 +43,7 @@ import {
   SUBSCRIPTION_PATH,
   SUBSCRIPTION_REFRESH_PATH,
 } from '../../support/helpers/premium-session'
+import { createVerifiedIdentity } from '../../support/helpers/verified-signup'
 
 test.describe('Premium billing on a deployment @deployed-smoke', () => {
   // Bare requests only: the persisted browser session would sign in for nothing.
@@ -72,15 +74,20 @@ test.describe('Premium billing on a deployment @deployed-smoke', () => {
     // Before any write: the target is a preview API, whatever URL a manual run was given.
     await expectPreviewApi(testInfo, baseUrl)
 
-    const signup = await deployed(testInfo, baseUrl, '/api/v1/auth/signup', {
+    // Story 8.1: an account needs a verified identity. The helper creates one in the Supabase
+    // project the preview API verifies against (SUPABASE_URL and its keys), and the finish step
+    // goes through `deployed` so it carries the preview's protection cookie.
+    const identity = await createVerifiedIdentity(
+      `${buildUniqueId('deployed-billing', testInfo)}@synthetic.test`
+    )
+    const signup = await deployed(testInfo, baseUrl, '/api/v1/auth/signup/federated', {
       method: 'POST',
-      body: {
-        email: `${buildUniqueId('deployed-billing', testInfo)}@synthetic.test`,
-        birthdate: '1990-06-15',
-      },
+      headers: { Authorization: `Bearer ${identity.accessToken}` },
+      body: { birthdate: '1990-06-15' },
     })
-    expect(signup.status).toBe(201)
-    const { userId } = signupResponseSchema.parse(await jsonOf(signup))
+    const signupBody = await jsonOf(signup)
+    expect(signup.status, JSON.stringify(signupBody)).toBe(201)
+    const { userId } = signupResponseSchema.parse(signupBody)
 
     // A fresh member has never been pulled, so this refresh is outside the per-user rate-limit
     // window and makes a real ledger call: RealRevenueCatClient.getSubscriberEntitlement, a GET

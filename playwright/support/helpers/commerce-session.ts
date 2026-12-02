@@ -2,6 +2,7 @@
 import type { APIRequestContext, BrowserContext, Page } from '@playwright/test'
 import { expect, test } from '../fixtures/merged-fixtures'
 import { localE2EAccessToken } from './local-e2e-token'
+import { signUpVerifiedMember } from './verified-signup'
 import { SYNTHETIC_EMAIL_DOMAIN } from '../../../scripts/lib/synthetic-account.mjs'
 import {
   authHeaders,
@@ -40,7 +41,7 @@ export type CommerceSession = {
 }
 
 /**
- * Signs up one throwaway account through the public API and returns its id.
+ * Signs up one throwaway account through the verified finish step and returns its id.
  *
  * Every commerce journey mutates `CommercePreference`, which is a single row
  * per user. Sharing one seeded account across specs would mean a test that
@@ -49,31 +50,25 @@ export type CommerceSession = {
  * One fresh account per test removes the shared row entirely.
  */
 export async function signUpCommerceUser(
-  request: APIRequestContext,
   apiBaseUrl: string,
   prefix: string,
   uniqueSuffix: string
 ): Promise<string> {
-  const response = await request.post(`${apiBaseUrl}/api/v1/auth/signup`, {
-    data: {
-      email: `${prefix}-${uniqueSuffix}@${SYNTHETIC_EMAIL_DOMAIN}`,
-      // An adult birthdate on purpose. A teen account is gated behind active
-      // guardian consent by `RequestAuthGuard`, so every commerce call would be
-      // rejected with 403 before any commerce code ran. Decision 1 settled that
-      // affiliate content is NOT age-suppressed, so the account's age is not
-      // what these specs are exercising.
-      birthdate: createBirthdate(30),
-    },
+  // Story 8.1: the unauthenticated signup route is gone; the account is created from a
+  // verified Supabase identity through POST /auth/signup/federated.
+  const member = await signUpVerifiedMember({
+    apiBaseUrl,
+    email: `${prefix}-${uniqueSuffix}@${SYNTHETIC_EMAIL_DOMAIN}`,
+    // An adult birthdate on purpose. A teen account is gated behind active
+    // guardian consent by `RequestAuthGuard`, so every commerce call would be
+    // rejected with 403 before any commerce code ran. Decision 1 settled that
+    // affiliate content is NOT age-suppressed, so the account's age is not
+    // what these specs are exercising.
+    birthdate: createBirthdate(30),
   })
 
-  expect(
-    response.status(),
-    `Signup failed: ${response.status()} ${await response.text()}`
-  ).toBe(201)
-
-  const body = (await response.json()) as { userId: string }
-  expect(body.userId).toBeTruthy()
-  return body.userId
+  expect(member.userId).toBeTruthy()
+  return member.userId
 }
 
 /**
@@ -133,7 +128,6 @@ export const commerceTest = test.extend<{ commerceSession: CommerceSession }>({
 
     const apiBaseUrl = resolveApiBaseUrl(testInfo, { fallback: 'http://localhost:4000' })
     const userId = await signUpCommerceUser(
-      request,
       apiBaseUrl,
       'commerce-e2e',
       buildUniqueId('web', testInfo)
@@ -186,7 +180,6 @@ export const commerceApiTest = test.extend<{ commerceApi: CommerceApiContext }>(
 
     const apiBaseUrl = resolveApiBaseUrl(testInfo, { fallback: 'http://localhost:4000' })
     const userId = await signUpCommerceUser(
-      request,
       apiBaseUrl,
       'commerce-api-e2e',
       buildUniqueId('api', testInfo)
