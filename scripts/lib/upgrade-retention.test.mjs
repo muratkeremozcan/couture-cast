@@ -1,5 +1,7 @@
 // Learning path Step 111: Expo SDK 55 upgrade.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
+// Learning path Step 119: Expo SDK 56 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
 //
 // Story 6.15b review finding 7 (spec-6-15 D13): what counts as retained after the head's Release
 // build is installed over the previous step's.
@@ -12,6 +14,7 @@ import {
   androidUpdatedInPlace,
   backgroundTaskRetained,
   iosContainerRetained,
+  iosPhotoAccess,
   retentionVerdict,
   scheduledJobs,
   upgradeFlowEnv,
@@ -128,6 +131,7 @@ describe('the verdict', () => {
       'locale',
       'theme',
       'backgroundTask',
+      'photoSave',
     ])
     assert.deepEqual(RETAINED.ios, [
       'install',
@@ -137,6 +141,9 @@ describe('the verdict', () => {
       'theme',
       'scene',
       'deepLink',
+      'photoGrant',
+      'photoSave',
+      'photoDenied',
     ])
     for (const platform of ['android', 'ios'])
       assert.deepEqual(retentionVerdict(platform, all(platform)), {
@@ -225,5 +232,27 @@ describe('the flow env', () => {
         }),
       /upgrade_catalog_incomplete/
     )
+  })
+})
+
+// Story 6.15c T10 (spec-6-15 D13 Step 2): the simulator's Photos grants, read from its TCC row.
+describe('iosPhotoAccess', () => {
+  test('add-only granted with read denied, the state the update must keep', () => {
+    assert.deepEqual(iosPhotoAccess('{"read":0,"addOnly":2}'), {
+      read: false,
+      addOnly: true,
+    })
+    assert.deepEqual(iosPhotoAccess('{"read":null,"addOnly":2}'), {
+      read: false,
+      addOnly: true,
+    })
+  })
+  test('full or limited read access counts as read', () => {
+    assert.equal(iosPhotoAccess('{"read":2,"addOnly":2}').read, true)
+    assert.equal(iosPhotoAccess('{"read":3,"addOnly":null}').read, true)
+  })
+  test('a denied or missing add-only row is no add-only grant', () => {
+    assert.equal(iosPhotoAccess('{"read":null,"addOnly":0}').addOnly, false)
+    assert.equal(iosPhotoAccess('{"read":null,"addOnly":null}').addOnly, false)
   })
 })
