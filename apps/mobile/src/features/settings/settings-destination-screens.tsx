@@ -1694,7 +1694,18 @@ function PremiumThemeSection({ returns = 0 }: { returns?: number }) {
           <Text style={styles.themeLockedTitle}>
             {t('commerce.premium.theme.locked.title')}
           </Text>
-          <Text style={[styles.helpText, tone.helpText]}>
+          {/*
+            The body's testID names its audience, so the Maestro locked flow can tell a
+            signed-in, non-entitled member from a rejected token (Story 8.8 review M5).
+          */}
+          <Text
+            style={[styles.helpText, tone.helpText]}
+            testID={
+              status === 'signed-out'
+                ? 'premium-theme-locked-signed-out-body'
+                : 'premium-theme-locked-member-body'
+            }
+          >
             {t(
               status === 'signed-out'
                 ? 'commerce.premium.theme.locked.signedOutBody'

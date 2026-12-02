@@ -1,0 +1,60 @@
+# Learning path Step 115: CI coverage gaps.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-115-ci-coverage-gaps
+# Story 8.8 AC4: the premium theme section as an entitled member sees it.
+#
+# Identity. The flow runs as the run's own member, the fresh signup `run-maestro.mjs` bakes into
+# the bundle. Its before hook (`mobileE2EFlowStateHooks` in scripts/lib/mobile-e2e-flow-state.mjs)
+# seeds an active entitlement for that member alone, and its after hook removes it with any theme
+# the flow chose; the shared per-flow reset removes both too, so a crash here cannot leave the
+# next flow entitled. The global `premium-active-user` seed is never used: shards and parallel
+# runs would share and mutate it. The API reads the entitlement per request and the section
+# refetches on entry, so the seeded row is what this screen renders.
+appId: ${MAESTRO_APP_ID}
+name: 'Premium theme gallery for an entitled member'
+tags:
+  - e2e
+  - commerce
+  - premium
+  - maestro
+---
+- launchApp:
+    appId: ${MAESTRO_APP_ID}
+    clearState: true
+    stopApp: false
+
+- runFlow: subflows/open-app.yaml
+
+- runFlow:
+    file: subflows/open-profile-topic.yaml
+    env: { PROFILE_TOPIC: 'premium' }
+
+# The theme section follows the subscription section, below the fold on phone screens.
+- scrollUntilVisible:
+    element:
+      id: 'premium-theme-section'
+    direction: DOWN
+    timeout: 15000
+
+# The gallery renders only once the entitlement round trip answers `ready` and entitled, so
+# scrolling to it also waits for that answer.
+- scrollUntilVisible:
+    element:
+      id: 'premium-theme-gallery'
+    direction: DOWN
+    centerElement: true
+    timeout: 20000
+    label: 'The entitled member sees the theme gallery'
+
+- scrollUntilVisible:
+    element:
+      id: 'premium-theme-preview'
+    direction: DOWN
+    timeout: 10000
+    label: 'The applied palette preview follows the gallery'
+
+# The locked upsell is the other branch of the same state, and a load failure would show the
+# error line: neither may render for an entitled member.
+- assertNotVisible:
+    id: 'premium-theme-locked'
+- assertNotVisible:
+    id: 'premium-theme-error'

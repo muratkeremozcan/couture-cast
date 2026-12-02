@@ -18,6 +18,7 @@ import {
   subscribeNativeSession,
 } from './native-session'
 import { NativeNotificationFailure } from './native-notification-errors'
+import { story65LocalPushToken } from './native-notification-local-token'
 import { secureSessionStorage } from './secure-session-storage'
 
 const installationKey = 'couturecast.push-installation'
@@ -152,38 +153,43 @@ async function registration(
     requestPermission,
     current
   )
-  const projectId = notificationProjectId()
-  if (!projectId)
-    throw new NativeNotificationFailure(
-      'pushUnavailable',
-      'Notification project unavailable.'
-    )
-  const expoToken = await notifications
-    .getExpoPushTokenAsync({
-      projectId,
-      ...(devicePushToken ? { devicePushToken } : {}),
-    })
-    .catch((error: unknown) => {
-      // A network or token-service failure is worth retrying. Anything else means this
-      // device cannot produce a push token (for example Android without FCM).
-      const code =
-        error && typeof error === 'object' && 'code' in error ? error.code : undefined
-      if (
-        code === 'ERR_NOTIFICATIONS_NETWORK_ERROR' ||
-        code === 'ERR_NOTIFICATIONS_SERVER_ERROR'
-      )
-        throw error
-      throw new NativeNotificationFailure(
-        'pushUnavailable',
-        'Push notifications are not available on this device.',
-        error
-      )
-    })
   let installationId = await secure.getItemAsync(installationKey)
   if (!installationId) {
     installationId = crypto.randomUUID()
     await secure.setItemAsync(installationKey, installationId)
   }
+  // Story 8.8: the isolated Story 6.5 iOS build binds a local token, so its CI journey never
+  // needs APNs or Expo's hosted token service; every other build keeps the hosted path.
+  const localToken = await story65LocalPushToken(installationId)
+  const projectId = notificationProjectId()
+  if (!localToken && !projectId)
+    throw new NativeNotificationFailure(
+      'pushUnavailable',
+      'Notification project unavailable.'
+    )
+  const expoToken = localToken
+    ? { data: localToken }
+    : await notifications
+        .getExpoPushTokenAsync({
+          projectId,
+          ...(devicePushToken ? { devicePushToken } : {}),
+        })
+        .catch((error: unknown) => {
+          // A network or token-service failure is worth retrying. Anything else means this
+          // device cannot produce a push token (for example Android without FCM).
+          const code =
+            error && typeof error === 'object' && 'code' in error ? error.code : undefined
+          if (
+            code === 'ERR_NOTIFICATIONS_NETWORK_ERROR' ||
+            code === 'ERR_NOTIFICATIONS_SERVER_ERROR'
+          )
+            throw error
+          throw new NativeNotificationFailure(
+            'pushUnavailable',
+            'Push notifications are not available on this device.',
+            error
+          )
+        })
   if (!current()) return
   const input = {
     token: expoToken.data,

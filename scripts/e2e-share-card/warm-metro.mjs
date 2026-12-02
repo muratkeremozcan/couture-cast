@@ -14,6 +14,7 @@
  *   node scripts/e2e-share-card/warm-metro.mjs --platform ios [--url http://127.0.0.1:8089]
  */
 import fs from 'node:fs'
+import http from 'node:http'
 import { fileURLToPath } from 'node:url'
 
 const PLATFORMS = ['android', 'ios']
@@ -46,30 +47,74 @@ export function bundleUrlFromManifest(body, baseUrl, platform) {
 }
 
 /**
- * @param {{ baseUrl: string, platform: 'android' | 'ios', timeoutMs?: number, fetch?: typeof fetch }} options
+ * GET `url` over node:http with one deadline for the whole exchange, headers and body. Global
+ * fetch (undici) also applies its own 300 s headers timeout, and Metro sends no headers until a
+ * cold bundle is built, so a build past 300 s failed with `UND_ERR_HEADERS_TIMEOUT` however long
+ * the caller allowed (Story 8.8, ios-story65 on a busy macOS runner).
+ *
+ * @param {string} url
+ * @param {{ headers?: Record<string, string>, timeoutMs: number }} options
+ * @returns {Promise<{ status: number, ok: boolean, body: Buffer }>}
+ */
+export function getWithin(url, { headers = {}, timeoutMs }) {
+  return new Promise((resolve, reject) => {
+    const request = http.get(url, { headers }, (response) => {
+      const chunks = []
+      response.on('data', (chunk) => chunks.push(chunk))
+      response.on('end', () => {
+        clearTimeout(timer)
+        const status = response.statusCode ?? 0
+        resolve({
+          status,
+          ok: status >= 200 && status < 300,
+          body: Buffer.concat(chunks),
+        })
+      })
+      response.on('error', (error) => {
+        clearTimeout(timer)
+        reject(error)
+      })
+    })
+    const timer = setTimeout(
+      () => request.destroy(new Error(`metro_warm_timeout:${timeoutMs}ms`)),
+      timeoutMs
+    )
+    request.on('error', (error) => {
+      clearTimeout(timer)
+      reject(error)
+    })
+  })
+}
+
+/**
+ * @param {{ baseUrl: string, platform: 'android' | 'ios', timeoutMs?: number, manifestTimeoutMs?: number }} options
  */
 export async function warmMetro({
   baseUrl,
   platform,
   timeoutMs = 600_000,
-  fetch: get = fetch,
+  manifestTimeoutMs = 60_000,
 }) {
   if (!PLATFORMS.includes(platform)) throw new Error('warm_metro_platform_required')
   const started = Date.now()
-  const manifest = await get(baseUrl, {
+  const manifest = await getWithin(baseUrl, {
     headers: {
       'expo-platform': platform,
       accept: 'application/expo+json, application/json',
     },
-    signal: AbortSignal.timeout(60_000),
+    timeoutMs: manifestTimeoutMs,
   })
-  const { url, source } = bundleUrlFromManifest(await manifest.text(), baseUrl, platform)
+  const { url, source } = bundleUrlFromManifest(
+    manifest.body.toString('utf8'),
+    baseUrl,
+    platform
+  )
   // Lazy bundling would leave dynamic imports to build during a flow (see story68-metro-env).
   const lazy = new URL(url).searchParams.get('lazy')
   if (lazy === 'true') throw new Error('metro_bundle_still_lazy')
-  const bundle = await get(url, { signal: AbortSignal.timeout(timeoutMs) })
-  // Metro counts the build as served only once the body is drained.
-  const bytes = (await bundle.arrayBuffer()).byteLength
+  // Metro counts the build as served only once the body is drained, which getWithin does.
+  const bundle = await getWithin(url, { timeoutMs })
+  const bytes = bundle.body.byteLength
   if (!bundle.ok || bytes === 0)
     throw new Error(`metro_bundle_unavailable:${bundle.status}`)
   return { source, lazy, bytes, seconds: Math.round((Date.now() - started) / 100) / 10 }

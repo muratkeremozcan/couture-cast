@@ -173,6 +173,11 @@ const STARTS = {
     'packages/utils/src/sample-wardrobe/garment-subtypes.ts',
     'packages/utils/test/fixtures/garment-cutouts/plain.jpg',
   ],
+  'db-drift': [
+    'packages/db/prisma/schema.prisma',
+    'packages/db/prisma/migrations/20260101000000_x/migration.sql',
+    'packages/db/scripts/prepare-shadow-database.mjs',
+  ],
   contract: [
     'apps/api/src/main.ts',
     'pact/consumer.pact.spec.ts',
@@ -248,6 +253,8 @@ const EXPECTED_SKIPS = {
   'year-ahead': [204, 192, 148],
   community: [204, 199, 192, 148],
   'garment-tagging-model': [209, 208, 204, 199, 192, 180, 148],
+  // Story 8.8: only #208 changed packages/db (a migration).
+  'db-drift': [209, 204, 202, 199, 192, 180, 148],
   contract: [204, 199, 192, 148],
   'web-e2e': [204, 199, 192],
   preview: [204, 199, 192],

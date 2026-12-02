@@ -8,7 +8,11 @@ import path from 'node:path'
 import test, { describe } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
-import { parseArgs, runGradleWithResolutionRetry } from './gradle-resolution-retry.mjs'
+import {
+  GRADLE_RETRY_DELAYS_MS,
+  parseArgs,
+  runGradleWithResolutionRetry,
+} from './gradle-resolution-retry.mjs'
 import { EXPECTED_TESTS, NEED_OS_REPORT } from './check-accessibility-focus-results.mjs'
 import {
   RESOLUTION_RETRY_DELAYS_MS,
@@ -75,7 +79,7 @@ test('the command comes after --, with nothing before it', () => {
 })
 
 test('a rate-limited Gradle run is retried, each retry logged, until it passes', (t) => {
-  const gradle = fakeGradle(t, ['rate-limit', 'rate-limit', 'pass'])
+  const gradle = fakeGradle(t, ['rate-limit', 'rate-limit', 'rate-limit', 'pass'])
   const waits = []
   const logs = []
   const status = runGradleWithResolutionRetry(gradle.command, {
@@ -83,11 +87,13 @@ test('a rate-limited Gradle run is retried, each retry logged, until it passes',
     log: (message) => logs.push(message),
   })
   assert.equal(status, 0)
-  assert.equal(gradle.attempts(), 3)
-  assert.deepEqual(waits, [20000, 40000])
+  assert.equal(gradle.attempts(), 4)
+  // Story 8.8 PR 344 run 46845171663: a 429 window outlasted 20 s + 40 s.
+  assert.deepEqual(waits, [30000, 60000, 120000])
   assert.deepEqual(logs, [
-    'Attempt 1/3 hit a transient download error (status code 429); retrying in 20 s.',
-    'Attempt 2/3 hit a transient download error (status code 429); retrying in 40 s.',
+    'Attempt 1/4 hit a transient download error (status code 429); retrying in 30 s.',
+    'Attempt 2/4 hit a transient download error (status code 429); retrying in 60 s.',
+    'Attempt 3/4 hit a transient download error (status code 429); retrying in 120 s.',
   ])
 })
 
@@ -104,16 +110,22 @@ test('a failing test fails at once, with its own exit status and no retry', (t) 
 })
 
 test('the attempts are bounded: a rate limit that outlasts them fails the step', (t) => {
-  const gradle = fakeGradle(t, ['rate-limit', 'rate-limit', 'rate-limit', 'pass'])
+  const gradle = fakeGradle(t, [
+    'rate-limit',
+    'rate-limit',
+    'rate-limit',
+    'rate-limit',
+    'pass',
+  ])
   const logs = []
   const status = runGradleWithResolutionRetry(gradle.command, {
     wait: () => undefined,
     log: (message) => logs.push(message),
   })
   assert.equal(status, 1)
-  assert.equal(gradle.attempts(), 3)
-  assert.equal(logs.length, 3)
-  assert.match(logs[2], /^Attempt 3\/3 hit a transient download error .*; giving up\.$/)
+  assert.equal(gradle.attempts(), 4)
+  assert.equal(logs.length, 4)
+  assert.match(logs[3], /^Attempt 4\/4 hit a transient download error .*; giving up\.$/)
 })
 
 test('the CLI streams the command output and exits with its status', (t) => {
@@ -537,7 +549,10 @@ exit 1
       'assembleDebug --refresh-dependencies',
     ])
     assert.equal(logs.length, 1)
-    assert.match(logs[0], /retrying in 20 s with --refresh-dependencies\.$/)
+    assert.match(
+      logs[0],
+      /^Attempt 1\/4 .*retrying in 30 s with --refresh-dependencies\.$/
+    )
   })
 
   test('a command that is not a Gradle launcher is retried unchanged', (t) => {
@@ -788,7 +803,7 @@ if (args === 'shell dumpsys accessibility')
 `,
     { mode: 0o755 }
   )
-  // The retry's waits are recorded and skipped, so the test does not sleep 20 s.
+  // The retry's waits are recorded and skipped, so the test does not sleep 30 s.
   const noWait = path.join(root, 'no-wait.cjs')
   fs.writeFileSync(
     noWait,
@@ -852,12 +867,12 @@ for (const [cause, failure, error] of [
       { task: ':accessibility-focus:connectedDebugAndroidTest', suppressed: false },
       { task: ':accessibility-focus:connectedDebugAndroidTest', suppressed: true },
     ])
-    assert.deepEqual(waits, [RESOLUTION_RETRY_DELAYS_MS[0]])
+    assert.deepEqual(waits, [GRADLE_RETRY_DELAYS_MS[0]])
     assert.ok(
       result.stdout
         .split('\n')
         .includes(
-          `::warning::Attempt 1/3 hit a transient download error (${error}); retrying in 20 s.`
+          `::warning::Attempt 1/4 hit a transient download error (${error}); retrying in 30 s.`
         ),
       result.stdout
     )
@@ -866,3 +881,29 @@ for (const [cause, failure, error] of [
       /^TalkBack run: 5 passed\. Suppressed-focus control: the 4 tests that need the OS focus report failed on it, the rest passed\.$/m
     )
   })
+
+test('the Gradle wrapper waits longer than the shared default, within its callers budgets', () => {
+  assert.ok(Object.isFrozen(GRADLE_RETRY_DELAYS_MS))
+  assert.deepEqual(GRADLE_RETRY_DELAYS_MS, [30000, 60000, 120000])
+  // The shared default other callers keep (story68 builds, the share-card merger proof).
+  assert.deepEqual(RESOLUTION_RETRY_DELAYS_MS, [20000, 40000])
+  // Every job that runs the wrapper can hold all the waits plus four failed attempts.
+  const waitMinutes = GRADLE_RETRY_DELAYS_MS.reduce((sum, ms) => sum + ms, 0) / 60000
+  for (const file of ['pr-modal-system-bars.yml', 'pr-accessibility-focus.yml']) {
+    const workflow = parse(
+      fs.readFileSync(new URL(`../../.github/workflows/${file}`, import.meta.url), 'utf8')
+    )
+    for (const [id, job] of Object.entries(workflow.jobs)) {
+      const steps = job.steps ?? []
+      const step = steps.find((s) =>
+        String(s.run ?? '').includes('gradle-resolution-retry.mjs')
+      )
+      if (!step) continue
+      const budget = step['timeout-minutes'] ?? job['timeout-minutes']
+      assert.ok(
+        budget >= waitMinutes + 5,
+        `${file} ${id}: ${budget} min holds ${waitMinutes} min of waits`
+      )
+    }
+  }
+})

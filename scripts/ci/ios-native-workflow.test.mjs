@@ -2101,3 +2101,36 @@ test('the cyclic gap wraps across UTC midnight', () => {
   assert.equal(cyclicGap(minutesOfDay('0 23 * * *'), minutesOfDay('30 1 * * *')), 150)
   assert.equal(cyclicGap(minutesOfDay('30 1 * * *'), minutesOfDay('0 23 * * *')), 1290)
 })
+
+// Learning path Step 115: CI coverage gaps.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-115-ci-coverage-gaps
+// Story 8.8: ios-story65 builds its client on the host that then runs Metro and the simulator.
+// Its first CI run warmed Metro after the simulator boot and the cold bundle passed 300 s
+// (run 46817620057), so the bundle must build before the boot.
+describe('ios-story65 bundle order', () => {
+  rejected(
+    'warming Metro after the simulator boots',
+    /ios-story65: .*build its bundle, boot its simulator/,
+    (jobs) => {
+      const steps = jobs['ios-story65'].steps
+      const warm = steps.findIndex((item) =>
+        String(item.run ?? '').includes('warm-metro.mjs --platform ios')
+      )
+      const [moved] = steps.splice(warm, 1)
+      const boot = steps.findIndex((item) =>
+        String(item.run ?? '').includes('story65-native-journeys.mjs simulator')
+      )
+      steps.splice(boot + 1, 0, moved)
+    }
+  )
+
+  rejected('dropping the Metro warm-up', /ios-story65: .*build its bundle/, (jobs) => {
+    const steps = jobs['ios-story65'].steps
+    steps.splice(
+      steps.findIndex((item) =>
+        String(item.run ?? '').includes('warm-metro.mjs --platform ios')
+      ),
+      1
+    )
+  })
+})

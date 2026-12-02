@@ -52,13 +52,21 @@ tags:
       - assertVisible:
           id: 'community-screen'
       - assertVisible: ${MAESTRO_COMMUNITY_TITLE}
+# The fallback notice follows the first feed card (Story CC-7.11 D4: nothing comes before
+# Community's first own content), so with a tall first card it sits below the fold and the
+# member scrolls to it. Story 8.8's first CI run waited for it on screen and timed out.
 - runFlow:
     when:
       true: ${MAESTRO_EXPECT == 'fallback'}
     commands:
       - extendedWaitUntil:
           visible:
+            id: 'community-screen'
+          timeout: 45000
+      - scrollUntilVisible:
+          element:
             id: 'deep-link-info-banner'
+          direction: DOWN
           timeout: 45000
       - assertVisible: ${MAESTRO_INVALID}
       - assertVisible:

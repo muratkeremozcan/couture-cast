@@ -1,0 +1,278 @@
+# Learning path Step 115: CI coverage gaps.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-115-ci-coverage-gaps
+# Story 8.8 AC1: the Story 6.5 acceptance suites and Android notification journeys. Each lane
+# runs for minutes (real wall-clock cache, herd, retention and load timelines, then an emulator
+# journey), so none runs on a pull request: they run on a merge to main that touches what they
+# build, run or read, nightly, and on demand. The iOS journeys need macOS, which the owner rule
+# keeps off pull requests and merges to main: they run in ios-native.yml (`ios-story65`),
+# nightly and on demand.
+#
+# A green here must mean the suites ran. Each acceptance leg names its one file and a later step
+# fails unless the JSON report shows that file ran with every test passed and none skipped, so a
+# missing RUN_STORY65_ACCEPTANCE (vitest.config.ts then excludes the file) or a self-skipping
+# suite is red.
+name: Story 6.5 acceptance lanes
+on:
+  push:
+    branches: [main]
+    # Only what these lanes build, run or read; the nightly run covers everything else. The web
+    # app, other Maestro journeys and unrelated scripts never wake a 90-minute emulator job.
+    paths:
+      # Root files: package.json, package-lock.json, tsconfig.json, app.json, .nvmrc.
+      - '*'
+      - '.nvmrc'
+      - 'apps/api/**'
+      - 'apps/mobile/**'
+      - 'packages/**'
+      - 'supabase/**'
+      - 'maestro/story65/**'
+      # Every script the jobs run, and what those scripts import.
+      - 'scripts/**'
+      - '.github/actions/**'
+      # Read by the configure-ci-supabase-ports action.
+      - '.github/supabase-ci-ports.env'
+      - '.github/workflows/story65-acceptance.yml'
+      - '!**/*.md'
+      # Unit and integration tests run in other workflows; the four suites this one runs stay in.
+      - '!apps/**/*.test.*'
+      - '!apps/**/*.spec.*'
+      - 'apps/api/integration/community-*.acceptance.spec.ts'
+  schedule:
+    - cron: '41 4 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+# Each event has its own group, so a merge to main never cancels the nightly run.
+concurrency:
+  group: story65-acceptance-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+jobs:
+  # One leg per suite, each on its own runner with its own pg17 and Redis: the suites measure
+  # wall-clock budgets, so they never share a machine. Each suite creates and drops its own
+  # tea_community_<uuid> database on the service and migrates it from the migrations.
+  acceptance:
+    name: Story 6.5 acceptance (${{ matrix.suite }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: community-flag-cache-timeline
+          - suite: community-push-herd
+          - suite: community-realtime-load
+          - suite: community-retention-cutoffs
+    env:
+      NODE_OPTIONS: --conditions=development
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+      INTEGRATION_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+      REDIS_URL: redis://127.0.0.1:6379
+      STORY65_OWNED_REDIS_URL: redis://127.0.0.1:6379
+      STORY65_EVIDENCE_DIR: ${{ github.workspace }}/apps/api/.cache/story65/evidence
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: [6379:6379]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-node-env
+      # The suites start the compiled engagement runtime and API (apps/api/dist), which import the
+      # built shared packages.
+      - name: Build the Prisma client, the shared packages and the API
+        run: |
+          npm run db:generate
+          npm run build:packages
+          npm run build --workspace api
+      # Roles are cluster-wide; each suite's isolated database grants to them
+      # (apps/api/integration/helpers/isolated-community-database.ts).
+      - name: Provision the cluster roles the migrations grant to
+        run: |
+          psql "$DATABASE_URL" -q -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE anon NOLOGIN;
+          CREATE ROLE authenticated NOLOGIN;
+          CREATE ROLE service_role NOLOGIN BYPASSRLS;
+          SQL
+      - name: Run the acceptance suite
+        id: suite
+        working-directory: apps/api
+        env:
+          RUN_STORY65_ACCEPTANCE: 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p .cache/story65
+          npx vitest run "integration/${{ matrix.suite }}.acceptance.spec.ts" --reporter=default --reporter=json --outputFile=".cache/story65/${{ matrix.suite }}.json"
+      # Runs after a failed suite too, so a crash before the report is named here.
+      - name: Require the suite's file to have run with every test passed and none skipped
+        if: ${{ !cancelled() && (steps.suite.outcome == 'success' || steps.suite.outcome == 'failure') }}
+        working-directory: apps/api
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs'
+          const suite = process.env.SUITE
+          const report = JSON.parse(fs.readFileSync(`.cache/story65/${suite}.json`, 'utf8'))
+          const files = (report.testResults ?? []).map((result) => result.name)
+          const problems = []
+          if (files.length !== 1 || !files[0].endsWith(`integration/${suite}.acceptance.spec.ts`))
+            problems.push(`expected exactly ${suite}.acceptance.spec.ts to run, ran ${JSON.stringify(files)}`)
+          if (!(report.numTotalTests > 0)) problems.push('no test ran')
+          if (report.numPassedTests !== report.numTotalTests)
+            problems.push(`${report.numPassedTests} of ${report.numTotalTests} tests passed`)
+          if (report.numFailedTests !== 0) problems.push(`${report.numFailedTests} failed`)
+          if (report.numPendingTests !== 0) problems.push(`${report.numPendingTests} skipped`)
+          if (report.numTodoTests !== 0) problems.push(`${report.numTodoTests} todo`)
+          if (problems.length) throw new Error(`Incomplete ${suite} acceptance run: ${problems.join('; ')}`)
+          console.log(`${suite}: ${report.numPassedTests} of ${report.numTotalTests} tests passed in its one file`)
+          JS
+      - name: Upload the report and evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: story65-acceptance-${{ matrix.suite }}
+          path: apps/api/.cache/story65/
+          if-no-files-found: error
+
+  # The Android notification journeys (scripts/ci/story65-native-journeys.mjs) on the owned
+  # runtime the share-card lanes provision: an isolated UUID database on local Supabase, the OTP
+  # Auth proxy, the API, the community worker and Metro, then the Story 6.5 development client
+  # (com.couturecast.story65) on an API 36 emulator. The client is built every run: the
+  # share-card cache keys the Story 6.8 client, and this is a different application.
+  android-notifications:
+    name: Story 6.5 Android notification journeys
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      PLAYWRIGHT_SKIP_DB_RESET: 'true'
+      CC68_HARNESS_DIR: _bmad-output/test-artifacts/story-6-5/runtime
+      MAESTRO_CLI_NO_ANALYTICS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/configure-ci-supabase-ports
+      - uses: ./.github/actions/free-runner-disk
+      - name: Preload the Supabase images
+        uses: ./.github/actions/preload-supabase-images
+      - uses: ./.github/actions/install
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install the Android SDK packages Gradle builds with
+        timeout-minutes: 8
+        run: bash scripts/ci/android-sdk-install.sh --gradle
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - uses: ./.github/actions/start-local-supabase
+        id: supabase
+        timeout-minutes: 10
+      # The start log also holds `supabase status` output with the stack's keys, so it is never
+      # uploaded: its tail goes to the job log without any line that names a key, secret, token,
+      # password or JWT.
+      - name: Show the Supabase start log without credential lines
+        if: ${{ !cancelled() && steps.supabase.outcome == 'failure' }}
+        run: |
+          grep -viE 'key|secret|token|password|jwt|eyJ' "$RUNNER_TEMP/supabase-start/start.log" | tail -n 300 || true
+      - name: Stop the Supabase containers a failed start left
+        if: ${{ always() && steps.supabase.outcome == 'failure' }}
+        timeout-minutes: 2
+        run: timeout --kill-after=10 90 npx supabase stop --no-backup
+      # Each long-running service records its exit status, so an early crash is reported by the
+      # name of the service that stopped. set +e keeps a failed service's echo.
+      - name: Prepare the isolated UUID runtime and start its services
+        id: runtime
+        run: |
+          npm run db:generate
+          npm run build:packages
+          npm run build --workspace api
+          node scripts/e2e-share-card/prepare.mjs
+          node scripts/ci/story65-native-journeys.mjs build-env
+          (set +e; node scripts/e2e-share-card/auth.mjs > /tmp/cc65-auth.log 2>&1; echo $? > /tmp/cc65-auth.exit) &
+          (set +e; node scripts/run-story68-native.mjs serve --harness "$CC68_HARNESS_DIR" > /tmp/cc65-api.log 2>&1; echo $? > /tmp/cc65-api.exit) &
+          (set +e; node scripts/ci/story65-native-journeys.mjs worker > /tmp/cc65-worker.log 2>&1; echo $? > /tmp/cc65-worker.exit) &
+          (set +e; node scripts/run-story68-native.mjs metro --platform android --harness "$CC68_HARNESS_DIR" > /tmp/cc65-metro.log 2>&1; echo $? > /tmp/cc65-metro.exit) &
+          node scripts/maestro-install.mjs
+      - name: Generate the Story 6.5 development client
+        run: node scripts/run-story68-native.mjs prebuild --platform android --harness "$CC68_HARNESS_DIR"
+      - name: Fetch the Gradle wrapper
+        run: bash scripts/ci/fetch-gradle-wrapper.sh apps/mobile/android
+      - name: Build the Story 6.5 development client
+        timeout-minutes: 40
+        run: node scripts/run-story68-native.mjs build --platform android --harness "$CC68_HARNESS_DIR"
+      # The build's daemons would idle through the emulator step.
+      - name: Stop the Gradle daemons
+        run: bash scripts/ci/stop-gradle-daemons.sh apps/mobile/android
+      - name: Enable and verify Android hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=30
+          ls -l /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Install the Android system image
+        timeout-minutes: 8
+        env:
+          SDK_PACKAGES: system-images;android-36;google_apis_playstore;x86_64
+        run: bash scripts/ci/android-sdk-install.sh
+      - name: Android notification journeys
+        id: journeys
+        timeout-minutes: 40
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          avd-name: cc65-api36
+          target: google_apis_playstore
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-linux-hw-accel: false
+          disable-animations: true
+          script: bash scripts/ci/story65-android.sh
+      - name: Report owned background service exits
+        if: always()
+        # Logs stay private: they can carry owned-runtime credentials.
+        run: |
+          status=0
+          for service in auth api worker metro; do
+            if [ -f "/tmp/cc65-$service.exit" ]; then
+              echo "::error::owned $service service exited early with status $(cat "/tmp/cc65-$service.exit"); its private log has $(wc -l < "/tmp/cc65-$service.log") lines"
+              status=1
+            fi
+          done
+          exit "$status"
+      # Only the case results are published (story65-native-journeys.mjs evidence), and the owned
+      # environment's secret scan runs on them before the upload. Maestro's raw diagnostics and
+      # the account state stay private.
+      - name: Select and scan the journey evidence
+        id: evidence
+        if: ${{ !cancelled() && steps.journeys.outcome != 'skipped' }}
+        run: |
+          node scripts/ci/story65-native-journeys.mjs evidence --platform android --out "$RUNNER_TEMP/story65-evidence"
+          node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/story65-evidence" "$CC68_HARNESS_DIR"
+      - name: Upload the journey evidence
+        if: ${{ !cancelled() && steps.evidence.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: story65-android-notifications
+          path: ${{ runner.temp }}/story65-evidence/
+          if-no-files-found: error
+      - name: Clean the exact owned runtime
+        if: always()
+        run: node scripts/e2e-share-card/cleanup.mjs
