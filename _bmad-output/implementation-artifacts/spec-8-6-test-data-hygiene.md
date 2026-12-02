@@ -233,24 +233,24 @@ Pass 1 (2026-12-01): Codex full review with Codex Security
 (`backlog-coord/8.6-review.md`, 0 critical, 2 high, 8 medium, 6 low). Every finding verified
 real and fixed in this branch; none deferred.
 
-| Finding | Verdict | Route | Evidence and action |
-| ------- | ------- | ----- | ------------------- |
-| H1 published images kept | high | patch | `screening_passed` events name every published path; paths now kept only when a surviving post names them, history pointers cleared (builder) |
-| H2 stale apply scope | high | patch | apply used plan ids; now pinned cutoff, `FOR UPDATE` revalidation, per-row Auth under the `user_email` lock (builder) |
-| M1 `--no-storage` on Storage DB | medium | patch | refused when `storage.objects` exists (builder) |
-| M2 late uploads, active jobs | medium | patch | open write windows deferred; only settled `WardrobeObjectDeletion` rows deleted (builder) |
-| M3 redirect leaks key | medium | patch | `originBoundFetch` pins origin, `redirect: 'error'` (builder) |
-| M4 DB and storage stacks differ | medium | patch | wardrobe paths and removal checked in the same DB's `storage.objects` (builder) |
-| M5 seed sponsorship deleted | medium | patch | operators on surviving posts deferred (builder) |
-| M6 legacy cleanup refused | medium | patch | cleanup matchers accept the exact legacy shape (builder) |
-| M7 privacy guard race | medium | patch | shared advisory-lock lease in `privacy-capability.ts` (TEA) |
-| M8 webhook shared rows | medium | patch | negative checks read this app's insert log; prune test rolled back (TEA) |
-| L1 search path | low | patch | `public.` qualified (builder) |
-| L2 canary fingerprint | low | patch | helper in `INPUT_FILES` (builder), release-gate test (TEA) |
-| L3 census gaps | low | patch | id plus domain literals and digit-first domains (TEA) |
-| L4 IPv6 to pg | low | patch | `pgConnectionConfig` strips brackets (builder) |
-| L5 green skip | low | patch | sweep spec throws under CI, independent cases (TEA) |
-| L6 ledger overstates k6 | low | patch | L1108 closure reworded (builder) |
+| Finding                         | Verdict | Route | Evidence and action                                                                                                                           |
+| ------------------------------- | ------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| H1 published images kept        | high    | patch | `screening_passed` events name every published path; paths now kept only when a surviving post names them, history pointers cleared (builder) |
+| H2 stale apply scope            | high    | patch | apply used plan ids; now pinned cutoff, `FOR UPDATE` revalidation, per-row Auth under the `user_email` lock (builder)                         |
+| M1 `--no-storage` on Storage DB | medium  | patch | refused when `storage.objects` exists (builder)                                                                                               |
+| M2 late uploads, active jobs    | medium  | patch | open write windows deferred; only settled `WardrobeObjectDeletion` rows deleted (builder)                                                     |
+| M3 redirect leaks key           | medium  | patch | `originBoundFetch` pins origin, `redirect: 'error'` (builder)                                                                                 |
+| M4 DB and storage stacks differ | medium  | patch | wardrobe paths and removal checked in the same DB's `storage.objects` (builder)                                                               |
+| M5 seed sponsorship deleted     | medium  | patch | operators on surviving posts deferred (builder)                                                                                               |
+| M6 legacy cleanup refused       | medium  | patch | cleanup matchers accept the exact legacy shape (builder)                                                                                      |
+| M7 privacy guard race           | medium  | patch | shared advisory-lock lease in `privacy-capability.ts` (TEA)                                                                                   |
+| M8 webhook shared rows          | medium  | patch | negative checks read this app's insert log; prune test rolled back (TEA)                                                                      |
+| L1 search path                  | low     | patch | `public.` qualified (builder)                                                                                                                 |
+| L2 canary fingerprint           | low     | patch | helper in `INPUT_FILES` (builder), release-gate test (TEA)                                                                                    |
+| L3 census gaps                  | low     | patch | id plus domain literals and digit-first domains (TEA)                                                                                         |
+| L4 IPv6 to pg                   | low     | patch | `pgConnectionConfig` strips brackets (builder)                                                                                                |
+| L5 green skip                   | low     | patch | sweep spec throws under CI, independent cases (TEA)                                                                                           |
+| L6 ledger overstates k6         | low     | patch | L1108 closure reworded (builder)                                                                                                              |
 
 ## Verification
 
