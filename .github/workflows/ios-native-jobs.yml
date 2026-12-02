@@ -1258,13 +1258,18 @@ jobs:
       - name: Release the owned iOS build services
         if: ${{ !cancelled() && steps.build_window.outcome == 'success' }}
         run: node scripts/ci/native-build-daemons.mjs stop
+      # Unlike the shards, this job builds its client on the same 3-CPU host, and a booting
+      # simulator competes with Metro's cold bundle build: the first CI run waited over 300 s for
+      # it (run 46817620057). The bundle is built first, on the quiet host, within its own limit.
+      - name: Build the Story 6.5 bundle on the owned Metro
+        timeout-minutes: 12
+        run: node scripts/e2e-share-card/warm-metro.mjs --platform ios
       - name: Boot a fresh simulator of this job
         run: node scripts/ci/story65-native-journeys.mjs simulator
       - name: iOS notification journeys
         id: journeys
         timeout-minutes: 60
         run: |
-          node scripts/e2e-share-card/warm-metro.mjs --platform ios
           device=$(cat /tmp/cc65-simulator)
           node scripts/ci/story65-native-journeys.mjs journeys --platform ios --device "$device" --app /tmp/cc68-ios-build/Build/Products/Debug-iphonesimulator/CoutureCastStory65.app
       - name: Record closed iOS host diagnostics

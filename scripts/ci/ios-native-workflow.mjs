@@ -1059,12 +1059,14 @@ function story65Problems(job, check) {
     at('node scripts/e2e-share-card/prepare.mjs'),
     at('node scripts/ci/story65-native-journeys.mjs build-env'),
     at('node scripts/run-story68-native.mjs build --platform ios'),
+    // The cold bundle builds before the simulator boots, on the quiet host (Story 8.8 CI run).
+    at('node scripts/e2e-share-card/warm-metro.mjs --platform ios'),
     at('node scripts/ci/story65-native-journeys.mjs simulator'),
     at(STORY65_JOURNEYS),
   ]
   check(
     order.every((index, i) => index >= 0 && (i === 0 || index >= order[i - 1])),
-    `${STORY65_JOB}: prepare the runtime, write the Story 6.5 build environment before Metro, build the client, boot its simulator, then run ${STORY65_JOURNEYS}`
+    `${STORY65_JOB}: prepare the runtime, write the Story 6.5 build environment before Metro, build the client, build its bundle, boot its simulator, then run ${STORY65_JOURNEYS}`
   )
   const runtime = runs[at('story65-native-journeys.mjs build-env')] ?? ''
   check(
