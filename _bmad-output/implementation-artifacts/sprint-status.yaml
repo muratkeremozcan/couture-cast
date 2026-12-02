@@ -116,7 +116,7 @@ development_status:
   6-15-expo-sdk58-live-font-scale-layout: done
   # Steps 1 to 4 of the 6.15 spec (SDK 55 to 58), split out when 6.15 closed at Step 0 (2026-11-14).
   # One story per SDK step since 2026-12-01; build them in this order, after CC-8.7 (see epic-8 below).
-  6-15b-expo-sdk-55-upgrade: in-progress
+  6-15b-expo-sdk-55-upgrade: done
   6-15c-expo-sdk-56-upgrade: ready-for-dev
   6-15d-expo-sdk-57-upgrade: ready-for-dev
   6-15e-expo-sdk-58-live-font-scale-fix: ready-for-dev

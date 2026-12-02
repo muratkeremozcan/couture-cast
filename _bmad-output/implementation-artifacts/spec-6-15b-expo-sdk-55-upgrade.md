@@ -3,7 +3,7 @@ title: 'Story CC-6.15b: Expo SDK 55 upgrade'
 type: upgrade
 ticket: '6-15b-expo-sdk-55-upgrade'
 created: '2026-12-01'
-status: in-progress
+status: in-review
 baseline_revision: 'd76888103a868af9cc3a65cd27a8fa9691f3c439'
 route: full
 route_source: auto
@@ -157,7 +157,7 @@ CC-6.15d; the strict TypeScript API, R8 keep rules and font workaround verdicts 
       check (decision 6).
 - [ ] AC3 live font baseline on Android Release and Debug (TEA), recorded below.
 - [ ] D9 suites: vitest per workspace, node-test-gate, mobile plugin specs, tsc by code, lint.
-- [ ] spec-6-15 D1 row 1 ticked with the PR number; sprint status done; learning path Step 111.
+- [x] spec-6-15 D1 row 1 ticked with the PR number (#343); sprint status done; learning path Step 111.
 
 ## Verification
 
