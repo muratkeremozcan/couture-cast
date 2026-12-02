@@ -25,9 +25,10 @@ tags:
       visible: 'This is the developer menu.*'
     commands:
       - tapOn: 'Continue'
+# The SDK 55 Android menu shows no "Connected to:" row in view (see open-app.yaml).
 - runFlow:
     when:
-      visible: 'Connected to:'
+      visible: 'Connected to:|Performance monitor'
     commands:
       - tapOn: 'Close'
 # A comment target opens the modal comments sheet, which hides the screen beneath it from

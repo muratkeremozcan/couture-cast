@@ -40,10 +40,13 @@ appId: ${MAESTRO_APP_ID}
             visible: 'This is the developer menu.*'
           commands:
             - tapOn: 'Continue'
-      # Continue leaves the full dev menu open over the app; close it.
+      # Continue leaves the full dev menu open over the app; close it. The SDK 55 Android menu
+      # lists its tools without the "Connected to:" bundler row in view (android-native run
+      # 46845223485, Test Store and live font legs: Close, Reload, Go home, Performance monitor
+      # and no tab bar), so its Performance monitor row also marks the open menu.
       - runFlow:
           when:
-            visible: 'Connected to:'
+            visible: 'Connected to:|Performance monitor'
           commands:
             - tapOn: 'Close'
       # Return from pushed stack screens (sign-in, notification settings) to the tabs.

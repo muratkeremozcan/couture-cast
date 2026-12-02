@@ -77,6 +77,12 @@ test(
     // ios-native run 46815842473: with no input the phase ran before ProcessInfoPlistFile and
     // stripped nothing, so it must declare the processed Info.plist to run after it.
     assert.deepEqual(strip[0].inputPaths, ['"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)"'])
+    // ios-native run 46845227813: ahead of Embed Watch Content that input made a build cycle,
+    // since the app's Info.plist is processed after the watch app is embedded. It runs last.
+    assert.match(
+      target.buildPhases.at(-1).comment,
+      /Strip Local Network Keys for Release/
+    )
     // The project file keeps the script quoted, with its own quotes escaped.
     assert.match(
       strip[0].shellScript,

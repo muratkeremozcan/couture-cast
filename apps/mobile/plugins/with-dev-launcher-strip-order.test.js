@@ -15,16 +15,19 @@ const project = (phaseNames, inputPaths) => {
     scripts[`P${index}`] = { name: `"${name}"`, inputPaths: inputPaths?.slice() }
     return { value: `P${index}`, comment: name }
   })
+  const section = { T: { buildPhases } }
   return {
     hash: { project: { objects: { PBXShellScriptBuildPhase: scripts } } },
     findTargetKey: (name) => (name === 'CoutureCast' ? 'T' : null),
-    pbxNativeTargetSection: () => ({ T: { buildPhases } }),
+    pbxNativeTargetSection: () => section,
   }
 }
 const stripOf = (result) =>
   Object.values(result.hash.project.objects.PBXShellScriptBuildPhase).find(
     ({ name }) => name === `"${STRIP_PHASE}"`
   )
+const phaseOrder = (result) =>
+  result.pbxNativeTargetSection().T.buildPhases.map(({ comment }) => comment)
 
 test('the strip phase gets the processed Info.plist as its one added input', () => {
   for (const inputs of [undefined, [], ['"$(SRCROOT)/other"']]) {
@@ -39,10 +42,33 @@ test('the strip phase gets the processed Info.plist as its one added input', () 
   }
 })
 
+// ios-native run 46845227813: ahead of Embed Watch Content the input made a cycle, because the
+// app's Info.plist is processed after the watch app is embedded.
+test('the strip phase becomes the target last phase, the others keep their order', () => {
+  const result = orderStripAfterInfoPlist(
+    project([
+      'Resources',
+      '[CP] Copy Pods Resources',
+      STRIP_PHASE,
+      'Embed Watch Content',
+      'Copy Files',
+    ]),
+    'CoutureCast'
+  )
+  assert.deepEqual(phaseOrder(result), [
+    'Resources',
+    '[CP] Copy Pods Resources',
+    'Embed Watch Content',
+    'Copy Files',
+    STRIP_PHASE,
+  ])
+})
+
 test('a second run adds nothing', () => {
   const once = orderStripAfterInfoPlist(project([STRIP_PHASE]), 'CoutureCast')
   const twice = orderStripAfterInfoPlist(once, 'CoutureCast')
   assert.deepEqual(stripOf(twice).inputPaths, [PROCESSED_INFO_PLIST])
+  assert.deepEqual(phaseOrder(twice), [STRIP_PHASE])
 })
 
 test('a missing target, a missing phase or a duplicated phase stops the prebuild', () => {
