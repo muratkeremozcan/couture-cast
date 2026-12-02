@@ -24,6 +24,7 @@ const GRADLE = process.env.GRADLE_BIN ?? 'gradle'
 const hasGradle =
   spawnSync(GRADLE, ['--version'], { encoding: 'utf8', timeout: 120_000 }).status === 0
 const MIRROR = 'MavenCentralMirror'
+const ROBOLECTRIC_MIRROR = 'https://maven-central.storage-download.googleapis.com/maven2/'
 
 /** A Java build whose settings use `mode`; PREFER_PROJECT declares its repositories in the project. */
 function fixture(mode) {
@@ -53,6 +54,12 @@ function fixture(mode) {
       "tasks.register('printRepositories') {",
       '  def names = project.repositories*.name.join(",")',
       "  doLast { println 'PROJECT_REPOS=' + names }",
+      '}',
+      // Story 6.15c (PR 350 run 46983005357): what the init script tells Robolectric, which
+      // downloads its Android runtime inside the test JVM.
+      'afterEvaluate {',
+      '  def props = tasks.named("test").get().systemProperties',
+      "  println 'ROBOLECTRIC_REPO=' + [props['robolectric.dependency.repo.url'], props['robolectric.dependency.repo.id']].findAll().join(',')",
       '}',
     ].join('\n')
   )
@@ -110,12 +117,32 @@ describe(
       }
     })
 
+    // Story 6.15c (PR 350 run 46983005357): a Maven Central 429 inside Robolectric's runtime
+    // fetch failed the accessibility-focus unit tests; every Test task now sends that fetch to
+    // the mirror, in every repositories mode.
+    for (const mode of ['FAIL_ON_PROJECT_REPOS', 'PREFER_SETTINGS', 'PREFER_PROJECT']) {
+      test(`${mode}: every Test task sends Robolectric's runtime download to the mirror`, () => {
+        const dir = fixture(mode)
+        try {
+          const run = configure(dir)
+          assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`)
+          assert.deepEqual(line(run.stdout, 'ROBOLECTRIC_REPO'), [
+            ROBOLECTRIC_MIRROR,
+            MIRROR,
+          ])
+        } finally {
+          fs.rmSync(dir, { recursive: true, force: true })
+        }
+      })
+    }
+
     test('the fixtures configure without the init script too, so the script is what is under test', () => {
       const dir = fixture('FAIL_ON_PROJECT_REPOS')
       try {
         const run = configure(dir, false)
         assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`)
         assert.deepEqual(line(run.stdout, 'SETTINGS_REPOS'), ['MavenRepo'])
+        assert.deepEqual(line(run.stdout, 'ROBOLECTRIC_REPO'), [])
       } finally {
         fs.rmSync(dir, { recursive: true, force: true })
       }
