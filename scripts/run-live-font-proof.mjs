@@ -82,6 +82,7 @@ import {
   scopesCommunityFeed,
 } from './lib/live-font-community-feed.mjs'
 import { ageWeatherSnapshot } from './lib/live-font-weather.mjs'
+import { androidAdbBinary } from './lib/android-adb-binary.mjs'
 import { createSyncMaestro } from './lib/maestro-driver-sync.mjs'
 
 // Loaded by URL: the manifest module is a recorded input of the leg (evidence-manifest.mjs lists
@@ -120,7 +121,9 @@ if (!['release', 'debug'].includes(build))
 const out = path.resolve(option('out'))
 fs.mkdirSync(out, { recursive: true, mode: 0o700 })
 
-const adbBinary = path.join(process.env.HOME, 'Library/Android/sdk/platform-tools/adb')
+// Story 6.15b: ANDROID_HOME's adb first, so the android-live-font legs of android-native.yml run
+// it on Linux (scripts/lib/android-adb-binary.mjs).
+const adbBinary = androidAdbBinary()
 const component = `${appId}/.MainActivity`
 const className = `${appId}.MainActivity`
 

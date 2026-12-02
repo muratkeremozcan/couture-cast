@@ -28,6 +28,12 @@ import fs from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { parse } from 'yaml'
 import {
+  LIVE_FONT_BUILDS,
+  LIVE_FONT_PROOF_ROOT,
+  LIVE_FONT_SCREENS,
+  proofDir,
+} from './android-live-font-legs.mjs'
+import {
   disabledCondition,
   executedLines,
   neutralizedRun,
@@ -40,7 +46,14 @@ export const RELEASE_JOB = 'android-release-builds'
 export const NETWORK_JOB = 'android-network-timeout'
 export const GOOGLE_JOB = 'android-google-sign-in'
 export const GOOGLE_SCRIPT = 'scripts/ci/android-google-sign-in.sh'
-export const LIMITS = { [RELEASE_JOB]: 120, [NETWORK_JOB]: 60, [GOOGLE_JOB]: 75 }
+export const LIVE_FONT_JOB = 'android-live-font'
+export const LIMITS = {
+  [RELEASE_JOB]: 120,
+  [NETWORK_JOB]: 60,
+  [GOOGLE_JOB]: 75,
+  [LIVE_FONT_JOB]: 120,
+}
+export const JOBS = [RELEASE_JOB, NETWORK_JOB, GOOGLE_JOB, LIVE_FONT_JOB]
 const NIGHTLY = /^([0-5]?\d) ([01]?\d|2[0-3]) \* \* \*$/
 const HOSTED_JOB_LIMIT = 360
 const BUILT = "${{ !cancelled() && steps.android_build.outcome == 'success' }}"
@@ -128,6 +141,52 @@ export const NETWORK_LINES = [
 export const NETWORK_APK =
   'apk=apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk'
 
+// Story 6.15b AC3 (learning path Step 111): the live font legs. Each leg's proof directory is the
+// one android-live-font-legs.mjs writes, so a proposed residual entry names the directory its
+// artifact restores.
+export const LIVE_FONT_PROOF = `${LIVE_FONT_PROOF_ROOT}/android-\${{ matrix.build }}-\${{ matrix.screen }}/proof`
+export const LIVE_FONT_ENV = {
+  PLAYWRIGHT_SKIP_DB_RESET: 'true',
+  CC68_HARNESS_DIR: '_bmad-output/test-artifacts/story-6-8/runtime',
+  MAESTRO_CLI_NO_ANALYTICS: '1',
+  LIVE_FONT_BUILD: '${{ matrix.build }}',
+  LIVE_FONT_SCREEN: '${{ matrix.screen }}',
+  LIVE_FONT_PROOF,
+}
+export const LIVE_FONT_LEGS_SCRIPT = 'node scripts/ci/android-live-font-legs.mjs'
+export const LIVE_FONT_PREBUILD = `${LIVE_FONT_LEGS_SCRIPT} prebuild`
+export const LIVE_FONT_BUILD_RUN = `${LIVE_FONT_LEGS_SCRIPT} build`
+export const LIVE_FONT_RUN = `${LIVE_FONT_LEGS_SCRIPT} run`
+export const LIVE_FONT_SCAN =
+  'node scripts/ci/native-ios-app-secret-scan.mjs "$LIVE_FONT_PROOF" "$CC68_HARNESS_DIR"'
+export const LIVE_FONT_RAN = "${{ !cancelled() && steps.live_font.outcome != 'skipped' }}"
+export const LIVE_FONT_SCANNED =
+  "${{ !cancelled() && steps.live_font_scan.outcome == 'success' }}"
+export const LIVE_FONT_ARTIFACTS = {
+  proof: {
+    name: 'android-live-font-proof-${{ matrix.build }}-${{ matrix.screen }}',
+    path: '${{ env.LIVE_FONT_PROOF }}/',
+    'retention-days': 7,
+    'if-no-files-found': 'error',
+  },
+  host: {
+    name: 'android-live-font-host-${{ matrix.build }}-${{ matrix.screen }}',
+    path: '_bmad-output/test-artifacts/story-6-8/runtime/public-evidence/',
+    'retention-days': 7,
+    'if-no-files-found': 'error',
+  },
+}
+export const LIVE_FONT_EMULATOR = {
+  'api-level': 36,
+  'avd-name': 'cc68-api36',
+  target: 'google_apis_playstore',
+  arch: 'x86_64',
+  profile: 'pixel_6',
+  'ram-size': '4096M',
+  'disable-animations': true,
+  script: LIVE_FONT_RUN,
+}
+
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 const steps = (job) => job?.steps ?? []
 const onOf = (workflow) => workflow?.on ?? workflow?.[true]
@@ -178,12 +237,8 @@ function workflowProblems(workflow, check) {
     'android-native.yml: contents: read only, on every job'
   )
   check(
-    same(Object.keys(workflow?.jobs ?? {}).sort(), [
-      GOOGLE_JOB,
-      NETWORK_JOB,
-      RELEASE_JOB,
-    ]),
-    `android-native.yml holds exactly ${RELEASE_JOB}, ${NETWORK_JOB} and ${GOOGLE_JOB}`
+    same(Object.keys(workflow?.jobs ?? {}).sort(), [...JOBS].sort()),
+    `android-native.yml holds exactly ${JOBS.join(', ')}`
   )
   check(
     !/\bsecrets\./.test(JSON.stringify(workflow ?? {})),
@@ -220,6 +275,8 @@ function jobProblems(name, job, check) {
     ),
     `${name}: every step limit stays inside the job's`
   )
+  // The live font legs upload their scanned proof and their host evidence (liveFontProblems).
+  if (name === LIVE_FONT_JOB) return
   // The one other upload allowed: a failed Supabase start's own log, the step
   // supabase-start-bounds.test.mjs requires after every start.
   const uploads = steps(job).filter(
@@ -426,6 +483,135 @@ function googleProblems(job, script, check) {
     check(false, `${GOOGLE_SCRIPT} ${problem}`)
 }
 
+/**
+ * The live font legs: the build and screen matrix, local Supabase and the Story 6.8 runtime, the
+ * leg's probe-linked build before the emulator and its daemons stopped, the proof on an API 36
+ * emulator, then the secret scan, and the proof uploaded only once the scan cleared it.
+ */
+function liveFontProblems(job, check) {
+  liveFontLegProblems(job, check)
+  liveFontStepProblems(job, check)
+}
+
+/** One leg per build and screen, each with its own proof directory. */
+function liveFontLegProblems(job, check) {
+  const matrix = job?.strategy?.matrix
+  check(
+    job?.strategy?.['fail-fast'] === false &&
+      same(Object.keys(matrix ?? {}).sort(), ['build', 'screen']) &&
+      same(matrix?.build, LIVE_FONT_BUILDS) &&
+      same(matrix?.screen, LIVE_FONT_SCREENS),
+    `${LIVE_FONT_JOB}: one leg per build (${LIVE_FONT_BUILDS.join(', ')}) and screen (${LIVE_FONT_SCREENS.join(', ')}), none cancelling another`
+  )
+  check(
+    same(job?.env, LIVE_FONT_ENV) &&
+      LIVE_FONT_PROOF.replace('${{ matrix.build }}', 'debug').replace(
+        '${{ matrix.screen }}',
+        'home'
+      ) === proofDir({ build: 'debug', screen: 'home' }),
+    `${LIVE_FONT_JOB}: the leg's build, screen and proof directory (${LIVE_FONT_PROOF}) come from its matrix`
+  )
+}
+
+/** The leg's steps in order, then the scan, and the proof uploaded only once it is clean. */
+function liveFontStepProblems(job, check) {
+  const rows = steps(job)
+  const supabase = rows.find(
+    (step) => step.uses === './.github/actions/start-local-supabase'
+  )
+  check(
+    !!supabase &&
+      supabase.if === undefined &&
+      Number.isInteger(supabase['timeout-minutes']),
+    `${LIVE_FONT_JOB}: start local Supabase with its own limit`
+  )
+  const runtime = rows.find((step) => step.id === 'runtime')
+  stepProblems(
+    `${LIVE_FONT_JOB}: the runtime`,
+    runtime,
+    undefined,
+    ['node scripts/e2e-share-card/prepare.mjs', 'node scripts/maestro-install.mjs'],
+    check
+  )
+  stepProblems(
+    `${LIVE_FONT_JOB}: the prebuild`,
+    rows.find((step) => step.id === 'prebuild'),
+    undefined,
+    [LIVE_FONT_PREBUILD],
+    check
+  )
+  const build = rows.find((step) => step.id === 'live_font_build')
+  stepProblems(
+    `${LIVE_FONT_JOB}: the build`,
+    build,
+    undefined,
+    [LIVE_FONT_BUILD_RUN],
+    check
+  )
+  check(
+    Number.isInteger(build?.['timeout-minutes']),
+    `${LIVE_FONT_JOB}: the build has its own limit`
+  )
+  const services = rows.find((step) =>
+    String(step.run ?? '').includes(
+      'node scripts/run-story68-native.mjs metro --platform android'
+    )
+  )
+  check(
+    !!services &&
+      services.if === undefined &&
+      ['scripts/e2e-share-card/auth.mjs', 'run-story68-native.mjs serve'].every((part) =>
+        String(services.run).includes(part)
+      ),
+    `${LIVE_FONT_JOB}: start the owned auth, API and Metro services`
+  )
+  const flow = rows.find((step) => step.id === 'live_font')
+  check(
+    flow?.uses === 'reactivecircus/android-emulator-runner@v2' &&
+      flow.if === undefined &&
+      flow.env === undefined &&
+      same(flow.with, LIVE_FONT_EMULATOR) &&
+      Number.isInteger(flow['timeout-minutes']),
+    `${LIVE_FONT_JOB}: run ${LIVE_FONT_RUN} on an API 36 emulator after every earlier success, with its own limit`
+  )
+  const order = [
+    indexOf(job, (step) => step === supabase),
+    indexOf(job, (step) => step === runtime),
+    indexOf(job, (step) => step.id === 'prebuild'),
+    indexOf(job, (step) => step.id === 'live_font_build'),
+    indexOf(job, (step) => step.run === STOP_DAEMONS && step.if === undefined),
+    indexOf(job, (step) => step === services),
+    indexOf(job, runs('test -r /dev/kvm && test -w /dev/kvm')),
+    indexOf(job, (step) => step.id === 'live_font'),
+  ]
+  check(
+    order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1])),
+    `${LIVE_FONT_JOB}: start Supabase, prepare the runtime, prebuild, build, stop its daemons, start the services, enable KVM, then run the proof`
+  )
+  const scan = rows.find((step) => step.id === 'live_font_scan')
+  stepProblems(
+    `${LIVE_FONT_JOB}: the secret scan`,
+    scan,
+    LIVE_FONT_RAN,
+    [LIVE_FONT_SCAN],
+    check
+  )
+  const uploads = rows.filter(
+    (step) =>
+      String(step.uses).startsWith('actions/upload-artifact') && !startLogUpload(step)
+  )
+  const proof = uploads.find((step) => same(step.with, LIVE_FONT_ARTIFACTS.proof))
+  const host = uploads.find((step) => same(step.with, LIVE_FONT_ARTIFACTS.host))
+  check(
+    uploads.length === 2 &&
+      uploads.every((step) => step.uses === 'actions/upload-artifact@v4') &&
+      proof?.if === LIVE_FONT_SCANNED &&
+      indexOf(job, (step) => step === proof) > indexOf(job, (step) => step === scan) &&
+      host?.if === 'always()',
+    `${LIVE_FONT_JOB}: upload the proof as ${LIVE_FONT_ARTIFACTS.proof.name} only once the scan cleared it, and the host evidence as ${LIVE_FONT_ARTIFACTS.host.name} on every outcome, each kept for 7 days and failing when it is missing`
+  )
+}
+
 /** Every rule android-native.yml keeps; an empty list means it keeps them all. */
 export function androidNativeProblems(workflow, script, googleScript) {
   const problems = []
@@ -433,11 +619,11 @@ export function androidNativeProblems(workflow, script, googleScript) {
     if (!ok) problems.push(message)
   }
   workflowProblems(workflow, check)
-  for (const name of [RELEASE_JOB, NETWORK_JOB, GOOGLE_JOB])
-    jobProblems(name, workflow?.jobs?.[name], check)
+  for (const name of JOBS) jobProblems(name, workflow?.jobs?.[name], check)
   releaseProblems(workflow?.jobs?.[RELEASE_JOB], check)
   networkProblems(workflow?.jobs?.[NETWORK_JOB], String(script ?? ''), check)
   googleProblems(workflow?.jobs?.[GOOGLE_JOB], String(googleScript ?? ''), check)
+  liveFontProblems(workflow?.jobs?.[LIVE_FONT_JOB], check)
   return problems
 }
 

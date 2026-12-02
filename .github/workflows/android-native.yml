@@ -24,8 +24,14 @@
 #                             database and its own API and Metro. Nightly and dispatch only: the
 #                             debug client's Gradle build alone outruns the 20-minute PR job
 #                             ceiling. About 45 minutes; limit 75.
+#   android-live-font         Story 6.15b AC3 (learning path Step 111): the live font-scale proof
+#                             (scripts/run-live-font-proof.mjs) on an API 36 emulator, eight legs,
+#                             one per build (Release proof build, debug client) and screen
+#                             (scripts/ci/android-live-font-legs.mjs). Each uploads its proof dir as
+#                             android-live-font-proof-<build>-<screen>. About 55 to 90 minutes a
+#                             leg; limit 120.
 #
-# Both emulator jobs stop the build's Gradle and Kotlin daemons before the emulator boots
+# Every emulator job stops the build's Gradle and Kotlin daemons before the emulator boots
 # (scripts/ci/stop-gradle-daemons.sh): they held about 5.5 GB of the runner's 16 GB through the
 # Google sign-in flows (diag run 44008046979), and that job lost its runner in run 43964196075.
 #
@@ -359,3 +365,193 @@ jobs:
           path: ${{ runner.temp }}/android-google-sign-in/
           retention-days: 7
           if-no-files-found: error
+
+  # Learning path Step 111: Expo SDK 55 upgrade.
+  # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
+  #
+  # Story 6.15b AC3 on Android: scripts/run-live-font-proof.mjs takes each screen from font scale 1
+  # to 1.5 and back on one live launch of the Story 6.8 test build, against a cold launch at each
+  # size, and classifies the result by the React Native version that build reports. One leg per
+  # build and screen (scripts/ci/android-live-font-legs.mjs): the Release proof build (loopback
+  # proof profile) and the debug development client on this job's Metro, both with the text layout
+  # probe linked. The Release build embeds the anon key of this job's own Supabase stack and the
+  # cached development client links no probe, so each leg builds the app it tests, before the
+  # emulator boots, then stops the build's daemons. Each leg
+  # takes about 55 to 90 minutes: setup 12, the prebuild and build 12 to 20 (Gradle reads main's
+  # cache), the services, image and emulator boot 5, install and sign-in 3, the proof 20 to 45 for
+  # its screen; limit 120. It cannot fit the 20-minute PR job ceiling, which binds pull request
+  # jobs only, so it never runs on one. A screen whose residual no reviewed entry approves for the
+  # build's React Native version fails its leg and writes live-font-residual-baselines.proposed.json
+  # into its proof, which the scan below clears for upload with the report and captures.
+  android-live-font:
+    name: Android live font scale (${{ matrix.build }}, ${{ matrix.screen }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [release, debug]
+        screen: [home, community, settings, composer]
+    env:
+      PLAYWRIGHT_SKIP_DB_RESET: 'true'
+      CC68_HARNESS_DIR: _bmad-output/test-artifacts/story-6-8/runtime
+      MAESTRO_CLI_NO_ANALYTICS: '1'
+      LIVE_FONT_BUILD: ${{ matrix.build }}
+      LIVE_FONT_SCREEN: ${{ matrix.screen }}
+      LIVE_FONT_PROOF: _bmad-output/test-artifacts/story-6-15/runs/live-font-ci/android-${{ matrix.build }}-${{ matrix.screen }}/proof
+    steps:
+      - uses: actions/checkout@v4
+      # First step after checkout: every later step reads the CI Supabase ports
+      # (.github/supabase-ci-ports.env) and LOCAL_DATABASE_URL from here.
+      - name: Configure the CI Supabase host ports
+        uses: ./.github/actions/configure-ci-supabase-ports
+      - name: Free runner disk
+        uses: ./.github/actions/free-runner-disk
+      # Loads the cached Supabase images while the dependencies install.
+      - name: Preload the Supabase images
+        uses: ./.github/actions/preload-supabase-images
+      - name: Setup Node environment
+        uses: ./.github/actions/install
+        with:
+          install-command: npm ci
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      # NDK 27.1.12297006, CMake, build tools and the platform the Gradle build needs, with
+      # retries, before Gradle runs: Gradle's own one-shot download of the NDK hit a 429 and
+      # failed android36-controls in main run 43927343722 (scripts/ci/android-sdk-install.sh).
+      - name: Install the Android SDK packages Gradle builds with
+        # Normally about a minute; the script holds every attempt to a 420 s budget.
+        timeout-minutes: 8
+        run: bash scripts/ci/android-sdk-install.sh --gradle
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - name: Start local Supabase services
+        id: supabase
+        uses: ./.github/actions/start-local-supabase
+        # Normal start 2 minutes (p95 2.4, 300 runs); a stuck one fails here, named.
+        timeout-minutes: 10
+      - name: Upload the Supabase start log
+        # The start's own log names the command that failed or hung.
+        if: ${{ !cancelled() && steps.supabase.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: supabase-start-log-${{ github.job }}-${{ matrix.build }}-${{ matrix.screen }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/supabase-start/start.log
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Stop the Supabase containers a failed start left
+        if: ${{ always() && steps.supabase.outcome == 'failure' }}
+        timeout-minutes: 2
+        run: timeout --kill-after=10 90 npx supabase stop --no-backup
+      # The isolated UUID runtime writes the public build env app.config.ts reads at prebuild.
+      - name: Prepare isolated UUID runtime and built renderer
+        id: runtime
+        run: |
+          npm run db:generate
+          npm run build:packages
+          npm run build --workspace api
+          node scripts/e2e-share-card/prepare.mjs
+          node scripts/lib/story68-built-render.mjs
+          node scripts/maestro-install.mjs
+      - name: Generate the proof build's native project
+        id: prebuild
+        run: node scripts/ci/android-live-font-legs.mjs prebuild
+      - name: Fetch the Gradle wrapper
+        run: bash scripts/ci/fetch-gradle-wrapper.sh apps/mobile/android
+      # Through the harness, which stages Worklets for the build (scripts/lib/story68-worklets-staging.mjs).
+      - name: Build the proof build
+        id: live_font_build
+        timeout-minutes: 40
+        run: node scripts/ci/android-live-font-legs.mjs build
+      - name: Stop the build's Gradle and Kotlin daemons
+        run: bash scripts/ci/stop-gradle-daemons.sh apps/mobile/android
+      # After the build, so they do not hold memory through Gradle. Each long-running service
+      # records its exit status, so an early crash is reported by the name of the service that
+      # stopped. set +e: the step shell runs bash -e, which ended a failed service's subshell before
+      # its echo, so only a clean exit was recorded (run 44145335277).
+      - name: Start the owned auth, API and Metro services
+        run: |
+          (set +e; node scripts/e2e-share-card/auth.mjs > /tmp/cc68-auth.log 2>&1; echo $? > /tmp/cc68-auth.exit) &
+          (set +e; node scripts/run-story68-native.mjs serve > /tmp/cc68-api.log 2>&1; echo $? > /tmp/cc68-api.exit) &
+          (set +e; node scripts/run-story68-native.mjs metro --platform android > /tmp/cc68-metro.log 2>&1; echo $? > /tmp/cc68-metro.exit) &
+      - name: Enable and verify Android hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          # trigger only queues the uevent; wait until the rule has applied before testing.
+          sudo udevadm settle --timeout=30
+          ls -l /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+      # Retry and verify the image before the emulator runner attempts its one-shot install.
+      - name: Install the Android system image
+        timeout-minutes: 8
+        env:
+          SDK_PACKAGES: system-images;android-36;google_apis_playstore;x86_64
+        run: bash scripts/ci/android-sdk-install.sh
+      # The driver exits nonzero unless this leg's screen passed, and that fails the leg.
+      - name: Live font-scale proof on this leg's screen
+        id: live_font
+        timeout-minutes: 80
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          avd-name: cc68-api36
+          target: google_apis_playstore
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: true
+          script: node scripts/ci/android-live-font-legs.mjs run
+      - name: Report owned background service exits
+        if: always()
+        # Logs stay private: they can carry owned-runtime credentials.
+        run: |
+          status=0
+          for service in auth api metro; do
+            if [ -f "/tmp/cc68-$service.exit" ]; then
+              echo "::error::owned $service service exited early with status $(cat "/tmp/cc68-$service.exit"); its private log has $(wc -l < "/tmp/cc68-$service.log") lines"
+              status=1
+            fi
+          done
+          exit "$status"
+      # The repository is public. The proof's screenshots and hierarchies show the job's loopback
+      # fixtures only; the scan fails on any non-anon JWT or long owned environment value first.
+      - name: Refuse to upload live font evidence that embeds a secret
+        id: live_font_scan
+        if: ${{ !cancelled() && steps.live_font.outcome != 'skipped' }}
+        run: node scripts/ci/native-ios-app-secret-scan.mjs "$LIVE_FONT_PROOF" "$CC68_HARNESS_DIR"
+      - name: Collect the live font proof
+        if: ${{ !cancelled() && steps.live_font_scan.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-live-font-proof-${{ matrix.build }}-${{ matrix.screen }}
+          path: ${{ env.LIVE_FONT_PROOF }}/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Select and scan closed evidence
+        if: always()
+        env:
+          CC68_CI_PLATFORM: android
+          CC68_CI_API: 36
+          CC68_CI_JOB_STATUS: ${{ job.status }}
+        run: node scripts/e2e-share-card/public-evidence.mjs
+      - name: Collect live font host evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-live-font-host-${{ matrix.build }}-${{ matrix.screen }}
+          path: _bmad-output/test-artifacts/story-6-8/runtime/public-evidence/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Clean exact owned runtime
+        if: always()
+        run: node scripts/e2e-share-card/cleanup.mjs
