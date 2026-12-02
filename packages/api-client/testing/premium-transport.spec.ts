@@ -243,6 +243,88 @@ describe('connectPremiumTransport (CC-8.5 AC4)', () => {
     sockets[1]!.receive('premium:update', UPDATE)
     expect(updated).toHaveBeenCalledOnce()
   })
+
+  it('8.5-CLIENT-18 a superseded socket cannot report, settle or retry: connect, availability, disconnect and a refused handshake are all ignored', async () => {
+    const { state } = await start()
+    const first = sockets[0]!
+    const late = (name: string) => first.listeners.get(name)![0]!
+    const [connect, availability, disconnect, refused] = [
+      late('connect'),
+      late('premium:availability'),
+      late('disconnect'),
+      late('connect_error'),
+    ]
+    first.receive('disconnect')
+    await vi.advanceTimersByTimeAsync(550)
+    expect(sockets).toHaveLength(2)
+    sockets[1]!.receive('connect')
+    state.mockClear()
+
+    connect()
+    availability({ version: 1, status: 'denied' })
+    disconnect()
+    refused(Object.assign(new Error('x'), { data: { version: 1, status: 'denied' } }))
+
+    expect(state).not.toHaveBeenCalled()
+    expect(sockets[1]!.disconnect).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(sockets).toHaveLength(2)
+  })
+
+  it('8.5-CLIENT-19 a bearer that arrives after stop opens no socket', async () => {
+    let resolve!: (token: string) => void
+    const token = vi.fn<() => Promise<string | undefined>>(
+      () =>
+        new Promise((done) => {
+          resolve = done
+        })
+    )
+    const { state } = await start(token)
+    stops.pop()!()
+
+    resolve('token-1')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(boundary.io).not.toHaveBeenCalled()
+    expect(state).not.toHaveBeenCalled()
+  })
+
+  it('8.5-CLIENT-20 a bearer lookup that fails after stop reports nothing and never retries', async () => {
+    let reject!: (error: Error) => void
+    const token = vi.fn<() => Promise<string | undefined>>(
+      () =>
+        new Promise((_, fail) => {
+          reject = fail
+        })
+    )
+    const { state } = await start(token)
+    stops.pop()!()
+
+    reject(new Error('storage'))
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(state).not.toHaveBeenCalled()
+    expect(token).toHaveBeenCalledOnce()
+    expect(boundary.io).not.toHaveBeenCalled()
+  })
+
+  it('8.5-CLIENT-21 a disconnect and a refused handshake on one socket schedule one retry and double the backoff once', async () => {
+    await start()
+    sockets[0]!.receive('disconnect')
+    sockets[0]!.receive('connect_error', Object.assign(new Error('x'), {}))
+
+    await vi.advanceTimersByTimeAsync(549)
+    expect(sockets).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(sockets).toHaveLength(2)
+    // No second timer was left behind to open a third socket.
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(sockets).toHaveLength(2)
+    // One doubling: the next wait is 1.1 x 1000 ms, where two would make it 2200 ms.
+    sockets[1]!.receive('disconnect')
+    await vi.advanceTimersByTimeAsync(1099)
+    expect(sockets).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(sockets).toHaveLength(3)
+  })
 })
 
 /**

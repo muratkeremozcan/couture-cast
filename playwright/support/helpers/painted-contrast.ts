@@ -48,13 +48,6 @@ export type Ink = {
    */
   qualifying?: number
   required?: number
-  /**
-   * The glyph positions a mask shot found (`glyphs`), and the pixels the ink changed that are not
-   * glyph positions (`offGlyph`); both 0 without a mask. A steady pair of shots changes glyph positions only;
-   * off-glyph pixels mean the page repainted between the bare and inked shots.
-   */
-  glyphs?: number
-  offGlyph?: number
 }
 
 const MARK = 'data-tea-ink'
@@ -110,10 +103,9 @@ const nextFrames = (page: Page) =>
  * pointer turns hover a moment later; its colour transition running between the bare and inked
  * shots made a near-invisible group of changed pixels decide the ratio (CC-7.9 reactions ring,
  * 1.0069 on CI 7c284e60 and 40ee2f90, first case only, the one that scrolled).
- * `parkPointer: false` keeps the pointer where it is, so hover-opened content stays open.
  */
-async function settle(page: Page, parkPointer = true) {
-  if (parkPointer) await page.mouse.move(0, 0)
+async function settle(page: Page) {
+  await page.mouse.move(0, 0)
   await nextFrames(page)
   await page.evaluate(async () => {
     const finite = document.getAnimations().filter((animation) => {
@@ -203,7 +195,6 @@ async function compare(
       const collect = () => {
         const changed: [number, number, number][] = []
         const masked: [number, number, number][] = []
-        let off = 0
         for (let i = 0; i < inkedPx.length; i += 4) {
           if (inside(i / 4)) continue
           const pair: [number, number, number] = [
@@ -211,16 +202,12 @@ async function compare(
             luminance(inkedPx, i),
             i / 4,
           ]
-          const glyph = maskPx !== null && differs(maskPx, barePx, i)
-          if (differs(inkedPx, barePx, i)) {
-            changed.push(pair)
-            if (maskPx && !glyph) off += 1
-          }
-          if (glyph) masked.push(pair)
+          if (differs(inkedPx, barePx, i)) changed.push(pair)
+          if (maskPx && differs(maskPx, barePx, i)) masked.push(pair)
         }
-        return { changedPairs: changed, maskPairs: masked, offGlyph: off }
+        return { changedPairs: changed, maskPairs: masked }
       }
-      const { changedPairs, maskPairs, offGlyph } = collect()
+      const { changedPairs, maskPairs } = collect()
       const painted = changedPairs.length
       const pairs = maskPairs.length > 0 ? maskPairs : changedPairs
       // The background is the median under the ink; uniform when 95% of the ink sits within
@@ -390,8 +377,6 @@ async function compare(
         painted,
         ratio,
         uniform,
-        glyphs: maskPairs.length,
-        offGlyph,
         weakest: low && locate(low),
         diffPng: low && w ? diffMask(low) : '',
         ...appearance(),
@@ -409,8 +394,9 @@ type States = {
   mask?: () => Promise<void>
   /**
    * Keep both shots and a diff mask of the weakest group on the result. Focus rings (with
-   * `outsideOnly`) also settle the page first (pointer parked, finite transitions done). The settle ran before every
-   * text scan on 2e5b5628 and pushed pw-e2e (2, 2) past its 20-minute job limit.
+   * `outsideOnly`) also settle the page first (pointer parked, finite transitions done). The
+   * settle ran before every text scan on 2e5b5628 and pushed pw-e2e (2, 2) past its 20-minute
+   * job limit.
    */
   withShots?: boolean
   /**
@@ -420,6 +406,14 @@ type States = {
    * while the ring around the button held well over 3:1 (reactions, default light).
    */
   outsideOnly?: boolean
+  /**
+   * Toggle the ink off and on once before the shots. On Linux CI the first repaint of a run
+   * after it is marked paints its glyphs lighter than every later one: "0 reactions" on a Winter
+   * Metallic light card read 3.989 in its first pair and 5.187 in an immediate second pair with
+   * nothing else changed (CC-8.5, CI 62266827). Every reading still counts; the warm-up only
+   * makes the first pair a repeat paint, like every later one.
+   */
+  warm?: boolean
 }
 
 /**
@@ -505,7 +499,11 @@ async function takeShots(
   clip: Clip,
   states: States,
   exclusionAtBare: () => Promise<Exclude | null> = () => Promise.resolve(null)
-): Promise<{ ink: Ink; raw: Record<string, string> }> {
+): Promise<Ink> {
+  if (states.warm) {
+    await states.bare()
+    await states.inked()
+  }
   await states.bare()
   // The excluded border box is read in the bare state, the one the shots compare from: a blur
   // that moves the target would otherwise leave the exclusion where it was (Codex check 4).
@@ -524,8 +522,7 @@ async function takeShots(
     own = await shot(page, clip)
   }
   await setInkStyle(page, '')
-  const ink = await compare(page, bare, inked, mask, states.withShots, exclude, own)
-  return { ink, raw: { bare, inked, ...(mask ? { mask } : {}) } }
+  return compare(page, bare, inked, mask, states.withShots, exclude, own)
 }
 
 /**
@@ -537,19 +534,10 @@ async function takeShots(
 async function measure(
   target: Locator,
   states: States,
-  options: {
-    margin?: number
-    prepare?: () => Promise<void>
-    coverRows?: number[]
-    /** Whether a reading meets the caller's minimum; an unsettled reading that misses it is redone. */
-    passes?: (ink: Ink) => boolean
-  } = {}
+  options: { margin?: number; prepare?: () => Promise<void>; coverRows?: number[] } = {}
 ): Promise<Ink | null> {
   const margin = options.margin ?? 0
   const page = target.page()
-  // A redo after an unsteady pair keeps the pointer: only the repaint between the shots is
-  // waited out, so a hover-opened popover is not closed and dropped from the scan.
-  let keepPointer = false
   for (let attempt = 0; attempt < 5; attempt += 1) {
     await options.prepare?.()
     if ((await target.count()) === 0) continue
@@ -559,7 +547,7 @@ async function measure(
     const handle = await target.elementHandle()
     await handle.evaluate((el, mark) => el.setAttribute(mark, ''), MARK)
     try {
-      if (states.outsideOnly || attempt > 0) await settle(page, !keepPointer)
+      if (states.outsideOnly || attempt > 0) await settle(page)
       const exclusionAtBare = async (): Promise<Exclude | null> => {
         if (!states.outsideOnly) return null
         const box = await handle.boundingBox()
@@ -587,23 +575,15 @@ async function measure(
           radius,
         }
       }
-      const { ink, raw } = await takeShots(page, clip, states, exclusionAtBare)
+      const ink = await takeShots(page, clip, states, exclusionAtBare)
       const stable = await handle.evaluate(
         (el, mark) => el.isConnected && el.hasAttribute(mark),
         MARK
       )
       // Recheck empty or uneven samples after the page settles. A native select can repaint
       // between shots, as the report reason did in the CC-7.14 burn-in. Stable uneven samples
-      // and unpainted labels still reach the caller's contrast assertions. A first reading below
-      // the caller's minimum is redone settled only when its shots were unsteady (see
-      // afterReading): "0 reactions" on a Winter Metallic light card read 3.959 over 1107 changed
-      // pixels, then 5.187 over its 733 glyph pixels when measured again (CC-8.5, CI 62266827).
-      const next = afterReading(ink, stable, attempt, options.passes)
-      if (next === 'keep') return ink
-      // A reading set aside for the settled one stays on the report, shots and numbers, so a
-      // redo never hides what the first reading saw.
-      keepPointer = next === 'redo, recorded'
-      if (keepPointer) await recordRedoneReading(target, ink, raw)
+      // and unpainted labels still reach the caller's contrast assertions.
+      if (stable && ((ink.painted > 0 && ink.uniform) || attempt > 0)) return ink
     } finally {
       await handle
         .evaluate((el, mark) => el.removeAttribute(mark), MARK)
@@ -614,52 +594,8 @@ async function measure(
   throw new Error('painted-contrast: the element kept re-rendering during measurement')
 }
 
-/**
- * Whether `measure` keeps a reading or redoes it settled. A reading under the caller's minimum
- * is redone only when its pair of shots was unsteady: the ink changed at least 8 pixels (and 3%
- * of the glyph positions) outside the glyph mask, so the page repainted between the shots. A
- * steady failing reading stands, whatever the page would show once settled.
- */
-function afterReading(
-  ink: Ink,
-  stable: boolean,
-  attempt: number,
-  passes?: (ink: Ink) => boolean
-): 'keep' | 'redo' | 'redo, recorded' {
-  if (!stable) return 'redo'
-  if (attempt > 0) return 'keep'
-  if (ink.painted === 0 || !ink.uniform) return 'redo'
-  if (passes?.(ink) ?? true) return 'keep'
-  const unsteady = (ink.offGlyph ?? 0) >= Math.max(8, 0.03 * (ink.glyphs ?? 0))
-  return unsteady ? 'redo, recorded' : 'keep'
-}
-
-/** The first reading that `measure` redid settled: its numbers in the log, its shots attached. */
-async function recordRedoneReading(
-  target: Locator,
-  ink: Ink,
-  raw: Record<string, string>
-) {
-  const text = await target
-    .innerText()
-    .then((value) => value.slice(0, 60))
-    .catch(() => '')
-  const info = test.info()
-  const name = `text-contrast-redone-${info.attachments.length}`
-  for (const [label, body] of Object.entries(raw))
-    await info.attach(`${name}-${label}.png`, {
-      body: Buffer.from(body, 'base64'),
-      contentType: 'image/png',
-    })
-  const report = { text, ratio: ink.ratio, painted: ink.painted, weakest: ink.weakest }
-  await info.attach(`${name}.json`, {
-    body: JSON.stringify(report, null, 2),
-    contentType: 'application/json',
-  })
-  console.log(`[painted-contrast] first reading redone settled ${JSON.stringify(report)}`)
-}
-
 const textStates = (page: Page, extra = '') => ({
+  warm: true,
   bare: () => setInkStyle(page, `${DESCENDANT_TEXT_OFF}\n${OWN_TEXT_OFF}\n${extra}`),
   inked: () => setInkStyle(page, `${DESCENDANT_TEXT_OFF}\n${extra}`),
   mask: () => setInkStyle(page, `${DESCENDANT_TEXT_OFF}\n${OWN_TEXT_MASK}\n${extra}`),
@@ -668,19 +604,16 @@ const textStates = (page: Page, extra = '') => ({
 /** The painted contrast of an element's own text (or a field's value, or a closed select's choice). */
 export function inkOfText(
   target: Locator,
-  prepare?: () => Promise<void>,
-  required?: number
+  prepare?: () => Promise<void>
 ): Promise<Ink | null> {
-  return measure(target, textStates(target.page()), {
-    prepare,
-    passes: required === undefined ? undefined : (ink) => ink.ratio >= required,
-  })
+  return measure(target, textStates(target.page()), { prepare })
 }
 
 /** The painted contrast of an empty field's placeholder over the field. */
 export function inkOfPlaceholder(field: Locator): Promise<Ink | null> {
   const page = field.page()
   return measure(field, {
+    warm: true,
     bare: () => setInkStyle(page, PLACEHOLDER_OFF),
     inked: () => setInkStyle(page, ''),
     mask: () => setInkStyle(page, PLACEHOLDER_MASK),
@@ -1063,7 +996,7 @@ async function scanOnce(root: Locator, rootText: string): Promise<ContrastFailur
     const prepare = async () => {
       if ((await locator.count()) === 0) await settled()
     }
-    const ink = await inkOfText(locator, prepare, requiredFor(target))
+    const ink = await inkOfText(locator, prepare)
     const failure = failureFor(target, ink)
     if (failure) {
       failures.push(failure)
