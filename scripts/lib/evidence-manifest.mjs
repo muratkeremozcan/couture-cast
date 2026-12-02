@@ -63,6 +63,8 @@ const CI_SUPABASE_PORTS = [
 const STORY68_HARNESS = [
   'scripts/run-story68-native.mjs',
   'scripts/ci/gradle-resolution-retry.mjs',
+  // The retry's Maven Central mirror init script, which it passes Gradle by path.
+  'scripts/ci/gradle/maven-central-mirror.init.gradle',
 ]
 
 export const LEGS = {

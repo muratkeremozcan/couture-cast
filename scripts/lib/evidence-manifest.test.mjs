@@ -51,6 +51,7 @@ function fixtureRepo(t) {
   write('scripts/run-live-font-proof.mjs', "import './lib/live-font-journey.mjs'\n")
   write('scripts/run-story68-native.mjs', '')
   write('scripts/ci/gradle-resolution-retry.mjs', '')
+  write('scripts/ci/gradle/maven-central-mirror.init.gradle', '')
   write('scripts/ci/android-live-font-legs.mjs', '')
   const commit = (message) => {
     git('add', '-A')

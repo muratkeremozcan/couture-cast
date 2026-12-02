@@ -3246,13 +3246,21 @@ export function CommunityScreen() {
     atLastLoaded && (nextCursor === null || isLoadingMore || isRefreshing)
   // React Native Web overwrites Pressable's aria-disabled from its disabled prop.
   // Set the web host's assistive state while the live controls keep keyboard focus.
-  // Web only: React Native 0.83 defines a global HTMLElement that native host nodes pass, and
-  // they have no setAttribute (PR 347, Android Expo Go render error on the Community tab).
+  // Only a host that has the DOM attribute methods: React Native 0.83 defines a global
+  // HTMLElement that native host nodes pass without having them (PR 347, Android Expo Go render
+  // error on the Community tab), so the methods themselves are the check.
   useLayoutEffect(() => {
     const syncDisabled = (node: View | null, disabled: boolean) => {
-      if (Platform.OS !== 'web' || !(node instanceof HTMLElement)) return
-      if (disabled) node.setAttribute('aria-disabled', 'true')
-      else node.removeAttribute('aria-disabled')
+      const host = node as unknown as Partial<
+        Pick<HTMLElement, 'setAttribute' | 'removeAttribute'>
+      > | null
+      if (
+        typeof host?.setAttribute !== 'function' ||
+        typeof host.removeAttribute !== 'function'
+      )
+        return
+      if (disabled) host.setAttribute('aria-disabled', 'true')
+      else host.removeAttribute('aria-disabled')
     }
     syncDisabled(previousPhotoControl.current, previousPhotoDisabled)
     syncDisabled(nextPhotoControl.current, nextPhotoDisabled)
