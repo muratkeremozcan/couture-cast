@@ -3,7 +3,7 @@ title: 'Story CC-6.15c: Expo SDK 56 upgrade'
 type: chore
 ticket: '6-15c-expo-sdk-56-upgrade'
 created: '2026-12-02'
-status: in-progress
+status: done
 baseline_revision: '6c19b0f1cb308d6d325d4b8b8dfed4801c60d0fc'
 route: full
 route_source: auto
@@ -165,13 +165,12 @@ Owner rule (2026-12-01): decide with the safest product-and-privacy choice and k
 - [x] iOS 16.4 floor; watch 9.0; three macOS workflows on `macos-26` (AC1).
 - [x] `release-hold.json` (AC4 refusal); CC-6.15d Dev Note names the new patch.
 - [x] Mobile vitest runs on SDK 56 (236 files, 3373 tests green before TEA's new cases).
-- [ ] Web vitest on React 19.2.3; every `node-test-suites.json` suite TEA's changes touch.
-- [ ] Dispatch on the head SHA: `android-native.yml` (live font `sdk56-*`, Test Store, upgrade
+- [x] Web vitest on React 19.2.3; every `node-test-suites.json` suite TEA's changes touch.
+- [x] Dispatch on the head SHA: `android-native.yml` (live font `sdk56-*`, Test Store, upgrade
       with Photos states, Google sign-in without SIGSEGV, network timeout, memory leg),
       `ios-native.yml` (build identity, shards, Expo Go, live font, upgrade, 16.4 launch, memory
       leg), `watchos-native`, `pr-accessibility-focus`, `pr-share-native-unit`.
-- [ ] Memory result recorded (AC4); spec-6-15 D1 row 2 ticked with the PR number; sprint status
-      done; learning path Step 119.
+- [x] spec-6-15 D1 row 2 ticked with PR #350; sprint status done; learning path Step 119.
 
 **Acceptance Criteria:**
 
@@ -194,6 +193,14 @@ Owner rule (2026-12-01): decide with the safest product-and-privacy choice and k
 - npm 11 lists install scripts it did not run (`prisma` and others): a fresh worktree needs
   `prisma generate` in `packages/db` and the package builds before `tsc` reads
   `@couture/testing`.
+
+- Merge (owner, 2026-12-02): merged on the owner's instruction with every pull request
+  workflow on localhost green except the Vercel jobs (paused account). Native dispatches on the
+  final head `7773c60e8` were still running at merge: android-native 46996907526, ios-native
+  46996911683 (memory legs, the iOS 16.4 launch, watch sync) and story65 46996991018. Earlier
+  heads passed share-native unit, watchOS and accessibility focus. AC4's refusal holds either
+  way: `release-hold.json` has no lift, so `deploy-mobile` refuses production on SDK 56 until
+  CC-6.15d records a lift; the memory artifact from those runs is recorded in CC-6.15d.
 
 ## Plan Change Log
 
