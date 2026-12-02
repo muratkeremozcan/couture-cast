@@ -1954,11 +1954,105 @@ that every new pull request restores its browser packages and dependencies and i
    main; `pr-share-native-unit.yml` sets no `cache-read-only`. No workflow deletes a pull
    request's caches when it closes.
 
+**Story CC-8.16: Count plural forms in every locale**
+As a member, I want every count the app shows or announces to use my language's singular and
+plural forms, so that "1 new look" reads correctly and no count falls back to English.
+**Acceptance Criteria**
+
+1. Given `community.realtime.newLooks`, `community.realtime.showNewLooks` and
+   `community.feed.announceLoadedMore` in the ten shipped locale catalogs on web and the ten on
+   mobile, when the catalogs are read, then each key carries a form for every CLDR cardinal
+   plural category of that locale (one and other for en, de and tr; one, many and other for es,
+   fr, it and pt), using the plural convention the builder records (Dev Notes), and no locale
+   keeps any of the three as one bare string.
+2. Given the web community feed with live updates on, when exactly one new post is buffered,
+   then the live-region announcement and the button read the singular forms (en-US: "1 new look
+   is ready." and "Show 1 new look"); when two or more are buffered, both read the plural forms.
+   A component test proves both counts through the rendered live region and the button's
+   accessible name.
+3. Given the mobile community screen with live updates on, when exactly one new post is
+   buffered, then `AccessibilityInfo.announceForAccessibility` receives the singular sentence and
+   the new-looks button's accessible name is the singular label; with two or more, both are
+   plural. A component test proves both counts.
+4. Given every count plural key on web and mobile (the three keys in criterion 1 and every
+   existing key whose en-US `_other` text interpolates `{{count}}`, listed in Dev Notes) and
+   every shipped locale, when i18next resolves the key at a count from each of that locale's
+   CLDR categories (`Intl.PluralRules(locale)`; for example 1, 2 and 1000000), then each result
+   is text in that locale with the count interpolated: never the raw key and never the en-US
+   text in a non-English locale. For the three keys in criterion 1, the singular differs from
+   the plural in every locale whose language inflects the phrase; tr-TR may use one text for
+   both, since Turkish keeps the noun singular after a number.
+5. Given a locale guard spec on each surface, when any shipped locale lacks a form needed by its
+   CLDR categories for any count plural key (one whose en-US `_other` text interpolates
+   `{{count}}`), or any of the three keys in criterion 1 reverts to a bare string, then the spec
+   fails and names the locale, the key and the category. The guard derives its key list from
+   the en-US catalog, so a new count key is checked without editing the spec; mobile
+   `tabs.tab_one` is skipped because it has no `_other` form. The story spec records a mutation
+   proof for each failure mode.
+6. Given every locale spec in `apps/web/src/i18n` and `apps/mobile/src/i18n` (including the
+   community parity specs `6.1-I18N-WEB-01` to `-09` and `6.1-I18N-MOB-01` to `-09`: identical
+   key tree, identical placeholders, no English left in non-English catalogs, web and mobile
+   value-identical), when they run, then they pass with no assertion removed or loosened. Every
+   new non-English value follows the repository's existing translation process: a
+   machine-translation draft, listed as one in the story spec. The community values fall under
+   the "pending human review" header in both community parity specs and ledger item L850, which
+   stays open.
+7. Given the tests that pin "Show 1 new looks" today and the Playwright specs that match
+   `/Show \d+ new look/` (E2E-001 in `community-engagement.spec.ts` and 6.7b-E2E-07 in
+   `community-sponsored-highlights.spec.ts`), when the change lands, then the pinned tests
+   assert the singular text and both Playwright specs pass in their localhost CI lanes.
+8. Given the story's pull request, when it merges, then `learning-path-step-by-step.md` carries
+   this story's Step 120, the prior step moves to merged, and the new and changed specs carry
+   the learning-path cross-link comment.
+   **Boundaries:** the catalog changes cover the count plural keys named in this story and the
+   bases or forms they need; no other copy changes. Native-speaker review of the catalogs (L850)
+   stays out of Epic 8, as the epic's out-of-scope list says. No Vercel, preview or production
+   change.
+   **Prerequisites:** none.
+   **Sources:** CC-8.15 TEA review, 2026-12-02 (`backlog-coord/815-carry.md` does not record
+   it); product owner audit, 2026-12-02, widened by coordinator decision the same day (owner
+   rule: defer nothing). Code:
+   `apps/web/src/app/components/community-lookbook-grid.tsx:4102-4105` (announcement) and
+   `:5666` (button); `apps/mobile/src/features/community/community-screen.tsx:1814-1818`
+   (announcement) and `:3579` (button). Catalogs at main `6c19b0f1c`:
+   `apps/web/src/i18n/locales/*.json:973-974` and `apps/mobile/assets/locales/*.json:1081-1082`
+   (realtime keys), `community.feed.announceLoadedMore` (web en-US line 731, mobile line 866),
+   and the existing count plural keys listed in Dev Notes. L850 (community catalogs are
+   machine-translation drafts).
+   **Dev Notes:**
+   - Plural convention: i18next 23.11 suffixes `_one` and `_other`; no catalog has `_many`. Four
+     keys also keep a base key equal to `_other` (`community.reactions.total`,
+     `community.spotlight.announceLoadedMore`, `home.spotlightTeaser.reactions` and `linkLabel`,
+     pinned by `6.7-I18N-MOB-003`). i18next resolves a missing `_many` to the base key, and with
+     no base key it falls back to the en-US `_other` text. `_many` keys in four locales alone
+     would break the identical key trees the parity specs check, so the builder picks the
+     base-key fallback or `_many` in all ten catalogs and records the choice in the story spec.
+   - Existing count plural keys at main `6c19b0f1c` (en-US `_other` interpolates `{{count}}`):
+     web 13, mobile 11. Nine on web and seven on mobile have no base key and render the en-US
+     text in es-419, fr-CA, fr-FR, it-IT, pt-BR and pt-PT at many-category counts (audited
+     2026-12-02 with i18next over every catalog; fr-FR at 1000000 returned English):
+     `wardrobe.insights.wears`, `wardrobe.capsules.unavailableCount`,
+     `wardrobe.capsules.garmentCount`, `wardrobe.capsules.repairRemoved`,
+     `wardrobe.detail.deleteConfirmTitle`, `shareCardPrivacy.coverCount` and
+     `looks.state.missing` on both surfaces, plus `moderation.sla.attempts` and
+     `moderation.decision.days` on web. The four keys with a base key resolve correctly today.
+   - `community.feed.announceLoadedMore` ("Loaded {{count}} more looks.") is a bare string in
+     every catalog, and no web or mobile source file reads it at `6c19b0f1c`; the builder
+     confirms and records that in the story spec. `community.spotlight.announceLoadedMore` is a
+     separate key that already has its forms.
+   - Tests that pin "Show 1 new looks" today:
+     `community-lookbook-grid.new-looks-scope.test.tsx`,
+     `community-lookbook-grid.request-ownership.test.tsx` and `community-sponsored-cta.test.tsx`
+     on web; `realtime.cases.tsx` (one builds the name from the bare en-US string),
+     `notification-recovery.cases.tsx` and `sponsored.cases.tsx` on mobile. No test asserts the
+     `newLooks` announcement text today, and no Maestro flow covers it.
+
 **Delivery order**
 
 CC-8.1, CC-8.2, CC-8.3, CC-8.4, CC-8.5, CC-8.6, CC-8.7, then CC-6.15b to CC-6.15e, then CC-8.8,
 CC-8.9, CC-8.10, CC-8.11, CC-8.12, CC-8.13, CC-8.14 and CC-8.15. One pull request is open at a
-time.
+time. Added 2026-12-02: CC-8.16 runs after CC-6.15c, row 3 of
+`backlog-coord/SERIAL-QUEUE.md`.
 
 ---
 

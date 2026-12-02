@@ -30,7 +30,7 @@
 # - Dev moves story to 'review', SM/Code-Review validates, then Dev moves to 'done'
 
 generated: 2026-07-07
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 project: couture-cast
 project_key: couture-cast
 tracking_system: file-system
@@ -167,6 +167,7 @@ development_status:
   # Epic 8: Deferred backlog burn-down
   # Created 2026-12-01 from the deferred-work ledger and story specs; context in epic-8-context.md.
   # Delivery order: 8-1 to 8-7, then 6-15b to 6-15e above, then 8-8 to 8-15. One PR at a time.
+  # 8-16 added 2026-12-02 from a CC-8.15 TEA finding; runs after 6-15c (backlog-coord queue).
   epic-8: contexted
   8-1-email-signup-database-identity-safety: done
   8-2-ai-look-ideas-direct-openai-provider: done
@@ -183,3 +184,4 @@ development_status:
   8-13-quantized-fashionclip-hosted-wardrobe-worker: ready-for-dev
   8-14-docs-status-consistency: ready-for-dev
   8-15-actions-cache-budget: done
+  8-16-count-plural-forms: ready-for-dev
