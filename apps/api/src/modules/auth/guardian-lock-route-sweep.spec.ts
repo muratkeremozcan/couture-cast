@@ -90,7 +90,6 @@ const OUTSIDE_THE_LOCK: Record<string, string> = {
   'GET /': 'The root banner: no account data.',
   'GET /api/health': 'Deployment health probe: no account data.',
   'GET /api/v1/health/queues': 'Queue health probe: counts only, no account data.',
-  'POST /api/v1/auth/signup': 'Creates the account; the caller has none yet.',
   'GET /api/v1/auth/signup/federated':
     'Reads the bearer through Supabase itself (readVerifiedSupabaseIdentity); the caller may have no account yet.',
   'POST /api/v1/auth/signup/federated':

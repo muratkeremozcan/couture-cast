@@ -416,11 +416,11 @@ describeRealDatabase('Location preferences API Prisma integration', () => {
       data: [
         {
           id: primaryUserId,
-          email: `${primaryUserId}@example.com`,
+          email: `${primaryUserId}@synthetic.test`,
         },
         {
           id: foreignUserId,
-          email: `${foreignUserId}@example.com`,
+          email: `${foreignUserId}@synthetic.test`,
         },
       ],
     })

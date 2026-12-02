@@ -19,6 +19,10 @@
 // TEST_ENV=local and the Test Store project's REVENUECAT_SECRET_API_KEY (the API reads
 // .env.local); for --server preview, the steps of scripts/test-store-preview-webhook.mjs.
 //
+// The --secrets-env file also names the Supabase project the target API verifies bearers
+// against (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_ANON_KEY): Story 8.1 signup needs
+// a verified identity, minted there through Auth Admin (scripts/lib/verified-signup.mjs).
+//
 // What the run does: signs up a fresh member (a plain member: no grant, no entitlement), starts
 // the proxy in front of the API and a Metro that bakes that member's mobile E2E bearer, the
 // proxy origin and the Test Store public key into the development bundle, opens the app, and
@@ -36,6 +40,7 @@ import {
 } from './lib/minified-debuggable-evidence.mjs'
 import {
   journeyApi,
+  journeyAuthConfig,
   requireEnvValue,
   serverState,
   waitForServerState,
@@ -183,8 +188,11 @@ const bypassHeaders =
     : {}
 scanIds.push(...Object.values(bypassHeaders))
 if (server === 'local') requireEnvValue(envFile, 'REVENUECAT_SECRET_API_KEY')
+// Story 8.1: the member is a verified Supabase identity on the project the API verifies against.
+const authConfig = journeyAuthConfig(envFile)
+scanIds.push(authConfig.serviceRoleKey, authConfig.anonKey)
 
-const api = journeyApi({ origin: apiOrigin, headers: bypassHeaders })
+const api = journeyApi({ origin: apiOrigin, headers: bypassHeaders, auth: authConfig })
 const locale = JSON.parse(
   fs.readFileSync(
     path.join(root, `apps/mobile/assets/locales/${option('locale', 'en-US')}.json`),
@@ -383,7 +391,7 @@ const io = {
     await api.health()
     member = await api.signup()
     // The RevenueCat app user and subscriber ids are this user id (premium.ts appUserID).
-    scanIds.push(member.userId, member.token)
+    scanIds.push(member.userId, member.authUserId, member.token)
     // Local: the ledger answers. A 503 means the API has no RevenueCat secret and a purchase
     // could never reach the server by reconciliation. Preview: no refresh before or during the
     // purchase, so the webhook stays the only path.
@@ -537,7 +545,15 @@ writeRunOutputs({
   // The bearer (its base64url payload carries the user id), the Test Store key and the preview
   // bypass value. The RevenueCat app user id and subscriber id are the member's user id
   // (premium.ts configures appUserID with it), which writeRunOutputs scans for already.
-  extraIds: [member?.token, testStoreKey, ...Object.values(bypassHeaders)],
+  // The member's Auth user id and the Supabase keys that minted it are scanned for too.
+  extraIds: [
+    member?.token,
+    member?.authUserId,
+    testStoreKey,
+    authConfig.serviceRoleKey,
+    authConfig.anonKey,
+    ...Object.values(bypassHeaders),
+  ],
 })
 console.log(
   JSON.stringify({ label, verdict: result.verdict, wallSeconds: report.wallSeconds })

@@ -1,7 +1,7 @@
 // Story 3.8 Task 5 step 3 owner: implement reusable AxeBuilder accessibility scanning helper in playwright/support/helpers/accessibility.ts
 import { expect, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { contrastRatio as hexContrastRatio } from '@couture/utils'
+import { contrastRatioRgb } from '@couture/utils'
 
 export interface CheckA11yOptions {
   includeTags?: string[]
@@ -88,13 +88,6 @@ function parseRgb(value: string): [number, number, number] {
   return channels as [number, number, number]
 }
 
-/** Encodes 0-255 sRGB channels as the `#RRGGBB` shape `@couture/utils` accepts. */
-function toHex(channels: [number, number, number]): string {
-  return `#${channels
-    .map((channel) => Math.round(channel).toString(16).padStart(2, '0'))
-    .join('')}`
-}
-
 /**
  * WCAG relative-contrast ratio between two computed `rgb()` colors.
  *
@@ -102,22 +95,16 @@ function toHex(channels: [number, number, number]): string {
  * evaluate, so a focus ring can vanish against its surface with a clean axe
  * report. Specs that care assert the ratio directly.
  *
- * Story 5.3 Decision 3 made `@couture/utils`'s hex-based `contrastRatio` the
- * one canonical WCAG luminance implementation in the repo. This function is
- * now an adapter over it rather than a second implementation: `parseRgb`
- * still does the `rgb()`-string parsing this helper's callers need (
- * `getComputedStyle` returns that shape, not hex, and
- * `commerce-affiliate-preferences.spec.ts:239` depends on this exact
- * signature), `toHex` re-encodes the three channels, and the gamma-correction
- * and luminance-weighting maths live in `@couture/utils` alone.
- * `accessibility.spec.ts` beside this file pins both entry points to the same
- * number for the same color.
- *
- * `accessibility-hardening.spec.ts` still carries its own inline copy of the
- * pre-Decision-3 maths. It gates every primary route and was not touched by
- * this rewrite, so it remains a second, deliberately-owned duplicate (see
- * `deferred-work.md`) rather than this file growing a third.
+ * Story 5.3 Decision 3 made `@couture/utils` the one canonical WCAG luminance
+ * implementation in the repo. This function is an adapter over it: `parseRgb`
+ * does the `rgb()`-string parsing its callers need (`getComputedStyle` returns
+ * that shape, not hex, and `commerce-affiliate-preferences.spec.ts` depends on
+ * this exact signature), and Story CC-8.7 hands the parsed channels straight to
+ * `contrastRatioRgb`. The earlier hex round trip rounded fractional channels to
+ * a byte, which can move a ratio across the 3:1 or 4.5:1 line.
+ * `accessibility-hardening.spec.ts` imports this adapter; `accessibility.spec.ts`
+ * beside this file pins it against the unrounded formula and the hex entry point.
  */
 export function contrastRatio(left: string, right: string): number {
-  return hexContrastRatio(toHex(parseRgb(left)), toHex(parseRgb(right)))
+  return contrastRatioRgb(parseRgb(left), parseRgb(right))
 }

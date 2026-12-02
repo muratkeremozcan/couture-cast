@@ -8,10 +8,20 @@ import { AccessTokenIdentityService } from '../auth/access-token-identity.servic
 const ADULT_BIRTHDATE = new Date('1985-05-05T00:00:00.000Z')
 
 function service(
-  options: { users?: { id: string }[]; profileBirthdate?: Date | null } = {}
+  options: {
+    users?: { id: string; auth_user_id: string | null }[]
+    profileBirthdate?: Date | null
+  } = {}
 ) {
   const prisma = {
-    user: { findMany: vi.fn().mockResolvedValue(options.users ?? [{ id: 'db-user-1' }]) },
+    // Story 8.1: the email-mapped row is bound to the member's Auth identity (auth-2).
+    user: {
+      findMany: vi
+        .fn()
+        .mockResolvedValue(
+          options.users ?? [{ id: 'db-user-1', auth_user_id: 'auth-2' }]
+        ),
+    },
     userProfile: {
       findUnique: vi.fn().mockResolvedValue({
         birthdate:

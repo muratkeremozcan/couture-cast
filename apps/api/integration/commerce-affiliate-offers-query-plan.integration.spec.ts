@@ -7,6 +7,7 @@ import { PrismaClient } from '@prisma/client'
 import { CommerceRepository } from '../src/modules/commerce/commerce.repository.js'
 import type { AdvisorSlot, SkinUndertone } from '@couture/api-client/contracts/http'
 import { holdAffiliateCatalogVolumeLock } from './helpers/affiliate-catalog-volume-lock.js'
+import { createSchemaGate, integrationDatabaseUrl } from './helpers/schema-gate.js'
 
 /**
  * Story 5.1 Task 9: query-plan evidence for the affiliate offer lookup.
@@ -29,14 +30,9 @@ import { holdAffiliateCatalogVolumeLock } from './helpers/affiliate-catalog-volu
  * than the narrower predicate decision 4 describes.
  */
 
-const databaseUrl =
-  process.env.INTEGRATION_TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
-
 /** `log` is what makes the query event available; the default client emits nothing. */
 const prisma = new PrismaClient({
-  datasources: { db: { url: databaseUrl } },
+  datasources: { db: { url: integrationDatabaseUrl() } },
   log: [{ emit: 'event', level: 'query' }],
 })
 
@@ -76,33 +72,12 @@ const ADVISOR_LOOKUP_INDEX =
  */
 const SEED_COUNT = Number(process.env.OFFER_PLAN_SEED_COUNT ?? '4000')
 
-let schemaReady = false
-
-async function probeSchema(): Promise<void> {
-  try {
-    // Table availability only. A MISSING INDEX must stay an assertion failure:
-    // 5.1-PLAN-01 exists precisely to catch a regressed migration, so folding an
-    // index check in here would skip the suite in the one case it must report.
-    await prisma.$queryRaw`SELECT 1 FROM "AffiliateOffer" LIMIT 1`
-    await prisma.$queryRaw`SELECT 1 FROM "CommercePartner" LIMIT 1`
-    schemaReady = true
-  } catch {
-    schemaReady = false
-    // eslint-disable-next-line no-console
-    console.warn(
-      '[commerce-affiliate-offers-query-plan] Skipped: PostgreSQL is missing the Story 5.1 commerce schema. ' +
-        'Run `npm run db:migrate` to execute this suite.'
-    )
-  }
-}
-
-function requireSchema(context: { skip: () => void }): boolean {
-  if (!schemaReady) {
-    context.skip()
-    return false
-  }
-  return true
-}
+/*
+ * Table availability only. A MISSING INDEX stays an assertion failure in
+ * 5.1-PLAN-01, which exists precisely to catch a regressed migration and names
+ * the plan it expected.
+ */
+const schema = createSchemaGate('commerce-affiliate-offers-query-plan.integration')
 
 type PlanRow = { 'QUERY PLAN': string }
 
@@ -250,9 +225,14 @@ describe('5.1 affiliate offer query plans', () => {
   let releaseVolumeLock: (() => Promise<void>) | undefined
 
   beforeAll(async () => {
-    await probeSchema()
-    if (!schemaReady) return
-    releaseVolumeLock = await holdAffiliateCatalogVolumeLock(databaseUrl)
+    await schema.probeTables(prisma, [
+      'AffiliateOffer',
+      'CommercePartner',
+      'AffiliateOfferHealth',
+      'CommercePartnerHealth',
+    ])
+    if (!schema.ready) return
+    releaseVolumeLock = await holdAffiliateCatalogVolumeLock(integrationDatabaseUrl())
 
     prisma.$on('query', (event) => {
       if (!event.query.includes('"AffiliateOffer"')) return
@@ -436,7 +416,7 @@ describe('5.1 affiliate offer query plans', () => {
   })
 
   afterAll(async () => {
-    if (schemaReady) {
+    if (schema.ready) {
       // Scoped to this run's two partners. The seeded `sample-partner` catalog
       // that Playwright and Maestro depend on is never touched.
       const partnerIds = [bulkPartnerId, matchPartnerId]
@@ -455,7 +435,7 @@ describe('5.1 affiliate offer query plans', () => {
   })
 
   it('5.1-PLAN-01 creates the composite index the offer lookup depends on', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const rows = await prisma.$queryRaw<{ indexname: string }[]>`
       SELECT indexname FROM pg_indexes WHERE tablename = 'AffiliateOffer'
@@ -465,7 +445,7 @@ describe('5.1 affiliate offer query plans', () => {
   })
 
   it('5.1-PLAN-02 serves the offer lookup from the composite index, unaided', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const { statement, matched } = await captureOfferLookup(
       [{ category: 'top', comfortRange: 'cold' }],
@@ -484,7 +464,7 @@ describe('5.1 affiliate offer query plans', () => {
   })
 
   it('5.1-PLAN-03 keeps using the index when several outfit slots widen the predicate', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     // A real outfit contributes one slot per garment, so the category predicate
     // is a disjunction rather than the single equality 5.1-PLAN-02 explains. A
@@ -505,7 +485,7 @@ describe('5.1 affiliate offer query plans', () => {
   })
 
   it('5.1-PLAN-04 explains the query the repository actually runs', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     // Guards the premise of this whole file. If the repository stops emitting
     // the partner-status join or the '*' sentinel branch, the plans above would
@@ -526,7 +506,7 @@ describe('5.1 affiliate offer query plans', () => {
   })
 
   it('5.1-PLAN-05 reads far fewer buffers than the table occupies', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     // The durable statement of "this does not scan the catalog", independent of
     // which index the planner names. A sequential scan has to touch every page.
@@ -563,7 +543,7 @@ describe('5.1 affiliate offer query plans', () => {
   })
 
   it('5.1-PLAN-06 proves these assertions can actually fail', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     /*
      * The one test here that guards the other five.
@@ -615,7 +595,7 @@ describe('5.1 affiliate offer query plans', () => {
    */
 
   it('5.4-PLAN-01 serves the advisor lookup from the partial advisor index, unaided', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const { statement, matched } = await captureAdvisorLookup(
       'foundation',
@@ -657,7 +637,7 @@ describe('5.1 affiliate offer query plans', () => {
   })
 
   it('5.4-PLAN-02 explains the advisor query the repository actually runs', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     // Guards the premise of the three assertions around it, the way 5.1-PLAN-04
     // does for the garment ones. If the repository stops emitting the partner
@@ -674,7 +654,7 @@ describe('5.1 affiliate offer query plans', () => {
   })
 
   it('5.4-PLAN-03 reads far fewer buffers than the table occupies', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     // The durable statement of "this does not scan the catalog", independent of
     // which index the planner names.
@@ -702,7 +682,7 @@ describe('5.1 affiliate offer query plans', () => {
   })
 
   it('5.4-PLAN-04 proves the advisor assertions can actually fail', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     // The falsifiability guard, mirroring 5.1-PLAN-06. Forcing the planner off
     // every index form must trip the very regex the tests above rely on;

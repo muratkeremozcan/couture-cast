@@ -236,7 +236,7 @@ describe('HTTP contract parity (integration)', () => {
     const teen = createTeenProfileFixture()
     const guardian = createGuardianProfileFixture({
       id: 'guardian-2',
-      email: 'guardian2@example.com',
+      email: 'guardian2@synthetic.test',
       displayName: 'Jordan Casey',
     })
     prismaUserFindUniqueMock.mockResolvedValue(

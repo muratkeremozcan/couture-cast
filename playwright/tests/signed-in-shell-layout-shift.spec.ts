@@ -157,7 +157,7 @@ async function seedStoredSession(page: Page, memberId: string) {
       id: memberId,
       aud: 'authenticated',
       role: 'authenticated',
-      email: 'shell-member@example.test',
+      email: 'shell-member@synthetic.test',
       app_metadata: {},
       user_metadata: {},
       created_at: '2026-11-20T12:00:00.000Z',

@@ -24,6 +24,7 @@
       "status": {
         "none": "Du hast noch kein Premium-Abonnement.",
         "active": "Premium ist aktiv: {{plan}}. Der aktuelle Zeitraum endet am {{date}}.",
+        "activeEnding": "Premium ist aktiv: {{plan}}. Es wird nicht verlängert; der Zugang bleibt bis zum {{date}} bestehen.",
         "gracePeriod": "Premium ist aktiv, aber es gibt ein Zahlungsproblem.",
         "expired": "Dein Premium-Abonnement ist abgelaufen.",
         "revoked": "Dein Premium-Abonnement wurde widerrufen.",
@@ -1775,7 +1776,10 @@
       "success": "Einwilligung für {{teenEmail}} erfasst. Das Konto {{guardianEmail}} der erziehungsberechtigten Person ist jetzt verknüpft.",
       "failed": "Die Einladung konnte nicht angenommen werden",
       "accepting": "Wird angenommen…",
-      "accept": "Einladung annehmen"
+      "accept": "Einladung annehmen",
+      "verifyIntro": "Melde dich mit der E-Mail-Adresse an, an die diese Einladung ging. Wir senden dir einen Code zur Bestätigung.",
+      "signedInAs": "Angemeldet als {{email}}.",
+      "useDifferentAddress": "Andere Adresse verwenden"
     },
     "dashboard": {
       "title": "Übersicht für Erziehungsberechtigte",

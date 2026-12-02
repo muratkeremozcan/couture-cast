@@ -32,6 +32,7 @@ import { TelemetryService } from '../src/modules/telemetry/telemetry.service.js'
 import { SupabaseWardrobeStorageAdapter } from '../src/modules/wardrobe/wardrobe-storage.adapter.js'
 import { PLANNER_DAY_CHANGED_MESSAGE } from '../src/contracts/http.js'
 import { deleteMembers } from './helpers/privacy-guards.js'
+import { createSchemaGate, integrationDatabaseUrl } from './helpers/schema-gate.js'
 
 /**
  * Story 5.5 Task 10: the planner SERVICE layer against a real database and a
@@ -78,39 +79,11 @@ import { deleteMembers } from './helpers/privacy-guards.js'
  * against a live database.
  */
 
-const databaseUrl =
-  process.env.INTEGRATION_TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
+const prisma = new PrismaClient({
+  datasources: { db: { url: integrationDatabaseUrl() } },
+})
 
-const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
-
-let schemaReady = false
-
-async function probeSchema(): Promise<void> {
-  try {
-    await prisma.$queryRaw`SELECT 1 FROM "PlannerDayPlan" LIMIT 1`
-    await prisma.$queryRaw`SELECT 1 FROM "SavedLocation" LIMIT 1`
-    await prisma.$queryRaw`SELECT 1 FROM "PremiumEntitlement" LIMIT 1`
-    schemaReady = true
-  } catch (error) {
-    schemaReady = false
-    // eslint-disable-next-line no-console
-    console.warn(
-      '[planner.integration] Skipped: could not query the Story 5.5 planner schema. ' +
-        'If the schema is missing, run `npm run db:migrate`. Underlying error:',
-      error
-    )
-  }
-}
-
-function requireSchema(context: { skip: () => void }): boolean {
-  if (!schemaReady) {
-    context.skip()
-    return false
-  }
-  return true
-}
+const schema = createSchemaGate('planner.integration')
 
 const ROUTE = '/api/v1/commerce/premium/planner'
 
@@ -322,8 +295,12 @@ describe('5.5 premium planner against real PostgreSQL and real HTTP', () => {
   }
 
   beforeAll(async () => {
-    await probeSchema()
-    if (!schemaReady) return
+    await schema.probeTables(prisma, [
+      'PlannerDayPlan',
+      'SavedLocation',
+      'PremiumEntitlement',
+    ])
+    if (!schema.ready) return
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [PersonalizationModule],
@@ -353,7 +330,7 @@ describe('5.5 premium planner against real PostgreSQL and real HTTP', () => {
     if (app) {
       await app.close()
     }
-    if (schemaReady) {
+    if (schema.ready) {
       // Reverse dependency order: planner rows before locations/garments,
       // then entitlement/comfort/profile, then the users themselves.
       await prisma.plannerDayPlan.deleteMany({
@@ -380,7 +357,7 @@ describe('5.5 premium planner against real PostgreSQL and real HTTP', () => {
   })
 
   it('5.5-INT-01 regenerates a persisted day when its dependency fingerprint changes (comfort preference)', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const { userId, locationId, garments } = await arrangeUser('invalidate')
     const anchorDate = computeAnchorDate('UTC')
@@ -428,7 +405,7 @@ describe('5.5 premium planner against real PostgreSQL and real HTTP', () => {
   })
 
   it('5.5-INT-02 prunes the acting user rows dated before the current anchor on the next read', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const { userId, locationId } = await arrangeUser('prune')
     const anchorDate = computeAnchorDate('UTC')
@@ -453,7 +430,7 @@ describe('5.5 premium planner against real PostgreSQL and real HTTP', () => {
   })
 
   it('5.5-INT-03 lets exactly one row win a concurrent cold-read race and both callers return it', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const { userId, locationId } = await arrangeUser('race')
     const anchorDate = computeAnchorDate('UTC')
@@ -495,7 +472,7 @@ describe('5.5 premium planner against real PostgreSQL and real HTTP', () => {
   })
 
   it('5.5-INT-04 cascades a real generated day away when its saved location is deleted', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const { userId, locationId } = await arrangeUser('cascade')
 
@@ -517,7 +494,7 @@ describe('5.5 premium planner against real PostgreSQL and real HTTP', () => {
   })
 
   it('5.5-INT-05 discards a row that fails the persisted-payload schema and regenerates it in place', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const { userId, locationId } = await arrangeUser('malformed-schema')
     const anchorDate = computeAnchorDate('UTC')
@@ -550,7 +527,7 @@ describe('5.5 premium planner against real PostgreSQL and real HTTP', () => {
   })
 
   it('5.5-INT-06 regenerates a fingerprint-stable row that references a garment no longer eligible', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const { userId, locationId } = await arrangeUser('ineligible-garment')
     const anchorDate = computeAnchorDate('UTC')
@@ -601,7 +578,7 @@ describe('5.5 premium planner against real PostgreSQL and real HTTP', () => {
   })
 
   it('5.5-INT-07 rejects a stale reshuffle version with the real 409 and leaves the real row untouched', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const { userId, locationId } = await arrangeUser('reshuffle-conflict')
     const anchorDate = computeAnchorDate('UTC')

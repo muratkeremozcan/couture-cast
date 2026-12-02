@@ -2,78 +2,49 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-66-one-app-shell-and-visual-system
 // Story CC-7.9 D9: the shell's strings (the top bar's back label and the error and not-found
 // screens) ship in all ten mobile locales, translated, with the same placeholders.
+import {
+  emptyKeys,
+  flattenCatalog,
+  keyTreeDiff,
+  placeholderMismatches,
+  untranslatedKeys,
+} from '@couture/utils/testing/locale-parity'
 import { describe, expect, it } from 'vitest'
-import deDE from '../../assets/locales/de-DE.json'
-import enCA from '../../assets/locales/en-CA.json'
-import enUS from '../../assets/locales/en-US.json'
-import es419 from '../../assets/locales/es-419.json'
-import frCA from '../../assets/locales/fr-CA.json'
-import frFR from '../../assets/locales/fr-FR.json'
-import itIT from '../../assets/locales/it-IT.json'
-import ptBR from '../../assets/locales/pt-BR.json'
-import ptPT from '../../assets/locales/pt-PT.json'
-import trTR from '../../assets/locales/tr-TR.json'
 
-type Catalog = Record<string, unknown>
-
-const CATALOGS: Record<string, Catalog> = {
-  'en-US': enUS as Catalog,
-  'en-CA': enCA as Catalog,
-  'de-DE': deDE as Catalog,
-  'es-419': es419 as Catalog,
-  'fr-CA': frCA as Catalog,
-  'fr-FR': frFR as Catalog,
-  'it-IT': itIT as Catalog,
-  'pt-BR': ptBR as Catalog,
-  'pt-PT': ptPT as Catalog,
-  'tr-TR': trTR as Catalog,
-}
+import {
+  LOCALE_CATALOGS as CATALOGS,
+  NON_ENGLISH_LOCALES,
+  SUPPORTED_LOCALES,
+} from './testing/locale-catalogs'
 
 /** Every `shell.*` string, keyed by its dotted path under `shell`. */
-function shellStrings(node: unknown, prefix = ''): Map<string, string> {
-  const strings = new Map<string, string>()
-  if (typeof node !== 'object' || node === null) return strings
-  for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
-    if (typeof value === 'string') strings.set(`${prefix}${key}`, value)
-    else
-      for (const entry of shellStrings(value, `${prefix}${key}.`)) strings.set(...entry)
-  }
-  return strings
-}
+const shellStrings = (locale: (typeof SUPPORTED_LOCALES)[number]) =>
+  flattenCatalog(CATALOGS[locale].shell)
 
-const placeholders = (value: string) =>
-  [...value.matchAll(/{{\s*(\w+)\s*}}/g)].map((match) => match[1])
-const reference = shellStrings(CATALOGS['en-US']?.shell)
-const LOCALES = Object.keys(CATALOGS)
+const reference = shellStrings('en-US')
 
 describe('7.9 shell strings (mobile)', () => {
   it('7.9-I18N-MOB-SHELL-01 holds the back label in en-US', () => {
     expect(reference.get('back')).toBe('Back')
   })
 
-  it.each(LOCALES)(
+  it.each(SUPPORTED_LOCALES)(
     '7.9-I18N-MOB-SHELL-02 %s carries every shell key, non-empty, with the same placeholders',
     (locale) => {
-      const catalog = shellStrings(CATALOGS[locale]?.shell)
-      expect([...catalog.keys()].sort()).toEqual([...reference.keys()].sort())
-      for (const [key, english] of reference) {
-        const value = catalog.get(key) ?? ''
-        expect(value.trim().length, `${locale}.shell.${key}`).toBeGreaterThan(0)
-        expect(placeholders(value), `${locale}.shell.${key}`).toEqual(
-          placeholders(english)
-        )
-      }
+      const catalog = shellStrings(locale)
+      expect(keyTreeDiff(reference, catalog)).toEqual({ missing: [], extra: [] })
+      expect(emptyKeys(catalog), `${locale}.shell empty values`).toEqual([])
+      expect(
+        placeholderMismatches(reference, catalog, { ordered: true }),
+        `${locale}.shell placeholders`
+      ).toEqual([])
     }
   )
 
-  it.each(LOCALES.filter((locale) => !locale.startsWith('en-')))(
+  it.each(NON_ENGLISH_LOCALES)(
     '7.9-I18N-MOB-SHELL-03 %s translates every shell string',
     (locale) => {
-      const catalog = shellStrings(CATALOGS[locale]?.shell)
-      const untranslated = [...reference].filter(
-        ([key, english]) => catalog.get(key) === english
-      )
-      expect(untranslated.map(([key]) => key)).toEqual([])
+      expect(untranslatedKeys(reference, shellStrings(locale), locale)).toEqual([])
     }
   )
 })

@@ -11,10 +11,7 @@ import { PrismaClient } from '@prisma/client'
 import type { ApiRequestFixtureParams } from '@seontechnologies/playwright-utils/api-request'
 import type { InterceptNetworkCallFn } from '@seontechnologies/playwright-utils/intercept-network-call'
 import { log } from '@seontechnologies/playwright-utils/log'
-import {
-  type OutfitCapsuleContract,
-  signupResponseSchema,
-} from '@couture/api-client/contracts/http'
+import type { OutfitCapsuleContract } from '@couture/api-client/contracts/http'
 import {
   capsuleTest as test,
   createCapsuleForTest,
@@ -27,6 +24,7 @@ import { waitForAccessibilityReady } from '../support/helpers/accessibility'
 import { buildUniqueId, isNonLocalEnvironment } from '../support/helpers/api-test'
 import { seedWebSession } from '../support/helpers/commerce-session'
 import { localE2EAccessToken } from '../support/helpers/local-e2e-token'
+import { signUpVerifiedMember } from '../support/helpers/verified-signup'
 import {
   cleanupWardrobeUserTestData,
   localPlaywrightDatabaseUrl,
@@ -129,17 +127,12 @@ test.describe('Wardrobe capsule repair and lifecycle', () => {
       isNonLocalEnvironment(testInfo),
       'Arranges its garments in the local database.'
     )
-    const signup = await apiRequest({
-      method: 'POST',
-      path: '/api/v1/auth/signup',
-      baseUrl: environment.apiBaseUrl,
-      body: {
-        email: `${buildUniqueId('capsule-repair', testInfo)}@example.test`,
-        birthdate: '1990-06-15',
-      },
+    // Story 8.1: the account is created from a verified identity through the finish step.
+    const { userId } = await signUpVerifiedMember({
+      apiBaseUrl: environment.apiBaseUrl,
+      email: `${buildUniqueId('capsule-repair', testInfo)}@synthetic.test`,
+      birthdate: '1990-06-15',
     })
-    expect(signup.status).toBe(201)
-    const { userId } = signupResponseSchema.parse(signup.body)
     const accessToken = localE2EAccessToken(userId)
     const headers = { Authorization: `Bearer ${accessToken}` }
     type ArrangedGarment = LibraryGarment & { category: 'top' | 'bottom' | 'shoes' }

@@ -100,7 +100,7 @@ later story does not have to rediscover the reasoning.
   settings is never reachable without a session, so an unused key there would be
   dead weight added only to satisfy symmetry.
 
-- **Pact provider verification has a pre-existing Linux flake at roughly 3 runs
+- **Closed by Story CC-8.7 (PR #342).** **Pact provider verification has a pre-existing Linux flake at roughly 3 runs
   in 42.** Signature: "request was expected but not received" on any Story 4.2
   smart-tag interaction (observed on both `PATCH /api/v1/wardrobe/garments/.../tags`
   and `POST .../suggest-tags`). First seen on run 31414118678 on 2026-08-10,
@@ -123,13 +123,13 @@ its scope. Each records what was narrowed and why.
   by the runbook's staged smoke gate (recorded in
   `premium-release-checklist.md`), not by CI.
 
-- **No socket push for entitlement changes.** Polling (bounded 5s/2-minute
+- **No socket push for entitlement changes.** Resolved by CC-8.5 in PR #338 (2026-12-01): a content-free `premium:update` on the `/premium` namespace of `/api/realtime` (`apps/api/src/realtime/premium-realtime.ts`) rings the member's own sockets when their recorded premium head changes; web and native re-read their GETs, and the bounded poll stays the fallback. Original note: Polling (bounded 5s/2-minute
   client poll) plus the refresh endpoint meets the 2-minute AC. A
   `premium:update` socket event would tighten UX after webhook-driven changes
   (e.g. Ask-to-Buy approvals landing hours later) but is not required by any
   AC.
 
-- **Stripe-sourced `will_renew` display shortcut.** RevenueCat documents up to
+- **Stripe-sourced `will_renew` display shortcut.** Resolved by CC-8.5 in PR #338 (2026-12-01): `PremiumEntitlementService.getEntitlementForDisplay` shows `willRenew: false` when the member's only live Stripe subscription's newest recorded event projects `cancelAtPeriodEnd: true` (any ambiguity answers the row), and writes nothing. Original note: RevenueCat documents up to
   ~2 hours for Stripe-sourced cancellation sync. The web portal-return copy
   sets that expectation; a faster path would read our own recorded
   `customer.subscription.updated` BillingEvents to display `willRenew: false`
@@ -151,7 +151,7 @@ its scope. Each records what was narrowed and why.
 
 ### Added during the story 5.2 test-quality review (2026-08-13)
 
-- **Locale-parity scaffolding is duplicated across four i18n specs.** The
+- **Closed by Story CC-8.7 (PR #342).** **Locale-parity scaffolding is duplicated across four i18n specs.** The
   `SUPPORTED_LOCALES`/catalog map, flatten, placeholder check, cognate
   allowlist, and tree selector appear nearly verbatim in
   `apps/{web,mobile}/src/i18n/{commerce,premium}-locales.spec.ts` (~80 lines
@@ -159,7 +159,7 @@ its scope. Each records what was narrowed and why.
   collapse all four. Cross-surface harness work; no registry row; not owned by
   any single story.
 
-- **The premium integration suites duplicate their bootstrap.** The
+- **Closed by Story CC-8.7 (PR #342).** **The premium integration suites duplicate their bootstrap.** The
   `databaseUrl` fallback, `probeSchema`, and `requireSchema` trio appears in all
   four `apps/api/integration/premium-*.integration.spec.ts` files, and the
   identical `RequestAuthGuard` override (the `Bearer premium-test:<id>` parser)
@@ -234,7 +234,7 @@ forgotten.
   web CSS layer and the mobile StyleSheet, with the contrast specs kept as the
   drift detector.
 
-- **Winter Metallic's real two-stop gradient.** Decision 2.
+- **Winter Metallic's real two-stop gradient.** Resolved by CC-8.5 in PR #338 (2026-12-01): `cardBg` is a stop list (`CardBackgroundStops`) on both surfaces; web layers `--cc-theme-card-bg-image` over the Ice solid and native paints `ThemeCardSurface` with `expo-linear-gradient`. Original note: Decision 2.
   `ux-color-themes.html:57` renders that card preview as
   `linear-gradient(135deg,#F7FBFF,#E9EDF6)`. Neither carrier can hold a
   gradient: web's `--theme-card-bg` is a single custom property, mobile's
@@ -248,7 +248,7 @@ forgotten.
   gradient renderer on mobile and reshaping `cardBg` into a stop list on both
   surfaces.
 
-- **The last inline `contrastRatio` duplicate in
+- **Closed by Story CC-8.7 (PR #342).** **The last inline `contrastRatio` duplicate in
   `playwright/tests/accessibility-hardening.spec.ts:131`.** The docblock at
   `playwright/support/helpers/accessibility.ts:80-82` records why it was left
   alone before this story: that spec gates every primary route, so it was not
@@ -307,7 +307,7 @@ forgotten.
   `nullablePremiumThemeKeySchema` publishes a finished `enum` array of its own —
   so new contracts have a pattern to copy in the meantime.
 
-- **The web section's `load_failed` state has no retry control.** A transient
+- **The web section's `load_failed` state has no retry control.** Resolved by CC-8.5 in PR #338 (2026-12-01): both web sections offer the `session.retry` control on a failed read and read again. Original note: A transient
   failure on the initial GET leaves an entitled subscriber unable to reach their
   palettes again without a full page reload: the effect's only dependency is the
   translated error string, which is fixed for the session. `SubscriptionSection`
@@ -316,7 +316,7 @@ forgotten.
   affordance designed and translated across ten catalogs.
 
 - **Two OpenAPI components are registered and referenced by nothing, so the SDK
-  carries four spellings of one palette enum.** `packages/api-client/src/contracts/http/premium-theme.ts`
+  carries four spellings of one palette enum.** Resolved by CC-8.5 in PR #338 (2026-12-01): the responses `$ref` `PremiumTheme`, every palette field references `PremiumThemeKey`, and the SDK keeps one palette enum. Original note: `packages/api-client/src/contracts/http/premium-theme.ts`
   registers `PremiumThemeKey` and `PremiumTheme`, but `PremiumThemeResponse` and
   `UpdatePremiumThemeResponse` inline their own copy of the object rather than
   `$ref`-ing the registered handle, so the generated models hold
@@ -328,7 +328,10 @@ forgotten.
   conversation of its own and has nothing to do with this story's behaviour.
 
 - **Two `apps/api` integration runs against one PostgreSQL fail each other.**
-  Recorded in `_bmad-output/project-knowledge/development-guide.md` with the
+  Resolved by CC-8.6 in PR #341 (2026-12-01): the offer, click and webhook specs read back only the rows
+  their run created, CI runs them as two concurrent processes on one database
+  (`scripts/ci/commerce-concurrency-check.mjs`), and the "run one at a time" note left the
+  development guide. Original note: Recorded in `_bmad-output/project-knowledge/development-guide.md` with the
   remedy "run one at a time", which leaves a live false-failure source for anyone
   who forgets. The affected specs (`commerce-affiliate-offers`,
   `commerce-affiliate-clicks`, `commerce-affiliate-webhook`) assert on rows and
@@ -412,7 +415,7 @@ cross-referencing:
   review landed. Splitting it here too would have raced that work rather than
   helped it. Left for that wave.
 
-- **The `requireSchema()`/`context.skip()` pattern silently turns a missing or
+- **Closed by Story CC-8.7 (PR #342).** **The `requireSchema()`/`context.skip()` pattern silently turns a missing or
   unmigrated schema into a green, assertion-free suite.** Codex's review flagged
   this correctly on `premium-theme.integration.spec.ts:92-98`: `beforeAll` probes
   the schema, and every test does `if (!requireSchema(context)) return` before
@@ -596,7 +599,7 @@ recommendation_id, minute)` and a client that can choose the third column can
   `playwright/tests/palette-advisor.spec.ts` against the seeded entitled user with
   the worker live).
 
-- **A pre-existing Pact consumer flake is still unfixed**, and it failed two CI
+- **Closed by Story CC-8.7 (PR #342).** **A pre-existing Pact consumer flake is still unfixed**, and it failed two CI
   runs on this branch. Both failures are in `web-api-client.pacttest.ts`,
   reporting `The following request was expected but not received`, and both are
   on `/api/v1/personalization/comfort` — but on DIFFERENT interactions and
@@ -944,6 +947,10 @@ open item without waiting for the story to close.
   fourth is the fixture-identification entry below.
 
 - **Test fixture rows are not identifiable, so "whose row is this" is a guess.**
+  Resolved by CC-8.6 in PR #341 (2026-12-01): every ephemeral account uses `@synthetic.test` with its
+  tier prefix as the label (`syntheticEmail`), the seed keeps `@example.com`, and
+  `npm run db:sweep-synthetic` deletes local namespace accounts with their rows, storage
+  objects and Auth users. Original note:
   Today the only way to separate a seeded row from a leaked one was reading
   `image_byte_size` off it: `102400` is the factory default
   (`packages/testing/src/factories/community.factory.ts:123`), and other values
@@ -1128,6 +1135,10 @@ open item without waiting for the story to close.
   6.1's scope and deliberately not added now.
 
   **Amended 2026-09-05: the unbounded thing is accounts, and it is arithmetic.**
+  Resolved by CC-8.6 in PR #341 (2026-12-01): every new test account, k6 included (`k6-*@synthetic.test`),
+  lands in the namespace, and `npm run db:sweep-synthetic` collects it. Accounts already
+  created under `@k6.couturecast.test` or another legacy domain are not swept: the sweep
+  matches only the exact `synthetic.test` domain. Original note:
   Measured on this machine by the session that ran the gate, and reported here
   rather than re-run: one full `npm run validate` added 38 accounts and zero
   durable posts. The user count moved 1296 to 1325 while `@example.com` stayed

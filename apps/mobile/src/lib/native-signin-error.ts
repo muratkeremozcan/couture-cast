@@ -10,6 +10,8 @@ export type NativeSignInFailure =
   | 'unavailable'
   // A teen the guardian lock refuses until a guardian approves or re-approves.
   | 'awaiting_guardian'
+  // Story 8.1: a verified address with no account yet; the finish step asks the birthdate.
+  | 'needs_birthdate'
 export class NativeSignInError extends Error {
   constructor(
     readonly reason: NativeSignInFailure,

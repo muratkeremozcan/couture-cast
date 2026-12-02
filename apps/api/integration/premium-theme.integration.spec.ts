@@ -1,7 +1,7 @@
 import 'reflect-metadata'
 import { randomUUID } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
-import { UnauthorizedException, type INestApplication } from '@nestjs/common'
+import type { INestApplication } from '@nestjs/common'
 import { Test, type TestingModule } from '@nestjs/testing'
 import request from 'supertest'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,12 +11,13 @@ import {
   createPremiumEntitlement,
 } from '@couture/testing'
 import { RequestAuthGuard } from '../src/modules/auth/security.guards.js'
-import type { AuthenticatedRequest } from '../src/modules/auth/security.types.js'
 import { CommerceModule } from '../src/modules/commerce/commerce.module.js'
 import { FeatureFlagsWarmup } from '../src/modules/feature-flags/feature-flags.warmup.js'
 import { FeatureFlagsService } from '../src/modules/feature-flags/feature-flags.service.js'
 import { TelemetryService } from '../src/modules/telemetry/telemetry.service.js'
 import { deleteMembers } from './helpers/privacy-guards.js'
+import { createSchemaGate, integrationDatabaseUrl } from './helpers/schema-gate.js'
+import { premiumTestGuardOverride, premiumTestToken } from './helpers/premium-auth.js'
 
 /**
  * Story 5.3 follow-up: closes `deferred-work.md`'s "5.3-INT-001 and
@@ -66,38 +67,11 @@ import { deleteMembers } from './helpers/privacy-guards.js'
  * against a live database.
  */
 
-const databaseUrl =
-  process.env.INTEGRATION_TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
+const prisma = new PrismaClient({
+  datasources: { db: { url: integrationDatabaseUrl() } },
+})
 
-const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
-
-let schemaReady = false
-
-async function probeSchema(): Promise<void> {
-  try {
-    await prisma.$queryRaw`SELECT 1 FROM "PremiumThemePreference" LIMIT 1`
-    await prisma.$queryRaw`SELECT 1 FROM "PremiumEntitlement" LIMIT 1`
-    schemaReady = true
-  } catch (error) {
-    schemaReady = false
-    // eslint-disable-next-line no-console
-    console.warn(
-      '[premium-theme.integration] Skipped: could not query the Story 5.3 theme schema. ' +
-        'If the schema is missing, run `npm run db:migrate`. Underlying error:',
-      error
-    )
-  }
-}
-
-function requireSchema(context: { skip: () => void }): boolean {
-  if (!schemaReady) {
-    context.skip()
-    return false
-  }
-  return true
-}
+const schema = createSchemaGate('premium-theme.integration')
 
 const ROUTE = '/api/v1/commerce/premium/theme'
 
@@ -142,24 +116,7 @@ describe('5.3 premium theme preference against real PostgreSQL and real HTTP', (
   const featureFlags = { getFeatureFlag: vi.fn() }
   const telemetry = { captureEvent: vi.fn() }
 
-  const tokenFor = (id: string) => `Bearer premium-test:${id}`
-
-  function guardOverride() {
-    return {
-      canActivate: (context: {
-        switchToHttp: () => { getRequest: () => AuthenticatedRequest }
-      }) => {
-        const req = context.switchToHttp().getRequest()
-        const header = req.headers.authorization ?? ''
-        const match = /^Bearer premium-test:(.+)$/.exec(header)
-        if (!match || !match[1]) {
-          throw new UnauthorizedException('Missing or invalid bearer token')
-        }
-        req.auth = { token: header, userId: match[1], role: 'guardian' }
-        return true
-      },
-    }
-  }
+  const tokenFor = premiumTestToken
 
   /**
    * Builds one fully independent Nest application over the REAL
@@ -179,7 +136,7 @@ describe('5.3 premium theme preference against real PostgreSQL and real HTTP', (
       .overrideProvider(TelemetryService)
       .useValue(telemetry)
       .overrideGuard(RequestAuthGuard)
-      .useValue(guardOverride())
+      .useValue(premiumTestGuardOverride())
       .compile()
 
     const nestApp = moduleFixture.createNestApplication()
@@ -224,8 +181,8 @@ describe('5.3 premium theme preference against real PostgreSQL and real HTTP', (
   }
 
   beforeAll(async () => {
-    await probeSchema()
-    if (!schemaReady) return
+    await schema.probeTables(prisma, ['PremiumThemePreference', 'PremiumEntitlement'])
+    if (!schema.ready) return
 
     const user = await prisma.user.create({
       data: { email: `${namespace}@synthetic.test` },
@@ -239,14 +196,14 @@ describe('5.3 premium theme preference against real PostgreSQL and real HTTP', (
     // the same real database -- backing a second, independently compiled Nest
     // app. See the docblock: this is what "drop the app / open a fresh one"
     // proves in a suite that also needs `app` alive for other tests.
-    prisma2 = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+    prisma2 = new PrismaClient({ datasources: { db: { url: integrationDatabaseUrl() } } })
     app2 = await buildApp(prisma2)
   })
 
   beforeEach(async () => {
     featureFlags.getFeatureFlag.mockReset().mockResolvedValue(true)
     telemetry.captureEvent.mockReset().mockResolvedValue(undefined)
-    if (schemaReady) {
+    if (schema.ready) {
       // Clean slate per test: the row is user-scoped and unique on user_id,
       // so a prior test's write would otherwise leak into the next test's
       // first GET.
@@ -261,7 +218,7 @@ describe('5.3 premium theme preference against real PostgreSQL and real HTTP', (
     if (app2) {
       await app2.close()
     }
-    if (schemaReady) {
+    if (schema.ready) {
       await prisma.premiumThemePreference.deleteMany({ where: { user_id: userId } })
       await prisma.premiumEntitlement.deleteMany({ where: { user_id: userId } })
       // Unlike premium-subscription.integration.spec.ts's users, this suite's
@@ -275,7 +232,7 @@ describe('5.3 premium theme preference against real PostgreSQL and real HTTP', (
   })
 
   it('5.3-INT-001 persists a PUT across a fresh app/connection and re-GET returns the same theme (P0, AC 3)', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const putResponse = await putTheme(app, userId, { theme: 'jewel_radiance' })
     expect(putResponse.status).toBe(200)
@@ -304,7 +261,7 @@ describe('5.3 premium theme preference against real PostgreSQL and real HTTP', (
   })
 
   it('5.3-INT-002 a palette written by one request is read correctly by a different, independent request for the same user (P1)', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     // Simulates "web wrote it, mobile reads it": there is no separate mobile
     // client in the API tier (Task 6 cancelled), so the proof is a PUT
@@ -321,7 +278,7 @@ describe('5.3 premium theme preference against real PostgreSQL and real HTTP', (
   })
 
   it('reset semantics (Decision 8): PUT { theme: null } leaves exactly one row with theme = null, never a delete', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const initial = await putTheme(app, userId, { theme: 'winter_metallic' })
     expect(initial.status).toBe(200)
@@ -353,7 +310,7 @@ describe('5.3 premium theme preference against real PostgreSQL and real HTTP', (
   })
 
   it('updated_at moves between an initial PUT and a second PUT with a different value', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const first = await putTheme(app, userId, { theme: 'jewel_radiance' })
     expect(first.status).toBe(200)
@@ -375,7 +332,7 @@ describe('5.3 premium theme preference against real PostgreSQL and real HTTP', (
   })
 
   it('updated_at also moves on a PUT that resubmits the already-stored value (documents the real Prisma upsert behavior)', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     const first = await putTheme(app, userId, { theme: 'jewel_radiance' })
     expect(first.status).toBe(200)

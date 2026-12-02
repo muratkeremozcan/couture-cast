@@ -10,7 +10,12 @@ package root for factories and `@couture/testing/cleanup` for manual cleanup reg
 
 ```ts
 import { afterEach, describe, expect, it } from 'vitest'
-import { cleanup, createTeenUser, createWardrobeItem } from '@couture/testing'
+import {
+  cleanup,
+  createTeenUser,
+  createWardrobeItem,
+  syntheticEmail,
+} from '@couture/testing'
 import { registerForCleanup } from '@couture/testing/cleanup'
 
 afterEach(async () => {
@@ -19,7 +24,7 @@ afterEach(async () => {
 
 it('creates a wardrobe item for a teen', async () => {
   const teen = await createTeenUser(
-    { age: 15, email: 'template-teen@example.com' },
+    { age: 15, email: syntheticEmail('template-teen-') },
     { persist: true, prisma }
   )
 
@@ -72,7 +77,7 @@ Persist only when the test actually needs database rows:
 
 ```ts
 const persistedTeen = await createTeenUser(
-  { age: 15, email: 'teen15@example.com' },
+  { age: 15, email: syntheticEmail('teen15-') },
   { persist: true, prisma }
 )
 ```
@@ -81,15 +86,25 @@ const persistedTeen = await createTeenUser(
 
 ### User factories
 
+Every account a test creates uses the `@synthetic.test` domain so `npm run db:sweep-synthetic`
+can collect it. The factories default to `fx-<uuid>@synthetic.test`; an explicit address comes
+from `syntheticEmail(label)`, which appends a UUID to the label. `isSyntheticEmail(email)` is
+the exact, case-insensitive match the sweep uses. Seed accounts stay on `@example.com`.
+
 Use `createUser()` for generic fixtures, `createTeenUser()` for the teen path, and
 `createGuardianUser()` for guardian-specific setup.
 
 ```ts
-import { createGuardianUser, createTeenUser, createUser } from '@couture/testing'
+import {
+  createGuardianUser,
+  createTeenUser,
+  createUser,
+  syntheticEmail,
+} from '@couture/testing'
 
 const user = createUser()
 const teen = createTeenUser({ age: 14, profilePreferences: { onboarding_state: 'new' } })
-const guardian = createGuardianUser({ email: 'guardian@example.com' })
+const guardian = createGuardianUser({ email: syntheticEmail('guardian-') })
 ```
 
 ### Wardrobe item factory
@@ -152,6 +167,7 @@ import {
   cleanup,
   createTeenUser,
   createWardrobeItem,
+  syntheticEmail,
 } from '@couture/testing'
 import { registerForCleanup } from '@couture/testing/cleanup'
 
@@ -162,7 +178,7 @@ afterEach(async () => {
 it('creates a wardrobe item for a teen', async () => {
   const teenFixture = createTeenUser({
     age: 15,
-    email: 'cleanup-teen@example.com',
+    email: syntheticEmail('cleanup-teen-'),
   })
 
   const teen = await prisma.user.create({

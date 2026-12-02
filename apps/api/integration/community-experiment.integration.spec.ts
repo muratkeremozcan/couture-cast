@@ -44,39 +44,13 @@ import { CommunityService } from '../src/modules/community/community.service.js'
 import { InMemoryCommunityStorage } from '../src/modules/community/community-storage.fake.js'
 import { resolveCommunityExperimentVariant } from '../src/modules/community/community-analytics.js'
 import { deleteMembers, deletePosts } from './helpers/privacy-guards.js'
+import { createSchemaGate, integrationDatabaseUrl } from './helpers/schema-gate.js'
 
-const databaseUrl =
-  process.env.INTEGRATION_TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
+const prisma = new PrismaClient({
+  datasources: { db: { url: integrationDatabaseUrl() } },
+})
 
-const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
-
-let schemaReady = false
-
-async function probeSchema(): Promise<void> {
-  try {
-    await prisma.$queryRaw`SELECT 1 FROM "LookbookPost" LIMIT 1`
-    await prisma.$queryRaw`SELECT 1 FROM "SavedLocation" LIMIT 1`
-    schemaReady = true
-  } catch (error) {
-    schemaReady = false
-    // eslint-disable-next-line no-console
-    console.warn(
-      '[community-experiment] Skipped: could not query the Story 6.1 community schema. ' +
-        'Run `npm run db:migrate` against the integration database. Underlying error:',
-      error
-    )
-  }
-}
-
-function requireSchema(context: { skip: () => void }): boolean {
-  if (!schemaReady) {
-    context.skip()
-    return false
-  }
-  return true
-}
+const schema = createSchemaGate('community-experiment.integration')
 
 const namespace = `community-experiment-${randomUUID().slice(0, 8)}`
 const LOCATION_KEY = `${namespace}-location`
@@ -202,8 +176,8 @@ async function seedPost(band: ClimateBand, label: string): Promise<string> {
 }
 
 beforeAll(async () => {
-  await probeSchema()
-  if (!schemaReady) return
+  await schema.probeTables(prisma, ['LookbookPost', 'SavedLocation'])
+  if (!schema.ready) return
 
   // Ask the real classifier what this weather is, rather than asserting a band
   // the thresholds might legitimately move.
@@ -271,7 +245,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  if (schemaReady) {
+  if (schema.ready) {
     const owned = { user: { email: { startsWith: namespace } } }
     await prisma.communityModerationOutbox.deleteMany({
       where: { post: { user: { email: { startsWith: namespace } } } },
@@ -289,7 +263,7 @@ afterAll(async () => {
 
 describe('6.1 community feed experiment arms', () => {
   it('6.1-INT-070 serves band-filtered rows to the auto arm and unfiltered rows to the all arm', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     // The identical request from both viewers. Everything that differs in the
     // responses is caused by the assignment and nothing else.
@@ -392,7 +366,7 @@ describe('6.1 community feed experiment arms', () => {
     }
 
     it('6.1-INT-073 refuses page two when the resolved band changed mid-scroll', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const cursor = await firstPageCursor()
 
@@ -422,7 +396,7 @@ describe('6.1 community feed experiment arms', () => {
     })
 
     it('6.1-INT-074 refuses page two when band resolution fails rather than serving it unfiltered', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // THE null-VERSUS-undefined CASE. Resolution failing drops the filter, so
       // a service that passed `undefined` here would skip the check and hand the
@@ -461,7 +435,7 @@ describe('6.1 community feed experiment arms', () => {
     })
 
     it('6.1-INT-075 continues paging when the band did not change', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // The control. Two refusals with nothing that succeeds would prove only
       // that something rejects cursors, not that the band is what decides.
@@ -501,7 +475,7 @@ describe('6.1 community feed experiment arms', () => {
   })
 
   it('6.1-INT-071 keeps a viewer in the same arm across repeated requests', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     // Assignment is a pure function of the user id, so it has to be stable: an
     // arm that were redrawn per request would scramble the experiment and, worse,
@@ -524,7 +498,7 @@ describe('6.1 community feed experiment arms', () => {
   })
 
   it('6.1-INT-072 honours an explicit mode over the assignment for both arms', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
 
     // The experiment only decides what `auto` means. A viewer who explicitly
     // picks a band gets that band whichever arm they are in, or the chips would

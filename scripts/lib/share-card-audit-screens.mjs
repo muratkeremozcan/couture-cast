@@ -46,7 +46,7 @@ export const PRIVATE_TEXT = Object.freeze([
   SECRET_TEXT,
   LOCAL_PATH,
   EMAIL,
-  /eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.|access_token|refresh_token|service_role|@example\.test|@cc68\.test/i,
+  /eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.|access_token|refresh_token|service_role|@synthetic\.test|@example\.test|@cc68\.test/i,
 ])
 // The text chunks, and how much a compressed chunk (zTXt, iTXt, iCCP) may inflate to.
 const TEXT_CHUNKS = new Set(['tEXt', 'zTXt', 'iTXt'])

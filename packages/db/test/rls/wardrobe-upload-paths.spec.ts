@@ -84,7 +84,7 @@ describe.concurrent('member writes on wardrobe upload rows', () => {
           // An admin claim reaches every row through the read policy, and still writes none.
           await withRole(
             'authenticated',
-            buildClaims(`admin-${randomUUID()}@example.com`, 'admin'),
+            buildClaims(`admin-${randomUUID()}@synthetic.test`, 'admin'),
             async (client) => {
               await expectPermissionDenied(
                 client,
@@ -198,15 +198,15 @@ describe.concurrent('member writes on wardrobe upload rows', () => {
 
         expect(await readable(buildClaims(seeded.teenEmail, 'teen'))).toEqual([finalKey])
         expect(
-          await readable(buildClaims(`admin-${randomUUID()}@example.com`, 'admin'))
+          await readable(buildClaims(`admin-${randomUUID()}@synthetic.test`, 'admin'))
         ).toEqual([finalKey])
         expect(
           await readable(
-            buildClaims(`moderator-${randomUUID()}@example.com`, 'moderator')
+            buildClaims(`moderator-${randomUUID()}@synthetic.test`, 'moderator')
           )
         ).toEqual([finalKey])
         expect(
-          await readable(buildClaims(`other-${randomUUID()}@example.com`, 'teen'))
+          await readable(buildClaims(`other-${randomUUID()}@synthetic.test`, 'teen'))
         ).toEqual([])
       } finally {
         await client.query('ROLLBACK')

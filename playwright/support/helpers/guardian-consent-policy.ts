@@ -23,8 +23,10 @@ export const CONSENT_OFF_ONLY =
  * How many @consent-required tests the default local suite holds (outside the real-session
  * specs, which have their own count in scripts/e2e-real-session/harness.mjs). Both runs are
  * checked against it (consent-lane-report.ts), so adding or losing one fails until this moves.
+ * Story 8.1 AC7: the browser acceptance moved to guardian-accept-real-session.spec.ts (minus
+ * one) and guardian-consent-lifecycle gained the two caller-check cases (plus two): 9 to 10.
  */
-export const EXPECTED_CONSENT_REQUIRED_E2E_TESTS = 9
+export const EXPECTED_CONSENT_REQUIRED_E2E_TESTS = 10
 
 /**
  * The file filter `npm run test:pw-consent` passes: every spec but the real-session ones,

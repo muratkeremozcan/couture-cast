@@ -18,42 +18,26 @@
 // All non-English values are machine-translation drafts pending human review before
 // release (AC 8 / PRD NFR Localization 1). The parity checks hold the tree together
 // until that review lands.
+import {
+  emptyKeys,
+  flattenCatalog,
+  keyTreeDiff,
+  placeholderMismatches,
+  untranslatedKeys,
+} from '@couture/utils/testing/locale-parity'
 import { describe, expect, it } from 'vitest'
 import {
   listAdvisorRuleEntries,
   PALETTE_ADVISOR_LOCALE_KEYS,
 } from '@couture/api-client/contracts/http'
-import { SUPPORTED_LOCALES, type SupportedLocale } from './index'
-
-import deDE from './locales/de-DE.json'
-import enCA from './locales/en-CA.json'
-import enUS from './locales/en-US.json'
-import es419 from './locales/es-419.json'
-import frCA from './locales/fr-CA.json'
-import frFR from './locales/fr-FR.json'
-import itIT from './locales/it-IT.json'
-import ptBR from './locales/pt-BR.json'
-import ptPT from './locales/pt-PT.json'
-import trTR from './locales/tr-TR.json'
-
-type Catalog = Record<string, unknown>
-
-const CATALOGS: Record<SupportedLocale, Catalog> = {
-  'en-US': enUS as Catalog,
-  'en-CA': enCA as Catalog,
-  'de-DE': deDE as Catalog,
-  'es-419': es419 as Catalog,
-  'fr-CA': frCA as Catalog,
-  'fr-FR': frFR as Catalog,
-  'it-IT': itIT as Catalog,
-  'pt-BR': ptBR as Catalog,
-  'pt-PT': ptPT as Catalog,
-  'tr-TR': trTR as Catalog,
-}
-
-const NON_ENGLISH_LOCALES = SUPPORTED_LOCALES.filter(
-  (locale) => !locale.startsWith('en-')
-)
+import {
+  ENGLISH_CATALOG,
+  LOCALE_CATALOGS as CATALOGS,
+  NON_ENGLISH_LOCALES,
+  SUPPORTED_LOCALES,
+  type Catalog,
+  type SupportedLocale,
+} from './testing/locale-catalogs'
 
 const KEY_PREFIX = 'commerce.premium.palette.'
 
@@ -82,30 +66,7 @@ function paletteTree(catalog: Catalog): Record<string, unknown> {
   return (premium.palette ?? {}) as Record<string, unknown>
 }
 
-function flatten(value: unknown, prefix = ''): Map<string, string> {
-  const out = new Map<string, string>()
-  if (typeof value !== 'object' || value === null) {
-    return out
-  }
-  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-    const path = prefix ? `${prefix}.${key}` : key
-    if (typeof child === 'object' && child !== null) {
-      for (const [nested, nestedValue] of flatten(child, path)) {
-        out.set(nested, nestedValue)
-      }
-    } else {
-      out.set(path, String(child))
-    }
-  }
-  return out
-}
-
-/** `{{token}}` placeholders must match exactly, or interpolation breaks. */
-function placeholders(value: string): string[] {
-  return [...value.matchAll(/\{\{(\w+)\}\}/g)].map((match) => match[1] ?? '').sort()
-}
-
-const reference = flatten(paletteTree(enUS as Catalog))
+const reference = flattenCatalog(paletteTree(ENGLISH_CATALOG))
 
 /** Every key the contract says this tree must carry, relative to `commerce.premium.palette.`. */
 const CONTRACT_KEYS = [
@@ -123,10 +84,12 @@ describe('5.4 palette advisor locale parity (web)', () => {
   })
 
   it('5.4-I18N-WEB-02 uses an identical key tree in every locale', () => {
-    const expected = [...reference.keys()].sort()
     for (const locale of SUPPORTED_LOCALES) {
-      const actual = [...flatten(paletteTree(CATALOGS[locale])).keys()].sort()
-      expect(actual, `${locale} key tree`).toEqual(expected)
+      const catalog = flattenCatalog(paletteTree(CATALOGS[locale]))
+      expect(keyTreeDiff(reference, catalog), `${locale} key tree`).toEqual({
+        missing: [],
+        extra: [],
+      })
     }
   })
 
@@ -144,35 +107,27 @@ describe('5.4 palette advisor locale parity (web)', () => {
 
   it('5.4-I18N-WEB-04 keeps interpolation placeholders identical across locales', () => {
     for (const locale of SUPPORTED_LOCALES) {
-      const catalog = flatten(paletteTree(CATALOGS[locale]))
-      for (const [key, englishValue] of reference) {
-        expect(placeholders(catalog.get(key) ?? ''), `${locale}.${key}`).toEqual(
-          placeholders(englishValue)
-        )
-      }
+      const catalog = flattenCatalog(paletteTree(CATALOGS[locale]))
+      expect(placeholderMismatches(reference, catalog), `${locale} placeholders`).toEqual(
+        []
+      )
     }
   })
 
   /** An untranslated value means the catalog silently fell back to English. */
   it('5.4-I18N-WEB-05 does not leave English values in non-English catalogs', () => {
     for (const locale of NON_ENGLISH_LOCALES) {
-      const catalog = flatten(paletteTree(CATALOGS[locale]))
-      const untranslated = [...reference.entries()]
-        .filter(([key, englishValue]) => {
-          if (APPROVED_COGNATES[key]?.includes(locale)) return false
-          return catalog.get(key) === englishValue
-        })
-        .map(([key]) => key)
-
-      expect(untranslated, `${locale} untranslated keys`).toEqual([])
+      const catalog = flattenCatalog(paletteTree(CATALOGS[locale]))
+      expect(
+        untranslatedKeys(reference, catalog, locale, APPROVED_COGNATES),
+        `${locale} untranslated keys`
+      ).toEqual([])
     }
   })
 
   it('5.4-I18N-WEB-06 never ships an empty string', () => {
     for (const locale of SUPPORTED_LOCALES) {
-      for (const [key, value] of flatten(paletteTree(CATALOGS[locale]))) {
-        expect(value.trim().length, `${locale}.${key}`).toBeGreaterThan(0)
-      }
+      expect(emptyKeys(flattenCatalog(paletteTree(CATALOGS[locale]))), locale).toEqual([])
     }
   })
 
@@ -198,7 +153,7 @@ describe('5.4 palette advisor locale parity (web)', () => {
     }
 
     for (const locale of SUPPORTED_LOCALES) {
-      const catalog = flatten(paletteTree(CATALOGS[locale]))
+      const catalog = flattenCatalog(paletteTree(CATALOGS[locale]))
       const disclosure = catalog.get('sponsored.disclosure') ?? ''
       expect(disclosure.length, `${locale} disclosure length`).toBeGreaterThan(100)
       expect(
@@ -223,7 +178,7 @@ describe('5.4 palette advisor locale parity (web)', () => {
    */
   it('5.4-I18N-WEB-08 keeps the consent copy substantive in every locale', () => {
     for (const locale of SUPPORTED_LOCALES) {
-      const catalog = flatten(paletteTree(CATALOGS[locale]))
+      const catalog = flattenCatalog(paletteTree(CATALOGS[locale]))
       const body = catalog.get('consent.body') ?? ''
       expect(body.length, `${locale} consent body length`).toBeGreaterThan(200)
       expect(
@@ -243,8 +198,8 @@ describe('5.4 palette advisor locale parity (web)', () => {
    * review; this is the check that makes that impossible to repeat.
    */
   it('5.4-I18N-WEB-09 uses Canadian spellings in en-CA and American ones in en-US', () => {
-    const ca = flatten(paletteTree(enCA as Catalog))
-    const us = flatten(paletteTree(enUS as Catalog))
+    const ca = flattenCatalog(paletteTree(CATALOGS['en-CA']))
+    const us = flattenCatalog(paletteTree(ENGLISH_CATALOG))
 
     for (const [locale, catalog, wrong] of [
       ['en-CA', ca, /\bcolors?\b|\banalyz|\bcentered\b|\bgray\b|\bJewelry\b/],

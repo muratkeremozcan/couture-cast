@@ -15,6 +15,8 @@ export declare const RAW_DIR: string
 export declare const DEFAULT_HARNESS_DIR: string
 export declare const ISOLATED_DATABASE_NAME: RegExp
 export declare const REAL_SESSION_EMAIL: RegExp
+export declare const LEGACY_REAL_SESSION_EMAIL: RegExp
+export declare function isRecordedRealSessionEmail(email: unknown): boolean
 export declare const RUN_STATE_FILES: readonly string[]
 export declare const OTP_MODES: readonly ['real-email', 'generated']
 

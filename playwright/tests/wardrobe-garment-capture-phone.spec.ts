@@ -36,7 +36,6 @@ import sharp from 'sharp'
 import {
   createGarmentItemResponseSchema,
   garmentListResponseSchema,
-  signupResponseSchema,
 } from '@couture/api-client/contracts/http'
 import { expect, test } from '../support/fixtures/merged-fixtures'
 import { resolveEnvironmentConfig } from '../config/environments'
@@ -44,6 +43,7 @@ import { waitForAccessibilityReady } from '../support/helpers/accessibility'
 import { buildUniqueId, isNonLocalEnvironment } from '../support/helpers/api-test'
 import { cleanupWardrobeUserTestData } from '../support/helpers/user-test-data'
 import { localE2EAccessToken } from '../support/helpers/local-e2e-token'
+import { signUpVerifiedMember } from '../support/helpers/verified-signup'
 import {
   PHONE_CAMERA_FRAME,
   writePhonePhoto,
@@ -133,22 +133,17 @@ phoneTest.describe('Garment capture on a phone', () => {
     hasTouch: true,
   })
 
-  phoneTest.beforeEach(async ({ apiRequest, cleanupState, page }, testInfo) => {
+  phoneTest.beforeEach(async ({ cleanupState, page }, testInfo) => {
     test.skip(
       isNonLocalEnvironment(testInfo),
       'The garment upload needs the supervised local API and wardrobe worker.'
     )
-    const signup = await apiRequest({
-      method: 'POST',
-      path: '/api/v1/auth/signup',
-      baseUrl: environment.apiBaseUrl,
-      body: {
-        email: `${buildUniqueId('garment-capture-phone', testInfo)}@example.test`,
-        birthdate: '1990-06-15',
-      },
+    // Story 8.1: the account is created from a verified identity through the finish step.
+    const { userId } = await signUpVerifiedMember({
+      apiBaseUrl: environment.apiBaseUrl,
+      email: `${buildUniqueId('garment-capture-phone', testInfo)}@synthetic.test`,
+      birthdate: '1990-06-15',
     })
-    expect(signup.status).toBe(201)
-    const { userId } = signupResponseSchema.parse(signup.body)
     const accessToken = localE2EAccessToken(userId)
     cleanupState.userId = userId
     cleanupState.accessToken = accessToken

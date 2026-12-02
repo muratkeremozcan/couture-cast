@@ -150,6 +150,8 @@ export type WebSignInFailure =
   | 'code_invalid'
   | 'unavailable'
   | 'awaiting_guardian'
+  /** Story 8.1: a verified address with no account yet; the finish step asks the birthdate. */
+  | 'needs_birthdate'
 export class WebSignInError extends Error {
   constructor(
     readonly reason: WebSignInFailure,
@@ -390,6 +392,8 @@ export async function requestWebOtp(email: string) {
   if (error) throw new WebSignInError('unavailable', 'Sign-in could not be started.')
 }
 export async function verifyWebOtp(email: string, token: string, fromPreview = false) {
+  // The code's session replaces any Google identity waiting on the finish step.
+  clearFederatedFinishMarker()
   const { data, error } = await webSupabase().auth.verifyOtp({
     email,
     token,
@@ -404,26 +408,12 @@ export async function verifyWebOtp(email: string, token: string, fromPreview = f
   try {
     await accept(data.session)
   } catch (failure) {
-    // A 401/403/404 account check is the server saying this identity has no account, unless
-    // the account is a teen the guardian lock refuses until a guardian approves.
-    if (sessionDenied(failure) && (await awaitingGuardian(data.session.access_token)))
-      throw new WebSignInError(
-        'awaiting_guardian',
-        'A guardian has to approve this account.'
-      )
-    throw new WebSignInError(
-      sessionDenied(failure) ? 'denied' : 'unavailable',
-      'Session verification is unavailable.'
-    )
+    // A 401/403/404 account check is the server saying this identity has no account; the
+    // signup status names a teen waiting on a guardian or an address with no account yet.
+    if (sessionDenied(failure)) throw await noAccountError(data.session.access_token)
+    throw new WebSignInError('unavailable', 'Session verification is unavailable.')
   }
-  if (!member) {
-    if (await awaitingGuardian(data.session.access_token))
-      throw new WebSignInError(
-        'awaiting_guardian',
-        'A guardian has to approve this account.'
-      )
-    throw new WebSignInError('denied', 'This account is unavailable.')
-  }
+  if (!member) throw await noAccountError(data.session.access_token)
   const needsInvitation = await needsGuardianInvitation(
     data.session.access_token,
     fromPreview
@@ -455,14 +445,35 @@ async function needsGuardianInvitation(accessToken: string, fromPreview: boolean
  * signed-in endpoint (the profile check included), or false when the status is anything else
  * or unknown. Only the identity-keyed status endpoint answers for such a teen.
  */
-async function awaitingGuardian(accessToken: string) {
-  try {
-    return (
-      (await fetchWebFederatedSignupStatus(accessToken)).status === 'awaiting_guardian'
+/**
+ * Why a verified identity has no usable account. Story 8.1: email signup verifies the code
+ * first, so `needs_birthdate` sends the person to the finish step, as Google does.
+ */
+async function noAccountError(accessToken: string) {
+  const status = await fetchWebFederatedSignupStatus(accessToken).then(
+    (response) => response.status,
+    () => null
+  )
+  if (status === 'awaiting_guardian')
+    return new WebSignInError(
+      'awaiting_guardian',
+      'A guardian has to approve this account.'
     )
-  } catch {
-    return false
-  }
+  if (status === 'needs_birthdate')
+    return new WebSignInError('needs_birthdate', 'This address has no account yet.')
+  // The code is spent and the session stored, so a status that could not be read is a
+  // temporary failure; the finish-step resume picks the session up on the next page.
+  if (status === null)
+    return new WebSignInError('unavailable', 'Session verification is unavailable.')
+  return new WebSignInError('denied', 'This account is unavailable.')
+}
+
+/**
+ * Story 8.1: an email code left a verified identity with no account. The marker carries the
+ * door and `from=preview` so a reload or a resume returns to the same finish step.
+ */
+export function rememberEmailFinishStep(from: 'preview' | null, door: SignInDoor) {
+  writeFederatedFinishMarker({ from, door })
 }
 
 /**
@@ -731,10 +742,15 @@ export async function resolveFederatedFinishRoute(): Promise<string | null> {
   return finishStepHref(marker?.from ?? null, marker?.door ?? 'signin')
 }
 
-/** The Google identity waiting on the finish step, or null when there is none. */
+/**
+ * The verified identity waiting on the finish step, or null when there is none. `emailCode`
+ * marks an identity that proved its address with an email code (Story 8.1), so the step
+ * stops talking about Google.
+ */
 export async function readWebFederatedIdentity(): Promise<{
   accessToken: string
   email: string | null
+  emailCode: boolean
 } | null> {
   if (localSignedOut) return null
   const { data, error } = await webSupabase().auth.getSession()
@@ -742,6 +758,7 @@ export async function readWebFederatedIdentity(): Promise<{
   return {
     accessToken: data.session.access_token,
     email: data.session.user.email ?? null,
+    emailCode: data.session.user.app_metadata?.provider === 'email',
   }
 }
 

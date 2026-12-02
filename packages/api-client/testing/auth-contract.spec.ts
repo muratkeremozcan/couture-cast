@@ -3,12 +3,14 @@
 import { describe, expect, it } from 'vitest'
 import {
   guardianConsentInputSchema,
-  signupInputSchema,
+  federatedSignupInputSchema,
   signupResponseSchema,
 } from '../src/contracts/http'
 
+// Story 8.1: the verified-identity signup body carries only the birthdate; the address comes
+// from the bearer.
 function signup(birthdate: string) {
-  return signupInputSchema.safeParse({ email: 'teen@example.test', birthdate })
+  return federatedSignupInputSchema.safeParse({ birthdate })
 }
 
 describe('signup birthdate contract', () => {
@@ -45,10 +47,12 @@ describe('signup birthdate contract', () => {
     }
   )
 
-  it('rejects a signup without a valid email', () => {
+  it('rejects an address in the body, so only the verified bearer names one', () => {
     expect(
-      signupInputSchema.safeParse({ email: 'not-an-email', birthdate: '2009-03-04' })
-        .success
+      federatedSignupInputSchema.safeParse({
+        email: 'someone@example.test',
+        birthdate: '2009-03-04',
+      }).success
     ).toBe(false)
   })
 })

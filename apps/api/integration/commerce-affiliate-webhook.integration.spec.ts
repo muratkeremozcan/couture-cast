@@ -48,6 +48,7 @@ import {
 } from '../src/modules/commerce/affiliate-webhook-signature'
 import { TelemetryService } from '../src/modules/telemetry/telemetry.service'
 import { deleteMembers } from './helpers/privacy-guards.js'
+import { createSchemaGate, integrationDatabaseUrl } from './helpers/schema-gate.js'
 
 /**
  * Story 5.1 Task 5, real PostgreSQL and real HTTP.
@@ -67,38 +68,32 @@ import { deleteMembers } from './helpers/privacy-guards.js'
  * unit coverage in `affiliate-webhook.service.spec.ts` for that reason.
  */
 
-const databaseUrl =
-  process.env.INTEGRATION_TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
+const prisma = new PrismaClient({
+  datasources: { db: { url: integrationDatabaseUrl() } },
+  log: [{ emit: 'event', level: 'query' }],
+})
 
-const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+/**
+ * Telemetry rows THIS process wrote, as the parameters of each insert. The table is shared
+ * with every other run against the database, so a read of it by event type and time counts
+ * their rows too (Story 8.6 AC3); the insert log is this app's own.
+ */
+const telemetryInserts: string[] = []
+prisma.$on('query', (event) => {
+  if (/INSERT INTO\s+"public"\."telemetry_events"/.test(event.query))
+    telemetryInserts.push(event.params)
+})
+
+/** This app's telemetry inserts since `mark` that carry every one of `values`. */
+function telemetryInsertsSince(mark: number, ...values: string[]): string[] {
+  return telemetryInserts
+    .slice(mark)
+    .filter((params) => values.every((value) => params.includes(value)))
+}
 
 const NAMESPACE = `webhook-it-${randomUUID().slice(0, 8)}`
 
-let schemaReady = false
-
-async function probeSchema(): Promise<void> {
-  try {
-    await prisma.$queryRaw`SELECT 1 FROM "CommercePartner" LIMIT 1`
-    await prisma.$queryRaw`SELECT 1 FROM "AffiliateConversion" LIMIT 1`
-    schemaReady = true
-  } catch {
-    schemaReady = false
-    // eslint-disable-next-line no-console
-    console.warn(
-      '[commerce-affiliate-webhook.integration] Skipped: PostgreSQL is missing the Story 5.1 commerce schema.'
-    )
-  }
-}
-
-function requireSchema(context: { skip: () => void }): boolean {
-  if (!schemaReady) {
-    context.skip()
-    return false
-  }
-  return true
-}
+const schema = createSchemaGate('commerce-affiliate-webhook.integration')
 
 type SignedRequest = {
   headers: Record<string, string>
@@ -236,8 +231,8 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
   }
 
   beforeAll(async () => {
-    await probeSchema()
-    if (!schemaReady) return
+    await schema.probeTables(prisma, ['CommercePartner', 'AffiliateConversion'])
+    if (!schema.ready) return
 
     const analyticsClient: AnalyticsClient = {
       capture: vi.fn(
@@ -279,7 +274,7 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
 
   describe('reachability and the happy path', () => {
     it('5.1-INT-01 records a matched conversion over HTTP with no Authorization header', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const partner = await createPartner()
       const click = await createMatchableClick(partner.id)
@@ -327,10 +322,15 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
       // The subject is the HMAC pseudonym, never the click owner's raw id.
       expect(emitted[0]?.distinctId).not.toBe(click.userId)
       expect(emitted[0]?.distinctId).not.toBe(partner.slug)
+      // The insert log sees this app's telemetry rows, so the negative checks on it
+      // below are not vacuous.
+      expect(
+        telemetryInsertsSince(0, 'affiliate_conversion_recorded', partner.slug)
+      ).toHaveLength(1)
     })
 
     it('5.1-INT-02 records an unknown click token unattributed and emits matched false', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const partner = await createPartner()
       const eventId = `evt-${randomUUID()}`
@@ -363,7 +363,7 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
     })
 
     it('5.1-INT-03 records a conversion signed with an operator-configured secret', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const partner = await createPartner()
       const configured = 'an-operator-configured-secret-of-at-least-32-chars'
@@ -396,7 +396,7 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
 
   describe('idempotency', () => {
     it('5.1-INT-04 answers a replayed event id with 200, writing nothing and emitting nothing', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const partner = await createPartner()
       const click = await createMatchableClick(partner.id)
@@ -423,7 +423,7 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
     })
 
     it('5.1-INT-05 keeps one row per event id when two deliveries race on separate connections', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const partner = await createPartner()
       const eventId = `evt-${randomUUID()}`
@@ -447,7 +447,7 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
     })
 
     it('5.1-INT-06 keeps the same event id distinct across two partners', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // Idempotency is keyed on (partner, event id). Two partners numbering their
       // events from one must not collide.
@@ -471,7 +471,7 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
 
   describe('the signature matrix', () => {
     it('5.1-INT-07 rejects every signature failure with the identical 401 and no rows', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // Reading the clock at dispatch was not enough: a request that crossed a second boundary before
       // the server read its clock came back inside the window, and 5.1-INT-07 answered 200 on CI at
@@ -632,19 +632,19 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
     }
 
     it('5.1-INT-08 accepts a timestamp exactly at the tolerance in the past', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       await expectTimestampAccepted(-WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS)
     })
 
     it('5.1-INT-08b accepts a timestamp exactly at the tolerance in the future', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       await expectTimestampAccepted(WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS)
     })
 
     it('5.1-INT-09 rejects a partner whose configured secret is under the length floor', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const partner = await createPartner()
       vi.stubEnv(partner.secretRef, 'too-short')
@@ -669,7 +669,7 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
 
   describe('raw body fidelity', () => {
     it('5.1-INT-10 verifies a body whose key order and whitespace differ from a re-serialization', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const partner = await createPartner()
       const eventId = `evt-${randomUUID()}`
@@ -700,7 +700,7 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
     })
 
     it('5.1-INT-11 returns 400 for a signed body that fails the payload schema', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const partner = await createPartner()
 
@@ -721,7 +721,7 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
     })
 
     it('5.1-INT-11b answers unparseable JSON with 400 at the transport layer, before any signature check', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // A DOCUMENTED DEVIATION from the five-step order, pinned here so it is
       // visible rather than discovered.
@@ -736,7 +736,7 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
       // configured, which is the property the uniform 401 protects. The
       // amplification guard still holds, asserted below.
       const partner = await createPartner()
-      const since = new Date(Date.now() - 1000)
+      const mark = telemetryInserts.length
 
       const response = await request(httpServer())
         .post(AFFILIATE_WEBHOOK_ROUTE)
@@ -754,22 +754,15 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
 
       // The route exclusion is matched on the path, and the parser error carries
       // the same path, so this cannot be used to amplify telemetry writes either.
-      const errorRows = await prisma.telemetryEvent.findMany({
-        where: { event_type: 'api_error_occurred', created_at: { gte: since } },
-      })
       expect(
-        errorRows.filter(
-          (row) =>
-            (row.properties as { route?: string } | null)?.route ===
-            AFFILIATE_WEBHOOK_ROUTE
-        )
+        telemetryInsertsSince(mark, 'api_error_occurred', AFFILIATE_WEBHOOK_ROUTE)
       ).toHaveLength(0)
     })
   })
 
   describe('degradation and amplification', () => {
     it('5.1-INT-12 records conversions without ever consulting commerce_affiliate_enabled', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // The kill switch gates the CTA and the click endpoint only. Returning 503
       // to a retrying partner is exactly the retry storm the flag exists to
@@ -807,12 +800,12 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
     })
 
     it('5.1-INT-13 writes no api_error_occurred telemetry row for a rejected webhook', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // An unauthenticated endpoint that persists a row per rejected request is a
       // free amplification vector against a table pruned only hourly.
       const partner = await createPartner()
-      const since = new Date(Date.now() - 1000)
+      const mark = telemetryInserts.length
 
       const response = await post(
         withHeader(
@@ -827,14 +820,9 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
       )
       expect(response.status).toBe(401)
 
-      const errorRows = await prisma.telemetryEvent.findMany({
-        where: { event_type: 'api_error_occurred', created_at: { gte: since } },
-      })
-      const webhookRows = errorRows.filter(
-        (row) =>
-          (row.properties as { route?: string } | null)?.route === AFFILIATE_WEBHOOK_ROUTE
-      )
-      expect(webhookRows).toHaveLength(0)
+      expect(
+        telemetryInsertsSince(mark, 'api_error_occurred', AFFILIATE_WEBHOOK_ROUTE)
+      ).toHaveLength(0)
       expect(capturedEvents.filter((e) => e.event === 'api_error_occurred')).toHaveLength(
         0
       )
@@ -843,7 +831,7 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
 
   describe('retention', () => {
     it('5.1-INT-14 leaves aged commerce records untouched when the telemetry pruner runs', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // AffiliateClick and AffiliateConversion sit beside TelemetryEvent and the
       // hourly pruner is one generalized `where` clause from deleting commercial
@@ -852,41 +840,60 @@ describe('Story 5.1 affiliate conversion webhook against real PostgreSQL', () =>
       const click = await createMatchableClick(partner.id)
       const aged = new Date(Date.now() - 72 * 60 * 60 * 1000)
 
-      await prisma.affiliateClick.update({
-        where: { id: click.clickId },
-        data: { created_at: aged },
-      })
-      const conversion = await prisma.affiliateConversion.create({
-        data: {
-          partner_id: partner.id,
-          external_event_id: `evt-${randomUUID()}`,
-          affiliate_click_id: click.clickId,
-          status: 'confirmed',
-          order_value_minor_units: 1000,
-          currency: 'USD',
-          occurred_at: aged,
-          received_at: aged,
-        },
-      })
-      const agedTelemetry = await prisma.telemetryEvent.create({
-        data: {
-          event_type: 'forecast_viewed',
-          properties: { namespace: NAMESPACE },
-          created_at: aged,
-        },
-      })
+      // The production pruner deletes every aged telemetry row in the database. Run
+      // against the shared table it removes rows other runs are about to assert on,
+      // and theirs removes this test's fixture, which would pass this assertion for
+      // them. So the aged rows and the prune live in one transaction that is rolled
+      // back: the prune sees only committed rows and this test's own, and nothing it
+      // deletes is ever gone for anyone else (Story 8.6 AC3).
+      class RollbackRetentionCheck extends Error {}
+      await expect(
+        prisma.$transaction(
+          async (tx) => {
+            await tx.affiliateClick.update({
+              where: { id: click.clickId },
+              data: { created_at: aged },
+            })
+            const conversion = await tx.affiliateConversion.create({
+              data: {
+                partner_id: partner.id,
+                external_event_id: `evt-${randomUUID()}`,
+                affiliate_click_id: click.clickId,
+                status: 'confirmed',
+                order_value_minor_units: 1000,
+                currency: 'USD',
+                occurred_at: aged,
+                received_at: aged,
+              },
+            })
+            const agedTelemetry = await tx.telemetryEvent.create({
+              data: {
+                event_type: 'forecast_viewed',
+                properties: { namespace: NAMESPACE },
+                created_at: aged,
+              },
+            })
 
-      // Only rows older than 24 hours are removed, which no concurrent suite can
-      // be relying on: every test in this repo creates its telemetry rows now.
-      await app?.get(TelemetryService).pruneOldTelemetryEvents()
+            const telemetry = new TelemetryService(
+              tx as unknown as PrismaClient,
+              app!.get<AnalyticsClient>(ANALYTICS_CLIENT)
+            )
+            await telemetry.pruneOldTelemetryEvents()
 
-      expect(await prisma.affiliateClick.count({ where: { id: click.clickId } })).toBe(1)
-      expect(
-        await prisma.affiliateConversion.count({ where: { id: conversion.id } })
-      ).toBe(1)
-      expect(await prisma.telemetryEvent.count({ where: { id: agedTelemetry.id } })).toBe(
-        0
-      )
+            expect(await tx.affiliateClick.count({ where: { id: click.clickId } })).toBe(
+              1
+            )
+            expect(
+              await tx.affiliateConversion.count({ where: { id: conversion.id } })
+            ).toBe(1)
+            expect(
+              await tx.telemetryEvent.count({ where: { id: agedTelemetry.id } })
+            ).toBe(0)
+            throw new RollbackRetentionCheck()
+          },
+          { maxWait: 10_000, timeout: 60_000 }
+        )
+      ).rejects.toBeInstanceOf(RollbackRetentionCheck)
     })
   })
 })

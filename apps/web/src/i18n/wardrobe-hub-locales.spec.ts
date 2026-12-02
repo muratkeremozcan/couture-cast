@@ -2,10 +2,20 @@
 // apps/web/src/app/wardrobe/page.tsx into all 10 web catalogs.
 // Learning path Step 66: One app shell and visual system.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-66-one-app-shell-and-visual-system
-import fs from 'node:fs'
+import {
+  emptyKeys,
+  flattenCatalog,
+  placeholderTokens,
+  untranslatedKeys,
+} from '@couture/utils/testing/locale-parity'
 import { describe, expect, it } from 'vitest'
 import { supportedLocales } from '@couture/api-client/contracts/http'
-import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from './index'
+import { DEFAULT_LOCALE } from './index'
+import {
+  LOCALE_CATALOGS,
+  SUPPORTED_LOCALES,
+  type SupportedLocale,
+} from './testing/locale-catalogs'
 
 type HubCatalog = Record<string, unknown> & { status?: Record<string, string> }
 
@@ -45,14 +55,8 @@ const STATUS_KEYS = [
   'unknown',
 ] as const
 
-// The path goes through a parameter: Vite rewrites `new URL()` called with a template literal
-// path and import.meta.url into a served asset URL, which node:fs cannot open.
-const json = (relative: string) =>
-  JSON.parse(fs.readFileSync(new URL(relative, import.meta.url), 'utf8')) as {
-    wardrobe?: { hub?: HubCatalog }
-  }
-
-const hubOf = (locale: string) => json(`./locales/${locale}.json`).wardrobe?.hub
+const hubOf = (locale: SupportedLocale) =>
+  (LOCALE_CATALOGS[locale].wardrobe as { hub?: HubCatalog } | undefined)?.hub
 
 const catalogs = SUPPORTED_LOCALES.map((locale) => ({ locale, hub: hubOf(locale) }))
 const baseline = catalogs.find((item) => item.locale === DEFAULT_LOCALE)!.hub!
@@ -63,40 +67,39 @@ describe('wardrobe.hub catalog (web)', () => {
     expect(catalogs).toHaveLength(10)
   })
 
-  it.each(catalogs)('$locale has every wardrobe.hub key, non-empty', ({ hub }) => {
-    expect(hub).toBeDefined()
-    expect(Object.keys(hub!).sort()).toEqual([...REQUIRED_KEYS, 'status'].sort())
-    expect(Object.keys(hub!.status!).sort()).toEqual([...STATUS_KEYS].sort())
+  it.each(catalogs)(
+    '$locale has every wardrobe.hub key, non-empty',
+    ({ locale, hub }) => {
+      expect(hub).toBeDefined()
+      expect(Object.keys(hub!).sort()).toEqual([...REQUIRED_KEYS, 'status'].sort())
+      expect(Object.keys(hub!.status!).sort()).toEqual([...STATUS_KEYS].sort())
 
-    const values = [
-      ...REQUIRED_KEYS.map((key) => [key, hub![key]] as const),
-      ...STATUS_KEYS.map((key) => [key, hub!.status![key]] as const),
-    ]
-    for (const [key, value] of values) {
-      expect(typeof value).toBe('string')
-      expect((value as string).trim().length).toBeGreaterThan(0)
-      expect(value).not.toContain('wardrobe.hub.')
-      if (key === 'setupProgress') {
-        expect((value as string).match(/\{\{\w+\}\}/g)?.sort()).toEqual(
-          (baseline.setupProgress as string).match(/\{\{\w+\}\}/g)?.sort()
-        )
-      } else {
-        expect(value).not.toMatch(/\{\{|\}\}/)
+      const values = [
+        ...REQUIRED_KEYS.map((key) => [key, hub![key]] as const),
+        ...STATUS_KEYS.map((key) => [key, hub!.status![key]] as const),
+      ]
+      for (const [key, value] of values) {
+        expect(typeof value).toBe('string')
+        expect(value).not.toContain('wardrobe.hub.')
+        if (key === 'setupProgress') {
+          expect(placeholderTokens(value as string)).toEqual(
+            placeholderTokens(baseline.setupProgress as string)
+          )
+        } else {
+          expect(value).not.toMatch(/\{\{|\}\}/)
+        }
       }
+      expect(emptyKeys(flattenCatalog(hub)), `${locale} empty values`).toEqual([])
     }
-  })
+  )
 
   it.each(catalogs.filter(({ locale }) => !locale.startsWith('en-')))(
     '$locale translates every wardrobe.hub string',
     ({ locale, hub }) => {
-      for (const key of REQUIRED_KEYS) {
-        expect(hub![key], `${locale}.wardrobe.hub.${key}`).not.toBe(baseline[key])
-      }
-      for (const key of STATUS_KEYS) {
-        expect(hub!.status![key], `${locale}.wardrobe.hub.status.${key}`).not.toBe(
-          baseline.status![key]
-        )
-      }
+      expect(
+        untranslatedKeys(flattenCatalog(baseline), flattenCatalog(hub), locale),
+        `${locale}.wardrobe.hub untranslated keys`
+      ).toEqual([])
     }
   )
 })

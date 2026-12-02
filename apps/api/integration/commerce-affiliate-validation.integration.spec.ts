@@ -2,7 +2,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-107-affiliate-catalog-validation-and-the-neutral-outfit-card
 import 'reflect-metadata'
 import { randomUUID } from 'node:crypto'
-import { Prisma, PrismaClient } from '@prisma/client'
+import { PrismaClient } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
   AffiliateCatalogValidationService,
@@ -12,6 +12,7 @@ import { AffiliateOfferService } from '../src/modules/commerce/affiliate-offer.s
 import type { FeatureFlagsService } from '../src/modules/feature-flags/feature-flags.service.js'
 import { holdAffiliateCatalogVolumeLock } from './helpers/affiliate-catalog-volume-lock.js'
 import { deleteMembers } from './helpers/privacy-guards.js'
+import { createSchemaGate, integrationDatabaseUrl } from './helpers/schema-gate.js'
 import {
   CommerceRepository,
   type CatalogHealthResult,
@@ -33,60 +34,14 @@ import {
  * this file created. The unnarrowed read is asserted separately and read-only.
  */
 
-const databaseUrl =
-  process.env.INTEGRATION_TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
+const databaseUrl = integrationDatabaseUrl()
 
 const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
 
 const HOST = 'validation.couturecast.test'
 const VALID = `https://${HOST}/shop?cc={clickToken}`
 
-let schemaReady = false
-
-/**
- * Not ready means no database answered (the year-ahead unit job points at a port
- * nothing listens on) or the database predates the 8.4 migration. Any other
- * error is a real failure and must turn the suite red, not skip it.
- */
-function isSchemaUnavailable(error: unknown): boolean {
-  if (error instanceof Prisma.PrismaClientInitializationError) return true
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === 'P2010' &&
-    (error.meta as { code?: unknown } | undefined)?.code === '42P01'
-  )
-}
-
-async function probeSchema(): Promise<void> {
-  try {
-    await prisma.$queryRaw`SELECT 1 FROM "AffiliateOfferHealth" LIMIT 1`
-    await prisma.$queryRaw`SELECT 1 FROM "CommercePartnerHealth" LIMIT 1`
-    schemaReady = true
-  } catch (error) {
-    schemaReady = false
-    if (!isSchemaUnavailable(error)) {
-      throw new Error(
-        '[commerce-affiliate-validation.integration] The catalog health schema probe failed.',
-        { cause: error }
-      )
-    }
-    // eslint-disable-next-line no-console
-    console.warn(
-      '[commerce-affiliate-validation.integration] Skipped: no database answered, or it is missing the Story 8.4 catalog health schema. ' +
-        'Run `npm run db:migrate` to execute this suite.'
-    )
-  }
-}
-
-function requireSchema(context: { skip: () => void }): boolean {
-  if (!schemaReady) {
-    context.skip()
-    return false
-  }
-  return true
-}
+const schema = createSchemaGate('commerce-affiliate-validation.integration')
 
 /** The real repository with the catalog read narrowed to this file's partners. */
 class ScopedCommerceRepository extends CommerceRepository {
@@ -174,11 +129,11 @@ describe('8.4 affiliate catalog validation against real PostgreSQL', () => {
   }
 
   beforeAll(async () => {
-    await probeSchema()
+    await schema.probeTables(prisma, ['AffiliateOfferHealth', 'CommercePartnerHealth'])
   })
 
   afterAll(async () => {
-    if (schemaReady && partnerIds.length > 0) {
+    if (schema.ready && partnerIds.length > 0) {
       await prisma.affiliateOffer.deleteMany({
         where: { partner_id: { in: partnerIds } },
       })
@@ -188,7 +143,7 @@ describe('8.4 affiliate catalog validation against real PostgreSQL', () => {
   })
 
   it('8.4-INT-000 reads every partner and every offer of any status (whole catalog)', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     isolatePartners()
     const partnerId = await seedPartner('read', '')
     const active = await seedOffer(partnerId, 'read-active')
@@ -207,7 +162,7 @@ describe('8.4 affiliate catalog validation against real PostgreSQL', () => {
   })
 
   it('8.4-INT-001 records every entry and the partner available on a clean run', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     isolatePartners()
     const partnerId = await seedPartner('clean')
     const exact = await seedOffer(partnerId, 'clean-exact')
@@ -246,7 +201,7 @@ describe('8.4 affiliate catalog validation against real PostgreSQL', () => {
   })
 
   it('8.4-INT-002 records each rejection reason per entry and keeps the partner and a healthy sibling available', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     isolatePartners()
     const partnerId = await seedPartner('mixed')
     const cases = {
@@ -288,7 +243,7 @@ describe('8.4 affiliate catalog validation against real PostgreSQL', () => {
   })
 
   it('8.4-INT-003 hides every entry of a partner with an unusable allowed_host; a partner whose entries all fail stays available while each entry hides itself', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     isolatePartners()
     const badHost = await seedPartner('bad-host', `${HOST}:443`)
     const badHostOffer = await seedOffer(badHost, 'bad-host-offer')
@@ -322,7 +277,7 @@ describe('8.4 affiliate catalog validation against real PostgreSQL', () => {
   })
 
   it('8.4-INT-004 flips the entry and partner back to available on the next passing run (AC 3)', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     isolatePartners()
     const partnerId = await seedPartner('recover')
     const offerId = await seedOffer(
@@ -360,7 +315,7 @@ describe('8.4 affiliate catalog validation against real PostgreSQL', () => {
   })
 
   it('8.4-INT-005 leaves the previous results untouched when a write fails part-way (one transaction)', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     isolatePartners()
     const partnerId = await seedPartner('atomic')
     const offerId = await seedOffer(
@@ -406,7 +361,7 @@ describe('8.4 affiliate catalog validation against real PostgreSQL', () => {
   })
 
   it('8.4-INT-006 settles two overlapping runs on one consistent row per subject', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     isolatePartners()
     const partnerId = await seedPartner('race')
     const offers = await Promise.all(
@@ -440,7 +395,7 @@ describe('8.4 affiliate catalog validation against real PostgreSQL', () => {
   })
 
   it('8.4-INT-007 removes health rows with their subject (cascade)', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     isolatePartners()
     const partnerId = await seedPartner('cascade')
     const offerId = await seedOffer(partnerId, 'cascade-offer')
@@ -456,7 +411,7 @@ describe('8.4 affiliate catalog validation against real PostgreSQL', () => {
   })
 
   it('8.4-INT-008 rejects a reason outside the validator enum at the database (check constraint)', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     isolatePartners()
     const partnerId = await seedPartner('check')
     const offerId = await seedOffer(partnerId, 'check-offer')
@@ -484,7 +439,7 @@ describe('8.4 affiliate catalog validation against real PostgreSQL', () => {
   })
 
   it('8.4-INT-009 matches the pure verdict for the rows it wrote', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     isolatePartners()
     const partnerId = await seedPartner('parity')
     await seedOffer(partnerId, 'parity-good')
@@ -508,7 +463,7 @@ describe('8.4 affiliate catalog validation against real PostgreSQL', () => {
    * not overwrite the newer state; the next run decides.
    */
   it('8.4-INT-050 refuses a sweep verdict computed from a template the operator has since changed', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     isolatePartners()
     const partnerId = await seedPartner('stale-sweep')
     const offerId = await seedOffer(partnerId, 'stale-sweep-offer')
@@ -539,7 +494,7 @@ describe('8.4 affiliate catalog validation against real PostgreSQL', () => {
   })
 
   it('8.4-INT-051 refuses a click-time rejection for a template that was repaired after the click resolved it', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     isolatePartners()
     const partnerId = await seedPartner('stale-click')
     const brokenTemplate = `http://${HOST}/?cc={clickToken}`
@@ -570,7 +525,7 @@ describe('8.4 affiliate catalog validation against real PostgreSQL', () => {
   })
 
   it('8.4-INT-052 refuses a partner verdict computed from an allowed_host that has since changed', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     isolatePartners()
     const partnerId = await seedPartner('stale-partner', '')
     await seedOffer(partnerId, 'stale-partner-offer')
@@ -591,7 +546,7 @@ describe('8.4 affiliate catalog validation against real PostgreSQL', () => {
   })
 
   it('8.4-INT-053 rejects an unavailable row with no reason on both health tables', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     isolatePartners()
     const partnerId = await seedPartner('null-reason')
     const offerId = await seedOffer(partnerId, 'null-reason-offer')
@@ -649,7 +604,7 @@ describe('8.4 affiliate catalog validation against real PostgreSQL', () => {
     // validation run alone is timed below.
     { timeout: 60_000 },
     async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       // The query-plan file caps buffers on a plan that joins CommercePartner;
       // forty extra partners mid-run would trip it on a query that had not
       // regressed. The lock keeps the two volumes apart.
@@ -716,7 +671,7 @@ describe('8.4 affiliate catalog validation against real PostgreSQL', () => {
   )
 
   it('8.4-INT-040 a real validation run turns an outfit card neutral (null block) and the next passing run restores it', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     isolatePartners()
     const user = await prisma.user.create({
       data: { email: `${namespace}@synthetic.test` },

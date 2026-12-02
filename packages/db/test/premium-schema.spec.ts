@@ -80,7 +80,7 @@ const seedPremiumGraph = async (client: PoolClient): Promise<PremiumFixture> => 
 
   await client.query(
     'INSERT INTO public."User" ("id", "email", "updated_at") VALUES ($1, $2, NOW())',
-    [fixture.userId, `premium-owner-${suffix}@example.com`]
+    [fixture.userId, `premium-owner-${suffix}@synthetic.test`]
   )
 
   await client.query(
@@ -265,7 +265,7 @@ describe('premium billing schema', () => {
         const suffix = randomUUID()
         await client.query(
           'INSERT INTO public."User" ("id", "email", "updated_at") VALUES ($1, $2, NOW())',
-          [`premium-empty-${suffix}`, `premium-empty-${suffix}@example.com`]
+          [`premium-empty-${suffix}`, `premium-empty-${suffix}@synthetic.test`]
         )
 
         await expect(
@@ -307,7 +307,7 @@ describe('premium billing schema', () => {
 
         await client.query(
           'INSERT INTO public."User" ("id", "email", "updated_at") VALUES ($1, $2, NOW())',
-          [`premium-second-${suffix}`, `premium-second-${suffix}@example.com`]
+          [`premium-second-${suffix}`, `premium-second-${suffix}@synthetic.test`]
         )
         const existing = await client.query<{ stripe_customer_id: string }>(
           'SELECT "stripe_customer_id" FROM public."BillingCustomer" WHERE "id" = $1',

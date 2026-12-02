@@ -25,6 +25,7 @@ import type { ClimateBand } from '@couture/utils'
 import { CommunityRepository } from '../src/modules/community/community.repository.js'
 import { COMMUNITY_CANARY_USER_ID_PREFIX } from '../src/modules/community/community-analytics.js'
 import { isolatedCommunityDatabase } from './helpers/isolated-community-database.js'
+import { createSchemaGate } from './helpers/schema-gate.js'
 
 const database = isolatedCommunityDatabase()
 const prisma = new PrismaClient({ datasources: { db: { url: database.url } } })
@@ -33,7 +34,7 @@ const repository = new CommunityRepository(prisma)
 const BAND: ClimateBand = 'temperate_dry'
 const OTHER_BAND: ClimateBand = 'cold_wet'
 
-let schemaReady = false
+const schema = createSchemaGate('community-feed-keyset.integration')
 
 type Seeded = { id: string; publishedAt: Date; band: ClimateBand }
 
@@ -75,14 +76,16 @@ describe('8.3 community feed keyset pages', () => {
   const hidden: string[] = []
 
   beforeAll(async () => {
+    // Connectivity goes through the gate first, so the opt-out applies before the isolated
+    // migration opens its own connection. A migration failure after that still fails the hook.
+    const reachable = await schema.probeWith('PostgreSQL reachable', async () => {
+      if (!(await database.reachable()))
+        throw new Error('connection refused or timed out')
+    })
+    if (!reachable) return
     await database.migrate()
-    try {
-      await prisma.$queryRaw`SELECT 1 FROM "LookbookPost" LIMIT 1`
-      schemaReady = true
-    } catch {
-      schemaReady = false
-      return
-    }
+    await schema.probeTables(prisma, ['LookbookPost'])
+    if (!schema.ready) return
 
     const author = await prisma.user.create({
       data: { email: `${namespace}@synthetic.test` },
@@ -174,14 +177,14 @@ describe('8.3 community feed keyset pages', () => {
 
   for (const limit of [1, 3, 4, 20]) {
     it(`8.3-INT-010 serves the global feed in reference order with no gap or repeat at limit ${limit}`, async (context) => {
-      if (!schemaReady) return context.skip()
+      if (!schema.check(context)) return
       const served = await walkFeed(limit)
       expect(new Set(served).size).toBe(served.length)
       expect(served).toEqual(referenceOrder(visible))
     })
 
     it(`8.3-INT-010 serves the band feed in reference order with no gap or repeat at limit ${limit}`, async (context) => {
-      if (!schemaReady) return context.skip()
+      if (!schema.check(context)) return
       const served = await walkFeed(limit, BAND)
       expect(new Set(served).size).toBe(served.length)
       expect(served).toEqual(referenceOrder(visible, BAND))
@@ -189,7 +192,7 @@ describe('8.3 community feed keyset pages', () => {
   }
 
   it('8.3-INT-011 never serves an erased, anonymized, canary or unpublished post on any page', async (context) => {
-    if (!schemaReady) return context.skip()
+    if (!schema.check(context)) return
     expect(hidden).toHaveLength(11)
     for (const limit of [1, 3, 20]) {
       const served = new Set([
@@ -202,7 +205,7 @@ describe('8.3 community feed keyset pages', () => {
   })
 
   it('8.3-INT-012 keeps millisecond precision when a page ends between two posts 1 ms apart', async (context) => {
-    if (!schemaReady) return context.skip()
+    if (!schema.check(context)) return
     const ordered = referenceOrder(visible, BAND)
     const newer = visible.find(
       (row) => row.publishedAt.getTime() === Date.UTC(2026, 10, 1, 11, 20, 0, 1)

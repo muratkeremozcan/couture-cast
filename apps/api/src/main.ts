@@ -1,6 +1,7 @@
 import { Server } from 'node:http'
 import { attachCommunityRealtime } from './realtime/community-realtime.server.js'
 import { AccessTokenIdentityService } from './modules/auth/access-token-identity.service.js'
+import { GuardianConsentStateService } from './modules/auth/guardian-consent-state.service.js'
 import { CommunityAccessService } from './modules/community/community-access.service.js'
 import { CommunityStreamRepository } from './modules/community/community-stream.repository.js'
 import { PrismaClient } from '@prisma/client'
@@ -106,6 +107,7 @@ async function bootstrap() {
       identity: app.get(AccessTokenIdentityService),
       access: app.get(CommunityAccessService),
       streams: app.get(CommunityStreamRepository),
+      consent: app.get(GuardianConsentStateService),
       origins: resolveHttpCorsOrigins(),
     })
   )

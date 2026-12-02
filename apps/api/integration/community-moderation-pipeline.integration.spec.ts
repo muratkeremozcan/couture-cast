@@ -48,15 +48,13 @@ import { getRedisConfig, redisOptionsFromConfig } from '../src/config/redis.js'
 import { disconnectPrismaClient } from '../src/workers/prisma.js'
 import { FIXTURE_ENGINE_VERSION_SUFFIX } from '../src/modules/community/community-screening-policy.js'
 import { deleteMembers, deletePosts } from './helpers/privacy-guards.js'
+import { createSchemaGate, integrationDatabaseUrl } from './helpers/schema-gate.js'
 
 const communityRolloutFixture = { getFeatureFlag: vi.fn().mockResolvedValue(true) }
 
-const databaseUrl =
-  process.env.INTEGRATION_TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
-
-const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+const prisma = new PrismaClient({
+  datasources: { db: { url: integrationDatabaseUrl() } },
+})
 const repository = new CommunityRepository(prisma)
 
 /** Telemetry is a double: this suite proves persistence, not event delivery. */
@@ -91,34 +89,10 @@ async function waitUntil(
   throw new Error(`condition was still false after ${timeoutMs}ms`)
 }
 
-let schemaReady = false
 let jpegBytes: Buffer
 let jpegChecksum: string
 
-async function probeSchema(): Promise<void> {
-  try {
-    await prisma.$queryRaw`SELECT 1 FROM "LookbookPost" LIMIT 1`
-    await prisma.$queryRaw`SELECT 1 FROM "CommunityModerationOutbox" LIMIT 1`
-    await prisma.$queryRaw`SELECT 1 FROM "ModerationEvent" LIMIT 1`
-    schemaReady = true
-  } catch (error) {
-    schemaReady = false
-    // eslint-disable-next-line no-console
-    console.warn(
-      '[community-moderation-pipeline] Skipped: could not query the Story 6.1 community schema. ' +
-        'Run `npm run db:migrate` against the integration database. Underlying error:',
-      error
-    )
-  }
-}
-
-function requireSchema(context: { skip: () => void }): boolean {
-  if (!schemaReady) {
-    context.skip()
-    return false
-  }
-  return true
-}
+const schema = createSchemaGate('community-moderation-pipeline.integration')
 
 const namespace = `community-pipeline-${randomUUID().slice(0, 8)}`
 
@@ -174,7 +148,11 @@ async function createPendingPost(
 }
 
 beforeAll(async () => {
-  await probeSchema()
+  await schema.probeTables(prisma, [
+    'LookbookPost',
+    'CommunityModerationOutbox',
+    'ModerationEvent',
+  ])
 
   // A real decodable image at a legal size. The validation step re-encodes and
   // compares checksums, so a synthetic byte string would fail before any
@@ -193,7 +171,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  if (schemaReady) {
+  if (schema.ready) {
     const owned = { user: { email: { startsWith: namespace } } }
     await prisma.communityPostReport.deleteMany({
       where: { post: { user: { email: { startsWith: namespace } } } },
@@ -221,7 +199,7 @@ afterAll(async () => {
 describe('6.1 community moderation pipeline', () => {
   describe('transactional outbox dispatch', () => {
     it('6.1-INT-020 dispatches each pending row exactly once across two passes', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // Duplicate-job suppression is a database property: the second pass finds
       // nothing because the first stamped `dispatched_at`. A worker that
@@ -269,7 +247,7 @@ describe('6.1 community moderation pipeline', () => {
     })
 
     it('6.1-INT-021 leaves a failed dispatch claimable and counts the attempt', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // A dispatch that throws must NOT stamp `dispatched_at`, or the post is
       // stranded in `pending_review` with nothing left to re-drive it. The
@@ -295,7 +273,7 @@ describe('6.1 community moderation pipeline', () => {
 
   describe('terminal states', () => {
     it('6.1-INT-022 flags rather than publishes while image screening is unavailable', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // ADR-013's engine is not wired, so the default screener fails closed.
       // This asserts the CURRENT correct behaviour: nothing reaches `published`
@@ -321,7 +299,7 @@ describe('6.1 community moderation pipeline', () => {
     })
 
     it('6.1-INT-023 records both engine verdicts when text and image disagree', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // Engine disagreement: the image clears and the text does not. The post is
       // flagged, and BOTH engine versions survive on the row as `text;image`, so
@@ -376,7 +354,7 @@ describe('6.1 community moderation pipeline', () => {
     })
 
     it('6.1-INT-024 publishes only when a pinned verdict clears both halves', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const storage = new InMemoryCommunityStorage()
       const processor = new CommunityModerationProcessor(
@@ -403,7 +381,7 @@ describe('6.1 community moderation pipeline', () => {
     })
 
     it('6.1-INT-025 terminates a post whose object is missing from the bucket', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // The seeded-object defect, from the pipeline's side. A post pointing at an
       // object that is not in the bucket cannot be screened, and the storage
@@ -447,7 +425,7 @@ describe('6.1 community moderation pipeline', () => {
     })
 
     it('6.1-INT-026 refuses to overwrite a post that already reached a terminal state', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // `markFailed` is a conditional UPDATE on `status = 'pending_review'`. A
       // late retry firing after the post published must not drag it back to
@@ -484,7 +462,7 @@ describe('6.1 community moderation pipeline', () => {
      * is where a pure timing helper belongs.
      */
     it('6.1-INT-028 leaves a post alone once it is no longer pending review', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // Duplicate delivery of the same job. The second pass sees a status other
       // than `pending_review` and returns without touching the row, which is what
@@ -520,7 +498,7 @@ describe('6.1 community moderation pipeline', () => {
 
   describe('concurrent paging while moderation completes', () => {
     it('6.1-INT-060 never loses or duplicates a post that publishes mid-page', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // AC3's concurrency half: "Given publication and concurrent feed paging,
       // when moderation completes, then the post appears once under
@@ -693,7 +671,7 @@ describe('6.1 community moderation pipeline', () => {
 
   describe('publish path writes the outbox atomically', () => {
     it('6.1-INT-029 makes a submitted post dispatchable in the same commit', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // Ties the two halves together end to end: the repository's publish
       // transaction is what creates the outbox row, and the dispatcher is what
@@ -793,7 +771,7 @@ describe('6.1 community moderation pipeline', () => {
       prisma.moderationEvent.count({ where: { post_id: postId, action } })
 
     it('6.1-INT-080 releases a flagged post exactly once when two operators act at once', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const { postId } = await createPostInStatus('flagged', 'race-release')
       const [operatorA, operatorB] = await Promise.all([
@@ -832,7 +810,7 @@ describe('6.1 community moderation pipeline', () => {
     })
 
     it('6.1-INT-081 takes a published post down exactly once when two operators act at once', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // The mirror of 6.1-INT-080 on the other write path. Both go through the
       // same `lockPost`, and a takedown duplicated in the audit trail is worse
@@ -866,7 +844,7 @@ describe('6.1 community moderation pipeline', () => {
     })
 
     it('6.1-INT-082 leaves the post agreeing with its own audit trail when a release races a takedown', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       /*
        * The two actions are inverses on the same row, and either order is legal:
@@ -938,19 +916,20 @@ describe('6.1 community moderation pipeline', () => {
  * speaks to it.
  */
 describe('6.2 screening dispositions and attempt evidence', () => {
-  it('6.2-INT-030 executed against a migrated database', () => {
-    // The sibling suites skip when the schema is absent, which is right for a
-    // laptop with no database and useless as release evidence. This states the
-    // premise every assertion below rests on, so a run that proved nothing
-    // cannot be read as a run that proved something.
+  it('6.2-INT-030 executed against a migrated database', (context) => {
+    if (!schema.check(context)) return
+    // The schema gate already fails this file when the schema is absent, unless
+    // INTEGRATION_SCHEMA_OPTIONAL=true turns the cases into skips. This states the
+    // premise every assertion below rests on, so even an opted-out run that proved
+    // nothing cannot be read as a run that proved something.
     expect(
-      schemaReady,
+      schema.ready,
       'the Story 6.1 community schema did not resolve, so every case in this file skipped and produced no evidence'
     ).toBe(true)
   })
 
   it('6.2-INT-031 holds a post whose image routes to human review', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     const storage = new InMemoryCommunityStorage()
     const { postId } = await createPendingPost(storage)
 
@@ -987,7 +966,7 @@ describe('6.2 screening dispositions and attempt evidence', () => {
   })
 
   it('6.2-INT-032 holds a post whose image is blocked outright', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     const storage = new InMemoryCommunityStorage()
     const { postId } = await createPendingPost(storage)
 
@@ -1011,7 +990,7 @@ describe('6.2 screening dispositions and attempt evidence', () => {
   })
 
   it('6.2-INT-033 refuses to publish a screener that contradicts itself', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     const storage = new InMemoryCommunityStorage()
     const { postId } = await createPendingPost(storage)
 
@@ -1037,7 +1016,7 @@ describe('6.2 screening dispositions and attempt evidence', () => {
   })
 
   it('6.2-INT-034 persists the screener identity without restating the policy hash', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     const storage = new InMemoryCommunityStorage()
     const withPolicy = await createPendingPost(storage)
     const withoutPolicy = await createPendingPost(storage)
@@ -1092,7 +1071,7 @@ describe('6.2 screening dispositions and attempt evidence', () => {
   })
 
   it('6.2-INT-035 leaves a post retryable when screening throws', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     const storage = new InMemoryCommunityStorage()
     const { postId } = await createPendingPost(storage)
 
@@ -1126,7 +1105,7 @@ describe('6.2 screening dispositions and attempt evidence', () => {
   })
 
   it('6.2-INT-036 terminates at review_failed on the last attempt and ignores redelivery', async (context) => {
-    if (!requireSchema(context)) return
+    if (!schema.check(context)) return
     const storage = new InMemoryCommunityStorage()
     const { postId } = await createPendingPost(storage)
 
@@ -1180,7 +1159,7 @@ describe('6.2 screening dispositions and attempt evidence', () => {
     })
 
     it('6.2-INT-037 writes one row per failed attempt and one terminal post state', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       const storage = new InMemoryCommunityStorage()
       const { postId } = await createPendingPost(storage)
       const connection = redisOptionsFromConfig(getRedisConfig())

@@ -5,7 +5,7 @@ import { listenHttpApp, httpTestUrl } from '../src/testing/loopback-http-app.js'
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-107-affiliate-catalog-validation-and-the-neutral-outfit-card
 import 'reflect-metadata'
 import { createHmac, randomUUID } from 'node:crypto'
-import { PrismaClient } from '@prisma/client'
+import { type Prisma, PrismaClient } from '@prisma/client'
 import { UnauthorizedException, type INestApplication } from '@nestjs/common'
 import { Test, type TestingModule } from '@nestjs/testing'
 import request from 'supertest'
@@ -36,6 +36,7 @@ import { FeatureFlagsService } from '../src/modules/feature-flags/feature-flags.
 import { RequestAuthGuard } from '../src/modules/auth/security.guards.js'
 import type { AuthenticatedRequest } from '../src/modules/auth/security.types.js'
 import { deleteMembers } from './helpers/privacy-guards.js'
+import { createSchemaGate, integrationDatabaseUrl } from './helpers/schema-gate.js'
 
 /**
  * Real-PostgreSQL, real-HTTP coverage for the attributed click endpoint.
@@ -57,14 +58,13 @@ import { deleteMembers } from './helpers/privacy-guards.js'
  * only where `npm run test --workspace api` is executed against a live database.
  */
 
-const databaseUrl =
-  process.env.INTEGRATION_TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
-
 /** A second client gives the concurrency test genuinely separate connections. */
-const prismaA = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
-const prismaB = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+const prismaA = new PrismaClient({
+  datasources: { db: { url: integrationDatabaseUrl() } },
+})
+const prismaB = new PrismaClient({
+  datasources: { db: { url: integrationDatabaseUrl() } },
+})
 
 const CLICK_TOKEN_SECRET = 'test-only-commerce-click-token-secret'
 const ALLOWED_HOST = 'partner.couturecast.test'
@@ -77,34 +77,21 @@ const ALLOWED_HOST = 'partner.couturecast.test'
 const CLICK_OFFER_LOCALE_REGION = 'ZZ'
 const VALID_TEMPLATE = `https://${ALLOWED_HOST}/shop?cc={clickToken}`
 
-let schemaReady = false
-
-async function probeSchema(): Promise<void> {
-  try {
-    await prismaA.$queryRaw`SELECT 1 FROM "AffiliateClick" LIMIT 1`
-    await prismaA.$queryRaw`SELECT 1 FROM "AffiliateOffer" LIMIT 1`
-    schemaReady = true
-  } catch {
-    schemaReady = false
-    // eslint-disable-next-line no-console
-    console.warn(
-      '[commerce-affiliate-clicks.integration] Skipped: PostgreSQL is missing the Story 5.1 commerce schema. ' +
-        'Run `npm run db:migrate` to execute this suite.'
-    )
-  }
-}
-
-function requireSchema(context: { skip: () => void }): boolean {
-  if (!schemaReady) {
-    context.skip()
-    return false
-  }
-  return true
-}
+const schema = createSchemaGate('commerce-affiliate-clicks.integration')
 
 describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
   const namespace = `commerce-clicks-${randomUUID().slice(0, 8)}`
-  const suiteStartedAt = new Date()
+  const partnerSlug = `${namespace}-partner`
+  /**
+   * This run's click events and nobody else's. The rows carry `user_id: null` by
+   * design, so the partner slug the event names is the only per-run key. A second
+   * run of this file against the same database mints its own events at the same
+   * moment; a filter on event type and time alone counted them as this run's.
+   */
+  const runClickEvents = {
+    event_type: 'affiliate_cta_clicked',
+    properties: { path: ['partner_id'], equals: partnerSlug },
+  } satisfies Prisma.TelemetryEventWhereInput
 
   let app: INestApplication | undefined
   let userId: string
@@ -177,10 +164,7 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
     onTestFinished(async () => {
       await prismaA.affiliateClick.deleteMany({ where: { user_id: userId } })
       await prismaA.telemetryEvent.deleteMany({
-        where: {
-          event_type: 'affiliate_cta_clicked',
-          created_at: { gte: suiteStartedAt },
-        },
+        where: runClickEvents,
       })
     })
   }
@@ -202,8 +186,13 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
   })
 
   beforeAll(async () => {
-    await probeSchema()
-    if (!schemaReady) {
+    await schema.probeTables(prismaA, [
+      'AffiliateClick',
+      'AffiliateOffer',
+      'AffiliateOfferHealth',
+      'CommercePartnerHealth',
+    ])
+    if (!schema.ready) {
       return
     }
 
@@ -214,7 +203,7 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
 
     const partner = await prismaA.commercePartner.create({
       data: {
-        slug: `${namespace}-partner`,
+        slug: partnerSlug,
         display_name: 'Integration Partner',
         allowed_host: ALLOWED_HOST,
         status: 'active',
@@ -270,12 +259,9 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
     if (app) {
       await app.close()
     }
-    if (schemaReady) {
+    if (schema.ready) {
       await prismaA.telemetryEvent.deleteMany({
-        where: {
-          event_type: 'affiliate_cta_clicked',
-          created_at: { gte: suiteStartedAt },
-        },
+        where: runClickEvents,
       })
       await prismaA.affiliateClick.deleteMany({ where: { user_id: userId } })
       // Story 6.7b: a sponsorship link holds its offer with ON DELETE RESTRICT.
@@ -294,7 +280,7 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
 
   describe('minting over real HTTP', () => {
     it('answers 201, creates exactly one row, and returns an https partner URL', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       cleanupClickArtifacts()
 
       const response = await post(validBody())
@@ -323,16 +309,13 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
     })
 
     it('emits exactly one pseudonymous analytics row per fresh mint', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       cleanupClickArtifacts()
 
       await post(validBody())
 
       const events = await prismaA.telemetryEvent.findMany({
-        where: {
-          event_type: 'affiliate_cta_clicked',
-          created_at: { gte: suiteStartedAt },
-        },
+        where: runClickEvents,
       })
       expect(events).toHaveLength(1)
       expect(events[0]?.user_id).toBeNull()
@@ -340,7 +323,7 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
     })
 
     it('answers 200 with the same URL on an immediate replay and creates no second row', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       cleanupClickArtifacts()
 
       const first = await post(validBody())
@@ -359,7 +342,7 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
 
   describe("the dedupe key is not the client's to choose", () => {
     it('5.4-INT-036 creates one row for two forged recommendation ids in the same minute', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       cleanupClickArtifacts()
 
       /*
@@ -390,7 +373,7 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
     })
 
     it('5.4-INT-037 keeps the id a caller genuinely owns', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       cleanupClickArtifacts()
 
       // The other side of the same rule: an id that DOES resolve to one of this
@@ -444,7 +427,7 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
     }
 
     it('dedupes an activation at 59 seconds', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       cleanupClickArtifacts()
       const token = await seedClickAgedBy(59)
 
@@ -460,7 +443,7 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
     })
 
     it('mints fresh at exactly 60.000 seconds, because the window is strictly greater', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       cleanupClickArtifacts()
       const token = await seedClickAgedBy(60)
 
@@ -478,7 +461,7 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
 
   describe('concurrency', () => {
     it('collapses two simultaneous activations on separate connections to one row', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       cleanupClickArtifacts()
 
       // Post-merge shape: AffiliateClickTelemetry now delegates to
@@ -517,7 +500,7 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
 
   describe('status precedence over real HTTP', () => {
     it('answers 503 while the kill switch is off, ahead of every other check', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       cleanupClickArtifacts()
       featureFlags.getFeatureFlag.mockResolvedValue(false)
 
@@ -531,7 +514,7 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
     })
 
     it('answers 403 for an opted-out user, ahead of an unknown offer', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       cleanupClickArtifacts()
       await prismaA.commercePreference.create({
         data: { user_id: userId, affiliate_ctas_enabled: false },
@@ -549,7 +532,7 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
     /**
      * A plain loop rather than `it.each`: Vitest appends the test context as a
      * trailing argument for `each` cases but does not type it, and these tests
-     * need `context.skip()` to skip cleanly against an unmigrated database.
+     * pass the context to `schema.check(context)`.
      */
     const notFoundCases: { name: string; seed: () => Promise<string> }[] = [
       {
@@ -575,7 +558,7 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
 
     for (const { name, seed } of notFoundCases) {
       it(`answers 404 for ${name} and creates no row`, async (context) => {
-        if (!requireSchema(context)) return
+        if (!schema.check(context)) return
         cleanupClickArtifacts()
         const offerId = await seed()
 
@@ -630,7 +613,7 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
 
     for (const { name, template, reason } of invalidTemplateCases) {
       it(`8.4-INT-021 answers 404 for a never-validated template with ${name}, records it unavailable, and creates no row`, async (context) => {
-        if (!requireSchema(context)) return
+        if (!schema.check(context)) return
         cleanupClickArtifacts()
         const offerId = await seedOffer(`bad-${name.replaceAll(/\W+/g, '-')}`, {
           deepLinkTemplate: template,
@@ -661,7 +644,7 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
     }
 
     it('8.4-INT-020 answers 404 for a valid offer the last run marked unavailable, and creates no row', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       cleanupClickArtifacts()
       const offerId = await seedOffer('marked-unavailable')
       await prismaA.affiliateOfferHealth.create({
@@ -683,7 +666,7 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
     })
 
     it('8.4-INT-020b answers 404 for every offer of a partner the last run marked unavailable', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       cleanupClickArtifacts()
       const partner = await prismaA.commercePartner.create({
         data: {
@@ -734,7 +717,7 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
     })
 
     it('8.4-INT-022 mints again once a passing run flips the offer back to available', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
       cleanupClickArtifacts()
       const offerId = await seedOffer('recovered')
       await prismaA.affiliateOfferHealth.create({
@@ -762,7 +745,7 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
     })
 
     it('answers 400 for a body the contract rejects', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const response = await post({ offerId: activeOfferId, surface: 'mobile_hero' })
 
@@ -770,7 +753,7 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
     })
 
     it('answers 401 with no bearer token', async (context) => {
-      if (!requireSchema(context) || !app) return
+      if (!schema.check(context) || !app) return
 
       const response = await request(httpTestUrl(app))
         .post('/api/v1/commerce/affiliate/clicks')
@@ -796,7 +779,7 @@ describe('5.1 affiliate clicks against real PostgreSQL and real HTTP', () => {
 
     for (const { name, flagEnabled, expectedStatus } of cacheHeaderCases) {
       it(`sets private, no-store on ${name}`, async (context) => {
-        if (!requireSchema(context)) return
+        if (!schema.check(context)) return
         cleanupClickArtifacts()
         featureFlags.getFeatureFlag.mockResolvedValue(flagEnabled)
 

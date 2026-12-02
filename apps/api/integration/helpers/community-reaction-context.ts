@@ -6,6 +6,7 @@ import { buildLookbookPostCreateInput, createLookbookPost } from '@couture/testi
 import { CommunityRepository } from '../../src/modules/community/community.repository.js'
 import { GuardianService } from '../../src/modules/guardian/guardian.service.js'
 import { isolatedCommunityDatabase } from './isolated-community-database.js'
+import { acceptingAuthAdmin } from './guardian-accept-identity.js'
 
 vi.mock('../../src/workers/base.worker.js', () => ({
   defaultWorkerOptions: () => ({}),
@@ -39,7 +40,9 @@ export function reactionTestContext() {
     { capture: vi.fn() },
     prisma,
     { markTeenAccessRevoked: vi.fn(), markTeenAccessGranted: vi.fn() } as never,
-    { invalidateUserSessions: vi.fn().mockResolvedValue(undefined) } as never
+    { invalidateUserSessions: vi.fn().mockResolvedValue(undefined) } as never,
+    undefined,
+    acceptingAuthAdmin()
   )
   const input = (
     selection: SetCommunityReactionInput['selection'],

@@ -93,7 +93,7 @@ export const premiumSeededTest = test.extend<{
  * through the public surface, so there is no cleanup step.
  */
 export const premiumFreshTest = test.extend<{ premiumFreshSession: PremiumSession }>({
-  premiumFreshSession: async ({ context, request }, use, testInfo) => {
+  premiumFreshSession: async ({ context }, use, testInfo) => {
     test.skip(
       isNonLocalEnvironment(testInfo),
       'Premium journeys need the local stack (fake Stripe/RevenueCat clients) and the local auth bypass.'
@@ -101,7 +101,6 @@ export const premiumFreshTest = test.extend<{ premiumFreshSession: PremiumSessio
 
     const apiBaseUrl = resolveApiBaseUrl(testInfo, { fallback: 'http://localhost:4000' })
     const userId = await signUpCommerceUser(
-      request,
       apiBaseUrl,
       'premium-e2e',
       buildUniqueId('web', testInfo)
@@ -131,7 +130,7 @@ export type PremiumApiContext = {
  * site makes the read-only discipline visible where it matters.
  */
 export const premiumApiTest = test.extend<{ premiumApi: PremiumApiContext }>({
-  premiumApi: async ({ request }, use, testInfo) => {
+  premiumApi: async ({}, use, testInfo) => {
     test.skip(
       isNonLocalEnvironment(testInfo),
       'Premium API journeys need the seeded entitlement fixtures, the fake billing clients, and the local auth bypass.'
@@ -139,7 +138,6 @@ export const premiumApiTest = test.extend<{ premiumApi: PremiumApiContext }>({
 
     const apiBaseUrl = resolveApiBaseUrl(testInfo, { fallback: 'http://localhost:4000' })
     const userId = await signUpCommerceUser(
-      request,
       apiBaseUrl,
       'premium-api-e2e',
       buildUniqueId('api', testInfo)

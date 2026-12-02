@@ -47,13 +47,14 @@ export type { WeatherAltTextInput, AccessibilityAnnouncementEvent } from './acce
 
 export {
   contrastRatio,
+  contrastRatioRgb,
   linearizeSrgbChannel,
   meetsWcagAA,
   srgbChannels,
   WCAG_AA_LARGE_TEXT_RATIO,
   WCAG_AA_NORMAL_TEXT_RATIO,
 } from './contrast'
-export type { WcagContrastOptions } from './contrast'
+export type { RgbChannels, WcagContrastOptions } from './contrast'
 
 export {
   buildCommunityObjectPath,
@@ -153,6 +154,9 @@ export { flatLayStrings } from './wardrobe/flat-lay-strings'
 export {
   boxShadowFor,
   buildDesignTokenCssRules,
+  CARD_BACKGROUND_ANGLE_DEG,
+  cardBackgroundImage,
+  cardBackgroundSolid,
   COLOR_ROLE_NAMES,
   colorRoles,
   elevation,
@@ -177,6 +181,7 @@ export {
   withAlpha,
 } from './design-tokens'
 export type {
+  CardBackgroundStops,
   ColorRole,
   ColorRoles,
   ColorScheme,

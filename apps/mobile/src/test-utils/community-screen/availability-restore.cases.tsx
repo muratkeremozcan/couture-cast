@@ -197,6 +197,11 @@ async function typeThroughStaleHide(whileHidden?: () => void) {
     expect(screen.getByTestId('comment-body')).toBe(composer)
     await waitFor(() => expect(screen.queryByTestId('comment-body')).toBeNull())
     expect(screen.getByTestId('community-feed-unavailable')).toBeTruthy()
+    // The post detail under the sheet hides with it and slides out. Under react-native-web
+    // that exit keeps the detail's modal focus trap active until its animationend, and a
+    // trap active when the sheet hands focus back to the composer moves focus to the first
+    // control it holds. Access returns once the layer has finished leaving.
+    await waitFor(() => expect(screen.queryByTestId('community-post-detail')).toBeNull())
     whileHidden?.()
   } finally {
     clock.mockRestore()

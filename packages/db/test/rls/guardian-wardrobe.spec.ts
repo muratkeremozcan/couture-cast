@@ -147,7 +147,7 @@ describe.concurrent('guardian-aware RLS policies', () => {
 
       await withRole(
         'authenticated',
-        buildClaims(`admin-${randomUUID()}@example.com`, 'admin'),
+        buildClaims(`admin-${randomUUID()}@synthetic.test`, 'admin'),
         async (client) => {
           const teenLocations = await client.query(
             'SELECT "id" FROM public."SavedLocation" WHERE "user_id" = $1',

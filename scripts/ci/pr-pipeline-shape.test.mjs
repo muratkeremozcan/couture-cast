@@ -139,19 +139,20 @@ test('the folded checks run as named steps of their neighbours', () => {
   const contracts = workflow('contract-testing.yml').jobs['local-contracts']
   assert.equal(contracts.steps[0].with['fetch-depth'], 0)
   // The secrets scan is its own job, which no lane plan gates: a secret can land in any file.
-  // It runs on every pull request; a push to main, where every step is skipped, starts no runner.
+  // It runs on every pull request and nowhere else: a push to main starts no runner, and a
+  // workflow_dispatch (no pull request, so gitleaks-action would scan the whole history) skips it.
   const secrets = workflow('contract-testing.yml').jobs.secrets
-  assert.equal(secrets.if, "${{ github.event_name != 'push' }}")
+  assert.equal(secrets.if, "${{ github.event_name == 'pull_request' }}")
   assert.equal(secrets.needs, undefined)
   assert.equal(secrets.steps[0].with['fetch-depth'], 0)
   assert.equal(step(secrets, 'Gitleaks secrets scan').uses, 'gitleaks/gitleaks-action@v2')
   assert.equal(
     step(secrets, 'Gitleaks secrets scan').if,
-    "${{ github.event_name != 'push' }}"
+    "${{ github.event_name == 'pull_request' }}"
   )
   assert.equal(
     step(secrets, 'Upload gitleaks report').if,
-    "${{ always() && github.event_name != 'push' }}"
+    "${{ always() && github.event_name == 'pull_request' }}"
   )
   assert.equal(
     contracts.steps.some((candidate) => /gitleaks/i.test(candidate.name ?? '')),

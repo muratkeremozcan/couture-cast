@@ -84,6 +84,7 @@ import {
 import { createSchemeStyles, Text, View } from '@/components/themed'
 import { dispatchMobileAnnouncement } from '@/components/save-feedback/save-feedback-context'
 import { useAppTheme } from '@/src/theme/theme-context'
+import { ThemeCardSurface } from '@/src/theme/theme-card-surface'
 import { useTokens } from '@/src/theme/tokens'
 import { SampleGarmentArt } from '@/src/features/preview/guest-preview-parts'
 import { safeFindNodeHandle } from '@/src/lib/accessibility-focus'
@@ -566,11 +567,9 @@ function ReadyDayCard({
     [isBusy, isReshuffling]
   )
   return (
-    <View
-      style={[
-        styles.card,
-        { backgroundColor: palette.cardBg, borderColor: palette.cardBorder },
-      ]}
+    <ThemeCardSurface
+      stops={palette.cardBg}
+      style={[styles.card, { borderColor: palette.cardBorder }]}
       testID={`planner-day-${day.planDate}`}
     >
       <Text style={[styles.dayLabel, { color: palette.cardText }]}>{dayLabel}</Text>
@@ -630,7 +629,7 @@ function ReadyDayCard({
           {notice.text}
         </Text>
       ) : null}
-    </View>
+    </ThemeCardSurface>
   )
 }
 

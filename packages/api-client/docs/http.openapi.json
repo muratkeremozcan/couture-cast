@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "CoutureCast HTTP API",
-    "version": "1.14.0",
+    "version": "1.14.1",
     "description": "Canonical HTTP contracts shared across API, web, mobile, and tests."
   },
   "servers": [
@@ -794,24 +794,6 @@
         },
         "required": [
           "data"
-        ]
-      },
-      "SignupInput": {
-        "type": "object",
-        "properties": {
-          "email": {
-            "type": "string",
-            "format": "email"
-          },
-          "birthdate": {
-            "type": "string",
-            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
-            "description": "Invariant enforced at runtime and NOT expressible in this schema: beyond the YYYY-MM-DD pattern, the value must be a real calendar date. The pattern alone accepts 2026-02-31 and 2026-13-01; both are rejected here."
-          }
-        },
-        "required": [
-          "email",
-          "birthdate"
         ]
       },
       "SignupResponse": {
@@ -10537,15 +10519,13 @@
         "type": "object",
         "properties": {
           "theme": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "jewel_radiance",
-              "autumn_umber",
-              "winter_metallic",
-              null
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PremiumThemeKey"
+              },
+              {
+                "type": "null"
+              }
             ],
             "description": "The palette to render, already resolved server-side. Null is the Default monochrome-and-gold system, which is also what a non-entitled caller reads regardless of what is stored."
           },
@@ -10569,36 +10549,7 @@
         "type": "object",
         "properties": {
           "data": {
-            "type": "object",
-            "properties": {
-              "theme": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "enum": [
-                  "jewel_radiance",
-                  "autumn_umber",
-                  "winter_metallic",
-                  null
-                ],
-                "description": "The palette to render, already resolved server-side. Null is the Default monochrome-and-gold system, which is also what a non-entitled caller reads regardless of what is stored."
-              },
-              "isEntitled": {
-                "type": "boolean",
-                "description": "Whether the acting user currently passes the premium entitlement check. False forces theme to null in the same response, so a client never has to combine entitlement with preference itself."
-              },
-              "themesEnabled": {
-                "type": "boolean",
-                "description": "Server-evaluated premium_themes_enabled flag. The only flag exposure path: clients render the gallery as selectable only when true. Reading the current theme stays available regardless."
-              }
-            },
-            "required": [
-              "theme",
-              "isEntitled",
-              "themesEnabled"
-            ],
-            "additionalProperties": false
+            "$ref": "#/components/schemas/PremiumTheme"
           }
         },
         "required": [
@@ -10609,15 +10560,13 @@
         "type": "object",
         "properties": {
           "theme": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "jewel_radiance",
-              "autumn_umber",
-              "winter_metallic",
-              null
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PremiumThemeKey"
+              },
+              {
+                "type": "null"
+              }
             ],
             "description": "The palette to store. Null resets to Default; it upserts the stored row to null and never deletes it, so reset and downgrade stay distinguishable from \"never chose\"."
           }
@@ -10631,36 +10580,7 @@
         "type": "object",
         "properties": {
           "data": {
-            "type": "object",
-            "properties": {
-              "theme": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "enum": [
-                  "jewel_radiance",
-                  "autumn_umber",
-                  "winter_metallic",
-                  null
-                ],
-                "description": "The palette to render, already resolved server-side. Null is the Default monochrome-and-gold system, which is also what a non-entitled caller reads regardless of what is stored."
-              },
-              "isEntitled": {
-                "type": "boolean",
-                "description": "Whether the acting user currently passes the premium entitlement check. False forces theme to null in the same response, so a client never has to combine entitlement with preference itself."
-              },
-              "themesEnabled": {
-                "type": "boolean",
-                "description": "Server-evaluated premium_themes_enabled flag. The only flag exposure path: clients render the gallery as selectable only when true. Reading the current theme stays available regardless."
-              }
-            },
-            "required": [
-              "theme",
-              "isEntitled",
-              "themesEnabled"
-            ],
-            "additionalProperties": false
+            "$ref": "#/components/schemas/PremiumTheme"
           }
         },
         "required": [
@@ -24513,64 +24433,13 @@
         }
       }
     },
-    "/api/v1/auth/signup": {
-      "post": {
-        "tags": [
-          "auth"
-        ],
-        "summary": "Create an account with age verification",
-        "description": "Evaluates the submitted birthdate, blocks signups for children under 13, and flags 13-15 year olds for guardian consent.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SignupInput"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Account created successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SignupResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Signup payload failed validation or email is already registered",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BadRequestHttpError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Birthdate indicates a child younger than thirteen",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ForbiddenHttpError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/auth/signup/federated": {
       "get": {
         "tags": [
           "auth"
         ],
-        "summary": "Decide whether a federated identity needs the finish step",
-        "description": "Story 6.17 D3: called after a Google sign-in whose profile check answered 401.",
+        "summary": "Decide whether a verified identity needs the finish step",
+        "description": "Story 6.17 D3, Story 8.1: called after an email code or Google sign-in whose profile check found no account. A row bound to a different Auth identity answers 401.",
         "security": [
           {
             "bearerAuth": []
@@ -24588,7 +24457,7 @@
             }
           },
           "401": {
-            "description": "Missing bearer, an identity without a verified address, or an address that matches more than one account",
+            "description": "Missing bearer, an identity without a verified address, an address that matches more than one account, or an account bound to a different identity",
             "content": {
               "application/json": {
                 "schema": {
@@ -24613,8 +24482,8 @@
         "tags": [
           "auth"
         ],
-        "summary": "Create the account for a verified federated identity",
-        "description": "Story 6.17 D3: runs the signup age gate on the submitted birthdate and creates the account for the verified bearer address. Under 13 deletes the Auth identity.",
+        "summary": "Create the account for a verified identity",
+        "description": "Story 6.17 D3, Story 8.1: the only signup route. Runs the age gate on the submitted birthdate (adult active, 13 to 15 pending guardian consent, under 13 refused) and creates the account for the verified bearer address, bound to that Auth identity. Under 13 deletes the Auth identity.",
         "security": [
           {
             "bearerAuth": []
@@ -24652,7 +24521,7 @@
             }
           },
           "401": {
-            "description": "Missing bearer, an identity without a verified address, or an address that matches more than one account",
+            "description": "Missing bearer, an identity without a verified address, an address that matches more than one account, or an account bound to a different identity",
             "content": {
               "application/json": {
                 "schema": {
@@ -24709,7 +24578,7 @@
             "description": "Identity deleted, or kept because an account exists"
           },
           "401": {
-            "description": "Missing bearer, an identity without a verified address, or an address that matches more than one account",
+            "description": "Missing bearer, an identity without a verified address, an address that matches more than one account, or an account bound to a different identity",
             "content": {
               "application/json": {
                 "schema": {
@@ -25076,7 +24945,12 @@
           "guardian"
         ],
         "summary": "Invite a guardian for a teen account",
-        "description": "Creates a signed seven-day invitation token, queues an invitation email, and stores the invitation for later acceptance.",
+        "description": "Creates a signed seven-day invitation token, queues an invitation email, and stores the invitation for later acceptance. Story 8.1: only the teen the invitation belongs to may call it, with that teen's verified bearer; the link goes back to that teen only.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -25108,6 +24982,26 @@
               }
             }
           },
+          "401": {
+            "description": "Missing or unverifiable bearer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedHttpError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The bearer is not the teen the invitation names",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenHttpError"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Teen account was not found",
             "content": {
@@ -25127,7 +25021,12 @@
           "guardian"
         ],
         "summary": "Accept a guardian invitation",
-        "description": "Validates the signed invitation token, links or creates the guardian account, records consent, and queues confirmation emails.",
+        "description": "Validates the signed invitation token, links or creates the guardian account, records consent, and queues confirmation emails. Story 8.1: the caller sends a verified bearer for the invited address; the guardian row is bound to that identity before consent is granted.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -25155,6 +25054,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BadRequestHttpError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unverifiable bearer, or a guardian row bound to a different identity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedHttpError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The verified address is not the invited guardian address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenHttpError"
                 }
               }
             }
@@ -31201,6 +31120,7 @@
         }
       },
       "put": {
+        "x-optic-accepted-change": "cc-8-5-premium-theme-components",
         "tags": [
           "premium-theme"
         ],

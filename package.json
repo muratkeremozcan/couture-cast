@@ -129,6 +129,7 @@
     "db:migrate": "npm run db:migrate -w packages/db",
     "db:seed": "cross-env TEST_ENV=local node scripts/run-with-local-db-env.mjs npm run db:seed -w packages/db",
     "db:reset": "cross-env TEST_ENV=local node scripts/run-with-local-db-env.mjs npm run db:reset -w packages/db",
+    "db:sweep-synthetic": "cross-env TEST_ENV=local node scripts/sweep-synthetic-accounts.mjs",
     "observability:local:up": "node scripts/prepare-local-grafana-dashboards.mjs && docker compose -f infra/grafana/local/docker-compose.yml up -d",
     "observability:local:api": "cross-env GRAFANA_OTLP_ENDPOINT=http://127.0.0.1:4318 GRAFANA_OTLP_AUTH_HEADER=disabled OTEL_SERVICE_NAME=couturecast-api npm run start:api",
     "observability:local:down": "docker compose -f infra/grafana/local/docker-compose.yml down",
@@ -143,7 +144,7 @@
     "@faker-js/faker": "10.5.0",
     "@lhci/cli": "0.16.1",
     "@openapitools/openapi-generator-cli": "2.42.2",
-    "@pact-foundation/pact": "16.4.0",
+    "@pact-foundation/pact": "17.1.4",
     "@playwright/test": "1.64.1",
     "@seontechnologies/pactjs-utils": "1.1.0",
     "@seontechnologies/playwright-utils": "4.6.1",
@@ -231,5 +232,8 @@
     "@typescript-eslint/typescript-estree@8.46.3": {
       "minimatch": "^11.0.1"
     }
+  },
+  "scarfSettings": {
+    "enabled": false
   }
 }

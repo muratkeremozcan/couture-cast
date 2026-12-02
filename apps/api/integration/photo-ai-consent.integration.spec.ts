@@ -28,6 +28,7 @@ import { PhotoAiSourceService } from '../src/modules/photo-ai/photo-ai-source.se
 import type { BoundedDownload } from '../src/modules/wardrobe/wardrobe-storage.adapter.js'
 import { httpTestUrl, listenHttpApp } from '../src/testing/loopback-http-app.js'
 import { isolatedCommunityDatabase } from './helpers/isolated-community-database.js'
+import { createSchemaGate } from './helpers/schema-gate.js'
 import {
   deleteMembers,
   updateGuardianConsent,
@@ -198,15 +199,14 @@ function harness(image: Buffer, policy = FIXTURE_POLICY) {
 describe('CC-7.24 photo AI execution with persisted consent', () => {
   let image: Buffer
   let app: INestApplication
-  let databaseReady = false
+  const databaseGate = createSchemaGate('photo-ai-consent.integration')
 
   beforeAll(async () => {
-    if (!(await database.reachable())) {
-      if (process.env.CI === 'true' || process.env.CI === '1') {
-        throw new Error('PostgreSQL is required for photo AI consent checks in CI.')
-      }
-      return
-    }
+    const reachable = await databaseGate.probeWith('PostgreSQL reachable', async () => {
+      if (!(await database.reachable()))
+        throw new Error('connection refused or timed out')
+    })
+    if (!reachable) return
     await database.migrate()
     await persistUser(
       prisma,
@@ -300,14 +300,10 @@ describe('CC-7.24 photo AI execution with persisted consent', () => {
     app = routes.createNestApplication()
     app.use(bindRequestContext)
     await listenHttpApp(app)
-    databaseReady = true
   }, 60_000)
 
   beforeEach(async (context) => {
-    if (!databaseReady) {
-      context.skip()
-      return
-    }
+    if (!databaseGate.check(context)) return
     await prisma.photoAiGrant.deleteMany()
     await updateGuardianConsent(
       prisma,
@@ -558,7 +554,7 @@ describe('CC-7.24 photo AI execution with persisted consent', () => {
 
   it('erases the grant through the account deletion cascade', async () => {
     const account = await prisma.user.create({
-      data: { email: 'synthetic-photo-erasure@example.test' },
+      data: { email: 'synthetic-photo-erasure@synthetic.test' },
     })
     const id = 'synthetic-erased-photo-grant'
     await prisma.photoAiGrant.create({ data: grant(account.id, id) })

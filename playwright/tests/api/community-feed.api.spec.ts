@@ -25,6 +25,7 @@ import {
   expect,
   SEEDED_COMMUNITY_POSTS,
 } from '../../support/helpers/community-session'
+import { signUpVerifiedMember } from '../../support/helpers/verified-signup'
 
 const FEED_PATH = '/api/v1/community/feed'
 
@@ -294,14 +295,12 @@ test.describe('6.1 community feed HTTP contract', () => {
      */
     const other = await playwright.request.newContext()
     try {
-      const signup = await other.post(`${communityApi.apiBaseUrl}/api/v1/auth/signup`, {
-        data: {
-          email: `community-other-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`,
-          birthdate: '1995-01-01',
-        },
+      // Story 8.1: the second account is created from a verified identity through the finish step.
+      const { userId: otherUserId } = await signUpVerifiedMember({
+        apiBaseUrl: communityApi.apiBaseUrl,
+        email: `community-other-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@synthetic.test`,
+        birthdate: '1995-01-01',
       })
-      expect(signup.status()).toBe(201)
-      const otherUserId = ((await signup.json()) as { userId: string }).userId
       // The draft allocated below belongs to THIS account, so the teardown has to
       // be told about it or the row outlives the run.
       communityApi.trackUser(otherUserId)

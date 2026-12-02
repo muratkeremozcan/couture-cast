@@ -396,18 +396,93 @@ describe('an artifact the repository did not serve for a resolved module', () =>
     assert.equal(missingArtifactFailure(result), true)
   })
 
-  test('a module or version that does not exist still fails at once', () => {
-    const missingModule = [
+  // PR 342 run 46797169465: the modal system bars module failed in 17 s on a gson version Maven
+  // Central serves; the same job passed on the branch's two previous heads.
+  const MISSING_MODULE = [
+    '* Where:',
+    "Settings file '/home/runner/work/couture-cast/couture-cast/apps/mobile/android/settings.gradle' line: 21",
+    '* What went wrong:',
+    "Error resolving plugin [id: 'com.facebook.react.settings']",
+    "> Could not resolve all artifacts for configuration 'classpath'.",
+    '   > Could not find com.google.code.gson:gson:2.9.1.',
+    '     Searched in the following locations:',
+    '       - https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.9.1/gson-2.9.1.pom',
+    '       - https://dl.google.com/dl/android/maven2/com/google/code/gson/gson/2.9.1/gson-2.9.1.pom',
+    'BUILD FAILED in 17s',
+  ].join('\n')
+
+  test('a module miss with its searched locations retries with a refresh', () => {
+    const result = { status: 1, signal: null, stdout: MISSING_MODULE }
+    assert.equal(
+      transientResolutionFailure(result),
+      'Could not find com.google.code.gson:gson:2.9.1'
+    )
+    assert.equal(missingArtifactFailure(result), true)
+  })
+
+  test('a version that does not exist still fails once the bounded retries run out', () => {
+    const missingVersion = {
+      status: 1,
+      signal: null,
+      stdout: MISSING_MODULE.replace(/2\.9\.1/g, '9.99'),
+    }
+    const calls = []
+    const waits = []
+    const logs = []
+    const result = runWithResolutionRetry(
+      (options) => {
+        calls.push(options)
+        return missingVersion
+      },
+      { wait: (ms) => waits.push(ms), log: (message) => logs.push(message) }
+    )
+    assert.equal(result, missingVersion)
+    assert.deepEqual(waits, [20000, 40000])
+    assert.deepEqual(
+      calls.map((options) => options?.refreshDependencies ?? false),
+      [false, true, true]
+    )
+    assert.ok(
+      logs.filter((message) => message.includes('com.google.code.gson:gson:9.99'))
+        .length >= 2,
+      logs.join('\n')
+    )
+  })
+
+  test("a module miss without Gradle's searched-locations line, or outside its cause tree, fails at once", () => {
+    const bare = [
       '* What went wrong:',
       "> Could not resolve all files for configuration ':app:debugRuntimeClasspath'.",
       '   > Could not find junit:junit:9.99.',
-      '     Searched in the following locations:',
-      '       - https://repo.maven.apache.org/maven2/junit/junit/9.99/junit-9.99.pom',
       'BUILD FAILED in 9s',
     ].join('\n')
-    const result = { status: 1, signal: null, stdout: missingModule }
-    assert.equal(transientResolutionFailure(result), undefined)
-    assert.equal(missingArtifactFailure(result), false)
+    const quoted = [
+      'FixtureTest > reportsMissingModule FAILED',
+      '    java.lang.AssertionError: expected',
+      '      > Could not find junit:junit:9.99.',
+      '        Searched in the following locations:',
+      TEST_TASK_FAILED,
+    ].join('\n')
+    const quotedInTree = (coordinate) =>
+      [
+        '* What went wrong:',
+        "> Could not resolve all files for configuration ':app:debugRuntimeClasspath'.",
+        `   > Could not find ${coordinate}.`,
+        '     Searched in the following locations:',
+        '       - https://repo.maven.apache.org/maven2/junit/junit/9.99/junit-9.99.pom',
+        'BUILD FAILED in 9s',
+      ].join('\n')
+    for (const stdout of [
+      bare,
+      quoted,
+      quotedInTree("'junit:junit:9.99'"),
+      quotedInTree('"junit:junit:9.99"'),
+      quotedInTree('`junit:junit:9.99`'),
+    ]) {
+      const result = { status: 1, signal: null, stdout }
+      assert.equal(transientResolutionFailure(result), undefined)
+      assert.equal(missingArtifactFailure(result), false)
+    }
   })
 
   test("a failing test's own output naming a missing jar does not retry", () => {

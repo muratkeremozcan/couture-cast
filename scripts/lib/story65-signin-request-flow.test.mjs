@@ -20,6 +20,12 @@ const app = fs.readFileSync(
   new URL('../../apps/mobile/app/signin.tsx', import.meta.url),
   'utf8'
 )
+// Story 8.1: the email and code fields moved into the form the sign-in and signup screens share.
+// Its testIDs carry the screen's door and its trace runs on the sign-in door only.
+const form = fs.readFileSync(
+  new URL('../../apps/mobile/src/features/signup/email-code-form.tsx', import.meta.url),
+  'utf8'
+)
 const EMAIL_ID = 'signin-email-input'
 const SUBMIT_ID = 'signin-submit'
 const STATUS = { id: 'signin-status', text: '.+' }
@@ -136,15 +142,25 @@ test('signin-request is syntax-checked by the pinned Maestro on the iOS build jo
 })
 
 test('the screen carries the ids the flow and the failure projection read', () => {
-  assert.match(app, /testID="signin-email-input"/)
-  assert.match(app, /testID="signin-submit"/)
-  assert.match(app, /testID="signin-status"/)
+  // The sign-in screen renders the shared form on the signin door, so `${door}-x` is `signin-x`.
+  assert.match(app, /<EmailCodeForm\s+door="signin"/)
+  for (const id of [EMAIL_ID, SUBMIT_ID, STATUS.id]) {
+    const suffix = id.slice('signin-'.length)
+    assert.match(form, new RegExp(`testID=\\{\`\\$\\{door\\}-${suffix}\`\\}`), id)
+  }
 })
 
 test('the request path traces focus, the press with a length and a closed outcome, never the address', () => {
-  assert.match(app, /onFocus=\{\(\) => traceShareCardOpener\('signin-email-focus'\)\}/)
-  assert.match(app, /traceShareCardOpener\('signin-request-press', email\.length\)/)
-  assert.match(app, /traceShareCardOpener\('signin-request-ok'\)/)
-  assert.match(app, /`signin-request-\$\{reason\}`/)
+  // The form's trace is the share-card opener trace on the sign-in door only.
+  assert.match(
+    form,
+    /const trace = door === 'signin' \? traceShareCardOpener : \(\) => undefined/
+  )
+  assert.match(form, /onFocus=\{\(\) => trace\('signin-email-focus'\)\}/)
+  assert.match(form, /trace\('signin-request-press', email\.length\)/)
+  assert.match(form, /trace\('signin-request-ok'\)/)
+  assert.match(form, /`signin-request-\$\{reason\}`/)
+  assert.doesNotMatch(form, /\btrace\([^)]*\bemail[,)]/)
+  assert.doesNotMatch(form, /traceShareCardOpener\(/)
   assert.doesNotMatch(app, /traceShareCardOpener\([^)]*\bemail[,)]/)
 })

@@ -1,39 +1,22 @@
 // Learning path Step 31: Outfit capsule builder.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-31-outfit-capsule-builder
-import { describe, expect, it } from 'vitest'
 import {
-  DEFAULT_LOCALE,
+  emptyKeys,
+  flattenCatalog,
+  keyTreeDiff,
+  placeholderMismatches,
+  untranslatedKeys,
+} from '@couture/utils/testing/locale-parity'
+import { describe, expect, it } from 'vitest'
+import { DEFAULT_LOCALE, resolveSupportedLocale, resolveWebLocale } from './index'
+import {
+  ENGLISH_CATALOG,
+  LOCALE_CATALOGS as CATALOGS,
+  NON_ENGLISH_LOCALES,
   SUPPORTED_LOCALES,
-  resolveSupportedLocale,
-  resolveWebLocale,
+  type Catalog,
   type SupportedLocale,
-} from './index'
-
-import deDE from './locales/de-DE.json'
-import enCA from './locales/en-CA.json'
-import enUS from './locales/en-US.json'
-import es419 from './locales/es-419.json'
-import frCA from './locales/fr-CA.json'
-import frFR from './locales/fr-FR.json'
-import itIT from './locales/it-IT.json'
-import ptBR from './locales/pt-BR.json'
-import ptPT from './locales/pt-PT.json'
-import trTR from './locales/tr-TR.json'
-
-type Catalog = Record<string, unknown>
-
-const CATALOGS: Record<SupportedLocale, Catalog> = {
-  'en-US': enUS as Catalog,
-  'en-CA': enCA as Catalog,
-  'de-DE': deDE as Catalog,
-  'es-419': es419 as Catalog,
-  'fr-CA': frCA as Catalog,
-  'fr-FR': frFR as Catalog,
-  'it-IT': itIT as Catalog,
-  'pt-BR': ptBR as Catalog,
-  'pt-PT': ptPT as Catalog,
-  'tr-TR': trTR as Catalog,
-}
+} from './testing/locale-catalogs'
 
 /**
  * Cognates that are legitimately spelled identically in some target languages,
@@ -57,30 +40,7 @@ function capsuleTree(catalog: Catalog): Record<string, unknown> {
   return (wardrobe?.capsules ?? {}) as Record<string, unknown>
 }
 
-function flatten(value: unknown, prefix = ''): Map<string, string> {
-  const out = new Map<string, string>()
-  if (typeof value !== 'object' || value === null) {
-    return out
-  }
-  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-    const path = prefix ? `${prefix}.${key}` : key
-    if (typeof child === 'object' && child !== null) {
-      for (const [nested, nestedValue] of flatten(child, path)) {
-        out.set(nested, nestedValue)
-      }
-    } else {
-      out.set(path, String(child))
-    }
-  }
-  return out
-}
-
-/** `{{token}}` placeholders must match exactly, or interpolation breaks. */
-function placeholders(value: string): string[] {
-  return [...value.matchAll(/\{\{(\w+)\}\}/g)].map((match) => match[1] ?? '').sort()
-}
-
-const reference = flatten(capsuleTree(enUS as Catalog))
+const reference = flattenCatalog(capsuleTree(ENGLISH_CATALOG))
 
 describe('4.3 wardrobe capsule locale parity', () => {
   it('4.3-I18N-WEB-01 ships a capsule tree for every supported locale', () => {
@@ -90,21 +50,21 @@ describe('4.3 wardrobe capsule locale parity', () => {
   })
 
   it('4.3-I18N-WEB-02 uses an identical key tree in every locale', () => {
-    const expected = [...reference.keys()].sort()
     for (const locale of SUPPORTED_LOCALES) {
-      const actual = [...flatten(capsuleTree(CATALOGS[locale])).keys()].sort()
-      expect(actual, `${locale} key tree`).toEqual(expected)
+      const catalog = flattenCatalog(capsuleTree(CATALOGS[locale]))
+      expect(keyTreeDiff(reference, catalog), `${locale} key tree`).toEqual({
+        missing: [],
+        extra: [],
+      })
     }
   })
 
   it('4.3-I18N-WEB-03 keeps interpolation placeholders identical across locales', () => {
     for (const locale of SUPPORTED_LOCALES) {
-      const catalog = flatten(capsuleTree(CATALOGS[locale]))
-      for (const [key, englishValue] of reference) {
-        expect(placeholders(catalog.get(key) ?? ''), `${locale}.${key}`).toEqual(
-          placeholders(englishValue)
-        )
-      }
+      const catalog = flattenCatalog(capsuleTree(CATALOGS[locale]))
+      expect(placeholderMismatches(reference, catalog), `${locale} placeholders`).toEqual(
+        []
+      )
     }
   })
 
@@ -113,7 +73,7 @@ describe('4.3 wardrobe capsule locale parity', () => {
     expect(pluralKeys.length).toBeGreaterThan(0)
 
     for (const locale of SUPPORTED_LOCALES) {
-      const catalog = flatten(capsuleTree(CATALOGS[locale]))
+      const catalog = flattenCatalog(capsuleTree(CATALOGS[locale]))
       for (const oneKey of pluralKeys) {
         const otherKey = oneKey.replace(/_one$/, '_other')
         expect(catalog.has(oneKey), `${locale}.${oneKey}`).toBe(true)
@@ -124,26 +84,18 @@ describe('4.3 wardrobe capsule locale parity', () => {
 
   /** An untranslated value means the catalog silently fell back to English. */
   it('4.3-I18N-WEB-05 does not leave English values in non-English catalogs', () => {
-    const nonEnglish = SUPPORTED_LOCALES.filter((locale) => !locale.startsWith('en-'))
-
-    for (const locale of nonEnglish) {
-      const catalog = flatten(capsuleTree(CATALOGS[locale]))
-      const untranslated = [...reference.entries()]
-        .filter(([key, englishValue]) => {
-          if (APPROVED_COGNATES[key]?.includes(locale)) return false
-          return catalog.get(key) === englishValue
-        })
-        .map(([key]) => key)
-
-      expect(untranslated, `${locale} untranslated keys`).toEqual([])
+    for (const locale of NON_ENGLISH_LOCALES) {
+      const catalog = flattenCatalog(capsuleTree(CATALOGS[locale]))
+      expect(
+        untranslatedKeys(reference, catalog, locale, APPROVED_COGNATES),
+        `${locale} untranslated keys`
+      ).toEqual([])
     }
   })
 
   it('4.3-I18N-WEB-06 never ships an empty string', () => {
     for (const locale of SUPPORTED_LOCALES) {
-      for (const [key, value] of flatten(capsuleTree(CATALOGS[locale]))) {
-        expect(value.trim().length, `${locale}.${key}`).toBeGreaterThan(0)
-      }
+      expect(emptyKeys(flattenCatalog(capsuleTree(CATALOGS[locale]))), locale).toEqual([])
     }
   })
 })
@@ -199,12 +151,12 @@ function tagEditorTree(catalog: Catalog): Record<string, unknown> {
   return (wardrobe?.tagEditor ?? {}) as Record<string, unknown>
 }
 
-const tagEditorReference = flatten(tagEditorTree(enUS as Catalog))
+const tagEditorReference = flattenCatalog(tagEditorTree(ENGLISH_CATALOG))
 
 describe('CC-7.9 capsules and tag editor strings in the catalogs', () => {
   it('7.9-I18N-WEB-01 ships every new capsule key non-empty in all ten locales', () => {
     for (const locale of SUPPORTED_LOCALES) {
-      const catalog = flatten(capsuleTree(CATALOGS[locale]))
+      const catalog = flattenCatalog(capsuleTree(CATALOGS[locale]))
       for (const key of CC_7_9_CAPSULE_KEYS) {
         expect(catalog.get(key)?.trim() ?? '', `${locale}.${key}`).not.toBe('')
       }
@@ -212,43 +164,41 @@ describe('CC-7.9 capsules and tag editor strings in the catalogs', () => {
   })
 
   it('7.9-I18N-WEB-02 translates every new capsule key for de-DE', () => {
-    const german = flatten(capsuleTree(CATALOGS['de-DE']))
-    const untranslated = CC_7_9_CAPSULE_KEYS.filter(
-      (key) =>
-        !APPROVED_COGNATES[key]?.includes('de-DE') &&
-        german.get(key) === reference.get(key)
-    )
+    const german = flattenCatalog(capsuleTree(CATALOGS['de-DE']))
+    const untranslated = untranslatedKeys(
+      reference,
+      german,
+      'de-DE',
+      APPROVED_COGNATES
+    ).filter((key) => (CC_7_9_CAPSULE_KEYS as readonly string[]).includes(key))
     expect(untranslated).toEqual([])
   })
 
   it('7.9-I18N-WEB-03 ships the same tag editor key tree, non-empty, in every locale', () => {
-    const expected = [...tagEditorReference.keys()].sort()
+    const expected = [...tagEditorReference.keys()]
     expect(expected).toContain('title')
     expect(expected).toContain('comfort.hot.label')
     for (const locale of SUPPORTED_LOCALES) {
-      const catalog = flatten(tagEditorTree(CATALOGS[locale]))
-      expect([...catalog.keys()].sort(), `${locale} key tree`).toEqual(expected)
-      for (const [key, value] of catalog) {
-        expect(value.trim().length, `${locale}.${key}`).toBeGreaterThan(0)
-        expect(placeholders(value), `${locale}.${key}`).toEqual(
-          placeholders(tagEditorReference.get(key) ?? '')
-        )
-      }
+      const catalog = flattenCatalog(tagEditorTree(CATALOGS[locale]))
+      expect(keyTreeDiff(tagEditorReference, catalog), `${locale} key tree`).toEqual({
+        missing: [],
+        extra: [],
+      })
+      expect(emptyKeys(catalog), `${locale} empty values`).toEqual([])
+      expect(
+        placeholderMismatches(tagEditorReference, catalog),
+        `${locale} placeholders`
+      ).toEqual([])
     }
   })
 
   it('7.9-I18N-WEB-04 leaves no English tag editor value in a non-English catalog', () => {
-    const nonEnglish = SUPPORTED_LOCALES.filter((locale) => !locale.startsWith('en-'))
-    for (const locale of nonEnglish) {
-      const catalog = flatten(tagEditorTree(CATALOGS[locale]))
-      const untranslated = [...tagEditorReference.entries()]
-        .filter(
-          ([key, englishValue]) =>
-            !TAG_EDITOR_COGNATES[key]?.includes(locale) &&
-            catalog.get(key) === englishValue
-        )
-        .map(([key]) => key)
-      expect(untranslated, `${locale} untranslated keys`).toEqual([])
+    for (const locale of NON_ENGLISH_LOCALES) {
+      const catalog = flattenCatalog(tagEditorTree(CATALOGS[locale]))
+      expect(
+        untranslatedKeys(tagEditorReference, catalog, locale, TAG_EDITOR_COGNATES),
+        `${locale} untranslated keys`
+      ).toEqual([])
     }
   })
 })

@@ -1,7 +1,18 @@
 ruleset:
   # Every operation in the published HTTP spec is covered by breaking-change
-  # enforcement, with no exemptions. Story 4.4 briefly ran with an
-  # `exclude_operations_with_extension: x-draft` exemption while its contracts
-  # settled across stacked branches; that is done, and the exemption is gone
-  # so a bypass cannot be reintroduced by tagging a contract file alone.
-  - breaking-changes
+  # enforcement except the single reviewed acceptance listed below. Story 4.4
+  # briefly ran with a blanket `exclude_operations_with_extension: x-draft`
+  # exemption while its contracts settled across stacked branches; that is
+  # done, and no blanket form may return, so a bypass cannot be introduced by
+  # tagging a contract file alone.
+  - breaking-changes:
+      # One reviewed acceptance, scoped to a single operation and a single named change.
+      # CC-8.5 moved PUT /api/v1/commerce/premium/theme `theme` from an inline nullable enum
+      # to `anyOf: [$ref PremiumThemeKey, null]`; the accepted set is identical, but Optic
+      # 1.0.9 reports `prevent expanded in request union types` and ignores
+      # `x-optic-exemptions` on request properties. Only an operation whose
+      # `x-optic-accepted-change` equals a value listed here is skipped, so tagging a contract
+      # alone exempts nothing; a new value needs its own review in this file.
+      exclude_operations_with_extension:
+        - x-optic-accepted-change:
+            - cc-8-5-premium-theme-components

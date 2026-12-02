@@ -2,7 +2,7 @@ import { listenHttpApp, httpTestUrl } from '../src/testing/loopback-http-app.js'
 import 'reflect-metadata'
 import { randomUUID } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
-import { UnauthorizedException, type INestApplication } from '@nestjs/common'
+import type { INestApplication } from '@nestjs/common'
 import { HttpAdapterHost } from '@nestjs/core'
 import { Test, type TestingModule } from '@nestjs/testing'
 import request from 'supertest'
@@ -27,13 +27,14 @@ import {
 } from '../src/contracts/http.js'
 import { ApiExceptionFilter } from '../src/filters/api-exception.filter.js'
 import { RequestAuthGuard } from '../src/modules/auth/security.guards.js'
-import type { AuthenticatedRequest } from '../src/modules/auth/security.types.js'
 import { REVENUECAT_WEBHOOK_ROUTE } from '../src/modules/commerce/billing-webhook.controller.js'
 import { buildTestOnlyRevenueCatWebhookAuth } from '../src/modules/commerce/billing-webhook.service.js'
 import { CommerceModule } from '../src/modules/commerce/commerce.module.js'
 import { FeatureFlagsWarmup } from '../src/modules/feature-flags/feature-flags.warmup.js'
 import { FeatureFlagsService } from '../src/modules/feature-flags/feature-flags.service.js'
 import { TelemetryService } from '../src/modules/telemetry/telemetry.service.js'
+import { createSchemaGate, integrationDatabaseUrl } from './helpers/schema-gate.js'
+import { premiumTestGuardOverride, premiumTestToken } from './helpers/premium-auth.js'
 
 /**
  * Story 5.2 Task 5: the RevenueCat rail over real PostgreSQL and real HTTP.
@@ -49,37 +50,11 @@ import { TelemetryService } from '../src/modules/telemetry/telemetry.service.js'
  * database.
  */
 
-const databaseUrl =
-  process.env.INTEGRATION_TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
+const prisma = new PrismaClient({
+  datasources: { db: { url: integrationDatabaseUrl() } },
+})
 
-const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
-
-let schemaReady = false
-
-async function probeSchema(): Promise<void> {
-  try {
-    await prisma.$queryRaw`SELECT 1 FROM "PremiumEntitlement" LIMIT 1`
-    await prisma.$queryRaw`SELECT 1 FROM "BillingEvent" LIMIT 1`
-    schemaReady = true
-  } catch {
-    schemaReady = false
-    // eslint-disable-next-line no-console
-    console.warn(
-      '[premium-revenuecat-webhook.integration] Skipped: PostgreSQL is missing the Story 5.2 billing schema. ' +
-        'Run `npm run db:migrate` to execute this suite.'
-    )
-  }
-}
-
-function requireSchema(context: { skip: () => void }): boolean {
-  if (!schemaReady) {
-    context.skip()
-    return false
-  }
-  return true
-}
+const schema = createSchemaGate('premium-revenuecat-webhook.integration')
 
 type RcEventInput = {
   id: string
@@ -205,8 +180,8 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
   }
 
   beforeAll(async () => {
-    await probeSchema()
-    if (!schemaReady) return
+    await schema.probeTables(prisma, ['PremiumEntitlement', 'BillingEvent'])
+    if (!schema.ready) return
 
     const subscriber = await prisma.user.create({
       data: { email: `${namespace}-subscriber@synthetic.test` },
@@ -229,20 +204,7 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
       .overrideProvider(TelemetryService)
       .useValue(telemetry)
       .overrideGuard(RequestAuthGuard)
-      .useValue({
-        canActivate: (context: {
-          switchToHttp: () => { getRequest: () => AuthenticatedRequest }
-        }) => {
-          const req = context.switchToHttp().getRequest()
-          const header = req.headers.authorization ?? ''
-          const match = /^Bearer premium-test:(.+)$/.exec(header)
-          if (!match || !match[1]) {
-            throw new UnauthorizedException('Missing or invalid bearer token')
-          }
-          req.auth = { token: header, userId: match[1], role: 'guardian' }
-          return true
-        },
-      })
+      .useValue(premiumTestGuardOverride())
       .compile()
 
     // rawBody on app creation, not the module (5.1 B1 lesson): the webhook's
@@ -265,7 +227,7 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
   beforeEach(async () => {
     featureFlags.getFeatureFlag.mockReset().mockResolvedValue(false)
     telemetry.captureEvent.mockReset().mockResolvedValue(undefined)
-    if (schemaReady) {
+    if (schema.ready) {
       await prisma.premiumEntitlement.deleteMany({
         where: { user_id: { in: [subscriberId, gainerId] } },
       })
@@ -276,7 +238,7 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
     if (app) {
       await app.close()
     }
-    if (schemaReady) {
+    if (schema.ready) {
       await prisma.billingEvent.deleteMany({
         where: { external_event_id: { startsWith: namespace } },
       })
@@ -292,7 +254,7 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
 
   describe('authentication (uniform rejection)', () => {
     it('rejects a missing Authorization header with the one shared message', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const response = await postEvent(purchaseEvent(), { authorization: null })
 
@@ -303,7 +265,7 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
     })
 
     it('rejects a wrong credential identically, and parses nothing before auth', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       // A schema-invalid body (missing event id/type) + a bad credential: the
       // 401 — not the 400 the same body earns once authenticated — proves the
@@ -326,7 +288,7 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
     })
 
     it('does not emit api_error_occurred for webhook rejections (excluded route)', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       await postEvent(purchaseEvent(), { authorization: null })
 
@@ -339,7 +301,7 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
 
   describe('5.2-INT-001: entitlement visibility in the same request cycle', () => {
     it('a purchase webhook is visible to GET /subscription with no queue between', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const event = purchaseEvent()
       const webhook = await postEvent(event)
@@ -348,7 +310,7 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
 
       const status = await request(httpServer())
         .get('/api/v1/commerce/subscription')
-        .set('authorization', `Bearer premium-test:${subscriberId}`)
+        .set('authorization', premiumTestToken(subscriberId))
 
       expect(status.status).toBe(200)
       expect((status.body as { data: Record<string, unknown> }).data).toMatchObject({
@@ -362,7 +324,7 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
 
   describe('ordering (5.2-INT-010..013, DB clock)', () => {
     it('5.2-INT-010: an exact replay is dropped at the unique index and answers 200', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const event = purchaseEvent()
       await postEvent(event)
@@ -379,7 +341,7 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
     })
 
     it('5.2-INT-011: a strictly-older event records but does not transition', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const base = purchaseEvent()
       await postEvent(base)
@@ -401,7 +363,7 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
     })
 
     it('5.2-INT-012: an equal-timestamp DISTINCT event applies in arrival order', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const base = purchaseEvent({ type: 'RENEWAL' })
       await postEvent(base)
@@ -421,7 +383,7 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
     })
 
     it('5.2-INT-013: a strictly-newer event applies', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const base = purchaseEvent()
       await postEvent(base)
@@ -496,13 +458,13 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
 
     for (const [type, cell] of eventRows) {
       // Dynamic registration instead of it.each: the vitest TestContext (for
-      // the schema-missing skip) is only passed on the plain signature.
+      // the schema gate check) is only passed on the plain signature.
       registerRow(type, cell)
     }
 
     function registerRow(type: string, cell: ExpectedCell): void {
       it(`${type} row holds for every prior status`, async (context) => {
-        if (!requireSchema(context)) return
+        if (!schema.check(context)) return
 
         for (const prior of priorStatuses) {
           if (prior === 'none') {
@@ -604,7 +566,7 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
     }
 
     it('revokes the loser and activates the gainer in one transaction, with both emissions', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       await seedEntitlement(subscriberId, 'active')
 
@@ -635,7 +597,7 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
     })
 
     it('skips a losing user with no local entitlement row silently', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const response = await postEvent(transferEvent())
 
@@ -645,7 +607,7 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
     })
 
     it('records with user_id null and writes no entitlement when the gainer is unknown', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       await seedEntitlement(subscriberId, 'active')
       const event = transferEvent({
@@ -681,7 +643,7 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
         })
 
         it('a TEST_STORE purchase is recorded and grants nothing', async (context) => {
-          if (!requireSchema(context)) return
+          if (!schema.check(context)) return
 
           const event = purchaseEvent({ store: 'TEST_STORE' })
           const response = await postEvent(event)
@@ -694,7 +656,7 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
         })
 
         it('a TEST_STORE TRANSFER leaves the paid member and the gainer unchanged', async (context) => {
-          if (!requireSchema(context)) return
+          if (!schema.check(context)) return
 
           await seedEntitlement(subscriberId, 'active')
           const before = await entitlementOf(subscriberId)
@@ -737,11 +699,11 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
         function readAs(path: string, userId: string) {
           return request(httpServer())
             .get(path)
-            .set('authorization', `Bearer premium-test:${userId}`)
+            .set('authorization', premiumTestToken(userId))
         }
 
         it('a TEST_STORE purchase grants test_store premium on the status and access reads', async (context) => {
-          if (!requireSchema(context)) return
+          if (!schema.check(context)) return
 
           const event = purchaseEvent({ store: 'TEST_STORE', environment: 'SANDBOX' })
           const response = await postEvent(event)
@@ -775,7 +737,7 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
         })
 
         it('a TEST_STORE renewal extends the test_store period', async (context) => {
-          if (!requireSchema(context)) return
+          if (!schema.check(context)) return
 
           expect((await postEvent(purchaseEvent({ store: 'TEST_STORE' }))).status).toBe(
             200
@@ -798,7 +760,7 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
         })
 
         it('a TEST_STORE TRANSFER revokes the paid test_store member and grants the gainer', async (context) => {
-          if (!requireSchema(context)) return
+          if (!schema.check(context)) return
 
           expect((await postEvent(purchaseEvent({ store: 'TEST_STORE' }))).status).toBe(
             200
@@ -828,7 +790,7 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
         })
 
         it('an AMAZON purchase still grants nothing', async (context) => {
-          if (!requireSchema(context)) return
+          if (!schema.check(context)) return
 
           const response = await postEvent(purchaseEvent({ store: 'AMAZON' }))
 
@@ -851,7 +813,7 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
     ] as const) {
       const open = testEnv === 'local' || testEnv === 'preview'
       it(`${open ? 'moves' : 'leaves'} the row under TEST_ENV ${testEnv ?? 'unset'}`, async (context) => {
-        if (!requireSchema(context)) return
+        if (!schema.check(context)) return
         const savedEnv = process.env.TEST_ENV
         if (testEnv === undefined) delete process.env.TEST_ENV
         else process.env.TEST_ENV = testEnv
@@ -916,7 +878,7 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
     ] as const) {
       const open = testEnv === 'local' || testEnv === 'preview'
       it(`${open ? 'is ordered against' : 'replaces'} the row under TEST_ENV ${testEnv ?? 'unset'}`, async (context) => {
-        if (!requireSchema(context)) return
+        if (!schema.check(context)) return
         const savedEnv = process.env.TEST_ENV
         if (testEnv === undefined) delete process.env.TEST_ENV
         else process.env.TEST_ENV = testEnv
@@ -977,7 +939,7 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
 
   describe('unknown subjects and degraded sinks', () => {
     it('5.2-INT-040: an unknown app_user_id answers 200, records user_id null, writes no entitlement, emits no api_error_occurred', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       const event = purchaseEvent({ app_user_id: `${namespace}-ghost` })
       const response = await postEvent(event)
@@ -1000,7 +962,7 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
     })
 
     it('5.2-INT-043: a downed telemetry sink cannot fail the webhook or the transition', async (context) => {
-      if (!requireSchema(context)) return
+      if (!schema.check(context)) return
 
       telemetry.captureEvent.mockRejectedValue(new Error('posthog is down'))
 

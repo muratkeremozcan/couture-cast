@@ -75,6 +75,7 @@ vi.mock('expo-localization', () => ({
 import {
   beginGuestLookSave,
   createGuestPreviewStore,
+  getFederatedSignInStrings,
   SAMPLE_CATALOG,
   selectSampleOutfit,
   toSampleSelectionInput,
@@ -102,9 +103,11 @@ beforeAll(async () => {
 beforeEach(() => {
   back.listeners = []
   flow.params = {}
-  flow.read
-    .mockReset()
-    .mockResolvedValue({ accessToken: 'signed-google', email: 'n@synthetic.test' })
+  flow.read.mockReset().mockResolvedValue({
+    accessToken: 'signed-google',
+    email: 'n@synthetic.test',
+    emailCode: false,
+  })
   flow.cancel.mockReset().mockResolvedValue(undefined)
   flow.finish.mockReset()
   flow.router.replace.mockReset()
@@ -119,6 +122,31 @@ beforeEach(() => {
 /** The header title the route last set. */
 const headerTitle = () =>
   (flow.setOptions.mock.calls.at(-1)?.[0] as { title?: string } | undefined)?.title
+
+// Story 8.1 AC4: an email-code identity reaches the finish step too; the step names the
+// verified address as email and never as a Google account.
+describe('finish step after an email code', () => {
+  it('says the email is verified and labels the address as email', async () => {
+    const strings = getFederatedSignInStrings('en-US')
+    flow.read.mockResolvedValue({
+      accessToken: 'signed-email-code',
+      email: 'new@synthetic.test',
+      emailCode: true,
+    })
+    await render(
+      <AccessibilityAnnouncerProvider>
+        <SignupFinishRoute />
+      </AccessibilityAnnouncerProvider>
+    )
+    await screen.findByTestId('finish-signup-birthdate')
+    expect(screen.getByText(strings.finishIntroEmail)).toBeTruthy()
+    expect(screen.getByText(strings.email)).toBeTruthy()
+    expect(screen.queryByText(strings.googleAccount)).toBeNull()
+    expect(screen.getByTestId('finish-signup-email').textContent).toBe(
+      'new@synthetic.test'
+    )
+  })
+})
 
 describe('finish step outcomes', () => {
   it('CC-7.21 reuses the birthdate and lets a pending teen continue to the look review', async () => {

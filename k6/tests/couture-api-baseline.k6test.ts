@@ -86,7 +86,10 @@ export const options = {
     'http_req_duration{name:api/health}': [`p(95)<${SLO.health + infraDelay}`],
     'http_req_duration{name:api/events-poll}': [`p(95)<${SLO.eventsPoll + infraDelay}`],
     'http_req_duration{name:api/queue-health}': [`p(95)<${SLO.queueHealth + infraDelay}`],
-    'http_req_duration{name:auth/signup}': [`p(95)<${SLO.signup + infraDelay}`],
+    // Story 8.1: the signup SLO times the finish POST alone. The verified Supabase session it
+    // needs is minted by three Auth requests tagged `supabase/*` (phase:identity-mint), which
+    // stay out of this key; see k6/helpers/api.ts.
+    'http_req_duration{name:auth/signup-finish}': [`p(95)<${SLO.signup + infraDelay}`],
     'http_req_duration{name:guardian/invitations}': [
       `p(95)<${SLO.guardianInvite + infraDelay}`,
     ],
@@ -170,7 +173,7 @@ export function setup() {
   if (TEST_ENV !== 'local') {
     console.warn(
       `[write-path] Running against "${TEST_ENV}": testGuardianWritePath and testProfileAndModeration ` +
-        'create user accounts and moderation records that are not cleaned up. ' +
+        'create Supabase Auth users, app accounts and moderation records that are not cleaned up. ' +
         'Schedule periodic db:reset or scope write-path scenarios to local only if this accumulates.'
     )
   }
