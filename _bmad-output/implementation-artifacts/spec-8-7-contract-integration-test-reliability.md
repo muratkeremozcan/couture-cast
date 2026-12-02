@@ -259,8 +259,13 @@ and owns `integration-schema-required.spec.ts`; do not create or edit those file
 - The 120-minute `provider-repeat` job is dispatch-only, so `scripts/ci/pr-job-ceilings.test.mjs`
   counts a `github.event_name == 'workflow_dispatch'` condition with no `||` as skipped on pull
   requests and pins `contract-testing.yml:provider-repeat` in the skipped set.
-- The 42-run evidence carries to the final head: `git diff 0bbd7784..HEAD --stat` lists only
-  `scripts/ci/pr-job-ceilings.test.mjs` and this spec, with no pact, api or workflow file.
+- Run 46789424715 covers 0bbd7784 only. The rebase on CC-8.3 (ab1fcc8c6) changed the Pact
+  provider harness, API contracts and generated api-client, so a new 42-run dispatch on the
+  rebased head 1097ddc2, run 46810021124, is the AC1/AC2 evidence for the final code. Result:
+  pending.
+- After 1097ddc2 the branch changes only `apps/api/integration/helpers/schema-gate.ts`, the
+  queue-health and community-admin-retry integration specs and this spec, all outside the Pact
+  consumer, provider and workflow path, so run 46810021124 covers AC1/AC2 on the final head.
 
 **Commands:**
 

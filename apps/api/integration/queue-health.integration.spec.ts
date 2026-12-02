@@ -30,6 +30,10 @@ import { queueConfigs } from '../src/config/queues.js'
 import { getRedisConfig, redisOptionsFromConfig } from '../src/config/redis.js'
 import { queueHealthResponseSchema } from '../src/contracts/http.js'
 import { listenHttpApp } from '../src/testing/loopback-http-app.js'
+import {
+  closeQueueWhenSettled,
+  withinFailFastDeadline,
+} from '../src/config/fail-fast-queue.js'
 import { createSchemaGate } from './helpers/schema-gate.js'
 
 const connection = redisOptionsFromConfig(getRedisConfig())
@@ -39,6 +43,9 @@ const names = queueConfigs.map((config) => config.name)
 // Redis goes through the shared gate: a failed probe fails the suite unless the run sets
 // INTEGRATION_SCHEMA_OPTIONAL=true, the one integration opt-out (CC-8.7).
 const redisGate = createSchemaGate('queue-health.integration')
+// A configured Redis that accepts TCP and never replies would hang the probe past the hook
+// timeout, which the gate cannot turn into a skip, so the probe and its close are bounded.
+const REDIS_PROBE_DEADLINE_MS = 5_000
 
 const failFastOptions = {
   enableOfflineQueue: false,
@@ -87,12 +94,10 @@ beforeAll(async () => {
   try {
     await redisGate.probeWith(
       `Redis at ${connection.host ?? '127.0.0.1'}:${connection.port ?? 6379}`,
-      async () => {
-        await probe.getJobCounts()
-      }
+      () => withinFailFastDeadline(() => probe.getJobCounts(), REDIS_PROBE_DEADLINE_MS)
     )
   } finally {
-    await probe.close().catch(() => undefined)
+    await closeQueueWhenSettled(probe)
   }
 })
 

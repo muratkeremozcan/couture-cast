@@ -47,7 +47,11 @@ import {
 import { createCommunityModerationWorker } from '../src/modules/community/community-moderation.worker.js'
 import { CommunityModerationOutboxDispatcher } from '../src/modules/community/community-moderation.outbox.js'
 import { getRedisConfig, redisOptionsFromConfig } from '../src/config/redis.js'
-import { FailFastDeadlineError } from '../src/config/fail-fast-queue.js'
+import {
+  closeQueueWhenSettled,
+  FailFastDeadlineError,
+  withinFailFastDeadline,
+} from '../src/config/fail-fast-queue.js'
 import { HttpException, HttpStatus } from '@nestjs/common'
 // Type-only: the module itself is imported after DATABASE_URL points at the isolated database.
 // Type-only for the same reason: the controller imports the service module.
@@ -82,6 +86,9 @@ let AdminControllerClass: typeof AdminController
 // PostgreSQL and Redis both go through the shared gate: a failed probe fails the suite unless
 // the run sets INTEGRATION_SCHEMA_OPTIONAL=true, the one integration opt-out (CC-8.7).
 const schema = createSchemaGate('community-admin-retry.integration')
+// A configured Redis that accepts TCP and never replies would hang the probe past the hook
+// timeout, which the gate cannot turn into a skip, so the probe and its close are bounded.
+const REDIS_PROBE_DEADLINE_MS = 5_000
 const storage = new InMemoryCommunityStorage()
 const opened: Queue[] = []
 
@@ -356,13 +363,14 @@ beforeAll(async () => {
   try {
     await schema.probeWith(
       `Redis at ${connection.host ?? '127.0.0.1'}:${connection.port ?? 6379}`,
-      async () => {
-        await probe.waitUntilReady()
-        await probe.getJobCounts()
-      }
+      () =>
+        withinFailFastDeadline(async () => {
+          await probe.waitUntilReady()
+          await probe.getJobCounts()
+        }, REDIS_PROBE_DEADLINE_MS)
     )
   } finally {
-    await probe.close().catch(() => undefined)
+    await closeQueueWhenSettled(probe)
   }
   if (!schema.ready) return
   ;({ AdminService: AdminServiceClass, FailedJobRetryRefusedError: RefusedError } =

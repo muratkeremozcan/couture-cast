@@ -110,19 +110,29 @@ function messageOf(error: unknown): string {
 export function createSchemaGate(label: string): SchemaGate {
   let probes = 0
   const failures: string[] = []
+  // Only a table or column probe points at migrations; a probeWith failure (PostgreSQL
+  // reachability, Redis) names its own target in its label.
+  let schemaFailed = false
 
   function reason(): string {
+    if (schemaFailed) {
+      return (
+        `[${label}] integration schema not ready at ${describeDatabase(integrationDatabaseUrl())}: ` +
+        `${failures.join('; ')}. Run \`node scripts/prisma-migrate-deploy.mjs\` against that ` +
+        `database, or set ${SCHEMA_OPT_OUT_ENV}=true to skip these tests instead.`
+      )
+    }
     return (
-      `[${label}] integration schema not ready at ${describeDatabase(integrationDatabaseUrl())}: ` +
-      `${failures.join('; ')}. Run \`node scripts/prisma-migrate-deploy.mjs\` against that ` +
-      `database, or set ${SCHEMA_OPT_OUT_ENV}=true to skip these tests instead.`
+      `[${label}] integration dependency not ready: ${failures.join('; ')}. Start it, or set ` +
+      `${SCHEMA_OPT_OUT_ENV}=true to skip these tests instead.`
     )
   }
 
-  function settle(newFailures: string[]): boolean {
+  function settle(newFailures: string[], fromSchemaProbe: boolean): boolean {
     probes += 1
     if (newFailures.length === 0) return true
     failures.push(...newFailures)
+    if (fromSchemaProbe) schemaFailed = true
     if (!isSchemaOptional()) {
       throw new Error(reason())
     }
@@ -173,15 +183,15 @@ export function createSchemaGate(label: string): SchemaGate {
           break
         }
       }
-      return settle(found)
+      return settle(found, true)
     },
 
     async probeWith(probeLabel, probe) {
       try {
         await probe()
-        return settle([])
+        return settle([], false)
       } catch (error) {
-        return settle([`${probeLabel} failed (${messageOf(error)})`])
+        return settle([`${probeLabel} failed (${messageOf(error)})`], false)
       }
     },
 
