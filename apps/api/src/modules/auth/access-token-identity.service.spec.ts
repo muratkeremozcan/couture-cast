@@ -198,7 +198,7 @@ describe('AccessTokenIdentityService', () => {
       await expect(service.resolveIdentity('token')).resolves.toMatchObject({
         userId: 'legacy-row',
       })
-      expect(authAdmin.replacePassword).toHaveBeenCalledWith(AUTH_ID)
+      expect(authAdmin.replacePassword).toHaveBeenCalledWith('token')
       expect(authAdmin.signOutOtherSessions).toHaveBeenCalledWith('token')
       expect(authAdmin.replacePassword.mock.invocationCallOrder[0]).toBeLessThan(
         claim.mock.invocationCallOrder[0]!

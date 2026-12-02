@@ -9,7 +9,8 @@ import type { SupabaseAuthAdmin } from './supabase-auth-admin'
  * owner later verifies an email code, Auth confirms that same user and the attacker's password
  * would open the account. CoutureCast members sign in with email codes and Google only, so on the
  * first binding of an app row to an Auth identity the identity gets a random password nobody
- * holds and every other session ends, before the binding commits. Setting a password on an
+ * holds and every other session ends, before the binding commits. The password change runs with
+ * the owner's own bearer, so the owner's session survives it. Setting a password on an
  * identity that never had one is harmless, and one code path runs on every database and lane.
  *
  * Identities the operators provision with a password on purpose carry
@@ -27,7 +28,7 @@ export async function retirePreRegisteredPassword(
   accessToken: string
 ): Promise<void> {
   if (identity.appMetadata.provisioned_by === PROVISIONED_BY_OPERATORS) return
-  await admin.replacePassword(identity.authUserId)
+  await admin.replacePassword(accessToken)
   await admin.signOutOtherSessions(accessToken)
   // The Auth user id only: no address, password or token.
   logger.info({ authUserId: identity.authUserId }, 'pre_registered_password_retired')

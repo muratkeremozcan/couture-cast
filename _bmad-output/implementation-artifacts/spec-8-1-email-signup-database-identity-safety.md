@@ -79,9 +79,12 @@ signup endpoint; a rename of the `federated` route paths; rewriting birthdates o
    the address lock and applies the ownership invariant before consent is granted.
 9. AC8 is app-side: on every first binding of a row to an Auth identity (signup create, attach
    to an unbound row, sign-in claim, guardian accept) the identity gets a random password through
-   the Admin API (`PUT /auth/v1/admin/users/{id}`) and its other sessions end
-   (`POST /auth/v1/logout?scope=others` with the user's bearer), before the binding commits. An
-   unreachable Admin API fails closed (503, nothing bound). Members never sign in with passwords,
+   the user-scoped `PUT /auth/v1/user` with the owner's own bearer, which also ends every other
+   session, and `POST /auth/v1/logout?scope=others` with the same bearer repeats that, before the
+   binding commits. The Admin `PUT /auth/v1/admin/users/{id}` form was dropped: it has no session
+   to keep and ended the owner's session too (GoTrue v2.183.0, found by the k6 smoke on PR 339).
+   The random value carries each character class so a `password_requirements` setting cannot
+   refuse it. Any non-2xx or unreachable Auth fails closed (503, nothing bound). Members never sign in with passwords,
    so no legitimate flow loses one; identities the operators provision with a password carry
    `app_metadata.provisioned_by = 'couturecast-ops'` (service-role only) and are skipped. The
    rule reads no `auth.users`, so it behaves the same on hosted, local, CI and pg17 lanes.

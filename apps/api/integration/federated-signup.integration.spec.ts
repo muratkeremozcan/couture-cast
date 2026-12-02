@@ -88,7 +88,8 @@ const admin = {
   deleteUser: vi.fn<(authUserId: string) => Promise<void>>(),
   listUsers: vi.fn(),
   // Story 8.1 AC8: every first binding retires a pre-registered password.
-  replacePassword: vi.fn<(authUserId: string) => Promise<void>>(),
+  // The owner's bearer: Auth replaces the password and keeps that one session.
+  replacePassword: vi.fn<(accessToken: string) => Promise<void>>(),
   signOutOtherSessions: vi.fn<(accessToken: string) => Promise<void>>(),
 }
 const identity = new AccessTokenIdentityService(
@@ -1624,7 +1625,7 @@ describe('Story 8.1 email signup on the verified-identity route', () => {
     expect(accounts).toHaveLength(1)
     expect(accounts[0]!.auth_user_id).toBe(user.id)
     // AC8: the first binding retired any pre-registered password and other sessions.
-    expect(admin.replacePassword.mock.calls).toEqual([[user.id]])
+    expect(admin.replacePassword.mock.calls).toEqual([[bearer]])
     expect(admin.signOutOtherSessions.mock.calls).toEqual([[bearer]])
     await expect(identity.resolveIdentity(bearer)).resolves.toEqual({
       userId: body.userId,
@@ -1849,7 +1850,7 @@ describe('Story 8.1 email signup on the verified-identity route', () => {
       userId: opsAccount.userId,
     })
     // An operator identity keeps its password: no retirement call.
-    expect(admin.replacePassword.mock.calls).not.toContainEqual([ops.user.id])
+    expect(admin.replacePassword.mock.calls).not.toContainEqual([ops.bearer])
   })
 
   it('8.1-INT-10: two identities racing to claim one unbound row bind exactly one', async () => {

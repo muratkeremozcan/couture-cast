@@ -61,6 +61,17 @@ async function sessionAuthUserId(page: Page) {
   })
 }
 
+async function sessionAccessToken(page: Page) {
+  const token = await page.evaluate(() => {
+    const raw = window.localStorage.getItem('couturecast.auth-session')
+    return raw
+      ? ((JSON.parse(raw) as { access_token?: string }).access_token ?? null)
+      : null
+  })
+  if (!token) throw new Error('The page holds no stored session.')
+  return token
+}
+
 type Milestone = { at: number; kind: 'verify' | 'signup'; method: string; path: string }
 
 /**
@@ -294,9 +305,19 @@ test(
       headers: { authorization: `Bearer ${attackerSession.access_token}` },
     })
     expect(stolen.status()).toBe(401)
-    // The owner's own session is untouched.
+    // The owner's own session is untouched. Auth still holds it (an Admin password change ends
+    // every session, the owner's included, and Auth then answers 403 session_not_found), and
+    // the API still accepts its bearer.
     await page.reload()
     await expect(page).toHaveURL(`${WEB}/`)
     expect(await sessionAuthUserId(page)).toBe(victimAuthId)
+    const ownerToken = await sessionAccessToken(page)
+    const ownerAtAuth = await attacker.getUser(ownerToken)
+    expect(ownerAtAuth.error).toBeNull()
+    expect(ownerAtAuth.data.user?.id).toBe(victimAuthId)
+    const ownerProfile = await page.request.get(`${API}/api/v1/user/profile`, {
+      headers: { authorization: `Bearer ${ownerToken}` },
+    })
+    expect(ownerProfile.status()).toBe(200)
   }
 )

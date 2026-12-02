@@ -51,7 +51,8 @@ const authUsers = new Map<string, AuthUser>()
 const admin = {
   deleteUser: vi.fn(),
   listUsers: vi.fn(),
-  replacePassword: vi.fn<(authUserId: string) => Promise<void>>(),
+  // The owner's bearer: Auth replaces the password and keeps that one session.
+  replacePassword: vi.fn<(accessToken: string) => Promise<void>>(),
   signOutOtherSessions: vi.fn<(accessToken: string) => Promise<void>>(),
 }
 const identity = new AccessTokenIdentityService(
@@ -280,7 +281,7 @@ describe('Story 8.1 AC7 and AC8: accepting needs the invited address, proved', (
     expect(
       (await consentsFor(teen.userId)).map((consent) => consent.guardian_id)
     ).toEqual([row!.id])
-    expect(admin.replacePassword.mock.calls).toEqual([[guardian.user.id]])
+    expect(admin.replacePassword.mock.calls).toEqual([[guardian.bearer]])
     expect(admin.signOutOtherSessions.mock.calls).toEqual([[guardian.bearer]])
   })
 
@@ -418,7 +419,7 @@ describe('Story 8.1 AC7 and AC8: accepting needs the invited address, proved', (
     await expect(identity.resolveIdentity(owner.bearer)).resolves.toMatchObject({
       userId: legacy.id,
     })
-    expect(admin.replacePassword.mock.calls).toEqual([[owner.user.id]])
+    expect(admin.replacePassword.mock.calls).toEqual([[owner.bearer]])
     expect(admin.signOutOtherSessions.mock.calls).toEqual([[owner.bearer]])
 
     // Fail closed: an Admin outage leaves a second unbound row unbound.

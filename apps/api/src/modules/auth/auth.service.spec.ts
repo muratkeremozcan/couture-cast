@@ -300,7 +300,7 @@ describe('AuthService', () => {
         accountStatus: 'active',
       })
 
-      expect(replacePassword).toHaveBeenCalledWith('auth-a')
+      expect(replacePassword).toHaveBeenCalledWith(TOKEN)
       expect(signOutOtherSessions).toHaveBeenCalledWith(TOKEN)
       expect(replacePassword.mock.invocationCallOrder[0]).toBeLessThan(
         tx.user.create.mock.invocationCallOrder[0]!
@@ -314,7 +314,7 @@ describe('AuthService', () => {
 
       await finish(service, '1990-01-01')
 
-      expect(replacePassword).toHaveBeenCalledWith('auth-a')
+      expect(replacePassword).toHaveBeenCalledWith(TOKEN)
     })
 
     it('binds nothing when the Admin API cannot replace it (fails closed)', async () => {

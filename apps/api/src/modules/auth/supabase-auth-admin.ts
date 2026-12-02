@@ -42,6 +42,10 @@ const adminUserPageSchema = z.object({
   users: z.array(adminUserSchema),
 })
 
+// 64 random base64url characters plus one character of each class, 68 in all: under the 72
+// byte bcrypt limit Auth hashes with.
+const randomUnheldPassword = () => `${randomBytes(48).toString('base64url')}aA1!`
+
 const adminUnavailable = () =>
   new ServiceUnavailableException('Account cleanup is unavailable.')
 
@@ -133,16 +137,27 @@ export class SupabaseAuthAdmin {
   }
 
   /**
-   * Story 8.1 AC8: replaces the identity's password with a random one nobody holds, so a
+   * Story 8.1 AC8: replaces the bearer identity's password with a random one nobody holds, so a
    * password someone set before the owner confirmed the address never opens the account.
+   *
+   * This is the user-scoped `PUT /user` with the owner's own bearer. Auth then ends every other
+   * session and refresh token of the identity and keeps the bearer's. The Admin
+   * `PUT /admin/users/{id}` form has no session to keep and ends the owner's session too (GoTrue
+   * v2.183.0), which would sign the owner out of the account they just verified.
+   *
+   * The value carries a lower case letter, an upper case letter, a digit and a symbol, so a
+   * project `password_requirements` setting cannot refuse it. With `secure_password_change` on,
+   * Auth asks for reauthentication only for a session older than 24 hours; that refusal fails
+   * the binding (503) like any other non-2xx answer.
    */
-  async replacePassword(authUserId: string): Promise<void> {
+  async replacePassword(accessToken: string): Promise<void> {
     const response = await this.request(
-      `/admin/users/${encodeURIComponent(authUserId)}`,
+      '/user',
       {
         method: 'PUT',
-        body: JSON.stringify({ password: randomBytes(48).toString('base64url') }),
-      }
+        body: JSON.stringify({ password: randomUnheldPassword() }),
+      },
+      accessToken
     )
     if (!response.ok) throw adminUnavailable()
   }

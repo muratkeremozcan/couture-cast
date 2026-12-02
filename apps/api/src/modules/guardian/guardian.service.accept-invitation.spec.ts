@@ -487,9 +487,7 @@ describe('GuardianService invitation acceptance', () => {
 
       const guardian = prisma.users.get(accepted.guardianId)
       expect(guardian?.auth_user_id).toBe(SEEDED_GUARDIAN.identity.authUserId)
-      expect(authAdmin.replacePassword).toHaveBeenCalledWith(
-        SEEDED_GUARDIAN.identity.authUserId
-      )
+      expect(authAdmin.replacePassword).toHaveBeenCalledWith(SEEDED_GUARDIAN.accessToken)
       expect(authAdmin.signOutOtherSessions).toHaveBeenCalledWith(
         SEEDED_GUARDIAN.accessToken
       )
