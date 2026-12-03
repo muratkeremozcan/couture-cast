@@ -42,12 +42,16 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { setImmediate as yieldToSignals } from 'node:timers/promises'
 import { androidAdbBinary } from './lib/android-adb-binary.mjs'
+import { DRIVER_HOST_PORT_ARG } from './lib/maestro-android-driver-session.mjs'
 import { createSyncMaestro } from './lib/maestro-driver-sync.mjs'
+import { createIosDriverPortIo } from './lib/maestro-ios-driver-port.mjs'
 import {
   androidUpdatedInPlace,
   backgroundTaskRetained,
   iosContainerRetained,
+  iosDiagnosticListenerOwned,
   iosPhotoAccess,
+  iosUpgradeDisplayWitness,
   retentionVerdict,
   scheduledJobEntries,
   scheduledJobs,
@@ -112,8 +116,15 @@ const maestroRun = createSyncMaestro({
   platform,
   device,
   adb: (args) => run(adbBinary, ['-s', device, ...args]),
-  maestro: (args, options) =>
-    run(fs.existsSync(maestroBinary) ? maestroBinary : 'maestro', args, options),
+  maestro: (args, options) => {
+    const output = run(
+      fs.existsSync(maestroBinary) ? maestroBinary : 'maestro',
+      args,
+      options
+    )
+    options?.onDriverReady?.(args)
+    return output
+  },
 })
 const catalog = (name) =>
   JSON.parse(
@@ -414,6 +425,64 @@ async function android() {
 
 async function ios() {
   const container = () => simctl('get_app_container', device, appId, 'data').trim()
+  const displayWitness = (stage) => {
+    let witness
+    try {
+      let port
+      // The CLI projection omits native window identity. Bring up its owned per-simulator
+      // driver, then read the native response through that exact loopback port in memory.
+      maestroRun(['--device', device, 'hierarchy'], {
+        timeout: 20_000,
+        onDriverReady: (args) => {
+          const at = args.indexOf(DRIVER_HOST_PORT_ARG)
+          if (at >= 0) port = Number(args[at + 1])
+        },
+      })
+      if (!Number.isInteger(port) || port < 1 || port > 65_535)
+        throw new Error('owned_ios_driver_port_required')
+      const listeners = createIosDriverPortIo().listeners(port)
+      if (!iosDiagnosticListenerOwned(listeners, device, port))
+        throw new Error('owned_ios_driver_listener_required')
+      const nativeSnapshot = run(
+        'curl',
+        [
+          '--disable',
+          '--noproxy',
+          '*',
+          '--silent',
+          '--show-error',
+          '--fail',
+          '--max-time',
+          '15',
+          '--max-filesize',
+          '4194304',
+          '--header',
+          'Content-Type: application/json',
+          '--data-binary',
+          JSON.stringify({ appIds: [appId], excludeKeyboardElements: false }),
+          `http://127.0.0.1:${port}/viewHierarchy`,
+        ],
+        { timeout: 16_000 }
+      )
+      const locales = fs
+        .readdirSync(path.join(root, 'apps/mobile/assets/locales'))
+        .filter((name) => /^[a-z]{2}-(?:[A-Z]{2}|\d{3})\.json$/.test(name))
+        .map((name) => path.basename(name, '.json'))
+      witness = iosUpgradeDisplayWitness(JSON.parse(nativeSnapshot), {
+        locale,
+        dark: flowEnv.UPGRADE_DARK,
+        expectedTitle: catalog(locale).display.title,
+        englishTitle: catalog('en-US').display.title,
+        locales,
+      })
+    } catch {
+      // Keep exception traces and raw hierarchy private, including any account content.
+      witness = { captureValid: false, windowVerified: false, route: 'unavailable' }
+    }
+    report.iosDisplay ??= {}
+    report.iosDisplay[stage] = witness
+    return witness
+  }
   await step('fresh-device', () =>
     run('xcrun', ['simctl', 'uninstall', device, appId], { tolerate: true })
   )
@@ -422,7 +491,14 @@ async function ios() {
     simctl('launch', device, appId)
     harness('signin')
   })
-  await step('base-release-use', () => flow('prepare'))
+  await step('base-release-use', () => {
+    try {
+      flow('prepare')
+    } catch (error) {
+      displayWitness('predecessorPrepareFailure')
+      throw error
+    }
+  })
   const photosBefore = await step('base-photos-add-only', () => {
     run('xcrun', ['simctl', 'privacy', device, 'revoke', 'photos', appId], {
       tolerate: true,
@@ -462,7 +538,13 @@ async function ios() {
     }
   })
   await observe('locale', viaFlow('locale'))
-  await observe('theme', viaFlow('theme'))
+  await observe('theme', () => {
+    try {
+      return viaFlow('theme')()
+    } finally {
+      displayWitness('candidateTheme')
+    }
+  })
   await observe('photoGrant', () => {
     const after = iosPhotoGrants()
     const pass = after.addOnly && !after.read

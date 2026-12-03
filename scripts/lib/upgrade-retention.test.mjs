@@ -19,13 +19,230 @@ import {
   androidUpdatedInPlace,
   backgroundTaskRetained,
   iosContainerRetained,
+  iosDiagnosticListenerOwned,
   iosPhotoAccess,
+  iosUpgradeDisplayWitness,
   retentionVerdict,
   scheduledJobs,
   upgradeFlowEnv,
 } from './upgrade-retention.mjs'
 
 const PKG = 'com.couturecast.story68'
+const displayConfig = {
+  locale: 'fr-FR',
+  dark: 'Sombre',
+  expectedTitle: 'Affichage et langue',
+  englishTitle: 'Display and language',
+  locales: ['en-US', 'fr-CA', 'fr-FR', 'pt-PT'],
+}
+const rect = (X, Y, Width, Height) => ({ X, Y, Width, Height })
+test('requires a live listener executable belonging to this exact simulator', () => {
+  const device = 'D5F2DACB-568E-4901-94EF-1B560C74277E'
+  const port = 23111
+  const runner = 'maestro-driver-iosUITests-Runner'
+  const command =
+    `/Users/runner/Library/Developer/CoreSimulator/Devices/${device}/data/Containers/Bundle/` +
+    `Application/87E6DAA1-7204-4CB8-8507-B58AFE9CA8BD/${runner}.app/${runner}`
+  const owner = { pid: 123, command, address: `127.0.0.1:${port}` }
+  assert.equal(iosDiagnosticListenerOwned([owner], device, port), true)
+  assert.equal(iosDiagnosticListenerOwned([], device, port), false)
+  assert.equal(iosDiagnosticListenerOwned([owner], 'default', port), false)
+  for (const foreign of [
+    { ...owner, pid: undefined },
+    { ...owner, address: `*:${port}` },
+    { ...owner, command: '/usr/bin/node foreign-http.mjs' },
+    { ...owner, command: `/usr/bin/node --arg ${command}` },
+    {
+      ...owner,
+      command: command.replace(device, '87E6DAA1-7204-4CB8-8507-B58AFE9CA8BD'),
+    },
+  ])
+    assert.equal(iosDiagnosticListenerOwned([foreign], device, port), false)
+  assert.equal(
+    iosDiagnosticListenerOwned([owner, { ...owner, pid: 456 }], device, port),
+    false
+  )
+})
+
+function languageTree({
+  locale = 'fr-FR',
+  rootLocale = 'fr-FR',
+  settingsLocale = 'fr-FR',
+  title = 'Affichage et langue',
+  darkLabel = 'Sombre',
+  darkValue = 'radio button, checked',
+  radioBounds = rect(164, 161, 57, 44),
+  changing = false,
+  duplicateRadio = false,
+  foreignTitle = false,
+  foreignMarkers = false,
+  foreignRadio = false,
+  missingContext = false,
+} = {}) {
+  const node = (attributes, children = []) => ({
+    windowContextID: missingContext ? 0 : 55,
+    displayID: 0,
+    ...attributes,
+    children,
+  })
+  const byId = (id, attributes = {}, children = []) =>
+    node({ identifier: id, ...attributes }, children)
+  const dark = node({
+    label: darkLabel,
+    value: darkValue,
+    frame: radioBounds,
+    ...(foreignRadio ? { windowContextID: 77 } : {}),
+  })
+  const system = node({
+    label: 'Système',
+    value: 'radio button, checked',
+    frame: rect(16, 161, 74, 44),
+  })
+  const locales = displayConfig.locales.map((code) =>
+    byId(`locale-btn-${code}`, { enabled: code !== locale && !changing })
+  )
+  const header = byId('app-top-bar-title', { label: title })
+  const markers = [rootLocale, settingsLocale].flatMap((language, index) =>
+    language
+      ? [
+          byId(
+            `live-font-env-${index === 0 ? 'root' : 'settings'}~0.85.3~light~ltr~3~${language}`
+          ),
+        ]
+      : []
+  )
+  const screen = byId('settings-language-screen', { frame: rect(0, 118, 402, 756) }, [
+    ...locales,
+    system,
+    dark,
+    ...(duplicateRadio ? [dark] : []),
+  ])
+  const main = node({ elementType: 3 }, [
+    ...(foreignMarkers ? [] : markers),
+    ...(foreignTitle ? [] : [header]),
+    screen,
+  ])
+  const foreign = node(
+    { elementType: 3, windowContextID: 77 },
+    [...(foreignMarkers ? markers : []), ...(foreignTitle ? [header] : [])].map(
+      (view) => ({ ...view, windowContextID: 77 })
+    )
+  )
+  const app = node({ elementType: 2 }, [
+    main,
+    ...(foreignTitle || foreignMarkers ? [foreign] : []),
+  ])
+  return { axElement: node({ elementType: 0 }, [app, node({ elementType: 0 })]) }
+}
+
+describe('iOS D13 display witness', () => {
+  test('reads the configured language and checked state from one visible native radio', () => {
+    assert.deepEqual(iosUpgradeDisplayWitness(languageTree(), displayConfig), {
+      captureValid: true,
+      windowVerified: true,
+      route: 'display-language',
+      renderedTitle: 'configured',
+      rootLocale: 'fr-FR',
+      settingsLocale: 'fr-FR',
+      selectedLocale: 'fr-FR',
+      localeMatches: true,
+      darkRadio: 'checked',
+      darkRadioVisible: true,
+    })
+  })
+
+  for (const [name, variants, field, expected] of [
+    [
+      'wrong locale with the same translation',
+      { locale: 'fr-CA' },
+      'selectedLocale',
+      'fr-CA',
+    ],
+    [
+      'English render with French selected',
+      { title: 'Display and language' },
+      'renderedTitle',
+      'english',
+    ],
+    [
+      'stale locale marker with the same title',
+      { settingsLocale: 'fr-CA' },
+      'settingsLocale',
+      'fr-CA',
+    ],
+    ['missing settings locale marker', { settingsLocale: null }, 'settingsLocale', null],
+    [
+      'unrecognized marker payload',
+      { settingsLocale: 'private-account-value' },
+      'settingsLocale',
+      null,
+    ],
+    ['locale still changing', { changing: true }, 'selectedLocale', null],
+    [
+      'separate checked radio',
+      { darkValue: 'radio button, unchecked' },
+      'darkRadio',
+      'unchecked',
+    ],
+    ['unrecognized value', { darkValue: '1' }, 'darkRadio', 'unrecognized'],
+    [
+      'foreign dark label',
+      { darkLabel: 'private-account-value' },
+      'darkRadio',
+      'missing',
+    ],
+    [
+      'out-of-view radio',
+      { radioBounds: rect(164, 900, 57, 44) },
+      'darkRadioVisible',
+      false,
+    ],
+    ['ambiguous radio', { duplicateRadio: true }, 'darkRadio', 'ambiguous'],
+    [
+      'title from another native window',
+      { foreignTitle: true },
+      'renderedTitle',
+      'missing',
+    ],
+    [
+      'locale markers from a sibling window',
+      { foreignMarkers: true },
+      'rootLocale',
+      null,
+    ],
+    ['radio from another window context', { foreignRadio: true }, 'darkRadio', 'missing'],
+    ['missing window identity', { missingContext: true }, 'windowVerified', false],
+  ]) {
+    test(`reports ${name} without inferring matching evidence`, () => {
+      const witness = iosUpgradeDisplayWitness(languageTree(variants), displayConfig)
+      assert.equal(witness.captureValid, true)
+      assert.equal(witness[field], expected)
+      assert.doesNotMatch(JSON.stringify(witness), /private-account-value/)
+    })
+  }
+
+  test('reports unavailable when the raw native hierarchy is absent', () => {
+    const witness = iosUpgradeDisplayWitness({}, displayConfig)
+    assert.deepEqual(witness, {
+      captureValid: false,
+      windowVerified: false,
+      route: 'unavailable',
+    })
+  })
+
+  test('reports another route without correlating its locale or radio', () => {
+    const snapshot = languageTree()
+    const [window] = snapshot.axElement.children[0].children
+    window.children = window.children.filter(
+      ({ identifier }) => identifier !== 'settings-language-screen'
+    )
+    const witness = iosUpgradeDisplayWitness(snapshot, displayConfig)
+    assert.equal(witness.route, 'other')
+    assert.equal(witness.rootLocale, null)
+    assert.equal(witness.windowVerified, false)
+  })
+})
+
 const JOB_SERVICE = PKG + '/androidx.work.impl.background.systemjob.SystemJobService'
 const pkg = (first, last) =>
   [

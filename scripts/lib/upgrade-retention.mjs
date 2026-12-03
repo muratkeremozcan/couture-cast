@@ -26,6 +26,8 @@
 // previous build, is unchanged) and photoDenied (with add-only access revoked, Save shows the
 // permanent denial and adds nothing). Android 13 and later save without a permission, so there
 // is no Android Photos state to carry.
+import { parseEnvironment } from './live-font-capture.mjs'
+
 export const RETAINED = Object.freeze({
   android: Object.freeze([
     'install',
@@ -135,6 +137,190 @@ export function iosContainerRetained(before, after) {
   if (!a || !b) return { pass: false, detail: 'no data container before or after' }
   if (a !== b) return { pass: false, detail: 'the data container changed: reinstalled' }
   return { pass: true, detail: 'same data container' }
+}
+
+const LANGUAGE_SCREEN = 'settings-language-screen'
+const TOP_BAR_TITLE = 'app-top-bar-title'
+const XCUI_APPLICATION = 2
+const XCUI_WINDOW = 3
+const RADIO_STATES = new Map([
+  ['radio button, checked', 'checked'],
+  ['radio button, unchecked', 'unchecked'],
+  ['radio button, mixed', 'mixed'],
+])
+
+/** The native hierarchy endpoint belongs to the live XCTest runner for this simulator. */
+export function iosDiagnosticListenerOwned(listeners, device, port) {
+  if (
+    !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(device) ||
+    !listeners?.length
+  )
+    return false
+  const runner = 'maestro-driver-iosUITests-Runner'
+  const executable = new RegExp(
+    `^/\\S*/CoreSimulator/Devices/${device}/data/Containers/Bundle/Application/` +
+      `[a-f0-9-]{36}/${runner}\\.app/${runner}(?:\\s|$)`,
+    'i'
+  )
+  const [{ pid }] = listeners
+  return (
+    Number.isSafeInteger(pid) &&
+    pid > 1 &&
+    listeners.some(({ address }) => address === `127.0.0.1:${port}`) &&
+    listeners.every(
+      (listener) => listener.pid === pid && executable.test(listener.command)
+    )
+  )
+}
+
+function nativeNodes(tree) {
+  const nodes = []
+  const pending = [tree]
+  while (pending.length) {
+    const node = pending.pop()
+    if (!node || typeof node !== 'object') continue
+    nodes.push(node)
+    if (Array.isArray(node.children)) pending.push(...node.children)
+  }
+  return nodes
+}
+
+function nativeBounds(node) {
+  const { X: left, Y: top, Width: width, Height: height } = node?.frame ?? {}
+  if (![left, top, width, height].every(Number.isFinite)) return null
+  const right = left + width
+  const bottom = top + height
+  return { left, top, right, bottom }
+}
+
+function withinLanguageScreen(node, screen) {
+  const item = nativeBounds(node)
+  const viewport = nativeBounds(screen)
+  return Boolean(
+    item &&
+      viewport &&
+      item.right > item.left &&
+      item.bottom > item.top &&
+      item.left >= viewport.left &&
+      item.top >= viewport.top &&
+      item.right <= viewport.right &&
+      item.bottom <= viewport.bottom
+  )
+}
+
+const byId = (list, id) => list.filter((node) => node.identifier === id)
+const localeMarkers = (nodes, scope) =>
+  nodes
+    .map((node) => node.identifier)
+    .filter((id) => typeof id === 'string' && id.startsWith(`live-font-env-${scope}~`))
+
+function languageForScope(window, scope, locales) {
+  const markers = localeMarkers(window, scope)
+  const languages = new Set(markers.map((id) => parseEnvironment(id)?.language))
+  const [language] = languages
+  return languages.size === 1 && locales.includes(language) ? language : null
+}
+
+function displayTitleState(window, expectedTitle, englishTitle) {
+  const titles = byId(window, TOP_BAR_TITLE)
+  if (titles.length > 1) return 'ambiguous'
+  const title = titles[0]?.label || titles[0]?.title
+  if (!title) return 'missing'
+  if (title === expectedTitle) return 'configured'
+  return title === englishTitle ? 'english' : 'other'
+}
+
+function readSelectedLocale(screenNodes, locales) {
+  const buttons = locales.flatMap((code) =>
+    byId(screenNodes, `locale-btn-${code}`).map(({ enabled }) => ({ code, enabled }))
+  )
+  const disabled = buttons.filter(({ enabled }) => enabled === false)
+  return disabled.length === 1 &&
+    buttons.some(({ code, enabled }) => enabled === true && code !== disabled[0].code)
+    ? disabled[0].code
+    : null
+}
+
+function readDarkRadio(screenNodes, screen, dark) {
+  const darkLabelNodes = screenNodes.filter(({ label }) => dark && label === dark)
+  // RN sets the descriptive role and checked state in the same native value. Maestro 2.8
+  // exposes that value, while its 'checked' flag recognizes only numeric native toggles.
+  const radios = darkLabelNodes.filter(({ value }) => RADIO_STATES.has(value))
+  let darkRadio = 'missing'
+  if (radios.length === 1) darkRadio = RADIO_STATES.get(radios[0].value)
+  else if (radios.length > 1) darkRadio = 'ambiguous'
+  else if (darkLabelNodes.length) darkRadio = 'unrecognized'
+  return {
+    darkRadio,
+    darkRadioVisible: radios.length === 1 && withinLanguageScreen(radios[0], screen),
+  }
+}
+
+function windowKey(node) {
+  const { windowContextID, displayID } = node ?? {}
+  if (
+    !Number.isSafeInteger(windowContextID) ||
+    windowContextID <= 0 ||
+    !Number.isSafeInteger(displayID) ||
+    displayID < 0
+  )
+    return null
+  return `${displayID}/${windowContextID}`
+}
+
+function sameNativeWindow(nodes, screen) {
+  const key = windowKey(screen)
+  if (!key) return []
+  const owners = nodes.filter(
+    (node) => node.elementType === XCUI_WINDOW && windowKey(node) === key
+  )
+  if (owners.length !== 1) return []
+  const children = nativeNodes(owners[0])
+  if (!children.includes(screen)) return []
+  return children.filter((node) => windowKey(node) === key)
+}
+
+/** A closed diagnostic from the native driver response, which carries UIKit window identity. */
+export function iosUpgradeDisplayWitness(
+  snapshot,
+  { locale, dark, expectedTitle, englishTitle, locales }
+) {
+  const root = snapshot?.axElement
+  const foreground = root?.elementType === XCUI_APPLICATION ? root : root?.children?.[0]
+  if (!foreground || !Array.isArray(foreground.children))
+    return { captureValid: false, windowVerified: false, route: 'unavailable' }
+  const nodes = nativeNodes(foreground)
+  const screens = byId(nodes, LANGUAGE_SCREEN)
+  const [screen] = screens
+  const route =
+    screens.length === 1 ? 'display-language' : screens.length ? 'ambiguous' : 'other'
+  const window = screens.length === 1 ? sameNativeWindow(nodes, screen) : []
+  const windowVerified = window.length > 0
+  const screenNodes = windowVerified
+    ? nativeNodes(screen).filter((node) => window.includes(node))
+    : []
+  const rootLocale = languageForScope(window, 'root', locales)
+  const settingsLocale = languageForScope(window, 'settings', locales)
+  const renderedTitle = displayTitleState(window, expectedTitle, englishTitle)
+  const selectedLocale = readSelectedLocale(screenNodes, locales)
+  const { darkRadio, darkRadioVisible } = readDarkRadio(screenNodes, screen, dark)
+  const localeMatches =
+    rootLocale === locale &&
+    settingsLocale === locale &&
+    selectedLocale === locale &&
+    renderedTitle === 'configured'
+  return {
+    captureValid: true,
+    windowVerified,
+    route,
+    renderedTitle,
+    rootLocale,
+    settingsLocale,
+    selectedLocale,
+    localeMatches,
+    darkRadio,
+    darkRadioVisible,
+  }
 }
 
 /**
