@@ -43,6 +43,16 @@ describe('fetch class checks in shipped mobile code', () => {
     /x\.ts:1: checks Response by class/
   )
   caught(
+    'a non-null constructor check',
+    'value instanceof Response!',
+    /x\.ts:1: checks Response by class/
+  )
+  caught(
+    'a parenthesized non-null global constructor check',
+    'value instanceof (globalThis.Request!)',
+    /x\.ts:1: checks Request by class/
+  )
+  caught(
     'a negated Headers check',
     'if (!(h instanceof Headers)) return',
     /checks Headers/
@@ -94,6 +104,7 @@ describe('fetch class checks in shipped mobile code', () => {
         'apps/mobile/src/lib/e.ts': 'if (error instanceof ResponseError) return',
         'apps/mobile/src/lib/f.ts': 'const copy = new Response(text, { status })',
         'apps/mobile/src/lib/g.ts': 'const check = ResponseError.prototype.isPrototypeOf',
+        'apps/mobile/src/lib/h.ts': 'if (error instanceof ResponseError!) return',
       }),
       []
     )

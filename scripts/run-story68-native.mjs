@@ -39,7 +39,7 @@ import {
 import { clearAuditScreens, exportAuditScreens } from './lib/share-card-audit-screens.mjs'
 import {
   assertShareCardDialogStatusBar,
-  shareCardStatusBarSnapshot,
+  proveShareCardDialogAppearance,
 } from './lib/share-card-system-bars.mjs'
 import { withColdAndroidFontScale } from './lib/story68-cold-font-scale.mjs'
 import { runReleaseLiveFontCommand } from './lib/story68-release-live-font-command.mjs'
@@ -205,17 +205,18 @@ const adb = path.join(
   process.env.ANDROID_HOME ?? path.join(process.env.HOME, 'Library/Android/sdk'),
   'platform-tools/adb'
 )
-function run(binary, args, env = {}, cwd = root, input) {
+function run(binary, args, env = {}, cwd = root, input, timeout) {
   const result = spawnSync(binary, args, {
     cwd,
     env: { ...process.env, ...env },
     encoding: 'utf8',
     input,
+    timeout,
     maxBuffer: 30 * 1024 * 1024,
   })
   if (result.status !== 0)
     throw new Error(
-      `owned_command_failed:${path.basename(binary)}:${result.status}:${result.stderr.slice(-1500)}`
+      `owned_command_failed:${path.basename(binary)}:${result.status}:${result.stderr?.slice(-1500) || result.error?.code || ''}`
     )
   return result.stdout
 }
@@ -1825,33 +1826,15 @@ if (command === 'prebuild') {
         spawnSync(adb, ['-s', device, 'exec-out', 'screencap', '-p']).stdout
       )
   }
-  // Learning path Step 121: record both windows while RN applies a new Activity style.
-  const windowDump = () => run(adb, ['-s', device, 'shell', 'dumpsys', 'window'])
+  // Learning path Step 121: prove the Activity restyles behind the same focused Dialog.
+  const systemBarsCommand = (...args) =>
+    run(adb, ['-s', device, 'shell', ...args], {}, root, undefined, 5_000)
+  const windowDump = () => systemBarsCommand('dumpsys', 'window')
+  const applyAndroidNightMode = (mode) =>
+    systemBarsCommand('cmd', 'uimode', 'night', mode)
   const setAndroidNightMode = async (mode) => {
-    run(adb, ['-s', device, 'shell', 'cmd', 'uimode', 'night', mode])
+    applyAndroidNightMode(mode)
     await new Promise((resolve) => setTimeout(resolve, 2000))
-  }
-  const logDialogAppearance = (record) =>
-    console.log(JSON.stringify({ shareCardDialogAppearance: record }))
-  const recordDialogAppearanceChange = async () => {
-    const initial = run(adb, ['-s', device, 'shell', 'cmd', 'uimode', 'night']).trim()
-    const mode = /^Night mode: (auto|yes|no)$/.exec(initial)?.[1]
-    if (!mode) {
-      logDialogAppearance({ skipped: 'unknown-night-mode' })
-      return
-    }
-    const before = shareCardStatusBarSnapshot(windowDump(), appId)
-    let changed
-    try {
-      await setAndroidNightMode(before.activityDarkIcons === false ? 'no' : 'yes')
-      changed = shareCardStatusBarSnapshot(windowDump(), appId)
-    } finally {
-      await setAndroidNightMode(mode)
-    }
-    const restoredDump = windowDump()
-    const restored = shareCardStatusBarSnapshot(restoredDump, appId)
-    logDialogAppearance({ mode, before, changed, restored })
-    assertShareCardDialogStatusBar(restoredDump, appId)
   }
   // Real Settings controls establish locale; no direct i18n test setter is used.
   activeLocale = 'en-US'
@@ -1979,7 +1962,15 @@ if (command === 'prebuild') {
     if (platform === 'android') {
       assertShareCardDialogStatusBar(windowDump(), appId)
       mark(`M-A11Y:dark-dialog-status-icons:${locale}`)
-      if (locale === 'en-US') await recordDialogAppearanceChange()
+      if (locale === 'en-US')
+        await proveShareCardDialogAppearance({
+          appId,
+          windowDump,
+          readNightMode: () => systemBarsCommand('cmd', 'uimode', 'night'),
+          setNightMode: applyAndroidNightMode,
+          observe: (record) =>
+            console.log(JSON.stringify({ shareCardDialogAppearance: record })),
+        })
     }
     screenshot(locale)
     mark(`M-LOCALE:${locale}`)

@@ -177,6 +177,18 @@ describe('file-system copy and move are awaited (T5)', () => {
       []
     )
   })
+  test('awaited and returned Promise chains observe the relocation', () => {
+    const source = `${root}await file.copy(target).catch(onError)
+return file.move(target).then(record).finally(cleanup)
+const run = () => file.copy(target).finally(cleanup)`
+    assert.deepEqual(floatingRelocationProblems({ 'observed.ts': source }), [])
+  })
+  test('an unobserved chain still reports the original relocation', () => {
+    const chain = 'file.move(target).then(record).catch(onError).finally(cleanup)'
+    assert.deepEqual(floatingRelocationProblems({ 'floating.ts': root + chain }), [
+      `floating.ts:2: move() is not awaited or returned: ${chain}`,
+    ])
+  })
   // CodeRabbit (PR 350): each call is judged in its own statement.
   test('an awaited copy does not clear a floating move on the same line', () => {
     assert.deepEqual(
@@ -204,6 +216,7 @@ describe('file-system copy and move are awaited (T5)', () => {
     const cases = [
       'return file.move(target) && true',
       'await [file.copy(target)]',
+      'await file.move(target).then',
       'Promise.all([file.move(target)])',
       'await Promise.race([file.copy(target)])',
     ]

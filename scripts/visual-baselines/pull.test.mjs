@@ -1,5 +1,7 @@
 // Learning path Step 66: One app shell and visual system.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-66-one-app-shell-and-visual-system
+// Learning path Step 121: Expo SDK 57 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
 // Story CC-7.9 test owner (TEA): the path from a CI run's captured screens to the committed
 // baselines of 7.9-VIS and 7.9-NVIS.
 import assert from 'node:assert/strict'
@@ -14,9 +16,9 @@ import {
   NATIVE_BASELINES,
   NATIVE_CAPTURE_FOLDER,
   nativeBaselineName,
+  nativeVisualArtifactPattern,
   placeBaselines,
   planBaselines,
-  VISUAL_SHARD,
   WEB_BASELINES,
   webBaselineName,
 } from './pull.mjs'
@@ -127,10 +129,30 @@ test('[7.9-VIS-U03] the workflows export what the script reads', () => {
     fs.readFileSync(path.join(root, '.github/workflows/pr-mobile-e2e.yml'), 'utf8')
   )
   const rows = mobile.jobs['mobile-e2e-android'].strategy.matrix.include
-  assert.equal(rows.find((row) => row.lane === 'visual')?.shard, VISUAL_SHARD)
+  const { shard, auth, lane, profile } = rows.find((row) => row.lane === 'visual')
+  assert.equal(
+    nativeVisualArtifactPattern([
+      { name: `mobile-e2e-android (${shard}, ${auth}, ${lane}, ${profile})` },
+    ]),
+    `android-test-results-shard-${shard}-attempt-*`
+  )
   const flow = fs.readFileSync(
     path.join(root, 'maestro/subflows/shell-visual-tab.yaml'),
     'utf8'
   )
   assert.match(flow, /path: maestro\/artifacts\/shell-visual\/\$\{SCHEME\}-\$\{NAME\}/)
+})
+
+test('the native capture pull matches the recorded visual row of an older matrix', () => {
+  assert.equal(
+    nativeVisualArtifactPattern([
+      { name: 'mobile-e2e-android (11, member, visual, small_phone)' },
+      { name: 'mobile-e2e-android (10, signed-out)' },
+    ]),
+    'android-test-results-shard-11-attempt-*'
+  )
+  assert.throws(
+    () => nativeVisualArtifactPattern([{ name: 'mobile-e2e-android (11, member)' }]),
+    /exactly one native visual shard/
+  )
 })

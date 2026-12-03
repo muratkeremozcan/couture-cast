@@ -9,7 +9,7 @@
  *
  * - web: `blob-report-<n>` artifacts of `Playwright e2e` (pr-pw-e2e-local.yml), folder
  *   `visual-actuals/`, one `<name>-actual.png` per snapshot;
- * - native: the visual shard's `android-test-results-shard-11-attempt-<n>` artifact of
+ * - native: the visual shard's `android-test-results-shard-<shard>-attempt-<n>` artifact of
  *   `Mobile E2E` (pr-mobile-e2e.yml), folder `shell-visual/`, one `<scheme>-<tab>.png` per tab.
  *
  * Usage: npm run visual:pull-baselines -- --web <run-id> [--native <run-id>] [--all]
@@ -34,7 +34,32 @@ export const NATIVE_SNAPSHOT_DIR = 'maestro/snapshots/shell-visual'
  * flow names (CI 2e5b5628: the compare read maestro/artifacts/shell-visual and found nothing).
  */
 export const NATIVE_CAPTURE_FOLDER = 'takeScreenshot/maestro/artifacts/shell-visual'
-export const VISUAL_SHARD = 11
+
+/** Resolve the capture artifact from the recorded job matrix for this run. */
+export function nativeVisualArtifactPattern(jobs) {
+  const shards = new Set()
+  for (const { name } of jobs) {
+    const shard = /^mobile-e2e-android \(([1-9]\d*), member, visual, small_phone\)$/.exec(
+      name
+    )?.[1]
+    if (shard) shards.add(shard)
+  }
+  if (shards.size !== 1) throw new Error('Expected exactly one native visual shard')
+  const [shard] = shards
+  return `android-test-results-shard-${shard}-attempt-*`
+}
+
+function nativeVisualCapturePattern(runId) {
+  if (!/^[1-9]\d*$/.test(runId)) throw new Error('Expected a numeric native run ID')
+  const result = spawnSync(
+    'gh',
+    // The first attempt has the full matrix even if a later retry ran only failed jobs.
+    ['run', 'view', runId, '--attempt', '1', '--json', 'jobs'],
+    { encoding: 'utf8' }
+  )
+  if (result.status !== 0) throw new Error(`Could not read native run ${runId}`)
+  return nativeVisualArtifactPattern(JSON.parse(result.stdout).jobs)
+}
 
 /** `home-dark-actual.png` (Playwright's actual) to `home-dark-chromium-linux.png`. */
 export function webBaselineName(actualName) {
@@ -149,10 +174,7 @@ if (
     jobs.push({
       label: 'native',
       plan: planBaselines({
-        downloaded: download(
-          native,
-          `android-test-results-shard-${VISUAL_SHARD}-attempt-*`
-        ),
+        downloaded: download(native, nativeVisualCapturePattern(native)),
         folder: NATIVE_CAPTURE_FOLDER,
         nameOf: nativeBaselineName,
       }),

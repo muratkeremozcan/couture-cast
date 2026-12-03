@@ -1,5 +1,7 @@
 // Learning path Step 111: Expo SDK 55 upgrade.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
+// Learning path Step 121: Expo SDK 57 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -54,6 +56,28 @@ function aligned() {
 describe('Expo SDK alignment (6.15b AC1, D2)', () => {
   test('apps/mobile declares and installs every module at the version its SDK names', () => {
     assert.deepEqual(expoSdkAlignmentProblems(repositoryAlignmentInput(root)), [])
+  })
+
+  test('the SDK 57 screens listener exception accepts only exact 4.28.0', () => {
+    const manifest = {
+      dependencies: { expo: '~57.0.34', 'react-native-screens': '4.28.0' },
+    }
+    const bundled = { 'react-native-screens': '~4.26.0' }
+    const installed = { expo: '57.0.34', 'react-native-screens': '4.28.0' }
+    const input = { manifest, bundled, installed }
+    assert.deepEqual(expoSdkAlignmentProblems(input), [])
+    manifest.dependencies['react-native-screens'] = '~4.28.0'
+    installed['react-native-screens'] = '4.28.1'
+    assert.deepEqual(expoSdkAlignmentProblems(input), [
+      'react-native-screens declares ~4.28.0; the CC-6.15d listener fix requires 4.28.0',
+      'react-native-screens installed 4.28.1 is outside the CC-6.15d listener fix 4.28.0',
+    ])
+    manifest.dependencies['react-native-screens'] = '~4.26.0'
+    installed['react-native-screens'] = '4.26.1'
+    assert.equal(expoSdkAlignmentProblems(input).length, 2)
+    manifest.dependencies.expo = '~58.0.0'
+    installed.expo = '58.0.0'
+    assert.deepEqual(expoSdkAlignmentProblems(input), [])
   })
 
   test('an aligned app has no problems, and libraries outside the SDK list float', () => {

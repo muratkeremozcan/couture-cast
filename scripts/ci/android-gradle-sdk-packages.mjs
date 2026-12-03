@@ -107,8 +107,10 @@ export function gradleSdkPackages({
     if (searched.has(resolved)) continue
     searched.add(resolved)
     for (const directory of moduleDirectories(nodeModules)) {
-      const file = path.join(directory, 'android/build.gradle')
-      if (fs.existsSync(file)) gradleFiles.push(file)
+      for (const name of ['build.gradle', 'build.gradle.kts']) {
+        const file = path.join(directory, 'android', name)
+        if (fs.existsSync(file)) gradleFiles.push(file)
+      }
     }
   }
 

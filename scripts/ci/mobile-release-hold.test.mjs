@@ -56,6 +56,7 @@ const androidRelease = (value) => ({
 })
 const iosRelease = (value) => ({
   artifactDigest: value.repeat(64),
+  installedDigest: value.repeat(64),
   localNetworkKeys: [],
   executableDigest: '1'.repeat(64),
   installedExecutableDigest: '1'.repeat(64),
@@ -109,6 +110,12 @@ describe('evaluateReleaseHold', () => {
         new RegExp(`${platform} candidate Release receipt`)
       )
     }
+  })
+
+  test('SDK 57 rejects an iOS install with matching code and a different app tree', () => {
+    const measured = artifact()
+    measured.release.ios.candidate.installedDigest = 'f'.repeat(64)
+    assert.match(verdict(measured).reason, /ios candidate Release receipt/)
   })
 
   test('before SDK 56 no hold is needed', () => {

@@ -1,5 +1,7 @@
 // The SDK packages android-sdk-install.sh --gradle installs come from the sources Gradle reads,
 // so a React Native, Expo or native-module upgrade moves them without a second copy to edit.
+// Learning path Step 121: Expo SDK 57 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -21,7 +23,7 @@ ndkVersion = "27.1.12297006"
 agp = "8.11.0"
 `
 
-/** A fake app with a hoisted node_modules; `modules` maps a package name to its build.gradle. */
+/** A fake app with Gradle scripts in hoisted or app-local modules. */
 function fixture(t, { catalog = CATALOG, modules = {}, appModules = {} } = {}) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'gradle-sdk-packages-'))
   t.after(() => fs.rmSync(work, { recursive: true, force: true }))
@@ -34,10 +36,18 @@ function fixture(t, { catalog = CATALOG, modules = {}, appModules = {} } = {}) {
   const nodeModules = path.join(work, 'node_modules')
   write(path.join(nodeModules, 'react-native/package.json'), '{"name":"react-native"}')
   write(path.join(nodeModules, 'react-native/gradle/libs.versions.toml'), catalog)
-  for (const [name, gradle] of Object.entries(modules))
-    write(path.join(nodeModules, name, 'android/build.gradle'), gradle)
-  for (const [name, gradle] of Object.entries(appModules))
-    write(path.join(app, 'node_modules', name, 'android/build.gradle'), gradle)
+  const writeModules = (directory, scripts) => {
+    for (const [name, script] of Object.entries(scripts)) {
+      const groovy = typeof script === 'string'
+      const buildFile = groovy ? 'build.gradle' : 'build.gradle.kts'
+      write(
+        path.join(directory, name, 'android', buildFile),
+        groovy ? script : script.kotlin
+      )
+    }
+  }
+  writeModules(nodeModules, modules)
+  writeModules(path.join(app, 'node_modules'), appModules)
   return app
 }
 
@@ -76,16 +86,23 @@ test('the installed app resolves to the catalog versions and its modules CMake',
     result.stdout
   )
 
-  // Reanimated builds its own CMake project and names the version; the build needs that one.
+  // Reanimated 4.5.1 moved to Kotlin DSL and delegates the CMake version to AGP.
   const reanimated = fs.readFileSync(
     path.join(
       path.dirname(require.resolve('react-native-reanimated/package.json')),
-      'android/build.gradle'
+      'android/build.gradle.kts'
     ),
     'utf8'
   )
-  const named = reanimated.match(/CMAKE_VERSION"\) \?: "([^"]+)"/)[1]
-  assert.ok(packages.includes(`cmake;${named}`), result.stdout)
+  assert.match(
+    reanimated,
+    /externalNativeBuild\s*\{\s*cmake\s*\{\s*path = file\("CMakeLists\.txt"\)/
+  )
+  assert.doesNotMatch(reanimated, /\bcmake\s*\{\s*version\b/)
+  assert.ok(
+    packages.includes(`cmake;${AGP_DEFAULT_CMAKE[Number(version('agp').split('.')[0])]}`),
+    result.stdout
+  )
 })
 
 test('each named CMake version and the plugin default for an unnamed one', (t) => {
@@ -111,6 +128,29 @@ test('each named CMake version and the plugin default for an unnamed one', (t) =
 test('a module beside the app counts like a hoisted one', (t) => {
   const app = fixture(t, { appModules: { local: native('version = "3.28.0"') } })
   assert.ok(gradleSdkPackages({ appDirectory: app }).includes('cmake;3.28.0'))
+})
+
+test('Kotlin DSL modules use the AGP default or their explicit version', (t) => {
+  const kotlin = (version = '') => `android {
+    externalNativeBuild {
+      cmake {
+        path = file("CMakeLists.txt")
+        ${version}
+      }
+    }
+  }`
+  const app = fixture(t, {
+    catalog: CATALOG.replace('8.11.0', '8.12.0'),
+    modules: { reanimated: { kotlin: kotlin() } },
+    appModules: { '@scope/named': { kotlin: kotlin('version = "3.30.5"') } },
+  })
+  assert.deepEqual(gradleSdkPackages({ appDirectory: app }), [
+    'ndk;27.1.12297006',
+    'cmake;3.22.1',
+    'cmake;3.30.5',
+    'build-tools;36.0.0',
+    'platforms;android-36',
+  ])
 })
 
 test('no native module means no CMake', (t) => {

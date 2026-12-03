@@ -33,7 +33,19 @@ export const SPEC =
   /\.(test|spec)\.[cm]?[jt]sx?$|(?:^|[\\/])(testing|test-utils|__tests__)[\\/]/
 
 function fetchClass(node) {
-  if (ts.isPropertyAccessExpression(node) && node.expression.getText() === 'globalThis')
+  while (
+    ts.isParenthesizedExpression(node) ||
+    ts.isNonNullExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isTypeAssertionExpression(node) ||
+    ts.isSatisfiesExpression(node)
+  )
+    node = node.expression
+  if (
+    ts.isPropertyAccessExpression(node) &&
+    ts.isIdentifier(node.expression) &&
+    node.expression.text === 'globalThis'
+  )
     node = node.name
   if (ts.isIdentifier(node) && FETCH_CLASSES.includes(node.text)) return node.text
 }

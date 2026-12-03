@@ -11,6 +11,8 @@
 // `expo/node_modules`, where the hoisted `expo-font` that imports it cannot see it.
 // `expo-doctor` checks the versions too, but it calls the network and runs in no workflow; this
 // runs in the node-test gate on every PR. Returns the problems found; empty means aligned.
+// CC-6.15d requires the upstream screens listener fix. SDK 57's 4.26 catalog entry has
+// one exact override until the catalog advances.
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -86,12 +88,21 @@ function sdkModuleProblems(declared, bundled, installed) {
   for (const name of Object.keys(declared).sort()) {
     const pinned = bundled[name]
     if (pinned === undefined) continue
-    if (declared[name] !== pinned)
-      problems.push(`${name} declares ${declared[name]}; ${sdk} names ${pinned}`)
+    const listenerFix =
+      name === 'react-native-screens' &&
+      major(installed.expo) === 57 &&
+      pinned === '~4.26.0'
+    const expected = listenerFix ? '4.28.0' : pinned
+    const authority = listenerFix ? 'the CC-6.15d listener fix' : sdk
+    const policy = listenerFix ? 'requires' : 'names'
+    if (declared[name] !== expected)
+      problems.push(
+        `${name} declares ${declared[name]}; ${authority} ${policy} ${expected}`
+      )
     const version = installed[name]
     if (version === undefined) problems.push(`${name} is not installed`)
-    else if (satisfies(version, pinned) !== true)
-      problems.push(`${name} installed ${version} is outside ${sdk} ${pinned}`)
+    else if (satisfies(version, expected) !== true)
+      problems.push(`${name} installed ${version} is outside ${authority} ${expected}`)
   }
   return problems
 }

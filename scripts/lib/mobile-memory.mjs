@@ -9,6 +9,10 @@
 // (`dumpsys meminfo`), the iOS simulator the process's physical footprint (`footprint`). This file
 // parses the samples, judges a run complete and writes the artifact that
 // scripts/ci/mobile-release-hold.mjs validates. scripts/run-memory-journey.mjs drives the device.
+import { createHash } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+
 export const JOURNEY_MS = 30 * 60 * 1000
 export const SETTLE_MS = 2 * 60 * 1000
 export const SAMPLE_EVERY_MS = 10 * 1000
@@ -122,6 +126,32 @@ export function summarizeRun(
 const isDigest = (value) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 const sameDigest = (artifact, installed) => isDigest(artifact) && artifact === installed
 
+/** SHA-256 of a build file, or of an app tree's relative paths, types and contents. */
+export function memoryBuildDigest(file) {
+  const fileDigest = (entry) =>
+    createHash('sha256').update(fs.readFileSync(entry)).digest('hex')
+  const stat = fs.statSync(file)
+  if (stat.isFile()) return fileDigest(file)
+  if (!stat.isDirectory()) throw new Error('memory_artifact_file_or_directory_required')
+  const root = fs.realpathSync(file)
+  const hash = createHash('sha256').update('ios-app-tree-v1\n')
+  const add = (relative) => {
+    const entry = path.join(root, relative)
+    const stat = fs.lstatSync(entry)
+    if (stat.isSymbolicLink())
+      hash.update(JSON.stringify([relative, 'symlink', fs.readlinkSync(entry)]) + '\n')
+    else if (stat.isFile())
+      hash.update(JSON.stringify([relative, 'file', fileDigest(entry)]) + '\n')
+    else if (stat.isDirectory()) {
+      hash.update(JSON.stringify([relative, 'directory']) + '\n')
+      for (const name of fs.readdirSync(entry).sort())
+        add(relative ? `${relative}/${name}` : name)
+    } else throw new Error('memory_artifact_file_or_directory_required')
+  }
+  add('')
+  return hash.digest('hex')
+}
+
 /** Validates the installed Release receipts kept in an SDK 57+ artifact. */
 export function releaseReceiptProblem(platform, receipt, candidateDigest) {
   if (receipt?.candidate?.artifactDigest !== candidateDigest)
@@ -136,6 +166,7 @@ export function releaseReceiptProblem(platform, receipt, candidateDigest) {
           sameDigest(proof.artifactDigest, proof.installedDigest)
         : Array.isArray(proof.localNetworkKeys) &&
           proof.localNetworkKeys.length === 0 &&
+          sameDigest(proof.artifactDigest, proof.installedDigest) &&
           sameDigest(proof.executableDigest, proof.installedExecutableDigest) &&
           sameDigest(proof.bundleDigest, proof.installedBundleDigest)
     if (!installed)

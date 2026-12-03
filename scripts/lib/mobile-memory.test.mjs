@@ -1,10 +1,14 @@
 // Learning path Step 119: Expo SDK 56 upgrade.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
+// Learning path Step 121: Expo SDK 57 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
 //
 // Story 6.15c AC4 (T11): the memory run's parsing, its completeness rules and the artifact the
 // release hold reads. Each incomplete run must be refused with its own reason.
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import fs, { readFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { describe, test } from 'node:test'
 import { joinMemoryLegs } from '../ci/memory-artifact.mjs'
 import { liftProblem } from '../ci/mobile-release-hold.mjs'
@@ -15,8 +19,40 @@ import {
   androidPssMb,
   iosFootprintMb,
   memoryArtifact,
+  memoryBuildDigest,
   summarizeRun,
 } from './mobile-memory.mjs'
+
+test('build digests bind installed app paths, assets and symlink targets', (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-memory-build-'))
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
+  const built = path.join(directory, 'Build.app')
+  const installed = path.join(directory, 'Installed.app')
+  fs.mkdirSync(path.join(built, 'assets'), { recursive: true })
+  fs.writeFileSync(path.join(built, 'main.jsbundle'), 'abc')
+  fs.writeFileSync(path.join(built, 'assets', 'original.png'), 'image')
+  fs.symlinkSync('assets/original.png', path.join(built, 'asset-alias'))
+  fs.cpSync(built, installed, { recursive: true, verbatimSymlinks: true })
+  const digest = memoryBuildDigest(built)
+  assert.equal(memoryBuildDigest(installed), digest)
+  assert.equal(
+    memoryBuildDigest(path.join(built, 'main.jsbundle')),
+    'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
+  )
+
+  const asset = path.join(installed, 'assets', 'original.png')
+  fs.writeFileSync(asset, 'changed')
+  assert.notEqual(memoryBuildDigest(installed), digest)
+  fs.writeFileSync(asset, 'image')
+  const renamed = path.join(installed, 'assets', 'renamed.png')
+  fs.renameSync(asset, renamed)
+  assert.notEqual(memoryBuildDigest(installed), digest)
+  fs.renameSync(renamed, asset)
+  const alias = path.join(installed, 'asset-alias')
+  fs.unlinkSync(alias)
+  fs.symlinkSync('./assets/original.png', alias)
+  assert.notEqual(memoryBuildDigest(installed), digest)
+})
 
 /** A complete run: journey samples at `journey` MB, settle samples at `settle` MB. */
 function run({ journey = 300, settle = 240, peakAt = null } = {}) {
@@ -254,6 +290,7 @@ describe('joinMemoryLegs (scripts/ci/memory-artifact.mjs)', () => {
   })
   const iosRelease = (digit) => ({
     artifactDigest: digit.repeat(64),
+    installedDigest: digit.repeat(64),
     localNetworkKeys: [],
     executableDigest: 'a'.repeat(64),
     installedExecutableDigest: 'a'.repeat(64),
@@ -311,6 +348,12 @@ describe('joinMemoryLegs (scripts/ci/memory-artifact.mjs)', () => {
     )
     delete input.android.release.candidate
     assert.throws(() => joinMemoryLegs(input), /android candidate Release receipt/)
+  })
+
+  test('SDK 57 refuses an iOS leg without the installed control tree digest', () => {
+    const input = sdk57()
+    delete input.ios.release.control.installedDigest
+    assert.throws(() => joinMemoryLegs(input), /ios control Release receipt/)
   })
 
   test('both legs join into the hold artifact with its verdict', () => {

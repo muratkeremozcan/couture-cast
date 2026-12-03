@@ -29,3 +29,54 @@ export function assertShareCardDialogStatusBar(dump, appId) {
   if (!dialogDarkIcons) throw new Error('share_card_dialog_dark_status_icons_required')
   return true
 }
+
+/** Prove the Activity style changes while the same focused Dialog keeps dark icons. */
+export async function proveShareCardDialogAppearance({
+  appId,
+  readNightMode,
+  setNightMode,
+  windowDump,
+  observe,
+}) {
+  const mode = /^Night mode: (auto|yes|no)$/.exec(readNightMode().trim())?.[1]
+  if (!mode) throw new Error('share_card_night_mode_unknown')
+  const initialDump = windowDump()
+  assertShareCardDialogStatusBar(initialDump, appId)
+  const before = shareCardStatusBarSnapshot(initialDump, appId)
+  if (before.activityDarkIcons === null)
+    throw new Error('share_card_activity_status_icons_missing')
+
+  const matches = (snapshot, activityDarkIcons) =>
+    snapshot.activityDarkIcons === activityDarkIcons &&
+    snapshot.dialogId === before.dialogId &&
+    snapshot.dialogDarkIcons
+  const waitFor = async (activityDarkIcons) => {
+    const deadline = Date.now() + 10_000
+    for (;;) {
+      const snapshot = shareCardStatusBarSnapshot(windowDump(), appId)
+      if (matches(snapshot, activityDarkIcons) || Date.now() >= deadline) return snapshot
+      await new Promise((resolve) => setTimeout(resolve, 250))
+    }
+  }
+
+  let changed
+  let restored
+  try {
+    setNightMode(before.activityDarkIcons ? 'yes' : 'no')
+    changed = await waitFor(!before.activityDarkIcons)
+  } finally {
+    try {
+      setNightMode(mode)
+      restored = await waitFor(before.activityDarkIcons)
+    } finally {
+      observe({ mode, before, changed, restored })
+    }
+  }
+  if (!matches(changed, !before.activityDarkIcons))
+    throw new Error('share_card_activity_dialog_transition_not_observed')
+  if (
+    !matches(restored, before.activityDarkIcons) ||
+    readNightMode().trim() !== `Night mode: ${mode}`
+  )
+    throw new Error('share_card_activity_dialog_style_not_restored')
+}

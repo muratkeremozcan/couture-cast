@@ -142,6 +142,18 @@ function promiseAggregate(array) {
     return call
 }
 
+function promiseForwardingCall(member, receiver) {
+  if (ts.isArrayLiteralExpression(member)) return promiseAggregate(member)
+  if (
+    ts.isPropertyAccessExpression(member) &&
+    member.expression === receiver &&
+    ['then', 'catch', 'finally'].includes(member.name.text)
+  ) {
+    const call = member.parent
+    if (call && ts.isCallExpression(call) && call.expression === member) return call
+  }
+}
+
 function relocationIsObserved(call) {
   let value = call
   for (let parent = value.parent; parent; parent = value.parent) {
@@ -168,9 +180,9 @@ function relocationIsObserved(call) {
       value = parent
       continue
     }
-    const aggregate = promiseAggregate(parent)
-    if (aggregate) {
-      value = aggregate
+    const forwarded = promiseForwardingCall(parent, value)
+    if (forwarded) {
+      value = forwarded
       continue
     }
     break

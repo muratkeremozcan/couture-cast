@@ -1,13 +1,16 @@
 // Learning path Step 119: Expo SDK 56 upgrade.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
+// Learning path Step 121: Expo SDK 57 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
 //
 // Story 6.15c review H1: the runtime and device choices of the iOS 16.4 launch and the paired
 // watch sync, on the shape `xcrun simctl list runtimes --json` prints.
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { PassThrough } from 'node:stream'
 import { describe, test } from 'node:test'
 import {
   deviceTypeFor,
@@ -128,16 +131,23 @@ test('imports either export format and refuses multiple candidates or symlinks',
   assert.equal(exportedRuntime(directory), bundle)
 })
 
-test('repeated historical 22.4% progress stalls, retries, and imports the successful export', async () => {
+test('repeated historical 22.4% progress stalls, retries, and imports the successful export', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'] })
   const report = {}
   const downloads = []
+  const stalledChild = Object.assign(new EventEmitter(), {
+    stdout: new PassThrough(),
+    stderr: new PassThrough(),
+    kill: t.mock.fn(() => stalledChild.emit('close', null)),
+  })
   let imported
   const setupDeadline = Date.now() + 5_000
-  await installMinRuntime(report, setupDeadline, {
+  const install = installMinRuntime(report, setupDeadline, {
     stallMs: 200,
     pollMs: 10,
     spawnDownload(binary, args, options) {
       assert.equal(binary, 'xcodebuild')
+      assert.deepEqual(options.stdio, ['ignore', 'pipe', 'pipe'])
       assert.deepEqual(args.slice(0, 6), [
         '-downloadPlatform',
         'iOS',
@@ -148,11 +158,15 @@ test('repeated historical 22.4% progress stalls, retries, and imports the succes
       ])
       const directory = args.at(-1)
       downloads.push(directory)
-      const source =
-        downloads.length === 1
-          ? 'setInterval(() => process.stderr.write("Downloading iOS 16.4: 22.4%\\r"), 5)'
-          : 'require("node:fs").mkdirSync(process.argv[1] + "/16.4.exportedBundle")'
-      return spawn(process.execPath, ['-e', source, directory], options)
+      if (downloads.length === 1) return stalledChild
+
+      const successfulChild = Object.assign(new EventEmitter(), {
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+      })
+      fs.mkdirSync(path.join(directory, '16.4.exportedBundle'))
+      queueMicrotask(() => successfulChild.emit('close', 0))
+      return successfulChild
     },
     runImport(binary, args, { timeout }) {
       assert.equal(binary, 'xcodebuild')
@@ -161,11 +175,25 @@ test('repeated historical 22.4% progress stalls, retries, and imports the succes
         path.join(downloads[1], '16.4.exportedBundle'),
       ])
       assert.ok(fs.statSync(args[1]).isDirectory())
-      assert.ok(timeout > 0 && timeout <= setupDeadline - Date.now() + 25)
+      assert.equal(timeout, setupDeadline - Date.now())
       imported = true
       return { status: 0, stdout: '', stderr: '' }
     },
   })
+  t.mock.timers.tick(100)
+  const progress = 'Downloading iOS 16.4: 22.4%\r'
+  stalledChild.stderr.write(progress)
+  t.mock.timers.tick(100)
+  stalledChild.stderr.write(progress)
+  t.mock.timers.tick(90)
+  stalledChild.stderr.write(progress)
+  assert.equal(stalledChild.kill.mock.callCount(), 0)
+  t.mock.timers.tick(10)
+  assert.deepEqual(
+    stalledChild.kill.mock.calls.map((call) => call.arguments),
+    [['SIGKILL']]
+  )
+  await install
   assert.equal(report.download[0].error, 'download_stalled')
   assert.match(report.download[0].tail, /22\.4%\rDownloading.*22\.4%/)
   assert.equal(report.download[1].status, 0)

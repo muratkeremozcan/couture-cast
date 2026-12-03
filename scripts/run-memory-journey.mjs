@@ -17,14 +17,14 @@
 //
 // It writes <out>/memory-<platform>.json after every pass (review M1: a run cut short still leaves
 // its evidence), with each run's summary and samples and the candidate build's SHA-256
-// (scripts/ci/memory-artifact.mjs joins both platforms into the hold's artifact). The passes go
+// (scripts/ci/memory-artifact.mjs joins both platforms into the hold's artifact). The installed
+// Release receipts compare the full APK or iOS app tree against those build digests. The passes go
 // through the repository's synchronous Maestro driver (scripts/lib/maestro-driver-sync.mjs),
 // each with its own limit; a separate process samples the memory meanwhile
 // (scripts/lib/memory-sampler.mjs), retrying a failed reading so a tool error is never a crash.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createHash } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { androidAdbBinary } from './lib/android-adb-binary.mjs'
@@ -36,6 +36,7 @@ import {
   JOURNEY_MS,
   SAMPLE_EVERY_MS,
   SETTLE_MS,
+  memoryBuildDigest,
   summarizeRun,
 } from './lib/mobile-memory.mjs'
 
@@ -124,16 +125,6 @@ const maestroRun = createSyncMaestro({
   maestro: (args, options) => run(maestroBinary, args, options),
 })
 const pause = (ms) => spawnSync('sleep', [String(ms / 1000)])
-const digest = (file) => {
-  const hash = createHash('sha256')
-  const add = (entry) => {
-    if (fs.statSync(entry).isDirectory())
-      for (const name of fs.readdirSync(entry).sort()) add(path.join(entry, name))
-    else hash.update(fs.readFileSync(entry))
-  }
-  add(file)
-  return hash.digest('hex')
-}
 
 /** One journey pass through the driver, killed past its limit; true when it passed. */
 function journeyPass(label, flow = 'maestro/memory/journey.yaml') {
@@ -261,7 +252,10 @@ function iosAppIdentity(file) {
     )
   )
     throw new Error('memory_embedded_release_bundle_required')
-  return { executableDigest: digest(files[0]), bundleDigest: digest(files[1]) }
+  return {
+    executableDigest: memoryBuildDigest(files[0]),
+    bundleDigest: memoryBuildDigest(files[1]),
+  }
 }
 
 function proveRelease(name, file) {
@@ -280,16 +274,18 @@ function proveRelease(name, file) {
     return { artifactDigest, debuggable: false, installedDigest }
   }
   const expected = iosAppIdentity(file)
-  const installed = iosAppIdentity(
-    simctl('get_app_container', device, appId, 'app').trim()
-  )
+  const installedApp = simctl('get_app_container', device, appId, 'app').trim()
+  const installed = iosAppIdentity(installedApp)
+  const installedDigest = memoryBuildDigest(installedApp)
   if (
+    installedDigest !== artifactDigest ||
     installed.executableDigest !== expected.executableDigest ||
     installed.bundleDigest !== expected.bundleDigest
   )
     throw new Error(`memory_installed_release_digest_mismatch:${name}`)
   return {
     artifactDigest,
+    installedDigest,
     localNetworkKeys: [],
     ...expected,
     installedExecutableDigest: installed.executableDigest,
@@ -298,8 +294,8 @@ function proveRelease(name, file) {
 }
 
 function main() {
-  report.controlDigest = digest(control)
-  report.candidateDigest = digest(candidate)
+  report.controlDigest = memoryBuildDigest(control)
+  report.candidateDigest = memoryBuildDigest(candidate)
   if (platform === 'ios')
     report.xcode = run('xcodebuild', ['-version']).trim().split('\n').join(' ')
   report.release = {}
