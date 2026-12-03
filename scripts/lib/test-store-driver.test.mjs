@@ -69,6 +69,13 @@ function stubEntitlements(stubDir, hung) {
       source: paidAt ? 'subscription' : 'none',
     }),
     subscription(request, response, pathname, json) {
+      if (
+        pathname === '/api/v1/commerce/subscription' &&
+        fs.existsSync(path.join(stubDir, 'reset-host-state'))
+      ) {
+        fs.appendFileSync(path.join(stubDir, 'order.log'), 'failed-host-read\n')
+        return request.socket.destroy()
+      }
       if (fs.existsSync(path.join(stubDir, 'planted'))) return hung.push(response)
       if (
         request.method === 'POST' &&
@@ -120,7 +127,15 @@ async function stubServer(t, stubDir, member, { bundleFails = false } = {}) {
         response.end('bundle')
       }, 200)
     }
-    if (url.pathname === '/api/health') return json(200, { ok: true })
+    if (url.pathname === '/api/health') {
+      if (fs.existsSync(path.join(stubDir, 'reset-host-state'))) {
+        fs.appendFileSync(
+          path.join(stubDir, 'order.log'),
+          request.headers.authorization ? 'health-with-auth\n' : 'health-without-auth\n'
+        )
+      }
+      return json(200, { ok: true })
+    }
     // Story 8.1: the stub is also the Supabase Auth the member is minted on, then the finish.
     if (url.pathname === '/auth/v1/admin/users')
       return json(200, { id: `auth-${member}` })
@@ -267,9 +282,11 @@ async function runDriver(
       'echo "$*" >> "$STUB_DIR/maestro-args.log"',
       'case "$*" in *hierarchy*) echo \'{"attributes":{"resource-id":"live-font-env-root~0.81.5~light~ltr~3~en-US"},"children":[{"attributes":{"resource-id":"android:id/aerr_wait","text":"Wait"}}]}\'; exit 0;; esac',
       'echo maestro >> "$STUB_DIR/order.log"',
-      '[ "$STUB_MODE" = replace ] && { case "$*" in *purchase-success.yaml*) touch "$STUB_DIR/purchased"; proxy=$(awk \'/reverse tcp:/ && $4 != "tcp:8081" { sub(/^tcp:/,"",$4); print $4; exit }\' "$STUB_DIR/adb-reverse.log"); curl --noproxy 127.0.0.1 --max-time 4 -fsS -X POST "http://127.0.0.1:$proxy' +
+      '[ "$STUB_MODE" = paid-read-reset ] && { case "$*" in *assert-entitled.yaml*) touch "$STUB_DIR/reset-host-state";; esac; }',
+      'case "$STUB_MODE" in replace|paid-read-reset) case "$*" in *purchase-success.yaml*) touch "$STUB_DIR/purchased"; proxy=$(awk -v metro="tcp:$STUB_METRO_PORT" \'/reverse tcp:/ && $4 != metro { sub(/^tcp:/,"",$4); print $4; exit }\' "$STUB_DIR/adb-reverse.log"); curl --noproxy 127.0.0.1 --max-time 4 -fsS -X POST "http://127.0.0.1:$proxy' +
         REFRESH_PATH +
-        '" >/dev/null || exit 1;; esac; exit 0; }',
+        '" >/dev/null || exit 1;; esac; exit 0;; esac',
+      'case "$STUB_MODE" in restore-read-reset) case "$*" in *open-premium.yaml*) if [ "$(wc -l < "$STUB_DIR/install.log")" -gt 1 ]; then touch "$STUB_DIR/reset-host-state"; fi;; esac; exit 0;; esac',
       // A flow that fails on its own, as the open step did in android-native run 46815846004.
       '[ "$STUB_MODE" = fail ] && { for n in 1 2 3 4 5; do echo "    Tap on id: filler-$n... COMPLETED"; done; echo "    Assert that id: tab-home is visible... FAILED"; exit 1; }',
       'printf \'{"u":"%s"}\' "$(cat "$STUB_DIR/member")" > "$STUB_EVIDENCE/leak.json"',
@@ -319,6 +336,7 @@ async function runDriver(
         STUB_DIR: stubDir,
         STUB_EVIDENCE: out,
         STUB_MODE: mode,
+        STUB_METRO_PORT: replacement.metroPort,
         STUB_HANG: hang || 'none-hangs',
         STUB_FAIL: fail || 'none-fails',
       },
@@ -472,6 +490,66 @@ test('refuses a restore request that also asks for an over-install', async (t) =
   assert.deepEqual(result.installs, [])
   assert.deepEqual(result.pids, [])
 })
+
+for (const [scenario, mode, failedStep, passedStep, lastFlow, missing] of [
+  [
+    'purchase',
+    'paid-read-reset',
+    'paid-controls',
+    'purchase-success',
+    'assert-entitled',
+    ['reinstall-entitled'],
+  ],
+  [
+    'restore',
+    'restore-read-reset',
+    'reinstall',
+    'purchase-unsynced',
+    'open-premium',
+    ['restore-rejected', 'restore-success'],
+  ],
+]) {
+  test(`diagnoses a failed ${failedStep} host read after the device assertion without a retry`, async (t) => {
+    const result = await runDriver(t, mode, 'android', {
+      extraArgs: ['--scenario', scenario],
+    })
+    assert.equal(result.code, 1, result.stderr)
+    const report = JSON.parse(
+      fs.readFileSync(
+        path.join(result.out, `test-store-android-debug-local-${scenario}.json`),
+        'utf8'
+      )
+    )
+    assert.equal(report.records.find(({ step }) => step === passedStep).pass, true)
+    assert.deepEqual(report.verdict.failed, [failedStep])
+    assert.deepEqual(report.verdict.missing, missing)
+    const failure = report.records.at(-1)
+    assert.equal(failure.error, 'fetch failed')
+    assert.equal(failure.message, 'fetch failed')
+    const { origin, reads, health } = failure.diagnostics.hostServerState
+    assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/)
+    assert.deepEqual(health, {
+      route: '/api/health',
+      httpStatus: 200,
+      transportCode: null,
+    })
+    assert.deepEqual(
+      reads.map(({ route }) => route),
+      ['/api/v1/commerce/subscription', '/api/v1/commerce/premium/access']
+    )
+    assert.equal(reads[0].outcome, 'failure')
+    assert.ok(['UND_ERR_SOCKET', 'ECONNRESET'].includes(reads[0].transportCode))
+    assert.equal(typeof reads[0].elapsedMs, 'number')
+    assert.ok(result.maestroArgs.at(-1).endsWith('/' + lastFlow + '.yaml'))
+    assert.deepEqual(
+      result.order.filter(
+        (event) => event.startsWith('failed-host-read') || event.startsWith('health-with')
+      ),
+      ['failed-host-read', 'health-without-auth']
+    )
+    assert.deepEqual(scanForLeaks(result.out, [result.member]), [])
+  })
+}
 
 test(
   'captures the first minified replacement launch and reinstalls the active replacement',

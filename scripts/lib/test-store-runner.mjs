@@ -78,8 +78,8 @@ export async function runJourney({ steps, io, server, platform, appId, metroEnv 
   const records = []
   const context = {}
 
-  const unpaid = async () => {
-    const state = await io.serverState()
+  const unpaid = async (stage) => {
+    const state = await io.serverState(stage)
     assertServerUnpaid(state)
     return { subscription: state.subscription.status, access: state.access.source }
   }
@@ -100,8 +100,8 @@ export async function runJourney({ steps, io, server, platform, appId, metroEnv 
       access: state.access,
     }
   }
-  const stillPaid = async () => {
-    const state = await io.serverState()
+  const stillPaid = async (stage) => {
+    const state = await io.serverState(stage)
     assertServerPaid(state)
     assertEntitlementPreserved(context.paid, state.subscription)
     return { entitlementDelivered: true, subscription: pick(state.subscription) }
@@ -173,7 +173,7 @@ export async function runJourney({ steps, io, server, platform, appId, metroEnv 
       return {
         purchaseControlsOffered: false,
         restoreOffered: false,
-        ...(await stillPaid()),
+        ...(await stillPaid('paid-controls')),
       }
     },
     'over-install': async () => {
@@ -208,7 +208,7 @@ export async function runJourney({ steps, io, server, platform, appId, metroEnv 
       const install = await io.reinstall()
       await io.launch()
       await io.flow('open-premium')
-      return { install, serverState: await unpaid() }
+      return { install, serverState: await unpaid('reinstall') }
     },
     'restore-rejected': async () => {
       await io.flow('restore-rejected')

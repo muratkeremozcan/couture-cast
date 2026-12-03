@@ -2,6 +2,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
@@ -10,6 +11,7 @@ import {
   journeyAuthConfig,
   readEnvValue,
   requireEnvValue,
+  serverStateWithDiagnostics,
   waitForServerState,
 } from './test-store-api.mjs'
 import { MOBILE_E2E_TOKEN_MARKER } from './mobile-e2e-token.mjs'
@@ -202,4 +204,157 @@ test('waitForServerState polls until the paid state holds, then times out with t
     waitForServerState({ ...options, api: never, timeoutMs: 5_000, intervalMs: 1_000 }),
     (error) => error.code === 'test_store_server_not_entitled'
   )
+})
+
+test('retains the original error with both direct route observations and fresh unauthenticated health', async (t) => {
+  const probes = []
+  const listener = http.createServer((request, response) => {
+    probes.push({
+      path: request.url,
+      authorization: request.headers.authorization,
+      fixtureHeader: request.headers['x-private-fixture'],
+    })
+    response.writeHead(200)
+    response.end('private-response-fixture')
+  })
+  await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise((resolve) => listener.close(resolve)))
+  const { port } = listener.address()
+  const origin = 'http://127.0.0.1:' + port
+  const wanted = Object.assign(new TypeError('fetch failed'), {
+    cause: { code: 'ECONNRESET', address: 'private-socket-fixture' },
+    diagnostics: { before: true },
+  })
+  const calls = []
+  const api = journeyApi({
+    origin,
+    headers: { 'x-private-fixture': 'secret-header-fixture' },
+    fetchImpl: async (url) => {
+      calls.push(url.pathname)
+      if (url.pathname.endsWith('/subscription')) {
+        await new Promise(setImmediate)
+        throw wanted
+      }
+      return json(200, { data: { premium: true } })
+    },
+  })
+  await assert.rejects(
+    serverStateWithDiagnostics(
+      api,
+      'secret-member-fixture',
+      origin.replace('://', '://private:private@')
+    ),
+    (error) => {
+      assert.equal(error, wanted)
+      assert.equal(error.diagnostics.before, true)
+      const { hostServerState: evidence } = error.diagnostics
+      assert.equal(evidence.origin, origin)
+      assert.deepEqual(evidence.health, {
+        route: '/api/health',
+        httpStatus: 200,
+        transportCode: null,
+      })
+      assert.deepEqual(
+        evidence.reads.map(({ elapsedMs, ...read }) => {
+          assert.ok(Number.isInteger(elapsedMs) && elapsedMs >= 0)
+          return read
+        }),
+        [
+          {
+            route: '/api/v1/commerce/subscription',
+            outcome: 'failure',
+            httpStatus: null,
+            transportCode: 'ECONNRESET',
+          },
+          {
+            route: '/api/v1/commerce/premium/access',
+            outcome: 'success',
+            httpStatus: 200,
+            transportCode: null,
+          },
+        ]
+      )
+      assert.doesNotMatch(JSON.stringify(evidence), /secret|private/)
+      return true
+    }
+  )
+  assert.equal(calls.length, 2)
+  assert.deepEqual(probes, [
+    { path: '/api/health', authorization: undefined, fixtureHeader: undefined },
+  ])
+
+  await t.test(
+    'preserves the error when existing diagnostics are read-only',
+    async () => {
+      const previous = wanted.diagnostics
+      Object.defineProperty(wanted, 'diagnostics', { writable: false })
+      await assert.rejects(
+        serverStateWithDiagnostics(api, 'secret-member-fixture', origin),
+        (thrown) => thrown === wanted
+      )
+      assert.equal(wanted.diagnostics, previous)
+      assert.equal(probes.length, 2)
+    }
+  )
+})
+
+test('does not run a health probe for a non-local API origin', async () => {
+  const origin = 'https://preview.example.test'
+  const error = new TypeError('fetch failed')
+  let reads = 0
+  const api = journeyApi({
+    origin,
+    fetchImpl: async () => {
+      reads += 1
+      throw error
+    },
+  })
+  await assert.rejects(serverStateWithDiagnostics(api, 'test', origin), (thrown) => {
+    assert.equal(thrown, error)
+    assert.equal(thrown.diagnostics, undefined)
+    return true
+  })
+  assert.equal(reads, 2)
+})
+
+test('a stalled unauthenticated health probe times out and leaves the first read error intact', async (t) => {
+  let probes = 0
+  const listener = http.createServer(() => {
+    probes += 1
+  })
+  await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve))
+  t.after(
+    () =>
+      new Promise((resolve) => {
+        listener.closeAllConnections()
+        listener.close(resolve)
+      })
+  )
+  const origin = 'http://127.0.0.1:' + listener.address().port
+  const failure = Object.assign(new TypeError('fetch failed'), {
+    cause: { code: 'private-code-fixture' },
+  })
+  const sibling = Promise.withResolvers()
+  const api = journeyApi({
+    origin,
+    fetchImpl(url) {
+      if (url.pathname.endsWith('/subscription')) throw failure
+      return sibling.promise
+    },
+  })
+  await assert.rejects(serverStateWithDiagnostics(api, 'test', origin), (error) => {
+    assert.equal(error, failure)
+    const { reads, health } = error.diagnostics.hostServerState
+    assert.deepEqual(health, {
+      route: '/api/health',
+      httpStatus: null,
+      transportCode: 'ABORT_ERR',
+    })
+    assert.equal(reads[0].outcome, 'failure')
+    assert.equal(reads[0].transportCode, null)
+    assert.equal(reads[1].outcome, 'pending')
+    assert.equal(reads[1].elapsedMs, null)
+    return true
+  })
+  assert.equal(probes, 1)
 })

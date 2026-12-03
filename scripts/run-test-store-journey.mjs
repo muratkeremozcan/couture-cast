@@ -41,6 +41,7 @@ import {
 import {
   journeyApi,
   journeyAuthConfig,
+  serverStateWithDiagnostics,
   requireEnvValue,
   serverState,
   waitForServerState,
@@ -587,7 +588,10 @@ const io = {
     }
   },
   hierarchy: async () => maestroRun(['--device', device, 'hierarchy']),
-  serverState: () => serverState(api, member.token),
+  serverState: (stage) =>
+    server === 'local' && (stage === 'paid-controls' || stage === 'reinstall')
+      ? serverStateWithDiagnostics(api, member.token, apiOrigin)
+      : serverState(api, member.token),
   waitForPaid: () =>
     waitForServerState({
       api,
