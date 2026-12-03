@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 49: Native platform sharing.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-49-native-platform-sharing
 // Learning path Step 68: Five-tab navigation and back pattern.
@@ -26,6 +28,8 @@
  * dependency scan cannot parse, and a `vi.mock` factory cannot stop that scan.
  */
 import type { ReactNode } from 'react'
+import Constants, { AppOwnership } from 'expo-constants'
+import type { NotificationHandler } from 'expo-notifications'
 import { waitFor } from '@testing-library/react'
 import { render } from 'vitest-browser-react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -34,8 +38,28 @@ import type * as DisplayPreferencesModule from '@/src/lib/display-preferences'
 const layout = vi.hoisted(() => {
   // Metro resolves `require('../assets/fonts/...')` at build time; the browser runner has
   // no `require`, and the mocked `useFonts` ignores the asset ids anyway.
-  ;(globalThis as { require?: unknown }).require ??= () => 1
+  const runtime = globalThis as { require?: (specifier: string) => unknown }
+  runtime.require ??= () => 1
+  const policy = { loads: 0, handler: undefined as NotificationHandler | undefined }
   return {
+    policy,
+    async loadNativePolicy(evaluate: () => Promise<unknown>) {
+      const previous = runtime.require
+      runtime.require = (specifier) => {
+        if (specifier !== 'expo-notifications') return previous?.(specifier)
+        policy.loads += 1
+        return {
+          setNotificationHandler: (handler: NotificationHandler) => {
+            policy.handler = handler
+          },
+        }
+      }
+      try {
+        await evaluate()
+      } finally {
+        runtime.require = previous
+      }
+    },
     screens: [] as { name: string; options?: Record<string, unknown> }[],
     stackOptions: [] as Record<string, unknown>[],
     reduceMotion: false,
@@ -78,6 +102,20 @@ vi.mock('expo-constants', () => ({
   default: { appOwnership: null },
   AppOwnership: { Expo: 'expo' },
 }))
+// Resolve the native policy for the real root's side-effect import in the browser runner.
+vi.mock('@/src/lib/native-notification-policy', async () => {
+  const { Platform } = await import('react-native')
+  const originalOS = Platform.OS
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' })
+  try {
+    await layout.loadNativePolicy(
+      () => import('@/src/lib/native-notification-policy.native.js')
+    )
+  } finally {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS })
+  }
+  return {}
+})
 vi.mock('expo-font', () => ({ useFonts: () => [true, null] }))
 vi.mock('expo-splash-screen', () => ({
   preventAutoHideAsync: () => Promise.resolve(),
@@ -213,6 +251,29 @@ async function mountLayout() {
 }
 
 describe('RootLayout startup', () => {
+  it('loads the foreground notification policy before rendering the root', () => {
+    expect(layout.notificationListeners).toBe(0)
+    expect(layout.policy.loads).toBe(1)
+    expect(layout.policy.handler?.handleNotification).toBeTypeOf('function')
+  })
+  it('does not load Expo Notifications when the native policy starts in Android Expo Go', async () => {
+    const ownership = Object.getOwnPropertyDescriptor(Constants, 'appOwnership')!
+    setOS('android')
+    Object.defineProperty(Constants, 'appOwnership', {
+      configurable: true,
+      value: AppOwnership.Expo,
+    })
+    const before = layout.policy.loads
+    try {
+      // Evaluate the real native module again for the Android startup context.
+      await layout.loadNativePolicy(() =>
+        vi.importActual('@/src/lib/native-notification-policy.native?android-expo-go')
+      )
+      expect(layout.policy.loads).toBe(before)
+    } finally {
+      Object.defineProperty(Constants, 'appOwnership', ownership)
+    }
+  })
   beforeEach(() => {
     layout.screens.length = 0
     layout.stackOptions.length = 0

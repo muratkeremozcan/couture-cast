@@ -7,7 +7,7 @@ import {
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { render } from 'vitest-browser-react'
-import { AccessibilityInfo, Platform, findNodeHandle } from 'react-native'
+import { Platform, findNodeHandle } from 'react-native'
 import { expect, it, vi } from 'vitest'
 import deDE from '@/assets/locales/de-DE.json'
 import enUS from '@/assets/locales/en-US.json'
@@ -16,6 +16,7 @@ import i18n from '@/src/lib/i18n'
 import { server } from '@/src/test-utils/msw/server'
 import { press } from '@/src/test-utils/press'
 import { CommunityTab } from './community-tab'
+import { mockAccessibility } from './mock-state'
 import {
   CHALLENGE,
   communityGateOpen,
@@ -167,7 +168,7 @@ export function registerCalmCommunityCases() {
     const handles = new Map<unknown, number>()
     vi.mocked(findNodeHandle).mockImplementation((node) => {
       if (!handles.has(node)) handles.set(node, 700 + handles.size)
-      return handles.get(node) ?? null
+      return handles.get(node)
     })
     let releaseFeed!: (response: Response) => void
     const heldFeed = new Promise<Response>((resolve) => {
@@ -200,7 +201,7 @@ export function registerCalmCommunityCases() {
     const title = await screen.findByTestId('community-card-title-' + nearby.id)
     await waitFor(() => {
       expect(handles.get(title)).toBeTypeOf('number')
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenLastCalledWith(
+      expect(mockAccessibility.setAccessibilityFocus).toHaveBeenLastCalledWith(
         handles.get(title)
       )
     })

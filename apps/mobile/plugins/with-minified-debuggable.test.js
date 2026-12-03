@@ -1,5 +1,7 @@
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 //
 // S4-15 (TEA-17, R3-03): the prebuilt app build.gradle differs from the one without the plugin
 // by exactly the `minifiedDebuggable` build type (from release, debuggable, minified, signed with
@@ -155,7 +157,7 @@ test(
     )
     assert.match(
       candidate.gradle,
-      /proguardFiles getDefaultProguardFile\("proguard-android\.txt"\), "proguard-rules\.pro"/
+      /proguardFiles getDefaultProguardFile\("proguard-android-optimize\.txt"\), "proguard-rules\.pro"/
     )
 
     // Dispatch 43685963017: the template's release block opens with comments before its

@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 31: Outfit capsule builder.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-31-outfit-capsule-builder
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
@@ -12,7 +14,7 @@ import type * as ReactNativeModule from 'react-native'
 import type * as EdgeToEdgeTestUtils from '@/src/test-utils/edge-to-edge-modal'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AccessibilityInfo, Platform, findNodeHandle } from 'react-native'
+import { Platform, findNodeHandle } from 'react-native'
 import type {
   GarmentItemContract,
   OutfitCapsuleContract,
@@ -35,6 +37,10 @@ vi.mock('react-native-safe-area-context', async (importOriginal) => {
   )
   return { ...actual, useSafeAreaInsets: () => TEST_SAFE_AREA_INSETS }
 })
+const setAccessibilityFocus = vi.hoisted(() => vi.fn<(tag: number) => void>())
+
+const announceForAccessibility = vi.hoisted(() => vi.fn<(text: string) => void>())
+
 vi.mock('react-native', async (importOriginal) => {
   const actual = await importOriginal<typeof ReactNativeModule>()
   const { recordModalProps } = await vi.importActual<typeof EdgeToEdgeTestUtils>(
@@ -45,8 +51,8 @@ vi.mock('react-native', async (importOriginal) => {
     Modal: recordModalProps(actual.Modal),
     AccessibilityInfo: {
       ...actual.AccessibilityInfo,
-      announceForAccessibility: vi.fn(),
-      setAccessibilityFocus: vi.fn(),
+      announceForAccessibility,
+      setAccessibilityFocus,
     },
     findNodeHandle: vi.fn(),
     Platform: { ...actual.Platform, OS: 'web' },
@@ -454,7 +460,7 @@ describe('MobileCapsuleBuilderModal', () => {
     // Into the middle: the moved row is at neither boundary.
     fireEvent.click(screen.getByTestId('move-down-button-g-1'))
     expect(screen.getByTestId('reorder-row-g-1')).toHaveTextContent('2. Top')
-    expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith(
+    expect(announceForAccessibility).toHaveBeenCalledWith(
       'Moved Top, Mild (position 2) to position 2 of 3'
     )
 
@@ -608,15 +614,15 @@ describe('MobileCapsuleBuilderModal', () => {
 
       renderModal()
 
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledWith(42)
+      expect(setAccessibilityFocus).toHaveBeenCalledWith(42)
     })
 
     it('4.3-MOB-MODAL-24 skips focus when the heading has no native handle yet', () => {
-      vi.mocked(findNodeHandle).mockReturnValue(null)
+      vi.mocked(findNodeHandle).mockReturnValue(undefined)
 
       renderModal()
 
-      expect(AccessibilityInfo.setAccessibilityFocus).not.toHaveBeenCalled()
+      expect(setAccessibilityFocus).not.toHaveBeenCalled()
     })
 
     it('4.3-MOB-MODAL-25 returns focus to the invoking control after closing', () => {
@@ -629,7 +635,7 @@ describe('MobileCapsuleBuilderModal', () => {
           invokingNodeHandle={99}
         />
       )
-      vi.mocked(AccessibilityInfo.setAccessibilityFocus).mockClear()
+      setAccessibilityFocus.mockClear()
 
       rerender(
         <MobileCapsuleBuilderModal
@@ -641,7 +647,7 @@ describe('MobileCapsuleBuilderModal', () => {
         />
       )
 
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledWith(99)
+      expect(setAccessibilityFocus).toHaveBeenCalledWith(99)
     })
 
     /** Losing focus after a reorder strands a screen-reader user mid-list. */
@@ -649,11 +655,11 @@ describe('MobileCapsuleBuilderModal', () => {
       vi.mocked(findNodeHandle).mockReturnValue(7)
       renderModal()
       selectGarments(['g-1', 'g-2'])
-      vi.mocked(AccessibilityInfo.setAccessibilityFocus).mockClear()
+      setAccessibilityFocus.mockClear()
 
       fireEvent.click(screen.getByTestId('move-up-button-g-2'))
 
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledWith(7)
+      expect(setAccessibilityFocus).toHaveBeenCalledWith(7)
     })
   })
 })

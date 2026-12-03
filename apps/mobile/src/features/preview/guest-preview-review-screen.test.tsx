@@ -1,8 +1,16 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 56: Guest wardrobe and outfit preview.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-56-guest-wardrobe-and-outfit-preview
 // Story 6.16 M-CONV-*, L-APPLY-THEN-SWITCH and L-G-A-B on mobile: the one review step
 // after a verified sign-in from the preview.
-import { act, configure, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  configure,
+  render as renderRoute,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import { render } from 'vitest-browser-react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 // CC-7.21: _bmad-output/project-knowledge/learning-path-step-by-step.md#step-78-first-look-and-account-save
@@ -25,13 +33,22 @@ import {
 import type * as GuestPreviewLib from '@/src/lib/guest-preview'
 import { press } from '@/src/test-utils/press'
 
+const routeEvents = vi.hoisted(() => new EventTarget())
 const navigation = vi.hoisted(() => ({
   push: vi.fn(),
   replace: vi.fn(),
   back: vi.fn(),
   dismissTo: vi.fn(),
+  addListener(event: string, listener: EventListener) {
+    routeEvents.addEventListener(event, listener)
+    return () => routeEvents.removeEventListener(event, listener)
+  },
 }))
-vi.mock('expo-router', () => ({ router: navigation, useRouter: () => navigation }))
+vi.mock('expo-router', () => ({
+  router: navigation,
+  useRouter: () => navigation,
+  useNavigation: () => navigation,
+}))
 vi.mock('expo-localization', () => ({
   getLocales: () => [{ languageTag: 'en-US', languageCode: 'en', regionCode: 'US' }],
 }))
@@ -46,7 +63,11 @@ vi.mock('@/src/lib/guest-preview', async (importOriginal) => ({
   resolveMobileNextStep: api.nextStep,
 }))
 
-import { setMobileGuestPreviewStoreForTests } from '@/src/lib/guest-preview'
+import PreviewReviewRoute from '@/app/preview-continue'
+import {
+  mobileGuestPreviewStore,
+  setMobileGuestPreviewStoreForTests,
+} from '@/src/lib/guest-preview'
 import {
   mobileApplicationUserId,
   setMobileAccessTokenResolver,
@@ -373,6 +394,38 @@ describe('CC-7.21 first-run look review', () => {
     if (originalApiBaseUrl === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL
     else process.env.EXPO_PUBLIC_API_BASE_URL = originalApiBaseUrl
   })
+
+  it.each([false, true])(
+    'discards only the offer shown by the removed route (replacement offer: %s)',
+    async (replaced) => {
+      const offered = await seed(GUEST_PREVIEW_SAVE_INTENT)
+      server()
+      const store = mobileGuestPreviewStore()
+      const view = renderRoute(<PreviewReviewRoute />)
+      await screen.findByTestId('guest-preview-review-proposed')
+      expect(store.snapshot().state?.conversion).toEqual(offered)
+
+      const replacement = replaced
+        ? store.update((state) =>
+            beginGuestLookSave(
+              state,
+              selectSampleOutfit(toSampleSelectionInput(state), SAMPLE_CATALOG)
+            )
+          )?.conversion
+        : undefined
+      if (replaced) expect(replacement).not.toEqual(offered)
+
+      // Run effect cleanup first, then deliver the stack's event in the same turn.
+      view.unmount()
+      routeEvents.dispatchEvent(new Event('removed'))
+
+      await Promise.resolve()
+      await store.flush()
+      expect(store.snapshot().state?.conversion).toEqual(replacement)
+      expect(adapter.value() === null).toBe(!replaced)
+      expect(lookApi.save).not.toHaveBeenCalled()
+    }
+  )
 
   it.each(['use', 'keep'] as const)(
     'stores the exact look after the visitor chooses %s',

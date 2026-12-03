@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 56: Guest wardrobe and outfit preview.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-56-guest-wardrobe-and-outfit-preview
 // Story 6.16 M-GATE-*, M-* functional, M-STORAGE-DENIED and the D1 session check for the
@@ -15,6 +17,7 @@ import {
   act,
   configure,
   fireEvent,
+  render as renderRoute,
   screen,
   waitFor,
   within,
@@ -58,10 +61,20 @@ vi.mock('react-native', async (importOriginal) => {
   }
 })
 
-const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }))
+const routeEvents = vi.hoisted(() => new EventTarget())
+const navigation = vi.hoisted(() => ({
+  push: vi.fn(),
+  replace: vi.fn(),
+  back: vi.fn(),
+  addListener(event: string, listener: EventListener) {
+    routeEvents.addEventListener(event, listener)
+    return () => routeEvents.removeEventListener(event, listener)
+  },
+}))
 vi.mock('expo-router', async () => ({
   router: navigation,
   useRouter: () => navigation,
+  useNavigation: () => navigation,
   useLocalSearchParams: () => ({}),
   useFocusEffect: (await import('../../test-utils/focus-effect.js')).useFocusEffect,
 }))
@@ -86,6 +99,8 @@ vi.mock('@/src/analytics/mobile-analytics', () => ({
 }))
 
 import { Platform } from 'react-native'
+import GuestPreviewRoute from '@/app/preview'
+import { mobileGuestPreviewBirthdate } from '@/src/lib/guest-preview-birthdate'
 import { setMobileGuestPreviewStoreForTests } from '@/src/lib/guest-preview'
 import { initI18n } from '@/src/lib/i18n'
 import { GuestPreviewReviewScreen } from './guest-preview-review-screen'
@@ -150,7 +165,24 @@ beforeEach(() => {
 
 afterEach(() => {
   screenFocus.reset()
+  mobileGuestPreviewBirthdate.clear()
   setMobileGuestPreviewStoreForTests(undefined)
+})
+
+it('clears the signup birthdate when the stack removes the preview route', async () => {
+  const view = renderRoute(<GuestPreviewRoute />)
+  fireEvent.change(await screen.findByTestId('guest-preview-birthdate'), {
+    target: { value: '2000-01-15' },
+  })
+  press(screen.getByTestId('guest-preview-gate-submit'))
+  await screen.findByTestId('guest-preview-outfit')
+  expect(mobileGuestPreviewBirthdate.read()).toBe('2000-01-15')
+
+  // Expo Router emits removed after React runs the route's effect cleanup in this turn.
+  view.unmount()
+  routeEvents.dispatchEvent(new Event('removed'))
+
+  expect(mobileGuestPreviewBirthdate.read()).toBeUndefined()
 })
 
 describe('mobile guest preview session check (D1)', () => {
