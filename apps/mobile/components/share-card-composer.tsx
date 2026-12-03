@@ -9,6 +9,7 @@ import React, {
   useRef,
   useState,
   useSyncExternalStore,
+  type ComponentRef,
 } from 'react'
 import {
   modalSystemBarsAvailable,
@@ -427,7 +428,7 @@ function recoveryKind(
   return error && !shareErrors.has(error) ? 'retry' : null
 }
 /** The Share button frame in window coordinates, the iPad popover anchor. */
-function measureWindowFrame(node: View | null) {
+function measureWindowFrame(node: ComponentRef<typeof View> | null) {
   return new Promise<ShareCardShareAnchor | null>((resolve) => {
     if (!node) return resolve(null)
     const timer = setTimeout(() => resolve(null), ANCHOR_TIMEOUT_MS)
@@ -462,12 +463,12 @@ export function revealScrollOffset(
   return isRectInViewport(rect, resting) ? null : revealOffset(rect, resting)
 }
 async function revealInScroll(
-  scroll: ScrollView | null,
+  scroll: ComponentRef<typeof ScrollView> | null,
   offset: number,
-  target: View | null
+  target: ComponentRef<typeof View> | null
 ): Promise<number | null> {
   const [viewport, frame] = await Promise.all([
-    measureWindowFrame(scroll as unknown as View | null),
+    measureWindowFrame(scroll as unknown as ComponentRef<typeof View> | null),
     measureWindowFrame(target),
   ])
   return viewport && frame ? revealScrollOffset(viewport, frame, offset) : null
@@ -591,20 +592,20 @@ export function ShareCardComposer({
   const [refresh, setRefresh] = useState(0)
   const [permission, setPermission] = useState<'denied' | 'permanent' | null>(null)
   const [localFaceSelection, setLocalFaceSelection] = useState<string | null>(null)
-  const faceHeading = useRef<Text>(null)
-  const hideFacesTarget = useRef<View>(null)
-  const faceRetryTarget = useRef<View>(null)
+  const faceHeading = useRef<ComponentRef<typeof Text>>(null)
+  const hideFacesTarget = useRef<ComponentRef<typeof View>>(null)
+  const faceRetryTarget = useRef<ComponentRef<typeof View>>(null)
   // A Retry focus requested by a failed face-cover review, served once the failed render commits.
   const [retryFocusRequest, setRetryFocusRequest] = useState(0)
   const restoreEditorFocus = useRef(false)
   const restorePending = useRef(false)
-  const title = useRef<Text>(null)
-  const saveTarget = useRef<View>(null)
-  const shareTarget = useRef<View>(null)
+  const title = useRef<ComponentRef<typeof Text>>(null)
+  const saveTarget = useRef<ComponentRef<typeof View>>(null)
+  const shareTarget = useRef<ComponentRef<typeof View>>(null)
   const memberEpoch = useRef(0)
-  const recoveryTarget = useRef<View>(null)
-  const cancelTarget = useRef<View>(null)
-  const scroll = useRef<ScrollView>(null)
+  const recoveryTarget = useRef<ComponentRef<typeof View>>(null)
+  const cancelTarget = useRef<ComponentRef<typeof View>>(null)
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null)
   const scrollOffset = useRef(0)
   const abortRef = useRef<AbortController | null>(null)
   const generation = useRef(0)
@@ -699,7 +700,7 @@ export function ShareCardComposer({
     pendingNative,
     true
   )
-  const focusPrivacy = (target: () => View | Text | null) => {
+  const focusPrivacy = (target: () => ComponentRef<typeof View> | null) => {
     const captured = generation.current
     const revision = faceRevision.current
     const isCurrent = () => scopeCurrent(captured) && faceRevision.current === revision
@@ -707,12 +708,10 @@ export function ShareCardComposer({
       if (!isCurrent()) return
       const node = target()
       focusShareCardElement(safeFindNodeHandle(node), isCurrent)
-      void revealInScroll(scroll.current, scrollOffset.current, node as View | null).then(
-        (offset) => {
-          if (offset !== null && isCurrent())
-            scroll.current?.scrollTo({ y: offset, animated: false })
-        }
-      )
+      void revealInScroll(scroll.current, scrollOffset.current, node).then((offset) => {
+        if (offset !== null && isCurrent())
+          scroll.current?.scrollTo({ y: offset, animated: false })
+      })
     })
   }
   const setFaceSelection = (selected: boolean) => {
@@ -1576,7 +1575,7 @@ function ShareAction({
   columns,
   t,
 }: {
-  target: React.Ref<View>
+  target: React.Ref<ComponentRef<typeof View>>
   capable: boolean
   present: boolean
   disabled: boolean
@@ -1642,7 +1641,7 @@ function RecoveryActions({
   t,
   retry,
 }: {
-  target: React.Ref<View>
+  target: React.Ref<ComponentRef<typeof View>>
   kind: ActionKind | null
   disabled: boolean
   style: ViewStyle

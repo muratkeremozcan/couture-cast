@@ -34,7 +34,6 @@ import {
   useState,
   useSyncExternalStore,
   type ComponentRef,
-  type KeyboardEvent,
   type ReactNode,
 } from 'react'
 import {
@@ -47,6 +46,7 @@ import {
   StyleSheet,
   useWindowDimensions,
   type HostInstance,
+  type KeyDownEvent,
 } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import { router } from 'expo-router'
@@ -158,8 +158,11 @@ function TimesOfDayControl({
     }
   }
 
-  function handleEscape(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || !expanded) return
+  const eventKey = (event: KeyDownEvent) =>
+    'key' in event ? event.key : event.nativeEvent.key
+
+  function handleEscape(event: KeyDownEvent) {
+    if (eventKey(event) !== 'Escape' || !expanded) return
     event.preventDefault()
     event.stopPropagation()
     close()
@@ -229,11 +232,14 @@ function TimesOfDayControl({
                   {...(Platform.OS === 'web'
                     ? {
                         tabIndex: 0 as const,
-                        onKeyDown: (event: KeyboardEvent) => {
+                        onKeyDown: (event: KeyDownEvent) => {
                           handleEscape(event)
-                          if (event.key !== ' ') return
+                          if (eventKey(event) !== ' ') return
                           event.preventDefault()
-                          if (!event.repeat) change(slot)
+                          if (
+                            !('repeat' in event ? event.repeat : event.nativeEvent.repeat)
+                          )
+                            change(slot)
                         },
                       }
                     : {})}
@@ -686,11 +692,8 @@ function useMemberTimeSlotsPreference(epoch: number, owner: string | null) {
     if (next === latestSlots.current) return false
     latestSlots.current = next
     setPreference({ ...preference, slots: next })
-    try {
-      preference.save?.(next)
-    } catch {
-      // Keep the selection usable when device storage is unavailable.
-    }
+    // Keep the selection usable when device storage is unavailable.
+    void preference.save?.(next).catch(() => undefined)
     return true
   }
 

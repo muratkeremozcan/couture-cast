@@ -1,27 +1,38 @@
 # Story 6.15 D6: the iOS jobs (ios-native-jobs.yml), nightly on main and by manual dispatch. No
 # macOS job runs on a pull request or gates a merge (owner rule, 2026-11-13): macOS queues are
-# unpredictable, so iOS native coverage comes from this run and the iOS 26.5 canary
-# (ios-native-canary.yml), and a red nightly run goes to TEA for triage. The nightly run is main's
-# own code, so it keeps the development client and native Supabase caches warm; a dispatch builds
-# its client in ios-build and hands it to the shards as an artifact, and saves no cache.
+# unpredictable. This workflow selects the latest installed Xcode 27 and iOS 27 runtime on
+# xcode-27. The existing iOS 26.5 canary has its own schedule. A nightly run keeps the native
+# client and Supabase caches warm. A dispatch passes the scanned client as an artifact and
+# saves no cache.
 name: iOS native
-run-name: iOS native ${{ github.sha }}
+run-name: ${{ inputs.ipad-evidence && 'iOS iPad evidence' || 'iOS native' }} ${{ github.sha }}
 
 on:
   schedule:
     - cron: '23 3 * * *'
   workflow_dispatch:
+    inputs:
+      ipad-evidence:
+        description: 'Capture the SDK 58 iPad scene and share anchor evidence only'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 # One run per event and commit, so the nightly run and a dispatch each finish.
 concurrency:
-  group: ios-native-${{ github.event_name }}-${{ github.sha }}
-  cancel-in-progress: true
+  group: ios-native-${{ github.event_name }}-${{ github.sha }}${{ inputs.ipad-evidence && '-ipad-evidence' || '' }}
+  cancel-in-progress: ${{ !inputs.ipad-evidence }}
 
 jobs:
   ios-native:
     uses: ./.github/workflows/ios-native-jobs.yml
     with:
       sha: ${{ github.sha }}
+      latest-ios: true
+      ipad-evidence: ${{ github.event_name == 'workflow_dispatch' && inputs.ipad-evidence }}
+    secrets:
+      REVENUECAT_TEST_STORE_API_KEY: ${{ (github.event_name != 'workflow_dispatch' || !inputs.ipad-evidence) && secrets.REVENUECAT_TEST_STORE_API_KEY || '' }}
+      REVENUECAT_TEST_STORE_SECRET_API_KEY: ${{ (github.event_name != 'workflow_dispatch' || !inputs.ipad-evidence) && secrets.REVENUECAT_TEST_STORE_SECRET_API_KEY || '' }}

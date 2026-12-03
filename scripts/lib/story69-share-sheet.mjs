@@ -490,7 +490,7 @@ export const SHARE_SHEET_UITEST_MARKERS = Object.freeze([
  * shared composer dismissal and language selection helpers are sources. `share-sheet-fixture.json` carries
  * the localized copy the test may read.
  */
-export function shareSheetUITestProject(sources) {
+export function shareSheetUITestProject(sources, { ipad = false } = {}) {
   return [
     'name: ShareCardShareSheet',
     'options:',
@@ -508,6 +508,7 @@ export function shareSheetUITestProject(sources) {
     '      base:',
     '        PRODUCT_BUNDLE_IDENTIFIER: com.couturecast.story68.sharesheettests',
     '        GENERATE_INFOPLIST_FILE: YES',
+    ...(ipad ? ["        TARGETED_DEVICE_FAMILY: '2'"] : []),
     "        SWIFT_VERSION: '5.0'",
     '        INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsLocalNetworking: YES',
     "        CODE_SIGN_IDENTITY: '-'",
@@ -846,6 +847,7 @@ export async function withShareFixtureIngress(
 ) {
   const readContainer = cachedContainer(ctx)
   const routes = [
+    ...(ctx.additionalFixtureRoutes ?? []),
     story68FocusObservationHandler({
       device: ctx.device,
       appId: ctx.appId,
@@ -898,7 +900,7 @@ export async function withShareFixtureIngress(
 }
 
 /** N-IOS-PRESENTER-UI: ShareCardShareSheetUITests against the installed dev client. */
-export async function runShareSheetUITest(ctx) {
+export async function runShareSheetUITest(ctx, { ipad } = {}) {
   const generated = path.join(ctx.directory, 'share-sheet-project')
   fs.mkdirSync(generated, { recursive: true, mode: 0o700 })
   const tests = path.join(ctx.root, 'apps/mobile/native-tests')
@@ -910,6 +912,7 @@ export async function runShareSheetUITest(ctx) {
     .sort()
   if (!sources.includes(`${SHARE_SHEET_UITEST_CLASS}.swift`))
     throw new Error('share_sheet_ios_uitest_failed')
+  if (ipad) sources.push(ipad.source)
   for (const name of sources)
     fs.copyFileSync(path.join(tests, name), path.join(generated, name))
   const copy = ctx.catalog.shareCard
@@ -928,7 +931,7 @@ export async function runShareSheetUITest(ctx) {
   )
   fs.writeFileSync(
     path.join(generated, 'project.yml'),
-    shareSheetUITestProject(sources),
+    shareSheetUITestProject(sources, { ipad: Boolean(ipad) }),
     { mode: 0o600 }
   )
   ctx.run('xcodegen', [
@@ -945,6 +948,7 @@ export async function runShareSheetUITest(ctx) {
     'ShareCardShareSheet',
     '-destination',
     `platform=iOS Simulator,id=${ctx.device}`,
+    ...(ipad ? ['-parallel-testing-enabled', 'NO'] : []),
     '-collect-test-diagnostics',
     'never',
     '-derivedDataPath',
@@ -972,12 +976,19 @@ export async function runShareSheetUITest(ctx) {
   const log = await withShareFixtureIngress(ctx, () =>
     recordedAsync(
       ctx,
-      ['test-without-building', ...args, '-resultBundlePath', result],
+      [
+        'test-without-building',
+        ...args,
+        ...(ipad ? [`-only-testing:${ipad.testIdentifier}`] : []),
+        '-resultBundlePath',
+        result,
+      ],
       'share-sheet-ios.log'
     )
   )
   // Each phase of the test prints its marker once it passed; a run missing one proved nothing.
-  if (!log.ok || SHARE_SHEET_UITEST_MARKERS.some((marker) => !log.log.includes(marker))) {
+  const markers = ipad ? [ipad.marker] : SHARE_SHEET_UITEST_MARKERS
+  if (!log.ok || markers.some((marker) => !log.log.includes(marker))) {
     console.log(
       JSON.stringify({ iosShareSheetFailure: xcodebuildFailureReport(log.log) })
     )
@@ -998,7 +1009,8 @@ export async function runShareSheetUITest(ctx) {
   const tree = JSON.parse(
     ctx.run('xcrun', ['xcresulttool', 'get', 'test-results', 'tests', '--path', result])
   )
-  return assertShareSheetUITestResult(summary, tree)
+  const passed = assertShareSheetUITestResult(summary, tree)
+  return ipad ? { ...passed, result, log: log.log } : passed
 }
 
 function recordedAsync(ctx, args, name, timeout = 300_000) {

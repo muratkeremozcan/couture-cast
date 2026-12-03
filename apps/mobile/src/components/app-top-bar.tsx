@@ -105,7 +105,7 @@ export const PARENT_TAB: Readonly<Record<string, Href>> = {
   'teen-dashboard': '/settings',
 }
 
-/** The root stack route of the tab group, the `unstable_settings.initialRouteName` anchor. */
+/** The root stack route of the tab group, the `unstable_settings.anchor` anchor. */
 const TABS_ANCHOR = '(tabs)'
 
 /**

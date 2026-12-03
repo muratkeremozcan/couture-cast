@@ -1,5 +1,5 @@
 // Story 4.3 Task 6 step 1 owner: implement native mobile CapsuleBuilderModal component in apps/mobile/components/wardrobe/capsule-builder-modal.tsx
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, type ComponentRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { formatGarmentAlt, formatGarmentTagLabels } from '@couture/utils'
@@ -120,7 +120,7 @@ export function MobileCapsuleBuilderModal({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [idempotencyKey, setIdempotencyKey] = useState('')
 
-  const titleRef = useRef<Text | null>(null)
+  const titleRef = useRef<ComponentRef<typeof Text> | null>(null)
   const reorderNodeHandles = useRef<Record<string, number | null>>({})
 
   useEffect(() => {

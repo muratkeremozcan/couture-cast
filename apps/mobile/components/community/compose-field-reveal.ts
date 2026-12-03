@@ -6,7 +6,7 @@
 // stays where it was. A field focused near the bottom of the old viewport then
 // sits below the new one, under the pinned Publish button: the member types
 // into a field they cannot see. These are the measurements that decide it.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ComponentRef } from 'react'
 import type {
   LayoutChangeEvent,
   NativeScrollEvent,
@@ -74,7 +74,7 @@ function sameRect(previous: ContentRect | undefined, next: ContentRect): boolean
  * text scrolls up to look at the photo, and the frame stays where they put it.
  */
 export function useComposeFieldReveal() {
-  const scrollRef = useRef<ScrollView>(null)
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null)
   // Read by the reveal, which must not re-run on scroll, and mirrored into
   // state only so the in-view marker re-renders as the member scrolls.
   const offsetRef = useRef(0)

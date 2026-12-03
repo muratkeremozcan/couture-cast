@@ -8,10 +8,14 @@ import {
   serializePlannerTimeSlots,
   type PlannerTimeSlots,
 } from '@couture/utils'
+import {
+  queueNativeFileMutation,
+  waitForNativeFileMutation,
+} from './native-file-mutations'
 
 export type PlannerTimeSlotsPreference = {
   slots: PlannerTimeSlots
-  save?: (slots: PlannerTimeSlots) => void
+  save?: (slots: PlannerTimeSlots) => Promise<void>
 }
 
 const MAX_SELECTION_BYTES = serializePlannerTimeSlots(PLANNER_TIME_SLOTS).length
@@ -32,12 +36,25 @@ export async function loadPlannerTimeSlotsPreference(
           value,
           value === null ? storage.getItem(legacyKey) : null
         ),
-        save: (slots) => storage.setItem(key, serializePlannerTimeSlots(slots)),
+        save: (slots) => {
+          try {
+            storage.setItem(key, serializePlannerTimeSlots(slots))
+            return Promise.resolve()
+          } catch (error) {
+            return Promise.reject(
+              error instanceof Error
+                ? error
+                : new Error('Planner preference write failed', { cause: error })
+            )
+          }
+        },
       }
     }
 
     const { File, Paths } = await import('expo-file-system')
-    const file = new File(Paths.document, `${key}.txt`)
+    const filename = `${key}.txt`
+    const file = new File(Paths.document, filename)
+    await waitForNativeFileMutation(filename)
     let value: string | null = null
     let legacyValue: string | null = null
     if (file.exists) {
@@ -48,7 +65,10 @@ export async function loadPlannerTimeSlotsPreference(
     }
     return {
       slots: parsePlannerTimeSlots(value, legacyValue),
-      save: (slots) => file.write(serializePlannerTimeSlots(slots)),
+      save: (slots) =>
+        queueNativeFileMutation(filename, () =>
+          file.write(serializePlannerTimeSlots(slots))
+        ),
     }
   } catch {
     return { slots: DEFAULT_PLANNER_TIME_SLOTS }

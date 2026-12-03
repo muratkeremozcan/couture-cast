@@ -99,10 +99,15 @@ public final class ShareCardNativeShareModule: Module {
   }
 
   private func topMostController() -> UIViewController? {
-    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-    let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-    let window = scene?.windows.first { $0.isKeyWindow } ?? scene?.windows.first
-    var top = window?.rootViewController
+    // The anchor comes from the foreground React view. A background or ambiguous scene
+    // cannot supply the window coordinate space used by the iPad popover.
+    let keyWindows = UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }
+      .filter { $0.activationState == .foregroundActive }
+      .flatMap { $0.windows }
+      .filter { $0.isKeyWindow && !$0.isHidden }
+    guard keyWindows.count == 1, let window = keyWindows.first else { return nil }
+    var top = window.rootViewController
     while let presented = top?.presentedViewController, !presented.isBeingDismissed { top = presented }
     // A sheet still on screen is not a presenter for a second sheet.
     guard let top, top.view.window != nil, !(top is UIActivityViewController), !top.isBeingDismissed

@@ -3,11 +3,34 @@ import UIKit
 /// Builds the answer from every window of every connected scene, on the main thread.
 @MainActor
 enum TextLayoutProbeSnapshot {
+  private static let identities = NSMapTable<NSObject, NSString>(
+    keyOptions: [.weakMemory, .objectPointerPersonality], valueOptions: .strongMemory)
+
+  private static func identity(for object: NSObject) -> String {
+    if let known = identities.object(forKey: object) { return known as String }
+    let identity = UUID().uuidString.lowercased()
+    identities.setObject(identity as NSString, forKey: object)
+    return identity
+  }
+
+  private static func foregroundIdentity(
+    in windows: [(offset: Int, element: UIWindow)]
+  ) -> TextLayoutProbeWire.Foreground? {
+    let active = windows.filter {
+      $0.element.isKeyWindow && $0.element.windowScene?.activationState == .foregroundActive
+    }
+    guard active.count == 1, let match = active.first, let scene = match.element.windowScene
+    else { return nil }
+    return .init(
+      scene: identity(for: scene), window: identity(for: match.element), windowId: match.offset)
+  }
+
   static func capture(token: String) throws -> Data {
     let all = UIApplication.shared.connectedScenes
       .compactMap { $0 as? UIWindowScene }
       .flatMap { $0.windows }
     let shown = all.enumerated().filter { !$0.element.isHidden }
+    let foreground = foregroundIdentity(in: shown)
     let z = TextLayoutProbeWire.zOrder(levels: shown.map { $0.element.windowLevel.rawValue })
     var windows: [TextLayoutProbeWire.Window] = []
     var records: [TextLayoutProbeWire.Record] = []
@@ -15,13 +38,14 @@ enum TextLayoutProbeSnapshot {
     for (rank, entry) in shown.enumerated() {
       let window = entry.element
       windows.append(
-        .init(id: entry.offset, rect: window.frame, z: z[rank], focused: window.isKeyWindow))
+        .init(id: entry.offset, rect: window.frame, z: z[rank], focused: foreground?.windowId == entry.offset))
       var recorded = Set<ObjectIdentifier>()
       collect(window, in: window, id: entry.offset, into: &records, recorded: &recorded)
       accessibilityElements(window, id: entry.offset, recorded: recorded, into: &elements)
     }
     return try TextLayoutProbeWire.json(
-      token: token, windows: windows, records: records, elements: elements)
+      token: token, windows: windows, records: records, elements: elements,
+      foreground: foreground)
   }
 
   /// A view the accessibility tree does not show, with everything under it.

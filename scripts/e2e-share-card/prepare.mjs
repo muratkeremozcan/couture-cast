@@ -14,7 +14,7 @@ import { syntheticEmail } from '../lib/synthetic-account.mjs'
 import { pinNativeJourneyWeather } from '../lib/native-journey-weather.mjs'
 import {
   STORY68_AUTH_PROXY_PORT,
-  story68PublicBuildEnv,
+  story68RuntimePublicBuildEnv,
 } from '../lib/story68-public-build-env.mjs'
 import { CC68_SEEDED_POST_ID } from '../lib/story68-fallback-post.mjs'
 
@@ -62,6 +62,10 @@ const { credentials: supabase } = resolveSupabase(process.env, () =>
   )
 )
 const supabaseUrl = supabase.SUPABASE_URL
+const publicBuildEnv = story68RuntimePublicBuildEnv(
+  process.env,
+  supabase.SUPABASE_ANON_KEY
+)
 const redis = planRedis(process.env)
 const name = `tea_community_${randomUUID().replaceAll('-', '')}`
 const adminUrl = localDatabaseUrl()
@@ -144,7 +148,7 @@ const owned = {
 }
 owned.E2E_CALLER_OWNED_ENV_KEYS = Object.keys(owned).sort().join(',')
 privateJson('owned-env.json', owned)
-privateJson('public-build-env.json', story68PublicBuildEnv(supabase.SUPABASE_ANON_KEY))
+privateJson('public-build-env.json', publicBuildEnv)
 function run(label, cmd, args) {
   const output = fs.openSync(path.join(directory, `${label}.log`), 'w', 0o600)
   const child = spawnSync(cmd, args, {

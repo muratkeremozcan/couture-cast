@@ -11,10 +11,13 @@
  * values and the decisions they share, kept free of side effects so the unit
  * tests in `playwright/support/helpers/real-session-harness.spec.ts` can hold them.
  */
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { localMailpitUrl } from '../lib/local-supabase-ports.mjs'
+import { isLoopbackHost } from './auth-primitives.mjs'
+
+export { findIssuableAccount, isLoopbackHost, otpFileName } from './auth-primitives.mjs'
 
 /** The specs hard-code these origins, so the harness serves exactly them. */
 export const API_PORT = 4077
@@ -118,48 +121,6 @@ export function assertIsolatedDatabaseUrl(url) {
   if (!ISOLATED_DATABASE_NAME.test(parsed.pathname.slice(1)))
     throw new Error('DATABASE_URL must name an isolated tea_community_<32 hex> database.')
   return parsed.pathname.slice(1)
-}
-
-/** @param {string} hostname */
-export function isLoopbackHost(hostname) {
-  return ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(hostname)
-}
-
-/**
- * The file the proxy writes a generated OTP to, and the spec helper reads it from.
- * Matches `readGeneratedCommunityCode` in `community-real-session.ts`.
- *
- * @param {string} email
- */
-export function otpFileName(email) {
-  return `${createHash('sha256').update(email).digest('hex')}.json`
-}
-
-/**
- * The recorded account the proxy may issue an OTP for, or undefined. Only an exact
- * match on an address the harness itself created qualifies, so the proxy can never
- * mint a code for any other user of the local Auth server. A pending row (written
- * ahead of the Auth call, see `identities.mjs`) names no user yet, so the proxy never
- * mints a code for it.
- *
- * Story 8.1: a pending `real-email` row is the one exception. It is a run-owned address
- * that signs up through the app (email signup, a guardian accepting an invitation), so
- * the Auth user does not exist until the OTP request creates it. The proxy mints
- * nothing for it: the request goes to the real local Auth server, which creates the
- * user and sends the code to Mailpit, and the run's cleanup resolves the pending row
- * by address.
- *
- * @template {{ email?: unknown; pending?: unknown; issueMode?: unknown }} T
- * @param {readonly T[]} rows
- * @param {unknown} email
- * @returns {T | undefined}
- */
-export function findIssuableAccount(rows, email) {
-  if (typeof email !== 'string' || !REAL_SESSION_EMAIL.test(email)) return undefined
-  return rows.find(
-    (row) =>
-      row.email === email && (row.pending !== true || row.issueMode === 'real-email')
-  )
 }
 
 /**

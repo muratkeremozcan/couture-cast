@@ -8,7 +8,6 @@ import {
 } from '@couture/api-client'
 import {
   pushRegistrationSchema,
-  communityNotificationDataSchema,
   type RegisterPushTokenInput,
 } from '@couture/api-client/contracts/http'
 import { z } from 'zod'
@@ -410,15 +409,6 @@ async function unbind(accessToken?: string) {
     await secure.deleteItemAsync(registrationKey)
   }
 }
-/** The data block `apps/api/src/modules/moderation/moderation-sla.channel.ts` sends. */
-export function isModerationSlaPush(data: unknown): boolean {
-  return (
-    typeof data === 'object' &&
-    data !== null &&
-    (data as { source?: unknown }).source === 'moderation_sla'
-  )
-}
-
 export async function startNativeNotifications(options: {
   ready: () => boolean
   subscribeReady?: (listener: () => void) => () => void
@@ -432,22 +422,6 @@ export async function startNativeNotifications(options: {
   }) => void
 }): Promise<() => void> {
   const notifications = await import('expo-notifications')
-  notifications.setNotificationHandler({
-    handleNotification: (notification) => {
-      const data = notification.request.content.data
-      // A moderation SLA alert (the API's push channel) shows like a community one, so a
-      // moderator with the app open still sees it. Tapping it opens nothing in the app.
-      const moderation = isModerationSlaPush(data)
-      const shown = communityNotificationDataSchema.safeParse(data).success || moderation
-      return Promise.resolve({
-        shouldShowBanner: shown,
-        shouldShowList: shown,
-        // A moderation alert sounds, so a moderator with the app open notices it.
-        shouldPlaySound: moderation,
-        shouldSetBadge: false,
-      })
-    },
-  })
   let stopped = false
   const responses = new CommunityNotificationResponses({
     ready: () => !stopped && options.ready() && Boolean(nativeSessionIdentity()),
@@ -484,7 +458,6 @@ export async function startNativeNotifications(options: {
   const cleanup = () => {
     stopped = true
     responses.stop()
-    notifications.setNotificationHandler(null)
     responseListener.remove()
     tokenListener.remove()
     auth()

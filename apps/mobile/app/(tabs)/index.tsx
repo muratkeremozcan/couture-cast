@@ -21,6 +21,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ComponentRef,
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -306,12 +307,12 @@ export default function TabOneScreen() {
   const latestLoadId = useRef(0)
   const deepLinkIdentity = useRef<{ key: string; epoch: number } | null>(null)
   const hasTrackedTabView = useRef(false)
-  const scrollViewRef = useRef<ScrollView>(null)
+  const scrollViewRef = useRef<ComponentRef<typeof ScrollView>>(null)
   // The scroll content's host view. measureLayout takes a host component ref under the new
   // architecture; a node handle from getInnerViewNode() is rejected with a warning, and
   // neither callback runs.
-  const scrollContentRef = useRef<NativeView>(null)
-  const focusedAlertRef = useRef<NativeView>(null)
+  const scrollContentRef = useRef<ComponentRef<typeof NativeView>>(null)
+  const focusedAlertRef = useRef<ComponentRef<typeof NativeView>>(null)
   const focusedAlertY = useRef(0)
   const [ownedRitual, setOwnedRitual] = useState<OwnedRitual | null>(null)
   const ritual = ownedRitual?.epoch === identityEpoch ? ownedRitual.data : null
@@ -947,7 +948,7 @@ export default function TabOneScreen() {
       <ScrollView
         ref={scrollViewRef}
         // React Native's typings predate React 19's nullable RefObject.
-        innerViewRef={scrollContentRef as RefObject<NativeView>}
+        innerViewRef={scrollContentRef as RefObject<ComponentRef<typeof NativeView>>}
         style={[styles.container, { backgroundColor: palette.page }]}
         contentContainerStyle={styles.contentContainer}
         onLayout={({ nativeEvent }) => setViewportHeight(nativeEvent.layout.height)}

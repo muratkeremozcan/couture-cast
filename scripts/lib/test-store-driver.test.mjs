@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
 //
@@ -222,11 +224,96 @@ const alive = (pid) => {
   }
 }
 
+function stageArtifact(artifact, { iosReceipt, bin, stubDir, fail }) {
+  if (iosReceipt) {
+    writeStub(bin, 'plutil', 'for file; do :; done; cat "$file"')
+    writeStub(
+      bin,
+      'codesign',
+      '[ "$1" = --display ] && printf "Signature=adhoc\\nTeamIdentifier=not set\\n" >&2\nexit 0'
+    )
+    const plist = JSON.stringify({
+      CFBundleIdentifier: 'com.couturecast.app',
+      CFBundleSupportedPlatforms: ['iPhoneSimulator'],
+      CFBundleExecutable: 'CoutureCast',
+      CFBundleURLTypes: [{ CFBundleURLSchemes: ['mobile'] }],
+    })
+    for (const directory of [artifact, path.join(stubDir, 'installed.app')]) {
+      fs.mkdirSync(directory)
+      fs.writeFileSync(path.join(directory, 'Info.plist'), plist)
+      fs.writeFileSync(
+        path.join(directory, 'CoutureCast'),
+        fail === 'wrong-installed-app' && directory !== artifact
+          ? 'older app'
+          : 'stub app'
+      )
+    }
+  } else fs.writeFileSync(artifact, 'stub app')
+}
+
+const iosInstallStub = `
+if [ -n "$STUB_IOS_CONTAINERS" ]; then
+  case "$2:$5" in
+    install:)
+      cp "$4/CoutureCast" "$STUB_DIR/installed.app/CoutureCast" || exit 1
+      printf '%s\\n' "\${4##*/}" >> "$STUB_DIR/install.log"
+      printf 'simctl-install:%s\\n' "\${4##*/}" >> "$STUB_DIR/order.log"
+      exit 0 ;;
+    uninstall:)
+      printf 'simctl-uninstall\\n' >> "$STUB_DIR/order.log"
+      exit 0 ;;
+    get_app_container:data)
+      count=$(wc -l < "$STUB_DIR/install.log")
+      case "$STUB_IOS_CONTAINERS:$((count))" in
+        purchase-changed:2|purchase-retained:3|restore-replaced:2) data=data-two ;;
+        *) data=data-one ;;
+      esac
+      printf '%s/%s\\n' "$STUB_DIR" "$data"
+      exit 0 ;;
+  esac
+fi`
+
+const iosMaestroStub = `
+if [ -n "$STUB_IOS_CONTAINERS" ]; then
+  case "$*" in
+    *purchase-success.yaml*|*restore-success.yaml*)
+      touch "$STUB_DIR/purchased"
+      origin=$(cat "$STUB_DIR/proxy-origin") || exit 1
+      curl --noproxy 127.0.0.1 --max-time 4 -fsS -X POST "$origin${REFRESH_PATH}" >/dev/null || exit 1 ;;
+  esac
+  exit 0
+fi`
+
+function stageDriverArtifacts(artifact, { containers, extraArgs, ...options }) {
+  const args = containers
+    ? ['--verify-ios-install', '--scenario', containers.scenario, ...extraArgs]
+    : extraArgs
+  stageArtifact(artifact, {
+    ...options,
+    iosReceipt: args.includes('--verify-ios-install'),
+  })
+  if (!containers) return { mode: '', args }
+  const { scenario, outcome } = containers
+  const mode = `${scenario}-${outcome}`
+  if (scenario !== 'purchase') return { mode, args }
+  const replacement = path.join(path.dirname(artifact), 'Replacement.app')
+  fs.cpSync(artifact, replacement, { recursive: true })
+  fs.writeFileSync(path.join(replacement, 'CoutureCast'), 'replacement stub app')
+  return { mode, args: [...args, '--over-install', replacement] }
+}
+
 async function runDriver(
   t,
   mode,
   platform = 'ios',
-  { hang = '', fail = '', git = '', extraArgs = [], bundleFails = false } = {}
+  {
+    hang = '',
+    fail = '',
+    git = '',
+    extraArgs = [],
+    bundleFails = false,
+    iosContainers,
+  } = {}
 ) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'test-store-driver-'))
   t.after(() => fs.rmSync(base, { recursive: true, force: true }))
@@ -241,7 +328,15 @@ async function runDriver(
   fs.writeFileSync(path.join(stubDir, 'member'), member)
   const port = await stubServer(t, stubDir, member, { bundleFails })
   const replacement = replacementOptions(mode, base, androidHome, port)
-  writeStub(bin, 'npx', 'echo $$ > "$STUB_DIR/metro.pid"\nexec sleep 300')
+  writeStub(
+    bin,
+    'npx',
+    [
+      'echo $$ > "$STUB_DIR/metro.pid"',
+      '[ -n "$STUB_IOS_CONTAINERS" ] && printf "%s\\n" "$EXPO_PUBLIC_API_BASE_URL" > "$STUB_DIR/proxy-origin"',
+      'exec sleep 300',
+    ].join('\n')
+  )
   // STUB_HANG makes one side call hang past the driver's shortened bound.
   writeStub(
     bin,
@@ -250,6 +345,8 @@ async function runDriver(
       'case "$*" in *" stream "*) echo $$ > "$STUB_DIR/stream.pid"; exec sleep 300;; esac',
       'case "$*" in *"simctl $STUB_HANG "*) exec sleep 300;; esac',
       'case "$*" in *"simctl $STUB_FAIL "*) exit 1;; esac',
+      iosInstallStub,
+      '[ "$2" = get_app_container ] && [ "$5" = app ] && printf "%s\\n" "$STUB_DIR/installed.app"',
       'exit 0',
     ].join('\n')
   )
@@ -282,6 +379,7 @@ async function runDriver(
       'echo "$*" >> "$STUB_DIR/maestro-args.log"',
       'case "$*" in *hierarchy*) echo \'{"attributes":{"resource-id":"live-font-env-root~0.81.5~light~ltr~3~en-US"},"children":[{"attributes":{"resource-id":"android:id/aerr_wait","text":"Wait"}}]}\'; exit 0;; esac',
       'echo maestro >> "$STUB_DIR/order.log"',
+      iosMaestroStub,
       '[ "$STUB_MODE" = paid-read-reset ] && { case "$*" in *assert-entitled.yaml*) touch "$STUB_DIR/reset-host-state";; esac; }',
       'case "$STUB_MODE" in replace|paid-read-reset) case "$*" in *purchase-success.yaml*) touch "$STUB_DIR/purchased"; proxy=$(awk -v metro="tcp:$STUB_METRO_PORT" \'/reverse tcp:/ && $4 != metro { sub(/^tcp:/,"",$4); print $4; exit }\' "$STUB_DIR/adb-reverse.log"); curl --noproxy 127.0.0.1 --max-time 4 -fsS -X POST "http://127.0.0.1:$proxy' +
         REFRESH_PATH +
@@ -311,7 +409,13 @@ async function runDriver(
     base,
     platform === 'ios' ? 'CoutureCast.app' : 'app-debug.apk'
   )
-  fs.writeFileSync(artifact, 'stub app')
+  const staged = stageDriverArtifacts(artifact, {
+    bin,
+    stubDir,
+    fail,
+    extraArgs,
+    containers: iosContainers,
+  })
   const child = spawn(
     process.execPath,
     [
@@ -323,7 +427,7 @@ async function runDriver(
       ...['--artifact', artifact, '--secrets-env', secrets, '--out', out],
       ...(hang ? ['--spawn-timeout-ms', String(HANG_BOUND_MS)] : []),
       ...replacement.extraArgs,
-      ...extraArgs,
+      ...staged.args,
     ],
     {
       cwd: repo,
@@ -336,6 +440,7 @@ async function runDriver(
         STUB_DIR: stubDir,
         STUB_EVIDENCE: out,
         STUB_MODE: mode,
+        STUB_IOS_CONTAINERS: staged.mode,
         STUB_METRO_PORT: replacement.metroPort,
         STUB_HANG: hang || 'none-hangs',
         STUB_FAIL: fail || 'none-fails',
@@ -620,6 +725,115 @@ test('the gone check polls: a stub exiting 1 s after SIGTERM passes, one that ne
   assert.equal(await goneWithin(stuck.pid, 1_500), false)
   assert.ok(Date.now() - started >= 1_500)
 })
+
+test('iOS verification records the exact installed app before beginning the Test Store steps', async (t) => {
+  const result = await runDriver(t, 'fail', 'ios', {
+    extraArgs: ['--verify-ios-install'],
+  })
+  assert.equal(result.code, 1, result.stderr)
+  assert.ok(result.pids.length > 0, 'the verified app proceeded to Metro')
+  const proof = JSON.parse(
+    fs.readFileSync(
+      path.join(result.out, 'test-store-ios-debug-local-purchase.json'),
+      'utf8'
+    )
+  ).iosInstall
+  assert.equal(proof.appId, 'com.couturecast.app')
+  assert.match(proof.artifactSha256, /^[a-f0-9]{64}$/)
+  assert.equal(proof.installedSha256, proof.artifactSha256)
+  assert.equal(proof.signedSimulatorApp, true)
+  assert.equal(proof.signing, 'simulator-ad-hoc')
+  assert.deepEqual(scanForLeaks(result.out, [result.member]), [])
+  for (const pid of result.pids) assert.equal(await goneWithin(pid), true)
+})
+
+test('iOS verification stops before Metro when simctl reports a different installed app', async (t) => {
+  const result = await runDriver(t, 'crash', 'ios', {
+    extraArgs: ['--verify-ios-install'],
+    fail: 'wrong-installed-app',
+  })
+  assert.equal(result.code, 1, result.stderr)
+  assert.match(result.stderr, /test_store_ios_installed_app_mismatch/)
+  assert.deepEqual(result.pids, [])
+})
+
+for (const { scenario, step, positive, negative, error, artifact } of [
+  {
+    scenario: 'purchase',
+    step: 'over-install',
+    positive: 'retained',
+    negative: 'changed',
+    error: 'test_store_ios_container_not_retained',
+    artifact: 'Replacement.app',
+  },
+  {
+    scenario: 'restore',
+    step: 'reinstall',
+    positive: 'replaced',
+    negative: 'retained',
+    error: 'test_store_ios_container_not_replaced',
+    artifact: 'CoutureCast.app',
+  },
+]) {
+  const runContainerJourney = async (t, outcome) => {
+    const result = await runDriver(t, 'ios-container', 'ios', {
+      iosContainers: { scenario, outcome },
+    })
+    const reportFile = path.join(
+      result.out,
+      `test-store-ios-debug-local-${scenario}.json`
+    )
+    const report = JSON.parse(fs.readFileSync(reportFile, 'utf8'))
+    assert.doesNotMatch(JSON.stringify(report), /data-(?:one|two)/)
+    assert.deepEqual(scanForLeaks(result.out, [result.member]), [])
+    return { result, report }
+  }
+  test(
+    `iOS ${step} proves the data container was ${positive}`,
+    { timeout: 20_000 },
+    async (t) => {
+      const { result, report } = await runContainerJourney(t, positive)
+      assert.equal(report.verdict.pass, true, JSON.stringify(report.verdict))
+      const { install } = report.records.find((record) => record.step === step)
+      assert.equal(install.dataContainer, positive)
+      assert.equal(install.artifact, artifact)
+      assert.equal(install.signing, 'simulator-ad-hoc')
+      assert.match(install.artifactSha256, /^[a-f0-9]{64}$/)
+      assert.equal(install.installedSha256, install.artifactSha256)
+      assert.equal(
+        install.artifactSha256 === report.iosInstall.artifactSha256,
+        scenario === 'restore'
+      )
+      const following = scenario === 'purchase' ? 'reinstall-entitled' : 'restore-success'
+      assert.equal(report.records.find((record) => record.step === following)?.pass, true)
+      const initial = ['simctl-uninstall', 'simctl-install:CoutureCast.app']
+      const second = `simctl-install:${artifact}`
+      assert.deepEqual(
+        result.order.filter((event) => event.startsWith('simctl-')),
+        scenario === 'purchase'
+          ? [...initial, second, 'simctl-uninstall', second]
+          : [...initial, 'simctl-uninstall', second]
+      )
+    }
+  )
+  test(
+    `iOS ${step} fails when the data container was ${negative}`,
+    { timeout: 20_000 },
+    async (t) => {
+      const { result, report } = await runContainerJourney(t, negative)
+      assert.equal(result.code, 1, result.stderr)
+      assert.deepEqual(report.verdict.failed, [step])
+      assert.deepEqual(
+        report.verdict.missing,
+        scenario === 'purchase'
+          ? ['reinstall-entitled']
+          : ['restore-rejected', 'restore-success']
+      )
+      assert.equal(report.records.at(-1).error, error)
+      assert.deepEqual(result.installs, ['CoutureCast.app', artifact])
+    }
+  )
+}
 
 // Antigravity r18 C30: Android removes the adb reverse of the proxy port it really bound.
 test('Android: the crash path removes the reverse of the actual proxy and Metro ports', async (t) => {

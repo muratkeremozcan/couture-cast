@@ -28,6 +28,11 @@ import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { readInfoPlist } from './ios-release-local-network.mjs'
+import {
+  bootedDeviceEvidence,
+  latestIos27,
+  SDK27_DEVICE_TYPE,
+} from './ios-sdk27-environment.mjs'
 
 export const MIN_IOS = '16.4'
 export const APP_ID = 'com.couturecast.story68'
@@ -282,7 +287,7 @@ export function pairAlreadyActive(result) {
   )
 }
 
-async function minLaunch({ app, appId, out, report }) {
+async function launchRelease({ app, appId, out, report, latest }) {
   const deadline = Date.now() + MIN_LAUNCH_TIMEOUT
   const remaining = (limit) => {
     const budget = deadline - Date.now()
@@ -293,19 +298,22 @@ async function minLaunch({ app, appId, out, report }) {
     run('xcrun', ['simctl', ...args], { timeout: remaining(180_000) })
   const xcode = run('xcodebuild', ['-version']).trim().split('\n').join(' ')
   report.xcode = xcode
-  if (!/^Xcode 26\./.test(xcode)) throw new Error(`ios_compat_xcode_26_required:${xcode}`)
+  if (!latest && !/^Xcode 26\./.test(xcode))
+    throw new Error(`ios_compat_xcode_26_required:${xcode}`)
   const scene =
     readInfoPlist(app).UIApplicationSceneManifest?.UISceneConfigurations
       ?.UIWindowSceneSessionRoleApplication
-  if (
-    !scene?.some(
-      (configuration) =>
-        configuration.UISceneDelegateClassName === 'EXExpoAppSceneDelegate'
-    )
-  )
-    throw new Error('ios_compat_scene_support_required')
-  report.sceneDelegate = 'EXExpoAppSceneDelegate'
-  let runtime = runtimeFor(runtimes(), MIN_IOS)
+  const sceneDelegate = scene?.find(({ UISceneDelegateClassName }) =>
+    latest
+      ? typeof UISceneDelegateClassName === 'string' &&
+        UISceneDelegateClassName.length > 0
+      : UISceneDelegateClassName === 'EXExpoAppSceneDelegate'
+  )?.UISceneDelegateClassName
+  if (!sceneDelegate) throw new Error('ios_compat_scene_support_required')
+  report.sceneDelegate = sceneDelegate
+  let runtime = latest ? latestIos27(runtimes()) : runtimeFor(runtimes(), MIN_IOS)
+  if (latest && runtime.identifier !== process.env.CC68_IOS_RUNTIME)
+    throw new Error('ios_sdk27_selected_environment_changed')
   if (!runtime) {
     await installMinRuntime(report, deadline - LAUNCH_RESERVED)
     runtime = runtimeFor(runtimes(), MIN_IOS)
@@ -323,14 +331,16 @@ async function minLaunch({ app, appId, out, report }) {
     version: runtime.version,
     build: runtime.buildversion,
   }
-  const type = deviceTypeFor(runtime, 'iPhone')
+  const type = latest
+    ? { name: SDK27_DEVICE_TYPE, identifier: SDK27_DEVICE_TYPE }
+    : deviceTypeFor(runtime, 'iPhone')
   if (!type)
     throw new Error(
       `ios_min_device_type_missing: no iPhone type for ${runtime.identifier}`
     )
   const device = sim(
     'create',
-    `cc615d-ios-${MIN_IOS}`,
+    `cc615-ios-${runtime.version}`,
     type.identifier,
     runtime.identifier
   ).trim()
@@ -338,6 +348,7 @@ async function minLaunch({ app, appId, out, report }) {
   try {
     sim('boot', device)
     sim('bootstatus', device, '-b')
+    if (latest) report.environment = bootedDeviceEvidence({ device, run })
     sim('install', device, app)
     sim('launch', device, appId)
     flow('first-screen', device, out, appId, remaining(420_000))
@@ -345,7 +356,7 @@ async function minLaunch({ app, appId, out, report }) {
     pause(15_000)
     if (!appRunning(sim('spawn', device, 'launchctl', 'list'), appId))
       throw new Error(
-        `ios_min_app_exited: ${appId} stopped after its first screen on iOS ${MIN_IOS}`
+        `ios_min_app_exited: ${appId} stopped after its first screen on iOS ${runtime.version}`
       )
     report.firstScreen = true
   } finally {
@@ -437,15 +448,21 @@ if (
   const command = argv[0]
   const app = option('app') && path.resolve(option('app'))
   const out = option('out') && path.resolve(option('out'))
-  if (!['min-launch', 'watch-sync'].includes(command) || !app || !out)
+  if (!['min-launch', 'latest-launch', 'watch-sync'].includes(command) || !app || !out)
     throw new Error(
-      'usage: min-launch|watch-sync --app <Release .app> --out <dir> [--device <udid>]'
+      'usage: min-launch|latest-launch|watch-sync --app <Release .app> --out <dir> [--device <udid>]'
     )
   fs.mkdirSync(out, { recursive: true, mode: 0o700 })
   const report = { command, minIos: MIN_IOS, pass: false }
   try {
-    if (command === 'min-launch')
-      await minLaunch({ app, appId: option('app-id') ?? APP_ID, out, report })
+    if (command !== 'watch-sync')
+      await launchRelease({
+        app,
+        appId: option('app-id') ?? APP_ID,
+        out,
+        report,
+        latest: command === 'latest-launch',
+      })
     else {
       const device = option('device')
       if (!device) throw new Error('watch-sync needs --device <iPhone udid>')

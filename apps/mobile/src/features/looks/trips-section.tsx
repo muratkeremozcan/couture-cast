@@ -7,6 +7,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
   type Ref,
+  type ComponentRef,
 } from 'react'
 import { router, useFocusEffect } from 'expo-router'
 import {
@@ -123,8 +124,8 @@ function MemberTrips({
     return new TripsPlan(api, api.listLocations, api.listLooks, current)
   })
   const state = useSyncExternalStore(plan.subscribe, plan.getSnapshot, plan.getSnapshot)
-  const entryRef = useRef<View>(null)
-  const headingRef = useRef<Text>(null)
+  const entryRef = useRef<ComponentRef<typeof View>>(null)
+  const headingRef = useRef<ComponentRef<typeof Text>>(null)
   const focused = useRef(false)
   const { announce } = useAccessibilityAnnouncer()
   useEffect(() => {
@@ -229,7 +230,7 @@ function TripsContent({
 }: {
   plan: TripsPlan
   state: ReturnType<TripsPlan['getSnapshot']>
-  headingRef: Ref<Text>
+  headingRef: Ref<ComponentRef<typeof Text>>
   returnControl?: ReactNode
 }) {
   const { t, i18n } = useTranslation()

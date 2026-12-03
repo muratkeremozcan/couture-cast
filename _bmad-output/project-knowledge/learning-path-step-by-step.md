@@ -25519,7 +25519,7 @@ changes still requires a fresh measurement.
 
 **Tests and evidence**
 
-- [Clean prebuild and iOS scene test](../../apps/mobile/plugins/sdk57-prebuild.test.js) checks
+- [SDK 57 clean prebuild and iOS scene test](https://github.com/muratkeremozcan/couture-cast/blob/fc8cff7466a288834cabdde5bac9d189ed31c451/apps/mobile/plugins/sdk57-prebuild.test.js) checks
   default clean generation and the scene opt-in.
 - [Production release guard](../../scripts/ci/mobile-release-hold.test.mjs) covers the memory
   threshold, the exact SDK, and the difference between merge, squash and a divergent merge tree.
@@ -25531,3 +25531,34 @@ changes still requires a fresh measurement.
   emulator's starting mode.
 - [CC-6.15d story spec](../implementation-artifacts/spec-6-15d-expo-sdk-57-upgrade.md) records the
   SDK 56 baseline, SDK 57 Hermes probes and native acceptance criteria.
+
+## Step 122: Expo SDK 58 upgrade and live font-scale fix
+
+Expo 58.0.25 and React Native 0.88.1 lay out text when the system text size changes.
+The live proof requires the original process and screen, full reachable controls, and text
+geometry that matches fresh references at each scale.
+
+- Run the four covered screens in Debug and non-debuggable Release on each platform. Change
+  the scale, make a React update, and return to the starting scale. On iOS the live captures
+  also identify the same foreground UIKit scene and key window.
+- Inspect a clean prebuild for the iOS SceneDelegate and Android Release shrinker configuration.
+  Run the matching SDK 57 paid over-install and the SDK 54 direct retention journey.
+- Compare installed Release builds with the pinned SDK 55 control on the same device per
+  platform. Both peak and settled memory must stay within 10% before a release lift.
+- Build the legacy iOS Release apps with Xcode 26 from their pinned commits. Verify the
+  same-run receipt and installed digest on the latest iOS 27 simulator before starting a
+  retention journey or a memory sample. The loopback public fixture is scoped to the run
+  and attempt.
+
+The SDK 57 Android comparison on `8998e482` rose 18.303% peak and 19.246% settled. The owner
+authorized carrying its reviewed source into SDK 58 with the release hold still in force.
+[SDK 57 memory evidence](https://github.com/muratkeremozcan/couture-cast/actions/runs/47130409630/artifacts/15755655303)
+
+- [Story spec](../implementation-artifacts/spec-6-15e-expo-sdk-58-live-font-scale-fix.md)
+- [Clean prebuild and scene delegate proof](../../apps/mobile/plugins/sdk58-prebuild.test.js)
+- [Live font oracle](../../scripts/lib/live-font-scale-proof.test.mjs) and
+  [journey proof](../../scripts/lib/live-font-journey.test.mjs)
+- [Pinned upgrade predecessors](../../scripts/ci/upgrade-base.test.mjs)
+- [iOS legacy artifact checks](../../scripts/ci/ios-legacy-artifact.test.mjs)
+- [iOS public fixture checks](../../scripts/lib/story68-public-build-env.test.mjs)
+- [Release hold verification](../../scripts/ci/mobile-release-hold.test.mjs)

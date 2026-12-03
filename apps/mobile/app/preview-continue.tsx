@@ -10,7 +10,7 @@ export default function PreviewReviewRoute() {
   useEffect(() => {
     const store = mobileGuestPreviewStore()
     const offered = store.load().then(({ state }) => state?.conversion)
-    return navigation.addListener('beforeRemove', () => {
+    const remove = navigation.addListener('removed', () => {
       void offered.then((offer) => {
         if (offer?.intent !== GUEST_PREVIEW_SAVE_INTENT) return
         const current = store.snapshot().state?.conversion
@@ -19,6 +19,7 @@ export default function PreviewReviewRoute() {
         }
       })
     })
+    return () => queueMicrotask(remove)
   }, [navigation])
   return <GuestPreviewReviewScreen />
 }

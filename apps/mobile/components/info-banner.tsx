@@ -1,5 +1,5 @@
 // Story 3.7 Task 4 step 2 owner: implement mobile reusable info banner for invalid deep link notifications
-import React, { forwardRef, useState } from 'react'
+import React, { forwardRef, useState, type ComponentRef } from 'react'
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import { useGlyphBox } from '@/components/glyph-box'
@@ -20,7 +20,9 @@ export interface InfoBannerProps {
  * after the previous one was dismissed, without remounting the region. The ref
  * names the message element, so a caller can move accessibility focus to it.
  */
-export const InfoBanner = forwardRef<View, InfoBannerProps>(function InfoBanner(
+export const InfoBanner: React.ForwardRefExoticComponent<
+  InfoBannerProps & React.RefAttributes<ComponentRef<typeof View>>
+> = forwardRef<ComponentRef<typeof View>, InfoBannerProps>(function InfoBanner(
   { message, onDismiss, liveRegion = true },
   ref
 ) {
