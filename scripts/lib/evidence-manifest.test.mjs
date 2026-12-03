@@ -204,6 +204,9 @@ test('every leg resolves on this repository and covers the app inputs', () => {
   const liveFont = writeManifest({ leg: 'live-font', requireClean: false }).inputs
   assert.ok('scripts/lib/live-font-scale-proof.mjs' in liveFont)
   assert.ok('scripts/lib/live-font-capture.mjs' in liveFont)
+  const canonicalContrast = 'packages/utils/src/contrast.ts'
+  assert.equal(liveFont[canonicalContrast], objectId('HEAD', canonicalContrast))
+  assert.match(liveFont[canonicalContrast], /^[0-9a-f]{40}$/)
   // Story 6.15b review finding 5: the Android CI launcher and its workflow decide which APK is
   // built and installed and how the proof starts, so a change to either reruns the leg.
   for (const file of [
@@ -673,4 +676,28 @@ test('write and verify exit 1 with the code on stderr when git hangs', async (t)
     )
   }
   assert.equal(fs.existsSync(path.join(repo.dir, 'out.json')), false)
+})
+
+test('the Android upgrade wrapper alone invalidates evidence, and historical absence is readable', (t) => {
+  const repo = fixtureRepo(t)
+  for (const entry of LEGS.upgrade.entries)
+    if (!fs.existsSync(path.join(repo.dir, entry))) repo.write(entry, '')
+  const file = 'scripts/ci/android-upgrade-with-metro.sh'
+  repo.commit('historical upgrade')
+  const historical = writeManifest({ leg: 'upgrade', cwd: repo.dir })
+  assert.equal(historical.inputs[file], null)
+  delete historical.inputs[file]
+  assert.deepEqual(changedInputs(historical, { cwd: repo.dir }), [])
+  repo.write(file, '#!/usr/bin/env bash\nexit 0\n')
+  repo.commit('add Metro wrapper')
+  const current = writeManifest({ leg: 'upgrade', cwd: repo.dir })
+  assert.deepEqual(changedInputs(historical, { cwd: repo.dir }), [
+    { path: file, built: null, head: current.inputs[file] },
+  ])
+  repo.write(file, '#!/usr/bin/env bash\nexit 1\n')
+  repo.commit('change only the Metro wrapper')
+  assert.deepEqual(
+    changedInputs(current, { cwd: repo.dir }).map((change) => change.path),
+    [file]
+  )
 })

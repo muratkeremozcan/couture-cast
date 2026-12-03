@@ -4,7 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { simulatorCommandRecorder } from './native-ios-command-evidence.mjs'
 
-export function cleanupOwnedDevice(device, directory, command) {
+export function cleanupOwnedDevice(device, directory, command, { strict = false } = {}) {
   const owned = fs
     .readFileSync(path.join(directory, 'owned-startup-device.txt'), 'utf8')
     .trim()
@@ -55,6 +55,14 @@ export function cleanupOwnedDevice(device, directory, command) {
     )
   }
   console.log(JSON.stringify({ simulatorCleanup: record }))
+  if (strict && record.outcome === 'delete-failed') {
+    fs.writeFileSync(
+      path.join(directory, 'native-ios-device-cleanup-before-replacement.json'),
+      JSON.stringify(record, null, 2) + '\n',
+      { mode: 0o600 }
+    )
+    throw new Error(`owned_simulator_delete_failed:${device}`)
+  }
   return record
 }
 
@@ -68,17 +76,27 @@ function main() {
   const directory = path.resolve(
     process.env.CC68_HARNESS_DIR ?? '_bmad-output/test-artifacts/story-6-8/runtime'
   )
+  const strict = process.argv.includes('--strict')
   try {
-    if (!fs.existsSync('/tmp/cc68-simulator')) {
+    const pointer = '/tmp/cc68-simulator'
+    // Setup writes the ownership receipt before the pointer. Strict replacement
+    // must also clean up a device left between those writes.
+    const receipt =
+      strict && !fs.existsSync(pointer)
+        ? path.join(directory, 'owned-startup-device.txt')
+        : pointer
+    if (!fs.existsSync(receipt)) {
       console.log(JSON.stringify({ simulatorCleanup: 'no-owned-device' }))
       return
     }
     cleanupOwnedDevice(
-      fs.readFileSync('/tmp/cc68-simulator', 'utf8').trim(),
+      fs.readFileSync(receipt, 'utf8').trim(),
       directory,
-      simulatorCommandRecorder(directory)
+      simulatorCommandRecorder(directory),
+      { strict }
     )
   } catch (error) {
+    if (strict) process.exitCode = 1
     console.log(
       JSON.stringify({
         simulatorCleanupFailure: {

@@ -1,6 +1,8 @@
 // Learning path Step 48: Safe branded share-card export.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-48-safe-branded-share-card-export
 // Step 111 (Story 6.15b): the owned Metro listens on IPv4 under Expo SDK 55.
+// Learning path Step 121: Expo SDK 57 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -100,14 +102,14 @@ test('only the iOS Metro runs a single transform worker, and the installed Expo 
 // Story 6.15b: @expo/cli 55 listens on 'localhost', which Node resolved to [::1] only, so the
 // harness's curl to 127.0.0.1:8089 was refused (curl exit 7) in every Android live font and Test
 // Store leg of run 46815846004.
-test('the installed Expo CLI listens on the name localhost under --localhost', () => {
+test('the installed SDK 57 Expo CLI binds to IPv4 under --localhost', () => {
   const cli = fs.readFileSync(
     `${root}node_modules/@expo/cli/build/src/start/server/metro/MetroBundlerDevServer.js`,
     'utf8'
   )
   assert.match(
     cli,
-    /host: options\.location\.hostType === 'localhost' \? 'localhost' : undefined/
+    /host: options\.location\.hostType === 'localhost' \? '127\.0\.0\.1' : undefined/
   )
 })
 

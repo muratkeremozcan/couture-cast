@@ -1,5 +1,7 @@
 // Learning path Step 56: Guest wardrobe and outfit preview.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-56-guest-wardrobe-and-outfit-preview
+// Learning path Step 121: Expo SDK 57 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
 // Story 6.16 (TEA-8): guest preview flows run in their own signed-out shard of
 // pr-mobile-e2e.yml, so the member shards keep their token bundle and a guest flow sees a
 // true first launch. The resolver runs from a copy whose maestro/ holds guest flows,
@@ -47,16 +49,17 @@ fs.writeFileSync(
   '- tapOn: x\n'
 )
 
-const resolve = (...args) => {
+const resolveFrom = (cwd, ...args) => {
   const result = spawnSync(
     process.execPath,
     ['scripts/resolve-maestro-shard.mjs', ...args],
-    { cwd: tree, encoding: 'utf8' }
+    { cwd, encoding: 'utf8' }
   )
   const list = /^list=(.*)$/m.exec(result.stdout)?.[1].split(' ') ?? []
   const empty = /^empty=(.*)$/m.exec(result.stdout)?.[1]
   return { ...result, list, empty }
 }
+const resolve = (...args) => resolveFrom(tree, ...args)
 
 describe('shard resolver auth modes', () => {
   test('signed-out lists every root guest preview flow and nothing else', () => {
@@ -138,14 +141,42 @@ describe('pr-mobile-e2e.yml signed-out lane', () => {
   const signedOut = rows.filter((row) => row.auth === 'signed-out')
   const visual = rows.filter((row) => row.lane === 'visual')
 
-  test('nine member shards, one signed-out shard, each row a distinct shard number', () => {
+  test('member and special rows have distinct shard numbers and the report counts all rows', () => {
     assert.equal(rows.length, member.length + signedOut.length + visual.length)
     assert.equal(member.length, Number(job.env.MAESTRO_MEMBER_SHARDS))
     assert.equal(signedOut.length, 1)
+    const report = workflow.jobs.report.steps.find(
+      (row) => row.uses === './.github/actions/mobile-e2e-report-comment'
+    )
+    assert.equal(Number(report.with.shards), rows.length)
     const shards = rows.map((row) => row.shard)
     assert.equal(new Set(shards).size, shards.length)
     for (const shard of shards)
       assert.ok(Number.isInteger(shard) && shard > 0, String(shard))
+  })
+
+  test('the configured member matrix covers each real flow once within its packed budget', () => {
+    const all = resolveFrom(root, '--suite', 'full', '--shard', '1', '--shards', '1')
+    assert.equal(all.status, 0, all.stderr)
+    const covered = []
+    for (const { shard } of member) {
+      const result = resolveFrom(
+        root,
+        '--suite',
+        'full',
+        '--shard',
+        String(shard),
+        '--shards',
+        job.env.MAESTRO_MEMBER_SHARDS
+      )
+      assert.equal(result.status, 0, result.stderr)
+      assert.equal(result.empty, 'false')
+      const cost = result.stderr.match(/flows? \(~(\d+)s\):/)?.[1]
+      // A seven-minute slice reserves 13 minutes for setup and artifact export.
+      assert.ok(cost && Number(cost) <= 420, result.stderr)
+      covered.push(...result.list)
+    }
+    assert.deepEqual(covered.sort(), all.list.sort())
   })
 
   test('the lane runs on ubuntu, in parallel with the member shards, inside the 20-minute ceiling', () => {

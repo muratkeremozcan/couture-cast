@@ -2,12 +2,15 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
 // Learning path Step 119: Expo SDK 56 upgrade.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
+// Learning path Step 121: Expo SDK 57 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
 //
 // S2-08 and S3-02 (D12, R2-06, R3-02): deploy-mobile refuses a production build from SDK 56
 // until a committed measurement artifact on the current SDK clears the hold.
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -38,12 +41,28 @@ function fakeGit(overrides = {}) {
 }
 
 const EVIDENCE = '_bmad-output/implementation-artifacts/story-6-15/memory/sdk-57.json'
+const repositoryRoot = path.resolve(fileURLToPath(new URL('../..', import.meta.url)))
+const releaseCommand = 'scripts/ci/mobile-release-hold.mjs'
 const hold = (...lifts) => ({
   heldFrom: 56,
   reason: 'Hermes V1 memory regression with Worklets and Reanimated',
   lifts,
 })
 const measured = (peakMb, settledMb) => ({ peakMb, settledMb })
+const androidRelease = (value) => ({
+  artifactDigest: value.repeat(64),
+  installedDigest: value.repeat(64),
+  debuggable: false,
+})
+const iosRelease = (value) => ({
+  artifactDigest: value.repeat(64),
+  installedDigest: value.repeat(64),
+  localNetworkKeys: [],
+  executableDigest: '1'.repeat(64),
+  installedExecutableDigest: '1'.repeat(64),
+  bundleDigest: '2'.repeat(64),
+  installedBundleDigest: '2'.repeat(64),
+})
 function artifact(overrides = {}) {
   return {
     sdk: 57,
@@ -51,6 +70,10 @@ function artifact(overrides = {}) {
     measuredAt: '2026-11-25T15:00:00Z',
     build: { commit: 'a'.repeat(40), android: 'b'.repeat(64), ios: 'c'.repeat(64) },
     control: { sdk: 55, expoVersion: '55.0.32', commit: 'd'.repeat(40) },
+    release: {
+      android: { control: androidRelease('d'), candidate: androidRelease('b') },
+      ios: { control: iosRelease('e'), candidate: iosRelease('c') },
+    },
     android: { control: measured(300, 240), candidate: measured(309, 244) },
     ios: { control: measured(280, 210), candidate: measured(290, 214) },
     ...overrides,
@@ -67,6 +90,34 @@ const verdict = (lifted, context = sdk57, git = fakeGit()) =>
   })
 
 describe('evaluateReleaseHold', () => {
+  test('SDK 57 requires matching Release receipts for both installed artifacts on each platform', () => {
+    assert.match(
+      verdict(artifact({ release: undefined })).reason,
+      /android candidate Release receipt/
+    )
+    for (const platform of ['android', 'ios']) {
+      const original = artifact()
+      const release = structuredClone(original.release)
+      if (platform === 'android') release.android.control.debuggable = true
+      else release.ios.control.installedBundleDigest = 'f'.repeat(64)
+      assert.match(
+        verdict(artifact({ release })).reason,
+        new RegExp(`${platform} control Release receipt`)
+      )
+      release[platform].candidate.artifactDigest = '0'.repeat(64)
+      assert.match(
+        verdict(artifact({ release })).reason,
+        new RegExp(`${platform} candidate Release receipt`)
+      )
+    }
+  })
+
+  test('SDK 57 rejects an iOS install with matching code and a different app tree', () => {
+    const measured = artifact()
+    measured.release.ios.candidate.installedDigest = 'f'.repeat(64)
+    assert.match(verdict(measured).reason, /ios candidate Release receipt/)
+  })
+
   test('before SDK 56 no hold is needed', () => {
     assert.equal(
       evaluateReleaseHold({ hold: null, expoRange: '~54.0.36', expoVersion: '54.0.36' })
@@ -103,18 +154,34 @@ describe('evaluateReleaseHold', () => {
       },
     })
     assert.equal(
-      verdict(artifact({ sdk: 56, expoVersion: '56.0.24' }), sdk56, sdk56Git).allowed,
+      verdict(
+        artifact({ sdk: 56, expoVersion: '56.0.24', release: undefined }),
+        sdk56,
+        sdk56Git
+      ).allowed,
       true
     )
   })
 
-  test('over the threshold on either platform keeps the hold', () => {
-    const result = verdict(
-      artifact({ ios: { control: measured(280, 210), candidate: measured(330, 214) } })
-    )
-    assert.equal(result.allowed, false)
-    assert.match(result.reason, /ios memory ratios 1.179/)
+  test('accepts exactly 10% growth for all four measurements', () => {
+    const boundary = { control: measured(100, 100), candidate: measured(110, 110) }
+    assert.equal(verdict(artifact({ android: boundary, ios: boundary })).allowed, true)
   })
+
+  for (const platform of ['android', 'ios']) {
+    for (const metric of ['peakMb', 'settledMb']) {
+      test(`refuses more than 10% growth in ${platform} ${metric}`, () => {
+        const control = measured(100, 100)
+        const candidate = { ...measured(110, 110), [metric]: 110.1 }
+        const result = verdict(artifact({ [platform]: { control, candidate } }))
+        assert.equal(result.allowed, false)
+        assert.match(
+          result.reason,
+          new RegExp(`${platform} memory ratios .* exceed 1\\.1`)
+        )
+      })
+    }
+  }
 
   // R3-02 refusals: each one released the build before.
   for (const [name, overrides, reason] of [
@@ -139,6 +206,7 @@ describe('evaluateReleaseHold', () => {
       /finite positive/,
     ],
     ['a measurement on another SDK', { sdk: 56 }, /measured on SDK 56/],
+    ['the SDK 55 control measurements as a lift', { sdk: 55 }, /measured on SDK 55/],
     [
       'a measurement on another expo version',
       { expoVersion: '57.0.9' },
@@ -267,64 +335,133 @@ describe('evaluateReleaseHold', () => {
   })
 
   test('the reader refuses evidence outside the repository', () => {
-    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-    assert.equal(readReleaseHold(root).readArtifact('../../etc/hosts'), null)
+    assert.equal(readReleaseHold(repositoryRoot).readArtifact('../../etc/hosts'), null)
   })
 })
 
-// Story 6.15c AC4 (T7, decision 6): SDK 56 is on main, so the committed repository must refuse a
-// production build. The hold lands with no lift; Step 2's memory result is recorded beside it
-// but releases nothing, and Step 3 lifts the hold on expo 57.0.17 or later.
-describe('the repository on SDK 56', () => {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-  const repo = readReleaseHold(root)
-  const sdk = Number(/(\d+)\./.exec(repo.expoRange)?.[1])
-
-  test('is on SDK 56 or later, so the hold applies', () => {
+describe('the repository release policy', () => {
+  test('an SDK that requires the hold keeps its policy file', () => {
+    const repo = readReleaseHold(repositoryRoot)
+    const sdk = Number(/(\d+)\./.exec(repo.expoRange)?.[1])
     assert.ok(sdk >= 56, `apps/mobile declares expo ${repo.expoRange}`)
-  })
-
-  test('commits the hold from SDK 56 with a reason and no lift', () => {
     assert.ok(repo.hold, 'apps/mobile/release-hold.json is missing')
     assert.equal(repo.hold.heldFrom, 56)
     assert.equal(typeof repo.hold.reason, 'string')
     assert.ok(repo.hold.reason.trim().length > 0)
-    assert.deepEqual(repo.hold.lifts, [])
+    assert.ok(Array.isArray(repo.hold.lifts))
+  })
+})
+
+function releaseHistory(t) {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'couture-release-hold-'))
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }))
+  // Hooks and inherited index/worktree settings belong to the caller's repository.
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))
+  )
+  Object.assign(env, { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull })
+  const git = (...args) =>
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=Release hold test',
+        '-c',
+        'user.email=release-fixture@example.test',
+        ...args,
+      ],
+      { cwd, env, encoding: 'utf8' }
+    ).trim()
+  const write = (relative, value) => {
+    const target = path.join(cwd, relative)
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.writeFileSync(target, JSON.stringify(value))
+  }
+  const commit = (message) => {
+    git('add', '--all')
+    git('commit', '-qm', message)
+    return git('rev-parse', 'HEAD')
+  }
+  const setExpo = (version) => {
+    write('apps/mobile/package.json', { dependencies: { expo: `~${version}` } })
+    write('package-lock.json', { packages: { 'node_modules/expo': { version } } })
+  }
+
+  git('init', '-q', '--initial-branch=main')
+  for (const file of [releaseCommand, 'scripts/lib/mobile-memory.mjs']) {
+    const target = path.join(cwd, file)
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.copyFileSync(path.join(repositoryRoot, file), target)
+  }
+  setExpo('55.0.32')
+  const control = commit('SDK 55 control')
+  git('switch', '-qc', 'upgrade')
+  setExpo('57.0.33')
+  write('apps/mobile/release-hold.json', hold())
+  const candidate = commit('SDK 57 candidate')
+  const lift = artifact()
+  write(EVIDENCE, {
+    ...lift,
+    build: { ...lift.build, commit: candidate },
+    control: { ...lift.control, commit: control },
+  })
+  write('apps/mobile/release-hold.json', hold(EVIDENCE))
+  commit('Record passing evidence')
+
+  return {
+    candidate,
+    commit,
+    git,
+    write,
+    run: () =>
+      spawnSync(process.execPath, [releaseCommand], { cwd, env, encoding: 'utf8' }),
+  }
+}
+
+describe('deploy command with real Git history', () => {
+  test('holds the measured candidate until lift evidence is committed', (t) => {
+    const repo = releaseHistory(t)
+    repo.git('switch', '-q', '--detach', repo.candidate)
+    const result = repo.run()
+    assert.equal(result.status, 1, result.stdout + result.stderr)
+    assert.match(result.stdout, /^mobile-release-hold: SDK 57 is held:/)
   })
 
-  test('refuses a production build', () => {
-    const result = evaluateReleaseHold(repo)
-    assert.equal(result.allowed, false)
-    assert.match(result.reason, new RegExp(`SDK ${sdk} is held`))
+  test('accepts committed evidence when the merge tree adds only evidence to the candidate', (t) => {
+    const repo = releaseHistory(t)
+    repo.git('switch', '-q', 'main')
+    repo.git('merge', '--no-ff', '-qm', 'Merge SDK 57', 'upgrade')
+    const result = repo.run()
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+    assert.equal(
+      result.stdout.trim(),
+      `mobile-release-hold: SDK 57 released by ${EVIDENCE}`
+    )
   })
 
-  test('refuses a production build from the command deploy-mobile runs', () => {
-    const run = spawnSync(process.execPath, ['scripts/ci/mobile-release-hold.mjs'], {
-      cwd: root,
-      encoding: 'utf8',
-    })
-    assert.equal(run.status, 1, run.stdout + run.stderr)
-    assert.match(run.stdout, /mobile-release-hold: SDK \d+ is held/)
+  test('rejects the identical evidence tree after a squash drops candidate ancestry', (t) => {
+    const repo = releaseHistory(t)
+    repo.git('switch', '-q', 'main')
+    repo.git('merge', '--squash', '-q', 'upgrade')
+    const squash = repo.commit('Squash SDK 57')
+    assert.equal(repo.git('diff', '--name-only', 'upgrade', squash), '')
+    const result = repo.run()
+    assert.equal(result.status, 1, result.stdout + result.stderr)
+    assert.match(result.stdout, /candidate commit .* is not in this history/)
   })
 
-  test('still refuses with the hold file deleted', () => {
-    const result = evaluateReleaseHold({ ...repo, hold: null })
-    assert.equal(result.allowed, false)
-    assert.match(result.reason, /it was removed/)
-  })
-
-  test('still refuses a lift measured on the SDK 55 control build', () => {
-    const evidence = '_bmad-output/implementation-artifacts/story-6-15/memory/sdk-55.json'
-    const result = evaluateReleaseHold({
-      ...repo,
-      hold: { ...repo.hold, lifts: [evidence] },
-      readArtifact: (relative) =>
-        relative === evidence
-          ? artifact({ sdk: 55, expoVersion: '55.0.32' })
-          : repo.readArtifact(relative),
-    })
-    assert.equal(result.allowed, false)
-    assert.match(result.reason, /measured on SDK 55/)
+  test('rejects a merge with source changes from main after the measurement', (t) => {
+    const repo = releaseHistory(t)
+    repo.git('switch', '-q', 'main')
+    const file = 'apps/mobile/app-source.json'
+    repo.write(file, { changed: true })
+    repo.commit('Main advanced')
+    repo.git('merge', '--no-ff', '-qm', 'Merge SDK 57', 'upgrade')
+    assert.equal(repo.git('merge-base', repo.candidate, 'HEAD'), repo.candidate)
+    const result = repo.run()
+    assert.equal(result.status, 1, result.stdout + result.stderr)
+    assert.match(result.stdout, /beyond evidence since the measured build/)
+    assert.ok(result.stdout.includes(file))
   })
 })
 

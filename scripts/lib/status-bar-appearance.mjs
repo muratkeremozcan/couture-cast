@@ -1,5 +1,7 @@
 // Learning path Step 118: GitHub Actions cache budget (CC-8.15 carry item 7).
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
+// Learning path Step 121: Expo SDK 57 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
 //
 // The CC-7.9 shell baselines now come from Expo Go 55 on the CI image, which paints the status
 // bar black, so in light mode they no longer show the real light status bar. The development
@@ -8,6 +10,12 @@
 // bounds come from the same hierarchy read, and its pixels must be mostly light with dark icons
 // (the clock, signal and battery) on them.
 import zlib from 'node:zlib'
+// Native harness checks run before the workspace package's dist is built.
+import {
+  contrastRatioRgb,
+  relativeLuminance,
+  WCAG_AA_NORMAL_TEXT_RATIO,
+} from '../../packages/utils/src/contrast.ts'
 
 const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 // A light bar: at least this share of its pixels at or above LIGHT luma.
@@ -136,7 +144,161 @@ export function statusBarBounds(tree) {
  * @param {Buffer} png
  * @param {{ left: number, top: number, right: number, bottom: number } | null} bounds
  */
-export function lightStatusBar(png, bounds) {
+function focusedLightWindow(dump, appId, windowType) {
+  if (typeof dump !== 'string') return null
+  const focus = /^ {2}mCurrentFocus=Window\{([a-f0-9]+) u\d+ ([^}]+)\}$/m.exec(dump)
+  const component = `${appId}/${appId}.MainActivity`
+  if (focus?.[2] !== component) return null
+  const window = dump
+    .split(/\n {2}Window #/)
+    .slice(1)
+    .find((block) => {
+      const identity = /^\d+ Window\{([a-f0-9]+) u\d+ ([^}]+)\}:/.exec(block)
+      return identity?.[1] === focus[1] && identity[2] === component
+    })
+  const owner = /^ {4}mOwnerUid=\d+ [^\n]*\bpackage=(\S+)/m.exec(window ?? '')?.[1]
+  if (owner !== appId) return null
+  const attributes = /^ {4}mAttrs=\{([^\n]*(?:\n {6}[^\n]*)*?)\}$/m.exec(
+    window ?? ''
+  )?.[1]
+  const type = /\bty=(\w+)/.exec(attributes ?? '')?.[1]
+  if (type !== windowType) return null
+  const appearance = /^ {6}apr=([^\n]+)/m.exec(attributes)?.[1]
+  return appearance?.split(/\s+/).includes('LIGHT_STATUS_BARS') ? focus[1] : null
+}
+
+function luminanceAt(pixels, at) {
+  return relativeLuminance([pixels[at], pixels[at + 1], pixels[at + 2]])
+}
+
+// Flat patches distinguish the backing from thin antialiased glyph edges. SystemUI's single
+// tone is 60% black over the backing. Any different flat color leaves the backing ambiguous.
+function uniformLightBacking(image, { left, top, right, bottom }) {
+  const { width, channels, pixels } = image
+  const row = width * channels
+  const colors = new Map()
+  for (let y = top + 1; y < bottom - 1; y += 1) {
+    for (let x = left + 1; x < right - 1; x += 1) {
+      const at = (y * width + x) * channels
+      const rgb = pixels.readUIntBE(at, 3)
+      if (colors.has(rgb)) continue
+      const neighbors = [at - channels, at + channels, at - row, at + row]
+      if (neighbors.every((index) => pixels.readUIntBE(index, 3) === rgb)) {
+        colors.set(rgb, at)
+        if (colors.size > 2) return null
+      }
+    }
+  }
+  for (const at of colors.values()) {
+    const red = pixels[at]
+    const green = pixels[at + 1]
+    const blue = pixels[at + 2]
+    if ((0.299 * red + 0.587 * green + 0.114 * blue) / 255 < LIGHT) continue
+    const backing = [red, green, blue]
+    const tint = backing.map((channel) => Math.round(channel * 0.4))
+    const darkTint = (tint[0] << 16) | (tint[1] << 8) | tint[2]
+    if (colors.size !== 1 && !colors.has(darkTint)) continue
+    if (contrastRatioRgb(tint, backing) < WCAG_AA_NORMAL_TEXT_RATIO) return null
+    return {
+      rgb: pixels.readUIntBE(at, 3),
+      darkTint,
+      luminance: relativeLuminance(backing),
+    }
+  }
+  return null
+}
+
+const AXES = [
+  [-1, 0],
+  [1, 0],
+  [0, -1],
+  [0, 1],
+]
+
+// Follow the ink to its edge. A short antialiased transition can lead to the backing;
+// an intervening patch cannot borrow contrast from more distant white pixels.
+function localBackingInDirection(image, bounds, backing, x, y, dx, dy) {
+  let transitionPixels = 0
+  let previousLuminance = luminanceAt(
+    image.pixels,
+    (y * image.width + x) * image.channels
+  )
+  for (
+    x += dx, y += dy;
+    x >= bounds.left && x < bounds.right && y >= bounds.top && y < bounds.bottom;
+    x += dx, y += dy
+  ) {
+    const at = (y * image.width + x) * image.channels
+    const rgb = image.pixels.readUIntBE(at, 3)
+    if (rgb === backing.rgb) return true
+    if (rgb === backing.darkTint && transitionPixels === 0) continue
+    if (++transitionPixels > 2) return false
+    const luminance = luminanceAt(image.pixels, at)
+    if (luminance <= previousLuminance || luminance >= backing.luminance) return false
+    previousLuminance = luminance
+  }
+  return null
+}
+
+function hasLocalBacking(image, bounds, backing, x, y) {
+  let matched = 0
+  for (const [dx, dy] of AXES) {
+    const result = localBackingInDirection(image, bounds, backing, x, y, dx, dy)
+    if (result === false) return false
+    if (result === true) matched += 1
+  }
+  // A crop can obscure one side. The other three directions still cover both axes.
+  return matched >= 3
+}
+
+function localContrastPixels(image, bounds, backing) {
+  const { width, channels, pixels } = image
+  let count = 0
+  for (let y = bounds.top; y < bounds.bottom; y += 1) {
+    for (let x = bounds.left; x < bounds.right; x += 1) {
+      const at = (y * width + x) * channels
+      if (
+        pixels.readUIntBE(at, 3) === backing.darkTint &&
+        hasLocalBacking(image, bounds, backing, x, y)
+      )
+        count += 1
+    }
+  }
+  return count
+}
+
+function api36StatusBarEvidence(
+  image,
+  bounds,
+  { androidApi, appId, screen, readWindow }
+) {
+  if (androidApi !== 36 || !appId || !readWindow) return null
+  const backing = uniformLightBacking(image, bounds)
+  if (!backing) return null
+  const contrastPixels = localContrastPixels(image, bounds, backing)
+  if (contrastPixels < DARK_PIXELS) return null
+  const { before, after } = readWindow() ?? {}
+  const windowType = screen === 'composer' ? 'dialog' : 'activity'
+  const nativeType = windowType === 'dialog' ? 'APPLICATION' : 'BASE_APPLICATION'
+  const focusedWindowId = focusedLightWindow(before, appId, nativeType)
+  if (
+    !focusedWindowId ||
+    focusedWindowId !== focusedLightWindow(after, appId, nativeType)
+  )
+    return null
+  return {
+    androidApi,
+    focusedWindowId,
+    windowType,
+    lightStatusBars: true,
+    windowSnapshots: 2,
+    contrastPixels,
+    minimumContrast: WCAG_AA_NORMAL_TEXT_RATIO,
+    backgroundLuminance: backing.luminance,
+  }
+}
+
+export function lightStatusBar(png, bounds, deviceEvidence = {}) {
   if (!bounds) return { light: false, reason: 'status_bar_not_found' }
   const image = decodePng(png)
   const right = Math.min(bounds.right, image.width)
@@ -144,11 +306,10 @@ export function lightStatusBar(png, bounds) {
   let total = 0
   let lightPixels = 0
   let darkPixels = 0
-  for (let y = bounds.top; y < bottom; y += 1)
+  for (let y = bounds.top; y < bottom; y += 1) {
     for (let x = bounds.left; x < right; x += 1) {
       const at = (y * image.width + x) * image.channels
-      // Rec. 601 luma: a pixel's brightness, to sort bar pixels into light and dark. This is no
-      // contrast ratio (that maths lives in @couture/utils, 8.7-UNIT-009).
+      // Rec. 601 luma keeps the existing brightness thresholds.
       const luma =
         (0.299 * image.pixels[at] +
           0.587 * image.pixels[at + 1] +
@@ -158,10 +319,19 @@ export function lightStatusBar(png, bounds) {
       if (luma >= LIGHT) lightPixels += 1
       if (luma <= DARK) darkPixels += 1
     }
+  }
   const measured = { lightShare: total ? lightPixels / total : 0, darkPixels }
   if (measured.lightShare < LIGHT_SHARE)
     return { light: false, reason: 'status_bar_background_not_light', ...measured }
-  if (darkPixels < DARK_PIXELS)
-    return { light: false, reason: 'status_bar_icons_not_dark', ...measured }
-  return { light: true, ...measured }
+  if (darkPixels >= DARK_PIXELS) return { light: true, ...measured }
+
+  // API 36 SystemUI draws translucent black icons. Require the same pixel count with
+  // readable contrast and verify the focused window owned by the app for this screen.
+  const fallback = api36StatusBarEvidence(
+    image,
+    { ...bounds, right, bottom },
+    deviceEvidence
+  )
+  if (fallback) return { light: true, ...measured, fallback }
+  return { light: false, reason: 'status_bar_icons_not_dark', ...measured }
 }

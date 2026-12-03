@@ -1,3 +1,5 @@
+// Learning path Step 121: Expo SDK 57 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
@@ -217,4 +219,20 @@ test('a native-flow probe installs the upgrade base app the workflow names, and 
     workflow,
     /native-ios-startup-probe\.mjs --for-native-flow --app "\$RUNNER_TEMP\/upgrade\/base-CoutureCastStory68\.app"/
   )
+})
+
+test('a native-flow probe accepts only the owned SDK 55 memory control path', () => {
+  const env = { RUNNER_TEMP: '/runner/temp' }
+  const control = '/runner/temp/upgrade/control-CoutureCastStory68.app'
+  assert.equal(probeAppPath(['--for-native-flow', '--app', control], env), control)
+  for (const unrelated of [
+    '/elsewhere/upgrade/control-CoutureCastStory68.app',
+    '/runner/temp/upgrade/../upgrade/control-CoutureCastStory68.app',
+    `${control}.bak`,
+  ]) {
+    assert.throws(
+      () => probeAppPath(['--for-native-flow', '--app', unrelated], env),
+      /owned_story68_app_path_required/
+    )
+  }
 })

@@ -34,6 +34,30 @@ import { screenVolatileRegions } from './live-font-journey.mjs'
 const node = (attributes, children = []) => ({ attributes, children })
 
 describe('flattenHierarchy', () => {
+  test('iOS keeps the Community Next post control once with or without its anonymous text copy', () => {
+    const copy = node({ accessibilityText: 'Next post', bounds: '[167,217][232,234]' })
+    const page = (children) =>
+      node({}, [
+        node({ bounds: '[0,0][402,874]' }, [
+          node(
+            {
+              'resource-id': 'community-feed-next',
+              accessibilityText: 'Next post',
+              bounds: '[150,203][249,247]',
+            },
+            children
+          ),
+        ]),
+      ])
+    const capture = (children) => flattenHierarchy(page(children), { platform: 'ios' })
+    assert.deepEqual(capture([copy]), capture([]))
+    assert.equal(capture([copy]).controls[0].id, 'community-feed-next')
+    const outside = node({ accessibilityText: 'Next post', bounds: '[167,217][260,260]' })
+    assert.equal(capture([outside]).nodes.length, 2)
+    const distinct = node({ ...copy.attributes, 'resource-id': 'another-control' })
+    assert.equal(capture([distinct]).nodes.length, 2)
+  })
+
   const tree = node({ bounds: '[0,0][1080,2400]' }, [
     node({ 'resource-id': 'live-font-mount-root-ab12c1', bounds: '[0,0][1,1]' }),
     node({ 'resource-id': 'weather-header', bounds: '[0,400][1080,700]' }, [

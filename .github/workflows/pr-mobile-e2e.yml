@@ -156,8 +156,10 @@ jobs:
     # packed a 5.8 minute slice and green shard jobs reached 19 minutes (27 runs
     # at 18 or more, 2026-11-05 to 2026-11-10). Nine packed 269 s and shard jobs
     # ran 14.6 minutes at p50 and 16.8 at p95 (170 shard runs, 2026-11-11 to 12);
-    # twelve pack 212 s, about a minute less per shard, for room under the
-    # 20-minute ceiling. Past twelve one expensive flow sets the floor (14: 188 s).
+    # twelve packed 212 s on those older measurements.
+    # On SDK 57, PR 353 run 47095433240 reached the 20-minute ceiling with nine
+    # member shards. Setup took up to 703 s. Repack the freshly measured flow
+    # costs across twelve members to keep time for the flows and evidence export.
     #
     # Each shard is a full, independent job: its own emulator, Supabase, API and
     # Metro, running a slice of the flow list. Each creates and cold-boots its own AVD;
@@ -172,10 +174,10 @@ jobs:
     # algorithm and `scripts/maestro-flow-durations.json` for the recorded
     # baseline it packs against.
     #
-    # Story 6.16 (TEA-8): shard 10 is the signed-out lane. It runs every
+    # Story 6.16 (TEA-8): shard 13 is the signed-out lane. It runs every
     # `maestro/guest-preview*.yaml` flow, and only those, against a Metro bundle
     # with no baked member token (`run-maestro.mjs --signed-out`), so a guest
-    # flow sees a true first launch while the nine member shards keep their
+    # flow sees a true first launch while the member shards keep their
     # token bundle. It runs in parallel with them on the same ubuntu runner type.
     # MAESTRO_MEMBER_SHARDS below is the member row count the resolver packs
     # across; scripts/ci/maestro-signed-out-lane.test.mjs holds it to the matrix.
@@ -184,30 +186,26 @@ jobs:
       # learn everything that is broken in one run.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
         auth: [member]
         include:
-          - shard: 10
+          - shard: 13
             auth: signed-out
           # Story CC-7.9 (TEA, 7.9-NVIS): the shell snapshot flow, alone, on the smallest
           # supported phone (small_phone, 360 x 640 dp). Its baselines are taken on this
           # device, so no other shard discovers it (scripts/lib/native-maestro-flows.mjs).
-          - shard: 11
+          - shard: 14
             auth: member
             lane: visual
             profile: small_phone
     env:
-      MAESTRO_MEMBER_SHARDS: '9'
+      MAESTRO_MEMBER_SHARDS: '12'
       # The workflow-level ANDROID_PROFILE comment explains medium_phone; only the visual
       # row overrides it. A job's env cannot read the workflow env, hence the literal.
       ANDROID_PROFILE: ${{ matrix.profile || 'medium_phone' }}
-    # No PR job runs past 20 minutes. A shard is about 10.8 minutes of fixed cost
-    # (setup, Supabase, emulator, API and Metro) plus its share of flows (269 s at
-    # p95 with nine shards). Twelve shards saved about a minute a shard for three
-    # more jobs against the account's 20-job concurrency limit, so the suite stays at
-    # nine and the fixed cost is cut instead. The slow paths that used to hold a
-    # shard for 45 minutes now stop on their own limits: the SDK install at 12
-    # minutes, the Supabase start at 10.
+    # The 20-minute cap includes setup, flows and evidence export. Each member
+    # shard has its own emulator, Supabase, API and Metro. SDK installation and
+    # Supabase startup retain their independent 12- and 10-minute limits.
     timeout-minutes: 20
     services:
       redis:
@@ -528,12 +526,12 @@ jobs:
           # exactly one directory per shard.
           artifact-pattern: android-test-results-shard-*-attempt-*
           suite-result: ${{ needs.mobile-e2e-android.result }}
-          # Keep in step with the matrix rows above: nine member shards, the
-          # signed-out shard 10 and the visual shard 11. `strategy.job-total` is not readable from a job
+          # Keep in step with the matrix rows above: twelve member shards, the
+          # signed-out shard 13 and the visual shard 14. `strategy.job-total` is not readable from a job
           # that only `needs:` the matrix, so this is a label rather than a
           # derived value; the flow counts in the comment come from the reports
           # themselves and are unaffected by it.
-          shards: '11'
+          shards: '14'
           platform: Android (Expo Go)
           device-label: API ${{ env.ANDROID_API_LEVEL }} · ${{ env.ANDROID_PROFILE }} · ${{ env.ANDROID_ARCH }}
           github-token: ${{ secrets.GITHUB_TOKEN }}

@@ -15,7 +15,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, test } from 'node:test'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const INIT_SCRIPT = fileURLToPath(
   new URL('./gradle/maven-central-mirror.init.gradle', import.meta.url)
@@ -25,6 +25,7 @@ const hasGradle =
   spawnSync(GRADLE, ['--version'], { encoding: 'utf8', timeout: 120_000 }).status === 0
 const MIRROR = 'MavenCentralMirror'
 const ROBOLECTRIC_MIRROR = 'https://maven-central.storage-download.googleapis.com/maven2/'
+const CENTRAL = 'https://repo.maven.apache.org/maven2/'
 
 /** A Java build whose settings use `mode`; PREFER_PROJECT declares its repositories in the project. */
 function fixture(mode) {
@@ -66,7 +67,11 @@ function fixture(mode) {
   return dir
 }
 
-function configure(dir, withInit = true) {
+function configure(
+  dir,
+  withInit = true,
+  { pluginPortal, task = 'printRepositories' } = {}
+) {
   return spawnSync(
     GRADLE,
     [
@@ -74,9 +79,12 @@ function configure(dir, withInit = true) {
       dir,
       ...(withInit ? ['--init-script', INIT_SCRIPT] : []),
       '--offline',
+      ...(pluginPortal
+        ? [`-Dorg.gradle.internal.plugins.portal.url.override=${pluginPortal}`]
+        : []),
       '--console=plain',
       '-q',
-      'printRepositories',
+      task,
     ],
     { encoding: 'utf8', timeout: 300_000 }
   )
@@ -146,6 +154,185 @@ describe(
       } finally {
         fs.rmSync(dir, { recursive: true, force: true })
       }
+    })
+
+    test('resolves a portal-only marker through the implicit Gradle Plugin Portal offline', (t) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc615d-gradle-implicit-portal-'))
+      t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+      const portal = path.join(dir, 'portal')
+      const plugin = 'fixture.portal.only'
+      const version = '1.0.0'
+      const implementation = path.join(portal, 'fixture/portal/implementation', version)
+      const marker = path.join(
+        portal,
+        'fixture/portal/only',
+        `${plugin}.gradle.plugin`,
+        version
+      )
+
+      // Gradle still creates its default repository. Its URL alone points at a fresh
+      // file-backed portal, so a Central mirror cannot resolve this marker or artifact.
+      const pom = (group, artifact, body = '') => `<project>
+        <modelVersion>4.0.0</modelVersion><groupId>${group}</groupId>
+        <artifactId>${artifact}</artifactId><version>${version}</version>${body}
+      </project>`
+      fs.mkdirSync(implementation, { recursive: true })
+      fs.mkdirSync(marker, { recursive: true })
+      fs.writeFileSync(
+        path.join(marker, `${plugin}.gradle.plugin-${version}.pom`),
+        pom(
+          plugin,
+          `${plugin}.gradle.plugin`,
+          `<packaging>pom</packaging><dependencies><dependency>
+             <groupId>fixture.portal</groupId><artifactId>implementation</artifactId>
+             <version>${version}</version>
+           </dependency></dependencies>`
+        )
+      )
+      fs.writeFileSync(
+        path.join(implementation, `implementation-${version}.pom`),
+        pom('fixture.portal', 'implementation')
+      )
+      const descriptors = path.join(dir, 'META-INF/gradle-plugins')
+      fs.mkdirSync(descriptors, { recursive: true })
+      fs.writeFileSync(
+        path.join(descriptors, `${plugin}.properties`),
+        'implementation-class=fixture.portal.UnappliedPlugin\n'
+      )
+      const jar = process.env.JAVA_HOME
+        ? path.join(process.env.JAVA_HOME, 'bin', 'jar')
+        : 'jar'
+      const archive = spawnSync(
+        jar,
+        [
+          '--create',
+          '--file',
+          path.join(implementation, `implementation-${version}.jar`),
+          '-C',
+          dir,
+          'META-INF',
+        ],
+        { encoding: 'utf8', timeout: 10_000 }
+      )
+      assert.equal(archive.status, 0, `${archive.error ?? ''}\n${archive.stderr}`)
+      fs.writeFileSync(
+        path.join(dir, 'settings.gradle'),
+        "rootProject.name = 'implicit-portal'\n"
+      )
+      // apply false resolves the plugin marker and classpath. It never loads the class.
+      fs.writeFileSync(
+        path.join(dir, 'build.gradle'),
+        `plugins { id '${plugin}' version '${version}' apply false }\n`
+      )
+      const options = { pluginPortal: pathToFileURL(portal + path.sep), task: 'help' }
+      const baseline = configure(dir, false, options)
+      assert.equal(baseline.status, 0, `${baseline.stdout}\n${baseline.stderr}`)
+      const retry = configure(dir, true, options)
+      assert.equal(retry.status, 0, `${retry.stdout}\n${retry.stderr}`)
+    })
+
+    test('keeps explicit exclusive plugin content without adding a buildscript repository', (t) => {
+      const dir = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'cc615d-gradle-exclusive-portal-')
+      )
+      t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+      fs.writeFileSync(
+        path.join(dir, 'settings.gradle'),
+        [
+          'pluginManagement {',
+          '  repositories {',
+          '    gradlePluginPortal()',
+          '    exclusiveContent {',
+          "      forRepository { mavenCentral { name = 'RobolectricOnly' } }",
+          "      filter { includeGroup 'org.robolectric' }",
+          '    }',
+          '  }',
+          '}',
+          "rootProject.name = 'exclusive-portal'",
+          'gradle.settingsEvaluated { s ->',
+          "  println 'PLUGIN_REPOS=' + s.pluginManagement.repositories*.name.join(',')",
+          "  println 'PLUGIN_URLS=' + s.pluginManagement.repositories*.url.join(',')",
+          '}',
+        ].join('\n')
+      )
+      fs.writeFileSync(path.join(dir, 'build.gradle'), "plugins { id 'java' }\n")
+      const baseline = configure(dir, false, { task: 'help' })
+      const retry = configure(dir, true, { task: 'help' })
+      assert.equal(baseline.status, 0, `${baseline.stdout}\n${baseline.stderr}`)
+      assert.equal(retry.status, 0, `${retry.stdout}\n${retry.stderr}`)
+      assert.deepEqual(line(retry.stdout, 'PLUGIN_REPOS'), [
+        'Gradle Central Plugin Repository',
+        'RobolectricOnly',
+      ])
+      assert.deepEqual(
+        line(retry.stdout, 'PLUGIN_URLS'),
+        line(baseline.stdout, 'PLUGIN_URLS')
+      )
+    })
+
+    test('late settings credentials stay on the original public Central endpoint', (t) => {
+      const dir = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'cc615d-gradle-late-settings-auth-')
+      )
+      t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+      fs.writeFileSync(
+        path.join(dir, 'settings.gradle'),
+        [
+          "rootProject.name = 'late-settings-auth'",
+          "dependencyResolutionManagement { repositories { mavenCentral { name = 'OriginalCentral' } } }",
+          'gradle.settingsEvaluated { s ->',
+          '  def repos = s.dependencyResolutionManagement.repositories',
+          "  def original = repos.getByName('OriginalCentral')",
+          "  original.credentials { username = 'fixture'; password = 'fixture' }",
+          "  println 'AUTH_ENDPOINT=' + original.url",
+          "  println 'AUTH_CONFIGURED=' + original.configuredCredentials.isPresent()",
+          "  def mirror = repos.getByName('MavenCentralMirror')",
+          "  println 'MIRROR_ENDPOINT=' + mirror.url",
+          "  println 'MIRROR_AUTH_CONFIGURED=' + mirror.configuredCredentials.isPresent()",
+          '}',
+        ].join('\n')
+      )
+      fs.writeFileSync(path.join(dir, 'build.gradle'), "plugins { id 'java' }\n")
+      const retry = configure(dir, true, { task: 'help' })
+      assert.equal(retry.status, 0, `${retry.stdout}\n${retry.stderr}`)
+      assert.deepEqual(line(retry.stdout, 'AUTH_ENDPOINT'), [CENTRAL])
+      assert.deepEqual(line(retry.stdout, 'AUTH_CONFIGURED'), ['true'])
+      assert.deepEqual(line(retry.stdout, 'MIRROR_ENDPOINT'), [ROBOLECTRIC_MIRROR])
+      assert.deepEqual(line(retry.stdout, 'MIRROR_AUTH_CONFIGURED'), ['false'])
+    })
+
+    test('late project credentials stay separate from the project mirror', (t) => {
+      const dir = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'cc615d-gradle-late-project-auth-')
+      )
+      t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+      fs.writeFileSync(
+        path.join(dir, 'settings.gradle'),
+        "rootProject.name = 'late-project-auth'\n"
+      )
+      fs.writeFileSync(
+        path.join(dir, 'build.gradle'),
+        [
+          "plugins { id 'java' }",
+          "repositories { mavenCentral { name = 'OriginalCentral' } }",
+          "def probe = configurations.create('authProbe')",
+          "dependencies { authProbe files('build.gradle') }",
+          'probe.incoming.beforeResolve {',
+          "  def original = repositories.getByName('OriginalCentral')",
+          "  original.credentials { username = 'fixture'; password = 'fixture' }",
+          "  println 'AUTH_ENDPOINT=' + original.url",
+          "  println 'AUTH_CONFIGURED=' + original.configuredCredentials.isPresent()",
+          "  def mirror = repositories.getByName('MavenCentralMirror')",
+          "  println 'MIRROR_AUTH_CONFIGURED=' + mirror.configuredCredentials.isPresent()",
+          '}',
+          'probe.resolve()',
+        ].join('\n')
+      )
+      const retry = configure(dir, true, { task: 'help' })
+      assert.equal(retry.status, 0, `${retry.stdout}\n${retry.stderr}`)
+      assert.deepEqual(line(retry.stdout, 'AUTH_ENDPOINT'), [CENTRAL])
+      assert.deepEqual(line(retry.stdout, 'AUTH_CONFIGURED'), ['true'])
+      assert.deepEqual(line(retry.stdout, 'MIRROR_AUTH_CONFIGURED'), ['false'])
     })
   }
 )

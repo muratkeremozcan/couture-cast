@@ -1,0 +1,12 @@
+# Learning path Step 121: Expo SDK 57 upgrade.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
+# Leave the verified member Home and return so the existing focus effect fetches a fresh ritual.
+# The runner waits for its post-persistence publication before stopping the app.
+appId: ${MAESTRO_APP_ID}
+---
+- runFlow: ../story65/open-settings-tab.yaml
+- runFlow: cached-ritual.yaml
+- extendedWaitUntil:
+    visible:
+      id: 'live-font-env-home~.*~${MAESTRO_LOCALE}'
+    timeout: 15000

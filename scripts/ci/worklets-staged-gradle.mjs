@@ -53,7 +53,7 @@ export function parseArgs(argv) {
   return parsed
 }
 
-/** Runs Gradle with the staging init script, then verifies every ABI's staging proof. */
+/** Runs Gradle with the legacy staging init script where needed and verifies any staging proofs. */
 export function runStagedGradle(
   argv,
   {

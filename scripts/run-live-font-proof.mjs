@@ -69,7 +69,11 @@ import {
   stablePage,
   witnessHomeFigure,
 } from './lib/live-font-pages.mjs'
-import { installRestoreGuard } from './lib/live-font-run-guard.mjs'
+import {
+  captureWindowEvidence,
+  confirmAndroidLiveFontRoute,
+  installRestoreGuard,
+} from './lib/live-font-run-guard.mjs'
 import { requiredMounts, textProbeSummary } from './lib/live-font-scale-proof.mjs'
 import { assertTextProbeLinked, createTextProbe } from './lib/live-font-text-probe.mjs'
 import {
@@ -355,8 +359,11 @@ async function makeCapture(screenName, stage, scale) {
     enumerable: false,
   })
   persist(capture)
-  screenshot(pageImage(capture.file, 0))
-  checkStatusBar(capture, tree)
+  const windows = captureWindowEvidence({
+    screenshot: () => screenshot(pageImage(capture.file, 0)),
+    readWindow: () => readCaptureWindow(capture),
+  })
+  checkStatusBar(screenName, capture, tree, windows)
   return capture
 }
 
@@ -365,12 +372,38 @@ async function makeCapture(screenName, stage, scale) {
 // with dark icons (scripts/lib/status-bar-appearance.mjs), read from the capture's own
 // screenshot and hierarchy. A dark-scheme capture is not judged here.
 const statusBarChecks = []
-function checkStatusBar(capture, tree) {
+function readCaptureWindow(capture) {
+  if (
+    platform !== 'android' ||
+    androidApi !== 36 ||
+    capture.environment?.scheme !== 'light'
+  )
+    return null
+  try {
+    return run(adbBinary, ['-s', device, 'shell', 'dumpsys', 'window'], {
+      timeout: 5_000,
+    })
+  } catch {
+    // Native evidence is optional for the unchanged strict brightness path.
+    return null
+  }
+}
+
+function checkStatusBar(screen, capture, tree, windows) {
   if (platform !== 'android' || capture.environment?.scheme !== 'light') return
   const image = pageImage(capture.file, 0)
   let result
   try {
-    result = lightStatusBar(fs.readFileSync(path.join(out, image)), statusBarBounds(tree))
+    result = lightStatusBar(
+      fs.readFileSync(path.join(out, image)),
+      statusBarBounds(tree),
+      {
+        androidApi,
+        appId,
+        screen,
+        readWindow: () => windows,
+      }
+    )
   } catch (error) {
     result = { light: false, reason: String(error.message).split(':')[0] }
   }
@@ -544,35 +577,33 @@ async function settle(screenName, stage, scale) {
   })
 }
 
-function launch() {
+function startLaunchRecord() {
   launchCount += 1
   mounts.launched()
   launchId = `launch-${launchCount}`
-  if (platform === 'android') {
-    adb('shell', 'am', 'force-stop', appId)
-    // Each launch starts the onCreate count from an empty event log, so a full ring buffer
-    // cannot drop the entries the identity check needs. The Activity token alone cannot show
-    // a recreation: Android keeps the ActivityRecord token across a configuration relaunch.
-    adb('logcat', '-b', 'events', '-c')
-    if (build === 'release') adb('shell', 'am', 'start', '-n', component)
-    else
-      adb(
-        'shell',
-        'am',
-        'start',
-        '-a',
-        'android.intent.action.VIEW',
-        '-d',
-        DEV_CLIENT_LINK
-      )
-  } else {
-    // A terminate with no running app exits nonzero, so its status is not checked.
-    spawnSync('xcrun', ['simctl', 'terminate', device, appId], {
-      timeout: 60_000,
-      killSignal: 'SIGKILL',
-    })
-    run('xcrun', ['simctl', 'launch', device, appId])
-  }
+}
+
+function coldStartAndroid() {
+  startLaunchRecord()
+  adb('shell', 'am', 'force-stop', appId)
+  // Each launch starts the onCreate count from an empty event log. Android keeps the Activity
+  // token across a configuration relaunch, so the event count catches recreations it misses.
+  adb('logcat', '-b', 'events', '-c')
+  const start = ['shell', 'am', 'start', '-W', '-n', component]
+  if (build === 'debug')
+    start.push(
+      '-a',
+      'android.intent.action.VIEW',
+      '-d',
+      DEV_CLIENT_LINK,
+      '--ez',
+      'EXDevMenuDisableAutoLaunch',
+      'true'
+    )
+  adb(...start)
+}
+
+function waitForTabs() {
   maestroRun(
     [
       '--device',
@@ -586,6 +617,43 @@ function launch() {
     ],
     { timeout: 240_000 }
   )
+}
+
+const androidRouteRecoveries = []
+function launch() {
+  if (platform === 'android') {
+    coldStartAndroid()
+    let initialPid
+    try {
+      initialPid = pid()
+    } catch {
+      // The regular route check reports a failed startup. Recovery requires a proven live PID.
+    }
+    return confirmAndroidLiveFontRoute({
+      waitForTabs,
+      readWindow: () => adb('shell', 'dumpsys', 'window'),
+      readPid: pid,
+      initialPid,
+      observe: (error) => {
+        const firstFailure = {
+          launchId,
+          message: error.message,
+          witness: witnessFailure(`${launchId}-initial-route`),
+        }
+        androidRouteRecoveries.push(firstFailure)
+        console.log(JSON.stringify({ liveFontAndroidRouteRecovery: { launchId } }))
+      },
+      relaunch: coldStartAndroid,
+    })
+  }
+  startLaunchRecord()
+  // simctl terminate exits nonzero when there is no running app.
+  spawnSync('xcrun', ['simctl', 'terminate', device, appId], {
+    timeout: 60_000,
+    killSignal: 'SIGKILL',
+  })
+  run('xcrun', ['simctl', 'launch', device, appId])
+  return waitForTabs()
 }
 
 function deviceIo(name) {
@@ -641,7 +709,7 @@ function deviceIo(name) {
  * crashed app or a system alert has none of the build's markers, which a checked read refuses),
  * and whether the app still runs. Each part is read on its own, so one that fails leaves the rest.
  */
-async function witnessFailure(name) {
+function witnessFailure(name) {
   const witness = {}
   const part = (key, read) => {
     try {
@@ -1032,6 +1100,7 @@ guard.finish((restoreErrors) => {
     wallSeconds: Math.round((Date.now() - started) / 1000),
     verdict,
     statusBar: statusBarChecks,
+    androidRouteRecoveries,
     ...(runError ? { error: runError } : {}),
     restoreErrors,
     results,

@@ -94,8 +94,8 @@ test('every retry routes a Gradle run through the mirror; only a miss refreshes'
   assert.deepEqual(gradleAttempt(['npx', 'expo'], { retry: true }), ['npx', 'expo'])
   const init = fs.readFileSync(MAVEN_CENTRAL_MIRROR_INIT_SCRIPT, 'utf8')
   assert.match(init, /repositories\.addFirst\(repository\)/)
+  assert.doesNotMatch(init, /mirrorFirst\(settings\.pluginManagement\.repositories\)/)
   for (const list of [
-    'settings.pluginManagement.repositories',
     'settings.dependencyResolutionManagement.repositories',
     'buildscript.repositories',
   ])
@@ -714,7 +714,7 @@ exit 1
     )
     assert.match(
       init,
-      /beforeSettings \{ settings ->[\s\S]*pluginManagement\.repositories/
+      /beforeSettings \{ settings ->[\s\S]*dependencyResolutionManagement\.repositories/
     )
     assert.match(
       init,

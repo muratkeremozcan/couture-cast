@@ -2,12 +2,19 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
 // Learning path Step 119: Expo SDK 56 upgrade.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
+// Learning path Step 121: Expo SDK 57 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
 //
 // Story 6.15b review finding 7 (spec-6-15 D13 and D15): android-native.yml's android-test-store
 // and android-upgrade jobs. Each control below breaks one rule and must be rejected; the committed
 // workflow passes all of them.
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { describe, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { androidNativeProblems, readAndroidNative } from './android-native-workflow.mjs'
 import {
   ARTIFACTS,
@@ -49,6 +56,89 @@ const move = (job, id, beforeId) => {
     moved
   )
 }
+
+function runMetroWrapper(t, scenario) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'couture-upgrade-metro-'))
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }))
+  const tree = path.join(folder, 'owned-tree')
+  fs.mkdirSync(tree)
+  const script = fileURLToPath(
+    new URL('./android-upgrade-with-metro.sh', import.meta.url)
+  )
+  const command = (name, lines) => {
+    fs.writeFileSync(path.join(folder, name), `#!/bin/sh\n${lines}\n`, { mode: 0o700 })
+  }
+  command(
+    'node',
+    `
+if [ "$1" = '-e' ]; then exec "$NODE_BINARY" "$@"; fi
+[ "$(basename "$PWD")" = 'owned-tree' ] || exit 9
+if [ "$SCENARIO" = 'crash' ]; then
+  echo 'private Metro failure'
+  exit 7
+fi
+trap 'exit 0' TERM INT
+while :; do sleep 0.1; done`
+  )
+  command(
+    'curl',
+    `
+if [ "$SCENARIO" = 'crash' ]; then exit 7; fi
+count=0
+if [ -f "$COUNTER" ]; then count=$(cat "$COUNTER"); fi
+count=$((count + 1))
+printf '%s' "$count" > "$COUNTER"
+case "$count" in
+  1) exit 7;;
+  2) printf '%s' '{"launchAsset":{"url":"http://127.0.0.1:8088/index.bundle"}}';;
+  3) printf '%s' '{"launchAsset":{"url":"http://127.0.0.1:8089/index.bundle"}}';;
+  *) exit 7;;
+esac`
+  )
+  return spawnSync(
+    '/bin/bash',
+    [
+      script,
+      tree,
+      path.join(folder, 'metro.log'),
+      '/bin/sh',
+      '-c',
+      'cat "$COUNTER"; exit 42',
+    ],
+    {
+      cwd: folder,
+      env: {
+        ...process.env,
+        PATH: `${folder}${path.delimiter}${process.env.PATH}`,
+        CC68_HARNESS_DIR: 'harness',
+        NODE_BINARY: process.execPath,
+        SCENARIO: scenario,
+        COUNTER: path.join(folder, 'polls'),
+      },
+      encoding: 'utf8',
+      timeout: 20_000,
+    }
+  )
+}
+
+describe('Android upgrade Metro wrapper', () => {
+  test('waits for the same-origin Android bundle and returns the journey failure', (t) => {
+    const result = runMetroWrapper(t, 'wait')
+    assert.equal(result.stdout, '3', result.stderr)
+    assert.equal(result.status, 42)
+  })
+
+  test('an early Metro exit stops setup without exposing the private log', (t) => {
+    const result = runMetroWrapper(t, 'crash')
+    assert.equal(result.status, 1, result.stdout + result.stderr)
+    assert.equal(result.stdout, '')
+    assert.match(
+      result.stderr,
+      /Owned Metro exited before its Android manifest was ready/
+    )
+    assert.doesNotMatch(result.stderr, /private Metro failure/)
+  })
+})
 
 test('the committed workflow passes', () => {
   assert.deepEqual(problemsOf(source.workflow), [])
@@ -226,10 +316,13 @@ describe('android-upgrade', () => {
     )
   })
 
-  // Story 6.15c T11 (spec-6-15 D12): the Release memory run after the journey.
-  test('measures Release memory after the journey, on its own emulator', () => {
+  test('measures Release memory against the SDK 55 control on its own emulator', () => {
     const job = upgrade(source.workflow)
     assert.equal(row(job, 'memory').with.script, MEMORY_RUN)
+    assert.equal(
+      row(job, 'memory').env.MEMORY_CONTROL_SHA,
+      '${{ steps.memory_control.outputs.sha }}'
+    )
     const ids = job.steps.map((item) => item.id)
     assert.ok(ids.indexOf('upgrade') < ids.indexOf('memory'))
     assert.ok(ids.indexOf('memory') < ids.indexOf('memory_scan'))
@@ -257,6 +350,54 @@ describe('android-upgrade', () => {
       '--debug'
     )
   })
+  rejected(
+    'a memory run that reuses the retention revision',
+    /measure Release memory/,
+    (w) => {
+      row(upgrade(w), 'memory').env.MEMORY_CONTROL_SHA =
+        '${{ steps.upgrade_base.outputs.sha }}'
+    }
+  )
+  rejected('a memory run with the retention Metro', /measure Release memory/, (w) => {
+    row(upgrade(w), 'memory').with.script = MEMORY_RUN.replace(
+      '/memory-control"',
+      '/upgrade-base"'
+    )
+  })
+  rejected('a missing SDK 55 control build', /SDK 55 memory control builds/, (w) => {
+    const builds = row(upgrade(w), 'memory_builds')
+    builds.run = builds.run.replace(
+      'node scripts/ci/upgrade-builds.mjs android-memory-control',
+      'true'
+    )
+  })
+  rejected('a memory failure ignored by its step', /measure Release memory/, (w) => {
+    row(upgrade(w), 'memory')['continue-on-error'] = true
+  })
+  rejected(
+    'memory control gated by the retention build',
+    /SDK 55 memory control builds/,
+    (w) => {
+      const builds = row(upgrade(w), 'memory_builds')
+      builds.if = builds.if.replace('candidate_build', 'upgrade_builds')
+    }
+  )
+  rejected(
+    'memory running before the emulator image is ready',
+    /measure Release memory/,
+    (w) => {
+      row(upgrade(w), 'memory').if =
+        "${{ !cancelled() && steps.memory_builds.outcome == 'success' }}"
+    }
+  )
+  rejected(
+    'upgrade running before the emulator image is ready',
+    /run the upgrade journey/,
+    (w) => {
+      row(upgrade(w), 'upgrade').if =
+        "${{ !cancelled() && steps.upgrade_builds.outcome == 'success' }}"
+    }
+  )
   rejected(
     'memory evidence uploaded without its scan',
     /the memory evidence scan/,
@@ -303,17 +444,24 @@ describe('android-upgrade', () => {
     upgrade(w).steps = upgrade(w).steps.filter((item) => item.id !== 'upgrade_builds')
   })
   rejected(
-    "this head's Metro for the previous step's client",
-    /previous step's Metro/,
+    'an upgrade journey with the SDK 55 memory Metro',
+    /run the upgrade journey/,
     (w) => {
-      const services = upgrade(w).steps.find((item) =>
-        String(item.run).includes('run-story68-native.mjs serve')
+      row(upgrade(w), 'upgrade').with.script = UPGRADE_RUN.replace(
+        '/upgrade-base"',
+        '/memory-control"'
       )
-      services.run = services.run.replace('cd "$RUNNER_TEMP/upgrade-base" && ', '')
     }
   )
-  rejected('the journey before the builds', /check out and build both/, (w) =>
-    move(upgrade(w), 'upgrade', 'upgrade_builds')
+  rejected(
+    'the journey before the builds',
+    /build the candidate before the predecessor/,
+    (w) => move(upgrade(w), 'upgrade', 'upgrade_builds')
+  )
+  rejected(
+    'the candidate build after the predecessor',
+    /build the candidate before the predecessor/,
+    (w) => move(upgrade(w), 'base_checkout', 'candidate_build')
   )
   rejected('a journey without the previous step', /run the upgrade journey/, (w) => {
     row(upgrade(w), 'upgrade').with.script = UPGRADE_RUN.replace(

@@ -1,0 +1,18 @@
+# Learning path Step 121: Expo SDK 57 upgrade.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
+# The runner checks the native checked value on this same screen before opening Home.
+appId: ${MAESTRO_APP_ID}
+---
+- runFlow: ../story65/set-locale.yaml
+- runFlow: open-language.yaml
+- scrollUntilVisible:
+    element:
+      text: ${UPGRADE_DARK}
+    direction: UP
+    centerElement: false
+    timeout: 15000
+- assertVisible:
+    text: ${UPGRADE_DARK}
+- tapOn:
+    text: ${UPGRADE_DARK}
+    retryTapIfNoChange: true

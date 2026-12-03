@@ -1,5 +1,7 @@
 // Learning path Step 48: Safe branded share-card export.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-48-safe-branded-share-card-export
+// Learning path Step 121: Expo SDK 57 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
@@ -23,7 +25,16 @@ test('the runner screenshots both color schemes on both platforms and always res
   assert.match(section, /\['light', 'dark'\]/)
   assert.match(section, /screenshot\(`prefs-failed-\$\{scheme\}`\)/)
   assert.match(section, /'simctl', 'ui', device, 'appearance', scheme/)
-  assert.match(section, /'uimode',\s+'night'/)
+  assert.match(section, /setAndroidNightMode\(scheme === 'dark' \? 'yes' : 'no'\)/)
+  assert.match(
+    runner,
+    /const setAndroidNightMode = async \(mode\) => \{\s*applyAndroidNightMode\(mode\)/
+  )
+  assert.match(
+    runner,
+    /const applyAndroidNightMode = \(mode\) =>\s*systemBarsCommand\('cmd', 'uimode', 'night', mode\)/
+  )
+  assert.match(runner, /run\(adb, \['-s', device, 'shell', \.\.\.args\]/)
   const afterFinally = section.slice(section.indexOf('finally'))
   assert.match(afterFinally, /setAppearance\('light'\)/)
   assert.match(afterFinally, /fixture\('real'\)/)

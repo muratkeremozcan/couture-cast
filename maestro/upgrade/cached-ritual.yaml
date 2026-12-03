@@ -1,0 +1,16 @@
+# Learning path Step 121: Expo SDK 57 upgrade.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
+# The API is paused before the cold launch. The live outfit card comes from the member's
+# loaded ritual and remains visible for a stale cache, even with Details collapsed.
+appId: ${MAESTRO_APP_ID}
+---
+- runFlow: home-ritual.yaml
+- scrollUntilVisible:
+    element:
+      id: 'outfit-recommendation-card'
+    direction: DOWN
+    timeout: 30000
+- assertNotVisible:
+    id: 'hero-retry'
+- assertNotVisible:
+    id: 'home-session-unavailable'

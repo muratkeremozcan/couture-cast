@@ -1,5 +1,7 @@
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
+// Learning path Step 121: Expo SDK 57 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
 //
 // Antigravity r30 item 3: every restore step of the live font-scale proof runs on its own, the
 // report is still written, and SIGINT or SIGTERM run the restores once.
@@ -7,7 +9,11 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { describe, test } from 'node:test'
 
-import { installRestoreGuard } from './live-font-run-guard.mjs'
+import {
+  captureWindowEvidence,
+  confirmAndroidLiveFontRoute,
+  installRestoreGuard,
+} from './live-font-run-guard.mjs'
 
 /** A process stand-in: signals are events, exit and stderr are recorded. */
 function fakeProcess() {
@@ -124,4 +130,96 @@ describe('installRestoreGuard', () => {
     )
     assert.equal(proc.listenerCount('SIGINT'), 0)
   })
+})
+
+describe('Android live font launch recovery', () => {
+  const launcher =
+    'mCurrentFocus=Window{123 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity}'
+  const activity = 'mCurrentFocus=Window{456 u0 com.couturecast.story68/.MainActivity}'
+  const tabMissing = new Error('Assertion is false: id: tab-home is visible')
+  const sameApp = {
+    readWindow: () => launcher,
+    readPid: () => '1234',
+    initialPid: '1234',
+  }
+
+  test('uses the full Maestro output and preserves the first failure before a single relaunch', () => {
+    const calls = []
+    const truncated = new Error('trace '.repeat(160))
+    Object.defineProperty(truncated, 'output', {
+      value: tabMissing.message + truncated.message,
+    })
+    confirmAndroidLiveFontRoute({
+      ...sameApp,
+      waitForTabs() {
+        calls.push('tabs')
+        if (calls.length === 1) throw truncated
+      },
+      observe: (error) => calls.push(error),
+      relaunch: () => calls.push('relaunch'),
+    })
+    assert.deepEqual(calls, ['tabs', truncated, 'relaunch', 'tabs'])
+  })
+
+  test('keeps a missing or replaced process and a still-focused Activity red', () => {
+    for (const change of [
+      { readWindow: () => activity },
+      { readPid: () => undefined },
+      { readPid: () => '4321' },
+      { initialPid: undefined },
+      {
+        readPid: () => {
+          throw new Error('adb disconnected')
+        },
+      },
+    ]) {
+      assert.throws(
+        () =>
+          confirmAndroidLiveFontRoute({
+            ...sameApp,
+            ...change,
+            waitForTabs() {
+              throw tabMissing
+            },
+            observe: () => assert.fail('unexpected recovery'),
+            relaunch: () => assert.fail('unexpected relaunch'),
+          }),
+        (error) => error === tabMissing
+      )
+    }
+  })
+
+  test('preserves a failed retry without launching a third time', () => {
+    const calls = []
+    const secondError = new Error(tabMissing.message)
+    assert.throws(
+      () =>
+        confirmAndroidLiveFontRoute({
+          ...sameApp,
+          waitForTabs() {
+            calls.push('tabs')
+            throw calls.length === 1 ? tabMissing : secondError
+          },
+          observe: (error) => calls.push(error),
+          relaunch: () => calls.push('relaunch'),
+        }),
+      (error) => error === secondError
+    )
+    assert.deepEqual(calls, ['tabs', tabMissing, 'relaunch', 'tabs'])
+  })
+})
+
+test('brackets one screenshot with two distinct window snapshots', () => {
+  const steps = []
+  const windows = captureWindowEvidence({
+    readWindow() {
+      steps.push('window')
+      return steps.length === 1 ? 'before' : 'after'
+    },
+    screenshot() {
+      steps.push('screenshot')
+    },
+  })
+  assert.deepEqual(steps, ['window', 'screenshot', 'window'])
+  assert.deepEqual(windows, { before: 'before', after: 'after' })
 })

@@ -16,9 +16,7 @@
 import fs from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import ts from 'typescript'
-import { readShippedSources } from './fetch-class-checks.mjs'
-
-const SPEC = /\.(test|spec)\.[cm]?[jt]sx?$|\/(testing|test-utils|__tests__)\//
+import { SPEC, readShippedSources } from './fetch-class-checks.mjs'
 
 const crossesFunction = (node) => ts.isFunctionLike(node) || ts.isClassLike(node)
 
@@ -58,8 +56,7 @@ export function hermesAwaitObjectProblems(files) {
   const problems = []
   for (const [file, text] of Object.entries(files)) {
     if (SPEC.test(file)) continue
-    const kind = file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
-    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind)
+    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
     const seen = new Set()
     const visit = (node) => {
       if (ts.isConditionalExpression(node)) {

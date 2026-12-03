@@ -315,20 +315,19 @@ export function installEvidenceGuard({
 }) {
   const teardowns = []
   let exiting = false
-  const runTeardowns = () => {
-    const pids = []
-    for (const entry of teardowns) {
-      if (entry.done) continue
-      entry.done = true
-      try {
-        entry.fn()
-      } catch (error) {
-        proc.stderr.write(`test_store_teardown_failed: ${entry.name}: ${error.message}\n`)
-      }
-      // After fn: a child teardown decides its targets when it runs.
-      pids.push(...(typeof entry.pids === 'function' ? entry.pids() : entry.pids))
+  const beginTeardown = (entry) => {
+    if (entry.done) return []
+    entry.done = true
+    try {
+      entry.fn()
+    } catch (error) {
+      proc.stderr.write(`test_store_teardown_failed: ${entry.name}: ${error.message}\n`)
     }
-    awaitExit(pids, waitMs)
+    // After fn: a child teardown decides its targets when it runs.
+    return typeof entry.pids === 'function' ? entry.pids() : entry.pids
+  }
+  const runTeardowns = () => {
+    awaitExit(teardowns.flatMap(beginTeardown), waitMs)
   }
   const onExit = (code) => {
     exiting = true
@@ -399,7 +398,7 @@ export function installEvidenceGuard({
         return member ? [-pid] : []
       }
       let targets = []
-      teardowns.push({
+      const entry = {
         name,
         done: false,
         pids: () => targets,
@@ -413,7 +412,10 @@ export function installEvidenceGuard({
             }
           }
         },
-      })
+      }
+      teardowns.push(entry)
+      // A journey can replace one child before exit without stopping the other owned services.
+      return () => awaitExit(beginTeardown(entry), waitMs)
     },
     runTeardowns,
     uninstall: () => {

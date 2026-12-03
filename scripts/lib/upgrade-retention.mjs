@@ -26,6 +26,8 @@
 // previous build, is unchanged) and photoDenied (with add-only access revoked, Save shows the
 // permanent denial and adds nothing). Android 13 and later save without a permission, so there
 // is no Android Photos state to carry.
+import { parseEnvironment } from './live-font-capture.mjs'
+
 export const RETAINED = Object.freeze({
   android: Object.freeze([
     'install',
@@ -90,20 +92,100 @@ export function androidUpdatedInPlace(before, after) {
 
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-/** How many jobs `dumpsys jobscheduler` lists for the package's own services. */
+/** The UID/job and service of each registered job owned by the package. */
+export function scheduledJobEntries(dumpsys, pkg) {
+  const job = new RegExp(
+    `^[ \\t]*JOB #(\\S+/\\d+):[ \\t]+\\S+[ \\t]+(${escape(pkg)}/\\S+)`,
+    'gm'
+  )
+  return Array.from(String(dumpsys ?? '').matchAll(job), ([, id, service]) => ({
+    id,
+    service,
+  }))
+}
+
 export function scheduledJobs(dumpsys, pkg) {
-  const job = new RegExp(`^\\s*JOB #\\S+: \\S+ ${escape(pkg)}/\\S+`, 'gm')
-  return (String(dumpsys ?? '').match(job) ?? []).length
+  return scheduledJobEntries(dumpsys, pkg).length
 }
 
 /** The ritual task's registration carried over: jobs before the update, and still after it. */
 export function backgroundTaskRetained(before, after, pkg) {
-  const was = scheduledJobs(before, pkg)
-  const is = scheduledJobs(after, pkg)
-  if (was === 0) return { pass: false, detail: 'the previous build registered no job' }
-  if (is === 0)
-    return { pass: false, detail: `${was} job(s) before the update, none after` }
-  return { pass: true, detail: `${was} job(s) before the update, ${is} after` }
+  const was = scheduledJobEntries(before, pkg)
+  const is = scheduledJobEntries(after, pkg)
+  if (was.length === 0)
+    return { pass: false, detail: 'the previous build registered no job' }
+  if (is.length === 0)
+    return { pass: false, detail: `${was.length} job(s) before the update, none after` }
+  const missing = was.find(
+    ({ id, service }) => !is.some((job) => job.id === id && job.service === service)
+  )
+  if (missing)
+    return {
+      pass: false,
+      detail: `job identity missing after update: ${missing.id} ${missing.service}`,
+    }
+  return {
+    pass: true,
+    detail: `${was.length} job(s) retained after update, ${is.length} total`,
+  }
+}
+
+const WIDGET_UPDATE = 'android.appwidget.action.APPWIDGET_UPDATE'
+const SMALL_WIDGET = 'OutfitWidgetProviderSmall'
+const MEDIUM_WIDGET = 'OutfitWidgetProviderMedium'
+const ANDROID_CLOCK = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}\.\d{3}$/
+
+export function androidBroadcastClock(value) {
+  return ANDROID_CLOCK.test(value) ? Date.parse(`${value.replace(' ', 'T')}Z`) : NaN
+}
+
+function isOwnedWidgetDelivery(record, { appId, pid, uid }, provider) {
+  const caller = /^[ \t]*caller=(\S+) .+ pid=(\d+) uid=(\d+)[ \t]*$/m.exec(record)
+  return (
+    caller?.[1] === appId &&
+    Number(caller[2]) === pid &&
+    Number(caller[3]) === uid &&
+    record.includes(`${WIDGET_UPDATE}/u0} to user 0`) &&
+    record.includes(`name=${appId}.${provider}\n`) &&
+    /^[ \t]*DELIVERED [^\r\n]* #0: \(manifest\)[ \t]*$/m.test(record)
+  )
+}
+
+/** Story68 sends this owned explicit pair only after the widget data write is committed. */
+export function androidRitualCachePublication(dump, { appId, pid, uid, boundary }) {
+  if (!Number.isSafeInteger(pid) || pid <= 1 || !Number.isSafeInteger(uid) || uid < 10000)
+    return null
+  const started = androidBroadcastClock(boundary)
+  if (!Number.isFinite(started)) return null
+  const records = String(dump ?? '')
+    .replaceAll('\r\n', '\n')
+    .split(/^[ \t]*Historical Broadcast #\d+:[ \t]*$/m)
+  records.shift()
+  const events = []
+  for (const record of records) {
+    const intent = /^[ \t]*Intent \{ act=(\S+).*\bcmp=(\S+)/m.exec(record)
+    if (intent?.[1] !== WIDGET_UPDATE) continue
+    const provider = [SMALL_WIDGET, MEDIUM_WIDGET].find(
+      (name) =>
+        intent[2] === `${appId}/.${name}` || intent[2] === `${appId}/${appId}.${name}`
+    )
+    if (!provider) continue
+    if (!isOwnedWidgetDelivery(record, { appId, pid, uid }, provider)) continue
+    const enqueued = /^[ \t]*enqueueClockTime=(\S+ \S+) dispatchClockTime=/m.exec(
+      record
+    )?.[1]
+    const time = androidBroadcastClock(enqueued)
+    if (time > started) events.push({ provider, enqueued, time })
+  }
+  for (const small of events.filter(({ provider }) => provider === SMALL_WIDGET)) {
+    const medium = events.find(
+      ({ provider, time }) =>
+        provider === MEDIUM_WIDGET && time >= small.time && time - small.time <= 1000
+    )
+    if (medium)
+      return { smallEnqueuedAt: small.enqueued, mediumEnqueuedAt: medium.enqueued }
+  }
+  return null
 }
 
 /** The app's data container (`simctl get_app_container <udid> <id> data`) did not change. */
@@ -113,6 +195,201 @@ export function iosContainerRetained(before, after) {
   if (!a || !b) return { pass: false, detail: 'no data container before or after' }
   if (a !== b) return { pass: false, detail: 'the data container changed: reinstalled' }
   return { pass: true, detail: 'same data container' }
+}
+
+const LANGUAGE_SCREEN = 'settings-language-screen'
+const TOP_BAR_TITLE = 'app-top-bar-title'
+const XCUI_APPLICATION = 2
+const XCUI_WINDOW = 3
+const RADIO_STATES = new Map([
+  ['radio button, checked', 'checked'],
+  ['radio button, unchecked', 'unchecked'],
+  ['radio button, mixed', 'mixed'],
+])
+
+/** The native hierarchy endpoint belongs to the live XCTest runner for this simulator. */
+export function iosDiagnosticListenerOwned(listeners, device, port) {
+  if (
+    !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(device) ||
+    !listeners?.length
+  )
+    return false
+  const runner = 'maestro-driver-iosUITests-Runner'
+  const executable = new RegExp(
+    `^/\\S*/CoreSimulator/Devices/${device}/data/Containers/Bundle/Application/` +
+      `[a-f0-9-]{36}/${runner}\\.app/${runner}(?:\\s|$)`,
+    'i'
+  )
+  const [{ pid }] = listeners
+  return (
+    Number.isSafeInteger(pid) &&
+    pid > 1 &&
+    listeners.some(({ address }) => address === `127.0.0.1:${port}`) &&
+    listeners.every(
+      (listener) => listener.pid === pid && executable.test(listener.command)
+    )
+  )
+}
+
+function nativeNodes(tree) {
+  const nodes = []
+  const pending = [tree]
+  while (pending.length) {
+    const node = pending.pop()
+    if (!node || typeof node !== 'object') continue
+    nodes.push(node)
+    if (Array.isArray(node.children)) pending.push(...node.children)
+  }
+  return nodes
+}
+
+function nativeBounds(node) {
+  const { X: left, Y: top, Width: width, Height: height } = node?.frame ?? {}
+  if (![left, top, width, height].every(Number.isFinite)) return null
+  const right = left + width
+  const bottom = top + height
+  return { left, top, right, bottom }
+}
+
+function withinLanguageScreen(node, screen) {
+  const item = nativeBounds(node)
+  const viewport = nativeBounds(screen)
+  return Boolean(
+    item &&
+      viewport &&
+      item.right > item.left &&
+      item.bottom > item.top &&
+      item.left >= viewport.left &&
+      item.top >= viewport.top &&
+      item.right <= viewport.right &&
+      item.bottom <= viewport.bottom
+  )
+}
+
+const byId = (list, id) => list.filter((node) => node.identifier === id)
+const localeMarkers = (nodes, scope) =>
+  nodes
+    .map((node) => node.identifier)
+    .filter((id) => typeof id === 'string' && id.startsWith(`live-font-env-${scope}~`))
+
+function languageForScope(window, scope, locales) {
+  const markers = localeMarkers(window, scope)
+  const languages = new Set(markers.map((id) => parseEnvironment(id)?.language))
+  const [language] = languages
+  return languages.size === 1 && locales.includes(language) ? language : null
+}
+
+function displayTitleState(window, expectedTitle, englishTitle) {
+  const titles = byId(window, TOP_BAR_TITLE)
+  if (titles.length > 1) return 'ambiguous'
+  const title = titles[0]?.label || titles[0]?.title
+  if (!title) return 'missing'
+  if (title === expectedTitle) return 'configured'
+  return title === englishTitle ? 'english' : 'other'
+}
+
+function readSelectedLocale(screenNodes, locales) {
+  const buttons = locales.flatMap((code) =>
+    byId(screenNodes, `locale-btn-${code}`).map(({ enabled }) => ({ code, enabled }))
+  )
+  const disabled = buttons.filter(({ enabled }) => enabled === false)
+  return disabled.length === 1 &&
+    buttons.some(({ code, enabled }) => enabled === true && code !== disabled[0].code)
+    ? disabled[0].code
+    : null
+}
+
+function readDarkRadio(screenNodes, screen, dark) {
+  const darkLabelNodes = screenNodes.filter(({ label }) => dark && label === dark)
+  // RN sets the descriptive role and checked state in the same native value. Maestro 2.8
+  // exposes that value, while its 'checked' flag recognizes only numeric native toggles.
+  const radios = darkLabelNodes.filter(({ value }) => RADIO_STATES.has(value))
+  let darkRadio = 'missing'
+  if (radios.length === 1) darkRadio = RADIO_STATES.get(radios[0].value)
+  else if (radios.length > 1) darkRadio = 'ambiguous'
+  else if (darkLabelNodes.length) darkRadio = 'unrecognized'
+  return {
+    darkRadio,
+    darkRadioVisible: radios.length === 1 && withinLanguageScreen(radios[0], screen),
+  }
+}
+
+function windowKey(node) {
+  const { windowContextID, displayID } = node ?? {}
+  if (
+    !Number.isSafeInteger(windowContextID) ||
+    windowContextID <= 0 ||
+    !Number.isSafeInteger(displayID) ||
+    displayID < 0
+  )
+    return null
+  return `${displayID}/${windowContextID}`
+}
+
+function sameNativeWindow(nodes, screen) {
+  const key = windowKey(screen)
+  if (!key) return []
+  const owners = nodes.filter(
+    (node) => node.elementType === XCUI_WINDOW && windowKey(node) === key
+  )
+  if (owners.length !== 1) return []
+  const children = nativeNodes(owners[0])
+  if (!children.includes(screen)) return []
+  return children.filter((node) => windowKey(node) === key)
+}
+
+/** A closed diagnostic from the native driver response, which carries UIKit window identity. */
+export function iosUpgradeDisplayWitness(
+  snapshot,
+  { locale, dark, expectedTitle, englishTitle, locales }
+) {
+  const root = snapshot?.axElement
+  const foreground = root?.elementType === XCUI_APPLICATION ? root : root?.children?.[0]
+  if (foreground?.elementType !== XCUI_APPLICATION || !Array.isArray(foreground.children))
+    return { captureValid: false, windowVerified: false, route: 'unavailable' }
+  const nodes = nativeNodes(foreground)
+  const screens = byId(nodes, LANGUAGE_SCREEN)
+  const [screen] = screens
+  const route =
+    screens.length === 1 ? 'display-language' : screens.length ? 'ambiguous' : 'other'
+  const window = screens.length === 1 ? sameNativeWindow(nodes, screen) : []
+  const windowVerified = window.length > 0
+  const screenNodes = windowVerified
+    ? nativeNodes(screen).filter((node) => window.includes(node))
+    : []
+  const rootLocale = languageForScope(window, 'root', locales)
+  const settingsLocale = languageForScope(window, 'settings', locales)
+  const renderedTitle = displayTitleState(window, expectedTitle, englishTitle)
+  const selectedLocale = readSelectedLocale(screenNodes, locales)
+  const { darkRadio, darkRadioVisible } = readDarkRadio(screenNodes, screen, dark)
+  const localeMatches =
+    rootLocale === locale &&
+    settingsLocale === locale &&
+    selectedLocale === locale &&
+    renderedTitle === 'configured'
+  return {
+    captureValid: true,
+    windowVerified,
+    route,
+    renderedTitle,
+    rootLocale,
+    settingsLocale,
+    selectedLocale,
+    localeMatches,
+    darkRadio,
+    darkRadioVisible,
+  }
+}
+
+/** A Dark radio can satisfy the checked-state gate only in this verified native context. */
+export function iosDarkRadioContextVerified(witness) {
+  return (
+    witness?.captureValid === true &&
+    witness.windowVerified === true &&
+    witness.route === 'display-language' &&
+    witness.localeMatches === true &&
+    witness.darkRadioVisible === true
+  )
 }
 
 /**

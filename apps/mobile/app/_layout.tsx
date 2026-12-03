@@ -26,6 +26,7 @@ import { AccessibilityAnnouncerProvider } from '@/src/hooks/use-accessibility-an
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion'
 import {
   loadNativeDisplayPreferences,
+  useAppColorScheme,
   useNativeDisplayPreferences,
 } from '@/src/lib/display-preferences'
 import { AppThemeProvider } from '@/src/theme/theme-context'
@@ -39,6 +40,10 @@ import { LiveFontMountMarker } from '@/components/live-font-mount-marker'
 import { SaveFeedbackProvider } from '@/components/save-feedback'
 import { useTranslation } from 'react-i18next'
 import { getFederatedSignInStrings, getGuestPreviewStrings } from '@couture/utils'
+import {
+  activityStatusBarAvailable,
+  setActivityStatusBar,
+} from '../modules/modal-system-bars'
 
 const isExpoGoAndroid =
   Platform.OS === 'android' && Constants.appOwnership === AppOwnership.Expo
@@ -426,15 +431,7 @@ function RootLayoutNav() {
                 </AndroidShareCardPresentation>
               </SaveFeedbackProvider>
             </View>
-            <StatusBar
-              style={
-                appearance === 'system'
-                  ? 'auto'
-                  : appearance === 'dark'
-                    ? 'light'
-                    : 'dark'
-              }
-            />
+            <RootStatusBar appearance={appearance} />
             {/* UI automation marker: commits with the navigator, so it exists on
                 every route once the JS tree has mounted and never on the splash.
                 maestro/subflows/open-app.yaml waits for it before deciding
@@ -450,6 +447,28 @@ function RootLayoutNav() {
     </MobileAnalyticsProvider>
   )
   /* eslint-enable @typescript-eslint/no-unsafe-assignment */
+}
+
+// CC-6.15d: RN broadcasts StatusBar updates to open Dialogs, even on unchanged props.
+// Keep Activity style updates on its own window. The composer styles its Dialog on show.
+function RootStatusBar({
+  appearance,
+}: {
+  appearance: ReturnType<typeof useNativeDisplayPreferences>['appearance']
+}) {
+  const scheme = useAppColorScheme()
+  const nativeActivityStyle = Platform.OS === 'android' && activityStatusBarAvailable()
+  useEffect(() => {
+    if (nativeActivityStyle)
+      void setActivityStatusBar(scheme === 'light')?.catch(() => undefined)
+  }, [nativeActivityStyle, scheme])
+
+  if (nativeActivityStyle) return null
+  return (
+    <StatusBar
+      style={appearance === 'system' ? 'auto' : appearance === 'dark' ? 'light' : 'dark'}
+    />
+  )
 }
 
 const styles = StyleSheet.create({

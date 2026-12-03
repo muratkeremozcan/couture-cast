@@ -1,0 +1,8 @@
+# Learning path Step 121: Expo SDK 57 upgrade.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
+# Localized Dark must remain visible. The runner then checks the native checked value.
+appId: ${MAESTRO_APP_ID}
+---
+- runFlow: open-language.yaml
+- assertVisible:
+    text: ${UPGRADE_DARK}

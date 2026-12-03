@@ -1,5 +1,7 @@
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
+// Learning path Step 121: Expo SDK 57 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
 // Story 6.15 D6, C-13 and IOS-01/02/03: the iOS jobs run off the pull request path, from
 // ios-native.yml nightly and on a manual dispatch, and from the nightly iOS 26.5 canary. No macOS
 // job runs on a pull request or gates a merge (owner rule, 2026-11-13). Each control below breaks
@@ -25,6 +27,7 @@ import {
   UPGRADE_BASE,
   UPGRADE_BOOT,
   UPGRADE_BUILDS,
+  CANDIDATE_BUILD,
   UPGRADE_CHECKOUT,
   UPGRADE_RUN,
   UPGRADE_SCAN,
@@ -42,6 +45,10 @@ import {
   MACOS_JOBS,
   MANDATORY,
   MEMORY_ARTIFACT,
+  MEMORY_BOOT,
+  MEMORY_BUILDS,
+  MEMORY_CONTROL,
+  MEMORY_RESET,
   MEMORY_RUN,
   MIN_IOS_RUN,
   NIGHTLY_WORKFLOW,
@@ -1464,15 +1471,68 @@ describe('the iOS upgrade from the previous step', () => {
     assert.equal(XCODE_CHOICES['ios-upgrade'], '26.4+')
     assert.ok(step(job, (row) => row.id === 'upgrade').run.includes(UPGRADE_RUN))
   })
-  // Learning path Step 119: Expo SDK 56 upgrade.
-  // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
-  // Story 6.15c T11 (spec-6-15 D12): the Release memory run after the journey.
-  test('measures Release memory after the journey', () => {
+  test('measures Release memory after booting with the dedicated SDK 55 control', () => {
     const job = source[J].jobs['ios-upgrade']
     assert.ok(step(job, (row) => row.id === 'memory').run.includes(MEMORY_RUN))
+    assert.equal(
+      step(job, (row) => row.id === 'memory').env.MEMORY_CONTROL_SHA,
+      '${{ steps.memory_control.outputs.sha }}'
+    )
     const ids = job.steps.map((row) => row.id)
-    assert.ok(ids.indexOf('upgrade') < ids.indexOf('memory'))
+    assert.ok(ids.indexOf('upgrade') < ids.indexOf('memory_boot'))
+    assert.ok(ids.indexOf('memory_boot') < ids.indexOf('memory'))
   })
+  rejected('memory uses the retention revision', /measure Release memory/, (jobs) => {
+    step(upgrade(jobs), (row) => row.id === 'memory').env.MEMORY_CONTROL_SHA =
+      '${{ steps.upgrade_base.outputs.sha }}'
+  })
+  rejected(
+    'memory starts without a fresh simulator',
+    /memory_boot|Boot a fresh simulator with the SDK 55/,
+    (jobs) => {
+      const boot = step(upgrade(jobs), (row) => row.id === 'memory_boot')
+      boot.run = boot.run.replace(MEMORY_RESET, 'true')
+    }
+  )
+  rejected(
+    'memory boots with the retention build',
+    /memory_boot|Boot a fresh simulator with the SDK 55/,
+    (jobs) => {
+      const boot = step(upgrade(jobs), (row) => row.id === 'memory_boot')
+      boot.run = boot.run.replace(MEMORY_BOOT, UPGRADE_BOOT)
+    }
+  )
+  rejected(
+    'memory simulator cleanup after the control boots',
+    /clean up the retention simulator before booting the SDK 55 memory control/,
+    (jobs) => {
+      const boot = step(upgrade(jobs), (row) => row.id === 'memory_boot')
+      boot.run = `${MEMORY_BOOT}\n${MEMORY_RESET}`
+    }
+  )
+  rejected(
+    'memory uses best-effort retention simulator cleanup',
+    /does not execute: node scripts\/ci\/native-ios-device-cleanup\.mjs --strict/,
+    (jobs) => {
+      const boot = step(upgrade(jobs), (row) => row.id === 'memory_boot')
+      boot.run = boot.run.replace(' --strict', '')
+    }
+  )
+  rejected(
+    'memory control gated by the retention build',
+    /Build the SDK 55 Release memory control.*must exist once/,
+    (jobs) => {
+      const builds = step(upgrade(jobs), (row) => row.id === 'memory_builds')
+      builds.if = builds.if.replace('candidate_build', 'upgrade_builds')
+    }
+  )
+  rejected(
+    'the candidate build after the predecessor',
+    /build the candidate before the predecessor/,
+    (jobs) => {
+      move(upgrade(jobs), 'base_checkout', 'candidate_build')
+    }
+  )
   rejected('no memory run', /measure Release memory on the simulator/, (jobs) => {
     upgrade(jobs).steps = upgrade(jobs).steps.filter((row) => row.id !== 'memory')
   })
@@ -1556,12 +1616,22 @@ describe('the iOS upgrade from the previous step', () => {
     }
   )
   rejected(
-    "a failed iOS 16.4 launch's evidence never uploaded",
-    /upload a failed iOS 16\.4 launch's evidence/,
+    'iOS 16.4 launch evidence never uploaded',
+    /upload the iOS 16\.4 launch evidence/,
     (jobs) => {
       jobs['ios-app-build'].steps = jobs['ios-app-build'].steps.filter(
         (row) => row.with?.name !== 'ios-min-launch-${{ github.run_attempt }}'
       )
+    }
+  )
+  rejected(
+    'iOS 16.4 launch evidence uploaded only on failure',
+    /upload the iOS 16\.4 launch evidence/,
+    (jobs) => {
+      step(
+        jobs['ios-app-build'],
+        (row) => row.with?.name === 'ios-min-launch-${{ github.run_attempt }}'
+      ).if = "${{ !cancelled() && steps.min_ios.outcome == 'failure' }}"
     }
   )
   rejected(
@@ -1599,12 +1669,12 @@ describe('the iOS upgrade from the previous step', () => {
   })
   rejected(
     'an upgrade journey before the builds',
-    /build both, boot the simulator/,
+    /build the candidate before the predecessor, boot the simulator/,
     (jobs) => move(upgrade(jobs), 'upgrade', 'upgrade_builds')
   )
   rejected(
     'upgrade builds after the simulator boots',
-    /build both, boot the simulator/,
+    /build the candidate before the predecessor, boot the simulator/,
     (jobs) => {
       const rows = upgrade(jobs).steps
       const [builds] = rows.splice(
@@ -1850,7 +1920,13 @@ describe('mandatory checks fail their step', () => {
     [UPGRADE_BASE]: ['node', 'upgrade-base.mjs'],
     [UPGRADE_CHECKOUT]: ['node', 'upgrade-builds.mjs base-checkout'],
     [UPGRADE_BUILDS]: ['node', 'upgrade-builds.mjs ios-d13'],
+    [CANDIDATE_BUILD]: ['node', 'upgrade-builds.mjs ios-candidate'],
     [UPGRADE_BOOT]: ['node', 'native-ios-startup-probe.mjs --for-native-flow --app'],
+    [MEMORY_CONTROL]: ['node', 'upgrade-builds.mjs memory-control-sha'],
+    [MEMORY_BUILDS[0]]: ['node', 'upgrade-builds.mjs memory-control-checkout'],
+    [MEMORY_BUILDS[1]]: ['node', 'upgrade-builds.mjs ios-memory-control'],
+    [MEMORY_RESET]: ['node', 'native-ios-device-cleanup.mjs --strict'],
+    [MEMORY_BOOT]: ['node', 'native-ios-startup-probe.mjs --for-native-flow --app'],
     [UPGRADE_RUN]: ['node', 'run-upgrade-journey.mjs'],
     [UPGRADE_SCAN]: ['node', 'native-ios-app-secret-scan.mjs'],
     'xcrun simctl launch "$device" com.couturecast.story68': ['xcrun', 'simctl launch'],
@@ -1863,7 +1939,20 @@ describe('mandatory checks fail their step', () => {
   }
   const RUN_AS_SCRIPT = ['node', 'bash', 'swift', 'xcodebuild', 'tar', 'plutil', 'xcrun']
   // The other commands the mandatory steps call, stubbed to succeed quietly.
-  const QUIET = ['cat', 'mv', 'find', 'head', 'mkdir', 'rm', 'cp', 'sleep', 'npx', 'npm']
+  const QUIET = [
+    'cat',
+    'mv',
+    'find',
+    'head',
+    'mkdir',
+    'rm',
+    'cp',
+    'sleep',
+    'npx',
+    'npm',
+    'df',
+    'git',
+  ]
   const runStep = (body, [failing, pattern, env] = []) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ios-mandatory-'))
     try {

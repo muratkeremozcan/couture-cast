@@ -118,7 +118,7 @@ development_status:
   # One story per SDK step since 2026-12-01; build them in this order, after CC-8.7 (see epic-8 below).
   6-15b-expo-sdk-55-upgrade: done
   6-15c-expo-sdk-56-upgrade: done
-  6-15d-expo-sdk-57-upgrade: ready-for-dev
+  6-15d-expo-sdk-57-upgrade: review
   6-15e-expo-sdk-58-live-font-scale-fix: ready-for-dev
   # Guest sample wardrobe and outfit preview; acquisition work, no Community Beta gate.
   6-16-guest-wardrobe-outfit-preview: done

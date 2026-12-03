@@ -1,5 +1,7 @@
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
+// Learning path Step 121: Expo SDK 57 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
 //
 // Antigravity r30 item 3: the live font-scale proof changes the device (its timezone, its font
 // scale, the simulator status bar) and must put each one back however the run ends. Each restore
@@ -64,4 +66,39 @@ export function installRestoreGuard({ proc = process } = {}) {
     },
     uninstall,
   }
+}
+
+/** Allow one cold relaunch before measurement when the Android desktop owns focus. */
+export function confirmAndroidLiveFontRoute({
+  waitForTabs,
+  readWindow,
+  readPid,
+  initialPid,
+  observe,
+  relaunch,
+}) {
+  try {
+    return waitForTabs()
+  } catch (error) {
+    const homeFocused =
+      /mCurrentFocus=Window\{[^\n]* (?:com\.android\.launcher3|com\.google\.android\.apps\.nexuslauncher)\/[^\n]*\}/
+    if (!/id: tab-home is visible/.test(String(error.output ?? error.message)))
+      throw error
+    try {
+      if (!initialPid || readPid() !== initialPid || !homeFocused.test(readWindow()))
+        throw error
+    } catch {
+      // A failed PID or focus read cannot establish a backgrounded live app.
+      throw error
+    }
+    observe(error)
+    relaunch()
+    return waitForTabs()
+  }
+}
+
+export function captureWindowEvidence({ screenshot, readWindow }) {
+  const before = readWindow()
+  screenshot()
+  return { before, after: readWindow() }
 }

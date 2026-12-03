@@ -18,11 +18,14 @@
 //   proxyLog()          the proxy's request log
 //   minifiedEvidence()  the S4-15 build record (minified-debuggable-evidence.mjs)
 //   overInstall()       installs the second debuggable build over the paid one -> details
+//   startOverInstallMetro()  optional, switches to the replacement build's matching bundle
 //   reinstall()         uninstalls and installs the run's artifact again -> details
 //   deviceLog()         the device log since the run began (extra evidence, never a pass rule)
 //   now()               ms clock shared with the proxy log
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
+import { createServer } from 'node:net'
+import { setTimeout as pause } from 'node:timers/promises'
 import path from 'node:path'
 import {
   assertEntitlementPreserved,
@@ -51,12 +54,32 @@ export const TD04 = Object.freeze({
 export const memberRef = (userId) =>
   createHash('sha256').update(String(userId)).digest('hex').slice(0, 16)
 
+/** Wait for an owned Metro's listener to disappear after its process group is stopped. */
+export async function waitForTestStoreMetroPort(port, { timeoutMs = 3_000 } = {}) {
+  const deadline = performance.now() + timeoutMs
+  for (;;) {
+    try {
+      await new Promise((resolve, reject) => {
+        const probe = createServer()
+        probe.once('error', reject)
+        probe.listen(port, '127.0.0.1', () => probe.close(resolve))
+      })
+      return
+    } catch (error) {
+      const remaining = deadline - performance.now()
+      if (error.code !== 'EADDRINUSE' || remaining <= 0)
+        throw new JourneyError('test_store_metro_port_unavailable', error.code)
+      await pause(Math.min(50, remaining))
+    }
+  }
+}
+
 export async function runJourney({ steps, io, server, platform, appId, metroEnv }) {
   const records = []
   const context = {}
 
-  const unpaid = async () => {
-    const state = await io.serverState()
+  const unpaid = async (stage) => {
+    const state = await io.serverState(stage)
     assertServerUnpaid(state)
     return { subscription: state.subscription.status, access: state.access.source }
   }
@@ -69,7 +92,7 @@ export async function runJourney({ steps, io, server, platform, appId, metroEnv 
       startedAt: since,
       ...attributeServerPath({
         server,
-        log: io.proxyLog(),
+        log: await io.proxyLog(),
         since,
         subscription: state.subscription,
       }),
@@ -77,8 +100,8 @@ export async function runJourney({ steps, io, server, platform, appId, metroEnv 
       access: state.access,
     }
   }
-  const stillPaid = async () => {
-    const state = await io.serverState()
+  const stillPaid = async (stage) => {
+    const state = await io.serverState(stage)
     assertServerPaid(state)
     assertEntitlementPreserved(context.paid, state.subscription)
     return { entitlementDelivered: true, subscription: pick(state.subscription) }
@@ -118,7 +141,7 @@ export async function runJourney({ steps, io, server, platform, appId, metroEnv 
         offerings: 'Test Store sheet opened',
         purchaseControlsOffered: true,
         outcome: 'cancelled: quiet return to the offer, no error',
-        ...assertNoForwardedRefresh(io.proxyLog(), since),
+        ...assertNoForwardedRefresh(await io.proxyLog(), since),
         serverState: await unpaid(),
       }
     },
@@ -129,7 +152,7 @@ export async function runJourney({ steps, io, server, platform, appId, metroEnv 
         offerings: 'Test Store sheet opened',
         purchaseControlsOffered: true,
         outcome: 'failed: purchase error shown',
-        ...assertNoForwardedRefresh(io.proxyLog(), since),
+        ...assertNoForwardedRefresh(await io.proxyLog(), since),
         serverState: await unpaid(),
       }
     },
@@ -150,15 +173,16 @@ export async function runJourney({ steps, io, server, platform, appId, metroEnv 
       return {
         purchaseControlsOffered: false,
         restoreOffered: false,
-        ...(await stillPaid()),
+        ...(await stillPaid('paid-controls')),
       }
     },
     'over-install': async () => {
       const install = await io.overInstall()
+      const metroBundle = await io.startOverInstallMetro?.()
       await io.launch()
       await io.flow('open-premium')
       await io.flow('assert-entitled')
-      return { install, ...(await stillPaid()) }
+      return { install, ...(metroBundle ? { metroBundle } : {}), ...(await stillPaid()) }
     },
     'reinstall-entitled': async () => {
       const install = await io.reinstall()
@@ -184,7 +208,7 @@ export async function runJourney({ steps, io, server, platform, appId, metroEnv 
       const install = await io.reinstall()
       await io.launch()
       await io.flow('open-premium')
-      return { install, serverState: await unpaid() }
+      return { install, serverState: await unpaid('reinstall') }
     },
     'restore-rejected': async () => {
       await io.flow('restore-rejected')
@@ -201,7 +225,7 @@ export async function runJourney({ steps, io, server, platform, appId, metroEnv 
         entitlementDelivered: true,
         uiTransition: 'not entitled before the restore tap, entitled after it',
         ...attributeRestore({
-          log: io.proxyLog(),
+          log: await io.proxyLog(),
           purchaseStartedAt: context.purchaseStartedAt,
           tapAt,
           subscription: state.subscription,
@@ -217,7 +241,7 @@ export async function runJourney({ steps, io, server, platform, appId, metroEnv 
     const handler = handlers[step]
     try {
       if (!handler) throw new Error(`test_store_step_unknown: ${step}`)
-      io.setPolicy(refreshPolicyFor(step))
+      await io.setPolicy(refreshPolicyFor(step))
       const details = await handler()
       records.push(evidenceRecord({ step, server, ...details }))
     } catch (error) {
@@ -246,6 +270,8 @@ export async function runJourney({ steps, io, server, platform, appId, metroEnv 
 export function verifyWebhookDelivery({ report, state, userId }) {
   if (report?.server !== 'preview')
     throw new JourneyError('test_store_verify_not_preview')
+  if (report.proxyLogError || !Array.isArray(report.proxyLog))
+    throw new JourneyError('test_store_proxy_log_unavailable')
   const purchase = report.records?.find(
     (record) => record.step === 'purchase-success-webhook'
   )
@@ -258,7 +284,7 @@ export function verifyWebhookDelivery({ report, state, userId }) {
     memberRef: report.memberRef,
     ...attributeServerPath({
       server: 'preview',
-      log: report.proxyLog ?? [],
+      log: report.proxyLog,
       since: purchase.startedAt,
       subscription: state.subscription,
     }),

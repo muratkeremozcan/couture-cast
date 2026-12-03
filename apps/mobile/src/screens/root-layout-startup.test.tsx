@@ -40,6 +40,8 @@ const layout = vi.hoisted(() => {
     stackOptions: [] as Record<string, unknown>[],
     reduceMotion: false,
     statusBars: [] as Record<string, unknown>[],
+    activityStatusBarAvailable: false,
+    activityStatusBarWrites: [] as boolean[],
     // Plain counters: a `vi.fn` subscribes to every promise it returns (settledResults),
     // which would handle a rejection the layout forgot to catch and hide the bug.
     sweepCalls: 0,
@@ -80,6 +82,18 @@ vi.mock('expo-font', () => ({ useFonts: () => [true, null] }))
 vi.mock('expo-splash-screen', () => ({
   preventAutoHideAsync: () => Promise.resolve(),
   hideAsync: () => Promise.resolve(),
+}))
+vi.mock('../../modules/modal-system-bars', () => ({
+  activityStatusBarAvailable: () => layout.activityStatusBarAvailable,
+  setActivityStatusBar: (darkIcons: boolean) => {
+    layout.activityStatusBarWrites.push(darkIcons)
+    return Promise.resolve(true)
+  },
+}))
+vi.mock('expo-file-system/legacy', () => ({
+  documentDirectory: 'test://settings/',
+  getInfoAsync: () => Promise.resolve({ exists: false }),
+  writeAsStringAsync: () => Promise.resolve(),
 }))
 vi.mock('expo-status-bar', () => ({
   StatusBar: (props: Record<string, unknown>) => {
@@ -204,6 +218,8 @@ describe('RootLayout startup', () => {
     layout.stackOptions.length = 0
     layout.reduceMotion = false
     layout.statusBars.length = 0
+    layout.activityStatusBarAvailable = false
+    layout.activityStatusBarWrites.length = 0
     layout.sweepCalls = 0
     layout.cleanupCalls = 0
     layout.notificationListeners = 0
@@ -322,6 +338,30 @@ describe('RootLayout startup', () => {
       await mountLayout()
       expect(layout.statusBars.at(-1)).toMatchObject({ style: 'light' })
     } finally {
+      await updateNativeDisplayPreferences({ appearance: 'system' })
+    }
+  })
+
+  // CC-6.15d: RN 0.86 broadcasts even same-prop StatusBar rerenders to a focused Dialog.
+  it('writes Android Activity style only when effective appearance changes', async () => {
+    await expect(updateNativeDisplayPreferences({ appearance: 'light' })).resolves.toBe(
+      true
+    )
+    setOS('android')
+    layout.activityStatusBarAvailable = true
+    try {
+      const view = await render(<RootLayout />)
+      await waitFor(() => expect(layout.activityStatusBarWrites).toEqual([true]))
+      layout.pathname = '/settings-language'
+      await view.rerender(<RootLayout />)
+      expect(layout.activityStatusBarWrites).toEqual([true])
+      await expect(updateNativeDisplayPreferences({ appearance: 'dark' })).resolves.toBe(
+        true
+      )
+      await waitFor(() => expect(layout.activityStatusBarWrites).toEqual([true, false]))
+      expect(layout.statusBars).toEqual([])
+    } finally {
+      setOS(originalOS)
       await updateNativeDisplayPreferences({ appearance: 'system' })
     }
   })

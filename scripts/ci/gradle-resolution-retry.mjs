@@ -72,7 +72,8 @@ export const MAVEN_CENTRAL_MIRROR_INIT_SCRIPT = fileURLToPath(
  * command is returned unchanged.
  * - `refreshDependencies`: Gradle keeps a missing-artifact result for 24 hours, so a retry after an
  *   artifact miss asks it to re-check (--refresh-dependencies).
- * - `retry`: every retry asks Google's Maven Central mirror before the build's own repositories.
+ * - `retry`: ask Google's Maven Central mirror first for dependency resolution while keeping
+ *   the build's plugin management configuration.
  *   PR 347 run 46888312533 got "not found" and run 46890081060's rerun got 429 Too Many Requests
  *   from Maven Central on every attempt, so asking the same repository again could not pass.
  */

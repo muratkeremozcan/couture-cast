@@ -13,6 +13,7 @@
 // Secrets are read by name and handed straight to a header or a child env; nothing here prints,
 // logs or returns one.
 import fs from 'node:fs'
+import { get } from 'node:http'
 import { parse } from 'dotenv'
 import { buildMobileE2EAccessToken } from './mobile-e2e-token.mjs'
 import { syntheticEmail } from './synthetic-account.mjs'
@@ -54,6 +55,51 @@ export function journeyAuthConfig(file) {
   }
 }
 
+const SUBSCRIPTION = '/api/v1/commerce/subscription'
+const PREMIUM_ACCESS = '/api/v1/commerce/premium/access'
+const HEALTH = '/api/health'
+const LOCAL_HOSTS = new Set(['127.0.0.1', '[::1]', 'localhost'])
+const TRANSPORT_CODES = new Set([
+  'ABORT_ERR',
+  'EAI_AGAIN',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'ENOTFOUND',
+  'EPIPE',
+  'ETIMEDOUT',
+  'UND_ERR_BODY_TIMEOUT',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_SOCKET',
+])
+
+function transportCode(error) {
+  const cause = error?.cause?.code
+  if (TRANSPORT_CODES.has(cause)) return cause
+  const code = error?.code
+  return TRANSPORT_CODES.has(code) ? code : null
+}
+
+/** Read only the status of the local listener over a fresh unauthenticated connection. */
+function probeLocalHealth(origin) {
+  return new Promise((resolve) => {
+    const route = HEALTH
+    const request = get(
+      new URL(route, origin),
+      { agent: false, signal: AbortSignal.timeout(3_000) },
+      (response) => {
+        response.destroy()
+        resolve({ route, httpStatus: response.statusCode, transportCode: null })
+      }
+    )
+    request.once('error', (error) =>
+      resolve({ route, httpStatus: null, transportCode: transportCode(error) })
+    )
+  })
+}
+
 /**
  * The client the driver uses. `headers` go on every API call (the preview bypass header) and
  * never to Supabase; `auth` is the project `signup` mints the member's identity on.
@@ -69,9 +115,34 @@ export function journeyApi({ origin, headers = {}, auth, fetchImpl = fetch }) {
       },
       body: body ? JSON.stringify(body) : undefined,
     })
+  const commerceRead = async (route, label, token, reads) => {
+    if (!reads) return readData(await call(route, { token }), label)
+    const read = {
+      route,
+      outcome: 'pending',
+      httpStatus: null,
+      transportCode: null,
+      elapsedMs: null,
+    }
+    reads.push(read)
+    const start = performance.now()
+    try {
+      const response = await call(route, { token })
+      read.httpStatus = response.status
+      const result = await readData(response, label)
+      read.outcome = 'success'
+      return result
+    } catch (error) {
+      read.outcome = 'failure'
+      read.transportCode = transportCode(error)
+      throw error
+    } finally {
+      read.elapsedMs = Math.round(performance.now() - start)
+    }
+  }
   return {
     async health() {
-      const response = await call('/api/health')
+      const response = await call(HEALTH)
       if (!response.ok)
         throw new JourneyError('test_store_api_unreachable', String(response.status))
     },
@@ -100,13 +171,10 @@ export function journeyApi({ origin, headers = {}, auth, fetchImpl = fetch }) {
         token: buildMobileE2EAccessToken(member.userId),
       }
     },
-    subscription: async (token) =>
-      readData(await call('/api/v1/commerce/subscription', { token }), 'subscription'),
-    access: async (token) =>
-      readData(
-        await call('/api/v1/commerce/premium/access', { token }),
-        'premium/access'
-      ),
+    subscription: (token, reads) =>
+      commerceRead(SUBSCRIPTION, 'subscription', token, reads),
+    access: (token, reads) =>
+      commerceRead(PREMIUM_ACCESS, 'premium/access', token, reads),
     /** The ledger pull; the status tells a configured ledger (200) from none (503). */
     async refresh(token) {
       const response = await call('/api/v1/commerce/subscription/refresh', {
@@ -119,12 +187,38 @@ export function journeyApi({ origin, headers = {}, auth, fetchImpl = fetch }) {
 }
 
 /** Both server reads for a member. */
-export async function serverState(api, token) {
+export async function serverState(api, token, reads) {
   const [subscription, access] = await Promise.all([
-    api.subscription(token),
-    api.access(token),
+    api.subscription(token, reads),
+    api.access(token, reads),
   ])
   return { subscription, access }
+}
+
+/** Adds metadata to a failed direct host commerce read without repeating either commerce request. */
+export async function serverStateWithDiagnostics(api, token, origin) {
+  const url = new URL(origin)
+  if (url.protocol !== 'http:' || !LOCAL_HOSTS.has(url.hostname))
+    return serverState(api, token)
+  const reads = []
+  try {
+    return await serverState(api, token, reads)
+  } catch (error) {
+    // Copy the results at the failing read boundary. A parallel sibling can still be pending.
+    const snapshot = reads.map((read) => ({ ...read }))
+    const health = await probeLocalHealth(url.origin).catch(() => null)
+    if (error instanceof Error) {
+      try {
+        error.diagnostics = {
+          ...error.diagnostics,
+          hostServerState: { origin: url.origin, reads: snapshot, health },
+        }
+      } catch {
+        // Evidence collection must preserve the original error, including frozen errors.
+      }
+    }
+    throw error
+  }
 }
 
 /**

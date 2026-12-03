@@ -118,6 +118,7 @@ export const UPGRADE_JOB = 'ios-upgrade'
 export const UPGRADE_BASE = 'node scripts/ci/upgrade-base.mjs >> "$GITHUB_OUTPUT"'
 export const UPGRADE_CHECKOUT = 'node scripts/ci/upgrade-builds.mjs base-checkout'
 export const UPGRADE_BUILDS = 'node scripts/ci/upgrade-builds.mjs ios-d13'
+export const CANDIDATE_BUILD = 'node scripts/ci/upgrade-builds.mjs ios-candidate'
 export const UPGRADE_BOOT =
   'node scripts/ci/native-ios-startup-probe.mjs --for-native-flow --app "$RUNNER_TEMP/upgrade/base-CoutureCastStory68.app"'
 export const UPGRADE_RUN = `node scripts/run-upgrade-journey.mjs --platform ios --device "$device" --base "$RUNNER_TEMP/upgrade/base-CoutureCastStory68.app" --head ${IOS_RELEASE_APP} --out "$RUNNER_TEMP/ios-upgrade"`
@@ -133,18 +134,32 @@ export const UPGRADE_ARTIFACT = {
   'retention-days': 7,
   'if-no-files-found': 'error',
 }
+const UPGRADE_BOOT_IF = "${{ !cancelled() && steps.upgrade_builds.outcome == 'success' }}"
+const UPGRADE_USE_IF = "${{ !cancelled() && steps.upgrade_boot.outcome == 'success' }}"
+const CANDIDATE_READY =
+  "${{ !cancelled() && steps.candidate_build.outcome == 'success' }}"
 const UPGRADE_UPLOAD_IF = "${{ !cancelled() && steps.upgrade_scan.outcome == 'success' }}"
-// Learning path Step 119: Expo SDK 56 upgrade.
-// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
-// Story 6.15c T11 (spec-6-15 D12): ios-upgrade measures Release memory after its journey.
-export const MEMORY_RUN = `node scripts/run-memory-journey.mjs --platform ios --device "$device" --control "$RUNNER_TEMP/upgrade/base-CoutureCastStory68.app" --candidate ${IOS_RELEASE_APP} --out "$RUNNER_TEMP/ios-memory"`
+// Learning path Step 121: Expo SDK 57 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
+// Story 6.15d AC2 (spec-6-15 D12): boot a fresh simulator with the SDK 55 control.
+export const MEMORY_CONTROL =
+  'node scripts/ci/upgrade-builds.mjs memory-control-sha >> "$GITHUB_OUTPUT"'
+export const MEMORY_BUILDS = [
+  'node scripts/ci/upgrade-builds.mjs memory-control-checkout',
+  'node scripts/ci/upgrade-builds.mjs ios-memory-control',
+]
+const MEMORY_BOOT_IF = "${{ !cancelled() && steps.memory_builds.outcome == 'success' }}"
+export const MEMORY_BOOT =
+  'node scripts/ci/native-ios-startup-probe.mjs --for-native-flow --app "$RUNNER_TEMP/upgrade/control-CoutureCastStory68.app"'
+export const MEMORY_RESET = 'node scripts/ci/native-ios-device-cleanup.mjs --strict'
+export const MEMORY_RUN = `node scripts/run-memory-journey.mjs --platform ios --device "$device" --control "$RUNNER_TEMP/upgrade/control-CoutureCastStory68.app" --candidate ${IOS_RELEASE_APP} --out "$RUNNER_TEMP/ios-memory"`
 export const MEMORY_SCAN =
   'node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/ios-memory" "$CC68_HARNESS_DIR"'
 const MEMORY_SHAS = Object.freeze({
-  MEMORY_CONTROL_SHA: '${{ steps.upgrade_base.outputs.sha }}',
+  MEMORY_CONTROL_SHA: '${{ steps.memory_control.outputs.sha }}',
   MEMORY_CANDIDATE_SHA: '${{ steps.upgrade_base.outputs.head }}',
 })
-const MEMORY_IF = "${{ !cancelled() && steps.upgrade_builds.outcome == 'success' }}"
+const MEMORY_IF = "${{ !cancelled() && steps.memory_boot.outcome == 'success' }}"
 const MEMORY_SCAN_IF = "${{ !cancelled() && steps.memory.outcome != 'skipped' }}"
 export const MEMORY_ARTIFACT = {
   name: 'ios-memory-${{ github.run_attempt }}',
@@ -174,7 +189,7 @@ export const MIN_LAUNCH_ARTIFACT = {
   'retention-days': 7,
   'if-no-files-found': 'error',
 }
-const MIN_LAUNCH_UPLOAD_IF = "${{ !cancelled() && steps.min_ios.outcome == 'failure' }}"
+const MIN_LAUNCH_UPLOAD_IF = "${{ !cancelled() && steps.min_ios.outcome != 'skipped' }}"
 // Story 6.15c review H1: the iOS 16.4 launch (ios-app-build) and the paired watch sync (ios-upgrade).
 export const MIN_IOS_RUN =
   'node scripts/ci/ios-compat.mjs min-launch --app "apps/mobile/ios/build/Build/Products/Release-iphonesimulator/$scheme.app" --app-id com.couturecast.app --out "$RUNNER_TEMP/ios-compat"'
@@ -471,10 +486,19 @@ export const MANDATORY = [
     [LIVE_FONT_SCAN],
   ],
   [UPGRADE_JOB, (step) => step.id === 'upgrade_base', undefined, [UPGRADE_BASE]],
+  [UPGRADE_JOB, (step) => step.id === 'candidate_build', undefined, [CANDIDATE_BUILD]],
   [UPGRADE_JOB, (step) => step.id === 'base_checkout', undefined, [UPGRADE_CHECKOUT]],
   [UPGRADE_JOB, (step) => step.id === 'upgrade_builds', undefined, [UPGRADE_BUILDS]],
-  [UPGRADE_JOB, runs('native-ios-startup-probe.mjs'), undefined, [UPGRADE_BOOT]],
-  [UPGRADE_JOB, (step) => step.id === 'upgrade', undefined, [UPGRADE_RUN]],
+  [UPGRADE_JOB, (step) => step.id === 'upgrade_boot', UPGRADE_BOOT_IF, [UPGRADE_BOOT]],
+  [UPGRADE_JOB, (step) => step.id === 'upgrade', UPGRADE_USE_IF, [UPGRADE_RUN]],
+  [UPGRADE_JOB, (step) => step.id === 'memory_control', undefined, [MEMORY_CONTROL]],
+  [UPGRADE_JOB, (step) => step.id === 'memory_builds', CANDIDATE_READY, MEMORY_BUILDS],
+  [
+    UPGRADE_JOB,
+    (step) => step.id === 'memory_boot',
+    MEMORY_BOOT_IF,
+    [MEMORY_RESET, MEMORY_BOOT],
+  ],
   [
     UPGRADE_JOB,
     (step) => step.id === 'upgrade_scan',
@@ -1031,7 +1055,7 @@ function artifactProblems(jobs, check) {
       check(
         evidenceUpload(step) ||
           (JOB_UPLOADS[name] ?? []).some((allowed) => allowed(step)),
-        `${name}: upload only closed evidence, always, failing when it is missing, or from ios-build on a dispatch the scanned client, or from ${LIVE_FONT_JOB} the scanned live font proof, or from ${UPGRADE_JOB} the scanned upgrade, memory and watch sync evidence, or from ios-app-build a failed iOS 16.4 launch's evidence, or from ${STORY65_JOB} the scanned Story 6.5 journey results`
+        `${name}: upload only closed evidence, always, failing when it is missing, or from ios-build on a dispatch the scanned client, or from ${LIVE_FONT_JOB} the scanned live font proof, or from ${UPGRADE_JOB} the scanned upgrade, memory and watch sync evidence, or from ios-app-build the iOS 16.4 launch evidence, or from ${STORY65_JOB} the scanned Story 6.5 journey results`
       )
     }
 }
@@ -1191,6 +1215,7 @@ function upgradeProblems(job, check) {
     at((step) => step.id === 'xcode'),
     at((step) => step.id === 'upgrade_base'),
     at((step) => step.id === 'runtime'),
+    at((step) => step.id === 'candidate_build'),
     at((step) => step.id === 'base_checkout'),
     at((step) => step.id === 'upgrade_builds'),
     at(runs('native-ios-startup-probe.mjs')),
@@ -1202,7 +1227,7 @@ function upgradeProblems(job, check) {
     order.every(
       (index, position) => index >= 0 && (position === 0 || index > order[position - 1])
     ),
-    `${UPGRADE_JOB}: find the previous step, prepare the runtime, check it out, build both, boot the simulator, run the journey, scan, then upload`
+    `${UPGRADE_JOB}: prepare the runtime, build the candidate before the predecessor, boot the simulator, run the journey, scan, then upload`
   )
   check(
     steps(job).filter(upgradeUpload).length === 1,
@@ -1412,8 +1437,18 @@ function memoryAndWatchProblems(job, check) {
     memoryScan?.if === MEMORY_SCAN_IF && memoryScan?.run === MEMORY_SCAN,
     `${UPGRADE_JOB}: scan the memory evidence before it uploads`
   )
+  const boot = steps(job).find((step) => step.id === 'memory_boot')
+  const bootLines = executedLines(boot?.run)
+    .filter(({ conditional }) => !conditional)
+    .map(({ line }) => line)
+  check(
+    bootLines.indexOf(MEMORY_RESET) >= 0 &&
+      bootLines.indexOf(MEMORY_RESET) < bootLines.indexOf(MEMORY_BOOT),
+    `${UPGRADE_JOB}: clean up the retention simulator before booting the SDK 55 memory control`
+  )
   const memoryOrder = [
     at(upgradeUpload),
+    at((step) => step === boot),
     at((step) => step.id === 'memory'),
     at((step) => step.id === 'memory_scan'),
     at(memoryUpload),
@@ -1459,7 +1494,7 @@ function minIosProblems(job, check) {
   check(
     steps(job).filter(minLaunchUpload).length === 1 &&
       at(minLaunchUpload) > at((step) => step.id === 'min_ios'),
-    `ios-app-build: upload a failed iOS 16.4 launch's evidence once, as ${MIN_LAUNCH_ARTIFACT.name}`
+    `ios-app-build: upload the iOS 16.4 launch evidence once, as ${MIN_LAUNCH_ARTIFACT.name}`
   )
   capProblems('ios-app-build', job, check)
 }

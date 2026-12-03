@@ -1,10 +1,18 @@
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import http from 'node:http'
 import { test } from 'node:test'
+import { Worker } from 'node:worker_threads'
 import { REFRESH_PATH } from './test-store-journey.mjs'
-import { redactPath, refreshPolicy, startApiProxy } from './test-store-proxy.mjs'
+import {
+  redactPath,
+  refreshPolicy,
+  startApiProxy,
+  startIsolatedApiProxy,
+} from './test-store-proxy.mjs'
 
 /** A stand-in API that echoes what reached it. */
 async function upstream(t) {
@@ -28,6 +36,46 @@ async function upstream(t) {
   t.after(() => new Promise((resolve) => server.close(resolve)))
   return { origin: `http://127.0.0.1:${server.address().port}`, seen }
 }
+
+test('the proxy forwards while the journey is synchronously blocked and preserves policy and receipts', async (t) => {
+  const backend = new Worker(
+    `const http = require('node:http');
+     const { parentPort } = require('node:worker_threads');
+     const server = http.createServer((request, response) => response.writeHead(200).end());
+     server.listen(0, '127.0.0.1', () => parentPort.postMessage(server.address().port));`,
+    { eval: true }
+  )
+  t.after(() => backend.terminate())
+  const [port] = await once(backend, 'message')
+  const proxy = await startIsolatedApiProxy({ target: `http://127.0.0.1:${port}` })
+  t.after(() => proxy.close())
+  const requestWhileBlocked = (pathname, method) => {
+    const result = spawnSync(
+      process.execPath,
+      [
+        '-e',
+        'fetch(process.argv[1], { method: process.argv[2], signal: AbortSignal.timeout(3000) }).then((response) => console.log(response.status))',
+        new URL(pathname, proxy.url).href,
+        method,
+      ],
+      { encoding: 'utf8', timeout: 5000 }
+    )
+    assert.equal(result.status, 0, result.stderr)
+    return Number(result.stdout.trim())
+  }
+  assert.equal(requestWhileBlocked('/api/health', 'GET'), 200)
+  await proxy.setPolicy('block-once')
+  assert.equal(requestWhileBlocked(REFRESH_PATH, 'POST'), 503)
+  assert.equal(requestWhileBlocked(REFRESH_PATH, 'POST'), 200)
+  assert.deepEqual(
+    (await proxy.readLog()).map(({ path, status }) => [path, status]),
+    [
+      ['/api/health', 200],
+      [REFRESH_PATH, 503],
+      [REFRESH_PATH, 200],
+    ]
+  )
+})
 
 test('forwards with the bypass header, keeps the bearer and body, and logs no query or header', async (t) => {
   const api = await upstream(t)

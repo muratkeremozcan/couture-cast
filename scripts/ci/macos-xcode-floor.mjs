@@ -41,8 +41,8 @@ export function runnerValues(job) {
   return values.length ? values : [runsOn]
 }
 
-export const isMacos = (job) =>
-  runnerValues(job).some((value) => /macos/i.test(JSON.stringify(value)))
+const isMacosRunner = (value) => /macos/i.test(JSON.stringify(value))
+export const isMacos = (job) => runnerValues(job).some(isMacosRunner)
 const isCheckout = (step) => String(step?.uses ?? '').startsWith('actions/checkout@')
 
 /** The selector step every macOS job copies: `ios-build`'s, which takes Xcode 26.4 or later. */
@@ -67,7 +67,14 @@ export function macosXcodeProblems(workflows) {
     for (const [name, job] of Object.entries(workflow?.jobs ?? {})) {
       if (!isMacos(job)) continue
       const where = `${file} ${name}`
-      for (const runner of runnerValues(job))
+      const runners = runnerValues(job)
+      if (!runners.every(isMacosRunner)) {
+        problems.push(
+          `${where}: split mixed macOS and non-macOS runners into separate jobs`
+        )
+        continue
+      }
+      for (const runner of runners)
         if (runner !== RUNNER)
           problems.push(`${where}: runs on ${JSON.stringify(runner)}, not ${RUNNER}`)
       const steps = job.steps ?? []

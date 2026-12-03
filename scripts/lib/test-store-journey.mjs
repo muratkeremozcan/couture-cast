@@ -265,6 +265,82 @@ export function flowFailureEvidence({ output, hierarchy }) {
   }
 }
 
+function isAppMainActivity(component, appId) {
+  return (
+    component === `${appId}/.MainActivity` ||
+    component === `${appId}/${appId}.MainActivity`
+  )
+}
+
+export function minifiedStartResult(output, appId, commandFailed = false) {
+  const status = /^Status: (ok|timeout)\s*$/m.exec(output)?.[1]
+  const state = /^LaunchState: (COLD|WARM|HOT)\s*$/m.exec(output)?.[1]
+  const component = /^Activity: (\S+)\s*$/m.exec(output)?.[1]
+  const ms = /^TotalTime: (\d{1,8})\s*$/m.exec(output)?.[1]
+  let activity = null
+  if (component) activity = isAppMainActivity(component, appId) ? 'expected' : 'other'
+  return {
+    status: commandFailed ? 'command_failed' : (status ?? 'unreported'),
+    state: state ?? null,
+    activity,
+    totalMs: ms ? Number(ms) : null,
+  }
+}
+
+function latestAppExit(output, appId) {
+  for (const item of String(output ?? '')
+    .split(/^\s*ApplicationExitInfo #\d+:/m)
+    .slice(1)) {
+    if (/\bprocess=(\S+)/.exec(item)?.[1] !== appId) continue
+    const timestamp =
+      /\btimestamp=(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3})(?=\s|$)/.exec(item)?.[1]
+    const pid = /\bpid=(\d{1,10})\b/.exec(item)?.[1]
+    const reason = /\breason=(\d{1,3})\b(?: \(([A-Z_ ]{1,40})\))?/.exec(item)
+    if (!timestamp || !pid || !reason) continue
+    return {
+      key: `${timestamp}/${pid}`,
+      timestamp,
+      pid: Number(pid),
+      reason: Number(reason[1]),
+      reasonName: reason[2] ?? null,
+    }
+  }
+}
+
+/** Only record a new exit for the exact app process, with no dump content in the report. */
+export function minifiedStartupFailure({
+  appId,
+  launch,
+  focus,
+  previousExit,
+  currentExit,
+}) {
+  const component = /mCurrentFocus=Window\{[a-f0-9]+ u\d+ (\S+)\}/.exec(focus ?? '')?.[1]
+  let focusedActivity = 'unavailable'
+  if (component) {
+    if (isAppMainActivity(component, appId)) focusedActivity = 'app'
+    else if (
+      /^(?:com\.android\.launcher3|com\.google\.android\.apps\.nexuslauncher)\//.test(
+        component
+      )
+    )
+      focusedActivity = 'launcher'
+    else focusedActivity = 'other'
+  }
+  const previous = latestAppExit(previousExit, appId)
+  const current = latestAppExit(currentExit, appId)
+  const exit =
+    previousExit !== null && current && current.key !== previous?.key
+      ? {
+          timestamp: current.timestamp,
+          pid: current.pid,
+          reason: current.reason,
+          reasonName: current.reasonName,
+        }
+      : null
+  return { launch, focusedActivity, exit }
+}
+
 // Learning path Step 118: GitHub Actions cache budget (CC-8.15 carry item 3).
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 //

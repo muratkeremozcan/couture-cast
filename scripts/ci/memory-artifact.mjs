@@ -19,14 +19,18 @@ import { liftProblem } from './mobile-release-hold.mjs'
 /**
  * Why the two reports cannot be joined under `commit` and `controlCommit`. CodeRabbit (PR 350):
  * the artifact names the commits, so each report must have measured exactly those builds
- * (`candidateSha`, `controlSha`, set by the workflows from the upgrade base step).
+ * (`candidateSha`, `controlSha`, set by the workflows from the candidate and control builds).
  */
-export function legIdentityProblems({ android, ios, commit, controlCommit }) {
+export function legIdentityProblems({ android, ios, sdk, commit, controlCommit }) {
   const problems = []
   for (const [name, report] of [
     ['android', android],
     ['ios', ios],
   ]) {
+    if ((sdk >= 57 || report?.platform !== undefined) && report?.platform !== name)
+      problems.push(`${name} report measured platform ${report?.platform ?? 'unknown'}`)
+    if (sdk >= 57 && report?.release?.control?.artifactDigest !== report?.controlDigest)
+      problems.push(`${name} control Release receipt does not match the control digest`)
     if (report?.candidateSha !== commit)
       problems.push(
         `${name} measured candidate ${report?.candidateSha ?? 'unknown'}, not ${commit}`
@@ -50,13 +54,14 @@ export function joinMemoryLegs({
   controlExpo,
   measuredAt,
 }) {
-  const identity = legIdentityProblems({ android, ios, commit, controlCommit })
+  const identity = legIdentityProblems({ android, ios, sdk, commit, controlCommit })
   if (identity.length)
     throw new Error(`memory reports do not match the artifact: ${identity.join('; ')}`)
   const leg = (report) => ({
     control: report.control.summary,
     candidate: report.candidate.summary,
     digest: report.candidateDigest,
+    release: report.release,
   })
   const artifact = memoryArtifact({
     sdk,

@@ -37,7 +37,11 @@ import {
   recordNativeFlowDiagnostics,
 } from './lib/share-card-native-diagnostics.mjs'
 import { clearAuditScreens, exportAuditScreens } from './lib/share-card-audit-screens.mjs'
-import { assertShareCardDialogStatusBar } from './lib/share-card-system-bars.mjs'
+import {
+  assertShareCardDialogStatusBar,
+  proveShareCardDialogAppearance,
+  proveShareCardParentAppearance,
+} from './lib/share-card-system-bars.mjs'
 import { withColdAndroidFontScale } from './lib/story68-cold-font-scale.mjs'
 import { runReleaseLiveFontCommand } from './lib/story68-release-live-font-command.mjs'
 import { summarizeNativeBuildFailure } from './lib/native-build-failure.mjs'
@@ -202,17 +206,18 @@ const adb = path.join(
   process.env.ANDROID_HOME ?? path.join(process.env.HOME, 'Library/Android/sdk'),
   'platform-tools/adb'
 )
-function run(binary, args, env = {}, cwd = root, input) {
+function run(binary, args, env = {}, cwd = root, input, timeout) {
   const result = spawnSync(binary, args, {
     cwd,
     env: { ...process.env, ...env },
     encoding: 'utf8',
     input,
+    timeout,
     maxBuffer: 30 * 1024 * 1024,
   })
   if (result.status !== 0)
     throw new Error(
-      `owned_command_failed:${path.basename(binary)}:${result.status}:${result.stderr.slice(-1500)}`
+      `owned_command_failed:${path.basename(binary)}:${result.status}:${result.stderr?.slice(-1500) || result.error?.code || ''}`
     )
   return result.stdout
 }
@@ -1822,6 +1827,16 @@ if (command === 'prebuild') {
         spawnSync(adb, ['-s', device, 'exec-out', 'screencap', '-p']).stdout
       )
   }
+  // Learning path Step 121: prove the Activity restyles behind the same focused Dialog.
+  const systemBarsCommand = (...args) =>
+    run(adb, ['-s', device, 'shell', ...args], {}, root, undefined, 5_000)
+  const windowDump = () => systemBarsCommand('dumpsys', 'window')
+  const applyAndroidNightMode = (mode) =>
+    systemBarsCommand('cmd', 'uimode', 'night', mode)
+  const setAndroidNightMode = async (mode) => {
+    applyAndroidNightMode(mode)
+    await new Promise((resolve) => setTimeout(resolve, 2000))
+  }
   // Real Settings controls establish locale; no direct i18n test setter is used.
   activeLocale = 'en-US'
   maestro('maestro/story65/set-locale.yaml', { MAESTRO_LOCALE: activeLocale })
@@ -1945,16 +1960,31 @@ if (command === 'prebuild') {
       MAESTRO_PREVIOUS_PREVIEW: previewDigest(),
     })
     await waitLabel(`${body}. ${catalog.watermarkRole}: CoutureCast`)
+    let expectedParent
     if (platform === 'android') {
-      assertShareCardDialogStatusBar(
-        run(adb, ['-s', device, 'shell', 'dumpsys', 'window']),
-        appId
-      )
+      assertShareCardDialogStatusBar(windowDump(), appId)
       mark(`M-A11Y:dark-dialog-status-icons:${locale}`)
+      if (locale === 'en-US')
+        expectedParent = await proveShareCardDialogAppearance({
+          appId,
+          windowDump,
+          readNightMode: () => systemBarsCommand('cmd', 'uimode', 'night'),
+          setNightMode: applyAndroidNightMode,
+          observe: (record) =>
+            console.log(JSON.stringify({ shareCardDialogAppearance: record })),
+        })
     }
     screenshot(locale)
     mark(`M-LOCALE:${locale}`)
     close()
+    if (expectedParent)
+      await proveShareCardParentAppearance({
+        appId,
+        windowDump,
+        expected: expectedParent,
+        observe: (record) =>
+          console.log(JSON.stringify({ shareCardDialogDismissal: record })),
+      })
   }
   if (inMatrixSection(plan, shard, 'large-text')) {
     activeLocale = 'pt-PT'
@@ -2056,17 +2086,9 @@ if (command === 'prebuild') {
   }
   // Native pixel evidence of the stalled notification-settings state in both color schemes.
   const setAppearance = async (scheme) => {
-    if (platform === 'ios') run('xcrun', ['simctl', 'ui', device, 'appearance', scheme])
-    else
-      run(adb, [
-        '-s',
-        device,
-        'shell',
-        'cmd',
-        'uimode',
-        'night',
-        scheme === 'dark' ? 'yes' : 'no',
-      ])
+    if (platform === 'android')
+      return setAndroidNightMode(scheme === 'dark' ? 'yes' : 'no')
+    run('xcrun', ['simctl', 'ui', device, 'appearance', scheme])
     await new Promise((resolve) => setTimeout(resolve, 2000))
   }
   if (inMatrixSection(plan, shard, 'prefs-failed')) {

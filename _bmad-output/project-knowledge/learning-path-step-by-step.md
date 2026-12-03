@@ -25402,8 +25402,8 @@ unmeasured or unfixed.
 - [macOS Xcode floor test](../../scripts/ci/macos-xcode-floor.test.mjs) requires `macos-26` and
   the selector step on every job that compiles Apple code.
 - [Release hold test](../../scripts/ci/mobile-release-hold.test.mjs) refuses production on SDK 56.
-- [Screens patch test](../../scripts/lib/react-native-screens-listener-patch.test.mjs) pins the
-  rebased backport.
+- The SDK 56 screens patch test pinned the rebased backport. SDK 57 removes it in
+  [Step 121](#step-121-expo-sdk-57-upgrade) after installing the upstream fix.
 
 **Evidence boundaries**
 
@@ -25488,3 +25488,46 @@ for counts across the app.
   verify the per-flow watchdog used by CI.
 - [Five-tab navigation](../../maestro/five-tab-navigation.yaml) verifies Back from Style
   returns to the selected Profile tab.
+
+## Step 121: Expo SDK 57 upgrade
+
+**User impact**
+
+The mobile app uses Expo SDK 57 with React Native 0.86.3. The Hermes fix addresses the SDK 56
+memory increase. Production builds can ship after both platforms pass the Release memory gate.
+
+**What to verify**
+
+1. Run plain prebuild over generated iOS and Android projects that contain a sentinel file.
+   The sentinels disappear with the default flags and survive with `--no-clean`. Inspect the new
+   projects for the plugin outputs and the generated iOS scene delegate and manifest.
+2. Check `react-native-screens` 4.28.0 for the Android removal listener fix, and SDK 57's dev
+   launcher for the last opened bundle path. Verify those behaviors with the installed packages
+   after removing the patch files and the install hook.
+3. Install SDK 57 Release over SDK 56 Release to check retained session, ritual cache, locale,
+   theme, and platform-specific state. Verify dark status icons on Android's light app screens
+   and the focused share-card dialog, and scene launch, runtime floor and watch sync on iOS.
+4. Measure peak and settled memory for SDK 55 and SDK 57 Release on the same emulator or
+   simulator per platform. Both ratios must be at most 1.10 on both platforms after the same
+   30-minute journey. Record artifact hashes and Git revisions before updating the release hold.
+
+**Why the release uses a merge commit**
+
+The hold verifies that the measured commit is in the release history and allows only evidence
+changes after that commit. A squash loses the measured ancestry. A merge with additional source
+changes still requires a fresh measurement.
+
+**Tests and evidence**
+
+- [Clean prebuild and iOS scene test](../../apps/mobile/plugins/sdk57-prebuild.test.js) checks
+  default clean generation and the scene opt-in.
+- [Production release guard](../../scripts/ci/mobile-release-hold.test.mjs) covers the memory
+  threshold, the exact SDK, and the difference between merge, squash and a divergent merge tree.
+- [iOS compatibility checks](../../scripts/ci/ios-compat.test.mjs) cover the simulator runtime
+  and watch pairing used in native CI.
+- [Android live status-bar check](../../scripts/lib/status-bar-appearance.test.mjs) and the
+  [share-card dialog oracle](../../scripts/lib/share-card-system-bars.mjs) verify separate windows.
+  The native originals job logs both windows during a system appearance change and restores the
+  emulator's starting mode.
+- [CC-6.15d story spec](../implementation-artifacts/spec-6-15d-expo-sdk-57-upgrade.md) records the
+  SDK 56 baseline, SDK 57 Hermes probes and native acceptance criteria.

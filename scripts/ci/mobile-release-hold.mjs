@@ -10,7 +10,8 @@
 // - A build is released only by a lift whose evidence is a committed measurement artifact. The
 //   artifact is the single source of the numbers: the check reads it, requires it to name the
 //   app's SDK and installed expo version, a Step 1 (SDK 55) control and an identified build, and
-//   recomputes peak and settled ratios per platform from finite positive raw measurements. Every
+//   recomputes peak and settled ratios per platform from finite positive raw measurements. SDK 57
+//   and later also need the receipts that bind the measurements to installed Release builds. Every
 //   ratio must be at most LIFT_LIMIT. SDK 57 or later also needs expo 57.0.17 or later.
 //
 // apps/mobile/release-hold.json: { "heldFrom": 56, "reason": "...", "lifts": ["<artifact path>"] }
@@ -23,6 +24,7 @@ import { spawnSync } from 'node:child_process'
 import fs, { realpathSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { releaseReceiptProblem } from '../lib/mobile-memory.mjs'
 
 export const HELD_FROM_SDK = 56
 export const CONTROL_SDK = 55
@@ -82,11 +84,21 @@ export function liftProblem(artifact, sdk, expoVersion) {
     return 'evidence artifact missing or unreadable'
   const identity = identityProblem(artifact, sdk, expoVersion)
   if (identity) return identity
+  if (sdk >= 57 && artifact.build.android === artifact.build.ios)
+    return 'Android and iOS Release digests must differ'
   for (const name of ['android', 'ios']) {
+    if (sdk >= 57) {
+      const problem = releaseReceiptProblem(
+        name,
+        artifact.release?.[name],
+        artifact.build[name]
+      )
+      if (problem) return problem
+    }
     const ratios = platformRatios(name, artifact[name])
     if (ratios.problem) return ratios.problem
     if (ratios.peak > LIFT_LIMIT || ratios.settled > LIFT_LIMIT)
-      return `${name} memory ratios ${ratios.peak.toFixed(3)} and ${ratios.settled.toFixed(3)} exceed ${LIFT_LIMIT}`
+      return `${name} memory ratios ${ratios.peak} and ${ratios.settled} exceed ${LIFT_LIMIT}`
   }
   if (sdk >= 57 && !atLeast(expoVersion, FIXED_EXPO))
     return `expo ${expoVersion} is older than the fixed ${FIXED_EXPO}`

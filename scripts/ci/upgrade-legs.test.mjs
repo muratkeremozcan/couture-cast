@@ -17,10 +17,10 @@ import {
   journeyCommand,
   legOf,
   legPaths,
+  runTestStoreLeg,
 } from './android-test-store-legs.mjs'
 import {
   ANDROID_APKS,
-  IOS_DERIVED,
   IOS_HEAD_APP,
   OUTPUTS,
   BASE_INSTALL_ENV,
@@ -97,8 +97,9 @@ describe('the D15 base build', () => {
 
 describe('the D13 Android builds', () => {
   const plan = buildPlan('android-d13', inputs)
-  test('build the base debug client, the base Release and the head Release, in order', () => {
-    const builds = plan.filter((item) => item.args.includes('build'))
+  const candidate = buildPlan('android-candidate', inputs)
+  test('builds the candidate Release independently of the base debug and Release plans', () => {
+    const builds = [...plan, ...candidate].filter((item) => item.args.includes('build'))
     assert.deepEqual(
       builds.map((item) => [item.cwd === inputs.baseDir ? 'base' : 'head', item.args[5]]),
       [
@@ -113,7 +114,7 @@ describe('the D13 Android builds', () => {
     )
   })
   test('every harness call reads the head runtime, and only Release takes the proof profile', () => {
-    const calls = plan.filter(
+    const calls = [...plan, ...candidate].filter(
       (entry) => entry.args[0] === 'scripts/run-story68-native.mjs'
     )
     for (const item of calls) {
@@ -140,11 +141,15 @@ describe('the D13 Android builds', () => {
       ]
     )
   })
-  test('each Release is kept before the next clean prebuild deletes it', () => {
+  test('copies the base debug before clean Release prebuild and keeps a single candidate APK', () => {
     const order = plan.map(line)
-    const keepBase = order.findIndex((text) => text.endsWith('base-story68-release.apk'))
-    const headPrebuild = order.findLastIndex((text) => text.includes(' prebuild '))
-    assert.ok(keepBase > 0 && keepBase < headPrebuild)
+    const keepBase = order.findIndex((text) => text.endsWith('base-story68-debug.apk'))
+    const nextPrebuild = order.findLastIndex((text) => text.includes(' prebuild '))
+    assert.ok(keepBase > 0 && keepBase < nextPrebuild)
+    assert.deepEqual(
+      candidate.filter((item) => item.binary === 'cp').map((item) => item.args.at(-1)),
+      ['/runner/temp/upgrade/head-story68-release.apk']
+    )
   })
   test('the plan needs the runtime', () => {
     assert.throws(
@@ -157,20 +162,21 @@ describe('the D13 Android builds', () => {
 describe('the D13 iOS builds', () => {
   test('build the base and head Release apps into their own derived data', () => {
     const plan = buildPlan('ios-d13', inputs)
-    const builds = plan.filter((item) => item.args.includes('build'))
+    const candidate = buildPlan('ios-candidate', inputs)
+    const builds = [...plan, ...candidate].filter((item) => item.args.includes('build'))
     assert.deepEqual(
       builds.map((item) => [
         item.cwd === inputs.baseDir ? 'base' : 'head',
         item.args.at(-3),
       ]),
       [
-        ['base', IOS_DERIVED.base],
-        ['head', IOS_DERIVED.head],
+        ['base', '/runner/temp/upgrade-base/ios-derived'],
+        ['head', '/tmp/cc68-ios-build'],
       ]
     )
     assert.equal(
       line(plan.find((item) => item.binary === 'cp')),
-      `cp -R ${IOS_DERIVED.base}/Build/Products/Release-iphonesimulator/CoutureCastStory68.app /runner/temp/upgrade/base-CoutureCastStory68.app`
+      'cp -R /runner/temp/upgrade-base/ios-derived/Build/Products/Release-iphonesimulator/CoutureCastStory68.app /runner/temp/upgrade/base-CoutureCastStory68.app'
     )
     assert.equal(
       IOS_HEAD_APP,
@@ -180,6 +186,33 @@ describe('the D13 iOS builds', () => {
   test('an unknown plan is refused', () => {
     assert.throws(() => buildPlan('web', inputs), /upgrade_build_plan_unknown/)
   })
+})
+
+describe('the D12 control builds', () => {
+  const control = planInputs(
+    {
+      RUNNER_TEMP: '/runner/temp',
+      UPGRADE_BASE_SHA: BASE,
+      CC68_HARNESS_DIR: '_bmad-output/test-artifacts/story-6-8/runtime',
+    },
+    { memoryControl: true }
+  )
+  test('use the pinned SDK 55 worktree and leave the retention predecessor independent', () => {
+    assert.equal(control.sha, '6c19b0f1cb308d6d325d4b8b8dfed4801c60d0fc')
+    assert.notEqual(control.sha, inputs.sha)
+    assert.equal(control.baseDir, '/runner/temp/memory-control')
+  })
+  for (const planName of ['android-memory-control', 'ios-memory-control'])
+    test(`${planName} builds only the control and copies the artifacts outside its worktree`, () => {
+      const plan = buildPlan(planName, control)
+      const builds = plan.filter((entry) => entry.args.includes('build'))
+      assert.ok(builds.length)
+      assert.ok(builds.every((entry) => entry.cwd === control.baseDir))
+      assert.deepEqual(
+        plan.filter((entry) => entry.binary === 'cp').map((entry) => entry.args.at(-1)),
+        Object.values(OUTPUTS[planName]).map((file) => `/runner/temp/upgrade/${file}`)
+      )
+    })
 })
 
 describe('the D15 legs', () => {
@@ -216,12 +249,41 @@ describe('the D15 legs', () => {
       `node scripts/run-test-store-journey.mjs --platform android --device emulator-5554 --build minifiedDebuggable --server local --scenario restore --api-url ${TEST_STORE_API} --secrets-env /runner/temp/test-store.env --out /runner/temp/android-test-store/evidence --artifact ${headApk('minifiedDebuggable')}`
     )
   })
+  test('the CI run entry point forwards the installed base checkout to the journey', () => {
+    const env = {
+      RUNNER_TEMP: '/runner/temp',
+      TEST_STORE_LEG: 'debug-upgrade',
+      UPGRADE_BASE_SHA: BASE,
+      UPGRADE_HEAD_SHA: HEAD,
+      PATH: '/usr/bin',
+    }
+    const status = runTestStoreLeg('run', {
+      env,
+      execute: (plan, options) => {
+        assert.equal(options.cwd, repo)
+        assert.equal(plan.length, 1)
+        const { args } = plan[0]
+        assert.equal(
+          args[args.indexOf('--base-metro-root') + 1],
+          '/runner/temp/upgrade-base'
+        )
+        assert.equal(args[args.indexOf('--build-sha') + 1], BASE)
+        assert.equal(args[args.indexOf('--over-install-sha') + 1], HEAD)
+        return 7
+      },
+    })
+    assert.equal(status, 7)
+  })
   test('the upgrade leg pays on the base build and installs the head over it', () => {
     assert.match(
       line(journeyCommand('debug-upgrade', options)),
       new RegExp(
-        ` --artifact /runner/temp/upgrade/base-app-debug\\.apk --build-sha ${BASE} --over-install ${ANDROID_APKS.debug.replaceAll('.', '\\.')} --over-install-build debug --over-install-sha ${HEAD}$`
+        ` --artifact /runner/temp/upgrade/base-app-debug\\.apk --base-metro-root /runner/temp/upgrade-base --build-sha ${BASE} --over-install ${ANDROID_APKS.debug.replaceAll('.', '\\.')} --over-install-build debug --over-install-sha ${HEAD}$`
       )
+    )
+    assert.throws(
+      () => journeyCommand('debug-upgrade', { ...options, baseDir: undefined }),
+      /test_store_base_metro_root_required/
     )
     assert.throws(
       () => journeyCommand('debug-upgrade', { ...options, base: '' }),

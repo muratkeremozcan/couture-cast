@@ -13,9 +13,9 @@
 // The base worktree is $RUNNER_TEMP/upgrade-base and the outputs go to $RUNNER_TEMP/upgrade;
 // UPGRADE_BASE_SHA names the base, CC68_HARNESS_DIR the head's Story 6.8 runtime. Plans:
 //   test-store-base       Android debug of the base, the paid install of the D15 over-install leg
-//   android-d13           Android: base debug client (its sign-in), base and head Release proof
-//                         builds, every one under the pinned test key (with-minified-debuggable.js)
-//   ios-d13               iOS simulator: base and head Release test builds
+//   android-d13, ios-d13  Retention predecessor builds from its worktree
+//   android-candidate, ios-candidate  The same candidate Release for retention and memory
+//   android-memory-control, ios-memory-control  The pinned SDK 55 measurement control
 // No plan reads a RevenueCat secret: the Test Store key reaches the app only through Metro, at run
 // time (run-test-store-journey.mjs), and a Release build never sees it.
 import fs from 'node:fs'
@@ -31,9 +31,9 @@ export const ANDROID_APKS = Object.freeze({
   release: `${ANDROID_OUT}/release/app-release.apk`,
 })
 export const IOS_DERIVED = Object.freeze({
-  base: '/tmp/cc68-ios-build-upgrade-base',
   head: '/tmp/cc68-ios-build',
 })
+export const MEMORY_CONTROL_SHA = '6c19b0f1cb308d6d325d4b8b8dfed4801c60d0fc'
 export const IOS_APP = 'Build/Products/Release-iphonesimulator/CoutureCastStory68.app'
 /** The head's Release test build stays where the harness builds it (ios-live-font's path). */
 export const IOS_HEAD_APP = path.join(IOS_DERIVED.head, IOS_APP)
@@ -43,9 +43,14 @@ export const OUTPUTS = Object.freeze({
   'android-d13': {
     baseDebug: 'base-story68-debug.apk',
     baseRelease: 'base-story68-release.apk',
-    headRelease: 'head-story68-release.apk',
   },
+  'android-candidate': { headRelease: 'head-story68-release.apk' },
   'ios-d13': { baseRelease: 'base-CoutureCastStory68.app' },
+  'android-memory-control': {
+    baseDebug: 'control-story68-debug.apk',
+    baseRelease: 'control-story68-release.apk',
+  },
+  'ios-memory-control': { baseRelease: 'control-CoutureCastStory68.app' },
 })
 /** The isolated Story 6.8 build; the Android Release adds the loopback proof profile. */
 const STORY68_ENV = Object.freeze({ STORY68_NATIVE_TEST_BUILD: '1' })
@@ -157,16 +162,19 @@ export function buildPlan(name, { baseDir, harnessDir, upgradeDir, evidenceDir }
     ]
   if (!path.isAbsolute(String(harnessDir)))
     throw new Error(`upgrade_harnessDir_invalid:${harnessDir}`)
-  if (name === 'android-d13')
+  if (name === 'android-memory-control' || name === 'android-d13')
     return [
       ...story68Android(baseDir, harnessDir, 'Debug'),
       keep(path.join(baseDir, ANDROID_APKS.debug), out('baseDebug')),
       ...story68Android(baseDir, harnessDir, 'Release'),
       keep(path.join(baseDir, ANDROID_APKS.release), out('baseRelease')),
+    ]
+  if (name === 'android-candidate')
+    return [
       ...story68Android(root, harnessDir, 'Release'),
       keep(path.join(root, ANDROID_APKS.release), out('headRelease')),
     ]
-  if (name === 'ios-d13') {
+  if (['ios-d13', 'ios-memory-control', 'ios-candidate'].includes(name)) {
     const ios = (cwd, derived) => [
       harness(cwd, harnessDir, ['prebuild', '--platform', 'ios'], STORY68_ENV),
       harness(
@@ -184,22 +192,24 @@ export function buildPlan(name, { baseDir, harnessDir, upgradeDir, evidenceDir }
         STORY68_ENV
       ),
     ]
+    if (name === 'ios-candidate') return ios(root, IOS_DERIVED.head)
+    // The base worktree's DerivedData is reclaimed together with its Pods.
+    const derived = path.join(baseDir, 'ios-derived')
     return [
-      ...ios(baseDir, IOS_DERIVED.base),
-      keep(path.join(IOS_DERIVED.base, IOS_APP), out('baseRelease')),
-      ...ios(root, IOS_DERIVED.head),
+      ...ios(baseDir, derived),
+      keep(path.join(derived, IOS_APP), out('baseRelease')),
     ]
   }
   throw new Error(`upgrade_build_plan_unknown:${name}`)
 }
 
 /** The plan's inputs from the job: the base sha and the directories it builds in and into. */
-export function planInputs(env) {
+export function planInputs(env, { memoryControl = false } = {}) {
   const temp = env.RUNNER_TEMP || os.tmpdir()
   const upgradeDir = path.join(temp, 'upgrade')
   return {
-    sha: env.UPGRADE_BASE_SHA,
-    baseDir: path.join(temp, 'upgrade-base'),
+    sha: memoryControl ? MEMORY_CONTROL_SHA : env.UPGRADE_BASE_SHA,
+    baseDir: path.join(temp, memoryControl ? 'memory-control' : 'upgrade-base'),
     upgradeDir,
     harnessDir: env.CC68_HARNESS_DIR && path.resolve(root, env.CC68_HARNESS_DIR),
     evidenceDir: path.join(upgradeDir, 'worklets'),
@@ -207,8 +217,17 @@ export function planInputs(env) {
 }
 
 function main(name, env = process.env) {
-  const inputs = planInputs(env)
-  if (name === 'base-checkout')
+  const memoryControl = [
+    'memory-control-checkout',
+    'android-memory-control',
+    'ios-memory-control',
+  ].includes(name)
+  const inputs = planInputs(env, { memoryControl })
+  if (name === 'memory-control-sha') {
+    console.log(`sha=${MEMORY_CONTROL_SHA}`)
+    return 0
+  }
+  if (name === 'base-checkout' || name === 'memory-control-checkout')
     return runPlan(baseCheckoutPlan({ sha: inputs.sha, dir: inputs.baseDir }), {
       cwd: root,
     })

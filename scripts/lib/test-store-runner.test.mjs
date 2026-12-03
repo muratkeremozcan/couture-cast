@@ -1,6 +1,8 @@
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -18,9 +20,12 @@ import {
   memberRef,
   TD04,
   runJourney,
+  waitForTestStoreMetroPort,
   verifyWebhookDelivery,
   writeArtifactManifests,
 } from './test-store-runner.mjs'
+
+import { installEvidenceGuard, outputDirs } from './test-store-output.mjs'
 
 const MARKER = '{"resource-id":"live-font-env-settings~0.81.5~light~ltr~3~en-US"}'
 const RESTORE_LINE =
@@ -192,6 +197,135 @@ const run = (server, scenario, faults, extra = {}) => {
   }).then((result) => ({ ...result, io, steps }))
 }
 
+test('an upgrade buys on predecessor Metro and switches only after replacement', async () => {
+  const io = fakeIo({ server: 'local' })
+  const phases = []
+  const preflight = io.preflight
+  const flow = io.flow
+  io.preflight = async () => {
+    phases.push('predecessor Metro')
+    return { ...(await preflight()), metroBundle: { phase: 'predecessor' } }
+  }
+  io.flow = async (name) => {
+    phases.push(name)
+    return flow(name)
+  }
+  io.overInstall = async () => {
+    phases.push('replace APK')
+    return { artifact: 'app-debug.apk' }
+  }
+  io.startOverInstallMetro = async () => {
+    phases.push('stop predecessor Metro', 'candidate Metro')
+    return { phase: 'candidate' }
+  }
+  const result = await runJourney({
+    steps: journeySteps({
+      scenario: 'purchase',
+      server: 'local',
+      build: 'debug',
+      overInstall: true,
+    }),
+    io,
+    server: 'local',
+    platform: 'android',
+    appId: 'com.couturecast.app',
+  })
+  assert.equal(result.verdict.pass, true)
+  assert.deepEqual(phases, [
+    'predecessor Metro',
+    'open-premium',
+    'purchase-cancel',
+    'purchase-failure',
+    'purchase-success',
+    'assert-entitled',
+    'replace APK',
+    'stop predecessor Metro',
+    'candidate Metro',
+    'open-premium',
+    'assert-entitled',
+    'open-premium',
+    'assert-entitled',
+  ])
+  assert.equal(
+    result.records.find((record) => record.step === 'preflight').metroBundle.phase,
+    'predecessor'
+  )
+  assert.equal(
+    result.records.find((record) => record.step === 'over-install').metroBundle.phase,
+    'candidate'
+  )
+})
+
+test('a failed APK replacement leaves candidate Metro unstarted', async () => {
+  const io = fakeIo({ server: 'local' })
+  io.overInstall = async () => {
+    throw new Error('apk failed to install')
+  }
+  io.startOverInstallMetro = async () =>
+    assert.fail('candidate Metro started before install')
+  const result = await runJourney({
+    steps: journeySteps({
+      scenario: 'purchase',
+      server: 'local',
+      build: 'debug',
+      overInstall: true,
+    }),
+    io,
+    server: 'local',
+    platform: 'android',
+    appId: 'com.couturecast.app',
+  })
+  assert.deepEqual(result.verdict.failed, ['over-install'])
+  assert.match(result.records.at(-1).message, /apk failed to install/)
+})
+
+test('Metro switching waits for a killed listener to free its port and preserves its siblings', async (t) => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'test-store-metro-switch-'))
+  const guard = installEvidenceGuard({
+    dirs: outputDirs(path.join(temp, 'reports')),
+    ids: [],
+    waitMs: 0,
+  })
+  t.after(() => {
+    guard.runTeardowns()
+    guard.uninstall()
+    fs.rmSync(temp, { recursive: true, force: true })
+  })
+
+  const listen = async (port, { ignoreTerm = false } = {}) => {
+    const child = spawn(
+      process.execPath,
+      [
+        '-e',
+        `
+      if (${ignoreTerm}) process.on('SIGTERM', () => {});
+      const server = require('node:net').createServer();
+      server.listen(${port}, '127.0.0.1', () => console.log(server.address().port));
+    `,
+      ],
+      { detached: true, stdio: ['ignore', 'pipe', 'ignore'] }
+    )
+    const stop = guard.child('test Metro', child, { group: true })
+    const [message] = await once(child.stdout, 'data')
+    return { port: Number(message.toString().trim()), stop, exited: once(child, 'exit') }
+  }
+
+  const predecessor = await listen(0, { ignoreTerm: true })
+  const other = await listen(0)
+  predecessor.stop()
+  await waitForTestStoreMetroPort(predecessor.port)
+  assert.equal((await predecessor.exited)[1], 'SIGKILL')
+  const candidate = await listen(predecessor.port)
+  assert.equal(candidate.port, predecessor.port)
+  await assert.rejects(waitForTestStoreMetroPort(other.port, { timeoutMs: 50 }), {
+    code: 'test_store_metro_port_unavailable',
+  })
+  guard.runTeardowns()
+  await Promise.all([candidate.exited, other.exited])
+  await waitForTestStoreMetroPort(candidate.port)
+  await waitForTestStoreMetroPort(other.port)
+})
+
 test('local purchase: every step passes, the success names local reconciliation', async () => {
   const { verdict, records, io } = await run(
     'local',
@@ -318,6 +452,20 @@ test('verify: a preview run report and a paid read prove the webhook; a local re
     verifyWebhookDelivery({ report, state, userId: 'member-1' }).serverPath,
     'preview-webhook'
   )
+  for (const incomplete of [
+    { proxyLog: undefined },
+    { proxyLog: [], proxyLogError: 'test_store_proxy_log_unavailable' },
+  ]) {
+    assert.throws(
+      () =>
+        verifyWebhookDelivery({
+          report: { ...report, ...incomplete },
+          state,
+          userId: 'member-1',
+        }),
+      (error) => error.code === 'test_store_proxy_log_unavailable'
+    )
+  }
   assert.throws(
     () =>
       verifyWebhookDelivery({

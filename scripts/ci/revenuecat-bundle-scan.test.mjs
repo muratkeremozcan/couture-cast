@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { test } from 'node:test'
 import { parse } from 'yaml'
 
@@ -36,6 +37,29 @@ function exportTree(t, files) {
   return root
 }
 
+function compileHermes(root, sourceName, outputName) {
+  const require = createRequire(import.meta.url)
+  const reactNative = require.resolve('react-native/package.json', {
+    paths: ['apps/mobile'],
+  })
+  const compilerPackage = require.resolve('hermes-compiler/package.json', {
+    paths: [path.dirname(reactNative)],
+  })
+  const executable = {
+    darwin: 'osx-bin/hermesc',
+    linux: 'linux64-bin/hermesc',
+    win32: 'win64-bin/hermesc.exe',
+  }[process.platform]
+  const compiler = path.join(path.dirname(compilerPackage), 'hermesc', executable)
+  const source = path.join(root, sourceName)
+  const output = path.join(root, outputName)
+  assert.equal(
+    spawnSync(compiler, ['-g', '-O', '-emit-binary', '-out', output, source]).status,
+    0
+  )
+  fs.unlinkSync(source)
+}
+
 test('finds the configured key and any test_ RevenueCat key, naming files only', (t) => {
   const root = exportTree(t, {
     '_expo/static/js/ios/entry.hbc': 'var k="secretvalue123";',
@@ -61,6 +85,53 @@ test('finds a test_ key packed against the previous string in a Hermes string ta
     'entry.hbc': 'Invalid timing functionsubscribetest_previewonly0key00000Cannot set',
   })
   assert.deepEqual(scanExport(root, 'test_ci0synthetic0key0000'), ['entry.hbc'])
+})
+
+test('checks Hermes literals individually when packed strings resemble a Test Store key', (t) => {
+  const root = exportTree(t, {
+    'clean.js': `
+      print('');
+      print('single_source_shortest_paths');
+      print('scrollX');
+      print('plsl');
+      print('slanted');
+      print('dmr-Latn-ID');
+    `,
+    'leaky.js': "print('test_previewonly0key00000');",
+    'unicode.js': "print('✳ test_previewonly0key00000');",
+    'overflow.js': `print('${'x'.repeat(300)} test_previewonly0key00000');`,
+  })
+  for (const stem of ['clean', 'leaky', 'overflow', 'unicode'])
+    compileHermes(root, `${stem}.js`, `${stem}.hbc`)
+  assert.match(
+    fs.readFileSync(path.join(root, 'clean.hbc'), 'latin1'),
+    /test_[A-Za-z0-9]{16,}/
+  )
+  assert.deepEqual(scanExport(root, 'test_ci0synthetic0key0000').sort(), [
+    'leaky.hbc',
+    'overflow.hbc',
+    'unicode.hbc',
+  ])
+})
+
+test('keeps generic key detection in bytecode sections outside the global string table', (t) => {
+  const name = 'test_fixturemetadata012345.js'
+  const root = exportTree(t, { [name]: "print('clean');" })
+  compileHermes(root, name, 'metadata.hbc')
+  assert.deepEqual(scanExport(root, undefined), ['metadata.hbc'])
+})
+
+test('fails closed when Hermes cannot read a suspicious bytecode file', (t) => {
+  const root = exportTree(t, {
+    'broken.hbc': Buffer.concat([
+      Buffer.from('c61fbc03c103191f', 'hex'),
+      Buffer.from('test_previewonly0key00000'),
+    ]),
+  })
+  assert.throws(
+    () => scanExport(root, undefined),
+    /unreadable Hermes string table in broken\.hbc/
+  )
 })
 
 // Learning path Step 57: Google sign-in. Story 6.17 D10: the OAuth stand-in switch is

@@ -30,7 +30,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { command, runPlan } from '../lib/ci-command-plan.mjs'
-import { ANDROID_APKS, OUTPUTS } from './upgrade-builds.mjs'
+import { ANDROID_APKS, OUTPUTS, planInputs } from './upgrade-builds.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 export const TEST_STORE_LEGS = Object.freeze({
@@ -83,7 +83,7 @@ export function buildCommand(name, evidence) {
  */
 export function journeyCommand(
   name,
-  { device, out, secretsEnv, upgradeDir, base, head }
+  { device, out, secretsEnv, upgradeDir, baseDir, base, head }
 ) {
   const leg = legOf(name)
   const args = [
@@ -110,10 +110,14 @@ export function journeyCommand(
   for (const [key, value] of Object.entries({ base, head }))
     if (!SHA.test(String(value)))
       throw new Error(`test_store_upgrade_${key}_invalid:${value}`)
+  if (!path.isAbsolute(String(baseDir)))
+    throw new Error('test_store_base_metro_root_required')
   return command(process.execPath, [
     ...args,
     '--artifact',
     path.join(upgradeDir, OUTPUTS['test-store-base'].baseDebug),
+    '--base-metro-root',
+    baseDir,
     '--build-sha',
     base,
     '--over-install',
@@ -132,27 +136,26 @@ export function legPaths(env) {
     out: path.join(temp, 'android-test-store', 'evidence'),
     secretsEnv: path.join(temp, 'test-store.env'),
     upgradeDir: path.join(temp, 'upgrade'),
+    baseDir: planInputs(env).baseDir,
     worklets: path.join(temp, 'worklets'),
   }
 }
 
-function main(action, env = process.env) {
+export function runTestStoreLeg(action, { env = process.env, execute = runPlan } = {}) {
   const name = env.TEST_STORE_LEG
   legOf(name)
   const paths = legPaths(env)
   if (action === 'build')
-    return runPlan([buildCommand(name, paths.worklets)], { cwd: root })
+    return execute([buildCommand(name, paths.worklets)], { cwd: root })
   if (action !== 'run') throw new Error(`test_store_action_required:${action}`)
   const journey = journeyCommand(name, {
+    ...paths,
     device: env.ANDROID_SERIAL || 'emulator-5554',
-    out: paths.out,
-    secretsEnv: paths.secretsEnv,
-    upgradeDir: paths.upgradeDir,
     base: env.UPGRADE_BASE_SHA,
     head: env.UPGRADE_HEAD_SHA,
   })
   // The journey calls the pinned Maestro (scripts/maestro-install.mjs) by name.
-  return runPlan([journey], {
+  return execute([journey], {
     cwd: root,
     env: { ...env, PATH: `${path.join(os.homedir(), '.maestro/bin')}:${env.PATH}` },
   })
@@ -163,7 +166,7 @@ if (
   import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href
 ) {
   try {
-    process.exitCode = main(process.argv[2])
+    process.exitCode = runTestStoreLeg(process.argv[2])
   } catch (error) {
     console.error(`::error::${error.message}`)
     process.exitCode = 1
