@@ -195,8 +195,13 @@ export const LANES = {
     workspaces: ['api', 'web', 'config', 'utils', 'api-client', 'testing'],
     // It reruns the web and package suites, which read these mobile files. The API's
     // look-ideas.secret-boundary.spec.ts (Story CC-8.2) allowlists the OpenAI key
-    // reference in supabase/config.toml.
-    inputs: [...MOBILE_READ_BY_WEB_AND_PACKAGE_TESTS, 'supabase/config.toml'],
+    // references in supabase/config.toml and, since PR #349, the caller-owned env guard's spec
+    // (its scripts/lib module is already a shared input).
+    inputs: [
+      ...MOBILE_READ_BY_WEB_AND_PACKAGE_TESTS,
+      'supabase/config.toml',
+      'playwright/support/helpers/caller-owned-env.spec.ts',
+    ],
   },
   community: {
     title: 'Community realtime and append latency budgets and screening gates',
