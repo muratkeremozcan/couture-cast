@@ -8,12 +8,10 @@
  * either way. 2.2 is cited because that is the level the PRD's accessibility NFR
  * targets.
  *
- * Story CC-8.7 (deferred-work.md L238) folded the last Node-side copies in:
- * `playwright/support/helpers/accessibility.ts` parses computed `rgb()` strings and calls
- * `contrastRatioRgb` with the parsed channels, and
- * `playwright/tests/accessibility-hardening.spec.ts` imports that adapter. Only code that
- * runs inside `page.evaluate` (`app-shell.ts`, `painted-contrast.ts`) keeps its own
- * luminance maths, because the browser cannot import this module.
+ * Story CC-8.7 (deferred-work.md L238) consolidated the Node-side copies. The Playwright
+ * accessibility helper parses computed `rgb()` values and passes the channels to
+ * `contrastRatioRgb`. The accessibility hardening spec uses that helper. Code inside
+ * `page.evaluate` computes luminance in the browser, where this module is unavailable.
  *
  * Palette hex values live with the surface that renders them (web CSS custom properties,
  * mobile palette table). This module stays pure maths so both surfaces can prove their

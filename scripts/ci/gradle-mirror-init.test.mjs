@@ -15,7 +15,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, test } from 'node:test'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const INIT_SCRIPT = fileURLToPath(
   new URL('./gradle/maven-central-mirror.init.gradle', import.meta.url)
@@ -70,7 +70,7 @@ function fixture(mode) {
 function configure(
   dir,
   withInit = true,
-  { offline = true, task = 'printRepositories' } = {}
+  { pluginPortal, task = 'printRepositories' } = {}
 ) {
   return spawnSync(
     GRADLE,
@@ -78,7 +78,10 @@ function configure(
       '-p',
       dir,
       ...(withInit ? ['--init-script', INIT_SCRIPT] : []),
-      ...(offline ? ['--offline'] : []),
+      '--offline',
+      ...(pluginPortal
+        ? [`-Dorg.gradle.internal.plugins.portal.url.override=${pluginPortal}`]
+        : []),
       '--console=plain',
       '-q',
       task,
@@ -153,24 +156,78 @@ describe(
       }
     })
 
-    test('resolves the actual Spotless 8.1.0 plugin through implicit Gradle Plugin Portal', (t) => {
+    test('resolves a portal-only marker through the implicit Gradle Plugin Portal offline', (t) => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc615d-gradle-implicit-portal-'))
       t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+      const portal = path.join(dir, 'portal')
+      const plugin = 'fixture.portal.only'
+      const version = '1.0.0'
+      const implementation = path.join(portal, 'fixture/portal/implementation', version)
+      const marker = path.join(
+        portal,
+        'fixture/portal/only',
+        `${plugin}.gradle.plugin`,
+        version
+      )
+
+      // Gradle still creates its default repository. Its URL alone points at a fresh
+      // file-backed portal, so a Central mirror cannot resolve this marker or artifact.
+      const pom = (group, artifact, body = '') => `<project>
+        <modelVersion>4.0.0</modelVersion><groupId>${group}</groupId>
+        <artifactId>${artifact}</artifactId><version>${version}</version>${body}
+      </project>`
+      fs.mkdirSync(implementation, { recursive: true })
+      fs.mkdirSync(marker, { recursive: true })
+      fs.writeFileSync(
+        path.join(marker, `${plugin}.gradle.plugin-${version}.pom`),
+        pom(
+          plugin,
+          `${plugin}.gradle.plugin`,
+          `<packaging>pom</packaging><dependencies><dependency>
+             <groupId>fixture.portal</groupId><artifactId>implementation</artifactId>
+             <version>${version}</version>
+           </dependency></dependencies>`
+        )
+      )
+      fs.writeFileSync(
+        path.join(implementation, `implementation-${version}.pom`),
+        pom('fixture.portal', 'implementation')
+      )
+      const descriptors = path.join(dir, 'META-INF/gradle-plugins')
+      fs.mkdirSync(descriptors, { recursive: true })
+      fs.writeFileSync(
+        path.join(descriptors, `${plugin}.properties`),
+        'implementation-class=fixture.portal.UnappliedPlugin\n'
+      )
+      const jar = process.env.JAVA_HOME
+        ? path.join(process.env.JAVA_HOME, 'bin', 'jar')
+        : 'jar'
+      const archive = spawnSync(
+        jar,
+        [
+          '--create',
+          '--file',
+          path.join(implementation, `implementation-${version}.jar`),
+          '-C',
+          dir,
+          'META-INF',
+        ],
+        { encoding: 'utf8', timeout: 10_000 }
+      )
+      assert.equal(archive.status, 0, `${archive.error ?? ''}\n${archive.stderr}`)
       fs.writeFileSync(
         path.join(dir, 'settings.gradle'),
         "rootProject.name = 'implicit-portal'\n"
       )
+      // apply false resolves the plugin marker and classpath. It never loads the class.
       fs.writeFileSync(
         path.join(dir, 'build.gradle'),
-        "plugins { id 'com.diffplug.spotless' version '8.1.0' apply false }\n"
+        `plugins { id '${plugin}' version '${version}' apply false }\n`
       )
-      const cached = configure(dir, false, { task: 'help' })
-      const baseline =
-        cached.status === 0
-          ? cached
-          : configure(dir, false, { offline: false, task: 'help' })
+      const options = { pluginPortal: pathToFileURL(portal + path.sep), task: 'help' }
+      const baseline = configure(dir, false, options)
       assert.equal(baseline.status, 0, `${baseline.stdout}\n${baseline.stderr}`)
-      const retry = configure(dir, true, { task: 'help' })
+      const retry = configure(dir, true, options)
       assert.equal(retry.status, 0, `${retry.stdout}\n${retry.stderr}`)
     })
 

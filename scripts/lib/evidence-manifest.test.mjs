@@ -204,6 +204,9 @@ test('every leg resolves on this repository and covers the app inputs', () => {
   const liveFont = writeManifest({ leg: 'live-font', requireClean: false }).inputs
   assert.ok('scripts/lib/live-font-scale-proof.mjs' in liveFont)
   assert.ok('scripts/lib/live-font-capture.mjs' in liveFont)
+  const canonicalContrast = 'packages/utils/src/contrast.ts'
+  assert.equal(liveFont[canonicalContrast], objectId('HEAD', canonicalContrast))
+  assert.match(liveFont[canonicalContrast], /^[0-9a-f]{40}$/)
   // Story 6.15b review finding 5: the Android CI launcher and its workflow decide which APK is
   // built and installed and how the proof starts, so a change to either reruns the leg.
   for (const file of [
