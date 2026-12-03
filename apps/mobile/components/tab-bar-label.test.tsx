@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
 //
@@ -19,7 +21,7 @@ vi.mock('react-native', async (original) => {
   const { forwardRef, createElement } = await import('react')
   return {
     ...actual,
-    Text: forwardRef<ReactNative.Text, ReactNative.TextProps>((props, ref) => {
+    Text: forwardRef<ReactNative.TextInstance, ReactNative.TextProps>((props, ref) => {
       captured.props.push(props)
       return createElement(actual.Text, { ...props, ref })
     }),
@@ -106,8 +108,9 @@ describe('6.15 tab bar label line box', () => {
     // above its own box on Android 2.0.
     const props = captured.props.find((entry) => entry.children === 'Community')!
     const style = StyleSheet.flatten(props.style)
-    expect(style.minHeight).toBeUndefined()
-    expect(style.textAlignVertical).toBeUndefined()
+    expect(style).toBeTruthy()
+    expect(style?.minHeight).toBeUndefined()
+    expect(style?.textAlignVertical).toBeUndefined()
     expect(label.getBoundingClientRect().bottom).toBeCloseTo(
       lineBox.getBoundingClientRect().bottom,
       0
@@ -128,7 +131,7 @@ describe('6.15 tab bar label fit and position', () => {
     )
   })
 
-  it('6.15-MOB-TAB-07 [7.11 D3] keeps a wrapped 12 pt label at 12 px at the default text size, on two lines', () => {
+  it('6.15-MOB-TAB-07 [7.11 D3] keeps a wrapped 12 pt label at 12 px at the default text size, on two lines', async () => {
     captured.props.length = 0
     render(
       <TabBarLabel color="rgb(1, 2, 3)" onHeight={vi.fn()}>
@@ -136,7 +139,7 @@ describe('6.15 tab bar label fit and position', () => {
       </TabBarLabel>
     )
     const first = captured.props.findLast((entry) => entry.children === 'Community')!
-    act(() =>
+    await act(() =>
       first.onTextLayout!({
         nativeEvent: { lines: [{ width: 100 }, { width: 20 }] },
       } as never)
@@ -179,7 +182,7 @@ describe('6.15 tab bar label fit and position', () => {
 })
 
 describe('6.15 tab bar sizing (r46)', () => {
-  it('6.15-MOB-TAB-10 [7.11 D3] shrinks a beside-icon label with its line height, only down to 12 px, and lets it shrink in its row', () => {
+  it('6.15-MOB-TAB-10 [7.11 D3] shrinks a beside-icon label with its line height, only down to 12 px, and lets it shrink in its row', async () => {
     captured.props.length = 0
     render(
       <TabBarLabel color="rgb(1, 2, 3)" onHeight={vi.fn()} position="beside-icon">
@@ -187,7 +190,7 @@ describe('6.15 tab bar sizing (r46)', () => {
       </TabBarLabel>
     )
     const first = captured.props.findLast((entry) => entry.children === 'Community')!
-    act(() =>
+    await act(() =>
       first.onTextLayout!({
         nativeEvent: { lines: [{ width: 100 }, { width: 20 }] },
       } as never)
@@ -199,7 +202,7 @@ describe('6.15 tab bar sizing (r46)', () => {
     expect(Number.parseFloat(label.fontSize)).toBeCloseTo(12, 1)
     expect(Number.parseFloat(label.lineHeight)).toBeCloseTo(24 * fit, 1)
     const props = captured.props.findLast((entry) => entry.children === 'Community')!
-    expect(StyleSheet.flatten(props.style).flexShrink).toBe(1)
+    expect(StyleSheet.flatten(props.style)?.flexShrink).toBe(1)
   })
 
   it('6.15-MOB-TAB-12 centres a beside-icon label on its icon and lets its line box shrink', () => {

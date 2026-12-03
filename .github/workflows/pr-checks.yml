@@ -414,7 +414,7 @@ jobs:
           npm run test:background-task-prebuild
           npm run test:font-scale-config-changes-prebuild
           npm run test:minified-debuggable-prebuild
-          npm run test:sdk57-prebuild
+          npm run test:sdk58-prebuild
 
       - name: Record this shard's result
         if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}

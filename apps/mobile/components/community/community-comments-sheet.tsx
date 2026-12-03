@@ -5,6 +5,7 @@ import React, {
   useRef,
   useState,
   useSyncExternalStore,
+  type ComponentRef,
 } from 'react'
 import {
   AccessibilityInfo,
@@ -15,7 +16,7 @@ import {
   TextInput,
   TouchableOpacity,
   View,
-  type NativeScrollPoint,
+  type NativeScrollEvent,
 } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import type { CommunityCommentsState } from '@couture/api-client'
@@ -125,10 +126,10 @@ export function CommunityCommentsSheet({
   const [reporting, setReporting] = useState<string | null>(null)
   const reportGeneration = useRef(0)
   const [reason, setReason] = useState<CommunityReportReason>('spam')
-  const titleRef = useRef<Text>(null)
-  const statusRef = useRef<Text>(null)
-  const composerRef = useRef<TextInput>(null)
-  const entries = useRef(new Map<string, View | null>())
+  const titleRef = useRef<ComponentRef<typeof Text>>(null)
+  const statusRef = useRef<ComponentRef<typeof Text>>(null)
+  const composerRef = useRef<ComponentRef<typeof TextInput>>(null)
+  const entries = useRef(new Map<string, ComponentRef<typeof View> | null>())
   const focused = useRef<string | null>(null)
   const removedFocus = useRef<string | null>(null)
   const refocusComposer = useRef(false)
@@ -153,15 +154,15 @@ export function CommunityCommentsSheet({
   // banner and the composer then own the space above the keyboard, so the region never
   // shows as a clipped sliver. It stays mounted, and returns when the keyboard closes at
   // the offset it had. Focus stays in the composer both ways; nothing here moves it.
-  const threadOffset = useRef<NativeScrollPoint>({ x: 0, y: 0 })
-  const [restoreOffset, setRestoreOffset] = useState<NativeScrollPoint>()
+  const threadOffset = useRef<NativeScrollEvent['contentOffset']>({ x: 0, y: 0 })
+  const [restoreOffset, setRestoreOffset] = useState<NativeScrollEvent['contentOffset']>()
   // A native view the hidden region drops is rebuilt at the offset it had.
   const [keyboardOpen, setKeyboardOpen] = useKeyboardOpen(() =>
     setRestoreOffset({ ...threadOffset.current })
   )
   // R52: the sheet keeps clear of the gesture bar while the keyboard is down.
   const insets = useModalInsets(keyboardOpen)
-  const focus = (ref: React.RefObject<Text | View | null>) => {
+  const focus = (ref: React.RefObject<ComponentRef<typeof Text> | null>) => {
     const node = safeFindNodeHandle(ref.current)
     if (node) AccessibilityInfo.setAccessibilityFocus(node)
   }

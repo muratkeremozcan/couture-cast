@@ -102,7 +102,7 @@ vi.mock('expo-crypto', () => ({
 }))
 // Retain the real RNW Image and record its native source and error callback.
 vi.mock('react-native', async (importOriginal) => {
-  const { imageEvents, refreshEvents } = await import(
+  const { imageEvents, mockAccessibility, refreshEvents } = await import(
     '../test-utils/community-screen/mock-state.js'
   )
   const actual = await importOriginal<typeof ReactNativeModule>()
@@ -137,9 +137,8 @@ vi.mock('react-native', async (importOriginal) => {
     RefreshControl: RecordingRefreshControl,
     AccessibilityInfo: {
       ...actual.AccessibilityInfo,
-      announceForAccessibility: vi.fn(),
+      ...mockAccessibility,
       announceForAccessibilityWithOptions: vi.fn(),
-      setAccessibilityFocus: vi.fn(),
     },
     findNodeHandle: vi.fn(),
     Linking: { ...actual.Linking, addEventListener: () => ({ remove: vi.fn() }) },

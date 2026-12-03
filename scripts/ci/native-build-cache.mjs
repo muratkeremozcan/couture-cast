@@ -29,7 +29,7 @@ import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { story68PublicBuildEnv } from '../lib/story68-public-build-env.mjs'
+import { story68RuntimePublicBuildEnv } from '../lib/story68-public-build-env.mjs'
 import { nativeDevClientPath } from '../lib/story68-native-build.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -131,7 +131,7 @@ export function expoFingerprint() {
  */
 export async function fingerprintOf(platform, anonKey = 'cc68-fingerprint-placeholder') {
   const { createFingerprintAsync, SourceSkips } = expoFingerprint()
-  Object.assign(process.env, story68PublicBuildEnv(anonKey))
+  Object.assign(process.env, story68RuntimePublicBuildEnv(process.env, anonKey))
   return createFingerprintAsync(mobileRoot, {
     platforms: [platform],
     sourceSkips: SourceSkips.ExpoConfigExtraSection,

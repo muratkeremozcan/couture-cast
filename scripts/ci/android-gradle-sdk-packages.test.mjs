@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // The SDK packages android-sdk-install.sh --gradle installs come from the sources Gradle reads,
 // so a React Native, Expo or native-module upgrade moves them without a second copy to edit.
 // Learning path Step 121: Expo SDK 57 upgrade.
@@ -81,10 +83,7 @@ test('the installed app resolves to the catalog versions and its modules CMake',
   const version = (name) => catalog.match(new RegExp(`^${name} = "([^"]+)"`, 'm'))[1]
   assert.equal(packages[0], `ndk;${version('ndkVersion')}`)
   assert.ok(packages.includes(`build-tools;${version('buildTools')}`), result.stdout)
-  assert.ok(
-    packages.includes(`platforms;android-${version('compileSdk')}`),
-    result.stdout
-  )
+  assert.ok(packages.includes('platforms;android-37.0'), result.stdout)
 
   // Reanimated 4.5.1 moved to Kotlin DSL and delegates the CMake version to AGP.
   const reanimated = fs.readFileSync(
@@ -164,12 +163,12 @@ test('no native module means no CMake', (t) => {
 
 test('a plugin major with no known CMake default fails instead of guessing', (t) => {
   const app = fixture(t, {
-    catalog: CATALOG.replace('agp = "8.11.0"', 'agp = "9.0.0"'),
+    catalog: CATALOG.replace('agp = "8.11.0"', 'agp = "10.0.0"'),
     modules: { unnamed: native('') },
   })
   assert.throws(
     () => gradleSdkPackages({ appDirectory: app }),
-    /android_sdk_packages_unknown_agp_cmake_default: Android Gradle plugin 9\.0\.0/
+    /android_sdk_packages_unknown_agp_cmake_default: Android Gradle plugin 10\.0\.0/
   )
 })
 
@@ -181,4 +180,19 @@ test('a catalog without the NDK version fails instead of installing nothing', (t
     () => gradleSdkPackages({ appDirectory: app }),
     /android_sdk_packages_missing_version: ndkVersion/
   )
+})
+
+test('SDK 58 installs the API 37.0 platform and verified AGP 9 default CMake', (t) => {
+  const app = fixture(t, {
+    catalog: CATALOG.replace('compileSdk = "36"', 'compileSdk = "37"')
+      .replace('buildTools = "36.0.0"', 'buildTools = "37.0.0"')
+      .replace('agp = "8.11.0"', 'agp = "9.2.1"'),
+    modules: { implicit: native('') },
+  })
+  assert.deepEqual(gradleSdkPackages({ appDirectory: app }), [
+    'ndk;27.1.12297006',
+    'cmake;3.22.1',
+    'build-tools;37.0.0',
+    'platforms;android-37.0',
+  ])
 })

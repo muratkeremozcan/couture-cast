@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 83: Clean garment cutouts.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-83-clean-garment-cutouts
 // Learning path Step 85: Add several photos at once.
@@ -33,6 +35,7 @@ vi.mock('expo-file-system', () => ({
 
     write(bytes: Uint8Array) {
       files.set(this.uri, Uint8Array.from(bytes))
+      return Promise.resolve()
     }
 
     delete() {

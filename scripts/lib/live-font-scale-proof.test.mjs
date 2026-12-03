@@ -1,4 +1,6 @@
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-103-repair-mobile-nightly-home-and-share-witnesses
 // Learning path Step 119: Expo SDK 56 upgrade.
@@ -7,8 +9,6 @@
 // F-00: the oracle judged on recorded and derived hierarchies before it judges any device run.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import { createHash } from 'node:crypto'
-import path from 'node:path'
 import { describe, test } from 'node:test'
 import {
   mountTracker,
@@ -30,30 +30,22 @@ import {
   assertComposerFeedbackStable,
   assertLiveFontProof as assertLiveFontProofRaw,
   captureVolatileKeys,
-  clipKeys,
+  clipKeyEntries,
   maskClockText,
-  HOUR_TOKEN,
   evaluateLiveFontChange as evaluateLiveFontChangeRaw,
   expectedTextRatio,
-  fixExpectedFor,
-  HOUR_LABEL,
   parseBounds,
-  proposedResidualEntry,
   requiredMounts,
-  stageKeys,
   textLayout,
   textProbeSummary,
-  WEATHER_BANNER_MARKER,
-  WEATHER_STALE_TEXT,
-  weatherBannerState,
 } from './live-font-scale-proof.mjs'
-import { createVolatileProofCheck } from './live-font-volatile-proof.mjs'
 
 // F-00i: every capture these specs build gets the healthy probe answer for its nodes, as the
 // nodes stand when the oracle judges them; the text probe specs give their own answers.
 const evaluateLiveFontChange = (change) =>
   evaluateLiveFontChangeRaw(withTextProbes(change))
 const assertLiveFontProof = (change) => assertLiveFontProofRaw(withTextProbes(change))
+const clippingKeys = (checks) => clipKeyEntries(checks).map(([, key]) => key)
 const assertColdControl = ({ base, target, ...rest }) =>
   assertColdControlRaw({
     ...rest,
@@ -119,27 +111,6 @@ const fixedChange = () => ({
   ...bugChange(),
   immediate: correct(stage('immediate')),
   settled: correct(stage('settled')),
-})
-
-describe('fixExpectedFor', () => {
-  test('expects the fix from React Native 0.87.0', () => {
-    assert.equal(fixExpectedFor('0.81.5'), false)
-    assert.equal(fixExpectedFor('0.83.10'), false)
-    // Story 6.15c: SDK 56 (React Native 0.85.3) is still below the fix.
-    assert.equal(fixExpectedFor('0.85.3'), false)
-    assert.equal(fixExpectedFor('0.86.3'), false)
-    assert.equal(fixExpectedFor('0.87.0-rc.0'), false)
-    assert.equal(fixExpectedFor('0.87.0'), true)
-    assert.equal(fixExpectedFor('0.88.1'), true)
-    assert.equal(fixExpectedFor('1.0.0'), true)
-  })
-
-  test('refuses a missing or malformed version', () => {
-    for (const version of [undefined, '', '0.88', 'latest'])
-      assert.throws(() => fixExpectedFor(version), {
-        code: 'live_font_rn_version_required',
-      })
-  })
 })
 
 describe('expected text scaling', () => {
@@ -334,7 +305,7 @@ describe('evaluateLiveFontChange', () => {
     }
     const ios = { ...fixedChange(), platform: 'ios' }
     for (const name of ['before', 'immediate', 'settled'])
-      ios[name].identity = { root: 'root-a1' }
+      ios[name].identity = { root: 'root-a1', scene: 'ios-scene', window: 'ios-window' }
     assert.equal(evaluateLiveFontChange(ios).checks.identity.pass, true)
   })
 
@@ -600,6 +571,38 @@ describe('evaluateLiveFontChange', () => {
     assert.equal(checks.identity.processKept, false)
   })
 
+  test('Step 4 requires a single positive app PID throughout a live change', () => {
+    for (const pid of [null, '', '-', '0', '101 202']) {
+      const change = fixedChange()
+      for (const stage of ['before', 'immediate', 'settled']) change[stage].pid = pid
+      assert.equal(evaluateLiveFontChange(change).checks.identity.processKept, false)
+    }
+  })
+
+  test('Step 4 iOS identity requires the same native scene and window through the React update', () => {
+    const change = fixedChange()
+    change.platform = 'ios'
+    change.updated = { ...change.settled, stage: 'updated' }
+    change.coldUpdated = { ...change.cold }
+    for (const stage of ['before', 'immediate', 'settled', 'updated']) {
+      change[stage].identity = {
+        ...change[stage].identity,
+        scene: 'live-scene',
+        window: 'live-window',
+      }
+    }
+    const identity = () => evaluateLiveFontChange(change).checks.identity
+    assert.equal(identity().pass, true)
+    for (const field of ['scene', 'window']) {
+      const original = change.updated.identity[field]
+      for (const value of [undefined, '', 'another-native-identity']) {
+        change.updated.identity[field] = value
+        assert.equal(identity().pass, false, `updated ${field}: ${value}`)
+      }
+      change.updated.identity[field] = original
+    }
+  })
+
   test('text that leaves its parent is clipped and never fixed', () => {
     const change = fixedChange()
     const node = change.settled.nodes.find((n) => n.id === 'current-condition')
@@ -723,434 +726,28 @@ describe('evaluateLiveFontChange', () => {
 })
 
 describe('assertLiveFontProof', () => {
-  // The stale miss keys of the Story 6.8 Home residual, as the oracle reports them, each with
-  // its stage: every miss of this leg is a cold parity miss.
-  const STALE_KEYS = evaluateLiveFontChange(bugChange())
-    .checks.coldParity.misses.map((miss) => `cold:${miss.key}`)
-    .sort()
-  const TZ = 'America/Chicago'
-  const BANNER = 'out-of-date'
-  // R2-05: the Story 6.8 Home residual as a reviewed baseline would describe it.
-  const BASELINE = {
-    timezone: TZ,
-    weatherBanner: BANNER,
-    staleKeys: STALE_KEYS,
-    clippedKeys: [],
-    review: {
-      verdict: 'known-residual',
-      structuralPass: true,
-      everyMissStale: true,
-      growthFailing: ['current-condition'],
-      controlPass: true,
-      clipsStale: true,
-    },
-  }
-  const attempt =
-    (residualBaseline, timezone = TZ, weatherBanner = BANNER, change = bugChange()) =>
-    () =>
-      assertLiveFontProof({
-        reactNativeVersion: '0.81.5',
-        residualBaseline,
-        timezone,
-        weatherBanner,
-        ...change,
-      })
-  const refused = (pattern) => (error) =>
-    error.code === 'live_font_residual_unapproved' && pattern.test(error.message)
-  const differs = (pattern) => (error) =>
-    error.code === 'live_font_residual_environment_differs' && pattern.test(error.message)
-  const unlabeled = STALE_KEYS.filter((key) => key.startsWith('cold:["",'))
-
-  test('the residual has 41 stale keys, two of them labeled, and no key twice', () => {
-    assert.equal(STALE_KEYS.length, 41)
-    assert.deepEqual(
-      STALE_KEYS.filter((key) => !key.startsWith('cold:["",')),
-      [
-        'cold:["current-condition","t-c63401aba20f"]#0',
-        'cold:["outfit-comfort-notes","t-cf83675a2f00"]#0',
-      ]
-    )
-    const { checks } = evaluateLiveFontChange(bugChange())
-    assert.deepEqual(proposedResidualEntry(checks, bugChange()).staleKeys, STALE_KEYS)
-    assert.equal(new Set(STALE_KEYS).size, 41)
+  test('the original stale layout fails on cold parity and growth', () => {
+    const failure = (error) =>
+      error.code === 'live_font_fix_missing' &&
+      /verdict known-residual; failing coldParity,growth/.test(error.message)
+    assert.throws(() => assertLiveFontProof(bugChange()), failure)
+    assert.equal(assertLiveFontProof(fixedChange()).verdict, 'fixed')
   })
 
-  test('below 0.87 a residual passes only inside its reviewed baseline', () => {
-    const result = attempt(BASELINE)()
-    assert.equal(result.verdict, 'known-residual')
-    assert.equal(result.baselineReview, false)
-    assert.throws(
-      () =>
-        assertLiveFontProof({
-          reactNativeVersion: '0.81.5',
-          timezone: TZ,
-          weatherBanner: BANNER,
-          ...bugChange(),
-        }),
-      refused(/no reviewed baseline/)
-    )
-    // The keys may come in any order; the compare sorts them.
-    assert.doesNotThrow(attempt({ ...BASELINE, staleKeys: [...STALE_KEYS].reverse() }))
-  })
-
-  // TEA, 2026-11-13: an entry approves only in the timezone it was approved in, checked before
-  // its keys.
-  test('an entry approves only in the run timezone, and one with none approves nothing', () => {
-    assert.doesNotThrow(attempt(BASELINE, TZ))
-    assert.throws(
-      attempt(BASELINE, 'Europe/Istanbul'),
-      differs(/baseline timezone America\/Chicago, run timezone Europe\/Istanbul/)
-    )
-    const noZone = { ...BASELINE }
-    delete noZone.timezone
-    assert.throws(attempt(noZone), differs(/baseline timezone missing/))
-    assert.throws(attempt({ ...BASELINE, timezone: '' }), differs(/baseline timezone/))
-    assert.throws(attempt(BASELINE, null), differs(/run timezone missing/))
-    // The timezone is checked first: a wrong one fails there even with broken keys.
-    assert.throws(
-      attempt({ ...BASELINE, staleKeys: 'all' }, 'UTC'),
-      differs(/run timezone UTC/)
-    )
-  })
-
-  // TEA, 2026-11-13: a proposal committed verbatim approves nothing when one of its review facts
-  // breaks the six approval rules, and growth may fail only on a probe the entry names.
-  test('an entry whose review facts break an approval rule approves nothing', () => {
-    const broken = {
-      verdict: 'restored',
-      structuralPass: false,
-      everyMissStale: false,
-      controlPass: false,
-      growthFailing: ['current-temperature'],
-    }
-    for (const [fact, value] of Object.entries(broken))
-      assert.throws(
-        attempt({ ...BASELINE, review: { ...BASELINE.review, [fact]: value } }),
-        refused(new RegExp(`approval rules: ${fact}`)),
-        fact
-      )
-    const withoutReview = { ...BASELINE }
-    delete withoutReview.review
-    assert.throws(attempt(withoutReview), refused(/approval rules/))
-    // current-condition fails growth, and no key names it.
-    assert.throws(
-      attempt({
-        ...BASELINE,
-        staleKeys: STALE_KEYS.filter(
-          (key) => !key.startsWith('cold:["current-condition"')
-        ),
-        review: { ...BASELINE.review, growthFailing: [] },
-      }),
-      refused(/growth fails outside baseline: current-condition/)
-    )
-  })
-
-  // Antigravity r30 item 2: the run's failing growth probes equal the entry's growthFailing as a
-  // sorted multiset, beside each failing probe being an id the keys name.
-  test('an entry whose growthFailing differs from the run, extra or missing, approves nothing', () => {
-    const growing = (growthFailing) => ({
-      ...BASELINE,
-      review: { ...BASELINE.review, growthFailing },
-    })
-    assert.doesNotThrow(attempt(growing(['current-condition'])))
-    // The run fails current-condition and the entry lists no growth failure.
-    assert.throws(
-      attempt(growing([])),
-      refused(
-        /growth failing differs from baseline; failing in run only: current-condition$/
-      )
-    )
-    // outfit-comfort-notes is a key id, so the review facts hold, and the run never fails it.
-    assert.throws(
-      attempt(growing(['current-condition', 'outfit-comfort-notes'])),
-      refused(
-        /growth failing differs from baseline; failing in baseline only: outfit-comfort-notes$/
-      )
-    )
-    // A multiset: the same probe twice is one too many.
-    assert.throws(
-      attempt(growing(['current-condition', 'current-condition'])),
-      refused(/failing in baseline only: current-condition$/)
-    )
-    assert.throws(
-      attempt(growing(['outfit-comfort-notes'])),
-      refused(
-        /failing in run only: current-condition; failing in baseline only: outfit-comfort-notes$/
-      )
-    )
-  })
-
-  // Antigravity r30 item 2: a key keeps its stage, so the same text moving between the cold and
-  // the updated parity is a new residual.
-  test('a key moved from the cold to the updated stage with the same text approves nothing', () => {
-    // The update re-used the 1.0 measurements too: every miss shows in both stages.
-    const twoStage = () => ({
-      ...bugChange(),
-      updated: stage('settled'),
-      coldUpdated: cold(),
-    })
-    const { checks } = evaluateLiveFontChange(twoStage())
-    const proposal = proposedResidualEntry(checks, twoStage())
-    const entry = { ...BASELINE, staleKeys: proposal.staleKeys }
-    assert.equal(entry.staleKeys.length, 82)
-    assert.equal(entry.staleKeys.filter((key) => key.startsWith('updated:')).length, 41)
-    assert.doesNotThrow(attempt(entry, TZ, BANNER, twoStage()))
-    const moved = entry.staleKeys.indexOf(STALE_KEYS[0])
-    const staleKeys = entry.staleKeys.map((key, index) =>
-      index === moved ? key.replace(/^cold:/, 'updated:') : key
-    )
-    // With the stages stripped the two lists are one multiset; with them they differ.
-    const bare = (keys) => keys.map((key) => key.replace(/^(cold|updated):/, '')).sort()
-    assert.deepEqual(bare(staleKeys), bare(entry.staleKeys))
-    const escaped = STALE_KEYS[0].replace(/[[\]]/g, '\\$&')
-    assert.throws(
-      attempt({ ...entry, staleKeys }, TZ, BANNER, twoStage()),
-      refused(
-        new RegExp(
-          `stale key outside baseline: ${escaped}; baseline key no miss hit: updated:.*; 1 extra, 1 missing`
-        )
-      )
-    )
-  })
-
-  // TEA ruling on Antigravity r30 item 1: the out-of-date forecast notice is part of the
-  // environment an entry is approved in, checked before its keys.
-  test('an entry approves only with the run weather banner, as the captures show it', () => {
-    assert.throws(
-      attempt(BASELINE, TZ, 'none'),
-      differs(/baseline weather banner out-of-date, run weather banner none/)
-    )
-    assert.throws(attempt(BASELINE, TZ, null), differs(/run weather banner missing/))
-    const noBanner = { ...BASELINE }
-    delete noBanner.weatherBanner
-    assert.throws(attempt(noBanner), differs(/baseline weather banner missing/))
-    // Checked before the keys: broken keys still fail on the banner.
-    assert.throws(
-      attempt({ ...BASELINE, staleKeys: 'all' }, TZ, 'none'),
-      differs(/run weather banner none/)
-    )
-    // A screen that renders the banner must show the entry's state in its before and settled
-    // captures, whatever state the run says it set up.
-    const showing = (change) => {
-      for (const capture of [
-        change.before,
-        change.immediate,
-        change.settled,
-        change.cold,
-      ]) {
-        capture.controls = [{ id: WEATHER_BANNER_MARKER, bounds: '[42,677][1038,851]' }]
-        capture.nodes.push({
-          id: '',
-          text: WEATHER_STALE_TEXT,
-          bounds: '[81,716][999,812]',
-        })
-      }
-      return change
-    }
-    const banner = () => showing({ ...bugChange(), bannerMarker: WEATHER_BANNER_MARKER })
-    assert.doesNotThrow(attempt(BASELINE, TZ, BANNER, banner()))
-    const plain = { ...bugChange(), bannerMarker: WEATHER_BANNER_MARKER }
-    assert.throws(
-      attempt(BASELINE, TZ, BANNER, plain),
-      differs(/baseline weather banner out-of-date, before capture shows none/)
-    )
-    // The settled screen lost the banner view: its text alone is another state.
-    const lost = banner()
-    lost.settled.controls = []
-    assert.throws(
-      attempt(BASELINE, TZ, BANNER, lost),
-      differs(/baseline weather banner out-of-date, settled capture shows other/)
-    )
-    // The cold capture lost the banner (Antigravity r31): the cold launch is a stage too.
-    const coldLost = banner()
-    coldLost.cold.controls = []
-    coldLost.cold.nodes = coldLost.cold.nodes.filter(
-      (node) => node.text !== WEATHER_STALE_TEXT
-    )
-    assert.throws(
-      attempt(BASELINE, TZ, BANNER, coldLost),
-      differs(/baseline weather banner out-of-date, cold capture shows none/)
-    )
-    // The updated capture is not read: the Community update shows every band, which hides it.
-    const updatedHides = {
-      ...banner(),
-      updated: stage('settled'),
-      coldUpdated: cold(),
-    }
-    const twoStage = proposedResidualEntry(
-      evaluateLiveFontChange(updatedHides).checks,
-      updatedHides
-    )
-    assert.doesNotThrow(
-      attempt({ ...BASELINE, staleKeys: twoStage.staleKeys }, TZ, BANNER, updatedHides)
-    )
-    const quiet = { ...BASELINE, weatherBanner: 'none' }
-    assert.throws(
-      attempt(quiet, TZ, 'none', banner()),
-      differs(/baseline weather banner none, before capture shows out-of-date/)
-    )
-    // A screen without the banner (Home, Settings) is judged on the run's state alone.
-    assert.doesNotThrow(attempt(quiet, TZ, 'none', bugChange()))
-  })
-
-  // TEA ruling on Antigravity r28: rule 6, keys exact. Every stale miss key, duplicates kept,
-  // must be listed, and nothing else.
-  test('an entry with an extra, missing, swapped or miscounted key approves nothing', () => {
-    assert.doesNotThrow(attempt(BASELINE))
-    assert.throws(
-      attempt({ ...BASELINE, staleKeys: [...STALE_KEYS, 'cold:["","Language"]#0'] }),
-      refused(/baseline key no miss hit: cold:\["","Language"\]#0; 0 extra, 1 missing/)
-    )
-    const dropped = unlabeled[3]
-    assert.throws(
-      attempt({ ...BASELINE, staleKeys: STALE_KEYS.filter((key) => key !== dropped) }),
-      refused(
-        new RegExp(
-          `stale key outside baseline: ${dropped.replace(/[[\]]/g, '\\$&')}; 1 extra, 0 missing`
-        )
-      )
-    )
-    // A duplicate of a listed key is one key too many.
-    assert.throws(
-      attempt({ ...BASELINE, staleKeys: [...STALE_KEYS, STALE_KEYS[0]] }),
-      refused(/baseline key no miss hit: .*; 0 extra, 1 missing/)
-    )
-    // Only the key for the failing growth probe: every other miss is outside the entry.
-    assert.throws(
-      attempt({
-        ...BASELINE,
-        staleKeys: ['cold:["current-condition","t-c63401aba20f"]#0'],
-      }),
-      refused(/40 extra, 0 missing/)
-    )
-  })
-
-  // The case the old ids-plus-count entry let through: one unlabeled text traded for another
-  // keeps the ids ('' and the two labeled ones) and the count (41), and must now fail.
-  test('an equal-count swap between unlabeled texts approves nothing', () => {
-    const swapped = STALE_KEYS.map((key) =>
-      key === unlabeled[0] ? 'cold:["","Elsewhere"]#0' : key
-    )
-    assert.equal(swapped.length, STALE_KEYS.length)
-    const ids = (keys) => [
-      ...new Set(keys.map((key) => JSON.parse(key.slice(5, key.lastIndexOf('#')))[0])),
-    ]
-    assert.deepEqual(ids(swapped), ids(STALE_KEYS))
-    assert.throws(
-      attempt({ ...BASELINE, staleKeys: swapped }),
-      refused(
-        /stale key outside baseline: .*baseline key no miss hit: cold:\["","Elsewhere"\]#0/
-      )
-    )
-  })
-
-  test('an entry whose staleKeys is no list of miss keys approves nothing', () => {
-    const shape = /baseline staleKeys must be a list of keys/
-    for (const staleKeys of [undefined, 'all', 41, { 0: STALE_KEYS[0] }])
-      assert.throws(
-        attempt({ ...BASELINE, staleKeys }),
-        refused(shape),
-        String(staleKeys)
-      )
-    for (const member of [
-      7,
-      null,
-      ['', 'Home'],
-      'Home',
-      '["","Home"]',
-      'Home#0',
-      '"x"#0',
-      // A key needs its stage, and only cold: or updated: name one.
-      '["","Home"]#0',
-      'settled:["","Home"]#0',
-      'Cold:["","Home"]#0',
-      'cold:["","Home"]',
-      'cold:Home#0',
-      'cold:"x"#0',
-      'updated:',
-    ])
-      assert.throws(
-        attempt({ ...BASELINE, staleKeys: [...STALE_KEYS, member] }),
-        refused(shape),
-        JSON.stringify(member)
-      )
-    const noKeys = { ...BASELINE }
-    delete noKeys.staleKeys
-    assert.throws(attempt(noKeys), refused(shape))
-  })
-
-  test('the version switch: the residual fails from 0.87, the healthy run passes on both sides', () => {
-    assert.throws(
-      () =>
-        assertLiveFontProof({
-          reactNativeVersion: '0.87.0',
-          residualBaseline: BASELINE,
-          ...bugChange(),
-        }),
-      { code: 'live_font_fix_missing' }
-    )
-    for (const version of ['0.81.5', '0.88.1'])
-      assert.equal(
-        assertLiveFontProof({ reactNativeVersion: version, ...fixedChange() }).verdict,
-        'fixed'
-      )
-  })
-
-  test('a required control off screen fails inside an approved residual', () => {
-    const change = bugChange()
+  test('an off-screen required control fails an otherwise relaid-out screen', () => {
+    const change = fixedChange()
     change.settled.window = '[0,0][1080,2400]'
     change.settled.controls = [{ id: 'tab-settings', bounds: '[810,2410][1080,2520]' }]
     assert.throws(
-      () =>
-        assertLiveFontProof({
-          reactNativeVersion: '0.81.5',
-          residualBaseline: BASELINE,
-          requiredControls: ['tab-settings'],
-          ...change,
-        }),
-      (error) =>
-        error.code === 'live_font_baseline_unexpected' && /controls/.test(error.message)
+      () => assertLiveFontProof({ ...change, requiredControls: ['tab-settings'] }),
+      (error) => error.code === 'live_font_fix_missing' && /controls/.test(error.message)
     )
   })
 
-  test('below 0.87 an early correct relayout passes and flags the baseline for review', () => {
-    for (const reactNativeVersion of ['0.83.10', '0.85.3']) {
-      const result = assertLiveFontProof({ reactNativeVersion, ...fixedChange() })
-      assert.equal(result.verdict, 'fixed')
-      assert.equal(result.baselineReview, true)
-    }
-  })
-
-  test('a restored screen is red at every version', () => {
+  test('a recreated Activity fails even if the text has the right geometry', () => {
     const change = fixedChange()
     change.settled.identity = { ...IDENTITY, activity: 'activity-2' }
-    assert.throws(
-      () => assertLiveFontProof({ reactNativeVersion: '0.81.5', ...change }),
-      {
-        code: 'live_font_baseline_unexpected',
-      }
-    )
-    assert.throws(
-      () => assertLiveFontProof({ reactNativeVersion: '0.88.1', ...change }),
-      {
-        code: 'live_font_fix_missing',
-      }
-    )
-  })
-
-  // Red proof for F-00 (test design): the 6.8 baseline judged as fix-expected must fail on
-  // cold parity and growth.
-  test('from 0.87 the Story 6.8 baseline is red on cold parity and growth', () => {
-    assert.throws(
-      () => assertLiveFontProof({ reactNativeVersion: '0.88.1', ...bugChange() }),
-      (error) =>
-        error.code === 'live_font_fix_missing' &&
-        /verdict known-residual; failing coldParity,growth/.test(error.message)
-    )
-    assert.equal(
-      assertLiveFontProof({ reactNativeVersion: '0.88.1', ...fixedChange() }).verdict,
-      'fixed'
-    )
+    assert.throws(() => assertLiveFontProof(change), { code: 'live_font_fix_missing' })
   })
 })
 
@@ -1278,177 +875,6 @@ describe('composer controls (F-05)', () => {
   })
 })
 
-// TEA ruling on Antigravity r30 item 1: the hourly ribbon labels follow the clock the run starts
-// at, so a residual entry keys them as one token, indexed by place.
-describe('hour labels in residual entry keys', () => {
-  const NNBSP = '\u202f'
-  test('HOUR_LABEL takes only the ribbon format: 1 to 12, a narrow no-break space, AM or PM', () => {
-    for (const label of ['1', '9', '10', '12'].flatMap((hour) => [
-      `${hour}${NNBSP}AM`,
-      `${hour}${NNBSP}PM`,
-    ]))
-      assert.ok(HOUR_LABEL.test(label), label)
-    for (const text of [
-      '1 AM',
-      `1${NNBSP}am`,
-      'Expand (48h)',
-      `10${NNBSP}AM meeting`,
-      'AM',
-      `${NNBSP}AM`,
-      `13${NNBSP}PM`,
-      `0${NNBSP}AM`,
-      `01${NNBSP}AM`,
-      `1:00${NNBSP}AM`,
-      `10:30${NNBSP}PM`,
-      `1${NNBSP}AM `,
-      `1${NNBSP}${NNBSP}AM`,
-      '68°F',
-    ])
-      assert.equal(HOUR_LABEL.test(text), false, JSON.stringify(text))
-  })
-
-  /** A ribbon of hour labels from `first`, one per 100 px, with a temperature under each. */
-  const ribbon = (first, count = 3, { id = '', top = 900 } = {}) => ({
-    nodes: Array.from({ length: count }, (_, index) => [
-      {
-        id,
-        text: `${((first + index - 1) % 12) + 1}${NNBSP}AM`,
-        bounds: `[${index * 100},${top}][${index * 100 + 80},${top + 40}]`,
-      },
-      {
-        id: '',
-        text: '68°F',
-        bounds: `[${index * 100},${top + 50}][${index * 100 + 80},${top + 90}]`,
-      },
-    ]).flat(),
-  })
-  const keyOf = (id, text, n = 0) => `${JSON.stringify([id, text])}#${n}`
-  const checksMissing = (keys) => ({
-    coldParity: { misses: keys.map((key) => ({ key })) },
-  })
-
-  test('an hour label becomes <hour> with its place among the hour labels, other text stays', () => {
-    const settled = ribbon(1)
-    const keys = stageKeys(
-      checksMissing([
-        keyOf('', `1${NNBSP}AM`),
-        keyOf('', `3${NNBSP}AM`),
-        keyOf('', '68°F', 2),
-      ]),
-      { settled }
-    )
-    assert.deepEqual(keys, [
-      'cold:["","68°F"]#2',
-      'cold:["","<hour>"]#0',
-      'cold:["","<hour>"]#2',
-    ])
-    // A stale hour label is still a stale key: the masked key keeps one entry per miss.
-    assert.equal(keys.filter((key) => key.includes('<hour>')).length, 2)
-  })
-
-  test('the same misses an hour later give the same keys; a moved or extra miss does not', () => {
-    const at1 = stageKeys(
-      checksMissing([keyOf('', `1${NNBSP}AM`), keyOf('', `3${NNBSP}AM`)]),
-      { settled: ribbon(1) }
-    )
-    const at2 = stageKeys(
-      checksMissing([keyOf('', `2${NNBSP}AM`), keyOf('', `4${NNBSP}AM`)]),
-      { settled: ribbon(2) }
-    )
-    assert.deepEqual(at2, at1)
-    // The second label stale in place of the third is another position.
-    const moved = stageKeys(
-      checksMissing([keyOf('', `2${NNBSP}AM`), keyOf('', `3${NNBSP}AM`)]),
-      { settled: ribbon(2) }
-    )
-    assert.deepEqual(moved, ['cold:["","<hour>"]#0', 'cold:["","<hour>"]#1'])
-    assert.notDeepEqual(moved, at1)
-    const more = stageKeys(
-      checksMissing([
-        keyOf('', `2${NNBSP}AM`),
-        keyOf('', `3${NNBSP}AM`),
-        keyOf('', `4${NNBSP}AM`),
-      ]),
-      { settled: ribbon(2) }
-    )
-    assert.equal(more.length, 3)
-  })
-
-  test('repeated hour texts get distinct indexes in screen order, whatever the node order', () => {
-    // An expanded 48 h ribbon shows 1 AM twice: two rows, same text, #0 and #1 as parity keys.
-    const twoRows = {
-      nodes: [...ribbon(1, 2, { top: 1200 }).nodes, ...ribbon(1, 2, { top: 900 }).nodes],
-    }
-    const misses = checksMissing([
-      keyOf('', `1${NNBSP}AM`, 1),
-      keyOf('', `2${NNBSP}AM`, 0),
-    ])
-    const keys = stageKeys(misses, { settled: twoRows })
-    // Row one (top 900) holds <hour>#0 and #1, row two #2 and #3; the second 1 AM is #2.
-    assert.deepEqual(keys, ['cold:["","<hour>"]#1', 'cold:["","<hour>"]#2'])
-    const shuffled = { nodes: [...twoRows.nodes].reverse() }
-    assert.deepEqual(stageKeys(misses, { settled: shuffled }), keys)
-    // Indexes count per testID.
-    const labeled = {
-      nodes: [...ribbon(1, 2).nodes, ...ribbon(5, 1, { id: 'x', top: 1500 }).nodes],
-    }
-    assert.deepEqual(
-      stageKeys(checksMissing([keyOf('x', `5${NNBSP}AM`), keyOf('', `2${NNBSP}AM`)]), {
-        settled: labeled,
-      }),
-      ['cold:["","<hour>"]#1', 'cold:["x","<hour>"]#0']
-    )
-  })
-
-  test('each stage masks against its own capture and keeps its prefix', () => {
-    const checks = {
-      coldParity: { misses: [{ key: keyOf('', `1${NNBSP}AM`) }] },
-      postUpdateParity: { misses: [{ key: keyOf('', `3${NNBSP}AM`) }] },
-    }
-    assert.deepEqual(stageKeys(checks, { settled: ribbon(1), updated: ribbon(2) }), [
-      'cold:["","<hour>"]#0',
-      'updated:["","<hour>"]#1',
-    ])
-  })
-
-  test('a miss the capture does not hold fails loudly', () => {
-    assert.throws(
-      () => stageKeys(checksMissing([keyOf('', `9${NNBSP}AM`)]), { settled: ribbon(1) }),
-      { code: 'live_font_miss_capture_required' }
-    )
-    assert.throws(() => stageKeys(checksMissing([keyOf('', 'Home')]), {}), {
-      code: 'live_font_miss_capture_required',
-    })
-  })
-})
-
-describe('weatherBannerState', () => {
-  const marker = { id: WEATHER_BANNER_MARKER, bounds: '[42,677][1038,851]' }
-  const text = { id: '', text: WEATHER_STALE_TEXT, bounds: '[81,716][999,812]' }
-  test('reads out-of-date, none or other from the banner view and its text', () => {
-    assert.equal(weatherBannerState({ controls: [marker], nodes: [text] }), 'out-of-date')
-    assert.equal(
-      weatherBannerState({
-        controls: [marker],
-        nodes: [],
-        fullText: [JSON.stringify(['', WEATHER_STALE_TEXT])],
-      }),
-      'out-of-date'
-    )
-    assert.equal(weatherBannerState({ controls: [], nodes: [] }), 'none')
-    assert.equal(weatherBannerState(undefined), 'none')
-    // The banner with another reason, or the text without the banner view.
-    assert.equal(
-      weatherBannerState({
-        controls: [marker],
-        nodes: [{ ...text, text: 'Add your location to see looks near you.' }],
-      }),
-      'other'
-    )
-    assert.equal(weatherBannerState({ controls: [], nodes: [text] }), 'other')
-  })
-})
-
 // F-00i (TD-01, TEA review of 2026-11-14): clipping judged by the laid-out text. Each capture
 // gets the healthy probe answer for its nodes; a case then changes the records it is about.
 describe('text layout clipping (F-00i)', () => {
@@ -1495,34 +921,7 @@ describe('text layout clipping (F-00i)', () => {
     overflow(change.settled, CONDITION)
     return change
   }
-  const ENTRY = {
-    timezone: 'America/Chicago',
-    weatherBanner: 'out-of-date',
-    staleKeys: evaluateLiveFontChangeRaw(residualChange())
-      .checks.coldParity.misses.map((miss) => `cold:${miss.key}`)
-      .sort(),
-    clippedKeys: [CONDITION_CLIP],
-    review: {
-      verdict: 'known-residual',
-      structuralPass: true,
-      everyMissStale: true,
-      growthFailing: ['current-condition'],
-      controlPass: true,
-      clipsStale: true,
-    },
-  }
-  const prove =
-    (change, residualBaseline = ENTRY, reactNativeVersion = '0.81.5') =>
-    () =>
-      assertLiveFontProofRaw({
-        reactNativeVersion,
-        residualBaseline,
-        timezone: 'America/Chicago',
-        weatherBanner: 'out-of-date',
-        ...change,
-      })
-  const refused = (pattern) => (error) =>
-    error.code === 'live_font_residual_unapproved' && pattern.test(error.message)
+  const prove = (change) => () => assertLiveFontProofRaw(change)
   const layoutClips = (check) =>
     check.clipped.filter((entry) => entry.reason === 'clipped_by_layout')
 
@@ -1545,13 +944,10 @@ describe('text layout clipping (F-00i)', () => {
     const within = withAll(fixedChange())
     overflow(within.settled, TEMPERATURE, 2)
     assert.equal(evaluateLiveFontChangeRaw(within).verdict, 'fixed')
-    // Both versions fail on it.
+    // A strict live proof fails on it.
     const clipped = withAll(fixedChange())
     overflow(clipped.settled, TEMPERATURE)
-    assert.throws(prove(clipped, undefined, '0.88.1'), { code: 'live_font_fix_missing' })
-    assert.throws(prove(clipped, undefined, '0.81.5'), {
-      code: 'live_font_baseline_unexpected',
-    })
+    assert.throws(prove(clipped), { code: 'live_font_fix_missing' })
   })
 
   test('a text a scroll viewport cuts is no clip; an overflow-hidden container in the scroll content is', () => {
@@ -1646,8 +1042,7 @@ describe('text layout clipping (F-00i)', () => {
         invisible: 2,
       },
     ])
-    for (const version of ['0.81.5', '0.88.1'])
-      assert.throws(prove(settled, undefined, version), { code: 'live_font_text_hidden' })
+    assert.throws(prove(settled), { code: 'live_font_text_hidden' })
     // After the update, against the cold launch's update.
     const update = withAll({
       ...fixedChange(),
@@ -1836,7 +1231,7 @@ describe('text layout clipping (F-00i)', () => {
       layoutClips(checks.clipping).map((entry) => [entry.via, entry.key, entry.text]),
       [['behind', null, TEMPERATURE]]
     )
-    assert.deepEqual(clipKeys(checks), [], 'no key, so no entry can list it')
+    assert.deepEqual(clippingKeys(checks), [], 'no key, so no entry can list it')
     // Scrolled away behind the dialog, it is not judged.
     Object.assign(recordFor(clipped.settled, TEMPERATURE), {
       visibleRect: null,
@@ -1921,7 +1316,7 @@ describe('text layout clipping (F-00i)', () => {
       [[`["","${shared}"]#0`, [0, 1]]]
     )
     assert.equal(
-      clipKeys(checks).filter((key) => key.endsWith(`["","${shared}"]#0`)).length,
+      clippingKeys(checks).filter((key) => key.endsWith(`["","${shared}"]#0`)).length,
       1
     )
   })
@@ -1992,7 +1387,7 @@ describe('text layout clipping (F-00i)', () => {
       [['hidden', BELOW.text, [1]]]
     )
     assert.equal(verdict, 'unexpected')
-    assert.throws(prove(change, undefined, '0.88.1'), { code: 'live_font_fix_missing' })
+    assert.throws(prove(change), { code: 'live_font_fix_missing' })
   })
 
   test('a text the cold launch shows on page 1 that the live screen draws only at opacity 0 there fails', () => {
@@ -2012,7 +1407,7 @@ describe('text layout clipping (F-00i)', () => {
         invisible: 1,
       },
     ])
-    assert.throws(prove(change, undefined, '0.81.5'), { code: 'live_font_text_hidden' })
+    assert.throws(prove(change), { code: 'live_font_text_hidden' })
     // Drawn at opacity 0 on page 1 at the cold launch too, it is the app's own state.
     pageRecord(change.cold, BELOW.text).opacity = 0
     change.cold.pages[1].nodes = change.cold.pages[1].nodes.filter(
@@ -2090,7 +1485,7 @@ describe('text layout clipping (F-00i)', () => {
       [[TEMPERATURE, 2]]
     )
     assert.equal(checks.fullText.pass, false, 'and lost text fails too')
-    assert.throws(prove(change, undefined, '0.88.1'), { code: 'live_font_text_hidden' })
+    assert.throws(prove(change), { code: 'live_font_text_hidden' })
   })
 
   test('a page whose answer does not pair fails the leg', () => {
@@ -2105,7 +1500,7 @@ describe('text layout clipping (F-00i)', () => {
       checks.textProbe.stages['settled.page1'].code,
       'live_font_text_probe_unmatched'
     )
-    assert.throws(prove(change, undefined, '0.88.1'), {
+    assert.throws(prove(change), {
       code: 'live_font_text_probe_unmatched',
     })
   })
@@ -2149,7 +1544,7 @@ describe('text layout clipping (F-00i)', () => {
       layoutClips(checks.clipping).map((entry) => [entry.via, entry.text]),
       [['hidden', 'Collapsed']]
     )
-    assert.deepEqual(clipKeys(checks), [], 'a hidden record has no key to list')
+    assert.deepEqual(clippingKeys(checks), [], 'a hidden record has no key to list')
     const scrolled = withAll(fixedChange())
     scrolled.settled.textProbe.records.push(
       probeRecord('android', 'Far below', [42, 3000, 400, 3050], {
@@ -2181,7 +1576,7 @@ describe('text layout clipping (F-00i)', () => {
     assert.equal(evaluateLiveFontChangeRaw(change).verdict, 'unexpected')
   })
 
-  test('a volatile record clipped fails at every version and never goes in clippedKeys', () => {
+  test('a clipped volatile record fails and has no stable clipping key', () => {
     const change = staleClipChange()
     change.settled.volatileRegions = ['[0,3000][1080,3200]']
     change.settled.textProbe.records.push(
@@ -2191,74 +1586,19 @@ describe('text layout clipping (F-00i)', () => {
     )
     const { checks, verdict } = evaluateLiveFontChangeRaw(change)
     assert.equal(verdict, 'unexpected')
-    assert.deepEqual(clipKeys(checks), [CONDITION_CLIP])
-    assert.throws(prove(change), { code: 'live_font_baseline_unexpected' })
-    assert.throws(prove(change, ENTRY, '0.88.1'), { code: 'live_font_fix_missing' })
-    // Unclipped, the volatile record is out of matching and the residual approves.
+    assert.deepEqual(clippingKeys(checks), [CONDITION_CLIP])
+    assert.throws(prove(change), { code: 'live_font_fix_missing' })
     change.settled.textProbe.records.at(-1).contentRect = [81, 3050, 999, 3100]
-    assert.equal(prove(change)().verdict, 'known-residual')
+    assert.equal(evaluateLiveFontChangeRaw(change).verdict, 'known-residual')
+    assert.throws(prove(change), { code: 'live_font_fix_missing' })
   })
 
-  test('below 0.87 a stale box clip passes as an exact clippedKeys key', () => {
-    const { checks } = evaluateLiveFontChangeRaw(staleClipChange())
-    const [clip] = layoutClips(checks.clipping)
-    assert.deepEqual(
-      [clip.key, clip.stale, clip.staleBox, clip.height, clip.baseHeight],
-      [`["current-condition","${CONDITION}"]#0`, true, true, 51, 51]
-    )
-    assert.equal(prove(staleClipChange())().verdict, 'known-residual')
-    // The run's proposal carries the clip and the seventh fact.
-    const proposal = proposedResidualEntry(checks, staleClipChange())
-    assert.deepEqual(proposal.clippedKeys, [CONDITION_CLIP])
-    assert.equal(proposal.review.clipsStale, true)
-    assert.deepEqual(proposal.staleKeys, ENTRY.staleKeys)
-  })
-
-  test('each clippedKeys fail mode approves nothing', () => {
-    assert.throws(
-      prove(staleClipChange(), { ...ENTRY, clippedKeys: [] }),
-      refused(/clip outside clippedKeys: staleBox:cold:\["current-condition"/)
-    )
-    assert.throws(
-      prove(staleClipChange(), {
-        ...ENTRY,
-        clippedKeys: [CONDITION_CLIP, CONDITION_CLIP],
-      }),
-      refused(/clipped key does not clip: staleBox:cold:\["current-condition"/)
-    )
-    assert.throws(prove(residualChange(), ENTRY), refused(/clipped key does not clip/))
-    // A listed key that is not stale, even beside the right one.
-    const notStale = `staleBox:cold:["current-temperature","${TEMPERATURE}"]#0`
-    assert.throws(
-      prove(staleClipChange(), { ...ENTRY, clippedKeys: [CONDITION_CLIP, notStale] }),
-      refused(/clipped key not in staleKeys: staleBox:cold:\["current-temperature"/)
-    )
-    // An updated-stage key for a cold-stage clip.
-    assert.throws(
-      prove(staleClipChange(), {
-        ...ENTRY,
-        clippedKeys: [CONDITION_CLIP.replace('cold:', 'updated:')],
-      }),
-      refused(/clipped key not in staleKeys: staleBox:updated:/)
-    )
-    for (const bad of [
-      '["current-condition"]#0',
-      'cold:nonsense',
-      42,
-      'staleBox:cold:["",""]#0>["x","y"]#0',
-      // A key without its face, or with a face that is none of the two.
-      CONDITION_KEY,
-      `noFace:${CONDITION_KEY}`,
-    ])
-      assert.throws(
-        prove(staleClipChange(), { ...ENTRY, clippedKeys: [bad] }),
-        refused(/baseline clippedKeys must be a list of clip keys/),
-        String(bad)
-      )
-    assert.throws(
-      prove(staleClipChange(), { ...ENTRY, clippedKeys: 'all' }),
-      refused(/clippedKeys must be a list/)
-    )
+  test('the original stale box clip remains visible in strict rejection evidence', () => {
+    const change = staleClipChange()
+    const { checks, verdict } = evaluateLiveFontChangeRaw(change)
+    assert.equal(verdict, 'known-residual')
+    assert.deepEqual(clippingKeys(checks), [CONDITION_CLIP])
+    assert.throws(prove(change), { code: 'live_font_fix_missing' })
   })
 
   test('a clip of a key that is not stale is unexpected, listed or not', () => {
@@ -2267,12 +1607,7 @@ describe('text layout clipping (F-00i)', () => {
     const { checks, verdict } = evaluateLiveFontChangeRaw(change)
     assert.equal(verdict, 'unexpected')
     assert.equal(layoutClips(checks.clipping)[0].stale, false)
-    const listed = {
-      ...ENTRY,
-      clippedKeys: [`staleBox:cold:["current-temperature","${TEMPERATURE}"]#0`],
-    }
-    assert.throws(prove(change, listed), { code: 'live_font_baseline_unexpected' })
-    assert.equal(proposedResidualEntry(checks, change).review.clipsStale, false)
+    assert.throws(prove(change), { code: 'live_font_fix_missing' })
   })
 
   test('the stale box is computed: a clipped box at another height than the starting-scale cold launch is unexpected', () => {
@@ -2292,7 +1627,7 @@ describe('text layout clipping (F-00i)', () => {
       [[true, false, 63, 51]]
     )
     assert.equal(verdict, 'unexpected')
-    assert.throws(prove(change), { code: 'live_font_baseline_unexpected' })
+    assert.throws(prove(change), { code: 'live_font_fix_missing' })
     // Without the cold launch at the starting scale nothing proves the box stale.
     const noBase = staleClipChange()
     delete noBase.coldBefore
@@ -2312,71 +1647,40 @@ describe('text layout clipping (F-00i)', () => {
     shorten(baseDiffers.coldBase)
     const [kept] = layoutClips(evaluateLiveFontChangeRaw(baseDiffers).checks.clipping)
     assert.deepEqual([kept.staleBox, kept.baseHeight], [true, 51])
-    assert.equal(prove(baseDiffers)().verdict, 'known-residual')
+    assert.throws(prove(baseDiffers), { code: 'live_font_fix_missing' })
     const startDiffers = staleClipChange()
     shorten(startDiffers.coldBefore)
     const [lost] = layoutClips(evaluateLiveFontChangeRaw(startDiffers).checks.clipping)
     assert.deepEqual([lost.staleBox, lost.baseHeight], [false, 40])
-    assert.throws(prove(startDiffers), { code: 'live_font_baseline_unexpected' })
+    assert.throws(prove(startDiffers), { code: 'live_font_fix_missing' })
   })
 
-  test('from 0.87 any clip fails, an approved stale one included', () => {
+  test('the live proof rejects the original stale clip', () => {
     assert.throws(
-      prove(staleClipChange(), ENTRY, '0.87.0'),
+      prove(staleClipChange()),
       (error) => error.code === 'live_font_fix_missing' && /clipping/.test(error.message)
     )
   })
 
-  // TEA ruling 2026-11-14: every entry is proposed again on the F-00i harness.
-  test('an entry from before the amendment approves nothing, whether or not the run clips', () => {
-    const old = { ...ENTRY, review: { ...ENTRY.review } }
-    delete old.clippedKeys
-    delete old.review.clipsStale
-    for (const change of [staleClipChange(), residualChange()])
-      assert.throws(
-        prove(change, old),
-        refused(/entry predates the TD-05 clip amendment .*approves nothing/)
-      )
-    // The amended entry with no clips approves the clean run.
-    const none = { ...ENTRY, clippedKeys: [] }
-    assert.equal(prove(residualChange(), none)().verdict, 'known-residual')
-    // Half an amendment approves nothing.
-    const noFact = { ...ENTRY, review: { ...ENTRY.review } }
-    delete noFact.review.clipsStale
-    assert.throws(prove(staleClipChange(), noFact), refused(/approval rules: clipsStale/))
-    const noList = { ...ENTRY }
-    delete noList.clippedKeys
-    assert.throws(prove(staleClipChange(), noList), refused(/clippedKeys must be a list/))
+  test('a capture whose probe answer is missing or does not pair fails the leg', () => {
+    const missing = withAll(fixedChange())
+    delete missing.settled.textProbe
     assert.throws(
-      prove(staleClipChange(), {
-        ...ENTRY,
-        review: { ...ENTRY.review, clipsStale: false },
-      }),
-      refused(/approval rules: clipsStale/)
+      prove(missing),
+      (error) =>
+        error.code === 'live_font_text_probe_missing' && /settled/.test(error.message)
     )
-  })
-
-  test('a capture whose probe answer is missing or does not pair fails the leg at every version', () => {
-    for (const version of ['0.81.5', '0.88.1']) {
-      const missing = withAll(fixedChange())
-      delete missing.settled.textProbe
-      assert.throws(
-        prove(missing, undefined, version),
-        (error) =>
-          error.code === 'live_font_text_probe_missing' && /settled/.test(error.message)
-      )
-      // The mutant: the probe reports nothing for one node.
-      const silent = withAll(fixedChange())
-      silent.settled.textProbe.records = silent.settled.textProbe.records.filter(
-        (record) => record.text !== CONDITION
-      )
-      assert.throws(
-        prove(silent, undefined, version),
-        (error) =>
-          error.code === 'live_font_text_probe_unmatched' &&
-          error.message.includes(CONDITION)
-      )
-    }
+    // The mutant: the probe reports nothing for one node.
+    const silent = withAll(fixedChange())
+    silent.settled.textProbe.records = silent.settled.textProbe.records.filter(
+      (record) => record.text !== CONDITION
+    )
+    assert.throws(
+      prove(silent),
+      (error) =>
+        error.code === 'live_font_text_probe_unmatched' &&
+        error.message.includes(CONDITION)
+    )
   })
 
   test('F-01: a cold launch with a layout clip fails the control; its own ellipsis does not', () => {
@@ -2447,7 +1751,7 @@ describe('text layout clipping (F-00i)', () => {
       entry.face,
     ])
 
-  test('the second face: a fresh box around content of the starting scale height is staleContent and approves', () => {
+  test('the second face: a fresh box around content of the starting scale height is staleContent and fails', () => {
     assert.equal(evaluateLiveFontChangeRaw(returnLeg()).verdict, 'fixed')
     const change = secondFace()
     const { checks, verdict } = evaluateLiveFontChangeRaw(change)
@@ -2458,18 +1762,9 @@ describe('text layout clipping (F-00i)', () => {
       'the face records which launch the content kept'
     )
     assert.equal(verdict, 'known-residual')
-    // Its parity passes, so it lists no stale key.
-    const proposal = proposedResidualEntry(checks, change)
-    assert.deepEqual([proposal.staleKeys, proposal.clippedKeys], [[], [SECOND_FACE]])
-    assert.equal(proposal.review.clipsStale, true)
-    const entry = {
-      ...ENTRY,
-      staleKeys: [],
-      clippedKeys: [SECOND_FACE],
-      review: { ...ENTRY.review, growthFailing: [] },
-    }
-    assert.equal(prove(change, entry)().verdict, 'known-residual')
-    assert.throws(prove(change, { ...entry, clippedKeys: [] }), refused(/clip outside/))
+    assert.equal(checks.coldParity.pass, true)
+    assert.deepEqual(clippingKeys(checks), [SECOND_FACE])
+    assert.throws(prove(change), { code: 'live_font_fix_missing' })
   })
 
   // TEA r44 P1-2 (PROBE_2A): the second face needs a vertical clip and a content height the
@@ -2486,7 +1781,7 @@ describe('text layout clipping (F-00i)', () => {
     ]
     assert.deepEqual(faceOf(sideways), [[TEMPERATURE, false, false, null]])
     assert.equal(evaluateLiveFontChangeRaw(sideways).verdict, 'unexpected')
-    assert.throws(prove(sideways), { code: 'live_font_baseline_unexpected' })
+    assert.throws(prove(sideways), { code: 'live_font_fix_missing' })
     // Cut at the bottom, with a content height both cold launches share: no face either.
     const kept = returnLeg()
     for (const capture of [kept.coldBefore, kept.cold, kept.settled]) {
@@ -2515,7 +1810,7 @@ describe('text layout clipping (F-00i)', () => {
     ]
     assert.deepEqual(faceOf(change), [[CONDITION, false, false, null]])
     assert.equal(evaluateLiveFontChangeRaw(change).verdict, 'unexpected')
-    assert.throws(prove(change), { code: 'live_font_baseline_unexpected' })
+    assert.throws(prove(change), { code: 'live_font_fix_missing' })
   })
 
   // TEA r44 P1-2, the mirror for the first face.
@@ -2531,7 +1826,7 @@ describe('text layout clipping (F-00i)', () => {
     target.contentRect = target.viewRect
     const [clip] = layoutClips(evaluateLiveFontChangeRaw(change).checks.clipping)
     assert.deepEqual([clip.stale, clip.staleBox, clip.face], [true, false, null])
-    assert.throws(prove(change), { code: 'live_font_baseline_unexpected' })
+    assert.throws(prove(change), { code: 'live_font_fix_missing' })
   })
 
   // Android Release 0027bf63, Settings 1.0 to 1.5: Interface palettes, shown only on pages 1 to
@@ -2550,7 +1845,7 @@ describe('text layout clipping (F-00i)', () => {
   }
   const PAGE_ONLY = `staleBox:cold:["","${BELOW.text}"]#0`
 
-  test('a stale box clip of a text only later pages show is the first face and approves without a stale key', () => {
+  test('a stale box clip of a text only later pages show is the first face and fails without a parity key', () => {
     const change = pageOnlyChange()
     const { checks, verdict } = evaluateLiveFontChangeRaw(change)
     const [clip] = layoutClips(checks.clipping)
@@ -2559,20 +1854,8 @@ describe('text layout clipping (F-00i)', () => {
       [`["","${BELOW.text}"]#0`, null, [1], true, 'staleBox']
     )
     assert.equal(verdict, 'known-residual')
-    const proposal = proposedResidualEntry(checks, change)
-    assert.deepEqual(proposal.clippedKeys, [PAGE_ONLY])
-    assert.equal(proposal.review.clipsStale, true)
-    assert.equal(proposal.staleKeys.includes(`cold:["","${BELOW.text}"]#0`), false)
-    const entry = { ...ENTRY, clippedKeys: [PAGE_ONLY] }
-    assert.equal(prove(change, entry)().verdict, 'known-residual')
-    // The same key on a page 0 text still needs its stale key.
-    assert.throws(
-      prove(staleClipChange(), {
-        ...ENTRY,
-        staleKeys: ENTRY.staleKeys.filter((key) => key !== CONDITION_KEY),
-      }),
-      { code: 'live_font_residual_unapproved' }
-    )
+    assert.deepEqual(clippingKeys(checks), [PAGE_ONLY])
+    assert.throws(prove(change), { code: 'live_font_fix_missing' })
   })
 
   // TEA ruling r47 (r45 P2-2, PROBE_1C): a later-page stale box needs its content at the target
@@ -2585,8 +1868,8 @@ describe('text layout clipping (F-00i)', () => {
       [clip.staleBox, clip.boxMiss, clip.contentAtTarget, clip.stale, clip.face],
       [true, true, false, false, null]
     )
-    assert.throws(prove(change, { ...ENTRY, clippedKeys: [PAGE_ONLY] }), {
-      code: 'live_font_baseline_unexpected',
+    assert.throws(prove(change), {
+      code: 'live_font_fix_missing',
     })
   })
 
@@ -2594,8 +1877,8 @@ describe('text layout clipping (F-00i)', () => {
     const change = pageOnlyChange(50)
     const [clip] = layoutClips(evaluateLiveFontChangeRaw(change).checks.clipping)
     assert.deepEqual([clip.stale, clip.staleBox, clip.face], [false, false, null])
-    assert.throws(prove(change, { ...ENTRY, clippedKeys: [PAGE_ONLY] }), {
-      code: 'live_font_baseline_unexpected',
+    assert.throws(prove(change), {
+      code: 'live_font_fix_missing',
     })
     // Within the tolerance of both the starting box (50) and the target box (53): a box that
     // already has the target height is no miss, however near the starting one.
@@ -2629,8 +1912,8 @@ describe('text layout clipping (F-00i)', () => {
         name
       )
     assert.equal(verdict, 'unexpected')
-    assert.throws(prove(change), { code: 'live_font_baseline_unexpected' })
-    assert.throws(prove(change, ENTRY, '0.88.1'), { code: 'live_font_fix_missing' })
+    assert.throws(prove(change), { code: 'live_font_fix_missing' })
+    assert.throws(prove(change), { code: 'live_font_fix_missing' })
     // The cold control inspects it at either scale.
     const target = pushedOff(
       probed(correct({ ...stage('before'), stage: 'cold' }, { fontScale: 1.5 }))
@@ -2710,15 +1993,8 @@ describe('text layout clipping (F-00i)', () => {
     assert.deepEqual(sourceOf(change), [[CONDITION, 'staleContent', 'before']])
     const { checks, verdict } = evaluateLiveFontChangeRaw(change)
     assert.equal(verdict, 'known-residual')
-    const proposal = proposedResidualEntry(checks, change)
-    assert.deepEqual(proposal.clippedKeys, [SECOND_FACE])
-    const entry = {
-      ...ENTRY,
-      staleKeys: [],
-      clippedKeys: [SECOND_FACE],
-      review: { ...ENTRY.review, growthFailing: [] },
-    }
-    assert.equal(prove(change, entry)().verdict, 'known-residual')
+    assert.deepEqual(clippingKeys(checks), [SECOND_FACE])
+    assert.throws(prove(change), { code: 'live_font_fix_missing' })
   })
 
   test('content that matches the before capture is no face when before matches the target launch', () => {
@@ -2773,7 +2049,7 @@ describe('text layout clipping (F-00i)', () => {
       cut.contentRect[3],
     ]
     assert.deepEqual(sourceOf(sideways), [[CONDITION, null, null]])
-    assert.throws(prove(sideways), { code: 'live_font_baseline_unexpected' })
+    assert.throws(prove(sideways), { code: 'live_font_fix_missing' })
     const relaid = carriedOver()
     recordFor(relaid.settled, CONDITION).lineCount = 2
     assert.deepEqual(sourceOf(relaid), [[CONDITION, null, null]])
@@ -2846,7 +2122,7 @@ describe('text layout clipping (F-00i)', () => {
       text === '\u2601\ufe0f' ? [100, 999, 200, 1091] : GLYPHS[text][1]
     )
     assert.deepEqual(glyphFaces(fresh)[0], ['\u2601\ufe0f', null, null])
-    assert.throws(prove(fresh), { code: 'live_font_baseline_unexpected' })
+    assert.throws(prove(fresh), { code: 'live_font_fix_missing' })
     const relaid = glyphLeg()
     recordFor(relaid.settled, '\u21c4').lineCount = 2
     assert.deepEqual(glyphFaces(relaid)[1], ['\u21c4', null, null])
@@ -2866,7 +2142,7 @@ describe('text layout clipping (F-00i)', () => {
       record.contentRect[3],
     ]
     assert.deepEqual(faceOf(squeezed), [[CONDITION, false, false, null]])
-    assert.throws(prove(squeezed), { code: 'live_font_baseline_unexpected' })
+    assert.throws(prove(squeezed), { code: 'live_font_fix_missing' })
     // The whole layout kept, width included, is the second face.
     const kept = secondFace()
     recordFor(kept.coldBefore, CONDITION).lineCount = 2
@@ -2913,11 +2189,8 @@ describe('text layout clipping (F-00i)', () => {
       [VOLATILE_KEY, 'volatile', true, true, true, 'staleBox']
     )
     assert.equal(verdict, 'known-residual')
-    const proposal = proposedResidualEntry(checks, change)
-    assert.deepEqual(proposal.clippedKeys, [VOLATILE_CLIP])
-    for (const stage of ['before', 'settled', 'coldBefore', 'cold'])
-      assert.deepEqual(proposal.volatileKeys[stage], [VOLATILE_KEY], stage)
-    // Written with each capture for a later two-run diff.
+    assert.deepEqual(clippingKeys(checks), [VOLATILE_CLIP])
+    assert.throws(prove(change), { code: 'live_font_fix_missing' })
     assert.deepEqual(textProbeSummary(change.settled, 'android').volatileKeys, [
       VOLATILE_KEY,
     ])
@@ -2932,380 +2205,7 @@ describe('text layout clipping (F-00i)', () => {
         [VOLATILE_KEY, false, null],
         skip
       )
-      assert.throws(prove(change), { code: 'live_font_baseline_unexpected' }, skip)
-    }
-  })
-
-  // TEA ruling r47 (r45 P2-1): the proof names committed runs; the harness reads them at HEAD
-  // and recomputes their keys, so nothing the entry states is trusted.
-  const SHA_A = 'a'.repeat(40)
-  /**
-   * A fake repository at HEAD: path to bytes, the commits HEAD descends from, and the shas whose
-   * recomputed live-font inputs differ from HEAD's.
-   */
-  const repository = () => {
-    const files = new Map()
-    const changedShas = new Set()
-    const commits = new Set([SHA_A])
-    return {
-      files,
-      changedShas,
-      commits,
-      read: (file) => (files.has(file) ? Buffer.from(files.get(file)) : null),
-      ancestor: (sha) => commits.has(sha),
-      changed: (sha) => (changedShas.has(sha) ? [{ path: 'apps/mobile' }] : []),
-    }
-  }
-  /** Writes the run's capture hash list from the captures it holds now, under `sha`. */
-  const rehash = (repo, dir, sha = SHA_A) => {
-    const captures = {}
-    for (const [file, bytes] of repo.files)
-      if (file.startsWith(`${dir}/community-`))
-        captures[file.slice(dir.length + 1, -'.json'.length)] = createHash('sha256')
-          .update(Buffer.from(bytes))
-          .digest('hex')
-    repo.files.set(
-      `${dir}/capture-hashes.json`,
-      JSON.stringify({ version: 1, leg: 'live-font', sha, captures })
-    )
-  }
-  /** Commits `change`'s captures as one run under `dir`, as launch `launch`, at `sha`. */
-  const commitRun = (
-    repo,
-    change,
-    dir,
-    { launch, sha = SHA_A, manifestAt = 'root' } = {}
-  ) => {
-    const evidence = {}
-    for (const [index, stage] of ['before', 'settled', 'coldBefore', 'cold'].entries()) {
-      const name = `community-${String(index + 1).padStart(3, '0')}-${stage.toLowerCase()}-1`
-      evidence[stage] = name
-      const capture = {
-        ...change[stage],
-        // A process id per launch and stage, digits as the runners write them.
-        pid: `${launch.charCodeAt(0)}${index + 1}`,
-        identity: { root: `root-${launch}-${stage}` },
-      }
-      repo.files.set(`${dir}/${name}.json`, JSON.stringify(capture))
-    }
-    rehash(repo, dir, sha)
-    const manifest = JSON.stringify({ leg: 'live-font', sha, inputs: {} })
-    repo.files.set(
-      manifestAt === 'root'
-        ? `${path.posix.dirname(dir)}/manifest.json`
-        : `${dir}/manifest.json`,
-      manifest
-    )
-    return { dir, evidence }
-  }
-  const RUN_A = '_bmad-output/test-artifacts/story-6-15/runs/run-a/driver-community'
-  const RUN_B = '_bmad-output/test-artifacts/story-6-15/runs/run-b/driver-community'
-  const proofCase = () => {
-    const change = volatileChange()
-    const repo = repository()
-    const runs = [
-      commitRun(repo, change, RUN_A, { launch: 'a' }),
-      commitRun(repo, change, RUN_B, { launch: 'b', manifestAt: 'dir' }),
-    ]
-    const check = createVolatileProofCheck({
-      platform: 'android',
-      read: repo.read,
-      ancestor: repo.ancestor,
-      changed: repo.changed,
-    })
-    const entry = { ...ENTRY, clippedKeys: [VOLATILE_CLIP], volatileProof: { runs } }
-    const proveWith =
-      (baseline, verify = check) =>
-      () =>
-        assertLiveFontProofRaw({
-          reactNativeVersion: '0.81.5',
-          residualBaseline: baseline,
-          timezone: 'America/Chicago',
-          weatherBanner: 'out-of-date',
-          volatileProofCheck: verify,
-          ...change,
-        })
-    return { change, repo, runs, check, entry, proveWith }
-  }
-
-  test('a listed volatile key approves with two committed runs that recompute its keys', () => {
-    const { entry, proveWith } = proofCase()
-    assert.equal(proveWith(entry)().verdict, 'known-residual')
-    // A run with no verifier approves no volatile key, whatever the entry says.
-    assert.throws(proveWith(entry, null), refused(/no volatile proof check in this run/))
-    // Unlisted, the clip is outside clippedKeys.
-    assert.throws(
-      proveWith(ENTRY),
-      refused(/clip outside clippedKeys: staleBox:cold:volatile:/)
-    )
-  })
-
-  test('PROBE_1A: one run copied under two dirs, or two runs of one launch, prove nothing', () => {
-    const { change, repo, entry, proveWith } = proofCase()
-    // The same files under a second dir: every capture hashes alike.
-    for (const [file, bytes] of [...repo.files])
-      if (file.includes('/run-a/'))
-        repo.files.set(file.replace('/run-a/', '/run-copy/'), bytes)
-    const copied = {
-      ...entry,
-      volatileProof: {
-        runs: [
-          entry.volatileProof.runs[0],
-          { ...entry.volatileProof.runs[0], dir: RUN_A.replace('run-a', 'run-copy') },
-        ],
-      },
-    }
-    assert.throws(proveWith(copied), refused(/share a capture \(copied run\)/))
-    // Other bytes, one launch.
-    const sameLaunch = repository()
-    const runs = [
-      commitRun(sameLaunch, change, RUN_A, { launch: 'x' }),
-      commitRun(
-        sameLaunch,
-        // Every capture rewritten (other bytes), the launch the same.
-        Object.fromEntries(
-          Object.entries(change).map(([stage, value]) => [
-            stage,
-            value && typeof value === 'object' && !Array.isArray(value)
-              ? { ...value, rewritten: true }
-              : value,
-          ])
-        ),
-        RUN_B,
-        { launch: 'x' }
-      ),
-    ]
-    const check = createVolatileProofCheck({
-      platform: 'android',
-      read: sameLaunch.read,
-      ancestor: sameLaunch.ancestor,
-      changed: sameLaunch.changed,
-    })
-    assert.throws(
-      proveWith({ ...entry, volatileProof: { runs } }, check),
-      refused(/share a launch/)
-    )
-  })
-
-  // TEA ruling on Antigravity r47 P2 (R47_F4): a launch is an integer pid and an identity root;
-  // a cold stage is the cold launch at that stage's scale in this leg.
-  test('R47_F4: a proof capture with no launch identity or a cold launch at another scale fails', () => {
-    const cases = {
-      'pid undefined and null (R47_F4)': (capture, run) => {
-        if (run === 0) delete capture.pid
-        else capture.pid = null
-      },
-      'pid not an integer': (capture) => (capture.pid = 'a-cold'),
-      'pid zero': (capture) => (capture.pid = 0),
-      'no identity root': (capture) => delete capture.identity.root,
-      'empty identity root': (capture) => (capture.identity.root = ''),
-      'cold at another scale': (capture, run, stage) => {
-        if (stage === 'cold') capture.fontScale = 1.3
-      },
-      // r48 P2-4 (probe R47_F4_wrong_before_settled_scales): every stage, not the cold ones only.
-      'before at another scale': (capture, run, stage) => {
-        if (stage === 'before') capture.fontScale = 999
-      },
-      'settled at another scale': (capture, run, stage) => {
-        if (stage === 'settled') capture.fontScale = 1
-      },
-    }
-    const patterns = {
-      'cold at another scale': /is no capture at cold's scale 1\.5/,
-      'before at another scale': /is no capture at before's scale 1(?!\.)/,
-      'settled at another scale': /is no capture at settled's scale 1\.5/,
-    }
-    for (const [name, edit] of Object.entries(cases)) {
-      const { entry, repo, proveWith } = proofCase()
-      for (const [run, dir] of [RUN_A, RUN_B].entries()) {
-        const { evidence } = entry.volatileProof.runs[run]
-        for (const [stage, file] of Object.entries(evidence)) {
-          const at = `${dir}/${file}.json`
-          const capture = JSON.parse(repo.files.get(at))
-          edit(capture, run, stage)
-          repo.files.set(at, JSON.stringify(capture))
-        }
-        rehash(repo, dir, SHA_A)
-      }
-      assert.throws(
-        proveWith(entry),
-        refused(
-          patterns[name] ?? /has no launch identity: an integer pid and an identity root/
-        ),
-        name
-      )
-    }
-    // A numeric pid is a launch too.
-    const { entry, repo, proveWith } = proofCase()
-    for (const [run, dir] of [RUN_A, RUN_B].entries()) {
-      for (const file of Object.values(entry.volatileProof.runs[run].evidence)) {
-        const at = `${dir}/${file}.json`
-        const capture = JSON.parse(repo.files.get(at))
-        capture.pid = Number(capture.pid)
-        repo.files.set(at, JSON.stringify(capture))
-      }
-      rehash(repo, dir, SHA_A)
-    }
-    assert.equal(proveWith(entry)().verdict, 'known-residual')
-  })
-
-  test('a proof run that is not committed, not at one head, changed since, or of other keys fails', () => {
-    const cases = {
-      'one run': ({ entry }) => ({
-        ...entry,
-        volatileProof: { runs: [entry.volatileProof.runs[0]] },
-      }),
-      'old self-attested shape': ({ entry }) => ({
-        ...entry,
-        volatileProof: {
-          runs: [
-            { run: 'copied-run-1', volatileKeys: {} },
-            { run: 'copied-run-2', volatileKeys: {} },
-          ],
-        },
-      }),
-      'a dir leaving the repository': ({ entry }) => ({
-        ...entry,
-        volatileProof: {
-          runs: [
-            entry.volatileProof.runs[0],
-            { ...entry.volatileProof.runs[1], dir: '../elsewhere' },
-          ],
-        },
-      }),
-      'a stage left out': ({ entry }) => {
-        const { cold, ...rest } = entry.volatileProof.runs[1].evidence
-        void cold
-        return {
-          ...entry,
-          volatileProof: {
-            runs: [
-              entry.volatileProof.runs[0],
-              { ...entry.volatileProof.runs[1], evidence: rest },
-            ],
-          },
-        }
-      },
-      'an uncommitted capture': ({ entry, repo }) => {
-        repo.files.delete(`${RUN_B}/${entry.volatileProof.runs[1].evidence.settled}.json`)
-        return entry
-      },
-      'no manifest': ({ entry, repo }) => {
-        repo.files.delete(`${RUN_B}/manifest.json`)
-        return entry
-      },
-      'another head': ({ entry, repo }) => {
-        repo.commits.add('b'.repeat(40))
-        repo.files.set(
-          `${RUN_B}/manifest.json`,
-          JSON.stringify({ leg: 'live-font', sha: 'b'.repeat(40), inputs: {} })
-        )
-        rehash(repo, RUN_B, 'b'.repeat(40))
-        return entry
-      },
-      // TEA ruling r48 (r46 PROBE_F5): a sha no commit HEAD descends from, a manifest of no
-      // inputs, captures of another platform or stage, and an unbound capture.
-      'a forged sha': ({ entry, repo }) => {
-        repo.files.set(
-          `${RUN_B}/manifest.json`,
-          JSON.stringify({ leg: 'live-font', sha: '0'.repeat(40), inputs: {} })
-        )
-        rehash(repo, RUN_B, '0'.repeat(40))
-        return entry
-      },
-      'null inputs': ({ entry, repo }) => {
-        repo.files.set(
-          `${RUN_B}/manifest.json`,
-          JSON.stringify({ leg: 'live-font', sha: SHA_A, inputs: null })
-        )
-        return entry
-      },
-      'a manifest that is no JSON': ({ entry, repo }) => {
-        repo.files.set(`${RUN_B}/manifest.json`, '{ "leg": ')
-        return entry
-      },
-      'a capture of another platform': ({ entry, repo }) => {
-        const file = `${RUN_B}/${entry.volatileProof.runs[1].evidence.settled}.json`
-        const capture = JSON.parse(repo.files.get(file))
-        capture.textProbe.platform = 'ios'
-        repo.files.set(file, JSON.stringify(capture))
-        rehash(repo, RUN_B)
-        return entry
-      },
-      'a capture of another stage': ({ entry, repo }) => {
-        const file = `${RUN_B}/${entry.volatileProof.runs[1].evidence.settled}.json`
-        repo.files.set(
-          file,
-          JSON.stringify({ ...JSON.parse(repo.files.get(file)), stage: 'cold' })
-        )
-        rehash(repo, RUN_B)
-        return entry
-      },
-      'a capture that does not hash as listed': ({ entry, repo }) => {
-        const file = `${RUN_B}/${entry.volatileProof.runs[1].evidence.settled}.json`
-        repo.files.set(file, `${repo.files.get(file)} `)
-        return entry
-      },
-      'no capture hash list': ({ entry, repo }) => {
-        repo.files.delete(`${RUN_B}/capture-hashes.json`)
-        return entry
-      },
-      'a hash list of another sha': ({ entry, repo }) => {
-        rehash(repo, RUN_B, 'c'.repeat(40))
-        return entry
-      },
-      'a manifest of another leg': ({ entry, repo }) => {
-        repo.files.set(
-          `${RUN_B}/manifest.json`,
-          JSON.stringify({ leg: 'ios-build', sha: SHA_A, inputs: {} })
-        )
-        return entry
-      },
-      'inputs changed since the build': ({ entry, repo }) => {
-        repo.changedShas.add(SHA_A)
-        return entry
-      },
-      'other volatile keys': ({ entry, repo }) => {
-        const file = `${RUN_B}/${entry.volatileProof.runs[1].evidence.settled}.json`
-        const capture = JSON.parse(repo.files.get(file))
-        capture.textProbe.records = capture.textProbe.records.filter(
-          (record) => record.text !== 'Partnered'
-        )
-        repo.files.set(file, JSON.stringify(capture))
-        rehash(repo, RUN_B)
-        return entry
-      },
-    }
-    const REASONS = {
-      'one run': /two runs or more/,
-      'old self-attested shape': /must be \{ dir, evidence \}/,
-      'a dir leaving the repository': /must be \{ dir, evidence \}/,
-      'a stage left out': /evidence must name a capture/,
-      'an uncommitted capture': /is not committed/,
-      'no manifest': /no committed manifest/,
-      'another head': /different heads/,
-      'a manifest of another leg': /malformed or of another leg/,
-      'a forged sha': /is no commit HEAD descends from/,
-      'null inputs': /malformed or of another leg/,
-      'a manifest that is no JSON': /is unreadable/,
-      'a capture of another platform': /is no android settled capture/,
-      'a capture of another stage': /is no android settled capture/,
-      'a capture that does not hash as listed':
-        /does not hash as capture-hashes.json lists/,
-      'no capture hash list': /no committed capture-hashes.json/,
-      'a hash list of another sha': /capture-hashes.json names c{40}, the manifest a{40}/,
-      'inputs changed since the build': /inputs changed since/,
-      'other volatile keys': /volatile keys of run 1 .* differ/,
-    }
-    for (const [name, mutate] of Object.entries(cases)) {
-      const context = proofCase()
-      assert.throws(
-        context.proveWith(mutate(context)),
-        (error) =>
-          error.code === 'live_font_residual_unapproved' &&
-          REASONS[name].test(error.message),
-        name
-      )
+      assert.throws(prove(change), { code: 'live_font_fix_missing' }, skip)
     }
   })
 
@@ -3411,7 +2311,7 @@ describe('text layout clipping (F-00i)', () => {
           [true, false, null],
           `${text}: ${name}`
         )
-        assert.throws(prove(change), { code: 'live_font_baseline_unexpected' }, text)
+        assert.throws(prove(change), { code: 'live_font_fix_missing' }, text)
       }
     }
   })
@@ -3515,25 +2415,28 @@ describe('text layout clipping (F-00i)', () => {
       coldBefore: 'cold1',
       cold: 'cold1353',
     })
-    const keys = clipKeys(evaluateLiveFontChangeRaw(change).checks)
+    const keys = clippingKeys(evaluateLiveFontChangeRaw(change).checks)
     assert.ok(keys.length > 0, 'the wrapped ribbon clips')
     assert.ok(
       keys.every((key) => key.includes('["hourly-item","<hour>"]#0>["","<hour>"]#')),
       JSON.stringify(keys)
     )
-    assert.deepEqual(clipKeys(evaluateLiveFontChangeRaw(atSevenPm(change)).checks), keys)
+    assert.deepEqual(
+      clippingKeys(evaluateLiveFontChangeRaw(atSevenPm(change)).checks),
+      keys
+    )
     // A clip the first run did not show still differs: the same ribbon at its fresh layout
     // clips nothing, so an entry approved on the wrapped run approves nothing there.
     const fresh = hourlyLeg({ settled: 'fresh1', coldBefore: 'cold1', cold: 'cold1' })
     assert.notDeepEqual(
-      clipKeys(evaluateLiveFontChangeRaw(atSevenPm(fresh)).checks),
+      clippingKeys(evaluateLiveFontChangeRaw(atSevenPm(fresh)).checks),
       keys
     )
   })
 
   test('only a text that shows the clock is masked; other text keeps its own key', () => {
-    assert.equal(maskClockText(HOURLY), HOUR_TOKEN)
-    assert.equal(maskClockText('3\u202fPM'), HOUR_TOKEN)
+    assert.equal(maskClockText(HOURLY), '<hour>')
+    assert.equal(maskClockText('3\u202fPM'), '<hour>')
     for (const text of [
       'Hourly Forecast',
       '68°F',
@@ -3649,7 +2552,7 @@ describe('text layout clipping (F-00i)', () => {
         [true, false, null],
         clip.key
       )
-    assert.throws(prove(change), { code: 'live_font_baseline_unexpected' })
+    assert.throws(prove(change), { code: 'live_font_fix_missing' })
   })
 
   test('volatile keys count in screen order and one record on two pages keeps one key', () => {
@@ -3926,7 +2829,7 @@ describe('text layout clipping (F-00i)', () => {
     )
     // No live record of it at all: lost text first (TEA ruling on Antigravity r47 P2).
     assert.deepEqual(checks.textLost.lost, [{ stage: 'settled', text: CONDITION }])
-    assert.throws(prove(change, undefined, '0.81.5'), { code: 'live_font_text_lost' })
+    assert.throws(prove(change), { code: 'live_font_text_lost' })
     // At the cold launch too, the label is the app's own: nothing lost.
     change.cold.textProbe.records = change.cold.textProbe.records.filter(
       (record) => record.text !== CONDITION
@@ -3944,13 +2847,12 @@ describe('text layout clipping (F-00i)', () => {
     )
     // Its own element, a text view inside, the record gone: nothing lies inside it.
     change.settled.textProbe.elements = [containerLabel({ rect: [42, 667, 155, 718] })]
-    for (const version of ['0.81.5', '0.88.1'])
-      assert.throws(
-        prove(change, undefined, version),
-        (error) =>
-          error.code === 'live_font_text_probe_unmatched' &&
-          error.message.includes(CONDITION)
-      )
+    assert.throws(
+      prove(change),
+      (error) =>
+        error.code === 'live_font_text_probe_unmatched' &&
+        error.message.includes(CONDITION)
+    )
   })
 
   // TEA ruling r46: behind an accessibility-modal view a record leaves matching like a partial
@@ -3977,7 +2879,7 @@ describe('text layout clipping (F-00i)', () => {
       [['behind', null, TEMPERATURE]]
     )
     assert.equal(verdict, 'unexpected')
-    assert.throws(prove(partial, undefined, '0.88.1'), { code: 'live_font_fix_missing' })
+    assert.throws(prove(partial), { code: 'live_font_fix_missing' })
     const whole = behindSheet([0, 0, 1080, 2400])
     const held = evaluateLiveFontChangeRaw(whole)
     assert.equal(held.checks.textProbe.pass, true)
@@ -4071,16 +2973,19 @@ describe('text layout clipping (F-00i)', () => {
     // otherwise be the known residual.
     assert.equal(verdict, 'unexpected')
     const stale = { ...bugChange(), platform: 'ios' }
+    for (const name of ['before', 'immediate', 'settled']) {
+      stale[name].identity = { ...IDENTITY, scene: 'ios-scene', window: 'ios-window' }
+    }
     stale.before = withButton(stale.before, [submit, star])
     stale.cold = withButton(stale.cold, [submit, star])
     stale.settled = withButton(stale.settled, [submit, star])
     assert.equal(evaluateLiveFontChangeRaw(stale).verdict, 'known-residual')
-    stale.settled = withButton(bugChange().settled, [star])
+    stale.settled = withButton(stale.settled, [star])
     assert.equal(evaluateLiveFontChangeRaw(stale).verdict, 'unexpected')
     assert.equal(checks.textProbe.pass, true, 'the glyph keeps the button a group')
     assert.equal(checks.textHidden.pass, true, 'the composite label names no record')
     assert.deepEqual(checks.textLost.lost, [{ stage: 'settled', text: 'Submit' }])
-    assert.throws(prove(gone, undefined, '0.81.5'), { code: 'live_font_text_lost' })
+    assert.throws(prove(gone), { code: 'live_font_text_lost' })
     // Legitimately absent at both launches: nothing lost.
     assert.equal(
       evaluateLiveFontChangeRaw(leg([star], [star])).checks.textLost.pass,

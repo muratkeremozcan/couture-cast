@@ -1,4 +1,6 @@
 // Learning path Step 111: Expo SDK 55 upgrade.
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
 //
 // Story 6.15b AC3 on Android: the legs of android-native.yml's android-live-font job, what each
@@ -287,6 +289,16 @@ describe('android-live-font legs', () => {
   test("the leg's own report passes", () => {
     assert.deepEqual(reportProblems(report(), expected), [])
     assert.equal(legStatus(0, report(), expected), 0)
+  })
+
+  test('an otherwise matching report must contain a passing live-font verdict', () => {
+    for (const verdict of [
+      { pass: false, reasons: ['home: post-update controls unreachable'] },
+      { pass: 'true' },
+      undefined,
+    ]) {
+      assert.equal(legStatus(0, report({ verdict }), expected), 1)
+    }
   })
 
   for (const [what, change, problem] of [

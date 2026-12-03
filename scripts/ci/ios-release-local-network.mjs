@@ -29,12 +29,17 @@ export function localNetworkKeys(plist) {
 }
 
 /** The app's Info.plist as JSON, through plutil; any failure throws. */
-export function readInfoPlist(app, spawn = spawnSync) {
-  const file = path.join(app, 'Info.plist')
-  const result = spawn('plutil', ['-convert', 'json', '-o', '-', file], {
+function readPlist(binary, args) {
+  return spawnSync(binary, args, {
     encoding: 'utf8',
     timeout: 60_000,
+    killSignal: 'SIGKILL',
   })
+}
+
+export function readInfoPlist(app, spawn = readPlist) {
+  const file = path.join(app, 'Info.plist')
+  const result = spawn('plutil', ['-convert', 'json', '-o', '-', file])
   if (result.error || result.status !== 0)
     throw new Error(
       `ios_release_plist_unreadable:${result.error?.code ?? `exit_${result.status}`}:${file}`
@@ -47,7 +52,7 @@ export function readInfoPlist(app, spawn = spawnSync) {
 }
 
 /** The CLI body: 0 when the Release app carries neither key, else 1 with each key named. */
-export function main(args, { spawn = spawnSync, log = console } = {}) {
+export function main(args, { spawn = readPlist, log = console } = {}) {
   const [app] = args
   if (!app || args.length !== 1) {
     log.error('usage: ios-release-local-network.mjs <path/to/App.app>')

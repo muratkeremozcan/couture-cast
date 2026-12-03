@@ -186,7 +186,7 @@ export const composerMocks = {
       return visible ? createElement('div', { role: 'dialog' }, children) : null
     },
   }),
-  reactNative: (actual: typeof ReactNativeModule) => ({
+  reactNative: (actual: typeof ReactNativeModule): Record<string, unknown> => ({
     ...actual,
     Platform: { ...actual.Platform, OS: 'ios' },
     Image: ({
@@ -206,7 +206,7 @@ export const composerMocks = {
     }) => {
       boundary.imageLoads.push(onLoad)
       // The composer's own size and alignment, so layout cases measure the real frame.
-      const { width, aspectRatio, alignSelf } = actual.StyleSheet.flatten(style)
+      const { width, aspectRatio, alignSelf } = actual.StyleSheet.flatten(style) ?? {}
       return createElement('img', {
         'data-testid': testID,
         alt: accessibilityLabel,

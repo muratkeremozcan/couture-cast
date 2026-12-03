@@ -3,7 +3,7 @@
 // Story CC-7.11 D12, D13: the native post detail, a full-height layer under the app top bar.
 // Learning path Step 68: Five-tab navigation and back pattern.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-68-five-tab-navigation-and-back-pattern
-import React, { useRef } from 'react'
+import React, { useRef, type ComponentRef } from 'react'
 import { AccessibilityInfo, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import type { CommunityReactionSpotlightItem } from '@couture/api-client/contracts/http'
@@ -63,7 +63,7 @@ export function CommunitySpotlightDetail<T extends CommunityPostDetailItem>({
   const { t } = useTranslation()
   const palette = useHeroPalette()
   const insets = useModalInsets()
-  const titleRef = useRef<Text>(null)
+  const titleRef = useRef<ComponentRef<typeof Text>>(null)
   // The sheet stays mounted while it animates away, showing the look it opened.
   const shownRef = useRef<T | null>(null)
   if (item) shownRef.current = item

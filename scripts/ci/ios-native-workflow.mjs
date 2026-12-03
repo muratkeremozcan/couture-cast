@@ -21,13 +21,17 @@ import { pathToFileURL } from 'node:url'
 import { parse } from 'yaml'
 import { helperProblems } from './ios-native-helpers.mjs'
 import { shardsOf } from './native-matrix-shards.mjs'
-import { LIVE_FONT_SCREENS } from './ios-live-font-legs.mjs'
+import { LIVE_FONT_BUILDS, LIVE_FONT_SCREENS } from './ios-live-font-legs.mjs'
 
 export const NIGHTLY_WORKFLOW = '.github/workflows/ios-native.yml'
 export const JOBS_WORKFLOW = '.github/workflows/ios-native-jobs.yml'
 export const CANARY_WORKFLOW = '.github/workflows/ios-native-canary.yml'
 export const WORKFLOW_FILES = [NIGHTLY_WORKFLOW, JOBS_WORKFLOW, CANARY_WORKFLOW]
 export const CANARY_INPUT = 'ios26-canary'
+const IPAD_INPUT = 'ipad-evidence'
+const LATEST_IOS_INPUT = 'latest-ios'
+const SDK27_SELECTOR = 'node scripts/ci/ios-sdk27-environment.mjs select'
+const LEGACY_BUILD_JOB = 'ios-legacy-build'
 export const CANARY_JOB = 'ios-native-canary'
 export const CANARY_RUN_NAME = 'iOS 26.5 canary ${{ github.sha }}'
 const CANARY_CONCURRENCY = { group: 'ios-native-canary', 'cancel-in-progress': false }
@@ -39,21 +43,27 @@ export const MACOS_JOBS = [
   'ios-app-build',
   'ios-live-font',
   'ios-upgrade',
+  LEGACY_BUILD_JOB,
+  'ios-test-store',
   'ios-story65',
 ]
 // The client and the Release app build on macos-26 with Xcode 26.4 or later, which SDK 56 needs;
 // the shards and Expo Go run that client on macos-15's iOS 18.5 simulator, from Xcode 16.4, and
 // only under the nightly canary on macos-26's iOS 26.5 simulator.
-const CONSUMER_RUNNER = "${{ inputs.ios26-canary && 'macos-26' || 'macos-15' }}"
+const BUILDER_RUNNER = "${{ inputs.latest-ios && 'xcode-27' || 'macos-26' }}"
+const CONSUMER_RUNNER =
+  "${{ inputs.latest-ios && 'xcode-27' || (inputs.ios26-canary && 'macos-26' || 'macos-15') }}"
 const CONSUMER_XCODE = "${{ inputs.ios26-canary && '26.4+' || '16.4' }}"
 export const RUNNERS = {
-  'ios-build': 'macos-26',
+  'ios-build': BUILDER_RUNNER,
   'ios-shard': CONSUMER_RUNNER,
   'ios-expo-go': CONSUMER_RUNNER,
-  'ios-app-build': 'macos-26',
-  'ios-live-font': 'macos-26',
-  'ios-upgrade': 'macos-26',
-  'ios-story65': 'macos-26',
+  'ios-app-build': BUILDER_RUNNER,
+  'ios-live-font': BUILDER_RUNNER,
+  'ios-upgrade': BUILDER_RUNNER,
+  [LEGACY_BUILD_JOB]: 'macos-26',
+  'ios-test-store': BUILDER_RUNNER,
+  'ios-story65': BUILDER_RUNNER,
   'ios-evidence': 'ubuntu-latest',
   'ios-live-font-evidence': 'ubuntu-latest',
 }
@@ -64,6 +74,8 @@ export const XCODE_CHOICES = {
   'ios-app-build': '26.4+',
   'ios-live-font': '26.4+',
   'ios-upgrade': '26.4+',
+  [LEGACY_BUILD_JOB]: '26.4+',
+  'ios-test-store': '26.4+',
   'ios-story65': '26.4+',
 }
 const XCODE_LABELS = {
@@ -83,29 +95,50 @@ export const IOS_CLIENT =
 // matrix leg per screen (scripts/ci/ios-live-font-legs.mjs: the four screens took 4 to 5 hours on
 // one runner). The canary skips the job: it already runs on the canary's iOS 26 simulator.
 export const LIVE_FONT_JOB = 'ios-live-font'
-export const LIVE_FONT_IF = '${{ !inputs.ios26-canary }}'
+const SKIP_CANARY = '${{ !inputs.ipad-evidence && !inputs.ios26-canary }}'
+export const LIVE_FONT_IF =
+  '${{ !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}'
 export const IOS_RELEASE_APP =
   '/tmp/cc68-ios-build/Build/Products/Release-iphonesimulator/CoutureCastStory68.app'
 export { LIVE_FONT_SCREENS }
-export const LIVE_FONT_NAME = 'iOS live font scale (${{ matrix.screen }})'
+export const LIVE_FONT_NAME =
+  'iOS live font scale (${{ matrix.build }}, ${{ matrix.screen }})'
 // Every screen, no sibling cancelled: one failed screen still leaves the others' proofs.
 export const LIVE_FONT_STRATEGY = Object.freeze({
   'fail-fast': false,
-  matrix: { screen: [...LIVE_FONT_SCREENS] },
+  matrix: { build: [...LIVE_FONT_BUILDS], screen: [...LIVE_FONT_SCREENS] },
 })
 // The leg's screen reaches the driver through the environment, never spliced into the script.
-export const LIVE_FONT_SCREEN_ENV = Object.freeze({ SCREEN: '${{ matrix.screen }}' })
+export const LIVE_FONT_SCREEN_ENV = Object.freeze({
+  SCREEN: '${{ matrix.screen }}',
+  BUILD: '${{ matrix.build }}',
+})
+export const LIVE_FONT_BUILD_ENV = Object.freeze({
+  BUILD_CONFIGURATION: "${{ matrix.build == 'debug' && 'Debug' || 'Release' }}",
+})
+const LIVE_FONT_DEBUG_IF = "${{ matrix.build == 'debug' }}"
+const LIVE_FONT_RELEASE_IF = "${{ matrix.build == 'release' }}"
+const LIVE_FONT_DEBUG_OPEN = [
+  'node scripts/e2e-share-card/warm-metro.mjs --platform ios',
+  'node scripts/run-story68-native.mjs open --platform ios --device "$device"',
+]
+const LIVE_FONT_RELEASE_OPEN = 'xcrun simctl launch "$device" com.couturecast.story68'
 export const LIVE_FONT_OUT = '"$RUNNER_TEMP/live-font-ios"'
 export const LIVE_FONT_PREBUILD =
   'node scripts/run-story68-native.mjs prebuild --platform ios'
 export const LIVE_FONT_RELEASE_BUILD =
-  'node scripts/run-story68-native.mjs build --platform ios --configuration Release'
+  'node scripts/run-story68-native.mjs build --platform ios --configuration "$BUILD_CONFIGURATION"'
 // Story 6.15 F-00i: plugins/with-text-layout-probe.js links the text layout probe only when
 // COUTURE_TEXT_LAYOUT_PROBE=1 at prebuild, and the build checks the project against the same
 // variable (assertNativeProbeMode), so both steps carry it. Without it the Release build ships no
 // probe and every capture fails as live_font_text_probe_missing (nightly run 43707223465).
 export const LIVE_FONT_PROBE_ENV = Object.freeze({ COUTURE_TEXT_LAYOUT_PROBE: '1' })
-export const LIVE_FONT_INSTALL = `node scripts/ci/native-ios-startup-probe.mjs --for-native-flow --app ${IOS_RELEASE_APP}`
+export const LIVE_FONT_INSTALL =
+  'node scripts/ci/native-ios-startup-probe.mjs --for-native-flow --app "/tmp/cc68-ios-build/Build/Products/$BUILD_CONFIGURATION-iphonesimulator/CoutureCastStory68.app"'
+const LIVE_FONT_RECORD_ENVIRONMENT =
+  'node scripts/ci/ios-sdk27-environment.mjs record "$device" "$RUNNER_TEMP/live-font-ios"'
+const LIVE_FONT_PLIST_IF =
+  "${{ !cancelled() && matrix.build == 'release' && steps.live_font_build.outcome == 'success' }}"
 // Learning path Step 111 (#step-111-expo-sdk-55-upgrade), Story 6.15b decision 6 and review
 // finding 3: each built Release app carries neither local network key expo-dev-launcher adds for
 // a Debug build, read from the product (scripts/ci/ios-release-local-network.mjs).
@@ -115,7 +148,14 @@ export const APP_RELEASE_PLIST =
 // Learning path Step 111 (#step-111-expo-sdk-55-upgrade), Story 6.15b review finding 7 (spec-6-15
 // D13): ios-upgrade installs the previous step's Release test build, then this head's over it.
 export const UPGRADE_JOB = 'ios-upgrade'
-export const UPGRADE_BASE = 'node scripts/ci/upgrade-base.mjs >> "$GITHUB_OUTPUT"'
+export const UPGRADE_BASE =
+  'node scripts/ci/upgrade-base.mjs "${args[@]}" >> "$GITHUB_OUTPUT"'
+const UPGRADE_ROUTE_SELECTOR = [
+  'args=()',
+  'if [ "$UPGRADE_ROUTE" = sdk54-direct ]; then args+=(--from-sdk54); fi',
+  UPGRADE_BASE,
+].join('\n')
+const UPGRADE_ROUTE_ENV = Object.freeze({ UPGRADE_ROUTE: '${{ matrix.predecessor }}' })
 export const UPGRADE_CHECKOUT = 'node scripts/ci/upgrade-builds.mjs base-checkout'
 export const UPGRADE_BUILDS = 'node scripts/ci/upgrade-builds.mjs ios-d13'
 export const CANDIDATE_BUILD = 'node scripts/ci/upgrade-builds.mjs ios-candidate'
@@ -129,38 +169,73 @@ const UPGRADE_SHAS = Object.freeze({
   UPGRADE_HEAD_SHA: '${{ steps.upgrade_base.outputs.head }}',
 })
 export const UPGRADE_ARTIFACT = {
-  name: 'ios-upgrade-${{ github.run_attempt }}',
+  name: "${{ matrix.predecessor == 'sdk54-direct' && 'ios-upgrade-direct-54' || 'ios-upgrade' }}-${{ github.run_attempt }}",
   path: '${{ runner.temp }}/ios-upgrade/',
   'retention-days': 7,
   'if-no-files-found': 'error',
 }
-const UPGRADE_BOOT_IF = "${{ !cancelled() && steps.upgrade_builds.outcome == 'success' }}"
-const UPGRADE_USE_IF = "${{ !cancelled() && steps.upgrade_boot.outcome == 'success' }}"
-const CANDIDATE_READY =
-  "${{ !cancelled() && steps.candidate_build.outcome == 'success' }}"
+const UPGRADE_JOB_IF =
+  '${{ !cancelled() && !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary && ' +
+  "(needs.ios-legacy-build.result == 'success' || needs.ios-legacy-build.result == 'failure') }}"
+const UPGRADE_BOOT_IF =
+  "${{ !cancelled() && steps.candidate_build.outcome == 'success' && " +
+  "steps.legacy_import.outcome == 'success' && steps.build_services_stop.outcome == 'success' && " +
+  "((matrix.predecessor == 'sdk57' && steps.upgrade_builds.outcome == 'success') || matrix.predecessor == 'sdk54-direct') }}"
+const UPGRADE_PREFLIGHT_IF =
+  "${{ !cancelled() && steps.upgrade_boot.outcome == 'success' }}"
+const UPGRADE_PREFLIGHT_RUN = [
+  'device=$(cat /tmp/cc68-simulator)',
+  'args=()',
+  'if [ "$UPGRADE_ROUTE" = sdk54-direct ]; then',
+  '  args+=("$RUNNER_TEMP/ios-upgrade/ios-legacy-build-receipt.json")',
+  'fi',
+  'node scripts/ci/ios-sdk27-environment.mjs preflight-installed "$device" "$RUNNER_TEMP/upgrade/base-CoutureCastStory68.app" "$RUNNER_TEMP/ios-upgrade" "${args[@]}"',
+].join('\n')
+const UPGRADE_USE_IF =
+  "${{ !cancelled() && steps.upgrade_preflight.outcome == 'success' }}"
+const MEMORY_ROUTE = "${{ matrix.predecessor == 'sdk57' }}"
+const LEGACY_ROLE =
+  "${{ matrix.predecessor == 'sdk57' && 'sdk55-control' || 'sdk54-direct' }}"
+const LEGACY_VERIFY =
+  'node scripts/ci/ios-legacy-artifact.mjs verify "$LEGACY_ROLE" "$input" "$CC68_HARNESS_DIR/public-build-env.json"'
+const LEGACY_DOWNLOAD = {
+  name: `ios-legacy-${LEGACY_ROLE}-\${{ github.run_attempt }}`,
+  path: '${{ runner.temp }}/ios-legacy-import',
+}
+const LEGACY_COMPILE = 'node scripts/ci/ios-legacy-build.mjs "$LEGACY_ROLE"'
+const LEGACY_FIXTURE =
+  'node scripts/lib/story68-public-build-env.mjs write "$RUNNER_TEMP/ios-legacy"'
 const UPGRADE_UPLOAD_IF = "${{ !cancelled() && steps.upgrade_scan.outcome == 'success' }}"
 // Learning path Step 121: Expo SDK 57 upgrade.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
 // Story 6.15d AC2 (spec-6-15 D12): boot a fresh simulator with the SDK 55 control.
 export const MEMORY_CONTROL =
   'node scripts/ci/upgrade-builds.mjs memory-control-sha >> "$GITHUB_OUTPUT"'
-export const MEMORY_BUILDS = [
-  'node scripts/ci/upgrade-builds.mjs memory-control-checkout',
-  'node scripts/ci/upgrade-builds.mjs ios-memory-control',
-]
-const MEMORY_BOOT_IF = "${{ !cancelled() && steps.memory_builds.outcome == 'success' }}"
+const MEMORY_CANDIDATE_BUILD = 'node scripts/ci/upgrade-builds.mjs ios-memory-candidate'
+const MEMORY_CANDIDATE_BUILD_IF =
+  "${{ !cancelled() && matrix.predecessor == 'sdk57' && steps.candidate_build.outcome == 'success' && " +
+  "steps.legacy_import.outcome == 'success' }}"
+const MEMORY_BOOT_IF =
+  "${{ !cancelled() && matrix.predecessor == 'sdk57' && steps.memory_candidate_build.outcome == 'success' && " +
+  "steps.legacy_import.outcome == 'success' && steps.build_services_stop.outcome == 'success' }}"
+const IOS_MEMORY_APP =
+  '"$RUNNER_TEMP/upgrade/memory-ios-derived/Build/Products/Release-iphonesimulator/CoutureCastStory68.app"'
 export const MEMORY_BOOT =
   'node scripts/ci/native-ios-startup-probe.mjs --for-native-flow --app "$RUNNER_TEMP/upgrade/control-CoutureCastStory68.app"'
 export const MEMORY_RESET = 'node scripts/ci/native-ios-device-cleanup.mjs --strict'
-export const MEMORY_RUN = `node scripts/run-memory-journey.mjs --platform ios --device "$device" --control "$RUNNER_TEMP/upgrade/control-CoutureCastStory68.app" --candidate ${IOS_RELEASE_APP} --out "$RUNNER_TEMP/ios-memory"`
+export const MEMORY_RUN = `node scripts/run-memory-journey.mjs --platform ios --device "$device" --control "$RUNNER_TEMP/upgrade/control-CoutureCastStory68.app" --candidate ${IOS_MEMORY_APP} --out "$RUNNER_TEMP/ios-memory"`
 export const MEMORY_SCAN =
   'node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/ios-memory" "$CC68_HARNESS_DIR"'
 const MEMORY_SHAS = Object.freeze({
   MEMORY_CONTROL_SHA: '${{ steps.memory_control.outputs.sha }}',
   MEMORY_CANDIDATE_SHA: '${{ steps.upgrade_base.outputs.head }}',
 })
-const MEMORY_IF = "${{ !cancelled() && steps.memory_boot.outcome == 'success' }}"
-const MEMORY_SCAN_IF = "${{ !cancelled() && steps.memory.outcome != 'skipped' }}"
+const MEMORY_PREFLIGHT_IF =
+  "${{ !cancelled() && inputs.latest-ios && steps.memory_boot.outcome == 'success' }}"
+const MEMORY_PREFLIGHT = `node scripts/ci/ios-sdk27-environment.mjs preflight "$device" "$RUNNER_TEMP/upgrade/control-CoutureCastStory68.app" ${IOS_MEMORY_APP} "$RUNNER_TEMP/ios-memory" "$RUNNER_TEMP/ios-memory/ios-legacy-build-receipt.json"`
+const MEMORY_IF = "${{ !cancelled() && steps.memory_preflight.outcome == 'success' }}"
+const MEMORY_SCAN_IF =
+  "${{ !cancelled() && steps.memory_preflight.outcome != 'skipped' }}"
 export const MEMORY_ARTIFACT = {
   name: 'ios-memory-${{ github.run_attempt }}',
   path: '${{ runner.temp }}/ios-memory/',
@@ -189,36 +264,41 @@ export const MIN_LAUNCH_ARTIFACT = {
   'retention-days': 7,
   'if-no-files-found': 'error',
 }
-const MIN_LAUNCH_UPLOAD_IF = "${{ !cancelled() && steps.min_ios.outcome != 'skipped' }}"
+const MIN_LAUNCH_UPLOAD_IF =
+  "${{ !cancelled() && (steps.min_ios.outcome != 'skipped' || steps.latest_ios.outcome != 'skipped') }}"
 // Story 6.15c review H1: the iOS 16.4 launch (ios-app-build) and the paired watch sync (ios-upgrade).
 export const MIN_IOS_RUN =
   'node scripts/ci/ios-compat.mjs min-launch --app "apps/mobile/ios/build/Build/Products/Release-iphonesimulator/$scheme.app" --app-id com.couturecast.app --out "$RUNNER_TEMP/ios-compat"'
+const LATEST_IOS_RUN = MIN_IOS_RUN.replace(' min-launch ', ' latest-launch ')
 export const WATCH_SYNC_RUN = `node scripts/ci/ios-compat.mjs watch-sync --device "$device" --app ${IOS_RELEASE_APP} --out "$RUNNER_TEMP/ios-compat"`
-export const LIVE_FONT_PROOF = `node scripts/run-live-font-proof.mjs --platform ios --device "$device" --build release --screens "$SCREEN" --out ${LIVE_FONT_OUT}`
+export const LIVE_FONT_PROOF = `node scripts/run-live-font-proof.mjs --platform ios --device "$device" --build "$BUILD" --screens "$SCREEN" --out ${LIVE_FONT_OUT}`
 export const LIVE_FONT_SCAN = `node scripts/ci/native-ios-app-secret-scan.mjs ${LIVE_FONT_OUT} "$CC68_HARNESS_DIR"`
 const LIVE_FONT_SCAN_IF = "${{ !cancelled() && steps.live_font.outcome != 'skipped' }}"
 const LIVE_FONT_UPLOAD_IF =
   "${{ !cancelled() && steps.live_font_scan.outcome == 'success' }}"
 export const LIVE_FONT_ARTIFACT = {
-  name: 'ios-live-font-proof-${{ matrix.screen }}',
+  name: 'ios-live-font-proof-${{ matrix.build }}-${{ matrix.screen }}-${{ github.run_attempt }}',
   path: '${{ runner.temp }}/live-font-ios/',
   'retention-days': 7,
   'if-no-files-found': 'error',
 }
-export const LIVE_FONT_EVIDENCE_IF = '${{ always() && !inputs.ios26-canary }}'
+export const LIVE_FONT_EVIDENCE_IF =
+  '${{ always() && !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}'
 export const LIVE_FONT_LEGS_DIRECTORY = '/tmp/ios-live-font'
 export const LIVE_FONT_LEGS_DOWNLOAD = Object.freeze({
-  pattern: 'ios-live-font-proof-*',
+  pattern: 'ios-live-font-proof-*-${{ github.run_attempt }}',
   path: LIVE_FONT_LEGS_DIRECTORY,
 })
-export const LIVE_FONT_MERGE = `node scripts/ci/ios-live-font-legs.mjs merge ${LIVE_FONT_LEGS_DIRECTORY}`
+export const LIVE_FONT_MERGE = `node scripts/ci/ios-live-font-legs.mjs merge ${LIVE_FONT_LEGS_DIRECTORY} "$SHA" "$GITHUB_RUN_ATTEMPT"`
+const LIVE_FONT_MERGE_IF = "${{ !cancelled() && steps.exact_head.outcome == 'success' }}"
 export const LIVE_FONT_RESULT = 'test "$CC68_LIVE_FONT_RESULT" = success'
 export const LIVE_FONT_RESULT_ENV = Object.freeze({
+  SHA: '${{ inputs.sha }}',
   CC68_LIVE_FONT_RESULT: '${{ needs.ios-live-font.result }}',
 })
 // Story 8.8 AC1: the Story 6.5 iOS notification journeys, on the client this job builds.
 export const STORY65_JOB = 'ios-story65'
-export const STORY65_IF = LIVE_FONT_IF
+export const STORY65_IF = SKIP_CANARY
 export const STORY65_JOURNEYS =
   'node scripts/ci/story65-native-journeys.mjs journeys --platform ios --device "$device" --app /tmp/cc68-ios-build/Build/Products/Debug-iphonesimulator/CoutureCastStory65.app'
 export const STORY65_EVIDENCE_PATH = '${{ runner.temp }}/story65-evidence/'
@@ -226,7 +306,46 @@ export const STORY65_EVIDENCE_SCAN =
   'node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/story65-evidence" "$CC68_HARNESS_DIR"'
 export const COMMIT = '${{ inputs.sha }}'
 export const NIGHTLY_COMMIT = '${{ github.sha }}'
-export const NIGHTLY_RUN_NAME = 'iOS native ${{ github.sha }}'
+export const NIGHTLY_RUN_NAME =
+  "${{ inputs.ipad-evidence && 'iOS iPad evidence' || 'iOS native' }} ${{ github.sha }}"
+const IPAD_CALL =
+  "${{ github.event_name == 'workflow_dispatch' && inputs.ipad-evidence }}"
+const BUILD_IF =
+  "${{ !inputs.ipad-evidence || (github.event_name == 'workflow_dispatch' && inputs.latest-ios && !inputs.ios26-canary) }}"
+export const NORMAL_CLIENT_TIMEOUT = 60
+const IPAD_CLIENT_TIMEOUT = 130
+const CLIENT_TIMEOUT = `\${{ inputs.ipad-evidence && ${IPAD_CLIENT_TIMEOUT} || ${NORMAL_CLIENT_TIMEOUT} }}`
+const NORMAL_SHARD_REPORT_IF = '${{ always() && !inputs.ipad-evidence }}'
+const IPAD_PROBE_ENV = {
+  COUTURE_TEXT_LAYOUT_PROBE: "${{ inputs.ipad-evidence && '1' || '0' }}",
+}
+const IPAD_BOOT =
+  'node scripts/ci/native-ios-startup-probe.mjs --for-native-flow --ipad-evidence'
+const IPAD_OUT = '"$RUNNER_TEMP/ios-ipad-evidence"'
+const IPAD_PROOF = [
+  'device=$(cat /tmp/cc68-simulator)',
+  `node scripts/ci/ios-sdk27-environment.mjs record-ipad "$device" ${IPAD_OUT}`,
+  'node scripts/e2e-share-card/warm-metro.mjs --platform ios',
+  'node scripts/run-story68-native.mjs open --platform ios --device "$device"',
+  'node scripts/run-story68-native.mjs signin --platform ios --device "$device"',
+  `node scripts/ci/ios-ipad-evidence.mjs "$device" ${IPAD_OUT}`,
+]
+const IPAD_SCAN = `node scripts/ci/native-ios-app-secret-scan.mjs ${IPAD_OUT} "$CC68_HARNESS_DIR"`
+const IPAD_CLEANUP = 'node scripts/ci/native-ios-device-cleanup.mjs --strict'
+const IPAD_JOB_STEPS = [
+  ['ipad_xcodegen', 'app_scan', ['brew install xcodegen']],
+  ['ipad_boot', 'ipad_xcodegen', [IPAD_BOOT]],
+  ['ipad_proof', 'ipad_boot', IPAD_PROOF],
+  ['ipad_scan', 'ipad_proof', [IPAD_SCAN]],
+]
+const afterIpadStep = (id) =>
+  `\${{ !cancelled() && inputs.ipad-evidence && steps.${id}.outcome == 'success' }}`
+const IPAD_INPUT_SHAPE = { required: false, type: 'boolean', default: false }
+const IPAD_CONCURRENCY = {
+  group:
+    "ios-native-${{ github.event_name }}-${{ github.sha }}${{ inputs.ipad-evidence && '-ipad-evidence' || '' }}",
+  'cancel-in-progress': '${{ !inputs.ipad-evidence }}',
+}
 // The one shell body every job runs right after its checkout: SHA syntax, then HEAD equality.
 export const PROOF = [
   'echo "$SHA" | grep -Eqx \'[0-9a-f]{40}\' || { echo "::error::sha must be a full 40-character commit SHA, got \'$SHA\'"; exit 1; }',
@@ -252,7 +371,8 @@ const DISPATCH_FREE_CACHE = new RegExp(
   `^\\$\\{\\{ ${`${ON_MAIN} && ${NOT_DISPATCH}`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?: && '[a-z]+' \\|\\| '')? \\}\\}$`
 )
 
-export const CONSUMER_IF = "${{ !cancelled() && needs.ios-build.result == 'success' }}"
+export const CONSUMER_IF =
+  "${{ !cancelled() && !inputs.ipad-evidence && needs.ios-build.result == 'success' }}"
 // A dispatch saves no cache, so ios-build hands the scanned client to the consumers of its run as
 // this artifact: a tar, since upload-artifact drops the executable bit.
 export const CLIENT_ARTIFACT = 'ios-dev-client'
@@ -262,8 +382,8 @@ export const CLIENT_PACK =
   'tar -C "$(dirname "$APP")" -cf "$RUNNER_TEMP/ios-client/client.tar" "$(basename "$APP")"'
 export const CLIENT_UNPACK =
   'tar -C "$(dirname "$APP")" -xf "$RUNNER_TEMP/ios-client/client.tar"'
-const PACK_IF = `\${{ ${ON_DISPATCH} && !cancelled() && steps.app_scan.outcome == 'success' }}`
-const HAND_OFF_IF = `\${{ ${ON_DISPATCH} && !cancelled() && steps.client_pack.outcome == 'success' }}`
+const PACK_IF = `\${{ ${ON_DISPATCH} && !inputs.ipad-evidence && !cancelled() && steps.app_scan.outcome == 'success' }}`
+const HAND_OFF_IF = `\${{ ${ON_DISPATCH} && !inputs.ipad-evidence && !cancelled() && steps.client_pack.outcome == 'success' }}`
 // GitHub-hosted runners stop any job at 360 minutes.
 const HOSTED_JOB_LIMIT = 360
 // actions/cache 5.1 is the first to handle a read-only cache token cleanly.
@@ -317,6 +437,31 @@ const liveFontUpload = (step) =>
   step.uses === 'actions/upload-artifact@v4' &&
   step.if === LIVE_FONT_UPLOAD_IF &&
   same(step.with, LIVE_FONT_ARTIFACT)
+const STORE_JOB = 'ios-test-store'
+const STORE_LEGS = ['upgrade', 'restore']
+const STORE_KEYS = [
+  'REVENUECAT_TEST_STORE_API_KEY',
+  'REVENUECAT_TEST_STORE_SECRET_API_KEY',
+]
+const STORE_SECRETS = Object.fromEntries(
+  STORE_KEYS.map((key) => [key, `\${{ secrets.${key} }}`])
+)
+const NIGHTLY_STORE_SECRETS = Object.fromEntries(
+  STORE_KEYS.map((key) => [
+    key,
+    `\${{ (github.event_name != 'workflow_dispatch' || !inputs.ipad-evidence) && secrets.${key} || '' }}`,
+  ])
+)
+const storeEvidence = (leg) => `ios-test-store-${leg}/evidence`
+const storeUpload = (leg) => (step) =>
+  step.uses === 'actions/upload-artifact@v4' &&
+  step.if === `\${{ !cancelled() && steps.store_${leg}_scan.outcome == 'success' }}` &&
+  same(step.with, {
+    name: `ios-test-store-${leg}-\${{ github.run_attempt }}`,
+    path: `\${{ runner.temp }}/${storeEvidence(leg)}/`,
+    'retention-days': 7,
+    'if-no-files-found': 'error',
+  })
 const clientDownload = (step) =>
   step.uses === 'actions/download-artifact@v4' &&
   step.if === ON_DISPATCH &&
@@ -342,7 +487,7 @@ const INSTALLED = "${{ !cancelled() && steps.install.outcome == 'success' }}"
 /** C-16: the client's deployment target against the selected simulator runtime. */
 const CLIENT_FITS = [
   'min=$(plutil -extract MinimumOSVersion raw "$APP/Info.plist")',
-  'sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)',
+  'sdk=${CC68_IOS_RUNTIME_VERSION:-$(xcrun --sdk iphonesimulator --show-sdk-version)}',
   'node scripts/ci/native-ios-runtime-fits.mjs "$min" "$sdk"',
 ]
 
@@ -458,25 +603,33 @@ export const MANDATORY = [
   [LIVE_FONT_JOB, (step) => step.id === 'prebuild', undefined, [LIVE_FONT_PREBUILD]],
   [
     LIVE_FONT_JOB,
-    (step) => step.id === 'release_build',
+    (step) => step.id === 'live_font_build',
     undefined,
     [LIVE_FONT_RELEASE_BUILD],
   ],
   [
     LIVE_FONT_JOB,
     (step) => step.id === 'release_plist',
-    "${{ !cancelled() && steps.release_build.outcome == 'success' }}",
+    LIVE_FONT_PLIST_IF,
     [LIVE_FONT_RELEASE_PLIST],
   ],
-  [LIVE_FONT_JOB, runs('native-ios-startup-probe.mjs'), undefined, [LIVE_FONT_INSTALL]],
+  [
+    LIVE_FONT_JOB,
+    (step) => step.id === 'live_font_install',
+    undefined,
+    [
+      LIVE_FONT_INSTALL,
+      'device=$(cat /tmp/cc68-simulator)',
+      LIVE_FONT_RECORD_ENVIRONMENT,
+    ],
+  ],
+  [LIVE_FONT_JOB, runs('warm-metro.mjs'), LIVE_FONT_DEBUG_IF, LIVE_FONT_DEBUG_OPEN],
+  [LIVE_FONT_JOB, runs('simctl launch'), LIVE_FONT_RELEASE_IF, [LIVE_FONT_RELEASE_OPEN]],
   [
     LIVE_FONT_JOB,
     (step) => step.id === 'signin',
     undefined,
-    [
-      'xcrun simctl launch "$device" com.couturecast.story68',
-      'node scripts/run-story68-native.mjs signin --platform ios --device "$device"',
-    ],
+    ['node scripts/run-story68-native.mjs signin --platform ios --device "$device"'],
   ],
   [LIVE_FONT_JOB, (step) => step.id === 'live_font', undefined, [LIVE_FONT_PROOF]],
   [
@@ -487,12 +640,17 @@ export const MANDATORY = [
   ],
   [UPGRADE_JOB, (step) => step.id === 'upgrade_base', undefined, [UPGRADE_BASE]],
   [UPGRADE_JOB, (step) => step.id === 'candidate_build', undefined, [CANDIDATE_BUILD]],
-  [UPGRADE_JOB, (step) => step.id === 'base_checkout', undefined, [UPGRADE_CHECKOUT]],
-  [UPGRADE_JOB, (step) => step.id === 'upgrade_builds', undefined, [UPGRADE_BUILDS]],
+  [UPGRADE_JOB, (step) => step.id === 'base_checkout', MEMORY_ROUTE, [UPGRADE_CHECKOUT]],
+  [UPGRADE_JOB, (step) => step.id === 'upgrade_builds', MEMORY_ROUTE, [UPGRADE_BUILDS]],
   [UPGRADE_JOB, (step) => step.id === 'upgrade_boot', UPGRADE_BOOT_IF, [UPGRADE_BOOT]],
   [UPGRADE_JOB, (step) => step.id === 'upgrade', UPGRADE_USE_IF, [UPGRADE_RUN]],
-  [UPGRADE_JOB, (step) => step.id === 'memory_control', undefined, [MEMORY_CONTROL]],
-  [UPGRADE_JOB, (step) => step.id === 'memory_builds', CANDIDATE_READY, MEMORY_BUILDS],
+  [UPGRADE_JOB, (step) => step.id === 'memory_control', MEMORY_ROUTE, [MEMORY_CONTROL]],
+  [
+    UPGRADE_JOB,
+    (step) => step.id === 'memory_candidate_build',
+    MEMORY_CANDIDATE_BUILD_IF,
+    [MEMORY_CANDIDATE_BUILD],
+  ],
   [
     UPGRADE_JOB,
     (step) => step.id === 'memory_boot',
@@ -502,13 +660,13 @@ export const MANDATORY = [
   [
     UPGRADE_JOB,
     (step) => step.id === 'upgrade_scan',
-    "${{ !cancelled() && steps.upgrade.outcome != 'skipped' }}",
+    "${{ !cancelled() && (steps.upgrade_preflight.outcome == 'success' || steps.upgrade_preflight.outcome == 'failure') }}",
     [UPGRADE_SCAN],
   ],
   [
     LIVE_FONT_EVIDENCE_JOB,
     runs('ios-live-font-legs.mjs merge'),
-    undefined,
+    LIVE_FONT_MERGE_IF,
     [LIVE_FONT_MERGE, LIVE_FONT_RESULT],
   ],
   [
@@ -623,11 +781,14 @@ const requires = (holder, condition) => requiredConditions(holder?.if).includes(
 /** The nightly and dispatch caller: main's nightly run may write the caches; a dispatch saves none. */
 function nightlyProblems(nightly, check) {
   const on = onOf(nightly)
+  const dispatchInputs = on?.workflow_dispatch?.inputs
+  const { description, ...mode } = dispatchInputs?.[IPAD_INPUT] ?? {}
   check(
     same(Object.keys(on ?? {}).sort(), ['schedule', 'workflow_dispatch']) &&
-      (on.workflow_dispatch === null ||
-        Object.keys(on.workflow_dispatch ?? {}).length === 0),
-    'ios-native.yml runs only nightly and on a manual dispatch without inputs: no macOS job runs on a pull request or a merge'
+      same(Object.keys(dispatchInputs ?? {}), [IPAD_INPUT]) &&
+      typeof description === 'string' &&
+      same(mode, IPAD_INPUT_SHAPE),
+    'ios-native.yml runs only nightly and on a manual dispatch, with the focused iPad mode off by default'
   )
   const crons = [on?.schedule ?? []].flat().map((entry) => entry?.cron)
   check(
@@ -641,9 +802,8 @@ function nightlyProblems(nightly, check) {
   check(
     same(nightly?.permissions, { contents: 'read' }) &&
       nightly?.['cache-mode'] === undefined &&
-      String(nightly?.concurrency?.group ?? '').includes('${{ github.event_name }}') &&
-      String(nightly?.concurrency?.group ?? '').includes(NIGHTLY_COMMIT),
-    'ios-native.yml: contents: read only, the trusted cache default, and one run per event and commit'
+      same(nightly?.concurrency, IPAD_CONCURRENCY),
+    'ios-native.yml: contents read only, the trusted cache default, and a separate queue for the focused iPad dispatch'
   )
 }
 
@@ -661,12 +821,20 @@ function nightlyCallProblems(nightly, check) {
   )
   check(
     call?.uses === `./${JOBS_WORKFLOW}` &&
-      same(call?.with, { sha: NIGHTLY_COMMIT }) &&
+      same(call?.with, {
+        sha: NIGHTLY_COMMIT,
+        [LATEST_IOS_INPUT]: true,
+        [IPAD_INPUT]: IPAD_CALL,
+      }) &&
       call?.needs === undefined &&
       call?.if === undefined &&
       call?.['cache-mode'] === undefined &&
       call?.permissions === undefined,
     'ios-native.yml must call the jobs for github.sha on every run'
+  )
+  check(
+    same(call?.secrets, NIGHTLY_STORE_SECRETS),
+    'ios-native.yml passes only the two explicit Test Store secrets and clears them for focused iPad dispatch'
   )
 }
 
@@ -709,17 +877,19 @@ function jobsFileProblems(jobsFile, check) {
   const inputs = on?.workflow_call?.inputs ?? {}
   check(
     same(Object.keys(on ?? {}), ['workflow_call']) &&
-      same(Object.keys(inputs).sort(), [CANARY_INPUT, 'sha']) &&
+      same(Object.keys(inputs).sort(), [
+        CANARY_INPUT,
+        IPAD_INPUT,
+        LATEST_IOS_INPUT,
+        'sha',
+      ]) &&
       inputs.sha.required === true &&
       inputs.sha.type === 'string',
     'ios-native-jobs.yml runs only when called, for one required sha'
   )
-  const canary = inputs[CANARY_INPUT]
-  check(
-    canary?.type === 'boolean' && canary.required === false && canary.default === false,
-    `ios-native-jobs.yml: ${CANARY_INPUT} is an optional boolean, off unless a caller turns it on`
-  )
+  reusableModeProblems(inputs, check)
   const jobs = jobsFile?.jobs ?? {}
+  testStoreSecretScope(jobsFile, jobs, on?.workflow_call?.secrets, check)
   check(
     same(jobsFile?.permissions, { contents: 'read' }) &&
       Object.values(jobs).every((job) => job?.permissions === undefined),
@@ -737,13 +907,56 @@ function jobsFileProblems(jobsFile, check) {
   for (const name of TEST_JOBS) calledJobProblems(name, jobs[name], check)
 }
 
+function reusableModeProblems(inputs, check) {
+  const latest = inputs[LATEST_IOS_INPUT]
+  check(
+    latest?.type === 'boolean' && latest.required === false && latest.default === false,
+    'ios-native-jobs.yml: SDK 58 iOS 27 selection is an explicit caller choice'
+  )
+  const canary = inputs[CANARY_INPUT]
+  check(
+    canary?.type === 'boolean' && canary.required === false && canary.default === false,
+    `ios-native-jobs.yml: ${CANARY_INPUT} is an optional boolean, off unless a caller turns it on`
+  )
+  const { description, ...focused } = inputs[IPAD_INPUT] ?? {}
+  check(
+    typeof description === 'string' && same(focused, IPAD_INPUT_SHAPE),
+    'ios-native-jobs.yml: the focused iPad mode is an optional boolean, off by default'
+  )
+}
+
+function namesTestStoreCredential(value) {
+  const fields = JSON.stringify(value ?? {})
+  return STORE_KEYS.some((key) => fields.includes(key))
+}
+
+function testStoreSecretScope(jobsFile, jobs, secrets, check) {
+  const storeFields = Object.entries(jobs[STORE_JOB] ?? {}).filter(
+    ([key]) => key !== 'steps'
+  )
+  check(
+    same(
+      secrets,
+      Object.fromEntries(STORE_KEYS.map((key) => [key, { required: false }]))
+    ) &&
+      !namesTestStoreCredential(jobsFile?.env) &&
+      !namesTestStoreCredential(storeFields) &&
+      !namesTestStoreCredential(
+        Object.entries(jobs).filter(([name]) => name !== STORE_JOB)
+      ),
+    'ios-native-jobs.yml restricts both Test Store secrets to steps in its dedicated job'
+  )
+}
+
 /** One called job: its runner, its limit, the commit proof and, on macOS, the Xcode choice. */
 function calledJobProblems(name, job, check) {
   check(job?.['runs-on'] === RUNNERS[name], `${name}: ${RUNNERS[name]} runner required`)
   const limit = job?.['timeout-minutes']
   check(
-    Number.isInteger(limit) && limit > 0 && limit <= HOSTED_JOB_LIMIT,
-    `${name}: limit must be a fixed number of minutes within the hosted job limit`
+    name === 'ios-build'
+      ? limit === CLIENT_TIMEOUT
+      : Number.isInteger(limit) && limit > 0 && limit <= HOSTED_JOB_LIMIT,
+    `${name}: limit must be fixed for each eligible mode within the hosted job limit`
   )
   commitProblems(name, job, COMMIT, check)
   if (MACOS_JOBS.includes(name)) xcodeProblems(name, job, check)
@@ -775,13 +988,23 @@ function commitProblems(name, job, commit, check) {
  * later, or 16.4, whose iOS 18.5 simulator SDK the startup probe boots the runtime of.
  */
 function xcodeProblems(name, job, check) {
+  const newer = steps(job)[2]
+  const compileOnly = name === LEGACY_BUILD_JOB
+  if (!compileOnly)
+    check(
+      newer?.id === 'xcode_latest' &&
+        newer.if === '${{ inputs.latest-ios }}' &&
+        newer.run === SDK27_SELECTOR &&
+        newer.env === undefined,
+      `${name}: select the newest installed Xcode 27 and iOS 27 runtime before building`
+    )
   const xcode = stepIndex(job, (step) => step.id === 'xcode')
   const row = steps(job)[xcode]
   const run = String(row?.run ?? '')
   const choice = XCODE_CHOICES[name]
   check(
-    xcode === 2 &&
-      row.if === undefined &&
+    xcode === (compileOnly ? 2 : 3) &&
+      row.if === (compileOnly ? undefined : '${{ !inputs.latest-ios }}') &&
       same(row.env, { XCODE: choice }) &&
       [
         '/Xcode_26.*.app',
@@ -841,11 +1064,12 @@ function mandatoryProblems(jobs, check) {
 function shapeProblems(jobs, check) {
   const { 'ios-build': build, 'ios-shard': shard, 'ios-expo-go': expoGo } = jobs
   check(
-    build?.needs === undefined && build?.if === undefined,
+    build?.needs === undefined && build?.if === BUILD_IF,
     'ios-build starts every run, a dispatch included: it alone builds the client'
   )
   check(
-    jobs['ios-app-build']?.needs === undefined && jobs['ios-app-build']?.if === undefined,
+    jobs['ios-app-build']?.needs === undefined &&
+      jobs['ios-app-build']?.if === '${{ !inputs.ipad-evidence }}',
     'ios-app-build runs beside the client build'
   )
   for (const [name, job] of [
@@ -870,7 +1094,7 @@ function shapeProblems(jobs, check) {
   const evidence = jobs['ios-evidence']
   check(
     same(needsList(evidence), ['ios-shard']) &&
-      evidence?.if === 'always()' &&
+      evidence?.if === NORMAL_SHARD_REPORT_IF &&
       steps(evidence).some((step) =>
         step.run?.includes('test "$CC68_SHARD_RESULT" = success')
       ),
@@ -1031,15 +1255,53 @@ const allowedDownload = (name, step) =>
     step.uses === 'actions/download-artifact@v4' &&
     step.if === undefined &&
     same(step.with, LIVE_FONT_LEGS_DOWNLOAD)) ||
-  (['ios-shard', 'ios-expo-go'].includes(name) && clientDownload(step))
+  (['ios-shard', 'ios-expo-go'].includes(name) && clientDownload(step)) ||
+  (name === UPGRADE_JOB && legacyDownload(step))
+
+const legacyDownload = (step) =>
+  step?.id === 'legacy_download' &&
+  step.uses === 'actions/download-artifact@v4' &&
+  step.if === undefined &&
+  same(step.with, LEGACY_DOWNLOAD)
+
+const legacyUpload = (step) =>
+  step?.uses === 'actions/upload-artifact@v4' &&
+  step.if === "${{ !cancelled() && steps.legacy_build.outcome == 'success' }}" &&
+  same(step.with, {
+    name: 'ios-legacy-${{ matrix.role }}-${{ github.run_attempt }}',
+    path:
+      '${{ runner.temp }}/ios-legacy/artifact/app.tar\n' +
+      '${{ runner.temp }}/ios-legacy/artifact/receipt.json\n',
+    'retention-days': 1,
+    'if-no-files-found': 'error',
+  })
+
+const ipadUpload = (step) =>
+  step?.uses === 'actions/upload-artifact@v4' &&
+  step.if === afterIpadStep('ipad_scan') &&
+  same(step.with, {
+    name: 'ios-ipad-evidence-${{ github.run_attempt }}',
+    path: [
+      'ios-environment.json',
+      'ios-ipad-report.json',
+      'ipad-anchor-proof.png',
+      'ipad-resized-popover-proof.png',
+    ]
+      .map((file) => `\${{ runner.temp }}/ios-ipad-evidence/${file}\n`)
+      .join(''),
+    'retention-days': 7,
+    'if-no-files-found': 'error',
+  })
 
 /** Artifacts carry closed evidence, the shard reports, and on a dispatch the scanned client. */
 /** The uploads a job may make beyond the closed evidence every job uploads. */
 const JOB_UPLOADS = {
-  'ios-build': [clientUpload],
+  'ios-build': [clientUpload, ipadUpload],
   [LIVE_FONT_JOB]: [liveFontUpload],
   [UPGRADE_JOB]: [upgradeUpload, memoryUpload, watchSyncUpload],
+  [LEGACY_BUILD_JOB]: [legacyUpload],
   'ios-app-build': [minLaunchUpload],
+  [STORE_JOB]: STORE_LEGS.map(storeUpload),
   [STORY65_JOB]: [story65Upload],
 }
 
@@ -1124,8 +1386,10 @@ function liveFontProblems(job, check) {
   const at = (predicate) => stepIndex(job, predicate)
   const order = [
     at((step) => step.id === 'prebuild'),
-    at((step) => step.id === 'release_build'),
-    at(runs('native-ios-startup-probe.mjs')),
+    at((step) => step.id === 'live_font_build'),
+    at((step) => step.id === 'live_font_install'),
+    at(runs('warm-metro.mjs')),
+    at(runs('simctl launch')),
     at((step) => step.id === 'signin'),
     at((step) => step.id === 'live_font'),
     at((step) => step.id === 'live_font_scan'),
@@ -1142,11 +1406,17 @@ function liveFontProblems(job, check) {
   // change the variable the step's env sets.
   for (const [label, id, command] of [
     ['prebuild', 'prebuild', LIVE_FONT_PREBUILD],
-    ['Release build', 'release_build', LIVE_FONT_RELEASE_BUILD],
+    ['native build', 'live_font_build', LIVE_FONT_RELEASE_BUILD],
   ]) {
     const row = steps(job).filter((step) => step.id === id)
     check(
-      row.length === 1 && same(row[0].env, LIVE_FONT_PROBE_ENV),
+      row.length === 1 &&
+        same(
+          row[0].env,
+          id === 'prebuild'
+            ? LIVE_FONT_PROBE_ENV
+            : { ...LIVE_FONT_PROBE_ENV, ...LIVE_FONT_BUILD_ENV }
+        ),
       `${LIVE_FONT_JOB}: the ${label} step must set exactly COUTURE_TEXT_LAYOUT_PROBE: '1', which links the text layout probe the proof reads`
     )
     check(
@@ -1161,14 +1431,25 @@ function liveFontProblems(job, check) {
   check(
     steps(job).filter((step) => step.id === 'live_font').length === 1 &&
       same(steps(job).find((step) => step.id === 'live_font').env, LIVE_FONT_SCREEN_ENV),
-    `${LIVE_FONT_JOB}: the proof step must set exactly SCREEN from the leg's matrix screen`
+    `${LIVE_FONT_JOB}: the proof step must set exactly SCREEN and BUILD from the leg's matrix`
   )
   // upload-artifact v4 refuses a second artifact of one name in a run, so each leg names its own.
   check(
     steps(job)
       .filter((step) => String(step.uses).startsWith('actions/upload-artifact'))
-      .every((step) => String(step.with?.name ?? '').endsWith('-${{ matrix.screen }}')),
-    `${LIVE_FONT_JOB}: every upload must be named after its leg's screen`
+      .every((step) =>
+        String(step.with?.name ?? '').endsWith(
+          '-${{ matrix.build }}-${{ matrix.screen }}-${{ github.run_attempt }}'
+        )
+      ),
+    `${LIVE_FONT_JOB}: every upload must name its leg and run attempt`
+  )
+  check(
+    same(
+      steps(job).find((row) => row.id === 'live_font_install')?.env,
+      LIVE_FONT_BUILD_ENV
+    ),
+    `${LIVE_FONT_JOB}: install and record the selected build and its booted simulator environment`
   )
   const proof = steps(job).find((step) => step.id === 'live_font')
   const limit = job?.['timeout-minutes']
@@ -1182,7 +1463,7 @@ function liveFontProblems(job, check) {
     !steps(job).some((step) =>
       /needs\.ios-build|ios-dev-client|Debug-iphonesimulator/.test(JSON.stringify(step))
     ),
-    `${LIVE_FONT_JOB}: test the Release build this job made, never the development client`
+    `${LIVE_FONT_JOB}: test the native app this leg built, never a shared development client`
   )
 }
 
@@ -1193,10 +1474,21 @@ function liveFontProblems(job, check) {
  * scans its evidence and uploads it only then.
  */
 function upgradeProblems(job, check) {
+  const route = steps(job).find((step) => step.id === 'upgrade_base')
+  check(
+    same(job?.strategy, {
+      'fail-fast': false,
+      matrix: { predecessor: ['sdk57', 'sdk54-direct'] },
+    }) &&
+      same(route?.env, UPGRADE_ROUTE_ENV) &&
+      route?.run?.trim() === UPGRADE_ROUTE_SELECTOR,
+    `${UPGRADE_JOB}: resolve both the SDK57 and pinned SDK54 predecessor in separate same-runtime legs`
+  )
+
   const at = (predicate) => stepIndex(job, predicate)
   check(
-    job?.needs === undefined && job?.if === LIVE_FONT_IF,
-    `${UPGRADE_JOB}: start with the run and skip only under the canary (${LIVE_FONT_IF})`
+    same(needsList(job), [LEGACY_BUILD_JOB]) && job?.if === UPGRADE_JOB_IF,
+    `${UPGRADE_JOB}: skip only under the canary and allow its own artifact after a failed peer compile`
   )
   check(
     steps(job)[0]?.with?.['fetch-depth'] === 0,
@@ -1214,11 +1506,14 @@ function upgradeProblems(job, check) {
   const order = [
     at((step) => step.id === 'xcode'),
     at((step) => step.id === 'upgrade_base'),
+    at(legacyDownload),
     at((step) => step.id === 'runtime'),
+    at((step) => step.id === 'legacy_import'),
     at((step) => step.id === 'candidate_build'),
     at((step) => step.id === 'base_checkout'),
     at((step) => step.id === 'upgrade_builds'),
     at(runs('native-ios-startup-probe.mjs')),
+    at((step) => step.id === 'upgrade_preflight'),
     at((step) => step.id === 'upgrade'),
     at((step) => step.id === 'upgrade_scan'),
     at(upgradeUpload),
@@ -1234,6 +1529,7 @@ function upgradeProblems(job, check) {
     `${UPGRADE_JOB}: upload the scanned upgrade evidence once as ${UPGRADE_ARTIFACT.name}`
   )
   memoryAndWatchProblems(job, check)
+  legacyImportProblems(job, check)
   // CodeRabbit on PR 343: a rerun keeps its run id, and upload-artifact@v4 refuses a name an
   // earlier attempt uploaded, so every upload names its attempt.
   check(
@@ -1243,6 +1539,82 @@ function upgradeProblems(job, check) {
         String(step.with?.name ?? '').endsWith('-${{ github.run_attempt }}')
       ),
     `${UPGRADE_JOB}: every upload must name its run attempt, so a rerun uploads beside the first attempt`
+  )
+}
+
+function legacyImportProblems(job, check) {
+  const rows = steps(job)
+  const verify = rows.find((step) => step.id === 'legacy_import')
+  const preflight = rows.find((step) => step.id === 'upgrade_preflight')
+  check(
+    job?.env?.CC68_PUBLIC_FIXTURE_ALIAS === '1' &&
+      rows.filter(legacyDownload).length === 1 &&
+      verify?.if === undefined &&
+      same(verify?.env, { LEGACY_ROLE }) &&
+      mayNotHideFailure(verify) &&
+      requiredLineProblems(verify.run, [
+        'input="$RUNNER_TEMP/ios-legacy-import"',
+        LEGACY_VERIFY,
+      ]).length === 0,
+    'ios-upgrade: verify the role-specific Release handoff from this run and attempt before use'
+  )
+  check(
+    preflight?.if === UPGRADE_PREFLIGHT_IF &&
+      same(preflight?.env, UPGRADE_ROUTE_ENV) &&
+      preflight?.run?.trim() === UPGRADE_PREFLIGHT_RUN &&
+      mayNotHideFailure(preflight),
+    'ios-upgrade: prove the installed predecessor launches and bind the SDK 54 receipt'
+  )
+}
+
+function legacyCompilerProblems(job, check) {
+  const rows = steps(job)
+  const [checkout, , xcode, , node] = rows
+  check(
+    job?.needs === undefined &&
+      job?.if === LIVE_FONT_IF &&
+      same(job?.env, { CC68_PUBLIC_FIXTURE_ALIAS: '1' }) &&
+      same(job?.strategy, {
+        'fail-fast': false,
+        matrix: { role: ['sdk55-control', 'sdk54-direct'] },
+      }) &&
+      same(checkout?.with, {
+        ref: COMMIT,
+        'fetch-depth': 0,
+        'persist-credentials': false,
+      }),
+    'ios-legacy-build: compile only the two pinned roles, with public context and no persisted checkout token'
+  )
+  check(
+    rows.length === 8 &&
+      xcode?.id === 'xcode' &&
+      xcode.if === undefined &&
+      same(xcode.env, { XCODE: '26.4+' }) &&
+      node?.uses === 'actions/setup-node@v4' &&
+      same(node.with, { 'node-version-file': '.nvmrc' }) &&
+      !rows.some((step) =>
+        /secrets\.|simctl (boot|create)|supabase\.mjs start/i.test(JSON.stringify(step))
+      ),
+    'ios-legacy-build: use Xcode 26 on the compile-only host without simulator or private service setup'
+  )
+  legacyPublicationProblems(rows, check)
+  capProblems(LEGACY_BUILD_JOB, job, check)
+}
+
+function legacyPublicationProblems(rows, check) {
+  const [, , , , , fixture, build, upload] = rows
+  check(
+    fixture?.id === 'legacy_fixture' &&
+      fixture.if === undefined &&
+      fixture.run === LEGACY_FIXTURE &&
+      mayNotHideFailure(fixture) &&
+      build?.id === 'legacy_build' &&
+      build.if === undefined &&
+      same(build.env, { LEGACY_ROLE: '${{ matrix.role }}' }) &&
+      build.run === LEGACY_COMPILE &&
+      mayNotHideFailure(build) &&
+      legacyUpload(upload),
+    'ios-legacy-build: publish only the scanned app archive and receipt for the exact role and attempt'
   )
 }
 
@@ -1263,10 +1635,13 @@ function liveFontEvidenceProblems(job, check) {
       same(step.with, LIVE_FONT_LEGS_DOWNLOAD)
   )
   const merge = stepIndex(job, runs('ios-live-font-legs.mjs merge'))
+  const exactHead = steps(job).find((step) => step.id === 'exact_head')
+  const merger = steps(job)[merge]
   check(
     download >= 0 &&
       merge > download &&
-      same(steps(job)[merge].env, LIVE_FONT_RESULT_ENV),
+      exactHead?.name === 'Stop unless HEAD is the commit under test' &&
+      same(merger.env, LIVE_FONT_RESULT_ENV),
     `${LIVE_FONT_EVIDENCE_JOB}: download every leg's proof, then merge them with the legs' result in CC68_LIVE_FONT_RESULT`
   )
 }
@@ -1423,6 +1798,9 @@ function memoryAndWatchProblems(job, check) {
   )
   // Story 6.15c T11 (spec-6-15 D12): the Release memory run after the journey, whatever the
   // journey found, its evidence scanned before its one upload.
+  memoryCandidateBuildProblems(job, check)
+  const preflight = steps(job).find((step) => step.id === 'memory_preflight')
+  memoryPreflightProblems(preflight, executes, check)
   const memory = steps(job).find((step) => step.id === 'memory')
   check(
     memory?.if === MEMORY_IF &&
@@ -1449,6 +1827,7 @@ function memoryAndWatchProblems(job, check) {
   const memoryOrder = [
     at(upgradeUpload),
     at((step) => step === boot),
+    at((step) => step === preflight),
     at((step) => step.id === 'memory'),
     at((step) => step.id === 'memory_scan'),
     at(memoryUpload),
@@ -1460,6 +1839,28 @@ function memoryAndWatchProblems(job, check) {
           index >= 0 && (position === 0 || index > memoryOrder[position - 1])
       ),
     `${UPGRADE_JOB}: after the upgrade evidence, measure memory, scan, then upload it once as ${MEMORY_ARTIFACT.name}`
+  )
+}
+
+function memoryCandidateBuildProblems(job, check) {
+  const at = (predicate) => stepIndex(job, predicate)
+  const candidateBuild = at((step) => step.id === 'memory_candidate_build')
+  const candidateLimit = steps(job)[candidateBuild]?.['timeout-minutes']
+  check(
+    Number.isInteger(candidateLimit) &&
+      candidateLimit > 0 &&
+      candidateBuild > at((step) => step.id === 'upgrade_builds') &&
+      candidateBuild < at((step) => step.id === 'build_services_stop'),
+    `${UPGRADE_JOB}: build the separate Release memory candidate before stopping build services`
+  )
+}
+
+function memoryPreflightProblems(preflight, executes, check) {
+  check(
+    preflight?.if === MEMORY_PREFLIGHT_IF &&
+      Number.isInteger(preflight?.['timeout-minutes']) &&
+      executes(preflight, MEMORY_PREFLIGHT),
+    `${UPGRADE_JOB}: preflight both Release apps on the same selected iOS 27 simulator`
   )
 }
 
@@ -1476,16 +1877,49 @@ function capProblems(name, job, check) {
  * Story 6.15c AC2 (decision 5, review H1): ios-app-build launches its production Release app on
  * the iOS 16.4 simulator after the build, with Maestro installed first and its own limit.
  */
+function appBuildSetupProblems(job, check) {
+  const at = (predicate) => stepIndex(job, predicate)
+  const appBuildChain = ['node', 'deps', 'ios_project', 'app_build']
+  const rows = appBuildChain.map((id) => steps(job).find((step) => step.id === id))
+  const setupIf =
+    "${{ !cancelled() && steps.exact_head.outcome == 'success' && " +
+    "((inputs.latest-ios && steps.xcode_latest.outcome == 'success') || " +
+    "(!inputs.latest-ios && steps.xcode.outcome == 'success')) }}"
+  check(
+    steps(job)[1]?.id === 'exact_head' &&
+      rows[0]?.if === setupIf &&
+      at((step) => step.id === 'node') > at((step) => step.id === 'xcode') &&
+      appBuildChain
+        .slice(1)
+        .every(
+          (id, index) =>
+            rows[index + 1]?.if ===
+              `\${{ !cancelled() && steps.${appBuildChain[index]}.outcome == 'success' }}` &&
+            at((step) => step.id === id) > at((step) => step.id === appBuildChain[index])
+        ),
+    'ios-app-build: require the exact HEAD and the selected toolchain before the app setup chain'
+  )
+}
+
 function minIosProblems(job, check) {
   const at = (predicate) => stepIndex(job, predicate)
+  appBuildSetupProblems(job, check)
   const launch = steps(job).find((step) => step.id === 'min_ios')
+  const latest = steps(job).find((step) => step.id === 'latest_ios')
   const maestro = steps(job).find((step) => step.id === 'compat_maestro')
   check(
     maestro?.run === 'node scripts/maestro-install.mjs' &&
       maestro.if === "${{ !cancelled() && steps.app_build.outcome == 'success' }}" &&
       launch?.run === MIN_IOS_RUN &&
-      launch.if === "${{ !cancelled() && steps.compat_maestro.outcome == 'success' }}" &&
+      launch.if ===
+        "${{ !cancelled() && !inputs.latest-ios && steps.compat_maestro.outcome == 'success' }}" &&
+      latest?.run === LATEST_IOS_RUN &&
+      latest.if ===
+        "${{ !cancelled() && inputs.latest-ios && steps.compat_maestro.outcome == 'success' }}" &&
       Number.isInteger(launch['timeout-minutes']) &&
+      Number.isInteger(latest['timeout-minutes']) &&
+      at((step) => step.id === 'compat_maestro') <
+        at((step) => step.id === 'latest_ios') &&
       at((step) => step.id === 'app_build') <
         at((step) => step.id === 'compat_maestro') &&
       at((step) => step.id === 'compat_maestro') < at((step) => step.id === 'min_ios'),
@@ -1493,10 +1927,141 @@ function minIosProblems(job, check) {
   )
   check(
     steps(job).filter(minLaunchUpload).length === 1 &&
-      at(minLaunchUpload) > at((step) => step.id === 'min_ios'),
+      at(minLaunchUpload) > at((step) => step.id === 'min_ios') &&
+      at(minLaunchUpload) > at((step) => step.id === 'latest_ios'),
     `ios-app-build: upload the iOS 16.4 launch evidence once, as ${MIN_LAUNCH_ARTIFACT.name}`
   )
   capProblems('ios-app-build', job, check)
+}
+
+function testStoreLegProblems(job, leg, check) {
+  const rows = steps(job)
+  const action = rows.find((step) => step.id === `store_${leg}`)
+  const scan = rows.find((step) => step.id === `store_${leg}_scan`)
+  const upload = rows.find(storeUpload(leg))
+  const report = `"$RUNNER_TEMP/${storeEvidence(leg)}"`
+  const restore = leg === 'restore'
+  const expectedEnv = {
+    ...(!restore && { UPGRADE_BASE_SHA: '${{ steps.store_base.outputs.sha }}' }),
+    UPGRADE_HEAD_SHA: '${{ steps.store_base.outputs.head }}',
+  }
+  check(
+    action?.if ===
+      (restore
+        ? "${{ !cancelled() && steps.store_simulator.outcome == 'success' && steps.store_secrets.outcome == 'success' && steps.store_ready.outcome == 'success' }}"
+        : undefined) &&
+      same(action?.env, expectedEnv) &&
+      action?.run ===
+        'device=$(cat /tmp/cc68-simulator)\n' +
+          `node scripts/ci/ios-sdk27-environment.mjs record "$device" ${report}\n` +
+          `node scripts/ci/ios-test-store-legs.mjs ${leg} "$device"\n` &&
+      mayNotHideFailure(action),
+    `ios-test-store: run the exact ${leg} journey on the owned latest-runtime simulator`
+  )
+  check(
+    scan?.run ===
+      `node scripts/check-artifact-secrets.mjs --reject-jwt --names ${STORE_KEYS.join(',')} ${report}` &&
+      scan.if ===
+        `\${{ !cancelled() && (steps.store_${leg}.outcome == 'success' || steps.store_${leg}.outcome == 'failure') }}` &&
+      same(scan.env, STORE_SECRETS) &&
+      mayNotHideFailure(scan) &&
+      rows.indexOf(action) > rows.findIndex((row) => row.id === 'store_simulator') &&
+      rows.indexOf(scan) > rows.indexOf(action) &&
+      rows.indexOf(upload) > rows.indexOf(scan),
+    `ios-test-store: scan the ${leg} evidence before uploading it`
+  )
+}
+
+function testStoreProblems(job, check) {
+  const rows = steps(job)
+  const withSecrets = rows.filter(namesTestStoreCredential)
+  check(
+    job?.if === LIVE_FONT_IF &&
+      job.needs === undefined &&
+      job.strategy === undefined &&
+      rows[0]?.with?.['fetch-depth'] === 0,
+    'ios-test-store: require the latest scheduled runtime and checkout the exact predecessor history'
+  )
+  check(
+    same(
+      withSecrets.map((step) => step.id),
+      [
+        'store_keys',
+        'store_api',
+        'store_secrets',
+        'store_upgrade_scan',
+        'store_restore_scan',
+      ]
+    ) &&
+      same(withSecrets[0]?.env, STORE_SECRETS) &&
+      withSecrets[0]?.run === 'node scripts/ci/test-store-ci-keys.mjs check' &&
+      withSecrets[1]?.env?.REVENUECAT_SECRET_API_KEY === STORE_SECRETS[STORE_KEYS[1]] &&
+      same(withSecrets[2]?.env, STORE_SECRETS) &&
+      withSecrets[2]?.run ===
+        'node scripts/ci/test-store-ci-keys.mjs write "$RUNNER_TEMP/test-store.env"',
+    'ios-test-store: scope the keys to validation, the local API, the private file and scans'
+  )
+  const requiredSteps = [
+    ['store_base', 'node scripts/ci/upgrade-base.mjs >> "$GITHUB_OUTPUT"'],
+    ['store_base_build', 'node scripts/ci/upgrade-builds.mjs ios-test-store-base'],
+    [
+      'store_candidate_build',
+      'node scripts/ci/upgrade-builds.mjs ios-test-store-candidate',
+    ],
+    [
+      'store_simulator',
+      'node scripts/ci/native-ios-startup-probe.mjs --for-native-flow --boot-only',
+    ],
+  ]
+  let previous = 3
+  for (const [id, command] of requiredSteps) {
+    const index = rows.findIndex((step) => step.id === id)
+    const row = rows[index]
+    check(
+      index > previous &&
+        row?.if === undefined &&
+        mayNotHideFailure(row) &&
+        requiredLineProblems(row.run, [command]).length === 0,
+      `ios-test-store: require ordered ${id} before the journeys`
+    )
+    previous = index
+  }
+  for (const leg of STORE_LEGS) testStoreLegProblems(job, leg, check)
+  check(
+    rows.findIndex((step) => step.id === 'store_restore') >
+      rows.findIndex((step) => step.id === 'store_upgrade'),
+    'ios-test-store: purchase before restore on the same simulator'
+  )
+  capProblems(STORE_JOB, job, check)
+}
+
+function ipadEvidenceProblems(build, check) {
+  const rows = steps(build)
+  const at = (id) => rows.findIndex((step) => step.id === id)
+  for (const id of ['prebuild', 'native_build'])
+    check(
+      same(rows[at(id)]?.env, IPAD_PROBE_ENV),
+      `ios-build: ${id} enables the native layout probe only for the focused iPad client`
+    )
+  for (const [id, prerequisite, commands] of IPAD_JOB_STEPS) {
+    const row = rows[at(id)]
+    check(
+      row?.if === afterIpadStep(prerequisite) &&
+        at(id) > at(prerequisite) &&
+        !neutralizedRun(row.run) &&
+        requiredLineProblems(row.run, commands).length === 0,
+      `ios-build: ${id} runs only in focused iPad mode after ${prerequisite}`
+    )
+  }
+  const upload = rows.findIndex(ipadUpload)
+  check(
+    upload > at('ipad_scan') &&
+      rows.some(
+        (row) =>
+          row.if === '${{ always() && inputs.ipad-evidence }}' && row.run === IPAD_CLEANUP
+      ),
+    'ios-build: upload only the four scanned iPad files and always clean up the owned simulator'
+  )
 }
 
 export function iosNativeProblems(files) {
@@ -1520,12 +2085,15 @@ export function iosNativeProblems(files) {
   eligibilityProblems(files, check)
   shapeProblems(jobs, check)
   clientProblems(jobs['ios-build'], check)
+  ipadEvidenceProblems(jobs['ios-build'], check)
   consumerProblems(jobs, check)
   artifactProblems(jobs, check)
   runtimeProblems(jobs, check)
   liveFontProblems(jobs[LIVE_FONT_JOB], check)
   upgradeProblems(jobs[UPGRADE_JOB], check)
+  legacyCompilerProblems(jobs[LEGACY_BUILD_JOB], check)
   minIosProblems(jobs['ios-app-build'], check)
+  testStoreProblems(jobs[STORE_JOB], check)
   liveFontEvidenceProblems(jobs[LIVE_FONT_EVIDENCE_JOB], check)
   story65Problems(jobs[STORY65_JOB], check)
   for (const [name, job] of Object.entries(jobs))

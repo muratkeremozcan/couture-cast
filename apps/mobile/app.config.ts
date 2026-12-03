@@ -3,11 +3,11 @@ import type { ConfigContext } from 'expo/config'
 import path from 'node:path'
 
 const rootDir = path.resolve(__dirname, '../..')
-const rootEnvFiles = [
-  '.env.local',
-  process.env.NODE_ENV === 'production' ? '.env.prod' : '.env.preview',
-  '.env',
-]
+// Expo export sets NODE_ENV to production for optimization, including preview exports.
+const productionEnv =
+  process.env.EAS_BUILD_PROFILE === 'production' ||
+  (process.env.EAS_BUILD_PROFILE !== 'preview' && process.env.NODE_ENV === 'production')
+const rootEnvFiles = ['.env.local', productionEnv ? '.env.prod' : '.env.preview', '.env']
 
 // scripts/lib/resolved-app-config.mjs sets COUTURE_CONFIG_NO_ENV_FILES so the release config its
 // checks judge cannot pick up a developer's .env.local.

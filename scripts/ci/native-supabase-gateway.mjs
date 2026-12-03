@@ -23,6 +23,10 @@
 import fs from 'node:fs'
 import http from 'node:http'
 import { fileURLToPath } from 'node:url'
+import {
+  isCanonicalStory68FixtureAlias,
+  STORY68_FIXTURE_ALIAS_PREFIX,
+} from '../lib/story68-public-build-env.mjs'
 
 /**
  * @typedef {{ prefix: string, upstream: 'gotrue' | 'storage', path: string, bearer: boolean }} Route
@@ -81,7 +85,7 @@ export function matchRoute(pathname) {
  * `undefined` means the header is removed, as Kong does when the expression is nil.
  *
  * @param {{ authorization?: string, apikey?: string }} headers
- * @param {{ secretKey: string, serviceRoleKey: string, publishableKey: string, anonKey: string }} keys
+ * @param {{ secretKey: string, serviceRoleKey: string, publishableKey: string, anonKey: string, publicFixtureAlias?: string }} keys
  * @returns {string | undefined}
  */
 export function bearerFor({ authorization, apikey }, keys) {
@@ -94,12 +98,38 @@ export function bearerFor({ authorization, apikey }, keys) {
   return apikey
 }
 
+/** Restrict which kind of credential may accompany a reserved fixture alias. */
+export function fixtureRequestKind({ apikey, authorization }, admittedAlias) {
+  const auth = typeof authorization === 'string' ? authorization : ''
+  const bearer = /^Bearer ([A-Za-z0-9._-]+)$/i.exec(auth)?.[1]
+  const reserved = (value) =>
+    typeof value === 'string' && value.startsWith(STORY68_FIXTURE_ALIAS_PREFIX)
+  if (!reserved(apikey) && !reserved(bearer) && !reserved(auth)) return 'legacy'
+  if (!isCanonicalStory68FixtureAlias(admittedAlias) || apikey !== admittedAlias)
+    return 'denied'
+  if (authorization === undefined || bearer === admittedAlias) return 'anonymous'
+  if (!bearer || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(bearer))
+    return 'denied'
+  try {
+    const [, payload] = bearer.split('.')
+    const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))
+    // This is a role filter only. GoTrue or storage must still authenticate the bearer.
+    return claims?.role === 'authenticated' &&
+      typeof claims.sub === 'string' &&
+      claims.sub
+      ? 'member'
+      : 'denied'
+  } catch {
+    return 'denied'
+  }
+}
+
 /**
  * The headers sent upstream: the client's, less hop-by-hop ones, with Host set to
  * the upstream (Kong's preserve_host is off) and Kong's X-Forwarded-* added.
  *
  * @param {import('node:http').IncomingHttpHeaders} incoming
- * @param {{ route: Route, upstream: URL, clientAddress: string, gatewayPort: number, originalPath: string, keys: Parameters<typeof bearerFor>[1] }} context
+ * @param {{ route: Route, upstream: URL, clientAddress: string, gatewayPort: number, originalPath: string, keys: Parameters<typeof bearerFor>[1], fixtureKind?: ReturnType<typeof fixtureRequestKind> }} context
  */
 export function upstreamHeaders(incoming, context) {
   /** @type {Record<string, string | string[]>} */
@@ -108,7 +138,11 @@ export function upstreamHeaders(incoming, context) {
     if (value === undefined || HOP_BY_HOP.has(name) || name === 'host') continue
     headers[name] = value
   }
-  if (context.route.bearer) {
+  if (context.fixtureKind === 'anonymous' || context.fixtureKind === 'member') {
+    headers.apikey = context.keys.anonKey
+    if (context.fixtureKind === 'anonymous')
+      headers.authorization = `Bearer ${context.keys.anonKey}`
+  } else if (context.route.bearer) {
     const single = (/** @type {unknown} */ value) =>
       typeof value === 'string' ? value : undefined
     const authorization = bearerFor(
@@ -185,6 +219,17 @@ export function createGateway({ gotrueUrl, storageUrl, keys }) {
       res.end()
       return
     }
+    const fixtureKind = fixtureRequestKind(req.headers, keys.publicFixtureAlias)
+    if (
+      fixtureKind === 'denied' ||
+      (fixtureKind !== 'legacy' &&
+        matched.route.upstream === 'storage' &&
+        !matched.route.bearer)
+    ) {
+      req.resume()
+      kongError(res, 401, 'Fixture credential is not admitted')
+      return
+    }
     const upstream = upstreams[matched.route.upstream]
     const address = /** @type {import('node:net').AddressInfo} */ (server.address())
     const forward = http.request({
@@ -200,6 +245,7 @@ export function createGateway({ gotrueUrl, storageUrl, keys }) {
         gatewayPort: address.port,
         originalPath: url.pathname,
         keys,
+        fixtureKind,
       }),
     })
     forward.on('response', (answer) => {
@@ -238,6 +284,12 @@ export function gatewayOptionsFromEnv(env) {
     if (!value) throw new Error(`${name} is required.`)
     return value
   }
+  const publicFixtureAlias = env.NATIVE_GATEWAY_PUBLIC_FIXTURE_ALIAS
+  if (
+    publicFixtureAlias !== undefined &&
+    !isCanonicalStory68FixtureAlias(publicFixtureAlias)
+  )
+    throw new Error('NATIVE_GATEWAY_PUBLIC_FIXTURE_ALIAS is invalid.')
   return {
     port: Number(read('NATIVE_GATEWAY_PORT')),
     gotrueUrl: read('NATIVE_GATEWAY_GOTRUE_URL'),
@@ -247,6 +299,7 @@ export function gatewayOptionsFromEnv(env) {
       serviceRoleKey: read('NATIVE_GATEWAY_SERVICE_ROLE_KEY'),
       publishableKey: read('NATIVE_GATEWAY_PUBLISHABLE_KEY'),
       secretKey: read('NATIVE_GATEWAY_SECRET_KEY'),
+      publicFixtureAlias,
     },
   }
 }

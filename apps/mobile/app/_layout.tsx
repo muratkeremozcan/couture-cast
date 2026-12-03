@@ -13,6 +13,7 @@ import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import { useEffect, useRef, useState } from 'react'
 import 'react-native-reanimated'
+import '../src/lib/native-notification-policy'
 
 import { Appearance, Platform, StyleSheet, View } from 'react-native'
 import {
@@ -57,7 +58,7 @@ export {
 
 export const unstable_settings = {
   // Ensure that reloading on `/modal` keeps a back button present.
-  initialRouteName: '(tabs)',
+  anchor: '(tabs)',
 }
 
 /**

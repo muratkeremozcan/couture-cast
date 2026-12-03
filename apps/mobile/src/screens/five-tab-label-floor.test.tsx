@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 68: Five-tab navigation and back pattern.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-68-five-tab-navigation-and-back-pattern
 // Story CC-7.11 test owner (TEA): 7.11-NAT-004 (P7, spec D3): every tab label of every mobile
@@ -26,7 +28,7 @@ vi.mock('react-native', async (original) => {
       scale: 3,
       fontScale: device.fontScale,
     }),
-    Text: forwardRef<ReactNative.Text, ReactNative.TextProps>((props, ref) => {
+    Text: forwardRef<ReactNative.TextInstance, ReactNative.TextProps>((props, ref) => {
       captured.props.push(props)
       return createElement(actual.Text, { ...props, ref })
     }),
@@ -84,12 +86,12 @@ const latest = (text: string) =>
   captured.props.findLast((entry) => entry.children === text)!
 
 /** Feeds the label its own layout until its fit stops changing (at most ten passes). */
-function settle(text: string) {
+async function settle(text: string) {
   const element = () => screen.getByText(text)
   for (let pass = 0; pass < 10; pass += 1) {
     const before = getComputedStyle(element()).fontSize
     const lines = lineWidths(element()).map((width) => ({ width }))
-    act(() => latest(text).onTextLayout!({ nativeEvent: { lines } } as never))
+    await act(() => latest(text).onTextLayout!({ nativeEvent: { lines } } as never))
     if (getComputedStyle(element()).fontSize === before) break
   }
   return element()
@@ -124,7 +126,7 @@ describe('7.11-NAT-004 tab label floor', () => {
 
   it.each(CASES)(
     '[P1] [7.11-NAT-004] %s "%s" at text scale %s: 12 px or more, two lines at most, not cut',
-    (_locale, label, fontScale) => {
+    async (_locale, label, fontScale) => {
       expect(label, 'catalog label').toBeTruthy()
       device.fontScale = fontScale
       for (const focused of [true, false]) {
@@ -140,7 +142,7 @@ describe('7.11-NAT-004 tab label floor', () => {
             </TabBarLabel>
           </View>
         )
-        const element = settle(label)
+        const element = await settle(label)
         const props = latest(label)
         expect(props.numberOfLines).toBe(TAB_LABEL_MAX_LINES)
         expect(props.ellipsizeMode).toBeUndefined()

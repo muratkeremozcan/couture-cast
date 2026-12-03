@@ -315,7 +315,7 @@ export function MemberLookbook({
     if (!isCurrent()) return
     markEdited()
     draftRef.current = next
-    storage.current?.write(JSON.stringify(next))
+    void storage.current?.write(JSON.stringify(next))
     setDraft(next)
   }
   const updateLook = (outfit: typeof result, pins: typeof pinned) => {

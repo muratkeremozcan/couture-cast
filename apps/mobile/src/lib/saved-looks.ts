@@ -260,7 +260,7 @@ function mobileAckKey(owner: string, entry: LegacySavedLookImportEntry<unknown>)
   return `${owner}:${entry.idempotencyKey}:${JSON.stringify(entry.rawEntry)}`
 }
 
-function finalizeMobileStorageKey<TRaw>(params: {
+async function finalizeMobileStorageKey<TRaw>(params: {
   handle: SampleRecipeStorageHandle
   originalRaw: string
   owner: string
@@ -274,7 +274,7 @@ function finalizeMobileStorageKey<TRaw>(params: {
     malformedPayload: boolean
   }
   isCurrent: () => boolean
-}): boolean {
+}): Promise<boolean> {
   const { handle, originalRaw, owner, parsed, reparse, isCurrent } = params
   if (!isCurrent()) return true
 
@@ -287,7 +287,7 @@ function finalizeMobileStorageKey<TRaw>(params: {
   )
 
   if (remaining.length === 0) {
-    if (isCurrent()) handle.remove()
+    if (isCurrent()) await handle.remove()
     return false
   }
 
@@ -296,7 +296,7 @@ function finalizeMobileStorageKey<TRaw>(params: {
     remaining.length < parsed.entries.length ||
     activeParsed.hadInvalidEntries
   if (changed && isCurrent()) {
-    handle.write(JSON.stringify(remaining.map((entry) => entry.rawEntry)))
+    await handle.write(JSON.stringify(remaining.map((entry) => entry.rawEntry)))
   }
   return true
 }
@@ -382,7 +382,7 @@ async function importParsedMobileStorageKey<TRaw>(params: {
   } = params
   if (parsed.malformedPayload || parsed.entries.length === 0) {
     if (isCurrent() && handle.read() === originalRaw) {
-      handle.remove()
+      await handle.remove()
     }
     return false
   }

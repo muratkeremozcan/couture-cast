@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
 //
@@ -63,6 +65,35 @@ function logcatLines(token, json, { size = 40, cut = 'string', hash } = {}) {
     line(`done ${token}`),
   ]
 }
+
+test('SDK 58 iOS foreground evidence belongs to the snapshot key window', () => {
+  const answer = answerFor('t1', [], { platform: 'ios' })
+  answer.foreground = {
+    scene: 'd3582dfe-980f-4940-b732-1cee1f8fc3fa',
+    window: '1e087df6-4119-4776-b3d9-7b0201a5470f',
+    windowId: WINDOW.id,
+  }
+  const context = { platform: 'ios', token: 't1' }
+  assert.deepEqual(validateTextProbeAnswer(answer, context).foreground, answer.foreground)
+  for (const foreground of [
+    { ...answer.foreground, windowId: WINDOW.id + 1 },
+    { ...answer.foreground, scene: 'application-root' },
+    { ...answer.foreground, extra: true },
+  ]) {
+    assert.throws(
+      () => validateTextProbeAnswer({ ...answer, foreground }, context),
+      /foreground must name the focused iOS window and scene/
+    )
+  }
+  assert.throws(
+    () =>
+      validateTextProbeAnswer(
+        { ...answer, windows: [{ ...WINDOW, focused: false }] },
+        context
+      ),
+    /foreground must name the focused iOS window and scene/
+  )
+})
 
 const SAMPLE = answerFor('t1', [
   record('68°F', [97, 1080, 170, 1127]),
@@ -622,7 +653,7 @@ test('the driver checks the probe once, before its first screen and outside any 
     'utf8'
   )
   const call =
-    "  if (platform === 'android') launch()\n  assertTextProbeLinked({ platform, device, appId, adbBinary, androidApi })\n  for (const name of screens) {\n"
+    "  if (platform === 'android') await launch()\n  assertTextProbeLinked({ platform, device, appId, adbBinary, androidApi })\n  for (const name of screens) {\n"
   assert.equal(driver.split('assertTextProbeLinked(').length, 2, 'one call')
   const at = driver.indexOf(call)
   assert.ok(at > 0, 'right before the screen loop, the Android app launched first')

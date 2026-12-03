@@ -28,7 +28,7 @@ import {
   setMockParams,
   communityGateOpen,
 } from './harness'
-import { refreshEvents, routing } from './mock-state'
+import { mockAccessibility, refreshEvents, routing } from './mock-state'
 import { userEvent as browserUser } from 'vitest/browser'
 import { screen, waitFor, within, fireEvent, act } from '@testing-library/react'
 import { delay, http, HttpResponse } from 'msw'
@@ -40,7 +40,7 @@ import {
   communityBandUnresolvedReasonSchema,
   type CommunityFeedMode,
 } from '@couture/api-client/contracts/http'
-import { AccessibilityInfo, Platform, findNodeHandle } from 'react-native'
+import { Platform, findNodeHandle } from 'react-native'
 import { modalRenders } from '@/src/test-utils/edge-to-edge-modal'
 import { CommunityScreen } from '@/src/features/community/community-screen'
 import enUS from '@/assets/locales/en-US.json'
@@ -66,7 +66,7 @@ function iosRecordedHandles() {
   const handles = new Map<unknown, number>()
   vi.mocked(findNodeHandle).mockImplementation((node: unknown) => {
     if (!handles.has(node)) handles.set(node, 900 + handles.size)
-    return handles.get(node) ?? null
+    return handles.get(node)
   })
   return handles
 }
@@ -76,7 +76,7 @@ function distinctNodeHandles() {
   const handles = new Map<unknown, number>()
   const handleOf = (node: unknown) => {
     if (!handles.has(node)) handles.set(node, 500 + handles.size)
-    return handles.get(node) ?? null
+    return handles.get(node)
   }
   vi.mocked(findNodeHandle).mockImplementation(handleOf)
   return handleOf
@@ -160,11 +160,11 @@ export function registerCommunityFeedCases() {
   })
 
   it('L8: closing the composer without an invoker node focuses the registered navigation heading', async () => {
-    vi.mocked(findNodeHandle).mockReturnValue(null)
+    vi.mocked(findNodeHandle).mockReturnValue(undefined)
     serveFeed(() =>
       feedJson({ items: [item({ author: { displayName: 'Own look', isSelf: true } })] })
     )
-    const setFocus = vi.spyOn(AccessibilityInfo, 'setAccessibilityFocus')
+    const setFocus = mockAccessibility.setAccessibilityFocus
     // The tab layout registers its title this way; 88 stands in for its native tag.
     const unregister = registerShareCardHeading('community', () => 88)
     try {
@@ -191,7 +191,7 @@ export function registerCommunityFeedCases() {
       feedJson({ items: [item({ author: { displayName: 'Own look', isSelf: true } })] })
     )
     const handles = iosRecordedHandles()
-    const setFocus = vi.spyOn(AccessibilityInfo, 'setAccessibilityFocus')
+    const setFocus = mockAccessibility.setAccessibilityFocus
     await render(<CommunityScreen />)
     press(await screen.findByTestId('community-card-open-post-a'))
     const detail = await screen.findByTestId('community-post-detail')
@@ -343,7 +343,7 @@ export function registerCommunityFeedCases() {
     await screen.findByTestId('highlighted-community-card-post-a')
     // The deep-link focus lands on the card itself first, under its own handle.
     await waitFor(() =>
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalled()
+      expect(mockAccessibility.setAccessibilityFocus).toHaveBeenCalled()
     )
     await openCommunityPostComments('post-a')
     const comments = within(await screen.findByTestId('comments-sheet'))
@@ -352,7 +352,7 @@ export function registerCommunityFeedCases() {
     const lateOnShow = modalRenders.findLast((props) => props.visible === true)
       ?.onShow as (() => void) | undefined
     expect(lateOnShow).toBeTypeOf('function')
-    vi.mocked(AccessibilityInfo.setAccessibilityFocus).mockClear()
+    mockAccessibility.setAccessibilityFocus.mockClear()
     act(() => {
       press(close)
       lateOnShow!()
@@ -361,11 +361,11 @@ export function registerCommunityFeedCases() {
     const highlight = await screen.findByTestId('highlighted-community-card-post-a')
     const liveInvoker = within(highlight).getByTestId('community-card-title-post-a')
     await waitFor(() =>
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenLastCalledWith(
+      expect(mockAccessibility.setAccessibilityFocus).toHaveBeenLastCalledWith(
         handleOf(liveInvoker)
       )
     )
-    expect(AccessibilityInfo.setAccessibilityFocus).not.toHaveBeenCalledWith(
+    expect(mockAccessibility.setAccessibilityFocus).not.toHaveBeenCalledWith(
       handleOf(heading)
     )
     expect(liveInvoker).toBeVisible()
@@ -386,7 +386,7 @@ export function registerCommunityFeedCases() {
     const highlightInvoker = within(highlight).getByTestId('community-card-title-post-a')
     // Settle the deep-link focus first, so the close restore is the last focus call.
     await waitFor(() =>
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledWith(
+      expect(mockAccessibility.setAccessibilityFocus).toHaveBeenCalledWith(
         handleOf(highlightInvoker)
       )
     )
@@ -397,17 +397,17 @@ export function registerCommunityFeedCases() {
     const comments = within(await screen.findByTestId('comments-sheet'))
     const heading = comments.getByText('Comments', { exact: true })
     await waitFor(() =>
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenLastCalledWith(
+      expect(mockAccessibility.setAccessibilityFocus).toHaveBeenLastCalledWith(
         handleOf(heading)
       )
     )
     const close = comments.getByRole('button', { name: 'Close comments' })
-    vi.mocked(AccessibilityInfo.setAccessibilityFocus).mockClear()
+    mockAccessibility.setAccessibilityFocus.mockClear()
     press(close)
     await waitFor(() => expect(close).not.toBeInTheDocument())
     const liveInvoker = screen.getByTestId('community-card-title-post-b')
     await waitFor(() =>
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenLastCalledWith(
+      expect(mockAccessibility.setAccessibilityFocus).toHaveBeenLastCalledWith(
         handleOf(liveInvoker)
       )
     )
@@ -449,7 +449,7 @@ export function registerCommunityFeedCases() {
       expect(screen.getAllByTestId('community-card-title-post-a')).toEqual([liveInvoker])
       // Settle the deep-link focus first, so the close restore is the last focus call.
       await waitFor(() =>
-        expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalled()
+        expect(mockAccessibility.setAccessibilityFocus).toHaveBeenCalled()
       )
       press(screen.getByRole('button', { name: 'Close comments' }))
       // onClose resolves and applies the focus target synchronously with the close.
@@ -463,9 +463,7 @@ export function registerCommunityFeedCases() {
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
       })
       const liveHandle = handleOf(liveInvoker)
-      expect(vi.mocked(AccessibilityInfo.setAccessibilityFocus).mock.lastCall).toEqual([
-        liveHandle,
-      ])
+      expect(mockAccessibility.setAccessibilityFocus.mock.lastCall).toEqual([liveHandle])
     } finally {
       release()
     }
@@ -812,7 +810,7 @@ export function registerCommunityFeedCases() {
     // moment the highlighted card lands in the DOM, which a real browser can do
     // before the effect that announces it has actually run.
     await waitFor(() =>
-      expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith(
+      expect(mockAccessibility.announceForAccessibility).toHaveBeenCalledWith(
         enUS.community.feed.announceFocused
       )
     )
@@ -839,7 +837,7 @@ export function registerCommunityFeedCases() {
     const title = await screen.findByTestId('community-card-title-post-b')
     expect(title).toHaveTextContent('Second photo')
     await waitFor(() =>
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenLastCalledWith(
+      expect(mockAccessibility.setAccessibilityFocus).toHaveBeenLastCalledWith(
         handleOf(title)
       )
     )
@@ -1016,7 +1014,7 @@ export function registerCommunityFeedCases() {
 
   it('keeps a retired next-page error off the first photo and out of its announcement', async () => {
     Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true })
-    const announce = vi.mocked(AccessibilityInfo.announceForAccessibility)
+    const announce = mockAccessibility.announceForAccessibility
     let release!: () => void
     const reply = new Promise<void>((resolve) => {
       release = resolve
@@ -1276,7 +1274,7 @@ export function registerCommunityFeedCases() {
     'announces the confirmed end once for a %s',
     async (edge) => {
       Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true })
-      const announce = vi.mocked(AccessibilityInfo.announceForAccessibility)
+      const announce = mockAccessibility.announceForAccessibility
       const first = item({ id: 'post-a', title: 'First photo' })
       const last = item({ id: 'post-b', title: 'Final photo' })
       serveFeed((url) => {
@@ -1425,7 +1423,7 @@ export function registerCommunityFeedCases() {
     // react-native-web's Modal restores focus itself; on a native surface the
     // screen has to hand it back to the invoking card explicitly.
     await waitFor(() =>
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledWith(55)
+      expect(mockAccessibility.setAccessibilityFocus).toHaveBeenCalledWith(55)
     )
   })
 
@@ -1527,7 +1525,7 @@ export function registerCommunityFeedCases() {
       expect(within(detail).getByTestId('app-top-bar-title').textContent).toBe(
         'Rain shell'
       )
-      vi.mocked(AccessibilityInfo.setAccessibilityFocus).mockClear()
+      mockAccessibility.setAccessibilityFocus.mockClear()
 
       await close(detail)
 
@@ -1539,7 +1537,7 @@ export function registerCommunityFeedCases() {
       )
       await waitFor(() => {
         expect(handles.get(invoker)).toBeTypeOf('number')
-        expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenLastCalledWith(
+        expect(mockAccessibility.setAccessibilityFocus).toHaveBeenLastCalledWith(
           handles.get(invoker)
         )
       })

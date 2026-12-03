@@ -345,6 +345,8 @@ export function MobileGarmentCaptureModal({
     const source = Image.resolveAssetSource(fixtureImage)
     const session = currentUploadSession()
     try {
+      if (!source || source.width === undefined || source.height === undefined)
+        throw new Error('Bundled garment fixture geometry is unavailable')
       const fixtureFile = await File.downloadFileAsync(
         source.uri,
         new File(Paths.cache, 'garment-capture-fixture.png'),
