@@ -150,6 +150,7 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/lib/minified-debuggable-evidence.mjs --android apps/mobile/android | tee "$RUNNER_TEMP/android-release-builds/minified-debuggable.json"
+          node scripts/ci/sdk58-r8-reflection.mjs apps/mobile/android/app/build/outputs/bundle/release/app-release.aab apps/mobile/android/app/build/outputs/apk/minifiedDebuggable/app-minifiedDebuggable.apk | tee "$RUNNER_TEMP/android-release-builds/work-database-r8.json"
       - name: Check the release AAB carries every ABI and the installed React Native
         id: release_abis
         if: ${{ !cancelled() && steps.android_build.outcome == 'success' }}
@@ -413,7 +414,7 @@ jobs:
   # its run-specific proof directory before anything is installed or built, and fails unless the
   # report names its build, label, screen and the installed React Native. A screen whose residual
   # no reviewed entry approves for that version fails its leg and writes
-  # live-font-residual-baselines.proposed.json into its proof, which the scan below clears for
+  # The live-font report and its source-bound captures go through the same closed evidence scan.
   # upload with the report, the manifest and the captures.
   android-live-font:
     name: Android live font scale (${{ matrix.build }}, ${{ matrix.screen }})
@@ -435,7 +436,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           # The proof checks a reviewed volatile residual against the commit its evidence ran on,
-          # which must be HEAD or an ancestor of it (live-font-volatile-proof.mjs commitAncestor):
+          # Retain ancestry for exact source provenance when the evidence is replayed.
           # a single-commit checkout knows no ancestor and would refuse a valid proof.
           fetch-depth: 0
       # First step after checkout: every later step reads the CI Supabase ports
@@ -610,11 +611,10 @@ jobs:
   # Story 6.15b review finding 7 (spec-6-15 D15, coordinator option A): the RevenueCat Test Store
   # journey (scripts/run-test-store-journey.mjs, --server local) on an API 36 emulator, one leg
   # per build and scenario (scripts/ci/android-test-store-legs.mjs): debug and the TEA-17
-  # minifiedDebuggable type, purchase and restore, plus debug-upgrade, which pays on the previous
-  # step's debug build (scripts/ci/upgrade-base.mjs: the merge base with main, or on main HEAD's
-  # first parent, built in its own worktree by scripts/ci/upgrade-builds.mjs) and installs this
-  # head's over the paid install under the pinned test key (TEA-19). It serves every SDK step
-  # (CC-6.15b to CC-6.15e), so no SDK is named here.
+  # minifiedDebuggable type, with purchase, restore and paid over-install for each variant.
+  # The upgrade legs build the exact predecessor resolved by scripts/ci/upgrade-base.mjs in its
+  # own worktree. They buy on its Metro, then install the same variant from this head under the
+  # pinned test key and check the entitlement using this head's Metro (TEA-19).
   #
   # The Test Store project's two keys are GitHub secrets. scripts/ci/test-store-ci-keys.mjs
   # refuses a public key without the test_ prefix before anything is installed, and only four
@@ -632,7 +632,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        leg: [debug-purchase, debug-restore, minified-purchase, minified-restore, debug-upgrade]
+        leg: [debug-purchase, debug-restore, minified-purchase, minified-restore, debug-upgrade, minified-upgrade]
     services:
       redis:
         image: redis:7-alpine
@@ -745,11 +745,11 @@ jobs:
         run: node scripts/ci/android-test-store-legs.mjs build
       - name: Find the previous step's commit
         id: upgrade_base
-        if: ${{ !cancelled() && matrix.leg == 'debug-upgrade' }}
+        if: ${{ !cancelled() && steps.test_store_build.outcome == 'success' && endsWith(matrix.leg, '-upgrade') }}
         run: node scripts/ci/upgrade-base.mjs >> "$GITHUB_OUTPUT"
-      # The previous step's debug build, from its own worktree and install, signed with the pinned
+      # The previous step's debuggable build, from its own worktree and install, signed with the pinned
       # test key like this head's; it is the paid install the head build goes over.
-      - name: Build the previous step's debug app
+      - name: Build the previous step's debuggable app
         id: base_build
         if: ${{ !cancelled() && steps.upgrade_base.outcome == 'success' }}
         timeout-minutes: 45
@@ -757,7 +757,7 @@ jobs:
           UPGRADE_BASE_SHA: ${{ steps.upgrade_base.outputs.sha }}
         run: |
           node scripts/ci/upgrade-builds.mjs base-checkout
-          node scripts/ci/upgrade-builds.mjs test-store-base
+          node scripts/ci/android-test-store-legs.mjs build-base
       # The build's Gradle daemon, Kotlin compile daemons and javac workers would idle through the
       # emulator step: about 5.5 GB of the runner's 16 GB (diag run 44008046979).
       - name: Stop the build's Gradle and Kotlin daemons
@@ -847,7 +847,15 @@ jobs:
   # to 100 minutes: setup 12, the base install 6, three builds 10 to 15 each (Gradle reads main's
   # cache), the emulator 5, the journey 15 to 25; limit 150. No pull request runs it.
   android-upgrade:
-    name: Android upgrade from the previous step
+    name: Android Release upgrade (${{ matrix.predecessor }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - predecessor: sdk57
+            artifact: android-upgrade
+          - predecessor: sdk54-direct
+            artifact: android-upgrade-direct-54
     runs-on: ubuntu-latest
     timeout-minutes: 360
     env:
@@ -870,9 +878,12 @@ jobs:
         uses: ./.github/actions/preload-supabase-images
       - name: Find the previous step's commit
         id: upgrade_base
+        env:
+          UPGRADE_PREDECESSOR: ${{ matrix.predecessor }}
         run: node scripts/ci/upgrade-base.mjs >> "$GITHUB_OUTPUT"
       - name: Resolve the pinned SDK 55 memory control
         id: memory_control
+        if: ${{ matrix.predecessor == 'sdk57' }}
         run: node scripts/ci/upgrade-builds.mjs memory-control-sha >> "$GITHUB_OUTPUT"
       - name: Setup Node environment
         uses: ./.github/actions/install
@@ -909,7 +920,7 @@ jobs:
         if: ${{ !cancelled() && steps.supabase.outcome == 'failure' }}
         uses: actions/upload-artifact@v4
         with:
-          name: supabase-start-log-${{ github.job }}-${{ github.run_attempt }}
+          name: supabase-start-log-${{ github.job }}-${{ matrix.predecessor }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/supabase-start/start.log
           if-no-files-found: ignore
           retention-days: 7
@@ -1011,7 +1022,7 @@ jobs:
         if: ${{ !cancelled() && steps.upgrade_scan.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
-          name: android-upgrade-${{ github.run_attempt }}
+          name: ${{ matrix.artifact }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/android-upgrade/
           retention-days: 7
           if-no-files-found: error
@@ -1025,16 +1036,23 @@ jobs:
           fi
       - name: Build the SDK 55 Release memory control
         id: memory_builds
-        if: ${{ !cancelled() && steps.candidate_build.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.predecessor == 'sdk57' && steps.candidate_build.outcome == 'success' }}
         timeout-minutes: 55
         run: |
           df -h "$RUNNER_TEMP"
           node scripts/ci/upgrade-builds.mjs memory-control-checkout
           node scripts/ci/upgrade-builds.mjs android-memory-control
           bash scripts/ci/stop-gradle-daemons.sh "$RUNNER_TEMP/memory-control/apps/mobile/android"
+      - name: Build a fresh Release candidate for memory
+        id: memory_candidate_build
+        if: ${{ !cancelled() && steps.memory_builds.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          node scripts/ci/upgrade-builds.mjs android-memory-candidate
+          bash scripts/ci/stop-gradle-daemons.sh apps/mobile/android
       - name: Measure Release memory against SDK 55
         id: memory
-        if: ${{ !cancelled() && steps.memory_builds.outcome == 'success' && steps.upgrade_image.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.memory_candidate_build.outcome == 'success' && steps.upgrade_image.outcome == 'success' }}
         timeout-minutes: 90
         uses: reactivecircus/android-emulator-runner@v2
         env:
@@ -1048,7 +1066,7 @@ jobs:
           profile: pixel_6
           ram-size: 4096M
           disable-animations: true
-          script: bash scripts/ci/android-upgrade-with-metro.sh "$RUNNER_TEMP/memory-control" /tmp/cc68-memory-metro.log node scripts/run-memory-journey.mjs --platform android --device emulator-5554 --control-debug "$RUNNER_TEMP/upgrade/control-story68-debug.apk" --control "$RUNNER_TEMP/upgrade/control-story68-release.apk" --candidate "$RUNNER_TEMP/upgrade/head-story68-release.apk" --out "$RUNNER_TEMP/android-memory"
+          script: bash scripts/ci/android-upgrade-with-metro.sh "$RUNNER_TEMP/memory-control" /tmp/cc68-memory-metro.log node scripts/run-memory-journey.mjs --platform android --device emulator-5554 --control-debug "$RUNNER_TEMP/upgrade/control-story68-debug.apk" --control "$RUNNER_TEMP/upgrade/control-story68-release.apk" --candidate "$RUNNER_TEMP/upgrade/memory-head-story68-release.apk" --out "$RUNNER_TEMP/android-memory"
       - name: Refuse to upload memory evidence that embeds a secret
         id: memory_scan
         if: ${{ !cancelled() && steps.memory.outcome != 'skipped' }}
@@ -1072,7 +1090,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: android-upgrade-host-${{ github.run_attempt }}
+          name: ${{ matrix.artifact }}-host-${{ github.run_attempt }}
           path: _bmad-output/test-artifacts/story-6-8/runtime/public-evidence/
           retention-days: 7
           if-no-files-found: error

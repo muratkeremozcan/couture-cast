@@ -577,6 +577,49 @@ describe('an artifact the repository did not serve for a resolved module', () =>
     assert.equal(missingArtifactFailure(result), true)
   })
 
+  test('a Gradle plugin marker miss before Robolectric retries with a refresh', () => {
+    // PR 354, job 144663573313. Gradle 9.4.1 prints this outside a dependency cause tree.
+    const plugin = 'org.gradle.toolchains.foojay-resolver-convention'
+    const failure = {
+      status: 1,
+      signal: null,
+      stdout: [
+        '* What went wrong:',
+        `Plugin [id: '${plugin}', version: '1.0.0'] was not found in any of the following sources:`,
+        '',
+        "- Gradle Core Plugins (plugin is not in 'org.gradle' namespace)",
+        '- Included Builds (No included builds contain this plugin)',
+        `- Plugin Repositories (could not resolve plugin artifact '${plugin}:${plugin}.gradle.plugin:1.0.0')`,
+        '  Searched in the following repositories:',
+        '    MavenRepo',
+        '    Google',
+        '    Gradle Central Plugin Repository',
+      ].join('\n'),
+    }
+    assert.equal(
+      transientResolutionFailure({
+        ...failure,
+        stdout: failure.stdout.replace('  Searched in the following repositories:', ''),
+      }),
+      undefined
+    )
+
+    const success = { status: 0 }
+    const attempts = []
+    const result = runWithResolutionRetry(
+      (options) => {
+        attempts.push(options)
+        return attempts.length === 1 ? failure : success
+      },
+      { wait: () => undefined, log: () => undefined }
+    )
+    assert.equal(result, success)
+    assert.deepEqual(attempts, [
+      { refreshDependencies: false, retry: false },
+      { refreshDependencies: true, retry: true },
+    ])
+  })
+
   test('a version that does not exist still fails once the bounded retries run out', () => {
     const missingVersion = {
       status: 1,

@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
 import assert from 'node:assert/strict'
@@ -187,6 +189,10 @@ test('every leg resolves on this repository and covers the app inputs', () => {
     'scripts/ci/test-store-ci-keys.mjs',
     'scripts/ci/upgrade-builds.mjs',
     '.github/workflows/android-native.yml',
+    '.github/workflows/ios-native.yml',
+    '.github/workflows/ios-native-jobs.yml',
+    'scripts/ci/ios-test-store-legs.mjs',
+    'scripts/ci/ios-sdk27-environment.mjs',
   ])
     assert.match(server[file], /^[0-9a-f]{40}$/, file)
   // Story 6.15b review finding 7 (D13): the upgrade driver, both builds and both jobs.

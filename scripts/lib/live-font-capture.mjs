@@ -668,6 +668,34 @@ export const IOS_CONTENT_SIZES = {
 
 const near = (a, b) => Math.abs(Number(a) - Number(b)) <= 0.01
 
+function assertCaptureScale(capture, platform) {
+  const os =
+    platform === 'ios' ? IOS_CONTENT_SIZES[capture.osScale] : Number(capture.osScale)
+  if (!near(os, capture.fontScale))
+    throw new Error(`live_font_provenance_os_scale:${capture.stage}`)
+  if (!near(capture.jsFontScale, capture.fontScale))
+    throw new Error(`live_font_provenance_js_scale:${capture.stage}`)
+}
+
+function assertColdIdentity(platform, live, cold, coldUpdated) {
+  const coldPid = String(cold.pid)
+  if (
+    !/^[1-9]\d*$/.test(coldPid) ||
+    live.some((capture) => String(capture.pid) === coldPid)
+  )
+    throw new Error('live_font_provenance_cold_pid')
+  if (coldUpdated && String(coldUpdated.pid) !== coldPid)
+    throw new Error('live_font_provenance_cold_pid_changed')
+  if (platform !== 'ios') return
+  for (const field of ['scene', 'window']) {
+    const value = cold.identity?.[field]
+    if (!value || live.some((capture) => capture.identity?.[field] === value))
+      throw new Error(`live_font_provenance_cold_${field}`)
+    if (coldUpdated && coldUpdated.identity?.[field] !== value)
+      throw new Error(`live_font_provenance_cold_${field}_changed`)
+  }
+}
+
 /**
  * The continuity and provenance of a live change, checked before the oracle judges it (R2-05,
  * R2-03). `before`, `immediate` and `settled` must come from one launch and `cold` from
@@ -675,28 +703,37 @@ const near = (a, b) => Math.abs(Number(a) - Number(b)) <= 0.01
  * scale JavaScript reports must both match the declared scale at each end, so a scale change
  * the app never received cannot pass.
  */
-export function assertLiveProvenance({ before, immediate, settled, cold, platform }) {
-  const expected = {
-    before: 'before',
-    immediate: 'immediate',
-    settled: 'settled',
-    cold: 'cold',
+export function assertLiveProvenance({
+  before,
+  immediate,
+  settled,
+  cold,
+  updated,
+  coldUpdated,
+  platform,
+}) {
+  const live = { before, immediate, settled, ...(updated && { updated }) }
+  const fresh = { cold, ...(coldUpdated && { coldUpdated }) }
+  for (const [name, capture] of Object.entries({ ...live, ...fresh })) {
+    const stage = name === 'coldUpdated' ? 'cold' : name
+    if (capture?.stage !== stage) throw new Error(`live_font_provenance_stage:${name}`)
   }
-  for (const [name, capture] of Object.entries({ before, immediate, settled, cold }))
-    if (capture?.stage !== expected[name])
-      throw new Error(`live_font_provenance_stage:${name}`)
-  const launches = [before, immediate, settled].map((capture) => capture.launch)
-  if (launches.some((launch) => launch === undefined) || new Set(launches).size !== 1)
+  const launches = Object.values(live).map((capture) => capture.launch)
+  if (launches.some((launch) => launch == null) || new Set(launches).size !== 1)
     throw new Error('live_font_provenance_launch_changed')
-  if (cold.launch === before.launch) throw new Error('live_font_provenance_cold_is_live')
-  for (const capture of [before, settled]) {
-    const os =
-      platform === 'ios' ? IOS_CONTENT_SIZES[capture.osScale] : Number(capture.osScale)
-    if (!near(os, capture.fontScale))
-      throw new Error(`live_font_provenance_os_scale:${capture.stage}`)
-    if (!near(capture.jsFontScale, capture.fontScale))
-      throw new Error(`live_font_provenance_js_scale:${capture.stage}`)
-  }
+  if (cold.launch == null || cold.launch === before.launch)
+    throw new Error('live_font_provenance_cold_is_live')
+  if (coldUpdated && coldUpdated.launch !== cold.launch)
+    throw new Error('live_font_provenance_cold_launch_changed')
+  assertColdIdentity(platform, Object.values(live), cold, coldUpdated)
+  for (const capture of [
+    before,
+    settled,
+    cold,
+    ...(updated ? [updated] : []),
+    ...(coldUpdated ? [coldUpdated] : []),
+  ])
+    assertCaptureScale(capture, platform)
   return { launch: before.launch, coldLaunch: cold.launch }
 }
 

@@ -10,6 +10,7 @@ const uuid = (value) =>
 
 export function seedOwnedSiriPreferences({
   device,
+  deviceType = 'com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro',
   directory,
   runtime,
   command,
@@ -44,7 +45,7 @@ export function seedOwnedSiriPreferences({
       version: runtime.version,
       build: runtime.buildversion,
     },
-    deviceType: 'com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro',
+    deviceType,
     keysPresentInRuntime: supported,
     sourceError,
     changes: [],

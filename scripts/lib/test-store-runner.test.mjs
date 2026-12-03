@@ -375,6 +375,42 @@ test('preview purchase: refreshes are refused and the webhook path is named', as
   assert.ok(io.policies.includes('block'))
 })
 
+test('paid controls keep recovered transport evidence on the same step and still check entitlement', async (t) => {
+  for (const paid of [true, false]) {
+    await t.test(paid ? 'valid entitlement' : 'wrong access after recovery', async () => {
+      const io = fakeIo({ server: 'local' })
+      const state = io.serverState
+      const recovery = {
+        firstRead: { outcome: 'failure', transportCode: 'UND_ERR_SOCKET' },
+        repeat: { outcome: 'success', httpStatus: 200 },
+      }
+      io.serverState = async (stage) => {
+        const original = await state()
+        if (stage !== 'paid-controls') return original
+        return {
+          ...original,
+          access: paid ? original.access : { premium: false, source: 'none' },
+          hostServerStateRecovery: recovery,
+        }
+      }
+      const result = await runJourney({
+        steps: journeySteps({ scenario: 'purchase', server: 'local', platform: 'ios' }),
+        io,
+        server: 'local',
+        platform: 'ios',
+        appId: 'com.couturecast.app',
+        metroEnv: () => ({}),
+      })
+      assert.equal(result.verdict.pass, paid)
+      const recovered = result.records.filter((record) => record.hostServerStateRecovery)
+      assert.equal(recovered.length, 1)
+      assert.equal(recovered[0].step, 'paid-controls')
+      assert.equal(recovered[0].error, paid ? undefined : 'test_store_access_not_premium')
+      assert.deepEqual(recovered[0].hostServerStateRecovery, recovery)
+    })
+  }
+})
+
 test('preview purchase fails when a refresh reaches the API (the path would be ambiguous)', async () => {
   const { verdict, records } = await run('preview', 'purchase', { leakRefresh: true })
   assert.equal(verdict.pass, false)

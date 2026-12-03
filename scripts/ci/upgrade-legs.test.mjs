@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 111: Expo SDK 55 upgrade.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
 //
@@ -81,18 +83,37 @@ describe('the previous step', () => {
 })
 
 describe('the D15 base build', () => {
-  test("is the base's own debug build, kept outside its project", () => {
-    const plan = buildPlan('test-store-base', inputs)
-    assert.deepEqual(plan.map(line), [
-      'npx expo prebuild --platform android --no-install',
-      'bash scripts/ci/fetch-gradle-wrapper.sh apps/mobile/android',
-      'node scripts/ci/worklets-staged-gradle.mjs --project apps/mobile/android --configuration Debug --abis x86_64 --evidence /runner/temp/upgrade/worklets -- :app:assembleDebug -PreactNativeArchitectures=x86_64 --console=plain',
-      `cp -R /runner/temp/upgrade-base/${ANDROID_APKS.debug} /runner/temp/upgrade/base-app-debug.apk`,
-    ])
-    assert.equal(plan[0].cwd, '/runner/temp/upgrade-base/apps/mobile')
-    assert.ok(plan.slice(1, 3).every((item) => item.cwd === '/runner/temp/upgrade-base'))
-    assert.ok(plan.every((item) => !JSON.stringify(item).includes('REVENUECAT')))
-  })
+  for (const [name, variant, configuration, task, apk] of [
+    ['test-store-base', 'debug', 'Debug', 'Debug', 'base-app-debug.apk'],
+    [
+      'test-store-minified-base',
+      'minifiedDebuggable',
+      'Release',
+      'MinifiedDebuggable',
+      'base-app-minifiedDebuggable.apk',
+    ],
+  ]) {
+    test(`${variant} builds using the base's SDK and keeps the APK outside its project`, () => {
+      const plan = buildPlan(name, inputs)
+      assert.deepEqual(plan.map(line), [
+        'bash scripts/ci/android-sdk-install.sh --gradle',
+        'npx expo prebuild --platform android --no-install',
+        'bash scripts/ci/fetch-gradle-wrapper.sh apps/mobile/android',
+        `node scripts/ci/worklets-staged-gradle.mjs --project apps/mobile/android --configuration ${configuration} --abis x86_64 --evidence /runner/temp/upgrade/worklets -- :app:assemble${task} -PreactNativeArchitectures=x86_64 --console=plain`,
+        `cp -R /runner/temp/upgrade-base/${ANDROID_APKS[variant]} /runner/temp/upgrade/${apk}`,
+      ])
+      assert.deepEqual(
+        plan.slice(0, 4).map((item) => item.cwd),
+        [
+          '/runner/temp/upgrade-base',
+          '/runner/temp/upgrade-base/apps/mobile',
+          '/runner/temp/upgrade-base',
+          '/runner/temp/upgrade-base',
+        ]
+      )
+      assert.ok(plan.every((item) => !JSON.stringify(item).includes('REVENUECAT')))
+    })
+  }
 })
 
 describe('the D13 Android builds', () => {
@@ -188,6 +209,43 @@ describe('the D13 iOS builds', () => {
   })
 })
 
+test('each detached Android D13 or D12 tree provisions its own SDK before building', () => {
+  for (const [name, baseDir] of [
+    ['android-d13', '/runner/temp/upgrade-base'],
+    ['android-memory-control', '/runner/temp/memory-control'],
+  ]) {
+    const plan = buildPlan(name, { ...inputs, baseDir })
+    assert.equal(line(plan[0]), 'bash scripts/ci/android-sdk-install.sh --gradle')
+    assert.equal(plan[0].cwd, baseDir)
+    assert.ok(
+      plan
+        .filter((item) => item.args.includes('build'))
+        .every((item) => item.cwd === baseDir)
+    )
+  }
+})
+
+describe('the D12 candidate builds', () => {
+  test('Android runs a fresh Release build and copies it to the memory APK', () => {
+    assert.deepEqual(buildPlan('android-memory-candidate', inputs).map(line), [
+      `node scripts/run-story68-native.mjs prebuild --platform android --clean yes --harness ${inputs.harnessDir}`,
+      'bash scripts/ci/fetch-gradle-wrapper.sh apps/mobile/android',
+      `node scripts/run-story68-native.mjs build --platform android --configuration Release --arch x86_64 --harness ${inputs.harnessDir}`,
+      `cp -R ${repo}/${ANDROID_APKS.release} /runner/temp/upgrade/memory-head-story68-release.apk`,
+    ])
+  })
+
+  test('iOS starts with new DerivedData and a clean prebuild for the memory Release app', () => {
+    const plan = buildPlan('ios-memory-candidate', inputs)
+    assert.deepEqual(plan.map(line), [
+      'mkdir /runner/temp/upgrade/memory-ios-derived',
+      `node scripts/run-story68-native.mjs prebuild --platform ios --clean yes --harness ${inputs.harnessDir}`,
+      `node scripts/run-story68-native.mjs build --platform ios --configuration Release --derived-data /runner/temp/upgrade/memory-ios-derived --harness ${inputs.harnessDir}`,
+    ])
+    assert.ok(plan.slice(1).every((item) => item.cwd === repo))
+  })
+})
+
 describe('the D12 control builds', () => {
   const control = planInputs(
     {
@@ -216,17 +274,21 @@ describe('the D12 control builds', () => {
 })
 
 describe('the D15 legs', () => {
-  test('each leg is a build and a scenario; one pays on the previous step', () => {
+  test('each variant has purchase, restore and paid over-install', () => {
     assert.deepEqual(Object.keys(TEST_STORE_LEGS), [
       'debug-purchase',
       'debug-restore',
       'minified-purchase',
       'minified-restore',
       'debug-upgrade',
+      'minified-upgrade',
     ])
     assert.deepEqual(
       Object.values(TEST_STORE_LEGS).filter((leg) => leg.overInstall),
-      [{ build: 'debug', scenario: 'purchase', overInstall: true }]
+      [
+        { build: 'debug', scenario: 'purchase', overInstall: true },
+        { build: 'minifiedDebuggable', scenario: 'purchase', overInstall: true },
+      ]
     )
     assert.throws(() => legOf('release-purchase'), /test_store_leg_required/)
   })
@@ -236,6 +298,10 @@ describe('the D15 legs', () => {
       / --configuration Release --abis x86_64 --evidence \/w -- :app:assembleMinifiedDebuggable -PreactNativeArchitectures=x86_64 /
     )
     assert.match(line(buildCommand('debug-restore', '/w')), / :app:assembleDebug /)
+    assert.equal(
+      line(buildCommand('minified-upgrade', '/w')),
+      line(buildCommand('minified-purchase', '/w'))
+    )
     assert.ok(
       !/assembleRelease|bundleRelease/.test(line(buildCommand('minified-restore', '/w')))
     )
@@ -274,6 +340,68 @@ describe('the D15 legs', () => {
     })
     assert.equal(status, 7)
   })
+  test('the minified-upgrade runPlan uses the two exact APK paths, revisions and the base R8 mapping root', () => {
+    const env = {
+      RUNNER_TEMP: '/runner/temp',
+      TEST_STORE_LEG: 'minified-upgrade',
+      UPGRADE_BASE_SHA: BASE,
+      UPGRADE_HEAD_SHA: HEAD,
+      ANDROID_SERIAL: 'emulator-5556',
+      PATH: '/usr/bin',
+    }
+    const seen = []
+    const execute = (plan, options) =>
+      runPlan(plan, {
+        ...options,
+        spawn: (binary, args, appended) => {
+          assert.equal(binary, process.execPath)
+          assert.equal(appended.cwd, repo)
+          assert.equal(appended.env.UPGRADE_BASE_SHA, BASE)
+          seen.push(args)
+          return { status: 0 }
+        },
+      })
+    assert.equal(runTestStoreLeg('build-base', { env, execute }), 0)
+    assert.equal(runTestStoreLeg('run', { env, execute }), 0)
+    assert.deepEqual(seen[0], [
+      'scripts/ci/upgrade-builds.mjs',
+      'test-store-minified-base',
+    ])
+    assert.equal(seen[1][0], 'scripts/run-test-store-journey.mjs')
+    assert.deepEqual(
+      Object.fromEntries(
+        Array.from({ length: (seen[1].length - 1) / 2 }, (_, i) =>
+          seen[1].slice(2 * i + 1, 2 * i + 3)
+        )
+      ),
+      {
+        '--platform': 'android',
+        '--device': 'emulator-5556',
+        '--build': 'minifiedDebuggable',
+        '--server': 'local',
+        '--scenario': 'purchase',
+        '--api-url': TEST_STORE_API,
+        '--secrets-env': '/runner/temp/test-store.env',
+        '--out': '/runner/temp/android-test-store/evidence',
+        '--artifact': '/runner/temp/upgrade/base-app-minifiedDebuggable.apk',
+        '--base-metro-root': '/runner/temp/upgrade-base',
+        '--build-sha': BASE,
+        '--over-install': ANDROID_APKS.minifiedDebuggable,
+        '--over-install-build': 'minifiedDebuggable',
+        '--over-install-sha': HEAD,
+        '--android-root': '/runner/temp/upgrade-base/apps/mobile/android',
+      }
+    )
+    for (const name of ['minified-purchase', 'minified-restore'])
+      assert.throws(
+        () =>
+          runTestStoreLeg('build-base', {
+            env: { ...env, TEST_STORE_LEG: name },
+            execute,
+          }),
+        /test_store_base_build_needs_upgrade/
+      )
+  })
   test('the upgrade leg pays on the base build and installs the head over it', () => {
     assert.match(
       line(journeyCommand('debug-upgrade', options)),
@@ -288,6 +416,10 @@ describe('the D15 legs', () => {
     assert.throws(
       () => journeyCommand('debug-upgrade', { ...options, base: '' }),
       /test_store_upgrade_base_invalid/
+    )
+    assert.throws(
+      () => journeyCommand('minified-upgrade', { ...options, base: HEAD }),
+      /test_store_upgrade_distinct_revisions_required/
     )
   })
 })

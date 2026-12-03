@@ -119,7 +119,8 @@ development_status:
   6-15b-expo-sdk-55-upgrade: done
   6-15c-expo-sdk-56-upgrade: done
   6-15d-expo-sdk-57-upgrade: review
-  6-15e-expo-sdk-58-live-font-scale-fix: ready-for-dev
+  # Murat superseded the standalone SDK 57 release with CC-6.15e after D12 failed. The release hold remains active.
+  6-15e-expo-sdk-58-live-font-scale-fix: in-progress
   # Guest sample wardrobe and outfit preview; acquisition work, no Community Beta gate.
   6-16-guest-wardrobe-outfit-preview: done
   # Google sign-in on web, iOS and Android; age gate and guardian consent unchanged.

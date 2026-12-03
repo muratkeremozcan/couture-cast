@@ -9,7 +9,7 @@
 // local database only, and records the state it expects.
 import { NATIVE_JOURNEY_LOCATION_KEY } from './native-journey-weather.mjs'
 
-/** The banner state an aged snapshot gives the Community screen (weatherBannerState). */
+/** The banner state an aged snapshot gives the Community screen. */
 export const AGED_WEATHER_BANNER = 'out-of-date'
 /** How far back the run sets `fetched_at`: well past the one hour that makes a snapshot stale. */
 export const WEATHER_AGE_MINUTES = 120

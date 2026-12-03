@@ -13,6 +13,7 @@
 //     [--over-install <apk|app>] [--over-install-build debug|minifiedDebuggable] \
 //     [--over-install-sha <sha>] [--build-sha <sha>] [--base-metro-root <matching worktree>] \
 //     [--secrets-env <file>] [--app-id com.couturecast.app] [--metro-port 8081] [--proxy-port 4011]
+//     [--verify-ios-install]
 //
 // Before it runs: the debuggable build (--artifact, or already installed) on a booted emulator or
 // simulator; for --server local, the local API (default http://127.0.0.1:4000) started with
@@ -69,6 +70,11 @@ import {
   writeRunOutputs,
 } from './lib/test-store-output.mjs'
 import { startIsolatedApiProxy } from './lib/test-store-proxy.mjs'
+import {
+  assertIosInstalledApp,
+  assertIosTestStoreContainer,
+  iosDebugAppIdentity,
+} from './lib/test-store-ios-install.mjs'
 import { createSyncMaestro } from './lib/maestro-driver-sync.mjs'
 import { boundedSpawn, boundOf, SPAWN_TIMEOUT_MS } from './lib/test-store-spawn.mjs'
 import {
@@ -95,6 +101,9 @@ const options = journeyOptions({
   appId: option('app-id', 'com.couturecast.app'),
 })
 const { platform, build, server, scenario, appId } = options
+const verifyIosInstall = argv.includes('--verify-ios-install')
+if (verifyIosInstall && platform !== 'ios')
+  throw new JourneyError('test_store_ios_install_platform_required')
 const device = option('device')
 if (!device || !option('out')) throw new Error('usage: --device <id> --out <dir>')
 // The evidence dir holds redacted records only; raw logs and the member side file go to
@@ -171,7 +180,7 @@ const adbBinary = process.env.ANDROID_HOME
   ? path.join(process.env.ANDROID_HOME, 'platform-tools/adb')
   : path.join(process.env.HOME, 'Library/Android/sdk/platform-tools/adb')
 
-function run(binary, args, { timeout = 180_000 } = {}) {
+function run(binary, args, { timeout = 180_000, includeStderr = false } = {}) {
   const result = spawnSync(binary, args, {
     cwd: root,
     encoding: 'utf8',
@@ -191,7 +200,7 @@ function run(binary, args, { timeout = 180_000 } = {}) {
     Object.defineProperty(error, 'output', { value: full })
     throw error
   }
-  return result.stdout
+  return includeStderr ? `${result.stdout}\n${result.stderr}` : result.stdout
 }
 const adb = (...args) => run(adbBinary, ['-s', device, ...args])
 // Every Maestro invocation goes through the driver lifecycle (scripts/lib/maestro-driver-sync.mjs).
@@ -428,9 +437,21 @@ function flow(name) {
   )
 }
 
+const iosAppContainer = (type) => simctl('get_app_container', device, appId, type).trim()
+let initialIosInstall
+
 function install(file) {
-  if (platform === 'android') adb('install', '-r', file)
-  else simctl('install', device, file)
+  if (platform === 'android') {
+    adb('install', '-r', file)
+    return
+  }
+  const expected = verifyIosInstall ? iosDebugAppIdentity(file, { appId, run }) : null
+  simctl('install', device, file)
+  if (!expected) return
+  return assertIosInstalledApp(
+    expected,
+    iosDebugAppIdentity(iosAppContainer('app'), { appId, run })
+  )
 }
 
 function uninstall() {
@@ -619,11 +640,23 @@ const io = {
   async overInstall() {
     if (!overInstallArtifact) throw new JourneyError('test_store_over_install_missing')
     const before = platform === 'android' ? installedSigner() : null
-    install(overInstallArtifact)
+    const dataBefore = verifyIosInstall ? iosAppContainer('data') : null
+    const installed = install(overInstallArtifact)
     const signer =
       platform === 'android' ? assertSameSigner(before, installedSigner()) : null
     installedBuild = overInstallBuild
     installedArtifact = overInstallArtifact
+    if (installed)
+      return {
+        artifact: path.basename(installedArtifact),
+        build: installedBuild,
+        ...installed,
+        dataContainer: assertIosTestStoreContainer(
+          dataBefore,
+          iosAppContainer('data'),
+          'retained'
+        ),
+      }
     if (!signer) return { artifact: path.basename(installedArtifact) }
     return {
       artifact: path.basename(installedArtifact),
@@ -640,9 +673,23 @@ const io = {
       }
     : {}),
   async reinstall() {
+    const dataBefore = verifyIosInstall ? iosAppContainer('data') : null
     uninstall()
-    install(installedArtifact)
-    return { artifact: path.basename(installedArtifact), uninstalled: true }
+    const installed = install(installedArtifact)
+    return {
+      artifact: path.basename(installedArtifact),
+      uninstalled: true,
+      ...(installed
+        ? {
+            ...installed,
+            dataContainer: assertIosTestStoreContainer(
+              dataBefore,
+              iosAppContainer('data'),
+              'replaced'
+            ),
+          }
+        : {}),
+    }
   },
   deviceLog: async () => deviceLog(),
   now: () => Date.now(),
@@ -661,7 +708,7 @@ try {
   // A fresh install per run (TD-03): no RevenueCat cache or session from an earlier member.
   if (artifact) {
     uninstall()
-    install(artifact)
+    initialIosInstall = install(artifact)
   }
   result = await runJourney({ steps, io, server, platform, appId, metroEnv })
 } finally {
@@ -730,6 +777,7 @@ const report = {
   appId,
   apiHost: new URL(apiOrigin).host,
   buildSha,
+  ...(initialIosInstall ? { iosInstall: initialIosInstall } : {}),
   // No user id in the evidence: a hash reference here, the id itself in the private dir's side
   // file, which only `test-store-preview-webhook.mjs verify --member-file` reads.
   memberRef: member ? memberRef(member.userId) : null,

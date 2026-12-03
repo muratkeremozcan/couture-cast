@@ -10,6 +10,12 @@ import { preflightObserver, observedRuntimeQuery } from './native-ios-preflight.
 import { seedOwnedSiriPreferences } from './native-ios-siri-preferences.mjs'
 import { cleanupOwnedDevice } from './native-ios-device-cleanup.mjs'
 import { OUTPUTS, planInputs } from './upgrade-builds.mjs'
+import {
+  bootedDeviceEvidence,
+  selectedIos27Runtime,
+  SDK27_DEVICE_TYPE,
+  SDK27_IPAD_DEVICE_TYPE,
+} from './ios-sdk27-environment.mjs'
 
 /**
  * Runs 28 to 33 installed this 140 MB client in 24 to 33 s under host load 70 to 100. A fresh shard
@@ -82,12 +88,31 @@ export const upgradeBaseApp = (env = process.env) =>
 const memoryControlApp = (env) =>
   path.join(planInputs(env).upgradeDir, OUTPUTS['ios-memory-control'].baseRelease)
 
+export function startupDeviceType(argv, env = process.env) {
+  if (!argv.includes('--ipad-evidence')) return SDK27_DEVICE_TYPE
+  if (
+    env.GITHUB_EVENT_NAME !== 'workflow_dispatch' ||
+    env.GITHUB_JOB !== 'ios-build' ||
+    !env.CC68_IOS_RUNTIME?.startsWith('com.apple.CoreSimulator.SimRuntime.iOS-27-') ||
+    !argv.includes('--for-native-flow') ||
+    argv.includes('--boot-only') ||
+    argv.includes('--app')
+  )
+    throw new Error('owned_latest_runtime_ipad_evidence_required')
+  return SDK27_IPAD_DEVICE_TYPE
+}
+
 /**
  * The default is the development client. With `--app`, accept only the exact artifacts
  * produced by the iOS jobs, including the retention base and SDK 55 memory control.
  */
 export function probeAppPath(argv, env = process.env) {
   const at = argv.indexOf('--app')
+  if (argv.includes('--boot-only')) {
+    if (at >= 0 || !argv.includes('--for-native-flow') || !env.CC68_IOS_RUNTIME)
+      throw new Error('owned_latest_runtime_boot_only_required')
+    return null
+  }
   if (at < 0) return DEV_CLIENT_APP
   const app = argv[at + 1]
   if (
@@ -136,7 +161,7 @@ export async function finishOwnedStartup({
     })
     snapshot('siri-preference-readback', afterBoot)
     snapshot('after-simulator-boot')
-    if (prepareForFlow)
+    if (prepareForFlow && appPath !== null)
       command('install-client', 'xcrun', ['simctl', 'install', device, appPath], {
         timeout: INSTALL_CLIENT_TIMEOUT_MS,
       })
@@ -159,7 +184,9 @@ async function main() {
   const directory = path.resolve(
     process.env.CC68_HARNESS_DIR ?? '_bmad-output/test-artifacts/story-6-8/runtime'
   )
-  const appPath = probeAppPath(process.argv.slice(2))
+  const argv = process.argv.slice(2)
+  const appPath = probeAppPath(argv)
+  const deviceType = startupDeviceType(argv)
   const command = simulatorCommandRecorder(directory)
   const sample = (label) =>
     command(
@@ -189,18 +216,26 @@ async function main() {
     })
   }
   const available = JSON.parse(queried.stdout).runtimes
-  const runtime = available.findLast(
-    (r) =>
-      r.platform === 'iOS' &&
-      r.isAvailable &&
-      (r.version === sdk || r.version.startsWith(sdk + '.'))
-  )
+  const selectedRuntime = process.env.CC68_IOS_RUNTIME
+  const runtime =
+    deviceType === SDK27_IPAD_DEVICE_TYPE
+      ? selectedIos27Runtime({ runtimes: available })
+      : available.findLast(
+          (r) =>
+            r.platform === 'iOS' &&
+            r.isAvailable &&
+            (selectedRuntime
+              ? r.identifier === selectedRuntime &&
+                r.version === process.env.CC68_IOS_RUNTIME_VERSION &&
+                r.buildversion === process.env.CC68_IOS_RUNTIME_BUILD
+              : r.version === sdk || r.version.startsWith(sdk + '.'))
+        )
   if (!runtime) throw new Error('matching_simulator_runtime_required')
   const device = command('create-device', 'xcrun', [
     'simctl',
     'create',
     'cc68-startup-probe',
-    'iPhone 16 Pro',
+    deviceType,
     runtime.identifier,
   ]).stdout.trim()
   if (!/^[A-Fa-f0-9-]{36}$/.test(device))
@@ -217,7 +252,7 @@ async function main() {
       {
         version: 1,
         device,
-        deviceType: 'com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro',
+        deviceType,
         runtime: {
           identifier: runtime.identifier,
           version: runtime.version,
@@ -231,7 +266,13 @@ async function main() {
   )
   let afterBoot = () => undefined
   try {
-    afterBoot = seedOwnedSiriPreferences({ device, directory, runtime, command })
+    afterBoot = seedOwnedSiriPreferences({
+      device,
+      deviceType,
+      directory,
+      runtime,
+      command,
+    })
   } catch (error) {
     console.log(
       JSON.stringify({
@@ -251,6 +292,19 @@ async function main() {
     cleanup: () => cleanupOwnedDevice(device, directory, command),
     appPath,
   })
+  if (selectedRuntime && prepareForFlow) {
+    try {
+      const evidence = bootedDeviceEvidence({
+        device,
+        deviceType,
+        run: (binary, args) => command('verify-sdk27-environment', binary, args).stdout,
+      })
+      console.log(JSON.stringify({ iosEnvironment: evidence }))
+    } catch (error) {
+      cleanupOwnedDevice(device, directory, command)
+      throw error
+    }
+  }
   console.log(
     JSON.stringify({
       startupProbe: 'settled',

@@ -358,3 +358,258 @@ test('a stalled unauthenticated health probe times out and leaves the first read
   })
   assert.equal(probes, 1)
 })
+
+const LOCAL_SUBSCRIPTION = '/api/v1/commerce/subscription'
+const LOCAL_ACCESS = '/api/v1/commerce/premium/access'
+const LOCAL_HEALTH = '/api/health'
+const LOCAL_REFRESH = LOCAL_SUBSCRIPTION + '/refresh'
+const HOST_TOKEN = 'socket-fixture-token'
+const ENTITLED = { premium: true, source: 'subscription' }
+
+async function socketFixture(
+  t,
+  { health = 200, first, repeat, subscription, headers } = {}
+) {
+  const events = []
+  const jsonReply = (response, status, data) => {
+    response.writeHead(status, { 'content-type': 'application/json' })
+    response.end(JSON.stringify({ data }))
+  }
+  const close = (request) => request.socket.destroy()
+  const listener = http.createServer((request, response) => {
+    events.push({
+      route: request.url,
+      method: request.method,
+      socket: request.socket,
+      hasBearer: request.headers.authorization === `Bearer ${HOST_TOKEN}`,
+      hasFixtureHeader: 'x-private-fixture' in request.headers,
+    })
+    switch (request.url) {
+      case LOCAL_SUBSCRIPTION:
+        if (subscription) return subscription(request, response, jsonReply)
+        return jsonReply(response, 200, { status: 'active' })
+      case LOCAL_ACCESS: {
+        const count = events.filter(({ route }) => route === LOCAL_ACCESS).length
+        return count === 1
+          ? (first ?? close)(request, response, jsonReply)
+          : (repeat ?? ((_request, response) => jsonReply(response, 200, ENTITLED)))(
+              request,
+              response,
+              jsonReply
+            )
+      }
+      case LOCAL_HEALTH:
+        return typeof health === 'function'
+          ? health(request, response, jsonReply)
+          : jsonReply(response, health, null)
+      case LOCAL_REFRESH:
+        return close(request)
+      default:
+        return jsonReply(response, 404, null)
+    }
+  })
+  await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve))
+  t.after(
+    () =>
+      new Promise((resolve) => {
+        listener.closeAllConnections()
+        listener.close(resolve)
+      })
+  )
+  const origin = 'http://127.0.0.1:' + listener.address().port
+  return { origin, events, api: journeyApi({ origin, headers }) }
+}
+
+test('one fresh local premium GET recovers a real socket close and keeps the first failure', async (t) => {
+  const { api, origin, events } = await socketFixture(t, {
+    headers: { 'x-private-fixture': 'socket-fixture-header' },
+  })
+  const state = await serverStateWithDiagnostics(api, HOST_TOKEN, origin)
+  assert.deepEqual(state.subscription, { status: 'active' })
+  assert.deepEqual(state.access, ENTITLED)
+  const calls = events.filter(({ route }) => route !== LOCAL_SUBSCRIPTION)
+  assert.deepEqual(
+    calls.map(({ route }) => route),
+    [LOCAL_ACCESS, LOCAL_HEALTH, LOCAL_ACCESS]
+  )
+  assert.ok(calls.every(({ method }) => method === 'GET'))
+  assert.equal(events.filter(({ route }) => route === LOCAL_SUBSCRIPTION).length, 1)
+  assert.equal(new Set(calls.map(({ socket }) => socket)).size, 3)
+  assert.deepEqual(
+    calls.map(({ hasBearer }) => hasBearer),
+    [true, false, true]
+  )
+  assert.deepEqual(
+    calls.map(({ hasFixtureHeader }) => hasFixtureHeader),
+    [true, false, false]
+  )
+  const evidence = state.hostServerStateRecovery
+  assert.equal(evidence.firstRead.transportCode, 'UND_ERR_SOCKET')
+  assert.equal(evidence.firstRead.outcome, 'failure')
+  assert.equal(evidence.health.httpStatus, 200)
+  assert.equal(evidence.repeat.httpStatus, 200)
+  assert.equal(evidence.repeat.outcome, 'success')
+  assert.doesNotMatch(JSON.stringify(evidence), /socket-fixture-token|authorization/i)
+})
+
+test('bad fresh premium responses retain the original socket error and one repeat observation', async (t) => {
+  const cases = [
+    ['second socket close', (request) => request.socket.destroy(), null, 'ECONNRESET'],
+    [
+      'HTTP 503',
+      (_request, response, jsonReply) => jsonReply(response, 503, null),
+      503,
+      null,
+    ],
+    [
+      'HTTP redirect',
+      (_request, response) => {
+        response.writeHead(302, { location: LOCAL_REFRESH })
+        response.end()
+      },
+      302,
+      null,
+    ],
+    [
+      'partial body',
+      (_request, response) => {
+        response.writeHead(200, { 'content-length': 100 })
+        response.write('{"data":', () => setImmediate(() => response.destroy()))
+      },
+      200,
+      'ECONNRESET',
+    ],
+    [
+      'invalid entitlement',
+      (_request, response, jsonReply) => {
+        jsonReply(response, 200, { premium: true, source: 'none' })
+      },
+      200,
+      null,
+    ],
+  ]
+  for (const [name, repeat, httpStatus, code] of cases) {
+    await t.test(name, async (t) => {
+      const { api, origin, events } = await socketFixture(t, { repeat })
+      await assert.rejects(
+        serverStateWithDiagnostics(api, HOST_TOKEN, origin),
+        (error) => {
+          assert.equal(error.cause?.code, 'UND_ERR_SOCKET')
+          const evidence = error.diagnostics.hostServerState
+          assert.equal(
+            evidence.reads.find(({ route }) => route === LOCAL_ACCESS).transportCode,
+            'UND_ERR_SOCKET'
+          )
+          assert.equal(evidence.health.httpStatus, 200)
+          assert.equal(evidence.repeat.outcome, 'failure')
+          assert.equal(evidence.repeat.httpStatus, httpStatus)
+          assert.equal(evidence.repeat.transportCode, code)
+          assert.doesNotMatch(
+            JSON.stringify(evidence),
+            /socket-fixture-token|authorization/i
+          )
+          return true
+        }
+      )
+      assert.equal(events.filter(({ route }) => route === LOCAL_ACCESS).length, 2)
+      assert.equal(events.filter(({ route }) => route === LOCAL_HEALTH).length, 1)
+      assert.equal(events.filter(({ route }) => route === LOCAL_REFRESH).length, 0)
+    })
+  }
+})
+
+test('the fresh health check and full entitlement body share one deadline', async (t) => {
+  const { api, origin, events } = await socketFixture(t, {
+    health: (_request, response, jsonReply) => {
+      const timer = setTimeout(() => jsonReply(response, 200, null), 1_500)
+      response.once('close', () => clearTimeout(timer))
+    },
+    repeat: (_request, response) => {
+      response.writeHead(200)
+      response.flushHeaders()
+      const timer = setTimeout(
+        () => response.end(JSON.stringify({ data: ENTITLED })),
+        2_200
+      )
+      response.once('close', () => clearTimeout(timer))
+    },
+  })
+  await assert.rejects(serverStateWithDiagnostics(api, HOST_TOKEN, origin), (error) => {
+    assert.equal(error.cause?.code, 'UND_ERR_SOCKET')
+    const { health, repeat } = error.diagnostics.hostServerState
+    assert.equal(health.httpStatus, 200)
+    assert.equal(repeat.httpStatus, 200)
+    assert.equal(repeat.failureCode, 'test_store_access_deadline')
+    assert.equal(repeat.outcome, 'failure')
+    return true
+  })
+  assert.equal(events.filter(({ route }) => route === LOCAL_ACCESS).length, 2)
+})
+
+test('HTTP or unhealthy local failures and mutation or preview socket closes do not repeat', async (t) => {
+  await t.test('unhealthy listener', async (t) => {
+    const { api, origin, events } = await socketFixture(t, { health: 503 })
+    await assert.rejects(serverStateWithDiagnostics(api, HOST_TOKEN, origin), (error) => {
+      assert.equal(error.cause?.code, 'UND_ERR_SOCKET')
+      assert.equal(error.diagnostics.hostServerState.health.httpStatus, 503)
+      assert.equal(error.diagnostics.hostServerState.repeat, undefined)
+      return true
+    })
+    assert.equal(events.filter(({ route }) => route === LOCAL_ACCESS).length, 1)
+  })
+  await t.test('initial HTTP failure', async (t) => {
+    const { api, origin, events } = await socketFixture(t, {
+      first: (_request, response, jsonReply) => jsonReply(response, 503, null),
+    })
+    await assert.rejects(serverStateWithDiagnostics(api, HOST_TOKEN, origin), {
+      code: 'test_store_api_failed',
+    })
+    assert.equal(events.filter(({ route }) => route === LOCAL_ACCESS).length, 1)
+  })
+  await t.test('a real subscription socket close never repeats', async (t) => {
+    const { api, origin, events } = await socketFixture(t, {
+      subscription: (request) => request.socket.destroy(),
+      first: (_request, response, jsonReply) => jsonReply(response, 200, ENTITLED),
+    })
+    await assert.rejects(serverStateWithDiagnostics(api, HOST_TOKEN, origin), (error) => {
+      assert.equal(error.cause?.code, 'UND_ERR_SOCKET')
+      assert.equal(error.diagnostics.hostServerState.repeat, undefined)
+      return true
+    })
+    assert.equal(events.filter(({ route }) => route === LOCAL_SUBSCRIPTION).length, 1)
+    assert.equal(events.filter(({ route }) => route === LOCAL_ACCESS).length, 1)
+  })
+  await t.test(
+    'a different supplied loopback origin cannot receive a bearer',
+    async (t) => {
+      const original = await socketFixture(t)
+      const alternate = await socketFixture(t)
+      await assert.rejects(
+        serverStateWithDiagnostics(original.api, HOST_TOKEN, alternate.origin),
+        (error) => error.cause?.code === 'UND_ERR_SOCKET'
+      )
+      assert.equal(
+        original.events.filter(({ route }) => route === LOCAL_ACCESS).length,
+        1
+      )
+      assert.deepEqual(
+        alternate.events.map(({ route, hasBearer }) => ({ route, hasBearer })),
+        [{ route: LOCAL_HEALTH, hasBearer: false }]
+      )
+    }
+  )
+  await t.test('POST and non-local diagnostic mode', async (t) => {
+    const { api, events } = await socketFixture(t)
+    await assert.rejects(
+      api.refresh(HOST_TOKEN),
+      (error) => error.cause?.code === 'UND_ERR_SOCKET'
+    )
+    await assert.rejects(
+      serverStateWithDiagnostics(api, HOST_TOKEN, 'https://preview.example.test'),
+      (error) => error.cause?.code === 'UND_ERR_SOCKET' && error.diagnostics === undefined
+    )
+    assert.equal(events.filter(({ route }) => route === LOCAL_REFRESH).length, 1)
+    assert.equal(events.filter(({ route }) => route === LOCAL_ACCESS).length, 1)
+    assert.equal(events.filter(({ route }) => route === LOCAL_HEALTH).length, 0)
+  })
+})
