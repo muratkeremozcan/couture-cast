@@ -146,4 +146,10 @@ count from the same buffer as the button and clears the message when the buffer 
   after Prisma generation and the package builds. Targeted ESLint passed.
 - Both full Chromium specs passed all 17 tests, including E2E-001 and 6.7b-E2E-07. The
   localhost stack used isolated database URLs and `PLAYWRIGHT_SKIP_DB_RESET=true`.
+- The first PR run's Android shard 1 exhausted its 20-minute job budget. The commerce
+  affiliate flow's 360-second watchdog fired after its final preferences write had
+  succeeded at 354 seconds. The retry needed another 62 seconds after that write to
+  relaunch and verify the CTA. Both runner modes now use 480 seconds for that flow.
+  The change preserves the 20-minute job cap, the other flow budgets and every assertion.
+  The affected Node guards passed 229 tests, and the Playwright runner guards passed 9.
 - The final PR head must pass the localhost checks before merge.

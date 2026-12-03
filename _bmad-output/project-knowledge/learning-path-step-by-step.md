@@ -25433,6 +25433,9 @@ for counts across the app.
 - A new post can arrive while another still waits behind the reveal button. Both surfaces
   announce the deduplicated total on arrival. Web reads the count from the current buffer
   when it renders the live region, so a withdrawn post also updates or clears the message.
+- In CI the commerce affiliate flow reached its 360-second watchdog after saving preferences.
+  The 480-second budget for that flow gives the relaunch and CTA assertion time to finish
+  inside the existing 20-minute job limit.
 
 **Story/Task mapping**
 
@@ -25477,3 +25480,6 @@ for counts across the app.
 - [Community engagement](../../playwright/tests/community-engagement.spec.ts) and
   [sponsored highlights](../../playwright/tests/community-sponsored-highlights.spec.ts)
   exercise the reveal button through the localhost stack.
+- [Maestro flow policy](../../scripts/lib/native-maestro-flows.test.mjs) and the
+  [Android runner test](../../playwright/support/helpers/maestro-android-shards.spec.ts)
+  verify the per-flow watchdog used by CI.

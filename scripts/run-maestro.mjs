@@ -37,6 +37,7 @@ import {
   assertGenericMaestroFlows,
   discoverRunnableMaestroFlows,
   isVisualMaestroFlow,
+  maestroFlowTimeoutMs,
 } from './lib/native-maestro-flows.mjs'
 import {
   iosDriverPidfile,
@@ -254,15 +255,13 @@ const metroLog = createLineLog()
  * breakpoint a developer is waiting on; Maestro runs a flow as a black box
  * either way, so there is no legitimate local reason for one to hang longer
  * than CI would tolerate, and an unbounded local run is worse than a bounded
- * CI job: CI at least has the job's own 45-minute ceiling as a backstop,
+ * CI job: CI at least has the job's own ceiling as a backstop,
  * where a local run has none. Local and CI stay one experience by default;
  * override with `MOBILE_E2E_CI_FLOW_TIMEOUT_MS` for the rare case (a flow
  * genuinely growing past this) rather than special-casing either environment.
  *
- * Sized above every flow's recorded cost in
- * `scripts/maestro-flow-durations.json` (the worst case recorded there is
- * community-feed.yaml at 291s) and well below the CI job's 45-minute ceiling,
- * so a normal flow stays under it.
+ * Each cap includes time for the flow's expected work and stays below the
+ * CI job's 20-minute ceiling.
  *
  * This exists because a flow can silently stall rather than fail. Observed on
  * three different flows across three different runs on 2026-08-20, always the
@@ -282,7 +281,8 @@ const metroLog = createLineLog()
  * Later relaunches can also stall after writes. Authenticated serial flows
  * reset their member-owned fixture state before that retry.
  */
-const CI_FLOW_TIMEOUT_MS = Number(process.env.MOBILE_E2E_CI_FLOW_TIMEOUT_MS || 360_000)
+const flowTimeoutMs = (flowPath) =>
+  maestroFlowTimeoutMs(flowPath, process.env.MOBILE_E2E_CI_FLOW_TIMEOUT_MS)
 
 const START_SERVER = process.env.MOBILE_E2E_SKIP_SERVER !== '1'
 // The run signs up its own member unless an external API and identity are named.
@@ -3786,7 +3786,7 @@ const runGuestVerifyFlow = async (target, maestroEnv, code) => {
         args,
         env: { ...maestroEnv, MAESTRO_OTP: code },
         secrets: [code],
-        timeoutMs: CI_FLOW_TIMEOUT_MS,
+        timeoutMs: flowTimeoutMs(GUEST_CONVERSION_VERIFY_FLOW),
         logFile: WRITE_ARTIFACTS
           ? getFlowLogPath(GUEST_CONVERSION_VERIFY_FLOW)
           : undefined,
@@ -4284,7 +4284,7 @@ const runAndroidShardedFlows = async (shardedFlows, target, maestroEnv, flowFail
     flows: runnable,
     devices: SHARD_DEVICE_IDS,
     durations,
-    timeoutMs: CI_FLOW_TIMEOUT_MS,
+    timeoutMs: flowTimeoutMs,
     prepareDriver: (device, driverPort) =>
       maestroDriverReuse.argsFor(target.platform, device, { driverPort }),
     buildArgs: (flowPath, device) =>
@@ -4583,7 +4583,7 @@ const runUserScopedFlows = async (
         {
           env: maestroEnv,
           logFile: WRITE_ARTIFACTS ? getFlowLogPath(flowPath) : undefined,
-          timeoutMs: CI_FLOW_TIMEOUT_MS,
+          timeoutMs: flowTimeoutMs(flowPath),
         },
         flowPath,
         identity
@@ -4956,7 +4956,7 @@ const runFlowsSerially = async (target, maestroEnv, mobileIdentity, flowFailures
         {
           env: maestroEnv,
           logFile: maestroLogFile,
-          timeoutMs: CI_FLOW_TIMEOUT_MS,
+          timeoutMs: flowTimeoutMs(flowPath),
         },
         flowPath,
         async () => {

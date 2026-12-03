@@ -1,3 +1,5 @@
+// Learning path Step 120: Count plural forms in every locale.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-120-count-plural-forms-in-every-locale
 /**
  * Story 6.7b R21: an Android run across several devices gives every device its
  * own queue of single-flow Maestro invocations, each with the flow cap and the
@@ -193,12 +195,13 @@ describe('Android per-device shard run', () => {
   it('6.7b-R21-03 gives a flow killed at the flow cap its single retry, and refuses a flow whose driver cannot be prepared', async () => {
     const refused: string[] = []
     const attempts: string[] = []
+    const budgets: number[] = []
     const retries: string[] = []
     let prepared = 0
     await runAndroidDeviceShards({
       flows: ['maestro/a.yaml', 'maestro/b.yaml', 'maestro/c.yaml'],
       devices: ['emulator-5554'],
-      timeoutMs: FLOW_CAP_MS,
+      timeoutMs: (flowPath) => (flowPath === 'maestro/b.yaml' ? 480_000 : FLOW_CAP_MS),
       prepareDriver: (device) =>
         (prepared += 1) === 1
           ? Promise.reject(new Error(`Maestro driver not ready on ${device}: port busy`))
@@ -206,9 +209,10 @@ describe('Android per-device shard run', () => {
       buildArgs: (flowPath) => ['test', flowPath],
       spawnOptionsFor: () => ({}),
       stallCheckFor: () => undefined,
-      runMaestro: (args) => {
+      runMaestro: (args, { timeoutMs }) => {
         const flowPath = args[args.length - 1] ?? ''
         attempts.push(flowPath)
+        budgets.push(timeoutMs)
         return flowPath === 'maestro/b.yaml' && attempts.length === 1
           ? Promise.reject(
               Object.assign(new Error('maestro timed out'), { timedOut: true })
@@ -226,6 +230,7 @@ describe('Android per-device shard run', () => {
       'maestro/a.yaml emulator-5554 Maestro driver not ready on emulator-5554: port busy',
     ])
     expect(attempts).toEqual(['maestro/b.yaml', 'maestro/b.yaml', 'maestro/c.yaml'])
+    expect(budgets).toEqual([480_000, 480_000, FLOW_CAP_MS])
     expect(retries).toEqual(['maestro/b.yaml'])
   })
 })

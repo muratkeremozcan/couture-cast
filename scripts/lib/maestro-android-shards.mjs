@@ -77,7 +77,7 @@ export function assignFlowsToDevices(flows, devices, durations = {}) {
  *   flows: readonly string[],
  *   devices: readonly string[],
  *   durations?: Record<string, number>,
- *   timeoutMs: number,
+ *   timeoutMs: number | ((flowPath: string) => number),
  *   prepareDriver: (device: string, driverPort: number) => Promise<string[]>,
  *   buildArgs: (flowPath: string, device: string) => string[],
  *   spawnOptionsFor: (flowPath: string, device: string) => object,
@@ -146,7 +146,8 @@ export async function runAndroidDeviceShards({
               const stallCheck = stallCheckForAttempt?.(now())
               return runMaestro(args, {
                 ...spawnOptionsFor(flowPath, device),
-                timeoutMs,
+                timeoutMs:
+                  typeof timeoutMs === 'function' ? timeoutMs(flowPath) : timeoutMs,
                 ...(stallCheck ? { stallCheck } : {}),
               })
             },
