@@ -152,4 +152,8 @@ count from the same buffer as the button and clears the message when the buffer 
   relaunch and verify the CTA. Both runner modes now use 480 seconds for that flow.
   The change preserves the 20-minute job cap, the other flow budgets and every assertion.
   The affected Node guards passed 229 tests, and the Playwright runner guards passed 9.
+- The next PR run captured Android shard 3 staying on Style after its Back tap. The trace
+  recorded one tap into Style and one Back tap. The five-tab flow lets the Back transition
+  settle and retries once while Style is still visible. It still requires the Profile screen
+  and selected Profile tab. The pinned Maestro parser and 37 Node harness guards passed.
 - The final PR head must pass the localhost checks before merge.

@@ -1,5 +1,6 @@
 # Learning path Step 68: Five-tab navigation and back pattern.
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-68-five-tab-navigation-and-back-pattern
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-120-count-plural-forms-in-every-locale
 # Story CC-7.11 test owner (TEA): device proof of AC1 to AC4 on the signed-in shell, spec D1, D4,
 # D5, D8, D10 and P5.
 # Test design: _bmad-output/test-artifacts/test-design-7-11-five-tab-navigation-back-pattern.md.
@@ -173,12 +174,23 @@ tags:
     id: 'style-row-setup'
 - assertVisible:
     id: 'style-row-palette'
-- tapOn:
-    id: 'app-top-bar-back'
-- extendedWaitUntil:
-    visible:
-      id: 'settings-screen'
-    timeout: 15000
+- waitForAnimationToEnd
+# The Android tap can leave Style visible. Reacquire its Back button only if
+# Style is still open, so a late navigation cannot trigger another Back tap.
+- retry:
+    maxRetries: 1
+    commands:
+      - runFlow:
+          when:
+            visible:
+              id: 'settings-style-screen'
+          commands:
+            - tapOn:
+                id: 'app-top-bar-back'
+      - extendedWaitUntil:
+          visible:
+            id: 'settings-screen'
+          timeout: 15000
 - assertVisible:
     id: 'tab-settings'
     selected: true

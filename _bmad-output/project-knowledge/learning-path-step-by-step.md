@@ -25436,6 +25436,9 @@ for counts across the app.
 - In CI the commerce affiliate flow reached its 360-second watchdog after saving preferences.
   The 480-second budget for that flow gives the relaunch and CTA assertion time to finish
   inside the existing 20-minute job limit.
+- The Android navigation trace showed Style still visible after Back. The five-tab flow waits
+  for the transition and allows one retry while Style remains visible. It still verifies
+  the Profile screen and its selected tab.
 
 **Story/Task mapping**
 
@@ -25483,3 +25486,5 @@ for counts across the app.
 - [Maestro flow policy](../../scripts/lib/native-maestro-flows.test.mjs) and the
   [Android runner test](../../playwright/support/helpers/maestro-android-shards.spec.ts)
   verify the per-flow watchdog used by CI.
+- [Five-tab navigation](../../maestro/five-tab-navigation.yaml) verifies Back from Style
+  returns to the selected Profile tab.
