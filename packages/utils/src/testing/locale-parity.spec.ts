@@ -1,7 +1,10 @@
 // Learning path Step 110: contract and integration test reliability (one locale parity harness).
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-110-contract-and-integration-test-reliability
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-120-count-plural-forms-in-every-locale
 import { describe, expect, it } from 'vitest'
 import {
+  countPluralCatalogIssues,
+  countPluralKeys,
   emptyKeys,
   flattenCatalog,
   keyTreeDiff,
@@ -215,5 +218,30 @@ describe('emptyKeys', () => {
       ['d', '\n'],
     ])
     expect(emptyKeys(candidate).sort()).toEqual(['b', 'c', 'd'])
+  })
+})
+
+describe('count plural catalog checks', () => {
+  it('discovers count families from the reference other form', () => {
+    const reference = flattenCatalog({
+      cart: { items_one: '{{count}} item', items_other: '{{count}} items' },
+      tabs: { tab_one: 'First tab' },
+      stories: { label_other: '{{name}} has stories' },
+    })
+
+    expect(countPluralKeys(reference)).toEqual(['cart.items'])
+  })
+
+  it('names the locale, key and category for each catalog defect', () => {
+    const catalog = flattenCatalog({
+      cart: { items_one: '{{count}} article', items_other: 'Articles' },
+      community: { realtime: { showNewLooks: 'Afficher {{count}} looks' } },
+    })
+
+    expect(countPluralCatalogIssues(catalog, 'fr-FR', ['cart.items']).sort()).toEqual([
+      'fr-FR cart.items [many]: missing form',
+      'fr-FR cart.items [other]: missing {{count}} placeholder',
+      'fr-FR community.realtime.showNewLooks [bare]: obsolete unsuffixed string',
+    ])
   })
 })

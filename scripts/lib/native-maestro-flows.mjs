@@ -12,6 +12,14 @@ export const NATIVE_MAESTRO_FLOWS = new Set(['share-card-export.yaml'])
 export const VISUAL_MAESTRO_FLOWS = new Set(['shell-visual-snapshots.yaml'])
 export const isVisualMaestroFlow = (flow) => VISUAL_MAESTRO_FLOWS.has(path.basename(flow))
 
+/** Per-flow watchdog used by both the serial runner and Android device queues. */
+export function maestroFlowTimeoutMs(flow, override) {
+  if (override) return Number(override)
+  // CC-8.16 PR 352: the final preferences write succeeded at 354 s. The retry
+  // took another 62 s after that write to relaunch and verify the CTA.
+  return path.basename(flow) === 'commerce-affiliate.yaml' ? 480_000 : 360_000
+}
+
 /**
  * Root flows the generic Maestro runner may run, sorted. `subflows/` and the story
  * folders are fragments reached through `runFlow`, and native-only flows belong to

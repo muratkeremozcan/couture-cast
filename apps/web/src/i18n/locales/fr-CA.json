@@ -307,6 +307,7 @@
       "notWorn": "Non portés depuis 30 jours",
       "wears_one": "{{count}} fois",
       "wears_other": "{{count}} fois",
+      "wears_many": "{{count}} fois",
       "none": "Aucun pour l’instant",
       "loading": "Chargement du bilan…",
       "unavailable": "Le bilan est indisponible.",
@@ -345,6 +346,7 @@
       "repairBody": "Remplacez ou retirez les vêtements indisponibles avant d’utiliser cette capsule.",
       "unavailableCount_one": "{{count}} vêtement indisponible",
       "unavailableCount_other": "{{count}} vêtements indisponibles",
+      "unavailableCount_many": "{{count}} vêtements indisponibles",
       "created": "Capsule créée",
       "updated": "Capsule mise à jour",
       "deleted": "Capsule supprimée",
@@ -377,6 +379,7 @@
       "favoriteCapsule": "Mettre la capsule {{name}} en favori",
       "garmentCount_one": "{{count}} vêtement",
       "garmentCount_other": "{{count}} vêtements",
+      "garmentCount_many": "{{count}} vêtements",
       "status": {
         "ready": "Prête",
         "needsRepair": "À réparer"
@@ -389,6 +392,7 @@
       "builderDescription": "Compose une capsule de tenues cohérente à partir de ta garde-robe.",
       "repairRemoved_one": "{{count}} vêtement n’est plus disponible et a été retiré. Choisissez un remplacement avant d’enregistrer.",
       "repairRemoved_other": "{{count}} vêtements ne sont plus disponibles et ont été retirés. Choisissez des remplacements avant d’enregistrer.",
+      "repairRemoved_many": "{{count}} vêtements ne sont plus disponibles et ont été retirés. Choisissez des remplacements avant d’enregistrer.",
       "reloadLatest": "Recharger la dernière version",
       "garmentFallback": "Vêtement {{position}}",
       "garmentNoun": "vêtement",
@@ -549,6 +553,7 @@
       "delete": "Supprimer",
       "deleteConfirmTitle_one": "Supprimer cette pièce? Elle est dans {{count}} look.",
       "deleteConfirmTitle_other": "Supprimer cette pièce? Elle est dans {{count}} looks.",
+      "deleteConfirmTitle_many": "Supprimer cette pièce? Elle est dans {{count}} looks.",
       "deleteConfirmAccept": "Supprimer la pièce",
       "deleteCancel": "La garder",
       "deleteSucceeded": "Supprimée",
@@ -728,7 +733,9 @@
     "feed": {
       "loading": "Chargement des looks de la communauté",
       "announceLoaded": "Affichage des looks {{filter}}. {{count}} chargés.",
-      "announceLoadedMore": "{{count}} looks de plus chargés.",
+      "announceLoadedMore_one": "{{count}} look de plus chargé.",
+      "announceLoadedMore_other": "{{count}} looks de plus chargés.",
+      "announceLoadedMore_many": "{{count}} looks de plus chargés.",
       "announceFocused": "Le look mis en évidence est sélectionné.",
       "clearFilters": "Effacer les filtres",
       "emptyTitle": "Aucun look partagé ici pour l’instant",
@@ -760,6 +767,7 @@
       "announceLoadedMore": "{{count}} looks vedettes de plus chargés.",
       "announceLoadedMore_one": "{{count}} look vedette de plus chargé.",
       "announceLoadedMore_other": "{{count}} looks vedettes de plus chargés.",
+      "announceLoadedMore_many": "{{count}} looks vedettes de plus chargés.",
       "announceRefreshed": "Les vedettes de la ville ont été actualisées selon le classement le plus récent.",
       "targetUnavailable": "Ce look ne fait plus partie des Vedettes de la ville.",
       "destinationUnavailable": "Les Vedettes de la ville ne sont pas disponibles pour le moment."
@@ -925,6 +933,7 @@
       "rateLimited": "Trop de réactions. Réessayez dans une minute.",
       "total_one": "{{count}} réaction",
       "total_other": "{{count}} réactions",
+      "total_many": "{{count}} réactions",
       "ineligible": "Les réactions sont réservées aux 13 ans et plus."
     },
     "comments": {
@@ -970,8 +979,12 @@
       "close": "Fermer les commentaires"
     },
     "realtime": {
-      "newLooks": "{{count}} nouveaux looks sont disponibles.",
-      "showNewLooks": "Afficher {{count}} nouveaux looks",
+      "newLooks_one": "{{count}} nouveau look est disponible.",
+      "newLooks_other": "{{count}} nouveaux looks sont disponibles.",
+      "newLooks_many": "{{count}} nouveaux looks sont disponibles.",
+      "showNewLooks_one": "Afficher {{count}} nouveau look",
+      "showNewLooks_other": "Afficher {{count}} nouveaux looks",
+      "showNewLooks_many": "Afficher {{count}} nouveaux looks",
       "newComments": "De nouveaux commentaires sont disponibles.",
       "unavailable": "La communauté est temporairement indisponible. Votre brouillon est enregistré."
     },
@@ -1179,9 +1192,11 @@
       "reactions": "{{count}} réactions",
       "reactions_one": "{{count}} réaction",
       "reactions_other": "{{count}} réactions",
+      "reactions_many": "{{count}} réactions",
       "linkLabel": "Look vedette à {{label}} par {{author}}, {{count}} réactions. Ouvre les Vedettes de la ville.",
       "linkLabel_one": "Look vedette à {{label}} par {{author}}, {{count}} réaction. Ouvre les Vedettes de la ville.",
       "linkLabel_other": "Look vedette à {{label}} par {{author}}, {{count}} réactions. Ouvre les Vedettes de la ville.",
+      "linkLabel_many": "Look vedette à {{label}} par {{author}}, {{count}} réactions. Ouvre les Vedettes de la ville.",
       "cta": "Voir la tenue"
     }
   },
@@ -1303,6 +1318,7 @@
     "undo": "Annuler le dernier masque",
     "coverCount_one": "{{count}} masque placé.",
     "coverCount_other": "{{count}} masques placés.",
+    "coverCount_many": "{{count}} masques placés.",
     "position": "Position à {{horizontal}} % de la gauche et à {{vertical}} % du haut.",
     "moveMarker": "Déplacer le repère",
     "markCorner": "Marquer le coin",
@@ -1384,6 +1400,7 @@
       "lastError": "Dernière erreur :",
       "attempts_one": "{{count}} tentative",
       "attempts_other": "{{count}} tentatives",
+      "attempts_many": "{{count}} tentatives",
       "openCase": "Ouvrir le cas",
       "refreshed": "Actualisé",
       "alertKind": {
@@ -1560,6 +1577,7 @@
       "duration": "Durée",
       "days_one": "{{count}} jour",
       "days_other": "{{count}} jours",
+      "days_many": "{{count}} jours",
       "reason": "Motif (obligatoire)",
       "reasonCount": "{{count}} sur {{max}} caractères, au moins {{min}}",
       "submit": "Appliquer la décision",
@@ -1840,8 +1858,9 @@
     },
     "manageCapsules": "Gérer les capsules",
     "state": {
-      "missing_one": "1 pièce manquante",
+      "missing_one": "{{count}} pièce manquante",
       "missing_other": "{{count}} pièces manquantes",
+      "missing_many": "{{count}} pièces manquantes",
       "needsReview": "À vérifier",
       "savedOn": "Enregistré le {{date}}"
     },

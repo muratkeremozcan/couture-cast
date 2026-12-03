@@ -1,5 +1,6 @@
 // Learning path Step 31: Outfit capsule builder.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-31-outfit-capsule-builder
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-120-count-plural-forms-in-every-locale
 import {
   emptyKeys,
   flattenCatalog,
@@ -111,6 +112,7 @@ const CC_7_9_CAPSULE_KEYS = [
   'loading',
   'favoriteCapsule',
   'garmentCount_one',
+  'garmentCount_many',
   'garmentCount_other',
   'status.ready',
   'status.needsRepair',
@@ -121,6 +123,7 @@ const CC_7_9_CAPSULE_KEYS = [
   'cancel',
   'builderDescription',
   'repairRemoved_one',
+  'repairRemoved_many',
   'repairRemoved_other',
   'reloadLatest',
   'garmentFallback',

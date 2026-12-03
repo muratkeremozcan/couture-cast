@@ -1,3 +1,5 @@
+// Learning path Step 120: Count plural forms in every locale.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-120-count-plural-forms-in-every-locale
 // Learning path Step 68: Five-tab navigation and back pattern.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-68-five-tab-navigation-and-back-pattern
 // Story CC-7.11 test owner (TEA): post detail header back arrow (D12)
@@ -529,13 +531,13 @@ describe('Story 6.3 screen request ownership', () => {
     await act(async () => {
       await journey.sync().catchUp()
     })
-    await user.click(await screen.findByRole('button', { name: 'Show 1 new looks' }))
+    await user.click(await screen.findByRole('button', { name: 'Show 1 new look' }))
     await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Show 1 new looks' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Show 1 new look' })).toBeNull()
     )
     const recovered = await screen.findByRole(
       'button',
-      { name: 'Show 1 new looks' },
+      { name: 'Show 1 new look' },
       { timeout: 10000 }
     )
     await user.click(recovered)

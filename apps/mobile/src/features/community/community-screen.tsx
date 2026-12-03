@@ -1813,7 +1813,7 @@ export function CommunityScreen() {
         setNewLooks(buffered)
         AccessibilityInfo.announceForAccessibility(
           translationRef.current('community.realtime.newLooks', {
-            count: incoming.length,
+            count: buffered.length,
           })
         )
       }

@@ -307,6 +307,7 @@
       "notWorn": "Not worn in 30 days",
       "wears_one": "{{count}} wear",
       "wears_other": "{{count}} wears",
+      "wears_many": "{{count}} wears",
       "none": "None yet",
       "loading": "Loading closet insights…",
       "unavailable": "Closet insights are unavailable.",
@@ -345,6 +346,7 @@
       "repairBody": "Replace or remove unavailable garments before using this capsule.",
       "unavailableCount_one": "{{count}} unavailable garment",
       "unavailableCount_other": "{{count}} unavailable garments",
+      "unavailableCount_many": "{{count}} unavailable garments",
       "created": "Capsule created",
       "updated": "Capsule updated",
       "deleted": "Capsule deleted",
@@ -377,6 +379,7 @@
       "favoriteCapsule": "Favourite capsule {{name}}",
       "garmentCount_one": "{{count}} garment",
       "garmentCount_other": "{{count}} garments",
+      "garmentCount_many": "{{count}} garments",
       "status": {
         "ready": "Ready",
         "needsRepair": "Needs repair"
@@ -389,6 +392,7 @@
       "builderDescription": "Build a cohesive outfit capsule from your wardrobe.",
       "repairRemoved_one": "{{count}} garment is no longer available and has been removed. Choose a replacement before saving.",
       "repairRemoved_other": "{{count}} garments are no longer available and have been removed. Choose replacements before saving.",
+      "repairRemoved_many": "{{count}} garments are no longer available and have been removed. Choose replacements before saving.",
       "reloadLatest": "Reload the latest version",
       "garmentFallback": "Garment {{position}}",
       "garmentNoun": "garment",
@@ -549,6 +553,7 @@
       "delete": "Delete",
       "deleteConfirmTitle_one": "Delete this piece? It is in {{count}} look.",
       "deleteConfirmTitle_other": "Delete this piece? It is in {{count}} looks.",
+      "deleteConfirmTitle_many": "Delete this piece? It is in {{count}} looks.",
       "deleteConfirmAccept": "Delete piece",
       "deleteCancel": "Keep it",
       "deleteSucceeded": "Deleted",
@@ -728,7 +733,9 @@
     "feed": {
       "loading": "Loading community looks",
       "announceLoaded": "Showing {{filter}} looks. {{count}} loaded.",
-      "announceLoadedMore": "Loaded {{count}} more looks.",
+      "announceLoadedMore_one": "Loaded {{count}} more look.",
+      "announceLoadedMore_other": "Loaded {{count}} more looks.",
+      "announceLoadedMore_many": "Loaded {{count}} more looks.",
       "announceFocused": "Focused on the highlighted look.",
       "clearFilters": "Clear filters",
       "emptyTitle": "No looks shared here yet",
@@ -760,6 +767,7 @@
       "announceLoadedMore": "Loaded {{count}} more spotlight looks.",
       "announceLoadedMore_one": "Loaded {{count}} more spotlight look.",
       "announceLoadedMore_other": "Loaded {{count}} more spotlight looks.",
+      "announceLoadedMore_many": "Loaded {{count}} more spotlight looks.",
       "announceRefreshed": "The City Spotlight was refreshed with the latest ranking.",
       "targetUnavailable": "That look is no longer in the City Spotlight.",
       "destinationUnavailable": "The City Spotlight is not available right now."
@@ -925,6 +933,7 @@
       "rateLimited": "Too many reactions. Try again in a minute.",
       "total_one": "{{count}} reaction",
       "total_other": "{{count}} reactions",
+      "total_many": "{{count}} reactions",
       "ineligible": "Reactions require age 13 or older."
     },
     "comments": {
@@ -970,8 +979,12 @@
       "close": "Close comments"
     },
     "realtime": {
-      "newLooks": "{{count}} new looks are ready.",
-      "showNewLooks": "Show {{count}} new looks",
+      "newLooks_one": "{{count}} new look is ready.",
+      "newLooks_other": "{{count}} new looks are ready.",
+      "newLooks_many": "{{count}} new looks are ready.",
+      "showNewLooks_one": "Show {{count}} new look",
+      "showNewLooks_other": "Show {{count}} new looks",
+      "showNewLooks_many": "Show {{count}} new looks",
       "newComments": "New comments are available.",
       "unavailable": "Community is temporarily unavailable. Your draft is saved."
     },
@@ -1179,9 +1192,11 @@
       "reactions": "{{count}} reactions",
       "reactions_one": "{{count}} reaction",
       "reactions_other": "{{count}} reactions",
+      "reactions_many": "{{count}} reactions",
       "linkLabel": "Standout look in {{label}} by {{author}}, {{count}} reactions. Opens the City Spotlight.",
       "linkLabel_one": "Standout look in {{label}} by {{author}}, {{count}} reaction. Opens the City Spotlight.",
       "linkLabel_other": "Standout look in {{label}} by {{author}}, {{count}} reactions. Opens the City Spotlight.",
+      "linkLabel_many": "Standout look in {{label}} by {{author}}, {{count}} reactions. Opens the City Spotlight.",
       "cta": "See the look"
     }
   },
@@ -1303,6 +1318,7 @@
     "undo": "Undo last cover",
     "coverCount_one": "{{count}} cover placed.",
     "coverCount_other": "{{count}} covers placed.",
+    "coverCount_many": "{{count}} covers placed.",
     "position": "Position {{horizontal}}% across, {{vertical}}% down.",
     "moveMarker": "Move placement marker",
     "markCorner": "Mark corner",
@@ -1384,6 +1400,7 @@
       "lastError": "Last error:",
       "attempts_one": "{{count}} attempt",
       "attempts_other": "{{count}} attempts",
+      "attempts_many": "{{count}} attempts",
       "openCase": "Open case",
       "refreshed": "Refreshed",
       "alertKind": {
@@ -1560,6 +1577,7 @@
       "duration": "Duration",
       "days_one": "{{count}} day",
       "days_other": "{{count}} days",
+      "days_many": "{{count}} days",
       "reason": "Reason (required)",
       "reasonCount": "{{count}} of {{max}} characters, at least {{min}}",
       "submit": "Apply decision",
@@ -1840,8 +1858,9 @@
     },
     "manageCapsules": "Manage capsules",
     "state": {
-      "missing_one": "1 piece missing",
+      "missing_one": "{{count}} piece missing",
       "missing_other": "{{count}} pieces missing",
+      "missing_many": "{{count}} pieces missing",
       "needsReview": "Needs review",
       "savedOn": "Saved {{date}}"
     },

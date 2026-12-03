@@ -130,3 +130,50 @@ export function emptyKeys(candidate: FlatCatalog): string[] {
     .filter(([, value]) => value.trim().length === 0)
     .map(([key]) => key)
 }
+
+/** Count keys use i18next v4 suffixes. A lone `_one` key is not a count family. */
+export function countPluralKeys(reference: FlatCatalog): string[] {
+  const suffix = '_other'
+  return [...reference.entries()]
+    .filter(
+      ([key, value]) => key.endsWith(suffix) && placeholderTokens(value).includes('count')
+    )
+    .map(([key]) => key.slice(0, -suffix.length))
+}
+
+/** Representative counts cover the shipped categories, including zero where it selects `one`. */
+export const COUNT_PLURAL_SAMPLES = [1, 2, 1_000_000, 0] as const
+
+export const COMMUNITY_COUNT_PLURAL_KEYS = [
+  'community.realtime.newLooks',
+  'community.realtime.showNewLooks',
+  'community.feed.announceLoadedMore',
+] as const
+
+/** The `_many` form also ships in locales that never select it, for key-tree parity. */
+export function countPluralCatalogIssues(
+  catalog: FlatCatalog,
+  locale: string,
+  keys: readonly string[]
+): string[] {
+  const categories = new Set([
+    ...new Intl.PluralRules(locale).resolvedOptions().pluralCategories,
+    'many',
+  ])
+  const issues: string[] = []
+  for (const key of COMMUNITY_COUNT_PLURAL_KEYS) {
+    if (catalog.has(key))
+      issues.push(`${locale} ${key} [bare]: obsolete unsuffixed string`)
+  }
+  for (const key of keys) {
+    for (const category of categories) {
+      const value = catalog.get(`${key}_${category}`)
+      if (!value?.trim()) {
+        issues.push(`${locale} ${key} [${category}]: missing form`)
+      } else if (!placeholderTokens(value).includes('count')) {
+        issues.push(`${locale} ${key} [${category}]: missing {{count}} placeholder`)
+      }
+    }
+  }
+  return issues
+}

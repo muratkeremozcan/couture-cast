@@ -10,7 +10,7 @@ export declare function runAndroidDeviceShards(options: {
   flows: readonly string[]
   devices: readonly string[]
   durations?: Record<string, number>
-  timeoutMs: number
+  timeoutMs: number | ((flowPath: string) => number)
   prepareDriver: (device: string, driverPort: number) => Promise<string[]>
   buildArgs: (flowPath: string, device: string) => string[]
   stallCheckFor: (

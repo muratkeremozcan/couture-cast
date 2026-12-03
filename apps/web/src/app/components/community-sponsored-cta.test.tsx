@@ -1,3 +1,5 @@
+// Learning path Step 120: Count plural forms in every locale.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-120-count-plural-forms-in-every-locale
 // Learning path Step 47: Sponsored community highlights.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-72-calm-community-with-an-empty-state
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-47-sponsored-community-highlights
@@ -590,7 +592,7 @@ describe('Sponsored community CTA (Story 6.7b)', () => {
     await catchUp()
 
     // The rebuild landed: the newly published look is buffered behind its button.
-    await screen.findByRole('button', { name: 'Show 1 new looks' })
+    await screen.findByRole('button', { name: 'Show 1 new look' })
     const card = screen.getByTestId('lookbook-card-post-1')
     await waitFor(() =>
       expect(screen.queryByTestId('sponsored-cta-post-1')).not.toBeInTheDocument()
@@ -666,7 +668,7 @@ describe('Sponsored community CTA (Story 6.7b)', () => {
 
       // The opted-in rebuild buffered the sponsored look, and target validation
       // resolved the buffered copy without a block.
-      const reveal = await screen.findByRole('button', { name: 'Show 1 new looks' })
+      const reveal = await screen.findByRole('button', { name: 'Show 1 new look' })
       await waitFor(() => expect(resolved.flat()).toContain('post-new'))
       if (endsBeforeReveal) {
         // The owner ends the link; the next opted-in rebuild answers no block.

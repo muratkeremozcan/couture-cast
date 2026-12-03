@@ -1,3 +1,5 @@
+// Learning path Step 120: Count plural forms in every locale.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-120-count-plural-forms-in-every-locale
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -8,11 +10,19 @@ import {
   NATIVE_MAESTRO_FLOWS,
   assertGenericMaestroFlows,
   discoverRunnableMaestroFlows,
+  maestroFlowTimeoutMs,
   VISUAL_MAESTRO_FLOWS,
 } from './native-maestro-flows.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const native = 'share-card-export.yaml'
+
+test('the commerce flow has its measured budget and explicit overrides take precedence', () => {
+  assert.equal(maestroFlowTimeoutMs('maestro/commerce-affiliate.yaml'), 480_000)
+  assert.equal(maestroFlowTimeoutMs('maestro/palette-advisor.yaml', ''), 360_000)
+  assert.equal(maestroFlowTimeoutMs('maestro/commerce-affiliate.yaml', '540000'), 540_000)
+  assert.equal(maestroFlowTimeoutMs('maestro/commerce-affiliate.yaml', '12000'), 12_000)
+})
 
 describe('native-only Maestro flows', () => {
   test('the share-card export flow exists in maestro/ and is the registered native flow', () => {
