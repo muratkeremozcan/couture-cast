@@ -17,6 +17,7 @@ import {
   journeyCommand,
   legOf,
   legPaths,
+  runTestStoreLeg,
 } from './android-test-store-legs.mjs'
 import {
   ANDROID_APKS,
@@ -248,12 +249,41 @@ describe('the D15 legs', () => {
       `node scripts/run-test-store-journey.mjs --platform android --device emulator-5554 --build minifiedDebuggable --server local --scenario restore --api-url ${TEST_STORE_API} --secrets-env /runner/temp/test-store.env --out /runner/temp/android-test-store/evidence --artifact ${headApk('minifiedDebuggable')}`
     )
   })
+  test('the CI run entry point forwards the installed base checkout to the journey', () => {
+    const env = {
+      RUNNER_TEMP: '/runner/temp',
+      TEST_STORE_LEG: 'debug-upgrade',
+      UPGRADE_BASE_SHA: BASE,
+      UPGRADE_HEAD_SHA: HEAD,
+      PATH: '/usr/bin',
+    }
+    const status = runTestStoreLeg('run', {
+      env,
+      execute: (plan, options) => {
+        assert.equal(options.cwd, repo)
+        assert.equal(plan.length, 1)
+        const { args } = plan[0]
+        assert.equal(
+          args[args.indexOf('--base-metro-root') + 1],
+          '/runner/temp/upgrade-base'
+        )
+        assert.equal(args[args.indexOf('--build-sha') + 1], BASE)
+        assert.equal(args[args.indexOf('--over-install-sha') + 1], HEAD)
+        return 7
+      },
+    })
+    assert.equal(status, 7)
+  })
   test('the upgrade leg pays on the base build and installs the head over it', () => {
     assert.match(
       line(journeyCommand('debug-upgrade', options)),
       new RegExp(
-        ` --artifact /runner/temp/upgrade/base-app-debug\\.apk --build-sha ${BASE} --over-install ${ANDROID_APKS.debug.replaceAll('.', '\\.')} --over-install-build debug --over-install-sha ${HEAD}$`
+        ` --artifact /runner/temp/upgrade/base-app-debug\\.apk --base-metro-root /runner/temp/upgrade-base --build-sha ${BASE} --over-install ${ANDROID_APKS.debug.replaceAll('.', '\\.')} --over-install-build debug --over-install-sha ${HEAD}$`
       )
+    )
+    assert.throws(
+      () => journeyCommand('debug-upgrade', { ...options, baseDir: undefined }),
+      /test_store_base_metro_root_required/
     )
     assert.throws(
       () => journeyCommand('debug-upgrade', { ...options, base: '' }),

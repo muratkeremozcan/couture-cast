@@ -24,6 +24,8 @@ import {
   journeySteps,
   journeyVerdict,
   MAESTRO_TAIL_LINES,
+  minifiedStartResult,
+  minifiedStartupFailure,
   premiumStatusPatterns,
   readData,
   redactMessage,
@@ -36,6 +38,42 @@ import {
   SERVER_PATHS,
   signerSha256,
 } from './test-store-journey.mjs'
+
+test('minified startup reports closed launch and exit fields without dumping host or app data', () => {
+  const appId = 'com.couturecast.app'
+  const launch = minifiedStartResult(
+    'Status: ok\nLaunchState: COLD\nActivity: com.couturecast.app/.MainActivity\nTotalTime: 782\nIntent: private-local-value',
+    appId
+  )
+  assert.deepEqual(launch, {
+    status: 'ok',
+    state: 'COLD',
+    activity: 'expected',
+    totalMs: 782,
+  })
+  const baseline =
+    'ApplicationExitInfo #0:\n timestamp=2026-12-03 04:00:01.345 pid=888\n process=com.couturecast.app reason=10 (USER REQUESTED) status=0'
+  const current =
+    'ApplicationExitInfo #1:\n timestamp=2026-12-03 04:00:03.345 pid=999\n process=com.couturecast.app reason=4 (CRASH) status=0\n description=private-local-value\n' +
+    baseline
+  const focus =
+    'mCurrentFocus=Window{abc123 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity}'
+  const input = { appId, launch, focus, previousExit: baseline, currentExit: current }
+  assert.deepEqual(minifiedStartupFailure(input), {
+    launch,
+    focusedActivity: 'launcher',
+    exit: { pid: 999, reason: 4, reasonName: 'CRASH' },
+  })
+  assert.equal(minifiedStartupFailure({ ...input, currentExit: baseline }).exit, null)
+  assert.equal(minifiedStartupFailure({ ...input, previousExit: null }).exit, null)
+  assert.equal(
+    minifiedStartupFailure({
+      ...input,
+      currentExit: current.replace('process=com.couturecast.app', 'process=other.app'),
+    }).exit,
+    null
+  )
+})
 
 const code = (pattern) => (error) => {
   assert.match(error.code ?? '', pattern)

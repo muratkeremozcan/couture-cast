@@ -12,6 +12,7 @@
 // never logged.
 import http from 'node:http'
 import https from 'node:https'
+import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads'
 import { REFRESH_PATH } from './test-store-journey.mjs'
 
 // A path segment that names a user, member, subscriber or receipt: a UUID, or any segment of 16
@@ -139,5 +140,79 @@ export function startApiProxy({ target, port = 0, headers = {}, now = Date.now }
           }),
       })
     })
+  })
+}
+
+/** Keep the proxy responsive while the journey waits synchronously for Maestro. */
+export async function startIsolatedApiProxy(options) {
+  const worker = new Worker(new URL(import.meta.url), {
+    workerData: { testStoreProxy: options },
+  })
+  const pending = new Map()
+  let nextId = 0
+  let workerError
+
+  const stop = () => {
+    workerError = new Error('test_store_proxy_worker_exited')
+    for (const { reject, timeout } of pending.values()) {
+      clearTimeout(timeout)
+      reject(workerError)
+    }
+    pending.clear()
+  }
+  worker.on('error', stop)
+  worker.on('exit', stop)
+  worker.on('message', ({ id, value, error }) => {
+    const entry = pending.get(id)
+    if (!entry) return
+    pending.delete(id)
+    clearTimeout(entry.timeout)
+    if (error) entry.reject(new Error(error))
+    else entry.resolve(value)
+  })
+
+  const request = (command, value) =>
+    new Promise((resolve, reject) => {
+      if (workerError) {
+        reject(workerError)
+        return
+      }
+      const id = nextId++
+      const timeout = setTimeout(() => {
+        pending.delete(id)
+        reject(new Error('test_store_proxy_worker_timeout'))
+      }, 5_000)
+      pending.set(id, { resolve, reject, timeout })
+      worker.postMessage({ id, command, value })
+    })
+  try {
+    const address = await request('address')
+    return {
+      ...address,
+      setPolicy: (name) => request('policy', name),
+      readLog: () => request('log'),
+      close: () => worker.terminate(),
+    }
+  } catch (error) {
+    await worker.terminate()
+    throw error
+  }
+}
+
+if (!isMainThread && workerData?.testStoreProxy) {
+  const proxy = await startApiProxy(workerData.testStoreProxy)
+  parentPort.on('message', ({ id, command, value }) => {
+    if (command === 'address') {
+      parentPort.postMessage({ id, value: { url: proxy.url, port: proxy.port } })
+    } else if (command === 'log') {
+      parentPort.postMessage({ id, value: proxy.log })
+    } else if (command === 'policy') {
+      try {
+        proxy.setPolicy(value)
+        parentPort.postMessage({ id })
+      } catch {
+        parentPort.postMessage({ id, error: 'test_store_proxy_policy_invalid' })
+      }
+    }
   })
 }

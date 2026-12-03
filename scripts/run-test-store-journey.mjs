@@ -11,7 +11,7 @@
 //     --build debug|minifiedDebuggable --server local|preview --out <dir> \
 //     [--scenario purchase|restore] [--api-url <origin>] --artifact <apk|app> \
 //     [--over-install <apk|app>] [--over-install-build debug|minifiedDebuggable] \
-//     [--over-install-sha <sha>] [--build-sha <sha>] \
+//     [--over-install-sha <sha>] [--build-sha <sha>] [--base-metro-root <matching worktree>] \
 //     [--secrets-env <file>] [--app-id com.couturecast.app] [--metro-port 8081] [--proxy-port 4011]
 //
 // Before it runs: the debuggable build (--artifact, or already installed) on a booted emulator or
@@ -54,6 +54,8 @@ import {
   journeySteps,
   JourneyError,
   flowFailureEvidence,
+  minifiedStartResult,
+  minifiedStartupFailure,
   premiumStatusPatterns,
   redactMessage,
   signerSha256,
@@ -65,12 +67,13 @@ import {
   writePrivate,
   writeRunOutputs,
 } from './lib/test-store-output.mjs'
-import { startApiProxy } from './lib/test-store-proxy.mjs'
+import { startIsolatedApiProxy } from './lib/test-store-proxy.mjs'
 import { createSyncMaestro } from './lib/maestro-driver-sync.mjs'
 import { boundedSpawn, boundOf, SPAWN_TIMEOUT_MS } from './lib/test-store-spawn.mjs'
 import {
   memberRef,
   runJourney,
+  waitForTestStoreMetroPort,
   stdoutSummary,
   writeArtifactManifests,
 } from './lib/test-store-runner.mjs'
@@ -131,16 +134,33 @@ const proxyPort = Number(option('proxy-port', '4011'))
 const BOUNDED = { timeout: 30_000, killSignal: 'SIGKILL' }
 // A test may shorten the bound of the side calls to prove a hung one fails the run.
 const spawnTimeout = boundOf(option('spawn-timeout-ms', String(SPAWN_TIMEOUT_MS)))
-const rev = (value) => {
+const rev = (value, cwd = root) => {
   const sha = boundedSpawn('git', ['rev-parse', value], {
     code: 'test_store_rev_failed',
-    cwd: root,
+    cwd,
     timeout: spawnTimeout,
   }).stdout.trim()
   if (!/^[0-9a-f]{40}$/.test(sha)) throw new JourneyError('test_store_rev_failed', value)
   return sha
 }
+const headSha = rev('HEAD')
 const buildSha = rev(option('build-sha', 'HEAD'))
+const overInstallSha = overInstallArtifact && rev(option('over-install-sha', 'HEAD'))
+const baseMetroRoot = option('base-metro-root') && path.resolve(option('base-metro-root'))
+if (buildSha !== headSha && !baseMetroRoot)
+  throw new JourneyError('test_store_base_metro_root_required')
+if (baseMetroRoot) {
+  if (rev('HEAD', baseMetroRoot) !== buildSha)
+    throw new JourneyError('test_store_base_metro_revision_mismatch')
+  // Expo prebuild writes ignored native output. Metro must read the installed APK's tracked tree.
+  boundedSpawn('git', ['diff', '--quiet', '--no-ext-diff', 'HEAD', '--'], {
+    cwd: baseMetroRoot,
+    code: 'test_store_base_metro_dirty',
+    timeout: spawnTimeout,
+  })
+}
+if (overInstallSha && overInstallSha !== headSha)
+  throw new JourneyError('test_store_over_install_metro_revision_mismatch')
 
 const adbBinary = process.env.ANDROID_HOME
   ? path.join(process.env.ANDROID_HOME, 'platform-tools/adb')
@@ -206,7 +226,22 @@ const status = premiumStatusPatterns(locale)
 const startedAt = Date.now()
 let member
 let proxy
-let metro
+let stopMetro
+let apiProbe
+
+function probeAndroidApi() {
+  const route = '/api/health'
+  const command =
+    `{ printf 'GET ${route} HTTP/1.1\\r\\nHost: 127.0.0.1\\r\\nConnection: close\\r\\n\\r\\n'; sleep 2; } | ` +
+    `toybox nc -w 2 -W 2 127.0.0.1 ${proxy.port}`
+  const result = spawnSync(adbBinary, ['-s', device, 'shell', command], {
+    encoding: 'utf8',
+    timeout: 6_000,
+    killSignal: 'SIGKILL',
+  })
+  const status = /^HTTP\/1\.[01] ([1-5]\d{2})\b/m.exec(result.stdout ?? '')?.[1]
+  return { route, origin: proxy.url, httpStatus: status ? Number(status) : null }
+}
 
 // Metro serves the app's development bundle. The isolated-build flags would turn the live-font
 // marker on by config and make the `__DEV__` check prove nothing, so they never reach it.
@@ -230,20 +265,26 @@ const metroEnv = () => {
   }
 }
 
-async function startMetro() {
-  const log = fs.openSync(privatePath(dirs, 'metro.log'), 'w', 0o600)
-  metro = spawn(
-    'npx',
-    ['expo', 'start', '--dev-client', '--clear', '--port', String(metroPort)],
-    {
-      cwd: path.join(root, 'apps/mobile'),
-      env: metroEnv(),
-      stdio: ['ignore', log, log],
-      detached: true,
-    }
-  )
-  // Metro leads its own process group; the group is stopped on any exit while a member lives.
-  guard.child('metro', metro, { group: true })
+async function startMetro(checkout, sha, phase) {
+  // A responding /status is insufficient if the previous Metro is still on this port.
+  if (baseMetroRoot) await waitForTestStoreMetroPort(metroPort)
+  const log = fs.openSync(privatePath(dirs, `metro-${phase}.log`), 'w', 0o600)
+  try {
+    const metro = spawn(
+      'npx',
+      ['expo', 'start', '--dev-client', '--clear', '--port', String(metroPort)],
+      {
+        cwd: path.join(checkout, 'apps/mobile'),
+        env: metroEnv(),
+        stdio: ['ignore', log, log],
+        detached: true,
+      }
+    )
+    // The same ownership guard handles replacement, normal exit and signals.
+    stopMetro = guard.child(`metro-${phase}`, metro, { group: true })
+  } finally {
+    fs.closeSync(log)
+  }
   const base = `http://127.0.0.1:${metroPort}`
   await waitForExpoStatus(base, 180_000)
   // Story 6.15b (learning path Step 111): the cold `--clear` build happens here, before the open
@@ -251,7 +292,7 @@ async function startMetro() {
   // warmLaunchBundle). minifiedDebuggable asks Metro for the same entry without the manifest and
   // reuses the transforms this build made.
   try {
-    return await warmLaunchBundle(base, platform)
+    return { ...(await warmLaunchBundle(base, platform)), sha, phase }
   } catch (error) {
     throw new JourneyError('test_store_metro_bundle_unavailable', error.message, {
       cause: error,
@@ -260,6 +301,48 @@ async function startMetro() {
 }
 
 const devClientUrl = `mobile://expo-development-client/?url=${encodeURIComponent(`http://127.0.0.1:${metroPort}`)}`
+
+let firstMinifiedLaunch
+function readAndroidEvidence(...args) {
+  try {
+    return run(adbBinary, ['-s', device, 'shell', ...args], { timeout: 5_000 })
+  } catch {
+    return null
+  }
+}
+const readExitInfo = () => {
+  const output = readAndroidEvidence('dumpsys', 'activity', 'exit-info', appId)
+  return output?.includes('ACTIVITY MANAGER PROCESS EXIT INFO') ? output : null
+}
+function minifiedFailure(startup) {
+  return minifiedStartupFailure({
+    appId,
+    launch: startup.launch,
+    focus: readAndroidEvidence('dumpsys', 'window'),
+    previousExit: startup.previousExit,
+    currentExit: readExitInfo(),
+  })
+}
+function launchMinifiedApp() {
+  const component = `${appId}/.MainActivity`
+  if (build !== 'minifiedDebuggable' || firstMinifiedLaunch !== undefined) {
+    adb('shell', 'am', 'start', '-n', component)
+    return
+  }
+  const previousExit = readExitInfo()
+  try {
+    const output = adb('shell', 'am', 'start', '-W', '-n', component)
+    firstMinifiedLaunch = { launch: minifiedStartResult(output, appId), previousExit }
+  } catch (error) {
+    error.diagnostics = {
+      startup: minifiedFailure({
+        launch: minifiedStartResult(error.output ?? '', appId, true),
+        previousExit,
+      }),
+    }
+    throw error
+  }
+}
 
 let reverseRegistered = false
 async function launch() {
@@ -277,6 +360,7 @@ async function launch() {
           })
       })
     }
+    if (server === 'local' && !apiProbe) apiProbe = probeAndroidApi()
     // force-stop exits 0 whether or not the app runs; a nonzero exit is the device, offline or
     // gone, and fails the step.
     boundedSpawn(adbBinary, ['-s', device, 'shell', 'am', 'force-stop', appId], {
@@ -284,8 +368,7 @@ async function launch() {
       timeout: spawnTimeout,
     })
     // minifiedDebuggable has no dev launcher: React Native loads from Metro at localhost:8081.
-    if (installedBuild === 'minifiedDebuggable')
-      adb('shell', 'am', 'start', '-n', `${appId}/.MainActivity`)
+    if (installedBuild === 'minifiedDebuggable') launchMinifiedApp()
     else
       adb(
         'shell',
@@ -427,12 +510,16 @@ const io = {
         throw new JourneyError('test_store_ledger_unconfigured', String(refresh.status))
       ledger = 'pull answered 200'
     }
-    proxy = await startApiProxy({
+    proxy = await startIsolatedApiProxy({
       target: apiOrigin,
       port: proxyPort,
       headers: bypassHeaders,
     })
-    const metroBundle = await startMetro()
+    const metroBundle = await startMetro(
+      baseMetroRoot ?? root,
+      buildSha,
+      baseMetroRoot ? 'predecessor' : 'candidate'
+    )
     startDeviceLog()
     return { userId: member.userId, ledger, metroBundle }
   },
@@ -449,9 +536,12 @@ const io = {
       adb('reverse', `tcp:${metroPort}`, `tcp:${metroPort}`)
       adb('reverse', `tcp:${proxy.port}`, `tcp:${proxy.port}`)
     }
+    const launch = name === 'open-premium' ? firstMinifiedLaunch : null
+    if (launch) firstMinifiedLaunch = null
     try {
       flow(name)
     } catch (error) {
+      const startup = launch ? minifiedFailure(launch) : null
       let hierarchy = null
       try {
         hierarchy = maestroRun(['--device', device, 'hierarchy'], { timeout: 60_000 })
@@ -462,6 +552,7 @@ const io = {
         output: error.output ?? error.message,
         hierarchy,
       })
+      if (startup) error.diagnostics.startup = startup
       // Which device ports still reach the host after the failure: ports only, no host data.
       if (platform === 'android') {
         try {
@@ -504,7 +595,7 @@ const io = {
       timeoutMs: server === 'preview' ? 180_000 : 30_000,
     }),
   setPolicy: (name) => proxy?.setPolicy(name),
-  proxyLog: () => proxy?.log ?? [],
+  proxyLog: () => proxy?.readLog() ?? [],
   async minifiedEvidence() {
     const defaults = variantOutputs(
       option('android-root', path.join(root, 'apps/mobile/android'))
@@ -529,11 +620,22 @@ const io = {
       ...assertSameSigner(before, installedSigner()),
     }
   },
+  ...(baseMetroRoot && overInstallArtifact
+    ? {
+        async startOverInstallMetro() {
+          stopMetro?.()
+          return startMetro(root, overInstallSha, 'candidate')
+        },
+      }
+    : {}),
   async reinstall() {
+    // The closing sign-in check reinstalls the SDK that is now being served.
+    const replacement = baseMetroRoot && overInstallArtifact
+    const reinstallArtifact = replacement || artifact
     uninstall()
-    install(artifact)
-    installedBuild = build
-    return { artifact: path.basename(artifact), uninstalled: true }
+    install(reinstallArtifact)
+    installedBuild = replacement ? overInstallBuild : build
+    return { artifact: path.basename(reinstallArtifact), uninstalled: true }
   },
   deviceLog: async () => deviceLog(),
   now: () => Date.now(),
@@ -546,6 +648,8 @@ const steps = journeySteps({
   overInstall: Boolean(overInstallArtifact),
 })
 let result
+let proxyLog = []
+let proxyLogUnavailable = false
 try {
   // A fresh install per run (TD-03): no RevenueCat cache or session from an earlier member.
   if (artifact) {
@@ -557,9 +661,19 @@ try {
   // The same teardowns the exit guard runs on a signal or crash, each once, and like there
   // before the evidence scan (writeRunOutputs below): no child writes into evidence after it.
   guard.runTeardowns()
-  await proxy?.close()
+  if (proxy) {
+    try {
+      proxyLog = await proxy.readLog()
+    } catch {
+      // Keep the journey's own failure record when the diagnostic process stops.
+      proxyLogUnavailable = true
+    } finally {
+      await proxy.close()
+    }
+  }
 }
 // The run's outcome, before any evidence write can fail: step names and codes only, no ids.
+if (proxyLogUnavailable) result.verdict = { ...result.verdict, pass: false }
 console.log(JSON.stringify(stdoutSummary(result)))
 
 const label = `test-store-${platform}-${build}-${server}-${scenario}`
@@ -573,7 +687,6 @@ const { writeManifest } = await import(
 // pays on the previous step's build, made in its own worktree of the base commit, so its manifest
 // reads that commit's inputs from git; only a build of this checkout's HEAD is held to a clean
 // tree here, as writeManifest refuses any other commit under that rule.
-const headSha = rev('HEAD')
 // A manifest that cannot be written (a dirty input, an unreadable artifact) still fails the run,
 // after the report: the journey's records, a failed step's Maestro tail and screen among them,
 // reach the evidence either way (Story 6.15b, learning path Step 111).
@@ -592,7 +705,7 @@ try {
             {
               name: `${label}-over-install`,
               file: overInstallArtifact,
-              rev: rev(option('over-install-sha', 'HEAD')),
+              rev: overInstallSha,
             },
           ]
         : []),
@@ -617,7 +730,9 @@ const report = {
   steps,
   verdict: result.verdict,
   records: result.records,
-  proxyLog: proxy?.log ?? [],
+  proxyLog,
+  ...(proxyLogUnavailable ? { proxyLogError: 'test_store_proxy_log_unavailable' } : {}),
+  ...(apiProbe ? { apiProbe } : {}),
   manifests: manifests.map((file) => path.basename(file)),
   ...(manifestError
     ? { manifestError: redactMessage(String(manifestError.message).split(':')[0]) }
@@ -655,4 +770,5 @@ console.log(
   JSON.stringify({ label, verdict: result.verdict, wallSeconds: report.wallSeconds })
 )
 if (manifestError) throw manifestError
+if (proxyLogUnavailable) throw new JourneyError('test_store_proxy_log_unavailable')
 process.exitCode = result.verdict.pass ? 0 : 1

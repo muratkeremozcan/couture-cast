@@ -40,6 +40,7 @@ import { clearAuditScreens, exportAuditScreens } from './lib/share-card-audit-sc
 import {
   assertShareCardDialogStatusBar,
   proveShareCardDialogAppearance,
+  proveShareCardParentAppearance,
 } from './lib/share-card-system-bars.mjs'
 import { withColdAndroidFontScale } from './lib/story68-cold-font-scale.mjs'
 import { runReleaseLiveFontCommand } from './lib/story68-release-live-font-command.mjs'
@@ -1959,11 +1960,12 @@ if (command === 'prebuild') {
       MAESTRO_PREVIOUS_PREVIEW: previewDigest(),
     })
     await waitLabel(`${body}. ${catalog.watermarkRole}: CoutureCast`)
+    let expectedParent
     if (platform === 'android') {
       assertShareCardDialogStatusBar(windowDump(), appId)
       mark(`M-A11Y:dark-dialog-status-icons:${locale}`)
       if (locale === 'en-US')
-        await proveShareCardDialogAppearance({
+        expectedParent = await proveShareCardDialogAppearance({
           appId,
           windowDump,
           readNightMode: () => systemBarsCommand('cmd', 'uimode', 'night'),
@@ -1975,6 +1977,14 @@ if (command === 'prebuild') {
     screenshot(locale)
     mark(`M-LOCALE:${locale}`)
     close()
+    if (expectedParent)
+      await proveShareCardParentAppearance({
+        appId,
+        windowDump,
+        expected: expectedParent,
+        observe: (record) =>
+          console.log(JSON.stringify({ shareCardDialogDismissal: record })),
+      })
   }
   if (inMatrixSection(plan, shard, 'large-text')) {
     activeLocale = 'pt-PT'

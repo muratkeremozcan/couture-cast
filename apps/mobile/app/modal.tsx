@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 
 import { Text, View, useSchemeColors } from '@/components/themed'
 import { useMobileAnalytics } from '@/src/analytics/mobile-analytics'
+import { activityStatusBarAvailable } from '../modules/modal-system-bars'
 
 export default function ModalScreen() {
   const analytics = useMobileAnalytics()
@@ -39,7 +40,9 @@ export default function ModalScreen() {
           {t('common.cancel')}
         </Text>
       </Pressable>
-      <StatusBar style={Platform.OS === 'ios' ? 'light' : 'auto'} />
+      {(Platform.OS !== 'android' || !activityStatusBarAvailable()) && (
+        <StatusBar style={Platform.OS === 'ios' ? 'light' : 'auto'} />
+      )}
     </View>
   )
 }

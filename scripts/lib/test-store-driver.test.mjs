@@ -9,7 +9,7 @@
 // end with no trace of the member, the quarantine must hold the file, the exit code must keep
 // the original failure, and the stub Metro and log stream processes must be gone.
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
@@ -167,6 +167,7 @@ async function runDriver(
     'adb',
     [
       'case "$*" in *" reverse "*) echo "$*" >> "$STUB_DIR/adb-reverse.log";; esac',
+      'case "$*" in *"GET /api/health"*) printf "HTTP/1.1 200 OK\\r\\n\\r\\nprivate-probe-body"; exit 0;; esac',
       // The Maestro driver packages exist while $STUB_DIR/driver does (the maestro stub installs it).
       'case "$*" in *" pm uninstall "*) rm -f "$STUB_DIR/driver"; exit 0;; esac',
       'case "$*" in *" pm list packages "*) [ -f "$STUB_DIR/driver" ] && printf "package:dev.mobile.maestro\\npackage:dev.mobile.maestro.test\\n"; exit 0;; esac',
@@ -317,6 +318,36 @@ async function assertCleaned({ out, member, pids, stderr }) {
   for (const pid of pids)
     assert.equal(await goneWithin(pid), true, `stub process ${pid} is gone`)
 }
+
+test('a dirty predecessor checkout cannot supply the installed build’s Metro', async (t) => {
+  const checkout = fs.mkdtempSync(path.join(os.tmpdir(), 'test-store-dirty-predecessor-'))
+  t.after(() => fs.rmSync(checkout, { recursive: true, force: true }))
+  const git = (...args) =>
+    execFileSync('git', args, { cwd: checkout, encoding: 'utf8' }).trim()
+  git('init', '-q')
+  fs.writeFileSync(path.join(checkout, 'entry.js'), 'export const source = "built"\n')
+  git('add', 'entry.js')
+  git(
+    '-c',
+    'user.name=Test fixture',
+    '-c',
+    'user.email=test@example.invalid',
+    '-c',
+    'commit.gpgsign=false',
+    'commit',
+    '-qm',
+    'base'
+  )
+  const revision = git('rev-parse', 'HEAD')
+  fs.writeFileSync(path.join(checkout, 'entry.js'), 'export const source = "edited"\n')
+  const result = await runDriver(t, 'fail', 'android', {
+    extraArgs: ['--build-sha', revision, '--base-metro-root', checkout],
+  })
+  assert.equal(result.code, 1)
+  assert.match(result.stderr, /test_store_base_metro_dirty/)
+  assert.deepEqual(result.order, [])
+  assert.deepEqual(result.pids, [])
+})
 
 test('the driver crashing mid-run quarantines the planted leak and keeps the failure', async (t) => {
   const result = await runDriver(t, 'crash')
@@ -493,6 +524,13 @@ test('a failed flow leaves its Maestro tail and the screen in the uploaded evide
   )
   const open = report.records.find((record) => record.step === 'open')
   assert.equal(open.error, 'test_store_command_failed')
+  assert.match(report.apiProbe.origin, /^http:\/\/127\.0\.0\.1:\d+$/)
+  assert.deepEqual(report.apiProbe, {
+    route: '/api/health',
+    origin: report.apiProbe.origin,
+    httpStatus: 200,
+  })
+  assert.doesNotMatch(JSON.stringify(report), /private-probe-body/)
   assert.equal(
     open.diagnostics.maestroTail.at(-1),
     '    Assert that id: tab-home is visible... FAILED'

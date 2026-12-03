@@ -15,6 +15,30 @@ function attributes(node) {
 const matchesPrefix = (id, prefixes) =>
   id !== '' && prefixes.some((prefix) => id.startsWith(prefix))
 
+// iOS export 47095511766 showed the same accessible Next post button and native text bounds
+// with and without an extra anonymous child in the hierarchy. Keep the identified button once.
+function repeatsNextButtonLabel(entry, parentEntry) {
+  if (
+    parentEntry.id !== 'community-feed-next' ||
+    entry.id ||
+    entry.parent !== parentEntry.bounds
+  )
+    return false
+  const coordinates = /^\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]$/
+  const inner = coordinates.exec(entry.bounds)?.slice(1).map(Number)
+  const outer = coordinates.exec(parentEntry.bounds)?.slice(1).map(Number)
+  if (!inner || !outer) return false
+  const [left, top, right, bottom] = inner
+  return (
+    left >= outer[0] &&
+    top >= outer[1] &&
+    right <= outer[2] &&
+    bottom <= outer[3] &&
+    left < right &&
+    top < bottom
+  )
+}
+
 /**
  * iOS repeats one accessibility element as an identical element (same label, same bounds)
  * inside the one that labels it: a static text inside its label, or an image carrying the
@@ -26,8 +50,9 @@ function repeatsParent(entry, parentEntry) {
     entry !== undefined &&
     parentEntry !== undefined &&
     entry.text === parentEntry.text &&
-    entry.bounds === parentEntry.bounds &&
-    (entry.id === '' || entry.id === parentEntry.id || parentEntry.id === '')
+    ((entry.bounds === parentEntry.bounds &&
+      (entry.id === '' || entry.id === parentEntry.id || parentEntry.id === '')) ||
+      repeatsNextButtonLabel(entry, parentEntry))
   )
 }
 

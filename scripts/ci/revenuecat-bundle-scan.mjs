@@ -45,6 +45,14 @@ import {
 
 export { TEST_STORE_KEY_VARIABLE }
 
+const mobile = fileURLToPath(new URL('../../apps/mobile/', import.meta.url))
+const HERMES_MAGIC = Buffer.from('c61fbc03c103191f', 'hex')
+const UTF16_TEST_KEY_PREFIX = Buffer.from('test_', 'utf16le')
+
+const HERMES_VERSION = 98
+const HERMES_HEADER_BYTES = 128
+const HERMES_FOOTER_BYTES = 20
+
 /** Story 6.17 D10: the development-only OAuth stand-in switch and the value the scan plants. */
 export const E2E_OAUTH_PROVIDER_VARIABLE = 'EXPO_PUBLIC_E2E_OAUTH_PROVIDER'
 export const E2E_OAUTH_PROVIDER_SENTINEL = 'couturecast-oauth-standin-sentinel'
@@ -91,6 +99,57 @@ function* files(root) {
   }
 }
 
+// Hermes v98 layout and packed string entries are defined in BytecodeFileFormat.h.
+// https://github.com/facebook/hermes/blob/250829098.0.0-stable/include/hermes/BCGen/HBC/BytecodeFileFormat.h
+function hermesHasTestKey(bytes, text, file) {
+  const invalid = () =>
+    new Error(
+      `revenuecat-bundle-scan: unreadable Hermes string table in ${path.basename(file)}`
+    )
+  if (
+    bytes.length < HERMES_HEADER_BYTES + HERMES_FOOTER_BYTES ||
+    bytes.readUInt32LE(8) !== HERMES_VERSION ||
+    bytes.readUInt32LE(32) !== bytes.length
+  ) {
+    throw invalid()
+  }
+  const functionCount = bytes.readUInt32LE(40)
+  const kindCount = bytes.readUInt32LE(44)
+  const identifierCount = bytes.readUInt32LE(48)
+  const stringCount = bytes.readUInt32LE(52)
+  const overflowCount = bytes.readUInt32LE(56)
+  const storageSize = bytes.readUInt32LE(60)
+  const entries =
+    HERMES_HEADER_BYTES + 12 * functionCount + 4 * (kindCount + identifierCount)
+  const overflow = entries + 4 * stringCount
+  const storage = overflow + 8 * overflowCount
+  const storageEnd = storage + storageSize
+  if (storageEnd > bytes.length - HERMES_FOOTER_BYTES) throw invalid()
+
+  // Keep whole-file protection for matches in debug data or any other section.
+  for (const match of text.matchAll(new RegExp(TEST_KEY_PATTERN.source, 'g'))) {
+    if (match.index < storage || match.index + match[0].length > storageEnd) return true
+  }
+  for (let entry = entries; entry < overflow; entry += 4) {
+    const record = bytes.readUInt32LE(entry)
+    const isUtf16 = (record & 1) === 1
+    let offset = (record >>> 1) & 0x7fffff
+    let length = record >>> 24
+    if (length === 255) {
+      if (offset >= overflowCount) throw invalid()
+      const overflowEntry = overflow + 8 * offset
+      offset = bytes.readUInt32LE(overflowEntry)
+      length = bytes.readUInt32LE(overflowEntry + 4)
+    }
+    const start = storage + offset
+    const end = start + length * (isUtf16 ? 2 : 1)
+    if (end > storageEnd) throw invalid()
+    if (TEST_KEY_PATTERN.test(bytes.toString(isUtf16 ? 'utf16le' : 'latin1', start, end)))
+      return true
+  }
+  return false
+}
+
 /**
  * Every exported file that holds the given key, a `test_` RevenueCat key, or one of the planted
  * development-only markers.
@@ -98,11 +157,20 @@ function* files(root) {
 export function scanExport(root, key, markers = []) {
   const hits = []
   for (const file of files(root)) {
-    const text = fs.readFileSync(file).toString('latin1')
+    const bytes = fs.readFileSync(file)
+    const text = bytes.toString('latin1')
+    if ((key && text.includes(key)) || markers.some((marker) => text.includes(marker))) {
+      hits.push(path.relative(root, file))
+      continue
+    }
+    const genericMatch = TEST_KEY_PATTERN.test(text)
+    const isHermes = bytes.subarray(0, HERMES_MAGIC.length).equals(HERMES_MAGIC)
+    // Hermes reuses overlapping byte ranges for independent strings. A raw pattern can span them.
     if (
-      (key && text.includes(key)) ||
-      TEST_KEY_PATTERN.test(text) ||
-      markers.some((marker) => text.includes(marker))
+      isHermes
+        ? (genericMatch || bytes.includes(UTF16_TEST_KEY_PREFIX)) &&
+          hermesHasTestKey(bytes, text, file)
+        : genericMatch
     )
       hits.push(path.relative(root, file))
   }
@@ -167,8 +235,6 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     )
     process.exit(2)
   }
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-  const mobile = path.join(root, 'apps/mobile')
   const eas = JSON.parse(fs.readFileSync(path.join(mobile, 'eas.json'), 'utf8'))
   let failed = false
   for (const shape of EXPORT_SHAPES) {

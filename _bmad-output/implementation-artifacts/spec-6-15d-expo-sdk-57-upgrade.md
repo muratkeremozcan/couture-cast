@@ -98,6 +98,21 @@ test thresholds and production credentials, services, and deployment settings.
 - SDK 56 failed the D12 threshold. Android peak and settled grew 60.6% and 60.2%. iOS peak and
   settled grew 122.0% and 121.9%. Native runs 46996907526 and 46996911683 also captured the
   pre-install retention failures, the 16.4 download stall, and the already-active watch pair.
+- Android API 36 SystemUI painted the cold Settings icons `#666` on `#fff` with
+  [SDK 55 Release](https://github.com/muratkeremozcan/couture-cast/actions/runs/46929123829),
+  [SDK 56 Debug](https://github.com/muratkeremozcan/couture-cast/actions/runs/46996907526), and
+  [SDK 57 Debug](https://github.com/muratkeremozcan/couture-cast/actions/runs/47095512064).
+  The SDK 55 report predates the status-bar assertion. Keep the 0.35 Rec. 601 path, light
+  background share, and 100-pixel floor. On API 36 only, the app's own window must be focused
+  with native `LIGHT_STATUS_BARS` immediately before and after the screenshot. This is the
+  focused share-card Dialog for Composer and the MainActivity for other screens. The fallback
+  also requires 100 stock-tint pixels at 4.5:1 against a uniform light backing visible on
+  the adjacent glyph edges. The report records the window and contrast evidence for this pre-upgrade
+  false-negative. The API 32 focused Dialog keeps its existing native gate.
+- In the isolated API 32 Debug fixture, a same-scheme root rerender on RN 0.86.3 cleared
+  dark icons from the focused Dialog. Scoping the Activity writer to its own native window
+  preserved the Dialog through both the same-scheme rerender and an Activity style change.
+  Dismissal returned focus to the Activity with its expected style.
 - The same 15 Hermes probes ran on one Android API 36 emulator. Expo Go 56.0.4 with React Native
   0.85.3 and compiler `250829098.0.10` failed six, including both face-cover branches. Expo Go
   57.0.9 passed all 15 with the SDK 57.0.34 Metro project and compiler `250829098.0.17`. That
