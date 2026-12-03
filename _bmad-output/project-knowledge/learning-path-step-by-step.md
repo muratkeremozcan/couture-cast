@@ -1,6 +1,7 @@
 # Couture Cast Learning Path (step by step)
 
-Updated: 2026-12-02.
+Updated: 2026-12-03.
+Added Step 120 for CC-8.16 and marked the Expo SDK 56 upgrade merged (PRs #350 and #351).
 Added Step 119 for CC-6.15c, the Expo SDK 56 upgrade, and moved Step 118 to merged
 (`70eae1a25`, PR #348).
 Added Step 118 for CC-8.15, the GitHub Actions cache budget, and moved Step 117 to merged
@@ -205,7 +206,10 @@ Read it before changing or adding a numbered step.
 
 ## Current position
 
-- Latest step: [Step 119](#step-119-expo-sdk-56-upgrade).
+- Latest step: [Step 120](#step-120-count-plural-forms-in-every-locale).
+  Localize counts across web and mobile and keep the Community reveal button and announcement in sync.
+- Previous completed step: [Step 119](#step-119-expo-sdk-56-upgrade), merged as
+  `8f11d08bf` (PR #350), with follow-up `4fca7d64f` (PR #351).
   Move the app to Expo SDK 56 one step at a time: the router's navigation import, the new media
   library save, the iOS 16.4 floor, `expo/fetch` as the global fetch, and a production release
   hold for SDK 56's Hermes memory regression.
@@ -470,6 +474,8 @@ Read it before changing or adding a numbered step.
 |  116 | Build worker images one way, trace screening, state the real crash bound.    |
 |  117 | Close Epic 8: fix what the merges broke and record the missing evidence.     |
 |  118 | Keep main's CI caches alive: main-only saves, cleanup, bounded apt install.  |
+|  119 | Move the app to Expo SDK 56 and hold production builds for the memory fix.   |
+|  120 | Use the member's language for counts on web and mobile.                      |
 
 ## Special feature: AI garment tagging
 
@@ -25403,3 +25409,69 @@ unmeasured or unfixed.
 
 - This step was written while the CC-6.15c pull request was in review; the native dispatches on
   its head SHA and the memory artifact recorded in the story spec are the proof.
+
+## Step 120: Count plural forms in every locale
+
+**User/business impact**
+
+When one look arrives, the Community reveal button reads “Show 1 new look” and assistive
+technology gets the matching singular sentence. Both surfaces use the locale's own forms
+for counts across the app.
+
+**Key takeaways**
+
+- i18next selects a cardinal suffix from the locale's plural rules. Spanish, French,
+  Italian and Portuguese select `_many` for 1,000,000. Explicit forms in all ten catalogs
+  keep the key trees aligned across locales.
+- Base-key fallback can hide a missing plural form. The locale guards check the catalog
+  entry and i18next's actual resolution, and discover count keys from the English catalog.
+
+**Hard-won lessons from the implementation and code review of this story**
+
+- In Canadian French, French from France and Brazilian Portuguese, zero selects `_one`.
+  Interpolating the count prevents a missing-garment status from displaying a hard-coded 1.
+- A new post can arrive while another still waits behind the reveal button. The announcement
+  uses the same deduplicated buffer size as the button.
+
+**Story/Task mapping**
+
+- CC-8.16 AC1 and AC4 cover the catalogs. AC2, AC3 and AC7 cover the live feed and its
+  tests. AC5 and AC6 cover the locale guards and parity. AC8 records this step.
+
+**Story reference**
+
+- [CC-8.16 story spec](../implementation-artifacts/spec-8-16-count-plural-forms.md) records
+  the count-key inventory, translation draft status and guard mutation evidence.
+
+**Cross-links**
+
+- [Step 43](#step-43-realtime-engagement-and-push-notifications) covers the live transport.
+- [Draft translation ledger](../implementation-artifacts/deferred-work.md#deferred-from-story-61-community-feed-by-climate-band-2026-09-05)
+  tracks human review of the community catalogs.
+
+**Sequence to follow**
+
+1. Find the English `_other` templates that interpolate `{{count}}`.
+2. Fill in the required forms for every locale and keep the web and mobile Community values equal.
+3. Exercise each plural category through i18next, then verify the live region, accessibility
+   announcement and reveal button as looks arrive.
+
+**Task owner map**
+
+- Catalog forms live in `apps/web/src/i18n/locales/` and `apps/mobile/assets/locales/`.
+- The announcement uses the reveal buffer in `apps/web/src/app/components/community-lookbook-grid.tsx`
+  and `apps/mobile/src/features/community/community-screen.tsx`.
+- The test helper discovers count keys and validates forms in
+  `packages/utils/src/testing/locale-parity.ts`.
+
+**Tests that cover this step**
+
+- [Web locale guard](../../apps/web/src/i18n/count-plural-locales.spec.ts) and
+  [mobile locale guard](../../apps/mobile/src/i18n/count-plural-locales.spec.ts) resolve
+  the catalog forms at representative counts for each locale.
+- [Web live region and reveal button](../../apps/web/src/app/components/community-lookbook-grid.new-looks-scope.test.tsx)
+  and [mobile accessibility announcement and reveal button](../../apps/mobile/src/test-utils/community-screen/realtime.cases.tsx)
+  follow the buffer from one look to two.
+- [Community engagement](../../playwright/tests/community-engagement.spec.ts) and
+  [sponsored highlights](../../playwright/tests/community-sponsored-highlights.spec.ts)
+  exercise the reveal button through the localhost stack.

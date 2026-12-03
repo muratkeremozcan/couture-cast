@@ -2,6 +2,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-63-garment-detail-and-tag-edit
 // Learning path Step 64: Garment delete (wardrobe.detail.delete* keys).
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-64-garment-delete
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-120-count-plural-forms-in-every-locale
 import {
   emptyKeys,
   flattenCatalog,
@@ -42,6 +43,7 @@ const REQUIRED_KEYS = [
   'loadFailed',
   'delete',
   'deleteConfirmTitle_one',
+  'deleteConfirmTitle_many',
   'deleteConfirmTitle_other',
   'deleteConfirmAccept',
   'deleteCancel',

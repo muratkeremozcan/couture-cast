@@ -1,5 +1,6 @@
 // Learning path Step 46: Home spotlight teaser.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-46-home-spotlight-teaser
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-120-count-plural-forms-in-every-locale
 // Story 6.7: the Home teaser and its Community notices ship in all ten mobile
 // locales, with the same keys, placeholders and plural forms as web.
 import { placeholderTokens } from '@couture/utils/testing/locale-parity'
@@ -41,9 +42,11 @@ const KEYS: Record<string, string[]> = {
   'home.spotlightTeaser.heading': ['label'],
   'home.spotlightTeaser.reactions': ['count'],
   'home.spotlightTeaser.reactions_one': ['count'],
+  'home.spotlightTeaser.reactions_many': ['count'],
   'home.spotlightTeaser.reactions_other': ['count'],
   'home.spotlightTeaser.linkLabel': ['author', 'count', 'label'],
   'home.spotlightTeaser.linkLabel_one': ['author', 'count', 'label'],
+  'home.spotlightTeaser.linkLabel_many': ['author', 'count', 'label'],
   'home.spotlightTeaser.linkLabel_other': ['author', 'count', 'label'],
   'home.spotlightTeaser.cta': [],
   'community.spotlight.targetUnavailable': [],

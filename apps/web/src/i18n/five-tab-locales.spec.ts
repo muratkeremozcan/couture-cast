@@ -5,6 +5,7 @@
 // same keys. The tab labels and Profile > Style keys are profile-locales.spec.ts.
 // Test design: _bmad-output/test-artifacts/test-design-7-11-five-tab-navigation-back-pattern.md
 // Learning path Step 69: Looks tab for saved looks, ideas and plans.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-120-count-plural-forms-in-every-locale
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-69-looks-tab-for-saved-looks-ideas-and-plans
 // Story CC-7.12 test owner (TEA): 7.12-UNIT-070 (the looks.* tree is the 7.12 one in all ten web
 // locales, placeholders matching en-US) and 7.12-UNIT-071 (the removed keys are absent).
@@ -83,7 +84,8 @@ describe('7.11 Looks tab and Closet More menu strings (web)', () => {
       'looks.filterEmpty.today': 'No looks from Today yet',
       'looks.filterEmpty.capsules': 'No capsules yet',
       'looks.manageCapsules': 'Manage capsules',
-      'looks.state.missing_one': '1 piece missing',
+      'looks.state.missing_one': '{{count}} piece missing',
+      'looks.state.missing_many': '{{count}} pieces missing',
       'looks.state.missing_other': '{{count}} pieces missing',
       'looks.state.needsReview': 'Needs review',
       'looks.state.savedOn': 'Saved {{date}}',

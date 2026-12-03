@@ -307,6 +307,7 @@
       "notWorn": "Mai indossati negli ultimi 30 giorni",
       "wears_one": "{{count}} volta",
       "wears_other": "{{count}} volte",
+      "wears_many": "{{count}} volte",
       "none": "Nessuno per ora",
       "loading": "Caricamento del riepilogo…",
       "unavailable": "Il riepilogo non è disponibile.",
@@ -345,6 +346,7 @@
       "repairBody": "Sostituisci o rimuovi i capi non disponibili prima di usare questa capsula.",
       "unavailableCount_one": "{{count}} capo non disponibile",
       "unavailableCount_other": "{{count}} capi non disponibili",
+      "unavailableCount_many": "{{count}} capi non disponibili",
       "created": "Capsula creata",
       "updated": "Capsula aggiornata",
       "deleted": "Capsula eliminata",
@@ -377,6 +379,7 @@
       "favoriteCapsule": "Aggiungi la capsula {{name}} ai preferiti",
       "garmentCount_one": "{{count}} capo",
       "garmentCount_other": "{{count}} capi",
+      "garmentCount_many": "{{count}} capi",
       "status": {
         "ready": "Pronta",
         "needsRepair": "Da riparare"
@@ -389,6 +392,7 @@
       "builderDescription": "Crea una capsula di outfit coerente dal tuo guardaroba.",
       "repairRemoved_one": "{{count}} capo non è più disponibile ed è stato rimosso. Scegli un sostituto prima di salvare.",
       "repairRemoved_other": "{{count}} capi non sono più disponibili e sono stati rimossi. Scegli dei sostituti prima di salvare.",
+      "repairRemoved_many": "{{count}} capi non sono più disponibili e sono stati rimossi. Scegli dei sostituti prima di salvare.",
       "reloadLatest": "Ricarica l'ultima versione",
       "garmentFallback": "Capo {{position}}",
       "garmentNoun": "capo",
@@ -549,6 +553,7 @@
       "delete": "Elimina",
       "deleteConfirmTitle_one": "Eliminare questo capo? È in {{count}} look.",
       "deleteConfirmTitle_other": "Eliminare questo capo? È in {{count}} look.",
+      "deleteConfirmTitle_many": "Eliminare questo capo? È in {{count}} look.",
       "deleteConfirmAccept": "Elimina capo",
       "deleteCancel": "Tienilo",
       "deleteSucceeded": "Eliminato",
@@ -728,7 +733,9 @@
     "feed": {
       "loading": "Caricamento dei look della community",
       "announceLoaded": "Sono mostrati i look {{filter}}. {{count}} caricati.",
-      "announceLoadedMore": "Caricati altri {{count}} look.",
+      "announceLoadedMore_one": "Caricato {{count}} altro look.",
+      "announceLoadedMore_other": "Caricati altri {{count}} look.",
+      "announceLoadedMore_many": "Caricati altri {{count}} look.",
       "announceFocused": "Il look in evidenza è selezionato.",
       "clearFilters": "Cancella i filtri",
       "emptyTitle": "Qui non è ancora stato condiviso nessun look",
@@ -760,6 +767,7 @@
       "announceLoadedMore": "Caricati altri {{count}} look in evidenza.",
       "announceLoadedMore_one": "Caricato {{count}} altro look in evidenza.",
       "announceLoadedMore_other": "Caricati altri {{count}} look in evidenza.",
+      "announceLoadedMore_many": "Caricati altri {{count}} look in evidenza.",
       "announceRefreshed": "I look in evidenza in città sono stati aggiornati con la classifica più recente.",
       "targetUnavailable": "Questo look non è più in In evidenza in città.",
       "destinationUnavailable": "In evidenza in città non è disponibile in questo momento."
@@ -925,6 +933,7 @@
       "rateLimited": "Troppe reazioni. Riprova tra un minuto.",
       "total_one": "{{count}} reazione",
       "total_other": "{{count}} reazioni",
+      "total_many": "{{count}} reazioni",
       "ineligible": "Per reagire devi avere almeno 13 anni."
     },
     "comments": {
@@ -970,8 +979,12 @@
       "close": "Chiudi commenti"
     },
     "realtime": {
-      "newLooks": "Sono pronti {{count}} nuovi look.",
-      "showNewLooks": "Mostra {{count}} nuovi look",
+      "newLooks_one": "È pronto {{count}} nuovo look.",
+      "newLooks_other": "Sono pronti {{count}} nuovi look.",
+      "newLooks_many": "Sono pronti {{count}} nuovi look.",
+      "showNewLooks_one": "Mostra {{count}} nuovo look",
+      "showNewLooks_other": "Mostra {{count}} nuovi look",
+      "showNewLooks_many": "Mostra {{count}} nuovi look",
       "newComments": "Sono disponibili nuovi commenti.",
       "unavailable": "La community è temporaneamente non disponibile. La bozza è salvata."
     },
@@ -1179,9 +1192,11 @@
       "reactions": "{{count}} reazioni",
       "reactions_one": "{{count}} reazione",
       "reactions_other": "{{count}} reazioni",
+      "reactions_many": "{{count}} reazioni",
       "linkLabel": "Look in evidenza a {{label}} di {{author}}, {{count}} reazioni. Apre In evidenza in città.",
       "linkLabel_one": "Look in evidenza a {{label}} di {{author}}, {{count}} reazione. Apre In evidenza in città.",
       "linkLabel_other": "Look in evidenza a {{label}} di {{author}}, {{count}} reazioni. Apre In evidenza in città.",
+      "linkLabel_many": "Look in evidenza a {{label}} di {{author}}, {{count}} reazioni. Apre In evidenza in città.",
       "cta": "Vedi il look"
     }
   },
@@ -1303,6 +1318,7 @@
     "undo": "Annulla l’ultima copertura",
     "coverCount_one": "{{count}} copertura posizionata.",
     "coverCount_other": "{{count}} coperture posizionate.",
+    "coverCount_many": "{{count}} coperture posizionate.",
     "position": "Posizione al {{horizontal}}% da sinistra e al {{vertical}}% dall’alto.",
     "moveMarker": "Sposta il cursore",
     "markCorner": "Segna angolo",
@@ -1384,6 +1400,7 @@
       "lastError": "Ultimo errore:",
       "attempts_one": "{{count}} tentativo",
       "attempts_other": "{{count}} tentativi",
+      "attempts_many": "{{count}} tentativi",
       "openCase": "Apri il caso",
       "refreshed": "Aggiornato",
       "alertKind": {
@@ -1560,6 +1577,7 @@
       "duration": "Durata",
       "days_one": "{{count}} giorno",
       "days_other": "{{count}} giorni",
+      "days_many": "{{count}} giorni",
       "reason": "Motivo (obbligatorio)",
       "reasonCount": "{{count}} di {{max}} caratteri, almeno {{min}}",
       "submit": "Applica la decisione",
@@ -1840,8 +1858,9 @@
     },
     "manageCapsules": "Gestisci capsule",
     "state": {
-      "missing_one": "Manca 1 capo",
+      "missing_one": "Manca {{count}} capo",
       "missing_other": "Mancano {{count}} capi",
+      "missing_many": "Mancano {{count}} capi",
       "needsReview": "Da rivedere",
       "savedOn": "Salvato il {{date}}"
     },

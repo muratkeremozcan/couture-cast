@@ -307,6 +307,7 @@
       "notWorn": "Sin usar en 30 días",
       "wears_one": "{{count}} vez",
       "wears_other": "{{count}} veces",
+      "wears_many": "{{count}} veces",
       "none": "Ninguna por ahora",
       "loading": "Cargando el resumen del clóset…",
       "unavailable": "El resumen del clóset no está disponible.",
@@ -345,6 +346,7 @@
       "repairBody": "Reemplaza o quita las prendas no disponibles antes de usar esta cápsula.",
       "unavailableCount_one": "{{count}} prenda no disponible",
       "unavailableCount_other": "{{count}} prendas no disponibles",
+      "unavailableCount_many": "{{count}} prendas no disponibles",
       "created": "Cápsula creada",
       "updated": "Cápsula actualizada",
       "deleted": "Cápsula eliminada",
@@ -377,6 +379,7 @@
       "favoriteCapsule": "Marcar la cápsula {{name}} como favorita",
       "garmentCount_one": "{{count}} prenda",
       "garmentCount_other": "{{count}} prendas",
+      "garmentCount_many": "{{count}} prendas",
       "status": {
         "ready": "Lista",
         "needsRepair": "Necesita reparación"
@@ -389,6 +392,7 @@
       "builderDescription": "Arma una cápsula de outfits coherente con tu clóset.",
       "repairRemoved_one": "{{count}} prenda ya no está disponible y se quitó. Elige un reemplazo antes de guardar.",
       "repairRemoved_other": "{{count}} prendas ya no están disponibles y se quitaron. Elige reemplazos antes de guardar.",
+      "repairRemoved_many": "{{count}} prendas ya no están disponibles y se quitaron. Elige reemplazos antes de guardar.",
       "reloadLatest": "Cargar la versión más reciente",
       "garmentFallback": "Prenda {{position}}",
       "garmentNoun": "prenda",
@@ -549,6 +553,7 @@
       "delete": "Eliminar",
       "deleteConfirmTitle_one": "¿Eliminar esta prenda? Está en {{count}} look.",
       "deleteConfirmTitle_other": "¿Eliminar esta prenda? Está en {{count}} looks.",
+      "deleteConfirmTitle_many": "¿Eliminar esta prenda? Está en {{count}} looks.",
       "deleteConfirmAccept": "Eliminar prenda",
       "deleteCancel": "Conservarla",
       "deleteSucceeded": "Eliminada",
@@ -728,7 +733,9 @@
     "feed": {
       "loading": "Cargando looks de la comunidad",
       "announceLoaded": "Se muestran looks de {{filter}}. {{count}} cargados.",
-      "announceLoadedMore": "Se cargaron {{count}} looks más.",
+      "announceLoadedMore_one": "Se cargó {{count}} look más.",
+      "announceLoadedMore_other": "Se cargaron {{count}} looks más.",
+      "announceLoadedMore_many": "Se cargaron {{count}} looks más.",
       "announceFocused": "El look destacado está enfocado.",
       "clearFilters": "Borrar filtros",
       "emptyTitle": "Todavía nadie compartió un look aquí",
@@ -760,6 +767,7 @@
       "announceLoadedMore": "Se cargaron {{count}} looks destacados más.",
       "announceLoadedMore_one": "Se cargó {{count}} look destacado más.",
       "announceLoadedMore_other": "Se cargaron {{count}} looks destacados más.",
+      "announceLoadedMore_many": "Se cargaron {{count}} looks destacados más.",
       "announceRefreshed": "Los destacados de la ciudad se actualizaron con la clasificación más reciente.",
       "targetUnavailable": "Ese look ya no está en Destacados de la ciudad.",
       "destinationUnavailable": "Destacados de la ciudad no está disponible en este momento."
@@ -925,6 +933,7 @@
       "rateLimited": "Demasiadas reacciones. Inténtalo en un minuto.",
       "total_one": "{{count}} reacción",
       "total_other": "{{count}} reacciones",
+      "total_many": "{{count}} reacciones",
       "ineligible": "Debes tener al menos 13 años para reaccionar."
     },
     "comments": {
@@ -970,8 +979,12 @@
       "close": "Cerrar comentarios"
     },
     "realtime": {
-      "newLooks": "Hay {{count}} looks nuevos.",
-      "showNewLooks": "Mostrar {{count}} looks nuevos",
+      "newLooks_one": "Hay {{count}} look nuevo.",
+      "newLooks_other": "Hay {{count}} looks nuevos.",
+      "newLooks_many": "Hay {{count}} looks nuevos.",
+      "showNewLooks_one": "Mostrar {{count}} look nuevo",
+      "showNewLooks_other": "Mostrar {{count}} looks nuevos",
+      "showNewLooks_many": "Mostrar {{count}} looks nuevos",
       "newComments": "Hay comentarios nuevos.",
       "unavailable": "La comunidad no está disponible temporalmente. Tu borrador está guardado."
     },
@@ -1179,9 +1192,11 @@
       "reactions": "{{count}} reacciones",
       "reactions_one": "{{count}} reacción",
       "reactions_other": "{{count}} reacciones",
+      "reactions_many": "{{count}} reacciones",
       "linkLabel": "Look destacado en {{label}} de {{author}}, {{count}} reacciones. Abre Destacados de la ciudad.",
       "linkLabel_one": "Look destacado en {{label}} de {{author}}, {{count}} reacción. Abre Destacados de la ciudad.",
       "linkLabel_other": "Look destacado en {{label}} de {{author}}, {{count}} reacciones. Abre Destacados de la ciudad.",
+      "linkLabel_many": "Look destacado en {{label}} de {{author}}, {{count}} reacciones. Abre Destacados de la ciudad.",
       "cta": "Ver conjunto"
     }
   },
@@ -1303,6 +1318,7 @@
     "undo": "Deshacer la última cobertura",
     "coverCount_one": "{{count}} cobertura colocada.",
     "coverCount_other": "{{count}} coberturas colocadas.",
+    "coverCount_many": "{{count}} coberturas colocadas.",
     "position": "Posición al {{horizontal}} % desde la izquierda y al {{vertical}} % desde arriba.",
     "moveMarker": "Mover el marcador",
     "markCorner": "Marcar esquina",
@@ -1384,6 +1400,7 @@
       "lastError": "Último error:",
       "attempts_one": "{{count}} intento",
       "attempts_other": "{{count}} intentos",
+      "attempts_many": "{{count}} intentos",
       "openCase": "Abrir caso",
       "refreshed": "Actualizado",
       "alertKind": {
@@ -1560,6 +1577,7 @@
       "duration": "Duración",
       "days_one": "{{count}} día",
       "days_other": "{{count}} días",
+      "days_many": "{{count}} días",
       "reason": "Motivo (obligatorio)",
       "reasonCount": "{{count}} de {{max}} caracteres, mínimo {{min}}",
       "submit": "Aplicar decisión",
@@ -1840,8 +1858,9 @@
     },
     "manageCapsules": "Administrar cápsulas",
     "state": {
-      "missing_one": "Falta 1 prenda",
+      "missing_one": "Falta {{count}} prenda",
       "missing_other": "Faltan {{count}} prendas",
+      "missing_many": "Faltan {{count}} prendas",
       "needsReview": "Revisar",
       "savedOn": "Guardado el {{date}}"
     },

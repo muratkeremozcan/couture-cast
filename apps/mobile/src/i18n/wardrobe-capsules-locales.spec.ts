@@ -1,5 +1,6 @@
 // Learning path Step 31: Outfit capsule builder.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-31-outfit-capsule-builder
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-120-count-plural-forms-in-every-locale
 import {
   emptyKeys,
   flattenCatalog,
@@ -60,8 +61,9 @@ describe('4.3 mobile wardrobe capsule locale parity', () => {
   // and the saving label (14 keys); on web the page subtitle, filter, card actions, delete
   // confirmation and builder garment labels (26 keys). Both surfaces carry all 40 for
   // 4.3-I18N-MOB-06.
-  it('4.3-I18N-MOB-01 ships 92 capsule keys in the reference catalog', () => {
-    expect(reference.size).toBe(92)
+  // CC-8.16 adds the many forms for unavailableCount, garmentCount and repairRemoved.
+  it('4.3-I18N-MOB-01 ships 95 capsule keys in the reference catalog', () => {
+    expect(reference.size).toBe(95)
   })
 
   it('4.3-I18N-MOB-02 uses an identical key tree in every locale', () => {

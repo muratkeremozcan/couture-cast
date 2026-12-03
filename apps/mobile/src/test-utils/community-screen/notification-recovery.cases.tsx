@@ -1,3 +1,5 @@
+// Learning path Step 120: Count plural forms in every locale.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-120-count-plural-forms-in-every-locale
 // T05: actual screen/coordinator/HTTP wiring; only the external socket and native surfaces are controlled.
 import { openCommunityClimate, openCommunityPostComments } from './interactions'
 import { CommunitySyncState } from '@couture/api-client'
@@ -472,14 +474,14 @@ export function registerCommunityNotificationRecoveryCases() {
     f.state.failInsert = true
     const before = f.eventStarts.length
     const started = performance.now()
-    press(await screen.findByRole('button', { name: 'Show 1 new looks' }))
+    press(await screen.findByRole('button', { name: 'Show 1 new look' }))
     await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Show 1 new looks' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Show 1 new look' })).toBeNull()
     )
     expect(screen.queryByTestId('community-post-card-post-a')).toBeNull()
     const restored = await screen.findByRole(
       'button',
-      { name: 'Show 1 new looks' },
+      { name: 'Show 1 new look' },
       { timeout: 10000 }
     )
     expect(performance.now() - started).toBeLessThan(10000)

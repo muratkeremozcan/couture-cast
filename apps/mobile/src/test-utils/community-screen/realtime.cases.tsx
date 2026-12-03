@@ -1,3 +1,5 @@
+// Learning path Step 120: Count plural forms in every locale.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-120-count-plural-forms-in-every-locale
 // Learning path Step 58: Production status and nightly health.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-58-production-status-and-nightly-health
 import {
@@ -13,7 +15,7 @@ import { CommunitySyncState } from '@couture/api-client'
 import type { CommunityReactionSummary } from '@couture/api-client/contracts/http'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { actStep } from '@/src/test-utils/act-step'
-import { AppState } from 'react-native'
+import { AccessibilityInfo, AppState } from 'react-native'
 import { http, HttpResponse } from 'msw'
 import { render } from 'vitest-browser-react'
 import { expect, it, vi } from 'vitest'
@@ -123,7 +125,7 @@ const scopeSummary = {
   revision: 0,
   generation: 0,
 }
-/** A cold_dry feed that gains one published look, and a warm_wet feed beside it. */
+/** A cold_dry feed with a changing latest look, and a warm_wet feed beside it. */
 function twoFilterFeeds() {
   const syncs: CommunitySyncState[] = []
   vi.spyOn(CommunitySyncState.prototype, 'start').mockImplementation(function (
@@ -131,30 +133,29 @@ function twoFilterFeeds() {
   ) {
     syncs.push(this)
   })
-  const state = { published: false, resolveHeld: undefined as Promise<void> | undefined }
+  const state = {
+    published: [] as string[],
+    resolveHeld: undefined as Promise<void> | undefined,
+  }
   const look = (id: string) => item({ id, reactions: scopeSummary })
   serveFeed((url) =>
     feedJson({
       items:
         url.searchParams.get('mode') === 'warm_wet'
           ? [look('post-warm')]
-          : [look('post-cold'), ...(state.published ? [look('post-cold-new')] : [])],
+          : [look('post-cold'), ...state.published.slice(-1).map(look)],
     })
   )
   server.use(
     http.get('*/api/v1/community/events', () =>
       HttpResponse.json({
         data: {
-          events: state.published
-            ? [
-                {
-                  version: 1,
-                  kind: 'post.published',
-                  postId: 'post-cold-new',
-                  communityRevision: '1',
-                },
-              ]
-            : [],
+          events: state.published.map((postId, index) => ({
+            version: 1,
+            kind: 'post.published',
+            postId,
+            communityRevision: String(index + 1),
+          })),
           nextCursor: 'scope',
           hasMore: false,
           resyncRequired: false,
@@ -195,11 +196,11 @@ async function bufferColdLook(feeds: ReturnType<typeof twoFilterFeeds>) {
   await act(async () => {
     await feeds.syncs.at(-1)!.catchUp()
   })
-  feeds.state.published = true
+  feeds.state.published.push('post-cold-new')
   await act(async () => {
     await feeds.syncs.at(-1)!.catchUp()
   })
-  await screen.findByRole('button', { name: 'Show 1 new looks' })
+  await screen.findByRole('button', { name: 'Show 1 new look' })
 }
 
 export function registerCommunityRealtimeCases() {
@@ -747,7 +748,7 @@ export function registerCommunityRealtimeCases() {
     await act(async () => {
       await feeds.syncs.at(-1)!.catchUp()
     })
-    feeds.state.published = true
+    feeds.state.published.push('post-cold-new')
     await act(async () => {
       await feeds.syncs.at(-1)!.catchUp()
     })
@@ -760,12 +761,27 @@ export function registerCommunityRealtimeCases() {
     )
     expect(card.getBoundingClientRect().top).toBe(cardTop)
   })
+  it('8.16-MOB-01 announces the count shown by the reveal button as the buffer grows', async () => {
+    const feeds = twoFilterFeeds()
+    const announce = vi.mocked(AccessibilityInfo.announceForAccessibility)
+    await bufferColdLook(feeds)
+    expect(announce).toHaveBeenCalledWith('1 new look is ready.')
+
+    announce.mockClear()
+    feeds.state.published.push('post-cold-next')
+    await act(async () => {
+      await feeds.syncs.at(-1)!.catchUp()
+    })
+
+    expect(screen.getByRole('button', { name: 'Show 2 new looks' })).toBeVisible()
+    expect(announce).toHaveBeenCalledWith('2 new looks are ready.')
+  })
   it('drops new looks buffered under the previous filter when the filter changes', async () => {
     const feeds = twoFilterFeeds()
     await bufferColdLook(feeds)
     await selectCommunityClimate('warm_wet')
     await screen.findByTestId('community-post-card-post-warm')
-    expect(screen.queryByRole('button', { name: 'Show 1 new looks' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Show 1 new look' })).toBeNull()
     expect(screen.queryByTestId('community-post-card-post-cold-new')).toBeNull()
   })
   it('never inserts looks from an insertion started before the filter changed', async () => {
@@ -775,7 +791,7 @@ export function registerCommunityRealtimeCases() {
     feeds.state.resolveHeld = new Promise<void>((resolve) => {
       release = resolve
     })
-    press(screen.getByRole('button', { name: 'Show 1 new looks' }))
+    press(screen.getByRole('button', { name: 'Show 1 new look' }))
     await selectCommunityClimate('warm_wet')
     await screen.findByTestId('community-post-card-post-warm')
     release()
@@ -864,13 +880,13 @@ export function registerCommunityRealtimeCases() {
     await act(async () => {
       await catchUp()
     })
-    await screen.findByRole('button', { name: 'Show 1 new looks' })
+    await screen.findByRole('button', { name: 'Show 1 new look' })
     phase = 2
     await act(async () => {
       await catchUp()
     })
     await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Show 1 new looks' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Show 1 new look' })).toBeNull()
     )
     expect(screen.queryByTestId('community-post-card-post-b')).toBeNull()
   })
@@ -979,9 +995,7 @@ export function registerCommunityRealtimeCases() {
 
     rebuilt = true
     await act(recover)
-    await screen.findByText(
-      enUS.community.realtime.showNewLooks.replace('{{count}}', '1')
-    )
+    await screen.findByRole('button', { name: 'Show 1 new look' })
     expect(screen.queryByTestId('community-action-error')).toBeNull()
     expect(screen.getByTestId('community-post-card-post-a')).toBeTruthy()
   })

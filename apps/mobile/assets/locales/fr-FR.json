@@ -196,6 +196,7 @@
       "notWorn": "Non portés depuis 30 jours",
       "wears_one": "{{count}} fois",
       "wears_other": "{{count}} fois",
+      "wears_many": "{{count}} fois",
       "none": "Aucun pour le moment",
       "loading": "Chargement du bilan…",
       "unavailable": "Le bilan est indisponible.",
@@ -345,6 +346,7 @@
       "repairBody": "Remplacez ou retirez les vêtements indisponibles avant d’utiliser cette capsule.",
       "unavailableCount_one": "{{count}} vêtement indisponible",
       "unavailableCount_other": "{{count}} vêtements indisponibles",
+      "unavailableCount_many": "{{count}} vêtements indisponibles",
       "created": "Capsule créée",
       "updated": "Capsule mise à jour",
       "deleted": "Capsule supprimée",
@@ -380,12 +382,14 @@
       },
       "garmentCount_one": "{{count}} vêtement",
       "garmentCount_other": "{{count}} vêtements",
+      "garmentCount_many": "{{count}} vêtements",
       "truncation": "{{shown}} sur {{total}} affichées. Affinez votre recherche pour voir le reste.",
       "garmentAtPosition": "{{garment}} (en position {{position}})",
       "garmentNumber": "Vêtement {{position}}",
       "closeBuilder": "Fermer le créateur de capsules",
       "repairRemoved_one": "{{count}} vêtement n’est plus disponible et a été retiré. Choisissez un remplacement avant d’enregistrer.",
       "repairRemoved_other": "{{count}} vêtements ne sont plus disponibles et ont été retirés. Choisissez des remplacements avant d’enregistrer.",
+      "repairRemoved_many": "{{count}} vêtements ne sont plus disponibles et ont été retirés. Choisissez des remplacements avant d’enregistrer.",
       "favoriteMarked": "Capsule favorite",
       "markFavorite": "Marquer comme favorite",
       "saving": "Enregistrement...",
@@ -481,6 +485,7 @@
       "delete": "Supprimer",
       "deleteConfirmTitle_one": "Supprimer cette pièce ? Elle est dans {{count}} look.",
       "deleteConfirmTitle_other": "Supprimer cette pièce ? Elle est dans {{count}} looks.",
+      "deleteConfirmTitle_many": "Supprimer cette pièce ? Elle est dans {{count}} looks.",
       "deleteConfirmAccept": "Supprimer la pièce",
       "deleteCancel": "La garder",
       "deleteSucceeded": "Supprimée",
@@ -863,7 +868,9 @@
     "feed": {
       "loading": "Chargement des looks de la communauté",
       "announceLoaded": "Affichage des looks {{filter}}. {{count}} chargés.",
-      "announceLoadedMore": "{{count}} looks supplémentaires chargés.",
+      "announceLoadedMore_one": "{{count}} look supplémentaire chargé.",
+      "announceLoadedMore_other": "{{count}} looks supplémentaires chargés.",
+      "announceLoadedMore_many": "{{count}} looks supplémentaires chargés.",
       "announceFocused": "Le look mis en avant est sélectionné.",
       "clearFilters": "Effacer les filtres",
       "emptyTitle": "Aucun look partagé ici pour le moment",
@@ -1033,6 +1040,7 @@
       "rateLimited": "Trop de réactions. Réessayez dans une minute.",
       "total_one": "{{count}} réaction",
       "total_other": "{{count}} réactions",
+      "total_many": "{{count}} réactions",
       "ineligible": "Les réactions sont réservées aux 13 ans et plus."
     },
     "comments": {
@@ -1078,8 +1086,12 @@
       "close": "Fermer les commentaires"
     },
     "realtime": {
-      "newLooks": "{{count}} nouveaux looks sont disponibles.",
-      "showNewLooks": "Afficher {{count}} nouveaux looks",
+      "newLooks_one": "{{count}} nouveau look est disponible.",
+      "newLooks_other": "{{count}} nouveaux looks sont disponibles.",
+      "newLooks_many": "{{count}} nouveaux looks sont disponibles.",
+      "showNewLooks_one": "Afficher {{count}} nouveau look",
+      "showNewLooks_other": "Afficher {{count}} nouveaux looks",
+      "showNewLooks_many": "Afficher {{count}} nouveaux looks",
       "newComments": "De nouveaux commentaires sont disponibles.",
       "unavailable": "La communauté est temporairement indisponible. Votre brouillon est enregistré."
     },
@@ -1132,6 +1144,7 @@
       "announceLoadedMore": "{{count}} looks à la une supplémentaires chargés.",
       "announceLoadedMore_one": "{{count}} look à la une supplémentaire chargé.",
       "announceLoadedMore_other": "{{count}} looks à la une supplémentaires chargés.",
+      "announceLoadedMore_many": "{{count}} looks à la une supplémentaires chargés.",
       "announceRefreshed": "La une de la ville a été actualisée avec le classement le plus récent.",
       "targetUnavailable": "Ce look n'est plus dans À la une de la ville.",
       "destinationUnavailable": "À la une de la ville n'est pas disponible pour le moment."
@@ -1217,9 +1230,11 @@
       "reactions": "{{count}} réactions",
       "reactions_one": "{{count}} réaction",
       "reactions_other": "{{count}} réactions",
+      "reactions_many": "{{count}} réactions",
       "linkLabel": "Look à la une à {{label}} par {{author}}, {{count}} réactions. Ouvre À la une de la ville.",
       "linkLabel_one": "Look à la une à {{label}} par {{author}}, {{count}} réaction. Ouvre À la une de la ville.",
       "linkLabel_other": "Look à la une à {{label}} par {{author}}, {{count}} réactions. Ouvre À la une de la ville.",
+      "linkLabel_many": "Look à la une à {{label}} par {{author}}, {{count}} réactions. Ouvre À la une de la ville.",
       "cta": "Voir la tenue"
     }
   },
@@ -1289,6 +1304,7 @@
     "undo": "Annuler le dernier masque",
     "coverCount_one": "{{count}} masque placé.",
     "coverCount_other": "{{count}} masques placés.",
+    "coverCount_many": "{{count}} masques placés.",
     "position": "Position à {{horizontal}} % de la gauche et à {{vertical}} % du haut.",
     "moveMarker": "Déplacer le repère",
     "markCorner": "Marquer le coin",
@@ -1427,8 +1443,9 @@
     },
     "manageCapsules": "Gérer les capsules",
     "state": {
-      "missing_one": "1 pièce manquante",
+      "missing_one": "{{count}} pièce manquante",
       "missing_other": "{{count}} pièces manquantes",
+      "missing_many": "{{count}} pièces manquantes",
       "needsReview": "À vérifier",
       "savedOn": "Enregistré le {{date}}"
     },

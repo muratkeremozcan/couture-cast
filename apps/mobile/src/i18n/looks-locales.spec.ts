@@ -1,4 +1,5 @@
 // Learning path Step 69: Looks tab for saved looks, ideas and plans.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-120-count-plural-forms-in-every-locale
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-69-looks-tab-for-saved-looks-ideas-and-plans
 // Story CC-7.12 test owner (TEA): 7.12-UNIT-070 and 071 for the mobile catalogs (D12). The
 // `looks.*` tree the segments, filters, tiles, saved look screen and free Plan preview read is
@@ -36,6 +37,7 @@ const LOOKS_KEYS = [
   'filterEmpty.capsules',
   'manageCapsules',
   'state.missing_one',
+  'state.missing_many',
   'state.missing_other',
   'state.needsReview',
   'state.savedOn',
@@ -56,7 +58,7 @@ const reference = looksOf(ENGLISH_CATALOG)
 describe('CC-7.12 mobile looks locale parity', () => {
   it('[P1] [7.12-UNIT-070] the reference catalog holds exactly the Looks keys, with the D2 and D10 words', () => {
     expect([...reference.keys()].sort()).toEqual([...LOOKS_KEYS].sort())
-    expect(reference.get('state.missing_one')).toBe('1 piece missing')
+    expect(reference.get('state.missing_one')).toBe('{{count}} piece missing')
     expect(reference.get('state.missing_other')).toBe('{{count}} pieces missing')
     expect(reference.get('state.needsReview')).toBe('Needs review')
     expect(reference.get('state.savedOn')).toBe('Saved {{date}}')

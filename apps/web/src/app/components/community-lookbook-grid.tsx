@@ -4101,7 +4101,7 @@ export function CommunityLookbookGrid({
         setNewLooks(buffered)
         setAnnouncement({
           key: 'community.realtime.newLooks',
-          params: { count: incoming.length },
+          params: { count: buffered.length },
         })
       }
     }

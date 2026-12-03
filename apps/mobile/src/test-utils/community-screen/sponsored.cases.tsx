@@ -1,3 +1,5 @@
+// Learning path Step 120: Count plural forms in every locale.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-120-count-plural-forms-in-every-locale
 // Learning path Step 68: Five-tab navigation and back pattern.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-72-calm-community-with-an-empty-state
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-68-five-tab-navigation-and-back-pattern
@@ -519,7 +521,7 @@ export function registerCommunitySponsoredCases() {
     )
 
     await render(<CommunityScreen />)
-    const reveal = await screen.findByRole('button', { name: 'Show 1 new looks' })
+    const reveal = await screen.findByRole('button', { name: 'Show 1 new look' })
     await waitFor(() => expect(sync.resolves()).toBeGreaterThan(0))
     expect(screen.queryByTestId('community-post-card-post-new')).toBeNull()
 
@@ -527,7 +529,7 @@ export function registerCommunitySponsoredCases() {
 
     // The revealed card is the resolved copy, with the rebuild's live answer.
     await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Show 1 new looks' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Show 1 new look' })).toBeNull()
     )
     const card = await screen.findByTestId('community-post-card-post-new')
     expect(card).toBeVisible()

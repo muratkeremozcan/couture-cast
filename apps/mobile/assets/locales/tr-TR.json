@@ -196,6 +196,7 @@
       "notWorn": "Son 30 günde giymediklerin",
       "wears_one": "{{count}} kez",
       "wears_other": "{{count}} kez",
+      "wears_many": "{{count}} kez",
       "none": "Henüz yok",
       "loading": "Dolap özeti yükleniyor…",
       "unavailable": "Dolap özeti şu anda kullanılamıyor.",
@@ -345,6 +346,7 @@
       "repairBody": "Bu kapsülü kullanmadan önce kullanılamayan parçaları değiştir veya kaldır.",
       "unavailableCount_one": "{{count}} kullanılamayan parça",
       "unavailableCount_other": "{{count}} kullanılamayan parça",
+      "unavailableCount_many": "{{count}} kullanılamayan parça",
       "created": "Kapsül oluşturuldu",
       "updated": "Kapsül güncellendi",
       "deleted": "Kapsül silindi",
@@ -380,12 +382,14 @@
       },
       "garmentCount_one": "{{count}} parça",
       "garmentCount_other": "{{count}} parça",
+      "garmentCount_many": "{{count}} parça",
       "truncation": "{{total}} kapsülden {{shown}} tanesi gösteriliyor. Kalanları görmek için aramanı daralt.",
       "garmentAtPosition": "{{garment}} ({{position}}. sıra)",
       "garmentNumber": "Parça {{position}}",
       "closeBuilder": "Kapsül oluşturucuyu kapat",
       "repairRemoved_one": "{{count}} parça artık kullanılamıyor ve kaldırıldı. Kaydetmeden önce yerine bir parça seç.",
       "repairRemoved_other": "{{count}} parça artık kullanılamıyor ve kaldırıldı. Kaydetmeden önce yerlerine parça seç.",
+      "repairRemoved_many": "{{count}} parça artık kullanılamıyor ve kaldırıldı. Kaydetmeden önce yerlerine parça seç.",
       "favoriteMarked": "Favori kapsül",
       "markFavorite": "Favori olarak işaretle",
       "saving": "Kaydediliyor...",
@@ -481,6 +485,7 @@
       "delete": "Sil",
       "deleteConfirmTitle_one": "Bu parça silinsin mi? {{count}} kombinde kullanılıyor.",
       "deleteConfirmTitle_other": "Bu parça silinsin mi? {{count}} kombinde kullanılıyor.",
+      "deleteConfirmTitle_many": "Bu parça silinsin mi? {{count}} kombinde kullanılıyor.",
       "deleteConfirmAccept": "Parçayı sil",
       "deleteCancel": "Kalsın",
       "deleteSucceeded": "Silindi",
@@ -863,7 +868,9 @@
     "feed": {
       "loading": "Topluluk kombinleri yükleniyor",
       "announceLoaded": "{{filter}} kombinleri gösteriliyor. {{count}} tanesi yüklendi.",
-      "announceLoadedMore": "{{count}} kombin daha yüklendi.",
+      "announceLoadedMore_one": "{{count}} kombin daha yüklendi.",
+      "announceLoadedMore_other": "{{count}} kombin daha yüklendi.",
+      "announceLoadedMore_many": "{{count}} kombin daha yüklendi.",
       "announceFocused": "Öne çıkan kombine odaklanıldı.",
       "clearFilters": "Filtreleri temizle",
       "emptyTitle": "Burada henüz kombin paylaşılmadı",
@@ -1033,6 +1040,7 @@
       "rateLimited": "Çok fazla tepki. Bir dakika sonra yeniden dene.",
       "total_one": "{{count}} tepki",
       "total_other": "{{count}} tepki",
+      "total_many": "{{count}} tepki",
       "ineligible": "Tepki vermek için en az 13 yaşında olmalısın."
     },
     "comments": {
@@ -1078,8 +1086,12 @@
       "close": "Yorumları kapat"
     },
     "realtime": {
-      "newLooks": "{{count}} yeni görünüm hazır.",
-      "showNewLooks": "{{count}} yeni görünümü göster",
+      "newLooks_one": "{{count}} yeni görünüm hazır.",
+      "newLooks_other": "{{count}} yeni görünüm hazır.",
+      "newLooks_many": "{{count}} yeni görünüm hazır.",
+      "showNewLooks_one": "{{count}} yeni görünümü göster",
+      "showNewLooks_other": "{{count}} yeni görünümü göster",
+      "showNewLooks_many": "{{count}} yeni görünümü göster",
       "newComments": "Yeni yorumlar var.",
       "unavailable": "Topluluk geçici olarak kullanılamıyor. Taslağınız kaydedildi."
     },
@@ -1132,6 +1144,7 @@
       "announceLoadedMore": "{{count}} vitrin kombini daha yüklendi.",
       "announceLoadedMore_one": "{{count}} vitrin kombini daha yüklendi.",
       "announceLoadedMore_other": "{{count}} vitrin kombini daha yüklendi.",
+      "announceLoadedMore_many": "{{count}} vitrin kombini daha yüklendi.",
       "announceRefreshed": "Şehir vitrini en güncel sıralamayla yenilendi.",
       "targetUnavailable": "Bu kombin artık Şehir Vitrininde değil.",
       "destinationUnavailable": "Şehir Vitrini şu anda kullanılamıyor."
@@ -1217,9 +1230,11 @@
       "reactions": "{{count}} tepki",
       "reactions_one": "{{count}} tepki",
       "reactions_other": "{{count}} tepki",
+      "reactions_many": "{{count}} tepki",
       "linkLabel": "{{label}} öne çıkan kombini, {{author}} tarafından, {{count}} tepki. Şehir Vitrini açılır.",
       "linkLabel_one": "{{label}} öne çıkan kombini, {{author}} tarafından, {{count}} tepki. Şehir Vitrini açılır.",
       "linkLabel_other": "{{label}} öne çıkan kombini, {{author}} tarafından, {{count}} tepki. Şehir Vitrini açılır.",
+      "linkLabel_many": "{{label}} öne çıkan kombini, {{author}} tarafından, {{count}} tepki. Şehir Vitrini açılır.",
       "cta": "Kombini gör"
     }
   },
@@ -1289,6 +1304,7 @@
     "undo": "Son kapatmayı geri al",
     "coverCount_one": "{{count}} kapatma yerleştirildi.",
     "coverCount_other": "{{count}} kapatma yerleştirildi.",
+    "coverCount_many": "{{count}} kapatma yerleştirildi.",
     "position": "Konum soldan %{{horizontal}}, üstten %{{vertical}}.",
     "moveMarker": "İşaretçiyi hareket ettir",
     "markCorner": "Köşeyi işaretle",
@@ -1427,8 +1443,9 @@
     },
     "manageCapsules": "Kapsülleri yönet",
     "state": {
-      "missing_one": "1 parça eksik",
+      "missing_one": "{{count}} parça eksik",
       "missing_other": "{{count}} parça eksik",
+      "missing_many": "{{count}} parça eksik",
       "needsReview": "Gözden geçir",
       "savedOn": "{{date}} tarihinde kaydedildi"
     },
