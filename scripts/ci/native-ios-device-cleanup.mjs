@@ -4,7 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { simulatorCommandRecorder } from './native-ios-command-evidence.mjs'
 
-export function cleanupOwnedDevice(device, directory, command, { strict = false } = {}) {
+export function requireOwnedStartupDevice(device, directory) {
   const owned = fs
     .readFileSync(path.join(directory, 'owned-startup-device.txt'), 'utf8')
     .trim()
@@ -13,6 +13,10 @@ export function cleanupOwnedDevice(device, directory, command, { strict = false 
     !/^[A-Fa-f0-9]{8}(?:-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}$/.test(device)
   )
     throw new Error('owned_created_device_receipt_required')
+}
+
+export function cleanupOwnedDevice(device, directory, command, { strict = false } = {}) {
+  requireOwnedStartupDevice(device, directory)
   const file = path.join(directory, 'native-ios-device-cleanup.json')
   let previous
   try {

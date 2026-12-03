@@ -16,8 +16,10 @@
 //                         built from its own worktree) bought on, then this head's debug build
 //                         installed over the paid install under the pinned test key, the
 //                         entitlement checked again (TEA-19)
+//   minified-upgrade      the same paid over-install with minifiedDebuggable at both revisions
 //
 //   node scripts/ci/android-test-store-legs.mjs build   this head's debuggable build of the leg
+//   node scripts/ci/android-test-store-legs.mjs build-base  the paid predecessor of an upgrade
 //   node scripts/ci/android-test-store-legs.mjs run     on the emulator: the journey
 //
 // The leg comes from TEST_STORE_LEG. The local API runs with TEST_ENV=local and the Test Store
@@ -30,7 +32,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { command, runPlan } from '../lib/ci-command-plan.mjs'
-import { ANDROID_APKS, OUTPUTS, planInputs } from './upgrade-builds.mjs'
+import {
+  ANDROID_APKS,
+  OUTPUTS,
+  androidTestStoreBuild,
+  planInputs,
+} from './upgrade-builds.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 export const TEST_STORE_LEGS = Object.freeze({
@@ -39,10 +46,20 @@ export const TEST_STORE_LEGS = Object.freeze({
   'minified-purchase': { build: 'minifiedDebuggable', scenario: 'purchase' },
   'minified-restore': { build: 'minifiedDebuggable', scenario: 'restore' },
   'debug-upgrade': { build: 'debug', scenario: 'purchase', overInstall: true },
+  'minified-upgrade': {
+    build: 'minifiedDebuggable',
+    scenario: 'purchase',
+    overInstall: true,
+  },
 })
 export const TEST_STORE_API = 'http://127.0.0.1:4000'
-const MINIFIED_APK =
-  'apps/mobile/android/app/build/outputs/apk/minifiedDebuggable/app-minifiedDebuggable.apk'
+const BASES = {
+  debug: { plan: 'test-store-base', apk: OUTPUTS['test-store-base'].baseDebug },
+  minifiedDebuggable: {
+    plan: 'test-store-minified-base',
+    apk: OUTPUTS['test-store-minified-base'].baseMinified,
+  },
+}
 const SHA = /^[0-9a-f]{40}$/
 
 /** The leg a job runs, or why it names none. */
@@ -53,33 +70,16 @@ export function legOf(name) {
 }
 
 /** The head's debuggable APK of a build. */
-export const headApk = (build) => (build === 'debug' ? ANDROID_APKS.debug : MINIFIED_APK)
+export const headApk = (build) => ANDROID_APKS[build]
 
 /** The Gradle build of this head's debuggable APK, through the Worklets staging. */
 export function buildCommand(name, evidence) {
-  const { build } = legOf(name)
-  const debug = build === 'debug'
-  return command(process.execPath, [
-    'scripts/ci/worklets-staged-gradle.mjs',
-    '--project',
-    'apps/mobile/android',
-    '--configuration',
-    // minifiedDebuggable links every library's release variant (with-minified-debuggable.js).
-    debug ? 'Debug' : 'Release',
-    '--abis',
-    'x86_64',
-    '--evidence',
-    evidence,
-    '--',
-    debug ? ':app:assembleDebug' : ':app:assembleMinifiedDebuggable',
-    '-PreactNativeArchitectures=x86_64',
-    '--console=plain',
-  ])
+  return androidTestStoreBuild(legOf(name).build, evidence)
 }
 
 /**
- * The journey of a leg. The over-install leg pays on the base's debug build and installs this
- * head's over it; its manifests name the base as the build and the head as the over-install.
+ * An over-install buys on the predecessor with matching Metro, then replaces it with the head
+ * of the same variant. The initial R8 proof reads the predecessor's own Gradle mapping and usage.
  */
 export function journeyCommand(
   name,
@@ -110,12 +110,13 @@ export function journeyCommand(
   for (const [key, value] of Object.entries({ base, head }))
     if (!SHA.test(String(value)))
       throw new Error(`test_store_upgrade_${key}_invalid:${value}`)
+  if (base === head) throw new Error('test_store_upgrade_distinct_revisions_required')
   if (!path.isAbsolute(String(baseDir)))
     throw new Error('test_store_base_metro_root_required')
   return command(process.execPath, [
     ...args,
     '--artifact',
-    path.join(upgradeDir, OUTPUTS['test-store-base'].baseDebug),
+    path.join(upgradeDir, BASES[leg.build].apk),
     '--base-metro-root',
     baseDir,
     '--build-sha',
@@ -126,6 +127,9 @@ export function journeyCommand(
     leg.build,
     '--over-install-sha',
     head,
+    ...(leg.build === 'minifiedDebuggable'
+      ? ['--android-root', path.join(baseDir, 'apps/mobile/android')]
+      : []),
   ])
 }
 
@@ -143,10 +147,18 @@ export function legPaths(env) {
 
 export function runTestStoreLeg(action, { env = process.env, execute = runPlan } = {}) {
   const name = env.TEST_STORE_LEG
-  legOf(name)
+  const leg = legOf(name)
   const paths = legPaths(env)
   if (action === 'build')
     return execute([buildCommand(name, paths.worklets)], { cwd: root })
+  if (action === 'build-base') {
+    if (!leg.overInstall) throw new Error('test_store_base_build_needs_upgrade')
+    const build = command(process.execPath, [
+      'scripts/ci/upgrade-builds.mjs',
+      BASES[leg.build].plan,
+    ])
+    return execute([build], { cwd: root, env })
+  }
   if (action !== 'run') throw new Error(`test_store_action_required:${action}`)
   const journey = journeyCommand(name, {
     ...paths,

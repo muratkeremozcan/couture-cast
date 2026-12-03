@@ -1,5 +1,7 @@
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Story 6.15 (Antigravity r6 P3, TEA ruling): android-native.yml runs the release AAB ABI check,
 // the minifiedDebuggable evidence and the network-timeout flow nightly and on a manual dispatch,
 // never on a pull request or a merge. Each control below breaks one rule and must be rejected;
@@ -31,6 +33,7 @@ import {
   RELEASE_ABI_LIST,
   RELEASE_BUILD,
   RELEASE_JOB,
+  R8_REFLECTION_EVIDENCE,
   TEST_STORE_JOB,
   UPGRADE_JOB,
   androidNativeProblems,
@@ -289,6 +292,14 @@ describe('android-native.yml', () => {
   rejected('a release build whose failure is ignored', /the build must exist/, (w) => {
     build(w).run = `${RELEASE_BUILD} || true\n`
   })
+  rejected(
+    'a release build without the WorkDatabase reflection check',
+    /does not execute.*sdk58-r8-reflection/,
+    (w) => {
+      const check = step(release(w), (row) => row.id === 'minified_debuggable')
+      check.run = check.run.replace(R8_REFLECTION_EVIDENCE + '\n', '')
+    }
+  )
   for (const id of ['minified_debuggable', 'release_abis']) {
     const check = (w) => step(release(w), (row) => row.id === id)
     rejected(`the ${id} check removed`, /must exist/, (w) => {

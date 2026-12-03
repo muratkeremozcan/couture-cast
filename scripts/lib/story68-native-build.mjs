@@ -153,9 +153,8 @@ export function nativeBuildCommand({
   derivedData = IOS_DERIVED_DATA,
   workletsArgs = [],
   buildEnv = {},
+  scheme = isolatedNativeScheme(buildEnv),
 }) {
-  // The build environment selects the isolated client, and so its Xcode workspace and scheme.
-  const scheme = isolatedNativeScheme(buildEnv)
   if (!['Debug', 'Release'].includes(configuration))
     throw new Error('build_configuration_required')
   if (platform === 'ios')

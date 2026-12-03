@@ -2,6 +2,8 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-49-native-platform-sharing
 // Learning path Step 118: GitHub Actions cache budget (Gradle through the resolution retry).
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
@@ -40,6 +42,7 @@ import {
   iosShareFileStore,
   readComposerLayout,
   runStory69ShareSheet,
+  runShareSheetUITest,
   shareCopyEnv,
   shareModuleNamespace,
   shareReceiveExpectedTests,
@@ -1934,4 +1937,58 @@ describe('runner wiring', () => {
       /import \{\n\s+SHARE_FIXTURE_MODES,\n\s+buildShareReceiveApks,\n\s+readComposerLayout,\n\s+runStory69ShareSheet,\n\} from/
     )
   })
+})
+
+test('focused test commands name the owned iPad and disable simulator clones', async (t) => {
+  const directory = tempDir(t)
+  const device = '9aed7526-ecf0-4f1f-bb57-9d9bdaf66ece'
+  const marker = 'CC615E_IPAD_OBSERVATION'
+  const testIdentifier =
+    'ShareCardShareSheetUITests/testIPadWindowResizeKeepsComposerAndAnchoredShare'
+  const commands = []
+  const ctx = {
+    directory,
+    root: repo,
+    device,
+    appId: 'com.couturecast.story68',
+    fixturePort: 0,
+    catalog: { shareCard: {} },
+    read: () => ({ postId: 'test-post' }),
+    run(binary, args) {
+      if (binary === 'xcodegen') return ''
+      assert.equal(binary, 'xcrun')
+      if (args.includes('summary'))
+        return JSON.stringify({ result: 'Passed', totalTestCount: 1, passedTests: 1 })
+      return JSON.stringify({
+        testNodes: [
+          { nodeType: 'Test Case', nodeIdentifier: testIdentifier, result: 'Passed' },
+        ],
+      })
+    },
+    spawnSync(binary, args) {
+      commands.push([binary, args])
+      return { status: 0 }
+    },
+    spawn(binary, args, options) {
+      commands.push([binary, args])
+      const child = new EventEmitter()
+      fs.writeSync(options.stdio[1], marker)
+      queueMicrotask(() => child.emit('close', 0))
+      return child
+    },
+  }
+  await runShareSheetUITest(ctx, {
+    ipad: { marker, testIdentifier, source: 'ShareCardIPadWindowUITests.swift' },
+  })
+  assert.equal(commands.length, 2)
+  for (const [binary, args] of commands) {
+    assert.equal(binary, 'xcodebuild')
+    assert.ok(args.includes('platform=iOS Simulator,id=' + device))
+    assert.ok(
+      args.includes('-parallel-testing-enabled'),
+      'disable simulator clones for the owned iPad'
+    )
+    assert.equal(args[args.indexOf('-parallel-testing-enabled') + 1], 'NO')
+  }
+  assert.ok(commands[1][1].includes('-only-testing:' + testIdentifier))
 })

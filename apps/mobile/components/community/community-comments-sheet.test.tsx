@@ -104,6 +104,12 @@ const keyboardAvoider = vi.hoisted(() => {
  */
 const sheetView = vi.hoisted(() => ({ props: {} as Record<string, unknown> }))
 
+const announceForAccessibilityMock = vi.hoisted(() =>
+  vi.fn<typeof ReactNative.AccessibilityInfo.announceForAccessibility>()
+)
+const setAccessibilityFocusMock = vi.hoisted(() =>
+  vi.fn<typeof ReactNative.AccessibilityInfo.setAccessibilityFocus>()
+)
 vi.mock('react-native', async (original) => {
   const actual = await original<typeof ReactNative>()
   const { recordModalProps } = await vi.importActual<typeof EdgeToEdgeTestUtils>(
@@ -128,8 +134,8 @@ vi.mock('react-native', async (original) => {
     },
     AccessibilityInfo: {
       ...actual.AccessibilityInfo,
-      announceForAccessibility: vi.fn(),
-      setAccessibilityFocus: vi.fn(),
+      announceForAccessibility: announceForAccessibilityMock,
+      setAccessibilityFocus: setAccessibilityFocusMock,
     },
   }
 })
@@ -140,7 +146,6 @@ vi.mock('react-native-safe-area-context', async (original) => {
   )
   return { ...actual, useSafeAreaInsets: () => TEST_SAFE_AREA_INSETS }
 })
-const { announceForAccessibility, setAccessibilityFocus } = ReactNative.AccessibilityInfo
 const root = createCommunityComment({ id: 'root', replyCount: 1 })
 // The factory's own author and body, joined the way every entry names its actions.
 const ROOT_CONTEXT = 'Style Explorer A1B2C3D4. A lovely layered look.'
@@ -355,7 +360,7 @@ describe('Story 6.4 native comments sheet through real wrappers', () => {
     press(entry.getByRole('button', { name: `Report: ${ROOT_CONTEXT}` }))
     press(screen.getByRole('button', { name: 'Send report' }))
     await waitFor(() =>
-      expect(announceForAccessibility).toHaveBeenCalledWith('Report received.')
+      expect(announceForAccessibilityMock).toHaveBeenCalledWith('Report received.')
     )
     expect(reports).toEqual([{ reason: 'spam' }])
   })
@@ -395,7 +400,7 @@ describe('Story 6.4 native comments sheet through real wrappers', () => {
       screen.queryByText('Comments could not be updated. Try again.')
     ).not.toBeInTheDocument()
     expect(bodies).toEqual([{ reason: 'harassment' }, { reason: 'harassment' }])
-    expect(vi.mocked(announceForAccessibility).mock.calls).toEqual([
+    expect(announceForAccessibilityMock.mock.calls).toEqual([
       ['Comments could not be updated. Try again.'],
       ['Report received.'],
     ])
@@ -466,7 +471,7 @@ describe('Story 6.4 native comments sheet through real wrappers', () => {
       renderSheet()
       await screen.findByText('A lovely layered look.')
       const title = nodeHandle(sheetTitle())
-      await waitFor(() => expect(setAccessibilityFocus).toHaveBeenCalledWith(title))
+      await waitFor(() => expect(setAccessibilityFocusMock).toHaveBeenCalledWith(title))
 
       press(screen.getByRole('button', { name: `Report: ${ROOT_CONTEXT}` }))
       press(screen.getByRole('button', { name: 'Send report' }))
@@ -484,15 +489,13 @@ describe('Story 6.4 native comments sheet through real wrappers', () => {
       releaseFirst()
       // Completion barrier: the sheet announces A's acceptance from its effect.
       await waitFor(() =>
-        expect(vi.mocked(announceForAccessibility).mock.calls).toEqual([
-          ['Report received.'],
-        ])
+        expect(announceForAccessibilityMock.mock.calls).toEqual([['Report received.']])
       )
       expect(newer.getByRole('button', { name: 'Send report' })).toBeVisible()
       expect(
         newer.getByRole('radio', { name: 'Harassment or bullying' })
       ).toHaveAttribute('aria-checked', 'true')
-      expect(vi.mocked(setAccessibilityFocus).mock.calls).toEqual([[title]])
+      expect(setAccessibilityFocusMock.mock.calls).toEqual([[title]])
       expect(reports).toHaveLength(1)
     } finally {
       releaseFirst()
@@ -572,7 +575,7 @@ describe('Story 6.4 native comments sheet through real wrappers', () => {
     renderSheet()
     press(await screen.findByRole('button', { name: 'Delete: Unavailable.' }))
     await waitFor(() =>
-      expect(announceForAccessibility).toHaveBeenCalledWith('Comment deleted.')
+      expect(announceForAccessibilityMock).toHaveBeenCalledWith('Comment deleted.')
     )
   })
 
@@ -615,7 +618,9 @@ describe('Story 6.4 native comments sheet through real wrappers', () => {
     const view = render(sheet({ state }))
     await screen.findByText('A lovely layered look.')
     const firstTitle = nodeHandle(sheetTitle())
-    await waitFor(() => expect(setAccessibilityFocus).toHaveBeenCalledWith(firstTitle))
+    await waitFor(() =>
+      expect(setAccessibilityFocusMock).toHaveBeenCalledWith(firstTitle)
+    )
 
     fireEvent.change(screen.getByLabelText('Add a comment'), {
       target: { value: 'A lovely layered look.' },
@@ -628,12 +633,9 @@ describe('Story 6.4 native comments sheet through real wrappers', () => {
     const status = nodeHandle(privateStatus())
     expect(status).not.toBe(firstTitle)
     await waitFor(() =>
-      expect(vi.mocked(setAccessibilityFocus).mock.calls).toEqual([
-        [firstTitle],
-        [status],
-      ])
+      expect(setAccessibilityFocusMock.mock.calls).toEqual([[firstTitle], [status]])
     )
-    expect(vi.mocked(announceForAccessibility).mock.calls).toEqual([
+    expect(announceForAccessibilityMock.mock.calls).toEqual([
       ['Comment submitted for screening.'],
     ])
     // The announcement is spoken, never drawn as a second visible copy of the status.
@@ -648,13 +650,13 @@ describe('Story 6.4 native comments sheet through real wrappers', () => {
     const reopenedTitle = nodeHandle(sheetTitle())
     expect(reopenedTitle).not.toBe(firstTitle)
     await waitFor(() =>
-      expect(vi.mocked(setAccessibilityFocus).mock.calls).toEqual([
+      expect(setAccessibilityFocusMock.mock.calls).toEqual([
         [firstTitle],
         [status],
         [reopenedTitle],
       ])
     )
-    expect(announceForAccessibility).toHaveBeenCalledTimes(1)
+    expect(announceForAccessibilityMock).toHaveBeenCalledTimes(1)
     expect(screen.queryByText('Comment submitted for screening.')).not.toBeInTheDocument()
   })
 
@@ -735,7 +737,7 @@ describe('Story 6.4 native comments sheet through real wrappers', () => {
     expect(created).toEqual([
       expect.objectContaining({ body: 'A kinder second try.', parentId: null }),
     ])
-    expect(vi.mocked(announceForAccessibility).mock.calls).toEqual([
+    expect(announceForAccessibilityMock.mock.calls).toEqual([
       ['Comment deleted.'],
       ['Comment submitted for screening.'],
     ])
@@ -819,7 +821,7 @@ describe('Story 6.4 native comments sheet through real wrappers', () => {
     press(replyEntry.getByRole('button', { name: 'Report: Unavailable.' }))
     press(screen.getByRole('button', { name: 'Send report' }))
     await waitFor(() =>
-      expect(announceForAccessibility).toHaveBeenCalledWith('Report received.')
+      expect(announceForAccessibilityMock).toHaveBeenCalledWith('Report received.')
     )
     expect(reports).toEqual([{ reason: 'spam' }])
   })
@@ -862,20 +864,20 @@ it('R07 moves a removed notification target to the stable thread landmark once',
     />
   )
   await waitFor(() =>
-    expect(setAccessibilityFocus).toHaveBeenCalledWith(
+    expect(setAccessibilityFocusMock).toHaveBeenCalledWith(
       nodeHandle(screen.getByTestId('comment-root'))
     )
   )
-  const before = vi.mocked(announceForAccessibility).mock.calls.length
+  const before = announceForAccessibilityMock.mock.calls.length
   visible = false
   await state.refresh(POST_ID)
   await waitFor(() => expect(screen.queryByTestId('comment-root')).toBeNull())
-  expect(setAccessibilityFocus).toHaveBeenLastCalledWith(nodeHandle(sheetTitle()))
-  expect(vi.mocked(announceForAccessibility).mock.calls.slice(before)).toEqual([
+  expect(setAccessibilityFocusMock).toHaveBeenLastCalledWith(nodeHandle(sheetTitle()))
+  expect(announceForAccessibilityMock.mock.calls.slice(before)).toEqual([
     ['Unavailable.'],
   ])
   await state.refresh(POST_ID)
-  expect(vi.mocked(announceForAccessibility).mock.calls.slice(before)).toEqual([
+  expect(announceForAccessibilityMock.mock.calls.slice(before)).toEqual([
     ['Unavailable.'],
   ])
 })
@@ -969,7 +971,7 @@ describe('R46 unsent comment across an unverified-access hide', () => {
     expect(composer).toHaveValue('Half a thought about the coat')
     // The sheet opens on its title, as for any other open.
     await waitFor(() =>
-      expect(setAccessibilityFocus).toHaveBeenLastCalledWith(nodeHandle(sheetTitle()))
+      expect(setAccessibilityFocusMock).toHaveBeenLastCalledWith(nodeHandle(sheetTitle()))
     )
     expect(document.activeElement).not.toBe(composer)
   })
@@ -1171,7 +1173,7 @@ describe('R51 comments sheet with the keyboard open', () => {
     const offset = region.scrollTop
     expect(offset).toBeGreaterThan(0)
     act(() => composer().focus())
-    vi.mocked(setAccessibilityFocus).mockClear()
+    setAccessibilityFocusMock.mockClear()
 
     keyboardShown()
     expect(thread()).not.toBeVisible()
@@ -1183,7 +1185,7 @@ describe('R51 comments sheet with the keyboard open', () => {
     expect(thread()).toBeVisible()
     expect(thread().scrollTop).toBe(offset)
     expect(document.activeElement).toBe(composer())
-    expect(setAccessibilityFocus).not.toHaveBeenCalled()
+    expect(setAccessibilityFocusMock).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -1211,7 +1213,7 @@ describe('R51 comments sheet with the keyboard open', () => {
     await screen.findByTestId('comment-root-long')
     // The modal takes Back (Escape on the web) once its open animation reports it shown.
     await waitFor(() =>
-      expect(setAccessibilityFocus).toHaveBeenCalledWith(nodeHandle(sheetTitle()))
+      expect(setAccessibilityFocusMock).toHaveBeenCalledWith(nodeHandle(sheetTitle()))
     )
     act(() => composer().focus())
     keyboardShown()

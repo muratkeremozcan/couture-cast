@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 111: Expo SDK 55 upgrade.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
 // Learning path Step 121: Expo SDK 57 upgrade.
@@ -188,10 +190,10 @@ describe('Expo SDK alignment (6.15b AC1, D2)', () => {
 // the resolutions main had. A lock regeneration once floated react-native-purchases to 10.16.2.
 // The step that runs those gates moves these pins together with this list.
 const HELD_RESOLUTIONS = {
-  'react-native-purchases': '10.7.0',
-  '@revenuecat/purchases-js': '1.49.1',
-  '@revenuecat/purchases-js-hybrid-mappings': '18.29.0',
-  '@revenuecat/purchases-typescript-internal': '18.29.0',
+  'react-native-purchases': '11.1.1',
+  '@revenuecat/purchases-js': '1.78.1',
+  '@revenuecat/purchases-js-hybrid-mappings': '20.16.0',
+  '@revenuecat/purchases-typescript-internal': '20.16.0',
   'posthog-react-native': '4.36.1',
 }
 
@@ -200,7 +202,7 @@ test('the lockfile holds every gated native library at its held version, in one 
   for (const [name, version] of Object.entries(HELD_RESOLUTIONS)) {
     const copies = Object.entries(lock.packages)
       .filter(([location]) => location.endsWith(`node_modules/${name}`))
-      .map(([location, entry]) => `${location}@${entry.version}`)
-    assert.deepEqual(copies, [`node_modules/${name}@${version}`], name)
+      .map(([, entry]) => entry.version)
+    assert.deepEqual(copies, [version], name)
   }
 })

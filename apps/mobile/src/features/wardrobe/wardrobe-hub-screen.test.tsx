@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 32: Wardrobe onboarding and silhouette setup.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-32-wardrobe-onboarding-and-silhouette-setup
 // Learning path Step 85: Add several photos at once.
@@ -217,7 +219,7 @@ vi.mock('react-native', async (importOriginal) => {
       },
       addEventListener: (
         event: ReactNativeModule.AppStateEvent,
-        listener: (state: ReactNativeModule.AppStateStatus) => void
+        listener: (state?: ReactNativeModule.AppStateStatus) => void
       ) => {
         if (!nativeStyleRuntime.enabled || event !== 'change')
           return actual.AppState.addEventListener(event, listener)

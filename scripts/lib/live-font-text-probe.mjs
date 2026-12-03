@@ -100,6 +100,9 @@ const RECORD_FIELDS = [
   'scrollViewport',
 ].sort()
 const ANSWER_FIELDS = ['elements', 'platform', 'records', 'token', 'version', 'windows']
+const IOS_FOREGROUND_FIELDS = ['elements', 'foreground', ...ANSWER_FIELDS.slice(1)]
+const PROBE_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+
 /**
  * The refusal the native probe answers with instead of windows and records (wire contract r44
  * P3-1): `{ version, token, platform, error: { code, record, kind } }`, `record` the index of the
@@ -262,9 +265,25 @@ function nativeError(answer, { platform, token }) {
   )
 }
 
+function validForeground({ foreground, windows }) {
+  return (
+    sameFields(foreground, ['scene', 'window', 'windowId']) &&
+    [foreground.scene, foreground.window].every(
+      (value) => typeof value === 'string' && PROBE_ID.test(value)
+    ) &&
+    windows.some(
+      (window) => window?.id === foreground.windowId && window.focused === true
+    )
+  )
+}
+
 /** Why the answer's top level breaks the contract, or null. */
 function answerProblem(answer, { platform, token }) {
-  if (!sameFields(answer, ANSWER_FIELDS))
+  const fields =
+    platform === 'ios' && Object.hasOwn(answer ?? {}, 'foreground')
+      ? IOS_FOREGROUND_FIELDS
+      : ANSWER_FIELDS
+  if (!sameFields(answer, fields))
     return `fields ${JSON.stringify(Object.keys(answer ?? {}))}`
   if (answer.version !== TEXT_PROBE_VERSION) return `version ${answer.version}`
   if (answer.token !== token) return `token ${answer.token}, asked ${token}`
@@ -275,6 +294,8 @@ function answerProblem(answer, { platform, token }) {
     !Array.isArray(answer.elements)
   )
     return 'windows, records and elements must be lists'
+  if (fields === IOS_FOREGROUND_FIELDS && !validForeground(answer))
+    return 'foreground must name the focused iOS window and scene'
   return null
 }
 
@@ -502,6 +523,7 @@ export function createTextProbe({
   makeToken = () => `t${Date.now().toString(36)}${randomBytes(4).toString('hex')}`,
   answerMs = TEXT_PROBE_ANSWER_MS,
   callMs = TEXT_PROBE_CALL_MS,
+  validate = validateTextProbeAnswer,
 }) {
   if (!TEXT_PROBE_KINDS[platform])
     fail('live_font_text_probe_invalid', `platform ${platform}`)
@@ -598,7 +620,7 @@ export function createTextProbe({
         } catch (error) {
           fail('live_font_text_probe_invalid', `answer is no JSON: ${error.message}`)
         }
-        return { ...validateTextProbeAnswer(parsed, { platform, token }), asks }
+        return { ...validate(parsed, { platform, token }), asks }
       }
       return fail(
         'live_font_text_probe_missing',

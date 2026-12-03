@@ -83,7 +83,7 @@ export function runOf(env = {}) {
 
 /**
  * The repository-relative proof directory of a leg in `run`, which its artifact uploads. The run
- * keeps every approved evidence path unique (live-font-volatile-proof.mjs needs two runs).
+ * keeps every archived capture and report path unique.
  */
 export function proofDir(leg, run) {
   const { build, screen } = legOf(leg)
@@ -235,6 +235,7 @@ export function reportProblems(text, { build, screen, label, reactNativeVersion 
     ? report.results.map((result) => result?.screen)
     : []
   expect('screens', screens.join(','), screen)
+  expect('verdict.pass', report?.verdict?.pass, true)
   return problems
 }
 

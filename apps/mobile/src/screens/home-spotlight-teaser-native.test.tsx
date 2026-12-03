@@ -67,13 +67,16 @@ vi.mock('@/modules/accessibility-focus', () => ({
     }
   },
 }))
+const setAccessibilityFocusMock = vi.hoisted(() =>
+  vi.fn<typeof ReactNativeModule.AccessibilityInfo.setAccessibilityFocus>()
+)
 vi.mock('react-native', async (importOriginal) => {
   const actual = await importOriginal<typeof ReactNativeModule>()
   return {
     ...actual,
     AccessibilityInfo: {
       ...actual.AccessibilityInfo,
-      setAccessibilityFocus: vi.fn(),
+      setAccessibilityFocus: setAccessibilityFocusMock,
     },
     findNodeHandle: vi.fn(),
     Platform: { ...actual.Platform, OS: 'web' },
@@ -106,7 +109,7 @@ vi.mock('@/src/lib/ritual-cache', async (importOriginal) => {
   }
 })
 
-import { AccessibilityInfo, Platform, findNodeHandle } from 'react-native'
+import { Platform, findNodeHandle } from 'react-native'
 import { screenFocus } from '@/src/test-utils/focus-effect'
 import { server } from '@/src/test-utils/msw/server'
 import { mockRitualResponse } from '@/src/test-utils/msw/handlers'
@@ -169,16 +172,12 @@ function iosFocusHandles() {
 function focusCalls(): number[] {
   return [
     ...osFocus.moves,
-    ...vi
-      .mocked(AccessibilityInfo.setAccessibilityFocus)
-      .mock.calls.map(([handle]) => handle),
+    ...setAccessibilityFocusMock.mock.calls.map(([handle]) => handle),
   ]
 }
 
 function reactNativeFocusCalls(): number[] {
-  return vi
-    .mocked(AccessibilityInfo.setAccessibilityFocus)
-    .mock.calls.map(([handle]) => handle)
+  return setAccessibilityFocusMock.mock.calls.map(([handle]) => handle)
 }
 
 /** The OS puts accessibility focus on `handle`, as VoiceOver reports it. */

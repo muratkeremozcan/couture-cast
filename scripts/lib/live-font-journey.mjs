@@ -10,9 +10,6 @@
 //      captures at once and when settled, makes the update, captures, reverts it, and the
 //      reverted state is the next leg's `before`.
 // The driver turns the report into an exit code with `aggregateVerdict`.
-import fs from 'node:fs'
-import path from 'node:path'
-
 import { assertLiveProvenance, IOS_CONTENT_SIZES } from './live-font-capture.mjs'
 import { attachClipImages } from './live-font-pages.mjs'
 import {
@@ -22,9 +19,7 @@ import {
   clipKeyEntries,
   ellipsizedRecords,
   evaluateLiveFontChange,
-  proposedResidualEntry,
   textProbeSummary,
-  WEATHER_BANNER_MARKER,
 } from './live-font-scale-proof.mjs'
 
 const TABS = ['tab-home', 'tab-community', 'tab-settings']
@@ -64,9 +59,6 @@ export const SCREENS = {
       'community-spotlight',
       'community-sticky-filter-chips',
     ],
-    // The band notice says the local forecast is out of date while the snapshot is over an hour
-    // old; a residual entry approves only with the banner state it was approved with.
-    bannerMarker: WEATHER_BANNER_MARKER,
     controls: TABS,
     probes: [{ id: 'community-new-post-label', sizeSp: 13 }],
   },
@@ -123,35 +115,13 @@ function failure(error) {
   }
 }
 
-// A known residual with no entry approved for this run, in this environment, proposes one.
-const UNAPPROVED = new Set([
-  'live_font_residual_unapproved',
-  'live_font_residual_environment_differs',
-])
-
-function judgeLeg({
-  platform,
-  reactNativeVersion,
-  residualBaseline,
-  timezone,
-  weatherBanner,
-  volatileProofCheck,
-  change,
-}) {
+function judgeLeg(change) {
   try {
-    assertLiveProvenance({ ...change, platform })
-    const result = assertLiveFontProof({
-      reactNativeVersion,
-      residualBaseline,
-      timezone,
-      weatherBanner,
-      volatileProofCheck,
-      ...change,
-    })
+    assertLiveProvenance(change)
+    const result = assertLiveFontProof(change)
     return {
       pass: true,
       verdict: result.verdict,
-      baselineReview: result.baselineReview,
       checks: result.checks,
     }
   } catch (error) {
@@ -161,15 +131,12 @@ function judgeLeg({
     } catch {
       evaluated = {}
     }
-    const leg = {
+    return {
       pass: false,
       ...failure(error),
       verdict: evaluated.verdict ?? null,
       checks: evaluated.checks,
     }
-    if (UNAPPROVED.has(leg.error) && leg.verdict === 'known-residual')
-      leg.residualProposal = proposedResidualEntry(evaluated.checks, change)
-    return leg
   }
 }
 
@@ -189,56 +156,17 @@ function composerGeometry(platform, androidDensity, captures) {
 }
 
 /**
- * The fields that name a residual entry: one entry per leg, run timezone and weather banner. A
- * leg is the platform, the build label, the React Native version the build bundles (read from
- * the test-build marker, so a label reused across an SDK step never borrows the earlier SDK's
- * approval; Story 6.15b AC3), the screen and the scale change.
- */
-const ENTRY_LEG = ['platform', 'build', 'reactNativeVersion', 'screen', 'from', 'to']
-const ENTRY_IDENTITY = [...ENTRY_LEG, 'timezone', 'weatherBanner']
-const sameIdentity = (a, b) =>
-  ENTRY_IDENTITY.every((field) => String(a[field]) === String(b[field]))
-
-/**
- * The baseline entry that judges a leg: the one for its platform, build, bundled React Native
- * version, screen, from, to, timezone and weather banner. Without one, an entry for the same leg in another timezone or
- * banner state (in that order), so the leg reports live_font_residual_environment_differs and
- * proposes the entry for its own environment; undefined when the leg has no entry at all.
- */
-export function residualBaselineFor(entries, leg) {
-  // An entry missing a field (one written before 6.15b has no reactNativeVersion) judges nothing.
-  const sameLeg = entries.filter((entry) =>
-    ENTRY_LEG.every(
-      (field) => entry[field] !== undefined && String(entry[field]) === String(leg[field])
-    )
-  )
-  return (
-    sameLeg.find((entry) => sameIdentity(entry, leg)) ??
-    sameLeg.find((entry) => entry.timezone === leg.timezone) ??
-    sameLeg[0]
-  )
-}
-
-/**
  * Runs one screen's journey. `io` supplies: `cold(scale)` (fresh launch at the scale, settled,
  * with full text), `launch()`, `setScale(scale)`, `navigate()`, `capture(stage, scale)`,
  * `settle(stage, scale)` and `fullText(capture)` for the live launch, and `update()`/`revert()`.
- * `timezone` is the device timezone of the run and `weatherBanner` the banner state it set up; a
- * residual entry approves only in its own. An optional `witness()` records what the device shows
- * when the journey stops on an error (failureWitness).
+ * An optional `witness()` records what the device shows when a journey stops on an error.
  */
 export async function runScreenJourney({
   io,
   platform,
   androidApi,
   name,
-  reactNativeVersion,
-  residualBaselines = [],
-  label,
-  timezone,
-  weatherBanner,
   androidDensity = () => undefined,
-  volatileProofCheck,
 }) {
   const screen = SCREENS[name]
   if (!screen) throw new Error(`live_font_unknown_screen:${name}`)
@@ -321,37 +249,13 @@ export async function runScreenJourney({
         probes: screen.probes,
         requiredControls: screen.controls,
         mount: screen.mount,
-        bannerMarker: screen.bannerMarker,
       }
-      const residualBaseline = residualBaselineFor(residualBaselines, {
-        platform,
-        build: label,
-        reactNativeVersion,
-        screen: name,
-        from,
-        to,
-        timezone,
-        weatherBanner,
-      })
-      const leg = {
-        from,
-        to,
-        ...judgeLeg({
-          platform,
-          androidApi,
-          reactNativeVersion,
-          residualBaseline,
-          timezone,
-          weatherBanner,
-          volatileProofCheck,
-          change,
-        }),
-      }
+      const leg = { from, to, ...judgeLeg(change) }
       if (screen.composer) {
         leg.composer = composerGeometry(platform, androidDensity, [settled, updated])
         if (!leg.composer.pass) leg.pass = false
       }
-      // The cold launches too, so a later volatile proof can name every capture the leg read.
+      // Preserve both live and cold capture identities for the exact leg.
       leg.evidence = {
         before,
         immediate,
@@ -364,24 +268,8 @@ export async function runScreenJourney({
       }
       // Every listed clip names the screenshot of each page it shows on, for review.
       attachClipImages(leg.checks, { settled, updated })
-      if (leg.residualProposal) leg.residualProposal.clipImages = clipImagesOf(leg.checks)
-      if (leg.residualProposal)
-        leg.residualProposal = {
-          platform,
-          build: label,
-          reactNativeVersion,
-          screen: name,
-          from: String(from),
-          to: String(to),
-          timezone,
-          weatherBanner,
-          ...leg.residualProposal,
-          review: {
-            ...leg.residualProposal.review,
-            controlPass:
-              report.controls.length > 0 && report.controls.every((c) => c.pass),
-          },
-        }
+      const clipImages = clipImagesOf(leg.checks)
+      if (Object.keys(clipImages).length) leg.clipImages = clipImages
       report.legs.push(leg)
       earlier.push(before, immediate, settled, updated)
       passed.push(to)
@@ -413,29 +301,54 @@ async function failureWitness(io) {
   }
 }
 
-/**
- * The run passes only when every requested screen finished, visited every scale in its
- * sequence on one launch, passed every growth control, and every leg passed (R4-03).
- */
-export function aggregateVerdict(results, platform) {
+function failedLegReason(screen, leg) {
+  const reason = leg?.error ?? leg?.composer?.error ?? 'failed'
+  return `${screen}: ${leg?.from}->${leg?.to} ${reason}`
+}
+
+function scalePathProblems(result, legs, base, expected) {
   const reasons = []
-  const expected = SCALES[platform].sequence
-  for (const result of results) {
-    if (result.error) reasons.push(`${result.screen}: ${result.error.error}`)
-    const visited = (result.legs ?? []).map((leg) => leg.to)
-    if (JSON.stringify(visited) !== JSON.stringify(expected))
-      reasons.push(
-        `${result.screen}: visited ${visited.join(',') || 'nothing'} of ${expected.join(',')}`
-      )
-    for (const control of result.controls ?? [])
-      if (!control.pass)
-        reasons.push(`${result.screen}: control ${control.scale} ${control.error}`)
-    for (const leg of result.legs ?? [])
-      if (!leg.pass)
-        reasons.push(
-          `${result.screen}: ${leg.from}->${leg.to} ${leg.error ?? leg.composer?.error ?? 'failed'}`
-        )
-  }
+  const scalePath = [base, ...expected]
+  if (JSON.stringify(result.scales) !== JSON.stringify(scalePath))
+    reasons.push(`${result.screen}: invalid declared scale path`)
+  const visited = legs.map((leg) => leg?.to)
+  if (JSON.stringify(visited) !== JSON.stringify(expected))
+    reasons.push(
+      `${result.screen}: visited ${visited.join(',') || 'nothing'} of ${expected.join(',')}`
+    )
+  const from = legs.map((leg) => leg?.from)
+  if (JSON.stringify(from) !== JSON.stringify(scalePath.slice(0, -1)))
+    reasons.push(`${result.screen}: invalid scale transition origins`)
+  return reasons
+}
+
+function screenVerdictProblems(result, base, expected, expectedControls) {
+  const reasons = []
+  const legs = Array.isArray(result.legs) ? result.legs : []
+  const controls = Array.isArray(result.controls) ? result.controls : []
+  if (result.error) reasons.push(`${result.screen}: ${result.error.error}`)
+  reasons.push(...scalePathProblems(result, legs, base, expected))
+  const scales = controls.map((control) => control?.scale)
+  if (JSON.stringify(scales) !== JSON.stringify(expectedControls))
+    reasons.push(
+      `${result.screen}: growth controls ${scales.join(',') || 'none'} of ${expectedControls.join(',')}`
+    )
+  for (const control of controls)
+    if (control?.pass !== true)
+      reasons.push(`${result.screen}: control ${control?.scale} ${control?.error}`)
+  for (const leg of legs)
+    if (leg?.pass !== true || leg.verdict !== 'fixed')
+      reasons.push(failedLegReason(result.screen, leg))
+  return reasons
+}
+
+/** Every requested screen must complete the sequence, growth controls and fixed live legs. */
+export function aggregateVerdict(results, platform) {
+  const { base, sequence } = SCALES[platform]
+  const expectedControls = [...new Set(sequence.filter((scale) => scale !== base))]
+  const reasons = results.flatMap((result) =>
+    screenVerdictProblems(result, base, sequence, expectedControls)
+  )
   if (!results.length) reasons.push('no screen ran')
   return { pass: reasons.length === 0, reasons }
 }
@@ -453,61 +366,11 @@ export function screenRunSteps({ configChange, versionKnown }) {
 }
 
 /**
- * The baselines file a reviewer would commit to approve every unapproved known-residual leg of
- * `results`: the current entries plus one proposal per leg, each with its evidence capture names
- * and, given `dir` (the proof dir relative to the repository), where those captures live, and,
- * given `weatherAging`, how the run aged the forecast. A proposal replaces the current entry with
- * the same identity (platform, build, screen, from, to, timezone, weather banner), so the file
- * keeps one entry per leg and environment; entries for another timezone or banner stay.
- * Null when no leg proposes one.
- */
-/**
- * A proposal's clip keys (clipKeys) with the page screenshots each one's clip shows on, so the
- * reviewer opens the image of every clip an entry lists.
+ * The layout clip keys with the page screenshots on which each one appears.
  */
 export function clipImagesOf(checks) {
   const images = {}
   for (const [entry, key] of clipKeyEntries(checks ?? {}))
     images[key] = [...new Set([...(images[key] ?? []), ...(entry.images ?? [])])]
   return images
-}
-
-export function proposedBaselines(current, results, { dir, weatherAging } = {}) {
-  // A screen that errored before any leg has no legs and proposes nothing.
-  const proposals = results.flatMap((result) =>
-    (result.legs ?? [])
-      .filter((leg) => leg.residualProposal)
-      .map((leg) => ({
-        ...leg.residualProposal,
-        evidence: {
-          ...(dir ? { dir } : {}),
-          ...leg.evidence,
-          ...(weatherAging ? { weatherAging } : {}),
-        },
-      }))
-  )
-  if (proposals.length === 0) return null
-  const kept = current.entries.filter(
-    (entry) => !proposals.some((proposal) => sameIdentity(entry, proposal))
-  )
-  return { ...current, entries: [...kept, ...proposals] }
-}
-
-/**
- * The proof dir `out` relative to the repository at `repoRoot`, for a baseline entry's evidence,
- * or undefined when `out` is the repository itself or lies outside it. Both sides are resolved
- * through symlinks, so a link inside the repository that points out of it counts as outside, and
- * only a whole `..` path segment leaves the repository (a dir named `..cache` stays in). `out`
- * must exist.
- */
-export function proofDirInRepo(repoRoot, out) {
-  const rel = path.relative(fs.realpathSync(repoRoot), fs.realpathSync(out))
-  if (
-    rel === '' ||
-    rel === '..' ||
-    rel.startsWith(`..${path.sep}`) ||
-    path.isAbsolute(rel)
-  )
-    return undefined
-  return rel
 }

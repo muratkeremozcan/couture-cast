@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 111: Expo SDK 55 upgrade.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
 // Learning path Step 119: Expo SDK 56 upgrade.
@@ -21,8 +23,10 @@ import {
   KEY_CHECK,
   MEMORY_RUN,
   SECRET_STEPS,
+  TEST_STORE_BASE_BUILD,
   TEST_STORE_JOB,
   TEST_STORE_RUN,
+  TEST_STORE_UPGRADE_IF,
   UPGRADE_JOB,
   UPGRADE_RUN,
 } from './android-upgrade-workflow.mjs'
@@ -151,6 +155,8 @@ describe('android-test-store', () => {
     const keys = job.steps.findIndex((item) => item.id === 'test_store_keys')
     assert.equal(job.steps[keys].run, KEY_CHECK)
     assert.equal(job.steps[keys + 1].uses, './.github/actions/install')
+    assert.equal(row(job, 'upgrade_base').if, TEST_STORE_UPGRADE_IF)
+    assert.ok(row(job, 'base_build').run.split('\n').includes(TEST_STORE_BASE_BUILD))
     assert.equal(row(job, 'test_store_journey').with.script, TEST_STORE_RUN)
     assert.deepEqual(
       job.steps.find((item) => item.with?.name === ARTIFACTS.testStore.name).with,
@@ -248,7 +254,7 @@ describe('android-test-store', () => {
   })
   rejected('a leg dropped', /one leg each/, (w) => {
     store(w).strategy.matrix.leg = store(w).strategy.matrix.leg.filter(
-      (leg) => leg !== 'debug-upgrade'
+      (leg) => leg !== 'minified-upgrade'
     )
   })
   rejected('legs that cancel each other', /none cancelling another/, (w) => {
@@ -269,6 +275,25 @@ describe('android-test-store', () => {
     /at the commit upgrade-base/,
     (w) => {
       row(store(w), 'base_build').env.UPGRADE_BASE_SHA = '${{ github.sha }}'
+    }
+  )
+  rejected(
+    'only debug-upgrade resolves the paid predecessor',
+    /previous step's commit must exist/,
+    (w) => {
+      row(store(w), 'upgrade_base').if =
+        "${{ !cancelled() && matrix.leg == 'debug-upgrade' }}"
+    }
+  )
+  rejected(
+    'the base always compiles debug even in minified-upgrade',
+    /previous step's build does not execute/,
+    (w) => {
+      const base = row(store(w), 'base_build')
+      base.run = base.run.replace(
+        TEST_STORE_BASE_BUILD,
+        'node scripts/ci/upgrade-builds.mjs test-store-base'
+      )
     }
   )
   rejected(
@@ -371,6 +396,31 @@ describe('android-upgrade', () => {
       'true'
     )
   })
+  rejected('the memory run reuses the retention APK', /measure Release memory/, (w) => {
+    row(upgrade(w), 'memory').with.script = MEMORY_RUN.replace(
+      'memory-head-story68-release.apk',
+      'head-story68-release.apk'
+    )
+  })
+  rejected(
+    'the memory run can start before its candidate build succeeds',
+    /measure Release memory/,
+    (w) => {
+      const run = row(upgrade(w), 'memory')
+      run.if = run.if.replace('memory_candidate_build', 'memory_builds')
+    }
+  )
+  rejected(
+    'the memory candidate step leaves Gradle running',
+    /separate Release memory candidate build/,
+    (w) => {
+      const build = row(upgrade(w), 'memory_candidate_build')
+      build.run = build.run.replace(
+        'bash scripts/ci/stop-gradle-daemons.sh apps/mobile/android',
+        'true'
+      )
+    }
+  )
   rejected('a memory failure ignored by its step', /measure Release memory/, (w) => {
     row(upgrade(w), 'memory')['continue-on-error'] = true
   })

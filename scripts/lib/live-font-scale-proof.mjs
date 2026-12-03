@@ -16,23 +16,15 @@
 // A surviving text tree is what the proof tests, so a recreated Activity or a remounted root
 // gets its own verdict, `restored`, which never counts as a fix. React Native 0.87.0 is the first
 // stable release with commit 45904c8 (text keeping a stale font scale across later commits).
-// From 0.87 the screen must be `fixed`. Below it the oracle records what it sees: `fixed` passes
-// and flags the baseline for review; `known-residual` (heights stale against the cold reference,
-// nothing else wrong) passes only when a reviewed baseline entry for that platform, build,
-// screen, timezone and weather banner lists exactly those stale miss keys, each with its stage
-// (scripts/lib/fixtures/live-font-residual-baselines.json); anything else fails. Required
-// controls must stay on screen in every class.
 //
+// Every live leg must pass every check on SDK 58.
 // F-00i (TD-01): each capture also carries the text layout probe's answer (`textProbe`, see
 // live-font-text-probe.mjs), so clipping is judged by the laid-out text as well as by the box:
 // a text whose content runs past its clip bounds, or that is ellipsized more than at the cold
-// launch at the same scale, is `clipped_by_layout`. Below 0.87 a residual entry may list such a
-// clip exactly (`clippedKeys`, TD-05 as amended 2026-11-14) when it is the stale box's own.
+// launch at the same scale, is `clipped_by_layout`.
 
 import { stitchPlaces } from './live-font-capture.mjs'
 import { INPUT_KINDS, matchTextProbe } from './live-font-text-probe.mjs'
-
-const FIX_VERSION = [0, 87, 0]
 
 /** Height tolerance between two layouts: 2 px on Android, 1 pt on iOS. */
 export const HEIGHT_TOLERANCE = { android: 2, ios: 1 }
@@ -64,18 +56,6 @@ function fail(code, detail) {
   const error = new Error(detail ? `${code}: ${detail}` : code)
   error.code = code
   throw error
-}
-
-/** True when the bundled React Native carries the font-scale layout fix (0.87.0 or above). */
-export function fixExpectedFor(version) {
-  const match = /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$/.exec(String(version ?? ''))
-  if (!match) fail('live_font_rn_version_required', String(version))
-  const parts = match.slice(1, 4).map(Number)
-  for (let index = 0; index < 3; index += 1) {
-    if (parts[index] !== FIX_VERSION[index]) return parts[index] > FIX_VERSION[index]
-  }
-  // A prerelease of 0.87.0 sorts below the stable release the story names.
-  return match[4] === undefined
 }
 
 function interpolate(fromValues, toValues, value) {
@@ -303,7 +283,26 @@ const CLOCK_TEXT = /(?<![\p{L}\p{N}])(?:[1-9]|1[0-2])\u202f(?:AM|PM)(?![\p{L}\p{
  * keeps its testID and its place among that testID's clock texts.
  */
 export const maskClockText = (text) => (CLOCK_TEXT.test(text) ? HOUR_TOKEN : text)
+export const HOUR_TOKEN = '<hour>'
 const maskText = maskClockText
+
+/** Stable text keys for matching hour labels across live and cold layouts. */
+function entryKeys(capture) {
+  const masked = new Map()
+  const hours = new Map()
+  for (const [key, node] of keyed(capture)) {
+    const text = maskText(node.text)
+    if (text === node.text) {
+      masked.set(key, key)
+      continue
+    }
+    const id = node.id ?? ''
+    const index = hours.get(id) ?? 0
+    hours.set(id, index + 1)
+    masked.set(key, `${JSON.stringify([id, text])}#${index}`)
+  }
+  return masked
+}
 
 /**
  * The probe's records of one capture paired with the capture's text keys (matchTextProbe).
@@ -604,30 +603,6 @@ export function captureVolatileKeys(capture, platform) {
         .map((fact) => fact.key)
     ),
   ].sort()
-}
-
-/** The leg's captures a volatile clip is compared across, by stage name. */
-const VOLATILE_STAGES = [
-  'before',
-  'settled',
-  'updated',
-  'coldBefore',
-  'cold',
-  'coldBeforeUpdated',
-  'coldUpdated',
-]
-
-/**
- * Each of a leg's captures (`change`) with its volatile keys: what a residual proposal carries
- * and what a determinism proof must match exactly.
- */
-export function legVolatileKeys(change, platform = change?.platform) {
-  return Object.fromEntries(
-    VOLATILE_STAGES.filter((stage) => change?.[stage]).map((stage) => [
-      stage,
-      captureVolatileKeys(change[stage], platform),
-    ])
-  )
 }
 
 /**
@@ -1144,11 +1119,12 @@ function sameMounts(mounts) {
 }
 
 function identityCheck(platform, stages, earlier = [], mount) {
-  const pids = new Set(stages.map((capture) => String(capture.pid)))
+  const currentLaunch = [...earlier, ...stages]
+  const pids = new Set(currentLaunch.map((capture) => String(capture.pid)))
   const roots = stages.map((capture) => capture.identity?.root)
   const activities = stages.map((capture) => capture.identity?.activity)
   const onCreate = stages.map((capture) => capture.identity?.onCreate)
-  const processKept = pids.size === 1 && !pids.has('undefined')
+  const processKept = pids.size === 1 && [...pids].every((pid) => /^[1-9]\d*$/.test(pid))
   const mounts = roots.map(mountsOf)
   const rootKnown = mountsKnown(mounts, mount)
   const earlierMounts = earlier.map((capture) => mountsOf(capture?.identity?.root))
@@ -1158,11 +1134,28 @@ function identityCheck(platform, stages, earlier = [], mount) {
     (activities.every((value) => typeof value === 'string' && value !== '') &&
       onCreate.every((value) => Number.isInteger(value)))
   const activityKept = new Set(activities).size === 1
+  const scenes = currentLaunch.map((capture) => capture.identity?.scene)
+  const windows = currentLaunch.map((capture) => capture.identity?.window)
+  const sameIdentity = (values) =>
+    values.every((value) => typeof value === 'string' && value !== '') &&
+    new Set(values).size === 1
+  const sceneKept = platform !== 'ios' || sameIdentity(scenes)
+  const windowKept = platform !== 'ios' || sameIdentity(windows)
+
   // A rise in MainActivity onCreate calls is a recreation even if a token read raced it.
   const created =
     nativeKnown && platform === 'android' ? onCreate.at(-1) - onCreate[0] : null
   return {
-    pass: processKept && rootKept && nativeKnown && activityKept && !(created > 0),
+    pass:
+      processKept &&
+      rootKept &&
+      nativeKnown &&
+      activityKept &&
+      sceneKept &&
+      windowKept &&
+      !(created > 0),
+    sceneKept,
+    windowKept,
     processKept,
     rootKnown,
     rootKept,
@@ -1669,17 +1662,6 @@ function markStaleClips(checks) {
 const residualClip = (entry) =>
   entry.reason === 'clipped_by_layout' && entry.key !== null && Boolean(entry.face)
 
-/**
- * Every keyed layout clip of a leg as an entry key: its face (`staleBox:` or `staleContent:`,
- * `noFace:` for a clip that is neither), then `cold:` (settled) or `updated:`, then the key;
- * sorted.
- */
-export function clipKeys(checks) {
-  return clipKeyEntries(checks)
-    .map(([, key]) => key)
-    .sort()
-}
-
 /** Every keyed layout clip of a leg with its entry key (clipKeys), in check order. */
 export function clipKeyEntries(checks) {
   return [
@@ -1742,434 +1724,16 @@ function everyMissStale(checks) {
   return (misses.length > 0 || clips) && misses.every((miss) => miss.stale)
 }
 
-/**
- * An hour-of-day label as the hourly ribbon renders it in English (formatHour in
- * apps/mobile/components/hero/hourly-forecast-ribbon.tsx): an hour from 1 to 12, a narrow no-break
- * space (U+202F), then AM or PM. The labels follow the clock the run starts at, so a residual entry
- * keys them as one token, HOUR_TOKEN, whatever hour they show.
- */
-export const HOUR_LABEL = /^(?:[1-9]|1[0-2])\u202f(?:AM|PM)$/
-export const HOUR_TOKEN = '<hour>'
-
-/**
- * The key each text of a capture has in a residual entry, by its parity key. Hour labels become
- * HOUR_TOKEN, indexed by their place among that testID's hour labels in screen order (top to
- * bottom, then left to right, the order the parity keys count in), so several labels stay
- * distinct and a label that moves along the ribbon gets another index. Every other key is its
- * parity key. The parity measurement itself keeps the full text.
- */
-function entryKeys(capture) {
-  const masked = new Map()
-  const hours = new Map()
-  for (const [key, node] of keyed(capture)) {
-    const text = maskText(node.text)
-    if (text === node.text) {
-      masked.set(key, key)
-      continue
-    }
-    const id = node.id ?? ''
-    const index = hours.get(id) ?? 0
-    hours.set(id, index + 1)
-    masked.set(key, `${JSON.stringify([id, text])}#${index}`)
-  }
-  return masked
-}
-
-/** Each entry key stage: the parity check whose misses it records and the capture they sit on. */
-const STAGES = {
-  cold: { check: 'coldParity', capture: 'settled' },
-  updated: { check: 'postUpdateParity', capture: 'updated' },
-}
-const STAGED_KEY = /^(cold|updated):(.*)$/s
-
-/**
- * Every stale miss of a leg as a residual entry keys it: `cold:` for a cold parity miss (measured
- * on the settled screen), `updated:` for a post-update parity miss (on the updated screen), then
- * the miss key with hour labels masked (entryKeys); sorted, duplicates kept. `captures` holds the
- * leg's `settled` and `updated` captures.
- */
-export function stageKeys(checks, captures) {
-  const keys = []
-  for (const [stage, { check, capture }] of Object.entries(STAGES)) {
-    const misses = checks[check]?.misses ?? []
-    if (!misses.length) continue
-    const masked = entryKeys(captures?.[capture])
-    for (const miss of misses) {
-      const key = masked.get(miss.key)
-      if (key === undefined)
-        fail('live_font_miss_capture_required', `${stage} ${miss.key}`)
-      keys.push(`${stage}:${key}`)
-    }
-  }
-  return keys.sort()
-}
-
-/** The testID an entry key names (`''` for text without one): `cold:["id","text"]#n` gives `id`. */
-const keyId = (key) => {
-  const bare = STAGED_KEY.exec(key)?.[2] ?? key
-  return JSON.parse(bare.slice(0, bare.lastIndexOf('#')))[0]
-}
-
 /** Every stale miss of a leg, cold parity first, duplicates kept. */
 const staleMisses = (checks) => [
   ...checks.coldParity.misses,
   ...(checks.postUpdateParity?.misses ?? []),
 ]
 
-/** The failing growth probe ids of a leg, sorted, duplicates kept. */
-const failingGrowth = (checks) =>
-  checks.growth.probes
-    .filter((probe) => !probe.pass)
-    .map((probe) => probe.probe)
-    .sort()
-
-/** What `run` holds beyond `listed`, and `listed` beyond `run`, as multisets. */
-function multisetDifference(run, listed) {
-  const missing = [...listed].sort()
-  const extra = []
-  // Each run item uses up one listed copy.
-  for (const item of [...run].sort()) {
-    const at = missing.indexOf(item)
-    if (at < 0) extra.push(item)
-    else missing.splice(at, 1)
-  }
-  return { extra, missing }
-}
-
-/** The review facts of an entry that break the six approval rules (TEA, 2026-11-13). */
-function brokenReviewFacts(baseline) {
-  const review = baseline.review ?? {}
-  const staleIds = new Set(baseline.staleKeys.map(keyId))
-  const growthOutside = Array.isArray(review.growthFailing)
-    ? review.growthFailing.filter((id) => !staleIds.has(id))
-    : null
-  return [
-    review.verdict !== 'known-residual' && 'verdict',
-    review.structuralPass !== true && 'structuralPass',
-    review.everyMissStale !== true && 'everyMissStale',
-    review.controlPass !== true && 'controlPass',
-    growthOutside === null && 'growthFailing',
-    growthOutside?.length > 0 && `growthFailing(${growthOutside.join(',')})`,
-    // TD-05 as amended 2026-11-14: the seventh fact.
-    review.clipsStale !== true && 'clipsStale',
-  ].filter(Boolean)
-}
-
-/** An entry from before the TD-05 amendment: it names no clips, not even none, nor clipsStale. */
-const predatesClipAmendment = (baseline) =>
-  baseline.clippedKeys === undefined && baseline.review?.clipsStale === undefined
-
-/** A clip key starts with the face of the bug it shows (faces). */
-const CLIP_FACE = /^(staleBox|staleContent):(.*)$/s
-
 /**
- * A layout clip key split into its face, its stage, node key and, for a record an iOS group took, the
- * record's own `["",text]#n`; null when it is no clip key. Text may hold `>`, so each `]#n>`
- * is tried until both halves read as keys.
+ * The SDK 58 proof requires a complete relayout on the original live screen.
  */
-function splitClipKey(key) {
-  const faced = typeof key === 'string' ? CLIP_FACE.exec(key) : null
-  const staged = faced ? STAGED_KEY.exec(faced[2]) : null
-  if (!staged) return null
-  const face = faced[1]
-  const nodeKey = (text) => {
-    const at = text.lastIndexOf('#')
-    if (at < 0 || !/^\d+$/.test(text.slice(at + 1))) return false
-    try {
-      const named = JSON.parse(text.slice(0, at))
-      return (
-        Array.isArray(named) &&
-        named.length === 2 &&
-        named.every((part) => typeof part === 'string')
-      )
-    } catch {
-      return false
-    }
-  }
-  const rest = staged[2]
-  if (nodeKey(rest)) return { face, stage: staged[1], node: rest, record: null }
-  // TEA ruling r45: a volatile record's key, `volatile:["<region testID>","<text>"]#n`.
-  if (
-    rest.startsWith(VOLATILE_KEY_PREFIX) &&
-    nodeKey(rest.slice(VOLATILE_KEY_PREFIX.length))
-  )
-    return { face, stage: staged[1], node: rest, record: null, volatile: true }
-  for (const cut of rest.matchAll(/\]#\d+>/g)) {
-    const end = cut.index + cut[0].length - 1
-    const [node, record] = [rest.slice(0, end), rest.slice(end + 1)]
-    if (
-      nodeKey(node) &&
-      nodeKey(record) &&
-      JSON.parse(record.slice(0, record.lastIndexOf('#')))[0] === ''
-    )
-      return { face, stage: staged[1], node, record }
-  }
-  return null
-}
-
-/**
- * TD-05 as amended 2026-11-14: why the run's layout clips are not the entry's, or null. The entry
- * must carry `clippedKeys` (even empty), each key naming its face; a `staleBox:` key, by its
- * node, must be in `staleKeys` (a `staleContent:` key's parity passes, so it is in none); and
- * the run's clip keys must equal `clippedKeys` exactly, as a multiset, faces included. The run's
- * clips reach this point only when each shows a face (classify makes any other clip structural).
- */
-/**
- * TEA ruling r47 (r45 P2-1): a volatile key may be listed only when two committed runs prove the
- * region data deterministic. `verify` (createVolatileProofCheck, live-font-volatile-proof.mjs)
- * reads the runs `baseline.volatileProof` names from the repository and recomputes their keys;
- * nothing the entry states is trusted. A run without a verifier approves no volatile key.
- */
-function volatileProofProblem(baseline, captures, verify) {
-  if (typeof verify !== 'function') return 'no volatile proof check in this run'
-  // Each stage's scale in this leg, so a proof run's cold capture must be the same scale's.
-  const scales = Object.fromEntries(
-    VOLATILE_STAGES.filter((stage) => captures?.[stage]).map((stage) => [
-      stage,
-      captures[stage].fontScale,
-    ])
-  )
-  return verify(baseline.volatileProof, legVolatileKeys(captures), scales)
-}
-
-function clipProblem(checks, baseline, captures, verify) {
-  const run = clipKeys(checks)
-  if (!Array.isArray(baseline.clippedKeys))
-    return 'baseline clippedKeys must be a list of clip keys'
-  const bad = baseline.clippedKeys.find((key) => splitClipKey(key) === null)
-  if (bad !== undefined)
-    return `baseline clippedKeys must be a list of clip keys: ${JSON.stringify(bad)}`
-  const volatileKey = baseline.clippedKeys.find((key) => splitClipKey(key).volatile)
-  const unproven =
-    volatileKey === undefined ? null : volatileProofProblem(baseline, captures, verify)
-  if (unproven) return `volatile clipped key ${volatileKey}: ${unproven}`
-  const stale = new Set(baseline.staleKeys)
-  // A first-face clip of a text only later pages show has no parity key, so no stale key can
-  // name it; its record proved it stale (markStaleClips), and the run must clip it so.
-  const pageOnly = new Set(
-    clipKeyEntries(checks)
-      .filter(([entry]) => entry.parityKey === null && entry.face === 'staleBox')
-      .map(([, key]) => key)
-  )
-  // The first face's key is a stale key; the second face's parity passes, so it is not.
-  const notStale = baseline.clippedKeys.find((key) => {
-    const { face, stage, node } = splitClipKey(key)
-    return face === 'staleBox' && !stale.has(`${stage}:${node}`) && !pageOnly.has(key)
-  })
-  if (notStale !== undefined) return `clipped key not in staleKeys: ${notStale}`
-  const { extra, missing } = multisetDifference(run, baseline.clippedKeys)
-  if (extra.length || missing.length)
-    return [
-      extra.length && `clip outside clippedKeys: ${extra[0]}`,
-      missing.length && `clipped key does not clip: ${missing[0]}`,
-      `${extra.length} extra, ${missing.length} missing`,
-    ]
-      .filter(Boolean)
-      .join('; ')
-  return null
-}
-
-/** A leg's volatile keys by stage in one canonical form: stages and keys sorted. */
-export const canonicalVolatileKeys = (byStage) =>
-  JSON.stringify(
-    Object.keys(byStage)
-      .sort()
-      .map((stage) => [stage, [...byStage[stage]].sort()])
-  )
-
-/**
- * Rule 6, keys exact: every failing growth probe is an id `staleKeys` names, the run's failing
- * growth probes equal the entry's `review.growthFailing` (sorted, duplicates kept), and the run's
- * entry keys (stageKeys) equal `staleKeys` exactly. A hand edit carries no headroom, a swap
- * between two unlabeled texts is a new residual, and a key that moves between the cold and the
- * updated stage is one key extra and one missing.
- */
-function exactnessProblem(checks, baseline, captures) {
-  const staleIds = new Set(baseline.staleKeys.map(keyId))
-  const failingProbes = failingGrowth(checks)
-  const growthOutside = failingProbes.filter((id) => !staleIds.has(id))
-  if (growthOutside.length)
-    return `growth fails outside baseline: ${growthOutside.join(',')}`
-  const growth = multisetDifference(failingProbes, baseline.review.growthFailing)
-  if (growth.extra.length || growth.missing.length)
-    return [
-      'growth failing differs from baseline',
-      growth.extra.length && `failing in run only: ${growth.extra.join(',')}`,
-      growth.missing.length && `failing in baseline only: ${growth.missing.join(',')}`,
-    ]
-      .filter(Boolean)
-      .join('; ')
-  const { extra, missing } = multisetDifference(
-    stageKeys(checks, captures),
-    baseline.staleKeys
-  )
-  if (extra.length || missing.length)
-    return [
-      extra.length && `stale key outside baseline: ${extra[0]}`,
-      missing.length && `baseline key no miss hit: ${missing[0]}`,
-      `${extra.length} extra, ${missing.length} missing`,
-    ]
-      .filter(Boolean)
-      .join('; ')
-  return null
-}
-
-/**
- * Why `keys` is no list of entry keys (`cold:` or `updated:`, then `["id","text"]#n`), or null
- * when it is one.
- */
-function staleKeysProblem(keys) {
-  if (!Array.isArray(keys)) return 'baseline staleKeys must be a list of keys'
-  const bad = keys.find((key) => {
-    const staged = typeof key === 'string' ? STAGED_KEY.exec(key) : null
-    if (!staged || !/#\d+$/.test(staged[2])) return true
-    try {
-      const named = JSON.parse(staged[2].slice(0, staged[2].lastIndexOf('#')))
-      return !Array.isArray(named) || typeof named[0] !== 'string'
-    } catch {
-      return true
-    }
-  })
-  return bad === undefined
-    ? null
-    : `baseline staleKeys must be a list of keys: ${JSON.stringify(bad)}`
-}
-
-/**
- * The Community screen's notice while the local forecast is out of date: the view with this
- * testID, holding community.band.unresolved.weather_stale (the proof runs in en-US).
- */
-export const WEATHER_BANNER_MARKER = 'community-band-unresolved'
-export const WEATHER_STALE_TEXT =
-  'Your local forecast is out of date, so you are seeing looks from every climate band.'
-
-/**
- * The weather banner a capture shows: `out-of-date` when the banner view (`marker`) is on screen
- * with the out-of-date text, `none` when neither is, and `other` for anything else (the banner
- * with another reason, or the text without the view).
- */
-export function weatherBannerState(capture, marker = WEATHER_BANNER_MARKER) {
-  const shown = (capture?.controls ?? []).some((control) => control.id === marker)
-  const texts = [
-    ...appNodes(capture).map((node) => node.text),
-    ...(capture?.fullText ?? []).map((key) => JSON.parse(key)[1]),
-  ]
-  const stale = texts.includes(WEATHER_STALE_TEXT)
-  if (!shown && !stale) return 'none'
-  return shown && stale ? 'out-of-date' : 'other'
-}
-
-/**
- * Why the run's environment differs from the one the entry was approved in, or null. The
- * timezone and the weather banner are part of it: an entry without either, or a run without
- * either, approves nothing. `weatherBanner` is the banner state the run set up; on a screen that
- * renders the banner (`captures.bannerMarker`), the leg's before, settled and cold captures must show
- * the entry's state too. The updated capture is left out: the Community update shows every band,
- * and the notice belongs to the viewer's own band only, so it hides the banner by design.
- */
-function environmentProblem(baseline, { timezone, weatherBanner, captures }) {
-  const known = (value) => typeof value === 'string' && value !== ''
-  const same = (a, b) => known(a) && known(b) && a === b
-  if (!same(baseline.timezone, timezone))
-    return `baseline timezone ${baseline.timezone ?? 'missing'}, run timezone ${timezone ?? 'missing'}`
-  if (!same(baseline.weatherBanner, weatherBanner))
-    return `baseline weather banner ${baseline.weatherBanner ?? 'missing'}, run weather banner ${weatherBanner ?? 'missing'}`
-  if (captures?.bannerMarker)
-    for (const stage of ['before', 'settled', 'cold']) {
-      if (!captures[stage]) continue
-      const shown = weatherBannerState(captures[stage], captures.bannerMarker)
-      if (shown !== baseline.weatherBanner)
-        return `baseline weather banner ${baseline.weatherBanner}, ${stage} capture shows ${shown}`
-    }
-  return null
-}
-
-/**
- * A residual passes only as a reviewed baseline entry describes it: approved in the run's
- * timezone and weather banner, with `staleKeys` listing exactly the run's entry keys (stageKeys).
- * Anything else is a new regression until it is reviewed.
- */
-function residualApproved(checks, baseline, environment) {
-  const unapproved = (reason) => ({
-    pass: false,
-    code: 'live_font_residual_unapproved',
-    reason,
-  })
-  if (!baseline) return unapproved('no reviewed baseline')
-  const differs = environmentProblem(baseline, environment)
-  if (differs)
-    return {
-      pass: false,
-      code: 'live_font_residual_environment_differs',
-      reason: differs,
-    }
-  // TEA ruling 2026-11-14: an entry from before the clip amendment approves nothing, whether or
-  // not the run clips; every such entry is proposed again from a run on the F-00i harness.
-  if (predatesClipAmendment(baseline))
-    return unapproved(
-      'entry predates the TD-05 clip amendment (no clippedKeys, no clipsStale) and approves nothing; propose it again from this run'
-    )
-  const shape = staleKeysProblem(baseline.staleKeys)
-  if (shape) return unapproved(shape)
-  // An entry approves only with review facts that meet the six approval rules, so a proposal
-  // committed verbatim with a failing fact approves nothing.
-  const broken = brokenReviewFacts(baseline)
-  if (broken.length)
-    return unapproved(
-      `baseline review facts break the approval rules: ${broken.join(',')}`
-    )
-  const problem =
-    exactnessProblem(checks, baseline, environment.captures) ??
-    clipProblem(checks, baseline, environment.captures, environment.volatileProofCheck)
-  return problem ? unapproved(problem) : { pass: true }
-}
-
-/**
- * TEA, 2026-11-13: what a reviewer needs to approve a known-residual leg, in the baseline entry's
- * own shape. `staleKeys` is exact (stageKeys: every stale miss key with its stage and hour labels
- * masked, sorted, duplicates kept, no headroom), and the facts the six approval rules read ride
- * beside it under `review`; the runner adds the leg's identity, timezone, weather banner and
- * evidence. Approval is then a reviewed diff of the baselines file. `captures` holds the leg's
- * `settled` and `updated` captures.
- */
-export function proposedResidualEntry(checks, captures) {
-  const clips = ['clipping', 'postUpdateClipping'].flatMap((name) =>
-    (checks[name]?.clipped ?? []).filter((entry) => entry.reason === 'clipped_by_layout')
-  )
-  return {
-    staleKeys: stageKeys(checks, captures),
-    // TD-05 as amended 2026-11-14: the run's exact layout clips, none included, and whether
-    // every one is a stale key's own clip with its box at the starting-scale cold height.
-    clippedKeys: clipKeys(checks),
-    // TEA ruling r45: each capture's volatile keys, so two runs' proposals can prove the region
-    // data deterministic (volatileProof) before a volatile key is listed.
-    volatileKeys: legVolatileKeys(captures),
-    review: {
-      verdict: classify(checks),
-      structuralPass: !structural(checks),
-      everyMissStale: everyMissStale(checks),
-      growthFailing: failingGrowth(checks),
-      clipsStale: clips.every(residualClip),
-    },
-  }
-}
-
-/**
- * The proof's pass rule. With the fix bundled the screen must relayout in place. Without it an
- * early correct relayout passes with `baselineReview` set, and a residual passes only within its
- * reviewed baseline, approved in the run's `timezone` and `weatherBanner` (the banner state the
- * run set up); a restored screen or any other failure is red. `change.bannerMarker` names the
- * banner view on a screen that renders it.
- */
-export function assertLiveFontProof({
-  reactNativeVersion,
-  residualBaseline,
-  timezone,
-  weatherBanner,
-  volatileProofCheck,
-  ...change
-}) {
-  const fixExpected = fixExpectedFor(reactNativeVersion)
+export function assertLiveFontProof(change) {
   const result = evaluateLiveFontChange(change)
   // A probe answer that does not pair with the hierarchy judges nothing, at every version.
   if (!result.checks.textProbe.pass)
@@ -2194,27 +1758,9 @@ export function assertLiveFontProof({
       .filter(([, check]) => !check.pass)
       .map(([name]) => name)
       .join(',') || 'none'
-  if (fixExpected && result.verdict !== 'fixed')
+  if (result.verdict !== 'fixed')
     fail('live_font_fix_missing', `verdict ${result.verdict}; failing ${failing()}`)
-  if (!fixExpected && !['fixed', 'known-residual'].includes(result.verdict))
-    fail(
-      'live_font_baseline_unexpected',
-      `verdict ${result.verdict}; failing ${failing()}`
-    )
-  if (!fixExpected && result.verdict === 'known-residual') {
-    const approved = residualApproved(result.checks, residualBaseline, {
-      timezone,
-      weatherBanner,
-      captures: change,
-      volatileProofCheck,
-    })
-    if (!approved.pass) fail(approved.code, approved.reason)
-  }
-  return {
-    ...result,
-    fixExpected,
-    baselineReview: !fixExpected && result.verdict === 'fixed',
-  }
+  return result
 }
 
 /**

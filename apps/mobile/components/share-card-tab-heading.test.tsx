@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 48: Safe branded share-card export.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-48-safe-branded-share-card-export
 import React from 'react'
@@ -12,7 +14,7 @@ vi.mock('react-native', async (original) => {
     ...actual,
     Platform: { ...actual.Platform, OS: 'android' },
     useWindowDimensions: () => ({ width: 400, height: 800, scale: 3, fontScale: 1.5 }),
-    Text: forwardRef<ReactNative.Text, ReactNative.TextProps>((props, ref) => {
+    Text: forwardRef<ReactNative.TextInstance, ReactNative.TextProps>((props, ref) => {
       captured.props.push(props)
       return createElement(actual.Text, { ...props, ref })
     }),

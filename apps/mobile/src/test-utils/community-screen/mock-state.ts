@@ -7,6 +7,11 @@ export const routing = {
   router: { setParams: vi.fn(), push: vi.fn() },
 }
 
+export const mockAccessibility = {
+  announceForAccessibility: vi.fn<(text: string) => void>(),
+  setAccessibilityFocus: vi.fn<(tag: number) => void>(),
+}
+
 export const mockCapture = vi.fn()
 export const mockAnalytics = {
   capture: mockCapture,

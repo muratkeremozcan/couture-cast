@@ -97,6 +97,10 @@ vi.mock('react-native-safe-area-context', async (importOriginal) => {
   )
   return { ...actual, useSafeAreaInsets: () => TEST_SAFE_AREA_INSETS }
 })
+const setAccessibilityFocusMock = vi.hoisted(() =>
+  vi.fn<typeof ReactNativeModule.AccessibilityInfo.setAccessibilityFocus>()
+)
+const alertMock = vi.hoisted(() => vi.fn<typeof ReactNativeModule.Alert.alert>())
 vi.mock('react-native', async (importOriginal) => {
   const actual = await importOriginal<typeof ReactNativeModule>()
   const { recordModalProps } = await vi.importActual<typeof EdgeToEdgeTestUtils>(
@@ -117,11 +121,11 @@ vi.mock('react-native', async (importOriginal) => {
     // unconditionally. Same shape as `wardrobe/capsule-builder-modal.test.tsx`.
     AccessibilityInfo: {
       ...actual.AccessibilityInfo,
-      setAccessibilityFocus: vi.fn(),
+      setAccessibilityFocus: setAccessibilityFocusMock,
     },
     findNodeHandle: vi.fn(),
     // react-native-web's Alert draws nothing; the recorded call is the discard prompt.
-    Alert: { ...actual.Alert, alert: vi.fn() },
+    Alert: { ...actual.Alert, alert: alertMock },
     Platform: { ...actual.Platform, OS: 'web' },
     TouchableOpacity: RecordingTouchable,
   }
@@ -129,7 +133,7 @@ vi.mock('react-native', async (importOriginal) => {
 
 touchableSpy.createElement = createElement
 
-import { AccessibilityInfo, Alert, Platform, findNodeHandle } from 'react-native'
+import { Platform, findNodeHandle } from 'react-native'
 import {
   COMMUNITY_FEED_DISABLED_MESSAGE,
   COMMUNITY_MEDIA_UNAVAILABLE_MESSAGE,
@@ -264,7 +268,7 @@ function SheetHarness() {
  * choice runs the button's own handler, as the native alert does when it is tapped.
  */
 function discardPrompt() {
-  const alert = vi.mocked(Alert.alert)
+  const alert = alertMock
   expect(alert, 'one discard prompt').toHaveBeenCalledTimes(1)
   const [title, message, buttons = []] = alert.mock.calls[0]!
   expect(title).toBe(enUS.community.compose.discardTitle)
@@ -739,9 +743,7 @@ describe('CommunityPostSheet (Story 6.1)', () => {
 
     // Focus containment starts by moving the reader in; react-native-web's own
     // trap does this on web, so the explicit move is native-only.
-    await waitFor(() =>
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledWith(73)
-    )
+    await waitFor(() => expect(setAccessibilityFocusMock).toHaveBeenCalledWith(73))
   })
 
   it('6.1-MOB-076 says why an allocate was refused instead of leaking the SDK wording', async () => {
@@ -806,7 +808,7 @@ describe('CommunityPostSheet (Story 6.1)', () => {
     await dragFrom(handle, { dy: LAYER_SWIPE_CLOSE_PX + 40 })
     expect(onClose).toHaveBeenCalledTimes(1)
     // An empty draft has nothing to lose, so it closes at once.
-    expect(Alert.alert).not.toHaveBeenCalled()
+    expect(alertMock).not.toHaveBeenCalled()
   })
 
   it('[Codex 7.11 #3] [7.11-NAT-032] a swipe on a dirty draft asks first; Keep editing keeps the sheet and the draft', async () => {
@@ -875,7 +877,7 @@ describe('CommunityPostSheet (Story 6.1)', () => {
       dy: LAYER_SWIPE_CLOSE_PX + 40,
     })
     expect(onClose).not.toHaveBeenCalled()
-    expect(Alert.alert).not.toHaveBeenCalled()
+    expect(alertMock).not.toHaveBeenCalled()
 
     await waitFor(() => expect(onPublished).toHaveBeenCalledTimes(1))
     expect(screen.queryByTestId('community-publish-error')).toBeNull()

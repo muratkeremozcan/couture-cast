@@ -1,7 +1,9 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 46: Home spotlight teaser.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-46-home-spotlight-teaser
 // Story 6.7: the InfoBanner contract the Community spotlight notice relies on.
-import { createRef } from 'react'
+import { createRef, type ComponentRef } from 'react'
 import type { View } from 'react-native'
 import { act, screen } from '@testing-library/react'
 import { render } from 'vitest-browser-react'
@@ -21,7 +23,7 @@ describe('6.7 InfoBanner', () => {
   })
 
   it('6.7-MOB-042 forwards its ref to the message node a caller moves focus to', async () => {
-    const ref = createRef<View>()
+    const ref = createRef<ComponentRef<typeof View>>()
     await render(<InfoBanner ref={ref} message="Look unavailable." />)
     const message = screen.getByTestId('deep-link-info-banner-message')
     expect(ref.current).toBe(message)

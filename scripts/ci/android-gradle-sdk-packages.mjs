@@ -27,7 +27,7 @@ const repository = fileURLToPath(new URL('../../', import.meta.url))
  * The CMake version the Android Gradle plugin uses for a cmake block that names none, by the
  * plugin's major version (its SdkConstants default). A new major fails here until it is checked.
  */
-export const AGP_DEFAULT_CMAKE = { 8: '3.22.1' }
+export const AGP_DEFAULT_CMAKE = { 8: '3.22.1', 9: '3.22.1' }
 
 /** One `name = "value"` entry of the catalog's [versions] table. */
 function catalogVersion(catalog, name, file) {
@@ -118,7 +118,9 @@ export function gradleSdkPackages({
     `ndk;${ndk}`,
     ...cmakeVersions(gradleFiles, agp).map((version) => `cmake;${version}`),
     `build-tools;${buildTools}`,
-    `platforms;android-${compileSdk}`,
+    // API 37 is published as android-37.0 in the SDK repository. Earlier catalogs in
+    // the pinned predecessor and memory-control checkouts use whole-number packages.
+    `platforms;android-${compileSdk === '37' ? '37.0' : compileSdk}`,
   ]
 }
 

@@ -1,8 +1,16 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 111: Expo SDK 55 upgrade.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { resolveUpgradeBase, upgradeBase } from './upgrade-base.mjs'
+import {
+  resolveSdk58UpgradeBase,
+  resolveUpgradeBase,
+  SDK_54_RELEASE,
+  SDK_57_CARRY,
+  upgradeBase,
+} from './upgrade-base.mjs'
 
 const A = 'a'.repeat(40)
 const B = 'b'.repeat(40)
@@ -57,5 +65,34 @@ test('a shallow checkout without origin/main fails instead of guessing', () => {
   assert.throws(
     () => resolveUpgradeBase({ spawn }),
     /upgrade_base_git_failed:merge-base:128/
+  )
+})
+
+test('SDK 58 selects the pinned SDK 57 carry or the distinct SDK 54 direct-upgrade base', () => {
+  const manifest = (expo) => JSON.stringify({ dependencies: { expo } })
+  const answers = {
+    [`show ${A}:apps/mobile/package.json`]: manifest('58.0.25'),
+    [`show ${SDK_57_CARRY}:apps/mobile/package.json`]: manifest('57.0.34'),
+    [`show ${SDK_54_RELEASE}:apps/mobile/package.json`]: manifest('~54.0.36'),
+    [`merge-base --is-ancestor ${SDK_57_CARRY} ${A}`]: '',
+    [`merge-base --is-ancestor ${SDK_54_RELEASE} ${A}`]: '',
+  }
+  assert.deepEqual(resolveSdk58UpgradeBase({ head: A, spawn: gitStub(answers) }), {
+    head: A,
+    base: SDK_57_CARRY,
+  })
+  assert.deepEqual(
+    resolveSdk58UpgradeBase({ head: A, fromSdk54: true, spawn: gitStub(answers) }),
+    { head: A, base: SDK_54_RELEASE }
+  )
+  delete answers[`merge-base --is-ancestor ${SDK_57_CARRY} ${A}`]
+  assert.throws(
+    () => resolveSdk58UpgradeBase({ head: A, spawn: gitStub(answers) }),
+    /upgrade_base_git_failed:merge-base/
+  )
+  answers[`show ${SDK_57_CARRY}:apps/mobile/package.json`] = manifest('56.0.24')
+  assert.throws(
+    () => resolveSdk58UpgradeBase({ head: A, spawn: gitStub(answers) }),
+    /upgrade_base_sdk_mismatch/
   )
 })
