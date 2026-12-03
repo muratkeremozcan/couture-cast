@@ -90,20 +90,42 @@ export function androidUpdatedInPlace(before, after) {
 
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-/** How many jobs `dumpsys jobscheduler` lists for the package's own services. */
+/** The UID/job and service of each registered job owned by the package. */
+export function scheduledJobEntries(dumpsys, pkg) {
+  const job = new RegExp(
+    `^[ \\t]*JOB #(\\S+/\\d+):[ \\t]+\\S+[ \\t]+(${escape(pkg)}/\\S+)`,
+    'gm'
+  )
+  return Array.from(String(dumpsys ?? '').matchAll(job), ([, id, service]) => ({
+    id,
+    service,
+  }))
+}
+
 export function scheduledJobs(dumpsys, pkg) {
-  const job = new RegExp(`^\\s*JOB #\\S+: \\S+ ${escape(pkg)}/\\S+`, 'gm')
-  return (String(dumpsys ?? '').match(job) ?? []).length
+  return scheduledJobEntries(dumpsys, pkg).length
 }
 
 /** The ritual task's registration carried over: jobs before the update, and still after it. */
 export function backgroundTaskRetained(before, after, pkg) {
-  const was = scheduledJobs(before, pkg)
-  const is = scheduledJobs(after, pkg)
-  if (was === 0) return { pass: false, detail: 'the previous build registered no job' }
-  if (is === 0)
-    return { pass: false, detail: `${was} job(s) before the update, none after` }
-  return { pass: true, detail: `${was} job(s) before the update, ${is} after` }
+  const was = scheduledJobEntries(before, pkg)
+  const is = scheduledJobEntries(after, pkg)
+  if (was.length === 0)
+    return { pass: false, detail: 'the previous build registered no job' }
+  if (is.length === 0)
+    return { pass: false, detail: `${was.length} job(s) before the update, none after` }
+  const missing = was.find(
+    ({ id, service }) => !is.some((job) => job.id === id && job.service === service)
+  )
+  if (missing)
+    return {
+      pass: false,
+      detail: `job identity missing after update: ${missing.id} ${missing.service}`,
+    }
+  return {
+    pass: true,
+    detail: `${was.length} job(s) retained after update, ${is.length} total`,
+  }
 }
 
 /** The app's data container (`simctl get_app_container <udid> <id> data`) did not change. */

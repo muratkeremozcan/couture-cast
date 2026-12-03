@@ -292,12 +292,14 @@ function latestAppExit(output, appId) {
     .split(/^\s*ApplicationExitInfo #\d+:/m)
     .slice(1)) {
     if (/\bprocess=(\S+)/.exec(item)?.[1] !== appId) continue
-    const timestamp = /\btimestamp=([\d.: -]+)/.exec(item)?.[1].trim()
+    const timestamp =
+      /\btimestamp=(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3})(?=\s|$)/.exec(item)?.[1]
     const pid = /\bpid=(\d{1,10})\b/.exec(item)?.[1]
     const reason = /\breason=(\d{1,3})\b(?: \(([A-Z_ ]{1,40})\))?/.exec(item)
     if (!timestamp || !pid || !reason) continue
     return {
       key: `${timestamp}/${pid}`,
+      timestamp,
       pid: Number(pid),
       reason: Number(reason[1]),
       reasonName: reason[2] ?? null,
@@ -329,7 +331,12 @@ export function minifiedStartupFailure({
   const current = latestAppExit(currentExit, appId)
   const exit =
     previousExit !== null && current && current.key !== previous?.key
-      ? { pid: current.pid, reason: current.reason, reasonName: current.reasonName }
+      ? {
+          timestamp: current.timestamp,
+          pid: current.pid,
+          reason: current.reason,
+          reasonName: current.reasonName,
+        }
       : null
   return { launch, focusedActivity, exit }
 }

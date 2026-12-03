@@ -19,8 +19,9 @@
 // Android: the base debug client (pinned test key) signs in on the base Metro, the base Release
 // build goes over it and keeps the session (a fresh Release sign-in timed out in two of three
 // runs), then on that Release build the member picks a language and the dark appearance, opens
-// Home (the ritual cache) and the ritual task registers with WorkManager. The head Release build
-// goes over it, and before it first runs the install times and the scheduled job are read.
+// Home (the ritual cache). Reopen the base with the API paused to prove the cache persisted, then
+// sample its WorkManager registration. Install the head in place and compare the package times
+// and the job identities before launching it.
 // iOS simulator: the base Release build is installed, launched and signed in directly, as
 // ios-live-font does; the simulator registers no background task (R2-01), so it checks the scene
 // (back from the background) and a deep link instead.
@@ -39,6 +40,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { setImmediate as yieldToSignals } from 'node:timers/promises'
 import { androidAdbBinary } from './lib/android-adb-binary.mjs'
 import { createSyncMaestro } from './lib/maestro-driver-sync.mjs'
 import {
@@ -47,6 +49,7 @@ import {
   iosContainerRetained,
   iosPhotoAccess,
   retentionVerdict,
+  scheduledJobEntries,
   scheduledJobs,
   upgradeFlowEnv,
 } from './lib/upgrade-retention.mjs'
@@ -118,8 +121,8 @@ const catalog = (name) =>
   )
 const flowEnv = upgradeFlowEnv({ locale, appId, platform, catalog })
 
-/** One flow of maestro/upgrade/, its debug output kept in the evidence directory. */
-function flow(name) {
+/** One Maestro flow, its debug output kept in the evidence directory. */
+function flow(name, suite = 'upgrade') {
   maestroRun(
     [
       '--device',
@@ -128,7 +131,7 @@ function flow(name) {
       '--debug-output',
       path.join(out, 'maestro', `${Date.now()}-${name}`),
       ...Object.entries(flowEnv).flatMap(([key, value]) => ['-e', `${key}=${value}`]),
-      path.join(root, 'maestro/upgrade', `${name}.yaml`),
+      path.join(root, 'maestro', suite, `${name}.yaml`),
     ],
     { timeout: 420_000 }
   )
@@ -216,22 +219,65 @@ const pause = (ms) => spawnSync('sleep', [String(ms / 1000)])
 
 /**
  * Pauses the owned API (scripts/run-story68-native.mjs serve records its pid), so the app's ritual
- * request gets no answer; the returned function resumes it, and so does the exit hook.
+ * request gets no answer. The returned function and shutdown hooks resume it.
  */
 function pauseApi() {
-  const { apiPid } = JSON.parse(
+  const { apiPid, harnessPid } = JSON.parse(
     fs.readFileSync(path.join(harnessDir, 'owned-processes.json'), 'utf8')
   )
-  if (!Number.isInteger(apiPid)) throw new Error('upgrade_api_pid_required')
+  if (
+    !Number.isSafeInteger(apiPid) ||
+    apiPid <= 1 ||
+    apiPid === process.pid ||
+    !Number.isSafeInteger(harnessPid) ||
+    harnessPid <= 1 ||
+    apiPid === harnessPid
+  )
+    throw new Error('upgrade_api_pid_required')
+  const command = run('ps', ['-ww', '-p', String(apiPid), '-o', 'ppid=', '-o', 'args='], {
+    timeout: 2_000,
+    tolerate: true,
+  }).trim()
+  const owner = /^(\d+)[ \t]+(.+)$/.exec(command)
+  if (
+    Number(owner?.[1]) !== harnessPid ||
+    owner?.[2] !== `${process.execPath} scripts/lib/story68-api-entry.mjs`
+  )
+    throw new Error('upgrade_api_process_not_owned')
+  let paused = false
+  const removeHooks = () => {
+    process.removeListener('exit', resume)
+    process.removeListener('SIGINT', onInterrupt)
+    process.removeListener('SIGTERM', onTerminate)
+  }
   const resume = () => {
+    removeHooks()
+    if (!paused) return
+    paused = false
     try {
       process.kill(apiPid, 'SIGCONT')
     } catch {
       // Gone already: the exit check of the job's services reports it.
     }
   }
+  const onInterrupt = () => {
+    resume()
+    process.exit(130)
+  }
+  const onTerminate = () => {
+    resume()
+    process.exit(143)
+  }
   process.once('exit', resume)
-  process.kill(apiPid, 'SIGSTOP')
+  process.once('SIGINT', onInterrupt)
+  process.once('SIGTERM', onTerminate)
+  try {
+    process.kill(apiPid, 'SIGSTOP')
+    paused = true
+  } catch (error) {
+    removeHooks()
+    throw error
+  }
   return resume
 }
 
@@ -250,10 +296,10 @@ const report = {
   steps: [],
   observations: {},
 }
-const step = (name, fn) => {
+const step = async (name, fn) => {
   const started = Date.now()
   try {
-    const value = fn()
+    const value = await fn()
     report.steps.push({
       name,
       pass: true,
@@ -266,9 +312,9 @@ const step = (name, fn) => {
   }
 }
 /** One retained item, observed; a failure is recorded, never thrown. */
-const observe = (item, fn) => {
+const observe = async (item, fn) => {
   try {
-    const seen = fn()
+    const seen = await fn()
     report.observations[item] = seen ?? { pass: true, detail: 'flow passed' }
   } catch (error) {
     report.observations[item] = { pass: false, detail: error.message.slice(0, 900) }
@@ -279,33 +325,63 @@ const viaFlow = (name) => () => {
   return { pass: true, detail: `maestro/upgrade/${name}.yaml passed` }
 }
 
-function ritualWithApiPaused(launch) {
+async function withPausedApi(action) {
   const resume = pauseApi()
   try {
-    launch()
-    flow('home-ritual')
-    return { pass: true, detail: 'Home showed the ritual with the API paused' }
+    return await action()
   } finally {
+    // A signal during spawnSync can only run its listener once control returns to the loop.
+    await yieldToSignals()
     resume()
   }
 }
 
-function android() {
+function ritualWithApiPaused(launch) {
+  return withPausedApi(async () => {
+    launch()
+    await yieldToSignals()
+    flow('home-ritual')
+    return { pass: true, detail: 'Home showed the ritual with the API paused' }
+  })
+}
+
+async function android() {
   const jobs = () => adb('shell', 'dumpsys', 'jobscheduler')
   const packageDump = () => adb('shell', 'dumpsys', 'package', appId)
-  const start = () => adb('shell', 'am', 'start', '-n', `${appId}/.MainActivity`)
-  step('fresh-device', () =>
+  const start = () => adb('shell', 'am', 'start', '-W', '-n', `${appId}/.MainActivity`)
+  const cachedRitual = async () => {
+    start()
+    await yieldToSignals()
+    flow('cached-ritual')
+    return {
+      pass: true,
+      detail: 'Home showed the signed-in member’s outfit with the API paused',
+    }
+  }
+  const fromTabs = (observeItem) => () => {
+    flow('open-app', 'story65')
+    return observeItem()
+  }
+  await step('fresh-device', () =>
     run(adbBinary, ['-s', device, 'uninstall', appId], { tolerate: true })
   )
-  step('base-debug-install', () => adb('install', baseDebug))
-  step('base-debug-open', () => harness('open'))
-  step('base-debug-signin', () => harness('signin'))
-  step('base-release-install', () => adb('install', '-r', base))
-  step('base-release-use', () => {
+  await step('base-debug-install', () => adb('install', baseDebug))
+  await step('base-debug-open', () => harness('open'))
+  await step('base-debug-signin', () => harness('signin'))
+  await step('base-release-install', () => adb('install', '-r', base))
+  await step('base-release-use', () => {
     start()
     flow('prepare')
   })
-  const jobsBefore = step('base-task-registered', () => {
+  report.baselineRitualCache = await step('base-offline-ritual-cache', () =>
+    withPausedApi(async () => {
+      // Prove a cold read from disk. Any jobs this stop clears are sampled after reopening.
+      adb('shell', 'am', 'force-stop', appId)
+      await yieldToSignals()
+      return cachedRitual()
+    })
+  )
+  const jobsBefore = await step('base-task-registered', () => {
     for (let waited = 0; waited <= 180_000; waited += 5_000) {
       const listed = jobs()
       if (scheduledJobs(listed, appId) > 0) return listed
@@ -313,37 +389,41 @@ function android() {
     }
     throw new Error('upgrade_task_not_registered: no job for the app after 180 s')
   })
-  const packageBefore = step('base-package', packageDump)
-  step('head-release-install', () => {
-    adb('shell', 'am', 'force-stop', appId)
-    adb('install', '-r', head)
-  })
-  observe('install', () => androidUpdatedInPlace(packageBefore, packageDump()))
-  observe('backgroundTask', () => backgroundTaskRetained(jobsBefore, jobs(), appId))
-  observe('ritualCache', () =>
-    ritualWithApiPaused(() => {
-      adb('shell', 'am', 'force-stop', appId)
-      start()
+  const packageBefore = await step('base-package', packageDump)
+  await withPausedApi(async () => {
+    // The package replacement itself restarts the app. Force-stop would erase scheduled jobs.
+    // Keep the API paused from before replacement until the candidate proves the offline read.
+    await step('head-release-install', () => adb('install', '-r', head))
+    await yieldToSignals()
+    await observe('install', () => androidUpdatedInPlace(packageBefore, packageDump()))
+    await observe('backgroundTask', () => {
+      const jobsAfter = jobs()
+      report.backgroundTaskJobs = {
+        before: scheduledJobEntries(jobsBefore, appId),
+        after: scheduledJobEntries(jobsAfter, appId),
+      }
+      return backgroundTaskRetained(jobsBefore, jobsAfter, appId)
     })
-  )
-  observe('session', viaFlow('session'))
-  observe('locale', viaFlow('locale'))
-  observe('theme', viaFlow('theme'))
-  observe('photoSave', realPngSave)
+    await observe('ritualCache', cachedRitual)
+  })
+  await observe('session', viaFlow('session'))
+  await observe('locale', fromTabs(viaFlow('locale')))
+  await observe('theme', fromTabs(viaFlow('theme')))
+  await observe('photoSave', fromTabs(realPngSave))
 }
 
-function ios() {
+async function ios() {
   const container = () => simctl('get_app_container', device, appId, 'data').trim()
-  step('fresh-device', () =>
+  await step('fresh-device', () =>
     run('xcrun', ['simctl', 'uninstall', device, appId], { tolerate: true })
   )
-  step('base-release-install', () => simctl('install', device, base))
-  step('base-release-signin', () => {
+  await step('base-release-install', () => simctl('install', device, base))
+  await step('base-release-signin', () => {
     simctl('launch', device, appId)
     harness('signin')
   })
-  step('base-release-use', () => flow('prepare'))
-  const photosBefore = step('base-photos-add-only', () => {
+  await step('base-release-use', () => flow('prepare'))
+  const photosBefore = await step('base-photos-add-only', () => {
     run('xcrun', ['simctl', 'privacy', device, 'revoke', 'photos', appId], {
       tolerate: true,
     })
@@ -353,27 +433,27 @@ function ios() {
       throw new Error(`upgrade_photos_setup: ${JSON.stringify(grants)}`)
     return grants
   })
-  const containerBefore = step('base-container', container)
-  step('head-release-install', () => {
+  const containerBefore = await step('base-container', container)
+  await step('head-release-install', () => {
     run('xcrun', ['simctl', 'terminate', device, appId], { tolerate: true })
     simctl('install', device, head)
   })
-  observe('install', () => iosContainerRetained(containerBefore, container()))
-  observe('ritualCache', () =>
+  await observe('install', () => iosContainerRetained(containerBefore, container()))
+  await observe('ritualCache', () =>
     ritualWithApiPaused(() => {
       run('xcrun', ['simctl', 'terminate', device, appId], { tolerate: true })
       simctl('launch', device, appId)
     })
   )
-  observe('session', viaFlow('session'))
-  observe('scene', () => {
+  await observe('session', viaFlow('session'))
+  await observe('scene', () => {
     simctl('launch', device, 'com.apple.Preferences')
     pause(3_000)
     simctl('launch', device, appId)
     flow('resume')
     return { pass: true, detail: 'back from the background to Home' }
   })
-  observe('deepLink', () => {
+  await observe('deepLink', () => {
     simctl('openurl', device, `${scheme}://settings-language`)
     flow('deep-link')
     return {
@@ -381,9 +461,9 @@ function ios() {
       detail: `${scheme}://settings-language opened the language screen`,
     }
   })
-  observe('locale', viaFlow('locale'))
-  observe('theme', viaFlow('theme'))
-  observe('photoGrant', () => {
+  await observe('locale', viaFlow('locale'))
+  await observe('theme', viaFlow('theme'))
+  await observe('photoGrant', () => {
     const after = iosPhotoGrants()
     const pass = after.addOnly && !after.read
     return {
@@ -391,8 +471,8 @@ function ios() {
       detail: `before ${JSON.stringify(photosBefore)}, after ${JSON.stringify(after)}`,
     }
   })
-  observe('photoSave', realPngSave)
-  observe('photoDenied', () => {
+  await observe('photoSave', realPngSave)
+  await observe('photoDenied', () => {
     // Revoking a grant ends the app on iOS; it is opened again before the composer.
     simctl('privacy', device, 'revoke', 'photos-add', appId)
     run('xcrun', ['simctl', 'terminate', device, appId], { tolerate: true })
@@ -413,8 +493,8 @@ function ios() {
 const started = Date.now()
 let error
 try {
-  if (platform === 'android') android()
-  else ios()
+  if (platform === 'android') await android()
+  else await ios()
 } catch (caught) {
   // A step before the update failed: nothing after it was observed, and the verdict says so.
   error = caught.message.split(':')[0]

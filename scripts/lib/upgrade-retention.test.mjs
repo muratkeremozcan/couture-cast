@@ -6,8 +6,13 @@
 // Story 6.15b review finding 7 (spec-6-15 D13): what counts as retained after the head's Release
 // build is installed over the previous step's.
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { describe, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { parseAllDocuments } from 'yaml'
 import {
   RETAINED,
   androidPackageTimes,
@@ -21,6 +26,7 @@ import {
 } from './upgrade-retention.mjs'
 
 const PKG = 'com.couturecast.story68'
+const JOB_SERVICE = PKG + '/androidx.work.impl.background.systemjob.SystemJobService'
 const pkg = (first, last) =>
   [
     'Packages:',
@@ -37,6 +43,344 @@ const jobs = (...owners) =>
         `  JOB #u0a190/${i + 1}: 4b6a7f${i} ${owner}/androidx.work.impl.background.systemjob.SystemJobService`
     ),
   ].join('\n')
+
+/** Run the production Android command path without using a device or signalling a host process. */
+function runAndroidUpgrade(
+  t,
+  {
+    noBaseCache = false,
+    lostJob = false,
+    changedJob = false,
+    apiPid = 424242,
+    harnessPid = 424243,
+    processOwner = 'owned',
+    failedPause = false,
+    interrupt = null,
+    interruptAtPause = false,
+  } = {}
+) {
+  const area = fs.mkdtempSync(path.join(os.tmpdir(), 'upgrade-retention-test-'))
+  t.after(() => fs.rmSync(area, { recursive: true, force: true }))
+  const traceFile = path.join(area, 'trace.jsonl')
+  fs.writeFileSync(
+    path.join(area, 'owned-processes.json'),
+    JSON.stringify({ apiPid, harnessPid })
+  )
+  const preload = path.join(area, 'commands.mjs')
+  const fixture = {
+    traceFile,
+    apiPid,
+    harnessPid,
+    processOwner,
+    appId: PKG,
+    noBaseCache,
+    lostJob,
+    changedJob,
+    failedPause,
+    interrupt,
+    interruptAtPause,
+    basePackage: pkg('2026-12-02 03:10:00', '2026-12-02 03:12:00'),
+    headPackage: pkg('2026-12-02 03:10:00', '2026-12-02 03:20:00'),
+    jobs: jobs(PKG, 'com.google.android.gms'),
+    replacementJobs: jobs(PKG, 'com.google.android.gms').replace(
+      'u0a190/1:',
+      'u0a190/615:'
+    ),
+    foreignJobs: jobs('com.google.android.gms'),
+  }
+  fs.writeFileSync(
+    preload,
+    `
+    import fs from 'node:fs'
+    import path from 'node:path'
+    import cp from 'node:child_process'
+    import { syncBuiltinESMExports } from 'node:module'
+    const fixture = ${JSON.stringify(fixture)}
+    const record = (name) => fs.appendFileSync(fixture.traceFile, JSON.stringify(name) + '\\n')
+    const ok = (stdout = '') => ({ status: 0, stdout, stderr: '' })
+    let candidate = false
+    let scheduled = false
+    let driverInstalled = false
+    const killSelf = process.kill.bind(process, process.pid)
+    const spawnSync = cp.spawnSync
+    process.kill = (pid, signal) => {
+      if (pid !== fixture.apiPid || !['SIGSTOP', 'SIGCONT'].includes(signal))
+        throw new Error('unexpected signal target')
+      record(signal)
+      if (fixture.failedPause && signal === 'SIGSTOP') {
+        throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' })
+      }
+      if (fixture.interruptAtPause && signal === 'SIGSTOP') {
+        record('interrupt:' + fixture.interrupt)
+        killSelf(fixture.interrupt)
+        spawnSync('sleep', ['0.05'])
+      }
+      return true
+    }
+    cp.spawnSync = (bin, args, options) => {
+      if (bin === 'ps') {
+        const expected = ['-ww', '-p', String(fixture.apiPid), '-o', 'ppid=', '-o', 'args=']
+        if (JSON.stringify(args) !== JSON.stringify(expected) || options.timeout !== 2000)
+          throw new Error('unexpected process ownership command')
+        record('process:api-owner')
+        if (fixture.processOwner === 'missing') return { status: 1, stdout: '', stderr: '' }
+        const owner = fixture.processOwner === 'wrong parent' ? 424244 : fixture.harnessPid
+        const entry = 'scripts/lib/story68-api-entry.mjs'
+        const command = process.execPath + ' ' + entry
+        const argv = fixture.processOwner === 'wrong command' ? command + '.lookalike' : command
+        return ok('    ' + owner + ' ' + argv + '\\n')
+      }
+      if (args[0] === 'scripts/run-story68-native.mjs') {
+        record('harness:' + args[1] + (args[1] === 'flow' ? ':' + args[args.indexOf('--flow') + 1] : ''))
+        return ok()
+      }
+      if (args.at(-1)?.endsWith('.yaml')) {
+        driverInstalled = true
+        const flow = args.at(-1).split('/').slice(-2).join('/')
+        record('flow:' + flow)
+        if (!candidate && flow === 'upgrade/cached-ritual.yaml') {
+          if (fixture.interrupt && !fixture.interruptAtPause) {
+            record('interrupt:' + fixture.interrupt)
+            // Deliver the kernel signal while the runner is in a synchronous command.
+            killSelf(fixture.interrupt)
+            spawnSync('sleep', ['0.05'])
+          }
+          if (fixture.noBaseCache)
+            return { status: 1, stdout: '', stderr: 'cached member outfit absent' }
+        }
+        return ok()
+      }
+      if (path.basename(bin) !== 'adb') throw new Error('unexpected fixture command ' + bin)
+      const command = args.slice(2).join(' ')
+      if (command.startsWith('install ')) {
+        candidate = path.basename(args.at(-1)) === 'head.apk'
+        if (candidate && fixture.lostJob) scheduled = false
+        record('adb:' + args.slice(2, -1).join(' ') + ' ' + path.basename(args.at(-1)))
+      }
+      if (command === 'shell am force-stop ' + fixture.appId) {
+        scheduled = false
+        record('app:force-stop')
+      }
+      if (command === 'shell am start -W -n ' + fixture.appId + '/.MainActivity') {
+        scheduled = true
+        record(candidate ? 'app:head-launch' : 'app:base-launch')
+      }
+      if (command === 'shell dumpsys jobscheduler') {
+        record(candidate ? 'sample:head-jobs' : 'sample:base-jobs')
+        if (!scheduled) return ok(fixture.foreignJobs)
+        return ok(candidate && fixture.changedJob ? fixture.replacementJobs : fixture.jobs)
+      }
+      if (command === 'shell dumpsys package ' + fixture.appId) {
+        record(candidate ? 'sample:head-package' : 'sample:base-package')
+        return ok(candidate ? fixture.headPackage : fixture.basePackage)
+      }
+      if (command.startsWith('shell pm uninstall ')) driverInstalled = false
+      if (command === 'shell pm list packages dev.mobile.maestro')
+        return ok(driverInstalled ? 'package:dev.mobile.maestro\\npackage:dev.mobile.maestro.test\\n' : '')
+      if (command === 'shell pm list instrumentation')
+        return ok('instrumentation:dev.mobile.maestro.test/androidx.test.runner.AndroidJUnitRunner (target=dev.mobile.maestro)\\n')
+      return ok()
+    }
+    syncBuiltinESMExports()
+  `
+  )
+  const result = spawnSync(
+    process.execPath,
+    [
+      '--import',
+      preload,
+      fileURLToPath(new URL('../run-upgrade-journey.mjs', import.meta.url)),
+      '--platform',
+      'android',
+      '--device',
+      path.basename(area),
+      '--harness',
+      area,
+      '--out',
+      area,
+      '--base-debug',
+      path.join(area, 'base-debug.apk'),
+      '--base',
+      path.join(area, 'base.apk'),
+      '--head',
+      path.join(area, 'head.apk'),
+    ],
+    { encoding: 'utf8', timeout: 10_000 }
+  )
+  assert.ifError(result.error)
+  const reportFile = path.join(area, 'upgrade-report.json')
+  if (!interrupt) assert.ok(fs.existsSync(reportFile), result.stderr)
+  return {
+    status: result.status,
+    report: fs.existsSync(reportFile)
+      ? JSON.parse(fs.readFileSync(reportFile, 'utf8'))
+      : null,
+    trace: fs.readFileSync(traceFile, 'utf8').trim().split('\n').map(JSON.parse),
+  }
+}
+
+describe('Android D13 journey', () => {
+  test('uses an offline baseline, measures a normal replacement, and resets tabs for each probe', (t) => {
+    const { status, report, trace } = runAndroidUpgrade(t)
+    assert.equal(status, 0, JSON.stringify(report))
+    assert.equal(report.baselineRitualCache.pass, true)
+    assert.deepEqual(report.backgroundTaskJobs, {
+      before: [{ id: 'u0a190/1', service: JOB_SERVICE }],
+      after: [{ id: 'u0a190/1', service: JOB_SERVICE }],
+    })
+    const commands = trace.filter((event) => event !== 'process:api-owner')
+    assert.ok(trace.filter((event) => event === 'process:api-owner').length >= 2)
+    assert.deepEqual(commands.slice(commands.indexOf('flow:upgrade/prepare.yaml')), [
+      'flow:upgrade/prepare.yaml',
+      'SIGSTOP',
+      'app:force-stop',
+      'app:base-launch',
+      'flow:upgrade/cached-ritual.yaml',
+      'SIGCONT',
+      'sample:base-jobs',
+      'sample:base-package',
+      'SIGSTOP',
+      'adb:install -r head.apk',
+      'sample:head-package',
+      'sample:head-jobs',
+      'app:head-launch',
+      'flow:upgrade/cached-ritual.yaml',
+      'SIGCONT',
+      'flow:upgrade/session.yaml',
+      'flow:story65/open-app.yaml',
+      'flow:upgrade/locale.yaml',
+      'flow:story65/open-app.yaml',
+      'flow:upgrade/theme.yaml',
+      'flow:story65/open-app.yaml',
+      'harness:flow:release-open-outfit',
+      'harness:snapshot',
+      'harness:flow:save',
+      'harness:extract',
+    ])
+  })
+
+  test('resumes the API and stops before replacement if the predecessor cannot prove cached data', (t) => {
+    const { status, report, trace } = runAndroidUpgrade(t, { noBaseCache: true })
+    assert.equal(status, 1)
+    assert.equal(
+      report.steps.find((step) => step.name === 'base-offline-ritual-cache').pass,
+      false
+    )
+    assert.deepEqual(trace.slice(-2), ['flow:upgrade/cached-ritual.yaml', 'SIGCONT'])
+    assert.ok(!trace.includes('adb:install -r head.apk'))
+  })
+
+  test('records job loss before candidate startup even if the candidate can schedule again', (t) => {
+    const { status, report, trace } = runAndroidUpgrade(t, { lostJob: true })
+    assert.equal(status, 1)
+    assert.equal(report.observations.backgroundTask.pass, false)
+    assert.deepEqual(report.backgroundTaskJobs.after, [])
+    assert.equal(report.observations.ritualCache.pass, true)
+    assert.ok(trace.indexOf('sample:head-jobs') < trace.indexOf('app:head-launch'))
+  })
+
+  test('fails replacement when a different app job survives before candidate startup', (t) => {
+    const { status, report, trace } = runAndroidUpgrade(t, { changedJob: true })
+    assert.equal(report.backgroundTaskJobs.before.length, 1)
+    assert.equal(report.backgroundTaskJobs.after.length, 1)
+    assert.notDeepEqual(report.backgroundTaskJobs.before, report.backgroundTaskJobs.after)
+    assert.equal(report.observations.backgroundTask.pass, false)
+    assert.equal(status, 1)
+    assert.ok(trace.indexOf('sample:head-jobs') < trace.indexOf('app:head-launch'))
+  })
+
+  for (const [reason, apiPid] of [
+    ['the caller process group', 0],
+    ['a negative process group', -424242],
+    ['init', 1],
+    ['the harness process', 424243],
+  ]) {
+    test(`refuses to pause ${reason}`, (t) => {
+      const { status, report, trace } = runAndroidUpgrade(t, { apiPid })
+      assert.equal(status, 1)
+      assert.match(JSON.stringify(report.steps.at(-1)), /upgrade_api_pid_required/)
+      assert.ok(!trace.includes('process:api-owner'))
+      assert.ok(!trace.includes('SIGSTOP'))
+      assert.ok(!trace.includes('SIGCONT'))
+      assert.ok(!trace.includes('adb:install -r head.apk'))
+    })
+  }
+
+  test('refuses to pause when the harness PID is missing', (t) => {
+    const { status, report, trace } = runAndroidUpgrade(t, { harnessPid: null })
+    assert.equal(status, 1)
+    assert.match(JSON.stringify(report.steps.at(-1)), /upgrade_api_pid_required/)
+    assert.ok(!trace.includes('process:api-owner'))
+    assert.ok(!trace.includes('SIGSTOP'))
+  })
+
+  for (const processOwner of ['missing', 'wrong parent', 'wrong command']) {
+    test(`refuses a valid PID with a ${processOwner} owner`, (t) => {
+      const { status, report, trace } = runAndroidUpgrade(t, { processOwner })
+      assert.equal(status, 1)
+      assert.match(JSON.stringify(report.steps.at(-1)), /upgrade_api_process_not_owned/)
+      assert.equal(trace.at(-1), 'process:api-owner')
+      assert.ok(!trace.includes('SIGSTOP'))
+      assert.ok(!trace.includes('SIGCONT'))
+    })
+  }
+
+  test('does not resume an API it failed to pause', (t) => {
+    const { status, trace } = runAndroidUpgrade(t, { failedPause: true })
+    assert.equal(status, 1)
+    assert.deepEqual(trace.slice(-1), ['SIGSTOP'])
+    assert.ok(!trace.includes('SIGCONT'))
+  })
+
+  for (const [interrupt, code] of [
+    ['SIGINT', 130],
+    ['SIGTERM', 143],
+  ]) {
+    test(`resumes exactly once and preserves ${interrupt} exit semantics`, (t) => {
+      const { status, trace } = runAndroidUpgrade(t, {
+        interrupt,
+        noBaseCache: interrupt === 'SIGTERM',
+      })
+      assert.equal(status, code)
+      assert.equal(trace.filter((item) => item === 'SIGCONT').length, 1)
+      assert.deepEqual(trace.slice(-2), [`interrupt:${interrupt}`, 'SIGCONT'])
+      assert.ok(!trace.includes('adb:install -r head.apk'))
+    })
+  }
+
+  test('resumes when TERM arrives as soon as STOP is sent', (t) => {
+    const { status, trace } = runAndroidUpgrade(t, {
+      interrupt: 'SIGTERM',
+      interruptAtPause: true,
+    })
+    assert.equal(status, 143)
+    assert.equal(trace.filter((event) => event === 'SIGCONT').length, 1)
+    assert.ok(trace.indexOf('SIGCONT') > trace.indexOf('interrupt:SIGTERM'))
+    assert.ok(!trace.includes('adb:install -r head.apk'))
+  })
+
+  test('the offline flow needs a visible cached member outfit and excludes fallback UI', () => {
+    const flow = new URL('../../maestro/upgrade/cached-ritual.yaml', import.meta.url)
+    const documents = parseAllDocuments(fs.readFileSync(flow, 'utf8'))
+    assert.deepEqual(
+      documents.flatMap((document) => document.errors),
+      []
+    )
+    const steps = documents[1].toJS()
+    assert.equal(steps[0].runFlow, 'home-ritual.yaml')
+    assert.ok(
+      steps.some(
+        (step) =>
+          step.scrollUntilVisible?.element.id === 'outfit-recommendation-card' &&
+          step.scrollUntilVisible.direction === 'DOWN'
+      )
+    )
+    assert.deepEqual(
+      steps.flatMap((step) => step.assertNotVisible?.id ?? []),
+      ['hero-retry', 'home-session-unavailable']
+    )
+  })
+})
 
 describe('android install', () => {
   test('reads both install times', () => {
@@ -88,9 +432,28 @@ describe('android background task', () => {
     assert.equal(scheduledJobs(jobs('com.couturecast.story68x'), PKG), 0)
     assert.equal(scheduledJobs(jobs('com.couturecast.app'), PKG), 0)
   })
-  test('a job before and after the update is retained', () => {
-    assert.equal(backgroundTaskRetained(jobs(PKG), jobs(PKG), PKG).pass, true)
+  test('retains the same UID, job ID and service when the dump instance hash changes', () => {
+    const before = jobs(PKG)
+    const after = before.replace('4b6a7f0', 'aaffa7f')
+    assert.equal(backgroundTaskRetained(before, after, PKG).pass, true)
   })
+
+  test('fails when only a subset of the original jobs survives', () => {
+    assert.equal(backgroundTaskRetained(jobs(PKG, PKG), jobs(PKG), PKG).pass, false)
+  })
+  for (const [description, original, replacement] of [
+    ['owner UID', 'u0a190', 'u0a191'],
+    ['job ID', '/1:', '/615:'],
+    ['service', 'SystemJobService', 'AnotherService'],
+  ]) {
+    test(`a change in the ${description} fails even with the same package and count`, () => {
+      const before = jobs(PKG)
+      const after = before.replace(original, replacement)
+      assert.equal(scheduledJobs(after, PKG), 1)
+      assert.equal(backgroundTaskRetained(before, after, PKG).pass, false)
+    })
+  }
+
   test('a job lost in the update fails', () => {
     const result = backgroundTaskRetained(jobs(PKG), jobs('com.google.android.gms'), PKG)
     assert.equal(result.pass, false)

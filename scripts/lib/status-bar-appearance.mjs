@@ -10,6 +10,12 @@
 // bounds come from the same hierarchy read, and its pixels must be mostly light with dark icons
 // (the clock, signal and battery) on them.
 import zlib from 'node:zlib'
+// Native harness checks run before the workspace package's dist is built.
+import {
+  contrastRatioRgb,
+  relativeLuminance,
+  WCAG_AA_NORMAL_TEXT_RATIO,
+} from '../../packages/utils/src/contrast.ts'
 
 const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 // A light bar: at least this share of its pixels at or above LIGHT luma.
@@ -138,14 +144,6 @@ export function statusBarBounds(tree) {
  * @param {Buffer} png
  * @param {{ left: number, top: number, right: number, bottom: number } | null} bounds
  */
-// The native harness runs before workspace packages are built. Its WCAG sRGB calculation
-// depends only on Node and the screenshot bytes.
-const MIN_ICON_CONTRAST = 4.5
-const LINEAR_CHANNEL = Array.from({ length: 256 }, (_, byte) => {
-  const channel = byte / 255
-  return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
-})
-
 function focusedLightWindow(dump, appId, windowType) {
   if (typeof dump !== 'string') return null
   const focus = /^ {2}mCurrentFocus=Window\{([a-f0-9]+) u\d+ ([^}]+)\}$/m.exec(dump)
@@ -170,11 +168,7 @@ function focusedLightWindow(dump, appId, windowType) {
 }
 
 function luminanceAt(pixels, at) {
-  return (
-    0.2126 * LINEAR_CHANNEL[pixels[at]] +
-    0.7152 * LINEAR_CHANNEL[pixels[at + 1]] +
-    0.0722 * LINEAR_CHANNEL[pixels[at + 2]]
-  )
+  return relativeLuminance([pixels[at], pixels[at + 1], pixels[at + 2]])
 }
 
 // Flat patches distinguish the backing from thin antialiased glyph edges. SystemUI's single
@@ -200,16 +194,15 @@ function uniformLightBacking(image, { left, top, right, bottom }) {
     const green = pixels[at + 1]
     const blue = pixels[at + 2]
     if ((0.299 * red + 0.587 * green + 0.114 * blue) / 255 < LIGHT) continue
-    const darkTint =
-      (Math.round(red * 0.4) << 16) |
-      (Math.round(green * 0.4) << 8) |
-      Math.round(blue * 0.4)
-    if (colors.size === 1 || colors.has(darkTint)) {
-      return {
-        rgb: pixels.readUIntBE(at, 3),
-        darkTint,
-        luminance: luminanceAt(pixels, at),
-      }
+    const backing = [red, green, blue]
+    const tint = backing.map((channel) => Math.round(channel * 0.4))
+    const darkTint = (tint[0] << 16) | (tint[1] << 8) | tint[2]
+    if (colors.size !== 1 && !colors.has(darkTint)) continue
+    if (contrastRatioRgb(tint, backing) < WCAG_AA_NORMAL_TEXT_RATIO) return null
+    return {
+      rgb: pixels.readUIntBE(at, 3),
+      darkTint,
+      luminance: relativeLuminance(backing),
     }
   }
   return null
@@ -260,14 +253,12 @@ function hasLocalBacking(image, bounds, backing, x, y) {
 
 function localContrastPixels(image, bounds, backing) {
   const { width, channels, pixels } = image
-  const maxIconLuminance = (backing.luminance + 0.05) / MIN_ICON_CONTRAST - 0.05
   let count = 0
   for (let y = bounds.top; y < bounds.bottom; y += 1) {
     for (let x = bounds.left; x < bounds.right; x += 1) {
       const at = (y * width + x) * channels
       if (
         pixels.readUIntBE(at, 3) === backing.darkTint &&
-        luminanceAt(pixels, at) <= maxIconLuminance &&
         hasLocalBacking(image, bounds, backing, x, y)
       )
         count += 1
@@ -302,7 +293,7 @@ function api36StatusBarEvidence(
     lightStatusBars: true,
     windowSnapshots: 2,
     contrastPixels,
-    minimumContrast: MIN_ICON_CONTRAST,
+    minimumContrast: WCAG_AA_NORMAL_TEXT_RATIO,
     backgroundLuminance: backing.luminance,
   }
 }

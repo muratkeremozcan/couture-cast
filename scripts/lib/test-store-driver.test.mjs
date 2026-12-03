@@ -18,6 +18,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { killOwned } from './owned-process.mjs'
 import { fileURLToPath } from 'node:url'
+import { REFRESH_PATH } from './test-store-journey.mjs'
 import { scanForLeaks } from './test-store-output.mjs'
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -60,6 +61,36 @@ function writeStub(dir, name, body) {
   fs.writeFileSync(file, `#!/bin/sh\n${body}\n`, { mode: 0o755 })
 }
 
+function stubEntitlements(stubDir, hung) {
+  let paidAt
+  return {
+    access: () => ({
+      premium: Boolean(paidAt),
+      source: paidAt ? 'subscription' : 'none',
+    }),
+    subscription(request, response, pathname, json) {
+      if (fs.existsSync(path.join(stubDir, 'planted'))) return hung.push(response)
+      if (
+        request.method === 'POST' &&
+        pathname === REFRESH_PATH &&
+        fs.existsSync(path.join(stubDir, 'purchased'))
+      )
+        paidAt = new Date().toISOString()
+      return json(200, {
+        data: paidAt
+          ? {
+              ...NONE,
+              status: 'active',
+              store: 'test_store',
+              productId: 'premium_monthly',
+              syncedAt: paidAt,
+            }
+          : NONE,
+      })
+    },
+  }
+}
+
 /**
  * The API and Metro stand-in. Once `planted` exists, subscription reads hang. Metro answers the
  * manifest and its launch bundle, which records `bundle` in the run's order log once served, or
@@ -67,6 +98,7 @@ function writeStub(dir, name, body) {
  */
 async function stubServer(t, stubDir, member, { bundleFails = false } = {}) {
   const hung = []
+  const entitlement = stubEntitlements(stubDir, hung)
   const server = http.createServer((request, response) => {
     const url = new URL(request.url, 'http://stub.invalid')
     const json = (status, body) => {
@@ -99,11 +131,9 @@ async function stubServer(t, stubDir, member, { bundleFails = false } = {}) {
     if (url.pathname === '/api/v1/auth/signup/federated')
       return json(201, { userId: member, accountStatus: 'active' })
     if (url.pathname === '/api/v1/commerce/premium/access')
-      return json(200, { data: { premium: false, source: 'none' } })
-    if (url.pathname.startsWith('/api/v1/commerce/subscription')) {
-      if (fs.existsSync(path.join(stubDir, 'planted'))) return hung.push(response)
-      return json(200, { data: NONE })
-    }
+      return json(200, { data: entitlement.access() })
+    if (url.pathname.startsWith('/api/v1/commerce/subscription'))
+      return entitlement.subscription(request, response, url.pathname, json)
     return json(404, {})
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -119,6 +149,54 @@ async function stubServer(t, stubDir, member, { bundleFails = false } = {}) {
 }
 
 const BUNDLE_PATH = '/.expo/.virtual-metro-entry.bundle'
+
+// The real minified route is fixed to 8081. Keep this driver's connections inside the fixture.
+function stubMinifiedMetro(directory, port) {
+  const preload = path.join(directory, 'minified-metro.mjs')
+  fs.writeFileSync(
+    preload,
+    `
+    import http from 'node:http'
+    import { syncBuiltinESMExports } from 'node:module'
+    function loopback(target) {
+      if (!String(target).startsWith('http://127.0.0.1:8081/')) return target
+      const url = new URL(target)
+      url.port = ${port}
+      return url
+    }
+    const request = http.request
+    http.request = (target, ...args) => request(loopback(target), ...args)
+    syncBuiltinESMExports()
+    const fetch = globalThis.fetch
+    globalThis.fetch = (target, ...args) => fetch(loopback(target), ...args)
+  `
+  )
+  return preload
+}
+
+function replacementOptions(mode, base, androidHome, port) {
+  if (mode !== 'replace') return { nodeArgs: [], extraArgs: [], metroPort: String(port) }
+  const replacement = path.join(base, 'app-minified.apk')
+  fs.writeFileSync(replacement, 'replacement app')
+  const tools = path.join(androidHome, 'build-tools', '36.0.0')
+  fs.mkdirSync(tools, { recursive: true })
+  writeStub(tools, 'aapt2', 'exit 0')
+  writeStub(
+    tools,
+    'apksigner',
+    `echo 'Signer certificate SHA-256 digest: ${'a'.repeat(64)}'`
+  )
+  return {
+    nodeArgs: ['--import', stubMinifiedMetro(base, port)],
+    extraArgs: [
+      '--over-install',
+      replacement,
+      '--over-install-build',
+      'minifiedDebuggable',
+    ],
+    metroPort: '8081',
+  }
+}
 
 const alive = (pid) => {
   try {
@@ -147,6 +225,7 @@ async function runDriver(
   const member = `stub-member-${randomUUID()}`
   fs.writeFileSync(path.join(stubDir, 'member'), member)
   const port = await stubServer(t, stubDir, member, { bundleFails })
+  const replacement = replacementOptions(mode, base, androidHome, port)
   writeStub(bin, 'npx', 'echo $$ > "$STUB_DIR/metro.pid"\nexec sleep 300')
   // STUB_HANG makes one side call hang past the driver's shortened bound.
   writeStub(
@@ -167,6 +246,9 @@ async function runDriver(
     'adb',
     [
       'case "$*" in *" reverse "*) echo "$*" >> "$STUB_DIR/adb-reverse.log";; esac',
+      'case "$*" in *" install -r "*) for file; do :; done; echo "${file##*/}" >> "$STUB_DIR/install.log";; esac',
+      'case "$*" in *" am start "*) echo "$*" >> "$STUB_DIR/launch.log";; esac',
+      'case "$*" in *" shell pm path "*) echo package:/stub/base.apk; exit 0;; esac',
       'case "$*" in *"GET /api/health"*) printf "HTTP/1.1 200 OK\\r\\n\\r\\nprivate-probe-body"; exit 0;; esac',
       // The Maestro driver packages exist while $STUB_DIR/driver does (the maestro stub installs it).
       'case "$*" in *" pm uninstall "*) rm -f "$STUB_DIR/driver"; exit 0;; esac',
@@ -185,6 +267,9 @@ async function runDriver(
       'echo "$*" >> "$STUB_DIR/maestro-args.log"',
       'case "$*" in *hierarchy*) echo \'{"attributes":{"resource-id":"live-font-env-root~0.81.5~light~ltr~3~en-US"},"children":[{"attributes":{"resource-id":"android:id/aerr_wait","text":"Wait"}}]}\'; exit 0;; esac',
       'echo maestro >> "$STUB_DIR/order.log"',
+      '[ "$STUB_MODE" = replace ] && { case "$*" in *purchase-success.yaml*) touch "$STUB_DIR/purchased"; proxy=$(awk \'/reverse tcp:/ && $4 != "tcp:8081" { sub(/^tcp:/,"",$4); print $4; exit }\' "$STUB_DIR/adb-reverse.log"); curl --noproxy 127.0.0.1 --max-time 4 -fsS -X POST "http://127.0.0.1:$proxy' +
+        REFRESH_PATH +
+        '" >/dev/null || exit 1;; esac; exit 0; }',
       // A flow that fails on its own, as the open step did in android-native run 46815846004.
       '[ "$STUB_MODE" = fail ] && { for n in 1 2 3 4 5; do echo "    Tap on id: filler-$n... COMPLETED"; done; echo "    Assert that id: tab-home is visible... FAILED"; exit 1; }',
       'printf \'{"u":"%s"}\' "$(cat "$STUB_DIR/member")" > "$STUB_EVIDENCE/leak.json"',
@@ -213,12 +298,14 @@ async function runDriver(
   const child = spawn(
     process.execPath,
     [
+      ...replacement.nodeArgs,
       driver,
       ...['--platform', platform, '--device', 'stub-device', '--build', 'debug'],
       ...['--server', 'local', '--api-url', `http://127.0.0.1:${port}`],
-      ...['--metro-port', String(port), '--proxy-port', '0'],
+      ...['--metro-port', replacement.metroPort, '--proxy-port', '0'],
       ...['--artifact', artifact, '--secrets-env', secrets, '--out', out],
       ...(hang ? ['--spawn-timeout-ms', String(HANG_BOUND_MS)] : []),
+      ...replacement.extraArgs,
       ...extraArgs,
     ],
     {
@@ -277,6 +364,10 @@ async function runDriver(
   }
   const code = await closed
   const reverseLog = path.join(stubDir, 'adb-reverse.log')
+  const adbRecords = (name) => {
+    const file = path.join(stubDir, `${name}.log`)
+    return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n') : []
+  }
   return {
     code,
     stdout,
@@ -284,6 +375,8 @@ async function runDriver(
     out,
     member,
     pids: stubPids(),
+    installs: adbRecords('install'),
+    launches: adbRecords('launch'),
     reverse: fs.existsSync(reverseLog) ? fs.readFileSync(reverseLog, 'utf8') : '',
     order: fs.existsSync(path.join(stubDir, 'order.log'))
       ? fs.readFileSync(path.join(stubDir, 'order.log'), 'utf8').trim().split('\n')
@@ -319,14 +412,15 @@ async function assertCleaned({ out, member, pids, stderr }) {
     assert.equal(await goneWithin(pid), true, `stub process ${pid} is gone`)
 }
 
-test('a dirty predecessor checkout cannot supply the installed build’s Metro', async (t) => {
+function predecessorCheckout(t) {
   const checkout = fs.mkdtempSync(path.join(os.tmpdir(), 'test-store-dirty-predecessor-'))
   t.after(() => fs.rmSync(checkout, { recursive: true, force: true }))
   const git = (...args) =>
     execFileSync('git', args, { cwd: checkout, encoding: 'utf8' }).trim()
   git('init', '-q')
+  fs.writeFileSync(path.join(checkout, '.gitignore'), 'android/\n')
   fs.writeFileSync(path.join(checkout, 'entry.js'), 'export const source = "built"\n')
-  git('add', 'entry.js')
+  git('add', '.gitignore', 'entry.js')
   git(
     '-c',
     'user.name=Test fixture',
@@ -338,16 +432,66 @@ test('a dirty predecessor checkout cannot supply the installed build’s Metro',
     '-qm',
     'base'
   )
-  const revision = git('rev-parse', 'HEAD')
-  fs.writeFileSync(path.join(checkout, 'entry.js'), 'export const source = "edited"\n')
+  return { checkout, revision: git('rev-parse', 'HEAD') }
+}
+
+for (const dirtyFile of ['entry.js', '_layout.android.tsx'])
+  test(`a predecessor with changed or untracked ${dirtyFile} cannot serve Metro`, async (t) => {
+    const { checkout, revision } = predecessorCheckout(t)
+    fs.writeFileSync(path.join(checkout, dirtyFile), 'export const source = "edited"\n')
+    const result = await runDriver(t, 'fail', 'android', {
+      extraArgs: ['--build-sha', revision, '--base-metro-root', checkout],
+    })
+    assert.equal(result.code, 1)
+    assert.match(result.stderr, /test_store_base_metro_dirty/)
+    assert.deepEqual(result.order, [])
+    assert.deepEqual(result.pids, [])
+  })
+
+test('ignores generated Android output when checking predecessor sources', async (t) => {
+  const { checkout, revision } = predecessorCheckout(t)
+  fs.mkdirSync(path.join(checkout, 'android'))
+  fs.writeFileSync(
+    path.join(checkout, 'android', 'generated.txt'),
+    'generated native output'
+  )
   const result = await runDriver(t, 'fail', 'android', {
     extraArgs: ['--build-sha', revision, '--base-metro-root', checkout],
   })
+  // The fixture already holds the arranged Metro port, so it reaches the separate port guard.
+  assert.match(result.stdout, /test_store_metro_port_unavailable/, result.stderr)
+  assert.doesNotMatch(result.stderr, /test_store_base_metro_dirty/)
+})
+
+test('refuses a restore request that also asks for an over-install', async (t) => {
+  const result = await runDriver(t, 'fail', 'android', {
+    extraArgs: ['--scenario', 'restore', '--over-install', 'replacement.apk'],
+  })
   assert.equal(result.code, 1)
-  assert.match(result.stderr, /test_store_base_metro_dirty/)
-  assert.deepEqual(result.order, [])
+  assert.match(result.stderr, /test_store_restore_over_install_unsupported/)
+  assert.deepEqual(result.installs, [])
   assert.deepEqual(result.pids, [])
 })
+
+test(
+  'captures the first minified replacement launch and reinstalls the active replacement',
+  { timeout: 20_000 },
+  async (t) => {
+    const result = await runDriver(t, 'replace', 'android')
+    assert.match(result.stdout, /"verdict":\{"pass":true/, result.stderr)
+    assert.equal(result.launches.length, 3)
+    assert.match(
+      result.launches[1],
+      /am start -W -n com\.couturecast\.app\/\.MainActivity$/
+    )
+    assert.match(result.launches[2], /am start -n com\.couturecast\.app\/\.MainActivity$/)
+    assert.deepEqual(result.installs, [
+      'app-debug.apk',
+      'app-minified.apk',
+      'app-minified.apk',
+    ])
+  }
+)
 
 test('the driver crashing mid-run quarantines the planted leak and keeps the failure', async (t) => {
   const result = await runDriver(t, 'crash')

@@ -104,7 +104,7 @@ export function linearizeSrgbChannel(channel: number): number {
 export type RgbChannels = readonly [number, number, number]
 
 /** WCAG relative luminance: gamma-correct sRGB linearization, then the 709 weights. */
-function relativeLuminance(channels: RgbChannels): number {
+export function relativeLuminance(channels: RgbChannels): number {
   const linear = channels.map(linearizeSrgbChannel)
   return linear[0]! * 0.2126 + linear[1]! * 0.7152 + linear[2]! * 0.0722
 }

@@ -106,12 +106,15 @@ const guard = installEvidenceGuard({ dirs, ids: scanIds })
 const out = dirs.evidence
 const artifact = option('artifact') && path.resolve(option('artifact'))
 const overInstallArtifact = option('over-install') && path.resolve(option('over-install'))
+if (scenario === 'restore' && overInstallArtifact)
+  throw new JourneyError('test_store_restore_over_install_unsupported')
 // The over-install may be the other Android debuggable type (debug over minifiedDebuggable or the
 // reverse); it decides how the app is opened afterwards.
 const overInstallBuild = option('over-install-build', build)
 if (!['debug', 'minifiedDebuggable'].includes(overInstallBuild))
   throw new JourneyError('test_store_build_invalid', overInstallBuild)
 let installedBuild = build
+let installedArtifact = artifact
 // Both scenarios reinstall (the sign-in recovery and the lost-mirror restore).
 if (!artifact)
   throw new JourneyError('test_store_artifact_required', 'reinstall needs --artifact')
@@ -152,12 +155,13 @@ if (buildSha !== headSha && !baseMetroRoot)
 if (baseMetroRoot) {
   if (rev('HEAD', baseMetroRoot) !== buildSha)
     throw new JourneyError('test_store_base_metro_revision_mismatch')
-  // Expo prebuild writes ignored native output. Metro must read the installed APK's tracked tree.
-  boundedSpawn('git', ['diff', '--quiet', '--no-ext-diff', 'HEAD', '--'], {
-    cwd: baseMetroRoot,
-    code: 'test_store_base_metro_dirty',
-    timeout: spawnTimeout,
-  })
+  // Ignored native output is expected. Non-ignored source must match the installed revision.
+  const { stdout } = boundedSpawn(
+    'git',
+    ['status', '--porcelain=v1', '--untracked-files=normal', '-z'],
+    { cwd: baseMetroRoot, code: 'test_store_base_metro_dirty', timeout: spawnTimeout }
+  )
+  if (stdout.length) throw new JourneyError('test_store_base_metro_dirty')
 }
 if (overInstallSha && overInstallSha !== headSha)
   throw new JourneyError('test_store_over_install_metro_revision_mismatch')
@@ -325,7 +329,7 @@ function minifiedFailure(startup) {
 }
 function launchMinifiedApp() {
   const component = `${appId}/.MainActivity`
-  if (build !== 'minifiedDebuggable' || firstMinifiedLaunch !== undefined) {
+  if (firstMinifiedLaunch !== undefined) {
     adb('shell', 'am', 'start', '-n', component)
     return
   }
@@ -612,12 +616,15 @@ const io = {
     if (!overInstallArtifact) throw new JourneyError('test_store_over_install_missing')
     const before = platform === 'android' ? installedSigner() : null
     install(overInstallArtifact)
+    const signer =
+      platform === 'android' ? assertSameSigner(before, installedSigner()) : null
     installedBuild = overInstallBuild
-    if (platform !== 'android') return { artifact: path.basename(overInstallArtifact) }
+    installedArtifact = overInstallArtifact
+    if (!signer) return { artifact: path.basename(installedArtifact) }
     return {
-      artifact: path.basename(overInstallArtifact),
-      build: overInstallBuild,
-      ...assertSameSigner(before, installedSigner()),
+      artifact: path.basename(installedArtifact),
+      build: installedBuild,
+      ...signer,
     }
   },
   ...(baseMetroRoot && overInstallArtifact
@@ -629,13 +636,9 @@ const io = {
       }
     : {}),
   async reinstall() {
-    // The closing sign-in check reinstalls the SDK that is now being served.
-    const replacement = baseMetroRoot && overInstallArtifact
-    const reinstallArtifact = replacement || artifact
     uninstall()
-    install(reinstallArtifact)
-    installedBuild = replacement ? overInstallBuild : build
-    return { artifact: path.basename(reinstallArtifact), uninstalled: true }
+    install(installedArtifact)
+    return { artifact: path.basename(installedArtifact), uninstalled: true }
   },
   deviceLog: async () => deviceLog(),
   now: () => Date.now(),

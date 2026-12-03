@@ -62,8 +62,20 @@ test('minified startup reports closed launch and exit fields without dumping hos
   assert.deepEqual(minifiedStartupFailure(input), {
     launch,
     focusedActivity: 'launcher',
-    exit: { pid: 999, reason: 4, reasonName: 'CRASH' },
+    exit: {
+      timestamp: '2026-12-03 04:00:03.345',
+      pid: 999,
+      reason: 4,
+      reasonName: 'CRASH',
+    },
   })
+  assert.equal(
+    minifiedStartupFailure({
+      ...input,
+      currentExit: current.replace('04:00:03.345', '04:00:03.345private'),
+    }).exit,
+    null
+  )
   assert.equal(minifiedStartupFailure({ ...input, currentExit: baseline }).exit, null)
   assert.equal(minifiedStartupFailure({ ...input, previousExit: null }).exit, null)
   assert.equal(
