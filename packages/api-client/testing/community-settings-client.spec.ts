@@ -1,6 +1,7 @@
 // Learning path Step 43: Realtime engagement and push notifications.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-43-realtime-engagement-and-push-notifications
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { expoFetchResponse } from '../src/testing/expo-fetch-response'
 import { Configuration, DefaultApi } from '../src/generated'
 import { communitySyncClient } from '../src/community-sync-client'
 import {
@@ -92,25 +93,30 @@ describe('sparse preference conflict recovery', () => {
       )
     ).toEqual({ ...base, timezone: 'Asia/Tokyo' })
   })
+  // Learning path Step 119 (Story 6.15c follow-up): the oracle is explicit, and a 409 that SDK 56's
+  // expo/fetch hands over (not an instance of the global Response) is a conflict too.
   it.each([
-    undefined,
-    null,
-    false,
-    '409',
-    {},
-    { response: {} },
-    { response: new Response(null, { status: 503 }) },
-    { response: new Response(null, { status: 409 }) },
-  ])('recognizes only an actual HTTP409 response: %j', (error) => {
-    expect(isCommunityPreferenceConflict(error)).toBe(
-      Boolean(
-        error &&
-          typeof error === 'object' &&
-          'response' in error &&
-          error.response instanceof Response &&
-          error.response.status === 409
-      )
-    )
+    ['undefined', undefined, false],
+    ['null', null, false],
+    ['false', false, false],
+    ['a string', '409', false],
+    ['an empty object', {}, false],
+    ['an empty response field', { response: {} }, false],
+    ['a status-only look-alike', { response: { status: 409 } }, false],
+    ['a WHATWG 503', { response: new Response(null, { status: 503 }) }, false],
+    ['a WHATWG 409', { response: new Response(null, { status: 409 }) }, true],
+    [
+      'an expo/fetch 503',
+      { response: expoFetchResponse(new Response(null, { status: 503 })) },
+      false,
+    ],
+    [
+      'an expo/fetch 409',
+      { response: expoFetchResponse(new Response(null, { status: 409 })) },
+      true,
+    ],
+  ])('recognizes only an actual HTTP 409 response: %s', (_title, error, conflict) => {
+    expect(isCommunityPreferenceConflict(error)).toBe(conflict)
   })
   it('localizes permission refusal separately from retryable failures', () => {
     expect(

@@ -768,11 +768,14 @@ describe('MobileGarmentCaptureModal', () => {
       await screen.findByText('Choose a photo with only clothing laid flat.')
     ).toBeVisible()
     expect(screen.queryByText('Choose up to 5 photos.')).toBeNull()
-    expect(append).toHaveBeenCalledWith('photo', {
-      uri: asset.uri,
-      name: 'photo',
-      type: 'image/jpeg',
-    })
+    // Learning path Step 119 (Story 6.15c): on SDK 56 the native pick goes up as an
+    // expo-file-system File of the picked URI, since expo/fetch's multipart encoder reads a part's
+    // bytes and refuses React Native's { uri, name, type } part.
+    expect(append).toHaveBeenCalledWith('photo', expect.any(fileSystem.File))
+    const part = append.mock.calls.find(([name]) => name === 'photo')?.[1] as unknown as {
+      uri: string
+    }
+    expect(part.uri).toBe(asset.uri)
     await waitFor(() => expect(fileSystem.files.has(asset.uri)).toBe(false))
     expect(screen.queryByRole('button', { name: 'Edit tags' })).toBeNull()
   })

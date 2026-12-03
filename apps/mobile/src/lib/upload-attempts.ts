@@ -16,7 +16,7 @@ import {
   type DirectUploadSteps,
   type UploadAttemptSession,
 } from '@couture/api-client/contracts/http'
-import { ResponseError } from '@couture/api-client'
+import { isHttpResponse, ResponseError } from '@couture/api-client'
 import { mobileApplicationUserId, subscribeMobileApplicationUser } from './mobile-auth'
 import { randomUuidV4 } from './uuid'
 
@@ -44,7 +44,8 @@ function errorCodeOf(body: unknown): string | null {
 
 function failedResponseOf(raw: unknown): Response | null {
   if (raw instanceof ResponseError) return raw.response
-  if (typeof Response !== 'undefined' && raw instanceof Response && !raw.ok) return raw
+  // Story 6.15c: SDK 56's expo/fetch responses are not instances of the global Response.
+  if (isHttpResponse(raw) && !raw.ok) return raw
   return null
 }
 

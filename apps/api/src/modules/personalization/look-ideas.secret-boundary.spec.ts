@@ -53,6 +53,10 @@ describe('CC-8.2 OpenAI key boundary', () => {
       'apps/api/src/modules/personalization/look-ideas.secret-boundary.spec.ts',
       // Community text fixture quoting that workflow line as clean sample text.
       'apps/api/test/fixtures/community-text-acceptance/clean-symbol-snippets.json',
+      // PR #349: the local-stack guard keeps the key to the value the caller's own shell set,
+      // never a deployed env file's, and its spec asserts that; neither carries a value.
+      'playwright/support/helpers/caller-owned-env.spec.ts',
+      'scripts/lib/caller-owned-env.mjs',
       // Local Supabase Studio reads the developer's own key from the shell.
       'supabase/config.toml',
     ])

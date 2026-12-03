@@ -156,7 +156,11 @@ describe('mobile palette advisor boundary', () => {
         () => expect.unreachable('the read should have rejected'),
         (error: unknown) => {
           expect(paletteAdvisorFailureReason(error)).toBe('unknown')
-          expect((error as Error).message).toBe('Unable to load your colour palette.')
+          // Learning path Step 119 (Story 6.15c): the request deadline now rejects any cancelled
+          // request as an AbortError, a string reason included, so the module gets an Error and
+          // keeps its message for the log; the reason stays unknown and the screen shows its own
+          // translated copy.
+          expect((error as Error).message).toBe('Request aborted')
         }
       )
     })

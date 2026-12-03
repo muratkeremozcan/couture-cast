@@ -50,7 +50,7 @@ describe('the e2e LogBox flag', () => {
     assert.ok(set < source.indexOf('const startExpoDevServer'))
   })
 
-  test('the app reads it only through the development-only module, loaded first', () => {
+  test('the app reads it only through the development-only module, right after the Expo entry', () => {
     const readers = tracked()
       .filter(({ name }) => name.startsWith('apps/mobile/'))
       .filter(({ name }) => !/\.(?:spec|test)\.[cm]?[jt]sx?$/.test(name))
@@ -58,7 +58,9 @@ describe('the e2e LogBox flag', () => {
     assert.deepEqual(readers, [READER])
     const entry = fs.readFileSync(path.join(root, 'apps/mobile/index.ts'), 'utf8')
     const imports = [...entry.matchAll(/^import\s+'([^']+)'/gm)].map(([, spec]) => spec)
-    assert.equal(imports[0], './src/lib/e2e-logbox')
+    // The Expo entry loads before React Native; with this module first, Share-card native
+    // originals run 46999178069 failed the Release dialog's status bar icon check.
+    assert.deepEqual(imports.slice(0, 2), ['expo-router/entry', './src/lib/e2e-logbox'])
   })
 
   test('a workflow, shell script or env file that sets the flag is caught', () => {

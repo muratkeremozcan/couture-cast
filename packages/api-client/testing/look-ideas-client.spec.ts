@@ -84,9 +84,12 @@ describe('CC-7.23 look ideas client', () => {
           })
       )
       const pending = requestLookIdeas(api, INPUT, caller.signal)
+      // Learning path Step 119 (Story 6.15c): withRequestDeadline rejects a request cancelled by
+      // the caller or the deadline as an AbortError, the name callers branch on, keeping the
+      // transport's failure (the generated runtime's FetchError around it) as its cause.
       const rejected = expect(pending).rejects.toMatchObject({
-        name: 'FetchError',
-        cause: aborted,
+        name: 'AbortError',
+        cause: { name: 'FetchError', cause: aborted },
       })
       await vi.advanceTimersByTimeAsync(0)
       expect(fetchApi).toHaveBeenCalledTimes(1)
