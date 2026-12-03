@@ -59,6 +59,8 @@ const SUBSCRIPTION = '/api/v1/commerce/subscription'
 const PREMIUM_ACCESS = '/api/v1/commerce/premium/access'
 const HEALTH = '/api/health'
 const LOCAL_HOSTS = new Set(['127.0.0.1', '[::1]', 'localhost'])
+const LOCAL_READ_BUDGET_MS = 3_000
+const PREMIUM_ACCESS_BODY_LIMIT = 4_096
 const TRANSPORT_CODES = new Set([
   'ABORT_ERR',
   'EAI_AGAIN',
@@ -83,21 +85,84 @@ function transportCode(error) {
 }
 
 /** Read only the status of the local listener over a fresh unauthenticated connection. */
-function probeLocalHealth(origin) {
+function probeLocalHealth(origin, signal) {
   return new Promise((resolve) => {
     const route = HEALTH
-    const request = get(
-      new URL(route, origin),
-      { agent: false, signal: AbortSignal.timeout(3_000) },
-      (response) => {
-        response.destroy()
-        resolve({ route, httpStatus: response.statusCode, transportCode: null })
-      }
-    )
+    const request = get(new URL(route, origin), { agent: false, signal }, (response) => {
+      response.destroy()
+      resolve({ route, httpStatus: response.statusCode, transportCode: null })
+    })
     request.once('error', (error) =>
       resolve({ route, httpStatus: null, transportCode: transportCode(error) })
     )
   })
+}
+
+async function observedRead(route, reads, request) {
+  const read = {
+    route,
+    outcome: 'pending',
+    httpStatus: null,
+    transportCode: null,
+    elapsedMs: null,
+  }
+  reads.push(read)
+  const start = performance.now()
+  try {
+    const result = await request(read)
+    read.outcome = 'success'
+    return result
+  } catch (error) {
+    read.outcome = 'failure'
+    read.transportCode = transportCode(error)
+    throw error
+  } finally {
+    read.elapsedMs = Math.round(performance.now() - start)
+  }
+}
+
+const isSuccessStatus = (status) => status >= 200 && status < 300
+
+async function readAccessBody(response) {
+  const chunks = []
+  let size = 0
+  for await (const chunk of response) {
+    size += chunk.length
+    if (size > PREMIUM_ACCESS_BODY_LIMIT)
+      throw new JourneyError('test_store_access_body_limit')
+    chunks.push(chunk)
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  } catch {
+    throw new JourneyError('test_store_api_shape')
+  }
+}
+
+/** The wire shape of the premium access contract. Stage-specific assertions still run. */
+function completeAccess(data) {
+  if (!data || Object.keys(data).length !== 2) return false
+  if (data.source === 'none') return data.premium === false
+  return data.premium === true && ['subscription', 'complimentary'].includes(data.source)
+}
+
+async function readFreshPremiumAccess(origin, token, signal, read) {
+  const response = await new Promise((resolve, reject) => {
+    get(
+      new URL(PREMIUM_ACCESS, origin),
+      { agent: false, signal, headers: { authorization: `Bearer ${token}` } },
+      resolve
+    ).once('error', reject)
+  })
+  read.httpStatus = response.statusCode
+  if (!isSuccessStatus(read.httpStatus)) {
+    response.destroy()
+    throw new JourneyError('test_store_api_failed')
+  }
+  const { data } = (await readAccessBody(response)) ?? {}
+  if (!response.complete || !completeAccess(data))
+    throw new JourneyError('test_store_api_shape')
+  return data
 }
 
 /**
@@ -105,7 +170,7 @@ function probeLocalHealth(origin) {
  * never to Supabase; `auth` is the project `signup` mints the member's identity on.
  */
 export function journeyApi({ origin, headers = {}, auth, fetchImpl = fetch }) {
-  const call = (path, { token, method = 'GET', body } = {}) =>
+  const call = (path, { token, method = 'GET', body, redirect } = {}) =>
     fetchImpl(new URL(path, origin), {
       method,
       headers: {
@@ -114,33 +179,18 @@ export function journeyApi({ origin, headers = {}, auth, fetchImpl = fetch }) {
         ...(body ? { 'content-type': 'application/json' } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
+      ...(redirect && { redirect }),
     })
-  const commerceRead = async (route, label, token, reads) => {
+  const commerceRead = async (route, label, token, reads, redirect) => {
     if (!reads) return readData(await call(route, { token }), label)
-    const read = {
-      route,
-      outcome: 'pending',
-      httpStatus: null,
-      transportCode: null,
-      elapsedMs: null,
-    }
-    reads.push(read)
-    const start = performance.now()
-    try {
-      const response = await call(route, { token })
+    return observedRead(route, reads, async (read) => {
+      const response = await call(route, { token, redirect })
       read.httpStatus = response.status
-      const result = await readData(response, label)
-      read.outcome = 'success'
-      return result
-    } catch (error) {
-      read.outcome = 'failure'
-      read.transportCode = transportCode(error)
-      throw error
-    } finally {
-      read.elapsedMs = Math.round(performance.now() - start)
-    }
+      return readData(response, label)
+    })
   }
   return {
+    origin: new URL(origin).origin,
     async health() {
       const response = await call(HEALTH)
       if (!response.ok)
@@ -173,8 +223,8 @@ export function journeyApi({ origin, headers = {}, auth, fetchImpl = fetch }) {
     },
     subscription: (token, reads) =>
       commerceRead(SUBSCRIPTION, 'subscription', token, reads),
-    access: (token, reads) =>
-      commerceRead(PREMIUM_ACCESS, 'premium/access', token, reads),
+    access: (token, reads, redirect) =>
+      commerceRead(PREMIUM_ACCESS, 'premium/access', token, reads, redirect),
     /** The ledger pull; the status tells a configured ledger (200) from none (503). */
     async refresh(token) {
       const response = await call('/api/v1/commerce/subscription/refresh', {
@@ -195,23 +245,82 @@ export async function serverState(api, token, reads) {
   return { subscription, access }
 }
 
-/** Adds metadata to a failed direct host commerce read without repeating either commerce request. */
+/** Only the direct loopback premium read can recover from a pre-response socket close. */
 export async function serverStateWithDiagnostics(api, token, origin) {
   const url = new URL(origin)
   if (url.protocol !== 'http:' || !LOCAL_HOSTS.has(url.hostname))
     return serverState(api, token)
   const reads = []
+  const repeated = []
+  const stop = new AbortController()
+  let deadline
+  let health
+  const probe = () => {
+    deadline ??= AbortSignal.timeout(LOCAL_READ_BUDGET_MS)
+    return (health ??= probeLocalHealth(url.origin, deadline).catch(() => null))
+  }
+  const matched = api.origin === url.origin && !url.username && !url.password && token
+  const accessWithRecovery = async () => {
+    try {
+      return await api.access(token, reads, matched ? 'manual' : undefined)
+    } catch (error) {
+      const first = reads.find(({ route }) => route === PREMIUM_ACCESS)
+      const retryable =
+        matched && first?.httpStatus === null && transportCode(error) === 'UND_ERR_SOCKET'
+      if (
+        !retryable ||
+        stop.signal.aborted ||
+        !isSuccessStatus((await probe())?.httpStatus)
+      )
+        throw error
+      const signal = AbortSignal.any([deadline, stop.signal])
+      if (signal.aborted) throw error
+      try {
+        return await observedRead(PREMIUM_ACCESS, repeated, (read) =>
+          readFreshPremiumAccess(url.origin, token, signal, read)
+        )
+      } catch (repeatError) {
+        const code = deadline.aborted
+          ? 'test_store_access_deadline'
+          : repeatError instanceof JourneyError
+            ? repeatError.code
+            : null
+        if (code) repeated[0].failureCode = code
+        throw error
+      }
+    }
+  }
   try {
-    return await serverState(api, token, reads)
+    const [subscription, access] = await Promise.all([
+      api.subscription(token, reads),
+      accessWithRecovery(),
+    ])
+    const result = { subscription, access }
+    if (repeated.length) {
+      result.hostServerStateRecovery = {
+        origin: url.origin,
+        firstRead: reads.find(({ route }) => route === PREMIUM_ACCESS),
+        health: await health,
+        repeat: repeated[0],
+      }
+    }
+    return result
   } catch (error) {
+    stop.abort()
     // Copy the results at the failing read boundary. A parallel sibling can still be pending.
     const snapshot = reads.map((read) => ({ ...read }))
-    const health = await probeLocalHealth(url.origin).catch(() => null)
+    const repeat = repeated[0] && { ...repeated[0] }
+    const healthResult = await probe()
     if (error instanceof Error) {
       try {
         error.diagnostics = {
           ...error.diagnostics,
-          hostServerState: { origin: url.origin, reads: snapshot, health },
+          hostServerState: {
+            origin: url.origin,
+            reads: snapshot,
+            health: healthResult,
+            ...(repeat && { repeat }),
+          },
         }
       } catch {
         // Evidence collection must preserve the original error, including frozen errors.
