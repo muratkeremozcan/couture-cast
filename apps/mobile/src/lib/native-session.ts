@@ -1,4 +1,4 @@
-import { withRequestDeadline } from '@couture/api-client'
+import { errorResponse, withRequestDeadline } from '@couture/api-client'
 // Story 6.5 owner: secure Supabase restore/refresh and API-resolved application identity.
 import {
   createClient,
@@ -127,9 +127,9 @@ function requireBearerLifetime(session: Session) {
     throw new Error('Session verification is unavailable.')
 }
 function sessionDenied(error: unknown) {
-  const response: unknown =
-    error && typeof error === 'object' && 'response' in error ? error.response : undefined
-  return response instanceof Response && [401, 403, 404].includes(response.status)
+  // Story 6.15c: SDK 56's expo/fetch responses are not instances of the global Response.
+  const response = errorResponse(error)
+  return response !== undefined && [401, 403, 404].includes(response.status)
 }
 function acceptSession(next: Session | null): Promise<void> {
   const current = verification

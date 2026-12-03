@@ -7,6 +7,7 @@
 // Plan: _bmad-output/test-artifacts/test-design/cc617-google-sign-in-test-design.md
 import { http, HttpResponse, type JsonBodyType } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { expoFetch } from '@couture/api-client/testing/expo-fetch-response'
 import { server } from '../test-utils/msw/server'
 
 const sdk = vi.hoisted(() => ({
@@ -430,6 +431,32 @@ async function waitingIdentity(
   expect(sdk.secure.has(FINISH_MARKER)).toBe(true)
   return checks
 }
+
+// Learning path Step 119 (Story 6.15c follow-up): SDK 56's global fetch is expo/fetch, whose
+// responses are not instances of the global Response. A new account's 401 profile check must still
+// read as "no account" (android-native run 46996907526: it read as unavailable).
+describe('on SDK 56 expo/fetch responses', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', expoFetch(globalThis.fetch))
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('a new Google account is no_account, after one profile check and one status check', async () => {
+    const profile = answers('/api/v1/user/profile', unauthorized)
+    const federated = answers(
+      '/api/v1/auth/signup/federated',
+      json({ status: 'needs_birthdate' })
+    )
+    const { session } = await load()
+    await expect(
+      session.completeNativeOAuth(`${REDIRECT}?code=expo-new-native`)
+    ).resolves.toEqual({ kind: 'no_account' })
+    expect(profile).toEqual(['Bearer signed-native-google'])
+    expect(federated).toEqual(['Bearer signed-native-google'])
+  })
+})
 
 describe('sign-off additions: switch, finish marker and callback fragment', () => {
   it('L-SWITCH-MEMBER-TO-GOOGLE (S-16): member E is signed out before the authorize request', async () => {

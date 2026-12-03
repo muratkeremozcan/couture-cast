@@ -3,13 +3,17 @@
 // Story 6.5: a stale local binding from a previous owner never blocks the next owner's
 // registration. Native boundaries are controlled; registration uses the actual HTTP wrappers.
 import { http, HttpResponse } from 'msw'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   NotificationResponse,
   Notification,
   DevicePushToken,
   ExpoPushTokenOptions,
 } from 'expo-notifications'
+import {
+  expoFetch,
+  expoFetchResponse,
+} from '@couture/api-client/testing/expo-fetch-response'
 import { server } from '../test-utils/msw/server'
 const device = vi.hoisted(() => ({
   owner: 'member-a' as string | null,
@@ -115,7 +119,7 @@ vi.mock('./native-session', () => ({
 vi.mock('./mobile-auth', () => ({
   resolveMobileAccessToken: () => Promise.resolve(`fixture-${device.owner}`),
 }))
-import { reconcileNativeRegistration } from './native-notifications'
+import { bindingConflict, reconcileNativeRegistration } from './native-notifications'
 
 type RegisterBody = {
   token: string
@@ -203,5 +207,70 @@ describe('cross-owner stale binding recovery', () => {
     expect(calls).toBe(2)
     const stored = device.storage.get('couturecast.push-registration')
     expect(stored === undefined || JSON.parse(stored).owner !== 'member-b').toBe(true)
+  })
+})
+
+// Learning path Step 119 (Story 6.15c follow-up): on SDK 56 the 409 binding conflict arrives as an
+// expo/fetch response, not an instance of the global Response; recovery must still see it.
+describe('cross-owner stale binding recovery on SDK 56 expo/fetch responses', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('drops a pruned previous-owner binding and registers the new owner fresh', async () => {
+    vi.stubGlobal('fetch', expoFetch(globalThis.fetch))
+    const bodies: RegisterBody[] = []
+    server.use(
+      http.post('*/api/v1/notifications/push-tokens', async ({ request }) => {
+        const body = (await request.json()) as RegisterBody
+        bodies.push(body)
+        if (body.expectedBinding || body.transfer) return conflict()
+        return HttpResponse.json({
+          data: binding('63100000-0000-4000-8000-0000000000cc'),
+        })
+      })
+    )
+    device.storage.set('couturecast.push-registration', JSON.stringify(STALE))
+    device.owner = 'member-b'
+    await reconcileNativeRegistration()
+    expect(bodies).toHaveLength(2)
+    expect(bodies[1]).not.toHaveProperty('transfer')
+    expect(
+      JSON.parse(device.storage.get('couturecast.push-registration')!)
+    ).toMatchObject({
+      registrationId: '63100000-0000-4000-8000-0000000000cc',
+      owner: 'member-b',
+    })
+  })
+})
+
+// Learning path Step 119 (Story 6.15c follow-up): the predicate itself, on an expo/fetch 409. The
+// community sync client copies handled error bodies into a WHATWG Response, which hides the
+// difference above; the predicate must not depend on that copy.
+describe('bindingConflict', () => {
+  const answer = (status: number, code: string) =>
+    new Response(JSON.stringify({ statusCode: status, code }), {
+      status,
+      headers: { 'content-type': 'application/json' },
+    })
+
+  it('recognises a binding_changed 409 from either fetch', async () => {
+    await expect(
+      bindingConflict({ response: answer(409, 'binding_changed') })
+    ).resolves.toBe(true)
+    await expect(
+      bindingConflict({ response: expoFetchResponse(answer(409, 'binding_changed')) })
+    ).resolves.toBe(true)
+  })
+
+  it('refuses another status, another code and a look-alike', async () => {
+    await expect(
+      bindingConflict({ response: expoFetchResponse(answer(503, 'binding_changed')) })
+    ).resolves.toBe(false)
+    await expect(
+      bindingConflict({ response: expoFetchResponse(answer(409, 'other')) })
+    ).resolves.toBe(false)
+    await expect(bindingConflict({ response: { status: 409 } })).resolves.toBe(false)
+    await expect(bindingConflict(new Error('409'))).resolves.toBe(false)
   })
 })

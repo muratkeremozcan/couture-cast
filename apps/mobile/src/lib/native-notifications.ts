@@ -1,7 +1,11 @@
 import Constants from 'expo-constants'
 import { AppState, Platform } from 'react-native'
 // Story 6.5 owner: Expo installation binding and actual OS response lifecycle.
-import { communitySyncClient, CommunityNotificationResponses } from '@couture/api-client'
+import {
+  communitySyncClient,
+  CommunityNotificationResponses,
+  errorResponse,
+} from '@couture/api-client'
 import {
   pushRegistrationSchema,
   communityNotificationDataSchema,
@@ -229,10 +233,11 @@ async function registration(
   // A successful explicit transfer also completes an old owner's pending cleanup.
   await forgetPending()
 }
-async function bindingConflict(error: unknown) {
-  const response =
-    error && typeof error === 'object' && 'response' in error ? error.response : undefined
-  if (!(response instanceof Response) || response.status !== 409) return false
+/** Whether `error` is the API's 409 `binding_changed` answer, whichever fetch delivered it. */
+export async function bindingConflict(error: unknown) {
+  // Story 6.15c: SDK 56's expo/fetch responses are not instances of the global Response.
+  const response = errorResponse(error)
+  if (!response || response.status !== 409) return false
   const body: unknown = await response
     .clone()
     .json()

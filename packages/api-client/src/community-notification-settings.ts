@@ -1,4 +1,5 @@
 // Story 6.5: sparse policy edits preserve concurrent shared weather settings.
+import { errorResponse } from './http-response'
 import {
   type CommunityNotificationSettings,
   type PatchCommunityNotificationPreferences,
@@ -36,13 +37,8 @@ export function communityDeviceTimezoneDraft(
   }
 }
 export function isCommunityPreferenceConflict(error: unknown) {
-  return Boolean(
-    error &&
-      typeof error === 'object' &&
-      'response' in error &&
-      error.response instanceof Response &&
-      error.response.status === 409
-  )
+  // Story 6.15c: SDK 56's expo/fetch responses are not instances of the global Response.
+  return errorResponse(error)?.status === 409
 }
 
 export function communityPreferenceFailureKey(error: unknown) {

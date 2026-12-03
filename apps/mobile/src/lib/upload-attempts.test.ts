@@ -2,6 +2,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#image-uploads-straight-to-storage
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ResponseError } from '@couture/api-client'
+import { expoFetchResponse } from '@couture/api-client/testing/expo-fetch-response'
 import { UploadSessionChangedError } from '@couture/api-client/contracts/http'
 
 import { setMobileApplicationUserId } from './mobile-auth'
@@ -83,6 +84,31 @@ describe('readUploadFailure', () => {
         code: null,
       }
     )
+  })
+})
+
+// Learning path Step 119 (Story 6.15c follow-up): SDK 56 hands failed answers over as expo/fetch
+// responses, not instances of the global Response.
+describe('readUploadFailure on SDK 56 expo/fetch responses', () => {
+  it('reads the status and code of a failed expo/fetch answer, raw or in a ResponseError', async () => {
+    const body = () =>
+      new Response(JSON.stringify({ code: 'upload_session_changed' }), {
+        status: 409,
+        headers: { 'content-type': 'application/json' },
+      })
+    await expect(readUploadFailure(expoFetchResponse(body()))).resolves.toEqual({
+      status: 409,
+      code: 'upload_session_changed',
+    })
+    await expect(
+      readUploadFailure(new ResponseError(expoFetchResponse(body()), 'failed'))
+    ).resolves.toEqual({ status: 409, code: 'upload_session_changed' })
+  })
+
+  it('a successful expo/fetch answer is no failure', async () => {
+    await expect(
+      readUploadFailure(expoFetchResponse(new Response('{}', { status: 200 })))
+    ).resolves.toBeNull()
   })
 })
 

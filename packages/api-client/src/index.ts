@@ -101,6 +101,7 @@ export * from './realtime/premium-transport'
 
 export * from './community-notification-settings'
 export * from './request-deadline'
+export * from './http-response'
 export * from './community-unavailable-retry'
 export * from './community-spotlight-teaser-state'
 
