@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react'
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -74,7 +74,7 @@ export function CommunityReportModal({
 
   const [selectedReason, setSelectedReason] = useState<CommunityReportReason | null>(null)
   const [details, setDetails] = useState('')
-  const dialogRef = useRef<View>(null)
+  const dialogRef = useRef<ComponentRef<typeof View>>(null)
 
   useEffect(() => {
     if (!visible) {

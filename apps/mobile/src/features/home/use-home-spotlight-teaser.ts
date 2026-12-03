@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ComponentRef,
 } from 'react'
 import { AccessibilityInfo, AppState, Platform, type View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
@@ -244,9 +245,9 @@ export interface HomeSpotlightTeaserLink extends HomeSpotlightTeaserView {
    * true; the app's background and foreground do not start a new one.
    */
   homeFocused: boolean
-  linkRef: RefObject<View | null>
+  linkRef: RefObject<ComponentRef<typeof View> | null>
   /** Story 6.7b: the sponsored Shop control, a second focus stop in the teaser. */
-  shopRef: RefObject<View | null>
+  shopRef: RefObject<ComponentRef<typeof View> | null>
   onShopFocus: () => void
   onShopBlur: () => void
   open: () => void
@@ -285,8 +286,8 @@ export function useHomeSpotlightTeaserLink({
   const [isHomeFocused, setIsHomeFocused] = useState(false)
   const isHomeFocusedRef = useRef(false)
   const teaser = useHomeSpotlightTeaser({ applicationUserId, focused: isHomeFocused })
-  const linkRef = useRef<View>(null)
-  const shopRef = useRef<View>(null)
+  const linkRef = useRef<ComponentRef<typeof View>>(null)
+  const shopRef = useRef<ComponentRef<typeof View>>(null)
   /** The activation whose return to Home still owes a focus move; consumed once. */
   const pendingReturnRef = useRef<string | null>(null)
   const inputFocusRef = useRef(false)

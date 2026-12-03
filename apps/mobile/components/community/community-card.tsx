@@ -5,7 +5,14 @@ import {
 import { safeFindNodeHandle } from '@/src/lib/accessibility-focus'
 import type { ReactionControls } from '@couture/api-client'
 import { CommunityReactions } from './community-reactions'
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentRef,
+} from 'react'
 import {
   Image,
   PanResponder,
@@ -63,7 +70,7 @@ interface CommunityCardMediaProps {
   onError: () => void
   onLoad: () => void
   onRetry: () => void
-  onOpen: (opener: Image | null) => void
+  onOpen: (opener: ComponentRef<typeof Image> | null) => void
   onBrowse?: (direction: 'previous' | 'next') => void
 }
 
@@ -81,7 +88,7 @@ function CommunityCardMedia({
 }: CommunityCardMediaProps) {
   const { t } = useTranslation()
   const palette = useHeroPalette()
-  const imageRef = useRef<Image>(null)
+  const imageRef = useRef<ComponentRef<typeof Image>>(null)
   const browseRef = useRef(onBrowse)
   browseRef.current = onBrowse
   const yielded = useRef(false)
@@ -273,13 +280,13 @@ function CommunityFeedCardSummary({
   authorName: string
   onOpen: () => void
   nearYou: boolean
-  titleRef?: React.Ref<View>
+  titleRef?: React.Ref<ComponentRef<typeof View>>
   onReport: CommunityCardProps['onReport']
 }) {
   const { t } = useTranslation()
   const palette = useHeroPalette()
   const [actionsOpen, setActionsOpen] = useState(false)
-  const actionsButton = useRef<View>(null)
+  const actionsButton = useRef<ComponentRef<typeof View>>(null)
   const closeActions =
     (action: CommunityCardActionsProps['onReport']) => (post: CommunityFeedItem) => {
       setActionsOpen(false)
@@ -339,13 +346,13 @@ function CommunityFeedCardSummary({
 export interface CommunityCardProps {
   feedCard?: boolean
   onBrowse?: CommunityCardMediaProps['onBrowse']
-  feedTitleRef?: React.Ref<View>
+  feedTitleRef?: React.Ref<ComponentRef<typeof View>>
   onTextSaved?: (postId: string, text: SavedCommunityText) => void
   textEditingEnabled?: boolean
   onExport?: (postId: string, opener: () => number | null) => void
-  exportButtonRef?: React.RefObject<View | null>
+  exportButtonRef?: React.RefObject<ComponentRef<typeof View> | null>
   onComments?: (item: CommunityFeedItem) => void
-  commentsButtonRef?: React.Ref<View>
+  commentsButtonRef?: React.Ref<ComponentRef<typeof View>>
   reactionControls?: ReactionControls
   item: CommunityFeedItem
   /** Settles the report control into its disabled "Reported" state. */
@@ -362,11 +369,17 @@ export interface CommunityCardProps {
   /** Emphasises the look a notification deep link landed on. Mirrors web's `isHighlighted`. */
   isHighlighted?: boolean
   /** Lets the screen return accessibility focus here when a modal closes. */
-  containerRef?: React.Ref<View>
-  onReport: (item: CommunityFeedItem, opener?: View | null) => void | Promise<void>
+  containerRef?: React.Ref<ComponentRef<typeof View>>
+  onReport: (
+    item: CommunityFeedItem,
+    opener?: ComponentRef<typeof View> | null
+  ) => void | Promise<void>
   onWithdraw: (item: CommunityFeedItem) => void | Promise<void>
   onImageExpiry?: (item: CommunityFeedItem) => void | Promise<void>
-  onOpen?: (item: CommunityFeedItem, photoOpener?: Image | null) => void
+  onOpen?: (
+    item: CommunityFeedItem,
+    photoOpener?: ComponentRef<typeof Image> | null
+  ) => void
 }
 
 function CommunityShareAction({
@@ -376,7 +389,7 @@ function CommunityShareAction({
 }: Pick<CommunityCardProps, 'item' | 'onExport' | 'exportButtonRef'>) {
   const { t } = useTranslation()
   const palette = useHeroPalette()
-  const localOpener = useRef<View>(null)
+  const localOpener = useRef<ComponentRef<typeof View>>(null)
   const opener = exportButtonRef ?? localOpener
   if (
     !item.author.isSelf ||
@@ -552,7 +565,7 @@ export function CommunityCard({
     setRefreshTick((tick) => tick + 1)
   }, [])
 
-  const handleOpen = useCallback((opener?: Image | null) => {
+  const handleOpen = useCallback((opener?: ComponentRef<typeof Image> | null) => {
     latestRef.current.onOpen?.(latestRef.current.item, opener)
   }, [])
 

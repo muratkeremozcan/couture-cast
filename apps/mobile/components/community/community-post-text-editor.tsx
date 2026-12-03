@@ -1,4 +1,11 @@
-import React, { useEffect, useId, useRef, useState, type ElementRef } from 'react'
+import React, {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ElementRef,
+  type ComponentRef,
+} from 'react'
 import {
   AccessibilityInfo,
   Pressable,
@@ -89,7 +96,7 @@ export function CommunityPostTextEditor({
   const request = useRef<AbortController | null>(null)
   const feedbackId = useId()
   const feedbackSerial = useRef(0)
-  const field = useRef<TextInput>(null)
+  const field = useRef<ComponentRef<typeof TextInput>>(null)
   const opener = useRef<ElementRef<typeof Pressable>>(null)
   const restoreFocus = useRef(false)
   const canEdit =

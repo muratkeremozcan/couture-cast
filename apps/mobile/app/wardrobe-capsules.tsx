@@ -13,6 +13,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ComponentRef,
 } from 'react'
 import { useLocalSearchParams } from 'expo-router'
 import {
@@ -115,9 +116,9 @@ function MemberCapsulesScreen({ epoch }: { epoch: number }) {
   const unpin = () => {
     pinnedIdRef.current = null
   }
-  const listRef = useRef<ScrollView | null>(null)
-  const cardRefs = useRef(new Map<string, View>())
-  const titleRefs = useRef(new Map<string, Text>())
+  const listRef = useRef<ComponentRef<typeof ScrollView> | null>(null)
+  const cardRefs = useRef(new Map<string, ComponentRef<typeof View>>())
+  const titleRefs = useRef(new Map<string, ComponentRef<typeof Text>>())
   const cardOffsets = useRef(new Map<string, number>())
   const focusCapsule = useCallback((capsuleId: string) => {
     const target = focusTargetRef.current

@@ -1,4 +1,11 @@
-import React, { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import React, {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+  type ComponentRef,
+} from 'react'
 import {
   AccessibilityInfo,
   Pressable,
@@ -31,7 +38,7 @@ export interface CommunityFilterChipsProps {
   onSelectMode: (mode: CommunityFeedMode) => void
   viewerBand?: ClimateBand | null
   active?: boolean
-  triggerRef?: RefObject<View | null>
+  triggerRef?: RefObject<ComponentRef<typeof View> | null>
   children?: ReactNode
 }
 
@@ -48,9 +55,9 @@ export function CommunityFilterChips({
   const { scrim } = useTokens()
   const insets = useModalInsets()
   const [open, setOpen] = useState(false)
-  const localTrigger = useRef<View>(null)
+  const localTrigger = useRef<ComponentRef<typeof View>>(null)
   const trigger = triggerRef ?? localTrigger
-  const heading = useRef<Text>(null)
+  const heading = useRef<ComponentRef<typeof Text>>(null)
   const close = () => setOpen(false)
 
   useEffect(() => {

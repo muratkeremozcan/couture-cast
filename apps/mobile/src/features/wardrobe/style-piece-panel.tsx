@@ -467,7 +467,7 @@ function StylePieceIdeas({
   const photoFailed = failedPhotoUrl !== undefined && failedPhotoUrl === photo?.url
   const [retrying, setRetrying] = useState(false)
   const authorized = Boolean(anchor) && !photoFailed
-  const scroll = useRef<ScrollView | null>(null)
+  const scroll = useRef<ComponentRef<typeof ScrollView> | null>(null)
   const selectedWeather = useRef<ComponentRef<typeof Pressable> | null>(null)
   const swapUndoStackRef = useRef<
     {

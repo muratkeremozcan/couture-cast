@@ -1,6 +1,6 @@
 // Story 6.17 D3: "Finish creating your account" on iOS and Android. The Google identity is
 // already verified; the only question is the birthdate, and the server's age gate decides.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ComponentRef } from 'react'
 import { BackHandler, Pressable, ScrollView, TextInput } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import {
@@ -202,7 +202,7 @@ export function FinishSignupScreen({
   const [birthdate, setBirthdate] = useState('')
   const [message, setMessage] = useState<string | null>(null)
   const [busy, setBusy] = useState<'create' | 'cancel' | null>(null)
-  const birthdateRef = useRef<TextInput>(null)
+  const birthdateRef = useRef<ComponentRef<typeof TextInput>>(null)
   const { message: inlineMessage, error: inlineError } = birthdateNotice(
     birthdate,
     strings
