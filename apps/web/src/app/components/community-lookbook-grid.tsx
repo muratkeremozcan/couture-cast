@@ -255,6 +255,7 @@ const FAILURE_KEYS: Record<CommunityFailureReason, string> = {
 
 const PHOTO_ANNOUNCEMENT = 'community.photoBrowser.announce'
 const PHOTO_END_ANNOUNCEMENT = 'community.photoBrowser.end'
+const NEW_LOOKS_ANNOUNCEMENT = 'community.realtime.newLooks'
 
 function isScopedPhotoAnnouncement(message: Message): boolean {
   return message.key === PHOTO_ANNOUNCEMENT || message.key === PHOTO_END_ANNOUNCEMENT
@@ -4099,10 +4100,7 @@ export function CommunityLookbookGrid({
         const buffered = mergeFeedPages(reconciledIncoming, newLooksRef.current.map(live))
         newLooksRef.current = buffered
         setNewLooks(buffered)
-        setAnnouncement({
-          key: 'community.realtime.newLooks',
-          params: { count: buffered.length },
-        })
+        setAnnouncement({ key: NEW_LOOKS_ANNOUNCEMENT })
       }
     }
     const outage: Notice = {
@@ -5844,11 +5842,18 @@ export function CommunityLookbookGrid({
           className="sr-only"
         >
           {announcements
-            .filter(
-              (message) =>
+            .flatMap((message) => {
+              if (message.key === NEW_LOOKS_ANNOUNCEMENT) {
+                // Target validation can shrink the buffer after the announcement is queued.
+                return available && newLooks.length > 0
+                  ? [{ ...message, params: { count: newLooks.length } }]
+                  : []
+              }
+              const visible =
                 !isScopedPhotoAnnouncement(message) ||
                 (available && memberSession && message.photoScope === snapshotScope)
-            )
+              return visible ? [message] : []
+            })
             .map((message, index) => (
               <Fragment
                 key={

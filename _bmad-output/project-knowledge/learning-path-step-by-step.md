@@ -25430,8 +25430,9 @@ for counts across the app.
 
 - In Canadian French, French from France and Brazilian Portuguese, zero selects `_one`.
   Interpolating the count prevents a missing-garment status from displaying a hard-coded 1.
-- A new post can arrive while another still waits behind the reveal button. The announcement
-  uses the same deduplicated buffer size as the button.
+- A new post can arrive while another still waits behind the reveal button. Both surfaces
+  announce the deduplicated total on arrival. Web reads the count from the current buffer
+  when it renders the live region, so a withdrawn post also updates or clears the message.
 
 **Story/Task mapping**
 
@@ -25471,7 +25472,8 @@ for counts across the app.
   the catalog forms at representative counts for each locale.
 - [Web live region and reveal button](../../apps/web/src/app/components/community-lookbook-grid.new-looks-scope.test.tsx)
   and [mobile accessibility announcement and reveal button](../../apps/mobile/src/test-utils/community-screen/realtime.cases.tsx)
-  follow the buffer from one look to two.
+  follow the buffer from one look to two. The web test also verifies the count as the buffer
+  shrinks to one and then clears.
 - [Community engagement](../../playwright/tests/community-engagement.spec.ts) and
   [sponsored highlights](../../playwright/tests/community-sponsored-highlights.spec.ts)
   exercise the reveal button through the localhost stack.

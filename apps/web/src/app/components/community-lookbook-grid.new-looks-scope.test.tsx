@@ -56,6 +56,7 @@ function useTwoFilterFeeds() {
   })
   const state = {
     published: [] as string[],
+    unavailable: new Set<string>(),
     resolveHeld: undefined as Promise<void> | undefined,
   }
   useMswHandlers(
@@ -92,17 +93,21 @@ function useTwoFilterFeeds() {
         await state.resolveHeld
       return HttpResponse.json({
         data: {
-          targets: targets.map((target) => ({
-            key: target.key,
-            status: 'available',
-            communityRevision: '1',
-            post: look(target.postId),
-            comment: null,
-            parent: null,
-            pageCursor: null,
-            parentPageCursor: null,
-            threadPosition: null,
-          })),
+          targets: targets.map((target) =>
+            state.unavailable.has(target.postId)
+              ? { key: target.key, status: 'unavailable' }
+              : {
+                  key: target.key,
+                  status: 'available',
+                  communityRevision: '1',
+                  post: look(target.postId),
+                  comment: null,
+                  parent: null,
+                  pageCursor: null,
+                  parentPageCursor: null,
+                  threadPosition: null,
+                }
+          ),
         },
       })
     })
@@ -127,7 +132,7 @@ async function bufferColdLook(feeds: ReturnType<typeof useTwoFilterFeeds>) {
   return user
 }
 
-it('8.16-WEB-01 announces the count shown by the reveal button as the buffer grows', async () => {
+it('8.16-WEB-01 announces the count shown by the reveal button as looks arrive and leave', async () => {
   const feeds = useTwoFilterFeeds()
   await bufferColdLook(feeds)
   const liveRegion = screen.getByTestId('community-live-region')
@@ -141,6 +146,22 @@ it('8.16-WEB-01 announces the count shown by the reveal button as the buffer gro
 
   expect(screen.getByRole('button', { name: 'Show 2 new looks' })).toBeVisible()
   expect(liveRegion).toHaveTextContent('2 new looks are ready.')
+
+  const sync = feeds.syncs.at(-1)!
+  const revalidateWithout = (postId: string) =>
+    act(async () => {
+      feeds.state.unavailable.add(postId)
+      sync.foreground()
+      await sync.catchUp()
+    })
+
+  await revalidateWithout('post-cold-new')
+  expect(screen.getByRole('button', { name: 'Show 1 new look' })).toBeVisible()
+  expect(liveRegion).toHaveTextContent('1 new look is ready.')
+
+  await revalidateWithout('post-cold-next')
+  expect(screen.queryByRole('button', { name: /Show \d+ new look/ })).toBeNull()
+  expect(liveRegion).not.toHaveTextContent(/new looks? (is|are) ready/)
 })
 
 it('drops looks buffered under the previous filter when the filter changes', async () => {

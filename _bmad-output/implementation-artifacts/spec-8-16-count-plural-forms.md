@@ -52,7 +52,8 @@ feed, the announcement and reveal button agree on the number of pending looks.
 
 - `apps/web/src/i18n/locales/` and `apps/mobile/assets/locales/` contain the catalogs.
 - `community-lookbook-grid.tsx` and `community-screen.tsx` already pass numeric counts
-  to i18next. Use the deduplicated buffer size for the announcement as well as the button.
+  to i18next. Derive the web live region and both buttons from their current buffers.
+  Pass the deduplicated buffer size to the native announcement when looks arrive.
 - `community.feed.announceLoadedMore` has no source callers on either surface at the
   baseline. `community.spotlight.announceLoadedMore` is already a separate count plural key.
 - Web and mobile component harnesses exercise the real translation catalogs and feed entry
@@ -130,12 +131,17 @@ The Codex Security lens reviewed all 44 paths in the frozen working-tree diff ag
 the baseline revision. It found zero reportable findings. Both reviews used static
 analysis.
 
+CodeRabbit found that web retained the count from the last arrival when target validation
+removed a buffered look. The regression checks the reveal button and live region as the
+buffer goes from one to two, back to one and then to zero. The web live region reads its
+count from the same buffer as the button and clears the message when the buffer is empty.
+
 ## Verification
 
 - All locale specs passed, 334 web and 197 mobile. The shared utils coverage lane passed
   1,157 tests with 100% function coverage.
-- The three web component specs passed 56 tests. The mobile Community screen passed
-  239 tests.
+- The web Community component suite passed 393 tests, including the live region
+  regression. The mobile Community screen passed 239 tests.
 - Web, mobile, utils and Playwright type checks completed with zero TypeScript errors
   after Prisma generation and the package builds. Targeted ESLint passed.
 - Both full Chromium specs passed all 17 tests, including E2E-001 and 6.7b-E2E-07. The
