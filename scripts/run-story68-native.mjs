@@ -37,7 +37,10 @@ import {
   recordNativeFlowDiagnostics,
 } from './lib/share-card-native-diagnostics.mjs'
 import { clearAuditScreens, exportAuditScreens } from './lib/share-card-audit-screens.mjs'
-import { assertShareCardDialogStatusBar } from './lib/share-card-system-bars.mjs'
+import {
+  assertShareCardDialogStatusBar,
+  shareCardStatusBarSnapshot,
+} from './lib/share-card-system-bars.mjs'
 import { withColdAndroidFontScale } from './lib/story68-cold-font-scale.mjs'
 import { runReleaseLiveFontCommand } from './lib/story68-release-live-font-command.mjs'
 import { summarizeNativeBuildFailure } from './lib/native-build-failure.mjs'
@@ -1822,6 +1825,34 @@ if (command === 'prebuild') {
         spawnSync(adb, ['-s', device, 'exec-out', 'screencap', '-p']).stdout
       )
   }
+  // Learning path Step 121: record both windows while RN applies a new Activity style.
+  const windowDump = () => run(adb, ['-s', device, 'shell', 'dumpsys', 'window'])
+  const setAndroidNightMode = async (mode) => {
+    run(adb, ['-s', device, 'shell', 'cmd', 'uimode', 'night', mode])
+    await new Promise((resolve) => setTimeout(resolve, 2000))
+  }
+  const logDialogAppearance = (record) =>
+    console.log(JSON.stringify({ shareCardDialogAppearance: record }))
+  const recordDialogAppearanceChange = async () => {
+    const initial = run(adb, ['-s', device, 'shell', 'cmd', 'uimode', 'night']).trim()
+    const mode = /^Night mode: (auto|yes|no)$/.exec(initial)?.[1]
+    if (!mode) {
+      logDialogAppearance({ skipped: 'unknown-night-mode' })
+      return
+    }
+    const before = shareCardStatusBarSnapshot(windowDump(), appId)
+    let changed
+    try {
+      await setAndroidNightMode(before.activityDarkIcons === false ? 'no' : 'yes')
+      changed = shareCardStatusBarSnapshot(windowDump(), appId)
+    } finally {
+      await setAndroidNightMode(mode)
+    }
+    const restoredDump = windowDump()
+    const restored = shareCardStatusBarSnapshot(restoredDump, appId)
+    logDialogAppearance({ mode, before, changed, restored })
+    assertShareCardDialogStatusBar(restoredDump, appId)
+  }
   // Real Settings controls establish locale; no direct i18n test setter is used.
   activeLocale = 'en-US'
   maestro('maestro/story65/set-locale.yaml', { MAESTRO_LOCALE: activeLocale })
@@ -1946,11 +1977,9 @@ if (command === 'prebuild') {
     })
     await waitLabel(`${body}. ${catalog.watermarkRole}: CoutureCast`)
     if (platform === 'android') {
-      assertShareCardDialogStatusBar(
-        run(adb, ['-s', device, 'shell', 'dumpsys', 'window']),
-        appId
-      )
+      assertShareCardDialogStatusBar(windowDump(), appId)
       mark(`M-A11Y:dark-dialog-status-icons:${locale}`)
+      if (locale === 'en-US') await recordDialogAppearanceChange()
     }
     screenshot(locale)
     mark(`M-LOCALE:${locale}`)
@@ -2056,17 +2085,9 @@ if (command === 'prebuild') {
   }
   // Native pixel evidence of the stalled notification-settings state in both color schemes.
   const setAppearance = async (scheme) => {
-    if (platform === 'ios') run('xcrun', ['simctl', 'ui', device, 'appearance', scheme])
-    else
-      run(adb, [
-        '-s',
-        device,
-        'shell',
-        'cmd',
-        'uimode',
-        'night',
-        scheme === 'dark' ? 'yes' : 'no',
-      ])
+    if (platform === 'android')
+      return setAndroidNightMode(scheme === 'dark' ? 'yes' : 'no')
+    run('xcrun', ['simctl', 'ui', device, 'appearance', scheme])
     await new Promise((resolve) => setTimeout(resolve, 2000))
   }
   if (inMatrixSection(plan, shard, 'prefs-failed')) {

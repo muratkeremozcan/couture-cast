@@ -29,6 +29,8 @@ import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { androidAdbBinary } from './lib/android-adb-binary.mjs'
 import { createSyncMaestro } from './lib/maestro-driver-sync.mjs'
+import { dumpsysDebuggable } from './lib/minified-debuggable-evidence.mjs'
+import { localNetworkKeys, readInfoPlist } from './ci/ios-release-local-network.mjs'
 import { readSamples } from './lib/memory-sampler.mjs'
 import {
   JOURNEY_MS,
@@ -241,7 +243,67 @@ function measure(name) {
   return progress
 }
 
+function iosAppIdentity(file) {
+  const plist = readInfoPlist(file)
+  const executable = plist.CFBundleExecutable
+  const localKeys = localNetworkKeys(plist)
+  if (
+    plist.CFBundleIdentifier !== appId ||
+    !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(executable ?? '') ||
+    localKeys.length
+  )
+    throw new Error('memory_embedded_release_bundle_required')
+  const files = [path.join(file, executable), path.join(file, 'main.jsbundle')]
+  if (
+    !files.every(
+      (entry) =>
+        fs.existsSync(entry) && fs.statSync(entry).isFile() && fs.statSync(entry).size > 0
+    )
+  )
+    throw new Error('memory_embedded_release_bundle_required')
+  return { executableDigest: digest(files[0]), bundleDigest: digest(files[1]) }
+}
+
+function proveRelease(name, file) {
+  const artifactDigest = report[`${name}Digest`]
+  if (platform === 'android') {
+    if (dumpsysDebuggable(adb('shell', 'dumpsys', 'package', appId), appId))
+      throw new Error(`memory_non_debuggable_release_required:${name}`)
+    const installed = adb('shell', 'pm', 'path', appId).trim()
+    const apk = /^package:(\/data\/app\/[A-Za-z0-9_~+=./-]+\/base\.apk)$/.exec(
+      installed
+    )?.[1]
+    const installedDigest =
+      apk && adb('shell', 'toybox', 'sha256sum', apk).trim().split(/\s+/)[0]
+    if (installedDigest !== artifactDigest)
+      throw new Error(`memory_installed_release_digest_mismatch:${name}`)
+    return { artifactDigest, debuggable: false, installedDigest }
+  }
+  const expected = iosAppIdentity(file)
+  const installed = iosAppIdentity(
+    simctl('get_app_container', device, appId, 'app').trim()
+  )
+  if (
+    installed.executableDigest !== expected.executableDigest ||
+    installed.bundleDigest !== expected.bundleDigest
+  )
+    throw new Error(`memory_installed_release_digest_mismatch:${name}`)
+  return {
+    artifactDigest,
+    localNetworkKeys: [],
+    ...expected,
+    installedExecutableDigest: installed.executableDigest,
+    installedBundleDigest: installed.bundleDigest,
+  }
+}
+
 function main() {
+  report.controlDigest = digest(control)
+  report.candidateDigest = digest(candidate)
+  if (platform === 'ios')
+    report.xcode = run('xcodebuild', ['-version']).trim().split('\n').join(' ')
+  report.release = {}
+  writeReport()
   if (platform === 'android') {
     run(adbBinary, ['-s', device, 'uninstall', appId], { tolerate: true })
     adb('install', controlDebug)
@@ -254,8 +316,7 @@ function main() {
     simctl('launch', device, appId)
     harness('signin')
   }
-  report.controlDigest = digest(control)
-  report.candidateDigest = digest(candidate)
+  report.release.control = proveRelease('control', control)
   writeReport()
   measure('control')
   if (platform === 'android') {
@@ -265,6 +326,8 @@ function main() {
     run('xcrun', ['simctl', 'terminate', device, appId], { tolerate: true })
     simctl('install', device, candidate)
   }
+  report.release.candidate = proveRelease('candidate', candidate)
+  writeReport()
   measure('candidate')
   const problems = ['control', 'candidate']
     .map(

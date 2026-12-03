@@ -119,6 +119,33 @@ export function summarizeRun(
   }
 }
 
+const isDigest = (value) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
+const sameDigest = (artifact, installed) => isDigest(artifact) && artifact === installed
+
+/** Validates the installed Release receipts kept in an SDK 57+ artifact. */
+export function releaseReceiptProblem(platform, receipt, candidateDigest) {
+  if (receipt?.candidate?.artifactDigest !== candidateDigest)
+    return `${platform} candidate Release receipt does not match the build digest`
+  for (const role of ['control', 'candidate']) {
+    const proof = receipt?.[role]
+    if (!isDigest(proof?.artifactDigest))
+      return `${platform} ${role} Release receipt is missing its artifact digest`
+    const installed =
+      platform === 'android'
+        ? proof.debuggable === false &&
+          sameDigest(proof.artifactDigest, proof.installedDigest)
+        : Array.isArray(proof.localNetworkKeys) &&
+          proof.localNetworkKeys.length === 0 &&
+          sameDigest(proof.executableDigest, proof.installedExecutableDigest) &&
+          sameDigest(proof.bundleDigest, proof.installedBundleDigest)
+    if (!installed)
+      return `${platform} ${role} Release receipt does not prove installed identity`
+  }
+  if (receipt.control.artifactDigest === receipt.candidate.artifactDigest)
+    return `${platform} control and candidate Release digests must differ`
+  return null
+}
+
 /**
  * The measurement artifact scripts/ci/mobile-release-hold.mjs reads, from both platforms' legs.
  * Each leg is `{ control, candidate }` of summarizeRun results plus the build digests.
@@ -141,16 +168,25 @@ export function memoryArtifact({
         throw new Error(
           `memory_${name}_${run}_incomplete: ${leg?.[run]?.problem ?? 'missing'}`
         )
-  const pick = ({ peakMb, settledMb }) => ({
-    peakMb: Math.round(peakMb * 10) / 10,
-    settledMb: Math.round(settledMb * 10) / 10,
-  })
+  if (sdk >= 57) {
+    if (android.digest === ios.digest)
+      throw new Error('Android and iOS Release digests must differ')
+    for (const [platform, leg] of [
+      ['android', android],
+      ['ios', ios],
+    ]) {
+      const problem = releaseReceiptProblem(platform, leg.release, leg.digest)
+      if (problem) throw new Error(problem)
+    }
+  }
+  const pick = ({ peakMb, settledMb }) => ({ peakMb, settledMb })
   return {
     sdk,
     expoVersion,
     measuredAt,
     build: { commit, android: android.digest, ios: ios.digest },
     control,
+    ...(sdk >= 57 ? { release: { android: android.release, ios: ios.release } } : {}),
     android: { control: pick(android.control), candidate: pick(android.candidate) },
     ios: { control: pick(ios.control), candidate: pick(ios.candidate) },
   }

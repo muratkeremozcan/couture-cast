@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
+import { createRequire } from 'node:module'
 
 // Reanimated 4.1 imports Worklets' legacy cmake path. AGP publishes the actual
 // binary through each CMake task's soFolder. Select that exact output.
@@ -99,6 +100,25 @@ export const STAGED_ABIS = Object.freeze({
   Release: Object.freeze(['armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64']),
 })
 
+// Learning path Step 121: SDK 57's Reanimated links Worklets through Gradle Prefab.
+export function usesWorkletsPrefab(projectRoot) {
+  const require = createRequire(path.join(projectRoot, 'package.json'))
+  let cmake
+  try {
+    cmake = require.resolve('react-native-reanimated/android/CMakeLists.txt')
+  } catch (error) {
+    if (error.code === 'MODULE_NOT_FOUND') return false
+    throw error
+  }
+  const source = fs.readFileSync(cmake, 'utf8')
+  return (
+    /find_package\(react-native-worklets REQUIRED CONFIG\)/.test(source) &&
+    /target_link_libraries\(\s*reanimated\b[^)]*react-native-worklets::worklets\b/.test(
+      source
+    )
+  )
+}
+
 export function prepareWorkletsStaging({
   projectRoot,
   configuration,
@@ -113,8 +133,10 @@ export function prepareWorkletsStaging({
     new Set(abis).size !== abis.length
   )
     throw new Error('worklets_build_selection_required')
+  const realProject = fs.realpathSync(projectRoot)
+  if (usesWorkletsPrefab(realProject)) return { args: [], proofs: [] }
   const selection = {
-    projectRoot: fs.realpathSync(projectRoot),
+    projectRoot: realProject,
     configuration,
     architectures: abis,
     evidenceDirectory: fs.realpathSync(evidenceDirectory),

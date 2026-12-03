@@ -4,10 +4,18 @@
 // Story 6.15c review H1: the runtime and device choices of the iOS 16.4 launch and the paired
 // watch sync, on the shape `xcrun simctl list runtimes --json` prints.
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { describe, test } from 'node:test'
 import {
   deviceTypeFor,
+  exportedRuntime,
+  installMinRuntime,
+  minRuntimeDownloadArgs,
   newestWatchRuntime,
+  pairAlreadyActive,
   runtimeFor,
   syncedPayload,
 } from './ios-compat.mjs'
@@ -71,4 +79,97 @@ describe('synced payload', () => {
     for (const text of ['', '{}', 'null', '[]', '{"outfit"'])
       assert.equal(syncedPayload(text), false, text)
   })
+})
+
+test('acquires the exact oldest runtime as an exportable Apple disk image', () => {
+  assert.deepEqual(minRuntimeDownloadArgs('/tmp/owned-compat'), [
+    '-downloadPlatform',
+    'iOS',
+    '-buildVersion',
+    '16.4',
+    '-architectureVariant',
+    'universal',
+    '-exportPath',
+    '/tmp/owned-compat',
+  ])
+})
+
+test('only the already-active watch pair response permits continuing after activation fails', () => {
+  assert.equal(
+    pairAlreadyActive({
+      status: 37,
+      stderr:
+        'An error was encountered processing the command (domain=NSPOSIXErrorDomain, code=37):\nThis pair is already active.\nOperation already in progress\n',
+    }),
+    true
+  )
+  assert.equal(
+    pairAlreadyActive({ status: 37, stderr: 'Operation already in progress' }),
+    false
+  )
+  assert.equal(
+    pairAlreadyActive({ status: 1, stderr: 'This pair is already active.' }),
+    false
+  )
+})
+
+test('imports either export format and refuses multiple candidates or symlinks', (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-runtime-export-test-'))
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
+  const dmg = path.join(directory, 'iOS 16.4.dmg')
+  const bundle = path.join(directory, 'iOS 16.4-20E247.exportedBundle')
+  fs.symlinkSync(dmg, path.join(directory, 'redirect.dmg'))
+  assert.throws(() => exportedRuntime(directory), /ios_min_runtime_image_count:0/)
+  fs.writeFileSync(dmg, '')
+  assert.equal(exportedRuntime(directory), dmg)
+  fs.mkdirSync(bundle)
+  assert.throws(() => exportedRuntime(directory), /ios_min_runtime_image_count:2/)
+  fs.unlinkSync(dmg)
+  assert.equal(exportedRuntime(directory), bundle)
+})
+
+test('repeated historical 22.4% progress stalls, retries, and imports the successful export', async () => {
+  const report = {}
+  const downloads = []
+  let imported
+  const setupDeadline = Date.now() + 5_000
+  await installMinRuntime(report, setupDeadline, {
+    stallMs: 200,
+    pollMs: 10,
+    spawnDownload(binary, args, options) {
+      assert.equal(binary, 'xcodebuild')
+      assert.deepEqual(args.slice(0, 6), [
+        '-downloadPlatform',
+        'iOS',
+        '-buildVersion',
+        '16.4',
+        '-architectureVariant',
+        'universal',
+      ])
+      const directory = args.at(-1)
+      downloads.push(directory)
+      const source =
+        downloads.length === 1
+          ? 'setInterval(() => process.stderr.write("Downloading iOS 16.4: 22.4%\\r"), 5)'
+          : 'require("node:fs").mkdirSync(process.argv[1] + "/16.4.exportedBundle")'
+      return spawn(process.execPath, ['-e', source, directory], options)
+    },
+    runImport(binary, args, { timeout }) {
+      assert.equal(binary, 'xcodebuild')
+      assert.deepEqual(args, [
+        '-importPlatform',
+        path.join(downloads[1], '16.4.exportedBundle'),
+      ])
+      assert.ok(fs.statSync(args[1]).isDirectory())
+      assert.ok(timeout > 0 && timeout <= setupDeadline - Date.now() + 25)
+      imported = true
+      return { status: 0, stdout: '', stderr: '' }
+    },
+  })
+  assert.equal(report.download[0].error, 'download_stalled')
+  assert.match(report.download[0].tail, /22\.4%\rDownloading.*22\.4%/)
+  assert.equal(report.download[1].status, 0)
+  assert.equal(report.import.status, 0)
+  assert.equal(imported, true)
+  assert.ok(downloads.every((directory) => !fs.existsSync(directory)))
 })

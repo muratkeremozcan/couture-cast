@@ -7,9 +7,11 @@ import path from 'node:path'
 import { describe, test } from 'node:test'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { fileURLToPath } from 'node:url'
 import {
   prepareWorkletsStaging,
   verifyWorkletsStaging,
+  usesWorkletsPrefab,
 } from './story68-worklets-staging.mjs'
 import { gradleRunLog, requireGradleWrapper } from './story68-gradle-precondition.mjs'
 
@@ -427,4 +429,9 @@ describe('worklets staging', () => {
         /worklets_build_selection_required/
       )
   })
+})
+
+test('the installed Reanimated links the SDK 57 Worklets Prefab target', () => {
+  const projectRoot = fileURLToPath(new URL('../../apps/mobile', import.meta.url))
+  assert.equal(usesWorkletsPrefab(projectRoot), true)
 })

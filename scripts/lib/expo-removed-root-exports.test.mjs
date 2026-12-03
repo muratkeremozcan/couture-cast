@@ -1,5 +1,7 @@
 // Learning path Step 119: Expo SDK 56 upgrade.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
+// Learning path Step 121: Expo SDK 57 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
 //
 // Story 6.15c AC2 (T4, T5): no mobile code calls a root export that SDK 56 left as a throwing
 // stub. Each control reintroduces one such call and must be caught.
@@ -187,6 +189,30 @@ describe('file-system copy and move are awaited (T5)', () => {
       }),
       []
     )
+  })
+  test('the comma operator only forwards its final result to await or return', () => {
+    const source = `${root}await (await file.copy(a), file.move(b))\nreturn (file.copy(c), file.move(d))`
+    assert.deepEqual(floatingRelocationProblems({ 'comma.ts': source }), [
+      'comma.ts:3: copy() is not awaited or returned: return (file.copy(c), file.move(d))',
+    ])
+  })
+  test('accepts a returned short circuit or a consumed Promise aggregate', () => {
+    const source = `${root}return shouldMove && file.move(target)\nawait Promise.all([a.copy(b), b.move(c)])\nreturn Promise.allSettled([a.copy(b)])`
+    assert.deepEqual(floatingRelocationProblems({ 'consumed.ts': source }), [])
+  })
+  test('rejects relocation promises lost in truth tests, arrays or floating aggregates', () => {
+    const cases = [
+      'return file.move(target) && true',
+      'await [file.copy(target)]',
+      'Promise.all([file.move(target)])',
+      'await Promise.race([file.copy(target)])',
+    ]
+    for (const code of cases) {
+      assert.equal(
+        floatingRelocationProblems({ 'floating.ts': `${root}${code}` }).length,
+        1
+      )
+    }
   })
   test('a file that does not import the root is not read', () => {
     assert.deepEqual(floatingRelocationProblems({ 'd.ts': 'list.copy(x)' }), [])

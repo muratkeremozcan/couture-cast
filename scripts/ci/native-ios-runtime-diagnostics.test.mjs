@@ -328,6 +328,41 @@ test('a missing exact device is already-deleted, while another deletion error re
   assert.equal(error.stderr, 'service unavailable')
 })
 
+test('strict replacement cleanup fails closed and preserves its exact receipt across final teardown', (t) => {
+  const directory = directoryFor(t)
+  assert.throws(
+    () =>
+      cleanupOwnedDevice(
+        device,
+        directory,
+        () => ({
+          exitCode: null,
+          stderr: 'service unavailable',
+          errorCode: 'ETIMEDOUT',
+        }),
+        { strict: true }
+      ),
+    new RegExp(`owned_simulator_delete_failed:${device}`)
+  )
+  assert.equal(
+    fs.readFileSync(path.join(directory, 'owned-startup-device.txt'), 'utf8').trim(),
+    device
+  )
+  assert.equal(
+    cleanupOwnedDevice(device, directory, () => ({ exitCode: 0 })).outcome,
+    'deleted'
+  )
+  const failed = JSON.parse(
+    fs.readFileSync(
+      path.join(directory, 'native-ios-device-cleanup-before-replacement.json'),
+      'utf8'
+    )
+  )
+  assert.equal(failed.device, device)
+  assert.equal(failed.outcome, 'delete-failed')
+  assert.equal(failed.errorCode, 'ETIMEDOUT')
+})
+
 test('cleanup refuses a UUID absent from the job receipt before issuing any command', (t) => {
   const directory = directoryFor(t)
   let invoked = false

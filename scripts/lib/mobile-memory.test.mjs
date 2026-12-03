@@ -206,7 +206,7 @@ describe('memoryArtifact', () => {
         'c'.repeat(64)
       ),
     })
-    assert.match(liftProblem(artifact, 56, '56.0.24'), /android memory ratios 1\.200/)
+    assert.match(liftProblem(artifact, 56, '56.0.24'), /android memory ratios 1\.2\b/)
   })
 
   test('an incomplete leg writes no artifact', () => {
@@ -246,6 +246,72 @@ describe('joinMemoryLegs (scripts/ci/memory-artifact.mjs)', () => {
       controlExpo: '55.0.32',
       measuredAt: '2026-12-03T10:00:00-06:00',
     })
+
+  const androidRelease = (digit) => ({
+    artifactDigest: digit.repeat(64),
+    installedDigest: digit.repeat(64),
+    debuggable: false,
+  })
+  const iosRelease = (digit) => ({
+    artifactDigest: digit.repeat(64),
+    localNetworkKeys: [],
+    executableDigest: 'a'.repeat(64),
+    installedExecutableDigest: 'a'.repeat(64),
+    bundleDigest: 'b'.repeat(64),
+    installedBundleDigest: 'b'.repeat(64),
+  })
+  const sdk57 = () => ({
+    android: report({ journey: 300.01 }, { journey: 330.039 }, '1'.repeat(64), {
+      platform: 'android',
+      controlDigest: '2'.repeat(64),
+      release: { control: androidRelease('2'), candidate: androidRelease('1') },
+    }),
+    ios: report({}, {}, '3'.repeat(64), {
+      platform: 'ios',
+      controlDigest: '4'.repeat(64),
+      release: { control: iosRelease('4'), candidate: iosRelease('3') },
+    }),
+    sdk: 57,
+    expoVersion: '57.0.34',
+    commit: 'a'.repeat(40),
+    controlCommit: 'd'.repeat(40),
+    controlExpo: '55.0.32',
+    measuredAt: '2026-12-03T10:00:00-06:00',
+  })
+
+  test('SDK 57 keeps matching Release receipts and compares measurements without rounding', () => {
+    const input = sdk57()
+    const { artifact, withinLimit } = joinMemoryLegs(input)
+    assert.deepEqual(artifact.release, {
+      android: input.android.release,
+      ios: input.ios.release,
+    })
+    assert.equal(artifact.android.control.peakMb, 300.01)
+    assert.equal(artifact.android.candidate.peakMb, 330.039)
+    assert.match(withinLimit, /android memory ratios/)
+  })
+
+  test('SDK 57 rejects reused/wrong platform reports and missing or forged receipts', () => {
+    const input = sdk57()
+    assert.throws(
+      () => joinMemoryLegs({ ...input, ios: input.android }),
+      /ios report measured platform android/
+    )
+    assert.throws(
+      () => joinMemoryLegs({ ...input, ios: { ...input.ios, platform: undefined } }),
+      /ios report measured platform unknown/
+    )
+    assert.throws(
+      () =>
+        joinMemoryLegs({
+          ...input,
+          ios: { ...input.ios, controlDigest: '5'.repeat(64) },
+        }),
+      /ios control Release receipt does not match the control digest/
+    )
+    delete input.android.release.candidate
+    assert.throws(() => joinMemoryLegs(input), /android candidate Release receipt/)
+  })
 
   test('both legs join into the hold artifact with its verdict', () => {
     const { artifact, withinLimit } = joined(report({}, {}, 'b'.repeat(64)))

@@ -402,10 +402,9 @@ jobs:
         timeout-minutes: 5
         run: node scripts/ci/commerce-concurrency-check.mjs --processes 2 --rounds 3
 
-      # The mobile config plugin prebuild suites the coverage run (Vitest) leaves out: widgets, the
-      # background task, the font-scale configChanges and the minifiedDebuggable build type. They
-      # run on Linux in seconds; the watchOS suite needs Xcode and runs nightly in
-      # watchos-native.yml (scripts/ci/node-test-suites.json).
+      # Vitest coverage leaves these config plugin and SDK 57 native generation tests to Node.
+      # The watchOS suite needs Xcode and runs nightly in watchos-native.yml
+      # (scripts/ci/node-test-suites.json).
       - name: Mobile plugin prebuild suites
         id: plugins
         if: ${{ !cancelled() && matrix.shard == 'mobile' && steps.setup.outcome == 'success' }}
@@ -415,6 +414,7 @@ jobs:
           npm run test:background-task-prebuild
           npm run test:font-scale-config-changes-prebuild
           npm run test:minified-debuggable-prebuild
+          npm run test:sdk57-prebuild
 
       - name: Record this shard's result
         if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}

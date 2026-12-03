@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Learning path Step 119: Expo SDK 56 upgrade.
-// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
+// Learning path Step 121: Expo SDK 57 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
 //
 // Story 6.15c AC2 (spec-6-15 D4 "Minimum iOS 16.4", CX-08; decision 5; review H1): the two device
 // proofs the iOS floor move needs, run in ios-native-jobs.yml's ios-upgrade job on this head's
@@ -25,14 +25,23 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { pathToFileURL, fileURLToPath } from 'node:url'
+import { readInfoPlist } from './ios-release-local-network.mjs'
 
 export const MIN_IOS = '16.4'
 export const APP_ID = 'com.couturecast.story68'
 export const WATCH_APP_ID = `${APP_ID}.watchapp`
 export const WATCH_GROUP = 'group.com.couturecast.app.watch'
 export const PAYLOAD_KEY = 'widgetPayload'
+const DOWNLOAD_TIMEOUT = 55 * 60 * 1000
+const DOWNLOAD_STALL_MS = 7 * 60 * 1000
+const DOWNLOAD_ATTEMPTS = 3
+const IMPORT_TIMEOUT = 10 * 60 * 1000
+// The CI step has 80 minutes. Leave 20 minutes for the simulator proof and two
+// further minutes for exact-device cleanup and the final JSON report.
+const MIN_LAUNCH_TIMEOUT = 78 * 60 * 1000
+const LAUNCH_RESERVED = 20 * 60 * 1000
 
 /** The available iOS runtime of exactly `version` (16.4 matches 16.4 and 16.4.x), or null. */
 export function runtimeFor(list, version, platform = 'iOS') {
@@ -88,18 +97,24 @@ export function syncedPayload(text) {
 }
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-function run(binary, args, { timeout = 180_000, tolerate = false } = {}) {
-  const result = spawnSync(binary, args, {
+function runResult(binary, args, { timeout = 180_000 } = {}) {
+  return spawnSync(binary, args, {
     cwd: root,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
     timeout,
     killSignal: 'SIGKILL',
   })
-  if (!tolerate && (result.status !== 0 || result.error))
+}
+function assertSuccess(binary, args, result) {
+  if (result.status !== 0 || result.error)
     throw new Error(
-      `ios_compat_command_failed:${path.basename(binary)} ${args.slice(0, 3).join(' ')}:${result.status ?? result.error?.code}:${`${result.stdout}\n${result.stderr}`.trim().slice(-400)}`
+      `ios_compat_command_failed:${path.basename(binary)} ${args.slice(0, 3).join(' ')}:${result.status ?? result.error?.code}:${`${result.stdout ?? ''}\n${result.stderr ?? ''}`.trim().slice(-400)}`
     )
+}
+function run(binary, args, { timeout, tolerate = false } = {}) {
+  const result = runResult(binary, args, { timeout })
+  if (!tolerate) assertSuccess(binary, args, result)
   return result.stdout ?? ''
 }
 const simctl = (...args) => run('xcrun', ['simctl', ...args])
@@ -108,7 +123,7 @@ const pause = (ms) => spawnSync('sleep', [String(ms / 1000)])
 const maestroBinary = fs.existsSync(path.join(os.homedir(), '.maestro/bin/maestro'))
   ? path.join(os.homedir(), '.maestro/bin/maestro')
   : 'maestro'
-function flow(name, device, out, appId) {
+function flow(name, device, out, appId, timeout) {
   run(
     maestroBinary,
     [
@@ -121,11 +136,11 @@ function flow(name, device, out, appId) {
       `MAESTRO_APP_ID=${appId}`,
       path.join(root, `maestro/ios-compat/${name}.yaml`),
     ],
-    { timeout: 420_000 }
+    { timeout }
   )
 }
-const appRunning = (device, appId) =>
-  run('xcrun', ['simctl', 'spawn', device, 'launchctl', 'list'], { tolerate: true })
+const appRunning = (listing, appId) =>
+  listing
     .split('\n')
     .some(
       (line) => line.includes(`UIKitApplication:${appId}`) && /^\d+\s/.test(line.trim())
@@ -148,20 +163,151 @@ function home(device, out) {
   )
 }
 
-function minLaunch({ app, appId, out, report }) {
+// Xcode 26 delivers 16.4 as a universal disk image. Exporting separately keeps
+// download diagnostics separate from CoreSimulator import and avoids a subprocess
+// buffer limit while xcodebuild emits progress for the 6.18 GB download.
+export function minRuntimeDownloadArgs(directory) {
+  return [
+    '-downloadPlatform',
+    'iOS',
+    '-buildVersion',
+    MIN_IOS,
+    '-architectureVariant',
+    'universal',
+    '-exportPath',
+    directory,
+  ]
+}
+
+export function exportedRuntime(directory) {
+  const matches = fs
+    .readdirSync(directory, { withFileTypes: true })
+    .filter(
+      (entry) =>
+        (entry.isFile() && entry.name.endsWith('.dmg')) ||
+        (entry.isDirectory() && entry.name.endsWith('.exportedBundle'))
+    )
+  if (matches.length !== 1)
+    throw new Error(`ios_min_runtime_image_count:${matches.length}`)
+  return path.join(directory, matches[0].name)
+}
+
+function downloadRuntime(
+  directory,
+  deadline,
+  { spawnDownload = spawn, stallMs = DOWNLOAD_STALL_MS, pollMs = 5000 } = {}
+) {
+  return new Promise((resolve) => {
+    const child = spawnDownload('xcodebuild', minRuntimeDownloadArgs(directory), {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let tail = ''
+    let greatestPercent = -1
+    let lastProgress = Date.now()
+    let error
+    for (const stream of [child.stdout, child.stderr]) {
+      let pending = ''
+      stream.setEncoding('utf8')
+      stream.on('data', (chunk) => {
+        tail = (tail + chunk).slice(-600)
+        const lines = (pending + chunk).split(/[\r\n]/)
+        pending = lines.pop().slice(-600)
+        for (const line of lines) {
+          const percent = /Downloading.*?(\d+(?:\.\d+)?)%/.exec(line)
+          if (percent && Number(percent[1]) > greatestPercent) {
+            greatestPercent = Number(percent[1])
+            lastProgress = Date.now()
+          }
+        }
+      })
+    }
+    const monitor = setInterval(() => {
+      const now = Date.now()
+      if (error || (now < deadline && now - lastProgress < stallMs)) return
+      error = now >= deadline ? 'download_deadline' : 'download_stalled'
+      child.kill('SIGKILL')
+      child.stdout.destroy()
+      child.stderr.destroy()
+    }, pollMs)
+    child.once('error', (failure) => {
+      error = failure.code
+    })
+    child.once('close', (status) => {
+      clearInterval(monitor)
+      resolve({ status, error, tail: tail.trim() })
+    })
+  })
+}
+
+export async function installMinRuntime(
+  report,
+  setupDeadline,
+  { runImport = runResult, ...downloadOptions } = {}
+) {
+  const deadline = Math.min(Date.now() + DOWNLOAD_TIMEOUT, setupDeadline)
+  report.download = []
+  for (
+    let attempt = 0;
+    attempt < DOWNLOAD_ATTEMPTS && Date.now() < deadline;
+    attempt += 1
+  ) {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-ios-16-4-'))
+    try {
+      const result = await downloadRuntime(directory, deadline, downloadOptions)
+      report.download.push(result)
+      if (result.status !== 0 || result.error) continue
+      const timeout = Math.min(IMPORT_TIMEOUT, setupDeadline - Date.now())
+      if (timeout <= 0) throw new Error('ios_min_runtime_setup_deadline')
+      const args = ['-importPlatform', exportedRuntime(directory)]
+      const imported = runImport('xcodebuild', args, { timeout })
+      report.import = {
+        status: imported.status,
+        error: imported.error?.code,
+        tail: `${imported.stdout ?? ''}\n${imported.stderr ?? ''}`.trim().slice(-600),
+      }
+      assertSuccess('xcodebuild', args, imported)
+      return
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true })
+    }
+  }
+}
+
+export function pairAlreadyActive(result) {
+  return (
+    result.status === 37 &&
+    /(^|\n)This pair is already active\.($|\r?\n)/.test(
+      `${result.stdout ?? ''}\n${result.stderr ?? ''}`
+    )
+  )
+}
+
+async function minLaunch({ app, appId, out, report }) {
+  const deadline = Date.now() + MIN_LAUNCH_TIMEOUT
+  const remaining = (limit) => {
+    const budget = deadline - Date.now()
+    if (budget <= 0) throw new Error('ios_min_launch_deadline')
+    return Math.min(limit, budget)
+  }
+  const sim = (...args) =>
+    run('xcrun', ['simctl', ...args], { timeout: remaining(180_000) })
   const xcode = run('xcodebuild', ['-version']).trim().split('\n').join(' ')
   report.xcode = xcode
+  if (!/^Xcode 26\./.test(xcode)) throw new Error(`ios_compat_xcode_26_required:${xcode}`)
+  const scene =
+    readInfoPlist(app).UIApplicationSceneManifest?.UISceneConfigurations
+      ?.UIWindowSceneSessionRoleApplication
+  if (
+    !scene?.some(
+      (configuration) =>
+        configuration.UISceneDelegateClassName === 'EXExpoAppSceneDelegate'
+    )
+  )
+    throw new Error('ios_compat_scene_support_required')
+  report.sceneDelegate = 'EXExpoAppSceneDelegate'
   let runtime = runtimeFor(runtimes(), MIN_IOS)
   if (!runtime) {
-    const download = spawnSync(
-      'xcodebuild',
-      ['-downloadPlatform', 'iOS', '-buildVersion', MIN_IOS],
-      { encoding: 'utf8', timeout: 45 * 60 * 1000, killSignal: 'SIGKILL' }
-    )
-    report.download = {
-      status: download.status,
-      tail: `${download.stdout}\n${download.stderr}`.trim().slice(-600),
-    }
+    await installMinRuntime(report, deadline - LAUNCH_RESERVED)
     runtime = runtimeFor(runtimes(), MIN_IOS)
   }
   if (!runtime) {
@@ -182,29 +328,37 @@ function minLaunch({ app, appId, out, report }) {
     throw new Error(
       `ios_min_device_type_missing: no iPhone type for ${runtime.identifier}`
     )
-  const device = simctl(
+  const device = sim(
     'create',
-    `cc615c-ios-${MIN_IOS}`,
+    `cc615d-ios-${MIN_IOS}`,
     type.identifier,
     runtime.identifier
   ).trim()
   report.device = { udid: device, type: type.name }
   try {
-    simctl('boot', device)
-    simctl('bootstatus', device, '-b')
-    simctl('install', device, app)
-    simctl('launch', device, appId)
-    flow('first-screen', device, out, appId)
+    sim('boot', device)
+    sim('bootstatus', device, '-b')
+    sim('install', device, app)
+    sim('launch', device, appId)
+    flow('first-screen', device, out, appId, remaining(420_000))
+    if (remaining(15_000) < 15_000) throw new Error('ios_min_launch_deadline')
     pause(15_000)
-    if (!appRunning(device, appId))
+    if (!appRunning(sim('spawn', device, 'launchctl', 'list'), appId))
       throw new Error(
         `ios_min_app_exited: ${appId} stopped after its first screen on iOS ${MIN_IOS}`
       )
     report.firstScreen = true
   } finally {
-    run('xcrun', ['simctl', 'shutdown', device], { tolerate: true })
-    run('xcrun', ['simctl', 'delete', device], { tolerate: true })
+    run('xcrun', ['simctl', 'shutdown', device], { tolerate: true, timeout: 10_000 })
+    run('xcrun', ['simctl', 'delete', device], { tolerate: true, timeout: 10_000 })
   }
+}
+
+function activatePair(pair) {
+  const args = ['simctl', 'pair_activate', pair]
+  const activation = runResult('xcrun', args)
+  if (!pairAlreadyActive(activation)) assertSuccess('xcrun', args, activation)
+  return { id: pair, activated: true }
 }
 
 function watchSync({ app, out, device, report }) {
@@ -215,15 +369,17 @@ function watchSync({ app, out, device, report }) {
   if (!type) throw new Error(`watch_device_type_missing: ${watchRuntime.identifier}`)
   const watch = simctl(
     'create',
-    'cc615c-watch',
+    'cc615d-watch',
     type.identifier,
     watchRuntime.identifier
   ).trim()
   report.watch = { udid: watch, type: type.name, runtime: watchRuntime.version }
+  let pair
   try {
-    const pair = simctl('pair', watch, device).trim()
+    pair = simctl('pair', watch, device).trim()
     simctl('boot', watch)
-    simctl('pair_activate', pair)
+    simctl('bootstatus', watch, '-b')
+    report.pair = activatePair(pair)
     // Installing the iOS app installs its embedded watch app on the paired watch.
     simctl('install', device, app)
     let installed = false
@@ -263,6 +419,7 @@ function watchSync({ app, out, device, report }) {
         `watch_sync_missing: no ${PAYLOAD_KEY} in ${WATCH_GROUP} after 180 s`
       )
   } finally {
+    if (pair) run('xcrun', ['simctl', 'unpair', pair], { tolerate: true })
     run('xcrun', ['simctl', 'shutdown', watch], { tolerate: true })
     run('xcrun', ['simctl', 'delete', watch], { tolerate: true })
   }
@@ -288,7 +445,7 @@ if (
   const report = { command, minIos: MIN_IOS, pass: false }
   try {
     if (command === 'min-launch')
-      minLaunch({ app, appId: option('app-id') ?? APP_ID, out, report })
+      await minLaunch({ app, appId: option('app-id') ?? APP_ID, out, report })
     else {
       const device = option('device')
       if (!device) throw new Error('watch-sync needs --device <iPhone udid>')

@@ -7,7 +7,8 @@
 appId: ${MAESTRO_APP_ID}
 ---
 - runFlow: ../story65/set-locale.yaml
-# set-locale.yaml ends on the language screen, whose display controls lead it.
+# The shared locale flow returns to Settings. Reopen Language to reach its display controls.
+- runFlow: open-language.yaml
 - scrollUntilVisible:
     element:
       text: ${UPGRADE_DARK}

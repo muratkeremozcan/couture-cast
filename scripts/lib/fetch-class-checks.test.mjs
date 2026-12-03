@@ -1,5 +1,7 @@
 // Learning path Step 119: Expo SDK 56 upgrade.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
+// Learning path Step 121: Expo SDK 57 upgrade.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
 //
 // Story 6.15c follow-up: no class check on a fetch object in code the app ships, since SDK 56's
 // expo/fetch objects are not instances of the global classes.
@@ -23,8 +25,12 @@ describe('fetch class checks in shipped mobile code', () => {
       'packages/api-client/src/community-notification-settings.ts',
       'packages/api-client/src/http-response.ts',
     ])
-      assert.ok(files.includes(file), `${file} not scanned`)
-    assert.ok(files.some((file) => file.startsWith('packages/utils/src/')))
+      assert.ok(files.includes(path.normalize(file)), `${file} not scanned`)
+    assert.ok(
+      files.some((file) =>
+        file.startsWith(path.normalize('packages/utils/src') + path.sep)
+      )
+    )
   })
 
   const caught = (title, text, pattern, file = 'apps/mobile/src/lib/x.ts') =>
@@ -52,6 +58,21 @@ describe('fetch class checks in shipped mobile code', () => {
     /checks Response/
   )
   caught(
+    'an unqualified prototype check',
+    'Response.prototype.isPrototypeOf(value)',
+    /checks Response/
+  )
+  caught(
+    'a qualified prototype method saved for later',
+    'const check = globalThis.Response.prototype.isPrototypeOf.bind(Response.prototype)',
+    /checks Response/
+  )
+  caught(
+    'a multiline instanceof check',
+    'const before = value\nvalue instanceof\n  FormData',
+    /x\.ts:2: checks FormData/
+  )
+  caught(
     'a check in the api client',
     'error.response instanceof Response',
     /packages\/api-client\/src\/y\.ts:1/,
@@ -66,8 +87,13 @@ describe('fetch class checks in shipped mobile code', () => {
         'packages/api-client/src/testing/c.ts': 'x instanceof Response',
         'packages/api-client/src/generated/runtime.ts': 'value instanceof Blob',
         'apps/mobile/src/lib/d.ts': '// never `x instanceof Response`',
+        'apps/mobile/src/lib/inline.ts':
+          'const data = value // avoid instanceof Response',
+        'apps/mobile/src/lib/block.ts': '/* Response.prototype.isPrototypeOf(value) */',
+        'apps/mobile/src/lib/string.ts': 'const text = "value instanceof Response"',
         'apps/mobile/src/lib/e.ts': 'if (error instanceof ResponseError) return',
         'apps/mobile/src/lib/f.ts': 'const copy = new Response(text, { status })',
+        'apps/mobile/src/lib/g.ts': 'const check = ResponseError.prototype.isPrototypeOf',
       }),
       []
     )

@@ -79,9 +79,6 @@ export const DOC_INPUTS = {
     'coverage-api',
   ],
   'infra/grafana/dashboards/README.md': ['coverage-api'],
-  // scripts/lib/react-native-screens-listener-patch.test.mjs (Story 6.15b) checks that Story
-  // CC-6.15c tells the next SDK step to revisit the react-native-screens patch.
-  '_bmad-output/planning-artifacts/epics.md': ['share-card'],
 }
 
 /**

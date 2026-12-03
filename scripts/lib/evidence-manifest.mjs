@@ -22,7 +22,6 @@ export const APP_INPUTS = [
   'packages',
   'package.json',
   'package-lock.json',
-  'patches',
   '.nvmrc',
   'tsconfig.base.json',
   'tsconfig.json',
@@ -136,6 +135,7 @@ export const LEGS = {
       ...HARNESS_DATA,
       '.github/workflows/android-native.yml',
       '.github/workflows/ios-native-jobs.yml',
+      'scripts/ci/android-upgrade-with-metro.sh',
       ...CI_SUPABASE_PORTS,
     ],
     globs: [],
@@ -432,7 +432,7 @@ export function changedInputs(manifest, { rev = 'HEAD', cwd, requireClean = true
   const now = writeManifest({ leg: manifest.leg, rev, cwd, requireClean })
   const paths = new Set([...Object.keys(manifest.inputs), ...Object.keys(now.inputs)])
   return [...paths]
-    .filter((file) => manifest.inputs[file] !== now.inputs[file])
+    .filter((file) => (manifest.inputs[file] ?? null) !== (now.inputs[file] ?? null))
     .sort()
     .map((file) => ({
       path: file,

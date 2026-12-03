@@ -79,16 +79,22 @@ export const RELEASE_APP =
 export const upgradeBaseApp = (env = process.env) =>
   path.join(planInputs(env).upgradeDir, OUTPUTS['ios-d13'].baseRelease)
 
+const memoryControlApp = (env) =>
+  path.join(planInputs(env).upgradeDir, OUTPUTS['ios-memory-control'].baseRelease)
+
 /**
- * The app a native-flow probe installs: the development client, or with `--app` the Release app
- * or the upgrade job's previous-step Release app, the only other builds the iOS jobs make. Any
- * other value fails before a simulator exists.
+ * The default is the development client. With `--app`, accept only the exact artifacts
+ * produced by the iOS jobs, including the retention base and SDK 55 memory control.
  */
 export function probeAppPath(argv, env = process.env) {
   const at = argv.indexOf('--app')
   if (at < 0) return DEV_CLIENT_APP
   const app = argv[at + 1]
-  if (![DEV_CLIENT_APP, RELEASE_APP, upgradeBaseApp(env)].includes(app))
+  if (
+    ![DEV_CLIENT_APP, RELEASE_APP, upgradeBaseApp(env), memoryControlApp(env)].includes(
+      app
+    )
+  )
     throw new Error('owned_story68_app_path_required')
   return app
 }

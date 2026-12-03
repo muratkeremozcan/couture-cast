@@ -43,6 +43,14 @@
       "./plugins/with-font-scale-config-changes",
       "./plugins/with-minified-debuggable",
       "expo-router",
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "enableSceneSupport": true
+          }
+        }
+      ],
       "expo-localization",
       "expo-background-task",
       "./plugins/with-background-modes",

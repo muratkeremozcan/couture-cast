@@ -674,3 +674,27 @@ test('write and verify exit 1 with the code on stderr when git hangs', async (t)
   }
   assert.equal(fs.existsSync(path.join(repo.dir, 'out.json')), false)
 })
+
+test('the Android upgrade wrapper alone invalidates evidence, and historical absence is readable', (t) => {
+  const repo = fixtureRepo(t)
+  for (const entry of LEGS.upgrade.entries)
+    if (!fs.existsSync(path.join(repo.dir, entry))) repo.write(entry, '')
+  const file = 'scripts/ci/android-upgrade-with-metro.sh'
+  repo.commit('historical upgrade')
+  const historical = writeManifest({ leg: 'upgrade', cwd: repo.dir })
+  assert.equal(historical.inputs[file], null)
+  delete historical.inputs[file]
+  assert.deepEqual(changedInputs(historical, { cwd: repo.dir }), [])
+  repo.write(file, '#!/usr/bin/env bash\nexit 0\n')
+  repo.commit('add Metro wrapper')
+  const current = writeManifest({ leg: 'upgrade', cwd: repo.dir })
+  assert.deepEqual(changedInputs(historical, { cwd: repo.dir }), [
+    { path: file, built: null, head: current.inputs[file] },
+  ])
+  repo.write(file, '#!/usr/bin/env bash\nexit 1\n')
+  repo.commit('change only the Metro wrapper')
+  assert.deepEqual(
+    changedInputs(current, { cwd: repo.dir }).map((change) => change.path),
+    [file]
+  )
+})

@@ -38,23 +38,38 @@ export const TEST_STORE_RUN = 'node scripts/ci/android-test-store-legs.mjs run'
 export const UPGRADE_BASE = 'node scripts/ci/upgrade-base.mjs >> "$GITHUB_OUTPUT"'
 export const BASE_CHECKOUT = 'node scripts/ci/upgrade-builds.mjs base-checkout'
 export const TEST_STORE_BASE_BUILD = 'node scripts/ci/upgrade-builds.mjs test-store-base'
+const CANDIDATE_BUILD = 'node scripts/ci/upgrade-builds.mjs android-candidate'
+const CANDIDATE_READY =
+  "${{ !cancelled() && steps.candidate_build.outcome == 'success' }}"
+const SERVICES_READY =
+  "${{ !cancelled() && steps.upgrade_services.outcome == 'success' }}"
+const HARDWARE_READY =
+  "${{ !cancelled() && steps.upgrade_hardware.outcome == 'success' }}"
+const UPGRADE_READY =
+  "${{ !cancelled() && steps.upgrade_builds.outcome == 'success' && steps.upgrade_image.outcome == 'success' }}"
+const MEMORY_READY =
+  "${{ !cancelled() && steps.memory_builds.outcome == 'success' && steps.upgrade_image.outcome == 'success' }}"
 export const UPGRADE_BUILDS = 'node scripts/ci/upgrade-builds.mjs android-d13'
 export const TEST_STORE_SCAN = `node scripts/check-artifact-secrets.mjs --names ${PUBLIC_KEY},${SECRET_KEY} "$RUNNER_TEMP/android-test-store/evidence"`
+const MEMORY_CONTROL =
+  'node scripts/ci/upgrade-builds.mjs memory-control-sha >> "$GITHUB_OUTPUT"'
+const MEMORY_BUILDS = [
+  'node scripts/ci/upgrade-builds.mjs memory-control-checkout',
+  'node scripts/ci/upgrade-builds.mjs android-memory-control',
+]
 export const UPGRADE_RUN =
-  'node scripts/run-upgrade-journey.mjs --platform android --device emulator-5554 --base-debug "$RUNNER_TEMP/upgrade/base-story68-debug.apk" --base "$RUNNER_TEMP/upgrade/base-story68-release.apk" --head "$RUNNER_TEMP/upgrade/head-story68-release.apk" --out "$RUNNER_TEMP/android-upgrade"'
-// Story 6.15c T11 (learning path Step 119): the Release memory run after the upgrade journey.
+  'bash scripts/ci/android-upgrade-with-metro.sh "$RUNNER_TEMP/upgrade-base" /tmp/cc68-upgrade-metro.log node scripts/run-upgrade-journey.mjs --platform android --device emulator-5554 --base-debug "$RUNNER_TEMP/upgrade/base-story68-debug.apk" --base "$RUNNER_TEMP/upgrade/base-story68-release.apk" --head "$RUNNER_TEMP/upgrade/head-story68-release.apk" --out "$RUNNER_TEMP/android-upgrade"'
+// Story 6.15d AC2 (learning path Step 121): memory uses SDK 55 and its matching Metro.
 export const MEMORY_RUN =
-  'node scripts/run-memory-journey.mjs --platform android --device emulator-5554 --control-debug "$RUNNER_TEMP/upgrade/base-story68-debug.apk" --control "$RUNNER_TEMP/upgrade/base-story68-release.apk" --candidate "$RUNNER_TEMP/upgrade/head-story68-release.apk" --out "$RUNNER_TEMP/android-memory"'
+  'bash scripts/ci/android-upgrade-with-metro.sh "$RUNNER_TEMP/memory-control" /tmp/cc68-memory-metro.log node scripts/run-memory-journey.mjs --platform android --device emulator-5554 --control-debug "$RUNNER_TEMP/upgrade/control-story68-debug.apk" --control "$RUNNER_TEMP/upgrade/control-story68-release.apk" --candidate "$RUNNER_TEMP/upgrade/head-story68-release.apk" --out "$RUNNER_TEMP/android-memory"'
 export const MEMORY_SCAN =
   'node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/android-memory" "$CC68_HARNESS_DIR"'
 const MEMORY_SHAS = {
-  MEMORY_CONTROL_SHA: '${{ steps.upgrade_base.outputs.sha }}',
+  MEMORY_CONTROL_SHA: '${{ steps.memory_control.outputs.sha }}',
   MEMORY_CANDIDATE_SHA: '${{ steps.upgrade_base.outputs.head }}',
 }
 export const UPGRADE_SCAN =
   'node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/android-upgrade" "$CC68_HARNESS_DIR"'
-export const BASE_METRO =
-  '(set +e; cd "$RUNNER_TEMP/upgrade-base" && node scripts/run-story68-native.mjs metro --platform android --harness "$GITHUB_WORKSPACE/$CC68_HARNESS_DIR" > /tmp/cc68-metro.log 2>&1; echo $? > /tmp/cc68-metro.exit) &'
 const UPGRADE_SHAS = {
   UPGRADE_BASE_SHA: '${{ steps.upgrade_base.outputs.sha }}',
   UPGRADE_HEAD_SHA: '${{ steps.upgrade_base.outputs.head }}',
@@ -364,24 +379,50 @@ export function upgradeProblems(job, check) {
   )
   const builds = byId(job, 'upgrade_builds')
   stepProblems(`${UPGRADE_JOB}: the builds`, builds, undefined, [UPGRADE_BUILDS], check)
-  const services = rows.find((step) => String(step.run ?? '').includes(BASE_METRO))
+  const candidate = byId(job, 'candidate_build')
+  stepProblems(
+    `${UPGRADE_JOB}: the independent candidate build`,
+    candidate,
+    undefined,
+    [CANDIDATE_BUILD],
+    check
+  )
+  const services = byId(job, 'upgrade_services')
   check(
     !!services &&
-      services.if === undefined &&
+      services.if === CANDIDATE_READY &&
+      services['continue-on-error'] === undefined &&
       ['scripts/e2e-share-card/auth.mjs', 'run-story68-native.mjs serve'].every((part) =>
         String(services.run).includes(part)
       ),
-    `${UPGRADE_JOB}: start the owned auth and API and the previous step's Metro from its worktree`
+    `${UPGRADE_JOB}: start the owned auth and API once the candidate build succeeds`
+  )
+  const hardware = byId(job, 'upgrade_hardware')
+  stepProblems(
+    `${UPGRADE_JOB}: the emulator hardware gate`,
+    hardware,
+    SERVICES_READY,
+    ['test -r /dev/kvm && test -w /dev/kvm'],
+    check
+  )
+  const image = byId(job, 'upgrade_image')
+  stepProblems(
+    `${UPGRADE_JOB}: the emulator image`,
+    image,
+    HARDWARE_READY,
+    ['bash scripts/ci/android-sdk-install.sh'],
+    check
   )
   const journey = byId(job, 'upgrade')
   check(
     emulator(journey) &&
-      journey.if === undefined &&
+      journey.if === UPGRADE_READY &&
+      !journey['continue-on-error'] &&
       journey.with?.script === UPGRADE_RUN &&
       journey.with?.['api-level'] === 36 &&
       same(journey.env, UPGRADE_SHAS) &&
       Number.isInteger(journey['timeout-minutes']),
-    `${UPGRADE_JOB}: run the upgrade journey on an API 36 emulator after every earlier success, with its own limit`
+    `${UPGRADE_JOB}: run the upgrade journey after the retention build and API 36 image succeed, with its own limit`
   )
   const scan = byId(job, 'upgrade_scan')
   stepProblems(
@@ -408,15 +449,18 @@ export function upgradeProblems(job, check) {
       indexOf(job, (step) => step.uses === './.github/actions/install'),
       indexOf(job, (step) => step.uses === './.github/actions/start-local-supabase'),
       indexOf(job, (step) => step.id === 'runtime'),
+      indexOf(job, (step) => step === candidate),
       indexOf(job, (step) => step === checkout),
       indexOf(job, (step) => step === builds),
       indexOf(job, (step) => String(step.run).includes('stop-gradle-daemons.sh')),
       indexOf(job, (step) => step === services),
+      indexOf(job, (step) => step === hardware),
+      indexOf(job, (step) => step === image),
       indexOf(job, (step) => step === journey),
       indexOf(job, (step) => step === scan),
       indexOf(job, (step) => step === proof),
     ]),
-    `${UPGRADE_JOB}: find the previous step, install, start Supabase, prepare the runtime, check out and build both, stop the daemons, start the services, run the journey, scan, then upload`
+    `${UPGRADE_JOB}: prepare the runtime, build the candidate before the predecessor, start the services and emulator, run the journey, scan, then upload`
   )
 }
 
@@ -432,10 +476,27 @@ function memoryProblems(job, { uploads, proof, host }, check) {
     capped < job?.['timeout-minutes'],
     `${UPGRADE_JOB}: the job limit must exceed the sum of its step limits (${capped} minutes)`
   )
+  const control = byId(job, 'memory_control')
+  stepProblems(
+    `${UPGRADE_JOB}: the SDK 55 memory control revision`,
+    control,
+    undefined,
+    [MEMORY_CONTROL],
+    check
+  )
+  const controlBuilds = byId(job, 'memory_builds')
+  stepProblems(
+    `${UPGRADE_JOB}: the SDK 55 memory control builds`,
+    controlBuilds,
+    CANDIDATE_READY,
+    MEMORY_BUILDS,
+    check
+  )
   const memory = byId(job, 'memory')
   check(
     emulator(memory) &&
-      memory.if === "${{ !cancelled() && steps.upgrade_builds.outcome == 'success' }}" &&
+      memory.if === MEMORY_READY &&
+      !memory['continue-on-error'] &&
       memory.with?.script === MEMORY_RUN &&
       memory.with?.['api-level'] === 36 &&
       same(memory.env, MEMORY_SHAS) &&
@@ -454,7 +515,9 @@ function memoryProblems(job, { uploads, proof, host }, check) {
   check(
     memoryProof?.if === "${{ !cancelled() && steps.memory_scan.outcome == 'success' }}" &&
       ordered([
+        indexOf(job, (step) => step === control),
         indexOf(job, (step) => step === proof),
+        indexOf(job, (step) => step === controlBuilds),
         indexOf(job, (step) => step === memory),
         indexOf(job, (step) => step === memoryScan),
         indexOf(job, (step) => step === memoryProof),

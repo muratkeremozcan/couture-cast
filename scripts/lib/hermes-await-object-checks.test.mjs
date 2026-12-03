@@ -24,7 +24,7 @@ describe('object literals that await in a ternary branch', () => {
   test('the walk reaches the face cover renderer', () => {
     assert.ok(
       Object.keys(readShippedSources(root)).includes(
-        'apps/mobile/src/lib/share-card-face-privacy.ts'
+        path.normalize('apps/mobile/src/lib/share-card-face-privacy.ts')
       )
     )
   })
@@ -112,6 +112,7 @@ describe('object literals that await in a ternary branch', () => {
       'apps/mobile/src/lib/x.test.ts',
       'apps/mobile/src/lib/x.spec.ts',
       'packages/api-client/src/testing/x.ts',
+      String.raw`packages\api-client\src\testing\x.ts`,
     ])
       assert.deepEqual(problemsIn("return c ? 'x' : { a: await y(), b: 1 }", file), [])
   })

@@ -11,6 +11,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
+import ts from 'typescript'
 import { MOBILE, sourceFiles } from './no-react-navigation.mjs'
 
 export const PACKAGES = ['expo-media-library', 'expo-file-system']
@@ -127,6 +128,56 @@ export function readMobileSources(base = MOBILE) {
   )
 }
 
+function promiseAggregate(array) {
+  if (!ts.isArrayLiteralExpression(array)) return
+  const call = array.parent
+  if (!call || !ts.isCallExpression(call) || call.arguments[0] !== array) return
+  const method = call.expression
+  if (
+    ts.isPropertyAccessExpression(method) &&
+    ts.isIdentifier(method.expression) &&
+    method.expression.text === 'Promise' &&
+    ['all', 'allSettled'].includes(method.name.text)
+  )
+    return call
+}
+
+function relocationIsObserved(call) {
+  let value = call
+  for (let parent = value.parent; parent; parent = value.parent) {
+    if (
+      ts.isAwaitExpression(parent) ||
+      ts.isReturnStatement(parent) ||
+      (ts.isArrowFunction(parent) && parent.body === value)
+    )
+      return true
+    if (
+      ts.isParenthesizedExpression(parent) ||
+      ts.isAsExpression(parent) ||
+      ts.isNonNullExpression(parent) ||
+      (ts.isConditionalExpression(parent) && parent.condition !== value) ||
+      (ts.isBinaryExpression(parent) &&
+        parent.right === value &&
+        [
+          ts.SyntaxKind.CommaToken,
+          ts.SyntaxKind.AmpersandAmpersandToken,
+          ts.SyntaxKind.BarBarToken,
+          ts.SyntaxKind.QuestionQuestionToken,
+        ].includes(parent.operatorToken.kind))
+    ) {
+      value = parent
+      continue
+    }
+    const aggregate = promiseAggregate(parent)
+    if (aggregate) {
+      value = aggregate
+      continue
+    }
+    break
+  }
+  return false
+}
+
 /**
  * Story 6.15c T5 (spec-6-15 D4 `expo-file-system` row): on SDK 56 `File` and `Directory` `copy`
  * and `move` return promises (expo-file-system src/internal/NativeFileSystem.types.ts). A call
@@ -140,19 +191,21 @@ export function floatingRelocationProblems(files) {
   const root = /(?:from\s*|import\s*\(\s*|require\s*\(\s*)['"]expo-file-system['"]/
   for (const [file, text] of Object.entries(files)) {
     if (!root.test(text)) continue
-    text.split('\n').forEach((line, index) => {
-      if (/^\s*(?:\/\/|\*)/.test(line)) return
-      // CodeRabbit (PR 350): every call on the line is judged in its own statement, so an awaited
-      // `copy` never clears a floating `move` after it.
-      for (const call of line.matchAll(/\.(copy|move)\s*\(/g)) {
-        const before = line.slice(0, call.index).split(';').at(-1)
-        // Awaited, returned, or the body of an arrow function (`() => file.copy(target)`).
-        if (!/\b(?:await|return)\b/.test(before) && !/=>\s*[\w.$]*$/.test(before))
+    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
+    const lines = text.split('\n')
+    const visit = (node) => {
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+        const method = node.expression.name
+        if (['copy', 'move'].includes(method.text) && !relocationIsObserved(node)) {
+          const { line } = source.getLineAndCharacterOfPosition(method.getStart(source))
           problems.push(
-            `${file}:${index + 1}: ${call[1]}() is not awaited or returned: ${line.trim()}`
+            `${file}:${line + 1}: ${method.text}() is not awaited or returned: ${lines[line].trim()}`
           )
+        }
       }
-    })
+      ts.forEachChild(node, visit)
+    }
+    visit(source)
   }
   return problems
 }

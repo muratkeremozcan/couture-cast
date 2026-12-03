@@ -109,6 +109,14 @@ describe('macOS jobs build with Xcode 26.4 or later', () => {
     assert.equal(isMacos(linux), false)
     assert.deepEqual(runnerValues(linux), ['ubuntu-24.04'])
   })
+  test('a mixed runner matrix receives a single actionable diagnostic', () => {
+    const job = good()
+    job['runs-on'] = '${{ matrix.os }}'
+    job.strategy = { matrix: { os: ['macos-26', 'ubuntu-24.04', 'windows-latest'] } }
+    assert.deepEqual(macosXcodeProblems(fixture(job)), [
+      'fixture.yml mac: split mixed macOS and non-macOS runners into separate jobs',
+    ])
+  })
   rejected(
     'a job with no selector',
     /first step after checkout must be the Xcode selector/,

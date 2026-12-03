@@ -12,6 +12,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import ts from 'typescript'
 import { MOBILE, sourceFiles } from './no-react-navigation.mjs'
 
 export const FETCH_CLASSES = [
@@ -28,12 +29,26 @@ export const PACKAGE_SOURCES = ['packages/api-client/src', 'packages/utils/src']
 // isBlob/isFormData checks test request bodies the app builds itself with the same globals, never
 // a fetch answer, so they stay.
 export const GENERATED = 'packages/api-client/src/generated/'
-const SPEC = /\.(test|spec)\.[cm]?[jt]sx?$|\/(testing|test-utils|__tests__)\//
+export const SPEC =
+  /\.(test|spec)\.[cm]?[jt]sx?$|(?:^|[\\/])(testing|test-utils|__tests__)[\\/]/
 
-const classes = FETCH_CLASSES.join('|')
-const CHECK = new RegExp(
-  `\\binstanceof\\s+(?:globalThis\\.)?(${classes})\\b|\\bglobalThis\\.(${classes})\\s*\\.\\s*prototype\\.isPrototypeOf\\b`
-)
+function fetchClass(node) {
+  if (ts.isPropertyAccessExpression(node) && node.expression.getText() === 'globalThis')
+    node = node.name
+  if (ts.isIdentifier(node) && FETCH_CLASSES.includes(node.text)) return node.text
+}
+
+function checkedClass(node) {
+  if (
+    ts.isBinaryExpression(node) &&
+    node.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword
+  )
+    return fetchClass(node.right)
+  if (!ts.isPropertyAccessExpression(node) || node.name.text !== 'isPrototypeOf') return
+  const prototype = node.expression
+  if (ts.isPropertyAccessExpression(prototype) && prototype.name.text === 'prototype')
+    return fetchClass(prototype.expression)
+}
 
 /**
  * Every class check on a fetch object in shipped code.
@@ -43,15 +58,20 @@ const CHECK = new RegExp(
 export function fetchClassCheckProblems(files) {
   const problems = []
   for (const [file, text] of Object.entries(files)) {
-    if (SPEC.test(file) || file.includes(GENERATED)) continue
-    text.split('\n').forEach((line, index) => {
-      if (/^\s*(?:\/\/|\*)/.test(line)) return
-      const match = CHECK.exec(line)
-      if (match)
+    if (SPEC.test(file) || file.replaceAll('\\', '/').includes(GENERATED)) continue
+    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
+    const lines = text.split('\n')
+    const visit = (node) => {
+      const name = checkedClass(node)
+      if (name) {
+        const { line } = source.getLineAndCharacterOfPosition(node.getStart(source))
         problems.push(
-          `${file}:${index + 1}: checks ${match[1] ?? match[2]} by class, which expo/fetch objects fail on SDK 56: ${line.trim()}`
+          `${file}:${line + 1}: checks ${name} by class, which expo/fetch objects can fail: ${lines[line].trim()}`
         )
-    })
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(source)
   }
   return problems
 }

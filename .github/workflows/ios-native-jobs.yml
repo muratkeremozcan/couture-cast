@@ -1009,7 +1009,7 @@ jobs:
   ios-app-build:
     name: iOS app build
     runs-on: macos-26
-    timeout-minutes: 120
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
         id: checkout
@@ -1098,13 +1098,13 @@ jobs:
       - name: Launch the Release app on iOS 16.4
         id: min_ios
         if: ${{ !cancelled() && steps.compat_maestro.outcome == 'success' }}
-        timeout-minutes: 60
+        timeout-minutes: 80
         run: node scripts/ci/ios-compat.mjs min-launch --app "apps/mobile/ios/build/Build/Products/Release-iphonesimulator/$scheme.app" --app-id com.couturecast.app --out "$RUNNER_TEMP/ios-compat"
       # CodeRabbit (PR 350): a failed launch keeps its Maestro screenshots and logs. This job builds
       # the production Release app and holds no harness or owned environment, so the signed-out
-      # first screen is all the evidence can show; it uploads only when the launch failed.
-      - name: Collect the failed iOS 16.4 launch evidence
-        if: ${{ !cancelled() && steps.min_ios.outcome == 'failure' }}
+      # first screen is all the evidence can show.
+      - name: Collect the iOS 16.4 launch evidence
+        if: ${{ !cancelled() && steps.min_ios.outcome != 'skipped' }}
         uses: actions/upload-artifact@v4
         with:
           name: ios-min-launch-${{ github.run_attempt }}
@@ -1279,7 +1279,7 @@ jobs:
     name: iOS upgrade from the previous step
     if: ${{ !inputs.ios26-canary }}
     runs-on: macos-26
-    timeout-minutes: 330
+    timeout-minutes: 360
     env: *runtime_env
     steps:
       - uses: actions/checkout@v4
@@ -1303,6 +1303,9 @@ jobs:
       - name: Find the previous step's commit
         id: upgrade_base
         run: node scripts/ci/upgrade-base.mjs >> "$GITHUB_OUTPUT"
+      - name: Resolve the pinned SDK 55 memory control
+        id: memory_control
+        run: node scripts/ci/upgrade-builds.mjs memory-control-sha >> "$GITHUB_OUTPUT"
       - *disable_spotlight
       - *node22_storage
       - *node22_record
@@ -1328,27 +1331,49 @@ jobs:
       - *supabase_start
       - *storage_buckets
       - *prepare_runtime
+      - name: Mark the owned iOS build-service window
+        id: build_window
+        run: node scripts/ci/native-build-daemons.mjs mark
+      - name: Build this head's Release test app
+        id: candidate_build
+        timeout-minutes: 48
+        run: node scripts/ci/upgrade-builds.mjs ios-candidate
       - name: Install the previous step in its own worktree
         id: base_checkout
         timeout-minutes: 20
         env:
           UPGRADE_BASE_SHA: ${{ steps.upgrade_base.outputs.sha }}
         run: node scripts/ci/upgrade-builds.mjs base-checkout
-      - name: Mark the owned iOS build-service window
-        id: build_window
-        run: node scripts/ci/native-build-daemons.mjs mark
-      - name: Build the previous step's and this head's Release test builds
+      - name: Build the previous step's Release test app
         id: upgrade_builds
-        timeout-minutes: 100
+        timeout-minutes: 52
         run: node scripts/ci/upgrade-builds.mjs ios-d13
+      - name: Reclaim the predecessor worktree
+        if: ${{ !cancelled() && steps.base_checkout.outcome != 'skipped' }}
+        run: |
+          if [ -f "$RUNNER_TEMP/upgrade-base/.git" ]; then
+            git worktree remove --force "$RUNNER_TEMP/upgrade-base"
+          fi
+      - name: Build the SDK 55 Release memory control
+        id: memory_builds
+        if: ${{ !cancelled() && steps.candidate_build.outcome == 'success' }}
+        timeout-minutes: 55
+        run: |
+          df -h "$RUNNER_TEMP"
+          node scripts/ci/upgrade-builds.mjs memory-control-checkout
+          node scripts/ci/upgrade-builds.mjs ios-memory-control
+          git worktree remove --force "$RUNNER_TEMP/memory-control"
       - name: Release the owned iOS build services
         if: ${{ !cancelled() && steps.build_window.outcome == 'success' }}
         run: node scripts/ci/native-build-daemons.mjs stop
       - name: Boot a fresh simulator with the previous step's Release test build
+        id: upgrade_boot
+        if: ${{ !cancelled() && steps.upgrade_builds.outcome == 'success' }}
         run: node scripts/ci/native-ios-startup-probe.mjs --for-native-flow --app "$RUNNER_TEMP/upgrade/base-CoutureCastStory68.app"
       # The driver exits nonzero unless every retained item passed, and that fails the job.
       - name: Upgrade from the previous step's Release test build
         id: upgrade
+        if: ${{ !cancelled() && steps.upgrade_boot.outcome == 'success' }}
         timeout-minutes: 45
         env:
           UPGRADE_BASE_SHA: ${{ steps.upgrade_base.outputs.sha }}
@@ -1373,23 +1398,24 @@ jobs:
           path: ${{ runner.temp }}/ios-upgrade/
           retention-days: 7
           if-no-files-found: error
-      # Learning path Step 119: Expo SDK 56 upgrade.
-      # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
-      # Story 6.15c AC4 (spec-6-15 D12, T11): Release memory of this head against the previous
-      # step's, from the same builds, on the same simulator: each a cold start, a 30-minute
-      # journey through Home, the composer and Community, then two minutes idle, with the
-      # app's physical footprint sampled every 10 s (scripts/run-memory-journey.mjs). It runs
-      # after the upgrade journey whatever that found. About 70 minutes.
-      - name: Measure Release memory against the previous step
+      # Learning path Step 121: Expo SDK 57 upgrade.
+      # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
+      - name: Boot a fresh simulator with the SDK 55 Release memory control
+        id: memory_boot
+        if: ${{ !cancelled() && steps.memory_builds.outcome == 'success' }}
+        run: |
+          node scripts/ci/native-ios-device-cleanup.mjs --strict
+          node scripts/ci/native-ios-startup-probe.mjs --for-native-flow --app "$RUNNER_TEMP/upgrade/control-CoutureCastStory68.app"
+      - name: Measure Release memory against SDK 55
         id: memory
-        if: ${{ !cancelled() && steps.upgrade_builds.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.memory_boot.outcome == 'success' }}
         timeout-minutes: 90
         env:
-          MEMORY_CONTROL_SHA: ${{ steps.upgrade_base.outputs.sha }}
+          MEMORY_CONTROL_SHA: ${{ steps.memory_control.outputs.sha }}
           MEMORY_CANDIDATE_SHA: ${{ steps.upgrade_base.outputs.head }}
         run: |
           device=$(cat /tmp/cc68-simulator)
-          node scripts/run-memory-journey.mjs --platform ios --device "$device" --control "$RUNNER_TEMP/upgrade/base-CoutureCastStory68.app" --candidate /tmp/cc68-ios-build/Build/Products/Release-iphonesimulator/CoutureCastStory68.app --out "$RUNNER_TEMP/ios-memory"
+          node scripts/run-memory-journey.mjs --platform ios --device "$device" --control "$RUNNER_TEMP/upgrade/control-CoutureCastStory68.app" --candidate /tmp/cc68-ios-build/Build/Products/Release-iphonesimulator/CoutureCastStory68.app --out "$RUNNER_TEMP/ios-memory"
       - name: Refuse to upload memory evidence that embeds a secret
         id: memory_scan
         if: ${{ !cancelled() && steps.memory.outcome != 'skipped' }}
