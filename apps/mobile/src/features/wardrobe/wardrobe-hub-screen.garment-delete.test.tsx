@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 64: Garment delete.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-64-garment-delete
 // Story 7.6 test plan 7.6-NAT-004..007 (and the hub side of 7.6-NAT-002..003): the hub stays
@@ -118,7 +120,7 @@ vi.mock('react-native', async (importOriginal) => {
       },
       addEventListener: (
         event: ReactNativeModule.AppStateEvent,
-        listener: (state: ReactNativeModule.AppStateStatus) => void
+        listener: (state?: ReactNativeModule.AppStateStatus) => void
       ) => {
         if (event !== 'change') return actual.AppState.addEventListener(event, listener)
         appState.listeners.add(listener)

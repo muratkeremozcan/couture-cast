@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 61: Import device-saved looks for the same member.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-61-import-device-saved-looks-for-the-same-member
 import { Platform } from 'react-native'
@@ -50,8 +52,9 @@ vi.mock('expo-file-system', () => ({
       return nativeState.files.get(this.uri) ?? ''
     }
     write(value: string) {
-      if (nativeState.throwOnWrite) throw new Error('write error')
+      if (nativeState.throwOnWrite) return Promise.reject(new Error('write error'))
       nativeState.files.set(this.uri, value)
+      return Promise.resolve()
     }
     get delete() {
       if (nativeState.omitDelete) return undefined
@@ -101,9 +104,9 @@ describe('sampleRecipeStorage and legacy discovery', () => {
 
   it('handles web localStorage read/write/remove and error fallbacks cleanly', async () => {
     const handle = await sampleRecipeStorage('k1')
-    handle.write('["ok"]')
+    await handle.write('["ok"]')
     expect(handle.read()).toBe('["ok"]')
-    handle.remove()
+    await handle.remove()
     expect(handle.read()).toBeNull()
 
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
@@ -115,8 +118,8 @@ describe('sampleRecipeStorage and legacy discovery', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('blocked')
     })
-    handle.write('x')
-    handle.remove()
+    await handle.write('x')
+    await handle.remove()
     expect(handle.read()).toBeNull()
 
     // Discovery gracefully handles blocked Object.keys(localStorage)
@@ -184,19 +187,19 @@ describe('sampleRecipeStorage and legacy discovery', () => {
     expect(styleFound.map((f) => f.garmentId)).toEqual(['g-ok'])
 
     // Native remove with delete() vs fallback write('[]') vs error swallow
-    styleFound[0]?.handle.remove()
+    await styleFound[0]?.handle.remove()
     expect(nativeState.files.has(validUri)).toBe(false)
 
     nativeState.omitDelete = true
     const homeHandle = await sampleRecipeStorage(homeKey)
-    homeHandle.remove()
+    await homeHandle.remove()
     expect(nativeState.files.get(homeUri)).toBe('[]')
 
     nativeState.omitDelete = false
     nativeState.throwOnWrite = true
     nativeState.throwOnDelete = true
-    homeHandle.write('ignored')
-    homeHandle.remove()
+    await homeHandle.write('ignored')
+    await homeHandle.remove()
 
     // Directory.list() failure falls back to knownGarmentIds
     nativeState.throwOnWrite = false

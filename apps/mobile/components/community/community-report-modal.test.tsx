@@ -55,6 +55,9 @@ vi.mock('react-native-safe-area-context', async (importOriginal) => {
   )
   return { ...actual, useSafeAreaInsets: () => TEST_SAFE_AREA_INSETS }
 })
+const setAccessibilityFocusMock = vi.hoisted(() =>
+  vi.fn<typeof ReactNativeModule.AccessibilityInfo.setAccessibilityFocus>()
+)
 vi.mock('react-native', async (importOriginal) => {
   const actual = await importOriginal<typeof ReactNativeModule>()
   const { recordModalProps } = await vi.importActual<typeof EdgeToEdgeTestUtils>(
@@ -75,7 +78,7 @@ vi.mock('react-native', async (importOriginal) => {
     // unconditionally. Same shape as `wardrobe/capsule-builder-modal.test.tsx`.
     AccessibilityInfo: {
       ...actual.AccessibilityInfo,
-      setAccessibilityFocus: vi.fn(),
+      setAccessibilityFocus: setAccessibilityFocusMock,
     },
     findNodeHandle: vi.fn(),
     Platform: { ...actual.Platform, OS: 'web' },
@@ -90,7 +93,7 @@ vi.mock('react-native', async (importOriginal) => {
 
 touchableSpy.createElement = createElement
 
-import { AccessibilityInfo, Platform, findNodeHandle } from 'react-native'
+import { Platform, findNodeHandle } from 'react-native'
 import enUS from '@/assets/locales/en-US.json'
 import i18n, { initI18n } from '@/src/lib/i18n'
 import { press } from '@/src/test-utils/press'
@@ -181,9 +184,7 @@ describe('CommunityReportModal (Story 6.1)', () => {
 
     // Focus containment starts by moving the reader in; react-native-web's own
     // trap does this on web, so the explicit move is native-only.
-    await waitFor(() =>
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledWith(41)
-    )
+    await waitFor(() => expect(setAccessibilityFocusMock).toHaveBeenCalledWith(41))
   })
 
   it('6.1-MOB-074 refuses to submit a report with no post behind it', () => {

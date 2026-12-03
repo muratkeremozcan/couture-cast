@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { type ComponentRef } from 'react'
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import type { EmbeddedCommunityChallenge } from '@couture/api-client/contracts/http'
@@ -6,7 +6,7 @@ import { useHeroPalette } from '@/components/hero/hero-theme'
 
 export interface CommunityChallengeBannerProps {
   challenge: EmbeddedCommunityChallenge
-  onParticipate: (opener: View | null) => void
+  onParticipate: (opener: ComponentRef<typeof View> | null) => void
   onDismiss: () => void
 }
 
@@ -42,7 +42,9 @@ export function CommunityChallengeBanner({
           })}
           style={styles.button}
           onPress={(event) =>
-            onParticipate(event.currentTarget as unknown as View | null)
+            onParticipate(
+              event.currentTarget as unknown as ComponentRef<typeof View> | null
+            )
           }
         >
           <Text style={[styles.ctaText, { color: palette.ink }]}>

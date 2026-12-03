@@ -565,6 +565,8 @@ export function SilhouetteEditor({
     const source = Image.resolveAssetSource(fixtureImage)
     const uploadSession = currentUploadSession()
     try {
+      if (!source || source.width === undefined || source.height === undefined)
+        throw new Error('Bundled garment fixture geometry is unavailable')
       const fixtureFile = await File.downloadFileAsync(
         source.uri,
         new File(Paths.cache, 'silhouette-my-form-fixture.png'),

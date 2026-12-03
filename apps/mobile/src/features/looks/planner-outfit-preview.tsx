@@ -35,7 +35,7 @@ export function PlannerOutfitPreview({ days }: { days: readonly PreviewDay[] }) 
   const { bottom } = useModalInsets()
   const animation = useModalAnimation('slide')
   const invoker = useRef<ComponentRef<typeof Pressable>>(null)
-  const heading = useRef<NativeText>(null)
+  const heading = useRef<ComponentRef<typeof NativeText>>(null)
   const [selection, setSelection] = useState<{
     date: string
     scenario?: PlannerScenarioOutfit['scenario']
@@ -68,13 +68,13 @@ export function PlannerOutfitPreview({ days }: { days: readonly PreviewDay[] }) 
       <EdgeToEdgeModal
         visible={selection !== null}
         animationType={animation}
-        onShow={() =>
+        onShow={() => {
           requestAnimationFrame(() => {
             heading.current?.focus()
             const node = safeFindNodeHandle(heading.current)
             if (node) AccessibilityInfo.setAccessibilityFocus(node)
           })
-        }
+        }}
         onRequestClose={close}
         returnFocusRef={invoker}
         scrim={scrim}

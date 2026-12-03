@@ -7,6 +7,7 @@ import React, {
   useCallback,
   useEffect,
   useState,
+  type ComponentRef,
 } from 'react'
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useTranslation } from 'react-i18next'
@@ -44,7 +45,7 @@ export interface HomeSpotlightTeaserProps {
    * Story 6.7b: the sponsored Shop control, registered with Home's focus
    * recovery like the link.
    */
-  shopRef?: RefObject<View | null>
+  shopRef?: RefObject<ComponentRef<typeof View> | null>
   onShopFocus?: () => void
   onShopBlur?: () => void
 }
@@ -59,7 +60,9 @@ export function teaserAuthorName(
   return author.displayName.trim() || t('community.card.authorFallback')
 }
 
-export const HomeSpotlightTeaser = forwardRef<View, HomeSpotlightTeaserProps>(
+export const HomeSpotlightTeaser: React.ForwardRefExoticComponent<
+  HomeSpotlightTeaserProps & React.RefAttributes<ComponentRef<typeof View>>
+> = forwardRef<ComponentRef<typeof View>, HomeSpotlightTeaserProps>(
   function HomeSpotlightTeaser(
     {
       value,

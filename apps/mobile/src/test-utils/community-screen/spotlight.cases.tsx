@@ -16,7 +16,7 @@ import {
   imageEvents,
   serveFeed,
 } from './harness'
-import { refreshEvents } from './mock-state'
+import { mockAccessibility, refreshEvents } from './mock-state'
 import { CommunitySyncState } from '@couture/api-client'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
@@ -33,7 +33,7 @@ import {
   type CommunityReactionSpotlight,
   type CommunityReactionSpotlightItem,
 } from '@couture/api-client/contracts/http'
-import { AccessibilityInfo, Platform, findNodeHandle } from 'react-native'
+import { Platform, findNodeHandle } from 'react-native'
 import { CommunityScreen } from '@/src/features/community/community-screen'
 import { press } from '@/src/test-utils/press'
 import { server } from '@/src/test-utils/msw/server'
@@ -111,15 +111,15 @@ function iosFocusHandles() {
   const handles = new Map<unknown, number>()
   vi.mocked(findNodeHandle).mockImplementation((node: unknown) => {
     if (!handles.has(node)) handles.set(node, 700 + handles.size)
-    return handles.get(node) ?? null
+    return handles.get(node)
   })
   return handles
 }
 
 function announcementsOf(text: string) {
-  return vi
-    .mocked(AccessibilityInfo.announceForAccessibility)
-    .mock.calls.filter(([announced]) => announced === text)
+  return mockAccessibility.announceForAccessibility.mock.calls.filter(
+    ([announced]) => announced === text
+  )
 }
 
 /** Captures the realtime coordinator the screen starts, so a case can run a catch-up. */
@@ -198,7 +198,7 @@ export function registerCommunitySpotlightCases() {
     const handles = new Map<unknown, number>()
     vi.mocked(findNodeHandle).mockImplementation((node: unknown) => {
       if (!handles.has(node)) handles.set(node, 700 + handles.size)
-      return handles.get(node) ?? null
+      return handles.get(node)
     })
     const { urls } = serveSpotlight((url) =>
       url.searchParams.get('cursor') === 'cursor-2'
@@ -217,12 +217,12 @@ export function registerCommunitySpotlightCases() {
     )
     expect(urls.map((url) => url.searchParams.get('cursor'))).toEqual([null, 'cursor-2'])
     await waitFor(() => expect(findNodeHandle).toHaveBeenLastCalledWith(newRank))
-    expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenLastCalledWith(
+    expect(mockAccessibility.setAccessibilityFocus).toHaveBeenLastCalledWith(
       handles.get(newRank)
     )
-    const announcements = vi
-      .mocked(AccessibilityInfo.announceForAccessibility)
-      .mock.calls.filter(([text]) => text === 'Loaded 2 more spotlight looks.')
+    const announcements = mockAccessibility.announceForAccessibility.mock.calls.filter(
+      ([text]) => text === 'Loaded 2 more spotlight looks.'
+    )
     expect(announcements).toHaveLength(1)
     expect(screen.queryByTestId('community-spotlight-view-more')).toBeNull()
   })
@@ -671,7 +671,7 @@ export function registerCommunitySpotlightCases() {
     const rank = screen.getByTestId('community-card-title-spot-2')
     await waitFor(() => {
       expect(handles.get(rank)).toBeTypeOf('number')
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenLastCalledWith(
+      expect(mockAccessibility.setAccessibilityFocus).toHaveBeenLastCalledWith(
         handles.get(rank)
       )
     })
@@ -717,16 +717,16 @@ export function registerCommunitySpotlightCases() {
 
     const rank = await screen.findByTestId('community-card-title-new-1')
     await waitFor(() =>
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenLastCalledWith(
+      expect(mockAccessibility.setAccessibilityFocus).toHaveBeenLastCalledWith(
         handles.get(rank)
       )
     )
     const refreshed = 'The City Spotlight was refreshed with the latest ranking.'
     await waitFor(() => expect(announcementsOf(refreshed)).toHaveLength(1))
     expect(
-      vi
-        .mocked(AccessibilityInfo.announceForAccessibility)
-        .mock.calls.filter(([text]) => /^Loaded/.test(String(text)))
+      mockAccessibility.announceForAccessibility.mock.calls.filter(([text]) =>
+        /^Loaded/.test(String(text))
+      )
     ).toEqual([])
   })
 
@@ -767,9 +767,9 @@ export function registerCommunitySpotlightCases() {
       expect(viewMore).not.toHaveAttribute('aria-disabled', 'true')
     })
     expect(
-      vi
-        .mocked(AccessibilityInfo.announceForAccessibility)
-        .mock.calls.filter(([text]) => /^Loaded/.test(String(text)))
+      mockAccessibility.announceForAccessibility.mock.calls.filter(([text]) =>
+        /^Loaded/.test(String(text))
+      )
     ).toEqual([])
 
     await browserUser.click(viewMore)
@@ -798,7 +798,7 @@ export function registerCommunitySpotlightCases() {
 
     const third = await screen.findByTestId('community-card-title-spot-3')
     await waitFor(() =>
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenLastCalledWith(
+      expect(mockAccessibility.setAccessibilityFocus).toHaveBeenLastCalledWith(
         handles.get(third)
       )
     )
@@ -849,7 +849,7 @@ export function registerCommunitySpotlightCases() {
     )
     const rank = screen.getByTestId('community-card-title-spot-2')
     await waitFor(() =>
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenLastCalledWith(
+      expect(mockAccessibility.setAccessibilityFocus).toHaveBeenLastCalledWith(
         handles.get(rank)
       )
     )
@@ -890,7 +890,7 @@ export function registerCommunitySpotlightCases() {
       const card = await screen.findByTestId('community-spotlight-item-spot-2')
       press(within(card).getByTestId('community-card-open-spot-2'))
       const detail = await screen.findByTestId('community-spotlight-detail')
-      vi.mocked(AccessibilityInfo.setAccessibilityFocus).mockClear()
+      mockAccessibility.setAccessibilityFocus.mockClear()
 
       await close(detail)
 
@@ -899,7 +899,7 @@ export function registerCommunitySpotlightCases() {
       )
       const rank = screen.getByTestId('community-card-title-spot-2')
       await waitFor(() =>
-        expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenLastCalledWith(
+        expect(mockAccessibility.setAccessibilityFocus).toHaveBeenLastCalledWith(
           handles.get(rank)
         )
       )

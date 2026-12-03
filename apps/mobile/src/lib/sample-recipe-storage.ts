@@ -1,3 +1,4 @@
+import type * as ExpoFileSystem from 'expo-file-system'
 import { Platform } from 'react-native'
 import {
   MAX_SAMPLE_BOOKMARK_BYTES,
@@ -6,14 +7,18 @@ import {
   parseStylePieceStorageKey,
   stylePieceStorageKey,
 } from '@couture/utils'
+import {
+  queueNativeFileMutation,
+  waitForNativeFileMutation,
+} from './native-file-mutations'
 
 const MAX_DISCOVERY_KEYS = 32
 const MAX_DISCOVERY_BYTES = 64 * 1024
 
 export type SampleRecipeStorageHandle = {
   read: () => string | null
-  write: (value: string) => void
-  remove: () => void
+  write: (value: string) => Promise<void>
+  remove: () => Promise<void>
 }
 
 type ExpoFsFileLike = {
@@ -22,15 +27,11 @@ type ExpoFsFileLike = {
   exists?: boolean
   size?: number
   textSync?: () => string
-  write?: (value: string) => void
+  write?: (value: string) => Promise<void>
   delete?: () => void
 }
 
-type ExpoFsModuleLike = {
-  File: new (uri: unknown, name?: string) => ExpoFsFileLike
-  Directory?: new (uri: unknown) => { list?: () => ExpoFsFileLike[] }
-  Paths: { document: unknown }
-}
+type ExpoFsModule = typeof ExpoFileSystem
 
 function safeNativeReadFile(file: ExpoFsFileLike): string | null {
   try {
@@ -44,20 +45,22 @@ function safeNativeReadFile(file: ExpoFsFileLike): string | null {
   }
 }
 
-function safeNativeRemoveFile(file: ExpoFsFileLike): void {
+async function safeNativeRemoveFile(file: ExpoFsFileLike): Promise<void> {
   try {
     if (!file.exists) return
     if (typeof file.delete === 'function') {
       file.delete()
     } else if (typeof file.write === 'function') {
-      file.write('[]')
+      await file.write('[]')
     }
   } catch {
     // Ignore native deletion errors; retry remains safe
   }
 }
 
-function extractNativeEntryName(entry: ExpoFsFileLike): string | null {
+function extractNativeEntryName(
+  entry: Pick<ExpoFsFileLike, 'name' | 'uri'>
+): string | null {
   if (typeof entry.name === 'string' && entry.name.length > 0) return entry.name
   if (typeof entry.uri === 'string' && entry.uri.length > 0) {
     const slash = entry.uri.lastIndexOf('/')
@@ -67,7 +70,7 @@ function extractNativeEntryName(entry: ExpoFsFileLike): string | null {
 }
 
 function listNativeStylePieceCandidates(
-  fsMod: ExpoFsModuleLike,
+  fsMod: ExpoFsModule,
   owner: string,
   knownGarmentIds: readonly string[]
 ): Map<string, string> {
@@ -142,6 +145,7 @@ export async function sampleRecipeStorage(
         } catch {
           // Ignore blocked or quota-exceeded storage
         }
+        return Promise.resolve()
       },
       remove: () => {
         try {
@@ -149,21 +153,23 @@ export async function sampleRecipeStorage(
         } catch {
           // Ignore blocked storage
         }
+        return Promise.resolve()
       },
     }
   }
-  const fsMod = (await import('expo-file-system')) as unknown as ExpoFsModuleLike
-  const file = new fsMod.File(fsMod.Paths.document, `${key}.json`)
+  const fsMod = await import('expo-file-system')
+  const filename = `${key}.json`
+  const file = new fsMod.File(fsMod.Paths.document, filename)
+  await waitForNativeFileMutation(filename)
   return {
     read: () => safeNativeReadFile(file),
-    write: (value: string) => {
-      try {
-        file.write?.(value)
-      } catch {
+    write: (value) =>
+      queueNativeFileMutation(filename, async () => {
+        await file.write?.(value)
+      }).catch(() => {
         // Ignore native write errors
-      }
-    },
-    remove: () => safeNativeRemoveFile(file),
+      }),
+    remove: () => queueNativeFileMutation(filename, () => safeNativeRemoveFile(file)),
   }
 }
 
@@ -222,11 +228,13 @@ export async function discoverMobileHomeSampleStorageForOwner(
     return results
   }
 
-  const fsMod = (await import('expo-file-system')) as unknown as ExpoFsModuleLike
+  const fsMod = await import('expo-file-system')
   if (!isCurrent()) return []
   for (const key of keys) {
+    const filename = `${key}.json`
+    await waitForNativeFileMutation(filename)
     if (!isCurrent()) return []
-    const file = new fsMod.File(fsMod.Paths.document, `${key}.json`)
+    const file = new fsMod.File(fsMod.Paths.document, filename)
     if (!file.exists) continue
     const handle = await sampleRecipeStorage(key)
     if (!isCurrent()) return []
@@ -242,7 +250,7 @@ async function readMobileStylePieceCandidates(params: {
   candidates: Map<string, string>
   isCurrent: () => boolean
   budget: MobileDiscoveryBudget
-  fsMod?: ExpoFsModuleLike
+  fsMod?: ExpoFsModule
 }): Promise<
   {
     key: string
@@ -262,9 +270,12 @@ async function readMobileStylePieceCandidates(params: {
   for (const [key, garmentId] of candidates) {
     if (!isCurrent()) break
     if (fsMod) {
+      const filename = `${key}.json`
+      await waitForNativeFileMutation(filename)
+      if (!isCurrent()) return []
       let exists = false
       try {
-        exists = Boolean(new fsMod.File(fsMod.Paths.document, `${key}.json`).exists)
+        exists = Boolean(new fsMod.File(fsMod.Paths.document, filename).exists)
       } catch {
         exists = false
       }
@@ -299,7 +310,7 @@ export async function discoverMobileStylePieceStorageForOwner(
     return readMobileStylePieceCandidates({ candidates, isCurrent, budget })
   }
 
-  const fsMod = (await import('expo-file-system')) as unknown as ExpoFsModuleLike
+  const fsMod = await import('expo-file-system')
   if (!isCurrent()) return []
   const candidates = listNativeStylePieceCandidates(fsMod, owner, knownGarmentIds)
   return readMobileStylePieceCandidates({ candidates, isCurrent, budget, fsMod })

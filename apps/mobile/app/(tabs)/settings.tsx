@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentRef,
+} from 'react'
 import {
   AccessibilityInfo,
   findNodeHandle,
@@ -63,7 +70,7 @@ function MemberProfile({ epoch }: { epoch: number }) {
   const { t, i18n } = useTranslation()
   const [session] = useMemberSessionState()
   const [summary, setSummary] = useState<Summary>()
-  const displayRow = useRef<NativeView>(null)
+  const displayRow = useRef<ComponentRef<typeof NativeView>>(null)
   const returningFromDisplay = useRef(false)
   useFocusEffect(
     useCallback(() => {
@@ -75,7 +82,7 @@ function MemberProfile({ epoch }: { epoch: number }) {
         if (Platform.OS === 'web') row.focus()
         else {
           const handle = findNodeHandle(row)
-          if (handle !== null) AccessibilityInfo.setAccessibilityFocus(handle)
+          if (typeof handle === 'number') AccessibilityInfo.setAccessibilityFocus(handle)
         }
       })
       return () => cancelAnimationFrame(id)

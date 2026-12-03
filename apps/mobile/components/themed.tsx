@@ -3,7 +3,15 @@
  * https://docs.expo.io/guides/color-schemes/
  */
 
-import { Text as DefaultText, View as DefaultView, StyleSheet } from 'react-native'
+import type { ComponentProps } from 'react'
+import {
+  Text as DefaultText,
+  View as DefaultView,
+  StyleSheet,
+  type ImageStyle,
+  type TextStyle,
+  type ViewStyle,
+} from 'react-native'
 
 import Colors, { type SchemeColors } from '@/constants/colors'
 import { useAppColorScheme } from '@/src/lib/display-preferences'
@@ -13,8 +21,8 @@ type ThemeProps = {
   darkColor?: string
 }
 
-export type TextProps = ThemeProps & DefaultText['props']
-export type ViewProps = ThemeProps & DefaultView['props']
+export type TextProps = ThemeProps & ComponentProps<typeof DefaultText>
+export type ViewProps = ThemeProps & ComponentProps<typeof DefaultView>
 
 export function useThemeColor(
   props: { light?: string; dark?: string },
@@ -39,9 +47,9 @@ export function useSchemeColors(): SchemeColors {
  * A stylesheet per OS scheme, created once at module load: the returned hook hands back the
  * active scheme's sheet, so a screen keeps its layout in one static sheet and its colors here.
  */
-export function createSchemeStyles<T extends StyleSheet.NamedStyles<T>>(
-  factory: (colors: SchemeColors) => T
-) {
+export function createSchemeStyles<
+  T extends { [Key in keyof T]: ViewStyle | TextStyle | ImageStyle },
+>(factory: (colors: SchemeColors) => T) {
   const light = StyleSheet.create(factory(Colors.light))
   const dark = StyleSheet.create(factory(Colors.dark))
   return function useSchemeStyles() {

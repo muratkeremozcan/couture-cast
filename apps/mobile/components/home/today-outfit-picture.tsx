@@ -218,14 +218,14 @@ export function TodayOutfitPicture({
       <EdgeToEdgeModal
         visible={current !== undefined}
         animationType={animation}
-        onShow={() =>
+        onShow={() => {
           requestAnimationFrame(() => {
             const option = firstOption.current
             option?.focus()
             const node = safeFindNodeHandle(option)
             if (node) AccessibilityInfo.setAccessibilityFocus(node)
           })
-        }
+        }}
         onRequestClose={() => setSwappingIndex(null)}
         returnFocusRef={invoker}
         scrim={scrim}

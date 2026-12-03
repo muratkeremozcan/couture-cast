@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 67: Screen budget guard.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-67-screen-budget-guard
 // Learning path Step 88: Wear log.
@@ -307,7 +309,7 @@ describe('Screen budget: native Today', () => {
     restoreToken = setMobileAccessTokenResolver(() => 'member-token')
     setMobileApplicationUserId(MEMBER)
     // A press that opens a URL is an effect; the page itself never navigates away.
-    openUrl = vi.spyOn(Linking, 'openURL').mockResolvedValue(true)
+    openUrl = vi.spyOn(Linking, 'openURL').mockResolvedValue(undefined)
     webBrowser.openBrowserAsync.mockResolvedValue({ type: 'cancel' })
   })
 

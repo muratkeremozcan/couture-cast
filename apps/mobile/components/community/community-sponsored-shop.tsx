@@ -8,7 +8,7 @@
 // attributed click first, open the partner site in the in-app browser only once
 // the click exists, and keep focus on the button through the loading and error
 // states so a retry is one more activation.
-import React, { forwardRef, useEffect, useRef, useState } from 'react'
+import React, { forwardRef, useEffect, useRef, useState, type ComponentRef } from 'react'
 import {
   AccessibilityInfo,
   Pressable,
@@ -57,7 +57,9 @@ export interface CommunitySponsoredShopProps {
 
 type Activation = { key: string; status: 'pending' | 'error' }
 
-export const CommunitySponsoredShop = forwardRef<View, CommunitySponsoredShopProps>(
+export const CommunitySponsoredShop: React.ForwardRefExoticComponent<
+  CommunitySponsoredShopProps & React.RefAttributes<ComponentRef<typeof View>>
+> = forwardRef<ComponentRef<typeof View>, CommunitySponsoredShopProps>(
   function CommunitySponsoredShop(
     {
       postId,

@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef } from 'react'
+import React, { useLayoutEffect, useRef, type ComponentRef } from 'react'
 import { Text, type ColorValue } from 'react-native'
 import { useTheme } from 'expo-router/react-navigation'
 import { safeFindNodeHandle } from '@/src/lib/accessibility-focus'
@@ -20,7 +20,7 @@ export function ShareCardTabHeading({
   scope: ShareCardHeadingScope
   wrapTitle?: boolean
 }) {
-  const title = useRef<Text>(null)
+  const title = useRef<ComponentRef<typeof Text>>(null)
   // No headerTintColor is set, so React Navigation passes no tint; its own default title
   // falls back to the theme's text color, and so must this one, or a plain Text paints
   // near-black on the dark header.

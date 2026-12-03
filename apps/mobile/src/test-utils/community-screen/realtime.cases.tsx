@@ -15,7 +15,7 @@ import { CommunitySyncState } from '@couture/api-client'
 import type { CommunityReactionSummary } from '@couture/api-client/contracts/http'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { actStep } from '@/src/test-utils/act-step'
-import { AccessibilityInfo, AppState } from 'react-native'
+import { AppState } from 'react-native'
 import { http, HttpResponse } from 'msw'
 import { render } from 'vitest-browser-react'
 import { expect, it, vi } from 'vitest'
@@ -31,7 +31,7 @@ import {
   cursor,
   errorEnvelope,
 } from './harness'
-import { refreshEvents } from './mock-state'
+import { mockAccessibility, refreshEvents } from './mock-state'
 import enUS from '@/assets/locales/en-US.json'
 
 function recoveryCoordinator() {
@@ -763,7 +763,7 @@ export function registerCommunityRealtimeCases() {
   })
   it('8.16-MOB-01 announces the count shown by the reveal button as the buffer grows', async () => {
     const feeds = twoFilterFeeds()
-    const announce = vi.mocked(AccessibilityInfo.announceForAccessibility)
+    const announce = mockAccessibility.announceForAccessibility
     await bufferColdLook(feeds)
     expect(announce).toHaveBeenCalledWith('1 new look is ready.')
 

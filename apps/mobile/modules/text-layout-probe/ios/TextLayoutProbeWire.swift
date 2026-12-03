@@ -8,6 +8,12 @@ enum TextLayoutProbeWire {
   static let directoryName = "text-layout-probe"
   static let requestName = "request"
 
+  struct Foreground {
+    let scene: String
+    let window: String
+    let windowId: Int
+  }
+
   struct Window {
     let id: Int
     let rect: CGRect
@@ -550,13 +556,14 @@ enum TextLayoutProbeWire {
   /// The answer; a record whose opacity is not in 0...1 (NaN included) refuses the whole capture
   /// with `opacityInvalid` (JSONSerialization cannot write a NaN, and a coerced one would lie).
   static func json(
-    token: String, windows: [Window], records: [Record], elements: [Element] = []
+    token: String, windows: [Window], records: [Record], elements: [Element] = [],
+    foreground: Foreground? = nil
   ) throws -> Data {
     if let index = records.firstIndex(where: { !($0.opacity >= 0 && $0.opacity <= 1) }) {
       return try refusal(
         token: token, code: opacityInvalid, record: index, kind: records[index].kind)
     }
-    let payload: [String: Any] = [
+    var payload: [String: Any] = [
       "version": 1,
       "token": token,
       "platform": "ios",
@@ -600,6 +607,11 @@ enum TextLayoutProbeWire {
         ]
       },
     ]
+    if let foreground {
+      payload["foreground"] = [
+        "scene": foreground.scene, "window": foreground.window, "windowId": foreground.windowId,
+      ]
+    }
     return try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
   }
 

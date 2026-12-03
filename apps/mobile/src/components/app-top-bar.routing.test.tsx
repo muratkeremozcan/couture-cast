@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 66: One app shell and visual system.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-66-one-app-shell-and-visual-system
 // Story CC-7.9 test owner: 7.9-NAT-002, the stack top bar's Back through real Expo Router
@@ -135,7 +137,7 @@ const linkTo = (name: string) =>
  */
 const appContext = inMemoryContext({
   _layout: {
-    unstable_settings: { initialRouteName: '(tabs)' },
+    unstable_settings: { anchor: '(tabs)' },
     default: function RootLayout() {
       return (
         <>
@@ -226,6 +228,8 @@ describe('7.9-NAT-002 stack top bar Back through Expo Router', () => {
   const testerUrl = window.location.href
   afterEach(() => {
     cleanup()
+    // Router reuses deterministic route keys across these separate cold launches.
+    forgetSeenTabAnchorsForTesting()
     window.history.replaceState(null, '', testerUrl)
   })
 
