@@ -130,6 +130,64 @@ export function backgroundTaskRetained(before, after, pkg) {
   }
 }
 
+const WIDGET_UPDATE = 'android.appwidget.action.APPWIDGET_UPDATE'
+const SMALL_WIDGET = 'OutfitWidgetProviderSmall'
+const MEDIUM_WIDGET = 'OutfitWidgetProviderMedium'
+const ANDROID_CLOCK = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}\.\d{3}$/
+
+export function androidBroadcastClock(value) {
+  return ANDROID_CLOCK.test(value) ? Date.parse(`${value.replace(' ', 'T')}Z`) : NaN
+}
+
+function isOwnedWidgetDelivery(record, { appId, pid, uid }, provider) {
+  const caller = /^[ \t]*caller=(\S+) .+ pid=(\d+) uid=(\d+)[ \t]*$/m.exec(record)
+  return (
+    caller?.[1] === appId &&
+    Number(caller[2]) === pid &&
+    Number(caller[3]) === uid &&
+    record.includes(`${WIDGET_UPDATE}/u0} to user 0`) &&
+    record.includes(`name=${appId}.${provider}\n`) &&
+    /^[ \t]*DELIVERED [^\r\n]* #0: \(manifest\)[ \t]*$/m.test(record)
+  )
+}
+
+/** Story68 sends this owned explicit pair only after the widget data write is committed. */
+export function androidRitualCachePublication(dump, { appId, pid, uid, boundary }) {
+  if (!Number.isSafeInteger(pid) || pid <= 1 || !Number.isSafeInteger(uid) || uid < 10000)
+    return null
+  const started = androidBroadcastClock(boundary)
+  if (!Number.isFinite(started)) return null
+  const records = String(dump ?? '')
+    .replaceAll('\r\n', '\n')
+    .split(/^[ \t]*Historical Broadcast #\d+:[ \t]*$/m)
+  records.shift()
+  const events = []
+  for (const record of records) {
+    const intent = /^[ \t]*Intent \{ act=(\S+).*\bcmp=(\S+)/m.exec(record)
+    if (intent?.[1] !== WIDGET_UPDATE) continue
+    const provider = [SMALL_WIDGET, MEDIUM_WIDGET].find(
+      (name) =>
+        intent[2] === `${appId}/.${name}` || intent[2] === `${appId}/${appId}.${name}`
+    )
+    if (!provider) continue
+    if (!isOwnedWidgetDelivery(record, { appId, pid, uid }, provider)) continue
+    const enqueued = /^[ \t]*enqueueClockTime=(\S+ \S+) dispatchClockTime=/m.exec(
+      record
+    )?.[1]
+    const time = androidBroadcastClock(enqueued)
+    if (time > started) events.push({ provider, enqueued, time })
+  }
+  for (const small of events.filter(({ provider }) => provider === SMALL_WIDGET)) {
+    const medium = events.find(
+      ({ provider, time }) =>
+        provider === MEDIUM_WIDGET && time >= small.time && time - small.time <= 1000
+    )
+    if (medium)
+      return { smallEnqueuedAt: small.enqueued, mediumEnqueuedAt: medium.enqueued }
+  }
+  return null
+}
+
 /** The app's data container (`simctl get_app_container <udid> <id> data`) did not change. */
 export function iosContainerRetained(before, after) {
   const a = String(before ?? '').trim()
@@ -287,7 +345,7 @@ export function iosUpgradeDisplayWitness(
 ) {
   const root = snapshot?.axElement
   const foreground = root?.elementType === XCUI_APPLICATION ? root : root?.children?.[0]
-  if (!foreground || !Array.isArray(foreground.children))
+  if (foreground?.elementType !== XCUI_APPLICATION || !Array.isArray(foreground.children))
     return { captureValid: false, windowVerified: false, route: 'unavailable' }
   const nodes = nativeNodes(foreground)
   const screens = byId(nodes, LANGUAGE_SCREEN)
@@ -321,6 +379,17 @@ export function iosUpgradeDisplayWitness(
     darkRadio,
     darkRadioVisible,
   }
+}
+
+/** A Dark radio can satisfy the checked-state gate only in this verified native context. */
+export function iosDarkRadioContextVerified(witness) {
+  return (
+    witness?.captureValid === true &&
+    witness.windowVerified === true &&
+    witness.route === 'display-language' &&
+    witness.localeMatches === true &&
+    witness.darkRadioVisible === true
+  )
 }
 
 /**

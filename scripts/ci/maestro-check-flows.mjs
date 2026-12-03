@@ -77,11 +77,15 @@ export const CHECKED_FLOWS = Object.freeze([
   // Story 6.15b review finding 7 (learning path Step 111): the D13 upgrade journey
   // (scripts/run-upgrade-journey.mjs).
   'maestro/upgrade/prepare.yaml',
+  'maestro/upgrade/prepare-ios.yaml',
   'maestro/upgrade/home-ritual.yaml',
+  'maestro/upgrade/cached-ritual.yaml',
+  'maestro/upgrade/refresh-ritual.yaml',
   'maestro/upgrade/session.yaml',
   'maestro/upgrade/open-language.yaml',
   'maestro/upgrade/locale.yaml',
   'maestro/upgrade/theme.yaml',
+  'maestro/upgrade/theme-ios.yaml',
   'maestro/upgrade/deep-link.yaml',
   'maestro/upgrade/resume.yaml',
 ])

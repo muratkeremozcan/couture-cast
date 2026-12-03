@@ -46,10 +46,13 @@ import { DRIVER_HOST_PORT_ARG } from './lib/maestro-android-driver-session.mjs'
 import { createSyncMaestro } from './lib/maestro-driver-sync.mjs'
 import { createIosDriverPortIo } from './lib/maestro-ios-driver-port.mjs'
 import {
+  androidBroadcastClock,
+  androidRitualCachePublication,
   androidUpdatedInPlace,
   backgroundTaskRetained,
   iosContainerRetained,
   iosDiagnosticListenerOwned,
+  iosDarkRadioContextVerified,
   iosPhotoAccess,
   iosUpgradeDisplayWitness,
   retentionVerdict,
@@ -331,6 +334,10 @@ const observe = async (item, fn) => {
     report.observations[item] = { pass: false, detail: error.message.slice(0, 900) }
   }
 }
+const fromTabs = (observeItem) => () => {
+  flow('open-app', 'story65')
+  return observeItem()
+}
 const viaFlow = (name) => () => {
   flow(name)
   return { pass: true, detail: `maestro/upgrade/${name}.yaml passed` }
@@ -369,10 +376,6 @@ async function android() {
       detail: 'Home showed the signed-in member’s outfit with the API paused',
     }
   }
-  const fromTabs = (observeItem) => () => {
-    flow('open-app', 'story65')
-    return observeItem()
-  }
   await step('fresh-device', () =>
     run(adbBinary, ['-s', device, 'uninstall', appId], { tolerate: true })
   )
@@ -384,6 +387,46 @@ async function android() {
     start()
     flow('prepare')
   })
+  report.baselineCachePublication = await step('base-online-cache-ready', () => {
+    // The live member card and the Home locale bind the refresh to this journey. The
+    // predecessor's ritual writer completes both file writes before publishing the widget.
+    flow('cached-ritual')
+    const shell = (...args) =>
+      run(adbBinary, ['-s', device, 'shell', ...args], { timeout: 5000 })
+    const list = shell('pm', 'list', 'packages', '-U', '--user', '0', appId)
+    const [entry] = list
+      .trim()
+      .split('\n')
+      .filter((line) => line.startsWith(`package:${appId} uid:`))
+    const uid = Number(entry?.slice(`package:${appId} uid:`.length))
+    const appPid = () => Number(shell('pidof', appId).trim())
+    const pid = appPid()
+    if (
+      !Number.isSafeInteger(uid) ||
+      uid < 10000 ||
+      !Number.isSafeInteger(pid) ||
+      pid <= 1
+    )
+      throw new Error('upgrade_cache_publisher_identity_required')
+    const boundary = shell('date', '+%Y-%m-%dT%H:%M:%S.%3N').trim()
+    if (!Number.isFinite(androidBroadcastClock(boundary)))
+      throw new Error('upgrade_cache_publication_clock_invalid')
+    flow('refresh-ritual')
+    const deadline = Date.now() + 20_000
+    for (let attempt = 0; attempt < 10 && Date.now() < deadline; attempt++) {
+      const publication = androidRitualCachePublication(
+        shell('dumpsys', 'activity', 'broadcasts', appId),
+        { appId, pid, uid, boundary }
+      )
+      if (publication) {
+        if (appPid() !== pid) throw new Error('upgrade_cache_publisher_changed')
+        return { pass: true, locale, pid, uid, boundary, ...publication }
+      }
+      const delay = Math.min(2000, deadline - Date.now())
+      if (attempt < 9 && delay > 0) pause(delay)
+    }
+    throw new Error('upgrade_cache_publication_missing')
+  })
   report.baselineRitualCache = await step('base-offline-ritual-cache', () =>
     withPausedApi(async () => {
       // Prove a cold read from disk. Any jobs this stop clears are sampled after reopening.
@@ -392,10 +435,10 @@ async function android() {
       return cachedRitual()
     })
   )
-  const jobsBefore = await step('base-task-registered', () => {
+  await step('base-task-registered', () => {
     for (let waited = 0; waited <= 180_000; waited += 5_000) {
       const listed = jobs()
-      if (scheduledJobs(listed, appId) > 0) return listed
+      if (scheduledJobs(listed, appId) > 0) return
       pause(5_000)
     }
     throw new Error('upgrade_task_not_registered: no job for the app after 180 s')
@@ -404,7 +447,13 @@ async function android() {
   await withPausedApi(async () => {
     // The package replacement itself restarts the app. Force-stop would erase scheduled jobs.
     // Keep the API paused from before replacement until the candidate proves the offline read.
-    await step('head-release-install', () => adb('install', '-r', head))
+    let jobsBefore
+    await step('head-release-install', () => {
+      jobsBefore = jobs()
+      if (scheduledJobs(jobsBefore, appId) === 0)
+        throw new Error('upgrade_task_missing_at_replacement')
+      adb('install', '-r', head)
+    })
     await yieldToSignals()
     await observe('install', () => androidUpdatedInPlace(packageBefore, packageDump()))
     await observe('backgroundTask', () => {
@@ -425,12 +474,18 @@ async function android() {
 
 async function ios() {
   const container = () => simctl('get_app_container', device, appId, 'data').trim()
-  const displayWitness = (stage) => {
-    let witness
+  const captureDisplayWitness = (waitForDark) => {
+    let captureFailure = 'driver-command-failed'
+    const unavailable = () => ({
+      captureValid: false,
+      windowVerified: false,
+      route: 'unavailable',
+      captureFailure,
+    })
     try {
       let port
-      // The CLI projection omits native window identity. Bring up its owned per-simulator
-      // driver, then read the native response through that exact loopback port in memory.
+      // The CLI projection omits native window and radio state. Start its owned simulator
+      // driver and check the live listener immediately before each bounded raw request.
       maestroRun(['--device', device, 'hierarchy'], {
         timeout: 20_000,
         onDriverReady: (args) => {
@@ -438,50 +493,103 @@ async function ios() {
           if (at >= 0) port = Number(args[at + 1])
         },
       })
-      if (!Number.isInteger(port) || port < 1 || port > 65_535)
-        throw new Error('owned_ios_driver_port_required')
-      const listeners = createIosDriverPortIo().listeners(port)
-      if (!iosDiagnosticListenerOwned(listeners, device, port))
-        throw new Error('owned_ios_driver_listener_required')
-      const nativeSnapshot = run(
-        'curl',
-        [
-          '--disable',
-          '--noproxy',
-          '*',
-          '--silent',
-          '--show-error',
-          '--fail',
-          '--max-time',
-          '15',
-          '--max-filesize',
-          '4194304',
-          '--header',
-          'Content-Type: application/json',
-          '--data-binary',
-          JSON.stringify({ appIds: [appId], excludeKeyboardElements: false }),
-          `http://127.0.0.1:${port}/viewHierarchy`,
-        ],
-        { timeout: 16_000 }
-      )
-      const locales = fs
-        .readdirSync(path.join(root, 'apps/mobile/assets/locales'))
-        .filter((name) => /^[a-z]{2}-(?:[A-Z]{2}|\d{3})\.json$/.test(name))
-        .map((name) => path.basename(name, '.json'))
-      witness = iosUpgradeDisplayWitness(JSON.parse(nativeSnapshot), {
-        locale,
-        dark: flowEnv.UPGRADE_DARK,
-        expectedTitle: catalog(locale).display.title,
-        englishTitle: catalog('en-US').display.title,
-        locales,
+      captureFailure = 'driver-port-unavailable'
+      if (!Number.isInteger(port) || port < 1 || port > 65_535) return unavailable()
+      const deadline = performance.now() + 15_000
+      const remainingMs = () => Math.max(0, Math.floor(deadline - performance.now()))
+      let ownerTimedOut = false
+      const owner = createIosDriverPortIo({
+        spawn(command, args) {
+          const timeout = remainingMs()
+          if (timeout === 0) {
+            ownerTimedOut = true
+            return { stdout: '', status: null }
+          }
+          const result = spawnSync(command, args, {
+            encoding: 'utf8',
+            timeout,
+            killSignal: 'SIGKILL',
+          })
+          if (result.error?.code === 'ETIMEDOUT') ownerTimedOut = true
+          return result.status === 0 ? result : { ...result, stdout: '' }
+        },
       })
+      let witness
+      do {
+        captureFailure = 'driver-listener-unowned'
+        const listeners = owner.listeners(port)
+        const remaining = remainingMs()
+        if (ownerTimedOut || remaining === 0) {
+          captureFailure = 'poll-deadline-expired'
+          return unavailable()
+        }
+        if (!iosDiagnosticListenerOwned(listeners, device, port)) return unavailable()
+        captureFailure = 'request-failed'
+        const nativeSnapshot = run(
+          'curl',
+          [
+            '--disable',
+            '--noproxy',
+            '*',
+            '--silent',
+            '--show-error',
+            '--fail',
+            '--max-time',
+            String(remaining / 1000),
+            '--max-filesize',
+            '4194304',
+            '--header',
+            'Content-Type: application/json',
+            '--data-binary',
+            JSON.stringify({ appIds: [appId], excludeKeyboardElements: false }),
+            `http://127.0.0.1:${port}/viewHierarchy`,
+          ],
+          { timeout: remaining }
+        )
+        captureFailure = 'response-json-invalid'
+        const snapshot = JSON.parse(nativeSnapshot)
+        captureFailure = 'response-shape-invalid'
+        const locales = fs
+          .readdirSync(path.join(root, 'apps/mobile/assets/locales'))
+          .filter((name) => /^[a-z]{2}-(?:[A-Z]{2}|\d{3})\.json$/.test(name))
+          .map((name) => path.basename(name, '.json'))
+        witness = iosUpgradeDisplayWitness(snapshot, {
+          locale,
+          dark: flowEnv.UPGRADE_DARK,
+          expectedTitle: catalog(locale).display.title,
+          englishTitle: catalog('en-US').display.title,
+          locales,
+        })
+        if (!witness.captureValid) return unavailable()
+        if (
+          !waitForDark ||
+          !iosDarkRadioContextVerified(witness) ||
+          witness.darkRadio !== 'unchecked'
+        )
+          return witness
+        const delay = Math.min(1000, remainingMs())
+        if (delay > 0) pause(delay)
+      } while (remainingMs() > 0)
+      return witness
     } catch {
-      // Keep exception traces and raw hierarchy private, including any account content.
-      witness = { captureValid: false, windowVerified: false, route: 'unavailable' }
+      // Persist only the closed stage and witness values. Raw snapshots and tool errors are private.
+      return unavailable()
     }
+  }
+  const displayWitness = (stage, waitForDark = false) => {
+    const witness = captureDisplayWitness(waitForDark)
     report.iosDisplay ??= {}
     report.iosDisplay[stage] = witness
     return witness
+  }
+  const requireDark = (stage) => {
+    const witness = displayWitness(stage, true)
+    if (!iosDarkRadioContextVerified(witness) || witness.darkRadio !== 'checked')
+      throw new Error('upgrade_ios_dark_radio_unverified')
+    return {
+      pass: true,
+      detail: 'the visible Dark radio is checked in the configured locale',
+    }
   }
   await step('fresh-device', () =>
     run('xcrun', ['simctl', 'uninstall', device, appId], { tolerate: true })
@@ -493,11 +601,13 @@ async function ios() {
   })
   await step('base-release-use', () => {
     try {
-      flow('prepare')
+      flow('prepare-ios')
     } catch (error) {
       displayWitness('predecessorPrepareFailure')
       throw error
     }
+    requireDark('predecessorTheme')
+    flow('home-ritual')
   })
   const photosBefore = await step('base-photos-add-only', () => {
     run('xcrun', ['simctl', 'privacy', device, 'revoke', 'photos', appId], {
@@ -537,13 +647,15 @@ async function ios() {
       detail: `${scheme}://settings-language opened the language screen`,
     }
   })
-  await observe('locale', viaFlow('locale'))
+  await observe('locale', fromTabs(viaFlow('locale')))
   await observe('theme', () => {
     try {
-      return viaFlow('theme')()
-    } finally {
+      fromTabs(viaFlow('theme-ios'))()
+    } catch (error) {
       displayWitness('candidateTheme')
+      throw error
     }
+    return requireDark('candidateTheme')
   })
   await observe('photoGrant', () => {
     const after = iosPhotoGrants()

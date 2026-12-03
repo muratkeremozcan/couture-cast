@@ -95,7 +95,10 @@ function languageTree({
   })
   const system = node({
     label: 'Système',
-    value: 'radio button, checked',
+    value:
+      darkValue === 'radio button, checked'
+        ? 'radio button, unchecked'
+        : 'radio button, checked',
     frame: rect(16, 161, 74, 44),
   })
   const locales = displayConfig.locales.map((code) =>
@@ -244,6 +247,391 @@ describe('iOS D13 display witness', () => {
 })
 
 const JOB_SERVICE = PKG + '/androidx.work.impl.background.systemjob.SystemJobService'
+const CACHE_PUBLISHER_PID = 3459
+const CACHE_PUBLISHER_UID = 10215
+const CACHE_BOUNDARY = '2026-12-03T09:12:05.002'
+const SMALL_CACHE_PUBLICATION = '2026-12-03 09:12:05.003'
+const MEDIUM_CACHE_PUBLICATION = '2026-12-03 09:12:06.003'
+
+const IOS_DEVICE = 'D5F2DACB-568E-4901-94EF-1B560C74277E'
+const PRIVATE_HIERARCHY_TEXT = 'private-test-account-content'
+const SOMBRE_VISIBILITY_ERROR = 'Assertion is false: "Sombre" is visible'
+
+/** Run the iOS CLI and its real driver ownership checks against local command fixtures. */
+function runIosUpgrade(t, { predecessor = {}, candidate = {}, prepareRed = false } = {}) {
+  const area = fs.mkdtempSync(path.join(os.tmpdir(), 'upgrade-ios-retention-test-'))
+  t.after(() => fs.rmSync(area, { recursive: true, force: true }))
+  const traceFile = path.join(area, 'trace.jsonl')
+  const createStage = ({
+    snapshots = [{}],
+    failure,
+    losesOwnerAfterFirstRead = false,
+    ownerDelays,
+  } = {}) => ({
+    failure,
+    losesOwnerAfterFirstRead,
+    ownerDelays,
+    snapshots: snapshots.map((variants) => {
+      const tree = languageTree(variants)
+      tree.axElement.children.push({ label: PRIVATE_HIERARCHY_TEXT })
+      return tree
+    }),
+  })
+  const config = {
+    area,
+    traceFile,
+    device: IOS_DEVICE,
+    privateText: PRIVATE_HIERARCHY_TEXT,
+    visibilityError: prepareRed ? SOMBRE_VISIBILITY_ERROR : null,
+    predecessor: createStage(predecessor),
+    candidate: createStage(candidate),
+  }
+  fs.writeFileSync(
+    path.join(area, 'owned-processes.json'),
+    JSON.stringify({ apiPid: 424242, harnessPid: 424243 })
+  )
+  const preload = path.join(area, 'commands.mjs')
+  fs.writeFileSync(
+    preload,
+    `
+    import fs from 'node:fs'
+    import path from 'node:path'
+    import cp from 'node:child_process'
+    import { syncBuiltinESMExports } from 'node:module'
+    const config = ${JSON.stringify(config)}
+    const record = (event) => fs.appendFileSync(config.traceFile, JSON.stringify(event) + '\\n')
+    const ok = (stdout = '') => ({ status: 0, stdout, stderr: '' })
+    const fail = (status = 1, stderr = config.privateText) => ({ status, stdout: '', stderr })
+    const runner = 'maestro-driver-iosUITests-Runner'
+    let stage = 'predecessor'
+    let port
+    let rawReads = 0
+    let hierarchyRead = false
+    let pushedLanguage = false
+    let now = Date.now()
+    let monotonic = 0
+    Date.now = () => now
+    Object.defineProperty(globalThis, 'performance', { value: { now: () => monotonic } })
+    const advance = (ms) => {
+      now += ms
+      monotonic += ms
+    }
+    const ownedOutput = (tool, options, stdout) => {
+      const delay = hierarchyRead ? config[stage].ownerDelays?.[tool] : undefined
+      if (delay === undefined) return ok(stdout)
+      record(stage + ':owner:' + tool + ':' + options.timeout)
+      advance(Math.min(delay, options.timeout))
+      return delay <= options.timeout ? ok(stdout) : {
+        status: null, stdout, stderr: config.privateText, signal: 'SIGKILL', error: { code: 'ETIMEDOUT' },
+      }
+    }
+    const clearDriver = () => {
+      port = undefined
+      hierarchyRead = false
+    }
+    process.kill = (pid, signal) => {
+      if (pid !== 424242 || !['SIGSTOP', 'SIGCONT'].includes(signal))
+        throw new Error('unexpected signal')
+      record(signal)
+      return true
+    }
+    cp.spawnSync = (binary, args, options) => {
+      const name = path.basename(binary)
+      const fixture = config[stage]
+      if (args[0] === 'scripts/run-story68-native.mjs') return ok()
+      if (name === 'maestro') {
+        port = Number(args[args.indexOf('--driver-host-port') + 1])
+        if (args.includes('hierarchy')) {
+          record(stage + ':hierarchy')
+          if (fixture.failure === 'driver-command-failed') return fail()
+          hierarchyRead = true
+          return ok('{}')
+        }
+        const flow = path.basename(args.at(-1), '.yaml')
+        record(stage + ':flow:' + flow)
+        if (['prepare', 'prepare-ios'].includes(flow) && config.visibilityError)
+          return fail(1, config.visibilityError)
+        if (flow === 'open-app') pushedLanguage = false
+        if (stage === 'candidate' && ['locale', 'theme', 'theme-ios'].includes(flow)) {
+          if (pushedLanguage) return fail(1, 'tab-settings is hidden behind the language route')
+          pushedLanguage = true
+        }
+        return ok()
+      }
+      if (name === 'pgrep') return fail(1, '')
+      if (name === 'lsof') {
+        if (!port || !args.includes('-iTCP:' + port)) return fail(1, '')
+        return ownedOutput(name, options, ['p24572', 'tIPv4', 'n127.0.0.1:' + port].join('\\n'))
+      }
+      if (name === 'ps' && args.includes('command=')) {
+        if (hierarchyRead && (fixture.failure === 'driver-listener-unowned' ||
+            (fixture.losesOwnerAfterFirstRead && rawReads > 0)))
+          return ok('/usr/bin/node foreign-listener.mjs')
+        return ownedOutput(name, options, '/Users/runner/Library/Developer/CoreSimulator/Devices/' + config.device +
+          '/data/Containers/Bundle/Application/87E6DAA1-7204-4CB8-8507-B58AFE9CA8BD/' +
+          runner + '.app/' + runner)
+      }
+      if (name === 'kill') {
+        clearDriver()
+        return ok()
+      }
+      if (binary === process.execPath && args[0] === '-e')
+        return ok(JSON.stringify({ connect: { '127.0.0.1': port ? 'http' : 'refused' } }))
+      if (name === 'curl') {
+        if (!port || args.at(-1) !== 'http://127.0.0.1:' + port + '/viewHierarchy')
+          throw new Error('unexpected native hierarchy endpoint')
+        record(stage + ':native-read')
+        if (fixture.failure === 'request-failed') return fail(28)
+        if (fixture.failure === 'response-json-invalid') return ok(config.privateText)
+        if (fixture.failure === 'response-shape-invalid') return ok(JSON.stringify({data: config.privateText}))
+        return ok(JSON.stringify(fixture.snapshots[Math.min(rawReads++, fixture.snapshots.length - 1)]))
+      }
+      if (name === 'ps') return ok('424243 ' + process.execPath + ' scripts/lib/story68-api-entry.mjs')
+      if (name === 'sleep') {
+        advance(Number(args[0]) * 1000)
+        return ok()
+      }
+      if (name === 'python3') return ok(JSON.stringify({ read: 0, addOnly: 2 }))
+      if (name === 'xcrun') {
+        if (args[1] === 'list')
+          return ok(JSON.stringify({ devices: { fixture: [{ udid: config.device, dataPath: config.area }] } }))
+        if (args[1] === 'get_app_container') return ok('/owned/stable-container')
+        if (args[1] === 'openurl') pushedLanguage = true
+        if (args[1] === 'install') {
+          const which = path.basename(args.at(-1), '.app')
+          record('install:' + which)
+          if (which === 'head') {
+            stage = 'candidate'
+            rawReads = 0
+            pushedLanguage = false
+          }
+        }
+        return ok()
+      }
+      throw new Error('unexpected iOS fixture command ' + name)
+    }
+    syncBuiltinESMExports()
+  `
+  )
+  const result = spawnSync(
+    process.execPath,
+    [
+      '--import',
+      preload,
+      fileURLToPath(new URL('../run-upgrade-journey.mjs', import.meta.url)),
+      '--platform',
+      'ios',
+      '--device',
+      IOS_DEVICE,
+      '--harness',
+      area,
+      '--out',
+      area,
+      '--base',
+      path.join(area, 'base.app'),
+      '--head',
+      path.join(area, 'head.app'),
+    ],
+    { encoding: 'utf8', timeout: 10_000, env: { ...process.env, TMPDIR: area } }
+  )
+  assert.ifError(result.error)
+  const rawReport = fs.readFileSync(path.join(area, 'upgrade-report.json'), 'utf8')
+  assert.ok(!rawReport.includes(PRIVATE_HIERARCHY_TEXT))
+  return {
+    status: result.status,
+    report: JSON.parse(rawReport),
+    trace: fs.readFileSync(traceFile, 'utf8').trim().split('\n').map(JSON.parse),
+  }
+}
+
+describe('iOS D13 native theme gate', () => {
+  test('waits for the owned native Dark radio before predecessor Home and candidate theme pass', (t) => {
+    const firstUnchecked = { darkValue: 'radio button, unchecked' }
+    const { status, report, trace } = runIosUpgrade(t, {
+      predecessor: { snapshots: [firstUnchecked, {}] },
+      candidate: { snapshots: [firstUnchecked, {}] },
+    })
+    assert.equal(status, 0, JSON.stringify(report.verdict))
+    assert.equal(report.iosDisplay.predecessorTheme.darkRadio, 'checked')
+    assert.equal(report.iosDisplay.candidateTheme.darkRadio, 'checked')
+    assert.equal(report.observations.theme.pass, true)
+    const home = trace.indexOf('predecessor:flow:home-ritual')
+    assert.ok(home > trace.indexOf('predecessor:flow:prepare-ios'))
+    assert.deepEqual(
+      trace.slice(0, home).filter((event) => event === 'predecessor:native-read'),
+      ['predecessor:native-read', 'predecessor:native-read']
+    )
+    assert.ok(home < trace.indexOf('install:head'))
+    const candidateLanguage = trace.indexOf('candidate:flow:deep-link')
+    assert.deepEqual(trace.slice(candidateLanguage, candidateLanguage + 5), [
+      'candidate:flow:deep-link',
+      'candidate:flow:open-app',
+      'candidate:flow:locale',
+      'candidate:flow:open-app',
+      'candidate:flow:theme-ios',
+    ])
+    assert.deepEqual(
+      trace
+        .slice(trace.indexOf('candidate:flow:theme-ios'))
+        .filter((event) => event === 'candidate:native-read'),
+      ['candidate:native-read', 'candidate:native-read']
+    )
+  })
+
+  for (const [description, variants] of [
+    ['another window', { foreignRadio: true }],
+    ['a stale locale with identical text', { settingsLocale: 'fr-CA' }],
+    ['a radio outside the visible screen', { radioBounds: rect(164, 900, 57, 44) }],
+  ]) {
+    test(`keeps the predecessor closed when its native witness has ${description}`, (t) => {
+      const { status, report, trace } = runIosUpgrade(t, {
+        predecessor: { snapshots: [variants] },
+      })
+      assert.equal(status, 1)
+      assert.equal(report.iosDisplay.predecessorTheme.captureValid, true)
+      assert.deepEqual(trace.slice(-1), ['predecessor:native-read'])
+      assert.ok(!trace.includes('predecessor:flow:home-ritual'))
+      assert.ok(!trace.includes('install:head'))
+    })
+  }
+
+  test('fails the candidate theme when selected System is checked but the Dark radio is hidden', (t) => {
+    const { status, report } = runIosUpgrade(t, {
+      candidate: {
+        snapshots: [
+          { darkValue: 'radio button, unchecked', radioBounds: rect(164, 900, 57, 44) },
+        ],
+      },
+    })
+    assert.equal(status, 1)
+    assert.equal(report.iosDisplay.candidateTheme.darkRadio, 'unchecked')
+    assert.equal(report.iosDisplay.candidateTheme.darkRadioVisible, false)
+    assert.equal(report.observations.theme.pass, false)
+    assert.equal(report.observations.install.pass, true)
+    assert.equal(report.observations.photoSave.pass, true)
+  })
+
+  test('polls only for a bounded time while the visible native Dark radio remains unchecked', (t) => {
+    const { status, report, trace } = runIosUpgrade(t, {
+      candidate: { snapshots: [{ darkValue: 'radio button, unchecked' }] },
+    })
+    assert.equal(status, 1)
+    assert.equal(report.iosDisplay.candidateTheme.darkRadio, 'unchecked')
+    assert.equal(report.observations.theme.pass, false)
+    const reads = trace.filter((event) => event === 'candidate:native-read').length
+    assert.ok(reads > 1 && reads <= 16, `native reads: ${reads}`)
+  })
+
+  test('does not send a second hierarchy request if the listener changes during the native poll', (t) => {
+    const { status, report, trace } = runIosUpgrade(t, {
+      predecessor: {
+        snapshots: [{ darkValue: 'radio button, unchecked' }, {}],
+        losesOwnerAfterFirstRead: true,
+      },
+    })
+    assert.equal(status, 1)
+    assert.equal(
+      report.iosDisplay.predecessorTheme.captureFailure,
+      'driver-listener-unowned'
+    )
+    assert.equal(trace.filter((event) => event === 'predecessor:native-read').length, 1)
+    assert.ok(!trace.includes('install:head'))
+  })
+
+  for (const [description, ownerDelays, expectedOwners] of [
+    ['slow listener listing', { lsof: 16_000 }, ['lsof:15000']],
+    [
+      'cumulative listener and owner checks',
+      { lsof: 8_000, ps: 8_000 },
+      ['lsof:15000', 'ps:7000'],
+    ],
+  ]) {
+    test(`exhausts one native poll budget before curl on ${description}`, (t) => {
+      const { status, report, trace } = runIosUpgrade(t, { predecessor: { ownerDelays } })
+      assert.equal(status, 1)
+      assert.equal(
+        report.iosDisplay.predecessorTheme.captureFailure,
+        'poll-deadline-expired'
+      )
+      assert.deepEqual(
+        trace.filter((event) => event.startsWith('predecessor:owner:')),
+        expectedOwners.map((event) => `predecessor:owner:${event}`)
+      )
+      assert.ok(!trace.includes('predecessor:native-read'))
+      assert.ok(!trace.includes('install:head'))
+      assert.ok(!JSON.stringify(report).includes(PRIVATE_HIERARCHY_TEXT))
+    })
+  }
+
+  test('preserves the original Sombre visibility failure even when the later native radio is checked', (t) => {
+    const { status, report, trace } = runIosUpgrade(t, { prepareRed: true })
+    assert.equal(status, 1)
+    assert.equal(report.iosDisplay.predecessorPrepareFailure.darkRadio, 'checked')
+    const prepare = report.steps.find(({ name }) => name === 'base-release-use')
+    assert.equal(prepare.pass, false)
+    assert.ok(prepare.error.includes(SOMBRE_VISIBILITY_ERROR))
+    assert.ok(!trace.includes('predecessor:flow:home-ritual'))
+    assert.ok(!trace.includes('install:head'))
+  })
+
+  for (const failure of [
+    'driver-command-failed',
+    'driver-listener-unowned',
+    'request-failed',
+    'response-json-invalid',
+    'response-shape-invalid',
+  ]) {
+    test(`reports ${failure} without replacing the original visibility failure or storing raw data`, (t) => {
+      const { status, report, trace } = runIosUpgrade(t, {
+        predecessor: { failure },
+        prepareRed: true,
+      })
+      assert.equal(status, 1)
+      assert.deepEqual(report.iosDisplay.predecessorPrepareFailure, {
+        captureValid: false,
+        windowVerified: false,
+        route: 'unavailable',
+        captureFailure: failure,
+      })
+      const isRawRead = !['driver-command-failed', 'driver-listener-unowned'].includes(
+        failure
+      )
+      assert.equal(trace.includes('predecessor:native-read'), isRawRead)
+      assert.ok(
+        report.steps
+          .find(({ name }) => name === 'base-release-use')
+          .error.includes(SOMBRE_VISIBILITY_ERROR)
+      )
+      assert.ok(!JSON.stringify(report).includes(PRIVATE_HIERARCHY_TEXT))
+    })
+  }
+
+  test('keeps localized Dark visibility in iOS flows and the checked-state assertion in Android flows', () => {
+    const flow = (name) => {
+      const url = new URL(`../../maestro/upgrade/${name}.yaml`, import.meta.url)
+      return parseAllDocuments(fs.readFileSync(url, 'utf8')).at(-1).toJSON()
+    }
+    const text = '${UPGRADE_DARK}'
+    const prepare = flow('prepare-ios')
+    const visibility = prepare.findIndex((step) => step.assertVisible?.text === text)
+    assert.ok(
+      visibility >= 0 &&
+        visibility < prepare.findIndex((step) => step.tapOn?.text === text)
+    )
+    assert.equal(prepare[visibility].assertVisible.checked, undefined)
+    assert.ok(prepare.every((step) => step.runFlow !== 'home-ritual.yaml'))
+    assert.deepEqual(
+      flow('theme-ios').find((step) => step.assertVisible?.text === text),
+      {
+        assertVisible: { text },
+      }
+    )
+    assert.ok(
+      flow('prepare').some((step) => step.extendedWaitUntil?.visible?.checked === true)
+    )
+    assert.ok(flow('theme').some((step) => step.assertVisible?.checked === true))
+  })
+})
 const pkg = (first, last) =>
   [
     'Packages:',
@@ -261,13 +649,53 @@ const jobs = (...owners) =>
     ),
   ].join('\n')
 
+/** AOSP API 36 historical broadcast shape, with the caller and sink independently mutable. */
+function widgetBroadcast(
+  provider,
+  {
+    time = provider === 'Small' ? SMALL_CACHE_PUBLICATION : MEDIUM_CACHE_PUBLICATION,
+    sender = PKG,
+    pid = CACHE_PUBLISHER_PID,
+    uid = CACHE_PUBLISHER_UID,
+    user = 0,
+    target = PKG,
+    action = 'android.appwidget.action.APPWIDGET_UPDATE',
+    status = 'DELIVERED',
+  } = {}
+) {
+  const receiver = `OutfitWidgetProvider${provider}`
+  return [
+    `    Historical Broadcast #${provider === 'Small' ? 1 : 0}:`,
+    `      BroadcastRecord{69c33a ${action}/u${user}} to user ${user}`,
+    `      Intent { act=${action} flg=0x10 xflg=0x4 cmp=${target}/.${receiver} (has extras) }`,
+    '        extras: Bundle[{STRIPPED=1}]',
+    `      caller=${sender} ${pid}:${sender}/u0a215 pid=${pid} uid=${uid}`,
+    `      enqueueClockTime=${time} dispatchClockTime=${time}`,
+    `      ${status} scheduled 0 terminal +1ms (-1) #0: (manifest)`,
+    '        ActivityInfo:',
+    `          name=${target}.${receiver}`,
+    `          packageName=${target}`,
+  ].join('\n')
+}
+
+const widgetBroadcasts = (small = {}, medium = {}) =>
+  `    Historical broadcasts:\n${widgetBroadcast('Medium', medium)}\n${widgetBroadcast('Small', small)}\n`
+
 /** Run the production Android command path without using a device or signalling a host process. */
 function runAndroidUpgrade(
   t,
   {
     noBaseCache = false,
     lostJob = false,
+    lostJobBeforeInstall = false,
     changedJob = false,
+    rolloverBeforeInstall = false,
+    cacheBroadcasts = [
+      widgetBroadcasts({ time: '2026-12-03 09:12:05.002' }),
+      widgetBroadcasts(),
+    ],
+    cachePublisherChanged = false,
+    cacheBoundary = CACHE_BOUNDARY,
     apiPid = 424242,
     harnessPid = 424243,
     processOwner = 'owned',
@@ -292,7 +720,14 @@ function runAndroidUpgrade(
     appId: PKG,
     noBaseCache,
     lostJob,
+    lostJobBeforeInstall,
     changedJob,
+    rolloverBeforeInstall,
+    cacheBroadcasts,
+    cachePublisherChanged,
+    cacheBoundary,
+    cachePublisherPid: CACHE_PUBLISHER_PID,
+    cachePublisherUid: CACHE_PUBLISHER_UID,
     failedPause,
     interrupt,
     interruptAtPause,
@@ -303,6 +738,7 @@ function runAndroidUpgrade(
       'u0a190/1:',
       'u0a190/615:'
     ),
+    updatedJobs: jobs(PKG, 'com.google.android.gms').replace('u0a190/1:', 'u0a190/616:'),
     foreignJobs: jobs('com.google.android.gms'),
   }
   fs.writeFileSync(
@@ -317,6 +753,10 @@ function runAndroidUpgrade(
     const ok = (stdout = '') => ({ status: 0, stdout, stderr: '' })
     let candidate = false
     let scheduled = false
+    let predecessorSamples = 0
+    let cacheIdentityReads = 0
+    let cacheBroadcastReads = 0
+    let apiPaused = false
     let driverInstalled = false
     const killSelf = process.kill.bind(process, process.pid)
     const spawnSync = cp.spawnSync
@@ -327,6 +767,7 @@ function runAndroidUpgrade(
       if (fixture.failedPause && signal === 'SIGSTOP') {
         throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' })
       }
+      apiPaused = signal === 'SIGSTOP'
       if (fixture.interruptAtPause && signal === 'SIGSTOP') {
         record('interrupt:' + fixture.interrupt)
         killSelf(fixture.interrupt)
@@ -351,11 +792,12 @@ function runAndroidUpgrade(
         record('harness:' + args[1] + (args[1] === 'flow' ? ':' + args[args.indexOf('--flow') + 1] : ''))
         return ok()
       }
+      if (bin === 'sleep') return ok()
       if (args.at(-1)?.endsWith('.yaml')) {
         driverInstalled = true
         const flow = args.at(-1).split('/').slice(-2).join('/')
         record('flow:' + flow)
-        if (!candidate && flow === 'upgrade/cached-ritual.yaml') {
+        if (!candidate && apiPaused && flow === 'upgrade/cached-ritual.yaml') {
           if (fixture.interrupt && !fixture.interruptAtPause) {
             record('interrupt:' + fixture.interrupt)
             // Deliver the kernel signal while the runner is in a synchronous command.
@@ -369,6 +811,23 @@ function runAndroidUpgrade(
       }
       if (path.basename(bin) !== 'adb') throw new Error('unexpected fixture command ' + bin)
       const command = args.slice(2).join(' ')
+      if (command === 'shell pm list packages -U --user 0 ' + fixture.appId) {
+        record('cache:uid')
+        return ok('package:' + fixture.appId + ' uid:' + fixture.cachePublisherUid + '\\n')
+      }
+      if (command === 'shell pidof ' + fixture.appId) {
+        record('cache:pid')
+        const changed = cacheIdentityReads++ > 0 && fixture.cachePublisherChanged
+        return ok(String(fixture.cachePublisherPid + Number(changed)))
+      }
+      if (command === 'shell date +%Y-%m-%dT%H:%M:%S.%3N') {
+        record('cache:boundary')
+        return ok(fixture.cacheBoundary)
+      }
+      if (command === 'shell dumpsys activity broadcasts ' + fixture.appId) {
+        record('cache:publication')
+        return ok(fixture.cacheBroadcasts[Math.min(cacheBroadcastReads++, fixture.cacheBroadcasts.length - 1)])
+      }
       if (command.startsWith('install ')) {
         candidate = path.basename(args.at(-1)) === 'head.apk'
         if (candidate && fixture.lostJob) scheduled = false
@@ -385,7 +844,13 @@ function runAndroidUpgrade(
       if (command === 'shell dumpsys jobscheduler') {
         record(candidate ? 'sample:head-jobs' : 'sample:base-jobs')
         if (!scheduled) return ok(fixture.foreignJobs)
-        return ok(candidate && fixture.changedJob ? fixture.replacementJobs : fixture.jobs)
+        if (!candidate) predecessorSamples += 1
+        if (!candidate && fixture.lostJobBeforeInstall && predecessorSamples > 1)
+          return ok(fixture.foreignJobs)
+        if (candidate && fixture.changedJob) return ok(fixture.updatedJobs)
+        if (fixture.rolloverBeforeInstall && (candidate || predecessorSamples > 1))
+          return ok(fixture.replacementJobs)
+        return ok(fixture.jobs)
       }
       if (command === 'shell dumpsys package ' + fixture.appId) {
         record(candidate ? 'sample:head-package' : 'sample:base-package')
@@ -440,6 +905,15 @@ describe('Android D13 journey', () => {
   test('uses an offline baseline, measures a normal replacement, and resets tabs for each probe', (t) => {
     const { status, report, trace } = runAndroidUpgrade(t)
     assert.equal(status, 0, JSON.stringify(report))
+    assert.deepEqual(report.baselineCachePublication, {
+      pass: true,
+      locale: 'fr-FR',
+      pid: CACHE_PUBLISHER_PID,
+      uid: CACHE_PUBLISHER_UID,
+      boundary: CACHE_BOUNDARY,
+      smallEnqueuedAt: SMALL_CACHE_PUBLICATION,
+      mediumEnqueuedAt: MEDIUM_CACHE_PUBLICATION,
+    })
     assert.equal(report.baselineRitualCache.pass, true)
     assert.deepEqual(report.backgroundTaskJobs, {
       before: [{ id: 'u0a190/1', service: JOB_SERVICE }],
@@ -449,6 +923,14 @@ describe('Android D13 journey', () => {
     assert.ok(trace.filter((event) => event === 'process:api-owner').length >= 2)
     assert.deepEqual(commands.slice(commands.indexOf('flow:upgrade/prepare.yaml')), [
       'flow:upgrade/prepare.yaml',
+      'flow:upgrade/cached-ritual.yaml',
+      'cache:uid',
+      'cache:pid',
+      'cache:boundary',
+      'flow:upgrade/refresh-ritual.yaml',
+      'cache:publication',
+      'cache:publication',
+      'cache:pid',
       'SIGSTOP',
       'app:force-stop',
       'app:base-launch',
@@ -457,6 +939,7 @@ describe('Android D13 journey', () => {
       'sample:base-jobs',
       'sample:base-package',
       'SIGSTOP',
+      'sample:base-jobs',
       'adb:install -r head.apk',
       'sample:head-package',
       'sample:head-jobs',
@@ -474,6 +957,62 @@ describe('Android D13 journey', () => {
       'harness:flow:save',
       'harness:extract',
     ])
+  })
+
+  for (const [description, reply] of [
+    [
+      'a stale event equal to the boundary',
+      widgetBroadcasts({ time: '2026-12-03 09:12:05.002' }),
+    ],
+    ['only the small widget', `${widgetBroadcast('Small')}\n`],
+    [
+      'a foreign sender with the expected UID',
+      widgetBroadcasts({}, { sender: `${PKG}.other` }),
+    ],
+    ['a foreign UID', widgetBroadcasts({}, { uid: CACHE_PUBLISHER_UID + 1 })],
+    ['a previous PID', widgetBroadcasts({}, { pid: CACHE_PUBLISHER_PID - 1 })],
+    ['another Android user', widgetBroadcasts({}, { user: 10 })],
+    ['a lookalike provider package', widgetBroadcasts({}, { target: `${PKG}.other` })],
+    [
+      'a different action',
+      widgetBroadcasts({}, { action: 'android.intent.action.SCREEN_ON' }),
+    ],
+    ['an undelivered manifest receiver', widgetBroadcasts({}, { status: 'SKIPPED' })],
+    [
+      'delivery outside the allowed pair interval',
+      widgetBroadcasts({}, { time: '2026-12-03 09:12:06.004' }),
+    ],
+  ]) {
+    test(`keeps the predecessor running when cache evidence contains ${description}`, (t) => {
+      const { status, report, trace } = runAndroidUpgrade(t, { cacheBroadcasts: [reply] })
+      assert.equal(status, 1)
+      assert.ok(report.verdict.reasons.includes('upgrade_cache_publication_missing'))
+      assert.equal(trace.filter((event) => event === 'cache:publication').length, 10)
+      assert.ok(!trace.includes('SIGSTOP'))
+      assert.ok(!trace.includes('app:force-stop'))
+      assert.ok(!trace.includes('adb:install -r head.apk'))
+    })
+  }
+
+  test('stops before the cold probe if the publisher PID changes after the accepted pair', (t) => {
+    const { status, report, trace } = runAndroidUpgrade(t, {
+      cachePublisherChanged: true,
+    })
+    assert.equal(status, 1)
+    assert.ok(report.verdict.reasons.includes('upgrade_cache_publisher_changed'))
+    assert.deepEqual(trace.slice(-2), ['cache:publication', 'cache:pid'])
+    assert.ok(!trace.includes('SIGSTOP'))
+    assert.ok(!trace.includes('app:force-stop'))
+  })
+
+  test('refuses to start the refresh with an invalid device clock', (t) => {
+    const { status, report, trace } = runAndroidUpgrade(t, {
+      cacheBoundary: 'unavailable',
+    })
+    assert.equal(status, 1)
+    assert.ok(report.verdict.reasons.includes('upgrade_cache_publication_clock_invalid'))
+    assert.equal(trace.at(-1), 'cache:boundary')
+    assert.ok(!trace.includes('SIGSTOP'))
   })
 
   test('resumes the API and stops before replacement if the predecessor cannot prove cached data', (t) => {
@@ -494,6 +1033,28 @@ describe('Android D13 journey', () => {
     assert.deepEqual(report.backgroundTaskJobs.after, [])
     assert.equal(report.observations.ritualCache.pass, true)
     assert.ok(trace.indexOf('sample:head-jobs') < trace.indexOf('app:head-launch'))
+  })
+
+  test('compares the job that exists immediately before replacement after a predecessor rollover', (t) => {
+    const { status, report, trace } = runAndroidUpgrade(t, {
+      rolloverBeforeInstall: true,
+    })
+    assert.equal(status, 0, JSON.stringify(report.observations.backgroundTask))
+    assert.deepEqual(report.backgroundTaskJobs, {
+      before: [{ id: 'u0a190/615', service: JOB_SERVICE }],
+      after: [{ id: 'u0a190/615', service: JOB_SERVICE }],
+    })
+    const install = trace.indexOf('adb:install -r head.apk')
+    assert.deepEqual(trace.slice(install - 2, install), ['SIGSTOP', 'sample:base-jobs'])
+    assert.ok(trace.indexOf('sample:head-jobs') < trace.indexOf('app:head-launch'))
+  })
+
+  test('resumes the API and stops before replacement when the final predecessor sample has no job', (t) => {
+    const { status, report, trace } = runAndroidUpgrade(t, { lostJobBeforeInstall: true })
+    assert.equal(status, 1)
+    assert.ok(report.verdict.reasons.includes('upgrade_task_missing_at_replacement'))
+    assert.deepEqual(trace.slice(-3), ['SIGSTOP', 'sample:base-jobs', 'SIGCONT'])
+    assert.ok(!trace.includes('adb:install -r head.apk'))
   })
 
   test('fails replacement when a different app job survives before candidate startup', (t) => {
@@ -597,6 +1158,25 @@ describe('Android D13 journey', () => {
       ['hero-retry', 'home-session-unavailable']
     )
   })
+})
+
+test('online cache rewarming changes tabs and verifies Home is using the configured locale', () => {
+  const flow = new URL('../../maestro/upgrade/refresh-ritual.yaml', import.meta.url)
+  const documents = parseAllDocuments(fs.readFileSync(flow, 'utf8'))
+  assert.deepEqual(
+    documents.flatMap((document) => document.errors),
+    []
+  )
+  assert.deepEqual(documents.at(-1).toJSON(), [
+    { runFlow: '../story65/open-settings-tab.yaml' },
+    { runFlow: 'cached-ritual.yaml' },
+    {
+      extendedWaitUntil: {
+        visible: { id: 'live-font-env-home~.*~${MAESTRO_LOCALE}' },
+        timeout: 15000,
+      },
+    },
+  ])
 })
 
 describe('android install', () => {
