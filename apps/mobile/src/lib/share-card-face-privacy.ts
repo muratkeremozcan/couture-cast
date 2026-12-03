@@ -9,6 +9,7 @@ import { SHARE_CARD_FACE_COVER_COLOR } from '@couture/utils'
 import { Buffer } from 'buffer'
 import {
   shareCardFaceRenderer,
+  type ShareCardEncoderMetrics,
   type ShareCardFaceRenderer,
 } from '../../modules/share-card-face-renderer'
 import {
@@ -95,14 +96,19 @@ async function renderWithNative(
   covers: readonly FaceCover[]
 ) {
   const rectangles = covers.flatMap(({ x, y, width, height }) => [x, y, width, height])
-  const result =
-    shareCardFixtureEvidenceEnabled() && native.renderWithMetrics
-      ? await native.renderWithMetrics(original.pngBase64, rectangles, coverColor)
-      : {
-          pngBase64: await native.render(original.pngBase64, rectangles, coverColor),
-          metrics: undefined,
-        }
-  return { png: stripPlatformPngMetadata(result.pngBase64), metrics: result.metrics }
+  // No ternary branch builds an object around an await here: Hermes on SDK 56 evaluates
+  // `c ? x : { a: await y, b }` to the value of b, so the covered preview read undefined in
+  // Expo Go (PR 351, face cover flow). scripts/lib/hermes-await-object-checks.mjs guards it.
+  if (shareCardFixtureEvidenceEnabled() && native.renderWithMetrics) {
+    const result = await native.renderWithMetrics(
+      original.pngBase64,
+      rectangles,
+      coverColor
+    )
+    return { png: stripPlatformPngMetadata(result.pngBase64), metrics: result.metrics }
+  }
+  const pngBase64 = await native.render(original.pngBase64, rectangles, coverColor)
+  return { png: stripPlatformPngMetadata(pngBase64), metrics: undefined }
 }
 
 export async function coverShareCardFaces(
@@ -123,9 +129,13 @@ export async function coverShareCardFaces(
   requireCurrent(signal)
   if (consumeShareCardEncoderFailureFixture()) throw new Error('render')
   const native = shareCardFaceRenderer()
-  const { png, metrics } = native
-    ? await renderWithNative(native, original, covers)
-    : { png: await renderWithPngJs(original, covers, signal), metrics: undefined }
+  let png: Buffer
+  let metrics: ShareCardEncoderMetrics | undefined
+  if (native) {
+    const rendered = await renderWithNative(native, original, covers)
+    png = rendered.png
+    metrics = rendered.metrics
+  } else png = await renderWithPngJs(original, covers, signal)
   requireCurrent(signal)
   validateShareCardPng(png)
   const sha256 = await sha256Hex(Uint8Array.from(png))
