@@ -136,6 +136,11 @@ const MISSING_MODULE =
   /^\s*> (Could not find [^\s():'"`]+:[^\s():'"`]+:[^\s()'"`]+?)\.?\s*$/
 const SEARCHED_LOCATIONS = /^\s*Searched in the following locations:\s*$/
 
+// Gradle reports a missing plugin marker under its own repository list, outside the
+// dependency cause tree. Match the published Foojay marker seen in PR 354.
+const MISSING_FOOJAY_MARKER =
+  /^- Plugin Repositories \(could not resolve plugin artifact '(org\.gradle\.toolchains\.foojay-resolver-convention:org\.gradle\.toolchains\.foojay-resolver-convention\.gradle\.plugin:1\.0\.0)'\)\r?\n +Searched in the following repositories:\r?$/m
+
 // Inside a cause tree Gradle also prints indented lines that are not causes: the `Required by:`
 // block under each unresolved module (`     Required by:`, `         root project :`). They keep
 // the tree open, so the causes nested after them still count; a blank or column-0 line ends it.
@@ -183,6 +188,10 @@ function transientDownloadFailure(output, { toolOwnedOnly = false } = {}) {
  * counts only with Gradle's "Searched in the following locations:" line right after it.
  */
 function missingArtifact(output) {
+  if (!GRADLE_TEST_FAILURE.test(output) && !GRADLE_TEST_TASK_FAILURE.test(output)) {
+    const missingMarker = MISSING_FOOJAY_MARKER.exec(output)
+    if (missingMarker) return missingMarker[1]
+  }
   const lines = output.split('\n')
   const owned = gradleOwnedLines(lines)
   for (const [at, line] of lines.entries()) {
