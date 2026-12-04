@@ -69,8 +69,8 @@
         "source": "LDNOOBW at 5faf2ba42d7b1c0977169ec3611df25a3c08eb13 merged with graded-overlay-v1/de.json; allow list allow-list-v1.json",
         "licence": "CC-BY-4.0 (LDNOOBW upstream entries); UNLICENSED repository-owned (overlay and allow list)",
         "upstreamCommit": "5faf2ba42d7b1c0977169ec3611df25a3c08eb13",
-        "termsSha256": "9c36a1d4706a9ef852af1f9a784426723c6f7bdcc8a93753cbe2bd1180a22546",
-        "allowListSha256": "d844792d8e2b6f9970f7508b507a3dd00227395572d040dd867333c85583e607"
+        "termsSha256": "a506fd3e08957c7da06fc246f810b45f10428c7a7f34dc0370c729b98d918d0f",
+        "allowListSha256": "aa4abdb9bf83804111b7a03376ad0b96b1f9987cdb58ad5498194a008c5d2bac"
       },
       {
         "language": "en",
@@ -80,8 +80,8 @@
         "source": "LDNOOBW at 5faf2ba42d7b1c0977169ec3611df25a3c08eb13 merged with graded-overlay-v1/en.json; allow list allow-list-v1.json",
         "licence": "CC-BY-4.0 (LDNOOBW upstream entries); UNLICENSED repository-owned (overlay and allow list)",
         "upstreamCommit": "5faf2ba42d7b1c0977169ec3611df25a3c08eb13",
-        "termsSha256": "a3e86632cdd1ebfb7132272acfe043d89e2da939c3ffc9e6eae06a42da547eaa",
-        "allowListSha256": "9bd26c0bfeefef7eb502df1b9aac7dead529fa7e15ba427bb372220beeab5630"
+        "termsSha256": "303a3fc4b0265f4c269783ff103800ec0bafebe2e006616eee7c8447f425d0eb",
+        "allowListSha256": "209bb6253ffc6359d44e148f08ef1e4f8fbb543be3bcb60f6f895267f5ab7d3f"
       },
       {
         "language": "es",
@@ -91,8 +91,8 @@
         "source": "LDNOOBW at 5faf2ba42d7b1c0977169ec3611df25a3c08eb13 merged with graded-overlay-v1/es.json; allow list allow-list-v1.json",
         "licence": "CC-BY-4.0 (LDNOOBW upstream entries); UNLICENSED repository-owned (overlay and allow list)",
         "upstreamCommit": "5faf2ba42d7b1c0977169ec3611df25a3c08eb13",
-        "termsSha256": "cf3835bbad2e7c1e29eb849f3ad22476b942c7c06163b5d63e2814aabcb258d4",
-        "allowListSha256": "1fb631efaf9675bf229ca9ee5ce7c2cb19b405de37e127d67e1c4e3a2a024cb0"
+        "termsSha256": "d48b80d7cb772e9fd92cdbaccb63cb8e18282e280799885ca7b4f66492d65582",
+        "allowListSha256": "fb7dc47fe6c56541454e211e820ea4a39029fd74e229c3dd44640ae42d4e5228"
       },
       {
         "language": "fr",
@@ -102,8 +102,8 @@
         "source": "LDNOOBW at 5faf2ba42d7b1c0977169ec3611df25a3c08eb13 merged with graded-overlay-v1/fr.json; allow list allow-list-v1.json",
         "licence": "CC-BY-4.0 (LDNOOBW upstream entries); UNLICENSED repository-owned (overlay and allow list)",
         "upstreamCommit": "5faf2ba42d7b1c0977169ec3611df25a3c08eb13",
-        "termsSha256": "0f94183eed30653fa9dd29fb2b961cb9e36853befb8d370b9899695e8416daff",
-        "allowListSha256": "cf4c66e282b243431398fe7cf92f118029df58c3a157baf66cfae46b2202aab5"
+        "termsSha256": "1de03f3c604d3dadc940223310fa530a6824832781f246ef97f62c971945bd93",
+        "allowListSha256": "2a084f72485dcb56d8fdb789628c925cb9c11950b61433cc832466f2920f83d4"
       },
       {
         "language": "it",
@@ -113,8 +113,8 @@
         "source": "LDNOOBW at 5faf2ba42d7b1c0977169ec3611df25a3c08eb13 merged with graded-overlay-v1/it.json; allow list allow-list-v1.json",
         "licence": "CC-BY-4.0 (LDNOOBW upstream entries); UNLICENSED repository-owned (overlay and allow list)",
         "upstreamCommit": "5faf2ba42d7b1c0977169ec3611df25a3c08eb13",
-        "termsSha256": "820c4e291d3ebcbc915b42365f3e4d845efff9e5da198fc253cec81e0bd069a4",
-        "allowListSha256": "c317d95661f9f021e78608d9fa3eb79b2511eddd076f8115ab63ed71795128c2"
+        "termsSha256": "63784086a1f02fbdcc4cd41c14ef99ec28d9d73fabbcc398085926fe61ae8ae9",
+        "allowListSha256": "1546b1a59839dc04df8b7b13d77102340fe287f5c734b1f6950dc42dd8d0cb85"
       },
       {
         "language": "pt",
@@ -124,8 +124,8 @@
         "source": "LDNOOBW at 5faf2ba42d7b1c0977169ec3611df25a3c08eb13 merged with graded-overlay-v1/pt.json; allow list allow-list-v1.json",
         "licence": "CC-BY-4.0 (LDNOOBW upstream entries); UNLICENSED repository-owned (overlay and allow list)",
         "upstreamCommit": "5faf2ba42d7b1c0977169ec3611df25a3c08eb13",
-        "termsSha256": "7be51611c6fecf524679cc869840b6d5e0e841357b2dd0d9cfc33cd5c49ff57a",
-        "allowListSha256": "6eb07c564fca561d33d759bcb28e141315c5e893f19c682980e291d183c7dbe9"
+        "termsSha256": "e3c9a6f4d6f2b0869ff823a7203249cb0f094fec23a9ad414a5bb61de50bea9d",
+        "allowListSha256": "706aac5c9df8c3fbf2aa665a03b64cd87a7ba7e28720409c8672ed3799643dba"
       },
       {
         "language": "tr",
@@ -135,8 +135,8 @@
         "source": "LDNOOBW at 5faf2ba42d7b1c0977169ec3611df25a3c08eb13 merged with graded-overlay-v1/tr.json; allow list allow-list-v1.json",
         "licence": "CC-BY-4.0 (LDNOOBW upstream entries); UNLICENSED repository-owned (overlay and allow list)",
         "upstreamCommit": "5faf2ba42d7b1c0977169ec3611df25a3c08eb13",
-        "termsSha256": "219c88d8aea27717aa63274c4b0e698e0d0463ab67734c6dc31297a39005df92",
-        "allowListSha256": "05df72e6feeab5eb2548f71ee9def135e232470ac5115ef3681a0ea00cab5343"
+        "termsSha256": "e95b1697b8efacbb5fd8bc1e52a551bd148fb8708e8b9dfee7d3feec1e3de862",
+        "allowListSha256": "84388051a29c7ddc246793487b510dabfbd8ed3c19390b7481cd301b4411dcad"
       }
     ],
     "listsRationale": "One generated list plus one allow list per enabled language, covering the seven languages the ten enabled Community Beta locales map to. Each list is LDNOOBW vendored at one pinned commit merged with the repository's graded overlay, the allow list is repository-owned with a reason per entry, and termsSha256 and allowListSha256 pin every generated file: the screener refuses to start when a loaded list does not hash to its pin.",

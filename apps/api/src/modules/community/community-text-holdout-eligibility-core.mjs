@@ -176,11 +176,13 @@ export function assertActiveHoldoutEligible(version, seal, ledger, locale) {
  * version's freeze manifest and is called once per version.
  */
 export function resolveActiveHoldouts(active, ledger, readManifest) {
+  const registrations = TEXT_LOCALES.map((locale) => {
+    const version = active[locale]
+    return { locale, version, seal: requireEligibleHoldout(version, ledger, locale) }
+  })
   const manifests = new Map()
   return Object.fromEntries(
-    TEXT_LOCALES.map((locale) => {
-      const version = active[locale]
-      const seal = requireEligibleHoldout(version, ledger, locale)
+    registrations.map(({ locale, version, seal }) => {
       if (!manifests.has(version)) manifests.set(version, readManifest(version))
       assertActiveHoldoutEligible(version, manifests.get(version), ledger, locale)
       return [locale, { version, seal }]

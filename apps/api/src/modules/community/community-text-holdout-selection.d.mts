@@ -18,7 +18,8 @@ export function describeCleanGates(
 export function assertVersionDirectorySealed(
   corpusDir: string,
   version: string,
-  manifest: HoldoutFreezeManifest
+  manifest: HoldoutFreezeManifest,
+  options?: { verifyMembers?: boolean }
 ): void
 
 export function holdoutProductMismatches(

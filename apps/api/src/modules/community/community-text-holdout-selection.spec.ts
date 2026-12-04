@@ -45,31 +45,32 @@ describe('checked-in selector', () => {
   )
 
   const LOCALES = ['de', 'en', 'es', 'fr', 'it', 'pt', 'tr'] as const
-  const readLedger = (): unknown =>
-    JSON.parse(fs.readFileSync(path.join(corpusDir, 'holdout-retirements.json'), 'utf8'))
+  const ledger = JSON.parse(
+    fs.readFileSync(path.join(corpusDir, 'holdout-retirements.json'), 'utf8')
+  ) as { eligible: Record<string, unknown> }
 
-  // Production follow-up 2026-11-19: the allow list was tuned against the row-level false
-  // positives of holdout-v6 (de, en, es, fr, it, tr) and holdout-v8 (pt), so both were retired
-  // for every locale they gated. Until a fresh holdout is sealed and released, the checked-in
-  // selector must refuse, so no run can present a tuned-against figure as release evidence.
-  it('refuses the checked-in selector while every active holdout is retired', () => {
-    expect(() => loadActiveHoldouts(corpusDir)).toThrow(
-      /active text holdout holdout-v\d+ is retired for [a-z]{2}/
-    )
-  })
-
-  it('registers no eligible holdout', () => {
-    expect((readLedger() as { eligible: Record<string, unknown> }).eligible).toEqual({})
-  })
-
-  it('retires the version each locale is still selected on, with the tuning disclosed', () => {
+  it('requires a registered seal for every active locale when a cohort is released', () => {
     const active = parseActiveHoldout(
       JSON.parse(fs.readFileSync(path.join(corpusDir, 'active-holdout.json'), 'utf8'))
     )
-    const ledger = readLedger()
+    if (Object.keys(ledger.eligible).length === 0) {
+      expect(() => loadActiveHoldouts(corpusDir)).toThrow(/is retired for [a-z]{2}/)
+      for (const locale of LOCALES) {
+        expect(() =>
+          requireEligibleHoldout(active[locale] as string, ledger, locale)
+        ).toThrow(new RegExp(`is retired for ${locale}`))
+      }
+      return
+    }
+    const { holdouts } = loadActiveHoldouts(corpusDir)
     for (const locale of LOCALES) {
-      const version = active[locale] as string
-      expect(version, locale).toBe(locale === 'pt' ? 'holdout-v8' : 'holdout-v6')
+      expect(holdouts[locale]?.version).toBe(active[locale])
+    }
+  })
+
+  it('keeps the production tuning cohorts retired and their disclosure recorded', () => {
+    for (const locale of LOCALES) {
+      const version = locale === 'pt' ? 'holdout-v8' : 'holdout-v6'
       expect(() => requireEligibleHoldout(version, ledger, locale)).toThrow(
         new RegExp(`${version} is retired for ${locale}: .*tuned the allow list`)
       )
@@ -77,9 +78,6 @@ describe('checked-in selector', () => {
   })
 
   it('keeps the spent Portuguese holdouts retired', () => {
-    const ledger: unknown = JSON.parse(
-      fs.readFileSync(path.join(corpusDir, 'holdout-retirements.json'), 'utf8')
-    )
     for (const version of ['holdout-v6', 'holdout-v7', 'holdout-v8']) {
       expect(() => requireEligibleHoldout(version, ledger, 'pt')).toThrow(
         new RegExp(`${version} is retired for pt`)

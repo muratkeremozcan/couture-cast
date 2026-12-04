@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { createHash } from 'node:crypto'
 import {
   TEXT_LOCALES,
   aggregateCorpusSha256,
@@ -43,7 +44,12 @@ export function describeCleanGates(holdouts) {
  * A version directory is sealed by exactly the locale files it holds: the manifest lists
  * each of them once, every listed file exists, and the aggregate covers those files only.
  */
-export function assertVersionDirectorySealed(corpusDir, version, manifest) {
+export function assertVersionDirectorySealed(
+  corpusDir,
+  version,
+  manifest,
+  { verifyMembers = true } = {}
+) {
   const files = manifest?.files ?? []
   const listed = new Set(files.map((file) => file.language))
   if (listed.size !== files.length) {
@@ -52,11 +58,26 @@ export function assertVersionDirectorySealed(corpusDir, version, manifest) {
   if (aggregateCorpusSha256(files) !== manifest.corpusSha256) {
     throw new Error(`aggregate seal of ${version} does not match its listed files`)
   }
-  for (const locale of listed) {
-    if (!fs.existsSync(path.join(corpusDir, version, `${locale}.json`))) {
+  for (const { language: locale, path: manifestPath, sha256 } of files) {
+    const filename = `${locale}.json`
+    if (
+      !TEXT_LOCALES.includes(locale) ||
+      manifestPath !==
+        `apps/api/test/fixtures/community-text-corpus/${version}/${filename}`
+    ) {
+      throw new Error(`freeze manifest of ${version} contains an invalid locale path`)
+    }
+    const localPath = path.join(corpusDir, version, filename)
+    if (!fs.existsSync(localPath)) {
       throw new Error(
         `${locale} is listed in the freeze manifest of ${version} but its file is missing`
       )
+    }
+    if (
+      verifyMembers &&
+      createHash('sha256').update(fs.readFileSync(localPath)).digest('hex') !== sha256
+    ) {
+      throw new Error(`${locale} file of ${version} does not match its freeze manifest`)
     }
   }
   for (const locale of TEXT_LOCALES) {
