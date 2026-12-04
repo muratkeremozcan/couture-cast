@@ -36,12 +36,12 @@ the smoke spec, worker tests it claims and the local acceptance harness.
 
 ## I/O & Edge-Case Matrix
 
-| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
-| --- | --- | --- | --- | --- |
-| AC1 | Export | Verified cached FP32 snapshot | Reproducible INT8 ONNX and matching FP32 prompt cache | Reject mismatches |
-| AC4 | Hosted opt-in | Engine explicitly set to fashion-clip | Load the bundled INT8 model and consume jobs | Fail start on invalid model |
-| AC4 | Hosted manual | Engine explicitly set to manual | Existing manual tagging flow with no model loaded | Preserve existing production config refusal |
-| AC3 | Legacy FP32 | Existing non-hosted model directory | Original FP32 inference | Keep snapshot verification |
+| ID  | Scenario      | Input / State                         | Expected Output / Behavior                            | Error Handling                              |
+| --- | ------------- | ------------------------------------- | ----------------------------------------------------- | ------------------------------------------- |
+| AC1 | Export        | Verified cached FP32 snapshot         | Reproducible INT8 ONNX and matching FP32 prompt cache | Reject mismatches                           |
+| AC4 | Hosted opt-in | Engine explicitly set to fashion-clip | Load the bundled INT8 model and consume jobs          | Fail start on invalid model                 |
+| AC4 | Hosted manual | Engine explicitly set to manual       | Existing manual tagging flow with no model loaded     | Preserve existing production config refusal |
+| AC3 | Legacy FP32   | Existing non-hosted model directory   | Original FP32 inference                               | Keep snapshot verification                  |
 
 </frozen-after-approval>
 
@@ -88,11 +88,11 @@ the smoke spec, worker tests it claims and the local acceptance harness.
 
 ## Review Triage Log
 
-| Verdict | Finding | Disposition |
-| --- | --- | --- |
-| Medium | An exporter output and text graph could name the same fresh path, or an output could be a dangling symlink. | The exporter now refuses both before writing. |
-| Medium | Docker export and complete Linux worker acceptance still need a run. | Open in the focused TEA proof. |
-| Low | ONNX Runtime ships CUDA installer-only tar in its dependency closure, and the x64 npm package carries duplicate shared-library bytes. | The freeze retains the tested runtime. The hosted path uses CPU only and skips package install scripts. Record the audit and packaging evidence separately. |
+| Verdict | Finding                                                                                                                               | Disposition                                                                                                                                                 |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Medium  | An exporter output and text graph could name the same fresh path, or an output could be a dangling symlink.                           | The exporter now refuses both before writing.                                                                                                               |
+| Medium  | Docker export and complete Linux worker acceptance still need a run.                                                                  | Open in the focused TEA proof.                                                                                                                              |
+| Low     | ONNX Runtime ships CUDA installer-only tar in its dependency closure, and the x64 npm package carries duplicate shared-library bytes. | The freeze retains the tested runtime. The hosted path uses CPU only and skips package install scripts. Record the audit and packaging evidence separately. |
 
 ## Design Notes
 
