@@ -451,8 +451,7 @@ function orderedChunks({ begin, chunks }) {
  * characters) are decoded one by one, so a probe that encodes each piece separately and one that
  * cuts one base64 string both read back. The hash is the SHA-256 of the UTF-8 JSON.
  */
-export function assembleLogcatAnswer(logcat, token) {
-  const lines = tokenLines(logcat, token)
+function assembleLogcatRecords(lines) {
   if (lines.conflict) return { status: 'conflict', detail: lines.conflict }
   if (!lines.begin && !lines.chunks.size && !lines.done) return { status: 'absent' }
   if (!lines.begin || !lines.done)
@@ -474,6 +473,24 @@ export function assembleLogcatAnswer(logcat, token) {
   } catch {
     return { status: 'conflict', detail: 'answer is no UTF-8' }
   }
+}
+
+export function assembleLogcatAnswer(logcat, token) {
+  const answer = assembleLogcatRecords(tokenLines(logcat, token))
+  if (answer.status === 'complete') return answer
+
+  // TextLayoutProbeReceiver writes this fixed refusal outside the chunked JSON protocol.
+  // The other error path logs an arbitrary exception class, outside the wire contract.
+  const code = 'react_native_text_classes_missing'
+  for (const line of String(logcat).split('\n')) {
+    const match =
+      /^(?:\d{2}-\d{2}\s+[\d:.]+\s+\d+\s+\d+\s+)?E(?:\s+TextLayoutProbe|\/TextLayoutProbe\(\s*\d+\))\s*:\s*error\s+(\S+)\s+(\S+)\s*$/.exec(
+        line
+      )
+    if (match?.[1] === token && match[2] === code)
+      return { status: 'native_error', detail: code }
+  }
+  return answer
 }
 
 /** A blocking pause: makeCapture and the hierarchy reads around it are synchronous. */
@@ -608,6 +625,8 @@ export function createTextProbe({
         if (!SHELL_SAFE.test(token))
           fail('live_font_text_probe_invalid', `token ${token}`)
         const outcome = platform === 'android' ? askAndroid(token) : askIos(token)
+        if (outcome.status === 'native_error')
+          fail('live_font_text_probe_react_native_text_classes_missing', token)
         asks.push({
           token,
           status: outcome.status,
