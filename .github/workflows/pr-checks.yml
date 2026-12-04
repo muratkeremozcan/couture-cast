@@ -823,9 +823,16 @@ jobs:
         id: wardrobe_fp32
         if: ${{ !cancelled() && inputs.wardrobe_linux_proof && steps.tagging_dependencies.outcome == 'success' }}
         run: npm run prepare:tagging-model --workspace api
+      - name: Configure disposable Supabase ports
+        id: wardrobe_ports
+        if: ${{ !cancelled() && inputs.wardrobe_linux_proof && steps.wardrobe_fp32.outcome == 'success' }}
+        uses: ./.github/actions/configure-ci-supabase-ports
+      - name: Preload disposable Supabase images
+        if: ${{ !cancelled() && inputs.wardrobe_linux_proof && steps.wardrobe_ports.outcome == 'success' }}
+        uses: ./.github/actions/preload-supabase-images
       - name: Start disposable Supabase
         id: wardrobe_supabase
-        if: ${{ !cancelled() && inputs.wardrobe_linux_proof && steps.wardrobe_fp32.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.wardrobe_linux_proof && steps.wardrobe_ports.outcome == 'success' }}
         timeout-minutes: 6
         uses: ./.github/actions/start-local-supabase
         with:
@@ -833,6 +840,18 @@ jobs:
           attempt-seconds: '190'
           time-budget-seconds: '210'
           save-image-cache: 'false'
+      - name: Keep the disposable Supabase start log
+        if: ${{ always() && steps.wardrobe_supabase.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: wardrobe-supabase-start-${{ github.sha }}
+          path: ${{ runner.temp }}/supabase-start/start.log
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Stop containers left by a failed Supabase start
+        if: ${{ always() && steps.wardrobe_supabase.outcome == 'failure' }}
+        timeout-minutes: 2
+        run: timeout --kill-after=10 90 npx supabase stop --no-backup
       - name: Prove the bundled INT8 image under the worker memory limit
         if: ${{ !cancelled() && inputs.wardrobe_linux_proof && steps.wardrobe_supabase.outcome == 'success' }}
         timeout-minutes: 27
