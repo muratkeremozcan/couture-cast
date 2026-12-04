@@ -3,7 +3,7 @@ title: 'Story CC-7.22: Lookbook with shuffle and pinned pieces'
 type: feature
 ticket: '7-22-lookbook-shuffle-pinned-pieces'
 created: '2026-11-27'
-status: built
+status: done
 baseline_revision: 'e90debe40babc02312ae0d5a4bc4416b4118270f'
 route: full
 route_source: pinned

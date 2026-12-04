@@ -3,7 +3,7 @@ title: 'Story CC-7.30: Style this piece with my own garments'
 type: feature
 ticket: '7-30-style-this-piece-my-own-garments'
 created: '2026-11-28'
-status: built
+status: done
 baseline_revision: '8e9b2d07574c77172e635c3a4ad57ca7a451289c'
 route: full
 route_source: auto

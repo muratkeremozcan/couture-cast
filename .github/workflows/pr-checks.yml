@@ -159,6 +159,10 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/check-screen-budget-decisions.mjs
 
+      - name: Check story and sprint tracker status consistency
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node --test scripts/ci/story-status.test.mjs
+
   lighthouse:
     name: Lighthouse accessibility gate
     needs: lanes

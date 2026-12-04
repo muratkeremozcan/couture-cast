@@ -1,3 +1,5 @@
+// Learning path Step 37: Premium 7-day outfit planner.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-37-premium-7-day-outfit-planner
 // Learning path Step 19: Scenario outfit generator.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-19-scenario-outfit-generator
 // Learning path Step 20: Comfort calibration settings.

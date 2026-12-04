@@ -3,7 +3,7 @@ title: 'Story CC-7.21: First run with the look first and the account on save'
 type: feature
 ticket: '7-21-first-run-look-first-account-save'
 created: '2026-11-27'
-status: built
+status: done
 baseline_revision: '4203dd270fdda35e0aa14b05ebc07e79b3f538ef'
 route: full
 route_source: auto

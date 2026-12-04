@@ -3,7 +3,7 @@ title: 'Story CC-7.4: Community post edits persist'
 type: bugfix
 ticket: '7-4-community-post-edits-persist'
 created: '2026-11-22'
-status: built
+status: done
 baseline_revision: 'f65ed8e5'
 route: full
 route_source: auto

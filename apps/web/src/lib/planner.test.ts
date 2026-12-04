@@ -1,3 +1,5 @@
+// Learning path Step 37: Premium 7-day outfit planner.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-37-premium-7-day-outfit-planner
 // Story 5.5 Task 7 owner: the web planner client.
 //
 // `planner-rail.test.tsx` covers what the rail renders for each state. These

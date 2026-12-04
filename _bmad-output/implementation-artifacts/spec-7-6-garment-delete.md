@@ -3,7 +3,7 @@ title: 'Story CC-7.6: Garment delete'
 type: feature
 ticket: '7-6-garment-delete'
 created: '2026-11-25'
-status: built
+status: done
 baseline_revision: '246577af39e8917eee29e14f437deccaf65c2c88'
 route: full
 route_source: auto

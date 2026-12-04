@@ -3,7 +3,7 @@ title: 'Story CC-7.26: Clean garment cutouts'
 type: feature
 ticket: '7-26-clean-garment-cutouts'
 created: '2026-11-28'
-status: built
+status: done
 baseline_revision: 'f127de4b98b4cedfa9920a51aed92454fb39641b'
 route: full
 route_source: auto

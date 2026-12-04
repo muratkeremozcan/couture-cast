@@ -3,7 +3,7 @@ title: 'Story CC-7.32: Closet insights'
 type: feature
 ticket: '7-32-closet-insights'
 created: '2026-11-28'
-status: built
+status: done
 baseline_revision: 'efe7dea51c2721fa474dc70b37b0885f0e5cab3e'
 route: full
 route_source: pinned

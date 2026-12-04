@@ -3,7 +3,7 @@ title: 'Story CC-7.29: Several garments from one flat-lay photo'
 type: feature
 ticket: '7-29-several-garments-from-one-flat-lay-photo'
 created: '2026-11-28'
-status: built
+status: done
 baseline_revision: '0763c07082ab872239e6fa8c9840f931009c9d10'
 route: full
 route_source: pinned

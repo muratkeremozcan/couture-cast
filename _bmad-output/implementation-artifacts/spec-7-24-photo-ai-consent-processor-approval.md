@@ -3,7 +3,7 @@ title: 'Story CC-7.24: Photo AI consent and processor approval'
 type: feature
 ticket: '7-24-photo-ai-consent-processor-approval'
 created: '2026-11-27'
-status: built
+status: done
 baseline_revision: 'f62155d23e568c9485c897dfdd92c45ef486b837'
 route: full
 route_source: auto

@@ -3,7 +3,7 @@ title: Expo SDK 57 upgrade
 type: feature
 ticket: CC-6.15d
 created: '2026-12-03'
-status: built
+status: in-review
 baseline_revision: 9a998e6d3c97268d5a53dd1c20aabb95bf130583
 route: full
 route_source: auto

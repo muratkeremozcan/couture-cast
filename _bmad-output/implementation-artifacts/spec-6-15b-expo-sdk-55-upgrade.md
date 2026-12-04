@@ -3,7 +3,7 @@ title: 'Story CC-6.15b: Expo SDK 55 upgrade'
 type: upgrade
 ticket: '6-15b-expo-sdk-55-upgrade'
 created: '2026-12-01'
-status: in-review
+status: done
 baseline_revision: 'd76888103a868af9cc3a65cd27a8fa9691f3c439'
 route: full
 route_source: auto

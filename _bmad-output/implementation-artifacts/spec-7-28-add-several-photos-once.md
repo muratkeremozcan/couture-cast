@@ -3,7 +3,7 @@ title: 'Story CC-7.28: Add several photos at once'
 type: feature
 ticket: '7-28-add-several-photos-once'
 created: '2026-11-28'
-status: built
+status: done
 baseline_revision: 'a6ce147492c565bffe7ee6ea16febf53ec57e676'
 route: full
 route_source: auto

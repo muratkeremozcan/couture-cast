@@ -3,7 +3,7 @@ title: Expo SDK 58 upgrade and live font-scale fix
 type: feature
 ticket: CC-6.15e
 created: '2026-12-03'
-status: in-review
+status: in-progress
 baseline_revision: 0767dadce724efa23104c4fd811fd5d924814131
 route: full
 route_source: auto

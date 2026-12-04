@@ -3,7 +3,7 @@ title: 'Story CC-7.9: One app shell and visual system'
 type: feature
 ticket: '7-9-one-app-shell-visual-system'
 created: '2026-11-25'
-status: built
+status: done
 baseline_revision: '812cadce47adddfb4c891a5b8ae327c504e09f57'
 route: full
 route_source: auto

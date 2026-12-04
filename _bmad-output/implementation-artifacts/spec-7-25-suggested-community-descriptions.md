@@ -3,7 +3,7 @@ title: 'Story CC-7.25: Suggested Community descriptions'
 type: feature
 ticket: '7-25-suggested-community-descriptions'
 created: '2026-11-28'
-status: built
+status: done
 baseline_revision: 'dcd09dee7d8d0e2866e8cfe6407c6a7e610deadc'
 route: full
 route_source: auto

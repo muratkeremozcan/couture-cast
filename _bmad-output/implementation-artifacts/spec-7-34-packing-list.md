@@ -3,7 +3,7 @@ title: 'Story CC-7.34: Packing list'
 type: feature
 ticket: '7-34-packing-list'
 created: '2026-11-28'
-status: built
+status: done
 baseline_revision: '0a2f6f20fa345687be2236f9071ccc148ea20ba8'
 route: full
 route_source: pinned
