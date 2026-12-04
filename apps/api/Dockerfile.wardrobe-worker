@@ -7,12 +7,12 @@
 #   docker build -f apps/api/Dockerfile.wardrobe-worker -t couture-cast-wardrobe-worker .
 #
 # The 512 MB hosted service selects manual or FashionCLIP explicitly. Only the INT8
-# vision graph and pinned FP32 prompt cache ship with the CPU runtime. Manual mode
+# vision shards and pinned FP32 prompt cache ship with the CPU runtime. Manual mode
 # keeps model files and runtime libraries unloaded.
 #
 # To reuse a verified export without downloading the FP32 snapshot, pass
 # --build-context fashionclip=/path/to/artifact. It must contain exactly the same
-# vision.onnx, vision.data, and prompts.f32 the default export stage produces.
+# vision-*.onnx, vision-*.data, and prompts.f32 the default export stage produces.
 #
 # The base image is pinned by digest so a rebuild of the same commit installs onto the same
 # operating system and Node build.
@@ -110,7 +110,7 @@ ENV NODE_ENV=production \
     MALLOC_CONF=abort_conf:true,narenas:1,oversize_threshold:0,dirty_decay_ms:0,muzzy_decay_ms:0
 WORKDIR /app
 COPY --from=assemble --chown=root:root /worker/ ./
-COPY --from=fashionclip --chown=root:root /vision.onnx /vision.data /prompts.f32 apps/api/models/fashion-clip-int8/
+COPY --from=fashionclip --chown=root:root /vision-*.onnx /vision-*.data /prompts.f32 apps/api/models/fashion-clip-int8/
 # The Supabase Root 2021 CA, which the hosted DATABASE_URL names through
 # `sslcert=/app/apps/api/certs/supabase-root-2021-ca.pem&sslaccept=strict`, so Prisma verifies the
 # database's certificate chain and host name. The launcher refuses a production DATABASE_URL that

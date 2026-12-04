@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import tempfile
+from collections import Counter
 from importlib.metadata import version
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from onnxruntime.quantization import QuantType, quantize_dynamic
 
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = json.loads((ROOT / "apps/api/model-manifests/fashion-clip-int8.json").read_text())
+MAX_SHARD_BYTES = 20 * 1024 ** 2
 
 
 def verify(file, expected):
@@ -66,6 +68,39 @@ def quantize_vision(source, destination, temporary):
     onnx.save(vision, destination)
 
 
+def export_vision_shards(vision, destination):
+    model = onnx.load(vision, load_external_data=False)
+    extractor = Extractor(model)
+    exported_nodes = Counter()
+
+    for spec in MANIFEST["shards"]:
+        shard = extractor.extract_model([spec["input"]], [spec["output"]])
+        exported_nodes.update(node.name for node in shard.graph.node)
+        tensor_type = shard.graph.output[0].type.tensor_type
+        # The export permits a symbolic batch dimension. The worker always passes batch 1.
+        dimensions = [
+            1 if index == 0 and dim.HasField("dim_param") else dim.dim_value
+            for index, dim in enumerate(tensor_type.shape.dim)
+        ]
+        if tensor_type.elem_type != TensorProto.FLOAT or dimensions != spec["outputShape"]:
+            raise ValueError(f"Unexpected output shape or type for {spec['graph']}")
+
+        graph = destination / spec["graph"]
+        weights = graph.with_suffix(".data")
+        onnx.save_model(
+            shard, graph, save_as_external_data=True, all_tensors_to_one_file=True,
+            location=weights.name, size_threshold=1024, convert_attribute=False,
+        )
+        onnx.checker.check_model(str(graph))
+        if graph.stat().st_size + weights.stat().st_size > MAX_SHARD_BYTES:
+            raise ValueError(f"{graph.name} exceeds the {MAX_SHARD_BYTES}-byte shard budget")
+        for file in (graph, weights):
+            verify(file, MANIFEST["files"][file.name])
+
+    if exported_nodes != Counter(node.name for node in model.graph.node):
+        raise ValueError("Vision shards must retain each original node exactly once")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("snapshot", type=Path)
@@ -90,17 +125,9 @@ def main():
         if args.reuse_vision is None:
             quantize_vision(source, vision, temporary)
         verify(vision, MANIFEST["visionGraphSha256"])
-        model = onnx.load(vision, load_external_data=False)
         staged = temporary / "artifact"
         staged.mkdir()
-        output = staged / "vision.onnx"
-        onnx.save_model(
-            model, output, save_as_external_data=True, all_tensors_to_one_file=True,
-            location="vision.data", size_threshold=1024, convert_attribute=False,
-        )
-        onnx.checker.check_model(str(output))
-        for name in ("vision.onnx", "vision.data"):
-            verify(staged / name, MANIFEST["files"][name])
+        export_vision_shards(vision, staged)
 
         original = onnx.load(source, load_external_data=False)
         text = Extractor(original).extract_model(["input_ids", "attention_mask"], ["text_embeds"])

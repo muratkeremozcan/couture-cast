@@ -5,9 +5,65 @@
   "orderedPromptsSha256": "e56d04760e970e2af9da147647064b86ea3f03547ec6ad7bb62d0eb71493993d",
   "embeddingDimension": 512,
   "logitScale": 99.79280090332031,
+  "shards": [
+    {
+      "graph": "vision-0.onnx",
+      "input": "pixel_values",
+      "output": "/vision_model/encoder/layers.0/Add_1_output_0",
+      "outputShape": [1, 50, 768]
+    },
+    {
+      "graph": "vision-1.onnx",
+      "input": "/vision_model/encoder/layers.0/Add_1_output_0",
+      "output": "/vision_model/encoder/layers.2/Add_1_output_0",
+      "outputShape": [1, 50, 768]
+    },
+    {
+      "graph": "vision-2.onnx",
+      "input": "/vision_model/encoder/layers.2/Add_1_output_0",
+      "output": "/vision_model/encoder/layers.4/Add_1_output_0",
+      "outputShape": [1, 50, 768]
+    },
+    {
+      "graph": "vision-3.onnx",
+      "input": "/vision_model/encoder/layers.4/Add_1_output_0",
+      "output": "/vision_model/encoder/layers.6/Add_1_output_0",
+      "outputShape": [1, 50, 768]
+    },
+    {
+      "graph": "vision-4.onnx",
+      "input": "/vision_model/encoder/layers.6/Add_1_output_0",
+      "output": "/vision_model/encoder/layers.8/Add_1_output_0",
+      "outputShape": [1, 50, 768]
+    },
+    {
+      "graph": "vision-5.onnx",
+      "input": "/vision_model/encoder/layers.8/Add_1_output_0",
+      "output": "/vision_model/encoder/layers.10/Add_1_output_0",
+      "outputShape": [1, 50, 768]
+    },
+    {
+      "graph": "vision-6.onnx",
+      "input": "/vision_model/encoder/layers.10/Add_1_output_0",
+      "output": "image_embeds",
+      "outputShape": [1, 512]
+    }
+  ],
   "files": {
-    "vision.onnx": "2d8da7f7cb319dc73440b6ca0bc6b1fe90dbe0339fb66431635762fcc3d2d380",
-    "vision.data": "e6159823a1260e5f98cc5f58c76539b1fcae456bb4419e8dc4367a1236822b85",
+    "vision-0.onnx": "2f34dab43cf2b3eb406725782f99403c269de8910f66c9d826669d37f58a0017",
+    "vision-0.data": "091c5530d4d698ac075ea40da89ec6e76736cc5a3a032994c6f8f07408b5c8f0",
+    "vision-1.onnx": "4b39e3849d4f9a77cdd37e955ca11c7edcbb8918d2fcb8cc19d11a7507f982ac",
+    "vision-1.data": "ad186023cf97a10d0627bc075ac2e6c636c67c4d9b0b7a496876833899847936",
+    "vision-2.onnx": "90ab09b73ad9ca9a4368f779ccc420ae6e5b0bc62d3ce7c459cce0bed5bc2644",
+    "vision-2.data": "bc2ae763734f80b8c4fcca867bda26be1f2f23175aa4087cc980d706c457156c",
+    "vision-3.onnx": "e75638693b77aef14446d0b70b75c0110f843c5c7b4ace162bb83a9a1fb288ea",
+    "vision-3.data": "c71490bf5574a4b3f0a5e420c29bb0e2f2e42ae7b6030efe3a36e5b9427af708",
+    "vision-4.onnx": "ed919f5874f0d98ff410a512d9bf0299a5e79e55d8a26610ef01d5148a72786c",
+    "vision-4.data": "ec23f4fa06dbb73ddc33e315ffbde0d822ba4909bf83cbfb764c48bdd9b2b31e",
+    "vision-5.onnx": "dd069f2aaca5d20de7e96c92d5041dfd3adfe5c7bac446bc7c69433d59ddfa77",
+    "vision-5.data": "0fc4f43504ef951f573a0f320d81eac7e9cf46f72327c0f9eea8ee727538d22e",
+    "vision-6.onnx": "3075e1e344cdc47e250a4c50968831fb086ec0d35f7e8470d89f19d6dcc49d04",
+    "vision-6.data": "a4ba308892143cc2a8ca4510a2d977fa4399aed2973f90ed4b7d8e5b132f1e39",
     "prompts.f32": "c8592835213d29a1b9de805337feed75e41fc27d834ab2b760e19d5871001bcd"
   }
 }

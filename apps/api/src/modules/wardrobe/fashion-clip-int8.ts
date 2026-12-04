@@ -14,9 +14,8 @@ const LARGE_IMAGE_EDGE = 448
 const MEAN = [0.48145466, 0.4578275, 0.40821073]
 const STD = [0.26862954, 0.26130258, 0.27577711]
 
-async function digestFile(file: string) {
+async function digestFile(file: string, buffer: Buffer) {
   const hash = createHash('sha256')
-  const buffer = Buffer.allocUnsafe(1024 * 1024)
   const handle = await open(file)
   try {
     let chunk = await handle.read(buffer)
@@ -99,8 +98,9 @@ export async function createInt8Inference(modelDir: string, prompts: readonly st
     )
   }
 
+  const checksumBuffer = Buffer.allocUnsafe(1024 * 1024)
   for (const [name, expected] of Object.entries(manifest.files)) {
-    const actual = await digestFile(path.join(modelDir, name))
+    const actual = await digestFile(path.join(modelDir, name), checksumBuffer)
     if (actual !== expected) {
       throw new Error(`FashionCLIP INT8 checksum mismatch for ${name}: ${actual}`)
     }
@@ -114,8 +114,8 @@ export async function createInt8Inference(modelDir: string, prompts: readonly st
     cache.readFloatLE(index * Float32Array.BYTES_PER_ELEMENT)
   )
 
-  const openSession = () =>
-    InferenceSession.create(path.join(modelDir, 'vision.onnx'), {
+  const openSession = (graph: string) =>
+    InferenceSession.create(path.join(modelDir, graph), {
       executionProviders: ['cpu'],
       graphOptimizationLevel: 'disabled',
       intraOpNumThreads: 1,
@@ -125,24 +125,44 @@ export async function createInt8Inference(modelDir: string, prompts: readonly st
       extra: { session: { disable_prepacking: '1' } },
     })
   async function embed(pixels: Float32Array) {
-    // Keep the external weight mappings out of the full-image Sharp phases.
-    const session = await openSession()
-    try {
-      const { image_embeds: image } = await session.run({
-        pixel_values: new Tensor('float32', pixels, [1, CHANNELS, SIZE, SIZE]),
-      })
-      if (!(image?.data instanceof Float32Array) || image.data.length !== dimension) {
-        throw new Error('FashionCLIP INT8 image embedding has invalid dimensions')
+    let data = pixels
+    let shape = [1, CHANNELS, SIZE, SIZE]
+    // Only one shard's external weights can be mapped at a time.
+    for (const { graph, input, output, outputShape } of manifest.shards) {
+      const session = await openSession(graph)
+      try {
+        const { [output]: tensor } = await session.run({
+          [input]: new Tensor('float32', data, shape),
+        })
+        try {
+          if (
+            tensor?.type !== 'float32' ||
+            !(tensor.data instanceof Float32Array) ||
+            tensor.data.length !== outputShape.reduce((total, size) => total * size, 1) ||
+            tensor.dims.length !== outputShape.length ||
+            tensor.dims.some((size, axis) => size !== outputShape[axis])
+          ) {
+            throw new Error(
+              `FashionCLIP INT8 shard ${graph} returned an invalid output tensor`
+            )
+          }
+          // The next session receives only a JS-owned copy of the boundary tensor.
+          data = new Float32Array(tensor.data)
+          shape = outputShape
+        } finally {
+          tensor?.dispose()
+        }
+      } finally {
+        await session.release()
       }
-      return image.data
-    } finally {
-      await session.release()
     }
+    return data
   }
-  // Verify that ORT can load the pinned graph before reporting ready. The first
-  // real request touches inference pages after preprocessing has completed.
-  const startupSession = await openSession()
-  await startupSession.release()
+  // Verify that ORT can load every pinned shard before reporting ready.
+  for (const { graph } of manifest.shards) {
+    const startupSession = await openSession(graph)
+    await startupSession.release()
+  }
   return {
     async infer(imageBuffer: Buffer) {
       const image = await embed(await fashionClipPixels(imageBuffer))

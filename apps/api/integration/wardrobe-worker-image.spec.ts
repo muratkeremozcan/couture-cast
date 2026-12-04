@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import manifest from '../model-manifests/fashion-clip-int8.json'
 import * as hostedConfig from '../src/workers/hosted-wardrobe-config'
 
 const repoRoot = path.resolve(__dirname, '../../..')
@@ -75,11 +76,21 @@ describe('Dockerfile.wardrobe-worker', () => {
     )
   })
 
-  it('bundles the INT8 graph, external weights and pinned prompt cache in the runtime stage', () => {
+  it('bundles root-owned INT8 shards, external weights and the pinned prompt cache', () => {
     const [, runtime] = instructions.split('FROM ${NODE_IMAGE} AS runtime')
-    expect(runtime).toMatch(
-      /COPY --from=fashionclip --chown=root:root \/vision\.onnx \/vision\.data \/prompts\.f32 apps\/api\/models\/fashion-clip-int8\//
+    expect(runtime).toContain(
+      'COPY --from=fashionclip --chown=root:root /vision-*.onnx /vision-*.data /prompts.f32 apps/api/models/fashion-clip-int8/'
     )
+    const bases = Array.from({ length: 7 }, (_, index) => `vision-${index}`)
+    expect(manifest.shards.map(({ graph }) => graph)).toEqual(
+      bases.map((base) => `${base}.onnx`)
+    )
+    expect(Object.keys(manifest.files).sort()).toEqual(
+      [...bases.flatMap((base) => [`${base}.onnx`, `${base}.data`]), 'prompts.f32'].sort()
+    )
+    for (const digest of Object.values(manifest.files)) {
+      expect(digest).toMatch(/^[a-f0-9]{64}$/)
+    }
   })
 
   it('keeps the runtime selectors out of the image environment', () => {

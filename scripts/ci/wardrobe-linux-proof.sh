@@ -81,11 +81,16 @@ docker build -f apps/api/Dockerfile.wardrobe-worker --build-arg "COMMIT_SHA=$hea
   --build-context "fashionclip-snapshot=$snapshot" -t "$image" .
 docker image inspect --format 'image {{.Id}} {{.Os}}/{{.Architecture}}' "$image" >> "$evidence/image.txt"
 docker create --name "$extractor" "$image" >/dev/null
-for file in vision.onnx vision.data prompts.f32; do
-  docker cp "$extractor:/app/apps/api/models/fashion-clip-int8/$file" "$artifact/$file"
-done
+docker cp "$extractor:/app/apps/api/models/fashion-clip-int8/." "$artifact/"
 docker rm "$extractor" >/dev/null
-sha256sum "$artifact"/* > "$evidence/int8-checksums.txt"
+node -e '
+  const { deepStrictEqual } = require("node:assert/strict")
+  const { readdirSync } = require("node:fs")
+  const { files } = require("./apps/api/model-manifests/fashion-clip-int8.json")
+  deepStrictEqual(readdirSync(process.argv[1]).sort(), Object.keys(files).sort())
+  for (const [name, sha] of Object.entries(files)) console.log(sha + "  " + name)
+' "$artifact" > "$evidence/int8-checksums.txt"
+(cd "$artifact" && sha256sum --check "$evidence/int8-checksums.txt")
 sha256sum "$fp32_dir/onnx/model.onnx" > "$evidence/fp32-checksum.txt"
 
 run_smoke() {
