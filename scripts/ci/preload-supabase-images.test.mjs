@@ -197,6 +197,7 @@ test('every job that starts Supabase preloads right after its ports, with the sa
         // service images after the proof's model reference is ready.
         const fp32 = steps.findIndex((step) => step.id === 'wardrobe_fp32')
         assert.ok(fp32 > ports, site)
+        assert.match(start.if, /steps\.wardrobe_ports\.outcome == 'success'/, site)
         assert.match(start.if, /steps\.wardrobe_fp32\.outcome == 'success'/, site)
         preloadIndex = fp32 + 1
       }
