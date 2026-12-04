@@ -315,6 +315,60 @@ describe('the D15 legs', () => {
       `node scripts/run-test-store-journey.mjs --platform android --device emulator-5554 --build minifiedDebuggable --server local --scenario restore --api-url ${TEST_STORE_API} --secrets-env /runner/temp/test-store.env --out /runner/temp/android-test-store/evidence --artifact ${headApk('minifiedDebuggable')}`
     )
   })
+  test('passes startup-only to the minified-purchase leg and leaves full journeys unchanged', () => {
+    for (const [name, startupOnly] of [
+      ['minified-purchase', '1'],
+      ...Object.keys(TEST_STORE_LEGS).map((leg) => [leg, '']),
+    ]) {
+      let journey
+      runTestStoreLeg('run', {
+        env: {
+          TEST_STORE_LEG: name,
+          TEST_STORE_STARTUP_ONLY: startupOnly,
+          ANDROID_SERIAL: 'emulator-5554',
+          RUNNER_TEMP: '/owned/runner-temp',
+          UPGRADE_BASE_SHA: 'a'.repeat(40),
+          UPGRADE_HEAD_SHA: 'b'.repeat(40),
+          PATH: '/usr/bin',
+        },
+        execute: (plan) => {
+          assert.equal(plan.length, 1)
+          journey = plan[0]
+          return 0
+        },
+      })
+      assert.equal(journey.args.includes('--startup-only'), startupOnly === '1', name)
+      assert.equal(
+        journey.args.includes('--over-install'),
+        name.endsWith('-upgrade'),
+        name
+      )
+    }
+  })
+
+  test('rejects startup-only on any other leg before launching the driver', () => {
+    for (const name of Object.keys(TEST_STORE_LEGS).filter(
+      (leg) => leg !== 'minified-purchase'
+    )) {
+      assert.throws(
+        () =>
+          runTestStoreLeg('run', {
+            env: { TEST_STORE_LEG: name, TEST_STORE_STARTUP_ONLY: '1' },
+            execute: () => assert.fail('unexpected driver launch'),
+          }),
+        /^Error: test_store_startup_leg_invalid$/
+      )
+    }
+    assert.throws(
+      () =>
+        runTestStoreLeg('run', {
+          env: { TEST_STORE_LEG: 'minified-purchase', TEST_STORE_STARTUP_ONLY: 'true' },
+          execute: () => assert.fail('unexpected driver launch'),
+        }),
+      /^Error: test_store_startup_leg_invalid$/
+    )
+  })
+
   test('the CI run entry point forwards the installed base checkout to the journey', () => {
     const env = {
       RUNNER_TEMP: '/runner/temp',

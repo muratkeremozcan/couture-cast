@@ -33,6 +33,10 @@ import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import {
+  collectStartupEvidence,
+  startupCrashSignature,
+} from './lib/android-test-store-startup.mjs'
 import { waitForExpoStatus, warmLaunchBundle } from './lib/expo-dev-server.mjs'
 import {
   collectEvidence,
@@ -101,6 +105,7 @@ const options = journeyOptions({
   appId: option('app-id', 'com.couturecast.app'),
 })
 const { platform, build, server, scenario, appId } = options
+const startupOnly = argv.includes('--startup-only')
 const verifyIosInstall = argv.includes('--verify-ios-install')
 if (verifyIosInstall && platform !== 'ios')
   throw new JourneyError('test_store_ios_install_platform_required')
@@ -116,6 +121,16 @@ const guard = installEvidenceGuard({ dirs, ids: scanIds })
 const out = dirs.evidence
 const artifact = option('artifact') && path.resolve(option('artifact'))
 const overInstallArtifact = option('over-install') && path.resolve(option('over-install'))
+if (
+  startupOnly &&
+  (platform !== 'android' ||
+    build !== 'minifiedDebuggable' ||
+    server !== 'local' ||
+    scenario !== 'purchase' ||
+    overInstallArtifact ||
+    option('base-metro-root'))
+)
+  throw new JourneyError('test_store_startup_leg_invalid')
 if (scenario === 'restore' && overInstallArtifact)
   throw new JourneyError('test_store_restore_over_install_unsupported')
 // The over-install may be the other Android debuggable type (debug over minifiedDebuggable or the
@@ -348,6 +363,11 @@ function launchMinifiedApp() {
     const output = adb('shell', 'am', 'start', '-W', '-n', component)
     firstMinifiedLaunch = { launch: minifiedStartResult(output, appId), previousExit }
   } catch (error) {
+    if (startupOnly)
+      firstMinifiedLaunch = {
+        launch: minifiedStartResult(error.output ?? '', appId, true),
+        previousExit,
+      }
     error.diagnostics = {
       startup: minifiedFailure({
         launch: minifiedStartResult(error.output ?? '', appId, true),
@@ -546,7 +566,7 @@ const io = {
       buildSha,
       baseMetroRoot ? 'predecessor' : 'candidate'
     )
-    startDeviceLog()
+    if (!startupOnly) startDeviceLog()
     return { userId: member.userId, ledger, metroBundle }
   },
   launch,
@@ -695,34 +715,110 @@ const io = {
   now: () => Date.now(),
 }
 
-const steps = journeySteps({
-  scenario,
-  server,
-  build,
-  overInstall: Boolean(overInstallArtifact),
-})
+function observeAndroidStartup() {
+  return collectStartupEvidence({
+    launch,
+    observe: () => ({
+      startup: firstMinifiedLaunch ? minifiedFailure(firstMinifiedLaunch) : null,
+      appPid: Number(readAndroidEvidence('pidof', appId)?.trim()) || null,
+    }),
+    readCrash: (pid) => {
+      const { status, stdout } = spawnSync(
+        adbBinary,
+        [
+          '-s',
+          device,
+          'logcat',
+          '-b',
+          'crash',
+          '-d',
+          '--pid=' + pid,
+          '-v',
+          'brief',
+          '-t',
+          '200',
+        ],
+        { encoding: 'utf8', timeout: 5000, maxBuffer: 512 * 1024, killSignal: 'SIGKILL' }
+      )
+      return status === 0 ? startupCrashSignature(stdout, appId, pid) : null
+    },
+  })
+}
+
+const STARTUP_STEPS = ['install', 'preflight', 'startup']
+async function runStartupOnly() {
+  const records = []
+  let step = 'install'
+  try {
+    uninstall()
+    install(artifact)
+    records.push({ step, pass: true })
+    step = 'preflight'
+    const { metroBundle } = await io.preflight()
+    records.push({ step, metroBundle, pass: true })
+    step = 'startup'
+    const startup = await observeAndroidStartup()
+    records.push({
+      step,
+      ...startup,
+      ...(startup.pass ? {} : { error: 'test_store_startup_failed' }),
+    })
+  } catch {
+    const error =
+      step === 'startup'
+        ? 'test_store_startup_failed'
+        : `test_store_startup_${step}_failed`
+    records.push({ step, error, pass: false })
+  }
+  const failed = records.filter((record) => !record.pass).map((record) => record.step)
+  const missing = STARTUP_STEPS.slice(records.length)
+  return {
+    verdict: { pass: !failed.length && !missing.length, failed, missing },
+    records,
+  }
+}
+
+const steps = startupOnly
+  ? STARTUP_STEPS
+  : journeySteps({
+      scenario,
+      server,
+      build,
+      overInstall: Boolean(overInstallArtifact),
+    })
 let result
 let proxyLog = []
 let proxyLogUnavailable = false
+async function closeJourneyProxy() {
+  try {
+    await proxy.close()
+  } catch (error) {
+    if (!startupOnly) throw error
+    proxyLogUnavailable = true
+  }
+}
+
 try {
   // A fresh install per run (TD-03): no RevenueCat cache or session from an earlier member.
-  if (artifact) {
+  if (!startupOnly && artifact) {
     uninstall()
     initialIosInstall = install(artifact)
   }
-  result = await runJourney({ steps, io, server, platform, appId, metroEnv })
+  result = startupOnly
+    ? await runStartupOnly()
+    : await runJourney({ steps, io, server, platform, appId, metroEnv })
 } finally {
   // The same teardowns the exit guard runs on a signal or crash, each once, and like there
   // before the evidence scan (writeRunOutputs below): no child writes into evidence after it.
   guard.runTeardowns()
   if (proxy) {
     try {
-      proxyLog = await proxy.readLog()
+      if (!startupOnly) proxyLog = await proxy.readLog()
     } catch {
       // Keep the journey's own failure record when the diagnostic process stops.
       proxyLogUnavailable = true
     } finally {
-      await proxy.close()
+      await closeJourneyProxy()
     }
   }
 }
@@ -730,7 +826,7 @@ try {
 if (proxyLogUnavailable) result.verdict = { ...result.verdict, pass: false }
 console.log(JSON.stringify(stdoutSummary(result)))
 
-const label = `test-store-${platform}-${build}-${server}-${scenario}`
+const label = `test-store-${platform}-${build}-${server}-${startupOnly ? 'startup' : scenario}`
 // Loaded by URL: the manifest writer is a recorded input of the leg (evidence-manifest.mjs
 // lists it as a path), and its own literals name every other leg's harness, which the
 // test-store leg does not read.
@@ -753,7 +849,11 @@ try {
     manifest: (options) =>
       writeManifest({ ...options, requireClean: options.rev === headSha }),
     artifacts: [
-      { name: `${label}-installed`, file: artifact, rev: buildSha },
+      {
+        name: `${label}-${startupOnly ? 'apk' : 'installed'}`,
+        file: artifact,
+        rev: buildSha,
+      },
       ...(overInstallArtifact
         ? [
             {
@@ -774,6 +874,7 @@ const report = {
   build,
   server,
   scenario,
+  ...(startupOnly ? { startupOnly: true } : {}),
   appId,
   apiHost: new URL(apiOrigin).host,
   buildSha,
@@ -794,7 +895,7 @@ const report = {
     : {}),
 }
 // Android logcat is a raw log too: kept in the private dir for diagnosis.
-if (platform === 'android') {
+if (platform === 'android' && !startupOnly) {
   const logcat = spawnSync(adbBinary, ['-s', device, 'logcat', '-d', '-v', 'time'], {
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
@@ -824,6 +925,9 @@ writeRunOutputs({
 console.log(
   JSON.stringify({ label, verdict: result.verdict, wallSeconds: report.wallSeconds })
 )
-if (manifestError) throw manifestError
+if (manifestError) {
+  if (startupOnly) throw new JourneyError('test_store_startup_manifest_failed')
+  throw manifestError
+}
 if (proxyLogUnavailable) throw new JourneyError('test_store_proxy_log_unavailable')
 process.exitCode = result.verdict.pass ? 0 : 1

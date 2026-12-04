@@ -151,7 +151,18 @@ test('the committed workflow passes', () => {
 describe('android-test-store', () => {
   test('runs every leg, checks the keys first and uploads the scanned evidence', () => {
     const job = store(source.workflow)
-    assert.deepEqual(job.strategy.matrix.leg, Object.keys(TEST_STORE_LEGS))
+    const selector = job.strategy.matrix.leg
+    const legs =
+      /^\$\{\{ fromJSON\(inputs\.lane == 'minified-test-store-startup' && '([^']+)' \|\| '([^']+)'\) \}\}$/.exec(
+        selector
+      )
+    assert.ok(legs, selector)
+    assert.deepEqual(JSON.parse(legs[1]), ['minified-purchase'])
+    assert.deepEqual(JSON.parse(legs[2]), Object.keys(TEST_STORE_LEGS))
+    assert.equal(
+      job.env.TEST_STORE_STARTUP_ONLY,
+      "${{ inputs.lane == 'minified-test-store-startup' && '1' || '' }}"
+    )
     const keys = job.steps.findIndex((item) => item.id === 'test_store_keys')
     assert.equal(job.steps[keys].run, KEY_CHECK)
     assert.equal(job.steps[keys + 1].uses, './.github/actions/install')
@@ -163,6 +174,34 @@ describe('android-test-store', () => {
       ARTIFACTS.testStore
     )
   })
+
+  rejected('startup-only leaks into the full job', /one leg each/, (w) => {
+    store(w).env.TEST_STORE_STARTUP_ONLY = '1'
+  })
+  rejected('startup provenance runs in the full job', /startup build provenance/, (w) => {
+    row(store(w), 'test_store_provenance').if = undefined
+  })
+  rejected(
+    'startup provenance can preempt the launch',
+    /collect bounded provenance/,
+    (w) => {
+      move(store(w), 'test_store_provenance', 'test_store_journey')
+    }
+  )
+  rejected('startup provenance can leave evidence unscanned', /evidence scan/, (w) => {
+    row(store(w), 'test_store_scan').if =
+      "${{ !cancelled() && steps.test_store_journey.outcome != 'skipped' }}"
+  })
+  rejected(
+    'startup scope can upload a raw Supabase log',
+    /raw Supabase setup log/,
+    (w) => {
+      const upload = store(w).steps.find(
+        (item) => item.name === 'Upload the Supabase start log'
+      )
+      upload.if = "${{ !cancelled() && steps.supabase.outcome == 'failure' }}"
+    }
+  )
 
   test('only the four key steps see a key, and none builds', () => {
     const readers = Object.values(fresh().jobs)
@@ -253,8 +292,9 @@ describe('android-test-store', () => {
     delete row(store(w), 'api').env.TEST_ENV
   })
   rejected('a leg dropped', /one leg each/, (w) => {
-    store(w).strategy.matrix.leg = store(w).strategy.matrix.leg.filter(
-      (leg) => leg !== 'minified-upgrade'
+    store(w).strategy.matrix.leg = store(w).strategy.matrix.leg.replace(
+      ',"minified-upgrade"',
+      ''
     )
   })
   rejected('legs that cancel each other', /none cancelling another/, (w) => {
