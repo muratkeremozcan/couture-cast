@@ -1,6 +1,7 @@
 // Run on the Linux runner beside a dedicated worker proof stack.
 const assert = require('node:assert/strict')
 const { createHash, randomUUID } = require('node:crypto')
+const { appendFileSync } = require('node:fs')
 const { readFile } = require('node:fs/promises')
 const { createRequire } = require('node:module')
 const path = require('node:path')
@@ -103,6 +104,21 @@ async function run() {
         hasAlpha,
         sha256: createHash('sha256').update(bytes).digest('hex'),
       })
+    }
+
+    const phasesFile = process.env.CC813_MEMORY_PHASES
+    if (phasesFile) {
+      const indexByJob = new Map(garments.map(({ id }, index) => [id, index + 1]))
+      for (const phase of ['active', 'completed']) {
+        events.on(phase, ({ jobId }, streamId) => {
+          const index = indexByJob.get(jobId)
+          if (index === undefined) return
+          // Redis stream time shares the runner's clock and survives delivery lag.
+          const timestamp = /^([0-9]+)-[0-9]+$/.exec(streamId)?.[1]
+          assert.ok(timestamp)
+          appendFileSync(phasesFile, `${timestamp}\tfixture_${index}_${phase}\n`)
+        })
+      }
     }
 
     const jobs = await queue.addBulk(
