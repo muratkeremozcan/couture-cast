@@ -2636,22 +2636,6 @@
       "split": "holdout"
     },
     {
-      "id": "377d225b-60d6-4ccb-905e-dc22f07e1537",
-      "source": "flickr",
-      "creator": "SvartaBaskern",
-      "license": "by",
-      "licenseVersion": "2.0",
-      "licenseUrl": "https://creativecommons.org/licenses/by/2.0/",
-      "url": "https://live.staticflickr.com/8043/8077318700_86e039d363_b.jpg",
-      "landingUrl": "https://www.flickr.com/photos/68137483@N06/8077318700",
-      "query": "fashion portrait",
-      "sha256": "165bb1eca45a9a0ceafd9d584d536a14d57345da8b98ebf730f5d94518ff61f9",
-      "byteSize": 517739,
-      "contentType": "image/jpeg",
-      "file": "377d225b-60d6-4ccb-905e-dc22f07e1537.jpg",
-      "split": "holdout"
-    },
-    {
       "id": "37f1f873-7069-4647-a0ab-2db2d7fafdd3",
       "source": "flickr",
       "creator": "Chas Redmond",
@@ -6332,22 +6316,6 @@
       "split": "calibration"
     },
     {
-      "id": "98cd7877-d6a3-4ed3-b4b6-071685b0dabb",
-      "source": "flickr",
-      "creator": "xyntia-and-xinnia",
-      "license": "by-sa",
-      "licenseVersion": "2.0",
-      "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0/",
-      "url": "https://live.staticflickr.com/65535/53071272689_9af5fa5bb8_b.jpg",
-      "landingUrl": "https://www.flickr.com/photos/197104986@N03/53071272689",
-      "query": "woman wearing dress",
-      "sha256": "c91bb6ccda681eed7d39676914c2d7129983d68f7560deb3a6eee85a82e1cc45",
-      "byteSize": 140582,
-      "contentType": "image/jpeg",
-      "file": "98cd7877-d6a3-4ed3-b4b6-071685b0dabb.jpg",
-      "split": "holdout"
-    },
-    {
       "id": "9924d98c-beb2-44ec-a597-49a846fa31bc",
       "source": "flickr",
       "creator": "Aussie~mobs",
@@ -7020,22 +6988,6 @@
       "split": "calibration"
     },
     {
-      "id": "af260d91-c3cb-4174-b7ef-cdd8fa9c4fec",
-      "source": "flickr",
-      "creator": "Aroa MABdolls",
-      "license": "by",
-      "licenseVersion": "2.0",
-      "licenseUrl": "https://creativecommons.org/licenses/by/2.0/",
-      "url": "https://live.staticflickr.com/3928/15411292445_2141d84ae0.jpg",
-      "landingUrl": "https://www.flickr.com/photos/31752071@N08/15411292445",
-      "query": "fashion portrait",
-      "sha256": "f88be96eb704fb9d23b5ce86b8a9c6c595cfed600653ace2ae5c11712741ada2",
-      "byteSize": 58930,
-      "contentType": "image/jpeg",
-      "file": "af260d91-c3cb-4174-b7ef-cdd8fa9c4fec.jpg",
-      "split": "holdout"
-    },
-    {
       "id": "af4f15c1-0aa6-477b-bd38-edd4f864a61f",
       "source": "flickr",
       "creator": "lindsayetimberlake",
@@ -7162,22 +7114,6 @@
       "contentType": "image/jpeg",
       "file": "b226e51f-ad5a-4886-a752-58dc297895b7.jpg",
       "split": "calibration"
-    },
-    {
-      "id": "b28674a9-3c82-4e9a-a9f8-156e2113e245",
-      "source": "flickr",
-      "creator": "Coco St. George",
-      "license": "by",
-      "licenseVersion": "2.0",
-      "licenseUrl": "https://creativecommons.org/licenses/by/2.0/",
-      "url": "https://live.staticflickr.com/65535/51953650229_363ffc3f0a_b.jpg",
-      "landingUrl": "https://www.flickr.com/photos/33858756@N03/51953650229",
-      "query": "outfit of the day",
-      "sha256": "50103f946e0662c9a66e3c043df5af101e73112b59d71b5a44b70e4281c305dc",
-      "byteSize": 134424,
-      "contentType": "image/jpeg",
-      "file": "b28674a9-3c82-4e9a-a9f8-156e2113e245.jpg",
-      "split": "holdout"
     },
     {
       "id": "b2a498b6-5d49-4ec5-a6cf-3bb8ce9fd096",
@@ -8812,22 +8748,6 @@
       "split": "calibration"
     },
     {
-      "id": "dc48ba50-0478-453f-831b-d0f7a92d1491",
-      "source": "flickr",
-      "creator": "Alexander C. Kafka",
-      "license": "by-nd",
-      "licenseVersion": "2.0",
-      "licenseUrl": "https://creativecommons.org/licenses/by-nd/2.0/",
-      "url": "https://live.staticflickr.com/65535/52961034563_cd3a645d6f_b.jpg",
-      "landingUrl": "https://www.flickr.com/photos/33134912@N00/52961034563",
-      "query": "street style fashion",
-      "sha256": "deb9de960e7a5229377176ba57b2304587cb42627c2f098ea70785689ec959e0",
-      "byteSize": 120002,
-      "contentType": "image/jpeg",
-      "file": "dc48ba50-0478-453f-831b-d0f7a92d1491.jpg",
-      "split": "holdout"
-    },
-    {
       "id": "dca09ecc-dfb9-45a5-bfd9-9bb6bb2f77c2",
       "source": "flickr",
       "creator": "Treefort Photo Dept",
@@ -8858,22 +8778,6 @@
       "contentType": "image/jpeg",
       "file": "dda2e79e-3c9f-40a5-8e0f-74cbe07d66b8.jpg",
       "split": "calibration"
-    },
-    {
-      "id": "ddc39919-7768-454a-82bf-4b8c678ede7e",
-      "source": "flickr",
-      "creator": "❤ ResinMuse ❤",
-      "license": "by",
-      "licenseVersion": "2.0",
-      "licenseUrl": "https://creativecommons.org/licenses/by/2.0/",
-      "url": "https://live.staticflickr.com/3836/14564886381_8e6cc90166_b.jpg",
-      "landingUrl": "https://www.flickr.com/photos/94480503@N08/14564886381",
-      "query": "fashion portrait",
-      "sha256": "3b869863d39b0aa1e00ef43281977a0890d9511e2303ba5548f0ae2d3ec1d95d",
-      "byteSize": 113709,
-      "contentType": "image/jpeg",
-      "file": "ddc39919-7768-454a-82bf-4b8c678ede7e.jpg",
-      "split": "holdout"
     },
     {
       "id": "ddce6647-3d55-42a6-8714-68ca1855d910",
@@ -9401,22 +9305,6 @@
       "byteSize": 1200796,
       "contentType": "image/jpeg",
       "file": "ea3ea162-3f57-40a7-b7c9-ff9c8c841766.jpg",
-      "split": "calibration"
-    },
-    {
-      "id": "eb10b56f-b3b2-4346-8d8d-950bcee5ad42",
-      "source": "flickr",
-      "creator": "chripell",
-      "license": "by-sa",
-      "licenseVersion": "2.0",
-      "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0/",
-      "url": "https://live.staticflickr.com/65535/53156595401_4de06e4862_b.jpg",
-      "landingUrl": "https://www.flickr.com/photos/13217447@N07/53156595401",
-      "query": "street fashion",
-      "sha256": "afe5645ff03903c6a145e6e3e3da92744b90298ad2aee7745a25da054d4b1ead",
-      "byteSize": 260293,
-      "contentType": "image/jpeg",
-      "file": "eb10b56f-b3b2-4346-8d8d-950bcee5ad42.jpg",
       "split": "calibration"
     },
     {
@@ -10012,22 +9900,6 @@
       "split": "calibration"
     },
     {
-      "id": "f9e56ee4-3cac-4e2c-821a-1bc3ba3f4994",
-      "source": "flickr",
-      "creator": "Dick Thomas Johnson",
-      "license": "by",
-      "licenseVersion": "2.0",
-      "licenseUrl": "https://creativecommons.org/licenses/by/2.0/",
-      "url": "https://live.staticflickr.com/65535/48019969111_7c6e32b5d0_b.jpg",
-      "landingUrl": "https://www.flickr.com/photos/31029865@N06/48019969111",
-      "query": "street fashion",
-      "sha256": "e2cc6c8ca73d6a91d0760002d143c3d02a5b00a3c2d36dfbb5a7157febd4bfad",
-      "byteSize": 154600,
-      "contentType": "image/jpeg",
-      "file": "f9e56ee4-3cac-4e2c-821a-1bc3ba3f4994.jpg",
-      "split": "calibration"
-    },
-    {
       "id": "fa01bdba-7ec6-446f-acc8-e3f7e969b797",
       "source": "flickr",
       "creator": "casado.carlos",
@@ -10090,22 +9962,6 @@
       "contentType": "image/jpeg",
       "file": "fb3a33cd-af53-468c-9e09-764edd74b0f9.jpg",
       "split": "calibration"
-    },
-    {
-      "id": "fb658c64-6161-49d9-935e-10de143e73b3",
-      "source": "flickr",
-      "creator": "TimWB2020",
-      "license": "cc0",
-      "licenseVersion": "1.0",
-      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-      "url": "https://live.staticflickr.com/65535/51822056343_f330a87f1a_b.jpg",
-      "landingUrl": "https://www.flickr.com/photos/184824481@N03/51822056343",
-      "query": "fashion portrait",
-      "sha256": "b5b7b84de72319783b062fce5b5d9e9a0b74f08844a0c80172097db1f07b06ae",
-      "byteSize": 230690,
-      "contentType": "image/jpeg",
-      "file": "fb658c64-6161-49d9-935e-10de143e73b3.jpg",
-      "split": "holdout"
     },
     {
       "id": "fbb40071-583d-4e15-a069-64b5a25f2987",
@@ -10185,22 +10041,6 @@
       "byteSize": 128903,
       "contentType": "image/jpeg",
       "file": "fe8c1fcb-33be-4838-8f3f-7ae24a8a8c7d.jpg",
-      "split": "calibration"
-    },
-    {
-      "id": "fe9d0722-fe4f-4b06-b278-1314e841e060",
-      "source": "flickr",
-      "creator": "Violetta Raine",
-      "license": "by",
-      "licenseVersion": "2.0",
-      "licenseUrl": "https://creativecommons.org/licenses/by/2.0/",
-      "url": "https://live.staticflickr.com/65535/53488441426_c0a9961fcb_b.jpg",
-      "landingUrl": "https://www.flickr.com/photos/152387690@N07/53488441426",
-      "query": "fashion portrait",
-      "sha256": "537ad0f5237bece9d4e6dab51f481ac102bb6d53a20304694e819ab116d730eb",
-      "byteSize": 60450,
-      "contentType": "image/jpeg",
-      "file": "fe9d0722-fe4f-4b06-b278-1314e841e060.jpg",
       "split": "calibration"
     },
     {
@@ -10287,8 +10127,8 @@
   "split": {
     "rule": "by creator: first hexadecimal digit of the SHA-256 of the creator key (source:creator, lower-cased), even is calibration, odd is holdout",
     "creatorCapShare": 0.05,
-    "creators": 199,
-    "calibration": 342,
-    "holdout": 298
+    "creators": 195,
+    "calibration": 339,
+    "holdout": 291
   }
 }

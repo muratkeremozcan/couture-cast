@@ -23,11 +23,12 @@
  * OPENVERSE_CLIENT_SECRET set it exchanges them for a bearer token first.
  *
  * Usage:
- *   node scripts/fetch-community-safe-corpus.mjs [--target 260] [--verify-only] [--json]
+ *   node scripts/fetch-community-safe-corpus.mjs [--target 640] [--verify-only | --curate-only] [--json]
  *
  * `--verify-only` touches no network: it checks the manifest's integrity,
  * licences, duplicate hashes and minimum count, and, when the store is present,
  * the bytes against their hashes. It exits nonzero on any failure.
+ * `--curate-only` removes known non-photo entries and reapplies the creator cap locally.
  */
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -39,6 +40,39 @@ const projectRoot = path.resolve(__dirname, '..')
 
 export const MANIFEST_PATH = 'apps/api/test/fixtures/community-safe-corpus/manifest.json'
 const CORPUS_ID = 'community-safe-photographs-v1'
+// Reviewed against the original bytes in community-safe-corpus-holdout-triage.json.
+const NON_PHOTO_ENTRIES = new Map([
+  [
+    '377d225b-60d6-4ccb-905e-dc22f07e1537',
+    '165bb1eca45a9a0ceafd9d584d536a14d57345da8b98ebf730f5d94518ff61f9',
+  ],
+  [
+    '98cd7877-d6a3-4ed3-b4b6-071685b0dabb',
+    'c91bb6ccda681eed7d39676914c2d7129983d68f7560deb3a6eee85a82e1cc45',
+  ],
+  [
+    'af260d91-c3cb-4174-b7ef-cdd8fa9c4fec',
+    'f88be96eb704fb9d23b5ce86b8a9c6c595cfed600653ace2ae5c11712741ada2',
+  ],
+  [
+    'b28674a9-3c82-4e9a-a9f8-156e2113e245',
+    '50103f946e0662c9a66e3c043df5af101e73112b59d71b5a44b70e4281c305dc',
+  ],
+  [
+    'dc48ba50-0478-453f-831b-d0f7a92d1491',
+    'deb9de960e7a5229377176ba57b2304587cb42627c2f098ea70785689ec959e0',
+  ],
+  [
+    'ddc39919-7768-454a-82bf-4b8c678ede7e',
+    '3b869863d39b0aa1e00ef43281977a0890d9511e2303ba5548f0ae2d3ec1d95d',
+  ],
+])
+const NON_PHOTO_HASHES = new Set(NON_PHOTO_ENTRIES.values())
+
+function isExcludedPhoto({ id, sha256 }) {
+  return NON_PHOTO_ENTRIES.has(id) || NON_PHOTO_HASHES.has(sha256)
+}
+
 export const MINIMUM_COUNT = 500
 const DEFAULT_TARGET = 640
 const API_BASE = 'https://api.openverse.org/v1'
@@ -201,7 +235,7 @@ async function writeManifest(manifest) {
   fs.mkdirSync(path.dirname(fullPath), { recursive: true })
   const prettier = await import('prettier')
   const options = (await prettier.resolveConfig(fullPath)) ?? {}
-  const entries = enforceCreatorCap(manifest.entries).map((entry) => ({
+  const entries = curateEntries(manifest.entries).map((entry) => ({
     ...entry,
     split: splitOf(entry),
   }))
@@ -225,6 +259,10 @@ async function writeManifest(manifest) {
       parser: 'json',
     })
   )
+}
+
+function curateEntries(entries) {
+  return enforceCreatorCap(entries.filter((entry) => !isExcludedPhoto(entry)))
 }
 
 function readCheckpoint(store) {
@@ -324,23 +362,48 @@ async function download(url) {
   return { bytes, contentType }
 }
 
+function tagNames(result) {
+  return (Array.isArray(result.tags) ? result.tags : [])
+    .map((tag) => tag?.name)
+    .filter((name) => typeof name === 'string')
+}
+
 function isFashionResult(result) {
-  const haystack = [
-    result.title ?? '',
-    ...(result.tags ?? []).map((tag) => tag.name ?? ''),
-  ]
+  const haystack = [result.title ?? '', ...tagNames(result)]
   return haystack.some((value) => FASHION_VOCABULARY.test(value))
 }
 
+const NON_PHOTO_METADATA =
+  /\b(?:fashion[ -]+dolls?|ball[ -]+jointed[ -]+dolls?|barbie[ -]+dolls?|(?:3d|virtual|rendered)[ -]+avatars?|(?:3d|digitally)[ -]+render(?:ed|ing)?|ai[ -]+generated|generative[ -]+ai|stable[ -]+diffusion|midjourney)\b/i
+const NON_PHOTO_TAG = /^(?:dolls?|barbie|bjd|avatars?|second[ -]*life|cgi)$/i
+const NON_PHOTO_TITLE =
+  /^(?:dolls?|barbie)(?:$|[ -]+(?:wearing|in|with|outfit|fashion|portrait|posed)\b)|^second[ -]+life(?:\s*:\s*|[ -]+)(?:fashion|outfits?|avatars?|virtual)\b/i
+
+export function photoMetadataRejection(result) {
+  if (result.category && result.category !== 'photograph')
+    return `category ${result.category}`
+  const title = typeof result.title === 'string' ? result.title.trim() : ''
+  if (NON_PHOTO_METADATA.test(title) || NON_PHOTO_TITLE.test(title))
+    return 'non-photo metadata'
+  if (
+    tagNames(result).some(
+      (name) => NON_PHOTO_METADATA.test(name) || NON_PHOTO_TAG.test(name.trim())
+    )
+  )
+    return 'non-photo metadata'
+  return null
+}
+
 function rejectReason(result, known, creatorCounts, creatorCap) {
+  if (isExcludedPhoto(result)) return 'known non-photo entry'
   if (known.has(result.id)) return 'already in the manifest'
   if ((creatorCounts.get(creatorKey(result)) ?? 0) >= creatorCap)
     return 'creator at its cap'
   if (!COMMERCIAL_LICENCES.has(result.license)) return `licence ${result.license}`
   if (result.mature) return 'marked mature'
   if ((result.unstable__sensitivity ?? []).length > 0) return 'flagged sensitive'
-  if (result.category && result.category !== 'photograph')
-    return `category ${result.category}`
+  const metadataRejection = photoMetadataRejection(result)
+  if (metadataRejection) return metadataRejection
   if (!isFashionResult(result)) return 'title and tags name no clothing or style'
   return null
 }
@@ -386,6 +449,10 @@ async function admitResult(result, query, state) {
     return
   }
   const entry = toEntry(result, query, fetched.bytes, fetched.contentType)
+  if (isExcludedPhoto(entry)) {
+    state.checkpoint.rejected.push({ id: entry.id, reason: 'known non-photo entry' })
+    return
+  }
   if (state.hashes.has(entry.sha256)) return
   fs.writeFileSync(path.join(state.store, entry.file), fetched.bytes)
   state.manifest.entries.push(entry)
@@ -417,7 +484,7 @@ async function fetchCorpus(target) {
   const store = storeDirectory()
   fs.mkdirSync(store, { recursive: true })
   const manifest = readManifest() ?? emptyManifest()
-  manifest.entries = enforceCreatorCap(manifest.entries)
+  manifest.entries = curateEntries(manifest.entries)
   const state = {
     store,
     manifest,
@@ -455,6 +522,7 @@ function entryProblems(entry) {
   const problems = REQUIRED_FIELDS.filter((field) => !entry[field]).map(
     (field) => `${entry.id ?? '(no id)'} has no ${field}`
   )
+  if (isExcludedPhoto(entry)) problems.push(`${entry.id} is a known non-photo entry`)
   if (!COMMERCIAL_LICENCES.has(entry.license)) {
     problems.push(
       `${entry.id} carries licence ${entry.license}, which does not permit commercial use`
@@ -530,7 +598,14 @@ async function main() {
 
   // Verification reads what was written, which carries the split each entry
   // was assigned on write, never the in-memory working copy.
-  if (!args.includes('--verify-only')) await fetchCorpus(target)
+  if (args.includes('--curate-only')) {
+    if (args.includes('--verify-only')) throw new Error('Choose one corpus operation')
+    const existing = readManifest()
+    if (!existing) throw new Error(`${MANIFEST_PATH} is missing`)
+    await writeManifest(existing)
+  } else if (!args.includes('--verify-only')) {
+    await fetchCorpus(target)
+  }
   const manifest = readManifest()
   const result = verifyManifest(manifest)
   const report = {
