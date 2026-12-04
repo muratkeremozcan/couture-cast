@@ -17,7 +17,10 @@ import {
   garmentColorProcessingJobSchema,
   WardrobeProcessingQueue,
 } from '../modules/wardrobe/wardrobe-processing.queue'
-import { WardrobeColorProcessor } from '../modules/wardrobe/wardrobe-color.processor'
+import {
+  loadHostedWardrobeChannelMeans,
+  WardrobeColorProcessor,
+} from '../modules/wardrobe/wardrobe-color.processor'
 import { FixtureSilhouettePhotoModerationEngine } from '../modules/wardrobe/fixture-silhouette-photo-moderation.engine'
 import { HeuristicSilhouettePhotoModerationEngine } from '../modules/wardrobe/heuristic-silhouette-photo-moderation.engine'
 import type { SilhouettePhotoModerationEngine } from '../modules/wardrobe/silhouette-photo-moderation.engine'
@@ -294,11 +297,14 @@ export async function startWardrobeWorker(options: StartWardrobeWorkerOptions = 
 
     const prisma = getPrismaClient()
     const taggingEngine = await createTaggingEngine({ hosted })
+    const hostedFashionClip =
+      hosted && process.env.GARMENT_TAGGING_ENGINE?.trim() === 'fashion-clip'
     const wardrobeProcessor = new WardrobeColorProcessor(
       prisma,
       new SupabaseWardrobeStorageAdapter(),
       taggingEngine,
-      hosted && process.env.GARMENT_TAGGING_ENGINE?.trim() === 'fashion-clip'
+      hostedFashionClip,
+      hostedFashionClip ? loadHostedWardrobeChannelMeans() : undefined
     )
 
     workers.push(

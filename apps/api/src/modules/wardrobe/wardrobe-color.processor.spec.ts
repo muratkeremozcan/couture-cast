@@ -133,13 +133,22 @@ describe('WardrobeColorProcessor', () => {
         retention_status: 'active',
         upload_status: 'processing',
       })
-      const hosted = new WardrobeColorProcessor(mockPrisma, mockStorage, undefined, true)
+      const readMeans = vi.fn(() => Promise.resolve([209.5, 85.75, 33.5] as const))
+      const hosted = new WardrobeColorProcessor(
+        mockPrisma,
+        mockStorage,
+        undefined,
+        true,
+        readMeans
+      )
 
       await processor.process('g_rgba')
       await hosted.process('g_rgba')
       await hosted.process('g_rgba')
       const palette = embeddedProfile ? '#c35e32' : '#d25622'
       expect(mockUpsert).toHaveBeenCalledTimes(3)
+      expect(readMeans).toHaveBeenCalledTimes(embeddedProfile ? 0 : 2)
+      if (!embeddedProfile) expect(readMeans).toHaveBeenCalledWith(bytes, 'png')
       for (const call of [1, 2, 3]) {
         expect(mockUpsert.mock.calls[call - 1]).toMatchObject([
           { create: { hex_codes: [palette] } },
@@ -147,6 +156,82 @@ describe('WardrobeColorProcessor', () => {
       }
     }
   )
+
+  it('keeps small, grayscale, WebP and unreadable images on the Sharp or gray fallback', async () => {
+    const small = await sharp({
+      create: { width: 2, height: 2, channels: 3, background: '#336699' },
+    })
+      .png()
+      .toBuffer()
+    const gray = await sharp(Buffer.from([117]), {
+      raw: { width: 1, height: 1, channels: 1 },
+    })
+      .resize(1025, 1025, { kernel: 'nearest' })
+      .toColourspace('b-w')
+      .png()
+      .toBuffer()
+    const webp = await sharp({
+      create: { width: 1025, height: 1025, channels: 3, background: '#336699' },
+    })
+      .webp({ lossless: true })
+      .toBuffer()
+    mockFindUnique.mockResolvedValue({
+      id: 'g_format',
+      user_id: 'user_1',
+      object_path: 'wardrobe/user_1/g_format.png',
+      retention_status: 'active',
+      upload_status: 'processing',
+    })
+    const readMeans = vi.fn(() => Promise.resolve([1, 2, 3] as const))
+    const hosted = new WardrobeColorProcessor(
+      mockPrisma,
+      mockStorage,
+      undefined,
+      true,
+      readMeans
+    )
+
+    for (const bytes of [small, gray, webp, Buffer.from('malformed image')]) {
+      mockDownload.mockResolvedValueOnce(bytes)
+      await hosted.process('g_format')
+    }
+    expect(readMeans).not.toHaveBeenCalled()
+    expect(mockUpsert.mock.calls).toMatchObject(
+      ['#336699', '#750000', '#336699', '#808080'].map((value) => [
+        { create: { hex_codes: [value] } },
+      ])
+    )
+  })
+
+  it('preserves the gray fallback when native decoding rejects an eligible JPEG', async () => {
+    const bytes = await sharp({
+      create: { width: 1025, height: 1025, channels: 3, background: '#336699' },
+    })
+      .jpeg()
+      .toBuffer()
+    mockDownload.mockResolvedValueOnce(bytes)
+    mockFindUnique.mockResolvedValue({
+      id: 'g_decode',
+      user_id: 'user_1',
+      object_path: 'wardrobe/user_1/g_decode.jpg',
+      retention_status: 'active',
+      upload_status: 'processing',
+    })
+    const readMeans = vi.fn(() => Promise.reject(new Error('invalid native image')))
+    const hosted = new WardrobeColorProcessor(
+      mockPrisma,
+      mockStorage,
+      undefined,
+      true,
+      readMeans
+    )
+
+    await hosted.process('g_decode')
+    expect(readMeans).toHaveBeenCalledExactlyOnceWith(bytes, 'jpeg')
+    expect(mockUpsert.mock.calls).toMatchObject([
+      [{ create: { hex_codes: ['#808080'] } }],
+    ])
+  })
 
   it('handles recoverable tag inference failure by setting awaiting_tags and tagging_failure_code', async () => {
     mockFindUnique.mockResolvedValueOnce({

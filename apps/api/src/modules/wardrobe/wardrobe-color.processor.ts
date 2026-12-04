@@ -1,4 +1,5 @@
 // Story 4.2 Task 3 step 1 owner: integrate smart tagging inference into BullMQ wardrobe color processor in apps/api/src/modules/wardrobe/wardrobe-color.processor.ts
+import { createRequire } from 'node:module'
 import { Prisma, type GarmentItem, type PrismaClient } from '@prisma/client'
 import type { Sharp } from 'sharp'
 import {
@@ -15,6 +16,23 @@ import {
 import type { WardrobeStorage } from './wardrobe-storage.adapter'
 import { isOwnGarmentObject } from './wardrobe-upload-paths'
 import { interactiveTransaction } from '../../prisma/prisma-client.js'
+
+type ReadChannelMeans = (
+  bytes: Buffer,
+  format: 'png' | 'jpeg'
+) => Promise<readonly [number, number, number]>
+
+export function loadHostedWardrobeChannelMeans(): ReadChannelMeans {
+  const addon = createRequire(__filename)(
+    '/app/apps/api/native/wardrobe-channel-means.node'
+  ) as {
+    readChannelMeans?: ReadChannelMeans
+  }
+  if (typeof addon.readChannelMeans !== 'function') {
+    throw new Error('Invalid hosted wardrobe image channel means addon')
+  }
+  return addon.readChannelMeans
+}
 
 function channelHex(value: number): string {
   return Math.max(0, Math.min(255, Math.round(value)))
@@ -39,8 +57,13 @@ function releaseColorBand(band: Buffer): void {
   }
 }
 
-async function extractLargeSrgbHex(image: Sharp): Promise<string | null> {
-  const { width, height, space, depth, channels, hasProfile } = await image.metadata()
+async function extractLargeSrgbHex(
+  image: Sharp,
+  bytes: Buffer,
+  readChannelMeans?: ReadChannelMeans
+): Promise<string | null> {
+  const { width, height, space, depth, channels, hasProfile, format } =
+    await image.metadata()
   const pixels = (width ?? 0) * (height ?? 0)
   if (
     pixels <= 1024 * 1024 ||
@@ -50,6 +73,11 @@ async function extractLargeSrgbHex(image: Sharp): Promise<string | null> {
     (channels !== 3 && channels !== 4)
   ) {
     return null
+  }
+
+  if (readChannelMeans && (format === 'png' || format === 'jpeg')) {
+    const means = await readChannelMeans(bytes, format)
+    return `#${means.map(channelHex).join('')}`
   }
 
   // Read one native band at a time. Sharp.stats also builds full-image
@@ -101,7 +129,8 @@ export class WardrobeColorProcessor {
     private readonly prisma: PrismaClient,
     private readonly storage: WardrobeStorage,
     private readonly taggingEngine?: GarmentTaggingEngine,
-    private readonly boundedColorRead = false
+    private readonly boundedColorRead = false,
+    private readonly readChannelMeans?: ReadChannelMeans
   ) {}
 
   private async extractDominantHex(bytes: Buffer): Promise<string> {
@@ -113,7 +142,9 @@ export class WardrobeColorProcessor {
         limitInputPixels: 4096 * 4096,
         sequentialRead: true,
       })
-      const boundedHex = this.boundedColorRead && (await extractLargeSrgbHex(image))
+      const boundedHex =
+        this.boundedColorRead &&
+        (await extractLargeSrgbHex(image, bytes, this.readChannelMeans))
       if (boundedHex) return boundedHex
       const stats = await image.stats()
       const red = stats.channels[0]?.mean ?? 0

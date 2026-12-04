@@ -93,6 +93,21 @@ describe('Dockerfile.wardrobe-worker', () => {
     }
   })
 
+  it('builds the native palette binding for Sharp’s target architecture and fixed runtime path', () => {
+    const [, runtime] = instructions.split('FROM ${NODE_IMAGE} AS runtime')
+    expect(instructions).toContain('FROM build AS wardrobe-native')
+    expect(instructions).toContain(
+      "require.resolve('@img/sharp-libvips-linux-' + process.arch + '/binary')"
+    )
+    expect(instructions).toContain('-DNAPI_VERSION=8')
+    expect(instructions).toContain('$ORIGIN/../../../')
+    expect(runtime).toContain(
+      'COPY --from=wardrobe-native --chown=root:root /native/wardrobe-channel-means.node apps/api/native/'
+    )
+    const source = read('apps/api/src/modules/wardrobe/wardrobe-color.processor.ts')
+    expect(source).toContain("'/app/apps/api/native/wardrobe-channel-means.node'")
+  })
+
   it('keeps the runtime selectors out of the image environment', () => {
     const [, runtime] = instructions.split('FROM ${NODE_IMAGE} AS runtime')
     assert.ok(runtime, 'Expected the wardrobe worker runtime stage')

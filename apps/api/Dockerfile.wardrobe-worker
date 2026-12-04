@@ -87,6 +87,18 @@ COPY --from=fashionclip-prompts /export/prompts.f32 /prompts.f32
 FROM build AS assemble
 RUN node scripts/lib/worker-prune.mjs --image wardrobe --out /worker --max-node-modules-mb 150
 
+FROM build AS wardrobe-native
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends gcc libc6-dev \
+ && rm -rf /var/lib/apt/lists/*
+# Link the same libvips that Sharp loads. The runtime path points into the pruned npm tree.
+RUN libvips=$(node -p "require.resolve('@img/sharp-libvips-linux-' + process.arch + '/binary')") \
+ && libdir=$(dirname "$libvips") \
+ && mkdir /native \
+ && cc -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared -DNAPI_VERSION=8 \
+      -I/usr/local/include/node apps/api/native/wardrobe-channel-means.c "$libvips" \
+      -Wl,-rpath,"\$ORIGIN/../../../${libdir#/repo/}" -o /native/wardrobe-channel-means.node
+
 FROM ${NODE_IMAGE} AS runtime
 # tini reaps zombies and forwards SIGTERM to the worker, which Node does not do as PID 1. `-s`
 # registers it as a subreaper, because hosts such as Northflank run their own entrypoint as PID 1
@@ -110,6 +122,7 @@ ENV NODE_ENV=production \
     MALLOC_CONF=abort_conf:true,narenas:1,oversize_threshold:0,dirty_decay_ms:0,muzzy_decay_ms:0
 WORKDIR /app
 COPY --from=assemble --chown=root:root /worker/ ./
+COPY --from=wardrobe-native --chown=root:root /native/wardrobe-channel-means.node apps/api/native/
 COPY --from=fashionclip --chown=root:root /vision-*.onnx /vision-*.data /prompts.f32 apps/api/models/fashion-clip-int8/
 # The Supabase Root 2021 CA, which the hosted DATABASE_URL names through
 # `sslcert=/app/apps/api/certs/supabase-root-2021-ca.pem&sslaccept=strict`, so Prisma verifies the
@@ -121,6 +134,13 @@ COPY --chown=root:root apps/api/certs/supabase-root-2021-ca.pem apps/api/certs/
 USER node
 
 RUN node -e "if (!process.report.getReport().sharedObjects.some((file) => file.endsWith('/libjemalloc.so.2'))) process.exit(1)"
+RUN node -e 'const assert = require("node:assert/strict"); \
+    const vips = () => process.report.getReport().sharedObjects.filter((file) => file.includes("/libvips-cpp.so.")); \
+    require("sharp"); \
+    const expected = require.resolve("@img/sharp-libvips-linux-" + process.arch + "/binary"); \
+    assert.deepEqual(vips(), [expected]); \
+    assert.equal(typeof require("./apps/api/native/wardrobe-channel-means.node").readChannelMeans, "function"); \
+    assert.deepEqual(vips(), [expected])'
 
 # A load, start and shutdown proof against the pruned tree, at build time: the compiled consumer
 # graph loads, the compiled hosted configuration check refuses TEST_ENV=local with fixture
