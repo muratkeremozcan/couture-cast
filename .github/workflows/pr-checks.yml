@@ -811,6 +811,7 @@ jobs:
           path: apps/api/.cache/garment-tagging-model
           key: fashion-clip-${{ runner.os }}-${{ hashFiles('apps/api/model-manifests/fashion-clip-7e3ba62.json') }}
       - name: Build garment tagging dependencies
+        id: tagging_dependencies
         run: |
           npm run build --workspace @couture/utils
           npm run build --workspace @couture/api-client
@@ -819,10 +820,12 @@ jobs:
         if: ${{ !inputs.wardrobe_linux_proof }}
         run: npm run test:tagging-model:smoke --workspace api
       - name: Prepare the pinned FP32 reference
-        if: inputs.wardrobe_linux_proof
+        id: wardrobe_fp32
+        if: ${{ !cancelled() && inputs.wardrobe_linux_proof && steps.tagging_dependencies.outcome == 'success' }}
         run: npm run prepare:tagging-model --workspace api
       - name: Start disposable Supabase
-        if: inputs.wardrobe_linux_proof
+        id: wardrobe_supabase
+        if: ${{ !cancelled() && inputs.wardrobe_linux_proof && steps.wardrobe_fp32.outcome == 'success' }}
         timeout-minutes: 6
         uses: ./.github/actions/start-local-supabase
         with:
@@ -831,7 +834,7 @@ jobs:
           time-budget-seconds: '210'
           save-image-cache: 'false'
       - name: Prove the bundled INT8 image under the worker memory limit
-        if: inputs.wardrobe_linux_proof
+        if: ${{ !cancelled() && inputs.wardrobe_linux_proof && steps.wardrobe_supabase.outcome == 'success' }}
         timeout-minutes: 27
         run: bash scripts/ci/wardrobe-linux-proof.sh
       - name: Upload the wardrobe proof receipts
