@@ -133,6 +133,38 @@ describe('active holdout selection on disk', () => {
     assert.throws(() => loadActiveHoldouts(dir), /holdout-v50 is not eligible for pt/)
   })
 
+  test('requires the registered seal for the last locale even when its replacement is internally sealed', () => {
+    const six = freeze('holdout-v50', SIX)
+    const pt = freeze('holdout-v52', ['pt'])
+    register([
+      { manifest: six, locales: SIX },
+      { manifest: pt, locales: ['pt'] },
+    ])
+    writeJson(path.join(dir, 'active-holdout.json'), {
+      schemaVersion: 2,
+      locales: Object.fromEntries(
+        TEXT_LOCALES.map((locale) => [
+          locale,
+          locale === 'pt' ? pt.corpusVersion : six.corpusVersion,
+        ])
+      ),
+    })
+    assert.equal(loadActiveHoldouts(dir).holdouts.pt.seal.corpusSha256, pt.corpusSha256)
+
+    const filename = path.join(dir, pt.corpusVersion, 'pt.json')
+    fs.appendFileSync(filename, '\n')
+    const files = [{ ...pt.files[0], sha256: sha(fs.readFileSync(filename)) }]
+    const replacement = { ...pt, files, corpusSha256: aggregateCorpusSha256(files) }
+    writeJson(path.join(dir, pt.corpusVersion, 'freeze-manifest.json'), replacement)
+    assert.doesNotThrow(() =>
+      assertVersionDirectorySealed(dir, pt.corpusVersion, replacement)
+    )
+    assert.throws(
+      () => loadActiveHoldouts(dir),
+      /seal identity for pt on holdout-v52 is missing, invalid or unregistered/
+    )
+  })
+
   test('a version directory is sealed by exactly the locale files it holds', () => {
     const manifest = freeze('holdout-v52', ['pt'])
     assert.doesNotThrow(() => assertVersionDirectorySealed(dir, 'holdout-v52', manifest))
