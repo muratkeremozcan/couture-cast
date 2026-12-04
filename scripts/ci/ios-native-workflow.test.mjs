@@ -2138,6 +2138,8 @@ describe('mandatory checks fail their step', () => {
       'node',
       'run-story68-native.mjs open',
     ],
+    'node scripts/run-story68-native.mjs open --platform ios --device "$device" --live-font':
+      ['node', '--live-font'],
     [LIVE_FONT_RELEASE_PLIST]: [
       'node',
       'ios-release-local-network.mjs /tmp/cc68-ios-build',

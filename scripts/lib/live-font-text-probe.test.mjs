@@ -66,6 +66,10 @@ function logcatLines(token, json, { size = 40, cut = 'string', hash } = {}) {
   ]
 }
 
+const NATIVE_CLASSES_MISSING = 'react_native_text_classes_missing'
+const nativeErrorLine = (message, tag = 'TextLayoutProbe') =>
+  `11-14 10:00:00.000  4321  4321 E ${tag}: ${message}`
+
 test('SDK 58 iOS foreground evidence belongs to the snapshot key window', () => {
   const answer = answerFor('t1', [], { platform: 'ios' })
   answer.foreground = {
@@ -158,11 +162,52 @@ describe('assembleLogcatAnswer', () => {
     const conflicting = [...lines, lines[1].replace(/ \S+$/, ' QUFB')]
     assert.equal(assembleLogcatAnswer(conflicting.join('\n'), 't1').status, 'conflict')
   })
+
+  test('reports the exact active-token native error when the answer is incomplete', () => {
+    const json = JSON.stringify(SAMPLE)
+    const error = nativeErrorLine(`error t1 ${NATIVE_CLASSES_MISSING}`)
+    const partial = logcatLines('t1', json).slice(0, -1)
+    const wrongHash = logcatLines('t1', json, { hash: '0'.repeat(64) })
+    for (const incomplete of [[], partial, wrongHash]) {
+      assert.deepEqual(assembleLogcatAnswer([...incomplete, error].join('\n'), 't1'), {
+        status: 'native_error',
+        detail: NATIVE_CLASSES_MISSING,
+      })
+    }
+  })
+
+  test('ignores errors outside the exact token, tag and wire code contract', () => {
+    const lines = [
+      nativeErrorLine(`error t10 ${NATIVE_CLASSES_MISSING}`),
+      nativeErrorLine('error t1 IllegalStateException'),
+      nativeErrorLine(`error t1 ${NATIVE_CLASSES_MISSING} private-extra-field`),
+      nativeErrorLine(`error t1 ${NATIVE_CLASSES_MISSING}`, 'UnrelatedTag'),
+      nativeErrorLine(`not-error t1 ${NATIVE_CLASSES_MISSING}`),
+    ]
+    for (const line of lines) {
+      assert.equal(assembleLogcatAnswer(line, 't1').status, 'absent', line)
+    }
+  })
+
+  test('preserves a complete answer even when the same token logged a recognized error', () => {
+    const json = JSON.stringify(SAMPLE)
+    const lines = logcatLines('t1', json)
+    const error = nativeErrorLine(`error t1 ${NATIVE_CLASSES_MISSING}`)
+    for (const merged of [
+      [error, ...lines],
+      [...lines, error],
+    ]) {
+      const answer = assembleLogcatAnswer(merged.join('\n'), 't1')
+      assert.equal(answer.status, 'complete')
+      assert.equal(answer.json, json)
+    }
+  })
 })
 
 /**
  * A fake Android device: the app answers each broadcast as `answers[ask]` says ('ok', 'hash',
- * 'none', 'partial'), appending to the logcat it keeps; `now` moves on with each logcat read.
+ * 'none', 'partial', or a logcat line factory), appending to the logcat it keeps; `now` moves on
+ * with each logcat read.
  */
 function fakeAndroid(answers, build = (token) => answerFor(token, SAMPLE.records)) {
   const calls = []
@@ -180,6 +225,7 @@ function fakeAndroid(answers, build = (token) => answerFor(token, SAMPLE.records
       if (mode === 'hash')
         logcat.push(...logcatLines(token, json, { hash: '0'.repeat(64) }))
       if (mode === 'partial') logcat.push(...logcatLines(token, json).slice(0, -1))
+      if (typeof mode === 'function') logcat.push(...mode(token, json))
       return 'Broadcast completed: result=0'
     }
     if (args.includes('logcat')) {
@@ -204,6 +250,35 @@ function fakeAndroid(answers, build = (token) => answerFor(token, SAMPLE.records
 }
 
 describe('createTextProbe on Android', () => {
+  test('a recognized native error fails after one ask with a sanitized diagnosis', () => {
+    const { probe, calls } = fakeAndroid([
+      (token) => [
+        nativeErrorLine(`error ${token} IllegalStateException private-log-content`),
+        nativeErrorLine(`error ${token} ${NATIVE_CLASSES_MISSING}`),
+      ],
+      'ok',
+    ])
+    assert.throws(() => probe.read(), {
+      code: 'live_font_text_probe_react_native_text_classes_missing',
+      message: 'live_font_text_probe_react_native_text_classes_missing: tok1',
+    })
+    assert.equal(calls.filter((call) => call.args.includes('broadcast')).length, 1)
+  })
+
+  test('an unrecognized error retries with a new token and accepts its valid answer', () => {
+    const { probe } = fakeAndroid([
+      (token) => [nativeErrorLine(`error ${token} IllegalStateException`)],
+      'ok',
+    ])
+    const answer = probe.read()
+    assert.equal(answer.token, 'tok2')
+    assert.deepEqual(answer.records, SAMPLE.records)
+    assert.deepEqual(answer.asks, [
+      { token: 'tok1', status: 'absent' },
+      { token: 'tok2', status: 'complete' },
+    ])
+  })
+
   test('broadcasts to the package with a token and reads the answer back from logcat', () => {
     const { probe, calls } = fakeAndroid(['ok'])
     const answer = probe.read()

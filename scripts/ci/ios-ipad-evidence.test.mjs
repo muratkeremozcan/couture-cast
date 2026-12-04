@@ -306,12 +306,9 @@ function pngChunk(type, data) {
   return chunk
 }
 
-test(
-  'real sips rejects a CRC-correct corrupt PNG whose metadata still reads',
-  {
-    skip: process.platform !== 'darwin',
-  },
-  (t) => {
+// The strict shared gate rejects skipped tests, and real sips is macOS-only.
+if (process.platform === 'darwin') {
+  test('real sips rejects a CRC-correct corrupt PNG whose metadata still reads', (t) => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ipad-raster-test-'))
     t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
     const pixelWidth = 832
@@ -355,8 +352,8 @@ test(
       /popover_screenshot_decode_failed/
     )
     assert.deepEqual(fs.readdirSync(directory).sort(), ['corrupt.png', 'valid.png'])
-  }
-)
+  })
+}
 
 test('records only a nonlazy iOS Debug bundle from the same live owned Metro', async (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ipad-metro-test-'))

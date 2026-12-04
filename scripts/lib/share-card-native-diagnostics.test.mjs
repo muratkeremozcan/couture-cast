@@ -48,6 +48,140 @@ const hierarchy = {
     },
   ],
 }
+
+describe('Android receiver return cursor', () => {
+  const device = { adb: '/owned/adb', device: 'emulator-5554' }
+  const seconds = '1796040000'
+  const deviceLine = (part, message, tag = 'ReactNativeJS', priority = 'I') =>
+    `${seconds}.${part} 12 34 ${priority} ${tag}: ${message}`
+  const markerLine = (part, marker, priority) =>
+    deviceLine(part, marker, 'CC68ReceiverCursor', priority)
+
+  test('distinguishes rotated or invalid markers from true producer silence', async () => {
+    const { captureAndroidReceiverReturnCursor, captureAndroidReceiverReturnTrace } =
+      await helper()
+    const capture = () =>
+      captureAndroidReceiverReturnCursor(device, (_binary, args) => ({
+        status: 0,
+        stdout: args.includes('date') ? `${seconds}\n` : '',
+      }))
+    const first = capture()
+    const second = capture()
+    assert.match(first.marker, /^[a-f0-9]{32}$/)
+    assert.match(second.marker, /^[a-f0-9]{32}$/)
+    assert.notEqual(second.marker, first.marker)
+    assert.equal(second.epoch, `${seconds}.000000`)
+
+    const marker = markerLine('000004', second.marker)
+    const retire = deviceLine('000005', '[cc68-presentation] retire:detail')
+    const trace = (lines) =>
+      captureAndroidReceiverReturnTrace(
+        device,
+        () => ({ status: 0, stdout: lines.join('\n') }),
+        second
+      )
+    assert.equal(trace([markerLine('000002', first.marker), retire]), 'unavailable')
+    assert.equal(trace([markerLine('000004', second.marker, 'W'), retire]), 'unavailable')
+    assert.equal(trace([marker, retire, marker]), 'unavailable')
+    assert.deepEqual(trace([marker]), [])
+  })
+
+  test('emits only closed events in post-marker order when a filtered dump has noise', async () => {
+    const { captureAndroidReceiverReturnCursor, captureAndroidReceiverReturnTrace } =
+      await helper()
+    const cursor = captureAndroidReceiverReturnCursor(device, (_binary, args) => ({
+      status: 0,
+      stdout: args.includes('date') ? seconds : '',
+    }))
+    const event = (part, value, tag) =>
+      deviceLine(part, `[cc68-presentation] ${value}`, tag)
+    const raw = [
+      event('000003', 'retire'),
+      markerLine('000004', cursor.marker),
+      event('000004', 'retire'),
+      event('000003', 'retire'),
+      event('000005', 'close'),
+      event('000006', `retire ${personal}`),
+      event('000007', 'retire', 'CC68ReceiverCursor'),
+      event('000008', 'retire:detail'),
+      event('000009', 'retire'),
+    ]
+    const result = captureAndroidReceiverReturnTrace(
+      device,
+      () => ({ status: 0, stdout: raw.join('\n') }),
+      cursor
+    )
+    assert.deepEqual(result, ['close', 'retire:detail', 'retire'])
+    assert.ok(!JSON.stringify(result).includes(cursor.marker))
+    assert.ok(!JSON.stringify(result).includes(personal))
+  })
+
+  test('rejects cursor transport errors and foreign device or adb without extra commands', async () => {
+    const { captureAndroidReceiverReturnCursor, captureAndroidReceiverReturnTrace } =
+      await helper()
+    const forbid = () => assert.fail('unexpected adb call')
+    const invalid = captureAndroidReceiverReturnCursor(device, (_binary, args) => {
+      assert.deepEqual(args, ['-s', device.device, 'shell', 'date', '+%s'])
+      return { status: 0, stdout: personal }
+    })
+    assert.equal(
+      captureAndroidReceiverReturnTrace(device, forbid, invalid),
+      'unavailable'
+    )
+    const noMarker = captureAndroidReceiverReturnCursor(device, (_binary, args) =>
+      args.includes('date') ? { status: 0, stdout: seconds } : { status: 1 }
+    )
+    assert.equal(
+      captureAndroidReceiverReturnTrace(device, forbid, noMarker),
+      'unavailable'
+    )
+    const cursor = captureAndroidReceiverReturnCursor(device, (_binary, args) => ({
+      status: 0,
+      stdout: args.includes('date') ? seconds : '',
+    }))
+    for (const foreign of [{ device: 'emulator-5556' }, { adb: '/other/adb' }]) {
+      assert.equal(
+        captureAndroidReceiverReturnTrace({ ...device, ...foreign }, forbid, cursor),
+        'unavailable'
+      )
+    }
+    assert.equal(
+      captureAndroidReceiverReturnTrace(
+        device,
+        () => ({ status: 1, stdout: personal }),
+        cursor
+      ),
+      'unavailable'
+    )
+  })
+
+  test('counts malformed rows toward the 600-record limit and skips buffer dividers', async () => {
+    const { captureAndroidReceiverReturnCursor, captureAndroidReceiverReturnTrace } =
+      await helper()
+    const cursor = captureAndroidReceiverReturnCursor(device, (_binary, args) => ({
+      status: 0,
+      stdout: args.includes('date') ? seconds : '',
+    }))
+    const trace = (malformed) =>
+      captureAndroidReceiverReturnTrace(
+        device,
+        () => ({
+          status: 0,
+          stdout: [
+            '--------- beginning of main',
+            markerLine('000004', cursor.marker),
+            deviceLine('000005', '[cc68-presentation] retire:detail'),
+            ...Array(malformed).fill(personal),
+            '',
+          ].join('\n'),
+        }),
+        cursor
+      )
+    assert.deepEqual(trace(597), ['retire:detail'])
+    assert.equal(trace(598), 'unavailable')
+  })
+})
+
 function fixture(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cc68-diagnostic-test-'))
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }))

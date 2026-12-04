@@ -22,11 +22,180 @@ import path from 'node:path'
 import { describe, test } from 'node:test'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
+import { runInNewContext } from 'node:vm'
+import { parse } from 'yaml'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8')
 const mobile = fileURLToPath(new URL('../../apps/mobile/package.json', import.meta.url))
 const requireMobile = createRequire(mobile)
+
+const story68LegacyLink =
+  'couturecast-story68://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A8089'
+const story68QuietLink = `${story68LegacyLink}&__expo_disable_auto_launch=1`
+const fixtureDevClientUrl = ({ disableMenuAutoLaunch = false } = {}) =>
+  disableMenuAutoLaunch ? story68QuietLink : story68LegacyLink
+
+function sourceBetween(source, first, last) {
+  const start = source.indexOf(first)
+  const end = source.indexOf(last, start + first.length)
+  assert.ok(start >= 0 && end > start, `expected source between ${first} and ${last}`)
+  return source.slice(start, end)
+}
+
+describe('iOS Debug live-font locale setup', () => {
+  test('the launch builder leaves the legacy URL intact unless menu suppression is requested', async () => {
+    const { story68DevClientUrl } = await import('../lib/story68-dev-client-url.mjs')
+    assert.equal(story68DevClientUrl(), story68LegacyLink)
+    assert.equal(story68DevClientUrl({ disableMenuAutoLaunch: false }), story68LegacyLink)
+    const quiet = story68DevClientUrl({ disableMenuAutoLaunch: true })
+    assert.equal(quiet, story68QuietLink)
+    assert.deepEqual(
+      [...new URL(quiet).searchParams],
+      [
+        ['url', 'http://127.0.0.1:8089'],
+        ['__expo_disable_auto_launch', '1'],
+      ]
+    )
+  })
+
+  test('only the iOS Debug live-font workflow opts in on the actual open command', () => {
+    const { jobs } = parse(read('.github/workflows/ios-native-jobs.yml'))
+    const debug = jobs['ios-live-font'].steps.find(
+      ({ name }) => name === 'Open the Debug app through the owned Metro'
+    )
+    const release = jobs['ios-live-font'].steps.find(
+      ({ name }) => name === 'Open the Release app from its embedded bundle'
+    )
+    const optedIn = Object.values(jobs).flatMap(({ steps = [] }) =>
+      steps.filter(({ run }) => /(?:^|\s)--live-font(?:\s|$)/m.test(run ?? ''))
+    )
+
+    assert.equal(debug.if, "${{ matrix.build == 'debug' }}")
+    assert.ok(
+      debug.run
+        .split('\n')
+        .includes(
+          'node scripts/run-story68-native.mjs open --platform ios --device "$device" --live-font'
+        )
+    )
+    assert.deepEqual(optedIn, [debug])
+    assert.equal(release.if, "${{ matrix.build == 'release' }}")
+    assert.match(release.run, /xcrun simctl launch "\$device" com\.couturecast\.story68/)
+  })
+
+  test('the initial open passes the opt-in only on the iOS live-font command', () => {
+    const source = read('scripts/run-story68-native.mjs')
+    const urls = sourceBetween(
+      source,
+      'const DEV_CLIENT_URL =',
+      'const LAUNCH_BUNDLE_DEADLINE_SECONDS'
+    )
+    const openUrl = sourceBetween(
+      source,
+      'function openUrl(url)',
+      'function readLocale()'
+    )
+    const open = sourceBetween(
+      source,
+      "} else if (command === 'open') {",
+      "} else if (command === 'expo-go-proof')"
+    ).slice("} else if (command === 'open') {".length)
+    for (const [platform, flags, expected] of [
+      ['ios', ['--live-font'], story68QuietLink],
+      ['ios', [], story68LegacyLink],
+      ['android', ['--live-font'], story68LegacyLink],
+    ]) {
+      const calls = []
+      runInNewContext(`${urls}\n${openUrl}\n${open}`, {
+        platform,
+        argv: ['open', ...flags],
+        story68DevClientUrl: fixtureDevClientUrl,
+        appId: 'com.couturecast.story68',
+        device: 'owned-fixture',
+        adb: 'owned-adb',
+        requireDevice: () => undefined,
+        reverse: () => undefined,
+        warmLaunchBundle: () => undefined,
+        maestro: () => undefined,
+        run(binary, args) {
+          calls.push([binary, Array.from(args)])
+        },
+      })
+      if (platform === 'ios')
+        assert.deepEqual(calls, [
+          ['xcrun', ['simctl', 'openurl', 'owned-fixture', expected]],
+        ])
+      else assert.equal(calls.at(-1)[1][calls.at(-1)[1].indexOf('-d') + 1], expected)
+    }
+  })
+
+  test('proof launches and retry APP_URL share the exact per-platform link', async () => {
+    const source = read('scripts/run-live-font-proof.mjs')
+    const links = sourceBetween(
+      source,
+      'const DEV_CLIENT_LINK =',
+      '// iOS: the simulator under test'
+    )
+    const launch = sourceBetween(
+      source,
+      'function coldStartAndroid()',
+      'function deviceIo(name)'
+    )
+    for (const [platform, build, expected] of [
+      ['ios', 'debug', story68QuietLink],
+      ['android', 'debug', story68LegacyLink],
+      ['ios', 'release', 'couturecast-story68://'],
+    ]) {
+      const calls = []
+      const maestroCalls = []
+      await runInNewContext(
+        `(async () => {
+          ${links}
+          ${launch}
+          if (platform === 'ios') await launch()
+          else coldStartAndroid()
+          maestro('open-settings')
+        })()`,
+        {
+          platform,
+          build,
+          story68DevClientUrl: fixtureDevClientUrl,
+          path,
+          root,
+          device: 'owned-fixture',
+          appId: 'com.couturecast.story68',
+          component: 'com.couturecast.story68/.MainActivity',
+          startLaunchRecord: () => undefined,
+          spawnSync: () => undefined,
+          pid: () => null,
+          run(_binary, args) {
+            calls.push(Array.from(args))
+          },
+          adb(...args) {
+            calls.push(args)
+          },
+          maestroRun(args) {
+            maestroCalls.push(Array.from(args))
+          },
+        }
+      )
+      if (platform === 'android') {
+        const intent = calls.at(-1)
+        assert.equal(intent[intent.indexOf('-d') + 1], expected)
+        assert.deepEqual(intent.slice(-3), ['--ez', 'EXDevMenuDisableAutoLaunch', 'true'])
+      } else if (build === 'release')
+        assert.deepEqual(calls, [
+          ['simctl', 'launch', 'owned-fixture', 'com.couturecast.story68'],
+        ])
+      else assert.deepEqual(calls, [['simctl', 'openurl', 'owned-fixture', expected]])
+      assert.deepEqual(
+        maestroCalls.at(-1).filter((value) => value.startsWith('APP_URL=')),
+        [`APP_URL=${expected}`]
+      )
+    }
+  })
+})
 
 describe('the development client ships without its floating Tools button', () => {
   test('app.json configures expo-dev-client with toolsButton false', () => {

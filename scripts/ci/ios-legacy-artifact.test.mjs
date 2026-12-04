@@ -62,10 +62,13 @@ function fakeTools({
     if (binary === 'xcodebuild')
       return Buffer.from(`Xcode ${xcode}\nBuild version ${toolchain.build}\n`)
     if (binary === 'xcrun') return Buffer.from(sdk)
-    if (binary === 'codesign')
+    if (binary === 'codesign') {
+      if (args[0] === '--display')
+        assert.deepEqual(args.slice(1, -1), ['--xml', '--entitlements', '-'])
       return Buffer.from(
         args[0] === '--display' && entitlements ? 'entitlement data' : ''
       )
+    }
     if (binary === 'plutil') return Buffer.from(JSON.stringify(entitlements))
     assert.fail(`unexpected test tool ${binary}`)
   }

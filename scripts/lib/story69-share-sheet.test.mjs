@@ -1216,8 +1216,14 @@ describe('runStory69ShareSheet', () => {
   // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-103-repair-mobile-nightly-home-and-share-witnesses
   for (const [outcome, returnStatus, returnShape, trace, closeFailed, capHit] of [
     ['matches with composer', 'COMPLETED', 'composer', ['close']],
-    ['matches with detail retirement', 'SKIPPED', 'detail', ['retire:detail']],
+    [
+      'matches with detail retirement amid unrelated records',
+      'SKIPPED',
+      'detail',
+      ['close', 'retire:detail'],
+    ],
     ['matches with owned detail', 'SKIPPED', 'detail', 'unavailable'],
+    ['matches with a cursor and producer silence', 'SKIPPED', 'detail', []],
     ['matches but trace cap is hit', 'SKIPPED', 'detail', 'unavailable', false, true],
     ['matches but detail Back fails', 'SKIPPED', 'detail', ['retire:detail'], true],
     ['mismatch', null, null, null],
@@ -1232,6 +1238,8 @@ describe('runStory69ShareSheet', () => {
       let receipt = edited
       let approved = false
       let handedOff = false
+      let marker
+      const seconds = '1796040000'
 
       const composerLayout = ctx.composerLayout
       const maestro = ctx.maestro
@@ -1302,43 +1310,82 @@ describe('runStory69ShareSheet', () => {
           steps.push('read lease')
           return { status: 0, stdout: edited }
         }
+        if (args.includes('date')) {
+          assert.deepEqual(args, ['-s', ctx.device, 'shell', 'date', '+%s'])
+          assert.ok(options.timeout <= 1500)
+          steps.push('read device time')
+          return { status: 0, stdout: `${seconds}\n` }
+        }
+        if (args.includes('log')) {
+          marker = args.at(-1)
+          assert.match(marker, /^[a-f0-9]{32}$/)
+          assert.deepEqual(args, [
+            '-s',
+            ctx.device,
+            'shell',
+            'log',
+            '-p',
+            'i',
+            '-t',
+            'CC68ReceiverCursor',
+            marker,
+          ])
+          assert.ok(options.timeout <= 1500)
+          steps.push('write chooser log cursor')
+          return { status: 0, stdout: '' }
+        }
         if (args.includes('logcat')) {
-          const initial = args.includes('-t')
-          const epoch = '1796040000.123456'
+          const selector = `^(${marker}|\\[cc68-presentation\\] (close|retire(:detail)?))$`
           assert.deepEqual(args, [
             '-s',
             ctx.device,
             'logcat',
             '-d',
-            ...(initial ? ['-t', '600'] : ['-T', epoch, '-m', '600']),
+            '-b',
+            'main',
+            '-T',
+            `${seconds}.000000`,
+            '-m',
+            '600',
             '-v',
             'threadtime',
             '-v',
             'epoch',
             '-v',
             'usec',
+            '-e',
+            selector,
             '-s',
+            'CC68ReceiverCursor:I',
             'ReactNativeJS:V',
           ])
           assert.ok(options.timeout <= 1500)
-          const cursor = `${epoch} 12 34 I ReactNativeJS: [cc68-presentation] retire earlier`
-          if (initial) {
-            steps.push('read chooser log cursor')
-            return { status: 0, stdout: cursor + '\n' }
-          }
           steps.push('read recent presentation trace')
-          return {
-            status: 0,
-            stdout: [
-              ...(trace === 'unavailable' && !capHit ? [] : [cursor]),
-              `${epoch} 12 34 I ReactNativeJS: [cc68-presentation] retire`,
-              '1796040000.123457 12 34 I ReactNativeJS: [cc68-presentation] render',
-              `1796040000.123458 12 34 I ReactNativeJS: [cc68-presentation] ${trace?.[0]} private text`,
-              ...(capHit
-                ? Array(596).fill('1796040000.123459 12 34 I ReactNativeJS: saturated')
-                : []),
-            ].join('\n'),
-          }
+          const react = (part, message) =>
+            `${seconds}.${part} 12 34 I ReactNativeJS: ${message}`
+          const raw = [
+            react('100000', '[cc68-presentation] retire'),
+            ...(trace === 'unavailable' && !capHit
+              ? []
+              : [`${seconds}.123456 12 34 I CC68ReceiverCursor: ${marker}`]),
+            react('123456', '[cc68-presentation] retire'),
+            ...Array.from({ length: 601 }, (_, index) =>
+              react('123457', `[cc68-presentation] retire private text ${index}`)
+            ),
+            ...(Array.isArray(trace)
+              ? trace.map((event, index) =>
+                  react(String(123458 + index), `[cc68-presentation] ${event}`)
+                )
+              : []),
+            ...(capHit
+              ? Array(600).fill(react('123460', '[cc68-presentation] retire'))
+              : []),
+          ]
+          const filter = new RegExp(args[args.indexOf('-e') + 1])
+          const selected = raw
+            .filter((line) => filter.test(line.slice(line.indexOf(': ') + 2)))
+            .slice(0, Number(args[args.indexOf('-m') + 1]))
+          return { status: 0, stdout: selected.join('\n') }
         }
         return spawn(binary, args, options)
       }
@@ -1385,9 +1432,12 @@ describe('runStory69ShareSheet', () => {
         assert.ok(!logs.includes(expectedReceipt))
         assert.ok(!logs.includes('CC101_ANDROID_EDITED_RECEIVER_PASS'))
       }
+      assert.ok(logs.every((line) => !String(line).includes('private text')))
+      assert.ok(logs.every((line) => !String(line).includes(marker)))
       assert.deepEqual(steps, [
         'clear receiver cache',
-        'read chooser log cursor',
+        'read device time',
+        'write chooser log cursor',
         'chooser',
         'read receiver',
         ...(returnShape

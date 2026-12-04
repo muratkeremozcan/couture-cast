@@ -73,6 +73,7 @@ import {
   installRestoreGuard,
 } from './lib/live-font-run-guard.mjs'
 import { requiredMounts, textProbeSummary } from './lib/live-font-scale-proof.mjs'
+import { story68DevClientUrl } from './lib/story68-dev-client-url.mjs'
 import { assertTextProbeLinked, createTextProbe } from './lib/live-font-text-probe.mjs'
 import {
   CAPTURE_HASHES,
@@ -164,7 +165,9 @@ const textProbe = createTextProbe({ platform, device, appId, adbBinary })
 
 // The development client link launch() opens. app.config.ts gives the isolated Story 6.8 build
 // (com.couturecast.story68) the scheme couturecast-story68.
-const DEV_CLIENT_LINK = `couturecast-story68://expo-development-client/?url=${encodeURIComponent('http://127.0.0.1:8089')}`
+const DEV_CLIENT_LINK = story68DevClientUrl({
+  disableMenuAutoLaunch: platform === 'ios' && build === 'debug',
+})
 // What a retry reopens the app with (maestro/subflows/relaunch-app.yaml through open-app.yaml,
 // which open-settings.yaml reaches): the development client link, or the release build's own
 // scheme. Unset, the live font settings retry opened an empty VIEW intent (Story CC-8.15, Step 118;

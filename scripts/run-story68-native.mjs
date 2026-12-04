@@ -126,6 +126,7 @@ import {
   runStory69ShareSheet,
 } from './lib/story69-share-sheet.mjs'
 import { EXPO_GO_SDK_VERSION } from './lib/expo-go-version.mjs'
+import { story68DevClientUrl } from './lib/story68-dev-client-url.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const argv = process.argv.slice(2)
@@ -1389,7 +1390,9 @@ if (command === 'prebuild') {
   requireDevice()
   if (platform === 'android') run(adb, ['-s', device, 'shell', 'am', 'force-stop', appId])
   openUrl(
-    `couturecast-story68://expo-development-client/?url=${encodeURIComponent('http://127.0.0.1:8089')}`
+    story68DevClientUrl({
+      disableMenuAutoLaunch: platform === 'ios' && argv.includes('--live-font'),
+    })
   )
   maestro('maestro/story65/open-app.yaml')
 } else if (command === 'expo-go-proof') {

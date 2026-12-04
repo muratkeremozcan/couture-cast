@@ -7,6 +7,11 @@
 
 const MARKER = /^live-font-mount-([a-z]+)-([a-z0-9]+)$/
 const SCALE = /^live-font-scale-([a-z]+)-(\d+(?:\.\d+)?)$/
+const IOS_LABEL_GROUPS = new Set([
+  'hourly-item',
+  'community-feed-next',
+  'community-feed-previous',
+])
 
 function attributes(node) {
   return node?.attributes ?? {}
@@ -15,18 +20,10 @@ function attributes(node) {
 const matchesPrefix = (id, prefixes) =>
   id !== '' && prefixes.some((prefix) => id.startsWith(prefix))
 
-// iOS export 47095511766 showed the same accessible Next post button and native text bounds
-// with and without an extra anonymous child in the hierarchy. Keep the identified button once.
-function repeatsNextButtonLabel(entry, parentEntry) {
-  if (
-    parentEntry.id !== 'community-feed-next' ||
-    entry.id ||
-    entry.parent !== parentEntry.bounds
-  )
-    return false
+function containsNonemptyBounds(innerBounds, outerBounds) {
   const coordinates = /^\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]$/
-  const inner = coordinates.exec(entry.bounds)?.slice(1).map(Number)
-  const outer = coordinates.exec(parentEntry.bounds)?.slice(1).map(Number)
+  const inner = coordinates.exec(innerBounds)?.slice(1).map(Number)
+  const outer = coordinates.exec(outerBounds)?.slice(1).map(Number)
   if (!inner || !outer) return false
   const [left, top, right, bottom] = inner
   return (
@@ -36,6 +33,21 @@ function repeatsNextButtonLabel(entry, parentEntry) {
     bottom <= outer[3] &&
     left < right &&
     top < bottom
+  )
+}
+
+// iOS Release run 47266739613 exposed optional presentation children under these
+// identified groups, with identical native text geometry on live and cold captures.
+// Keep each group in the hierarchy. The native probe still judges the child text.
+function repeatsIOSGroupLabel(entry, parentAttrs) {
+  if (!entry || !parentAttrs || entry.id || entry.label) return false
+  const id = parentAttrs['resource-id']
+  if (!IOS_LABEL_GROUPS.has(id)) return false
+  const text = nodeText(parentAttrs, 'ios')
+  return (
+    text !== '' &&
+    (id === 'hourly-item' || entry.text === text) &&
+    containsNonemptyBounds(entry.bounds, parentAttrs.bounds)
   )
 }
 
@@ -50,15 +62,29 @@ function repeatsParent(entry, parentEntry) {
     entry !== undefined &&
     parentEntry !== undefined &&
     entry.text === parentEntry.text &&
-    ((entry.bounds === parentEntry.bounds &&
-      (entry.id === '' || entry.id === parentEntry.id || parentEntry.id === '')) ||
-      repeatsNextButtonLabel(entry, parentEntry))
+    entry.bounds === parentEntry.bounds &&
+    (entry.id === '' || entry.id === parentEntry.id || parentEntry.id === '')
   )
 }
 
 /** UIKit's scroll indicators: their value text ("0%") changes as the page scrolls. */
 function iosSystemNode(attrs) {
   return /^(Vertical|Horizontal) scroll bar\b/.test(attrs.accessibilityText ?? '')
+}
+
+const topSpan = (bounds) => bounds?.replace(/,-?\d+\]$/, '')
+
+// iOS 27 Release Home and Community export structural Toolbar labels in frames
+// identical to their parent and spanning the window from its top edge. Maestro
+// 2.8 does not expose their native type. Keep the controls and descend as usual.
+function isIOSWindowToolbarLabel({ id, text, bounds, parentBounds, windowTopSpan }) {
+  return (
+    windowTopSpan !== undefined &&
+    id === 'Toolbar' &&
+    text === 'Toolbar' &&
+    bounds === parentBounds &&
+    topSpan(bounds) === windowTopSpan
+  )
 }
 
 /** Sorts a test-build marker id into the reading it carries. */
@@ -93,14 +119,17 @@ export function flattenHierarchy(
   const markers = []
   const jsScales = []
   const environments = []
-  const record = ({ entry, parentEntry, id, bounds, isVolatile }) => {
-    const repeat = platform === 'ios' && repeatsParent(entry, parentEntry)
+  const windowTopSpan = platform === 'ios' ? topSpan(windowBounds(tree)) : undefined
+  const record = ({ entry, parentEntry, parentAttrs, id, bounds, isVolatile }) => {
+    const repeat =
+      platform === 'ios' &&
+      (repeatsParent(entry, parentEntry) || repeatsIOSGroupLabel(entry, parentAttrs))
     if (repeat && parentEntry.id === '' && entry.id !== '') parentEntry.id = entry.id
     if (entry && !repeat) nodes.push(entry)
     if (id && bounds && !isVolatile) controls.push({ id, bounds })
     return repeat
   }
-  const walk = (node, parentBounds, inVolatile, parentEntry) => {
+  const walk = (node, parentBounds, inVolatile, parentEntry, parentAttrs) => {
     const attrs = attributes(node)
     if (platform === 'ios' && iosSystemNode(attrs)) return
     const id = attrs['resource-id'] ?? ''
@@ -123,16 +152,18 @@ export function flattenHierarchy(
       parentBounds,
       isVolatile,
       platform,
+      windowTopSpan,
     })
     // A skipped repeat hands its descendants the entry it repeats, so a deeper copy with that
     // entry's id still matches it.
-    const repeat = record({ entry, parentEntry, id, bounds, isVolatile })
+    const repeat = record({ entry, parentEntry, parentAttrs, id, bounds, isVolatile })
     for (const child of node?.children ?? [])
       walk(
         child,
         bounds ?? parentBounds,
         isVolatile,
-        repeat ? parentEntry : (entry ?? parentEntry)
+        repeat ? parentEntry : (entry ?? parentEntry),
+        attrs
       )
   }
   // On iOS the root's other windows (the status bar, under an empty-bounds container) are the
@@ -164,9 +195,19 @@ export function flattenHierarchy(
  * `text` is not its accessibility label (a switch's value, "1" or "0", beside its name) keeps the
  * label as `label`, the name the text layout probe's element carries (matchTextProbe).
  */
-function textEntry({ attrs, id, bounds, parentBounds, isVolatile, platform }) {
+function textEntry({
+  attrs,
+  id,
+  bounds,
+  parentBounds,
+  isVolatile,
+  platform,
+  windowTopSpan,
+}) {
   const text = nodeText(attrs, platform)
   if (!text || !bounds) return undefined
+  if (isIOSWindowToolbarLabel({ id, text, bounds, parentBounds, windowTopSpan }))
+    return undefined
   const label = platform === 'ios' ? (attrs.accessibilityText ?? '') : ''
   return {
     text,
