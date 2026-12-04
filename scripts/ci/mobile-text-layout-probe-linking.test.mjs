@@ -10,7 +10,7 @@
 //   iOS      use_expo_modules!(exclude:) in the generated Podfile resolves the pods, and the
 //            ExpoModulesProvider is generated from the resolved package names with the same
 //            exclude (autolinking_manager.rb); the Podfile itself needs CocoaPods on macOS, so
-//            the spec runs the same two autolinking commands it runs
+//            the spec runs the same two autolinking commands with a focused provider list.
 // Production and preview prebuilds must lack the probe on both platforms, a probe build must
 // carry it, and the probe must refuse any EAS profile.
 import assert from 'node:assert/strict'
@@ -140,13 +140,18 @@ function androidPackageList(root) {
   return resolveAndroidLinkedClasses(root, { exclude }).packages
 }
 
-/** The pods use_expo_modules! links and the ExpoModulesProvider.swift generated from them. */
+/** The full pod resolution and the provider entries for the probe and a declared control. */
 function iosLinking(root) {
   const exclude = podfileExcludes(fs.readFileSync(path.join(root, 'ios/Podfile'), 'utf8'))
   const excludeArgs = exclude.flatMap((name) => ['--exclude', name])
   const resolved = JSON.parse(
     autolinking(root, ['resolve', '--platform', 'apple', '--json', ...excludeArgs])
   )
+  // SDK 58 scans Swift annotations only on macOS. The probe subscriber and the
+  // AccessibilityFocus module are config-declared, so both can be verified on Linux.
+  const providerPackages = resolved.modules
+    .map((module) => module.packageName)
+    .filter((name) => name === MODULE || name === 'accessibility-focus')
   const target = path.join(root, 'ExpoModulesProvider.swift')
   autolinking(root, [
     'generate-modules-provider',
@@ -156,11 +161,17 @@ function iosLinking(root) {
     target,
     ...excludeArgs,
     '--packages',
-    ...resolved.modules.map((module) => module.packageName),
+    ...providerPackages,
   ])
+  const provider = fs.readFileSync(target, 'utf8')
+  assert.match(
+    provider,
+    /\bAccessibilityFocusModule\.self\b/,
+    'the provider links the control'
+  )
   return {
     pods: resolved.modules.flatMap((module) => module.pods.map((pod) => pod.podName)),
-    provider: fs.readFileSync(target, 'utf8'),
+    provider,
   }
 }
 

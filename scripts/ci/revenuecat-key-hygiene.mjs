@@ -9,9 +9,8 @@
 //   pull the EAS `development` environment; and it is not a debug build (development client,
 //   Debug Gradle command or Debug iOS configuration), where `__DEV__` would select the key.
 // - The env files a release build loads hold no Test Store key. app.config.ts loads `.env.local`,
-//   then `.env.prod` when NODE_ENV is production (every Release export, laptop Gradle builds
-//   included) or `.env.preview` for every other NODE_ENV (development runs and the preview
-//   export), then `.env` from the repository root; Expo loads `.env.<NODE_ENV>[.local]`,
+//   then the profile's `.env.prod` or `.env.preview`, then `.env` from the repository root.
+//   Outside the named profiles, the middle file follows NODE_ENV. Expo loads `.env.<mode>[.local]`,
 //   `.env.local` and `.env` from apps/mobile. A file only a production or preview export loads
 //   must not name the Test Store variable at all. A file development runs also load may hold it
 //   in its own variable for local debug runs: revenueCatKeyEnv reads it only under `__DEV__`, and
@@ -207,11 +206,14 @@ function envFileProblems(file, label, scope) {
 /** The loader orders {@link resolveBuildEnv} runs; the check judges every one. */
 export const LOADER_ORDERS = ['app-config-first', 'expo-cli-first']
 
-/** The root env files app.config.ts loads under a NODE_ENV, in its source order. */
-function rootFilesFor(loaded, nodeEnv) {
-  // app.config.ts picks `.env.prod` only for NODE_ENV production, `.env.preview` otherwise.
-  const modeFile =
-    nodeEnv === 'production' ? RELEASE_MODES.production : RELEASE_MODES.preview
+/** The root profile wins before NODE_ENV. Expo's mobile loader selects its own mode. */
+function rootEnvMode(nodeEnv, profile) {
+  if (profile === 'production' || profile === 'preview') return profile
+  return nodeEnv === 'production' ? 'production' : 'preview'
+}
+
+function rootFilesFor(loaded, rootMode) {
+  const modeFile = RELEASE_MODES[rootMode]
   const otherModeFiles = Object.values(RELEASE_MODES).filter((file) => file !== modeFile)
   return loaded.filter((name) => !otherModeFiles.includes(name))
 }
@@ -219,15 +221,22 @@ function rootFilesFor(loaded, nodeEnv) {
 /**
  * The starting environments a release export can resolve from: a clean one for each release
  * mode (a laptop export), and on EAS Build each non-development profile's env for each platform,
- * `extends` applied and the platform block over the shared one. A profile that sets NODE_ENV
- * builds in that mode only; one that does not is judged in every release mode.
+ * `extends` applied and the platform block over the shared one. Both SDK 58 exports load mobile
+ * production files. Keep the explicit preview mobile context for other preconfigured launchers.
  */
 function buildContexts(eas) {
   const contexts = Object.keys(RELEASE_MODES).map((mode) => ({
     label: `the resolved ${mode} build env`,
     mode,
+    rootMode: mode,
     seed: {},
   }))
+  contexts.push({
+    label: 'the resolved preview export env',
+    mode: 'production',
+    rootMode: 'preview',
+    seed: {},
+  })
   for (const name of Object.keys(eas.build ?? {})) {
     if (name === DEVELOPMENT_PROFILE) continue
     const profile = resolveBuildProfile(eas, name)
@@ -244,6 +253,7 @@ function buildContexts(eas) {
         contexts.push({
           label: `the resolved ${mode} build env of eas.json build profile ${name} on ${platform}`,
           mode,
+          rootMode: rootEnvMode(mode, name),
           seed,
         })
     }
@@ -261,35 +271,36 @@ function buildContexts(eas) {
 function resolvedEnvProblems(root, loaded, eas, orders = LOADER_ORDERS) {
   const problems = new Set()
   const clean = new Map()
-  const cleanEnv = (mode, order) => {
-    const key = `${mode}\n${order}`
+  const cleanEnv = (mode, rootMode, order) => {
+    const key = `${mode}\n${rootMode}\n${order}`
     if (!clean.has(key))
       clean.set(
         key,
-        resolveBuildEnv(root, { mode, order, rootFiles: rootFilesFor(loaded, mode) })
+        resolveBuildEnv(root, { mode, order, rootFiles: rootFilesFor(loaded, rootMode) })
       )
     return clean.get(key)
   }
-  for (const { label, mode, seed } of buildContexts(eas)) {
+  for (const { label, mode, rootMode, seed } of buildContexts(eas)) {
     const seeded = Object.keys(seed).length > 0
     for (const order of orders) {
       const resolved = seeded
         ? resolveBuildEnv(root, {
             mode,
             order,
-            rootFiles: rootFilesFor(loaded, mode),
+            rootFiles: rootFilesFor(loaded, rootMode),
             seed,
           })
-        : cleanEnv(mode, order)
+        : cleanEnv(mode, rootMode, order)
       // Under a profile, only what its env changes is new: a value the profile sets itself is
       // judged by profileProblems, and one the clean build of a release mode resolves the same way
       // is judged there. A profile mode with no clean context (NODE_ENV staging) judges it all.
-      const cleanJudged = Object.hasOwn(RELEASE_MODES, mode)
+      const cleanJudged =
+        mode === 'production' || (mode === 'preview' && rootMode === 'preview')
       const judged = Object.entries(resolved).filter(
         ([name, value]) =>
           !seeded ||
           (seed[name] !== value &&
-            !(cleanJudged && cleanEnv(mode, order)[name] === value))
+            !(cleanJudged && cleanEnv(mode, rootMode, order)[name] === value))
       )
       for (const problem of envProblems(label, judged, { allowTestStoreVariable: true }))
         problems.add(problem)

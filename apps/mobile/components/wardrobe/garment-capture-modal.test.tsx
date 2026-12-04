@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 29: Garment capture flow.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-29-garment-capture-flow
 // Learning path Step 32: Wardrobe onboarding and silhouette setup.
@@ -24,7 +26,7 @@ import type * as EdgeToEdgeTestUtils from '@/src/test-utils/edge-to-edge-modal'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { forgetAllUploadAttempts } from '@/src/lib/upload-attempts'
-import { AccessibilityInfo, Alert, findNodeHandle, Platform } from 'react-native'
+import { findNodeHandle, Platform } from 'react-native'
 import { getGuestPreviewStrings } from '@couture/utils'
 import { Buffer } from 'buffer'
 import { http, HttpResponse } from 'msw'
@@ -81,6 +83,10 @@ vi.mock('react-native-safe-area-context', async (importOriginal) => {
   )
   return { ...actual, useSafeAreaInsets: () => TEST_SAFE_AREA_INSETS }
 })
+const setAccessibilityFocus = vi.hoisted(() => vi.fn<(tag: number) => void>())
+
+const alert = vi.hoisted(() => vi.fn<typeof ReactNativeModule.Alert.alert>())
+
 vi.mock('react-native', async (importOriginal) => {
   const actual = await importOriginal<typeof ReactNativeModule>()
   const { recordModalProps } = await vi.importActual<typeof EdgeToEdgeTestUtils>(
@@ -90,7 +96,7 @@ vi.mock('react-native', async (importOriginal) => {
     ...actual,
     AccessibilityInfo: {
       ...actual.AccessibilityInfo,
-      setAccessibilityFocus: vi.fn(),
+      setAccessibilityFocus,
     },
     Linking: {
       ...actual.Linking,
@@ -98,7 +104,7 @@ vi.mock('react-native', async (importOriginal) => {
     },
     findNodeHandle: vi.fn(),
     // react-native-web's Alert draws nothing; the recorded call is the discard prompt.
-    Alert: { ...actual.Alert, alert: vi.fn() },
+    Alert: { ...actual.Alert, alert },
     // The Expo file mock owns these URIs. Record which file the native view receives.
     Image: ({ source, testID }: { source: { uri: string }; testID: string }) => (
       <div data-testid={testID} data-source-uri={source.uri} />
@@ -843,7 +849,6 @@ describe('MobileGarmentCaptureModal', () => {
       dy: LAYER_SWIPE_CLOSE_PX + 40,
     })
     expect(onClose).not.toHaveBeenCalled()
-    const alert = vi.mocked(Alert.alert)
     expect(alert).toHaveBeenCalledTimes(1)
     const [title, message, buttons = []] = alert.mock.calls[0]!
     expect(title).toBe(copy.discardPhoto)
@@ -853,11 +858,15 @@ describe('MobileGarmentCaptureModal', () => {
       { text: copy.discard, style: 'destructive' },
     ])
 
-    act(() => buttons[0]!.onPress?.())
+    await act(async () => {
+      await buttons[0]!.onPress?.()
+    })
     expect(onClose).not.toHaveBeenCalled()
     expect(screen.getByTestId('garment-crop-preview')).toBeInTheDocument()
 
-    act(() => buttons[1]!.onPress?.())
+    await act(async () => {
+      await buttons[1]!.onPress?.()
+    })
     expect(onClose).toHaveBeenCalledOnce()
     expect(screen.queryByTestId('garment-crop-preview')).not.toBeInTheDocument()
   })
@@ -884,7 +893,7 @@ describe('MobileGarmentCaptureModal', () => {
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
 
     expect(onClose).not.toHaveBeenCalled()
-    expect(Alert.alert).not.toHaveBeenCalled()
+    expect(alert).not.toHaveBeenCalled()
     expect(screen.getByTestId('garment-upload-progress')).toBeInTheDocument()
     expect(allocations, 'the upload was not restarted or dropped').toBe(1)
     expect(onGarmentCommitted).not.toHaveBeenCalled()
@@ -1724,14 +1733,14 @@ describe('MobileGarmentCaptureModal', () => {
   it('4.4-MOB-CAP-22 skips native accessibility focus when the title has no handle', () => {
     Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true })
     vi.useFakeTimers()
-    vi.mocked(findNodeHandle).mockReturnValue(null)
+    vi.mocked(findNodeHandle).mockReturnValue(undefined)
 
     renderModal()
     act(() => {
       vi.advanceTimersByTime(200)
     })
 
-    expect(AccessibilityInfo.setAccessibilityFocus).not.toHaveBeenCalled()
+    expect(setAccessibilityFocus).not.toHaveBeenCalled()
   })
 
   it('4.4-MOB-CAP-09 focuses the modal title natively and restores the invoking control on close', () => {
@@ -1746,7 +1755,7 @@ describe('MobileGarmentCaptureModal', () => {
     act(() => {
       vi.advanceTimersByTime(200)
     })
-    expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledWith(7)
+    expect(setAccessibilityFocus).toHaveBeenCalledWith(7)
 
     rerender(
       <MobileGarmentCaptureModal
@@ -1755,7 +1764,7 @@ describe('MobileGarmentCaptureModal', () => {
         invokingNodeHandle={99}
       />
     )
-    expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledWith(99)
+    expect(setAccessibilityFocus).toHaveBeenCalledWith(99)
   })
 })
 

@@ -2,10 +2,11 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-120-count-plural-forms-in-every-locale
 // T05: actual screen/coordinator/HTTP wiring; only the external socket and native surfaces are controlled.
 import { openCommunityClimate, openCommunityPostComments } from './interactions'
+import { mockAccessibility } from './mock-state'
 import { CommunitySyncState } from '@couture/api-client'
 import type { ResolveCommunityTargetsInput } from '@couture/api-client/contracts/http'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { AccessibilityInfo, Platform, findNodeHandle } from 'react-native'
+import { Platform, findNodeHandle } from 'react-native'
 import { render } from 'vitest-browser-react'
 import { beforeAll, expect, it, vi } from 'vitest'
 import { delay, http, HttpResponse } from 'msw'
@@ -273,7 +274,7 @@ function recordFocus() {
 async function exactReplyFocus(handle: ReturnType<typeof recordFocus>) {
   const target = await screen.findByTestId('comment-target-reply')
   await waitFor(() =>
-    expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledWith(handle(target))
+    expect(mockAccessibility.setAccessibilityFocus).toHaveBeenCalledWith(handle(target))
   )
   await waitFor(() => expect(screen.getByText(reply.body)).toBeVisible())
 }
@@ -329,8 +330,8 @@ export function registerCommunityNotificationRecoveryCases() {
     press(await screen.findByTestId('community-card-title-post-a'))
     await screen.findByTestId('community-post-detail')
     await f.catchUp()
-    const focus = vi.mocked(AccessibilityInfo.setAccessibilityFocus)
-    const announce = vi.mocked(AccessibilityInfo.announceForAccessibility)
+    const focus = mockAccessibility.setAccessibilityFocus
+    const announce = mockAccessibility.announceForAccessibility
     focus.mockClear()
     announce.mockClear()
 
@@ -487,7 +488,7 @@ export function registerCommunityNotificationRecoveryCases() {
     expect(performance.now() - started).toBeLessThan(10000)
     expect(f.eventStarts[before]! - started).toBeLessThanOrEqual(8000)
     expect(screen.queryByTestId('community-post-card-post-new')).toBeNull()
-    const announce = vi.mocked(AccessibilityInfo.announceForAccessibility)
+    const announce = mockAccessibility.announceForAccessibility
     announce.mockClear()
     restored.focus()
     expect(restored).toHaveFocus()
@@ -496,7 +497,7 @@ export function registerCommunityNotificationRecoveryCases() {
     expect(screen.queryByTestId('community-post-card-post-a')).toBeNull()
     const title = screen.getByTestId('community-card-title-post-new')
     await waitFor(() =>
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenLastCalledWith(
+      expect(mockAccessibility.setAccessibilityFocus).toHaveBeenLastCalledWith(
         handle(title)
       )
     )
@@ -541,7 +542,7 @@ export function registerCommunityNotificationRecoveryCases() {
       const title = await screen.findByTestId('community-card-title-post-new')
       expect(pill).not.toBeInTheDocument()
       expect(choice).toHaveFocus()
-      expect(AccessibilityInfo.setAccessibilityFocus).not.toHaveBeenCalledWith(
+      expect(mockAccessibility.setAccessibilityFocus).not.toHaveBeenCalledWith(
         handle(title)
       )
     } finally {
@@ -641,7 +642,7 @@ export function registerCommunityNotificationRecoveryCases() {
       })
       const target = await screen.findByTestId('comment-target-root')
       await waitFor(() =>
-        expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledWith(
+        expect(mockAccessibility.setAccessibilityFocus).toHaveBeenCalledWith(
           handle(target)
         )
       )

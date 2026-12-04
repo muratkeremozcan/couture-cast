@@ -69,6 +69,7 @@ import {
   useState,
   useSyncExternalStore,
   type RefObject,
+  type ComponentRef,
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -234,7 +235,7 @@ function CommunityNewPostButton({
   buttonRef,
   onPress,
 }: {
-  buttonRef: RefObject<View | null>
+  buttonRef: RefObject<ComponentRef<typeof View> | null>
   onPress: () => void
 }) {
   const { t } = useTranslation()
@@ -312,8 +313,8 @@ export function CommunityScreen() {
   const { source, type, cardId, commentId, parentId, expiresAt, focus, focusToken } =
     useLocalSearchParams()
   const router = useRouter()
-  const targetRef = useRef<View>(null)
-  const climateTriggerRef = useRef<View>(null)
+  const targetRef = useRef<ComponentRef<typeof View>>(null)
+  const climateTriggerRef = useRef<ComponentRef<typeof View>>(null)
   type CommentTarget = {
     commentId: string
     parentId: string | null
@@ -327,8 +328,8 @@ export function CommunityScreen() {
     comment?: CommentTarget
   } | null>(null)
   const [notificationFocusSerial, setNotificationFocusSerial] = useState(0)
-  const newPostButtonRef = useRef<View>(null)
-  const cardRefs = useRef(new Map<string, View>())
+  const newPostButtonRef = useRef<ComponentRef<typeof View>>(null)
+  const cardRefs = useRef(new Map<string, ComponentRef<typeof View>>())
   const [deepLinkPost, setDeepLinkPost] = useState<CommunityFeedItem | null>(null)
   const [notificationPhotoId, setNotificationPhotoId] = useState<string | null>(null)
   const [commentTarget, setCommentTarget] = useState<CommentTarget>()
@@ -346,7 +347,7 @@ export function CommunityScreen() {
     serial: number
   } | null>(null)
   const spotlightNoticeSerialRef = useRef(0)
-  const noticeRef = useRef<View>(null)
+  const noticeRef = useRef<ComponentRef<typeof View>>(null)
 
   // Feed state
   const [mode, setMode] = useState<CommunityFeedMode>('auto')
@@ -463,18 +464,18 @@ export function CommunityScreen() {
     climate: ClimateBand | null
   } | null>(null)
   const [spotlightOpen, setSpotlightOpen] = useState(false)
-  const spotlightEntryRef = useRef<View>(null)
-  const spotlightHeadingRef = useRef<Text>(null)
+  const spotlightEntryRef = useRef<ComponentRef<typeof View>>(null)
+  const spotlightHeadingRef = useRef<ComponentRef<typeof Text>>(null)
   const pendingSpotlightHeading = useRef(false)
   const returningToLatest = useRef(false)
   const latestScroll = useRef(0)
   const scrollOffset = useRef(0)
-  const activeCardRef = useRef<View>(null)
-  const emptyFeedTitle = useRef<Text>(null)
-  const previousPhotoControl = useRef<View>(null)
-  const nextPhotoControl = useRef<View>(null)
+  const activeCardRef = useRef<ComponentRef<typeof View>>(null)
+  const emptyFeedTitle = useRef<ComponentRef<typeof Text>>(null)
+  const previousPhotoControl = useRef<ComponentRef<typeof View>>(null)
+  const nextPhotoControl = useRef<ComponentRef<typeof View>>(null)
   const photoBrowserFocus = useRef<'card' | 'control' | null>(null)
-  const newLooksPill = useRef<View>(null)
+  const newLooksPill = useRef<ComponentRef<typeof View>>(null)
   const newLooksPillFocused = useRef(false)
   const newLooksFocus = useRef<{ id: string | null; navigation: number } | null>(null)
   const modalOpen = useEdgeToEdgeModalOpen()
@@ -686,22 +687,22 @@ export function CommunityScreen() {
   const retainedSpotlight = useAndroidSpotlightDetailPresentation()
   const [spotlightDetail, setSpotlightDetail] =
     useState<CommunityReactionSpotlightItem | null>(null)
-  const spotlightRankRefs = useRef(new Map<string, View>())
+  const spotlightRankRefs = useRef(new Map<string, ComponentRef<typeof View>>())
   const pendingSpotlightFocus = useRef<string | null>(null)
   /** Where focus returns when a report opened from the spotlight closes. */
-  const spotlightReturnRef = useRef<View | null>(null)
+  const spotlightReturnRef = useRef<ComponentRef<typeof View> | null>(null)
   /** A report or comments action chosen inside the detail, run once it has closed. */
   const pendingSpotlightActionRef = useRef<(() => void) | null>(null)
   // Story CC-7.11 D12: a regular feed card opens the same full-height detail as Spotlight.
   const [feedDetail, setFeedDetail] = useState<CommunityFeedItem | null>(null)
   // Story CC-7.11 D13: each layer's opener, recorded when it opens; EdgeToEdgeModal hands
   // accessibility focus back to it on close.
-  const feedDetailOpenerRef = useRef<View | Image | null>(null)
-  const feedExportButton = useRef<View>(null)
+  const feedDetailOpenerRef = useRef<ComponentRef<typeof View> | null>(null)
+  const feedExportButton = useRef<ComponentRef<typeof View>>(null)
   const restoringFeedExport = useRef(false)
-  const spotlightDetailOpenerRef = useRef<View | null>(null)
-  const reportOpenerRef = useRef<View | null>(null)
-  const postSheetOpenerRef = useRef<View | null>(null)
+  const spotlightDetailOpenerRef = useRef<ComponentRef<typeof View> | null>(null)
+  const reportOpenerRef = useRef<ComponentRef<typeof View> | null>(null)
+  const postSheetOpenerRef = useRef<ComponentRef<typeof View> | null>(null)
   const highlightedTargetRef = useRef<string | null>(null)
   const detailGenerationRef = useRef(0)
   const notificationIntentRef = useRef(0)
@@ -1049,20 +1050,23 @@ export function CommunityScreen() {
     })
   }, [source, type, cardId, focus, focusToken, router])
 
-  const focusNode = useCallback((node: View | Text | null, isCurrent?: () => boolean) => {
-    if (!node) return
-    requestAnimationFrame(() => {
-      if (isCurrent && !isCurrent()) return
-      if (Platform.OS === 'web') {
-        ;(node as unknown as { focus?: () => void }).focus?.()
-        return
-      }
-      const handle = safeFindNodeHandle(node)
-      if (handle) {
-        AccessibilityInfo.setAccessibilityFocus(handle)
-      }
-    })
-  }, [])
+  const focusNode = useCallback(
+    (node: ComponentRef<typeof View> | null, isCurrent?: () => boolean) => {
+      if (!node) return
+      requestAnimationFrame(() => {
+        if (isCurrent && !isCurrent()) return
+        if (Platform.OS === 'web') {
+          ;(node as unknown as { focus?: () => void }).focus?.()
+          return
+        }
+        const handle = safeFindNodeHandle(node)
+        if (handle) {
+          AccessibilityInfo.setAccessibilityFocus(handle)
+        }
+      })
+    },
+    []
+  )
 
   /**
    * One in-flight feed request at a time, guarded twice: the `AbortController`
@@ -2068,7 +2072,7 @@ export function CommunityScreen() {
   useEffect(() => onLocationsChanged(() => refreshRef.current()), [])
 
   const handleOpenCard = useCallback(
-    (post: CommunityFeedItem, photoOpener?: Image | null) => {
+    (post: CommunityFeedItem, photoOpener?: ComponentRef<typeof Image> | null) => {
       photoNavigation.current++
       feedDetailOpenerRef.current =
         photoOpener ??
@@ -2157,7 +2161,7 @@ export function CommunityScreen() {
   }, [])
 
   const registerSpotlightTitle = useCallback(
-    (postId: string, node: View | null) => {
+    (postId: string, node: ComponentRef<typeof View> | null) => {
       if (node) {
         spotlightRankRefs.current.set(postId, node)
         if (pendingSpotlightFocus.current === postId) focusSpotlightTitle(postId)
@@ -2215,7 +2219,7 @@ export function CommunityScreen() {
   }, [])
 
   const handleReportPost = useCallback(
-    (post: CommunityFeedItem, opener?: View | null) => {
+    (post: CommunityFeedItem, opener?: ComponentRef<typeof View> | null) => {
       // A report from the Spotlight returns to its rank, any other to the reported card.
       reportOpenerRef.current =
         opener ?? spotlightReturnRef.current ?? cardRefs.current.get(post.id) ?? null
@@ -2298,11 +2302,14 @@ export function CommunityScreen() {
     void loadFeed(mode, { refresh: true })
   }, [loadFeed, mode])
 
-  const openPostSheet = useCallback((optIntoChallenge: boolean, opener?: View | null) => {
-    postSheetOpenerRef.current = opener ?? newPostButtonRef.current
-    setChallengeOptIn(optIntoChallenge)
-    setIsPostSheetVisible(true)
-  }, [])
+  const openPostSheet = useCallback(
+    (optIntoChallenge: boolean, opener?: ComponentRef<typeof View> | null) => {
+      postSheetOpenerRef.current = opener ?? newPostButtonRef.current
+      setChallengeOptIn(optIntoChallenge)
+      setIsPostSheetVisible(true)
+    },
+    []
+  )
 
   const closePostSheet = useCallback(() => {
     setIsPostSheetVisible(false)
@@ -2481,7 +2488,7 @@ export function CommunityScreen() {
     if (!screenFocused) return
     return (
       observeAccessibilityFocus(({ tags }) => {
-        const focusedWithin = (node: View | null) => {
+        const focusedWithin = (node: ComponentRef<typeof View> | null) => {
           const handle = safeFindNodeHandle(node)
           return handle !== null && tags.includes(handle)
         }
@@ -2959,7 +2966,10 @@ export function CommunityScreen() {
               },
             ]}
             onPress={(event) =>
-              openPostSheet(false, event.currentTarget as unknown as View | null)
+              openPostSheet(
+                false,
+                event.currentTarget as unknown as ComponentRef<typeof View> | null
+              )
             }
             accessibilityRole="button"
             accessibilityLabel={t('community.share')}
@@ -3250,7 +3260,7 @@ export function CommunityScreen() {
   // HTMLElement that native host nodes pass without having them (PR 347, Android Expo Go render
   // error on the Community tab), so the methods themselves are the check.
   useLayoutEffect(() => {
-    const syncDisabled = (node: View | null, disabled: boolean) => {
+    const syncDisabled = (node: ComponentRef<typeof View> | null, disabled: boolean) => {
       const host = node as unknown as Partial<
         Pick<HTMLElement, 'setAttribute' | 'removeAttribute'>
       > | null

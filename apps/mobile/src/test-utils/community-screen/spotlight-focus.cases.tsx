@@ -3,7 +3,7 @@ import { enterCommunitySpotlight } from './interactions'
 import { feedJson, item, serveFeed, setMockParams } from './harness'
 import { CommunitySyncState, type CommunitySyncCallbacks } from '@couture/api-client'
 import { screenFocus } from '../focus-effect'
-import { mockCapture, refreshEvents, routing } from './mock-state'
+import { mockAccessibility, mockCapture, refreshEvents, routing } from './mock-state'
 import { act, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { render } from 'vitest-browser-react'
@@ -14,7 +14,7 @@ import {
   type CommunityReactionSpotlight,
   type CommunityReactionSpotlightItem,
 } from '@couture/api-client/contracts/http'
-import { AccessibilityInfo, Platform, findNodeHandle } from 'react-native'
+import { Platform, findNodeHandle } from 'react-native'
 import { CommunityScreen } from '@/src/features/community/community-screen'
 import { press } from '@/src/test-utils/press'
 import { server } from '@/src/test-utils/msw/server'
@@ -73,15 +73,15 @@ function iosFocusHandles() {
   const handles = new Map<unknown, number>()
   vi.mocked(findNodeHandle).mockImplementation((node: unknown) => {
     if (!handles.has(node)) handles.set(node, 900 + handles.size)
-    return handles.get(node) ?? null
+    return handles.get(node)
   })
   return handles
 }
 
 function announcementsOf(text: string) {
-  return vi
-    .mocked(AccessibilityInfo.announceForAccessibility)
-    .mock.calls.filter(([announced]) => announced === text)
+  return mockAccessibility.announceForAccessibility.mock.calls.filter(
+    ([announced]) => announced === text
+  )
 }
 
 /** The notice holds focus and is announced by that focus alone. */
@@ -113,8 +113,8 @@ export function registerCommunitySpotlightFocusCases() {
   // either read order.
   it('7.7-NAT-006 a Spotlight ready before the first feed page waits for the gate, then takes focus once', async () => {
     const handles = iosFocusHandles()
-    vi.mocked(AccessibilityInfo.announceForAccessibility).mockClear()
-    vi.mocked(AccessibilityInfo.setAccessibilityFocus).mockClear()
+    mockAccessibility.announceForAccessibility.mockClear()
+    mockAccessibility.setAccessibilityFocus.mockClear()
     let releaseFeed!: () => void
     const feedHeld = new Promise<void>((resolve) => {
       releaseFeed = resolve
@@ -131,7 +131,7 @@ export function registerCommunitySpotlightFocusCases() {
     await frames(3)
     expect(screen.queryByTestId('community-card-title-spot-2')).toBeNull()
     expect(screen.getByTestId('screen-placeholder')).toBeVisible()
-    expect(AccessibilityInfo.setAccessibilityFocus).not.toHaveBeenCalled()
+    expect(mockAccessibility.setAccessibilityFocus).not.toHaveBeenCalled()
     expect(announcementsOf(ANNOUNCE_FOCUSED)).toHaveLength(0)
     expect(screen.queryByTestId('deep-link-info-banner')).toBeNull()
 
@@ -139,7 +139,7 @@ export function registerCommunitySpotlightFocusCases() {
     const rank = await screen.findByTestId('community-card-title-spot-2')
 
     await waitFor(() =>
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenLastCalledWith(
+      expect(mockAccessibility.setAccessibilityFocus).toHaveBeenLastCalledWith(
         handles.get(rank)
       )
     )
@@ -150,8 +150,8 @@ export function registerCommunitySpotlightFocusCases() {
 
   it('7.7-NAT-006 a first feed page before the Spotlight waits for the Spotlight, then takes focus once', async () => {
     const handles = iosFocusHandles()
-    vi.mocked(AccessibilityInfo.announceForAccessibility).mockClear()
-    vi.mocked(AccessibilityInfo.setAccessibilityFocus).mockClear()
+    mockAccessibility.announceForAccessibility.mockClear()
+    mockAccessibility.setAccessibilityFocus.mockClear()
     let releaseSpotlight!: () => void
     const spotlightHeld = new Promise<void>((resolve) => {
       releaseSpotlight = resolve
@@ -172,14 +172,14 @@ export function registerCommunitySpotlightFocusCases() {
     await waitFor(() => expect(feedReads).toBe(1))
     await frames(3)
     expect(screen.getByTestId('screen-placeholder')).toBeVisible()
-    expect(AccessibilityInfo.setAccessibilityFocus).not.toHaveBeenCalled()
+    expect(mockAccessibility.setAccessibilityFocus).not.toHaveBeenCalled()
     expect(announcementsOf(ANNOUNCE_FOCUSED)).toHaveLength(0)
 
     act(() => releaseSpotlight())
 
     const rank = await screen.findByTestId('community-card-title-spot-2')
     await waitFor(() =>
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenLastCalledWith(
+      expect(mockAccessibility.setAccessibilityFocus).toHaveBeenLastCalledWith(
         handles.get(rank)
       )
     )
@@ -273,7 +273,7 @@ export function registerCommunitySpotlightFocusCases() {
         })
     )
     const handles = iosFocusHandles()
-    vi.mocked(AccessibilityInfo.setAccessibilityFocus).mockClear()
+    mockAccessibility.setAccessibilityFocus.mockClear()
     const startedAt = Date.now()
     let now = startedAt
     const dateNow = vi.spyOn(Date, 'now').mockImplementation(() => now)
@@ -316,15 +316,15 @@ export function registerCommunitySpotlightFocusCases() {
 
       expect(screen.queryByTestId('screen-placeholder')).toBeNull()
       await waitFor(() =>
-        expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledWith(
+        expect(mockAccessibility.setAccessibilityFocus).toHaveBeenCalledWith(
           handles.get(notice)
         )
       )
       expect(notice).toBeVisible()
       expect(
-        vi
-          .mocked(AccessibilityInfo.setAccessibilityFocus)
-          .mock.calls.filter(([handle]) => handle === handles.get(notice))
+        mockAccessibility.setAccessibilityFocus.mock.calls.filter(
+          ([handle]) => handle === handles.get(notice)
+        )
       ).toHaveLength(1)
     } finally {
       vi.useRealTimers()
@@ -335,14 +335,14 @@ export function registerCommunitySpotlightFocusCases() {
 
   it('6.7-MOB-020 an entry present takes focus with one announcement and the params clear', async () => {
     const handles = iosFocusHandles()
-    vi.mocked(AccessibilityInfo.announceForAccessibility).mockClear()
+    mockAccessibility.announceForAccessibility.mockClear()
     routing.router.setParams.mockClear()
     serveSpotlight(() => page())
     setMockParams(teaserIntent('spot-2', 'token-020'))
     await render(<CommunityScreen />)
     const rank = await screen.findByTestId('community-card-title-spot-2')
     await waitFor(() =>
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenLastCalledWith(
+      expect(mockAccessibility.setAccessibilityFocus).toHaveBeenLastCalledWith(
         handles.get(rank)
       )
     )
@@ -382,7 +382,7 @@ export function registerCommunitySpotlightFocusCases() {
   ] as const)(
     '6.7-MOB-021 a module %s focuses the target notice and never the invalid banner',
     async (_name, respond) => {
-      vi.mocked(AccessibilityInfo.announceForAccessibility).mockClear()
+      mockAccessibility.announceForAccessibility.mockClear()
       serveSpotlight(respond)
       setMockParams(teaserIntent('spot-2', `token-021-${_name}`))
       await render(<CommunityScreen />)
@@ -400,7 +400,7 @@ export function registerCommunitySpotlightFocusCases() {
         })
     )
     const handles = iosFocusHandles()
-    vi.mocked(AccessibilityInfo.setAccessibilityFocus).mockClear()
+    mockAccessibility.setAccessibilityFocus.mockClear()
     const startedAt = Date.now()
     let now = startedAt
     const dateNow = vi.spyOn(Date, 'now').mockImplementation(() => now)
@@ -425,12 +425,12 @@ export function registerCommunitySpotlightFocusCases() {
       const notice = await screen.findByTestId('deep-link-info-banner-message')
       expect(notice.getAttribute('aria-label')).toBe(DESTINATION_UNAVAILABLE)
       await waitFor(() =>
-        expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenLastCalledWith(
+        expect(mockAccessibility.setAccessibilityFocus).toHaveBeenLastCalledWith(
           handles.get(notice)
         )
       )
       // The module recovers later; the intent is consumed, so focus stays put.
-      const focus = vi.mocked(AccessibilityInfo.setAccessibilityFocus)
+      const focus = mockAccessibility.setAccessibilityFocus
       const focusCount = focus.mock.calls.length
       await waitFor(() => expect(release).toBeTypeOf('function'))
       release!()
@@ -463,16 +463,16 @@ export function registerCommunitySpotlightFocusCases() {
 
   it('6.7-MOB-024 a repeated token moves no focus; a fresh token focuses again', async () => {
     const handles = iosFocusHandles()
-    vi.mocked(AccessibilityInfo.announceForAccessibility).mockClear()
+    mockAccessibility.announceForAccessibility.mockClear()
     serveSpotlight(() => page())
     setMockParams(teaserIntent('spot-1', 'token-024-a'))
     const view = await render(<CommunityScreen />)
     const rank = await screen.findByTestId('community-card-title-spot-1')
     await waitFor(() => expect(announcementsOf(ANNOUNCE_FOCUSED)).toHaveLength(1))
     const focusCalls = () =>
-      vi
-        .mocked(AccessibilityInfo.setAccessibilityFocus)
-        .mock.calls.filter(([handle]) => handle === handles.get(rank)).length
+      mockAccessibility.setAccessibilityFocus.mock.calls.filter(
+        ([handle]) => handle === handles.get(rank)
+      ).length
     // Focus moves on the next frame; count only once it has.
     await waitFor(() => expect(focusCalls()).toBeGreaterThan(0))
     const afterFirst = focusCalls()
@@ -510,7 +510,7 @@ export function registerCommunitySpotlightFocusCases() {
     release!()
     const rank = await screen.findByTestId('community-card-title-spot-2')
     await waitFor(() =>
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenLastCalledWith(
+      expect(mockAccessibility.setAccessibilityFocus).toHaveBeenLastCalledWith(
         handles.get(rank)
       )
     )
@@ -524,19 +524,18 @@ export function registerCommunitySpotlightFocusCases() {
       syncs.push(this)
     })
     const handles = iosFocusHandles()
-    vi.mocked(AccessibilityInfo.announceForAccessibility).mockClear()
-    vi.mocked(AccessibilityInfo.setAccessibilityFocus).mockClear()
+    mockAccessibility.announceForAccessibility.mockClear()
+    mockAccessibility.setAccessibilityFocus.mockClear()
     serveSpotlight(() => page())
     setMockParams(teaserIntent('spot-1', 'token-026'))
     await render(<CommunityScreen />)
     const rank = await screen.findByTestId('community-card-title-spot-1')
     await waitFor(() =>
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledWith(
+      expect(mockAccessibility.setAccessibilityFocus).toHaveBeenCalledWith(
         handles.get(rank)
       )
     )
-    const focusedBefore = vi.mocked(AccessibilityInfo.setAccessibilityFocus).mock.calls
-      .length
+    const focusedBefore = mockAccessibility.setAccessibilityFocus.mock.calls.length
     expect(announcementsOf(ANNOUNCE_FOCUSED)).toHaveLength(1)
 
     // Access verification lapses, then recovers: the module unmounts and mounts.
@@ -552,9 +551,7 @@ export function registerCommunitySpotlightFocusCases() {
         await new Promise((resolve) => requestAnimationFrame(resolve))
       })
     expect(announcementsOf(ANNOUNCE_FOCUSED)).toHaveLength(1)
-    expect(vi.mocked(AccessibilityInfo.setAccessibilityFocus).mock.calls).toHaveLength(
-      focusedBefore
-    )
+    expect(mockAccessibility.setAccessibilityFocus.mock.calls).toHaveLength(focusedBefore)
   })
 
   // The Home tab and Android back both reach Community as the same navigation
@@ -568,8 +565,8 @@ export function registerCommunitySpotlightFocusCases() {
         })
     )
     iosFocusHandles()
-    vi.mocked(AccessibilityInfo.announceForAccessibility).mockClear()
-    vi.mocked(AccessibilityInfo.setAccessibilityFocus).mockClear()
+    mockAccessibility.announceForAccessibility.mockClear()
+    mockAccessibility.setAccessibilityFocus.mockClear()
     setMockParams(teaserIntent('spot-1', 'token-027'))
     await render(<CommunityScreen />)
     await waitFor(() => expect(release).toBeTypeOf('function'))
@@ -588,7 +585,7 @@ export function registerCommunitySpotlightFocusCases() {
       })
     expect(announcementsOf(ANNOUNCE_FOCUSED)).toHaveLength(0)
     expect(screen.queryByTestId('community-card-title-spot-1')).toBeNull()
-    expect(AccessibilityInfo.setAccessibilityFocus).not.toHaveBeenCalled()
+    expect(mockAccessibility.setAccessibilityFocus).not.toHaveBeenCalled()
     expect(screen.queryByTestId('deep-link-info-banner')).toBeNull()
   })
 
@@ -604,7 +601,7 @@ export function registerCommunitySpotlightFocusCases() {
       return HttpResponse.error()
     })
     iosFocusHandles()
-    vi.mocked(AccessibilityInfo.setAccessibilityFocus).mockClear()
+    mockAccessibility.setAccessibilityFocus.mockClear()
     const startedAt = Date.now()
     let now = startedAt
     const dateNow = vi.spyOn(Date, 'now').mockImplementation(() => now)
@@ -627,7 +624,7 @@ export function registerCommunitySpotlightFocusCases() {
           await new Promise((resolve) => requestAnimationFrame(resolve))
         })
       expect(screen.queryByTestId('deep-link-info-banner')).toBeNull()
-      expect(AccessibilityInfo.setAccessibilityFocus).not.toHaveBeenCalled()
+      expect(mockAccessibility.setAccessibilityFocus).not.toHaveBeenCalled()
     } finally {
       vi.useRealTimers()
       dateNow.mockRestore()
@@ -636,7 +633,7 @@ export function registerCommunitySpotlightFocusCases() {
 
   it('6.7-MOB-051 an intent that arrives while Community is still blurred focuses the entry once the screen takes focus', async () => {
     const handles = iosFocusHandles()
-    vi.mocked(AccessibilityInfo.announceForAccessibility).mockClear()
+    mockAccessibility.announceForAccessibility.mockClear()
     serveSpotlight(() => page())
     setMockParams({})
     const view = await render(<CommunityScreen />)
@@ -652,7 +649,7 @@ export function registerCommunitySpotlightFocusCases() {
     act(() => screenFocus.set(true))
     const rank = await screen.findByTestId('community-card-title-spot-2')
     await waitFor(() =>
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenLastCalledWith(
+      expect(mockAccessibility.setAccessibilityFocus).toHaveBeenLastCalledWith(
         handles.get(rank)
       )
     )
@@ -681,18 +678,15 @@ export function registerCommunitySpotlightFocusCases() {
     await render(<CommunityScreen />)
     await screen.findByTestId('deep-link-info-banner-message')
     await waitFor(() =>
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalled()
+      expect(mockAccessibility.setAccessibilityFocus).toHaveBeenCalled()
     )
-    const afterNotice = vi.mocked(AccessibilityInfo.setAccessibilityFocus).mock.calls
-      .length
+    const afterNotice = mockAccessibility.setAccessibilityFocus.mock.calls.length
 
     // Away and back: the notice still shows, and focus stays where the member is.
     act(() => screenFocus.set(false))
     act(() => screenFocus.set(true))
     await frames(5)
-    expect(vi.mocked(AccessibilityInfo.setAccessibilityFocus).mock.calls).toHaveLength(
-      afterNotice
-    )
+    expect(mockAccessibility.setAccessibilityFocus.mock.calls).toHaveLength(afterNotice)
   })
 
   it('6.7-MOB-041 an identity change while the destination is pending moves no focus and shows no notice', async () => {
@@ -707,8 +701,8 @@ export function registerCommunitySpotlightFocusCases() {
         })
     )
     iosFocusHandles()
-    vi.mocked(AccessibilityInfo.announceForAccessibility).mockClear()
-    vi.mocked(AccessibilityInfo.setAccessibilityFocus).mockClear()
+    mockAccessibility.announceForAccessibility.mockClear()
+    mockAccessibility.setAccessibilityFocus.mockClear()
     const previousMember = mobileApplicationUserId()
     setMobileApplicationUserId('member-a')
     try {
@@ -723,7 +717,7 @@ export function registerCommunitySpotlightFocusCases() {
       await frames(5)
       expect(announcementsOf(ANNOUNCE_FOCUSED)).toHaveLength(0)
       expect(screen.queryByTestId('community-card-title-spot-1')).toBeNull()
-      expect(AccessibilityInfo.setAccessibilityFocus).not.toHaveBeenCalled()
+      expect(mockAccessibility.setAccessibilityFocus).not.toHaveBeenCalled()
       expect(screen.queryByTestId('deep-link-info-banner')).toBeNull()
     } finally {
       setMobileApplicationUserId(previousMember)

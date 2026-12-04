@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 58: Production status and nightly health, production follow-ups.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#production-follow-ups-after-the-project-close
 // Learning path Step 43: Realtime engagement and push notifications.
@@ -12,34 +14,48 @@ import type {
   ExpoPushTokenOptions,
 } from 'expo-notifications'
 import { server } from '../test-utils/msw/server'
-const device = vi.hoisted(() => ({
-  owner: 'member-a' as string | null,
-  granted: true,
-  transferDuringToken: false,
-  storage: new Map<string, string>(),
-  tokenDelay: 0,
-  tokenHook: undefined as
-    | ((options: ExpoPushTokenOptions) => Promise<{ data: string }>)
-    | undefined,
-  rotation: undefined as ((token: DevicePushToken) => void) | undefined,
-  permissionHook: undefined as (() => Promise<{ granted: boolean }>) | undefined,
-  requestGranted: false,
-  requests: 0,
-  platform: 'ios',
-  handler: undefined as
-    | undefined
-    | { handleNotification: (notification: Notification) => Promise<unknown> },
-  response: undefined as undefined | ((value: NotificationResponse) => void),
-  startup: null as NotificationResponse | null,
-  startupError: false,
-  lifecycle: undefined as undefined | ((state: string) => void),
-  auth: undefined as undefined | (() => void),
-  logout: undefined as undefined | ((token?: string) => Promise<void>),
-  removals: vi.fn(),
-  clearResponse: vi.fn().mockResolvedValue(undefined),
-  channel: vi.fn().mockResolvedValue(undefined),
-}))
+const device = vi.hoisted(() => {
+  const state = {
+    owner: 'member-a' as string | null,
+    granted: true,
+    transferDuringToken: false,
+    storage: new Map<string, string>(),
+    tokenDelay: 0,
+    tokenHook: undefined as
+      | ((options: ExpoPushTokenOptions) => Promise<{ data: string }>)
+      | undefined,
+    rotation: undefined as ((token: DevicePushToken) => void) | undefined,
+    permissionHook: undefined as (() => Promise<{ granted: boolean }>) | undefined,
+    requestGranted: false,
+    requests: 0,
+    platform: 'ios',
+    handler: undefined as
+      | undefined
+      | { handleNotification: (notification: Notification) => Promise<unknown> },
+    response: undefined as undefined | ((value: NotificationResponse) => void),
+    startup: null as NotificationResponse | null,
+    startupError: false,
+    lifecycle: undefined as undefined | ((state: string) => void),
+    auth: undefined as undefined | (() => void),
+    logout: undefined as undefined | ((token?: string) => Promise<void>),
+    removals: vi.fn(),
+    clearResponse: vi.fn().mockResolvedValue(undefined),
+    channel: vi.fn().mockResolvedValue(undefined),
+  }
+  // Metro executes this load during native bootstrap. The browser supplies that boundary.
+  const browser = globalThis as { require?: (name: string) => unknown }
+  const originalRequire = browser.require
+  browser.require = (name: string) =>
+    name === 'expo-notifications'
+      ? {
+          setNotificationHandler: (value: typeof state.handler) =>
+            (state.handler = value),
+        }
+      : originalRequire?.(name)
+  return state
+})
 vi.mock('expo-constants', () => ({
+  AppOwnership: { Expo: 'expo' },
   default: { easConfig: { projectId: 'isolated-test-project' } },
 }))
 vi.mock('react-native', () => ({
@@ -70,9 +86,6 @@ vi.mock('expo-crypto', () => ({
   randomUUID: () => '63100000-0000-4000-8000-000000000001',
 }))
 vi.mock('expo-notifications', () => ({
-  setNotificationHandler: (value: typeof device.handler) => {
-    device.handler = value
-  },
   addNotificationResponseReceivedListener: (callback: typeof device.response) => {
     device.response = callback
     return { remove: device.removals }
@@ -118,17 +131,16 @@ vi.mock('./mobile-auth', () => ({
 }))
 import {
   enableNativeCommunityNotifications,
-  isModerationSlaPush,
   reconcileNativeRegistration,
   startNativeNotifications,
 } from './native-notifications'
+import { isModerationSlaPush } from './native-notification-policy.native'
 let patches = 0
 let registrations = 0
 beforeEach(() => {
   device.platform = 'ios'
   device.startup = null
   device.startupError = false
-  device.handler = undefined
   device.owner = 'member-a'
   device.granted = true
   device.transferDuringToken = false
@@ -333,6 +345,18 @@ const responseFor = (data: unknown) =>
   }) as NotificationResponse
 
 describe('native OS response, cleanup and revocation boundaries', () => {
+  it('installs the foreground handler before starting response listeners and keeps it after cleanup', async () => {
+    device.owner = null
+    const handler = device.handler
+    expect(handler).toBeDefined()
+    const close = await startNativeNotifications({ ready: () => true, open: vi.fn() })
+    close()
+    expect(device.handler).toBe(handler)
+    await expect(
+      handler!.handleNotification(responseFor(notificationData()).notification)
+    ).resolves.toMatchObject({ shouldShowBanner: true, shouldPlaySound: false })
+  })
+
   it('buffers cold response until authenticated readiness, deduplicates and detaches every listener', async () => {
     device.owner = null
     device.startup = responseFor(notificationData())
@@ -365,7 +389,7 @@ describe('native OS response, cleanup and revocation boundaries', () => {
     expect(open).toHaveBeenCalledTimes(1)
     expect(device.clearResponse).toHaveBeenCalledTimes(1)
     close()
-    expect(device.handler).toBeNull()
+    expect(device.handler).toBeDefined()
     expect(device.removals).toHaveBeenCalledTimes(5)
     expect(removeReady).toHaveBeenCalledTimes(1)
     device.rotation!({ type: 'ios', data: 'late' })
@@ -388,7 +412,7 @@ describe('native OS response, cleanup and revocation boundaries', () => {
       startNativeNotifications({ ready: () => true, open: vi.fn() })
     ).rejects.toThrow('startup unavailable')
     expect(device.removals).toHaveBeenCalledTimes(5)
-    expect(device.handler).toBeNull()
+    expect(device.handler).toBeDefined()
   })
   it('reconciles on foreground and owner notification, while background does no registration', async () => {
     device.owner = null

@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 118: GitHub Actions cache budget (carry items 3 and 6).
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 //
@@ -18,10 +20,13 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, test } from 'node:test'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8')
+const mobile = fileURLToPath(new URL('../../apps/mobile/package.json', import.meta.url))
+const requireMobile = createRequire(mobile)
 
 describe('the development client ships without its floating Tools button', () => {
   test('app.json configures expo-dev-client with toolsButton false', () => {
@@ -32,17 +37,34 @@ describe('the development client ships without its floating Tools button', () =>
     assert.deepEqual(devClient, [['expo-dev-client', { toolsButton: false }]])
   })
 
-  test('the installed plugin turns that option into the native setting on both platforms', () => {
-    // expo-dev-client hands its props to expo-dev-launcher's plugin. A plugin upgrade that renames
-    // the option would otherwise drop it without an error, and the button would come back.
-    const passThrough = read('node_modules/expo-dev-client/plugin/build/withDevClient.js')
-    assert.match(passThrough, /\(0, app_plugin_1\.default\)\(config, props\)/)
-    const launcher = read(
-      'node_modules/expo-dev-launcher/plugin/build/withDevLauncher.js'
+  test('the installed plugin turns that option into the native setting on both platforms', async () => {
+    const { withStaticPlugin } = requireMobile('expo/config-plugins')
+    const projectRoot = path.dirname(mobile)
+    const config = withStaticPlugin(
+      { name: 'Tools Fixture', slug: 'tools-fixture', _internal: { projectRoot } },
+      { plugin: ['expo-dev-client', { toolsButton: false, addGeneratedScheme: false }] }
     )
-    assert.match(launcher, /props\.ios\?\.toolsButton \?\? props\.toolsButton/)
-    assert.match(launcher, /props\.android\?\.toolsButton \?\? props\.toolsButton/)
-    assert.equal(launcher.split("'EXDevMenuShowFloatingActionButton'").length - 1, 2)
+    const request = { projectRoot, projectName: 'ToolsFixture' }
+    const ios = await config.mods.ios.infoPlist({
+      ...config,
+      modRequest: { ...request, platform: 'ios' },
+      modResults: {},
+    })
+    const android = await config.mods.android.manifest({
+      ...config,
+      modRequest: { ...request, platform: 'android' },
+      modResults: {
+        manifest: { application: [{ $: { 'android:name': '.MainApplication' } }] },
+      },
+    })
+    const key = 'EXDevMenuShowFloatingActionButton'
+    assert.equal(ios.modResults[key], false)
+    assert.deepEqual(
+      android.modResults.manifest.application[0]['meta-data'].filter(
+        (entry) => entry.$['android:name'] === key
+      ),
+      [{ $: { 'android:name': key, 'android:value': 'false' } }]
+    )
   })
 })
 

@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -72,6 +74,23 @@ test('the lane exports the composite action variables plus REDIS_URL', () => {
       'REDIS_URL=redis://127.0.0.1:6400',
     ]
   )
+})
+
+test('native auth keeps its ephemeral keys and exports only the admitted public alias as an extra', () => {
+  const publicFixtureAlias = 'sb_publishable_cc68_fixture_' + 'a'.repeat(64)
+  const resolved = exportedEnvironment({
+    anonKey: 'runtime-anon',
+    serviceRoleKey: 'runtime-service',
+    redisPort: 6400,
+    publicFixtureAlias,
+  })
+  assert.deepEqual(resolved, [
+    'SUPABASE_URL=http://127.0.0.1:54321',
+    'SUPABASE_ANON_KEY=runtime-anon',
+    'SUPABASE_SERVICE_ROLE_KEY=runtime-service',
+    'REDIS_URL=redis://127.0.0.1:6400',
+    `CC68_PUBLIC_FIXTURE_ADMITTED=${publicFixtureAlias}`,
+  ])
 })
 
 test('the fixed ports are the ones the share-card scripts resolve on a native lane', async () => {

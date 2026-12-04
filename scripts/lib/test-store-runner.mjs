@@ -77,9 +77,18 @@ export async function waitForTestStoreMetroPort(port, { timeoutMs = 3_000 } = {}
 export async function runJourney({ steps, io, server, platform, appId, metroEnv }) {
   const records = []
   const context = {}
+  let hostServerStateRecovery
+  const recoveryEvidence = () =>
+    hostServerStateRecovery ? { hostServerStateRecovery } : {}
+
+  const readDirectState = async (stage) => {
+    const state = await io.serverState(stage)
+    hostServerStateRecovery = state.hostServerStateRecovery
+    return state
+  }
 
   const unpaid = async (stage) => {
-    const state = await io.serverState(stage)
+    const state = await readDirectState(stage)
     assertServerUnpaid(state)
     return { subscription: state.subscription.status, access: state.access.source }
   }
@@ -101,7 +110,7 @@ export async function runJourney({ steps, io, server, platform, appId, metroEnv 
     }
   }
   const stillPaid = async (stage) => {
-    const state = await io.serverState(stage)
+    const state = await readDirectState(stage)
     assertServerPaid(state)
     assertEntitlementPreserved(context.paid, state.subscription)
     return { entitlementDelivered: true, subscription: pick(state.subscription) }
@@ -239,11 +248,12 @@ export async function runJourney({ steps, io, server, platform, appId, metroEnv 
 
   for (const step of steps) {
     const handler = handlers[step]
+    hostServerStateRecovery = undefined
     try {
       if (!handler) throw new Error(`test_store_step_unknown: ${step}`)
       await io.setPolicy(refreshPolicyFor(step))
       const details = await handler()
-      records.push(evidenceRecord({ step, server, ...details }))
+      records.push(evidenceRecord({ step, server, ...details, ...recoveryEvidence() }))
     } catch (error) {
       records.push(
         evidenceRecord({
@@ -252,6 +262,7 @@ export async function runJourney({ steps, io, server, platform, appId, metroEnv 
           pass: false,
           error: error.code ?? redactMessage(String(error.message).split(':')[0]),
           message: redactMessage(error.message),
+          ...recoveryEvidence(),
           // A failed flow's Maestro tail and screen, already redacted (flowFailureEvidence).
           ...(error.diagnostics ? { diagnostics: error.diagnostics } : {}),
         })

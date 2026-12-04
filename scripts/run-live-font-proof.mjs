@@ -13,7 +13,7 @@
 //     [--label sdk54-release] [--app-id com.couturecast.story68] [--scale-path settings|in-place]
 //     [--timezone America/Chicago] [--harness _bmad-output/test-artifacts/story-6-8/runtime]
 //   --timezone pins the Android device's timezone before the first capture (default: the one the
-//   approved residual entries were captured in) and puts the previous one back at the end. An iOS
+//   proof fixtures use) and puts the previous one back at the end. An iOS
 //   simulator follows the host, so the run records the host's and fails on any other.
 //   --harness is the Story 6.8 harness dir (default: CC68_HARNESS_DIR, else the runtime dir
 //   scripts/run-story68-native.mjs uses). Before the first capture the run ages the harness
@@ -54,8 +54,6 @@ import {
 import {
   aggregateVerdict,
   numericScale,
-  proofDirInRepo,
-  proposedBaselines,
   runScreenJourney,
   SCALES,
   SCREENS,
@@ -78,9 +76,9 @@ import { requiredMounts, textProbeSummary } from './lib/live-font-scale-proof.mj
 import { assertTextProbeLinked, createTextProbe } from './lib/live-font-text-probe.mjs'
 import {
   CAPTURE_HASHES,
+  GIT_SHA,
   captureHashes,
-  createVolatileProofCheck,
-} from './lib/live-font-volatile-proof.mjs'
+} from './lib/live-font-capture-hashes.mjs'
 import {
   scopeCommunityFeed,
   scopesCommunityFeed,
@@ -90,12 +88,6 @@ import { androidAdbBinary } from './lib/android-adb-binary.mjs'
 import { screencapPng } from './lib/live-font-screencap.mjs'
 import { lightStatusBar, statusBarBounds } from './lib/status-bar-appearance.mjs'
 import { createSyncMaestro } from './lib/maestro-driver-sync.mjs'
-
-// Loaded by URL: the manifest module is a recorded input of the leg (evidence-manifest.mjs lists
-// it as a path), and its own literals name every other leg's harness, which this leg does not read.
-const { changedInputs, writeManifest } = await import(
-  new URL('./lib/evidence-manifest.mjs', import.meta.url).href
-)
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const argv = process.argv.slice(2)
@@ -248,15 +240,22 @@ async function changeLiveScale(scale) {
   }
 }
 
-function pid() {
+function pid(timeout) {
   if (platform === 'android') return adb('shell', 'pidof', appId).trim() || undefined
-  const line = run('xcrun', ['simctl', 'spawn', device, 'launchctl', 'list'])
+  const line = run('xcrun', ['simctl', 'spawn', device, 'launchctl', 'list'], { timeout })
     .split('\n')
     .find((entry) => entry.includes(`UIKitApplication:${appId}`))
-  return line?.trim().split(/\s+/)[0]
+  if (!line) return undefined
+  const value = line.trim().split(/\s+/)[0]
+  if (value === '-') return undefined
+  if (!/^[1-9]\d*$/.test(value)) throw new Error('live_font_ios_pid_unreadable')
+  return value
 }
-function nativeIdentity() {
-  if (platform !== 'android') return {}
+function nativeIdentity(textProbe) {
+  if (platform === 'ios') {
+    const { scene, window } = textProbe?.foreground ?? {}
+    return { scene, window }
+  }
   let onCreate
   try {
     onCreate = countOnCreate(
@@ -297,6 +296,7 @@ function screenshot(name) {
     fs.writeFileSync(file, screencapPng(shot, name), { mode: 0o600 })
   } else run('xcrun', ['simctl', 'io', device, 'screenshot', file])
 }
+const persistedCaptures = new Set()
 function persist(capture) {
   fs.writeFileSync(
     path.join(out, `${capture.file}.json`),
@@ -305,6 +305,7 @@ function persist(capture) {
       mode: 0o600,
     }
   )
+  persistedCaptures.add(capture.file)
 }
 
 async function makeCapture(screenName, stage, scale) {
@@ -343,7 +344,7 @@ async function makeCapture(screenName, stage, scale) {
     environment: flat.environment,
     volatileDropped: flat.volatileDropped,
     pid: pid(),
-    identity: { root: rootIdentity(flat.markers), ...nativeIdentity() },
+    identity: { root: rootIdentity(flat.markers), ...nativeIdentity(answer) },
     nodes: flat.nodes,
     controls: flat.controls,
     window: windowBounds(tree),
@@ -620,7 +621,7 @@ function waitForTabs() {
 }
 
 const androidRouteRecoveries = []
-function launch() {
+async function launch() {
   if (platform === 'android') {
     coldStartAndroid()
     let initialPid
@@ -646,13 +647,21 @@ function launch() {
       relaunch: coldStartAndroid,
     })
   }
-  startLaunchRecord()
   // simctl terminate exits nonzero when there is no running app.
   spawnSync('xcrun', ['simctl', 'terminate', device, appId], {
     timeout: 60_000,
     killSignal: 'SIGKILL',
   })
-  run('xcrun', ['simctl', 'launch', device, appId])
+  const deadline = Date.now() + 5000
+  for (;;) {
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) throw new Error('live_font_ios_app_did_not_stop')
+    if (!pid(remaining)) break
+    await pause(250)
+  }
+  startLaunchRecord()
+  if (build === 'debug') run('xcrun', ['simctl', 'openurl', device, DEV_CLIENT_LINK])
+  else run('xcrun', ['simctl', 'launch', device, appId])
   return waitForTabs()
 }
 
@@ -675,7 +684,7 @@ function deviceIo(name) {
   return {
     cold: async (scale) => {
       setScale(scale)
-      launch()
+      await launch()
       maestro(flow)
       await scrollToTop(name)
       return captureFullText(await settle(name, 'cold', scale))
@@ -813,7 +822,7 @@ async function proveConfigChange(name, kind) {
   if (!change) throw new Error(`live_font_unknown_config_change:${kind}`)
   const prior = change.read()
   setScale(SCALES[platform].base)
-  launch()
+  await launch()
   maestro(SCREENS[name].flow)
   const before = await settle(name, 'before', SCALES[platform].base)
   try {
@@ -849,14 +858,6 @@ async function proveConfigChange(name, kind) {
     change.restore(prior)
   }
 }
-
-const residualBaselineFile = JSON.parse(
-  fs.readFileSync(
-    path.join(root, 'scripts/lib/fixtures/live-font-residual-baselines.json'),
-    'utf8'
-  )
-)
-const residualBaselines = residualBaselineFile.entries
 
 /** One statement against the harness database, bounded, resolving to its row count. */
 async function harnessQuery(url, sql, params) {
@@ -962,7 +963,7 @@ try {
   // stops with live_font_probe_not_linked. Before the loop (PR 237 review P1), so no screen's own
   // catch, a failed read-version included, can skip it; the outer catch writes the report. The
   // Android receiver registers only in a running app, so that check launches it first.
-  if (platform === 'android') launch()
+  if (platform === 'android') await launch()
   assertTextProbeLinked({ platform, device, appId, adbBinary, androidApi })
   for (const name of screens) {
     activeVolatile = screenVolatileRegions(name, platform)
@@ -975,7 +976,7 @@ try {
     // opens to, before any screen's flow (a modal can hide the root's markers).
     if (steps.includes('read-version')) {
       try {
-        launch()
+        await launch()
         reactNativeVersion = readEnvironment(
           flattenHierarchy(hierarchy(), { platform, volatile: activeVolatile })
         ).reactNativeVersion
@@ -1021,27 +1022,7 @@ try {
         platform,
         androidApi,
         name,
-        reactNativeVersion,
-        residualBaselines,
-        label: runLabel,
-        timezone: pinned.timezone,
-        weatherBanner: weather.weatherBanner,
         androidDensity,
-        // The inputs at a proof run's manifest sha, recomputed from git, against HEAD's.
-        volatileProofCheck: createVolatileProofCheck({
-          platform,
-          repoRoot: root,
-          changed: (sha) =>
-            changedInputs(
-              writeManifest({
-                leg: 'live-font',
-                rev: sha,
-                cwd: root,
-                requireClean: false,
-              }),
-              { cwd: root, requireClean: false }
-            ),
-        }),
       })
     } finally {
       await feed?.restore()
@@ -1057,6 +1038,27 @@ try {
   // A run that stops early still restores the device and writes its report.
   runError = { error: error.code ?? error.message.split(':')[0], message: error.message }
 }
+function writeCaptureEvidence() {
+  const head = spawnSync('git', ['rev-parse', 'HEAD'], {
+    cwd: root,
+    encoding: 'utf8',
+    timeout: 30_000,
+    killSignal: 'SIGKILL',
+  })
+  const sha = head.stdout?.trim()
+  if (head.status !== 0 || !GIT_SHA.test(sha ?? ''))
+    return { sha: null, error: 'live_font_git_head_unverified' }
+  try {
+    const manifest = captureHashes({ dir: out, sha, names: persistedCaptures })
+    fs.writeFileSync(path.join(out, CAPTURE_HASHES), JSON.stringify(manifest, null, 2), {
+      mode: 0o600,
+    })
+    return { sha }
+  } catch {
+    return { sha, error: 'live_font_capture_manifest_failed' }
+  }
+}
+
 let verdict
 guard.finish((restoreErrors) => {
   verdict = configChange
@@ -1084,10 +1086,15 @@ guard.finish((restoreErrors) => {
         ...restoreErrors.map(({ step, error }) => `restore ${step}: ${error}`),
       ],
     }
+  const provenance = writeCaptureEvidence()
+  if (provenance.error)
+    verdict = { pass: false, reasons: [provenance.error, ...verdict.reasons] }
   const report = {
     platform,
     device,
     build,
+    sha: provenance.sha,
+    runAttempt: process.env.GITHUB_RUN_ATTEMPT ?? null,
     timezone: pinned?.timezone ?? null,
     weatherBanner: weather?.weatherBanner ?? null,
     weatherAging: weather?.weatherAging ?? null,
@@ -1105,15 +1112,6 @@ guard.finish((restoreErrors) => {
     restoreErrors,
     results,
   }
-  // TEA ruling r48: every capture of the run bound by its sha256 under the run's HEAD, so a later
-  // volatile proof can name this run (live-font-volatile-proof.mjs).
-  const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' })
-  if (head.status === 0)
-    fs.writeFileSync(
-      path.join(out, CAPTURE_HASHES),
-      JSON.stringify(captureHashes({ dir: out, sha: head.stdout.trim(), fs }), null, 2),
-      { mode: 0o600 }
-    )
   fs.writeFileSync(
     path.join(out, 'live-font-report.json'),
     JSON.stringify(report, null, 2),
@@ -1121,21 +1119,6 @@ guard.finish((restoreErrors) => {
       mode: 0o600,
     }
   )
-  // Approval of a known residual is a reviewed diff: diff this file against
-  // scripts/lib/fixtures/live-font-residual-baselines.json and commit only entries that meet the
-  // six approval rules. Each proposed entry carries the run's timezone, its weather banner and its
-  // exact stale keys, and names its proof dir relative to the repository, so the captures can be
-  // found; a proof dir outside the repository (symlinks resolved) names none.
-  const proposed = proposedBaselines(residualBaselineFile, results, {
-    dir: proofDirInRepo(root, out),
-    weatherAging: weather?.weatherAging,
-  })
-  if (proposed)
-    fs.writeFileSync(
-      path.join(out, 'live-font-residual-baselines.proposed.json'),
-      `${JSON.stringify(proposed, null, 2)}\n`,
-      { mode: 0o600 }
-    )
   console.log(JSON.stringify({ verdict, wallSeconds: report.wallSeconds }))
 })
 if (runError) console.error(runError.message)

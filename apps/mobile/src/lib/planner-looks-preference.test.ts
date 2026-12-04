@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 97: Choose which times of day Plan shows.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-97-choose-which-times-of-day-plan-shows
 // Learning path Step 92: Looks per day.
@@ -9,6 +11,7 @@ const native = vi.hoisted(() => ({
   files: new Map<string, string>(),
   blockedReads: new Set<string>(),
   blockedWrites: new Set<string>(),
+  beforeWrite: vi.fn<(value: string) => Promise<void>>(),
   open: vi.fn(),
   read: vi.fn(),
 }))
@@ -36,7 +39,8 @@ vi.mock('expo-file-system', () => ({
       return native.files.get(this.uri) ?? ''
     }
 
-    write(value: string) {
+    async write(value: string) {
+      await native.beforeWrite(value)
       if (native.blockedWrites.has(this.uri)) throw new Error('write blocked')
       native.files.set(this.uri, value)
     }
@@ -65,6 +69,7 @@ describe('Planner time-of-day storage', () => {
     native.files.clear()
     native.blockedReads.clear()
     native.blockedWrites.clear()
+    native.beforeWrite.mockReset()
     native.open.mockClear()
     native.read.mockClear()
   })
@@ -86,7 +91,7 @@ describe('Planner time-of-day storage', () => {
     const first = await loadPlannerTimeSlotsPreference(OWNER_A)
     expect(first.slots).toEqual(['morning', 'midday'])
     expect(first.save).toBeDefined()
-    first.save?.(['morning', 'evening'])
+    await first.save?.(['morning', 'evening'])
     expect(native.files.get(FILE_A)).toBe('morning,evening')
     expect(native.files.get(LEGACY_FILE_A)).toBe('2')
     native.read.mockClear()
@@ -99,10 +104,43 @@ describe('Planner time-of-day storage', () => {
 
     const other = await loadPlannerTimeSlotsPreference(OWNER_B)
     expect(other.slots).toEqual(['morning'])
-    other.save?.(['midday'])
+    await other.save?.(['midday'])
     expect(native.files.get(FILE_B)).toBe('midday')
     expect((await loadPlannerTimeSlotsPreference(OWNER_B)).slots).toEqual(['midday'])
     expect(native.files.get(FILE_A)).toBe('morning,evening')
+  })
+
+  it('keeps the latest choice when writes from two handles overlap', async () => {
+    useIosStorage()
+    const first = await loadPlannerTimeSlotsPreference(OWNER_A)
+    const second = await loadPlannerTimeSlotsPreference(OWNER_A)
+    let notifyStarted: () => void = () => undefined
+    const started = new Promise<void>((resolve) => {
+      notifyStarted = resolve
+    })
+    let releaseFirstWrite: () => void = () => undefined
+    const firstWrite = new Promise<void>((resolve) => {
+      releaseFirstWrite = resolve
+    })
+    native.beforeWrite.mockImplementation((value) => {
+      if (value !== 'midday') return Promise.resolve()
+      notifyStarted()
+      return firstWrite
+    })
+
+    const earlier = first.save?.(['midday'])
+    await started
+    const later = second.save?.(['evening'])
+    const reopened = loadPlannerTimeSlotsPreference(OWNER_A)
+    await Promise.resolve()
+    const writesBeforeRelease = native.beforeWrite.mock.calls.slice()
+
+    releaseFirstWrite()
+    await Promise.all([earlier, later])
+    expect(writesBeforeRelease).toEqual([['midday']])
+    expect(native.beforeWrite.mock.calls).toEqual([['midday'], ['evening']])
+    expect(native.files.get(FILE_A)).toBe('evening')
+    expect((await reopened).slots).toEqual(['evening'])
   })
 
   it.each([
@@ -129,7 +167,7 @@ describe('Planner time-of-day storage', () => {
     const oversized = await loadPlannerTimeSlotsPreference(OWNER_A)
     expect(oversized.slots).toEqual(['morning'])
     expect(native.read).not.toHaveBeenCalled()
-    oversized.save?.(['evening'])
+    await oversized.save?.(['evening'])
     expect(native.files.get(FILE_A)).toBe('evening')
 
     native.blockedReads.add(FILE_A)
@@ -138,7 +176,7 @@ describe('Planner time-of-day storage', () => {
     const other = await loadPlannerTimeSlotsPreference(OWNER_B)
     expect(other.slots).toEqual(['midday'])
     native.blockedWrites.add(FILE_B)
-    expect(() => other.save?.(['morning', 'evening'])).toThrow('write blocked')
+    await expect(other.save?.(['morning', 'evening'])).rejects.toThrow('write blocked')
     expect(native.files.get(FILE_B)).toBe('midday')
     expect(native.files.get(FILE_A)).toBe('evening')
   })
@@ -152,7 +190,7 @@ describe('Planner time-of-day storage', () => {
     window.localStorage.setItem(KEY_A, 'invalid')
     const first = await loadPlannerTimeSlotsPreference(OWNER_A)
     expect(first.slots).toEqual(['morning'])
-    first.save?.(['evening'])
+    await first.save?.(['evening'])
     expect((await loadPlannerTimeSlotsPreference(OWNER_A)).slots).toEqual(['evening'])
     expect((await loadPlannerTimeSlotsPreference(OWNER_B)).slots).toEqual(['morning'])
 

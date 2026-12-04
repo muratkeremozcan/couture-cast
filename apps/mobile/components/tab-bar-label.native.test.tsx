@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
 //
@@ -20,9 +22,15 @@ vi.mock('react-native', async (original) => {
     ...actual,
     Platform: { ...actual.Platform, OS: 'android' },
     useWindowDimensions: () => ({ width: 400, height: 800, scale: 2.625, fontScale: 2 }),
-    Text: forwardRef<ReactNative.Text, ReactNative.TextProps>((props, ref) => {
+    Text: forwardRef<ReactNative.TextInstance, ReactNative.TextProps>((props, ref) => {
       captured.props.push(props)
-      return createElement(actual.Text, { ...props, ref })
+      // The fixture supplies native layout events. Do not also emit browser measurements.
+      return createElement(actual.Text, {
+        ...props,
+        onLayout: undefined,
+        onTextLayout: undefined,
+        ref,
+      })
     }),
   }
 })
@@ -38,7 +46,7 @@ const oneLine = (props: ReactNative.TextProps) =>
   act(() => props.onTextLayout!({ nativeEvent: { lines: [{ width: 50 }] } } as never))
 
 describe('6.15 tab bar label on a native platform', () => {
-  it('6.15-MOB-TAB-11 reports again only after a changed label settles', () => {
+  it('6.15-MOB-TAB-11 reports again only after a changed label settles', async () => {
     captured.props.length = 0
     const onHeight = vi.fn()
     const view = render(
@@ -47,9 +55,9 @@ describe('6.15 tab bar label on a native platform', () => {
       </TabBarLabel>
     )
     // Unsettled: a layout before the text layout reports nothing.
-    layout(latest('Today'), 40)
+    await layout(latest('Today'), 40)
     expect(onHeight).not.toHaveBeenCalled()
-    oneLine(latest('Today'))
+    await oneLine(latest('Today'))
     expect(onHeight).toHaveBeenLastCalledWith('Today', 40, 'below-icon')
 
     view.rerender(
@@ -59,9 +67,9 @@ describe('6.15 tab bar label on a native platform', () => {
     )
     onHeight.mockClear()
     // A new text starts unsettled: its first layout, which may be wrapped, is not reported.
-    layout(latest('Community'), 80)
+    await layout(latest('Community'), 80)
     expect(onHeight).not.toHaveBeenCalled()
-    oneLine(latest('Community'))
+    await oneLine(latest('Community'))
     expect(onHeight).toHaveBeenLastCalledWith('Community', 80, 'below-icon')
   })
 
@@ -82,7 +90,7 @@ describe('6.15 tab bar label on a native platform', () => {
     expect(sizing!.indicatorDrop).toBe(0)
   })
 
-  it('[7.11-NAT-004] at text scale 2 shrinks a wrapped label to 12 rendered px and no further, on two lines', () => {
+  it('[7.11-NAT-004] at text scale 2 shrinks a wrapped label to 12 rendered px and no further, on two lines', async () => {
     captured.props.length = 0
     render(
       <TabBarLabel color="rgb(1, 2, 3)" onHeight={vi.fn()}>
@@ -92,19 +100,19 @@ describe('6.15 tab bar label on a native platform', () => {
     // A label three times wider than its tab asks for a third of its size; the floor at scale 2
     // is half of 12 px, which the device draws at 12 px.
     for (let pass = 0; pass < 3; pass += 1)
-      act(() =>
+      await act(() =>
         latest('Community').onTextLayout!({
           nativeEvent: { lines: [{ width: 100 }, { width: 100 }, { width: 100 }] },
         } as never)
       )
     const props = latest('Community')
-    const fontSize = Number(StyleSheet.flatten(props.style).fontSize)
+    const fontSize = Number(StyleSheet.flatten(props.style)?.fontSize)
     expect(fontSize).toBe(6)
     expect(fontSize * 2).toBe(12)
     expect(props.numberOfLines).toBe(2)
   })
 
-  it('6.15-MOB-TAB-13 never reports the previous label height after a change', () => {
+  it('6.15-MOB-TAB-13 never reports the previous label height after a change', async () => {
     captured.props.length = 0
     const onHeight = vi.fn()
     const view = render(
@@ -112,8 +120,8 @@ describe('6.15 tab bar label on a native platform', () => {
         Today
       </TabBarLabel>
     )
-    layout(latest('Today'), 40)
-    oneLine(latest('Today'))
+    await layout(latest('Today'), 40)
+    await oneLine(latest('Today'))
     view.rerender(
       <TabBarLabel color="rgb(1, 2, 3)" onHeight={onHeight}>
         Community
@@ -121,9 +129,9 @@ describe('6.15 tab bar label on a native platform', () => {
     )
     onHeight.mockClear()
     // The text layout settles before this label's own layout: Home's 40 must not be reported.
-    oneLine(latest('Community'))
+    await oneLine(latest('Community'))
     expect(onHeight).not.toHaveBeenCalled()
-    layout(latest('Community'), 80)
+    await layout(latest('Community'), 80)
     expect(onHeight).toHaveBeenLastCalledWith('Community', 80, 'below-icon')
   })
 })

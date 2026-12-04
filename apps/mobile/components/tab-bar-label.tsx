@@ -19,12 +19,11 @@ import React, { useCallback, useRef, useState } from 'react'
 import {
   type ColorValue,
   type LayoutChangeEvent,
-  type NativeSyntheticEvent,
   PixelRatio,
   Platform,
   StyleSheet,
   Text,
-  type TextLayoutEventData,
+  type TextLayoutEvent,
   useWindowDimensions,
   View,
 } from 'react-native'
@@ -225,7 +224,7 @@ export function TabBarLabel({
   const base = position === 'beside-icon' ? styles.beside : styles.below
   // D3: iOS labels do not scale (Large Content Viewer), so they render at their own size.
   const floor = tabLabelFitFloor(base.fontSize, Platform.OS === 'ios' ? 1 : fontScale)
-  const onTextLayout = (event: NativeSyntheticEvent<TextLayoutEventData>) => {
+  const onTextLayout = (event: TextLayoutEvent) => {
     const next = nextTabLabelFit(
       fit,
       event.nativeEvent.lines.map((line) => line.width),

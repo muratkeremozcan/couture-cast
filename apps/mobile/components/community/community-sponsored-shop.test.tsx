@@ -48,6 +48,12 @@ vi.mock('@/src/analytics/mobile-analytics', async () =>
 // `accessibilityHint` and `accessibilityState` are native-only props that
 // react-native-web never writes to the DOM, so they are asserted where they are
 // handed over.
+const announceForAccessibilityMock = vi.hoisted(() =>
+  vi.fn<typeof ReactNativeModule.AccessibilityInfo.announceForAccessibility>()
+)
+const setAccessibilityFocusMock = vi.hoisted(() =>
+  vi.fn<typeof ReactNativeModule.AccessibilityInfo.setAccessibilityFocus>()
+)
 vi.mock('react-native', async (importOriginal) => {
   const actual = await importOriginal<typeof ReactNativeModule>()
   const RealPressable = actual.Pressable
@@ -60,15 +66,14 @@ vi.mock('react-native', async (importOriginal) => {
     Pressable: RecordingPressable,
     AccessibilityInfo: {
       ...actual.AccessibilityInfo,
-      announceForAccessibility: vi.fn(),
-      setAccessibilityFocus: vi.fn(),
+      announceForAccessibility: announceForAccessibilityMock,
+      setAccessibilityFocus: setAccessibilityFocusMock,
     },
   }
 })
 
 reactRef.createElement = createElement
 
-import { AccessibilityInfo } from 'react-native'
 import i18n, { initI18n } from '@/src/lib/i18n'
 import { server } from '@/src/test-utils/msw/server'
 import { mockAffiliateRedirectUrl } from '@/src/test-utils/msw/handlers'
@@ -179,7 +184,7 @@ describe('sponsored community CTA (Story 6.7b)', () => {
     openBrowserAsyncMock.mockResolvedValue({ type: 'dismiss' })
     captureMock.mockReset()
     pressableProps.clear()
-    vi.mocked(AccessibilityInfo.announceForAccessibility).mockClear()
+    announceForAccessibilityMock.mockClear()
   })
 
   afterEach(() => {
@@ -263,11 +268,11 @@ describe('sponsored community CTA (Story 6.7b)', () => {
         // The same element, still focused: nothing moved focus to the error.
         expect(screen.getByTestId('community-card-shop-post-a')).toBe(button)
         expect(document.activeElement).toBe(button)
-        expect(AccessibilityInfo.setAccessibilityFocus).not.toHaveBeenCalled()
+        expect(setAccessibilityFocusMock).not.toHaveBeenCalled()
         expect(
-          vi
-            .mocked(AccessibilityInfo.announceForAccessibility)
-            .mock.calls.filter(([text]) => text === error.textContent)
+          announceForAccessibilityMock.mock.calls.filter(
+            ([text]) => text === error.textContent
+          )
         ).toHaveLength(1)
 
         fail = false
@@ -302,9 +307,9 @@ describe('sponsored community CTA (Story 6.7b)', () => {
       // Story CC-7.10: busy is the aria prop now, so the DOM carries it.
       expect(button).toHaveAttribute('aria-busy', 'true')
       expect(
-        vi
-          .mocked(AccessibilityInfo.announceForAccessibility)
-          .mock.calls.filter(([text]) => text === 'Opening partner site')
+        announceForAccessibilityMock.mock.calls.filter(
+          ([text]) => text === 'Opening partner site'
+        )
       ).toHaveLength(1)
       await waitFor(() => expect(release).toBeDefined())
       act(() => release?.())

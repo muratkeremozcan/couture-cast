@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 30: Smart tagging and comfort metadata.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-30-smart-tagging-and-comfort-metadata
 // Learning path Step 58: Hosted wardrobe workers and manual tagging.
@@ -16,7 +18,7 @@ import type * as ReactNativeModule from 'react-native'
 import type * as EdgeToEdgeTestUtils from '@/src/test-utils/edge-to-edge-modal'
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
-import { AccessibilityInfo, findNodeHandle, Platform } from 'react-native'
+import { findNodeHandle, Platform } from 'react-native'
 import type { GarmentItemContract } from '@couture/api-client/contracts/http'
 import { MobileGarmentTaggingModal } from './garment-tagging-modal'
 import { dragFrom } from '@/src/test-utils/layer-swipe'
@@ -59,6 +61,8 @@ vi.mock('react-native-safe-area-context', async (importOriginal) => {
   )
   return { ...actual, useSafeAreaInsets: () => TEST_SAFE_AREA_INSETS }
 })
+const setAccessibilityFocus = vi.hoisted(() => vi.fn<(tag: number) => void>())
+
 vi.mock('react-native', async (importOriginal) => {
   const actual = await importOriginal<typeof ReactNativeModule>()
   const { recordModalProps } = await vi.importActual<typeof EdgeToEdgeTestUtils>(
@@ -68,7 +72,7 @@ vi.mock('react-native', async (importOriginal) => {
     ...actual,
     AccessibilityInfo: {
       ...actual.AccessibilityInfo,
-      setAccessibilityFocus: vi.fn(),
+      setAccessibilityFocus,
     },
     BackHandler: backHandler,
     findNodeHandle: vi.fn(),
@@ -196,7 +200,7 @@ describe('MobileGarmentTaggingModal Component', () => {
     })
 
     expect(findNodeHandle).toHaveBeenCalledOnce()
-    expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledWith(42)
+    expect(setAccessibilityFocus).toHaveBeenCalledWith(42)
   })
 
   it('fetches suggestions and pre-fills confident values when opened', async () => {
@@ -338,7 +342,7 @@ describe('MobileGarmentTaggingModal Component', () => {
   it('skips native accessibility focus when the title has no handle yet', () => {
     vi.useFakeTimers()
     Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true })
-    vi.mocked(findNodeHandle).mockReturnValue(null)
+    vi.mocked(findNodeHandle).mockReturnValue(undefined)
 
     render(
       <MobileGarmentTaggingModal
@@ -353,7 +357,7 @@ describe('MobileGarmentTaggingModal Component', () => {
       vi.advanceTimersByTime(150)
     })
 
-    expect(AccessibilityInfo.setAccessibilityFocus).not.toHaveBeenCalled()
+    expect(setAccessibilityFocus).not.toHaveBeenCalled()
   })
 
   /** Closing the sheet must hand focus back, or the reader lands at the page top. */
@@ -369,7 +373,7 @@ describe('MobileGarmentTaggingModal Component', () => {
       />
     )
     withoutInvoker.unmount()
-    expect(AccessibilityInfo.setAccessibilityFocus).not.toHaveBeenCalled()
+    expect(setAccessibilityFocus).not.toHaveBeenCalled()
 
     const withInvoker = render(
       <MobileGarmentTaggingModal
@@ -382,7 +386,7 @@ describe('MobileGarmentTaggingModal Component', () => {
     )
     withInvoker.unmount()
 
-    expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledWith(55)
+    expect(setAccessibilityFocus).toHaveBeenCalledWith(55)
   })
 
   /**
@@ -984,14 +988,14 @@ describe('MobileGarmentTaggingModal while the mode is pending (the response is h
     vi.useFakeTimers()
     Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true })
     vi.mocked(findNodeHandle).mockReturnValue(42)
-    vi.mocked(AccessibilityInfo.setAccessibilityFocus).mockClear()
+    setAccessibilityFocus.mockClear()
     const { suggestTagsFn, resolve } = held()
     renderHeld(suggestTagsFn)
 
     act(() => {
       vi.advanceTimersByTime(1000)
     })
-    expect(AccessibilityInfo.setAccessibilityFocus).not.toHaveBeenCalled()
+    expect(setAccessibilityFocus).not.toHaveBeenCalled()
 
     await act(async () => {
       resolve(createManualSuggestGarmentTagsDataFixture({ garmentId: 'g_123' }))
@@ -1001,8 +1005,8 @@ describe('MobileGarmentTaggingModal while the mode is pending (the response is h
       vi.advanceTimersByTime(150)
     })
 
-    expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledTimes(1)
-    expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledWith(42)
+    expect(setAccessibilityFocus).toHaveBeenCalledTimes(1)
+    expect(setAccessibilityFocus).toHaveBeenCalledWith(42)
   })
 
   it('keeps the close control on the neutral label in every state', async () => {

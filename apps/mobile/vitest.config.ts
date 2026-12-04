@@ -60,12 +60,54 @@ const reactNativeScreensWebVariant = {
   },
 }
 
+const expoCoreDirectory = packageDirectory('expo-modules-core')
+const expoCoreGlobal = path.join(expoCoreDirectory, 'src/ts-declarations/global.ts')
+const expoWebDirectories = ['expo-router', 'expo-asset'].map(packageDirectory)
+const relativeRequest = /^\.\.?\//
+const expoCoreGlobalImport = /^\.\.?\/ts-declarations\/global$/
+
+// SDK 58's browser entries need the same platform preference Expo Metro uses. Its
+// TypeScript-facing exports also reference declaration placeholders from compiled JS.
+function expoBrowserResolution(request: string, importer: string) {
+  if (
+    importer.startsWith(expoCoreDirectory + path.sep) &&
+    expoCoreGlobalImport.test(request)
+  )
+    return expoCoreGlobal
+  if (
+    !expoWebDirectories.some((directory) => importer.startsWith(directory + path.sep)) ||
+    !relativeRequest.test(request)
+  )
+    return undefined
+  const target = path.resolve(path.dirname(importer), request.replace(/\.js$/, ''))
+  return [target + '.web.js', target + '/index.web.js'].find(existsSync)
+}
+
+const expoBrowserVariant = {
+  name: 'couture:expo-browser-variant',
+  setup(build: Parameters<typeof reactNativeScreensWebVariant.setup>[0]) {
+    build.onResolve({ filter: relativeRequest }, ({ path: request, importer }) => {
+      const resolved = expoBrowserResolution(request, importer)
+      return resolved ? { path: resolved } : undefined
+    })
+  },
+}
+
 const mswServiceWorkerScript = resolveFromMobile('msw/mockServiceWorker.js')
 
 const isWatchMode = !process.argv.includes('run') && !process.argv.includes('--run')
 
 export default defineConfig({
   plugins: [
+    {
+      name: 'couture:expo-browser-variant',
+      enforce: 'pre',
+      resolveId(request, importer) {
+        return importer
+          ? expoBrowserResolution(request, importer.split('?')[0]!)
+          : undefined
+      },
+    },
     {
       // See expoLinearGradientWebView above. `expo-linear-gradient` is excluded from the
       // prebundle (optimizeDeps.exclude) so its own relative import reaches this hook.
@@ -160,7 +202,7 @@ export default defineConfig({
       loader: {
         '.js': 'jsx',
       },
-      plugins: [reactNativeScreensWebVariant],
+      plugins: [expoBrowserVariant, reactNativeScreensWebVariant],
     },
   },
   resolve: {
@@ -199,6 +241,14 @@ export default defineConfig({
         replacement: path.resolve(
           __dirname,
           './src/test-utils/mocks/react-native-libraries.js'
+        ),
+      },
+      {
+        // Expo LogBox reaches the native error reporter even in a browser dependency pass.
+        find: /^react-native\/Libraries\/Core\/ExceptionsManager$/,
+        replacement: path.resolve(
+          __dirname,
+          './src/test-utils/mocks/react-native-exceptions-manager.js'
         ),
       },
       {

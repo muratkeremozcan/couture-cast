@@ -12,9 +12,11 @@
 //
 // The base worktree is $RUNNER_TEMP/upgrade-base and the outputs go to $RUNNER_TEMP/upgrade;
 // UPGRADE_BASE_SHA names the base, CC68_HARNESS_DIR the head's Story 6.8 runtime. Plans:
-//   test-store-base       Android debug of the base, the paid install of the D15 over-install leg
+//   test-store-base, test-store-minified-base  Paid Android predecessors for D15
+//   ios-test-store-base, ios-test-store-candidate  Both iOS debug apps for the D15 legs
 //   android-d13, ios-d13  Retention predecessor builds from its worktree
-//   android-candidate, ios-candidate  The same candidate Release for retention and memory
+//   android-candidate, ios-candidate  Candidate Release builds for retention
+//   android-memory-candidate, ios-memory-candidate  Fresh candidate Release builds for memory
 //   android-memory-control, ios-memory-control  The pinned SDK 55 measurement control
 // No plan reads a RevenueCat secret: the Test Store key reaches the app only through Metro, at run
 // time (run-test-store-journey.mjs), and a Release build never sees it.
@@ -23,11 +25,17 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { command, runPlan } from '../lib/ci-command-plan.mjs'
+import {
+  IOS_POD_INSTALL,
+  nativeBuildCommand,
+  prebuildArgs,
+} from '../lib/story68-native-build.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const ANDROID_OUT = 'apps/mobile/android/app/build/outputs/apk'
 export const ANDROID_APKS = Object.freeze({
   debug: `${ANDROID_OUT}/debug/app-debug.apk`,
+  minifiedDebuggable: `${ANDROID_OUT}/minifiedDebuggable/app-minifiedDebuggable.apk`,
   release: `${ANDROID_OUT}/release/app-release.apk`,
 })
 export const IOS_DERIVED = Object.freeze({
@@ -40,11 +48,15 @@ export const IOS_HEAD_APP = path.join(IOS_DERIVED.head, IOS_APP)
 /** The outputs each plan leaves in UPGRADE_DIR, by role. */
 export const OUTPUTS = Object.freeze({
   'test-store-base': { baseDebug: 'base-app-debug.apk' },
+  'test-store-minified-base': { baseMinified: 'base-app-minifiedDebuggable.apk' },
+  'ios-test-store-base': { baseDebug: 'base-CoutureCast.app' },
+  'ios-test-store-candidate': { headDebug: 'head-CoutureCast.app' },
   'android-d13': {
     baseDebug: 'base-story68-debug.apk',
     baseRelease: 'base-story68-release.apk',
   },
   'android-candidate': { headRelease: 'head-story68-release.apk' },
+  'android-memory-candidate': { headRelease: 'memory-head-story68-release.apk' },
   'ios-d13': { baseRelease: 'base-CoutureCastStory68.app' },
   'android-memory-control': {
     baseDebug: 'control-story68-debug.apk',
@@ -60,6 +72,15 @@ const STORY68_RELEASE_ENV = Object.freeze({
   EAS_BUILD_PROFILE: 'cc68-release-proof',
 })
 const PREBUILD_ENV = Object.freeze({ CI: '1', EXPO_NO_GIT_STATUS: '1' })
+const IOS_TEST_STORE_SCHEME = 'CoutureCast'
+const IOS_TEST_STORE_ENV = Object.freeze({
+  ...PREBUILD_ENV,
+  COUTURE_CONFIG_NO_ENV_FILES: '1',
+  EXPO_NO_DOTENV: '1',
+  STORY65_NATIVE_TEST_BUILD: '0',
+  STORY68_NATIVE_TEST_BUILD: '0',
+  CC68_RELEASE_PROOF_LOOPBACK: '0',
+})
 
 const SHA = /^[0-9a-f]{40}$/
 /**
@@ -124,59 +145,123 @@ const story68Android = (cwd, harnessDir, configuration) => {
 
 const keep = (from, to) => command('cp', ['-R', from, to])
 
+/** The head and predecessor must assemble the same debuggable variant for the same ABI. */
+export function androidTestStoreBuild(build, evidenceDir, cwd) {
+  const debug = build === 'debug'
+  return command(
+    process.execPath,
+    [
+      'scripts/ci/worklets-staged-gradle.mjs',
+      '--project',
+      'apps/mobile/android',
+      '--configuration',
+      // minifiedDebuggable links the release variant of every library.
+      debug ? 'Debug' : 'Release',
+      '--abis',
+      'x86_64',
+      '--evidence',
+      evidenceDir,
+      '--',
+      debug ? ':app:assembleDebug' : ':app:assembleMinifiedDebuggable',
+      '-PreactNativeArchitectures=x86_64',
+      '--console=plain',
+    ],
+    { cwd }
+  )
+}
+
+/** D15 uses the ordinary app id and development client, with the native harness's simulator signing. */
+function iosTestStoreBuild(cwd, output) {
+  const ios = path.join(cwd, 'apps/mobile/ios')
+  const derivedData = path.join(cwd, 'apps/mobile/ios/build-test-store')
+  const env = IOS_TEST_STORE_ENV
+  const { binary, args } = nativeBuildCommand({
+    platform: 'ios',
+    configuration: 'Debug',
+    scheme: IOS_TEST_STORE_SCHEME,
+    derivedData,
+  })
+  const app = path.join(
+    derivedData,
+    'Build/Products/Debug-iphonesimulator',
+    `${IOS_TEST_STORE_SCHEME}.app`
+  )
+  return [
+    command('npx', ['--no-install', 'expo', ...prebuildArgs('ios', { clean: true })], {
+      cwd: path.join(cwd, 'apps/mobile'),
+      env,
+    }),
+    command(IOS_POD_INSTALL.binary, IOS_POD_INSTALL.args, { cwd: ios, env }),
+    command(binary, args, { cwd: ios, env }),
+    // The path is owned by this build. Avoid leaving old resources inside a replaced bundle.
+    command('rm', ['-rf', '--', output]),
+    command('ditto', [app, output]),
+  ]
+}
+
+function androidTestStoreBasePlan({ name, baseDir, evidenceDir, out }) {
+  const debug = name === 'test-store-base'
+  const build = debug ? 'debug' : 'minifiedDebuggable'
+  return [
+    command('bash', ['scripts/ci/android-sdk-install.sh', '--gradle'], {
+      cwd: baseDir,
+    }),
+    command('npx', ['expo', 'prebuild', '--platform', 'android', '--no-install'], {
+      cwd: path.join(baseDir, 'apps/mobile'),
+      env: PREBUILD_ENV,
+    }),
+    command('bash', ['scripts/ci/fetch-gradle-wrapper.sh', 'apps/mobile/android'], {
+      cwd: baseDir,
+    }),
+    androidTestStoreBuild(build, evidenceDir, baseDir),
+    keep(
+      path.join(baseDir, ANDROID_APKS[build]),
+      out(debug ? 'baseDebug' : 'baseMinified')
+    ),
+  ]
+}
+
 /** The commands of one plan. */
 export function buildPlan(name, { baseDir, harnessDir, upgradeDir, evidenceDir }) {
   for (const [key, value] of Object.entries({ baseDir, upgradeDir }))
     if (!path.isAbsolute(String(value)))
       throw new Error(`upgrade_${key}_invalid:${value}`)
   const out = (role) => path.join(upgradeDir, OUTPUTS[name][role])
-  if (name === 'test-store-base')
-    return [
-      command('npx', ['expo', 'prebuild', '--platform', 'android', '--no-install'], {
-        cwd: path.join(baseDir, 'apps/mobile'),
-        env: PREBUILD_ENV,
-      }),
-      command('bash', ['scripts/ci/fetch-gradle-wrapper.sh', 'apps/mobile/android'], {
-        cwd: baseDir,
-      }),
-      command(
-        process.execPath,
-        [
-          'scripts/ci/worklets-staged-gradle.mjs',
-          '--project',
-          'apps/mobile/android',
-          '--configuration',
-          'Debug',
-          '--abis',
-          'x86_64',
-          '--evidence',
-          evidenceDir,
-          '--',
-          ':app:assembleDebug',
-          '-PreactNativeArchitectures=x86_64',
-          '--console=plain',
-        ],
-        { cwd: baseDir }
-      ),
-      keep(path.join(baseDir, ANDROID_APKS.debug), out('baseDebug')),
-    ]
+  if (name === 'test-store-base' || name === 'test-store-minified-base')
+    return androidTestStoreBasePlan({ name, baseDir, evidenceDir, out })
+  if (name === 'ios-test-store-base') return iosTestStoreBuild(baseDir, out('baseDebug'))
+  if (name === 'ios-test-store-candidate')
+    return iosTestStoreBuild(root, out('headDebug'))
   if (!path.isAbsolute(String(harnessDir)))
     throw new Error(`upgrade_harnessDir_invalid:${harnessDir}`)
   if (name === 'android-memory-control' || name === 'android-d13')
     return [
+      // Each pinned tree installs the SDK from its own React Native and native modules.
+      command('bash', ['scripts/ci/android-sdk-install.sh', '--gradle'], {
+        cwd: baseDir,
+      }),
       ...story68Android(baseDir, harnessDir, 'Debug'),
       keep(path.join(baseDir, ANDROID_APKS.debug), out('baseDebug')),
       ...story68Android(baseDir, harnessDir, 'Release'),
       keep(path.join(baseDir, ANDROID_APKS.release), out('baseRelease')),
     ]
-  if (name === 'android-candidate')
+  if (name === 'android-candidate' || name === 'android-memory-candidate')
     return [
       ...story68Android(root, harnessDir, 'Release'),
       keep(path.join(root, ANDROID_APKS.release), out('headRelease')),
     ]
-  if (['ios-d13', 'ios-memory-control', 'ios-candidate'].includes(name)) {
-    const ios = (cwd, derived) => [
-      harness(cwd, harnessDir, ['prebuild', '--platform', 'ios'], STORY68_ENV),
+  if (
+    ['ios-d13', 'ios-memory-control', 'ios-candidate', 'ios-memory-candidate'].includes(
+      name
+    )
+  ) {
+    const ios = (cwd, derived, clean = false) => [
+      harness(
+        cwd,
+        harnessDir,
+        ['prebuild', '--platform', 'ios', ...(clean ? ['--clean', 'yes'] : [])],
+        STORY68_ENV
+      ),
       harness(
         cwd,
         harnessDir,
@@ -193,6 +278,10 @@ export function buildPlan(name, { baseDir, harnessDir, upgradeDir, evidenceDir }
       ),
     ]
     if (name === 'ios-candidate') return ios(root, IOS_DERIVED.head)
+    if (name === 'ios-memory-candidate') {
+      const derived = path.join(upgradeDir, 'memory-ios-derived')
+      return [command('mkdir', [derived]), ...ios(root, derived, true)]
+    }
     // The base worktree's DerivedData is reclaimed together with its Pods.
     const derived = path.join(baseDir, 'ios-derived')
     return [

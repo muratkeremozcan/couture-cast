@@ -11,8 +11,8 @@
 // Two release exports are scanned, as D15 names them:
 // - production: `NODE_ENV=production`, so app.config.ts loads `.env.prod`, with the `production`
 //   EAS profile's env; every platform the app exports.
-// - preview: a non-production NODE_ENV, so app.config.ts loads `.env.preview`, with the `preview`
-//   EAS profile's env once that profile exists; the two native platforms a preview build ships.
+// - preview: the `preview` EAS profile makes app.config.ts select `.env.preview`, while the export
+//   still uses production NODE_ENV. Scan the two native platforms a preview build ships.
 //   `expo export` without `--dev` still builds a minified bundle with `__DEV__` false.
 // Each runs with `--clear`, because the transform cache keys do not follow every inlined value.
 //
@@ -49,7 +49,7 @@ const mobile = fileURLToPath(new URL('../../apps/mobile/', import.meta.url))
 const HERMES_MAGIC = Buffer.from('c61fbc03c103191f', 'hex')
 const UTF16_TEST_KEY_PREFIX = Buffer.from('test_', 'utf16le')
 
-const HERMES_VERSION = 98
+const HERMES_VERSIONS = new Set([98, 99])
 const HERMES_HEADER_BYTES = 128
 const HERMES_FOOTER_BYTES = 20
 
@@ -85,7 +85,7 @@ export const EXPORT_SHAPES = [
   },
   {
     name: 'preview',
-    nodeEnv: 'preview',
+    nodeEnv: 'production',
     profile: 'preview',
     platforms: ['ios', 'android'],
   },
@@ -99,8 +99,9 @@ function* files(root) {
   }
 }
 
-// Hermes v98 layout and packed string entries are defined in BytecodeFileFormat.h.
+// Hermes v98 and v99 use the same section sizes through the packed string table.
 // https://github.com/facebook/hermes/blob/250829098.0.0-stable/include/hermes/BCGen/HBC/BytecodeFileFormat.h
+// https://github.com/facebook/hermes/blob/260318099.0.0-stable/include/hermes/BCGen/HBC/BytecodeFileFormat.h
 function hermesHasTestKey(bytes, text, file) {
   const invalid = () =>
     new Error(
@@ -108,7 +109,7 @@ function hermesHasTestKey(bytes, text, file) {
     )
   if (
     bytes.length < HERMES_HEADER_BYTES + HERMES_FOOTER_BYTES ||
-    bytes.readUInt32LE(8) !== HERMES_VERSION ||
+    !HERMES_VERSIONS.has(bytes.readUInt32LE(8)) ||
     bytes.readUInt32LE(32) !== bytes.length
   ) {
     throw invalid()

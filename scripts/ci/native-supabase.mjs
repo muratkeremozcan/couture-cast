@@ -27,6 +27,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { story68PublicFixture } from '../lib/story68-public-build-env.mjs'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -289,14 +290,20 @@ export function storageEnv(options) {
  * The lines `start` appends to $GITHUB_ENV: the composite action's three plus
  * REDIS_URL.
  *
- * @param {{ anonKey: string, serviceRoleKey: string, redisPort: number }} options
+ * @param {{ anonKey: string, serviceRoleKey: string, redisPort: number, publicFixtureAlias?: string }} options
  */
-export function exportedEnvironment({ anonKey, serviceRoleKey, redisPort }) {
+export function exportedEnvironment({
+  anonKey,
+  serviceRoleKey,
+  redisPort,
+  publicFixtureAlias,
+}) {
   return [
     `SUPABASE_URL=${apiExternalUrl}`,
     `SUPABASE_ANON_KEY=${anonKey}`,
     `SUPABASE_SERVICE_ROLE_KEY=${serviceRoleKey}`,
     `REDIS_URL=redis://127.0.0.1:${redisPort}`,
+    ...(publicFixtureAlias ? [`CC68_PUBLIC_FIXTURE_ADMITTED=${publicFixtureAlias}`] : []),
   ]
 }
 
@@ -646,6 +653,7 @@ function writeState(runtime, state) {
 
 /** @param {string} root */
 async function start(root) {
+  const publicFixtureAlias = story68PublicFixture(process.env)?.alias
   const where = paths(root)
   const node = storageNode(process.env)
   for (const name of COMPONENTS)
@@ -840,6 +848,9 @@ async function start(root) {
           NATIVE_GATEWAY_SERVICE_ROLE_KEY: keys.serviceRoleKey,
           NATIVE_GATEWAY_PUBLISHABLE_KEY: keys.publishableKey,
           NATIVE_GATEWAY_SECRET_KEY: keys.secretKey,
+          ...(publicFixtureAlias
+            ? { NATIVE_GATEWAY_PUBLIC_FIXTURE_ALIAS: publicFixtureAlias }
+            : {}),
         },
       }
     )
@@ -855,6 +866,15 @@ async function start(root) {
         exited: gateway.exited,
       }
     )
+    if (publicFixtureAlias)
+      await waitFor(
+        'public fixture admission through the gateway',
+        answers200(`${api}/auth/v1/settings`, {
+          apikey: publicFixtureAlias,
+          authorization: `Bearer ${publicFixtureAlias}`,
+        }),
+        { seconds: 10, log: log('gateway'), exited: gateway.exited }
+      )
     // Both upstreams answer through the gateway with the service-role key.
     const service = {
       apikey: keys.serviceRoleKey,
@@ -879,7 +899,8 @@ async function start(root) {
   })
   timings.total = Math.round((Date.now() - began) / 100) / 10
 
-  const exported = exportedEnvironment({ ...keys, redisPort }).join('\n') + '\n'
+  const exported =
+    exportedEnvironment({ ...keys, redisPort, publicFixtureAlias }).join('\n') + '\n'
   if (process.env.GITHUB_ENV) fs.appendFileSync(process.env.GITHUB_ENV, exported)
   else fs.writeFileSync(path.join(runtime, 'env'), exported, { mode: 0o600 })
   console.log(JSON.stringify({ status: 'ready', seconds: timings, pids: state.pids }))

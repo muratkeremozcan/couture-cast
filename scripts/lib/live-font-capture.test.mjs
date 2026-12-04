@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
 import assert from 'node:assert/strict'
@@ -913,6 +915,8 @@ describe('assertLiveProvenance', () => {
   const stage = (name, launch, scale) => ({
     stage: name,
     launch,
+    pid: launch === 'launch-2' ? '42' : '43',
+    identity: { scene: `scene-${launch}`, window: `window-${launch}` },
     fontScale: scale,
     osScale: String(scale),
     jsFontScale: scale,
@@ -970,7 +974,46 @@ describe('assertLiveProvenance', () => {
       osScale: 'extra-extra-extra-large',
       jsFontScale: 1.353,
     }
+    ios.cold = {
+      ...ios.cold,
+      fontScale: 1.353,
+      jsFontScale: 1.353,
+      osScale: 'extra-extra-extra-large',
+    }
     assert.equal(assertLiveProvenance(ios).launch, 'launch-2')
+  })
+
+  test('refuses cold evidence from the live process despite distinct launch labels', () => {
+    const change = live()
+    change.cold.pid = change.before.pid
+    assert.throws(() => assertLiveProvenance(change), /live_font_provenance_cold_pid$/)
+  })
+
+  test('checks both cold readings for the observed OS and JS scale', () => {
+    const change = live()
+    change.cold.osScale = '1'
+    assert.throws(
+      () => assertLiveProvenance(change),
+      /live_font_provenance_os_scale:cold/
+    )
+    change.cold.osScale = '1.5'
+    change.coldUpdated = { ...change.cold, jsFontScale: 1 }
+    assert.throws(
+      () => assertLiveProvenance(change),
+      /live_font_provenance_js_scale:cold/
+    )
+    change.coldUpdated = { ...change.cold, pid: '44' }
+    assert.throws(
+      () => assertLiveProvenance(change),
+      /live_font_provenance_cold_pid_changed/
+    )
+  })
+
+  test('refuses an iOS cold reference in the live native window', () => {
+    const change = live()
+    change.platform = 'ios'
+    change.cold.identity.window = change.before.identity.window
+    assert.throws(() => assertLiveProvenance(change), /live_font_provenance_cold_window$/)
   })
 })
 

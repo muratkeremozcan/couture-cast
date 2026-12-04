@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 121: Expo SDK 57 upgrade.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
 import assert from 'node:assert/strict'
@@ -10,9 +12,11 @@ import {
   RELEASE_APP,
   finishOwnedStartup,
   probeAppPath,
+  startupDeviceType,
   upgradeBaseApp,
   settleHostLoad,
 } from './native-ios-startup-probe.mjs'
+import { SDK27_DEVICE_TYPE, SDK27_IPAD_DEVICE_TYPE } from './ios-sdk27-environment.mjs'
 
 const device = 'A63391DE-17A2-4B16-9C93-16B986580C99'
 function fixture(prepareForFlow, gateFailure = false) {
@@ -40,6 +44,32 @@ function fixture(prepareForFlow, gateFailure = false) {
     },
   }
 }
+
+test('the focused dispatch selects one exact iPad model and retains the normal iPhone default', () => {
+  const argv = ['--for-native-flow', '--ipad-evidence']
+  const env = {
+    GITHUB_EVENT_NAME: 'workflow_dispatch',
+    GITHUB_JOB: 'ios-build',
+    CC68_IOS_RUNTIME: 'com.apple.CoreSimulator.SimRuntime.iOS-27-2',
+  }
+  assert.equal(startupDeviceType([], env), SDK27_DEVICE_TYPE)
+  assert.equal(startupDeviceType(argv, env), SDK27_IPAD_DEVICE_TYPE)
+  for (const changes of [
+    { GITHUB_EVENT_NAME: 'schedule' },
+    { GITHUB_JOB: 'ios-shard' },
+    { CC68_IOS_RUNTIME: '' },
+    { CC68_IOS_RUNTIME: 'com.apple.CoreSimulator.SimRuntime.iOS-26-5' },
+  ])
+    assert.throws(
+      () => startupDeviceType(argv, { ...env, ...changes }),
+      /owned_latest_runtime_ipad_evidence_required/
+    )
+  for (const extra of [['--boot-only'], ['--app', DEV_CLIENT_APP]])
+    assert.throws(
+      () => startupDeviceType([...argv, ...extra], env),
+      /owned_latest_runtime_ipad_evidence_required/
+    )
+})
 
 test('the native-flow mode installs the real client before gating and retains the ready exact device', async () => {
   const f = fixture(true)
@@ -75,6 +105,33 @@ test('a failed gate prevents flow readiness and deletes only the owned device', 
   assert.equal(f.events.at(-1).options.fatal, false)
 })
 
+test('boot-only keeps the latest-runtime native-flow simulator without preinstalling an app', async () => {
+  const env = { CC68_IOS_RUNTIME: 'com.apple.CoreSimulator.SimRuntime.iOS-27-2' }
+  const argv = ['--for-native-flow', '--boot-only']
+  const f = fixture(true)
+  f.input.appPath = probeAppPath(argv, env)
+  await finishOwnedStartup(f.input)
+  assert.deepEqual(
+    f.events.map((event) => event.operation),
+    [
+      'boot-device',
+      'bootstatus',
+      'after-simulator-boot',
+      'gate',
+      'host-load',
+      'before-first-flow',
+    ]
+  )
+  for (const [args, environment] of [
+    [argv, {}],
+    [['--boot-only'], env],
+    [[...argv, '--app', DEV_CLIENT_APP], env],
+  ])
+    assert.throws(
+      () => probeAppPath(args, environment),
+      /owned_latest_runtime_boot_only_required/
+    )
+})
 test('startup-only probes always delete their device and never install or execute a native flow', async () => {
   const f = fixture(false)
   await finishOwnedStartup(f.input)

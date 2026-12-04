@@ -6,9 +6,9 @@ import { mobileGuestPreviewBirthdate } from '@/src/lib/guest-preview-birthdate'
 
 export default function GuestPreviewRoute() {
   const navigation = useNavigation()
-  useEffect(
-    () => navigation.addListener('beforeRemove', mobileGuestPreviewBirthdate.clear),
-    [navigation]
-  )
+  useEffect(() => {
+    const remove = navigation.addListener('removed', mobileGuestPreviewBirthdate.clear)
+    return () => queueMicrotask(remove)
+  }, [navigation])
   return <GuestPreviewScreen />
 }

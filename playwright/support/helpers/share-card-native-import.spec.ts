@@ -109,15 +109,13 @@ function boot(os: string, mediaPresent: boolean, originalPresent: boolean, versi
     const requireFrom = (id: string): unknown => {
       if (id === 'react-native')
         return { Platform: platform, TurboModuleRegistry: { get: () => null } }
-      if (id === 'expo-modules-core')
+      if (id === 'expo' || id === 'expo-modules-core')
         return {
           ...load('node_modules/expo-modules-core/src/requireNativeModule.ts'),
           PermissionStatus: { GRANTED: 'granted', DENIED: 'denied' },
           createPermissionHook: () => () => undefined,
           UnavailabilityError: Error,
         }
-      // SDK 56: expo-media-library's root module builds its permission hook from `expo`.
-      if (id === 'expo') return { createPermissionHook: () => () => undefined }
       if (id === './NativeModulesProxy') return { __esModule: true, default: {} }
       if (id === './TurboModuleToExpoModuleProxy')
         return { createTurboModuleToExpoProxy: () => null }
@@ -156,8 +154,11 @@ function boot(os: string, mediaPresent: boolean, originalPresent: boolean, versi
         }
       if (id === '../../modules/share-card-photo-save')
         return load('apps/mobile/modules/share-card-photo-save/index.native.ts')
-      if (id.startsWith('.'))
-        return load(path.resolve(path.dirname(filename), id + '.ts'))
+      if (id.startsWith('.')) {
+        const target = path.resolve(path.dirname(filename), id)
+        const file = `${target}.ts`
+        return load(fs.existsSync(file) ? file : path.join(target, 'index.ts'))
+      }
       throw new Error(`Unexpected native startup dependency: ${id}`)
     }
     const evaluate = vm.runInContext(

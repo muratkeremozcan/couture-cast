@@ -11,7 +11,14 @@
 // reloads on `onLocationsChanged`. Use my location asks for permission only
 // when tapped, rounds the position to two decimals and offers the cities the
 // API finds near it as ordinary picks; any failure leaves search ready.
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentRef,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import { router } from 'expo-router'
 import {
@@ -216,8 +223,8 @@ function MemberLocationsScreen({
     step: LocationFailureStep
   } | null>(null)
   const [isLocating, setIsLocating] = useState(false)
-  const headingRef = useRef<Text>(null)
-  const searchInputRef = useRef<TextInput>(null)
+  const headingRef = useRef<ComponentRef<typeof Text>>(null)
+  const searchInputRef = useRef<ComponentRef<typeof TextInput>>(null)
   // Each tap supersedes the last; a result that lands after unmount or a newer
   // tap is dropped.
   const locateAttemptRef = useRef(0)

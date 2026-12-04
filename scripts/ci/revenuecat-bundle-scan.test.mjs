@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
 import assert from 'node:assert/strict'
@@ -132,6 +134,18 @@ test('fails closed when Hermes cannot read a suspicious bytecode file', (t) => {
     () => scanExport(root, undefined),
     /unreadable Hermes string table in broken\.hbc/
   )
+})
+
+test('fails closed for an unsupported Hermes version even with a recognizable string table', (t) => {
+  const root = exportTree(t, {
+    'unknown.js': "print('test_previewonly0key00000');",
+  })
+  compileHermes(root, 'unknown.js', 'unknown.hbc')
+  const bundle = path.join(root, 'unknown.hbc')
+  const bytes = fs.readFileSync(bundle)
+  bytes.writeUInt32LE(100, 8)
+  fs.writeFileSync(bundle, bytes)
+  assert.throws(() => scanExport(root), /unreadable Hermes string table in unknown\.hbc/)
 })
 
 // Learning path Step 57: Google sign-in. Story 6.17 D10: the OAuth stand-in switch is
@@ -329,16 +343,9 @@ test('the pull request scan job runs this script with a synthetic Test Store key
   assert.deepEqual(scanExport(root, undefined), ['bundle.js'])
 })
 
-// Story 6.15 D15: the scan covers the production and the preview export. app.config.ts loads
-// `.env.prod` only when NODE_ENV is production, so the preview export runs under another NODE_ENV
-// to load `.env.preview`, and each export applies its EAS profile's env, so a preview profile
-// added later is scanned as it would build.
+// Story 6.15 D15: both optimized exports load their own EAS profile. The SDK 58 prebuild suite
+// exercises profile-based root dotenv selection through the installed Expo CLI.
 test('the scan exports production and preview, each with its env files and EAS profile', () => {
-  const appConfig = fs.readFileSync('apps/mobile/app.config.ts', 'utf8')
-  assert.match(
-    appConfig,
-    /process\.env\.NODE_ENV === 'production' \? '\.env\.prod' : '\.env\.preview'/
-  )
   assert.deepEqual(
     EXPORT_SHAPES.map(({ name }) => name),
     ['production', 'preview']
@@ -391,7 +398,7 @@ test('the scan exports production and preview, each with its env files and EAS p
     '/out/preview',
     '--clear',
   ])
-  assert.notEqual(preview.env.NODE_ENV, 'production', 'loads .env.preview')
+  assert.equal(preview.env.NODE_ENV, 'production')
   assert.equal(preview.env.EAS_BUILD_PROFILE, 'preview')
   assert.equal(preview.env.EXPO_PUBLIC_FLAG, 'preview')
   assert.equal(preview.env.EXPO_PUBLIC_ANDROID_ONLY, '1')

@@ -2,6 +2,8 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
 // Learning path Step 121: Expo SDK 57 upgrade.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Story 6.15 D6, C-13 and IOS-01/02/03: the iOS jobs run off the pull request path, from
 // ios-native.yml nightly and on a manual dispatch, and from the nightly iOS 26.5 canary. No macOS
 // job runs on a pull request or gates a merge (owner rule, 2026-11-13). Each control below breaks
@@ -18,9 +20,10 @@ import { helperProblems, npmCalls } from './ios-native-helpers.mjs'
 import {
   CANARY_WORKFLOW,
   CLIENT_ARTIFACT,
-  IOS_RELEASE_APP,
   JOBS_WORKFLOW,
   LIVE_FONT_ARTIFACT,
+  LIVE_FONT_BUILD_ENV,
+  RUNNERS,
   LIVE_FONT_EVIDENCE_JOB,
   APP_RELEASE_PLIST,
   UPGRADE_ARTIFACT,
@@ -46,12 +49,13 @@ import {
   MANDATORY,
   MEMORY_ARTIFACT,
   MEMORY_BOOT,
-  MEMORY_BUILDS,
   MEMORY_CONTROL,
   MEMORY_RESET,
   MEMORY_RUN,
   MIN_IOS_RUN,
   NIGHTLY_WORKFLOW,
+  NIGHTLY_RUN_NAME,
+  NORMAL_CLIENT_TIMEOUT,
   PROOF,
   TEST_JOBS,
   XCODE_CHOICES,
@@ -81,6 +85,108 @@ const rejected = (title, expected, change) =>
     )
   })
 const onOf = (workflow) => workflow.on ?? workflow[true]
+
+describe('the SDK 58 Test Store lanes', () => {
+  const row = (jobs, id) => step(jobs['ios-test-store'], (item) => item.id === id)
+  rejected(
+    'an inherited secret set',
+    /passes only the two explicit Test Store secrets/,
+    (_jobs, files) => {
+      files[P].jobs['ios-native'].secrets = 'inherit'
+    }
+  )
+  for (const key of [
+    'REVENUECAT_TEST_STORE_API_KEY',
+    'REVENUECAT_TEST_STORE_SECRET_API_KEY',
+  ]) {
+    rejected(
+      `the caller forwards ${key} on focused iPad dispatch`,
+      /clears them for focused iPad dispatch/,
+      (_jobs, files) => {
+        files[P].jobs['ios-native'].secrets[key] = `\${{ secrets.${key} }}`
+      }
+    )
+  }
+  rejected(
+    'the SDK 58 Test Store job can start in focused iPad mode',
+    /require the latest scheduled runtime/,
+    (jobs) => {
+      jobs['ios-test-store'].if = jobs['ios-test-store'].if.replace(
+        '!inputs.ipad-evidence && ',
+        ''
+      )
+    }
+  )
+  rejected('keys on an unrelated job', /restricts both Test Store secrets/, (jobs) => {
+    jobs['ios-app-build'].env = {
+      OTHER_KEY: '${{ secrets.REVENUECAT_TEST_STORE_API_KEY }}',
+    }
+  })
+  rejected(
+    'a key reaches every Test Store step',
+    /restricts both Test Store secrets/,
+    (jobs) => {
+      jobs['ios-test-store'].env = {
+        OTHER_KEY: "${{ secrets['REVENUECAT_TEST_STORE_SECRET_API_KEY'] }}",
+      }
+    }
+  )
+  rejected(
+    'the SDK 58 Test Store job starts under the canary',
+    /require the latest scheduled runtime/,
+    (jobs) => {
+      jobs['ios-test-store'].if = undefined
+    }
+  )
+  rejected(
+    'the candidate build receives the Test Store key',
+    /scope the keys/,
+    (jobs) => {
+      row(jobs, 'store_candidate_build').env = {
+        REVENUECAT_TEST_STORE_API_KEY: '${{ secrets.REVENUECAT_TEST_STORE_API_KEY }}',
+      }
+    }
+  )
+  rejected(
+    'the upgrade leg uses the head for the predecessor',
+    /exact upgrade journey/,
+    (jobs) => {
+      row(jobs, 'store_upgrade').env.UPGRADE_BASE_SHA =
+        '${{ steps.store_base.outputs.head }}'
+    }
+  )
+  rejected(
+    'the restore leg can run after a failed simulator boot',
+    /exact restore journey/,
+    (jobs) => {
+      row(jobs, 'store_restore').if = '!cancelled()'
+    }
+  )
+  rejected(
+    'the restore leg starts before the paid upgrade on its simulator',
+    /purchase before restore/,
+    (jobs) => {
+      const rows = jobs['ios-test-store'].steps
+      const restore = rows.indexOf(row(jobs, 'store_restore'))
+      rows.splice(restore - 1, 0, ...rows.splice(restore, 1))
+    }
+  )
+  rejected(
+    'the scanner includes private evidence',
+    /scan the upgrade evidence/,
+    (jobs) => {
+      const scan = row(jobs, 'store_upgrade_scan')
+      scan.run = scan.run.replace('/evidence"', '/evidence.private"')
+    }
+  )
+  rejected('an upload without a passing scan', /scan the restore evidence/, (jobs) => {
+    const upload = step(jobs['ios-test-store'], (item) =>
+      item.with?.name?.startsWith('ios-test-store-restore-')
+    )
+    upload.if = 'always()'
+  })
+})
+
 // The body with every line that carries `line` commented out, continuations included.
 const commentOut = (run, line) =>
   run
@@ -336,7 +442,7 @@ describe('ios-native workflows validator', () => {
   ])
     rejected(
       title,
-      /runs only nightly and on a manual dispatch without inputs/,
+      /runs only nightly and on a manual dispatch, with the focused iPad mode off by default/,
       (_, files) => change(onOf(files[P]))
     )
   rejected('no nightly run', /one nightly schedule/, (_, files) => {
@@ -349,7 +455,7 @@ describe('ios-native workflows validator', () => {
     })
   rejected(
     'a nightly run name without the commit',
-    /run name must be "iOS native \$\{\{ github.sha/,
+    /run name must be .*iOS native.*github.sha/,
     (_, files) => {
       files[P]['run-name'] = 'iOS native'
     }
@@ -373,7 +479,7 @@ describe('ios-native workflows validator', () => {
   })
   rejected(
     'a nightly caller that limits the cache',
-    /contents: read only, the trusted cache default/,
+    /contents read only, the trusted cache default/,
     (_, files) => {
       files[P]['cache-mode'] = 'read'
     }
@@ -413,7 +519,7 @@ describe('ios-native workflows validator', () => {
   )
   rejected(
     'contents: write on the nightly caller',
-    /contents: read only, the trusted cache default/,
+    /contents read only, the trusted cache default/,
     (_, files) => {
       files[P].permissions = { contents: 'write' }
     }
@@ -613,7 +719,7 @@ describe('ios-native workflows validator', () => {
   ])
     rejected(
       `${name} with a limit of ${limit}`,
-      new RegExp(`${name}: limit must be a fixed number of minutes within the hosted`),
+      new RegExp(`${name}: limit must be fixed for each eligible mode within the hosted`),
       (jobs) => {
         jobs[name]['timeout-minutes'] = limit
       }
@@ -943,17 +1049,21 @@ describe('the iOS live font-scale proof', () => {
     assert.deepEqual(Object.keys(onOf(source[C])), ['schedule'])
     assert.deepEqual(Object.keys(onOf(source[J])), ['workflow_call'])
     assert.ok(MACOS_JOBS.includes(LIVE_FONT_JOB))
-    assert.equal(job['runs-on'], 'macos-26')
+    assert.equal(job['runs-on'], RUNNERS[LIVE_FONT_JOB])
     // The canary passes ios26-canary and skips the job; ios-native.yml never passes it.
-    assert.equal(job.if, '${{ !inputs.ios26-canary }}')
+    assert.equal(
+      job.if,
+      '${{ !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}'
+    )
     assert.equal(source[P].jobs['ios-native'].with['ios26-canary'], undefined)
+    assert.equal(source[P].jobs['ios-native'].with['latest-ios'], true)
     assert.equal(source[C].jobs['ios-native-canary'].with['ios26-canary'], true)
     assert.equal(job.needs, undefined)
   })
 
   test('has fixed limits: 180 minutes for the job, 45 for the build, 120 for the proof', () => {
     assert.equal(job['timeout-minutes'], 180)
-    assert.equal(step(job, (row) => row.id === 'release_build')['timeout-minutes'], 45)
+    assert.equal(step(job, (row) => row.id === 'live_font_build')['timeout-minutes'], 45)
     assert.equal(proof['timeout-minutes'], 120)
   })
 
@@ -962,16 +1072,25 @@ describe('the iOS live font-scale proof', () => {
     assert.deepEqual(LIVE_FONT_SCREENS, ['home', 'community', 'settings', 'composer'])
     assert.deepEqual(job.strategy, {
       'fail-fast': false,
-      matrix: { screen: ['home', 'community', 'settings', 'composer'] },
+      matrix: {
+        build: ['debug', 'release'],
+        screen: ['home', 'community', 'settings', 'composer'],
+      },
     })
-    assert.equal(job.name, 'iOS live font scale (${{ matrix.screen }})')
-    assert.deepEqual(proof.env, { SCREEN: '${{ matrix.screen }}' })
+    assert.equal(
+      job.name,
+      'iOS live font scale (${{ matrix.build }}, ${{ matrix.screen }})'
+    )
+    assert.deepEqual(proof.env, {
+      SCREEN: '${{ matrix.screen }}',
+      BUILD: '${{ matrix.build }}',
+    })
   })
 
   test("runs the driver on the Release build of its leg's screen, and its exit decides the leg", () => {
     assert.equal(
       LIVE_FONT_PROOF,
-      'node scripts/run-live-font-proof.mjs --platform ios --device "$device" --build release --screens "$SCREEN" --out "$RUNNER_TEMP/live-font-ios"'
+      'node scripts/run-live-font-proof.mjs --platform ios --device "$device" --build "$BUILD" --screens "$SCREEN" --out "$RUNNER_TEMP/live-font-ios"'
     )
     const lines = proof.run.split('\n').map((line) => line.trim())
     // The last command is the driver, so its status is the step's.
@@ -980,10 +1099,10 @@ describe('the iOS live font-scale proof', () => {
     assert.equal(proof['continue-on-error'], undefined)
     assert.equal(job['continue-on-error'], undefined)
     assert.equal(
-      step(job, (row) => row.id === 'release_build').run,
+      step(job, (row) => row.id === 'live_font_build').run,
       `${LIVE_FONT_RELEASE_BUILD}`
     )
-    assert.ok(LIVE_FONT_INSTALL.endsWith(`--app ${IOS_RELEASE_APP}`))
+    assert.match(LIVE_FONT_INSTALL, /--app .*BUILD_CONFIGURATION/)
   })
 
   // Nightly run 43707223465: without the variable the Release build shipped no text layout
@@ -993,8 +1112,9 @@ describe('the iOS live font-scale proof', () => {
     const prebuild = step(job, (row) => row.id === 'prebuild')
     assert.equal(prebuild.run, LIVE_FONT_PREBUILD)
     assert.deepEqual(prebuild.env, { COUTURE_TEXT_LAYOUT_PROBE: '1' })
-    assert.deepEqual(step(job, (row) => row.id === 'release_build').env, {
-      COUTURE_TEXT_LAYOUT_PROBE: '1',
+    assert.deepEqual(step(job, (row) => row.id === 'live_font_build').env, {
+      ...LIVE_FONT_PROBE_ENV,
+      ...LIVE_FONT_BUILD_ENV,
     })
   })
 
@@ -1019,6 +1139,7 @@ describe('the iOS live font-scale proof', () => {
             HOME: dir,
             RUNNER_TEMP: dir,
             SCREEN: 'settings',
+            BUILD: 'release',
             DRIVER_EXIT: String(exit),
           },
         }).status
@@ -1036,7 +1157,7 @@ describe('the iOS live font-scale proof', () => {
 
   test('uploads the proof after its secret scan, on a pass or a failure, for a week', () => {
     assert.deepEqual(upload.with, {
-      name: 'ios-live-font-proof-${{ matrix.screen }}',
+      name: 'ios-live-font-proof-${{ matrix.build }}-${{ matrix.screen }}-${{ github.run_attempt }}',
       path: '${{ runner.temp }}/live-font-ios/',
       'retention-days': 7,
       'if-no-files-found': 'error',
@@ -1083,11 +1204,11 @@ describe('the iOS live font-scale proof', () => {
       },
     ],
     [
-      'a live font proof on a Debug build',
+      'a live font proof permanently pinned to Debug',
       /ios-live-font: ".*" does not execute: node scripts\/run-live-font-proof\.mjs/,
       (live) => {
         const row = step(live, (item) => item.id === 'live_font')
-        row.run = row.run.replace(' --build release', ' --build debug')
+        row.run = row.run.replace(' --build "$BUILD"', ' --build debug')
       },
     ],
     [
@@ -1095,7 +1216,7 @@ describe('the iOS live font-scale proof', () => {
       /ios-live-font: ".*" does not execute: node scripts\/run-live-font-proof\.mjs/,
       (live) => {
         const row = step(live, (item) => item.id === 'live_font')
-        row.run = row.run.replace(' --build release', '')
+        row.run = row.run.replace(' --build "$BUILD"', '')
       },
     ],
     [
@@ -1152,7 +1273,7 @@ describe('the iOS live font-scale proof', () => {
     ],
     [
       'a live font host evidence upload every leg names alike',
-      /ios-live-font: every upload must be named after its leg's screen/,
+      /ios-live-font: every upload must name its leg and run attempt/,
       (live) => {
         step(live, (item) =>
           item.with?.name?.startsWith('ios-live-font-host')
@@ -1161,7 +1282,7 @@ describe('the iOS live font-scale proof', () => {
     ],
     [
       'a live font proof upload every leg names alike',
-      /ios-live-font: every upload must be named after its leg's screen/,
+      /ios-live-font: every upload must name its leg and run attempt/,
       (live) => {
         step(live, (item) => item.with?.name === LIVE_FONT_ARTIFACT.name).with.name =
           'ios-live-font-proof'
@@ -1224,17 +1345,17 @@ describe('the iOS live font-scale proof', () => {
     ],
     [
       'a live font job without a limit',
-      /ios-live-font: limit must be a fixed number of minutes/,
+      /ios-live-font: limit must be fixed for each eligible mode/,
       (live) => {
         delete live['timeout-minutes']
       },
     ],
     [
-      'a live font proof of the Debug configuration',
+      'a native build permanently pinned to Debug',
       /ios-live-font: ".*" does not execute: node scripts\/run-story68-native\.mjs build/,
       (live) => {
-        const row = step(live, (item) => item.id === 'release_build')
-        row.run = row.run.replace('Release', 'Debug')
+        const row = step(live, (item) => item.id === 'live_font_build')
+        row.run = row.run.replace('"$BUILD_CONFIGURATION"', 'Debug')
       },
     ],
     [
@@ -1249,7 +1370,7 @@ describe('the iOS live font-scale proof', () => {
     ],
     [
       'a live font proof on the restored development client',
-      /never the development client/,
+      /never a shared development client/,
       (live) => {
         live.steps.splice(5, 0, {
           if: "github.event_name != 'workflow_dispatch'",
@@ -1283,7 +1404,7 @@ describe('the iOS live font-scale proof', () => {
           1
         )
         rows.splice(
-          rows.findIndex((row) => row.id === 'release_build'),
+          rows.findIndex((row) => row.id === 'live_font_build'),
           0,
           check
         )
@@ -1344,9 +1465,9 @@ describe('the iOS live font-scale proof', () => {
     ],
     [
       'a live font Release build without the text layout probe',
-      /ios-live-font: the Release build step must set exactly COUTURE_TEXT_LAYOUT_PROBE: '1'/,
+      /ios-live-font: the native build step must set exactly COUTURE_TEXT_LAYOUT_PROBE: '1'/,
       (live) => {
-        delete step(live, (item) => item.id === 'release_build').env
+        delete step(live, (item) => item.id === 'live_font_build').env
       },
     ],
     [
@@ -1358,10 +1479,12 @@ describe('the iOS live font-scale proof', () => {
     ],
     [
       'a live font Release build with the probe as a boolean',
-      /ios-live-font: the Release build step must set exactly COUTURE_TEXT_LAYOUT_PROBE: '1'/,
+      /ios-live-font: the native build step must set exactly COUTURE_TEXT_LAYOUT_PROBE: '1'/,
       (live) => {
-        step(live, (item) => item.id === 'release_build').env.COUTURE_TEXT_LAYOUT_PROBE =
-          true
+        step(
+          live,
+          (item) => item.id === 'live_font_build'
+        ).env.COUTURE_TEXT_LAYOUT_PROBE = true
       },
     ],
     // PR 237 review P1: every way a body or a condition can drop the variable the env sets.
@@ -1391,7 +1514,7 @@ describe('the iOS live font-scale proof', () => {
     ],
     [
       'a live font prebuild commented out',
-      /ios-live-font: "Generate the Release test build's native project" does not execute: node scripts\/run-story68-native\.mjs prebuild/,
+      /ios-live-font: "Generate the live-font test build's native project" does not execute: node scripts\/run-story68-native\.mjs prebuild/,
       (live) => {
         step(live, (item) => item.id === 'prebuild').run =
           `# ${LIVE_FONT_PREBUILD}\ntrue\n`
@@ -1399,7 +1522,7 @@ describe('the iOS live font-scale proof', () => {
     ],
     [
       'a live font prebuild skipped on a dispatch',
-      /ios-live-font: "Generate the Release test build's native project" must exist once/,
+      /ios-live-font: "Generate the live-font test build's native project" must exist once/,
       (live) => {
         step(live, (item) => item.id === 'prebuild').if =
           "${{ github.event_name != 'workflow_dispatch' }}"
@@ -1407,32 +1530,32 @@ describe('the iOS live font-scale proof', () => {
     ],
     [
       'a live font prebuild allowed to fail',
-      /ios-live-font: "Generate the Release test build's native project" must exist once/,
+      /ios-live-font: "Generate the live-font test build's native project" must exist once/,
       (live) => {
         step(live, (item) => item.id === 'prebuild')['continue-on-error'] = true
       },
     ],
     [
       'a live font Release build that overrides the probe inline',
-      /ios-live-font: the Release build step must run exactly `node scripts\/run-story68-native\.mjs build --platform ios --configuration Release`/,
+      /ios-live-font: the native build step must run exactly `node scripts\/run-story68-native\.mjs build --platform ios --configuration "\$BUILD_CONFIGURATION"`/,
       (live) => {
-        step(live, (item) => item.id === 'release_build').run =
+        step(live, (item) => item.id === 'live_font_build').run =
           `COUTURE_TEXT_LAYOUT_PROBE=0 ${LIVE_FONT_RELEASE_BUILD}`
       },
     ],
     [
       'a live font Release build that unsets the probe first',
-      /ios-live-font: the Release build step must run exactly/,
+      /ios-live-font: the native build step must run exactly/,
       (live) => {
-        step(live, (item) => item.id === 'release_build').run =
+        step(live, (item) => item.id === 'live_font_build').run =
           `unset COUTURE_TEXT_LAYOUT_PROBE\n${LIVE_FONT_RELEASE_BUILD}\n`
       },
     ],
     [
       'a live font Release build that exports the probe off first',
-      /ios-live-font: the Release build step must run exactly/,
+      /ios-live-font: the native build step must run exactly/,
       (live) => {
-        step(live, (item) => item.id === 'release_build').run =
+        step(live, (item) => item.id === 'live_font_build').run =
           `export COUTURE_TEXT_LAYOUT_PROBE=0\n${LIVE_FONT_RELEASE_BUILD}\n`
       },
     ],
@@ -1466,7 +1589,7 @@ describe('the iOS upgrade from the previous step', () => {
   }
   test('runs on macos-26 with Xcode 26.4 or later and the journey on the head build', () => {
     const job = source[J].jobs['ios-upgrade']
-    assert.equal(job['runs-on'], 'macos-26')
+    assert.equal(job['runs-on'], RUNNERS['ios-upgrade'])
     assert.ok(MACOS_JOBS.includes('ios-upgrade'))
     assert.equal(XCODE_CHOICES['ios-upgrade'], '26.4+')
     assert.ok(step(job, (row) => row.id === 'upgrade').run.includes(UPGRADE_RUN))
@@ -1482,6 +1605,56 @@ describe('the iOS upgrade from the previous step', () => {
     assert.ok(ids.indexOf('upgrade') < ids.indexOf('memory_boot'))
     assert.ok(ids.indexOf('memory_boot') < ids.indexOf('memory'))
   })
+  rejected(
+    'only the ordinary predecessor gets an iOS upgrade leg',
+    /pinned SDK54 predecessor/,
+    (jobs) => {
+      upgrade(jobs).strategy.matrix.predecessor = ['sdk57']
+    }
+  )
+  rejected(
+    'the direct route uses the ordinary predecessor revision',
+    /pinned SDK54 predecessor/,
+    (jobs) => {
+      step(upgrade(jobs), (row) => row.id === 'upgrade_base').run =
+        'node scripts/ci/upgrade-base.mjs >> "$GITHUB_OUTPUT"'
+    }
+  )
+  rejected(
+    'the direct route boots the D12 memory control',
+    /Boot a fresh simulator with the SDK 55/,
+    (jobs) => {
+      const row = step(upgrade(jobs), (item) => item.id === 'memory_boot')
+      row.if = row.if.replace(" && matrix.predecessor == 'sdk57'", '')
+    }
+  )
+  rejected(
+    'the memory journey runs without preflighting both apps',
+    /measure Release memory/,
+    (jobs) => {
+      step(upgrade(jobs), (row) => row.id === 'memory').if =
+        "${{ !cancelled() && steps.memory_boot.outcome == 'success' }}"
+    }
+  )
+  for (const [id, diagnostic] of [
+    ['memory_preflight', /preflight both Release apps/],
+    ['memory', /measure Release memory/],
+  ]) {
+    rejected(`${id} reuses the retention app`, diagnostic, (jobs) => {
+      const row = step(upgrade(jobs), (item) => item.id === id)
+      row.run = row.run.replace(
+        '"$RUNNER_TEMP/upgrade/memory-ios-derived/Build/Products/Release-iphonesimulator/CoutureCastStory68.app"',
+        '/tmp/cc68-ios-build/Build/Products/Release-iphonesimulator/CoutureCastStory68.app'
+      )
+    })
+  }
+  rejected(
+    'the memory candidate build runs after stopping build services',
+    /build the separate Release memory candidate before stopping build services/,
+    (jobs) => {
+      move(upgrade(jobs), 'memory_candidate_build', 'upgrade_boot')
+    }
+  )
   rejected('memory uses the retention revision', /measure Release memory/, (jobs) => {
     step(upgrade(jobs), (row) => row.id === 'memory').env.MEMORY_CONTROL_SHA =
       '${{ steps.upgrade_base.outputs.sha }}'
@@ -1519,11 +1692,11 @@ describe('the iOS upgrade from the previous step', () => {
     }
   )
   rejected(
-    'memory control gated by the retention build',
-    /Build the SDK 55 Release memory control.*must exist once/,
+    'memory boot gated by the retention build',
+    /Boot a fresh simulator with the SDK 55.*must exist once/,
     (jobs) => {
-      const builds = step(upgrade(jobs), (row) => row.id === 'memory_builds')
-      builds.if = builds.if.replace('candidate_build', 'upgrade_builds')
+      const boot = step(upgrade(jobs), (row) => row.id === 'memory_boot')
+      boot.if = boot.if.replace('candidate_build', 'upgrade_builds')
     }
   )
   rejected(
@@ -1661,6 +1834,18 @@ describe('the iOS upgrade from the previous step', () => {
       jobs['ios-app-build']['timeout-minutes'] = 60
     }
   )
+  for (const [id, guard] of [
+    ['node', "${{ !cancelled() && steps.checkout.outcome == 'success' }}"],
+    ['node', "${{ !cancelled() && steps.exact_head.outcome == 'success' }}"],
+    ['deps', "${{ !cancelled() && steps.checkout.outcome == 'success' }}"],
+  ])
+    rejected(
+      `app-build ${id} bypasses qualified HEAD or toolchain: ${guard}`,
+      /ios-app-build: require the exact HEAD and the selected toolchain/,
+      (jobs) => {
+        step(jobs['ios-app-build'], (row) => row.id === id).if = guard
+      }
+    )
   rejected('an upgrade under the canary', /skip only under the canary/, (jobs) => {
     upgrade(jobs).if = undefined
   })
@@ -1705,7 +1890,9 @@ describe('the iOS upgrade from the previous step', () => {
     (jobs) => {
       const host = step(
         upgrade(jobs),
-        (row) => row.with?.name === 'ios-upgrade-host-${{ github.run_attempt }}'
+        (row) =>
+          row.with?.name ===
+          'ios-upgrade-host-${{ matrix.predecessor }}-${{ github.run_attempt }}'
       )
       host.with.name = 'ios-upgrade-host'
     }
@@ -1747,19 +1934,27 @@ describe('the iOS live font legs evidence', () => {
     assert.ok(!MACOS_JOBS.includes(LIVE_FONT_EVIDENCE_JOB))
     assert.equal(job['runs-on'], 'ubuntu-latest')
     assert.equal(job.needs, LIVE_FONT_JOB)
-    assert.equal(job.if, '${{ always() && !inputs.ios26-canary }}')
+    assert.equal(
+      job.if,
+      '${{ always() && !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}'
+    )
     assert.equal(job['timeout-minutes'], 5)
   })
 
   test("downloads every leg's proof and merges it with the legs' result", () => {
     assert.deepEqual(
       step(job, (row) => row.uses === 'actions/download-artifact@v4').with,
-      { pattern: 'ios-live-font-proof-*', path: '/tmp/ios-live-font' }
+      {
+        pattern: 'ios-live-font-proof-*-${{ github.run_attempt }}',
+        path: '/tmp/ios-live-font',
+      }
     )
     const merge = step(job, (row) => row.run?.includes('ios-live-font-legs.mjs merge'))
     assert.deepEqual(merge.env, {
+      SHA: '${{ inputs.sha }}',
       CC68_LIVE_FONT_RESULT: '${{ needs.ios-live-font.result }}',
     })
+    assert.equal(merge.if, "${{ !cancelled() && steps.exact_head.outcome == 'success' }}")
     assert.deepEqual(merge.run.split('\n').filter(Boolean), [
       LIVE_FONT_MERGE,
       LIVE_FONT_RESULT,
@@ -1795,6 +1990,24 @@ describe('the iOS live font legs evidence', () => {
         evidence.steps = evidence.steps.filter(
           (row) => row.uses !== 'actions/download-artifact@v4'
         )
+      },
+    ],
+    [
+      'legs evidence downloading artifacts from previous attempts',
+      /ios-live-font-evidence: download every leg's proof/,
+      (evidence) => {
+        step(
+          evidence,
+          (row) => row.uses === 'actions/download-artifact@v4'
+        ).with.pattern = 'ios-live-font-proof-*'
+      },
+    ],
+    [
+      'legs evidence merging without the expected candidate',
+      /ios-live-font-evidence: download every leg's proof/,
+      (evidence) => {
+        delete step(evidence, (row) => row.run?.includes('ios-live-font-legs.mjs merge'))
+          .env.SHA
       },
     ],
     [
@@ -1835,7 +2048,7 @@ describe('the iOS live font legs evidence', () => {
       /ios-live-font-evidence: ".*" must exist once/,
       (evidence) => {
         const row = step(evidence, (item) => item.run?.includes('ios-live-font-legs.mjs'))
-        row.run = row.run.replace('/tmp/ios-live-font\n', '/tmp/ios-live-font || true\n')
+        row.run = row.run.replace(`${LIVE_FONT_MERGE}\n`, `${LIVE_FONT_MERGE} || true\n`)
       },
     ],
   ])
@@ -1901,17 +2114,30 @@ describe('mandatory checks fail their step', () => {
       'plutil',
       'MinimumOSVersion',
     ],
-    'sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)': [
-      'xcrun',
-      '--show-sdk-version',
-    ],
+    'sdk=${CC68_IOS_RUNTIME_VERSION:-$(xcrun --sdk iphonesimulator --show-sdk-version)}':
+      ['xcrun', '--show-sdk-version'],
     'node scripts/ci/native-ios-runtime-fits.mjs "$min" "$sdk"': [
       'node',
       'native-ios-runtime-fits.mjs',
     ],
     [LIVE_FONT_PREBUILD]: ['node', 'prebuild --platform ios'],
-    [LIVE_FONT_RELEASE_BUILD]: ['node', 'build --platform ios --configuration Release'],
+    [LIVE_FONT_RELEASE_BUILD]: [
+      'node',
+      'build --platform ios --configuration Release',
+      { BUILD_CONFIGURATION: 'Release' },
+    ],
     [LIVE_FONT_INSTALL]: ['node', 'native-ios-startup-probe.mjs'],
+    'device=$(cat /tmp/cc68-simulator)': ['cat', '/tmp/cc68-simulator'],
+    'node scripts/ci/ios-sdk27-environment.mjs record "$device" "$RUNNER_TEMP/live-font-ios"':
+      ['node', 'ios-sdk27-environment.mjs record'],
+    'node scripts/e2e-share-card/warm-metro.mjs --platform ios': [
+      'node',
+      'warm-metro.mjs',
+    ],
+    'node scripts/run-story68-native.mjs open --platform ios --device "$device"': [
+      'node',
+      'run-story68-native.mjs open',
+    ],
     [LIVE_FONT_RELEASE_PLIST]: [
       'node',
       'ios-release-local-network.mjs /tmp/cc68-ios-build',
@@ -1923,8 +2149,10 @@ describe('mandatory checks fail their step', () => {
     [CANDIDATE_BUILD]: ['node', 'upgrade-builds.mjs ios-candidate'],
     [UPGRADE_BOOT]: ['node', 'native-ios-startup-probe.mjs --for-native-flow --app'],
     [MEMORY_CONTROL]: ['node', 'upgrade-builds.mjs memory-control-sha'],
-    [MEMORY_BUILDS[0]]: ['node', 'upgrade-builds.mjs memory-control-checkout'],
-    [MEMORY_BUILDS[1]]: ['node', 'upgrade-builds.mjs ios-memory-control'],
+    'node scripts/ci/upgrade-builds.mjs ios-memory-candidate': [
+      'node',
+      'upgrade-builds.mjs ios-memory-candidate',
+    ],
     [MEMORY_RESET]: ['node', 'native-ios-device-cleanup.mjs --strict'],
     [MEMORY_BOOT]: ['node', 'native-ios-startup-probe.mjs --for-native-flow --app'],
     [UPGRADE_RUN]: ['node', 'run-upgrade-journey.mjs'],
@@ -1937,10 +2165,18 @@ describe('mandatory checks fail their step', () => {
     [LIVE_FONT_PROOF]: ['node', 'run-live-font-proof.mjs'],
     [LIVE_FONT_SCAN]: ['node', 'native-ios-app-secret-scan.mjs'],
   }
-  const RUN_AS_SCRIPT = ['node', 'bash', 'swift', 'xcodebuild', 'tar', 'plutil', 'xcrun']
+  const RUN_AS_SCRIPT = [
+    'node',
+    'bash',
+    'swift',
+    'xcodebuild',
+    'tar',
+    'plutil',
+    'xcrun',
+    'cat',
+  ]
   // The other commands the mandatory steps call, stubbed to succeed quietly.
   const QUIET = [
-    'cat',
     'mv',
     'find',
     'head',
@@ -2331,11 +2567,25 @@ describe('the commit proof', () => {
   })
 
   test('the run names carry the commit every job proves', () => {
-    assert.equal(source[P]['run-name'], 'iOS native ${{ github.sha }}')
+    assert.equal(source[P]['run-name'], NIGHTLY_RUN_NAME)
     for (const name of TEST_JOBS)
       assert.equal(source[J].jobs[name].steps[1].env.SHA, '${{ inputs.sha }}')
   })
 })
+
+rejected(
+  'an iPad evidence upload missing the second resized popover capture',
+  /upload only the four scanned iPad files/,
+  (jobs) => {
+    const upload = step(jobs['ios-build'], (row) =>
+      row.with?.name?.startsWith('ios-ipad-evidence-')
+    )
+    upload.with.path = upload.with.path
+      .split('\n')
+      .filter((file) => !file.endsWith('/ipad-resized-popover-proof.png'))
+      .join('\n')
+  }
+)
 
 describe('the Xcode selection', () => {
   const xcode = step(source[J].jobs['ios-build'], (row) => row.id === 'xcode')
@@ -2435,6 +2685,13 @@ test('the iOS canary starts after every nightly job chain can have ended', () =>
   const jobs = read('ios-native-jobs.yml').jobs
   const timeout = (id) => {
     const value = jobs[id]?.['timeout-minutes']
+    if (id === 'ios-build') {
+      assert.equal(
+        value,
+        `\${{ inputs.ipad-evidence && 130 || ${NORMAL_CLIENT_TIMEOUT} }}`
+      )
+      return NORMAL_CLIENT_TIMEOUT
+    }
     assert.ok(Number.isInteger(value) && value > 0, `${id} has a timeout`)
     return value
   }

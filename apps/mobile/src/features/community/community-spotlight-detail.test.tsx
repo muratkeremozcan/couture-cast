@@ -30,6 +30,12 @@ vi.mock('react-native-safe-area-context', async (importOriginal) => {
   )
   return { ...actual, useSafeAreaInsets: () => TEST_SAFE_AREA_INSETS }
 })
+const announceForAccessibilityMock = vi.hoisted(() =>
+  vi.fn<typeof ReactNativeModule.AccessibilityInfo.announceForAccessibility>()
+)
+const setAccessibilityFocusMock = vi.hoisted(() =>
+  vi.fn<typeof ReactNativeModule.AccessibilityInfo.setAccessibilityFocus>()
+)
 vi.mock('react-native', async (importOriginal) => {
   const actual = await importOriginal<typeof ReactNativeModule>()
   const { recordModalProps } = await vi.importActual<typeof EdgeToEdgeTestUtils>(
@@ -40,15 +46,15 @@ vi.mock('react-native', async (importOriginal) => {
     Modal: recordModalProps(actual.Modal),
     AccessibilityInfo: {
       ...actual.AccessibilityInfo,
-      announceForAccessibility: vi.fn(),
-      setAccessibilityFocus: vi.fn(),
+      announceForAccessibility: announceForAccessibilityMock,
+      setAccessibilityFocus: setAccessibilityFocusMock,
     },
     findNodeHandle: vi.fn(),
     Platform: { ...actual.Platform, OS: 'web' },
   }
 })
 
-import { AccessibilityInfo, Platform, findNodeHandle } from 'react-native'
+import { Platform, findNodeHandle } from 'react-native'
 import i18n, { initI18n } from '@/src/lib/i18n'
 import { press } from '@/src/test-utils/press'
 import { dragFrom } from '@/src/test-utils/layer-swipe'
@@ -100,9 +106,7 @@ function Harness(props: Partial<CommunitySpotlightDetailProps>) {
 }
 
 function focusedAnnouncements() {
-  return vi
-    .mocked(AccessibilityInfo.announceForAccessibility)
-    .mock.calls.filter(([text]) => text === FOCUSED)
+  return announceForAccessibilityMock.mock.calls.filter(([text]) => text === FOCUSED)
 }
 
 describe('CommunitySpotlightDetail focus and announcement (Story 6.6 R20)', () => {
@@ -137,17 +141,15 @@ describe('CommunitySpotlightDetail focus and announcement (Story 6.6 R20)', () =
     expect(screen.getByTestId('stub-card-spot-2')).toBeVisible()
     await waitFor(() => expect(focusedAnnouncements()).toHaveLength(1))
     await waitFor(() =>
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledWith(TITLE_HANDLE)
+      expect(setAccessibilityFocusMock).toHaveBeenCalledWith(TITLE_HANDLE)
     )
-    expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledTimes(1)
+    expect(setAccessibilityFocusMock).toHaveBeenCalledTimes(1)
   })
 
   it('6.6-MOB-041 an update to the open look neither re-announces nor moves focus again', async () => {
     const view = await render(<Harness item={look(2)} />)
     await waitFor(() => expect(focusedAnnouncements()).toHaveLength(1))
-    await waitFor(() =>
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledTimes(1)
-    )
+    await waitFor(() => expect(setAccessibilityFocusMock).toHaveBeenCalledTimes(1))
 
     // A reaction or realtime refresh hands the sheet a new object for the same look.
     await view.rerender(<Harness item={{ ...look(2), caption: 'Updated caption' }} />)
@@ -166,11 +168,9 @@ describe('CommunitySpotlightDetail focus and announcement (Story 6.6 R20)', () =
     )
     await view.rerender(<Harness item={look(3)} />)
     await waitFor(() => expect(focusedAnnouncements()).toHaveLength(2))
-    await waitFor(() =>
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledTimes(2)
-    )
+    await waitFor(() => expect(setAccessibilityFocusMock).toHaveBeenCalledTimes(2))
     expect(focusedAnnouncements()).toHaveLength(2)
-    expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledTimes(2)
+    expect(setAccessibilityFocusMock).toHaveBeenCalledTimes(2)
   })
 
   it('6.6-MOB-042 every reopen announces and focuses once more, never twice', async () => {
@@ -190,13 +190,9 @@ describe('CommunitySpotlightDetail focus and announcement (Story 6.6 R20)', () =
       (await screen.findByTestId('community-spotlight-detail-rank')).textContent
     ).toBe('Rank 3')
     await waitFor(() => expect(focusedAnnouncements()).toHaveLength(2))
-    await waitFor(() =>
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledTimes(2)
-    )
+    await waitFor(() => expect(setAccessibilityFocusMock).toHaveBeenCalledTimes(2))
     expect(
-      vi
-        .mocked(AccessibilityInfo.setAccessibilityFocus)
-        .mock.calls.every(([handle]) => handle === TITLE_HANDLE)
+      setAccessibilityFocusMock.mock.calls.every(([handle]) => handle === TITLE_HANDLE)
     ).toBe(true)
   })
 
@@ -207,7 +203,7 @@ describe('CommunitySpotlightDetail focus and announcement (Story 6.6 R20)', () =
     await screen.findByTestId('community-spotlight-detail')
     await waitFor(() => expect(focusedAnnouncements()).toHaveLength(1))
     expect(findNodeHandle).not.toHaveBeenCalled()
-    expect(AccessibilityInfo.setAccessibilityFocus).not.toHaveBeenCalled()
+    expect(setAccessibilityFocusMock).not.toHaveBeenCalled()
   })
 
   it('6.6-MOB-044 [7.11-NAT-030] the header is the app top bar, inside the swipe handle, whose back arrow is a labelled button that closes the layer', async () => {
@@ -311,14 +307,12 @@ describe('[Codex 7.11 #10] CommunitySpotlightDetail for any post (D12, D13)', ()
         <Harness item={look(2)} returnFocusRef={returnFocusRef} />
       )
       await screen.findByTestId('community-spotlight-detail')
-      vi.mocked(AccessibilityInfo.setAccessibilityFocus).mockClear()
+      setAccessibilityFocusMock.mockClear()
 
       await view.rerender(<Harness item={null} returnFocusRef={returnFocusRef} />)
 
       await waitFor(() =>
-        expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenLastCalledWith(
-          OPENER_HANDLE
-        )
+        expect(setAccessibilityFocusMock).toHaveBeenLastCalledWith(OPENER_HANDLE)
       )
     } finally {
       opener.remove()

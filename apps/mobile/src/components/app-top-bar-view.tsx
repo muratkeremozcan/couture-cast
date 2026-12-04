@@ -25,7 +25,7 @@ export interface AppTopBarProps {
    */
   safeAreaTop?: boolean
   /** The plain title text, for a layer that moves accessibility focus to its title on open. */
-  titleRef?: Ref<Text>
+  titleRef?: Ref<ComponentRef<typeof Text>>
 }
 
 /**

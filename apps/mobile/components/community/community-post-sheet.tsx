@@ -5,6 +5,7 @@ import React, {
   useMemo,
   useRef,
   useState,
+  type ComponentRef,
 } from 'react'
 import {
   AccessibilityInfo,
@@ -373,7 +374,7 @@ export function CommunityPostSheet({
   const [isBusy, setIsBusy] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
-  const sheetRef = useRef<View>(null)
+  const sheetRef = useRef<ComponentRef<typeof View>>(null)
   // Story 6.7b R16: keeps the focused field, its label row and counter inside
   // the scroll frame the keyboard shrinks (see `compose-field-reveal.ts`).
   const reveal = useComposeFieldReveal()

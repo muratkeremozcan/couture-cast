@@ -1,4 +1,4 @@
-import React, { useRef, useState, type ReactNode } from 'react'
+import React, { useRef, useState, type ReactNode, type ComponentRef } from 'react'
 import {
   AccessibilityInfo,
   Platform,
@@ -45,7 +45,7 @@ export function ShareCardPrivacyButton({
   onPress,
 }: {
   children: string
-  target?: React.Ref<View>
+  target?: React.Ref<ComponentRef<typeof View>>
   testID: string
   disabled?: boolean
   expanded?: boolean
@@ -85,14 +85,14 @@ export function ShareCardFaceEditor({
   loaded: boolean
   rendering: boolean
   failed: boolean
-  retryTarget: React.Ref<View>
+  retryTarget: React.Ref<ComponentRef<typeof View>>
   onCoversChange: (covers: readonly FaceCover[]) => void
   onReview: () => void
-  onFocus: (node: View | null) => void
+  onFocus: (node: ComponentRef<typeof View> | null) => void
   preview: (overlays: ReactNode) => ReactNode
 }) {
   const { t } = useTranslation()
-  const area = useRef<View>(null)
+  const area = useRef<ComponentRef<typeof View>>(null)
   const [marker, setMarker] = useState<FaceCoverPoint>(initialMarker)
   const [corner, setCorner] = useState<FaceCoverPoint | null>(null)
   const [invalidCorner, setInvalidCorner] = useState(false)
@@ -249,7 +249,7 @@ function CoverArea({
   canPlace,
   place,
 }: {
-  target: React.Ref<View>
+  target: React.Ref<ComponentRef<typeof View>>
   covers: readonly FaceCover[]
   corner: FaceCoverPoint | null
   marker: FaceCoverPoint

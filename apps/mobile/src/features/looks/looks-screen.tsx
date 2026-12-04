@@ -16,6 +16,7 @@ import {
   useState,
   useSyncExternalStore,
   type RefObject,
+  type ComponentRef,
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -162,8 +163,8 @@ function MemberLooks({ epoch }: { epoch: number }) {
   )
 
   // A new segment or filter starts at its top.
-  const scrollRef = useRef<ScrollView | null>(null)
-  const scrollContentRef = useRef<View>(null)
+  const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null)
+  const scrollContentRef = useRef<ComponentRef<typeof View>>(null)
   useEffect(() => {
     scrollRef.current?.scrollTo({ y: 0, animated: false })
   }, [segment, filter])
@@ -204,7 +205,7 @@ function MemberLooks({ epoch }: { epoch: number }) {
           ref={scrollRef}
           {...(Platform.OS === 'web'
             ? {}
-            : { innerViewRef: scrollContentRef as RefObject<View> })}
+            : { innerViewRef: scrollContentRef as RefObject<ComponentRef<typeof View>> })}
           contentContainerStyle={[
             styles.content,
             { paddingVertical: space[4], gap: space[4] },

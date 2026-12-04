@@ -1,3 +1,5 @@
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
 //
@@ -147,6 +149,7 @@ test('only a release-only env file is refused the Test Store variable; platform 
     // The same .env.local key, as each release build resolves it.
     'the resolved production build env EXPO_PUBLIC_REVENUECAT_GOOGLE_API_KEY holds a RevenueCat Test Store key',
     'the resolved preview build env EXPO_PUBLIC_REVENUECAT_GOOGLE_API_KEY holds a RevenueCat Test Store key',
+    'the resolved preview export env EXPO_PUBLIC_REVENUECAT_GOOGLE_API_KEY holds a RevenueCat Test Store key',
   ])
 })
 
@@ -169,6 +172,7 @@ test('a Test Store key assembled through ${} references is seen as the build res
   assert.deepEqual(problems, [
     'the resolved production build env EXPO_PUBLIC_REVENUECAT_GOOGLE_API_KEY holds a RevenueCat Test Store key',
     'the resolved preview build env EXPO_PUBLIC_REVENUECAT_APPLE_API_KEY holds a RevenueCat Test Store key',
+    'the resolved preview export env EXPO_PUBLIC_REVENUECAT_GOOGLE_API_KEY holds a RevenueCat Test Store key',
   ])
   assert.ok(
     problems.every((problem) => !problem.includes('test_')),
@@ -202,6 +206,7 @@ test('a test_ part that wins by build precedence is caught (r40 probes 3A and 3D
   })
   assert.deepEqual(keyHygieneProblems(probe3A), [
     'the resolved production build env EXPO_PUBLIC_REVENUECAT_APPLE_API_KEY holds a RevenueCat Test Store key',
+    'the resolved preview export env EXPO_PUBLIC_REVENUECAT_APPLE_API_KEY holds a RevenueCat Test Store key',
   ])
   // 3D: the root .env.prod value wins over apps/mobile/.env's own RC_PART.
   const probe3D = repo(t, {
@@ -226,12 +231,15 @@ test('each loader order catches a key only it resolves', (t) => {
         'RC_PART=test_AbCd\nEXPO_PUBLIC_REVENUECAT_APPLE_API_KEY=${RC_PART}EfGhIjKlMnOp\n',
     },
   })
-  const expoFirstProblem =
-    'the resolved production build env EXPO_PUBLIC_REVENUECAT_APPLE_API_KEY holds a RevenueCat Test Store key'
-  assert.deepEqual(keyHygieneProblems(expoFirst), [expoFirstProblem])
-  assert.deepEqual(keyHygieneProblems(expoFirst, { orders: ['expo-cli-first'] }), [
-    expoFirstProblem,
-  ])
+  const expoFirstProblems = [
+    'the resolved production build env EXPO_PUBLIC_REVENUECAT_APPLE_API_KEY holds a RevenueCat Test Store key',
+    'the resolved preview export env EXPO_PUBLIC_REVENUECAT_APPLE_API_KEY holds a RevenueCat Test Store key',
+  ]
+  assert.deepEqual(keyHygieneProblems(expoFirst), expoFirstProblems)
+  assert.deepEqual(
+    keyHygieneProblems(expoFirst, { orders: ['expo-cli-first'] }),
+    expoFirstProblems
+  )
   assert.deepEqual(keyHygieneProblems(expoFirst, { orders: ['app-config-first'] }), [])
 
   // app.config.ts first: the root test_ part is set before apps/mobile expands (r40 probe 3A).
@@ -243,9 +251,9 @@ test('each loader order catches a key only it resolves', (t) => {
     },
   })
   assert.deepEqual(keyHygieneProblems(appConfigFirst, { orders: ['expo-cli-first'] }), [])
-  assert.equal(
-    keyHygieneProblems(appConfigFirst, { orders: ['app-config-first'] }).length,
-    1
+  assert.deepEqual(
+    keyHygieneProblems(appConfigFirst, { orders: ['app-config-first'] }),
+    expoFirstProblems
   )
 })
 
@@ -283,8 +291,7 @@ test('a key assembled from an EAS profile env and an env file is caught (r42 A2)
   )
 })
 
-// r42: a profile's NODE_ENV decides both app.config.ts's root file and @expo/env's mode, so a
-// mobile file only that mode loads is judged under it.
+// A profile's NODE_ENV can select a mobile dotenv file that ordinary exports never load.
 test("a profile's NODE_ENV picks the env files its build resolves", (t) => {
   const probe = repo(t, {
     build: { staging: { env: { NODE_ENV: 'staging' } } },
@@ -296,6 +303,35 @@ test("a profile's NODE_ENV picks the env files its build resolves", (t) => {
   assert.deepEqual(keyHygieneProblems(probe), [
     'the resolved staging build env of eas.json build profile staging on android EXPO_PUBLIC_REVENUECAT_APPLE_API_KEY holds a RevenueCat Test Store key',
     'the resolved staging build env of eas.json build profile staging on ios EXPO_PUBLIC_REVENUECAT_APPLE_API_KEY holds a RevenueCat Test Store key',
+  ])
+})
+
+test('the optimized preview export can assemble a key from the preview root and production mobile env', (t) => {
+  const probe = repo(t, {
+    files: {
+      '.env.preview': 'RC_PART=test_AbCd\n',
+      'apps/mobile/.env.production':
+        'EXPO_PUBLIC_REVENUECAT_APPLE_API_KEY=${RC_PART}EfGhIjKlMnOp\n',
+    },
+  })
+  assert.deepEqual(keyHygieneProblems(probe, { orders: ['app-config-first'] }), [
+    'the resolved preview export env EXPO_PUBLIC_REVENUECAT_APPLE_API_KEY holds a RevenueCat Test Store key',
+  ])
+})
+
+test('preview profile env and production mobile env combine with preview root dotenv', (t) => {
+  const probe = repo(t, {
+    build: { preview: { env: { NODE_ENV: 'production', RC_PREFIX: 'test_AbCd' } } },
+    files: {
+      '.env.prod': 'RC_PART=prod\n',
+      '.env.preview': 'RC_PART=EfGhIjKl\n',
+      'apps/mobile/.env.production':
+        'EXPO_PUBLIC_REVENUECAT_APPLE_API_KEY=${RC_PREFIX}${RC_PART}MnOp\n',
+    },
+  })
+  assert.deepEqual(keyHygieneProblems(probe), [
+    'the resolved production build env of eas.json build profile preview on android EXPO_PUBLIC_REVENUECAT_APPLE_API_KEY holds a RevenueCat Test Store key',
+    'the resolved production build env of eas.json build profile preview on ios EXPO_PUBLIC_REVENUECAT_APPLE_API_KEY holds a RevenueCat Test Store key',
   ])
 })
 
@@ -347,7 +383,7 @@ test('every env file app.config.ts loads has a scope, so a new one cannot slip p
     '.env',
   ])
   const root = repo(t, {
-    config: appConfig.replace("'.env',", "'.env.staging',\n  '.env',"),
+    config: appConfig.replace("'.env.local',", "'.env.local', '.env.staging',"),
   })
   assert.deepEqual(keyHygieneProblems(root), [
     'app.config.ts loads .env.staging, which this spec does not scope',

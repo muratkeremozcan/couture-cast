@@ -10,7 +10,7 @@ import { act, configure, fireEvent, screen, waitFor } from '@testing-library/rea
 import { render } from 'vitest-browser-react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { http, HttpResponse } from 'msw'
-import { AccessibilityInfo, Platform, findNodeHandle } from 'react-native'
+import { Platform, findNodeHandle } from 'react-native'
 import { createWeatherAlertPolledEvent } from '@couture/api-client/testing/deep-link-events'
 import {
   EDGE_TO_EDGE_MODAL_PROPS,
@@ -30,6 +30,9 @@ vi.mock('react-native-safe-area-context', async (importOriginal) => {
   )
   return { ...actual, useSafeAreaInsets: () => TEST_SAFE_AREA_INSETS }
 })
+const setAccessibilityFocusMock = vi.hoisted(() =>
+  vi.fn<typeof ReactNativeModule.AccessibilityInfo.setAccessibilityFocus>()
+)
 vi.mock('react-native', async (importOriginal) => {
   const actual = await importOriginal<typeof ReactNativeModule>()
   const { recordModalProps } = await vi.importActual<typeof EdgeToEdgeTestUtils>(
@@ -41,7 +44,7 @@ vi.mock('react-native', async (importOriginal) => {
     findNodeHandle: vi.fn(() => NATIVE_NODE_HANDLE),
     AccessibilityInfo: {
       ...actual.AccessibilityInfo,
-      setAccessibilityFocus: vi.fn(),
+      setAccessibilityFocus: setAccessibilityFocusMock,
     },
   }
 })
@@ -227,9 +230,7 @@ describe('TabOneScreen degraded and native-only paths', () => {
     })
     expect(screen.getByText('A severe thunderstorm warning is active.')).toBeTruthy()
     await waitFor(() => {
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledWith(
-        NATIVE_NODE_HANDLE
-      )
+      expect(setAccessibilityFocusMock).toHaveBeenCalledWith(NATIVE_NODE_HANDLE)
     })
   })
 
@@ -269,9 +270,7 @@ describe('TabOneScreen degraded and native-only paths', () => {
       expect(screen.getByTestId('today-outfit-swap')).toBeTruthy()
     })
     await waitFor(() => {
-      expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledWith(
-        NATIVE_NODE_HANDLE
-      )
+      expect(setAccessibilityFocusMock).toHaveBeenCalledWith(NATIVE_NODE_HANDLE)
     })
     // The sheet must still be dismissible after the native focus attempt.
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))

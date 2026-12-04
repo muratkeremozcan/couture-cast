@@ -93,6 +93,8 @@ export const GOOGLE_CLIENT_BUILD =
   'node scripts/ci/worklets-staged-gradle.mjs --project apps/mobile/android --configuration Debug --abis x86_64 --evidence "$RUNNER_TEMP/android-google-sign-in/worklets" -- :app:assembleDebug -PreactNativeArchitectures=x86_64 --console=plain'
 export const MINIFIED_EVIDENCE =
   'node scripts/lib/minified-debuggable-evidence.mjs --android apps/mobile/android | tee "$RUNNER_TEMP/android-release-builds/minified-debuggable.json"'
+export const R8_REFLECTION_EVIDENCE =
+  'node scripts/ci/sdk58-r8-reflection.mjs apps/mobile/android/app/build/outputs/bundle/release/app-release.aab apps/mobile/android/app/build/outputs/apk/minifiedDebuggable/app-minifiedDebuggable.apk | tee "$RUNNER_TEMP/android-release-builds/work-database-r8.json"'
 export const RELEASE_ABIS =
   'node scripts/ci/android-release-abis.mjs apps/mobile/android/app/build/outputs/bundle/release/app-release.aab | tee "$RUNNER_TEMP/android-release-builds/release-abis.txt"'
 export const PREBUILD = 'npx expo prebuild --platform android --no-install'
@@ -359,7 +361,7 @@ function releaseProblems(job, check) {
     `${RELEASE_JOB}: the minifiedDebuggable check`,
     minified,
     BUILT,
-    ['set -euo pipefail', MINIFIED_EVIDENCE],
+    ['set -euo pipefail', MINIFIED_EVIDENCE, R8_REFLECTION_EVIDENCE],
     check
   )
   const abis = rows.find((step) => step.id === 'release_abis')

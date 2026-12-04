@@ -2,7 +2,10 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-48-safe-branded-share-card-export
 // Learning path Step 117: Epic 8 closeout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-117-epic-8-closeout
+// Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 const assert = require('node:assert/strict')
+const { execFileSync } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
 const test = require('node:test')
@@ -85,11 +88,28 @@ test(
       target.buildPhases.at(-1).comment,
       /Strip Local Network Keys for Release/
     )
-    // The project file keeps the script quoted, with its own quotes escaped.
-    assert.match(
-      strip[0].shellScript,
-      /if \[ \\?"\$CONFIGURATION\\?" != \\?"Debug\\?" \]/
-    )
+    const script = strip[0].shellScript.slice(1, -1).replaceAll('\\"', '"')
+    const debugClassification = script.match(
+      /^case " \$SWIFT_ACTIVE_COMPILATION_CONDITIONS " in\n[\s\S]+?^esac$/m
+    )?.[0]
+    assert.ok(debugClassification)
+    assert.match(script, /^if \[ "\$IS_DEBUG_BUILD" != "1" \]; then$/m)
+    for (const [conditions, expected] of [
+      ['EXPO_CONFIGURATION_DEBUG DEBUG', '1'],
+      ['EXPO_CONFIGURATION_RELEASE', '0'],
+      ['NOT_DEBUG EXPO_CONFIGURATION_RELEASE', '0'],
+    ])
+      assert.equal(
+        execFileSync(
+          'bash',
+          ['-ec', debugClassification + '\nprintf "%s" "$IS_DEBUG_BUILD"'],
+          {
+            encoding: 'utf8',
+            env: { ...process.env, SWIFT_ACTIVE_COMPILATION_CONDITIONS: conditions },
+          }
+        ),
+        expected
+      )
     const catalogs = fs.readdirSync(path.join(root, 'locales')).sort()
     assert.deepEqual(
       catalogs,
@@ -118,7 +138,7 @@ test(
       ]) {
         assert.ok(expected[key].trim())
         assert.ok(
-          localized.includes(key + ' = ' + JSON.stringify(expected[key])),
+          localized.split('\n').includes(`"${key}" = ${JSON.stringify(expected[key])};`),
           name + ': ' + key
         )
       }

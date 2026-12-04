@@ -101,7 +101,8 @@ async function applyCutout(prepared: PreparedGarmentImage, signal: AbortSignal) 
   }
   const cutout = PNG.sync.write({ width, height, data }, { deflateLevel: 3 })
   if (cutout.byteLength > MAX_IMAGE_BYTES) return false
-  prepared.file.write(cutout)
+  await prepared.file.write(cutout)
+  if (signal.aborted) return false
   prepared.backgroundRemoved = true
   return true
 }

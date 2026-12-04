@@ -168,7 +168,9 @@ jobs:
       - name: Check what each APK carries
         if: ${{ !cancelled() && steps.apk_build.outcome == 'success' }}
         run: |
-          bash scripts/ci/check-accessibility-focus-builds.sh android-app apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          bash scripts/ci/check-accessibility-focus-builds.sh android-app \
+            apps/mobile/android/app/build/outputs/apk/release/app-release.apk \
+            apps/mobile/android/app/build/outputs/mapping/release/mapping.txt
           bash scripts/ci/check-accessibility-focus-builds.sh android-test apps/mobile/modules/accessibility-focus/android/build/outputs/apk/androidTest/debug/accessibility-focus-debug-androidTest.apk
 
   android-robolectric:

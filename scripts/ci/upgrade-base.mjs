@@ -13,6 +13,10 @@ import fs from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
 const SHA = /^[0-9a-f]{40}$/
+const MOBILE_PACKAGE = 'apps/mobile/package.json'
+// The owner authorized SDK 58 to carry SDK 57's reviewed source while its release is held.
+export const SDK_57_CARRY = '0767dadce724efa23104c4fd811fd5d924814131'
+export const SDK_54_RELEASE = 'e74ea08b13cf5d7fb00cf0a9b07eceb09ff8ac2b'
 
 /** The predecessor of `head`: the merge base, or HEAD's first parent when they are one commit. */
 export function upgradeBase({ head, mergeBase, firstParent }) {
@@ -42,12 +46,47 @@ export function resolveUpgradeBase({ spawn = spawnSync, main = 'origin/main' } =
   return { head, base: upgradeBase({ head, mergeBase, firstParent }) }
 }
 
+function expoSdkAt(revision, spawn) {
+  const { dependencies } = JSON.parse(
+    git(['show', `${revision}:${MOBILE_PACKAGE}`], spawn)
+  )
+  const match = /^[~^]?(\d+)\./.exec(dependencies?.expo ?? '')
+  if (!match) throw new Error(`upgrade_base_expo_sdk_invalid:${revision}`)
+  return Number(match[1])
+}
+
+/** SDK 58 proves its actual SDK 57 predecessor and an independently pinned direct upgrade. */
+export function resolveSdk58UpgradeBase({ head, fromSdk54 = false, spawn = spawnSync }) {
+  if (!SHA.test(String(head))) throw new Error(`upgrade_base_head_invalid:${head}`)
+  const base = fromSdk54 ? SDK_54_RELEASE : SDK_57_CARRY
+  const expected = fromSdk54 ? 54 : 57
+  if (expoSdkAt(head, spawn) !== 58 || expoSdkAt(base, spawn) !== expected)
+    throw new Error('upgrade_base_sdk_mismatch')
+  git(['merge-base', '--is-ancestor', base, head], spawn)
+  return { head, base }
+}
+
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href
 ) {
   try {
-    const { head, base } = resolveUpgradeBase()
+    const head = git(['rev-parse', 'HEAD'], spawnSync)
+    const requested = process.argv.slice(2)
+    if (
+      requested.length > 1 ||
+      (requested.length === 1 && requested[0] !== '--from-sdk54')
+    )
+      throw new Error('upgrade_base_unknown_argument')
+    const route = process.env.UPGRADE_PREDECESSOR
+    if (route !== undefined && route !== 'sdk57' && route !== 'sdk54-direct')
+      throw new Error('upgrade_base_unknown_predecessor')
+    const fromSdk54 = requested.length === 1 || route === 'sdk54-direct'
+    const sdk = expoSdkAt(head, spawnSync)
+    if ((fromSdk54 || route !== undefined) && sdk !== 58)
+      throw new Error('upgrade_base_sdk_mismatch')
+    const { base } =
+      sdk === 58 ? resolveSdk58UpgradeBase({ head, fromSdk54 }) : resolveUpgradeBase()
     console.log(`sha=${base}`)
     console.log(`head=${head}`)
   } catch (error) {

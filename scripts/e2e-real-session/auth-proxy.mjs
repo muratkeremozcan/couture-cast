@@ -22,7 +22,7 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { createClient } from '@supabase/supabase-js'
-import { findIssuableAccount, isLoopbackHost, otpFileName } from './harness.mjs'
+import { findIssuableAccount, isLoopbackHost, otpFileName } from './auth-primitives.mjs'
 
 const DROPPED_REQUEST_HEADERS = [
   'host',
@@ -58,6 +58,7 @@ function readRecordedAccounts(directory) {
  *   serviceRoleKey: string
  *   webOrigin: string
  *   port: number
+ *   admitFixtureOtp?: (headers: import('node:http').IncomingHttpHeaders) => boolean
  * }} options
  */
 export async function startAuthProxy({
@@ -66,6 +67,7 @@ export async function startAuthProxy({
   serviceRoleKey,
   webOrigin,
   port,
+  admitFixtureOtp,
 }) {
   const origin = new URL(supabaseUrl)
   if (!isLoopbackHost(origin.hostname))
@@ -129,36 +131,7 @@ export async function startAuthProxy({
     if (url.pathname === '/auth/v1/otp')
       observe({ path: url.pathname, mode: 'request-received', status: null })
 
-    if (url.pathname === '/auth/v1/otp' && req.method === 'POST') {
-      const { email } = /** @type {{ email?: unknown }} */ (JSON.parse(body.toString()))
-      const account = findIssuableAccount(readRecordedAccounts(directory), email)
-      if (!account) {
-        observe({ path: url.pathname, mode: 'refused-unrecorded-email', status: 403 })
-        res.setHeader('content-type', 'application/json')
-        res.writeHead(403)
-        res.end('{}')
-        return
-      }
-      if (account.issueMode !== 'real-email') {
-        const { data, error } = await admin.auth.admin.generateLink({
-          type: 'magiclink',
-          email: account.email,
-        })
-        if (error || !data.properties?.email_otp)
-          throw new Error('Owned Admin OTP generation failed')
-        minted.push(data.properties.email_otp)
-        fs.writeFileSync(
-          path.join(otpDir, otpFileName(account.email)),
-          JSON.stringify({ code: data.properties.email_otp, issuedAt: Date.now() }),
-          { mode: 0o600 }
-        )
-        observe({ path: url.pathname, mode: 'owned-admin-generateLink', status: 200 })
-        res.setHeader('content-type', 'application/json')
-        res.writeHead(200)
-        res.end('{}')
-        return
-      }
-    }
+    if (await interceptOtp(req, res, url, body)) return
 
     const headers = Object.fromEntries(
       Object.entries(req.headers).filter(
@@ -183,6 +156,45 @@ export async function startAuthProxy({
     })
     res.writeHead(response.status)
     res.end(Buffer.from(await response.arrayBuffer()))
+  }
+
+  async function interceptOtp(req, res, url, body) {
+    if (url.pathname !== '/auth/v1/otp' || req.method !== 'POST') return false
+    if (admitFixtureOtp && !admitFixtureOtp(req.headers)) {
+      observe({ path: url.pathname, mode: 'refused-fixture-credential', status: 401 })
+      res.writeHead(401)
+      res.end('{}')
+      return true
+    }
+    const { email } = /** @type {{ email?: unknown }} */ (JSON.parse(body.toString()))
+    const account = findIssuableAccount(readRecordedAccounts(directory), email)
+    if (!account) {
+      observe({ path: url.pathname, mode: 'refused-unrecorded-email', status: 403 })
+      res.setHeader('content-type', 'application/json')
+      res.writeHead(403)
+      res.end('{}')
+      return true
+    }
+    if (account.issueMode !== 'real-email') {
+      const { data, error } = await admin.auth.admin.generateLink({
+        type: 'magiclink',
+        email: account.email,
+      })
+      if (error || !data.properties?.email_otp)
+        throw new Error('Owned Admin OTP generation failed')
+      minted.push(data.properties.email_otp)
+      fs.writeFileSync(
+        path.join(otpDir, otpFileName(account.email)),
+        JSON.stringify({ code: data.properties.email_otp, issuedAt: Date.now() }),
+        { mode: 0o600 }
+      )
+      observe({ path: url.pathname, mode: 'owned-admin-generateLink', status: 200 })
+      res.setHeader('content-type', 'application/json')
+      res.writeHead(200)
+      res.end('{}')
+      return true
+    }
+    return false
   }
 
   await new Promise((resolve, reject) => {
