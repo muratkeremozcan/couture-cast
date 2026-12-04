@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { open, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { InferenceSession, Tensor } from 'onnxruntime-node'
-import sharp, { cache as configureImageCache, concurrency } from 'sharp'
+import sharp from 'sharp'
 import manifest from '../../../model-manifests/fashion-clip-int8.json'
 import { orderedGarmentPrompts } from './garment-tagging.engine'
 import { MAX_GARMENT_IMAGE_DIMENSION } from './wardrobe-image-validation'
@@ -88,6 +88,9 @@ export async function fashionClipPixels(buffer: Buffer): Promise<Float32Array> {
 
 export async function createInt8Inference(modelDir: string) {
   // The hosted worker processes one job per consumer on a fractional CPU.
+  // Sharp exposes these methods on the CommonJS default under Vitest.
+  // eslint-disable-next-line import/no-named-as-default-member
+  const { cache: configureImageCache, concurrency } = sharp
   configureImageCache(false)
   concurrency(1)
   const prompts = orderedGarmentPrompts()
