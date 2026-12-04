@@ -183,6 +183,6 @@ development_status:
   8-11-image-screening-classifier-safe-corpus: in-progress # PR 359 merged corpus/probe; classifier gate remains open
   8-12-fresh-sealed-caption-holdout: in-progress # PR 360 merged caption development/selector; private holdout remains open
   8-13-quantized-fashionclip-hosted-wardrobe-worker: done # PR 361; Linux proof 47421141965, peak RSS 299446272 B
-  8-14-docs-status-consistency: review
+  8-14-docs-status-consistency: done
   8-15-actions-cache-budget: done
   8-16-count-plural-forms: done

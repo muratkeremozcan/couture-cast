@@ -3,7 +3,7 @@ title: 'Story CC-8.14 docs and status consistency'
 type: bugfix
 ticket: '8-14-docs-status-consistency'
 created: '2026-12-04'
-status: in-review
+status: done
 baseline_revision: '70b4da26a2afc36f77c7836fd8c8d4dde35152a5'
 ---
 
