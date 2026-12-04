@@ -6,13 +6,15 @@ import { CommunityTextScreener } from './community-text-screener.js'
 const textScreener = new CommunityTextScreener({
   policy: loadCommunityScreeningPolicy().policy.text,
 })
+const imageEngineVersion = 'cc812-development-image-stub'
 const engine = new DefaultCommunityModerationEngine(
   {
+    engineVersion: imageEngineVersion,
     screen: () =>
       Promise.resolve({
         passed: true,
         reasons: [],
-        engineVersion: 'cc812-development-image-stub',
+        engineVersion: imageEngineVersion,
       }),
   },
   textScreener
