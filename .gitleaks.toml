@@ -96,3 +96,13 @@ regexes = [
   # covers the literal already committed in 9a571d337 without a history rewrite.
   '''^6aws6JOqeN6O900IMvrTKBaGNt5ESh1RgsdgG7HS5gQ$''',
 ]
+
+[[rules]]
+id = "sourcegraph-access-token"
+
+  [[rules.allowlists]]
+  description = "Public Hugging Face FashionCLIP revision in the pinned INT8 manifest"
+  condition = "AND"
+  regexTarget = "secret"
+  regexes = ['''^7e3ba62ce16b379a1ab479346b66f192e76f51b7$''']
+  paths = ['''^apps/api/model-manifests/fashion-clip-int8\.json$''']
