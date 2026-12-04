@@ -35,6 +35,15 @@ export const KEY_FILE =
 export const API_START = 'node scripts/start-api-e2e-with-workers.mjs'
 export const TEST_STORE_BUILD = 'node scripts/ci/android-test-store-legs.mjs build'
 export const TEST_STORE_RUN = 'node scripts/ci/android-test-store-legs.mjs run'
+export const STARTUP_LANE = 'minified-test-store-startup'
+export const STARTUP_SELECTED =
+  "${{ !cancelled() && steps.test_store_build.outcome == 'success' && inputs.lane == 'minified-test-store-startup' }}"
+export const FULL_NATIVE_LANES = "${{ inputs.lane != 'minified-test-store-startup' }}"
+const STARTUP_ENV = "${{ inputs.lane == 'minified-test-store-startup' && '1' || '' }}"
+const TEST_STORE_MATRIX =
+  "${{ fromJSON(inputs.lane == 'minified-test-store-startup' && '[\"minified-purchase\"]' || '" +
+  JSON.stringify(Object.keys(TEST_STORE_LEGS)) +
+  "') }}"
 export const UPGRADE_BASE = 'node scripts/ci/upgrade-base.mjs >> "$GITHUB_OUTPUT"'
 export const BASE_CHECKOUT = 'node scripts/ci/upgrade-builds.mjs base-checkout'
 export const TEST_STORE_BASE_BUILD =
@@ -126,10 +135,13 @@ const byId = (job, id) => steps(job).find((step) => step.id === id)
 const ordered = (positions) =>
   positions.every((at, i) => at >= 0 && (i === 0 || at > positions[i - 1]))
 const isUpload = (step) => String(step.uses).startsWith('actions/upload-artifact')
-const startLogUpload = (step) =>
+const SUPABASE_LOG_IF = "${{ !cancelled() && steps.supabase.outcome == 'failure' }}"
+const TEST_STORE_SUPABASE_LOG_IF =
+  "${{ !cancelled() && steps.supabase.outcome == 'failure' && inputs.lane != 'minified-test-store-startup' }}"
+const startLogUpload = (step, condition = SUPABASE_LOG_IF) =>
   isUpload(step) &&
   step.with?.path === '${{ runner.temp }}/supabase-start/start.log' &&
-  step.if === "${{ !cancelled() && steps.supabase.outcome == 'failure' }}"
+  step.if === condition
 const emulator = (step) => step?.uses === 'reactivecircus/android-emulator-runner@v2'
 
 /**
@@ -140,7 +152,11 @@ const emulator = (step) => step?.uses === 'reactivecircus/android-emulator-runne
  */
 export const ATTEMPT = '-${{ github.run_attempt }}'
 export function attemptProblems(name, job, check) {
-  for (const step of steps(job).filter((item) => isUpload(item) && !startLogUpload(item)))
+  const setupCondition =
+    name === TEST_STORE_JOB ? TEST_STORE_SUPABASE_LOG_IF : SUPABASE_LOG_IF
+  for (const step of steps(job).filter(
+    (item) => isUpload(item) && !startLogUpload(item, setupCondition)
+  ))
     check(
       String(step.with?.name ?? '').endsWith(ATTEMPT) &&
         step.with?.overwrite === undefined,
@@ -244,8 +260,9 @@ export function testStoreProblems(job, check) {
 function testStoreSetupProblems(job, check) {
   check(
     job?.strategy?.['fail-fast'] === false &&
-      same(job?.strategy?.matrix, { leg: Object.keys(TEST_STORE_LEGS) }) &&
+      same(job?.strategy?.matrix, { leg: TEST_STORE_MATRIX }) &&
       job?.env?.TEST_STORE_LEG === '${{ matrix.leg }}' &&
+      job?.env?.TEST_STORE_STARTUP_ONLY === STARTUP_ENV &&
       job?.env?.REDIS_URL === 'redis://127.0.0.1:6379' &&
       job?.services?.redis?.image === 'redis:7-alpine',
     `${TEST_STORE_JOB}: one leg each of ${Object.keys(TEST_STORE_LEGS).join(', ')}, none cancelling another, on the job's own Redis`
@@ -329,14 +346,38 @@ function testStoreRunProblems(job, check) {
     `${TEST_STORE_JOB}: run ${TEST_STORE_RUN} on an API 36 emulator after every earlier success, with its own limit`
   )
   const scan = byId(job, 'test_store_scan')
+  const provenance = byId(job, 'test_store_provenance')
+  stepProblems(
+    `${TEST_STORE_JOB}: the selected startup build provenance`,
+    provenance,
+    STARTUP_SELECTED,
+    ['node scripts/ci/android-test-store-provenance.mjs'],
+    check
+  )
+  check(
+    provenance?.['timeout-minutes'] === 8 &&
+      ordered([
+        indexOf(job, (step) => step.id === 'test_store_build'),
+        indexOf(job, (step) => step === journey),
+        indexOf(job, (step) => step === provenance),
+        indexOf(job, (step) => step === scan),
+      ]),
+    `${TEST_STORE_JOB}: collect bounded provenance after the selected startup and before scanning`
+  )
   stepProblems(
     `${TEST_STORE_JOB}: the evidence scan`,
     scan,
-    "${{ !cancelled() && steps.test_store_journey.outcome != 'skipped' }}",
+    "${{ !cancelled() && (steps.test_store_journey.outcome != 'skipped' || steps.test_store_provenance.outcome != 'skipped') }}",
     [TEST_STORE_SCAN],
     check
   )
-  const uploads = rows.filter((step) => isUpload(step) && !startLogUpload(step))
+  const isSetupLog = (step) => startLogUpload(step, TEST_STORE_SUPABASE_LOG_IF)
+  const uploads = rows.filter((step) => isUpload(step) && !isSetupLog(step))
+  const setupLogs = rows.filter(isSetupLog)
+  check(
+    setupLogs.length === 1,
+    `${TEST_STORE_JOB}: the isolated startup diagnosis uploads no raw Supabase setup log`
+  )
   check(
     uploads.length === 1 &&
       uploads[0].uses === 'actions/upload-artifact@v4' &&

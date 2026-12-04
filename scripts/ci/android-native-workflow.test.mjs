@@ -67,6 +67,23 @@ describe('android-native.yml', () => {
     )
   })
 
+  test('defaults to every nightly job and isolates an explicit startup-only dispatch', () => {
+    const { workflow } = source
+    const lane = 'minified-test-store-startup'
+    const { inputs } = onOf(workflow).workflow_dispatch
+    assert.equal(inputs.lane.type, 'choice')
+    assert.equal(inputs.lane.default, 'all')
+    assert.deepEqual(inputs.lane.options, ['all', lane])
+    for (const [name, job] of Object.entries(workflow.jobs)) {
+      assert.equal(
+        job.if,
+        name === TEST_STORE_JOB ? undefined : `\${{ inputs.lane != '${lane}' }}`,
+        name
+      )
+    }
+    assert.match(workflow.concurrency.group, /inputs\.lane \|\| 'all'/)
+  })
+
   test('runs nightly and on a manual dispatch only, on Linux, with fixed limits', () => {
     const { workflow } = source
     assert.deepEqual(Object.keys(onOf(workflow)).sort(), [
@@ -155,9 +172,33 @@ describe('android-native.yml', () => {
     ],
     ['no dispatch', (on) => delete on.workflow_dispatch],
   ])
-    rejected(title, /runs only nightly and on a manual dispatch/, (workflow) =>
-      change(onOf(workflow))
+    rejected(
+      title,
+      /runs nightly and on manual dispatch with the bounded lane selector/,
+      (workflow) => change(onOf(workflow))
     )
+  rejected(
+    'startup-only is the default dispatch',
+    /bounded lane selector/,
+    (workflow) => {
+      onOf(workflow).workflow_dispatch.inputs.lane.default = 'minified-test-store-startup'
+    }
+  )
+  rejected(
+    'a dispatch can cancel the other scope',
+    /separate concurrency groups/,
+    (workflow) => {
+      workflow.concurrency.group =
+        'android-native-${{ github.event_name }}-${{ github.sha }}'
+    }
+  )
+  rejected(
+    'a release build is eligible for startup-only dispatch',
+    /isolated startup dispatch selection/,
+    (workflow) => {
+      delete release(workflow).if
+    }
+  )
   for (const cron of ['37 3 * * 1', '*/5 * * * *', '37 3 1 1 *'])
     rejected(`a schedule of ${cron}`, /one nightly schedule/, (workflow) => {
       onOf(workflow).schedule = [{ cron }]
@@ -188,7 +229,9 @@ describe('android-native.yml', () => {
     })
     rejected(
       `${name} only on a dispatch`,
-      new RegExp(`${name}: runs on every nightly`),
+      new RegExp(
+        `${name}: preserves the full run and the isolated startup dispatch selection`
+      ),
       (w) => {
         job(w).if = "github.event_name == 'workflow_dispatch'"
       }

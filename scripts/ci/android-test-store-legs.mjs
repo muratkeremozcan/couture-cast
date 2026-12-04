@@ -83,9 +83,11 @@ export function buildCommand(name, evidence) {
  */
 export function journeyCommand(
   name,
-  { device, out, secretsEnv, upgradeDir, baseDir, base, head }
+  { device, out, secretsEnv, upgradeDir, baseDir, base, head, startupOnly = false }
 ) {
   const leg = legOf(name)
+  if (startupOnly && name !== 'minified-purchase')
+    throw new Error('test_store_startup_leg_invalid')
   const args = [
     'scripts/run-test-store-journey.mjs',
     '--platform',
@@ -104,6 +106,7 @@ export function journeyCommand(
     secretsEnv,
     '--out',
     out,
+    ...(startupOnly ? ['--startup-only'] : []),
   ]
   if (!leg.overInstall)
     return command(process.execPath, [...args, '--artifact', headApk(leg.build)])
@@ -148,6 +151,9 @@ export function legPaths(env) {
 export function runTestStoreLeg(action, { env = process.env, execute = runPlan } = {}) {
   const name = env.TEST_STORE_LEG
   const leg = legOf(name)
+  const startup = env.TEST_STORE_STARTUP_ONLY
+  if (startup && (startup !== '1' || name !== 'minified-purchase'))
+    throw new Error('test_store_startup_leg_invalid')
   const paths = legPaths(env)
   if (action === 'build')
     return execute([buildCommand(name, paths.worklets)], { cwd: root })
@@ -162,6 +168,7 @@ export function runTestStoreLeg(action, { env = process.env, execute = runPlan }
   if (action !== 'run') throw new Error(`test_store_action_required:${action}`)
   const journey = journeyCommand(name, {
     ...paths,
+    startupOnly: startup === '1',
     device: env.ANDROID_SERIAL || 'emulator-5554',
     base: env.UPGRADE_BASE_SHA,
     head: env.UPGRADE_HEAD_SHA,

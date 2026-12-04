@@ -313,6 +313,7 @@ async function runDriver(
     extraArgs = [],
     bundleFails = false,
     iosContainers,
+    build = 'debug',
   } = {}
 ) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'test-store-driver-'))
@@ -327,7 +328,14 @@ async function runDriver(
   const member = `stub-member-${randomUUID()}`
   fs.writeFileSync(path.join(stubDir, 'member'), member)
   const port = await stubServer(t, stubDir, member, { bundleFails })
-  const replacement = replacementOptions(mode, base, androidHome, port)
+  const replacement =
+    build === 'minifiedDebuggable'
+      ? {
+          nodeArgs: ['--import', stubMinifiedMetro(base, port)],
+          extraArgs: [],
+          metroPort: '8081',
+        }
+      : replacementOptions(mode, base, androidHome, port)
   writeStub(
     bin,
     'npx',
@@ -358,8 +366,30 @@ async function runDriver(
     'adb',
     [
       'case "$*" in *" reverse "*) echo "$*" >> "$STUB_DIR/adb-reverse.log";; esac',
+      'case "$STUB_FAIL:$*" in startup-install:*" install -r "*) echo private-startup-install-output >&2; exit 1;; esac',
       'case "$*" in *" install -r "*) for file; do :; done; echo "${file##*/}" >> "$STUB_DIR/install.log";; esac',
       'case "$*" in *" am start "*) echo "$*" >> "$STUB_DIR/launch.log";; esac',
+      `if [ "$STUB_MODE" = startup-crash ]; then
+        case "$*" in
+          *" am start -W "*) touch "$STUB_DIR/started"; printf 'Status: ok\\nLaunchState: COLD\\nActivity: com.couturecast.app/.MainActivity\\n'; exit 0;;
+          *" dumpsys activity exit-info "*)
+            echo 'ACTIVITY MANAGER PROCESS EXIT INFO'
+            if [ -f "$STUB_DIR/started" ]; then
+              printf 'ApplicationExitInfo #0:\\n  timestamp=2026-12-04 04:00:00.000 pid=42 process=com.couturecast.app reason=4 (CRASH)\\n'
+            fi
+            exit 0;;
+          *" dumpsys window"*) echo 'mCurrentFocus=Window{abc u0 com.android.launcher3/.Launcher}'; exit 0;;
+          *" logcat "*)
+            printf '%s\\n' "$*" >> "$STUB_DIR/logcat.log"
+            printf '%s\\n' 'E/AndroidRuntime(  43): Process: com.couturecast.app, PID: 43' \
+              'E/AndroidRuntime(  43): java.lang.AssertionError: private-wrong-pid-output' \
+              'E/AndroidRuntime(  42): Process: com.couturecast.app, PID: 42' \
+              'E/AndroidRuntime(  42): java.lang.RuntimeException: private-crash-output' \
+              'E/AndroidRuntime(  42): Caused by: java.lang.NoSuchMethodException: private-cause-output' \
+              'E/AndroidRuntime(  42):     at androidx.work.impl.WorkDatabase_Impl.<init>(Private.java:42)'
+            exit 0;;
+        esac
+      fi`,
       'case "$*" in *" shell pm path "*) echo package:/stub/base.apk; exit 0;; esac',
       'case "$*" in *"GET /api/health"*) printf "HTTP/1.1 200 OK\\r\\n\\r\\nprivate-probe-body"; exit 0;; esac',
       // The Maestro driver packages exist while $STUB_DIR/driver does (the maestro stub installs it).
@@ -421,7 +451,7 @@ async function runDriver(
     [
       ...replacement.nodeArgs,
       driver,
-      ...['--platform', platform, '--device', 'stub-device', '--build', 'debug'],
+      ...['--platform', platform, '--device', 'stub-device', '--build', build],
       ...['--server', 'local', '--api-url', `http://127.0.0.1:${port}`],
       ...['--metro-port', replacement.metroPort, '--proxy-port', '0'],
       ...['--artifact', artifact, '--secrets-env', secrets, '--out', out],
@@ -500,6 +530,7 @@ async function runDriver(
     pids: stubPids(),
     installs: adbRecords('install'),
     launches: adbRecords('launch'),
+    logcat: adbRecords('logcat'),
     reverse: fs.existsSync(reverseLog) ? fs.readFileSync(reverseLog, 'utf8') : '',
     order: fs.existsSync(path.join(stubDir, 'order.log'))
       ? fs.readFileSync(path.join(stubDir, 'order.log'), 'utf8').trim().split('\n')
@@ -947,6 +978,73 @@ test('a launch bundle Metro cannot build fails the preflight before any flow', a
   assert.deepEqual(result.maestroArgs, [])
   for (const pid of result.pids)
     assert.equal(await goneWithin(pid), true, `stub process ${pid} is gone`)
+})
+
+for (const [step, options, missing] of [
+  ['install', { fail: 'startup-install' }, ['preflight', 'startup']],
+  ['preflight', { bundleFails: true }, ['startup']],
+]) {
+  test(`startup-only ${step} failure leaves a closed report and never launches`, async (t) => {
+    const result = await runDriver(t, 'crash', 'android', {
+      ...options,
+      build: 'minifiedDebuggable',
+      extraArgs: ['--startup-only'],
+    })
+    const code = `test_store_startup_${step}_failed`
+    const reportJson = fs.readFileSync(
+      path.join(result.out, 'test-store-android-minifiedDebuggable-local-startup.json'),
+      'utf8'
+    )
+    const report = JSON.parse(reportJson)
+    assert.equal(result.code, 1)
+    assert.equal(report.startupOnly, true)
+    assert.deepEqual(report.steps, ['install', 'preflight', 'startup'])
+    assert.deepEqual(report.verdict, { pass: false, failed: [step], missing })
+    assert.deepEqual(report.records.at(-1), { step, pass: false, error: code })
+    assert.match(result.stdout, new RegExp(code))
+    assert.doesNotMatch(
+      `${result.stdout}\n${result.stderr}\n${reportJson}`,
+      /private-startup-install-output|stub bundle fails|private-probe-body/
+    )
+    assert.deepEqual(result.launches, [])
+    assert.deepEqual(result.maestroArgs, [])
+    assert.equal(fs.existsSync(path.join(`${result.out}.private`, 'device.log')), false)
+  })
+}
+
+test('startup-only crash projects the launched app PID without exporting logcat', async (t) => {
+  const result = await runDriver(t, 'startup-crash', 'android', {
+    build: 'minifiedDebuggable',
+    extraArgs: ['--startup-only'],
+  })
+  const reportJson = fs.readFileSync(
+    path.join(result.out, 'test-store-android-minifiedDebuggable-local-startup.json'),
+    'utf8'
+  )
+  const report = JSON.parse(reportJson)
+  assert.equal(result.code, 1)
+  assert.deepEqual(report.verdict, { pass: false, failed: ['startup'], missing: [] })
+  const startup = report.records.at(-1)
+  assert.equal(startup.step, 'startup')
+  assert.equal(startup.startup.focusedActivity, 'launcher')
+  assert.equal(startup.startup.exit.pid, 42)
+  assert.equal(startup.startup.exit.reason, 4)
+  assert.deepEqual(startup.signature, {
+    exceptionClass: 'java.lang.NoSuchMethodException',
+    frame: 'androidx.work.impl.WorkDatabase_Impl.<init>',
+  })
+  assert.deepEqual(result.launches, [
+    '-s stub-device shell am start -W -n com.couturecast.app/.MainActivity',
+  ])
+  assert.deepEqual(result.logcat, [
+    '-s stub-device logcat -b crash -d --pid=42 -v brief -t 200',
+  ])
+  assert.deepEqual(result.maestroArgs, [])
+  assert.doesNotMatch(
+    `${result.stdout}\n${result.stderr}\n${reportJson}`,
+    /private-(wrong-pid|crash|cause)-output|Private\.java/
+  )
+  assert.equal(fs.existsSync(path.join(`${result.out}.private`, 'device.log')), false)
 })
 
 test('a failed flow leaves its Maestro tail and the screen in the uploaded evidence', async (t) => {

@@ -66,17 +66,26 @@ on:
   schedule:
     - cron: '37 3 * * *'
   workflow_dispatch:
+    inputs:
+      lane:
+        description: Android native lane to run
+        type: choice
+        default: all
+        options:
+          - all
+          - minified-test-store-startup
 
 permissions:
   contents: read
 
 # One run per event and commit, so the nightly run and a dispatch each finish.
 concurrency:
-  group: android-native-${{ github.event_name }}-${{ github.sha }}
+  group: android-native-${{ github.event_name }}-${{ github.sha }}-${{ inputs.lane || 'all' }}
   cancel-in-progress: true
 
 jobs:
   android-release-builds:
+    if: ${{ inputs.lane != 'minified-test-store-startup' }}
     name: Android release builds
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -167,6 +176,7 @@ jobs:
           if-no-files-found: error
 
   android-network-timeout:
+    if: ${{ inputs.lane != 'minified-test-store-startup' }}
     name: Android network timeout
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -260,6 +270,7 @@ jobs:
           if-no-files-found: error
 
   android-google-sign-in:
+    if: ${{ inputs.lane != 'minified-test-store-startup' }}
     name: Android Google sign-in
     runs-on: ubuntu-latest
     timeout-minutes: 75
@@ -417,6 +428,7 @@ jobs:
   # The live-font report and its source-bound captures go through the same closed evidence scan.
   # upload with the report, the manifest and the captures.
   android-live-font:
+    if: ${{ inputs.lane != 'minified-test-store-startup' }}
     name: Android live font scale (${{ matrix.build }}, ${{ matrix.screen }})
     runs-on: ubuntu-latest
     timeout-minutes: 150
@@ -632,7 +644,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        leg: [debug-purchase, debug-restore, minified-purchase, minified-restore, debug-upgrade, minified-upgrade]
+        leg: ${{ fromJSON(inputs.lane == 'minified-test-store-startup' && '["minified-purchase"]' || '["debug-purchase","debug-restore","minified-purchase","minified-restore","debug-upgrade","minified-upgrade"]') }}
     services:
       redis:
         image: redis:7-alpine
@@ -648,6 +660,7 @@ jobs:
       # The job owns this Redis service, so no other stack shares the run's queues.
       REDIS_URL: redis://127.0.0.1:6379
       TEST_STORE_LEG: ${{ matrix.leg }}
+      TEST_STORE_STARTUP_ONLY: ${{ inputs.lane == 'minified-test-store-startup' && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -701,7 +714,7 @@ jobs:
         timeout-minutes: 10
       - name: Upload the Supabase start log
         # The start's own log names the command that failed or hung.
-        if: ${{ !cancelled() && steps.supabase.outcome == 'failure' }}
+        if: ${{ !cancelled() && steps.supabase.outcome == 'failure' && inputs.lane != 'minified-test-store-startup' }}
         uses: actions/upload-artifact@v4
         with:
           name: supabase-start-log-${{ github.job }}-${{ matrix.leg }}-${{ github.run_attempt }}
@@ -805,6 +818,11 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           script: node scripts/ci/android-test-store-legs.mjs run
+      - name: Record minified startup build provenance
+        id: test_store_provenance
+        if: ${{ !cancelled() && steps.test_store_build.outcome == 'success' && inputs.lane == 'minified-test-store-startup' }}
+        timeout-minutes: 8
+        run: node scripts/ci/android-test-store-provenance.mjs
       - name: Report a local API stack that exited
         if: always()
         # The log stays private: it can carry the stack's credentials.
@@ -817,7 +835,7 @@ jobs:
       # refuses either Test Store key in any form before the evidence uploads.
       - name: Refuse to upload Test Store evidence that holds a key
         id: test_store_scan
-        if: ${{ !cancelled() && steps.test_store_journey.outcome != 'skipped' }}
+        if: ${{ !cancelled() && (steps.test_store_journey.outcome != 'skipped' || steps.test_store_provenance.outcome != 'skipped') }}
         env:
           REVENUECAT_TEST_STORE_API_KEY: ${{ secrets.REVENUECAT_TEST_STORE_API_KEY }}
           REVENUECAT_TEST_STORE_SECRET_API_KEY: ${{ secrets.REVENUECAT_TEST_STORE_SECRET_API_KEY }}
@@ -847,6 +865,7 @@ jobs:
   # to 100 minutes: setup 12, the base install 6, three builds 10 to 15 each (Gradle reads main's
   # cache), the emulator 5, the journey 15 to 25; limit 150. No pull request runs it.
   android-upgrade:
+    if: ${{ inputs.lane != 'minified-test-store-startup' }}
     name: Android Release upgrade (${{ matrix.predecessor }})
     strategy:
       fail-fast: false

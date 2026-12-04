@@ -34,6 +34,8 @@ import {
   proofDir,
 } from './android-live-font-legs.mjs'
 import {
+  FULL_NATIVE_LANES,
+  STARTUP_LANE,
   TEST_STORE_JOB,
   UPGRADE_JOB,
   attemptProblems,
@@ -254,9 +256,25 @@ function workflowProblems(workflow, check) {
   const on = onOf(workflow)
   check(
     same(Object.keys(on ?? {}).sort(), ['schedule', 'workflow_dispatch']) &&
-      (on.workflow_dispatch === null ||
-        Object.keys(on.workflow_dispatch ?? {}).length === 0),
-    'android-native.yml runs only nightly and on a manual dispatch without inputs, never on a pull request or a merge'
+      same(on.workflow_dispatch, {
+        inputs: {
+          lane: {
+            description: 'Android native lane to run',
+            type: 'choice',
+            default: 'all',
+            options: ['all', STARTUP_LANE],
+          },
+        },
+      }),
+    'android-native.yml runs nightly and on manual dispatch with the bounded lane selector'
+  )
+  check(
+    same(workflow?.concurrency, {
+      group:
+        "android-native-${{ github.event_name }}-${{ github.sha }}-${{ inputs.lane || 'all' }}",
+      'cancel-in-progress': true,
+    }),
+    'android-native.yml keeps startup dispatch and full runs in separate concurrency groups'
   )
   const crons = [on?.schedule ?? []].flat().map((entry) => entry?.cron)
   check(
@@ -285,8 +303,9 @@ function jobProblems(name, job, check) {
     `${name}: limit must be a fixed number of minutes within the hosted job limit`
   )
   check(
-    job?.if === undefined && job?.needs === undefined,
-    `${name}: runs on every nightly and dispatch run, with no condition`
+    job?.if === (name === TEST_STORE_JOB ? undefined : FULL_NATIVE_LANES) &&
+      job?.needs === undefined,
+    `${name}: preserves the full run and the isolated startup dispatch selection`
   )
   check(
     job?.['continue-on-error'] === undefined &&
