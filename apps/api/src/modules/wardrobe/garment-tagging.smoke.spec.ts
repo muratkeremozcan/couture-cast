@@ -17,7 +17,7 @@ import {
   initializeInferenceWorker,
   runInferenceOnImage,
 } from './fashion-clip-inference.worker'
-import { classifyTagSuggestions } from './garment-tagging.engine'
+import { classifyTagSuggestions, orderedGarmentPrompts } from './garment-tagging.engine'
 
 const fixtures = path.resolve(__dirname, '../../../test/fixtures/garment-tagging')
 const holdout = path.join(fixtures, 'holdout-v1')
@@ -34,6 +34,9 @@ const holdoutManifestSchema = z.object({
     )
     .length(20),
 })
+const variant = z
+  .enum(['fp32', 'int8'])
+  .parse(process.env.GARMENT_TAGGING_SMOKE_VARIANT ?? 'fp32')
 
 async function infer(image: Buffer) {
   return garmentTagSuggestionSnapshotSchema.parse(
@@ -45,7 +48,8 @@ describe('Garment Tagging Model Smoke Test', () => {
   beforeAll(async () => {
     await initializeInferenceWorker(
       process.env.GARMENT_TAGGING_MODEL_DIR ||
-        path.resolve(__dirname, '../../../.cache/garment-tagging-model')
+        path.resolve(__dirname, '../../../.cache/garment-tagging-model'),
+      { variant }
     )
   }, 60_000)
 
@@ -80,6 +84,7 @@ describe('Garment Tagging Model Smoke Test', () => {
     )
     const categoryMisses: string[] = []
     const subtypeMisses: string[] = []
+    const predictions = []
     const subtypeCases = manifest.images.filter(({ subtype }) => subtype !== null)
     expect(subtypeCases).toHaveLength(18)
     expect(new Set(subtypeCases.map(({ subtype }) => subtype))).toEqual(
@@ -92,6 +97,12 @@ describe('Garment Tagging Model Smoke Test', () => {
         expected.sha256
       )
       const { category, subtype } = await infer(image)
+      predictions.push({
+        file: expected.file,
+        sha256: expected.sha256,
+        category: category.isConfident ? category.value : 'abstention',
+        subtype: subtype?.isConfident ? subtype.value : 'abstention',
+      })
       if (!category.isConfident || category.value !== expected.category) {
         categoryMisses.push(
           `${expected.file} expected ${expected.category}, got ${category.isConfident ? category.value : 'abstention'}`
@@ -110,8 +121,16 @@ describe('Garment Tagging Model Smoke Test', () => {
     const categoryHits = manifest.images.length - categoryMisses.length
     const subtypeHits = subtypeCases.length - subtypeMisses.length
     process.stdout.write(
-      `${manifest.name}: category ${categoryHits}/${manifest.images.length}, subtype ${subtypeHits}/${subtypeCases.length}\n`
+      `${manifest.name} ${variant}: category ${categoryHits}/${manifest.images.length}, subtype ${subtypeHits}/${subtypeCases.length}\n`
     )
+    if (process.env.GARMENT_TAGGING_SMOKE_RECEIPT === 'true') {
+      const promptSha256 = createHash('sha256')
+        .update(JSON.stringify(orderedGarmentPrompts()))
+        .digest('hex')
+      process.stdout.write(
+        `garment-tagging-receipt ${JSON.stringify({ variant, promptSha256, categoryHits, subtypeHits, predictions })}\n`
+      )
+    }
     expect
       .soft(categoryHits / manifest.images.length, categoryMisses.join('\n'))
       .toBeGreaterThanOrEqual(0.9)

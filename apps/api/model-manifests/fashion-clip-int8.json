@@ -1,0 +1,13 @@
+{
+  "revision": "7e3ba62ce16b379a1ab479346b66f192e76f51b7",
+  "sourceGraphSha256": "dc4c724479e49d1da9598969125353113a341bd4fd5a1dbc7d528d3f1545bba9",
+  "visionGraphSha256": "38c0fb4ed63001c6c4b24a4b168f02db79a9fcb72963282c4d90b2a2b9e7e52f",
+  "orderedPromptsSha256": "e56d04760e970e2af9da147647064b86ea3f03547ec6ad7bb62d0eb71493993d",
+  "embeddingDimension": 512,
+  "logitScale": 99.79280090332031,
+  "files": {
+    "vision.onnx": "2d8da7f7cb319dc73440b6ca0bc6b1fe90dbe0339fb66431635762fcc3d2d380",
+    "vision.data": "e6159823a1260e5f98cc5f58c76539b1fcae456bb4419e8dc4367a1236822b85",
+    "prompts.f32": "c8592835213d29a1b9de805337feed75e41fc27d834ab2b760e19d5871001bcd"
+  }
+}

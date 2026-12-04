@@ -680,8 +680,8 @@ The hosted wardrobe worker runs the three upload consumers and the wardrobe main
 [`apps/api/Dockerfile.wardrobe-worker`](../../apps/api/Dockerfile.wardrobe-worker). Before it,
 nothing hosted consumed `color-extraction`, `moderation-review` or `palette-analysis`, and nothing
 hosted ran the wardrobe retention jobs: a committed upload stayed in `processing`, and the deletion
-outbox, the staging sweep and the job handoff never ran. The free Northflank project (0.2 vCPU,
-512 MB) cannot hold the 605 MB FashionCLIP model, so the image carries none.
+outbox, the staging sweep and the job handoff never ran. The hosted image bundles the INT8
+FashionCLIP vision export and its pinned FP32 prompt cache for the 512 MB service.
 
 Create it by duplicating the `community-worker` service, which carries the runtime secrets already:
 
@@ -694,8 +694,9 @@ Create it by duplicating the `community-worker` service, which carries the runti
    `PALETTE_ANALYSIS_ENGINE` and `SILHOUETTE_MODERATION_ENGINE` unset or `heuristic`. Remove
    `TEST_ENV` if the duplicate carries it: `TEST_ENV=local` opens the fixture engines even under
    `NODE_ENV=production`, so the launcher refuses any `TEST_ENV`, any `fixture` selector, any
-   engine but `manual`, missing `DATABASE_URL`, `REDIS_URL`, `SUPABASE_URL`,
-   `SUPABASE_SERVICE_ROLE_KEY` or engine selector, and a maintenance flag that is not `true`. The
+   engine outside `manual` and `fashion-clip`, missing `DATABASE_URL`, `REDIS_URL`,
+   `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` or engine selector, and a maintenance flag that is
+   not `true`. The
    bootstrap asserts the same check (`assertHostedWardrobeConfig`) again before it connects.
 4. Remove every `COMMUNITY_*` variable. The service must not start the community moderation
    consumer; `community-worker` owns it.
@@ -761,8 +762,8 @@ its writes are conditioned on the catalog rows they read, so an overlap with the
 harmless. To recheck after a catalog fix before the next weekly run, delete that lock key; the
 next hourly tick validates.
 
-**Manual mode.** With `GARMENT_TAGGING_ENGINE=manual` no model loads, and the worker's import graph
-reaches no onnxruntime or transformers (the image build fails if it does). A committed garment gets
+**Manual mode.** With `GARMENT_TAGGING_ENGINE=manual` the worker leaves the model and ONNX Runtime
+unloaded. A committed garment gets
 its colours and moves to `awaiting_tags` with no suggestions, recorded as
 `tagging_failure_code = TAGGING_MANUAL_MODE` (a choice, not a fault, logged as outcome
 `manual_mode` at info). The suggest-tags endpoint answers it with `{ mode: 'manual', garmentId }`;
@@ -772,9 +773,32 @@ key, so a browser tab open across a deploy and a client built before it keep par
 client reads an answer with no `mode` as suggested. (A tab from before manual mode meeting a manual
 answer shows its load error and the manual choices, as it does for an unavailable model.) An engine
 failure under `fashion-clip` still answers 503 `TAGGING_INFERENCE_UNAVAILABLE`. Until the answer
-arrives both clients show neutral copy and move no focus. FashionCLIP suggestions return with a
-larger plan or a quantized model by changing `GARMENT_TAGGING_ENGINE` on a model-capable image; the
-follow-up is in [deferred work](../implementation-artifacts/deferred-work.md).
+arrives both clients show neutral copy and move no focus.
+
+**FashionCLIP mode.** `GARMENT_TAGGING_ENGINE=fashion-clip` opts into the bundled INT8 graph. The
+hosted launcher uses the bundled path. `GARMENT_TAGGING_MODEL_DIR` still selects the original
+FP32 snapshot for non-hosted workers. The Docker build verifies the model by warming it before the
+build succeeds. Use the named build context to reuse an existing pinned export.
+
+```sh
+docker build --build-context fashionclip=/absolute/path/to/export \
+  -f apps/api/Dockerfile.wardrobe-worker -t couture-cast-wardrobe-worker .
+```
+
+To reproduce the export from a verified local FP32 snapshot, build the API workspace and use the
+[export requirements](../../scripts/export-fashion-clip-int8.requirements.txt) in Python 3.12.
+Both destinations must be fresh.
+
+```sh
+python scripts/export-fashion-clip-int8.py /absolute/path/to/snapshot ./export ./text.onnx
+node scripts/export-fashion-clip-int8-prompts.mjs /absolute/path/to/snapshot ./text.onnx ./export
+```
+
+The text cache is canonical little-endian float32. The export re-evaluates it against the FP32
+text graph within a per-component tolerance of 1e-5 for CPU rounding differences. The runtime
+verifies all three artifact hashes and the prompt order before it accepts a tagging job.
+For uploads with an edge above 1,024 pixels, the hosted processor first resizes the image to fit
+within 448 pixels to bound memory for the affine step.
 
 **Sizing and egress.** Production Redis bills per command, so the hosted consumers idle slowly. Only
 the hosted entry point (`startWardrobeWorker({ hosted: true })`, the launcher) uses the slow

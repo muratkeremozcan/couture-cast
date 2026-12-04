@@ -237,6 +237,22 @@ describe('verifyModelSnapshot', () => {
   })
 })
 
+describe('initializeInferenceWorker with the INT8 variant', () => {
+  it('refuses a corrupted vision graph before inference becomes ready', async () => {
+    const { initializeInferenceWorker, runInferenceOnImage } = await loadWorkerModule()
+    const { modelDir } = createModelDirectory()
+    fs.writeFileSync(path.join(modelDir, 'vision.onnx'), 'corrupted graph')
+
+    await expect(
+      initializeInferenceWorker(modelDir, { variant: 'int8' })
+    ).rejects.toThrow(/FashionCLIP INT8 checksum mismatch for vision\.onnx/)
+    await expect(runInferenceOnImage(Buffer.from('image'))).rejects.toThrow(
+      'Inference worker is not initialized'
+    )
+    expect(transformers.AutoModel.from_pretrained).not.toHaveBeenCalled()
+  })
+})
+
 describe('initializeInferenceWorker', () => {
   /**
    * Remote model downloads must stay disabled: the snapshot has been digest

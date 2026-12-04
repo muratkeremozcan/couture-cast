@@ -156,23 +156,23 @@ export const WORKER_IMAGES = Object.freeze({
      */
     entryFiles: Object.freeze([
       'apps/api/dist/src/workers/wardrobe.bootstrap.js',
+      'apps/api/dist/src/modules/wardrobe/fashion-clip-int8.js',
       'scripts/start-wardrobe-worker-production.mjs',
       'scripts/start-community-worker-production.mjs',
     ]),
-    runtimeFiles: Object.freeze(['apps/api/package.json']),
+    runtimeFiles: Object.freeze([
+      'apps/api/package.json',
+      // The thread entrypoint also has a legacy FP32 branch used outside the hosted image.
+      // Trace the INT8 implementation above so the hosted tree excludes Transformers.
+      'apps/api/dist/src/modules/wardrobe/fashion-clip-inference.worker.js',
+    ]),
     runtimeDirectories: Object.freeze([]),
     modelManifest: null,
     unusedModelFamilies: Object.freeze([]),
     excludedPeers: new Map([TS_NODE_PEERS]),
-    /**
-     * The worker runs with `GARMENT_TAGGING_ENGINE=manual`: a model runtime or the OpenTelemetry
-     * SDK in its closure means a static import pulled one in, and the build fails.
-     */
     forbiddenPackages: Object.freeze([
       '@huggingface/transformers',
-      'onnxruntime-node',
       'onnxruntime-web',
-      'onnxruntime-common',
       '@tensorflow/tfjs-core',
       '@tensorflow/tfjs-converter',
       'nsfwjs',
@@ -508,6 +508,21 @@ function trimCopiedPackage(config, name, real, relative, outDir) {
     const runtime = path.join(outDir, relative, 'runtime')
     for (const file of fs.readdirSync(runtime)) {
       if (UNUSED_PRISMA_RUNTIME_FILE.test(file)) fs.rmSync(path.join(runtime, file))
+    }
+  }
+  if (name === 'onnxruntime-node') {
+    const binaries = path.join(outDir, relative, 'bin/napi-v3')
+    for (const platform of fs.readdirSync(binaries)) {
+      const platformPath = path.join(binaries, platform)
+      if (platform !== process.platform) {
+        fs.rmSync(platformPath, { recursive: true })
+        continue
+      }
+      for (const architecture of fs.readdirSync(platformPath)) {
+        if (architecture !== process.arch) {
+          fs.rmSync(path.join(platformPath, architecture), { recursive: true })
+        }
+      }
     }
   }
   for (const unused of config.unusedModelFamilies) {

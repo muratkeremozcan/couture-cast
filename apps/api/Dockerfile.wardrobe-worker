@@ -6,18 +6,13 @@
 # Build from the repository root:
 #   docker build -f apps/api/Dockerfile.wardrobe-worker -t couture-cast-wardrobe-worker .
 #
-# It runs on the second free Northflank service (0.2 vCPU, 512 MB), which cannot hold the 605 MB
-# FashionCLIP model, so the image carries none: GARMENT_TAGGING_ENGINE=manual is the only engine
-# its launcher starts, and a garment reaches `awaiting_tags` with the member choosing the tags.
-# The image installs no onnxruntime and no transformers; the prune step below fails the build if
-# the worker's import graph ever reaches them.
+# The 512 MB hosted service selects manual or FashionCLIP explicitly. Only the INT8
+# vision graph and pinned FP32 prompt cache ship with the CPU runtime. Manual mode
+# keeps model files and runtime libraries unloaded.
 #
-# Three stages, the layout of Dockerfile.community-worker. `build` installs the workspaces the API
-# build needs and compiles them. `assemble` derives the worker's own runtime tree from its import
-# graph and fails when node_modules exceeds the 150 MB budget. `runtime` carries only that tree,
-# proves it loads and shuts down during the build, and runs the worker as the unprivileged `node`
-# user under tini. This file shares the pinned base and the prune library
-# (scripts/lib/worker-prune.mjs, one config per image) with the screening image.
+# To reuse a verified export without downloading the FP32 snapshot, pass
+# --build-context fashionclip=/path/to/artifact. It must contain exactly the same
+# vision.onnx, vision.data, and prompts.f32 the default export stage produces.
 #
 # The base image is pinned by digest so a rebuild of the same commit installs onto the same
 # operating system and Node build.
@@ -67,9 +62,29 @@ COPY . .
 RUN npx prisma generate --schema packages/db/prisma/schema.prisma \
  && npm run build --workspace api
 
+FROM build AS fashionclip-snapshot
+RUN GARMENT_TAGGING_MODEL_DIR=/snapshot node scripts/prepare-garment-tagging-model.mjs
+
+FROM python:3.12.13-slim-bookworm@sha256:4766d8b510c428e595d74b9cc5bbb2fae8e26316fffb4adc89908d79aacd58a2 AS fashionclip-graphs
+WORKDIR /repo
+COPY scripts/export-fashion-clip-int8.requirements.txt scripts/
+RUN pip install --no-deps -r scripts/export-fashion-clip-int8.requirements.txt
+COPY scripts/export-fashion-clip-int8.py scripts/
+COPY apps/api/model-manifests/fashion-clip-int8.json apps/api/model-manifests/
+COPY --from=fashionclip-snapshot /snapshot/onnx/model.onnx /snapshot/onnx/model.onnx
+RUN python scripts/export-fashion-clip-int8.py /snapshot /export /text.onnx
+
+FROM build AS fashionclip-prompts
+COPY --from=fashionclip-snapshot /snapshot/config.json /snapshot/tokenizer.json /snapshot/tokenizer_config.json /snapshot/preprocessor_config.json /snapshot/
+COPY --from=fashionclip-graphs /text.onnx /text.onnx
+RUN mkdir /export \
+ && node scripts/export-fashion-clip-int8-prompts.mjs /snapshot /text.onnx /export
+
+FROM scratch AS fashionclip
+COPY --from=fashionclip-graphs /export/ /
+COPY --from=fashionclip-prompts /export/prompts.f32 /prompts.f32
+
 FROM build AS assemble
-# Fails the build when the worker's node_modules passes 150 MB, or when its closure reaches a model
-# runtime (onnxruntime, transformers, TensorFlow) or the OpenTelemetry SDK.
 RUN node scripts/lib/worker-prune.mjs --image wardrobe --out /worker --max-node-modules-mb 150
 
 FROM ${NODE_IMAGE} AS runtime
@@ -82,18 +97,18 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 # The engine and maintenance selectors are deliberately not baked in. The host names them, and the
-# launcher refuses to start unless GARMENT_TAGGING_ENGINE=manual and
-# WARDROBE_MAINTENANCE_ENABLED=true, so a service that forgot a variable cannot look like one that
-# chose it.
+# launcher requires an explicit GARMENT_TAGGING_ENGINE and WARDROBE_MAINTENANCE_ENABLED=true.
 #
 # LOG_LEVEL=info because production otherwise logs at warn, which would hide the
 # `Dedicated wardrobe worker started` line the deploy runbook waits for. NO_COLOR because the Nest
 # logger the queue classes use writes ANSI colour codes otherwise.
 ENV NODE_ENV=production \
     LOG_LEVEL=info \
-    NO_COLOR=1
+    NO_COLOR=1 \
+    MALLOC_ARENA_MAX=2
 WORKDIR /app
 COPY --from=assemble --chown=root:root /worker/ ./
+COPY --from=fashionclip --chown=root:root /vision.onnx /vision.data /prompts.f32 apps/api/models/fashion-clip-int8/
 # The Supabase Root 2021 CA, which the hosted DATABASE_URL names through
 # `sslcert=/app/apps/api/certs/supabase-root-2021-ca.pem&sslaccept=strict`, so Prisma verifies the
 # database's certificate chain and host name. The launcher refuses a production DATABASE_URL that
@@ -114,6 +129,7 @@ USER node
 # (deployment guide, hosted wardrobe worker).
 RUN GARMENT_TAGGING_ENGINE=manual WARDROBE_MAINTENANCE_ENABLED=true \
     node scripts/start-wardrobe-worker-production.mjs --self-test
+RUN node scripts/start-wardrobe-worker-production.mjs --self-test-int8
 
 # Identity of the build, last so a new commit reuses every cached layer above. Northflank injects
 # NF_GIT_SHA, which COMMIT_SHA defaults to.

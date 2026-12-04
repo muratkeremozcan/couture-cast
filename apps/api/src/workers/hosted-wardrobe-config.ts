@@ -52,8 +52,6 @@ export const HOSTED_REQUIRED_ENV = [
 const GARMENT_ENGINES = ['manual', 'fashion-clip'] as const
 
 export type HostedWardrobeConfigOptions = {
-  /** The image has no model, so its launcher accepts only `manual`. Default true. */
-  modelFree?: boolean
   /** The launcher's drill child; honoured only for the isolated drill configuration. */
   drillChild?: boolean
 }
@@ -62,17 +60,15 @@ type Env = Readonly<NodeJS.ProcessEnv>
 
 const valueOf = (env: Env, name: string) => (env[name] ?? '').trim()
 
-function garmentEngineProblems(env: Env, modelFree: boolean): string[] {
+function garmentEngineProblems(env: Env): string[] {
   const garment = valueOf(env, 'GARMENT_TAGGING_ENGINE')
   if (garment === '') return []
   if (garment === 'fixture')
     return ['GARMENT_TAGGING_ENGINE=fixture is refused on a hosted worker.']
-  const allowed: readonly string[] = modelFree ? ['manual'] : GARMENT_ENGINES
-  if (allowed.includes(garment)) return []
-  const advice = modelFree
-    ? 'The hosted wardrobe image carries no tagging model; set GARMENT_TAGGING_ENGINE=manual.'
-    : `Use ${allowed.join(' or ')}.`
-  return [`GARMENT_TAGGING_ENGINE=${garment} is refused. ${advice}`]
+  if (GARMENT_ENGINES.some((engine) => engine === garment)) return []
+  return [
+    `GARMENT_TAGGING_ENGINE=${garment} is refused. Use ${GARMENT_ENGINES.join(' or ')}.`,
+  ]
 }
 
 function processingEngineProblems(env: Env): string[] {
@@ -94,7 +90,7 @@ export function hostedWardrobeConfigProblems(
   env: Env = process.env,
   options: HostedWardrobeConfigOptions = {}
 ): string[] {
-  const { modelFree = true, drillChild = false } = options
+  const { drillChild = false } = options
   const problems: string[] = []
 
   if (valueOf(env, 'TEST_ENV') !== '') {
@@ -105,10 +101,7 @@ export function hostedWardrobeConfigProblems(
   for (const name of HOSTED_REQUIRED_ENV) {
     if (valueOf(env, name) === '') problems.push(`${name} is required and is unset.`)
   }
-  problems.push(
-    ...garmentEngineProblems(env, modelFree),
-    ...processingEngineProblems(env)
-  )
+  problems.push(...garmentEngineProblems(env), ...processingEngineProblems(env))
 
   const isolatedDrill = drillChild && isIsolatedDrillEnv(env)
   if (!isolatedDrill && !wardrobeMaintenanceEnabled(env)) {

@@ -2,15 +2,17 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { isMainThread, parentPort, workerData } from 'node:worker_threads'
+import type { createInt8Inference } from './fashion-clip-int8'
 import { createBaseLogger } from '../../logger/pino.config'
 import {
   CATEGORY_KEYS,
-  CATEGORY_PROMPTS,
   GARMENT_DETAIL_PROMPTS,
   MATERIAL_KEYS,
-  MATERIAL_PROMPTS,
+  orderedGarmentPrompts,
   type GarmentTagLogits,
 } from './garment-tagging.engine'
+
+export type InferenceWorkerOptions = { variant?: 'fp32' | 'int8' }
 
 export type InferenceRequest = {
   id: string
@@ -46,6 +48,7 @@ let tokenizer:
 let model: ((input: unknown) => Promise<unknown>) | null = null
 let promptTextInputs: Record<string, unknown> | null = null
 let initialized = false
+let int8: Awaited<ReturnType<typeof createInt8Inference>> | null = null
 const logger = createBaseLogger().child({ feature: 'fashion-clip-inference-worker' })
 
 class InvalidInferenceOutputError extends Error {
@@ -197,8 +200,19 @@ export async function verifyModelSnapshot(modelDir: string): Promise<void> {
   }
 }
 
-export async function initializeInferenceWorker(modelDir: string): Promise<void> {
+export async function initializeInferenceWorker(
+  modelDir: string,
+  { variant = 'fp32' }: InferenceWorkerOptions = {}
+): Promise<void> {
+  await int8?.close()
+  int8 = null
+  initialized = false
   const resolvedModelDir = path.resolve(modelDir)
+  if (variant === 'int8') {
+    const { createInt8Inference } = await import('./fashion-clip-int8.js')
+    int8 = await createInt8Inference(resolvedModelDir)
+    return
+  }
   await verifyModelSnapshot(resolvedModelDir)
 
   const transformers = await import('@huggingface/transformers')
@@ -223,15 +237,7 @@ export async function initializeInferenceWorker(modelDir: string): Promise<void>
   // Warmup with a neutral 64x64 pixel image
   const dummyCanvas = Buffer.alloc(64 * 64 * 3, 128)
   const dummyRawImage = new RawImage(dummyCanvas, 64, 64, 3)
-  const categoryTexts = CATEGORY_KEYS.map((k) => CATEGORY_PROMPTS[k])
-  const materialTexts = MATERIAL_KEYS.map((k) => MATERIAL_PROMPTS[k])
-  const allPrompts = [
-    ...categoryTexts,
-    ...materialTexts,
-    ...GARMENT_DETAIL_PROMPTS.map(({ text }) => text),
-  ]
-
-  promptTextInputs = await tokenizer(allPrompts, {
+  promptTextInputs = await tokenizer(orderedGarmentPrompts(), {
     padding: true,
     truncation: true,
   })
@@ -241,27 +247,28 @@ export async function initializeInferenceWorker(modelDir: string): Promise<void>
   initialized = true
 }
 
-export async function runInferenceOnImage(
-  imageBuffer: Buffer
-): Promise<GarmentTagLogits> {
+async function runFp32Inference(imageBuffer: Buffer, expectedLogitCount: number) {
   if (!initialized || !processor || !model || !promptTextInputs) {
     throw new Error('Inference worker is not initialized')
   }
-
-  const transformers = await import('@huggingface/transformers')
-  const { RawImage } = transformers
-
-  const imageBytes = Uint8Array.from(imageBuffer)
-  const rawImage = await RawImage.fromBlob(new Blob([imageBytes]))
+  const { RawImage } = await import('@huggingface/transformers')
+  const rawImage = await RawImage.fromBlob(new Blob([Uint8Array.from(imageBuffer)]))
   const imageInputs = await processor(rawImage)
-
   const output = (await model({
     ...promptTextInputs,
     ...imageInputs,
   })) as InferenceModelOutput
+  return extractLogits(output, expectedLogitCount)
+}
+
+export async function runInferenceOnImage(
+  imageBuffer: Buffer
+): Promise<GarmentTagLogits> {
   const materialEnd = CATEGORY_KEYS.length + MATERIAL_KEYS.length
   const expectedLogitCount = materialEnd + GARMENT_DETAIL_PROMPTS.length
-  const logits = extractLogits(output, expectedLogitCount)
+  const logits = int8
+    ? await int8.infer(imageBuffer)
+    : await runFp32Inference(imageBuffer, expectedLogitCount)
   assertValidLogits(logits, expectedLogitCount)
 
   const categoryLogits = logits.slice(0, CATEGORY_KEYS.length)
@@ -272,17 +279,21 @@ export async function runInferenceOnImage(
 }
 
 if (!isMainThread && parentPort) {
-  const data = workerData as { modelDir?: string } | undefined
+  const data = workerData as ({ modelDir?: string } & InferenceWorkerOptions) | undefined
   const targetModelDir = path.resolve(
     data?.modelDir ||
       process.env.GARMENT_TAGGING_MODEL_DIR ||
       path.resolve(__dirname, '../../../.cache/garment-tagging-model')
   )
 
-  initializeInferenceWorker(targetModelDir)
+  initializeInferenceWorker(targetModelDir, data)
     .then(() => {
       logger.info(
-        { event: 'worker_ready', modelDir: targetModelDir },
+        {
+          event: 'worker_ready',
+          modelDir: targetModelDir,
+          variant: data?.variant ?? 'fp32',
+        },
         'Inference worker ready'
       )
       parentPort?.postMessage({ type: 'ready' } as InferenceResponse)

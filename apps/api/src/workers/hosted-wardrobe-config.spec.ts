@@ -86,28 +86,15 @@ describe('hostedWardrobeConfigProblems', () => {
     expect(problems[0]).toContain('TEST_ENV=')
   })
 
-  it('refuses the fixture garment engine and any engine the model-free image cannot run', () => {
+  it('accepts fashion-clip and refuses fixture or unsupported garment engines', () => {
     expect(
       hostedWardrobeConfigProblems({ ...hosted, GARMENT_TAGGING_ENGINE: 'fixture' })
     ).toEqual(['GARMENT_TAGGING_ENGINE=fixture is refused on a hosted worker.'])
     expect(
       hostedWardrobeConfigProblems({ ...hosted, GARMENT_TAGGING_ENGINE: 'fashion-clip' })
-    ).toEqual([
-      expect.stringMatching(
-        /carries no tagging model; set GARMENT_TAGGING_ENGINE=manual/
-      ),
-    ])
-    expect(
-      hostedWardrobeConfigProblems(
-        { ...hosted, GARMENT_TAGGING_ENGINE: 'fashion-clip' },
-        { modelFree: false }
-      )
     ).toEqual([])
     expect(
-      hostedWardrobeConfigProblems(
-        { ...hosted, GARMENT_TAGGING_ENGINE: 'gpt-vision' },
-        { modelFree: false }
-      )
+      hostedWardrobeConfigProblems({ ...hosted, GARMENT_TAGGING_ENGINE: 'gpt-vision' })
     ).toEqual([expect.stringMatching(/GARMENT_TAGGING_ENGINE=gpt-vision is refused/)])
   })
 

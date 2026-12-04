@@ -26,14 +26,14 @@ import {
 const fashionClip = vi.hoisted(() => ({
   loads: 0,
   ready: vi.fn(),
-  modelDirs: [] as (string | undefined)[],
+  constructed: vi.fn(),
 }))
 vi.mock('../modules/wardrobe/fashion-clip-tagging.engine', () => {
   fashionClip.loads += 1
   return {
     FashionClipTaggingEngine: class {
-      constructor(modelDir?: string) {
-        fashionClip.modelDirs.push(modelDir)
+      constructor(...args: unknown[]) {
+        fashionClip.constructed(...args)
       }
       ensureReady = fashionClip.ready
     },
@@ -306,7 +306,7 @@ describe('createTaggingEngine', () => {
     // dynamic import: without it only the first test to import it would ever count a load.
     vi.resetModules()
     fashionClip.loads = 0
-    fashionClip.modelDirs.length = 0
+    fashionClip.constructed.mockClear()
     fashionClip.ready.mockReset().mockResolvedValue(undefined)
     delete process.env.GARMENT_TAGGING_MODEL_DIR
   })
@@ -328,11 +328,11 @@ describe('createTaggingEngine', () => {
     delete process.env.TEST_ENV
     process.env.GARMENT_TAGGING_ENGINE = 'manual'
 
-    const engine = await createTaggingEngine()
+    const engine = await createTaggingEngine({ hosted: true })
 
     expect(engine).toBeInstanceOf(ManualGarmentTaggingEngine)
     expect(fashionClip.loads).toBe(0)
-    expect(fashionClip.modelDirs).toEqual([])
+    expect(fashionClip.constructed).not.toHaveBeenCalled()
     await expect(engine.inferTags(Buffer.from('x'))).rejects.toMatchObject({
       code: 'TAGGING_MANUAL_MODE',
     })
@@ -347,7 +347,10 @@ describe('createTaggingEngine', () => {
     await createTaggingEngine()
 
     expect(fashionClip.loads).toBe(1)
-    expect(fashionClip.modelDirs).toEqual(['/models/garment-tagging'])
+    expect(fashionClip.constructed).toHaveBeenCalledExactlyOnceWith(
+      '/models/garment-tagging',
+      { variant: 'fp32' }
+    )
     expect(fashionClip.ready).toHaveBeenCalledOnce()
   })
 
@@ -358,7 +361,30 @@ describe('createTaggingEngine', () => {
 
     await expect(createTaggingEngine()).rejects.toThrow('GARMENT_TAGGING_MODEL_DIR')
     expect(fashionClip.loads).toBe(0)
-    expect(fashionClip.modelDirs).toEqual([])
+    expect(fashionClip.constructed).not.toHaveBeenCalled()
+  })
+
+  it('loads the bundled INT8 model in hosted mode and ignores the FP32 override', async () => {
+    process.env.NODE_ENV = 'production'
+    delete process.env.TEST_ENV
+    process.env.GARMENT_TAGGING_ENGINE = 'fashion-clip'
+    process.env.GARMENT_TAGGING_MODEL_DIR = '/models/garment-tagging'
+
+    await createTaggingEngine({ hosted: true })
+
+    expect(fashionClip.constructed).toHaveBeenCalledExactlyOnceWith(
+      '/app/apps/api/models/fashion-clip-int8',
+      { variant: 'int8' }
+    )
+    expect(fashionClip.ready).toHaveBeenCalledOnce()
+  })
+
+  it('propagates a hosted INT8 readiness failure', async () => {
+    process.env.GARMENT_TAGGING_ENGINE = 'fashion-clip'
+    const integrityFailure = new Error('INT8 artifact checksum mismatch')
+    fashionClip.ready.mockRejectedValueOnce(integrityFailure)
+
+    await expect(createTaggingEngine({ hosted: true })).rejects.toBe(integrityFailure)
   })
 
   it('still refuses the fixture engine outside test environments', async () => {

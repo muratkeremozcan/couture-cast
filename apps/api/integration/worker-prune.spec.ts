@@ -98,15 +98,19 @@ describe('worker-prune.mjs configs', () => {
     expect(community.treeMarker).toBe('.community-worker-tree')
   })
 
-  it('keeps the wardrobe trace roots and carries no model', async () => {
+  it('traces the wardrobe INT8 runtime and includes its inference thread entrypoint', async () => {
     const { wardrobe } = (await library()).WORKER_IMAGES
     expect(wardrobe.entryFiles).toEqual([
       'apps/api/dist/src/workers/wardrobe.bootstrap.js',
+      'apps/api/dist/src/modules/wardrobe/fashion-clip-int8.js',
       'scripts/start-wardrobe-worker-production.mjs',
       'scripts/start-community-worker-production.mjs',
     ])
     expect(wardrobe.entryFiles.join(' ')).not.toMatch(/community\.bootstrap|nsfw|screen/)
-    expect(wardrobe.runtimeFiles).toEqual(['apps/api/package.json'])
+    expect(wardrobe.runtimeFiles).toEqual([
+      'apps/api/package.json',
+      'apps/api/dist/src/modules/wardrobe/fashion-clip-inference.worker.js',
+    ])
     expect(wardrobe.runtimeDirectories).toEqual([])
     expect(wardrobe.modelManifest).toBeNull()
     expect(wardrobe.unusedModelFamilies).toEqual([])
@@ -122,23 +126,23 @@ describe('worker-prune.mjs configs', () => {
 })
 
 describe('worker-prune.mjs forbidden packages', () => {
-  it('fails the wardrobe build on any model runtime or the OpenTelemetry SDK, as before', async () => {
+  it('allows CPU ONNX Runtime in the wardrobe image and refuses other model runtimes and the OpenTelemetry SDK', async () => {
     const { WORKER_IMAGES, forbiddenPackagesIn } = await library()
     expect(WORKER_IMAGES.wardrobe.forbiddenPackages).toEqual([
       '@huggingface/transformers',
-      'onnxruntime-node',
       'onnxruntime-web',
-      'onnxruntime-common',
       '@tensorflow/tfjs-core',
       '@tensorflow/tfjs-converter',
       'nsfwjs',
       '@opentelemetry/sdk-node',
       '@opentelemetry/auto-instrumentations-node',
     ])
-    expect(forbiddenPackagesIn(['sharp', 'bullmq'], 'wardrobe')).toEqual([])
-    expect(forbiddenPackagesIn(['sharp', 'onnxruntime-node'], 'wardrobe')).toEqual([
-      'onnxruntime-node',
-    ])
+    expect(
+      forbiddenPackagesIn(
+        ['sharp', 'bullmq', 'onnxruntime-node', 'onnxruntime-common'],
+        'wardrobe'
+      )
+    ).toEqual([])
     expect(forbiddenPackagesIn(['nsfwjs', '@tensorflow/tfjs-core'], 'wardrobe')).toEqual([
       '@tensorflow/tfjs-core',
       'nsfwjs',

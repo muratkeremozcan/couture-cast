@@ -102,6 +102,14 @@ export const GARMENT_DETAIL_PROMPTS = CATEGORY_KEYS.flatMap((category) => [
   })),
 ])
 
+export function orderedGarmentPrompts(): string[] {
+  return [
+    ...CATEGORY_KEYS.map((key) => CATEGORY_PROMPTS[key]),
+    ...MATERIAL_KEYS.map((key) => MATERIAL_PROMPTS[key]),
+    ...GARMENT_DETAIL_PROMPTS.map(({ text }) => text),
+  ]
+}
+
 export interface ClassificationScore<T extends string | null> {
   value: T
   confidence: number
