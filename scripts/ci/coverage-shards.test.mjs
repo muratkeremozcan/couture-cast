@@ -179,7 +179,7 @@ test('the job other checks read keeps its name and waits for every shard', () =>
     ])
   )
   assert.equal(needs.length, 8, 'no duplicate need')
-  assert.equal(scalar('if'), '${{ always() }}')
+  assert.equal(scalar('if'), '${{ always() && !inputs.wardrobe_linux_proof }}')
   assert.match(workflow, /needs\.tests-shard\.result != 'success'/)
   // The merge reads the plan's shard list, and a skipped matrix passes only when that list is
   // empty.

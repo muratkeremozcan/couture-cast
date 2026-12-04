@@ -628,12 +628,15 @@ const EVENT = { pull_request: { number: 7, base: { sha: BASE }, head: { sha: HEA
 const COMPARE = `/repos/owner/repo/compare/${BASE}...${HEAD}`
 
 /** Runs the plan job for EVENT against a mocked API; returns the plan, outputs and requests. */
-async function planJob(respond, { event = EVENT, root: planRoot = root, workflow } = {}) {
+async function planJob(
+  respond,
+  { event = EVENT, eventName = 'pull_request', root: planRoot = root, workflow } = {}
+) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'lanes-'))
   const eventPath = path.join(dir, 'event.json')
   writeFileSync(eventPath, JSON.stringify(event))
   const env = {
-    GITHUB_EVENT_NAME: 'pull_request',
+    GITHUB_EVENT_NAME: eventName,
     GITHUB_EVENT_PATH: eventPath,
     GITHUB_REPOSITORY: 'owner/repo',
     GITHUB_TOKEN: 'token',
@@ -658,6 +661,26 @@ async function planJob(respond, { event = EVENT, root: planRoot = root, workflow
 }
 const compared = (files) => Response.json({ files })
 const everyLaneRuns = (plan) => Object.values(plan).every((lane) => lane.run)
+
+test('only an explicit wardrobe proof dispatch narrows the standard PR checks workflow', async () => {
+  const respond = () => assert.fail('Manual dispatch does not fetch PR files')
+  const options = {
+    eventName: 'workflow_dispatch',
+    workflow: 'pr-checks.yml',
+    event: { inputs: { wardrobe_linux_proof: 'true' } },
+  }
+  const focused = await planJob(respond, options)
+  assert.deepEqual(
+    Object.keys(focused.written).filter((lane) => focused.written[lane]),
+    ['garment-tagging-model']
+  )
+  assert.match(focused.output, /^coverage_shards=\[\]$/m)
+
+  const standard = await planJob(respond, { ...options, event: { inputs: {} } })
+  assert.ok(everyLaneRuns(standard.plan))
+  const other = await planJob(respond, { ...options, workflow: 'contract-testing.yml' })
+  assert.ok(everyLaneRuns(other.plan))
+})
 
 test('the plan job writes one output per lane and a summary from the event commits', async () => {
   const { plan, output, written, summaryText, requested } = await planJob(

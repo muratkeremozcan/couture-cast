@@ -4,33 +4,44 @@ const { createHash, randomUUID } = require('node:crypto')
 const { readFile } = require('node:fs/promises')
 const { createRequire } = require('node:module')
 const path = require('node:path')
+const { localSupabasePorts } = require('../lib/local-supabase-ports.cjs')
 
-const root = path.resolve(process.argv[2] ?? '.')
+const root = path.resolve(__dirname, '../..')
 const fromApi = createRequire(path.join(root, 'apps/api/package.json'))
 const { Queue, QueueEvents } = fromApi('bullmq')
 const { Client } = fromApi('pg')
+const sharp = fromApi('sharp')
 const { createClient } = fromApi('@supabase/supabase-js')
 const { buildWardrobeObjectPath } = fromApi('@couture/utils')
 const { GARMENT_SUBTYPE_ANALYSIS_VERSION, garmentTagSuggestionSnapshotSchema } = fromApi(
   '@couture/api-client/contracts/http'
 )
 
-function isolatedUrl(name, protocol, port) {
-  assert.match(port, /^[1-9][0-9]+$/)
+function isolatedUrl(name, protocol, port, pathname) {
   const url = new URL(process.env[name])
   assert.equal(url.protocol, protocol)
   assert.equal(url.hostname, '127.0.0.1')
-  assert.equal(url.port, port)
+  assert.equal(url.port, String(port))
+  assert.equal(url.pathname, pathname)
+  assert.doesNotMatch(url.href, /[?#]/)
   return url
 }
 
-async function run() {
+function proofConfig() {
   assert.equal(process.env.CC813_DISPOSABLE_PROOF_STACK, 'true')
-  const dbUrl = isolatedUrl('DATABASE_URL', 'postgresql:', '55432')
-  const redisUrl = isolatedUrl('REDIS_URL', 'redis:', '56379')
-  const supabaseUrl = isolatedUrl('SUPABASE_URL', 'http:', '55431')
+  const ports = localSupabasePorts()
+  const dbUrl = isolatedUrl('DATABASE_URL', 'postgresql:', ports.db, '/postgres')
+  const redisUrl = isolatedUrl('REDIS_URL', 'redis:', 26379, '')
+  const supabaseUrl = isolatedUrl('SUPABASE_URL', 'http:', ports.api, '/')
   const sgKey = process.env.SUPABASE_SERVICE_ROLE_KEY
   assert.ok(sgKey, 'Set the disposable Supabase stack service role key')
+  return { dbUrl, redisUrl, supabaseUrl, sgKey }
+}
+
+async function run() {
+  const { dbUrl, redisUrl, supabaseUrl, sgKey } = proofConfig()
+  if (process.argv[2] === '--check-env') return
+
   const db = new Client({
     connectionString: dbUrl.href,
     connectionTimeoutMillis: 3000,

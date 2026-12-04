@@ -70,14 +70,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           LANES_WORKFLOW: pr-checks.yml
-          WARDROBE_LINUX_PROOF: ${{ inputs.wardrobe_linux_proof }}
-        run: |
-          if [ "$WARDROBE_LINUX_PROOF" = true ]; then
-            echo 'plan={"garment-tagging-model":true}' >> "$GITHUB_OUTPUT"
-            echo 'coverage_shards=[]' >> "$GITHUB_OUTPUT"
-          else
-            node scripts/ci/lanes.mjs
-          fi
+        run: node scripts/ci/lanes.mjs
 
   # The quality checks run as parallel jobs so none of them holds a PR for the
   # sum of the others; the last step of `tests` aggregates them. Each job states the

@@ -602,6 +602,11 @@ export async function main({ env = process.env, root = process.cwd(), fetchImpl 
   const payload = env.GITHUB_EVENT_PATH
     ? JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'))
     : {}
+  const workflow = env.LANES_WORKFLOW || undefined
+  const wardrobeLinuxProof =
+    event === 'workflow_dispatch' &&
+    workflow === 'pr-checks.yml' &&
+    String(payload.inputs?.wardrobe_linux_proof) === 'true'
   const pullRequest = payload.pull_request
   let files = null
   let labels = []
@@ -632,18 +637,27 @@ export async function main({ env = process.env, root = process.cwd(), fetchImpl 
   }
   let plan
   try {
-    plan = selectLanes({
-      event,
-      files,
-      labels,
-      dependencies: readWorkspaceDependencies(root),
-    })
+    plan = wardrobeLinuxProof
+      ? Object.fromEntries(
+          Object.keys(LANES).map((id) => [
+            id,
+            {
+              run: id === 'garment-tagging-model',
+              reason: 'focused wardrobe Linux proof',
+            },
+          ])
+        )
+      : selectLanes({
+          event,
+          files,
+          labels,
+          dependencies: readWorkspaceDependencies(root),
+        })
   } catch (error) {
     // A failed lanes job skips every job that needs it; running everything is the safe plan.
     console.log(`::warning::The lane plan failed, so every lane runs: ${error.message}`)
     plan = everyLane(`the lane plan could not be computed (${error.message})`)
   }
-  const workflow = env.LANES_WORKFLOW || undefined
   if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, outputLines(plan))
   const table = summary(plan, { workflow })
   if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, table)

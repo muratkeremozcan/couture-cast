@@ -71,6 +71,7 @@ export SUPABASE_URL="${SUPABASE_LOCAL_API_URL:?missing CI Supabase storage URL}"
 export ANALYTICS_ID_SECRET
 ANALYTICS_ID_SECRET=$(openssl rand -hex 32)
 export CC813_DISPOSABLE_PROOF_STACK=true
+node scripts/ci/wardrobe-proof-garments.cjs --check-env
 timeout 240s node scripts/prisma-migrate-deploy.mjs
 docker run -d --rm --name "$redis" -p 127.0.0.1:26379:6379 redis:7-alpine
 docker run -d --name "$worker" --network host --memory=512m --memory-swap=512m \
