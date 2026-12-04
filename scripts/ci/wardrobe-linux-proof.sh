@@ -16,12 +16,57 @@ worker="cc813-proof-$suffix"
 redis="cc813-redis-$suffix"
 extractor="cc813-artifacts-$suffix"
 
+worker_started=false
+
+sanitize_worker_events() {
+  node --input-type=module -e '
+    import { createInterface } from "node:readline"
+    const launcherErrors = new Set([
+      "wardrobe_worker_bootstrap_invalid",
+      "wardrobe_worker_start_refused",
+      "wardrobe_worker_database_tls_refused",
+      "wardrobe_worker_launcher_error",
+    ])
+    for await (const line of createInterface({ input: process.stdin })) {
+      let record
+      try { record = JSON.parse(line) } catch { continue }
+      if (!record || typeof record !== "object") continue
+      if (record.feature === "wardrobe-worker-launcher" && record.level === 50 &&
+          launcherErrors.has(record.event)) {
+        console.log(record.event)
+      } else if (record.feature === "fashion-clip-inference-worker" &&
+                 record.event === "worker_ready" && record.variant === "int8") {
+        console.log("fashion_clip_int8_ready")
+      } else if (record.feature === "wardrobe-worker") {
+        if (record.message === "wardrobe_worker_ready") console.log("wardrobe_worker_ready")
+        if (typeof record.message === "string" &&
+            record.message.startsWith("Dedicated wardrobe worker started, consuming ")) {
+          console.log("wardrobe_worker_started")
+        }
+        if (record.message === "Shutting down dedicated wardrobe worker...") {
+          console.log("wardrobe_worker_shutdown")
+        }
+      }
+    }
+  '
+}
+
 cleanup() {
+  local state running exit_code oom_killed extra
+  # Take the pre-stop state. A cleanup stop must not masquerade as the startup exit.
+  if [[ $worker_started == false ]] &&
+    state=$(timeout 5s docker inspect --format '{{.State.Running}} {{.State.ExitCode}} {{.State.OOMKilled}}' "$worker" 2>/dev/null); then
+    read -r running exit_code oom_killed extra <<< "$state"
+    if [[ $running =~ ^(true|false)$ && $exit_code =~ ^[0-9]+$ &&
+          $oom_killed =~ ^(true|false)$ && -z $extra ]]; then
+      printf 'running=%s\nexit_code=%s\noom_killed=%s\n' "$running" "$exit_code" "$oom_killed" \
+        > "$evidence/worker-startup-state.txt"
+    fi
+  fi
   # These resources belong to this single job on a fresh, disposable runner.
   timeout 35s docker stop -t 30 "$worker" >/dev/null 2>&1 || true
-  timeout 10s docker logs "$worker" 2>&1 |
-    grep -E 'wardrobe_worker_ready|worker_ready|Dedicated wardrobe worker started|Shutting down dedicated wardrobe worker|stop signal' \
-      > "$evidence/worker-events.log" || true
+  timeout 10s docker logs "$worker" 2>&1 | sanitize_worker_events \
+    > "$evidence/worker-events.log" || true
   timeout 10s docker stop -t 5 "$redis" >/dev/null 2>&1 || true
   timeout 10s docker rm "$worker" "$extractor" >/dev/null 2>&1 || true
 }
@@ -81,14 +126,15 @@ docker run -d --name "$worker" --network host --memory=512m --memory-swap=512m \
 
 deadline=$((SECONDS + 60))
 while :; do
-  events=$(timeout 5s docker logs "$worker" 2>&1)
-  if [[ $events == *'Dedicated wardrobe worker started'* ]]; then break; fi
+  events=$(timeout 5s docker logs "$worker" 2>&1 | sanitize_worker_events)
+  if grep -qxF 'wardrobe_worker_started' <<< "$events"; then break; fi
   [[ $SECONDS -lt $deadline ]]
   [[ $(timeout 5s docker inspect --format '{{.State.Running}}' "$worker") == true ]]
   sleep 1
 done
-grep -E '"event":"worker_ready".*"variant":"int8"' <<< "$events"
-grep -F 'wardrobe_worker_ready' <<< "$events"
+grep -xF 'fashion_clip_int8_ready' <<< "$events"
+grep -xF 'wardrobe_worker_ready' <<< "$events"
+worker_started=true
 timeout --kill-after=5s 60s node scripts/ci/wardrobe-proof-garments.cjs > "$evidence/garments.json"
 
 inspect=$(timeout 5s docker inspect --format '{{.Id}} {{.Image}} {{.State.Running}} {{.State.OOMKilled}} {{.RestartCount}} {{.HostConfig.Memory}} {{.HostConfig.MemorySwap}} {{.HostConfig.PidMode}}' "$worker")
