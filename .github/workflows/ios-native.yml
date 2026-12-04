@@ -5,13 +5,17 @@
 # client and Supabase caches warm. A dispatch passes the scanned client as an artifact and
 # saves no cache.
 name: iOS native
-run-name: ${{ inputs.ipad-evidence && 'iOS iPad evidence' || 'iOS native' }} ${{ github.sha }}
+run-name: ${{ inputs.release-home-diagnostic && 'iOS Release Home diagnostic' || inputs.ipad-evidence && 'iOS iPad evidence' || 'iOS native' }} ${{ github.sha }}
 
 on:
   schedule:
     - cron: '23 3 * * *'
   workflow_dispatch:
     inputs:
+      release-home-diagnostic:
+        description: 'Run only the latest iOS Release Home live font proof'
+        type: boolean
+        default: false
       ipad-evidence:
         description: 'Capture the SDK 58 iPad scene and share anchor evidence only'
         required: false
@@ -23,11 +27,20 @@ permissions:
 
 # One run per event and commit, so the nightly run and a dispatch each finish.
 concurrency:
-  group: ios-native-${{ github.event_name }}-${{ github.sha }}${{ inputs.ipad-evidence && '-ipad-evidence' || '' }}
-  cancel-in-progress: ${{ !inputs.ipad-evidence }}
+  group: ios-native-${{ github.event_name }}-${{ github.sha }}${{ inputs.release-home-diagnostic && '-release-home-diagnostic' || inputs.ipad-evidence && '-ipad-evidence' || '' }}
+  cancel-in-progress: ${{ !inputs.release-home-diagnostic && !inputs.ipad-evidence }}
 
 jobs:
+  ios-release-home-diagnostic:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.release-home-diagnostic && !inputs.ipad-evidence }}
+    uses: ./.github/workflows/ios-native-jobs.yml
+    with:
+      sha: ${{ github.sha }}
+      latest-ios: true
+      release-home-diagnostic: true
+
   ios-native:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.release-home-diagnostic }}
     uses: ./.github/workflows/ios-native-jobs.yml
     with:
       sha: ${{ github.sha }}
