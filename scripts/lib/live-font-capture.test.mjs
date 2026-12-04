@@ -32,8 +32,250 @@ import {
   stitchPlaces,
 } from './live-font-capture.mjs'
 import { screenVolatileRegions } from './live-font-journey.mjs'
+import { healthyAnswer, probeRecord } from './fixtures/live-font-text-probe-records.mjs'
+import { evaluateLiveFontChange, HOUR_TOKEN } from './live-font-scale-proof.mjs'
 
 const node = (attributes, children = []) => ({ attributes, children })
+
+const iosLabel = (accessibilityText, bounds, id = '', children = []) =>
+  node({ 'resource-id': id, accessibilityText, bounds }, children)
+
+describe('iOS 27 archived accessibility projections', () => {
+  const window = '[0,0][402,874]'
+  const fixture = (
+    screen,
+    from,
+    to,
+    { base = () => ({}), settled = base, updated, coldUpdated }
+  ) => {
+    const anchor = screen === 'home' ? 'current-condition' : 'community-new-post-label'
+    const capture = (stage, fontScale, { labels = [], records = [] }) => {
+      const bounds = `[16,120][150,${120 + Math.round(28 * fontScale)}]`
+      const tree = node({}, [
+        node({ bounds: window }, [iosLabel('Scaling anchor', bounds, anchor), ...labels]),
+      ])
+      const flat = flattenHierarchy(tree, { platform: 'ios' })
+      const textProbe = healthyAnswer({ window }, 'ios')
+      textProbe.records = [probeRecord('ios', 'Scaling anchor', bounds), ...records]
+      return {
+        ...flat,
+        stage,
+        fontScale,
+        pid: '731',
+        identity: {
+          root: `live-font-mount-root-a1,live-font-mount-${screen}-a2`,
+          scene: 'scene-a',
+          window: 'window-a',
+        },
+        window,
+        textProbe,
+        fullText: stitchPages([flat.nodes], { records: [textProbe.records] }),
+      }
+    }
+    return {
+      platform: 'ios',
+      mount: screen,
+      anchors: [anchor],
+      probes: [{ id: anchor, sizeSp: 14 }],
+      before: capture('before', from, base(from)),
+      immediate: capture('immediate', to, base(to)),
+      settled: capture('settled', to, settled(to)),
+      cold: capture('cold', to, base(to)),
+      updated: capture('updated', to, updated),
+      coldUpdated: capture('cold', to, coldUpdated),
+    }
+  }
+
+  function assertTextOmission(change, label, reportedLabel = label) {
+    const { updated } = change
+    const missing = {
+      ...updated,
+      textProbe: {
+        ...updated.textProbe,
+        records: updated.textProbe.records.filter((record) => record.text !== label),
+      },
+    }
+    assert.equal(missing.textProbe.records.length, updated.textProbe.records.length - 1)
+    const result = evaluateLiveFontChange({ ...change, updated: missing })
+    assert.notEqual(result.verdict, 'fixed')
+    assert.deepEqual(result.checks.textLost.lost, [
+      { stage: 'updated', text: reportedLabel },
+    ])
+  }
+
+  test('Community return matches the cold button with or without its anonymous label', () => {
+    // Run 47266739613: community-017/018 vs. community-002.
+    const content = (scale, duplicate = false) => {
+      const bounds = scale === 1 ? '[16,203][142,247]' : '[16,224][203,280]'
+      const child = duplicate ? [iosLabel('Previous post', '[33,217][125,234]')] : []
+      return {
+        labels: [iosLabel('Previous post', bounds, 'community-feed-previous', child)],
+        records: [
+          probeRecord(
+            'ios',
+            'Previous post',
+            scale === 1 ? '[33,217][125,234]' : '[33,237.667][186.667,267.667]',
+            {
+              accessibilityAncestor: {
+                identifier: 'community-feed-previous',
+                rect:
+                  scale === 1
+                    ? [16, 203.667, 142, 247.667]
+                    : [16, 224.667, 203.667, 280.667],
+              },
+            }
+          ),
+        ],
+      }
+    }
+    const change = fixture('community', 1.786, 1, {
+      base: content,
+      settled: (scale) => content(scale, true),
+      updated: content(1, true),
+      coldUpdated: content(1),
+    })
+    const result = evaluateLiveFontChange(change)
+    assert.equal(result.verdict, 'fixed', JSON.stringify(result.checks.fullText))
+    assertTextOmission(change, 'Previous post')
+  })
+
+  for (const [name, from, to, exposed] of [
+    ['XXXL to accessibility-medium', 1.353, 1.786, ['11\u202fPM', '12\u202fAM', '🌧️']],
+    [
+      'accessibility-medium to large',
+      1.786,
+      1,
+      ['11\u202fPM', '☁️', '12\u202fAM', '🌧️', '☀️', '68°F'],
+    ],
+  ]) {
+    test(`Home ${name} matches the cold hourly cards with or without visual children`, () => {
+      // Run 47266739613: home-014/006 and home-018/002. Frames are reduced to one visible page.
+      const cards = [
+        {
+          condition: 'Cloudy',
+          rect: [16, 260, 130, 385],
+          labels: [
+            ['11\u202fPM', '[37,269][106,295]'],
+            ['☁️', '[53,299][85,342]'],
+            ['68°F', '[46,347][98,371]'],
+          ],
+        },
+        {
+          condition: 'Rainy',
+          rect: [144, 260, 258, 385],
+          labels: [
+            ['12\u202fAM', '[165,269][234,295]'],
+            ['🌧️', '[181,299][213,342]'],
+            ['68°F', '[174,347][226,371]'],
+          ],
+        },
+        {
+          condition: 'Clear Sky',
+          rect: [272, 260, 386, 385],
+          labels: [
+            ['1\u202fAM', '[293,269][362,295]'],
+            ['☀️', '[309,299][341,342]'],
+            ['68°F', '[302,347][354,371]'],
+          ],
+        },
+      ]
+      const hourlyCards = (children) =>
+        cards.map(({ condition, rect: [left, top, right, bottom], labels }, index) =>
+          iosLabel(
+            `${condition}, 68 degrees Fahrenheit, and ${labels[0][0]}, Dry weather`,
+            `[${left},${top}][${right},${bottom}]`,
+            'hourly-item',
+            children
+              ? labels
+                  .filter(
+                    ([text]) => exposed.includes(text) && (text !== '68°F' || index === 2)
+                  )
+                  .map(([text, bounds]) => iosLabel(text, bounds))
+              : []
+          )
+        )
+      const readings = cards.flatMap(({ rect, labels }) =>
+        labels.map(([text, bounds]) =>
+          probeRecord('ios', text, bounds, {
+            accessibilityAncestor: { identifier: 'hourly-item', rect },
+          })
+        )
+      )
+      const change = fixture('home', from, to, {
+        updated: { labels: hourlyCards(true), records: readings },
+        coldUpdated: { labels: hourlyCards(false), records: readings },
+      })
+      const result = evaluateLiveFontChange(change)
+      assert.equal(
+        result.verdict,
+        'fixed',
+        JSON.stringify(result.checks.postUpdateParity)
+      )
+      assertTextOmission(change, '12\u202fAM', HOUR_TOKEN)
+    })
+  }
+
+  test('preserves nested, distinct and out-of-frame labels', () => {
+    const card = '[16,260][130,385]'
+    const nested = node({ bounds: card }, [iosLabel('Nested label', '[32,282][93,307]')])
+    const labels = [
+      nested,
+      iosLabel('Information', '[34,313][104,330]', 'hourly-more'),
+      node({
+        text: '11\u202fPM',
+        accessibilityText: 'Local time',
+        bounds: '[36,333][97,349]',
+      }),
+      iosLabel('Empty frame', '[77,347][77,367]'),
+      iosLabel('Outside', '[129,347][167,367]'),
+    ]
+    const tree = node({}, [
+      node({ bounds: window }, [
+        iosLabel('Cloudy at 11\u202fPM', card, 'hourly-item', labels),
+      ]),
+    ])
+    assert.deepEqual(
+      flattenHierarchy(tree, { platform: 'ios' }).nodes.map(({ text }) => text),
+      [
+        'Cloudy at 11\u202fPM',
+        'Nested label',
+        'Information',
+        '11\u202fPM',
+        'Empty frame',
+        'Outside',
+      ]
+    )
+  })
+
+  test('preserves distinct feed labels and leaves Android hierarchy text intact', () => {
+    const bounds = '[16,203][142,247]'
+    const button = iosLabel('Previous post', bounds, 'community-feed-previous', [
+      iosLabel('Previous post', '[33,217][125,234]'),
+      iosLabel('Another post', '[35,217][126,234]'),
+      iosLabel('Previous post', '[36,217][127,234]', 'explicit-caption'),
+    ])
+    const screen = node({ bounds: window }, [button])
+    const ios = flattenHierarchy(node({}, [screen]), { platform: 'ios' })
+    assert.deepEqual(
+      ios.nodes.map(({ id, text }) => [id, text]),
+      [
+        ['community-feed-previous', 'Previous post'],
+        ['', 'Another post'],
+        ['explicit-caption', 'Previous post'],
+      ]
+    )
+
+    const androidButton = node(
+      { 'resource-id': 'community-feed-previous', text: 'Previous post', bounds },
+      [node({ text: 'Previous post', bounds: '[33,217][125,234]' })]
+    )
+    const android = flattenHierarchy(androidButton, { platform: 'android' })
+    assert.deepEqual(
+      android.nodes.map(({ text }) => text),
+      ['Previous post', 'Previous post']
+    )
+  })
+})
 
 describe('flattenHierarchy', () => {
   test('iOS omits structural Toolbar labels and retains their app text and controls', () => {
