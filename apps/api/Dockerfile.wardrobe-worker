@@ -93,7 +93,7 @@ FROM ${NODE_IMAGE} AS runtime
 # and tini would otherwise reap nothing. openssl and ca-certificates are what the Prisma engine
 # needs to detect its TLS library and open a verified connection to a hosted database.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends tini openssl ca-certificates \
+ && apt-get install -y --no-install-recommends tini openssl ca-certificates libjemalloc2 \
  && rm -rf /var/lib/apt/lists/*
 
 # The engine and maintenance selectors are deliberately not baked in. The host names them, and the
@@ -102,10 +102,12 @@ RUN apt-get update \
 # LOG_LEVEL=info because production otherwise logs at warn, which would hide the
 # `Dedicated wardrobe worker started` line the deploy runbook waits for. NO_COLOR because the Nest
 # logger the queue classes use writes ANSI colour codes otherwise.
+# Return freed Sharp and ORT allocations between jobs on the constrained service.
 ENV NODE_ENV=production \
     LOG_LEVEL=info \
     NO_COLOR=1 \
-    MALLOC_ARENA_MAX=2
+    LD_PRELOAD=libjemalloc.so.2 \
+    MALLOC_CONF=abort_conf:true,narenas:1,oversize_threshold:0,dirty_decay_ms:0,muzzy_decay_ms:0
 WORKDIR /app
 COPY --from=assemble --chown=root:root /worker/ ./
 COPY --from=fashionclip --chown=root:root /vision.onnx /vision.data /prompts.f32 apps/api/models/fashion-clip-int8/
@@ -117,6 +119,8 @@ COPY --chown=root:root apps/api/certs/supabase-root-2021-ca.pem apps/api/certs/
 
 # The image is read-only to the user it runs as: the worker writes nothing to disk.
 USER node
+
+RUN node -e "if (!process.report.getReport().sharedObjects.some((file) => file.endsWith('/libjemalloc.so.2'))) process.exit(1)"
 
 # A load, start and shutdown proof against the pruned tree, at build time: the compiled consumer
 # graph loads, the compiled hosted configuration check refuses TEST_ENV=local with fixture

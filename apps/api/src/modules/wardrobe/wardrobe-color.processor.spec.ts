@@ -7,6 +7,7 @@
 import { Prisma, type PrismaClient } from '@prisma/client'
 import { GARMENT_TAGGING_ANALYSIS_VERSION } from '@couture/api-client'
 import { createGarmentTagSuggestionSnapshotFixture } from '@couture/api-client/testing/wardrobe-fixtures'
+import sharp from 'sharp'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { WardrobeColorProcessor } from './wardrobe-color.processor'
 import type { GarmentTaggingEngine } from './garment-tagging.engine'
@@ -104,6 +105,48 @@ describe('WardrobeColorProcessor', () => {
       }) as unknown as Record<string, unknown>,
     })
   })
+
+  it.each([false, true])(
+    'persists the original large RGBA palette on repeated hosted reads (ICC profile: %s)',
+    async (embeddedProfile) => {
+      const image = sharp(Buffer.from([212, 88, 34, 150]), {
+        raw: { width: 1, height: 1, channels: 4 },
+      }).resize(1025, 1025, { kernel: 'nearest' })
+      if (embeddedProfile) image.withIccProfile('p3')
+      const bytes = await image.png().toBuffer()
+      const { space, depth, channels, hasProfile } = await sharp(bytes).metadata()
+      expect({ space, depth, channels, hasProfile }).toEqual({
+        space: 'srgb',
+        depth: 'uchar',
+        channels: 4,
+        hasProfile: embeddedProfile,
+      })
+
+      mockDownload
+        .mockResolvedValueOnce(bytes)
+        .mockResolvedValueOnce(bytes)
+        .mockResolvedValueOnce(bytes)
+      mockFindUnique.mockResolvedValue({
+        id: 'g_rgba',
+        user_id: 'user_1',
+        object_path: 'wardrobe/user_1/g_rgba.png',
+        retention_status: 'active',
+        upload_status: 'processing',
+      })
+      const hosted = new WardrobeColorProcessor(mockPrisma, mockStorage, undefined, true)
+
+      await processor.process('g_rgba')
+      await hosted.process('g_rgba')
+      await hosted.process('g_rgba')
+      const palette = embeddedProfile ? '#c35e32' : '#d25622'
+      expect(mockUpsert).toHaveBeenCalledTimes(3)
+      for (const call of [1, 2, 3]) {
+        expect(mockUpsert.mock.calls[call - 1]).toMatchObject([
+          { create: { hex_codes: [palette] } },
+        ])
+      }
+    }
+  )
 
   it('handles recoverable tag inference failure by setting awaiting_tags and tagging_failure_code', async () => {
     mockFindUnique.mockResolvedValueOnce({

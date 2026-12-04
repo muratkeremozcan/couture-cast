@@ -4,7 +4,6 @@ import path from 'node:path'
 import { InferenceSession, Tensor } from 'onnxruntime-node'
 import sharp from 'sharp'
 import manifest from '../../../model-manifests/fashion-clip-int8.json'
-import { orderedGarmentPrompts } from './garment-tagging.engine'
 import { MAX_GARMENT_IMAGE_DIMENSION } from './wardrobe-image-validation'
 
 const SIZE = 224
@@ -86,14 +85,13 @@ export async function fashionClipPixels(buffer: Buffer): Promise<Float32Array> {
   return pixels
 }
 
-export async function createInt8Inference(modelDir: string) {
+export async function createInt8Inference(modelDir: string, prompts: readonly string[]) {
   // The hosted worker processes one job per consumer on a fractional CPU.
   // Sharp exposes these methods on the CommonJS default under Vitest.
   // eslint-disable-next-line import/no-named-as-default-member
   const { cache: configureImageCache, concurrency } = sharp
   configureImageCache(false)
   concurrency(1)
-  const prompts = orderedGarmentPrompts()
   const promptDigest = createHash('sha256').update(JSON.stringify(prompts)).digest('hex')
   if (promptDigest !== manifest.orderedPromptsSha256) {
     throw new Error(
@@ -116,31 +114,35 @@ export async function createInt8Inference(modelDir: string) {
     cache.readFloatLE(index * Float32Array.BYTES_PER_ELEMENT)
   )
 
-  // External weights are mapped by ORT. Avoid retaining prepacked weights and allocator arenas.
-  const session = await InferenceSession.create(path.join(modelDir, 'vision.onnx'), {
-    executionProviders: ['cpu'],
-    graphOptimizationLevel: 'disabled',
-    intraOpNumThreads: 1,
-    interOpNumThreads: 1,
-    enableCpuMemArena: false,
-    enableMemPattern: false,
-    extra: { session: { disable_prepacking: '1' } },
-  })
-  async function embed(pixels: Float32Array) {
-    const { image_embeds: image } = await session.run({
-      pixel_values: new Tensor('float32', pixels, [1, CHANNELS, SIZE, SIZE]),
+  const openSession = () =>
+    InferenceSession.create(path.join(modelDir, 'vision.onnx'), {
+      executionProviders: ['cpu'],
+      graphOptimizationLevel: 'disabled',
+      intraOpNumThreads: 1,
+      interOpNumThreads: 1,
+      enableCpuMemArena: false,
+      enableMemPattern: false,
+      extra: { session: { disable_prepacking: '1' } },
     })
-    if (!(image?.data instanceof Float32Array) || image.data.length !== dimension) {
-      throw new Error('FashionCLIP INT8 image embedding has invalid dimensions')
+  async function embed(pixels: Float32Array) {
+    // Keep the external weight mappings out of the full-image Sharp phases.
+    const session = await openSession()
+    try {
+      const { image_embeds: image } = await session.run({
+        pixel_values: new Tensor('float32', pixels, [1, CHANNELS, SIZE, SIZE]),
+      })
+      if (!(image?.data instanceof Float32Array) || image.data.length !== dimension) {
+        throw new Error('FashionCLIP INT8 image embedding has invalid dimensions')
+      }
+      return image.data
+    } finally {
+      await session.release()
     }
-    return image.data
   }
-  try {
-    await embed(new Float32Array(CHANNELS * PIXELS))
-  } catch (error) {
-    await session.release()
-    throw error
-  }
+  // Verify that ORT can load the pinned graph before reporting ready. The first
+  // real request touches inference pages after preprocessing has completed.
+  const startupSession = await openSession()
+  await startupSession.release()
   return {
     async infer(imageBuffer: Buffer) {
       const image = await embed(await fashionClipPixels(imageBuffer))
@@ -152,6 +154,5 @@ export async function createInt8Inference(modelDir: string) {
         return dotProduct * manifest.logitScale
       })
     },
-    close: () => session.release(),
   }
 }

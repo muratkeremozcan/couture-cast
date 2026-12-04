@@ -1,5 +1,6 @@
 // Story 4.2 Task 3 step 1 owner: integrate smart tagging inference into BullMQ wardrobe color processor in apps/api/src/modules/wardrobe/wardrobe-color.processor.ts
 import { Prisma, type GarmentItem, type PrismaClient } from '@prisma/client'
+import type { Sharp } from 'sharp'
 import {
   garmentTagSuggestionSnapshotSchema,
   type GarmentTagSuggestionSnapshot,
@@ -19,6 +20,51 @@ function channelHex(value: number): string {
   return Math.max(0, Math.min(255, Math.round(value)))
     .toString(16)
     .padStart(2, '0')
+}
+
+function releaseColorBand(band: Buffer): void {
+  const { buffer } = band
+  if (
+    !(buffer instanceof ArrayBuffer) ||
+    band.byteOffset !== 0 ||
+    band.byteLength !== buffer.byteLength
+  )
+    return
+  // The hosted Node 24 runtime supports transfer; older runtimes can let GC reclaim it.
+  const owned = buffer as ArrayBuffer & { transfer?: (length: number) => ArrayBuffer }
+  try {
+    owned.transfer?.(0)
+  } catch {
+    // A non-transferable buffer can be reclaimed by the GC as usual.
+  }
+}
+
+async function extractLargeSrgbHex(image: Sharp): Promise<string | null> {
+  const { width, height, space, depth, channels, hasProfile } = await image.metadata()
+  const pixels = (width ?? 0) * (height ?? 0)
+  if (
+    pixels <= 1024 * 1024 ||
+    space !== 'srgb' ||
+    depth !== 'uchar' ||
+    hasProfile ||
+    (channels !== 3 && channels !== 4)
+  ) {
+    return null
+  }
+
+  // Read one native band at a time. Sharp.stats also builds full-image
+  // sharpness and histogram intermediates even though we only use RGB means.
+  const rgb: string[] = []
+  for (const index of [0, 1, 2] as const) {
+    const band = await image.clone().extractChannel(index).raw().toBuffer()
+    if (band.length !== pixels) throw new Error('Invalid garment color band')
+    let total = 0
+    for (const value of band) total += value
+    // Dispose of the backing store before asking Sharp to decode the next band.
+    releaseColorBand(band)
+    rgb.push(channelHex(total / pixels))
+  }
+  return `#${rgb.join('')}`
 }
 
 type ProcessableGarment = GarmentItem & { object_path: string }
@@ -54,18 +100,22 @@ export class WardrobeColorProcessor {
   constructor(
     private readonly prisma: PrismaClient,
     private readonly storage: WardrobeStorage,
-    private readonly taggingEngine?: GarmentTaggingEngine
+    private readonly taggingEngine?: GarmentTaggingEngine,
+    private readonly boundedColorRead = false
   ) {}
 
   private async extractDominantHex(bytes: Buffer): Promise<string> {
     try {
       const sharpModule = await import('sharp')
       const sharpFn = sharpModule.default || sharpModule
-      const stats = await sharpFn(bytes, {
+      const image = sharpFn(bytes, {
         failOn: 'error',
         limitInputPixels: 4096 * 4096,
         sequentialRead: true,
-      }).stats()
+      })
+      const boundedHex = this.boundedColorRead && (await extractLargeSrgbHex(image))
+      if (boundedHex) return boundedHex
+      const stats = await image.stats()
       const red = stats.channels[0]?.mean ?? 0
       const green = stats.channels[1]?.mean ?? 0
       const blue = stats.channels[2]?.mean ?? 0

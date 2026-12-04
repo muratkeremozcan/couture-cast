@@ -4,8 +4,11 @@ import path from 'node:path'
 import { Worker } from 'node:worker_threads'
 import type { GarmentTagSuggestionSnapshot } from '@couture/api-client/contracts/http'
 import {
+  CATEGORY_KEYS,
+  MATERIAL_KEYS,
   classifyTagSuggestions,
   GarmentTaggingOutputError,
+  orderedGarmentPrompts,
   type GarmentTaggingEngine,
 } from './garment-tagging.engine'
 import type {
@@ -57,8 +60,17 @@ export class FashionClipTaggingEngine implements GarmentTaggingEngine {
     }
 
     this.isReady = false
+    // The hosted thread needs the prompt layout, while the parent already loads the scorer.
+    const promptLayout =
+      this.options.variant === 'int8'
+        ? {
+            texts: orderedGarmentPrompts(),
+            categoryCount: CATEGORY_KEYS.length,
+            materialCount: MATERIAL_KEYS.length,
+          }
+        : undefined
     this.worker = new Worker(workerPath, {
-      workerData: { modelDir: this.modelDir, ...this.options },
+      workerData: { modelDir: this.modelDir, ...this.options, promptLayout },
       execArgv: workerPath.endsWith('.ts') ? ['-r', 'ts-node/register'] : [],
     })
     const worker = this.worker

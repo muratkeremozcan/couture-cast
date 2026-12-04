@@ -777,8 +777,7 @@ arrives both clients show neutral copy and move no focus.
 
 **FashionCLIP mode.** `GARMENT_TAGGING_ENGINE=fashion-clip` opts into the bundled INT8 graph. The
 hosted launcher uses the bundled path. `GARMENT_TAGGING_MODEL_DIR` still selects the original
-FP32 snapshot for non-hosted workers. The Docker build verifies the model by warming it before the
-build succeeds. Use the named build context to reuse an existing pinned export.
+FP32 snapshot for non-hosted workers. The Docker build verifies that ONNX Runtime can open the model before the build succeeds. Use the named build context to reuse an existing pinned export.
 
 ```sh
 docker build --build-context fashionclip=/absolute/path/to/export \

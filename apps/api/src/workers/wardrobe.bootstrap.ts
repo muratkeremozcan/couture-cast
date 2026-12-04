@@ -297,7 +297,8 @@ export async function startWardrobeWorker(options: StartWardrobeWorkerOptions = 
     const wardrobeProcessor = new WardrobeColorProcessor(
       prisma,
       new SupabaseWardrobeStorageAdapter(),
-      taggingEngine
+      taggingEngine,
+      hosted && process.env.GARMENT_TAGGING_ENGINE?.trim() === 'fashion-clip'
     )
 
     workers.push(
