@@ -135,9 +135,10 @@ USER node
 
 RUN node -e "if (!process.report.getReport().sharedObjects.some((file) => file.endsWith('/libjemalloc.so.2'))) process.exit(1)"
 RUN node -e 'const assert = require("node:assert/strict"); \
-    const vips = () => process.report.getReport().sharedObjects.filter((file) => file.includes("/libvips-cpp.so.")); \
+    const { realpathSync } = require("node:fs"); \
+    const vips = () => process.report.getReport().sharedObjects.filter((file) => file.includes("/libvips-cpp.so.")).map((file) => realpathSync(file)); \
     require("sharp"); \
-    const expected = require.resolve("@img/sharp-libvips-linux-" + process.arch + "/binary"); \
+    const expected = realpathSync(require.resolve("@img/sharp-libvips-linux-" + process.arch + "/binary")); \
     assert.deepEqual(vips(), [expected]); \
     assert.equal(typeof require("./apps/api/native/wardrobe-channel-means.node").readChannelMeans, "function"); \
     assert.deepEqual(vips(), [expected])'
