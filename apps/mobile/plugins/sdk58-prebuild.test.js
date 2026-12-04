@@ -61,6 +61,10 @@ describe('Expo SDK 58 native generation', () => {
         rules,
         /^-keep class \* extends androidx\.room\.RoomDatabase \{ <init>\(\); \}$/m
       )
+      assert.match(
+        rules,
+        /^-keep class com\.facebook\.react\.modules\.systeminfo\.ReactNativeVersion \{ static void <clinit>\(\); \}$/m
+      )
     }
   )
 

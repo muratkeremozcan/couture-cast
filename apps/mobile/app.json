@@ -48,7 +48,7 @@
         {
           "android": {
             "enableMinifyInReleaseBuilds": true,
-            "extraProguardRules": "-keep class * extends androidx.room.RoomDatabase { <init>(); }"
+            "extraProguardRules": "-keep class * extends androidx.room.RoomDatabase { <init>(); }\n-keep class com.facebook.react.modules.systeminfo.ReactNativeVersion { static void <clinit>(); }"
           },
           "ios": {
             "enableSceneSupport": true
