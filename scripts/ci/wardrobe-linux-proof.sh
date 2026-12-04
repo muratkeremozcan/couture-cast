@@ -17,6 +17,20 @@ redis="cc813-redis-$suffix"
 extractor="cc813-artifacts-$suffix"
 
 worker_started=false
+observer_pid=
+observer_status=1
+observer_stop="$RUNNER_TEMP/wardrobe-memory.stop"
+phase_markers="$evidence/memory-phases.tsv"
+
+stop_observer() {
+  if [[ -n $observer_pid ]]; then
+    touch "$observer_stop"
+    observer_status=0
+    wait "$observer_pid" || observer_status=$?
+    printf 'observer_exit=%s\n' "$observer_status" > "$evidence/memory-observer.txt"
+    observer_pid=
+  fi
+}
 
 sanitize_worker_events() {
   node --input-type=module -e '
@@ -52,6 +66,7 @@ sanitize_worker_events() {
 }
 
 cleanup() {
+  stop_observer
   local state running exit_code oom_killed extra
   # Take the pre-stop state. A cleanup stop must not masquerade as the startup exit.
   if [[ $worker_started == false ]] &&
@@ -124,10 +139,20 @@ export CC813_DISPOSABLE_PROOF_STACK=true
 node scripts/ci/wardrobe-proof-garments.cjs --check-env
 timeout 240s node scripts/prisma-migrate-deploy.mjs
 docker run -d --rm --name "$redis" -p 127.0.0.1:26379:6379 redis:7-alpine
+printf 'unix_ms\tphase\n%s\tstartup_requested\n' "$(date +%s%3N)" > "$phase_markers"
 docker run -d --name "$worker" --network host --memory=512m --memory-swap=512m \
   -e DATABASE_URL -e REDIS_URL -e SUPABASE_URL -e SUPABASE_SERVICE_ROLE_KEY \
   -e ANALYTICS_ID_SECRET -e GARMENT_TAGGING_ENGINE=fashion-clip \
   -e WARDROBE_MAINTENANCE_ENABLED=true "$image"
+
+init_pid=$(timeout 5s docker inspect --format '{{.State.Pid}}' "$worker")
+[[ $init_pid =~ ^[1-9][0-9]*$ ]]
+printf 'unix_ms\trss_bytes\thwm_bytes\trss_anon_bytes\trss_file_bytes\tcgroup_current_bytes\n' \
+  > "$evidence/memory-samples.tsv"
+# Host root reads the container UID's procfs without adding a process to its cgroup.
+timeout 140s sudo -n python3 scripts/ci/wardrobe-proof-memory.py "$init_pid" "$observer_stop" \
+  >> "$evidence/memory-samples.tsv" &
+observer_pid=$!
 
 deadline=$((SECONDS + 60))
 while :; do
@@ -140,7 +165,10 @@ done
 grep -xF 'fashion_clip_int8_ready' <<< "$events"
 grep -xF 'wardrobe_worker_ready' <<< "$events"
 worker_started=true
-timeout --kill-after=5s 60s node scripts/ci/wardrobe-proof-garments.cjs > "$evidence/garments.json"
+printf '%s\tready_observed\n' "$(date +%s%3N)" >> "$phase_markers"
+CC813_MEMORY_PHASES="$phase_markers" \
+  timeout --kill-after=5s 60s node scripts/ci/wardrobe-proof-garments.cjs > "$evidence/garments.json"
+stop_observer
 
 inspect=$(timeout 5s docker inspect --format '{{.Id}} {{.Image}} {{.State.Running}} {{.State.OOMKilled}} {{.RestartCount}} {{.HostConfig.Memory}} {{.HostConfig.MemorySwap}} {{.HostConfig.PidMode}}' "$worker")
 printf 'Container/image/running/oom/restarts/limit/swap/pid-mode %s\n' "$inspect" | tee "$evidence/memory.txt"
