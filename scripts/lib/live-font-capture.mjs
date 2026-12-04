@@ -61,6 +61,21 @@ function iosSystemNode(attrs) {
   return /^(Vertical|Horizontal) scroll bar\b/.test(attrs.accessibilityText ?? '')
 }
 
+const topSpan = (bounds) => bounds?.replace(/,-?\d+\]$/, '')
+
+// iOS 27 Release Home and Community export structural Toolbar labels in frames
+// identical to their parent and spanning the window from its top edge. Maestro
+// 2.8 does not expose their native type. Keep the controls and descend as usual.
+function isIOSWindowToolbarLabel({ id, text, bounds, parentBounds, windowTopSpan }) {
+  return (
+    windowTopSpan !== undefined &&
+    id === 'Toolbar' &&
+    text === 'Toolbar' &&
+    bounds === parentBounds &&
+    topSpan(bounds) === windowTopSpan
+  )
+}
+
 /** Sorts a test-build marker id into the reading it carries. */
 function readMarker(id, { markers, jsScales, environments }) {
   if (MARKER.test(id)) markers.push(id)
@@ -93,6 +108,7 @@ export function flattenHierarchy(
   const markers = []
   const jsScales = []
   const environments = []
+  const windowTopSpan = platform === 'ios' ? topSpan(windowBounds(tree)) : undefined
   const record = ({ entry, parentEntry, id, bounds, isVolatile }) => {
     const repeat = platform === 'ios' && repeatsParent(entry, parentEntry)
     if (repeat && parentEntry.id === '' && entry.id !== '') parentEntry.id = entry.id
@@ -123,6 +139,7 @@ export function flattenHierarchy(
       parentBounds,
       isVolatile,
       platform,
+      windowTopSpan,
     })
     // A skipped repeat hands its descendants the entry it repeats, so a deeper copy with that
     // entry's id still matches it.
@@ -164,9 +181,19 @@ export function flattenHierarchy(
  * `text` is not its accessibility label (a switch's value, "1" or "0", beside its name) keeps the
  * label as `label`, the name the text layout probe's element carries (matchTextProbe).
  */
-function textEntry({ attrs, id, bounds, parentBounds, isVolatile, platform }) {
+function textEntry({
+  attrs,
+  id,
+  bounds,
+  parentBounds,
+  isVolatile,
+  platform,
+  windowTopSpan,
+}) {
   const text = nodeText(attrs, platform)
   if (!text || !bounds) return undefined
+  if (isIOSWindowToolbarLabel({ id, text, bounds, parentBounds, windowTopSpan }))
+    return undefined
   const label = platform === 'ios' ? (attrs.accessibilityText ?? '') : ''
   return {
     text,

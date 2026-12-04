@@ -36,6 +36,49 @@ import { screenVolatileRegions } from './live-font-journey.mjs'
 const node = (attributes, children = []) => ({ attributes, children })
 
 describe('flattenHierarchy', () => {
+  test('iOS omits structural Toolbar labels and retains their app text and controls', () => {
+    // Both Release cold controls in run 47266739613 include these two container bounds.
+    const screen = '[0,0][402,874]'
+    const content = '[0,0][402,784]'
+    const title = '[16,118][126,149]'
+    const toolbar = (bounds, children) =>
+      node(
+        { 'resource-id': 'Toolbar', text: '', accessibilityText: 'Toolbar', bounds },
+        children
+      )
+    const capture = flattenHierarchy(
+      node({}, [
+        node({ bounds: screen }, [
+          node({ bounds: content }, [
+            toolbar(content, [node({ bounds: title }, [toolbar(title, [])])]),
+          ]),
+          toolbar(screen, [
+            node({
+              'resource-id': 'tab-home',
+              accessibilityText: 'Today',
+              bounds: '[0,784][80,840]',
+            }),
+          ]),
+        ]),
+      ]),
+      { platform: 'ios' }
+    )
+
+    assert.deepEqual(
+      capture.nodes.map(({ id, text }) => [id, text]),
+      [
+        ['Toolbar', 'Toolbar'],
+        ['tab-home', 'Today'],
+      ]
+    )
+    assert.deepEqual(capture.controls, [
+      { id: 'Toolbar', bounds: content },
+      { id: 'Toolbar', bounds: title },
+      { id: 'Toolbar', bounds: screen },
+      { id: 'tab-home', bounds: '[0,784][80,840]' },
+    ])
+  })
+
   test('iOS keeps the Community Next post control once with or without its anonymous text copy', () => {
     const copy = node({ accessibilityText: 'Next post', bounds: '[167,217][232,234]' })
     const page = (children) =>
