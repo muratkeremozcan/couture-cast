@@ -1271,7 +1271,7 @@ jobs:
         run: |
           node scripts/e2e-share-card/warm-metro.mjs --platform ios
           device=$(cat /tmp/cc68-simulator)
-          node scripts/run-story68-native.mjs open --platform ios --device "$device"
+          node scripts/run-story68-native.mjs open --platform ios --device "$device" --live-font
       - name: Open the Release app from its embedded bundle
         if: ${{ matrix.build == 'release' }}
         run: |

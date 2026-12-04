@@ -120,7 +120,7 @@ const LIVE_FONT_DEBUG_IF = "${{ matrix.build == 'debug' }}"
 const LIVE_FONT_RELEASE_IF = "${{ matrix.build == 'release' }}"
 const LIVE_FONT_DEBUG_OPEN = [
   'node scripts/e2e-share-card/warm-metro.mjs --platform ios',
-  'node scripts/run-story68-native.mjs open --platform ios --device "$device"',
+  'node scripts/run-story68-native.mjs open --platform ios --device "$device" --live-font',
 ]
 const LIVE_FONT_RELEASE_OPEN = 'xcrun simctl launch "$device" com.couturecast.story68'
 export const LIVE_FONT_OUT = '"$RUNNER_TEMP/live-font-ios"'
