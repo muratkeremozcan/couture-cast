@@ -3,6 +3,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#hosted-wardrobe-workers-and-manual-tagging
 // Static checks of the hosted wardrobe worker image: its Dockerfile text, the launcher's refusals
 // and the prune script's guards. Nothing here builds an image or opens a connection.
+import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -83,6 +84,7 @@ describe('Dockerfile.wardrobe-worker', () => {
 
   it('keeps the runtime selectors out of the image environment', () => {
     const [, runtime] = instructions.split('FROM ${NODE_IMAGE} AS runtime')
+    assert.ok(runtime, 'Expected the wardrobe worker runtime stage')
     expect(runtime).not.toMatch(/GARMENT_TAGGING_MODEL_DIR/)
     expect(runtime.replace(/\\\n/g, ' ')).not.toMatch(
       /^\s*(?:ENV|ARG)[^\n]*(?:GARMENT_TAGGING_ENGINE|WARDROBE_MAINTENANCE_ENABLED)/m

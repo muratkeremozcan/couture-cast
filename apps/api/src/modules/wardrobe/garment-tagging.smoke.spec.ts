@@ -84,7 +84,12 @@ describe('Garment Tagging Model Smoke Test', () => {
     )
     const categoryMisses: string[] = []
     const subtypeMisses: string[] = []
-    const predictions = []
+    const predictions: {
+      file: string
+      sha256: string
+      category: z.infer<typeof garmentCategoryEnum> | 'abstention'
+      subtype: z.infer<typeof garmentSubtypeEnum> | 'abstention' | null
+    }[] = []
     const subtypeCases = manifest.images.filter(({ subtype }) => subtype !== null)
     expect(subtypeCases).toHaveLength(18)
     expect(new Set(subtypeCases.map(({ subtype }) => subtype))).toEqual(
