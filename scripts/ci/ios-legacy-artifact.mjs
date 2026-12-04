@@ -207,7 +207,13 @@ export async function inspectLegacyRelease(
   if (!fs.readFileSync(bundle).includes(Buffer.from(alias)))
     fail('fixture_alias_not_embedded')
   run('codesign', ['--verify', '--strict', app])
-  const entitlementData = run('codesign', ['--display', '--entitlements', '-', app])
+  const entitlementData = run('codesign', [
+    '--display',
+    '--xml',
+    '--entitlements',
+    '-',
+    app,
+  ])
   if (entitlementData.length) {
     const json = run('plutil', ['-convert', 'json', '-o', '-', '-'], {
       input: entitlementData,
