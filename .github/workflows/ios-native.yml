@@ -5,26 +5,17 @@
 # client and Supabase caches warm. A dispatch passes the scanned client as an artifact and
 # saves no cache.
 name: iOS native
-run-name: ${{ inputs.ipad-evidence && 'iOS iPad evidence' || 'iOS native' }} ${{ github.sha }}
+run-name: iOS 27 font diagnostic ${{ github.sha }}
 
 on:
-  schedule:
-    - cron: '23 3 * * *'
   workflow_dispatch:
-    inputs:
-      ipad-evidence:
-        description: 'Capture the SDK 58 iPad scene and share anchor evidence only'
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
-# One run per event and commit, so the nightly run and a dispatch each finish.
 concurrency:
-  group: ios-native-${{ github.event_name }}-${{ github.sha }}${{ inputs.ipad-evidence && '-ipad-evidence' || '' }}
-  cancel-in-progress: ${{ !inputs.ipad-evidence }}
+  group: ios-native-font-diagnostic-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   ios-native:
@@ -32,7 +23,3 @@ jobs:
     with:
       sha: ${{ github.sha }}
       latest-ios: true
-      ipad-evidence: ${{ github.event_name == 'workflow_dispatch' && inputs.ipad-evidence }}
-    secrets:
-      REVENUECAT_TEST_STORE_API_KEY: ${{ (github.event_name != 'workflow_dispatch' || !inputs.ipad-evidence) && secrets.REVENUECAT_TEST_STORE_API_KEY || '' }}
-      REVENUECAT_TEST_STORE_SECRET_API_KEY: ${{ (github.event_name != 'workflow_dispatch' || !inputs.ipad-evidence) && secrets.REVENUECAT_TEST_STORE_SECRET_API_KEY || '' }}

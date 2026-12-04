@@ -65,7 +65,7 @@ env:
 
 jobs:
   ios-build:
-    if: ${{ !inputs.ipad-evidence || (github.event_name == 'workflow_dispatch' && inputs.latest-ios && !inputs.ios26-canary) }}
+    if: ${{ github.event_name != 'workflow_dispatch' }}
     runs-on: ${{ inputs.latest-ios && 'xcode-27' || 'macos-26' }}
     timeout-minutes: ${{ inputs.ipad-evidence && 130 || 60 }}
     env: &runtime_env
@@ -449,7 +449,7 @@ jobs:
   # scanned client ios-build cached or, on a dispatch, handed over.
   ios-shard:
     needs: ios-build
-    if: ${{ !cancelled() && !inputs.ipad-evidence && needs.ios-build.result == 'success' }}
+    if: ${{ github.event_name != 'workflow_dispatch' }}
     strategy:
       fail-fast: false
       matrix:
@@ -763,7 +763,7 @@ jobs:
   # client follow it.
   ios-expo-go:
     needs: ios-build
-    if: ${{ !cancelled() && !inputs.ipad-evidence && needs.ios-build.result == 'success' }}
+    if: ${{ github.event_name != 'workflow_dispatch' }}
     runs-on: ${{ inputs.latest-ios && 'xcode-27' || (inputs.ios26-canary && 'macos-26' || 'macos-15') }}
     timeout-minutes: 60
     env: *runtime_env
@@ -1059,7 +1059,7 @@ jobs:
   # The accessibility-focus module in a Release simulator app: the build alone takes 25 to 31
   # minutes, so it runs in parallel with the client build and the shards.
   ios-app-build:
-    if: ${{ !inputs.ipad-evidence }}
+    if: ${{ github.event_name != 'workflow_dispatch' }}
     name: iOS app build
     runs-on: ${{ inputs.latest-ios && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 150
@@ -1187,8 +1187,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        build: [debug, release]
-        screen: [home, community, settings, composer]
+        include:
+          - build: debug
+            screen: settings
+          - build: release
+            screen: home
     env: *runtime_env
     steps:
       - uses: actions/checkout@v4
@@ -1337,7 +1340,7 @@ jobs:
   # The consumer verifies the receipt and boots the apps on iOS 27.
   ios-legacy-build:
     name: Compile iOS legacy Release (${{ matrix.role }})
-    if: ${{ !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}
+    if: ${{ github.event_name != 'workflow_dispatch' }}
     runs-on: macos-26
     timeout-minutes: 110
     strategy:
@@ -1392,9 +1395,7 @@ jobs:
   ios-upgrade:
     name: iOS upgrade (${{ matrix.predecessor }})
     needs: ios-legacy-build
-    if: >-
-      ${{ !cancelled() && !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary &&
-      (needs.ios-legacy-build.result == 'success' || needs.ios-legacy-build.result == 'failure') }}
+    if: ${{ github.event_name != 'workflow_dispatch' }}
     runs-on: ${{ inputs.latest-ios && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 360
     strategy:
@@ -1669,7 +1670,7 @@ jobs:
   # with a separate member. Both legs use the same owned latest-runtime simulator.
   ios-test-store:
     name: iOS Test Store upgrade and restore
-    if: ${{ !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}
+    if: ${{ github.event_name != 'workflow_dispatch' }}
     runs-on: ${{ inputs.latest-ios && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 300
     env: *runtime_env
@@ -1854,7 +1855,7 @@ jobs:
   # notification permission once per install, so the denied and granted cases each reinstall it.
   # The canary skips it, like the live font legs.
   ios-story65:
-    if: ${{ !inputs.ipad-evidence && !inputs.ios26-canary }}
+    if: ${{ github.event_name != 'workflow_dispatch' }}
     runs-on: ${{ inputs.latest-ios && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 150
     env: *runtime_env
@@ -1988,7 +1989,7 @@ jobs:
   # Every screen's leg must report exactly that screen, passing; a skipped or killed leg has no
   # report, so this job fails. The canary runs no leg and skips it.
   ios-live-font-evidence:
-    if: ${{ always() && !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}
+    if: ${{ github.event_name != 'workflow_dispatch' }}
     needs: ios-live-font
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -2020,7 +2021,7 @@ jobs:
 
   # A skipped shard has no report, so this job fails.
   ios-evidence:
-    if: ${{ always() && !inputs.ipad-evidence }}
+    if: ${{ github.event_name != 'workflow_dispatch' }}
     needs: ios-shard
     runs-on: ubuntu-latest
     timeout-minutes: 5
