@@ -97,8 +97,9 @@ read -r _ _ running oom restarts limit swap pid_mode <<< "$inspect"
 [[ $running == true && $oom == false && $restarts == 0 && $limit == 536870912 && $swap == 536870912 ]]
 [[ -z $pid_mode || $pid_mode == private ]]
 
-timeout 5s docker exec -i "$worker" sh -eu -s <<'LINUX' | tee -a "$evidence/memory.txt"
-cd /sys/fs/cgroup
+timeout 5s docker exec -i "$worker" sh -eu -s -- /sys/fs/cgroup /proc <<'LINUX' | tee -a "$evidence/memory.txt"
+cd "$1"
+proc_dir=$2
 test "$(cat memory.max)" = 536870912
 test "$(cat memory.swap.max)" = 0
 printf 'cgroup_current_bytes %s\n' "$(cat memory.current)"
@@ -107,25 +108,45 @@ cat memory.events
 test "$(awk '$1 == "oom" {print $2}' memory.events)" = 0
 test "$(awk '$1 == "oom_kill" {print $2}' memory.events)" = 0
 
+capture_members() {
+  members=
+  while IFS= read -r pid; do
+    if [ "$pid" != "$$" ]; then members="$members $pid"; fi
+  done < cgroup.procs
+}
+process_start() {
+  # Strip the PID and parenthesized comm field. starttime is field 22 in procfs.
+  awk '{ sub(/^.*\) /, ""); if (NF >= 20) print $20 }' "$proc_dir/$1/stat"
+}
+
+capture_members
 total_bytes=0
-worker=0
-init=0
-while IFS= read -r pid; do
-  if [ "$pid" = "$$" ]; then continue; fi
-  read -r name < "/proc/$pid/comm"
-  case "$name" in
-    node) worker=$((worker + 1));;
-    tini) init=$((init + 1));;
-    *) echo "Unexpected proof process $pid ($name)" >&2; exit 1;;
+worker_pid=
+init_pid=
+for pid in $members; do
+  start=$(process_start "$pid")
+  test -n "$start"
+  executable=$(readlink "$proc_dir/$pid/exe")
+  case "$executable" in
+    /usr/local/bin/node) test -z "$worker_pid"; worker_pid=$pid; name=node;;
+    /usr/bin/tini) test -z "$init_pid"; init_pid=$pid; name=tini;;
+    *) echo "Unexpected proof executable for PID $pid: $executable" >&2; exit 1;;
   esac
-  hwm_kib=$(awk '$1 == "VmHWM:" {print $2}' "/proc/$pid/status")
-  test -n "$hwm_kib"
+  hwm_kib=$(awk '$1 == "VmHWM:" {print $2}' "$proc_dir/$pid/status")
+  test "$hwm_kib" -gt 0
+  test "$(process_start "$pid")" = "$start"
+  test "$(readlink "$proc_dir/$pid/exe")" = "$executable"
   hwm_bytes=$((hwm_kib * 1024))
   printf 'pid %s %s peak_rss_bytes %s\n' "$pid" "$name" "$hwm_bytes"
   total_bytes=$((total_bytes + hwm_bytes))
-done < cgroup.procs
-test "$worker" -eq 1
-test "$init" -eq 1
+done
+test -n "$worker_pid"
+test "$init_pid" = 1
+capture_members
+case "$members" in
+  " $init_pid $worker_pid"|" $worker_pid $init_pid") ;;
+  *) echo "Proof process membership changed during sampling" >&2; exit 1;;
+esac
 printf 'lifetime_peak_rss_upper_bound_bytes %s\n' "$total_bytes"
 test "$total_bytes" -lt 300000000
 LINUX
