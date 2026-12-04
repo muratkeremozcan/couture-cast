@@ -407,6 +407,7 @@ describe('deployment workflows', () => {
       'actions-cache-refresh.yml',
       'android-native.yml',
       'k6-smoke-prs.yml',
+      'pr-checks.yml',
       'pr-mobile-e2e.yml',
       'pr-pw-e2e-local.yml',
       'pr-share-card-native.yml',
@@ -445,7 +446,8 @@ describe('deployment workflows', () => {
     // story65-acceptance.yml adds Story 8.8's Android notification journeys (learning path
     // Step 115). actions-cache-refresh.yml adds Story CC-8.15's Monday refresh of main's Supabase
     // image cache (learning path Step 118).
-    expect(startingJobs).toBe(21)
+    // The garment tagging model job starts it for the constrained Linux worker proof.
+    expect(startingJobs).toBe(22)
   })
 
   it('the burn-in fans out across planned shards that each fit the 20-minute PR job limit', () => {

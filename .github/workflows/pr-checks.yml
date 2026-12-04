@@ -799,6 +799,10 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - name: Configure disposable Supabase ports
+        id: wardrobe_ports
+        if: inputs.wardrobe_linux_proof
+        uses: ./.github/actions/configure-ci-supabase-ports
       - uses: ./.github/actions/setup-node-env
       # Learning path Step 118: GitHub Actions cache budget.
       # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
@@ -823,16 +827,12 @@ jobs:
         id: wardrobe_fp32
         if: ${{ !cancelled() && inputs.wardrobe_linux_proof && steps.tagging_dependencies.outcome == 'success' }}
         run: npm run prepare:tagging-model --workspace api
-      - name: Configure disposable Supabase ports
-        id: wardrobe_ports
-        if: ${{ !cancelled() && inputs.wardrobe_linux_proof && steps.wardrobe_fp32.outcome == 'success' }}
-        uses: ./.github/actions/configure-ci-supabase-ports
       - name: Preload disposable Supabase images
-        if: ${{ !cancelled() && inputs.wardrobe_linux_proof && steps.wardrobe_ports.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.wardrobe_linux_proof && steps.wardrobe_ports.outcome == 'success' && steps.wardrobe_fp32.outcome == 'success' }}
         uses: ./.github/actions/preload-supabase-images
       - name: Start disposable Supabase
         id: wardrobe_supabase
-        if: ${{ !cancelled() && inputs.wardrobe_linux_proof && steps.wardrobe_ports.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.wardrobe_linux_proof && steps.wardrobe_ports.outcome == 'success' && steps.wardrobe_fp32.outcome == 'success' }}
         timeout-minutes: 6
         uses: ./.github/actions/start-local-supabase
         with:

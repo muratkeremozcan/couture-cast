@@ -191,7 +191,16 @@ test('every job that starts Supabase preloads right after its ports, with the sa
       )
       const after =
         steps[ports + 1]?.uses === './.github/actions/free-runner-disk' ? 2 : 1
-      const preload = steps[ports + after]
+      let preloadIndex = ports + after
+      if (site === 'pr-checks.yml:garment-tagging-model') {
+        // Reserve ports before any network activity. Fetch the worker's
+        // service images after the proof's model reference is ready.
+        const fp32 = steps.findIndex((step) => step.id === 'wardrobe_fp32')
+        assert.ok(fp32 > ports, site)
+        assert.match(start.if, /steps\.wardrobe_fp32\.outcome == 'success'/, site)
+        preloadIndex = fp32 + 1
+      }
+      const preload = steps[preloadIndex]
       assert.equal(preload?.uses, './.github/actions/preload-supabase-images', site)
       assert.equal(preload.with?.exclude, start.with?.exclude, site)
       // A job that starts Supabase only for some inputs preloads only for those (Codex
