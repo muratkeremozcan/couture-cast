@@ -5,7 +5,7 @@
  *   1. refuses a configuration the hosted service may not run (`hostedWardrobeConfigProblems`,
  *      the compiled `workers/hosted-wardrobe-config.js`, which the bootstrap asserts again): a
  *      `TEST_ENV` (it opens the fixture engines even under NODE_ENV=production), any fixture
- *      selector, a `GARMENT_TAGGING_ENGINE` other than `manual` (this image carries no model),
+ *      selector, a tagging engine other than manual or FashionCLIP,
  *      missing database, Redis, Supabase or engine configuration, and a missing
  *      `WARDROBE_MAINTENANCE_ENABLED=true` (the retention purge, the job handoff and the
  *      deletion drain run only here, and a forgotten variable would stop them without a sign);
@@ -182,14 +182,18 @@ const MAINTENANCE_ENV = 'WARDROBE_MAINTENANCE_ENABLED'
 const STARTED_LINE = 'Dedicated wardrobe worker started'
 const SHUTDOWN_LINE = 'Shutting down dedicated wardrobe worker'
 
-export function drillStartAndShutdown(env = process.env, config = loadedHostedConfig) {
+export function drillStartAndShutdown(
+  env = process.env,
+  config = loadedHostedConfig,
+  engine = 'manual'
+) {
   if (!config) throw new Error('The hosted wardrobe configuration is not loaded.')
   return new Promise((resolve, reject) => {
     const child = spawn(
       process.execPath,
       [fileURLToPath(import.meta.url), DRILL_CHILD_ARGUMENT],
       {
-        env: { ...env, ...config.ISOLATED_DRILL_ENV, [ENGINE_ENV]: 'manual' },
+        env: { ...env, ...config.ISOLATED_DRILL_ENV, [ENGINE_ENV]: engine },
         stdio: ['ignore', 'pipe', 'pipe'],
       }
     )
@@ -286,6 +290,22 @@ async function main() {
       )
     }
     process.exit(0)
+  }
+
+  if (process.argv.includes('--self-test-int8')) {
+    try {
+      log(
+        'wardrobe_worker_int8_drill_passed',
+        await drillStartAndShutdown(process.env, config, 'fashion-clip')
+      )
+    } catch (error) {
+      fail(
+        'wardrobe_worker_int8_drill_failed',
+        'The launcher did not load the bundled INT8 model and shut down cleanly.',
+        { ...(error.report ?? {}), output: error.message }
+      )
+    }
+    return
   }
 
   const refusal = startRefusal(process.env, { drillChild, config })

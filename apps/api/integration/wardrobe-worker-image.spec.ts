@@ -3,9 +3,11 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#hosted-wardrobe-workers-and-manual-tagging
 // Static checks of the hosted wardrobe worker image: its Dockerfile text, the launcher's refusals
 // and the prune script's guards. Nothing here builds an image or opens a connection.
+import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import manifest from '../model-manifests/fashion-clip-int8.json'
 import * as hostedConfig from '../src/workers/hosted-wardrobe-config'
 
 const repoRoot = path.resolve(__dirname, '../../..')
@@ -39,7 +41,7 @@ describe('Dockerfile.wardrobe-worker', () => {
     expect(pin(dockerfile)).toBe(pin(community))
   })
 
-  it('builds in three stages and prunes the runtime tree to 150 MB', () => {
+  it('assembles the production stage from the pruned 150 MB runtime tree', () => {
     expect(instructions).toMatch(/^FROM \$\{NODE_IMAGE\} AS build$/m)
     expect(instructions).toMatch(/^FROM build AS assemble$/m)
     expect(instructions).toMatch(/^FROM \$\{NODE_IMAGE\} AS runtime$/m)
@@ -65,20 +67,54 @@ describe('Dockerfile.wardrobe-worker', () => {
     )
   })
 
-  it('proves the pruned tree and the launcher drill during the build', () => {
+  it('drills both manual and INT8 startup in the pruned image at build time', () => {
     expect(instructions).toMatch(
       /RUN GARMENT_TAGGING_ENGINE=manual WARDROBE_MAINTENANCE_ENABLED=true \\\n\s+node scripts\/start-wardrobe-worker-production\.mjs --self-test/
     )
+    expect(instructions).toContain(
+      'RUN node scripts/start-wardrobe-worker-production.mjs --self-test-int8'
+    )
   })
 
-  it('installs and bakes no model, and never bakes the selectors', () => {
-    expect(instructions).not.toMatch(
-      /prepare-garment-tagging-model|prepare:tagging-model/
+  it('bundles root-owned INT8 shards, external weights and the pinned prompt cache', () => {
+    const [, runtime] = instructions.split('FROM ${NODE_IMAGE} AS runtime')
+    expect(runtime).toContain(
+      'COPY --from=fashionclip --chown=root:root /vision-*.onnx /vision-*.data /prompts.f32 apps/api/models/fashion-clip-int8/'
     )
-    expect(instructions).not.toMatch(/GARMENT_TAGGING_MODEL_DIR/)
-    expect(instructions).not.toMatch(/\n\s*(ENV|ARG)[^\n]*GARMENT_TAGGING_ENGINE/)
-    expect(instructions).not.toMatch(/\n\s*(ENV|ARG)[^\n]*WARDROBE_MAINTENANCE_ENABLED/)
-    expect(instructions).not.toMatch(/onnxruntime|transformers|tensorflow|nsfwjs/i)
+    const bases = Array.from({ length: 7 }, (_, index) => `vision-${index}`)
+    expect(manifest.shards.map(({ graph }) => graph)).toEqual(
+      bases.map((base) => `${base}.onnx`)
+    )
+    expect(Object.keys(manifest.files).sort()).toEqual(
+      [...bases.flatMap((base) => [`${base}.onnx`, `${base}.data`]), 'prompts.f32'].sort()
+    )
+    for (const digest of Object.values(manifest.files)) {
+      expect(digest).toMatch(/^[a-f0-9]{64}$/)
+    }
+  })
+
+  it('builds the native palette binding for Sharp’s target architecture and fixed runtime path', () => {
+    const [, runtime] = instructions.split('FROM ${NODE_IMAGE} AS runtime')
+    expect(instructions).toContain('FROM build AS wardrobe-native')
+    expect(instructions).toContain(
+      "require.resolve('@img/sharp-libvips-linux-' + process.arch + '/binary')"
+    )
+    expect(instructions).toContain('-DNAPI_VERSION=8')
+    expect(instructions).toContain('$ORIGIN/../../../')
+    expect(runtime).toContain(
+      'COPY --from=wardrobe-native --chown=root:root /native/wardrobe-channel-means.node apps/api/native/'
+    )
+    const source = read('apps/api/src/modules/wardrobe/wardrobe-color.processor.ts')
+    expect(source).toContain("'/app/apps/api/native/wardrobe-channel-means.node'")
+  })
+
+  it('keeps the runtime selectors out of the image environment', () => {
+    const [, runtime] = instructions.split('FROM ${NODE_IMAGE} AS runtime')
+    assert.ok(runtime, 'Expected the wardrobe worker runtime stage')
+    expect(runtime).not.toMatch(/GARMENT_TAGGING_MODEL_DIR/)
+    expect(runtime.replace(/\\\n/g, ' ')).not.toMatch(
+      /^\s*(?:ENV|ARG)[^\n]*(?:GARMENT_TAGGING_ENGINE|WARDROBE_MAINTENANCE_ENABLED)/m
+    )
   })
 
   it('records the commit it was built from, defaulting to the Northflank injection', () => {
@@ -118,11 +154,14 @@ describe('start-wardrobe-worker-production.mjs', () => {
     WARDROBE_MAINTENANCE_ENABLED: 'true',
   }
 
-  it('starts only on the manual engine with maintenance on', async () => {
+  it('accepts manual or fashion-clip with maintenance on', async () => {
     const { startRefusal } = await launcher()
     const config = hostedConfig
     expect(startRefusal(ok, { config })).toBeNull()
-    for (const engine of ['fashion-clip', 'fixture', 'gpt-vision']) {
+    expect(
+      startRefusal({ ...ok, GARMENT_TAGGING_ENGINE: 'fashion-clip' }, { config })
+    ).toBeNull()
+    for (const engine of ['fixture', 'gpt-vision']) {
       expect(startRefusal({ ...ok, GARMENT_TAGGING_ENGINE: engine }, { config })).toMatch(
         /GARMENT_TAGGING_ENGINE=.* is refused/
       )
@@ -163,7 +202,7 @@ describe('start-wardrobe-worker-production.mjs', () => {
     expect(DRILL_CHILD_ARGUMENT).toBe('--drill-child')
     expect(hostedConfig.ISOLATED_DRILL_ENV.WARDROBE_MAINTENANCE_ENABLED).toBe('false')
     expect(startRefusal(drill, { drillChild: true, config })).toBeNull()
-    // The same flag against a real configuration exempts nothing, and never another engine.
+    // The flag still enforces maintenance for a real configuration and rejects fixtures.
     expect(
       startRefusal(
         { ...ok, WARDROBE_MAINTENANCE_ENABLED: 'false' },
@@ -172,10 +211,10 @@ describe('start-wardrobe-worker-production.mjs', () => {
     ).toMatch(/WARDROBE_MAINTENANCE_ENABLED is not true/)
     expect(
       startRefusal(
-        { ...drill, GARMENT_TAGGING_ENGINE: 'fashion-clip' },
+        { ...drill, GARMENT_TAGGING_ENGINE: 'fixture' },
         { drillChild: true, config }
       )
-    ).not.toBeNull()
+    ).toMatch(/GARMENT_TAGGING_ENGINE=fixture is refused/)
   })
 
   it('recognises a model runtime among loaded modules', async () => {

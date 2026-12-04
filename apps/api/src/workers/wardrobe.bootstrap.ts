@@ -17,7 +17,10 @@ import {
   garmentColorProcessingJobSchema,
   WardrobeProcessingQueue,
 } from '../modules/wardrobe/wardrobe-processing.queue'
-import { WardrobeColorProcessor } from '../modules/wardrobe/wardrobe-color.processor'
+import {
+  loadHostedWardrobeChannelMeans,
+  WardrobeColorProcessor,
+} from '../modules/wardrobe/wardrobe-color.processor'
 import { FixtureSilhouettePhotoModerationEngine } from '../modules/wardrobe/fixture-silhouette-photo-moderation.engine'
 import { HeuristicSilhouettePhotoModerationEngine } from '../modules/wardrobe/heuristic-silhouette-photo-moderation.engine'
 import type { SilhouettePhotoModerationEngine } from '../modules/wardrobe/silhouette-photo-moderation.engine'
@@ -62,11 +65,11 @@ const queues: ShutdownQueue[] = []
 const redisClients: Redis[] = []
 let maintenanceLoop: WardrobeMaintenanceLoop | undefined
 
-export async function createTaggingEngine(): Promise<GarmentTaggingEngine> {
+export async function createTaggingEngine({
+  hosted = false,
+} = {}): Promise<GarmentTaggingEngine> {
   const requestedEngine = process.env.GARMENT_TAGGING_ENGINE?.trim() || 'fashion-clip'
   if (requestedEngine === 'manual') {
-    // No model, no onnxruntime, no transformers: the hosted service cannot hold the model. The
-    // garment reaches `awaiting_tags` with no suggestions and the member chooses the tags.
     logger.info(
       { engine: requestedEngine },
       'Using garment tagging engine: no model is loaded and members choose the tags'
@@ -86,7 +89,9 @@ export async function createTaggingEngine(): Promise<GarmentTaggingEngine> {
     throw new Error(`Unsupported GARMENT_TAGGING_ENGINE value: ${requestedEngine}`)
   }
 
-  const configuredModelDir = process.env.GARMENT_TAGGING_MODEL_DIR?.trim()
+  const configuredModelDir = hosted
+    ? '/app/apps/api/models/fashion-clip-int8'
+    : process.env.GARMENT_TAGGING_MODEL_DIR?.trim()
   if (configuredModelDir && !path.isAbsolute(configuredModelDir)) {
     throw new Error('GARMENT_TAGGING_MODEL_DIR must be an absolute path')
   }
@@ -104,7 +109,9 @@ export async function createTaggingEngine(): Promise<GarmentTaggingEngine> {
   const { FashionClipTaggingEngine } = await import(
     '../modules/wardrobe/fashion-clip-tagging.engine.js'
   )
-  const engine = new FashionClipTaggingEngine(configuredModelDir)
+  const engine = new FashionClipTaggingEngine(configuredModelDir, {
+    variant: hosted ? 'int8' : 'fp32',
+  })
   await engine.ensureReady()
   logger.info({ engine: requestedEngine }, 'Garment tagging engine is ready')
   return engine
@@ -289,11 +296,15 @@ export async function startWardrobeWorker(options: StartWardrobeWorkerOptions = 
     }
 
     const prisma = getPrismaClient()
-    const taggingEngine = await createTaggingEngine()
+    const taggingEngine = await createTaggingEngine({ hosted })
+    const hostedFashionClip =
+      hosted && process.env.GARMENT_TAGGING_ENGINE?.trim() === 'fashion-clip'
     const wardrobeProcessor = new WardrobeColorProcessor(
       prisma,
       new SupabaseWardrobeStorageAdapter(),
-      taggingEngine
+      taggingEngine,
+      hostedFashionClip,
+      hostedFashionClip ? loadHostedWardrobeChannelMeans() : undefined
     )
 
     workers.push(

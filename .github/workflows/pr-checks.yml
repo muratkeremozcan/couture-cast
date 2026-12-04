@@ -11,9 +11,13 @@ on:
         description: Days unit-tests-year-ahead moves the real clock, for a longer look ahead (3650)
         required: false
         default: '365'
+      wardrobe_linux_proof:
+        description: Run only the FashionCLIP accuracy and constrained wardrobe image proof
+        type: boolean
+        default: false
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ inputs.wardrobe_linux_proof && '-wardrobe-proof' || '' }}
   cancel-in-progress: true
 
 permissions:
@@ -114,6 +118,7 @@ jobs:
 
   lint:
     name: Lint sources
+    if: ${{ !inputs.wardrobe_linux_proof }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -604,7 +609,7 @@ jobs:
         dependency-audit,
         db-drift,
       ]
-    if: ${{ always() }}
+    if: ${{ always() && !inputs.wardrobe_linux_proof }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -721,6 +726,7 @@ jobs:
   # worker tree is the prune step's output, which needs the Prisma client and the built API.
   dependency-audit:
     name: Dependency audit (API and community worker)
+    if: ${{ !inputs.wardrobe_linux_proof }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -785,13 +791,18 @@ jobs:
     needs: lanes
     if: fromJSON(needs.lanes.outputs.plan)['garment-tagging-model']
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: ${{ inputs.wardrobe_linux_proof && 40 || 15 }}
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Configure disposable Supabase ports
+        id: wardrobe_ports
+        if: inputs.wardrobe_linux_proof
+        uses: ./.github/actions/configure-ci-supabase-ports
       - uses: ./.github/actions/setup-node-env
       # Learning path Step 118: GitHub Actions cache budget.
       # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
@@ -804,12 +815,54 @@ jobs:
           path: apps/api/.cache/garment-tagging-model
           key: fashion-clip-${{ runner.os }}-${{ hashFiles('apps/api/model-manifests/fashion-clip-7e3ba62.json') }}
       - name: Build garment tagging dependencies
+        id: tagging_dependencies
         run: |
           npm run build --workspace @couture/utils
           npm run build --workspace @couture/api-client
       - name: Enforce accuracy on the fixed wardrobe holdout
         id: tagging_smoke
+        if: ${{ !inputs.wardrobe_linux_proof }}
         run: npm run test:tagging-model:smoke --workspace api
+      - name: Prepare the pinned FP32 reference
+        id: wardrobe_fp32
+        if: ${{ !cancelled() && inputs.wardrobe_linux_proof && steps.tagging_dependencies.outcome == 'success' }}
+        run: npm run prepare:tagging-model --workspace api
+      - name: Preload disposable Supabase images
+        if: ${{ !cancelled() && inputs.wardrobe_linux_proof && steps.wardrobe_ports.outcome == 'success' && steps.wardrobe_fp32.outcome == 'success' }}
+        uses: ./.github/actions/preload-supabase-images
+      - name: Start disposable Supabase
+        id: wardrobe_supabase
+        if: ${{ !cancelled() && inputs.wardrobe_linux_proof && steps.wardrobe_ports.outcome == 'success' && steps.wardrobe_fp32.outcome == 'success' }}
+        timeout-minutes: 6
+        uses: ./.github/actions/start-local-supabase
+        with:
+          max-attempts: '1'
+          attempt-seconds: '190'
+          time-budget-seconds: '210'
+          save-image-cache: 'false'
+      - name: Keep the disposable Supabase start log
+        if: ${{ always() && steps.wardrobe_supabase.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: wardrobe-supabase-start-${{ github.sha }}
+          path: ${{ runner.temp }}/supabase-start/start.log
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Stop containers left by a failed Supabase start
+        if: ${{ always() && steps.wardrobe_supabase.outcome == 'failure' }}
+        timeout-minutes: 2
+        run: timeout --kill-after=10 90 npx supabase stop --no-backup
+      - name: Prove the bundled INT8 image under the worker memory limit
+        if: ${{ !cancelled() && inputs.wardrobe_linux_proof && steps.wardrobe_supabase.outcome == 'success' }}
+        timeout-minutes: 27
+        run: bash scripts/ci/wardrobe-linux-proof.sh
+      - name: Upload the wardrobe proof receipts
+        if: ${{ !cancelled() && inputs.wardrobe_linux_proof }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: wardrobe-linux-proof-${{ github.sha }}
+          path: ${{ runner.temp }}/wardrobe-linux-proof/
+          retention-days: 7
       - name: Save the pinned FashionCLIP snapshot
         if: ${{ !cancelled() && steps.tagging_smoke.outcome == 'success' && github.ref == 'refs/heads/main' && steps.fashion_clip_cache.outputs.cache-hit != 'true' }}
         continue-on-error: true

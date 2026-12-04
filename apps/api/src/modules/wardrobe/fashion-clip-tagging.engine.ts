@@ -4,11 +4,18 @@ import path from 'node:path'
 import { Worker } from 'node:worker_threads'
 import type { GarmentTagSuggestionSnapshot } from '@couture/api-client/contracts/http'
 import {
+  CATEGORY_KEYS,
+  MATERIAL_KEYS,
   classifyTagSuggestions,
   GarmentTaggingOutputError,
+  orderedGarmentPrompts,
   type GarmentTaggingEngine,
 } from './garment-tagging.engine'
-import type { InferenceRequest, InferenceResponse } from './fashion-clip-inference.worker'
+import type {
+  InferenceRequest,
+  InferenceResponse,
+  InferenceWorkerOptions,
+} from './fashion-clip-inference.worker'
 
 export class FashionClipTaggingEngine implements GarmentTaggingEngine {
   private static readonly INITIALIZATION_TIMEOUT_MS = 30_000
@@ -22,7 +29,10 @@ export class FashionClipTaggingEngine implements GarmentTaggingEngine {
   private closing = false
   private initializationFailure: { error: Error; failedAt: number } | null = null
 
-  constructor(modelDir?: string) {
+  constructor(
+    modelDir?: string,
+    private readonly options: InferenceWorkerOptions = {}
+  ) {
     this.modelDir = path.resolve(
       modelDir ||
         process.env.GARMENT_TAGGING_MODEL_DIR ||
@@ -50,8 +60,17 @@ export class FashionClipTaggingEngine implements GarmentTaggingEngine {
     }
 
     this.isReady = false
+    // The hosted thread needs the prompt layout, while the parent already loads the scorer.
+    const promptLayout =
+      this.options.variant === 'int8'
+        ? {
+            texts: orderedGarmentPrompts(),
+            categoryCount: CATEGORY_KEYS.length,
+            materialCount: MATERIAL_KEYS.length,
+          }
+        : undefined
     this.worker = new Worker(workerPath, {
-      workerData: { modelDir: this.modelDir },
+      workerData: { modelDir: this.modelDir, ...this.options, promptLayout },
       execArgv: workerPath.endsWith('.ts') ? ['-r', 'ts-node/register'] : [],
     })
     const worker = this.worker
