@@ -773,6 +773,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         id: checkout
+        with:
+          # The PR merge checkout needs its exact base parent for the inherited iPad check.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
       - uses: ./.github/actions/configure-ci-supabase-ports
       - uses: ./.github/actions/free-runner-disk
       # Loads the cached Supabase images while the dependencies install.
@@ -788,6 +791,8 @@ jobs:
       - name: Start share-card harness and plugin suites in the background
         id: harness_start
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          CC69_PR_BROWSER_IPAD_INHERITED: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: node scripts/ci/node-test-gate.mjs --start share-card-plugins native-harness
       # The browsers' Ubuntu package files, restored only by the exact key of the package
       # list Playwright pins, so a hit downloads none of them. A miss saves them once the
