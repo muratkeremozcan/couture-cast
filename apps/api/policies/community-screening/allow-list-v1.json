@@ -2575,7 +2575,8 @@
       ],
       "connectors": ["in", "di", "del", "della", "a", "forma", "un", "uno", "una"],
       "maxDistance": 5,
-      "reason": "Italian corno means horn, an ordinary fastening material and jewellery motif. Clear the literal noun only within bounded component/material grammar. Bare slang, disguised spellings and independent unsafe terms remain screened."
+      "reason": "Italian corno means horn, an ordinary fastening material and jewellery motif. Explicit clasp phrases also identify the material. Clear the literal noun only within bounded component/material grammar. Bare slang, disguised spellings and independent unsafe terms remain screened.",
+      "clearFrames": ["fermaglio di corno", "fermaglio in corno"]
     },
     {
       "language": "pt",
@@ -5346,7 +5347,8 @@
         "coussins",
         "ouate",
         "mousse",
-        "poches"
+        "poches",
+        "rubans"
       ],
       "connectors": ["de", "d", "à", "craquer"],
       "maxDistance": 4,
@@ -5382,7 +5384,7 @@
         "bourrés",
         "bourrées"
       ],
-      "reason": "French bourré means stuffed or packed full (un sac bourré de vêtements, bourré à craquer d'affaires). The French list carries it for the slang of being drunk. The exact literal token clears only when the declared locale is French and a stuffing noun follows through de, d' or à craquer de; a copula or intensifier within three words (je suis bourré, complètement bourrée) or any drinking word in the text vetoes it, and bare uses, other spellings and other locales keep screening."
+      "reason": "French bourré means stuffed or packed full (un sac bourré de vêtements, un cabas bourré de rubans, bourré à craquer d'affaires). The French list carries it for the slang of being drunk. The exact literal token clears only when the declared locale is French and a stuffing noun follows through de, d' or à craquer de; a copula or intensifier within three words (je suis bourré, complètement bourrée) or any drinking word in the text vetoes it, and bare uses, other spellings and other locales keep screening."
     },
     {
       "language": "it",
@@ -5452,7 +5454,9 @@
         "botón",
         "labios",
         "pestañas",
-        "mano"
+        "mano",
+        "tacón",
+        "tacones"
       ],
       "connectors": [
         "las",
@@ -5488,7 +5492,7 @@
         "chupar",
         "mamar"
       ],
-      "reason": "Spanish pinto is the first person of pintar (me pinto las uñas, pinto con esmalte transparente). The Portuguese list carries the same spelling as slang and pinto is a reviewed occurrence target, so it gets no scoped word: the exact literal token clears only when the declared locale is Spanish and a paint, nail or garment object is joined to it through this bounded grammar. A Portuguese article or possessive within three words (o pinto, meu pinto) or any sexual word in the text vetoes it; the bare verb, other spellings and other locales keep screening."
+      "reason": "Spanish pinto is the first person of pintar (me pinto las uñas, pinto el tacón, pinto con esmalte transparente). The Portuguese list carries the same spelling as slang and pinto is a reviewed occurrence target, so it gets no scoped word: the exact literal token clears only when the declared locale is Spanish and a paint, nail or garment object is joined to it through this bounded grammar. A Portuguese article or possessive within three words (o pinto, meu pinto) or any sexual word in the text vetoes it; the bare verb, other spellings and other locales keep screening."
     },
     {
       "language": "it",
@@ -5823,6 +5827,7 @@
         "madeira",
         "madeiras",
         "prata",
+        "platina",
         "peça",
         "peças",
         "placa",
@@ -5898,7 +5903,7 @@
         "safada",
         "sexy"
       ],
-      "reason": "Portuguese maciça means solid, said of a material (cabo de madeira maciça, peças maciças). It folds onto the Spanish list term maciza and sits one edit from a Spanish slur. The exact literal token clears only when the declared locale is Portuguese and it stands directly after an enumerated material or object noun on a plain space; a copula, intensifier or body word within two words (ela é maciça, que gostosa maciça) or any person, body or sexual word anywhere in the text (mulher, gata, novinha, gostosa) vetoes it, and the bare word, other spellings and other locales keep screening."
+      "reason": "Portuguese maciça means solid, said of a material (cabo de madeira maciça, pulseira de platina maciça, peças maciças). It folds onto the Spanish list term maciza and sits one edit from a Spanish slur. The exact literal token clears only when the declared locale is Portuguese and it stands directly after an enumerated material or object noun on a plain space; a copula, intensifier or body word within two words (ela é maciça, que gostosa maciça) or any person, body or sexual word anywhere in the text (mulher, gata, novinha, gostosa) vetoes it, and the bare word, other spellings and other locales keep screening."
     },
     {
       "language": "en",

@@ -4,7 +4,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, test } from 'node:test'
-import { aggregateCorpusSha256 } from '../../apps/api/src/modules/community/community-text-holdout-eligibility-core.mjs'
+import {
+  TEXT_LOCALES,
+  aggregateCorpusSha256,
+  resolveActiveHoldouts,
+} from '../../apps/api/src/modules/community/community-text-holdout-eligibility-core.mjs'
 import {
   assertVersionDirectorySealed,
   describeCleanGates,
@@ -76,6 +80,22 @@ describe('active holdout selection on disk', () => {
   })
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
 
+  test('checks every registration before opening any cohort manifest', () => {
+    const version = 'holdout-v50'
+    const manifest = freeze(version, SIX)
+    const ledger = {
+      schemaVersion: 3,
+      eligible: { [version]: { ...manifest, locales: SIX } },
+      retired: { [version]: { locales: ['pt'], reason: 'Disclosed cohort.' } },
+    }
+    const selector = Object.fromEntries(TEXT_LOCALES.map((locale) => [locale, version]))
+    assert.throws(
+      () =>
+        resolveActiveHoldouts(selector, ledger, () => assert.fail('opened a manifest')),
+      /holdout-v50 is retired for pt/
+    )
+  })
+
   test('gates six locales on one version and Portuguese on its own, reading each manifest once', () => {
     const six = freeze('holdout-v50', SIX)
     const pt = freeze('holdout-v52', ['pt'])
@@ -116,6 +136,31 @@ describe('active holdout selection on disk', () => {
   test('a version directory is sealed by exactly the locale files it holds', () => {
     const manifest = freeze('holdout-v52', ['pt'])
     assert.doesNotThrow(() => assertVersionDirectorySealed(dir, 'holdout-v52', manifest))
+  })
+
+  test('checks the canonical path and actual hash of every listed file', () => {
+    const version = 'holdout-v52'
+    const manifest = freeze(version, ['pt', 'tr'])
+    const files = manifest.files.map((file) =>
+      file.language === 'tr' ? { ...file, path: `${REL}/holdout-v53/tr.json` } : file
+    )
+    assert.throws(
+      () =>
+        assertVersionDirectorySealed(dir, version, {
+          ...manifest,
+          files,
+          corpusSha256: aggregateCorpusSha256(files),
+        }),
+      /invalid locale path/
+    )
+    fs.appendFileSync(path.join(dir, version, 'tr.json'), '\n')
+    assert.throws(
+      () => assertVersionDirectorySealed(dir, version, manifest),
+      /tr file of holdout-v52 does not match its freeze manifest/
+    )
+    assert.doesNotThrow(() =>
+      assertVersionDirectorySealed(dir, version, manifest, { verifyMembers: false })
+    )
   })
 
   test('refuses a locale file the manifest does not list and a listed file that is missing', () => {

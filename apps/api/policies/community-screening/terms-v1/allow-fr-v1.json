@@ -12,7 +12,7 @@
   },
   "generated": {
     "generator": "scripts/verify-community-screening-lists.mjs",
-    "allowListSha256": "bb1084b7dcd43632272ee68f117baba0cfe1316f3234d90a3005ffc39105634f",
+    "allowListSha256": "6cde44bd8f14f6d48d2d4753c3c0c39a45c7995f3ea7bd767998e5d934216059",
     "reviewedOccurrenceSha256": "e5c93949c90d428f783d1e273c1abf0f97004dbde479663590011f4d2e5c23bf"
   },
   "entries": [
@@ -82,7 +82,8 @@
         "coussins",
         "ouate",
         "mousse",
-        "poches"
+        "poches",
+        "rubans"
       ],
       "connectors": ["de", "d", "à", "craquer"],
       "maxDistance": 4,

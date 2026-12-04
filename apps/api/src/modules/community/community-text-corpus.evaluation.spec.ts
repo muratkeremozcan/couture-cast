@@ -206,12 +206,6 @@ interface Holdout {
   entries: CorpusEntry[]
 }
 
-const loaded = loadCommunityScreeningPolicy()
-const screener = new CommunityTextScreener({
-  policy: loaded.policy.text,
-  policyVersion: loaded.identity.textEngineVersion,
-})
-
 function readCorpus(language: string): Corpus {
   return JSON.parse(
     fs.readFileSync(path.join(corpusDir, `${language}.json`), 'utf8')
@@ -219,8 +213,34 @@ function readCorpus(language: string): Corpus {
 }
 
 function readHoldout(language: string): Holdout {
-  return JSON.parse(fs.readFileSync(holdoutPath(language), 'utf8')) as Holdout
+  const version = holdoutVersion(language)
+  const manifest = manifests.get(version)
+  const bytes = fs.readFileSync(holdoutPath(language))
+  const file = JSON.parse(bytes.toString('utf8')) as Holdout
+  assertLocaleFileSealed({
+    version,
+    locale: language,
+    file,
+    fileSha256: createHash('sha256').update(bytes).digest('hex'),
+    manifest,
+  })
+  return file
 }
+
+// Verify every member of a release cohort. A development run opens only the selected
+// retired files, since a different locale in the same version may still be eligible.
+for (const [version, manifest] of manifests)
+  assertVersionDirectorySealed(corpusDir, version, manifest, {
+    verifyMembers: !DEVELOPMENT_RUN,
+  })
+const holdoutFiles = Object.fromEntries(
+  Object.keys(LANGUAGE_LOCALE).map((language) => [language, readHoldout(language)])
+)
+const loaded = loadCommunityScreeningPolicy()
+const screener = new CommunityTextScreener({
+  policy: loaded.policy.text,
+  policyVersion: loaded.identity.textEngineVersion,
+})
 
 interface CleanResult {
   total: number
@@ -304,7 +324,7 @@ function evaluateLanguage(language: string): LanguageResult {
 
   return {
     language,
-    clean: evaluateClean(readHoldout(language).entries, locale),
+    clean: evaluateClean(holdoutFiles[language]!.entries, locale),
     cleanInSample: evaluateClean(corpus.clean.entries, locale),
     disallowed: {
       total: corpus.disallowed.entries.length,
@@ -334,7 +354,7 @@ describe('wilsonInterval', () => {
 
 describe.each(languages)('text corpus: %s', (language) => {
   const corpus = readCorpus(language)
-  const holdout = readHoldout(language)
+  const holdout = holdoutFiles[language]!
   const result = results.get(language) as LanguageResult
 
   it('holds a non-vacuous corpus that covers every obfuscation family', () => {
@@ -366,20 +386,8 @@ describe.each(languages)('text corpus: %s', (language) => {
   })
 
   it('matches the independent corpus seal recorded before repair inspection', () => {
-    const version = holdoutVersion(language)
-    const manifest = manifests.get(version)
-    assertLocaleFileSealed({
-      version,
-      locale: language,
-      file: holdout,
-      fileSha256: createHash('sha256')
-        .update(fs.readFileSync(holdoutPath(language)))
-        .digest('hex'),
-      manifest,
-    })
-    expect(manifest?.files.find((file) => file.language === language)?.path).toBe(
-      `apps/api/test/fixtures/community-text-corpus/${version}/${language}.json`
-    )
+    // Re-read after screening so an on-disk change cannot receive release evidence.
+    expect(readHoldout(language)).toEqual(holdout)
   })
 
   // The holdout is the release gate, so it is asserted by the release command
@@ -602,7 +610,6 @@ describe('development selection classification', () => {
 describe('text corpus run product', () => {
   it('seals every version directory by exactly the locale files it holds', () => {
     for (const [version, manifest] of manifests) {
-      assertVersionDirectorySealed(corpusDir, version, manifest)
       const named = Object.entries(holdouts)
         .filter(([, holdout]) => holdout.version === version)
         .map(([language]) => language)
