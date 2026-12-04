@@ -25,7 +25,11 @@
 // three (signin-request killed at 120 s, runs 43680002723 attempts 1 and 2).
 const fs = require('node:fs')
 const path = require('node:path')
-const { withAppBuildGradle, withDangerousMod } = require('expo/config-plugins')
+const {
+  withAppBuildGradle,
+  withDangerousMod,
+  withMainApplication,
+} = require('expo/config-plugins')
 
 const BUILD_TYPE = 'minifiedDebuggable'
 const KEYSTORE_SOURCE = path.join(
@@ -147,6 +151,27 @@ function withMinifiedDebuggable(config) {
     mod.modResults.contents = addMinifiedDebuggable(mod.modResults.contents, {
       releaseProof: process.env.CC68_RELEASE_PROOF_LOOPBACK === '1',
     })
+    return mod
+  })
+  config = withMainApplication(config, (mod) => {
+    if (mod.modResults.language !== 'kt')
+      throw new Error('with-minified-debuggable: MainApplication must be Kotlin')
+
+    const contents = replaceOnce(
+      mod.modResults.contents,
+      /^(import com\.facebook\.react\.ReactHost\n)(?:import com\.facebook\.react\.common\.build\.ReactBuildConfig\n)?/m,
+      '$1import com.facebook.react.common.build.ReactBuildConfig\n',
+      'ReactHost import'
+    )
+
+    // Expo defaults to ReactAndroid's debug flag. This variant links the Release AAR
+    // and needs Metro because the React Native Gradle plugin skips its embedded bundle.
+    mod.modResults.contents = replaceOnce(
+      contents,
+      /^( {4}ExpoReactHostFactory\.getDefaultReactHost\(\n {6}context = applicationContext,\n)(?: {6}useDevSupport = BuildConfig\.BUILD_TYPE == "minifiedDebuggable" \|\| ReactBuildConfig\.DEBUG,\n)?( {6}packageList =)/m,
+      `$1      useDevSupport = BuildConfig.BUILD_TYPE == "${BUILD_TYPE}" || ReactBuildConfig.DEBUG,\n$2`,
+      'Expo React host call'
+    )
     return mod
   })
   return withDangerousMod(config, [
