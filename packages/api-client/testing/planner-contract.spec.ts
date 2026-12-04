@@ -1,3 +1,5 @@
+// Learning path Step 37: Premium 7-day outfit planner.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-37-premium-7-day-outfit-planner
 // Learning path Step 97: Choose which times of day Plan shows.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-97-choose-which-times-of-day-plan-shows
 // Story 5.5: premium 7-day outfit planner.

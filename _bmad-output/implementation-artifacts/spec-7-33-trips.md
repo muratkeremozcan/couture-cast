@@ -3,7 +3,7 @@ title: 'Story CC-7.33: Trips'
 type: feature
 ticket: '7-33-trips'
 created: '2026-11-28'
-status: built
+status: done
 baseline_revision: '684d4c021a353c4b0a8fbbe7742f52d4be4db8e2'
 route: full
 route_source: pinned

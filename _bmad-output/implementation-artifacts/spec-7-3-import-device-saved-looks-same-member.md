@@ -3,7 +3,7 @@ title: 'CC-7.3: Import device-saved looks for the same member'
 type: feature
 ticket: 'CC-7.3'
 created: '2026-11-22'
-status: built
+status: done
 baseline_revision: '72b685c266b73cdbd903bfa67fc014c8f9b49c5f'
 route: oneshot
 route_source: auto

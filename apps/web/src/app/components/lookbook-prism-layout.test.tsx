@@ -1,3 +1,5 @@
+// Learning path Step 37: Premium 7-day outfit planner.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-37-premium-7-day-outfit-planner
 // Learning path Step 70: Calm Today with one primary job.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-70-calm-today-with-one-primary-job
 import { render, screen } from '@testing-library/react'

@@ -1,3 +1,5 @@
+// Learning path Step 37: Premium 7-day outfit planner.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-37-premium-7-day-outfit-planner
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-95-see-an-outfit-on-a-figure
 // Story 5.5: premium 7-day outfit planner.
 //

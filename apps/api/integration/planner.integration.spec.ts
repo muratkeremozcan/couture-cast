@@ -1,3 +1,5 @@
+// Learning path Step 37: Premium 7-day outfit planner.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-37-premium-7-day-outfit-planner
 import { listenHttpApp, httpTestUrl } from '../src/testing/loopback-http-app.js'
 // Story 5.5 Task 10: the premium 7-day outfit planner against real PostgreSQL
 // and real HTTP.

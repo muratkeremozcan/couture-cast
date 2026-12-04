@@ -3,7 +3,7 @@ title: 'CC-8.13 quantized FashionCLIP'
 type: feature
 ticket: ''
 created: '2026-12-04'
-status: in-review
+status: done
 baseline_revision: '33d9ee04f5b79b64cd174d03bce5c648747dd86b'
 route: full
 route_source: auto

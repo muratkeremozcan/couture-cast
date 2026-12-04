@@ -1,3 +1,5 @@
+// Learning path Step 37: Premium 7-day outfit planner.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-37-premium-7-day-outfit-planner
 // Story 5.5 AC 6: both events use `TelemetryService`, strict property
 // allowlists, HMAC subject ids, and registry set-equality checks. Until this
 // file existed, `trackPremiumPlannerViewed` and

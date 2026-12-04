@@ -1,3 +1,5 @@
+// Learning path Step 37: Premium 7-day outfit planner.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-37-premium-7-day-outfit-planner
 // Story 5.5 Task 8: the mobile planner network boundary, tested directly.
 //
 // `planner-screen.test.tsx` exercises this module through a whole screen render, which

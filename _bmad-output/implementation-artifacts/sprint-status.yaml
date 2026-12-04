@@ -1,6 +1,6 @@
 # Sprint Status Tracking
 # This tracks progress through Phase 4 implementation for all epics and stories
-# Agents update this file as they complete work
+# Update numbered story/spec status fields in the same change. The PR quality gate checks them.
 
 # generated: 2026-03-21
 # project: couture-cast
@@ -30,7 +30,7 @@
 # - Dev moves story to 'review', SM/Code-Review validates, then Dev moves to 'done'
 
 generated: 2026-07-07
-last_updated: 2026-12-02
+last_updated: 2026-12-04
 project: couture-cast
 project_key: couture-cast
 tracking_system: file-system
@@ -52,7 +52,7 @@ development_status:
   0-9-initialize-openapi-spec-generation-and-api-client-sdk: done
   0-10-implement-test-fixture-factories-and-seed-data: done
   0-11-implement-guardian-consent-flow-and-rls-policies: done
-  0-12-provision-test-environments-and-harness-services: done
+  0-12-provision-test-environments-and-harness-services: in-progress # Preview secret-boundary verification is pending
   0-14-expand-test-infra-auth-contract-performance: done
 
   # Epic 1: Weather Intelligence & Platform Foundation (Phase 1)
@@ -118,9 +118,9 @@ development_status:
   # One story per SDK step since 2026-12-01; build them in this order, after CC-8.7 (see epic-8 below).
   6-15b-expo-sdk-55-upgrade: done
   6-15c-expo-sdk-56-upgrade: done
-  6-15d-expo-sdk-57-upgrade: review
-  # Murat superseded the standalone SDK 57 release with CC-6.15e after D12 failed. The release hold remains active.
-  6-15e-expo-sdk-58-live-font-scale-fix: in-progress
+  6-15d-expo-sdk-57-upgrade: review # PR 353 merged the carry; standalone release was superseded after D12 failed
+  # The native release hold remains active.
+  6-15e-expo-sdk-58-live-font-scale-fix: in-progress # PR 354 merged the upgrade; exact Release evidence remains open
   # Guest sample wardrobe and outfit preview; acquisition work, no Community Beta gate.
   6-16-guest-wardrobe-outfit-preview: done
   # Google sign-in on web, iOS and Android; age gate and guardian consent unchanged.
@@ -178,11 +178,11 @@ development_status:
   8-6-test-data-hygiene: done
   8-7-contract-integration-test-reliability: done
   8-8-ci-coverage-gaps: done
-  8-9-native-nightly-reds: ready-for-dev
+  8-9-native-nightly-reds: in-progress # PR 358 merged scoped fixes; native nightly acceptance remains open
   8-10-community-worker-image-rebaseline: in-progress # blocked on CC-8.12 fresh holdout for AC4
-  8-11-image-screening-classifier-safe-corpus: ready-for-dev
-  8-12-fresh-sealed-caption-holdout: ready-for-dev
-  8-13-quantized-fashionclip-hosted-wardrobe-worker: ready-for-dev
-  8-14-docs-status-consistency: ready-for-dev
+  8-11-image-screening-classifier-safe-corpus: in-progress # PR 359 merged corpus/probe; classifier gate remains open
+  8-12-fresh-sealed-caption-holdout: in-progress # PR 360 merged caption development/selector; private holdout remains open
+  8-13-quantized-fashionclip-hosted-wardrobe-worker: done # PR 361; Linux proof 47421141965, peak RSS 299446272 B
+  8-14-docs-status-consistency: review
   8-15-actions-cache-budget: done
   8-16-count-plural-forms: done

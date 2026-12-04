@@ -3,7 +3,7 @@ title: 'Story CC-7.23: AI-written look ideas'
 type: feature
 ticket: '7-23-ai-written-look-ideas'
 created: '2026-11-27'
-status: built
+status: done
 baseline_revision: '3713df073a04a512580afd8336c3cda87899f592'
 route: full
 route_source: auto

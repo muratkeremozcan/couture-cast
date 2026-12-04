@@ -3,7 +3,7 @@ title: 'Story CC-7.10: Screen budget guard'
 type: feature
 ticket: '7-10-screen-budget-guard'
 created: '2026-11-26'
-status: built
+status: done
 baseline_revision: '6d8b1db383d097bdd91c824245344a2a2d948163'
 route: full
 route_source: auto

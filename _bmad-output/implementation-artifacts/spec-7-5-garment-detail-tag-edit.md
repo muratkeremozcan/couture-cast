@@ -3,7 +3,7 @@ title: 'Story CC-7.5: Garment detail and tag edit'
 type: feature
 ticket: '7-5-garment-detail-tag-edit'
 created: '2026-11-25'
-status: built
+status: done
 baseline_revision: 'ea93273baba410b83b1b77d6abbd71c6d016b089'
 route: full
 route_source: auto

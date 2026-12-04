@@ -1,7 +1,6 @@
 # Development guide
 
-Updated: 2026-07-17 - Brownfield deep scan of current manifests, scripts, configuration,
-and active READMEs.
+Updated 2026-12-04 to document local worker startup and environment precedence.
 
 ## Command authority
 
@@ -76,15 +75,23 @@ The repository recognizes root `.env`, `.env.local`, `.env.preview`, and `.env.p
 files. Do not put real values in documentation, committed files, shell history, or test
 artifacts.
 
-API runtime and migration startup load:
+API runtime, including `npm run start:workers --workspace api`, loads these files
+from the repository root:
 
 1. `.env.local`
 2. `.env.prod` when `NODE_ENV=production`, otherwise `.env.preview`
 3. `.env`
 
 Normally an inherited shell variable wins, then the first file defining a key wins.
-When `TEST_ENV=local`, `.env.local` deliberately overrides inherited values so local
-smoke tests cannot accidentally retain remote database or service targets.
+When you launch with `TEST_ENV=local`, the API and worker load only `.env.local` and
+`.env`. In that mode, `.env.local` overrides inherited values, except explicit empty
+values and variables the E2E launcher lists in `E2E_CALLER_OWNED_ENV_KEYS`.
+The loader walks up from the workspace to find `.env.local`, `.env.preview`, or
+`.env.prod`. Keep one of these files at the repository root to make the root
+`.env` available to workspace commands.
+
+The migration launcher uses the same file order for each mode and preserves
+populated caller-owned keys. See `scripts/prisma-migrate-deploy.mjs`.
 
 Web and mobile app configuration use the same file order, with inherited variables
 always winning. This means `.env.local` is consulted even for production-mode builds;
@@ -148,10 +155,28 @@ docker compose logs -f redis
 docker compose down
 ```
 
-Start BullMQ workers separately from the API:
+For local BullMQ workers, set `DATABASE_URL` and `REDIS_URL` in the root `.env.local`
+to your running local Supabase database and Redis. Set these worker variables there too:
+
+- `ANALYTICS_ID_SECRET` must be at least 32 characters after trimming. Generate a
+  local value with `openssl rand -hex 32`.
+- `WEATHER_REFRESH_MINUTES` is an integer from 1 to 5. The default is 5.
+- `WEATHER_INGESTION_TARGETS_JSON` is a JSON array. Each target needs a unique
+  `locationKey`, a nonempty `locationName`, `latitude`, and `longitude`.
+- `COMMUNITY_NSFW_SCREENER=tensorflow` selects the bundled screening model.
+  For an isolated `TEST_ENV=local` startup smoke check, use
+  `COMMUNITY_NSFW_SCREENER=unavailable` to route submissions to human review
+  without starting the model.
+
+```dotenv
+WEATHER_REFRESH_MINUTES=5
+WEATHER_INGESTION_TARGETS_JSON='[{"locationKey":"chicago-il","locationName":"Chicago, IL","latitude":41.8781,"longitude":-87.6298}]'
+```
+
+From the repository root, start the workers separately from the API:
 
 ```bash
-npm run start:workers --workspace api
+TEST_ENV=local npm run start:workers --workspace api
 ```
 
 The HTTP API does not run the durable weather worker scheduler. Redis degradation is

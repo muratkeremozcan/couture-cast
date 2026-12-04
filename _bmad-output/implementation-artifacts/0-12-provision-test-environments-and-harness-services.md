@@ -5,7 +5,7 @@
 Updated: 2026-05-01 - Rewrite around Vercel Preview as the PR validation target and
 remove unsupported extra deployment scope.
 
-Status: in progress
+Status: in-progress
 
 ## Story
 

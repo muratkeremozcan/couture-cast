@@ -3,7 +3,7 @@ title: 'Story CC-7.27: Suggested tags that are right'
 type: feature
 ticket: '7-27-suggested-tags-that-are-right'
 created: '2026-11-28'
-status: built
+status: done
 baseline_revision: '6eb89657a78913630136c4228cb79763ee08b1da'
 route: full
 route_source: auto

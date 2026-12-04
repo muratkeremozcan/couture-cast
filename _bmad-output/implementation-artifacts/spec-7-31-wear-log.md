@@ -3,7 +3,7 @@ title: 'Story CC-7.31: Wear log'
 type: feature
 ticket: '7-31-wear-log'
 created: '2026-11-28'
-status: built
+status: done
 baseline_revision: '8d9f85332f82accd2105ac5097e9fa0979181444'
 route: full
 route_source: pinned
