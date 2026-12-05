@@ -670,6 +670,27 @@ describe('TensorflowNsfwImageScreener screening', () => {
       ['unsafe_class'],
     ],
     [
+      'blocks a confidently unsafe illustration',
+      [0.02, 0.9, 0.05, 0.01, 0.02],
+      'block',
+      false,
+      ['unsafe_class'],
+    ],
+    [
+      'withholds high Neutral output with enough unsafe mass to veto publication',
+      [0.01, 0, 0.86, 0.13, 0],
+      'review',
+      false,
+      ['low_confidence'],
+    ],
+    [
+      'withholds a seemingly neutral result if one probability is negative',
+      [0.05, 0, 0.96, -0.01, 0],
+      'review',
+      false,
+      ['output_invalid'],
+    ],
+    [
       'routes an uncertain image to review',
       UNCERTAIN_VECTOR,
       'review',
