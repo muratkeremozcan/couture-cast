@@ -35,6 +35,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   collectStartupEvidence,
+  readStartupTabHome,
   startupCrashSignature,
 } from './lib/android-test-store-startup.mjs'
 import { waitForExpoStatus, warmLaunchBundle } from './lib/expo-dev-server.mjs'
@@ -343,13 +344,16 @@ const readExitInfo = () => {
   const output = readAndroidEvidence('dumpsys', 'activity', 'exit-info', appId)
   return output?.includes('ACTIVITY MANAGER PROCESS EXIT INFO') ? output : null
 }
-function minifiedFailure(startup) {
+function minifiedFailure(
+  startup,
+  { focus = readAndroidEvidence('dumpsys', 'window'), currentExit = readExitInfo() } = {}
+) {
   return minifiedStartupFailure({
     appId,
     launch: startup.launch,
-    focus: readAndroidEvidence('dumpsys', 'window'),
+    focus,
     previousExit: startup.previousExit,
-    currentExit: readExitInfo(),
+    currentExit,
   })
 }
 function launchMinifiedApp() {
@@ -718,10 +722,20 @@ const io = {
 function observeAndroidStartup() {
   return collectStartupEvidence({
     launch,
-    observe: () => ({
-      startup: firstMinifiedLaunch ? minifiedFailure(firstMinifiedLaunch) : null,
-      appPid: Number(readAndroidEvidence('pidof', appId)?.trim()) || null,
-    }),
+    observe: () => {
+      const appPid = Number(readAndroidEvidence('pidof', appId)?.trim()) || null
+      const focus = readAndroidEvidence('dumpsys', 'window')
+      const currentExit = readExitInfo()
+      return {
+        startup: firstMinifiedLaunch
+          ? minifiedFailure(firstMinifiedLaunch, { focus, currentExit })
+          : null,
+        appPid,
+        exitHistoryAvailable:
+          firstMinifiedLaunch?.previousExit != null && currentExit !== null,
+      }
+    },
+    readTabHome: () => readStartupTabHome({ adb: adbBinary, device, appId }),
     readCrash: (pid) => {
       const { status, stdout } = spawnSync(
         adbBinary,

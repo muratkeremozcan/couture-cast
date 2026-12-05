@@ -3,6 +3,7 @@ import { test } from 'node:test'
 
 import {
   collectStartupEvidence,
+  readStartupTabHome,
   startupCrashSignature,
 } from './android-test-store-startup.mjs'
 
@@ -137,4 +138,161 @@ test('launch failure, foreground loss, or missing PID cannot pass startup', asyn
     assert.deepEqual(await read(), { ...sample, signature: null, pass: false })
     assert.deepEqual(calls.at(-1), ['observe', 2500])
   }
+})
+
+const timeout = {
+  ...observation('app', pid),
+  startup: {
+    ...observation('app', pid).startup,
+    launch: { status: 'timeout', activity: 'expected' },
+  },
+  exitHistoryAvailable: true,
+}
+
+async function inspectAfterTimeout(before, after, readTabHome, launch = () => {}) {
+  let observations = 0
+  const result = await collectStartupEvidence({
+    launch,
+    observe: () => [before, after][observations++],
+    readTabHome,
+    readCrash: () => signature,
+    settleMs: 0,
+  })
+  return { result, observations }
+}
+
+test('checks readiness once after an owned timeout and keeps the startup verdict red', async () => {
+  for (const state of ['present', 'absent', 'unavailable']) {
+    let launches = 0
+    let reads = 0
+    const { result, observations } = await inspectAfterTimeout(
+      timeout,
+      timeout,
+      () => {
+        reads++
+        return state
+      },
+      () => launches++
+    )
+    assert.equal(launches, 1)
+    assert.equal(reads, 1)
+    assert.equal(observations, 2)
+    assert.equal(result.tabHome, state)
+    assert.equal(result.pass, false)
+  }
+})
+
+test('a thrown readiness read is unavailable and still takes the closing observation', async () => {
+  const { result, observations } = await inspectAfterTimeout(timeout, timeout, () => {
+    throw new Error(privateDetail)
+  })
+  assert.equal(observations, 2)
+  assert.equal(result.tabHome, 'unavailable')
+  assert.equal(result.pass, false)
+  assert.doesNotMatch(JSON.stringify(result), /private-secret/)
+})
+
+test('discards the marker when the PID, focus, or exit history changes and retains a new exit', async () => {
+  const exit = { pid, reason: 4 }
+  for (const after of [
+    { ...timeout, appPid: pid + 1 },
+    { ...timeout, startup: { ...timeout.startup, focusedActivity: 'launcher' } },
+    { ...timeout, exitHistoryAvailable: false },
+    { ...timeout, startup: { ...timeout.startup, exit } },
+  ]) {
+    const { result, observations } = await inspectAfterTimeout(
+      timeout,
+      after,
+      () => 'present'
+    )
+    assert.equal(observations, 2)
+    assert.equal(result.tabHome, 'unavailable')
+    assert.equal(result.pass, false)
+    assert.deepEqual(result.startup.exit, after.startup.exit)
+    assert.deepEqual(result.signature, after.startup.exit ? signature : null)
+  }
+})
+
+test('skips the readiness read without a focused live app and a known clear exit history', async () => {
+  for (const before of [
+    { ...timeout, appPid: null },
+    { ...timeout, startup: { ...timeout.startup, focusedActivity: 'other' } },
+    { ...timeout, exitHistoryAvailable: false },
+    { ...timeout, startup: { ...timeout.startup, exit: { pid, reason: 4 } } },
+    { ...timeout, startup: { ...timeout.startup, launch: { status: 'ok' } } },
+  ]) {
+    const { result, observations } = await inspectAfterTimeout(before, before, () => {
+      assert.fail('unexpected readiness check')
+    })
+    assert.equal(observations, 1)
+    assert.equal(result.tabHome, undefined)
+  }
+})
+
+test('reads one bounded active-window dump and recognizes only the exact app marker', () => {
+  const dump = (content) =>
+    `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0"><node package="${appId}">${content}</node></hierarchy>UI hierchary dumped to: /dev/tty\n`
+  const cases = [
+    ['present', dump(`<node package="${appId}" resource-id="tab-home" />`)],
+    ['present', dump(`<node resource-id="${appId}:id/tab-home" package="${appId}" />`)],
+    [
+      'absent',
+      dump(
+        `<node package="com.example.other" resource-id="tab-home" /><node package="${appId}" resource-id="tab-home-shadow" text="tab-home" />`
+      ),
+    ],
+    ['unavailable', dump(`<node package="${appId}" resource-id="tab-home">`)],
+    [
+      'unavailable',
+      dump('<node package="com.example.other" resource-id="tab-home" />').replace(
+        appId,
+        'com.example.other'
+      ),
+    ],
+    ['unavailable', 'ERROR: could not get idle state.'],
+  ]
+  for (const [expected, stdout] of cases) {
+    let calls = 0
+    const result = readStartupTabHome({
+      adb: 'adb',
+      device: 'emulator-5554',
+      appId,
+      spawn: (binary, args, options) => {
+        calls++
+        assert.equal(binary, 'adb')
+        assert.deepEqual(args, [
+          '-s',
+          'emulator-5554',
+          'shell',
+          '-n',
+          '-tt',
+          'uiautomator',
+          'dump',
+          '/dev/tty',
+        ])
+        assert.deepEqual(options, {
+          encoding: 'utf8',
+          timeout: 12_000,
+          maxBuffer: 512 * 1024,
+          killSignal: 'SIGKILL',
+        })
+        return { status: 0, stdout }
+      },
+    })
+    assert.equal(calls, 1)
+    assert.equal(result, expected)
+  }
+  assert.equal(
+    readStartupTabHome({
+      adb: 'adb',
+      device: 'emulator-5554',
+      appId,
+      spawn: () => ({
+        error: new Error(privateDetail),
+        status: null,
+        stdout: dump(`<node package="${appId}" resource-id="tab-home" />`),
+      }),
+    }),
+    'unavailable'
+  )
 })
