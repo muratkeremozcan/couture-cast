@@ -22,6 +22,7 @@ const {
 const withMinifiedDebuggable = require('./with-minified-debuggable')
 
 const PLUGIN = './plugins/with-minified-debuggable'
+const MAIN_APPLICATION = 'src/main/java/com/couturecast/app/MainApplication.kt'
 // SHA-256 of plugins/test-signing/couturecast-test-only.keystore. Its certificate SHA-256 is
 // 8C:35:E1:F3:08:46:6C:E8:DF:4C:E0:C9:C4:06:93:55:CF:6D:35:4C:DC:15:A6:98:79:EC:70:1A:BA:DA:B8:28.
 // A changed key breaks every paid over-install between debuggable builds (TEA-19).
@@ -42,7 +43,9 @@ function prebuild(t, { withPlugin }) {
   const appDir = path.join(root, 'android/app')
   return {
     gradle: fs.readFileSync(path.join(appDir, 'build.gradle'), 'utf8'),
+    mainApplication: fs.readFileSync(path.join(appDir, MAIN_APPLICATION), 'utf8'),
     appDir,
+    root,
   }
 }
 
@@ -118,7 +121,7 @@ function expectedGradle(control) {
 }
 
 test(
-  'the prebuilt build.gradle adds exactly the minifiedDebuggable build type, its signing and its debuggable variant',
+  'prebuild preserves the exact Gradle contract and only extends Expo dev support to minifiedDebuggable',
   { timeout: 180000 },
   (t) => {
     const control = prebuild(t, { withPlugin: false })
@@ -126,6 +129,32 @@ test(
     assert.doesNotMatch(control.gradle, /minifiedDebuggable/)
     assert.doesNotMatch(control.gradle, /^\s*debuggableVariants\s*=/m)
     assert.equal(candidate.gradle, expectedGradle(control.gradle))
+    assert.equal(
+      candidate.mainApplication,
+      replaceUnique(
+        replaceUnique(
+          control.mainApplication,
+          'import com.facebook.react.ReactHost\n',
+          'import com.facebook.react.ReactHost\nimport com.facebook.react.common.build.ReactBuildConfig\n'
+        ),
+        '      context = applicationContext,\n',
+        '      context = applicationContext,\n      useDevSupport = BuildConfig.BUILD_TYPE == "minifiedDebuggable" || ReactBuildConfig.DEBUG,\n'
+      )
+    )
+    for (const file of [
+      'build.gradle',
+      'settings.gradle',
+      'gradle.properties',
+      'app/proguard-rules.pro',
+      'app/src/main/AndroidManifest.xml',
+      'app/src/debug/AndroidManifest.xml',
+    ]) {
+      assert.deepEqual(
+        fs.readFileSync(path.join(candidate.root, 'android', file)),
+        fs.readFileSync(path.join(control.root, 'android', file)),
+        file
+      )
+    }
 
     // Each fact on its own, so a failure names the one that broke.
     const block = /\n {8}minifiedDebuggable \{\n([\s\S]*?)\n {8}\}\n/.exec(
@@ -185,6 +214,21 @@ test(
     assert.equal(
       fs.existsSync(path.join(control.appDir, 'couturecast-test-only.keystore')),
       false
+    )
+
+    assertCommand(
+      runExpoPrebuild(candidate.root, { platform: 'android' }),
+      'Android prebuild over an existing project failed'
+    )
+    assert.equal(
+      fs.readFileSync(path.join(candidate.appDir, MAIN_APPLICATION), 'utf8'),
+      candidate.mainApplication,
+      'the second prebuild keeps exactly one dev-support flag and import'
+    )
+    assert.equal(
+      fs.readFileSync(path.join(candidate.appDir, 'build.gradle'), 'utf8'),
+      candidate.gradle,
+      'the second prebuild preserves the Gradle variant'
     )
   }
 )
