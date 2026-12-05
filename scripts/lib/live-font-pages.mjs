@@ -165,6 +165,10 @@ export async function witnessHomeFigure(capture, { revealAndCloseDetails, restor
   const name = 'Preview outfit'
   if (!capture.reachedBottom) throw new Error('live_font_home_census_required')
   const census = capture.fullText ?? stitchPages([capture.nodes])
+  // Home's seeded Spotlight card loads independently of weather and the outfit.
+  // Both cold and live comparisons need a census of the same populated screen.
+  if (!census.some((key) => key.startsWith('["home-spotlight-teaser-link",')))
+    throw new Error('live_font_home_spotlight_missing')
   const figure = census.filter((key) => key.startsWith('["outfit-figure",'))
   if (capture.fontScale < 1.5) {
     if (figure.length !== 1 || figure[0] !== JSON.stringify(['outfit-figure', name]))

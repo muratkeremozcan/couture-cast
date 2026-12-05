@@ -27,3 +27,19 @@ appId: ${MAESTRO_APP_ID}
       id: current-temperature
     direction: UP
     timeout: 30000
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      # Spotlight loads independently of the outfit. Establish the seeded card
+      # before taking either a cold reference or a live baseline.
+      - scrollUntilVisible:
+          element:
+            id: home-spotlight-teaser-link
+          direction: DOWN
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            id: current-temperature
+          direction: UP
+          timeout: 30000

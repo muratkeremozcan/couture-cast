@@ -27,16 +27,18 @@ const layout = (name) => ({
   volatileRegions: [],
   window: '[0,0][1080,2400]',
 })
+const spotlightLink = { ...at('Standout look', 800), id: 'home-spotlight-teaser-link' }
+const spotlightKey = JSON.stringify([spotlightLink.id, spotlightLink.text])
 
 test('the Home figure receipt depends on its actual placement and a restored Details visit', async () => {
   const figure = JSON.stringify(['outfit-figure', 'Preview outfit'])
   const inline = {
     ...layout('Today'),
     fontScale: 1.353,
-    fullText: [figure],
+    fullText: [figure, spotlightKey],
     reachedBottom: true,
   }
-  const compact = { ...inline, fontScale: 1.786, fullText: [] }
+  const compact = { ...inline, fontScale: 1.786, fullText: [spotlightKey] }
   const actions = []
   const device = {
     revealAndCloseDetails: () => actions.push('actual Details'),
@@ -51,11 +53,11 @@ test('the Home figure receipt depends on its actual placement and a restored Det
   })
   assert.deepEqual(actions, [])
   await assert.rejects(
-    witnessHomeFigure({ ...inline, fullText: [] }, device),
+    witnessHomeFigure({ ...inline, fullText: [spotlightKey] }, device),
     /live_font_home_inline_figure_required/
   )
   await assert.rejects(
-    witnessHomeFigure({ ...compact, fullText: [figure] }, device),
+    witnessHomeFigure({ ...compact, fullText: [figure, spotlightKey] }, device),
     /live_font_home_compact_figure_visible/
   )
   assert.deepEqual(await witnessHomeFigure(compact, device), {
@@ -74,7 +76,7 @@ test('a complete one-page Home census proves both figure placements', async () =
     [1.353, 'inline'],
     [1.786, 'details'],
   ]) {
-    const nodes = [...layout('Today').nodes]
+    const nodes = [...layout('Today').nodes, spotlightLink]
     if (placement === 'inline')
       nodes.push({ ...at('Preview outfit', 300), id: 'outfit-figure' })
     const capture = attachPages({ nodes, fontScale }, [{ nodes }], 350, {
@@ -95,6 +97,31 @@ test('a complete one-page Home census proves both figure placements', async () =
       name: 'Preview outfit',
     })
     assert.equal(opens, placement === 'details' ? 1 : 0)
+  }
+})
+
+test('a complete iOS Home census must include the seeded Spotlight link', async (t) => {
+  const teaserHeading = { ...spotlightLink, id: 'home-spotlight-teaser-heading' }
+  for (const [fontScale, placement] of [
+    [1.353, 'inline'],
+    [1.786, 'details'],
+  ]) {
+    await t.test(placement, async () => {
+      const nodes = [...layout('Today').nodes, teaserHeading]
+      if (placement === 'inline')
+        nodes.push({ ...at('Preview outfit', 300), id: 'outfit-figure' })
+      const capture = attachPages({ nodes, fontScale }, [{ nodes }], 350, {
+        reachedBottom: true,
+      })
+      await assert.rejects(
+        witnessHomeFigure(capture, {
+          revealAndCloseDetails: () =>
+            assert.fail('a census missing Spotlight cannot open Details'),
+          restoredTop: () => nodes,
+        }),
+        /live_font_home_spotlight_missing/
+      )
+    })
   }
 })
 
