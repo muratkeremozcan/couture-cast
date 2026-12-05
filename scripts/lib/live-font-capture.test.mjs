@@ -1,3 +1,5 @@
+// Learning path Step 123: Make native nightly failures actionable.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-123-make-native-nightly-failures-actionable
 // Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.

@@ -1,3 +1,5 @@
+// Learning path Step 126: Keep story status and worker setup in sync.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-126-keep-story-status-and-worker-setup-in-sync
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import test from 'node:test'

@@ -1,3 +1,5 @@
+// Learning path Step 124: Separate moderation development from release evidence.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-124-separate-moderation-development-from-release-evidence
 // Learning path Step 39: Production content-screening readiness.
 // Story 6.2 AC 9: the ADR-013 NSFW image screener's lifecycle, proven without
 // TensorFlow.js and without a single image byte.

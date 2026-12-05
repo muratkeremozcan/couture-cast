@@ -1,3 +1,5 @@
+// Learning path Step 125: Fit FashionCLIP in the hosted wardrobe worker.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-125-fit-fashionclip-in-the-hosted-wardrobe-worker
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'

@@ -1,3 +1,5 @@
+// Learning path Step 124: Separate moderation development from release evidence.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-124-separate-moderation-development-from-release-evidence
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'

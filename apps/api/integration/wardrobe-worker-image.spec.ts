@@ -1,3 +1,5 @@
+// Learning path Step 125: Fit FashionCLIP in the hosted wardrobe worker.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-125-fit-fashionclip-in-the-hosted-wardrobe-worker
 // Learning path Step 116: Community worker image re-baseline.
 // Learning path Step 58: Hosted wardrobe workers and manual tagging.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#hosted-wardrobe-workers-and-manual-tagging
