@@ -118,7 +118,7 @@ export async function collectStartupEvidence({
     if (sample.startup?.exit || commandFailed || now() >= deadline) break
     await sleep(Math.max(0, Math.min(1000, deadline - now())))
   }
-  const pass =
+  const launchPassed =
     !commandFailed &&
     !sample.startup?.exit &&
     sample.startup?.launch?.status === 'ok' &&
@@ -145,5 +145,11 @@ export async function collectStartupEvidence({
   const { startup, appPid } = sample
   const exit = startup?.exit
   const signature = exit ? await readCrash(exit.pid) : null
-  return { startup, appPid, ...(tabHome && { tabHome }), signature, pass }
+  return {
+    startup,
+    appPid,
+    ...(tabHome && { tabHome }),
+    signature,
+    pass: launchPassed || tabHome === 'present',
+  }
 }

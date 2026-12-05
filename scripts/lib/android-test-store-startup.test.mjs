@@ -161,25 +161,77 @@ async function inspectAfterTimeout(before, after, readTabHome, launch = () => {}
   return { result, observations }
 }
 
-test('checks readiness once after an owned timeout and keeps the startup verdict red', async () => {
-  for (const state of ['present', 'absent', 'unavailable']) {
-    let launches = 0
-    let reads = 0
+test('run 47454883470 rendered Home after a timeout and passes without rewriting the receipt', async () => {
+  // Artifact 15904939746. A published "present" means both observations passed the same
+  // focus, PID, and clear exit-history fence.
+  const receiptSample = {
+    startup: {
+      launch: { status: 'timeout', state: null, activity: 'expected', totalMs: null },
+      focusedActivity: 'app',
+      exit: null,
+    },
+    appPid: 3668,
+    exitHistoryAvailable: true,
+  }
+  let launches = 0
+  let reads = 0
+  const { result, observations } = await inspectAfterTimeout(
+    receiptSample,
+    receiptSample,
+    () => {
+      reads++
+      return 'present'
+    },
+    () => launches++
+  )
+
+  assert.deepEqual(
+    { launches, reads, observations },
+    { launches: 1, reads: 1, observations: 2 }
+  )
+  assert.deepEqual(result, {
+    startup: receiptSample.startup,
+    appPid: 3668,
+    tabHome: 'present',
+    signature: null,
+    pass: true,
+  })
+})
+
+test('timeout fails unless the readiness reader reports the exact present value', async () => {
+  const readings = [
+    ['absent', 'absent'],
+    ['unavailable', 'unavailable'],
+    [undefined, 'unavailable'],
+    [true, 'unavailable'],
+    ['true', 'unavailable'],
+    [{ result: 'present' }, 'unavailable'],
+  ]
+  for (const [reading, expected] of readings) {
     const { result, observations } = await inspectAfterTimeout(
       timeout,
       timeout,
-      () => {
-        reads++
-        return state
-      },
-      () => launches++
+      () => reading
     )
-    assert.equal(launches, 1)
-    assert.equal(reads, 1)
     assert.equal(observations, 2)
-    assert.equal(result.tabHome, state)
+    assert.equal(result.tabHome, expected)
     assert.equal(result.pass, false)
+    assert.equal(result.startup.launch.status, 'timeout')
   }
+})
+
+test('an actual launch error cannot use the timeout readiness path', async () => {
+  const { result, observations } = await inspectAfterTimeout(
+    timeout,
+    timeout,
+    () => assert.fail('readiness must not be checked after a launch error'),
+    () => {
+      throw new Error(privateDetail)
+    }
+  )
+  assert.equal(observations, 1)
+  assert.equal(result.tabHome, undefined)
+  assert.equal(result.pass, false)
 })
 
 test('a thrown readiness read is unavailable and still takes the closing observation', async () => {
@@ -197,6 +249,10 @@ test('discards the marker when the PID, focus, or exit history changes and retai
   for (const after of [
     { ...timeout, appPid: pid + 1 },
     { ...timeout, startup: { ...timeout.startup, focusedActivity: 'launcher' } },
+    {
+      ...timeout,
+      startup: { ...timeout.startup, launch: { status: 'timeout', activity: 'other' } },
+    },
     { ...timeout, exitHistoryAvailable: false },
     { ...timeout, startup: { ...timeout.startup, exit } },
   ]) {
@@ -220,6 +276,17 @@ test('skips the readiness read without a focused live app and a known clear exit
     { ...timeout, exitHistoryAvailable: false },
     { ...timeout, startup: { ...timeout.startup, exit: { pid, reason: 4 } } },
     { ...timeout, startup: { ...timeout.startup, launch: { status: 'ok' } } },
+    {
+      ...timeout,
+      startup: { ...timeout.startup, launch: { status: 'timeout', activity: 'other' } },
+    },
+    {
+      ...timeout,
+      startup: {
+        ...timeout.startup,
+        launch: { status: 'command_failed', activity: 'expected' },
+      },
+    },
   ]) {
     const { result, observations } = await inspectAfterTimeout(before, before, () => {
       assert.fail('unexpected readiness check')
