@@ -326,4 +326,22 @@ describe('CC-9.1 native StyleClosetPanel controls', () => {
     await userEvent.click(screen.getByTestId('style-closet-submit'))
     expect(await screen.findByTestId('style-closet-look')).toBeInTheDocument()
   })
+
+  it('does not save a look that was swapped away during the check', async () => {
+    const closet = [...baseCloset(), piece('g-top-2', 'top', { colorFamily: 'blue' })]
+    const recheck = deferred<ClosetInventoryItem[]>()
+    mocks.garments.mockResolvedValueOnce(closet).mockReturnValueOnce(recheck.promise)
+    await openPanel()
+    await ask('use my black jacket, no heels, prefer white')
+    const [look] = await screen.findAllByTestId('style-closet-look')
+    await userEvent.click(within(look!).getByTestId('style-closet-save'))
+    await waitFor(() => expect(mocks.garments).toHaveBeenCalledTimes(2))
+    await userEvent.click(within(look!).getByTestId('style-closet-swap-top'))
+    await userEvent.click(within(look!).getByTestId('style-closet-option-g-top-2'))
+    await act(async () => {
+      recheck.resolve(closet)
+      await recheck.promise
+    })
+    expect(mocks.create).not.toHaveBeenCalled()
+  })
 })

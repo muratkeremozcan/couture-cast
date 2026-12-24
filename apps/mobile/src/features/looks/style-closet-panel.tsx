@@ -390,19 +390,21 @@ function TermGroup({
       </View>
       {adding && (
         <View style={styles.wrap}>
-          {closetTermOptions(constraints, group, locale).map(({ key, label, term }) => (
-            <PreviewButton
-              key={key}
-              testID={`style-closet-${group}-option-${key}`}
-              label={label}
-              palette={palette}
-              onPress={() => {
-                onChange(addClosetTerm(constraints, group, term))
-                setAdding(false)
-                focusElement(addButton.current)
-              }}
-            />
-          ))}
+          {closetTermOptions(constraints, group, locale).map(
+            ({ key, label, term, narrows }) => (
+              <PreviewButton
+                key={key}
+                testID={`style-closet-${group}-option-${key}`}
+                label={label}
+                palette={palette}
+                onPress={() => {
+                  onChange(addClosetTerm(constraints, group, term, narrows))
+                  setAdding(false)
+                  focusElement(addButton.current)
+                }}
+              />
+            )
+          )}
         </View>
       )}
     </View>
@@ -671,12 +673,17 @@ function useClosetLookSave({
     weather,
     closetLookTitle(input.constraints.occasion, locale)
   )
+  const body = JSON.stringify(payload)
+  const shownBody = useRef(body)
+  useLayoutEffect(() => {
+    shownBody.current = body
+  }, [body])
 
   const save = async () => {
     if (!payload || !(await onVerify(look))) return false
     const accessToken = await resolveMobileAccessToken()
-    if (!accessToken || !isLive()) return false
-    const body = JSON.stringify(payload)
+    // A piece swapped during the check leaves this look off the screen, so it is not saved.
+    if (!accessToken || !isLive() || shownBody.current !== body) return false
     if (attempt.current?.body !== body)
       attempt.current = { body, key: createIdempotencyKey() }
     const current = attempt.current

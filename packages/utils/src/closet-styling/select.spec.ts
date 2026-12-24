@@ -932,3 +932,57 @@ describe('selection rules', () => {
     expect(closetSwapOptions(input, look, 'accessory')).toEqual([])
   })
 })
+
+describe('editedClosetLooks PR 366 review findings', () => {
+  const constraints: ClosetConstraints = {
+    ...emptyClosetConstraints(TODAY),
+    weather: 'unchecked',
+  }
+  const inputOf = (inventory: ClosetInventoryItem[]) => ({
+    constraints,
+    inventory,
+    forecast: null,
+    now: NOW,
+  })
+  const swapTop = (inventory: ClosetInventoryItem[]) => {
+    const input = inputOf(inventory)
+    const { looks } = styleCloset(input)
+    const base = looks[0]!
+    const [option] = closetSwapOptions(input, base, 'top')
+    const edit = swapClosetPiece(input, base, 'top', option!.id)!
+    return { looks: [base], base, edit, edits: { [base.key]: edit } }
+  }
+
+  it('keeps a swap on a look with an open slot, which still cannot be saved', () => {
+    const inventory = baseCloset().filter(({ category }) => category !== 'shoes')
+    const { looks, edit, edits } = swapTop(inventory)
+    expect(edit.missing).toEqual(['shoes'])
+    const input = inputOf(inventory)
+    expect(editedClosetLooks(input, looks, edits)[0]!.look.key).toBe(edit.key)
+    expect(isClosetLookCurrent(input, edit)).toBe(false)
+  })
+
+  it('shows a swapped look with the photos of the newest closet read', () => {
+    const { looks, edit, edits } = swapTop(baseCloset())
+    const resigned = baseCloset().map((garment) => ({
+      ...garment,
+      imageAccess: {
+        url: `https://cdn.example/${garment.id}-new.jpg`,
+        expiresAt: FUTURE_EXPIRY,
+      },
+    }))
+    const [shown] = editedClosetLooks(inputOf(resigned), looks, edits)
+    expect(shown!.look.key).toBe(edit.key)
+    for (const piece of shown!.look.pieces)
+      expect(piece.kind === 'garment' && piece.photo?.url).toBe(
+        `https://cdn.example/${piece.id}-new.jpg`
+      )
+  })
+
+  it('falls back to the first look when the swapped piece leaves the closet', () => {
+    const { looks, base, edit, edits } = swapTop(baseCloset())
+    const top = edit.pieces.find(({ category }) => category === 'top')!
+    const rest = baseCloset().filter(({ id }) => id !== top.id)
+    expect(editedClosetLooks(inputOf(rest), looks, edits)[0]!.look).toBe(base)
+  })
+})

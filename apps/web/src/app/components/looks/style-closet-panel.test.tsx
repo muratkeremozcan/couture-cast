@@ -491,4 +491,23 @@ describe('CC-9.1 web StyleClosetPanel controls', () => {
     const keys = api.create.mock.calls.map(([, options]) => options?.idempotencyKey)
     expect(keys[0]).not.toBe(keys[1])
   })
+
+  it('does not save a look that was swapped away during the check', async () => {
+    api.garments.mockResolvedValueOnce(twoTops())
+    const recheck = deferred<ClosetInventoryItem[]>()
+    api.garments.mockReturnValueOnce(recheck.promise)
+    await openPanel()
+    submitRequest('use my black jacket, no heels')
+    const [look] = await screen.findAllByTestId('style-closet-look')
+    const next = lookIds(look!).includes('g-top') ? 'g-top-2' : 'g-top'
+    fireEvent.click(within(look!).getByTestId('style-closet-save'))
+    await waitFor(() => expect(api.garments).toHaveBeenCalledTimes(2))
+    fireEvent.click(within(look!).getByTestId('style-closet-swap-top'))
+    fireEvent.click(within(look!).getByTestId(`style-closet-option-${next}`))
+    await act(async () => {
+      recheck.resolve(twoTops())
+      await recheck.promise
+    })
+    expect(api.create).not.toHaveBeenCalled()
+  })
 })

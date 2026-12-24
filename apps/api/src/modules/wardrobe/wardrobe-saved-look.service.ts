@@ -833,8 +833,12 @@ export class WardrobeSavedLookService {
     }
 
     if (input.source === 'today') this.validateTodaySnapshot(input)
-    if (input.source === 'style_piece' && isClosetLookId(input.lookId))
+    if (isClosetLookId(input.lookId)) {
+      // The clients label a look by this id, so no other source may use it.
+      if (input.source !== 'style_piece')
+        throw new BadRequestException('Invalid closet look source')
       validateClosetLook(input)
+    }
     const authoritativeSnapshot = await this.verifyOwnedGarmentsAndSnapshot(
       actor,
       input,

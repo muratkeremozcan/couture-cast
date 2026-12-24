@@ -117,7 +117,7 @@ type Lexeme =
   | { kind: 'weather'; value: ClosetWeatherWord; word: string }
   | ({ kind: 'moment'; word: string } & ClosetMoment)
   | { kind: 'weekday'; value: number }
-  | { kind: 'polarity'; value: Polarity }
+  | { kind: 'polarity'; value: Polarity; word: string }
   | { kind: 'word'; value: string }
 
 const POLARITY_WORDS: Readonly<Record<string, Polarity>> = {
@@ -151,6 +151,9 @@ const JOINERS = new Set(['and', 'plus', 'or', 'nor'])
  * word before both items keeps one list: "without my jacket and my boots" rules out both.
  */
 const DETERMINERS = new Set(['a', 'an', 'my', 'the', 'some'])
+
+/** Verbs that rule out a whole list, even one joined with "and": "skip the jacket, boots and hat". */
+const LIST_VERBS = new Set(['skip', 'avoid', 'exclude', 'excluding', 'hate', 'dislike'])
 
 const singleWords = (words: Readonly<Record<string, unknown>>) =>
   Object.keys(words).filter((word) => !word.includes(' '))
@@ -216,7 +219,7 @@ function lookup(phrase: string): Lexeme | null {
   const weekday = CLOSET_WEEKDAYS.findIndex((day) => day === phrase)
   if (weekday !== -1) return { kind: 'weekday', value: weekday }
   const polarity = own(POLARITY_WORDS, phrase)
-  return polarity ? { kind: 'polarity', value: polarity } : null
+  return polarity ? { kind: 'polarity', value: polarity, word: phrase } : null
 }
 
 const NEGATION =
@@ -271,6 +274,8 @@ function lexClause(clause: string): Lexeme[] {
 type Draft = {
   occasion: ClosetOccasion | null
   period: ClosetPeriod | null
+  /** The usual time for an occasion. A time the member named wins, whatever the word order. */
+  usualPeriod: ClosetPeriod | null
   date: string | null
   weather: Set<ClosetWeatherWord>
   terms: Record<Polarity, ClosetTerm[]>
@@ -302,15 +307,19 @@ class ClauseReader {
   private afterJoiner = false
   /** False from a "without" until the first thing it rules out. */
   private hasItem = false
+  /** True inside "skip ...", where a later "my" still belongs to the list. */
+  private wholeList = false
 
   constructor(
     private readonly draft: Draft,
     private readonly today: string,
     private readonly soft: boolean,
-    continuesExclusion: boolean
+    continuesExclusion: boolean,
+    continuesWholeList: boolean
   ) {
     this.polarity = continuesExclusion ? 'exclude' : soft ? 'prefer' : 'include'
     this.hasItem = continuesExclusion
+    this.wholeList = continuesExclusion && continuesWholeList
   }
 
   /** Reads one clause and answers whether it ended inside an exclusion. */
@@ -326,7 +335,7 @@ class ClauseReader {
   private accept(lexeme: Lexeme, previous?: Lexeme, next?: Lexeme) {
     switch (lexeme.kind) {
       case 'polarity':
-        return this.open(lexeme.value, previous)
+        return this.open(lexeme.value, previous, LIST_VERBS.has(lexeme.word))
       case 'color':
         return this.addColor(lexeme.value, previous)
       case 'material':
@@ -353,7 +362,7 @@ class ClauseReader {
     return this.polarity === 'exclude' && !this.hasItem
   }
 
-  private open(polarity: Polarity, previous?: Lexeme) {
+  private open(polarity: Polarity, previous?: Lexeme, wholeList = false) {
     // "don't want to wear heels", "avoid wearing heels": the verb belongs to the "without".
     if (polarity !== 'exclude' && this.isBareExclusion && !this.afterJoiner) return
     // "no shoes with heels" narrows the shoes that are ruled out.
@@ -374,6 +383,7 @@ class ClauseReader {
     this.lastDeterminer = null
     this.determiner = null
     this.polarity = this.soft && polarity === 'include' ? 'prefer' : polarity
+    this.wholeList = wholeList
   }
   private narrowing: ClosetTerm | null = null
 
@@ -449,6 +459,9 @@ class ClauseReader {
     }
     this.draft.weather.add(value)
     this.draft.understood = true
+    // "cool evening" is one weather phrase that also names a time.
+    const moment = own(CLOSET_MOMENT_WORDS, word.split(' ').at(-1)!)
+    if (moment) this.addMoment({ kind: 'moment', word, ...moment })
   }
 
   private addMoment({
@@ -463,7 +476,8 @@ class ClauseReader {
       return
     }
     draft.occasion ??= occasion ?? null
-    draft.period ??= period ?? null
+    if (occasion) draft.usualPeriod ??= period ?? null
+    else draft.period ??= period ?? null
     if (day !== undefined) draft.date ??= addClosetDays(this.today, day)
     draft.understood = true
   }
@@ -487,7 +501,12 @@ class ClauseReader {
       return
     }
     if (DETERMINERS.has(word)) {
-      if (this.afterJoiner && this.polarity === 'exclude' && word !== this.lastDeterminer)
+      if (
+        this.afterJoiner &&
+        this.polarity === 'exclude' &&
+        !this.wholeList &&
+        word !== this.lastDeterminer
+      )
         this.open('include')
       this.determiner = word
     }
@@ -512,31 +531,30 @@ class ClauseReader {
   }
 }
 
-/** Verbs that rule out a whole list, even one joined with "and": "skip the jacket, boots and hat". */
-const LIST_VERBS = /\b(skip|avoid|exclude|excluding|hate|dislike)\b/
+const hasListVerb = (lexemes: readonly Lexeme[]) =>
+  lexemes.some((lexeme) => lexeme.kind === 'polarity' && LIST_VERBS.has(lexeme.word))
 
 /** Names items and nothing that starts a new request. */
-const isBareList = (lexemes: readonly Lexeme[]) =>
+const isBareList = (lexemes: readonly Lexeme[], wholeList: boolean) =>
   lexemes.some(isItem) &&
   lexemes.every(
     (lexeme) =>
       isItem(lexeme) ||
-      (lexeme.kind === 'word' && (JOINERS.has(lexeme.value) || lexeme.value === 'the'))
+      (lexeme.kind === 'word' &&
+        (JOINERS.has(lexeme.value) ||
+          lexeme.value === 'the' ||
+          (wholeList && DETERMINERS.has(lexeme.value))))
   )
 
 /**
  * How many clauses after `from` finish its exclusion: "no heels, sandals or boots" is one list,
  * while "no heels, boots instead" and "no heels, black jacket" are a rule and a request.
  */
-function exclusionReach(
-  clauses: readonly string[],
-  lexed: readonly (readonly Lexeme[])[],
-  from: number
-): number {
-  const joinsAll = LIST_VERBS.test(clauses[from]!)
+function exclusionReach(lexed: readonly (readonly Lexeme[])[], from: number): number {
+  const joinsAll = hasListVerb(lexed[from]!)
   for (
     let index = from + 1;
-    index < lexed.length && isBareList(lexed[index]!);
+    index < lexed.length && isBareList(lexed[index]!, joinsAll);
     index += 1
   ) {
     const closes = lexed[index]!.some(
@@ -553,11 +571,15 @@ function readSentence(sentence: string, draft: Draft, today: string) {
   const clauses = sentence.split(',')
   const lexed = clauses.map(lexClause)
   let excludedUntil = -1
+  let wholeList = false
   lexed.forEach((lexemes, index) => {
     const soft = /\bif (possible|you can|it works)\b/.test(clauses[index]!)
     const continues = index <= excludedUntil
-    const endsExcluded = new ClauseReader(draft, today, soft, continues).read(lexemes)
-    if (endsExcluded && !continues) excludedUntil = exclusionReach(clauses, lexed, index)
+    const reader = new ClauseReader(draft, today, soft, continues, wholeList)
+    if (reader.read(lexemes) && !continues) {
+      excludedUntil = exclusionReach(lexed, index)
+      wholeList = hasListVerb(lexemes)
+    }
   })
 }
 
@@ -576,7 +598,13 @@ function describedWeather(
 
 const CATALOG_REQUEST =
   /\b(with|include|including|use|add|allow) (some |the )?(catalog|example|sample)s?\b/
-const CATALOG_REFUSED = /\b(without|no)\b[^,.;!?]*\b(catalog|example|sample)s?\b/
+const EXCLUSION_WORDS = Object.keys(POLARITY_WORDS).filter(
+  (word) => POLARITY_WORDS[word] === 'exclude'
+)
+/** A refusal reaches the catalog unless "and use ..." starts a new request in between. */
+const CATALOG_REFUSED = new RegExp(
+  `\\b(?:${EXCLUSION_WORDS.join('|')})\\b(?:(?!\\band (?:use|add|include|allow)\\b)[^,.;!?])*\\b(?:catalog|example|sample)s?\\b`
+)
 const OWNED_ONLY = /\b(only|just) (my|own|owned)\b|\b(owned|own clothes|my closet) only\b/
 
 /** Reads one request. `today` is the member's local date, `YYYY-MM-DD`. */
@@ -587,6 +615,7 @@ export function parseClosetRequest(text: string, today: string): ClosetConstrain
   const draft: Draft = {
     occasion: null,
     period: null,
+    usualPeriod: null,
     date: null,
     weather: new Set(),
     terms: { include: [], exclude: [], prefer: [] },
@@ -607,7 +636,7 @@ export function parseClosetRequest(text: string, today: string): ClosetConstrain
   return {
     ...base,
     occasion: draft.occasion,
-    period: draft.period,
+    period: draft.period ?? draft.usualPeriod,
     date: draft.date ?? today,
     statedWeather: describedWeather(draft.weather),
     include: draft.terms.include,

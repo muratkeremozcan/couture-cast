@@ -8,6 +8,7 @@ import {
   closetTermKey,
   emptyClosetConstraints,
   parseClosetRequest,
+  type ClosetConstraints,
   type ClosetTerm,
 } from './request'
 import type {
@@ -34,6 +35,7 @@ import {
   closetWeatherLabel,
   pickClosetPiece,
   removeClosetTerm,
+  type ClosetTermGroup,
 } from './view'
 
 const EN = 'en-US'
@@ -236,5 +238,35 @@ describe('edits', () => {
     expect(closetTermOptions(start, 'include', EN).some(({ term }) => term.color)).toBe(
       false
     )
+  })
+})
+
+describe('narrowing a term by hand', () => {
+  const start = emptyClosetConstraints(TODAY)
+  const pick = (constraints: ClosetConstraints, group: ClosetTermGroup, key: string) => {
+    const option = closetTermOptions(constraints, group, EN).find(
+      (item) => item.key === key
+    )!
+    return addClosetTerm(constraints, group, option.term, option.narrows)
+  }
+
+  it('turns "shoes" into "shoes (red, leather)" one detail at a time', () => {
+    const shoes = pick(start, 'exclude', closetTermKey({ garment: 'shoes' }))
+    const red = pick(shoes, 'exclude', closetTermKey({ garment: 'shoes', color: 'red' }))
+    expect(red.exclude).toEqual([{ garment: 'shoes', color: 'red' }])
+    const full: ClosetTerm = { garment: 'shoes', color: 'red', material: 'leather' }
+    expect(pick(red, 'exclude', closetTermKey(full)).exclude).toEqual([full])
+  })
+
+  it('offers a bare fabric as a wish or a rule, and none for a garment that has one', () => {
+    const leather = closetTermKey({ material: 'leather' })
+    const keys = (constraints: ClosetConstraints, group: ClosetTermGroup) =>
+      closetTermOptions(constraints, group, EN).map(({ key }) => key)
+    expect(keys(start, 'exclude')).toContain(leather)
+    expect(keys(start, 'prefer')).toContain(leather)
+    expect(keys(start, 'include')).not.toContain(leather)
+    const jeans = keys(addClosetTerm(start, 'include', { garment: 'jeans' }), 'include')
+    expect(jeans).toContain(closetTermKey({ garment: 'jeans', color: 'blue' }))
+    expect(jeans).not.toContain(closetTermKey({ garment: 'jeans', material: 'wool' }))
   })
 })

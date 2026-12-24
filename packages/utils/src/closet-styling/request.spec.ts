@@ -418,3 +418,46 @@ describe('parseClosetRequest modifiers', () => {
     expect(parsed.statedWeather).toBe('mild-dry')
   })
 })
+
+describe('parseClosetRequest PR 366 review findings', () => {
+  const read = (text: string) => parseClosetRequest(text, TODAY)
+
+  it.each([
+    ['work tomorrow evening', 'evening'],
+    ['tomorrow evening for work', 'evening'],
+    ['dinner in the morning', 'morning'],
+    ['work tomorrow', 'morning'],
+  ])('a named time beats the usual time of the occasion: %s', (text, period) => {
+    expect(read(text).period).toBe(period)
+  })
+
+  it.each(['cool evening', 'cool night'])('%s sets the weather and the time', (text) => {
+    expect(read(text)).toMatchObject({ statedWeather: 'cool-dry', period: 'evening' })
+  })
+
+  it.each([
+    'skip the jacket and my boots',
+    'avoid the jacket and my boots',
+    'skip the jacket, and my boots',
+  ])('keeps the whole list out: %s', (text) => {
+    const { include, exclude } = read(text)
+    expect(include).toEqual([])
+    expect(exclude).toEqual([{ garment: 'jacket' }, { garment: 'boots' }])
+  })
+
+  it('still reads "no heels and my boots" as a rule and a request', () => {
+    const { include, exclude } = read('no heels and my boots')
+    expect(include).toEqual([{ garment: 'boots' }])
+    expect(exclude).toEqual([{ garment: 'heels' }])
+  })
+
+  it.each([
+    ['avoid outfits with catalog examples', false],
+    ['skip looks with sample pieces', false],
+    ['no looks with catalog pieces', false],
+    ['avoid heels and use catalog pieces', true],
+    ['no heels, with catalog pieces', true],
+  ])('reads catalog consent in "%s" as %s', (text, allowed) => {
+    expect(read(text).allowCatalog).toBe(allowed)
+  })
+})

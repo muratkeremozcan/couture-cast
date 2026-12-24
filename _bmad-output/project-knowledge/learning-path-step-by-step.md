@@ -215,7 +215,7 @@ As of December 5, 2026, main includes the SDK 58 upgrade and the December 4 foll
 Use [sprint status](../implementation-artifacts/sprint-status.yaml) for
 story acceptance and the [deployment guide](deployment-guide.md) for the active deploy paths.
 
-- [Step 127](#step-127-style-my-closet-from-a-plain-request) records CC-9.1, in progress.
+- [Step 127](#step-127-style-my-closet-from-a-plain-request) records CC-9.1, done in PR #366.
   Members describe what they want to wear and get looks from their own closet.
 - [Step 126](#step-126-keep-story-status-and-worker-setup-in-sync) records CC-8.14, done in
   PR #362. The PR quality gate checks story status even for docs changes.

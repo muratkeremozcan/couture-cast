@@ -1273,5 +1273,21 @@ describe('WardrobeSavedLookService', () => {
       expect(prisma.garmentItem.findMany).not.toHaveBeenCalled()
       expect(prisma.savedLook.create).not.toHaveBeenCalled()
     })
+
+    it('refuses a closet: id from another source', async () => {
+      const { prisma, service } = createHarness()
+      const composition = [slot(0, 'top', 'sample:g:does-not-matter', 'catalog')]
+      const input = {
+        ...makeClosetLookInput(),
+        source: 'home_sample' as const,
+        composition,
+        lookId: CLOSET_LOOK_ID,
+      }
+
+      await expect(service.createSavedLook(ACTOR, input)).rejects.toThrow(
+        'Invalid closet look source'
+      )
+      expect(prisma.savedLook.create).not.toHaveBeenCalled()
+    })
   })
 })
