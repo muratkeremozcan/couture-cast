@@ -202,6 +202,9 @@ function MemberLooks({ epoch }: { epoch: number }) {
     <View style={styles.screen} testID="looks-screen">
       <ScreenGate screen="looks" ready={ready} style={styles.gate}>
         <ScrollView
+          // Style my closet opens inside this tree. The default would take the first tap there
+          // while the keyboard is up, so its buttons would need two.
+          keyboardShouldPersistTaps="handled"
           ref={scrollRef}
           {...(Platform.OS === 'web'
             ? {}

@@ -117,7 +117,9 @@ tags:
 - tapOn:
     id: 'style-closet-text'
 
-- inputText: 'dinner outside, no heels, include catalog examples'
+# Five days out has no forecast, so a flow that saved a hot city earlier cannot change the looks.
+# The keyboard stays up: the first tap on Find looks must still submit.
+- inputText: 'dinner in 5 days, no heels, include catalog examples'
 
 - tapOn:
     id: 'style-closet-submit'
