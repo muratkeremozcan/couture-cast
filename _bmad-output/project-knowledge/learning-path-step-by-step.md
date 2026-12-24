@@ -18276,7 +18276,7 @@ Key takeaways:
 
 Story/Task mapping:
 
-CC-9.1 Style my closet (in progress).
+CC-9.1 Style my closet (done, PR #366).
 
 Story reference:
 
