@@ -71,7 +71,7 @@ Each check sits at the lowest level that can prove it.
   shard over its seven-minute budget. `run-maestro.mjs` turns the fixture source on for the local API.
 - The Playwright lane leaves the source off and stubs the three routes, so every other browser spec
   still sees the sheet without the entry (`CI-A9`).
-- The Maestro steps passed a syntax check only. The pull request's mobile lane is their first run.
+- The Maestro steps passed on their first device run, in shard 10 of the mobile lane on PR 367.
 
 ## Test rules for this story
 
