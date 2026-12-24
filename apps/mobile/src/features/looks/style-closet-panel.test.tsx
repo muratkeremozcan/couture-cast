@@ -254,3 +254,76 @@ describe('CC-9.1 native StyleClosetPanel', () => {
     expect(screen.getByTestId('style-closet-controls')).toBeInTheDocument()
   })
 })
+
+describe('CC-9.1 native StyleClosetPanel controls', () => {
+  it('swaps, saves, undoes and opens a saved look', async () => {
+    mocks.garments.mockResolvedValue([
+      ...baseCloset(),
+      piece('g-top-2', 'top', { colorFamily: 'blue' }),
+    ])
+    await openPanel()
+    await ask('use my black jacket, no heels, prefer white')
+    const [look] = await screen.findAllByTestId('style-closet-look')
+    await userEvent.click(within(look!).getByTestId('style-closet-swap-top'))
+    await userEvent.click(within(look!).getByTestId('style-closet-option-g-top-2'))
+    expect(screen.getAllByTestId('style-closet-look')).toHaveLength(1)
+
+    await userEvent.click(screen.getByTestId('style-closet-save'))
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(mocks.remove).toHaveBeenCalledTimes(1))
+    const [payload] = mocks.create.mock.calls[0]!
+    expect(payload.composition.map(({ itemId }: { itemId: string }) => itemId)).toContain(
+      'g-top-2'
+    )
+
+    await userEvent.click(screen.getByTestId('style-closet-save'))
+    await userEvent.click(await screen.findByRole('button', { name: 'View' }))
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.queryByTestId('style-closet-panel')).toBeNull())
+  })
+
+  it('edits constraints by hand and keeps them when asked again', async () => {
+    await openPanel()
+    await ask('use my black jacket, no jackets')
+    await screen.findByTestId('style-closet-issue-contradiction')
+    await userEvent.click(screen.getByTestId('style-closet-drop-exclude'))
+    await screen.findAllByTestId('style-closet-look')
+    await userEvent.click(screen.getByTestId('style-closet-include-term'))
+    await userEvent.click(screen.getByTestId('style-closet-submit'))
+    expect(screen.queryByTestId('style-closet-include-term')).toBeNull()
+
+    await userEvent.click(screen.getByTestId('style-closet-exclude-add'))
+    await userEvent.click(screen.getByTestId('style-closet-exclude-option-shoes//'))
+    const notice = await screen.findByTestId('style-closet-notice-slot-excluded')
+    await userEvent.click(within(notice).getByTestId('style-closet-drop-exclude'))
+    expect(await screen.findAllByTestId('style-closet-save')).not.toHaveLength(0)
+
+    await userEvent.click(screen.getByTestId('style-closet-occasion-work'))
+    expect(screen.getByTestId('style-closet-results-title')).toHaveTextContent('Work')
+    await userEvent.click(screen.getByTestId('style-closet-period-evening'))
+    await userEvent.click(screen.getByTestId('style-closet-weather-mild-dry'))
+    expect(screen.getByTestId('style-closet-weather-used')).toHaveTextContent('Mild')
+  })
+
+  it('lets a held-out piece back in', async () => {
+    mocks.garments.mockResolvedValue(baseCloset().filter(({ id }) => id !== 'g-boots'))
+    await openPanel()
+    await ask('no heels')
+    expect(await screen.findByTestId('style-closet-missing')).toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('style-closet-held-out'))
+    await userEvent.click(screen.getByTestId('style-closet-clear-g-heels-untagged'))
+    expect(await screen.findAllByTestId('style-closet-save')).not.toHaveLength(0)
+    expect(screen.queryByTestId('style-closet-missing')).toBeNull()
+  })
+
+  it('offers a retry when the closet cannot load, and fills an example', async () => {
+    mocks.garments.mockReset().mockRejectedValueOnce(new Error('offline'))
+    mocks.garments.mockResolvedValue(baseCloset())
+    await openPanel()
+    expect(await screen.findByTestId('style-closet-load-failed')).toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('style-closet-retry'))
+    await userEvent.click(screen.getByTestId('style-closet-example-0'))
+    await userEvent.click(screen.getByTestId('style-closet-submit'))
+    expect(await screen.findByTestId('style-closet-look')).toBeInTheDocument()
+  })
+})

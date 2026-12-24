@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getI18n } from '../../../i18n'
 import type * as SavedLooksModule from '../../../lib/saved-looks'
 import type * as SessionModule from '../../../lib/use-web-session'
+import { SavedLookRequestError } from '../../../lib/saved-looks'
 import { StyleClosetEntry } from './style-closet-panel'
 
 type CreateLook = typeof SavedLooksModule.createSavedLookFromWeb
@@ -333,5 +334,161 @@ describe('CC-9.1 web StyleClosetPanel', () => {
     expect(screen.queryByTestId('style-closet-text')).toBeNull()
     expect(screen.getByTestId('style-closet-controls')).toBeInTheDocument()
     expect(screen.getByTestId('style-closet-submit')).toBeInTheDocument()
+  })
+})
+
+describe('CC-9.1 web StyleClosetPanel controls', () => {
+  const lookIds = (look: HTMLElement) =>
+    within(look)
+      .getAllByTestId(/^style-closet-piece-/)
+      .map((row) => row.getAttribute('data-item-id'))
+  const twoTops = () => [
+    ...baseCloset(),
+    piece('g-top-2', 'top', { colorFamily: 'blue' }),
+  ]
+
+  it('swaps a piece, saves the swapped look, undoes the save and opens a new save', async () => {
+    api.garments.mockResolvedValue(twoTops())
+    await openPanel()
+    submitRequest('use my black jacket, no heels')
+    const [look] = await screen.findAllByTestId('style-closet-look')
+    const before = lookIds(look!)
+    const swap = within(look!).getByTestId('style-closet-swap-top')
+    fireEvent.click(swap)
+    expect(swap).toHaveAttribute('aria-expanded', 'true')
+    const next = before.includes('g-top') ? 'g-top-2' : 'g-top'
+    fireEvent.click(screen.getByTestId(`style-closet-option-${next}`))
+    expect(swap).toHaveFocus()
+    // The other look already had this combination, so only the swapped one stays.
+    expect(screen.getAllByTestId('style-closet-look')).toHaveLength(1)
+    const swapped = screen.getByTestId('style-closet-look')
+    expect(lookIds(swapped)).toContain(next)
+
+    fireEvent.click(within(swapped).getByTestId('style-closet-save'))
+    await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1))
+    const [payload] = api.create.mock.calls[0]!
+    expect(payload.composition.map(({ itemId }) => itemId)).toContain(next)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(api.remove).toHaveBeenCalledTimes(1))
+    expect(api.remove.mock.calls[0]![0]).toBe('saved-1')
+    await waitFor(() => expect(api.notify).toHaveBeenCalledTimes(2))
+
+    fireEvent.click(within(swapped).getByTestId('style-closet-save'))
+    fireEvent.click(await screen.findByRole('button', { name: 'View' }))
+    expect(api.push).toHaveBeenCalledWith(expect.stringContaining('saved-1'))
+  })
+
+  it('keeps edits when the same text is asked again, and drops them for new text', async () => {
+    await openPanel()
+    submitRequest('use my black jacket, no heels')
+    await screen.findByTestId('style-closet-look')
+    fireEvent.click(screen.getByTestId('style-closet-include-term'))
+    expect(screen.queryByTestId('style-closet-include-term')).toBeNull()
+    expect(screen.getByTestId('style-closet-include-add')).toHaveFocus()
+
+    fireEvent.click(screen.getByTestId('style-closet-submit'))
+    expect(screen.queryByTestId('style-closet-include-term')).toBeNull()
+    submitRequest('use my black jacket')
+    expect(screen.getByTestId('style-closet-include-term')).toBeInTheDocument()
+  })
+
+  it('edits every control and applies it to the looks', async () => {
+    await openPanel()
+    submitRequest('')
+    await screen.findAllByTestId('style-closet-look')
+    const pick = (id: string, value: string) =>
+      fireEvent.change(screen.getByTestId(id), { target: { value } })
+    pick('style-closet-occasion', 'work')
+    expect(screen.getByRole('heading', { name: 'Work' })).toBeInTheDocument()
+    pick('style-closet-occasion', 'any')
+    pick('style-closet-period', 'evening')
+    expect(screen.getByTestId('style-closet-period')).toHaveValue('evening')
+    pick('style-closet-period', 'any')
+    const day = screen.getByTestId<HTMLSelectElement>('style-closet-day')
+    pick('style-closet-day', day.options[2]!.value)
+    expect(day).toHaveValue(day.options[2]!.value)
+    pick('style-closet-weather', 'mild-dry')
+    expect(screen.getByTestId('style-closet-weather-used')).toHaveTextContent(/mild/i)
+    pick('style-closet-exclude-add', 'boots//')
+    expect(screen.getByTestId('style-closet-exclude-term')).toHaveTextContent('boots')
+    for (const look of screen.queryAllByTestId('style-closet-look'))
+      expect(lookIds(look)).not.toContain('g-boots')
+  })
+
+  it('returns focus to the results after an answer', async () => {
+    await openPanel()
+    submitRequest('use my black jacket, no jackets')
+    fireEvent.click(
+      within(await screen.findByTestId('style-closet-issue-contradiction')).getByTestId(
+        'style-closet-drop-exclude'
+      )
+    )
+    expect(await screen.findAllByTestId('style-closet-look')).not.toHaveLength(0)
+    expect(
+      screen.getByRole('heading', { name: 'Style my closet', level: 3 })
+    ).toHaveFocus()
+  })
+
+  it('lets a held-out piece back in, for that exclusion only', async () => {
+    api.garments.mockResolvedValue(baseCloset().filter(({ id }) => id !== 'g-boots'))
+    await openPanel()
+    submitRequest('no heels')
+    expect(await screen.findByTestId('style-closet-missing')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('style-closet-clear-g-heels-untagged'))
+    const [look] = await screen.findAllByTestId('style-closet-look')
+    expect(lookIds(look!)).toContain('g-heels-untagged')
+    expect(screen.queryByTestId('style-closet-notice-held-out')).toBeNull()
+  })
+
+  it('names the exclusion that empties a needed slot and offers to drop it', async () => {
+    await openPanel()
+    submitRequest('no shoes')
+    const notice = await screen.findByTestId('style-closet-notice-slot-excluded')
+    fireEvent.click(within(notice).getByTestId('style-closet-drop-exclude'))
+    expect(await screen.findAllByTestId('style-closet-save')).not.toHaveLength(0)
+  })
+
+  it('offers a retry when the closet cannot load', async () => {
+    api.garments.mockReset().mockRejectedValueOnce(new Error('offline'))
+    api.garments.mockResolvedValue(baseCloset())
+    await openPanel()
+    expect(await screen.findByTestId('style-closet-load-failed')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    submitRequest('')
+    expect(await screen.findAllByTestId('style-closet-look')).not.toHaveLength(0)
+  })
+
+  it('fills the text from an example and shows a placeholder for a broken photo', async () => {
+    await openPanel()
+    fireEvent.click(screen.getByTestId('style-closet-example-0'))
+    expect(screen.getByTestId('style-closet-text')).toHaveFocus()
+    expect(screen.getByTestId('style-closet-text')).toHaveValue(
+      'Dinner outside, use my black jacket, no heels'
+    )
+    fireEvent.click(screen.getByTestId('style-closet-submit'))
+    const look = await screen.findByTestId('style-closet-look')
+    const jacket = within(look).getByTestId('style-closet-piece-outerwear')
+    fireEvent.error(jacket.querySelector('img')!)
+    expect(
+      within(jacket).getByTestId('style-closet-photo-placeholder')
+    ).toBeInTheDocument()
+  })
+
+  it('reports a failed save and starts a new attempt after a conflict', async () => {
+    api.create
+      .mockReset()
+      .mockRejectedValueOnce(
+        new SavedLookRequestError('conflict', 409, 'SAVED_LOOK_ALREADY_REMOVED')
+      )
+      .mockResolvedValue({ id: 'saved-2', revision: 0 })
+    await openPanel()
+    submitRequest('use my black jacket, no heels')
+    const look = await screen.findByTestId('style-closet-look')
+    fireEvent.click(within(look).getByTestId('style-closet-save'))
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Retry' }))[0]!)
+    await waitFor(() => expect(api.create).toHaveBeenCalledTimes(2))
+    const keys = api.create.mock.calls.map(([, options]) => options?.idempotencyKey)
+    expect(keys[0]).not.toBe(keys[1])
   })
 })
