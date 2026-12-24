@@ -123,19 +123,20 @@ scan did not run: the Codex account is out of quota until 2026-12-26. It is stil
 
 Pass 2, 2026-12-24: CodeRabbit on PR #366. Each finding was checked against the code.
 
-| Finding                                                         | Verdict | Action                                                                                                     |
-| --------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------- |
-| "work tomorrow evening" read the morning forecast               | medium  | Patched. A named time beats the occasion's usual time                                                      |
-| "skip the jacket and my boots" asked for the boots              | medium  | Patched. The whole list stays out                                                                          |
-| "avoid outfits with catalog examples" turned them on            | medium  | Patched. Every refusal word counts                                                                         |
-| "cool evening" lost the evening                                 | low     | Patched                                                                                                    |
-| A swap on a look with an open slot snapped back                 | medium  | Patched. Only saving needs a complete look                                                                 |
-| A swapped look kept expired photo addresses                     | medium  | Patched. It is rebuilt from the newest closet read                                                         |
-| Controls could not name a fabric or a colored garment           | medium  | Patched. Add offers fabrics, and colors and fabrics for a garment already listed                           |
-| A look swapped during the save check was still saved            | medium  | Patched on both clients                                                                                    |
-| Another save source could use a `closet:` id                    | low     | Patched. The server refuses it                                                                             |
-| An API from before this change refuses forecast weather on save | low     | Accepted. It lasts for one deploy, shows the normal save error, and a later retry works                    |
-| The closet read has no deadline                                 | low     | Accepted. Unverified by the reviewer; every closet screen reads this way, and closing the panel cancels it |
+| Finding                                                                                 | Verdict | Action                                                                                                     |
+| --------------------------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------- |
+| "work tomorrow evening" read the morning forecast                                       | medium  | Patched. A named time beats the occasion's usual time                                                      |
+| "skip the jacket and my boots" asked for the boots                                      | medium  | Patched. The whole list stays out                                                                          |
+| "avoid outfits with catalog examples" turned them on                                    | medium  | Patched. Every refusal word counts                                                                         |
+| "cool evening" lost the evening                                                         | low     | Patched                                                                                                    |
+| A swap on a look with an open slot snapped back                                         | medium  | Patched. Only saving needs a complete look                                                                 |
+| A swapped look kept expired photo addresses                                             | medium  | Patched. It is rebuilt from the newest closet read                                                         |
+| Controls could not name a fabric or a colored garment                                   | medium  | Patched. Add offers fabrics, and colors and fabrics for a garment already listed                           |
+| A look swapped during the save check was still saved                                    | medium  | Patched on both clients                                                                                    |
+| Another save source could use a `closet:` id                                            | low     | Patched. The server refuses it                                                                             |
+| An API from before this change refuses forecast weather on save                         | low     | Accepted. It lasts for one deploy, shows the normal save error, and a later retry works                    |
+| Android run: with the keyboard up, the first tap on Find looks only closed the keyboard | high    | Patched. The Looks screen's scroll view no longer takes that tap                                           |
+| The closet read has no deadline                                                         | low     | Accepted. Unverified by the reviewer; every closet screen reads this way, and closing the panel cancels it |
 
 ## Design Notes
 
