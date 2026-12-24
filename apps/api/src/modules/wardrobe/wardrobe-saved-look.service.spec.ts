@@ -6,7 +6,9 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-71-todays-outfit-as-a-picture
 // Learning path Step 87: Style this piece with my own garments.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-87-style-this-piece-with-my-own-garments
+import { closetLookId } from '@couture/utils'
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   HttpException,
@@ -1047,5 +1049,229 @@ describe('WardrobeSavedLookService', () => {
       '33333333-3333-4333-8333-333333333333'
     )
     expect(importedHome.data.availabilityStatus).toBe('needs_review')
+  })
+
+  describe('CC-9.1 closet: saved looks', () => {
+    type Slot = ReturnType<typeof createSavedLookInputSchema.parse>['composition'][number]
+    const slot = (
+      slotIndex: number,
+      category: Slot['category'],
+      itemId: string,
+      kind: Slot['kind'] = 'garment'
+    ) => ({ slotIndex, category, kind, itemId })
+    const JACKET = slot(0, 'outerwear', 'jacket-1')
+    const TOP = slot(1, 'top', 'top-1')
+    const BOTTOM = slot(2, 'bottom', 'bottom-1')
+    const SHOES = slot(3, 'shoes', 'sample:g:ankle-boots', 'catalog')
+    const COMPLETE = [JACKET, TOP, BOTTOM, SHOES]
+    const CLOSET_LOOK_ID = closetLookId(COMPLETE)
+
+    function makeClosetLookInput(
+      overrides: { composition?: Slot[]; lookId?: string; weather?: string } = {}
+    ) {
+      const composition = overrides.composition ?? COMPLETE
+      return createSavedLookInputSchema.parse({
+        source: 'style_piece',
+        // Follows the pieces, so a bad composition is refused for its own defect.
+        lookId: closetLookId(composition),
+        weather: 'rain',
+        title: 'Going out',
+        anchorGarmentId: 'jacket-1',
+        anchorSnapshot: {
+          garmentId: 'jacket-1',
+          category: 'outerwear',
+          comfortRange: 'cool',
+        },
+        swaps: {},
+        ...overrides,
+        composition,
+      })
+    }
+
+    const ownedSet = [
+      {
+        id: 'jacket-1',
+        user_id: ACTOR.userId,
+        category: 'outerwear',
+        comfort_range: 'cool',
+        upload_status: 'ready',
+        retention_status: 'active',
+        deletion_requested_at: null,
+        object_path: 'wardrobe/user-1/jacket-1.png',
+      },
+      {
+        id: 'top-1',
+        user_id: ACTOR.userId,
+        category: 'top',
+        comfort_range: 'cool',
+        upload_status: 'ready',
+        retention_status: 'active',
+        deletion_requested_at: null,
+        object_path: 'wardrobe/user-1/top-1.png',
+      },
+      {
+        id: 'bottom-1',
+        user_id: ACTOR.userId,
+        category: 'bottom',
+        comfort_range: 'cool',
+        upload_status: 'ready',
+        retention_status: 'active',
+        deletion_requested_at: null,
+        object_path: 'wardrobe/user-1/bottom-1.png',
+      },
+    ]
+
+    it('accepts a closet: look with an owned outer layer and weather rain, and shows missing_garment after a delete', async () => {
+      const { prisma, service, signReadUrl } = createHarness()
+      const input = makeClosetLookInput()
+      const row = makeSavedLookRow({
+        id: 'sl-closet-1',
+        look_id: CLOSET_LOOK_ID,
+        weather: 'rain',
+        title: 'Going out',
+        anchor_garment_id: 'jacket-1',
+        anchor_snapshot: {
+          garmentId: 'jacket-1',
+          category: 'outerwear',
+          comfortRange: 'cool',
+        },
+        composition: input.composition.map((slot) => ({ ...slot, label: null })),
+        swaps: {},
+      })
+
+      prisma.savedLook.create.mockResolvedValueOnce(row)
+      prisma.savedLook.findFirst.mockResolvedValueOnce(row)
+      prisma.garmentItem.findMany
+        .mockResolvedValueOnce(ownedSet)
+        .mockResolvedValueOnce(ownedSet)
+        .mockResolvedValueOnce([
+          ownedSet[0]!,
+          { ...ownedSet[1]!, deletion_requested_at: new Date('2026-12-24T00:00:00Z') },
+          ownedSet[2]!,
+        ])
+
+      const created = await service.createSavedLook(ACTOR, input)
+      expect(created.data).toMatchObject({
+        source: 'style_piece',
+        lookId: CLOSET_LOOK_ID,
+        weather: 'rain',
+        availabilityStatus: 'ready',
+      })
+      expect(created.data.composition.map(({ itemId, kind }) => [itemId, kind])).toEqual([
+        ['jacket-1', 'garment'],
+        ['top-1', 'garment'],
+        ['bottom-1', 'garment'],
+        ['sample:g:ankle-boots', 'catalog'],
+      ])
+
+      signReadUrl.mockClear()
+      const afterDelete = await service.getSavedLook(ACTOR, row.id)
+      expect(afterDelete.data.availabilityStatus).toBe('missing_garment')
+      expect(afterDelete.data.missingGarmentIds).toEqual(['top-1'])
+      expect(afterDelete.data.composition[1]).toMatchObject({
+        itemId: 'top-1',
+        missing: true,
+        imageAccess: null,
+      })
+      expect(signReadUrl).not.toHaveBeenCalledWith(ownedSet[1]!.object_path, 900)
+    })
+
+    it('rejects a foreign or deleted garment in a closet: look with 404', async () => {
+      const { prisma, service } = createHarness()
+      const input = makeClosetLookInput()
+      prisma.garmentItem.findMany.mockResolvedValueOnce([ownedSet[0]!, ownedSet[2]!])
+
+      await expect(service.createSavedLook(ACTOR, input)).rejects.toThrow(
+        NotFoundException
+      )
+      expect(prisma.savedLook.create).not.toHaveBeenCalled()
+    })
+
+    it('rejects a companion without a comfort tag in a closet: look with 404', async () => {
+      const { prisma, service } = createHarness()
+      prisma.garmentItem.findMany.mockResolvedValueOnce([
+        ownedSet[0]!,
+        { ...ownedSet[1]!, comfort_range: null },
+        ownedSet[2]!,
+      ])
+
+      await expect(service.createSavedLook(ACTOR, makeClosetLookInput())).rejects.toThrow(
+        NotFoundException
+      )
+      expect(prisma.savedLook.create).not.toHaveBeenCalled()
+    })
+
+    it('rejects a category mismatch in a closet: look with 404', async () => {
+      const { prisma, service } = createHarness()
+      const input = makeClosetLookInput()
+      prisma.garmentItem.findMany.mockResolvedValueOnce([
+        ownedSet[0]!,
+        { ...ownedSet[1]!, category: 'shoes' },
+        ownedSet[2]!,
+      ])
+
+      await expect(service.createSavedLook(ACTOR, input)).rejects.toThrow(
+        NotFoundException
+      )
+      expect(prisma.savedLook.create).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      {
+        label: 'duplicate category',
+        overrides: { composition: [...COMPLETE, slot(4, 'top', 'top-2')] },
+      },
+      {
+        label: 'duplicate item',
+        overrides: { composition: [...COMPLETE, slot(4, 'accessory', 'top-1')] },
+      },
+      {
+        label: 'anchor not in slot 0',
+        overrides: {
+          composition: [
+            { ...TOP, slotIndex: 0 },
+            { ...JACKET, slotIndex: 1 },
+            BOTTOM,
+            SHOES,
+          ],
+        },
+      },
+      {
+        label: 'unknown catalog slot',
+        overrides: {
+          composition: [
+            JACKET,
+            TOP,
+            BOTTOM,
+            slot(3, 'shoes', 'sample:g:does-not-exist', 'catalog'),
+          ],
+        },
+      },
+      {
+        label: 'no shoes',
+        overrides: { composition: [JACKET, TOP, BOTTOM] },
+      },
+      {
+        label: 'a dress over separates',
+        overrides: { composition: [...COMPLETE, slot(4, 'dress', 'dress-1')] },
+      },
+      {
+        label: 'an id from other pieces',
+        overrides: { lookId: closetLookId([TOP, BOTTOM, SHOES]) },
+      },
+      {
+        label: 'weather junk',
+        overrides: { weather: 'volcanic-ash' },
+      },
+    ])('rejects closet: look with $label as 400', async ({ overrides }) => {
+      const { prisma, service } = createHarness()
+      const input = makeClosetLookInput(overrides)
+
+      await expect(service.createSavedLook(ACTOR, input)).rejects.toThrow(
+        BadRequestException
+      )
+      expect(prisma.garmentItem.findMany).not.toHaveBeenCalled()
+      expect(prisma.savedLook.create).not.toHaveBeenCalled()
+    })
   })
 })

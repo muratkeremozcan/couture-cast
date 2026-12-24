@@ -1,0 +1,162 @@
+# Story CC-9.1 test owner (TEA): Style my closet mobile E2E (text request to saved look).
+# Learning path Step 127: Style my closet from a plain request.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-127-style-my-closet-from-a-plain-request
+#
+# The fresh Maestro user starts with an empty closet, so the flow first captures and tags one
+# owned garment via the existing fixture photo source, then opens Looks > Ideas > Style my closet,
+# requests a look with example gap-filling opted in, saves it, and verifies the saved look detail
+# displays the Style my closet source.
+appId: ${MAESTRO_APP_ID}
+name: 'Style my closet text to saved look'
+tags:
+  - e2e
+  - looks
+  - maestro
+---
+- launchApp:
+    appId: ${MAESTRO_APP_ID}
+    clearState: true
+    stopApp: false
+
+- runFlow: subflows/open-app.yaml
+
+# 1. Seed one tagged owned garment so Style my closet can build a saveable look.
+- runFlow: subflows/open-wardrobe-tab.yaml
+
+- extendedWaitUntil:
+    visible:
+      id: 'garment-capture-open'
+    timeout: 15000
+
+- tapOn:
+    id: 'garment-capture-open'
+    retryTapIfNoChange: true
+
+- extendedWaitUntil:
+    visible:
+      id: 'garment-e2e-fixture-source'
+    timeout: 15000
+
+- tapOn:
+    id: 'garment-e2e-fixture-source'
+
+- extendedWaitUntil:
+    visible:
+      id: 'garment-crop-preview'
+    timeout: 15000
+
+- tapOn:
+    id: 'garment-confirm-image'
+    enabled: true
+
+- extendedWaitUntil:
+    visible:
+      id: 'garment-capture-complete'
+    timeout: 30000
+
+- tapOn:
+    id: 'garment-capture-done'
+
+- extendedWaitUntil:
+    visible:
+      id: 'garment-tagging-modal'
+    timeout: 30000
+
+- tapOn:
+    id: 'garment-tag-category-top'
+
+- scrollUntilVisible:
+    element:
+      id: 'garment-tag-comfort-mild'
+    direction: DOWN
+
+- tapOn:
+    id: 'garment-tag-comfort-mild'
+
+- extendedWaitUntil:
+    visible:
+      id: 'garment-tagging-save'
+      enabled: true
+    timeout: 15000
+
+- tapOn:
+    id: 'garment-tagging-save'
+
+- extendedWaitUntil:
+    notVisible:
+      id: 'garment-tagging-modal'
+    timeout: 15000
+
+# 2. Open Looks > Ideas and launch Style my closet.
+- runFlow: subflows/open-looks-tab.yaml
+
+- extendedWaitUntil:
+    visible:
+      id: 'looks-segment-ideas'
+    timeout: 15000
+
+- tapOn:
+    id: 'looks-segment-ideas'
+    retryTapIfNoChange: true
+
+- scrollUntilVisible:
+    element:
+      id: 'style-closet-open'
+    direction: DOWN
+
+- tapOn:
+    id: 'style-closet-open'
+    retryTapIfNoChange: true
+
+- extendedWaitUntil:
+    visible:
+      id: 'style-closet-panel'
+    timeout: 15000
+
+# 3. Enter a plain-English request, verify the owned look, save it, and open saved detail.
+- tapOn:
+    id: 'style-closet-text'
+
+- inputText: 'dinner outside, no heels, include catalog examples'
+
+- tapOn:
+    id: 'style-closet-submit'
+    retryTapIfNoChange: true
+
+- extendedWaitUntil:
+    visible:
+      id: 'style-closet-look'
+    timeout: 15000
+
+- assertVisible:
+    id: 'style-closet-piece-top'
+
+- scrollUntilVisible:
+    element:
+      id: 'style-closet-save'
+    direction: DOWN
+
+- tapOn:
+    id: 'style-closet-save'
+    retryTapIfNoChange: true
+
+- extendedWaitUntil:
+    visible:
+      text: 'View'
+    timeout: 15000
+
+- tapOn:
+    text: 'View'
+    retryTapIfNoChange: true
+
+- extendedWaitUntil:
+    visible:
+      id: 'saved-look-detail'
+    timeout: 15000
+
+- assertVisible:
+    text: '.*Style my closet.*'
+    label: 'Saved look detail shows the Style my closet source'
+
+- takeScreenshot:
+    path: maestro/artifacts/style-my-closet-saved-detail

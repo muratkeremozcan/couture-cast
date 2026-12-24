@@ -215,6 +215,8 @@ As of December 5, 2026, main includes the SDK 58 upgrade and the December 4 foll
 Use [sprint status](../implementation-artifacts/sprint-status.yaml) for
 story acceptance and the [deployment guide](deployment-guide.md) for the active deploy paths.
 
+- [Step 127](#step-127-style-my-closet-from-a-plain-request) records CC-9.1, in progress.
+  Members describe what they want to wear and get looks from their own closet.
 - [Step 126](#step-126-keep-story-status-and-worker-setup-in-sync) records CC-8.14, done in
   PR #362. The PR quality gate checks story status even for docs changes.
 - [Step 125](#step-125-fit-fashionclip-in-the-hosted-wardrobe-worker) records CC-8.13, done
@@ -18254,3 +18256,59 @@ Tests that cover this step:
 
 - [Story status check](../../scripts/ci/story-status.test.mjs) compares numbered artifacts
   with the tracker and reports mismatches.
+
+## Step 127: Style my closet from a plain request
+
+User/business impact:
+
+A member can say what they want to wear and get a look from clothes they own.
+
+Key takeaways:
+
+- Text becomes data first. The parser returns constraints the member can see and edit, and only
+  the shared rules choose garments. Request text never reaches the saved look, logs or a provider.
+- A tag that is missing is different from a tag that disagrees. Pieces that may break a "no heels"
+  rule stay out until the member allows them.
+- Keep unknown weather unknown. A day outside the 48-hour snapshot shows no forecast, and pieces
+  are not weather checked until the member picks conditions.
+- Read the closet again before a save. The server checks ownership, readiness, categories and the
+  weather value for every `closet:` look id.
+
+Story/Task mapping:
+
+CC-9.1 Style my closet (in progress).
+
+Story reference:
+
+[CC-9.1 Style my closet](../implementation-artifacts/spec-9-1-style-my-closet.md).
+
+Cross-links:
+
+[Step 69, Looks tab](#step-69-looks-tab-for-saved-looks-ideas-and-plans) hosts the entry, and
+Step 87 covers Style this piece, which starts from one garment.
+
+Sequence to follow:
+
+1. Read `parseClosetRequest` and its phrase tests.
+2. Follow `styleCloset` from constraints to issues, notices and looks.
+3. Open the web panel, then the native panel, and compare how each renders the same result.
+4. Read `validateClosetLook` for the checks the server repeats.
+
+Task owner map:
+
+- Request parser: [request.ts](../../packages/utils/src/closet-styling/request.ts).
+- Look selection: [select.ts](../../packages/utils/src/closet-styling/select.ts).
+- Saved payload: [saved.ts](../../packages/utils/src/closet-styling/saved.ts).
+- Web panel:
+  [style-closet-panel.tsx](../../apps/web/src/app/components/looks/style-closet-panel.tsx).
+- Native panel:
+  [style-closet-panel.tsx](../../apps/mobile/src/features/looks/style-closet-panel.tsx).
+- Save checks:
+  [wardrobe-saved-look.service.ts](../../apps/api/src/modules/wardrobe/wardrobe-saved-look.service.ts).
+
+Tests that cover this step:
+
+- [request.spec.ts](../../packages/utils/src/closet-styling/request.spec.ts) covers phrases, typos,
+  negation and dates.
+- [select.spec.ts](../../packages/utils/src/closet-styling/select.spec.ts) covers constraints, swaps
+  and the rule that no look holds an excluded piece.

@@ -143,6 +143,7 @@ export type { GarmentColorFamily } from './garment-color'
 export { findFlatLayComponents, maskGarmentBackground } from './garment-background'
 
 export * from './sample-wardrobe'
+export * from './closet-styling'
 export * from './federated-signin'
 export * from './save-feedback'
 export * from './looks-feed'

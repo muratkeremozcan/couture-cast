@@ -1,0 +1,256 @@
+// Story CC-9.1 test owner (TEA): native Style my closet panel behavior, races, and save.
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { type ClosetInventoryItem } from '@couture/utils'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { userEvent } from 'vitest/browser'
+import i18n, { initI18n } from '@/src/lib/i18n'
+import {
+  mobileApplicationUserId,
+  mobileIdentityEpoch,
+  setMobileAccessTokenResolver,
+  setMobileApplicationUserId,
+} from '@/src/lib/mobile-auth'
+import type * as MobileApi from '@/src/lib/api-client'
+import type * as SavedLooks from '@/src/lib/saved-looks'
+import type * as PreviewParts from '../preview/guest-preview-parts'
+import { StyleClosetEntry } from './style-closet-panel'
+
+const MEMBER_A = 'native-member-a'
+const MEMBER_B = 'native-member-b'
+const FUTURE = '2099-01-01T00:00:00.000Z'
+let restoreToken: (() => void) | undefined
+
+const mocks = vi.hoisted(() => ({
+  garments:
+    vi.fn<(token: string, signal?: AbortSignal) => Promise<ClosetInventoryItem[]>>(),
+  forecast: vi.fn(),
+  create: vi.fn(),
+  remove: vi.fn(),
+  notify: vi.fn(),
+  push: vi.fn(),
+}))
+
+vi.mock('expo-router', () => ({ router: { push: mocks.push } }))
+vi.mock('expo-localization', () => ({
+  getLocales: () => [{ languageTag: 'en-US', languageCode: 'en', regionCode: 'US' }],
+}))
+vi.mock('@/src/lib/wardrobe', () => ({ listGarmentsFromMobile: mocks.garments }))
+vi.mock('@/src/lib/api-client', async (importOriginal) => ({
+  ...(await importOriginal<typeof MobileApi>()),
+  createMobileApiClient: () => ({ apiV1RitualGet: mocks.forecast }),
+}))
+vi.mock('@/src/lib/saved-looks', async (importOriginal) => ({
+  ...(await importOriginal<typeof SavedLooks>()),
+  createSavedLookFromMobile: mocks.create,
+  deleteSavedLookFromMobile: mocks.remove,
+  notifyMobileSavedLooksChanged: mocks.notify,
+}))
+vi.mock('../preview/guest-preview-parts', async (importOriginal) => ({
+  ...(await importOriginal<typeof PreviewParts>()),
+  SampleGarmentArt: () => null,
+}))
+
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((ok, fail) => {
+    resolve = ok
+    reject = fail
+  })
+  return { promise, resolve, reject }
+}
+
+function piece(
+  id: string,
+  category: ClosetInventoryItem['category'],
+  overrides: Partial<ClosetInventoryItem> = {}
+): ClosetInventoryItem {
+  return {
+    id,
+    status: 'ready',
+    retentionStatus: 'active',
+    category,
+    comfortRange: 'mild',
+    subtype: null,
+    material: null,
+    colorFamily: null,
+    imageAccess: { url: `https://photos.example/${id}.png`, expiresAt: FUTURE },
+    ...overrides,
+  }
+}
+
+function baseCloset(): ClosetInventoryItem[] {
+  return [
+    piece('g-jacket-black', 'outerwear', {
+      colorFamily: 'black',
+      subtype: 'moto-jacket',
+    }),
+    piece('g-top', 'top', { colorFamily: 'white' }),
+    piece('g-bottom', 'bottom', { colorFamily: 'black' }),
+    piece('g-boots', 'shoes', { colorFamily: 'black', subtype: 'ankle-boots' }),
+    piece('g-heels-untagged', 'shoes', { colorFamily: 'black', subtype: null }),
+  ]
+}
+
+function entry() {
+  const owner = mobileApplicationUserId()!
+  const epoch = mobileIdentityEpoch()
+  return <StyleClosetEntry key={epoch} owner={owner} epoch={epoch} />
+}
+
+async function openPanel() {
+  const view = render(entry())
+  await userEvent.click(screen.getByTestId('style-closet-open'))
+  await screen.findByTestId('style-closet-panel')
+  return view
+}
+
+async function ask(text: string) {
+  const input = screen.getByTestId('style-closet-text')
+  await userEvent.clear(input)
+  await userEvent.type(input, text)
+  await userEvent.click(screen.getByTestId('style-closet-submit'))
+}
+
+beforeAll(async () => {
+  await initI18n()
+})
+
+beforeEach(async () => {
+  await i18n.changeLanguage('en-US')
+  restoreToken = setMobileAccessTokenResolver(() => 'mobile-fixture-token')
+  setMobileApplicationUserId(MEMBER_A)
+  mocks.garments.mockReset().mockResolvedValue(baseCloset())
+  mocks.forecast.mockReset().mockRejectedValue(new Error('No forecast'))
+  mocks.create.mockReset().mockResolvedValue({ id: 'saved-m1', revision: 1 })
+  mocks.remove.mockReset().mockResolvedValue(undefined)
+  mocks.notify.mockReset()
+  mocks.push.mockReset()
+})
+
+afterEach(async () => {
+  restoreToken?.()
+  setMobileApplicationUserId(null)
+  await i18n.changeLanguage('en-US')
+})
+
+describe('CC-9.1 native StyleClosetPanel', () => {
+  it('ST-A1 & save privacy: keeps black jacket, holds out untagged shoes, and omits request text on save', async () => {
+    await openPanel()
+    await ask('Dinner outside, use my black jacket, no heels')
+
+    const look = await screen.findByTestId('style-closet-look')
+    expect(screen.getByTestId('style-closet-notice-held-out')).toBeInTheDocument()
+    expect(within(look).getByTestId('style-closet-role-outerwear')).toHaveTextContent(
+      'Yours'
+    )
+
+    await userEvent.click(within(look).getByTestId('style-closet-save'))
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1))
+
+    const [payload] = mocks.create.mock.calls[0]!
+    expect(payload.lookId).toMatch(/^closet:/)
+    expect(payload.anchorGarmentId).toBe('g-jacket-black')
+    expect(JSON.stringify(payload)).not.toContain('Dinner outside')
+  })
+
+  it('ST-A2, ST-A3 & ST-A4: handles two jackets, partial missing shoes + catalog opt-in, unused words, and weather conflict', async () => {
+    // ST-A2: two black jackets -> choose
+    mocks.garments.mockResolvedValueOnce([
+      ...baseCloset(),
+      piece('g-jacket-black-2', 'outerwear', {
+        colorFamily: 'black',
+        subtype: 'blazer',
+      }),
+    ])
+    const chooseView = await openPanel()
+    await ask('use my black jacket')
+    expect(await screen.findByTestId('style-closet-issue-choose')).toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('style-closet-choose-g-jacket-black-2'))
+    expect(
+      (await screen.findAllByTestId('style-closet-look')).length
+    ).toBeGreaterThanOrEqual(1)
+    chooseView.unmount()
+
+    // ST-A3 + ST-A4 + unused words: no shoes, missing forecast, Chicago unused, catalog toggle
+    mocks.garments.mockResolvedValue(
+      baseCloset().filter((item) => item.category !== 'shoes')
+    )
+    await openPanel()
+    await ask('use my black jacket in Chicago')
+    expect(await screen.findByTestId('style-closet-unused')).toHaveTextContent('chicago')
+    expect(
+      screen.getByTestId('style-closet-notice-forecast-unavailable')
+    ).toBeInTheDocument()
+    expect(screen.getByTestId('style-closet-missing')).toBeInTheDocument()
+    expect(screen.queryByTestId('style-closet-save')).toBeNull()
+
+    await userEvent.click(screen.getByTestId('style-closet-catalog'))
+    await waitFor(() =>
+      expect(screen.getAllByTestId('style-closet-save').length).toBeGreaterThanOrEqual(1)
+    )
+    expect(screen.getAllByTestId('style-closet-role-shoes')[0]).toHaveTextContent(
+      'Example, not in your closet'
+    )
+  })
+
+  it('blocks save when the closet changed and drops late/stale reads (ST-A9)', async () => {
+    // Closet changes before save completes -> save blocked
+    mocks.garments
+      .mockResolvedValueOnce(baseCloset())
+      .mockResolvedValueOnce(baseCloset().filter((item) => item.id !== 'g-boots'))
+    const changedView = await openPanel()
+    await ask('use my black jacket, no heels')
+    const look = await screen.findByTestId('style-closet-look')
+    await userEvent.click(within(look).getByTestId('style-closet-save'))
+    await waitFor(() => expect(mocks.garments).toHaveBeenCalledTimes(2))
+    expect(mocks.create).not.toHaveBeenCalled()
+    expect(await screen.findByText(/Your closet changed/i)).toBeInTheDocument()
+    changedView.unmount()
+
+    // Late read after account change + overlapping read ordering
+    const staleA = deferred<ClosetInventoryItem[]>()
+    const freshB = deferred<ClosetInventoryItem[]>()
+    mocks.garments
+      .mockReset()
+      .mockReturnValueOnce(staleA.promise)
+      .mockReturnValueOnce(freshB.promise)
+
+    const raceView = await openPanel()
+    await waitFor(() => expect(mocks.garments).toHaveBeenCalledTimes(1))
+
+    act(() => {
+      setMobileApplicationUserId(null)
+      setMobileApplicationUserId(MEMBER_B)
+    })
+    raceView.rerender(entry())
+    await userEvent.click(screen.getByTestId('style-closet-open'))
+    await screen.findByTestId('style-closet-panel')
+    await waitFor(() => expect(mocks.garments).toHaveBeenCalledTimes(2))
+
+    await act(async () => {
+      freshB.resolve([
+        piece('b-top', 'top', { colorFamily: 'blue' }),
+        piece('b-bottom', 'bottom', { colorFamily: 'black' }),
+        piece('b-boots', 'shoes', { subtype: 'ankle-boots' }),
+      ])
+      await freshB.promise
+    })
+    await act(async () => {
+      staleA.resolve(baseCloset())
+      await staleA.promise
+    })
+
+    await ask('use my black jacket')
+    // Member B owns no black jacket; Member A's stale closet must not leak in
+    expect(await screen.findByTestId('style-closet-issue-not-owned')).toBeInTheDocument()
+  })
+
+  it('hides the text box in non-English locales', async () => {
+    await i18n.changeLanguage('fr-CA')
+    await openPanel()
+
+    expect(screen.queryByTestId('style-closet-text')).toBeNull()
+    expect(screen.getByTestId('style-closet-controls')).toBeInTheDocument()
+  })
+})

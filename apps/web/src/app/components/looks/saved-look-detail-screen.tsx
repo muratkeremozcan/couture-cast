@@ -16,10 +16,14 @@ import type {
   SavedLookContract,
 } from '@couture/api-client/contracts/http'
 import {
+  closetWeatherLabel,
   createAnnouncementToken,
   formatTodayWornOn,
+  getClosetStylingStrings,
   getGuestPreviewStrings,
   getTodayOutfitStrings,
+  isClosetExampleWeather,
+  isClosetLookId,
   isOfflineError,
   parseLooksFilter,
   SAMPLE_CATALOG,
@@ -138,6 +142,10 @@ function SlotRow({
       </span>
     )
   }
+  if (isClosetLookId(look.lookId) && !slot.missing) {
+    const roles = getClosetStylingStrings(i18n.language)
+    label = `${label} · ${slot.kind === 'garment' ? roles.owned : roles.example}`
+  }
   return (
     <li
       data-testid={`saved-look-slot-${slot.slotIndex}`}
@@ -157,16 +165,22 @@ function SavedLookSummary({ look }: { look: SavedLookContract }) {
     useSuspense: false,
   })
   const samples = getGuestPreviewStrings(i18n.language)
-  const weather = look.wornOn
-    ? t(`home.today.conditions.${look.weather}`)
-    : (samples.values.weather[look.weather as SampleWeatherKey] ?? look.weather)
-  const source = look.wornOn
-    ? getTodayOutfitStrings(i18n.language).source
-    : t(
-        look.source === 'style_piece'
-          ? 'savedLooks.sourceStylePiece'
-          : 'savedLooks.sourceHomeSample'
-      )
+  const isClosetLook = isClosetLookId(look.lookId)
+  let weather: string
+  if (isClosetLook && isClosetExampleWeather(look.weather))
+    weather = closetWeatherLabel(look.weather, i18n.language)
+  else if (isClosetLook || look.wornOn)
+    weather = t(`home.today.conditions.${look.weather}`)
+  else weather = samples.values.weather[look.weather as SampleWeatherKey] ?? look.weather
+  let source: string
+  if (look.wornOn) source = getTodayOutfitStrings(i18n.language).source
+  else if (isClosetLook) source = getClosetStylingStrings(i18n.language).title
+  else
+    source = t(
+      look.source === 'style_piece'
+        ? 'savedLooks.sourceStylePiece'
+        : 'savedLooks.sourceHomeSample'
+    )
   return (
     <p className="text-sm text-ink-soft">
       {weather} · {source}

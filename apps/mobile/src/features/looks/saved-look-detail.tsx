@@ -33,10 +33,14 @@ import type {
   SavedLookContract,
 } from '@couture/api-client/contracts/http'
 import {
+  closetWeatherLabel,
   createAnnouncementToken,
   formatTodayWornOn,
+  getClosetStylingStrings,
   getGuestPreviewStrings,
   getTodayOutfitStrings,
+  isClosetExampleWeather,
+  isClosetLookId,
   isOfflineError,
   SAMPLE_CATALOG,
   sampleGarmentText,
@@ -416,8 +420,18 @@ function MemberSavedLookDetail({
     leaveRemovedLook()
   }
 
-  const renderSlot = (lookId: string, slot: Slot, isToday: boolean) => {
+  const renderSlot = (look: SavedLookContract, slot: Slot) => {
+    const lookId = look.id
+    const isToday = Boolean(look.wornOn)
     const key = `${slot.slotIndex}-${slot.itemId}`
+    // Story CC-9.1: a closet look says which pieces are the member's and which are examples.
+    const roles = isClosetLookId(look.lookId)
+      ? getClosetStylingStrings(i18n.language)
+      : null
+    const withRole = (label: string) =>
+      roles
+        ? `${label} · ${slot.kind === 'garment' ? roles.owned : roles.example}`
+        : label
     const categoryLabel = samples.values.category[slot.category]
     if (slot.kind === 'catalog') {
       const catalogItem = CATALOG_BY_ID.get(slot.itemId)
@@ -431,7 +445,7 @@ function MemberSavedLookDetail({
           style={[styles.slotChip, { borderColor: colors.lineStrong }]}
         >
           {catalogItem ? <SampleGarmentArt garment={catalogItem} size={24} /> : null}
-          <Text style={[styles.slotText, { color: colors.ink }]}>{label}</Text>
+          <Text style={[styles.slotText, { color: colors.ink }]}>{withRole(label)}</Text>
         </View>
       )
     }
@@ -489,9 +503,11 @@ function MemberSavedLookDetail({
           </View>
         )}
         <Text style={[styles.slotText, { color: colors.ink }]}>
-          {photoUsable
-            ? categoryLabel
-            : `${categoryLabel} · ${t('savedLooks.photoUnavailable')}`}
+          {withRole(
+            photoUsable
+              ? categoryLabel
+              : `${categoryLabel} · ${t('savedLooks.photoUnavailable')}`
+          )}
         </Text>
       </View>
     )
@@ -533,7 +549,7 @@ function MemberSavedLookDetail({
             }))}
           />
           <View style={styles.slotsRow}>
-            {slots.map((slot) => renderSlot(look.id, slot, Boolean(look.wornOn)))}
+            {slots.map((slot) => renderSlot(look, slot))}
           </View>
         </View>
         <WearLogControl
@@ -608,16 +624,21 @@ function DetailHeader({ look }: { look: SavedLookContract }) {
   const { t, i18n } = useTranslation()
   const { colors } = useTokens()
   const samples = getGuestPreviewStrings(i18n.language)
-  const weather = look.wornOn
-    ? t(`hero.conditions.${look.weather}`)
-    : (samples.values.weather[look.weather as SampleWeatherKey] ?? look.weather)
-  const source = look.wornOn
-    ? getTodayOutfitStrings(i18n.language).source
-    : t(
-        look.source === 'style_piece'
-          ? 'savedLooks.sourceStylePiece'
-          : 'savedLooks.sourceHomeSample'
-      )
+  const isClosetLook = isClosetLookId(look.lookId)
+  let weather: string
+  if (isClosetLook && isClosetExampleWeather(look.weather))
+    weather = closetWeatherLabel(look.weather, i18n.language)
+  else if (isClosetLook || look.wornOn) weather = t(`hero.conditions.${look.weather}`)
+  else weather = samples.values.weather[look.weather as SampleWeatherKey] ?? look.weather
+  let source: string
+  if (look.wornOn) source = getTodayOutfitStrings(i18n.language).source
+  else if (isClosetLook) source = getClosetStylingStrings(i18n.language).title
+  else
+    source = t(
+      look.source === 'style_piece'
+        ? 'savedLooks.sourceStylePiece'
+        : 'savedLooks.sourceHomeSample'
+    )
   const date = look.wornOn ? ` · ${formatTodayWornOn(look.wornOn, i18n.language)}` : ''
   return (
     <>

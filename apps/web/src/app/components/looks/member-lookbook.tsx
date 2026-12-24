@@ -68,6 +68,7 @@ import { SaveActionButton } from '../save-feedback'
 import { useSectionSnapshot } from '../screen-gate'
 import { StyleDayControls } from '../style-profile-controls'
 import { savedLookHref } from './looks-address'
+import { StyleClosetEntry } from './style-closet-panel'
 
 function useLookbookWeather(owner: string, scope: string) {
   const { restored, beginRead, remember } = useSectionSnapshot<SampleWeatherKey>(
@@ -504,6 +505,7 @@ export function MemberLookbook({
             onInteract={markEdited}
           />
         </fieldset>
+        <StyleClosetEntry owner={owner} scope={scope} />
         {newIdeas && (
           <button
             type="button"

@@ -77,6 +77,7 @@ import { useTokens } from '@/src/theme/tokens'
 import { PreviewButton } from '../preview/guest-preview-parts'
 import { StyleDayControls } from '../preview/style-profile-controls'
 import { savedLookRoute } from './looks-routes'
+import { StyleClosetEntry } from './style-closet-panel'
 
 const MAX_SAVE_ATTEMPTS = 32
 type SaveAttempt = {
@@ -551,6 +552,7 @@ export function MemberLookbook({
           disabled={busy}
           onInteract={markEdited}
         />
+        <StyleClosetEntry owner={owner} epoch={epoch} />
         {newIdeas && (
           <PreviewButton
             testID="lookbook-new-ideas"

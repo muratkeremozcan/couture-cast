@@ -1,5 +1,6 @@
 // Learning path Step 80: AI-written look ideas.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-80-ai-written-look-ideas
+import type { ReactNode } from 'react'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import { createMemberLookbook, createStyleProfileStore } from '@couture/utils'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -44,7 +45,10 @@ vi.mock('@/src/lib/sample-recipe-storage', async (importOriginal) => ({
   sampleRecipeStorage: () =>
     Promise.resolve({ read: () => null, write: vi.fn(), remove: vi.fn() }),
 }))
-vi.mock('@/components/save-feedback', () => ({ SaveActionButton: () => null }))
+vi.mock('@/components/save-feedback', () => ({
+  SaveActionButton: () => null,
+  SaveFeedbackProvider: ({ children }: { children?: ReactNode }) => children ?? null,
+}))
 vi.mock('../preview/style-profile-controls', () => ({ StyleDayControls: () => null }))
 vi.mock('../preview/guest-preview-parts', async (importOriginal) => ({
   ...(await importOriginal<typeof PreviewParts>()),

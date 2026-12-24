@@ -30,7 +30,7 @@
 # - Dev moves story to 'review', SM/Code-Review validates, then Dev moves to 'done'
 
 generated: 2026-07-07
-last_updated: 2026-12-04
+last_updated: 2026-12-24
 project: couture-cast
 project_key: couture-cast
 tracking_system: file-system
@@ -186,3 +186,9 @@ development_status:
   8-14-docs-status-consistency: done
   8-15-actions-cache-budget: done
   8-16-count-plural-forms: done
+
+  # Epic 9: Closet-first styling and import
+  # Created 2026-12-24 from spec-closet-first-styling.md and spec-closet-import-expansion.md.
+  epic-9: contexted
+  9-1-style-my-closet: review
+  9-2-import-review-and-save: backlog
