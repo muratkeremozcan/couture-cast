@@ -581,4 +581,150 @@ describe('CC-9.2 shared closet import review', () => {
     expect(onComplete).toHaveBeenCalledOnce()
     expect(capture.state).toEqual(closed)
   })
+
+  it('[P0] [9.2-EXPIRE] reports the saved piece and closes when a partial answer lands late', async () => {
+    const { capture, open, fetch, onCommitted, onComplete } = harness()
+    await open(shirt, jeans)
+    await vi.advanceTimersByTimeAsync(lifetime - 1000)
+    const response = deferred<Response>()
+    fetch.mockReturnValueOnce(response.promise)
+    const saving = capture.save()
+    await vi.advanceTimersByTimeAsync(1000)
+
+    response.resolve(
+      answer(savedRow(shirt.id), failedRow(jeans.id, 'IMPORT_SAVE_FAILED'))
+    )
+    await saving
+    expect(onCommitted).toHaveBeenCalledExactlyOnceWith(
+      garment(shirt.id),
+      'synthetic-bearer'
+    )
+    expect(onComplete).not.toHaveBeenCalled()
+    expect(capture.state).toEqual({ ...closed, error: 'expired' })
+  })
+
+  it('[P0] [9.2-EXPIRE] reports the expiry when a save fails after the deadline', async () => {
+    const { capture, open, fetch, onCommitted } = harness()
+    await open(shirt)
+    await vi.advanceTimersByTimeAsync(lifetime - 1000)
+    const response = deferred<Response>()
+    fetch.mockReturnValueOnce(response.promise)
+    const saving = capture.save()
+    await vi.advanceTimersByTimeAsync(1000)
+
+    response.resolve(Response.json({}, { status: 500 }))
+    await saving
+    expect(capture.state).toEqual({ ...closed, error: 'expired' })
+    expect(onCommitted).not.toHaveBeenCalled()
+  })
+
+  it('[P0] [9.2-EXPIRE] shows no pieces from a draft that arrives expired', async () => {
+    const { capture, fetch, notify } = harness()
+    fetch.mockResolvedValueOnce(draft([shirt], fixedTime))
+    await capture.open(member, 'fixture')
+    expect(capture.state).toEqual({ ...closed, error: 'expired' })
+    expect(notify).not.toHaveBeenCalledWith(expect.objectContaining({ phase: 'review' }))
+  })
+
+  it('[P0] [9.2-REVIEW] asks to try again when the review request never gets an answer', async () => {
+    const { capture, fetch } = harness()
+    fetch.mockRejectedValueOnce(new TypeError('offline'))
+    await capture.open(member, 'fixture')
+    expect(capture.state).toEqual({ ...closed, error: 'unavailable' })
+  })
+
+  it('[P0] [9.2-RACE] discards the draft without a notice when its screen is gone', async () => {
+    const { capture, open, notify } = harness()
+    await open(shirt)
+    notify.mockClear()
+    capture.reset(false)
+    expect(capture.state).toEqual(closed)
+    expect(notify).not.toHaveBeenCalled()
+  })
+
+  it('[P0] [9.2-RACE] ignores an edit while a save is under way', async () => {
+    const { capture, open, fetch, notify } = harness()
+    await open(shirt, owned)
+    const response = deferred<Response>()
+    fetch.mockReturnValueOnce(response.promise)
+    const saving = capture.save()
+    const during = capture.state
+    expect(during).toMatchObject({
+      phase: 'saving',
+      rows: [{ status: 'sending' }, { status: 'editing' }],
+    })
+    notify.mockClear()
+    capture.setSelected(owned.id, true)
+    capture.remove(owned.id)
+    expect(capture.state).toBe(during)
+    expect(notify).not.toHaveBeenCalled()
+
+    response.resolve(answer(savedRow(shirt.id)))
+    await saving
+    expect(capture.state).toEqual(closed)
+  })
+
+  it('[P0] [9.2-RACE] stays closed when a save fails after cancel', async () => {
+    const { capture, open, fetch, notify } = harness()
+    await open(shirt)
+    const response = deferred<Response>()
+    fetch.mockReturnValueOnce(response.promise)
+    const saving = capture.save()
+    capture.reset()
+    notify.mockClear()
+    response.resolve(Response.json({}, { status: 500 }))
+    await saving
+    expect(capture.state).toEqual(closed)
+    expect(notify).not.toHaveBeenCalled()
+  })
+
+  it('[P1] [9.2-NOIMG] leaves a pictured piece alone when a photo is refused', async () => {
+    const { capture, open } = harness()
+    await open(shirt)
+    const [before] = capture.state.rows
+    capture.rejectPhoto(shirt.id)
+    expect(capture.state.rows).toEqual([before])
+  })
+
+  it('[P1] [9.2-NOIMG] never reads a photo for a removed piece', async () => {
+    const { capture, open } = harness()
+    await open(shirt, scarf)
+    capture.remove(scarf.id)
+    const read = vi.fn(() => Promise.resolve(photo))
+    await capture.addPhoto(scarf.id, read)
+    expect(read).not.toHaveBeenCalled()
+    expect(capture.state.rows).toHaveLength(1)
+  })
+
+  it('[P0] [9.2-LOST] leaves an unsent piece open after a lost answer', async () => {
+    const { capture, open, fetch, sent } = harness()
+    await open(shirt, owned)
+    fetch.mockRejectedValueOnce(new TypeError('offline'))
+    await capture.save()
+    expect(capture.state).toMatchObject({
+      phase: 'retry',
+      rows: [{ status: 'unresolved' }, { status: 'editing', selected: false }],
+    })
+
+    fetch.mockResolvedValueOnce(answer(savedRow(shirt.id)))
+    await capture.save()
+    expect(sent(2).map(({ id }) => id)).toEqual([shirt.id])
+  })
+
+  it('[P0] [9.2-RETRY] asks again about a sent piece the answer leaves out', async () => {
+    const { capture, open, fetch, sent, onComplete } = harness()
+    await open(shirt, jeans)
+    fetch.mockResolvedValueOnce(answer(savedRow(shirt.id)))
+    await capture.save()
+    expect(capture.state).toMatchObject({
+      phase: 'retry',
+      rows: [{ status: 'saved' }, { id: jeans.id, status: 'unresolved' }],
+    })
+    expect(onComplete).not.toHaveBeenCalled()
+
+    fetch.mockResolvedValueOnce(answer(savedRow(jeans.id)))
+    await capture.save()
+    expect(sent(2)).toEqual([sent(1)[1]])
+    expect(onComplete).toHaveBeenCalledOnce()
+  })
 })
