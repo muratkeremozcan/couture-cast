@@ -131,6 +131,14 @@ export {
   FlatLayCapture,
   type FlatLayCaptureState,
 } from './flat-lay-capture'
+export {
+  createClosetImportClient,
+  ClosetImportCapture,
+  isClosetImportRowOpen,
+  type ClosetImportError,
+  type ClosetImportRow,
+  type ClosetImportState,
+} from './closet-import-capture'
 export { createTripsClient, TripsPlan } from './trips-client'
 
 export { outfitFigureMediaRequest } from './outfit-figure-media'

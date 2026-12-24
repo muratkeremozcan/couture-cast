@@ -4,7 +4,11 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import { flatLayStrings, getGuestPreviewStrings } from '@couture/utils'
+import {
+  closetImportStrings,
+  flatLayStrings,
+  getGuestPreviewStrings,
+} from '@couture/utils'
 import {
   createFlatLayClient,
   FlatLayCapture,
@@ -33,6 +37,11 @@ import {
 import { AccessibleModal } from './accessible-modal'
 import { WebGarmentPhotoBatch } from './garment-photo-batch'
 import { FlatLayPicker, FlatLayReviewGrid } from './flat-lay-capture'
+import {
+  ClosetImportEntry,
+  ClosetImportReviewList,
+  useClosetImport,
+} from './closet-import'
 import { resolveWebApiBaseUrl } from '../../lib/api-client'
 import { readStorage, WEB_ACCESS_TOKEN_STORAGE_KEY } from '../../lib/browser-persistence'
 
@@ -177,25 +186,38 @@ function SourceStep({
 
 function CaptureSource({
   flatLay,
+  closetImport,
   state,
   onClose,
   resetBatchRef,
   onFlatLayPickerOpen,
+  onImportOpen,
   onBatchPickerOpen,
   onBatchGarmentCommitted,
   uploadGarment,
   source,
 }: {
   flatLay: FlatLayCapture
+  closetImport: ReturnType<typeof useClosetImport>
   state: FlatLayCaptureState
   onClose: () => void
   resetBatchRef: React.RefObject<(() => void) | null>
   onFlatLayPickerOpen: () => void
+  onImportOpen: () => void
   onBatchPickerOpen: () => void
   onBatchGarmentCommitted: GarmentCaptureModalProps['onBatchGarmentCommitted']
   uploadGarment: NonNullable<GarmentCaptureModalProps['uploadGarment']>
   source: React.ComponentProps<typeof SourceStep>
 }) {
+  if (closetImport.state.phase !== 'closed') {
+    return (
+      <ClosetImportReviewList
+        state={closetImport.state}
+        capture={closetImport.capture}
+        onClose={onClose}
+      />
+    )
+  }
   if (state.phase !== 'source') {
     return <FlatLayReviewGrid state={state} capture={flatLay} onClose={onClose} />
   }
@@ -210,22 +232,28 @@ function CaptureSource({
     >
       <SourceStep
         {...source}
-        flatLayPicker={<FlatLayPicker capture={flatLay} onOpen={onFlatLayPickerOpen} />}
+        flatLayPicker={
+          <>
+            <FlatLayPicker capture={flatLay} onOpen={onFlatLayPickerOpen} />
+            <ClosetImportEntry {...closetImport} onOpen={onImportOpen} />
+          </>
+        }
       />
     </WebGarmentPhotoBatch>
   )
 }
 
-function captureErrorMessage(
+/** A review's own refusal first, then the error of the camera, picker or upload. */
+function captureErrorMessage<K extends string>(
   t: TFunction,
-  copy: ReturnType<typeof flatLayStrings>,
-  flatLayError: FlatLayCaptureState['error'],
+  copy: Record<Exclude<K, 'signedOut' | 'consentRequired'>, string>,
+  reviewError: K | undefined,
   error: CaptureErrorKey | null
 ) {
-  if (flatLayError === 'signedOut' || flatLayError === 'consentRequired') {
-    return t(`wardrobe.capture.errors.${flatLayError}`)
+  if (reviewError === 'signedOut' || reviewError === 'consentRequired') {
+    return t(`wardrobe.capture.errors.${reviewError}`)
   }
-  if (flatLayError) return copy[flatLayError]
+  if (reviewError) return copy[reviewError as Exclude<K, 'signedOut' | 'consentRequired'>]
   return error ? t(`wardrobe.capture.errors.${error}`) : null
 }
 
@@ -491,6 +519,12 @@ export function GarmentCaptureModal({
       )
   )
   useEffect(() => () => flatLay.reset(false), [flatLay])
+  const closetImport = useClosetImport(isOpen, {
+    onCommitted: onBatchGarmentCommitted,
+    onComplete: onClose,
+  })
+  const { capture: importCapture, state: importState } = closetImport
+  const importCopy = closetImportStrings(i18n.language)
   const [isDiscarding, setIsDiscarding] = useState(false)
   const keepEditing = useRef<HTMLButtonElement>(null)
   const confirmCrop = useRef<HTMLButtonElement>(null)
@@ -561,6 +595,7 @@ export function GarmentCaptureModal({
 
   const resetCapture = useCallback(() => {
     flatLay.reset()
+    importCapture.reset()
     resetBatchRef.current?.()
     cancelCapture()
     restoreCropFocus.current = false
@@ -570,7 +605,7 @@ export function GarmentCaptureModal({
     setErrorKey(null)
     setUploadProgress(0)
     setUploadState('')
-  }, [cancelCapture, flatLay])
+  }, [cancelCapture, flatLay, importCapture])
   // Round 5 account epoch: the camera, the picked photo and its upload belong to the account
   // signed in when the camera or picker opened; any account change drops them.
   useUploadSessionChange(resetCapture)
@@ -584,6 +619,7 @@ export function GarmentCaptureModal({
 
   const handleStartCamera = async () => {
     flatLay.reset()
+    importCapture.reset()
     setErrorKey(null)
     const session = currentUploadSession()
     const epoch = ++captureEpoch.current
@@ -636,6 +672,7 @@ export function GarmentCaptureModal({
 
   const handleFilePickerOpen = () => {
     flatLay.reset()
+    importCapture.reset()
     pickerSessionRef.current = {
       session: currentUploadSession(),
       epoch: captureEpoch.current,
@@ -743,7 +780,11 @@ export function GarmentCaptureModal({
       }}
       titleId="garment-capture-title"
       title={
-        flatLayState.phase === 'source' ? t('wardrobe.capture.title') : flatLayCopy.review
+        importState.phase !== 'closed'
+          ? importCopy.review
+          : flatLayState.phase === 'source'
+            ? t('wardrobe.capture.title')
+            : flatLayCopy.review
       }
       invokingElementRef={invokingElementRef}
       closeLabel={t('wardrobe.capture.close')}
@@ -754,7 +795,10 @@ export function GarmentCaptureModal({
             })
           : null
       }
-      errorMessage={captureErrorMessage(t, flatLayCopy, flatLayState.error, errorKey)}
+      errorMessage={
+        captureErrorMessage(t, importCopy, importState.error, null) ??
+        captureErrorMessage(t, flatLayCopy, flatLayState.error, errorKey)
+      }
     >
       {step === 'source' && (
         <CaptureSource
@@ -762,13 +806,22 @@ export function GarmentCaptureModal({
           state={flatLayState}
           onClose={handleClose}
           resetBatchRef={resetBatchRef}
+          closetImport={closetImport}
           onFlatLayPickerOpen={() => {
+            importCapture.reset()
+            resetBatchRef.current?.()
+            cancelCapture()
+            setErrorKey(null)
+          }}
+          onImportOpen={() => {
+            flatLay.reset()
             resetBatchRef.current?.()
             cancelCapture()
             setErrorKey(null)
           }}
           onBatchPickerOpen={() => {
             flatLay.reset()
+            importCapture.reset()
             cancelCapture()
             setErrorKey(null)
           }}

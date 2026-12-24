@@ -33,9 +33,9 @@ import {
 import { WardrobeObjectDeletionOutbox } from './wardrobe-object-deletion.outbox'
 import { isOwnGarmentObject, objectExtensionFor } from './wardrobe-upload-paths'
 import {
-  FLAT_LAY_RESERVATION_PREFIX,
+  REVIEWED_RESERVATION_PREFIXES,
   ambiguousPublicationHorizon,
-  isFlatLayReservation,
+  isReviewedReservation,
   publicationCleanupHorizon,
   staleClaimCutoff,
 } from './wardrobe-publication'
@@ -230,14 +230,22 @@ export class WardrobeRetentionService {
   async purgeExpiredAndDeletedGarments(): Promise<void> {
     const now = new Date()
     const abandonedBefore = new Date(now.getTime() - ABANDONED_UPLOAD_RETENTION_MS)
-    const expiredFlatLay: Prisma.GarmentItemWhereInput = {
+    const expiredReview: Prisma.GarmentItemWhereInput = {
       upload_status: 'pending_upload',
-      upload_idempotency_key: { startsWith: FLAT_LAY_RESERVATION_PREFIX },
       upload_expires_at: { lte: now },
-      OR: [
-        { publish_attempt_id: null },
-        { publish_started_at: null },
-        { publish_started_at: { lte: staleClaimCutoff(now) } },
+      AND: [
+        {
+          OR: REVIEWED_RESERVATION_PREFIXES.map((prefix) => ({
+            upload_idempotency_key: { startsWith: prefix },
+          })),
+        },
+        {
+          OR: [
+            { publish_attempt_id: null },
+            { publish_started_at: null },
+            { publish_started_at: { lte: staleClaimCutoff(now) } },
+          ],
+        },
       ],
     }
     const candidates = await this.prisma.garmentItem.findMany({
@@ -251,7 +259,7 @@ export class WardrobeRetentionService {
             created_at: { lte: abandonedBefore },
             upload_expires_at: { lte: now },
           },
-          expiredFlatLay,
+          expiredReview,
         ],
       },
       orderBy: { created_at: 'asc' },
@@ -259,15 +267,15 @@ export class WardrobeRetentionService {
     })
 
     for (const garment of candidates) {
-      const flatLay = isFlatLayReservation(garment.upload_idempotency_key)
+      const reviewed = isReviewedReservation(garment.upload_idempotency_key)
       const claimed = await this.prisma.garmentItem.updateMany({
         where: {
           id: garment.id,
           retention_status: { not: 'legal_hold' },
-          // A flat-lay publish may have succeeded since the candidate read.
-          ...(flatLay && {
+          // A reviewed publish may have succeeded since the candidate read.
+          ...(reviewed && {
             retention_purged_at: null,
-            OR: [{ retention_status: 'deletion_pending' }, expiredFlatLay],
+            OR: [{ retention_status: 'deletion_pending' }, expiredReview],
           }),
         },
         data: {
@@ -276,7 +284,7 @@ export class WardrobeRetentionService {
           deletion_requested_at: garment.deletion_requested_at ?? now,
         },
       })
-      if (flatLay && claimed.count === 0) continue
+      if (reviewed && claimed.count === 0) continue
       if (claimed.count === 1) {
         await this.invalidateRitualCache(garment.user_id, garment.id)
       }
@@ -766,7 +774,7 @@ export class WardrobeRetentionService {
       }
     }
     if (
-      !isFlatLayReservation(garment.upload_idempotency_key) &&
+      !isReviewedReservation(garment.upload_idempotency_key) &&
       isWardrobePathSegment(garment.user_id) &&
       isWardrobeUuid(garment.upload_session_id) &&
       garment.mime_type &&

@@ -23,6 +23,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { I18nextProvider } from 'react-i18next'
 import {
+  CLOSET_IMPORT_SOURCES_PATH,
   FLAT_LAY_MAX_PHOTO_BYTES,
   flatLayConfirmInputSchema,
   UploadSessionChangedError,
@@ -30,6 +31,7 @@ import {
 } from '@couture/api-client/contracts/http'
 import { GarmentCaptureModal } from './garment-capture-modal'
 import * as wardrobe from '../../lib/wardrobe'
+import { resolveWebApiBaseUrl } from '../../lib/api-client'
 import { getI18n } from '../../i18n'
 import {
   forgetAllUploadAttempts,
@@ -1348,7 +1350,12 @@ describe('CC-7.29 flat-lay capture in Closet', () => {
 
   function openWithFetch() {
     const fetch = vi.fn<typeof globalThis.fetch>()
-    vi.stubGlobal('fetch', fetch)
+    // The sheet asks which import sources are open. Every other request reaches the strict mock.
+    vi.stubGlobal('fetch', (...args: Parameters<typeof globalThis.fetch>) =>
+      args[0] === `${resolveWebApiBaseUrl()}${CLOSET_IMPORT_SOURCES_PATH}`
+        ? Promise.resolve(Response.json({ sources: [] }))
+        : fetch(...args)
+    )
     setUploadAttemptAccount('flat-lay-member')
     window.sessionStorage.setItem(
       WEB_ACCESS_TOKEN_STORAGE_KEY,

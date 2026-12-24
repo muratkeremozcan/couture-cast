@@ -3,6 +3,7 @@ import { unloggedWearFixture } from '@couture/api-client/testing/wear-log-fixtur
 import { GUARDIAN_CONSENT_REFUSAL } from './expected-error-guard'
 import { shellApiRead } from './shell-api-routes'
 import {
+  closetImportSourcesResponseSchema,
   closetInsightsResponseSchema,
   communityCommentsResponseSchema,
   communityCommentSubmissionsResponseSchema,
@@ -639,6 +640,8 @@ export function bodies(
       options.closet?.onboarding ?? { data: onboarding }
     ),
     ...closetFixtureData(populated, garment, options),
+    // Story CC-9.2: the capture sheet asks which import sources are open. None is, by default.
+    'import-sources': checked(closetImportSourcesResponseSchema, { sources: [] }),
     'commerce-preferences': { data: { affiliateCtasEnabled: true } },
     subscription: { data: subscription },
     'premium-access': {

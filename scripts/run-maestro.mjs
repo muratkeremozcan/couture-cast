@@ -3534,6 +3534,8 @@ const startOrReuseLocalApi = async (children, { apiHealthUrl, deterministicFlagE
         DATABASE_URL: mobileE2eDatabaseUrl(),
         GUARDIAN_INVITE_WEB_BASE_URL: 'http://127.0.0.1:3005',
         GARMENT_TAGGING_ENGINE: 'fixture',
+        // Story CC-9.2: opens the fixture import source for subflows/closet-import-review.yaml.
+        CLOSET_IMPORT_FIXTURE: 'true',
         ...deterministicFlagEnv,
         TEST_ENV: 'local',
       },

@@ -265,7 +265,7 @@ export function WebGarmentPhotoBatch({
                         aria-describedby={`garment-batch-photo-${row.id}`}
                         checked={row.keep}
                         onChange={() => batch.toggleKeep(row.id)}
-                        className="size-5 accent-ink"
+                        className="size-5 min-h-0 min-w-0 shrink-0 accent-ink"
                       />
                       {strings.keep}
                     </label>

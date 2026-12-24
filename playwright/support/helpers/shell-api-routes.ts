@@ -14,6 +14,7 @@ const shellReads = new Map([
   ['wardrobe/onboarding', 'onboarding'],
   ['wardrobe/garments', 'garments'],
   ['wardrobe/closet-insights', 'closet-insights'],
+  ['wardrobe/imports/sources', 'import-sources'],
   ['commerce/preferences', 'commerce-preferences'],
   ['commerce/subscription', 'subscription'],
   ['commerce/premium/access', 'premium-access'],

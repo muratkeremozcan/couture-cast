@@ -151,6 +151,7 @@ export * from './wardrobe/deferred-garment-deletion'
 export * from './wardrobe/garment-photo-batch'
 export { garmentPhotoBatchStrings } from './wardrobe/garment-photo-batch-strings'
 export { flatLayStrings } from './wardrobe/flat-lay-strings'
+export { closetImportStrings } from './wardrobe/closet-import-strings'
 
 export {
   boxShadowFor,

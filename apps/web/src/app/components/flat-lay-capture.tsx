@@ -120,7 +120,8 @@ function TagField<T extends string>({
   )
 }
 
-function FlatLayTagForm({
+/** The tag editor of a reviewed piece, shared with the import review. */
+export function FlatLayTagForm({
   initial,
   onDone,
   onCancel,

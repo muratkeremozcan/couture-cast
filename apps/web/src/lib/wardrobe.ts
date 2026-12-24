@@ -271,7 +271,8 @@ export async function prepareGarmentImage(
   imagePreview: string,
   aspectRatio: '1:1' | '4:3',
   useBgCleanup: boolean,
-  encodingChoice: PreparedImageEncodingChoice
+  encodingChoice: PreparedImageEncodingChoice,
+  maxEdge = 2048
 ): Promise<PreparedImage> {
   const [image, encoding] = await Promise.all([
     loadImage(imagePreview),
@@ -283,7 +284,7 @@ export async function prepareGarmentImage(
   const sourceRatio = sourceWidth / sourceHeight
   const cropWidth = sourceRatio > targetRatio ? sourceHeight * targetRatio : sourceWidth
   const cropHeight = sourceRatio > targetRatio ? sourceHeight : sourceWidth / targetRatio
-  const scale = Math.min(1, 2048 / Math.max(cropWidth, cropHeight))
+  const scale = Math.min(1, maxEdge / Math.max(cropWidth, cropHeight))
   const outputWidth = Math.round(cropWidth * scale)
   const outputHeight = Math.round(cropHeight * scale)
   if (outputWidth < 256 || outputHeight < 256) {

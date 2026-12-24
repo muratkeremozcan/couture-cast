@@ -3,6 +3,9 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import {
   CLOSET_INSIGHTS_PATH,
+  CLOSET_IMPORT_CONFIRM_PATH,
+  CLOSET_IMPORT_REVIEW_PATH,
+  CLOSET_IMPORT_SOURCES_PATH,
   FLAT_LAY_CONFIRM_PATH,
   FLAT_LAY_REVIEW_PATH,
   RITUAL_WEATHER_PATH,
@@ -59,7 +62,10 @@ export function isPrivateAccountRoute(path: string | undefined): boolean {
     normalized === CLOSET_INSIGHTS_PATH ||
     (normalized !== undefined && isTripRequestPath(normalized)) ||
     normalized === FLAT_LAY_REVIEW_PATH ||
-    normalized === FLAT_LAY_CONFIRM_PATH
+    normalized === FLAT_LAY_CONFIRM_PATH ||
+    normalized === CLOSET_IMPORT_SOURCES_PATH ||
+    normalized === CLOSET_IMPORT_REVIEW_PATH ||
+    normalized === CLOSET_IMPORT_CONFIRM_PATH
   )
 }
 

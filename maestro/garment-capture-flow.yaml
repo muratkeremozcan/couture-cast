@@ -2,6 +2,8 @@
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-29-garment-capture-flow
 # Learning path Step 83: Clean garment cutouts.
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-83-clean-garment-cutouts
+# Learning path Step 128: Review and save imported pieces.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-128-review-and-save-imported-pieces
 # Story 4.1 Task 9 step 1 owner: Maestro E2E test script for mobile garment capture flow
 appId: ${MAESTRO_APP_ID}
 name: 'Garment capture flow'
@@ -104,3 +106,5 @@ tags:
 
 - takeScreenshot:
     path: maestro/artifacts/garment-capture-flow
+
+- runFlow: subflows/closet-import-review.yaml

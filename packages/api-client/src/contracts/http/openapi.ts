@@ -27,6 +27,7 @@ import { registerStyleProfileContracts } from './style-profile'
 import { registerLookIdeasContract } from './look-ideas'
 import { registerPhotoAiConsentContracts } from './photo-ai-consent'
 import { registerWardrobeContracts } from './wardrobe'
+import { registerClosetImportContracts } from './closet-import'
 import { registerFlatLayContracts } from './flat-lay'
 import { registerSavedLooksContracts } from './saved-looks'
 import { registerWearLogContracts } from './wear-log'
@@ -94,6 +95,7 @@ export function createHttpOpenApiRegistry() {
   registerPhotoAiConsentContracts(registry, commonSchemas)
   registerWardrobeContracts(registry, commonSchemas)
   registerFlatLayContracts(registry, commonSchemas)
+  registerClosetImportContracts(registry, commonSchemas)
   registerSavedLooksContracts(registry, commonSchemas)
   registerWearLogContracts(registry, commonSchemas)
   registerClosetInsightsContracts(registry, commonSchemas)

@@ -6,7 +6,11 @@
 // implementations across apps).
 import { useCallback, useEffect, useRef, useState, type ElementRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { flatLayStrings, getGuestPreviewStrings } from '@couture/utils'
+import {
+  closetImportStrings,
+  flatLayStrings,
+  getGuestPreviewStrings,
+} from '@couture/utils'
 import {
   createFlatLayClient,
   FlatLayCapture,
@@ -64,6 +68,11 @@ import { safeFindNodeHandle } from '@/src/lib/accessibility-focus'
 import { useModalAnimation } from '@/src/hooks/use-modal-animation'
 import { MobileGarmentPhotoBatch } from './garment-photo-batch'
 import { MobileFlatLayPicker, MobileFlatLayReview } from './flat-lay-capture'
+import {
+  MobileClosetImportEntry,
+  MobileClosetImportReview,
+  useClosetImport,
+} from './closet-import'
 import { resolveMobileApiBaseUrl } from '@/src/lib/api-client'
 import { resolveMobileAccessToken } from '@/src/lib/mobile-auth'
 
@@ -181,6 +190,33 @@ export function MobileGarmentCaptureModal({
   }, [visible, flatLay])
   const flatLayMode = flatLayState?.phase !== undefined && flatLayState.phase !== 'source'
   const flatLayError = flatLayState?.error
+  const closetImport = useClosetImport(visible, {
+    onCommitted: onBatchGarmentCommitted,
+    onComplete: onClose,
+  })
+  const { capture: importCapture, state: importState } = closetImport
+  const importCopy = closetImportStrings(i18n.language)
+  const importMode = importState.phase !== 'closed'
+  const reviewError = importState.error ?? flatLayError
+  const reviewErrorText =
+    reviewError === 'signedOut'
+      ? t('wardrobe.error.sign_in_required')
+      : reviewError === 'consentRequired'
+        ? t('wardrobe.error.consent_required')
+        : importState.error
+          ? importCopy[
+              importState.error as Exclude<
+                typeof importState.error,
+                'signedOut' | 'consentRequired'
+              >
+            ]
+          : flatLayError &&
+            flatLayCopy[
+              flatLayError as Exclude<
+                typeof flatLayError,
+                'signedOut' | 'consentRequired'
+              >
+            ]
   const sourceEpoch = useRef(0)
   const colors = useSchemeColors()
   const themed = useThemedStyles()
@@ -230,6 +266,7 @@ export function MobileGarmentCaptureModal({
   const resetCapture = useCallback(() => {
     sourceEpoch.current++
     flatLay.reset()
+    importCapture.reset()
     resetBatchRef.current?.()
     uploadAbortRef.current?.abort()
     uploadAbortRef.current = null
@@ -238,7 +275,7 @@ export function MobileGarmentCaptureModal({
     setUseBgCleanup(true)
     setUploadStatus('')
     setErrorMessage(null)
-  }, [flatLay])
+  }, [flatLay, importCapture])
   // Round 5 account epoch: the picked photo and its upload belong to the account signed in when
   // the camera or picker opened; any account change drops them.
   useUploadSessionChange(resetCapture)
@@ -288,6 +325,7 @@ export function MobileGarmentCaptureModal({
 
   const openCamera = async () => {
     flatLay.reset()
+    importCapture.reset()
     const epoch = ++sourceEpoch.current
     const session = currentUploadSession()
     const permission = await ImagePicker.requestCameraPermissionsAsync()
@@ -315,6 +353,7 @@ export function MobileGarmentCaptureModal({
 
   const openLibrary = async () => {
     flatLay.reset()
+    importCapture.reset()
     const epoch = ++sourceEpoch.current
     const session = currentUploadSession()
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync()
@@ -338,6 +377,7 @@ export function MobileGarmentCaptureModal({
 
   const selectFixture = async () => {
     flatLay.reset()
+    importCapture.reset()
     // Required lazily (not at module scope) so importing this component in a Vite/
     // vitest environment, which has no Metro `require` for static assets, doesn't
     // throw; only pressing the __DEV__-only fixture button below ever runs it.
@@ -427,14 +467,26 @@ export function MobileGarmentCaptureModal({
         <Text style={styles.sourceButtonText}>{t('wardrobe.capture.library')}</Text>
       </Pressable>
       {onBatchGarmentCommitted && (
-        <MobileFlatLayPicker
-          capture={flatLay}
-          onOpen={() => {
-            resetBatchRef.current?.()
-            sourceEpoch.current++
-            setErrorMessage(null)
-          }}
-        />
+        <>
+          <MobileFlatLayPicker
+            capture={flatLay}
+            onOpen={() => {
+              importCapture.reset()
+              resetBatchRef.current?.()
+              sourceEpoch.current++
+              setErrorMessage(null)
+            }}
+          />
+          <MobileClosetImportEntry
+            {...closetImport}
+            onOpen={() => {
+              flatLay.reset()
+              resetBatchRef.current?.()
+              sourceEpoch.current++
+              setErrorMessage(null)
+            }}
+          />
+        </>
       )}
       {__DEV__ ? (
         <Pressable
@@ -477,7 +529,11 @@ export function MobileGarmentCaptureModal({
             accessible={true}
             accessibilityRole="header"
           >
-            {flatLayMode ? flatLayCopy.review : t('wardrobe.capture.title')}
+            {importMode
+              ? importCopy.review
+              : flatLayMode
+                ? flatLayCopy.review
+                : t('wardrobe.capture.title')}
           </NativeText>
           <Pressable
             accessibilityRole="button"
@@ -503,19 +559,22 @@ export function MobileGarmentCaptureModal({
             ) : null}
           </View>
         ) : null}
-        {flatLayError && (
+        {reviewErrorText && (
           <View accessibilityRole="alert" style={[styles.errorBox, themed.errorBox]}>
-            <Text style={themed.errorText}>
-              {flatLayError === 'signedOut'
-                ? t('wardrobe.error.sign_in_required')
-                : flatLayError === 'consentRequired'
-                  ? t('wardrobe.error.consent_required')
-                  : flatLayCopy[flatLayError]}
-            </Text>
+            <Text style={themed.errorText}>{reviewErrorText}</Text>
           </View>
         )}
 
-        {visible && flatLayMode && flatLayState && (
+        {visible && importMode && (
+          <MobileClosetImportReview
+            state={importState}
+            capture={importCapture}
+            onClose={handleClose}
+            title={titleRef}
+          />
+        )}
+
+        {visible && !importMode && flatLayMode && flatLayState && (
           <MobileFlatLayReview
             state={flatLayState}
             capture={flatLay}
@@ -525,6 +584,7 @@ export function MobileGarmentCaptureModal({
         )}
 
         {visible &&
+          !importMode &&
           !flatLayMode &&
           step === 'source' &&
           (onBatchGarmentCommitted ? (
@@ -535,6 +595,7 @@ export function MobileGarmentCaptureModal({
                 sourceEpoch.current++
                 setErrorMessage(null)
                 flatLay.reset()
+                importCapture.reset()
               }}
               onGarmentCommitted={onBatchGarmentCommitted}
             >
