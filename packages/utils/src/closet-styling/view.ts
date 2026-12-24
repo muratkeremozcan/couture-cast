@@ -1,10 +1,13 @@
 // Story CC-9.1: the wording and edits both clients share, so web and native say the same thing.
-import { GARMENT_COLOR_FAMILIES, type GarmentColorFamily } from '../garment-color'
+import { GARMENT_COLOR_FAMILIES } from '../garment-color'
 import { getGuestPreviewStrings, sampleGarmentText } from '../sample-wardrobe/format'
 import { formatGarmentAlt } from '../sample-wardrobe/garment-alt'
 import { garmentSubtypeStrings } from '../sample-wardrobe/garment-subtype-strings'
 import { getStylePieceStrings } from '../sample-wardrobe/style-one-piece-strings'
-import type { SampleGarmentCategory } from '../sample-wardrobe/types'
+import {
+  SAMPLE_GARMENT_MATERIALS,
+  type SampleGarmentCategory,
+} from '../sample-wardrobe/types'
 import {
   addClosetDays,
   closetClearedKey,
@@ -17,7 +20,7 @@ import {
 } from './request'
 import type { ClosetIssue, ClosetNotice, ClosetPiece, ClosetStyleResult } from './select'
 import { closetTermLabel, formatClosetString, getClosetStylingStrings } from './strings'
-import { CLOSET_GARMENTS, type ClosetGarmentWord } from './vocabulary'
+import { CLOSET_GARMENTS, closetGarmentRule, type ClosetGarmentWord } from './vocabulary'
 
 export const CLOSET_TERM_GROUPS = ['include', 'exclude', 'prefer'] as const
 export type ClosetTermGroup = (typeof CLOSET_TERM_GROUPS)[number]
@@ -144,12 +147,15 @@ export function editClosetConstraints(
 export function addClosetTerm(
   constraints: ClosetConstraints,
   group: ClosetTermGroup,
-  term: ClosetTerm
+  term: ClosetTerm,
+  /** The wider term this one narrows, as "shoes (red)" narrows "shoes". */
+  narrows?: ClosetTerm
 ): ClosetConstraints {
   const key = closetTermKey(term)
-  return constraints[group].some((item) => closetTermKey(item) === key)
-    ? constraints
-    : editClosetConstraints(constraints, { [group]: [...constraints[group], term] })
+  if (constraints[group].some((item) => closetTermKey(item) === key)) return constraints
+  const wider = narrows && closetTermKey(narrows)
+  const kept = constraints[group].filter((item) => closetTermKey(item) !== wider)
+  return editClosetConstraints(constraints, { [group]: [...kept, term] })
 }
 
 export function removeClosetTerm(
@@ -190,9 +196,17 @@ export function closetDayOptions(today: string, selected: string, locale: string
   }))
 }
 
-export type ClosetTermOption = { key: string; label: string; term: ClosetTerm }
+export type ClosetTermOption = {
+  key: string
+  label: string
+  term: ClosetTerm
+  narrows?: ClosetTerm
+}
 
-/** What a member can add to a group by hand: garments, and colors where they carry meaning. */
+/**
+ * What a member can add to a group by hand. A garment already in the group comes first with each
+ * color and fabric it could be narrowed to; bare colors and fabrics only fit a wish or a rule.
+ */
 export function closetTermOptions(
   constraints: ClosetConstraints,
   group: ClosetTermGroup,
@@ -201,12 +215,26 @@ export function closetTermOptions(
   const garments = (Object.keys(CLOSET_GARMENTS) as ClosetGarmentWord[]).map(
     (garment): ClosetTerm => ({ garment })
   )
-  const colors = GARMENT_COLOR_FAMILIES.map(
-    (color: GarmentColorFamily): ClosetTerm => ({ color })
+  const colors = GARMENT_COLOR_FAMILIES.map((color) => ({ color }))
+  const materials = SAMPLE_GARMENT_MATERIALS.map((material) => ({ material }))
+  const narrowed = constraints[group].flatMap((narrows) =>
+    narrows.garment
+      ? [
+          ...(narrows.color ? [] : colors),
+          ...(narrows.material || closetGarmentRule(narrows.garment).material
+            ? []
+            : materials),
+        ].map((detail) => ({ term: { ...narrows, ...detail }, narrows }))
+      : []
   )
+  const bare = [...garments, ...(group === 'include' ? [] : [...colors, ...materials])]
   const used = new Set(constraints[group].map(closetTermKey))
-  return [...garments, ...(group === 'include' ? [] : colors)]
-    .map((term) => ({ key: closetTermKey(term), label: termLabel(term, locale), term }))
+  return [...narrowed, ...bare.map((term): Pick<ClosetTermOption, 'term'> => ({ term }))]
+    .map((option) => ({
+      ...option,
+      key: closetTermKey(option.term),
+      label: termLabel(option.term, locale),
+    }))
     .filter(({ key }) => !used.has(key))
 }
 

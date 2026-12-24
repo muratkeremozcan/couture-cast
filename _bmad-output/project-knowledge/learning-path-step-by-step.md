@@ -217,7 +217,7 @@ story acceptance and the [deployment guide](deployment-guide.md) for the active 
 
 - [Step 128](#step-128-review-and-save-imported-pieces) records CC-9.2, in progress.
   Members check imported pieces before any of them enters the closet.
-- [Step 127](#step-127-style-my-closet-from-a-plain-request) records CC-9.1, in progress.
+- [Step 127](#step-127-style-my-closet-from-a-plain-request) records CC-9.1, done in PR #366.
   Members describe what they want to wear and get looks from their own closet.
 - [Step 126](#step-126-keep-story-status-and-worker-setup-in-sync) records CC-8.14, done in
   PR #362. The PR quality gate checks story status even for docs changes.
@@ -18278,7 +18278,7 @@ Key takeaways:
 
 Story/Task mapping:
 
-CC-9.1 Style my closet (in progress).
+CC-9.1 Style my closet (done, PR #366).
 
 Story reference:
 

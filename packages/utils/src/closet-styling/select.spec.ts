@@ -22,6 +22,7 @@ import {
   closetSwapOptions,
   editedClosetLooks,
   isClosetLookCurrent,
+  isCompleteClosetOutfit,
   matchClosetTerm,
   styleCloset,
   swapClosetPiece,
@@ -799,5 +800,189 @@ describe('review findings', () => {
     })
     expect(result.looks[0]?.missing).toEqual(['shoes'])
     expect(result.notices).toEqual([])
+  })
+})
+
+describe('selection rules', () => {
+  const heelsTerm: ClosetTerm = { garment: 'heels' }
+  const free = (change: Partial<ClosetConstraints>): ClosetConstraints => ({
+    ...emptyClosetConstraints(TODAY),
+    weather: 'unchecked',
+    ...change,
+  })
+  const run = (
+    constraints: ClosetConstraints,
+    inventory: ClosetInventoryItem[] = baseCloset(),
+    forecast: ClosetForecast | null = null
+  ) => styleCloset({ constraints, inventory, forecast, now: NOW })
+
+  it.each<[SampleGarmentCategory[], boolean]>([
+    [['top', 'bottom', 'shoes'], true],
+    [['dress', 'shoes', 'outerwear'], true],
+    [['top', 'bottom'], false],
+    [['top', 'shoes'], false],
+    [['dress', 'top', 'shoes'], false],
+  ])('isCompleteClosetOutfit %o is %s', (categories, complete) => {
+    expect(isCompleteClosetOutfit(new Set(categories))).toBe(complete)
+  })
+
+  it('rules denim out of jeans when the tag names another fabric', () => {
+    const jeans: ClosetTerm = { garment: 'jeans' }
+    const bottom = (material: SampleGarmentMaterial | null): ClosetOwnedPiece => ({
+      kind: 'garment',
+      id: 'b',
+      category: 'bottom',
+      comfortRange: 'mild',
+      subtype: null,
+      material,
+      colorFamily: null,
+      photo: null,
+    })
+    expect(matchClosetTerm(jeans, bottom('wool'))).toBe('no')
+    expect(matchClosetTerm(jeans, bottom('denim'))).toBe('maybe')
+    expect(matchClosetTerm(jeans, bottom(null))).toBe('maybe')
+  })
+
+  it('reports a contradiction when another rule holds out every match', () => {
+    const closet = [
+      item('shoe', 'shoes', { colorFamily: 'red' }),
+      item('top', 'top', { colorFamily: 'red' }),
+      item('bottom', 'bottom', { colorFamily: 'red' }),
+    ]
+    const wanted: ClosetTerm = { garment: 'shoes', color: 'red' }
+    const result = run(free({ include: [wanted], exclude: [heelsTerm] }), closet)
+    expect(result.issues).toEqual([
+      { kind: 'contradiction', term: wanted, excluded: heelsTerm },
+    ])
+  })
+
+  it('blocks a dress together with jeans, and a jacket ruled out by its category', () => {
+    const closet = [
+      item('dress', 'dress'),
+      item('jeans', 'bottom', { material: 'denim' }),
+      item('shoe', 'shoes'),
+      item('blazer', 'outerwear', { subtype: 'blazer' }),
+    ]
+    const dress: ClosetTerm = { garment: 'dress' }
+    const bottom: ClosetTerm = { garment: 'bottom' }
+    expect(run(free({ include: [dress, bottom] }), closet).issues).toEqual([
+      { kind: 'same-slot', terms: [dress, bottom] },
+    ])
+    const blazer: ClosetTerm = { garment: 'blazer' }
+    const outer: ClosetTerm = { garment: 'jacket' }
+    expect(run(free({ include: [blazer], exclude: [outer] }), closet).issues).toEqual([
+      { kind: 'contradiction', term: blazer, excluded: outer },
+    ])
+  })
+
+  it('leads with a preferred color and says so', () => {
+    const closet = [
+      item('a-white', 'top', { colorFamily: 'white' }),
+      item('z-blue', 'top', { colorFamily: 'blue' }),
+      item('bottom', 'bottom'),
+      item('shoe', 'shoes'),
+    ]
+    const [look] = run(free({ prefer: [{ color: 'blue' }] }), closet).looks
+    expect(look?.reason).toBe('preferred')
+    expect(look?.pieces.map(({ id }) => id)).toContain('z-blue')
+  })
+
+  it('adds an accessory only when asked', () => {
+    const closet = [
+      item('top', 'top'),
+      item('bottom', 'bottom'),
+      item('shoe', 'shoes'),
+      item('socks', 'accessory', { subtype: 'socks' }),
+    ]
+    const ids = (constraints: ClosetConstraints) =>
+      run(constraints, closet).looks[0]?.pieces.map(({ id }) => id)
+    expect(ids(free({}))).not.toContain('socks')
+    expect(ids(free({ include: [{ garment: 'socks' }] }))).toContain('socks')
+  })
+
+  it('uses described weather without a forecast, and flags a forecast that differs', () => {
+    const described = free({ weather: 'forecast', statedWeather: 'warm-dry' })
+    expect(run(described).weather).toEqual({ source: 'example', key: 'warm-dry' })
+    const differs = run(described, baseCloset(), COOL_RAINY_FORECAST)
+    expect(differs.weather.source).toBe('forecast')
+    expect(differs.notices).toContainEqual({ kind: 'forecast-differs' })
+    const agrees = run(
+      free({ weather: 'forecast', statedWeather: 'mild-dry' }),
+      baseCloset(),
+      MILD_DRY_FORECAST
+    )
+    expect(agrees.notices).not.toContainEqual({ kind: 'forecast-differs' })
+  })
+
+  it('refuses a stale look: no owned piece, a new conflict, or an empty slot to swap', () => {
+    const input = {
+      constraints: free({}),
+      inventory: baseCloset(),
+      forecast: null,
+      now: NOW,
+    }
+    const look = styleCloset(input).looks[0]!
+    expect(isClosetLookCurrent(input, look)).toBe(true)
+    expect(isClosetLookCurrent(input, { ...look, pieces: [] })).toBe(false)
+    const conflicting = {
+      ...input,
+      constraints: free({ include: [{ garment: 'dress', color: 'purple' }] }),
+    }
+    expect(isClosetLookCurrent(conflicting, look)).toBe(false)
+    expect(closetSwapOptions(input, look, 'accessory')).toEqual([])
+  })
+})
+
+describe('editedClosetLooks PR 366 review findings', () => {
+  const constraints: ClosetConstraints = {
+    ...emptyClosetConstraints(TODAY),
+    weather: 'unchecked',
+  }
+  const inputOf = (inventory: ClosetInventoryItem[]) => ({
+    constraints,
+    inventory,
+    forecast: null,
+    now: NOW,
+  })
+  const swapTop = (inventory: ClosetInventoryItem[]) => {
+    const input = inputOf(inventory)
+    const { looks } = styleCloset(input)
+    const base = looks[0]!
+    const [option] = closetSwapOptions(input, base, 'top')
+    const edit = swapClosetPiece(input, base, 'top', option!.id)!
+    return { looks: [base], base, edit, edits: { [base.key]: edit } }
+  }
+
+  it('keeps a swap on a look with an open slot, which still cannot be saved', () => {
+    const inventory = baseCloset().filter(({ category }) => category !== 'shoes')
+    const { looks, edit, edits } = swapTop(inventory)
+    expect(edit.missing).toEqual(['shoes'])
+    const input = inputOf(inventory)
+    expect(editedClosetLooks(input, looks, edits)[0]!.look.key).toBe(edit.key)
+    expect(isClosetLookCurrent(input, edit)).toBe(false)
+  })
+
+  it('shows a swapped look with the photos of the newest closet read', () => {
+    const { looks, edit, edits } = swapTop(baseCloset())
+    const resigned = baseCloset().map((garment) => ({
+      ...garment,
+      imageAccess: {
+        url: `https://cdn.example/${garment.id}-new.jpg`,
+        expiresAt: FUTURE_EXPIRY,
+      },
+    }))
+    const [shown] = editedClosetLooks(inputOf(resigned), looks, edits)
+    expect(shown!.look.key).toBe(edit.key)
+    for (const piece of shown!.look.pieces)
+      expect(piece.kind === 'garment' && piece.photo?.url).toBe(
+        `https://cdn.example/${piece.id}-new.jpg`
+      )
+  })
+
+  it('falls back to the first look when the swapped piece leaves the closet', () => {
+    const { looks, base, edit, edits } = swapTop(baseCloset())
+    const top = edit.pieces.find(({ category }) => category === 'top')!
+    const rest = baseCloset().filter(({ id }) => id !== top.id)
+    expect(editedClosetLooks(inputOf(rest), looks, edits)[0]!.look).toBe(base)
   })
 })

@@ -372,3 +372,92 @@ describe('parseClosetRequest never turns an exclusion into a request', () => {
     expect(parsed.occasion).toBeNull()
   })
 })
+
+describe('parseClosetRequest modifiers', () => {
+  it('needs one garment and likes either color or fabric', () => {
+    const colors = parseClosetRequest('a black or blue jacket', TODAY)
+    expect(colors.include).toEqual([{ garment: 'jacket' }])
+    expect(colors.prefer).toEqual([
+      { garment: 'jacket', color: 'black' },
+      { garment: 'jacket', color: 'blue' },
+    ])
+    const fabrics = parseClosetRequest('a wool or denim skirt', TODAY)
+    expect(fabrics.include).toEqual([{ garment: 'skirt' }])
+    expect(fabrics.prefer).toEqual([
+      { garment: 'skirt', material: 'wool' },
+      { garment: 'skirt', material: 'denim' },
+    ])
+  })
+
+  it('reads an excluded color and fabric as one rule', () => {
+    expect(parseClosetRequest('no black leather', TODAY).exclude).toEqual([
+      { color: 'black', material: 'leather' },
+    ])
+    expect(parseClosetRequest('no wool or denim skirt', TODAY).exclude).toEqual([
+      { garment: 'skirt', material: 'wool' },
+      { garment: 'skirt', material: 'denim' },
+    ])
+  })
+
+  it('narrows excluded shoes only to a kind of shoes', () => {
+    expect(parseClosetRequest('no shoes with jeans', TODAY)).toMatchObject({
+      exclude: [{ garment: 'shoes' }],
+      include: [{ garment: 'jeans' }],
+    })
+  })
+
+  it('does not turn a refused day into the date', () => {
+    const parsed = parseClosetRequest('dinner, not friday', '2026-12-24')
+    expect(parsed.date).toBe('2026-12-24')
+    expect(parsed.unrecognized).toEqual(['friday'])
+  })
+
+  it('repeats nothing and ignores bare punctuation', () => {
+    const parsed = parseClosetRequest('no heels, ,, no heels, it is mild', TODAY)
+    expect(parsed.exclude).toEqual([{ garment: 'heels' }])
+    expect(parsed.statedWeather).toBe('mild-dry')
+  })
+})
+
+describe('parseClosetRequest PR 366 review findings', () => {
+  const read = (text: string) => parseClosetRequest(text, TODAY)
+
+  it.each([
+    ['work tomorrow evening', 'evening'],
+    ['tomorrow evening for work', 'evening'],
+    ['dinner in the morning', 'morning'],
+    ['work tomorrow', 'morning'],
+  ])('a named time beats the usual time of the occasion: %s', (text, period) => {
+    expect(read(text).period).toBe(period)
+  })
+
+  it.each(['cool evening', 'cool night'])('%s sets the weather and the time', (text) => {
+    expect(read(text)).toMatchObject({ statedWeather: 'cool-dry', period: 'evening' })
+  })
+
+  it.each([
+    'skip the jacket and my boots',
+    'avoid the jacket and my boots',
+    'skip the jacket, and my boots',
+  ])('keeps the whole list out: %s', (text) => {
+    const { include, exclude } = read(text)
+    expect(include).toEqual([])
+    expect(exclude).toEqual([{ garment: 'jacket' }, { garment: 'boots' }])
+  })
+
+  it('still reads "no heels and my boots" as a rule and a request', () => {
+    const { include, exclude } = read('no heels and my boots')
+    expect(include).toEqual([{ garment: 'boots' }])
+    expect(exclude).toEqual([{ garment: 'heels' }])
+  })
+
+  it.each([
+    ['avoid outfits with catalog examples', false],
+    ['skip looks with sample pieces', false],
+    ['no looks with catalog pieces', false],
+    ['avoid heels and use catalog pieces', true],
+    ['no heels, with catalog pieces', true],
+  ])('reads catalog consent in "%s" as %s', (text, allowed) => {
+    expect(read(text).allowCatalog).toBe(allowed)
+  })
+})

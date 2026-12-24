@@ -65,6 +65,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -341,7 +342,8 @@ function TermGroup({
           className={`${field} max-w-48`}
           onChange={(event) => {
             const option = options.find(({ key }) => key === event.target.value)
-            if (option) onChange(addClosetTerm(constraints, group, option.term))
+            if (option)
+              onChange(addClosetTerm(constraints, group, option.term, option.narrows))
           }}
         >
           <option value="">{labels.add}</option>
@@ -588,13 +590,18 @@ function LookCard({
   )
   const live = (signal: AbortSignal) =>
     !signal.aborted && currentWebStyleScope() === scope
+  const body = JSON.stringify(payload)
+  const shownBody = useRef(body)
+  useLayoutEffect(() => {
+    shownBody.current = body
+  }, [body])
 
   const save = async () => {
     const signal = mountSignal()
     if (!payload || !(await onVerify(look))) return false
     const token = captureWebStyleBearer(scope)
-    if (!token || !live(signal)) return false
-    const body = JSON.stringify(payload)
+    // A piece swapped during the check leaves this look off the screen, so it is not saved.
+    if (!token || !live(signal) || shownBody.current !== body) return false
     if (attempt.current?.body !== body)
       attempt.current = { body, key: createIdempotencyKey() }
     const current = attempt.current

@@ -687,21 +687,31 @@ export function swapClosetPiece(
   return lookOf(pieces, look.missing, prepare(input).selection)
 }
 
-/** True when the current closet still allows every piece of a complete look. */
-export function isClosetLookCurrent(input: ClosetStyleInput, look: ClosetLook): boolean {
-  if (look.missing.length > 0 || !input.constraints.understood) return false
-  if (!look.pieces.some(({ kind }) => kind === 'garment')) return false
+/**
+ * The look rebuilt from the closet as it is now, so its photos are the freshly signed ones. Null
+ * when the closet no longer allows one of its pieces. An open slot stays open.
+ */
+function refreshClosetLook(input: ClosetStyleInput, look: ClosetLook): ClosetLook | null {
+  if (!input.constraints.understood) return null
+  if (!look.pieces.some(({ kind }) => kind === 'garment')) return null
   const { selection, issues } = prepare(input)
-  if (issues.length > 0) return false
+  if (issues.length > 0) return null
   const held = new Set(look.pieces.map(({ id }) => id))
-  return (
-    [...selection.requested.values()].every(({ id }) => held.has(id)) &&
-    look.pieces.every((piece) =>
-      slotCandidates(piece.category, selection).some(
+  if (![...selection.requested.values()].every(({ id }) => held.has(id))) return null
+  const pieces = look.pieces.flatMap(
+    (piece) =>
+      slotCandidates(piece.category, selection).find(
         ({ id, kind }) => id === piece.id && kind === piece.kind
-      )
-    )
+      ) ?? []
   )
+  return pieces.length === look.pieces.length
+    ? lookOf(pieces, look.missing, selection)
+    : null
+}
+
+/** True when the look is complete and the current closet still allows every piece of it. */
+export function isClosetLookCurrent(input: ClosetStyleInput, look: ClosetLook): boolean {
+  return look.missing.length === 0 && refreshClosetLook(input, look) !== null
 }
 
 /** Swapped looks by the key of the look they started from. */
@@ -718,8 +728,8 @@ export function editedClosetLooks(
 ): readonly { baseKey: string; look: ClosetLook }[] {
   const shown = looks.map((base) => {
     const edit = edits[base.key]
-    const isEdited = edit !== undefined && isClosetLookCurrent(input, edit)
-    return { baseKey: base.key, look: isEdited ? edit : base, isEdited }
+    const current = edit ? refreshClosetLook(input, edit) : null
+    return { baseKey: base.key, look: current ?? base, isEdited: current !== null }
   })
   const edited = new Set(
     shown.filter(({ isEdited }) => isEdited).map(({ look }) => look.key)
