@@ -13,7 +13,6 @@ on:
     workflows:
       - Accessibility focus module
       - iOS native
-      - iOS native canary
       - Share native unit tests
       - watchOS native
   # A backstop for a repeat whose end reports no event; see the script.

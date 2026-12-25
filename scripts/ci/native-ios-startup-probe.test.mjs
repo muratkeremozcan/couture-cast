@@ -37,6 +37,10 @@ function fixture(prepareForFlow, gateFailure = false) {
       sample: (label) => {
         events.push({ operation: label })
       },
+      quiet: (owned) => {
+        assert.equal(owned, device)
+        events.push({ operation: 'quiet' })
+      },
       quiesce: async (owned) => {
         assert.equal(owned, device)
         events.push({ operation: 'gate' })
@@ -84,6 +88,7 @@ test('the native-flow mode installs the real client before gating and retains th
       'boot-device',
       'bootstatus',
       'after-simulator-boot',
+      'quiet',
       'host-load',
       'install-client',
       'gate',
@@ -97,6 +102,17 @@ test('the native-flow mode installs the real client before gating and retains th
     device,
     '/owned/client.app',
   ])
+})
+
+test('a simulator that cannot be quieted still gets its host wait and its app', async () => {
+  const f = fixture(true)
+  f.input.quiet = () => {
+    throw new Error('owned_simulator_command_failed:simulator-processes:ETIMEDOUT')
+  }
+  await finishOwnedStartup(f.input)
+  const operations = f.events.map((e) => e.operation)
+  assert.ok(operations.indexOf('host-load') < operations.indexOf('install-client'))
+  assert.equal(operations.at(-1), 'before-first-flow')
 })
 
 test('a failed gate prevents flow readiness and deletes only the owned device', async () => {
@@ -122,6 +138,7 @@ test('boot-only keeps the latest-runtime native-flow simulator without preinstal
       'boot-device',
       'bootstatus',
       'after-simulator-boot',
+      'quiet',
       'gate',
       'host-load',
       'before-first-flow',

@@ -24,7 +24,6 @@ export const MAX_ATTEMPTS = 4
  * that as its name.
  */
 export const WATCHED = [
-  'ios-native-canary.yml',
   'ios-native.yml',
   'pr-accessibility-focus.yml',
   'pr-share-native-unit.yml',

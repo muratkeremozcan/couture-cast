@@ -10,9 +10,11 @@
 //   ios-native.yml           nightly on main, which may write the caches, and a manual dispatch,
 //                            which saves none: ios-build builds and scans the dispatched commit's
 //                            own client and hands it to the shards and Expo Go as an artifact.
-//   ios-native-canary.yml    nightly on main with ios26-canary: the shards and Expo Go on the iOS
-//                            26.5 simulator of macos-26. Only it passes the input, and it gates
-//                            nothing.
+//   ios-native-canary.yml    by hand, with ios26-canary: the shards and Expo Go on the iOS 26.5
+//                            simulator of macos-26. Only it passes the input, and it gates nothing.
+//
+// ios-shard, ios-expo-go and ios-story65 run by hand only: the hosted Mac never passed them on the
+// latest iOS, and the owner keeps such jobs out of CI (2026-12-25).
 //
 // The rules check that each control is present, eligible to run (no disabled or bypassable
 // condition) and able to fail its job.
@@ -95,7 +97,6 @@ export const IOS_CLIENT =
 // matrix leg per screen (scripts/ci/ios-live-font-legs.mjs: the four screens took 4 to 5 hours on
 // one runner). The canary skips the job: it already runs on the canary's iOS 26 simulator.
 export const LIVE_FONT_JOB = 'ios-live-font'
-const SKIP_CANARY = '${{ !inputs.ipad-evidence && !inputs.ios26-canary }}'
 export const LIVE_FONT_IF =
   '${{ !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}'
 export const IOS_RELEASE_APP =
@@ -302,7 +303,8 @@ export const LIVE_FONT_RESULT_ENV = Object.freeze({
 })
 // Story 8.8 AC1: the Story 6.5 iOS notification journeys, on the client this job builds.
 export const STORY65_JOB = 'ios-story65'
-export const STORY65_IF = SKIP_CANARY
+export const STORY65_IF =
+  "${{ github.event_name == 'workflow_dispatch' && !inputs.ipad-evidence && !inputs.ios26-canary }}"
 export const STORY65_JOURNEYS =
   'node scripts/ci/story65-native-journeys.mjs journeys --platform ios --device "$device" --app /tmp/cc68-ios-build/Build/Products/Debug-iphonesimulator/CoutureCastStory65.app'
 export const STORY65_EVIDENCE_PATH = '${{ runner.temp }}/story65-evidence/'
@@ -316,10 +318,11 @@ const IPAD_CALL =
   "${{ github.event_name == 'workflow_dispatch' && inputs.ipad-evidence }}"
 const BUILD_IF =
   "${{ !inputs.ipad-evidence || (github.event_name == 'workflow_dispatch' && inputs.latest-ios && !inputs.ios26-canary) }}"
-export const NORMAL_CLIENT_TIMEOUT = 60
+const NORMAL_CLIENT_TIMEOUT = 60
 const IPAD_CLIENT_TIMEOUT = 130
 const CLIENT_TIMEOUT = `\${{ inputs.ipad-evidence && ${IPAD_CLIENT_TIMEOUT} || ${NORMAL_CLIENT_TIMEOUT} }}`
-const NORMAL_SHARD_REPORT_IF = '${{ always() && !inputs.ipad-evidence }}'
+const NORMAL_SHARD_REPORT_IF =
+  "${{ always() && github.event_name == 'workflow_dispatch' && !inputs.ipad-evidence }}"
 const IPAD_PROBE_ENV = {
   COUTURE_TEXT_LAYOUT_PROBE: "${{ inputs.ipad-evidence && '1' || '0' }}",
 }
@@ -376,7 +379,7 @@ const DISPATCH_FREE_CACHE = new RegExp(
 )
 
 export const CONSUMER_IF =
-  "${{ !cancelled() && !inputs.ipad-evidence && needs.ios-build.result == 'success' }}"
+  "${{ github.event_name == 'workflow_dispatch' && !cancelled() && !inputs.ipad-evidence && needs.ios-build.result == 'success' }}"
 // A dispatch saves no cache, so ios-build hands the scanned client to the consumers of its run as
 // this artifact: a tar, since upload-artifact drops the executable bit.
 export const CLIENT_ARTIFACT = 'ios-dev-client'
@@ -845,19 +848,14 @@ function nightlyCallProblems(nightly, check) {
 }
 
 /**
- * C-16: the nightly canary runs the jobs on main's head with the shards and Expo Go on the iOS
- * 26.5 simulator. Schedule only, its own nightly slot and queue, and nothing else in it.
+ * C-16: the canary runs the jobs with the shards and Expo Go on the iOS 26.5 simulator. By hand
+ * only, in its own queue, and nothing else in it.
  */
-function canaryProblems(canary, nightly, check) {
+function canaryProblems(canary, check) {
   const on = onOf(canary)
-  const crons = [on?.schedule ?? []].flat().map((entry) => entry?.cron)
-  const nightlyCrons = [onOf(nightly)?.schedule ?? []].flat().map((entry) => entry?.cron)
   check(
-    same(Object.keys(on ?? {}), ['schedule']) &&
-      crons.length === 1 &&
-      NIGHTLY.test(String(crons[0])) &&
-      !nightlyCrons.includes(crons[0]),
-    'ios-native-canary.yml runs only on its own nightly schedule, apart from ios-native.yml'
+    same(Object.keys(on ?? {}), ['workflow_dispatch']),
+    'ios-native-canary.yml runs by hand only'
   )
   check(
     canary?.['run-name'] === CANARY_RUN_NAME &&
@@ -1669,7 +1667,7 @@ function story65Problems(job, check) {
   capProblems(STORY65_JOB, job, check)
   check(
     job?.needs === undefined && job?.if === STORY65_IF,
-    `${STORY65_JOB}: start with the run and skip only under the canary (${STORY65_IF})`
+    `${STORY65_JOB}: run by hand only, never under the canary (${STORY65_IF})`
   )
   const runs = steps(job).map((step) => String(step.run ?? ''))
   const at = (fragment) => runs.findIndex((run) => run.includes(fragment))
@@ -2092,7 +2090,7 @@ export function iosNativeProblems(files) {
   }
   nightlyProblems(files[NIGHTLY_WORKFLOW], check)
   nightlyCallProblems(files[NIGHTLY_WORKFLOW], check)
-  canaryProblems(files[CANARY_WORKFLOW], files[NIGHTLY_WORKFLOW], check)
+  canaryProblems(files[CANARY_WORKFLOW], check)
   jobsFileProblems(jobsFile, check)
   eligibilityProblems(files, check)
   shapeProblems(jobs, check)

@@ -447,9 +447,14 @@ jobs:
   # 33.7 to 35.3 minutes, from per-flow times of runs 41352898854 and 41429581850, where the
   # longest shard took 40.9 and 41.8. They run in parallel beside ios-expo-go, each installing the
   # scanned client ios-build cached or, on a dispatch, handed over.
+  #
+  # By hand only, like ios-expo-go and ios-story65 (owner, 2026-12-25). None of the three ever passed
+  # a nightly on the latest iOS (0 of 58, 14 and 21 jobs): the hosted Mac's three cores cannot carry
+  # the simulator, Metro, the API and the database together. A job returns to the nightly after it
+  # passes by hand. The Android lanes still run these journeys on every merge.
   ios-shard:
     needs: ios-build
-    if: ${{ !cancelled() && !inputs.ipad-evidence && needs.ios-build.result == 'success' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !cancelled() && !inputs.ipad-evidence && needs.ios-build.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -763,7 +768,7 @@ jobs:
   # client follow it.
   ios-expo-go:
     needs: ios-build
-    if: ${{ !cancelled() && !inputs.ipad-evidence && needs.ios-build.result == 'success' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !cancelled() && !inputs.ipad-evidence && needs.ios-build.result == 'success' }}
     runs-on: ${{ inputs.latest-ios && 'xcode-27' || (inputs.ios26-canary && 'macos-26' || 'macos-15') }}
     timeout-minutes: 60
     env: *runtime_env
@@ -1855,7 +1860,7 @@ jobs:
   # notification permission once per install, so the denied and granted cases each reinstall it.
   # The canary skips it, like the live font legs.
   ios-story65:
-    if: ${{ !inputs.ipad-evidence && !inputs.ios26-canary }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.ipad-evidence && !inputs.ios26-canary }}
     runs-on: ${{ inputs.latest-ios && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 170
     env: *runtime_env
@@ -2025,7 +2030,7 @@ jobs:
 
   # A skipped shard has no report, so this job fails.
   ios-evidence:
-    if: ${{ always() && !inputs.ipad-evidence }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && !inputs.ipad-evidence }}
     needs: ios-shard
     runs-on: ubuntu-latest
     timeout-minutes: 5

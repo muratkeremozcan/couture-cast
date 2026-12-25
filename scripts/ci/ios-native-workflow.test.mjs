@@ -5,7 +5,7 @@
 // Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Story 6.15 D6, C-13 and IOS-01/02/03: the iOS jobs run off the pull request path, from
-// ios-native.yml nightly and on a manual dispatch, and from the nightly iOS 26.5 canary. No macOS
+// ios-native.yml nightly and on a manual dispatch, and from the iOS 26.5 canary. No macOS
 // job runs on a pull request or gates a merge (owner rule, 2026-11-13). Each control below breaks
 // one rule and must be rejected, each by its own predicate; the committed workflows must pass all
 // of them.
@@ -15,7 +15,6 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, test } from 'node:test'
-import { parse } from 'yaml'
 import { helperProblems, npmCalls } from './ios-native-helpers.mjs'
 import {
   CANARY_WORKFLOW,
@@ -56,7 +55,6 @@ import {
   LATEST_IOS_RUN,
   NIGHTLY_WORKFLOW,
   NIGHTLY_RUN_NAME,
-  NORMAL_CLIENT_TIMEOUT,
   PROOF,
   TEST_JOBS,
   XCODE_CHOICES,
@@ -247,39 +245,16 @@ function runnerAndXcodeFixtures() {
   }
 }
 
-// C-16: the nightly canary alone turns on the iOS 26.5 simulator, and it gates nothing.
+// C-16: the canary alone turns on the iOS 26.5 simulator, and it gates nothing.
 function canaryFixtures() {
-  for (const [title, expected, change] of [
+  for (const [title, change] of [
+    ['a canary on a merge', (on) => Object.assign(on, { push: { branches: ['main'] } })],
     [
-      'a canary on a merge',
-      /runs only on its own nightly schedule/,
-      (on) => {
-        on.push = { branches: ['main'] }
-      },
-    ],
-    [
-      'a canary at the nightly minute of ios-native.yml',
-      /apart from ios-native.yml/,
-      (on, files) => {
-        on.schedule = [...onOf(files[P]).schedule]
-      },
-    ],
-    [
-      'a weekly canary',
-      /runs only on its own nightly schedule/,
-      (on) => {
-        on.schedule = [{ cron: '47 4 * * 1' }]
-      },
-    ],
-    [
-      'a canary on a dispatch',
-      /runs only on its own nightly schedule/,
-      (on) => {
-        on.workflow_dispatch = {}
-      },
+      'a canary back on a schedule',
+      (on) => Object.assign(on, { schedule: [{ cron: '27 7 * * *' }] }),
     ],
   ])
-    rejected(title, expected, (_, files) => change(onOf(files[C]), files))
+    rejected(title, /runs by hand only/, (_, files) => change(onOf(files[C])))
   for (const [title, change] of [
     [
       'a canary that cancels the running one',
@@ -1047,7 +1022,7 @@ describe('the iOS live font-scale proof', () => {
       'schedule',
       'workflow_dispatch',
     ])
-    assert.deepEqual(Object.keys(onOf(source[C])), ['schedule'])
+    assert.deepEqual(Object.keys(onOf(source[C])), ['workflow_dispatch'])
     assert.deepEqual(Object.keys(onOf(source[J])), ['workflow_call'])
     assert.ok(MACOS_JOBS.includes(LIVE_FONT_JOB))
     assert.equal(job['runs-on'], RUNNERS[LIVE_FONT_JOB])
@@ -2686,50 +2661,23 @@ describe('the Xcode selection', () => {
   })
 })
 
-// TEA, 2026-11-13 (Antigravity r7): the canary starts only after every chain of the nightly run
-// can have ended at its timeouts (ios-live-font alone; ios-build, then the longer of ios-shard
-// and ios-expo-go), measured as the cyclic gap from the nightly start, so a schedule across UTC
-// midnight is judged right too.
-const minutesOfDay = (cron) => {
-  const [minute, hour] = cron.split(' ').map(Number)
-  return hour * 60 + minute
-}
-const cyclicGap = (from, to) => (((to - from) % 1440) + 1440) % 1440
-
-test('the iOS canary starts after every nightly job chain can have ended', () => {
-  const read = (file) => parse(fs.readFileSync(`.github/workflows/${file}`, 'utf8'))
-  const cronOf = (workflow) => (workflow.on ?? workflow[true]).schedule[0].cron
-  const jobs = read('ios-native-jobs.yml').jobs
-  const timeout = (id) => {
-    const value = jobs[id]?.['timeout-minutes']
-    if (id === 'ios-build') {
-      assert.equal(
-        value,
-        `\${{ inputs.ipad-evidence && 130 || ${NORMAL_CLIENT_TIMEOUT} }}`
+// Owner, 2026-12-25: a job the hosted Mac never passes stays out of the nightly.
+describe('jobs the hosted Mac cannot pass', () => {
+  const HAND_ONLY = ['ios-shard', 'ios-expo-go', 'ios-story65', 'ios-evidence']
+  for (const name of HAND_ONLY) {
+    test(`${name} runs by hand only`, () => {
+      assert.match(
+        source[J].jobs[name].if,
+        /github\.event_name == 'workflow_dispatch' &&/
       )
-      return NORMAL_CLIENT_TIMEOUT
-    }
-    assert.ok(Number.isInteger(value) && value > 0, `${id} has a timeout`)
-    return value
+    })
+    rejected(`${name} back in the nightly`, new RegExp(name), (jobs) => {
+      jobs[name].if = jobs[name].if.replace(
+        "github.event_name == 'workflow_dispatch' && ",
+        ''
+      )
+    })
   }
-  const longest = Math.max(
-    timeout('ios-live-font'),
-    timeout('ios-build') + Math.max(timeout('ios-shard'), timeout('ios-expo-go'))
-  )
-  const gap = cyclicGap(
-    minutesOfDay(cronOf(read('ios-native.yml'))),
-    minutesOfDay(cronOf(read('ios-native-canary.yml')))
-  )
-  assert.ok(
-    gap >= longest,
-    `the canary starts ${gap} min after the nightly; chains need ${longest}`
-  )
-})
-
-test('the cyclic gap wraps across UTC midnight', () => {
-  assert.equal(cyclicGap(minutesOfDay('23 3 * * *'), minutesOfDay('37 6 * * *')), 194)
-  assert.equal(cyclicGap(minutesOfDay('0 23 * * *'), minutesOfDay('30 1 * * *')), 150)
-  assert.equal(cyclicGap(minutesOfDay('30 1 * * *'), minutesOfDay('0 23 * * *')), 1290)
 })
 
 // Learning path Step 115: CI coverage gaps.
