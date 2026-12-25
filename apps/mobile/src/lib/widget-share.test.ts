@@ -5,10 +5,12 @@
 // Learning path Step 119: Expo SDK 56 upgrade.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
 import { AppOwnership } from 'expo-constants'
+import { NativeModules } from 'react-native'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RitualResponse } from '@couture/api-client/contracts/http'
 import { mockRitualResponse } from '../test-utils/msw/handlers'
 import {
+  connectWatch,
   createWidgetData,
   getScenarioForInstant,
   resolveWidgetScenario,
@@ -19,6 +21,22 @@ import {
 function cloneRitual(): RitualResponse {
   return JSON.parse(JSON.stringify(mockRitualResponse)) as RitualResponse
 }
+
+describe('watch connection', () => {
+  it('creates the native module, which sends the saved outfit to the watch', () => {
+    const created = vi.fn()
+    Object.defineProperty(NativeModules, 'WidgetSharedModule', {
+      configurable: true,
+      get: created,
+    })
+    try {
+      connectWatch()
+      expect(created).toHaveBeenCalledOnce()
+    } finally {
+      Reflect.deleteProperty(NativeModules, 'WidgetSharedModule')
+    }
+  })
+})
 
 describe('widget share serialization', () => {
   beforeEach(() => {

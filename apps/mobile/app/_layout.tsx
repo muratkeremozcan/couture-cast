@@ -26,6 +26,7 @@ import {
   clearWidgetsIfSignedOut,
   clearWidgetsWhenMemberLeaves,
 } from '@/src/lib/widget-sign-out'
+import { connectWatch } from '@/src/lib/widget-share'
 import { registerRitualBackgroundTaskAsync } from '@/src/lib/background-task'
 import { AccessibilityAnnouncerProvider } from '@/src/hooks/use-accessibility-announcer'
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion'
@@ -189,7 +190,12 @@ function RootLayoutNav() {
         const cleanup = await startNativeSession()
         if (stopped) return cleanup()
         cleanups.push(cleanup)
-        await clearWidgetsIfSignedOut()
+        // The watch gets the saved outfit only after an ended session's one is cleared.
+        try {
+          await clearWidgetsIfSignedOut()
+        } finally {
+          connectWatch()
+        }
       })
       .catch(() => undefined)
     if (!isExpoGoAndroid)

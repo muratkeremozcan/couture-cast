@@ -32,6 +32,7 @@ import {
   baseCheckoutPlan,
   buildPlan,
   planInputs,
+  forgetBuildFailure,
   reportBuildFailure,
 } from './upgrade-builds.mjs'
 
@@ -555,4 +556,8 @@ test('a failed native build prints its closed record before the next build delet
 
   fs.writeFileSync(file, JSON.stringify({ ...record, log: 'private words' }))
   assert.throws(() => reportBuildFailure(harness, () => assert.fail('printed')))
+
+  // ios-memory-candidate runs after a failed ios-d13 and can fail before its own build.
+  forgetBuildFailure(harness)
+  reportBuildFailure(harness, () => assert.fail('printed an earlier build'))
 })

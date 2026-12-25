@@ -339,9 +339,20 @@ function main(name, env = process.env) {
     })
   fs.mkdirSync(inputs.upgradeDir, { recursive: true })
   fs.mkdirSync(inputs.evidenceDir, { recursive: true })
+  forgetBuildFailure(inputs.harnessDir)
   const status = runPlan(buildPlan(name, inputs), { cwd: root })
   if (status !== 0) reportBuildFailure(inputs.harnessDir)
   return status
+}
+
+const failureRecords = (harnessDir) =>
+  ['android', 'ios'].map((platform) =>
+    path.join(String(harnessDir), `native-build-failure-${platform}.json`)
+  )
+
+/** Removes an earlier build's record, so a plan that fails before its build never prints it. */
+export function forgetBuildFailure(harnessDir) {
+  for (const file of failureRecords(harnessDir)) fs.rmSync(file, { force: true })
 }
 
 /**
@@ -349,8 +360,7 @@ function main(name, env = process.env) {
  * build of the job deletes the record, so run 51819626042 ended without a reason.
  */
 export function reportBuildFailure(harnessDir, log = console.error) {
-  for (const platform of ['android', 'ios']) {
-    const file = path.join(String(harnessDir), `native-build-failure-${platform}.json`)
+  for (const file of failureRecords(harnessDir)) {
     if (!fs.existsSync(file)) continue
     const record = JSON.parse(fs.readFileSync(file, 'utf8'))
     assertNativeBuildFailure(record)

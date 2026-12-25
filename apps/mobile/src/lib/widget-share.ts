@@ -64,6 +64,14 @@ function getWidgetSharedModule(): WidgetSharedModuleInterface | undefined {
   return NativeModules['WidgetSharedModule'] as WidgetSharedModuleInterface | undefined
 }
 
+/**
+ * Starts the phone's side of the watch hand-off. React Native creates the native module when it is
+ * first read, and until then the phone cannot send a watch the outfit it saved earlier.
+ */
+export function connectWatch(): void {
+  getWidgetSharedModule()
+}
+
 export function getScenarioForHour(hour: number): WidgetScenario {
   if (hour >= 6 && hour < 11) {
     return 'morning'
