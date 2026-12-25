@@ -2,63 +2,45 @@
 // Learning path Step 121: Expo SDK 57 upgrade.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
 //
-// Story 6.15c AC2 (spec-6-15 D4 "Minimum iOS 16.4", CX-08; decision 5; review H1): the two device
-// proofs the iOS floor move needs, run in ios-native-jobs.yml's ios-upgrade job on this head's
-// Release test build (scripts/ci/upgrade-builds.mjs ios-d13):
+// The two Release app proofs of ios-native-jobs.yml:
 //
-//   min-launch   in ios-app-build, on the production Release simulator app: installs the iOS
-//                16.4 simulator runtime (xcodebuild -downloadPlatform) when the runner lacks it,
-//                boots an iPhone on it, installs and launches the app, requires its first screen
-//                (the tabs, sign-in or the guest preview) and the app still running after it.
-//                When Xcode cannot install or boot a 16.4 runtime the step fails naming that cause
-//                and the runtimes it has; a 26.x launch never stands in for it.
+//   latest-launch  in ios-app-build, on the production Release simulator app: boots an iPhone on
+//                the selected iOS 27 runtime, installs and launches the app, requires its first
+//                screen (the tabs, sign-in or the guest preview) and the app still running after
+//                it. No device proof covers the iOS 16.4 floor: Apple no longer offers that
+//                simulator (run 51720795552), so on 2026-12-25 the owner chose the latest iOS
+//                alone. scripts/lib/ios-deployment-floor.mjs still checks the declared floor.
 //   watch-sync   pairs a watchOS simulator with the job's iPhone, installs the Release app again
 //                (which installs its embedded watch app on the paired watch), opens Home on the
 //                phone, and requires the payload the phone sends over WatchConnectivity
 //                (WidgetSharedModule.updateApplicationContext) in the watch app's App Group
 //                defaults (WatchConnectivityManager persists it under widgetPayload).
 //
-//   node scripts/ci/ios-compat.mjs min-launch --app <Release .app> --app-id <bundle id> --out <dir>
+//   node scripts/ci/ios-compat.mjs latest-launch --app <Release .app> --app-id <bundle id> --out <dir>
 //   node scripts/ci/ios-compat.mjs watch-sync --device <iPhone udid> --app <Release .app> --out <dir>
 //
 // Each writes <out>/ios-<command>.json and exits nonzero unless its proof passed.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawn, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { readInfoPlist } from './ios-release-local-network.mjs'
+import { BOOT_TIMEOUT_MS, settleHostLoad } from './native-ios-startup-probe.mjs'
 import {
   bootedDeviceEvidence,
   latestIos27,
   SDK27_DEVICE_TYPE,
 } from './ios-sdk27-environment.mjs'
 
-export const MIN_IOS = '16.4'
 export const APP_ID = 'com.couturecast.story68'
 export const WATCH_APP_ID = `${APP_ID}.watchapp`
 export const WATCH_GROUP = 'group.com.couturecast.app.watch'
 export const PAYLOAD_KEY = 'widgetPayload'
-const DOWNLOAD_TIMEOUT = 55 * 60 * 1000
-const DOWNLOAD_STALL_MS = 7 * 60 * 1000
-const DOWNLOAD_ATTEMPTS = 3
-const IMPORT_TIMEOUT = 10 * 60 * 1000
-// The CI step has 80 minutes. Leave 20 minutes for the simulator proof and two
-// further minutes for exact-device cleanup and the final JSON report.
-const MIN_LAUNCH_TIMEOUT = 78 * 60 * 1000
-const LAUNCH_RESERVED = 20 * 60 * 1000
-
-/** The available iOS runtime of exactly `version` (16.4 matches 16.4 and 16.4.x), or null. */
-export function runtimeFor(list, version, platform = 'iOS') {
-  const runtimes = (list?.runtimes ?? []).filter(
-    (runtime) =>
-      runtime.isAvailable &&
-      (runtime.platform === platform ||
-        String(runtime.identifier).includes(`.${platform}-`)) &&
-      (runtime.version === version || String(runtime.version).startsWith(`${version}.`))
-  )
-  return runtimes[0] ?? null
-}
+// A first iOS 27 boot (10 minutes), the host settling after it (5) and the launch itself, whose
+// slowest passing run took 14 minutes in all. The CI step keeps two more minutes for the exact
+// device's cleanup and the JSON report.
+export const LAUNCH_TIMEOUT = 33 * 60 * 1000
 
 /** The newest available watchOS runtime, or null. */
 export function newestWatchRuntime(list) {
@@ -168,116 +150,6 @@ function home(device, out) {
   )
 }
 
-// Xcode 26 delivers 16.4 as a universal disk image. Exporting separately keeps
-// download diagnostics separate from CoreSimulator import and avoids a subprocess
-// buffer limit while xcodebuild emits progress for the 6.18 GB download.
-export function minRuntimeDownloadArgs(directory) {
-  return [
-    '-downloadPlatform',
-    'iOS',
-    '-buildVersion',
-    MIN_IOS,
-    '-architectureVariant',
-    'universal',
-    '-exportPath',
-    directory,
-  ]
-}
-
-export function exportedRuntime(directory) {
-  const matches = fs
-    .readdirSync(directory, { withFileTypes: true })
-    .filter(
-      (entry) =>
-        (entry.isFile() && entry.name.endsWith('.dmg')) ||
-        (entry.isDirectory() && entry.name.endsWith('.exportedBundle'))
-    )
-  if (matches.length !== 1)
-    throw new Error(`ios_min_runtime_image_count:${matches.length}`)
-  return path.join(directory, matches[0].name)
-}
-
-function downloadRuntime(
-  directory,
-  deadline,
-  { spawnDownload = spawn, stallMs = DOWNLOAD_STALL_MS, pollMs = 5000 } = {}
-) {
-  return new Promise((resolve) => {
-    const child = spawnDownload('xcodebuild', minRuntimeDownloadArgs(directory), {
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
-    let tail = ''
-    let greatestPercent = -1
-    let lastProgress = Date.now()
-    let error
-    for (const stream of [child.stdout, child.stderr]) {
-      let pending = ''
-      stream.setEncoding('utf8')
-      stream.on('data', (chunk) => {
-        tail = (tail + chunk).slice(-600)
-        const lines = (pending + chunk).split(/[\r\n]/)
-        pending = lines.pop().slice(-600)
-        for (const line of lines) {
-          const percent = /Downloading.*?(\d+(?:\.\d+)?)%/.exec(line)
-          if (percent && Number(percent[1]) > greatestPercent) {
-            greatestPercent = Number(percent[1])
-            lastProgress = Date.now()
-          }
-        }
-      })
-    }
-    const monitor = setInterval(() => {
-      const now = Date.now()
-      if (error || (now < deadline && now - lastProgress < stallMs)) return
-      error = now >= deadline ? 'download_deadline' : 'download_stalled'
-      child.kill('SIGKILL')
-      child.stdout.destroy()
-      child.stderr.destroy()
-    }, pollMs)
-    child.once('error', (failure) => {
-      error = failure.code
-    })
-    child.once('close', (status) => {
-      clearInterval(monitor)
-      resolve({ status, error, tail: tail.trim() })
-    })
-  })
-}
-
-export async function installMinRuntime(
-  report,
-  setupDeadline,
-  { runImport = runResult, ...downloadOptions } = {}
-) {
-  const deadline = Math.min(Date.now() + DOWNLOAD_TIMEOUT, setupDeadline)
-  report.download = []
-  for (
-    let attempt = 0;
-    attempt < DOWNLOAD_ATTEMPTS && Date.now() < deadline;
-    attempt += 1
-  ) {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-ios-16-4-'))
-    try {
-      const result = await downloadRuntime(directory, deadline, downloadOptions)
-      report.download.push(result)
-      if (result.status !== 0 || result.error) continue
-      const timeout = Math.min(IMPORT_TIMEOUT, setupDeadline - Date.now())
-      if (timeout <= 0) throw new Error('ios_min_runtime_setup_deadline')
-      const args = ['-importPlatform', exportedRuntime(directory)]
-      const imported = runImport('xcodebuild', args, { timeout })
-      report.import = {
-        status: imported.status,
-        error: imported.error?.code,
-        tail: `${imported.stdout ?? ''}\n${imported.stderr ?? ''}`.trim().slice(-600),
-      }
-      assertSuccess('xcodebuild', args, imported)
-      return
-    } finally {
-      fs.rmSync(directory, { recursive: true, force: true })
-    }
-  }
-}
-
 export function pairAlreadyActive(result) {
   return (
     result.status === 37 &&
@@ -306,71 +178,69 @@ export function sceneDelegateOf(plist) {
   return name
 }
 
-async function launchRelease({ app, appId, out, report, latest }) {
-  const deadline = Date.now() + MIN_LAUNCH_TIMEOUT
+/**
+ * `io` replaces the commands and the host wait in tests. The host settles before anything is asked
+ * of the booted simulator: right after a boot, `xcodebuild -version` itself passed its three
+ * minutes and failed the nightlies 49672624197 and 51772314302.
+ */
+export async function launchRelease(
+  { app, appId, out, report },
+  {
+    run: execute = run,
+    settle = settleHostLoad,
+    evidence = bootedDeviceEvidence,
+    openFirstScreen = flow,
+    wait = pause,
+    listRuntimes = runtimes,
+    plist = readInfoPlist,
+  } = {}
+) {
+  const deadline = Date.now() + LAUNCH_TIMEOUT
   const remaining = (limit) => {
     const budget = deadline - Date.now()
-    if (budget <= 0) throw new Error('ios_min_launch_deadline')
+    if (budget <= 0) throw new Error('ios_launch_deadline')
     return Math.min(limit, budget)
   }
-  const sim = (...args) =>
-    run('xcrun', ['simctl', ...args], { timeout: remaining(180_000) })
-  const xcode = run('xcodebuild', ['-version']).trim().split('\n').join(' ')
-  report.xcode = xcode
-  if (!latest && !/^Xcode 26\./.test(xcode))
-    throw new Error(`ios_compat_xcode_26_required:${xcode}`)
-  report.sceneDelegate = sceneDelegateOf(readInfoPlist(app))
-  let runtime = latest ? latestIos27(runtimes()) : runtimeFor(runtimes(), MIN_IOS)
-  if (latest && runtime.identifier !== process.env.CC68_IOS_RUNTIME)
+  const sim = (args, limit = 180_000) =>
+    execute('xcrun', ['simctl', ...args], { timeout: remaining(limit) })
+  report.xcode = execute('xcodebuild', ['-version']).trim().split('\n').join(' ')
+  report.sceneDelegate = sceneDelegateOf(plist(app))
+  const runtime = latestIos27(listRuntimes())
+  if (runtime.identifier !== process.env.CC68_IOS_RUNTIME)
     throw new Error('ios_sdk27_selected_environment_changed')
-  if (!runtime) {
-    await installMinRuntime(report, deadline - LAUNCH_RESERVED)
-    runtime = runtimeFor(runtimes(), MIN_IOS)
-  }
-  if (!runtime) {
-    const have = (runtimes().runtimes ?? [])
-      .filter((entry) => entry.isAvailable)
-      .map((entry) => `${entry.platform ?? entry.identifier} ${entry.version}`)
-    throw new Error(
-      `ios_min_runtime_unavailable: ${xcode} could not install an iOS ${MIN_IOS} simulator runtime; available: ${have.join(', ')}`
-    )
-  }
   report.runtime = {
     identifier: runtime.identifier,
     version: runtime.version,
     build: runtime.buildversion,
   }
-  const type = latest
-    ? { name: SDK27_DEVICE_TYPE, identifier: SDK27_DEVICE_TYPE }
-    : deviceTypeFor(runtime, 'iPhone')
-  if (!type)
-    throw new Error(
-      `ios_min_device_type_missing: no iPhone type for ${runtime.identifier}`
-    )
-  const device = sim(
+  const device = sim([
     'create',
     `cc615-ios-${runtime.version}`,
-    type.identifier,
-    runtime.identifier
-  ).trim()
-  report.device = { udid: device, type: type.name }
+    SDK27_DEVICE_TYPE,
+    runtime.identifier,
+  ]).trim()
+  report.device = { udid: device, type: SDK27_DEVICE_TYPE }
   try {
-    sim('boot', device)
-    sim('bootstatus', device, '-b')
-    if (latest) report.environment = bootedDeviceEvidence({ device, run })
-    sim('install', device, app)
-    sim('launch', device, appId)
-    flow('first-screen', device, out, appId, remaining(420_000))
-    if (remaining(15_000) < 15_000) throw new Error('ios_min_launch_deadline')
-    pause(15_000)
-    if (!appRunning(sim('spawn', device, 'launchctl', 'list'), appId))
+    sim(['boot', device])
+    sim(['bootstatus', device, '-b'], BOOT_TIMEOUT_MS)
+    report.hostLoad = await settle()
+    report.environment = evidence({ device, run: execute })
+    sim(['install', device, app])
+    sim(['launch', device, appId])
+    openFirstScreen('first-screen', device, out, appId, remaining(420_000))
+    if (remaining(15_000) < 15_000) throw new Error('ios_launch_deadline')
+    wait(15_000)
+    if (!appRunning(sim(['spawn', device, 'launchctl', 'list']), appId))
       throw new Error(
-        `ios_min_app_exited: ${appId} stopped after its first screen on iOS ${runtime.version}`
+        `ios_app_exited: ${appId} stopped after its first screen on iOS ${runtime.version}`
       )
     report.firstScreen = true
   } finally {
-    run('xcrun', ['simctl', 'shutdown', device], { tolerate: true, timeout: 10_000 })
-    run('xcrun', ['simctl', 'delete', device], { tolerate: true, timeout: 10_000 })
+    execute('xcrun', ['simctl', 'shutdown', device], {
+      tolerate: true,
+      timeout: 10_000,
+    })
+    execute('xcrun', ['simctl', 'delete', device], { tolerate: true, timeout: 10_000 })
   }
 }
 
@@ -457,12 +327,12 @@ if (
   const command = argv[0]
   const app = option('app') && path.resolve(option('app'))
   const out = option('out') && path.resolve(option('out'))
-  if (!['min-launch', 'latest-launch', 'watch-sync'].includes(command) || !app || !out)
+  if (!['latest-launch', 'watch-sync'].includes(command) || !app || !out)
     throw new Error(
-      'usage: min-launch|latest-launch|watch-sync --app <Release .app> --out <dir> [--device <udid>]'
+      'usage: latest-launch|watch-sync --app <Release .app> --out <dir> [--device <udid>]'
     )
   fs.mkdirSync(out, { recursive: true, mode: 0o700 })
-  const report = { command, minIos: MIN_IOS, pass: false }
+  const report = { command, pass: false }
   try {
     if (command !== 'watch-sync')
       await launchRelease({
@@ -470,7 +340,6 @@ if (
         appId: option('app-id') ?? APP_ID,
         out,
         report,
-        latest: command === 'latest-launch',
       })
     else {
       const device = option('device')

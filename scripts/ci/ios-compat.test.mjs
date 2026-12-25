@@ -3,26 +3,22 @@
 // Learning path Step 121: Expo SDK 57 upgrade.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
 //
-// Story 6.15c review H1: the runtime and device choices of the iOS 16.4 launch and the paired
+// Story 6.15c review H1: the scene class of the Release launch and the choices of the paired
 // watch sync, on the shape `xcrun simctl list runtimes --json` prints.
 import assert from 'node:assert/strict'
-import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
-import { PassThrough } from 'node:stream'
 import { describe, test } from 'node:test'
+import { parse } from 'yaml'
 import {
+  LAUNCH_TIMEOUT,
   deviceTypeFor,
-  exportedRuntime,
-  installMinRuntime,
-  minRuntimeDownloadArgs,
+  launchRelease,
   newestWatchRuntime,
   pairAlreadyActive,
-  runtimeFor,
   sceneDelegateOf,
   syncedPayload,
 } from './ios-compat.mjs'
+import { BOOT_TIMEOUT_MS } from './native-ios-startup-probe.mjs'
 
 const iphone = {
   identifier: 'com.apple.CoreSimulator.SimDeviceType.iPhone-14',
@@ -56,14 +52,6 @@ const list = {
 }
 
 describe('runtime choice', () => {
-  test('an unavailable 16.4 runtime is no runtime, and 26.x never stands in for it', () => {
-    assert.equal(runtimeFor(list, '16.4'), null)
-  })
-  test('an available 16.4 or 16.4.x runtime is chosen', () => {
-    const ready = { runtimes: [runtime('iOS', '16.4.1', true, [iphone])] }
-    assert.equal(runtimeFor(ready, '16.4')?.version, '16.4.1')
-    assert.equal(runtimeFor({ runtimes: [runtime('iOS', '16.40', true)] }, '16.4'), null)
-  })
   test('the newest available watchOS runtime pairs', () => {
     assert.equal(newestWatchRuntime(list)?.version, '26.1')
     assert.equal(newestWatchRuntime({ runtimes: [] }), null)
@@ -86,7 +74,7 @@ describe('synced payload', () => {
 })
 
 // Canary 51602910185: the SDK 58 template names the app's own SceneDelegate, so the check for the
-// SDK 57 class refused a good build before it ever booted iOS 16.4.
+// SDK 57 class refused a good build before it booted a simulator.
 test('the scene delegate is the app module class the SDK 58 template declares', () => {
   const plist = (name, executable = 'CoutureCast') => ({
     CFBundleExecutable: executable,
@@ -111,19 +99,6 @@ test('the scene delegate is the app module class the SDK 58 template declares', 
     assert.throws(() => sceneDelegateOf(refused), /ios_compat_scene_support_required/)
 })
 
-test('acquires the exact oldest runtime as an exportable Apple disk image', () => {
-  assert.deepEqual(minRuntimeDownloadArgs('/tmp/owned-compat'), [
-    '-downloadPlatform',
-    'iOS',
-    '-buildVersion',
-    '16.4',
-    '-architectureVariant',
-    'universal',
-    '-exportPath',
-    '/tmp/owned-compat',
-  ])
-})
-
 test('only the already-active watch pair response permits continuing after activation fails', () => {
   assert.equal(
     pairAlreadyActive({
@@ -143,88 +118,106 @@ test('only the already-active watch pair response permits continuing after activ
   )
 })
 
-test('imports either export format and refuses multiple candidates or symlinks', (t) => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-runtime-export-test-'))
-  t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
-  const dmg = path.join(directory, 'iOS 16.4.dmg')
-  const bundle = path.join(directory, 'iOS 16.4-20E247.exportedBundle')
-  fs.symlinkSync(dmg, path.join(directory, 'redirect.dmg'))
-  assert.throws(() => exportedRuntime(directory), /ios_min_runtime_image_count:0/)
-  fs.writeFileSync(dmg, '')
-  assert.equal(exportedRuntime(directory), dmg)
-  fs.mkdirSync(bundle)
-  assert.throws(() => exportedRuntime(directory), /ios_min_runtime_image_count:2/)
-  fs.unlinkSync(dmg)
-  assert.equal(exportedRuntime(directory), bundle)
-})
+describe('the Release launch on the latest iOS', () => {
+  const id = 'com.apple.CoreSimulator.SimRuntime.iOS-27-2'
+  const appId = 'com.couturecast.app'
+  function launch(t, { running = true, failAt } = {}) {
+    const previous = process.env.CC68_IOS_RUNTIME
+    process.env.CC68_IOS_RUNTIME = id
+    t.after(() => {
+      if (previous === undefined) delete process.env.CC68_IOS_RUNTIME
+      else process.env.CC68_IOS_RUNTIME = previous
+    })
+    const events = []
+    const report = {}
+    const io = {
+      run(binary, args, { timeout } = {}) {
+        const name = binary === 'xcrun' ? args[1] : binary
+        events.push({ name, timeout })
+        if (name === failAt) throw new Error(`${name} failed`)
+        if (name === 'create') return 'owned-device\n'
+        if (name === 'spawn') return running ? `42\t0\tUIKitApplication:${appId}[1]` : ''
+        return 'Xcode 27.2\nBuild version 27B52\n'
+      },
+      settle: async () => {
+        events.push({ name: 'settle' })
+        return { outcome: 'settled' }
+      },
+      evidence: () => {
+        events.push({ name: 'evidence' })
+        return {}
+      },
+      openFirstScreen: () => events.push({ name: 'first-screen' }),
+      wait: (ms) => events.push({ name: 'keeps-running', timeout: ms }),
+      listRuntimes: () => ({
+        runtimes: [
+          { ...runtime('iOS', '27.2'), identifier: id, buildversion: '24B8117' },
+        ],
+      }),
+      plist: () => ({
+        CFBundleExecutable: 'CoutureCast',
+        UIApplicationSceneManifest: {
+          UISceneConfigurations: {
+            UIWindowSceneSessionRoleApplication: [
+              { UISceneDelegateClassName: 'CoutureCast.SceneDelegate' },
+            ],
+          },
+        },
+      }),
+    }
+    return {
+      events,
+      report,
+      result: launchRelease({ app: '/owned.app', appId, out: '/out', report }, io),
+    }
+  }
 
-test('repeated historical 22.4% progress stalls, retries, and imports the successful export', async (t) => {
-  t.mock.timers.enable({ apis: ['Date', 'setInterval'] })
-  const report = {}
-  const downloads = []
-  const stalledChild = Object.assign(new EventEmitter(), {
-    stdout: new PassThrough(),
-    stderr: new PassThrough(),
-    kill: t.mock.fn(() => stalledChild.emit('close', null)),
+  test('waits for the host after the boot, before it asks anything of the simulator', async (t) => {
+    const { events, report, result } = launch(t)
+    await result
+    assert.deepEqual(
+      events.map(({ name }) => name),
+      [
+        'xcodebuild',
+        'create',
+        'boot',
+        'bootstatus',
+        'settle',
+        'evidence',
+        'install',
+        'launch',
+        'first-screen',
+        'keeps-running',
+        'spawn',
+        'shutdown',
+        'delete',
+      ]
+    )
+    assert.equal(
+      events.find(({ name }) => name === 'bootstatus').timeout,
+      BOOT_TIMEOUT_MS
+    )
+    assert.equal(report.firstScreen, true)
   })
-  let imported
-  const setupDeadline = Date.now() + 5_000
-  const install = installMinRuntime(report, setupDeadline, {
-    stallMs: 200,
-    pollMs: 10,
-    spawnDownload(binary, args, options) {
-      assert.equal(binary, 'xcodebuild')
-      assert.deepEqual(options.stdio, ['ignore', 'pipe', 'pipe'])
-      assert.deepEqual(args.slice(0, 6), [
-        '-downloadPlatform',
-        'iOS',
-        '-buildVersion',
-        '16.4',
-        '-architectureVariant',
-        'universal',
-      ])
-      const directory = args.at(-1)
-      downloads.push(directory)
-      if (downloads.length === 1) return stalledChild
 
-      const successfulChild = Object.assign(new EventEmitter(), {
-        stdout: new PassThrough(),
-        stderr: new PassThrough(),
-      })
-      fs.mkdirSync(path.join(directory, '16.4.exportedBundle'))
-      queueMicrotask(() => successfulChild.emit('close', 0))
-      return successfulChild
-    },
-    runImport(binary, args, { timeout }) {
-      assert.equal(binary, 'xcodebuild')
-      assert.deepEqual(args, [
-        '-importPlatform',
-        path.join(downloads[1], '16.4.exportedBundle'),
-      ])
-      assert.ok(fs.statSync(args[1]).isDirectory())
-      assert.equal(timeout, setupDeadline - Date.now())
-      imported = true
-      return { status: 0, stdout: '', stderr: '' }
-    },
+  test('fails when the app stops after its first screen, and still deletes the simulator', async (t) => {
+    const { events, report, result } = launch(t, { running: false })
+    await assert.rejects(result, /ios_app_exited/)
+    assert.equal(report.firstScreen, undefined)
+    assert.equal(events.at(-1).name, 'delete')
   })
-  t.mock.timers.tick(100)
-  const progress = 'Downloading iOS 16.4: 22.4%\r'
-  stalledChild.stderr.write(progress)
-  t.mock.timers.tick(100)
-  stalledChild.stderr.write(progress)
-  t.mock.timers.tick(90)
-  stalledChild.stderr.write(progress)
-  assert.equal(stalledChild.kill.mock.callCount(), 0)
-  t.mock.timers.tick(10)
-  assert.deepEqual(
-    stalledChild.kill.mock.calls.map((call) => call.arguments),
-    [['SIGKILL']]
-  )
-  await install
-  assert.equal(report.download[0].error, 'download_stalled')
-  assert.match(report.download[0].tail, /22\.4%\rDownloading.*22\.4%/)
-  assert.equal(report.download[1].status, 0)
-  assert.equal(report.import.status, 0)
-  assert.equal(imported, true)
-  assert.ok(downloads.every((directory) => !fs.existsSync(directory)))
+
+  test('deletes the simulator when the install fails', async (t) => {
+    const { events, result } = launch(t, { failAt: 'install' })
+    await assert.rejects(result, /install failed/)
+    assert.equal(events.at(-1).name, 'delete')
+  })
+
+  test('its own deadline ends before the step does', () => {
+    const { jobs } = parse(
+      fs.readFileSync('.github/workflows/ios-native-jobs.yml', 'utf8')
+    )
+    const step = jobs['ios-app-build'].steps.find((row) => row.id === 'latest_ios')
+    assert.ok(step['timeout-minutes'] * 60_000 >= LAUNCH_TIMEOUT + 120_000)
+  })
 })
