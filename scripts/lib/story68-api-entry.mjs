@@ -30,4 +30,7 @@ console.log(
 // check, so a missing build is still the first thing reported.
 const { installApiHold } = await import('./story68-api-hold.mjs')
 installApiHold()
+const { recordPreparedCards } = await import('./story68-prepared-card.mjs')
+if (process.env.CC68_PREPARED_CARD_FILE)
+  recordPreparedCards({ file: process.env.CC68_PREPARED_CARD_FILE })
 await import(new URL('../../apps/api/dist/src/main.js', import.meta.url).href)
