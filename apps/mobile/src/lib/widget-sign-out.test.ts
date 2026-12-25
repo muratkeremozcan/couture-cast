@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockRitualResponse } from '../test-utils/msw/handlers'
 import i18n, { initI18n } from './i18n'
-import { setMobileApplicationUserId } from './mobile-auth'
-import { ritualCacheOwner, saveRitualCache } from './ritual-cache'
+import { setMobileAccessTokenResolver, setMobileApplicationUserId } from './mobile-auth'
+import { readLatestRitualCache, ritualCacheOwner, saveRitualCache } from './ritual-cache'
 import type { WidgetData } from './widget-share'
-import { clearWidgetsWhenMemberLeaves } from './widget-sign-out'
+import { clearWidgetsIfSignedOut, clearWidgetsWhenMemberLeaves } from './widget-sign-out'
 
 const widget = () =>
   JSON.parse(localStorage.getItem('OutfitWidgetData') ?? 'null') as WidgetData | null
@@ -72,6 +72,40 @@ describe('widgets when a member leaves the phone', () => {
     setMobileApplicationUserId(null)
     await late
     await vi.waitFor(() => expect(widget()?.currentTemp).toBe('--'))
+  })
+
+  it('forgets the saved forecast, so a quick return loads and publishes a new one', async () => {
+    const saved = () => readLatestRitualCache(ritualCacheOwner('member-a'), 'en-US')
+    setMobileApplicationUserId('member-a')
+    await save('member-a')
+    await expect(saved()).resolves.not.toBeNull()
+    setMobileApplicationUserId(null)
+    await vi.waitFor(async () => expect(await saved()).toBeNull())
+  })
+
+  describe('at launch', () => {
+    let restore: () => void
+    const launch = async (resolver: () => string | undefined) => {
+      localStorage.setItem('OutfitWidgetData', JSON.stringify({ currentTemp: '70°F' }))
+      restore = setMobileAccessTokenResolver(resolver)
+      await clearWidgetsIfSignedOut().catch(() => undefined)
+      return widget()?.currentTemp
+    }
+    afterEach(() => restore())
+
+    it('clears the last member when no session is left', async () => {
+      await expect(launch(() => undefined)).resolves.toBe('--')
+    })
+
+    it('keeps a signed-in member, and one whose session cannot be checked', async () => {
+      await expect(launch(() => 'token')).resolves.toBe('70°F')
+      restore()
+      await expect(
+        launch(() => {
+          throw new Error('Session verification is unavailable.')
+        })
+      ).resolves.toBe('70°F')
+    })
   })
 
   it('leaves the widgets alone when a member signs in or opens the app', () => {

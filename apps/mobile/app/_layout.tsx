@@ -22,7 +22,10 @@ import {
 } from '@/src/analytics/mobile-analytics'
 import { trackMobileAlertReceived } from '@/src/analytics/track-events'
 import { initI18n } from '@/src/lib/i18n'
-import { clearWidgetsWhenMemberLeaves } from '@/src/lib/widget-sign-out'
+import {
+  clearWidgetsIfSignedOut,
+  clearWidgetsWhenMemberLeaves,
+} from '@/src/lib/widget-sign-out'
 import { registerRitualBackgroundTaskAsync } from '@/src/lib/background-task'
 import { AccessibilityAnnouncerProvider } from '@/src/hooks/use-accessibility-announcer'
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion'
@@ -184,8 +187,9 @@ function RootLayoutNav() {
     void import('../src/lib/native-session.js')
       .then(async ({ startNativeSession }) => {
         const cleanup = await startNativeSession()
-        if (stopped) cleanup()
-        else cleanups.push(cleanup)
+        if (stopped) return cleanup()
+        cleanups.push(cleanup)
+        await clearWidgetsIfSignedOut()
       })
       .catch(() => undefined)
     if (!isExpoGoAndroid)

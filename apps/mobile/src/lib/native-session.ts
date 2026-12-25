@@ -247,7 +247,10 @@ async function installSessionLifecycle(lifecycle: SessionLifecycle) {
     void client.auth.stopAutoRefresh().catch(() => undefined)
   }
   try {
-    const { data } = client.auth.onAuthStateChange((_event, next) => {
+    const { data } = client.auth.onAuthStateChange((event, next) => {
+      // Also sent when a stored session could not be refreshed offline. The restore below tells the
+      // two apart; taking this for a sign-out would drop a member who is still signed in.
+      if (event === 'INITIAL_SESSION' && !next) return
       // Supabase's auth callback must return before making another SDK request.
       setTimeout(() => {
         if (!stopped && !localSignedOut) void acceptSession(next).catch(() => undefined)
