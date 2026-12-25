@@ -1931,6 +1931,9 @@ jobs:
       - name: Build the Story 6.5 bundle on the owned Metro
         timeout-minutes: 12
         run: node scripts/e2e-share-card/warm-metro.mjs --platform ios
+      # The simulator and the backend share three cores; the backend has 2 s to answer.
+      - name: Give the backend the CPU before the simulator
+        run: node scripts/ci/prioritize-services.mjs
       - name: Boot a fresh simulator of this job
         timeout-minutes: 20
         run: node scripts/ci/story65-native-journeys.mjs simulator

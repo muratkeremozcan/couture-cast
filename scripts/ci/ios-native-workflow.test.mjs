@@ -2738,7 +2738,7 @@ test('the cyclic gap wraps across UTC midnight', () => {
 describe('ios-story65 bundle order', () => {
   rejected(
     'warming Metro after the simulator boots',
-    /ios-story65: .*build its bundle, boot its simulator/,
+    /ios-story65: .*build its bundle, .*boot its simulator/,
     (jobs) => {
       const steps = jobs['ios-story65'].steps
       const warm = steps.findIndex((item) =>
@@ -2752,6 +2752,16 @@ describe('ios-story65 bundle order', () => {
     }
   )
 
+  rejected(
+    'booting the simulator before the backend goes first',
+    /ios-story65: .*give the backend the CPU first, boot its simulator/,
+    (jobs) => {
+      const steps = jobs['ios-story65'].steps
+      const at = (script) => steps.findIndex((item) => item.run?.includes(script))
+      const [raise] = steps.splice(at('prioritize-services.mjs'), 1)
+      steps.splice(at('story65-native-journeys.mjs simulator') + 1, 0, raise)
+    }
+  )
   rejected('dropping the Metro warm-up', /ios-story65: .*build its bundle/, (jobs) => {
     const steps = jobs['ios-story65'].steps
     steps.splice(
