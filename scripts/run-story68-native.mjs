@@ -2,6 +2,7 @@
 // Story 6.8 Task 11 step 1 owner: run the native proof in `scripts/run-story68-native.mjs`
 // Story 6.8 native harness. Every mutation is scoped to the explicitly owned runtime/device.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-100-finish-scheduled-share-card-verification
+import { assertShareCardCacheEmpty } from './lib/share-card-cache.mjs'
 import {
   assertNativeFaceCoverPixels,
   nativeFaceEncoderMetrics,
@@ -2251,18 +2252,11 @@ if (command === 'prebuild') {
   }
   if (!bytes) throw new Error('actual_os_original_not_found')
   if (platform === 'android') {
-    const remaining = run(adb, [
-      '-s',
-      device,
-      'shell',
-      'run-as',
+    assertShareCardCacheEmpty({
+      shell: (...args) => run(adb, ['-s', device, 'shell', ...args]),
       appId,
-      'find',
-      'cache/share-cards',
-      '-name',
-      'cc68-*.png',
-    ])
-    if (remaining.trim()) throw new Error('settled_feature_cache_not_cleaned')
+      release: option('build') === 'release',
+    })
   } else {
     const container = run('xcrun', [
       'simctl',

@@ -227,7 +227,7 @@ function realPngSave() {
   // The head is a Release build, whose preview does not name its card.
   harness('snapshot', '--build', 'release')
   shareFlow('save')
-  harness('extract')
+  harness('extract', '--build', 'release')
   return { pass: true, detail: 'one new library PNG with the approved card digest' }
 }
 
