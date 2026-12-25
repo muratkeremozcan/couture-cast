@@ -38,6 +38,27 @@ appId: ${MAESTRO_APP_ID}
             id: home-spotlight-teaser-link
           direction: DOWN
           timeout: 30000
+          optional: true
+      # Home reads the spotlight once per visit, and a read past the API's 2 s limit leaves the
+      # card out (run 51835045753: 503 after 2,016 ms). A return to Home reads it again once the
+      # last read is 60 s old, so an early round can come back without the card.
+      - runFlow:
+          when:
+            notVisible:
+              id: home-spotlight-teaser-link
+          commands:
+            - retry:
+                maxRetries: 2
+                commands:
+                  - tapOn:
+                      id: tab-wardrobe
+                  - tapOn:
+                      id: tab-home
+                  - scrollUntilVisible:
+                      element:
+                        id: home-spotlight-teaser-link
+                      direction: DOWN
+                      timeout: 20000
       - scrollUntilVisible:
           element:
             id: current-temperature
