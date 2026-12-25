@@ -71,6 +71,7 @@ const layout = vi.hoisted(() => {
     sweepCalls: 0,
     cleanupCalls: 0,
     notificationListeners: 0,
+    widgetSteps: [] as string[],
     startupResult: (): Promise<void> => Promise.resolve(),
     initializeLanguage: (): Promise<void> => Promise.resolve(),
     loadDisplay: undefined as (() => Promise<void>) | undefined,
@@ -190,7 +191,10 @@ vi.mock('@/src/analytics/mobile-analytics', () => ({
 vi.mock('@/src/analytics/track-events', () => ({
   trackMobileAlertReceived: () => undefined,
 }))
-vi.mock('@/src/lib/i18n', () => ({ initI18n: () => layout.initializeLanguage() }))
+vi.mock('@/src/lib/i18n', () => ({
+  default: { language: 'en-US' },
+  initI18n: () => layout.initializeLanguage(),
+}))
 vi.mock('@/src/lib/display-preferences', async (importOriginal) => {
   const actual = await importOriginal<typeof DisplayPreferencesModule>()
   return {
@@ -213,7 +217,20 @@ vi.mock('@/src/theme/theme-context', () => ({
   AppThemeProvider: ({ children }: { children: ReactNode }) => children,
 }))
 vi.mock('@/src/lib/native-session', () => ({
-  startNativeSession: () => Promise.resolve(() => undefined),
+  startNativeSession: () => {
+    layout.widgetSteps.push('session')
+    return Promise.resolve(() => undefined)
+  },
+}))
+vi.mock('@/src/lib/widget-sign-out', () => ({
+  clearWidgetsWhenMemberLeaves: () => {
+    layout.widgetSteps.push('watch')
+    return () => undefined
+  },
+  clearWidgetsIfSignedOut: () => {
+    layout.widgetSteps.push('check')
+    return Promise.resolve()
+  },
 }))
 vi.mock('@/src/lib/native-notifications', () => ({
   startNativeNotifications: () => Promise.resolve(() => undefined),
@@ -284,6 +301,7 @@ describe('RootLayout startup', () => {
     layout.sweepCalls = 0
     layout.cleanupCalls = 0
     layout.notificationListeners = 0
+    layout.widgetSteps.length = 0
     layout.startupResult = () => Promise.resolve()
     layout.initializeLanguage = () => Promise.resolve()
     layout.loadDisplay = undefined
@@ -301,6 +319,15 @@ describe('RootLayout startup', () => {
 
     expect(layout.sweepCalls).toBe(1)
     expect(layout.cleanupCalls).toBe(1)
+  })
+
+  it('watches for a member leaving, and checks the widgets once the session is restored', async () => {
+    await mountLayout()
+    await waitFor(() => expect(layout.widgetSteps).toContain('check'))
+    expect(layout.widgetSteps[0]).toBe('watch')
+    expect(layout.widgetSteps.indexOf('session')).toBeLessThan(
+      layout.widgetSteps.indexOf('check')
+    )
   })
 
   it('U-SHARE-LEASE a rejecting startup sweep raises no unhandled rejection', async () => {

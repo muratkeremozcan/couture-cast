@@ -9,6 +9,7 @@ import { createMobileApiClient } from './api-client'
 import { mobileApplicationUserId, resolveMobileAccessToken } from './mobile-auth'
 import { loadWidgetAlertPreferences } from './widget-alert-preferences'
 import { isWidgetCacheFresh } from './widget-cache-freshness'
+import { clearWidgetData } from './widget-share'
 import { withHeadlessJsTimers } from '../../modules/headless-js-timers'
 import {
   defaultSupportedLocale,
@@ -46,6 +47,8 @@ async function refreshRitualCache() {
     // Without a verified member there is nothing to fetch: the ritual needs a bearer.
     const token = await resolveMobileAccessToken()
     const member = mobileApplicationUserId()
+    // A session that ended while the app was closed leaves its outfit on the widgets.
+    if (!token) await clearWidgetData(locale)
     if (!token || !member) {
       return BackgroundTask.BackgroundTaskResult.Success
     }

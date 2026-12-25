@@ -397,6 +397,18 @@ describe('native verified session ownership', () => {
     expect(await resolveNativeSessionToken()).toBeUndefined()
     expect(sdk.deleted).toContain('couturecast.auth-session')
   })
+
+  it('keeps the member when the SDK starts with no refreshed session', async () => {
+    await verifyNativeOtp('session@synthetic.test', 'fixture-code')
+    cleanup = await startNativeSession()
+    expect(nativeSessionIdentity()).toBe('canonical-member-a')
+    sdk.callback!('INITIAL_SESSION', null)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(nativeSessionIdentity()).toBe('canonical-member-a')
+    sdk.callback!('SIGNED_OUT', null)
+    await vi.waitFor(() => expect(nativeSessionIdentity()).toBeNull())
+  })
+
   it('retains permitted same-owner scope during transient refresh and clears affirmative denial', async () => {
     await verifyNativeOtp('session@synthetic.test', 'fixture-code')
     sdk.current = {
