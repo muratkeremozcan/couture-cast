@@ -2040,5 +2040,8 @@ test('focused test commands name the owned iPad and disable simulator clones', a
     )
     assert.equal(args[args.indexOf('-parallel-testing-enabled') + 1], 'NO')
   }
-  assert.ok(commands[1][1].includes('-only-testing:' + testIdentifier))
+  // The target first: `Class/method` alone selects nothing, and xcodebuild still exits 0.
+  assert.ok(
+    commands[1][1].includes('-only-testing:ShareCardShareSheetUITests/' + testIdentifier)
+  )
 })

@@ -979,7 +979,11 @@ export async function runShareSheetUITest(ctx, { ipad } = {}) {
       [
         'test-without-building',
         ...args,
-        ...(ipad ? [`-only-testing:${ipad.testIdentifier}`] : []),
+        // Target/Class/method. Without the target, Xcode reads the class as the target, runs no
+        // test and still exits 0 (ios-native run 51702613087).
+        ...(ipad
+          ? [`-only-testing:${SHARE_SHEET_UITEST_CLASS}/${ipad.testIdentifier}`]
+          : []),
         '-resultBundlePath',
         result,
       ],
