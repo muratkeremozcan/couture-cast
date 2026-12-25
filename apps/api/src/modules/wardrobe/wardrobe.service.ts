@@ -2,6 +2,7 @@
 // Story 4.1 Task 5 step 2 owner: implement HMAC upload tokens, checksum validation, and garment commit logic in `apps/api/src/modules/wardrobe/wardrobe.service.ts`
 import { garmentCutoutHint } from './garment-cutout-hint.js'
 import { createHash, randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 import {
   BadRequestException,
   ConflictException,
@@ -85,10 +86,15 @@ import {
   uploadInProgress,
 } from './wardrobe-publication'
 import { interactiveTransaction } from '../../prisma/prisma-client.js'
+import { postgresError } from '../../prisma/postgres-error.js'
 
 const UPLOAD_EXPIRY_SECONDS = 900
 const READ_URL_EXPIRY_SECONDS = 900
-const MAX_SERIALIZABLE_TRANSACTION_ATTEMPTS = 5
+// Saves of one import, and of members saving at the same moment, conflict with each other. Retried at
+// once they meet again, so each retry waits a random part of a window that doubles.
+const MAX_SERIALIZABLE_TRANSACTION_ATTEMPTS = 8
+const SERIALIZABLE_RETRY_WINDOW_MS = 10
+const MAX_TAG_UPDATE_ATTEMPTS = 3
 /** The most garments one closet read returns. */
 const LISTED_GARMENTS = 100
 
@@ -370,12 +376,12 @@ function buildTaggingTelemetryProperties(
   }
 }
 
-function isRetriableTagUpdateError(error: unknown): boolean {
-  return error instanceof ConcurrentTagUpdateError || isPrismaSerializationFailure(error)
-}
-
+/** A conflict that rolled the transaction back. Prisma names a raw query's by its SQLSTATE only. */
 function isPrismaSerializationFailure(error: unknown): boolean {
-  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034'
+  return (
+    (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') ||
+    ['40001', '40P01'].includes(postgresError(error)?.code ?? '')
+  )
 }
 
 function assertCommitReplayMatches(
@@ -979,24 +985,39 @@ export class WardrobeService {
     garmentId: string,
     input: UpdateGarmentTagsInput
   ): Promise<TagConfirmationResult> {
-    for (let attempt = 1; attempt <= 3; attempt += 1) {
+    for (let attempt = 1; ; attempt += 1) {
       try {
-        return await interactiveTransaction(
-          this.prisma,
-          (tx) => this.confirmTagsInTransaction(tx, userId, garmentId, input),
-          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+        return await this.serializableTransaction((tx) =>
+          this.confirmTagsInTransaction(tx, userId, garmentId, input)
         )
       } catch (error) {
-        if (isRetriableTagUpdateError(error)) {
-          if (attempt < 3) {
-            continue
-          }
+        const changedMeanwhile = error instanceof ConcurrentTagUpdateError
+        if (changedMeanwhile && attempt < MAX_TAG_UPDATE_ATTEMPTS) continue
+        if (changedMeanwhile || isPrismaSerializationFailure(error))
           throw new ConflictException('CONCURRENT_TAG_UPDATE')
-        }
         throw error
       }
     }
-    throw new ConflictException('CONCURRENT_TAG_UPDATE')
+  }
+
+  /** Runs `work` in a serializable transaction, and again after a conflict rolled it back. */
+  private async serializableTransaction<T>(
+    work: (tx: Prisma.TransactionClient) => Promise<T>
+  ): Promise<T> {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await interactiveTransaction(this.prisma, work, {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        })
+      } catch (error) {
+        if (
+          attempt === MAX_SERIALIZABLE_TRANSACTION_ATTEMPTS ||
+          !isPrismaSerializationFailure(error)
+        )
+          throw error
+        await delay(Math.random() * SERIALIZABLE_RETRY_WINDOW_MS * 2 ** attempt)
+      }
+    }
   }
 
   private async confirmTagsInTransaction(
@@ -1805,103 +1826,82 @@ export class WardrobeService {
   ): Promise<GarmentItem> {
     const tagsConfirmed =
       reviewedTags !== undefined && hasConfirmedReviewTags(reviewedTags)
-    for (
-      let attempt = 1;
-      attempt <= MAX_SERIALIZABLE_TRANSACTION_ATTEMPTS;
-      attempt += 1
-    ) {
-      try {
-        return await interactiveTransaction(
-          this.prisma,
-          async (tx) => {
-            const keyOwner = await tx.garmentItem.findUnique({
-              where: {
-                user_id_commit_idempotency_key: {
-                  user_id: userId,
-                  commit_idempotency_key: idempotencyKey,
-                },
-              },
-            })
-            if (keyOwner && keyOwner.id !== initial.id) {
-              throw new ConflictException('IDEMPOTENCY_KEY_REUSED')
-            }
-
-            await authorizeSave?.(tx)
-            if (reviewedTags) {
-              // Expiry cleanup locks this row before touching the final key. Judge the
-              // publication lease after taking that same lock, including any time spent waiting.
-              const locked = await lockGarmentRow(tx, initial.id)
-              if (
-                locked?.publish_attempt_id !== publishAttemptId ||
-                !unfinishedPublicationDeadline({
-                  attemptId: locked.publish_attempt_id,
-                  startedAt: locked.publish_started_at,
-                  committable: true,
-                })
-              ) {
-                throw new ConflictException('UPLOAD_ALREADY_CLAIMED')
-              }
-            }
-            const changed = await tx.garmentItem.updateMany({
-              where: {
-                id: initial.id,
-                user_id: userId,
-                upload_session_id: input.uploadSessionId,
-                upload_status: { in: COMMITTABLE_UPLOAD_STATUSES },
-                retention_status: 'active',
-                // Only the attempt that owns the publication moves the row on.
-                publish_attempt_id: publishAttemptId,
-              },
-              data: {
-                upload_status: reviewedTags
-                  ? tagsConfirmed
-                    ? 'ready'
-                    : 'awaiting_tags'
-                  : 'processing',
-                ...(reviewedTags && {
-                  category: reviewedTags.category,
-                  subtype: reviewedTags.subtype,
-                  material: reviewedTags.material,
-                  comfort_range: reviewedTags.comfortRange,
-                  tags_confirmed_at: tagsConfirmed ? new Date() : null,
-                  tagging_failure_code: TAGGING_MANUAL_MODE_CODE,
-                }),
-                publish_attempt_id: null,
-                publish_started_at: null,
-                committed_at: new Date(),
-                commit_idempotency_key: idempotencyKey,
-                commit_payload_hash: payloadHash,
-                consent_checked_at: new Date(),
-                has_cropping: input.hasCropping,
-                has_bg_cleanup: input.hasBgCleanup,
-              },
-            })
-            if (changed.count !== 1) {
-              throw new ConflictException('UPLOAD_ALREADY_CLAIMED')
-            }
-            if (reviewedTags && initial.object_path) {
-              await tx.wardrobeObjectDeletion.deleteMany({
-                where: {
-                  object_path: initial.object_path,
-                  reason: FLAT_LAY_UNFINISHED_REASON,
-                },
-              })
-            }
-            return tx.garmentItem.findUniqueOrThrow({ where: { id: initial.id } })
+    return this.serializableTransaction(async (tx) => {
+      const keyOwner = await tx.garmentItem.findUnique({
+        where: {
+          user_id_commit_idempotency_key: {
+            user_id: userId,
+            commit_idempotency_key: idempotencyKey,
           },
-          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
-        )
-      } catch (error) {
-        if (
-          attempt < MAX_SERIALIZABLE_TRANSACTION_ATTEMPTS &&
-          isPrismaSerializationFailure(error)
-        ) {
-          continue
-        }
-        throw error
+        },
+      })
+      if (keyOwner && keyOwner.id !== initial.id) {
+        throw new ConflictException('IDEMPOTENCY_KEY_REUSED')
       }
-    }
-    throw new Error('Failed to commit garment after retrying the transaction')
+
+      await authorizeSave?.(tx)
+      if (reviewedTags) {
+        // Expiry cleanup locks this row before touching the final key. Judge the
+        // publication lease after taking that same lock, including any time spent waiting.
+        const locked = await lockGarmentRow(tx, initial.id)
+        if (
+          locked?.publish_attempt_id !== publishAttemptId ||
+          !unfinishedPublicationDeadline({
+            attemptId: locked.publish_attempt_id,
+            startedAt: locked.publish_started_at,
+            committable: true,
+          })
+        ) {
+          throw new ConflictException('UPLOAD_ALREADY_CLAIMED')
+        }
+      }
+      const changed = await tx.garmentItem.updateMany({
+        where: {
+          id: initial.id,
+          user_id: userId,
+          upload_session_id: input.uploadSessionId,
+          upload_status: { in: COMMITTABLE_UPLOAD_STATUSES },
+          retention_status: 'active',
+          // Only the attempt that owns the publication moves the row on.
+          publish_attempt_id: publishAttemptId,
+        },
+        data: {
+          upload_status: reviewedTags
+            ? tagsConfirmed
+              ? 'ready'
+              : 'awaiting_tags'
+            : 'processing',
+          ...(reviewedTags && {
+            category: reviewedTags.category,
+            subtype: reviewedTags.subtype,
+            material: reviewedTags.material,
+            comfort_range: reviewedTags.comfortRange,
+            tags_confirmed_at: tagsConfirmed ? new Date() : null,
+            tagging_failure_code: TAGGING_MANUAL_MODE_CODE,
+          }),
+          publish_attempt_id: null,
+          publish_started_at: null,
+          committed_at: new Date(),
+          commit_idempotency_key: idempotencyKey,
+          commit_payload_hash: payloadHash,
+          consent_checked_at: new Date(),
+          has_cropping: input.hasCropping,
+          has_bg_cleanup: input.hasBgCleanup,
+        },
+      })
+      if (changed.count !== 1) {
+        throw new ConflictException('UPLOAD_ALREADY_CLAIMED')
+      }
+      if (reviewedTags && initial.object_path) {
+        await tx.wardrobeObjectDeletion.deleteMany({
+          where: {
+            object_path: initial.object_path,
+            reason: FLAT_LAY_UNFINISHED_REASON,
+          },
+        })
+      }
+      return tx.garmentItem.findUniqueOrThrow({ where: { id: initial.id } })
+    })
   }
 
   private async emitUploadCompletionTelemetry(

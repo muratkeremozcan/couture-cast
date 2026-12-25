@@ -837,6 +837,23 @@ describe('CC-9.2 closet import over HTTP', () => {
       expect(await garments(owner.id)).toHaveLength(1)
     })
 
+    it('[P0] [9.2-RETRY] saves every piece while other members save theirs', async () => {
+      const importFour = async () => {
+        const owner = await member()
+        const [first, second, jeans, , scarf] = await openDraft(owner.auth)
+        const items = [
+          ...[first, second, jeans].map((candidate) => item(candidate!)),
+          item(scarf!, { photo: await memberPhoto() }),
+        ]
+        return results(await confirm(owner.auth, items)).map(({ status }) => status)
+      }
+      // The database refuses one of two saves that overlap; six imports at once overlap all the time.
+      for (let round = 0; round < 3; round += 1)
+        expect((await Promise.all(Array.from({ length: 6 }, importFour))).flat()).toEqual(
+          Array(24).fill('saved')
+        )
+    })
+
     it('[P0] [9.2-LOST] answers a saved piece even when its source no longer has it', async () => {
       const owner = await member()
       const candidates = await openDraft(owner.auth)
