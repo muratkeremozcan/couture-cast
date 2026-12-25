@@ -22,6 +22,10 @@ import {
 } from '@/src/analytics/mobile-analytics'
 import { trackMobileAlertReceived } from '@/src/analytics/track-events'
 import { initI18n } from '@/src/lib/i18n'
+import {
+  clearWidgetsIfSignedOut,
+  clearWidgetsWhenMemberLeaves,
+} from '@/src/lib/widget-sign-out'
 import { registerRitualBackgroundTaskAsync } from '@/src/lib/background-task'
 import { AccessibilityAnnouncerProvider } from '@/src/hooks/use-accessibility-announcer'
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion'
@@ -101,6 +105,7 @@ void SplashScreen.preventAutoHideAsync()
 
 export default function RootLayout() {
   useEffect(() => startShareCardNativeFixture(), [])
+  useEffect(() => clearWidgetsWhenMemberLeaves(), [])
   useEffect(() => {
     void cleanOrphanShareCards().catch(() => undefined)
     // Story 6.9: share handoff files outlive the app process for a 30-minute lease.
@@ -182,8 +187,9 @@ function RootLayoutNav() {
     void import('../src/lib/native-session.js')
       .then(async ({ startNativeSession }) => {
         const cleanup = await startNativeSession()
-        if (stopped) cleanup()
-        else cleanups.push(cleanup)
+        if (stopped) return cleanup()
+        cleanups.push(cleanup)
+        await clearWidgetsIfSignedOut()
       })
       .catch(() => undefined)
     if (!isExpoGoAndroid)

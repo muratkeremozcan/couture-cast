@@ -10,12 +10,13 @@ final class PendingWatchPayload {
     lock.unlock()
   }
 
-  func take() -> String? {
+  /// Sends the newest payload, one send at a time, and keeps it when `deliver` could not. An older
+  /// payload can therefore never follow or replace a newer one.
+  func send(_ deliver: (String) -> Bool) {
     lock.lock()
     defer { lock.unlock() }
-    let current = payload
+    guard let current = payload, deliver(current) else { return }
     payload = nil
-    return current
   }
 }
 

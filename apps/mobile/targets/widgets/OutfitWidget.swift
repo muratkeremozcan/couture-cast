@@ -90,6 +90,8 @@ struct WidgetData: Codable {
   }
 
   func isStale(at date: Date) -> Bool {
+    // Nothing is shown after a sign-out, so nothing can be out of date.
+    guard currentTemp != "--" else { return false }
     guard let updatedAt = ISO8601DateFormatter.widgetFormatter.date(from: lastUpdated)
     else {
       return !lastUpdated.isEmpty

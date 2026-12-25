@@ -257,6 +257,35 @@ describe('ritual background task', () => {
     )
   })
 
+  const shownTemperature = () =>
+    (
+      JSON.parse(localStorage.getItem('OutfitWidgetData') ?? '{}') as {
+        currentTemp?: string
+      }
+    ).currentTemp
+
+  it('clears the widgets when the session ended while the app was closed', async () => {
+    localStorage.setItem('OutfitWidgetData', JSON.stringify({ currentTemp: '70°F' }))
+    setMobileApplicationUserId(null)
+    setMobileAccessTokenResolver(() => undefined)
+
+    await expect(runRitualTask()).resolves.toBe(native.result.Success)
+
+    expect(shownTemperature()).toBe('--')
+  })
+
+  it('leaves the widgets alone when the session cannot be checked', async () => {
+    localStorage.setItem('OutfitWidgetData', JSON.stringify({ currentTemp: '70°F' }))
+    setMobileApplicationUserId(null)
+    setMobileAccessTokenResolver(() => {
+      throw new Error('Session verification is unavailable.')
+    })
+
+    await expect(runRitualTask()).resolves.toBe(native.result.Failed)
+
+    expect(shownTemperature()).toBe('70°F')
+  })
+
   /**
    * Alert preferences are a secondary dependency. When they are unavailable the
    * refresh must still complete and the widget must fail closed on alerts rather

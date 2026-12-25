@@ -36,6 +36,8 @@ private data class WidgetData(
     val precipitationLabel: String,
 ) {
     fun isStale(now: Long = System.currentTimeMillis()): Boolean {
+        // Nothing is shown after a sign-out, so nothing can be out of date.
+        if (currentTemp == "--") return false
         val formatter = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
             isLenient = false

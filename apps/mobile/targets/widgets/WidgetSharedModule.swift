@@ -71,18 +71,15 @@ class WidgetSharedModule: NSObject, WCSessionDelegate {
       return
     }
 
+    pendingWatchPayload.replace(with: optimizedPayload)
     let session = WCSession.default
     guard session.activationState == .activated else {
-      pendingWatchPayload.replace(with: optimizedPayload)
       session.activate()
       return
     }
-    if !sendWatchPayload(optimizedPayload, through: session) {
-      pendingWatchPayload.replace(with: optimizedPayload)
-    }
+    drainPendingPayload(through: session)
   }
 
-  @discardableResult
   private func sendWatchPayload(
     _ payload: String,
     through session: WCSession
@@ -117,14 +114,10 @@ class WidgetSharedModule: NSObject, WCSessionDelegate {
   }
 
   private func drainPendingPayload(through session: WCSession) {
-    guard session.activationState == .activated,
-      let payload = pendingWatchPayload.take()
-    else {
+    guard session.activationState == .activated else {
       return
     }
-    if !sendWatchPayload(payload, through: session) {
-      pendingWatchPayload.replace(with: payload)
-    }
+    pendingWatchPayload.send { sendWatchPayload($0, through: session) }
   }
 
   // MARK: - WCSessionDelegate
@@ -150,6 +143,11 @@ class WidgetSharedModule: NSObject, WCSessionDelegate {
     let defaultSession = WCSession.default
     defaultSession.activate()
     drainPendingPayload(through: defaultSession)
+  }
+
+  // A payload made before the member paired a watch or installed the watch app is still waiting.
+  func sessionWatchStateDidChange(_ session: WCSession) {
+    drainPendingPayload(through: session)
   }
 
   func sessionReachabilityDidChange(_ session: WCSession) {
