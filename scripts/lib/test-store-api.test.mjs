@@ -641,3 +641,26 @@ test('a read after a synchronous device step does not use a socket the server cl
     if (step === 0) spawnSync('sleep', ['5'])
   }
 })
+
+// android-native 51569332487: every debug leg failed as "fetch failed" (UND_ERR_SOCKET) on the
+// first read after a blocking Maestro flow, on a pooled connection the API had closed meanwhile.
+test('every API call takes a connection of its own, so none waits in a pool to go stale', async (t) => {
+  const sockets = new Set()
+  const listener = http.createServer((request, response) => {
+    sockets.add(request.socket)
+    response.setHeader('content-type', 'application/json')
+    response.end(JSON.stringify({ data: { status: 'none' } }))
+  })
+  await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve))
+  t.after(() => {
+    listener.closeAllConnections()
+    listener.close()
+  })
+  const api = journeyApi({ origin: `http://127.0.0.1:${listener.address().port}` })
+  for (let read = 1; read <= 3; read += 1) {
+    await api.subscription(HOST_TOKEN)
+    assert.equal(sockets.size, read)
+  }
+  await api.refresh(HOST_TOKEN)
+  assert.equal(sockets.size, 4)
+})

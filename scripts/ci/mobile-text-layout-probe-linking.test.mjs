@@ -197,6 +197,25 @@ function assertProbeAbsent(root) {
   assert.ok(ios.pods.includes('AccessibilityFocus'), 'the iOS pods are the real ones')
 }
 
+// android-native 51569332487: SDK 58 Release builds rename React Native's views, so the probe
+// answered react_native_text_classes_missing on all four Release legs.
+test('every React Native class the Android probe looks up by name keeps it in a minified build', () => {
+  const android = path.join(mobile, 'modules', MODULE, 'android')
+  const read = (file) => fs.readFileSync(path.join(android, file), 'utf8')
+  assert.match(read('build.gradle'), /^\s*consumerProguardFiles 'consumer-rules\.pro'$/m)
+  const kept = [
+    ...read('consumer-rules.pro').matchAll(/^-keep (?:class|interface) ([\w.$]+) \{/gm),
+  ].map(([, name]) => name)
+  const snapshot = read(
+    'src/main/java/expo/modules/textlayoutprobe/TextLayoutSnapshot.kt'
+  )
+  const looked = [...snapshot.matchAll(/const val \w+ = "(com\.facebook\.[^"]+)"/g)].map(
+    ([, name]) => name.replace('\\$', '$')
+  )
+  assert.equal(looked.length, 7)
+  for (const name of looked) assert.ok(kept.includes(name), `${name} is not kept`)
+})
+
 describe('text layout probe linking', () => {
   for (const [label, env] of [
     ['production', productionEnv],

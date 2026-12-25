@@ -10,6 +10,7 @@
 // F-13, F-16, F-17 (Codex R4-03, R4-06, R4-07): the journey's order, coverage, unit choice and
 // verdict, with device IO replaced by a scripted fake that renders a healthy screen.
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import { describe, test } from 'node:test'
 
 import {
@@ -24,6 +25,7 @@ import {
   SCALES,
   screenRunSteps,
   touchTarget,
+  SCREENS,
 } from './live-font-journey.mjs'
 import { expectedTextRatio } from './live-font-scale-proof.mjs'
 
@@ -692,4 +694,23 @@ describe('runScreenJourney with the text layout probe', () => {
     assert.equal(clip?.key, `${NEW_POST}#0>["","post"]#0`)
     assert.equal(leg.pass, false)
   })
+})
+
+// Today's redesign (CC-7.13) took the temperature from 48 sp to 18 sp. Android leaves 48 sp text
+// unscaled at 1.5, so the proof went on expecting no growth from text that grows by a third.
+test("Home's probes declare the sizes its weather line is styled with", () => {
+  const header = fs.readFileSync(
+    new URL('../../apps/mobile/components/hero/weather-header.tsx', import.meta.url),
+    'utf8'
+  )
+  assert.ok(SCREENS.home.probes.length > 0)
+  for (const { id, sizeSp } of SCREENS.home.probes) {
+    const style = header
+      .slice(0, header.indexOf(`testID="${id}"`))
+      .match(/style=\{\[styles\.(\w+)/g)
+      .at(-1)
+      .split('.')[1]
+    const size = new RegExp(`^  ${style}: \\{ fontSize: (\\d+)`, 'm').exec(header)?.[1]
+    assert.equal(sizeSp, Number(size), id)
+  }
 })

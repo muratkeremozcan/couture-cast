@@ -152,13 +152,70 @@ function sameMultiset(a, b) {
   return a.length > 0 && JSON.stringify(a) === JSON.stringify(b)
 }
 
+/**
+ * How often each text sits scrolled out sideways: one swipe along its own row away, on a page
+ * where that row shows. The hierarchy lists only what a horizontal scroll view shows, so larger
+ * text pushes the last item of a row off it (Home's fourth style mood at 1.5); the probe still
+ * reports the laid-out text and the viewport that scrolls to it.
+ */
+function sidewaysTexts(capture) {
+  const pages = capture.pages?.length ? capture.pages : [capture]
+  const most = new Map()
+  for (const { textProbe } of pages) {
+    const onPage = new Map()
+    for (const { text } of (textProbe?.records ?? []).filter(scrolledSideways))
+      onPage.set(text, (onPage.get(text) ?? 0) + 1)
+    for (const [text, copies] of onPage)
+      most.set(text, Math.max(copies, most.get(text) ?? 0))
+  }
+  return most
+}
+
+/** A readable record beside the viewport of a sideways scroll view, on the row it shows. */
+function scrolledSideways({ viewRect: view, scrollViewport: port, ...record }) {
+  if (!record.scrolledAway || !port) return false
+  if (record.accessibilityHidden || record.opacity !== 1) return false
+  const beside = view[0] >= port[2] || view[2] <= port[0]
+  return beside && view[1] < port[3] && view[3] > port[1]
+}
+
+/** Whether every key `keys` lacks beside `other` is unnamed text its capture has sideways. */
+function onlySidewaysMissing(keys, other, capture) {
+  const left = [...keys]
+  const sideways = sidewaysTexts(capture)
+  return other.every((key) => {
+    const at = left.indexOf(key)
+    if (at >= 0) {
+      left.splice(at, 1)
+      return true
+    }
+    const [id, text] = JSON.parse(key)
+    const copies = sideways.get(text) ?? 0
+    if (id !== '' || copies === 0) return false
+    sideways.set(text, copies - 1)
+    return true
+  })
+}
+
+/** Two populated censuses that differ only by text a sideways row scrolled out of either. */
+function sameTextBesideRows(from, to, before, after) {
+  return (
+    from.length > 0 &&
+    to.length > 0 &&
+    onlySidewaysMissing(to, from, after) &&
+    onlySidewaysMissing(from, to, before)
+  )
+}
+
 // Step 103: iOS Today moves its figure from the inline outfit to compact Details.
 // The device must witness both placements. Keep the original census, including every
 // probe record, and account for the single named image only when comparing scales.
-function crossScaleText(platform, mount, before, after) {
+export function crossScaleText(platform, mount, before, after) {
   const from = multiset(before)
   const to = multiset(after)
-  let pass = sameMultiset(from, to)
+  let pass =
+    sameMultiset(from, to) ||
+    (platform === 'android' && sameTextBesideRows(from, to, before, after))
   if (platform === 'ios' && mount === 'home') {
     const [inline, details, inlineText, detailsText] =
       before.homeFigure?.placement === 'inline'

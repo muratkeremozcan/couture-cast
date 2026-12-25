@@ -25,6 +25,10 @@ import {
   iosAppContainerReader,
   story68FocusObservationHandler,
 } from './lib/story68-ios-focus-observation.mjs'
+import {
+  PREPARED_CARD_FILE,
+  releaseApprovedDigest,
+} from './lib/story68-prepared-card.mjs'
 import { startWeatherProviderDouble } from './weather-provider-double.mjs'
 import {
   closedShareCardAuditReport,
@@ -317,7 +321,10 @@ function captureApproved() {
   fs.writeFileSync(path.join(directory, `hierarchy-${platform}.txt`), hierarchy, {
     mode: 0o600,
   })
-  const digest = hierarchy.match(/share-card-preview-loaded-([a-f0-9]{64})/)?.[1]
+  const digest =
+    option('build') === 'release'
+      ? releaseApprovedDigest(hierarchy, () => read(PREPARED_CARD_FILE))
+      : hierarchy.match(/share-card-preview-loaded-([a-f0-9]{64})/)?.[1]
   if (!digest) throw new Error('loaded_approved_preview_required')
   privateJson(`approved-${platform}.json`, {
     sha256: digest,
@@ -1308,6 +1315,7 @@ if (command === 'prebuild') {
 } else if (command === 'serve') {
   const env = ownedEnv()
   env.CC68_EXPECTED_DATABASE_URL = env.DATABASE_URL
+  env.CC68_PREPARED_CARD_FILE = path.join(directory, PREPARED_CARD_FILE)
   env.E2E_CALLER_OWNED_ENV_KEYS = Object.keys(env).join(',')
   const weather = await startWeatherProviderDouble({
     port: Number(env.E2E_WEATHER_DOUBLE_PORT ?? env.WEATHER_PROVIDER_TEST_DOUBLE_PORT),

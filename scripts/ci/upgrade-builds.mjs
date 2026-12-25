@@ -41,6 +41,13 @@ export const ANDROID_APKS = Object.freeze({
 export const IOS_DERIVED = Object.freeze({
   head: '/tmp/cc68-ios-build',
 })
+/**
+ * minifiedDebuggable is a test-only build type this plugin adds; no member ever had it. The SDK 57
+ * predecessor's copy leaves React Native's dev support off, so its app crashes at start with no
+ * embedded bundle (loadJSBundleFromAssets) before the journey can buy on it. The head's copy lets
+ * it load the predecessor's own bundle from Metro; everything else in that tree is untouched.
+ */
+export const MINIFIED_PLUGIN = 'apps/mobile/plugins/with-minified-debuggable.js'
 export const MEMORY_CONTROL_SHA = '6c19b0f1cb308d6d325d4b8b8dfed4801c60d0fc'
 export const IOS_APP = 'Build/Products/Release-iphonesimulator/CoutureCastStory68.app'
 /** The head's Release test build stays where the harness builds it (ios-live-font's path). */
@@ -206,10 +213,16 @@ function androidTestStoreBasePlan({ name, baseDir, evidenceDir, out }) {
     command('bash', ['scripts/ci/android-sdk-install.sh', '--gradle'], {
       cwd: baseDir,
     }),
+    ...(debug
+      ? []
+      : [keep(path.join(root, MINIFIED_PLUGIN), path.join(baseDir, MINIFIED_PLUGIN))]),
     command('npx', ['expo', 'prebuild', '--platform', 'android', '--no-install'], {
       cwd: path.join(baseDir, 'apps/mobile'),
       env: PREBUILD_ENV,
     }),
+    // Only the generated project needs it: the journey serves the bundle from this tree and refuses
+    // one that differs from its commit (test_store_base_metro_dirty).
+    ...(debug ? [] : [command('git', ['restore', MINIFIED_PLUGIN], { cwd: baseDir })]),
     command('bash', ['scripts/ci/fetch-gradle-wrapper.sh', 'apps/mobile/android'], {
       cwd: baseDir,
     }),

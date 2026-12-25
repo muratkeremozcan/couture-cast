@@ -46,6 +46,7 @@ import { markIosContainer } from './lib/ios-container-marker.mjs'
 import { DRIVER_HOST_PORT_ARG } from './lib/maestro-android-driver-session.mjs'
 import { createSyncMaestro } from './lib/maestro-driver-sync.mjs'
 import { createIosDriverPortIo } from './lib/maestro-ios-driver-port.mjs'
+import { HOLD_SIGNAL, RELEASE_SIGNAL } from './lib/story68-api-hold.mjs'
 import {
   androidBroadcastClock,
   androidRitualCachePublication,
@@ -224,7 +225,8 @@ function savedOriginals() {
 /** A real share-card save on the head build: one new library PNG, the approved card's bytes. */
 function realPngSave() {
   shareFlow('release-open-outfit')
-  harness('snapshot')
+  // The head is a Release build, whose preview does not name its card.
+  harness('snapshot', '--build', 'release')
   shareFlow('save')
   harness('extract')
   return { pass: true, detail: 'one new library PNG with the approved card digest' }
@@ -233,8 +235,9 @@ function realPngSave() {
 const pause = (ms) => spawnSync('sleep', [String(ms / 1000)])
 
 /**
- * Pauses the owned API (scripts/run-story68-native.mjs serve records its pid), so the app's ritual
- * request gets no answer. The returned function and shutdown hooks resume it.
+ * Holds the owned API (scripts/run-story68-native.mjs serve records its pid), so the app's ritual
+ * request gets no answer while the cold start can still verify the stored session
+ * (scripts/lib/story68-api-hold.mjs). The returned function and shutdown hooks release it.
  */
 function pauseApi() {
   const { apiPid, harnessPid } = JSON.parse(
@@ -270,7 +273,7 @@ function pauseApi() {
     if (!paused) return
     paused = false
     try {
-      process.kill(apiPid, 'SIGCONT')
+      process.kill(apiPid, RELEASE_SIGNAL)
     } catch {
       // Gone already: the exit check of the job's services reports it.
     }
@@ -287,7 +290,7 @@ function pauseApi() {
   process.once('SIGINT', onInterrupt)
   process.once('SIGTERM', onTerminate)
   try {
-    process.kill(apiPid, 'SIGSTOP')
+    process.kill(apiPid, HOLD_SIGNAL)
     paused = true
   } catch (error) {
     removeHooks()

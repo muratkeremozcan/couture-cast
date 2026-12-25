@@ -390,7 +390,7 @@ function runIosUpgrade(t, { predecessor = {}, candidate = {}, prepareRed = false
       hierarchyRead = false
     }
     process.kill = (pid, signal) => {
-      if (pid !== 424242 || !['SIGSTOP', 'SIGCONT'].includes(signal))
+      if (pid !== 424242 || !['SIGUSR2', 'SIGCONT'].includes(signal))
         throw new Error('unexpected signal')
       record(signal)
       return true
@@ -823,14 +823,14 @@ function runAndroidUpgrade(
     const killSelf = process.kill.bind(process, process.pid)
     const spawnSync = cp.spawnSync
     process.kill = (pid, signal) => {
-      if (pid !== fixture.apiPid || !['SIGSTOP', 'SIGCONT'].includes(signal))
+      if (pid !== fixture.apiPid || !['SIGUSR2', 'SIGCONT'].includes(signal))
         throw new Error('unexpected signal target')
       record(signal)
-      if (fixture.failedPause && signal === 'SIGSTOP') {
+      if (fixture.failedPause && signal === 'SIGUSR2') {
         throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' })
       }
-      apiPaused = signal === 'SIGSTOP'
-      if (fixture.interruptAtPause && signal === 'SIGSTOP') {
+      apiPaused = signal === 'SIGUSR2'
+      if (fixture.interruptAtPause && signal === 'SIGUSR2') {
         record('interrupt:' + fixture.interrupt)
         killSelf(fixture.interrupt)
         spawnSync('sleep', ['0.05'])
@@ -993,14 +993,14 @@ describe('Android D13 journey', () => {
       'cache:publication',
       'cache:publication',
       'cache:pid',
-      'SIGSTOP',
+      'SIGUSR2',
       'app:force-stop',
       'app:base-launch',
       'flow:upgrade/cached-ritual.yaml',
       'SIGCONT',
       'sample:base-jobs',
       'sample:base-package',
-      'SIGSTOP',
+      'SIGUSR2',
       'sample:base-jobs',
       'adb:install -r head.apk',
       'sample:head-package',
@@ -1050,7 +1050,7 @@ describe('Android D13 journey', () => {
       assert.equal(status, 1)
       assert.ok(report.verdict.reasons.includes('upgrade_cache_publication_missing'))
       assert.equal(trace.filter((event) => event === 'cache:publication').length, 10)
-      assert.ok(!trace.includes('SIGSTOP'))
+      assert.ok(!trace.includes('SIGUSR2'))
       assert.ok(!trace.includes('app:force-stop'))
       assert.ok(!trace.includes('adb:install -r head.apk'))
     })
@@ -1063,7 +1063,7 @@ describe('Android D13 journey', () => {
     assert.equal(status, 1)
     assert.ok(report.verdict.reasons.includes('upgrade_cache_publisher_changed'))
     assert.deepEqual(trace.slice(-2), ['cache:publication', 'cache:pid'])
-    assert.ok(!trace.includes('SIGSTOP'))
+    assert.ok(!trace.includes('SIGUSR2'))
     assert.ok(!trace.includes('app:force-stop'))
   })
 
@@ -1074,7 +1074,7 @@ describe('Android D13 journey', () => {
     assert.equal(status, 1)
     assert.ok(report.verdict.reasons.includes('upgrade_cache_publication_clock_invalid'))
     assert.equal(trace.at(-1), 'cache:boundary')
-    assert.ok(!trace.includes('SIGSTOP'))
+    assert.ok(!trace.includes('SIGUSR2'))
   })
 
   test('resumes the API and stops before replacement if the predecessor cannot prove cached data', (t) => {
@@ -1107,7 +1107,7 @@ describe('Android D13 journey', () => {
       after: [{ id: 'u0a190/615', service: JOB_SERVICE }],
     })
     const install = trace.indexOf('adb:install -r head.apk')
-    assert.deepEqual(trace.slice(install - 2, install), ['SIGSTOP', 'sample:base-jobs'])
+    assert.deepEqual(trace.slice(install - 2, install), ['SIGUSR2', 'sample:base-jobs'])
     assert.ok(trace.indexOf('sample:head-jobs') < trace.indexOf('app:head-launch'))
   })
 
@@ -1115,7 +1115,7 @@ describe('Android D13 journey', () => {
     const { status, report, trace } = runAndroidUpgrade(t, { lostJobBeforeInstall: true })
     assert.equal(status, 1)
     assert.ok(report.verdict.reasons.includes('upgrade_task_missing_at_replacement'))
-    assert.deepEqual(trace.slice(-3), ['SIGSTOP', 'sample:base-jobs', 'SIGCONT'])
+    assert.deepEqual(trace.slice(-3), ['SIGUSR2', 'sample:base-jobs', 'SIGCONT'])
     assert.ok(!trace.includes('adb:install -r head.apk'))
   })
 
@@ -1140,7 +1140,7 @@ describe('Android D13 journey', () => {
       assert.equal(status, 1)
       assert.match(JSON.stringify(report.steps.at(-1)), /upgrade_api_pid_required/)
       assert.ok(!trace.includes('process:api-owner'))
-      assert.ok(!trace.includes('SIGSTOP'))
+      assert.ok(!trace.includes('SIGUSR2'))
       assert.ok(!trace.includes('SIGCONT'))
       assert.ok(!trace.includes('adb:install -r head.apk'))
     })
@@ -1151,7 +1151,7 @@ describe('Android D13 journey', () => {
     assert.equal(status, 1)
     assert.match(JSON.stringify(report.steps.at(-1)), /upgrade_api_pid_required/)
     assert.ok(!trace.includes('process:api-owner'))
-    assert.ok(!trace.includes('SIGSTOP'))
+    assert.ok(!trace.includes('SIGUSR2'))
   })
 
   for (const processOwner of ['missing', 'wrong parent', 'wrong command']) {
@@ -1160,7 +1160,7 @@ describe('Android D13 journey', () => {
       assert.equal(status, 1)
       assert.match(JSON.stringify(report.steps.at(-1)), /upgrade_api_process_not_owned/)
       assert.equal(trace.at(-1), 'process:api-owner')
-      assert.ok(!trace.includes('SIGSTOP'))
+      assert.ok(!trace.includes('SIGUSR2'))
       assert.ok(!trace.includes('SIGCONT'))
     })
   }
@@ -1168,7 +1168,7 @@ describe('Android D13 journey', () => {
   test('does not resume an API it failed to pause', (t) => {
     const { status, trace } = runAndroidUpgrade(t, { failedPause: true })
     assert.equal(status, 1)
-    assert.deepEqual(trace.slice(-1), ['SIGSTOP'])
+    assert.deepEqual(trace.slice(-1), ['SIGUSR2'])
     assert.ok(!trace.includes('SIGCONT'))
   })
 
