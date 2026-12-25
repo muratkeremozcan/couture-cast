@@ -295,11 +295,13 @@ function journeys(argv, harness) {
  * types, statuses and targeted testIDs, no values), and the signup finishes retried after a 503
  * (signup-retries.json, scripts/lib/story65-signup-retry.mjs: account label and statuses only,
  * Story CC-8.15), and what a failed open left on screen (failed-open.json,
- * scripts/lib/story65-open-failure.mjs: known ids and controls only). Maestro's raw diagnostics, hierarchies, logs and the account state stay in the
+ * scripts/lib/story65-open-failure.mjs: known ids and controls only), and each tap's API requests
+ * (api-requests-<case>.json, scripts/lib/story65-tap-requests.mjs: method, route template, status
+ * and duration only). Maestro's raw diagnostics, hierarchies, logs and the account state stay in the
  * private harness directory.
  */
 export const STORY65_EVIDENCE_FILE =
-  /^(?:(?:tap|permission)-[\w.-]+|failed-private-flow|failed-open|signup-retries)\.json$/
+  /^(?:(?:tap|permission|api-requests)-[\w.-]+|failed-private-flow|failed-open|signup-retries)\.json$/
 
 /**
  * Maestro labels of the tap and permission cases and their setup flows (`expired-en-US`,

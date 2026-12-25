@@ -41,6 +41,7 @@ import {
   resolveMaestroBin,
 } from './maestro-version.mjs'
 import { runPrivateFlow } from './lib/maestro-closed-trace.mjs'
+import { tapRequestRecord, tapRequestsFile } from './lib/story65-tap-requests.mjs'
 import { OPEN_FAILURE_FILE, openFailure } from './lib/story65-open-failure.mjs'
 import { finishSignupWithRetry } from './lib/story65-signup-retry.mjs'
 import { syntheticEmail } from './lib/synthetic-account.mjs'
@@ -966,6 +967,21 @@ function tapDestination(spec, target) {
   }
 }
 
+const apiLogPath = path.join(harness, 'api.log')
+const apiLogSize = () => (fs.existsSync(apiLogPath) ? fs.statSync(apiLogPath).size : 0)
+
+/** The closed API requests of one tap flow; a failure to write them never replaces the case's. */
+function saveTapRequests(label, from) {
+  try {
+    writeJson(
+      path.join(evidence, tapRequestsFile(label)),
+      tapRequestRecord(apiLogPath, from)
+    )
+  } catch (error) {
+    log('tap_requests_failed', { label, reason: error.code ?? error.name })
+  }
+}
+
 async function tap() {
   const name = requireArg('case')
   const spec = tapCases[name]
@@ -992,6 +1008,7 @@ async function tap() {
   let iosEnv
   let clockOffsetMs
   let destination
+  let apiLogFrom = null
   try {
     openApp()
     maestro('open-app.yaml', `ready-${label}`, localeEnv('en-US'))
@@ -1006,6 +1023,7 @@ async function tap() {
       clockOffsetMs,
     })
     destination = tapDestination(spec, target)
+    apiLogFrom = apiLogSize()
     maestro('community-notification-tap.yaml', label, {
       ...localeEnv(locale),
       ...destination,
@@ -1027,6 +1045,7 @@ async function tap() {
     } catch (logError) {
       log('launch_log_failed', { label, error: String(logError?.message ?? logError) })
     }
+    if (apiLogFrom !== null) saveTapRequests(label, apiLogFrom)
   }
   captureHierarchy(label)
   const result = {

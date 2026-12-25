@@ -536,12 +536,16 @@ describe('case flow Maestro output', () => {
     }
   })
 
-  test('publishes the closed summary of a failed open', () => {
+  test('publishes the closed summary of a failed open and the API requests of a tap', () => {
     const { dir, source, out } = tree()
     try {
       writeFileSync(path.join(source, 'failed-open.json'), '{"screen":null}')
+      writeFileSync(path.join(source, 'api-requests-background-en-US.json'), '{}')
+      writeFileSync(path.join(source, 'api-requests.log'), 'private')
       selectStory65Evidence(source, out, 'ios')
       assert.ok(readdirSync(out).includes('failed-open.json'))
+      assert.ok(readdirSync(out).includes('api-requests-background-en-US.json'))
+      assert.ok(!readdirSync(out).includes('api-requests.log'))
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
