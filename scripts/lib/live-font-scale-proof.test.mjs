@@ -256,6 +256,68 @@ describe('evaluateLiveFontChange', () => {
     assert.equal(compare(classic, [keys[0], named]), false, 'a text with its own id')
   })
 
+  // Review of 53c553cca: a chip that was already off its row at the smaller size explains nothing.
+  test('a chip off its row at every scale never excuses another copy of its text going missing', () => {
+    const chip = probeRecord('android', 'X', [1129, 1879, 1286, 1944], {
+      visibleRect: null,
+      scrolledAway: true,
+      scrollViewport: [42, 1746, 1038, 1958],
+    })
+    const lone = {
+      text: 'X',
+      id: '',
+      bounds: '[42,1700][90,1740]',
+      parent: '[0,0][1080,2400]',
+    }
+    const withChip = (capture, records) => {
+      const probed = withTextProbe(capture)
+      probed.textProbe.records.push(...records)
+      return probed
+    }
+    const change = fixedChange()
+    const before = { ...change.before, nodes: [...change.before.nodes, lone] }
+    const judge = (records) =>
+      evaluateLiveFontChange({
+        ...change,
+        before: withChip(before, records),
+        immediate: withChip(change.immediate, records),
+        settled: withChip(change.settled, records),
+        cold: withChip(change.cold, records),
+      })
+    for (const records of [[], [chip]]) {
+      const { verdict, checks } = judge(records)
+      assert.equal(checks.fullText.pass, false, `${records.length} chips`)
+      assert.equal(verdict, 'unexpected', `${records.length} chips`)
+    }
+    // The same text leaving its own row at the larger size is still accounted for.
+    const census = (name, fontScale, fullText, records) => ({
+      ...stage(name),
+      fontScale,
+      fullText,
+      pages: [{ nodes: [], textProbe: { records } }],
+    })
+    const x = JSON.stringify(['', 'X'])
+    const y = JSON.stringify(['', 'Y'])
+    const compare = (small, large) => [
+      crossScaleText('android', 'home', small, large).pass,
+      crossScaleText('android', 'home', large, small).pass,
+    ]
+    assert.deepEqual(
+      compare(
+        census('before', 1, [x, y], [chip]),
+        census('settled', 1.5, [y], [chip, chip])
+      ),
+      [true, true]
+    )
+    assert.deepEqual(
+      compare(
+        census('before', 1, [x, x, y], [chip]),
+        census('settled', 1.5, [y], [chip, chip])
+      ),
+      [false, false]
+    )
+  })
+
   test('the Story 6.8 baseline is a known residual: small text stale, large text correct', () => {
     const { verdict, checks } = evaluateLiveFontChange(bugChange())
     assert.equal(verdict, 'known-residual')
