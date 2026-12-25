@@ -172,6 +172,8 @@ export class CommunityCommentsState {
    * again. A refusal the server gave a reason for is never recorded here.
    */
   private readonly failedFirstReads = new Map<string, FirstRead>()
+  /** The latest opening of each thread; an earlier one may no longer read or be repeated. */
+  private readonly openings = new Map<string, number>()
   private readonly startCursors = new Map<string, string | undefined>()
   private readonly focusTargets = new Map<
     string,
@@ -487,6 +489,15 @@ export class CommunityCommentsState {
     return () => valid() && this.requests.get(key) === request
   }
 
+  /** Starts an opening of a thread, which replaces the one before it and its retry. */
+  private ownOpening(postId: string): () => boolean {
+    this.failedFirstReads.delete(postId)
+    const valid = this.ticket(postId)
+    const opening = (this.openings.get(postId) ?? 0) + 1
+    this.openings.set(postId, opening)
+    return () => valid() && this.openings.get(postId) === opening
+  }
+
   private privatePageCount(postId: string): number {
     return this.statusPages.get(postId) ?? 1
   }
@@ -511,13 +522,12 @@ export class CommunityCommentsState {
     append = false
   ): Promise<void> {
     const first = !parentId && !append
+    if (!first) return this.loadPage(postId, parentId, append)
     const begunAt = this.recovery
-    if (first) {
-      this.retireFocus(postId)
-      this.failedFirstReads.delete(postId)
-    }
+    this.retireFocus(postId)
+    const owns = this.ownOpening(postId)
     await this.loadPage(postId, parentId, append)
-    if (first)
+    if (owns())
       this.firstReadFailed(postId, {
         begunAt,
         missing: () => !this.current(postId).roots,
@@ -744,17 +754,23 @@ export class CommunityCommentsState {
         parentId: location.parentId,
       })
     const begunAt = this.recovery
-    this.failedFirstReads.delete(postId)
+    const owns = this.ownOpening(postId)
     this.current(postId).error = null
     if (location.parentId) {
       await this.loadLocation(postId, null, location.parentPageCursor)
+      if (!owns()) return
       await this.loadLocation(postId, location.parentId, location.pageCursor)
     } else await this.loadLocation(postId, null, location.pageCursor)
+    if (!owns()) return
     this.firstReadFailed(postId, {
       begunAt,
+      // A thread viewed before keeps its pages, so only the comment itself shows that the
+      // notification was answered.
       missing: () => {
-        const { roots, replies } = this.current(postId)
-        return !roots || (location.parentId !== null && !replies.has(location.parentId))
+        const state = this.current(postId)
+        return location.commentId
+          ? !this.publicIds(state).has(location.commentId)
+          : !(location.parentId ? state.replies.has(location.parentId) : state.roots)
       },
       again: () => this.loadTarget(postId, location),
     })

@@ -416,4 +416,119 @@ describe('a first thread read that failed is read again once access is verified'
     expect(transport.roots).toHaveBeenCalledTimes(reads)
     close()
   })
+
+  const newer = {
+    commentId: 'newer',
+    parentId: null,
+    pageCursor: 'newer-page',
+    parentPageCursor: null,
+  }
+  type State = ReturnType<typeof setup>['state']
+  const openings: [string, (state: State) => Promise<void>][] = [
+    ['an older reply target', (state) => state.loadTarget('post', location)],
+    [
+      'an older root target',
+      (state) =>
+        state.loadTarget('post', {
+          ...newer,
+          commentId: 'older',
+          pageCursor: 'older-page',
+        }),
+    ],
+    ['an older ordinary read', (state) => state.load('post')],
+  ]
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+  it.each(openings)(
+    '%s that settles late leaves the newer target its retry',
+    async (_name, older) => {
+      const { state, transport } = setup()
+      const held = deferred<ReturnType<typeof page>>()
+      transport.roots.mockReturnValueOnce(held.promise).mockRejectedValueOnce('unknown')
+      const close = state.watchSubmissions('post')
+      const late = older(state)
+      await state.loadTarget('post', newer)
+      expect(state.current('post').error).toBe(failed)
+      held.resolve(page([item('older')]))
+      await late
+      expect(transport.replies).not.toHaveBeenCalled()
+
+      const found = page([item('newer', 3)])
+      transport.roots.mockResolvedValueOnce(found)
+      state.setRealtimeHealthy(true)
+      await vi.waitFor(() => expect(state.current('post').roots).toEqual(found))
+      expect(transport.roots).toHaveBeenCalledTimes(3)
+      expect(transport.roots).toHaveBeenLastCalledWith('post', 'newer-page')
+      expect(transport.replies).not.toHaveBeenCalled()
+      expect(state.current('post').error).toBeNull()
+      close()
+    }
+  )
+
+  it.each(openings)(
+    '%s from the previous session cannot read or retry in the next',
+    async (_name, older) => {
+      const { state, transport } = setup()
+      state.setSession('first')
+      const held = deferred<ReturnType<typeof page>>()
+      transport.roots.mockReturnValueOnce(held.promise).mockRejectedValueOnce('unknown')
+      const late = older(state)
+      state.setSession('second')
+      const close = state.watchSubmissions('post')
+      await state.loadTarget('post', newer)
+      held.reject('unknown')
+      await late
+      expect(transport.replies).not.toHaveBeenCalled()
+      state.setRealtimeHealthy(true)
+      await settled()
+      expect(transport.roots).toHaveBeenCalledTimes(3)
+      expect(transport.roots).toHaveBeenLastCalledWith('post', 'newer-page')
+      expect(transport.replies).not.toHaveBeenCalled()
+      close()
+    }
+  )
+
+  it('a target whose session ended reads nothing in the next one', async () => {
+    const { state, transport } = setup()
+    state.setSession('first')
+    const held = deferred<ReturnType<typeof page>>()
+    transport.roots.mockReturnValueOnce(held.promise)
+    const late = state.loadTarget('post', location)
+    state.setSession('second')
+    held.resolve(page())
+    await late
+    expect(transport.replies).not.toHaveBeenCalled()
+    expect(state.current('post').roots).toBeNull()
+  })
+
+  it.each([
+    ['root comment', newer, page([item('newer', 3)])],
+    ['reply', location, reply],
+  ])(
+    'reads a %s target again in a thread viewed before',
+    async (_name, target, found) => {
+      const { state, transport } = setup()
+      await state.load('post')
+      transport.replies.mockResolvedValueOnce(page([item('another-reply', 2)]))
+      await state.load('post', 'root')
+      const close = state.watchSubmissions('post')
+      const read = target.parentId ? transport.replies : transport.roots
+      read.mockRejectedValueOnce('unknown').mockResolvedValue(found)
+      await state.loadTarget('post', target)
+      expect(state.current('post').error).toBe(failed)
+      expect(state.current('post').roots).not.toBeNull()
+
+      state.setRealtimeHealthy(true)
+      await vi.waitFor(() => expect(state.current('post').error).toBeNull())
+      await settled()
+      expect(read).toHaveBeenLastCalledWith(
+        'post',
+        ...(target.parentId ? [target.parentId] : []),
+        target.pageCursor
+      )
+      const { roots, replies } = state.current('post')
+      expect(target.parentId ? replies.get(target.parentId) : roots).toEqual(found)
+      close()
+    }
+  )
 })
