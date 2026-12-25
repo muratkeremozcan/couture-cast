@@ -179,10 +179,20 @@ function scrolledSideways({ viewRect: view, scrollViewport: port, ...record }) {
   return beside && view[1] < port[3] && view[3] > port[1]
 }
 
-/** Whether every key `keys` lacks beside `other` is unnamed text its capture has sideways. */
-function onlySidewaysMissing(keys, other, capture) {
+/**
+ * Whether every key `keys` lacks beside `other` is unnamed text that left its row sideways between
+ * the two captures. A copy already off its row in `otherCapture` was never in that census, so it
+ * accounts for nothing: with one at every scale, another copy of the same text could vanish.
+ */
+function onlySidewaysMissing(keys, other, capture, otherCapture) {
   const left = [...keys]
-  const sideways = sidewaysTexts(capture)
+  const already = sidewaysTexts(otherCapture)
+  const sideways = new Map(
+    [...sidewaysTexts(capture)].map(([text, copies]) => [
+      text,
+      copies - (already.get(text) ?? 0),
+    ])
+  )
   return other.every((key) => {
     const at = left.indexOf(key)
     if (at >= 0) {
@@ -191,7 +201,7 @@ function onlySidewaysMissing(keys, other, capture) {
     }
     const [id, text] = JSON.parse(key)
     const copies = sideways.get(text) ?? 0
-    if (id !== '' || copies === 0) return false
+    if (id !== '' || copies <= 0) return false
     sideways.set(text, copies - 1)
     return true
   })
@@ -202,8 +212,8 @@ function sameTextBesideRows(from, to, before, after) {
   return (
     from.length > 0 &&
     to.length > 0 &&
-    onlySidewaysMissing(to, from, after) &&
-    onlySidewaysMissing(from, to, before)
+    onlySidewaysMissing(to, from, after, before) &&
+    onlySidewaysMissing(from, to, before, after)
   )
 }
 

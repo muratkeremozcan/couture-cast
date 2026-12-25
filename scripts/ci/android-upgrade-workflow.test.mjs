@@ -331,6 +331,31 @@ describe('android-test-store', () => {
   )
 })
 
+describe('the images of the upgrade job', () => {
+  rejected(
+    'the upgrade journey on a Play image, which has no root to read the Release cache',
+    /on an image with root/,
+    (w) => {
+      row(upgrade(w), 'upgrade').with.target = 'google_apis_playstore'
+    }
+  )
+  rejected(
+    'the memory run off the image its control was measured on',
+    /measure Release memory/,
+    (w) => {
+      row(upgrade(w), 'memory').with.target = 'google_apis'
+    }
+  )
+  rejected(
+    'an install without the journey image',
+    /install the google_apis image/,
+    (w) => {
+      row(upgrade(w), 'upgrade_image').env.SDK_PACKAGES =
+        'system-images;android-36;google_apis_playstore;x86_64'
+    }
+  )
+})
+
 describe('android-upgrade', () => {
   test('builds both steps and runs the journey on the emulator', () => {
     const job = upgrade(source.workflow)

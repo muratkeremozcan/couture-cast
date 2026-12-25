@@ -228,7 +228,7 @@ function realPngSave() {
   // The head is a Release build, whose preview does not name its card.
   harness('snapshot', '--build', 'release')
   shareFlow('save')
-  harness('extract')
+  harness('extract', '--build', 'release')
   return { pass: true, detail: 'one new library PNG with the approved card digest' }
 }
 
@@ -362,8 +362,12 @@ function ritualWithApiPaused(launch) {
   return withPausedApi(async () => {
     launch()
     await yieldToSignals()
-    flow('home-ritual')
-    return { pass: true, detail: 'Home showed the ritual with the API paused' }
+    // The weather header alone proves nothing here: signed-in Home draws it with no cache too.
+    flow('cached-ritual')
+    return {
+      pass: true,
+      detail: 'Home showed the signed-in member’s outfit with the API paused',
+    }
   })
 }
 
@@ -611,7 +615,7 @@ async function ios() {
       throw error
     }
     requireDark('predecessorTheme')
-    flow('home-ritual')
+    flow('cached-ritual')
   })
   const photosBefore = await step('base-photos-add-only', () => {
     run('xcrun', ['simctl', 'privacy', device, 'revoke', 'photos', appId], {

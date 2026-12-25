@@ -202,7 +202,9 @@ export function iosContainerRetained(marked, after) {
 const LANGUAGE_SCREEN = 'settings-language-screen'
 const TOP_BAR_TITLE = 'app-top-bar-title'
 const XCUI_APPLICATION = 2
-const XCUI_WINDOW = 3
+// XCUIElementTypes.h: 3 is a group and 4 is a window. This read 3 until run 51737975815, so no
+// real window was ever found on any iOS version.
+const XCUI_WINDOW = 4
 const RADIO_STATES = new Map([
   ['radio button, checked', 'checked'],
   ['radio button, unchecked', 'unchecked'],
@@ -329,10 +331,10 @@ function windowKey(node) {
 }
 
 /**
- * The nodes of the screen's own window, or the closed reason that window is not proven. The
- * window node names the screen's context up to iOS 26. On iOS 27.2 the screen still carries one
- * and no window node does (run 51720795552), so there the one window node around the screen owns
- * it. Either way only nodes carrying the screen's own context are read.
+ * The nodes of the screen's own window, or the closed reason that window is not proven. When
+ * window nodes name a context, the one naming the screen's owns it; when none does, the one
+ * window node around the screen owns it. Either way only nodes carrying the screen's own context
+ * are read.
  */
 function sameNativeWindow(nodes, screen) {
   const none = (failure) => ({ window: [], failure })
