@@ -65,6 +65,9 @@ describe('Expo SDK 58 native generation', () => {
         rules,
         /^-keep class com\.facebook\.react\.modules\.systeminfo\.ReactNativeVersion \{ static void <clinit>\(\); \}$/m
       )
+      // purchases-android 11 (react-native-purchases 11) dropped its blanket keep rule, so the app
+      // carries it: no RevenueCat class or member may leave a minified build.
+      assert.match(rules, /^-keep class com\.revenuecat\.\*\* \{ \*; \}$/m)
     }
   )
 
