@@ -220,6 +220,9 @@ function androidTestStoreBasePlan({ name, baseDir, evidenceDir, out }) {
       cwd: path.join(baseDir, 'apps/mobile'),
       env: PREBUILD_ENV,
     }),
+    // Only the generated project needs it: the journey serves the bundle from this tree and refuses
+    // one that differs from its commit (test_store_base_metro_dirty).
+    ...(debug ? [] : [command('git', ['restore', MINIFIED_PLUGIN], { cwd: baseDir })]),
     command('bash', ['scripts/ci/fetch-gradle-wrapper.sh', 'apps/mobile/android'], {
       cwd: baseDir,
     }),

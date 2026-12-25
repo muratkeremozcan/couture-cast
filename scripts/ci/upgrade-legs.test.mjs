@@ -96,18 +96,23 @@ describe('the D15 base build', () => {
   ]) {
     test(`${variant} builds using the base's SDK and keeps the APK outside its project`, () => {
       const plan = buildPlan(name, inputs)
-      // The head's build type plugin, and nothing else, goes into the minified predecessor's tree.
-      const copied = plan.filter((item) => line(item).includes(MINIFIED_PLUGIN))
+      // The head's build type plugin, and nothing else, goes into the minified predecessor's tree,
+      // for its prebuild only: the journey refuses to serve a bundle from a changed checkout.
+      const swapped = plan.filter((item) => line(item).includes(MINIFIED_PLUGIN))
       assert.deepEqual(
-        copied.map(line),
+        swapped.map((item) => [plan.indexOf(item), line(item), item.cwd]),
         variant === 'debug'
           ? []
           : [
-              `cp -R ${path.join(repo, MINIFIED_PLUGIN)} /runner/temp/upgrade-base/${MINIFIED_PLUGIN}`,
+              [
+                1,
+                `cp -R ${path.join(repo, MINIFIED_PLUGIN)} /runner/temp/upgrade-base/${MINIFIED_PLUGIN}`,
+                undefined,
+              ],
+              [3, `git restore ${MINIFIED_PLUGIN}`, '/runner/temp/upgrade-base'],
             ]
       )
-      assert.ok(copied.every((item) => plan.indexOf(item) === 1))
-      const builds = plan.filter((item) => !copied.includes(item))
+      const builds = plan.filter((item) => !swapped.includes(item))
       assert.deepEqual(builds.map(line), [
         'bash scripts/ci/android-sdk-install.sh --gradle',
         'npx expo prebuild --platform android --no-install',
