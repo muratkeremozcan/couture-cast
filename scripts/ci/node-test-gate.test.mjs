@@ -1583,6 +1583,18 @@ describe('local mode', () => {
     )
   })
 
+  test('asks only for the commands of the suites the manifest holds', () => {
+    const plan = localPlan({
+      root: rootWith(['node_modules/.package-lock.json']),
+      manifest,
+      hasCommand: () => false,
+    })
+    assert.deepEqual(
+      plan.missing.map(({ suite, need }) => `${suite}:${need}`),
+      ['native:prebuild', 'vitest:runtime']
+    )
+  })
+
   test('is ready once every probe exists', () => {
     const plan = localPlan({
       root: rootWith([
@@ -1689,7 +1701,10 @@ describe('local mode preflight (PR 212 review)', () => {
   test('names a missing command a suite shells out to, before any suite starts', () => {
     const plan = localPlan({
       root: rootWith(['node_modules/.package-lock.json']),
-      manifest,
+      manifest: {
+        ...manifest,
+        suites: { ...manifest.suites, 'native-harness': 'discover' },
+      },
       hasCommand: (name) => name !== 'jq',
     })
     assert.deepEqual(

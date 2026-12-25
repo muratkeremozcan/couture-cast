@@ -167,8 +167,8 @@ export function localPlan({
       if (!fs.existsSync(path.join(root, local.probe)))
         missing.push({ suite, need, how: local.how })
     }
-  for (const [suite, commands] of Object.entries(LOCAL_COMMANDS))
-    for (const { command, how } of commands)
+  for (const { suite } of suites)
+    for (const { command, how } of LOCAL_COMMANDS[suite] ?? [])
       if (!hasCommand(command)) missing.push({ suite, need: command, how })
   return { suites, missing }
 }
