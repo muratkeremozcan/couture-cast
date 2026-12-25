@@ -128,11 +128,15 @@ export async function retryUnassigned({ id, client, report }) {
   return plan
 }
 
-/** The same for every watched nightly of the last day that is red now. */
+/** The same for every watched nightly of the last day that is red now. One refusal stops no other. */
 export async function sweep({ now, client, report }) {
+  const errors = []
   for (const run of await client.failedNightlies(now - DAY_MS))
     if (WATCHED.includes(run.path.split('/').at(-1)))
-      await retryUnassigned({ id: run.id, client, report })
+      await retryUnassigned({ id: run.id, client, report }).catch((error) =>
+        errors.push(error)
+      )
+  if (errors.length > 0) throw new AggregateError(errors, errors.map(String).join('\n'))
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

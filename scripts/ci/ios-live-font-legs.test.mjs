@@ -322,9 +322,13 @@ test('a leg that passed in an earlier attempt still counts, and its newest attem
   fs.cpSync(first, second, { recursive: true })
   fs.writeFileSync(
     path.join(second, 'live-font-report.json'),
-    JSON.stringify(report('debug', 'home', { verdict: { pass: false, reasons: [] } }))
+    report('debug', 'home', { verdict: { pass: false, reasons: [] } })
   )
-  assert.equal(mergeLiveFontLegs(directory, expected).pass, false)
+  const failed = mergeLiveFontLegs(directory, expected).legs.filter((leg) => !leg.pass)
+  assert.deepEqual(
+    failed.map(({ build, screen, reasons }) => ({ build, screen, reasons })),
+    [{ build: 'debug', screen: 'home', reasons: ['no passing verdict'] }]
+  )
 })
 
 test('rejects a proof whose artifact and report name different or later attempts', (t) => {

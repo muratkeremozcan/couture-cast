@@ -115,6 +115,21 @@ test('the hourly sweep repeats a watched nightly and leaves the others alone', a
   ])
 })
 
+test('one refused run leaves the sweep to the next, then fails the job', async () => {
+  const { calls, client } = github({
+    pages: [[noMac]],
+    nightlies: [
+      { id: 404, path: '.github/workflows/watchos-native.yml' },
+      { id: 5, path: '.github/workflows/ios-native.yml' },
+    ],
+  })
+  await assert.rejects(
+    sweep({ now: Date.parse('2026-12-25T12:00:00Z'), client, report: String }),
+    /github_api_failed: GET \/404 404/
+  )
+  assert.equal(calls.at(-1), 'POST 5/rerun-failed-jobs')
+})
+
 test('a refused repeat fails the job', async () => {
   const { client } = github({ pages: [[noMac]] })
   const refused = {
