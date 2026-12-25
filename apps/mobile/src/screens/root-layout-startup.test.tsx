@@ -72,6 +72,7 @@ const layout = vi.hoisted(() => {
     cleanupCalls: 0,
     notificationListeners: 0,
     widgetSteps: [] as string[],
+    checkWidgets: (): Promise<void> => Promise.resolve(),
     startupResult: (): Promise<void> => Promise.resolve(),
     initializeLanguage: (): Promise<void> => Promise.resolve(),
     loadDisplay: undefined as (() => Promise<void>) | undefined,
@@ -229,7 +230,13 @@ vi.mock('@/src/lib/widget-sign-out', () => ({
   },
   clearWidgetsIfSignedOut: () => {
     layout.widgetSteps.push('check')
-    return Promise.resolve()
+    return layout.checkWidgets()
+  },
+}))
+vi.mock('@/src/lib/widget-share', async (importOriginal) => ({
+  ...(await importOriginal<typeof WidgetShare>()),
+  connectWatch: () => {
+    layout.widgetSteps.push('connect watch')
   },
 }))
 vi.mock('@/src/lib/native-notifications', () => ({
@@ -241,6 +248,7 @@ vi.mock('@/src/lib/native-notification-fixture', () => ({
 
 import { Appearance, Platform } from 'react-native'
 import RootLayout from '@/app/_layout'
+import type * as WidgetShare from '@/src/lib/widget-share'
 import { renderStackTopBar, tabsAnchorListeners } from '@/src/components/app-top-bar'
 import { updateNativeDisplayPreferences } from '@/src/lib/display-preferences'
 import { getSavedSettings, saveSettings } from '@/src/lib/settings-storage'
@@ -302,6 +310,7 @@ describe('RootLayout startup', () => {
     layout.cleanupCalls = 0
     layout.notificationListeners = 0
     layout.widgetSteps.length = 0
+    layout.checkWidgets = () => Promise.resolve()
     layout.startupResult = () => Promise.resolve()
     layout.initializeLanguage = () => Promise.resolve()
     layout.loadDisplay = undefined
@@ -328,6 +337,24 @@ describe('RootLayout startup', () => {
     expect(layout.widgetSteps.indexOf('session')).toBeLessThan(
       layout.widgetSteps.indexOf('check')
     )
+  })
+
+  it('connects the watch only once an ended session has been cleared', async () => {
+    let cleared: () => void = () => undefined
+    layout.checkWidgets = () => new Promise((resolve) => (cleared = resolve))
+    await mountLayout()
+    await waitFor(() => expect(layout.widgetSteps).toContain('check'))
+    expect(layout.widgetSteps).not.toContain('connect watch')
+    cleared()
+    await waitFor(() => expect(layout.widgetSteps.at(-1)).toBe('connect watch'))
+  })
+
+  it('keeps the saved outfit from the watch when the session cannot be checked', async () => {
+    layout.checkWidgets = () => Promise.reject(new Error('offline'))
+    await mountLayout()
+    await waitFor(() => expect(layout.widgetSteps).toContain('check'))
+    await settleTasks()
+    expect(layout.widgetSteps).not.toContain('connect watch')
   })
 
   it('U-SHARE-LEASE a rejecting startup sweep raises no unhandled rejection', async () => {

@@ -10,14 +10,16 @@
 //                it. No device proof covers the iOS 16.4 floor: Apple no longer offers that
 //                simulator (run 51720795552), so on 2026-12-25 the owner chose the latest iOS
 //                alone. scripts/lib/ios-deployment-floor.mjs still checks the declared floor.
-//   watch-sync   pairs a watchOS simulator with the job's iPhone, installs the Release app again
-//                and its embedded watch app on the paired watch, opens Home on the
-//                phone, and requires the payload the phone sends over WatchConnectivity
-//                (WidgetSharedModule.updateApplicationContext) in the watch app's App Group
-//                defaults (WatchConnectivityManager persists it under widgetPayload).
+//   watch-launch pairs a watchOS simulator with the job's iPhone, installs the build's embedded watch
+//                app on it and requires the app to start and keep running. The phone's payload is not
+//                part of it: a simulated phone never learns that its watch app is installed, so
+//                WatchConnectivity has nowhere to send it (run 51823709962; on a laptop iOS 26.1
+//                answers WCError 7006 and the iOS 27.3 session never activates).
+//                WatchSyncSupportTests.swift and WatchWidgetDataTests.swift cover what the phone
+//                sends and what the watch keeps.
 //
 //   node scripts/ci/ios-compat.mjs latest-launch --app <Release .app> --app-id <bundle id> --out <dir>
-//   node scripts/ci/ios-compat.mjs watch-sync --device <iPhone udid> --app <Release .app> --out <dir>
+//   node scripts/ci/ios-compat.mjs watch-launch --device <iPhone udid> --app <Release .app> --out <dir>
 //
 // Each writes <out>/ios-<command>.json and exits nonzero unless its proof passed.
 import fs from 'node:fs'
@@ -41,8 +43,6 @@ import {
 
 export const APP_ID = 'com.couturecast.story68'
 export const WATCH_APP_ID = `${APP_ID}.watchapp`
-export const WATCH_GROUP = 'group.com.couturecast.app.watch'
-export const PAYLOAD_KEY = 'widgetPayload'
 // A first iOS 27 boot (10 minutes), the host settling after it (5) and the launch itself, whose
 // slowest passing run took 14 minutes in all. The CI step keeps two more minutes for the exact
 // device's cleanup and the JSON report.
@@ -72,21 +72,6 @@ export function deviceTypeFor(runtime, family) {
       (type) => type.productFamily === family || String(type.name).startsWith(family)
     ) ?? null
   )
-}
-
-/** Whether a synced widget payload is a non-empty JSON object. */
-export function syncedPayload(text) {
-  try {
-    const value = JSON.parse(String(text ?? '').trim())
-    return (
-      value !== null &&
-      typeof value === 'object' &&
-      !Array.isArray(value) &&
-      Object.keys(value).length > 0
-    )
-  } catch {
-    return false
-  }
 }
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -138,23 +123,6 @@ const appRunning = (listing, appId) =>
     .some(
       (line) => line.includes(`UIKitApplication:${appId}`) && /^\d+\s/.test(line.trim())
     )
-
-function home(device, out) {
-  run(
-    maestroBinary,
-    [
-      '--device',
-      device,
-      'test',
-      '--debug-output',
-      path.join(out, 'maestro', `home-${device}`),
-      '-e',
-      `MAESTRO_APP_ID=${APP_ID}`,
-      path.join(root, 'maestro/ios-compat/home.yaml'),
-    ],
-    { timeout: 420_000 }
-  )
-}
 
 export function pairAlreadyActive(result) {
   return (
@@ -304,7 +272,7 @@ export function embeddedWatchApp(app) {
   return path.join(directory, found[0])
 }
 
-function watchSync({ app, out, device, report }) {
+function watchLaunch({ app, device, report }) {
   const watchApp = embeddedWatchApp(app)
   const watchRuntime = newestWatchRuntime(runtimes())
   if (!watchRuntime)
@@ -324,42 +292,17 @@ function watchSync({ app, out, device, report }) {
     simctl('boot', watch)
     simctl('bootstatus', watch, '-b')
     report.pair = activatePair(pair)
-    // An iPhone hands its embedded watch app to the paired watch. Simulators do not: the watch app
-    // was still missing after two minutes in every run up to 51797135958. Xcode installs it on the
-    // watch itself, and so does this.
-    simctl('install', device, app)
+    // A paired iPhone delivers its embedded watch app; simulators do not (every run up to
+    // 51797135958). Xcode installs it on the watch itself, and so does this.
     simctl('install', watch, watchApp)
     report.watchAppInstalled = simctl('listapps', watch).includes(WATCH_APP_ID)
     if (!report.watchAppInstalled)
       throw new Error(`watch_app_not_installed: ${WATCH_APP_ID} not on the paired watch`)
     simctl('launch', watch, WATCH_APP_ID)
-    run('xcrun', ['simctl', 'terminate', device, APP_ID], { tolerate: true })
-    simctl('launch', device, APP_ID)
-    home(device, out)
-    let synced = false
-    for (let waited = 0; waited <= 180_000 && !synced; waited += 5_000) {
-      const group = run(
-        'xcrun',
-        ['simctl', 'get_app_container', watch, WATCH_APP_ID, WATCH_GROUP],
-        {
-          tolerate: true,
-        }
-      ).trim()
-      const plist =
-        group && path.join(group, 'Library/Preferences', `${WATCH_GROUP}.plist`)
-      if (plist && fs.existsSync(plist))
-        synced = syncedPayload(
-          run('plutil', ['-extract', PAYLOAD_KEY, 'raw', '-o', '-', plist], {
-            tolerate: true,
-          })
-        )
-      if (!synced) pause(5_000)
-    }
-    report.synced = synced
-    if (!synced)
-      throw new Error(
-        `watch_sync_missing: no ${PAYLOAD_KEY} in ${WATCH_GROUP} after 180 s`
-      )
+    pause(15_000)
+    report.running = appRunning(simctl('spawn', watch, 'launchctl', 'list'), WATCH_APP_ID)
+    if (!report.running)
+      throw new Error(`watch_app_exited: ${WATCH_APP_ID} stopped after it started`)
   } finally {
     if (pair) run('xcrun', ['simctl', 'unpair', pair], { tolerate: true })
     run('xcrun', ['simctl', 'shutdown', watch], { tolerate: true })
@@ -379,14 +322,14 @@ if (
   const command = argv[0]
   const app = option('app') && path.resolve(option('app'))
   const out = option('out') && path.resolve(option('out'))
-  if (!['latest-launch', 'watch-sync'].includes(command) || !app || !out)
+  if (!['latest-launch', 'watch-launch'].includes(command) || !app || !out)
     throw new Error(
-      'usage: latest-launch|watch-sync --app <Release .app> --out <dir> [--device <udid>]'
+      'usage: latest-launch|watch-launch --app <Release .app> --out <dir> [--device <udid>]'
     )
   fs.mkdirSync(out, { recursive: true, mode: 0o700 })
   const report = { command, pass: false }
   try {
-    if (command !== 'watch-sync')
+    if (command !== 'watch-launch')
       await launchRelease({
         app,
         appId: option('app-id') ?? APP_ID,
@@ -395,8 +338,8 @@ if (
       })
     else {
       const device = option('device')
-      if (!device) throw new Error('watch-sync needs --device <iPhone udid>')
-      watchSync({ app, out, device, report })
+      if (!device) throw new Error('watch-launch needs --device <iPhone udid>')
+      watchLaunch({ app, device, report })
     }
     report.pass = true
   } catch (error) {

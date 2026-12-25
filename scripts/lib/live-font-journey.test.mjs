@@ -13,6 +13,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { describe, test } from 'node:test'
 
+import { parseAllDocuments } from 'yaml'
+
 import {
   probeRecord,
   rectOf,
@@ -713,4 +715,32 @@ test("Home's probes declare the sizes its weather line is styled with", () => {
     const size = new RegExp(`^  ${style}: \\{ fontSize: (\\d+)`, 'm').exec(header)?.[1]
     assert.equal(sizeSp, Number(size), id)
   }
+})
+
+describe('the Home flow recovers from a refused spotlight read', () => {
+  const [, commands] = parseAllDocuments(
+    fs.readFileSync(
+      new URL(`../../maestro/live-font/${SCREENS.home.flow}.yaml`, import.meta.url),
+      'utf8'
+    )
+  ).map((document) => document.toJS())
+  const LINK = 'home-spotlight-teaser-link'
+  const ios = commands.find((command) => command.runFlow?.when?.platform === 'iOS')
+    .runFlow.commands
+  const searches = (list) =>
+    list.filter((command) => command.scrollUntilVisible?.element.id === LINK)
+
+  test('a missing card sends the flow away from Home and back, and never passes unseen', () => {
+    const [first] = searches(ios)
+    assert.equal(first.scrollUntilVisible.optional, true)
+    const recovery = ios[ios.indexOf(first) + 1].runFlow
+    assert.deepEqual(recovery.when, { notVisible: { id: LINK } })
+    const { maxRetries, commands: round } = recovery.commands[0].retry
+    assert.ok(maxRetries >= 1, 'the first return can fall inside the 60 s read floor')
+    const [away, back, search] = round
+    assert.ok(away.tapOn.id.startsWith('tab-') && away.tapOn.id !== 'tab-home')
+    assert.deepEqual(back, { tapOn: { id: 'tab-home' } })
+    assert.deepEqual(searches([search]), [search])
+    assert.notEqual(search.scrollUntilVisible.optional, true)
+  })
 })

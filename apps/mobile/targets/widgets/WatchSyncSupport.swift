@@ -3,11 +3,30 @@ import Foundation
 final class PendingWatchPayload {
   private let lock = NSLock()
   private var payload: String?
+  private var savedIsCurrent = false
 
   func replace(with nextPayload: String) {
     lock.lock()
     payload = nextPayload
+    savedIsCurrent = true
     lock.unlock()
+  }
+
+  /// The payload the phone saved belongs to the member signed in now. Until the app says so, or
+  /// saves one itself, it may be the last member's.
+  func confirmSaved() {
+    lock.lock()
+    savedIsCurrent = true
+    lock.unlock()
+  }
+
+  /// Sends the payload the phone saved, unless a newer one waits or it may be another member's. It
+  /// is read inside the lock, so a payload saved meanwhile is sent now or follows this one.
+  func sendSaved(_ saved: () -> String?, _ deliver: (String) -> Bool) {
+    lock.lock()
+    defer { lock.unlock() }
+    guard payload == nil, savedIsCurrent, let current = saved() else { return }
+    _ = deliver(current)
   }
 
   /// Sends the newest payload, one send at a time, and keeps it when `deliver` could not. An older

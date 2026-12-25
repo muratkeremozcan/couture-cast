@@ -24,6 +24,24 @@ struct WatchSyncSupportTests {
       return true
     }
     require(sent == ["latest"], "A delivered payload must not be sent again")
+    let record: (String) -> Bool = {
+      sent.append($0)
+      return true
+    }
+    pending.sendSaved({ "saved" }, record)
+    require(sent == ["latest", "saved"], "A saved payload must reach a watch paired later")
+    pending.replace(with: "newest")
+    pending.sendSaved({ "older save" }, record)
+    require(sent.last == "saved", "A saved payload must not go out while a newer one waits")
+    pending.send(record)
+    require(sent.last == "newest", "The newer payload must still be sent")
+
+    let restarted = PendingWatchPayload()
+    restarted.sendSaved({ "another member's" }, record)
+    require(sent.last == "newest", "A saved payload must wait until its member is confirmed")
+    restarted.confirmSaved()
+    restarted.sendSaved({ "saved" }, record)
+    require(sent.last == "saved", "A confirmed saved payload must be sent after a restart")
 
     let payload = """
       {

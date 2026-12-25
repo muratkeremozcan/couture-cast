@@ -8,6 +8,7 @@ import { userEvent } from 'vitest/browser'
 import { ResponseError, type PrepareShareCardInput } from '@couture/api-client'
 import { supportedLocales } from '@couture/api-client/contracts/http'
 import { preparedShareCardFixture as card } from '@couture/api-client/testing/share-card-fixture'
+import { contrastRatioRgb } from '@couture/utils'
 import i18n from '@/src/lib/i18n'
 const loadMocks = vi.hoisted(() => {
   // Expo packages read process.env.EXPO_OS when they load; the suite default is 'web'.
@@ -226,6 +227,24 @@ describe('share-card composer lifecycle', () => {
       }
     }
   )
+  it('keeps the Android watermark switch readable on the cream sheet', async () => {
+    setOS('android')
+    render(<Harness />)
+    await ready()
+    await userEvent.click(screen.getByTestId('share-card-watermark'))
+    // The web switch draws the track first and the thumb second, as Android does.
+    const thumb = screen
+      .getByTestId('share-card-watermark')
+      .querySelector('input')!.previousElementSibling!
+    // The computed colour is still fading from the other state's.
+    const [red, green, blue] = (thumb as HTMLElement).style.backgroundColor
+      .match(/[\d.]+/g)!
+      .map(Number)
+    expect(
+      contrastRatioRgb([247, 243, 232], [red!, green!, blue!])
+    ).toBeGreaterThanOrEqual(3)
+  })
+
   it('L5: reopening an older committed save re-enables the watermark after settlement', async () => {
     const native = deferred<void>()
     boundary.save.mockImplementation((_card, _signal, _isCurrent, owner) =>

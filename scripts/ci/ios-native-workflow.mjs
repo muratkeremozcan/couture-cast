@@ -249,21 +249,22 @@ export const MEMORY_ARTIFACT = {
   'if-no-files-found': 'error',
 }
 const MEMORY_UPLOAD_IF = "${{ !cancelled() && steps.memory_scan.outcome == 'success' }}"
-// CodeRabbit (PR 350): the watch sync needs the session the memory run signs in, and both compat
-// proofs keep their Maestro output: the watch sync's scanned, the Release launch's (a production
+// CodeRabbit (PR 350): the watch launch follows the memory run, and both compat proofs keep
+// their evidence: the watch launch's scanned, the Release launch's (a production
 // Release build in a job with no harness or owned environment) only when it failed.
-const WATCH_SYNC_IF = "${{ !cancelled() && steps.memory.outcome == 'success' }}"
-export const WATCH_SYNC_SCAN =
+const WATCH_LAUNCH_IF = "${{ !cancelled() && steps.memory.outcome == 'success' }}"
+export const WATCH_LAUNCH_SCAN =
   'node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/ios-compat" "$CC68_HARNESS_DIR"'
-const WATCH_SYNC_SCAN_IF = "${{ !cancelled() && steps.watch_sync.outcome != 'skipped' }}"
-export const WATCH_SYNC_ARTIFACT = {
-  name: 'ios-watch-sync-${{ github.run_attempt }}',
+const WATCH_LAUNCH_SCAN_IF =
+  "${{ !cancelled() && steps.watch_launch.outcome != 'skipped' }}"
+export const WATCH_LAUNCH_ARTIFACT = {
+  name: 'ios-watch-launch-${{ github.run_attempt }}',
   path: '${{ runner.temp }}/ios-compat/',
   'retention-days': 7,
   'if-no-files-found': 'error',
 }
-const WATCH_SYNC_UPLOAD_IF =
-  "${{ !cancelled() && steps.watch_sync_scan.outcome == 'success' }}"
+const WATCH_LAUNCH_UPLOAD_IF =
+  "${{ !cancelled() && steps.watch_launch_scan.outcome == 'success' }}"
 export const LATEST_LAUNCH_ARTIFACT = {
   name: 'ios-latest-launch-${{ github.run_attempt }}',
   path: '${{ runner.temp }}/ios-compat/',
@@ -272,10 +273,10 @@ export const LATEST_LAUNCH_ARTIFACT = {
 }
 const LATEST_LAUNCH_UPLOAD_IF =
   "${{ !cancelled() && steps.latest_ios.outcome != 'skipped' }}"
-// Story 6.15c review H1: the Release launch (ios-app-build) and the paired watch sync (ios-upgrade).
+// Story 6.15c review H1: the Release launch (ios-app-build) and the paired watch launch (ios-upgrade).
 export const LATEST_IOS_RUN =
   'node scripts/ci/ios-compat.mjs latest-launch --app "apps/mobile/ios/build/Build/Products/Release-iphonesimulator/$scheme.app" --app-id com.couturecast.app --out "$RUNNER_TEMP/ios-compat"'
-export const WATCH_SYNC_RUN = `node scripts/ci/ios-compat.mjs watch-sync --device "$device" --app ${IOS_RELEASE_APP} --out "$RUNNER_TEMP/ios-compat"`
+export const WATCH_LAUNCH_RUN = `node scripts/ci/ios-compat.mjs watch-launch --device "$device" --app ${IOS_RELEASE_APP} --out "$RUNNER_TEMP/ios-compat"`
 export const LIVE_FONT_PROOF = `node scripts/run-live-font-proof.mjs --platform ios --device "$device" --build "$BUILD" --screens "$SCREEN" --out ${LIVE_FONT_OUT}`
 export const LIVE_FONT_SCAN = `node scripts/ci/native-ios-app-secret-scan.mjs ${LIVE_FONT_OUT} "$CC68_HARNESS_DIR"`
 const LIVE_FONT_SCAN_IF = "${{ !cancelled() && steps.live_font.outcome != 'skipped' }}"
@@ -425,10 +426,10 @@ const memoryUpload = (step) =>
   step.if === MEMORY_UPLOAD_IF &&
   same(step.with, MEMORY_ARTIFACT)
 
-const watchSyncUpload = (step) =>
+const watchLaunchUpload = (step) =>
   step.uses === 'actions/upload-artifact@v4' &&
-  step.if === WATCH_SYNC_UPLOAD_IF &&
-  same(step.with, WATCH_SYNC_ARTIFACT)
+  step.if === WATCH_LAUNCH_UPLOAD_IF &&
+  same(step.with, WATCH_LAUNCH_ARTIFACT)
 
 const latestLaunchUpload = (step) =>
   step.uses === 'actions/upload-artifact@v4' &&
@@ -1302,7 +1303,7 @@ const ipadUpload = (step) =>
 const JOB_UPLOADS = {
   'ios-build': [clientUpload, ipadUpload],
   [LIVE_FONT_JOB]: [liveFontUpload],
-  [UPGRADE_JOB]: [upgradeUpload, memoryUpload, watchSyncUpload],
+  [UPGRADE_JOB]: [upgradeUpload, memoryUpload, watchLaunchUpload],
   [LEGACY_BUILD_JOB]: [legacyUpload],
   'ios-app-build': [latestLaunchUpload],
   [STORE_JOB]: STORE_LEGS.map(storeUpload),
@@ -1321,7 +1322,7 @@ function artifactProblems(jobs, check) {
       check(
         evidenceUpload(step) ||
           (JOB_UPLOADS[name] ?? []).some((allowed) => allowed(step)),
-        `${name}: upload only closed evidence, always, failing when it is missing, or from ios-build on a dispatch the scanned client, or from ${LIVE_FONT_JOB} the scanned live font proof, or from ${UPGRADE_JOB} the scanned upgrade, memory and watch sync evidence, or from ios-app-build the iOS 16.4 launch evidence, or from ${STORY65_JOB} the scanned Story 6.5 journey results`
+        `${name}: upload only closed evidence, always, failing when it is missing, or from ios-build on a dispatch the scanned client, or from ${LIVE_FONT_JOB} the scanned live font proof, or from ${UPGRADE_JOB} the scanned upgrade, memory and watch launch evidence, or from ios-app-build the iOS 16.4 launch evidence, or from ${STORY65_JOB} the scanned Story 6.5 journey results`
       )
     }
 }
@@ -1773,15 +1774,15 @@ function cacheStepProblems(name, job, step, check) {
 /** Every rule the iOS native workflows keep; an empty list means they keep them all. */
 /**
  * Story 6.15c (learning path Step 119): ios-upgrade's job limit covers its step limits (review L3),
- * the paired watch sync follows the memory run (review H1, CX-08), and the Release memory run
+ * the paired watch launch follows the memory run (review H1, CX-08), and the Release memory run
  * follows the journey, scanned before its one upload (T11, spec-6-15 D12).
  */
 function memoryAndWatchProblems(job, check) {
   const at = (predicate) => stepIndex(job, predicate)
   // Review L3: every capped step can use its whole limit and the job still ends on its own.
   capProblems(UPGRADE_JOB, job, check)
-  // Review H1 (CX-08): the paired watch sync after the memory run, on the job's iPhone.
-  const sync = steps(job).find((step) => step.id === 'watch_sync')
+  // Review H1 (CX-08): the paired watch launch after the memory run, on the job's iPhone.
+  const sync = steps(job).find((step) => step.id === 'watch_launch')
   // CodeRabbit (PR 350): each command must execute, unconditionally, and fail its step.
   const executes = (step, run) =>
     step !== undefined &&
@@ -1789,27 +1790,27 @@ function memoryAndWatchProblems(job, check) {
       0 &&
     !neutralizedRun(step.run)
   check(
-    sync?.if === WATCH_SYNC_IF &&
+    sync?.if === WATCH_LAUNCH_IF &&
       Number.isInteger(sync?.['timeout-minutes']) &&
-      executes(sync, WATCH_SYNC_RUN) &&
-      at((step) => step.id === 'watch_sync') > at(memoryUpload),
-    `${UPGRADE_JOB}: sync a paired watch from the Release app after the memory run succeeds, with its own limit`
+      executes(sync, WATCH_LAUNCH_RUN) &&
+      at((step) => step.id === 'watch_launch') > at(memoryUpload),
+    `${UPGRADE_JOB}: start the Release watch app on a paired watch after the memory run succeeds, with its own limit`
   )
-  const syncScan = steps(job).find((step) => step.id === 'watch_sync_scan')
+  const syncScan = steps(job).find((step) => step.id === 'watch_launch_scan')
   const syncOrder = [
-    at((step) => step.id === 'watch_sync'),
-    at((step) => step.id === 'watch_sync_scan'),
-    at(watchSyncUpload),
+    at((step) => step.id === 'watch_launch'),
+    at((step) => step.id === 'watch_launch_scan'),
+    at(watchLaunchUpload),
   ]
   check(
-    syncScan?.if === WATCH_SYNC_SCAN_IF &&
-      syncScan?.run === WATCH_SYNC_SCAN &&
-      steps(job).filter(watchSyncUpload).length === 1 &&
+    syncScan?.if === WATCH_LAUNCH_SCAN_IF &&
+      syncScan?.run === WATCH_LAUNCH_SCAN &&
+      steps(job).filter(watchLaunchUpload).length === 1 &&
       syncOrder.every(
         (index, position) =>
           index >= 0 && (position === 0 || index > syncOrder[position - 1])
       ),
-    `${UPGRADE_JOB}: scan the watch sync evidence, then upload it once as ${WATCH_SYNC_ARTIFACT.name}`
+    `${UPGRADE_JOB}: scan the watch launch evidence, then upload it once as ${WATCH_LAUNCH_ARTIFACT.name}`
   )
   // Story 6.15c T11 (spec-6-15 D12): the Release memory run after the journey, whatever the
   // journey found, its evidence scanned before its one upload.

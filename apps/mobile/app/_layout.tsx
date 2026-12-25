@@ -26,6 +26,7 @@ import {
   clearWidgetsIfSignedOut,
   clearWidgetsWhenMemberLeaves,
 } from '@/src/lib/widget-sign-out'
+import { connectWatch } from '@/src/lib/widget-share'
 import { registerRitualBackgroundTaskAsync } from '@/src/lib/background-task'
 import { AccessibilityAnnouncerProvider } from '@/src/hooks/use-accessibility-announcer'
 import { useReducedMotion } from '@/src/hooks/use-reduced-motion'
@@ -189,7 +190,9 @@ function RootLayoutNav() {
         const cleanup = await startNativeSession()
         if (stopped) return cleanup()
         cleanups.push(cleanup)
+        // A session that cannot be checked throws, and the saved outfit then stays on the phone.
         await clearWidgetsIfSignedOut()
+        connectWatch()
       })
       .catch(() => undefined)
     if (!isExpoGoAndroid)
