@@ -194,6 +194,28 @@ describe('CC-9.1 native StyleClosetPanel', () => {
     )
   })
 
+  it('moves to the results on every request', async () => {
+    await openPanel()
+    const viewportTop = () => {
+      let node = screen.getByTestId('style-closet-submit').parentElement!
+      while (getComputedStyle(node).overflowY !== 'auto') node = node.parentElement!
+      return { node, top: node.getBoundingClientRect().top }
+    }
+    const resultsOffset = () =>
+      screen.getByTestId('style-closet-results-title').getBoundingClientRect().top -
+      viewportTop().top
+
+    await ask('dinner in 5 days, no heels, include catalog examples')
+    await screen.findAllByTestId('style-closet-look')
+    await waitFor(() => expect(Math.abs(resultsOffset())).toBeLessThan(2))
+    expect(viewportTop().node.scrollTop).toBeGreaterThan(0)
+
+    // The longer request adds controls above the results, so their old position is wrong.
+    await ask('use my black jacket and white top, no heels, include catalog examples')
+    await screen.findAllByTestId('style-closet-look')
+    await waitFor(() => expect(Math.abs(resultsOffset())).toBeLessThan(2))
+  })
+
   it('blocks save when the closet changed and drops late/stale reads (ST-A9)', async () => {
     // Closet changes before save completes -> save blocked
     mocks.garments

@@ -895,7 +895,7 @@ function StyleClosetBody({
   )
   const hasText = closetRequestTextSupported(locale)
   const scroll = useRef<ComponentRef<typeof ScrollView> | null>(null)
-  const resultsTop = useRef(0)
+  const resultsSection = useRef<ComponentRef<typeof View> | null>(null)
   const results = useRef<ComponentRef<typeof View> | null>(null)
   const [today, setToday] = useState(deviceToday)
   const [text, setText] = useState('')
@@ -931,10 +931,20 @@ function StyleClosetBody({
   const ready = closet !== null && forecast !== undefined
   useEffect(() => {
     if (asked === 0 || !ready) return
-    // The results are laid out by the next frame, so their position is known then.
+    // The results are mounted by the next frame. They are measured then, because a slow phone can
+    // deliver their layout event after that frame, which left the panel at its top.
     const frame = requestAnimationFrame(() => {
-      scroll.current?.scrollTo({ y: resultsTop.current, animated: false })
-      focusElement(results.current)
+      const content = scroll.current?.getInnerViewRef()
+      const focusResults = () => focusElement(results.current)
+      if (!content || !resultsSection.current) return focusResults()
+      resultsSection.current.measureLayout(
+        content,
+        (_x, y) => {
+          scroll.current?.scrollTo({ y, animated: false })
+          focusResults()
+        },
+        focusResults
+      )
     })
     return () => cancelAnimationFrame(frame)
   }, [asked, ready])
@@ -1022,12 +1032,7 @@ function StyleClosetBody({
         onRetry={reload}
       />
       {result && (
-        <View
-          style={styles.section}
-          onLayout={({ nativeEvent }) => {
-            resultsTop.current = nativeEvent.layout.y
-          }}
-        >
+        <View ref={resultsSection} style={styles.section}>
           <View ref={results} accessible accessibilityRole="header" tabIndex={-1}>
             <Text
               testID="style-closet-results-title"

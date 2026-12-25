@@ -1146,33 +1146,26 @@ jobs:
 
       # Learning path Step 119: Expo SDK 56 upgrade.
       # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
-      # Story 6.15c AC2 (decision 5, review H1): SDK 56 raises the iOS floor to 16.4, so this
-      # Release app must launch on iOS 16.4. scripts/ci/ios-compat.mjs installs the 16.4 simulator
-      # runtime when the runner lacks it, boots an iPhone on it and requires the app's first screen
-      # with the app still running; it fails naming the cause when Xcode cannot run 16.4. Its
-      # report is printed to the log. About 20 to 50 minutes, most of it the runtime download.
+      # The production Release app must reach its first screen on the selected iOS 27 simulator and
+      # keep running (scripts/ci/ios-compat.mjs). Its report is printed to the log. No launch covers
+      # the iOS 16.4 floor: Apple no longer offers that simulator.
       - name: Install Maestro for the Release launch proof
         id: compat_maestro
-        if: ${{ !cancelled() && steps.app_build.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.latest-ios && steps.app_build.outcome == 'success' }}
         run: node scripts/maestro-install.mjs
-      - name: Launch the Release app on iOS 16.4
-        id: min_ios
-        if: ${{ !cancelled() && !inputs.latest-ios && steps.compat_maestro.outcome == 'success' }}
-        timeout-minutes: 80
-        run: node scripts/ci/ios-compat.mjs min-launch --app "apps/mobile/ios/build/Build/Products/Release-iphonesimulator/$scheme.app" --app-id com.couturecast.app --out "$RUNNER_TEMP/ios-compat"
       - name: Launch the Release app on the selected iOS 27 simulator
         id: latest_ios
         if: ${{ !cancelled() && inputs.latest-ios && steps.compat_maestro.outcome == 'success' }}
-        timeout-minutes: 25
+        timeout-minutes: 35
         run: node scripts/ci/ios-compat.mjs latest-launch --app "apps/mobile/ios/build/Build/Products/Release-iphonesimulator/$scheme.app" --app-id com.couturecast.app --out "$RUNNER_TEMP/ios-compat"
       # CodeRabbit (PR 350): a failed launch keeps its Maestro screenshots and logs. This job builds
       # the production Release app and holds no harness or owned environment, so the signed-out
       # first screen is all the evidence can show.
       - name: Collect the Release launch evidence
-        if: ${{ !cancelled() && (steps.min_ios.outcome != 'skipped' || steps.latest_ios.outcome != 'skipped') }}
+        if: ${{ !cancelled() && steps.latest_ios.outcome != 'skipped' }}
         uses: actions/upload-artifact@v4
         with:
-          name: ios-min-launch-${{ github.run_attempt }}
+          name: ios-latest-launch-${{ github.run_attempt }}
           path: ${{ runner.temp }}/ios-compat/
           retention-days: 7
           if-no-files-found: error

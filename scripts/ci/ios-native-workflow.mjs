@@ -244,7 +244,7 @@ export const MEMORY_ARTIFACT = {
 }
 const MEMORY_UPLOAD_IF = "${{ !cancelled() && steps.memory_scan.outcome == 'success' }}"
 // CodeRabbit (PR 350): the watch sync needs the session the memory run signs in, and both compat
-// proofs keep their Maestro output: the watch sync's scanned, the iOS 16.4 launch's (a production
+// proofs keep their Maestro output: the watch sync's scanned, the Release launch's (a production
 // Release build in a job with no harness or owned environment) only when it failed.
 const WATCH_SYNC_IF = "${{ !cancelled() && steps.memory.outcome == 'success' }}"
 export const WATCH_SYNC_SCAN =
@@ -258,18 +258,17 @@ export const WATCH_SYNC_ARTIFACT = {
 }
 const WATCH_SYNC_UPLOAD_IF =
   "${{ !cancelled() && steps.watch_sync_scan.outcome == 'success' }}"
-export const MIN_LAUNCH_ARTIFACT = {
-  name: 'ios-min-launch-${{ github.run_attempt }}',
+export const LATEST_LAUNCH_ARTIFACT = {
+  name: 'ios-latest-launch-${{ github.run_attempt }}',
   path: '${{ runner.temp }}/ios-compat/',
   'retention-days': 7,
   'if-no-files-found': 'error',
 }
-const MIN_LAUNCH_UPLOAD_IF =
-  "${{ !cancelled() && (steps.min_ios.outcome != 'skipped' || steps.latest_ios.outcome != 'skipped') }}"
-// Story 6.15c review H1: the iOS 16.4 launch (ios-app-build) and the paired watch sync (ios-upgrade).
-export const MIN_IOS_RUN =
-  'node scripts/ci/ios-compat.mjs min-launch --app "apps/mobile/ios/build/Build/Products/Release-iphonesimulator/$scheme.app" --app-id com.couturecast.app --out "$RUNNER_TEMP/ios-compat"'
-const LATEST_IOS_RUN = MIN_IOS_RUN.replace(' min-launch ', ' latest-launch ')
+const LATEST_LAUNCH_UPLOAD_IF =
+  "${{ !cancelled() && steps.latest_ios.outcome != 'skipped' }}"
+// Story 6.15c review H1: the Release launch (ios-app-build) and the paired watch sync (ios-upgrade).
+export const LATEST_IOS_RUN =
+  'node scripts/ci/ios-compat.mjs latest-launch --app "apps/mobile/ios/build/Build/Products/Release-iphonesimulator/$scheme.app" --app-id com.couturecast.app --out "$RUNNER_TEMP/ios-compat"'
 export const WATCH_SYNC_RUN = `node scripts/ci/ios-compat.mjs watch-sync --device "$device" --app ${IOS_RELEASE_APP} --out "$RUNNER_TEMP/ios-compat"`
 export const LIVE_FONT_PROOF = `node scripts/run-live-font-proof.mjs --platform ios --device "$device" --build "$BUILD" --screens "$SCREEN" --out ${LIVE_FONT_OUT}`
 export const LIVE_FONT_SCAN = `node scripts/ci/native-ios-app-secret-scan.mjs ${LIVE_FONT_OUT} "$CC68_HARNESS_DIR"`
@@ -423,10 +422,10 @@ const watchSyncUpload = (step) =>
   step.if === WATCH_SYNC_UPLOAD_IF &&
   same(step.with, WATCH_SYNC_ARTIFACT)
 
-const minLaunchUpload = (step) =>
+const latestLaunchUpload = (step) =>
   step.uses === 'actions/upload-artifact@v4' &&
-  step.if === MIN_LAUNCH_UPLOAD_IF &&
-  same(step.with, MIN_LAUNCH_ARTIFACT)
+  step.if === LATEST_LAUNCH_UPLOAD_IF &&
+  same(step.with, LATEST_LAUNCH_ARTIFACT)
 
 const story65Upload = (step) =>
   step.uses === 'actions/upload-artifact@v4' &&
@@ -1301,7 +1300,7 @@ const JOB_UPLOADS = {
   [LIVE_FONT_JOB]: [liveFontUpload],
   [UPGRADE_JOB]: [upgradeUpload, memoryUpload, watchSyncUpload],
   [LEGACY_BUILD_JOB]: [legacyUpload],
-  'ios-app-build': [minLaunchUpload],
+  'ios-app-build': [latestLaunchUpload],
   [STORE_JOB]: STORE_LEGS.map(storeUpload),
   [STORY65_JOB]: [story65Upload],
 }
@@ -1878,7 +1877,7 @@ function capProblems(name, job, check) {
 
 /**
  * Story 6.15c AC2 (decision 5, review H1): ios-app-build launches its production Release app on
- * the iOS 16.4 simulator after the build, with Maestro installed first and its own limit.
+ * the selected iOS 27 simulator after the build, with Maestro installed first and its own limit.
  */
 function appBuildSetupProblems(job, check) {
   const at = (predicate) => stepIndex(job, predicate)
@@ -1904,35 +1903,30 @@ function appBuildSetupProblems(job, check) {
   )
 }
 
-function minIosProblems(job, check) {
+function latestLaunchProblems(job, check) {
   const at = (predicate) => stepIndex(job, predicate)
   appBuildSetupProblems(job, check)
-  const launch = steps(job).find((step) => step.id === 'min_ios')
   const latest = steps(job).find((step) => step.id === 'latest_ios')
   const maestro = steps(job).find((step) => step.id === 'compat_maestro')
   check(
     maestro?.run === 'node scripts/maestro-install.mjs' &&
-      maestro.if === "${{ !cancelled() && steps.app_build.outcome == 'success' }}" &&
-      launch?.run === MIN_IOS_RUN &&
-      launch.if ===
-        "${{ !cancelled() && !inputs.latest-ios && steps.compat_maestro.outcome == 'success' }}" &&
+      maestro.if ===
+        "${{ !cancelled() && inputs.latest-ios && steps.app_build.outcome == 'success' }}" &&
       latest?.run === LATEST_IOS_RUN &&
       latest.if ===
         "${{ !cancelled() && inputs.latest-ios && steps.compat_maestro.outcome == 'success' }}" &&
-      Number.isInteger(launch['timeout-minutes']) &&
       Number.isInteger(latest['timeout-minutes']) &&
       at((step) => step.id === 'compat_maestro') <
         at((step) => step.id === 'latest_ios') &&
       at((step) => step.id === 'app_build') <
         at((step) => step.id === 'compat_maestro') &&
-      at((step) => step.id === 'compat_maestro') < at((step) => step.id === 'min_ios'),
-    'ios-app-build: launch the Release app on iOS 16.4 after the build, with Maestro installed first'
+      !steps(job).some((step) => /min-launch/.test(step.run ?? '')),
+    'ios-app-build: launch the Release app on the latest iOS after the build, with Maestro installed first'
   )
   check(
-    steps(job).filter(minLaunchUpload).length === 1 &&
-      at(minLaunchUpload) > at((step) => step.id === 'min_ios') &&
-      at(minLaunchUpload) > at((step) => step.id === 'latest_ios'),
-    `ios-app-build: upload the iOS 16.4 launch evidence once, as ${MIN_LAUNCH_ARTIFACT.name}`
+    steps(job).filter(latestLaunchUpload).length === 1 &&
+      at(latestLaunchUpload) > at((step) => step.id === 'latest_ios'),
+    `ios-app-build: upload the Release launch evidence once, as ${LATEST_LAUNCH_ARTIFACT.name}`
   )
   capProblems('ios-app-build', job, check)
 }
@@ -2095,7 +2089,7 @@ export function iosNativeProblems(files) {
   liveFontProblems(jobs[LIVE_FONT_JOB], check)
   upgradeProblems(jobs[UPGRADE_JOB], check)
   legacyCompilerProblems(jobs[LEGACY_BUILD_JOB], check)
-  minIosProblems(jobs['ios-app-build'], check)
+  latestLaunchProblems(jobs['ios-app-build'], check)
   testStoreProblems(jobs[STORE_JOB], check)
   liveFontEvidenceProblems(jobs[LIVE_FONT_EVIDENCE_JOB], check)
   story65Problems(jobs[STORY65_JOB], check)

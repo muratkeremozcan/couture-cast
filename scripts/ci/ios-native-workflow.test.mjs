@@ -52,7 +52,7 @@ import {
   MEMORY_CONTROL,
   MEMORY_RESET,
   MEMORY_RUN,
-  MIN_IOS_RUN,
+  LATEST_IOS_RUN,
   NIGHTLY_WORKFLOW,
   NIGHTLY_RUN_NAME,
   NORMAL_CLIENT_TIMEOUT,
@@ -1789,22 +1789,22 @@ describe('the iOS upgrade from the previous step', () => {
     }
   )
   rejected(
-    'iOS 16.4 launch evidence never uploaded',
-    /upload the iOS 16\.4 launch evidence/,
+    'Release launch evidence never uploaded',
+    /upload the Release launch evidence/,
     (jobs) => {
       jobs['ios-app-build'].steps = jobs['ios-app-build'].steps.filter(
-        (row) => row.with?.name !== 'ios-min-launch-${{ github.run_attempt }}'
+        (row) => row.with?.name !== 'ios-latest-launch-${{ github.run_attempt }}'
       )
     }
   )
   rejected(
-    'iOS 16.4 launch evidence uploaded only on failure',
-    /upload the iOS 16\.4 launch evidence/,
+    'Release launch evidence uploaded only on failure',
+    /upload the Release launch evidence/,
     (jobs) => {
       step(
         jobs['ios-app-build'],
-        (row) => row.with?.name === 'ios-min-launch-${{ github.run_attempt }}'
-      ).if = "${{ !cancelled() && steps.min_ios.outcome == 'failure' }}"
+        (row) => row.with?.name === 'ios-latest-launch-${{ github.run_attempt }}'
+      ).if = "${{ !cancelled() && steps.latest_ios.outcome == 'failure' }}"
     }
   )
   rejected(
@@ -1825,24 +1825,24 @@ describe('the iOS upgrade from the previous step', () => {
         jobs[name]['timeout-minutes'] = limit
       }
     )
-  rejected('no iOS 16.4 launch', /launch the Release app on iOS 16\.4/, (jobs) => {
+  rejected('no Release launch', /launch the Release app on the latest iOS/, (jobs) => {
     jobs['ios-app-build'].steps = jobs['ios-app-build'].steps.filter(
-      (row) => row.id !== 'min_ios'
+      (row) => row.id !== 'latest_ios'
     )
   })
   rejected(
-    'an iOS 16.4 launch of another app',
-    /launch the Release app on iOS 16\.4/,
+    'a Release launch of another app',
+    /launch the Release app on the latest iOS/,
     (jobs) => {
-      jobs['ios-app-build'].steps.find((row) => row.id === 'min_ios').run =
-        MIN_IOS_RUN.replace('com.couturecast.app', 'com.couturecast.story68')
+      jobs['ios-app-build'].steps.find((row) => row.id === 'latest_ios').run =
+        LATEST_IOS_RUN.replace('com.couturecast.app', 'com.couturecast.story68')
     }
   )
   rejected(
     'an app build limit under its step limits',
     /ios-app-build: the job limit must exceed/,
     (jobs) => {
-      jobs['ios-app-build']['timeout-minutes'] = 60
+      jobs['ios-app-build']['timeout-minutes'] = 30
     }
   )
   for (const [id, guard] of [
