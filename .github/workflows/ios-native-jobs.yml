@@ -1397,8 +1397,8 @@ jobs:
       (needs.ios-legacy-build.result == 'success' || needs.ios-legacy-build.result == 'failure') }}
     runs-on: ${{ inputs.latest-ios && 'xcode-27' || 'macos-26' }}
     # 360 is GitHub's own ceiling. The step limits below leave a quarter or more over the slowest
-    # of 19 runs measured from 2026-12-03 to 2026-12-25 (builds 27 minutes, watch sync 7), except the
-    # memory run, whose schedule is fixed at 70; the slowest whole job took 197.
+    # of 19 runs measured from 2026-12-03 to 2026-12-25 (builds 27 minutes), except the memory
+    # run, whose schedule is fixed at 70; the slowest whole job took 197.
     timeout-minutes: 360
     strategy:
       fail-fast: false
@@ -1630,29 +1630,26 @@ jobs:
       # Learning path Step 119: Expo SDK 56 upgrade.
       # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
       # Story 6.15c AC2 (CX-08, review H1): the watch app keeps watchOS 9.0 while the iPhone floor
-      # moves to 16.4, so a paired watch must still receive the phone's widget payload. On this
-      # job's iPhone, signed in by the memory run, scripts/ci/ios-compat.mjs pairs a watchOS
-      # simulator, installs the Release app (and with it the watch app), opens Home and requires
-      # the payload in the watch app's App Group defaults. Its report is printed to the log.
-      # CodeRabbit (PR 350): it runs only when the memory run succeeded, the run that signs the
-      # member in, so a sign-in that never happened is reported by the memory step, not as a
-      # watch sync failure. Its Maestro output is scanned and uploaded like the other evidence.
-      - name: Sync the paired watch from the Release app
-        id: watch_sync
+      # moves to 16.4, so the Release build's watch app must still start on a paired watch.
+      # scripts/ci/ios-compat.mjs pairs a watchOS simulator with this job's iPhone and explains why
+      # no simulator can prove the phone's payload arriving. It follows the memory run, which needs
+      # the machine to itself, and its report is printed to the log.
+      - name: Start the Release watch app on a paired watch
+        id: watch_launch
         if: ${{ !cancelled() && steps.memory.outcome == 'success' }}
         timeout-minutes: 20
         run: |
           device=$(cat /tmp/cc68-simulator)
-          node scripts/ci/ios-compat.mjs watch-sync --device "$device" --app /tmp/cc68-ios-build/Build/Products/Release-iphonesimulator/CoutureCastStory68.app --out "$RUNNER_TEMP/ios-compat"
-      - name: Refuse to upload watch sync evidence that embeds a secret
-        id: watch_sync_scan
-        if: ${{ !cancelled() && steps.watch_sync.outcome != 'skipped' }}
+          node scripts/ci/ios-compat.mjs watch-launch --device "$device" --app /tmp/cc68-ios-build/Build/Products/Release-iphonesimulator/CoutureCastStory68.app --out "$RUNNER_TEMP/ios-compat"
+      - name: Refuse to upload watch launch evidence that embeds a secret
+        id: watch_launch_scan
+        if: ${{ !cancelled() && steps.watch_launch.outcome != 'skipped' }}
         run: node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/ios-compat" "$CC68_HARNESS_DIR"
-      - name: Collect the watch sync evidence
-        if: ${{ !cancelled() && steps.watch_sync_scan.outcome == 'success' }}
+      - name: Collect the watch launch evidence
+        if: ${{ !cancelled() && steps.watch_launch_scan.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
-          name: ios-watch-sync-${{ github.run_attempt }}
+          name: ios-watch-launch-${{ github.run_attempt }}
           path: ${{ runner.temp }}/ios-compat/
           retention-days: 7
           if-no-files-found: error

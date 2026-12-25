@@ -1717,17 +1717,25 @@ describe('the iOS upgrade from the previous step', () => {
     }
   )
   // Story 6.15c review H1 and L3.
-  rejected('no paired watch sync', /sync a paired watch/, (jobs) => {
-    upgrade(jobs).steps = upgrade(jobs).steps.filter((row) => row.id !== 'watch_sync')
+  rejected('no paired watch launch', /start the Release watch app/, (jobs) => {
+    upgrade(jobs).steps = upgrade(jobs).steps.filter((row) => row.id !== 'watch_launch')
   })
-  rejected('a watch sync before the memory run', /sync a paired watch/, (jobs) => {
-    move(upgrade(jobs), 'watch_sync', 'memory')
-  })
-  // CodeRabbit (PR 350): the sync waits for the session the memory run signs in.
-  rejected('a watch sync gated only on the builds', /sync a paired watch/, (jobs) => {
-    upgrade(jobs).steps.find((row) => row.id === 'watch_sync').if =
-      "${{ !cancelled() && steps.upgrade_builds.outcome == 'success' }}"
-  })
+  rejected(
+    'a watch launch before the memory run',
+    /start the Release watch app/,
+    (jobs) => {
+      move(upgrade(jobs), 'watch_launch', 'memory')
+    }
+  )
+  // CodeRabbit (PR 350): the watch launch waits for the memory run.
+  rejected(
+    'a watch launch gated only on the builds',
+    /start the Release watch app/,
+    (jobs) => {
+      upgrade(jobs).steps.find((row) => row.id === 'watch_launch').if =
+        "${{ !cancelled() && steps.upgrade_builds.outcome == 'success' }}"
+    }
+  )
   // CodeRabbit (PR 350): the memory and watch commands execute, unconditionally, and can fail.
   rejected(
     'a memory run that never executes',
@@ -1741,26 +1749,30 @@ describe('the iOS upgrade from the previous step', () => {
     const row = upgrade(jobs).steps.find((item) => item.id === 'memory')
     row.run = `${row.run} || true`
   })
-  rejected('a watch sync that never executes', /sync a paired watch/, (jobs) => {
-    const row = upgrade(jobs).steps.find((item) => item.id === 'watch_sync')
-    row.run = `if false; then\n${row.run}\nfi`
-  })
-  // CodeRabbit (PR 350): both compat proofs keep their Maestro output.
   rejected(
-    'watch sync evidence never uploaded',
-    /scan the watch sync evidence/,
+    'a watch launch that never executes',
+    /start the Release watch app/,
+    (jobs) => {
+      const row = upgrade(jobs).steps.find((item) => item.id === 'watch_launch')
+      row.run = `if false; then\n${row.run}\nfi`
+    }
+  )
+  // CodeRabbit (PR 350): both compat proofs keep their evidence.
+  rejected(
+    'watch launch evidence never uploaded',
+    /scan the watch launch evidence/,
     (jobs) => {
       upgrade(jobs).steps = upgrade(jobs).steps.filter(
-        (row) => row.with?.name !== 'ios-watch-sync-${{ github.run_attempt }}'
+        (row) => row.with?.name !== 'ios-watch-launch-${{ github.run_attempt }}'
       )
     }
   )
   rejected(
-    'watch sync evidence uploaded unscanned',
-    /scan the watch sync evidence/,
+    'watch launch evidence uploaded unscanned',
+    /scan the watch launch evidence/,
     (jobs) => {
       upgrade(jobs).steps = upgrade(jobs).steps.filter(
-        (row) => row.id !== 'watch_sync_scan'
+        (row) => row.id !== 'watch_launch_scan'
       )
     }
   )

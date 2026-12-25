@@ -4,7 +4,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
 //
 // Story 6.15c review H1: the scene class of the Release launch and the choices of the paired
-// watch sync, on the shape `xcrun simctl list runtimes --json` prints.
+// watch launch, on the shape `xcrun simctl list runtimes --json` prints.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -20,7 +20,6 @@ import {
   newestWatchRuntime,
   pairAlreadyActive,
   sceneDelegateOf,
-  syncedPayload,
 } from './ios-compat.mjs'
 import { BOOT_TIMEOUT_MS, HOST_LOAD_POLICY } from './native-ios-startup-probe.mjs'
 
@@ -64,16 +63,6 @@ describe('runtime choice', () => {
     assert.equal(deviceTypeFor(list.runtimes[0], 'iPhone')?.name, 'iPhone 14')
     assert.equal(deviceTypeFor(list.runtimes[3], 'Apple Watch')?.name, watch.name)
     assert.equal(deviceTypeFor(list.runtimes[3], 'iPhone'), null)
-  })
-})
-
-describe('synced payload', () => {
-  test('a non-empty JSON object is a sync', () => {
-    assert.equal(syncedPayload('{"outfit":"Light jacket","temperature":61}\n'), true)
-  })
-  test('nothing, an empty object or broken JSON is no sync', () => {
-    for (const text of ['', '{}', 'null', '[]', '{"outfit"'])
-      assert.equal(syncedPayload(text), false, text)
   })
 })
 

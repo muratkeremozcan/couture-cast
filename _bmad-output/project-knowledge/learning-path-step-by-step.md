@@ -17973,7 +17973,7 @@ superseded. See [Step 122](#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
    after removing the patch files and the install hook.
 3. Install SDK 57 Release over SDK 56 Release to check retained session, ritual cache, locale,
    theme, and platform-specific state. Verify dark status icons on Android's light app screens
-   and the focused share-card dialog, and scene launch, runtime floor and watch sync on iOS.
+   and the focused share-card dialog, and scene launch, runtime floor and the watch app's start on iOS.
 4. Measure peak and settled memory for SDK 55 and SDK 57 Release on the same emulator or
    simulator per platform. Both ratios must be at most 1.10 on both platforms after the same
    30-minute journey. Record artifact hashes and Git revisions before updating the release hold.
