@@ -58,6 +58,15 @@ class WidgetSharedModule: NSObject, WCSessionDelegate {
     resolve(nil)
   }
 
+  /// The app has checked who is signed in, so the saved payload may go to the watch.
+  @objc
+  func connectWatch() {
+    pendingWatchPayload.confirmSaved()
+    if WCSession.isSupported() {
+      sendSavedPayload(through: WCSession.default)
+    }
+  }
+
   private func synchronizeWatch(with payload: String) {
     guard WCSession.isSupported() else {
       return
@@ -82,11 +91,9 @@ class WidgetSharedModule: NSObject, WCSessionDelegate {
 
   private func sendWatchPayload(
     _ payload: String,
-    through session: WCSession
+    through session: WCSession,
+    refreshesComplication: Bool = true
   ) -> Bool {
-    if session.applicationContext[payloadKey] as? String == payload {
-      return true
-    }
     let context = [payloadKey: payload]
     do {
       try session.updateApplicationContext(context)
@@ -98,7 +105,7 @@ class WidgetSharedModule: NSObject, WCSessionDelegate {
       return false
     }
 
-    if session.isComplicationEnabled,
+    if refreshesComplication, session.isComplicationEnabled,
       session.remainingComplicationUserInfoTransfers > 0
     {
       session.transferCurrentComplicationUserInfo(context)
@@ -125,12 +132,18 @@ class WidgetSharedModule: NSObject, WCSessionDelegate {
 
   /// The phone saves its payload only when it reads a new forecast. A watch paired, or a watch app
   /// installed, after that save gets the saved payload, also when the phone app restarted since.
+  /// It leaves the few daily complication transfers to new forecasts.
   private func sendSavedPayload(through session: WCSession) {
-    pendingWatchPayload.restore {
+    drainPendingPayload(through: session)
+    guard session.activationState == .activated else {
+      return
+    }
+    pendingWatchPayload.sendSaved {
       UserDefaults(suiteName: appGroup)?.string(forKey: payloadKey)
         .flatMap(WatchPayloadProjection.optimizedPayload(from:))
+    } _: {
+      sendWatchPayload($0, through: session, refreshesComplication: false)
     }
-    drainPendingPayload(through: session)
   }
 
   // MARK: - WCSessionDelegate

@@ -190,12 +190,9 @@ function RootLayoutNav() {
         const cleanup = await startNativeSession()
         if (stopped) return cleanup()
         cleanups.push(cleanup)
-        // The watch gets the saved outfit only after an ended session's one is cleared.
-        try {
-          await clearWidgetsIfSignedOut()
-        } finally {
-          connectWatch()
-        }
+        // A session that cannot be checked throws, and the saved outfit then stays on the phone.
+        await clearWidgetsIfSignedOut()
+        connectWatch()
       })
       .catch(() => undefined)
     if (!isExpoGoAndroid)

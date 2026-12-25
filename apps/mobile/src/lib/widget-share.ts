@@ -15,6 +15,8 @@ import { getWidgetCopy } from './widget-copy'
 
 interface WidgetSharedModuleInterface {
   setWidgetData(payload: string): Promise<void>
+  /** iOS only. */
+  connectWatch?(): void
 }
 
 /** The widgets read this as "nothing to show", so they never call it out of date. */
@@ -65,11 +67,12 @@ function getWidgetSharedModule(): WidgetSharedModuleInterface | undefined {
 }
 
 /**
- * Starts the phone's side of the watch hand-off. React Native creates the native module when it is
- * first read, and until then the phone cannot send a watch the outfit it saved earlier.
+ * Lets the phone send a watch the outfit it saved earlier. Call it once the saved outfit is known to
+ * belong to the member signed in now. It also creates the native module, which React Native would
+ * otherwise do at the next forecast.
  */
 export function connectWatch(): void {
-  getWidgetSharedModule()
+  getWidgetSharedModule()?.connectWatch?.()
 }
 
 export function getScenarioForHour(hour: number): WidgetScenario {

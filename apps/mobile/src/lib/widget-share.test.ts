@@ -23,18 +23,22 @@ function cloneRitual(): RitualResponse {
 }
 
 describe('watch connection', () => {
-  it('creates the native module, which sends the saved outfit to the watch', () => {
-    const created = vi.fn()
-    Object.defineProperty(NativeModules, 'WidgetSharedModule', {
-      configurable: true,
-      get: created,
-    })
-    try {
-      connectWatch()
-      expect(created).toHaveBeenCalledOnce()
-    } finally {
-      Reflect.deleteProperty(NativeModules, 'WidgetSharedModule')
-    }
+  afterEach(() => {
+    Reflect.deleteProperty(NativeModules, 'WidgetSharedModule')
+  })
+
+  it('tells the iPhone module that the saved outfit is the current member’s', () => {
+    const native = { setWidgetData: vi.fn(), connectWatch: vi.fn() }
+    NativeModules.WidgetSharedModule = native
+    connectWatch()
+    expect(native.connectWatch).toHaveBeenCalledOnce()
+    expect(native.setWidgetData).not.toHaveBeenCalled()
+  })
+
+  it('does nothing where the module has no watch, or is missing', () => {
+    expect(connectWatch).not.toThrow()
+    NativeModules.WidgetSharedModule = { setWidgetData: vi.fn() }
+    expect(connectWatch).not.toThrow()
   })
 })
 

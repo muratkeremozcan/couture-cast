@@ -349,10 +349,12 @@ describe('RootLayout startup', () => {
     await waitFor(() => expect(layout.widgetSteps.at(-1)).toBe('connect watch'))
   })
 
-  it('connects the watch when the session cannot be checked', async () => {
+  it('keeps the saved outfit from the watch when the session cannot be checked', async () => {
     layout.checkWidgets = () => Promise.reject(new Error('offline'))
     await mountLayout()
-    await waitFor(() => expect(layout.widgetSteps.at(-1)).toBe('connect watch'))
+    await waitFor(() => expect(layout.widgetSteps).toContain('check'))
+    await settleTasks()
+    expect(layout.widgetSteps).not.toContain('connect watch')
   })
 
   it('U-SHARE-LEASE a rejecting startup sweep raises no unhandled rejection', async () => {
