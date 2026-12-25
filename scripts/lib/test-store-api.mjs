@@ -170,10 +170,14 @@ async function readFreshPremiumAccess(origin, token, signal, read) {
  * never to Supabase; `auth` is the project `signup` mints the member's identity on.
  */
 export function journeyApi({ origin, headers = {}, auth, fetchImpl = fetch }) {
+  // The driver blocks its event loop for minutes in adb and Maestro (spawnSync). A pooled
+  // connection the API closed meanwhile still looks open when the loop resumes, so the next
+  // request dies on it (UND_ERR_SOCKET, or ECONNRESET). Every call takes its own connection.
   const call = (path, { token, method = 'GET', body, redirect } = {}) =>
     fetchImpl(new URL(path, origin), {
       method,
       headers: {
+        connection: 'close',
         ...headers,
         ...(token ? { authorization: `Bearer ${token}` } : {}),
         ...(body ? { 'content-type': 'application/json' } : {}),
@@ -206,7 +210,7 @@ export function journeyApi({ origin, headers = {}, auth, fetchImpl = fetch }) {
           email: syntheticEmail('test-store-'),
           birthdate: '2000-01-15',
           config: auth,
-          headers,
+          headers: { ...headers, connection: 'close' },
           fetchImpl,
         })
       } catch (error) {

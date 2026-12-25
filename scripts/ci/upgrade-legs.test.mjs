@@ -24,6 +24,7 @@ import {
 import {
   ANDROID_APKS,
   IOS_HEAD_APP,
+  MINIFIED_PLUGIN,
   OUTPUTS,
   BASE_INSTALL_ENV,
   baseCheckoutPlan,
@@ -95,7 +96,19 @@ describe('the D15 base build', () => {
   ]) {
     test(`${variant} builds using the base's SDK and keeps the APK outside its project`, () => {
       const plan = buildPlan(name, inputs)
-      assert.deepEqual(plan.map(line), [
+      // The head's build type plugin, and nothing else, goes into the minified predecessor's tree.
+      const copied = plan.filter((item) => line(item).includes(MINIFIED_PLUGIN))
+      assert.deepEqual(
+        copied.map(line),
+        variant === 'debug'
+          ? []
+          : [
+              `cp -R ${path.join(repo, MINIFIED_PLUGIN)} /runner/temp/upgrade-base/${MINIFIED_PLUGIN}`,
+            ]
+      )
+      assert.ok(copied.every((item) => plan.indexOf(item) === 1))
+      const builds = plan.filter((item) => !copied.includes(item))
+      assert.deepEqual(builds.map(line), [
         'bash scripts/ci/android-sdk-install.sh --gradle',
         'npx expo prebuild --platform android --no-install',
         'bash scripts/ci/fetch-gradle-wrapper.sh apps/mobile/android',
@@ -103,7 +116,7 @@ describe('the D15 base build', () => {
         `cp -R /runner/temp/upgrade-base/${ANDROID_APKS[variant]} /runner/temp/upgrade/${apk}`,
       ])
       assert.deepEqual(
-        plan.slice(0, 4).map((item) => item.cwd),
+        builds.slice(0, 4).map((item) => item.cwd),
         [
           '/runner/temp/upgrade-base',
           '/runner/temp/upgrade-base/apps/mobile',

@@ -273,6 +273,9 @@ const metroEnv = () => {
     ...env,
     CI: '1',
     EXPO_NO_TELEMETRY: '1',
+    // A LogBox toast covers the tab bar and takes the taps meant for it (e2e-logbox.ts).
+    // minifiedDebuggable shows one on every start: expo-linking warns about the two URI schemes.
+    EXPO_PUBLIC_E2E_LOGBOX: 'off',
     EXPO_PUBLIC_API_BASE_URL: proxy.url,
     EXPO_PUBLIC_E2E_ACCESS_TOKEN: member.token,
     EXPO_PUBLIC_REVENUECAT_TEST_STORE_API_KEY: testStoreKey,
