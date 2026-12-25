@@ -84,6 +84,9 @@ class WidgetSharedModule: NSObject, WCSessionDelegate {
     _ payload: String,
     through session: WCSession
   ) -> Bool {
+    if session.applicationContext[payloadKey] as? String == payload {
+      return true
+    }
     let context = [payloadKey: payload]
     do {
       try session.updateApplicationContext(context)
@@ -120,6 +123,16 @@ class WidgetSharedModule: NSObject, WCSessionDelegate {
     pendingWatchPayload.send { sendWatchPayload($0, through: session) }
   }
 
+  /// The phone saves its payload only when it reads a new forecast. A watch paired, or a watch app
+  /// installed, after that save gets the saved payload, also when the phone app restarted since.
+  private func sendSavedPayload(through session: WCSession) {
+    pendingWatchPayload.restore {
+      UserDefaults(suiteName: appGroup)?.string(forKey: payloadKey)
+        .flatMap(WatchPayloadProjection.optimizedPayload(from:))
+    }
+    drainPendingPayload(through: session)
+  }
+
   // MARK: - WCSessionDelegate
 
   func session(
@@ -131,7 +144,7 @@ class WidgetSharedModule: NSObject, WCSessionDelegate {
       print("[WidgetSharedModule] WCSession activation failed: \(error.localizedDescription)")
       return
     }
-    drainPendingPayload(through: session)
+    sendSavedPayload(through: session)
   }
 
   func sessionDidBecomeInactive(_ session: WCSession) {
@@ -145,9 +158,8 @@ class WidgetSharedModule: NSObject, WCSessionDelegate {
     drainPendingPayload(through: defaultSession)
   }
 
-  // A payload made before the member paired a watch or installed the watch app is still waiting.
   func sessionWatchStateDidChange(_ session: WCSession) {
-    drainPendingPayload(through: session)
+    sendSavedPayload(through: session)
   }
 
   func sessionReachabilityDidChange(_ session: WCSession) {

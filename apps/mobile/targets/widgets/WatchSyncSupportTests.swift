@@ -24,6 +24,20 @@ struct WatchSyncSupportTests {
       return true
     }
     require(sent == ["latest"], "A delivered payload must not be sent again")
+    pending.restore { "saved" }
+    pending.restore { "ignored while one waits" }
+    pending.send {
+      sent.append($0)
+      return true
+    }
+    require(sent == ["latest", "saved"], "A saved payload must reach a watch paired later")
+    pending.replace(with: "newest")
+    pending.restore { "older save" }
+    pending.send {
+      sent.append($0)
+      return true
+    }
+    require(sent.last == "newest", "A saved payload must never replace a newer one")
 
     let payload = """
       {

@@ -10,6 +10,14 @@ final class PendingWatchPayload {
     lock.unlock()
   }
 
+  /// Fills an empty slot with the payload the phone last saved. It is read inside the lock, so a
+  /// payload saved meanwhile is either what it reads or replaces it afterwards.
+  func restore(_ saved: () -> String?) {
+    lock.lock()
+    defer { lock.unlock() }
+    if payload == nil { payload = saved() }
+  }
+
   /// Sends the newest payload, one send at a time, and keeps it when `deliver` could not. An older
   /// payload can therefore never follow or replace a newer one.
   func send(_ deliver: (String) -> Bool) {
