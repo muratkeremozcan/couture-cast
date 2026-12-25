@@ -30,7 +30,8 @@ class_descriptor() {
   fi
   [[ "$name" =~ ^[[:alnum:]_.$]+$ && "$name" != *"$removed"* ]] ||
     fail "missing, invalid, or removed R8 class mapping for $original"
-  printf 'L%s;' "${name//./\/}"
+  # Not ${name//./\/}: bash 3.2, the macOS /bin/bash, keeps that backslash in the result.
+  printf 'L%s;' "$(tr . / <<< "$name")"
 }
 
 # Use DEX class definitions for mapped names. Short obfuscated names may also
