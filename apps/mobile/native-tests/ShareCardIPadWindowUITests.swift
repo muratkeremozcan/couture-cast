@@ -147,7 +147,7 @@ extension ShareCardShareSheetUITests {
   /// The popover's frame. Phone-sheet close buttons and zero-size anchors do not qualify: the share
   /// sheet, whose header shows the card's public filename, must be inside a Popover element, or
   /// UIKit must show the region that dismisses a popover (PopoverDismissRegion), which it adds only
-  /// behind one. iPadOS 27.2 gave no Popover element for the share sheet (run 51739482628).
+  /// behind one. The full sheet of a compact window has neither and fails (run 51749041272).
   func ipadPopover(in window: CGRect) throws -> CGRect {
     let name = NSPredicate(format: "label == %@ OR label == %@", "couturecast-card.png", "couturecast-card")
     let title = { (root: XCUIElement) in root.descendants(matching: .any).matching(name).firstMatch }
@@ -222,7 +222,10 @@ extension ShareCardShareSheetUITests {
     let before = ipadStep(beforeSample)
     ipadAssertControls(digest, in: beforeSample.window.frame)
 
-    let resizedSample = try ipadResize(beforeSample, by: -150)
+    // iPadOS shrinks a full-size window from both sides, so its width loses twice the drag: a drag of
+    // 150 left 539 of 834 points, which is a compact width, where UIKit rightly shows a full sheet
+    // (run 51749041272). These two drags stay wide enough for the popover this test is about.
+    let resizedSample = try ipadResize(beforeSample, by: -64)
     let resized = ipadStep(resizedSample)
     let initial = try ipadOpenShare(digest, in: resizedSample.window.frame)
     let anchorScreenshot = try ipadAttachScreenshot("cc615e-ipad-anchor")
@@ -231,7 +234,7 @@ extension ShareCardShareSheetUITests {
     ipadAssertControls(digest, in: resizedSample.window.frame)
 
     // Reopen the UIKit popover at the new width and measure its fresh native Share anchor.
-    let againSample = try ipadResize(resizedSample, by: 112)
+    let againSample = try ipadResize(resizedSample, by: 44)
     let resizedAgain = ipadStep(againSample)
     let final = try ipadOpenShare(digest, in: againSample.window.frame)
     let resizedScreenshot = try ipadAttachScreenshot("cc615e-ipad-popover-after-drag")
