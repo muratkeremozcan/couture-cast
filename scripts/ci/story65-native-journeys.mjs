@@ -161,11 +161,20 @@ function reinstallIos(device, app) {
 /** Where the CI simulator's UDID is kept between steps. */
 export const SIMULATOR_FILE = '/tmp/cc65-simulator'
 
-/** The newest available iOS runtime of this host, from `simctl list runtimes --json`. */
+const SIMULATOR_TYPE = 'com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro'
+
+/**
+ * The newest available iOS runtime of this host that runs the job's iPhone, from
+ * `simctl list runtimes --json`. Xcode 27.2 lists a second 27.2 runtime for the iPhone Duo alone;
+ * picking it by version made `simctl create` fail with "Incompatible device" (run 50783339175).
+ */
 export function newestIosRuntime(listing) {
   const runtimes = (listing.runtimes ?? []).filter(
     (runtime) =>
       runtime.isAvailable &&
+      runtime.supportedDeviceTypes?.some(
+        ({ identifier }) => identifier === SIMULATOR_TYPE
+      ) &&
       /^com\.apple\.CoreSimulator\.SimRuntime\.iOS-/.test(runtime.identifier)
   )
   const version = (runtime) => runtime.version.split('.').map(Number)
@@ -192,7 +201,7 @@ function createSimulator() {
       'simctl',
       'create',
       `cc65-${process.pid}`,
-      'com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro',
+      SIMULATOR_TYPE,
       newestIosRuntime(JSON.parse(listing.stdout)),
     ],
     { encoding: 'utf8' }

@@ -176,6 +176,9 @@ describe('newest iOS runtime', () => {
     identifier: `com.apple.CoreSimulator.SimRuntime.iOS-${version.replaceAll('.', '-')}`,
     version,
     isAvailable: true,
+    supportedDeviceTypes: [
+      { identifier: 'com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro' },
+    ],
     ...extra,
   })
 
@@ -190,6 +193,25 @@ describe('newest iOS runtime', () => {
       }),
       'com.apple.CoreSimulator.SimRuntime.iOS-26-1-1'
     )
+  })
+
+  test('a runtime of the same version for another device never stands in', () => {
+    const duo = {
+      ...runtime('27.2'),
+      identifier: 'com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4',
+      supportedDeviceTypes: [
+        { identifier: 'com.apple.CoreSimulator.SimDeviceType.iPhone-Duo' },
+      ],
+    }
+    for (const runtimes of [
+      [runtime('27.0'), duo, runtime('27.2')],
+      [runtime('27.2'), duo],
+    ])
+      assert.equal(
+        newestIosRuntime({ runtimes }),
+        'com.apple.CoreSimulator.SimRuntime.iOS-27-2'
+      )
+    assert.throws(() => newestIosRuntime({ runtimes: [duo] }), /ios_runtime_required/)
   })
 
   test('skips unavailable runtimes and other platforms', () => {
