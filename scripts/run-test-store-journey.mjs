@@ -75,6 +75,7 @@ import {
   assertIosTestStoreContainer,
   iosDebugAppIdentity,
 } from './lib/test-store-ios-install.mjs'
+import { markIosContainer } from './lib/ios-container-marker.mjs'
 import { createSyncMaestro } from './lib/maestro-driver-sync.mjs'
 import { boundedSpawn, boundOf, SPAWN_TIMEOUT_MS } from './lib/test-store-spawn.mjs'
 import {
@@ -643,7 +644,7 @@ const io = {
   async overInstall() {
     if (!overInstallArtifact) throw new JourneyError('test_store_over_install_missing')
     const before = platform === 'android' ? installedSigner() : null
-    const dataBefore = verifyIosInstall ? iosAppContainer('data') : null
+    const dataBefore = verifyIosInstall ? markIosContainer(iosAppContainer('data')) : null
     const installed = install(overInstallArtifact)
     const signer =
       platform === 'android' ? assertSameSigner(before, installedSigner()) : null
@@ -654,11 +655,7 @@ const io = {
         artifact: path.basename(installedArtifact),
         build: installedBuild,
         ...installed,
-        dataContainer: assertIosTestStoreContainer(
-          dataBefore,
-          iosAppContainer('data'),
-          'retained'
-        ),
+        ...assertIosTestStoreContainer(dataBefore, iosAppContainer('data'), 'retained'),
       }
     if (!signer) return { artifact: path.basename(installedArtifact) }
     return {
@@ -676,7 +673,7 @@ const io = {
       }
     : {}),
   async reinstall() {
-    const dataBefore = verifyIosInstall ? iosAppContainer('data') : null
+    const dataBefore = verifyIosInstall ? markIosContainer(iosAppContainer('data')) : null
     uninstall()
     const installed = install(installedArtifact)
     return {
@@ -685,7 +682,7 @@ const io = {
       ...(installed
         ? {
             ...installed,
-            dataContainer: assertIosTestStoreContainer(
+            ...assertIosTestStoreContainer(
               dataBefore,
               iosAppContainer('data'),
               'replaced'

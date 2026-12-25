@@ -28,6 +28,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { launchLogLines } from './lib/story65-launch-log.mjs'
 import { fileURLToPath } from 'node:url'
@@ -40,6 +41,7 @@ import {
   resolveMaestroBin,
 } from './maestro-version.mjs'
 import { runPrivateFlow } from './lib/maestro-closed-trace.mjs'
+import { OPEN_FAILURE_FILE, openFailure } from './lib/story65-open-failure.mjs'
 import { finishSignupWithRetry } from './lib/story65-signup-retry.mjs'
 import { syntheticEmail } from './lib/synthetic-account.mjs'
 import { androidReversePorts } from './lib/story68-native-safety.mjs'
@@ -501,9 +503,13 @@ function openApp() {
 function openIosApp() {
   run('xcrun', ['simctl', 'launch', device, appId], { allowFail: true })
   for (let attempt = 1; ; attempt++) {
-    const result = run('xcrun', ['simctl', 'openurl', device, devClientUrl], {
-      allowFail: true,
-    })
+    const result = run(
+      'xcrun',
+      ['simctl', 'openurl', device, `${devClientUrl}&__expo_disable_auto_launch=1`],
+      {
+        allowFail: true,
+      }
+    )
     if (result.status === 0) return
     if (attempt === 3) throw new Error(`simctl openurl failed: ${result.stderr}`)
     spawnSync('sleep', ['2'])
@@ -815,7 +821,27 @@ function maestro(flow, label, env, { secrets = [], privateOutput = false } = {})
     // Story 6.15c: a failed open (the dev launcher left on its home screen) needs the same
     // launch-path log as a failed tap; the tag filter keeps app output out of it.
     saveLaunchLog(label)
+    if (flow === 'open-app.yaml') saveOpenFailure({ flow, label, status: result.status })
     throw new Error(`Maestro flow ${flow} failed (${label})`)
+  }
+}
+
+/** The closed summary of a failed open; its own failure never replaces the flow's. */
+function saveOpenFailure({ flow, label, status }) {
+  try {
+    writeJson(
+      path.join(evidence, OPEN_FAILURE_FILE),
+      openFailure({
+        flow,
+        label,
+        status,
+        output: path.join(evidence, 'maestro', label),
+        appRunning: appRunning(),
+        load1: os.loadavg()[0],
+      })
+    )
+  } catch (error) {
+    log('open_failure_summary_failed', { label, reason: error.code ?? error.name })
   }
 }
 

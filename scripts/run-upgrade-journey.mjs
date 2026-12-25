@@ -42,6 +42,7 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { setImmediate as yieldToSignals } from 'node:timers/promises'
 import { androidAdbBinary } from './lib/android-adb-binary.mjs'
+import { markIosContainer } from './lib/ios-container-marker.mjs'
 import { DRIVER_HOST_PORT_ARG } from './lib/maestro-android-driver-session.mjs'
 import { createSyncMaestro } from './lib/maestro-driver-sync.mjs'
 import { createIosDriverPortIo } from './lib/maestro-ios-driver-port.mjs'
@@ -622,7 +623,9 @@ async function ios() {
       throw new Error(`upgrade_photos_setup: ${JSON.stringify(grants)}`)
     return grants
   })
-  const containerBefore = await step('base-container', container)
+  const containerBefore = await step('base-container', () =>
+    markIosContainer(container())
+  )
   await step('head-release-install', () => {
     run('xcrun', ['simctl', 'terminate', device, appId], { tolerate: true })
     simctl('install', device, head)

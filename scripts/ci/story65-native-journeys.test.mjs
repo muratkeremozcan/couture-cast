@@ -24,6 +24,7 @@ import { parse } from 'yaml'
 import {
   journeyPlan,
   newestIosRuntime,
+  settleSimulator,
   selectStory65Evidence,
   STORY65_CASE_LABEL,
   story65PublicBuildEnv,
@@ -171,11 +172,43 @@ describe('Story 6.5 public build environment', () => {
   })
 })
 
+describe('a booted simulator settles before the first flow', () => {
+  test('what can be quieted is stopped, then the host load is waited for', async () => {
+    const order = []
+    const record = await settleSimulator('device', {
+      execute: () => undefined,
+      quiet: (device) => {
+        order.push(`quiet:${device}`)
+        return { stopped: [], widgets: 0 }
+      },
+      settle: async () => {
+        order.push('settle')
+        return { outcome: 'settled' }
+      },
+    })
+    assert.deepEqual(order, ['quiet:device', 'settle'])
+    assert.equal(record.outcome, 'settled')
+  })
+
+  test('a failed quiet still waits for the load', async () => {
+    const record = await settleSimulator('device', {
+      quiet: () => {
+        throw new Error('owned_simulator_manager_required')
+      },
+      settle: async () => ({ outcome: 'cap' }),
+    })
+    assert.equal(record.outcome, 'cap')
+  })
+})
+
 describe('newest iOS runtime', () => {
   const runtime = (version, extra = {}) => ({
     identifier: `com.apple.CoreSimulator.SimRuntime.iOS-${version.replaceAll('.', '-')}`,
     version,
     isAvailable: true,
+    supportedDeviceTypes: [
+      { identifier: 'com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro' },
+    ],
     ...extra,
   })
 
@@ -190,6 +223,25 @@ describe('newest iOS runtime', () => {
       }),
       'com.apple.CoreSimulator.SimRuntime.iOS-26-1-1'
     )
+  })
+
+  test('a runtime of the same version for another device never stands in', () => {
+    const duo = {
+      ...runtime('27.2'),
+      identifier: 'com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4',
+      supportedDeviceTypes: [
+        { identifier: 'com.apple.CoreSimulator.SimDeviceType.iPhone-Duo' },
+      ],
+    }
+    for (const runtimes of [
+      [runtime('27.0'), duo, runtime('27.2')],
+      [runtime('27.2'), duo],
+    ])
+      assert.equal(
+        newestIosRuntime({ runtimes }),
+        'com.apple.CoreSimulator.SimRuntime.iOS-27-2'
+      )
+    assert.throws(() => newestIosRuntime({ runtimes: [duo] }), /ios_runtime_required/)
   })
 
   test('skips unavailable runtimes and other platforms', () => {
@@ -462,6 +514,17 @@ describe('case flow Maestro output', () => {
       for (const name of readdirSync(out)) {
         assert.doesNotMatch(name, /signin|session|open-/, name)
       }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('publishes the closed summary of a failed open', () => {
+    const { dir, source, out } = tree()
+    try {
+      writeFileSync(path.join(source, 'failed-open.json'), '{"screen":null}')
+      selectStory65Evidence(source, out, 'ios')
+      assert.ok(readdirSync(out).includes('failed-open.json'))
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

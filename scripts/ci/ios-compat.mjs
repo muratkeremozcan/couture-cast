@@ -287,6 +287,25 @@ export function pairAlreadyActive(result) {
   )
 }
 
+/**
+ * The class iOS starts the app's window scene with. The Expo SDK 58 template declares
+ * `$(PRODUCT_MODULE_NAME).SceneDelegate`, a subclass of ExpoAppSceneDelegate, which the build
+ * resolves to the app's own module; any other name is a scene the app does not implement.
+ */
+export function sceneDelegateOf(plist) {
+  const module = plist?.CFBundleExecutable
+  const name = `${module}.SceneDelegate`
+  const scenes =
+    plist?.UIApplicationSceneManifest?.UISceneConfigurations
+      ?.UIWindowSceneSessionRoleApplication
+  if (
+    !module ||
+    !scenes?.some(({ UISceneDelegateClassName }) => UISceneDelegateClassName === name)
+  )
+    throw new Error('ios_compat_scene_support_required')
+  return name
+}
+
 async function launchRelease({ app, appId, out, report, latest }) {
   const deadline = Date.now() + MIN_LAUNCH_TIMEOUT
   const remaining = (limit) => {
@@ -300,17 +319,7 @@ async function launchRelease({ app, appId, out, report, latest }) {
   report.xcode = xcode
   if (!latest && !/^Xcode 26\./.test(xcode))
     throw new Error(`ios_compat_xcode_26_required:${xcode}`)
-  const scene =
-    readInfoPlist(app).UIApplicationSceneManifest?.UISceneConfigurations
-      ?.UIWindowSceneSessionRoleApplication
-  const sceneDelegate = scene?.find(({ UISceneDelegateClassName }) =>
-    latest
-      ? typeof UISceneDelegateClassName === 'string' &&
-        UISceneDelegateClassName.length > 0
-      : UISceneDelegateClassName === 'EXExpoAppSceneDelegate'
-  )?.UISceneDelegateClassName
-  if (!sceneDelegate) throw new Error('ios_compat_scene_support_required')
-  report.sceneDelegate = sceneDelegate
+  report.sceneDelegate = sceneDelegateOf(readInfoPlist(app))
   let runtime = latest ? latestIos27(runtimes()) : runtimeFor(runtimes(), MIN_IOS)
   if (latest && runtime.identifier !== process.env.CC68_IOS_RUNTIME)
     throw new Error('ios_sdk27_selected_environment_changed')

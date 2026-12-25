@@ -13,12 +13,14 @@ import path from 'node:path'
 import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { parseAllDocuments } from 'yaml'
+import { markIosContainer } from './ios-container-marker.mjs'
 import {
   RETAINED,
   androidPackageTimes,
   androidUpdatedInPlace,
   backgroundTaskRetained,
   iosContainerRetained,
+  iosDarkRadioContextVerified,
   iosDiagnosticListenerOwned,
   iosPhotoAccess,
   iosUpgradeDisplayWitness,
@@ -78,6 +80,8 @@ function languageTree({
   foreignMarkers = false,
   foreignRadio = false,
   missingContext = false,
+  windowIds = true,
+  windows = 'one',
 } = {}) {
   const node = (attributes, children = []) => ({
     windowContextID: missingContext ? 0 : 55,
@@ -120,19 +124,30 @@ function languageTree({
     dark,
     ...(duplicateRadio ? [dark] : []),
   ])
-  const main = node({ elementType: 3 }, [
+  // iOS 27.2 names no context on its window nodes.
+  const windowNode = (attributes, children) =>
+    node(
+      { elementType: 3, ...attributes, ...(windowIds ? {} : { windowContextID: 0 }) },
+      children
+    )
+  const main = windowNode({}, [
     ...(foreignMarkers ? [] : markers),
     ...(foreignTitle ? [] : [header]),
     screen,
   ])
-  const foreign = node(
-    { elementType: 3, windowContextID: 77 },
+  const foreign = windowNode(
+    { windowContextID: 77 },
     [...(foreignMarkers ? markers : []), ...(foreignTitle ? [header] : [])].map(
       (view) => ({ ...view, windowContextID: 77 })
     )
   )
+  const owned = {
+    one: main,
+    nested: windowNode({}, [main]),
+    none: { ...main, elementType: 1 },
+  }[windows]
   const app = node({ elementType: 2 }, [
-    main,
+    owned,
     ...(foreignTitle || foreignMarkers ? [foreign] : []),
   ])
   return { axElement: node({ elementType: 0 }, [app, node({ elementType: 0 })]) }
@@ -215,6 +230,12 @@ describe('iOS D13 display witness', () => {
     ],
     ['radio from another window context', { foreignRadio: true }, 'darkRadio', 'missing'],
     ['missing window identity', { missingContext: true }, 'windowVerified', false],
+    [
+      'the reason its window is unproven',
+      { missingContext: true },
+      'windowFailure',
+      'screen-window-unidentified',
+    ],
   ]) {
     test(`reports ${name} without inferring matching evidence`, () => {
       const witness = iosUpgradeDisplayWitness(languageTree(variants), displayConfig)
@@ -223,6 +244,42 @@ describe('iOS D13 display witness', () => {
       assert.doesNotMatch(JSON.stringify(witness), /private-account-value/)
     })
   }
+
+  test('without any window identity the one window around the screen owns it', () => {
+    const witness = (variants) =>
+      iosUpgradeDisplayWitness(
+        languageTree({ windowIds: false, ...variants }),
+        displayConfig
+      )
+    const verified = witness({})
+    assert.equal(iosDarkRadioContextVerified(verified), true)
+    assert.equal(verified.darkRadio, 'checked')
+    assert.equal(witness({ darkValue: 'radio button, unchecked' }).darkRadio, 'unchecked')
+    // Nodes of another context stay out, whichever window node they sit in.
+    assert.equal(witness({ foreignRadio: true }).darkRadio, 'missing')
+    assert.equal(witness({ foreignTitle: true }).renderedTitle, 'missing')
+    assert.equal(witness({ foreignMarkers: true }).rootLocale, null)
+    for (const variants of [{ windows: 'none' }, { windows: 'nested' }]) {
+      const unverified = witness(variants)
+      assert.equal(unverified.windowVerified, false)
+      assert.equal(iosDarkRadioContextVerified(unverified), false)
+    }
+    assert.equal(witness({ windows: 'none' }).windowFailure, 'screen-outside-window')
+    assert.equal(witness({ windows: 'nested' }).windowFailure, 'window-ambiguous')
+    assert.equal(
+      witness({ missingContext: true }).windowFailure,
+      'screen-window-unidentified'
+    )
+  })
+
+  test('a window that names its context is still required to name the screen context', () => {
+    const tree = languageTree({ foreignTitle: true })
+    const [main] = tree.axElement.children[0].children
+    main.windowContextID = 0
+    const witness = iosUpgradeDisplayWitness(tree, displayConfig)
+    assert.equal(witness.windowVerified, false)
+    assert.equal(witness.windowFailure, 'window-of-another-context')
+  })
 
   test('reports unavailable when the raw native hierarchy is absent', () => {
     const witness = iosUpgradeDisplayWitness({}, displayConfig)
@@ -277,8 +334,11 @@ function runIosUpgrade(t, { predecessor = {}, candidate = {}, prepareRed = false
       return tree
     }),
   })
+  const container = path.join(area, 'container-one')
+  fs.mkdirSync(container)
   const config = {
     area,
+    container,
     traceFile,
     device: IOS_DEVICE,
     privateText: PRIVATE_HIERARCHY_TEXT,
@@ -395,12 +455,14 @@ function runIosUpgrade(t, { predecessor = {}, candidate = {}, prepareRed = false
       if (name === 'xcrun') {
         if (args[1] === 'list')
           return ok(JSON.stringify({ devices: { fixture: [{ udid: config.device, dataPath: config.area }] } }))
-        if (args[1] === 'get_app_container') return ok('/owned/stable-container')
+        if (args[1] === 'get_app_container') return ok(config.container)
         if (args[1] === 'openurl') pushedLanguage = true
         if (args[1] === 'install') {
           const which = path.basename(args.at(-1), '.app')
           record('install:' + which)
           if (which === 'head') {
+            fs.renameSync(config.container, config.container + '-moved')
+            config.container += '-moved'
             stage = 'candidate'
             rawReads = 0
             pushedLanguage = false
@@ -1264,16 +1326,34 @@ describe('android background task', () => {
 })
 
 describe('ios install', () => {
-  const container =
-    '/Users/runner/Library/Developer/CoreSimulator/Devices/X/data/Containers/Data/Application/A1'
-  test('the same data container is retained', () => {
-    assert.equal(iosContainerRetained(`${container}\n`, container).pass, true)
+  const containers = (t) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'upgrade-container-'))
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    const before = path.join(root, 'A1')
+    fs.mkdirSync(before)
+    return { root, before, marked: markIosContainer(before) }
+  }
+  test('the same data is retained, also under the new path an install gives it', (t) => {
+    const { root, before, marked } = containers(t)
+    assert.equal(iosContainerRetained(marked, `${before}\n`).pass, true)
+    const after = path.join(root, 'B2')
+    fs.renameSync(before, after)
+    assert.deepEqual(iosContainerRetained(marked, after), {
+      pass: true,
+      detail: 'same data, new container path',
+    })
   })
-  test('a new data container is a reinstall', () => {
-    assert.equal(iosContainerRetained(container, `${container}B`).pass, false)
+  test('a new or emptied data container is lost data', (t) => {
+    const { root, before, marked } = containers(t)
+    const other = path.join(root, 'B2')
+    fs.mkdirSync(other)
+    assert.equal(iosContainerRetained(marked, other).pass, false)
+    fs.rmSync(path.join(before, 'Documents'), { recursive: true })
+    assert.equal(iosContainerRetained(marked, before).pass, false)
   })
-  test('no container is no install', () => {
-    assert.equal(iosContainerRetained('', container).pass, false)
+  test('no container is no install', (t) => {
+    const { marked } = containers(t)
+    assert.equal(iosContainerRetained(marked, '').pass, false)
   })
 })
 

@@ -18,9 +18,18 @@ import {
 } from './ios-sdk27-environment.mjs'
 
 /**
+ * A fresh iOS 27.2 simulator's first boot on the 3-CPU hosted runner. Over the eight nightly runs
+ * of 2026-12-17 to 2026-12-24 the old 300 s budget ended 24 boots, while the 77 that finished
+ * took 47 to 301 s with 11 of them past 200 s, on hosts whose load before the boot was 3 to 4. The
+ * budget cut off the slow end of one distribution, so it is now twice the slowest finished boot.
+ * One bounded attempt; no retry.
+ */
+export const BOOT_TIMEOUT_MS = 600000
+
+/**
  * Runs 28 to 33 installed this 140 MB client in 24 to 33 s under host load 70 to 100. A fresh shard
  * host (load 312 to 516, 170 MB free) took longer than the 60 s command default and the install
- * was killed. One bounded attempt with the same budget bootstatus has; no retry.
+ * was killed. One bounded attempt; no retry.
  */
 export const INSTALL_CLIENT_TIMEOUT_MS = 300000
 
@@ -157,14 +166,18 @@ export async function finishOwnedStartup({
   try {
     command('boot-device', 'xcrun', ['simctl', 'boot', device])
     command('bootstatus', 'xcrun', ['simctl', 'bootstatus', device, '-b'], {
-      timeout: 300000,
+      timeout: BOOT_TIMEOUT_MS,
     })
     snapshot('siri-preference-readback', afterBoot)
     snapshot('after-simulator-boot')
-    if (prepareForFlow && appPath !== null)
+    if (prepareForFlow && appPath !== null) {
+      // Run 51734273391: right after the boot even ps timed out, and the install spent its whole
+      // budget starved. The install waits for the host too.
+      await settleHost()
       command('install-client', 'xcrun', ['simctl', 'install', device, appPath], {
         timeout: INSTALL_CLIENT_TIMEOUT_MS,
       })
+    }
     await quiesce(device, command)
     if (prepareForFlow) await settleHost()
     snapshot('before-first-flow')
@@ -318,4 +331,9 @@ if (
   process.argv[1] &&
   fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
 )
-  await main()
+  // An uncaught rejection ends the process before the queued command rows reach the log's pipe, so
+  // the failed boot's own record was missing from every timed out job.
+  await main().catch((error) => {
+    console.error(error)
+    process.exitCode = 1
+  })

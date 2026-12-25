@@ -52,6 +52,22 @@ function repeatsIOSGroupLabel(entry, parentAttrs) {
 }
 
 /**
+ * An identical, unnamed element inside a group label that was just dropped. repeatsParent drops
+ * such a copy inside a kept label; a dropped label leaves no entry for it to repeat, so nightly
+ * runs 50026240712 to 51720795552 kept the inner copy of "Previous post" (community-013 and
+ * community-017: no id, and a parent with the same bounds as its own).
+ */
+function repeatsDroppedLabel(entry, dropped) {
+  return (
+    dropped !== undefined &&
+    entry.id === '' &&
+    entry.label === undefined &&
+    entry.text === dropped.text &&
+    entry.bounds === dropped.bounds
+  )
+}
+
+/**
  * iOS repeats one accessibility element as an identical element (same label, same bounds)
  * inside the one that labels it: a static text inside its label, or an image carrying the
  * testID inside an id-less element with the same label (iOS 9adc0d1a, the Community card
@@ -120,16 +136,21 @@ export function flattenHierarchy(
   const jsScales = []
   const environments = []
   const windowTopSpan = platform === 'ios' ? topSpan(windowBounds(tree)) : undefined
-  const record = ({ entry, parentEntry, parentAttrs, id, bounds, isVolatile }) => {
+  const record = ({ entry, parentEntry, groupCopy, id, bounds, isVolatile }) => {
     const repeat =
-      platform === 'ios' &&
-      (repeatsParent(entry, parentEntry) || repeatsIOSGroupLabel(entry, parentAttrs))
+      groupCopy !== undefined || (platform === 'ios' && repeatsParent(entry, parentEntry))
     if (repeat && parentEntry.id === '' && entry.id !== '') parentEntry.id = entry.id
     if (entry && !repeat) nodes.push(entry)
     if (id && bounds && !isVolatile) controls.push({ id, bounds })
     return repeat
   }
-  const walk = (node, parentBounds, inVolatile, parentEntry, parentAttrs) => {
+  const droppedLabel = (entry, parentAttrs, dropped) =>
+    platform === 'ios' &&
+    entry !== undefined &&
+    (repeatsIOSGroupLabel(entry, parentAttrs) || repeatsDroppedLabel(entry, dropped))
+      ? entry
+      : undefined
+  const walk = (node, parentBounds, inVolatile, parentEntry, parentAttrs, dropped) => {
     const attrs = attributes(node)
     if (platform === 'ios' && iosSystemNode(attrs)) return
     const id = attrs['resource-id'] ?? ''
@@ -156,14 +177,16 @@ export function flattenHierarchy(
     })
     // A skipped repeat hands its descendants the entry it repeats, so a deeper copy with that
     // entry's id still matches it.
-    const repeat = record({ entry, parentEntry, parentAttrs, id, bounds, isVolatile })
+    const groupCopy = droppedLabel(entry, parentAttrs, dropped)
+    const repeat = record({ entry, parentEntry, groupCopy, id, bounds, isVolatile })
     for (const child of node?.children ?? [])
       walk(
         child,
         bounds ?? parentBounds,
         isVolatile,
         repeat ? parentEntry : (entry ?? parentEntry),
-        attrs
+        attrs,
+        groupCopy
       )
   }
   // On iOS the root's other windows (the status bar, under an empty-bounds container) are the
@@ -217,6 +240,47 @@ function textEntry({
     ...(parentBounds ? { parent: parentBounds } : {}),
     ...(isVolatile ? { volatile: true } : {}),
   }
+}
+
+/**
+ * Where the iOS hierarchy holds a pagination button's label: for every node reading exactly that
+ * label, its ancestors from the window down as ids and bounds, with `label` telling whether each
+ * reads the button's label ('same'), other text ('other') or none (''). No other text is saved.
+ * flattenHierarchy keeps only an entry's own and parent bounds, which cannot tell a wrapper from
+ * a nested copy (run 51720795552).
+ */
+export function feedLabelChains(tree) {
+  const found = []
+  const walk = (node, chain) => {
+    const attrs = attributes(node)
+    const next = [
+      ...chain,
+      {
+        id: attrs['resource-id'] ?? '',
+        bounds: attrs.bounds ?? '',
+        text: nodeText(attrs, 'ios'),
+      },
+    ]
+    found.push(next)
+    for (const child of node?.children ?? []) walk(child, next)
+  }
+  walk(tree, [])
+  const labels = new Set(
+    found
+      .map((chain) => chain.at(-1))
+      .filter(({ id, text }) => text && /^community-feed-(next|previous)$/.test(id))
+      .map(({ text }) => text)
+  )
+  return found
+    .filter((chain) => labels.has(chain.at(-1).text))
+    .map((chain) => {
+      const { text: label } = chain.at(-1)
+      return chain.map(({ id, bounds, text }) => ({
+        id,
+        bounds,
+        label: text === label ? 'same' : text && 'other',
+      }))
+    })
 }
 
 /** Android's `text`; on iOS a static text's `accessibilityText` when `text` is empty. */
