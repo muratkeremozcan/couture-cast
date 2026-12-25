@@ -5,7 +5,9 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
+import { parse } from 'yaml'
 import {
+  BOOT_TIMEOUT_MS,
   DEV_CLIENT_APP,
   HOST_LOAD_POLICY,
   INSTALL_CLIENT_TIMEOUT_MS,
@@ -167,14 +169,39 @@ test('failed postboot diagnostics still reach the unchanged CPU gate and native-
 
 // Runs 28 to 33 installed this 140 MB client in 24 to 33 s. On a fresh shard host (load 312 to 516,
 // 170 MB free) the same install passed the 60 s default and was killed: owned_simulator_command_failed:
-// install-client:ETIMEDOUT. The install is one bounded attempt with the budget bootstatus has.
+// install-client:ETIMEDOUT. The install is one bounded attempt.
 test('the client install has its own budget of at least five times the slowest measured install', async () => {
   const f = fixture(true)
   await finishOwnedStartup(f.input)
   const timeout = f.events.find((e) => e.operation === 'install-client').options?.timeout
   assert.equal(timeout, INSTALL_CLIENT_TIMEOUT_MS)
   assert.ok(INSTALL_CLIENT_TIMEOUT_MS >= 5 * 32_897)
-  assert.equal(f.events.find((e) => e.operation === 'bootstatus').options.timeout, 300000)
+})
+
+// Nightly runs 50026240712 to 51566502136: 24 first boots of iOS 27.2 ended at the old 300 s
+// budget and the slowest that finished took 301 s.
+test('the first boot has at least twice the slowest finished boot', async () => {
+  const f = fixture(true)
+  await finishOwnedStartup(f.input)
+  const { timeout } = f.events.find((e) => e.operation === 'bootstatus').options
+  assert.equal(timeout, BOOT_TIMEOUT_MS)
+  assert.ok(BOOT_TIMEOUT_MS >= 2 * 300_000)
+})
+
+test('each step cap on a simulator boot holds the boot, install and settle budgets', () => {
+  const { jobs } = parse(fs.readFileSync('.github/workflows/ios-native-jobs.yml', 'utf8'))
+  const capped = Object.values(jobs)
+    .flatMap(({ steps }) => steps ?? [])
+    .filter(
+      (step) =>
+        step['timeout-minutes'] &&
+        String(step.run ?? '').includes('native-ios-startup-probe.mjs')
+    )
+  assert.ok(capped.length >= 2)
+  const budget =
+    BOOT_TIMEOUT_MS + INSTALL_CLIENT_TIMEOUT_MS + HOST_LOAD_POLICY.maxWaitSeconds * 1000
+  for (const step of capped)
+    assert.ok(step['timeout-minutes'] * 60_000 > budget, step.name)
 })
 
 function loadClock(loads) {
