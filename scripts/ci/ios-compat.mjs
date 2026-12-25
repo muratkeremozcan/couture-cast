@@ -224,7 +224,10 @@ export async function launchRelease(
     sim(['boot', device])
     sim(['bootstatus', device, '-b'], BOOT_TIMEOUT_MS)
     report.hostLoad = await settle()
-    report.environment = evidence({ device, run: execute })
+    report.environment = evidence({
+      device,
+      run: (binary, args) => execute(binary, args, { timeout: remaining(180_000) }),
+    })
     sim(['install', device, app])
     sim(['launch', device, appId])
     openFirstScreen('first-screen', device, out, appId, remaining(420_000))

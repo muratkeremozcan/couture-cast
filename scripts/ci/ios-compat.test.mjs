@@ -121,7 +121,7 @@ test('only the already-active watch pair response permits continuing after activ
 describe('the Release launch on the latest iOS', () => {
   const id = 'com.apple.CoreSimulator.SimRuntime.iOS-27-2'
   const appId = 'com.couturecast.app'
-  function launch(t, { running = true, failAt } = {}) {
+  function launch(t, { running = true, failAt, settleMs = 0 } = {}) {
     const previous = process.env.CC68_IOS_RUNTIME
     process.env.CC68_IOS_RUNTIME = id
     t.after(() => {
@@ -141,10 +141,12 @@ describe('the Release launch on the latest iOS', () => {
       },
       settle: async () => {
         events.push({ name: 'settle' })
+        if (settleMs) t.mock.timers.tick(settleMs)
         return { outcome: 'settled' }
       },
-      evidence: () => {
+      evidence: ({ run: ask }) => {
         events.push({ name: 'evidence' })
+        ask('xcodebuild', ['-version'])
         return {}
       },
       openFirstScreen: () => events.push({ name: 'first-screen' }),
@@ -184,6 +186,7 @@ describe('the Release launch on the latest iOS', () => {
         'bootstatus',
         'settle',
         'evidence',
+        'xcodebuild',
         'install',
         'launch',
         'first-screen',
@@ -211,6 +214,18 @@ describe('the Release launch on the latest iOS', () => {
     const { events, result } = launch(t, { failAt: 'install' })
     await assert.rejects(result, /install failed/)
     assert.equal(events.at(-1).name, 'delete')
+  })
+
+  test('the environment evidence cannot outlive the launch deadline', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'] })
+    const late = launch(t, { settleMs: LAUNCH_TIMEOUT - 40_000 })
+    await late.result
+    const asked = late.events.filter(({ name }) => name === 'xcodebuild').at(-1)
+    assert.equal(asked.timeout, 40_000)
+
+    const spent = launch(t, { settleMs: LAUNCH_TIMEOUT })
+    await assert.rejects(spent.result, /ios_launch_deadline/)
+    assert.equal(spent.events.at(-1).name, 'delete')
   })
 
   test('its own deadline ends before the step does', () => {
