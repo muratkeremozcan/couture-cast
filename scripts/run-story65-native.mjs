@@ -501,9 +501,13 @@ function openApp() {
 function openIosApp() {
   run('xcrun', ['simctl', 'launch', device, appId], { allowFail: true })
   for (let attempt = 1; ; attempt++) {
-    const result = run('xcrun', ['simctl', 'openurl', device, devClientUrl], {
-      allowFail: true,
-    })
+    const result = run(
+      'xcrun',
+      ['simctl', 'openurl', device, `${devClientUrl}&__expo_disable_auto_launch=1`],
+      {
+        allowFail: true,
+      }
+    )
     if (result.status === 0) return
     if (attempt === 3) throw new Error(`simctl openurl failed: ${result.stderr}`)
     spawnSync('sleep', ['2'])

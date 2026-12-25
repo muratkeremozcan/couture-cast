@@ -23,7 +23,6 @@ import { describe, test } from 'node:test'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
-import { parse } from 'yaml'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8')
@@ -43,7 +42,7 @@ function sourceBetween(source, first, last) {
   return source.slice(start, end)
 }
 
-describe('iOS Debug live-font locale setup', () => {
+describe('iOS Debug development client opens', () => {
   test('the launch builder leaves the legacy URL intact unless menu suppression is requested', async () => {
     const { story68DevClientUrl } = await import('../lib/story68-dev-client-url.mjs')
     assert.equal(story68DevClientUrl(), story68LegacyLink)
@@ -59,32 +58,7 @@ describe('iOS Debug live-font locale setup', () => {
     )
   })
 
-  test('only the iOS Debug live-font workflow opts in on the actual open command', () => {
-    const { jobs } = parse(read('.github/workflows/ios-native-jobs.yml'))
-    const debug = jobs['ios-live-font'].steps.find(
-      ({ name }) => name === 'Open the Debug app through the owned Metro'
-    )
-    const release = jobs['ios-live-font'].steps.find(
-      ({ name }) => name === 'Open the Release app from its embedded bundle'
-    )
-    const optedIn = Object.values(jobs).flatMap(({ steps = [] }) =>
-      steps.filter(({ run }) => /(?:^|\s)--live-font(?:\s|$)/m.test(run ?? ''))
-    )
-
-    assert.equal(debug.if, "${{ matrix.build == 'debug' }}")
-    assert.ok(
-      debug.run
-        .split('\n')
-        .includes(
-          'node scripts/run-story68-native.mjs open --platform ios --device "$device" --live-font'
-        )
-    )
-    assert.deepEqual(optedIn, [debug])
-    assert.equal(release.if, "${{ matrix.build == 'release' }}")
-    assert.match(release.run, /xcrun simctl launch "\$device" com\.couturecast\.story68/)
-  })
-
-  test('the initial open passes the opt-in only on the iOS live-font command', () => {
+  test('every iOS open of the development client turns its launch menu off', () => {
     const source = read('scripts/run-story68-native.mjs')
     const urls = sourceBetween(
       source,
@@ -93,7 +67,7 @@ describe('iOS Debug live-font locale setup', () => {
     )
     const openUrl = sourceBetween(
       source,
-      'function openUrl(url)',
+      'function quietDevClientUrl(url)',
       'function readLocale()'
     )
     const open = sourceBetween(
@@ -101,15 +75,13 @@ describe('iOS Debug live-font locale setup', () => {
       "} else if (command === 'open') {",
       "} else if (command === 'expo-go-proof')"
     ).slice("} else if (command === 'open') {".length)
-    for (const [platform, flags, expected] of [
-      ['ios', ['--live-font'], story68QuietLink],
-      ['ios', [], story68LegacyLink],
-      ['android', ['--live-font'], story68LegacyLink],
+    for (const [platform, expected] of [
+      ['ios', story68QuietLink],
+      ['android', story68LegacyLink],
     ]) {
       const calls = []
       runInNewContext(`${urls}\n${openUrl}\n${open}`, {
         platform,
-        argv: ['open', ...flags],
         story68DevClientUrl: fixtureDevClientUrl,
         appId: 'com.couturecast.story68',
         device: 'owned-fixture',
