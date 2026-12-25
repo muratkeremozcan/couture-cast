@@ -38,6 +38,7 @@ import {
   LIVE_FONT_RELEASE_PLIST,
   LIVE_FONT_JOB,
   LIVE_FONT_MERGE,
+  SHARD_NEWEST,
   LIVE_FONT_PREBUILD,
   LIVE_FONT_PROBE_ENV,
   LIVE_FONT_PROOF,
@@ -1956,7 +1957,7 @@ describe('the iOS live font legs evidence', () => {
     assert.deepEqual(
       step(job, (row) => row.uses === 'actions/download-artifact@v4').with,
       {
-        pattern: 'ios-live-font-proof-*-${{ github.run_attempt }}',
+        pattern: 'ios-live-font-proof-*',
         path: '/tmp/ios-live-font',
       }
     )
@@ -2004,13 +2005,13 @@ describe('the iOS live font legs evidence', () => {
       },
     ],
     [
-      'legs evidence downloading artifacts from previous attempts',
+      'legs evidence downloading only this attempt, without the legs that had passed',
       /ios-live-font-evidence: download every leg's proof/,
       (evidence) => {
         step(
           evidence,
           (row) => row.uses === 'actions/download-artifact@v4'
-        ).with.pattern = 'ios-live-font-proof-*'
+        ).with.pattern = 'ios-live-font-proof-*-${{ github.run_attempt }}'
       },
     ],
     [
@@ -2120,6 +2121,7 @@ describe('mandatory checks fail their step', () => {
       'native-ios-shards.mjs merge',
     ],
     [LIVE_FONT_MERGE]: ['node', 'ios-live-font-legs.mjs merge'],
+    [SHARD_NEWEST]: ['node', 'run-attempts.mjs newest'],
     [LIVE_FONT_RESULT]: [null, null, { CC68_LIVE_FONT_RESULT: 'failure' }],
     'tar -C "$(dirname "$APP")" -cf "$RUNNER_TEMP/ios-client/client.tar" "$(basename "$APP")"':
       ['tar', '-cf'],

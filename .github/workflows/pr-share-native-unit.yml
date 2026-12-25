@@ -203,6 +203,6 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: share-native-robolectric-reports
+          name: share-native-robolectric-reports-${{ github.run_attempt }}
           path: apps/mobile/modules/share-card-native-share/android/unit-tests/build/reports/tests
           if-no-files-found: warn

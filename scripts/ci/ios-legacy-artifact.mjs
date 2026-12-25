@@ -407,6 +407,23 @@ export async function recordLegacyArtifact(
   }
 }
 
+/**
+ * Whether a receipt has exactly the expected provenance. Its build may come from an earlier attempt
+ * of this run, when only the failed jobs were repeated.
+ */
+function sameRun(provenance, expected) {
+  const { runAttempt, ...context } = provenance.context ?? {}
+  const { runAttempt: attempt, ...expectedContext } = expected.context
+  return (
+    /^[1-9]\d*$/.test(runAttempt ?? '') &&
+    Number(runAttempt) <= Number(attempt) &&
+    isDeepStrictEqual(
+      { ...provenance, context },
+      { ...expected, context: expectedContext }
+    )
+  )
+}
+
 export async function verifyLegacyArtifact(
   { role, download, fixtureFile },
   {
@@ -427,7 +444,7 @@ export async function verifyLegacyArtifact(
   regularFile(receiptPath, MAX_RECEIPT_BYTES)
   const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'))
   const { toolchain, release, appDigest, tarDigest, ...provenance } = receipt ?? {}
-  if (!isDeepStrictEqual(provenance, expected)) fail('receipt_provenance_mismatch')
+  if (!sameRun(provenance, expected)) fail('receipt_provenance_mismatch')
   if (
     !validToolchain(toolchain) ||
     !validRelease(release) ||

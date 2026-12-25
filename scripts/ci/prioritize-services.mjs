@@ -12,7 +12,8 @@ import { fileURLToPath } from 'node:url'
 export const SERVICES = {
   api: /run-story68-native\.mjs serve(\s|$)/,
   auth: /e2e-share-card\/auth\.mjs(\s|$)/,
-  postgres: /^(\S*\/)?postgres(\s|:|$)/,
+  // The server only. Its connections (`postgres: user ...`) come and go, and are its children.
+  postgres: /^(\S*\/)?postgres(\s|$)/,
   redis: /^(\S*\/)?redis-server(\s|$)/,
 }
 
@@ -25,8 +26,8 @@ export const parseProcesses = (table) =>
       : []
   })
 
-/** Every service process and everything it started. A missing service is an error. */
-export function servicePids(processes) {
+/** The service processes, and everything they started. A missing service is an error. */
+export function serviceProcesses(processes) {
   const roots = []
   for (const [name, pattern] of Object.entries(SERVICES)) {
     const found = processes.filter((process) => pattern.test(process.command))
@@ -37,22 +38,44 @@ export function servicePids(processes) {
   const pids = new Set(roots)
   for (const pid of pids)
     for (const process of processes) if (process.ppid === pid) pids.add(process.pid)
-  return [...pids]
+  return { roots, children: [...pids].filter((pid) => !roots.includes(pid)) }
 }
 
 function run(command, args) {
-  const result = spawnSync(command, args, { encoding: 'utf8', timeout: 30_000 })
-  if (result.error || result.status !== 0)
-    throw new Error(
-      `${command}_failed: ${result.error?.code ?? result.status} ${result.stderr}`
-    )
-  return result.stdout
+  return spawnSync(command, args, { encoding: 'utf8', timeout: 30_000 })
+}
+
+function failure(command, result) {
+  return new Error(
+    `${command}_failed: ${result.error?.code ?? result.status} ${result.stderr}`
+  )
+}
+
+/** Raises every process. A child may have ended since the listing, as a database connection does. */
+export function raisePriority({ roots, children }, execute = run) {
+  const renice = (pids) =>
+    execute('sudo', ['-n', 'renice', '-n', '-20', '-p', ...pids.map(String)])
+  const raised = renice(roots)
+  if (raised.error || raised.status !== 0) throw failure('renice', raised)
+  if (children.length === 0) return
+  const result = renice(children)
+  const problems = String(result.stderr ?? '')
+    .split('\n')
+    .filter((line) => line.trim() && !/No such process/.test(line))
+  if (
+    result.error ||
+    problems.length > 0 ||
+    (result.status !== 0 && !/No such process/.test(result.stderr))
+  )
+    throw failure('renice', result)
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const pids = servicePids(
-    parseProcesses(run('ps', ['-axww', '-o', 'pid=,ppid=,command=']))
+  const listing = run('ps', ['-axww', '-o', 'pid=,ppid=,command='])
+  if (listing.error || listing.status !== 0) throw failure('ps', listing)
+  const services = serviceProcesses(parseProcesses(listing.stdout))
+  raisePriority(services)
+  console.log(
+    `Raised the priority of ${services.roots.length} services and ${services.children.length} processes they started.`
   )
-  run('sudo', ['-n', 'renice', '-n', '-20', '-p', ...pids.map(String)])
-  console.log(`Raised the priority of ${pids.length} backend processes.`)
 }

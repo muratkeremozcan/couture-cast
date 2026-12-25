@@ -37,7 +37,7 @@ export const isCanonicalStory68FixtureAlias = (value) =>
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
 
-/** The compile-only and live jobs have these same public GitHub coordinates in one attempt. */
+/** The compile-only and live jobs have these same public GitHub coordinates in every attempt. */
 export function story68PublicFixture(env = process.env) {
   if (env.CC68_PUBLIC_FIXTURE_ALIAS !== '1') return null
   if (
@@ -46,15 +46,10 @@ export function story68PublicFixture(env = process.env) {
     !['schedule', 'workflow_dispatch'].includes(env.GITHUB_EVENT_NAME)
   )
     throw new Error('story68_public_fixture_requires_hosted_native_ci')
-  const {
-    GITHUB_REPOSITORY: repository,
-    GITHUB_RUN_ID: run,
-    GITHUB_RUN_ATTEMPT: attempt,
-  } = env
+  const { GITHUB_REPOSITORY: repository, GITHUB_RUN_ID: run } = env
   if (
     !/^[a-z\d_.-]+\/[a-z\d_.-]+$/i.test(repository ?? '') ||
-    !/^[1-9]\d{0,19}$/.test(run ?? '') ||
-    !/^[1-9]\d{0,19}$/.test(attempt ?? '')
+    !/^[1-9]\d{0,19}$/.test(run ?? '')
   )
     throw new Error('story68_public_fixture_run_coordinates_invalid')
   const caller = `${repository.toLowerCase()}/.github/workflows/ios-native.yml@`
@@ -67,14 +62,7 @@ export function story68PublicFixture(env = process.env) {
     throw new Error('story68_public_fixture_native_job_required')
   const alias =
     STORY68_FIXTURE_ALIAS_PREFIX +
-    sha256(
-      JSON.stringify([
-        'story68-public-fixture-v1',
-        repository.toLowerCase(),
-        run,
-        attempt,
-      ])
-    )
+    sha256(JSON.stringify(['story68-public-fixture-v1', repository.toLowerCase(), run]))
   const publicBuildEnv = story68PublicBuildEnv(alias)
   const bytes = Buffer.from(JSON.stringify(publicBuildEnv, null, 2) + '\n', 'utf8')
   return { alias, publicBuildEnv, bytes, digest: sha256(bytes) }

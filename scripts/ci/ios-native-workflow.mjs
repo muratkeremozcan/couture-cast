@@ -198,10 +198,15 @@ const LEGACY_ROLE =
   "${{ matrix.predecessor == 'sdk57' && 'sdk55-control' || 'sdk54-direct' }}"
 const LEGACY_VERIFY =
   'node scripts/ci/ios-legacy-artifact.mjs verify "$LEGACY_ROLE" "$input" "$CC68_HARNESS_DIR/public-build-env.json"'
+/** Each shard's newest attempt, where the merge reads it. */
+export const SHARD_NEWEST =
+  'for shard in 1 2 3 4; do node scripts/ci/run-attempts.mjs newest /tmp/ios-shards "share-card-ios-shard-$shard" "/tmp/ios-shards/shard-$shard"; done'
 const LEGACY_DOWNLOAD = {
-  name: `ios-legacy-${LEGACY_ROLE}-\${{ github.run_attempt }}`,
-  path: '${{ runner.temp }}/ios-legacy-import',
+  pattern: `ios-legacy-${LEGACY_ROLE}-*`,
+  path: '${{ runner.temp }}/ios-legacy-downloads',
 }
+const LEGACY_NEWEST =
+  'node scripts/ci/run-attempts.mjs newest "$RUNNER_TEMP/ios-legacy-downloads" "ios-legacy-$LEGACY_ROLE" "$RUNNER_TEMP/ios-legacy-import"'
 const LEGACY_COMPILE = 'node scripts/ci/ios-legacy-build.mjs "$LEGACY_ROLE"'
 const LEGACY_FIXTURE =
   'node scripts/lib/story68-public-build-env.mjs write "$RUNNER_TEMP/ios-legacy"'
@@ -285,7 +290,7 @@ export const LIVE_FONT_EVIDENCE_IF =
   '${{ always() && !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}'
 export const LIVE_FONT_LEGS_DIRECTORY = '/tmp/ios-live-font'
 export const LIVE_FONT_LEGS_DOWNLOAD = Object.freeze({
-  pattern: 'ios-live-font-proof-*-${{ github.run_attempt }}',
+  pattern: 'ios-live-font-proof-*',
   path: LIVE_FONT_LEGS_DIRECTORY,
 })
 export const LIVE_FONT_MERGE = `node scripts/ci/ios-live-font-legs.mjs merge ${LIVE_FONT_LEGS_DIRECTORY} "$SHA" "$GITHUB_RUN_ATTEMPT"`
@@ -675,6 +680,7 @@ export const MANDATORY = [
     undefined,
     [
       'test "$CC68_SHARD_RESULT" = success',
+      SHARD_NEWEST,
       'node scripts/ci/native-ios-shards.mjs merge /tmp/ios-shards',
     ],
   ],
@@ -1546,10 +1552,17 @@ function upgradeProblems(job, check) {
 function legacyImportProblems(job, check) {
   const rows = steps(job)
   const verify = rows.find((step) => step.id === 'legacy_import')
+  const newest = rows.find((step) => step.id === 'legacy_newest')
   const preflight = rows.find((step) => step.id === 'upgrade_preflight')
   check(
     job?.env?.CC68_PUBLIC_FIXTURE_ALIAS === '1' &&
       rows.filter(legacyDownload).length === 1 &&
+      newest?.if === undefined &&
+      same(newest?.env, { LEGACY_ROLE }) &&
+      newest?.run === LEGACY_NEWEST &&
+      mayNotHideFailure(newest) &&
+      rows.findIndex(legacyDownload) < rows.indexOf(newest) &&
+      rows.indexOf(newest) < rows.indexOf(verify) &&
       verify?.if === undefined &&
       same(verify?.env, { LEGACY_ROLE }) &&
       mayNotHideFailure(verify) &&
@@ -1557,7 +1570,7 @@ function legacyImportProblems(job, check) {
         'input="$RUNNER_TEMP/ios-legacy-import"',
         LEGACY_VERIFY,
       ]).length === 0,
-    'ios-upgrade: verify the role-specific Release handoff from this run and attempt before use'
+    'ios-upgrade: verify the role-specific Release handoff from the newest attempt of this run before use'
   )
   check(
     preflight?.if === UPGRADE_PREFLIGHT_IF &&

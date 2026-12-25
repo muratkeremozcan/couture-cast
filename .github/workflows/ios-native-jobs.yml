@@ -431,7 +431,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: share-card-ios-build
+          name: share-card-ios-build-${{ github.run_attempt }}
           path: _bmad-output/test-artifacts/story-6-8/runtime/public-evidence/
           if-no-files-found: error
       - name: Clean exact owned runtime
@@ -739,7 +739,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: share-card-ios-shard-${{ matrix.shard }}
+          name: share-card-ios-shard-${{ matrix.shard }}-${{ github.run_attempt }}
           path: _bmad-output/test-artifacts/story-6-8/runtime/public-evidence/
           if-no-files-found: error
       - &clean_runtime
@@ -1041,7 +1041,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: share-card-ios-expo-go
+          name: share-card-ios-expo-go-${{ github.run_attempt }}
           path: _bmad-output/test-artifacts/story-6-8/runtime/public-evidence/
           if-no-files-found: error
       - name: Clean exact owned runtime
@@ -1383,7 +1383,7 @@ jobs:
           if-no-files-found: error
 
   # D13 uses the installed predecessor. D12 uses a fresh iOS 27 simulator to compare
-  # the SDK 55 control with this head. Each leg consumes its own same-attempt receipt.
+  # the SDK 55 control with this head. Each leg consumes its own receipt from this run.
   ios-upgrade:
     name: iOS upgrade (${{ matrix.predecessor }})
     needs: ios-legacy-build
@@ -1437,17 +1437,18 @@ jobs:
         id: memory_control
         if: ${{ matrix.predecessor == 'sdk57' }}
         run: node scripts/ci/upgrade-builds.mjs memory-control-sha >> "$GITHUB_OUTPUT"
-      - name: Download the pinned Release artifact from this run and attempt
+      - name: Download the pinned Release artifact from this run
         id: legacy_download
         uses: actions/download-artifact@v4
         with:
-          name: ios-legacy-${{ matrix.predecessor == 'sdk57' && 'sdk55-control' || 'sdk54-direct' }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/ios-legacy-import
-      - name: Explain a missing same-attempt legacy build
-        if: ${{ !cancelled() && steps.legacy_download.outcome == 'failure' }}
-        run: |
-          echo '::error::The pinned Release artifact must come from this attempt. Include the matching legacy compiler in any rerun.'
-          exit 1
+          pattern: ios-legacy-${{ matrix.predecessor == 'sdk57' && 'sdk55-control' || 'sdk54-direct' }}-*
+          path: ${{ runner.temp }}/ios-legacy-downloads
+      # A repeat of the failed jobs keeps a legacy build that passed in an earlier attempt.
+      - name: Take the newest attempt's pinned Release artifact
+        id: legacy_newest
+        env:
+          LEGACY_ROLE: ${{ matrix.predecessor == 'sdk57' && 'sdk55-control' || 'sdk54-direct' }}
+        run: node scripts/ci/run-attempts.mjs newest "$RUNNER_TEMP/ios-legacy-downloads" "ios-legacy-$LEGACY_ROLE" "$RUNNER_TEMP/ios-legacy-import"
       - *disable_spotlight
       - *node22_storage
       - *node22_record
@@ -1971,7 +1972,7 @@ jobs:
         if: ${{ !cancelled() && steps.story65_evidence.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
-          name: story65-ios-notifications
+          name: story65-ios-notifications-${{ github.run_attempt }}
           path: ${{ runner.temp }}/story65-evidence/
           if-no-files-found: error
       - *select_evidence
@@ -1979,7 +1980,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: story65-ios-host
+          name: story65-ios-host-${{ github.run_attempt }}
           path: _bmad-output/test-artifacts/story-6-8/runtime/public-evidence/
           if-no-files-found: error
       - *clean_runtime
@@ -2011,7 +2012,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$SHA" || { echo "::error::checked out $(git rev-parse HEAD), expected $SHA"; exit 1; }
       - uses: actions/download-artifact@v4
         with:
-          pattern: ios-live-font-proof-*-${{ github.run_attempt }}
+          pattern: ios-live-font-proof-*
           path: /tmp/ios-live-font
       - name: Require every screen's leg to pass its live font proof
         if: ${{ !cancelled() && steps.exact_head.outcome == 'success' }}
@@ -2049,5 +2050,5 @@ jobs:
           CC68_SHARD_RESULT: ${{ needs.ios-shard.result }}
         run: |
           test "$CC68_SHARD_RESULT" = success
-          for artifact in /tmp/ios-shards/share-card-ios-shard-*; do mv "$artifact" "/tmp/ios-shards/shard-${artifact##*-}"; done
+          for shard in 1 2 3 4; do node scripts/ci/run-attempts.mjs newest /tmp/ios-shards "share-card-ios-shard-$shard" "/tmp/ios-shards/shard-$shard"; done
           node scripts/ci/native-ios-shards.mjs merge /tmp/ios-shards

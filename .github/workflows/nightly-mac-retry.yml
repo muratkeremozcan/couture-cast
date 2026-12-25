@@ -16,13 +16,17 @@ on:
       - iOS native canary
       - Share native unit tests
       - watchOS native
+  # A backstop for a repeat whose end reports no event; see the script.
+  schedule:
+    - cron: '7 * * * *'
 
 permissions:
   actions: write
   contents: read
 
+# One at a time, so the sweep and an event never repeat the same run together.
 concurrency:
-  group: nightly-mac-retry-${{ github.event.workflow_run.id }}
+  group: nightly-mac-retry
   cancel-in-progress: false
 
 jobs:
@@ -30,7 +34,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Scheduled runs only. A pull request has no macOS job, and whoever dispatches a run reads it.
-    if: github.event.workflow_run.event == 'schedule' && github.event.workflow_run.conclusion == 'failure'
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event.workflow_run.event == 'schedule' && github.event.workflow_run.conclusion == 'failure')
     steps:
       - uses: actions/checkout@v4
         with:

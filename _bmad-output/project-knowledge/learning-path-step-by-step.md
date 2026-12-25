@@ -18071,6 +18071,7 @@ Key takeaways:
   runs check behavior, and an inherited iPad deferral applies only to the browser PR lane.
 - A macOS job that ends as cancelled with no steps never got a machine. The retry workflow
   repeats the failed jobs of that nightly up to three times and lists the real failures first.
+  Jobs that had passed keep their evidence, so collectors take each job's newest attempt.
 
 Hard-won lessons from the implementation and code review of this story:
 

@@ -10,6 +10,8 @@ import {
   MAX_ATTEMPTS,
   retryPlan,
   retryUnassigned,
+  sweep,
+  WATCHED,
 } from './retry-unassigned-macs.mjs'
 
 // The shapes GitHub returned for runs 51782594159 and 51772314302 on 2026-12-25.
@@ -47,12 +49,18 @@ test('the last attempt stays red', () => {
   assert.equal(retryPlan(run({ run_attempt: MAX_ATTEMPTS }), [noMac]).retry, false)
 })
 
-function github({ attempt = 1, pages }) {
+function github({ attempt = 1, pages, nightlies = [] }) {
   const calls = []
   const fetchImpl = async (url, { method }) => {
     const { pathname, searchParams } = new URL(url)
-    const route = pathname.replace('/repos/o/r/actions/runs/', '')
+    const route = pathname.replace(/^\/repos\/o\/r\/actions\/runs\/?/, '')
     calls.push(`${method} ${route}`)
+    if (route === '') {
+      assert.equal(searchParams.get('event'), 'schedule')
+      assert.equal(searchParams.get('status'), 'failure')
+      assert.equal(searchParams.get('created'), '>=2026-12-24T12:00:00Z')
+      return Response.json({ workflow_runs: nightlies })
+    }
     if (route === '5') return Response.json(run({ run_attempt: attempt }))
     if (route === `5/attempts/${attempt}/jobs`)
       return Response.json({ jobs: pages[Number(searchParams.get('page')) - 1] })
@@ -77,8 +85,10 @@ test('the repeat finds a missing Mac on a later page and reports the real failur
     },
   })
   assert.equal(calls.at(-1), 'POST 5/rerun-failed-jobs')
-  assert.match(summary, /Never got a machine:\n- watchOS native/)
-  assert.match(summary, /Failed on a machine:\n- ios-shard \(1\)/)
+  assert.match(
+    summary,
+    /Failed on a machine:\n- ios-shard \(1\)\n\nNever got a machine:\n- watchOS native/
+  )
   assert.match(summary, /Attempt 3 of 4 is starting\./)
 })
 
@@ -86,6 +96,23 @@ test('a real failure alone is reported and left red', async () => {
   const { calls, client } = github({ pages: [[failed]] })
   await retryUnassigned({ id: '5', client, report: String })
   assert.ok(!calls.some((call) => call.startsWith('POST')))
+})
+
+test('the hourly sweep repeats a watched nightly and leaves the others alone', async () => {
+  const { calls, client } = github({
+    pages: [[noMac]],
+    nightlies: [
+      { id: 6, path: '.github/workflows/android-native.yml' },
+      { id: 5, path: '.github/workflows/ios-native.yml' },
+    ],
+  })
+  await sweep({ now: Date.parse('2026-12-25T12:00:00Z'), client, report: String })
+  assert.deepEqual(calls, [
+    'GET ',
+    'GET 5',
+    'GET 5/attempts/1/jobs',
+    'POST 5/rerun-failed-jobs',
+  ])
 })
 
 test('a refused repeat fails the job', async () => {
@@ -101,7 +128,7 @@ test('a refused repeat fails the job', async () => {
   }
   await assert.rejects(
     retryUnassigned({ id: '5', client: refused, report: String }),
-    /github_api_failed: POST 5\/rerun-failed-jobs 403/
+    /github_api_failed: POST \/5\/rerun-failed-jobs 403/
   )
 })
 
@@ -119,10 +146,14 @@ test('every scheduled workflow with a macOS job is watched', () => {
         ? usesMac(job.uses.split('/').at(-1))
         : /macos|xcode/i.test(JSON.stringify([job['runs-on'], job.strategy ?? '']))
     )
-  const scheduled = [...workflows]
-    .filter(([file, workflow]) => workflow.on?.schedule && usesMac(file))
-    .map(([, workflow]) => workflow.name)
+  const scheduled = [...workflows.keys()]
+    .filter((file) => workflows.get(file).on?.schedule && usesMac(file))
+    .sort()
   const watched = workflows.get('nightly-mac-retry.yml').on.workflow_run.workflows
   assert.ok(scheduled.length > 0)
-  assert.deepEqual([...watched].sort(), scheduled.sort())
+  assert.deepEqual([...WATCHED].sort(), scheduled)
+  assert.deepEqual(
+    [...watched].sort(),
+    scheduled.map((file) => workflows.get(file).name).sort()
+  )
 })

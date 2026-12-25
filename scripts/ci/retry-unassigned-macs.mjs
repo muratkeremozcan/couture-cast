@@ -7,11 +7,30 @@
 //
 // GitHub can only repeat every failed job of a run, so a real failure runs again too. Each one is
 // written to this run's summary first, so a second attempt that passes cannot hide it.
+//
+//   RUN_ID=<id> node scripts/ci/retry-unassigned-macs.mjs   the nightly that just finished
+//   node scripts/ci/retry-unassigned-macs.mjs               every nightly of the last day
+//
+// The second form runs hourly. GitHub does not say that a repeat started with a workflow's own token
+// reports its end as an event, so a second missing Mac could otherwise go unnoticed.
 import { appendFileSync, realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 /** The first run and three more. A run still short of a Mac after that stays red. */
 export const MAX_ATTEMPTS = 4
+
+/**
+ * The scheduled workflows with a macOS job. By file: a run whose workflow sets `run-name` reports
+ * that as its name.
+ */
+export const WATCHED = [
+  'ios-native-canary.yml',
+  'ios-native.yml',
+  'pr-accessibility-focus.yml',
+  'pr-share-native-unit.yml',
+  'watchos-native.yml',
+]
+const DAY_MS = 24 * 60 * 60 * 1000
 
 /** A job GitHub cancelled before any machine took it. */
 export const neverAssigned = (job) =>
@@ -46,8 +65,8 @@ export function summaryOf(run, plan) {
   return [
     `### ${run.name}, attempt ${run.run_attempt}`,
     run.html_url,
-    plan.unassigned.length > 0 && `Never got a machine:\n${list(plan.unassigned)}`,
     plan.failed.length > 0 && `Failed on a machine:\n${list(plan.failed)}`,
+    plan.unassigned.length > 0 && `Never got a machine:\n${list(plan.unassigned)}`,
     next,
   ]
     .filter(Boolean)
@@ -58,7 +77,7 @@ export function summaryOf(run, plan) {
 export function githubRunClient({ repository, token, fetchImpl = fetch }) {
   const call = async (method, route) => {
     const response = await fetchImpl(
-      `https://api.github.com/repos/${repository}/actions/runs/${route}`,
+      `https://api.github.com/repos/${repository}/actions/runs${route}`,
       {
         method,
         headers: {
@@ -74,19 +93,29 @@ export function githubRunClient({ repository, token, fetchImpl = fetch }) {
     return response
   }
   return {
-    run: async (id) => (await call('GET', id)).json(),
+    /** Scheduled runs created since `since` that ended red, newest first. */
+    async failedNightlies(since) {
+      const query = new URLSearchParams({
+        event: 'schedule',
+        status: 'failure',
+        created: `>=${new Date(since).toISOString().slice(0, 19)}Z`,
+        per_page: '100',
+      })
+      return (await (await call('GET', `?${query}`)).json()).workflow_runs
+    },
+    run: async (id) => (await call('GET', `/${id}`)).json(),
     /** Every job of one attempt. A repeated attempt keeps the jobs that had already passed. */
     async jobs(id, attempt) {
       const jobs = []
       for (let page = 1; ; page += 1) {
-        const route = `${id}/attempts/${attempt}/jobs?per_page=100&page=${page}`
+        const route = `/${id}/attempts/${attempt}/jobs?per_page=100&page=${page}`
         const body = await (await call('GET', route)).json()
         jobs.push(...body.jobs)
         if (body.jobs.length < 100) return jobs
       }
     },
     rerunFailed: async (id) => {
-      await call('POST', `${id}/rerun-failed-jobs`)
+      await call('POST', `/${id}/rerun-failed-jobs`)
     },
   }
 }
@@ -100,15 +129,21 @@ export async function retryUnassigned({ id, client, report }) {
   return plan
 }
 
+/** The same for every watched nightly of the last day that is red now. */
+export async function sweep({ now, client, report }) {
+  for (const run of await client.failedNightlies(now - DAY_MS))
+    if (WATCHED.includes(run.path.split('/').at(-1)))
+      await retryUnassigned({ id: run.id, client, report })
+}
+
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { RUN_ID, GITHUB_REPOSITORY, GH_TOKEN, GITHUB_STEP_SUMMARY } = process.env
-  if (!/^\d+$/.test(RUN_ID ?? '')) throw new Error('run_id_required')
-  await retryUnassigned({
-    id: RUN_ID,
-    client: githubRunClient({ repository: GITHUB_REPOSITORY, token: GH_TOKEN }),
-    report(text) {
-      console.log(text)
-      if (GITHUB_STEP_SUMMARY) appendFileSync(GITHUB_STEP_SUMMARY, `${text}\n`)
-    },
-  })
+  if (RUN_ID && !/^\d+$/.test(RUN_ID)) throw new Error('run_id_invalid')
+  const client = githubRunClient({ repository: GITHUB_REPOSITORY, token: GH_TOKEN })
+  const report = (text) => {
+    console.log(text)
+    if (GITHUB_STEP_SUMMARY) appendFileSync(GITHUB_STEP_SUMMARY, `${text}\n`)
+  }
+  if (RUN_ID) await retryUnassigned({ id: RUN_ID, client, report })
+  else await sweep({ now: Date.now(), client, report })
 }

@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseProcesses, servicePids } from './prioritize-services.mjs'
+import {
+  parseProcesses,
+  raisePriority,
+  serviceProcesses,
+} from './prioritize-services.mjs'
 
 const TABLE = `
     1     0 /sbin/launchd
@@ -19,13 +23,41 @@ const TABLE = `
 `
 
 test('the backend and everything it started go first; Metro and the simulator do not', () => {
+  const { roots, children } = serviceProcesses(parseProcesses(TABLE))
   assert.deepEqual(
-    servicePids(parseProcesses(TABLE)).sort((a, b) => a - b),
-    [300, 301, 310, 401, 410, 411, 412]
+    roots.sort((a, b) => a - b),
+    [300, 310, 401, 410]
+  )
+  assert.deepEqual(
+    children.sort((a, b) => a - b),
+    [301, 411, 412]
   )
 })
 
 test('a service that is not running stops the job', () => {
   const table = TABLE.replace(/^.*redis-server.*$/m, '')
-  assert.throws(() => servicePids(parseProcesses(table)), /service_not_running: redis/)
+  assert.throws(
+    () => serviceProcesses(parseProcesses(table)),
+    /service_not_running: redis/
+  )
+})
+
+test('a child that ended meanwhile is fine; a service or a refused change is not', () => {
+  const gone = { status: 1, stderr: 'renice: 12: getpriority: No such process\n' }
+  const refused = {
+    status: 1,
+    stderr: 'renice: 12: setpriority: Operation not permitted\n',
+  }
+  const ok = { status: 0, stderr: '' }
+  const raise = (forRoots, forChildren) => () =>
+    raisePriority({ roots: [10], children: [11, 12] }, (_command, args) =>
+      args.includes('10') ? forRoots : forChildren
+    )
+  assert.doesNotThrow(raise(ok, gone))
+  assert.throws(raise(gone, ok), /renice_failed/)
+  assert.throws(raise(ok, refused), /not permitted/)
+  assert.throws(
+    raise(ok, { ...gone, stderr: gone.stderr + refused.stderr }),
+    /not permitted/
+  )
 })
