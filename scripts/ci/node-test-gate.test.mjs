@@ -1575,7 +1575,7 @@ describe('local mode', () => {
     )
     assert.match(
       plan.missing.find(({ need }) => need === 'prebuild').how,
-      /run-story68-native\.mjs prebuild --platform android/
+      /expo prebuild --platform android --no-install/
     )
     assert.match(
       plan.missing.find(({ need }) => need === 'runtime').how,
@@ -1701,6 +1701,7 @@ describe('local mode preflight (PR 212 review)', () => {
       'scripts/ci/node-test-gate-reporter.mjs',
       'scripts/ci/workflow-step-shadowing.mjs',
       'scripts/ci/node-test-suites.json',
+      'scripts/lib/story68-gradle-precondition.mjs',
     ])
       copy(file)
     const result = spawnSync(

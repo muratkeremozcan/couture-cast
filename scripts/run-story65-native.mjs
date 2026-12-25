@@ -576,9 +576,9 @@ async function terminateKeepingNotification() {
   await waitFor('the app process to end', () => !appRunning(), { timeout: 15_000 })
 }
 
-// Since the SDK 55 merge a cold Android tap has landed on the dev launcher home with the app's
-// recent entry listed, and the artifact held no device log to say why; scripts/lib/story65-
-// launch-log.mjs keeps only the launch-path tags.
+// From the SDK 55 merge a cold Android tap landed on the dev launcher home, and the artifact held
+// no device log to say why (apps/mobile/plugins/with-dev-launcher-main-intent.js has the cause and
+// the fix); scripts/lib/story65-launch-log.mjs keeps only the launch-path tags.
 /** The filtered device log of one tap case, written beside its evidence (Android only). */
 // CodeRabbit (PR 350): a whole-buffer dump (a failed open runs no logcat -c first) can pass
 // spawnSync's 1 MiB default, which kills adb and leaves a cut dump. The limit sits far above the

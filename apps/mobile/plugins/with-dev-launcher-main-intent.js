@@ -13,7 +13,9 @@
 // development clients have the launcher, so the plugin writes to development source sets alone:
 // a provider entry in src/debug/AndroidManifest.xml and its class in src/debug. The
 // minifiedDebuggable build type reads the same manifest (with-minified-debuggable), so it gets
-// the class too. The Release build reads neither directory and does not change.
+// the class too. The Release build reads neither directory and does not change. The fix needs
+// Android 10 (onActivityPreCreated), and React Native's debugOptimized build type, which no lane
+// builds, does not get it.
 //
 // Delete this plugin once expo-dev-launcher sets the action itself; 58.1.1 and 59.0.4 do not.
 const fs = require('node:fs')

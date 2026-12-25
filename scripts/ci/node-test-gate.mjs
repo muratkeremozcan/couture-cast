@@ -37,6 +37,7 @@ import {
   matrixReferenceProblems,
   matrixRows,
 } from './workflow-step-shadowing.mjs'
+import { ANDROID_PREBUILD } from '../lib/story68-gradle-precondition.mjs'
 
 export const GATE_SCRIPT = 'scripts/ci/node-test-gate.mjs'
 const repository = fileURLToPath(new URL('../../', import.meta.url))
@@ -94,7 +95,7 @@ export const LOCAL_NEEDS = {
   install: { probe: 'node_modules/.package-lock.json', how: 'npm ci' },
   prebuild: {
     probe: 'apps/mobile/android/gradlew',
-    how: 'node scripts/run-story68-native.mjs prebuild --platform android (needs Temurin 21)',
+    how: `${ANDROID_PREBUILD} (the suite needs Temurin 21)`,
   },
   packages: {
     probe: 'packages/testing/dist/index.js',

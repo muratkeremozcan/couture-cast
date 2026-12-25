@@ -23,7 +23,7 @@ test('a missing generated wrapper fails with the named precondition, the prebuil
     (error) => {
       assert.match(error.message, new RegExp(`^${GRADLE_WRAPPER_PRECONDITION}:`))
       assert.match(error.message, /\/repo\/apps\/mobile\/android\/gradlew/)
-      assert.match(error.message, /prebuild --platform android/)
+      assert.match(error.message, /expo prebuild --platform android --no-install/)
       assert.match(error.message, /Temurin 21/)
       assert.match(error.message, /JAVA_HOME is \/jdk-23/)
       return true
@@ -43,7 +43,7 @@ test('only a local checkout without the wrapper skips, and the reason names the 
   const missing = { exists: () => false }
   assert.match(
     gradleWrapperSkip(wrapper, { ...missing, env: {} }),
-    /run-story68-native\.mjs prebuild --platform android/
+    /expo prebuild --platform android --no-install/
   )
   assert.equal(gradleWrapperSkip(wrapper, { ...missing, env: { CI: 'true' } }), false)
   assert.equal(gradleWrapperSkip(wrapper, { exists: () => true, env: {} }), false)
