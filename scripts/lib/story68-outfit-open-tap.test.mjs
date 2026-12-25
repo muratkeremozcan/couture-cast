@@ -240,11 +240,8 @@ describe('callers and budgets', () => {
       .filter((name) => name.endsWith('.yaml') && name !== subflow)
       .flatMap((name) => openerTaps(flowCommands(name)).map(() => name))
     // rapid-watermark-held.yaml presses the opener where rapid-ready-outfit.yaml left it, its command
-    // list pinned by its own tests; release-open-outfit.yaml is the Android Release proof.
-    assert.deepEqual(bare.sort(), [
-      'rapid-watermark-held.yaml',
-      'release-open-outfit.yaml',
-    ])
+    // list pinned by its own tests.
+    assert.deepEqual(bare, ['rapid-watermark-held.yaml'])
   })
 
   test('the positioning budget equals what position-outfit-open declares and covers the Android branch', () => {

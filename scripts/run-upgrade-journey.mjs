@@ -47,6 +47,7 @@ import { DRIVER_HOST_PORT_ARG } from './lib/maestro-android-driver-session.mjs'
 import { createSyncMaestro } from './lib/maestro-driver-sync.mjs'
 import { createIosDriverPortIo } from './lib/maestro-ios-driver-port.mjs'
 import { HOLD_SIGNAL, RELEASE_SIGNAL } from './lib/story68-api-hold.mjs'
+import { upgradeFailureScreen } from './lib/upgrade-failure-screen.mjs'
 import {
   androidBroadcastClock,
   androidRitualCachePublication,
@@ -137,15 +138,23 @@ const catalog = (name) =>
   )
 const flowEnv = upgradeFlowEnv({ locale, appId, platform, catalog })
 
-/** One Maestro flow, its debug output kept in the evidence directory. */
+/**
+ * One Maestro flow. Its output shows a signed-in member, so it stays in the private harness
+ * directory; the report takes only closed values from it (failedScreen).
+ */
 function flow(name, suite = 'upgrade') {
+  const output = path.join(harnessDir, 'upgrade-maestro', `${Date.now()}-${name}`)
+  fs.mkdirSync(output, { recursive: true, mode: 0o700 })
   maestroRun(
     [
       '--device',
       device,
       'test',
+      '--test-output-dir',
+      output,
       '--debug-output',
-      path.join(out, 'maestro', `${Date.now()}-${name}`),
+      output,
+      '--flatten-debug-output',
       ...Object.entries(flowEnv).flatMap(([key, value]) => ['-e', `${key}=${value}`]),
       path.join(root, 'maestro', suite, `${name}.yaml`),
     ],
@@ -331,11 +340,30 @@ const step = async (name, fn) => {
 }
 /** One retained item, observed; a failure is recorded, never thrown. */
 const observe = async (item, fn) => {
+  const started = Date.now()
   try {
     const seen = await fn()
     report.observations[item] = seen ?? { pass: true, detail: 'flow passed' }
   } catch (error) {
     report.observations[item] = { pass: false, detail: error.message.slice(0, 900) }
+    if (platform === 'ios') report.observations[item].screen = failedScreen(started)
+  }
+}
+/** What a failed iOS observation left on screen; its own failure never replaces the item's. */
+function failedScreen(since) {
+  try {
+    const processes = run('xcrun', ['simctl', 'spawn', device, 'launchctl', 'list'], {
+      timeout: 20_000,
+      tolerate: true,
+    })
+    return upgradeFailureScreen({
+      directories: [harnessDir],
+      since,
+      appRunning: processes.includes(`UIKitApplication:${appId}`),
+      load1: os.loadavg()[0],
+    })
+  } catch (error) {
+    return { unavailable: error.code ?? error.name }
   }
 }
 const fromTabs = (observeItem) => () => {
@@ -642,13 +670,18 @@ async function ios() {
     })
   )
   await observe('session', viaFlow('session'))
-  await observe('scene', () => {
-    simctl('launch', device, 'com.apple.Preferences')
-    pause(3_000)
-    simctl('launch', device, appId)
-    flow('resume')
-    return { pass: true, detail: 'back from the background to Home' }
-  })
+  // The session check ends on the notification settings, a stack screen with no tab bar. An app
+  // sent to the background there returns there, so it is sent from the tabs (run 51749104521).
+  await observe(
+    'scene',
+    fromTabs(() => {
+      simctl('launch', device, 'com.apple.Preferences')
+      pause(3_000)
+      simctl('launch', device, appId)
+      flow('resume')
+      return { pass: true, detail: 'back from the background to Home' }
+    })
+  )
   await observe('deepLink', () => {
     simctl('openurl', device, `${scheme}://settings-language`)
     flow('deep-link')
@@ -675,13 +708,15 @@ async function ios() {
       detail: `before ${JSON.stringify(photosBefore)}, after ${JSON.stringify(after)}`,
     }
   })
-  await observe('photoSave', realPngSave)
+  // The theme check ends on the language screen, which has no tab bar either.
+  await observe('photoSave', fromTabs(realPngSave))
   await observe('photoDenied', () => {
     // Revoking a grant ends the app on iOS; it is opened again before the composer.
     simctl('privacy', device, 'revoke', 'photos-add', appId)
     run('xcrun', ['simctl', 'terminate', device, appId], { tolerate: true })
     simctl('launch', device, appId)
     const before = savedOriginals()
+    flow('open-app', 'story65')
     shareFlow('release-open-outfit')
     shareFlow('permanent')
     const added = savedOriginals().filter((file) => !before.includes(file))

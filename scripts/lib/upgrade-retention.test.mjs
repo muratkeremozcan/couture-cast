@@ -400,7 +400,13 @@ function runIosUpgrade(t, { predecessor = {}, candidate = {}, prepareRed = false
     cp.spawnSync = (binary, args, options) => {
       const name = path.basename(binary)
       const fixture = config[stage]
-      if (args[0] === 'scripts/run-story68-native.mjs') return ok()
+      if (args[0] === 'scripts/run-story68-native.mjs') {
+        const shareFlow = args.includes('--flow') ? args[args.indexOf('--flow') + 1] : null
+        if (shareFlow) record(stage + ':share:' + shareFlow)
+        if (stage === 'candidate' && shareFlow === 'release-open-outfit' && pushedLanguage)
+          return fail(1, 'tab-home is hidden behind a stack screen')
+        return ok()
+      }
       if (name === 'maestro') {
         port = Number(args[args.indexOf('--driver-host-port') + 1])
         if (args.includes('hierarchy')) {
@@ -417,6 +423,11 @@ function runIosUpgrade(t, { predecessor = {}, candidate = {}, prepareRed = false
         if (fixture.lostRitualCache && flow === 'cached-ritual')
           return fail(1, 'Assertion is false: id: outfit-recommendation-card is visible')
         if (flow === 'open-app') pushedLanguage = false
+        // The session check ends on the notification settings, a stack screen over the tabs. A
+        // return from the background keeps the screen the app was on.
+        if (stage === 'candidate' && flow === 'session') pushedLanguage = true
+        if (stage === 'candidate' && flow === 'resume' && pushedLanguage)
+          return fail(1, 'Assertion is false: id: tab-home is visible')
         if (stage === 'candidate' && ['locale', 'theme', 'theme-ios'].includes(flow)) {
           if (pushedLanguage) return fail(1, 'tab-settings is hidden behind the language route')
           pushedLanguage = true
@@ -543,6 +554,35 @@ describe('iOS D13 native theme gate', () => {
         .filter((event) => event === 'candidate:native-read'),
       ['candidate:native-read', 'candidate:native-read']
     )
+  })
+
+  // Run 51749104521: the scene check backgrounded the app on the notification settings and the save
+  // started on the language screen. Neither shows the tab bar the next flow waits for.
+  test('the scene check and both saves start from the tabs', (t) => {
+    const { report, trace } = runIosUpgrade(t)
+    assert.deepEqual(
+      ['scene', 'photoSave', 'photoDenied'].map((item) => report.observations[item].pass),
+      [true, true, true],
+      JSON.stringify(report.observations)
+    )
+    const before = (event) =>
+      trace.flatMap((seen, at) => (seen === `candidate:${event}` ? [trace[at - 1]] : []))
+    assert.deepEqual(before('flow:resume'), ['candidate:flow:open-app'])
+    assert.deepEqual(before('share:release-open-outfit'), [
+      'candidate:flow:open-app',
+      'candidate:flow:open-app',
+    ])
+  })
+
+  test('a failed observation records its screen, process and host load', (t) => {
+    const { report } = runIosUpgrade(t, { candidate: { lostRitualCache: true } })
+    assert.equal(report.observations.ritualCache.pass, false)
+    assert.deepEqual(Object.keys(report.observations.ritualCache.screen), [
+      'screen',
+      'appRunning',
+      'hostLoad1',
+    ])
+    assert.equal(report.observations.session.screen, undefined)
   })
 
   // The API hold answers the session check, so Home opens signed in and draws its weather header

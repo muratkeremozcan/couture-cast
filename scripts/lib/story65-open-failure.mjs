@@ -11,9 +11,9 @@ import { privateFlowFailure } from './maestro-closed-trace.mjs'
 
 export const OPEN_FAILURE_FILE = 'failed-open.json'
 
-const IDS = ['app-root-mounted', 'tab-home', 'app-top-bar', 'app-top-bar-back']
+export const IDS = ['app-root-mounted', 'tab-home', 'app-top-bar', 'app-top-bar-back']
 const TEXTS = Object.freeze({
-  'open-in-alert': /^Open in ["“]/,
+  'open-in-alert': /^Open in /,
   open: /^Open$/,
   cancel: /^Cancel$/,
   'developer-menu-intro': /^This is the developer menu/,
@@ -28,7 +28,7 @@ const TEXTS = Object.freeze({
   allow: /^Allow$/,
 })
 
-function screenHierarchies(directory) {
+export function screenHierarchies(directory) {
   if (!fs.existsSync(directory)) return []
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const file = path.join(directory, entry.name)
@@ -40,7 +40,7 @@ function screenHierarchies(directory) {
 }
 
 /** The known ids and controls on one Maestro hierarchy, and how many nodes it has. */
-export function closedOpenScreen(tree) {
+export function closedOpenScreen(tree, known = IDS) {
   const ids = new Set()
   const controls = new Set()
   let nodeCount = 0
@@ -48,7 +48,7 @@ export function closedOpenScreen(tree) {
     if (!node || typeof node !== 'object') return
     nodeCount += 1
     const attributes = node.attributes ?? {}
-    if (IDS.includes(attributes['resource-id'])) ids.add(attributes['resource-id'])
+    if (known.includes(attributes['resource-id'])) ids.add(attributes['resource-id'])
     for (const text of [attributes.text, attributes.accessibilityText])
       for (const [name, pattern] of Object.entries(TEXTS))
         if (typeof text === 'string' && pattern.test(text)) controls.add(name)
