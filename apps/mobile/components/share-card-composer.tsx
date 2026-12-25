@@ -1303,7 +1303,18 @@ export function ShareCardComposer({
                   accessibilityElementsHidden
                   importantForAccessibility="no-hide-descendants"
                 >
-                  <Switch value={watermark} disabled={saving} />
+                  {/* The sheet is cream in both schemes. Android would take the switch's colors
+                      from the phone's dark theme, and the thumb nearly vanished on it. */}
+                  <Switch
+                    value={watermark}
+                    disabled={saving}
+                    {...(Platform.OS === 'android'
+                      ? {
+                          thumbColor: watermark ? '#292724' : '#6B655C',
+                          trackColor: { true: '#B28D46', false: '#C9C1B0' },
+                        }
+                      : {})}
+                  />
                 </View>
               </Pressable>
             </View>
