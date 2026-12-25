@@ -324,8 +324,10 @@ function runIosUpgrade(t, { predecessor = {}, candidate = {}, prepareRed = false
     failure,
     losesOwnerAfterFirstRead = false,
     ownerDelays,
+    lostRitualCache = false,
   } = {}) => ({
     failure,
+    lostRitualCache,
     losesOwnerAfterFirstRead,
     ownerDelays,
     snapshots: snapshots.map((variants) => {
@@ -411,6 +413,9 @@ function runIosUpgrade(t, { predecessor = {}, candidate = {}, prepareRed = false
         record(stage + ':flow:' + flow)
         if (['prepare', 'prepare-ios'].includes(flow) && config.visibilityError)
           return fail(1, config.visibilityError)
+        // A lost cache leaves Home on its unavailable weather line: the header shows, no outfit.
+        if (fixture.lostRitualCache && flow === 'cached-ritual')
+          return fail(1, 'Assertion is false: id: outfit-recommendation-card is visible')
         if (flow === 'open-app') pushedLanguage = false
         if (stage === 'candidate' && ['locale', 'theme', 'theme-ios'].includes(flow)) {
           if (pushedLanguage) return fail(1, 'tab-settings is hidden behind the language route')
@@ -517,7 +522,7 @@ describe('iOS D13 native theme gate', () => {
     assert.equal(report.iosDisplay.predecessorTheme.darkRadio, 'checked')
     assert.equal(report.iosDisplay.candidateTheme.darkRadio, 'checked')
     assert.equal(report.observations.theme.pass, true)
-    const home = trace.indexOf('predecessor:flow:home-ritual')
+    const home = trace.indexOf('predecessor:flow:cached-ritual')
     assert.ok(home > trace.indexOf('predecessor:flow:prepare-ios'))
     assert.deepEqual(
       trace.slice(0, home).filter((event) => event === 'predecessor:native-read'),
@@ -540,6 +545,31 @@ describe('iOS D13 native theme gate', () => {
     )
   })
 
+  // The API hold answers the session check, so Home opens signed in and draws its weather header
+  // with or without a cached ritual. Only the member's outfit proves the cache.
+  test('the held API leaves an iOS cache proven by the member outfit alone', (t) => {
+    const { status, report, trace } = runIosUpgrade(t)
+    assert.equal(status, 0, JSON.stringify(report.verdict))
+    const held = trace.lastIndexOf('SIGUSR2')
+    assert.deepEqual(trace.slice(held, held + 3), [
+      'SIGUSR2',
+      'candidate:flow:cached-ritual',
+      'SIGCONT',
+    ])
+    assert.ok(trace.every((event) => !String(event).endsWith(':flow:home-ritual')))
+  })
+
+  test('an iOS update that lost the ritual cache fails', (t) => {
+    const { status, report } = runIosUpgrade(t, { candidate: { lostRitualCache: true } })
+    assert.equal(status, 1)
+    assert.equal(report.observations.ritualCache.pass, false)
+    assert.match(report.observations.ritualCache.detail, /outfit-recommendation-card/)
+    assert.deepEqual(
+      report.verdict.reasons.map((reason) => reason.split(':')[0]),
+      ['ritualCache']
+    )
+  })
+
   for (const [description, variants] of [
     ['another window', { foreignRadio: true }],
     ['a stale locale with identical text', { settingsLocale: 'fr-CA' }],
@@ -552,7 +582,7 @@ describe('iOS D13 native theme gate', () => {
       assert.equal(status, 1)
       assert.equal(report.iosDisplay.predecessorTheme.captureValid, true)
       assert.deepEqual(trace.slice(-1), ['predecessor:native-read'])
-      assert.ok(!trace.includes('predecessor:flow:home-ritual'))
+      assert.ok(!trace.includes('predecessor:flow:cached-ritual'))
       assert.ok(!trace.includes('install:head'))
     })
   }
@@ -632,7 +662,7 @@ describe('iOS D13 native theme gate', () => {
     const prepare = report.steps.find(({ name }) => name === 'base-release-use')
     assert.equal(prepare.pass, false)
     assert.ok(prepare.error.includes(SOMBRE_VISIBILITY_ERROR))
-    assert.ok(!trace.includes('predecessor:flow:home-ritual'))
+    assert.ok(!trace.includes('predecessor:flow:cached-ritual'))
     assert.ok(!trace.includes('install:head'))
   })
 
