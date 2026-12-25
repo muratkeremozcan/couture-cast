@@ -6,7 +6,7 @@ import type {
   FlatLayTags,
 } from '@couture/api-client/contracts/http'
 import sharp from 'sharp'
-import { allowsTestOnlySecrets } from '../../config/runtime-environment'
+import { closetImportFixtureOpen } from '../../config/closet-import'
 
 /** One piece as its source describes it. The server alone resolves `ref` to an image. */
 export type ClosetImportCandidate = Pick<
@@ -101,7 +101,7 @@ export class ClosetImportFixtureSource implements ClosetImportSource {
   readonly kind = 'receipt'
 
   isOpen() {
-    return process.env.CLOSET_IMPORT_FIXTURE === 'true' && allowsTestOnlySecrets()
+    return closetImportFixtureOpen()
   }
 
   load(_userId: string): Promise<ClosetImportCandidate[]> {

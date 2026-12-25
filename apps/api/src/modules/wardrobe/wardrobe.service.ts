@@ -459,6 +459,18 @@ function closetImportPayloadHash({
     .digest('hex')
 }
 
+/** Whether a stored garment came from exactly this piece of this draft, with these choices. */
+function isSameClosetImport(
+  row: GarmentItem,
+  draftId: string,
+  piece: Pick<ClosetImportPiece, 'id' | 'confirmedSha256' | 'tags'>
+) {
+  return (
+    row.commit_idempotency_key === closetImportKey(draftId, piece.id) &&
+    row.commit_payload_hash === closetImportPayloadHash(piece)
+  )
+}
+
 /**
  * Whether an owned garment may be the piece being imported: the same image, or the same category
  * with at least one shared trait and none in conflict. A trait either side lacks says nothing.
@@ -1235,7 +1247,7 @@ export class WardrobeService {
         } catch (error) {
           if (error instanceof HttpException && DRAFT_ENDING_REFUSALS.has(error.message))
             endings.push(error)
-          return this.closetImportFailure(userId, piece.id, error)
+          return this.closetImportFailure(userId, draft.draftId, piece, error)
         }
       })
     )
@@ -1247,7 +1259,8 @@ export class WardrobeService {
     ) {
       await this.ritualService.invalidateUserCache(userId).catch(() => undefined)
     }
-    if (endings[0]) throw endings[0]
+    // The refusal names the reason when nothing was saved. A saved piece is reported instead.
+    if (endings[0] && !results.some(({ status }) => status === 'saved')) throw endings[0]
     return results
   }
 
@@ -1269,8 +1282,7 @@ export class WardrobeService {
     const saved = await Promise.all(
       pieces.map(async (piece) => {
         const row = byId.get(piece.id)
-        return row?.commit_idempotency_key === closetImportKey(draftId, piece.id) &&
-          row.commit_payload_hash === closetImportPayloadHash(piece)
+        return row && isSameClosetImport(row, draftId, piece)
           ? [await this.savedClosetImport(row)]
           : []
       })
@@ -1325,9 +1337,11 @@ export class WardrobeService {
   /** Names a failed piece from its stored row, because an error can follow a save that landed. */
   private async closetImportFailure(
     userId: string,
-    id: string,
+    draftId: string,
+    piece: ClosetImportPiece,
     error: unknown
   ): Promise<ClosetImportResult> {
+    const { id } = piece
     const refusal = error instanceof HttpException ? error.message : null
     if (refusal === 'IDEMPOTENCY_KEY_REUSED')
       return { id, status: 'failed', code: 'IMPORT_KEY_REUSED' }
@@ -1343,7 +1357,11 @@ export class WardrobeService {
         where: { id, user_id: userId, retention_status: 'active' },
       })
       if (row && COMMITTED_UPLOAD_STATUSES.has(row.upload_status))
-        return await this.savedClosetImport(row)
+        return isSameClosetImport(row, draftId, piece)
+          ? await this.savedClosetImport(row)
+          : { id, status: 'failed', code: 'IMPORT_KEY_REUSED' }
+      if (refusal !== null && DRAFT_ENDING_REFUSALS.has(refusal))
+        return { id, status: 'failed', code: 'IMPORT_DRAFT_ENDED' }
       if (refusal !== null && FINAL_IMPORT_REFUSALS.has(refusal))
         return { id, status: 'failed', code: 'IMPORT_UNAVAILABLE' }
       const publishing =
@@ -1370,7 +1388,7 @@ export class WardrobeService {
   ): Promise<GarmentResponseData[][]> {
     const digests = pieces.flatMap(({ sha256 }) => sha256 ?? [])
     const categories = pieces.flatMap(({ category }) => category ?? [])
-    const newest = (where: Prisma.GarmentItemWhereInput) =>
+    const newest = (where: Prisma.GarmentItemWhereInput, take: number) =>
       this.prisma.garmentItem.findMany({
         where: {
           user_id: userId,
@@ -1380,17 +1398,14 @@ export class WardrobeService {
           ...where,
         },
         orderBy: { created_at: 'desc' },
-        take: LISTED_GARMENTS,
+        take,
       })
-    // Read apart, so an exact copy counts however many newer garments share its category.
-    const [sameImage, sameCategory] = await Promise.all([
-      newest({ content_sha256: { in: digests } }),
-      newest({
-        category: { in: categories },
-        OR: [{ content_sha256: null }, { content_sha256: { notIn: digests } }],
-      }),
+    // Each image is read apart, so an exact copy counts however many newer garments there are.
+    const found = await Promise.all([
+      ...digests.map((sha256) => newest({ content_sha256: sha256 }, limit)),
+      newest({ category: { in: categories } }, LISTED_GARMENTS),
     ])
-    const owned = [...sameImage, ...sameCategory]
+    const owned = [...new Map(found.flat().map((row) => [row.id, row])).values()]
     return Promise.all(
       pieces.map(async (piece) => {
         const matches = owned.filter((garment) => mayBeSamePiece(garment, piece))

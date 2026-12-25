@@ -45,6 +45,7 @@ import { WardrobeRetentionService } from '../src/modules/wardrobe/wardrobe-reten
 import { SupabaseWardrobeStorageAdapter } from '../src/modules/wardrobe/wardrobe-storage.adapter.js'
 import { WardrobeService } from '../src/modules/wardrobe/wardrobe.service.js'
 import { listenHttpApp } from '../src/testing/loopback-http-app.js'
+import { removeImportedGarments } from '../../../scripts/lib/mobile-e2e-flow-state.mjs'
 import { isolatedCommunityDatabase } from './helpers/isolated-community-database.js'
 
 const path = '/api/v1/wardrobe/imports'
@@ -479,6 +480,37 @@ describe('CC-9.2 closet import over HTTP', () => {
       expect(again!.possibleMatches[0]!.id).toBe(first!.id)
     })
 
+    it('[P1] [9.2-MATCH] finds an exact copy behind 100 newer copies of another piece', async () => {
+      const owner = await member()
+      const [shirt, , jeans] = await openDraft(owner.auth)
+      results(await confirm(owner.auth, [item(shirt!), item(jeans!)]))
+      const shirtRow = await prisma.garmentItem.findUniqueOrThrow({
+        where: { id: shirt!.id },
+      })
+      const later = new Date(Date.now() + 60_000)
+      await prisma.garmentItem.createMany({
+        data: Array.from({ length: 101 }, () => {
+          const id = randomUUID()
+          return {
+            id,
+            user_id: owner.id,
+            object_path: `wardrobe/${owner.id}/${id}.webp`,
+            content_sha256: shirtRow.content_sha256,
+            category: 'top' as const,
+            comfort_range: 'mild' as const,
+            mime_type: 'image/webp',
+            file_size_bytes: 10,
+            upload_status: 'ready' as const,
+            committed_at: later,
+            created_at: later,
+          }
+        }),
+      })
+      const again = await openDraft(owner.auth)
+      expect(again[0]!.possibleMatches).toHaveLength(3)
+      expect(again[2]!.possibleMatches.map(({ id }) => id)).toEqual([jeans!.id])
+    })
+
     it('[P1] [9.2-MATCH] does not match a garment the member removed', async () => {
       const owner = await member()
       const [first] = await openDraft(owner.auth)
@@ -670,6 +702,38 @@ describe('CC-9.2 closet import over HTTP', () => {
       }
     )
 
+    it.each([
+      { name: 'revoked', change: (teen: Teen) => teen.revoke() },
+      {
+        name: 'revoked and granted again',
+        change: async (teen: Teen) => {
+          await teen.revoke()
+          await teen.grantAgain()
+        },
+      },
+    ])(
+      '[P0] [9.2-REVOKE] reports the saved row when consent is $name before the next one',
+      async ({ change }) => {
+        const teen = await consentedTeen()
+        const [first, , jeans] = await openDraft(teen.auth)
+        storage.publish.mockImplementation(async (objectPath, bytes) => {
+          await publish(objectPath, bytes)
+          if (!objectPath.includes(jeans!.id)) return
+          await vi.waitUntil(async () => (await committed(teen.id)).length === 1, {
+            timeout: 5_000,
+            interval: 20,
+          })
+          await change(teen)
+        })
+        const partial = results(await confirm(teen.auth, [item(first!), item(jeans!)]))
+        expect(partial).toMatchObject([
+          { id: first!.id, status: 'saved' },
+          { id: jeans!.id, status: 'failed', code: 'IMPORT_DRAFT_ENDED' },
+        ])
+        expect((await committed(teen.id)).map(({ id }) => id)).toEqual([first!.id])
+      }
+    )
+
     it('[P0] [9.2-EXPIRE] accepts a draft just before 15 minutes and refuses it at 15 minutes', async () => {
       const owner = await member()
       const startedAt = new Date('2026-12-24T14:00:00.000Z')
@@ -836,6 +900,43 @@ describe('CC-9.2 closet import over HTTP', () => {
       expect(await garments(owner.id)).toEqual(before)
     })
 
+    it.each([
+      {
+        name: 'the same choices',
+        category: 'top',
+        expected: { status: 'saved', garment: { category: 'top' } },
+      },
+      {
+        name: 'other choices',
+        category: 'outerwear',
+        expected: { status: 'failed', code: 'IMPORT_KEY_REUSED' },
+      },
+    ] as const)(
+      '[P0] [9.2-RETRY] answers a failed confirm from its own save when another one kept $name',
+      async ({ category, expected }) => {
+        const owner = await member()
+        const [first] = await openDraft(owner.auth)
+        const mine = item(first!, { tags: { category: 'top' } })
+        // The other submission lands whole, then this one fails before it reserves the row.
+        const reserve = vi.spyOn(
+          WardrobeService.prototype as unknown as {
+            reserveClosetImportPiece: () => Promise<unknown>
+          },
+          'reserveClosetImportPiece'
+        )
+        reserve.mockImplementationOnce(async () => {
+          const other = await confirm(owner.auth, [{ ...mine, tags: { category } }])
+          expect(results(other)).toMatchObject([{ status: 'saved' }])
+          throw new Error('Synthetic database outage')
+        })
+        const answered = results(await confirm(owner.auth, [mine]))
+        expect(reserve).toHaveBeenCalledTimes(2)
+        expect(answered).toMatchObject([{ id: first!.id, ...expected }])
+        expect(answered).toHaveLength(1)
+        expect(await garments(owner.id)).toMatchObject([{ category }])
+      }
+    )
+
     it('[P0] [9.2-RETRY] does not bring back a garment the member removed', async () => {
       const owner = await member()
       const [first] = await openDraft(owner.auth)
@@ -929,6 +1030,25 @@ describe('CC-9.2 closet import over HTTP', () => {
         expect(response.headers['cache-control']).toBe('private, no-store')
       }
     })
+  })
+
+  it('[P1] [9.2-RELOAD] the Maestro reset removes imported garments and nothing else', async () => {
+    const owner = await member()
+    const other = await member()
+    const [first] = await openDraft(owner.auth)
+    results(await confirm(owner.auth, [item(first!)]))
+    const [theirs] = await openDraft(other.auth)
+    results(await confirm(other.auth, [item(theirs!)]))
+    const captured = randomUUID()
+    await prisma.garmentItem.create({
+      data: { id: captured, user_id: owner.id, upload_idempotency_key: 'captured' },
+    })
+
+    await removeImportedGarments(prisma, owner.id)
+    expect((await garments(owner.id)).map(({ id }) => id)).toEqual([captured])
+    expect(await garments(other.id)).toHaveLength(1)
+    const again = await openDraft(owner.auth)
+    expect(again.flatMap(({ possibleMatches }) => possibleMatches)).toEqual([])
   })
 
   it('[P1] [9.2-HEAD] keeps tokens, images and labels out of the logs', async () => {

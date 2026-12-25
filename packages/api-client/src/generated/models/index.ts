@@ -3228,6 +3228,7 @@ export const ClosetImportConfirmationResultsInnerOneOf2CodeEnum = {
   IMPORT_PHOTO_INVALID: 'IMPORT_PHOTO_INVALID',
   IMPORT_KEY_REUSED: 'IMPORT_KEY_REUSED',
   IMPORT_UNAVAILABLE: 'IMPORT_UNAVAILABLE',
+  IMPORT_DRAFT_ENDED: 'IMPORT_DRAFT_ENDED',
 } as const
 export type ClosetImportConfirmationResultsInnerOneOf2CodeEnum =
   (typeof ClosetImportConfirmationResultsInnerOneOf2CodeEnum)[keyof typeof ClosetImportConfirmationResultsInnerOneOf2CodeEnum]

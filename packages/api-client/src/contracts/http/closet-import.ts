@@ -80,6 +80,7 @@ export const closetImportFailureCodeEnum = z.enum([
   'IMPORT_PHOTO_INVALID',
   'IMPORT_KEY_REUSED',
   'IMPORT_UNAVAILABLE',
+  'IMPORT_DRAFT_ENDED',
 ])
 
 export const closetImportResultSchema = z.discriminatedUnion('status', [

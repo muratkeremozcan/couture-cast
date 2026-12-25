@@ -79,7 +79,8 @@ All routes sit under `/api/v1/wardrobe/imports`, use `RequestAuthGuard`, and ans
   `preview` is base64 WebP. `tags` is the flat-lay tag shape. `possibleMatches` are garments.
 - `photo` is a base64 JPEG, PNG or WebP of at most 600 KiB and at least 256 px per side. It is
   required for a candidate without a preview and refused with 400 for one that has a preview.
-- Consent revoked during a save answers 403 for the whole request; consent that changed answers 400.
+- Consent revoked during a save answers 403, and consent that changed answers 400, when nothing was
+  saved. When a piece was saved first, the answer is 200 and the others fail with `IMPORT_DRAFT_ENDED`.
 - Result: `{ id, status: 'saved', garment }`, `{ id, status: 'in_progress' }` or
   `{ id, status: 'failed', code }`. `in_progress` means the save may still land, so
   the retry can take a few minutes. Codes: `IMPORT_SAVE_FAILED` (nothing started, retry now), `IMPORT_PHOTO_INVALID`
@@ -173,6 +174,18 @@ scan did not run: the Codex account is out of quota until 2026-12-26. It is stil
 | Two photo picks for one row could finish out of order on web                   | medium  | Patched. The latest pick wins                                                                |
 | `CLOSET_IMPORT_FIXTURE` was missing from `.env.example`                        | low     | Patched                                                                                      |
 | Tester: a piece and a garment that both lack an image ranked as the same image | low     | Patched                                                                                      |
+
+Pass 2, 2026-12-24: CodeRabbit on `2c2e0d5ae`. Six findings are on this story. Six more are on CC-9.1
+code that is already in main and went to the coordinator.
+
+| Finding                                                                     | Verdict | Action                                                                               |
+| --------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------ |
+| A saved piece was not reported when consent changed during the same save    | medium  | Patched. Saved pieces are reported, and the rest end the draft                       |
+| Recovery could report a garment saved with other choices                    | medium  | Patched. Recovery compares the key and the choices                                   |
+| An answer that left a piece out could close an expired review as complete   | medium  | Patched. Completion is judged by the pieces that were sent                           |
+| The exact-image match limit was shared by the whole draft                   | low     | Patched. Each image is read apart                                                    |
+| The larger confirm body was parsed before sign-in while imports are off     | low     | Patched. The larger limit applies only while a source is on                          |
+| Maestro reused a running API without the fixture, and a retry kept garments | low     | Tester. The flow refuses such an API, and each attempt first removes earlier imports |
 
 ## Design Notes
 

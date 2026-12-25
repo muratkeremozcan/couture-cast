@@ -1,8 +1,11 @@
+// Learning path Step 128: Review and save imported pieces.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-128-review-and-save-imported-pieces
 import { HttpAdapterHost } from '@nestjs/core'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { BadRequestException, type INestApplication } from '@nestjs/common'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { CLOSET_IMPORT_CONFIRM_PATH } from '@couture/api-client/contracts/http'
 import { ApiExceptionFilter } from '../filters/api-exception.filter'
 import { bindRequestContext } from '../logger/request-context'
 import { TelemetryService } from '../modules/telemetry/telemetry.service'
@@ -225,6 +228,30 @@ describe('createJsonBodyParser', () => {
     expect(overLimit.status).toBe(413)
     expect((handed[0] as { type?: string }).type).toBe('entity.too.large')
   })
+
+  // Story CC-9.2: this parser runs before sign-in, so the larger limit needs an open source.
+  it.each([
+    { name: 'on', fixture: 'true', limit: 4_200_000 },
+    { name: 'off', fixture: 'false', limit: JSON_BODY_LIMIT_BYTES },
+  ])(
+    '[P0] [9.2-FLAG] limits an import confirm to $limit bytes with the source $name',
+    async ({ fixture, limit }) => {
+      vi.stubEnv('CLOSET_IMPORT_FIXTURE', fixture)
+      try {
+        const { server } = harness()
+        const send = (bytes: number) =>
+          request(server)
+            .post(CLOSET_IMPORT_CONFIRM_PATH)
+            .set('content-type', 'application/json')
+            .send(bodyOf(bytes))
+        // The harness has no such route, so 404 means the body was accepted.
+        expect((await send(limit)).status).toBe(404)
+        expect((await send(limit + 1)).status).toBe(413)
+      } finally {
+        vi.unstubAllEnvs()
+      }
+    }
+  )
 
   it('parses URL-encoded bodies as Nest did (extended), keeping the raw bytes', async () => {
     const { server } = harness()

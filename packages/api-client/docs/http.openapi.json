@@ -9360,7 +9360,8 @@
                         "IMPORT_SAVE_FAILED",
                         "IMPORT_PHOTO_INVALID",
                         "IMPORT_KEY_REUSED",
-                        "IMPORT_UNAVAILABLE"
+                        "IMPORT_UNAVAILABLE",
+                        "IMPORT_DRAFT_ENDED"
                       ]
                     }
                   },

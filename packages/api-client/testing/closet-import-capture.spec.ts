@@ -582,25 +582,50 @@ describe('CC-9.2 shared closet import review', () => {
     expect(capture.state).toEqual(closed)
   })
 
-  it('[P0] [9.2-EXPIRE] reports the saved piece and closes when a partial answer lands late', async () => {
+  it.each([
+    {
+      name: 'fails the other piece',
+      rest: [failedRow(jeans.id, 'IMPORT_SAVE_FAILED')],
+    },
+    { name: 'leaves the other piece out', rest: [] },
+  ])(
+    '[P0] [9.2-EXPIRE] keeps the saved piece when a late answer $name',
+    async ({ rest }) => {
+      const { capture, open, fetch, onCommitted, onComplete } = harness()
+      await open(shirt, jeans)
+      await vi.advanceTimersByTimeAsync(lifetime - 1000)
+      const response = deferred<Response>()
+      fetch.mockReturnValueOnce(response.promise)
+      const saving = capture.save()
+      await vi.advanceTimersByTimeAsync(1000)
+
+      response.resolve(answer(savedRow(shirt.id), ...rest))
+      await saving
+      expect(onCommitted).toHaveBeenCalledExactlyOnceWith(
+        garment(shirt.id),
+        'synthetic-bearer'
+      )
+      expect(onComplete).not.toHaveBeenCalled()
+      expect(capture.state).toEqual({ ...closed, error: 'expired' })
+    }
+  )
+
+  it('[P0] [9.2-REVOKE] keeps the saved piece and drops the draft when consent ends between rows', async () => {
     const { capture, open, fetch, onCommitted, onComplete } = harness()
     await open(shirt, jeans)
-    await vi.advanceTimersByTimeAsync(lifetime - 1000)
-    const response = deferred<Response>()
-    fetch.mockReturnValueOnce(response.promise)
-    const saving = capture.save()
-    await vi.advanceTimersByTimeAsync(1000)
-
-    response.resolve(
-      answer(savedRow(shirt.id), failedRow(jeans.id, 'IMPORT_SAVE_FAILED'))
+    fetch.mockResolvedValueOnce(
+      answer(savedRow(shirt.id), failedRow(jeans.id, 'IMPORT_DRAFT_ENDED'))
     )
-    await saving
+    await capture.save()
     expect(onCommitted).toHaveBeenCalledExactlyOnceWith(
       garment(shirt.id),
       'synthetic-bearer'
     )
     expect(onComplete).not.toHaveBeenCalled()
     expect(capture.state).toEqual({ ...closed, error: 'expired' })
+
+    await capture.save()
+    expect(fetch).toHaveBeenCalledTimes(2)
   })
 
   it('[P0] [9.2-EXPIRE] reports the expiry when a save fails after the deadline', async () => {

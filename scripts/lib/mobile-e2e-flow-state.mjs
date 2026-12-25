@@ -462,6 +462,63 @@ export const seedGarmentDeleteTarget = async (prisma, userId) => {
 }
 
 /**
+ * Story CC-9.2: `maestro/garment-capture-flow.yaml` ends with subflows/closet-import-review.yaml,
+ * which first asserts that no imported piece is owned yet. A watchdog retry keeps the garments the
+ * stalled attempt imported, so they go before every attempt.
+ * Learning path Step 128: Review and save imported pieces.
+ * See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-128-review-and-save-imported-pieces
+ */
+export const GARMENT_CAPTURE_FLOW = 'maestro/garment-capture-flow.yaml'
+
+/** The prefix of every import reservation (`CLOSET_IMPORT_RESERVATION_PREFIX` in the API). */
+export const CLOSET_IMPORT_KEY_PREFIX = 'closet-import:'
+
+/** Removes the member's imported garments and leaves every other garment. */
+export const removeImportedGarments = async (prisma, userId) => {
+  if (typeof userId !== 'string' || userId.trim().length === 0) {
+    throw new Error('The closet import flow state requires a member ID')
+  }
+  await prisma.garmentItem.deleteMany({
+    where: {
+      user_id: userId,
+      upload_idempotency_key: { startsWith: CLOSET_IMPORT_KEY_PREFIX },
+    },
+  })
+}
+
+/**
+ * Why an API cannot run the import steps, or undefined when it can. The runner may reuse an API
+ * that was started without CLOSET_IMPORT_FIXTURE=true, and the sheet then has no import entry.
+ *
+ * @param {string} apiBaseUrl
+ * @param {string | undefined} accessToken
+ * @param {typeof fetch} [request]
+ * @returns {Promise<string | undefined>}
+ */
+export const closetImportSourceCause = async (
+  apiBaseUrl,
+  accessToken,
+  request = fetch
+) => {
+  if (!accessToken)
+    return `no member access token to ask ${apiBaseUrl} for its import sources with`
+  let response
+  let body
+  try {
+    response = await request(`${apiBaseUrl}/api/v1/wardrobe/imports/sources`, {
+      headers: { authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(15_000),
+    })
+    body = await response.json()
+  } catch (error) {
+    return `the import sources of ${apiBaseUrl} could not be read (${error instanceof Error ? error.message : String(error)})`
+  }
+  if (response.ok && body?.sources?.some?.((source) => source?.id === 'fixture'))
+    return undefined
+  return `the API at ${apiBaseUrl} has no fixture import source (answered ${response.status}); stop it so this run starts its own, or start it with CLOSET_IMPORT_FIXTURE=true`
+}
+
+/**
  * Story 8.8 (review M4): the flows with per-flow state hooks. A multi-device run calls hooks
  * only for the flows it runs serially on the first device, so every one of these must run
  * there; the premium theme pair also needs one member for both, so the locked flow sees the
@@ -472,6 +529,7 @@ export const FLOW_STATE_HOOKED_FLOWS = Object.freeze([
   USE_MY_LOCATION_FLOW,
   COMMUNITY_COMMENTS_FLOW,
   GARMENT_DELETE_FLOW,
+  GARMENT_CAPTURE_FLOW,
   PREMIUM_THEME_GALLERY_FLOW,
   PREMIUM_THEME_LOCKED_FLOW,
 ])
@@ -538,6 +596,11 @@ export const mobileE2EFlowStateHooks = ({
       seedCommunityCommentsLongRoot(prisma, cleanupComments, longRootTarget),
     after: (prisma) =>
       removeCommunityCommentsLongRoot(prisma, cleanupComments, longRootTarget),
+  },
+  [GARMENT_CAPTURE_FLOW]: {
+    before: (prisma, userId) => removeImportedGarments(prisma, userId),
+    // The final identity cleanup deletes what a passing run imported through the API.
+    after: () => Promise.resolve(),
   },
   [PREMIUM_THEME_GALLERY_FLOW]: {
     before: (prisma, userId) => seedMobileE2EPremiumEntitlement(prisma, userId),

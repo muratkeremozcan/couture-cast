@@ -354,28 +354,32 @@ export class ClosetImportCapture {
       })
       return
     }
-    if (this.isActive(ticket)) this.settle(answer.confirmation.results, answer.token)
+    if (this.isActive(ticket))
+      this.settle(sentIds, answer.confirmation.results, answer.token)
   }
 
-  private settle(results: readonly ClosetImportResult[], token: string) {
+  private settle(
+    sentIds: ReadonlySet<string>,
+    results: readonly ClosetImportResult[],
+    token: string
+  ) {
     const byId = new Map(results.map((result) => [result.id, result]))
     const saved = results.flatMap((result) =>
       result.status === 'saved' ? [result.garment] : []
     )
-    const expired = Date.now() >= this.expiresAt
+    const ended = results.some(
+      (result) => result.status === 'failed' && result.code === 'IMPORT_DRAFT_ENDED'
+    )
+    const expired = ended || Date.now() >= this.expiresAt
     const rows = this.state.rows.map((row): ClosetImportRow => {
       if (row.status !== 'sending') return row
       const result = byId.get(row.id)
       // An answer that leaves a sent row out says nothing about it, so the retry asks again.
       return result ? settledRow(row, result) : { ...row, status: 'unresolved' }
     })
-    const refusedPhoto = rows.some(
-      (row, index) =>
-        row.status === 'editing' && this.state.rows[index]?.status === 'sending'
-    )
+    // Judged by what was sent, because an expired draft no longer holds its rows.
     const complete =
-      saved.length === results.length &&
-      !refusedPhoto &&
+      [...sentIds].every((id) => byId.get(id)?.status === 'saved') &&
       !rows.some(({ status }) => status === 'unresolved' || status === 'failed')
     if (complete) this.reset()
     else if (expired) this.reset(true, 'expired')

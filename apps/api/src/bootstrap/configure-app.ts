@@ -6,6 +6,7 @@ import {
   FLAT_LAY_REVIEW_PATH,
 } from '@couture/api-client/contracts/http'
 import { json, urlencoded, type NextFunction, type Request, type Response } from 'express'
+import { closetImportFixtureOpen } from '../config/closet-import.js'
 import { ApiExceptionFilter } from '../filters/api-exception.filter.js'
 import { bindRequestContext, normalizedRequestRoute } from '../logger/request-context.js'
 import { createRequestLoggerMiddleware } from '../logger/request-logger.middleware.js'
@@ -124,7 +125,10 @@ export function createJsonBodyParser() {
   return function jsonParser(request: Request, response: Response, next: NextFunction) {
     const route = normalizedRequestRoute(request.path)
     if (route === FLAT_LAY_REVIEW_PATH) return next()
-    const parse = parseConfirm.get(route ?? '') ?? parseDefault
+    // This runs before sign-in, so the larger limit exists only while an import source is on.
+    const importClosed =
+      route === CLOSET_IMPORT_CONFIRM_PATH && !closetImportFixtureOpen()
+    const parse = (!importClosed && parseConfirm.get(route ?? '')) || parseDefault
     parse(request, response, (error?: unknown) => {
       if (error === undefined) return next()
       next(
