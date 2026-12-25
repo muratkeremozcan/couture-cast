@@ -168,16 +168,21 @@ async function readFreshPremiumAccess(origin, token, signal, read) {
 /**
  * The client the driver uses. `headers` go on every API call (the preview bypass header) and
  * never to Supabase; `auth` is the project `signup` mints the member's identity on.
+ *
+ * Every call takes its own connection. The driver runs Maestro and adb or simctl synchronously, so
+ * a pooled socket the server closed meanwhile still looks open to the next call, which then fails
+ * with ECONNRESET or EPIPE (Test Store journeys of runs 50783339175 and 51569332487).
  */
-export function journeyApi({ origin, headers = {}, auth, fetchImpl = fetch }) {
-  // The driver blocks its event loop for minutes in adb and Maestro (spawnSync). A pooled
-  // connection the API closed meanwhile still looks open when the loop resumes, so the next
-  // request dies on it (UND_ERR_SOCKET, or ECONNRESET). Every call takes its own connection.
+export function journeyApi({ origin, headers = {}, auth, fetchImpl: send = fetch }) {
+  const fetchImpl = (url, init = {}) => {
+    const fresh = new Headers(init.headers)
+    fresh.set('connection', 'close')
+    return send(url, { ...init, headers: Object.fromEntries(fresh) })
+  }
   const call = (path, { token, method = 'GET', body, redirect } = {}) =>
     fetchImpl(new URL(path, origin), {
       method,
       headers: {
-        connection: 'close',
         ...headers,
         ...(token ? { authorization: `Bearer ${token}` } : {}),
         ...(body ? { 'content-type': 'application/json' } : {}),
@@ -210,7 +215,7 @@ export function journeyApi({ origin, headers = {}, auth, fetchImpl = fetch }) {
           email: syntheticEmail('test-store-'),
           birthdate: '2000-01-15',
           config: auth,
-          headers: { ...headers, connection: 'close' },
+          headers,
           fetchImpl,
         })
       } catch (error) {
