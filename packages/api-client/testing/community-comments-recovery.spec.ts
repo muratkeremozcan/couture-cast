@@ -310,3 +310,110 @@ describe('comments recovery cancellation and focused page ownership', () => {
     expect(state.current('post').submissions).toEqual([own()])
   })
 })
+
+describe('a first thread read that failed is read again once access is verified', () => {
+  const failed = 'community.comments.failed'
+  const reply = page([item('reply', 2)])
+
+  it('reads the notification target again when realtime recovers after the failure', async () => {
+    const { state, transport } = setup()
+    transport.roots.mockRejectedValueOnce('unknown')
+    transport.replies.mockRejectedValueOnce('unknown').mockResolvedValue(reply)
+    const close = state.watchSubmissions('post')
+    await state.loadTarget('post', location)
+    expect(state.current('post').error).toBe(failed)
+    expect(state.current('post').roots).toBeNull()
+
+    state.setRealtimeHealthy(true)
+    await vi.waitFor(() =>
+      expect(state.current('post').replies.get('root')).toEqual(reply)
+    )
+    expect(transport.roots).toHaveBeenLastCalledWith('post', 'root-page')
+    expect(transport.replies).toHaveBeenLastCalledWith('post', 'root', 'reply-page')
+    expect(state.current('post').error).toBeNull()
+    close()
+  })
+
+  it('reads again when only the replies of a reply notification failed', async () => {
+    const { state, transport } = setup()
+    transport.replies.mockRejectedValueOnce('unknown').mockResolvedValue(reply)
+    const close = state.watchSubmissions('post')
+    await state.loadTarget('post', location)
+    expect(state.current('post').roots).toEqual(page())
+    state.setRealtimeHealthy(true)
+    await vi.waitFor(() =>
+      expect(state.current('post').replies.get('root')).toEqual(reply)
+    )
+    expect(state.current('post').error).toBeNull()
+    close()
+  })
+
+  it('reads again when a read begun before the recovery fails after it', async () => {
+    const { state, transport } = setup()
+    const held = deferred<ReturnType<typeof page>>()
+    transport.roots.mockReturnValueOnce(held.promise)
+    const close = state.watchSubmissions('post')
+    const loading = state.load('post')
+    state.setRealtimeHealthy(true)
+    held.reject('unknown')
+    await loading
+    await vi.waitFor(() => expect(state.current('post').roots).toEqual(page()))
+    expect(state.current('post').error).toBeNull()
+    expect(transport.roots).toHaveBeenCalledTimes(2)
+    close()
+  })
+
+  it('reads again at most once per recovery and keeps showing a lasting failure', async () => {
+    const { state, transport } = setup()
+    transport.roots.mockRejectedValue('unknown')
+    const close = state.watchSubmissions('post')
+    await state.load('post')
+    state.setRealtimeHealthy(true)
+    await vi.waitFor(() => expect(transport.roots).toHaveBeenCalledTimes(2))
+    // Every completed catch-up reports health again; only a new recovery may read again.
+    state.setRealtimeHealthy(true)
+    state.setRealtimeHealthy(true)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(transport.roots).toHaveBeenCalledTimes(2)
+    expect(state.current('post').error).toBe(failed)
+    state.setRealtimeHealthy(false)
+    state.setRealtimeHealthy(true)
+    await vi.waitFor(() => expect(transport.roots).toHaveBeenCalledTimes(3))
+    close()
+  })
+
+  it.each(['not_found', 'signed_out', 'disabled', 'rate_limited', 'age_gate'])(
+    'never repeats a read the server refused as %s',
+    async (reason) => {
+      const { state, transport } = setup()
+      transport.roots.mockRejectedValue(reason)
+      const close = state.watchSubmissions('post')
+      await state.load('post')
+      state.setRealtimeHealthy(true)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(transport.roots).toHaveBeenCalledTimes(1)
+      close()
+    }
+  )
+
+  it('leaves a closed thread, a thread that already shows comments and a refreshed one alone', async () => {
+    const { state, transport } = setup()
+    transport.roots.mockRejectedValueOnce('unknown')
+    state.watchSubmissions('post')()
+    await state.load('post')
+    state.setRealtimeHealthy(true)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(transport.roots).toHaveBeenCalledTimes(1)
+
+    state.setRealtimeHealthy(false)
+    const close = state.watchSubmissions('post')
+    transport.roots.mockRejectedValueOnce('unknown')
+    await state.load('post')
+    await state.refresh('post')
+    const reads = transport.roots.mock.calls.length
+    state.setRealtimeHealthy(true)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(transport.roots).toHaveBeenCalledTimes(reads)
+    close()
+  })
+})

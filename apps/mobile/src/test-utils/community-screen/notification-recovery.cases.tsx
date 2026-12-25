@@ -73,6 +73,17 @@ const reply = {
   publicationSequence: 2,
   replyCount: 0,
 }
+const gateUnavailable = () =>
+  HttpResponse.json(
+    {
+      statusCode: 503,
+      error: 'Service Unavailable',
+      code: 'unavailable',
+      retryAfterSeconds: 0,
+      message: 'Access could not be verified.',
+    },
+    { status: 503 }
+  )
 function deferred() {
   let release!: () => void
   const promise = new Promise<void>((resolve) => {
@@ -135,6 +146,8 @@ function journey(
     hidden: false,
     published: false,
     failInsert: false,
+    // How many reads of the thread the gate refuses first, as an overloaded API does.
+    refusedThreadReads: 0,
     holdInsert: undefined as (() => Promise<void>) | undefined,
     notificationCalls: 0,
   }
@@ -223,6 +236,10 @@ function journey(
     }),
     http.get('*/api/v1/community/posts/:postId/comments', ({ request, params }) => {
       rootRequests.push(new URL(request.url))
+      if (state.refusedThreadReads > 0) {
+        state.refusedThreadReads--
+        return gateUnavailable()
+      }
       return state.hidden && params.postId === 'post-a'
         ? errorEnvelope(404, 'Community post not found.')
         : HttpResponse.json({
@@ -650,6 +667,40 @@ export function registerCommunityNotificationRecoveryCases() {
       await waitFor(() =>
         expect(screen.getByRole('button', { name: 'Close comments' })).toBeVisible()
       )
+    } finally {
+      held.release()
+      await Promise.allSettled(f.pending)
+    }
+  })
+
+  // Nightly run 51737975815, iOS "tap --case background": the member returned through a comment
+  // notification while the API was refusing reads as unavailable. The thread stayed on
+  // "Comments could not be updated" although the connection had recovered.
+  it('a notification reply still opens when the gate refuses the first thread read after a resume', async () => {
+    const held = deferred(),
+      handle = recordFocus()
+    const f = journey({
+      live: true,
+      notification: async (call) => {
+        if (call === 1) await held.promise
+      },
+    })
+    notification()
+    try {
+      await render(<CommunityScreen />)
+      await waitFor(() => expect(f.state.notificationCalls).toBe(1))
+      await act(async () => {
+        f.sync().foreground()
+        await f.sync().catchUp()
+      })
+      f.state.refusedThreadReads = 1
+      await act(async () => {
+        held.release()
+        await Promise.allSettled(f.pending)
+      })
+      await exactReplyFocus(handle)
+      expect(f.state.refusedThreadReads).toBe(0)
+      expect(screen.queryByText(i18n.t('community.comments.failed'))).toBeNull()
     } finally {
       held.release()
       await Promise.allSettled(f.pending)

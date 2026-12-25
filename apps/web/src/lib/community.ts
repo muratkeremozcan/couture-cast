@@ -899,17 +899,23 @@ export async function setCommunityReactionFromWeb(
 
 async function commentRequest<T>(
   request: (client: ReturnType<typeof communityCommentsClient>) => Promise<T>,
-  signal?: AbortSignal
+  { signal, read = false }: { signal?: AbortSignal; read?: boolean } = {}
 ): Promise<T> {
   const accessToken = readAccessToken()
-  try {
-    return await request(
+  const attempt = () =>
+    request(
       communityCommentsClient(createWebApiClient({ accessToken }), 'web', {
         signal: signal
           ? AbortSignal.any([signal, AbortSignal.timeout(2000)])
           : AbortSignal.timeout(15000),
       })
     )
+  try {
+    // The read gate's `unavailable` 503 is retryable by contract. A realtime refresh passes
+    // its own signal and deadline and is repeated by the coordinator, so it reads once.
+    return await (read && !signal
+      ? retryOnceWhenCommunityUnavailable(attempt)
+      : attempt())
   } catch (error) {
     throw await communityError(error, 'Unable to update comments.')
   }
@@ -920,7 +926,7 @@ export function communityCommentsRootsFromWeb(
   cursor?: string,
   signal?: AbortSignal
 ) {
-  return commentRequest((client) => client.roots(postId, cursor), signal)
+  return commentRequest((client) => client.roots(postId, cursor), { signal, read: true })
 }
 export function communityCommentsRepliesFromWeb(
   postId: string,
@@ -928,14 +934,20 @@ export function communityCommentsRepliesFromWeb(
   cursor?: string,
   signal?: AbortSignal
 ) {
-  return commentRequest((client) => client.replies(postId, parentId, cursor), signal)
+  return commentRequest((client) => client.replies(postId, parentId, cursor), {
+    signal,
+    read: true,
+  })
 }
 export function communityCommentsSubmissionsFromWeb(
   postId: string,
   cursor?: string,
   signal?: AbortSignal
 ) {
-  return commentRequest((client) => client.submissions(postId, cursor), signal)
+  return commentRequest((client) => client.submissions(postId, cursor), {
+    signal,
+    read: true,
+  })
 }
 export function communityCommentsCreateFromWeb(
   postId: string,

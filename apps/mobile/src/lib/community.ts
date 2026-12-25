@@ -918,11 +918,11 @@ export async function setCommunityReactionFromMobile(
 
 async function commentRequest<T>(
   request: (client: ReturnType<typeof communityCommentsClient>) => Promise<T>,
-  signal?: AbortSignal
+  { signal, read = false }: { signal?: AbortSignal; read?: boolean } = {}
 ): Promise<T> {
   const accessToken = await readAccessToken()
-  try {
-    return await withRequestTimeout(
+  const attempt = () =>
+    withRequestTimeout(
       signal,
       (signal) =>
         request(
@@ -932,6 +932,12 @@ async function commentRequest<T>(
         ),
       signal ? 2000 : undefined
     )
+  try {
+    // The read gate's `unavailable` 503 is retryable by contract. A realtime refresh passes
+    // its own signal and deadline and is repeated by the coordinator, so it reads once.
+    return await (read && !signal
+      ? retryOnceWhenCommunityUnavailable(attempt)
+      : attempt())
   } catch (error) {
     throw await communityError(error, 'Unable to update comments.')
   }
@@ -942,7 +948,7 @@ export function communityCommentsRootsFromMobile(
   cursor?: string,
   signal?: AbortSignal
 ) {
-  return commentRequest((client) => client.roots(postId, cursor), signal)
+  return commentRequest((client) => client.roots(postId, cursor), { signal, read: true })
 }
 export function communityCommentsRepliesFromMobile(
   postId: string,
@@ -950,14 +956,20 @@ export function communityCommentsRepliesFromMobile(
   cursor?: string,
   signal?: AbortSignal
 ) {
-  return commentRequest((client) => client.replies(postId, parentId, cursor), signal)
+  return commentRequest((client) => client.replies(postId, parentId, cursor), {
+    signal,
+    read: true,
+  })
 }
 export function communityCommentsSubmissionsFromMobile(
   postId: string,
   cursor?: string,
   signal?: AbortSignal
 ) {
-  return commentRequest((client) => client.submissions(postId, cursor), signal)
+  return commentRequest((client) => client.submissions(postId, cursor), {
+    signal,
+    read: true,
+  })
 }
 export function communityCommentsCreateFromMobile(
   postId: string,

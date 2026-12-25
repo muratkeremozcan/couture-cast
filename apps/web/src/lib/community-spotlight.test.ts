@@ -9,6 +9,10 @@ import {
 } from '@couture/api-client/contracts/http'
 import { useMswHandlers } from '../test-utils/msw/runtime'
 import {
+  communityCommentsCreateFromWeb,
+  communityCommentsRepliesFromWeb,
+  communityCommentsRootsFromWeb,
+  communityCommentsSubmissionsFromWeb,
   communityFailureReason,
   getCommunityFeedFromWeb,
   getCommunitySpotlightFromWeb,
@@ -89,6 +93,67 @@ describe('City Spotlight web wrappers (Story 6.6)', () => {
     // A gate outage that carries no disabled copy stays a generic, retryable failure.
     expect(communityFailureReason(failure)).toBe('unknown')
     expect(calls.feed).toBe(2)
+  })
+
+  it('a thread read the gate refuses as unavailable is read once more, and nothing else is', async () => {
+    const calls = { roots: 0, replies: 0, submissions: 0, create: 0 }
+    const refusal = () =>
+      HttpResponse.json(
+        {
+          statusCode: 503,
+          code: 'unavailable',
+          retryAfterSeconds: 0,
+          message: 'Access could not be verified.',
+        },
+        { status: 503 }
+      )
+    const threadPage = { items: [], nextCursor: null, snapshot: 1, hasNewer: false }
+    const comments = '/api/v1/community/posts/post-a/comments'
+    useMswHandlers(
+      http.get(comments, () =>
+        calls.roots++ === 0 ? refusal() : HttpResponse.json({ data: threadPage })
+      ),
+      http.get(`${comments}/root/replies`, () => {
+        calls.replies += 1
+        return refusal()
+      }),
+      http.get('/api/v1/community/posts/post-a/comment-submissions', () =>
+        calls.submissions++ === 0
+          ? refusal()
+          : HttpResponse.json({ data: { items: [], nextCursor: null } })
+      ),
+      http.post(comments, () => {
+        calls.create += 1
+        return refusal()
+      })
+    )
+    await expect(communityCommentsRootsFromWeb('post-a')).resolves.toEqual(threadPage)
+    await expect(communityCommentsSubmissionsFromWeb('post-a')).resolves.toMatchObject({
+      items: [],
+    })
+    // A second refusal reaches the member as the ordinary failure.
+    await expect(communityCommentsRepliesFromWeb('post-a', 'root')).rejects.toMatchObject(
+      { httpStatus: 503, reason: 'unknown' }
+    )
+    expect(calls).toEqual({ roots: 2, replies: 2, submissions: 2, create: 0 })
+    // A write is the member's to repeat, and a refresh that owns a deadline has its own cadence.
+    await expect(
+      communityCommentsCreateFromWeb('post-a', {
+        mutationId: '00000000-0000-4000-8000-000000000001',
+        body: 'Layers',
+        parentId: null,
+        locale: 'en-US',
+      })
+    ).rejects.toMatchObject({ httpStatus: 503 })
+    await expect(
+      communityCommentsRepliesFromWeb(
+        'post-a',
+        'root',
+        undefined,
+        new AbortController().signal
+      )
+    ).rejects.toMatchObject({ httpStatus: 503 })
+    expect(calls).toEqual({ roots: 2, replies: 3, submissions: 2, create: 1 })
   })
 
   it('6.6-WEB-011 refuses a response the strict contract does not accept', async () => {
