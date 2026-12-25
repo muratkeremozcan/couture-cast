@@ -26,7 +26,9 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { readInfoPlist } from './ios-release-local-network.mjs'
-import { BOOT_TIMEOUT_MS, settleHostLoad } from './native-ios-startup-probe.mjs'
+import { simulatorCommandRecorder } from './native-ios-command-evidence.mjs'
+import { BOOT_TIMEOUT_MS } from './native-ios-startup-probe.mjs'
+import { settleSimulator } from './story65-native-journeys.mjs'
 import {
   bootedDeviceEvidence,
   latestIos27,
@@ -179,6 +181,19 @@ export function sceneDelegateOf(plist) {
 }
 
 /**
+ * Stops the booted simulator's widgets and background services, then waits for the host load. Without
+ * the first part the load rose through the whole wait (proof run 51795789064). The raw command
+ * output stays in a private directory, outside the uploaded evidence.
+ */
+export function quietAndSettle(
+  device,
+  { recorder = simulatorCommandRecorder, ...options } = {}
+) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-ios-launch-'))
+  return settleSimulator(device, { execute: recorder(directory), ...options })
+}
+
+/**
  * `io` replaces the commands and the host wait in tests. The host settles before anything is asked
  * of the booted simulator: right after a boot, `xcodebuild -version` itself passed its three
  * minutes and failed the nightlies 49672624197 and 51772314302.
@@ -187,7 +202,7 @@ export async function launchRelease(
   { app, appId, out, report },
   {
     run: execute = run,
-    settle = settleHostLoad,
+    settle = quietAndSettle,
     evidence = bootedDeviceEvidence,
     openFirstScreen = flow,
     wait = pause,
@@ -223,7 +238,7 @@ export async function launchRelease(
   try {
     sim(['boot', device])
     sim(['bootstatus', device, '-b'], BOOT_TIMEOUT_MS)
-    report.hostLoad = await settle()
+    report.hostLoad = await settle(device)
     report.environment = evidence({
       device,
       run: (binary, args) => execute(binary, args, { timeout: remaining(180_000) }),

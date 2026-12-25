@@ -7,12 +7,14 @@
 // watch sync, on the shape `xcrun simctl list runtimes --json` prints.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import os from 'node:os'
 import { describe, test } from 'node:test'
 import { parse } from 'yaml'
 import {
   LAUNCH_TIMEOUT,
   deviceTypeFor,
   launchRelease,
+  quietAndSettle,
   newestWatchRuntime,
   pairAlreadyActive,
   sceneDelegateOf,
@@ -139,7 +141,8 @@ describe('the Release launch on the latest iOS', () => {
         if (name === 'spawn') return running ? `42\t0\tUIKitApplication:${appId}[1]` : ''
         return 'Xcode 27.2\nBuild version 27B52\n'
       },
-      settle: async () => {
+      settle: async (device) => {
+        assert.equal(device, 'owned-device')
         events.push({ name: 'settle' })
         if (settleMs) t.mock.timers.tick(settleMs)
         return { outcome: 'settled' }
@@ -201,6 +204,35 @@ describe('the Release launch on the latest iOS', () => {
       BOOT_TIMEOUT_MS
     )
     assert.equal(report.firstScreen, true)
+  })
+
+  // Proof run 51795789064 waited out the whole cap while the load rose from 361 to 635. The Story
+  // 6.5 lane stops the background services first, and its load fell below 80 in about 3 minutes.
+  test('stops the background services before it waits, and keeps their raw output private', async (t) => {
+    const order = []
+    let recorded
+    const result = await quietAndSettle('owned-device', {
+      quiet: (device, execute) => {
+        order.push(`quiet ${device}`)
+        assert.equal(typeof execute, 'function')
+        return { stopped: [] }
+      },
+      settle: async () => {
+        order.push('settle')
+        return { outcome: 'settled' }
+      },
+      recorder: (directory) => {
+        recorded = directory
+        return () => ({ stdout: '' })
+      },
+    })
+    t.after(() => fs.rmSync(recorded, { recursive: true, force: true }))
+    assert.deepEqual(order, ['quiet owned-device', 'settle'])
+    assert.deepEqual(result, { outcome: 'settled' })
+    assert.ok(
+      recorded.startsWith(fs.realpathSync(os.tmpdir())) ||
+        recorded.startsWith(os.tmpdir())
+    )
   })
 
   test('fails when the app stops after its first screen, and still deletes the simulator', async (t) => {
