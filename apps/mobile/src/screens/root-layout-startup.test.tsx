@@ -190,7 +190,10 @@ vi.mock('@/src/analytics/mobile-analytics', () => ({
 vi.mock('@/src/analytics/track-events', () => ({
   trackMobileAlertReceived: () => undefined,
 }))
-vi.mock('@/src/lib/i18n', () => ({ initI18n: () => layout.initializeLanguage() }))
+vi.mock('@/src/lib/i18n', () => ({
+  default: { language: 'en-US' },
+  initI18n: () => layout.initializeLanguage(),
+}))
 vi.mock('@/src/lib/display-preferences', async (importOriginal) => {
   const actual = await importOriginal<typeof DisplayPreferencesModule>()
   return {

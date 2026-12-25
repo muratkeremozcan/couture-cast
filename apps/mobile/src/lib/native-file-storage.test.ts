@@ -29,10 +29,14 @@ vi.mock('./widget-share', () => ({ shareWidgetData: nativeStorage.shareWidgetDat
 import {
   clearRitualMemoryCache,
   readLatestRitualCache,
+  ritualCacheOwner,
   saveRitualCache,
   withoutShopThisLook,
 } from './ritual-cache'
 import { getSavedSettings, saveSettings } from './settings-storage'
+
+// Only the person on this phone reaches the widgets; here nobody is signed in.
+const OWNER = ritualCacheOwner(null)
 
 describe('native file storage', () => {
   beforeEach(() => {
@@ -50,10 +54,10 @@ describe('native file storage', () => {
     // what comes back out is the payload minus every `shopThisLook`.
     const persisted = { data: withoutShopThisLook(mockRitualResponse), timestamp: 100 }
 
-    await saveRitualCache('user-1', 'en-US', entry)
+    await saveRitualCache(OWNER, 'en-US', entry)
     clearRitualMemoryCache()
 
-    await expect(readLatestRitualCache('user-1', 'en-US')).resolves.toEqual(persisted)
+    await expect(readLatestRitualCache(OWNER, 'en-US')).resolves.toEqual(persisted)
     expect(nativeStorage.fileSystem.writeAsStringAsync).toHaveBeenCalledTimes(2)
     expect(nativeStorage.shareWidgetData).toHaveBeenCalledOnce()
   })
@@ -65,10 +69,10 @@ describe('native file storage', () => {
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     nativeStorage.shareWidgetData.mockRejectedValueOnce(publicationError)
 
-    await expect(saveRitualCache('user-1', 'en-US', entry)).rejects.toBe(publicationError)
+    await expect(saveRitualCache(OWNER, 'en-US', entry)).rejects.toBe(publicationError)
     clearRitualMemoryCache()
 
-    await expect(readLatestRitualCache('user-1', 'en-US')).resolves.toEqual(persisted)
+    await expect(readLatestRitualCache(OWNER, 'en-US')).resolves.toEqual(persisted)
     expect(warning).toHaveBeenCalledWith(
       '[RitualCache] Durable cache saved, but widget publication failed',
       publicationError
