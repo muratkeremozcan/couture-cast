@@ -44,6 +44,7 @@
     "format": "npm run prettier:ci -- --write \"**/*.{ts,tsx,mts,js,mjs,cjs,json,md}\"",
     "lint:staged": "lint-staged",
     "test": "npm run --workspaces test",
+    "test:scripts": "node scripts/ci/node-test-gate.mjs --checkout",
     "test:coverage": "node scripts/run-workspace-test-coverage.mjs",
     "start:web": "npm run build --workspace web && npm run start --workspace web -- --hostname 127.0.0.1 --port 3005",
     "start:api": "npm run db:generate && node scripts/prisma-migrate-deploy.mjs && cross-env PORT=4000 npm run start:dev --workspace api",

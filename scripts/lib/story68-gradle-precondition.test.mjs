@@ -7,6 +7,7 @@ import test from 'node:test'
 import {
   GRADLE_WRAPPER_PRECONDITION,
   gradleRunLog,
+  gradleWrapperSkip,
   requireGradleWrapper,
 } from './story68-gradle-precondition.mjs'
 
@@ -22,7 +23,7 @@ test('a missing generated wrapper fails with the named precondition, the prebuil
     (error) => {
       assert.match(error.message, new RegExp(`^${GRADLE_WRAPPER_PRECONDITION}:`))
       assert.match(error.message, /\/repo\/apps\/mobile\/android\/gradlew/)
-      assert.match(error.message, /prebuild --platform android/)
+      assert.match(error.message, /expo prebuild --platform android --no-install/)
       assert.match(error.message, /Temurin 21/)
       assert.match(error.message, /JAVA_HOME is \/jdk-23/)
       return true
@@ -36,6 +37,16 @@ test('a missing generated wrapper fails with the named precondition, the prebuil
 
 test('an existing wrapper passes without touching the JDK', () => {
   assert.doesNotThrow(() => requireGradleWrapper(wrapper, { exists: () => true }))
+})
+
+test('only a local checkout without the wrapper skips, and the reason names the prebuild', () => {
+  const missing = { exists: () => false }
+  assert.match(
+    gradleWrapperSkip(wrapper, { ...missing, env: {} }),
+    /expo prebuild --platform android --no-install/
+  )
+  assert.equal(gradleWrapperSkip(wrapper, { ...missing, env: { CI: 'true' } }), false)
+  assert.equal(gradleWrapperSkip(wrapper, { exists: () => true, env: {} }), false)
 })
 
 test('undefined or non-string stdout or stderr is named instead of becoming NaN', () => {

@@ -42,6 +42,7 @@
     "plugins": [
       "./plugins/with-font-scale-config-changes",
       "./plugins/with-minified-debuggable",
+      "./plugins/with-dev-launcher-main-intent",
       "expo-router",
       [
         "expo-build-properties",

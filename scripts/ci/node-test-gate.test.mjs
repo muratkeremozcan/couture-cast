@@ -12,6 +12,7 @@ import {
   assertNodeTestGate,
   backgroundDirectory,
   backgroundSuites,
+  checkoutPlan,
   collectBackgroundSuites,
   coverageProblems,
   discoverTestFiles,
@@ -1574,7 +1575,7 @@ describe('local mode', () => {
     )
     assert.match(
       plan.missing.find(({ need }) => need === 'prebuild').how,
-      /run-story68-native\.mjs prebuild --platform android/
+      /expo prebuild --platform android --no-install/
     )
     assert.match(
       plan.missing.find(({ need }) => need === 'runtime').how,
@@ -1595,6 +1596,40 @@ describe('local mode', () => {
     assert.deepEqual(
       plan.suites.map(({ suite, runner }) => `${suite}:${runner}`),
       ['plain:node', 'native:node', 'harness:node', 'vitest:vitest']
+    )
+  })
+
+  test('a checkout run skips suites without their setup and names it, but never in CI', () => {
+    const root = rootWith(['node_modules/.package-lock.json'])
+    const plan = checkoutPlan({ root, manifest, env: {} })
+    assert.deepEqual(
+      plan.run.map(({ suite }) => suite),
+      ['plain', 'harness']
+    )
+    assert.deepEqual(
+      plan.skipped.map(({ suite, need }) => `${suite}:${need}`),
+      ['native:prebuild', 'vitest:runtime']
+    )
+    assert.throws(
+      () => checkoutPlan({ root, manifest, env: { CI: 'true' } }),
+      /node_test_gate_checkout: CI must run every suite/
+    )
+  })
+
+  test('a checkout run still stops on a missing install or command', () => {
+    assert.throws(
+      () => checkoutPlan({ root: rootWith([]), manifest, env: {} }),
+      /plain needs install: npm ci/
+    )
+    assert.throws(
+      () =>
+        checkoutPlan({
+          root: rootWith(['node_modules/.package-lock.json']),
+          manifest: { ...manifest, suites: { 'native-harness': 'discover' } },
+          hasCommand: () => false,
+          env: {},
+        }),
+      /native-harness needs jq/
     )
   })
 
@@ -1666,6 +1701,7 @@ describe('local mode preflight (PR 212 review)', () => {
       'scripts/ci/node-test-gate-reporter.mjs',
       'scripts/ci/workflow-step-shadowing.mjs',
       'scripts/ci/node-test-suites.json',
+      'scripts/lib/story68-gradle-precondition.mjs',
     ])
       copy(file)
     const result = spawnSync(

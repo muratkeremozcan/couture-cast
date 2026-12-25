@@ -18043,6 +18043,19 @@ The [plugin test](../../apps/mobile/plugins/with-minified-debuggable.test.js) ch
 generated Kotlin and Gradle configuration and verifies the transform is idempotent. The
 startup fix leaves the installed non-debuggable Release memory and retention gates in force.
 
+### Cold notification tap in development builds
+
+Since SDK 55 the development launcher starts the loaded app with an intent that has no action.
+Android keeps that intent for the task, so after process death a notification tap recreated the
+activity with it and the launcher stayed on its home screen. The Story 6.5 cold tap was red from
+the SDK 55 merge until the
+[debug-only plugin](../../apps/mobile/plugins/with-dev-launcher-main-intent.js) set `ACTION_MAIN`
+again.
+
+The [plugin test](../../apps/mobile/plugins/with-dev-launcher-main-intent.test.js) compares two
+complete Android prebuilds and allows changes only in development source sets, so no Release
+input changes. The Story 6.5 Android lane proves the tap itself.
+
 ## Step 123: Make native nightly failures actionable
 
 User/business impact:
