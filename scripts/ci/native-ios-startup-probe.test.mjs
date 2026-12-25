@@ -82,6 +82,7 @@ test('the native-flow mode installs the real client before gating and retains th
       'boot-device',
       'bootstatus',
       'after-simulator-boot',
+      'host-load',
       'install-client',
       'gate',
       'host-load',
@@ -199,7 +200,9 @@ test('each step cap on a simulator boot holds the boot, install and settle budge
     )
   assert.ok(capped.length >= 2)
   const budget =
-    BOOT_TIMEOUT_MS + INSTALL_CLIENT_TIMEOUT_MS + HOST_LOAD_POLICY.maxWaitSeconds * 1000
+    BOOT_TIMEOUT_MS +
+    INSTALL_CLIENT_TIMEOUT_MS +
+    2 * HOST_LOAD_POLICY.maxWaitSeconds * 1000
   for (const step of capped)
     assert.ok(step['timeout-minutes'] * 60_000 > budget, step.name)
 })

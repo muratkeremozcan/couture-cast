@@ -376,7 +376,7 @@ jobs:
       - name: Boot the owned latest-runtime iPad with this head's scanned client
         id: ipad_boot
         if: ${{ !cancelled() && inputs.ipad-evidence && steps.ipad_xcodegen.outcome == 'success' }}
-        timeout-minutes: 25
+        timeout-minutes: 30
         run: node scripts/ci/native-ios-startup-probe.mjs --for-native-flow --ipad-evidence
       - name: Capture the iPad scene and share popover
         id: ipad_proof
@@ -1777,7 +1777,7 @@ jobs:
         run: node scripts/maestro-install.mjs
       - name: Boot an empty simulator on the selected latest runtime
         id: store_simulator
-        timeout-minutes: 25
+        timeout-minutes: 30
         run: node scripts/ci/native-ios-startup-probe.mjs --for-native-flow --boot-only
       - name: Purchase on SDK 57 and over-install SDK 58
         id: store_upgrade

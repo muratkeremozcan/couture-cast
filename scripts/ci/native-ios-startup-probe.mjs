@@ -170,10 +170,14 @@ export async function finishOwnedStartup({
     })
     snapshot('siri-preference-readback', afterBoot)
     snapshot('after-simulator-boot')
-    if (prepareForFlow && appPath !== null)
+    if (prepareForFlow && appPath !== null) {
+      // Run 51734273391: right after the boot even ps timed out, and the install spent its whole
+      // budget starved. The install waits for the host too.
+      await settleHost()
       command('install-client', 'xcrun', ['simctl', 'install', device, appPath], {
         timeout: INSTALL_CLIENT_TIMEOUT_MS,
       })
+    }
     await quiesce(device, command)
     if (prepareForFlow) await settleHost()
     snapshot('before-first-flow')
