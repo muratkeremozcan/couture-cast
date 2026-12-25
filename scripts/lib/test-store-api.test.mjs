@@ -1,6 +1,7 @@
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
 import assert from 'node:assert/strict'
+import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
@@ -612,4 +613,31 @@ test('HTTP or unhealthy local failures and mutation or preview socket closes do 
     assert.equal(events.filter(({ route }) => route === LOCAL_ACCESS).length, 1)
     assert.equal(events.filter(({ route }) => route === LOCAL_HEALTH).length, 0)
   })
+})
+
+test('a read after a synchronous device step does not use a socket the server closed meanwhile', async (t) => {
+  // The server is another process: the blocked driver below must not keep it from closing.
+  const server = spawn(
+    process.execPath,
+    [
+      '-e',
+      `const server = require('node:http').createServer((request, response) =>
+        response.end(JSON.stringify({ data: { premium: false, source: 'none' } })))
+      server.keepAliveTimeout = 3000
+      server.listen(0, '127.0.0.1', () => console.log(server.address().port))`,
+    ],
+    { stdio: ['ignore', 'pipe', 'inherit'] }
+  )
+  t.after(() => server.kill())
+  const port = await new Promise((resolve) =>
+    server.stdout.once('data', (chunk) => resolve(Number(chunk)))
+  )
+  const origin = `http://127.0.0.1:${port}`
+  const api = journeyApi({ origin })
+  for (let step = 0; step < 2; step += 1) {
+    const state = await serverStateWithDiagnostics(api, HOST_TOKEN, origin)
+    assert.deepEqual(state.access, { premium: false, source: 'none' })
+    assert.equal(state.hostServerStateRecovery, undefined)
+    if (step === 0) spawnSync('sleep', ['5'])
+  }
 })
