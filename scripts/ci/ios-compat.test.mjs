@@ -20,7 +20,7 @@ import {
   sceneDelegateOf,
   syncedPayload,
 } from './ios-compat.mjs'
-import { BOOT_TIMEOUT_MS } from './native-ios-startup-probe.mjs'
+import { BOOT_TIMEOUT_MS, HOST_LOAD_POLICY } from './native-ios-startup-probe.mjs'
 
 const iphone = {
   identifier: 'com.apple.CoreSimulator.SimDeviceType.iPhone-14',
@@ -229,10 +229,41 @@ describe('the Release launch on the latest iOS', () => {
     t.after(() => fs.rmSync(recorded, { recursive: true, force: true }))
     assert.deepEqual(order, ['quiet owned-device', 'settle'])
     assert.deepEqual(result, { outcome: 'settled' })
-    assert.ok(
-      recorded.startsWith(fs.realpathSync(os.tmpdir())) ||
-        recorded.startsWith(os.tmpdir())
+    assert.ok(recorded.startsWith(os.tmpdir()))
+  })
+
+  test('quieting and the wait get only the time left before the launch deadline', async (t) => {
+    const timeouts = []
+    const waits = []
+    const io = (budget) => ({
+      recorder: (directory) => {
+        t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
+        return (_operation, _binary, _args, { timeout }) => timeouts.push(timeout)
+      },
+      quiet: (_device, execute) => {
+        execute('list-services', 'xcrun', [], { fatal: false })
+        execute('stop-widgets', 'kill', [], { timeout: 5_000 })
+      },
+      settle: async ({ policy }) => waits.push(policy.maxWaitSeconds),
+      remaining: (limit) => {
+        if (budget <= 0) throw new Error('ios_launch_deadline')
+        return Math.min(limit, budget)
+      },
+    })
+    await quietAndSettle('owned', io(40_000))
+    assert.deepEqual(timeouts, [40_000, 5_000])
+    assert.deepEqual(waits, [40])
+
+    await quietAndSettle('owned', io(9_000_000))
+    assert.deepEqual(timeouts.slice(2), [60_000, 5_000])
+    assert.equal(waits[1], HOST_LOAD_POLICY.maxWaitSeconds)
+
+    // A spent deadline ends the launch; it never starts another full wait.
+    await assert.rejects(
+      async () => quietAndSettle('owned', io(0)),
+      /ios_launch_deadline/
     )
+    assert.equal(waits.length, 2)
   })
 
   test('fails when the app stops after its first screen, and still deletes the simulator', async (t) => {

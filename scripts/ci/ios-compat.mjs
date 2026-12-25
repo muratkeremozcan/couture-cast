@@ -27,7 +27,11 @@ import { spawnSync } from 'node:child_process'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { readInfoPlist } from './ios-release-local-network.mjs'
 import { simulatorCommandRecorder } from './native-ios-command-evidence.mjs'
-import { BOOT_TIMEOUT_MS } from './native-ios-startup-probe.mjs'
+import {
+  BOOT_TIMEOUT_MS,
+  HOST_LOAD_POLICY,
+  settleHostLoad,
+} from './native-ios-startup-probe.mjs'
 import { settleSimulator } from './story65-native-journeys.mjs'
 import {
   bootedDeviceEvidence,
@@ -183,14 +187,32 @@ export function sceneDelegateOf(plist) {
 /**
  * Stops the booted simulator's widgets and background services, then waits for the host load. Without
  * the first part the load rose through the whole wait (proof run 51795789064). The raw command
- * output stays in a private directory, outside the uploaded evidence.
+ * output stays in a private directory, outside the uploaded evidence. `remaining` caps every command
+ * and the wait at the time left before the launch deadline.
  */
 export function quietAndSettle(
   device,
-  { recorder = simulatorCommandRecorder, ...options } = {}
+  {
+    remaining = (limit) => limit,
+    recorder = simulatorCommandRecorder,
+    settle = settleHostLoad,
+    ...options
+  } = {}
 ) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-ios-launch-'))
-  return settleSimulator(device, { execute: recorder(directory), ...options })
+  const record = recorder(directory)
+  return settleSimulator(device, {
+    execute: (operation, binary, args, { timeout = 60_000, ...rest } = {}) =>
+      record(operation, binary, args, { ...rest, timeout: remaining(timeout) }),
+    settle: () =>
+      settle({
+        policy: {
+          ...HOST_LOAD_POLICY,
+          maxWaitSeconds: remaining(HOST_LOAD_POLICY.maxWaitSeconds * 1000) / 1000,
+        },
+      }),
+    ...options,
+  })
 }
 
 /**
@@ -238,7 +260,7 @@ export async function launchRelease(
   try {
     sim(['boot', device])
     sim(['bootstatus', device, '-b'], BOOT_TIMEOUT_MS)
-    report.hostLoad = await settle(device)
+    report.hostLoad = await settle(device, { remaining })
     report.environment = evidence({
       device,
       run: (binary, args) => execute(binary, args, { timeout: remaining(180_000) }),
