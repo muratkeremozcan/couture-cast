@@ -13,6 +13,11 @@
 
 import * as runtime from '../runtime'
 import type {
+  ClosetImportConfirmation,
+  ClosetImportReview,
+  ClosetImportReviewInput,
+  ClosetImportSelection,
+  ClosetImportSources,
   ClosetInsightsResponse,
   CommitSilhouettePhotoInput,
   CreateGarmentItemInput,
@@ -177,6 +182,10 @@ export interface ApiV1WardrobeUploadUrlPostRequest {
   createGarmentUploadUrlInput: CreateGarmentUploadUrlInput
 }
 
+export interface ConfirmClosetImportRequest {
+  closetImportSelection: ClosetImportSelection
+}
+
 export interface ConfirmFlatLayRequest {
   flatLaySelection: FlatLaySelection
 }
@@ -192,6 +201,10 @@ export interface GetWearLogStatusRequest {
 
 export interface LogWearRequest {
   wearLogInput: WearLogInput
+}
+
+export interface ReviewClosetImportRequest {
+  closetImportReviewInput: ClosetImportReviewInput
 }
 
 export interface ReviewFlatLayRequest {
@@ -2142,6 +2155,69 @@ export class WardrobeApi extends runtime.BaseAPI {
   }
 
   /**
+   * Creates request options for confirmClosetImport without sending the request
+   */
+  async confirmClosetImportRequestOpts(
+    requestParameters: ConfirmClosetImportRequest
+  ): Promise<runtime.RequestOpts> {
+    if (requestParameters['closetImportSelection'] == null) {
+      throw new runtime.RequiredError(
+        'closetImportSelection',
+        'Required parameter "closetImportSelection" was null or undefined when calling confirmClosetImport().'
+      )
+    }
+
+    const queryParameters: any = {}
+
+    const headerParameters: runtime.HTTPHeaders = {}
+
+    headerParameters['Content-Type'] = 'application/json'
+
+    if (this.configuration && this.configuration.accessToken) {
+      const token = this.configuration.accessToken
+      const tokenString = await token('bearerAuth', [])
+
+      if (tokenString) {
+        headerParameters['Authorization'] = `Bearer ${tokenString}`
+      }
+    }
+
+    let urlPath = `/api/v1/wardrobe/imports/confirm`
+
+    return {
+      path: urlPath,
+      method: 'POST',
+      headers: headerParameters,
+      query: queryParameters,
+      body: requestParameters['closetImportSelection'],
+    }
+  }
+
+  /**
+   * Save the kept pieces and report the outcome of each
+   */
+  async confirmClosetImportRaw(
+    requestParameters: ConfirmClosetImportRequest,
+    initOverrides?: RequestInit | runtime.InitOverrideFunction
+  ): Promise<runtime.ApiResponse<ClosetImportConfirmation>> {
+    const requestOptions = await this.confirmClosetImportRequestOpts(requestParameters)
+    const response = await this.request(requestOptions, initOverrides)
+
+    return new runtime.JSONApiResponse(response)
+  }
+
+  /**
+   * Save the kept pieces and report the outcome of each
+   */
+  async confirmClosetImport(
+    requestParameters: ConfirmClosetImportRequest,
+    initOverrides?: RequestInit | runtime.InitOverrideFunction
+  ): Promise<ClosetImportConfirmation> {
+    const response = await this.confirmClosetImportRaw(requestParameters, initOverrides)
+    return await response.value()
+  }
+
+  /**
    * Creates request options for confirmFlatLay without sending the request
    */
   async confirmFlatLayRequestOpts(
@@ -2336,6 +2412,55 @@ export class WardrobeApi extends runtime.BaseAPI {
   }
 
   /**
+   * Creates request options for listClosetImportSources without sending the request
+   */
+  async listClosetImportSourcesRequestOpts(): Promise<runtime.RequestOpts> {
+    const queryParameters: any = {}
+
+    const headerParameters: runtime.HTTPHeaders = {}
+
+    if (this.configuration && this.configuration.accessToken) {
+      const token = this.configuration.accessToken
+      const tokenString = await token('bearerAuth', [])
+
+      if (tokenString) {
+        headerParameters['Authorization'] = `Bearer ${tokenString}`
+      }
+    }
+
+    let urlPath = `/api/v1/wardrobe/imports/sources`
+
+    return {
+      path: urlPath,
+      method: 'GET',
+      headers: headerParameters,
+      query: queryParameters,
+    }
+  }
+
+  /**
+   * List the import sources open to this member
+   */
+  async listClosetImportSourcesRaw(
+    initOverrides?: RequestInit | runtime.InitOverrideFunction
+  ): Promise<runtime.ApiResponse<ClosetImportSources>> {
+    const requestOptions = await this.listClosetImportSourcesRequestOpts()
+    const response = await this.request(requestOptions, initOverrides)
+
+    return new runtime.JSONApiResponse(response)
+  }
+
+  /**
+   * List the import sources open to this member
+   */
+  async listClosetImportSources(
+    initOverrides?: RequestInit | runtime.InitOverrideFunction
+  ): Promise<ClosetImportSources> {
+    const response = await this.listClosetImportSourcesRaw(initOverrides)
+    return await response.value()
+  }
+
+  /**
    * Creates request options for logWear without sending the request
    */
   async logWearRequestOpts(
@@ -2395,6 +2520,69 @@ export class WardrobeApi extends runtime.BaseAPI {
     initOverrides?: RequestInit | runtime.InitOverrideFunction
   ): Promise<WearLogResponse> {
     const response = await this.logWearRaw(requestParameters, initOverrides)
+    return await response.value()
+  }
+
+  /**
+   * Creates request options for reviewClosetImport without sending the request
+   */
+  async reviewClosetImportRequestOpts(
+    requestParameters: ReviewClosetImportRequest
+  ): Promise<runtime.RequestOpts> {
+    if (requestParameters['closetImportReviewInput'] == null) {
+      throw new runtime.RequiredError(
+        'closetImportReviewInput',
+        'Required parameter "closetImportReviewInput" was null or undefined when calling reviewClosetImport().'
+      )
+    }
+
+    const queryParameters: any = {}
+
+    const headerParameters: runtime.HTTPHeaders = {}
+
+    headerParameters['Content-Type'] = 'application/json'
+
+    if (this.configuration && this.configuration.accessToken) {
+      const token = this.configuration.accessToken
+      const tokenString = await token('bearerAuth', [])
+
+      if (tokenString) {
+        headerParameters['Authorization'] = `Bearer ${tokenString}`
+      }
+    }
+
+    let urlPath = `/api/v1/wardrobe/imports/review`
+
+    return {
+      path: urlPath,
+      method: 'POST',
+      headers: headerParameters,
+      query: queryParameters,
+      body: requestParameters['closetImportReviewInput'],
+    }
+  }
+
+  /**
+   * Return the pieces of one import source for review
+   */
+  async reviewClosetImportRaw(
+    requestParameters: ReviewClosetImportRequest,
+    initOverrides?: RequestInit | runtime.InitOverrideFunction
+  ): Promise<runtime.ApiResponse<ClosetImportReview>> {
+    const requestOptions = await this.reviewClosetImportRequestOpts(requestParameters)
+    const response = await this.request(requestOptions, initOverrides)
+
+    return new runtime.JSONApiResponse(response)
+  }
+
+  /**
+   * Return the pieces of one import source for review
+   */
+  async reviewClosetImport(
+    requestParameters: ReviewClosetImportRequest,
+    initOverrides?: RequestInit | runtime.InitOverrideFunction
+  ): Promise<ClosetImportReview> {
+    const response = await this.reviewClosetImportRaw(requestParameters, initOverrides)
     return await response.value()
   }
 

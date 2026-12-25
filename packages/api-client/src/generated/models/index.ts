@@ -3102,6 +3102,378 @@ export type ClimateBand = (typeof ClimateBand)[keyof typeof ClimateBand]
 /**
  *
  * @export
+ * @interface ClosetImportConfirmation
+ */
+export interface ClosetImportConfirmation {
+  /**
+   *
+   * @type {Array<ClosetImportConfirmationResultsInner>}
+   * @memberof ClosetImportConfirmation
+   */
+  results: Array<ClosetImportConfirmationResultsInner>
+}
+/**
+ * @type ClosetImportConfirmationResultsInner
+ *
+ * @export
+ */
+export type ClosetImportConfirmationResultsInner =
+  | ClosetImportConfirmationResultsInnerOneOf
+  | ClosetImportConfirmationResultsInnerOneOf1
+  | ClosetImportConfirmationResultsInnerOneOf2
+/**
+ *
+ * @export
+ * @interface ClosetImportConfirmationResultsInnerOneOf
+ */
+export interface ClosetImportConfirmationResultsInnerOneOf {
+  /**
+   *
+   * @type {string}
+   * @memberof ClosetImportConfirmationResultsInnerOneOf
+   */
+  id: string
+  /**
+   *
+   * @type {ClosetImportConfirmationResultsInnerOneOfStatusEnum}
+   * @memberof ClosetImportConfirmationResultsInnerOneOf
+   */
+  status: ClosetImportConfirmationResultsInnerOneOfStatusEnum
+  /**
+   *
+   * @type {GarmentListResponseDataInner}
+   * @memberof ClosetImportConfirmationResultsInnerOneOf
+   */
+  garment: GarmentListResponseDataInner
+}
+
+/**
+ * @export
+ */
+export const ClosetImportConfirmationResultsInnerOneOfStatusEnum = {
+  saved: 'saved',
+} as const
+export type ClosetImportConfirmationResultsInnerOneOfStatusEnum =
+  (typeof ClosetImportConfirmationResultsInnerOneOfStatusEnum)[keyof typeof ClosetImportConfirmationResultsInnerOneOfStatusEnum]
+
+/**
+ *
+ * @export
+ * @interface ClosetImportConfirmationResultsInnerOneOf1
+ */
+export interface ClosetImportConfirmationResultsInnerOneOf1 {
+  /**
+   *
+   * @type {string}
+   * @memberof ClosetImportConfirmationResultsInnerOneOf1
+   */
+  id: string
+  /**
+   *
+   * @type {ClosetImportConfirmationResultsInnerOneOf1StatusEnum}
+   * @memberof ClosetImportConfirmationResultsInnerOneOf1
+   */
+  status: ClosetImportConfirmationResultsInnerOneOf1StatusEnum
+}
+
+/**
+ * @export
+ */
+export const ClosetImportConfirmationResultsInnerOneOf1StatusEnum = {
+  in_progress: 'in_progress',
+} as const
+export type ClosetImportConfirmationResultsInnerOneOf1StatusEnum =
+  (typeof ClosetImportConfirmationResultsInnerOneOf1StatusEnum)[keyof typeof ClosetImportConfirmationResultsInnerOneOf1StatusEnum]
+
+/**
+ *
+ * @export
+ * @interface ClosetImportConfirmationResultsInnerOneOf2
+ */
+export interface ClosetImportConfirmationResultsInnerOneOf2 {
+  /**
+   *
+   * @type {string}
+   * @memberof ClosetImportConfirmationResultsInnerOneOf2
+   */
+  id: string
+  /**
+   *
+   * @type {ClosetImportConfirmationResultsInnerOneOf2StatusEnum}
+   * @memberof ClosetImportConfirmationResultsInnerOneOf2
+   */
+  status: ClosetImportConfirmationResultsInnerOneOf2StatusEnum
+  /**
+   *
+   * @type {ClosetImportConfirmationResultsInnerOneOf2CodeEnum}
+   * @memberof ClosetImportConfirmationResultsInnerOneOf2
+   */
+  code: ClosetImportConfirmationResultsInnerOneOf2CodeEnum
+}
+
+/**
+ * @export
+ */
+export const ClosetImportConfirmationResultsInnerOneOf2StatusEnum = {
+  failed: 'failed',
+} as const
+export type ClosetImportConfirmationResultsInnerOneOf2StatusEnum =
+  (typeof ClosetImportConfirmationResultsInnerOneOf2StatusEnum)[keyof typeof ClosetImportConfirmationResultsInnerOneOf2StatusEnum]
+
+/**
+ * @export
+ */
+export const ClosetImportConfirmationResultsInnerOneOf2CodeEnum = {
+  IMPORT_SAVE_FAILED: 'IMPORT_SAVE_FAILED',
+  IMPORT_PHOTO_INVALID: 'IMPORT_PHOTO_INVALID',
+  IMPORT_KEY_REUSED: 'IMPORT_KEY_REUSED',
+  IMPORT_UNAVAILABLE: 'IMPORT_UNAVAILABLE',
+  IMPORT_DRAFT_ENDED: 'IMPORT_DRAFT_ENDED',
+} as const
+export type ClosetImportConfirmationResultsInnerOneOf2CodeEnum =
+  (typeof ClosetImportConfirmationResultsInnerOneOf2CodeEnum)[keyof typeof ClosetImportConfirmationResultsInnerOneOf2CodeEnum]
+
+/**
+ *
+ * @export
+ * @interface ClosetImportReview
+ */
+export interface ClosetImportReview {
+  /**
+   *
+   * @type {string}
+   * @memberof ClosetImportReview
+   */
+  draftId: string
+  /**
+   *
+   * @type {ClosetImportReviewSourceKindEnum}
+   * @memberof ClosetImportReview
+   */
+  sourceKind: ClosetImportReviewSourceKindEnum
+  /**
+   *
+   * @type {string}
+   * @memberof ClosetImportReview
+   */
+  expiresAt: string
+  /**
+   *
+   * @type {Array<ClosetImportReviewCandidatesInner>}
+   * @memberof ClosetImportReview
+   */
+  candidates: Array<ClosetImportReviewCandidatesInner>
+}
+
+/**
+ * @export
+ */
+export const ClosetImportReviewSourceKindEnum = {
+  outfit_photo: 'outfit_photo',
+  catalog: 'catalog',
+  receipt: 'receipt',
+} as const
+export type ClosetImportReviewSourceKindEnum =
+  (typeof ClosetImportReviewSourceKindEnum)[keyof typeof ClosetImportReviewSourceKindEnum]
+
+/**
+ *
+ * @export
+ * @interface ClosetImportReviewCandidatesInner
+ */
+export interface ClosetImportReviewCandidatesInner {
+  /**
+   *
+   * @type {string}
+   * @memberof ClosetImportReviewCandidatesInner
+   */
+  id: string
+  /**
+   *
+   * @type {string}
+   * @memberof ClosetImportReviewCandidatesInner
+   */
+  token: string
+  /**
+   *
+   * @type {string}
+   * @memberof ClosetImportReviewCandidatesInner
+   */
+  label: string
+  /**
+   *
+   * @type {string}
+   * @memberof ClosetImportReviewCandidatesInner
+   */
+  brand: string | null
+  /**
+   *
+   * @type {ClosetImportReviewCandidatesInnerColorFamilyEnum}
+   * @memberof ClosetImportReviewCandidatesInner
+   */
+  colorFamily: ClosetImportReviewCandidatesInnerColorFamilyEnum | null
+  /**
+   *
+   * @type {FlatLaySelectionItemsInnerTags}
+   * @memberof ClosetImportReviewCandidatesInner
+   */
+  tags: FlatLaySelectionItemsInnerTags
+  /**
+   *
+   * @type {string}
+   * @memberof ClosetImportReviewCandidatesInner
+   */
+  preview: string | null
+  /**
+   *
+   * @type {Array<GarmentListResponseDataInner>}
+   * @memberof ClosetImportReviewCandidatesInner
+   */
+  possibleMatches: Array<GarmentListResponseDataInner>
+}
+
+/**
+ * @export
+ */
+export const ClosetImportReviewCandidatesInnerColorFamilyEnum = {
+  black: 'black',
+  gray: 'gray',
+  white: 'white',
+  red: 'red',
+  orange: 'orange',
+  yellow: 'yellow',
+  green: 'green',
+  blue: 'blue',
+  purple: 'purple',
+  pink: 'pink',
+  brown: 'brown',
+} as const
+export type ClosetImportReviewCandidatesInnerColorFamilyEnum =
+  (typeof ClosetImportReviewCandidatesInnerColorFamilyEnum)[keyof typeof ClosetImportReviewCandidatesInnerColorFamilyEnum]
+
+/**
+ *
+ * @export
+ * @interface ClosetImportReviewInput
+ */
+export interface ClosetImportReviewInput {
+  /**
+   *
+   * @type {ClosetImportReviewInputSourceIdEnum}
+   * @memberof ClosetImportReviewInput
+   */
+  sourceId: ClosetImportReviewInputSourceIdEnum
+}
+
+/**
+ * @export
+ */
+export const ClosetImportReviewInputSourceIdEnum = {
+  fixture: 'fixture',
+} as const
+export type ClosetImportReviewInputSourceIdEnum =
+  (typeof ClosetImportReviewInputSourceIdEnum)[keyof typeof ClosetImportReviewInputSourceIdEnum]
+
+/**
+ *
+ * @export
+ * @interface ClosetImportSelection
+ */
+export interface ClosetImportSelection {
+  /**
+   *
+   * @type {Array<ClosetImportSelectionItemsInner>}
+   * @memberof ClosetImportSelection
+   */
+  items: Array<ClosetImportSelectionItemsInner>
+}
+/**
+ *
+ * @export
+ * @interface ClosetImportSelectionItemsInner
+ */
+export interface ClosetImportSelectionItemsInner {
+  /**
+   *
+   * @type {string}
+   * @memberof ClosetImportSelectionItemsInner
+   */
+  id: string
+  /**
+   *
+   * @type {string}
+   * @memberof ClosetImportSelectionItemsInner
+   */
+  token: string
+  /**
+   *
+   * @type {FlatLaySelectionItemsInnerTags}
+   * @memberof ClosetImportSelectionItemsInner
+   */
+  tags: FlatLaySelectionItemsInnerTags
+  /**
+   *
+   * @type {string}
+   * @memberof ClosetImportSelectionItemsInner
+   */
+  photo?: string
+}
+/**
+ *
+ * @export
+ * @interface ClosetImportSources
+ */
+export interface ClosetImportSources {
+  /**
+   *
+   * @type {Array<ClosetImportSourcesSourcesInner>}
+   * @memberof ClosetImportSources
+   */
+  sources: Array<ClosetImportSourcesSourcesInner>
+}
+/**
+ *
+ * @export
+ * @interface ClosetImportSourcesSourcesInner
+ */
+export interface ClosetImportSourcesSourcesInner {
+  /**
+   *
+   * @type {ClosetImportSourcesSourcesInnerIdEnum}
+   * @memberof ClosetImportSourcesSourcesInner
+   */
+  id: ClosetImportSourcesSourcesInnerIdEnum
+  /**
+   *
+   * @type {ClosetImportSourcesSourcesInnerKindEnum}
+   * @memberof ClosetImportSourcesSourcesInner
+   */
+  kind: ClosetImportSourcesSourcesInnerKindEnum
+}
+
+/**
+ * @export
+ */
+export const ClosetImportSourcesSourcesInnerIdEnum = {
+  fixture: 'fixture',
+} as const
+export type ClosetImportSourcesSourcesInnerIdEnum =
+  (typeof ClosetImportSourcesSourcesInnerIdEnum)[keyof typeof ClosetImportSourcesSourcesInnerIdEnum]
+
+/**
+ * @export
+ */
+export const ClosetImportSourcesSourcesInnerKindEnum = {
+  outfit_photo: 'outfit_photo',
+  catalog: 'catalog',
+  receipt: 'receipt',
+} as const
+export type ClosetImportSourcesSourcesInnerKindEnum =
+  (typeof ClosetImportSourcesSourcesInnerKindEnum)[keyof typeof ClosetImportSourcesSourcesInnerKindEnum]
+
+/**
+ *
+ * @export
  * @interface ClosetInsightsResponse
  */
 export interface ClosetInsightsResponse {

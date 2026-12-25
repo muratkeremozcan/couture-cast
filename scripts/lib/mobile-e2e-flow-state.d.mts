@@ -57,6 +57,23 @@ export declare const USE_MY_LOCATION_FLOW: 'maestro/location-use-my-location.yam
 /** Story 7.6: the flow that deletes its own seeded dress (7.6-MAE-001). */
 export declare const GARMENT_DELETE_FLOW: 'maestro/garment-delete-flow.yaml'
 
+/** Story CC-9.2: the flow that ends with the closet import steps. */
+export declare const GARMENT_CAPTURE_FLOW: 'maestro/garment-capture-flow.yaml'
+
+export declare const CLOSET_IMPORT_KEY_PREFIX: 'closet-import:'
+
+export declare function removeImportedGarments(
+  prisma: PrismaClient,
+  userId: string
+): Promise<void>
+
+/** Why an API cannot run the closet import steps, or undefined when it can. */
+export declare function closetImportSourceCause(
+  apiBaseUrl: string,
+  accessToken: string | undefined,
+  request?: typeof fetch
+): Promise<string | undefined>
+
 export declare const PREMIUM_THEME_GALLERY_FLOW: 'maestro/premium-theme-gallery.yaml'
 
 export declare const PREMIUM_THEME_LOCKED_FLOW: 'maestro/premium-theme-locked.yaml'

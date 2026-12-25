@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import {
   BadRequestException,
   HttpException,
@@ -17,8 +17,13 @@ import {
   type FlatLaySelection,
 } from '@couture/api-client/contracts/http'
 import type { RequestAuthContext } from '../auth/security.types'
-import { requireAnalyticsIdSecret } from '../telemetry/telemetry.service'
 import { FlatLayDetector, type FlatLayDetection } from './flat-lay-detector'
+import {
+  digest,
+  issueReviewToken,
+  readReviewToken,
+  reviewSigningKey,
+} from './review-token'
 import { WardrobeService } from './wardrobe.service'
 
 type MaskGrant = {
@@ -29,26 +34,7 @@ type MaskGrant = {
   sha256: string
 }
 
-function digest(bytes: Buffer) {
-  return createHash('sha256').update(bytes).digest('hex')
-}
-
-function signingKey() {
-  return createHmac('sha256', requireAnalyticsIdSecret())
-    .update('couture/wardrobe/flat-lay-mask/v1')
-    .digest()
-}
-
-function signature(key: Buffer, userId: string, payload: string) {
-  return createHmac('sha256', key)
-    .update(JSON.stringify([userId, payload]))
-    .digest()
-}
-
-function issueToken(key: Buffer, userId: string, grant: MaskGrant) {
-  const payload = Buffer.from(JSON.stringify(grant)).toString('base64url')
-  return `${payload}.${signature(key, userId, payload).toString('base64url')}`
-}
+const TOKEN_NAMESPACE = 'couture/wardrobe/flat-lay-mask/v1'
 
 function invalid(): never {
   throw new BadRequestException('FLAT_LAY_INVALID')
@@ -60,20 +46,6 @@ function reviewBusy(): never {
     { statusCode, message: 'FLAT_LAY_BUSY', error: 'Too Many Requests' },
     statusCode
   )
-}
-
-function verifyToken(key: Buffer, userId: string, token: string): MaskGrant {
-  const [payload, tag, extra] = token.split('.')
-  if (!payload || !tag || extra !== undefined) invalid()
-  const provided = Buffer.from(tag, 'base64url')
-  const expected = signature(key, userId, payload)
-  if (
-    tag !== provided.toString('base64url') ||
-    provided.length !== expected.length ||
-    !timingSafeEqual(provided, expected)
-  )
-    invalid()
-  return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as MaskGrant
 }
 
 async function maskDimensions(bytes: Buffer) {
@@ -128,7 +100,7 @@ export class FlatLayService {
     )
       throw new UnprocessableEntityException('FLAT_LAY_UNCERTAIN')
 
-    const key = signingKey()
+    const key = reviewSigningKey(TOKEN_NAMESPACE)
     const reviewId = randomUUID()
     const reviewItems = result.items.map(() => randomUUID())
     const expiresAt = Date.now() + FLAT_LAY_REVIEW_LIFETIME_MS
@@ -140,7 +112,7 @@ export class FlatLayService {
           id: itemId,
           mask: bytes.toString('base64'),
           category,
-          token: issueToken(key, userId, {
+          token: issueReviewToken(key, userId, {
             reviewId,
             reviewItems,
             itemId,
@@ -156,11 +128,11 @@ export class FlatLayService {
     auth: RequestAuthContext,
     input: FlatLaySelection
   ): Promise<FlatLayConfirmation> {
-    const key = signingKey()
+    const key = reviewSigningKey(TOKEN_NAMESPACE)
     const seen = new Set<string>()
     const now = Date.now()
     const verified = input.items.map(({ id, mask, token, tags }) => {
-      const grant = verifyToken(key, auth.userId, token)
+      const grant = readReviewToken<MaskGrant>(key, auth.userId, token) ?? invalid()
       const bytes = Buffer.from(mask, 'base64')
       if (
         grant.itemId !== id ||

@@ -35,6 +35,9 @@ import { SupabaseWardrobeStorageAdapter } from './wardrobe-storage.adapter'
 import { WardrobeProcessingQueue } from './wardrobe-processing.queue'
 import { SilhouettePhotoProcessingQueue } from './silhouette-photo-processing.queue'
 import { WardrobeRetentionService } from './wardrobe-retention.service'
+import { ClosetImportController } from './closet-import.controller'
+import { ClosetImportFixtureSource } from './closet-import-fixture.source'
+import { ClosetImportService } from './closet-import.service'
 import { FlatLayController } from './flat-lay.controller'
 import { FlatLayDetector } from './flat-lay-detector'
 import { FlatLayService } from './flat-lay.service'
@@ -48,6 +51,7 @@ import { FlatLayService } from './flat-lay.service'
     TelemetryModule,
   ],
   controllers: [
+    ClosetImportController,
     FlatLayController,
     WardrobeController,
     WardrobeGarmentRemovalController,
@@ -59,6 +63,8 @@ import { FlatLayService } from './flat-lay.service'
     WardrobeWearLogController,
   ],
   providers: [
+    ClosetImportFixtureSource,
+    ClosetImportService,
     FlatLayDetector,
     FlatLayService,
     WardrobeService,

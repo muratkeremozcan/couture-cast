@@ -1,0 +1,109 @@
+# Learning path Step 128: Review and save imported pieces.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-128-review-and-save-imported-pieces
+# Story CC-9.2 test owner (TEA): 9.2-REVIEW, 9.2-MATCH and the cancel path on a device.
+#
+# Starts on the Closet tab with the capture sheet closed. garment-capture-flow.yaml runs it after
+# its own steps: a flow of its own would repeat the app launch and need one more CI shard.
+#
+# scripts/run-maestro.mjs starts the local API with CLOSET_IMPORT_FIXTURE=true. The fixture draft
+# has five pieces: four with a picture, which start selected, and a scarf without one. The flow
+# removes the second piece and saves the other three. It then opens the import again: the first
+# piece now shows as a possible match, and Cancel adds nothing. Partial saves and retries are
+# proven in closet-import.test.tsx and wardrobe-closet-import.integration.spec.ts.
+appId: ${MAESTRO_APP_ID}
+---
+- tapOn:
+    id: 'garment-capture-open'
+    retryTapIfNoChange: true
+
+# The entry appears once the API answers which sources are open.
+- extendedWaitUntil:
+    visible:
+      id: 'closet-import-entry'
+    timeout: 15000
+
+- tapOn:
+    id: 'closet-import-entry'
+    retryTapIfNoChange: true
+
+- extendedWaitUntil:
+    visible:
+      id: 'closet-import-row-0'
+    timeout: 15000
+
+- assertNotVisible:
+    id: 'closet-import-match-0'
+
+- scrollUntilVisible:
+    element:
+      id: 'closet-import-remove-1'
+    direction: DOWN
+    centerElement: true
+
+- tapOn:
+    id: 'closet-import-remove-1'
+    retryTapIfNoChange: true
+
+- extendedWaitUntil:
+    notVisible:
+      id: 'closet-import-row-1'
+    timeout: 10000
+
+- scrollUntilVisible:
+    element:
+      id: 'closet-import-save'
+    direction: DOWN
+
+- assertVisible:
+    text: 'Add 3 pieces'
+
+- tapOn:
+    id: 'closet-import-save'
+
+# Every piece saved, so the sheet closes by itself and the closet lists the garments.
+- extendedWaitUntil:
+    notVisible:
+      id: 'closet-import-review'
+    timeout: 30000
+
+- extendedWaitUntil:
+    visible:
+      id: 'wardrobe-garment-list'
+    timeout: 15000
+
+- tapOn:
+    id: 'garment-capture-open'
+    retryTapIfNoChange: true
+
+- extendedWaitUntil:
+    visible:
+      id: 'closet-import-entry'
+    timeout: 15000
+
+- tapOn:
+    id: 'closet-import-entry'
+    retryTapIfNoChange: true
+
+- extendedWaitUntil:
+    visible:
+      id: 'closet-import-match-0'
+    timeout: 15000
+
+- takeScreenshot:
+    path: maestro/artifacts/closet-import-match
+
+- scrollUntilVisible:
+    element:
+      id: 'closet-import-cancel'
+    direction: DOWN
+
+- tapOn:
+    id: 'closet-import-cancel'
+
+- extendedWaitUntil:
+    notVisible:
+      id: 'closet-import-review'
+    timeout: 10000
+
+- assertVisible:
+    id: 'wardrobe-garment-list'

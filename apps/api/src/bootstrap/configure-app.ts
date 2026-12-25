@@ -1,10 +1,12 @@
 import { HttpAdapterHost } from '@nestjs/core'
 import { BadRequestException, type INestApplication } from '@nestjs/common'
 import {
+  CLOSET_IMPORT_CONFIRM_PATH,
   FLAT_LAY_CONFIRM_PATH,
   FLAT_LAY_REVIEW_PATH,
 } from '@couture/api-client/contracts/http'
 import { json, urlencoded, type NextFunction, type Request, type Response } from 'express'
+import { closetImportFixtureOpen } from '../config/closet-import.js'
 import { ApiExceptionFilter } from '../filters/api-exception.filter.js'
 import { bindRequestContext, normalizedRequestRoute } from '../logger/request-context.js'
 import { createRequestLoggerMiddleware } from '../logger/request-logger.middleware.js'
@@ -78,6 +80,8 @@ export const UNPARSABLE_BODY_RESPONSE = Object.freeze({
 /** Body-parser's default limit, kept explicit for both parsers: 100 kB. */
 export const JSON_BODY_LIMIT_BYTES = 102_400
 const FLAT_LAY_CONFIRM_LIMIT_BYTES = 2 * 1024 * 1024
+/** Five photos of 600 KiB as base64, their tokens and tags; Vercel refuses a body over 4.5 MB. */
+const CLOSET_IMPORT_CONFIRM_LIMIT_BYTES = 4_200_000
 
 function isJsonParseFailure(error: unknown): boolean {
   return (
@@ -107,11 +111,24 @@ function keepRawBody(
 
 export function createJsonBodyParser() {
   const parseDefault = json({ limit: JSON_BODY_LIMIT_BYTES, verify: keepRawBody })
-  const parseConfirm = json({ limit: FLAT_LAY_CONFIRM_LIMIT_BYTES, inflate: false })
+  // Confirmed pieces carry private image bytes, so neither parser keeps the raw body.
+  const parseConfirm = new Map([
+    [
+      FLAT_LAY_CONFIRM_PATH,
+      json({ limit: FLAT_LAY_CONFIRM_LIMIT_BYTES, inflate: false }),
+    ],
+    [
+      CLOSET_IMPORT_CONFIRM_PATH,
+      json({ limit: CLOSET_IMPORT_CONFIRM_LIMIT_BYTES, inflate: false }),
+    ],
+  ])
   return function jsonParser(request: Request, response: Response, next: NextFunction) {
     const route = normalizedRequestRoute(request.path)
     if (route === FLAT_LAY_REVIEW_PATH) return next()
-    const parse = route === FLAT_LAY_CONFIRM_PATH ? parseConfirm : parseDefault
+    // This runs before sign-in, so the larger limit exists only while an import source is on.
+    const importClosed =
+      route === CLOSET_IMPORT_CONFIRM_PATH && !closetImportFixtureOpen()
+    const parse = (!importClosed && parseConfirm.get(route ?? '')) || parseDefault
     parse(request, response, (error?: unknown) => {
       if (error === undefined) return next()
       next(
@@ -136,7 +153,12 @@ export function createUrlencodedBodyParser() {
     next: NextFunction
   ) {
     const route = normalizedRequestRoute(request.path)
-    if (route === FLAT_LAY_REVIEW_PATH || route === FLAT_LAY_CONFIRM_PATH) return next()
+    if (
+      route === FLAT_LAY_REVIEW_PATH ||
+      route === FLAT_LAY_CONFIRM_PATH ||
+      route === CLOSET_IMPORT_CONFIRM_PATH
+    )
+      return next()
     parse(request, response, next)
   }
 }

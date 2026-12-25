@@ -1,3 +1,4 @@
+import { CLOSET_IMPORT_MAX_PHOTO_BYTES } from '@couture/api-client/contracts/http'
 import { maskGarmentBackground } from '@couture/utils'
 import { Buffer } from 'buffer'
 import { File, Paths } from 'expo-file-system'
@@ -167,4 +168,28 @@ export function prepareGarmentCaptureImage(
     () => undefined
   )
   return prepared
+}
+
+/** Tried in order until the photo fits the upload limit; detailed fabric compresses badly. */
+const IMPORT_PHOTO_EDGES = [1024, 768, 512]
+
+/** A picked photo as a small square JPEG in base64. The picker's and the crops' files are removed. */
+export async function prepareImportPhoto(source: GarmentCaptureSource): Promise<string> {
+  try {
+    for (const edge of IMPORT_PHOTO_EDGES) {
+      const { file } = await cropImage(source, '1:1', SaveFormat.JPEG, edge)
+      try {
+        const bytes = await file.bytes()
+        if (bytes.byteLength > 0 && bytes.byteLength <= CLOSET_IMPORT_MAX_PHOTO_BYTES)
+          return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString(
+            'base64'
+          )
+      } finally {
+        releaseGarmentCaptureFile(file)
+      }
+    }
+    throw new Error('Photo is too large')
+  } finally {
+    releaseImagePickerCopy(source.uri)
+  }
 }

@@ -8530,6 +8530,859 @@
         ],
         "additionalProperties": false
       },
+      "ClosetImportSources": {
+        "type": "object",
+        "properties": {
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "fixture"
+                  ]
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "outfit_photo",
+                    "catalog",
+                    "receipt"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "kind"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "sources"
+        ],
+        "additionalProperties": false
+      },
+      "ClosetImportReviewInput": {
+        "type": "object",
+        "properties": {
+          "sourceId": {
+            "type": "string",
+            "enum": [
+              "fixture"
+            ]
+          }
+        },
+        "required": [
+          "sourceId"
+        ],
+        "additionalProperties": false
+      },
+      "ClosetImportReview": {
+        "type": "object",
+        "properties": {
+          "draftId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceKind": {
+            "type": "string",
+            "enum": [
+              "outfit_photo",
+              "catalog",
+              "receipt"
+            ]
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "token": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "brand": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "colorFamily": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "black",
+                    "gray",
+                    "white",
+                    "red",
+                    "orange",
+                    "yellow",
+                    "green",
+                    "blue",
+                    "purple",
+                    "pink",
+                    "brown",
+                    null
+                  ]
+                },
+                "tags": {
+                  "type": "object",
+                  "properties": {
+                    "category": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "top",
+                        "bottom",
+                        "outerwear",
+                        "dress",
+                        "shoes",
+                        "accessory",
+                        null
+                      ]
+                    },
+                    "subtype": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "camisole",
+                        "tank",
+                        "crop-top",
+                        "mini-skirt",
+                        "midi-skirt",
+                        "maxi-skirt",
+                        "leggings",
+                        "blazer",
+                        "moto-jacket",
+                        "moto-boots",
+                        "ankle-boots",
+                        "knee-boots",
+                        "tights",
+                        "socks",
+                        null
+                      ]
+                    },
+                    "material": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "cotton",
+                        "wool",
+                        "linen",
+                        "leather",
+                        "denim",
+                        "fleece",
+                        "synthetic",
+                        "down",
+                        "silk",
+                        null
+                      ]
+                    },
+                    "comfortRange": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "cold",
+                        "cool",
+                        "mild",
+                        "warm",
+                        "hot",
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "category"
+                  ],
+                  "additionalProperties": false,
+                  "description": "A garment subtype must belong to the selected category when set."
+                },
+                "preview": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 4,
+                  "maxLength": 327680
+                },
+                "possibleMatches": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "pending_upload",
+                          "bytes_uploaded",
+                          "processing",
+                          "awaiting_tags",
+                          "ready",
+                          "failed"
+                        ],
+                        "x-optic-exemptions": "request and response property enums",
+                        "description": "Open set. New lifecycle states are added as the tagging and moderation pipeline evolves, and this property is intentionally exempt from breaking-change enforcement for enum values. Treat an unrecognized status as pass-through rather than an error, and do not exhaustively switch on it without a default branch."
+                      },
+                      "category": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "top",
+                          "bottom",
+                          "outerwear",
+                          "dress",
+                          "shoes",
+                          "accessory",
+                          null
+                        ]
+                      },
+                      "material": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "cotton",
+                          "wool",
+                          "linen",
+                          "leather",
+                          "denim",
+                          "fleece",
+                          "synthetic",
+                          "down",
+                          "silk",
+                          null
+                        ]
+                      },
+                      "comfortRange": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "cold",
+                          "cool",
+                          "mild",
+                          "warm",
+                          "hot",
+                          null
+                        ]
+                      },
+                      "tagsConfirmedAt": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date-time"
+                      },
+                      "fileSizeBytes": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 1,
+                        "maximum": 10485760
+                      },
+                      "mimeType": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "image/jpeg",
+                          "image/png",
+                          "image/webp",
+                          null
+                        ],
+                        "x-optic-exemptions": "request and response property enums",
+                        "description": "Open set. Supported image formats track what the upload pipeline can decode and may gain values, so this property is intentionally exempt from breaking-change enforcement for enum values. Treat an unrecognized MIME type as pass-through rather than an error."
+                      },
+                      "retentionStatus": {
+                        "type": "string",
+                        "enum": [
+                          "active",
+                          "deletion_pending",
+                          "legal_hold"
+                        ]
+                      },
+                      "createdAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "committedAt": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date-time"
+                      },
+                      "imageAccess": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "properties": {
+                          "url": {
+                            "type": "string",
+                            "format": "uri"
+                          },
+                          "expiresAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "cutout": {
+                            "type": "boolean",
+                            "enum": [
+                              true
+                            ],
+                            "description": "Capture recorded background cleanup. Returned only to clients opting in to outfit figure media."
+                          }
+                        },
+                        "required": [
+                          "url",
+                          "expiresAt"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "colorFamily": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "black",
+                          "gray",
+                          "white",
+                          "red",
+                          "orange",
+                          "yellow",
+                          "green",
+                          "blue",
+                          "purple",
+                          "pink",
+                          "brown",
+                          null
+                        ],
+                        "description": "Color family of the stored dominant garment color, null when none was computed. Present only when the request sends x-couture-garment-color: 1."
+                      },
+                      "subtype": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "camisole",
+                          "tank",
+                          "crop-top",
+                          "mini-skirt",
+                          "midi-skirt",
+                          "maxi-skirt",
+                          "leggings",
+                          "blazer",
+                          "moto-jacket",
+                          "moto-boots",
+                          "ankle-boots",
+                          "knee-boots",
+                          "tights",
+                          "socks",
+                          null
+                        ],
+                        "description": "Garment subtype, or null when unset. Present only when the request sends x-couture-garment-subtype: 1."
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "status",
+                      "category",
+                      "material",
+                      "comfortRange",
+                      "tagsConfirmedAt",
+                      "fileSizeBytes",
+                      "mimeType",
+                      "retentionStatus",
+                      "createdAt",
+                      "committedAt",
+                      "imageAccess"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 3
+                }
+              },
+              "required": [
+                "id",
+                "token",
+                "label",
+                "brand",
+                "colorFamily",
+                "tags",
+                "preview",
+                "possibleMatches"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 5
+          }
+        },
+        "required": [
+          "draftId",
+          "sourceKind",
+          "expiresAt",
+          "candidates"
+        ],
+        "additionalProperties": false
+      },
+      "ClosetImportSelection": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "token": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "tags": {
+                  "type": "object",
+                  "properties": {
+                    "category": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "top",
+                        "bottom",
+                        "outerwear",
+                        "dress",
+                        "shoes",
+                        "accessory",
+                        null
+                      ]
+                    },
+                    "subtype": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "camisole",
+                        "tank",
+                        "crop-top",
+                        "mini-skirt",
+                        "midi-skirt",
+                        "maxi-skirt",
+                        "leggings",
+                        "blazer",
+                        "moto-jacket",
+                        "moto-boots",
+                        "ankle-boots",
+                        "knee-boots",
+                        "tights",
+                        "socks",
+                        null
+                      ]
+                    },
+                    "material": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "cotton",
+                        "wool",
+                        "linen",
+                        "leather",
+                        "denim",
+                        "fleece",
+                        "synthetic",
+                        "down",
+                        "silk",
+                        null
+                      ]
+                    },
+                    "comfortRange": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "cold",
+                        "cool",
+                        "mild",
+                        "warm",
+                        "hot",
+                        null
+                      ]
+                    }
+                  },
+                  "required": [
+                    "category"
+                  ],
+                  "additionalProperties": false,
+                  "description": "A garment subtype must belong to the selected category when set."
+                },
+                "photo": {
+                  "type": "string",
+                  "minLength": 4,
+                  "maxLength": 819200
+                }
+              },
+              "required": [
+                "id",
+                "token",
+                "tags"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 5
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "ClosetImportConfirmation": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "saved"
+                      ]
+                    },
+                    "garment": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "pending_upload",
+                            "bytes_uploaded",
+                            "processing",
+                            "awaiting_tags",
+                            "ready",
+                            "failed"
+                          ],
+                          "x-optic-exemptions": "request and response property enums",
+                          "description": "Open set. New lifecycle states are added as the tagging and moderation pipeline evolves, and this property is intentionally exempt from breaking-change enforcement for enum values. Treat an unrecognized status as pass-through rather than an error, and do not exhaustively switch on it without a default branch."
+                        },
+                        "category": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "top",
+                            "bottom",
+                            "outerwear",
+                            "dress",
+                            "shoes",
+                            "accessory",
+                            null
+                          ]
+                        },
+                        "material": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "cotton",
+                            "wool",
+                            "linen",
+                            "leather",
+                            "denim",
+                            "fleece",
+                            "synthetic",
+                            "down",
+                            "silk",
+                            null
+                          ]
+                        },
+                        "comfortRange": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "cold",
+                            "cool",
+                            "mild",
+                            "warm",
+                            "hot",
+                            null
+                          ]
+                        },
+                        "tagsConfirmedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        },
+                        "fileSizeBytes": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 1,
+                          "maximum": 10485760
+                        },
+                        "mimeType": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "image/jpeg",
+                            "image/png",
+                            "image/webp",
+                            null
+                          ],
+                          "x-optic-exemptions": "request and response property enums",
+                          "description": "Open set. Supported image formats track what the upload pipeline can decode and may gain values, so this property is intentionally exempt from breaking-change enforcement for enum values. Treat an unrecognized MIME type as pass-through rather than an error."
+                        },
+                        "retentionStatus": {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "deletion_pending",
+                            "legal_hold"
+                          ]
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "committedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        },
+                        "imageAccess": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "url": {
+                              "type": "string",
+                              "format": "uri"
+                            },
+                            "expiresAt": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "cutout": {
+                              "type": "boolean",
+                              "enum": [
+                                true
+                              ],
+                              "description": "Capture recorded background cleanup. Returned only to clients opting in to outfit figure media."
+                            }
+                          },
+                          "required": [
+                            "url",
+                            "expiresAt"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "colorFamily": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "black",
+                            "gray",
+                            "white",
+                            "red",
+                            "orange",
+                            "yellow",
+                            "green",
+                            "blue",
+                            "purple",
+                            "pink",
+                            "brown",
+                            null
+                          ],
+                          "description": "Color family of the stored dominant garment color, null when none was computed. Present only when the request sends x-couture-garment-color: 1."
+                        },
+                        "subtype": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "camisole",
+                            "tank",
+                            "crop-top",
+                            "mini-skirt",
+                            "midi-skirt",
+                            "maxi-skirt",
+                            "leggings",
+                            "blazer",
+                            "moto-jacket",
+                            "moto-boots",
+                            "ankle-boots",
+                            "knee-boots",
+                            "tights",
+                            "socks",
+                            null
+                          ],
+                          "description": "Garment subtype, or null when unset. Present only when the request sends x-couture-garment-subtype: 1."
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "status",
+                        "category",
+                        "material",
+                        "comfortRange",
+                        "tagsConfirmedAt",
+                        "fileSizeBytes",
+                        "mimeType",
+                        "retentionStatus",
+                        "createdAt",
+                        "committedAt",
+                        "imageAccess"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "garment"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "in_progress"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "failed"
+                      ]
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "IMPORT_SAVE_FAILED",
+                        "IMPORT_PHOTO_INVALID",
+                        "IMPORT_KEY_REUSED",
+                        "IMPORT_UNAVAILABLE",
+                        "IMPORT_DRAFT_ENDED"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "code"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 5
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "additionalProperties": false
+      },
       "CreateSavedLookInput": {
         "type": "object",
         "properties": {
@@ -29330,6 +30183,347 @@
           },
           "413": {
             "description": "Selection exceeds the request limit.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/wardrobe/imports/sources": {
+      "get": {
+        "tags": [
+          "wardrobe"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "listClosetImportSources",
+        "summary": "List the import sources open to this member",
+        "responses": {
+          "200": {
+            "description": "Open sources. Empty when imports are off.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClosetImportSources"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedHttpError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account is restricted from wardrobe uploads.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenHttpError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/wardrobe/imports/review": {
+      "post": {
+        "tags": [
+          "wardrobe"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "reviewClosetImport",
+        "summary": "Return the pieces of one import source for review",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClosetImportReviewInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One to five pieces that expire in 15 minutes.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClosetImportReview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "IMPORT_INVALID.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestHttpError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedHttpError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account is restricted from wardrobe uploads.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenHttpError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "IMPORT_DISABLED when the source is off.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/wardrobe/imports/confirm": {
+      "post": {
+        "tags": [
+          "wardrobe"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "confirmClosetImport",
+        "summary": "Save the kept pieces and report the outcome of each",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClosetImportSelection"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One result per piece, in request order.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClosetImportConfirmation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "IMPORT_INVALID for an invalid or stale selection.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestHttpError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedHttpError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account is restricted from wardrobe uploads.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenHttpError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Selection exceeds the request limit.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                },
+                "required": true
+              }
+            }
+          },
+          "503": {
+            "description": "IMPORT_DISABLED when the source is off.",
             "headers": {
               "Cache-Control": {
                 "schema": {

@@ -46,8 +46,10 @@ import {
 } from './lib/maestro-ios-driver-ownership.mjs'
 import {
   canonicalFlowPath,
+  closetImportSourceCause,
   COMMUNITY_COMMENTS_FLOW,
   COMMUNITY_COMMENTS_LONG_ROOT,
+  GARMENT_CAPTURE_FLOW,
   GARMENT_DELETE_FLOW,
   LOCATION_CAPTURE_FLOW,
   locationCaptureWeatherDoubleCause,
@@ -1928,6 +1930,23 @@ const guardWeatherDoubleFlows = async (apiBaseUrl, accessToken) => {
 }
 
 /**
+ * Story CC-9.2: refuses the capture flow when the API it would run against has no fixture import
+ * source. This run's own API always has one; a reused or external API may not.
+ *
+ * @param {string} apiBaseUrl reachable from this machine
+ * @param {string | undefined} accessToken
+ * @returns {Promise<void>}
+ */
+const guardClosetImportFlow = async (apiBaseUrl, accessToken) => {
+  const flow = flowsToRun.find((path) => canonicalFlowPath(path) === GARMENT_CAPTURE_FLOW)
+  if (!flow) return
+  const cause = await closetImportSourceCause(apiBaseUrl, accessToken)
+  if (!cause) return
+  flowRefusals.set(flow, cause)
+  log(`REFUSE ${flow} (${cause})`)
+}
+
+/**
  * Notes the double's counts before a flow that must run on it, and returns the
  * check that judges what the double saw afterwards.
  *
@@ -3534,6 +3553,8 @@ const startOrReuseLocalApi = async (children, { apiHealthUrl, deterministicFlagE
         DATABASE_URL: mobileE2eDatabaseUrl(),
         GUARDIAN_INVITE_WEB_BASE_URL: 'http://127.0.0.1:3005',
         GARMENT_TAGGING_ENGINE: 'fixture',
+        // Story CC-9.2: opens the fixture import source for subflows/closet-import-review.yaml.
+        CLOSET_IMPORT_FIXTURE: 'true',
         ...deterministicFlagEnv,
         TEST_ENV: 'local',
       },
@@ -3943,6 +3964,7 @@ const provisionMobileFixture = async (
   const mobileIdentity = await createMobileIdentities(apiSetupBaseUrl, mobileIdentities)
   applyMobileFixtureEnv(mobileIdentity, mobileApiBaseUrl)
   await guardWeatherDoubleFlows(apiSetupBaseUrl, mobileIdentity.accessToken)
+  await guardClosetImportFlow(apiSetupBaseUrl, mobileIdentity.accessToken)
   return mobileIdentity
 }
 
@@ -5370,10 +5392,12 @@ const run = async () => {
     } else {
       // The external API is held to the same proof, through the address the
       // device uses; the emulator's alias for this machine is loopback here.
-      await guardWeatherDoubleFlows(
-        process.env.EXPO_PUBLIC_API_BASE_URL.replace('//10.0.2.2', '//127.0.0.1'),
-        process.env.EXPO_PUBLIC_E2E_ACCESS_TOKEN
+      const externalApi = process.env.EXPO_PUBLIC_API_BASE_URL.replace(
+        '//10.0.2.2',
+        '//127.0.0.1'
       )
+      await guardWeatherDoubleFlows(externalApi, process.env.EXPO_PUBLIC_E2E_ACCESS_TOKEN)
+      await guardClosetImportFlow(externalApi, process.env.EXPO_PUBLIC_E2E_ACCESS_TOKEN)
     }
   } catch (error) {
     await stopManagedProcess(children.workerProcess, 'Wardrobe worker')

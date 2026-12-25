@@ -16,7 +16,7 @@
   "garment-capsule-create-flow.yaml": 193,
   "garment-capsule-localization-flow.yaml": 149,
   "garment-capsule-repair-flow.yaml": 138,
-  "garment-capture-flow.yaml": 104,
+  "garment-capture-flow.yaml": 150,
   "garment-delete-flow.yaml": 104,
   "garment-detail-tag-edit-flow.yaml": 185,
   "garment-smart-tagging-flow.yaml": 159,

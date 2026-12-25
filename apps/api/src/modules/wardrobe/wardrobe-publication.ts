@@ -2,8 +2,19 @@ import { ConflictException } from '@nestjs/common'
 
 export const FLAT_LAY_RESERVATION_PREFIX = 'flat-lay:'
 
-export function isFlatLayReservation(key: string | null): boolean {
-  return key?.startsWith(FLAT_LAY_RESERVATION_PREFIX) === true
+export const CLOSET_IMPORT_RESERVATION_PREFIX = 'closet-import:'
+
+/**
+ * Rows reserved by a confirmed review (flat lay, closet import). The API publishes their bytes
+ * itself, so they have no staging object, and an unfinished one is cleaned up once it expires.
+ */
+export const REVIEWED_RESERVATION_PREFIXES = [
+  FLAT_LAY_RESERVATION_PREFIX,
+  CLOSET_IMPORT_RESERVATION_PREFIX,
+] as const
+
+export function isReviewedReservation(key: string | null): boolean {
+  return REVIEWED_RESERVATION_PREFIXES.some((prefix) => key?.startsWith(prefix) === true)
 }
 
 /**

@@ -6,6 +6,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   Inject,
   Injectable,
   NotFoundException,
@@ -24,6 +25,7 @@ import {
   type GarmentTagSuggestionSnapshot,
   type CreateGarmentItemInput,
   type CreateGarmentUploadUrlInput,
+  type ClosetImportResult,
   type FlatLayConfirmation,
   type FlatLayTags,
   type GarmentColorFamilyContract,
@@ -75,8 +77,9 @@ import {
   type UploadSessionKeys,
 } from './wardrobe-upload-paths'
 import {
+  CLOSET_IMPORT_RESERVATION_PREFIX,
   FLAT_LAY_RESERVATION_PREFIX,
-  isFlatLayReservation,
+  isReviewedReservation,
   nextCleanupHorizon,
   unfinishedPublicationDeadline,
   uploadInProgress,
@@ -86,6 +89,8 @@ import { interactiveTransaction } from '../../prisma/prisma-client.js'
 const UPLOAD_EXPIRY_SECONDS = 900
 const READ_URL_EXPIRY_SECONDS = 900
 const MAX_SERIALIZABLE_TRANSACTION_ATTEMPTS = 5
+/** The most garments one closet read returns. */
+const LISTED_GARMENTS = 100
 
 type UploadUrlResult = {
   replayed: boolean
@@ -386,19 +391,23 @@ function assertCommitReplayMatches(
   }
 }
 
+type AuthorizeSave = (tx: Prisma.TransactionClient) => Promise<void>
+
 type GarmentCommitRequest = {
   userId: string
   input: CreateGarmentItemInput
   idempotencyKey: string
   payloadHash: string
-  flatLay?: { bytes: Buffer; tags: Required<FlatLayTags> }
+  reviewed?: { bytes: Buffer; tags: Required<FlatLayTags> }
+  /** Checks in the transaction that saves the row that the member may still save it. */
+  authorizeSave?: AuthorizeSave
 }
 
 type FlatLayCommit = {
   reviewId: string
   reviewItems: string[]
   expiresAt: Date
-  pieces: (NonNullable<GarmentCommitRequest['flatLay']> & {
+  pieces: (NonNullable<GarmentCommitRequest['reviewed']> & {
     id: string
     sha256: string
     widthPx: number
@@ -406,20 +415,91 @@ type FlatLayCommit = {
   })[]
 }
 
+/** One kept piece of a closet import, with the bytes the server resolved for it. */
+export type ClosetImportPiece = NonNullable<GarmentCommitRequest['reviewed']> & {
+  id: string
+  /** Digest of what the member confirmed: the source image or their own photo. */
+  confirmedSha256: string
+  widthPx: number
+  heightPx: number
+}
+
+/** What a possible match is judged on. */
+export type ImportMatchTraits = Pick<
+  Required<FlatLayTags>,
+  'category' | 'subtype' | 'material'
+> & { colorFamily: GarmentColorFamilyContract | null; sha256: string | null }
+
+/** Refusals that no retry of the same import row can change. */
+const FINAL_IMPORT_REFUSALS: ReadonlySet<string> = new Set([
+  'FLAT_LAY_INVALID',
+  'INVALID_GARMENT_COMMIT',
+  'UPLOAD_SESSION_EXPIRED',
+  'UPLOAD_SESSION_NOT_FOUND',
+  'WARDROBE_UPLOAD_FORBIDDEN',
+])
+
+/** Refusals that end the whole draft: consent is gone, or it changed after the review. */
+const DRAFT_ENDING_REFUSALS: ReadonlySet<string> = new Set([
+  'GUARDIAN_CONSENT_REQUIRED',
+  'IMPORT_INVALID',
+])
+
+function closetImportKey(draftId: string, id: string) {
+  return `${CLOSET_IMPORT_RESERVATION_PREFIX}${draftId}:${id}`
+}
+
+function closetImportPayloadHash({
+  id,
+  confirmedSha256,
+  tags,
+}: Pick<ClosetImportPiece, 'id' | 'confirmedSha256' | 'tags'>) {
+  return createHash('sha256')
+    .update(JSON.stringify([id, confirmedSha256, tags]))
+    .digest('hex')
+}
+
+/** Whether a stored garment came from exactly this piece of this draft, with these choices. */
+function isSameClosetImport(
+  row: GarmentItem,
+  draftId: string,
+  piece: Pick<ClosetImportPiece, 'id' | 'confirmedSha256' | 'tags'>
+) {
+  return (
+    row.commit_idempotency_key === closetImportKey(draftId, piece.id) &&
+    row.commit_payload_hash === closetImportPayloadHash(piece)
+  )
+}
+
+/**
+ * Whether an owned garment may be the piece being imported: the same image, or the same category
+ * with at least one shared trait and none in conflict. A trait either side lacks says nothing.
+ */
+function mayBeSamePiece(garment: GarmentItem, piece: ImportMatchTraits): boolean {
+  if (piece.sha256 !== null && garment.content_sha256 === piece.sha256) return true
+  if (piece.category === null || garment.category !== piece.category) return false
+  const known = [
+    [normalizedStoredSubtype(garment), piece.subtype],
+    [garment.material, piece.material],
+    [garmentColorFamily(garment), piece.colorFamily],
+  ].filter(([owned, imported]) => owned !== null && imported !== null)
+  return known.length > 0 && known.every(([owned, imported]) => owned === imported)
+}
+
 const FLAT_LAY_UNFINISHED_REASON = 'flat_lay_unfinished'
 
-function hasConfirmedFlatLayTags({ category, comfortRange }: Required<FlatLayTags>) {
+function hasConfirmedReviewTags({ category, comfortRange }: Required<FlatLayTags>) {
   return category !== null && comfortRange !== null
 }
 
-function assertMatchingFlatLayCommit(
+function assertMatchingReviewedCommit(
   garment: GarmentItem,
   request: GarmentCommitRequest
 ) {
-  const reservation = isFlatLayReservation(garment.upload_idempotency_key)
-  if (reservation !== Boolean(request.flatLay))
+  const reservation = isReviewedReservation(garment.upload_idempotency_key)
+  if (reservation !== Boolean(request.reviewed))
     throw new ConflictException('UPLOAD_ALREADY_CLAIMED')
-  if (!request.flatLay) return
+  if (!request.reviewed) return
   if (!garment.upload_expires_at || garment.upload_expires_at <= new Date()) {
     throw new BadRequestException('FLAT_LAY_INVALID')
   }
@@ -749,7 +829,7 @@ export class WardrobeService {
         ...(options.today ? { deletion_requested_at: null } : {}),
       },
       orderBy: { created_at: 'desc' },
-      take: 100,
+      take: LISTED_GARMENTS,
     })
     return {
       data: await Promise.all(
@@ -1019,7 +1099,7 @@ export class WardrobeService {
     const results = await Promise.allSettled(
       requests.map((request) => this.commitGarmentRequest(request, role))
     )
-    if (review.pieces.some(({ tags }) => hasConfirmedFlatLayTags(tags))) {
+    if (review.pieces.some(({ tags }) => hasConfirmedReviewTags(tags))) {
       await this.ritualService.invalidateUserCache(userId).catch(() => undefined)
     }
     return {
@@ -1074,51 +1154,284 @@ export class WardrobeService {
         )
           throw new BadRequestException('FLAT_LAY_INVALID')
 
-        const uploadSessionId = row?.upload_session_id ?? randomUUID()
-        if (!row) {
-          await tx.garmentItem.create({
-            data: {
-              id,
-              user_id: userId,
-              object_path: buildGarmentObjectPath(userId, id, 'webp'),
-              upload_session_id: uploadSessionId,
-              upload_idempotency_key: idempotencyKey,
-              commit_idempotency_key: idempotencyKey,
-              commit_payload_hash: payloadHash,
-              file_size_bytes: bytes.length,
-              mime_type: 'image/webp',
-              content_sha256: sha256,
-              width_px: widthPx,
-              height_px: heightPx,
-              upload_status: 'pending_upload',
-              retention_status: 'active',
-              upload_expires_at: expiresAt,
-              consent_checked_at: new Date(),
-            },
+        requests.push(
+          await this.reserveReviewedPiece(tx, row, {
+            userId,
+            id,
+            reviewed: { bytes, tags },
+            idempotencyKey,
+            payloadHash,
+            sha256,
+            widthPx,
+            heightPx,
+            expiresAt,
           })
-        }
-        requests.push({
-          userId,
-          idempotencyKey,
-          payloadHash,
-          input: {
-            garmentId: id,
-            uploadSessionId,
-            hasCropping: true,
-            hasBgCleanup: true,
-          },
-          flatLay: { bytes, tags },
-        })
+        )
       }
       return requests
     })
+  }
+
+  /** The commit request of a reviewed piece, reserving its garment row on the first confirm. */
+  private async reserveReviewedPiece(
+    tx: Prisma.TransactionClient,
+    row: GarmentItem | null | undefined,
+    piece: {
+      userId: string
+      id: string
+      reviewed: NonNullable<GarmentCommitRequest['reviewed']>
+      idempotencyKey: string
+      payloadHash: string
+      sha256: string
+      widthPx: number
+      heightPx: number
+      expiresAt: Date
+    }
+  ): Promise<GarmentCommitRequest> {
+    const { userId, id, reviewed, idempotencyKey, payloadHash } = piece
+    const uploadSessionId = row?.upload_session_id ?? randomUUID()
+    if (!row) {
+      await tx.garmentItem.create({
+        data: {
+          id,
+          user_id: userId,
+          object_path: buildGarmentObjectPath(userId, id, 'webp'),
+          upload_session_id: uploadSessionId,
+          upload_idempotency_key: idempotencyKey,
+          commit_idempotency_key: idempotencyKey,
+          commit_payload_hash: payloadHash,
+          file_size_bytes: reviewed.bytes.length,
+          mime_type: 'image/webp',
+          content_sha256: piece.sha256,
+          width_px: piece.widthPx,
+          height_px: piece.heightPx,
+          upload_status: 'pending_upload',
+          retention_status: 'active',
+          upload_expires_at: piece.expiresAt,
+          consent_checked_at: new Date(),
+        },
+      })
+    }
+    return {
+      userId,
+      idempotencyKey,
+      payloadHash,
+      input: { garmentId: id, uploadSessionId, hasCropping: true, hasBgCleanup: true },
+      reviewed,
+    }
+  }
+
+  /**
+   * Saves the kept pieces of one import draft. Each piece has its own reservation and key, so one
+   * failure hides no other result, and a retry may carry only the pieces that are not saved yet.
+   */
+  async commitClosetImport(
+    userId: string,
+    role: ApiRole,
+    draft: {
+      draftId: string
+      expiresAt: Date
+      pieces: ClosetImportPiece[]
+      authorizeSave: AuthorizeSave
+    }
+  ): Promise<ClosetImportResult[]> {
+    await this.guardianService.assertWardrobeUploadAllowed(userId, role)
+    if (!isWardrobePathSegment(userId)) throw new BadRequestException('IMPORT_INVALID')
+    const endings: HttpException[] = []
+    const results = await Promise.all(
+      draft.pieces.map(async (piece): Promise<ClosetImportResult> => {
+        try {
+          const request = await this.reserveClosetImportPiece(userId, draft, piece)
+          const { response } = await this.commitGarmentRequest(request, role)
+          return { id: piece.id, status: 'saved', garment: response.data }
+        } catch (error) {
+          if (error instanceof HttpException && DRAFT_ENDING_REFUSALS.has(error.message))
+            endings.push(error)
+          return this.closetImportFailure(userId, draft.draftId, piece, error)
+        }
+      })
+    )
+    if (
+      draft.pieces.some(
+        ({ tags }, index) =>
+          results[index]?.status === 'saved' && hasConfirmedReviewTags(tags)
+      )
+    ) {
+      await this.ritualService.invalidateUserCache(userId).catch(() => undefined)
+    }
+    // The refusal names the reason when nothing was saved. A saved piece is reported instead.
+    if (endings[0] && !results.some(({ status }) => status === 'saved')) throw endings[0]
+    return results
+  }
+
+  /** The pieces of a draft that are already saved with these exact choices, for a replay. */
+  async findSavedClosetImports(
+    userId: string,
+    draftId: string,
+    pieces: readonly Pick<ClosetImportPiece, 'id' | 'confirmedSha256' | 'tags'>[]
+  ): Promise<ClosetImportResult[]> {
+    const rows = await this.prisma.garmentItem.findMany({
+      where: {
+        id: { in: pieces.map(({ id }) => id) },
+        user_id: userId,
+        retention_status: 'active',
+        upload_status: { in: [...COMMITTED_UPLOAD_STATUSES] },
+      },
+    })
+    const byId = new Map(rows.map((row) => [row.id, row]))
+    const saved = await Promise.all(
+      pieces.map(async (piece) => {
+        const row = byId.get(piece.id)
+        return row && isSameClosetImport(row, draftId, piece)
+          ? [await this.savedClosetImport(row)]
+          : []
+      })
+    )
+    return saved.flat()
+  }
+
+  private async savedClosetImport(row: GarmentItem): Promise<ClosetImportResult> {
+    const garment = withGarmentMetadata(row, await this.toListedGarment(row), {
+      includeSubtype: true,
+    })
+    return { id: row.id, status: 'saved', garment }
+  }
+
+  private async reserveClosetImportPiece(
+    userId: string,
+    {
+      draftId,
+      expiresAt,
+      authorizeSave,
+    }: { draftId: string; expiresAt: Date; authorizeSave: AuthorizeSave },
+    piece: ClosetImportPiece
+  ): Promise<GarmentCommitRequest> {
+    const { id, bytes, tags, widthPx, heightPx } = piece
+    const idempotencyKey = closetImportKey(draftId, id)
+    const payloadHash = closetImportPayloadHash(piece)
+    const request = await interactiveTransaction(this.prisma, async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${idempotencyKey}))`
+      const row = await tx.garmentItem.findUnique({ where: { id } })
+      if (
+        row &&
+        (row.user_id !== userId || row.upload_idempotency_key !== idempotencyKey)
+      ) {
+        throw new NotFoundException('UPLOAD_SESSION_NOT_FOUND')
+      }
+      if (row) assertCommitReplayMatches(row, idempotencyKey, payloadHash)
+      return this.reserveReviewedPiece(tx, row, {
+        userId,
+        id,
+        reviewed: { bytes, tags },
+        idempotencyKey,
+        payloadHash,
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+        widthPx,
+        heightPx,
+        expiresAt,
+      })
+    })
+    return { ...request, authorizeSave }
+  }
+
+  /** Names a failed piece from its stored row, because an error can follow a save that landed. */
+  private async closetImportFailure(
+    userId: string,
+    draftId: string,
+    piece: ClosetImportPiece,
+    error: unknown
+  ): Promise<ClosetImportResult> {
+    const { id } = piece
+    const refusal = error instanceof HttpException ? error.message : null
+    if (refusal === 'IDEMPOTENCY_KEY_REUSED')
+      return { id, status: 'failed', code: 'IMPORT_KEY_REUSED' }
+    this.logger.warn(
+      {
+        garmentId: id,
+        errorClass: error instanceof Error ? error.constructor.name : typeof error,
+      },
+      'closet_import_piece_not_confirmed'
+    )
+    try {
+      const row = await this.prisma.garmentItem.findFirst({
+        where: { id, user_id: userId, retention_status: 'active' },
+      })
+      if (row && COMMITTED_UPLOAD_STATUSES.has(row.upload_status))
+        return isSameClosetImport(row, draftId, piece)
+          ? await this.savedClosetImport(row)
+          : { id, status: 'failed', code: 'IMPORT_KEY_REUSED' }
+      if (refusal !== null && DRAFT_ENDING_REFUSALS.has(refusal))
+        return { id, status: 'failed', code: 'IMPORT_DRAFT_ENDED' }
+      if (refusal !== null && FINAL_IMPORT_REFUSALS.has(refusal))
+        return { id, status: 'failed', code: 'IMPORT_UNAVAILABLE' }
+      const publishing =
+        row &&
+        unfinishedPublicationDeadline({
+          attemptId: row.publish_attempt_id,
+          startedAt: row.publish_started_at,
+          committable: true,
+        })
+      return publishing
+        ? { id, status: 'in_progress' }
+        : { id, status: 'failed', code: 'IMPORT_SAVE_FAILED' }
+    } catch {
+      // The row cannot be read, so whether the save landed is unknown.
+      return { id, status: 'in_progress' }
+    }
+  }
+
+  /** The member's own garments each imported piece may repeat: the same image first, then newest. */
+  async findImportMatches(
+    userId: string,
+    pieces: readonly ImportMatchTraits[],
+    limit: number
+  ): Promise<GarmentResponseData[][]> {
+    const digests = pieces.flatMap(({ sha256 }) => sha256 ?? [])
+    const categories = pieces.flatMap(({ category }) => category ?? [])
+    const newest = (where: Prisma.GarmentItemWhereInput, take: number) =>
+      this.prisma.garmentItem.findMany({
+        where: {
+          user_id: userId,
+          object_path: { not: null },
+          retention_status: 'active',
+          upload_status: { in: [...COMMITTED_UPLOAD_STATUSES] },
+          ...where,
+        },
+        orderBy: { created_at: 'desc' },
+        take,
+      })
+    // Each image is read apart, so an exact copy counts however many newer garments there are.
+    const found = await Promise.all([
+      ...digests.map((sha256) => newest({ content_sha256: sha256 }, limit)),
+      newest({ category: { in: categories } }, LISTED_GARMENTS),
+    ])
+    const owned = [...new Map(found.flat().map((row) => [row.id, row])).values()]
+    return Promise.all(
+      pieces.map(async (piece) => {
+        const matches = owned.filter((garment) => mayBeSamePiece(garment, piece))
+        const same = (garment: GarmentItem) =>
+          piece.sha256 !== null && garment.content_sha256 === piece.sha256
+        const ranked = [
+          ...matches.filter(same),
+          ...matches.filter((garment) => !same(garment)),
+        ]
+        return Promise.all(
+          ranked.slice(0, limit).map(async (garment) =>
+            withGarmentMetadata(garment, await this.toListedGarment(garment), {
+              includeColor: true,
+              includeSubtype: true,
+            })
+          )
+        )
+      })
+    )
   }
 
   private async commitGarmentRequest(
     request: GarmentCommitRequest,
     role: ApiRole
   ): Promise<CommitResult> {
-    const { userId, input, idempotencyKey, payloadHash, flatLay } = request
+    const { userId, input, idempotencyKey, payloadHash, reviewed } = request
 
     // Every decision comes from one locked read of the row (see classifyGarmentCommit): a replay
     // is answered from it, and so is everything that ends or blocks the session.
@@ -1141,12 +1454,12 @@ export class WardrobeService {
     // until the claim succeeds: a crash anywhere before it leaves a retry, once this claim's
     // lease runs out, able to verify and publish again. A legacy row's bytes went through the
     // retired relay and already sit at the final path.
-    const fromStaging = !flatLay && initial.upload_status === 'pending_upload'
+    const fromStaging = !reviewed && initial.upload_status === 'pending_upload'
     let publishStarted = false
     try {
-      if (flatLay) {
+      if (reviewed) {
         publishStarted = true
-        await this.storage.publish(keys.finalPath, flatLay.bytes, 'image/webp')
+        await this.storage.publish(keys.finalPath, reviewed.bytes, 'image/webp')
       } else if (fromStaging) {
         const bytes = await this.verifyStoredGarment(
           initial,
@@ -1179,19 +1492,20 @@ export class WardrobeService {
         idempotencyKey,
         payloadHash,
         publishAttemptId,
-        flatLay?.tags
+        reviewed?.tags,
+        request.authorizeSave
       )
     } catch (error) {
       const replay = await this.replayIfCommitted(request)
       if (replay) return this.finishReplay(replay)
       // The publish returned, so the write has landed; nothing of this attempt is in flight.
       await this.releaseGarmentPublication(initial.id, publishAttemptId)
-      if (fromStaging || flatLay)
+      if (fromStaging || reviewed)
         await this.releaseUnclaimedFinal(initial, keys.finalPath)
       throw error
     }
 
-    if (!flatLay) {
+    if (!reviewed) {
       await this.ensureProcessingHandoff(committed)
       if (fromStaging) {
         await this.deletions.recordAndRemove(
@@ -1206,7 +1520,7 @@ export class WardrobeService {
       replayed: false,
       response: await this.committedResponse(
         committed.id,
-        flatLay ? { includeSubtype: true } : undefined
+        reviewed ? { includeSubtype: true } : undefined
       ),
     }
   }
@@ -1225,7 +1539,7 @@ export class WardrobeService {
     request: GarmentCommitRequest,
     claimAttemptId: string | null
   ): Promise<GarmentCommitDecision> {
-    const { userId, input, idempotencyKey, payloadHash, flatLay } = request
+    const { userId, input, idempotencyKey, payloadHash, reviewed } = request
     return interactiveTransaction(this.prisma, async (tx) => {
       const garment = await lockGarmentRow(tx, input.garmentId)
       if (!garment || garment.user_id !== userId) {
@@ -1244,7 +1558,7 @@ export class WardrobeService {
       if (garment.upload_session_id !== input.uploadSessionId) {
         throw new ConflictException('UPLOAD_ALREADY_CLAIMED')
       }
-      assertMatchingFlatLayCommit(garment, request)
+      assertMatchingReviewedCommit(garment, request)
       if (COMMITTED_UPLOAD_STATUSES.has(garment.upload_status)) {
         assertCommitReplayMatches(garment, idempotencyKey, payloadHash)
         return {
@@ -1252,7 +1566,7 @@ export class WardrobeService {
           garment,
           response: await this.toResponse(
             garment,
-            flatLay ? { includeSubtype: true } : undefined
+            reviewed ? { includeSubtype: true } : undefined
           ),
         }
       }
@@ -1280,7 +1594,7 @@ export class WardrobeService {
         },
       })
       if (claimed.count !== 1) throw uploadInProgress()
-      if (flatLay && garment.upload_expires_at) {
+      if (reviewed && garment.upload_expires_at) {
         // Record the exact final key before a direct write can outlive this request.
         await this.deletions.record(
           tx,
@@ -1330,7 +1644,7 @@ export class WardrobeService {
         garment,
         response: await this.toResponse(
           garment,
-          request.flatLay ? { includeSubtype: true } : undefined
+          request.reviewed ? { includeSubtype: true } : undefined
         ),
       }
     })
@@ -1486,10 +1800,11 @@ export class WardrobeService {
     idempotencyKey: string,
     payloadHash: string,
     publishAttemptId: string,
-    flatLayTags?: Required<FlatLayTags>
+    reviewedTags?: Required<FlatLayTags>,
+    authorizeSave?: AuthorizeSave
   ): Promise<GarmentItem> {
     const tagsConfirmed =
-      flatLayTags !== undefined && hasConfirmedFlatLayTags(flatLayTags)
+      reviewedTags !== undefined && hasConfirmedReviewTags(reviewedTags)
     for (
       let attempt = 1;
       attempt <= MAX_SERIALIZABLE_TRANSACTION_ATTEMPTS;
@@ -1511,7 +1826,8 @@ export class WardrobeService {
               throw new ConflictException('IDEMPOTENCY_KEY_REUSED')
             }
 
-            if (flatLayTags) {
+            await authorizeSave?.(tx)
+            if (reviewedTags) {
               // Expiry cleanup locks this row before touching the final key. Judge the
               // publication lease after taking that same lock, including any time spent waiting.
               const locked = await lockGarmentRow(tx, initial.id)
@@ -1537,16 +1853,16 @@ export class WardrobeService {
                 publish_attempt_id: publishAttemptId,
               },
               data: {
-                upload_status: flatLayTags
+                upload_status: reviewedTags
                   ? tagsConfirmed
                     ? 'ready'
                     : 'awaiting_tags'
                   : 'processing',
-                ...(flatLayTags && {
-                  category: flatLayTags.category,
-                  subtype: flatLayTags.subtype,
-                  material: flatLayTags.material,
-                  comfort_range: flatLayTags.comfortRange,
+                ...(reviewedTags && {
+                  category: reviewedTags.category,
+                  subtype: reviewedTags.subtype,
+                  material: reviewedTags.material,
+                  comfort_range: reviewedTags.comfortRange,
                   tags_confirmed_at: tagsConfirmed ? new Date() : null,
                   tagging_failure_code: TAGGING_MANUAL_MODE_CODE,
                 }),
@@ -1563,7 +1879,7 @@ export class WardrobeService {
             if (changed.count !== 1) {
               throw new ConflictException('UPLOAD_ALREADY_CLAIMED')
             }
-            if (flatLayTags && initial.object_path) {
+            if (reviewedTags && initial.object_path) {
               await tx.wardrobeObjectDeletion.deleteMany({
                 where: {
                   object_path: initial.object_path,

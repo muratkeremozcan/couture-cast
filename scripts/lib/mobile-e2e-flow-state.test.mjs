@@ -1,5 +1,7 @@
 // Learning path Step 58: Production follow-ups after the project close.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#production-follow-ups-after-the-project-close
+// Learning path Step 128: Review and save imported pieces.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-128-review-and-save-imported-pieces
 // Production follow-up (2026-11-19): the runner's verdict on what the weather provider double saw
 // while maestro/location-use-my-location.yaml ran, and the saved-location hooks around that flow.
 import assert from 'node:assert/strict'
@@ -10,9 +12,12 @@ import { fileURLToPath } from 'node:url'
 import { describe, test } from 'node:test'
 import {
   canonicalFlowPath,
+  CLOSET_IMPORT_KEY_PREFIX,
+  closetImportSourceCause,
   FLOW_STATE_HOOKED_FLOWS,
   partitionParallelSuiteFlows,
   removeMobileE2EPremiumRows,
+  GARMENT_CAPTURE_FLOW,
   GARMENT_DELETE_FLOW,
   garmentDeleteFixtureId,
   LOCATION_CAPTURE_FLOW,
@@ -365,6 +370,76 @@ describe('Garment delete flow state hooks', () => {
       hooks[GARMENT_DELETE_FLOW].verify(prisma, ''),
       /requires a member ID/
     )
+  })
+})
+
+describe('Closet import flow state', () => {
+  const hook = mobileE2EFlowStateHooks({
+    locationSentinelKeySuffix: '-sentinel',
+    cleanupComments: () => Promise.resolve(),
+  })[GARMENT_CAPTURE_FLOW]
+
+  test('each attempt first removes only the garments this member imported', async () => {
+    const calls = []
+    const prisma = { garmentItem: { deleteMany: async (args) => calls.push(args) } }
+    await hook.before(prisma, 'member-1')
+    assert.deepEqual(calls, [
+      {
+        where: {
+          user_id: 'member-1',
+          upload_idempotency_key: { startsWith: 'closet-import:' },
+        },
+      },
+    ])
+    await assert.rejects(hook.before(prisma, ' '), /requires a member ID/)
+    assert.equal(calls.length, 1)
+  })
+
+  test('the prefix is the one the API reserves imports under', () => {
+    const source = readFileSync(
+      new URL(
+        '../../apps/api/src/modules/wardrobe/wardrobe-publication.ts',
+        import.meta.url
+      ),
+      'utf8'
+    )
+    assert.equal(
+      source.match(/CLOSET_IMPORT_RESERVATION_PREFIX = '([^']+)'/)?.[1],
+      CLOSET_IMPORT_KEY_PREFIX
+    )
+  })
+
+  const answering = (status, body) => async () => Response.json(body, { status })
+  const cause = (request, token = 'synthetic-token') =>
+    closetImportSourceCause('http://api.test', token, request)
+
+  test('an API with the fixture source is accepted, asked as the member', async () => {
+    const asked = []
+    const request = async (url, init) => {
+      asked.push([url, init.headers.authorization])
+      return Response.json({ sources: [{ id: 'fixture', kind: 'receipt' }] })
+    }
+    assert.equal(await cause(request), undefined)
+    assert.deepEqual(asked, [
+      ['http://api.test/api/v1/wardrobe/imports/sources', 'Bearer synthetic-token'],
+    ])
+  })
+
+  test('an API without the source, or older than the route, is refused by name', async () => {
+    assert.match(await cause(answering(200, { sources: [] })), /no fixture import source/)
+    assert.match(await cause(answering(404, { message: 'Not Found' })), /answered 404/)
+    assert.match(
+      await cause(async () => {
+        throw new Error('connect ECONNREFUSED')
+      }),
+      /could not be read \(connect ECONNREFUSED\)/
+    )
+    assert.match(await cause(answering(200, {}), ''), /no member access token/)
+  })
+
+  test('the runner checks both a local and an external API before the flow', () => {
+    const runner = readFileSync(new URL('../run-maestro.mjs', import.meta.url), 'utf8')
+    assert.equal(runner.match(/await guardClosetImportFlow\(/g)?.length, 2)
   })
 })
 

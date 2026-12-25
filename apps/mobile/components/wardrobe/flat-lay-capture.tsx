@@ -84,18 +84,21 @@ export function MobileFlatLayPicker({
   )
 }
 
-function FlatLayButton({
+/** The compact action of a review, shared with the import review. */
+export function FlatLayButton({
   text,
   onPress,
   primary = false,
   disabled = false,
   label,
+  testID,
 }: {
   text: string
   onPress: () => void
   primary?: boolean
   disabled?: boolean
   label?: string
+  testID?: string
 }) {
   const themed = useThemedStyles()
   return (
@@ -103,6 +106,7 @@ function FlatLayButton({
       accessibilityRole="button"
       accessibilityLabel={text}
       accessibilityHint={label}
+      testID={testID}
       disabled={disabled}
       accessibilityState={{ disabled }}
       onPress={onPress}
@@ -159,7 +163,8 @@ function TagChoices<T extends string>({
   )
 }
 
-function FlatLayTagForm({
+/** The tag editor of a reviewed piece, shared with the import review. */
+export function FlatLayTagForm({
   initial,
   onDone,
   onCancel,
@@ -238,7 +243,7 @@ function FlatLayTagForm({
   )
 }
 
-function focusNode(node: ElementRef<typeof NativeText> | null) {
+export function focusNode(node: ElementRef<typeof NativeText> | null) {
   if (Platform.OS === 'web') return
   const handle = safeFindNodeHandle(node)
   if (handle) AccessibilityInfo.setAccessibilityFocus(handle)

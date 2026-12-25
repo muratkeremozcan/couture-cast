@@ -11,7 +11,11 @@ import {
   type FlatLayTags,
   type UploadAttemptSession,
 } from './contracts/http'
-import { withRequestDeadline } from './request-deadline'
+import {
+  CaptureRequestError,
+  createCaptureRequest,
+  type CaptureTicket,
+} from './capture-request'
 
 type CaptureError =
   | 'person'
@@ -22,7 +26,6 @@ type CaptureError =
   | 'signedOut'
   | 'consentRequired'
 type Piece = FlatLaySelection['items'][number]
-type CaptureTicket = { session: UploadAttemptSession; abort: AbortController }
 
 export type FlatLayCaptureState = {
   phase: 'source' | 'scanning' | 'review' | 'saving' | 'retry'
@@ -44,17 +47,8 @@ type Platform = {
   onComplete: () => void
 }
 
-class FlatLayRequestError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string | null = null
-  ) {
-    super(`Flat-lay request failed (${status})`)
-  }
-}
-
 function captureError(error: unknown, fallback: CaptureError): CaptureError {
-  if (!(error instanceof FlatLayRequestError)) return fallback
+  if (!(error instanceof CaptureRequestError)) return fallback
   if (error.code === 'FLAT_LAY_PERSON') return 'person'
   if (error.code === 'FLAT_LAY_UNCERTAIN' || error.status === 413) return 'uncertain'
   if (error.code === 'FLAT_LAY_INVALID') return 'expired'
@@ -65,7 +59,7 @@ function captureError(error: unknown, fallback: CaptureError): CaptureError {
 
 function ambiguousSave(error: unknown) {
   return (
-    !(error instanceof FlatLayRequestError) ||
+    !(error instanceof CaptureRequestError) ||
     error.status >= 500 ||
     error.status === 408 ||
     error.status === 429 ||
@@ -77,36 +71,7 @@ export function createFlatLayClient(
   baseUrl: () => string,
   bearer: (session: UploadAttemptSession) => string | null | Promise<string | null>
 ) {
-  const request = async (
-    ticket: CaptureTicket,
-    path: string,
-    body: FormData | string
-  ) => {
-    const token = await bearer(ticket.session)
-    if (!token) throw new FlatLayRequestError(401)
-    return withRequestDeadline(28_000, [ticket.abort.signal], async (signal) => {
-      if (signal.aborted) throw new Error('Flat-lay request cancelled')
-      const response = await fetch(`${baseUrl()}${path}`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          ...(typeof body === 'string' && { 'Content-Type': 'application/json' }),
-        },
-        body,
-        signal,
-      })
-      const payload: unknown = await response.json().catch(() => null)
-      if (!response.ok) {
-        const value = payload as { code?: unknown; message?: unknown } | null
-        const code = value?.code ?? value?.message
-        throw new FlatLayRequestError(
-          response.status,
-          typeof code === 'string' ? code : null
-        )
-      }
-      return { token, payload }
-    })
-  }
+  const request = createCaptureRequest(baseUrl, bearer)
   return {
     async review(ticket: CaptureTicket, body: FormData) {
       return flatLayReviewResponseSchema.parse(

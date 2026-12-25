@@ -215,6 +215,8 @@ As of December 5, 2026, main includes the SDK 58 upgrade and the December 4 foll
 Use [sprint status](../implementation-artifacts/sprint-status.yaml) for
 story acceptance and the [deployment guide](deployment-guide.md) for the active deploy paths.
 
+- [Step 128](#step-128-review-and-save-imported-pieces) records CC-9.2, in progress.
+  Members check imported pieces before any of them enters the closet.
 - [Step 127](#step-127-style-my-closet-from-a-plain-request) records CC-9.1, done in PR #366.
   Members describe what they want to wear and get looks from their own closet.
 - [Step 126](#step-126-keep-story-status-and-worker-setup-in-sync) records CC-8.14, done in
@@ -18312,3 +18314,65 @@ Tests that cover this step:
   negation and dates.
 - [select.spec.ts](../../packages/utils/src/closet-styling/select.spec.ts) covers constraints, swaps
   and the rule that no look holds an excluded piece.
+
+## Step 128: Review and save imported pieces
+
+User/business impact:
+
+A member can add clothes they already own from an import and decides which pieces enter the closet.
+The entry stays off until a real source ships.
+
+Key takeaways:
+
+- Report one outcome per piece. A single error for the whole selection would hide the pieces that
+  did save, so the member could not tell what is in the closet.
+- Give each piece its own save key. A retry can then carry only the unsaved pieces, and a save
+  whose answer was lost returns the same garment.
+- A signed token needs more than an owner and an expiry. This one also carries a digest of guardian
+  consent, so a draft reviewed under one consent fails under a later one.
+- Say "not confirmed yet" while a write may still land. Calling it failed would invite a second copy.
+- Show a possible duplicate and leave it unselected. The member can still add a second copy.
+
+Story/Task mapping:
+
+CC-9.2 Review and save imported pieces (in progress).
+
+Story reference:
+
+[CC-9.2 Review and save imported pieces](../implementation-artifacts/spec-9-2-import-review-and-save.md).
+
+Cross-links:
+
+[Step 86, flat-lay photo](#step-86-several-garments-from-one-flat-lay-photo) introduced signed review
+items and the reviewed-piece commit that this step reuses.
+
+Sequence to follow:
+
+1. Read the contract and its result union.
+2. Follow `ClosetImportCapture` from `open` to `settle`.
+3. Follow `ClosetImportService.confirm` into `commitClosetImport`.
+4. Open the web review, then the native review, and compare how each shows a partial save.
+
+Task owner map:
+
+- Contract: [closet-import.ts](../../packages/api-client/src/contracts/http/closet-import.ts).
+- Client state: [closet-import-capture.ts](../../packages/api-client/src/closet-import-capture.ts).
+- Tokens, consent and photos:
+  [closet-import.service.ts](../../apps/api/src/modules/wardrobe/closet-import.service.ts).
+- Per-piece save and matches:
+  [wardrobe.service.ts](../../apps/api/src/modules/wardrobe/wardrobe.service.ts).
+- Fixture source:
+  [closet-import-fixture.source.ts](../../apps/api/src/modules/wardrobe/closet-import-fixture.source.ts).
+- Web review: [closet-import.tsx](../../apps/web/src/app/components/closet-import.tsx).
+- Native review: [closet-import.tsx](../../apps/mobile/components/wardrobe/closet-import.tsx).
+
+Tests that cover this step:
+
+- [closet-import-capture.spec.ts](../../packages/api-client/testing/closet-import-capture.spec.ts)
+  covers late answers, expiry, partial saves and retries.
+- [wardrobe-closet-import.integration.spec.ts](../../apps/api/integration/wardrobe-closet-import.integration.spec.ts)
+  covers ownership, consent, idempotent saves and matches.
+- [closet-import.test.tsx](../../apps/web/src/app/components/closet-import.test.tsx) and its
+  [native counterpart](../../apps/mobile/components/wardrobe/closet-import.test.tsx) cover the review.
+- [closet-import-review.spec.ts](../../playwright/tests/closet-import-review.spec.ts) covers one import
+  with a partial failure, a retry and a cancel in the browser.

@@ -4,6 +4,8 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-83-clean-garment-cutouts
 // Learning path Step 85: Add several photos at once.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-85-add-several-photos-at-once
+// Learning path Step 128: Review and save imported pieces.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-128-review-and-save-imported-pieces
 import { Buffer } from 'buffer'
 import type { PNG as BrowserPng } from 'pngjs/browser'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -260,3 +262,44 @@ it('still prepares a JPEG when the rejected PNG file cannot be deleted', async (
   expect(deleteFile).toHaveBeenCalledWith(png.uri)
   expect(result).toMatchObject({ mimeType: 'image/jpeg', backgroundRemoved: false })
 })
+
+it.each([
+  { name: 'uses the first size that fits', sizes: [600 * 1024 + 1, 3], fits: true },
+  {
+    name: 'refuses a photo no size makes small enough',
+    sizes: [600 * 1024 + 1, 600 * 1024 + 1, 600 * 1024 + 1],
+    fits: false,
+  },
+])(
+  '[P1] [9.2-NOIMG] an import photo $name and leaves no file',
+  async ({ sizes, fits }) => {
+    const { prepareImportPhoto } = await import('./garment-capture-image.js')
+    const picked = {
+      uri: 'file:///cache/ImagePicker/scarf.jpg',
+      width: 2000,
+      height: 2000,
+    }
+    paths.cache = 'file:///cache/'
+    files.set(picked.uri, new Uint8Array([9]))
+    manipulate.mockReset()
+    sizes.forEach((size, index) =>
+      manipulate.mockImplementationOnce(() => {
+        const uri = `file:///cache/import-${index}.jpeg`
+        files.set(uri, new Uint8Array(size))
+        return Promise.resolve({ uri, width: 512, height: 512 })
+      })
+    )
+
+    const prepared = prepareImportPhoto(picked)
+    if (fits) await expect(prepared).resolves.toBe('AAAA')
+    else await expect(prepared).rejects.toThrow('too large')
+
+    const widths = manipulate.mock.calls.map(
+      ([, actions]) =>
+        (actions as { resize?: { width: number } }[]).find(({ resize }) => resize)?.resize
+          ?.width
+    )
+    expect(widths).toEqual([1024, 768, 512].slice(0, sizes.length))
+    expect([...files.keys()]).toEqual([])
+  }
+)
