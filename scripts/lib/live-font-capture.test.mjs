@@ -217,6 +217,63 @@ describe('iOS 27 archived accessibility projections', () => {
     })
   }
 
+  for (const [from, to, bounds, frame] of [
+    [1.353, 1.786, '[16,224][203,280]', '[33,237][186,267]'],
+    [1.786, 1, '[16,203][142,247]', '[33,217][125,234]'],
+  ])
+    test(`Community ${from} to ${to} matches a button whose label copy sits in a wrapper of its own frame`, () => {
+      // Runs 50026240712 to 51566502136, community-013 and community-017: the settled capture
+      // holds the label copy one unnamed level deeper, and the cold one does not hold it at all.
+      const content = (wrapped) => ({
+        labels: [
+          iosLabel(
+            'Previous post',
+            bounds,
+            'community-feed-previous',
+            wrapped ? [node({ bounds: frame }, [iosLabel('Previous post', frame)])] : []
+          ),
+        ],
+        records: [probeRecord('ios', 'Previous post', frame)],
+      })
+      const change = fixture('community', from, to, {
+        base: () => content(false),
+        settled: () => content(true),
+        updated: content(true),
+        coldUpdated: content(false),
+      })
+      const result = evaluateLiveFontChange(change)
+      assert.equal(result.verdict, 'fixed', JSON.stringify(result.checks.fullText))
+      assertTextOmission(change, 'Previous post')
+    })
+
+  test('a wrapped feed label stays when its frame, name or text is its own', () => {
+    const frame = '[33,217][125,234]'
+    const texts = (id, children) =>
+      flattenHierarchy(
+        node({}, [
+          node({ bounds: window }, [
+            iosLabel('Previous post', '[16,203][142,247]', id, children),
+          ]),
+        ]),
+        { platform: 'ios' }
+      ).nodes.map(({ text }) => text)
+    const kept = (id, wrapper, label) =>
+      assert.deepEqual(texts(id, [node(wrapper, [label])]), [
+        'Previous post',
+        label.attributes.accessibilityText,
+      ])
+    const feed = 'community-feed-previous'
+    kept(feed, { bounds: '[20,210][130,240]' }, iosLabel('Previous post', frame))
+    kept(
+      feed,
+      { bounds: frame, 'resource-id': 'other' },
+      iosLabel('Previous post', frame)
+    )
+    kept(feed, { bounds: frame }, iosLabel('Another post', frame))
+    kept(feed, { bounds: frame }, iosLabel('Previous post', frame, 'explicit-caption'))
+    kept('hourly-item', { bounds: frame }, iosLabel('Previous post', frame))
+  })
+
   test('preserves nested, distinct and out-of-frame labels', () => {
     const card = '[16,260][130,385]'
     const nested = node({ bounds: card }, [iosLabel('Nested label', '[32,282][93,307]')])

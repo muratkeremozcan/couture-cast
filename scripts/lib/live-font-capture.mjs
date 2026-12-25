@@ -41,6 +41,8 @@ function containsNonemptyBounds(innerBounds, outerBounds) {
 // Keep each group in the hierarchy. The native probe still judges the child text.
 function repeatsIOSGroupLabel(entry, parentAttrs) {
   if (!entry || !parentAttrs || entry.id || entry.label) return false
+  if (parentAttrs.wrapperBounds && parentAttrs.wrapperBounds !== entry.bounds)
+    return false
   const id = parentAttrs['resource-id']
   if (!IOS_LABEL_GROUPS.has(id)) return false
   const text = nodeText(parentAttrs, 'ios')
@@ -49,6 +51,20 @@ function repeatsIOSGroupLabel(entry, parentAttrs) {
     (id === 'hourly-item' || entry.text === text) &&
     containsNonemptyBounds(entry.bounds, parentAttrs.bounds)
   )
+}
+
+/**
+ * What a node's children take for their parent. iOS 27 can nest a pagination button's label copy
+ * in a container with no id and no text (community-013 and community-017 of the nightly runs
+ * 50026240712 to 51566502136), so that container hands them the button. It keeps its own bounds:
+ * only a copy that fills it is the button's label again.
+ */
+function groupAttributes(attrs, parentAttrs, platform) {
+  if (platform !== 'ios') return attrs
+  const unnamed = !attrs['resource-id'] && nodeText(attrs, 'ios') === '' && attrs.bounds
+  return unnamed && parentAttrs?.['resource-id']?.startsWith('community-feed-')
+    ? { ...parentAttrs, wrapperBounds: attrs.bounds }
+    : attrs
 }
 
 /**
@@ -163,7 +179,7 @@ export function flattenHierarchy(
         bounds ?? parentBounds,
         isVolatile,
         repeat ? parentEntry : (entry ?? parentEntry),
-        attrs
+        groupAttributes(attrs, parentAttrs, platform)
       )
   }
   // On iOS the root's other windows (the status bar, under an empty-bounds container) are the
