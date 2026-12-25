@@ -126,6 +126,17 @@ test('rejects stale or forged probes, rotations, relaunches and UI measurements 
   )
 })
 
+// Run 51772240670: both popovers were right, and the never-rotated simulator reported orientation 0.
+test('names an unknown device orientation as its own failure', () => {
+  const { value, witnesses } = validObservation()
+  for (const step of ['before', 'resized', 'resizedAgain', 'afterClose'])
+    value[step].deviceOrientation = 0
+  assert.throws(
+    () => validateObservation(value, witnesses),
+    /ios_ipad_device_orientation_unknown/
+  )
+})
+
 test('rejects a screen-relative or off-window anchor and a popover detached from Share', () => {
   for (const change of [
     ({ initialAnchor }) => {

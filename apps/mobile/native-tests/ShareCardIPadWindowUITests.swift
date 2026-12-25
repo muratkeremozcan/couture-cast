@@ -213,6 +213,8 @@ extension ShareCardShareSheetUITests {
 
   @objc func testIPadWindowResizeKeepsComposerAndAnchoredShare() throws {
     XCTAssertEqual(UIDevice.current.userInterfaceIdiom, .pad)
+    // A simulator that was never rotated reports an unknown orientation, which the host rejects.
+    XCUIDevice.shared.orientation = .portrait
     let labels = try localizedCopy()
     fixture("real")
     requireWindowedApps()

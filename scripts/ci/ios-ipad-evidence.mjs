@@ -261,10 +261,10 @@ function assertStep(step, witnesses, reference) {
   if (
     !sameSize(step.screenWindow, { width: right - left, height: bottom - top }) ||
     !UUID.test(sample.scene) ||
-    !UUID.test(sample.window) ||
-    ![1, 2, 3, 4].includes(step.deviceOrientation)
+    !UUID.test(sample.window)
   )
     abort('window_snapshot_invalid')
+  if (![1, 2, 3, 4].includes(step.deviceOrientation)) abort('device_orientation_unknown')
   if (
     reference &&
     (step.deviceOrientation !== reference.deviceOrientation ||
