@@ -1046,4 +1046,19 @@ describe('Saved look screen (native, Story CC-7.12 D5)', () => {
     view.unmount()
     expect(getMobileTabBarHeight()).toBe(64)
   })
+
+  it('[P1] [CC-9.1] shows the saved weather and Style my closet source for a closet: look', async () => {
+    lib.getSavedLookFromMobile.mockResolvedValueOnce(
+      exactEditorLook({
+        id: 'sl-closet-1',
+        lookId: 'closet:12345678-1234-4123-8123-123456789abc',
+        weather: 'rain',
+        title: 'Going out',
+      })
+    )
+    renderDetail('sl-closet-1')
+
+    const detail = await screen.findByTestId('saved-look-detail')
+    expect(detail).toHaveTextContent('Rainy · Style my closet')
+  })
 })

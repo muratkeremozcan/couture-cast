@@ -2074,6 +2074,44 @@ time. Added 2026-12-02: CC-8.16 runs after CC-6.15c, row 3 of
 
 ---
 
+## Epic 9: Closet-first styling and import
+
+Members ask for a look in their own words and get it from their own closet, then add clothes they
+already own with less work. Source specs:
+[closet-first styling](spec-closet-first-styling.md) and
+[closet import expansion](spec-closet-import-expansion.md).
+
+**Rules for every story in this epic**
+
+1. No provider activation, production enablement or real-image processing without an owner decision.
+2. Work is proven locally while Vercel deploys are paused (until 2026-12-30).
+
+**Out of scope until separately approved**
+
+Provider-backed text interpretation (ST-1 step 2), reference photos (ST-2), virtual try-on (ST-3),
+outfit-photo import (CI-1), product search (CI-2) and receipt forwarding (CI-3).
+
+**Stories**
+
+**Story CC-9.1: Style my closet from a plain request**
+As a member, I want to say what I want to wear and get a look from my own closet, so that I can use
+what I own without building the outfit piece by piece.
+**Acceptance Criteria**
+
+1. ST-A1 to ST-A5, ST-A8 and ST-A9 in the closet-first styling spec hold on web and native.
+2. Requests are parsed on the device. No request text is saved, logged or sent to a provider.
+3. Ideas, Today, the planner and Style this piece keep their current behavior.
+
+**Story CC-9.2: Review and save imported pieces**
+As a member, I want one review screen for imported pieces, so that I choose what enters my closet.
+**Acceptance Criteria**
+
+1. The CI-0 contract holds with a fixture source on web and native.
+2. CI-A4, CI-A8 and CI-A9 in the closet import spec hold for the fixture source.
+3. The entry stays off by default until a real source ships.
+
+---
+
 ## UX Design alignment updates (2025-11-10)
 
 **New stories added**

@@ -1137,3 +1137,20 @@ describe('7.12 saved look detail Reopen (T3, CC-7.2 AC1)', () => {
     expect(screen.getByTestId('saved-look-detail-remove')).toBeVisible()
   })
 })
+
+describe('CC-9.1 closet saved look summary', () => {
+  it('shows the saved weather and Style my closet source for a closet: look', async () => {
+    signInFixtureMember()
+    api.get.mockResolvedValueOnce(
+      makeExactEditorLook({
+        lookId: 'closet:12345678-1234-4123-8123-123456789abc',
+        weather: 'rain',
+        title: 'Going out',
+      })
+    )
+    renderDetail()
+
+    const detail = await screen.findByTestId('saved-look-detail')
+    expect(detail).toHaveTextContent(/Rainy · Style my closet/)
+  })
+})

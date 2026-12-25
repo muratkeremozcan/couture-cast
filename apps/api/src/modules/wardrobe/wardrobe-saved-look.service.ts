@@ -27,7 +27,11 @@ import {
   type SavedLookNeedsReviewReason,
 } from '@couture/api-client/contracts/http'
 import {
+  closetLookId,
   doesSavedLookResolve,
+  isClosetExampleWeather,
+  isClosetLookId,
+  isCompleteClosetOutfit,
   SAMPLE_CATALOG,
   SAMPLE_LOOK_ID_PATTERN,
   stylePieceCompanionSuitsWeather,
@@ -123,7 +127,54 @@ function hasInvalidStylePieceCompanion(
 const storedCompositionSchema = z.array(savedLookCompositionSlotInputSchema)
 const storedSwapsSchema = z.record(z.string(), z.string())
 
-function verifyTodayGarmentCategories(
+/** Every catalog slot names a real example piece in its own category. */
+function hasKnownCatalogSlots(composition: readonly StoredSlot[]): boolean {
+  return composition.every(
+    (slot) =>
+      slot.kind !== 'catalog' ||
+      SAMPLE_CATALOG.garments.some(
+        (piece) => piece.id === slot.itemId && piece.category === slot.category
+      )
+  )
+}
+
+/**
+ * Story CC-9.1: a Style my closet look keeps the forecast it was built for, which the three
+ * Style this piece examples cannot express. The client has already matched the pieces to that
+ * weather, so this checks what the server can know: the shape, the pieces and the weather value.
+ */
+function validateClosetLook({
+  anchorGarmentId,
+  composition,
+  lookId,
+  weather,
+}: Pick<
+  ParsedCreateSavedLookInput,
+  'anchorGarmentId' | 'composition' | 'lookId' | 'weather'
+>): void {
+  const categories = new Set(composition.map(({ category }) => category))
+  const itemIds = new Set(composition.map(({ itemId }) => itemId))
+  const anchor = composition.find(({ slotIndex }) => slotIndex === 0)
+  if (
+    categories.size !== composition.length ||
+    itemIds.size !== composition.length ||
+    !isCompleteClosetOutfit(categories) ||
+    closetLookId(composition) !== lookId ||
+    anchor?.kind !== 'garment' ||
+    anchor.itemId !== anchorGarmentId ||
+    !hasKnownCatalogSlots(composition)
+  ) {
+    throw new BadRequestException('Invalid closet look composition')
+  }
+  if (
+    !isClosetExampleWeather(weather) &&
+    !weatherConditionSchema.safeParse(weather).success
+  ) {
+    throw new BadRequestException('Invalid closet look weather')
+  }
+}
+
+function verifyGarmentCategories(
   composition: readonly StoredSlot[],
   garments: readonly Pick<GarmentProjection, 'id' | 'category'>[]
 ): void {
@@ -622,14 +673,20 @@ export class WardrobeSavedLookService {
       ids,
       this.prisma
     )
-    if (input.source === 'today') {
-      verifyTodayGarmentCategories(input.composition, ownedGarments)
+    const isClosetLook = isClosetLookId(input.lookId)
+    if (input.source === 'today' || isClosetLook) {
+      verifyGarmentCategories(input.composition, ownedGarments)
     }
     if (input.source !== 'style_piece' || !input.anchorGarmentId) {
       return null
     }
     const byId = new Map(ownedGarments.map((item) => [item.id, item]))
+    // The client matches pieces to the weather by this tag, so an untagged piece never qualified.
+    if (isClosetLook && ownedGarments.some((item) => !item.comfort_range)) {
+      throw new NotFoundException('GARMENT_NOT_FOUND')
+    }
     if (
+      !isClosetLook &&
       hasInvalidStylePieceCompanion(
         input.composition,
         input.anchorGarmentId,
@@ -717,15 +774,7 @@ export class WardrobeSavedLookService {
     weather,
     composition,
   }: Pick<ParsedCreateSavedLookInput, 'weather' | 'composition'>) {
-    if (
-      composition.some(
-        (slot) =>
-          slot.kind === 'catalog' &&
-          !SAMPLE_CATALOG.garments.some(
-            (piece) => piece.id === slot.itemId && piece.category === slot.category
-          )
-      )
-    ) {
+    if (!hasKnownCatalogSlots(composition)) {
       throw new BadRequestException('Invalid Today catalog slot')
     }
     if (!weatherConditionSchema.safeParse(weather).success) {
@@ -741,7 +790,7 @@ export class WardrobeSavedLookService {
   ): Promise<void> {
     this.validateTodaySnapshot(selection)
     const ownedGarments = await this.getAvailableOwnedGarments(userId, garmentIds, db)
-    verifyTodayGarmentCategories(selection.composition, ownedGarments)
+    verifyGarmentCategories(selection.composition, ownedGarments)
   }
 
   async prepareTodayWearSnapshot(
@@ -784,6 +833,12 @@ export class WardrobeSavedLookService {
     }
 
     if (input.source === 'today') this.validateTodaySnapshot(input)
+    if (isClosetLookId(input.lookId)) {
+      // The clients label a look by this id, so no other source may use it.
+      if (input.source !== 'style_piece')
+        throw new BadRequestException('Invalid closet look source')
+      validateClosetLook(input)
+    }
     const authoritativeSnapshot = await this.verifyOwnedGarmentsAndSnapshot(
       actor,
       input,
