@@ -42,7 +42,7 @@ export const SCREENS = {
     iosVolatile: ['style-mood-'],
     controls: TABS,
     probes: [
-      { id: 'current-temperature', sizeSp: 48 },
+      { id: 'current-temperature', sizeSp: 18 },
       { id: 'current-condition', sizeSp: 14 },
     ],
   },
