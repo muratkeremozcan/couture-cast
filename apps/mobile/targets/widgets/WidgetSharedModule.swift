@@ -152,11 +152,6 @@ class WidgetSharedModule: NSObject, WCSessionDelegate {
     drainPendingPayload(through: defaultSession)
   }
 
-  // A payload made before the member paired a watch or installed the watch app is still waiting.
-  func sessionWatchStateDidChange(_ session: WCSession) {
-    drainPendingPayload(through: session)
-  }
-
   func sessionReachabilityDidChange(_ session: WCSession) {
     print("[WidgetSharedModule] WCSession reachability changed: \(session.isReachable)")
     if session.isReachable {
