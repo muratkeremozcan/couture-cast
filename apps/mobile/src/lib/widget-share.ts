@@ -17,6 +17,9 @@ interface WidgetSharedModuleInterface {
   setWidgetData(payload: string): Promise<void>
 }
 
+/** The widgets read this as "nothing to show", so they never call it out of date. */
+const EMPTY_TEMPERATURE = '--'
+
 export type WidgetSlot = 'now' | 'next'
 export type WidgetScenario = 'morning' | 'midday' | 'evening'
 
@@ -296,6 +299,53 @@ export async function shareWidgetData(
     alertPreferences,
     temperatureUnit
   )
+  await publishToWidgets(widgetData)
+}
+
+/** What a widget shows with no member: no weather, no outfit, no alert. */
+export function createEmptyWidgetData(
+  locale: SupportedLocale,
+  nowMs = Date.now()
+): WidgetData {
+  const { now, nextHour, stale, unavailable, precipitation } = getWidgetCopy(
+    locale,
+    'clear'
+  )
+  return {
+    currentTemp: EMPTY_TEMPERATURE,
+    feelsLikeTemp: EMPTY_TEMPERATURE,
+    currentConditionIcon: 'unknown',
+    currentConditionText: unavailable,
+    nowOutfitSummary: unavailable,
+    nextHourTime: '',
+    nextHourTemp: EMPTY_TEMPERATURE,
+    nextHourIcon: 'unknown',
+    nextConditionText: unavailable,
+    nextHourPrecipitation: EMPTY_TEMPERATURE,
+    nextOutfitSummary: unavailable,
+    // The watch keeps the newest payload it has seen, so an empty one needs its own time.
+    lastUpdated: new Date(nowMs).toISOString(),
+    locale,
+    nowLabel: now,
+    nextHourLabel: nextHour,
+    staleLabel: stale,
+    unavailableLabel: unavailable,
+    precipitationLabel: precipitation,
+    alertsEnabled: false,
+    ...createSevereAlertPayload(undefined),
+    quietHoursEnabled: false,
+    quietHoursStart: '22:00',
+    quietHoursEnd: '07:00',
+    timezone: 'UTC',
+  }
+}
+
+/** Replaces the last member's outfit on the home screen, the lock screen and the watch. */
+export async function clearWidgetData(locale: SupportedLocale): Promise<void> {
+  await publishToWidgets(createEmptyWidgetData(locale))
+}
+
+async function publishToWidgets(widgetData: WidgetData): Promise<void> {
   const payload = JSON.stringify(widgetData)
 
   const widgetSharedModule = getWidgetSharedModule()

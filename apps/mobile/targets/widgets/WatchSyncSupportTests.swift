@@ -12,8 +12,18 @@ struct WatchSyncSupportTests {
     let pending = PendingWatchPayload()
     pending.replace(with: "first")
     pending.replace(with: "latest")
-    require(pending.take() == "latest", "Pending synchronization must keep the latest payload")
-    require(pending.take() == nil, "Taking a pending payload must clear it")
+    var sent: [String] = []
+    pending.send { _ in false }
+    pending.send {
+      sent.append($0)
+      return true
+    }
+    require(sent == ["latest"], "A refused send must keep the latest payload, and only that one")
+    pending.send {
+      sent.append($0)
+      return true
+    }
+    require(sent == ["latest"], "A delivered payload must not be sent again")
 
     let payload = """
       {

@@ -8,6 +8,7 @@ import {
   supportedLocales,
   type SupportedLocale,
 } from '@couture/api-client/contracts/http'
+import { mobileApplicationUserId } from './mobile-auth'
 import { shareWidgetData } from './widget-share'
 
 const cachePrefix = 'ritual'
@@ -272,6 +273,8 @@ export async function saveRitualCache(
     }
   })
   // Story 3.3 Task 1 step 2 owner: update widgets only after the durable cache writes finish.
+  // A member who left while this was loading has had the widgets cleared (widget-sign-out.ts).
+  if (userId !== ritualCacheOwner(mobileApplicationUserId())) return
   await publishWidgetData(entry, locale)
 }
 
