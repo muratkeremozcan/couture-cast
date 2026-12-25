@@ -215,7 +215,7 @@ As of December 5, 2026, main includes the SDK 58 upgrade and the December 4 foll
 Use [sprint status](../implementation-artifacts/sprint-status.yaml) for
 story acceptance and the [deployment guide](deployment-guide.md) for the active deploy paths.
 
-- [Step 128](#step-128-review-and-save-imported-pieces) records CC-9.2, in progress.
+- [Step 128](#step-128-review-and-save-imported-pieces) records CC-9.2, done in PR #367.
   Members check imported pieces before any of them enters the closet.
 - [Step 127](#step-127-style-my-closet-from-a-plain-request) records CC-9.1, done in PR #366.
   Members describe what they want to wear and get looks from their own closet.
@@ -18348,7 +18348,7 @@ Key takeaways:
 
 Story/Task mapping:
 
-CC-9.2 Review and save imported pieces (in progress).
+CC-9.2 Review and save imported pieces (done, PR #367).
 
 Story reference:
 

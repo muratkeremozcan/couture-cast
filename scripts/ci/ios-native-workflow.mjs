@@ -547,6 +547,7 @@ export const MANDATORY = [
     [
       'node scripts/ci/node-test-gate.mjs share-card-plugins',
       'node scripts/ci/node-test-gate.mjs native-harness',
+      'node scripts/ci/node-test-gate.mjs gradle-mirror',
     ],
   ],
   [

@@ -151,6 +151,7 @@ jobs:
         run: |
           node scripts/ci/node-test-gate.mjs share-card-plugins
           node scripts/ci/node-test-gate.mjs native-harness
+          node scripts/ci/node-test-gate.mjs gradle-mirror
       - uses: actions/setup-java@v4
         if: ${{ !cancelled() }}
         id: java
@@ -418,6 +419,7 @@ jobs:
         run: |
           node scripts/ci/node-test-gate.mjs share-card-plugins
           node scripts/ci/node-test-gate.mjs native-harness
+          node scripts/ci/node-test-gate.mjs gradle-mirror
       - uses: actions/setup-java@v4
         if: ${{ !cancelled() }}
         id: java
@@ -793,7 +795,7 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         env:
           CC69_PR_BROWSER_IPAD_INHERITED: ${{ github.event_name == 'pull_request' && '1' || '' }}
-        run: node scripts/ci/node-test-gate.mjs --start share-card-plugins native-harness
+        run: node scripts/ci/node-test-gate.mjs --start share-card-plugins native-harness gradle-mirror
       # The browsers' Ubuntu package files, restored only by the exact key of the package
       # list Playwright pins, so a hit downloads none of them. A miss saves them once the
       # step succeeds; a failed install drops them before its retry (apt-install.sh).
@@ -891,7 +893,7 @@ jobs:
         id: harness_collect
         if: ${{ !cancelled() && steps.harness_start.outcome == 'success' }}
         timeout-minutes: 12
-        run: node scripts/ci/node-test-gate.mjs --collect share-card-plugins native-harness
+        run: node scripts/ci/node-test-gate.mjs --collect share-card-plugins native-harness gradle-mirror
       - name: Verify every Playwright spec loads
         id: spec_loading_collect
         if: ${{ !cancelled() && steps.spec_loading_start.outcome == 'success' }}

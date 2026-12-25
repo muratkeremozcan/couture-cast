@@ -12,6 +12,7 @@
       "apps/mobile/plugins/with-story68-release-network.test.js",
       "apps/mobile/plugins/with-dev-launcher-strip-order.test.js"
     ],
+    "gradle-mirror": ["scripts/ci/gradle-mirror-init.test.mjs"],
     "native-harness": "discover",
     "playwright-spec-loading": ["scripts/ci/playwright-spec-loading.test.mjs"]
   },
@@ -19,6 +20,7 @@
     "startup-deadline": ["install"],
     "browser-deps": ["install"],
     "share-card-plugins": ["install"],
+    "gradle-mirror": ["install"],
     "native-harness": ["install"],
     "worklets-staging": ["prebuild"],
     "vitest": ["runtime"],
@@ -46,6 +48,7 @@
     "browser-deps": "Must pass before the Android lane provisions pinned browsers. Its suite imports yaml and the provisioning runs the installed Playwright CLI, so it needs install.",
     "worklets-staging": "Needs the generated Android project, so it runs after prebuild.",
     "share-card-plugins": "apps/mobile/plugins also holds the watchOS, widget, background task and font-scale prebuild suites that other workflows own, so these two are listed instead of discovered.",
+    "gradle-mirror": "Runs real Gradle, which CI runners carry and a laptop may not, so a local run can skip this suite alone.",
     "vitest": "Imports vitest, so node --test cannot run it; the vitest step gates it from its JSON report."
   }
 }

@@ -994,6 +994,7 @@ jobs:
         run: |
           node scripts/ci/node-test-gate.mjs share-card-plugins
           node scripts/ci/node-test-gate.mjs native-harness
+          node scripts/ci/node-test-gate.mjs gradle-mirror
       - name: Check the iOS Maestro flows with the pinned CLI
         if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
         run: node scripts/ci/maestro-check-flows.mjs

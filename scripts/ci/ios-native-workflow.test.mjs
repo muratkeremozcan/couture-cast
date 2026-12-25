@@ -2089,6 +2089,10 @@ describe('mandatory checks fail their step', () => {
       'node',
       'node-test-gate.mjs native-harness',
     ],
+    'node scripts/ci/node-test-gate.mjs gradle-mirror': [
+      'node',
+      'node-test-gate.mjs gradle-mirror',
+    ],
     'node scripts/ci/maestro-check-flows.mjs': ['node', 'maestro-check-flows.mjs'],
     'node scripts/e2e-share-card/bridge-a11y.mjs': ['node', 'bridge-a11y.mjs'],
     'bash scripts/ci/share-card-header-semantics.sh': [

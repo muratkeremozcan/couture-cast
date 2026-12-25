@@ -109,9 +109,16 @@ export const LOCAL_NEEDS = {
 
 /**
  * Commands the suites shell out to, which CI runners carry and a laptop may not: the quality
- * gate test in lanes-wiring.test.mjs runs the pr-checks shell, which uses jq.
+ * gate test in lanes-wiring.test.mjs runs the pr-checks shell, which uses jq, and
+ * gradle-mirror-init.test.mjs runs standalone Gradle.
  */
 export const LOCAL_COMMANDS = {
+  'gradle-mirror': [
+    {
+      command: 'gradle',
+      how: 'install Gradle with your package manager (brew install gradle on macOS)',
+    },
+  ],
   'native-harness': [
     {
       command: 'jq',
@@ -183,10 +190,10 @@ export function localPreflight({
 }
 
 /**
- * Setup a fresh checkout does not have after `npm ci`. `--checkout` skips a suite that needs one
+ * Setup a fresh checkout may lack after `npm ci`. `--checkout` skips a suite that needs one
  * of these and prints the command that provides it.
  */
-const CHECKOUT_SKIPS = ['prebuild', 'packages', 'runtime']
+const CHECKOUT_SKIPS = ['prebuild', 'packages', 'runtime', 'gradle']
 
 /**
  * The suites a checkout run starts and the ones it skips with their missing setup. A missing
