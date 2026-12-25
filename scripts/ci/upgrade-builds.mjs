@@ -25,6 +25,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { command, runPlan } from '../lib/ci-command-plan.mjs'
+import { assertNativeBuildFailure } from '../lib/native-build-failure.mjs'
 import {
   IOS_POD_INSTALL,
   nativeBuildCommand,
@@ -338,7 +339,23 @@ function main(name, env = process.env) {
     })
   fs.mkdirSync(inputs.upgradeDir, { recursive: true })
   fs.mkdirSync(inputs.evidenceDir, { recursive: true })
-  return runPlan(buildPlan(name, inputs), { cwd: root })
+  const status = runPlan(buildPlan(name, inputs), { cwd: root })
+  if (status !== 0) reportBuildFailure(inputs.harnessDir)
+  return status
+}
+
+/**
+ * Prints the closed record of a failed Story 6.8 build: the failed tasks and the cause. The next
+ * build of the job deletes the record, so run 51819626042 ended without a reason.
+ */
+export function reportBuildFailure(harnessDir, log = console.error) {
+  for (const platform of ['android', 'ios']) {
+    const file = path.join(String(harnessDir), `native-build-failure-${platform}.json`)
+    if (!fs.existsSync(file)) continue
+    const record = JSON.parse(fs.readFileSync(file, 'utf8'))
+    assertNativeBuildFailure(record)
+    log(JSON.stringify({ nativeBuildFailure: record }))
+  }
 }
 
 if (

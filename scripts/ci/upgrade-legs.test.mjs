@@ -6,6 +6,7 @@
 // Story 6.15b review finding 7 (spec-6-15 D13 and D15): what each upgrade leg builds, where, under
 // which env, and the journey each Test Store leg runs, without a device or a build.
 import assert from 'node:assert/strict'
+import os from 'node:os'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -21,6 +22,7 @@ import {
   legPaths,
   runTestStoreLeg,
 } from './android-test-store-legs.mjs'
+import { summarizeNativeBuildFailure } from '../lib/native-build-failure.mjs'
 import {
   ANDROID_APKS,
   IOS_HEAD_APP,
@@ -30,6 +32,7 @@ import {
   baseCheckoutPlan,
   buildPlan,
   planInputs,
+  reportBuildFailure,
 } from './upgrade-builds.mjs'
 
 const repo = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, '')
@@ -530,4 +533,26 @@ describe('a plan runs in order', () => {
       1
     )
   })
+})
+
+test('a failed native build prints its closed record before the next build deletes it', (t) => {
+  const harness = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-upgrade-build-failure-'))
+  t.after(() => fs.rmSync(harness, { recursive: true, force: true }))
+  const record = summarizeNativeBuildFailure({
+    platform: 'android',
+    configuration: 'Debug',
+    durationMs: 520_000,
+    status: 1,
+    signal: null,
+    log: '> Task :app:packageDebug FAILED\nprivate words',
+  })
+  const file = path.join(harness, 'native-build-failure-android.json')
+  fs.writeFileSync(file, JSON.stringify(record))
+  const printed = []
+  reportBuildFailure(harness, (line) => printed.push(line))
+  assert.deepEqual(JSON.parse(printed.join('')), { nativeBuildFailure: record })
+  assert.deepEqual(record.failedTasks, [':app:packageDebug'])
+
+  fs.writeFileSync(file, JSON.stringify({ ...record, log: 'private words' }))
+  assert.throws(() => reportBuildFailure(harness, () => assert.fail('printed')))
 })
