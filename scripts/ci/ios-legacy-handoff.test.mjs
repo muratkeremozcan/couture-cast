@@ -120,7 +120,7 @@ test('legacy producers have an isolated compile window and scoped upload in the 
   assert.ok([native.jobs['ios-upgrade'].needs].flat().includes(producerId))
 })
 
-test('iOS 27 consumes the matching role from the current attempt before either journey', () => {
+test('iOS 27 consumes the matching role from the newest attempt before either journey', () => {
   const { native, producerId } = legacyWorkflow()
   const consumer = native.jobs['ios-upgrade']
   assert.match(consumer['runs-on'], /\bxcode-27\b/)
@@ -145,13 +145,16 @@ test('iOS 27 consumes the matching role from the current attempt before either j
     role,
     /matrix\.predecessor == 'sdk57' && 'sdk55-control' \|\| 'sdk54-direct'/
   )
-  assert.equal(download.with.name, `ios-legacy-${role}-${attempt}`)
-  assert.deepEqual(Object.keys(download.with).sort(), ['name', 'path'])
+  const newest = one(consumer.steps, runs('run-attempts.mjs newest'), 'newest attempt')
+  assert.equal(download.with.pattern, `ios-legacy-${role}-*`)
+  assert.deepEqual(Object.keys(download.with).sort(), ['path', 'pattern'])
+  assert.equal(newest.env.LEGACY_ROLE, role)
+  assert.ok(consumer.steps.indexOf(download) < consumer.steps.indexOf(newest))
+  assert.ok(consumer.steps.indexOf(newest) < consumer.steps.indexOf(verify))
   assert.match(
     verify.run,
     /verify "\$LEGACY_ROLE" "\$input" "\$CC68_HARNESS_DIR\/public-build-env\.json"/
   )
-  assert.ok(consumer.steps.indexOf(download) < consumer.steps.indexOf(verify))
 
   const step = (id) => one(consumer.steps, (item) => item.id === id, id)
   const candidate = step('candidate_build')
@@ -582,7 +585,7 @@ for (const role of artifactRoles) {
   })
 }
 
-test('wrong attempt, role, source, runtime and bytes stop the legacy handoff', async (t) => {
+test('later attempt, wrong role, source, runtime and bytes stop the legacy handoff', async (t) => {
   const build = createBuild(t, 'sdk55-control')
   const otherSha = 'f'.repeat(40)
   const wrongSource = build.record({ TEST_LEGACY_SHA: otherSha })
@@ -599,8 +602,8 @@ test('wrong attempt, role, source, runtime and bytes stop the legacy handoff', a
       error: /receipt_provenance_mismatch/,
     },
     {
-      name: 'wrong-attempt',
-      context: { GITHUB_RUN_ATTEMPT: '4' },
+      name: 'later-attempt',
+      context: { GITHUB_RUN_ATTEMPT: '2' },
       error: /receipt_provenance_mismatch/,
     },
     {
@@ -621,7 +624,7 @@ test('wrong attempt, role, source, runtime and bytes stop the legacy handoff', a
           fixtureFile,
           fs.readFileSync(build.fixtureFile).toString().replace('127.0.0.1', 'localhost')
         )
-      if (name === 'wrong-run' || name === 'wrong-attempt')
+      if (name === 'wrong-run')
         assert.notEqual(json(fixtureFile).EXPO_PUBLIC_SUPABASE_ANON_KEY, build.alias)
       const result = verifyInWorkflow(env, role)
       assert.equal(result.status, 1, result.stderr)

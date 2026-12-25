@@ -11,7 +11,7 @@
 //                simulator (run 51720795552), so on 2026-12-25 the owner chose the latest iOS
 //                alone. scripts/lib/ios-deployment-floor.mjs still checks the declared floor.
 //   watch-sync   pairs a watchOS simulator with the job's iPhone, installs the Release app again
-//                (which installs its embedded watch app on the paired watch), opens Home on the
+//                and its embedded watch app on the paired watch, opens Home on the
 //                phone, and requires the payload the phone sends over WatchConnectivity
 //                (WidgetSharedModule.updateApplicationContext) in the watch app's App Group
 //                defaults (WatchConnectivityManager persists it under widgetPayload).
@@ -291,7 +291,21 @@ function activatePair(pair) {
   return { id: pair, activated: true }
 }
 
+/** The watch app the build embedded in the iPhone app, in the folder an iPhone delivers it from. */
+export function embeddedWatchApp(app) {
+  const directory = path.join(app, 'Watch')
+  const found = fs.existsSync(directory)
+    ? fs.readdirSync(directory).filter((name) => name.endsWith('.app'))
+    : []
+  if (found.length !== 1)
+    throw new Error(
+      `watch_app_not_embedded: ${found.length} watch apps in the iPhone app`
+    )
+  return path.join(directory, found[0])
+}
+
 function watchSync({ app, out, device, report }) {
+  const watchApp = embeddedWatchApp(app)
   const watchRuntime = newestWatchRuntime(runtimes())
   if (!watchRuntime)
     throw new Error('watch_runtime_unavailable: the runner has no watchOS runtime')
@@ -310,15 +324,13 @@ function watchSync({ app, out, device, report }) {
     simctl('boot', watch)
     simctl('bootstatus', watch, '-b')
     report.pair = activatePair(pair)
-    // Installing the iOS app installs its embedded watch app on the paired watch.
+    // An iPhone hands its embedded watch app to the paired watch. Simulators do not: the watch app
+    // was still missing after two minutes in every run up to 51797135958. Xcode installs it on the
+    // watch itself, and so does this.
     simctl('install', device, app)
-    let installed = false
-    for (let waited = 0; waited <= 120_000 && !installed; waited += 5_000) {
-      installed = simctl('listapps', watch).includes(WATCH_APP_ID)
-      if (!installed) pause(5_000)
-    }
-    report.watchAppInstalled = installed
-    if (!installed)
+    simctl('install', watch, watchApp)
+    report.watchAppInstalled = simctl('listapps', watch).includes(WATCH_APP_ID)
+    if (!report.watchAppInstalled)
       throw new Error(`watch_app_not_installed: ${WATCH_APP_ID} not on the paired watch`)
     simctl('launch', watch, WATCH_APP_ID)
     run('xcrun', ['simctl', 'terminate', device, APP_ID], { tolerate: true })

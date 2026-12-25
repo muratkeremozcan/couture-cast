@@ -236,6 +236,17 @@ test('refuses recording wrong source, dirty source, wrong toolchain, and alterna
   assert.equal(fs.existsSync(f.out), false)
 })
 
+test('accepts the build of an earlier attempt of the same run', async (t) => {
+  const f = testFixture(t)
+  await recordLegacyArtifact(f.build, f.options)
+  const file = path.join(f.out, 'receipt.json')
+  const receipt = JSON.parse(fs.readFileSync(file))
+  receipt.context.runAttempt = '1'
+  fs.writeFileSync(file, JSON.stringify(receipt))
+  const verified = await verifyLegacyArtifact(f.load, f.options)
+  assert.equal(verified.context.runAttempt, '1')
+})
+
 test('refuses a different receipt coordinate, source, role or app metadata before extraction', async (t) => {
   const f = testFixture(t)
   await recordLegacyArtifact(f.build, f.options)
@@ -256,7 +267,8 @@ test('refuses a different receipt coordinate, source, role or app metadata befor
     [
       'receipt_provenance_mismatch',
       (r) => {
-        r.context.runAttempt = '1'
+        // A later attempt than the one verifying: attempt 2 cannot use attempt 3's build.
+        r.context.runAttempt = '3'
       },
     ],
     [

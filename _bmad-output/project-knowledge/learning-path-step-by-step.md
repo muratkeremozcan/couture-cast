@@ -18069,6 +18069,9 @@ Key takeaways:
   the live baseline. Weather and outfit readiness are separate from Spotlight readiness.
 - Keep failures scoped to what ran. Archived replays check the collector, installed-app
   runs check behavior, and an inherited iPad deferral applies only to the browser PR lane.
+- A macOS job that ends as cancelled with no steps never got a machine. The retry workflow
+  repeats the failed jobs of that nightly up to three times and lists the real failures first.
+  Jobs that had passed keep their evidence, so collectors take each job's newest attempt.
 
 Hard-won lessons from the implementation and code review of this story:
 
@@ -18105,6 +18108,8 @@ Task owner map:
 - Home font witness: [live-font-pages.mjs](../../scripts/lib/live-font-pages.mjs).
 - Capture and retries: [live-font-capture.mjs](../../scripts/lib/live-font-capture.mjs).
 - iOS signed receipt: [ios-legacy-artifact.mjs](../../scripts/ci/ios-legacy-artifact.mjs).
+- Missing Mac retry: [retry-unassigned-macs.mjs](../../scripts/ci/retry-unassigned-macs.mjs), run by
+  [nightly-mac-retry.yml](../../.github/workflows/nightly-mac-retry.yml).
 
 Tests that cover this step:
 
@@ -18112,6 +18117,8 @@ Tests that cover this step:
   Spotlight card from a completed Home scan.
 - [Capture parser](../../scripts/lib/live-font-capture.test.mjs) covers native diagnostic
   records and retry behavior.
+- [Missing Mac retry](../../scripts/ci/retry-unassigned-macs.test.mjs) covers which runs repeat, the
+  attempt limit, and that every scheduled workflow with a macOS job is watched.
 
 ## Step 124: Separate moderation development from release evidence
 

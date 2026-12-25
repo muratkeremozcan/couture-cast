@@ -5,7 +5,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { simulatorCommandRecorder } from './native-ios-command-evidence.mjs'
-import { quiesceOwnedSimulator } from './native-ios-quiesce.mjs'
+import {
+  quiesceOwnedSimulator,
+  quietNotificationSimulator,
+} from './native-ios-quiesce.mjs'
 import { preflightObserver, observedRuntimeQuery } from './native-ios-preflight.mjs'
 import { seedOwnedSiriPreferences } from './native-ios-siri-preferences.mjs'
 import { cleanupOwnedDevice } from './native-ios-device-cleanup.mjs'
@@ -137,6 +140,7 @@ export async function finishOwnedStartup({
   device,
   command,
   sample,
+  quiet = quietNotificationSimulator,
   quiesce = quiesceOwnedSimulator,
   settleHost = settleHostLoad,
   prepareForFlow = false,
@@ -170,6 +174,10 @@ export async function finishOwnedStartup({
     })
     snapshot('siri-preference-readback', afterBoot)
     snapshot('after-simulator-boot')
+    // The widgets and background services keep the load up, so they stop before the wait. In run
+    // 51819629173 they ran through it: the load went from 282 to 315 in five minutes, and the
+    // quiesce below could then not even list them. Stopped first, it fell from 505 to 72.
+    if (prepareForFlow) snapshot('quiet-services', () => quiet(device, command))
     if (prepareForFlow && appPath !== null) {
       // Run 51734273391: right after the boot even ps timed out, and the install spent its whole
       // budget starved. The install waits for the host too.

@@ -26,13 +26,15 @@ const env = {
   GITHUB_RUN_ATTEMPT: '2',
 }
 
-test('canonical fixture is stable within a scheduled attempt and changes on rerun', () => {
+test('canonical fixture is stable across a run attempts and changes with the run', () => {
   const fixture = story68PublicFixture(env)
   assert.deepEqual(story68PublicFixture({ ...env, GITHUB_JOB: 'ios-upgrade' }), fixture)
   assert.deepEqual(
     story68PublicFixture({ ...env, GITHUB_EVENT_NAME: 'workflow_dispatch' }),
     fixture
   )
+  // A repeat of the failed jobs keeps the legacy app an earlier attempt compiled with this alias.
+  assert.deepEqual(story68PublicFixture({ ...env, GITHUB_RUN_ATTEMPT: '3' }), fixture)
   assert.match(fixture.alias, /^sb_publishable_cc68_fixture_[a-f0-9]{64}$/)
   assert.deepEqual(fixture.publicBuildEnv, story68PublicBuildEnv(fixture.alias))
   assert.equal(
@@ -41,7 +43,6 @@ test('canonical fixture is stable within a scheduled attempt and changes on reru
   )
   assert.equal(fixture.digest, createHash('sha256').update(fixture.bytes).digest('hex'))
   for (const change of [
-    { GITHUB_RUN_ATTEMPT: '3' },
     { GITHUB_RUN_ID: '8204372184' },
     {
       GITHUB_REPOSITORY: 'other/project',
@@ -66,7 +67,7 @@ test('the live build environment uses the alias only after native gateway admiss
   )
   for (const admitted of [
     undefined,
-    story68PublicFixture({ ...env, GITHUB_RUN_ATTEMPT: '3' }).alias,
+    story68PublicFixture({ ...env, GITHUB_RUN_ID: '8204372184' }).alias,
   ])
     assert.throws(
       () =>
@@ -111,11 +112,7 @@ test('fixture opt-in requires an approved GitHub-hosted job and valid coordinate
       () => story68PublicFixture({ ...env, ...change }),
       /native_job_required/
     )
-  for (const change of [
-    { GITHUB_RUN_ATTEMPT: '0' },
-    { GITHUB_RUN_ID: '01' },
-    { GITHUB_REPOSITORY: 'missing-owner' },
-  ])
+  for (const change of [{ GITHUB_RUN_ID: '01' }, { GITHUB_REPOSITORY: 'missing-owner' }])
     assert.throws(
       () => story68PublicFixture({ ...env, ...change }),
       /coordinates_invalid/

@@ -370,8 +370,11 @@ Step 0 (PR #226) stays on SDK 54 and readies the app and CI:
   turns on `android.enableMinifyInReleaseBuilds`.
 - **macOS CI shape.** No macOS job runs on a pull request or a merge. iOS and watchOS native run
   nightly (`ios-native.yml` at 03:23 UTC, with the `ios-live-font` live font-scale proof on the
-  Release test build) and on manual dispatch; the iOS 26.5 canary runs at 07:27 UTC. Pre-merge iOS
+  Release test build) and on manual dispatch. The iOS share-card shards, Expo Go and Story 6.5
+  journeys and the iOS 26.5 canary run by hand only: the hosted Mac cannot pass them. Pre-merge iOS
   evidence is a recorded local run on the pull request's exact head SHA.
+  `nightly-mac-retry.yml` repeats a scheduled run's failed jobs, up to three times, when GitHub never
+  gave one of them a Mac.
 
 ### Story 6.15 Test Store journey and preview webhook (D15)
 

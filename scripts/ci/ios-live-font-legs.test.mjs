@@ -311,17 +311,50 @@ test('the merge command exits nonzero and names its failed configuration and scr
   assert.equal(spawnSync(process.execPath, [script], { encoding: 'utf8' }).status, 2)
 })
 
-test('rejects an otherwise passing proof from a different run attempt', (t) => {
+test('a leg that passed in an earlier attempt still counts, and its newest attempt decides', (t) => {
+  const earlier = report('debug', 'home', { runAttempt: '1' })
+  const directory = downloaded(t, { ...completeReports(), 'debug-home': earlier })
+  const second = artifactDir(directory, 'debug-home')
+  const first = artifactDir(directory, 'debug-home', '1')
+  fs.renameSync(second, first)
+  assert.equal(mergeLiveFontLegs(directory, expected).pass, true)
+
+  fs.cpSync(first, second, { recursive: true })
+  fs.writeFileSync(
+    path.join(second, 'live-font-report.json'),
+    report('debug', 'home', { verdict: { pass: false, reasons: [] } })
+  )
+  const failed = mergeLiveFontLegs(directory, expected).legs.filter((leg) => !leg.pass)
+  assert.deepEqual(
+    failed.map(({ build, screen, reasons }) => ({ build, screen, reasons })),
+    [{ build: 'debug', screen: 'home', reasons: ['no passing verdict'] }]
+  )
+})
+
+test('rejects a proof whose artifact and report name different or later attempts', (t) => {
   const directory = downloaded(t, completeReports())
   fs.renameSync(
     artifactDir(directory, 'debug-home'),
     artifactDir(directory, 'debug-home', '1')
   )
-  const failed = mergeLiveFontLegs(directory, expected).legs.filter((leg) => !leg.pass)
-  assert.deepEqual(
-    failed.map(({ build, screen, reasons }) => ({ build, screen, reasons })),
-    [{ build: 'debug', screen: 'home', reasons: ['no live font report'] }]
+  const failures = () =>
+    mergeLiveFontLegs(directory, expected)
+      .legs.filter((leg) => !leg.pass)
+      .map(({ build, screen, reasons }) => ({ build, screen, reasons }))
+  assert.deepEqual(failures(), [
+    {
+      build: 'debug',
+      screen: 'home',
+      reasons: ['report runAttempt differs; expected 1'],
+    },
+  ])
+  fs.renameSync(
+    artifactDir(directory, 'debug-home', '1'),
+    artifactDir(directory, 'debug-home', '3')
   )
+  assert.deepEqual(failures(), [
+    { build: 'debug', screen: 'home', reasons: ['no live font report'] },
+  ])
 })
 
 test('requires current candidate hashes, verifies raw bytes and checks every capture reference', async (t) => {

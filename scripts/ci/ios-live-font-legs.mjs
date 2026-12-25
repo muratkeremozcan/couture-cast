@@ -19,6 +19,7 @@ import {
 import { parseBounds, requiredMounts } from '../lib/live-font-scale-proof.mjs'
 import { TEXT_PROBE_ASKS, validateTextProbeAnswer } from '../lib/live-font-text-probe.mjs'
 import { SDK27_DEVICE_TYPE, SDK27_EVIDENCE } from './ios-sdk27-environment.mjs'
+import { newestAttempt } from './run-attempts.mjs'
 
 export const LIVE_FONT_BUILDS = Object.freeze(['debug', 'release'])
 export const LIVE_FONT_SCREENS = Object.freeze([
@@ -386,20 +387,24 @@ function legVerdict(directory, { build, screen, sha, runAttempt }) {
   }
 }
 
-/** Every matrix leg must pass on the same toolchain, runtime and device model for this attempt. */
+/**
+ * Every matrix leg must pass on the same toolchain, runtime and device model. Each leg's newest
+ * attempt up to this one counts, and its report must name that attempt.
+ */
 export function mergeLiveFontLegs(directory, { sha, runAttempt } = {}) {
   if (!GIT_SHA.test(sha ?? '') || !ATTEMPT.test(runAttempt ?? ''))
     throw new Error('ios_live_font_candidate_and_attempt_required')
   const legs = LIVE_FONT_BUILDS.flatMap((build) =>
-    LIVE_FONT_SCREENS.map((screen) =>
-      legVerdict(
-        path.join(
-          directory,
-          `${LIVE_FONT_ARTIFACT_PREFIX}${build}-${screen}-${runAttempt}`
-        ),
-        { build, screen, sha, runAttempt }
-      )
-    )
+    LIVE_FONT_SCREENS.map((screen) => {
+      const name = `${LIVE_FONT_ARTIFACT_PREFIX}${build}-${screen}`
+      const newest = newestAttempt(directory, name, runAttempt)
+      return legVerdict(newest?.path ?? path.join(directory, name), {
+        build,
+        screen,
+        sha,
+        runAttempt: newest?.attempt,
+      })
+    })
   )
   const passed = legs.filter((leg) => leg.pass)
   if (new Set(passed.map((leg) => environmentKey(leg.environment))).size > 1)

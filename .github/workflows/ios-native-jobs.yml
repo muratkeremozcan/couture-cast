@@ -431,7 +431,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: share-card-ios-build
+          name: share-card-ios-build-${{ github.run_attempt }}
           path: _bmad-output/test-artifacts/story-6-8/runtime/public-evidence/
           if-no-files-found: error
       - name: Clean exact owned runtime
@@ -447,9 +447,14 @@ jobs:
   # 33.7 to 35.3 minutes, from per-flow times of runs 41352898854 and 41429581850, where the
   # longest shard took 40.9 and 41.8. They run in parallel beside ios-expo-go, each installing the
   # scanned client ios-build cached or, on a dispatch, handed over.
+  #
+  # By hand only, like ios-expo-go and ios-story65 (owner, 2026-12-25). None of the three ever passed
+  # a nightly on the latest iOS (0 of 58, 14 and 21 jobs): the hosted Mac's three cores cannot carry
+  # the simulator, Metro, the API and the database together. A job returns to the nightly after it
+  # passes by hand. The Android lanes still run these journeys on every merge.
   ios-shard:
     needs: ios-build
-    if: ${{ !cancelled() && !inputs.ipad-evidence && needs.ios-build.result == 'success' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !cancelled() && !inputs.ipad-evidence && needs.ios-build.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -739,7 +744,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: share-card-ios-shard-${{ matrix.shard }}
+          name: share-card-ios-shard-${{ matrix.shard }}-${{ github.run_attempt }}
           path: _bmad-output/test-artifacts/story-6-8/runtime/public-evidence/
           if-no-files-found: error
       - &clean_runtime
@@ -763,7 +768,7 @@ jobs:
   # client follow it.
   ios-expo-go:
     needs: ios-build
-    if: ${{ !cancelled() && !inputs.ipad-evidence && needs.ios-build.result == 'success' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !cancelled() && !inputs.ipad-evidence && needs.ios-build.result == 'success' }}
     runs-on: ${{ inputs.latest-ios && 'xcode-27' || (inputs.ios26-canary && 'macos-26' || 'macos-15') }}
     timeout-minutes: 60
     env: *runtime_env
@@ -1041,7 +1046,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: share-card-ios-expo-go
+          name: share-card-ios-expo-go-${{ github.run_attempt }}
           path: _bmad-output/test-artifacts/story-6-8/runtime/public-evidence/
           if-no-files-found: error
       - name: Clean exact owned runtime
@@ -1383,7 +1388,7 @@ jobs:
           if-no-files-found: error
 
   # D13 uses the installed predecessor. D12 uses a fresh iOS 27 simulator to compare
-  # the SDK 55 control with this head. Each leg consumes its own same-attempt receipt.
+  # the SDK 55 control with this head. Each leg consumes its own receipt from this run.
   ios-upgrade:
     name: iOS upgrade (${{ matrix.predecessor }})
     needs: ios-legacy-build
@@ -1437,17 +1442,18 @@ jobs:
         id: memory_control
         if: ${{ matrix.predecessor == 'sdk57' }}
         run: node scripts/ci/upgrade-builds.mjs memory-control-sha >> "$GITHUB_OUTPUT"
-      - name: Download the pinned Release artifact from this run and attempt
+      - name: Download the pinned Release artifact from this run
         id: legacy_download
         uses: actions/download-artifact@v4
         with:
-          name: ios-legacy-${{ matrix.predecessor == 'sdk57' && 'sdk55-control' || 'sdk54-direct' }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/ios-legacy-import
-      - name: Explain a missing same-attempt legacy build
-        if: ${{ !cancelled() && steps.legacy_download.outcome == 'failure' }}
-        run: |
-          echo '::error::The pinned Release artifact must come from this attempt. Include the matching legacy compiler in any rerun.'
-          exit 1
+          pattern: ios-legacy-${{ matrix.predecessor == 'sdk57' && 'sdk55-control' || 'sdk54-direct' }}-*
+          path: ${{ runner.temp }}/ios-legacy-downloads
+      # A repeat of the failed jobs keeps a legacy build that passed in an earlier attempt.
+      - name: Take the newest attempt's pinned Release artifact
+        id: legacy_newest
+        env:
+          LEGACY_ROLE: ${{ matrix.predecessor == 'sdk57' && 'sdk55-control' || 'sdk54-direct' }}
+        run: node scripts/ci/run-attempts.mjs newest "$RUNNER_TEMP/ios-legacy-downloads" "ios-legacy-$LEGACY_ROLE" "$RUNNER_TEMP/ios-legacy-import"
       - *disable_spotlight
       - *node22_storage
       - *node22_record
@@ -1854,7 +1860,7 @@ jobs:
   # notification permission once per install, so the denied and granted cases each reinstall it.
   # The canary skips it, like the live font legs.
   ios-story65:
-    if: ${{ !inputs.ipad-evidence && !inputs.ios26-canary }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.ipad-evidence && !inputs.ios26-canary }}
     runs-on: ${{ inputs.latest-ios && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 170
     env: *runtime_env
@@ -1931,6 +1937,9 @@ jobs:
       - name: Build the Story 6.5 bundle on the owned Metro
         timeout-minutes: 12
         run: node scripts/e2e-share-card/warm-metro.mjs --platform ios
+      # The simulator and the backend share three cores; the backend has 2 s to answer.
+      - name: Give the backend the CPU before the simulator
+        run: node scripts/ci/prioritize-services.mjs
       - name: Boot a fresh simulator of this job
         timeout-minutes: 20
         run: node scripts/ci/story65-native-journeys.mjs simulator
@@ -1968,7 +1977,7 @@ jobs:
         if: ${{ !cancelled() && steps.story65_evidence.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
-          name: story65-ios-notifications
+          name: story65-ios-notifications-${{ github.run_attempt }}
           path: ${{ runner.temp }}/story65-evidence/
           if-no-files-found: error
       - *select_evidence
@@ -1976,7 +1985,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: story65-ios-host
+          name: story65-ios-host-${{ github.run_attempt }}
           path: _bmad-output/test-artifacts/story-6-8/runtime/public-evidence/
           if-no-files-found: error
       - *clean_runtime
@@ -2008,7 +2017,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$SHA" || { echo "::error::checked out $(git rev-parse HEAD), expected $SHA"; exit 1; }
       - uses: actions/download-artifact@v4
         with:
-          pattern: ios-live-font-proof-*-${{ github.run_attempt }}
+          pattern: ios-live-font-proof-*
           path: /tmp/ios-live-font
       - name: Require every screen's leg to pass its live font proof
         if: ${{ !cancelled() && steps.exact_head.outcome == 'success' }}
@@ -2021,7 +2030,7 @@ jobs:
 
   # A skipped shard has no report, so this job fails.
   ios-evidence:
-    if: ${{ always() && !inputs.ipad-evidence }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && !inputs.ipad-evidence }}
     needs: ios-shard
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -2046,5 +2055,5 @@ jobs:
           CC68_SHARD_RESULT: ${{ needs.ios-shard.result }}
         run: |
           test "$CC68_SHARD_RESULT" = success
-          for artifact in /tmp/ios-shards/share-card-ios-shard-*; do mv "$artifact" "/tmp/ios-shards/shard-${artifact##*-}"; done
+          for shard in 1 2 3 4; do node scripts/ci/run-attempts.mjs newest /tmp/ios-shards "share-card-ios-shard-$shard" "/tmp/ios-shards/shard-$shard"; done
           node scripts/ci/native-ios-shards.mjs merge /tmp/ios-shards

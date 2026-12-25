@@ -8,11 +8,13 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
+import path from 'node:path'
 import { describe, test } from 'node:test'
 import { parse } from 'yaml'
 import {
   LAUNCH_TIMEOUT,
   deviceTypeFor,
+  embeddedWatchApp,
   launchRelease,
   quietAndSettle,
   newestWatchRuntime,
@@ -99,6 +101,16 @@ test('the scene delegate is the app module class the SDK 58 template declares', 
     {},
   ])
     assert.throws(() => sceneDelegateOf(refused), /ios_compat_scene_support_required/)
+})
+
+test('the watch app comes from inside the iPhone app, and a build without it fails', (t) => {
+  const app = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-watch-embed-'))
+  t.after(() => fs.rmSync(app, { recursive: true, force: true }))
+  assert.throws(() => embeddedWatchApp(app), /watch_app_not_embedded: 0/)
+  fs.mkdirSync(path.join(app, 'Watch/WatchApp.app'), { recursive: true })
+  assert.equal(embeddedWatchApp(app), path.join(app, 'Watch/WatchApp.app'))
+  fs.mkdirSync(path.join(app, 'Watch/Second.app'))
+  assert.throws(() => embeddedWatchApp(app), /watch_app_not_embedded: 2/)
 })
 
 test('only the already-active watch pair response permits continuing after activation fails', () => {

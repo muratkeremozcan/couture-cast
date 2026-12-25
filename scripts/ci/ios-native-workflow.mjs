@@ -10,9 +10,11 @@
 //   ios-native.yml           nightly on main, which may write the caches, and a manual dispatch,
 //                            which saves none: ios-build builds and scans the dispatched commit's
 //                            own client and hands it to the shards and Expo Go as an artifact.
-//   ios-native-canary.yml    nightly on main with ios26-canary: the shards and Expo Go on the iOS
-//                            26.5 simulator of macos-26. Only it passes the input, and it gates
-//                            nothing.
+//   ios-native-canary.yml    by hand, with ios26-canary: the shards and Expo Go on the iOS 26.5
+//                            simulator of macos-26. Only it passes the input, and it gates nothing.
+//
+// ios-shard, ios-expo-go and ios-story65 run by hand only: the hosted Mac never passed them on the
+// latest iOS, and the owner keeps such jobs out of CI (2026-12-25).
 //
 // The rules check that each control is present, eligible to run (no disabled or bypassable
 // condition) and able to fail its job.
@@ -95,7 +97,6 @@ export const IOS_CLIENT =
 // matrix leg per screen (scripts/ci/ios-live-font-legs.mjs: the four screens took 4 to 5 hours on
 // one runner). The canary skips the job: it already runs on the canary's iOS 26 simulator.
 export const LIVE_FONT_JOB = 'ios-live-font'
-const SKIP_CANARY = '${{ !inputs.ipad-evidence && !inputs.ios26-canary }}'
 export const LIVE_FONT_IF =
   '${{ !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}'
 export const IOS_RELEASE_APP =
@@ -198,10 +199,15 @@ const LEGACY_ROLE =
   "${{ matrix.predecessor == 'sdk57' && 'sdk55-control' || 'sdk54-direct' }}"
 const LEGACY_VERIFY =
   'node scripts/ci/ios-legacy-artifact.mjs verify "$LEGACY_ROLE" "$input" "$CC68_HARNESS_DIR/public-build-env.json"'
+/** Each shard's newest attempt, where the merge reads it. */
+export const SHARD_NEWEST =
+  'for shard in 1 2 3 4; do node scripts/ci/run-attempts.mjs newest /tmp/ios-shards "share-card-ios-shard-$shard" "/tmp/ios-shards/shard-$shard"; done'
 const LEGACY_DOWNLOAD = {
-  name: `ios-legacy-${LEGACY_ROLE}-\${{ github.run_attempt }}`,
-  path: '${{ runner.temp }}/ios-legacy-import',
+  pattern: `ios-legacy-${LEGACY_ROLE}-*`,
+  path: '${{ runner.temp }}/ios-legacy-downloads',
 }
+const LEGACY_NEWEST =
+  'node scripts/ci/run-attempts.mjs newest "$RUNNER_TEMP/ios-legacy-downloads" "ios-legacy-$LEGACY_ROLE" "$RUNNER_TEMP/ios-legacy-import"'
 const LEGACY_COMPILE = 'node scripts/ci/ios-legacy-build.mjs "$LEGACY_ROLE"'
 const LEGACY_FIXTURE =
   'node scripts/lib/story68-public-build-env.mjs write "$RUNNER_TEMP/ios-legacy"'
@@ -285,7 +291,7 @@ export const LIVE_FONT_EVIDENCE_IF =
   '${{ always() && !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}'
 export const LIVE_FONT_LEGS_DIRECTORY = '/tmp/ios-live-font'
 export const LIVE_FONT_LEGS_DOWNLOAD = Object.freeze({
-  pattern: 'ios-live-font-proof-*-${{ github.run_attempt }}',
+  pattern: 'ios-live-font-proof-*',
   path: LIVE_FONT_LEGS_DIRECTORY,
 })
 export const LIVE_FONT_MERGE = `node scripts/ci/ios-live-font-legs.mjs merge ${LIVE_FONT_LEGS_DIRECTORY} "$SHA" "$GITHUB_RUN_ATTEMPT"`
@@ -297,7 +303,8 @@ export const LIVE_FONT_RESULT_ENV = Object.freeze({
 })
 // Story 8.8 AC1: the Story 6.5 iOS notification journeys, on the client this job builds.
 export const STORY65_JOB = 'ios-story65'
-export const STORY65_IF = SKIP_CANARY
+export const STORY65_IF =
+  "${{ github.event_name == 'workflow_dispatch' && !inputs.ipad-evidence && !inputs.ios26-canary }}"
 export const STORY65_JOURNEYS =
   'node scripts/ci/story65-native-journeys.mjs journeys --platform ios --device "$device" --app /tmp/cc68-ios-build/Build/Products/Debug-iphonesimulator/CoutureCastStory65.app'
 export const STORY65_EVIDENCE_PATH = '${{ runner.temp }}/story65-evidence/'
@@ -311,10 +318,11 @@ const IPAD_CALL =
   "${{ github.event_name == 'workflow_dispatch' && inputs.ipad-evidence }}"
 const BUILD_IF =
   "${{ !inputs.ipad-evidence || (github.event_name == 'workflow_dispatch' && inputs.latest-ios && !inputs.ios26-canary) }}"
-export const NORMAL_CLIENT_TIMEOUT = 60
+const NORMAL_CLIENT_TIMEOUT = 60
 const IPAD_CLIENT_TIMEOUT = 130
 const CLIENT_TIMEOUT = `\${{ inputs.ipad-evidence && ${IPAD_CLIENT_TIMEOUT} || ${NORMAL_CLIENT_TIMEOUT} }}`
-const NORMAL_SHARD_REPORT_IF = '${{ always() && !inputs.ipad-evidence }}'
+const NORMAL_SHARD_REPORT_IF =
+  "${{ always() && github.event_name == 'workflow_dispatch' && !inputs.ipad-evidence }}"
 const IPAD_PROBE_ENV = {
   COUTURE_TEXT_LAYOUT_PROBE: "${{ inputs.ipad-evidence && '1' || '0' }}",
 }
@@ -371,7 +379,7 @@ const DISPATCH_FREE_CACHE = new RegExp(
 )
 
 export const CONSUMER_IF =
-  "${{ !cancelled() && !inputs.ipad-evidence && needs.ios-build.result == 'success' }}"
+  "${{ github.event_name == 'workflow_dispatch' && !cancelled() && !inputs.ipad-evidence && needs.ios-build.result == 'success' }}"
 // A dispatch saves no cache, so ios-build hands the scanned client to the consumers of its run as
 // this artifact: a tar, since upload-artifact drops the executable bit.
 export const CLIENT_ARTIFACT = 'ios-dev-client'
@@ -675,6 +683,7 @@ export const MANDATORY = [
     undefined,
     [
       'test "$CC68_SHARD_RESULT" = success',
+      SHARD_NEWEST,
       'node scripts/ci/native-ios-shards.mjs merge /tmp/ios-shards',
     ],
   ],
@@ -839,19 +848,14 @@ function nightlyCallProblems(nightly, check) {
 }
 
 /**
- * C-16: the nightly canary runs the jobs on main's head with the shards and Expo Go on the iOS
- * 26.5 simulator. Schedule only, its own nightly slot and queue, and nothing else in it.
+ * C-16: the canary runs the jobs with the shards and Expo Go on the iOS 26.5 simulator. By hand
+ * only, in its own queue, and nothing else in it.
  */
-function canaryProblems(canary, nightly, check) {
+function canaryProblems(canary, check) {
   const on = onOf(canary)
-  const crons = [on?.schedule ?? []].flat().map((entry) => entry?.cron)
-  const nightlyCrons = [onOf(nightly)?.schedule ?? []].flat().map((entry) => entry?.cron)
   check(
-    same(Object.keys(on ?? {}), ['schedule']) &&
-      crons.length === 1 &&
-      NIGHTLY.test(String(crons[0])) &&
-      !nightlyCrons.includes(crons[0]),
-    'ios-native-canary.yml runs only on its own nightly schedule, apart from ios-native.yml'
+    same(Object.keys(on ?? {}), ['workflow_dispatch']),
+    'ios-native-canary.yml runs by hand only'
   )
   check(
     canary?.['run-name'] === CANARY_RUN_NAME &&
@@ -1546,10 +1550,17 @@ function upgradeProblems(job, check) {
 function legacyImportProblems(job, check) {
   const rows = steps(job)
   const verify = rows.find((step) => step.id === 'legacy_import')
+  const newest = rows.find((step) => step.id === 'legacy_newest')
   const preflight = rows.find((step) => step.id === 'upgrade_preflight')
   check(
     job?.env?.CC68_PUBLIC_FIXTURE_ALIAS === '1' &&
       rows.filter(legacyDownload).length === 1 &&
+      newest?.if === undefined &&
+      same(newest?.env, { LEGACY_ROLE }) &&
+      newest?.run === LEGACY_NEWEST &&
+      mayNotHideFailure(newest) &&
+      rows.findIndex(legacyDownload) < rows.indexOf(newest) &&
+      rows.indexOf(newest) < rows.indexOf(verify) &&
       verify?.if === undefined &&
       same(verify?.env, { LEGACY_ROLE }) &&
       mayNotHideFailure(verify) &&
@@ -1557,7 +1568,7 @@ function legacyImportProblems(job, check) {
         'input="$RUNNER_TEMP/ios-legacy-import"',
         LEGACY_VERIFY,
       ]).length === 0,
-    'ios-upgrade: verify the role-specific Release handoff from this run and attempt before use'
+    'ios-upgrade: verify the role-specific Release handoff from the newest attempt of this run before use'
   )
   check(
     preflight?.if === UPGRADE_PREFLIGHT_IF &&
@@ -1656,7 +1667,7 @@ function story65Problems(job, check) {
   capProblems(STORY65_JOB, job, check)
   check(
     job?.needs === undefined && job?.if === STORY65_IF,
-    `${STORY65_JOB}: start with the run and skip only under the canary (${STORY65_IF})`
+    `${STORY65_JOB}: run by hand only, never under the canary (${STORY65_IF})`
   )
   const runs = steps(job).map((step) => String(step.run ?? ''))
   const at = (fragment) => runs.findIndex((run) => run.includes(fragment))
@@ -1666,12 +1677,14 @@ function story65Problems(job, check) {
     at('node scripts/run-story68-native.mjs build --platform ios'),
     // The cold bundle builds before the simulator boots, on the quiet host (Story 8.8 CI run).
     at('node scripts/e2e-share-card/warm-metro.mjs --platform ios'),
+    // The backend outranks the simulator, so it must be running and raised before the boot.
+    at('node scripts/ci/prioritize-services.mjs'),
     at('node scripts/ci/story65-native-journeys.mjs simulator'),
     at(STORY65_JOURNEYS),
   ]
   check(
     order.every((index, i) => index >= 0 && (i === 0 || index >= order[i - 1])),
-    `${STORY65_JOB}: prepare the runtime, write the Story 6.5 build environment before Metro, build the client, build its bundle, boot its simulator, then run ${STORY65_JOURNEYS}`
+    `${STORY65_JOB}: prepare the runtime, write the Story 6.5 build environment before Metro, build the client, build its bundle, give the backend the CPU first, boot its simulator, then run ${STORY65_JOURNEYS}`
   )
   const runtime = runs[at('story65-native-journeys.mjs build-env')] ?? ''
   check(
@@ -2077,7 +2090,7 @@ export function iosNativeProblems(files) {
   }
   nightlyProblems(files[NIGHTLY_WORKFLOW], check)
   nightlyCallProblems(files[NIGHTLY_WORKFLOW], check)
-  canaryProblems(files[CANARY_WORKFLOW], files[NIGHTLY_WORKFLOW], check)
+  canaryProblems(files[CANARY_WORKFLOW], check)
   jobsFileProblems(jobsFile, check)
   eligibilityProblems(files, check)
   shapeProblems(jobs, check)
