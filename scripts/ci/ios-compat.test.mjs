@@ -20,6 +20,7 @@ import {
   newestWatchRuntime,
   pairAlreadyActive,
   runtimeFor,
+  sceneDelegateOf,
   syncedPayload,
 } from './ios-compat.mjs'
 
@@ -82,6 +83,32 @@ describe('synced payload', () => {
     for (const text of ['', '{}', 'null', '[]', '{"outfit"'])
       assert.equal(syncedPayload(text), false, text)
   })
+})
+
+// Canary 51602910185: the SDK 58 template names the app's own SceneDelegate, so the check for the
+// SDK 57 class refused a good build before it ever booted iOS 16.4.
+test('the scene delegate is the app module class the SDK 58 template declares', () => {
+  const plist = (name, executable = 'CoutureCast') => ({
+    CFBundleExecutable: executable,
+    UIApplicationSceneManifest: {
+      UISceneConfigurations: {
+        UIWindowSceneSessionRoleApplication: [{ UISceneDelegateClassName: name }],
+      },
+    },
+  })
+  assert.equal(
+    sceneDelegateOf(plist('CoutureCast.SceneDelegate')),
+    'CoutureCast.SceneDelegate'
+  )
+  for (const refused of [
+    plist('EXExpoAppSceneDelegate'),
+    plist('Other.SceneDelegate'),
+    plist('$(PRODUCT_MODULE_NAME).SceneDelegate'),
+    plist(''),
+    plist('undefined.SceneDelegate', undefined),
+    {},
+  ])
+    assert.throws(() => sceneDelegateOf(refused), /ios_compat_scene_support_required/)
 })
 
 test('acquires the exact oldest runtime as an exportable Apple disk image', () => {
