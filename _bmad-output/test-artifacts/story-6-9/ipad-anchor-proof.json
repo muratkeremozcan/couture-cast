@@ -3,16 +3,16 @@
   "deviceClass": "iPad",
   "environment": "simulator",
   "osVersion": "27.2",
-  "commit": "99080ebfe88dbb4bb3473c11cc7d02ec09eb9674",
+  "commit": "badf9de34e3b3fdabbacc76673d2aeceb3ed7068",
   "sources": {
-    "apps/mobile/components/share-card-composer.tsx": "c566ec95dc9be8f7f72ea4835892e035ae13b6d1",
+    "apps/mobile/components/share-card-composer.tsx": "fa069315de33eb0ee3d58fab2ca1b8b20adf25bd",
     "apps/mobile/modules/share-card-native-share/ios/ShareCardAnchorConfiguration.swift": "d27ceb30edd710ada5513edeb17b91790286db8b",
     "apps/mobile/modules/share-card-native-share/ios/ShareCardNativeShareModule.swift": "dfe0278f116fa8d03da09b006f63aec1f561a4d2"
   },
   "result": "anchored_to_share",
   "screenshot": {
     "file": "ipad-anchor-proof.png",
-    "sha256": "56d3806b02afd63c3f5990af00b4da7d5179a723d69a1c5b33f6e54031bc54cc"
+    "sha256": "85876969750edf59eb448ae82b42f5c74386f56371ee0e2832fc7e82b4cb6500"
   },
-  "recordedAt": "2026-12-25T11:52:42.934Z"
+  "recordedAt": "2026-12-25T21:59:21.958Z"
 }
