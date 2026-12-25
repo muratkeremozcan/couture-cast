@@ -19,6 +19,24 @@ export function requireGradleWrapper(
   )
 }
 
+/**
+ * The node:test `skip` value of a test that runs the wrapper: the reason when a local checkout has
+ * no generated Android project, otherwise false. CI always runs the tests, so a lane that lost its
+ * prebuild fails on requireGradleWrapper. The lanes that run them are the Android jobs of
+ * pr-share-card-native.yml (`node scripts/ci/node-test-gate.mjs worklets-staging`, after the
+ * prebuild), and that gate fails on a skipped test too.
+ */
+export function gradleWrapperSkip(
+  wrapper,
+  { exists = fs.existsSync, env = process.env } = {}
+) {
+  if (exists(wrapper) || env.CI) return false
+  return (
+    'needs the generated Android project: run "node scripts/run-story68-native.mjs prebuild ' +
+    '--platform android" (Temurin 21); CI runs this suite after that prebuild'
+  )
+}
+
 /** stdout plus stderr of a finished process, or the named reason it produced no text. */
 export function gradleRunLog(result) {
   if (typeof result?.stdout !== 'string' || typeof result?.stderr !== 'string')

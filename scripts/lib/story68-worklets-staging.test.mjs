@@ -13,7 +13,11 @@ import {
   verifyWorkletsStaging,
   usesWorkletsPrefab,
 } from './story68-worklets-staging.mjs'
-import { gradleRunLog, requireGradleWrapper } from './story68-gradle-precondition.mjs'
+import {
+  gradleRunLog,
+  gradleWrapperSkip,
+  requireGradleWrapper,
+} from './story68-gradle-precondition.mjs'
 
 const wrapper = path.resolve('apps/mobile/android/gradlew')
 // Debug stages the client ABIs; Release also stages armeabi-v7a and x86 for the all-ABI AAB
@@ -119,9 +123,11 @@ ${abis
 }
 
 // Each offline --no-daemon Gradle run gets its own deadline. A test's budget covers
-// all of its sequential runs plus fixture setup and assertions.
+// all of its sequential runs plus fixture setup and assertions. Without the generated wrapper a
+// local run skips these tests with the reason; CI never skips them.
 const GRADLE_RUN_TIMEOUT_MS = 60_000
-const budget = (runs) => ({ timeout: runs * GRADLE_RUN_TIMEOUT_MS + 30_000 })
+const skip = gradleWrapperSkip(wrapper)
+const gradleRuns = (runs) => ({ timeout: runs * GRADLE_RUN_TIMEOUT_MS + 30_000, skip })
 
 function run(input, init = true) {
   requireGradleWrapper(wrapper)
@@ -153,7 +159,7 @@ describe('worklets staging', () => {
     for (const abi of TESTED_ABIS[configuration]) {
       test(
         `stages exact ${configuration}/${abi} task output before the real native consumer`,
-        budget(3),
+        gradleRuns(3),
         () => {
           const input = fixture(configuration, abi)
           const baseline = run(input, false)
@@ -204,7 +210,7 @@ describe('worklets staging', () => {
     for (const abi of TESTED_ABIS[configuration]) {
       test(
         `preserves AGP hardlink source bytes for ${configuration}/${abi}`,
-        budget(1),
+        gradleRuns(1),
         () => {
           const native = configuration === 'Release' ? 'RelWithDebInfo' : 'Debug'
           const input = fixture(
@@ -268,7 +274,7 @@ describe('worklets staging', () => {
 
   test(
     'atomically replaces only an independent stale import and preserves its other hard link',
-    budget(1),
+    gradleRuns(1),
     () => {
       const input = fixture('Release', 'arm64-v8a')
       const directory = path.join(
@@ -298,7 +304,7 @@ describe('worklets staging', () => {
 
   test(
     'rejects ambiguous native task identities without selecting a stale hash',
-    budget(1),
+    gradleRuns(1),
     () => {
       const input = fixture(
         'Release',
@@ -315,7 +321,7 @@ describe('worklets staging', () => {
 
   test(
     'rejects an output from the wrong variant before Reanimated reads it',
-    budget(1),
+    gradleRuns(1),
     () => {
       const input = fixture(
         'Release',
@@ -334,26 +340,30 @@ describe('worklets staging', () => {
     }
   )
 
-  test('fails if the selected native dependency produces no binary', budget(1), () => {
-    const input = fixture(
-      'Debug',
-      'arm64-v8a',
-      'tasks.named("buildCMakeDebug[arm64-v8a][worklets]") { actions.clear() }'
-    )
-    const legacy = path.join(
-      input.projectRoot,
-      'react-native-worklets/build/intermediates/cmake/debug/obj/arm64-v8a'
-    )
-    fs.mkdirSync(legacy, { recursive: true })
-    fs.writeFileSync(path.join(legacy, 'libworklets.so'), 'compiled-Debug-arm64-v8a')
-    const { result, log } = run(input)
-    assert.notEqual(result.status, 0)
-    assert.match(log, /compiled_worklets_binary_required/)
-  })
+  test(
+    'fails if the selected native dependency produces no binary',
+    gradleRuns(1),
+    () => {
+      const input = fixture(
+        'Debug',
+        'arm64-v8a',
+        'tasks.named("buildCMakeDebug[arm64-v8a][worklets]") { actions.clear() }'
+      )
+      const legacy = path.join(
+        input.projectRoot,
+        'react-native-worklets/build/intermediates/cmake/debug/obj/arm64-v8a'
+      )
+      fs.mkdirSync(legacy, { recursive: true })
+      fs.writeFileSync(path.join(legacy, 'libworklets.so'), 'compiled-Debug-arm64-v8a')
+      const { result, log } = run(input)
+      assert.notEqual(result.status, 0)
+      assert.match(log, /compiled_worklets_binary_required/)
+    }
+  )
 
   test(
     'stages every ABI of one all-ABI Release invocation from its own task output',
-    budget(2),
+    gradleRuns(2),
     () => {
       const all = TESTED_ABIS.Release.join(',')
       const input = fixture('Release', all)

@@ -91,6 +91,7 @@ npm run typecheck:clear-cache
 | `npm run start:mobile:server`             | Starts Expo dev server on 19000/19001 for Maestro smoke runs.                                                                                   |
 | `npm run mobile:expo-go`                  | Installs Expo Go APK onto the connected emulator/device.                                                                                        |
 | `npm run start:all`                       | Starts both API + web servers concurrently (mirrors Playwright’s `webServer` config).                                                           |
+| `npm run test:scripts`                    | Runs every `scripts/` test suite a checkout can after `npm ci`, and names each suite it skips with the setup it needs.                          |
 | `npm run test:pw-local`                   | Convenience wrapper that sets `TEST_ENV=local` and runs the smoke suite.                                                                        |
 | `npm run test:pw-preview`                 | Targets the current Vercel Preview deployment (`TEST_ENV=preview`).                                                                             |
 | `npm run test:pw-prod`                    | Targets the prod deployment (`TEST_ENV=prod`).                                                                                                  |

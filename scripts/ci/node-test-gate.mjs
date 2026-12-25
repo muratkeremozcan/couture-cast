@@ -16,6 +16,9 @@
 // slower setup steps, and `--collect <suite>...` in a later step of the same job waits
 // for them and applies the same pass rules. The collect step may wait only on its start
 // step, so no later setup failure can skip it and hide a suite failure.
+//
+// `npm run test:scripts` (`--checkout`) runs every suite a checkout can after `npm ci` and names
+// each one it skips with the setup it needs. `--local` refuses to start until all setup exists.
 import { spawn as spawnChild, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -178,6 +181,31 @@ export function localPreflight({
   return coverage()
 }
 
+/**
+ * Setup a fresh checkout does not have after `npm ci`. `--checkout` skips a suite that needs one
+ * of these and prints the command that provides it.
+ */
+const CHECKOUT_SKIPS = ['prebuild', 'packages', 'runtime']
+
+/**
+ * The suites a checkout run starts and the ones it skips with their missing setup. A missing
+ * install or command still stops the run, and CI may not use this mode: there every suite runs.
+ */
+export function checkoutPlan({ env = process.env, ...options } = {}) {
+  if (env.CI) throw new Error('node_test_gate_checkout: CI must run every suite')
+  const { suites, missing } = localPlan(options)
+  const blocked = missing.filter(({ need }) => !CHECKOUT_SKIPS.includes(need))
+  if (blocked.length)
+    throw new Error(
+      [
+        'node_test_gate_checkout: fix these first:',
+        ...blocked.map(({ suite, need, how }) => `  ${suite} needs ${need}: ${how}`),
+      ].join('\n')
+    )
+  const without = new Set(missing.map(({ suite }) => suite))
+  return { run: suites.filter(({ suite }) => !without.has(suite)), skipped: missing }
+}
+
 /** Runs every suite as CI would, after refusing to start while any suite's setup is missing. */
 function runLocal() {
   const problems = localPreflight()
@@ -188,9 +216,29 @@ function runLocal() {
         ...problems.map((problem) => `  ${problem}`),
       ].join('\n')
     )
-  const plan = localPlan()
+  runLocalSuites(localPlan().suites)
+}
+
+/** Runs every suite a fresh checkout can, reports each failure, then lists the skipped suites. */
+function runCheckout() {
+  const { run, skipped } = checkoutPlan()
+  const problems = coverageProblems()
+  if (problems.length) throw new Error(`node_test_gate_coverage: ${problems.join('; ')}`)
+  const failures = []
+  for (const suite of run)
+    try {
+      runLocalSuites([suite])
+    } catch (error) {
+      failures.push(`suite ${suite.suite}: ${error.message}`)
+    }
+  for (const { suite, need, how } of skipped)
+    console.log(`node-test-gate: SKIPPED suite ${suite}, needs ${need}: ${how}`)
+  if (failures.length) throw new Error(failures.join('\n'))
+}
+
+function runLocalSuites(suites) {
   const manifest = loadManifest()
-  for (const { suite, runner } of plan.suites) {
+  for (const { suite, runner } of suites) {
     if (runner === 'vitest') {
       const report = path.join(
         fs.mkdtempSync(path.join(os.tmpdir(), 'gate-vitest-')),
@@ -838,10 +886,14 @@ if (
     const background = ['--start', '--collect', '--background-run'].includes(name)
     if (!name || (background ? !extra.length : extra.length))
       throw new Error(
-        'usage: node-test-gate.mjs <suite> | --start <suite>... | --collect <suite>... | --local'
+        'usage: node-test-gate.mjs <suite> | --start <suite>... | --collect <suite>... | --local | --checkout'
       )
     if (name === '--local') {
       runLocal()
+      process.exit(0)
+    }
+    if (name === '--checkout') {
+      runCheckout()
       process.exit(0)
     }
     if (name === '--background-run') runBackgroundSuites(extra)
