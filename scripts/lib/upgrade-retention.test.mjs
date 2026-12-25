@@ -395,6 +395,9 @@ function runIosUpgrade(t, { predecessor = {}, candidate = {}, prepareRed = false
       if (pid !== 424242 || !['SIGUSR2', 'SIGCONT'].includes(signal))
         throw new Error('unexpected signal')
       record(signal)
+      const confirmed = path.join(config.area, 'api-hold.json')
+      if (signal === 'SIGUSR2') fs.writeFileSync(confirmed, JSON.stringify({ held: true }))
+      else fs.rmSync(confirmed, { force: true })
       return true
     }
     cp.spawnSync = (binary, args, options) => {
@@ -832,6 +835,8 @@ function runAndroidUpgrade(
     harnessPid = 424243,
     processOwner = 'owned',
     failedPause = false,
+    unconfirmedHold = false,
+    staleHold = false,
     interrupt = null,
     interruptAtPause = false,
   } = {}
@@ -843,8 +848,12 @@ function runAndroidUpgrade(
     path.join(area, 'owned-processes.json'),
     JSON.stringify({ apiPid, harnessPid })
   )
+  if (staleHold)
+    fs.writeFileSync(path.join(area, 'api-hold.json'), JSON.stringify({ held: true }))
   const preload = path.join(area, 'commands.mjs')
   const fixture = {
+    area,
+    unconfirmedHold,
     traceFile,
     apiPid,
     harnessPid,
@@ -900,6 +909,9 @@ function runAndroidUpgrade(
         throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' })
       }
       apiPaused = signal === 'SIGUSR2'
+      const confirmed = path.join(fixture.area, 'api-hold.json')
+      if (!apiPaused) fs.rmSync(confirmed, { force: true })
+      else if (!fixture.unconfirmedHold) fs.writeFileSync(confirmed, JSON.stringify({ held: true }))
       if (fixture.interruptAtPause && signal === 'SIGUSR2') {
         record('interrupt:' + fixture.interrupt)
         killSelf(fixture.interrupt)
@@ -1241,6 +1253,19 @@ describe('Android D13 journey', () => {
     assert.deepEqual(trace.slice(-1), ['SIGUSR2'])
     assert.ok(!trace.includes('SIGCONT'))
   })
+
+  for (const staleHold of [false, true])
+    test(`never reads the cache under an unconfirmed hold${staleHold ? ', nor on an older confirmation' : ''}`, (t) => {
+      const { status, report, trace } = runAndroidUpgrade(t, {
+        unconfirmedHold: true,
+        staleHold,
+      })
+      assert.equal(status, 1)
+      assert.ok(report.verdict.reasons.includes('upgrade_api_hold_unconfirmed'))
+      // The API is released again, and the app was never stopped or reopened.
+      assert.deepEqual(trace.slice(-2), ['SIGUSR2', 'SIGCONT'])
+      assert.ok(!trace.includes('app:force-stop'))
+    })
 
   for (const [interrupt, code] of [
     ['SIGINT', 130],

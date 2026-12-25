@@ -9,22 +9,32 @@ import path from 'node:path'
 import { test } from 'node:test'
 import {
   PREPARE_ROUTE,
-  recordPreparedCards,
-  releaseApprovedDigest,
+  readSavedCards,
+  recordSavedCards,
+  releasePreviewLoaded,
+  releaseSavedDigest,
 } from './story68-prepared-card.mjs'
 
-const FIRST = 'a'.repeat(64)
-const SECOND = 'b'.repeat(64)
+const SHOWN = 'a'.repeat(64)
+const OTHER = 'b'.repeat(64)
+const outfit = { kind: 'outfit', recommendationId: 'fixture' }
+const post = { kind: 'community_post', postId: 'fixture' }
 
-test('the owned API records the last card it prepared, and the reply stays as it was', async (t) => {
-  const area = fs.mkdtempSync(path.join(os.tmpdir(), 'prepared-card-'))
+test('the owned API records which card a Save names, and passes request and reply on untouched', async (t) => {
+  const area = fs.mkdtempSync(path.join(os.tmpdir(), 'saved-card-'))
   t.after(() => fs.rmSync(area, { recursive: true, force: true }))
-  const file = path.join(area, 'card.json')
-  t.after(recordPreparedCards({ file }))
+  const file = path.join(area, 'cards.json')
+  t.after(recordSavedCards({ file }))
   let reply
-  const server = http.createServer((_request, response) => {
-    response.statusCode = reply.status
-    response.end(reply.body)
+  let received
+  const server = http.createServer((request, response) => {
+    const chunks = []
+    request.on('data', (chunk) => chunks.push(chunk))
+    request.on('end', () => {
+      received = Buffer.concat(chunks).toString('utf8')
+      response.statusCode = reply.status
+      response.end(reply.body)
+    })
   })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -32,33 +42,47 @@ test('the owned API records the last card it prepared, and the reply stays as it
     server.closeAllConnections()
     server.close()
   })
-  const send = async (status, body, { method = 'POST', route = PREPARE_ROUTE } = {}) => {
-    reply = { status, body: JSON.stringify(body) }
+  const send = async (input, sha256, { status = 200, route = PREPARE_ROUTE } = {}) => {
+    reply = { status, body: JSON.stringify({ data: { sha256 } }) }
+    const body = JSON.stringify(input)
     const url = `http://127.0.0.1:${server.address().port}${route}`
-    assert.equal(await (await fetch(url, { method })).text(), reply.body)
-    return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).sha256 : null
+    const response = await fetch(url, { method: 'POST', body })
+    assert.equal(await response.text(), reply.body)
+    assert.equal(received, body)
+    return readSavedCards(file)
   }
-  const card = (sha256) => ({ data: { sha256 } })
-  assert.equal(await send(200, card(FIRST), { route: '/api/v1/other' }), null)
-  assert.equal(await send(200, card(FIRST), { method: 'GET' }), null)
-  assert.equal(await send(409, card(FIRST)), null)
-  assert.equal(await send(200, card('not-a-digest')), null)
-  assert.equal(await send(201, card(FIRST)), FIRST)
-  assert.equal(await send(200, card(SECOND)), SECOND)
+  const save = { source: outfit, purpose: 'save', expectedSha256: SHOWN }
+  // A preview says what the API made, never what the app went on to show.
+  assert.deepEqual(await send({ source: outfit, purpose: 'preview' }, OTHER), [])
+  assert.deepEqual(await send({ ...save, purpose: 'share' }, SHOWN), [])
+  assert.deepEqual(await send(save, SHOWN, { route: '/api/v1/other' }), [])
+  assert.deepEqual(await send(save, SHOWN, { status: 409 }), [])
+  // The API would refuse this one itself; a record needs both sides to name one card.
+  assert.deepEqual(await send(save, OTHER), [])
+  const shown = { kind: 'outfit', sha256: SHOWN }
+  assert.deepEqual(await send(save, SHOWN), [shown])
+  assert.deepEqual(await send(save, SHOWN), [shown, shown])
 })
 
-test('a Release preview is approved only once it is loaded and its card was recorded', () => {
-  const loaded = '{"resource-id":"share-card-preview-loaded"}'
-  const record = () => ({ sha256: FIRST })
-  assert.equal(releaseApprovedDigest(loaded, record), FIRST)
-  assert.equal(releaseApprovedDigest('"share-card-preview"', record), undefined)
-  // A fixture build names its own card and never takes the recorded one.
-  assert.equal(
-    releaseApprovedDigest(`"share-card-preview-loaded-${SECOND}"`, record),
-    undefined
-  )
-  assert.equal(
-    releaseApprovedDigest(loaded, () => ({})),
-    undefined
-  )
+test('a Release save is proven only against the one card the app said it was showing', () => {
+  const card = (sha256, kind = 'outfit') => ({ kind, sha256 })
+  assert.equal(releaseSavedDigest([card(SHOWN)]), SHOWN)
+  assert.equal(releaseSavedDigest([card(SHOWN), card(SHOWN)]), SHOWN)
+  for (const [why, cards] of [
+    ['no Save reached the API', []],
+    ['two cards were saved', [card(SHOWN), card(OTHER)]],
+    // Face covers are drawn on the device: the app shows an edited card and names the original.
+    ['a community card can be edited unseen', [card(SHOWN, post.kind)]],
+  ])
+    assert.throws(
+      () => releaseSavedDigest(cards),
+      { message: 'release_card_identity_unknown' },
+      why
+    )
+})
+
+test('a Release preview counts as loaded only under its plain id', () => {
+  assert.equal(releasePreviewLoaded('{"resource-id":"share-card-preview-loaded"}'), true)
+  assert.equal(releasePreviewLoaded('"share-card-preview"'), false)
+  assert.equal(releasePreviewLoaded(`"share-card-preview-loaded-${SHOWN}"`), false)
 })

@@ -4,27 +4,31 @@
 // The save proof compares the saved PNG with the card the member approved. A development fixture
 // build names that card in the preview's test id; a Release build keeps the plain id every member
 // gets (share-card-native-fixture.native.ts), so the upgrade journey, which saves on a Release
-// build, had no digest to compare with. The owned API prepares each card and returns its digest,
-// so it records the last one here.
+// build, had no digest to compare with. The cards the API prepared do not answer that either: the
+// app can reuse an earlier preview or drop a late answer. Only the app knows what it shows, and it
+// says so once, when Save names the digest of the card on screen (share-card-composer.tsx,
+// `expectedSha256`). The owned API records those.
 import fs from 'node:fs'
 import http from 'node:http'
 
 export const PREPARE_ROUTE = '/api/v1/share-cards/prepare'
-export const PREPARED_CARD_FILE = 'prepared-share-card.json'
+export const SAVED_CARDS_FILE = 'saved-share-cards.json'
 const DIGEST = /^[a-f0-9]{64}$/
 
-function digestOf(chunk) {
+function parsed(chunks) {
   try {
-    const text = Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk ?? '')
-    const digest = JSON.parse(text)?.data?.sha256
-    return DIGEST.test(digest) ? digest : null
+    return JSON.parse(Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))).toString())
   } catch {
     return null
   }
 }
 
-/** Records the digest of every card this process prepares to `file`; returns what removes it. */
-export function recordPreparedCards({ file, Server = http.Server } = {}) {
+/** The saves recorded in `file`, each `{ kind, sha256 }`; none when there is no file yet. */
+export const readSavedCards = (file) =>
+  fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : []
+
+/** Records every card a Save names and this process authorizes; returns what removes it. */
+export function recordSavedCards({ file, Server = http.Server } = {}) {
   const emit = Server.prototype.emit
   Server.prototype.emit = function (event, ...args) {
     const [request, response] = args
@@ -33,12 +37,32 @@ export function recordPreparedCards({ file, Server = http.Server } = {}) {
       request.method === 'POST' &&
       String(request.url).split('?')[0] === PREPARE_ROUTE
     ) {
+      // The body is copied as the API's own parser reads it, so its stream is never touched.
+      const body = []
+      const requestEmit = request.emit
+      request.emit = function (name, ...values) {
+        if (name === 'data') body.push(values[0])
+        return requestEmit.call(this, name, ...values)
+      }
       const end = response.end
       response.end = function (chunk, ...rest) {
-        const digest = response.statusCode < 300 ? digestOf(chunk) : null
-        // Written before the app can draw the preview, so the record is never behind the screen.
-        if (digest)
-          fs.writeFileSync(file, JSON.stringify({ sha256: digest }), { mode: 0o600 })
+        const input = parsed(body)
+        const digest = input?.expectedSha256
+        if (
+          input?.purpose === 'save' &&
+          response.statusCode < 300 &&
+          DIGEST.test(digest) &&
+          parsed([chunk ?? ''])?.data?.sha256 === digest
+        )
+          // Written before the app can save, so the record is never behind the image.
+          fs.writeFileSync(
+            file,
+            JSON.stringify([
+              ...readSavedCards(file),
+              { kind: input.source?.kind, sha256: digest },
+            ]),
+            { mode: 0o600 }
+          )
         return end.call(this, chunk, ...rest)
       }
     }
@@ -49,9 +73,18 @@ export function recordPreparedCards({ file, Server = http.Server } = {}) {
   }
 }
 
-/** The card a Release build shows: its plain loaded preview, and the last card prepared for it. */
-export function releaseApprovedDigest(hierarchy, readRecord) {
-  if (!/share-card-preview-loaded(?![\w-])/.test(hierarchy)) return undefined
-  const digest = readRecord()?.sha256
-  return DIGEST.test(digest) ? digest : undefined
+/** Whether a Release build shows a loaded preview, which keeps the plain id. */
+export const releasePreviewLoaded = (hierarchy) =>
+  /share-card-preview-loaded(?![\w-])/.test(hierarchy)
+
+/**
+ * The digest of the card the app showed when it saved. Refused when that is not known: no save,
+ * more than one card, or a community card, whose face covers are drawn on the device while Save
+ * still names the original.
+ */
+export function releaseSavedDigest(cards) {
+  const digests = new Set(cards.map(({ sha256 }) => sha256))
+  if (digests.size !== 1 || cards.some(({ kind }) => kind !== 'outfit'))
+    throw new Error('release_card_identity_unknown')
+  return cards[0].sha256
 }
