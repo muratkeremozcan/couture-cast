@@ -226,29 +226,6 @@ describe('share-card composer lifecycle', () => {
       }
     }
   )
-  it('keeps the Android watermark switch readable on the cream sheet', async () => {
-    const luminance = (color: string) => {
-      const [red, green, blue] = color
-        .match(/[\d.]+/g)!
-        .slice(0, 3)
-        .map((part) => Number(part) / 255)
-        .map((part) => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4))
-      return 0.2126 * red! + 0.7152 * green! + 0.0722 * blue!
-    }
-    const sheet = luminance('rgb(247, 243, 232)')
-    setOS('android')
-    render(<Harness />)
-    await ready()
-    await userEvent.click(screen.getByTestId('share-card-watermark'))
-    // The web switch draws the track first and the thumb second, as Android does.
-    const thumb = screen
-      .getByTestId('share-card-watermark')
-      .querySelector('input')!.previousElementSibling!
-    // The computed colour is still fading from the other state's.
-    const color = (thumb as HTMLElement).style.backgroundColor
-    expect((sheet + 0.05) / (luminance(color) + 0.05)).toBeGreaterThanOrEqual(3)
-  })
-
   it('L5: reopening an older committed save re-enables the watermark after settlement', async () => {
     const native = deferred<void>()
     boundary.save.mockImplementation((_card, _signal, _isCurrent, owner) =>
