@@ -17,6 +17,15 @@ import {
   installApiHold,
 } from './story68-api-hold.mjs'
 
+/** Waits until `done()` holds, and fails naming `what` when it never does. */
+async function until(done, what) {
+  const deadline = performance.now() + 5_000
+  while (!done()) {
+    assert.ok(performance.now() < deadline, `timed out after 5 s waiting for ${what}`)
+    await sleep(5)
+  }
+}
+
 async function heldServer(t) {
   const signals = new EventEmitter()
   t.after(installApiHold({ signals }))
@@ -29,6 +38,13 @@ async function heldServer(t) {
     served.push(`upgrade ${request.url}`)
     socket.end()
   })
+  // Seen ahead of the hold, which keeps a held request from every listener.
+  const arrived = []
+  const emit = server.emit
+  server.emit = function (event, ...args) {
+    if (event === 'request' || event === 'upgrade') arrived.push(args[0])
+    return emit.call(this, event, ...args)
+  }
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => {
@@ -41,14 +57,15 @@ async function heldServer(t) {
       ...init,
       headers: { connection: 'close' },
     }).then((response) => response.text())
-  return { signals, served, port, read }
+  return { signals, served, arrived, port, read }
 }
 
 test('a hold answers the session check alone and leaves every other request hanging', async (t) => {
-  const { signals, served, port, read } = await heldServer(t)
+  const { signals, served, arrived, port, read } = await heldServer(t)
   assert.equal(await read('/api/v1/ritual'), 'answered')
   signals.emit(HOLD_SIGNAL)
   served.length = 0
+  arrived.length = 0
   const pending = [
     '/api/v1/ritual',
     '/api/v1/wardrobe/garments',
@@ -61,6 +78,7 @@ test('a hold answers the session check alone and leaves every other request hang
     'GET /api/realtime HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n'
   )
   t.after(() => socket.destroy())
+  await until(() => arrived.length === 6, 'the six held requests to arrive')
   assert.equal(await read(`${SESSION_CHECK}?fresh=1`), 'answered')
   const first = await Promise.race([...pending, write, sleep(300, 'hanging')])
   assert.equal(first, 'hanging')
@@ -75,11 +93,15 @@ test('a hold answers the session check alone and leaves every other request hang
 })
 
 test('a request the app gave up on is not served at the release', async (t) => {
-  const { signals, served, read } = await heldServer(t)
+  const { signals, served, arrived, read } = await heldServer(t)
   signals.emit(HOLD_SIGNAL)
   signals.emit(HOLD_SIGNAL)
-  await assert.rejects(read('/api/v1/ritual', { signal: AbortSignal.timeout(100) }))
-  await sleep(50)
+  const app = new AbortController()
+  const abandoned = assert.rejects(read('/api/v1/ritual', { signal: app.signal }))
+  await until(() => arrived.length === 1, 'the held request to arrive')
+  app.abort()
+  await abandoned
+  await until(() => arrived[0].socket.destroyed, 'the abandoned connection to close')
   signals.emit(RELEASE_SIGNAL)
   signals.emit(RELEASE_SIGNAL)
   assert.deepEqual(served, [])
@@ -94,8 +116,10 @@ test('the hold is confirmed only after every answer already under way has left',
   const file = path.join(area, 'hold.json')
   const signals = new EventEmitter()
   t.after(installApiHold({ signals, file }))
-  const answers = []
-  const server = http.createServer((_request, response) => answers.push(response))
+  const answers = new Map()
+  const server = http.createServer((request, response) =>
+    answers.set(request.url, response)
+  )
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => {
@@ -107,26 +131,27 @@ test('the hold is confirmed only after every answer already under way has left',
       ...init,
       headers: { connection: 'close' },
     }).then((response) => response.text())
-  const reached = async (count) => {
-    while (answers.length < count) await sleep(5)
-  }
+  const reached = (route) => until(() => answers.has(route), `${route} to arrive`)
+  const app = new AbortController()
   const ritual = read('/api/v1/ritual')
   const abandoned = assert.rejects(
-    read('/api/v1/wardrobe/garments', { signal: AbortSignal.timeout(150) })
+    read('/api/v1/wardrobe/garments', { signal: app.signal })
   )
-  await reached(2)
+  await reached('/api/v1/ritual')
+  await reached('/api/v1/wardrobe/garments')
   assert.equal(holdConfirmed(file), false)
   signals.emit(HOLD_SIGNAL)
   // The session check stays live during a hold and never keeps it from being confirmed.
   const session = read(SESSION_CHECK)
-  await reached(3)
+  await reached(SESSION_CHECK)
   assert.equal(holdConfirmed(file), false, 'two answers are still under way')
-  answers[0].end('live')
+  answers.get('/api/v1/ritual').end('live')
   assert.equal(await ritual, 'live')
+  assert.equal(holdConfirmed(file), false, 'one answer is still under way')
+  app.abort()
   await abandoned
-  for (let wait = 0; wait < 100 && !holdConfirmed(file); wait += 1) await sleep(5)
-  assert.equal(holdConfirmed(file), true)
-  answers[2].end('member')
+  await until(() => holdConfirmed(file), 'the hold to be confirmed')
+  answers.get(SESSION_CHECK).end('member')
   assert.equal(await session, 'member')
   signals.emit(RELEASE_SIGNAL)
   assert.equal(holdConfirmed(file), false, 'a release withdraws the confirmation')
