@@ -344,4 +344,50 @@ describe('CC-9.1 native StyleClosetPanel controls', () => {
     })
     expect(mocks.create).not.toHaveBeenCalled()
   })
+
+  it('keeps each look its own save when swaps, saves and Undo overlap', async () => {
+    mocks.garments.mockResolvedValue([
+      ...baseCloset(),
+      piece('g-top-2', 'top', { colorFamily: 'blue' }),
+    ])
+    mocks.create
+      .mockReset()
+      .mockRejectedValueOnce(new Error('answer lost'))
+      .mockResolvedValueOnce({ id: 'saved-b', revision: 0 })
+      .mockResolvedValueOnce({ id: 'saved-a', revision: 0 })
+    const removal = deferred<void>()
+    mocks.remove.mockReturnValueOnce(removal.promise)
+    await openPanel()
+    await ask('use my black jacket, no heels, prefer white')
+    const [look] = await screen.findAllByTestId('style-closet-look')
+    const card = within(look!)
+    const swapTo = async (id: string) => {
+      await userEvent.click(card.getByTestId('style-closet-swap-top'))
+      await userEvent.click(card.getByTestId(`style-closet-option-${id}`))
+    }
+    const save = async (calls: number) => {
+      await userEvent.click(card.getByTestId('style-closet-save'))
+      await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(calls))
+    }
+    await save(1)
+    await swapTo('g-top-2')
+    await save(2)
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(mocks.remove).toHaveBeenCalledTimes(1))
+    await swapTo('g-top')
+    await save(3)
+    const view = await screen.findByRole('button', { name: 'View' })
+    const keys = mocks.create.mock.calls.map(
+      (call) => (call[1] as { idempotencyKey: string }).idempotencyKey
+    )
+    expect(keys[2]).toBe(keys[0])
+    expect(keys[1]).not.toBe(keys[0])
+    await act(async () => {
+      removal.resolve()
+      await removal.promise
+    })
+    await userEvent.click(view)
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledTimes(1))
+    expect(JSON.stringify(mocks.push.mock.calls[0])).toContain('saved-a')
+  })
 })

@@ -138,6 +138,19 @@ Pass 2, 2026-12-24: CodeRabbit on PR #366. Each finding was checked against the 
 | Android run: with the keyboard up, the first tap on Find looks only closed the keyboard | high    | Patched. The Looks screen's scroll view no longer takes that tap                                           |
 | The closet read has no deadline                                                         | low     | Accepted. Unverified by the reviewer; every closet screen reads this way, and closing the panel cancels it |
 
+Pass 3, 2026-12-24: findings CodeRabbit raised on this code while reviewing PR #367, after #366 merged.
+
+| Finding                                                                    | Verdict | Action                                           |
+| -------------------------------------------------------------------------- | ------- | ------------------------------------------------ |
+| Narrowing a repeated exclusion dropped an unrelated one                    | medium  | Patched                                          |
+| "no black shoes with heels" lost the color                                 | medium  | Patched                                          |
+| "no black or leather" only ruled out black leather                         | medium  | Patched. Either detail counts                    |
+| "not in 2 days" set that day                                               | medium  | Patched. Relative days read like "tomorrow"      |
+| Found with it: "no heels, boots or sandals tomorrow" asked for the sandals | medium  | Patched                                          |
+| A late Undo dropped a newer save                                           | medium  | Patched on both clients                          |
+| A retried look got a new key after another look was saved                  | medium  | Patched on both clients. Each look keeps its key |
+| Swapping away and back during the save check saved without a confirmation  | low     | Patched on both clients                          |
+
 ## Design Notes
 
 - **Saved source.** The look is stored as `style_piece` with a `closet:<composition key>` look id and the
