@@ -37,19 +37,27 @@ export const neverAssigned = (job) =>
 
 /**
  * What to do with a finished run. A run somebody cancelled concludes as `cancelled`, so only a
- * `failure` is repeated.
- * @param {{ conclusion: string, run_attempt: number }} run
+ * `failure` is repeated. Once main has moved on, the next nightly tests the newer commit, and a
+ * repeat would spend the few Macs on the old one.
+ * @param {{ conclusion: string, run_attempt: number, head_sha: string }} run
  * @param {{ name: string, conclusion: string, runner_id?: number, steps?: unknown[] }[]} jobs
+ * @param {string} mainHead
  */
-export function retryPlan(run, jobs) {
+export function retryPlan(run, jobs, mainHead) {
   const unassigned = jobs.filter(neverAssigned).map((job) => job.name)
   const failed = jobs.filter((job) => job.conclusion === 'failure').map((job) => job.name)
   const outOfAttempts = run.run_attempt >= MAX_ATTEMPTS
+  const outdated = run.head_sha !== mainHead
   return {
     unassigned,
     failed,
     outOfAttempts,
-    retry: run.conclusion === 'failure' && unassigned.length > 0 && !outOfAttempts,
+    outdated,
+    retry:
+      run.conclusion === 'failure' &&
+      unassigned.length > 0 &&
+      !outOfAttempts &&
+      !outdated,
   }
 }
 
@@ -60,7 +68,9 @@ export function summaryOf(run, plan) {
     ? `Attempt ${run.run_attempt + 1} of ${MAX_ATTEMPTS} is starting.`
     : plan.unassigned.length > 0 && plan.outOfAttempts
       ? `All ${MAX_ATTEMPTS} attempts are used, so the run stays red.`
-      : 'Nothing to run again.'
+      : plan.unassigned.length > 0 && plan.outdated
+        ? 'Main has moved on, so the next nightly tests the newer commit.'
+        : 'Nothing to run again.'
   return [
     `### ${run.name}, attempt ${run.run_attempt}`,
     run.html_url,
@@ -76,7 +86,7 @@ export function summaryOf(run, plan) {
 export function githubRunClient({ repository, token, fetchImpl = fetch }) {
   const call = async (method, route) => {
     const response = await fetchImpl(
-      `https://api.github.com/repos/${repository}/actions/runs${route}`,
+      `https://api.github.com/repos/${repository}${route}`,
       {
         method,
         headers: {
@@ -100,21 +110,22 @@ export function githubRunClient({ repository, token, fetchImpl = fetch }) {
         created: `>=${new Date(since).toISOString().slice(0, 19)}Z`,
         per_page: '100',
       })
-      return (await (await call('GET', `?${query}`)).json()).workflow_runs
+      return (await (await call('GET', `/actions/runs?${query}`)).json()).workflow_runs
     },
-    run: async (id) => (await call('GET', `/${id}`)).json(),
+    run: async (id) => (await call('GET', `/actions/runs/${id}`)).json(),
+    mainHead: async () => (await (await call('GET', '/commits/main')).json()).sha,
     /** Every job of one attempt. A repeated attempt keeps the jobs that had already passed. */
     async jobs(id, attempt) {
       const jobs = []
       for (let page = 1; ; page += 1) {
-        const route = `/${id}/attempts/${attempt}/jobs?per_page=100&page=${page}`
+        const route = `/actions/runs/${id}/attempts/${attempt}/jobs?per_page=100&page=${page}`
         const body = await (await call('GET', route)).json()
         jobs.push(...body.jobs)
         if (body.jobs.length < 100) return jobs
       }
     },
     rerunFailed: async (id) => {
-      await call('POST', `/${id}/rerun-failed-jobs`)
+      await call('POST', `/actions/runs/${id}/rerun-failed-jobs`)
     },
   }
 }
@@ -122,7 +133,8 @@ export function githubRunClient({ repository, token, fetchImpl = fetch }) {
 /** Reads one finished run, reports it, and repeats its failed jobs when a Mac was missing. */
 export async function retryUnassigned({ id, client, report }) {
   const run = await client.run(id)
-  const plan = retryPlan(run, await client.jobs(id, run.run_attempt))
+  const jobs = await client.jobs(id, run.run_attempt)
+  const plan = retryPlan(run, jobs, await client.mainHead())
   report(summaryOf(run, plan))
   if (plan.retry) await client.rerunFailed(id)
   return plan
