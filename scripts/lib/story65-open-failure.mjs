@@ -12,6 +12,9 @@ import { privateFlowFailure } from './maestro-closed-trace.mjs'
 export const OPEN_FAILURE_FILE = 'failed-open.json'
 
 export const IDS = ['app-root-mounted', 'tab-home', 'app-top-bar', 'app-top-bar-back']
+// The developer texts are the ones in the installed native sources: expo-dev-menu and
+// expo-dev-launcher ios/SwiftUI, React/CoreModules/RCTRedBox*Controller.mm (whose simulator
+// buttons carry their key on a second line) and RCTJavaScriptLoader.mm.
 const TEXTS = Object.freeze({
   'open-in-alert': /^Open in /,
   open: /^Open$/,
@@ -20,11 +23,11 @@ const TEXTS = Object.freeze({
   continue: /^Continue$/,
   close: /^Close$/,
   'developer-menu': /^Connected to:/,
-  'performance-monitor': /^Performance monitor$/,
+  'performance-monitor': /^(?:Toggle p|P)erformance monitor$/,
   'launcher-servers': /^Development servers$/i,
   bundling: /^(?:Bundling|Downloading|Loading)\b/,
   'load-error': /^There was a problem loading the project/,
-  'red-box': /^(?:Reload JS|Dismiss)$/,
+  'red-box': /^(?:Reload JS$|Reload\n|Dismiss(?:\n|$))/,
   allow: /^Allow$/,
 })
 

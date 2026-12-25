@@ -5,6 +5,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { closedOpenScreen, openFailure } from './story65-open-failure.mjs'
 
+const modules = new URL('../../node_modules/', import.meta.url)
 const node = (attributes, children = []) => ({ attributes, children })
 
 test('a screen is reduced to the known ids and controls', () => {
@@ -25,6 +26,24 @@ test('a screen is reduced to the known ids and controls', () => {
   })
   assert.doesNotMatch(JSON.stringify(screen), /private|member|Story65/)
   assert.deepEqual(closedOpenScreen(null), { nodeCount: 0, ids: [], controls: [] })
+})
+
+test('the developer controls match the texts the installed native sources draw', () => {
+  const controls = (text) => closedOpenScreen(node({ text })).controls
+  assert.deepEqual(controls('Reload\n(\u2318R)'), ['red-box'])
+  assert.deepEqual(controls('Dismiss\n(ESC)'), ['red-box'])
+  assert.deepEqual(controls('Reload'), [], 'the developer menu has a Reload row')
+  assert.deepEqual(controls('Toggle performance monitor'), ['performance-monitor'])
+  assert.deepEqual(controls('DEVELOPMENT SERVERS'), ['launcher-servers'])
+  const native = (file) => fs.readFileSync(new URL(file, modules), 'utf8')
+  assert.match(
+    native('react-native/React/CoreModules/RCTRedBoxController.mm'),
+    /@"Reload\\n\(\\u2318R\)"[\s\S]*@"Dismiss\\n\(ESC\)"/
+  )
+  assert.match(
+    native('expo-dev-menu/ios/SwiftUI/DevMenuDeveloperTools.swift'),
+    /"Toggle performance monitor"/
+  )
 })
 
 test('a failed open names its failed command, screen, process and host load', (t) => {
