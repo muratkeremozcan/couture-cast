@@ -9,6 +9,7 @@ import {
   simulatorCpu,
   waitForSimulatorCpu,
   assertNativeQuiesceEvidence,
+  quietNotificationSimulator,
   sampleSimulatorCpu,
 } from './native-ios-quiesce.mjs'
 
@@ -36,6 +37,31 @@ test('CPU scope includes nested simulator children and excludes host and other d
   })
   assert.throws(() => simulatorCpu('', 100), /manager_missing/)
   assert.throws(() => simulatorCpu('100 1 0 /s/launchd_sim', 100), /springboard_missing/)
+})
+
+test('a notification lane stops widgets and quiet services and keeps apsd and PosterBoard', () => {
+  const ps = [
+    '100 1 0 /usr/libexec/launchd_sim',
+    '101 100 1 /sim/RuntimeRoot/SpringBoard',
+    '102 100 9 /sim/RuntimeRoot/apsd',
+    '103 100 9 /sim/RuntimeRoot/chronod',
+    '104 100 9 /sim/RuntimeRoot/PosterBoard',
+    '105 100 78 /sim/RuntimeRoot/PassbookLockedWidgetsExtension',
+    '106 100 1 /sim/Containers/CoutureCastWidget',
+    '200 1 9 /other/RuntimeRoot/HealthWidget',
+  ].join('\n')
+  const listed =
+    'PID\tStatus\tLabel\n101\t0\tcom.apple.SpringBoard\n102\t0\tcom.apple.apsd\n103\t0\tcom.apple.chronod\n104\t0\tcom.apple.PosterBoard'
+  const calls = []
+  const result = quietNotificationSimulator('device', (operation, binary, args) => {
+    calls.push([operation, binary, ...args].join(' '))
+    const stdout = operation === 'simulator-processes' ? ps : listed
+    return { exitCode: 0, stdout, stderr: '' }
+  })
+  assert.deepEqual(result, { stopped: ['chronod'], widgets: 1 })
+  assert.ok(calls.includes('stop-widgets kill -TERM 105'))
+  assert.ok(calls.some((call) => call.endsWith('bootout system/com.apple.chronod')))
+  assert.doesNotMatch(calls.join('\n'), /apsd|PosterBoard|SpringBoard/)
 })
 
 test('a full uninterrupted 30 seconds of low CPU is required', async () => {

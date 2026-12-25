@@ -31,6 +31,9 @@ import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { simulatorCommandRecorder } from './native-ios-command-evidence.mjs'
+import { quietNotificationSimulator } from './native-ios-quiesce.mjs'
+import { settleHostLoad } from './native-ios-startup-probe.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 export const STORY65_APP_ID = 'com.couturecast.story65'
@@ -189,8 +192,27 @@ export function newestIosRuntime(listing) {
   return newest.identifier
 }
 
-/** A fresh simulator this job owns, booted; its UDID goes to SIMULATOR_FILE. */
-function createSimulator() {
+/**
+ * Lets a freshly booted simulator settle before the first flow, as the other iOS lanes do. This
+ * lane opened the app a minute after boot: in runs 48861496422 to 51730259885 all five failed
+ * opens left the host at a 1-minute load of 573 to 729, with widget extensions among the busiest
+ * processes, while the lanes that settle start at 24 to 73. What cannot be stopped is only
+ * logged, and the wait for the load has its own cap.
+ */
+export async function settleSimulator(
+  device,
+  { execute, quiet = quietNotificationSimulator, settle = settleHostLoad }
+) {
+  try {
+    console.log(JSON.stringify({ notificationQuiet: quiet(device, execute) }))
+  } catch (error) {
+    console.log(JSON.stringify({ notificationQuietFailure: error.message }))
+  }
+  return settle()
+}
+
+/** A fresh simulator this job owns, booted and settled; its UDID goes to SIMULATOR_FILE. */
+async function createSimulator(harness) {
   const listing = spawnSync('xcrun', ['simctl', 'list', 'runtimes', '--json'], {
     encoding: 'utf8',
   })
@@ -213,6 +235,7 @@ function createSimulator() {
   run('xcrun', ['simctl', 'boot', device], 'simctl boot')
   run('xcrun', ['simctl', 'bootstatus', device, '-b'], 'simctl bootstatus')
   console.log(`Owned simulator ${device} booted.`)
+  await settleSimulator(device, { execute: simulatorCommandRecorder(harness) })
 }
 
 /** Deletes only the simulator this job created. */
@@ -263,11 +286,12 @@ function journeys(argv, harness) {
  * closed command trace (failed-private-flow.json, scripts/lib/maestro-closed-trace.mjs: command
  * types, statuses and targeted testIDs, no values), and the signup finishes retried after a 503
  * (signup-retries.json, scripts/lib/story65-signup-retry.mjs: account label and statuses only,
- * Story CC-8.15). Maestro's raw diagnostics, hierarchies, logs and the account state stay in the
+ * Story CC-8.15), and what a failed open left on screen (failed-open.json,
+ * scripts/lib/story65-open-failure.mjs: known ids and controls only). Maestro's raw diagnostics, hierarchies, logs and the account state stay in the
  * private harness directory.
  */
 export const STORY65_EVIDENCE_FILE =
-  /^(?:(?:tap|permission)-[\w.-]+|failed-private-flow|signup-retries)\.json$/
+  /^(?:(?:tap|permission)-[\w.-]+|failed-private-flow|failed-open|signup-retries)\.json$/
 
 /**
  * Maestro labels of the tap and permission cases and their setup flows (`expired-en-US`,
@@ -355,7 +379,7 @@ export function selectStory65Evidence(source, out, platform) {
   return summary
 }
 
-export function main(argv = process.argv.slice(2)) {
+export async function main(argv = process.argv.slice(2)) {
   const harness = path.resolve(
     root,
     option(argv, 'harness') ?? process.env.CC68_HARNESS_DIR ?? DEFAULT_HARNESS
@@ -373,7 +397,7 @@ export function main(argv = process.argv.slice(2)) {
       platform
     )
     console.log(`Selected ${summary.published.length} Story 6.5 case results.`)
-  } else if (command === 'simulator') createSimulator()
+  } else if (command === 'simulator') await createSimulator(harness)
   else if (command === 'simulator-delete') deleteSimulator()
   else
     throw new Error(
@@ -385,4 +409,4 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href
 )
-  main()
+  await main()
