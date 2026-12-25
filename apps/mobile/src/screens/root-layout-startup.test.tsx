@@ -234,7 +234,7 @@ vi.mock('@/src/lib/widget-sign-out', () => ({
   },
 }))
 vi.mock('@/src/lib/widget-share', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/src/lib/widget-share')>()),
+  ...(await importOriginal<typeof WidgetShare>()),
   connectWatch: () => {
     layout.widgetSteps.push('connect watch')
   },
@@ -248,6 +248,7 @@ vi.mock('@/src/lib/native-notification-fixture', () => ({
 
 import { Appearance, Platform } from 'react-native'
 import RootLayout from '@/app/_layout'
+import type * as WidgetShare from '@/src/lib/widget-share'
 import { renderStackTopBar, tabsAnchorListeners } from '@/src/components/app-top-bar'
 import { updateNativeDisplayPreferences } from '@/src/lib/display-preferences'
 import { getSavedSettings, saveSettings } from '@/src/lib/settings-storage'
@@ -339,7 +340,7 @@ describe('RootLayout startup', () => {
   })
 
   it('connects the watch only once an ended session has been cleared', async () => {
-    let cleared = () => {}
+    let cleared: () => void = () => undefined
     layout.checkWidgets = () => new Promise((resolve) => (cleared = resolve))
     await mountLayout()
     await waitFor(() => expect(layout.widgetSteps).toContain('check'))
