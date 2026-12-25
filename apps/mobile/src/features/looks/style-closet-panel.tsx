@@ -652,6 +652,8 @@ type CardProps = Shared &
     onView: (savedLookId: string) => void
   }
 
+type SaveAttempt = { key: string; receipt?: { id: string; revision: number } }
+
 /** Save and Undo for one look, through the same saved-look routes as every other look. */
 function useClosetLookSave({
   look,
@@ -663,30 +665,28 @@ function useClosetLookSave({
   onVerify,
 }: CardProps) {
   const { isLive, signal } = useMemberSignal({ owner, epoch })
-  const attempt = useRef<{
-    body: string
-    key: string
-    receipt?: { id: string; revision: number }
-  } | null>(null)
+  /** One attempt per payload, so a look saved again after a swap keeps its key. */
+  const attempts = useRef(new Map<string, SaveAttempt>())
   const payload = buildClosetSavedLookInput(
     look,
     weather,
     closetLookTitle(input.constraints.occasion, locale)
   )
   const body = JSON.stringify(payload)
-  const shownBody = useRef(body)
+  /** Counts what the card has shown, so swapping away and back still ends a pending save. */
+  const shown = useRef(0)
   useLayoutEffect(() => {
-    shownBody.current = body
+    shown.current += 1
   }, [body])
 
   const save = async () => {
+    const started = shown.current
     if (!payload || !(await onVerify(look))) return false
     const accessToken = await resolveMobileAccessToken()
     // A piece swapped during the check leaves this look off the screen, so it is not saved.
-    if (!accessToken || !isLive() || shownBody.current !== body) return false
-    if (attempt.current?.body !== body)
-      attempt.current = { body, key: createIdempotencyKey() }
-    const current = attempt.current
+    if (!accessToken || !isLive() || shown.current !== started) return false
+    const current = attempts.current.get(body) ?? { key: createIdempotencyKey() }
+    attempts.current.set(body, current)
     const alreadySaved = Boolean(current.receipt)
     try {
       const { id, revision } = await createSavedLookFromMobile(payload, {
@@ -698,7 +698,7 @@ function useClosetLookSave({
       current.receipt = { id, revision }
     } catch (error) {
       if (error instanceof MobileSavedLookRequestError && error.status === 409)
-        attempt.current = null
+        attempts.current.delete(body)
       throw error
     }
     notifyMobileSavedLooksChanged(owner)
@@ -706,7 +706,7 @@ function useClosetLookSave({
   }
 
   const undo = async () => {
-    const receipt = attempt.current?.receipt
+    const receipt = attempts.current.get(body)?.receipt
     if (!receipt) return false
     const accessToken = await resolveMobileAccessToken()
     if (!accessToken || !isLive()) return false
@@ -721,12 +721,12 @@ function useClosetLookSave({
         throw error
     }
     if (!isLive()) return false
-    attempt.current = null
+    attempts.current.delete(body)
     notifyMobileSavedLooksChanged(owner)
     return true
   }
 
-  return { payload, save, undo, savedId: () => attempt.current?.receipt?.id }
+  return { payload, save, undo, savedId: () => attempts.current.get(body)?.receipt?.id }
 }
 
 function LookCard(props: CardProps) {

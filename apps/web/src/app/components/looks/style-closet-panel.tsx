@@ -548,6 +548,8 @@ function Questions({
   )
 }
 
+type SaveAttempt = { key: string; receipt?: { id: string; revision: number } }
+
 function LookCard({
   look,
   number,
@@ -577,11 +579,8 @@ function LookCard({
   const mountSignal = useMountSignal()
   const [editing, setEditing] = useState<SampleGarmentCategory | null>(null)
   const swapButton = useRef<HTMLButtonElement | null>(null)
-  const attempt = useRef<{
-    body: string
-    key: string
-    receipt?: { id: string; revision: number }
-  } | null>(null)
+  /** One attempt per payload, so a look saved again after a swap keeps its key. */
+  const attempts = useRef(new Map<string, SaveAttempt>())
   const heading = formatClosetString(labels.look, { number })
   const payload = buildClosetSavedLookInput(
     look,
@@ -591,20 +590,21 @@ function LookCard({
   const live = (signal: AbortSignal) =>
     !signal.aborted && currentWebStyleScope() === scope
   const body = JSON.stringify(payload)
-  const shownBody = useRef(body)
+  /** Counts what the card has shown, so swapping away and back still ends a pending save. */
+  const shown = useRef(0)
   useLayoutEffect(() => {
-    shownBody.current = body
+    shown.current += 1
   }, [body])
 
   const save = async () => {
+    const started = shown.current
     const signal = mountSignal()
     if (!payload || !(await onVerify(look))) return false
     const token = captureWebStyleBearer(scope)
     // A piece swapped during the check leaves this look off the screen, so it is not saved.
-    if (!token || !live(signal) || shownBody.current !== body) return false
-    if (attempt.current?.body !== body)
-      attempt.current = { body, key: createIdempotencyKey() }
-    const current = attempt.current
+    if (!token || !live(signal) || shown.current !== started) return false
+    const current = attempts.current.get(body) ?? { key: createIdempotencyKey() }
+    attempts.current.set(body, current)
     const alreadySaved = Boolean(current.receipt)
     try {
       const { id, revision } = await createSavedLookFromWeb(payload, {
@@ -616,7 +616,7 @@ function LookCard({
       current.receipt = { id, revision }
     } catch (error) {
       if (error instanceof SavedLookRequestError && error.status === 409)
-        attempt.current = null
+        attempts.current.delete(body)
       throw error
     }
     notifySavedLooksChanged(owner)
@@ -625,7 +625,7 @@ function LookCard({
 
   const undo = async () => {
     const signal = mountSignal()
-    const receipt = attempt.current?.receipt
+    const receipt = attempts.current.get(body)?.receipt
     const token = captureWebStyleBearer(scope)
     if (!receipt || !token || !live(signal)) return false
     try {
@@ -638,7 +638,7 @@ function LookCard({
       if (!(error instanceof SavedLookRequestError && error.status === 404)) throw error
     }
     if (!live(signal)) return false
-    attempt.current = null
+    attempts.current.delete(body)
     notifySavedLooksChanged(owner)
     return true
   }
@@ -730,7 +730,7 @@ function LookCard({
           onSave={save}
           onUndo={undo}
           onView={() => {
-            const id = attempt.current?.receipt?.id
+            const id = attempts.current.get(body)?.receipt?.id
             if (id) router.push(savedLookHref(id))
           }}
           barPlacement="inline"

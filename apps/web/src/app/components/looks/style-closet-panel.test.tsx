@@ -510,4 +510,78 @@ describe('CC-9.1 web StyleClosetPanel controls', () => {
     })
     expect(api.create).not.toHaveBeenCalled()
   })
+
+  /** Opens a two-look closet and answers how to swap the first card between its two tops. */
+  async function openSwappable() {
+    await openPanel()
+    submitRequest('use my black jacket, no heels')
+    const [look] = await screen.findAllByTestId('style-closet-look')
+    const first = lookIds(look!).includes('g-top') ? 'g-top' : 'g-top-2'
+    const card = within(look!)
+    return {
+      card,
+      first,
+      second: first === 'g-top' ? 'g-top-2' : 'g-top',
+      swapTo: (id: string) => {
+        fireEvent.click(card.getByTestId('style-closet-swap-top'))
+        fireEvent.click(card.getByTestId(`style-closet-option-${id}`))
+      },
+    }
+  }
+  const sentKeys = () =>
+    api.create.mock.calls.map(([, options]) => options?.idempotencyKey)
+
+  it('does not save during a swap away and back, which hides the answer', async () => {
+    const recheck = deferred<ClosetInventoryItem[]>()
+    api.garments.mockResolvedValueOnce(twoTops()).mockReturnValueOnce(recheck.promise)
+    const { card, first, second, swapTo } = await openSwappable()
+    fireEvent.click(card.getByTestId('style-closet-save'))
+    await waitFor(() => expect(api.garments).toHaveBeenCalledTimes(2))
+    swapTo(second)
+    swapTo(first)
+    await act(async () => {
+      recheck.resolve(twoTops())
+      await recheck.promise
+    })
+    expect(api.create).not.toHaveBeenCalled()
+  })
+
+  it('retries a look with its first key after another look was saved', async () => {
+    api.garments.mockResolvedValue(twoTops())
+    api.create.mockRejectedValueOnce(new Error('answer lost'))
+    const { card, first, second, swapTo } = await openSwappable()
+    fireEvent.click(card.getByTestId('style-closet-save'))
+    await screen.findAllByRole('button', { name: 'Retry' })
+    swapTo(second)
+    fireEvent.click(card.getByTestId('style-closet-save'))
+    await waitFor(() => expect(api.create).toHaveBeenCalledTimes(2))
+    await screen.findByRole('button', { name: 'Undo' })
+    swapTo(first)
+    fireEvent.click(card.getByTestId('style-closet-save'))
+    await waitFor(() => expect(api.create).toHaveBeenCalledTimes(3))
+    const [a, b, again] = sentKeys()
+    expect(again).toBe(a)
+    expect(b).not.toBe(a)
+  })
+
+  it('keeps a newer save when an older Undo finishes late', async () => {
+    api.garments.mockResolvedValue(twoTops())
+    api.create.mockResolvedValueOnce({ id: 'saved-1', revision: 0 })
+    api.create.mockResolvedValueOnce({ id: 'saved-2', revision: 0 })
+    const removal = deferred<void>()
+    api.remove.mockReturnValueOnce(removal.promise)
+    const { card, second, swapTo } = await openSwappable()
+    fireEvent.click(card.getByTestId('style-closet-save'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(api.remove).toHaveBeenCalledTimes(1))
+    swapTo(second)
+    fireEvent.click(card.getByTestId('style-closet-save'))
+    const view = await screen.findByRole('button', { name: 'View' })
+    await act(async () => {
+      removal.resolve()
+      await removal.promise
+    })
+    fireEvent.click(view)
+    expect(api.push).toHaveBeenCalledWith(expect.stringContaining('saved-2'))
+  })
 })

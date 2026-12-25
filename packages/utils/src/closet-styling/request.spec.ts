@@ -461,3 +461,62 @@ describe('parseClosetRequest PR 366 review findings', () => {
     expect(read(text).allowCatalog).toBe(allowed)
   })
 })
+
+describe('parseClosetRequest PR 367 review findings', () => {
+  const read = (text: string) => parseClosetRequest(text, TODAY)
+
+  it.each<[string, ClosetTerm[]]>([
+    [
+      'no jacket, no leather, no jacket with blazer',
+      [{ garment: 'jacket' }, { material: 'leather' }, { garment: 'blazer' }],
+    ],
+    ['no shoes with heels', [{ garment: 'heels' }]],
+    ['no black shoes with heels', [{ garment: 'heels', color: 'black' }]],
+    [
+      'no black or white shoes with heels',
+      [
+        { garment: 'heels', color: 'black' },
+        { garment: 'heels', color: 'white' },
+      ],
+    ],
+    ['no black or leather', [{ color: 'black' }, { material: 'leather' }]],
+    ['no leather or black', [{ color: 'black' }, { material: 'leather' }]],
+    ['no black leather', [{ color: 'black', material: 'leather' }]],
+    [
+      'no black or leather shoes',
+      [
+        { garment: 'shoes', color: 'black' },
+        { garment: 'shoes', material: 'leather' },
+      ],
+    ],
+    [
+      'no black leather shoes',
+      [{ garment: 'shoes', color: 'black', material: 'leather' }],
+    ],
+    [
+      'no heels, boots or sandals tomorrow',
+      [{ garment: 'heels' }, { garment: 'boots' }, { garment: 'sandals' }],
+    ],
+  ])('rules out exactly what "%s" says', (text, exclude) => {
+    expect(read(text)).toMatchObject({ include: [], exclude })
+  })
+
+  it('needs one jacket and likes either detail in "a black or leather jacket"', () => {
+    expect(read('a black or leather jacket')).toMatchObject({
+      include: [{ garment: 'jacket' }],
+      prefer: [
+        { garment: 'jacket', color: 'black' },
+        { garment: 'jacket', material: 'leather' },
+      ],
+    })
+  })
+
+  it('treats a refused relative day like a refused "tomorrow"', () => {
+    expect(read('dinner, not in 2 days')).toMatchObject({
+      date: TODAY,
+      unrecognized: ['in 2 days'],
+    })
+    expect(read('dinner in 2 days').date).toBe('2026-12-27')
+    expect(read('no heels in 1 day').date).toBe('2026-12-26')
+  })
+})

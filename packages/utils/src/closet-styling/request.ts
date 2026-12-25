@@ -206,6 +206,8 @@ function own<T>(table: Readonly<Record<string, T>>, key: string): T | undefined 
 }
 
 function lookup(phrase: string): Lexeme | null {
+  const days = /^in (\d{1,3}) days?$/.exec(phrase)?.[1]
+  if (days) return { kind: 'moment', word: phrase, day: Number(days) }
   const garment = own(CLOSET_GARMENT_WORDS, phrase)
   if (garment) return { kind: 'garment', value: garment }
   const color = own(CLOSET_COLOR_WORDS, phrase)
@@ -301,6 +303,10 @@ class ClauseReader {
   private colors: GarmentColorFamily[] = []
   private materials: SampleGarmentMaterial[] = []
   private last: ClosetTerm | null = null
+  /** Every term the last garment gave: "black or white shoes" gives two. */
+  private lastTerms: ClosetTerm[] = []
+  /** True for "black or leather", where either one counts, unlike "black leather". */
+  private eitherDetail = false
   /** The determiner before the item being read, and the one before the previous item. */
   private determiner: string | null = null
   private lastDeterminer: string | null = null
@@ -340,6 +346,8 @@ class ClauseReader {
         return this.addColor(lexeme.value, previous)
       case 'material':
         this.startItem()
+        if (this.afterJoiner && this.colors.length && !this.materials.length)
+          this.eitherDetail = true
         this.materials.push(lexeme.value)
         return
       case 'garment':
@@ -373,9 +381,9 @@ class ClauseReader {
       previous?.kind === 'garment' &&
       !this.afterJoiner
     ) {
-      this.narrowing = this.last
+      this.narrowing = this.lastTerms
     } else {
-      this.narrowing = null
+      this.narrowing = []
     }
     this.flush()
     this.last = null
@@ -385,7 +393,7 @@ class ClauseReader {
     this.polarity = this.soft && polarity === 'include' ? 'prefer' : polarity
     this.wholeList = wholeList
   }
-  private narrowing: ClosetTerm | null = null
+  private narrowing: readonly ClosetTerm[] = []
 
   private startItem() {
     this.hasItem = true
@@ -403,17 +411,19 @@ class ClauseReader {
       last.color = color
       return
     }
+    if (this.afterJoiner && this.materials.length && !this.colors.length)
+      this.eitherDetail = true
     this.colors.push(color)
   }
 
   private addGarment(garment: ClosetGarmentWord) {
     this.startItem()
-    this.narrow(garment)
-    const { colors, materials, draft, polarity } = this
-    this.colors = []
-    this.materials = []
+    const widerDetails = this.narrow(garment)
+    const { colors, materials, eitherDetail, draft, polarity } = this
+    this.clearDetails()
+    this.lastTerms = []
     draft.lastGarment = garment
-    const isChoice = colors.length > 1 || materials.length > 1
+    const isChoice = colors.length > 1 || materials.length > 1 || eitherDetail
     if (isChoice && polarity !== 'exclude') {
       // "a black or blue jacket" needs one jacket and likes either color.
       for (const color of colors) addTerm(draft, 'prefer', { garment, color })
@@ -422,30 +432,50 @@ class ClauseReader {
       return
     }
     // "no black or white shoes" rules out both kinds of shoes and nothing else.
-    for (const color of colors.length ? colors : [undefined])
-      for (const material of materials.length ? materials : [undefined])
-        this.addLast({ garment, ...(color && { color }), ...(material && { material }) })
+    const details: ClosetTerm[] = eitherDetail
+      ? [
+          ...colors.map((color) => ({ color })),
+          ...materials.map((material) => ({ material })),
+        ]
+      : (colors.length ? colors : [undefined]).flatMap((color) =>
+          (materials.length ? materials : [undefined]).map((material) => ({
+            ...(color && { color }),
+            ...(material && { material }),
+          }))
+        )
+    for (const wider of widerDetails)
+      for (const detail of details) this.addLast({ ...wider, ...detail, garment })
   }
 
   private addLast(term: ClosetTerm) {
     addTerm(this.draft, this.polarity, term)
     this.last = term
+    this.lastTerms.push(term)
   }
 
-  /** Turns an excluded "shoes" followed by "with heels" into "heels". */
-  private narrow(garment: ClosetGarmentWord) {
-    const wider = this.narrowing
-    this.narrowing = null
-    if (!wider?.garment || garment === wider.garment) return
+  /**
+   * Turns an excluded "black shoes" followed by "with heels" into "black heels". Answers the
+   * color and fabric of each term it replaced, or one empty detail when it replaced none.
+   */
+  private narrow(garment: ClosetGarmentWord): readonly ClosetTerm[] {
+    const widerTerms = this.narrowing
+    this.narrowing = []
+    const [wider] = widerTerms
+    if (!wider?.garment || garment === wider.garment) return [{}]
     const rule = closetGarmentRule(wider.garment)
     if (
       rule.confirmedBy !== 'category' ||
       rule.category !== closetGarmentRule(garment).category
     )
-      return
-    const { exclude } = this.draft.terms
-    exclude.splice(exclude.indexOf(wider), 1)
+      return [{}]
+    // The same rule stated on its own earlier is another object, and it stays.
+    const { terms } = this.draft
+    terms.exclude = terms.exclude.filter((term) => !widerTerms.includes(term))
     this.polarity = 'exclude'
+    return widerTerms.map(({ color, material }) => ({
+      ...(color && { color }),
+      ...(material && { material }),
+    }))
   }
 
   /** "warm jacket" describes the piece and "not cold" sets no weather. Neither is usable. */
@@ -517,12 +547,22 @@ class ClauseReader {
     return this.colors.length > 0 || this.materials.length > 0
   }
 
-  private flush() {
-    const { colors, materials } = this
+  private clearDetails() {
     this.colors = []
     this.materials = []
+    this.eitherDetail = false
+  }
+
+  private flush() {
+    const { colors, materials, eitherDetail } = this
+    this.clearDetails()
     // "no black leather" is one rule; "blue linen" is two wishes.
-    if (this.polarity === 'exclude' && colors.length === 1 && materials.length === 1) {
+    if (
+      this.polarity === 'exclude' &&
+      !eitherDetail &&
+      colors.length === 1 &&
+      materials.length === 1
+    ) {
       addTerm(this.draft, this.polarity, { color: colors[0], material: materials[0] })
       return
     }
@@ -534,12 +574,14 @@ class ClauseReader {
 const hasListVerb = (lexemes: readonly Lexeme[]) =>
   lexemes.some((lexeme) => lexeme.kind === 'polarity' && LIST_VERBS.has(lexeme.word))
 
-/** Names items and nothing that starts a new request. */
+/** Names items, and maybe a day or time, and nothing that starts a new request. */
 const isBareList = (lexemes: readonly Lexeme[], wholeList: boolean) =>
   lexemes.some(isItem) &&
   lexemes.every(
     (lexeme) =>
       isItem(lexeme) ||
+      lexeme.kind === 'moment' ||
+      lexeme.kind === 'weekday' ||
       (lexeme.kind === 'word' &&
         (JOINERS.has(lexeme.value) ||
           lexeme.value === 'the' ||
@@ -610,7 +652,7 @@ const OWNED_ONLY = /\b(only|just) (my|own|owned)\b|\b(owned|own clothes|my close
 /** Reads one request. `today` is the member's local date, `YYYY-MM-DD`. */
 export function parseClosetRequest(text: string, today: string): ClosetConstraints {
   const base = emptyClosetConstraints(today)
-  let source = normalize(text)
+  const source = normalize(text)
   if (!source.trim()) return base
   const draft: Draft = {
     occasion: null,
@@ -623,11 +665,6 @@ export function parseClosetRequest(text: string, today: string): ClosetConstrain
     unrecognized: [],
     understood: false,
   }
-  source = source.replace(/\bin (\d{1,3}) days?\b/g, (_, days: string) => {
-    draft.date ??= addClosetDays(today, Number(days))
-    draft.understood = true
-    return ' '
-  })
   const wantsCatalog = CATALOG_REQUEST.test(source) && !CATALOG_REFUSED.test(source)
   const ownedOnly = OWNED_ONLY.test(source)
   if (wantsCatalog || ownedOnly) draft.understood = true
