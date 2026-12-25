@@ -127,7 +127,7 @@ function languageTree({
   // iOS 27.2 names no context on its window nodes.
   const windowNode = (attributes, children) =>
     node(
-      { elementType: 3, ...attributes, ...(windowIds ? {} : { windowContextID: 0 }) },
+      { elementType: 4, ...attributes, ...(windowIds ? {} : { windowContextID: 0 }) },
       children
     )
   const main = windowNode({}, [
