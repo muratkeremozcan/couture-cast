@@ -29,30 +29,40 @@ const stopped = {
   steps: [{ name: 'Checkout' }],
 }
 const passed = { name: 'ios-build', conclusion: 'success', runner_id: 9, steps: [{}] }
+const HEAD = 'a'.repeat(40)
 const run = (over = {}) => ({
   name: 'iOS native',
   html_url: 'https://github.com/o/r/actions/runs/5',
   conclusion: 'failure',
   run_attempt: 1,
+  head_sha: HEAD,
   ...over,
 })
 
 test('a run repeats only when GitHub never gave a job a machine', () => {
-  assert.equal(retryPlan(run(), [noMac, passed]).retry, true)
-  assert.equal(retryPlan(run(), [failed, passed]).retry, false)
-  assert.equal(retryPlan(run(), [stopped, passed]).retry, false)
-  assert.equal(retryPlan(run({ conclusion: 'cancelled' }), [noMac]).retry, false)
+  assert.equal(retryPlan(run(), [noMac, passed], HEAD).retry, true)
+  assert.equal(retryPlan(run(), [failed, passed], HEAD).retry, false)
+  assert.equal(retryPlan(run(), [stopped, passed], HEAD).retry, false)
+  assert.equal(retryPlan(run({ conclusion: 'cancelled' }), [noMac], HEAD).retry, false)
+})
+
+test('an older commit is left to the next nightly', () => {
+  assert.equal(retryPlan(run(), [noMac], 'b'.repeat(40)).retry, false)
 })
 
 test('the last attempt stays red', () => {
-  assert.equal(retryPlan(run({ run_attempt: MAX_ATTEMPTS - 1 }), [noMac]).retry, true)
-  assert.equal(retryPlan(run({ run_attempt: MAX_ATTEMPTS }), [noMac]).retry, false)
+  assert.equal(
+    retryPlan(run({ run_attempt: MAX_ATTEMPTS - 1 }), [noMac], HEAD).retry,
+    true
+  )
+  assert.equal(retryPlan(run({ run_attempt: MAX_ATTEMPTS }), [noMac], HEAD).retry, false)
 })
 
 function github({ attempt = 1, pages, nightlies = [] }) {
   const calls = []
   const fetchImpl = async (url, { method }) => {
     const { pathname, searchParams } = new URL(url)
+    if (pathname === '/repos/o/r/commits/main') return Response.json({ sha: HEAD })
     const route = pathname.replace(/^\/repos\/o\/r\/actions\/runs\/?/, '')
     calls.push(`${method} ${route}`)
     if (route === '') {
@@ -125,7 +135,7 @@ test('one refused run leaves the sweep to the next, then fails the job', async (
   })
   await assert.rejects(
     sweep({ now: Date.parse('2026-12-25T12:00:00Z'), client, report: String }),
-    /github_api_failed: GET \/404 404/
+    /github_api_failed: GET \/actions\/runs\/404 404/
   )
   assert.equal(calls.at(-1), 'POST 5/rerun-failed-jobs')
 })
@@ -143,7 +153,7 @@ test('a refused repeat fails the job', async () => {
   }
   await assert.rejects(
     retryUnassigned({ id: '5', client: refused, report: String }),
-    /github_api_failed: POST \/5\/rerun-failed-jobs 403/
+    /github_api_failed: POST \/actions\/runs\/5\/rerun-failed-jobs 403/
   )
 })
 
