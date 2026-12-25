@@ -215,6 +215,12 @@ describe('iOS D13 display witness', () => {
     ],
     ['radio from another window context', { foreignRadio: true }, 'darkRadio', 'missing'],
     ['missing window identity', { missingContext: true }, 'windowVerified', false],
+    [
+      'the reason its window is unproven',
+      { missingContext: true },
+      'windowFailure',
+      'screen-window-unidentified',
+    ],
   ]) {
     test(`reports ${name} without inferring matching evidence`, () => {
       const witness = iosUpgradeDisplayWitness(languageTree(variants), displayConfig)

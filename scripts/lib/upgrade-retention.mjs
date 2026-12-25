@@ -326,16 +326,21 @@ function windowKey(node) {
   return `${displayID}/${windowContextID}`
 }
 
+/** The nodes of the screen's own window, or the closed reason that window is not proven. */
 function sameNativeWindow(nodes, screen) {
+  const none = (failure) => ({ window: [], failure })
   const key = windowKey(screen)
-  if (!key) return []
-  const owners = nodes.filter(
-    (node) => node.elementType === XCUI_WINDOW && windowKey(node) === key
-  )
-  if (owners.length !== 1) return []
+  if (!key) return none('screen-window-unidentified')
+  const windows = nodes.filter((node) => node.elementType === XCUI_WINDOW)
+  const owners = windows.filter((node) => windowKey(node) === key)
+  if (owners.length > 1) return none('window-ambiguous')
+  if (!owners.length)
+    return none(
+      windows.some(windowKey) ? 'window-of-another-context' : 'windows-unidentified'
+    )
   const children = nativeNodes(owners[0])
-  if (!children.includes(screen)) return []
-  return children.filter((node) => windowKey(node) === key)
+  if (!children.includes(screen)) return none('screen-outside-window')
+  return { window: children.filter((node) => windowKey(node) === key), failure: null }
 }
 
 /** A closed diagnostic from the native driver response, which carries UIKit window identity. */
@@ -352,7 +357,10 @@ export function iosUpgradeDisplayWitness(
   const [screen] = screens
   const route =
     screens.length === 1 ? 'display-language' : screens.length ? 'ambiguous' : 'other'
-  const window = screens.length === 1 ? sameNativeWindow(nodes, screen) : []
+  const { window, failure } =
+    screens.length === 1
+      ? sameNativeWindow(nodes, screen)
+      : { window: [], failure: 'screen-not-unique' }
   const windowVerified = window.length > 0
   const screenNodes = windowVerified
     ? nativeNodes(screen).filter((node) => window.includes(node))
@@ -370,6 +378,7 @@ export function iosUpgradeDisplayWitness(
   return {
     captureValid: true,
     windowVerified,
+    ...(failure ? { windowFailure: failure } : {}),
     route,
     renderedTitle,
     rootLocale,
