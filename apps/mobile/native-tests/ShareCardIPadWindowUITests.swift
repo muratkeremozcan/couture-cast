@@ -70,6 +70,20 @@ extension ShareCardShareSheetUITests {
     XCTAssertTrue(element("tab-home").waitForExistence(timeout: 20))
   }
 
+  /// Home keeps the card's opener inside the collapsed Details section, so it does not exist until
+  /// a member opens Details. The phone lane does this in open-today-outfit-details.yaml.
+  func ipadOpenDetails() {
+    element("tab-home").tap()
+    let details = element("today-outfit-details")
+    XCTAssertTrue(details.waitForExistence(timeout: 30), "Today's outfit is on Home")
+    let opener = app.buttons.matching(identifier: "outfit-share-card-open").firstMatch
+    if opener.exists { return }
+    for _ in 0..<8 where !details.isHittable { app.swipeUp() }
+    XCTAssertTrue(details.isHittable, "Today's Details control is reachable")
+    details.tap()
+    XCTAssertTrue(opener.waitForExistence(timeout: 15), "Details shows the share card opener")
+  }
+
   func ipadSample() throws -> (scene: IPadScene, window: XCUIElement) {
     let observed = try XCTUnwrap(read("/ipad-scene", as: IPadScene.self, within: 30))
     XCTAssertEqual(observed.bounds.count, 4)
@@ -79,7 +93,9 @@ extension ShareCardShareSheetUITests {
       abs(Double($0.frame.width) - width) <= 2 &&
         abs(Double($0.frame.height) - height) <= 2
     }
-    XCTAssertEqual(windows.count, 1, "one XCUI window must match the focused native window")
+    XCTAssertEqual(windows.count, 1,
+                   "one XCUI window must match the focused native window \(observed.bounds); "
+                     + "XCUI windows: \(app.windows.allElementsBoundByIndex.map(\.frame))")
     return (observed, try XCTUnwrap(windows.first))
   }
 
@@ -104,7 +120,8 @@ extension ShareCardShareSheetUITests {
         return try ipadSample()
       }
     }
-    XCTFail("the OS corner drag never changed the app window size")
+    XCTFail("the OS corner drag by \(delta) never changed the app window size: "
+      + "\(oldFrame) then \(sample.window.frame) on screen \(XCUIScreen.main.screenshot().image.size)")
     throw ReadError.unavailable
   }
 
@@ -129,7 +146,8 @@ extension ShareCardShareSheetUITests {
         $0.descendants(matching: .any).matching(name).firstMatch.exists
       }
     }
-    XCTAssertTrue(waitUntil(12) { matches().count == 1 }, "visible iPad Share popover")
+    XCTAssertTrue(waitUntil(12) { matches().count == 1 },
+                  "visible iPad Share popover; popovers: \(app.popovers.count), sheet: \(shareSheetPresented())")
     return try XCTUnwrap(matches().first)
   }
 
@@ -180,6 +198,7 @@ extension ShareCardShareSheetUITests {
     let labels = try localizedCopy()
     fixture("real")
     requireWindowedApps()
+    ipadOpenDetails()
     let digest = try openCard()
     let beforeSample = try ipadSample()
     let before = ipadStep(beforeSample)
