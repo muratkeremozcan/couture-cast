@@ -37,6 +37,7 @@ import {
   parseBounds,
   requiredMounts,
   textLayout,
+  crossScaleText,
   textProbeSummary,
 } from './live-font-scale-proof.mjs'
 
@@ -199,6 +200,60 @@ describe('evaluateLiveFontChange', () => {
     )
     assert.equal(compare(inline, { ...compact, fullText: [] }), false)
     assert.equal(compare(inline, compact, 'settings'), false)
+  })
+
+  // android-native 51569332487, Home in the debug client at 1.5: the row of style moods shows
+  // three of its four chips, and "Classic" waits one swipe to the right.
+  test('Android accounts for text a sideways row scrolled out, and for nothing else', () => {
+    const keys = ['Sporty', 'Classic'].map((text) => JSON.stringify(['', text]))
+    const classic = {
+      text: 'Classic',
+      viewRect: [1129, 1879, 1286, 1944],
+      visibleRect: null,
+      scrollViewport: [42, 1746, 1038, 1958],
+      scrolledAway: true,
+      opacity: 1,
+      accessibilityHidden: false,
+    }
+    const at = (name, fontScale, fullText, records = []) => ({
+      ...stage(name),
+      fontScale,
+      fullText,
+      pages: [{ nodes: [], textProbe: { records } }],
+    })
+    const compare = (record, small = keys, large = [keys[0]]) => {
+      const before = at('before', 1, small)
+      const settled = at('settled', 1.5, large, record ? [record].flat() : [])
+      const judge = (from, to) => crossScaleText('android', 'home', from, to).pass
+      assert.equal(judge(before, settled), judge(settled, before))
+      return judge(before, settled)
+    }
+    assert.equal(compare(classic), true)
+    for (const [why, record] of [
+      ['no record at all', undefined],
+      ['another text', { ...classic, text: 'Cozy' }],
+      ['no sideways scroll view reaches it', { ...classic, scrollViewport: null }],
+      ['laid out nowhere reachable', { ...classic, scrolledAway: false }],
+      [
+        'scrolled away with its page, not along its row',
+        { ...classic, viewRect: [869, 2400, 974, 2443] },
+      ],
+      [
+        'beside a row that is itself off the page',
+        { ...classic, viewRect: [1129, 2400, 1286, 2443] },
+      ],
+      ['transparent', { ...classic, opacity: 0 }],
+      ['hidden from accessibility', { ...classic, accessibilityHidden: true }],
+    ])
+      assert.equal(compare(record), false, why)
+    assert.equal(
+      compare(classic, [...keys, keys[1]]),
+      false,
+      'one record covers one copy'
+    )
+    assert.equal(compare(classic, keys, []), false, 'an empty screen')
+    const named = JSON.stringify(['style-mood-classic', 'Classic'])
+    assert.equal(compare(classic, [keys[0], named]), false, 'a text with its own id')
   })
 
   test('the Story 6.8 baseline is a known residual: small text stale, large text correct', () => {
