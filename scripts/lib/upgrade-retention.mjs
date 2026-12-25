@@ -10,7 +10,7 @@
 // Retained, on both platforms:
 //   install       the over-install updated the one installed app: Android keeps its
 //                 firstInstallTime and moves lastUpdateTime; the iOS simulator keeps the app's
-//                 data container. An uninstall or a data clear fails here first.
+//                 data, whatever path its container has then. An uninstall or a data clear fails here first.
 //   session       the member signed in on the previous build is still signed in: the
 //                 notification settings show the member's controls, never the sign-in.
 //   ritualCache   with the API paused, Home still shows the ritual the previous build cached.
@@ -26,6 +26,7 @@
 // previous build, is unchanged) and photoDenied (with add-only access revoked, Save shows the
 // permanent denial and adds nothing). Android 13 and later save without a permission, so there
 // is no Android Photos state to carry.
+import { iosContainerFate } from './ios-container-marker.mjs'
 import { parseEnvironment } from './live-font-capture.mjs'
 
 export const RETAINED = Object.freeze({
@@ -188,13 +189,14 @@ export function androidRitualCachePublication(dump, { appId, pid, uid, boundary 
   return null
 }
 
-/** The app's data container (`simctl get_app_container <udid> <id> data`) did not change. */
-export function iosContainerRetained(before, after) {
-  const a = String(before ?? '').trim()
-  const b = String(after ?? '').trim()
-  if (!a || !b) return { pass: false, detail: 'no data container before or after' }
-  if (a !== b) return { pass: false, detail: 'the data container changed: reinstalled' }
-  return { pass: true, detail: 'same data container' }
+/**
+ * The app still holds the data marked before the over-install (ios-container-marker.mjs) in the
+ * container `simctl get_app_container <udid> <id> data` names now.
+ */
+export function iosContainerRetained(marked, after) {
+  const { fate, moved } = iosContainerFate(marked, after)
+  if (fate !== 'retained') return { pass: false, detail: `the data container is ${fate}` }
+  return { pass: true, detail: `same data, ${moved ? 'new' : 'same'} container path` }
 }
 
 const LANGUAGE_SCREEN = 'settings-language-screen'

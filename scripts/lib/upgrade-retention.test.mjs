@@ -13,6 +13,7 @@ import path from 'node:path'
 import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { parseAllDocuments } from 'yaml'
+import { markIosContainer } from './ios-container-marker.mjs'
 import {
   RETAINED,
   androidPackageTimes,
@@ -283,8 +284,11 @@ function runIosUpgrade(t, { predecessor = {}, candidate = {}, prepareRed = false
       return tree
     }),
   })
+  const container = path.join(area, 'container-one')
+  fs.mkdirSync(container)
   const config = {
     area,
+    container,
     traceFile,
     device: IOS_DEVICE,
     privateText: PRIVATE_HIERARCHY_TEXT,
@@ -401,12 +405,14 @@ function runIosUpgrade(t, { predecessor = {}, candidate = {}, prepareRed = false
       if (name === 'xcrun') {
         if (args[1] === 'list')
           return ok(JSON.stringify({ devices: { fixture: [{ udid: config.device, dataPath: config.area }] } }))
-        if (args[1] === 'get_app_container') return ok('/owned/stable-container')
+        if (args[1] === 'get_app_container') return ok(config.container)
         if (args[1] === 'openurl') pushedLanguage = true
         if (args[1] === 'install') {
           const which = path.basename(args.at(-1), '.app')
           record('install:' + which)
           if (which === 'head') {
+            fs.renameSync(config.container, config.container + '-moved')
+            config.container += '-moved'
             stage = 'candidate'
             rawReads = 0
             pushedLanguage = false
@@ -1270,16 +1276,34 @@ describe('android background task', () => {
 })
 
 describe('ios install', () => {
-  const container =
-    '/Users/runner/Library/Developer/CoreSimulator/Devices/X/data/Containers/Data/Application/A1'
-  test('the same data container is retained', () => {
-    assert.equal(iosContainerRetained(`${container}\n`, container).pass, true)
+  const containers = (t) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'upgrade-container-'))
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    const before = path.join(root, 'A1')
+    fs.mkdirSync(before)
+    return { root, before, marked: markIosContainer(before) }
+  }
+  test('the same data is retained, also under the new path an install gives it', (t) => {
+    const { root, before, marked } = containers(t)
+    assert.equal(iosContainerRetained(marked, `${before}\n`).pass, true)
+    const after = path.join(root, 'B2')
+    fs.renameSync(before, after)
+    assert.deepEqual(iosContainerRetained(marked, after), {
+      pass: true,
+      detail: 'same data, new container path',
+    })
   })
-  test('a new data container is a reinstall', () => {
-    assert.equal(iosContainerRetained(container, `${container}B`).pass, false)
+  test('a new or emptied data container is lost data', (t) => {
+    const { root, before, marked } = containers(t)
+    const other = path.join(root, 'B2')
+    fs.mkdirSync(other)
+    assert.equal(iosContainerRetained(marked, other).pass, false)
+    fs.rmSync(path.join(before, 'Documents'), { recursive: true })
+    assert.equal(iosContainerRetained(marked, before).pass, false)
   })
-  test('no container is no install', () => {
-    assert.equal(iosContainerRetained('', container).pass, false)
+  test('no container is no install', (t) => {
+    const { marked } = containers(t)
+    assert.equal(iosContainerRetained(marked, '').pass, false)
   })
 })
 
