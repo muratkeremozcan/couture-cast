@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
 import { parse } from 'yaml'
+import { RUNTIME_QUERY_CAP_MS } from './native-ios-preflight.mjs'
 import { QUIESCE_POLICY } from './native-ios-quiesce.mjs'
 import {
   BOOT_TIMEOUT_MS,
@@ -195,7 +196,12 @@ const workflowSteps = () => {
   return Object.values(jobs).flatMap(({ steps }) => steps ?? [])
 }
 
-test('every boot step has a cap that holds the boot, install, CPU gate and settle budgets', () => {
+// The commands around the budgeted phases (device create and boot, preference reads, host samples)
+// have the 60 s command default each. Together they took at most 146 s in 62 of 63 boots of runs
+// 50470142517 to 51739482628; the other spent 221 s in a sample inside the CPU gate's own budget.
+const COMMAND_OVERHEAD_MS = 150_000
+
+test('every boot step has a cap that holds the whole startup sequence', () => {
   const boots = workflowSteps().filter((step) =>
     String(step.run ?? '').includes('native-ios-startup-probe.mjs')
   )
@@ -208,6 +214,8 @@ test('every boot step has a cap that holds the boot, install, CPU gate and settl
   const capped = boots.filter((step) => step['timeout-minutes'])
   assert.equal(capped.length, 5)
   const budget =
+    RUNTIME_QUERY_CAP_MS +
+    COMMAND_OVERHEAD_MS +
     BOOT_TIMEOUT_MS +
     INSTALL_CLIENT_TIMEOUT_MS +
     QUIESCE_POLICY.maxSeconds * 1000 +

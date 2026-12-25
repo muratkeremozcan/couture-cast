@@ -1539,7 +1539,7 @@ jobs:
         run: node scripts/ci/native-build-daemons.mjs stop
       - name: Boot a fresh simulator with this leg's predecessor Release app
         id: upgrade_boot
-        timeout-minutes: 37
+        timeout-minutes: 39
         if: >-
           ${{ !cancelled() && steps.candidate_build.outcome == 'success' &&
           steps.legacy_import.outcome == 'success' && steps.build_services_stop.outcome == 'success' &&
@@ -1563,7 +1563,7 @@ jobs:
       - name: Upgrade from this leg's predecessor Release app
         id: upgrade
         if: ${{ !cancelled() && steps.upgrade_preflight.outcome == 'success' }}
-        timeout-minutes: 45
+        timeout-minutes: 41
         env:
           UPGRADE_BASE_SHA: ${{ steps.upgrade_base.outputs.sha }}
           UPGRADE_HEAD_SHA: ${{ steps.upgrade_base.outputs.head }}
@@ -1592,7 +1592,7 @@ jobs:
       # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
       - name: Boot a fresh simulator with the SDK 55 Release memory control
         id: memory_boot
-        timeout-minutes: 37
+        timeout-minutes: 39
         if: >-
           ${{ !cancelled() && matrix.predecessor == 'sdk57' && steps.memory_candidate_build.outcome == 'success' &&
           steps.legacy_import.outcome == 'success' && steps.build_services_stop.outcome == 'success' }}

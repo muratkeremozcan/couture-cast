@@ -39,7 +39,7 @@ test('preflight records CoreSimulator and image-mounter state, mounts, load and 
   const record = JSON.parse(
     fs.readFileSync(path.join(directory, 'native-ios-preflight.json'), 'utf8')
   )
-  assert.equal(record.timeoutMs, 300000)
+  assert.equal(record.timeoutMs, RUNTIME_QUERY_CAP_MS)
   assert.equal(record.snapshots.length, 2)
   assert.equal(record.snapshots[0].processes[0].cpuPercent, 12.5)
   assert.equal(record.snapshots[0].processes[1].rssKB, 100)
@@ -74,7 +74,8 @@ test('a live first query publishes its timing and observations before, during an
     fs.readFileSync(path.join(directory, 'native-ios-runtime-deadline.json'), 'utf8')
   )
   assert.equal(timing.timedOut, false)
-  assert.equal(RUNTIME_QUERY_CAP_MS, 300000)
+  // Ten times the slowest of 84 measured first queries.
+  assert.ok(RUNTIME_QUERY_CAP_MS >= 10 * 3_631)
 })
 
 test('a hung first query is fatal at its independently enforced cap and preserves exact timeout evidence', async (t) => {
