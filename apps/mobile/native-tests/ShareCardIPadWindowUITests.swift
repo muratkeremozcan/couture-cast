@@ -144,18 +144,28 @@ extension ShareCardShareSheetUITests {
     XCTAssertFalse(element("share-card-error").exists)
   }
 
-  func ipadPopover() throws -> XCUIElement {
-    // In a true popover the system activity controller's public filename is inside a Popover
-    // accessibility element. Phone-sheet close buttons and zero-size anchors do not qualify.
+  /// The popover's frame. Phone-sheet close buttons and zero-size anchors do not qualify: the share
+  /// sheet, whose header shows the card's public filename, must be inside a Popover element, or
+  /// UIKit must show the region that dismisses a popover (PopoverDismissRegion), which it adds only
+  /// behind one. iPadOS 27.2 gave no Popover element for the share sheet (run 51739482628).
+  func ipadPopover(in window: CGRect) throws -> CGRect {
     let name = NSPredicate(format: "label == %@ OR label == %@", "couturecast-card.png", "couturecast-card")
-    let matches = {
-      self.app.popovers.allElementsBoundByIndex.filter {
-        $0.descendants(matching: .any).matching(name).firstMatch.exists
+    let title = { (root: XCUIElement) in root.descendants(matching: .any).matching(name).firstMatch }
+    let region = element("PopoverDismissRegion")
+    let parts = { [self.element("ActivityListView"), self.shareSheetClose(), title(self.app)] }
+    let frame = { () -> CGRect? in
+      let popovers = self.app.popovers.allElementsBoundByIndex.filter { title($0).exists }
+      if popovers.count == 1 { return popovers[0].frame }
+      guard popovers.isEmpty, region.exists, title(self.app).exists else { return nil }
+      return parts().filter(\.exists).map(\.frame).filter { !$0.isEmpty }.reduce(CGRect?.none) {
+        $0?.union($1) ?? $1
       }
     }
-    XCTAssertTrue(waitUntil(12) { matches().count == 1 },
-                  "Share popover: \(app.popovers.count) popovers, sheet \(shareSheetPresented())")
-    return try XCTUnwrap(matches().first)
+    var found: CGRect?
+    if waitUntil(12, { found = frame(); return found != nil }) { return try XCTUnwrap(found) }
+    let seen = parts().map { $0.exists ? ipadRect($0.frame) : "none" }.joined(separator: " ")
+    XCTFail("no popover: region \(region.exists) list/close/title \(seen) window \(ipadRect(window))")
+    throw ReadError.unavailable
   }
 
   func ipadAttachScreenshot(_ name: String) throws -> IPadScreenshot {
@@ -194,10 +204,10 @@ extension ShareCardShareSheetUITests {
     XCTAssertEqual(nativeRect.minY + window.minY, screenRect.minY, accuracy: 1)
     XCTAssertEqual(nativeRect.width, screenRect.width, accuracy: 1)
     XCTAssertEqual(nativeRect.height, screenRect.height, accuracy: 1)
-    let popup = try ipadPopover()
-    XCTAssertTrue(window.insetBy(dx: -1, dy: -1).contains(popup.frame),
-                  "popover \(ipadRect(popup.frame)) in window \(ipadRect(window))")
-    return IPadAnchor(share: IPadFrame(screenRect), popup: IPadFrame(popup.frame),
+    let popup = try ipadPopover(in: window)
+    XCTAssertTrue(window.insetBy(dx: -1, dy: -1).contains(popup),
+                  "popover \(ipadRect(popup)) in window \(ipadRect(window))")
+    return IPadAnchor(share: IPadFrame(screenRect), popup: IPadFrame(popup),
                       nativeAnchor: IPadFrame(nativeRect))
   }
 
