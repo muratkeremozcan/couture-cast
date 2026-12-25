@@ -24,6 +24,7 @@ import {
 import {
   ANDROID_APKS,
   IOS_HEAD_APP,
+  MINIFIED_PLUGIN,
   OUTPUTS,
   BASE_INSTALL_ENV,
   baseCheckoutPlan,
@@ -95,7 +96,28 @@ describe('the D15 base build', () => {
   ]) {
     test(`${variant} builds using the base's SDK and keeps the APK outside its project`, () => {
       const plan = buildPlan(name, inputs)
-      assert.deepEqual(plan.map(line), [
+      // The head's build type plugin, and nothing else, goes into the minified predecessor's tree,
+      // for its prebuild only: the journey refuses to serve a bundle from a changed checkout.
+      const swapped = plan.filter((item) => line(item).includes(MINIFIED_PLUGIN))
+      assert.deepEqual(
+        swapped.map((item) => [plan.indexOf(item), line(item), item.cwd]),
+        variant === 'debug'
+          ? []
+          : [
+              [
+                1,
+                `cp -R ${path.join(repo, MINIFIED_PLUGIN)} /runner/temp/upgrade-base/${MINIFIED_PLUGIN}`,
+                undefined,
+              ],
+              [3, `git restore ${MINIFIED_PLUGIN}`, '/runner/temp/upgrade-base'],
+            ]
+      )
+      assert.deepEqual(
+        plan.filter((item) => item.always),
+        swapped.slice(1)
+      )
+      const builds = plan.filter((item) => !swapped.includes(item))
+      assert.deepEqual(builds.map(line), [
         'bash scripts/ci/android-sdk-install.sh --gradle',
         'npx expo prebuild --platform android --no-install',
         'bash scripts/ci/fetch-gradle-wrapper.sh apps/mobile/android',
@@ -103,7 +125,7 @@ describe('the D15 base build', () => {
         `cp -R /runner/temp/upgrade-base/${ANDROID_APKS[variant]} /runner/temp/upgrade/${apk}`,
       ])
       assert.deepEqual(
-        plan.slice(0, 4).map((item) => item.cwd),
+        builds.slice(0, 4).map((item) => item.cwd),
         [
           '/runner/temp/upgrade-base',
           '/runner/temp/upgrade-base/apps/mobile',
@@ -114,6 +136,64 @@ describe('the D15 base build', () => {
       assert.ok(plan.every((item) => !JSON.stringify(item).includes('REVENUECAT')))
     })
   }
+})
+
+describe('a plan with cleanup', () => {
+  // CodeRabbit on PR 370: a failed prebuild left the borrowed plugin in the predecessor's tree, and
+  // the next debug journey refused that tree (test_store_base_metro_dirty).
+  const line = ({ binary, args }) => [binary, ...args].join(' ')
+  const run = (plan, answer) => {
+    const ran = []
+    const spawn = (binary, args) => {
+      const name = [binary, ...args].join(' ')
+      ran.push(name)
+      return answer(name) ?? { status: 0 }
+    }
+    let status
+    let error
+    try {
+      status = runPlan(plan, { cwd: '/repo', env: {}, spawn })
+    } catch (caught) {
+      error = caught
+    }
+    return { ran, status, error }
+  }
+  const restore = `git restore ${MINIFIED_PLUGIN}`
+
+  test('a failed predecessor prebuild still gives the plugin back and keeps its own status', () => {
+    const plan = buildPlan('test-store-minified-base', inputs)
+    const failed = run(plan, (name) =>
+      name.includes('expo prebuild') ? { status: 7 } : null
+    )
+    assert.equal(failed.status, 7)
+    assert.equal(failed.ran.at(-1), restore)
+    assert.ok(!failed.ran.some((name) => name.includes('worklets-staged-gradle')))
+    // The first failure is the one reported, also when the cleanup fails after it.
+    const both = run(plan, (name) =>
+      name.includes('expo prebuild')
+        ? { status: 7 }
+        : name === restore
+          ? { status: 9 }
+          : null
+    )
+    assert.equal(both.status, 7)
+    const broken = new Error('spawn npx ENOENT')
+    const unstarted = run(plan, (name) =>
+      name.includes('expo prebuild') ? { error: broken } : null
+    )
+    assert.equal(unstarted.error, broken)
+    assert.equal(unstarted.ran.at(-1), restore)
+  })
+
+  test('a failed restore stops the plan, and a passing plan restores once', () => {
+    const plan = buildPlan('test-store-minified-base', inputs)
+    const failed = run(plan, (name) => (name === restore ? { status: 9 } : null))
+    assert.equal(failed.status, 9)
+    assert.equal(failed.ran.at(-1), restore)
+    const passed = run(plan, () => null)
+    assert.equal(passed.status, 0)
+    assert.deepEqual(passed.ran, plan.map(line))
+  })
 })
 
 describe('the D13 Android builds', () => {

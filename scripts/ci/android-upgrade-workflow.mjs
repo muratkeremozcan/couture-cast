@@ -60,6 +60,11 @@ const MEMORY_CANDIDATE_READY =
   "${{ !cancelled() && steps.memory_builds.outcome == 'success' }}"
 const MEMORY_READY =
   "${{ !cancelled() && steps.memory_candidate_build.outcome == 'success' && steps.upgrade_image.outcome == 'success' }}"
+/** Root reads the Release app's private cache in the journey; a Play image has no root. */
+export const UPGRADE_TARGET = 'google_apis'
+export const MEMORY_TARGET = 'google_apis_playstore'
+const imageOf = (target) => `system-images;android-36;${target};x86_64`
+export const UPGRADE_IMAGES = `${imageOf(UPGRADE_TARGET)} \${{ matrix.predecessor == 'sdk57' && '${imageOf(MEMORY_TARGET)}' || '' }}`
 export const UPGRADE_BUILDS = 'node scripts/ci/upgrade-builds.mjs android-d13'
 export const TEST_STORE_SCAN = `node scripts/check-artifact-secrets.mjs --names ${PUBLIC_KEY},${SECRET_KEY} "$RUNNER_TEMP/android-test-store/evidence"`
 const MEMORY_CONTROL =
@@ -437,6 +442,10 @@ export function upgradeProblems(job, check) {
     ['bash scripts/ci/android-sdk-install.sh'],
     check
   )
+  check(
+    image?.env?.SDK_PACKAGES === UPGRADE_IMAGES,
+    `${UPGRADE_JOB}: install the ${UPGRADE_TARGET} image, and on sdk57 the memory run's ${MEMORY_TARGET} image`
+  )
   const journey = byId(job, 'upgrade')
   check(
     emulator(journey) &&
@@ -444,9 +453,10 @@ export function upgradeProblems(job, check) {
       !journey['continue-on-error'] &&
       journey.with?.script === UPGRADE_RUN &&
       journey.with?.['api-level'] === 36 &&
+      journey.with?.target === UPGRADE_TARGET &&
       same(journey.env, UPGRADE_SHAS) &&
       Number.isInteger(journey['timeout-minutes']),
-    `${UPGRADE_JOB}: run the upgrade journey after the retention build and API 36 image succeed, with its own limit`
+    `${UPGRADE_JOB}: run the upgrade journey after the retention build and API 36 image succeed, on an image with root, with its own limit`
   )
   const scan = byId(job, 'upgrade_scan')
   stepProblems(
@@ -536,6 +546,7 @@ function memoryProblems(job, { uploads, proof, host }, check) {
       !memory['continue-on-error'] &&
       memory.with?.script === MEMORY_RUN &&
       memory.with?.['api-level'] === 36 &&
+      memory.with?.target === MEMORY_TARGET &&
       same(memory.env, MEMORY_SHAS) &&
       Number.isInteger(memory['timeout-minutes']),
     `${UPGRADE_JOB}: measure Release memory on an API 36 emulator after the builds succeed, with its own limit`

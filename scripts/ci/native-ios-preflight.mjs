@@ -7,7 +7,11 @@ import { fileURLToPath } from 'node:url'
 import { simulatorCollectors } from './native-ios-collectors.mjs'
 import { crashReportCollector } from './native-ios-crashes.mjs'
 
-export const RUNTIME_QUERY_CAP_MS = 300000
+/**
+ * 84 first queries in the 14 runs from 50470142517 to 51739482628 took at most 3.6 s. The old 300 s
+ * cap was five minutes that every boot step's limit had to hold.
+ */
+export const RUNTIME_QUERY_CAP_MS = 60000
 
 export function preflightProcesses(text) {
   return text.split('\n').flatMap((line) => {

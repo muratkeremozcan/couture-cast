@@ -10,7 +10,7 @@
 // Retained, on both platforms:
 //   install       the over-install updated the one installed app: Android keeps its
 //                 firstInstallTime and moves lastUpdateTime; the iOS simulator keeps the app's
-//                 data container. An uninstall or a data clear fails here first.
+//                 data, whatever path its container has then. An uninstall or a data clear fails here first.
 //   session       the member signed in on the previous build is still signed in: the
 //                 notification settings show the member's controls, never the sign-in.
 //   ritualCache   with the API paused, Home still shows the ritual the previous build cached.
@@ -26,6 +26,7 @@
 // previous build, is unchanged) and photoDenied (with add-only access revoked, Save shows the
 // permanent denial and adds nothing). Android 13 and later save without a permission, so there
 // is no Android Photos state to carry.
+import { iosContainerFate } from './ios-container-marker.mjs'
 import { parseEnvironment } from './live-font-capture.mjs'
 
 export const RETAINED = Object.freeze({
@@ -188,19 +189,22 @@ export function androidRitualCachePublication(dump, { appId, pid, uid, boundary 
   return null
 }
 
-/** The app's data container (`simctl get_app_container <udid> <id> data`) did not change. */
-export function iosContainerRetained(before, after) {
-  const a = String(before ?? '').trim()
-  const b = String(after ?? '').trim()
-  if (!a || !b) return { pass: false, detail: 'no data container before or after' }
-  if (a !== b) return { pass: false, detail: 'the data container changed: reinstalled' }
-  return { pass: true, detail: 'same data container' }
+/**
+ * The app still holds the data marked before the over-install (ios-container-marker.mjs) in the
+ * container `simctl get_app_container <udid> <id> data` names now.
+ */
+export function iosContainerRetained(marked, after) {
+  const { fate, moved } = iosContainerFate(marked, after)
+  if (fate !== 'retained') return { pass: false, detail: `the data container is ${fate}` }
+  return { pass: true, detail: `same data, ${moved ? 'new' : 'same'} container path` }
 }
 
 const LANGUAGE_SCREEN = 'settings-language-screen'
 const TOP_BAR_TITLE = 'app-top-bar-title'
 const XCUI_APPLICATION = 2
-const XCUI_WINDOW = 3
+// XCUIElementTypes.h: 3 is a group and 4 is a window. This read 3 until run 51737975815, so no
+// real window was ever found on any iOS version.
+const XCUI_WINDOW = 4
 const RADIO_STATES = new Map([
   ['radio button, checked', 'checked'],
   ['radio button, unchecked', 'unchecked'],
@@ -326,16 +330,27 @@ function windowKey(node) {
   return `${displayID}/${windowContextID}`
 }
 
+/**
+ * The nodes of the screen's own window, or the closed reason that window is not proven. When
+ * window nodes name a context, the one naming the screen's owns it; when none does, the one
+ * window node around the screen owns it. Either way only nodes carrying the screen's own context
+ * are read.
+ */
 function sameNativeWindow(nodes, screen) {
+  const none = (failure) => ({ window: [], failure })
   const key = windowKey(screen)
-  if (!key) return []
-  const owners = nodes.filter(
-    (node) => node.elementType === XCUI_WINDOW && windowKey(node) === key
+  if (!key) return none('screen-window-unidentified')
+  const windows = nodes.filter((node) => node.elementType === XCUI_WINDOW)
+  const identified = windows.some(windowKey)
+  const owners = windows.filter((node) =>
+    identified ? windowKey(node) === key : nativeNodes(node).includes(screen)
   )
-  if (owners.length !== 1) return []
+  if (owners.length > 1) return none('window-ambiguous')
+  if (!owners.length)
+    return none(identified ? 'window-of-another-context' : 'screen-outside-window')
   const children = nativeNodes(owners[0])
-  if (!children.includes(screen)) return []
-  return children.filter((node) => windowKey(node) === key)
+  if (!children.includes(screen)) return none('screen-outside-window')
+  return { window: children.filter((node) => windowKey(node) === key), failure: null }
 }
 
 /** A closed diagnostic from the native driver response, which carries UIKit window identity. */
@@ -352,7 +367,10 @@ export function iosUpgradeDisplayWitness(
   const [screen] = screens
   const route =
     screens.length === 1 ? 'display-language' : screens.length ? 'ambiguous' : 'other'
-  const window = screens.length === 1 ? sameNativeWindow(nodes, screen) : []
+  const { window, failure } =
+    screens.length === 1
+      ? sameNativeWindow(nodes, screen)
+      : { window: [], failure: 'screen-not-unique' }
   const windowVerified = window.length > 0
   const screenNodes = windowVerified
     ? nativeNodes(screen).filter((node) => window.includes(node))
@@ -370,6 +388,7 @@ export function iosUpgradeDisplayWitness(
   return {
     captureValid: true,
     windowVerified,
+    ...(failure ? { windowFailure: failure } : {}),
     route,
     renderedTitle,
     rootLocale,

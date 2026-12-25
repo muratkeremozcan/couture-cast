@@ -1061,8 +1061,8 @@ describe('the iOS live font-scale proof', () => {
     assert.equal(job.needs, undefined)
   })
 
-  test('has fixed limits: 180 minutes for the job, 45 for the build, 120 for the proof', () => {
-    assert.equal(job['timeout-minutes'], 180)
+  test('has fixed limits: 240 minutes for the job, 45 for the build, 120 for the proof', () => {
+    assert.equal(job['timeout-minutes'], 240)
     assert.equal(step(job, (row) => row.id === 'live_font_build')['timeout-minutes'], 45)
     assert.equal(proof['timeout-minutes'], 120)
   })
@@ -1340,7 +1340,7 @@ describe('the iOS live font-scale proof', () => {
       'a live font proof longer than its job',
       /the proof needs its own limit, inside the job's/,
       (live) => {
-        step(live, (item) => item.id === 'live_font')['timeout-minutes'] = 180
+        step(live, (item) => item.id === 'live_font')['timeout-minutes'] = 240
       },
     ],
     [
@@ -1814,6 +1814,17 @@ describe('the iOS upgrade from the previous step', () => {
       upgrade(jobs)['timeout-minutes'] = 260
     }
   )
+  for (const [name, limit] of [
+    ['ios-live-font', 210],
+    ['ios-story65', 140],
+  ])
+    rejected(
+      `${name} with a job limit under its step limits`,
+      /must exceed the sum of its step limits/,
+      (jobs) => {
+        jobs[name]['timeout-minutes'] = limit
+      }
+    )
   rejected('no iOS 16.4 launch', /launch the Release app on iOS 16\.4/, (jobs) => {
     jobs['ios-app-build'].steps = jobs['ios-app-build'].steps.filter(
       (row) => row.id !== 'min_ios'
@@ -2089,6 +2100,10 @@ describe('mandatory checks fail their step', () => {
       'node',
       'node-test-gate.mjs native-harness',
     ],
+    'node scripts/ci/node-test-gate.mjs gradle-mirror': [
+      'node',
+      'node-test-gate.mjs gradle-mirror',
+    ],
     'node scripts/ci/maestro-check-flows.mjs': ['node', 'maestro-check-flows.mjs'],
     'node scripts/e2e-share-card/bridge-a11y.mjs': ['node', 'bridge-a11y.mjs'],
     'bash scripts/ci/share-card-header-semantics.sh': [
@@ -2138,8 +2153,6 @@ describe('mandatory checks fail their step', () => {
       'node',
       'run-story68-native.mjs open',
     ],
-    'node scripts/run-story68-native.mjs open --platform ios --device "$device" --live-font':
-      ['node', '--live-font'],
     [LIVE_FONT_RELEASE_PLIST]: [
       'node',
       'ios-release-local-network.mjs /tmp/cc68-ios-build',

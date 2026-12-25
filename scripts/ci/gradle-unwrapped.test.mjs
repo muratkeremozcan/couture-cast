@@ -41,6 +41,10 @@ const ALLOWLIST = {
   'scripts/ci/node-test-gate.mjs': {
     "probe: 'apps/mobile/android/gradlew',":
       'a file-existence probe for the generated Android project; nothing runs it',
+    "command: 'gradle',":
+      'the name a local run looks up with command -v; nothing runs it',
+    "const CHECKOUT_SKIPS = ['prebuild', 'packages', 'runtime', 'gradle']":
+      'names of missing setup a checkout run may skip; nothing runs it',
   },
   'apps/mobile/package.json': {
     'scripts.test:accessibility-focus:android':

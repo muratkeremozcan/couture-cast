@@ -215,7 +215,7 @@ As of December 5, 2026, main includes the SDK 58 upgrade and the December 4 foll
 Use [sprint status](../implementation-artifacts/sprint-status.yaml) for
 story acceptance and the [deployment guide](deployment-guide.md) for the active deploy paths.
 
-- [Step 128](#step-128-review-and-save-imported-pieces) records CC-9.2, in progress.
+- [Step 128](#step-128-review-and-save-imported-pieces) records CC-9.2, done in PR #367.
   Members check imported pieces before any of them enters the closet.
 - [Step 127](#step-127-style-my-closet-from-a-plain-request) records CC-9.1, done in PR #366.
   Members describe what they want to wear and get looks from their own closet.
@@ -11196,7 +11196,7 @@ Story/Task mapping:
 - Task 4 (Step 0: `expo-background-task`, tolerant unregister, prebuild test, in-place upgrade)
 - Task 5 (Step 0: `app.json` keys removed under the semantic prebuild diff)
 - Task 6 (Step 0: CI shape: Linux Swift rules on PRs, macOS nightly only, `pr-job-p95.mjs`,
-  release hold in `deploy-mobile`, the nightly `ios-live-font` job, the canary at 06:37 UTC)
+  release hold in `deploy-mobile`, the nightly `ios-live-font` job, the canary at 07:27 UTC)
 - Task 7 (every step's merge gate: Expo Go pin, React parity, all-ABI check, native evidence on
   the head SHA, upgrade smoke, network-timeout check, Test Store journey), guards landed, device
   checks open
@@ -18348,7 +18348,7 @@ Key takeaways:
 
 Story/Task mapping:
 
-CC-9.2 Review and save imported pieces (in progress).
+CC-9.2 Review and save imported pieces (done, PR #367).
 
 Story reference:
 

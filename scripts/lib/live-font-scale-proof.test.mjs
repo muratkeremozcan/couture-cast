@@ -37,6 +37,7 @@ import {
   parseBounds,
   requiredMounts,
   textLayout,
+  crossScaleText,
   textProbeSummary,
 } from './live-font-scale-proof.mjs'
 
@@ -199,6 +200,122 @@ describe('evaluateLiveFontChange', () => {
     )
     assert.equal(compare(inline, { ...compact, fullText: [] }), false)
     assert.equal(compare(inline, compact, 'settings'), false)
+  })
+
+  // android-native 51569332487, Home in the debug client at 1.5: the row of style moods shows
+  // three of its four chips, and "Classic" waits one swipe to the right.
+  test('Android accounts for text a sideways row scrolled out, and for nothing else', () => {
+    const keys = ['Sporty', 'Classic'].map((text) => JSON.stringify(['', text]))
+    const classic = {
+      text: 'Classic',
+      viewRect: [1129, 1879, 1286, 1944],
+      visibleRect: null,
+      scrollViewport: [42, 1746, 1038, 1958],
+      scrolledAway: true,
+      opacity: 1,
+      accessibilityHidden: false,
+    }
+    const at = (name, fontScale, fullText, records = []) => ({
+      ...stage(name),
+      fontScale,
+      fullText,
+      pages: [{ nodes: [], textProbe: { records } }],
+    })
+    const compare = (record, small = keys, large = [keys[0]]) => {
+      const before = at('before', 1, small)
+      const settled = at('settled', 1.5, large, record ? [record].flat() : [])
+      const judge = (from, to) => crossScaleText('android', 'home', from, to).pass
+      assert.equal(judge(before, settled), judge(settled, before))
+      return judge(before, settled)
+    }
+    assert.equal(compare(classic), true)
+    for (const [why, record] of [
+      ['no record at all', undefined],
+      ['another text', { ...classic, text: 'Cozy' }],
+      ['no sideways scroll view reaches it', { ...classic, scrollViewport: null }],
+      ['laid out nowhere reachable', { ...classic, scrolledAway: false }],
+      [
+        'scrolled away with its page, not along its row',
+        { ...classic, viewRect: [869, 2400, 974, 2443] },
+      ],
+      [
+        'beside a row that is itself off the page',
+        { ...classic, viewRect: [1129, 2400, 1286, 2443] },
+      ],
+      ['transparent', { ...classic, opacity: 0 }],
+      ['hidden from accessibility', { ...classic, accessibilityHidden: true }],
+    ])
+      assert.equal(compare(record), false, why)
+    assert.equal(
+      compare(classic, [...keys, keys[1]]),
+      false,
+      'one record covers one copy'
+    )
+    assert.equal(compare(classic, keys, []), false, 'an empty screen')
+    const named = JSON.stringify(['style-mood-classic', 'Classic'])
+    assert.equal(compare(classic, [keys[0], named]), false, 'a text with its own id')
+  })
+
+  // Review of 53c553cca: a chip that was already off its row at the smaller size explains nothing.
+  test('a chip off its row at every scale never excuses another copy of its text going missing', () => {
+    const chip = probeRecord('android', 'X', [1129, 1879, 1286, 1944], {
+      visibleRect: null,
+      scrolledAway: true,
+      scrollViewport: [42, 1746, 1038, 1958],
+    })
+    const lone = {
+      text: 'X',
+      id: '',
+      bounds: '[42,1700][90,1740]',
+      parent: '[0,0][1080,2400]',
+    }
+    const withChip = (capture, records) => {
+      const probed = withTextProbe(capture)
+      probed.textProbe.records.push(...records)
+      return probed
+    }
+    const change = fixedChange()
+    const before = { ...change.before, nodes: [...change.before.nodes, lone] }
+    const judge = (records) =>
+      evaluateLiveFontChange({
+        ...change,
+        before: withChip(before, records),
+        immediate: withChip(change.immediate, records),
+        settled: withChip(change.settled, records),
+        cold: withChip(change.cold, records),
+      })
+    for (const records of [[], [chip]]) {
+      const { verdict, checks } = judge(records)
+      assert.equal(checks.fullText.pass, false, `${records.length} chips`)
+      assert.equal(verdict, 'unexpected', `${records.length} chips`)
+    }
+    // The same text leaving its own row at the larger size is still accounted for.
+    const census = (name, fontScale, fullText, records) => ({
+      ...stage(name),
+      fontScale,
+      fullText,
+      pages: [{ nodes: [], textProbe: { records } }],
+    })
+    const x = JSON.stringify(['', 'X'])
+    const y = JSON.stringify(['', 'Y'])
+    const compare = (small, large) => [
+      crossScaleText('android', 'home', small, large).pass,
+      crossScaleText('android', 'home', large, small).pass,
+    ]
+    assert.deepEqual(
+      compare(
+        census('before', 1, [x, y], [chip]),
+        census('settled', 1.5, [y], [chip, chip])
+      ),
+      [true, true]
+    )
+    assert.deepEqual(
+      compare(
+        census('before', 1, [x, x, y], [chip]),
+        census('settled', 1.5, [y], [chip, chip])
+      ),
+      [false, false]
+    )
   })
 
   test('the Story 6.8 baseline is a known residual: small text stale, large text correct', () => {

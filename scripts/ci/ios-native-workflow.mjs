@@ -120,7 +120,7 @@ const LIVE_FONT_DEBUG_IF = "${{ matrix.build == 'debug' }}"
 const LIVE_FONT_RELEASE_IF = "${{ matrix.build == 'release' }}"
 const LIVE_FONT_DEBUG_OPEN = [
   'node scripts/e2e-share-card/warm-metro.mjs --platform ios',
-  'node scripts/run-story68-native.mjs open --platform ios --device "$device" --live-font',
+  'node scripts/run-story68-native.mjs open --platform ios --device "$device"',
 ]
 const LIVE_FONT_RELEASE_OPEN = 'xcrun simctl launch "$device" com.couturecast.story68'
 export const LIVE_FONT_OUT = '"$RUNNER_TEMP/live-font-ios"'
@@ -547,6 +547,7 @@ export const MANDATORY = [
     [
       'node scripts/ci/node-test-gate.mjs share-card-plugins',
       'node scripts/ci/node-test-gate.mjs native-harness',
+      'node scripts/ci/node-test-gate.mjs gradle-mirror',
     ],
   ],
   [
@@ -1459,6 +1460,7 @@ function liveFontProblems(job, check) {
       proof['timeout-minutes'] < limit,
     `${LIVE_FONT_JOB}: the proof needs its own limit, inside the job's`
   )
+  capProblems(LIVE_FONT_JOB, job, check)
   check(
     !steps(job).some((step) =>
       /needs\.ios-build|ios-dev-client|Debug-iphonesimulator/.test(JSON.stringify(step))
@@ -1652,6 +1654,7 @@ function liveFontEvidenceProblems(job, check) {
  * journeys script on its own simulator, which it always deletes.
  */
 function story65Problems(job, check) {
+  capProblems(STORY65_JOB, job, check)
   check(
     job?.needs === undefined && job?.if === STORY65_IF,
     `${STORY65_JOB}: start with the run and skip only under the canary (${STORY65_IF})`
@@ -1864,7 +1867,7 @@ function memoryPreflightProblems(preflight, executes, check) {
   )
 }
 
-/** Review L3: the job limit exceeds the sum of its step limits. */
+/** Review L3: the job limit exceeds the sum of its step limits, each counted as if all ran out. */
 function capProblems(name, job, check) {
   const capped = steps(job).reduce((sum, step) => sum + (step['timeout-minutes'] ?? 0), 0)
   check(

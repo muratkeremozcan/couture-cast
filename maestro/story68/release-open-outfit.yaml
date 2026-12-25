@@ -1,26 +1,37 @@
 appId: ${MAESTRO_APP_ID}
 ---
+# open-outfit.yaml for a Release build, whose loaded preview does not name its card. The iOS
+# upgrade leg runs it too: run 51749104521 centred the opener at 76 pt, under the 118 pt header, so
+# the tap never reached it and no composer opened.
 - tapOn:
     id: tab-home
 - runFlow: ../subflows/open-today-outfit-details.yaml
-# Home can keep an earlier scroll offset. Start every search from the top of Home.
-- scrollUntilVisible:
-    element:
-      id: weather-header(-skeleton)?
-    direction: UP
-    timeout: 30000
-- scrollUntilVisible:
-    element:
-      id: outfit-share-card-open
-    direction: DOWN
-    timeout: 30000
-    centerElement: true
+- runFlow:
+    when:
+      platform: iOS
+    file: position-outfit-open.yaml
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      # Home can keep an earlier scroll offset. Start every search from the top of Home.
+      - scrollUntilVisible:
+          element:
+            id: weather-header(-skeleton)?
+          direction: UP
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            id: outfit-share-card-open
+          direction: DOWN
+          timeout: 30000
+          centerElement: true
+      - waitForAnimationToEnd
 # Home renders one primary outfit card. Fail if a second opener ever appears.
 - assertNotVisible:
     id: outfit-share-card-open
     index: 1
-- tapOn:
-    id: outfit-share-card-open
+- runFlow: tap-outfit-open.yaml
 - extendedWaitUntil:
     visible:
       id: share-card-preview-loaded

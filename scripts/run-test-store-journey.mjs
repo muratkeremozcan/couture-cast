@@ -75,6 +75,7 @@ import {
   assertIosTestStoreContainer,
   iosDebugAppIdentity,
 } from './lib/test-store-ios-install.mjs'
+import { markIosContainer } from './lib/ios-container-marker.mjs'
 import { createSyncMaestro } from './lib/maestro-driver-sync.mjs'
 import { boundedSpawn, boundOf, SPAWN_TIMEOUT_MS } from './lib/test-store-spawn.mjs'
 import {
@@ -273,6 +274,9 @@ const metroEnv = () => {
     ...env,
     CI: '1',
     EXPO_NO_TELEMETRY: '1',
+    // A LogBox toast covers the tab bar and takes the taps meant for it (e2e-logbox.ts).
+    // minifiedDebuggable shows one on every start: expo-linking warns about the two URI schemes.
+    EXPO_PUBLIC_E2E_LOGBOX: 'off',
     EXPO_PUBLIC_API_BASE_URL: proxy.url,
     EXPO_PUBLIC_E2E_ACCESS_TOKEN: member.token,
     EXPO_PUBLIC_REVENUECAT_TEST_STORE_API_KEY: testStoreKey,
@@ -640,7 +644,7 @@ const io = {
   async overInstall() {
     if (!overInstallArtifact) throw new JourneyError('test_store_over_install_missing')
     const before = platform === 'android' ? installedSigner() : null
-    const dataBefore = verifyIosInstall ? iosAppContainer('data') : null
+    const dataBefore = verifyIosInstall ? markIosContainer(iosAppContainer('data')) : null
     const installed = install(overInstallArtifact)
     const signer =
       platform === 'android' ? assertSameSigner(before, installedSigner()) : null
@@ -651,11 +655,7 @@ const io = {
         artifact: path.basename(installedArtifact),
         build: installedBuild,
         ...installed,
-        dataContainer: assertIosTestStoreContainer(
-          dataBefore,
-          iosAppContainer('data'),
-          'retained'
-        ),
+        ...assertIosTestStoreContainer(dataBefore, iosAppContainer('data'), 'retained'),
       }
     if (!signer) return { artifact: path.basename(installedArtifact) }
     return {
@@ -673,7 +673,7 @@ const io = {
       }
     : {}),
   async reinstall() {
-    const dataBefore = verifyIosInstall ? iosAppContainer('data') : null
+    const dataBefore = verifyIosInstall ? markIosContainer(iosAppContainer('data')) : null
     uninstall()
     const installed = install(installedArtifact)
     return {
@@ -682,7 +682,7 @@ const io = {
       ...(installed
         ? {
             ...installed,
-            dataContainer: assertIosTestStoreContainer(
+            ...assertIosTestStoreContainer(
               dataBefore,
               iosAppContainer('data'),
               'replaced'

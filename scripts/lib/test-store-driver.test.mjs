@@ -258,17 +258,27 @@ if [ -n "$STUB_IOS_CONTAINERS" ]; then
       cp "$4/CoutureCast" "$STUB_DIR/installed.app/CoutureCast" || exit 1
       printf '%s\\n' "\${4##*/}" >> "$STUB_DIR/install.log"
       printf 'simctl-install:%s\\n' "\${4##*/}" >> "$STUB_DIR/order.log"
+      next="$STUB_DIR/data-$(($(wc -l < "$STUB_DIR/install.log")))"
+      data=$(cat "$STUB_DIR/data-now" 2>/dev/null)
+      if [ -z "$data" ]; then mkdir "$next"
+      else
+        case "$STUB_IOS_CONTAINERS" in
+          *-moved) mv "$data" "$next" ;;
+          *-changed) rm -rf "$data"; mkdir "$next" ;;
+          *-cleared) rm -rf "$data"; mkdir "$data"; next=$data ;;
+          *) next=$data ;;
+        esac
+      fi
+      printf '%s' "$next" > "$STUB_DIR/data-now"
       exit 0 ;;
     uninstall:)
       printf 'simctl-uninstall\\n' >> "$STUB_DIR/order.log"
+      [ "$STUB_IOS_CONTAINERS" = restore-retained ] && exit 0
+      data=$(cat "$STUB_DIR/data-now" 2>/dev/null)
+      [ -n "$data" ] && rm -rf "$data" "$STUB_DIR/data-now"
       exit 0 ;;
     get_app_container:data)
-      count=$(wc -l < "$STUB_DIR/install.log")
-      case "$STUB_IOS_CONTAINERS:$((count))" in
-        purchase-changed:2|purchase-retained:3|restore-replaced:2) data=data-two ;;
-        *) data=data-one ;;
-      esac
-      printf '%s/%s\\n' "$STUB_DIR" "$data"
+      cat "$STUB_DIR/data-now"
       exit 0 ;;
   esac
 fi`
@@ -757,12 +767,30 @@ test('iOS verification stops before Metro when simctl reports a different instal
   assert.deepEqual(result.pids, [])
 })
 
-for (const { scenario, step, positive, negative, error, artifact } of [
+for (const {
+  scenario,
+  step,
+  positive,
+  outcome = positive,
+  negative,
+  error,
+  artifact,
+} of [
   {
     scenario: 'purchase',
     step: 'over-install',
     positive: 'retained',
     negative: 'changed',
+    error: 'test_store_ios_container_not_retained',
+    artifact: 'Replacement.app',
+  },
+  // iOS gives the kept data a new container path on every install.
+  {
+    scenario: 'purchase',
+    step: 'over-install',
+    positive: 'retained',
+    outcome: 'moved',
+    negative: 'cleared',
     error: 'test_store_ios_container_not_retained',
     artifact: 'Replacement.app',
   },
@@ -775,27 +803,28 @@ for (const { scenario, step, positive, negative, error, artifact } of [
     artifact: 'CoutureCast.app',
   },
 ]) {
-  const runContainerJourney = async (t, outcome) => {
+  const runContainerJourney = async (t, stubbed) => {
     const result = await runDriver(t, 'ios-container', 'ios', {
-      iosContainers: { scenario, outcome },
+      iosContainers: { scenario, outcome: stubbed },
     })
     const reportFile = path.join(
       result.out,
       `test-store-ios-debug-local-${scenario}.json`
     )
     const report = JSON.parse(fs.readFileSync(reportFile, 'utf8'))
-    assert.doesNotMatch(JSON.stringify(report), /data-(?:one|two)/)
+    assert.doesNotMatch(JSON.stringify(report), /data-\d/)
     assert.deepEqual(scanForLeaks(result.out, [result.member]), [])
     return { result, report }
   }
   test(
-    `iOS ${step} proves the data container was ${positive}`,
+    `iOS ${step} proves the data container was ${positive} when ${outcome}`,
     { timeout: 20_000 },
     async (t) => {
-      const { result, report } = await runContainerJourney(t, positive)
+      const { result, report } = await runContainerJourney(t, outcome)
       assert.equal(report.verdict.pass, true, JSON.stringify(report.verdict))
       const { install } = report.records.find((record) => record.step === step)
       assert.equal(install.dataContainer, positive)
+      assert.equal(install.dataContainerMoved, outcome !== 'retained')
       assert.equal(install.artifact, artifact)
       assert.equal(install.signing, 'simulator-ad-hoc')
       assert.match(install.artifactSha256, /^[a-f0-9]{64}$/)

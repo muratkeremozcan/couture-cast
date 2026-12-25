@@ -284,6 +284,7 @@ export const OUTFIT_OPEN_FLOWS = Object.freeze([
   'maestro/story68/open-outfit.yaml',
   'maestro/story68/preparing-cancel.yaml',
   'maestro/story68/expo-go-unavailable.yaml',
+  'maestro/story68/release-open-outfit.yaml',
 ])
 // rapid-ready-outfit.yaml positions the opener and leaves the tap to rapid-watermark-held.yaml.
 export const OUTFIT_POSITION_ONLY_FLOWS = Object.freeze([

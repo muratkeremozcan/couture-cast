@@ -60,6 +60,12 @@ export interface CommentThreadState {
   error: string | null
   announcement: { key: string; id: number } | null
 }
+/** The first read of an opened thread: when it began, what it lacks and how to repeat it. */
+type FirstRead = {
+  begunAt: number
+  missing: () => boolean
+  again: () => Promise<void>
+}
 function empty(): CommentThreadState {
   return {
     roots: null,
@@ -139,8 +145,13 @@ export class CommunityCommentsState {
   private realtimeHealthy = false
 
   setRealtimeHealthy(healthy: boolean) {
+    const recovered = healthy && !this.realtimeHealthy
     this.realtimeHealthy = healthy
+    if (recovered) this.recovery++
     this.emit()
+    if (recovered)
+      for (const [postId, read] of [...this.failedFirstReads])
+        this.readAgain(postId, read)
   }
 
   private readonly threads = new Map<string, CommentThreadState>()
@@ -151,6 +162,18 @@ export class CommunityCommentsState {
     string,
     { postId: string; parentId: string | null; append: boolean }
   >()
+  /** How many times realtime went from not verified to healthy. */
+  private recovery = 0
+  /** Threads on screen, by post, for as long as a sheet watches them. */
+  private readonly openThreads = new Map<string, number>()
+  /**
+   * First reads that failed before the page they were opened for arrived.
+   * A healthy connection reports changes only, so nothing else would read such a thread
+   * again. A refusal the server gave a reason for is never recorded here.
+   */
+  private readonly failedFirstReads = new Map<string, FirstRead>()
+  /** The latest opening of each thread; an earlier one may no longer read or be repeated. */
+  private readonly openings = new Map<string, number>()
   private readonly startCursors = new Map<string, string | undefined>()
   private readonly focusTargets = new Map<
     string,
@@ -198,6 +221,7 @@ export class CommunityCommentsState {
   reset(): void {
     this.generation++
     this.threads.clear()
+    this.failedFirstReads.clear()
     this.fences.clear()
     this.requests.clear()
     this.statusPages.clear()
@@ -211,6 +235,7 @@ export class CommunityCommentsState {
   evict(postId: string): void {
     this.fences.set(postId, (this.fences.get(postId) ?? 0) + 1)
     this.threads.delete(postId)
+    this.failedFirstReads.delete(postId)
     this.onUnavailable?.(postId)
     this.statusPages.delete(postId)
     this.focusTargets.delete(postId)
@@ -277,6 +302,25 @@ export class CommunityCommentsState {
     state.error = key
   }
 
+  /** Repeats a failed first read, once, while its thread is open and still lacks the page. */
+  private readAgain(postId: string, read: FirstRead): void {
+    this.failedFirstReads.delete(postId)
+    if (this.openThreads.has(postId) && read.missing()) void read.again()
+  }
+
+  /**
+   * Keeps a failed first read for the next recovery. A read that began before the current
+   * recovery and failed after it has already missed that recovery, so it is repeated now;
+   * the repeat belongs to this recovery, so a lasting failure is not read in a loop.
+   */
+  private firstReadFailed(postId: string, read: FirstRead): void {
+    const failed = this.threads.get(postId)?.error === 'community.comments.failed'
+    if (!failed || !read.missing()) return
+    if (this.realtimeHealthy && read.begunAt !== this.recovery)
+      this.readAgain(postId, read)
+    else this.failedFirstReads.set(postId, read)
+  }
+
   consumeAnnouncement(postId: string): CommentThreadState['announcement'] {
     const announcement = this.current(postId).announcement
     if (!announcement || (this.consumedAnnouncements.get(postId) ?? 0) >= announcement.id)
@@ -287,6 +331,7 @@ export class CommunityCommentsState {
 
   /** Poll only known screening work, serially; failures back off to thirty seconds. */
   watchSubmissions(postId: string): () => void {
+    this.openThreads.set(postId, (this.openThreads.get(postId) ?? 0) + 1)
     let valid = this.ticket(postId)
     let cycle = 0
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -346,9 +391,13 @@ export class CommunityCommentsState {
     const unsubscribe = this.subscribe(schedule)
     schedule()
     return () => {
+      if (stopped) return
       stopped = true
       if (timer) clearTimeout(timer)
       unsubscribe()
+      const watchers = (this.openThreads.get(postId) ?? 1) - 1
+      if (watchers > 0) this.openThreads.set(postId, watchers)
+      else this.openThreads.delete(postId)
     }
   }
 
@@ -440,6 +489,15 @@ export class CommunityCommentsState {
     return () => valid() && this.requests.get(key) === request
   }
 
+  /** Starts an opening of a thread, which replaces the one before it and its retry. */
+  private ownOpening(postId: string): () => boolean {
+    this.failedFirstReads.delete(postId)
+    const valid = this.ticket(postId)
+    const opening = (this.openings.get(postId) ?? 0) + 1
+    this.openings.set(postId, opening)
+    return () => valid() && this.openings.get(postId) === opening
+  }
+
   private privatePageCount(postId: string): number {
     return this.statusPages.get(postId) ?? 1
   }
@@ -463,7 +521,25 @@ export class CommunityCommentsState {
     parentId: string | null = null,
     append = false
   ): Promise<void> {
-    if (!parentId && !append) this.retireFocus(postId)
+    const first = !parentId && !append
+    if (!first) return this.loadPage(postId, parentId, append)
+    const begunAt = this.recovery
+    this.retireFocus(postId)
+    const owns = this.ownOpening(postId)
+    await this.loadPage(postId, parentId, append)
+    if (owns())
+      this.firstReadFailed(postId, {
+        begunAt,
+        missing: () => !this.current(postId).roots,
+        again: () => this.load(postId),
+      })
+  }
+
+  private async loadPage(
+    postId: string,
+    parentId: string | null,
+    append: boolean
+  ): Promise<void> {
     const state = this.current(postId)
     const key = `${postId}/${parentId ?? ''}`
     const current = parentId ? state.replies.get(parentId) : state.roots
@@ -677,10 +753,27 @@ export class CommunityCommentsState {
         commentId: location.commentId,
         parentId: location.parentId,
       })
+    const begunAt = this.recovery
+    const owns = this.ownOpening(postId)
+    this.current(postId).error = null
     if (location.parentId) {
       await this.loadLocation(postId, null, location.parentPageCursor)
+      if (!owns()) return
       await this.loadLocation(postId, location.parentId, location.pageCursor)
     } else await this.loadLocation(postId, null, location.pageCursor)
+    if (!owns()) return
+    this.firstReadFailed(postId, {
+      begunAt,
+      // A thread viewed before keeps its pages, so only the comment itself shows that the
+      // notification was answered.
+      missing: () => {
+        const state = this.current(postId)
+        return location.commentId
+          ? !this.publicIds(state).has(location.commentId)
+          : !(location.parentId ? state.replies.has(location.parentId) : state.roots)
+      },
+      again: () => this.loadTarget(postId, location),
+    })
   }
 
   async loadLocation(

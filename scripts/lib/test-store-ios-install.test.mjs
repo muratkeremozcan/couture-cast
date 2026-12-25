@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { markIosContainer } from './ios-container-marker.mjs'
 import {
   assertIosInstalledApp,
   assertIosTestStoreContainer,
@@ -112,20 +113,34 @@ test('rejects a release, device build, other application, malformed executable o
   )
 })
 
-test('requires over-install retention and reinstall replacement without printing data paths', () => {
-  assert.equal(
-    assertIosTestStoreContainer('/data/one', '/data/one\n', 'retained'),
-    'retained'
-  )
-  assert.equal(
-    assertIosTestStoreContainer('/data/one', '/data/two', 'replaced'),
-    'replaced'
-  )
-  assert.throws(() => assertIosTestStoreContainer('/data/one', '/data/two', 'retained'), {
-    message: 'test_store_ios_container_not_retained',
+test('requires over-install retention and reinstall replacement without printing data paths', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'test-store-container-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const [one, two, empty] = ['one', 'two', 'empty'].map((name) => path.join(root, name))
+  fs.mkdirSync(one)
+  fs.mkdirSync(empty)
+  const marked = markIosContainer(one)
+  assert.throws(() => assertIosTestStoreContainer(marked, one, 'replaced'), {
+    code: 'test_store_ios_container_not_replaced',
   })
-  assert.throws(() => assertIosTestStoreContainer('/data/one', '/data/one', 'replaced'), {
-    message: 'test_store_ios_container_not_replaced',
+  fs.renameSync(one, two)
+  assert.deepEqual(assertIosTestStoreContainer(marked, `${two}\n`, 'retained'), {
+    dataContainer: 'retained',
+    dataContainerMoved: true,
   })
-  assert.throws(() => assertIosTestStoreContainer('', '', 'retained'), /not_retained/)
+  // A new path that still holds the member's data is no reinstall.
+  assert.throws(() => assertIosTestStoreContainer(marked, two, 'replaced'), {
+    code: 'test_store_ios_container_not_replaced',
+  })
+  assert.deepEqual(assertIosTestStoreContainer(marked, empty, 'replaced'), {
+    dataContainer: 'replaced',
+    dataContainerMoved: true,
+  })
+  assert.throws(() => assertIosTestStoreContainer(marked, empty, 'retained'), {
+    code: 'test_store_ios_container_not_retained',
+  })
+  for (const expected of ['retained', 'replaced'])
+    assert.throws(() => assertIosTestStoreContainer(marked, '', expected), {
+      code: `test_store_ios_container_not_${expected}`,
+    })
 })

@@ -13,4 +13,5 @@ appId: ${MAESTRO_APP_ID}
     visible: ${MAESTRO_SAVED}
     timeout: 20000
 - assertVisible:
-    id: share-card-preview-loaded-.*
+    # A Release build's preview keeps the plain id; the upgrade journey runs this flow there.
+    id: share-card-preview-loaded(-.*)?

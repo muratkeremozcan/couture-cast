@@ -14,7 +14,11 @@ import {
 import { simulatorCollectors } from './native-ios-collectors.mjs'
 import { crashReportCollector } from './native-ios-crashes.mjs'
 import { collectSimulatorLogCounts } from './native-ios-log-counts.mjs'
-import { stopPosterWidgets, verifyPosterWidgets } from './native-ios-poster-widgets.mjs'
+import {
+  posterWidgetProcesses,
+  stopPosterWidgets,
+  verifyPosterWidgets,
+} from './native-ios-poster-widgets.mjs'
 
 export const CPU_TARGETS = ['STExtractionService', 'healthappd', 'diagnosticd']
 export const QUIESCE_POLICY = Object.freeze({
@@ -534,6 +538,40 @@ export function probeSimulatorTuning(device, execute, tuning = {}) {
     () => performance.now()
   )
   return manager
+}
+
+/**
+ * The part of the quiesce a push notification lane can take: the quiet services and the running
+ * widget extensions stop, while apsd and PosterBoard stay for the notification and the surface
+ * it is shown on. With apsd logging, diagnosticd stays busy and the CPU gate above could not
+ * settle, so the caller waits on the host load alone (settleHostLoad).
+ */
+export function quietNotificationSimulator(device, execute) {
+  const listed = execute(
+    'list-services',
+    'xcrun',
+    ['simctl', 'spawn', device, 'launchctl', 'list'],
+    { fatal: false }
+  )
+  const ps = execute('simulator-processes', 'ps', ['-A', '-o', 'pid=,ppid=,%cpu=,comm='])
+  const jobs = simulatorJobs(listed.stdout)
+  const manager = simulatorManager(ps.stdout, jobs, null)
+  const { stopped } = bootoutQuietServices(
+    device,
+    ps.stdout,
+    jobs,
+    manager,
+    execute,
+    listed.stdout
+  )
+  const widgets = posterWidgetProcesses(ps.stdout, manager).filter(({ name }) =>
+    name.includes('Widget')
+  )
+  if (widgets.length)
+    execute('stop-widgets', 'kill', ['-TERM', ...widgets.map(({ pid }) => String(pid))], {
+      fatal: false,
+    })
+  return { stopped, widgets: widgets.length }
 }
 
 /** The per-run record of what was stopped and what came back (quiet jobs and posters). */

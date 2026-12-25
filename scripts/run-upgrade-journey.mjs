@@ -42,9 +42,17 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { setImmediate as yieldToSignals } from 'node:timers/promises'
 import { androidAdbBinary } from './lib/android-adb-binary.mjs'
+import { markIosContainer } from './lib/ios-container-marker.mjs'
 import { DRIVER_HOST_PORT_ARG } from './lib/maestro-android-driver-session.mjs'
 import { createSyncMaestro } from './lib/maestro-driver-sync.mjs'
 import { createIosDriverPortIo } from './lib/maestro-ios-driver-port.mjs'
+import {
+  HOLD_FILE,
+  HOLD_SIGNAL,
+  RELEASE_SIGNAL,
+  holdConfirmed,
+} from './lib/story68-api-hold.mjs'
+import { upgradeFailureScreen } from './lib/upgrade-failure-screen.mjs'
 import {
   androidBroadcastClock,
   androidRitualCachePublication,
@@ -135,15 +143,23 @@ const catalog = (name) =>
   )
 const flowEnv = upgradeFlowEnv({ locale, appId, platform, catalog })
 
-/** One Maestro flow, its debug output kept in the evidence directory. */
+/**
+ * One Maestro flow. Its output shows a signed-in member, so it stays in the private harness
+ * directory; the report takes only closed values from it (failedScreen).
+ */
 function flow(name, suite = 'upgrade') {
+  const output = path.join(harnessDir, 'upgrade-maestro', `${Date.now()}-${name}`)
+  fs.mkdirSync(output, { recursive: true, mode: 0o700 })
   maestroRun(
     [
       '--device',
       device,
       'test',
+      '--test-output-dir',
+      output,
       '--debug-output',
-      path.join(out, 'maestro', `${Date.now()}-${name}`),
+      output,
+      '--flatten-debug-output',
       ...Object.entries(flowEnv).flatMap(([key, value]) => ['-e', `${key}=${value}`]),
       path.join(root, 'maestro', suite, `${name}.yaml`),
     ],
@@ -223,17 +239,24 @@ function savedOriginals() {
 /** A real share-card save on the head build: one new library PNG, the approved card's bytes. */
 function realPngSave() {
   shareFlow('release-open-outfit')
-  harness('snapshot')
+  // The head is a Release build, whose preview does not name its card; the Save does.
+  harness('snapshot', '--build', 'release')
   shareFlow('save')
-  harness('extract')
+  harness('extract', '--build', 'release')
   return { pass: true, detail: 'one new library PNG with the approved card digest' }
 }
 
 const pause = (ms) => spawnSync('sleep', [String(ms / 1000)])
 
+// Answers already under way get 30 seconds to leave, twice the app's own request limit.
+const HOLD_CHECKS = 150
+const HOLD_CHECK_MS = 200
+
 /**
- * Pauses the owned API (scripts/run-story68-native.mjs serve records its pid), so the app's ritual
- * request gets no answer. The returned function and shutdown hooks resume it.
+ * Holds the owned API (scripts/run-story68-native.mjs serve records its pid), so the app's ritual
+ * request gets no answer while the cold start can still verify the stored session
+ * (scripts/lib/story68-api-hold.mjs). Returns once the API confirms the hold and has nothing else
+ * under way. The returned function and shutdown hooks release it.
  */
 function pauseApi() {
   const { apiPid, harnessPid } = JSON.parse(
@@ -269,7 +292,7 @@ function pauseApi() {
     if (!paused) return
     paused = false
     try {
-      process.kill(apiPid, 'SIGCONT')
+      process.kill(apiPid, RELEASE_SIGNAL)
     } catch {
       // Gone already: the exit check of the job's services reports it.
     }
@@ -285,14 +308,22 @@ function pauseApi() {
   process.once('exit', resume)
   process.once('SIGINT', onInterrupt)
   process.once('SIGTERM', onTerminate)
+  const confirmation = path.join(harnessDir, HOLD_FILE)
+  // An earlier hold's confirmation must not answer for this one.
+  fs.rmSync(confirmation, { force: true })
   try {
-    process.kill(apiPid, 'SIGSTOP')
+    process.kill(apiPid, HOLD_SIGNAL)
     paused = true
   } catch (error) {
     removeHooks()
     throw error
   }
-  return resume
+  for (let check = 0; check < HOLD_CHECKS; check += 1) {
+    if (holdConfirmed(confirmation)) return resume
+    pause(HOLD_CHECK_MS)
+  }
+  resume()
+  throw new Error('upgrade_api_hold_unconfirmed')
 }
 
 const report = {
@@ -327,11 +358,30 @@ const step = async (name, fn) => {
 }
 /** One retained item, observed; a failure is recorded, never thrown. */
 const observe = async (item, fn) => {
+  const started = Date.now()
   try {
     const seen = await fn()
     report.observations[item] = seen ?? { pass: true, detail: 'flow passed' }
   } catch (error) {
     report.observations[item] = { pass: false, detail: error.message.slice(0, 900) }
+    if (platform === 'ios') report.observations[item].screen = failedScreen(started)
+  }
+}
+/** What a failed iOS observation left on screen; its own failure never replaces the item's. */
+function failedScreen(since) {
+  try {
+    const processes = run('xcrun', ['simctl', 'spawn', device, 'launchctl', 'list'], {
+      timeout: 20_000,
+      tolerate: true,
+    })
+    return upgradeFailureScreen({
+      directories: [harnessDir],
+      since,
+      appRunning: processes.includes(`UIKitApplication:${appId}`),
+      load1: os.loadavg()[0],
+    })
+  } catch (error) {
+    return { unavailable: error.code ?? error.name }
   }
 }
 const fromTabs = (observeItem) => () => {
@@ -358,8 +408,12 @@ function ritualWithApiPaused(launch) {
   return withPausedApi(async () => {
     launch()
     await yieldToSignals()
-    flow('home-ritual')
-    return { pass: true, detail: 'Home showed the ritual with the API paused' }
+    // The weather header alone proves nothing here: signed-in Home draws it with no cache too.
+    flow('cached-ritual')
+    return {
+      pass: true,
+      detail: 'Home showed the signed-in member’s outfit with the API paused',
+    }
   })
 }
 
@@ -607,7 +661,7 @@ async function ios() {
       throw error
     }
     requireDark('predecessorTheme')
-    flow('home-ritual')
+    flow('cached-ritual')
   })
   const photosBefore = await step('base-photos-add-only', () => {
     run('xcrun', ['simctl', 'privacy', device, 'revoke', 'photos', appId], {
@@ -619,7 +673,9 @@ async function ios() {
       throw new Error(`upgrade_photos_setup: ${JSON.stringify(grants)}`)
     return grants
   })
-  const containerBefore = await step('base-container', container)
+  const containerBefore = await step('base-container', () =>
+    markIosContainer(container())
+  )
   await step('head-release-install', () => {
     run('xcrun', ['simctl', 'terminate', device, appId], { tolerate: true })
     simctl('install', device, head)
@@ -632,13 +688,18 @@ async function ios() {
     })
   )
   await observe('session', viaFlow('session'))
-  await observe('scene', () => {
-    simctl('launch', device, 'com.apple.Preferences')
-    pause(3_000)
-    simctl('launch', device, appId)
-    flow('resume')
-    return { pass: true, detail: 'back from the background to Home' }
-  })
+  // The session check ends on the notification settings, a stack screen with no tab bar. An app
+  // sent to the background there returns there, so it is sent from the tabs (run 51749104521).
+  await observe(
+    'scene',
+    fromTabs(() => {
+      simctl('launch', device, 'com.apple.Preferences')
+      pause(3_000)
+      simctl('launch', device, appId)
+      flow('resume')
+      return { pass: true, detail: 'back from the background to Home' }
+    })
+  )
   await observe('deepLink', () => {
     simctl('openurl', device, `${scheme}://settings-language`)
     flow('deep-link')
@@ -665,13 +726,15 @@ async function ios() {
       detail: `before ${JSON.stringify(photosBefore)}, after ${JSON.stringify(after)}`,
     }
   })
-  await observe('photoSave', realPngSave)
+  // The theme check ends on the language screen, which has no tab bar either.
+  await observe('photoSave', fromTabs(realPngSave))
   await observe('photoDenied', () => {
     // Revoking a grant ends the app on iOS; it is opened again before the composer.
     simctl('privacy', device, 'revoke', 'photos-add', appId)
     run('xcrun', ['simctl', 'terminate', device, appId], { tolerate: true })
     simctl('launch', device, appId)
     const before = savedOriginals()
+    flow('open-app', 'story65')
     shareFlow('release-open-outfit')
     shareFlow('permanent')
     const added = savedOriginals().filter((file) => !before.includes(file))

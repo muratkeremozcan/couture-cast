@@ -70,6 +70,26 @@ extension ShareCardShareSheetUITests {
     XCTAssertTrue(element("tab-home").waitForExistence(timeout: 20))
   }
 
+  /// Home keeps the card's opener inside the collapsed Details section, so it does not exist until
+  /// a member opens Details. The phone lane does this in open-today-outfit-details.yaml.
+  func ipadOpenDetails() {
+    element("tab-home").tap()
+    let details = element("today-outfit-details")
+    XCTAssertTrue(details.waitForExistence(timeout: 30), "Today's outfit is on Home")
+    let opener = app.buttons.matching(identifier: "outfit-share-card-open").firstMatch
+    if opener.exists { return }
+    for _ in 0..<8 where !details.isHittable { app.swipeUp() }
+    XCTAssertTrue(details.isHittable, "Today's Details control is reachable")
+    details.tap()
+    XCTAssertTrue(opener.waitForExistence(timeout: 15), "Details shows the share card opener")
+  }
+
+  /// x,y,width,height in whole points; the failure report keeps only a short line.
+  func ipadRect(_ frame: CGRect) -> String {
+    [frame.minX, frame.minY, frame.width, frame.height].map { String(Int($0.rounded())) }
+      .joined(separator: ",")
+  }
+
   func ipadSample() throws -> (scene: IPadScene, window: XCUIElement) {
     let observed = try XCTUnwrap(read("/ipad-scene", as: IPadScene.self, within: 30))
     XCTAssertEqual(observed.bounds.count, 4)
@@ -79,7 +99,11 @@ extension ShareCardShareSheetUITests {
       abs(Double($0.frame.width) - width) <= 2 &&
         abs(Double($0.frame.height) - height) <= 2
     }
-    XCTAssertEqual(windows.count, 1, "one XCUI window must match the focused native window")
+    // The open composer is a modal with its own window over the app's, at the same frame. Windows
+    // that share one frame measure the same; two different frames leave the size ambiguous.
+    XCTAssertEqual(Set(windows.map { ipadRect($0.frame) }).count, 1,
+                   "native \(observed.bounds.map { Int($0) }) XCUI "
+                     + app.windows.allElementsBoundByIndex.map { ipadRect($0.frame) }.joined(separator: " "))
     return (observed, try XCTUnwrap(windows.first))
   }
 
@@ -104,7 +128,7 @@ extension ShareCardShareSheetUITests {
         return try ipadSample()
       }
     }
-    XCTFail("the OS corner drag never changed the app window size")
+    XCTFail("no resize by \(Int(delta)): \(ipadRect(oldFrame)) then \(ipadRect(sample.window.frame))")
     throw ReadError.unavailable
   }
 
@@ -120,17 +144,28 @@ extension ShareCardShareSheetUITests {
     XCTAssertFalse(element("share-card-error").exists)
   }
 
-  func ipadPopover() throws -> XCUIElement {
-    // In a true popover the system activity controller's public filename is inside a Popover
-    // accessibility element. Phone-sheet close buttons and zero-size anchors do not qualify.
+  /// The popover's frame. Phone-sheet close buttons and zero-size anchors do not qualify: the share
+  /// sheet, whose header shows the card's public filename, must be inside a Popover element, or
+  /// UIKit must show the region that dismisses a popover (PopoverDismissRegion), which it adds only
+  /// behind one. The full sheet of a compact window has neither and fails (run 51749041272).
+  func ipadPopover(in window: CGRect) throws -> CGRect {
     let name = NSPredicate(format: "label == %@ OR label == %@", "couturecast-card.png", "couturecast-card")
-    let matches = {
-      self.app.popovers.allElementsBoundByIndex.filter {
-        $0.descendants(matching: .any).matching(name).firstMatch.exists
+    let title = { (root: XCUIElement) in root.descendants(matching: .any).matching(name).firstMatch }
+    let region = element("PopoverDismissRegion")
+    let parts = { [self.element("ActivityListView"), self.shareSheetClose(), title(self.app)] }
+    let frame = { () -> CGRect? in
+      let popovers = self.app.popovers.allElementsBoundByIndex.filter { title($0).exists }
+      if popovers.count == 1 { return popovers[0].frame }
+      guard popovers.isEmpty, region.exists, title(self.app).exists else { return nil }
+      return parts().filter(\.exists).map(\.frame).filter { !$0.isEmpty }.reduce(CGRect?.none) {
+        $0?.union($1) ?? $1
       }
     }
-    XCTAssertTrue(waitUntil(12) { matches().count == 1 }, "visible iPad Share popover")
-    return try XCTUnwrap(matches().first)
+    var found: CGRect?
+    if waitUntil(12, { found = frame(); return found != nil }) { return try XCTUnwrap(found) }
+    let seen = parts().map { $0.exists ? ipadRect($0.frame) : "none" }.joined(separator: " ")
+    XCTFail("no popover: region \(region.exists) list/close/title \(seen) window \(ipadRect(window))")
+    throw ReadError.unavailable
   }
 
   func ipadAttachScreenshot(_ name: String) throws -> IPadScreenshot {
@@ -169,23 +204,30 @@ extension ShareCardShareSheetUITests {
     XCTAssertEqual(nativeRect.minY + window.minY, screenRect.minY, accuracy: 1)
     XCTAssertEqual(nativeRect.width, screenRect.width, accuracy: 1)
     XCTAssertEqual(nativeRect.height, screenRect.height, accuracy: 1)
-    let popup = try ipadPopover()
-    XCTAssertTrue(window.insetBy(dx: -1, dy: -1).contains(popup.frame))
-    return IPadAnchor(share: IPadFrame(screenRect), popup: IPadFrame(popup.frame),
+    let popup = try ipadPopover(in: window)
+    XCTAssertTrue(window.insetBy(dx: -1, dy: -1).contains(popup),
+                  "popover \(ipadRect(popup)) in window \(ipadRect(window))")
+    return IPadAnchor(share: IPadFrame(screenRect), popup: IPadFrame(popup),
                       nativeAnchor: IPadFrame(nativeRect))
   }
 
   @objc func testIPadWindowResizeKeepsComposerAndAnchoredShare() throws {
     XCTAssertEqual(UIDevice.current.userInterfaceIdiom, .pad)
+    // A simulator that was never rotated reports an unknown orientation, which the host rejects.
+    XCUIDevice.shared.orientation = .portrait
     let labels = try localizedCopy()
     fixture("real")
     requireWindowedApps()
+    ipadOpenDetails()
     let digest = try openCard()
     let beforeSample = try ipadSample()
     let before = ipadStep(beforeSample)
     ipadAssertControls(digest, in: beforeSample.window.frame)
 
-    let resizedSample = try ipadResize(beforeSample, by: -150)
+    // iPadOS shrinks a full-size window from both sides, so its width loses twice the drag: a drag of
+    // 150 left 539 of 834 points, which is a compact width, where UIKit rightly shows a full sheet
+    // (run 51749041272). These two drags stay wide enough for the popover this test is about.
+    let resizedSample = try ipadResize(beforeSample, by: -64)
     let resized = ipadStep(resizedSample)
     let initial = try ipadOpenShare(digest, in: resizedSample.window.frame)
     let anchorScreenshot = try ipadAttachScreenshot("cc615e-ipad-anchor")
@@ -194,7 +236,7 @@ extension ShareCardShareSheetUITests {
     ipadAssertControls(digest, in: resizedSample.window.frame)
 
     // Reopen the UIKit popover at the new width and measure its fresh native Share anchor.
-    let againSample = try ipadResize(resizedSample, by: 112)
+    let againSample = try ipadResize(resizedSample, by: 44)
     let resizedAgain = ipadStep(againSample)
     let final = try ipadOpenShare(digest, in: againSample.window.frame)
     let resizedScreenshot = try ipadAttachScreenshot("cc615e-ipad-popover-after-drag")

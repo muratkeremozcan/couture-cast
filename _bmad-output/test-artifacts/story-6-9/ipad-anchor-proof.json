@@ -2,17 +2,17 @@
   "test": "X-IPAD-ANCHOR",
   "deviceClass": "iPad",
   "environment": "simulator",
-  "osVersion": "26.1",
-  "commit": "ae449168545a0c8cb8ec412f9318e9e6e83124ab",
+  "osVersion": "27.2",
+  "commit": "99080ebfe88dbb4bb3473c11cc7d02ec09eb9674",
   "sources": {
-    "apps/mobile/components/share-card-composer.tsx": "717619981d380e3a1ff0ea3d0564e7b27259d62c",
+    "apps/mobile/components/share-card-composer.tsx": "c566ec95dc9be8f7f72ea4835892e035ae13b6d1",
     "apps/mobile/modules/share-card-native-share/ios/ShareCardAnchorConfiguration.swift": "d27ceb30edd710ada5513edeb17b91790286db8b",
-    "apps/mobile/modules/share-card-native-share/ios/ShareCardNativeShareModule.swift": "637a94aaebae0df89f07aede56d0c7f47ce1c199"
+    "apps/mobile/modules/share-card-native-share/ios/ShareCardNativeShareModule.swift": "dfe0278f116fa8d03da09b006f63aec1f561a4d2"
   },
   "result": "anchored_to_share",
   "screenshot": {
     "file": "ipad-anchor-proof.png",
-    "sha256": "a9fd923b9633784b96265b45ae8dcae90f97c427990837e27316e4d93cd07e63"
+    "sha256": "56d3806b02afd63c3f5990af00b4da7d5179a723d69a1c5b33f6e54031bc54cc"
   },
-  "recordedAt": "2026-12-02T01:48:51.689Z"
+  "recordedAt": "2026-12-25T11:52:42.934Z"
 }

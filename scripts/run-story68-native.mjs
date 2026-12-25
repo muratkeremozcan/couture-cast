@@ -2,6 +2,7 @@
 // Story 6.8 Task 11 step 1 owner: run the native proof in `scripts/run-story68-native.mjs`
 // Story 6.8 native harness. Every mutation is scoped to the explicitly owned runtime/device.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-100-finish-scheduled-share-card-verification
+import { assertShareCardCacheEmpty } from './lib/share-card-cache.mjs'
 import {
   assertNativeFaceCoverPixels,
   nativeFaceEncoderMetrics,
@@ -25,6 +26,13 @@ import {
   iosAppContainerReader,
   story68FocusObservationHandler,
 } from './lib/story68-ios-focus-observation.mjs'
+import {
+  SAVED_CARDS_FILE,
+  readSavedCards,
+  releasePreviewLoaded,
+  releaseSavedDigest,
+} from './lib/story68-prepared-card.mjs'
+import { HOLD_FILE } from './lib/story68-api-hold.mjs'
 import { startWeatherProviderDouble } from './weather-provider-double.mjs'
 import {
   closedShareCardAuditReport,
@@ -317,10 +325,16 @@ function captureApproved() {
   fs.writeFileSync(path.join(directory, `hierarchy-${platform}.txt`), hierarchy, {
     mode: 0o600,
   })
+  // Only `snapshot` is followed by an `extract` that finds the digest; the matrix compares it here.
+  const release = command === 'snapshot' && option('build') === 'release'
   const digest = hierarchy.match(/share-card-preview-loaded-([a-f0-9]{64})/)?.[1]
-  if (!digest) throw new Error('loaded_approved_preview_required')
+  if (release ? !releasePreviewLoaded(hierarchy) : !digest)
+    throw new Error('loaded_approved_preview_required')
+  // A Release preview does not name its card: extract takes it from the Save that follows, so the
+  // saves before this point are dropped.
+  if (release) fs.rmSync(path.join(directory, SAVED_CARDS_FILE), { force: true })
   privateJson(`approved-${platform}.json`, {
-    sha256: digest,
+    ...(release ? {} : { sha256: digest }),
     at: new Date().toISOString(),
     priorResources: nativeOriginalPaths(),
   })
@@ -424,11 +438,22 @@ function androidSdk() {
     run(adb, ['-s', device, 'shell', 'getprop', 'ro.build.version.sdk']).trim()
   )
 }
+/**
+ * SDK 58 opens its developer menu over the app on a fresh install. In nightly runs 50470142517 to
+ * 51602910185 that menu covered the tab bar: open-app.yaml never saw it, or set-locale.yaml tapped
+ * Profile four times into the menu. On iOS the link turns the launch menu off for its process.
+ */
+function quietDevClientUrl(url) {
+  return platform === 'ios' && url.startsWith(DEV_CLIENT_URL)
+    ? `${url}&__expo_disable_auto_launch=1`
+    : url
+}
 function openUrl(url) {
   requireDevice()
   reverse()
   if (url.startsWith(DEV_CLIENT_URL) || url.startsWith(EXPO_GO_URL)) warmLaunchBundle()
-  if (platform === 'ios') run('xcrun', ['simctl', 'openurl', device, url])
+  if (platform === 'ios')
+    run('xcrun', ['simctl', 'openurl', device, quietDevClientUrl(url)])
   else
     run(adb, [
       '-s',
@@ -528,7 +553,7 @@ function maestro(flow, env = {}, secret = '', attempt = 0) {
         // (release-live-font) never reach that path. Spelled inline: sandboxed specs run this
         // function on its own.
         '-e',
-        `APP_URL=couturecast-story68://expo-development-client/?url=${encodeURIComponent('http://127.0.0.1:8089')}`,
+        `APP_URL=couturecast-story68://expo-development-client/?url=${encodeURIComponent('http://127.0.0.1:8089')}${platform === 'ios' ? '&__expo_disable_auto_launch=1' : ''}`,
         path.join(root, flow),
       ],
       {
@@ -1297,6 +1322,10 @@ if (command === 'prebuild') {
 } else if (command === 'serve') {
   const env = ownedEnv()
   env.CC68_EXPECTED_DATABASE_URL = env.DATABASE_URL
+  env.CC68_API_HOLD_FILE = path.join(directory, HOLD_FILE)
+  env.CC68_SAVED_CARDS_FILE = path.join(directory, SAVED_CARDS_FILE)
+  for (const file of [env.CC68_API_HOLD_FILE, env.CC68_SAVED_CARDS_FILE])
+    fs.rmSync(file, { force: true })
   env.E2E_CALLER_OWNED_ENV_KEYS = Object.keys(env).join(',')
   const weather = await startWeatherProviderDouble({
     port: Number(env.E2E_WEATHER_DOUBLE_PORT ?? env.WEATHER_PROVIDER_TEST_DOUBLE_PORT),
@@ -1389,11 +1418,7 @@ if (command === 'prebuild') {
 } else if (command === 'open') {
   requireDevice()
   if (platform === 'android') run(adb, ['-s', device, 'shell', 'am', 'force-stop', appId])
-  openUrl(
-    story68DevClientUrl({
-      disableMenuAutoLaunch: platform === 'ios' && argv.includes('--live-font'),
-    })
-  )
+  openUrl(story68DevClientUrl())
   maestro('maestro/story65/open-app.yaml')
 } else if (command === 'expo-go-proof') {
   requireDevice()
@@ -2177,6 +2202,10 @@ if (command === 'prebuild') {
 } else if (command === 'extract') {
   requireDevice()
   const approved = read(`approved-${platform}.json`)
+  if (option('build') === 'release')
+    approved.sha256 = releaseSavedDigest(
+      readSavedCards(path.join(directory, SAVED_CARDS_FILE))
+    )
   const output = path.join(directory, `saved-original-${platform}.png`)
   let bytes
   const freshResources = nativeOriginalPaths().filter(
@@ -2243,18 +2272,11 @@ if (command === 'prebuild') {
   }
   if (!bytes) throw new Error('actual_os_original_not_found')
   if (platform === 'android') {
-    const remaining = run(adb, [
-      '-s',
-      device,
-      'shell',
-      'run-as',
+    assertShareCardCacheEmpty({
+      shell: (...args) => run(adb, ['-s', device, 'shell', ...args]),
       appId,
-      'find',
-      'cache/share-cards',
-      '-name',
-      'cc68-*.png',
-    ])
-    if (remaining.trim()) throw new Error('settled_feature_cache_not_cleaned')
+      release: option('build') === 'release',
+    })
   } else {
     const container = run('xcrun', [
       'simctl',

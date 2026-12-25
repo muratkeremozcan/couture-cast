@@ -21,9 +21,12 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, test } from 'node:test'
 import { parse } from 'yaml'
+import { BOOT_TIMEOUT_MS } from './native-ios-startup-probe.mjs'
 import {
   journeyPlan,
   newestIosRuntime,
+  bootSimulator,
+  settleSimulator,
   selectStory65Evidence,
   STORY65_CASE_LABEL,
   story65PublicBuildEnv,
@@ -171,11 +174,58 @@ describe('Story 6.5 public build environment', () => {
   })
 })
 
+describe('the simulator boot is bounded', () => {
+  test('bootstatus has the first-boot budget and a boot past it fails by name', () => {
+    const calls = []
+    bootSimulator('device', (...call) => calls.push(call))
+    assert.deepEqual(
+      calls.map(([operation, , args]) => [operation, args.join(' ')]),
+      [
+        ['boot-device', 'simctl boot device'],
+        ['bootstatus', 'simctl bootstatus device -b'],
+      ]
+    )
+    assert.deepEqual(calls[1][3], { timeout: BOOT_TIMEOUT_MS })
+  })
+})
+
+describe('a booted simulator settles before the first flow', () => {
+  test('what can be quieted is stopped, then the host load is waited for', async () => {
+    const order = []
+    const record = await settleSimulator('device', {
+      execute: () => undefined,
+      quiet: (device) => {
+        order.push(`quiet:${device}`)
+        return { stopped: [], widgets: 0 }
+      },
+      settle: async () => {
+        order.push('settle')
+        return { outcome: 'settled' }
+      },
+    })
+    assert.deepEqual(order, ['quiet:device', 'settle'])
+    assert.equal(record.outcome, 'settled')
+  })
+
+  test('a failed quiet still waits for the load', async () => {
+    const record = await settleSimulator('device', {
+      quiet: () => {
+        throw new Error('owned_simulator_manager_required')
+      },
+      settle: async () => ({ outcome: 'cap' }),
+    })
+    assert.equal(record.outcome, 'cap')
+  })
+})
+
 describe('newest iOS runtime', () => {
   const runtime = (version, extra = {}) => ({
     identifier: `com.apple.CoreSimulator.SimRuntime.iOS-${version.replaceAll('.', '-')}`,
     version,
     isAvailable: true,
+    supportedDeviceTypes: [
+      { identifier: 'com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro' },
+    ],
     ...extra,
   })
 
@@ -190,6 +240,25 @@ describe('newest iOS runtime', () => {
       }),
       'com.apple.CoreSimulator.SimRuntime.iOS-26-1-1'
     )
+  })
+
+  test('a runtime of the same version for another device never stands in', () => {
+    const duo = {
+      ...runtime('27.2'),
+      identifier: 'com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4',
+      supportedDeviceTypes: [
+        { identifier: 'com.apple.CoreSimulator.SimDeviceType.iPhone-Duo' },
+      ],
+    }
+    for (const runtimes of [
+      [runtime('27.0'), duo, runtime('27.2')],
+      [runtime('27.2'), duo],
+    ])
+      assert.equal(
+        newestIosRuntime({ runtimes }),
+        'com.apple.CoreSimulator.SimRuntime.iOS-27-2'
+      )
+    assert.throws(() => newestIosRuntime({ runtimes: [duo] }), /ios_runtime_required/)
   })
 
   test('skips unavailable runtimes and other platforms', () => {
@@ -462,6 +531,21 @@ describe('case flow Maestro output', () => {
       for (const name of readdirSync(out)) {
         assert.doesNotMatch(name, /signin|session|open-/, name)
       }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('publishes the closed summary of a failed open and the API requests of a tap', () => {
+    const { dir, source, out } = tree()
+    try {
+      writeFileSync(path.join(source, 'failed-open.json'), '{"screen":null}')
+      writeFileSync(path.join(source, 'api-requests-background-en-US.json'), '{}')
+      writeFileSync(path.join(source, 'api-requests.log'), 'private')
+      selectStory65Evidence(source, out, 'ios')
+      assert.ok(readdirSync(out).includes('failed-open.json'))
+      assert.ok(readdirSync(out).includes('api-requests-background-en-US.json'))
+      assert.ok(!readdirSync(out).includes('api-requests.log'))
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

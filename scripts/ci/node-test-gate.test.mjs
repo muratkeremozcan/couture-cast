@@ -1486,7 +1486,7 @@ describe('browser-acceptance background harness suites', () => {
     .jobs['browser-acceptance']
   const steps = job.steps
   const at = (predicate) => steps.findIndex(predicate)
-  const suites = 'share-card-plugins native-harness'
+  const suites = 'share-card-plugins native-harness gradle-mirror'
   const start = at(
     (step) => step.run?.trim() === `node scripts/ci/node-test-gate.mjs --start ${suites}`
   )
@@ -1532,7 +1532,7 @@ describe('browser-acceptance background harness suites', () => {
     assert.equal(runs(steps[collect], { install: 'success' }), false)
   })
 
-  test('no foreground copy of the two suites remains in the job', () => {
+  test('no foreground copy of the background suites remains in the job', () => {
     const lines = steps.flatMap((step) => (step.run ?? '').split('\n'))
     assert.deepEqual(
       lines.map(gatedSuite).filter((suite) => suites.split(' ').includes(suite)),
@@ -1583,6 +1583,18 @@ describe('local mode', () => {
     )
   })
 
+  test('asks only for the commands of the suites the manifest holds', () => {
+    const plan = localPlan({
+      root: rootWith(['node_modules/.package-lock.json']),
+      manifest,
+      hasCommand: () => false,
+    })
+    assert.deepEqual(
+      plan.missing.map(({ suite, need }) => `${suite}:${need}`),
+      ['native:prebuild', 'vitest:runtime']
+    )
+  })
+
   test('is ready once every probe exists', () => {
     const plan = localPlan({
       root: rootWith([
@@ -1613,6 +1625,25 @@ describe('local mode', () => {
     assert.throws(
       () => checkoutPlan({ root, manifest, env: { CI: 'true' } }),
       /node_test_gate_checkout: CI must run every suite/
+    )
+  })
+
+  test('without Gradle a checkout run skips only the Gradle suite', () => {
+    const plan = checkoutPlan({
+      root: rootWith(['node_modules/.package-lock.json']),
+      manifest: loadManifest(),
+      hasCommand: (name) => name !== 'gradle',
+      env: {},
+    })
+    assert.match(
+      plan.skipped.find(({ suite }) => suite === 'gradle-mirror').how,
+      /install Gradle/
+    )
+    const run = plan.run.map(({ suite }) => suite)
+    assert.ok(run.includes('native-harness'))
+    assert.ok(!run.includes('gradle-mirror'))
+    assert.ok(
+      !resolveSuite('native-harness').includes('scripts/ci/gradle-mirror-init.test.mjs')
     )
   })
 
@@ -1670,7 +1701,10 @@ describe('local mode preflight (PR 212 review)', () => {
   test('names a missing command a suite shells out to, before any suite starts', () => {
     const plan = localPlan({
       root: rootWith(['node_modules/.package-lock.json']),
-      manifest,
+      manifest: {
+        ...manifest,
+        suites: { ...manifest.suites, 'native-harness': 'discover' },
+      },
       hasCommand: (name) => name !== 'jq',
     })
     assert.deepEqual(

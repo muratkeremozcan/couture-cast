@@ -39,6 +39,7 @@ import {
   readCheckedHierarchy,
   deviceFingerprint,
   countOnCreate,
+  feedLabelChains,
   flattenHierarchy,
   readWithMounts,
   mountTracker,
@@ -354,6 +355,7 @@ async function makeCapture(screenName, stage, scale) {
     volatileRegions: flat.volatileRegions,
     volatileRegionIds: flat.volatileRegionIds,
     textProbe: answer,
+    ...(platform === 'ios' ? { feedLabels: feedLabelChains(tree) } : {}),
   }
   // How the answer paired with the hierarchy, kept with the capture for review; the oracle
   // pairs it again from the records when it judges.

@@ -64,6 +64,7 @@ const POSITIONING = [
   'preparing-cancel.yaml',
   'expo-go-unavailable.yaml',
   'rapid-ready-outfit.yaml',
+  'release-open-outfit.yaml',
 ]
 // The held flow taps the opener where rapid-ready-outfit.yaml left it and may not contain a
 // runFlow: its tests pin its exact command list.
@@ -115,7 +116,6 @@ test('the positioning subflow returns to offset 0 and only scrolls when the open
 
 test('no story68 flow centres the outfit opener on iOS or taps it past a header reference', () => {
   for (const name of fs.readdirSync(dir).filter((n) => n.endsWith('.yaml'))) {
-    if (name === 'release-open-outfit.yaml') continue // Android Release only
     const flow = read(name)
     assert.doesNotMatch(flow, /header-info-modal/, name)
     if (POSITIONED_BY_PREVIOUS_FLOW.includes(name)) continue

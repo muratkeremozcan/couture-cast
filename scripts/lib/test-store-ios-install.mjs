@@ -3,6 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { readInfoPlist } from '../ci/ios-release-local-network.mjs'
+import { iosContainerFate } from './ios-container-marker.mjs'
 import { JourneyError } from './test-store-journey.mjs'
 import { artifactSha256 } from './test-store-runner.mjs'
 
@@ -49,15 +50,13 @@ export function assertIosInstalledApp(expected, installed) {
   }
 }
 
-/** Same data container after an over-install and a different one after uninstall/reinstall. */
-export function assertIosTestStoreContainer(before, after, expected) {
-  const a = before.trim()
-  const b = after.trim()
-  if (
-    !path.isAbsolute(a) ||
-    !path.isAbsolute(b) ||
-    (a === b) !== (expected === 'retained')
-  )
-    throw new JourneyError(`test_store_ios_container_not_${expected}`)
-  return expected
+/**
+ * The marked data (ios-container-marker.mjs) after an over-install ('retained') or after an
+ * uninstall and reinstall ('replaced'); anything else fails the step. Returns no path.
+ */
+export function assertIosTestStoreContainer(marked, after, expected) {
+  const { fate, moved } = iosContainerFate(marked, after)
+  if (fate !== expected)
+    throw new JourneyError(`test_store_ios_container_not_${expected}`, fate)
+  return { dataContainer: fate, dataContainerMoved: moved }
 }

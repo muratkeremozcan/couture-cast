@@ -13,12 +13,14 @@ import path from 'node:path'
 import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { parseAllDocuments } from 'yaml'
+import { markIosContainer } from './ios-container-marker.mjs'
 import {
   RETAINED,
   androidPackageTimes,
   androidUpdatedInPlace,
   backgroundTaskRetained,
   iosContainerRetained,
+  iosDarkRadioContextVerified,
   iosDiagnosticListenerOwned,
   iosPhotoAccess,
   iosUpgradeDisplayWitness,
@@ -78,6 +80,8 @@ function languageTree({
   foreignMarkers = false,
   foreignRadio = false,
   missingContext = false,
+  windowIds = true,
+  windows = 'one',
 } = {}) {
   const node = (attributes, children = []) => ({
     windowContextID: missingContext ? 0 : 55,
@@ -120,19 +124,30 @@ function languageTree({
     dark,
     ...(duplicateRadio ? [dark] : []),
   ])
-  const main = node({ elementType: 3 }, [
+  // iOS 27.2 names no context on its window nodes.
+  const windowNode = (attributes, children) =>
+    node(
+      { elementType: 4, ...attributes, ...(windowIds ? {} : { windowContextID: 0 }) },
+      children
+    )
+  const main = windowNode({}, [
     ...(foreignMarkers ? [] : markers),
     ...(foreignTitle ? [] : [header]),
     screen,
   ])
-  const foreign = node(
-    { elementType: 3, windowContextID: 77 },
+  const foreign = windowNode(
+    { windowContextID: 77 },
     [...(foreignMarkers ? markers : []), ...(foreignTitle ? [header] : [])].map(
       (view) => ({ ...view, windowContextID: 77 })
     )
   )
+  const owned = {
+    one: main,
+    nested: windowNode({}, [main]),
+    none: { ...main, elementType: 1 },
+  }[windows]
   const app = node({ elementType: 2 }, [
-    main,
+    owned,
     ...(foreignTitle || foreignMarkers ? [foreign] : []),
   ])
   return { axElement: node({ elementType: 0 }, [app, node({ elementType: 0 })]) }
@@ -215,6 +230,12 @@ describe('iOS D13 display witness', () => {
     ],
     ['radio from another window context', { foreignRadio: true }, 'darkRadio', 'missing'],
     ['missing window identity', { missingContext: true }, 'windowVerified', false],
+    [
+      'the reason its window is unproven',
+      { missingContext: true },
+      'windowFailure',
+      'screen-window-unidentified',
+    ],
   ]) {
     test(`reports ${name} without inferring matching evidence`, () => {
       const witness = iosUpgradeDisplayWitness(languageTree(variants), displayConfig)
@@ -223,6 +244,42 @@ describe('iOS D13 display witness', () => {
       assert.doesNotMatch(JSON.stringify(witness), /private-account-value/)
     })
   }
+
+  test('without any window identity the one window around the screen owns it', () => {
+    const witness = (variants) =>
+      iosUpgradeDisplayWitness(
+        languageTree({ windowIds: false, ...variants }),
+        displayConfig
+      )
+    const verified = witness({})
+    assert.equal(iosDarkRadioContextVerified(verified), true)
+    assert.equal(verified.darkRadio, 'checked')
+    assert.equal(witness({ darkValue: 'radio button, unchecked' }).darkRadio, 'unchecked')
+    // Nodes of another context stay out, whichever window node they sit in.
+    assert.equal(witness({ foreignRadio: true }).darkRadio, 'missing')
+    assert.equal(witness({ foreignTitle: true }).renderedTitle, 'missing')
+    assert.equal(witness({ foreignMarkers: true }).rootLocale, null)
+    for (const variants of [{ windows: 'none' }, { windows: 'nested' }]) {
+      const unverified = witness(variants)
+      assert.equal(unverified.windowVerified, false)
+      assert.equal(iosDarkRadioContextVerified(unverified), false)
+    }
+    assert.equal(witness({ windows: 'none' }).windowFailure, 'screen-outside-window')
+    assert.equal(witness({ windows: 'nested' }).windowFailure, 'window-ambiguous')
+    assert.equal(
+      witness({ missingContext: true }).windowFailure,
+      'screen-window-unidentified'
+    )
+  })
+
+  test('a window that names its context is still required to name the screen context', () => {
+    const tree = languageTree({ foreignTitle: true })
+    const [main] = tree.axElement.children[0].children
+    main.windowContextID = 0
+    const witness = iosUpgradeDisplayWitness(tree, displayConfig)
+    assert.equal(witness.windowVerified, false)
+    assert.equal(witness.windowFailure, 'window-of-another-context')
+  })
 
   test('reports unavailable when the raw native hierarchy is absent', () => {
     const witness = iosUpgradeDisplayWitness({}, displayConfig)
@@ -267,8 +324,10 @@ function runIosUpgrade(t, { predecessor = {}, candidate = {}, prepareRed = false
     failure,
     losesOwnerAfterFirstRead = false,
     ownerDelays,
+    lostRitualCache = false,
   } = {}) => ({
     failure,
+    lostRitualCache,
     losesOwnerAfterFirstRead,
     ownerDelays,
     snapshots: snapshots.map((variants) => {
@@ -277,8 +336,11 @@ function runIosUpgrade(t, { predecessor = {}, candidate = {}, prepareRed = false
       return tree
     }),
   })
+  const container = path.join(area, 'container-one')
+  fs.mkdirSync(container)
   const config = {
     area,
+    container,
     traceFile,
     device: IOS_DEVICE,
     privateText: PRIVATE_HIERARCHY_TEXT,
@@ -330,15 +392,24 @@ function runIosUpgrade(t, { predecessor = {}, candidate = {}, prepareRed = false
       hierarchyRead = false
     }
     process.kill = (pid, signal) => {
-      if (pid !== 424242 || !['SIGSTOP', 'SIGCONT'].includes(signal))
+      if (pid !== 424242 || !['SIGUSR2', 'SIGCONT'].includes(signal))
         throw new Error('unexpected signal')
       record(signal)
+      const confirmed = path.join(config.area, 'api-hold.json')
+      if (signal === 'SIGUSR2') fs.writeFileSync(confirmed, JSON.stringify({ held: true }))
+      else fs.rmSync(confirmed, { force: true })
       return true
     }
     cp.spawnSync = (binary, args, options) => {
       const name = path.basename(binary)
       const fixture = config[stage]
-      if (args[0] === 'scripts/run-story68-native.mjs') return ok()
+      if (args[0] === 'scripts/run-story68-native.mjs') {
+        const shareFlow = args.includes('--flow') ? args[args.indexOf('--flow') + 1] : null
+        if (shareFlow) record(stage + ':share:' + shareFlow)
+        if (stage === 'candidate' && shareFlow === 'release-open-outfit' && pushedLanguage)
+          return fail(1, 'tab-home is hidden behind a stack screen')
+        return ok()
+      }
       if (name === 'maestro') {
         port = Number(args[args.indexOf('--driver-host-port') + 1])
         if (args.includes('hierarchy')) {
@@ -351,7 +422,15 @@ function runIosUpgrade(t, { predecessor = {}, candidate = {}, prepareRed = false
         record(stage + ':flow:' + flow)
         if (['prepare', 'prepare-ios'].includes(flow) && config.visibilityError)
           return fail(1, config.visibilityError)
+        // A lost cache leaves Home on its unavailable weather line: the header shows, no outfit.
+        if (fixture.lostRitualCache && flow === 'cached-ritual')
+          return fail(1, 'Assertion is false: id: outfit-recommendation-card is visible')
         if (flow === 'open-app') pushedLanguage = false
+        // The session check ends on the notification settings, a stack screen over the tabs. A
+        // return from the background keeps the screen the app was on.
+        if (stage === 'candidate' && flow === 'session') pushedLanguage = true
+        if (stage === 'candidate' && flow === 'resume' && pushedLanguage)
+          return fail(1, 'Assertion is false: id: tab-home is visible')
         if (stage === 'candidate' && ['locale', 'theme', 'theme-ios'].includes(flow)) {
           if (pushedLanguage) return fail(1, 'tab-settings is hidden behind the language route')
           pushedLanguage = true
@@ -395,12 +474,14 @@ function runIosUpgrade(t, { predecessor = {}, candidate = {}, prepareRed = false
       if (name === 'xcrun') {
         if (args[1] === 'list')
           return ok(JSON.stringify({ devices: { fixture: [{ udid: config.device, dataPath: config.area }] } }))
-        if (args[1] === 'get_app_container') return ok('/owned/stable-container')
+        if (args[1] === 'get_app_container') return ok(config.container)
         if (args[1] === 'openurl') pushedLanguage = true
         if (args[1] === 'install') {
           const which = path.basename(args.at(-1), '.app')
           record('install:' + which)
           if (which === 'head') {
+            fs.renameSync(config.container, config.container + '-moved')
+            config.container += '-moved'
             stage = 'candidate'
             rawReads = 0
             pushedLanguage = false
@@ -455,7 +536,7 @@ describe('iOS D13 native theme gate', () => {
     assert.equal(report.iosDisplay.predecessorTheme.darkRadio, 'checked')
     assert.equal(report.iosDisplay.candidateTheme.darkRadio, 'checked')
     assert.equal(report.observations.theme.pass, true)
-    const home = trace.indexOf('predecessor:flow:home-ritual')
+    const home = trace.indexOf('predecessor:flow:cached-ritual')
     assert.ok(home > trace.indexOf('predecessor:flow:prepare-ios'))
     assert.deepEqual(
       trace.slice(0, home).filter((event) => event === 'predecessor:native-read'),
@@ -478,6 +559,60 @@ describe('iOS D13 native theme gate', () => {
     )
   })
 
+  // Run 51749104521: the scene check backgrounded the app on the notification settings and the save
+  // started on the language screen. Neither shows the tab bar the next flow waits for.
+  test('the scene check and both saves start from the tabs', (t) => {
+    const { report, trace } = runIosUpgrade(t)
+    assert.deepEqual(
+      ['scene', 'photoSave', 'photoDenied'].map((item) => report.observations[item].pass),
+      [true, true, true],
+      JSON.stringify(report.observations)
+    )
+    const before = (event) =>
+      trace.flatMap((seen, at) => (seen === `candidate:${event}` ? [trace[at - 1]] : []))
+    assert.deepEqual(before('flow:resume'), ['candidate:flow:open-app'])
+    assert.deepEqual(before('share:release-open-outfit'), [
+      'candidate:flow:open-app',
+      'candidate:flow:open-app',
+    ])
+  })
+
+  test('a failed observation records its screen, process and host load', (t) => {
+    const { report } = runIosUpgrade(t, { candidate: { lostRitualCache: true } })
+    assert.equal(report.observations.ritualCache.pass, false)
+    assert.deepEqual(Object.keys(report.observations.ritualCache.screen), [
+      'screen',
+      'appRunning',
+      'hostLoad1',
+    ])
+    assert.equal(report.observations.session.screen, undefined)
+  })
+
+  // The API hold answers the session check, so Home opens signed in and draws its weather header
+  // with or without a cached ritual. Only the member's outfit proves the cache.
+  test('the held API leaves an iOS cache proven by the member outfit alone', (t) => {
+    const { status, report, trace } = runIosUpgrade(t)
+    assert.equal(status, 0, JSON.stringify(report.verdict))
+    const held = trace.lastIndexOf('SIGUSR2')
+    assert.deepEqual(trace.slice(held, held + 3), [
+      'SIGUSR2',
+      'candidate:flow:cached-ritual',
+      'SIGCONT',
+    ])
+    assert.ok(trace.every((event) => !String(event).endsWith(':flow:home-ritual')))
+  })
+
+  test('an iOS update that lost the ritual cache fails', (t) => {
+    const { status, report } = runIosUpgrade(t, { candidate: { lostRitualCache: true } })
+    assert.equal(status, 1)
+    assert.equal(report.observations.ritualCache.pass, false)
+    assert.match(report.observations.ritualCache.detail, /outfit-recommendation-card/)
+    assert.deepEqual(
+      report.verdict.reasons.map((reason) => reason.split(':')[0]),
+      ['ritualCache']
+    )
+  })
+
   for (const [description, variants] of [
     ['another window', { foreignRadio: true }],
     ['a stale locale with identical text', { settingsLocale: 'fr-CA' }],
@@ -490,7 +625,7 @@ describe('iOS D13 native theme gate', () => {
       assert.equal(status, 1)
       assert.equal(report.iosDisplay.predecessorTheme.captureValid, true)
       assert.deepEqual(trace.slice(-1), ['predecessor:native-read'])
-      assert.ok(!trace.includes('predecessor:flow:home-ritual'))
+      assert.ok(!trace.includes('predecessor:flow:cached-ritual'))
       assert.ok(!trace.includes('install:head'))
     })
   }
@@ -570,7 +705,7 @@ describe('iOS D13 native theme gate', () => {
     const prepare = report.steps.find(({ name }) => name === 'base-release-use')
     assert.equal(prepare.pass, false)
     assert.ok(prepare.error.includes(SOMBRE_VISIBILITY_ERROR))
-    assert.ok(!trace.includes('predecessor:flow:home-ritual'))
+    assert.ok(!trace.includes('predecessor:flow:cached-ritual'))
     assert.ok(!trace.includes('install:head'))
   })
 
@@ -700,6 +835,8 @@ function runAndroidUpgrade(
     harnessPid = 424243,
     processOwner = 'owned',
     failedPause = false,
+    unconfirmedHold = false,
+    staleHold = false,
     interrupt = null,
     interruptAtPause = false,
   } = {}
@@ -711,8 +848,12 @@ function runAndroidUpgrade(
     path.join(area, 'owned-processes.json'),
     JSON.stringify({ apiPid, harnessPid })
   )
+  if (staleHold)
+    fs.writeFileSync(path.join(area, 'api-hold.json'), JSON.stringify({ held: true }))
   const preload = path.join(area, 'commands.mjs')
   const fixture = {
+    area,
+    unconfirmedHold,
     traceFile,
     apiPid,
     harnessPid,
@@ -761,14 +902,17 @@ function runAndroidUpgrade(
     const killSelf = process.kill.bind(process, process.pid)
     const spawnSync = cp.spawnSync
     process.kill = (pid, signal) => {
-      if (pid !== fixture.apiPid || !['SIGSTOP', 'SIGCONT'].includes(signal))
+      if (pid !== fixture.apiPid || !['SIGUSR2', 'SIGCONT'].includes(signal))
         throw new Error('unexpected signal target')
       record(signal)
-      if (fixture.failedPause && signal === 'SIGSTOP') {
+      if (fixture.failedPause && signal === 'SIGUSR2') {
         throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' })
       }
-      apiPaused = signal === 'SIGSTOP'
-      if (fixture.interruptAtPause && signal === 'SIGSTOP') {
+      apiPaused = signal === 'SIGUSR2'
+      const confirmed = path.join(fixture.area, 'api-hold.json')
+      if (!apiPaused) fs.rmSync(confirmed, { force: true })
+      else if (!fixture.unconfirmedHold) fs.writeFileSync(confirmed, JSON.stringify({ held: true }))
+      if (fixture.interruptAtPause && signal === 'SIGUSR2') {
         record('interrupt:' + fixture.interrupt)
         killSelf(fixture.interrupt)
         spawnSync('sleep', ['0.05'])
@@ -931,14 +1075,14 @@ describe('Android D13 journey', () => {
       'cache:publication',
       'cache:publication',
       'cache:pid',
-      'SIGSTOP',
+      'SIGUSR2',
       'app:force-stop',
       'app:base-launch',
       'flow:upgrade/cached-ritual.yaml',
       'SIGCONT',
       'sample:base-jobs',
       'sample:base-package',
-      'SIGSTOP',
+      'SIGUSR2',
       'sample:base-jobs',
       'adb:install -r head.apk',
       'sample:head-package',
@@ -988,7 +1132,7 @@ describe('Android D13 journey', () => {
       assert.equal(status, 1)
       assert.ok(report.verdict.reasons.includes('upgrade_cache_publication_missing'))
       assert.equal(trace.filter((event) => event === 'cache:publication').length, 10)
-      assert.ok(!trace.includes('SIGSTOP'))
+      assert.ok(!trace.includes('SIGUSR2'))
       assert.ok(!trace.includes('app:force-stop'))
       assert.ok(!trace.includes('adb:install -r head.apk'))
     })
@@ -1001,7 +1145,7 @@ describe('Android D13 journey', () => {
     assert.equal(status, 1)
     assert.ok(report.verdict.reasons.includes('upgrade_cache_publisher_changed'))
     assert.deepEqual(trace.slice(-2), ['cache:publication', 'cache:pid'])
-    assert.ok(!trace.includes('SIGSTOP'))
+    assert.ok(!trace.includes('SIGUSR2'))
     assert.ok(!trace.includes('app:force-stop'))
   })
 
@@ -1012,7 +1156,7 @@ describe('Android D13 journey', () => {
     assert.equal(status, 1)
     assert.ok(report.verdict.reasons.includes('upgrade_cache_publication_clock_invalid'))
     assert.equal(trace.at(-1), 'cache:boundary')
-    assert.ok(!trace.includes('SIGSTOP'))
+    assert.ok(!trace.includes('SIGUSR2'))
   })
 
   test('resumes the API and stops before replacement if the predecessor cannot prove cached data', (t) => {
@@ -1045,7 +1189,7 @@ describe('Android D13 journey', () => {
       after: [{ id: 'u0a190/615', service: JOB_SERVICE }],
     })
     const install = trace.indexOf('adb:install -r head.apk')
-    assert.deepEqual(trace.slice(install - 2, install), ['SIGSTOP', 'sample:base-jobs'])
+    assert.deepEqual(trace.slice(install - 2, install), ['SIGUSR2', 'sample:base-jobs'])
     assert.ok(trace.indexOf('sample:head-jobs') < trace.indexOf('app:head-launch'))
   })
 
@@ -1053,7 +1197,7 @@ describe('Android D13 journey', () => {
     const { status, report, trace } = runAndroidUpgrade(t, { lostJobBeforeInstall: true })
     assert.equal(status, 1)
     assert.ok(report.verdict.reasons.includes('upgrade_task_missing_at_replacement'))
-    assert.deepEqual(trace.slice(-3), ['SIGSTOP', 'sample:base-jobs', 'SIGCONT'])
+    assert.deepEqual(trace.slice(-3), ['SIGUSR2', 'sample:base-jobs', 'SIGCONT'])
     assert.ok(!trace.includes('adb:install -r head.apk'))
   })
 
@@ -1078,7 +1222,7 @@ describe('Android D13 journey', () => {
       assert.equal(status, 1)
       assert.match(JSON.stringify(report.steps.at(-1)), /upgrade_api_pid_required/)
       assert.ok(!trace.includes('process:api-owner'))
-      assert.ok(!trace.includes('SIGSTOP'))
+      assert.ok(!trace.includes('SIGUSR2'))
       assert.ok(!trace.includes('SIGCONT'))
       assert.ok(!trace.includes('adb:install -r head.apk'))
     })
@@ -1089,7 +1233,7 @@ describe('Android D13 journey', () => {
     assert.equal(status, 1)
     assert.match(JSON.stringify(report.steps.at(-1)), /upgrade_api_pid_required/)
     assert.ok(!trace.includes('process:api-owner'))
-    assert.ok(!trace.includes('SIGSTOP'))
+    assert.ok(!trace.includes('SIGUSR2'))
   })
 
   for (const processOwner of ['missing', 'wrong parent', 'wrong command']) {
@@ -1098,7 +1242,7 @@ describe('Android D13 journey', () => {
       assert.equal(status, 1)
       assert.match(JSON.stringify(report.steps.at(-1)), /upgrade_api_process_not_owned/)
       assert.equal(trace.at(-1), 'process:api-owner')
-      assert.ok(!trace.includes('SIGSTOP'))
+      assert.ok(!trace.includes('SIGUSR2'))
       assert.ok(!trace.includes('SIGCONT'))
     })
   }
@@ -1106,9 +1250,22 @@ describe('Android D13 journey', () => {
   test('does not resume an API it failed to pause', (t) => {
     const { status, trace } = runAndroidUpgrade(t, { failedPause: true })
     assert.equal(status, 1)
-    assert.deepEqual(trace.slice(-1), ['SIGSTOP'])
+    assert.deepEqual(trace.slice(-1), ['SIGUSR2'])
     assert.ok(!trace.includes('SIGCONT'))
   })
+
+  for (const staleHold of [false, true])
+    test(`never reads the cache under an unconfirmed hold${staleHold ? ', nor on an older confirmation' : ''}`, (t) => {
+      const { status, report, trace } = runAndroidUpgrade(t, {
+        unconfirmedHold: true,
+        staleHold,
+      })
+      assert.equal(status, 1)
+      assert.ok(report.verdict.reasons.includes('upgrade_api_hold_unconfirmed'))
+      // The API is released again, and the app was never stopped or reopened.
+      assert.deepEqual(trace.slice(-2), ['SIGUSR2', 'SIGCONT'])
+      assert.ok(!trace.includes('app:force-stop'))
+    })
 
   for (const [interrupt, code] of [
     ['SIGINT', 130],
@@ -1264,16 +1421,34 @@ describe('android background task', () => {
 })
 
 describe('ios install', () => {
-  const container =
-    '/Users/runner/Library/Developer/CoreSimulator/Devices/X/data/Containers/Data/Application/A1'
-  test('the same data container is retained', () => {
-    assert.equal(iosContainerRetained(`${container}\n`, container).pass, true)
+  const containers = (t) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'upgrade-container-'))
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    const before = path.join(root, 'A1')
+    fs.mkdirSync(before)
+    return { root, before, marked: markIosContainer(before) }
+  }
+  test('the same data is retained, also under the new path an install gives it', (t) => {
+    const { root, before, marked } = containers(t)
+    assert.equal(iosContainerRetained(marked, `${before}\n`).pass, true)
+    const after = path.join(root, 'B2')
+    fs.renameSync(before, after)
+    assert.deepEqual(iosContainerRetained(marked, after), {
+      pass: true,
+      detail: 'same data, new container path',
+    })
   })
-  test('a new data container is a reinstall', () => {
-    assert.equal(iosContainerRetained(container, `${container}B`).pass, false)
+  test('a new or emptied data container is lost data', (t) => {
+    const { root, before, marked } = containers(t)
+    const other = path.join(root, 'B2')
+    fs.mkdirSync(other)
+    assert.equal(iosContainerRetained(marked, other).pass, false)
+    fs.rmSync(path.join(before, 'Documents'), { recursive: true })
+    assert.equal(iosContainerRetained(marked, before).pass, false)
   })
-  test('no container is no install', () => {
-    assert.equal(iosContainerRetained('', container).pass, false)
+  test('no container is no install', (t) => {
+    const { marked } = containers(t)
+    assert.equal(iosContainerRetained(marked, '').pass, false)
   })
 })
 

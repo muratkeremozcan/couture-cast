@@ -3,7 +3,7 @@ title: 'Story CC-9.2: Review and save imported pieces'
 type: feature
 ticket: '9-2-import-review-and-save'
 created: '2026-12-24'
-status: in-review
+status: done
 baseline_revision: 'bc6ed5c923a6e5cbd77214c8962485da5321a210'
 route: full
 route_source: auto

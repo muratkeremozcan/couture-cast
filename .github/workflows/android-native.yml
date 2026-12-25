@@ -980,7 +980,10 @@ jobs:
         if: ${{ !cancelled() && steps.upgrade_hardware.outcome == 'success' }}
         timeout-minutes: 8
         env:
-          SDK_PACKAGES: system-images;android-36;google_apis_playstore;x86_64
+          # The sdk57 leg also measures memory, on the Play image its SDK 55 control ran on.
+          SDK_PACKAGES: >-
+            system-images;android-36;google_apis;x86_64
+            ${{ matrix.predecessor == 'sdk57' && 'system-images;android-36;google_apis_playstore;x86_64' || '' }}
         run: bash scripts/ci/android-sdk-install.sh
       # The driver exits nonzero unless every retained item passed, and that fails the job.
       - name: Upgrade from the previous step's Release build
@@ -994,7 +997,8 @@ jobs:
         with:
           api-level: 36
           avd-name: cc68-api36
-          target: google_apis_playstore
+          # The journey reads the Release app's private cache, which needs root: a Play image has none.
+          target: google_apis
           arch: x86_64
           profile: pixel_6
           ram-size: 4096M
