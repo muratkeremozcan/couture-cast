@@ -21,9 +21,11 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, test } from 'node:test'
 import { parse } from 'yaml'
+import { BOOT_TIMEOUT_MS } from './native-ios-startup-probe.mjs'
 import {
   journeyPlan,
   newestIosRuntime,
+  bootSimulator,
   settleSimulator,
   selectStory65Evidence,
   STORY65_CASE_LABEL,
@@ -169,6 +171,21 @@ describe('Story 6.5 public build environment', () => {
 
   test('the application id is the isolated Story 6.5 one', () => {
     assert.equal(STORY65_APP_ID, 'com.couturecast.story65')
+  })
+})
+
+describe('the simulator boot is bounded', () => {
+  test('bootstatus has the first-boot budget and a boot past it fails by name', () => {
+    const calls = []
+    bootSimulator('device', (...call) => calls.push(call))
+    assert.deepEqual(
+      calls.map(([operation, , args]) => [operation, args.join(' ')]),
+      [
+        ['boot-device', 'simctl boot device'],
+        ['bootstatus', 'simctl bootstatus device -b'],
+      ]
+    )
+    assert.deepEqual(calls[1][3], { timeout: BOOT_TIMEOUT_MS })
   })
 })
 

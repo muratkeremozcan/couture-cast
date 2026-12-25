@@ -11196,7 +11196,7 @@ Story/Task mapping:
 - Task 4 (Step 0: `expo-background-task`, tolerant unregister, prebuild test, in-place upgrade)
 - Task 5 (Step 0: `app.json` keys removed under the semantic prebuild diff)
 - Task 6 (Step 0: CI shape: Linux Swift rules on PRs, macOS nightly only, `pr-job-p95.mjs`,
-  release hold in `deploy-mobile`, the nightly `ios-live-font` job, the canary at 06:37 UTC)
+  release hold in `deploy-mobile`, the nightly `ios-live-font` job, the canary at 07:27 UTC)
 - Task 7 (every step's merge gate: Expo Go pin, React parity, all-ABI check, native evidence on
   the head SHA, upgrade smoke, network-timeout check, Test Store journey), guards landed, device
   checks open

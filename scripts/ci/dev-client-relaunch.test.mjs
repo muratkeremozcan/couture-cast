@@ -169,6 +169,34 @@ describe('iOS Debug development client opens', () => {
   })
 })
 
+describe('iOS Story 6.5 opens', () => {
+  test('every openurl attempt turns the launch menu off on the same Metro link', () => {
+    const source = read('scripts/run-story65-native.mjs')
+    const link = sourceBetween(source, 'const devClientUrl =', 'const authProxyPort')
+    const open = sourceBetween(source, 'function openIosApp()', 'function stopApp()')
+    const calls = []
+    runInNewContext(`${link}\n${open}\nopenIosApp()`, {
+      metroUrl: 'http://127.0.0.1:8089',
+      device: 'owned-fixture',
+      appId: 'com.couturecast.story65',
+      spawnSync: () => undefined,
+      run(binary, args) {
+        calls.push([binary, ...args])
+        // The first openurl fails, as it can right after a terminate.
+        const attempts = calls.filter((call) => call.includes('openurl')).length
+        return { status: args[1] === 'openurl' && attempts === 1 ? 115 : 0 }
+      },
+    })
+    const expected =
+      'exp+couture-cast://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A8089&__expo_disable_auto_launch=1'
+    assert.deepEqual(calls, [
+      ['xcrun', 'simctl', 'launch', 'owned-fixture', 'com.couturecast.story65'],
+      ['xcrun', 'simctl', 'openurl', 'owned-fixture', expected],
+      ['xcrun', 'simctl', 'openurl', 'owned-fixture', expected],
+    ])
+  })
+})
+
 describe('the development client ships without its floating Tools button', () => {
   test('app.json configures expo-dev-client with toolsButton false', () => {
     const plugins = JSON.parse(read('apps/mobile/app.json')).expo.plugins

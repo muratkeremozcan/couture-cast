@@ -376,7 +376,7 @@ jobs:
       - name: Boot the owned latest-runtime iPad with this head's scanned client
         id: ipad_boot
         if: ${{ !cancelled() && inputs.ipad-evidence && steps.ipad_xcodegen.outcome == 'success' }}
-        timeout-minutes: 30
+        timeout-minutes: 40
         run: node scripts/ci/native-ios-startup-probe.mjs --for-native-flow --ipad-evidence
       - name: Capture the iPad scene and share popover
         id: ipad_proof
@@ -1184,7 +1184,7 @@ jobs:
     name: iOS live font scale (${{ matrix.build }}, ${{ matrix.screen }})
     if: ${{ !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}
     runs-on: ${{ inputs.latest-ios && 'xcode-27' || 'macos-26' }}
-    timeout-minutes: 180
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
@@ -1261,6 +1261,7 @@ jobs:
         run: node scripts/ci/native-build-daemons.mjs stop
       - name: Install this leg's app on the selected iOS 27 simulator
         id: live_font_install
+        timeout-minutes: 40
         env:
           BUILD_CONFIGURATION: ${{ matrix.build == 'debug' && 'Debug' || 'Release' }}
         run: |
@@ -1397,6 +1398,9 @@ jobs:
       ${{ !cancelled() && !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary &&
       (needs.ios-legacy-build.result == 'success' || needs.ios-legacy-build.result == 'failure') }}
     runs-on: ${{ inputs.latest-ios && 'xcode-27' || 'macos-26' }}
+    # 360 is GitHub's own ceiling. The step limits below leave a quarter or more over the slowest
+    # of 19 runs measured from 2026-12-03 to 2026-12-25 (builds 27 minutes, watch sync 7), except the
+    # memory run, whose schedule is fixed at 70; the slowest whole job took 197.
     timeout-minutes: 360
     strategy:
       fail-fast: false
@@ -1502,19 +1506,19 @@ jobs:
         run: node scripts/ci/native-build-daemons.mjs mark
       - name: Build this head's Release test app
         id: candidate_build
-        timeout-minutes: 48
+        timeout-minutes: 35
         run: node scripts/ci/upgrade-builds.mjs ios-candidate
       - name: Install the scene-enabled SDK 57 predecessor in its own worktree
         id: base_checkout
         if: ${{ matrix.predecessor == 'sdk57' }}
-        timeout-minutes: 20
+        timeout-minutes: 10
         env:
           UPGRADE_BASE_SHA: ${{ steps.upgrade_base.outputs.sha }}
         run: node scripts/ci/upgrade-builds.mjs base-checkout
       - name: Build the scene-enabled SDK 57 predecessor Release app
         id: upgrade_builds
         if: ${{ matrix.predecessor == 'sdk57' }}
-        timeout-minutes: 52
+        timeout-minutes: 35
         run: node scripts/ci/upgrade-builds.mjs ios-d13
       - name: Reclaim the predecessor worktree
         if: ${{ !cancelled() && steps.base_checkout.outcome != 'skipped' }}
@@ -1527,7 +1531,7 @@ jobs:
         if: >-
           ${{ !cancelled() && matrix.predecessor == 'sdk57' && steps.candidate_build.outcome == 'success' &&
           steps.legacy_import.outcome == 'success' }}
-        timeout-minutes: 48
+        timeout-minutes: 35
         run: node scripts/ci/upgrade-builds.mjs ios-memory-candidate
       - name: Release the owned iOS build services
         id: build_services_stop
@@ -1535,6 +1539,7 @@ jobs:
         run: node scripts/ci/native-build-daemons.mjs stop
       - name: Boot a fresh simulator with this leg's predecessor Release app
         id: upgrade_boot
+        timeout-minutes: 37
         if: >-
           ${{ !cancelled() && steps.candidate_build.outcome == 'success' &&
           steps.legacy_import.outcome == 'success' && steps.build_services_stop.outcome == 'success' &&
@@ -1587,6 +1592,7 @@ jobs:
       # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-121-expo-sdk-57-upgrade
       - name: Boot a fresh simulator with the SDK 55 Release memory control
         id: memory_boot
+        timeout-minutes: 37
         if: >-
           ${{ !cancelled() && matrix.predecessor == 'sdk57' && steps.memory_candidate_build.outcome == 'success' &&
           steps.legacy_import.outcome == 'success' && steps.build_services_stop.outcome == 'success' }}
@@ -1596,14 +1602,14 @@ jobs:
       - name: Preflight both Release apps on the same iOS 27 simulator
         id: memory_preflight
         if: ${{ !cancelled() && inputs.latest-ios && steps.memory_boot.outcome == 'success' }}
-        timeout-minutes: 12
+        timeout-minutes: 10
         run: |
           device=$(cat /tmp/cc68-simulator)
           node scripts/ci/ios-sdk27-environment.mjs preflight "$device" "$RUNNER_TEMP/upgrade/control-CoutureCastStory68.app" "$RUNNER_TEMP/upgrade/memory-ios-derived/Build/Products/Release-iphonesimulator/CoutureCastStory68.app" "$RUNNER_TEMP/ios-memory" "$RUNNER_TEMP/ios-memory/ios-legacy-build-receipt.json"
       - name: Measure Release memory against SDK 55
         id: memory
         if: ${{ !cancelled() && steps.memory_preflight.outcome == 'success' }}
-        timeout-minutes: 90
+        timeout-minutes: 80
         env:
           MEMORY_CONTROL_SHA: ${{ steps.memory_control.outputs.sha }}
           MEMORY_CANDIDATE_SHA: ${{ steps.upgrade_base.outputs.head }}
@@ -1635,7 +1641,7 @@ jobs:
       - name: Sync the paired watch from the Release app
         id: watch_sync
         if: ${{ !cancelled() && steps.memory.outcome == 'success' }}
-        timeout-minutes: 25
+        timeout-minutes: 20
         run: |
           device=$(cat /tmp/cc68-simulator)
           node scripts/ci/ios-compat.mjs watch-sync --device "$device" --app /tmp/cc68-ios-build/Build/Products/Release-iphonesimulator/CoutureCastStory68.app --out "$RUNNER_TEMP/ios-compat"
@@ -1777,7 +1783,7 @@ jobs:
         run: node scripts/maestro-install.mjs
       - name: Boot an empty simulator on the selected latest runtime
         id: store_simulator
-        timeout-minutes: 30
+        timeout-minutes: 40
         run: node scripts/ci/native-ios-startup-probe.mjs --for-native-flow --boot-only
       - name: Purchase on SDK 57 and over-install SDK 58
         id: store_upgrade
@@ -1857,7 +1863,7 @@ jobs:
   ios-story65:
     if: ${{ !inputs.ipad-evidence && !inputs.ios26-canary }}
     runs-on: ${{ inputs.latest-ios && 'xcode-27' || 'macos-26' }}
-    timeout-minutes: 150
+    timeout-minutes: 170
     env: *runtime_env
     steps:
       - uses: actions/checkout@v4
@@ -1933,6 +1939,7 @@ jobs:
         timeout-minutes: 12
         run: node scripts/e2e-share-card/warm-metro.mjs --platform ios
       - name: Boot a fresh simulator of this job
+        timeout-minutes: 20
         run: node scripts/ci/story65-native-journeys.mjs simulator
       - name: iOS notification journeys
         id: journeys

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
 import { parse } from 'yaml'
+import { QUIESCE_POLICY } from './native-ios-quiesce.mjs'
 import {
   BOOT_TIMEOUT_MS,
   DEV_CLIENT_APP,
@@ -189,22 +190,38 @@ test('the first boot has at least twice the slowest finished boot', async () => 
   assert.ok(BOOT_TIMEOUT_MS >= 2 * 300_000)
 })
 
-test('each step cap on a simulator boot holds the boot, install and settle budgets', () => {
+const workflowSteps = () => {
   const { jobs } = parse(fs.readFileSync('.github/workflows/ios-native-jobs.yml', 'utf8'))
-  const capped = Object.values(jobs)
-    .flatMap(({ steps }) => steps ?? [])
-    .filter(
-      (step) =>
-        step['timeout-minutes'] &&
-        String(step.run ?? '').includes('native-ios-startup-probe.mjs')
-    )
-  assert.ok(capped.length >= 2)
+  return Object.values(jobs).flatMap(({ steps }) => steps ?? [])
+}
+
+test('every boot step has a cap that holds the boot, install, CPU gate and settle budgets', () => {
+  const boots = workflowSteps().filter((step) =>
+    String(step.run ?? '').includes('native-ios-startup-probe.mjs')
+  )
+  // These two run their flows in the boot step, so their job's limit bounds them.
+  const uncapped = boots.filter((step) => !step['timeout-minutes'])
+  assert.deepEqual(uncapped.map(({ name }) => name).sort(), [
+    'Expo Go proof on a fresh simulator',
+    'iOS shard flows',
+  ])
+  const capped = boots.filter((step) => step['timeout-minutes'])
+  assert.equal(capped.length, 5)
   const budget =
     BOOT_TIMEOUT_MS +
     INSTALL_CLIENT_TIMEOUT_MS +
+    QUIESCE_POLICY.maxSeconds * 1000 +
     2 * HOST_LOAD_POLICY.maxWaitSeconds * 1000
   for (const step of capped)
     assert.ok(step['timeout-minutes'] * 60_000 > budget, step.name)
+})
+
+test('the Story 6.5 simulator step has a cap that holds its boot and settle budgets', () => {
+  const step = workflowSteps().find(
+    ({ run }) => run === 'node scripts/ci/story65-native-journeys.mjs simulator'
+  )
+  const budget = BOOT_TIMEOUT_MS + HOST_LOAD_POLICY.maxWaitSeconds * 1000
+  assert.ok(step['timeout-minutes'] * 60_000 > budget)
 })
 
 function loadClock(loads) {

@@ -33,7 +33,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { simulatorCommandRecorder } from './native-ios-command-evidence.mjs'
 import { quietNotificationSimulator } from './native-ios-quiesce.mjs'
-import { settleHostLoad } from './native-ios-startup-probe.mjs'
+import { BOOT_TIMEOUT_MS, settleHostLoad } from './native-ios-startup-probe.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 export const STORY65_APP_ID = 'com.couturecast.story65'
@@ -211,6 +211,14 @@ export async function settleSimulator(
   return settle()
 }
 
+/** Boots the simulator within the first-boot budget; the recorder throws on a failed command. */
+export function bootSimulator(device, execute) {
+  execute('boot-device', 'xcrun', ['simctl', 'boot', device])
+  execute('bootstatus', 'xcrun', ['simctl', 'bootstatus', device, '-b'], {
+    timeout: BOOT_TIMEOUT_MS,
+  })
+}
+
 /** A fresh simulator this job owns, booted and settled; its UDID goes to SIMULATOR_FILE. */
 async function createSimulator(harness) {
   const listing = spawnSync('xcrun', ['simctl', 'list', 'runtimes', '--json'], {
@@ -232,10 +240,10 @@ async function createSimulator(harness) {
   if (created.status !== 0 || !/^[A-Fa-f0-9-]{36}$/.test(device))
     throw new Error(`simctl create failed: ${created.stderr}`)
   fs.writeFileSync(SIMULATOR_FILE, `${device}\n`, { mode: 0o600 })
-  run('xcrun', ['simctl', 'boot', device], 'simctl boot')
-  run('xcrun', ['simctl', 'bootstatus', device, '-b'], 'simctl bootstatus')
+  const execute = simulatorCommandRecorder(harness)
+  bootSimulator(device, execute)
   console.log(`Owned simulator ${device} booted.`)
-  await settleSimulator(device, { execute: simulatorCommandRecorder(harness) })
+  await settleSimulator(device, { execute })
 }
 
 /** Deletes only the simulator this job created. */
