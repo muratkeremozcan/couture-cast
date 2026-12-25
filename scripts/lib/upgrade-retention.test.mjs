@@ -20,6 +20,7 @@ import {
   androidUpdatedInPlace,
   backgroundTaskRetained,
   iosContainerRetained,
+  iosDarkRadioContextVerified,
   iosDiagnosticListenerOwned,
   iosPhotoAccess,
   iosUpgradeDisplayWitness,
@@ -79,6 +80,8 @@ function languageTree({
   foreignMarkers = false,
   foreignRadio = false,
   missingContext = false,
+  windowIds = true,
+  windows = 'one',
 } = {}) {
   const node = (attributes, children = []) => ({
     windowContextID: missingContext ? 0 : 55,
@@ -121,19 +124,30 @@ function languageTree({
     dark,
     ...(duplicateRadio ? [dark] : []),
   ])
-  const main = node({ elementType: 3 }, [
+  // iOS 27.2 names no context on its window nodes.
+  const windowNode = (attributes, children) =>
+    node(
+      { elementType: 3, ...attributes, ...(windowIds ? {} : { windowContextID: 0 }) },
+      children
+    )
+  const main = windowNode({}, [
     ...(foreignMarkers ? [] : markers),
     ...(foreignTitle ? [] : [header]),
     screen,
   ])
-  const foreign = node(
-    { elementType: 3, windowContextID: 77 },
+  const foreign = windowNode(
+    { windowContextID: 77 },
     [...(foreignMarkers ? markers : []), ...(foreignTitle ? [header] : [])].map(
       (view) => ({ ...view, windowContextID: 77 })
     )
   )
+  const owned = {
+    one: main,
+    nested: windowNode({}, [main]),
+    none: { ...main, elementType: 1 },
+  }[windows]
   const app = node({ elementType: 2 }, [
-    main,
+    owned,
     ...(foreignTitle || foreignMarkers ? [foreign] : []),
   ])
   return { axElement: node({ elementType: 0 }, [app, node({ elementType: 0 })]) }
@@ -230,6 +244,42 @@ describe('iOS D13 display witness', () => {
       assert.doesNotMatch(JSON.stringify(witness), /private-account-value/)
     })
   }
+
+  test('without any window identity the one window around the screen owns it', () => {
+    const witness = (variants) =>
+      iosUpgradeDisplayWitness(
+        languageTree({ windowIds: false, ...variants }),
+        displayConfig
+      )
+    const verified = witness({})
+    assert.equal(iosDarkRadioContextVerified(verified), true)
+    assert.equal(verified.darkRadio, 'checked')
+    assert.equal(witness({ darkValue: 'radio button, unchecked' }).darkRadio, 'unchecked')
+    // Nodes of another context stay out, whichever window node they sit in.
+    assert.equal(witness({ foreignRadio: true }).darkRadio, 'missing')
+    assert.equal(witness({ foreignTitle: true }).renderedTitle, 'missing')
+    assert.equal(witness({ foreignMarkers: true }).rootLocale, null)
+    for (const variants of [{ windows: 'none' }, { windows: 'nested' }]) {
+      const unverified = witness(variants)
+      assert.equal(unverified.windowVerified, false)
+      assert.equal(iosDarkRadioContextVerified(unverified), false)
+    }
+    assert.equal(witness({ windows: 'none' }).windowFailure, 'screen-outside-window')
+    assert.equal(witness({ windows: 'nested' }).windowFailure, 'window-ambiguous')
+    assert.equal(
+      witness({ missingContext: true }).windowFailure,
+      'screen-window-unidentified'
+    )
+  })
+
+  test('a window that names its context is still required to name the screen context', () => {
+    const tree = languageTree({ foreignTitle: true })
+    const [main] = tree.axElement.children[0].children
+    main.windowContextID = 0
+    const witness = iosUpgradeDisplayWitness(tree, displayConfig)
+    assert.equal(witness.windowVerified, false)
+    assert.equal(witness.windowFailure, 'window-of-another-context')
+  })
 
   test('reports unavailable when the raw native hierarchy is absent', () => {
     const witness = iosUpgradeDisplayWitness({}, displayConfig)

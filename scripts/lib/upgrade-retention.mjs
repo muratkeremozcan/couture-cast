@@ -328,18 +328,24 @@ function windowKey(node) {
   return `${displayID}/${windowContextID}`
 }
 
-/** The nodes of the screen's own window, or the closed reason that window is not proven. */
+/**
+ * The nodes of the screen's own window, or the closed reason that window is not proven. The
+ * window node names the screen's context up to iOS 26. On iOS 27.2 the screen still carries one
+ * and no window node does (run 51720795552), so there the one window node around the screen owns
+ * it. Either way only nodes carrying the screen's own context are read.
+ */
 function sameNativeWindow(nodes, screen) {
   const none = (failure) => ({ window: [], failure })
   const key = windowKey(screen)
   if (!key) return none('screen-window-unidentified')
   const windows = nodes.filter((node) => node.elementType === XCUI_WINDOW)
-  const owners = windows.filter((node) => windowKey(node) === key)
+  const identified = windows.some(windowKey)
+  const owners = windows.filter((node) =>
+    identified ? windowKey(node) === key : nativeNodes(node).includes(screen)
+  )
   if (owners.length > 1) return none('window-ambiguous')
   if (!owners.length)
-    return none(
-      windows.some(windowKey) ? 'window-of-another-context' : 'windows-unidentified'
-    )
+    return none(identified ? 'window-of-another-context' : 'screen-outside-window')
   const children = nativeNodes(owners[0])
   if (!children.includes(screen)) return none('screen-outside-window')
   return { window: children.filter((node) => windowKey(node) === key), failure: null }
