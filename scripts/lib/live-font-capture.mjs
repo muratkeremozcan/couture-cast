@@ -41,8 +41,6 @@ function containsNonemptyBounds(innerBounds, outerBounds) {
 // Keep each group in the hierarchy. The native probe still judges the child text.
 function repeatsIOSGroupLabel(entry, parentAttrs) {
   if (!entry || !parentAttrs || entry.id || entry.label) return false
-  if (parentAttrs.wrapperBounds && parentAttrs.wrapperBounds !== entry.bounds)
-    return false
   const id = parentAttrs['resource-id']
   if (!IOS_LABEL_GROUPS.has(id)) return false
   const text = nodeText(parentAttrs, 'ios')
@@ -54,17 +52,19 @@ function repeatsIOSGroupLabel(entry, parentAttrs) {
 }
 
 /**
- * What a node's children take for their parent. iOS 27 can nest a pagination button's label copy
- * in a container with no id and no text (community-013 and community-017 of the nightly runs
- * 50026240712 to 51566502136), so that container hands them the button. It keeps its own bounds:
- * only a copy that fills it is the button's label again.
+ * An identical, unnamed element inside a group label that was just dropped. repeatsParent drops
+ * such a copy inside a kept label; a dropped label leaves no entry for it to repeat, so nightly
+ * runs 50026240712 to 51720795552 kept the inner copy of "Previous post" (community-013 and
+ * community-017: no id, and a parent with the same bounds as its own).
  */
-function groupAttributes(attrs, parentAttrs, platform) {
-  if (platform !== 'ios') return attrs
-  const unnamed = !attrs['resource-id'] && nodeText(attrs, 'ios') === '' && attrs.bounds
-  return unnamed && parentAttrs?.['resource-id']?.startsWith('community-feed-')
-    ? { ...parentAttrs, wrapperBounds: attrs.bounds }
-    : attrs
+function repeatsDroppedLabel(entry, dropped) {
+  return (
+    dropped !== undefined &&
+    entry.id === '' &&
+    entry.label === undefined &&
+    entry.text === dropped.text &&
+    entry.bounds === dropped.bounds
+  )
 }
 
 /**
@@ -136,16 +136,21 @@ export function flattenHierarchy(
   const jsScales = []
   const environments = []
   const windowTopSpan = platform === 'ios' ? topSpan(windowBounds(tree)) : undefined
-  const record = ({ entry, parentEntry, parentAttrs, id, bounds, isVolatile }) => {
+  const record = ({ entry, parentEntry, groupCopy, id, bounds, isVolatile }) => {
     const repeat =
-      platform === 'ios' &&
-      (repeatsParent(entry, parentEntry) || repeatsIOSGroupLabel(entry, parentAttrs))
+      groupCopy !== undefined || (platform === 'ios' && repeatsParent(entry, parentEntry))
     if (repeat && parentEntry.id === '' && entry.id !== '') parentEntry.id = entry.id
     if (entry && !repeat) nodes.push(entry)
     if (id && bounds && !isVolatile) controls.push({ id, bounds })
     return repeat
   }
-  const walk = (node, parentBounds, inVolatile, parentEntry, parentAttrs) => {
+  const droppedLabel = (entry, parentAttrs, dropped) =>
+    platform === 'ios' &&
+    entry !== undefined &&
+    (repeatsIOSGroupLabel(entry, parentAttrs) || repeatsDroppedLabel(entry, dropped))
+      ? entry
+      : undefined
+  const walk = (node, parentBounds, inVolatile, parentEntry, parentAttrs, dropped) => {
     const attrs = attributes(node)
     if (platform === 'ios' && iosSystemNode(attrs)) return
     const id = attrs['resource-id'] ?? ''
@@ -172,14 +177,16 @@ export function flattenHierarchy(
     })
     // A skipped repeat hands its descendants the entry it repeats, so a deeper copy with that
     // entry's id still matches it.
-    const repeat = record({ entry, parentEntry, parentAttrs, id, bounds, isVolatile })
+    const groupCopy = droppedLabel(entry, parentAttrs, dropped)
+    const repeat = record({ entry, parentEntry, groupCopy, id, bounds, isVolatile })
     for (const child of node?.children ?? [])
       walk(
         child,
         bounds ?? parentBounds,
         isVolatile,
         repeat ? parentEntry : (entry ?? parentEntry),
-        groupAttributes(attrs, parentAttrs, platform)
+        attrs,
+        groupCopy
       )
   }
   // On iOS the root's other windows (the status bar, under an empty-bounds container) are the
@@ -233,6 +240,47 @@ function textEntry({
     ...(parentBounds ? { parent: parentBounds } : {}),
     ...(isVolatile ? { volatile: true } : {}),
   }
+}
+
+/**
+ * Where the iOS hierarchy holds a pagination button's label: for every node reading exactly that
+ * label, its ancestors from the window down as ids and bounds, with `label` telling whether each
+ * reads the button's label ('same'), other text ('other') or none (''). No other text is saved.
+ * flattenHierarchy keeps only an entry's own and parent bounds, which cannot tell a wrapper from
+ * a nested copy (run 51720795552).
+ */
+export function feedLabelChains(tree) {
+  const found = []
+  const walk = (node, chain) => {
+    const attrs = attributes(node)
+    const next = [
+      ...chain,
+      {
+        id: attrs['resource-id'] ?? '',
+        bounds: attrs.bounds ?? '',
+        text: nodeText(attrs, 'ios'),
+      },
+    ]
+    found.push(next)
+    for (const child of node?.children ?? []) walk(child, next)
+  }
+  walk(tree, [])
+  const labels = new Set(
+    found
+      .map((chain) => chain.at(-1))
+      .filter(({ id, text }) => text && /^community-feed-(next|previous)$/.test(id))
+      .map(({ text }) => text)
+  )
+  return found
+    .filter((chain) => labels.has(chain.at(-1).text))
+    .map((chain) => {
+      const { text: label } = chain.at(-1)
+      return chain.map(({ id, bounds, text }) => ({
+        id,
+        bounds,
+        label: text === label ? 'same' : text && 'other',
+      }))
+    })
 }
 
 /** Android's `text`; on iOS a static text's `accessibilityText` when `text` is empty. */

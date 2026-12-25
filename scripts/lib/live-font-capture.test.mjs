@@ -19,6 +19,7 @@ import {
   deviceFingerprint,
   assertLiveProvenance,
   countOnCreate,
+  feedLabelChains,
   flattenHierarchy,
   missingMounts,
   mountScopes,
@@ -221,16 +222,18 @@ describe('iOS 27 archived accessibility projections', () => {
     [1.353, 1.786, '[16,224][203,280]', '[33,237][186,267]'],
     [1.786, 1, '[16,203][142,247]', '[33,217][125,234]'],
   ])
-    test(`Community ${from} to ${to} matches a button whose label copy sits in a wrapper of its own frame`, () => {
-      // Runs 50026240712 to 51566502136, community-013 and community-017: the settled capture
-      // holds the label copy one unnamed level deeper, and the cold one does not hold it at all.
-      const content = (wrapped) => ({
+    test(`Community ${from} to ${to} matches a button whose dropped label copy holds an identical copy`, () => {
+      // Runs 50026240712 to 51720795552, community-013 and community-017: the settled capture kept
+      // an unnamed copy whose parent has the copy's own bounds; the cold one holds no copy.
+      const content = (nested) => ({
         labels: [
           iosLabel(
             'Previous post',
             bounds,
             'community-feed-previous',
-            wrapped ? [node({ bounds: frame }, [iosLabel('Previous post', frame)])] : []
+            nested
+              ? [iosLabel('Previous post', frame, '', [iosLabel('Previous post', frame)])]
+              : []
           ),
         ],
         records: [probeRecord('ios', 'Previous post', frame)],
@@ -246,32 +249,65 @@ describe('iOS 27 archived accessibility projections', () => {
       assertTextOmission(change, 'Previous post')
     })
 
-  test('a wrapped feed label stays when its frame, name or text is its own', () => {
+  test('an element inside a dropped feed label stays unless it is that label again', () => {
     const frame = '[33,217][125,234]'
-    const texts = (id, children) =>
-      flattenHierarchy(
-        node({}, [
-          node({ bounds: window }, [
-            iosLabel('Previous post', '[16,203][142,247]', id, children),
+    const kept = (inner) => {
+      const button = iosLabel(
+        'Previous post',
+        '[16,203][142,247]',
+        'community-feed-previous',
+        [iosLabel('Previous post', frame, '', [inner])]
+      )
+      const { nodes } = flattenHierarchy(node({}, [node({ bounds: window }, [button])]), {
+        platform: 'ios',
+      })
+      return nodes.map(({ id, text }) => [id, text]).slice(1)
+    }
+    assert.deepEqual(kept(iosLabel('Previous post', frame)), [])
+    assert.deepEqual(kept(iosLabel('Another post', frame)), [['', 'Another post']])
+    assert.deepEqual(kept(iosLabel('Previous post', '[34,217][125,234]')), [
+      ['', 'Previous post'],
+    ])
+    assert.deepEqual(kept(iosLabel('Previous post', frame, 'explicit-caption')), [
+      ['explicit-caption', 'Previous post'],
+    ])
+    // An unnamed container is not a label, so what it holds is still read.
+    assert.deepEqual(kept(node({ bounds: frame }, [iosLabel('Previous post', frame)])), [
+      ['', 'Previous post'],
+    ])
+  })
+
+  test('the saved feed label chains name ids and bounds and no other text', () => {
+    const chains = feedLabelChains(
+      node({}, [
+        node({ bounds: window, accessibilityText: 'Private member text' }, [
+          iosLabel('Previous post', '[16,203][142,247]', 'community-feed-previous', [
+            node({ bounds: '[33,217][125,234]' }, [
+              iosLabel('Previous post', '[33,217][125,234]'),
+            ]),
           ]),
         ]),
-        { platform: 'ios' }
-      ).nodes.map(({ text }) => text)
-    const kept = (id, wrapper, label) =>
-      assert.deepEqual(texts(id, [node(wrapper, [label])]), [
-        'Previous post',
-        label.attributes.accessibilityText,
       ])
-    const feed = 'community-feed-previous'
-    kept(feed, { bounds: '[20,210][130,240]' }, iosLabel('Previous post', frame))
-    kept(
-      feed,
-      { bounds: frame, 'resource-id': 'other' },
-      iosLabel('Previous post', frame)
     )
-    kept(feed, { bounds: frame }, iosLabel('Another post', frame))
-    kept(feed, { bounds: frame }, iosLabel('Previous post', frame, 'explicit-caption'))
-    kept('hourly-item', { bounds: frame }, iosLabel('Previous post', frame))
+    assert.deepEqual(
+      chains.map((chain) => chain.map(({ id, label }) => [id, label])),
+      [
+        [
+          ['', ''],
+          ['', 'other'],
+          ['community-feed-previous', 'same'],
+        ],
+        [
+          ['', ''],
+          ['', 'other'],
+          ['community-feed-previous', 'same'],
+          ['', ''],
+          ['', 'same'],
+        ],
+      ]
+    )
+    assert.doesNotMatch(JSON.stringify(chains), /Private member text|Previous post/)
+    assert.deepEqual(feedLabelChains(node({}, [])), [])
   })
 
   test('preserves nested, distinct and out-of-frame labels', () => {
