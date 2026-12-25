@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { crc32, deflateSync } from 'node:zlib'
 import {
   closedObservation,
+  exportedAttachments,
   makeSceneRoute,
   metroProof,
   screenshotAttachment,
@@ -247,6 +248,25 @@ test('requires a single successful attachment from the exact iPad and exact test
       ),
     /screenshot_missing/
   )
+})
+
+test('exports the screenshots the way xcresulttool names the test', (t) => {
+  const output = fs.mkdtempSync(path.join(os.tmpdir(), 'ipad-attachments-test-'))
+  t.after(() => fs.rmSync(output, { recursive: true, force: true }))
+  const recorded = [{ testIdentifier: `${testIdentifier}()`, attachments: [] }]
+  // Xcode 27.2 and 27.3: a test is `Class/method()`, and any other --test-id is an error.
+  const xcresulttool = (binary, args) => {
+    assert.equal(binary, 'xcrun')
+    const wanted = args.includes('--test-id') ? args[args.indexOf('--test-id') + 1] : null
+    if (wanted !== null && wanted !== recorded[0].testIdentifier)
+      throw new Error(`Failed to find test with the provided identifier: ${wanted}`)
+    assert.equal(args[args.indexOf('--path') + 1], 'proof.xcresult')
+    fs.writeFileSync(
+      path.join(args[args.indexOf('--output-path') + 1], 'manifest.json'),
+      JSON.stringify(recorded)
+    )
+  }
+  assert.deepEqual(exportedAttachments(xcresulttool, 'proof.xcresult', output), recorded)
 })
 
 test('correlates the decoded PNG metadata and full bytes with the original XCTest capture', (t) => {

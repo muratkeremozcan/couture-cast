@@ -330,6 +330,22 @@ export function closedObservation(log) {
   }
 }
 
+// The bundle holds this one test, so every attachment is exported and screenshotAttachment picks by
+// identifier. `--test-id` finds the test only as `Class/method()` (Xcode 27.2), and the bare name
+// ended run 51820056812 after the proof itself had passed.
+export function exportedAttachments(execute, result, output) {
+  execute('xcrun', [
+    'xcresulttool',
+    'export',
+    'attachments',
+    '--path',
+    result,
+    '--output-path',
+    output,
+  ])
+  return json(path.join(output, 'manifest.json'))
+}
+
 export function screenshotAttachment(manifest, device, name) {
   const matching = Array.isArray(manifest)
     ? manifest.filter(
@@ -456,18 +472,7 @@ async function runProof(device, out) {
   )
     abort('owned_process_changed')
   const attachments = path.join(directory, 'attachments')
-  run('xcrun', [
-    'xcresulttool',
-    'export',
-    'attachments',
-    '--test-id',
-    TEST,
-    '--path',
-    test.result,
-    '--output-path',
-    attachments,
-  ])
-  const manifest = json(path.join(attachments, 'manifest.json'))
+  const manifest = exportedAttachments(run, test.result, attachments)
   const screenshot = 'ipad-anchor-proof.png'
   const resizedScreenshot = 'ipad-resized-popover-proof.png'
   const anchorFile = screenshotAttachment(manifest, device, 'cc615e-ipad-anchor')
