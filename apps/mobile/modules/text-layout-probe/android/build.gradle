@@ -6,7 +6,11 @@ group = 'com.couturecast'
 version = '1.0.0'
 android {
   namespace 'expo.modules.textlayoutprobe'
-  defaultConfig { versionCode 1; versionName '1.0.0' }
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+    consumerProguardFiles 'consumer-rules.pro'
+  }
 }
 
 // The Robolectric tests (src/test) run in the standalone unit-tests project only
