@@ -1,0 +1,42 @@
+# GitHub drops a macOS job it cannot place on a machine, and the nightly turns red without running
+# a test. This repeats the failed jobs of such a run, at most three times.
+# scripts/ci/retry-unassigned-macs.mjs decides.
+#
+# Learning path Step 123: Make native nightly failures actionable.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-123-make-native-nightly-failures-actionable
+name: Nightly Mac retry
+
+on:
+  workflow_run:
+    types: [completed]
+    # The scheduled workflows with a macOS job.
+    workflows:
+      - Accessibility focus module
+      - iOS native
+      - iOS native canary
+      - Share native unit tests
+      - watchOS native
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: nightly-mac-retry-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Scheduled runs only. A pull request has no macOS job, and whoever dispatches a run reads it.
+    if: github.event.workflow_run.event == 'schedule' && github.event.workflow_run.conclusion == 'failure'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - name: Run the failed jobs again when a Mac was missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: node scripts/ci/retry-unassigned-macs.mjs
