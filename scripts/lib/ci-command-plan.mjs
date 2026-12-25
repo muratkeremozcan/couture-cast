@@ -7,15 +7,27 @@
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 
-/** One command of a plan; `cwd` defaults to the repository the caller runs in. */
-export const command = (binary, args, { cwd, env } = {}) => ({ binary, args, cwd, env })
+/**
+ * One command of a plan; `cwd` defaults to the repository the caller runs in. `always` marks
+ * cleanup, which also runs after an earlier command failed.
+ */
+export const command = (binary, args, { cwd, env, always } = {}) => ({
+  binary,
+  args,
+  cwd,
+  env,
+  ...(always && { always }),
+})
 
 /**
  * Runs each command under `env` and the command's own env, in its own cwd (else `cwd`), and
- * returns the first failing status, or 0.
+ * returns the first failing status, or 0. After a failure only the `always` commands still run,
+ * and the first failure stays the one reported.
  */
 export function runPlan(commands, { cwd, env = process.env, spawn = spawnSync } = {}) {
-  for (const { binary, args, cwd: own, env: extra } of commands) {
+  let failure
+  for (const { binary, args, cwd: own, env: extra, always } of commands) {
+    if (failure && !always) continue
     const label = `${path.basename(binary)} ${args.slice(0, 2).join(' ')}`
     console.log(`::group::${label}`)
     const result = spawn(binary, args, {
@@ -24,11 +36,12 @@ export function runPlan(commands, { cwd, env = process.env, spawn = spawnSync } 
       stdio: 'inherit',
     })
     console.log('::endgroup::')
-    if (result.error) throw result.error
-    if (result.status !== 0) {
+    if (result.error) failure ??= { error: result.error }
+    else if (result.status !== 0) {
       console.error(`::error::${label} exited ${result.status ?? result.signal}`)
-      return result.status || 1
+      failure ??= { status: result.status || 1 }
     }
   }
-  return 0
+  if (failure?.error) throw failure.error
+  return failure?.status ?? 0
 }
