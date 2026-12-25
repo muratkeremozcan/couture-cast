@@ -84,6 +84,12 @@ extension ShareCardShareSheetUITests {
     XCTAssertTrue(opener.waitForExistence(timeout: 15), "Details shows the share card opener")
   }
 
+  /// x,y,width,height in whole points; the failure report keeps only a short line.
+  func ipadRect(_ frame: CGRect) -> String {
+    [frame.minX, frame.minY, frame.width, frame.height].map { String(Int($0.rounded())) }
+      .joined(separator: ",")
+  }
+
   func ipadSample() throws -> (scene: IPadScene, window: XCUIElement) {
     let observed = try XCTUnwrap(read("/ipad-scene", as: IPadScene.self, within: 30))
     XCTAssertEqual(observed.bounds.count, 4)
@@ -93,9 +99,11 @@ extension ShareCardShareSheetUITests {
       abs(Double($0.frame.width) - width) <= 2 &&
         abs(Double($0.frame.height) - height) <= 2
     }
-    XCTAssertEqual(windows.count, 1,
-                   "one XCUI window must match the focused native window \(observed.bounds); "
-                     + "XCUI windows: \(app.windows.allElementsBoundByIndex.map(\.frame))")
+    // The open composer is a modal with its own window over the app's, at the same frame. Windows
+    // that share one frame measure the same; two different frames leave the size ambiguous.
+    XCTAssertEqual(Set(windows.map { ipadRect($0.frame) }).count, 1,
+                   "native \(observed.bounds.map { Int($0) }) XCUI "
+                     + app.windows.allElementsBoundByIndex.map { ipadRect($0.frame) }.joined(separator: " "))
     return (observed, try XCTUnwrap(windows.first))
   }
 
@@ -120,8 +128,7 @@ extension ShareCardShareSheetUITests {
         return try ipadSample()
       }
     }
-    XCTFail("the OS corner drag by \(delta) never changed the app window size: "
-      + "\(oldFrame) then \(sample.window.frame) on screen \(XCUIScreen.main.screenshot().image.size)")
+    XCTFail("no resize by \(Int(delta)): \(ipadRect(oldFrame)) then \(ipadRect(sample.window.frame))")
     throw ReadError.unavailable
   }
 
@@ -147,7 +154,7 @@ extension ShareCardShareSheetUITests {
       }
     }
     XCTAssertTrue(waitUntil(12) { matches().count == 1 },
-                  "visible iPad Share popover; popovers: \(app.popovers.count), sheet: \(shareSheetPresented())")
+                  "Share popover: \(app.popovers.count) popovers, sheet \(shareSheetPresented())")
     return try XCTUnwrap(matches().first)
   }
 
@@ -188,7 +195,8 @@ extension ShareCardShareSheetUITests {
     XCTAssertEqual(nativeRect.width, screenRect.width, accuracy: 1)
     XCTAssertEqual(nativeRect.height, screenRect.height, accuracy: 1)
     let popup = try ipadPopover()
-    XCTAssertTrue(window.insetBy(dx: -1, dy: -1).contains(popup.frame))
+    XCTAssertTrue(window.insetBy(dx: -1, dy: -1).contains(popup.frame),
+                  "popover \(ipadRect(popup.frame)) in window \(ipadRect(window))")
     return IPadAnchor(share: IPadFrame(screenRect), popup: IPadFrame(popup.frame),
                       nativeAnchor: IPadFrame(nativeRect))
   }
