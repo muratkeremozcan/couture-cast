@@ -46,7 +46,12 @@ import { markIosContainer } from './lib/ios-container-marker.mjs'
 import { DRIVER_HOST_PORT_ARG } from './lib/maestro-android-driver-session.mjs'
 import { createSyncMaestro } from './lib/maestro-driver-sync.mjs'
 import { createIosDriverPortIo } from './lib/maestro-ios-driver-port.mjs'
-import { HOLD_SIGNAL, RELEASE_SIGNAL } from './lib/story68-api-hold.mjs'
+import {
+  HOLD_FILE,
+  HOLD_SIGNAL,
+  RELEASE_SIGNAL,
+  holdConfirmed,
+} from './lib/story68-api-hold.mjs'
 import { upgradeFailureScreen } from './lib/upgrade-failure-screen.mjs'
 import {
   androidBroadcastClock,
@@ -234,7 +239,7 @@ function savedOriginals() {
 /** A real share-card save on the head build: one new library PNG, the approved card's bytes. */
 function realPngSave() {
   shareFlow('release-open-outfit')
-  // The head is a Release build, whose preview does not name its card.
+  // The head is a Release build, whose preview does not name its card; the Save does.
   harness('snapshot', '--build', 'release')
   shareFlow('save')
   harness('extract', '--build', 'release')
@@ -243,10 +248,15 @@ function realPngSave() {
 
 const pause = (ms) => spawnSync('sleep', [String(ms / 1000)])
 
+// Answers already under way get 30 seconds to leave, twice the app's own request limit.
+const HOLD_CHECKS = 150
+const HOLD_CHECK_MS = 200
+
 /**
  * Holds the owned API (scripts/run-story68-native.mjs serve records its pid), so the app's ritual
  * request gets no answer while the cold start can still verify the stored session
- * (scripts/lib/story68-api-hold.mjs). The returned function and shutdown hooks release it.
+ * (scripts/lib/story68-api-hold.mjs). Returns once the API confirms the hold and has nothing else
+ * under way. The returned function and shutdown hooks release it.
  */
 function pauseApi() {
   const { apiPid, harnessPid } = JSON.parse(
@@ -298,6 +308,9 @@ function pauseApi() {
   process.once('exit', resume)
   process.once('SIGINT', onInterrupt)
   process.once('SIGTERM', onTerminate)
+  const confirmation = path.join(harnessDir, HOLD_FILE)
+  // An earlier hold's confirmation must not answer for this one.
+  fs.rmSync(confirmation, { force: true })
   try {
     process.kill(apiPid, HOLD_SIGNAL)
     paused = true
@@ -305,7 +318,12 @@ function pauseApi() {
     removeHooks()
     throw error
   }
-  return resume
+  for (let check = 0; check < HOLD_CHECKS; check += 1) {
+    if (holdConfirmed(confirmation)) return resume
+    pause(HOLD_CHECK_MS)
+  }
+  resume()
+  throw new Error('upgrade_api_hold_unconfirmed')
 }
 
 const report = {

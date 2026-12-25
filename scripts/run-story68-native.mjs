@@ -27,9 +27,12 @@ import {
   story68FocusObservationHandler,
 } from './lib/story68-ios-focus-observation.mjs'
 import {
-  PREPARED_CARD_FILE,
-  releaseApprovedDigest,
+  SAVED_CARDS_FILE,
+  readSavedCards,
+  releasePreviewLoaded,
+  releaseSavedDigest,
 } from './lib/story68-prepared-card.mjs'
+import { HOLD_FILE } from './lib/story68-api-hold.mjs'
 import { startWeatherProviderDouble } from './weather-provider-double.mjs'
 import {
   closedShareCardAuditReport,
@@ -322,13 +325,16 @@ function captureApproved() {
   fs.writeFileSync(path.join(directory, `hierarchy-${platform}.txt`), hierarchy, {
     mode: 0o600,
   })
-  const digest =
-    option('build') === 'release'
-      ? releaseApprovedDigest(hierarchy, () => read(PREPARED_CARD_FILE))
-      : hierarchy.match(/share-card-preview-loaded-([a-f0-9]{64})/)?.[1]
-  if (!digest) throw new Error('loaded_approved_preview_required')
+  // Only `snapshot` is followed by an `extract` that finds the digest; the matrix compares it here.
+  const release = command === 'snapshot' && option('build') === 'release'
+  const digest = hierarchy.match(/share-card-preview-loaded-([a-f0-9]{64})/)?.[1]
+  if (release ? !releasePreviewLoaded(hierarchy) : !digest)
+    throw new Error('loaded_approved_preview_required')
+  // A Release preview does not name its card: extract takes it from the Save that follows, so the
+  // saves before this point are dropped.
+  if (release) fs.rmSync(path.join(directory, SAVED_CARDS_FILE), { force: true })
   privateJson(`approved-${platform}.json`, {
-    sha256: digest,
+    ...(release ? {} : { sha256: digest }),
     at: new Date().toISOString(),
     priorResources: nativeOriginalPaths(),
   })
@@ -1316,7 +1322,10 @@ if (command === 'prebuild') {
 } else if (command === 'serve') {
   const env = ownedEnv()
   env.CC68_EXPECTED_DATABASE_URL = env.DATABASE_URL
-  env.CC68_PREPARED_CARD_FILE = path.join(directory, PREPARED_CARD_FILE)
+  env.CC68_API_HOLD_FILE = path.join(directory, HOLD_FILE)
+  env.CC68_SAVED_CARDS_FILE = path.join(directory, SAVED_CARDS_FILE)
+  for (const file of [env.CC68_API_HOLD_FILE, env.CC68_SAVED_CARDS_FILE])
+    fs.rmSync(file, { force: true })
   env.E2E_CALLER_OWNED_ENV_KEYS = Object.keys(env).join(',')
   const weather = await startWeatherProviderDouble({
     port: Number(env.E2E_WEATHER_DOUBLE_PORT ?? env.WEATHER_PROVIDER_TEST_DOUBLE_PORT),
@@ -2193,6 +2202,10 @@ if (command === 'prebuild') {
 } else if (command === 'extract') {
   requireDevice()
   const approved = read(`approved-${platform}.json`)
+  if (option('build') === 'release')
+    approved.sha256 = releaseSavedDigest(
+      readSavedCards(path.join(directory, SAVED_CARDS_FILE))
+    )
   const output = path.join(directory, `saved-original-${platform}.png`)
   let bytes
   const freshResources = nativeOriginalPaths().filter(

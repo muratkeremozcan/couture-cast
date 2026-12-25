@@ -29,8 +29,8 @@ console.log(
 // The upgrade journey holds the API while it reads Home's cache. Loaded here, after the build
 // check, so a missing build is still the first thing reported.
 const { installApiHold } = await import('./story68-api-hold.mjs')
-installApiHold()
-const { recordPreparedCards } = await import('./story68-prepared-card.mjs')
-if (process.env.CC68_PREPARED_CARD_FILE)
-  recordPreparedCards({ file: process.env.CC68_PREPARED_CARD_FILE })
+installApiHold({ file: process.env.CC68_API_HOLD_FILE })
+const { recordSavedCards } = await import('./story68-prepared-card.mjs')
+if (process.env.CC68_SAVED_CARDS_FILE)
+  recordSavedCards({ file: process.env.CC68_SAVED_CARDS_FILE })
 await import(new URL('../../apps/api/dist/src/main.js', import.meta.url).href)

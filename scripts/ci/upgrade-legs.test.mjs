@@ -112,6 +112,10 @@ describe('the D15 base build', () => {
               [3, `git restore ${MINIFIED_PLUGIN}`, '/runner/temp/upgrade-base'],
             ]
       )
+      assert.deepEqual(
+        plan.filter((item) => item.always),
+        swapped.slice(1)
+      )
       const builds = plan.filter((item) => !swapped.includes(item))
       assert.deepEqual(builds.map(line), [
         'bash scripts/ci/android-sdk-install.sh --gradle',
@@ -132,6 +136,64 @@ describe('the D15 base build', () => {
       assert.ok(plan.every((item) => !JSON.stringify(item).includes('REVENUECAT')))
     })
   }
+})
+
+describe('a plan with cleanup', () => {
+  // CodeRabbit on PR 370: a failed prebuild left the borrowed plugin in the predecessor's tree, and
+  // the next debug journey refused that tree (test_store_base_metro_dirty).
+  const line = ({ binary, args }) => [binary, ...args].join(' ')
+  const run = (plan, answer) => {
+    const ran = []
+    const spawn = (binary, args) => {
+      const name = [binary, ...args].join(' ')
+      ran.push(name)
+      return answer(name) ?? { status: 0 }
+    }
+    let status
+    let error
+    try {
+      status = runPlan(plan, { cwd: '/repo', env: {}, spawn })
+    } catch (caught) {
+      error = caught
+    }
+    return { ran, status, error }
+  }
+  const restore = `git restore ${MINIFIED_PLUGIN}`
+
+  test('a failed predecessor prebuild still gives the plugin back and keeps its own status', () => {
+    const plan = buildPlan('test-store-minified-base', inputs)
+    const failed = run(plan, (name) =>
+      name.includes('expo prebuild') ? { status: 7 } : null
+    )
+    assert.equal(failed.status, 7)
+    assert.equal(failed.ran.at(-1), restore)
+    assert.ok(!failed.ran.some((name) => name.includes('worklets-staged-gradle')))
+    // The first failure is the one reported, also when the cleanup fails after it.
+    const both = run(plan, (name) =>
+      name.includes('expo prebuild')
+        ? { status: 7 }
+        : name === restore
+          ? { status: 9 }
+          : null
+    )
+    assert.equal(both.status, 7)
+    const broken = new Error('spawn npx ENOENT')
+    const unstarted = run(plan, (name) =>
+      name.includes('expo prebuild') ? { error: broken } : null
+    )
+    assert.equal(unstarted.error, broken)
+    assert.equal(unstarted.ran.at(-1), restore)
+  })
+
+  test('a failed restore stops the plan, and a passing plan restores once', () => {
+    const plan = buildPlan('test-store-minified-base', inputs)
+    const failed = run(plan, (name) => (name === restore ? { status: 9 } : null))
+    assert.equal(failed.status, 9)
+    assert.equal(failed.ran.at(-1), restore)
+    const passed = run(plan, () => null)
+    assert.equal(passed.status, 0)
+    assert.deepEqual(passed.ran, plan.map(line))
+  })
 })
 
 describe('the D13 Android builds', () => {
