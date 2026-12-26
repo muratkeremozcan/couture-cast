@@ -162,6 +162,54 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
+// Learning path Step 129: Delete my account.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-129-delete-my-account
+describe('a deletion whose answer was lost with its page (Story 8.17 AC14)', () => {
+  const PENDING = 'couturecast.pending-deletion'
+  const DRAFT = 'couturecast.planner-time-slots.v2.app-member'
+  const reference = '3f0b5a54-7a53-4e6e-9f43-0d3b4a1c9b11'
+  function lostDeletion(answer: () => Response) {
+    localStorage.setItem(
+      PENDING,
+      JSON.stringify({
+        reference,
+        owner: 'app-member',
+        principal: 'supabase-waiting-identity',
+        sentAt: 1,
+      })
+    )
+    localStorage.setItem(DRAFT, '[]')
+    installHandlers(http.post(`${apiBase}/api/v1/account/deletion/status`, answer))
+  }
+
+  it('[8.17-WEB-39] clears the browser on any page and opens the receipt it still owes', async () => {
+    at('/wardrobe')
+    server(unauthorized, unauthorized)
+    lostDeletion(
+      json({
+        state: 'in_progress',
+        requestedAt: '2026-12-26T12:00:00.000Z',
+        completeBy: '2027-01-02T12:00:00.000Z',
+        completedAt: null,
+      })
+    )
+    await mountBridge()
+    expect(replace.mock.calls).toEqual([['/settings/account/delete']])
+    expect(localStorage.getItem(DRAFT)).toBeNull()
+    expect(localStorage.getItem(PENDING)).toContain(reference)
+  })
+
+  it('[8.17-WEB-40] leaves a member whose request never arrived where they are', async () => {
+    at('/wardrobe')
+    server(member, unauthorized)
+    lostDeletion(json({ message: 'No deletion has this reference.' }, 404))
+    await mountBridge()
+    expect(replace).not.toHaveBeenCalled()
+    expect(localStorage.getItem(DRAFT)).toBe('[]')
+    expect(localStorage.getItem(PENDING)).toBeNull()
+  })
+})
+
 describe('W-RESUME: a stored identity without an account returns to the finish step', () => {
   it('a new tab with no marker still resumes, because the server status decides', async () => {
     at('/wardrobe')

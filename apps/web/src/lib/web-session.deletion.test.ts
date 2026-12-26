@@ -24,6 +24,7 @@ beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'http://auth.test')
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'anon')
   window.localStorage.clear()
+  window.sessionStorage.clear()
   for (const mock of Object.values(auth)) mock.mockReset()
   auth.signOut.mockResolvedValue({ error: null })
 })
@@ -69,17 +70,41 @@ describe('deletion code (Story 8.17 AC3)', () => {
 describe('endDeletedWebSession (Story 8.17 AC14)', () => {
   it('[8.17-WEB-29] forgets the deleted account, even when sign-out fails', async () => {
     stored('auth-a')
-    window.localStorage.setItem('couturecast.planner-time-slots.v2.a', '[]')
+    window.localStorage.setItem('couturecast.planner-time-slots.v2.member-a', '[]')
+    window.localStorage.setItem('couturecast.guest-preview', '{}')
+    window.sessionStorage.setItem('couturecast.after-sign-in', 'account-deletion')
     auth.signOut.mockRejectedValue(new Error('gone'))
-    await endDeletedWebSession('auth-a')
+    await endDeletedWebSession('auth-a', 'member-a')
     expect(window.localStorage).toHaveLength(0)
+    expect(window.sessionStorage).toHaveLength(0)
   })
 
-  it('[8.17-WEB-30] leaves another account that signed in meanwhile alone', async () => {
+  it('[8.17-WEB-32] keeps what other members and this browser stored', async () => {
+    const kept = [
+      'couturecast.planner-time-slots.v2.member-ab',
+      'couturecast.member-lookbook.v1.member%2Fb',
+      'couturecast.display-preferences',
+      'couturecast.pending-deletion',
+      'other-site-key',
+    ]
+    for (const key of [...kept, 'couturecast.style-piece.%5B%22member-a%22%5D'])
+      window.localStorage.setItem(key, 'x')
+    stored('auth-a')
+    await endDeletedWebSession('auth-a', 'member-a')
+    expect(Object.keys(window.localStorage).sort()).toEqual([...kept].sort())
+  })
+
+  it('[8.17-WEB-30] keeps another account that signed in meanwhile signed in', async () => {
     stored('auth-b')
-    window.localStorage.setItem('couturecast.planner-time-slots.v2.b', '[]')
-    await endDeletedWebSession('auth-a')
-    expect(window.localStorage).toHaveLength(2)
+    window.localStorage.setItem('couturecast.planner-time-slots.v2.member-b', '[]')
+    window.localStorage.setItem('couturecast.planner-time-slots.v2.member-a', '[]')
+    window.sessionStorage.setItem('couturecast.access-token', 'bearer-b')
+    await endDeletedWebSession('auth-a', 'member-a')
+    expect(Object.keys(window.localStorage).sort()).toEqual([
+      AUTH_KEY,
+      'couturecast.planner-time-slots.v2.member-b',
+    ])
+    expect(window.sessionStorage.getItem('couturecast.access-token')).toBe('bearer-b')
     expect(auth.signOut).not.toHaveBeenCalled()
   })
 })

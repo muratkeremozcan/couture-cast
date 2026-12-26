@@ -143,6 +143,47 @@ beforeEach(() => {
   )
 })
 
+describe('a member call the API refuses (Story 8.17 AC7)', () => {
+  const ordinaryCall = async () => {
+    const { createWebApiClient } = await import('./api-client')
+    await createWebApiClient({ accessToken: 'token-a' })
+      .apiV1AccountDeletionGet()
+      .catch(() => undefined)
+  }
+  const refused = http.get('*/api/v1/account/deletion', () =>
+    HttpResponse.json({}, { status: 401 })
+  )
+
+  it('[8.17-WEB-37] shows the signed-out app in place once the account is gone', async () => {
+    const { auth } = await liveMember()
+    const { useWebSession } = await import('./use-web-session')
+    const { result } = renderHook(() => useWebSession())
+    expect(result.current.status).toBe('signed_in')
+    useMswHandlers(refused)
+    delete members['token-a']
+    try {
+      await ordinaryCall()
+      await waitFor(() => expect(result.current.status).toBe('signed_out'))
+      expect(auth.webSessionIdentity()).toBeNull()
+      expect(sessionStorage.getItem(bearerKey)).toBeNull()
+    } finally {
+      members['token-a'] = 'app-a'
+    }
+  })
+
+  it('[8.17-WEB-38] keeps a member the profile check still accepts, and asks once', async () => {
+    const { auth } = await liveMember()
+    useMswHandlers(refused)
+    await ordinaryCall()
+    await waitFor(() => expect(profileReads).toEqual(['token-a', 'token-a']))
+    await settle()
+    await ordinaryCall()
+    await settle()
+    expect(profileReads).toHaveLength(2)
+    expect(auth.webSessionIdentity()).toBe('app-a')
+  })
+})
+
 describe('CC-7.20 style scope across tabs', () => {
   it.each(Object.keys(styleScopeEvents) as (keyof typeof styleScopeEvents)[])(
     '[7.20-ACCOUNT] %s clears the previous style scope before a changed principal is verified',

@@ -29,6 +29,10 @@ const calls = vi.hoisted(() => ({
   send: vi.fn(),
   verify: vi.fn(),
   end: vi.fn(),
+  pending: vi.fn(() => false),
+  remember: vi.fn(),
+  recover: vi.fn(),
+  forget: vi.fn(),
   session: {
     status: 'signed_in',
     owner: 'member-a' as string | null,
@@ -56,6 +60,12 @@ vi.mock('../../lib/web-session', () => ({
   sendWebDeletionCode: calls.send,
   verifyWebDeletionCode: calls.verify,
   endDeletedWebSession: calls.end,
+}))
+vi.mock('../../lib/pending-deletion', () => ({
+  hasPendingDeletion: () => calls.pending(),
+  rememberPendingDeletion: calls.remember,
+  recoverWebDeletion: calls.recover,
+  forgetPendingDeletion: calls.forget,
 }))
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof NextNavigation>()),
@@ -107,6 +117,10 @@ beforeEach(async () => {
     calls.verify,
     calls.end,
     calls.createClient,
+    calls.pending,
+    calls.remember,
+    calls.recover,
+    calls.forget,
   ])
     mock.mockReset()
   calls.createClient.mockImplementation((options) => options)
@@ -115,6 +129,8 @@ beforeEach(async () => {
   calls.verify.mockResolvedValue({ accessToken: 'coded-bearer', principal: 'auth-a' })
   calls.submit.mockResolvedValue({ kind: 'accepted', receipt: RECEIPT })
   calls.end.mockResolvedValue(undefined)
+  calls.pending.mockReturnValue(false)
+  calls.recover.mockResolvedValue(null)
 })
 
 describe('Account row (Story 8.17 AC1)', () => {
@@ -158,7 +174,8 @@ describe('deletion screen (Story 8.17)', () => {
     const receipt = await screen.findByTestId('account-deletion-receipt')
     expect(calls.verify).toHaveBeenCalledWith(EMAIL, '123456')
     expect(calls.createClient).toHaveBeenLastCalledWith({ accessToken: 'coded-bearer' })
-    expect(calls.end).toHaveBeenCalledWith('auth-a')
+    expect(calls.end).toHaveBeenCalledWith('auth-a', 'member-a')
+    await waitFor(() => expect(calls.forget).toHaveBeenCalled())
     expect(receipt).toHaveTextContent('January 2, 2027')
     expect(receipt.contains(document.activeElement)).toBe(true)
     expect(screen.getByTestId('account-deletion-status-link')).toHaveAttribute(
@@ -271,6 +288,40 @@ describe('deletion screen (Story 8.17)', () => {
     await user.click(await screen.findByTestId('account-deletion-continue'))
     expect(await screen.findByRole('alert')).toHaveTextContent('could not send the code')
     expect(screen.queryByTestId('account-deletion-code-form')).toBeNull()
+  })
+
+  it('[8.17-WEB-35] writes the reference and the owner down before the request leaves', async () => {
+    calls.submit.mockImplementation(() => {
+      expect(calls.remember).toHaveBeenCalledTimes(1)
+      return Promise.resolve({ kind: 'code_required' })
+    })
+    await openCodeStep()
+    await enterCode()
+    await screen.findByRole('alert')
+    expect(calls.remember).toHaveBeenCalledWith({
+      reference: calls.submit.mock.calls[0]![1] as string,
+      owner: 'member-a',
+      principal: 'auth-a',
+      sentAt: expect.any(Number) as number,
+    })
+    // Refused: there is nothing to recover.
+    expect(calls.forget).toHaveBeenCalledTimes(1)
+  })
+
+  it('[8.17-WEB-36] shows the receipt after a reload lost the answer', async () => {
+    calls.session = { status: 'signed_out', owner: null, retry: () => undefined }
+    calls.pending.mockReturnValue(true)
+    let settle!: (receipt: unknown) => void
+    calls.recover.mockReturnValue(new Promise((resolve) => (settle = resolve)))
+    render(<AccountDeletionScreen />)
+    expect(await screen.findByTestId('account-deletion-loading')).toBeVisible()
+    expect(screen.queryByTestId('account-deletion-sign-in')).toBeNull()
+    await act(async () => {
+      settle(RECEIPT)
+      await Promise.resolve()
+    })
+    expect(screen.getByTestId('account-deletion-receipt')).toBeVisible()
+    await waitFor(() => expect(calls.forget).toHaveBeenCalled())
   })
 
   it('[8.17-WEB-13] a signed-out visitor is sent to sign in and back', () => {

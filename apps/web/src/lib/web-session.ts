@@ -1,6 +1,7 @@
 'use client'
 // Story 6.5 owner: verified OTP session bridge into the existing bearer boundary.
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js'
+import { onMemberDenial } from '@couture/api-client'
 import {
   userProfileResponseSchema,
   type SignupResponse,
@@ -24,6 +25,7 @@ import {
 import { APP_SIGNED_OUT_EVENT } from './app-history'
 import {
   clearAccountStorage,
+  clearTabStorage,
   readStorage,
   WEB_ACCESS_TOKEN_STORAGE_KEY,
 } from './browser-persistence'
@@ -557,14 +559,40 @@ export async function verifyWebDeletionCode(
 
 /**
  * Story 8.17: the account is gone, so this browser forgets it. Another account that signed in
- * from another tab meanwhile keeps its session and its data.
+ * from another tab meanwhile keeps its session, and every other member keeps their data.
  */
-export async function endDeletedWebSession(principal: string): Promise<void> {
+export async function endDeletedWebSession(
+  principal: string,
+  owner: string
+): Promise<void> {
   const stored = storedAuthPrincipal()
-  if (stored !== null && stored !== principal) return
-  await signOutWebSession().catch(() => undefined)
-  clearAccountStorage()
+  if (stored === null || stored === principal) {
+    await signOutWebSession().catch(() => undefined)
+    clearTabStorage()
+  }
+  clearAccountStorage(owner)
 }
+
+/** A bearer the API refused while the profile check still accepted it; not asked about again. */
+let confirmedBearer: string | null = null
+
+/**
+ * Story 8.17 AC7: an ordinary member call was answered 401. The session is verified again at
+ * once, because the account may have been deleted from another device; a refused profile check
+ * then signs this tab out in place. A 401 for any other bearer says nothing about this member.
+ */
+function recheckDeniedSession(bearer: string) {
+  if (localSignedOut || bearer !== acceptedToken || bearer === confirmedBearer) return
+  void webSupabase()
+    .auth.getSession()
+    .then(async ({ data, error }) => {
+      if (error || localSignedOut || bearer !== acceptedToken) return
+      await accept(data.session)
+      if (acceptedToken === bearer) confirmedBearer = bearer
+    })
+    .catch(() => undefined)
+}
+onMemberDenial(recheckDeniedSession)
 
 /** The user id of the auth session stored for every tab, or null when none is stored. */
 function storedAuthPrincipal(): string | null {

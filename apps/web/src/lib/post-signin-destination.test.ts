@@ -1,7 +1,7 @@
 // Learning path Step 129: Delete my account.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-129-delete-my-account
 import { beforeEach, describe, expect, it } from 'vitest'
-import { clearAccountStorage } from './browser-persistence'
+import { clearAccountStorage, clearTabStorage } from './browser-persistence'
 import {
   clearSignInIntent,
   destinationAfterSignIn,
@@ -51,7 +51,8 @@ describe('clearAccountStorage (Story 8.17 AC14)', () => {
     window.localStorage.setItem('couturecast.display-preferences', '{}')
     window.localStorage.setItem('other', 'kept')
     window.sessionStorage.setItem('couturecast.style-piece.member-a', 'piece')
-    clearAccountStorage()
+    clearAccountStorage('member-a')
+    clearTabStorage()
     expect(Object.keys(window.localStorage).sort()).toEqual([
       'couturecast.display-preferences',
       'other',

@@ -20,6 +20,12 @@ import type {
   AccountDeletionSubscription,
 } from '@couture/api-client/contracts/http'
 import { createWebApiClient } from '../../lib/api-client'
+import {
+  forgetPendingDeletion,
+  hasPendingDeletion,
+  recoverWebDeletion,
+  rememberPendingDeletion,
+} from '../../lib/pending-deletion'
 import { ACCOUNT_DELETION_SIGN_IN_HREF } from '../../lib/post-signin-destination'
 import { currentWebSessionBearer, useMemberSession } from '../../lib/use-web-session'
 import {
@@ -50,6 +56,24 @@ export function AccountDeletionScreen() {
   // the screen follows this member until the answer arrives.
   const [sending, setSending] = useState<string | null>(null)
   const owner = sending ?? session.owner
+  // A deletion sent before this page was loaded: its answer decides what this screen shows.
+  const [recovering, setRecovering] = useState(false)
+  useEffect(() => {
+    if (!hasPendingDeletion()) return
+    let active = true
+    setRecovering(true)
+    void recoverWebDeletion()
+      .then((recovered) => {
+        if (active && recovered) setReceipt(recovered)
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setRecovering(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   return (
     <AppPage>
@@ -61,9 +85,12 @@ export function AccountDeletionScreen() {
       <main id="main-content" tabIndex={-1} className={`${APP_MAIN_NARROW_CLASS} gap-5`}>
         {receipt ? (
           <Receipt receipt={receipt} strings={strings} language={language} />
+        ) : recovering ? (
+          <LoadingFacts strings={strings} />
         ) : owner ? (
           <DeletionFlow
             key={owner}
+            owner={owner}
             strings={strings}
             onSending={(active) => setSending(active ? owner : null)}
             onAccepted={setReceipt}
@@ -121,10 +148,12 @@ function LoadFailed({
 }
 
 function DeletionFlow({
+  owner,
   strings,
   onSending,
   onAccepted,
 }: {
+  owner: string
   strings: AccountDeletionStrings
   onSending: (active: boolean) => void
   onAccepted: (receipt: AccountDeletionReceiptResponse) => void
@@ -161,6 +190,7 @@ function DeletionFlow({
     <Overview strings={strings} subscription={subscription} onCodeSent={setEmail} />
   ) : (
     <CodeStep
+      owner={owner}
       strings={strings}
       email={email}
       onSending={onSending}
@@ -254,11 +284,13 @@ function Overview({
 type CodeFailure = 'codeInvalid' | 'codeExpired' | 'sendFailed' | 'deleteFailed'
 
 function CodeStep({
+  owner,
   strings,
   email,
   onSending,
   onAccepted,
 }: {
+  owner: string
   strings: AccountDeletionStrings
   email: string
   onSending: (active: boolean) => void
@@ -305,18 +337,29 @@ function CodeStep({
     }
     const { accessToken, principal } = proof.current.session
     const api = createWebApiClient({ accessToken })
+    // Written down before the request leaves: a reload could lose the answer to it.
+    const send = (sent: string) => {
+      rememberPendingDeletion({
+        reference: sent,
+        owner,
+        principal,
+        sentAt: Date.now(),
+      })
+      return submitAccountDeletion(api, sent)
+    }
     reference.current ??= crypto.randomUUID()
-    let outcome = await submitAccountDeletion(api, reference.current)
+    let outcome = await send(reference.current)
     if (outcome.kind === 'reference_taken') {
       reference.current = crypto.randomUUID()
-      outcome = await submitAccountDeletion(api, reference.current)
+      outcome = await send(reference.current)
     }
     if (outcome.kind === 'accepted') {
+      await endDeletedWebSession(principal, owner)
       onAccepted(outcome.receipt)
-      await endDeletedWebSession(principal)
       return null
     }
     if (outcome.kind === 'code_required') {
+      forgetPendingDeletion()
       proof.current = null
       return 'codeExpired'
     }
@@ -411,7 +454,11 @@ function Receipt({
   language: string
 }) {
   const bodyRef = useRef<HTMLParagraphElement>(null)
-  useEffect(() => bodyRef.current?.focus(), [])
+  useEffect(() => {
+    bodyRef.current?.focus()
+    // The link is on screen and this browser is already cleared.
+    forgetPendingDeletion()
+  }, [])
   const statusUrl = accountDeletionStatusUrl(window.location.origin, receipt.reference)
   return (
     <div data-testid="account-deletion-receipt" className="flex flex-col gap-4 text-ink">

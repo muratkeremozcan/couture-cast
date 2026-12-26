@@ -9,6 +9,8 @@ import {
 } from './contracts/http/community'
 import { Configuration, DefaultApi, type ConfigurationParameters } from './generated'
 
+import { reportMemberDenial } from './member-denial'
+
 export type ApiClientAccessToken = Exclude<
   ConfigurationParameters['accessToken'],
   undefined
@@ -62,7 +64,12 @@ export function createApiClient(
     basePath: baseURL,
     accessToken: options.accessToken,
     credentials: options.credentials,
-    fetchApi: options.fetchApi,
+    fetchApi: async (input, init) => {
+      const response = await (options.fetchApi ?? fetch)(input, init)
+      if (response.status === 401)
+        reportMemberDenial(401, new Headers(init?.headers).get('authorization'))
+      return response
+    },
     headers: {
       ...options.headers,
       ...(options.communityReactions ? { 'x-couture-reactions': '1' } : {}),

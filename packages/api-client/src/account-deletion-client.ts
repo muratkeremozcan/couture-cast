@@ -107,3 +107,89 @@ async function refusalCode(response: Response): Promise<string | null> {
     ? ACCOUNT_DELETION_CODE_REQUIRED
     : null
 }
+
+/** The one key both apps keep the deletion they have sent under. */
+export const PENDING_DELETION_KEY = 'couturecast.pending-deletion'
+
+/**
+ * A deletion this device sent, written before the request leaves. The answer can be lost with the
+ * page or the app, and by then the account can no longer sign in, so only this finds the status
+ * link again and names whose data to clear here.
+ */
+export type PendingDeletion = {
+  reference: string
+  /** The app member, who owns what this device stored. */
+  owner: string
+  /** The sign-in identity, which tells this session from a later one. */
+  principal: string
+  sentAt: number
+  /** The member has seen the receipt; only the clean-up of this device is left. */
+  shown?: true
+}
+
+export function parsePendingDeletion(raw: string | null): PendingDeletion | null {
+  if (raw === null) return null
+  try {
+    const value = JSON.parse(raw) as Partial<PendingDeletion> | null
+    return typeof value?.reference === 'string' &&
+      typeof value.owner === 'string' &&
+      value.owner !== '' &&
+      typeof value.principal === 'string' &&
+      typeof value.sentAt === 'number'
+      ? (value as PendingDeletion)
+      : null
+  } catch {
+    return null
+  }
+}
+
+/** Longer than a request may run, so a reference still unknown after it was never accepted. */
+const PENDING_DELETION_WINDOW_MS = 2 * 60 * 1000
+const PENDING_DELETION_POLL_MS = 3_000
+
+export type PendingDeletionOutcome =
+  | { kind: 'accepted'; receipt: AccountDeletionReceiptResponse }
+  /** The server never took it: the account is still there. */
+  | { kind: 'never_accepted' }
+  /** Nobody answered; the next start asks again. */
+  | { kind: 'unknown' }
+
+/** What became of a sent deletion. Asks again while the request may still be on its way. */
+export async function settlePendingDeletion(
+  api: DeletionApi,
+  pending: PendingDeletion
+): Promise<PendingDeletionOutcome> {
+  for (;;) {
+    const answer = await readAccountDeletionStatus(api, pending.reference)
+    if (answer.kind === 'found')
+      return {
+        kind: 'accepted',
+        receipt: { reference: pending.reference, ...answer.status },
+      }
+    const age = Date.now() - pending.sentAt
+    if (age < 0 || age >= PENDING_DELETION_WINDOW_MS)
+      return { kind: answer.kind === 'unknown' ? 'never_accepted' : 'unknown' }
+    await new Promise((resolve) => setTimeout(resolve, PENDING_DELETION_POLL_MS))
+  }
+}
+
+/**
+ * Whether a storage key or file name belongs to this member. Names carry the id plain or percent
+ * encoded, sometimes more than once, and always between separators, so an id that merely starts
+ * with this one belongs to somebody else.
+ */
+export function storageKeyNames(key: string, owner: string): boolean {
+  const id = owner.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const named = new RegExp(`(?<![\\w-])${id}(?![\\w-])`)
+  for (let text = key; ; ) {
+    if (named.test(text)) return true
+    let decoded: string
+    try {
+      decoded = decodeURIComponent(text)
+    } catch {
+      return false
+    }
+    if (decoded === text) return false
+    text = decoded
+  }
+}
