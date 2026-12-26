@@ -95,6 +95,7 @@ vi.mock('expo-crypto', () => ({
  * line, and the handoff itself is shared code it already covers.
  */
 
+import Colors from '@/constants/colors'
 import i18n, { initI18n } from '../lib/i18n'
 import { server } from '../test-utils/msw/server'
 import { press } from '../test-utils/press'
@@ -163,6 +164,10 @@ function servePalette(overrides: ProfileOverrides = {}) {
 
 const errorEnvelope = (statusCode: number, message: string) =>
   HttpResponse.json({ statusCode, message, error: 'Error' }, { status: statusCode })
+
+/** The `rgb(r, g, b)` a browser computes for a `#rrggbb` token. */
+const rgb = (hex: string) =>
+  `rgb(${[1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)).join(', ')})`
 
 describe('PaletteAdvisorScreen (Story 5.4)', () => {
   let restoreAccessTokenResolver: (() => void) | undefined
@@ -253,6 +258,35 @@ describe('PaletteAdvisorScreen (Story 5.4)', () => {
     expect(sentBody).toEqual({ granted: true })
     expect(screen.getByTestId('palette-advisor-source-wardrobe')).toBeTruthy()
     expect(screen.getByTestId('palette-advisor-source-selfie')).toBeTruthy()
+  })
+
+  it('5.4-MOB-032 outlines every control, so none reads as body text', async () => {
+    const outlined = (testId: string) => {
+      const { borderTopWidth, borderTopColor } = getComputedStyle(
+        screen.getByTestId(testId)
+      )
+      expect(parseFloat(borderTopWidth), testId).toBeGreaterThanOrEqual(1)
+      return borderTopColor
+    }
+    servePalette()
+    await render(<PaletteAdvisorScreen />)
+    await screen.findByTestId('palette-advisor-consent-grant')
+    expect(outlined('palette-advisor-consent-grant')).toBe(rgb(Colors.light.primary))
+
+    servePalette({ hasConsent: true })
+    await render(<PaletteAdvisorScreen />)
+    await screen.findByTestId('palette-advisor-source-selfie')
+    for (const testId of [
+      'palette-advisor-consent-revoke',
+      'palette-advisor-source-wardrobe',
+      'palette-advisor-source-selfie',
+    ])
+      expect(outlined(testId), testId).toBe(rgb(Colors.light.lineStrong))
+
+    await press(screen.getByTestId('palette-advisor-consent-revoke'))
+    expect(outlined('palette-advisor-erase-confirm-yes')).toBe(
+      rgb(Colors.light.dangerInk)
+    )
   })
 
   it('5.4-MOB-014 confirms before withdrawing consent, then erases through DELETE', async () => {
