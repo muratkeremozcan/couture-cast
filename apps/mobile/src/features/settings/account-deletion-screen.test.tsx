@@ -255,7 +255,7 @@ describe('native account deletion (Story 8.17)', () => {
     calls.notice.mockResolvedValue({ kind: 'store', store })
     const { container } = open()
     expect(await screen.findByTestId('account-deletion-store-plan')).toHaveTextContent(
-      `${name} keeps charging you`
+      `Your ${name} subscription is active`
     )
     await tap('account-deletion-open-store')
     expect(openURL).toHaveBeenCalledWith(href)

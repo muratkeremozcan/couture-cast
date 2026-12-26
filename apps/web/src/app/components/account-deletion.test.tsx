@@ -237,7 +237,7 @@ describe('deletion screen (Story 8.17)', () => {
     calls.notice.mockResolvedValue({ kind: 'store', store })
     const { container } = render(<AccountDeletionScreen />)
     const plan = await screen.findByTestId('account-deletion-store-plan')
-    expect(plan).toHaveTextContent(`${name} keeps charging you`)
+    expect(plan).toHaveTextContent(`Your ${name} subscription is active`)
     expect(
       screen.getByRole('link', { name: `Open ${name} subscriptions` })
     ).toHaveAttribute('href', href)

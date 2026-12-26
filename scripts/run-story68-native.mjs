@@ -22,7 +22,6 @@ import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
-import pg from 'pg'
 import { runAccountDeletionJourney } from './lib/native-account-deletion.mjs'
 import {
   iosAppContainerReader,
@@ -722,23 +721,6 @@ function maestro(flow, env = {}, secret = '', attempt = 0) {
   })
   return successOutput
 }
-/** The code the owned Auth proxy issued for `email` after `since`. */
-async function freshOwnedCode(email, since) {
-  const file = path.join(
-    read('auth-harness.json').otpDir,
-    createHash('sha256').update(email).digest('hex') + '.json'
-  )
-  for (let attempt = 0; attempt < 60; attempt++) {
-    try {
-      const value = JSON.parse(fs.readFileSync(file))
-      if (value.issuedAt >= since && /^\d{6,10}$/.test(value.code)) return value.code
-    } catch {
-      // The owned proxy has not written a fresh code yet.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 500))
-  }
-  throw new Error('owned_fresh_otp_timeout')
-}
 async function signin() {
   activeLocale = 'en-US'
   maestro('maestro/story65/open-app.yaml')
@@ -758,12 +740,31 @@ async function signin() {
   maestro('maestro/story65/open-app.yaml')
   console.log('Genuine owned account signed in through product UI.')
 }
+/** The code the owned Auth proxy issued for `email` after `since`. */
+async function freshOwnedCode(email, since) {
+  const file = path.join(
+    read('auth-harness.json').otpDir,
+    createHash('sha256').update(email).digest('hex') + '.json'
+  )
+  for (let attempt = 0; attempt < 60; attempt++) {
+    try {
+      const value = JSON.parse(fs.readFileSync(file))
+      if (value.issuedAt >= since && /^\d{6,10}$/.test(value.code)) return value.code
+    } catch {
+      // The owned proxy has not written a fresh code yet.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500))
+  }
+  throw new Error('owned_fresh_otp_timeout')
+}
 /** Story 8.17 AC17: the signed-in owned account deletes itself, then its address signs up again. */
 async function deleteAccount() {
   activeLocale = 'en-US'
   const label = option('account') ?? 'cc68-primary'
   const account = read('fixtures.json').identities.find((row) => row.label === label)
   if (!account || account.pending) throw new Error('ready_owned_identity_required')
+  // Loaded here, because the other commands run before the dependencies are installed.
+  const { default: pg } = await import('pg')
   const client = new pg.Client({ connectionString: ownedEnv().DATABASE_URL })
   await client.connect()
   try {

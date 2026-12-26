@@ -83,7 +83,7 @@ const ENGLISH: AccountDeletionStrings = {
     'Usage events already sent to our analytics service, under a random account id.',
   ],
   storePlan:
-    'You have a subscription through {store}. CoutureCast cannot cancel it. {store} keeps charging you until you cancel it there.',
+    'Your {store} subscription is active. CoutureCast cannot cancel it. The store keeps charging you until you cancel it there.',
   openStore: 'Open {store} subscriptions',
   understand: 'I understand',
   webPlan:

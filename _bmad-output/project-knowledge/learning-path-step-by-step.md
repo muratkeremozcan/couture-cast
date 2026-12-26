@@ -215,6 +215,8 @@ As of December 5, 2026, main includes the SDK 58 upgrade and the December 4 foll
 Use [sprint status](../implementation-artifacts/sprint-status.yaml) for
 story acceptance and the [deployment guide](deployment-guide.md) for the active deploy paths.
 
+- [Step 129](#step-129-delete-my-account) records CC-8.17, in review.
+  Members delete their account and their data from the app or the website.
 - [Step 128](#step-128-review-and-save-imported-pieces) records CC-9.2, done in PR #367.
   Members check imported pieces before any of them enters the closet.
 - [Step 127](#step-127-style-my-closet-from-a-plain-request) records CC-9.1, done in PR #366.
@@ -18398,3 +18400,74 @@ Tests that cover this step:
   [native counterpart](../../apps/mobile/components/wardrobe/closet-import.test.tsx) cover the review.
 - [closet-import-review.spec.ts](../../playwright/tests/closet-import-review.spec.ts) covers one import
   with a partial failure, a retry and a cancel in the browser.
+
+## Step 129: Delete my account
+
+User/business impact:
+
+A member can leave whenever they choose, from the app or the website, and the data goes with them.
+Both app stores require this.
+
+Key takeaways:
+
+- Split the promise in two. One transaction takes the account out of view at once. A worker does the
+  slow part in saved steps, so a crash repeats a step and never skips one.
+- Ask for proof at the moment of the act. The API reads when the emailed code was entered from the
+  signed token, and a refreshed token keeps the old time.
+- Let the client name the request. The session dies before the answer arrives, so a lost answer can
+  be looked up only by a reference the device already holds.
+- Record a file's key before its row goes. After that, the row is the only thing that knew the file.
+- Test a deletion with a neighbour. Every destructive case seeds a second member whose rows and
+  files must survive.
+- Scan by column type. The final check reads every text and JSON column in the schema, so a table
+  added later is covered without a change to the test.
+
+Story/Task mapping:
+
+CC-8.17 Delete my account (in review).
+
+Story reference:
+
+[CC-8.17 Delete my account](../implementation-artifacts/spec-8-17-delete-my-account.md).
+
+Cross-links:
+
+[Step 104, email signup](#step-104-email-signup-and-database-identity-safety) binds the identity this
+step deletes. The [deployment guide](deployment-guide.md#story-817-account-deletion) holds the
+operator steps and the runbook.
+
+Sequence to follow:
+
+1. Read the numbers in the policy file: 10 minutes, 7 days, five failures.
+2. Follow `AccountDeletionService` from the code check to the committed request.
+3. Follow `AccountDeletionProcessor.run` through its five steps, and find what each one waits for.
+4. Read `submitAccountDeletion` for how a client treats an answer that never came.
+5. Open the web screen, then the native one, and find what keeps the final screen up after sign-out.
+
+Task owner map:
+
+- Policy: [account-deletion.policy.ts](../../apps/api/src/modules/account-deletion/account-deletion.policy.ts).
+- Acceptance: [account-deletion.service.ts](../../apps/api/src/modules/account-deletion/account-deletion.service.ts).
+- Worker steps:
+  [account-deletion.processor.ts](../../apps/api/src/modules/account-deletion/account-deletion.processor.ts).
+- Shared client calls: [account-deletion-client.ts](../../packages/api-client/src/account-deletion-client.ts).
+- Shared copy in ten locales: [strings.ts](../../packages/utils/src/account-deletion/strings.ts).
+- Web screen: [account-deletion.tsx](../../apps/web/src/app/components/account-deletion.tsx).
+- Native screen:
+  [account-deletion-screen.tsx](../../apps/mobile/src/features/settings/account-deletion-screen.tsx).
+
+Tests that cover this step:
+
+- [account-deletion.integration.spec.ts](../../apps/api/integration/account-deletion.integration.spec.ts)
+  covers acceptance, a crash after each step, holds, the second member and the full scan.
+- [account-deletion-schema.spec.ts](../../packages/db/test/account-deletion-schema.spec.ts) covers the
+  foreign keys and the audit triggers.
+- [account-deletion-client.spec.ts](../../packages/api-client/testing/account-deletion-client.spec.ts)
+  covers lost answers and refusals.
+- [account-deletion.test.tsx](../../apps/web/src/app/components/account-deletion.test.tsx) and its
+  [native counterpart](../../apps/mobile/src/features/settings/account-deletion-screen.test.tsx) cover
+  the screens.
+- [account-deletion-real-session.spec.ts](../../playwright/tests/account-deletion-real-session.spec.ts)
+  deletes a real account with a second device signed in, then signs up again.
+- [native-account-deletion.mjs](../../scripts/lib/native-account-deletion.mjs) runs the same journey on
+  a phone every night, on Android and iOS.
