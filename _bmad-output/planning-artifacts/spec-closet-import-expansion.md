@@ -51,6 +51,11 @@ Do not silently merge by brand, SKU, name, or color. Cancel, expiry, sign-out an
 switch clear previews; consent withdrawal invalidates affected drafts and prevents
 further processing. Return private no-store responses and reuse existing access controls.
 
+Before the first real source opens (security review of PRs #366 to #383, 2026-12-26), its story
+adds a per-member limit to review and confirm, and decides whether a member's own photo for a piece
+needs the check that refuses a photo of a person, as flat lay does. Only the test fixture source
+exists today, and production cannot open it.
+
 ## CI-1: import pieces from an outfit photo
 
 **First delivery:** a separate Closet Add entry, “From an outfit photo,” on web and native.

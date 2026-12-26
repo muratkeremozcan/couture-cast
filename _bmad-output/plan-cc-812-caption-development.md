@@ -3,7 +3,7 @@ title: 'CC-8.12 caption development and sealed selector'
 type: bugfix
 ticket: ''
 created: '2026-12-04'
-status: in-progress
+status: done
 baseline_revision: '7d44a6d8fe94f4912ca405bd5fca89dd1f60d93f'
 route: oneshot
 route_source: auto
@@ -61,6 +61,9 @@ CC-8.11's last image result remains 21 of 291 withheld, with a Wilson upper boun
 CC-8.10 AC4 remains pending a sealed release and fresh measurements.
 
 ## Plan Change Log
+
+- 2026-12-26: the owner dropped the independent holdout and the readiness re-run. The development
+  slice above is the delivered scope of CC-8.12.
 
 ## Review Triage Log
 
