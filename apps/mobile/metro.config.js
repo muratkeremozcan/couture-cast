@@ -15,4 +15,10 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   }
 }
 
+// Run a module when it is first used. Evaluating everything at launch kept every shared contract in
+// memory, and the engine in SDK 58 needs about 1.4 times the memory per object on iOS.
+config.transformer.getTransformOptions = async () => ({
+  transform: { experimentalImportSupport: true, inlineRequires: true },
+})
+
 module.exports = config

@@ -1,3 +1,4 @@
+import './zod-openapi'
 import { z } from 'zod'
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi'
 import { garmentSubtypeMatchesCategory } from '@couture/utils'

@@ -2,6 +2,7 @@
 // The controller, OpenAPI document, generated SDK and web console all derive from these schemas.
 // `moderationActionAvailability` is the single rule for what a viewer may do to a case: the detail
 // route lists it through `deriveAllowedActions` and the decision route enforces it.
+import './zod-openapi'
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi'
 import { z } from 'zod'
 import { communityModerationReasonCategories } from './community'

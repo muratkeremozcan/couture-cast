@@ -20,6 +20,7 @@
 // 4. No prices anywhere. Stripe Checkout and the stores render prices; a price
 //    crossing our wire would be integer minor units + ISO-4217, and today none
 //    does.
+import './zod-openapi'
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi'
 import { z } from 'zod'
 import {

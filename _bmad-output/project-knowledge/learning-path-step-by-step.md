@@ -6961,7 +6961,7 @@ Hard-won lessons from the implementation and code review of this story:
 9. **A plural bug hid behind a compatibility flag, and its fix exposed a runtime gap.**
    The stronger native tests showed "1 reactions", because mobile i18next ran with `compatibilityJSON: 'v3'` and ignored the shipped `_one` and `_other` keys.
    Removing that option made iOS and the first Android CI run fail on a missing `Intl.PluralRules`, since Hermes in Expo SDK 54 lacks it.
-   `apps/mobile/src/lib/intl-polyfills.ts` loads the FormatJS canonical-locales, locale and plural-rules polyfills in dependency order with data for all ten locales, and Babel needed the class-static-block transform for them.
+   `apps/mobile/src/lib/intl-polyfills.ts` first loaded the FormatJS canonical-locales, locale and plural-rules polyfills. Since 2026-12-26 it keeps only the FormatJS plural rules of the shipped languages, which saves about 1 MB of heap at launch.
 10. **Parent identity updates did not cascade.**
     CodeRabbit found the reaction foreign keys lacked `ON UPDATE CASCADE`.
     A database identity-update probe failed on the original keys, and `20261019110000_cascade_community_reaction_identities/migration.sql` adds the six cascades as a forward migration, leaving the applied migrations untouched.

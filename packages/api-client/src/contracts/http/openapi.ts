@@ -1,11 +1,7 @@
 // Step 13 step 3 owner: searchable owner anchor
 // Story 1.1 Task 5 step 2 owner: register `GET /api/v1/weather/{locationKey}` in `packages/api-client/src/contracts/http/openapi.ts`
-import {
-  OpenAPIRegistry,
-  OpenApiGeneratorV31,
-  extendZodWithOpenApi,
-} from '@asteasolutions/zod-to-openapi'
-import { z } from 'zod'
+import './zod-openapi'
+import { OpenAPIRegistry, OpenApiGeneratorV31 } from '@asteasolutions/zod-to-openapi'
 import { registerShareCardsContracts } from './share-cards'
 import { registerAlertsContracts } from './alerts'
 import { registerAuthContracts } from './auth'
@@ -73,8 +69,6 @@ function preserveNullableEnumValues(value: unknown): void {
 // Why this step matters:
 // this is the bridge from many local Zod schemas to one published API contract file that SDKs,
 // CI checks, and documentation tools can all consume consistently.
-extendZodWithOpenApi(z)
-
 export function createHttpOpenApiRegistry() {
   const registry = new OpenAPIRegistry()
 
