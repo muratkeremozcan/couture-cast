@@ -80,7 +80,7 @@ import {
 } from './ci/native-ios-maestro-driver.mjs'
 import {
   assertIosReadDenied,
-  shouldRetryIosSnapshot,
+  nativeFlowRecovery,
   assertOwnedStory68AppReset,
   restoreAndroidReverse,
   androidReversePorts,
@@ -614,9 +614,13 @@ function maestro(flow, env = {}, secret = '', attempt = 0) {
     failureDurationMs,
     flow
   )
-  const recoverSnapshot =
-    result.status !== 0 &&
-    shouldRetryIosSnapshot({ platform, attempt, log: snapshotLog, flow })
+  const recovery = nativeFlowRecovery({
+    platform,
+    attempt,
+    flow,
+    result,
+    driverLog: snapshotLog,
+  })
   // Every run's opener tap attempts, whatever its outcome, so a repeated tap is never hidden by a
   // failure, a deadline kill or a discarded snapshot attempt.
   recordIosOpenerTapAttempts({
@@ -624,9 +628,9 @@ function maestro(flow, env = {}, secret = '', attempt = 0) {
     flow,
     directory,
     progressLog: snapshotLog,
-    outcome: openerTapOutcome(result, recoverSnapshot),
+    outcome: openerTapOutcome(result, recovery === 'snapshot'),
   })
-  if (result.status !== 0 && !recoverSnapshot) {
+  if (result.status !== 0 && !recovery) {
     // A deadline kill leaves no failed-step screen; read it once more while the device lives.
     // The deadline, not the read's success, decides which screen is current (Codex RUNS-R5-01).
     const deadlineKilled = iosDeadlineKill(platform, result)
@@ -691,7 +695,15 @@ function maestro(flow, env = {}, secret = '', attempt = 0) {
     log,
     { mode: 0o600 }
   )
-  if (recoverSnapshot) return maestro(flow, env, secret, attempt + 1)
+  if (recovery === 'snapshot') return maestro(flow, env, secret, attempt + 1)
+  if (recovery === 'signin') {
+    console.log(
+      'Maestro lost its Android driver before the code request; asking once more.'
+    )
+    // The sign-in screen may still be open, so start again from the tabs.
+    maestro('maestro/story65/open-app.yaml')
+    return maestro(flow, env, secret, attempt + 1)
+  }
   if (result.status !== 0) throw nativeFlowError(successOutput)
   recordIosCommandTimings({
     platform,

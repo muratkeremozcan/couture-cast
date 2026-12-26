@@ -49,153 +49,99 @@ const hierarchy = {
   ],
 }
 
-describe('Android receiver return cursor', () => {
-  const device = { adb: '/owned/adb', device: 'emulator-5554' }
-  const seconds = '1796040000'
-  const deviceLine = (part, message, tag = 'ReactNativeJS', priority = 'I') =>
-    `${seconds}.${part} 12 34 ${priority} ${tag}: ${message}`
-  const markerLine = (part, marker, priority) =>
-    deviceLine(part, marker, 'CC68ReceiverCursor', priority)
+describe('Android receiver return trace', () => {
+  /** A device whose log stream writes into the file descriptor the reader hands it. */
+  function streamingDevice(t, { refuse = () => false } = {}) {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cc68-receiver-return-'))
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
+    const device = { adb: '/owned/adb', device: 'emulator-5554', directory }
+    const seen = { markers: [], killed: [] }
+    let fd
+    let filter
+    const emit = (message, tag = 'ReactNativeJS', priority = 'I') => {
+      if (filter?.test(message)) fs.writeSync(fd, `${priority}/${tag}: ${message}\n`)
+    }
+    const start = (binary, args, options) => {
+      Object.assign(seen, { binary, args })
+      fd = options.stdio[1]
+      filter = new RegExp(args[args.indexOf('-e') + 1])
+      return { on: () => undefined, kill: (signal) => seen.killed.push(signal) }
+    }
+    const execute = (binary, args) => {
+      const message = args.at(-1)
+      assert.equal(binary, device.adb)
+      assert.deepEqual(args, [
+        ...['-s', device.device, 'shell', 'log', '-p', 'i', '-t'],
+        ...['CC68ReceiverCursor', message],
+      ])
+      seen.markers.push(message)
+      if (refuse(message)) return { status: 1 }
+      emit(message, 'CC68ReceiverCursor')
+      return { status: 0, stdout: '' }
+    }
+    const follow = async () =>
+      (await helper()).followAndroidReceiverReturn(device, execute, start)
+    return { seen, emit, follow, directory }
+  }
 
-  test('grows the device log before it writes the marker, and goes on if that is refused', async () => {
-    const { captureAndroidReceiverReturnCursor } = await helper()
-    const calls = []
-    const cursor = captureAndroidReceiverReturnCursor(device, (_binary, args) => {
-      calls.push(args.slice(2))
-      if (args.includes('-G')) return { status: 1 }
-      return { status: 0, stdout: args.includes('date') ? seconds : '' }
-    })
-    assert.deepEqual(calls, [
-      ['logcat', '-b', 'all', '-G', '16M'],
-      ['shell', 'date', '+%s'],
-      ['shell', 'log', '-p', 'i', '-t', 'CC68ReceiverCursor', cursor.marker],
+  test('follows the live log, because Maestro clears it when a flow starts', async (t) => {
+    const { seen, follow, directory } = streamingDevice(t)
+    const stop = await follow()
+    const [marker] = seen.markers
+    assert.match(marker, /^[a-f0-9]{32}$/)
+    assert.equal(seen.binary, '/owned/adb')
+    // A dump (-d) reads only what the last clear left; the stream must stay open.
+    assert.deepEqual(seen.args, [
+      ...['-s', 'emulator-5554', 'logcat', '-b', 'main', '-T', '1', '-v', 'tag', '-e'],
+      `^(${marker}(-end)?|\\[cc68-presentation\\] (close|retire(:detail)?))$`,
+      ...['-s', 'CC68ReceiverCursor:I', 'ReactNativeJS:V'],
     ])
+    assert.deepEqual(seen.killed, [])
+    assert.deepEqual(await stop(), [])
+    assert.deepEqual(seen.markers, [marker, `${marker}-end`])
+    assert.deepEqual(seen.killed, ['SIGKILL'])
+    assert.deepEqual(fs.readdirSync(directory), [])
   })
 
-  test('distinguishes rotated or invalid markers from true producer silence', async () => {
-    const { captureAndroidReceiverReturnCursor, captureAndroidReceiverReturnTrace } =
-      await helper()
-    const capture = () =>
-      captureAndroidReceiverReturnCursor(device, (_binary, args) => ({
-        status: 0,
-        stdout: args.includes('date') ? `${seconds}\n` : '',
-      }))
-    const first = capture()
-    const second = capture()
-    assert.match(first.marker, /^[a-f0-9]{32}$/)
-    assert.match(second.marker, /^[a-f0-9]{32}$/)
-    assert.notEqual(second.marker, first.marker)
-    assert.equal(second.epoch, `${seconds}.000000`)
-
-    const marker = markerLine('000004', second.marker)
-    const retire = deviceLine('000005', '[cc68-presentation] retire:detail')
-    const trace = (lines) =>
-      captureAndroidReceiverReturnTrace(
-        device,
-        () => ({ status: 0, stdout: lines.join('\n') }),
-        second
-      )
-    const lost = 'unavailable:cursor-lost'
-    assert.equal(trace([markerLine('000002', first.marker), retire]), lost)
-    assert.equal(trace([markerLine('000004', second.marker, 'W'), retire]), lost)
-    assert.equal(trace([marker, retire, marker]), lost)
-    assert.deepEqual(trace([marker]), [])
-  })
-
-  test('emits only closed events in post-marker order when a filtered dump has noise', async () => {
-    const { captureAndroidReceiverReturnCursor, captureAndroidReceiverReturnTrace } =
-      await helper()
-    const cursor = captureAndroidReceiverReturnCursor(device, (_binary, args) => ({
-      status: 0,
-      stdout: args.includes('date') ? seconds : '',
-    }))
-    const event = (part, value, tag) =>
-      deviceLine(part, `[cc68-presentation] ${value}`, tag)
-    const raw = [
-      event('000003', 'retire'),
-      markerLine('000004', cursor.marker),
-      event('000004', 'retire'),
-      event('000003', 'retire'),
-      event('000005', 'close'),
-      event('000006', `retire ${personal}`),
-      event('000007', 'retire', 'CC68ReceiverCursor'),
-      event('000008', 'retire:detail'),
-      event('000009', 'retire'),
-    ]
-    const result = captureAndroidReceiverReturnTrace(
-      device,
-      () => ({ status: 0, stdout: raw.join('\n') }),
-      cursor
-    )
+  test('gives only the closed events of this attempt, in order', async (t) => {
+    const { seen, emit, follow } = streamingDevice(t)
+    const stop = await follow()
+    emit('[cc68-presentation] close')
+    emit(`[cc68-presentation] retire ${personal}`)
+    emit('[cc68-presentation] retire', 'CC68ReceiverCursor')
+    emit('[cc68-presentation] retire:detail')
+    emit('[cc68-presentation] retire', 'ReactNativeJS', 'W')
+    const result = await stop()
     assert.deepEqual(result, ['close', 'retire:detail', 'retire'])
-    assert.ok(!JSON.stringify(result).includes(cursor.marker))
+    assert.ok(!JSON.stringify(result).includes(seen.markers[0]))
     assert.ok(!JSON.stringify(result).includes(personal))
   })
 
-  test('rejects cursor transport errors and foreign device or adb without extra commands', async () => {
-    const { captureAndroidReceiverReturnCursor, captureAndroidReceiverReturnTrace } =
-      await helper()
-    const forbid = () => assert.fail('unexpected adb call')
-    const invalid = captureAndroidReceiverReturnCursor(device, (_binary, args) => {
-      if (args.includes('-G')) return { status: 1 }
-      assert.deepEqual(args, ['-s', device.device, 'shell', 'date', '+%s'])
-      return { status: 0, stdout: personal }
-    })
-    assert.equal(
-      captureAndroidReceiverReturnTrace(device, forbid, invalid),
-      'unavailable:cursor-missing'
-    )
-    const noMarker = captureAndroidReceiverReturnCursor(device, (_binary, args) =>
-      args.includes('date') ? { status: 0, stdout: seconds } : { status: 1 }
-    )
-    assert.equal(
-      captureAndroidReceiverReturnTrace(device, forbid, noMarker),
-      'unavailable:cursor-missing'
-    )
-    const cursor = captureAndroidReceiverReturnCursor(device, (_binary, args) => ({
-      status: 0,
-      stdout: args.includes('date') ? seconds : '',
-    }))
-    for (const foreign of [{ device: 'emulator-5556' }, { adb: '/other/adb' }]) {
-      assert.equal(
-        captureAndroidReceiverReturnTrace({ ...device, ...foreign }, forbid, cursor),
-        'unavailable:cursor-missing'
-      )
+  test('names why there is no trace and still stops the stream', async (t) => {
+    const cases = [
+      ['unavailable:not-started', () => true],
+      ['unavailable:stream-lost', (message) => message.endsWith('-end')],
+    ]
+    for (const [reason, refuse] of cases) {
+      const { seen, emit, follow, directory } = streamingDevice(t, { refuse })
+      const stop = await follow()
+      emit('[cc68-presentation] retire:detail')
+      assert.equal(await stop(), reason)
+      assert.deepEqual(seen.killed, ['SIGKILL'])
+      assert.deepEqual(fs.readdirSync(directory), [])
     }
-    assert.equal(
-      captureAndroidReceiverReturnTrace(
-        device,
-        () => ({ status: 1, stdout: personal }),
-        cursor
-      ),
-      'unavailable:read-failed'
-    )
   })
 
-  test('counts malformed rows toward the 600-record limit and skips buffer dividers', async () => {
-    const { captureAndroidReceiverReturnCursor, captureAndroidReceiverReturnTrace } =
-      await helper()
-    const cursor = captureAndroidReceiverReturnCursor(device, (_binary, args) => ({
-      status: 0,
-      stdout: args.includes('date') ? seconds : '',
-    }))
-    const trace = (malformed) =>
-      captureAndroidReceiverReturnTrace(
-        device,
-        () => ({
-          status: 0,
-          stdout: [
-            '--------- beginning of main',
-            markerLine('000004', cursor.marker),
-            deviceLine('000005', '[cc68-presentation] retire:detail'),
-            ...Array(malformed).fill(personal),
-            '',
-          ].join('\n'),
-        }),
-        cursor
-      )
-    assert.deepEqual(trace(597), ['retire:detail'])
-    assert.equal(trace(598), 'unavailable:too-many-records')
+  test('refuses a trace of 600 records or more', async (t) => {
+    for (const [records, expected] of [
+      [599, Array(24).fill('retire')],
+      [600, 'unavailable:too-many-records'],
+    ]) {
+      const { emit, follow } = streamingDevice(t)
+      const stop = await follow()
+      for (let at = 0; at < records; at++) emit('[cc68-presentation] retire')
+      assert.deepEqual(await stop(), expected)
+    }
   })
 })
 
@@ -236,7 +182,7 @@ function invokeMaestro(t, capture, readAndroidReceiverReturnShape) {
       stdout: 'maestro.MaestroException$ElementNotFound',
       stderr: '',
     }),
-    shouldRetryIosSnapshot: () => false,
+    nativeFlowRecovery: () => null,
     flowTimeoutMs: () => 120_000,
     appId: 'com.couturecast.story68',
     spawnIosFlow: capture,

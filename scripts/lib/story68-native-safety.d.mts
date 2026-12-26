@@ -41,3 +41,16 @@ export function shouldRetryIosSnapshot(input: {
   log: string
   flow: string
 }): boolean
+export function shouldRetryAndroidSigninRequest(input: {
+  platform: string
+  attempt: number
+  log: string
+  flow: string
+}): boolean
+export function nativeFlowRecovery(input: {
+  platform: string
+  attempt: number
+  flow: string
+  result: { status: number | null; stdout?: string; stderr?: string }
+  driverLog: string
+}): 'snapshot' | 'signin' | null

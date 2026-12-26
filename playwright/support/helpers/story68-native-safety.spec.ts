@@ -3,6 +3,8 @@ import { parse } from 'yaml'
 import { describe, expect, it, vi } from 'vitest'
 import {
   assertIosReadDenied,
+  nativeFlowRecovery,
+  shouldRetryAndroidSigninRequest,
   shouldRetryIosSnapshot,
   assertOwnedStory68AppReset,
   restoreAndroidReverse,
@@ -183,6 +185,67 @@ describe('assertIosReadDenied', () => {
       expect(() => assertIosReadDenied(state, true)).toThrow(
         'ios_read_denied_add_only_evidence_required'
       )
+  })
+})
+
+describe('shouldRetryAndroidSigninRequest', () => {
+  const lost = {
+    platform: 'android',
+    attempt: 0,
+    log: 'io.grpc.StatusRuntimeException: DEADLINE_EXCEEDED',
+    flow: 'maestro/story65/signin-request.yaml',
+  }
+
+  it('repeats the code request once when Maestro lost its driver', () => {
+    expect(shouldRetryAndroidSigninRequest(lost)).toBe(true)
+  })
+
+  it.each([
+    ['a second loss', { attempt: 1 }],
+    ['iOS', { platform: 'ios' }],
+    ['a flow that already used its code', { flow: 'maestro/story65/signin-verify.yaml' }],
+    ['a failed assertion', { log: `${lost.log}\nAssertion is false: Code sent` }],
+    ['a failure with the driver alive', { log: '[ERROR] CommandFailed: null' }],
+  ])('fails on %s', (_name, change) => {
+    expect(shouldRetryAndroidSigninRequest({ ...lost, ...change })).toBe(false)
+  })
+})
+
+describe('nativeFlowRecovery', () => {
+  const signin = {
+    platform: 'android',
+    attempt: 0,
+    flow: 'maestro/story65/signin-request.yaml',
+    result: { status: 1, stderr: 'io.grpc.StatusRuntimeException: DEADLINE_EXCEEDED' },
+    driverLog: '',
+  }
+
+  it('reads the lost driver from the output of the flow as well as its log', () => {
+    expect(nativeFlowRecovery(signin)).toBe('signin')
+    expect(
+      nativeFlowRecovery({
+        ...signin,
+        result: { status: 1 },
+        driverLog: signin.result.stderr,
+      })
+    ).toBe('signin')
+  })
+
+  it('names the iOS snapshot retry, and recovers neither a pass nor a real failure', () => {
+    expect(
+      nativeFlowRecovery({
+        ...signin,
+        platform: 'ios',
+        flow: 'maestro/story68/open-post.yaml',
+        result: { status: 1 },
+        driverLog:
+          'Snapshot failure while getting view hierarchy. Error: Error getting element frame kAXErrorInvalidUIElement',
+      })
+    ).toBe('snapshot')
+    expect(
+      nativeFlowRecovery({ ...signin, result: { ...signin.result, status: 0 } })
+    ).toBeNull()
+    expect(nativeFlowRecovery({ ...signin, result: { status: 1 } })).toBeNull()
   })
 })
 
