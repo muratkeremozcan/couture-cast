@@ -3,6 +3,7 @@
 // Story 8.17 test owner: account deletion on real Postgres (criteria 3 and 5 to 13), with the clock
 // injected and doubles only for Supabase Auth, both buckets and both billing processors.
 import { randomUUID } from 'node:crypto'
+import { Logger } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import {
   afterAll,
@@ -15,6 +16,7 @@ import {
   vi,
 } from 'vitest'
 import { AccountDeletionProcessor } from '../src/modules/account-deletion/account-deletion.processor.js'
+import type * as PinoConfig from '../src/logger/pino.config.js'
 import { DELETION_STEPS } from '../src/modules/account-deletion/account-deletion.policy.js'
 import {
   columnsNaming,
@@ -31,6 +33,22 @@ import { scanForIdentity } from './helpers/moderation-history-seed.js'
 import { withPrivacyGuards } from './helpers/privacy-guards.js'
 
 vi.setConfig({ testTimeout: 120_000 })
+
+/** Everything the API and the worker log, from Pino and from Nest. */
+const { logged } = vi.hoisted(() => ({ logged: [] as string[] }))
+vi.mock('../src/logger/pino.config.js', async (importOriginal) => {
+  const original = await importOriginal<typeof PinoConfig>()
+  const destination = { write: (line: string) => void logged.push(line) }
+  return {
+    ...original,
+    createBaseLogger: () => original.createBaseLogger({ destination }),
+  }
+})
+Logger.overrideLogger({
+  log: (...parts: unknown[]) => void logged.push(JSON.stringify(parts)),
+  warn: (...parts: unknown[]) => void logged.push(JSON.stringify(parts)),
+  error: (...parts: unknown[]) => void logged.push(JSON.stringify(parts)),
+})
 
 const database = isolatedCommunityDatabase()
 const prisma = new PrismaClient({ datasources: { db: { url: database.url } } })
@@ -273,8 +291,14 @@ describe('finishing a deletion (criteria 5, 8, 10 and 12)', () => {
   it('[8.17-INT-10] leaves the member only where criterion 8 allows, and a second member untouched', async () => {
     const [member, bystander] = [await seed('leaving'), await seed('staying')]
     const before = await snapshotOf(bystander)
+    logged.length = 0
     const reference = await accept(member)
     expect(await finish()).toMatchObject({ completed: 1, failed: 0 })
+
+    const journal = logged.join('')
+    expect(journal).toContain('account_deletion_billing_erased')
+    for (const name of [member.userId, member.authUserId, member.address, reference])
+      expect(journal).not.toContain(name)
 
     expect(await prisma.user.findUnique({ where: { id: member.userId } })).toBeNull()
     expect(await requestOf(reference)).toMatchObject({
@@ -291,6 +315,8 @@ describe('finishing a deletion (criteria 5, 8, 10 and 12)', () => {
       member.alias,
       member.planted,
       member.authUserId,
+      member.stripeSubscriptionId,
+      member.cooldownKey,
     ])
     expect(hits).toEqual(['AuditLog.event_data', 'AuditLog.user_id'])
     expect(
@@ -333,6 +359,18 @@ describe('finishing a deletion (criteria 5, 8, 10 and 12)', () => {
     })
     expect(shared.payload).toEqual({ members: [member.otherId], second: member.otherId })
     expect(await prisma.eventEnvelope.count({ where: { id: member.ownEventId } })).toBe(0)
+
+    // The member's own rows about two people: without their owner, and with nothing they wrote.
+    expect(
+      await prisma.eventEnvelope.findUniqueOrThrow({
+        where: { id: member.ownSharedEventId },
+      })
+    ).toMatchObject({ user_id: null, payload: { guardianId: member.otherId, count: 2 } })
+    expect(
+      await prisma.telemetryEvent.findUniqueOrThrow({
+        where: { id: member.ownSharedTelemetryId },
+      })
+    ).toMatchObject({ user_id: null, properties: { second: member.otherId } })
   })
 
   it('[8.17-INT-12] keeps the teen of a deleted guardian and the guardian of a deleted teen', async () => {
@@ -523,7 +561,140 @@ describe('a garment under legal hold (criterion 11)', () => {
   })
 })
 
+describe('a hold released once storage was settled (criteria 10 and 11)', () => {
+  it.each(['before the worker starts again', 'while the worker finishes'] as const)(
+    '[8.17-INT-24] keeps the account while the photo is still owed: %s',
+    async (moment) => {
+      const member = await seed('released')
+      await prisma.garmentItem.update({
+        where: { id: member.garmentId },
+        data: { retention_status: 'legal_hold' },
+      })
+      const reference = await accept(member)
+      await h.processor.run(REQUESTED_AT)
+      await h.sweepCommunity(after(70.5))
+      await h.sweepCommunity(after(70.8))
+      const release = async () => {
+        await prisma.garmentItem.update({
+          where: { id: member.garmentId },
+          data: { retention_status: 'active' },
+        })
+        h.bucket.brokenFor = member.userId
+        await h.retention.purgeExpiredAndDeletedGarments()
+      }
+      // The account step is saved, and then the worker stops or the release overtakes it.
+      const client = prisma.$extends({
+        query: {
+          accountDeletionRequest: {
+            async updateMany({ args, query }) {
+              const saved = await query(args)
+              if (args.data.step !== 'account') return saved
+              await release()
+              if (moment === 'before the worker starts again')
+                throw new Error('process stopped')
+              return saved
+            },
+          },
+        },
+      }) as unknown as PrismaClient
+      await new AccountDeletionProcessor({ ...h.deps, prisma: client }).run(SETTLED)
+      await h.processor.run(after(72))
+
+      expect(await h.bucket.listMemberObjects(member.userId)).toEqual([
+        member.keys.garment,
+      ])
+      expect(await requestOf(reference)).toMatchObject({
+        user_id: member.userId,
+        completed_at: null,
+      })
+      expect(
+        await prisma.wardrobeObjectDeletion.count({
+          where: { object_path: member.keys.garment },
+        })
+      ).toBe(1)
+
+      h.bucket.brokenFor = undefined
+      await h.retention.drainDeletions(new Date(Date.now() + 30 * 24 * HOUR_MS))
+      await h.processor.run(after(100))
+      expect(await requestOf(reference)).toMatchObject({ state: 'complete' })
+      expect(await h.bucket.listMemberObjects(member.userId)).toEqual([])
+    }
+  )
+
+  it('[8.17-INT-25] gives the last transaction a minute, like the one that deletes the rows', async () => {
+    const member = await seed('large')
+    await accept(member)
+    const timeouts: (number | undefined)[] = []
+    const client = new Proxy(prisma, {
+      get(target, name) {
+        const value: unknown = Reflect.get(target, name, target)
+        if (name !== '$transaction') return value
+        return (work: never, options?: { timeout?: number }) => {
+          timeouts.push(options?.timeout)
+          return target.$transaction(work, options)
+        }
+      },
+    })
+    await finish(new AccountDeletionProcessor({ ...h.deps, prisma: client }))
+    expect(await prisma.user.count({ where: { id: member.userId } })).toBe(0)
+    expect(timeouts.at(-1)).toBe(60_000)
+  })
+})
+
 describe('retries (criterion 13)', () => {
+  it('[8.17-INT-26] counts a photo that cannot be removed as a failure, and reports it as stuck', async () => {
+    const [stuck, fine] = [await seed('unremovable'), await seed('removable')]
+    const [stuckReference, fineReference] = [await accept(stuck), await accept(fine)]
+    h.bucket.brokenFor = stuck.userId
+    logged.length = 0
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      const { next_attempt_at } = await requestOf(stuckReference)
+      expect(await h.processor.run(next_attempt_at)).toMatchObject({ failed: 1 })
+      expect(await requestOf(stuckReference)).toMatchObject({
+        step: 'storage',
+        attempts: attempt,
+        last_error_class: 'ObjectRemovalFailedError',
+      })
+    }
+    expect(logged.filter((line) => line.includes('account_deletion_stuck'))).toHaveLength(
+      1
+    )
+    expect(await requestOf(fineReference)).toMatchObject({
+      attempts: 0,
+      last_error_class: null,
+    })
+
+    h.bucket.brokenFor = undefined
+    await h.retention.drainDeletions(new Date(Date.now() + 30 * 24 * HOUR_MS))
+    await h.processor.run(after(48))
+    expect(await requestOf(stuckReference)).toMatchObject({
+      attempts: 0,
+      last_error_class: null,
+    })
+  })
+
+  it('[8.17-INT-27] stops taking requests when its time is up and starts with the rest next time', async () => {
+    const references = [await accept(await seed('one')), await accept(await seed('two'))]
+    let clock = 0
+    const processor = new AccountDeletionProcessor({
+      ...h.deps,
+      clock: () => clock,
+      entitlements: {
+        eraseProcessorData: () => {
+          clock += 60 * 60_000
+          return Promise.resolve()
+        },
+      },
+    })
+    const steps = async () =>
+      Promise.all(references.map(async (reference) => (await requestOf(reference)).step))
+    await processor.run(REQUESTED_AT)
+    expect((await steps()).filter((step) => step === 'billing')).toHaveLength(1)
+    // The first one is due again too, and the one that was left goes ahead of it.
+    await processor.run(after(1))
+    expect(await steps()).toEqual(['storage', 'storage'])
+  })
+
   it('[8.17-INT-21] backs off a failing request, records why, and still finishes another', async () => {
     const [stuck, fine] = [await seed('stuck'), await seed('fine')]
     const stuckReference = await accept(stuck)

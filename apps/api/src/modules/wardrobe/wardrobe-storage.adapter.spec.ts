@@ -7,6 +7,7 @@
 import { ConflictException, ServiceUnavailableException } from '@nestjs/common'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  MAINTENANCE_CALL_TIMEOUT_MS,
   SupabaseWardrobeStorageAdapter,
   wardrobeStorageLogger,
 } from './wardrobe-storage.adapter'
@@ -81,6 +82,39 @@ describe('SupabaseWardrobeStorageAdapter', () => {
   it('no-ops remove when empty array provided', async () => {
     const adapter = new SupabaseWardrobeStorageAdapter()
     await expect(adapter.remove([])).resolves.toBeUndefined()
+  })
+
+  it('[8.17-UNIT-41] gives up on a listing and a removal that storage never answers', async () => {
+    vi.stubEnv('SUPABASE_URL', 'https://wardrobe.supabase.co')
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service-role-key')
+    const never = new Promise<never>(() => undefined)
+    supabaseMocks.bucket.remove.mockReturnValue(never)
+    supabaseMocks.bucket.listV2.mockResolvedValue({
+      data: { objects: [], hasNext: false },
+      error: null,
+    })
+    const expiry = vi.spyOn(AbortSignal, 'timeout')
+    const adapter = new SupabaseWardrobeStorageAdapter()
+
+    await adapter.listMemberObjects('member-1')
+    expect(expiry).toHaveBeenCalledWith(MAINTENANCE_CALL_TIMEOUT_MS)
+    for (const [, parameters] of supabaseMocks.bucket.listV2.mock.calls as [
+      unknown,
+      { signal: AbortSignal },
+    ][])
+      expect(expiry).toHaveReturnedWith(parameters.signal)
+    expiry.mockRestore()
+
+    vi.useFakeTimers()
+    try {
+      const removal = expect(adapter.remove(['a.jpg'])).rejects.toThrow(
+        ServiceUnavailableException
+      )
+      await vi.advanceTimersByTimeAsync(MAINTENANCE_CALL_TIMEOUT_MS)
+      await removal
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('uses the private wardrobe bucket when storage credentials are configured', async () => {

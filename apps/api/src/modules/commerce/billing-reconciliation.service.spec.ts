@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { PrismaClient } from '@prisma/client'
 import type { TelemetryService } from '../telemetry/telemetry.service.js'
 import type { PremiumEntitlementService } from './premium-entitlement.service.js'
 import { BillingReconciliationService } from './billing-reconciliation.service.js'
+import { withOpenBilling } from '../../testing/open-member-billing.js'
 import {
   FakeRevenueCatClient,
   RevenueCatRequestError,
@@ -20,7 +20,7 @@ import {
 describe('BillingReconciliationService', () => {
   const billingEvent = { findMany: vi.fn(), update: vi.fn() }
   const premiumEntitlement = { findMany: vi.fn(), updateMany: vi.fn() }
-  const prisma = { billingEvent, premiumEntitlement } as unknown as PrismaClient
+  const prisma = withOpenBilling({ billingEvent, premiumEntitlement })
   const entitlements = { applyLedgerSnapshot: vi.fn() }
   const telemetry = { captureEvent: vi.fn() }
   let ledger: FakeRevenueCatClient

@@ -92,6 +92,30 @@ export const wardrobeStorageLogger = createBaseLogger().child({
   feature: 'wardrobe-storage',
 })
 
+/**
+ * How long a listing or a removal may take. Both run in the worker's one maintenance chain, and a
+ * removal also holds row locks, so a storage service that never answers must not hold them up.
+ */
+export const MAINTENANCE_CALL_TIMEOUT_MS = 15_000
+
+/** The storage client takes no signal for a removal. A late one still removes what it was asked to. */
+async function answeredInTime<T extends { error: StorageError | null }>(
+  call: Promise<T>
+): Promise<T | { error: StorageError }> {
+  let timer: NodeJS.Timeout | undefined
+  const expired = new Promise<{ error: StorageError }>((resolve) => {
+    timer = setTimeout(
+      () => resolve({ error: { name: 'TimeoutError', message: 'no answer in time' } }),
+      MAINTENANCE_CALL_TIMEOUT_MS
+    )
+  })
+  try {
+    return await Promise.race([call, expired])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 type StorageError = { message?: string; name?: string; statusCode?: string | number }
 
 /** The largest storage error body this adapter reads; error bodies are a few hundred bytes. */
@@ -451,11 +475,10 @@ export class SupabaseWardrobeStorageAdapter implements WardrobeStorage {
       const prefix = `${folder}/${userId}/`
       let cursor: string | undefined
       do {
-        const { data, error } = await this.storage().listV2({
-          prefix,
-          limit: MEMBER_LIST_PAGE_SIZE,
-          ...(cursor ? { cursor } : {}),
-        })
+        const { data, error } = await this.storage().listV2(
+          { prefix, limit: MEMBER_LIST_PAGE_SIZE, ...(cursor ? { cursor } : {}) },
+          { signal: AbortSignal.timeout(MAINTENANCE_CALL_TIMEOUT_MS) }
+        )
         if (error || !data) throw storageUnavailable('list_member', error)
         for (const entry of data.objects) {
           const objectPath = entry.key ?? entry.name
@@ -482,7 +505,7 @@ export class SupabaseWardrobeStorageAdapter implements WardrobeStorage {
     if (objectPaths.length === 0) {
       return
     }
-    const { error } = await this.storage().remove(objectPaths)
+    const { error } = await answeredInTime(this.storage().remove(objectPaths))
     if (error) {
       throw storageUnavailable('remove', error)
     }

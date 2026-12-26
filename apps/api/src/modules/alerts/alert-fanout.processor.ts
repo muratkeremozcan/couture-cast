@@ -247,6 +247,10 @@ export class AlertFanoutProcessor {
         ),
         tokens
       )
+      // Every device was unregistered while the message waited: nothing failed, and a retry of this
+      // job would find no device either.
+      if (dispatch.withdrawnTokens.length === tokenCount)
+        return emptyPushResult('suppressed', 'no_push_tokens')
       const successfulTicketCount = dispatch.tickets.filter(
         (ticket) => ticket.status === 'ok'
       ).length

@@ -29,6 +29,12 @@ export function deletionBackoffMs(attempts: number): number {
   return Math.min(MAX_BACKOFF_MS, BASE_BACKOFF_MS * 2 ** Math.max(0, attempts - 1))
 }
 
+/**
+ * When a run stops taking requests. It shares one chain with the wardrobe purge and drain, and its
+ * lock lasts 13 minutes. What is left is the oldest work of the next run.
+ */
+export const DELETION_RUN_BUDGET_MS = 8 * MINUTE_MS
+
 /** Billing comes before the content because it reads the customer mapping. */
 export const DELETION_STEPS = [
   'identity',
@@ -42,6 +48,8 @@ export const DELETION_STEPS = [
 /** An address nobody can sign in with (`.invalid` never resolves) and that names nobody. */
 export const placeholderAddress = (requestId: string) =>
   `deleted-${requestId}@deleted.invalid`
+export const isPlaceholderAddress = (address: string) =>
+  address.endsWith('@deleted.invalid')
 
 /** What the holder of the private link may see: a state and dates. */
 export function toDeletionStatus(

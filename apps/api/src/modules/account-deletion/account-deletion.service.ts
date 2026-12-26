@@ -5,6 +5,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common'
 import { Prisma, PrismaClient, type AccountDeletionRequest } from '@prisma/client'
 import { randomUUID } from 'node:crypto'
@@ -28,9 +29,20 @@ import {
   placeholderAddress,
   toDeletionStatus,
 } from './account-deletion.policy.js'
-import { removeAddressMentions } from './account-deletion-mentions.js'
+import {
+  findAddressMentions,
+  removeAddressMentions,
+  type AddressMentions,
+} from './account-deletion-mentions.js'
 
 type Member = Extract<AccountDeletionIdentity, { kind: 'member' }>
+
+type AccountRow = { email: string; auth_user_id: string | null }
+
+/** Whether the row still belongs to the identity that entered the code, by binding and address. */
+const stillOwns = (row: AccountRow, { authUserId, address }: Member) =>
+  (row.auth_user_id === null || row.auth_user_id === authUserId) &&
+  (address === null || row.email.toLowerCase() === address)
 
 const referenceRefused = () =>
   new ConflictException('This reference cannot be used. Send a new one.')
@@ -90,11 +102,19 @@ export class AccountDeletionService {
         message: 'Enter a new emailed code to delete this account.',
       })
 
+    // Reads every queued mail, so it runs before the transaction, whose time is short.
+    const account = await this.prisma.user.findUnique({
+      where: { id: caller.userId },
+      select: { email: true },
+    })
+    if (!account) throw new UnauthorizedException('Invalid access token')
+    const mail = await findAddressMentions(this.prisma, account.email)
+
     let request: AccountDeletionRequest | undefined
     await this.community.requestAccountContentErasure(caller.userId, undefined, {
       requestedAt: now,
       within: async (tx) => {
-        request = await this.accept(tx, caller, reference, now)
+        request = await this.accept(tx, caller, mail, reference, now)
       },
     })
     if (!request) throw new Error('Account deletion was not recorded')
@@ -116,19 +136,25 @@ export class AccountDeletionService {
   /** Runs inside the erasure transaction, which holds this member's locks and privacy guard. */
   private async accept(
     tx: Prisma.TransactionClient,
-    { userId, authUserId }: Member,
+    caller: Member,
+    mail: AddressMentions,
     reference: string,
     now: Date
   ): Promise<AccountDeletionRequest> {
+    const { userId, authUserId } = caller
     const existing = await tx.accountDeletionRequest.findUnique({
       where: { user_id: userId },
     })
-    if (existing) return existing
-    const user = await tx.user.findUniqueOrThrow({
-      where: { id: userId },
-      select: { email: true },
-    })
-    // The lock signup takes, so an account for this address is created before or after, never during.
+    if (existing?.auth_user_id === authUserId) return existing
+    // The lookup ran before this transaction. The row is locked and checked again here, so the
+    // account that goes is the one whose owner entered the code.
+    const [user] = await tx.$queryRaw<
+      AccountRow[]
+    >`SELECT email, auth_user_id FROM "User" WHERE id = ${userId} FOR UPDATE`
+    if (existing || !user || !stillOwns(user, caller) || user.email !== mail.address)
+      throw new UnauthorizedException('Invalid access token')
+    // The lock signup and a guardian invitation take: an account for this address is created before
+    // or after, never during, and an invitation in flight commits before the sweep below.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('user_email:' || ${user.email.toLowerCase()}))`
 
     const request = await this.createRequest(tx, {
@@ -152,7 +178,7 @@ export class AccountDeletionService {
     await tx.pushToken.deleteMany({ where: { user_id: userId } })
     // Compared exactly: a case-insensitive Prisma filter is a LIKE, where `_` matches anything.
     await tx.$executeRaw`DELETE FROM "GuardianInvitation" WHERE lower(guardian_email) = lower(${user.email})`
-    await removeAddressMentions(tx, userId, user.email)
+    await removeAddressMentions(tx, mail)
     return request
   }
 

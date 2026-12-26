@@ -239,6 +239,9 @@ export class PremiumEntitlementService {
    * of `AccountDeletionProcessor` (Story 8.17) calls it for every deleted account and repeats it
    * after a partial failure, which succeeds when either processor has already forgotten the member.
    *
+   * The caller holds the member's billing lock ({@link withMemberBillingLock}) and logs the outcome
+   * under its own request id: a member who is being erased is not named in a log.
+   *
    * Deliberately NOT fail-open: a deletion flow must know erasure did not
    * happen, so failures propagate to the caller. Local rows are not touched
    * here — user deletion cascades `PremiumEntitlement`/`BillingCustomer` and
@@ -254,8 +257,6 @@ export class PremiumEntitlementService {
     if (billingCustomer) {
       await this.stripeBilling.deleteCustomer(billingCustomer.stripe_customer_id)
     }
-
-    this.logger.info({ userId }, 'Processor-side billing data erased')
   }
 
   /**

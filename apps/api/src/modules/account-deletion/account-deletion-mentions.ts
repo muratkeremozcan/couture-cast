@@ -4,15 +4,16 @@ import { Prisma } from '@prisma/client'
 type Tx = Prisma.TransactionClient
 type JsonTable = 'EventEnvelope' | 'telemetry_events' | 'JobFailure'
 
-const MENTION_TABLES: readonly {
-  table: JsonTable
-  column: string
-  ownerColumn: boolean
-}[] = [
+type MentionTable = { table: JsonTable; column: string; ownerColumn: boolean }
+
+const MENTION_TABLES: readonly MentionTable[] = [
   { table: 'EventEnvelope', column: 'payload', ownerColumn: true },
   { table: 'telemetry_events', column: 'properties', ownerColumn: true },
   { table: 'JobFailure', column: 'job_data', ownerColumn: false },
 ]
+
+/** Rows are read a batch at a time: one member can have many events. */
+const ROW_BATCH = 500
 
 type MentionRow = { id: string; owner: string | null; body: Prisma.JsonValue }
 
@@ -31,19 +32,20 @@ function strings(value: Prisma.JsonValue | undefined, found = new Set<string>())
 /** The JSON without any string `drop` matches: such a value, list entry or key goes. */
 export function withoutMentions(
   value: Prisma.JsonValue | undefined,
-  drop: (text: string) => boolean
+  drop: (text: string) => boolean,
+  dropKey = drop
 ): Prisma.JsonValue {
   if (Array.isArray(value))
     return value
       .filter((entry) => !(typeof entry === 'string' && drop(entry)))
-      .map((entry) => withoutMentions(entry, drop))
+      .map((entry) => withoutMentions(entry, drop, dropKey))
   if (value && typeof value === 'object')
     return Object.fromEntries(
       Object.entries(value)
         .filter(
-          ([key, entry]) => !drop(key) && !(typeof entry === 'string' && drop(entry))
+          ([key, entry]) => !dropKey(key) && !(typeof entry === 'string' && drop(entry))
         )
-        .map(([key, entry]) => [key, withoutMentions(entry, drop)])
+        .map(([key, entry]) => [key, withoutMentions(entry, drop, dropKey)])
     )
   return value ?? null
 }
@@ -60,66 +62,122 @@ async function rewrite(
 }
 
 /**
- * Removes the member's id from event, telemetry and failed-job JSON, matching whole strings only,
- * so an id that merely starts with this one never matches. A row that names nobody else goes. A
- * row that also belongs to or names another member stays, without this member's value.
+ * Removes the member from event, telemetry and failed-job rows: the rows they own, and the rows
+ * whose JSON names them. Ids match whole strings only, so one that merely starts with this one
+ * never matches. A row about nobody else goes. A row that belongs to or names another member stays
+ * for them, without this member's id. If this member owned it, it loses its owner and every text
+ * that does not name the other member, because whatever else it says is about this one.
  */
 export async function removeMemberMentions(tx: Tx, userId: string): Promise<void> {
-  const quoted = JSON.stringify(userId)
-  for (const { table, column, ownerColumn } of MENTION_TABLES) {
-    const rows = await tx.$queryRaw<MentionRow[]>`
-      SELECT id, ${ownerColumn ? Prisma.raw('user_id') : Prisma.raw('NULL::text')} AS owner,
-             ${Prisma.raw(`"${column}"`)} AS body
-        FROM ${Prisma.raw(`"${table}"`)}
-       WHERE position(${quoted} IN ${Prisma.raw(`"${column}"`)}::text) > 0`
-    if (rows.length === 0) continue
-
-    const named = new Map(rows.map((row) => [row.id, strings(row.body)]))
-    const candidates = new Set<string>()
-    for (const values of named.values())
-      for (const value of values) if (value !== userId) candidates.add(value)
-    const others = new Set(
-      (
-        await tx.$queryRaw<{ id: string }[]>`
-          SELECT id FROM "User" WHERE id = ANY(${[...candidates]}::text[])`
-      ).map((row) => row.id)
-    )
-
-    const alone: string[] = []
-    for (const row of rows) {
-      const ownedByOther = row.owner !== null && row.owner !== userId
-      const namesOther = [...(named.get(row.id) ?? [])].some((value) => others.has(value))
-      if (ownedByOther || namesOther)
-        await rewrite(
-          tx,
-          table,
-          column,
-          row.id,
-          withoutMentions(row.body, (text) => text === userId)
-        )
-      else alone.push(row.id)
+  for (const table of MENTION_TABLES)
+    for (let after = ''; ; ) {
+      const rows = await mentioningRows(tx, table, userId, after)
+      const last = rows.at(-1)
+      if (!last) break
+      after = last.id
+      await removeFromRows(tx, table, userId, rows)
     }
-    if (alone.length > 0)
-      await tx.$executeRaw`DELETE FROM ${Prisma.raw(`"${table}"`)} WHERE id = ANY(${alone}::text[])`
+}
+
+function mentioningRows(
+  tx: Tx,
+  { table, column, ownerColumn }: MentionTable,
+  userId: string,
+  after: string
+) {
+  const [name, body] = [Prisma.raw(`"${table}"`), Prisma.raw(`"${column}"`)]
+  const owner = ownerColumn ? Prisma.raw('user_id') : Prisma.raw('NULL::text')
+  return tx.$queryRaw<MentionRow[]>`
+    SELECT id, ${owner} AS owner, ${body} AS body FROM ${name}
+     WHERE id > ${after}
+       AND (${owner} = ${userId} OR position(${JSON.stringify(userId)} IN ${body}::text) > 0)
+     ORDER BY id LIMIT ${ROW_BATCH}`
+}
+
+async function removeFromRows(
+  tx: Tx,
+  { table, column, ownerColumn }: MentionTable,
+  userId: string,
+  rows: MentionRow[]
+): Promise<void> {
+  const named = new Map(rows.map((row) => [row.id, strings(row.body)]))
+  const candidates = new Set([...named.values()].flatMap((values) => [...values]))
+  candidates.delete(userId)
+  const others = new Set(
+    (
+      await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "User" WHERE id = ANY(${[...candidates]}::text[])`
+    ).map((row) => row.id)
+  )
+
+  const alone: string[] = []
+  for (const { id, owner, body } of rows) {
+    const owned = owner === userId
+    const aboutOther =
+      (owner !== null && !owned) ||
+      [...(named.get(id) ?? [])].some((value) => others.has(value))
+    if (!aboutOther) {
+      alone.push(id)
+      continue
+    }
+    const kept = owned
+      ? withoutMentions(
+          body,
+          (text) => !others.has(text),
+          (key) => key === userId
+        )
+      : withoutMentions(body, (text) => text === userId)
+    await rewrite(tx, table, column, id, kept)
+    if (owned && ownerColumn)
+      await tx.$executeRaw`UPDATE ${Prisma.raw(`"${table}"`)} SET user_id = NULL WHERE id = ${id}`
   }
+  if (alone.length > 0)
+    await tx.$executeRaw`DELETE FROM ${Prisma.raw(`"${table}"`)} WHERE id = ANY(${alone}::text[])`
 }
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
+/** The one place an address is written into JSON: mail queued about guardians and photos. */
+const MAIL_CHANNELS = [
+  'email.guardian-invitation',
+  'email.guardian-consent-confirmation',
+  'email.guardian-consent-revoked',
+  'email.guardian-consent-aged-out',
+  'email.guardian-silhouette-flag',
+]
+/** Longer than any transaction may run, so a row still being written during the search is newer. */
+const WRITE_MARGIN_MS = 5 * 60 * 1000
+
+/** The queued mail that names an address, as one search found it. */
+export type AddressMentions = { address: string; ids: string[]; since: Date }
+
+/** Searches all queued mail for the address. It can take a while, so it holds no lock. */
+export async function findAddressMentions(
+  db: Pick<Tx, '$queryRaw'>,
+  address: string
+): Promise<AddressMentions> {
+  const since = new Date(Date.now() - WRITE_MARGIN_MS)
+  const rows = await db.$queryRaw<{ id: string }[]>`
+    SELECT id FROM "EventEnvelope"
+     WHERE channel = ANY(${MAIL_CHANNELS}::text[])
+       AND position(lower(${address}) IN lower(payload::text)) > 0`
+  return { address, ids: rows.map((row) => row.id), since }
+}
+
 /**
- * Removes the member's address from other members' queued mail (guardian invitations, consent and
- * photo notices). It runs while the address is still known, and only over `email.*` channels, the
- * one place an address is written into JSON. A guardian link token carries the invited address in
+ * Removes the member's address from queued mail (guardian invitations, consent and photo
+ * notices), other members' included: from the rows the search found and from those written since.
+ * It runs while the address is still known. A guardian link token carries the invited address in
  * encoded form, so a row that names the address loses its link as well.
  */
 export async function removeAddressMentions(
   tx: Tx,
-  userId: string,
-  address: string
+  { address, ids, since }: AddressMentions
 ): Promise<void> {
-  const rows = await tx.$queryRaw<MentionRow[]>`
-    SELECT id, user_id AS owner, payload AS body FROM "EventEnvelope"
-     WHERE channel LIKE 'email.%' AND user_id IS DISTINCT FROM ${userId}
+  const rows = await tx.$queryRaw<{ id: string; body: Prisma.JsonValue }[]>`
+    SELECT id, payload AS body FROM "EventEnvelope"
+     WHERE (id = ANY(${ids}::text[]) OR created_at >= ${since})
+       AND channel = ANY(${MAIL_CHANNELS}::text[])
        AND position(lower(${address}) IN lower(payload::text)) > 0`
   // Bounded on both sides, so `ann@example.com` never matches inside `joann@example.com`.
   const named = new RegExp(`(?<![\\w.%+-])${escapeRegExp(address)}(?![\\w-]|\\.\\w)`, 'i')

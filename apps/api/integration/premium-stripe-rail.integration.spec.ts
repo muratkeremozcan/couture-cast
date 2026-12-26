@@ -635,6 +635,18 @@ describe('5.2 Stripe rail against real PostgreSQL and real HTTP', () => {
           forward_due: false,
           forwarded_at: null,
         })
+        const cancelled = {
+          ...fixture,
+          id: `evt_${randomUUID()}`,
+          type: 'customer.subscription.deleted',
+          data: { object: { id: 'sub_left', metadata: { userId: buyerId } } },
+        }
+        const body = JSON.stringify(cancelled)
+        expect((await postSigned(body, signStripePayload(body))).status).toBe(200)
+        expect(await billingEventOf(cancelled.id)).toMatchObject({
+          user_id: null,
+          payload: { stripeSubscriptionId: null },
+        })
       } finally {
         await prisma.accountDeletionRequest.delete({ where: { id: deletion.id } })
       }

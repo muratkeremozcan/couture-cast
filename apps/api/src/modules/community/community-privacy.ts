@@ -49,14 +49,14 @@ export async function forgetCommunitySubject(
  */
 export async function communityPrivacyTransaction<T>(
   prisma: PrismaClient,
-  work: (tx: Prisma.TransactionClient) => Promise<T>
+  work: (tx: Prisma.TransactionClient) => Promise<T>,
+  limits: { timeout: number; maxWait: number } = { timeout: 7000, maxWait: 1000 }
 ): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
       return await interactiveTransaction(prisma, work, {
         isolationLevel: 'ReadCommitted',
-        timeout: 7000,
-        maxWait: 1000,
+        ...limits,
       })
     } catch (error) {
       const code = error instanceof Prisma.PrismaClientKnownRequestError ? error.code : ''

@@ -252,4 +252,49 @@ describe('account deletion schema', { concurrent: false }, () => {
         rows.map((row) => row.mode).filter((mode) => mode.includes('Exclusive'))
       ).toEqual(['ShareUpdateExclusiveLock'])
     }))
+
+  it.each([
+    [
+      'the worker clears the member',
+      'UPDATE public."BillingEvent" SET "user_id" = NULL WHERE "user_id" = $1',
+    ],
+    ['the account row goes', 'DELETE FROM public."User" WHERE "id" = $1'],
+  ])(
+    '[8.17-DB-10] drops the Stripe references of a payment event when %s',
+    (_label, sql) =>
+      rolledBack(async (client) => {
+        const [member, other] = [
+          await insertUser(client, 'payer'),
+          await insertUser(client, 'other'),
+        ]
+        const payload = {
+          fetchToken: 'sub_1',
+          stripeSubscriptionId: 'sub_1',
+          productId: 'premium_monthly',
+        }
+        for (const userId of [member, other])
+          await client.query(
+            `INSERT INTO public."BillingEvent"
+             ("id", "provider", "external_event_id", "event_type", "user_id", "payload", "occurred_at")
+           VALUES ($1, 'stripe', $1, 'customer.subscription.created', $2, $3::jsonb, NOW())`,
+            [`event-${userId}`, userId, JSON.stringify(payload)]
+          )
+        await guard(client, [member])
+        await client.query(sql, [member])
+
+        const read = async (userId: string) => {
+          const { rows } = await client.query<{
+            user_id: string | null
+            payload: unknown
+          }>('SELECT "user_id", "payload" FROM public."BillingEvent" WHERE "id" = $1', [
+            `event-${userId}`,
+          ])
+          return rows
+        }
+        expect(await read(member)).toEqual([
+          { user_id: null, payload: { productId: 'premium_monthly' } },
+        ])
+        expect(await read(other)).toEqual([{ user_id: other, payload }])
+      })
+  )
 })

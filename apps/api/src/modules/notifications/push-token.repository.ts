@@ -94,6 +94,23 @@ export class PushTokenRepository {
     return records
   }
 
+  /** The tokens among these bindings that are still registered to the same owner, unchanged. */
+  async findCurrentTokens(bindings: CapturedPushBinding[]): Promise<Set<string>> {
+    if (!bindings.length) return new Set()
+    const rows = await this.prisma.pushToken.findMany({
+      where: {
+        OR: bindings.map((binding) => ({
+          id: binding.registrationId,
+          user_id: binding.ownerId,
+          binding_generation: binding.bindingGeneration,
+          token: binding.token,
+        })),
+      },
+      select: { token: true },
+    })
+    return new Set(rows.map((row) => row.token))
+  }
+
   async deleteBindings(bindings: CapturedPushBinding[]): Promise<number> {
     if (!bindings.length) return 0
     const owners = [...new Set(bindings.map((b) => b.ownerId))]

@@ -103,3 +103,34 @@ AS $$
   )
   WHERE NOT private.identity_deleted();
 $$;
+
+-- A payment event stays, without its member, after the account goes. The two references to the
+-- member's Stripe subscription would still point at them, so they go in the same update that clears
+-- the member, the foreign key's own SET NULL included. Everything else stays append-only.
+CREATE OR REPLACE FUNCTION private.block_billing_event_mutation()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF NEW."provider" IS DISTINCT FROM OLD."provider"
+     OR NEW."external_event_id" IS DISTINCT FROM OLD."external_event_id"
+     OR NEW."event_type" IS DISTINCT FROM OLD."event_type"
+     OR NEW."store" IS DISTINCT FROM OLD."store"
+     OR NEW."product_id" IS DISTINCT FROM OLD."product_id"
+     OR NEW."payload" IS DISTINCT FROM OLD."payload"
+     OR NEW."occurred_at" IS DISTINCT FROM OLD."occurred_at"
+     OR NEW."received_at" IS DISTINCT FROM OLD."received_at"
+     OR (NEW."user_id" IS DISTINCT FROM OLD."user_id" AND NEW."user_id" IS NOT NULL)
+  THEN
+    RAISE EXCEPTION 'BillingEvent rows are append-only; % of financial columns is not allowed', TG_OP
+      USING ERRCODE = '42501';
+  END IF;
+  IF OLD."user_id" IS NOT NULL AND NEW."user_id" IS NULL
+     AND jsonb_typeof(NEW."payload") = 'object'
+  THEN
+    NEW."payload" := NEW."payload" - 'fetchToken' - 'stripeSubscriptionId';
+  END IF;
+  RETURN NEW;
+END;
+$$;

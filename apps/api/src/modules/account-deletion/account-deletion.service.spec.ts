@@ -24,6 +24,7 @@ function noticeFor(entitlement: EntitlementView | null) {
           kind: 'member' as const,
           userId: 'member-1',
           authUserId: 'auth-1',
+          address: 'member@example.com',
           codeEnteredAt: null,
         }),
     },

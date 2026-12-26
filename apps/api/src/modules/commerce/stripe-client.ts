@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common'
 import Stripe from 'stripe'
 import { allowsTestOnlySecrets } from '../../config/runtime-environment.js'
 import type { SubscriptionPlan } from '../../contracts/http.js'
+import { BILLING_PROVIDER_TIMEOUT_MS } from './member-billing.js'
 
 /**
  * Story 5.2 Task 4: the OUTBOUND Stripe boundary, defined as an abstract seam
@@ -73,7 +74,13 @@ export class RealStripeBillingClient extends StripeBillingClient {
 
   constructor(secretKey: string) {
     super()
-    this.stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION })
+    this.stripe = new Stripe(secretKey, {
+      apiVersion: STRIPE_API_VERSION,
+      // The library waits 80 seconds and retries twice by default, longer than the member's
+      // billing lock and the account deletion worker may wait.
+      timeout: BILLING_PROVIDER_TIMEOUT_MS,
+      maxNetworkRetries: 1,
+    })
   }
 
   async createCustomer(userId: string): Promise<string> {
@@ -143,6 +150,8 @@ export class FakeStripeBillingClient extends StripeBillingClient {
   private failuresRemaining = 0
   /** Test hook: checkout sessions created so far, newest last. */
   readonly checkoutSessions: StripeCheckoutSessionInput[] = []
+  /** Test hook: the member behind each customer Stripe holds now. */
+  readonly customers = new Map<string, string>()
   /** Test hook: customer ids deleted so far. */
   readonly deletedCustomerIds: string[] = []
 
@@ -156,6 +165,7 @@ export class FakeStripeBillingClient extends StripeBillingClient {
     this.sessionSequence = 0
     this.failuresRemaining = 0
     this.checkoutSessions.length = 0
+    this.customers.clear()
     this.deletedCustomerIds.length = 0
   }
 
@@ -169,7 +179,9 @@ export class FakeStripeBillingClient extends StripeBillingClient {
   createCustomer(userId: string): Promise<string> {
     this.consumeFailure()
     this.customerSequence += 1
-    return Promise.resolve(`cus_test_${userId.slice(0, 12)}_${this.customerSequence}`)
+    const customerId = `cus_test_${userId.slice(0, 12)}_${this.customerSequence}`
+    this.customers.set(customerId, userId)
+    return Promise.resolve(customerId)
   }
 
   createCheckoutSession(
@@ -194,6 +206,7 @@ export class FakeStripeBillingClient extends StripeBillingClient {
 
   deleteCustomer(customerId: string): Promise<void> {
     this.consumeFailure()
+    this.customers.delete(customerId)
     this.deletedCustomerIds.push(customerId)
     return Promise.resolve()
   }

@@ -31,6 +31,8 @@ export const HOUR_MS = 60 * 60 * 1000
 export class InMemoryWardrobeBucket {
   readonly objects = new Set<string>()
   failures = 0
+  /** Removals of this member's objects always reject. */
+  brokenFor: string | undefined
 
   listMemberObjects(userId: string): Promise<string[]> {
     return Promise.resolve(
@@ -48,6 +50,8 @@ export class InMemoryWardrobeBucket {
   }
 
   remove(paths: string[]): Promise<void> {
+    if (this.brokenFor && paths.some((path) => path.includes(`/${this.brokenFor}/`)))
+      return Promise.reject(new Error('storage is down'))
     if (this.failures > 0) {
       this.failures -= 1
       return Promise.reject(new Error('storage is down'))
@@ -57,22 +61,44 @@ export class InMemoryWardrobeBucket {
   }
 }
 
+/** The billing doubles, able to stop right before a call that creates something there. */
+class StoppableRevenueCat extends FakeRevenueCatClient {
+  beforeCreate: () => Promise<void> = () => Promise.resolve()
+
+  override async getSubscriberEntitlement(userId: string) {
+    await this.beforeCreate()
+    return super.getSubscriberEntitlement(userId)
+  }
+  override async forwardStripeSubscription(userId: string, subscriptionId: string) {
+    await this.beforeCreate()
+    return super.forwardStripeSubscription(userId, subscriptionId)
+  }
+}
+class StoppableStripe extends FakeStripeBillingClient {
+  beforeCreate: () => Promise<void> = () => Promise.resolve()
+
+  override async createCustomer(userId: string) {
+    await this.beforeCreate()
+    return super.createCustomer(userId)
+  }
+}
+
 /** A session token as Auth signs it; `codeAt` is when its emailed code was entered. */
-export function sessionToken(codeAt: Date | null, method = 'otp'): string {
+export function sessionToken(codeAt: Date | null, method = 'otp', sub?: string): string {
   const amr = codeAt
     ? [{ method, timestamp: Math.floor(codeAt.getTime() / 1000) }]
     : [{ method: 'oauth', timestamp: Math.floor(Date.now() / 1000) }]
   const part = (value: unknown) =>
     Buffer.from(JSON.stringify(value)).toString('base64url')
-  return `${part({ alg: 'none' })}.${part({ amr, jti: randomUUID() })}.${part('signature')}`
+  return `${part({ alg: 'none' })}.${part({ amr, jti: randomUUID(), sub })}.${part('signature')}`
 }
 
 /** Every collaborator of one deletion. Postgres and the services on it are real. */
 export function deletionHarness(prisma: PrismaClient) {
   const bucket = new InMemoryWardrobeBucket()
   const communityStorage = new InMemoryCommunityStorage()
-  const revenueCat = new FakeRevenueCatClient()
-  const stripe = new FakeStripeBillingClient()
+  const revenueCat = new StoppableRevenueCat()
+  const stripe = new StoppableStripe()
   const sessions = new Map<string, { id: string; email: string; staffId?: string }>()
   const deletedIdentities: string[] = []
   const authAdmin = {
@@ -132,6 +158,7 @@ export function deletionHarness(prisma: PrismaClient) {
     authAdmin,
     authServer,
     bucket,
+    community,
     communityStorage,
     deletedIdentities,
     deps,
@@ -391,9 +418,28 @@ export async function seedWholeMember(
     data: { user_id: userId, token: `ExponentPushToken[${run}]`, permission: 'granted' },
   })
 
-  const [ownEvent, sharedEvent, invitationMail] = await Promise.all([
+  const cooldownKey = `weather-alert-fingerprint-${run}`
+  await prisma.alertCooldownReservation.create({
+    data: { deduplication_key: cooldownKey, next_eligible_at: at },
+  })
+  const [ownEvent, ownSharedEvent, sharedEvent, invitationMail] = await Promise.all([
     prisma.eventEnvelope.create({
-      data: { channel: 'alert:weather', user_id: userId, payload: { userId, planted } },
+      data: {
+        channel: 'alert:weather',
+        user_id: userId,
+        payload: { userId, planted },
+        alert_delivery_outbox: {
+          create: { deduplication_key: cooldownKey, reservation_started_at: at },
+        },
+      },
+    }),
+    // This member's own row, which names a second one as well.
+    prisma.eventEnvelope.create({
+      data: {
+        channel: 'email.guardian-consent-confirmation',
+        user_id: userId,
+        payload: { to: address, planted, teenId: userId, guardianId: other.id, count: 2 },
+      },
     }),
     // A batch row with no owner that names this member and a second one.
     prisma.eventEnvelope.create({
@@ -420,6 +466,12 @@ export async function seedWholeMember(
     data: [
       { user_id: userId, event_type: 'profile_completed', properties: { userId } },
       { user_id: null, event_type: 'orphaned', properties: { userId } },
+      {
+        id: `telemetry-shared-${run}`,
+        user_id: userId,
+        event_type: 'shared',
+        properties: { userId, planted, second: other.id },
+      },
     ],
   })
   await prisma.jobFailure.create({
@@ -491,7 +543,7 @@ export async function seedWholeMember(
       event_type: 'customer.subscription.created',
       user_id: userId,
       store: 'stripe',
-      payload: { fetchToken: `sub_${run}` },
+      payload: { fetchToken: `sub_${run}`, stripeSubscriptionId: `sub_${run}` },
       occurred_at: at,
       forward_due: true,
     },
@@ -530,6 +582,10 @@ export async function seedWholeMember(
     consentId: consent.id,
     receiptId: receipt.id,
     ownEventId: ownEvent.id,
+    ownSharedEventId: ownSharedEvent.id,
+    ownSharedTelemetryId: `telemetry-shared-${run}`,
+    cooldownKey,
+    stripeSubscriptionId: `sub_${run}`,
     sharedEventId: sharedEvent.id,
     invitationMailId: invitationMail.id,
     stripeCustomerId: `cus_${run}`,

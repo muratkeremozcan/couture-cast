@@ -33,7 +33,7 @@ describe('removeAddressMentions (Story 8.17)', () => {
       $queryRaw: vi.fn().mockResolvedValue([{ id: 'mail-1', owner: 'teen-1', body }]),
       $executeRaw,
     } as unknown as Prisma.TransactionClient
-    await removeAddressMentions(tx, 'member-1', address)
+    await removeAddressMentions(tx, { address, ids: ['mail-1'], since: new Date() })
     const call = $executeRaw.mock.calls[0] as unknown[] | undefined
     const written = call?.find((part) => typeof part === 'string' && part.startsWith('{'))
     return typeof written === 'string' ? (JSON.parse(written) as unknown) : undefined

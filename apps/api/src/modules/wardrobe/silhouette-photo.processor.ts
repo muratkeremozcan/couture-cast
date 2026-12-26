@@ -7,12 +7,13 @@ import type { SilhouettePhotoModerationEngine } from './silhouette-photo-moderat
 import type { WardrobeStorage } from './wardrobe-storage.adapter'
 import { isOwnSessionObject } from './wardrobe-upload-paths'
 import { interactiveTransaction } from '../../prisma/prisma-client.js'
+import { isPlaceholderAddress } from '../account-deletion/account-deletion.policy.js'
 import { resolveGuardianConsentPolicy } from '../auth/guardian-consent-policy.js'
 
 type ProcessableSilhouetteProfile = SilhouetteProfile & { my_form_object_path: string }
 
 type GuardianNotificationContext = {
-  guardianEmails: string[]
+  guardianIds: string[]
   teen: { email: string }
 }
 
@@ -157,7 +158,6 @@ export class SilhouettePhotoProcessor {
     }
     const activeConsents = await this.prisma.guardianConsent.findMany({
       where: { teen_id: profile.user_id, status: 'granted', revoked_at: null },
-      include: { guardian: true },
     })
     if (activeConsents.length === 0) {
       return null
@@ -168,7 +168,7 @@ export class SilhouettePhotoProcessor {
       return null
     }
 
-    return { guardianEmails: activeConsents.map((c) => c.guardian.email), teen }
+    return { guardianIds: activeConsents.map((c) => c.guardian_id), teen }
   }
 
   /**
@@ -192,21 +192,27 @@ export class SilhouettePhotoProcessor {
       },
     })
 
+    // Story 8.17: read with the rows held, so a guardian who is deleting their account is either
+    // already gone from this list or removes their address from the mail right after it commits.
+    const guardians = await tx.$queryRaw<{ email: string }[]>`
+      SELECT email FROM "User" WHERE id = ANY(${context.guardianIds}::text[]) ORDER BY id FOR SHARE`
     const flaggedAt = new Date().toISOString()
     await tx.eventEnvelope.createMany({
-      data: context.guardianEmails.map((guardianEmail) => ({
-        channel: 'email.guardian-silhouette-flag',
-        user_id: profile.user_id,
-        payload: {
-          to: guardianEmail,
-          teenId: profile.user_id,
-          teenEmail: context.teen.email,
-          silhouetteProfileId: profile.id,
-          moderationEventId: moderationEvent.id,
-          reason: 'privacy_violation',
-          flaggedAt,
-        },
-      })),
+      data: guardians
+        .filter(({ email }) => !isPlaceholderAddress(email))
+        .map(({ email: guardianEmail }) => ({
+          channel: 'email.guardian-silhouette-flag',
+          user_id: profile.user_id,
+          payload: {
+            to: guardianEmail,
+            teenId: profile.user_id,
+            teenEmail: context.teen.email,
+            silhouetteProfileId: profile.id,
+            moderationEventId: moderationEvent.id,
+            reason: 'privacy_violation',
+            flaggedAt,
+          },
+        })),
     })
   }
 

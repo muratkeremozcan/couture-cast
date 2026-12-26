@@ -20,6 +20,19 @@ export async function guardMemberDeletion(tx: Tx, userId: string): Promise<void>
 }
 
 /**
+ * A cooldown's key is a hash that includes the member's id, and nothing else ties it to them than
+ * the deliveries of their own alerts, so it goes while those are still there.
+ */
+async function deleteAlertCooldowns(tx: Tx, userId: string): Promise<void> {
+  await tx.$executeRaw`
+    DELETE FROM "AlertCooldownReservation" WHERE deduplication_key IN (
+      SELECT delivery.deduplication_key FROM "AlertDeliveryOutbox" AS delivery
+        JOIN "EventEnvelope" AS event ON event.id = delivery.event_id
+       WHERE event.user_id = ${userId})`
+  await tx.alertDeliveryOutbox.deleteMany({ where: { event: { user_id: userId } } })
+}
+
+/**
  * Deletes every row the member owns except their garments, the photo rows (which first hand their
  * keys to the deletion outbox) and the community rows the erasure sweep owns. It is safe to
  * repeat, and it runs again in the last transaction, because a request that was in flight at
@@ -52,12 +65,12 @@ export async function deleteMemberRows(tx: Tx, userId: string): Promise<void> {
   await tx.locationSearchWindow.deleteMany({ where })
   await tx.alertRule.deleteMany({ where })
   await tx.notificationPreference.deleteMany({ where })
-  await tx.eventEnvelope.deleteMany({ where })
-  await tx.telemetryEvent.deleteMany({ where })
+  await deleteAlertCooldowns(tx, userId)
   await tx.commercePreference.deleteMany({ where })
   await tx.affiliateClick.deleteMany({ where })
   await tx.premiumEntitlement.deleteMany({ where })
   await tx.premiumThemePreference.deleteMany({ where })
+  // A trigger drops the Stripe subscription ids of the event in the same update.
   await tx.billingEvent.updateMany({ where, data: { user_id: null } })
   await tx.pushToken.deleteMany({ where })
   await tx.engagementEvent.deleteMany({ where })
