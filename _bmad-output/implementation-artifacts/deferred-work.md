@@ -281,7 +281,10 @@ forgotten.
   up: mobile surface first, then the flow.
 
 - **`preserveNullableEnumValues` mutates the ZodEnum's shared values array, and
-  nine nodes in the published OpenAPI document are invalid because of it.** The
+  nine nodes in the published OpenAPI document are invalid because of it.** Resolved
+  2026-12-26: the owner accepted Optic's three breaking-change reports once, and
+  `http-openapi.spec.ts` now rejects any enum that lists `null` without a nullable type.
+  Original note: The
   defect predates this branch and is documented in full at
   `packages/api-client/src/contracts/http/openapi.ts`'s docblock. The pass
   appends `null` to `schema.enum`, but the array it appends to is the ZodEnum's
@@ -1522,7 +1525,7 @@ file's own Code Review Findings section.
   summary: Resolved by Story 8.8 (2026-12-01, PR #344) in `story65-acceptance.yml` (the four suites and the Android journeys, on main, nightly and dispatch) and `ios-native-jobs.yml` `ios-story65` (nightly and dispatch). Run the Story 6.5 acceptance lanes and native notification journeys in CI: the four `apps/api/integration/*.acceptance.spec.ts` suites (flag-cache timeline, push herd, realtime load, retention cutoffs), `scripts/run-story65-native.mjs`, and the notification journeys under `maestro/story65/` (`notification-permission.yaml`, `android-tap-shade-notification.yaml`, `ios-tap-notification.yaml`, `community-notification-tap.yaml`).
   evidence: Recorded 2026-10-31. No workflow sets `RUN_STORY65_ACCEPTANCE=true`, which `apps/api/vitest.config.ts` requires before it includes `**/*.acceptance.spec.ts`, and no workflow calls `run-story65-native.mjs`. The Story 6.8 native lane in `pr-share-card-native.yml` reuses the sign-in, session, locale and settings subflows from `maestro/story65/` and runs none of the notification journeys. The lanes are minutes long and the native runner needs simulator push, so a workflow must fit the 20-minute PR budget or run on main, nightly or manual dispatch. Learning path Step 43 `Evidence boundaries` names the same gap.
 - source_spec: `_bmad-output/implementation-artifacts/spec-6-13-immutable-moderation-history.md`
-  summary: No story owns member self-service account deletion, or removal of the `User` row, wardrobe and billing data.
+  summary: Assigned to Story CC-8.17 (2026-12-26, owner approval). No story owns member self-service account deletion, or removal of the `User` row, wardrobe and billing data.
   evidence: Recorded 2026-11-05. Story 6.13 added the admin route for community and moderation data, and `eraseProcessorData` still has no caller. `AuditLog.user_id` is `RESTRICT`, so deleting a member with audit rows needs a decision there. The Community Beta deletion signature states this limit.
 - source_spec: `_bmad-output/plan-community-latest-looks.md`
   summary: Author, seal and release a fresh caption holdout for all seven locales (de, en, es, fr, it, pt, tr) under the v6 rules: 2000 single-scenario items per locale, a new author, disjoint from holdout-v1 to holdout-v8.

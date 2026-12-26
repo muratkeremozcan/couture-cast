@@ -132,3 +132,22 @@ test('publishes private caching, bearer authorization and disabled policy for ph
     },
   })
 })
+
+test('lists null in an enum exactly when the schema type allows null', () => {
+  const mismatches: string[] = []
+  const visit = (node: unknown, trail: string): void => {
+    if (Array.isArray(node)) {
+      node.forEach((item, index) => visit(item, `${trail}/${index}`))
+      return
+    }
+    if (!node || typeof node !== 'object') return
+    const schema = node as Record<string, unknown>
+    if (Array.isArray(schema.enum) && schema.type !== undefined) {
+      const types = Array.isArray(schema.type) ? schema.type : [schema.type]
+      if (types.includes('null') !== schema.enum.includes(null)) mismatches.push(trail)
+    }
+    for (const [key, child] of Object.entries(schema)) visit(child, `${trail}/${key}`)
+  }
+  visit(generateHttpOpenApiDocument(), '')
+  expect(mismatches).toEqual([])
+})

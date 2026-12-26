@@ -195,7 +195,9 @@ export function generateHttpOpenApiDocument() {
       // SDK carries one palette enum. The wire shape is identical; only the document's
       // component structure changed. The PUT operation carries the one Optic acceptance for
       // that move (`x-optic-accepted-change`, see premium-theme.ts and optic.dev.yml).
-      version: '1.14.1',
+      // 1.14.2 removes a stray null from three enums whose fields never accepted null (the garment
+      // tag update's category and comfortRange, and the capsule list's comfortRange filter).
+      version: '1.14.2',
       description: 'Canonical HTTP contracts shared across API, web, mobile, and tests.',
     },
     servers: [

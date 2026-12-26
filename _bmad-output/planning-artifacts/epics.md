@@ -7,6 +7,9 @@
 **Project Level:** Level 3  
 **Target Scale:** 2–3 cross-functional squads with shared moderation support
 
+_Updated: 2026-12-26: added CC-8.17 member account deletion; both app stores require it, and the
+owner approved it the same day._
+
 _Updated: 2026-12-01: CC-6.15b to CC-6.15e rule 2 takes native evidence from dispatched CI
 runs on the head SHA (coordinator ruling after local builds filled the shared disk)._
 
@@ -1538,12 +1541,13 @@ hosted worker operations, including the worker pooler move (L1421-1423), the hos
 measurement (L1500-1502) and the Northflank image deploys for CC-8.11 and CC-8.13; the
 staged-upload legal hold residual (L1491-1493); WeatherAPI depth on a paid plan (L722); a
 silhouette vendor; CC-7.24 photo AI, which stays off; human review of nine community locales and
-disclosure copy; member self-service account deletion, appeals, a following graph, the teen
+disclosure copy; appeals, a following graph, the teen
 selfie notice, a guardian palette view, commerce jurisdiction, opt-in and console work, watch
 tint, closet multi-recipe and challenge counts; the `feature_flags.updated_at` type; physical
 device rows; the screening `canary-hosted` gate. The UX specification refresh for the five-tab
 shell (UX-07 in the 2026-11-30 web UX audit) needs the UX designer in a separate session and stays
-out of this epic.
+out of this epic. Member self-service account deletion left this list on 2026-12-26, when the owner
+approved it as CC-8.17.
 
 **Stories**
 
@@ -2065,12 +2069,156 @@ plural forms, so that "1 new look" reads correctly and no count falls back to En
      `notification-recovery.cases.tsx` and `sponsored.cases.tsx` on mobile. No test asserts the
      `newLooks` announcement text today, and no Maestro flow covers it.
 
+**Story CC-8.17: Delete my account**
+As a member, I want to delete my account and my data from inside the app, so that I can leave
+whenever I choose without writing to support.
+**Acceptance Criteria**
+
+1. Given a signed-in member on web or mobile, when they open Settings, Account, then "Delete
+   account" is the last member-facing row and opens the deletion screen. Every account gets the
+   row, teens and moderators included, and no feature flag hides it.
+2. Given the deletion screen, when it opens, then it lists what is deleted, what is kept and why
+   (criterion 8), says that deletion finishes within 7 days and cannot be undone, and offers
+   Cancel and Continue. Nothing has changed until the member confirms in criterion 3.
+3. Given a member who continues, when they enter the six-digit code sent to the account's own
+   address, then one "Delete my account" button sends the request. The API accepts it only from a
+   session whose `amr` claim shows a code entered in the last 10 minutes; an older session gets a
+   distinct refusal and nothing changes. Email and Google accounts use the same step. A wrong or
+   expired code, or Cancel, leaves the member signed in and the account as it was.
+4. Given a live App Store or Google Play subscription that will renew, when the deletion screen
+   opens, then it says that CoutureCast cannot cancel it and that the store keeps charging until
+   the member does. It opens the store's subscription page and asks for a tick on "I understand"
+   before Continue works. The member can delete at once without cancelling first.
+5. Given a live subscription bought on the website, when the deletion screen opens, then it says
+   the plan ends with the account and the unused time is not refunded; when the worker deletes the
+   Stripe customer, Stripe cancels the subscription. The worker calls `eraseProcessorData` for
+   every deleted account, and a repeat call after a partial failure succeeds, including when the
+   Stripe customer is already gone.
+6. Given an accepted request, when the API answers, then one deletion request row exists, the
+   `User` row holds an unusable placeholder address and no `auth_user_id`, the name and birthdate
+   are deleted, community content is hidden through `requestAccountContentErasure`, and push
+   tokens are gone. A repeated request returns the first one with the same dates.
+7. Given that request, when the Supabase Auth identity is deleted, then every other device gets a
+   401 on its next API call and shows the signed-out app, open realtime connections close within
+   the existing 295-second cap, and no push reaches the member. If Supabase is unavailable, the
+   API refuses that identity with a 401 and the worker retries its deletion.
+8. Given a completed deletion, when a scan reads every text and JSON column in `public` for the
+   member's id, address, name, alias and planted text, then only these places match, and the
+   `User` row is gone:
+   - `AuditLog` rows, kept unchanged as the security record. Their id points to no account.
+     Guardian consent and shopping opt-out rows also keep the IP address they recorded.
+   - Moderation decisions, reports and events, kept without identity as Story 6.13 leaves them,
+     plus report details that another person wrote.
+   - `BillingEvent` rows, kept as financial facts with no member link until the 24-month prune.
+   - The deletion request, kept with its reference, dates and state, and no member id.
+9. Given `AuditLog.user_id` has a RESTRICT foreign key and its rows are immutable, when the
+   migration runs, then it drops that foreign key, keeps the column and every row, and the
+   update, delete and truncate triggers still refuse. The two staff foreign keys on
+   `CommunityPostSponsorship` become SET NULL, so a staff account can be deleted too.
+10. Given garment photos, My Form photos, selfies, held copies, unfinished uploads and community
+    photos, when the worker deletes them, then every key is recorded in the wardrobe deletion
+    outbox, or handled by the community sweep, before its row goes. The `User` row goes only after
+    both have finished, and no object with the member's id or post ids is left in either bucket.
+11. Given a garment under legal hold, when its owner deletes their account, then only that
+    garment, its photo and the bare `User` row stay, everything else is deleted, and the request
+    shows `held`. When the hold is released, the existing purge runs and the worker finishes.
+12. Given a teen account, when the teen deletes it, then no guardian step is added and the
+    guardian links and invitations are deleted. Given a guardian account, when it is deleted, then
+    the same links go, invitations to that address go, and the teen's own account stays.
+13. Given open requests, when the 15-minute worker task runs, then each unfinished step is retried
+    with backoff until it succeeds. The request row shows its step, attempts and last error class.
+    The fifth failure logs `account_deletion_stuck`, and an unheld request older than 7 days logs
+    `account_deletion_overdue` with a count. One stuck request never blocks another.
+14. Given an accepted request, when the app answers, then the member is signed out, local account
+    data is cleared, and a final screen shows the finish date and a private status link. The
+    status page shows `in progress`, `held` or `complete` and dates, with no personal data. The
+    same address can sign up again at once and gets a new, empty account.
+15. Given a signed-out person on the website, when they open `/account-deletion`, then the page
+    names CoutureCast and its developer, puts "Delete account" first, takes them through sign-in
+    to the deletion screen in the browser, and lists what is deleted and kept. It needs no app
+    install. The privacy page links to it, and its deletion section matches criteria 5 to 8.
+16. Given every new string on web, mobile and `/account-deletion`, when the ten shipped locales
+    are read, then each has it under the existing parity specs. The screens pass the existing
+    accessibility checks in light and dark: 44-pixel targets, focus order and announced errors.
+17. Given the change, when CI runs, then unit tests cover the step order, backoff and `amr` check;
+    pg17 integration tests cover criteria 5 to 13, a crash after each step, and the scan in
+    criterion 8 with a member seeded in every table; component tests cover both screens; the
+    real-session Playwright lane deletes an email account with a second device signed in, then
+    signs up again; and an Android Maestro flow does the same journey on one device. The iOS flow
+    joins the nightly run.
+18. Given the story's pull request, when it merges, then the ledger entry is marked closed, the
+    Community Beta deletion signature, `deployment-guide.md` and the notes in
+    `community.service.ts` and `premium-entitlement.service.ts` describe the new state, the
+    runbook covers a stuck, overdue or held request, and `learning-path-step-by-step.md` carries
+    this story's step (Step TBD by builder) with its cross-link comments.
+    **Store rules met:** Apple 5.1.1(v): deletion starts in the app, covers the whole account,
+    states its timing, explains billing and confirms completion. Google Play: a path in the app, a
+    web link that works without the app, deletion of the associated data, and disclosure of what
+    is kept. Neither store accepts deactivation in place of deletion.
+    **Decisions** (the simplest option that meets the store rules): (a) One story, because both
+    clients share one endpoint and one worker task, and one pull request can hold it. (b) Deletion
+    starts at once, with no grace period or undo. (c) The emailed code is the only confirmation
+    method, for email and Google accounts. (d) The limit is 7 days: community erasure already
+    takes up to 72 hours, and the rest is retry time. (e) The status page is the completion
+    notice, because the address is erased at the start and the app has no email sender. (f) The
+    `User` row is deleted, so cascades do most of the work; keeping an emptied row for good was
+    turned down, because every new table would then need its own delete code. (g) Analytics events
+    already sent to PostHog under the account id or its hash stay there, and the privacy page says
+    so. (h) A community ban ends with the account, as Story 6.13 already decided for erasure.
+    **Boundaries:** no data export, no deletion of single data types, no change to guardian
+    consent, and no Sign in with Apple work, because the app does not offer it. After the merge
+    the operator adds the web link and the deletion answers to the Play Console Data safety form,
+    and gives the hosted wardrobe worker the Stripe and RevenueCat secrets.
+    **Prerequisites:** CC-5.2, CC-6.13, CC-6.17, CC-8.1.
+    **Sources:** owner approval, 2026-12-26; `deferred-work.md` ("No story owns member
+    self-service account deletion"); `5-2-premium-subscription-lifecycle.md` (Open question 5: this
+    story may not ship without `eraseProcessorData`);
+    `spec-6-13-immutable-moderation-history.md` (D4 and D6); `community-beta-gate-signatures.md`
+    (Deletion row). Store and vendor pages, read 2026-12-26:
+    <https://developer.apple.com/app-store/review/guidelines/> (5.1.1(v)),
+    <https://developer.apple.com/help/app-review/guideline-reference/5-1-1-account-deletion>,
+    <https://support.google.com/googleplay/android-developer/answer/13327111>,
+    <https://support.google.com/googleplay/android-developer/answer/10144311> and
+    <https://docs.stripe.com/api/customers/delete> (deleting a customer cancels its
+    subscriptions).
+    **Dev Notes** (code read at main `5196f0bd8`):
+    - A new verified identity claims an unbound `User` row by address
+      (`apps/api/src/modules/auth/access-token-identity.service.ts:338-372`). Clearing
+      `auth_user_id` alone would hand the old account to the next signup, so the address goes in
+      the same transaction.
+    - These foreign keys to `User` are RESTRICT, so their rows go before the `User` row:
+      `UserProfile`, `ComfortPreferences`, `GarmentItem`, `PaletteInsights`,
+      `OutfitRecommendation`, `PushToken`, `GuardianConsent` (both sides) and `GuardianInvitation`
+      (teen side). `AuditLog` and `CommunityPostSponsorship` are handled in criterion 9.
+    - Deleting a `User`, a post, a consent or a push token needs the community privacy guards.
+      `apps/api/integration/helpers/privacy-guards.ts` shows the order.
+    - `requestAccountContentErasure` runs first, and the `User` row waits for that request's
+      `completed_at` (`apps/api/src/modules/community/community.service.ts:1706-1725`). The hosted
+      community worker completes it.
+    - `lockOwnerProfile` upserts `UserProfile`, so a late garment purge can recreate an empty one.
+      The last transaction deletes it again.
+    - `RealStripeBillingClient.deleteCustomer` passes on Stripe's error for a missing customer; the
+      RevenueCat client already treats a 404 as done. `eraseProcessorData` reads `BillingCustomer`,
+      so it runs before that row goes. Close any unforwarded Stripe receipt first, or the billing
+      sweep can recreate the RevenueCat customer.
+    - Without its secret, each billing client throws in production, so a worker that lacks them
+      leaves every deletion stuck at the billing step.
+    - Later store webhooks for the deleted id already answer 200 and record an unlinked event.
+    - `verifyNativeOtp` signs the current member out before it checks the code, and both OTP
+      requests allow new users. The confirmation step needs its own call that does neither.
+    - The hosted wardrobe worker's maintenance loop owns scheduled jobs in production
+      (`apps/api/src/workers/wardrobe-maintenance.ts`), so the new task runs there. The general
+      worker has no hosted target.
+    - `scanForIdentity` and its allow-list in
+      `apps/api/integration/helpers/moderation-history-seed.ts` are the base for criterion 8.
+
 **Delivery order**
 
 CC-8.1, CC-8.2, CC-8.3, CC-8.4, CC-8.5, CC-8.6, CC-8.7, then CC-6.15b to CC-6.15e, then CC-8.8,
 CC-8.9, CC-8.10, CC-8.11, CC-8.12, CC-8.13, CC-8.14 and CC-8.15. One pull request is open at a
 time. Added 2026-12-02: CC-8.16 runs after CC-6.15c, row 3 of
-`backlog-coord/SERIAL-QUEUE.md`.
+`backlog-coord/SERIAL-QUEUE.md`. Added 2026-12-26: CC-8.17 can start at once; no open story blocks
+it.
 
 ---
 
