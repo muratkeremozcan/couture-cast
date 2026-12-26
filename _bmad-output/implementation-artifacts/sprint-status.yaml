@@ -120,7 +120,7 @@ development_status:
   6-15c-expo-sdk-56-upgrade: done
   6-15d-expo-sdk-57-upgrade: review # PR 353 merged the carry; standalone release was superseded after D12 failed
   # The native release hold remains active.
-  6-15e-expo-sdk-58-live-font-scale-fix: in-progress # PR 354 merged the upgrade; exact Release evidence remains open
+  6-15e-expo-sdk-58-live-font-scale-fix: in-progress # Android memory passes; iOS is 27 to 37% over, so the hold stays
   # Guest sample wardrobe and outfit preview; acquisition work, no Community Beta gate.
   6-16-guest-wardrobe-outfit-preview: done
   # Google sign-in on web, iOS and Android; age gate and guardian consent unchanged.
@@ -178,7 +178,7 @@ development_status:
   8-6-test-data-hygiene: done
   8-7-contract-integration-test-reliability: done
   8-8-ci-coverage-gaps: done
-  8-9-native-nightly-reds: in-progress # PR 358 merged scoped fixes; native nightly acceptance remains open
+  8-9-native-nightly-reds: done
   8-10-community-worker-image-rebaseline: in-progress # blocked on CC-8.12 fresh holdout for AC4
   8-11-image-screening-classifier-safe-corpus: in-progress # PR 359 merged corpus/probe; classifier gate remains open
   8-12-fresh-sealed-caption-holdout: in-progress # PR 360 merged caption development/selector; private holdout remains open

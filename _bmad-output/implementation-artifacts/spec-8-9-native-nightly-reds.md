@@ -3,7 +3,7 @@ title: 'Story CC-8.9: Native nightly reds'
 type: bugfix
 ticket: '8-9-native-nightly-reds'
 created: '2026-12-04'
-status: in-progress
+status: done
 baseline_revision: 'c98ebdc98c329a3c0d0683c12a71ee2e5d76882f'
 context:
   - '_bmad-output/planning-artifacts/epics.md'
@@ -14,8 +14,7 @@ context:
 
 Restore the SDK 58 native nightlies so a new failure points to a regression. The acceptance
 criteria are in [Epic 8](../planning-artifacts/epics.md). Device verification uses the latest
-iOS runtime and Android API 36. The iPad anchor evidence is deferred. The release hold and 10%
-memory limit stay in force.
+iOS runtime and Android API 36. The release hold and 10% memory limit stay in force.
 
 ## Root causes and evidence
 
@@ -44,3 +43,18 @@ checks Debug Settings and Release Home on the latest iOS runtime. The
 [Android startup diagnostic](https://github.com/muratkeremozcan/couture-cast/actions/runs/47337511732)
 uses one minified build and startup on API 36 to capture the exception signature and R8 build
 evidence. These scoped runs are separate from the nightly acceptance result.
+
+## Closing evidence
+
+Recorded 2026-12-26. On 2026-12-25 the owner ruled that a job hosted Macs cannot pass leaves the
+schedule. `ios-shard`, `ios-expo-go`, `ios-story65` and `ios-evidence` therefore run by hand only,
+and they sit outside criterion 5.
+
+| Criterion            | Evidence                                                                                                                                                                                                                                                          |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1                    | [iOS run 51869140041](https://github.com/muratkeremozcan/couture-cast/actions/runs/51869140041): all eight live-font legs and `ios-live-font-evidence` passed. The residual baselines hold ten Android entries and no iOS entry.                                  |
+| 2                    | [Android run 51819626042](https://github.com/muratkeremozcan/couture-cast/actions/runs/51819626042): Google sign-in, the network timeout, the debug Test Store builds and every other lane passed. The root causes are in the table above.                        |
+| 3, trace             | [Share-card run 51927338899](https://github.com/muratkeremozcan/couture-cast/actions/runs/51927338899) reported `retire:detail` from the device. Maestro clears the device log when each flow starts, so the marker was always lost; PR 379 follows the log live. |
+| 3, Details and pt-PT | iOS run 51869140041 passed `M-A11Y:large-text-pt-PT` (shard 2) and `M-LOCALE:pt-PT` (shard 4). Both open Today's Details and then Share within the existing budget. The Home live-font legs passed on both platforms.                                             |
+| 4                    | Commit 13616f85b gives the Android switch fixed colors. Commit 8dbeebe3d re-records X-IPAD-ANCHOR on iPadOS 27.2 for the same composer source.                                                                                                                    |
+| 5                    | The two runs above passed every scheduled lane by manual dispatch.                                                                                                                                                                                                |
