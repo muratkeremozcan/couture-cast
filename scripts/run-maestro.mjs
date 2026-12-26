@@ -88,6 +88,7 @@ import {
   maestroFlowTitle,
   newestFlowDebugLog,
   removeReportEverywhere,
+  reportWithFailure,
 } from './lib/maestro-flow-outcome.mjs'
 import { runMobileE2EFlow } from './lib/mobile-e2e-flow-retry.mjs'
 import { pinnedCenterScrollCauses } from './lib/maestro-pinned-center.mjs'
@@ -1996,6 +1997,10 @@ const watchWeatherDouble = async (flowPath) => {
 const failFlowWithCause = (flowPath, cause, flowFailures, options) => {
   log(`FAIL ${flowPath} (${cause})`)
   addFlowFailureCause(flowFailures, flowPasses, flowPath, cause, options)
+  const report = WRITE_ARTIFACTS && resolveReportPath(getFlowReportPath(flowPath))
+  if (!report) return
+  const file = path.resolve(projectRoot, report)
+  fs.writeFileSync(file, reportWithFailure(fs.readFileSync(file, 'utf8'), cause))
 }
 
 /**

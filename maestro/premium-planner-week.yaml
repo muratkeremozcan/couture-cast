@@ -72,7 +72,6 @@ tags:
       id: 'planner-reshuffle-20[0-9]{2}-[0-9]{2}-[0-9]{2}'
       index: 0
     direction: DOWN
-    centerElement: true
     timeout: 15000
 # One tap only: a second one would reshuffle again.
 - tapOn:

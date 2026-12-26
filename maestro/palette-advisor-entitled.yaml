@@ -42,7 +42,6 @@ tags:
     element:
       id: 'palette-advisor-consent-grant'
     direction: DOWN
-    centerElement: true
     timeout: 20000
     label: 'The entitled member is asked for consent'
 - assertNotVisible:

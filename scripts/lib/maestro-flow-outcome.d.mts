@@ -24,3 +24,5 @@ export declare function addFlowFailureCause(
   cause: string,
   options?: { reportedAs?: string }
 ): void
+
+export declare function reportWithFailure(xml: string, cause: string): string
