@@ -55,9 +55,10 @@ class ShippedPluralRules {
   }
 
   select(value: number): Intl.LDMLPluralRule {
-    return Number.isFinite(value)
-      ? this.data.fn(Math.abs(value), this.type === 'ordinal')
-      : 'other'
+    if (!Number.isFinite(value)) return 'other'
+    // The platform formats the number first, with at most three decimals: 1.0001 reads as 1.
+    const shown = Math.round(Math.abs(value) * 1000) / 1000
+    return this.data.fn(shown, this.type === 'ordinal')
   }
 
   resolvedOptions() {
