@@ -86,6 +86,10 @@ afterAll(async () => {
   await db.drop()
 })
 
+/** The HH:MM in UTC this many minutes from now. */
+const utcTime = (minutes: number) =>
+  new Date(Date.now() + minutes * 60_000).toISOString().slice(11, 16)
+
 async function fixture(tokens = 1) {
   const author = await persistUser(
     prisma,
@@ -248,8 +252,9 @@ describe('Story 6.5 actual guarded provider boundary', () => {
             where: { user_id: author.id },
             data: {
               quiet_hours_enabled: true,
-              quiet_hours_start: '00:00',
-              quiet_hours_end: '23:59',
+              // Around now, across midnight too: 00:00 to 23:59 left the day's last minute open.
+              quiet_hours_start: utcTime(-60),
+              quiet_hours_end: utcTime(60),
               timezone: 'UTC',
             },
           }),
