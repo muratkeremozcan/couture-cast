@@ -1,16 +1,8 @@
 // Story 1.3 Task 2 step 1 owner: declare alerts HTTP schemas and routes in `packages/api-client/src/contracts/http/alerts.ts`
-import {
-  extendZodWithOpenApi,
-  type OpenAPIRegistry,
-} from '@asteasolutions/zod-to-openapi'
+import './zod-openapi'
+import { type OpenAPIRegistry } from '@asteasolutions/zod-to-openapi'
 import { z } from 'zod'
 import type { RegisteredCommonHttpSchemas } from './common'
-
-// This module imports only a *type* from './common', and a type-only import is
-// erased at compile time, so './common' never executes and never applies the
-// extension here. Applying it directly (the call is idempotent) is what makes
-// `.openapi()` available in this file at module-evaluation time.
-extendZodWithOpenApi(z)
 
 const quietHoursTimePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/
 

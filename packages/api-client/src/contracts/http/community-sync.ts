@@ -1,4 +1,5 @@
 // Story 6.5 owner: separate versioned sync, settings, targets and installation contracts.
+import './zod-openapi'
 import { z } from 'zod'
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi'
 import {

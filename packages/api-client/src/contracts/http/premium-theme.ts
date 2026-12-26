@@ -25,6 +25,7 @@
 //    styling layer (web CSS custom properties, mobile StyleSheet colors); the
 //    contract carries the key only. A color crossing this wire would make every
 //    palette tweak a contract change.
+import './zod-openapi'
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi'
 import { z } from 'zod'
 import type { RegisteredCommonHttpSchemas } from './common'

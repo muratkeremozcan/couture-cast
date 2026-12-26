@@ -39,8 +39,6 @@
     "@expo-google-fonts/space-grotesk": "^0.4.1",
     "@expo/plist": "^0.5.4",
     "@expo/vector-icons": "^15.0.2",
-    "@formatjs/intl-getcanonicallocales": "3.2.12",
-    "@formatjs/intl-locale": "5.3.12",
     "@formatjs/intl-pluralrules": "6.3.15",
     "@supabase/supabase-js": "^2.118.0",
     "buffer": "6.0.3",

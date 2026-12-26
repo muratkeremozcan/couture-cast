@@ -1,4 +1,5 @@
 // Story CC-7.2: Account-backed saved looks HTTP contracts (Style this piece & Home sample).
+import './zod-openapi'
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi'
 import { z } from 'zod'
 import {

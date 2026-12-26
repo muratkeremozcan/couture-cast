@@ -25,6 +25,7 @@
 // 4. Sponsored offers carry no URL. Exactly like `shopThisLookSchema`
 //    (`commerce.ts`), the outbound link is minted server-side at click time
 //    by the existing `POST /api/v1/commerce/affiliate/clicks`.
+import './zod-openapi'
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi'
 import { z } from 'zod'
 import {
