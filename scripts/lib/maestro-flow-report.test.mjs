@@ -89,7 +89,7 @@ describe('a flow the runner refuses after Maestro passed it', () => {
     const start = runner.indexOf('const failFlowWithCause = ')
     const body = runner.slice(start, runner.indexOf('\n}\n', start))
     assert.match(body, /mtimeMs < options\.startedAtMs\) return\s+fs\.writeFileSync/)
-    assert.ok(body.indexOf('addFlowFailureCause(') < body.indexOf('try {'))
+    assert.match(body, /addFlowFailureCause\([\s\S]*try \{/, 'recorded before the report')
     assert.match(body, /catch \(error\) \{\s+log\(/)
     assert.equal(
       runner.match(
