@@ -5,7 +5,7 @@ import type * as ReactNativeModule from 'react-native'
 import type * as EdgeToEdgeModalModule from './edge-to-edge-modal'
 import React, { createElement, useEffect, useState } from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 import {
   ResponseError,
@@ -363,6 +363,11 @@ describe('Android presentation open outcome', () => {
   })
 })
 describe('Android Activity root replacement', () => {
+  // The face editor loads its image codec on first use. A cold runner took over a second for that,
+  // which is as long as a query waits (PR 383), so it is loaded before the tests start.
+  beforeAll(async () => {
+    await import('../src/lib/share-card-face-privacy.js')
+  })
   it('retains matching Community covers and requires approval in the replacement root', async () => {
     const first = await open(sources[1])
     const tap = async (control: string) =>
