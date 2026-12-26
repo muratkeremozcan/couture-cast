@@ -40,9 +40,11 @@ export function generateChain(dnsName = 'localhost'): GeneratedChain {
   )
   for (const name of ['root', 'intermediate', 'leaf'])
     openssl('ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', `${name}.key`)
+  // The openssl macOS ships signs with SHA-1 unless told otherwise, and Node refuses that chain.
   openssl(
     'req',
     '-x509',
+    '-sha256',
     '-new',
     '-key',
     'root.key',
@@ -70,6 +72,7 @@ export function generateChain(dnsName = 'localhost'): GeneratedChain {
   openssl(
     'x509',
     '-req',
+    '-sha256',
     '-in',
     'intermediate.csr',
     '-CA',
@@ -97,6 +100,7 @@ export function generateChain(dnsName = 'localhost'): GeneratedChain {
   openssl(
     'x509',
     '-req',
+    '-sha256',
     '-in',
     'leaf.csr',
     '-CA',
