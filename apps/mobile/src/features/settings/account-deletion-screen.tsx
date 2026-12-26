@@ -38,7 +38,12 @@ import {
   subscribeMobileApplicationUser,
 } from '@/src/lib/mobile-auth'
 import {
-  endDeletedNativeSession,
+  finishNativeDeletion,
+  forgetNativeDeletion,
+  recoverNativeDeletion,
+  rememberNativeDeletion,
+} from '@/src/lib/pending-deletion'
+import {
   sendNativeDeletionCode,
   verifyNativeDeletionCode,
   type NativeDeletionProof,
@@ -63,6 +68,24 @@ export function AccountDeletionScreen() {
   // the screen follows this member until the answer arrives.
   const [sending, setSending] = useState<string | null>(null)
   const owner = sending ?? member
+  // A deletion sent before the app was closed: its answer decides what this screen shows.
+  const [recovering, setRecovering] = useState(true)
+  useEffect(() => {
+    let active = true
+    void recoverNativeDeletion()
+      .then((recovered) => {
+        if (!active || !recovered) return undefined
+        setReceipt(recovered.receipt)
+        return finishNativeDeletion(recovered.pending)
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setRecovering(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   return (
     <ScrollView
@@ -83,9 +106,12 @@ export function AccountDeletionScreen() {
           />
           <Receipt receipt={receipt} strings={strings} language={i18n.language} />
         </>
+      ) : recovering ? (
+        <Facts strings={strings} />
       ) : owner ? (
         <DeletionFlow
           key={owner}
+          owner={owner}
           strings={strings}
           onSending={(active) => setSending(active ? owner : null)}
           onAccepted={setReceipt}
@@ -208,10 +234,12 @@ function LoadFailed({
 }
 
 function DeletionFlow({
+  owner,
   strings,
   onSending,
   onAccepted,
 }: {
+  owner: string
   strings: AccountDeletionStrings
   onSending: (active: boolean) => void
   onAccepted: (receipt: AccountDeletionReceiptResponse) => void
@@ -253,6 +281,7 @@ function DeletionFlow({
     <Overview strings={strings} subscription={subscription} onCodeSent={setEmail} />
   ) : (
     <CodeStep
+      owner={owner}
       strings={strings}
       email={email}
       onSending={onSending}
@@ -353,11 +382,13 @@ function leave() {
 type CodeFailure = 'codeInvalid' | 'codeExpired' | 'sendFailed' | 'deleteFailed'
 
 function CodeStep({
+  owner,
   strings,
   email,
   onSending,
   onAccepted,
 }: {
+  owner: string
   strings: AccountDeletionStrings
   email: string
   onSending: (active: boolean) => void
@@ -404,18 +435,25 @@ function CodeStep({
     }
     const { accessToken, principal } = proof.current.session
     const api = createMobileApiClient({ accessToken })
+    // Written down before the request leaves: closing the app could lose the answer to it.
+    const send = async (sent: string) => {
+      const pending = { reference: sent, owner, principal, sentAt: Date.now() }
+      await rememberNativeDeletion(pending)
+      return { pending, outcome: await submitAccountDeletion(api, sent) }
+    }
     reference.current ??= randomUuidV4()
-    let outcome = await submitAccountDeletion(api, reference.current)
+    let { pending, outcome } = await send(reference.current)
     if (outcome.kind === 'reference_taken') {
       reference.current = randomUuidV4()
-      outcome = await submitAccountDeletion(api, reference.current)
+      ;({ pending, outcome } = await send(reference.current))
     }
     if (outcome.kind === 'accepted') {
       onAccepted(outcome.receipt)
-      await endDeletedNativeSession(principal).catch(() => undefined)
+      await finishNativeDeletion(pending)
       return null
     }
     if (outcome.kind === 'code_required') {
+      await forgetNativeDeletion()
       proof.current = null
       return 'codeExpired'
     }

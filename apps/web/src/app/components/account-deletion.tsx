@@ -64,7 +64,9 @@ export function AccountDeletionScreen() {
     setRecovering(true)
     void recoverWebDeletion()
       .then((recovered) => {
-        if (active && recovered) setReceipt(recovered)
+        if (!active || !recovered) return
+        setReceipt(recovered)
+        forgetPendingDeletion()
       })
       .catch(() => undefined)
       .finally(() => {
@@ -354,8 +356,9 @@ function CodeStep({
       outcome = await send(reference.current)
     }
     if (outcome.kind === 'accepted') {
-      await endDeletedWebSession(principal, owner)
       onAccepted(outcome.receipt)
+      await endDeletedWebSession(principal, owner)
+      forgetPendingDeletion()
       return null
     }
     if (outcome.kind === 'code_required') {
@@ -454,11 +457,7 @@ function Receipt({
   language: string
 }) {
   const bodyRef = useRef<HTMLParagraphElement>(null)
-  useEffect(() => {
-    bodyRef.current?.focus()
-    // The link is on screen and this browser is already cleared.
-    forgetPendingDeletion()
-  }, [])
+  useEffect(() => bodyRef.current?.focus(), [])
   const statusUrl = accountDeletionStatusUrl(window.location.origin, receipt.reference)
   return (
     <div data-testid="account-deletion-receipt" className="flex flex-col gap-4 text-ink">

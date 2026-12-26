@@ -5,6 +5,7 @@ import { http, HttpResponse } from 'msw'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { drainMacrotask } from '@/src/test-utils/drain-macrotask'
 import { server } from '../test-utils/msw/server'
+import { createMobileApiClient } from './api-client'
 import { mobileApplicationUserId, resolveMobileAccessToken } from './mobile-auth'
 const sdk = vi.hoisted(() => ({
   current: null as {
@@ -143,6 +144,45 @@ afterEach(async () => {
   cleanup?.()
   cleanup = undefined
   await signOutNativeSession()
+})
+// Learning path Step 129: Delete my account.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-129-delete-my-account
+describe('a member call the API refuses (Story 8.17 AC7)', () => {
+  const ordinaryCall = () =>
+    createMobileApiClient({ accessToken: 'local-session-a' })
+      .apiV1AccountDeletionGet()
+      .catch(() => undefined)
+  beforeEach(async () => {
+    server.use(
+      http.get('*/api/v1/account/deletion', () => HttpResponse.json({}, { status: 401 }))
+    )
+    await verifyNativeOtp('session@synthetic.test', 'fixture-code')
+  })
+
+  it('[8.17-NAT-27] signs the app out in place once the account is gone', async () => {
+    expect(mobileApplicationUserId()).toBe('canonical-member-a')
+    status = 401
+    await ordinaryCall()
+    await vi.waitFor(() => expect(mobileApplicationUserId()).toBeNull())
+    expect(nativeSessionIdentity()).toBeNull()
+  })
+
+  it('[8.17-NAT-28] keeps a member the profile check still accepts, and asks once', async () => {
+    let reads = 0
+    server.use(
+      http.get('*/api/v1/user/profile', () => {
+        reads++
+        return HttpResponse.json(profile(owner))
+      })
+    )
+    await ordinaryCall()
+    await vi.waitFor(() => expect(reads).toBe(1))
+    await drainMacrotask()
+    await ordinaryCall()
+    for (let turn = 0; turn < 5; turn++) await drainMacrotask()
+    expect(reads).toBe(1)
+    expect(mobileApplicationUserId()).toBe('canonical-member-a')
+  })
 })
 describe('native verified session ownership', () => {
   it('retains canonical verified bearer supply through a gap between Fabric root owners', async () => {

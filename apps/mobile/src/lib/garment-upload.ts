@@ -1,4 +1,4 @@
-import { withRequestDeadline } from '@couture/api-client'
+import { reportMemberDenial, withRequestDeadline } from '@couture/api-client'
 import {
   createGarmentItemResponseSchema,
   createGarmentUploadUrlResponseSchema,
@@ -138,6 +138,7 @@ export async function uploadGarmentImageFromMobile({
             signal: requestSignal,
           }
         )
+        reportMemberDenial(response.status, `Bearer ${accessToken}`)
         if (!response.ok) return throwUploadStepError(response, responseError)
         return response.json() as Promise<unknown>
       }

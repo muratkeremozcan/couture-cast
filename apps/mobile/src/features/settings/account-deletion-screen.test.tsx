@@ -33,7 +33,10 @@ const calls = vi.hoisted(() => ({
   submit: vi.fn(),
   send: vi.fn(),
   verify: vi.fn(),
-  end: vi.fn(),
+  finish: vi.fn(),
+  remember: vi.fn(),
+  forget: vi.fn(),
+  recover: vi.fn(),
   createClient: vi.fn((options: unknown) => options),
   router: {
     push: vi.fn(),
@@ -56,7 +59,12 @@ vi.mock('@/src/lib/api-client', async (importOriginal) => ({
 vi.mock('@/src/lib/native-session', () => ({
   sendNativeDeletionCode: calls.send,
   verifyNativeDeletionCode: calls.verify,
-  endDeletedNativeSession: calls.end,
+}))
+vi.mock('@/src/lib/pending-deletion', () => ({
+  finishNativeDeletion: calls.finish,
+  rememberNativeDeletion: calls.remember,
+  forgetNativeDeletion: calls.forget,
+  recoverNativeDeletion: calls.recover,
 }))
 vi.mock('expo-localization', () => ({
   getLocales: () => [{ languageTag: 'en-US', languageCode: 'en', regionCode: 'US' }],
@@ -114,7 +122,16 @@ beforeAll(async () => {
 beforeEach(async () => {
   await i18n.changeLanguage('en-US')
   calls.options.length = 0
-  for (const mock of [calls.notice, calls.submit, calls.send, calls.verify, calls.end])
+  for (const mock of [
+    calls.notice,
+    calls.submit,
+    calls.send,
+    calls.verify,
+    calls.finish,
+    calls.remember,
+    calls.forget,
+    calls.recover,
+  ])
     mock.mockReset()
   for (const mock of Object.values(calls.router)) mock.mockClear()
   calls.createClient.mockClear()
@@ -122,7 +139,7 @@ beforeEach(async () => {
   calls.send.mockResolvedValue(EMAIL)
   calls.verify.mockResolvedValue({ accessToken: 'coded-bearer', principal: 'auth-a' })
   calls.submit.mockResolvedValue({ kind: 'accepted', receipt: RECEIPT })
-  calls.end.mockResolvedValue(undefined)
+  calls.recover.mockResolvedValue(null)
   restoreToken = setMobileAccessTokenResolver(() => 'member-bearer')
   act(() => setMobileApplicationUserId('member-a'))
 })
@@ -166,7 +183,12 @@ describe('native account deletion (Story 8.17)', () => {
     )
     expect(calls.verify).toHaveBeenCalledWith(EMAIL, '123456')
     expect(calls.createClient).toHaveBeenLastCalledWith({ accessToken: 'coded-bearer' })
-    expect(calls.end).toHaveBeenCalledWith('auth-a')
+    expect(calls.finish).toHaveBeenCalledWith({
+      reference: calls.submit.mock.calls[0]![1] as string,
+      owner: 'member-a',
+      principal: 'auth-a',
+      sentAt: expect.any(Number) as number,
+    })
     const url = `https://couture-cast-web.vercel.app/account-deletion/status#${RECEIPT.reference}`
     expect(screen.getByTestId('account-deletion-status-link')).toHaveTextContent(url)
     await tap('account-deletion-open-status')
@@ -207,7 +229,7 @@ describe('native account deletion (Story 8.17)', () => {
       )
     )
     expect(calls.submit).not.toHaveBeenCalled()
-    expect(calls.end).not.toHaveBeenCalled()
+    expect(calls.finish).not.toHaveBeenCalled()
   })
 
   it('[8.17-NAT-06] a repeat after a lost answer reuses the code session and the reference', async () => {
@@ -282,6 +304,31 @@ describe('native account deletion (Story 8.17)', () => {
     expect(screen.queryByTestId('account-deletion-continue')).toBeNull()
     await tap('account-deletion-retry')
     expect(await screen.findByTestId('account-deletion-continue')).toBeVisible()
+  })
+
+  it('[8.17-NAT-25] writes the reference and the owner down before the request leaves', async () => {
+    calls.submit.mockImplementation(() => {
+      expect(calls.remember).toHaveBeenCalledTimes(1)
+      return Promise.resolve({ kind: 'code_required' })
+    })
+    await openCodeStep()
+    await enterCode()
+    await findError('more than 10 minutes old')
+    expect(calls.remember).toHaveBeenCalledWith(
+      expect.objectContaining({ owner: 'member-a', principal: 'auth-a' })
+    )
+    expect(calls.forget).toHaveBeenCalledTimes(1)
+  })
+
+  it('[8.17-NAT-26] shows the receipt after a restart lost the answer', async () => {
+    const pending = { reference: RECEIPT.reference, owner: 'member-a' }
+    restoreToken()
+    restoreToken = setMobileAccessTokenResolver(() => undefined)
+    act(() => setMobileApplicationUserId(null))
+    calls.recover.mockResolvedValue({ pending, receipt: RECEIPT })
+    open()
+    expect(await screen.findByTestId('account-deletion-receipt')).toBeVisible()
+    expect(calls.finish).toHaveBeenCalledExactlyOnceWith(pending)
   })
 
   it('[8.17-NAT-12] a signed-out person is sent to sign in', async () => {

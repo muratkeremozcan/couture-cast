@@ -199,6 +199,13 @@ function RootLayoutNav() {
         connectWatch()
       })
       .catch(() => undefined)
+    // Story 8.17: a deletion whose answer was lost with the app still owes its receipt.
+    void import('../src/lib/pending-deletion.js')
+      .then(({ recoverNativeDeletion }) => recoverNativeDeletion())
+      .then((recovered) => {
+        if (recovered && !stopped) router.push('/settings-account-delete')
+      })
+      .catch(() => undefined)
     if (!isExpoGoAndroid)
       void import('../src/lib/native-notifications.js')
         .then(async ({ startNativeNotifications }) => {

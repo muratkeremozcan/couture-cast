@@ -55,6 +55,7 @@ const session = (id: string) => ({
 beforeEach(() => {
   for (const mock of [...Object.values(auth), ...Object.values(cleared)]) mock.mockReset()
   auth.signOut.mockResolvedValue({ error: null })
+  cleared.files.mockResolvedValue(true)
 })
 
 describe('native deletion code (Story 8.17 AC3)', () => {
@@ -97,16 +98,29 @@ describe('endDeletedNativeSession (Story 8.17 AC14)', () => {
   it('[8.17-NAT-18] signs out and clears the phone, even when sign-out fails', async () => {
     auth.getSession.mockResolvedValue(session('auth-a'))
     auth.signOut.mockRejectedValue(new Error('identity is gone'))
-    await endDeletedNativeSession('auth-a')
+    await expect(endDeletedNativeSession('auth-a', 'member-a')).resolves.toBe(true)
     expect(auth.signOut).toHaveBeenCalledTimes(1)
-    expect(cleared.files).toHaveBeenCalledTimes(1)
+    expect(cleared.files).toHaveBeenCalledExactlyOnceWith('member-a', {
+      sharedCache: true,
+    })
     expect(cleared.registration).toHaveBeenCalledTimes(1)
   })
 
-  it('[8.17-NAT-19] leaves another account that signed in meanwhile alone', async () => {
+  it('[8.17-NAT-20] says so when a file is still on the phone', async () => {
+    auth.getSession.mockResolvedValue({ data: { session: null }, error: null })
+    cleared.files.mockResolvedValue(false)
+    await expect(endDeletedNativeSession('auth-a', 'member-a')).resolves.toBe(false)
+    cleared.files.mockRejectedValue(new Error('unreadable'))
+    await expect(endDeletedNativeSession('auth-a', 'member-a')).resolves.toBe(false)
+  })
+
+  it('[8.17-NAT-19] keeps another account that signed in meanwhile signed in', async () => {
     auth.getSession.mockResolvedValue(session('auth-b'))
-    await endDeletedNativeSession('auth-a')
+    await endDeletedNativeSession('auth-a', 'member-a')
     expect(auth.signOut).not.toHaveBeenCalled()
-    expect(cleared.files).not.toHaveBeenCalled()
+    expect(cleared.registration).not.toHaveBeenCalled()
+    expect(cleared.files).toHaveBeenCalledExactlyOnceWith('member-a', {
+      sharedCache: false,
+    })
   })
 })

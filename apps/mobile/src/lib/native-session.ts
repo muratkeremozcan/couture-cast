@@ -1,4 +1,4 @@
-import { errorResponse, withRequestDeadline } from '@couture/api-client'
+import { errorResponse, onMemberDenial, withRequestDeadline } from '@couture/api-client'
 // Story 6.5 owner: secure Supabase restore/refresh and API-resolved application identity.
 import {
   createClient,
@@ -465,19 +465,48 @@ export async function verifyNativeDeletionCode(
   return { accessToken: data.session.access_token, principal: data.session.user.id }
 }
 
-/** Story 8.17: the account is gone, so this phone signs out and forgets what it stored for it. */
-export async function endDeletedNativeSession(principal: string): Promise<void> {
+/**
+ * Story 8.17: the account is gone, so this phone signs out and forgets what it stored for it.
+ * Another account that signed in meanwhile (a link opened sign-in) keeps its session, and every
+ * other member keeps their files. False when something of the account is still on the phone.
+ */
+export async function endDeletedNativeSession(
+  principal: string,
+  owner: string
+): Promise<boolean> {
   const { auth } = await nativeSupabase()
   const { data } = await auth.getSession()
-  // Another account signed in meanwhile (a link opened sign-in): it keeps its session and files.
-  if (data.session && data.session.user.id !== principal) return
-  await signOutNativeSession().catch(() => undefined)
-  const [{ forgetNativeRegistration }, { clearAccountFiles }] = await Promise.all([
-    import('./native-notifications.js'),
-    import('./account-files.js'),
-  ])
-  await Promise.allSettled([forgetNativeRegistration(), clearAccountFiles()])
+  const ended = !data.session || data.session.user.id === principal
+  if (ended) {
+    await signOutNativeSession().catch(() => undefined)
+    const { forgetNativeRegistration } = await import('./native-notifications.js')
+    await forgetNativeRegistration()
+  }
+  const { clearAccountFiles } = await import('./account-files.js')
+  return clearAccountFiles(owner, { sharedCache: ended }).catch(() => false)
 }
+
+/** A bearer the API refused while the profile check still accepted it; not asked about again. */
+let confirmedBearer: string | null = null
+
+/**
+ * Story 8.17 AC7: an ordinary member call was answered 401. The session is verified again at
+ * once, because the account may have been deleted from another device; a refused profile check
+ * then signs this app out in place. A 401 for any other bearer says nothing about this member.
+ */
+function recheckDeniedSession(bearer: string) {
+  if (localSignedOut || bearer !== verifiedAccessToken || bearer === confirmedBearer)
+    return
+  void nativeSupabase()
+    .then(({ auth }) => auth.getSession())
+    .then(async ({ data, error }) => {
+      if (error || localSignedOut || bearer !== verifiedAccessToken) return
+      await acceptSession(data.session)
+      if (verifiedAccessToken === bearer) confirmedBearer = bearer
+    })
+    .catch(() => undefined)
+}
+onMemberDenial(recheckDeniedSession)
 
 /** Story 6.17: what a finished Google round trip means for the person. */
 export type NativeOAuthOutcome =
