@@ -10,6 +10,7 @@ import {
   retirePreRegisteredPassword,
 } from './pre-registered-password.js'
 import { SUPABASE_AUTH_ADMIN, SupabaseAuthAdmin } from './supabase-auth-admin.js'
+import { sameAddress } from '../../common/literal-match.js'
 
 /**
  * Marker claim that identifies the mobile Maestro harness's test token.
@@ -349,10 +350,7 @@ export class AccessTokenIdentityService {
 
     const users = await this.prisma.user.findMany({
       where: {
-        email: {
-          equals: parsedEmail.data.toLowerCase(),
-          mode: 'insensitive',
-        },
+        email: sameAddress(parsedEmail.data.toLowerCase()),
       },
       select: { id: true, auth_user_id: true },
       take: 2,

@@ -43,6 +43,7 @@ import {
 import { SUPABASE_AUTH_ADMIN, type SupabaseAuthAdmin } from './supabase-auth-admin'
 import { awaitingGuardianConsent } from './guardian-consent-state.service'
 import { retirePreRegisteredPassword } from './pre-registered-password'
+import { sameAddress } from '../../common/literal-match.js'
 
 /** Story 6.17 TEA-2: a guardian-only account that holds a granted consent stays adult. */
 export const FEDERATED_GUARDIAN_MINOR_MESSAGE =
@@ -177,7 +178,7 @@ export class AuthService {
   /** Rows for a verified address, case-insensitively; two or more is ambiguous. */
   private addressRows(tx: Prisma.TransactionClient | PrismaClient, normalized: string) {
     return tx.user.findMany({
-      where: { email: { equals: normalized, mode: 'insensitive' } },
+      where: { email: sameAddress(normalized) },
       select: {
         id: true,
         auth_user_id: true,

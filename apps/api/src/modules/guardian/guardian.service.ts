@@ -39,6 +39,7 @@ import { PhotoAiAttemptRegistry } from '../photo-ai/photo-ai-attempt-registry.js
 import type { VerifiedSupabaseIdentity } from '../auth/access-token-identity.service.js'
 import { retirePreRegisteredPassword } from '../auth/pre-registered-password.js'
 import { SUPABASE_AUTH_ADMIN, SupabaseAuthAdmin } from '../auth/supabase-auth-admin.js'
+import { sameAddress } from '../../common/literal-match.js'
 
 type InvitationTokenPayload = {
   sub: string
@@ -585,7 +586,7 @@ export class GuardianService {
     const { authUserId } = identity
     const refused = () => new UnauthorizedException('Invalid access token')
     const rows = await tx.user.findMany({
-      where: { email: { equals: normalizedGuardianEmail, mode: 'insensitive' } },
+      where: { email: sameAddress(normalizedGuardianEmail) },
       select: { id: true, auth_user_id: true },
       take: 2,
     })

@@ -23,13 +23,13 @@ import {
   canonicalizeDescription,
   canonicalizeName,
   canonicalizeSearchTerm,
-  escapeLikePattern,
 } from './wardrobe-capsule.normalize.js'
 import {
   CapsuleTelemetryOutbox,
   type CapsuleMutationEventName,
 } from './wardrobe-capsule.outbox.js'
 import { interactiveTransaction } from '../../prisma/prisma-client.js'
+import { escapeLikePattern } from '../../common/literal-match.js'
 
 /**
  * Lets the caller persist its analytics claim inside the mutation transaction.
