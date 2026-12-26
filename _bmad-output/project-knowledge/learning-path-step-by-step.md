@@ -18421,6 +18421,9 @@ Key takeaways:
   files must survive.
 - Scan by column type. The final check reads every text and JSON column in the schema, so a table
   added later is covered without a change to the test.
+- Force the order in a race test. One side stops at a named write until the other has finished or waits
+  for a lock, so the test proves both orders and never sleeps.
+- Write a request down before you send it when its answer cannot be asked for again.
 
 Story/Task mapping:
 
@@ -18450,6 +18453,7 @@ Task owner map:
 - Acceptance: [account-deletion.service.ts](../../apps/api/src/modules/account-deletion/account-deletion.service.ts).
 - Worker steps:
   [account-deletion.processor.ts](../../apps/api/src/modules/account-deletion/account-deletion.processor.ts).
+- One billing operation per member: [member-billing.ts](../../apps/api/src/modules/commerce/member-billing.ts).
 - Shared client calls: [account-deletion-client.ts](../../packages/api-client/src/account-deletion-client.ts).
 - Shared copy in ten locales: [strings.ts](../../packages/utils/src/account-deletion/strings.ts).
 - Web screen: [account-deletion.tsx](../../apps/web/src/app/components/account-deletion.tsx).
@@ -18460,6 +18464,10 @@ Tests that cover this step:
 
 - [account-deletion.integration.spec.ts](../../apps/api/integration/account-deletion.integration.spec.ts)
   covers acceptance, a crash after each step, holds, the second member and the full scan.
+- [account-deletion-races.integration.spec.ts](../../apps/api/integration/account-deletion-races.integration.spec.ts)
+  forces both orders of a deletion against billing, mail, photo checks and an Auth outage.
+- [account-deletion.spec.ts](../../packages/db/test/rls/account-deletion.spec.ts) covers direct access by
+  a deleted staff account.
 - [account-deletion-schema.spec.ts](../../packages/db/test/account-deletion-schema.spec.ts) covers the
   foreign keys and the audit triggers.
 - [account-deletion-client.spec.ts](../../packages/api-client/testing/account-deletion-client.spec.ts)

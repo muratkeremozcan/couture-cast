@@ -1679,9 +1679,17 @@ and eligibility clocks for the required recovery proof; a readiness log establis
 ## Story 8.17 account deletion
 
 A member deletes their account under Profile, Account, Delete account, on web and mobile. The public
-page `/account-deletion` leads to the same screen without the app. No flag hides it. Migration
-`20261226150000_account_deletion_request` drops the `AuditLog.user_id` foreign key and keeps every
-audit row and its immutability triggers.
+page `/account-deletion` leads to the same screen without the app. No flag hides it. Three migrations
+ship with it:
+
+- `20261226150000_account_deletion_request` adds the request table. Row policies now deny an identity
+  with an accepted deletion, staff roles included.
+- `20261226150100_account_deletion_references` drops the `AuditLog.user_id` foreign key, keeps every
+  audit row and its immutability triggers, and swaps three sponsorship constraints. It gives up after
+  waiting 3 seconds for a lock and changes nothing. If it does, mark it with `npx prisma migrate
+resolve --rolled-back 20261226150100_account_deletion_references` and deploy again at a quieter time.
+- `20261226150200_validate_sponsorship_references` checks the existing rows while members keep reading
+  and writing.
 
 The API hides the account in one transaction and deletes the Supabase identity. The hosted wardrobe
 worker does the rest in its 15-minute `account-deletion` task, one saved step at a time:
@@ -1705,6 +1713,10 @@ worker does the rest in its 15-minute `account-deletion` task, one saved step at
    and Google sign-in, and enter `https://couture-cast-web.vercel.app/account-deletion` as the
    account deletion link. Say that members can ask for their data to be deleted, and submit the form.
 4. In App Store Connect, name the path in the review notes: Profile, Account, Delete account.
+5. In Supabase, open Authentication, Sessions, and confirm that access tokens live for 1 hour
+   (`supabase/config.toml` sets 3600 seconds). The deleted identity is remembered until the deletion
+   completes, never sooner than 2 hours and 15 minutes after the request, so a token must not outlive
+   that.
 
 ### Runbook: a stuck, overdue or held deletion
 
@@ -1721,9 +1733,13 @@ FROM "AccountDeletionRequest" WHERE completed_at IS NULL ORDER BY requested_at;
   work of the one before it.
   - `identity`: check `SUPABASE_SERVICE_ROLE_KEY` and Supabase Auth status. The API already refuses the
     identity, so the member stays signed out.
-  - `billing`: check the two secrets above and the Stripe and RevenueCat status pages.
+  - `billing`: check the two secrets above and the Stripe and RevenueCat status pages. One operation
+    per member runs at a time, so this step waits for a payment call in progress.
   - `content` or `storage`: check database and Supabase Storage health, then the
-    `wardrobe-deletion-drain` task.
+    `wardrobe-deletion-drain` task. `ObjectRemovalFailedError` means a photo could not be removed; its
+    row in `WardrobeObjectDeletion` has the `last_error`.
+- **`account_deletion_run_cut_short`** means a run used its 8 minutes. The requests left over go first
+  on the next run. Seen on every run, it points to a slow provider or a large backlog.
 - **`account_deletion_overdue`** logs a count of requests that are older than 7 days and not held.
   Requests that wait add no attempt, so look at the `storage` step first: the community sweep
   (`moderation_erasure_overdue`) or an undrained `WardrobeObjectDeletion` row holds it.
@@ -1731,6 +1747,11 @@ FROM "AccountDeletionRequest" WHERE completed_at IS NULL ORDER BY requested_at;
   Releasing it starts the normal purge, and the worker then finishes the deletion.
 - **A member who lost the status link** cannot be found by address, because the address is erased.
   Tell them when a deletion finishes: at most 7 days after they asked, unless an item is on hold.
+- **A push that arrives after the deletion** was already accepted by Expo when the member confirmed.
+  The API reads the registration again right before each send and each retry, and Expo offers no way
+  to call back a message it has accepted.
+- **Redis is not cleaned by hand.** Queue jobs name an event, garment, profile, post or comment, never
+  a member. The one key with a member's id is the saved forecast, which expires after 15 minutes.
 
 ## Story 6.14 complimentary access
 

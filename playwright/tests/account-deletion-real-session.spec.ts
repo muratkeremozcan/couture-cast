@@ -4,9 +4,10 @@
 // code, signs in on a second device, deletes the account from Account, and signs up again with the
 // same address. Supabase Auth, Mailpit, the API and the isolated database are real.
 // Runs only in the owned real-session lane. 8.17-E2E-01 and 8.17-E2E-02.
-import type { Browser, Page } from '@playwright/test'
+import type { Browser, Locator, Page } from '@playwright/test'
 import { PrismaClient } from '@prisma/client'
 import { expect, test } from '../support/fixtures/merged-fixtures'
+import { checkA11y } from '../support/helpers/accessibility'
 import {
   discardCommunityMail,
   localAuthUsersByEmail,
@@ -88,6 +89,33 @@ async function signedInDevice(browser: Browser, email: string) {
   return { page, token }
 }
 
+/**
+ * AC16: a step as a member meets it, in both schemes: no axe violation (contrast and names), every
+ * control at least 44 px high, and `focused` holding the focus, where the step moves it.
+ */
+async function expectAccessibleStep(page: Page, focused?: Locator) {
+  if (focused) await expect(focused).toBeFocused()
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme })
+    await checkA11y(page)
+  }
+  await page.emulateMedia({ colorScheme: null })
+  const controls = page.locator('main').locator('a, button, input:not([type="checkbox"])')
+  for (const control of await controls.all())
+    expect(
+      (await control.boundingBox())?.height,
+      await control.evaluate((element) => element.outerHTML)
+    ).toBeGreaterThanOrEqual(44)
+}
+
+/** Opens the code step from Account and returns the code that was mailed. */
+async function openCodeStep(page: Page, email: string) {
+  return freshCode(email, async () => {
+    const next = page.getByTestId('account-deletion-continue')
+    if (await next.isVisible()) await next.click()
+  })
+}
+
 test(
   '8.17-E2E-01: a member deletes the account, every device is signed out and the address starts again',
   EXPECTED_AUTH_ERRORS,
@@ -104,25 +132,36 @@ test(
 
     await page.goto('/settings/account')
     await page.getByTestId('account-delete-row').click()
-    await expect(page.getByTestId('account-deletion-timing')).toBeVisible()
-    const code = await freshCode(email, async () => {
-      const next = page.getByTestId('account-deletion-continue')
-      if (await next.isVisible()) await next.click()
-    })
+    await expect(page.getByTestId('account-deletion-continue')).toBeVisible()
+    await expectAccessibleStep(page)
+    const code = await openCodeStep(page, email)
 
     // A wrong code leaves the account and the session as they were.
-    const field = page.getByTestId('account-deletion-code-form').locator('[name="code"]')
+    const form = page.getByTestId('account-deletion-code-form')
+    const field = form.locator('[name="code"]')
+    await expect(form.getByRole('status')).toContainText(email)
+    await expectAccessibleStep(page, field)
     await field.fill(code === '000000' ? '111111' : '000000')
     await page.getByTestId('account-deletion-confirm').click()
     await expect(page.getByTestId('account-deletion-error')).toContainText(
       'Nothing was deleted'
     )
+    await expect(form.getByRole('alert')).toBeVisible()
+    await expect(field).toHaveAccessibleDescription(/Nothing was deleted/)
+    await expectAccessibleStep(page, field)
     expect(await accountId(email)).toBe(deletedId)
     expect((await profile()).status()).toBe(200)
 
+    // The second device has a screen of the account open meanwhile.
+    await second.page.goto('/settings/account')
+    await expect(second.page.getByTestId('account-delete-row')).toBeVisible()
+    await second.page.evaluate(() => Object.assign(window, { sameDocument: true }))
+
     await field.fill(code)
     await page.getByTestId('account-deletion-confirm').click()
-    await expect(page.getByTestId('account-deletion-receipt')).toBeVisible()
+    const receipt = page.getByTestId('account-deletion-receipt')
+    await expect(receipt).toBeVisible()
+    await expectAccessibleStep(page, receipt.locator('p').first())
 
     // The identity and every personal detail are gone from both databases at once.
     expect(await localAuthUsersByEmail(email)).toEqual([])
@@ -153,15 +192,18 @@ test(
       )
       .toEqual([])
 
-    // The second device is refused on its next call and shows the signed-out app.
-    expect((await profile()).status()).toBe(401)
-    await second.page.goto('/settings/account/delete')
+    // The second device's next ordinary call is refused, and the screen that made it shows the
+    // signed-out app without a reload.
+    await second.page.getByTestId('account-delete-row').click()
     await expect(second.page.getByTestId('account-deletion-sign-in')).toBeVisible()
+    expect(await second.page.evaluate(() => 'sameDocument' in window)).toBe(true)
+    expect((await profile()).status()).toBe(401)
     await second.page.context().close()
 
     await status.click()
     await expect(page.getByTestId('account-deletion-status')).toContainText('In progress')
     await expect(page.locator('main')).not.toContainText(email)
+    await expectAccessibleStep(page)
 
     const nextId = await signUp(page, email)
     expect(nextId).not.toBe(deletedId)
@@ -172,14 +214,20 @@ test(
 )
 
 test(
-  '8.17-E2E-02: the public page takes a signed-out member through sign-in to the deletion screen',
+  '8.17-E2E-02: the public page leads to the deletion screen, and a reload keeps the receipt of a lost answer',
   EXPECTED_AUTH_ERRORS,
-  async ({ page, browser }) => {
+  async ({ page, interceptNetworkCall }) => {
     const email = realCommunityEmail()
     recordSignupIdentity(email, 'account-deletion-public')
     const id = await signUp(page, email)
 
-    const visitor = await (await browser.newContext({ baseURL: WEB })).newPage()
+    // Signed out and back in: the rest runs in one browser, as a visitor of the public page does.
+    const visitor = page
+    await visitor.context().clearCookies()
+    await visitor.evaluate(() => {
+      localStorage.clear()
+      sessionStorage.clear()
+    })
     await visitor.goto('/account-deletion')
     const start = visitor.getByTestId('public-account-deletion-start')
     await expect(start).toHaveAttribute('href', '/signin?next=account-deletion')
@@ -194,6 +242,34 @@ test(
     await expect(visitor.getByTestId('account-delete-row')).toBeVisible()
     expect(await accountId(email)).toBe(id)
     expect(await prisma.accountDeletionRequest.count({ where: { user_id: id } })).toBe(0)
-    await visitor.context().close()
+
+    // The server accepts the request, and its answer never reaches the page.
+    await visitor.getByTestId('account-delete-row').click()
+    const code = await openCodeStep(visitor, email)
+    let accepted = () => undefined as void
+    const reachedServer = new Promise<void>((resolve) => (accepted = resolve))
+    const lost = interceptNetworkCall({
+      method: 'POST',
+      url: '**/api/v1/account/deletion',
+      handler: async (route) => {
+        await route.fetch()
+        accepted()
+      },
+    })
+    await visitor.getByLabel('6-digit code').fill(code)
+    await visitor.getByTestId('account-deletion-confirm').click()
+    await reachedServer
+    void lost.catch(() => undefined)
+    const { reference } = await prisma.accountDeletionRequest.findFirstOrThrow({
+      where: { user_id: id },
+    })
+    await visitor.reload()
+    await expect(visitor.getByTestId('account-deletion-status-link')).toHaveAttribute(
+      'href',
+      `${WEB}/account-deletion/status#${reference}`
+    )
+    expect(
+      await visitor.evaluate(() => localStorage.getItem('couturecast.auth-session'))
+    ).toBeNull()
   }
 )

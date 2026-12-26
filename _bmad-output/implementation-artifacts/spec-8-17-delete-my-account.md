@@ -83,7 +83,9 @@ None contradicts the story. Each fills a gap it leaves open.
 - **P6. From acceptance, billing webhooks treat the member as unknown.** Otherwise a late
   `customer.subscription.created` would recreate the RevenueCat customer.
 - **P7. Rows that name the member without a foreign key** (`EventEnvelope`, `telemetry_events` and
-  `JobFailure` JSON) are deleted by exact JSON value.
+  `JobFailure` JSON) are deleted by exact JSON value. A row the member owned that also names somebody
+  else stays without its owner and keeps only that person's id and values that are not text, because
+  any other text in it is about the member.
 - **P8. Missing billing secrets do not stop the hosted worker.** It logs a warning at start, and the
   billing step retries. Requiring them at boot would stop photo processing until an operator acts.
 
@@ -165,17 +167,51 @@ link, so SET NULL would have failed. The migration drops that term and keeps the
   code opened and the same reference.
 - **Sign-in returns to the deletion screen** through one fixed value, `/signin?next=account-deletion`,
   kept in the tab's storage because the Google round trip leaves the page.
-- **Local data:** web and mobile remove everything stored for the account and keep language and
-  appearance, which belong to the device.
+- **Local data:** web and mobile remove what they stored for this member, and the guest preview, which
+  names nobody. Other members of a shared device keep their drafts. Language and appearance belong to
+  the device. A file that cannot be removed is tried again at the next start.
+- **A lost answer survives a restart.** The reference, the member and the identity are written down
+  before the request leaves, and removed once the receipt is on screen and the device is cleared.
+- **Languages of the privacy page:** the whole page is in English only, as it was before this story, so
+  its deletion section is too. The deletion screens and the public and status pages speak all ten.
 
 ## Plan Change Log
 
 ## Review Triage Log
 
+Reviewed at `5faba7b2b` on 2026-12-26 by Codex (16 findings) and a separate security review (5). All
+are fixed in this story, each with a test that fails without the fix.
+
+| Finding                                         | Fix                                                                                      | Tests                                |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------ |
+| C1 the address could match as a pattern         | Exact match; binding and address checked again under the row lock at acceptance          | INT-40, 41                           |
+| C2 completion with a photo still owed           | Storage is checked again on resume and under the garment locks                           | INT-24                               |
+| C3, L1 billing work in flight                   | One lock per member around every provider call, the erasure and customer creation        | INT-50 to 52                         |
+| C4 staff tokens kept direct database access     | Row policies deny an identity with an accepted deletion                                  | RLS-01                               |
+| C5 owned rows that name a second member         | Kept without their owner and without the member's text                                   | INT-11                               |
+| C6 the notice could change the account          | The deletion lookup only reads                                                           | INT-42                               |
+| C7 Auth outage and stale signed-in screens      | 401 by the unverified subject; both apps check the session after any refused member call | INT-43, WEB-37, 38, NAT-27, 28       |
+| C8 captured push registrations                  | Read again before each send and retry                                                    | UNIT-45 to 47                        |
+| C9 validation under an exclusive lock           | Bounded swap with `NOT VALID`, then a separate validation                                | DB-07 to 09                          |
+| C10 invitation or notice written meanwhile      | The writers share a lock with the acceptance                                             | INT-44, 45, 48                       |
+| C11 storage failures looked like waiting        | Counted as failures; each call and each run has a limit                                  | INT-26, 27, UNIT-41                  |
+| C12 a restart lost the status link              | The request is written down first and recovered at the next start                        | WEB-33 to 40, NAT-22 to 26, E2E-02   |
+| C13 device clean-up took too much or too little | One member's data, share cards included, with a retry                                    | WEB-29, 30, 32, NAT-13, 14, 19 to 23 |
+| C14 the hold exception and late deletions       | Named beside every finish date; a passed date reads as overdue                           | I18N-08, WEB-02, 03, 17              |
+| C15 signed-in steps and both schemes            | Checked on the real journey and in the native screen tests                               | E2E-01, NAT-02 to 05, 09             |
+| C16, M1 the member id in a log                  | Removed; the worker logs the request id                                                  | INT-10                               |
+| M2 a slow scan inside short transactions        | The mail search runs before the acceptance; the last transaction has 60 seconds          | INT-25, 46, 47                       |
+| L2 alert cooldowns                              | Deleted before the deliveries that name them                                             | INT-10                               |
+| L3 Stripe subscription ids                      | A trigger drops them when the member is cleared; the copy names the random id that stays | DB-10, UNIT-42, I18N-08              |
+
+Also checked: Redis keeps no member id past 15 minutes (UNIT-40).
+
 ## Design Notes
 
-Acceptance transaction, in order: community locks and erasure, address lock, request row, placeholder
-address with no `auth_user_id`, name and birthdate cleared, invitations to the address deleted. The
+Before the acceptance transaction, a search lists the queued mail that names the address. Inside it,
+in order: community locks and erasure, the `User` row lock with the proof checked again, address lock,
+request row, placeholder address with no `auth_user_id`, name and birthdate cleared, invitations to the
+address deleted, and the address removed from the listed mail and any written since the search. The
 Auth identity is deleted after the commit; a failure there leaves the `identity` step to the worker.
 
 A step that waits (community sweep, late uploads, a hold) is not a failure: it adds no attempt and is

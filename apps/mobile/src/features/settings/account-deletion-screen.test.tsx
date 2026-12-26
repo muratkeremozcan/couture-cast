@@ -8,6 +8,8 @@ import { Linking } from 'react-native'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 import type * as ApiClient from '@couture/api-client'
+import type * as ReactNativeModule from 'react-native'
+import { liveColorScheme } from '@/src/test-utils/live-color-scheme'
 import type * as MobileApiClient from '@/src/lib/api-client'
 import { AccessibilityAnnouncerProvider } from '@/src/hooks/use-accessibility-announcer'
 import i18n, { initI18n } from '@/src/lib/i18n'
@@ -66,6 +68,13 @@ vi.mock('@/src/lib/pending-deletion', () => ({
   forgetNativeDeletion: calls.forget,
   recoverNativeDeletion: calls.recover,
 }))
+vi.mock('react-native', async (importOriginal) => {
+  const { liveColorScheme: live } = await import('@/src/test-utils/live-color-scheme.js')
+  return {
+    ...(await importOriginal<typeof ReactNativeModule>()),
+    useColorScheme: live.useColorScheme,
+  }
+})
 vi.mock('expo-localization', () => ({
   getLocales: () => [{ languageTag: 'en-US', languageCode: 'en', regionCode: 'US' }],
 }))
@@ -102,8 +111,24 @@ const findError = async (text: string) =>
     expect(screen.getByTestId('account-deletion-error')).toHaveTextContent(text)
   )
 
-/** Native owns the page landmarks, so only the screen's own rules apply. */
+/**
+ * Both schemes: axe (contrast included) and the 44-point touch target. Native owns the page
+ * landmarks, so only the screen's own rules apply.
+ */
 async function expectAccessible(container: HTMLElement) {
+  const pages = new Set<string>()
+  for (const scheme of ['light', 'dark'] as const) {
+    act(() => liveColorScheme.set(scheme))
+    const page = screen.getByTestId('account-deletion-screen')
+    pages.add(getComputedStyle(page).backgroundColor)
+    await expectAccessibleNow(container)
+  }
+  // Two different pages were checked, one per scheme.
+  expect(pages.size).toBe(2)
+  act(() => liveColorScheme.set('light'))
+}
+
+async function expectAccessibleNow(container: HTMLElement) {
   const { violations } = await runAxe(container, {
     rules: { region: { enabled: false }, 'page-has-heading-one': { enabled: false } },
   })
@@ -179,6 +204,11 @@ describe('native account deletion (Story 8.17)', () => {
     const openURL = vi.spyOn(Linking, 'openURL').mockResolvedValue(undefined)
     const { container } = await openCodeStep()
     expect(screen.getByTestId('account-deletion-code-sent')).toHaveTextContent(EMAIL)
+    // The step says what happened and is ready to type.
+    expect(screen.getByTestId('account-deletion-code')).toHaveFocus()
+    await waitFor(() =>
+      expect(document.getElementById('a11y-live-announcer')).toHaveTextContent(EMAIL)
+    )
     await expectAccessible(container)
     await enterCode()
     expect(await screen.findByTestId('account-deletion-receipt')).toHaveTextContent(
@@ -226,9 +256,10 @@ describe('native account deletion (Story 8.17)', () => {
 
   it('[8.17-NAT-05] a wrong code deletes nothing and is announced', async () => {
     calls.verify.mockRejectedValueOnce(new NativeSignInError('code_invalid', 'wrong'))
-    await openCodeStep()
+    const { container } = await openCodeStep()
     await enterCode('000000')
     await findError('Nothing was deleted')
+    await expectAccessible(container)
     await waitFor(() =>
       expect(document.getElementById('a11y-live-announcer')).toHaveTextContent(
         'Nothing was deleted'
