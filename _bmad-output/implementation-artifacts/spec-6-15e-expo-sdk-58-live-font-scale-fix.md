@@ -138,6 +138,21 @@ deployment and legacy iOS runtime acquisition are outside this pass.
   composer feedback, notification timing, and full APK reflection proof still require their
   actual device observations. The local fixtures establish the runner and oracle behavior.
 
+## Release memory against the SDK 55 control
+
+Read 2026-12-26 from the nightly evidence. Android is inside the 10% limit on both attempts. iOS
+is over it on all three runs, so `apps/mobile/release-hold.json` keeps its zero lifts. The iOS
+candidate levels off within minutes and holds there, which suggests a fixed extra cost at launch
+more than a leak. The control is built with Xcode 26.6 and the candidate with Xcode 27.2.
+
+| Platform | Run                                                                                                | Candidate | Peak, control to candidate | Settled, control to candidate |
+| -------- | -------------------------------------------------------------------------------------------------- | --------- | -------------------------- | ----------------------------- |
+| Android  | [51819626042](https://github.com/muratkeremozcan/couture-cast/actions/runs/51819626042), attempt 1 | 25ff281d6 | 220.4 to 227.2 MB (+3%)    | 201.8 to 217.9 MB (+8%)       |
+| Android  | 51819626042, attempt 2                                                                             | 25ff281d6 | 239.5 to 232.1 MB (-3%)    | 229.1 to 223.0 MB (-3%)       |
+| iOS      | [51797135958](https://github.com/muratkeremozcan/couture-cast/actions/runs/51797135958)            | 68fa7efe4 | 96.8 to 123.0 MB (+27%)    | 95.2 to 122.9 MB (+29%)       |
+| iOS      | [51835045753](https://github.com/muratkeremozcan/couture-cast/actions/runs/51835045753)            | 280d35e9a | 99.1 to 126.1 MB (+27%)    | 94.7 to 126.0 MB (+33%)       |
+| iOS      | [51869140041](https://github.com/muratkeremozcan/couture-cast/actions/runs/51869140041)            | 8073e1393 | 98.6 to 135.1 MB (+37%)    | 96.3 to 119.2 MB (+24%)       |
+
 ## Review triage log
 
 The four independent lenses reviewed the 173-path frozen tree
