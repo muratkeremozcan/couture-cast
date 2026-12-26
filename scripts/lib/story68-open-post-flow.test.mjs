@@ -57,27 +57,36 @@ test('the selected post title opens detail before the Share control is reached',
   const [, document] = parseAllDocuments(flow)
   const commands = document.toJS()
   const tap = commands.findIndex((step) => step.tapOn?.id === TITLE)
-  assert.ok(tap >= 2)
-  const positions = commands.slice(tap - 2, tap).map((step) => step.runFlow)
-  for (const [appId, centerElement] of [
-    ['host.exp.exponent', false],
-    ['com.couturecast.story68', true],
+  assert.ok(tap >= 3)
+  const positions = commands.slice(tap - 3, tap).map((step) => step.runFlow)
+  const search = (centerElement) => ({
+    scrollUntilVisible: {
+      element: { id: TITLE },
+      direction: 'DOWN',
+      timeout: 12000,
+      centerElement,
+      label: 'owned_post_title_not_reachable',
+    },
+  })
+  // Run 51869140041, iOS shard 1: the title was fully visible at the feed's end, and centering it
+  // swiped four more times without moving it until the 12 s ran out.
+  const lift = [
+    { swipe: { start: '50%, 70%', end: '50%, 55%', duration: 1000 } },
+    'waitForAnimationToEnd',
+  ]
+  for (const [appId, platform, expected] of [
+    ['host.exp.exponent', 'Android', [search(false)]],
+    ['host.exp.exponent', 'iOS', [search(false)]],
+    ['com.couturecast.story68', 'Android', [search(true)]],
+    ['com.couturecast.story68', 'iOS', [search(false), ...lift]],
   ]) {
-    const selected = positions.filter(({ when }) =>
-      runInNewContext(when.true.slice(2, -1), { MAESTRO_APP_ID: appId })
+    const selected = positions.filter(
+      ({ when }) =>
+        (when.platform ?? platform) === platform &&
+        runInNewContext(when.true.slice(2, -1), { MAESTRO_APP_ID: appId })
     )
-    assert.equal(selected.length, 1)
-    assert.deepEqual(selected[0].commands, [
-      {
-        scrollUntilVisible: {
-          element: { id: TITLE },
-          direction: 'DOWN',
-          timeout: 12000,
-          centerElement,
-          label: 'owned_post_title_not_reachable',
-        },
-      },
-    ])
+    assert.equal(selected.length, 1, `${appId} ${platform}`)
+    assert.deepEqual(selected[0].commands, expected, `${appId} ${platform}`)
   }
   assert.match(
     flow,

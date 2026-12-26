@@ -64,8 +64,29 @@ appId: ${MAESTRO_APP_ID}
           timeout: 12000
           centerElement: false
           label: 'owned_post_title_not_reachable'
+# On iOS the list opens at its top, so the title can already sit at the feed's end. Centering it
+# there swipes five times without moving it, and on a slow Mac that outlasts the 12 s (shard 1 of
+# run 51869140041). A plain search accepts it, and one short lift clears the tab bar.
 - runFlow:
     when:
+      platform: iOS
+      true: ${MAESTRO_APP_ID !== 'host.exp.exponent'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: community-card-title-${MAESTRO_POST_ID}
+          direction: DOWN
+          timeout: 12000
+          centerElement: false
+          label: 'owned_post_title_not_reachable'
+      - swipe:
+          start: 50%, 70%
+          end: 50%, 55%
+          duration: 1000
+      - waitForAnimationToEnd
+- runFlow:
+    when:
+      platform: Android
       true: ${MAESTRO_APP_ID !== 'host.exp.exponent'}
     commands:
       - scrollUntilVisible:

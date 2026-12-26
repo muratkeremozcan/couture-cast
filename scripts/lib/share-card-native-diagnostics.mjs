@@ -8,6 +8,7 @@ import {
   assertNativeFlowFailure,
   summarizeNativeFlowFailure,
 } from './share-card-native-failure.mjs'
+import { ANDROID_LOG_BUFFER } from './android-flow-diagnostics.mjs'
 import { authOtpRows, validAuthOtpRows } from './story68-auth-otp-observations.mjs'
 
 const repository = fileURLToPath(new URL('../../', import.meta.url))
@@ -851,6 +852,8 @@ function captureCall(input, execute, started, privateDir) {
 }
 
 const RECEIVER_LOG_CAP = 600
+// The default 2 MB log rolls over while the chooser is open, and the marker goes with it: every
+// hosted run up to 51905188690 reported no trace.
 const RECEIVER_CURSOR_TAG = 'CC68ReceiverCursor'
 const RECEIVER_EVENTS = 'close|retire(:detail)?'
 
@@ -861,6 +864,7 @@ export function captureAndroidReceiverReturnCursor({ adb, device }, execute) {
     execute,
     Date.now()
   )
+  capture('buffer', ['-s', device, ...ANDROID_LOG_BUFFER])
   const seconds = capture('date', ['-s', device, 'shell', 'date', '+%s'])?.trim()
   if (!seconds || !/^\d{9,11}$/.test(seconds)) return undefined
   const marker = randomBytes(16).toString('hex')
@@ -879,7 +883,7 @@ export function captureAndroidReceiverReturnCursor({ adb, device }, execute) {
   return { adb, device, epoch: `${seconds}.000000`, marker }
 }
 
-/** Read only the marker and closed lifecycle events from this attempt's device. */
+/** Read only the marker and closed lifecycle events, or a closed reason there are none. */
 export function captureAndroidReceiverReturnTrace({ adb, device }, execute, cursor) {
   if (
     cursor?.adb !== adb ||
@@ -887,7 +891,7 @@ export function captureAndroidReceiverReturnTrace({ adb, device }, execute, curs
     !/^\d{9,11}\.000000$/.test(cursor?.epoch) ||
     !/^[a-f0-9]{32}$/.test(cursor?.marker)
   )
-    return 'unavailable'
+    return 'unavailable:cursor-missing'
   const { epoch, marker } = cursor
   const capture = captureCall(
     { platform: 'android', adb, sensitive: true },
@@ -917,11 +921,11 @@ export function captureAndroidReceiverReturnTrace({ adb, device }, execute, curs
     `${RECEIVER_CURSOR_TAG}:I`,
     'ReactNativeJS:V',
   ])
-  if (log === null) return 'unavailable'
+  if (log === null) return 'unavailable:read-failed'
   const rows = log
     .split('\n')
     .filter((line) => line.trim() && !line.startsWith('--------- '))
-  if (rows.length >= RECEIVER_LOG_CAP) return 'unavailable'
+  if (rows.length >= RECEIVER_LOG_CAP) return 'unavailable:too-many-records'
   const lines = rows
     .map((row) =>
       /^\s*(\d{9,11}\.\d{6})\s+\d+\s+\d+\s+([A-Z])\s+(\w+)\s*:\s?(.*)$/.exec(row)
@@ -930,9 +934,10 @@ export function captureAndroidReceiverReturnTrace({ adb, device }, execute, curs
   const isMarker = ([, , priority, tag, message]) =>
     priority === 'I' && tag === RECEIVER_CURSOR_TAG && message === marker
   const boundary = lines.findIndex(isMarker)
-  if (boundary < 0 || boundary !== lines.findLastIndex(isMarker)) return 'unavailable'
+  if (boundary < 0 || boundary !== lines.findLastIndex(isMarker))
+    return 'unavailable:cursor-lost'
   const markerEpoch = Number(lines[boundary][1])
-  if (markerEpoch < Number(epoch)) return 'unavailable'
+  if (markerEpoch < Number(epoch)) return 'unavailable:cursor-lost'
   const event = new RegExp(`^\\[cc68-presentation\\] (${RECEIVER_EVENTS})$`)
   return lines
     .slice(boundary + 1)

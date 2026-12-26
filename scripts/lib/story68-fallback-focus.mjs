@@ -170,6 +170,7 @@ export function iosAssertion(ctx, fixtures) {
       community: catalog.tabs.community,
       title: catalog.shareCard.title,
       cancel: catalog.shareCard.cancel,
+      refused: catalog.shareCard.sourceUnavailable,
       removedHeading: catalog.community.heading,
     }),
     { mode: 0o600 }

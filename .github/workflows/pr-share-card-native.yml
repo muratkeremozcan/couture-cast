@@ -617,6 +617,19 @@ jobs:
         with:
           path: *share_receive_files
           key: ${{ steps.share_receive_key.outputs.key }}
+      # The TalkBack test APK of the controls lane. Built inside the journey, cold and beside the
+      # emulator, it took 8 to 9 of the 25 minutes and timed out main run 51917309660.
+      - name: Build the accessibility test APK of the controls lane
+        id: accessibility_build
+        if: ${{ !cancelled() && (steps.native_build.outcome == 'success' || steps.native_cache.outputs.cache-hit == 'true') && steps.java.outcome == 'success' && steps.android_sdk_packages.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          CC68_ANDROID_SUITE: ${{ matrix.suite }}
+        # Every other suite has nothing to build here.
+        run: |
+          if [ "$CC68_ANDROID_SUITE" = controls ]; then
+            node scripts/run-story68-native.mjs a11y-build --platform ${{ matrix.platform }}
+          fi
       - name: Enable and verify Android hardware acceleration
         id: kvm
         if: ${{ !cancelled() }}
@@ -634,7 +647,7 @@ jobs:
       # CC68_SHARE_RECEIVE_PREBUILT tells share-sheet to install them without building.
       - name: Android isolated native journey
         timeout-minutes: ${{ matrix.journey_timeout }}
-        if: ${{ !cancelled() && (steps.native_build.outcome == 'success' || steps.native_cache.outputs.cache-hit == 'true') && steps.share_receive_key.outcome == 'success' && (steps.share_receive_key.outputs.key == '' || steps.share_receive_cache.outputs.cache-hit == 'true' || steps.share_receive_scan.outcome == 'success') && steps.android_sdk_packages.outcome == 'success' && steps.kvm.outcome == 'success' && steps.emulator_image.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.native_build.outcome == 'success' || steps.native_cache.outputs.cache-hit == 'true') && steps.share_receive_key.outcome == 'success' && (steps.share_receive_key.outputs.key == '' || steps.share_receive_cache.outputs.cache-hit == 'true' || steps.share_receive_scan.outcome == 'success') && steps.accessibility_build.outcome == 'success' && steps.android_sdk_packages.outcome == 'success' && steps.kvm.outcome == 'success' && steps.emulator_image.outcome == 'success' }}
         uses: reactivecircus/android-emulator-runner@v2
         env:
           CC68_ANDROID_API: ${{ matrix.api }}

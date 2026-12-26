@@ -1222,9 +1222,16 @@ describe('runStory69ShareSheet', () => {
       'detail',
       ['close', 'retire:detail'],
     ],
-    ['matches with owned detail', 'SKIPPED', 'detail', 'unavailable'],
+    ['matches with owned detail', 'SKIPPED', 'detail', 'unavailable:cursor-lost'],
     ['matches with a cursor and producer silence', 'SKIPPED', 'detail', []],
-    ['matches but trace cap is hit', 'SKIPPED', 'detail', 'unavailable', false, true],
+    [
+      'matches but trace cap is hit',
+      'SKIPPED',
+      'detail',
+      'unavailable:too-many-records',
+      false,
+      true,
+    ],
     ['matches but detail Back fails', 'SKIPPED', 'detail', ['retire:detail'], true],
     ['mismatch', null, null, null],
     ['no new receipt', null, null, null],
@@ -1334,6 +1341,11 @@ describe('runStory69ShareSheet', () => {
           steps.push('write chooser log cursor')
           return { status: 0, stdout: '' }
         }
+        if (args.includes('-G')) {
+          assert.deepEqual(args, ['-s', ctx.device, 'logcat', '-b', 'all', '-G', '16M'])
+          steps.push('grow device log')
+          return { status: 0, stdout: '' }
+        }
         if (args.includes('logcat')) {
           const selector = `^(${marker}|\\[cc68-presentation\\] (close|retire(:detail)?))$`
           assert.deepEqual(args, [
@@ -1365,7 +1377,7 @@ describe('runStory69ShareSheet', () => {
             `${seconds}.${part} 12 34 I ReactNativeJS: ${message}`
           const raw = [
             react('100000', '[cc68-presentation] retire'),
-            ...(trace === 'unavailable' && !capHit
+            ...(trace === 'unavailable:cursor-lost'
               ? []
               : [`${seconds}.123456 12 34 I CC68ReceiverCursor: ${marker}`]),
             react('123456', '[cc68-presentation] retire'),
@@ -1436,6 +1448,7 @@ describe('runStory69ShareSheet', () => {
       assert.ok(logs.every((line) => !String(line).includes(marker)))
       assert.deepEqual(steps, [
         'clear receiver cache',
+        'grow device log',
         'read device time',
         'write chooser log cursor',
         'chooser',

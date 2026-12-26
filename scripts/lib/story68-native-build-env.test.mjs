@@ -55,6 +55,7 @@ describe('TalkBack driver handoff', () => {
         talkbackEvidence,
         talkbackFailureSummary,
         requireDevice: () => undefined,
+        buildAccessibilityFocusTests: () => undefined,
         activeLocale: 'en-US',
         platform: 'android',
         read: (name) => (name === 'fixtures.json' ? { postId } : {}),

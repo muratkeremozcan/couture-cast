@@ -146,6 +146,7 @@ if (
     'emulator',
     'matrix',
     'a11y',
+    'a11y-build',
     'expo-go-proof',
     'rapid-watermark',
     'fallback-focus',
@@ -193,6 +194,25 @@ function ownedEnv() {
   if (new URL(env.SUPABASE_URL).hostname !== '127.0.0.1')
     throw new Error('loopback_auth_required')
   return env
+}
+/** The TalkBack test APK and the module's unit tests. An unchanged second run takes seconds. */
+function buildAccessibilityFocusTests(env) {
+  run(
+    // Through the resolution retry, whose retries ask Google's Maven Central mirror first
+    // (Story CC-8.15, Step 118).
+    process.execPath,
+    [
+      path.join(root, 'scripts/ci/gradle-resolution-retry.mjs'),
+      '--',
+      path.join(root, 'apps/mobile/android/gradlew'),
+      '-p',
+      path.join(root, 'apps/mobile/android'),
+      ':accessibility-focus:assembleDebugAndroidTest',
+      ':accessibility-focus:testDebugUnitTest',
+      '--max-workers=2',
+    ],
+    env
+  )
 }
 function child(binary, args, env, log, cwd = root) {
   const fd = fs.openSync(path.join(directory, log), 'a', 0o600)
@@ -1000,22 +1020,7 @@ if (command === 'prebuild') {
     'accessibility_enabled',
   ]).trim()
   try {
-    run(
-      // Through the resolution retry, whose retries ask Google's Maven Central mirror first
-      // (Story CC-8.15, Step 118).
-      process.execPath,
-      [
-        path.join(root, 'scripts/ci/gradle-resolution-retry.mjs'),
-        '--',
-        path.join(root, 'apps/mobile/android/gradlew'),
-        '-p',
-        path.join(root, 'apps/mobile/android'),
-        ':accessibility-focus:assembleDebugAndroidTest',
-        ':accessibility-focus:testDebugUnitTest',
-        '--max-workers=2',
-      ],
-      env
-    )
+    buildAccessibilityFocusTests(env)
     run(adb, [
       '-s',
       device,
@@ -1613,6 +1618,16 @@ if (command === 'prebuild') {
   ownedEnv()
   buildShareReceiveApks({ root, adb, run, read })
   console.log('Owned Android share-receive APKs built.')
+} else if (command === 'a11y-build') {
+  // The Gradle build of the TalkBack proof, without a device. Inside the journey it took 8 to 9
+  // minutes beside the emulator and pushed main run 51917309660 past its 25-minute limit, so CI
+  // runs it before the emulator starts; `a11y` then finds it up to date.
+  if (platform !== 'android') throw new Error('a11y_build_android_only')
+  buildAccessibilityFocusTests({
+    ...read('public-build-env.json'),
+    ANDROID_HOME: process.env.ANDROID_HOME ?? path.dirname(path.dirname(adb)),
+  })
+  console.log('Owned Android accessibility test APK built.')
 } else if (command === 'rapid-watermark') {
   requireDevice()
   const report = { platform, passed: false, stage: 'validating_runtime' }

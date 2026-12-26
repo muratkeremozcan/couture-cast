@@ -18,7 +18,12 @@ final class ShareCardFallbackUITests: XCTestCase {
     app.activate()
     XCTAssertTrue(element("share-card-title").waitForExistence(timeout: 20))
     XCTAssertEqual(element("share-card-title").label, fixture["title"]!)
-    XCTAssertTrue(app.images.matching(NSPredicate(format: "identifier BEGINSWITH %@", "share-card-preview-loaded-")).firstMatch.waitForExistence(timeout: 20))
+    // The post was withdrawn while the app was away, so the composer refuses it and blocks export.
+    XCTAssertTrue(element("share-card-error").waitForExistence(timeout: 20))
+    XCTAssertEqual(element("share-card-error").label, fixture["refused"]!)
+    XCTAssertFalse(app.images.matching(NSPredicate(format: "identifier BEGINSWITH %@", "share-card-preview-loaded-")).firstMatch.exists)
+    XCTAssertFalse(element("share-card-save").isEnabled)
+    XCTAssertFalse(element("share-card-share").isEnabled)
     let cancel = element("share-card-cancel")
     XCTAssertEqual(cancel.label, fixture["cancel"]!)
     for _ in 0..<8 where !cancel.isHittable { app.swipeUp() }
