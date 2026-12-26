@@ -46,7 +46,8 @@ REVOKE ALL ON "AccountDeletionRequest" FROM PUBLIC, anon, authenticated;
 -- A Supabase session outlives its account until Supabase deletes the identity, and a staff token
 -- carries its role and account id in the token itself. The request row keeps the identity until
 -- the deletion completes, so the policies ask it before they trust either claim.
-CREATE FUNCTION private.identity_deleted()
+-- OR REPLACE because a reset drops "public" and leaves "private".
+CREATE OR REPLACE FUNCTION private.identity_deleted()
 RETURNS BOOLEAN
 LANGUAGE sql
 STABLE
