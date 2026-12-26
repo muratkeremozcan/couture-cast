@@ -181,7 +181,7 @@ development_status:
   8-8-ci-coverage-gaps: done
   8-9-native-nightly-reds: done
   8-10-community-worker-image-rebaseline: in-progress # blocked on CC-8.12 fresh holdout for AC4
-  8-11-image-screening-classifier-safe-corpus: in-progress # PR 359 merged corpus/probe; classifier gate remains open
+  8-11-image-screening-classifier-safe-corpus: done # PR 359; owner accepted 7.2% of ordinary photos held for a moderator, 2026-12-26
   8-12-fresh-sealed-caption-holdout: in-progress # PR 360 merged caption development/selector; private holdout remains open
   8-13-quantized-fashionclip-hosted-wardrobe-worker: done # PR 361; Linux proof 47421141965, peak RSS 299446272 B
   8-14-docs-status-consistency: done

@@ -97,6 +97,9 @@ The current worker publication path continues using its existing classifier and 
 
 ## Plan Change Log
 
+- 2026-12-26: the owner closed CC-8.11 at 21 of 291 ordinary photos held (7.2%). The candidate seam
+  above stays as a record; no classifier work follows from it.
+
 ## Review Triage Log
 
 - Quick review found gaps in explicit non-photo titles. Added anchored title patterns and tested

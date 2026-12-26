@@ -225,9 +225,9 @@ story acceptance and the [deployment guide](deployment-guide.md) for the active 
   in PR #361. The exact Linux run proved the bundled INT8 worker under its memory limit.
   Engine choice remains explicit in the hosted configuration.
 - [Step 124](#step-124-separate-moderation-development-from-release-evidence) records the
-  merged slices of CC-8.11 and CC-8.12 (PRs #359, #360, and #364). Both stay in progress:
-  classifier acceptance and the fresh sealed caption holdout are open. CC-8.10 AC4 also
-  needs fresh readiness evidence.
+  merged slices of CC-8.11 and CC-8.12 (PRs #359, #360, and #364). CC-8.11 closed on 2026-12-26:
+  the owner accepted that 7.2% of ordinary photos wait for a moderator. CC-8.12 stays in progress
+  for the fresh sealed caption holdout, and CC-8.10 AC4 needs fresh readiness evidence.
 - [Step 123](#step-123-make-native-nightly-failures-actionable) records the merged CC-8.9
   fixes (PRs #358 and #363). Full native nightly acceptance remains open.
 - [Step 122](#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix) records the SDK 58
@@ -18140,7 +18140,8 @@ Story/Task mapping:
 
 CC-8.11 first image corpus and classifier probe (PR #359). CC-8.12 caption development
 and sealed selector (PR #360). PR #364 adds image worker and selector regressions.
-Both stories remain in progress. CC-8.10 AC4 needs the fresh results.
+CC-8.11 closed on 2026-12-26 at that image result, by owner decision. CC-8.12 remains in
+progress, and CC-8.10 AC4 needs its fresh results.
 
 Story reference:
 
@@ -18159,8 +18160,8 @@ Sequence to follow:
    ledger checks to the creator split it consumes.
 2. Read the [holdout gate](../../apps/api/test/fixtures/community-text-corpus/holdout-gate.md)
    and trace the selected cohort to the registered seal required by the evaluator.
-3. Compare the evidence the focused regressions provide with the still-open classifier
-   acceptance and fresh private holdout.
+3. Compare the evidence the focused regressions provide with the accepted classifier
+   result and the still-open fresh private holdout.
 
 Task owner map:
 

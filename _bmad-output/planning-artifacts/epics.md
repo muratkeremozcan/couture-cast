@@ -7,6 +7,8 @@
 **Project Level:** Level 3  
 **Target Scale:** 2–3 cross-functional squads with shared moderation support
 
+_Updated: 2026-12-26: closed CC-8.11 at a 7.2% held rate for ordinary photos, by owner decision._
+
 _Updated: 2026-12-26: added CC-8.17 member account deletion; both app stores require it, and the
 owner approved it the same day._
 
@@ -1869,6 +1871,12 @@ photos.
    **Sources:** L1407-1408 (classifier); L1412-1414 (dolls and AI portraits);
    `_bmad-output/test-artifacts/community-content-screening-model-readiness.json` (verdict fail,
    safe-corpus withheld rate 0.0906).
+   **Closed 2026-12-26 by owner decision.** Criterion 1 shipped in PR #359. The shipped classifier
+   holds 21 of 291 ordinary outfit photos (7.2%, Wilson upper bound 10.8%), above the 5% in
+   criterion 2. The owner accepted that rate: each held photo waits for a moderator, due within 30
+   minutes. No stronger classifier is planned, because proving that one still catches unsafe photos
+   needs an age-verified reference set the project does not have. Policy and thresholds stay as they
+   are, so the `safe-corpus` gate in the readiness report keeps reading failed.
 
 **Story CC-8.12: Fresh sealed caption holdout**
 As the owner, I want a fresh caption holdout, so that release-evidence runs can measure caption
