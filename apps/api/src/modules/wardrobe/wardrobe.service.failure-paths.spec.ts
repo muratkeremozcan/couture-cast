@@ -32,7 +32,7 @@ import type { RitualService } from '../personalization/ritual.service'
 import type { TelemetryService } from '../telemetry/telemetry.service'
 import type { WardrobeProcessingQueue } from './wardrobe-processing.queue'
 import type { SupabaseWardrobeStorageAdapter } from './wardrobe-storage.adapter'
-import { WardrobeService } from './wardrobe.service'
+import { SAVE_TRANSACTION_MAX_WAIT_MS, WardrobeService } from './wardrobe.service'
 import {
   createDeletionTable,
   type DeletionTable,
@@ -197,13 +197,13 @@ type Harness = ReturnType<typeof createHarness>
 
 /**
  * Round 5 (Codex C4-4): a commit classifies and claims inside locked transactions of its own, so
- * the transition is told apart as the one serializable transaction.
+ * the transition is told apart by how long it may wait for a connection.
  */
 function transitionCount(h: Harness): number {
   return h.prisma.$transaction.mock.calls.filter(
     ([, options]) =>
-      (options as { isolationLevel?: unknown } | undefined)?.isolationLevel ===
-      Prisma.TransactionIsolationLevel.Serializable
+      (options as { maxWait?: unknown } | undefined)?.maxWait ===
+      SAVE_TRANSACTION_MAX_WAIT_MS
   ).length
 }
 
@@ -1008,7 +1008,7 @@ describe('WardrobeService failure and degraded-dependency paths', () => {
       expect(h.prisma.$transaction).toHaveBeenCalledTimes(3)
     })
 
-    it('retries a serializable write conflict and succeeds on the next attempt', async () => {
+    it('retries a write conflict and succeeds on the next attempt', async () => {
       h.prisma.garmentItem.findFirst.mockResolvedValue(awaitingTags())
       h.prisma.garmentItem.findUniqueOrThrow.mockResolvedValue(confirmed())
       const runTransaction = h.prisma.$transaction.getMockImplementation()
@@ -1227,6 +1227,24 @@ describe('WardrobeService failure and degraded-dependency paths', () => {
       await expect(
         h.service.commitGarment(USER_ID, 'guardian', commitInput, IDEMPOTENCY_KEY)
       ).rejects.toThrow('IDEMPOTENCY_KEY_REUSED')
+    })
+
+    it('reports key reuse when a different garment takes the key during the commit', async () => {
+      h.prisma.garmentItem.findUnique
+        .mockResolvedValueOnce(verifiable())
+        .mockResolvedValueOnce(verifiable())
+        .mockResolvedValue(null)
+      h.prisma.garmentItem.updateMany.mockImplementation(
+        ({ data }: { data: { commit_idempotency_key?: string } }) =>
+          data.commit_idempotency_key
+            ? Promise.reject(prismaError('P2002'))
+            : Promise.resolve({ count: 1 })
+      )
+
+      await expect(
+        h.service.commitGarment(USER_ID, 'guardian', commitInput, IDEMPOTENCY_KEY)
+      ).rejects.toThrow('IDEMPOTENCY_KEY_REUSED')
+      expect(transitionCount(h)).toBe(1)
     })
 
     /**

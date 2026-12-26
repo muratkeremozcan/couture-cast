@@ -62,6 +62,7 @@ describe('WardrobeService opt-in colorFamily', () => {
   const assertWardrobeUploadAllowed = vi.fn()
   const prisma = {
     garmentItem: { findMany, findFirst, updateMany },
+    $queryRaw: vi.fn().mockResolvedValue([]),
     $transaction: transaction,
   } as unknown as PrismaClient
 

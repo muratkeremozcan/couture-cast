@@ -665,6 +665,28 @@ describe('CC-9.2 closet import over HTTP', () => {
       expect(objects.size).toBe(0)
     })
 
+    it('[P0] [9.2-REVOKE] holds the garment while it reads consent, so a revocation waits for the save', async () => {
+      const teen = await consentedTeen()
+      const [first] = await openDraft(teen.auth)
+      const assertAllowed: GuardianService['assertWardrobeUploadAllowed'] = (...args) =>
+        assertWardrobeParticipationAllowed(args[2] ?? prisma, args[0])
+      const locked: boolean[] = []
+      vi.spyOn(guardian, 'assertWardrobeUploadAllowed').mockImplementation(
+        async (...args) => {
+          await assertAllowed(...args)
+          // Only the check inside the saving transaction gets its client.
+          if (!args[2]) return
+          const free = await prisma.$queryRaw<unknown[]>`
+            SELECT 1 FROM "GarmentItem" WHERE id = ${first!.id} FOR UPDATE SKIP LOCKED`
+          locked.push(free.length === 0)
+        }
+      )
+      expect(results(await confirm(teen.auth, [item(first!)]))).toMatchObject([
+        { status: 'saved' },
+      ])
+      expect(locked).toEqual([true])
+    })
+
     it.each([
       {
         name: 'revoked',
@@ -847,13 +869,20 @@ describe('CC-9.2 closet import over HTTP', () => {
         ]
         return results(await confirm(owner.auth, items)).map(({ status }) => status)
       }
-      // The database refuses one of two saves that overlap; six imports at once overlap all the time.
-      for (let round = 0; round < 3; round += 1)
-        expect((await Promise.all(Array.from({ length: 6 }, importFour))).flat()).toEqual(
-          Array(24).fill('saved')
-        )
-      // 72 saves: 3.8 s on a passing CI run, and past the 5 s default on main run 51862835853.
-    }, 30_000)
+      // A busy API keeps its transactions open longer, so more of them overlap.
+      const busy = setInterval(() => {
+        const until = performance.now() + 40
+        while (performance.now() < until);
+      }, 5)
+      try {
+        for (let round = 0; round < 2; round += 1)
+          expect(
+            (await Promise.all(Array.from({ length: 6 }, importFour))).flat()
+          ).toEqual(Array(24).fill('saved'))
+      } finally {
+        clearInterval(busy)
+      }
+    }, 60_000)
 
     it('[P0] [9.2-LOST] answers a saved piece even when its source no longer has it', async () => {
       const owner = await member()

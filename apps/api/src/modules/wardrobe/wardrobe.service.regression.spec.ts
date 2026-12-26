@@ -26,7 +26,7 @@ import type { GuardianService } from '../guardian/guardian.service'
 import type { RitualService } from '../personalization/ritual.service'
 import type { TelemetryService } from '../telemetry/telemetry.service'
 import type { WardrobeProcessingQueue } from './wardrobe-processing.queue'
-import { WardrobeService } from './wardrobe.service'
+import { SAVE_TRANSACTION_MAX_WAIT_MS, WardrobeService } from './wardrobe.service'
 import type { SupabaseWardrobeStorageAdapter } from './wardrobe-storage.adapter'
 import { PUBLISH_CLAIM_LEASE_MS } from './wardrobe-publication'
 import {
@@ -247,12 +247,12 @@ describe('WardrobeService', () => {
 
   /**
    * Round 5 (Codex C4-4): a commit classifies and claims inside locked transactions of its own,
-   * so the transition is told apart as the one serializable transaction.
+   * so the transition is told apart by how long it may wait for a connection.
    */
   function isTransition(options: unknown): boolean {
     return (
-      (options as { isolationLevel?: unknown } | undefined)?.isolationLevel ===
-      Prisma.TransactionIsolationLevel.Serializable
+      (options as { maxWait?: unknown } | undefined)?.maxWait ===
+      SAVE_TRANSACTION_MAX_WAIT_MS
     )
   }
 
@@ -1789,7 +1789,7 @@ describe('WardrobeService', () => {
       )
     })
 
-    it('retries a serializable commit transaction after a Prisma write conflict', async () => {
+    it('retries a commit transaction after a Prisma write conflict', async () => {
       const initial = uploadedGarment()
       const committed = uploadedGarment({
         upload_status: 'processing',
@@ -1798,7 +1798,7 @@ describe('WardrobeService', () => {
       })
       readsThenCommitted(initial, committed)
       failNextTransition(
-        new Prisma.PrismaClientKnownRequestError('Serializable write conflict', {
+        new Prisma.PrismaClientKnownRequestError('Write conflict', {
           code: 'P2034',
           clientVersion: '6.19.0',
         })

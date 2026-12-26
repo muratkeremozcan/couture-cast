@@ -236,6 +236,9 @@ describe('5.1 affiliate offer query plans', () => {
 
     prisma.$on('query', (event) => {
       if (!event.query.includes('"AffiliateOffer"')) return
+      // This file's own EXPLAIN repeats the captured SQL, and its event can arrive after the next
+      // test armed its capture (PR 377 run 51884403226 read the three slots of 5.1-PLAN-03).
+      if (event.query.startsWith('EXPLAIN')) return
       const statement = {
         sql: event.query,
         params: JSON.parse(event.params) as unknown[],
