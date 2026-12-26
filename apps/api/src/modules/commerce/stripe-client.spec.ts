@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import Stripe from 'stripe'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   FakeStripeBillingClient,
   RealStripeBillingClient,
@@ -102,5 +103,38 @@ describe('resolveStripePriceId', () => {
     expect(() => resolveStripePriceId('premium_monthly')).toThrow(
       'STRIPE_PREMIUM_MONTHLY_PRICE_ID is not configured'
     )
+  })
+})
+
+// Learning path Step 129: Delete my account.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-129-delete-my-account
+describe('RealStripeBillingClient.deleteCustomer (Story 8.17 AC5)', () => {
+  function clientAnswering(error: Error | null) {
+    const client = new RealStripeBillingClient('sk_test_unused')
+    const { stripe } = client as unknown as { stripe: Stripe }
+    const del = vi.spyOn(stripe.customers, 'del')
+    if (error) del.mockRejectedValue(error)
+    else
+      del.mockResolvedValue({ id: 'cus_1', object: 'customer', deleted: true } as never)
+    return client
+  }
+  const invalidRequest = (code: string) =>
+    new Stripe.errors.StripeInvalidRequestError({
+      type: 'invalid_request_error',
+      code,
+      message: code,
+    })
+
+  it('[8.17-UNIT-36] counts a customer Stripe no longer has as deleted', async () => {
+    await expect(
+      clientAnswering(invalidRequest('resource_missing')).deleteCustomer('cus_1')
+    ).resolves.toBeUndefined()
+  })
+
+  it.each([
+    ['another Stripe refusal', invalidRequest('api_key_expired')],
+    ['an outage', new Error('socket hang up')],
+  ])('[8.17-UNIT-37] passes on %s, so the deletion retries', async (_label, error) => {
+    await expect(clientAnswering(error).deleteCustomer('cus_1')).rejects.toBe(error)
   })
 })

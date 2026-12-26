@@ -612,6 +612,34 @@ describe('5.2 Stripe rail against real PostgreSQL and real HTTP', () => {
       expect(await billingEventOf(fixture.id)).not.toBeNull()
     })
 
+    it('[8.17-INT-30] a late event for an account being deleted is unlinked and never forwarded', async (context) => {
+      if (!schema.check(context)) return
+
+      const deletion = await prisma.accountDeletionRequest.create({
+        data: {
+          reference: randomUUID(),
+          user_id: buyerId,
+          next_attempt_at: new Date(),
+          requested_at: new Date(),
+          complete_by: new Date(),
+        },
+      })
+      try {
+        const fixture = checkoutEventFixture()
+        const payload = JSON.stringify(fixture)
+        const response = await postSigned(payload, signStripePayload(payload))
+
+        expect(response.status).toBe(200)
+        expect(await billingEventOf(fixture.id)).toMatchObject({
+          user_id: null,
+          forward_due: false,
+          forwarded_at: null,
+        })
+      } finally {
+        await prisma.accountDeletionRequest.delete({ where: { id: deletion.id } })
+      }
+    })
+
     it('5.2-INT-041: an unknown customer records user_id null, writes no entitlement, emits no api_error_occurred', async (context) => {
       if (!schema.check(context)) return
 

@@ -93,6 +93,13 @@ export interface CommunityErasureOperator {
   auditData?: (requestId: string) => Prisma.InputJsonValue
 }
 
+/**
+ * Story 8.17: more of the same request, run last in the erasure transaction. Account deletion
+ * detaches the identity here, so content is never hidden for an account that stays. A retry of
+ * the transaction runs it again.
+ */
+export type WithinAccountErasure = (tx: Prisma.TransactionClient) => Promise<void>
+
 export interface FindFeedPostsParams {
   filterBand?: ClimateBand
   cursor?: CommunityFeedCursorPayload
@@ -691,7 +698,8 @@ export class CommunityRepository {
   async requestAccountErasure(
     userId: string,
     requestedAt: Date,
-    operator?: CommunityErasureOperator
+    operator?: CommunityErasureOperator,
+    within?: WithinAccountErasure
   ): Promise<CommunityAccountErasure> {
     return communityPrivacyTransaction(this.prisma, async (tx) => {
       const lockedCases = await lockReportedCases(tx, userId)
@@ -752,6 +760,7 @@ export class CommunityRepository {
         data: { erasure_requested_at: request.requested_at },
       })
       await forgetCommunitySubject(tx, userId, true)
+      await within?.(tx)
       return {
         postsMarked: count,
         requestId: request.id,

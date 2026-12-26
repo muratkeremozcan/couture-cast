@@ -1,6 +1,6 @@
 import { calculateAge } from '@couture/utils'
 import { Inject, Injectable, Optional, UnauthorizedException } from '@nestjs/common'
-import { Prisma, PrismaClient } from '@prisma/client'
+import { Prisma, PrismaClient, type AccountDeletionRequest } from '@prisma/client'
 import { z } from 'zod'
 import type { Request } from 'express'
 import { CommunityUnavailableException } from '../community/community-availability.js'
@@ -54,6 +54,11 @@ export type VerifiedSupabaseIdentity = {
   appMetadata: Record<string, unknown>
 }
 
+/** Story 8.17: the caller of an account deletion, or the deletion their identity already has. */
+export type AccountDeletionIdentity =
+  | { kind: 'open'; request: AccountDeletionRequest }
+  | { kind: 'member'; userId: string; authUserId: string; codeEnteredAt: Date | null }
+
 const invalidAccessToken = () => new UnauthorizedException('Invalid access token')
 
 function normalizeString(value: unknown): string | undefined {
@@ -97,24 +102,48 @@ function hasVerifiedEmailEvidence(
  * token, so its payload is only decoded here, never trusted on its own.
  */
 export function passwordOnlySession(token: string): boolean {
+  return (
+    sessionMethods(token)?.every(
+      (entry) =>
+        typeof entry === 'object' &&
+        entry !== null &&
+        'method' in entry &&
+        entry.method === 'password'
+    ) ?? false
+  )
+}
+
+/** The `amr` list of a token GoTrue has already accepted; null when there is none to read. */
+function sessionMethods(token: string): unknown[] | null {
   const payload = token.split('.')[1]
-  if (!payload) return false
+  if (!payload) return null
   let claims: unknown
   try {
     claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))
   } catch {
-    return false
+    return null
   }
   const amr =
     claims && typeof claims === 'object' && 'amr' in claims ? claims.amr : undefined
-  if (!Array.isArray(amr)) return false
-  return amr.every(
-    (entry: unknown) =>
-      typeof entry === 'object' &&
-      entry !== null &&
-      'method' in entry &&
-      entry.method === 'password'
-  )
+  return Array.isArray(amr) ? amr : null
+}
+
+/** Story 8.17: `amr` lists a code entry as `otp` with the time in epoch seconds. */
+const emailCodeEntrySchema = z.object({
+  method: z.literal('otp'),
+  timestamp: z.number().finite(),
+})
+
+/**
+ * Story 8.17 AC3: when this session last proved its address with an emailed code, or null.
+ * Auth keeps the time across token refreshes, so refreshing a session never renews it.
+ */
+export function emailCodeEnteredAt(token: string): Date | null {
+  const times = (sessionMethods(token) ?? []).flatMap((entry) => {
+    const parsed = emailCodeEntrySchema.safeParse(entry)
+    return parsed.success ? [parsed.data.timestamp * 1000] : []
+  })
+  return times.length > 0 ? new Date(Math.max(...times)) : null
 }
 
 /**
@@ -362,6 +391,7 @@ export class AccessTokenIdentityService {
     if (!row) throw invalidAccessToken()
     if (row.auth_user_id === authUserId) return row.id
     if (row.auth_user_id !== null) throw invalidAccessToken()
+    await this.refuseDeletedIdentity(authUserId)
     await retirePreRegisteredPassword(
       this.authAdmin,
       { authUserId, appMetadata },
@@ -443,10 +473,66 @@ export class AccessTokenIdentityService {
       throw invalidAccessToken()
     if (refusesPasswordSession(token, identity.data.app_metadata ?? {}))
       throw invalidAccessToken()
+    await this.refuseDeletedIdentity(authUserId)
     return {
       authUserId,
       email: email.data,
       appMetadata: identity.data.app_metadata ?? {},
+    }
+  }
+
+  /**
+   * Story 8.17 AC7: an identity whose account was deleted gets nothing until Supabase deletes it,
+   * even when Supabase is down and its tokens still verify. Without this, a leftover identity
+   * could claim or create the member's next account and take it along when the worker deletes it.
+   */
+  private async refuseDeletedIdentity(authUserId: string | undefined): Promise<void> {
+    if (authUserId && (await this.openDeletion(authUserId))) throw invalidAccessToken()
+  }
+
+  private openDeletion(authUserId: string) {
+    return this.prisma.accountDeletionRequest.findUnique({
+      where: { auth_user_id: authUserId },
+    })
+  }
+
+  /**
+   * Story 8.17: who is asking to delete an account. An identity with an open deletion gets that
+   * request back, so a repeat answers like the first call. No teen consent check runs: every
+   * account may be deleted by its owner. No test-token bypass applies.
+   */
+  async resolveDeletionIdentity(rawToken: string): Promise<AccountDeletionIdentity> {
+    const token = rawToken.trim()
+    if (!token) throw invalidAccessToken()
+    const supabaseUrl = process.env.SUPABASE_URL?.trim()
+    const anonKey = process.env.SUPABASE_ANON_KEY?.trim()
+    if (!supabaseUrl || !anonKey) throw new CommunityUnavailableException()
+
+    const body = await this.fetchSupabaseIdentity(token, supabaseUrl, anonKey)
+    const identity = supabaseIdentitySchema.safeParse(body)
+    if (!identity.success) throw new CommunityUnavailableException()
+    const authUserId = normalizeString(identity.data.id)
+    if (!authUserId) throw invalidAccessToken()
+    const appMetadata = identity.data.app_metadata ?? {}
+    if (refusesPasswordSession(token, appMetadata)) throw invalidAccessToken()
+
+    const open = await this.openDeletion(authUserId)
+    if (open) return { kind: 'open', request: open }
+
+    const userId =
+      normalizeString(appMetadata.app_user_id) ??
+      (await this.resolveUserIdFromDb(
+        authUserId,
+        identity.data.email,
+        hasVerifiedEmailEvidence(identity.data),
+        token,
+        appMetadata
+      ))
+    return {
+      kind: 'member',
+      userId,
+      authUserId,
+      codeEnteredAt: emailCodeEnteredAt(token),
     }
   }
 
@@ -462,6 +548,9 @@ export class AccessTokenIdentityService {
     if (roleValue && !role) throw invalidAccessToken()
 
     const trustedAppUserId = normalizeString(appMetadata.app_user_id)
+    // This path never reads the `User` row, so a deleted staff account is refused by name.
+    if (trustedAppUserId)
+      await database(() => this.refuseDeletedIdentity(normalizeString(identity.id)))
     if (trustedAppUserId && role) {
       return { userId: trustedAppUserId, role }
     }

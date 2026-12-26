@@ -1,6 +1,7 @@
 /* eslint-disable */
 import { BaseAPI, type Configuration } from './runtime'
 import {
+  AccountApi,
   AlertsApi,
   AuthApi,
   ComfortApi,
@@ -47,7 +48,8 @@ function applyApiMixins(
 }
 
 export interface DefaultApi
-  extends PublicApi<AlertsApi>,
+  extends PublicApi<AccountApi>,
+    PublicApi<AlertsApi>,
     PublicApi<AuthApi>,
     PublicApi<ComfortApi>,
     PublicApi<CommerceApi>,
@@ -78,6 +80,7 @@ export class DefaultApi extends BaseAPI {
 }
 
 applyApiMixins(DefaultApi, [
+  AccountApi,
   AlertsApi,
   AuthApi,
   ComfortApi,

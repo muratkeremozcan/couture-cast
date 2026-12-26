@@ -118,6 +118,7 @@ import {
   type ChallengeRowWithZone,
   type CommunityChallengeWriteData,
   type CommunityAccountErasure,
+  type WithinAccountErasure,
   type CommunityErasureOperator,
 } from './community.repository.js'
 
@@ -235,6 +236,8 @@ function projectFeedItem({
     },
   }
 }
+
+export type AccountErasureOptions = { within?: WithinAccountErasure; requestedAt?: Date }
 
 @Injectable()
 export class CommunityService {
@@ -1700,24 +1703,17 @@ export class CommunityService {
   /**
    * Marks every piece of a member's community content for erasure.
    *
-   * Story 6.13: its one production caller is the admin route
-   * `POST /api/v1/moderation/erasure-requests`, which acts on a request received
-   * through support. Identity leaves moderation records in this transaction, and
-   * `CommunityMaintenanceService.sweepErasureRequests` finishes the rest within
-   * 72 hours.
+   * It has two production callers. `AccountDeletionService` (Story 8.17) runs it when a member
+   * deletes their account, and passes `within` so the identity is detached in the same
+   * transaction. The admin route `POST /api/v1/moderation/erasure-requests` (Story 6.13) runs it
+   * for a request received through support and leaves the account in place. Identity leaves
+   * moderation records in this transaction, and
+   * `CommunityMaintenanceService.sweepErasureRequests` finishes the rest within 72 hours.
    *
-   * There is still no member self-service account deletion, and no flow deletes
-   * the `User` row. (`premium-entitlement.service.ts:145` records the same absence
-   * about its own hook point.) That story owns wardrobe, billing and the `User`
-   * row, and it has two ordering constraints, both load-bearing:
-   *
-   *   1. Call this BEFORE deleting the `User` row. `LookbookPost.user_id` is
-   *      `onDelete: Cascade`, so deleting the user first drops the very rows
-   *      that name the storage objects, and those objects then leak with nothing
-   *      left in the database pointing at them.
-   *   2. Do not delete the `User` row until the request has `completed_at`. This
-   *      method starts a deletion, and the sweep needs the rows to still exist to
-   *      finish it.
+   * `AccountDeletionProcessor` deletes the `User` row only after the request has `completed_at`.
+   * That order is load-bearing: `LookbookPost.user_id` is `onDelete: Cascade`, so deleting the
+   * user first drops the very rows that name the storage objects, and those objects then leak
+   * with nothing left in the database pointing at them.
    *
    * THE OTHER TRIGGER IS LIVE AND MUST STAY. `withdrawPost` schedules erasure of
    * one post through `withdrawPostAndRequestErasure`. It creates no request row and
@@ -1725,12 +1721,14 @@ export class CommunityService {
    */
   async requestAccountContentErasure(
     userId: string,
-    operator?: CommunityErasureOperator
+    operator?: CommunityErasureOperator,
+    { within, requestedAt = new Date() }: AccountErasureOptions = {}
   ): Promise<CommunityAccountErasure> {
     const erasure = await this.repository.requestAccountErasure(
       userId,
-      new Date(),
-      operator
+      requestedAt,
+      operator,
+      within
     )
 
     this.logger.log(

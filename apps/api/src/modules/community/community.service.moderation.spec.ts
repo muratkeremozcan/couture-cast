@@ -249,6 +249,7 @@ describe('CommunityService moderation and erasure', () => {
       expect(requestAccountErasure).toHaveBeenCalledWith(
         viewerUserId,
         expect.any(Date),
+        undefined,
         undefined
       )
     })

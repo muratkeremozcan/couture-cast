@@ -3,6 +3,7 @@
 import './zod-openapi'
 import { OpenAPIRegistry, OpenApiGeneratorV31 } from '@asteasolutions/zod-to-openapi'
 import { registerShareCardsContracts } from './share-cards'
+import { registerAccountDeletionContracts } from './account-deletion'
 import { registerAlertsContracts } from './alerts'
 import { registerAuthContracts } from './auth'
 import { registerCommonHttpSchemas } from './common'
@@ -80,6 +81,7 @@ export function createHttpOpenApiRegistry() {
   registerGuardianContracts(registry, commonSchemas)
   registerLocationsContracts(registry, commonSchemas)
   registerModerationContracts(registry, commonSchemas)
+  registerAccountDeletionContracts(registry, commonSchemas)
   registerUserContracts(registry, commonSchemas)
   registerWeatherContracts(registry, commonSchemas)
   registerRitualContracts(registry, commonSchemas)

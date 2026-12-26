@@ -319,7 +319,6 @@ model User {
   outfits                             OutfitRecommendation[]
   lookbook_posts                      LookbookPost[]
   engagement                          EngagementEvent[]
-  audit_logs                          AuditLog[]
   guardian_roles                      GuardianConsent[]                 @relation("GuardianRole")
   teen_roles                          GuardianConsent[]                 @relation("TeenRole")
   sent_guardian_invitations           GuardianInvitation[]              @relation("TeenGuardianInvitations")
@@ -368,6 +367,7 @@ model User {
   community_sponsorships_ended        CommunityPostSponsorship[]        @relation("CommunitySponsorshipEnder")
   moderation_decisions_made           ModerationDecision[]              @relation("ModerationDecisionModerator")
   moderation_decisions_received       ModerationDecision[]              @relation("ModerationDecisionSubject")
+  account_deletion_request            AccountDeletionRequest?
   moderation_erasure_request          ModerationErasureRequest?         @relation("ModerationErasureMember")
   moderation_erasures_requested       ModerationErasureRequest[]        @relation("ModerationErasureRequester")
   community_sanctions                 CommunitySanction[]
@@ -1388,10 +1388,48 @@ model CommunitySanction {
   @@index([user_id, lifted_at, expires_at])
 }
 
-/// RLS: immutable audit trail entries scoped by user_id
+/// Story 8.17: one member's request to delete their account, and the record that it finished.
+/// `user_id` and `auth_user_id` are set only while the deletion is open; the row outlives the
+/// account with its reference, dates and state. RLS on, no policies: API and worker only.
+model AccountDeletionRequest {
+  id               String               @id @default(uuid())
+  /// Created by the client and shown in its private status link.
+  reference        String               @unique @db.Uuid
+  user             User?                @relation(fields: [user_id], references: [id], onDelete: SetNull)
+  user_id          String?              @unique
+  /// The Supabase identity that asked. Refused everywhere while the request is open.
+  auth_user_id     String?              @unique
+  step             AccountDeletionStep  @default(identity)
+  state            AccountDeletionState @default(in_progress)
+  attempts         Int                  @default(0)
+  next_attempt_at  DateTime
+  last_error_class String?
+  requested_at     DateTime
+  complete_by      DateTime
+  completed_at     DateTime?
+
+  @@index([completed_at, next_attempt_at])
+}
+
+enum AccountDeletionStep {
+  identity
+  billing
+  content
+  storage
+  account
+  done
+}
+
+enum AccountDeletionState {
+  in_progress
+  held
+  complete
+}
+
+/// RLS: immutable audit trail entries scoped by user_id. Story 8.17: `user_id` has no foreign key,
+/// because these rows stay unchanged after the member's account is deleted.
 model AuditLog {
   id         String   @id @default(cuid())
-  user       User     @relation(fields: [user_id], references: [id])
   user_id    String
   event_type String
   event_data Json?
@@ -2499,11 +2537,11 @@ model CommunityPostSponsorship {
   offer_id      String
   starts_at     DateTime
   ends_at       DateTime?
-  created_by    User           @relation("CommunitySponsorshipCreator", fields: [created_by_id], references: [id], onDelete: Restrict)
-  created_by_id String
+  created_by    User?          @relation("CommunitySponsorshipCreator", fields: [created_by_id], references: [id], onDelete: SetNull)
+  created_by_id String?
   create_reason String
   ended_at      DateTime?
-  ended_by      User?          @relation("CommunitySponsorshipEnder", fields: [ended_by_id], references: [id], onDelete: Restrict)
+  ended_by      User?          @relation("CommunitySponsorshipEnder", fields: [ended_by_id], references: [id], onDelete: SetNull)
   ended_by_id   String?
   end_reason    String?
   created_at    DateTime       @default(now())

@@ -5,7 +5,11 @@ import {
 } from '@nestjs/common'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 
-import { WARDROBE_STAGING_FOLDER } from '@couture/utils'
+import {
+  isWardrobePathSegment,
+  WARDROBE_HELD_FOLDER,
+  WARDROBE_STAGING_FOLDER,
+} from '@couture/utils'
 import { signedUploadExpiry } from '../../common/signed-upload-expiry'
 import { createBaseLogger } from '../../logger/pino.config'
 
@@ -46,6 +50,8 @@ export type BoundedDownload =
 
 /** The cache policy of every object the server publishes: a member's private photo. */
 export const WARDROBE_OBJECT_CACHE_CONTROL = 'private, max-age=0'
+
+const MEMBER_LIST_PAGE_SIZE = 500
 
 export interface WardrobeStorage {
   /**
@@ -432,6 +438,33 @@ export class SupabaseWardrobeStorageAdapter implements WardrobeStorage {
       objects,
       nextCursor: data.hasNext && data.nextCursor ? data.nextCursor : null,
     }
+  }
+
+  /**
+   * Story 8.17: every object a member has in the bucket, final, staged and held, whether or not a
+   * row still names it. An id that cannot be one key segment never named an object.
+   */
+  async listMemberObjects(userId: string): Promise<string[]> {
+    if (!isWardrobePathSegment(userId)) return []
+    const paths: string[] = []
+    for (const folder of ['wardrobe', WARDROBE_STAGING_FOLDER, WARDROBE_HELD_FOLDER]) {
+      const prefix = `${folder}/${userId}/`
+      let cursor: string | undefined
+      do {
+        const { data, error } = await this.storage().listV2({
+          prefix,
+          limit: MEMBER_LIST_PAGE_SIZE,
+          ...(cursor ? { cursor } : {}),
+        })
+        if (error || !data) throw storageUnavailable('list_member', error)
+        for (const entry of data.objects) {
+          const objectPath = entry.key ?? entry.name
+          if (objectPath.startsWith(prefix)) paths.push(objectPath)
+        }
+        cursor = data.hasNext ? (data.nextCursor ?? undefined) : undefined
+      } while (cursor)
+    }
+    return paths
   }
 
   async signReadUrl(objectPath: string, expiresInSeconds: number): Promise<string> {

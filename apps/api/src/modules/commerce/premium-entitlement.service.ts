@@ -235,10 +235,9 @@ export class PremiumEntitlementService {
   /**
    * Processor-side erasure (Decision 7): account deletion must un-share what
    * the AC 7 disclosure names — delete the RevenueCat subscriber, and the
-   * Stripe customer when a `BillingCustomer` mapping exists. No deletion flow
-   * exists in this codebase yet; the future account-deletion story owns the
-   * wiring and MAY NOT ship without calling this (Open question 5 is the
-   * binding record — grep for `eraseProcessorData` finds both).
+   * Stripe customer when a `BillingCustomer` mapping exists. The billing step
+   * of `AccountDeletionProcessor` (Story 8.17) calls it for every deleted account and repeats it
+   * after a partial failure, which succeeds when either processor has already forgotten the member.
    *
    * Deliberately NOT fail-open: a deletion flow must know erasure did not
    * happen, so failures propagate to the caller. Local rows are not touched

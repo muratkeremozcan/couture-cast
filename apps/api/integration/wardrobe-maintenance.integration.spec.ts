@@ -146,12 +146,10 @@ describe('wardrobe maintenance against real PostgreSQL (upload review round 6)',
       const members = { user: { email: { startsWith: namespace } } }
       await prisma.paletteInsights.deleteMany({ where: members })
       await prisma.garmentItem.deleteMany({ where: members })
-      // A purge writes an immutable AuditLog row (DELETE raises by trigger, and the relation is
-      // RESTRICT), so a member whose garment was purged stays, as in the palette suite.
-      await deleteMembers(prisma, {
-        email: { startsWith: namespace },
-        audit_logs: { none: {} },
-      })
+      // A purge locks the owner's profile, creating it when there is none. Its immutable AuditLog
+      // row stays: since Story 8.17 that holds no foreign key to the member.
+      await prisma.userProfile.deleteMany({ where: members })
+      await deleteMembers(prisma, { email: { startsWith: namespace } })
     }
     await prisma.$disconnect()
   })

@@ -128,7 +128,7 @@ function selfieKeys(profile: PaletteProfile, operation: string): UploadSessionKe
  * Every object a replaced or erased selfie can leave: the member's own final selfie and the
  * session's staging key, each only when the row's ids can vouch for it.
  */
-function selfieObjectsToRemove(profile: PaletteProfile | null): string[] {
+export function selfieObjectsToRemove(profile: PaletteProfile | null): string[] {
   if (!profile) return []
   return ownSessionObjectsToRemove({
     kind: 'palette',
@@ -146,7 +146,7 @@ function selfieObjectsToRemove(profile: PaletteProfile | null): string[] {
  * claim either landed before the caller reads the row (and is seen) or waits until the caller's
  * transaction ends.
  */
-async function lockPaletteProfile(
+export async function lockPaletteProfile(
   tx: Parameters<Parameters<typeof interactiveTransaction>[1]>[0],
   userId: string
 ): Promise<void> {
@@ -178,7 +178,7 @@ function selfiePublicationClaim(profile: PaletteProfile): PublicationClaim {
  * Until when the keys of a selfie session that a commit may still be publishing must be removed
  * again and again (see `ambiguousPublicationHorizon`), or null when no publication is in flight.
  */
-function selfieRemovalHorizon(profile: PaletteProfile | null): Date | null {
+export function selfieRemovalHorizon(profile: PaletteProfile | null): Date | null {
   if (!profile) return null
   return ambiguousPublicationHorizon(selfiePublicationClaim(profile))
 }

@@ -1,0 +1,201 @@
+// Learning path Step 129: Delete my account.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-129-delete-my-account
+// Story 8.17 criterion 9: the foreign keys that used to block an account from being deleted.
+import { randomUUID } from 'node:crypto'
+import { afterAll, describe, expect, it } from 'vitest'
+import { Pool, type PoolClient } from 'pg'
+
+const databaseUrl =
+  process.env.RLS_TEST_DATABASE_URL ??
+  process.env.DATABASE_URL ??
+  'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
+
+const adminPool = new Pool({ connectionString: databaseUrl, max: 2 })
+
+/** Runs `work` in a transaction that is always rolled back, so the suite leaves nothing behind. */
+async function rolledBack(work: (client: PoolClient) => Promise<void>) {
+  const client = await adminPool.connect()
+  try {
+    await client.query('BEGIN')
+    await work(client)
+  } finally {
+    await client.query('ROLLBACK')
+    client.release()
+  }
+}
+
+async function insertUser(client: PoolClient, label: string) {
+  const id = `${label}-${randomUUID()}`
+  await client.query(
+    'INSERT INTO public."User" ("id", "email", "updated_at") VALUES ($1, $2, NOW())',
+    [id, `${id}@synthetic.test`]
+  )
+  return id
+}
+
+/** The guards a direct member delete needs, members and posts, as product code takes them. */
+const guard = (client: PoolClient, members: string[], posts: string[] = []) =>
+  client.query('SELECT community_privacy_guards($1::text[], $2::text[], true)', [
+    members,
+    posts,
+  ])
+
+const insertRequest = (
+  client: PoolClient,
+  row: {
+    userId: string | null
+    authUserId?: string | null
+    state?: string
+    step?: string
+    completed?: boolean
+  }
+) =>
+  client.query(
+    `INSERT INTO public."AccountDeletionRequest"
+       ("id", "reference", "user_id", "auth_user_id", "state", "step", "next_attempt_at",
+        "requested_at", "complete_by", "completed_at")
+     VALUES ($1, $2, $3, $4, $5::"AccountDeletionState", $6::"AccountDeletionStep",
+        NOW(), NOW(), NOW(), CASE WHEN $7::boolean THEN NOW() END)`,
+    [
+      randomUUID(),
+      randomUUID(),
+      row.userId,
+      row.authUserId ?? null,
+      row.state ?? 'in_progress',
+      row.step ?? 'identity',
+      row.completed ?? false,
+    ]
+  )
+
+describe('account deletion schema', { concurrent: false }, () => {
+  afterAll(async () => {
+    await adminPool.end()
+  })
+
+  it('[8.17-DB-01] deletes a member who has audit rows and keeps those rows unchanged', () =>
+    rolledBack(async (client) => {
+      const userId = await insertUser(client, 'audited')
+      const auditId = randomUUID()
+      await client.query(
+        `INSERT INTO public."AuditLog" ("id", "user_id", "event_type", "event_data", "ip_address")
+         VALUES ($1, $2, 'consent_granted', '{"kept":true}'::jsonb, '203.0.113.9')`,
+        [auditId, userId]
+      )
+      const read = () =>
+        client.query('SELECT * FROM public."AuditLog" WHERE "id" = $1', [auditId])
+      const before = (await read()).rows
+
+      await guard(client, [userId])
+      await client.query('DELETE FROM public."User" WHERE "id" = $1', [userId])
+
+      expect(before).toHaveLength(1)
+      expect((await read()).rows).toEqual(before)
+    }))
+
+  it('[8.17-DB-02] keeps an ended sponsorship, with its date and reason, after its staff account goes', () =>
+    rolledBack(async (client) => {
+      const staff = await insertUser(client, 'staff')
+      const author = await insertUser(client, 'author')
+      const run = randomUUID()
+      await client.query(
+        `INSERT INTO public."CommercePartner"
+           ("id", "slug", "display_name", "allowed_host", "webhook_secret_ref", "updated_at")
+         VALUES ($1, $1, 'Partner', 'partner.test', 'COMMERCE_PARTNER_TEST_WEBHOOK_SECRET', NOW())`,
+        [`partner-${run}`]
+      )
+      await client.query(
+        `INSERT INTO public."AffiliateOffer"
+           ("id", "partner_id", "garment_category", "comfort_range", "locale_region", "title",
+            "deep_link_template", "effective_from", "updated_at")
+         VALUES ($1, $2, 'top', 'mild', 'US', 'Offer', 'https://partner.test/{clickToken}', NOW(), NOW())`,
+        [`offer-${run}`, `partner-${run}`]
+      )
+      const postId = `post-${run}`
+      await guard(client, [author], [postId])
+      await client.query(
+        'INSERT INTO public."LookbookPost" ("id", "user_id", "updated_at") VALUES ($1, $2, NOW())',
+        [postId, author]
+      )
+      await client.query(
+        `INSERT INTO public."CommunityPostSponsorship"
+           ("id", "post_id", "offer_id", "starts_at", "created_by_id", "create_reason",
+            "ended_at", "ended_by_id", "end_reason", "updated_at")
+         VALUES ($1, $2, $3, NOW(), $4, 'owner_pick', NOW(), $4, 'campaign_ended', NOW())`,
+        [`link-${run}`, postId, `offer-${run}`, staff]
+      )
+
+      await guard(client, [staff])
+      await client.query('DELETE FROM public."User" WHERE "id" = $1', [staff])
+
+      const { rows } = await client.query(
+        `SELECT "created_by_id", "ended_by_id", "end_reason", "ended_at" IS NOT NULL AS ended
+           FROM public."CommunityPostSponsorship" WHERE "id" = $1`,
+        [`link-${run}`]
+      )
+      expect(rows).toEqual([
+        {
+          created_by_id: null,
+          ended_by_id: null,
+          end_reason: 'campaign_ended',
+          ended: true,
+        },
+      ])
+    }))
+
+  it('[8.17-DB-03] still refuses to delete a member who owns a garment', () =>
+    rolledBack(async (client) => {
+      const userId = await insertUser(client, 'owner')
+      await client.query(
+        'INSERT INTO public."GarmentItem" ("id", "user_id", "updated_at") VALUES ($1, $2, NOW())',
+        [randomUUID(), userId]
+      )
+      await guard(client, [userId])
+      await expect(
+        client.query('DELETE FROM public."User" WHERE "id" = $1', [userId])
+      ).rejects.toMatchObject({ code: '23503' })
+    }))
+
+  it('[8.17-DB-04] allows one open request per member and one per sign-in identity', () =>
+    rolledBack(async (client) => {
+      const first = await insertUser(client, 'first')
+      const second = await insertUser(client, 'second')
+      await insertRequest(client, { userId: first, authUserId: 'auth-one' })
+      await client.query('SAVEPOINT before_duplicate')
+      await expect(insertRequest(client, { userId: first })).rejects.toMatchObject({
+        code: '23505',
+      })
+      await client.query('ROLLBACK TO SAVEPOINT before_duplicate')
+      await expect(
+        insertRequest(client, { userId: second, authUserId: 'auth-one' })
+      ).rejects.toMatchObject({ code: '23505' })
+    }))
+
+  it('[8.17-DB-05] refuses a finished request that still names a member or an identity', () =>
+    rolledBack(async (client) => {
+      const userId = await insertUser(client, 'finished')
+      const done = { state: 'complete', step: 'done', completed: true }
+      for (const row of [
+        { ...done, userId },
+        { ...done, userId: null, authUserId: 'auth-left' },
+        { ...done, userId: null, completed: false },
+        { userId, state: 'in_progress', step: 'done' },
+      ]) {
+        await client.query('SAVEPOINT before_bad_row')
+        await expect(insertRequest(client, row)).rejects.toMatchObject({ code: '23514' })
+        await client.query('ROLLBACK TO SAVEPOINT before_bad_row')
+      }
+      await insertRequest(client, { ...done, userId: null })
+    }))
+
+  it('[8.17-DB-06] gives client roles no access to the request table', async () => {
+    const { rows } = await adminPool.query(
+      `SELECT c.relrowsecurity AS rls,
+              (SELECT count(*)::int FROM pg_policies
+                WHERE schemaname = 'public' AND tablename = 'AccountDeletionRequest') AS policies,
+              has_table_privilege('anon', c.oid, 'SELECT, INSERT, UPDATE, DELETE') AS anon,
+              has_table_privilege('authenticated', c.oid, 'SELECT, INSERT, UPDATE, DELETE') AS member
+         FROM pg_class c WHERE c.oid = 'public."AccountDeletionRequest"'::regclass`
+    )
+    expect(rows).toEqual([{ rls: true, policies: 0, anon: false, member: false }])
+  })
+})

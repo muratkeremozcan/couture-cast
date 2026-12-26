@@ -562,18 +562,14 @@ export class BillingWebhookService {
 
     let userId: string | null = null
     if (claimedUserId) {
-      const user = await this.prisma.user.findUnique({
-        where: { id: claimedUserId },
-        select: { id: true },
-      })
-      userId = user?.id ?? null
+      userId = await this.resolveLocalUserId(claimedUserId)
     }
     if (userId === null && customerId) {
       const billingCustomer = await this.prisma.billingCustomer.findUnique({
         where: { stripe_customer_id: customerId },
         select: { user_id: true },
       })
-      userId = billingCustomer?.user_id ?? null
+      userId = await this.resolveLocalUserId(billingCustomer?.user_id ?? null)
     }
 
     // checkout.session.completed carries the subscription as a field; on
@@ -878,16 +874,22 @@ export class BillingWebhookService {
     return existing !== null
   }
 
-  /** `app_user_id` = our User.id (Decision 1); unknown or anonymous ids → null. */
+  /**
+   * `app_user_id` = our User.id (Decision 1); unknown or anonymous ids → null.
+   *
+   * Null too for a member whose account is being deleted (Story 8.17): a late
+   * event is recorded without a member and never forwarded, because a forward would recreate the
+   * RevenueCat customer the deletion removes.
+   */
   private async resolveLocalUserId(appUserId: string | null): Promise<string | null> {
     if (appUserId === null) {
       return null
     }
     const user = await this.prisma.user.findUnique({
       where: { id: appUserId },
-      select: { id: true },
+      select: { id: true, account_deletion_request: { select: { id: true } } },
     })
-    return user?.id ?? null
+    return user && !user.account_deletion_request ? user.id : null
   }
 
   private async firstLocalUserId(appUserIds: readonly string[]): Promise<string | null> {

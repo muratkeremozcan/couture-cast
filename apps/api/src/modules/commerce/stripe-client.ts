@@ -60,7 +60,10 @@ export abstract class StripeBillingClient {
     returnUrl: string
   ): Promise<StripePortalSession>
 
-  /** customers.del; processor-side erasure (Decision 7). */
+  /**
+   * customers.del; processor-side erasure (Decision 7). Stripe cancels the customer's
+   * subscriptions with it. A customer that is already gone counts as deleted.
+   */
   abstract deleteCustomer(customerId: string): Promise<void>
 }
 
@@ -115,7 +118,15 @@ export class RealStripeBillingClient extends StripeBillingClient {
   }
 
   async deleteCustomer(customerId: string): Promise<void> {
-    await this.stripe.customers.del(customerId)
+    try {
+      await this.stripe.customers.del(customerId)
+    } catch (error) {
+      // A customer that is already gone is the desired end state (Story 8.17 AC5): the account
+      // deletion worker repeats this call after a partial failure.
+      if (error instanceof Stripe.errors.StripeError && error.code === 'resource_missing')
+        return
+      throw error
+    }
   }
 }
 

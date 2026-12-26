@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Queue } from 'bullmq'
 import type { Logger } from 'pino'
+import type { AccountDeletionProcessor } from '../modules/account-deletion/account-deletion.processor'
 import type { AffiliateCatalogValidationService } from '../modules/commerce/affiliate-catalog-validation.service'
 import type { WardrobeRetentionService } from '../modules/wardrobe/wardrobe-retention.service'
 import {
@@ -82,6 +83,7 @@ export type WardrobeMaintenanceTaskName =
   | 'wardrobe-retention-purge'
   | 'wardrobe-deletion-drain'
   | 'affiliate-catalog-validation'
+  | 'account-deletion'
 
 /**
  * How often each task runs, and how long its lock lasts. The lock is held for the interval less
@@ -117,6 +119,14 @@ export const WARDROBE_MAINTENANCE_TASKS = {
     lockMs: 7 * 24 * 60 * 60_000 - 60 * 60_000,
     jitterMs: 10 * 60_000,
     startDelayMs: 3 * 60_000,
+    releaseLockOnFailure: true,
+  },
+  // Story 8.17. Each request carries its own backoff, so a tick runs whatever is due.
+  'account-deletion': {
+    intervalMs: 15 * 60_000,
+    lockMs: 15 * 60_000 - 2 * 60_000,
+    jitterMs: 60_000,
+    startDelayMs: 2 * 60_000,
     releaseLockOnFailure: true,
   },
 } as const satisfies Record<
@@ -207,10 +217,12 @@ export function lockedWardrobeRetention(
 }
 
 type CatalogValidation = Pick<AffiliateCatalogValidationService, 'validateCatalog'>
+type AccountDeletions = Pick<AccountDeletionProcessor, 'run'>
 
 export type WardrobeMaintenanceLoopDeps = {
   retention: RetentionSweeps
   catalogValidation: CatalogValidation
+  accountDeletions: AccountDeletions
   redis: MaintenanceLockRedis
   logger: MaintenanceLogger
   /** This copy's identity in the lock value; a log reader can tell which copy ran a tick. */
@@ -334,7 +346,7 @@ export class WardrobeMaintenanceLoop {
   }
 
   private runSweep(task: WardrobeMaintenanceTaskName): Promise<unknown> {
-    const { retention, catalogValidation } = this.deps
+    const { retention, catalogValidation, accountDeletions } = this.deps
     switch (task) {
       case 'wardrobe-retention-purge':
         return retention.purgeExpiredAndDeletedGarments()
@@ -342,6 +354,8 @@ export class WardrobeMaintenanceLoop {
         return retention.drainDeletions()
       case 'affiliate-catalog-validation':
         return catalogValidation.validateCatalog()
+      case 'account-deletion':
+        return accountDeletions.run()
     }
   }
 }
@@ -358,5 +372,9 @@ const MAINTENANCE_TASK_EVENTS = {
   'affiliate-catalog-validation': {
     done: 'affiliate_catalog_validation_completed',
     failed: 'affiliate_catalog_validation_failed',
+  },
+  'account-deletion': {
+    done: 'account_deletion_run_completed',
+    failed: 'account_deletion_run_failed',
   },
 } as const satisfies Record<WardrobeMaintenanceTaskName, { done: string; failed: string }>

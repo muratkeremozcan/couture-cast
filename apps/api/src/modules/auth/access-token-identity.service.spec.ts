@@ -5,7 +5,10 @@ import type { Request } from 'express'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { birthdateForAge } from '../../testing/birthdate.js'
-import { AccessTokenIdentityService } from './access-token-identity.service.js'
+import {
+  AccessTokenIdentityService,
+  emailCodeEnteredAt,
+} from './access-token-identity.service.js'
 
 const requestWithHeaders = (headers: Record<string, string>) =>
   ({ headers }) as unknown as Request
@@ -41,7 +44,9 @@ function createService(user: { id: string; auth_user_id?: string | null } | null
   const profileLookup = vi.fn().mockResolvedValue(null)
   const claim = vi.fn().mockResolvedValue({ count: 1 })
   const boundLookup = vi.fn().mockResolvedValue(null)
+  const openDeletion = vi.fn().mockResolvedValue(null)
   const prisma = {
+    accountDeletionRequest: { findUnique: openDeletion },
     user: { findMany: findFirst, updateMany: claim, findUnique: boundLookup },
     userProfile: { findUnique: profileLookup },
   }
@@ -51,6 +56,7 @@ function createService(user: { id: string; auth_user_id?: string | null } | null
   }
 
   return {
+    openDeletion,
     findFirst,
     profileLookup,
     claim,
@@ -871,19 +877,67 @@ describe('AccessTokenIdentityService', () => {
       expect(profileLookup).toHaveBeenCalledOnce()
     })
 
-    it('8.5-UNIT-ID-02 trusted app metadata with a role needs no database read, so the gate is never asked', async () => {
+    it('8.5-UNIT-ID-02 trusted app metadata with a role reads only its open deletion, inside the gate', async () => {
       mockSupabaseUser({
+        id: AUTH_ID,
         app_metadata: { app_role: 'guardian', app_user_id: 'app-user-1' },
       })
-      const { service, findFirst, profileLookup } = createService()
-      const { gate, entered } = heldGate()
+      const { service, findFirst, profileLookup, openDeletion } = createService()
+      const { gate, open, entered } = heldGate()
 
-      await expect(
-        service.resolveIdentity('valid-token', undefined, gate)
-      ).resolves.toEqual({ userId: 'app-user-1', role: 'guardian' })
-      expect(entered).toEqual([])
+      const resolved = service.resolveIdentity('valid-token', undefined, gate)
+      await vi.waitFor(() => expect(entered).toEqual([1]))
+      expect(openDeletion).not.toHaveBeenCalled()
+      open()
+      await expect(resolved).resolves.toEqual({ userId: 'app-user-1', role: 'guardian' })
+      expect(openDeletion).toHaveBeenCalledExactlyOnceWith({
+        where: { auth_user_id: AUTH_ID },
+      })
       expect(findFirst).not.toHaveBeenCalled()
       expect(profileLookup).not.toHaveBeenCalled()
     })
+  })
+})
+
+// Learning path Step 129: Delete my account.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-129-delete-my-account
+describe('emailCodeEnteredAt (Story 8.17 AC3)', () => {
+  const token = (amr: unknown) =>
+    `h.${Buffer.from(JSON.stringify({ amr })).toString('base64url')}.s`
+  const at = (seconds: number) => new Date(seconds * 1000)
+
+  it.each([
+    ['one code', [{ method: 'otp', timestamp: 100 }], at(100)],
+    [
+      'the newest of several codes',
+      [
+        { method: 'otp', timestamp: 100 },
+        { method: 'otp', timestamp: 300 },
+        { method: 'otp', timestamp: 200 },
+      ],
+      at(300),
+    ],
+    [
+      // Auth adds nothing for a refresh and keeps the code's own time.
+      'a code from before later refreshes',
+      [
+        { method: 'otp', timestamp: 100 },
+        { method: 'token_refresh', timestamp: 900 },
+      ],
+      at(100),
+    ],
+    ['Google only', [{ method: 'oauth', timestamp: 100 }], null],
+    ['a password only', [{ method: 'password', timestamp: 100 }], null],
+    ['a code with no time', [{ method: 'otp' }], null],
+    ['a code with a text time', [{ method: 'otp', timestamp: '100' }], null],
+    ['the plain RFC 8176 form', ['otp'], null],
+    ['no list', undefined, null],
+  ])('[8.17-UNIT-01] reads %s', (_label, amr, expected) => {
+    expect(emailCodeEnteredAt(token(amr))).toEqual(expected)
+  })
+
+  it('[8.17-UNIT-02] reads nothing from a token that is not a JWT', () => {
+    expect(emailCodeEnteredAt('test-token')).toBeNull()
+    expect(emailCodeEnteredAt('a.!!!.c')).toBeNull()
   })
 })
