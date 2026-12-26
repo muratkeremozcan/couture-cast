@@ -163,13 +163,14 @@ launch became 16.1 MB. A self-built engine was turned down, because it would rep
 tests with one only this app runs.
 
 The app now loads less. Shared contracts and helpers run when a screen first uses them, and the plural
-polyfill dropped its CLDR tables. Signed-in journey on an iOS 27.3 simulator, ten passes, Release:
+polyfill dropped its CLDR tables. Signed-in journey on an iOS 27.3 simulator, Release, read after each
+of ten passes (four for the middle row) and after 25 s idle:
 
-| Build                   | Peak          | Settled       |
-| ----------------------- | ------------- | ------------- |
-| SDK 55 control          | 92.9 MB       | 92.3 MB       |
-| SDK 58 before, 4 passes | 99.0 MB       | 99.3 MB       |
-| SDK 58 now              | 98.9 MB (+6%) | 95.6 MB (+4%) |
+| Build          | Peak          | Settled       |
+| -------------- | ------------- | ------------- |
+| SDK 55 control | 92.9 MB       | 92.3 MB       |
+| SDK 58 before  | 99.3 MB       | 99.3 MB       |
+| SDK 58 now     | 98.9 MB (+6%) | 95.6 MB (+4%) |
 
 The hold stays until the nightly measures both platforms on one commit of `main`.
 
