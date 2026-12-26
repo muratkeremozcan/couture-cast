@@ -33,7 +33,7 @@ import {
   type PaletteAnalysisFailureReason,
 } from '@couture/api-client/contracts/http'
 
-import { Text, View } from '@/components/themed'
+import { createSchemeStyles, Text, View } from '@/components/themed'
 import {
   mintAffiliateClickFromMobile,
   openAffiliatePartnerSite,
@@ -144,6 +144,7 @@ function RecommendationCardView({
   sponsoredError: string | null
 }) {
   const { t } = useTranslation()
+  const tone = useTone()
 
   return (
     <View style={styles.card} testID={`palette-advisor-card-${card.itemKey}`}>
@@ -193,7 +194,7 @@ function RecommendationCardView({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('commerce.premium.palette.sponsored.cta')}
-            style={styles.ctaButton}
+            style={[styles.ctaButton, tone.button]}
             testID={`palette-advisor-sponsored-cta-${card.itemKey}`}
             onPress={onSponsoredActivate}
           >
@@ -204,7 +205,7 @@ function RecommendationCardView({
           {sponsoredError ? (
             <Text
               accessibilityRole="alert"
-              style={styles.errorText}
+              style={[styles.errorText, tone.errorText]}
               testID={`palette-advisor-sponsored-error-${card.itemKey}`}
             >
               {sponsoredError}
@@ -226,7 +227,7 @@ function RecommendationCardView({
               accessibilityRole="button"
               aria-disabled={isBusy}
               disabled={isBusy}
-              style={styles.secondaryButton}
+              style={[styles.secondaryButton, tone.button]}
               testID={`palette-advisor-unsave-${card.itemKey}`}
               onPress={onUndoSave}
             >
@@ -240,7 +241,7 @@ function RecommendationCardView({
             accessibilityRole="button"
             aria-disabled={isBusy}
             disabled={isBusy}
-            style={styles.secondaryButton}
+            style={[styles.secondaryButton, tone.button]}
             testID={`palette-advisor-save-${card.itemKey}`}
             onPress={onSave}
           >
@@ -253,7 +254,7 @@ function RecommendationCardView({
           accessibilityRole="button"
           aria-disabled={isBusy}
           disabled={isBusy}
-          style={styles.secondaryButton}
+          style={[styles.secondaryButton, tone.button]}
           testID={`palette-advisor-dismiss-${card.itemKey}`}
           onPress={onDismiss}
         >
@@ -298,6 +299,7 @@ function ConsentBlock({
   onConfirmErase: () => void
 }) {
   const { t } = useTranslation()
+  const tone = useTone()
 
   return (
     <View style={styles.panel} testID="palette-advisor-consent">
@@ -317,7 +319,7 @@ function ConsentBlock({
             {t('commerce.premium.palette.consent.granted')}
           </Text>
           {confirmingErase ? (
-            <View testID="palette-advisor-erase-confirm">
+            <View style={styles.confirm} testID="palette-advisor-erase-confirm">
               <Text style={styles.body}>
                 {t('commerce.premium.palette.deleteConfirm')}
               </Text>
@@ -326,17 +328,17 @@ function ConsentBlock({
                   accessibilityRole="button"
                   aria-disabled={isBusy}
                   disabled={isBusy}
-                  style={styles.dangerButton}
+                  style={[styles.dangerButton, tone.dangerButton]}
                   testID="palette-advisor-erase-confirm-yes"
                   onPress={onConfirmErase}
                 >
-                  <Text style={styles.dangerButtonText}>
+                  <Text style={[styles.dangerButtonText, tone.dangerButtonText]}>
                     {t('commerce.premium.palette.consent.revoke')}
                   </Text>
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
-                  style={styles.secondaryButton}
+                  style={[styles.secondaryButton, tone.button]}
                   testID="palette-advisor-erase-confirm-no"
                   onPress={onCancelErase}
                 >
@@ -351,7 +353,7 @@ function ConsentBlock({
               accessibilityRole="button"
               aria-disabled={isBusy}
               disabled={isBusy}
-              style={styles.secondaryButton}
+              style={[styles.secondaryButton, tone.button]}
               testID="palette-advisor-consent-revoke"
               onPress={onStartErase}
             >
@@ -369,11 +371,11 @@ function ConsentBlock({
           }
           aria-disabled={isBusy || !isAnalysisEnabled}
           disabled={isBusy || !isAnalysisEnabled}
-          style={styles.primaryButton}
+          style={[styles.primaryButton, tone.primaryButton]}
           testID="palette-advisor-consent-grant"
           onPress={onGrant}
         >
-          <Text style={styles.primaryButtonText}>
+          <Text style={[styles.primaryButtonText, tone.primaryButtonText]}>
             {t('commerce.premium.palette.consent.grant')}
           </Text>
         </Pressable>
@@ -395,6 +397,7 @@ function SourceChoice({
   onChooseSelfie: () => void
 }) {
   const { t } = useTranslation()
+  const tone = useTone()
 
   return (
     <View style={styles.panel} testID="palette-advisor-sources">
@@ -405,7 +408,7 @@ function SourceChoice({
         accessibilityRole="button"
         aria-disabled={isBusy || !isAnalysisEnabled}
         disabled={isBusy || !isAnalysisEnabled}
-        style={styles.secondaryButton}
+        style={[styles.secondaryButton, tone.button]}
         testID="palette-advisor-source-wardrobe"
         onPress={onAnalyzeWardrobe}
       >
@@ -421,7 +424,7 @@ function SourceChoice({
         accessibilityRole="button"
         aria-disabled={isBusy || !isAnalysisEnabled}
         disabled={isBusy || !isAnalysisEnabled}
-        style={styles.secondaryButton}
+        style={[styles.secondaryButton, tone.button]}
         testID="palette-advisor-source-selfie"
         onPress={onChooseSelfie}
       >
@@ -469,6 +472,7 @@ function PaletteResult({
   onSponsoredActivate: (card: AdvisorRecommendationCard) => void
 }) {
   const { t } = useTranslation()
+  const tone = useTone()
 
   return (
     <>
@@ -525,7 +529,7 @@ function PaletteResult({
             accessibilityRole="button"
             aria-disabled={isBusy}
             disabled={isBusy}
-            style={styles.secondaryButton}
+            style={[styles.secondaryButton, tone.button]}
             testID="palette-advisor-undo-dismiss"
             onPress={onUndoDismiss}
           >
@@ -650,6 +654,7 @@ function AnalysisStatus({
   failureReason: PaletteAnalysisFailureReason | null
 }) {
   const { t } = useTranslation()
+  const tone = useTone()
 
   return (
     <>
@@ -666,7 +671,7 @@ function AnalysisStatus({
       {failureReason ? (
         <Text
           accessibilityRole="alert"
-          style={styles.errorText}
+          style={[styles.errorText, tone.errorText]}
           testID="palette-advisor-failure"
         >
           {t(FAILURE_KEYS[failureReason])}
@@ -722,6 +727,7 @@ function resolveScreenView(
 
 export function PaletteAdvisorScreen() {
   const { t, i18n } = useTranslation()
+  const tone = useTone()
   const [screenState, setScreenState] = useState<ScreenState>('loading')
   const [profile, setProfile] = useState<PaletteAdvisorProfile | null>(null)
   const [busy, setBusy] = useState<BusyKind>(null)
@@ -1053,7 +1059,7 @@ export function PaletteAdvisorScreen() {
         <Text
           accessibilityRole="alert"
           accessibilityLiveRegion="assertive"
-          style={styles.errorText}
+          style={[styles.errorText, tone.errorText]}
           testID="palette-advisor-error"
         >
           {error}
@@ -1063,9 +1069,29 @@ export function PaletteAdvisorScreen() {
   )
 }
 
+/** Borders and fills by color scheme: without them a button reads as body text. */
+const useTone = createSchemeStyles((colors) => ({
+  button: { borderColor: colors.lineStrong },
+  primaryButton: { backgroundColor: colors.primary, borderColor: colors.primary },
+  primaryButtonText: { color: colors.onPrimary },
+  dangerButton: { borderColor: colors.dangerInk },
+  dangerButtonText: { color: colors.dangerInk },
+  errorText: { color: colors.dangerInk },
+}))
+
+const buttonFrame = {
+  minHeight: 44,
+  justifyContent: 'center',
+  alignItems: 'center',
+  paddingHorizontal: 16,
+  borderWidth: 1,
+  borderRadius: 8,
+} as const
+
 const styles = StyleSheet.create({
   screen: { padding: 20, gap: 12 },
   panel: { gap: 8, paddingVertical: 8 },
+  confirm: { gap: 8 },
   panelTitle: { fontSize: 18, fontWeight: '600' },
   body: { fontSize: 14, lineHeight: 20 },
   card: { gap: 8, paddingVertical: 12 },
@@ -1079,13 +1105,13 @@ const styles = StyleSheet.create({
   offerTitle: { fontSize: 14, fontWeight: '600' },
   actionRow: { flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap' },
   savedLabel: { fontSize: 14, fontWeight: '600' },
-  primaryButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 },
+  primaryButton: buttonFrame,
   primaryButtonText: { fontSize: 14, fontWeight: '600' },
-  secondaryButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 },
+  secondaryButton: buttonFrame,
   secondaryButtonText: { fontSize: 14 },
-  dangerButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 },
+  dangerButton: buttonFrame,
   dangerButtonText: { fontSize: 14, fontWeight: '600' },
-  ctaButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 },
+  ctaButton: buttonFrame,
   ctaButtonText: { fontSize: 14, fontWeight: '600' },
   errorText: { fontSize: 14 },
 })
