@@ -88,6 +88,10 @@ const signatures = new Map([
     'android-anr',
     /ANR in com\.couturecast\.story68|ApplicationNotResponding|isn.t responding/i,
   ],
+  // Maestro types one key at a time, and Android waits for the keyboard, then the app, on each.
+  ['keyboard-slow', /Timeout waiting for IME to handle input event/],
+  ['keyboard-not-responding', /ANR in Window\{\w+ u\d+ InputMethod\}/],
+  ['app-input-timeout', /ANR in Window\{\w+ u\d+ com\.couturecast\./],
   ['native-fatal', /FATAL EXCEPTION|Fatal signal|NSInternalInconsistencyException/],
   [
     'react-native-duplicate-linking',
