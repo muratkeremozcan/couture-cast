@@ -1,0 +1,43 @@
+# Learning path Step 129: Delete my account.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-129-delete-my-account
+# Story 8.17 AC1 to AC3, step 1 of 4: Profile, Account, Delete account, then Continue asks for a
+# code. Runner: scripts/run-story68-native.mjs delete-account.
+appId: ${MAESTRO_APP_ID}
+---
+- runFlow: ../story65/open-settings-tab.yaml
+- scrollUntilVisible:
+    element:
+      id: 'profile-account-row'
+    direction: UP
+    timeout: 15000
+- tapOn:
+    id: 'profile-account-row'
+- extendedWaitUntil:
+    visible:
+      id: 'settings-account-screen'
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: 'account-delete-row'
+    direction: DOWN
+    timeout: 20000
+    label: 'Delete account is a row of Account'
+- tapOn:
+    id: 'account-delete-row'
+- extendedWaitUntil:
+    visible:
+      id: 'account-deletion-timing'
+    timeout: 15000
+    label: 'The deletion screen says what happens first'
+- scrollUntilVisible:
+    element:
+      id: 'account-deletion-continue'
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: 'account-deletion-continue'
+- extendedWaitUntil:
+    visible:
+      id: 'account-deletion-code'
+    timeout: 30000
+    label: 'The code went to the account address'

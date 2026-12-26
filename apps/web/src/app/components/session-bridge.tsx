@@ -12,12 +12,15 @@ import { webGuestPreviewBirthdate } from '../../lib/guest-preview-birthdate'
 // The legal pages stay readable mid-signup: Google's consent screen and the finish step link there.
 // Story 8.1 AC7: a guardian who proved the invited address with a code and has no account yet
 // stays on the invitation to accept it.
+// Story 8.17: the public deletion page and a private status link open for anyone.
 const FINISH_EXEMPT_PATHS = [
   '/signup/finish',
   '/auth/callback',
   '/privacy',
   '/terms',
   '/guardian/accept',
+  '/account-deletion',
+  '/account-deletion/status',
 ]
 const PREVIEW_AUTH_PATHS = ['/signup', '/signin', '/signup/finish']
 

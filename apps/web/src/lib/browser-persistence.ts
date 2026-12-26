@@ -12,6 +12,25 @@ export function readStorage(area: 'local' | 'session', key: string): string | nu
   }
 }
 
+const APP_STORAGE_PREFIX = 'couturecast.'
+/** Text size and appearance belong to the device; they name no account. */
+const DEVICE_STORAGE_KEYS = ['couturecast.display-preferences']
+
+/** Story 8.17: removes everything the app stored in this browser for an account. */
+export function clearAccountStorage(): void {
+  for (const area of ['localStorage', 'sessionStorage'] as const) {
+    try {
+      const store = window[area]
+      const keys = Array.from({ length: store.length }, (_, index) => store.key(index))
+      for (const key of keys)
+        if (key?.startsWith(APP_STORAGE_PREFIX) && !DEVICE_STORAGE_KEYS.includes(key))
+          store.removeItem(key)
+    } catch {
+      // Storage the browser refuses holds nothing.
+    }
+  }
+}
+
 /**
  * The first head script. Where the browser refuses to read localStorage or sessionStorage, it
  * puts an in-memory store of the same shape in its place before any other script runs, so the

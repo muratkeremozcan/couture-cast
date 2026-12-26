@@ -75,6 +75,7 @@ import { useAppTheme } from '@/src/theme/theme-context'
 import { ThemeCardSurface } from '@/src/theme/theme-card-surface'
 import { resolveThemePalette } from '@/src/theme/theme-palettes'
 import { TAB_BODY_INSET, useTokens } from '@/src/theme/tokens'
+import { AccountDeletionRow } from './account-deletion-row'
 import { PhotoAiConsentSettings } from './photo-ai-consent-settings'
 
 /** Exported so the screen test advances virtual time by the real bound rather
@@ -226,6 +227,7 @@ export function AccountSettingsScreen() {
       <OwnerSettings>
         <ProfileAccountHeader />
         <PhotoAiConsentSettings />
+        <AccountDeletionRow />
         <AccountDiagnostics />
       </OwnerSettings>
     </TopicBody>

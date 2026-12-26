@@ -82,6 +82,13 @@ export {
   type PhotoAiInputClass,
 } from './contracts/http/photo-ai-consent'
 export { requestPhotoAiConsent } from './photo-ai-consent-client'
+export {
+  fetchAccountDeletionNotice,
+  readAccountDeletionStatus,
+  submitAccountDeletion,
+  type AccountDeletionOutcome,
+  type AccountDeletionStatusOutcome,
+} from './account-deletion-client'
 export { createApiClient, communityCommentsClient } from './client'
 export type { ApiClientAccessToken, ApiClientOptions } from './client'
 export type * from './types/analytics-events'

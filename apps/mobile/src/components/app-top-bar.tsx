@@ -94,6 +94,7 @@ export const PARENT_TAB: Readonly<Record<string, Href>> = {
   planner: '/looks',
   'settings-style': '/settings',
   'settings-account': '/settings',
+  'settings-account-delete': '/settings',
   'settings-premium': '/settings',
   'settings-language': '/settings',
   'settings-about': '/settings',

@@ -431,6 +431,54 @@ export async function signOutNativeSession() {
   }
 }
 
+/** Story 8.17: emails a code to the signed-in account's own address and returns that address. */
+export async function sendNativeDeletionCode(): Promise<string> {
+  const { auth } = await nativeSupabase()
+  const { data, error } = await auth.getSession()
+  const email = data.session?.user.email
+  if (error || !email)
+    throw new NativeSignInError('unavailable', 'The code could not be sent.')
+  const sent = await auth.signInWithOtp({ email, options: { shouldCreateUser: false } })
+  if (sent.error)
+    throw new NativeSignInError('unavailable', 'The code could not be sent.')
+  return email
+}
+
+/** The session a deletion code opened: its bearer proves the code to the API. */
+export type NativeDeletionProof = { accessToken: string; principal: string }
+
+/**
+ * Story 8.17: exchanges the code for a session of the same account. Unlike `verifyNativeOtp` it
+ * signs nobody out first, so a wrong code leaves the member signed in.
+ */
+export async function verifyNativeDeletionCode(
+  email: string,
+  token: string
+): Promise<NativeDeletionProof> {
+  const { auth } = await nativeSupabase()
+  const { data, error } = await auth.verifyOtp({ email, token, type: 'email' })
+  if (error || !data.session)
+    throw new NativeSignInError(
+      codeRejected(error) ? 'code_invalid' : 'unavailable',
+      'The code could not be verified.'
+    )
+  return { accessToken: data.session.access_token, principal: data.session.user.id }
+}
+
+/** Story 8.17: the account is gone, so this phone signs out and forgets what it stored for it. */
+export async function endDeletedNativeSession(principal: string): Promise<void> {
+  const { auth } = await nativeSupabase()
+  const { data } = await auth.getSession()
+  // Another account signed in meanwhile (a link opened sign-in): it keeps its session and files.
+  if (data.session && data.session.user.id !== principal) return
+  await signOutNativeSession().catch(() => undefined)
+  const [{ forgetNativeRegistration }, { clearAccountFiles }] = await Promise.all([
+    import('./native-notifications.js'),
+    import('./account-files.js'),
+  ])
+  await Promise.allSettled([forgetNativeRegistration(), clearAccountFiles()])
+}
+
 /** Story 6.17: what a finished Google round trip means for the person. */
 export type NativeOAuthOutcome =
   | { kind: 'member' }

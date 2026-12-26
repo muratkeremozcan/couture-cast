@@ -1297,6 +1297,17 @@ jobs:
       - name: Record closed iOS host diagnostics
         if: ${{ !cancelled() && failure() }}
         run: node scripts/ci/native-host-evidence.mjs sample failure --platform ios
+      # Story 8.17 AC17: the debug Settings leg then deletes its signed-in account and signs the
+      # address up again (scripts/lib/native-account-deletion.mjs), whatever the proof found. It
+      # runs after the proof, which needs the account.
+      - name: Delete the signed-in account and sign up again
+        id: account_deletion
+        if: ${{ !cancelled() && matrix.build == 'debug' && matrix.screen == 'settings' && steps.signin.outcome == 'success' }}
+        timeout-minutes: 25
+        run: |
+          device=$(cat /tmp/cc68-simulator)
+          node scripts/run-story68-native.mjs open --platform ios --device "$device"
+          node scripts/run-story68-native.mjs delete-account --platform ios --device "$device"
       # The repository is public. The proof's screenshots and hierarchies show the job's loopback
       # fixtures only; the scan fails on any non-anon JWT or long owned environment value first.
       - name: Refuse to upload live font evidence that embeds a secret

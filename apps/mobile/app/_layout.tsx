@@ -45,7 +45,11 @@ import {
 import { LiveFontMountMarker } from '@/components/live-font-mount-marker'
 import { SaveFeedbackProvider } from '@/components/save-feedback'
 import { useTranslation } from 'react-i18next'
-import { getFederatedSignInStrings, getGuestPreviewStrings } from '@couture/utils'
+import {
+  getAccountDeletionStrings,
+  getFederatedSignInStrings,
+  getGuestPreviewStrings,
+} from '@couture/utils'
 import {
   activityStatusBarAvailable,
   setActivityStatusBar,
@@ -370,6 +374,10 @@ function RootLayoutNav() {
                     <Stack.Screen
                       name="settings-account"
                       options={{ title: t('settings.profile.account') }}
+                    />
+                    <Stack.Screen
+                      name="settings-account-delete"
+                      options={{ title: getAccountDeletionStrings(i18n.language).title }}
                     />
                     <Stack.Screen
                       name="settings-premium"

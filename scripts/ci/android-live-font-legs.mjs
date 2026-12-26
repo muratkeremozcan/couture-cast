@@ -207,6 +207,20 @@ export function deviceCommands({ build, screen, device, adb, label, out, kept })
 }
 
 /**
+ * Story 8.17 AC17: the debug Settings leg, signed in as its owned account, then deletes that
+ * account and signs its address up again (scripts/lib/native-account-deletion.mjs). It runs last,
+ * because the proof needs the account. The other legs run nothing here.
+ */
+export function accountDeletionCommands({ build, screen, device }) {
+  legOf({ build, screen })
+  if (build !== 'debug' || screen !== 'settings') return []
+  return ['open', 'delete-account'].map((command) => ({
+    binary: process.execPath,
+    args: [HARNESS, command, '--platform', 'android', '--device', device],
+  }))
+}
+
+/**
  * Why a leg's report cannot stand for that leg (review finding 4): the driver's exit says whether
  * the screen passed, this says the run was the leg's own build of the installed React Native, on
  * Android, of exactly the leg's screen.
@@ -309,13 +323,18 @@ function main(action) {
   assertLegApi(api.stdout)
   const label = runLabel(leg.build, installedVersion('expo'))
   const out = proofDir(leg, runOf(env))
-  const status = runAll(
-    deviceCommands({ ...leg, device, adb, label, out, kept }),
-    // The proof calls the pinned Maestro (scripts/maestro-install.mjs) by name.
-    { env: { ...env, PATH: `${path.join(os.homedir(), '.maestro/bin')}:${env.PATH}` } }
-  )
+  // The proof calls the pinned Maestro (scripts/maestro-install.mjs) by name.
+  const deviceEnv = {
+    ...env,
+    PATH: `${path.join(os.homedir(), '.maestro/bin')}:${env.PATH}`,
+  }
+  const status = runAll(deviceCommands({ ...leg, device, adb, label, out, kept }), {
+    env: deviceEnv,
+  })
+  // Whatever the proof found: this leg is the nightly home of the deletion journey too.
+  const deletion = runAll(accountDeletionCommands({ ...leg, device }), { env: deviceEnv })
   const report = path.join(root, out, LIVE_FONT_REPORT)
-  return legStatus(
+  const proof = legStatus(
     status,
     fs.existsSync(report) ? fs.readFileSync(report, 'utf8') : null,
     {
@@ -324,6 +343,7 @@ function main(action) {
       reactNativeVersion: installedVersion('react-native'),
     }
   )
+  return proof || deletion
 }
 
 if (

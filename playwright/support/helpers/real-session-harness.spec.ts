@@ -681,7 +681,8 @@ describe('the lane runs the tests of its guardian consent policy', () => {
   // adds 8.1-E2E-05 (policy off, 73) and AC7 adds guardian-accept-real-session's two consent
   // cases, GA-01 and GA-02 (10).
   it('counts both first-run save cases in each consent policy lane', () => {
-    expect(expectedRealSessionTests('off')).toBe(73)
+    // Story 8.17 adds account-deletion-real-session's two cases (policy off, 75).
+    expect(expectedRealSessionTests('off')).toBe(75)
     expect(expectedRealSessionTests('required_13_15')).toBe(10)
     expect(EXPECTED_CONSENT_REQUIRED_TESTS).toBe(10)
   })

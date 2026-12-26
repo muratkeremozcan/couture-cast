@@ -10,7 +10,7 @@ import { LegalLinks } from './legal-links'
  * from Google's consent screen links as well as from the app. English only (spec 6.17 D12).
  */
 export const LEGAL_CONTACT_EMAIL = 'muratkerem@gmail.com'
-export const LEGAL_UPDATED_ON = '2026-11-15'
+export const LEGAL_UPDATED_ON = '2026-12-26'
 
 export function LegalPage({
   title,
@@ -34,7 +34,7 @@ export function LegalPage({
             </p>
             <p className="text-base text-ink-soft">{summary}</p>
             <p className="text-sm text-ink-muted">
-              Last updated <time dateTime={LEGAL_UPDATED_ON}>November 15, 2026</time>
+              Last updated <time dateTime={LEGAL_UPDATED_ON}>December 26, 2026</time>
             </p>
           </header>
           <div className="space-y-10 text-base leading-relaxed text-ink-soft">

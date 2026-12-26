@@ -205,16 +205,21 @@ describe('W-RESUME: a stored identity without an account returns to the finish s
 
   // The legal pages too: Google's consent screen and the finish step link to them mid-signup.
   // Story 8.1 AC7: a guardian who proved the invited address stays on the invitation.
-  it.each(['/signup/finish', '/auth/callback', '/privacy', '/terms', '/guardian/accept'])(
-    'leaves %s alone',
-    async (path) => {
-      at(path)
-      sessionStorage.setItem(FINISH_MARKER, JSON.stringify({ from: null }))
-      server(unauthorized, needsBirthdate)
-      await mountBridge()
-      expect(replace).not.toHaveBeenCalled()
-    }
-  )
+  it.each([
+    '/signup/finish',
+    '/auth/callback',
+    '/privacy',
+    '/terms',
+    '/guardian/accept',
+    '/account-deletion',
+    '/account-deletion/status',
+  ])('leaves %s alone', async (path) => {
+    at(path)
+    sessionStorage.setItem(FINISH_MARKER, JSON.stringify({ from: null }))
+    server(unauthorized, needsBirthdate)
+    await mountBridge()
+    expect(replace).not.toHaveBeenCalled()
+  })
 
   // Antigravity P1-2: a Link from a legal page is a client-side navigation, which never
   // remounts the root layout's bridge; the resume must run again on the new route.

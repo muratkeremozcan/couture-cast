@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const flows = new Map([['maestro/share-card-export.yaml', 'share-card-export.yaml']])
-for (const story of ['story65', 'story68']) {
+for (const story of ['story65', 'story68', 'account-deletion']) {
   const directory = new URL(`../../maestro/${story}/`, import.meta.url)
   for (const entry of fs.readdirSync(fileURLToPath(directory), { withFileTypes: true })) {
     if (entry.isFile() && /^[a-z][a-z0-9-]*\.yaml$/.test(entry.name)) {
