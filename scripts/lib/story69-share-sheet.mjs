@@ -11,8 +11,7 @@ import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { xcodebuildFailureReport } from './share-card-audit-report.mjs'
 import {
-  captureAndroidReceiverReturnCursor,
-  captureAndroidReceiverReturnTrace,
+  followAndroidReceiverReturn,
   readAndroidReceiverReturnShape,
 } from './share-card-native-diagnostics.mjs'
 import {
@@ -1152,55 +1151,62 @@ async function proveAndroidEditedReceipt(ctx) {
     '-f',
     'cache/received.png',
   ])
-  const returnCursor = captureAndroidReceiverReturnCursor(ctx, execute)
-  ctx.maestro(COVERED_SHARE_FLOW)
-  const received = execute(
-    ctx.adb,
-    [
-      '-s',
-      ctx.device,
-      'exec-out',
-      'run-as',
-      SHARE_RECEIVER_PACKAGE,
-      'cat',
-      'cache/received.png',
-    ],
-    { timeout: 10_000, maxBuffer: 3 * 1024 * 1024 + 1 }
-  )
-  if (received.status !== 0 || !received.stdout || sha256(received.stdout) !== edited)
-    throw new Error('share_handoff_digest_mismatch')
-  await assertNativeFaceCoverLandmarks(received.stdout)
-  assertFreshShareFile(store, before, edited)
-  console.log(
-    JSON.stringify({
-      editedReceiver: {
-        originalSha256: original,
-        receivedSha256: edited,
-        bytes: received.stdout.length,
-      },
-    })
-  )
-  let shape = 'unavailable'
+  // One stop, however the attempt ends; the second call only repeats its result.
+  let stopped
+  const stopStream = await followAndroidReceiverReturn(ctx, execute, ctx.spawnStream)
+  const stopTrace = () => (stopped ??= stopStream())
   try {
-    shape = readAndroidReceiverReturnShape(
-      ctx.maestro(CLOSE_POST_FLOW, { MAESTRO_CC101_RECEIVER_RETURN: '1' })
+    ctx.maestro(COVERED_SHARE_FLOW)
+    const received = execute(
+      ctx.adb,
+      [
+        '-s',
+        ctx.device,
+        'exec-out',
+        'run-as',
+        SHARE_RECEIVER_PACKAGE,
+        'cat',
+        'cache/received.png',
+      ],
+      { timeout: 10_000, maxBuffer: 3 * 1024 * 1024 + 1 }
     )
-  } catch (error) {
-    if (
-      error?.receiverReturnShape === 'composer' ||
-      error?.receiverReturnShape === 'detail'
-    )
-      shape = error.receiverReturnShape
-    throw error
-  } finally {
+    if (received.status !== 0 || !received.stdout || sha256(received.stdout) !== edited)
+      throw new Error('share_handoff_digest_mismatch')
+    await assertNativeFaceCoverLandmarks(received.stdout)
+    assertFreshShareFile(store, before, edited)
     console.log(
       JSON.stringify({
-        editedReceiverReturn: {
-          shape,
-          recentTrace: captureAndroidReceiverReturnTrace(ctx, execute, returnCursor),
+        editedReceiver: {
+          originalSha256: original,
+          receivedSha256: edited,
+          bytes: received.stdout.length,
         },
       })
     )
+    let shape = 'unavailable'
+    try {
+      shape = readAndroidReceiverReturnShape(
+        ctx.maestro(CLOSE_POST_FLOW, { MAESTRO_CC101_RECEIVER_RETURN: '1' })
+      )
+    } catch (error) {
+      if (
+        error?.receiverReturnShape === 'composer' ||
+        error?.receiverReturnShape === 'detail'
+      )
+        shape = error.receiverReturnShape
+      throw error
+    } finally {
+      console.log(
+        JSON.stringify({
+          editedReceiverReturn: {
+            shape,
+            recentTrace: await stopTrace(),
+          },
+        })
+      )
+    }
+  } finally {
+    await stopTrace()
   }
   console.log('CC101_ANDROID_EDITED_RECEIVER_PASS')
 }

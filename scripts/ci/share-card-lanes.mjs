@@ -504,9 +504,30 @@ function shareReceiveCacheProblems(name, steps, check) {
   )
 }
 
+/**
+ * The controls lane builds its TalkBack test APK before the emulator. Inside the journey the cold
+ * build took 8 to 9 of the 25 minutes and timed out main run 51917309660.
+ */
+function accessibilityBuildProblems(name, steps, rows, check) {
+  if (!rows.some((row) => row.suite === 'controls')) return
+  const build = steps.findIndex((step) => step.id === 'accessibility_build')
+  const journey = steps.findIndex((step) => step.uses === emulatorAction)
+  check(
+    build >= 0 &&
+      steps[build].env?.CC68_ANDROID_SUITE === '${{ matrix.suite }}' &&
+      /^if \[ "\$CC68_ANDROID_SUITE" = controls \]; then\n\s+node scripts\/run-story68-native\.mjs a11y-build --platform \$\{\{ matrix\.platform \}\}\nfi\s*$/.test(
+        steps[build].run ?? ''
+      ) &&
+      journey > build &&
+      steps[journey].if?.includes("steps.accessibility_build.outcome == 'success'"),
+    `${name}: build the accessibility test APK before the emulator starts`
+  )
+}
+
 function nativeProblems(name, job, rows, check) {
   androidClientCacheProblems(name, job.steps ?? [], check)
   shareReceiveCacheProblems(name, job.steps ?? [], check)
+  accessibilityBuildProblems(name, job.steps ?? [], rows, check)
   const steps = job.steps ?? []
   const prepare = steps.find((step) => step.id === 'runtime')
   const engines = steps.find((step) => step.id === 'browser_deps')?.run ?? ''

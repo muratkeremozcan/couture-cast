@@ -110,9 +110,9 @@ function declaredOpenPostWorstCase() {
   const titleSearches = blocks.filter((b) =>
     b.includes("label: 'owned_post_title_not_reachable'")
   )
-  assert.equal(titleSearches.length, 2)
+  assert.equal(titleSearches.length, 3)
   const titleCosts = titleSearches.map(cost)
-  // The app ID checks both run. Exactly one waits for the owned post title.
+  // Every app and platform check runs. Exactly one search waits for the owned post title.
   const titleBudget = {
     waits: Math.max(...titleCosts.map(({ waits }) => waits)),
     steps: titleSearches.length + Math.max(...titleCosts.map(({ steps }) => steps)),
@@ -131,7 +131,14 @@ function declaredOpenPostWorstCase() {
   ])
   const worst = (platform) => {
     const own = sum(
-      blocks.filter((b) => !guarded(b) && b.includes(`platform: ${platform}`)).map(cost)
+      blocks
+        .filter(
+          (b) =>
+            !guarded(b) &&
+            !titleSearches.includes(b) &&
+            b.includes(`platform: ${platform}`)
+        )
+        .map(cost)
     )
     return (
       FLOW_STARTUP_MS +

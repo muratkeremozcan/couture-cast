@@ -771,6 +771,36 @@ describe('share-card parallel lane validator', () => {
     })
   })
 
+  describe('the accessibility test APK of the controls lane', () => {
+    const name = 'android36-controls'
+    const expected =
+      /android36-controls: build the accessibility test APK before the emulator/
+    const rejected = (title, change) =>
+      test(`${title} is rejected`, () => {
+        const problems = mutate((jobs) => change(jobs[name].steps))
+        assert.ok(
+          problems.some((problem) => expected.test(problem)),
+          problems.join('\n') || 'no problem raised'
+        )
+      })
+    const at = (steps) => steps.findIndex((step) => step.id === 'accessibility_build')
+    rejected('a lane without the build', (steps) => steps.splice(at(steps), 1))
+    rejected('a build after the journey', (steps) =>
+      steps.push(...steps.splice(at(steps), 1))
+    )
+    rejected('a build for another suite', (steps) => {
+      const build = steps[at(steps)]
+      build.run = build.run.replace('= controls', '= original')
+    })
+    rejected('a journey that starts without it', (steps) => {
+      const journey = steps.find((step) => step.uses?.includes('android-emulator-runner'))
+      journey.if = journey.if.replace(
+        "steps.accessibility_build.outcome == 'success' && ",
+        ''
+      )
+    })
+  })
+
   describe('uploads and Metro starts', () => {
     const rejected = (title, expected, change) =>
       test(`${title} is rejected`, () => {

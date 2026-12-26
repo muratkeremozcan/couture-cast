@@ -80,7 +80,7 @@ import {
 } from './ci/native-ios-maestro-driver.mjs'
 import {
   assertIosReadDenied,
-  shouldRetryIosSnapshot,
+  nativeFlowRecovery,
   assertOwnedStory68AppReset,
   restoreAndroidReverse,
   androidReversePorts,
@@ -146,6 +146,7 @@ if (
     'emulator',
     'matrix',
     'a11y',
+    'a11y-build',
     'expo-go-proof',
     'rapid-watermark',
     'fallback-focus',
@@ -193,6 +194,25 @@ function ownedEnv() {
   if (new URL(env.SUPABASE_URL).hostname !== '127.0.0.1')
     throw new Error('loopback_auth_required')
   return env
+}
+/** The TalkBack test APK and the module's unit tests. An unchanged second run takes seconds. */
+function buildAccessibilityFocusTests(env) {
+  run(
+    // Through the resolution retry, whose retries ask Google's Maven Central mirror first
+    // (Story CC-8.15, Step 118).
+    process.execPath,
+    [
+      path.join(root, 'scripts/ci/gradle-resolution-retry.mjs'),
+      '--',
+      path.join(root, 'apps/mobile/android/gradlew'),
+      '-p',
+      path.join(root, 'apps/mobile/android'),
+      ':accessibility-focus:assembleDebugAndroidTest',
+      ':accessibility-focus:testDebugUnitTest',
+      '--max-workers=2',
+    ],
+    env
+  )
 }
 function child(binary, args, env, log, cwd = root) {
   const fd = fs.openSync(path.join(directory, log), 'a', 0o600)
@@ -594,9 +614,13 @@ function maestro(flow, env = {}, secret = '', attempt = 0) {
     failureDurationMs,
     flow
   )
-  const recoverSnapshot =
-    result.status !== 0 &&
-    shouldRetryIosSnapshot({ platform, attempt, log: snapshotLog, flow })
+  const recovery = nativeFlowRecovery({
+    platform,
+    attempt,
+    flow,
+    result,
+    driverLog: snapshotLog,
+  })
   // Every run's opener tap attempts, whatever its outcome, so a repeated tap is never hidden by a
   // failure, a deadline kill or a discarded snapshot attempt.
   recordIosOpenerTapAttempts({
@@ -604,9 +628,9 @@ function maestro(flow, env = {}, secret = '', attempt = 0) {
     flow,
     directory,
     progressLog: snapshotLog,
-    outcome: openerTapOutcome(result, recoverSnapshot),
+    outcome: openerTapOutcome(result, recovery === 'snapshot'),
   })
-  if (result.status !== 0 && !recoverSnapshot) {
+  if (result.status !== 0 && !recovery) {
     // A deadline kill leaves no failed-step screen; read it once more while the device lives.
     // The deadline, not the read's success, decides which screen is current (Codex RUNS-R5-01).
     const deadlineKilled = iosDeadlineKill(platform, result)
@@ -671,7 +695,15 @@ function maestro(flow, env = {}, secret = '', attempt = 0) {
     log,
     { mode: 0o600 }
   )
-  if (recoverSnapshot) return maestro(flow, env, secret, attempt + 1)
+  if (recovery === 'snapshot') return maestro(flow, env, secret, attempt + 1)
+  if (recovery === 'signin') {
+    console.log(
+      'Maestro lost its Android driver before the code request; asking once more.'
+    )
+    // The sign-in screen may still be open, so start again from the tabs.
+    maestro('maestro/story65/open-app.yaml')
+    return maestro(flow, env, secret, attempt + 1)
+  }
   if (result.status !== 0) throw nativeFlowError(successOutput)
   recordIosCommandTimings({
     platform,
@@ -1000,22 +1032,7 @@ if (command === 'prebuild') {
     'accessibility_enabled',
   ]).trim()
   try {
-    run(
-      // Through the resolution retry, whose retries ask Google's Maven Central mirror first
-      // (Story CC-8.15, Step 118).
-      process.execPath,
-      [
-        path.join(root, 'scripts/ci/gradle-resolution-retry.mjs'),
-        '--',
-        path.join(root, 'apps/mobile/android/gradlew'),
-        '-p',
-        path.join(root, 'apps/mobile/android'),
-        ':accessibility-focus:assembleDebugAndroidTest',
-        ':accessibility-focus:testDebugUnitTest',
-        '--max-workers=2',
-      ],
-      env
-    )
+    buildAccessibilityFocusTests(env)
     run(adb, [
       '-s',
       device,
@@ -1613,6 +1630,16 @@ if (command === 'prebuild') {
   ownedEnv()
   buildShareReceiveApks({ root, adb, run, read })
   console.log('Owned Android share-receive APKs built.')
+} else if (command === 'a11y-build') {
+  // The Gradle build of the TalkBack proof, without a device. Inside the journey it took 8 to 9
+  // minutes beside the emulator and pushed main run 51917309660 past its 25-minute limit, so CI
+  // runs it before the emulator starts; `a11y` then finds it up to date.
+  if (platform !== 'android') throw new Error('a11y_build_android_only')
+  buildAccessibilityFocusTests({
+    ...read('public-build-env.json'),
+    ANDROID_HOME: process.env.ANDROID_HOME ?? path.dirname(path.dirname(adb)),
+  })
+  console.log('Owned Android accessibility test APK built.')
 } else if (command === 'rapid-watermark') {
   requireDevice()
   const report = { platform, passed: false, stage: 'validating_runtime' }

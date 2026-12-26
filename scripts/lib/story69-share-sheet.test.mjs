@@ -1214,7 +1214,7 @@ describe('runStory69ShareSheet', () => {
   }
 
   // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-103-repair-mobile-nightly-home-and-share-witnesses
-  for (const [outcome, returnStatus, returnShape, trace, closeFailed, capHit] of [
+  for (const [outcome, returnStatus, returnShape, trace, closeFailed] of [
     ['matches with composer', 'COMPLETED', 'composer', ['close']],
     [
       'matches with detail retirement amid unrelated records',
@@ -1222,9 +1222,9 @@ describe('runStory69ShareSheet', () => {
       'detail',
       ['close', 'retire:detail'],
     ],
-    ['matches with owned detail', 'SKIPPED', 'detail', 'unavailable'],
-    ['matches with a cursor and producer silence', 'SKIPPED', 'detail', []],
-    ['matches but trace cap is hit', 'SKIPPED', 'detail', 'unavailable', false, true],
+    ['matches with owned detail', 'SKIPPED', 'detail', 'unavailable:stream-lost'],
+    ['matches with a stream and producer silence', 'SKIPPED', 'detail', []],
+    ['matches but trace cap is hit', 'SKIPPED', 'detail', 'unavailable:too-many-records'],
     ['matches but detail Back fails', 'SKIPPED', 'detail', ['retire:detail'], true],
     ['mismatch', null, null, null],
     ['no new receipt', null, null, null],
@@ -1239,7 +1239,6 @@ describe('runStory69ShareSheet', () => {
       let approved = false
       let handedOff = false
       let marker
-      const seconds = '1796040000'
 
       const composerLayout = ctx.composerLayout
       const maestro = ctx.maestro
@@ -1266,6 +1265,14 @@ describe('runStory69ShareSheet', () => {
           assert.deepEqual(env, { MAESTRO_CC101_RECEIVER_RETURN: '1' })
           assert.ok(logs.includes(expectedReceipt))
           steps.push('leave owned post')
+          record('[cc68-presentation] retire private text')
+          const seen =
+            trace === 'unavailable:too-many-records'
+              ? Array(600).fill('retire')
+              : Array.isArray(trace)
+                ? trace
+                : []
+          for (const event of seen) record(`[cc68-presentation] ${event}`)
           if (closeFailed)
             throw Object.assign(new Error(`native_flow_failed:${flow}`), {
               receiverReturnShape: returnShape,
@@ -1310,84 +1317,28 @@ describe('runStory69ShareSheet', () => {
           steps.push('read lease')
           return { status: 0, stdout: edited }
         }
-        if (args.includes('date')) {
-          assert.deepEqual(args, ['-s', ctx.device, 'shell', 'date', '+%s'])
-          assert.ok(options.timeout <= 1500)
-          steps.push('read device time')
-          return { status: 0, stdout: `${seconds}\n` }
-        }
         if (args.includes('log')) {
-          marker = args.at(-1)
-          assert.match(marker, /^[a-f0-9]{32}$/)
-          assert.deepEqual(args, [
-            '-s',
-            ctx.device,
-            'shell',
-            'log',
-            '-p',
-            'i',
-            '-t',
-            'CC68ReceiverCursor',
-            marker,
-          ])
+          const message = args.at(-1)
+          marker ??= message
           assert.ok(options.timeout <= 1500)
-          steps.push('write chooser log cursor')
+          steps.push(message === marker ? 'mark the start' : 'mark the end')
+          if (message !== marker) {
+            assert.equal(message, `${marker}-end`)
+            if (trace === 'unavailable:stream-lost') return { status: 1 }
+          }
+          record(message, 'CC68ReceiverCursor')
           return { status: 0, stdout: '' }
         }
-        if (args.includes('logcat')) {
-          const selector = `^(${marker}|\\[cc68-presentation\\] (close|retire(:detail)?))$`
-          assert.deepEqual(args, [
-            '-s',
-            ctx.device,
-            'logcat',
-            '-d',
-            '-b',
-            'main',
-            '-T',
-            `${seconds}.000000`,
-            '-m',
-            '600',
-            '-v',
-            'threadtime',
-            '-v',
-            'epoch',
-            '-v',
-            'usec',
-            '-e',
-            selector,
-            '-s',
-            'CC68ReceiverCursor:I',
-            'ReactNativeJS:V',
-          ])
-          assert.ok(options.timeout <= 1500)
-          steps.push('read recent presentation trace')
-          const react = (part, message) =>
-            `${seconds}.${part} 12 34 I ReactNativeJS: ${message}`
-          const raw = [
-            react('100000', '[cc68-presentation] retire'),
-            ...(trace === 'unavailable' && !capHit
-              ? []
-              : [`${seconds}.123456 12 34 I CC68ReceiverCursor: ${marker}`]),
-            react('123456', '[cc68-presentation] retire'),
-            ...Array.from({ length: 601 }, (_, index) =>
-              react('123457', `[cc68-presentation] retire private text ${index}`)
-            ),
-            ...(Array.isArray(trace)
-              ? trace.map((event, index) =>
-                  react(String(123458 + index), `[cc68-presentation] ${event}`)
-                )
-              : []),
-            ...(capHit
-              ? Array(600).fill(react('123460', '[cc68-presentation] retire'))
-              : []),
-          ]
-          const filter = new RegExp(args[args.indexOf('-e') + 1])
-          const selected = raw
-            .filter((line) => filter.test(line.slice(line.indexOf(': ') + 2)))
-            .slice(0, Number(args[args.indexOf('-m') + 1]))
-          return { status: 0, stdout: selected.join('\n') }
-        }
         return spawn(binary, args, options)
+      }
+      let stream
+      const record = (message, tag = 'ReactNativeJS') =>
+        fs.writeSync(stream, `I/${tag}: ${message}\n`)
+      ctx.spawnStream = (_binary, args, options) => {
+        assert.ok(args.includes('logcat') && !args.includes('-d'))
+        steps.push('follow the log')
+        stream = options.stdio[1]
+        return { on: () => undefined, kill: () => steps.push('stop the log') }
       }
       const logs = []
       const expectedReceipt = JSON.stringify({
@@ -1436,13 +1387,13 @@ describe('runStory69ShareSheet', () => {
       assert.ok(logs.every((line) => !String(line).includes(marker)))
       assert.deepEqual(steps, [
         'clear receiver cache',
-        'read device time',
-        'write chooser log cursor',
+        'follow the log',
+        'mark the start',
         'chooser',
         'read receiver',
-        ...(returnShape
-          ? ['read lease', 'leave owned post', 'read recent presentation trace']
-          : []),
+        ...(returnShape ? ['read lease', 'leave owned post'] : []),
+        'mark the end',
+        'stop the log',
         'uninstall receiver',
       ])
     })

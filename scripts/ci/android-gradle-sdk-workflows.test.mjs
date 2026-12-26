@@ -18,7 +18,7 @@ const INSTALL = 'bash scripts/ci/android-sdk-install.sh --gradle'
 // Worklets staging, the story 6.8 build commands, the accessibility-focus tests) or an emulator
 // script whose journey builds with it.
 const GRADLE =
-  /\.\/gradlew\b|worklets-staged-gradle\.mjs|run-story68-native\.mjs (?:build|share-receive-build) --platform (?:android|\$\{\{ matrix\.platform \}\})|fetch-gradle-wrapper\.sh apps\/mobile\/android|test:accessibility-focus:android|share-card-android\.sh|accessibility-focus-device-tests\.sh/
+  /\.\/gradlew\b|worklets-staged-gradle\.mjs|run-story68-native\.mjs (?:build|share-receive-build|a11y-build) --platform (?:android|\$\{\{ matrix\.platform \}\})|fetch-gradle-wrapper\.sh apps\/mobile\/android|test:accessibility-focus:android|share-card-android\.sh|accessibility-focus-device-tests\.sh/
 
 const stepText = (step) => `${step.run ?? ''}\n${step.with?.script ?? ''}`
 const runsGradle = (step) => GRADLE.test(stepText(step))

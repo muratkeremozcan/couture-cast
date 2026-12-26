@@ -116,3 +116,27 @@ export function shouldRetryIosSnapshot({ platform, attempt, log, flow }) {
     !ordinaryFailure
   )
 }
+
+/**
+ * Maestro's Android driver can hang on one call until its connection times out. It did on the
+ * address in signin-request.yaml (run 51923354000), before Send, so no code was requested yet.
+ * That flow alone is safe to repeat, once, and only when no assertion failed.
+ */
+export function shouldRetryAndroidSigninRequest({ platform, attempt, log, flow }) {
+  return (
+    platform === 'android' &&
+    flow === 'maestro/story65/signin-request.yaml' &&
+    attempt === 0 &&
+    log.includes('io.grpc.StatusRuntimeException') &&
+    !/AssertionFailure|AssertionFailed|Assertion is false/.test(log)
+  )
+}
+
+/** What a failed flow may do instead of failing: repeat at once, reopen the app first, or null. */
+export function nativeFlowRecovery({ platform, attempt, flow, result, driverLog }) {
+  if (result.status === 0) return null
+  const run = { platform, attempt, flow }
+  if (shouldRetryIosSnapshot({ ...run, log: driverLog })) return 'snapshot'
+  const log = `${driverLog}\n${result.stdout ?? ''}\n${result.stderr ?? ''}`
+  return shouldRetryAndroidSigninRequest({ ...run, log }) ? 'signin' : null
+}

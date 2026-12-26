@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import {
   assertNativeFlowFailure,
@@ -853,95 +853,68 @@ function captureCall(input, execute, started, privateDir) {
 const RECEIVER_LOG_CAP = 600
 const RECEIVER_CURSOR_TAG = 'CC68ReceiverCursor'
 const RECEIVER_EVENTS = 'close|retire(:detail)?'
+const RECEIVER_MARKER_WAIT_MS = 5_000
 
-/** Write an exact per-attempt marker before the chooser. Keep its device time in memory. */
-export function captureAndroidReceiverReturnCursor({ adb, device }, execute) {
+/** Writes `message` under the cursor tag and waits until the stream has delivered it. */
+async function receiverMarkerSeen({ adb, device }, execute, file, message) {
   const capture = captureCall(
     { platform: 'android', adb, sensitive: true },
     execute,
     Date.now()
   )
-  const seconds = capture('date', ['-s', device, 'shell', 'date', '+%s'])?.trim()
-  if (!seconds || !/^\d{9,11}$/.test(seconds)) return undefined
-  const marker = randomBytes(16).toString('hex')
-  const written = capture('log', [
-    '-s',
-    device,
-    'shell',
-    'log',
-    '-p',
-    'i',
-    '-t',
-    RECEIVER_CURSOR_TAG,
-    marker,
-  ])
-  if (written === null) return undefined
-  return { adb, device, epoch: `${seconds}.000000`, marker }
+  const command = ['log', '-p', 'i', '-t', RECEIVER_CURSOR_TAG, message]
+  if (capture('log', ['-s', device, 'shell', ...command]) === null) return false
+  const deadline = Date.now() + RECEIVER_MARKER_WAIT_MS
+  for (;;) {
+    if (fs.readFileSync(file, 'utf8').includes(`: ${message}\n`)) return true
+    if (Date.now() > deadline) return false
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
 }
 
-/** Read only the marker and closed lifecycle events from this attempt's device. */
-export function captureAndroidReceiverReturnTrace({ adb, device }, execute, cursor) {
-  if (
-    cursor?.adb !== adb ||
-    cursor?.device !== device ||
-    !/^\d{9,11}\.000000$/.test(cursor?.epoch) ||
-    !/^[a-f0-9]{32}$/.test(cursor?.marker)
+/**
+ * Follows the closed presentation events while the member is in the receiving app. Returns a
+ * function that stops and gives the events in order, or the reason there are none.
+ *
+ * It has to be a live stream: Maestro clears the device log when each flow starts, so a dump read
+ * after the return flow had lost the start of the attempt on every run (run 51923354000).
+ */
+export async function followAndroidReceiverReturn(ctx, execute, start = spawn) {
+  const { adb, device, directory } = ctx
+  const marker = randomBytes(16).toString('hex')
+  const file = path.join(directory, `receiver-return-${marker}.log`)
+  const fd = fs.openSync(file, 'wx', 0o600)
+  const args = ['logcat', '-b', 'main', '-T', '1', '-v', 'tag']
+  args.push('-e', `^(${marker}(-end)?|\\[cc68-presentation\\] (${RECEIVER_EVENTS}))$`)
+  args.push('-s', `${RECEIVER_CURSOR_TAG}:I`, 'ReactNativeJS:V')
+  const stream = start(adb, ['-s', device, ...args], { stdio: ['ignore', fd, 'ignore'] })
+  // A stream that cannot start is reported by its missing marker.
+  stream.on('error', () => undefined)
+  const started = await receiverMarkerSeen(ctx, execute, file, marker)
+  return async () => {
+    try {
+      if (!started) return 'unavailable:not-started'
+      if (!(await receiverMarkerSeen(ctx, execute, file, `${marker}-end`)))
+        return 'unavailable:stream-lost'
+      return receiverEvents(fs.readFileSync(file, 'utf8'), marker)
+    } finally {
+      stream.kill('SIGKILL')
+      fs.closeSync(fd)
+      fs.rmSync(file, { force: true })
+    }
+  }
+}
+
+/** The closed events between the two markers of this attempt. */
+function receiverEvents(log, marker) {
+  const lines = log.split('\n')
+  const at = (message) => lines.indexOf(`I/${RECEIVER_CURSOR_TAG}: ${message}`)
+  const rows = lines.slice(at(marker) + 1, at(`${marker}-end`))
+  if (rows.length >= RECEIVER_LOG_CAP) return 'unavailable:too-many-records'
+  const event = new RegExp(
+    `^[A-Z]/ReactNativeJS: \\[cc68-presentation\\] (${RECEIVER_EVENTS})$`
   )
-    return 'unavailable'
-  const { epoch, marker } = cursor
-  const capture = captureCall(
-    { platform: 'android', adb, sensitive: true },
-    execute,
-    Date.now()
-  )
-  const log = capture('logcat', [
-    '-s',
-    device,
-    'logcat',
-    '-d',
-    '-b',
-    'main',
-    '-T',
-    epoch,
-    '-m',
-    String(RECEIVER_LOG_CAP),
-    '-v',
-    'threadtime',
-    '-v',
-    'epoch',
-    '-v',
-    'usec',
-    '-e',
-    `^(${marker}|\\[cc68-presentation\\] (${RECEIVER_EVENTS}))$`,
-    '-s',
-    `${RECEIVER_CURSOR_TAG}:I`,
-    'ReactNativeJS:V',
-  ])
-  if (log === null) return 'unavailable'
-  const rows = log
-    .split('\n')
-    .filter((line) => line.trim() && !line.startsWith('--------- '))
-  if (rows.length >= RECEIVER_LOG_CAP) return 'unavailable'
-  const lines = rows
-    .map((row) =>
-      /^\s*(\d{9,11}\.\d{6})\s+\d+\s+\d+\s+([A-Z])\s+(\w+)\s*:\s?(.*)$/.exec(row)
-    )
-    .filter(Boolean)
-  const isMarker = ([, , priority, tag, message]) =>
-    priority === 'I' && tag === RECEIVER_CURSOR_TAG && message === marker
-  const boundary = lines.findIndex(isMarker)
-  if (boundary < 0 || boundary !== lines.findLastIndex(isMarker)) return 'unavailable'
-  const markerEpoch = Number(lines[boundary][1])
-  if (markerEpoch < Number(epoch)) return 'unavailable'
-  const event = new RegExp(`^\\[cc68-presentation\\] (${RECEIVER_EVENTS})$`)
-  return lines
-    .slice(boundary + 1)
-    .flatMap(([, time, , tag, message]) => {
-      const name =
-        tag === 'ReactNativeJS' && Number(time) > markerEpoch && event.exec(message)?.[1]
-      return name ? [name] : []
-    })
-    .slice(-24)
+  return rows.flatMap((row) => event.exec(row)?.[1] ?? []).slice(-24)
 }
 function fallbackScreenshot(input, execute, privateDir, screenshot) {
   // Prefer the exact command artifact. The fallback is explicitly labelled after-failure.

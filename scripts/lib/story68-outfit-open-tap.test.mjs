@@ -324,6 +324,7 @@ describe('evidence', () => {
   function runMaestro(runs) {
     const timings = []
     const attempts = []
+    const flows = []
     const spawns = [...runs]
     let last = null
     const files = new Map([['/owned/runtime/maestro-ios-1/maestro.log', progressLog]])
@@ -341,7 +342,8 @@ describe('evidence', () => {
       scheduleIosInFlowSample: () => false,
       withNativeTransport: (work) => work(),
       reverse: () => undefined,
-      spawnIosFlow: () => {
+      spawnIosFlow: (_binary, args) => {
+        flows.push(path.relative('/owned/repo', args.at(-1)))
         const run = spawns.shift()
         last = run
         return {
@@ -370,7 +372,8 @@ describe('evidence', () => {
         platform === 'ios' && result.deadline?.timedOut === true,
       // The real outcome decision the runner imports.
       openerTapOutcome,
-      shouldRetryIosSnapshot: () => last?.afterSnapshot === true,
+      nativeFlowRecovery: ({ attempt }) => (attempt === 0 && last?.recovery) || null,
+      console: { log: () => undefined },
       afterTimeoutHierarchy: () => null,
       recordIosFlowProgress: () => undefined,
       privateJson: () => undefined,
@@ -390,8 +393,20 @@ describe('evidence', () => {
     } catch (caught) {
       error = caught
     }
-    return { timings, attempts, error }
+    return { timings, attempts, flows, error }
   }
+
+  test('a lost driver reopens the app and repeats the flow once; a second loss fails', () => {
+    const flow = 'maestro/story68/open-outfit.yaml'
+    const openApp = 'maestro/story65/open-app.yaml'
+    const lost = { status: 1, recovery: 'signin' }
+    const recovered = runMaestro([lost, { status: 0 }, { status: 0 }])
+    assert.equal(recovered.error, null)
+    assert.deepEqual(recovered.flows, [flow, openApp, flow])
+    const lostTwice = runMaestro([lost, { status: 0 }, lost])
+    assert.match(String(lostTwice.error), /native_flow_failed/)
+    assert.deepEqual(lostTwice.flows, [flow, openApp, flow])
+  })
 
   test('every maestro() run hands its progressive log to the opener tap attempts, with its outcome', () => {
     const passed = runMaestro([{ status: 0 }])
@@ -401,7 +416,7 @@ describe('evidence', () => {
     const failed = runMaestro([{ status: 1 }])
     const killed = runMaestro([{ status: 1, deadline: true }])
     // The first attempt is discarded for the snapshot retry; the retry passes.
-    const retried = runMaestro([{ status: 1, afterSnapshot: true }, { status: 0 }])
+    const retried = runMaestro([{ status: 1, recovery: 'snapshot' }, { status: 0 }])
     for (const run of [failed, killed]) {
       assert.match(
         String(run.error),
