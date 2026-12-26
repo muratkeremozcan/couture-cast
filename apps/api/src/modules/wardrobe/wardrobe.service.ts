@@ -86,14 +86,15 @@ import {
   uploadInProgress,
 } from './wardrobe-publication'
 import { interactiveTransaction } from '../../prisma/prisma-client.js'
+import { holdGuardianConsents } from '../guardian/guardian-participation.js'
 import { postgresError } from '../../prisma/postgres-error.js'
 
 const UPLOAD_EXPIRY_SECONDS = 900
 const READ_URL_EXPIRY_SECONDS = 900
 const MAX_SAVE_TRANSACTION_ATTEMPTS = 3
 const SAVE_RETRY_WINDOW_MS = 10
-/** How long a save waits for a database connection before it fails (Prisma's default is 2 s). */
-export const SAVE_TRANSACTION_MAX_WAIT_MS = 10_000
+/** How long each step of a save may wait for a database connection; Prisma's default is 2 s. */
+const SAVE_MAX_WAIT_MS = 10_000
 const MAX_TAG_UPDATE_ATTEMPTS = 3
 /** The most garments one closet read returns. */
 const LISTED_GARMENTS = 100
@@ -1000,6 +1001,11 @@ export class WardrobeService {
     }
   }
 
+  /** One transaction of a save other than the one that stores the garment. */
+  private saveStep<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    return interactiveTransaction(this.prisma, work, { maxWait: SAVE_MAX_WAIT_MS })
+  }
+
   /**
    * Runs one garment's save, and again after a deadlock rolled it back. Read Committed: `work`
    * locks its garment row or writes it with one guarded update, so saves of the same garment take
@@ -1013,7 +1019,7 @@ export class WardrobeService {
       try {
         return await interactiveTransaction(this.prisma, work, {
           isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
-          maxWait: SAVE_TRANSACTION_MAX_WAIT_MS,
+          maxWait: SAVE_MAX_WAIT_MS,
         })
       } catch (error) {
         if (attempt === MAX_SAVE_TRANSACTION_ATTEMPTS || !isTransactionConflict(error))
@@ -1152,7 +1158,7 @@ export class WardrobeService {
       )
       .digest('hex')
     const prefix = `${FLAT_LAY_RESERVATION_PREFIX}${reviewId}:`
-    return interactiveTransaction(this.prisma, async (tx) => {
+    return this.saveStep(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${prefix}))`
       if (expiresAt <= new Date()) throw new BadRequestException('FLAT_LAY_INVALID')
       const existing = await tx.garmentItem.findMany({
@@ -1335,7 +1341,7 @@ export class WardrobeService {
     const { id, bytes, tags, widthPx, heightPx } = piece
     const idempotencyKey = closetImportKey(draftId, id)
     const payloadHash = closetImportPayloadHash(piece)
-    const request = await interactiveTransaction(this.prisma, async (tx) => {
+    const request = await this.saveStep(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${idempotencyKey}))`
       const row = await tx.garmentItem.findUnique({ where: { id } })
       if (
@@ -1522,7 +1528,13 @@ export class WardrobeService {
         request.authorizeSave
       )
     } catch (error) {
-      const replay = await this.replayIfCommitted(request)
+      // A replay that cannot be read must not keep the claim: the member's retry would wait it out.
+      const replay = await this.replayIfCommitted(request).catch(
+        async (unread: unknown) => {
+          await this.releaseGarmentPublication(initial.id, publishAttemptId)
+          throw unread
+        }
+      )
       if (replay) return this.finishReplay(replay)
       // The publish returned, so the write has landed; nothing of this attempt is in flight.
       await this.releaseGarmentPublication(initial.id, publishAttemptId)
@@ -1566,7 +1578,7 @@ export class WardrobeService {
     claimAttemptId: string | null
   ): Promise<GarmentCommitDecision> {
     const { userId, input, idempotencyKey, payloadHash, reviewed } = request
-    return interactiveTransaction(this.prisma, async (tx) => {
+    return this.saveStep(async (tx) => {
       const garment = await lockGarmentRow(tx, input.garmentId)
       if (!garment || garment.user_id !== userId) {
         throw new NotFoundException('UPLOAD_SESSION_NOT_FOUND')
@@ -1651,7 +1663,7 @@ export class WardrobeService {
     request: GarmentCommitRequest
   ): Promise<GarmentCommitReplay | null> {
     const { userId, input, idempotencyKey, payloadHash } = request
-    return interactiveTransaction(this.prisma, async (tx) => {
+    return this.saveStep(async (tx) => {
       const garment = await lockGarmentRow(tx, input.garmentId)
       if (
         !garment ||
@@ -1692,11 +1704,13 @@ export class WardrobeService {
     garmentId: string,
     options: GarmentReadOptions = {}
   ): Promise<GarmentItemResponse> {
-    return interactiveTransaction(this.prisma, async (tx) => {
+    return this.saveStep(async (tx) => {
       const garment = await lockGarmentRow(tx, garmentId)
       if (!garment) throw new NotFoundException('UPLOAD_SESSION_NOT_FOUND')
       if (garment.retention_status !== 'active') {
-        return { data: withGarmentMetadata(garment, garmentData(garment, null), options) }
+        return {
+          data: withGarmentMetadata(garment, garmentData(garment, null), options),
+        }
       }
       return this.toResponse(garment, options)
     })
@@ -1832,6 +1846,9 @@ export class WardrobeService {
     const tagsConfirmed =
       reviewedTags !== undefined && hasConfirmedReviewTags(reviewedTags)
     return this.saveTransaction(async (tx) => {
+      await holdGuardianConsents(tx, userId)
+      await this.guardianService.assertWardrobeUploadAllowed(userId, undefined, tx)
+      await authorizeSave?.(tx)
       const keyOwner = await tx.garmentItem.findUnique({
         where: {
           user_id_commit_idempotency_key: {
@@ -1844,22 +1861,20 @@ export class WardrobeService {
         throw new ConflictException('IDEMPOTENCY_KEY_REUSED')
       }
 
-      // Expiry cleanup locks this row before touching the final key. Judge the publication lease
-      // after taking that same lock, including any time spent waiting. A revoked consent also
-      // marks this row, so consent is read under the lock: a revocation is either visible here or
-      // waits for this save and then marks the saved garment.
-      const locked = reviewedTags ? await lockGarmentRow(tx, initial.id) : null
-      await authorizeSave?.(tx)
-      if (
-        reviewedTags &&
-        (locked?.publish_attempt_id !== publishAttemptId ||
+      if (reviewedTags) {
+        // Expiry cleanup locks this row before touching the final key. Judge the
+        // publication lease after taking that same lock, including any time spent waiting.
+        const locked = await lockGarmentRow(tx, initial.id)
+        if (
+          locked?.publish_attempt_id !== publishAttemptId ||
           !unfinishedPublicationDeadline({
             attemptId: locked.publish_attempt_id,
             startedAt: locked.publish_started_at,
             committable: true,
-          }))
-      ) {
-        throw new ConflictException('UPLOAD_ALREADY_CLAIMED')
+          })
+        ) {
+          throw new ConflictException('UPLOAD_ALREADY_CLAIMED')
+        }
       }
       const changed = await tx.garmentItem.updateMany({
         where: {

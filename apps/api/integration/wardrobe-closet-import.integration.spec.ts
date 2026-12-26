@@ -134,7 +134,7 @@ async function consentedTeen() {
       revoked_at: null,
       consent_granted_at: new Date(Date.now() + 1000),
     })
-  return { ...teen, revoke, grantAgain }
+  return { ...teen, guardianId: adult.id, revoke, grantAgain }
 }
 
 type Teen = Awaited<ReturnType<typeof consentedTeen>>
@@ -665,26 +665,76 @@ describe('CC-9.2 closet import over HTTP', () => {
       expect(objects.size).toBe(0)
     })
 
-    it('[P0] [9.2-REVOKE] holds the garment while it reads consent, so a revocation waits for the save', async () => {
+    it('[P0] [9.2-REVOKE] keeps no new piece when a revocation is already marking the closet', async () => {
+      const teen = await consentedTeen()
+      const [first, second] = await openDraft(teen.auth)
+      await confirm(teen.auth, [item(first!)])
+      const waiting = async (statement: string) => {
+        const rows = await prisma.$queryRaw<unknown[]>`
+          SELECT 1 FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'
+            AND query LIKE ${statement}`
+        return rows.length > 0
+      }
+      // The revocation stops at the saved piece, after it listed the garments it will mark.
+      const reached = deferred<void>()
+      const release = deferred<void>()
+      const blocker = prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT 1 FROM "GarmentItem" WHERE id = ${first!.id} FOR UPDATE`
+          reached.resolve()
+          await release.promise
+        },
+        { timeout: 20_000 }
+      )
+      await reached.promise
+      const revoked = guardian.revokeConsent(teen.guardianId, teen.id)
+      await vi.waitUntil(() => waiting('UPDATE%"GarmentItem"%'), { timeout: 5000 })
+
+      let settled = false
+      const saving = confirm(teen.auth, [item(second!)]).then((response) => {
+        settled = true
+        return response
+      })
+      await vi.waitUntil(
+        async () => settled || (await waiting('%"GuardianConsent"%FOR SHARE%')),
+        { timeout: 5000 }
+      )
+      release.resolve()
+      await Promise.all([blocker, revoked])
+
+      expect((await saving).status).toBe(403)
+      const active = { user_id: teen.id, retention_status: 'active' as const }
+      expect(
+        await prisma.garmentItem.count({
+          where: { ...active, committed_at: { not: null } },
+        })
+      ).toBe(0)
+    }, 30_000)
+
+    it('[P0] [9.2-REVOKE] marks a piece whose save was already past the consent check', async () => {
       const teen = await consentedTeen()
       const [first] = await openDraft(teen.auth)
-      const assertAllowed: GuardianService['assertWardrobeUploadAllowed'] = (...args) =>
-        assertWardrobeParticipationAllowed(args[2] ?? prisma, args[0])
-      const locked: boolean[] = []
+      const allowed: GuardianService['assertWardrobeUploadAllowed'] = (id, _role, tx) =>
+        assertWardrobeParticipationAllowed(tx ?? prisma, id)
+      let revoked: ReturnType<GuardianService['revokeConsent']> | undefined
       vi.spyOn(guardian, 'assertWardrobeUploadAllowed').mockImplementation(
         async (...args) => {
-          await assertAllowed(...args)
+          await allowed(...args)
           // Only the check inside the saving transaction gets its client.
-          if (!args[2]) return
-          const free = await prisma.$queryRaw<unknown[]>`
-            SELECT 1 FROM "GarmentItem" WHERE id = ${first!.id} FOR UPDATE SKIP LOCKED`
-          locked.push(free.length === 0)
+          if (args[2]) revoked = guardian.revokeConsent(teen.guardianId, teen.id)
         }
       )
       expect(results(await confirm(teen.auth, [item(first!)]))).toMatchObject([
         { status: 'saved' },
       ])
-      expect(locked).toEqual([true])
+      await revoked
+      expect(await garments(teen.id)).toMatchObject([
+        {
+          retention_status: 'deletion_pending',
+          retention_trigger: 'guardian_consent_revoked',
+        },
+      ])
     })
 
     it.each([

@@ -26,7 +26,7 @@ import type { GuardianService } from '../guardian/guardian.service'
 import type { RitualService } from '../personalization/ritual.service'
 import type { TelemetryService } from '../telemetry/telemetry.service'
 import type { WardrobeProcessingQueue } from './wardrobe-processing.queue'
-import { SAVE_TRANSACTION_MAX_WAIT_MS, WardrobeService } from './wardrobe.service'
+import { WardrobeService } from './wardrobe.service'
 import type { SupabaseWardrobeStorageAdapter } from './wardrobe-storage.adapter'
 import { PUBLISH_CLAIM_LEASE_MS } from './wardrobe-publication'
 import {
@@ -247,12 +247,12 @@ describe('WardrobeService', () => {
 
   /**
    * Round 5 (Codex C4-4): a commit classifies and claims inside locked transactions of its own,
-   * so the transition is told apart by how long it may wait for a connection.
+   * so the transition is told apart as the one that names its isolation level.
    */
   function isTransition(options: unknown): boolean {
     return (
-      (options as { maxWait?: unknown } | undefined)?.maxWait ===
-      SAVE_TRANSACTION_MAX_WAIT_MS
+      (options as { isolationLevel?: unknown } | undefined)?.isolationLevel ===
+      Prisma.TransactionIsolationLevel.ReadCommitted
     )
   }
 
@@ -997,7 +997,11 @@ describe('WardrobeService', () => {
       )
 
       expect(result.replayed).toBe(false)
-      expect(guardianAuthorization).toHaveBeenCalledExactlyOnceWith(USER_ID, 'guardian')
+      expect(guardianAuthorization.mock.calls).toEqual([
+        [USER_ID, 'guardian'],
+        // Again inside the saving transaction, which holds the consent rows.
+        [USER_ID, undefined, mockPrisma],
+      ])
       expect(storageDownloadBounded).toHaveBeenCalledExactlyOnceWith(
         STAGING_PATH,
         MAX_IMAGE_BYTES
