@@ -180,9 +180,9 @@ development_status:
   8-7-contract-integration-test-reliability: done
   8-8-ci-coverage-gaps: done
   8-9-native-nightly-reds: done
-  8-10-community-worker-image-rebaseline: in-progress # blocked on CC-8.12 fresh holdout for AC4
+  8-10-community-worker-image-rebaseline: done # PR 346; owner dropped the AC4 readiness re-run, 2026-12-26
   8-11-image-screening-classifier-safe-corpus: done # PR 359; owner accepted 7.2% of ordinary photos held for a moderator, 2026-12-26
-  8-12-fresh-sealed-caption-holdout: in-progress # PR 360 merged caption development/selector; private holdout remains open
+  8-12-fresh-sealed-caption-holdout: done # PR 360; owner dropped the new holdout (AC2 to AC4), 2026-12-26
   8-13-quantized-fashionclip-hosted-wardrobe-worker: done # PR 361; Linux proof 47421141965, peak RSS 299446272 B
   8-14-docs-status-consistency: done
   8-15-actions-cache-budget: done

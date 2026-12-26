@@ -3,7 +3,7 @@ title: 'Story CC-8.10: Community worker image re-baseline'
 type: refactor
 ticket: '8-10-community-worker-image-rebaseline'
 created: '2026-12-02'
-status: in-progress
+status: done
 baseline_revision: '2fda6ced4946653912bcb0b8f6b91596f3c4c7c1'
 route: full
 route_source: auto
@@ -133,8 +133,8 @@ event on a span. No `OTEL_*` or Grafana value baked into either image. No Northf
 - [ ] `community-moderation.processor.ts` -- `MODERATION_NORMALIZATION_TIMEOUT_MS` -- AC3.
 - [ ] `scripts/start-community-worker-production.mjs` -- OTLP self-test -- AC2.
 - [ ] Docs (deployment guide, observability, 6.2b spec mentions) -- state the export and 623 s.
-- [ ] Re-measure and regenerate the readiness evidence -- AC4. Blocked on CC-8.12 (see
-      Implementation Notes, AC4 re-measurement); CC-8.12 AC4 finishes it.
+- [ ] Re-measure and regenerate the readiness evidence -- AC4. Dropped by the owner on 2026-12-26
+      (see Plan Change Log).
 - [ ] Close L1431, L1443, L1513 in `deferred-work.md`; sprint-status done; learning path Step 116.
 
 **Acceptance Criteria:**
@@ -198,6 +198,9 @@ event on a span. No `OTEL_*` or Grafana value baked into either image. No Northf
     `--remote` list check need hosted access.
 
 ## Plan Change Log
+
+- 2026-12-26: the owner dropped AC4 together with the CC-8.12 caption holdout it waited for. The
+  readiness report of 2026-10-17 stays as the last one generated, and the story is done.
 
 ## Review Triage Log
 

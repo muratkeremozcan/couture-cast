@@ -7,7 +7,8 @@
 **Project Level:** Level 3  
 **Target Scale:** 2–3 cross-functional squads with shared moderation support
 
-_Updated: 2026-12-26: closed CC-8.11 at a 7.2% held rate for ordinary photos, by owner decision._
+_Updated: 2026-12-26: closed CC-8.11 at a 7.2% held rate for ordinary photos, closed CC-8.12 without a
+new caption holdout, and closed CC-8.10 without its readiness re-run, all by owner decision._
 
 _Updated: 2026-12-26: added CC-8.17 member account deletion; both app stores require it, and the
 owner approved it the same day._
@@ -1854,6 +1855,10 @@ its build scripts, telemetry and documented limits are right.
    **Prerequisites:** CC-6.2b.
    **Sources:** L1497-1499 (prune merge); L1415-1417 (OTLP, review BH18); L1427-1429
    (crash-recovery ceiling).
+   **Closed 2026-12-26 by owner decision.** Criteria 1 to 3 shipped in PR #346. The readiness re-run
+   in criterion 4 is dropped: it needs the caption holdout CC-8.12 no longer writes, and the report
+   would read failed on the photo rate accepted in CC-8.11 either way. The last generated report is
+   from 2026-10-17 and describes the worker as it was that day.
 
 **Story CC-8.11: Image screening classifier and safe corpus**
 As a member, I want ordinary outfit photos to pass screening, so that posting works for real
@@ -1897,6 +1902,13 @@ screening again.
    **Prerequisites:** CC-8.11.
    **Sources:** L1410-1411 (clean captions, review BH10); L1489-1490 (fresh holdout);
    `apps/api/test/fixtures/community-text-corpus/holdout-retirements.json` (no eligible holdout).
+   **Closed 2026-12-26 by owner decision.** Criterion 1 shipped in PR #360. Criteria 2 to 4 are
+   dropped. The last measurement on captions the filter had not been tuned on held 2 to 7 of 2000
+   per language (0.35% at most, highest Wilson upper bound 0.72%, limit 1%), and the caption rules
+   added since then only clear words. A new set of innocent captions cannot show whether a looser
+   rule lets an unsafe caption through; the disallowed and disguised fixtures check that on every
+   pull request. No holdout is eligible, so release-evidence runs keep refusing. A change that makes
+   the caption filter stricter needs a fresh holdout first.
 
 **Story CC-8.13: Quantized FashionCLIP for the hosted wardrobe worker**
 As a member, I want tag suggestions back on the hosted worker, so that I do not have to choose

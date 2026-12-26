@@ -225,9 +225,9 @@ story acceptance and the [deployment guide](deployment-guide.md) for the active 
   in PR #361. The exact Linux run proved the bundled INT8 worker under its memory limit.
   Engine choice remains explicit in the hosted configuration.
 - [Step 124](#step-124-separate-moderation-development-from-release-evidence) records the
-  merged slices of CC-8.11 and CC-8.12 (PRs #359, #360, and #364). CC-8.11 closed on 2026-12-26:
-  the owner accepted that 7.2% of ordinary photos wait for a moderator. CC-8.12 stays in progress
-  for the fresh sealed caption holdout, and CC-8.10 AC4 needs fresh readiness evidence.
+  merged slices of CC-8.11 and CC-8.12 (PRs #359, #360, and #364). Both closed on
+  2026-12-26, with CC-8.10: the owner accepted that 7.2% of ordinary photos wait for a moderator,
+  and dropped the new caption holdout and the readiness re-run.
 - [Step 123](#step-123-make-native-nightly-failures-actionable) records the merged CC-8.9
   fixes (PRs #358 and #363). Full native nightly acceptance remains open.
 - [Step 122](#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix) records the SDK 58
@@ -17685,8 +17685,8 @@ story starts from a trusted base.
 **Evidence boundaries**
 
 - This step was written while #347 was in review; CI on its head is the proof for each item.
-- CC-8.10 stays `in-progress`: its AC4 readiness re-measurement moved to CC-8.12 AC4 by
-  coordinator decision, and the measurements taken at `0cdd805ed` are in
+- CC-8.10 closed on 2026-12-26 without its AC4 readiness re-measurement, by owner decision. The
+  measurements taken at `0cdd805ed` are in
   [spec-8-10](../implementation-artifacts/spec-8-10-community-worker-image-rebaseline.md).
 - CC-8.8's proof-run links are in
   [spec-8-8](../implementation-artifacts/spec-8-8-ci-coverage-gaps.md). The iOS Story 6.5 run
@@ -18140,8 +18140,8 @@ Story/Task mapping:
 
 CC-8.11 first image corpus and classifier probe (PR #359). CC-8.12 caption development
 and sealed selector (PR #360). PR #364 adds image worker and selector regressions.
-CC-8.11 closed on 2026-12-26 at that image result, by owner decision. CC-8.12 remains in
-progress, and CC-8.10 AC4 needs its fresh results.
+The owner closed CC-8.11 on 2026-12-26 at that image result, and closed CC-8.12 and CC-8.10
+without a new caption holdout or readiness re-run.
 
 Story reference:
 
@@ -18161,7 +18161,7 @@ Sequence to follow:
 2. Read the [holdout gate](../../apps/api/test/fixtures/community-text-corpus/holdout-gate.md)
    and trace the selected cohort to the registered seal required by the evaluator.
 3. Compare the evidence the focused regressions provide with the accepted classifier
-   result and the still-open fresh private holdout.
+   result and the reasons in CC-8.12 for writing no new holdout.
 
 Task owner map:
 
