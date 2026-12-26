@@ -247,12 +247,12 @@ describe('WardrobeService', () => {
 
   /**
    * Round 5 (Codex C4-4): a commit classifies and claims inside locked transactions of its own,
-   * so the transition is told apart as the one serializable transaction.
+   * so the transition is told apart as the one that names its isolation level.
    */
   function isTransition(options: unknown): boolean {
     return (
       (options as { isolationLevel?: unknown } | undefined)?.isolationLevel ===
-      Prisma.TransactionIsolationLevel.Serializable
+      Prisma.TransactionIsolationLevel.ReadCommitted
     )
   }
 
@@ -997,7 +997,11 @@ describe('WardrobeService', () => {
       )
 
       expect(result.replayed).toBe(false)
-      expect(guardianAuthorization).toHaveBeenCalledExactlyOnceWith(USER_ID, 'guardian')
+      expect(guardianAuthorization.mock.calls).toEqual([
+        [USER_ID, 'guardian'],
+        // Again inside the saving transaction, which holds the consent rows.
+        [USER_ID, undefined, mockPrisma],
+      ])
       expect(storageDownloadBounded).toHaveBeenCalledExactlyOnceWith(
         STAGING_PATH,
         MAX_IMAGE_BYTES
@@ -1789,7 +1793,7 @@ describe('WardrobeService', () => {
       )
     })
 
-    it('retries a serializable commit transaction after a Prisma write conflict', async () => {
+    it('retries a commit transaction after a Prisma write conflict', async () => {
       const initial = uploadedGarment()
       const committed = uploadedGarment({
         upload_status: 'processing',
@@ -1798,7 +1802,7 @@ describe('WardrobeService', () => {
       })
       readsThenCommitted(initial, committed)
       failNextTransition(
-        new Prisma.PrismaClientKnownRequestError('Serializable write conflict', {
+        new Prisma.PrismaClientKnownRequestError('Write conflict', {
           code: 'P2034',
           clientVersion: '6.19.0',
         })

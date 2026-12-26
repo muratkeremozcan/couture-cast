@@ -160,6 +160,8 @@ jobs:
     # On SDK 57, PR 353 run 47095433240 reached the 20-minute ceiling with nine
     # member shards. Setup took up to 703 s. Repack the freshly measured flow
     # costs across twelve members to keep time for the flows and evidence export.
+    # The two entitled premium flows raised that slice to 455 s, over the 420 s limit of
+    # scripts/ci/maestro-signed-out-lane.test.mjs; thirteen pack 386 s.
     #
     # Each shard is a full, independent job: its own emulator, Supabase, API and
     # Metro, running a slice of the flow list. Each creates and cold-boots its own AVD;
@@ -174,7 +176,7 @@ jobs:
     # algorithm and `scripts/maestro-flow-durations.json` for the recorded
     # baseline it packs against.
     #
-    # Story 6.16 (TEA-8): shard 13 is the signed-out lane. It runs every
+    # Story 6.16 (TEA-8): shard 14 is the signed-out lane. It runs every
     # `maestro/guest-preview*.yaml` flow, and only those, against a Metro bundle
     # with no baked member token (`run-maestro.mjs --signed-out`), so a guest
     # flow sees a true first launch while the member shards keep their
@@ -186,20 +188,20 @@ jobs:
       # learn everything that is broken in one run.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
         auth: [member]
         include:
-          - shard: 13
+          - shard: 14
             auth: signed-out
           # Story CC-7.9 (TEA, 7.9-NVIS): the shell snapshot flow, alone, on the smallest
           # supported phone (small_phone, 360 x 640 dp). Its baselines are taken on this
           # device, so no other shard discovers it (scripts/lib/native-maestro-flows.mjs).
-          - shard: 14
+          - shard: 15
             auth: member
             lane: visual
             profile: small_phone
     env:
-      MAESTRO_MEMBER_SHARDS: '12'
+      MAESTRO_MEMBER_SHARDS: '13'
       # The workflow-level ANDROID_PROFILE comment explains medium_phone; only the visual
       # row overrides it. A job's env cannot read the workflow env, hence the literal.
       ANDROID_PROFILE: ${{ matrix.profile || 'medium_phone' }}
@@ -526,12 +528,12 @@ jobs:
           # exactly one directory per shard.
           artifact-pattern: android-test-results-shard-*-attempt-*
           suite-result: ${{ needs.mobile-e2e-android.result }}
-          # Keep in step with the matrix rows above: twelve member shards, the
-          # signed-out shard 13 and the visual shard 14. `strategy.job-total` is not readable from a job
+          # Keep in step with the matrix rows above: thirteen member shards, the
+          # signed-out shard 14 and the visual shard 15. `strategy.job-total` is not readable from a job
           # that only `needs:` the matrix, so this is a label rather than a
           # derived value; the flow counts in the comment come from the reports
           # themselves and are unaffected by it.
-          shards: '14'
+          shards: '15'
           platform: Android (Expo Go)
           device-label: API ${{ env.ANDROID_API_LEVEL }} · ${{ env.ANDROID_PROFILE }} · ${{ env.ANDROID_ARCH }}
           github-token: ${{ secrets.GITHUB_TOKEN }}

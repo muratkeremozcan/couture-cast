@@ -3,26 +3,10 @@
 # Story 5.4 Task 9: the colour palette & beauty/accessory advisor screen
 # (Decision 14).
 #
-# Honest scope, stated the same way premium-subscription.yaml states its own.
-# `run-maestro.mjs` signs up a FRESH public-API user and bakes that user's token
-# into the Metro bundle via `EXPO_PUBLIC_E2E_ACCESS_TOKEN` before the Expo
-# server starts; no Maestro flow in this repo signs in through the UI, and the
-# app has no runtime token override. The harness user therefore has no Premium
-# entitlement, so this flow can verify exactly one branch of the advisor: the
-# locked upsell, plus the settings entry point that reaches it.
-#
-# It can never exercise the entitled advisor. Reaching that state needs the
-# seeded `premium-active-user` (packages/db/prisma/seeds/commerce.ts), which is
-# out of a Maestro run's reach for the same reason story 5.2 recorded, and the
-# consent -> analysis -> recommendations journey needs the BullMQ worker and a
-# seeded wardrobe besides. That journey is proven at two other tiers instead:
-# `src/screens/palette-advisor-screen.test.tsx` drives every state through MSW,
-# and `playwright/tests/palette-advisor.spec.ts` runs the real thing end to end
-# against the seeded entitled user with the worker live.
-#
-# The selfie path is likewise out of scope here: `expo-image-picker` opens a
-# system picker Maestro cannot drive deterministically across devices, and the
-# story's "explicitly untested" section already records that limit.
+# The run's member has no Premium entitlement here, so this flow holds the locked upsell and the
+# settings entry point that reaches it. `palette-advisor-entitled.yaml` covers consent and the
+# choice of source; `src/screens/palette-advisor-screen.test.tsx` drives every other state, and
+# `playwright/tests/palette-advisor.spec.ts` runs the whole web journey with the worker.
 #
 # What IS deterministic and asserted below: the premium settings block carries a
 # link row to the advisor; the row navigates; and the advisor screen renders its

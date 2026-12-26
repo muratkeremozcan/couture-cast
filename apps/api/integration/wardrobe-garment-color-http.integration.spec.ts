@@ -422,6 +422,30 @@ describe('7.5 stale edits and signing outages over HTTP (pg17)', () => {
     }
   }
 
+  it('[P0] [7.5-INT-004] keeps one of several edits that arrive together from the same tags', async () => {
+    vi.stubEnv('TEST_ENV', 'local')
+    const owner = await member()
+    const garmentId = await readyGarment(owner.userId, BLUE_HEX)
+    const materials = ['wool', 'silk', 'linen', 'denim', 'leather', 'synthetic']
+    const edits = await Promise.all(
+      materials.map((material) =>
+        api
+          .patch(tagsPath(garmentId))
+          .set('Authorization', owner.auth)
+          .send({ category: 'top', material, comfortRange: 'mild', expected: seen })
+          .then(({ status, body }) => ({ material, status, body: body as unknown }))
+      )
+    )
+    const kept = edits.filter(({ status }) => status === 200)
+    expect(kept).toHaveLength(1)
+    for (const refused of edits.filter((edit) => edit !== kept[0]))
+      expect(refused).toMatchObject({
+        status: 409,
+        body: { message: GARMENT_TAGS_CHANGED_MESSAGE },
+      })
+    expect((await storedTags(garmentId))?.material).toBe(kept[0]!.material)
+  })
+
   it('[P0] [7.5-INT-004] refuses a Done whose expected tags another edit already changed', async () => {
     vi.stubEnv('TEST_ENV', 'local')
     const owner = await member()

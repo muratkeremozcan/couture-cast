@@ -246,7 +246,6 @@ export class ClosetImportService {
             expiresAt: new Date(expiresAt),
             pieces,
             authorizeSave: async (tx) => {
-              await this.guardian.assertWardrobeUploadAllowed(auth.userId, auth.role, tx)
               if (consent !== (await this.consentDigest(auth.userId, tx))) invalid()
             },
           })

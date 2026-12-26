@@ -1,0 +1,91 @@
+# Learning path Step 36: Colour palette, beauty and accessory advisor.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-36-colour-palette-beauty-and-accessory-advisor
+# Story 5.4: the advisor as an entitled member sees it, up to the choice of source.
+# `palette-advisor.yaml` holds the locked state.
+#
+# Identity. The flow runs as the run's own member. Its before hook (`mobileE2EFlowStateHooks` in
+# scripts/lib/mobile-e2e-flow-state.mjs) gives that member alone an active entitlement and clears
+# any palette an earlier attempt saved; its after hook removes both. Its verify hook reads the
+# stored consent once the flow passed.
+#
+# The flow stops at the source buttons. The analysis needs the wardrobe worker, which
+# `playwright/tests/palette-advisor.spec.ts` runs, and the selfie opens the system photo picker,
+# which Maestro cannot drive the same way on every device.
+appId: ${MAESTRO_APP_ID}
+name: 'Palette advisor for an entitled member'
+tags:
+  - e2e
+  - commerce
+  - premium
+  - maestro
+---
+- launchApp:
+    appId: ${MAESTRO_APP_ID}
+    clearState: true
+    stopApp: false
+
+- runFlow: subflows/open-app.yaml
+
+- runFlow:
+    file: subflows/open-profile-topic.yaml
+    env: { PROFILE_TOPIC: 'style' }
+- extendedWaitUntil:
+    visible:
+      id: 'settings-style-screen'
+    timeout: 15000
+# One tap at a time. The consent button takes the row's place on the next screen, so Maestro's own
+# second tap turned color advice on by itself (PR 377 run 51898263704).
+- retry:
+    maxRetries: 1
+    commands:
+      - runFlow:
+          when:
+            visible:
+              id: 'style-row-palette'
+          commands:
+            - tapOn:
+                id: 'style-row-palette'
+                retryTapIfNoChange: false
+                label: 'Open Color palette from Style'
+      - extendedWaitUntil:
+          visible:
+            id: 'palette-advisor-screen'
+          timeout: 15000
+
+- scrollUntilVisible:
+    element:
+      id: 'palette-advisor-consent-grant'
+    direction: DOWN
+    timeout: 20000
+    label: 'The entitled member is asked for consent'
+- assertNotVisible:
+    id: 'palette-advisor-locked'
+- assertNotVisible:
+    id: 'palette-advisor-sources'
+
+- tapOn:
+    id: 'palette-advisor-consent-grant'
+    retryTapIfNoChange: false
+    label: 'Turn on color advice'
+- extendedWaitUntil:
+    visible:
+      id: 'palette-advisor-consent-granted'
+    timeout: 15000
+    label: 'Color advice is on'
+- scrollUntilVisible:
+    element:
+      id: 'palette-advisor-source-wardrobe'
+    direction: DOWN
+    timeout: 10000
+    label: 'Consent opens the choice of source'
+- assertNotVisible:
+    id: 'palette-advisor-error'
+- takeScreenshot:
+    path: maestro/artifacts/palette-advisor-entitled
+
+# Leave the stack as this flow found it, as `palette-advisor.yaml` does.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back

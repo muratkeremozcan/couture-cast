@@ -2,26 +2,11 @@
 # Story CC-7.12 (Step 69): the settings row opens Looks on Plan, and the locked panel became the
 # free preview (`plan-free-preview`, one `plan-upgrade`, `plan-free-day-0..6`).
 #
-# Honest scope, stated the same way premium-subscription.yaml and
-# palette-advisor.yaml state their own. `run-maestro.mjs` signs up a FRESH
-# public-API user and bakes that user's token into the Metro bundle via
-# `EXPO_PUBLIC_E2E_ACCESS_TOKEN` before the Expo server starts; no Maestro flow
-# in this repo signs in through the UI, and the app has no runtime token
-# override. The harness user therefore has no Premium entitlement, so this
-# flow can verify exactly one branch of the planner: the free preview
-# (`screenState === 'locked'`, same panel `signed_out` renders), plus the
-# settings entry point and navigation that reach it.
-#
-# It can never exercise the entitled, ready-week, or reshuffle branches.
-# Reaching those needs the seeded `premium-active-user`
-# (packages/db/prisma/seeds/commerce.ts), which is out of a Maestro run's
-# reach for the same reason story 5.2 recorded, and the seven-day generation
-# journey needs a real weather snapshot and wardrobe besides. Those journeys
-# are proven at two other tiers instead: `planner-screen.test.tsx` drives
-# every state (ready week, degraded weather, per-day error, reshuffle,
-# unchanged, conflict, double-tap protection) through MSW, and
-# `playwright/tests/planner.spec.ts` runs the real thing end to end against
-# the seeded entitled user with a live API and database.
+# The run's member has no Premium entitlement here, so this flow holds the free preview
+# (`screenState === 'locked'`, the same panel `signed_out` renders) and the navigation to it.
+# `premium-planner-week.yaml` covers the entitled week and a reshuffle on the phone;
+# `planner-screen.test.tsx` drives every other state (degraded weather, per-day error, conflict,
+# double-tap protection), and `playwright/tests/planner.spec.ts` runs the web journey.
 #
 # What IS deterministic and asserted below: the premium settings block carries
 # a link row to the planner; the row opens Looks on Plan; and Plan renders the

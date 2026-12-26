@@ -223,3 +223,40 @@ export function addFlowFailureCause(
     flowFailures[index] = `${flowFailures[index]} (${cause})`
   }
 }
+
+const escapeXml = (value) =>
+  value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+
+/**
+ * A one-flow JUnit report with a cause the runner found after Maestro passed the flow, such as a
+ * stored state its verify hook refused. The pull request comment reads only these reports, so
+ * without this it counted the flow as passed while its shard was red. A failure Maestro reported
+ * keeps its text and gains the cause, because the comment shows one failure per flow.
+ *
+ * @param {string} xml
+ * @param {string} cause
+ * @returns {string} the report unchanged when it does not hold exactly one flow
+ */
+export const reportWithFailure = (xml, cause) => {
+  if (xml.split('<testcase').length !== 2) return xml
+  const reported = /(<(failure|error)\b[^>]*?)(?:\/>|>([\s\S]*?)<\/\2>)/
+  if (reported.test(xml))
+    return xml.replace(
+      reported,
+      (_, open, tag, text = '') =>
+        `${open}>${[text.trimEnd(), escapeXml(cause)].filter(Boolean).join('; ')}</${tag}>`
+    )
+  const failure = `<failure>${escapeXml(cause)}</failure>`
+  return xml
+    .replace(/(<testsuite\s[^>]*?\sfailures=")0"/, '$11"')
+    .replace(/<testcase[^>]*>/, (tag) => {
+      const failed = tag.replace(/\sstatus="[^"]*"/, ' status="ERROR"')
+      return failed.endsWith('/>')
+        ? `${failed.slice(0, -2)}>${failure}</testcase>`
+        : `${failed}${failure}`
+    })
+}

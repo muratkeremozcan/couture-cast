@@ -5,7 +5,7 @@
 // Production follow-up (2026-11-19): the runner's verdict on what the weather provider double saw
 // while maestro/location-use-my-location.yaml ran, and the saved-location hooks around that flow.
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -22,6 +22,8 @@ import {
   garmentDeleteFixtureId,
   LOCATION_CAPTURE_FLOW,
   mobileE2EFlowStateHooks,
+  PALETTE_ADVISOR_ENTITLED_FLOW,
+  PREMIUM_PLANNER_WEEK_FLOW,
   PREMIUM_THEME_GALLERY_FLOW,
   PREMIUM_THEME_LOCKED_FLOW,
   resetMobileE2EFlowState,
@@ -539,6 +541,68 @@ describe('Premium theme flow state hooks', () => {
     assert.deepEqual(seeded(calls), [])
   })
 
+  for (const flow of [PREMIUM_PLANNER_WEEK_FLOW, PALETTE_ADVISOR_ENTITLED_FLOW]) {
+    test(`${flow} exists, starts clean and entitled, and leaves nothing behind`, async () => {
+      assert.ok(existsSync(new URL(`../../${flow}`, import.meta.url)))
+      const saved = ['plannerDayPlan.deleteMany', 'paletteProfile.deleteMany']
+      const before = recordingPrisma()
+      await hooks[flow].before(before.prisma, member)
+      assert.equal(seeded(before.calls).length, 1, 'one entitlement write')
+      assert.equal(before.calls.at(-1)[0], 'premiumEntitlement.upsert', 'cleared first')
+      const after = recordingPrisma()
+      await hooks[flow].after(after.prisma, member)
+      assert.deepEqual(seeded(after.calls), [])
+      for (const { calls } of [before, after])
+        for (const name of [...saved, 'premiumEntitlement.deleteMany'])
+          assert.deepEqual(calls.find(([call]) => call === name)?.[1].where, {
+            user_id: member,
+          })
+    })
+  }
+
+  const week = (counts, skip = -1) =>
+    counts.map((reshuffle_count, index) => ({
+      plan_date: new Date(Date.UTC(2026, 11, 28 + index + (index === skip ? 1 : 0))),
+      reshuffle_count,
+    }))
+  const verifyWeek = (rows) =>
+    hooks[PREMIUM_PLANNER_WEEK_FLOW].verify(
+      { plannerDayPlan: { findMany: async () => rows } },
+      member
+    )
+
+  test('the planner flow passes on seven stored days with the first reshuffled once', async () => {
+    await verifyWeek(week([1, 0, 0, 0, 0, 0, 0]))
+  })
+
+  for (const [name, rows] of [
+    ['no day stored', []],
+    ['a missing day', week([1, 0, 0, 0, 0, 0])],
+    ['a gap in the week', week([1, 0, 0, 0, 0, 0, 0], 6)],
+    ['no reshuffle', week([0, 0, 0, 0, 0, 0, 0])],
+    ['the wrong day reshuffled', week([0, 1, 0, 0, 0, 0, 0])],
+    ['a second reshuffle', week([2, 0, 0, 0, 0, 0, 0])],
+  ])
+    test(`the planner flow fails on ${name}`, async () => {
+      await assert.rejects(() => verifyWeek(rows), /planner_week_not_reshuffled/)
+    })
+
+  test('the advisor flow passes only on a stored, unrevoked consent', async () => {
+    const verify = (profile) =>
+      hooks[PALETTE_ADVISOR_ENTITLED_FLOW].verify(
+        { paletteProfile: { findUnique: async () => profile } },
+        member
+      )
+    const at = new Date()
+    await verify({ consent_granted_at: at, consent_revoked_at: null })
+    for (const profile of [
+      null,
+      { consent_granted_at: null, consent_revoked_at: null },
+      { consent_granted_at: at, consent_revoked_at: at },
+    ])
+      await assert.rejects(() => verify(profile), /palette_consent_not_stored/)
+  })
+
   test('the locked flow seeds nothing', async () => {
     const { prisma, calls } = recordingPrisma()
     await hooks[PREMIUM_THEME_LOCKED_FLOW]?.before?.(prisma, member)
@@ -676,9 +740,11 @@ describe('multi-device routing of hooked flows', () => {
 // Review L5: final teardown deletes the member with referential triggers off; premium rows a
 // crashed run left must go first or they outlive the user in a persistent local database.
 describe('final identity cleanup of premium rows', () => {
-  test('removes the member entitlement and theme only', async () => {
+  test('removes the member week, palette, entitlement and theme only', async () => {
     const calls = []
     const tx = {
+      plannerDayPlan: { deleteMany: async (args) => calls.push(['week', args]) },
+      paletteProfile: { deleteMany: async (args) => calls.push(['palette', args]) },
       premiumEntitlement: {
         deleteMany: async (args) => calls.push(['entitlement', args]),
       },
@@ -686,6 +752,8 @@ describe('final identity cleanup of premium rows', () => {
     }
     await removeMobileE2EPremiumRows(tx, 'member-1')
     assert.deepEqual(calls, [
+      ['week', { where: { user_id: 'member-1' } }],
+      ['palette', { where: { user_id: 'member-1' } }],
       ['entitlement', { where: { user_id: 'member-1' } }],
       ['theme', { where: { user_id: 'member-1' } }],
     ])

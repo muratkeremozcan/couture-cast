@@ -197,13 +197,13 @@ type Harness = ReturnType<typeof createHarness>
 
 /**
  * Round 5 (Codex C4-4): a commit classifies and claims inside locked transactions of its own, so
- * the transition is told apart as the one serializable transaction.
+ * the transition is told apart as the one that names its isolation level.
  */
 function transitionCount(h: Harness): number {
   return h.prisma.$transaction.mock.calls.filter(
     ([, options]) =>
       (options as { isolationLevel?: unknown } | undefined)?.isolationLevel ===
-      Prisma.TransactionIsolationLevel.Serializable
+      Prisma.TransactionIsolationLevel.ReadCommitted
   ).length
 }
 
@@ -1008,7 +1008,7 @@ describe('WardrobeService failure and degraded-dependency paths', () => {
       expect(h.prisma.$transaction).toHaveBeenCalledTimes(3)
     })
 
-    it('retries a serializable write conflict and succeeds on the next attempt', async () => {
+    it('retries a write conflict and succeeds on the next attempt', async () => {
       h.prisma.garmentItem.findFirst.mockResolvedValue(awaitingTags())
       h.prisma.garmentItem.findUniqueOrThrow.mockResolvedValue(confirmed())
       const runTransaction = h.prisma.$transaction.getMockImplementation()
@@ -1227,6 +1227,41 @@ describe('WardrobeService failure and degraded-dependency paths', () => {
       await expect(
         h.service.commitGarment(USER_ID, 'guardian', commitInput, IDEMPOTENCY_KEY)
       ).rejects.toThrow('IDEMPOTENCY_KEY_REUSED')
+    })
+
+    it('refuses a plain upload when consent ends while its bytes are published', async () => {
+      h.prisma.garmentItem.findUnique
+        .mockResolvedValueOnce(verifiable())
+        .mockResolvedValueOnce(verifiable())
+        .mockResolvedValue(null)
+      h.assertWardrobeUploadAllowed
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new ForbiddenException('GUARDIAN_CONSENT_REQUIRED'))
+
+      await expect(
+        h.service.commitGarment(USER_ID, 'guardian', commitInput, IDEMPOTENCY_KEY)
+      ).rejects.toThrow('GUARDIAN_CONSENT_REQUIRED')
+      // The second check reads consent inside the saving transaction, behind the consent lock.
+      expect(h.assertWardrobeUploadAllowed.mock.calls[1]?.[2]).toBeDefined()
+      expect(h.enqueue).not.toHaveBeenCalled()
+    })
+
+    it('reports key reuse when a different garment takes the key during the commit', async () => {
+      h.prisma.garmentItem.findUnique
+        .mockResolvedValueOnce(verifiable())
+        .mockResolvedValueOnce(verifiable())
+        .mockResolvedValue(null)
+      h.prisma.garmentItem.updateMany.mockImplementation(
+        ({ data }: { data: { commit_idempotency_key?: string } }) =>
+          data.commit_idempotency_key
+            ? Promise.reject(prismaError('P2002'))
+            : Promise.resolve({ count: 1 })
+      )
+
+      await expect(
+        h.service.commitGarment(USER_ID, 'guardian', commitInput, IDEMPOTENCY_KEY)
+      ).rejects.toThrow('IDEMPOTENCY_KEY_REUSED')
+      expect(transitionCount(h)).toBe(1)
     })
 
     /**

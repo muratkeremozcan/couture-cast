@@ -1,0 +1,94 @@
+# Learning path Step 37: Premium 7-day outfit planner.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-37-premium-7-day-outfit-planner
+# Story 5.5: the planner as an entitled member sees it. `premium-planner.yaml` holds the free
+# preview.
+#
+# Identity. The flow runs as the run's own member. Its before hook (`mobileE2EFlowStateHooks` in
+# scripts/lib/mobile-e2e-flow-state.mjs) gives that member alone an active entitlement and clears
+# any week an earlier attempt saved; its after hook removes both.
+#
+# What the flow cannot see, its verify hook reads from the database once the flow passed: seven
+# consecutive days are stored, and only the first was reshuffled. The notice under a day appears
+# whether or not the looks changed, so it alone does not prove the write.
+appId: ${MAESTRO_APP_ID}
+name: '7-day planner for an entitled member'
+tags:
+  - e2e
+  - commerce
+  - premium
+  - maestro
+---
+- launchApp:
+    appId: ${MAESTRO_APP_ID}
+    clearState: true
+    stopApp: false
+
+- runFlow: subflows/open-app.yaml
+
+- tapOn:
+    id: 'tab-looks'
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: 'looks-segment-plan'
+    timeout: 15000
+- tapOn:
+    id: 'looks-segment-plan'
+    retryTapIfNoChange: true
+
+# The first read generates the week.
+- extendedWaitUntil:
+    visible:
+      id: 'planner-time-of-day'
+    timeout: 30000
+    label: 'The entitled member gets the week, not the free preview'
+- assertNotVisible:
+    id: 'plan-free-preview'
+- assertNotVisible:
+    id: 'plan-upgrade'
+
+- scrollUntilVisible:
+    element:
+      id: 'planner-day-20[0-9]{2}-[0-9]{2}-[0-9]{2}'
+      index: 0
+    direction: DOWN
+    # The card can be taller than the screen.
+    visibilityPercentage: 20
+    timeout: 15000
+    label: 'The first day is a ready day'
+- scrollUntilVisible:
+    element:
+      id: 'planner-outfit-morning'
+      index: 0
+    direction: DOWN
+    visibilityPercentage: 20
+    timeout: 15000
+    label: 'The first day shows its morning look'
+- takeScreenshot:
+    path: maestro/artifacts/premium-planner-week
+
+- scrollUntilVisible:
+    element:
+      id: 'planner-reshuffle-20[0-9]{2}-[0-9]{2}-[0-9]{2}'
+      index: 0
+    direction: DOWN
+    timeout: 15000
+# One tap only: a second one would reshuffle again.
+- tapOn:
+    id: 'planner-reshuffle-20[0-9]{2}-[0-9]{2}-[0-9]{2}'
+    index: 0
+    retryTapIfNoChange: false
+    label: 'Reshuffle the first day'
+- extendedWaitUntil:
+    visible:
+      id: 'planner-day-notice-20[0-9]{2}-[0-9]{2}-[0-9]{2}'
+      text: 'This day was reshuffled\.|No different outfits were available for this day\.|The looks shown stayed the same\. Other looks changed\.'
+    timeout: 20000
+    label: 'The day says how the reshuffle ended'
+- takeScreenshot:
+    path: maestro/artifacts/premium-planner-reshuffled
+
+- assertNotVisible:
+    id: 'planner-day-error'
+- assertNotVisible:
+    id: 'planner-load-error'

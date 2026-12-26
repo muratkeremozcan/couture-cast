@@ -7,6 +7,19 @@ import { teenAccessBlocked } from '../auth/guardian-consent-state.service.js'
 
 export const activeGuardianConsentWhere = { status: 'granted', revoked_at: null } as const
 
+/**
+ * Holds the teen's consent rows for the rest of `tx`, a Read Committed transaction that saves a
+ * photo. A revocation changes its consent row first and marks the teen's garments after, so it
+ * either finishes before this returns, and the check that follows refuses, or waits for the save
+ * and then marks the garment it stored. Take it before any garment lock, the revocation's order.
+ */
+export async function holdGuardianConsents(
+  tx: Prisma.TransactionClient,
+  teenId: string
+): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM "GuardianConsent" WHERE teen_id = ${teenId} ORDER BY id FOR SHARE`
+}
+
 export async function assertWardrobeParticipationAllowed(
   tx: Prisma.TransactionClient,
   userId: string

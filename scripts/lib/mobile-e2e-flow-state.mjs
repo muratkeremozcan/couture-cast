@@ -69,6 +69,8 @@ export const canonicalFlowPath = (flowPath, root = repositoryRoot) => {
 
 export const PREMIUM_THEME_GALLERY_FLOW = 'maestro/premium-theme-gallery.yaml'
 export const PREMIUM_THEME_LOCKED_FLOW = 'maestro/premium-theme-locked.yaml'
+export const PREMIUM_PLANNER_WEEK_FLOW = 'maestro/premium-planner-week.yaml'
+export const PALETTE_ADVISOR_ENTITLED_FLOW = 'maestro/palette-advisor-entitled.yaml'
 
 /**
  * One active entitlement, ending a day after the flow starts. `promotional` is honored by every
@@ -93,10 +95,12 @@ const requirePremiumMember = (userId) => {
   }
 }
 
-/** Removes the member's entitlement and chosen theme. */
+/** Removes the member's entitlement and what it let the member save: theme, week, palette. */
 export const removeMobileE2EPremiumState = async (prisma, userId) => {
   requirePremiumMember(userId)
   await prisma.$transaction([
+    prisma.plannerDayPlan.deleteMany({ where: { user_id: userId } }),
+    prisma.paletteProfile.deleteMany({ where: { user_id: userId } }),
     prisma.premiumEntitlement.deleteMany({ where: { user_id: userId } }),
     prisma.premiumThemePreference.deleteMany({ where: { user_id: userId } }),
   ])
@@ -111,6 +115,52 @@ export const seedMobileE2EPremiumEntitlement = async (prisma, userId) => {
     create: data,
     update: data,
   })
+}
+
+/** Starts a flow on a new entitlement, with no week or palette an earlier attempt saved. */
+const startMobileE2EPremiumFlow = async (prisma, userId) => {
+  await removeMobileE2EPremiumState(prisma, userId)
+  await seedMobileE2EPremiumEntitlement(prisma, userId)
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/**
+ * The planner flow taps Reshuffle on the first day. The screen shows a notice whether or not the
+ * looks changed, so the stored week settles it: seven days in a row, the first one reshuffled
+ * once and the other six untouched.
+ */
+export const assertMobileE2EPlannerWeekReshuffled = async (prisma, userId) => {
+  requirePremiumMember(userId)
+  const week = await prisma.plannerDayPlan.findMany({
+    where: { user_id: userId },
+    orderBy: { plan_date: 'asc' },
+    select: { plan_date: true, reshuffle_count: true },
+  })
+  const first = week[0]?.plan_date.getTime()
+  const consecutive = week.every(
+    ({ plan_date }, index) => plan_date.getTime() === first + index * DAY_MS
+  )
+  const counts = week.map(({ reshuffle_count }) => reshuffle_count).join(',')
+  if (week.length !== 7 || !consecutive || counts !== '1,0,0,0,0,0,0') {
+    const days = week.map(({ plan_date }) => plan_date.toISOString().slice(0, 10))
+    throw new Error(
+      `planner_week_not_reshuffled: stored days [${days.join(', ')}], reshuffles [${counts}]`
+    )
+  }
+}
+
+/** The advisor flow turns color advice on; the member's stored consent proves the API took it. */
+export const assertMobileE2EPaletteConsent = async (prisma, userId) => {
+  requirePremiumMember(userId)
+  const profile = await prisma.paletteProfile.findUnique({
+    where: { user_id: userId },
+    select: { consent_granted_at: true, consent_revoked_at: true },
+  })
+  if (!profile?.consent_granted_at || profile.consent_revoked_at)
+    throw new Error(
+      'palette_consent_not_stored: the member has no active palette consent'
+    )
 }
 
 /**
@@ -532,6 +582,8 @@ export const FLOW_STATE_HOOKED_FLOWS = Object.freeze([
   GARMENT_CAPTURE_FLOW,
   PREMIUM_THEME_GALLERY_FLOW,
   PREMIUM_THEME_LOCKED_FLOW,
+  PREMIUM_PLANNER_WEEK_FLOW,
+  PALETTE_ADVISOR_ENTITLED_FLOW,
 ])
 
 /**
@@ -556,6 +608,8 @@ export const partitionParallelSuiteFlows = (flows, serialFlows) => {
  */
 export const removeMobileE2EPremiumRows = async (tx, userId) => {
   requirePremiumMember(userId)
+  await tx.plannerDayPlan.deleteMany({ where: { user_id: userId } })
+  await tx.paletteProfile.deleteMany({ where: { user_id: userId } })
   await tx.premiumEntitlement.deleteMany({ where: { user_id: userId } })
   await tx.premiumThemePreference.deleteMany({ where: { user_id: userId } })
 }
@@ -604,6 +658,16 @@ export const mobileE2EFlowStateHooks = ({
   },
   [PREMIUM_THEME_GALLERY_FLOW]: {
     before: (prisma, userId) => seedMobileE2EPremiumEntitlement(prisma, userId),
+    after: (prisma, userId) => removeMobileE2EPremiumState(prisma, userId),
+  },
+  [PREMIUM_PLANNER_WEEK_FLOW]: {
+    before: (prisma, userId) => startMobileE2EPremiumFlow(prisma, userId),
+    verify: (prisma, userId) => assertMobileE2EPlannerWeekReshuffled(prisma, userId),
+    after: (prisma, userId) => removeMobileE2EPremiumState(prisma, userId),
+  },
+  [PALETTE_ADVISOR_ENTITLED_FLOW]: {
+    before: (prisma, userId) => startMobileE2EPremiumFlow(prisma, userId),
+    verify: (prisma, userId) => assertMobileE2EPaletteConsent(prisma, userId),
     after: (prisma, userId) => removeMobileE2EPremiumState(prisma, userId),
   },
   [GARMENT_DELETE_FLOW]: {

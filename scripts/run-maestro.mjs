@@ -88,6 +88,7 @@ import {
   maestroFlowTitle,
   newestFlowDebugLog,
   removeReportEverywhere,
+  reportWithFailure,
 } from './lib/maestro-flow-outcome.mjs'
 import { runMobileE2EFlow } from './lib/mobile-e2e-flow-retry.mjs'
 import { pinnedCenterScrollCauses } from './lib/maestro-pinned-center.mjs'
@@ -1990,12 +1991,25 @@ const watchWeatherDouble = async (flowPath) => {
  * @param {string} flowPath
  * @param {string} cause
  * @param {string[]} flowFailures collected in place
- * @param {{ reportedAs?: string }} [options] the title the iOS sharded report used
+ * @param {{ reportedAs?: string, startedAtMs?: number }} [options] the title the iOS sharded report
+ *   used, and when this run of the flow began, which puts the cause in the report it wrote
  * @returns {void}
  */
 const failFlowWithCause = (flowPath, cause, flowFailures, options) => {
   log(`FAIL ${flowPath} (${cause})`)
   addFlowFailureCause(flowFailures, flowPasses, flowPath, cause, options)
+  if (!WRITE_ARTIFACTS || options?.startedAtMs === undefined) return
+  // The failure is already recorded; a report that cannot be rewritten must not end the suite.
+  try {
+    const report = resolveReportPath(getFlowReportPath(flowPath))
+    if (!report) return
+    const file = path.resolve(projectRoot, report)
+    // An earlier run's report describes a flow this run may never have started.
+    if (fs.statSync(file).mtimeMs < options.startedAtMs) return
+    fs.writeFileSync(file, reportWithFailure(fs.readFileSync(file, 'utf8'), cause))
+  } catch (error) {
+    log(`Could not add the cause to the report of ${flowPath}: ${error.message}`)
+  }
 }
 
 /**
@@ -4632,7 +4646,8 @@ const runUserScopedFlows = async (
       SHARD_DEVICE_IDS[0]
     )
     for (const cause of [doubleCause, restoreCause]) {
-      if (cause) failFlowWithCause(flowPath, cause, flowFailures)
+      if (cause)
+        failFlowWithCause(flowPath, cause, flowFailures, { startedAtMs: flowStartedAt })
     }
     failPinnedCenterScrolls(flowPath, flowStartedAt, flowFailures)
   }
@@ -4875,7 +4890,10 @@ const failPinnedCenterScrolls = (
     ]
   }
   for (const cause of causes)
-    failFlowWithCause(flowPath, cause, flowFailures, { reportedAs })
+    failFlowWithCause(flowPath, cause, flowFailures, {
+      reportedAs,
+      startedAtMs: suiteReport ? undefined : startedAtMs,
+    })
 }
 
 /**
@@ -5014,7 +5032,8 @@ const runFlowsSerially = async (target, maestroEnv, mobileIdentity, flowFailures
     )
     const conversionCause = await conversion?.finish(flowPasses.has(flowPath))
     for (const cause of [doubleCause, restoreCause, conversionCause]) {
-      if (cause) failFlowWithCause(flowPath, cause, flowFailures)
+      if (cause)
+        failFlowWithCause(flowPath, cause, flowFailures, { startedAtMs: flowStartedAt })
     }
     failPinnedCenterScrolls(flowPath, flowStartedAt, flowFailures)
   }

@@ -1,5 +1,6 @@
 // Learning path Step 29: Garment capture flow.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-29-garment-capture-flow
+import { Prisma } from '@prisma/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createGuardianProfileFixture,
@@ -85,6 +86,13 @@ describe('GuardianService emancipation under policy required_13_15', () => {
     {
       name: 'the serializable transaction hits a write conflict',
       error: Object.assign(new Error('serialization failure'), { code: 'P2034' }),
+    },
+    {
+      name: 'a garment save that holds the consent rows deadlocks it',
+      error: new Prisma.PrismaClientUnknownRequestError(
+        'QueryError(PostgresError { code: "40P01", message: "deadlock detected" })',
+        { clientVersion: '6.19.0' }
+      ),
     },
     {
       name: 'the plpgsql_check pldbgapi2 stack error (XX000) aborts it',

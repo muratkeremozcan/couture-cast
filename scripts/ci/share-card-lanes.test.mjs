@@ -1089,7 +1089,7 @@ describe('share native unit workflow', () => {
   // Story CC-8.15: the Gradle step calls `node scripts/ci/gradle-resolution-retry.mjs -- gradle
   // ...`. This stand-in for the retry runs the command it wraps once and marks it as wrapped; the
   // gradle stand-in refuses to run without that mark, and any other node call fails. So a step
-  // that runs Gradle bare, under any wrapper (`timeout 300 gradle ...`), fails its pass case.
+  // that runs Gradle bare, under any wrapper (`env gradle ...`), fails its pass case.
   const retryStub = [
     '[ "$1" = scripts/ci/gradle-resolution-retry.mjs ] && [ "$2" = -- ] ||',
     '  { echo "unexpected node $*" >&2; exit 98; }',
@@ -1117,7 +1117,8 @@ describe('share native unit workflow', () => {
       ...gradleStep,
       run: gradleStep.run.replace(
         /node scripts\/ci\/gradle-resolution-retry\.mjs -- \\\n\s*gradle/,
-        'timeout 300 gradle'
+        // Any wrapper will do; macOS runners have no `timeout`.
+        'env gradle'
       ),
     }
     assert.notEqual(bare.run, gradleStep.run, 'the fixture rewrote the Gradle call')

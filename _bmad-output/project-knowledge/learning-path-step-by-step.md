@@ -5454,7 +5454,8 @@ End-to-end tests:
 - [`playwright/tests/palette-advisor.spec.ts`](../../playwright/tests/palette-advisor.spec.ts): runs the entitled journey for real against the seeded subscriber with the worker live: consent, wardrobe derivation, save, dismiss, reload (`5.4-E2E-010`).
   It also covers the signed-out locked state and axe at both viewports (`5.4-E2E-011`), the signed-in non-entitled locked panel (`5.4-E2E-013`), and the retired `analysis_version` fallback (`5.4-E2E-012`).
 - [`maestro/palette-advisor.yaml`](../../maestro/palette-advisor.yaml): proves the settings entry row and the locked state for the harness's fresh signed-up user.
-  Its docblock states the scope: the entitled advisor and the `expo-image-picker` capture are out of a Maestro run's reach.
+- [`maestro/palette-advisor-entitled.yaml`](../../maestro/palette-advisor-entitled.yaml): turns color advice on as an entitled member and reaches the choice of source; its verify hook reads the stored consent.
+  The analysis and the `expo-image-picker` capture stay out of a Maestro run's reach.
 
 Evidence boundaries:
 
@@ -5813,7 +5814,7 @@ End-to-end tests:
   They cover the overlay at 1280px and the inline rail at 1440px, each with a real axe scan and an assertion that the rendered week matches the captured `GET` response.
   They also cover a one-day reshuffle with its live-region announcement surviving a full reload, isolated per-day error recovery through retry, and focus restore to the opener through both Escape and the close control.
 - [`maestro/premium-planner.yaml`](../../maestro/premium-planner.yaml): proves the settings link row, the navigation and the locked panel for the harness's fresh signed-up user.
-  Its header states the scope: the harness user has no Premium entitlement, so the entitled, ready-week and reshuffle branches are out of a Maestro run's reach.
+- [`maestro/premium-planner-week.yaml`](../../maestro/premium-planner-week.yaml): opens the week as an entitled member and reshuffles the first day; its verify hook reads the seven stored days.
 
 Evidence boundaries:
 

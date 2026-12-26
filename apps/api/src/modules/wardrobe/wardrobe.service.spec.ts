@@ -41,6 +41,7 @@ describe('WardrobeService Smart Tagging Operations', () => {
       updateMany: mockUpdateMany,
       findUniqueOrThrow: mockFindUniqueOrThrow,
     },
+    $queryRaw: vi.fn().mockResolvedValue([]),
     $transaction: mockTransaction,
   } as unknown as PrismaClient
 

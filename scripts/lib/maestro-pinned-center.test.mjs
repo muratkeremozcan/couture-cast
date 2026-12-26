@@ -297,7 +297,7 @@ describe('runner wiring', () => {
     assert.match(guard, /reportedAs = suiteReport \? flowTitle : undefined/)
     assert.match(
       guard,
-      /failFlowWithCause\(flowPath, cause, flowFailures, \{ reportedAs \}\)/
+      /failFlowWithCause\(flowPath, cause, flowFailures, \{\s*reportedAs,\s*startedAtMs: suiteReport \? undefined : startedAtMs,\s*\}\)/
     )
   })
 

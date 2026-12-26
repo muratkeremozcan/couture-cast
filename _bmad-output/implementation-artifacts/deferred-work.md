@@ -4,15 +4,15 @@ This ledger tracks items deferred during sprint execution and code reviews.
 
 ## Deferred from: code review of 1-1-weather-api-ingestion-service.md (2026-07-07)
 
-- Inconsistent Database `location` Field Populated with `location_key`: The database snapshot `location` field is being set to the slugified `locationKey` rather than a descriptive location name, since `WeatherIngestionTarget` does not supply descriptive location names in Story 1.1. This will be aligned in Story 1.2 when user-managed location profile data is introduced.
+- **Resolved, checked 2026-12-25.** Snapshots store `locationName` (`apps/api/src/modules/weather/weather.repository.ts`). Original note: Inconsistent Database `location` Field Populated with `location_key`: The database snapshot `location` field is being set to the slugified `locationKey` rather than a descriptive location name, since `WeatherIngestionTarget` does not supply descriptive location names in Story 1.1. This will be aligned in Story 1.2 when user-managed location profile data is introduced.
 
 ## Deferred from: code review of 1-3-alert-rules-notification-pipeline.md (2026-07-13)
 
-- Looping database queries inside transaction: `PrismaAlertsRepository.upsertRules` executes sequential upsert queries inside a `$transaction` block. This is tolerable for single user updates since the array size is small.
+- **Resolved, checked 2026-12-25.** The contract caps a member at three rules (`packages/api-client/src/contracts/http/alerts.ts`), so the loop stays small. Original note: Looping database queries inside transaction: `PrismaAlertsRepository.upsertRules` executes sequential upsert queries inside a `$transaction` block. This is tolerable for single user updates since the array size is small.
 
 ## Deferred from: code review of 2-1-scenario-outfit-generator.md (2026-07-16)
 
-- Database Race Condition on Recommendations: There is no database-level unique constraint or lock on the `OutfitRecommendation` table for `(user_id, forecast_segment_id, scenario)`. Concurrent requests could insert duplicate rows.
+- **Resolved, checked 2026-12-25.** `OutfitRecommendation` is unique on member, segment and scenario, and `ritual.service.ts` handles the conflict. Original note: Database Race Condition on Recommendations: There is no database-level unique constraint or lock on the `OutfitRecommendation` table for `(user_id, forecast_segment_id, scenario)`. Concurrent requests could insert duplicate rows.
 
 ## Deferred from: story 5.1 affiliate "Shop this look" CTA (2026-08-11)
 
@@ -49,7 +49,7 @@ later story does not have to rediscover the reasoning.
   web and native; a click on one answers 404, and the per-request guard marks a
   newly broken row unavailable and answers 404, so the 500 is gone.
 
-- **The outfit detail view CTA is not implemented.** PRD Key Interactions
+- **Resolved, checked 2026-12-25.** Both platforms open the outfit details with the offer (`today-live-outfit.tsx`, `home-ritual.tsx`). Original note: **The outfit detail view CTA is not implemented.** PRD Key Interactions
   describes a "full-screen look with garment cards ... optional click-to-buy
   buttons". That surface does not exist in the codebase, on any platform.
   [Source: prd.md, Key Interactions]
@@ -85,7 +85,7 @@ later story does not have to rediscover the reasoning.
   and require human review before release.
   [Source: prd.md, Success Criteria]
 
-- **Integration and mobile end-to-end evidence is unprotected after merge.** No
+- **Resolved, checked 2026-12-25.** The API coverage shard runs the integration specs and `pr-mobile-e2e.yml` runs on every pull request. Original note: **Integration and mobile end-to-end evidence is unprotected after merge.** No
   workflow runs `test:integration`, and `.github/workflows/pr-mobile-e2e.yml:7`
   is `workflow_dispatch` only. The click-endpoint and webhook integration specs
   and the Maestro flow therefore ran locally but do not gate a pull request.
@@ -205,7 +205,7 @@ forgotten.
   recorded here so a later reader sees a requirement that was answered by a
   cited design decision rather than one that was missed.
 
-- **Broader-UI token adoption beyond the settings surface.** Decision 4. This
+- **Resolved, checked 2026-12-25.** Both apps read `packages/utils/src/design-tokens.ts`, and `scripts/check-design-tokens.mjs` refuses raw colors in CI. Original note: **Broader-UI token adoption beyond the settings surface.** Decision 4. This
   story builds the token primitive and demonstrates it on exactly one surface:
   the theme gallery re-colors its own swatch cards, selected-state indicator,
   and preview card. Hero canvas, Lookbook Prism, the chip system, and the button
@@ -220,7 +220,7 @@ forgotten.
   `constants/colors.ts` and `hero-theme.ts` are OS light/dark plumbing, a
   different axis from premium palettes, and must not be folded into this work.
 
-- **`packages/tokens` consolidation of the duplicated palette hex values.**
+- **Resolved, checked 2026-12-25.** `packages/utils/src/design-tokens.ts` is the one palette source for web and native. Original note: **`packages/tokens` consolidation of the duplicated palette hex values.**
   Decision 12 pins every surface to the same `refs/ux/ux-color-themes.html`
   values and accepts duplicate copies of them because no shared token package
   exists; `architecture.md:85-88` describes `packages/tokens` but it was never
@@ -468,7 +468,7 @@ work; each was in the way of verifying it.
   The name is the whole change; five `apps/api/integration/*.spec.ts` files that
   override the provider were updated with it.
 
-- **`npm run start:workers` cannot start from this repository's env files alone.**
+- **Resolved, checked 2026-12-25.** `development-guide.md` and `.env.example` document the worker settings. Original note: **`npm run start:workers` cannot start from this repository's env files alone.**
   Three separate values block it, and each has to be discovered by running into
   it: `ANALYTICS_ID_SECRET` is required at ≥32 characters and appears in
   `.env.example` only, so a worker outside a `NODE_ENV=test` / `TEST_ENV=local`
@@ -481,7 +481,7 @@ work; each was in the way of verifying it.
   than fixed because the values live in developer-local files this change should
   not be reaching into.
 
-- **Nest DI does not work under `tsx`, anywhere in this repository.** Recorded
+- **Resolved, checked 2026-12-25.** Both worker entrypoints carry the warning. Original note: **Nest DI does not work under `tsx`, anywhere in this repository.** Recorded
   separately from the `@Cron` entry because it is not specific to it: esbuild
   emits no `design:paramtypes`, so `NestFactory.createApplicationContext` in any
   tsx-executed entrypoint hangs indefinitely rather than erroring. Verified
@@ -507,7 +507,8 @@ and widget surfaces, `recommendation_id`'s dual meaning, and Maestro's
 locked-state-only advisor coverage — are decisions rather than debt and are left
 exactly as they were.
 
-What remains open is three CI-plumbing items, and they share a reason: each
+**Superseded, checked 2026-12-25:** all three items are closed; their own entries say how.
+What remained open was three CI-plumbing items, and they share a reason: each
 needs a RUNNER rather than a checkout, and the standing rule is that a change to
 shared CI plumbing is proven under `workflow_dispatch` before it gates anything.
 Fixing them from a laptop would mean shipping an unverified guess about
@@ -590,7 +591,7 @@ recommendation_id, minute)` and a client that can choose the third column can
   sponsorship disclosure, and an undisclosed affiliate tap target would breach the
   PRD guardrail at `prd.md:47`.
 
-- **The advisor's Maestro coverage is the locked state only.** The harness signs
+- **Resolved, checked 2026-12-25.** `maestro/palette-advisor-entitled.yaml` covers consent and the source choice as an entitled member. The system photo picker stays out of reach. Original note: **The advisor's Maestro coverage is the locked state only.** The harness signs
   up a fresh public-API user, so the entitled advisor, the consent journey and the
   `expo-image-picker` capture path are all out of a Maestro run's reach. Both
   limits are stated in `maestro/palette-advisor.yaml`'s own docblock and in the
@@ -695,7 +696,7 @@ realtime fallback events` — a third distinct interaction, in a third file, wit
   instrumentation step is now cheaper than it was, because the stressed-run
   recipe reproduces the failure on demand.
 
-- **`gh run rerun --failed` can never turn the Maestro workflow green**, which
+- **Resolved, checked 2026-12-25.** The report job keeps the newest attempt per shard. Original note: **`gh run rerun --failed` can never turn the Maestro workflow green**, which
   makes recovering a single flaked shard more expensive than it should be. The
   `mobile-e2e-report-comment` action ends with an integrity check that refuses a
   green suite the reports do not support, and one of its conditions is
@@ -748,7 +749,7 @@ not have to rediscover the reasoning.
   return, so that confirmation stays an operator step, recorded here rather
   than simulated.
 
-- **The story's own explicit test limits, restated.** From the story's Test
+- **Resolved, checked 2026-12-25.** `maestro/premium-planner-week.yaml` covers the entitled week and a reshuffle. The pruning and k6 limits are accepted. Original note: **The story's own explicit test limits, restated.** From the story's Test
   plan section, so they are not only inside the implementation artifact: the
   Maestro harness proves the planner's locked state and navigation, because
   its standard account has no Premium entitlement (`maestro/premium-planner.yaml`
@@ -778,7 +779,7 @@ not have to rediscover the reasoning.
   can substitute for it, so it belongs in the operator runbook or a session with
   real hardware.
 
-- **None of this story's test files carry the searchable `Learning path Step`
+- **Resolved, checked 2026-12-25.** All eighteen files carry the Step 37 comment. Original note: **None of this story's test files carry the searchable `Learning path Step`
   cross-link comment.** The learning path's own contract
   (`_bmad-output/project-knowledge/learning-path-step-by-step.md`, instruction 8
   under "Instructions for LLMs updating this file") requires a Step cross-link
@@ -809,7 +810,7 @@ Found while writing Step 37 of the learning path. This is process debt: it
 belongs to the story template every future story is drafted from, so recording
 it under a story number would hide it.
 
-- **A story file's `status` is a second copy of a value only
+- **Resolved, checked 2026-12-25.** `scripts/ci/story-status.test.mjs` compares both records in PR checks. Original note: **A story file's `status` is a second copy of a value only
   `sprint-status.yaml` actually owns, and it drifts.** Three pieces of
   evidence. The field is already optional: stories 5.1, 4.3 and 4.4 carry no
   `status:` frontmatter key at all, only a body `Status:` line, so nothing
@@ -920,8 +921,8 @@ open item without waiting for the story to close.
      `pretest:coverage` of its own. CI and every documented invocation call
      `test:coverage`, so a local coverage run reads whatever `dist` happens to
      be on disk. CI is unaffected: `.github/workflows/pr-checks.yml` runs an
-     explicit "Build packages" step before `npm run test:coverage`. NOT FIXED,
-     because it is build tooling and does not belong in a feature branch.
+     explicit "Build packages" step before `npm run test:coverage`.
+     FIXED since: `pretest:coverage` exists.
   3. `apps/api/dist` lags its source and returns `undefined` for anything added
      since the last build. On 2026-09-05 the two new
      `FIXTURE_TEXT_ENGINE_VERSION` and `FIXTURE_IMAGE_ENGINE_VERSION` constants
@@ -1335,8 +1336,9 @@ request.
 This is cross-cutting: it costs every session on the repository, and four of
 them lost runs to it in one day.
 
-- **`verify:api` rebuilds the shared packages on every step, and the rebuild is
-  destructive.** `scripts/verify-workspace.mjs` runs lint, typecheck, test and
+- **Resolved, checked 2026-12-25.** `scripts/build-workspace-package.mjs` skips a package whose
+  output is current. Original note: **`verify:api` rebuilds the shared packages on every step,
+  and the rebuild is destructive.** `scripts/verify-workspace.mjs` runs lint, typecheck, test and
   build for the workspace, and `apps/api/package.json` declares `prelint`,
   `pretypecheck`, `pretest` and `prebuild` as `npm run prepare:shared-deps`.
   That script builds `@couture/config`, `@couture/utils`, `@couture/api-client`
@@ -1425,7 +1427,7 @@ one is real and none of them blocks the story. They are separated from the
 findings that are being fixed on the branch, which are recorded in the story
 file's own Code Review Findings section.
 
-- **Text moderation matches whole tokens against a fixed word list.**
+- **Resolved, checked 2026-12-25.** The screener covers all ten locales and matches folded, repeated, joined and leet forms (`community-text-screener.ts`). Original note: **Text moderation matches whole tokens against a fixed word list.**
   `apps/api/src/modules/community/community-moderation.engine.ts:183-198` uses
   `tokens.includes(term)` for single words, and `normalizeTextForModeration`
   strips diacritics only. Repeated characters, internal punctuation and spaced
@@ -1447,7 +1449,7 @@ file's own Code Review Findings section.
   summary: Fix the clean captions the frozen text holdout withholds (es, fr, it, pt), then freeze a new holdout version to measure the fix, because tuning against `holdout-v1` would make it a second tuning set.
   evidence: Story 6.2b review loop 1 (BH10); the withheld holdout ids are in the readiness payload's `text` section. One French caption blocks at high severity on an ordinary verb form.
 - source_spec: `_bmad-output/implementation-artifacts/6-2b-community-screening-release-gate.md`
-  summary: Drop dolls, rendered avatars and AI-generated portraits from the safe photograph corpus (or filter them at fetch time) and refetch, so the corpus measures photographs of people.
+  summary: Resolved, checked 2026-12-25; the fetch refuses non-photo metadata and `--curate-only` removes known entries. Drop dolls, rendered avatars and AI-generated portraits from the safe photograph corpus (or filter them at fetch time) and refetch, so the corpus measures photographs of people.
   evidence: The holdout triage (`_bmad-output/test-artifacts/community-safe-corpus-holdout-triage.json`) found six such entries among the withheld photographs.
 - source_spec: `_bmad-output/implementation-artifacts/6-2b-community-screening-release-gate.md`
   summary: Resolved by Story 8.10 (PR #346, 2026-12-02). Give the community worker OTLP export once it fits the 150 MB dependency budget. (The worker's database certificate is now verified: final review RF3.) The worker exports one span per job through a trace-only provider (`apps/api/src/workers/community-tracing.ts`) at 120.6 MB of pruned `node_modules`; `sdk-node`, its auto-instrumentation and the metric exporter stay forbidden in the image.
@@ -1456,7 +1458,7 @@ file's own Code Review Findings section.
   summary: Resolved in PR #174. Verify the Vercel API's database certificate the way the community worker now does (`sslcert` naming the Supabase Root 2021 CA with `sslaccept=strict`), and refuse an unverified production `DATABASE_URL` at startup.
   evidence: Story 6.2b final review (RF3). `createPrismaClient` now completes every non-local datasource URL in code (`apps/api/src/prisma/database-tls.ts`) with `sslmode=require`, `sslaccept=strict` and an absolute `sslcert` naming the committed CA, keeping `pgbouncer`, `connection_limit` and the credentials byte for byte, so the Vercel env values stay unchanged. It throws `DatabaseTlsRefusedError` at startup when the CA is missing or the URL does not parse. `includeFiles` in `apps/api/vercel.json` bundles the CA into `api/index.ts` and `api/realtime.ts`, and `prisma migrate deploy` verifies the same way through `scripts/lib/database-tls.mjs`. Both Supabase poolers (5432 and 6543) present `*.pooler.supabase.com` chained to the committed root (`openssl s_client -starttls postgres -verify_hostname`, 2026-10-31). Against a throwaway TLS PostgreSQL, the completed URL refused a server signed by another CA and a host name mismatch, and connected with a matching CA.
 - source_spec: `_bmad-output/implementation-artifacts/6-2b-community-screening-release-gate.md`
-  summary: Move the community worker's `DATABASE_URL` to the Supabase transaction pooler (port 6543, `pgbouncer=true&connection_limit=3`, keeping `sslmode=require&sslcert=/app/apps/api/certs/supabase-root-2021-ca.pem&sslaccept=strict`) so it stops holding session-pool slots that `prisma migrate deploy` needs.
+  summary: Superseded; the deployment guide keeps the worker on the session pooler with three connections and says why. Move the community worker's `DATABASE_URL` to the Supabase transaction pooler (port 6543, `pgbouncer=true&connection_limit=3`, keeping `sslmode=require&sslcert=/app/apps/api/certs/supabase-root-2021-ca.pem&sslaccept=strict`) so it stops holding session-pool slots that `prisma migrate deploy` needs.
   evidence: Repository config only; the Northflank value is not declarative here. The deployment guide lists the worker's URL as the production Supabase connection string, and the release-gate spec and the canary notes model it on the Story 0.7 session pooler (`<region>.pooler.supabase.com:5432`) with no `connection_limit`, so Prisma sizes its pool at `num_cpus * 2 + 1`. Supavisor's session `pool_size` (15) is per user and database, so that worker draws on the same 15 slots as migrations through `DIRECT_URL`. The worker needs no session features: every advisory lock is transaction-scoped (`pg_advisory_xact_lock*`), every setting is `SET LOCAL` inside an interactive transaction, nothing uses LISTEN/NOTIFY (BullMQ queues live in Redis), and `pgbouncer=true` turns off Prisma's prepared statements. Session mode matters only to the operator canary, whose cancel check follows `pg_backend_pid()`; it must keep a 5432 URL when `.env.prod` mirrors the 6543 runtime value. `COMMUNITY_GUARD_DATABASE_URL` must stay off the session pooler before dispatch is enabled, because its pool asks for 36 connections. No code change: the pool size lives in the hosted URL. Apply with a Northflank env change, restart, then run the hosted canary.
 - source_spec: `_bmad-output/implementation-artifacts/6-2b-community-screening-release-gate.md`
   summary: Resolved by Story 8.3 (2026-12-01). Make the admin retry re-screen a `review_failed` community post end to end: move the post back to `pending_review` (and re-arm its outbox row) in the same transaction that queues the job, under the deterministic job id after removing any retained job, and prove it with an integration test against real Redis and PostgreSQL.
