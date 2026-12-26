@@ -23,7 +23,15 @@ function repositoryWith(text) {
   const git = (...args) =>
     execFileSync(
       'git',
-      ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args],
+      [
+        '-c',
+        'user.name=t',
+        '-c',
+        'user.email=t@example.com',
+        '-c',
+        'commit.gpgsign=false',
+        ...args,
+      ],
       {
         cwd: directory,
       }
@@ -47,7 +55,9 @@ describe('contract diff against main', () => {
   })
 
   test('a missing or empty base is an error, never a pass', () => {
-    const cwd = repositoryWith('{"openapi":"3.1.0","paths":{}}')
+    const cwd = repositoryWith(
+      '{"openapi":"3.1.0","paths":{"/api/health":{"summary":"health"}}}'
+    )
     try {
       assert.throws(
         () => readBase('HEAD', { cwd, spec: 'spec.json' }),

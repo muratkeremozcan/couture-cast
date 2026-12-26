@@ -18,11 +18,20 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const repository = fileURLToPath(new URL('../../', import.meta.url))
 export const SPEC = 'packages/api-client/docs/http.openapi.json'
 
+const HTTP_METHODS = new Set([
+  'get',
+  'put',
+  'post',
+  'delete',
+  'options',
+  'head',
+  'patch',
+  'trace',
+])
 const operationCount = (document) =>
-  Object.values(document.paths ?? {}).reduce(
-    (count, methods) => count + Object.keys(methods).length,
-    0
-  )
+  Object.values(document.paths ?? {})
+    .flatMap((item) => Object.keys(item))
+    .filter((key) => HTTP_METHODS.has(key)).length
 
 /** The document at `ref`. A ref without a readable, non-empty contract is an error, never a pass. */
 export function readBase(ref, { cwd = repository, spec = SPEC } = {}) {
