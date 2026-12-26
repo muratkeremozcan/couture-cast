@@ -19,6 +19,8 @@ export type AccountDeletionStrings = {
   row: string
   title: string
   timing: string
+  /** Beside every promised finish date: a legal hold can keep one item longer. */
+  exception: string
   deletedTitle: string
   deleted: readonly [string, string, string, string]
   keptTitle: string
@@ -54,6 +56,8 @@ export type AccountDeletionStrings = {
   stateComplete: string
   requestedOn: string
   finishBy: string
+  /** In place of `finishBy` once the date has passed. */
+  overdue: string
   completedOn: string
   statusUnknown: string
   statusFailed: string
@@ -67,6 +71,8 @@ const ENGLISH: AccountDeletionStrings = {
   title: 'Delete account',
   timing:
     'Your account and posts are out of view at once. The full deletion finishes within 7 days. You cannot undo it.',
+  exception:
+    'The law can require us to keep an item for longer. Everything else is still deleted on time.',
   deletedTitle: 'What we delete',
   deleted: [
     'Your sign-in, name, birthdate and settings',
@@ -76,7 +82,7 @@ const ENGLISH: AccountDeletionStrings = {
   ],
   keptTitle: 'What we keep, and why',
   kept: [
-    'Security records, to prove past consent and account changes. Some include an IP address.',
+    'Security records, to prove past consent and account changes. They hold a random account id, and some hold an IP address.',
     'Moderation decisions and reports, without your name, to keep the community safe.',
     'Payment events, with no link to you, for up to 24 months of bookkeeping.',
     'The date and result of this deletion, so you can check it.',
@@ -116,6 +122,7 @@ const ENGLISH: AccountDeletionStrings = {
   stateComplete: 'Complete',
   requestedOn: 'Requested on {date}',
   finishBy: 'Finishes by {date}',
+  overdue: 'Overdue. This was due by {date}. We are still deleting your account.',
   completedOn: 'Completed on {date}',
   statusUnknown: 'This link does not match a deletion. Check that you copied all of it.',
   statusFailed: 'We could not check the deletion. Try again soon.',
@@ -136,6 +143,8 @@ export const ACCOUNT_DELETION_STRINGS: Readonly<
     title: 'Eliminar cuenta',
     timing:
       'Tu cuenta y tus publicaciones dejan de verse de inmediato. La eliminación completa termina en un máximo de 7 días. No puedes deshacerla.',
+    exception:
+      'La ley puede obligarnos a conservar un artículo por más tiempo. Todo lo demás se elimina a tiempo.',
     deletedTitle: 'Lo que eliminamos',
     deleted: [
       'Tu inicio de sesión, nombre, fecha de nacimiento y ajustes',
@@ -145,7 +154,7 @@ export const ACCOUNT_DELETION_STRINGS: Readonly<
     ],
     keptTitle: 'Lo que conservamos y por qué',
     kept: [
-      'Registros de seguridad, para probar consentimientos y cambios de cuenta. Algunos incluyen una dirección IP.',
+      'Registros de seguridad, para probar consentimientos y cambios de cuenta. Incluyen un identificador de cuenta aleatorio y algunos, una dirección IP.',
       'Decisiones y reportes de moderación, sin tu nombre, para cuidar a la comunidad.',
       'Eventos de pago, sin relación contigo, hasta 24 meses por contabilidad.',
       'La fecha y el resultado de esta eliminación, para que puedas consultarla.',
@@ -187,6 +196,8 @@ export const ACCOUNT_DELETION_STRINGS: Readonly<
     stateComplete: 'Completa',
     requestedOn: 'Solicitada el {date}',
     finishBy: 'Termina a más tardar el {date}',
+    overdue:
+      'Con retraso. Debía terminar a más tardar el {date}. Seguimos eliminando tu cuenta.',
     completedOn: 'Completada el {date}',
     statusUnknown:
       'Este enlace no corresponde a ninguna eliminación. Revisa que lo hayas copiado completo.',
@@ -202,6 +213,8 @@ export const ACCOUNT_DELETION_STRINGS: Readonly<
     title: 'Supprimer le compte',
     timing:
       'Ton compte et tes publications disparaissent tout de suite. La suppression complète se termine en 7 jours au plus. Tu ne peux pas l’annuler.',
+    exception:
+      'La loi peut nous obliger à garder un article plus longtemps. Tout le reste est supprimé à temps.',
     deletedTitle: 'Ce qu’on supprime',
     deleted: [
       'Ta connexion, ton nom, ta date de naissance et tes réglages',
@@ -211,7 +224,7 @@ export const ACCOUNT_DELETION_STRINGS: Readonly<
     ],
     keptTitle: 'Ce qu’on garde, et pourquoi',
     kept: [
-      'Des registres de sécurité, pour prouver les consentements et les changements de compte. Certains contiennent une adresse IP.',
+      'Des registres de sécurité, pour prouver les consentements et les changements de compte. Ils contiennent un identifiant de compte aléatoire et, pour certains, une adresse IP.',
       'Les décisions et signalements de modération, sans ton nom, pour protéger la communauté.',
       'Les paiements, sans lien avec toi, pendant 24 mois au plus pour la comptabilité.',
       'La date et le résultat de cette suppression, pour que tu puisses la vérifier.',
@@ -253,6 +266,8 @@ export const ACCOUNT_DELETION_STRINGS: Readonly<
     stateComplete: 'Terminée',
     requestedOn: 'Demandée le {date}',
     finishBy: 'Se termine au plus tard le {date}',
+    overdue:
+      'En retard. La suppression devait se terminer au plus tard le {date}. Nous supprimons encore ton compte.',
     completedOn: 'Terminée le {date}',
     statusUnknown:
       'Ce lien ne correspond à aucune suppression. Vérifie que tu l’as copié en entier.',
@@ -268,6 +283,8 @@ export const ACCOUNT_DELETION_STRINGS: Readonly<
     title: 'Supprimer le compte',
     timing:
       'Ton compte et tes publications disparaissent tout de suite. La suppression complète se termine en 7 jours au plus. Tu ne peux pas l’annuler.',
+    exception:
+      'La loi peut nous obliger à garder un article plus longtemps. Tout le reste est supprimé à temps.',
     deletedTitle: 'Ce qu’on supprime',
     deleted: [
       'Ta connexion, ton nom, ta date de naissance et tes réglages',
@@ -277,7 +294,7 @@ export const ACCOUNT_DELETION_STRINGS: Readonly<
     ],
     keptTitle: 'Ce qu’on garde, et pourquoi',
     kept: [
-      'Des registres de sécurité, pour prouver les consentements et les changements de compte. Certains contiennent une adresse IP.',
+      'Des registres de sécurité, pour prouver les consentements et les changements de compte. Ils contiennent un identifiant de compte aléatoire et, pour certains, une adresse IP.',
       'Les décisions et signalements de modération, sans ton nom, pour protéger la communauté.',
       'Les paiements, sans lien avec toi, pendant 24 mois au plus pour la comptabilité.',
       'La date et le résultat de cette suppression, pour que tu puisses la vérifier.',
@@ -319,6 +336,8 @@ export const ACCOUNT_DELETION_STRINGS: Readonly<
     stateComplete: 'Terminée',
     requestedOn: 'Demandée le {date}',
     finishBy: 'Se termine au plus tard le {date}',
+    overdue:
+      'En retard. La suppression devait se terminer au plus tard le {date}. Nous supprimons encore ton compte.',
     completedOn: 'Terminée le {date}',
     statusUnknown:
       'Ce lien ne correspond à aucune suppression. Vérifie que tu l’as copié en entier.',
@@ -334,6 +353,8 @@ export const ACCOUNT_DELETION_STRINGS: Readonly<
     title: 'Hesabı sil',
     timing:
       'Hesabın ve gönderilerin hemen görünmez olur. Silme işlemi en geç 7 gün içinde tamamlanır. Bunu geri alamazsın.',
+    exception:
+      'Yasa gereği bir öğeyi daha uzun süre saklamamız gerekebilir. Diğer her şey zamanında silinir.',
     deletedTitle: 'Sildiklerimiz',
     deleted: [
       'Girişin, adın, doğum tarihin ve ayarların',
@@ -343,7 +364,7 @@ export const ACCOUNT_DELETION_STRINGS: Readonly<
     ],
     keptTitle: 'Sakladıklarımız ve nedenleri',
     kept: [
-      'Geçmiş onayları ve hesap değişikliklerini kanıtlayan güvenlik kayıtları. Bazılarında IP adresi bulunur.',
+      'Geçmiş onayları ve hesap değişikliklerini kanıtlayan güvenlik kayıtları. Rastgele bir hesap kimliği, bazıları da IP adresi içerir.',
       'Topluluğu korumak için, adın olmadan, denetim kararları ve bildirimler.',
       'Muhasebe için en fazla 24 ay, seninle bağı olmadan, ödeme kayıtları.',
       'Kontrol edebilmen için bu silme işleminin tarihi ve sonucu.',
@@ -383,6 +404,8 @@ export const ACCOUNT_DELETION_STRINGS: Readonly<
     stateComplete: 'Tamamlandı',
     requestedOn: 'İstek tarihi: {date}',
     finishBy: 'En geç bitiş: {date}',
+    overdue:
+      'Gecikti. En geç {date} tarihinde bitmesi gerekiyordu. Hesabını silmeye devam ediyoruz.',
     completedOn: 'Tamamlanma tarihi: {date}',
     statusUnknown:
       'Bu bağlantı bir silme işlemiyle eşleşmiyor. Tamamını kopyaladığından emin ol.',
@@ -398,6 +421,8 @@ export const ACCOUNT_DELETION_STRINGS: Readonly<
     title: 'Konto löschen',
     timing:
       'Dein Konto und deine Beiträge sind sofort nicht mehr sichtbar. Die vollständige Löschung ist nach spätestens 7 Tagen fertig. Du kannst sie nicht rückgängig machen.',
+    exception:
+      'Das Gesetz kann uns verpflichten, einen Gegenstand länger aufzubewahren. Alles andere löschen wir rechtzeitig.',
     deletedTitle: 'Was wir löschen',
     deleted: [
       'Deine Anmeldung, deinen Namen, dein Geburtsdatum und deine Einstellungen',
@@ -407,7 +432,7 @@ export const ACCOUNT_DELETION_STRINGS: Readonly<
     ],
     keptTitle: 'Was wir behalten, und warum',
     kept: [
-      'Sicherheitsprotokolle als Nachweis für Einwilligungen und Kontoänderungen. Einige enthalten eine IP-Adresse.',
+      'Sicherheitsprotokolle als Nachweis für Einwilligungen und Kontoänderungen. Sie enthalten eine zufällige Konto-ID, einige auch eine IP-Adresse.',
       'Moderationsentscheidungen und Meldungen, ohne deinen Namen, zum Schutz der Community.',
       'Zahlungsvorgänge ohne Bezug zu dir, bis zu 24 Monate für die Buchhaltung.',
       'Datum und Ergebnis dieser Löschung, damit du sie prüfen kannst.',
@@ -449,6 +474,8 @@ export const ACCOUNT_DELETION_STRINGS: Readonly<
     stateComplete: 'Abgeschlossen',
     requestedOn: 'Beantragt am {date}',
     finishBy: 'Fertig bis {date}',
+    overdue:
+      'Verspätet. Die Löschung sollte bis {date} fertig sein. Wir löschen dein Konto noch.',
     completedOn: 'Abgeschlossen am {date}',
     statusUnknown:
       'Dieser Link passt zu keiner Löschung. Prüf, ob du ihn ganz kopiert hast.',
@@ -465,6 +492,8 @@ export const ACCOUNT_DELETION_STRINGS: Readonly<
     title: 'Elimina account',
     timing:
       'Il tuo account e i tuoi post spariscono subito. L’eliminazione completa termina entro 7 giorni. Non puoi annullarla.',
+    exception:
+      'La legge può obbligarci a conservare un articolo più a lungo. Tutto il resto viene eliminato in tempo.',
     deletedTitle: 'Cosa eliminiamo',
     deleted: [
       'Il tuo accesso, il nome, la data di nascita e le impostazioni',
@@ -474,7 +503,7 @@ export const ACCOUNT_DELETION_STRINGS: Readonly<
     ],
     keptTitle: 'Cosa conserviamo, e perché',
     kept: [
-      'Registri di sicurezza, per provare i consensi e le modifiche all’account. Alcuni contengono un indirizzo IP.',
+      'Registri di sicurezza, per provare i consensi e le modifiche all’account. Contengono un ID account casuale e, in alcuni casi, un indirizzo IP.',
       'Decisioni e segnalazioni di moderazione, senza il tuo nome, per proteggere la community.',
       'Dati dei pagamenti, senza legami con te, fino a 24 mesi per la contabilità.',
       'La data e l’esito di questa eliminazione, così puoi controllarla.',
@@ -515,6 +544,8 @@ export const ACCOUNT_DELETION_STRINGS: Readonly<
     stateComplete: 'Completata',
     requestedOn: 'Richiesta il {date}',
     finishBy: 'Termina entro il {date}',
+    overdue:
+      'In ritardo. Doveva terminare entro il {date}. Stiamo ancora eliminando il tuo account.',
     completedOn: 'Completata il {date}',
     statusUnknown:
       'Questo link non corresponde a nessuna eliminazione. Controlla di averlo copiato tutto.',
@@ -530,6 +561,8 @@ export const ACCOUNT_DELETION_STRINGS: Readonly<
     title: 'Excluir conta',
     timing:
       'Sua conta e seus posts somem na hora. A exclusão completa termina em até 7 dias. Não dá para desfazer.',
+    exception:
+      'A lei pode exigir que a gente guarde um item por mais tempo. Todo o resto é excluído no prazo.',
     deletedTitle: 'O que excluímos',
     deleted: [
       'Seu login, nome, data de nascimento e configurações',
@@ -539,7 +572,7 @@ export const ACCOUNT_DELETION_STRINGS: Readonly<
     ],
     keptTitle: 'O que guardamos, e por quê',
     kept: [
-      'Registros de segurança, para comprovar consentimentos e mudanças na conta. Alguns têm um endereço IP.',
+      'Registros de segurança, para comprovar consentimentos e mudanças na conta. Eles têm um ID de conta aleatório, e alguns têm um endereço IP.',
       'Decisões e denúncias de moderação, sem seu nome, para proteger a comunidade.',
       'Eventos de pagamento, sem ligação com você, por até 24 meses para a contabilidade.',
       'A data e o resultado desta exclusão, para você poder conferir.',
@@ -580,6 +613,7 @@ export const ACCOUNT_DELETION_STRINGS: Readonly<
     stateComplete: 'Concluída',
     requestedOn: 'Pedida em {date}',
     finishBy: 'Termina até {date}',
+    overdue: 'Atrasada. Devia terminar até {date}. Ainda estamos excluindo sua conta.',
     completedOn: 'Concluída em {date}',
     statusUnknown:
       'Este link não corresponde a nenhuma exclusão. Confira se você copiou o link todo.',
@@ -595,6 +629,8 @@ export const ACCOUNT_DELETION_STRINGS: Readonly<
     title: 'Eliminar conta',
     timing:
       'A tua conta e as tuas publicações deixam de se ver de imediato. A eliminação completa termina no prazo de 7 dias. Não a podes anular.',
+    exception:
+      'A lei pode obrigar-nos a guardar um artigo durante mais tempo. Tudo o resto é eliminado a tempo.',
     deletedTitle: 'O que eliminamos',
     deleted: [
       'O teu início de sessão, nome, data de nascimento e definições',
@@ -604,7 +640,7 @@ export const ACCOUNT_DELETION_STRINGS: Readonly<
     ],
     keptTitle: 'O que guardamos, e porquê',
     kept: [
-      'Registos de segurança, para comprovar consentimentos e alterações à conta. Alguns incluem um endereço IP.',
+      'Registos de segurança, para comprovar consentimentos e alterações à conta. Têm um identificador de conta aleatório e alguns incluem um endereço IP.',
       'Decisões e denúncias de moderação, sem o teu nome, para proteger a comunidade.',
       'Eventos de pagamento, sem ligação a ti, até 24 meses para a contabilidade.',
       'A data e o resultado desta eliminação, para a poderes consultar.',
@@ -645,6 +681,8 @@ export const ACCOUNT_DELETION_STRINGS: Readonly<
     stateComplete: 'Concluída',
     requestedOn: 'Pedida a {date}',
     finishBy: 'Termina até {date}',
+    overdue:
+      'Em atraso. Devia terminar até {date}. Ainda estamos a eliminar a tua conta.',
     completedOn: 'Concluída a {date}',
     statusUnknown:
       'Esta ligação não corresponde a nenhuma eliminação. Verifica se a copiaste por inteiro.',

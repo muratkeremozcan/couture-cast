@@ -88,7 +88,8 @@ describe('Privacy Policy account deletion (Story 8.17 AC15)', () => {
     ).toHaveAttribute('href', '/account-deletion')
     const text = section.textContent.replace(/\s+/g, ' ')
     for (const claim of [
-      'finishes within 7 days',
+      'finishes within 7 days, unless the law requires us to keep an item longer',
+      'the random internal id of the deleted account',
       'the store keeps charging you until you cancel there',
       'ends the plan without a refund',
       'Guardian consent and shopping opt-out records include the IP address',

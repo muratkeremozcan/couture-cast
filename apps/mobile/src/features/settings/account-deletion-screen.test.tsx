@@ -163,6 +163,9 @@ describe('native account deletion (Story 8.17)', () => {
     expect(screen.getByTestId('account-deletion-timing')).toHaveTextContent(
       'within 7 days'
     )
+    expect(screen.getByTestId('account-deletion-timing')).toHaveTextContent(
+      'The law can require us to keep an item for longer'
+    )
     expect(screen.getByRole('heading', { name: 'What we delete' })).toBeVisible()
     expect(screen.getByRole('heading', { name: 'What we keep, and why' })).toBeVisible()
     await expectAccessible(container)
@@ -180,6 +183,9 @@ describe('native account deletion (Story 8.17)', () => {
     await enterCode()
     expect(await screen.findByTestId('account-deletion-receipt')).toHaveTextContent(
       'January 2, 2027'
+    )
+    expect(screen.getByTestId('account-deletion-receipt')).toHaveTextContent(
+      'The law can require us to keep an item for longer'
     )
     expect(calls.verify).toHaveBeenCalledWith(EMAIL, '123456')
     expect(calls.createClient).toHaveBeenLastCalledWith({ accessToken: 'coded-bearer' })

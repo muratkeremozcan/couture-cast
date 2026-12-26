@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { run as runAxe } from 'axe-core'
 import type * as ApiClient from '@couture/api-client'
 import type * as NextNavigation from 'next/navigation'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getI18n } from '../../i18n'
 import { PublicAccountDeletion } from '../account-deletion/public-account-deletion'
 import { AccountDeletionStatus } from '../account-deletion/status/account-deletion-status'
@@ -153,6 +153,9 @@ describe('deletion screen (Story 8.17)', () => {
     expect(screen.getByTestId('account-deletion-timing')).toHaveTextContent(
       'within 7 days'
     )
+    expect(screen.getByTestId('account-deletion-timing')).toHaveTextContent(
+      'The law can require us to keep an item for longer'
+    )
     expect(screen.getByRole('region', { name: 'What we delete' })).toBeVisible()
     expect(screen.getByRole('region', { name: 'What we keep, and why' })).toBeVisible()
     expect(screen.getByRole('link', { name: 'Cancel' })).toHaveAttribute(
@@ -177,6 +180,7 @@ describe('deletion screen (Story 8.17)', () => {
     expect(calls.end).toHaveBeenCalledWith('auth-a', 'member-a')
     await waitFor(() => expect(calls.forget).toHaveBeenCalled())
     expect(receipt).toHaveTextContent('January 2, 2027')
+    expect(receipt).toHaveTextContent('The law can require us to keep an item for longer')
     expect(receipt.contains(document.activeElement)).toBe(true)
     expect(screen.getByTestId('account-deletion-status-link')).toHaveAttribute(
       'href',
@@ -375,11 +379,29 @@ describe('deletion status page (Story 8.17 AC14)', () => {
     window.history.replaceState(null, '', `/account-deletion/status${hash}`)
   const { state, requestedAt, completeBy, completedAt } = RECEIPT
   const status = { state, requestedAt, completeBy, completedAt }
+  beforeEach(() => {
+    // Only the date: whether the promised day has passed is what these cases are about.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(RECEIPT.requestedAt) })
+  })
+  afterEach(() => vi.useRealTimers())
 
   it.each([
     [
       {},
-      ['In progress', 'Requested on December 26, 2026', 'Finishes by January 2, 2027'],
+      [
+        'In progress',
+        'Requested on December 26, 2026',
+        'Finishes by January 2, 2027',
+        'The law can require us to keep an item for longer. Everything else is still deleted on time.',
+      ],
+    ],
+    [
+      { completeBy: '2026-12-26T11:00:00.000Z' },
+      [
+        'In progress',
+        'Requested on December 26, 2026',
+        'Overdue. This was due by December 26, 2026. We are still deleting your account.',
+      ],
     ],
     [{ state: 'held' }, ['On hold.', 'Requested on December 26, 2026']],
     [

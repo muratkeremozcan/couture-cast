@@ -29,7 +29,7 @@ export function AccountDeletionFacts({ strings }: { strings: AccountDeletionStri
   return (
     <>
       <p className="text-base text-ink" data-testid="account-deletion-timing">
-        {strings.timing}
+        {strings.timing} {strings.exception}
       </p>
       <FactList
         id="account-deletion-deleted"

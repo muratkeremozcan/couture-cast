@@ -464,7 +464,8 @@ function Receipt({
       <p ref={bodyRef} tabIndex={-1} className="text-base outline-none">
         {fillAccountDeletionText(strings.doneBody, {
           date: formatDeletionDate(receipt.completeBy, language),
-        })}
+        })}{' '}
+        {strings.exception}
       </p>
       <div>
         <p>{strings.statusHint}</p>

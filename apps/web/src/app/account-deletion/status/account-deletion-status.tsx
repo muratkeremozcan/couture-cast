@@ -74,7 +74,14 @@ export function AccountDeletionStatus() {
               {outcome.status.completedAt ? (
                 <p>{date(strings.completedOn, outcome.status.completedAt)}</p>
               ) : outcome.status.state === 'in_progress' ? (
-                <p>{date(strings.finishBy, outcome.status.completeBy)}</p>
+                Date.parse(outcome.status.completeBy) < Date.now() ? (
+                  <p>{date(strings.overdue, outcome.status.completeBy)}</p>
+                ) : (
+                  <>
+                    <p>{date(strings.finishBy, outcome.status.completeBy)}</p>
+                    <p>{strings.exception}</p>
+                  </>
+                )
               ) : null}
             </>
           ) : null}

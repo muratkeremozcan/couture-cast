@@ -140,7 +140,7 @@ function Facts({ strings }: { strings: AccountDeletionStrings }) {
   return (
     <>
       <Text testID="account-deletion-timing" style={styles.body}>
-        {strings.timing}
+        {`${strings.timing} ${strings.exception}`}
       </Text>
       <FactList title={strings.deletedTitle} items={strings.deleted} />
       <FactList title={strings.keptTitle} items={strings.kept} />
@@ -533,9 +533,10 @@ function Receipt({
   const styles = useStyles()
   const { announce } = useAccessibilityAnnouncer()
   const statusUrl = accountDeletionStatusUrl(WEB_ORIGIN, receipt.reference)
-  const body = fillAccountDeletionText(strings.doneBody, {
+  const finish = fillAccountDeletionText(strings.doneBody, {
     date: formatDeletionDate(receipt.completeBy, language),
   })
+  const body = `${finish} ${strings.exception}`
   useEffect(
     () => announce('feedback', `${strings.doneTitle}. ${body}`),
     [announce, body, strings.doneTitle]

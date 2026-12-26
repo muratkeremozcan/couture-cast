@@ -61,6 +61,16 @@ describe('account deletion strings (Story 8.17)', () => {
     }
   )
 
+  it.each(SUPPORTED_SIGNIN_LOCALES)(
+    '[8.17-I18N-08] %s says that security records keep an account id, and gives a late date',
+    (locale) => {
+      const { kept, overdue } = ACCOUNT_DELETION_STRINGS[locale]
+      expect(kept[0]).toMatch(/\b(?:IP|ID|id|identificador|identifiant|kimliği)\b/u)
+      expect(kept[0]).toMatch(/random|aleat|aléat|rastgele|zufällig|casuale/iu)
+      expect(overdue).toContain('{date}')
+    }
+  )
+
   it('[8.17-I18N-05] falls back by base language and formats dates in it', () => {
     expect(getAccountDeletionStrings('de-AT').row).toBe('Konto löschen')
     expect(getAccountDeletionStrings('ja').row).toBe('Delete account')

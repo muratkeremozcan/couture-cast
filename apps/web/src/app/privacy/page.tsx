@@ -156,8 +156,9 @@ export default function PrivacyPage() {
             Delete your CoutureCast account
           </Link>
           . You confirm with a code we send to your email address. Your account and posts
-          are out of view at once, and the full deletion finishes within 7 days. You
-          cannot undo it. You get a private link that shows when it is complete.
+          are out of view at once, and the full deletion finishes within 7 days, unless
+          the law requires us to keep an item longer. You cannot undo it. You get a
+          private link that shows when it is complete.
         </p>
         <p>
           We delete your sign-in, name, birthdate, settings, saved places, wardrobe,
@@ -171,8 +172,9 @@ export default function PrivacyPage() {
         <LegalList>
           <li>
             Security records of consent and account changes, to prove what was agreed and
-            when. They no longer point to an account. Guardian consent and shopping
-            opt-out records include the IP address recorded at the time.
+            when. They hold the random internal id of the deleted account, which no longer
+            points to a name or an address. Guardian consent and shopping opt-out records
+            include the IP address recorded at the time.
           </li>
           <li>
             Moderation decisions and reports, without your name or account, to keep the
