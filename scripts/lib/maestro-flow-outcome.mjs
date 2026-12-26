@@ -234,7 +234,8 @@ const escapeXml = (value) =>
 /**
  * A one-flow JUnit report with a cause the runner found after Maestro passed the flow, such as a
  * stored state its verify hook refused. The pull request comment reads only these reports, so
- * without this it counted the flow as passed while its shard was red.
+ * without this it counted the flow as passed while its shard was red. A failure Maestro reported
+ * keeps its text and gains the cause, because the comment shows one failure per flow.
  *
  * @param {string} xml
  * @param {string} cause
@@ -242,6 +243,13 @@ const escapeXml = (value) =>
  */
 export const reportWithFailure = (xml, cause) => {
   if (xml.split('<testcase').length !== 2) return xml
+  const reported = /(<(failure|error)\b[^>]*?)(?:\/>|>([\s\S]*?)<\/\2>)/
+  if (reported.test(xml))
+    return xml.replace(
+      reported,
+      (_, open, tag, text = '') =>
+        `${open}>${[text.trimEnd(), escapeXml(cause)].filter(Boolean).join('; ')}</${tag}>`
+    )
   const failure = `<failure>${escapeXml(cause)}</failure>`
   return xml
     .replace(/(<testsuite\s[^>]*?\sfailures=")0"/, '$11"')

@@ -59,15 +59,44 @@ describe('a flow the runner refuses after Maestro passed it', () => {
       assert.equal(flows[0].failure, cause)
     })
 
+  for (const [reported, expected] of [
+    [
+      '<failure>Element not found: &quot;Save&quot;</failure>',
+      `Element not found: "Save"; ${cause}`,
+    ],
+    ['<error message="x">Device gone</error>', `Device gone; ${cause}`],
+    ['<failure/>', cause],
+  ])
+    test(`keeps what Maestro reported first: ${reported}`, () => {
+      const xml = report(flowCase('7-day planner', `>${reported}</testcase>`)).replace(
+        'failures="0"',
+        'failures="1"'
+      )
+      const [flow] = summarize(reportWithFailure(xml, cause))
+      assert.equal(flow.status, 'failed')
+      assert.equal(flow.failure, expected)
+      const twice = reportWithFailure(reportWithFailure(xml, cause), 'second')
+      assert.equal(summarize(twice)[0].failure, `${expected}; second`)
+    })
+
   test('a report of several flows is left alone, because it does not say which one failed', () => {
     const xml = report(flowCase('one', '/>'), flowCase('two', withTags))
     assert.equal(reportWithFailure(xml, cause), xml)
   })
 
-  test('the runner writes the cause into the flow report', () => {
+  test('the runner adds the cause to this run of the flow only, and survives a broken report', () => {
     const runner = fs.readFileSync(new URL('../run-maestro.mjs', import.meta.url), 'utf8')
     const start = runner.indexOf('const failFlowWithCause = ')
     const body = runner.slice(start, runner.indexOf('\n}\n', start))
-    assert.match(body, /reportWithFailure\(fs\.readFileSync\(file, 'utf8'\), cause\)/)
+    assert.match(body, /mtimeMs < options\.startedAtMs\) return\s+fs\.writeFileSync/)
+    assert.ok(body.indexOf('addFlowFailureCause(') < body.indexOf('try {'))
+    assert.match(body, /catch \(error\) \{\s+log\(/)
+    assert.equal(
+      runner.match(
+        /failFlowWithCause\(flowPath, cause, flowFailures, \{ startedAtMs: flowStartedAt \}\)/g
+      )?.length,
+      2,
+      'both serial paths'
+    )
   })
 })
