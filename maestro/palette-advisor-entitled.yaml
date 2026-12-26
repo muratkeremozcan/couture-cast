@@ -33,10 +33,24 @@ tags:
     visible:
       id: 'settings-style-screen'
     timeout: 15000
-- tapOn:
-    id: 'style-row-palette'
-    retryTapIfNoChange: true
-    label: 'Open Color palette from Style'
+# One tap at a time. The consent button takes the row's place on the next screen, so Maestro's own
+# second tap turned color advice on by itself (PR 377 run 51898263704).
+- retry:
+    maxRetries: 1
+    commands:
+      - runFlow:
+          when:
+            visible:
+              id: 'style-row-palette'
+          commands:
+            - tapOn:
+                id: 'style-row-palette'
+                retryTapIfNoChange: false
+                label: 'Open Color palette from Style'
+      - extendedWaitUntil:
+          visible:
+            id: 'palette-advisor-screen'
+          timeout: 15000
 
 - scrollUntilVisible:
     element:
@@ -51,6 +65,7 @@ tags:
 
 - tapOn:
     id: 'palette-advisor-consent-grant'
+    retryTapIfNoChange: false
     label: 'Turn on color advice'
 - extendedWaitUntil:
     visible:
