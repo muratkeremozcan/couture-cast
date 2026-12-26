@@ -20,7 +20,6 @@ import {
   selfieRemovalHorizon,
 } from '../commerce/palette-advisor.service.js'
 import { ACCOUNT_DELETED, withMemberBillingLock } from '../commerce/member-billing.js'
-import type { PremiumEntitlementService } from '../commerce/premium-entitlement.service.js'
 import { communityPrivacyTransaction } from '../community/community-privacy.js'
 import {
   WardrobeObjectDeletionOutbox,
@@ -51,7 +50,7 @@ const ROWS_TRANSACTION = { timeout: 60_000, maxWait: 5_000 }
 export type AccountDeletionDeps = {
   prisma: PrismaClient
   authAdmin: Pick<SupabaseAuthAdmin, 'deleteUser'>
-  entitlements: Pick<PremiumEntitlementService, 'eraseProcessorData'>
+  billing: { eraseProcessorData(userId: string): Promise<void> }
   retention: Pick<WardrobeRetentionService, 'requestDeletion'>
   storage: Pick<SupabaseWardrobeStorageAdapter, 'listMemberObjects' | 'remove'>
   /** Measures how long a run has taken; a test sets it. */
@@ -190,7 +189,7 @@ export class AccountDeletionProcessor {
         where: { ...where, forward_due: true, forwarded_at: null },
         data: { forward_due: false, forward_last_error: ACCOUNT_DELETED },
       })
-      await this.deps.entitlements.eraseProcessorData(request.user_id)
+      await this.deps.billing.eraseProcessorData(request.user_id)
       await tx.premiumEntitlement.deleteMany({ where })
       await tx.billingCustomer.deleteMany({ where })
     })

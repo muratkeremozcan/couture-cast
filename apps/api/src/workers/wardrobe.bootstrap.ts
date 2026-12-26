@@ -12,7 +12,7 @@ import { ManualGarmentTaggingEngine } from '../modules/wardrobe/manual-garment-t
 import { invalidateRitualCacheForUser } from '../modules/personalization/ritual-cache'
 import { AccountDeletionProcessor } from '../modules/account-deletion/account-deletion.processor'
 import { SupabaseAuthAdmin } from '../modules/auth/supabase-auth-admin'
-import { PremiumEntitlementService } from '../modules/commerce/premium-entitlement.service'
+import { eraseProcessorData } from '../modules/commerce/billing-erasure'
 import { resolveRevenueCatClient } from '../modules/commerce/revenuecat-client'
 import { resolveStripeClient } from '../modules/commerce/stripe-client'
 import { WardrobeRetentionService } from '../modules/wardrobe/wardrobe-retention.service'
@@ -204,9 +204,6 @@ export function missingBillingSecrets(
   )
 }
 
-const noAccessReads = () =>
-  Promise.reject(new Error('The wardrobe worker does not read premium access'))
-
 function warnWithoutBillingSecrets(): void {
   const missing = missingBillingSecrets()
   if (missing.length > 0)
@@ -271,19 +268,20 @@ async function startWardrobeMaintenance(
     { garment: garmentHandoff, silhouette: silhouetteHandoff, palette: paletteHandoff }
   )
   warnWithoutBillingSecrets()
+  const processors = {
+    prisma,
+    revenueCat: resolveRevenueCatClient(),
+    stripe: resolveStripeClient(),
+  }
 
   maintenanceLoop = new WardrobeMaintenanceLoop({
     retention,
     accountDeletions: new AccountDeletionProcessor({
       prisma,
       authAdmin: new SupabaseAuthAdmin(),
-      entitlements: new PremiumEntitlementService(
-        prisma,
-        resolveRevenueCatClient(),
-        resolveStripeClient(),
-        // Only its processor erasure runs here, and that never asks about premium access.
-        { isActive: noAccessReads, check: noAccessReads }
-      ),
+      billing: {
+        eraseProcessorData: (userId) => eraseProcessorData(processors, userId),
+      },
       retention,
       storage,
     }),

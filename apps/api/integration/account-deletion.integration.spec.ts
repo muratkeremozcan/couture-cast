@@ -679,7 +679,7 @@ describe('retries (criterion 13)', () => {
     const processor = new AccountDeletionProcessor({
       ...h.deps,
       clock: () => clock,
-      entitlements: {
+      billing: {
         eraseProcessorData: () => {
           clock += 60 * 60_000
           return Promise.resolve()
@@ -699,14 +699,14 @@ describe('retries (criterion 13)', () => {
     const [stuck, fine] = [await seed('stuck'), await seed('fine')]
     const stuckReference = await accept(stuck)
     const fineReference = await accept(fine)
-    const { entitlements } = h.deps
+    const { billing } = h.deps
     const processor = new AccountDeletionProcessor({
       ...h.deps,
-      entitlements: {
+      billing: {
         eraseProcessorData: (userId) =>
           userId === stuck.userId
             ? Promise.reject(new TypeError('no answer'))
-            : entitlements.eraseProcessorData(userId),
+            : billing.eraseProcessorData(userId),
       },
     })
 

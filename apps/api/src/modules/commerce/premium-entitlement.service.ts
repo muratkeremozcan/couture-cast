@@ -9,6 +9,7 @@ import {
 } from '@prisma/client'
 import { appliesRevenueCatTestStore } from '../../config/runtime-environment.js'
 import { createBaseLogger } from '../../logger/pino.config.js'
+import { eraseProcessorData } from './billing-erasure.js'
 import {
   ComplimentaryAccessService,
   type ComplimentaryAccessCheck,
@@ -232,31 +233,10 @@ export class PremiumEntitlementService {
     private readonly complimentary: Pick<ComplimentaryAccessService, 'isActive' | 'check'>
   ) {}
 
-  /**
-   * Processor-side erasure (Decision 7): account deletion must un-share what
-   * the AC 7 disclosure names — delete the RevenueCat subscriber, and the
-   * Stripe customer when a `BillingCustomer` mapping exists. The billing step
-   * of `AccountDeletionProcessor` (Story 8.17) calls it for every deleted account and repeats it
-   * after a partial failure, which succeeds when either processor has already forgotten the member.
-   *
-   * The caller holds the member's billing lock ({@link withMemberBillingLock}) and logs the outcome
-   * under its own request id: a member who is being erased is not named in a log.
-   *
-   * Deliberately NOT fail-open: a deletion flow must know erasure did not
-   * happen, so failures propagate to the caller. Local rows are not touched
-   * here — user deletion cascades `PremiumEntitlement`/`BillingCustomer` and
-   * `BillingEvent.user_id` goes `SetNull` by design.
-   */
-  async eraseProcessorData(userId: string): Promise<void> {
-    await this.revenueCat.deleteSubscriber(userId)
-
-    const billingCustomer = await this.prisma.billingCustomer.findUnique({
-      where: { user_id: userId },
-      select: { stripe_customer_id: true },
-    })
-    if (billingCustomer) {
-      await this.stripeBilling.deleteCustomer(billingCustomer.stripe_customer_id)
-    }
+  /** Processor-side erasure (Decision 7): see {@link eraseProcessorData}. */
+  eraseProcessorData(userId: string): Promise<void> {
+    const { prisma, revenueCat, stripeBilling: stripe } = this
+    return eraseProcessorData({ prisma, revenueCat, stripe }, userId)
   }
 
   /**

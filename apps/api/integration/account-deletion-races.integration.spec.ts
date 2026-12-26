@@ -18,6 +18,7 @@ import {
 import { AccountDeletionService } from '../src/modules/account-deletion/account-deletion.service.js'
 import type { GuardianConsentStateService } from '../src/modules/auth/guardian-consent-state.service.js'
 import type { UserSessionService } from '../src/modules/auth/user-session.service.js'
+import { birthdateForAge } from '../src/testing/birthdate.js'
 import { buildSilhouetteObjectPath } from '@couture/utils'
 import { SilhouettePhotoProcessor } from '../src/modules/wardrobe/silhouette-photo.processor.js'
 import { BillingReconciliationService } from '../src/modules/commerce/billing-reconciliation.service.js'
@@ -178,7 +179,7 @@ describe('proof and account are the same person (criteria 3 and 6)', () => {
         },
       },
       h.community,
-      h.deps.entitlements,
+      h.entitlements,
       h.authAdmin
     )
     await expect(
@@ -254,7 +255,7 @@ describe("other people's mail (criterion 12)", () => {
         email: `teen-${randomUUID()}@synthetic.test`,
         profile: {
           create: {
-            birthdate: new Date('2012-01-01T00:00:00.000Z'),
+            birthdate: birthdateForAge(14),
             preferences: {
               compliance: {
                 accountStatus: 'pending_guardian_consent',
@@ -383,7 +384,7 @@ describe("other people's mail (criterion 12)", () => {
           return h.community.requestAccountContentErasure(...args)
         },
       },
-      h.deps.entitlements,
+      h.entitlements,
       h.authAdmin
     )
     await service.requestDeletion(member.token, randomUUID(), REQUESTED_AT)
@@ -394,7 +395,7 @@ describe("other people's mail (criterion 12)", () => {
 describe('billing work in flight (criterion 5)', () => {
   /** Each way the API and the workers reach a processor for one member. */
   function billing(member: SeededMember, client = prisma) {
-    const { entitlements } = h.deps
+    const { entitlements } = h
     const flags = { getFeatureFlag: () => Promise.resolve(true) } as never
     const telemetry = { captureEvent: () => Promise.resolve() } as never
     const subscriptions = new SubscriptionService(

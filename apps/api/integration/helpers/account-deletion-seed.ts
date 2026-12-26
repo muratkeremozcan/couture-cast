@@ -152,7 +152,7 @@ export function deletionHarness(prisma: PrismaClient) {
     unused,
     unused
   )
-  const deps = { prisma, authAdmin, entitlements, retention, storage }
+  const deps = { prisma, authAdmin, billing: entitlements, retention, storage }
 
   return {
     authAdmin,
@@ -162,6 +162,7 @@ export function deletionHarness(prisma: PrismaClient) {
     communityStorage,
     deletedIdentities,
     deps,
+    entitlements,
     identities,
     revenueCat,
     retention,
