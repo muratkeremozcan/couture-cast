@@ -57,10 +57,16 @@ function fixture(mode) {
       "  doLast { println 'PROJECT_REPOS=' + names }",
       '}',
       // Story 6.15c (PR 350 run 46983005357): what the init script tells Robolectric, which
-      // downloads its Android runtime inside the test JVM.
+      // downloads its Android runtime inside the test JVM. The project names Maven Central itself,
+      // late, as the Android plugin applies `testOptions`: main run 51862835626 kept that address
+      // on every retry.
       'afterEvaluate {',
+      `  tasks.named("test") { systemProperty 'robolectric.dependency.repo.url', '${CENTRAL}' }`,
+      '}',
+      "tasks.register('printRobolectricRepo') {",
+      "  dependsOn 'test'",
       '  def props = tasks.named("test").get().systemProperties',
-      "  println 'ROBOLECTRIC_REPO=' + [props['robolectric.dependency.repo.url'], props['robolectric.dependency.repo.id']].findAll().join(',')",
+      "  doLast { println 'ROBOLECTRIC_REPO=' + [props['robolectric.dependency.repo.url'], props['robolectric.dependency.repo.id']].findAll().join(',') }",
       '}',
     ].join('\n')
   )
@@ -132,7 +138,7 @@ describe(
       test(`${mode}: every Test task sends Robolectric's runtime download to the mirror`, () => {
         const dir = fixture(mode)
         try {
-          const run = configure(dir)
+          const run = configure(dir, true, { task: 'printRobolectricRepo' })
           assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`)
           assert.deepEqual(line(run.stdout, 'ROBOLECTRIC_REPO'), [
             ROBOLECTRIC_MIRROR,
@@ -150,7 +156,9 @@ describe(
         const run = configure(dir, false)
         assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`)
         assert.deepEqual(line(run.stdout, 'SETTINGS_REPOS'), ['MavenRepo'])
-        assert.deepEqual(line(run.stdout, 'ROBOLECTRIC_REPO'), [])
+        const tested = configure(dir, false, { task: 'printRobolectricRepo' })
+        assert.equal(tested.status, 0, `${tested.stdout}\n${tested.stderr}`)
+        assert.deepEqual(line(tested.stdout, 'ROBOLECTRIC_REPO'), [CENTRAL])
       } finally {
         fs.rmSync(dir, { recursive: true, force: true })
       }

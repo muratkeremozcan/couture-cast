@@ -852,7 +852,8 @@ describe('CC-9.2 closet import over HTTP', () => {
         expect((await Promise.all(Array.from({ length: 6 }, importFour))).flat()).toEqual(
           Array(24).fill('saved')
         )
-    })
+      // 72 saves: 3.8 s on a passing CI run, and past the 5 s default on main run 51862835853.
+    }, 30_000)
 
     it('[P0] [9.2-LOST] answers a saved piece even when its source no longer has it', async () => {
       const owner = await member()
