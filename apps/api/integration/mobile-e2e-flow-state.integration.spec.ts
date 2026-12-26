@@ -3,7 +3,12 @@
 import 'reflect-metadata'
 import { describe, expect, it } from 'vitest'
 import { runMobileE2EFlow } from '../../../scripts/lib/mobile-e2e-flow-retry.mjs'
-import { resetMobileE2EFlowState } from '../../../scripts/lib/mobile-e2e-flow-state.mjs'
+import {
+  mobileE2EFlowStateHooks,
+  PALETTE_ADVISOR_ENTITLED_FLOW,
+  PREMIUM_PLANNER_WEEK_FLOW,
+  resetMobileE2EFlowState,
+} from '../../../scripts/lib/mobile-e2e-flow-state.mjs'
 
 import { reactionTestContext } from './helpers/community-reaction-context.js'
 
@@ -76,6 +81,71 @@ describe('Story 6.3 mobile flow fixture reset', () => {
     })
     expect(await readMemberState(other.userId)).toEqual(sentinel)
   })
+  it('entitles only the running member for the premium flows and proves what they stored', async () => {
+    const members = [(await fixture()).userId, (await fixture()).userId]
+    const [member, other] = members as [string, string]
+    const hooks = mobileE2EFlowStateHooks({
+      locationSentinelKeySuffix: '-sentinel',
+      cleanupComments: () => Promise.resolve(),
+    })
+    const planner = hooks[PREMIUM_PLANNER_WEEK_FLOW]!
+    const advisor = hooks[PALETTE_ADVISOR_ENTITLED_FLOW]!
+    const storeWeek = async (userId: string) => {
+      const location = await prisma.savedLocation.create({
+        data: {
+          user_id: userId,
+          label: 'Chicago',
+          location_key: `chicago-${userId}`,
+          latitude: 41.878,
+          longitude: -87.63,
+          timezone: 'America/Chicago',
+        },
+      })
+      await prisma.plannerDayPlan.createMany({
+        data: Array.from({ length: 7 }, (_, index) => ({
+          user_id: userId,
+          location_id: location.id,
+          plan_date: new Date(Date.UTC(2026, 11, 28 + index)),
+          locale: 'en-US',
+          dependency_fingerprint: 'fixture',
+          plan_payload: {},
+        })),
+      })
+    }
+    const stored = async (userId: string) => ({
+      entitlements: await prisma.premiumEntitlement.count({ where: { user_id: userId } }),
+      days: await prisma.plannerDayPlan.count({ where: { user_id: userId } }),
+      palettes: await prisma.paletteProfile.count({ where: { user_id: userId } }),
+    })
+
+    await planner.before(prisma, member)
+    for (const userId of members) {
+      await storeWeek(userId)
+      await prisma.paletteProfile.create({
+        data: { user_id: userId, consent_granted_at: new Date() },
+      })
+    }
+    await expect(planner.verify!(prisma, member)).rejects.toThrow(
+      'planner_week_not_reshuffled'
+    )
+    await prisma.plannerDayPlan.updateMany({
+      where: { user_id: member, plan_date: new Date(Date.UTC(2026, 11, 28)) },
+      data: { reshuffle_count: 1 },
+    })
+    await planner.verify!(prisma, member)
+    await advisor.verify!(prisma, member)
+
+    // A retried attempt starts entitled with nothing saved.
+    await advisor.before(prisma, member)
+    expect(await stored(member)).toEqual({ entitlements: 1, days: 0, palettes: 0 })
+    await expect(advisor.verify!(prisma, member)).rejects.toThrow(
+      'palette_consent_not_stored'
+    )
+    await advisor.after(prisma, member)
+    expect(await stored(member)).toEqual({ entitlements: 0, days: 0, palettes: 0 })
+    expect(await stored(other)).toEqual({ entitlements: 0, days: 7, palettes: 1 })
+  })
+
   it('turns a member back to the default affiliate suggestions that a stalled flow switched off, and leaves other members alone', async () => {
     const member = await fixture()
     const other = await fixture()

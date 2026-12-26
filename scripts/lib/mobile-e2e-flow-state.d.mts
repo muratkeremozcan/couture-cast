@@ -78,6 +78,20 @@ export declare const PREMIUM_THEME_GALLERY_FLOW: 'maestro/premium-theme-gallery.
 
 export declare const PREMIUM_THEME_LOCKED_FLOW: 'maestro/premium-theme-locked.yaml'
 
+export declare const PREMIUM_PLANNER_WEEK_FLOW: 'maestro/premium-planner-week.yaml'
+
+export declare const PALETTE_ADVISOR_ENTITLED_FLOW: 'maestro/palette-advisor-entitled.yaml'
+
+export declare function assertMobileE2EPlannerWeekReshuffled(
+  prisma: PrismaClient,
+  userId: string
+): Promise<void>
+
+export declare function assertMobileE2EPaletteConsent(
+  prisma: PrismaClient,
+  userId: string
+): Promise<void>
+
 /** Story 8.8: a flow's repository-relative path with forward slashes. */
 export declare function canonicalFlowPath(flowPath: string, root?: string): string
 
