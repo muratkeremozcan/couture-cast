@@ -153,6 +153,26 @@ more than a leak. The control is built with Xcode 26.6 and the candidate with Xc
 | iOS      | [51835045753](https://github.com/muratkeremozcan/couture-cast/actions/runs/51835045753)            | 280d35e9a | 99.1 to 126.1 MB (+27%)    | 94.7 to 126.0 MB (+33%)       |
 | iOS      | [51869140041](https://github.com/muratkeremozcan/couture-cast/actions/runs/51869140041)            | 8073e1393 | 98.6 to 135.1 MB (+37%)    | 96.3 to 119.2 MB (+24%)       |
 
+### Cause and repair (2026-12-26)
+
+SDK 55 shipped the older Hermes, which stores heap values in 32 bits. SDK 58 ships Hermes V1, whose
+build keeps 64-bit values unless told otherwise. React Native's Android build still asks for 32 bits
+(`HERMESVM_HEAP_HV_MODE=HEAP_HV_PREFER32` in `build.gradle.kts`) and the prebuilt iOS engine does
+not, so only iOS grew. The same modules hold about 1.4 times the memory: 11.7 MB of live heap after
+launch became 16.1 MB. A self-built engine was turned down, because it would replace the binary Meta
+tests with one only this app runs.
+
+The app now loads less. Shared contracts and helpers run when a screen first uses them, and the plural
+polyfill dropped its CLDR tables. Signed-in journey on an iOS 27.3 simulator, ten passes, Release:
+
+| Build                   | Peak          | Settled       |
+| ----------------------- | ------------- | ------------- |
+| SDK 55 control          | 92.9 MB       | 92.3 MB       |
+| SDK 58 before, 4 passes | 99.0 MB       | 99.3 MB       |
+| SDK 58 now              | 98.9 MB (+6%) | 95.6 MB (+4%) |
+
+The hold stays until the nightly measures both platforms on one commit of `main`.
+
 ## Review triage log
 
 The four independent lenses reviewed the 173-path frozen tree

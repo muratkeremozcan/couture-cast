@@ -1,5 +1,6 @@
 # Shared packages
 
+Updated: 2026-12-26 - entry points name their runtime exports so mobile loads modules on demand.
 Updated: 2026-07-17 - BMAD brownfield deep scan of shared packages.
 
 ## Scope and workspace model
@@ -160,6 +161,16 @@ options for credentials, fetch implementation, and headers, and returns the mixe
 HTTP contract modules cover alerts, auth, common envelopes and errors, event polling, guardian,
 health, locations, moderation, ritual, user, and weather. Their barrel is
 [`src/contracts/http/index.ts`](../../packages/api-client/src/contracts/http/index.ts).
+
+### Entry points name their runtime exports
+
+The mobile app runs a shared module when a screen first uses one of its exports
+(`inlineRequires` in [`metro.config.js`](../../apps/mobile/metro.config.js)). `export * from './x'`
+has to run `./x` to learn its names, so the entry points of `@couture/api-client` and
+`@couture/utils` pair `export type * from './x'` with a list of `./x`'s runtime names. A contract
+that calls `.openapi()` imports `./zod-openapi` itself, because contracts load in no fixed order.
+[`shared-entry-points.spec.ts`](../../packages/api-client/testing/shared-entry-points.spec.ts)
+names any export a list is missing.
 
 ### Zod, OpenAPI, and generated SDK pipeline
 
