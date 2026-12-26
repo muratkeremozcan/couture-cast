@@ -2,6 +2,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-129-delete-my-account
 // Story 8.17 criterion 9: the foreign keys that used to block an account from being deleted.
 import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { afterAll, describe, expect, it } from 'vitest'
 import { Pool, type PoolClient } from 'pg'
 
@@ -66,6 +67,22 @@ const insertRequest = (
       row.completed ?? false,
     ]
   )
+
+const migration = (name: string) =>
+  readFile(new URL(`../prisma/migrations/${name}/migration.sql`, import.meta.url), 'utf8')
+const SWAP = '20261226150100_account_deletion_references'
+const VALIDATE = '20261226150200_validate_sponsorship_references'
+
+/** Whether each constraint the story replaced has been checked against the existing rows. */
+const replacedConstraints = async (client: PoolClient) => {
+  const { rows } = await client.query<{ conname: string; convalidated: boolean }>(
+    `SELECT conname, convalidated FROM pg_constraint
+      WHERE conrelid = 'public."CommunityPostSponsorship"'::regclass
+        AND conname ~ '_(created_by_id_fkey|ended_by_id_fkey|end_state_check)$'
+      ORDER BY conname`
+  )
+  return rows.map((row) => row.convalidated)
+}
 
 describe('account deletion schema', { concurrent: false }, () => {
   afterAll(async () => {
@@ -198,4 +215,41 @@ describe('account deletion schema', { concurrent: false }, () => {
     )
     expect(rows).toEqual([{ rls: true, policies: 0, anon: false, member: false }])
   })
+
+  it('[8.17-DB-07] swaps the sponsorship constraints without checking rows under the exclusive lock', () =>
+    rolledBack(async (client) => {
+      expect(await replacedConstraints(client)).toEqual([true, true, true])
+      await client.query(await migration(SWAP))
+      expect(await replacedConstraints(client)).toEqual([false, false, false])
+      await client.query(await migration(VALIDATE))
+      expect(await replacedConstraints(client)).toEqual([true, true, true])
+    }))
+
+  it(
+    '[8.17-DB-08] gives up the swap instead of queueing every reader behind a long one',
+    () =>
+      rolledBack(async (reader) => {
+        await reader.query('SELECT 1 FROM public."CommunityPostSponsorship" LIMIT 1')
+        await rolledBack(async (client) => {
+          await client.query("SET LOCAL statement_timeout = '30s'")
+          await expect(client.query(await migration(SWAP))).rejects.toMatchObject({
+            code: '55P03',
+          })
+        })
+      }),
+    40_000
+  )
+
+  it('[8.17-DB-09] validates while members keep reading and writing', () =>
+    rolledBack(async (client) => {
+      await client.query(await migration(VALIDATE))
+      const { rows } = await client.query<{ mode: string }>(
+        `SELECT DISTINCT mode FROM pg_locks
+          WHERE pid = pg_backend_pid() AND locktype = 'relation'
+            AND relation IN ('public."CommunityPostSponsorship"'::regclass, 'public."User"'::regclass)`
+      )
+      expect(
+        rows.map((row) => row.mode).filter((mode) => mode.includes('Exclusive'))
+      ).toEqual(['ShareUpdateExclusiveLock'])
+    }))
 })

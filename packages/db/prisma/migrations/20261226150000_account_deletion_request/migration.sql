@@ -43,25 +43,63 @@ ALTER TABLE "AccountDeletionRequest"
 ALTER TABLE "AccountDeletionRequest" ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON "AccountDeletionRequest" FROM PUBLIC, anon, authenticated;
 
--- The audit trail stays unchanged after its account goes. The rows refuse UPDATE, so neither
--- SET NULL nor RESTRICT can serve them; the column stays and points to no account. The update,
--- delete and truncate triggers are untouched.
-ALTER TABLE "AuditLog" DROP CONSTRAINT "AuditLog_user_id_fkey";
-
--- A staff account can be deleted while the sponsorships it created or ended stay. The end-state
--- check loses its actor term: an ended link keeps its date and reason after the actor is gone.
-ALTER TABLE "CommunityPostSponsorship" ALTER COLUMN "created_by_id" DROP NOT NULL;
-ALTER TABLE "CommunityPostSponsorship"
-  DROP CONSTRAINT "CommunityPostSponsorship_created_by_id_fkey",
-  DROP CONSTRAINT "CommunityPostSponsorship_ended_by_id_fkey",
-  DROP CONSTRAINT "CommunityPostSponsorship_end_state_check";
-ALTER TABLE "CommunityPostSponsorship"
-  ADD CONSTRAINT "CommunityPostSponsorship_created_by_id_fkey"
-  FOREIGN KEY ("created_by_id") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE,
-  ADD CONSTRAINT "CommunityPostSponsorship_ended_by_id_fkey"
-  FOREIGN KEY ("ended_by_id") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE,
-  ADD CONSTRAINT "CommunityPostSponsorship_end_state_check"
-  CHECK (
-    ("ended_at" IS NULL AND "ended_by_id" IS NULL AND "end_reason" IS NULL)
-    OR ("ended_at" IS NOT NULL AND "end_reason" IS NOT NULL)
+-- A Supabase session outlives its account until Supabase deletes the identity, and a staff token
+-- carries its role and account id in the token itself. The request row keeps the identity until
+-- the deletion completes, so the policies ask it before they trust either claim.
+CREATE FUNCTION private.identity_deleted()
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, auth, pg_temp
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public."AccountDeletionRequest"
+    WHERE "auth_user_id" = NULLIF(auth.jwt() ->> 'sub', '')
   );
+$$;
+REVOKE ALL ON FUNCTION private.identity_deleted() FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION private.is_admin_actor()
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, auth, pg_temp
+AS $$
+  SELECT COALESCE(
+    private.current_app_role() IN ('admin', 'moderator') AND NOT private.identity_deleted(),
+    FALSE
+  );
+$$;
+
+-- The body is 20261202150000's; only the WHERE of the outer SELECT is new.
+CREATE OR REPLACE FUNCTION private.current_app_user_id()
+RETURNS TEXT
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, auth, pg_temp
+AS $$
+  SELECT COALESCE(
+    NULLIF(auth.jwt() ->> 'app_user_id', ''),
+    NULLIF(auth.jwt() -> 'app_metadata' ->> 'app_user_id', ''),
+    (
+      SELECT "id"
+      FROM public."User"
+      WHERE "auth_user_id" = NULLIF(auth.jwt() ->> 'sub', '')
+        AND (
+          jsonb_typeof(auth.jwt() -> 'amr') IS DISTINCT FROM 'array'
+          OR EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements(auth.jwt() -> 'amr') AS method
+            WHERE method ->> 'method' IS DISTINCT FROM 'password'
+          )
+          OR auth.jwt() -> 'app_metadata' ->> 'provisioned_by' = 'couturecast-ops'
+        )
+    ),
+    NULLIF(auth.jwt() ->> 'sub', '')
+  )
+  WHERE NOT private.identity_deleted();
+$$;
