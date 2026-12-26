@@ -169,6 +169,7 @@ development_status:
   # Created 2026-12-01 from the deferred-work ledger and story specs; context in epic-8-context.md.
   # Delivery order: 8-1 to 8-7, then 6-15b to 6-15e above, then 8-8 to 8-15. One PR at a time.
   # 8-16 added 2026-12-02 from a CC-8.15 TEA finding; runs after 6-15c (backlog-coord queue).
+  # 8-17 added 2026-12-26 by owner approval (App Store and Google Play require it); ready to start.
   epic-8: contexted
   8-1-email-signup-database-identity-safety: done
   8-2-ai-look-ideas-direct-openai-provider: done
@@ -186,6 +187,7 @@ development_status:
   8-14-docs-status-consistency: done
   8-15-actions-cache-budget: done
   8-16-count-plural-forms: done
+  8-17-delete-my-account: ready-for-dev
 
   # Epic 9: Closet-first styling and import
   # Created 2026-12-24 from spec-closet-first-styling.md and spec-closet-import-expansion.md.
