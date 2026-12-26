@@ -321,8 +321,6 @@ export const suggestGarmentTagsResponseSchema = z
   })
   .strict()
 
-// Optic 1.0.9 reports removal of the legacy null enum entry as a breaking
-// change. Keep the published arrays for these request fields.
 /**
  * Story CC-7.5: the tags an editor last saw. When a tag update sends them, the API compares
  * them with the stored tags inside the update transaction and answers 409
@@ -343,17 +341,13 @@ export const garmentExpectedTagsSchema = z
 
 export const updateGarmentTagsInputSchema = z
   .object({
-    category: garmentCategoryEnum.openapi({
-      enum: [...garmentCategoryEnum.options, null],
-    }),
+    category: garmentCategoryEnum,
     subtype: garmentSubtypeEnum.nullable().optional().openapi({
       description:
         'Optional subtype for the selected category. Null clears the subtype. Omission keeps a compatible subtype.',
     }),
     material: garmentMaterialEnum.nullable().optional(),
-    comfortRange: garmentComfortRangeEnum.openapi({
-      enum: [...garmentComfortRangeEnum.options, null],
-    }),
+    comfortRange: garmentComfortRangeEnum,
     expected: garmentExpectedTagsSchema.optional().openapi({
       description:
         'The tags the editor last saw. When present and the stored tags differ, the update is refused with 409 GARMENT_TAGS_CHANGED. Omitted, the update applies as before.',
@@ -786,9 +780,7 @@ export const listOutfitCapsulesQuerySchema = z
       return val
     }, z.boolean().optional()),
     garmentId: nonEmptyStringSchema.max(128).optional(),
-    comfortRange: garmentComfortRangeEnum.optional().openapi({
-      enum: [...garmentComfortRangeEnum.options, null],
-    }),
+    comfortRange: garmentComfortRangeEnum.optional(),
     // Story CC-7.12 D3: opt-in newest-saved order for the Looks tab; omitted keeps favorites
     // first, then updated_at desc.
     sort: capsuleListSortEnum.optional(),

@@ -281,7 +281,10 @@ forgotten.
   up: mobile surface first, then the flow.
 
 - **`preserveNullableEnumValues` mutates the ZodEnum's shared values array, and
-  nine nodes in the published OpenAPI document are invalid because of it.** The
+  nine nodes in the published OpenAPI document are invalid because of it.** Resolved
+  2026-12-26: the owner accepted Optic's three breaking-change reports once, and
+  `http-openapi.spec.ts` now rejects any enum that lists `null` without a nullable type.
+  Original note: The
   defect predates this branch and is documented in full at
   `packages/api-client/src/contracts/http/openapi.ts`'s docblock. The pass
   appends `null` to `schema.enum`, but the array it appends to is the ZodEnum's

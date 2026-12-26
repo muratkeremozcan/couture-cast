@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "CoutureCast HTTP API",
-    "version": "1.14.1",
+    "version": "1.14.2",
     "description": "Canonical HTTP contracts shared across API, web, mobile, and tests."
   },
   "servers": [
@@ -5945,8 +5945,7 @@
               "outerwear",
               "dress",
               "shoes",
-              "accessory",
-              null
+              "accessory"
             ]
           },
           "subtype": {
@@ -5998,8 +5997,7 @@
               "cool",
               "mild",
               "warm",
-              "hot",
-              null
+              "hot"
             ]
           },
           "expected": {
@@ -28773,8 +28771,7 @@
                 "cool",
                 "mild",
                 "warm",
-                "hot",
-                null
+                "hot"
               ]
             },
             "required": false,

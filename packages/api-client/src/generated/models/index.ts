@@ -22906,7 +22906,7 @@ export interface UpdateGarmentTagsInput {
    * @type {UpdateGarmentTagsInputCategoryEnum}
    * @memberof UpdateGarmentTagsInput
    */
-  category: UpdateGarmentTagsInputCategoryEnum | null
+  category: UpdateGarmentTagsInputCategoryEnum
   /**
    * Optional subtype for the selected category. null clears the subtype. Omission keeps a compatible subtype.
    * @type {UpdateGarmentTagsInputSubtypeEnum}
@@ -22924,7 +22924,7 @@ export interface UpdateGarmentTagsInput {
    * @type {UpdateGarmentTagsInputComfortRangeEnum}
    * @memberof UpdateGarmentTagsInput
    */
-  comfortRange: UpdateGarmentTagsInputComfortRangeEnum | null
+  comfortRange: UpdateGarmentTagsInputComfortRangeEnum
   /**
    *
    * @type {UpdateGarmentTagsInputExpected}
