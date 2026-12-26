@@ -34,6 +34,7 @@ import {
 import { calculateAge } from '@couture/utils'
 import { z } from 'zod'
 import { interactiveTransaction } from '../../prisma/prisma-client.js'
+import { postgresError } from '../../prisma/postgres-error.js'
 import { PhotoAiAttemptRegistry } from '../photo-ai/photo-ai-attempt-registry.js'
 import type { VerifiedSupabaseIdentity } from '../auth/access-token-identity.service.js'
 import { retirePreRegisteredPassword } from '../auth/pre-registered-password.js'
@@ -423,6 +424,8 @@ function extractRetryableSerializationCode(error: unknown): string | undefined {
 }
 
 function isRetryableSerializationFailure(error: unknown) {
+  // A deadlock: a garment save holds a teen's consent rows while a batch updates them.
+  if (postgresError(error)?.code === '40P01') return true
   const code = extractRetryableSerializationCode(error)
   return code === 'P2034' || code === '40001' || code?.includes('40001') === true
 }

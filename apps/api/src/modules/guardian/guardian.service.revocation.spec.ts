@@ -445,6 +445,13 @@ describe('GuardianService consent revocation', () => {
         error: { meta: { sqlstate: '40001' } },
       },
       {
+        name: 'a deadlock (40P01) in a model operation',
+        error: new Prisma.PrismaClientUnknownRequestError(
+          'QueryError(PostgresError { code: "40P01", message: "deadlock detected" })',
+          { clientVersion: '6.19.0' }
+        ),
+      },
+      {
         name: 'a bare Error whose message embeds SQLSTATE 40001',
         error: new Error('could not serialize access (40001)'),
       },
