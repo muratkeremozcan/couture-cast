@@ -15,8 +15,7 @@ import { pathToFileURL } from 'node:url'
 import { growthProblem } from './mobile-release-hold.mjs'
 
 const PLATFORMS = ['android', 'ios']
-// The artifact is named after its run's attempt.
-const ATTEMPTS = [1, 2, 3, 4, 5]
+const ARTIFACT_DAYS = 7
 
 const complete = (report) =>
   ['control', 'candidate'].every((role) => {
@@ -24,25 +23,32 @@ const complete = (report) =>
     return summary && !summary.problem
   })
 
+/** The attempt in `<platform>-memory-<attempt>`, or 0 for any other artifact. */
+const attemptOf = ({ name }, platform) =>
+  Number(new RegExp(`^${platform}-memory-(\\d+)$`).exec(name)?.[1] ?? 0)
+
 /**
  * The newest complete measurement of `main` for one platform, or null.
- * @param {{ list: (name: string) => object[], read: (artifact: object, platform: string) => object | null }} github
+ * @param {{ runs: (platform: string) => object[], artifacts: (run: object) => object[],
+ *   read: (run: object, artifact: object, platform: string) => object | null }} github
  */
 export function newestMeasurement(platform, github) {
-  const artifacts = ATTEMPTS.flatMap((attempt) =>
-    github.list(`${platform}-memory-${attempt}`)
-  )
+  const runs = github
+    .runs(platform)
     // A fork's branch can be called main as well.
     .filter(
-      ({ expired, workflow_run: run }) =>
-        !expired &&
-        run?.head_branch === 'main' &&
-        run.head_repository_id === run.repository_id
+      (run) => run.head_branch === 'main' && run.head_repository?.id === run.repository.id
     )
     .toSorted((a, b) => b.created_at.localeCompare(a.created_at))
-  for (const artifact of artifacts) {
-    const report = github.read(artifact, platform)
-    if (complete(report)) return { report, run: artifact.workflow_run.id }
+  for (const run of runs) {
+    const measurements = github
+      .artifacts(run)
+      .filter((artifact) => !artifact.expired && attemptOf(artifact, platform) > 0)
+      .toSorted((a, b) => attemptOf(b, platform) - attemptOf(a, platform))
+    for (const artifact of measurements) {
+      const report = github.read(run, artifact, platform)
+      if (complete(report)) return { report, run: run.id }
+    }
   }
   return null
 }
@@ -71,16 +77,25 @@ function gh(args) {
   return result.stdout
 }
 
+/** Every item of a paged GitHub list. */
+const pages = (endpoint, key) =>
+  JSON.parse(
+    gh(['api', '--paginate', '--slurp', `repos/{owner}/{repo}/actions/${endpoint}`])
+  ).flatMap((page) => page[key])
+
 const github = {
-  list: (name) =>
-    JSON.parse(
-      gh(['api', `repos/{owner}/{repo}/actions/artifacts?name=${name}&per_page=30`])
-    ).artifacts,
-  read(artifact, platform) {
+  runs(platform) {
+    const since = new Date(Date.now() - ARTIFACT_DAYS * 86_400_000).toISOString()
+    return pages(
+      `workflows/${platform}-native.yml/runs?branch=main&created=%3E%3D${since}&per_page=100`,
+      'workflow_runs'
+    )
+  },
+  artifacts: (run) => pages(`runs/${run.id}/artifacts?per_page=100`, 'artifacts'),
+  read(run, artifact, platform) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'nightly-memory-'))
     try {
-      const run = String(artifact.workflow_run.id)
-      gh(['run', 'download', run, '--name', artifact.name, '--dir', directory])
+      gh(['run', 'download', String(run.id), '--name', artifact.name, '--dir', directory])
       const file = path.join(directory, `memory-${platform}.json`)
       return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null
     } finally {

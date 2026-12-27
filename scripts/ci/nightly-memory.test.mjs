@@ -12,26 +12,35 @@ const incomplete = {
   control: { summary: { peakMb: 100, settledMb: 100 } },
   candidate: { summary: { problem: 'no samples' } },
 }
-/** One artifact of main; `at` orders them. */
-const artifact = (name, at, body, overrides = {}) => ({
-  name,
-  created_at: `2026-12-2${at}T04:00:00Z`,
-  expired: false,
-  body,
-  workflow_run: { id: at, head_branch: 'main', head_repository_id: 1, repository_id: 1 },
+/** One native run of main; `id` orders the runs. `memory` maps an attempt to its report. */
+const run = (platform, id, memory, overrides = {}) => ({
+  platform,
+  id,
+  created_at: `2026-12-2${id}T04:00:00Z`,
+  head_branch: 'main',
+  head_repository: { id: 1 },
+  repository: { id: 1 },
+  memory,
   ...overrides,
 })
-const verdict = (...artifacts) =>
+const verdict = (...runs) =>
   nightlyVerdict({
-    list: (name) => artifacts.filter((entry) => entry.name === name),
-    read: (entry) => entry.body,
+    runs: (platform) => runs.filter((entry) => entry.platform === platform),
+    artifacts: ({ platform, memory, expired = false }) => [
+      { name: `${platform}-upgrade-1`, expired: false },
+      ...Object.keys(memory).map((attempt) => ({
+        name: `${platform}-memory-${attempt}`,
+        expired,
+      })),
+    ],
+    read: ({ memory }, { name }) => memory[name.split('-').at(-1)],
   })
 
 describe('nightlyVerdict', () => {
   test('releases when the newest measurement of each platform is within its limit', () => {
     const result = verdict(
-      artifact('android-memory-1', 6, report(110)),
-      artifact('ios-memory-1', 6, report(120))
+      run('android', 6, { 1: report(110) }),
+      run('ios', 6, { 1: report(120) })
     )
     assert.equal(result.allowed, true)
     assert.deepEqual(result.lines, [
@@ -46,9 +55,9 @@ describe('nightlyVerdict', () => {
   ])
     test(`refuses when the newest ${platform} measurement is over its limit`, () => {
       const result = verdict(
-        artifact('android-memory-1', 5, report(100)),
-        artifact('ios-memory-1', 5, report(100)),
-        artifact(`${platform}-memory-2`, 6, report(over))
+        run('android', 5, { 1: report(100) }),
+        run('ios', 5, { 1: report(100) }),
+        run(platform, 6, { 1: report(over) })
       )
       assert.equal(result.allowed, false)
       assert.match(
@@ -59,32 +68,35 @@ describe('nightlyVerdict', () => {
 
   test('a newer passing measurement clears an older failure', () => {
     const result = verdict(
-      artifact('ios-memory-1', 5, report(130)),
-      artifact('ios-memory-1', 6, report(105))
+      run('ios', 5, { 1: report(130) }),
+      run('ios', 6, { 1: report(105) })
     )
     assert.equal(result.allowed, true)
   })
 
+  test('the last attempt of a run counts, past the ninth too', () => {
+    const attempts = { 9: report(100), 10: report(130) }
+    assert.equal(verdict(run('ios', 6, attempts)).allowed, false)
+  })
+
   test('an unfinished measurement does not hide the failure before it', () => {
     const result = verdict(
-      artifact('ios-memory-1', 5, report(130)),
-      artifact('ios-memory-1', 6, incomplete),
-      artifact('ios-memory-1', 7, null)
+      run('ios', 5, { 1: report(130) }),
+      run('ios', 6, { 1: incomplete }),
+      run('ios', 7, { 1: null }),
+      run('ios', 8, {})
     )
     assert.equal(result.allowed, false)
   })
 
   test('counts neither another branch, a fork nor an expired artifact', () => {
-    const run = { id: 7, head_branch: 'main', head_repository_id: 1, repository_id: 1 }
+    const passing = { 1: report(100) }
     const result = verdict(
-      artifact('ios-memory-1', 6, report(130)),
-      artifact('ios-memory-1', 7, report(100), {
-        workflow_run: { ...run, head_branch: 'fix' },
-      }),
-      artifact('ios-memory-1', 7, report(100), {
-        workflow_run: { ...run, head_repository_id: 2 },
-      }),
-      artifact('ios-memory-1', 7, report(100), { expired: true })
+      run('ios', 6, { 1: report(130) }),
+      run('ios', 7, passing, { head_branch: 'fix' }),
+      run('ios', 7, passing, { head_repository: { id: 2 } }),
+      run('ios', 7, passing, { head_repository: null }),
+      run('ios', 7, passing, { expired: true })
     )
     assert.equal(result.allowed, false)
   })
