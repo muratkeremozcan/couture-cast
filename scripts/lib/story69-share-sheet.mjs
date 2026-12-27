@@ -27,7 +27,7 @@ const GRADLE_RESOLUTION_RETRY = fileURLToPath(
 )
 
 /** A handoff is named by its per-share directory, which holds one `couturecast-card.png`. */
-export const SHARE_FILE_PATTERN = /^cc69-share-[a-f0-9-]+(?:~.+)?$/i
+export const SHARE_FILE_PATTERN = /^cc69-share-[a-f0-9-]+$/i
 const SHARE_PUBLIC_NAME = 'couturecast-card.png'
 export const SHARE_LEASE_MS = 30 * 60_000
 // A file written in the same second as the device clock read can read up to a second ahead.

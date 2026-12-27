@@ -21,19 +21,19 @@ export async function clearAccountFiles(owner: string): Promise<boolean> {
     return true
   }
   const files = await import('expo-file-system/legacy')
-  const ownedIn = async (directory: string | null) =>
-    directory && (await files.getInfoAsync(directory)).exists
-      ? (await files.readDirectoryAsync(directory))
-          .filter(belongsTo(owner))
-          // A forecast's name holds colons, which its file URI carries encoded.
-          .map((name) => `${directory}${encodeURIComponent(name)}`)
-      : []
-  const targets = await Promise.all([
-    ownedIn(files.documentDirectory),
-    ownedIn(files.cacheDirectory && `${files.cacheDirectory}share-cards/`),
+  const { removeShareCardsOf } = await import('./share-card-owners.js')
+  const { documentDirectory } = files
+  const names = documentDirectory
+    ? (await files.readDirectoryAsync(documentDirectory)).filter(belongsTo(owner))
+    : []
+  const removals = await Promise.allSettled([
+    ...names.map((name) =>
+      // A forecast's name holds colons, which its file URI carries encoded.
+      files.deleteAsync(`${documentDirectory}${encodeURIComponent(name)}`, {
+        idempotent: true,
+      })
+    ),
+    removeShareCardsOf(owner),
   ])
-  const removals = await Promise.allSettled(
-    targets.flat().map((uri) => files.deleteAsync(uri, { idempotent: true }))
-  )
   return removals.every(({ status }) => status === 'fulfilled')
 }

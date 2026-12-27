@@ -126,7 +126,7 @@ export const purposes = () =>
   )
 export const shareFiles = () =>
   [...boundary.files.keys()].filter((uri) =>
-    /^file:\/\/\/cache\/share-cards\/cc69-share-[a-f0-9-]+~[^/]+\/couturecast-card\.png$/.test(
+    /^file:\/\/\/cache\/share-cards\/cc69-share-[a-f0-9-]+\/couturecast-card\.png$/.test(
       uri
     )
   )

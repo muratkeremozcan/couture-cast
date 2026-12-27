@@ -26,10 +26,10 @@ import {
   nativeShareCardSavePending,
   ownsCommittedShareCardFile,
 } from './share-card-save-operations'
+import { sweepShareCardOwners } from './share-card-owners'
 import {
   deleteShareCardFile,
   SHARE_CARD_PUBLIC_NAME,
-  SHARE_CARD_SHARE_ENTRY,
   shareCardCacheDirectory,
   writeVerifiedShareCardFile,
 } from './share-card-file'
@@ -56,6 +56,7 @@ export type ShareCardShareOptions = {
 
 /** Story 6.9: the handoff file lease, by file modification time. */
 export const SHARE_CARD_SHARE_LEASE_MS = 30 * 60 * 1000
+const SHARE_ENTRY = /^cc69-share-[a-f0-9-]+$/
 const nativeCodes: readonly ShareCardNativeShareCode[] = [
   'presenter_unavailable',
   'file_invalid',
@@ -141,15 +142,15 @@ function logShareFailure(code: string) {
 /**
  * The 30-minute lease. Deletes each `cc69-share-<uuid>/` directory whose card's modification
  * time is older than the lease, or in the future, or that has no card, and never touches
- * `cc68-*` save files or the live handoff.
+ * `cc68-*` save files or the live handoff. The owner markers of cards that are gone go last.
  */
 export async function sweepExpiredShareCardFiles(now: number = Date.now()) {
   const directory = shareCardCacheDirectory()
   if (!(await FileSystem.getInfoAsync(directory)).exists) return
   for (const name of await FileSystem.readDirectoryAsync(directory)) {
-    const entry = directory + encodeURIComponent(name)
+    const entry = directory + name
     const uri = `${entry}/${SHARE_CARD_PUBLIC_NAME}`
-    if (!SHARE_CARD_SHARE_ENTRY.test(name) || liveShareCardFiles().has(uri)) continue
+    if (!SHARE_ENTRY.test(name) || liveShareCardFiles().has(uri)) continue
     const info = await FileSystem.getInfoAsync(uri)
     // A directory without its card was left by an interrupted write.
     const modified = info.exists ? info.modificationTime * 1000 : NaN
@@ -159,6 +160,7 @@ export async function sweepExpiredShareCardFiles(now: number = Date.now()) {
       now - modified >= SHARE_CARD_SHARE_LEASE_MS
     if (expired) await FileSystem.deleteAsync(entry, { idempotent: true })
   }
+  await sweepShareCardOwners(liveShareCardFiles())
 }
 
 function reviewedShareCard(

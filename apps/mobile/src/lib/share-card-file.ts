@@ -12,17 +12,15 @@ import {
   reserveShareCardFile,
 } from './share-card-save-operations'
 import { mobileApplicationUserId } from './mobile-auth'
+import { markShareCardOwner } from './share-card-owners'
 
 /**
- * Save files are `cc68-<uuid>~<member>.png`. Story 6.9 share handoff files are
- * `cc69-share-<uuid>~<member>/couturecast-card.png`, so every receiver sees the public name while the
- * directory keeps the prefix that separates the two sweeps. Story 8.17: the member's id lets a
- * deleted account's cards go without anybody else's. A card from before that has none.
+ * Save files are `cc68-<uuid>.png`. Story 6.9 share handoff files are
+ * `cc69-share-<uuid>/couturecast-card.png`, so every receiver sees the public name while the
+ * directory keeps the prefix that separates the two sweeps.
  */
 export type ShareCardFilePrefix = 'cc68' | 'cc69-share'
 export const SHARE_CARD_PUBLIC_NAME = 'couturecast-card.png'
-export const SHARE_CARD_SAVE_ENTRY = /^cc68-[a-f0-9-]+(?:~.+)?\.png$/
-export const SHARE_CARD_SHARE_ENTRY = /^cc69-share-[a-f0-9-]+(?:~.+)?$/
 
 export function shareCardCacheDirectory() {
   if (!FileSystem.cacheDirectory) throw new Error('storage')
@@ -69,13 +67,15 @@ export async function writeVerifiedShareCardFile(
   if ((await digestHex(decodeShareCardBase64(pngBase64))) !== sha256)
     throw new Error('render')
   if (!isCurrent()) throw abortError('Share card file cancelled')
-  const owned = member === null ? '' : `~${encodeURIComponent(member)}`
-  const entry = `${shareCardCacheDirectory()}${prefix}-${Crypto.randomUUID()}${owned}`
+  const directory = shareCardCacheDirectory()
+  const name = `${prefix}-${Crypto.randomUUID()}`
+  const entry = `${directory}${name}`
   const fileUri =
     prefix === 'cc68' ? `${entry}.png` : `${entry}/${SHARE_CARD_PUBLIC_NAME}`
   const releaseFile = reserveShareCardFile(fileUri)
   try {
     if (shareCardFixtureMode() === 'cache_failure') throw new Error('storage')
+    if (member !== null) await markShareCardOwner(name, member)
     await FileSystem.makeDirectoryAsync(fileUri.slice(0, fileUri.lastIndexOf('/') + 1), {
       intermediates: true,
     })

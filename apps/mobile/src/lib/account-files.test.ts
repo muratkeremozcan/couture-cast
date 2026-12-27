@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const fake = vi.hoisted(() => ({
   os: 'ios',
   names: [] as string[],
-  cards: [] as string[],
+  markers: [] as string[],
   deleted: [] as string[],
   stuck: '',
 }))
@@ -20,9 +20,9 @@ vi.mock('expo-file-system/legacy', () => ({
   documentDirectory: 'file:///documents/',
   cacheDirectory: 'file:///cache/',
   getInfoAsync: (uri: string) =>
-    Promise.resolve({ exists: !uri.endsWith('share-cards/') || fake.cards.length > 0 }),
+    Promise.resolve({ exists: !uri.endsWith('owners/') || fake.markers.length > 0 }),
   readDirectoryAsync: (uri: string) =>
-    Promise.resolve(uri.endsWith('share-cards/') ? fake.cards : fake.names),
+    Promise.resolve(uri.endsWith('owners/') ? fake.markers : fake.names),
   deleteAsync: (uri: string) => {
     fake.deleted.push(uri)
     return fake.stuck && uri.includes(fake.stuck)
@@ -35,7 +35,7 @@ import { clearAccountFiles } from './account-files'
 beforeEach(() => {
   fake.os = 'ios'
   fake.deleted = []
-  fake.cards = []
+  fake.markers = []
   fake.stuck = ''
   globalThis.localStorage.clear()
 })
@@ -58,30 +58,37 @@ const uris = (names: string[]) =>
 describe('clearAccountFiles (Story 8.17 AC14)', () => {
   it('[8.17-NAT-13] deletes one member’s files and share cards, and nobody else’s', async () => {
     fake.names = [...MINE, ...KEPT]
-    fake.cards = [
-      'cc68-0a~member-a.png',
+    fake.markers = [
+      'cc68-0a~member-a',
       'cc69-share-0b~member-a',
-      'cc68-0c~member-b.png',
+      'cc68-0c~member-b',
       'cc69-share-0d~member-ab',
-      'cc69-share-0e',
     ]
     await expect(clearAccountFiles('member-a')).resolves.toBe(true)
-    expect(fake.deleted).toEqual([
-      ...uris(MINE),
-      'file:///cache/share-cards/cc68-0a~member-a.png',
-      'file:///cache/share-cards/cc69-share-0b~member-a',
-    ])
+    expect([...fake.deleted].sort()).toEqual(
+      [
+        ...uris(MINE),
+        'file:///cache/share-cards/cc68-0a.png',
+        'file:///cache/share-cards/cc69-share-0b',
+        'file:///cache/share-card-owners/cc68-0a~member-a',
+        'file:///cache/share-card-owners/cc69-share-0b~member-a',
+      ].sort()
+    )
   })
 
   it('[8.17-NAT-21] goes past a file that will not go, and reports it', async () => {
     fake.names = MINE
-    fake.cards = ['cc68-0a~member-a.png']
-    for (const stuck of ['planner-time-slots', 'share-cards']) {
-      fake.deleted = []
-      fake.stuck = stuck
-      await expect(clearAccountFiles('member-a')).resolves.toBe(false)
-      expect(fake.deleted).toHaveLength(MINE.length + 1)
-    }
+    fake.markers = ['cc68-0a~member-a']
+    fake.stuck = 'planner-time-slots'
+    await expect(clearAccountFiles('member-a')).resolves.toBe(false)
+    expect(fake.deleted).toEqual(expect.arrayContaining(uris(MINE)))
+
+    // A card that stays keeps its marker, so the next try still knows whose it is.
+    fake.deleted = []
+    fake.stuck = 'share-cards/'
+    await expect(clearAccountFiles('member-a')).resolves.toBe(false)
+    expect(fake.deleted).toHaveLength(MINE.length + 1)
+    expect(fake.deleted.filter((uri) => uri.includes('owners/'))).toEqual([])
   })
 
   it('[8.17-NAT-14] does the same in the web build', async () => {
