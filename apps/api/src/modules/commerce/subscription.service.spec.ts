@@ -14,6 +14,7 @@ import {
   RevenueCatUnrepresentableEntitlementError,
   RevenueCatUnsupportedStoreError,
 } from './revenuecat-client.js'
+import { withOpenBilling } from '../../testing/open-member-billing.js'
 import { SubscriptionService } from './subscription.service.js'
 
 /**
@@ -72,7 +73,8 @@ function build(
     entitlements as unknown as PremiumEntitlementService,
     featureFlags as unknown as FeatureFlagsService,
     telemetry as unknown as TelemetryService,
-    revenueCat as unknown as RevenueCatClient
+    revenueCat as unknown as RevenueCatClient,
+    withOpenBilling()
   )
 
   return { service, entitlements, featureFlags, telemetry, revenueCat }
@@ -282,6 +284,7 @@ describe('refreshSubscription', () => {
 
     const first = service.refreshSubscription('user-1')
     const second = service.refreshSubscription('user-1')
+    await vi.waitFor(() => expect(ledger).toHaveBeenCalled())
     resolveLedger(null)
     await Promise.all([first, second])
 

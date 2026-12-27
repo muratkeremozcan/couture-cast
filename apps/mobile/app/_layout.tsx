@@ -45,7 +45,11 @@ import {
 import { LiveFontMountMarker } from '@/components/live-font-mount-marker'
 import { SaveFeedbackProvider } from '@/components/save-feedback'
 import { useTranslation } from 'react-i18next'
-import { getFederatedSignInStrings, getGuestPreviewStrings } from '@couture/utils'
+import {
+  getAccountDeletionStrings,
+  getFederatedSignInStrings,
+  getGuestPreviewStrings,
+} from '@couture/utils'
 import {
   activityStatusBarAvailable,
   setActivityStatusBar,
@@ -193,6 +197,13 @@ function RootLayoutNav() {
         // A session that cannot be checked throws, and the saved outfit then stays on the phone.
         await clearWidgetsIfSignedOut()
         connectWatch()
+      })
+      .catch(() => undefined)
+    // Story 8.17: a deletion whose answer was lost with the app still owes its receipt.
+    void import('../src/lib/pending-deletion.js')
+      .then(({ recoverNativeDeletion }) => recoverNativeDeletion())
+      .then((recovered) => {
+        if (recovered && !stopped) router.push('/settings-account-delete')
       })
       .catch(() => undefined)
     if (!isExpoGoAndroid)
@@ -370,6 +381,10 @@ function RootLayoutNav() {
                     <Stack.Screen
                       name="settings-account"
                       options={{ title: t('settings.profile.account') }}
+                    />
+                    <Stack.Screen
+                      name="settings-account-delete"
+                      options={{ title: getAccountDeletionStrings(i18n.language).title }}
                     />
                     <Stack.Screen
                       name="settings-premium"

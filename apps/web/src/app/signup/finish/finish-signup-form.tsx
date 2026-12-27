@@ -23,7 +23,10 @@ import { AppTopBar } from '../../components/app-top-bar'
 import { inviteGuardianFromWeb } from '../../../lib/guardian'
 import { webGuestPreviewStore } from '../../../lib/guest-preview'
 import { webGuestPreviewBirthdate } from '../../../lib/guest-preview-birthdate'
-import { destinationAfterSignIn } from '../../../lib/post-signin-destination'
+import {
+  clearSignInIntent,
+  destinationAfterSignIn,
+} from '../../../lib/post-signin-destination'
 import {
   cancelWebFederatedSignup,
   fetchWebAwaitingGuardianAccount,
@@ -140,6 +143,8 @@ export function FinishSignupForm({
   }, [phase.kind])
 
   async function continueToApp() {
+    // Story 8.17: a person who had no account has nothing to delete, so they start on Home.
+    clearSignInIntent()
     window.location.replace(await destinationAfterSignIn(fromPreview))
   }
 

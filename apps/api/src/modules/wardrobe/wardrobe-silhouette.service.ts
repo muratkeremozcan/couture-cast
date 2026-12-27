@@ -13,7 +13,7 @@ import {
   UnsupportedMediaTypeException,
   UnprocessableEntityException,
 } from '@nestjs/common'
-import { PrismaClient, type SilhouetteProfile } from '@prisma/client'
+import { PrismaClient, type Prisma, type SilhouetteProfile } from '@prisma/client'
 import {
   type CommitSilhouettePhotoInput,
   type CreateSilhouetteUploadUrlInput,
@@ -131,7 +131,20 @@ function myFormKeys(profile: SilhouetteProfile, operation: string): UploadSessio
  * session's staging key, each only when the row's ids can be trusted (see
  * `ownSessionObjectsToRemove`).
  */
-function myFormObjectsToRemove(profile: SilhouetteProfile | null): string[] {
+/**
+ * Serializes every My Form change of one member. The row itself is locked too: a commit claims
+ * its publication with a row update, so it either landed before the caller reads the row (and is
+ * seen) or waits until the caller's transaction ends.
+ */
+export async function lockSilhouetteProfile(
+  tx: Prisma.TransactionClient,
+  userId: string
+): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('silhouette_profile:' || ${userId}))`
+  await tx.$queryRaw`SELECT 1 FROM "SilhouetteProfile" WHERE user_id = ${userId} FOR UPDATE`
+}
+
+export function myFormObjectsToRemove(profile: SilhouetteProfile | null): string[] {
   if (!profile) return []
   return ownSessionObjectsToRemove({
     kind: 'silhouette',
@@ -193,7 +206,7 @@ function myFormPublicationClaim(profile: SilhouetteProfile): PublicationClaim {
  * Until when the keys of a My Form session that a commit may still be publishing must be
  * removed again and again (see `ambiguousPublicationHorizon`), or null when none is in flight.
  */
-function myFormRemovalHorizon(profile: SilhouetteProfile | null): Date | null {
+export function myFormRemovalHorizon(profile: SilhouetteProfile | null): Date | null {
   if (!profile) return null
   return ambiguousPublicationHorizon(myFormPublicationClaim(profile))
 }
@@ -425,10 +438,7 @@ export class WardrobeSilhouetteService {
     )
 
     const outcome = await interactiveTransaction(this.prisma, async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('silhouette_profile:' || ${userId}))`
-      // The row itself too: a commit claims its publication with a row update, so it either
-      // landed before this read (and is seen here) or waits until this transaction ends.
-      await tx.$queryRaw`SELECT 1 FROM "SilhouetteProfile" WHERE user_id = ${userId} FOR UPDATE`
+      await lockSilhouetteProfile(tx, userId)
 
       const existing = await tx.silhouetteProfile.findUnique({
         where: { user_id: userId },
@@ -898,10 +908,7 @@ export class WardrobeSilhouetteService {
     const expectedRevision = parseSilhouetteIfMatchHeader(ifMatchHeader, userId)
 
     const outcome = await interactiveTransaction(this.prisma, async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('silhouette_profile:' || ${userId}))`
-      // The row itself too: a commit claims its publication with a row update, so it either
-      // landed before this read (and is seen here) or waits until this transaction ends.
-      await tx.$queryRaw`SELECT 1 FROM "SilhouetteProfile" WHERE user_id = ${userId} FOR UPDATE`
+      await lockSilhouetteProfile(tx, userId)
 
       const existing = await tx.silhouetteProfile.findUnique({
         where: { user_id: userId },

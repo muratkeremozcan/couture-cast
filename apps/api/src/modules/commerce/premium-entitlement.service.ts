@@ -9,6 +9,7 @@ import {
 } from '@prisma/client'
 import { appliesRevenueCatTestStore } from '../../config/runtime-environment.js'
 import { createBaseLogger } from '../../logger/pino.config.js'
+import { eraseProcessorData } from './billing-erasure.js'
 import {
   ComplimentaryAccessService,
   type ComplimentaryAccessCheck,
@@ -232,31 +233,13 @@ export class PremiumEntitlementService {
     private readonly complimentary: Pick<ComplimentaryAccessService, 'isActive' | 'check'>
   ) {}
 
-  /**
-   * Processor-side erasure (Decision 7): account deletion must un-share what
-   * the AC 7 disclosure names — delete the RevenueCat subscriber, and the
-   * Stripe customer when a `BillingCustomer` mapping exists. No deletion flow
-   * exists in this codebase yet; the future account-deletion story owns the
-   * wiring and MAY NOT ship without calling this (Open question 5 is the
-   * binding record — grep for `eraseProcessorData` finds both).
-   *
-   * Deliberately NOT fail-open: a deletion flow must know erasure did not
-   * happen, so failures propagate to the caller. Local rows are not touched
-   * here — user deletion cascades `PremiumEntitlement`/`BillingCustomer` and
-   * `BillingEvent.user_id` goes `SetNull` by design.
-   */
-  async eraseProcessorData(userId: string): Promise<void> {
-    await this.revenueCat.deleteSubscriber(userId)
-
-    const billingCustomer = await this.prisma.billingCustomer.findUnique({
-      where: { user_id: userId },
-      select: { stripe_customer_id: true },
-    })
-    if (billingCustomer) {
-      await this.stripeBilling.deleteCustomer(billingCustomer.stripe_customer_id)
-    }
-
-    this.logger.info({ userId }, 'Processor-side billing data erased')
+  /** Processor-side erasure (Decision 7): see {@link eraseProcessorData}. */
+  eraseProcessorData(
+    db: Pick<Prisma.TransactionClient, 'billingCustomer'>,
+    userId: string
+  ): Promise<void> {
+    const { revenueCat, stripeBilling: stripe } = this
+    return eraseProcessorData({ revenueCat, stripe }, db, userId)
   }
 
   /**

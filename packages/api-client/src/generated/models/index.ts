@@ -8,6 +8,262 @@ export type FixedLengthArray<
 /**
  *
  * @export
+ * @interface AccountDeletionCodeRequiredError
+ */
+export interface AccountDeletionCodeRequiredError {
+  /**
+   *
+   * @type {AccountDeletionCodeRequiredErrorStatusCodeEnum}
+   * @memberof AccountDeletionCodeRequiredError
+   */
+  statusCode: AccountDeletionCodeRequiredErrorStatusCodeEnum
+  /**
+   *
+   * @type {AccountDeletionCodeRequiredErrorCodeEnum}
+   * @memberof AccountDeletionCodeRequiredError
+   */
+  code: AccountDeletionCodeRequiredErrorCodeEnum
+  /**
+   *
+   * @type {string}
+   * @memberof AccountDeletionCodeRequiredError
+   */
+  message: string
+}
+
+/**
+ * @export
+ */
+export const AccountDeletionCodeRequiredErrorStatusCodeEnum = {
+  NUMBER_403: 403,
+} as const
+export type AccountDeletionCodeRequiredErrorStatusCodeEnum =
+  (typeof AccountDeletionCodeRequiredErrorStatusCodeEnum)[keyof typeof AccountDeletionCodeRequiredErrorStatusCodeEnum]
+
+/**
+ * @export
+ */
+export const AccountDeletionCodeRequiredErrorCodeEnum = {
+  deletion_code_required: 'deletion_code_required',
+} as const
+export type AccountDeletionCodeRequiredErrorCodeEnum =
+  (typeof AccountDeletionCodeRequiredErrorCodeEnum)[keyof typeof AccountDeletionCodeRequiredErrorCodeEnum]
+
+/**
+ *
+ * @export
+ * @interface AccountDeletionInput
+ */
+export interface AccountDeletionInput {
+  /**
+   * A random UUID the client creates for this request and keeps private.
+   * @type {string}
+   * @memberof AccountDeletionInput
+   */
+  reference: string
+}
+/**
+ *
+ * @export
+ * @interface AccountDeletionNoticeResponse
+ */
+export interface AccountDeletionNoticeResponse {
+  /**
+   *
+   * @type {AccountDeletionNoticeResponseSubscription}
+   * @memberof AccountDeletionNoticeResponse
+   */
+  subscription: AccountDeletionNoticeResponseSubscription
+}
+/**
+ * @type AccountDeletionNoticeResponseSubscription
+ *
+ * @export
+ */
+export type AccountDeletionNoticeResponseSubscription =
+  | AccountDeletionNoticeResponseSubscriptionOneOf
+  | AccountDeletionNoticeResponseSubscriptionOneOf1
+  | AccountDeletionNoticeResponseSubscriptionOneOf2
+/**
+ *
+ * @export
+ * @interface AccountDeletionNoticeResponseSubscriptionOneOf
+ */
+export interface AccountDeletionNoticeResponseSubscriptionOneOf {
+  /**
+   *
+   * @type {AccountDeletionNoticeResponseSubscriptionOneOfKindEnum}
+   * @memberof AccountDeletionNoticeResponseSubscriptionOneOf
+   */
+  kind: AccountDeletionNoticeResponseSubscriptionOneOfKindEnum
+}
+
+/**
+ * @export
+ */
+export const AccountDeletionNoticeResponseSubscriptionOneOfKindEnum = {
+  none: 'none',
+} as const
+export type AccountDeletionNoticeResponseSubscriptionOneOfKindEnum =
+  (typeof AccountDeletionNoticeResponseSubscriptionOneOfKindEnum)[keyof typeof AccountDeletionNoticeResponseSubscriptionOneOfKindEnum]
+
+/**
+ *
+ * @export
+ * @interface AccountDeletionNoticeResponseSubscriptionOneOf1
+ */
+export interface AccountDeletionNoticeResponseSubscriptionOneOf1 {
+  /**
+   *
+   * @type {AccountDeletionNoticeResponseSubscriptionOneOf1KindEnum}
+   * @memberof AccountDeletionNoticeResponseSubscriptionOneOf1
+   */
+  kind: AccountDeletionNoticeResponseSubscriptionOneOf1KindEnum
+  /**
+   *
+   * @type {AccountDeletionNoticeResponseSubscriptionOneOf1StoreEnum}
+   * @memberof AccountDeletionNoticeResponseSubscriptionOneOf1
+   */
+  store: AccountDeletionNoticeResponseSubscriptionOneOf1StoreEnum
+}
+
+/**
+ * @export
+ */
+export const AccountDeletionNoticeResponseSubscriptionOneOf1KindEnum = {
+  store: 'store',
+} as const
+export type AccountDeletionNoticeResponseSubscriptionOneOf1KindEnum =
+  (typeof AccountDeletionNoticeResponseSubscriptionOneOf1KindEnum)[keyof typeof AccountDeletionNoticeResponseSubscriptionOneOf1KindEnum]
+
+/**
+ * @export
+ */
+export const AccountDeletionNoticeResponseSubscriptionOneOf1StoreEnum = {
+  app_store: 'app_store',
+  play_store: 'play_store',
+} as const
+export type AccountDeletionNoticeResponseSubscriptionOneOf1StoreEnum =
+  (typeof AccountDeletionNoticeResponseSubscriptionOneOf1StoreEnum)[keyof typeof AccountDeletionNoticeResponseSubscriptionOneOf1StoreEnum]
+
+/**
+ *
+ * @export
+ * @interface AccountDeletionNoticeResponseSubscriptionOneOf2
+ */
+export interface AccountDeletionNoticeResponseSubscriptionOneOf2 {
+  /**
+   *
+   * @type {AccountDeletionNoticeResponseSubscriptionOneOf2KindEnum}
+   * @memberof AccountDeletionNoticeResponseSubscriptionOneOf2
+   */
+  kind: AccountDeletionNoticeResponseSubscriptionOneOf2KindEnum
+}
+
+/**
+ * @export
+ */
+export const AccountDeletionNoticeResponseSubscriptionOneOf2KindEnum = {
+  web: 'web',
+} as const
+export type AccountDeletionNoticeResponseSubscriptionOneOf2KindEnum =
+  (typeof AccountDeletionNoticeResponseSubscriptionOneOf2KindEnum)[keyof typeof AccountDeletionNoticeResponseSubscriptionOneOf2KindEnum]
+
+/**
+ *
+ * @export
+ * @interface AccountDeletionReceiptResponse
+ */
+export interface AccountDeletionReceiptResponse {
+  /**
+   * A random UUID the client creates for this request and keeps private.
+   * @type {string}
+   * @memberof AccountDeletionReceiptResponse
+   */
+  reference: string
+  /**
+   *
+   * @type {AccountDeletionReceiptResponseStateEnum}
+   * @memberof AccountDeletionReceiptResponse
+   */
+  state: AccountDeletionReceiptResponseStateEnum
+  /**
+   *
+   * @type {string}
+   * @memberof AccountDeletionReceiptResponse
+   */
+  requestedAt: string
+  /**
+   *
+   * @type {string}
+   * @memberof AccountDeletionReceiptResponse
+   */
+  completeBy: string
+  /**
+   *
+   * @type {string}
+   * @memberof AccountDeletionReceiptResponse
+   */
+  completedAt: string | null
+}
+
+/**
+ * @export
+ */
+export const AccountDeletionReceiptResponseStateEnum = {
+  in_progress: 'in_progress',
+  held: 'held',
+  complete: 'complete',
+} as const
+export type AccountDeletionReceiptResponseStateEnum =
+  (typeof AccountDeletionReceiptResponseStateEnum)[keyof typeof AccountDeletionReceiptResponseStateEnum]
+
+/**
+ *
+ * @export
+ * @interface AccountDeletionStatusResponse
+ */
+export interface AccountDeletionStatusResponse {
+  /**
+   *
+   * @type {AccountDeletionStatusResponseStateEnum}
+   * @memberof AccountDeletionStatusResponse
+   */
+  state: AccountDeletionStatusResponseStateEnum
+  /**
+   *
+   * @type {string}
+   * @memberof AccountDeletionStatusResponse
+   */
+  requestedAt: string
+  /**
+   *
+   * @type {string}
+   * @memberof AccountDeletionStatusResponse
+   */
+  completeBy: string
+  /**
+   *
+   * @type {string}
+   * @memberof AccountDeletionStatusResponse
+   */
+  completedAt: string | null
+}
+
+/**
+ * @export
+ */
+export const AccountDeletionStatusResponseStateEnum = {
+  in_progress: 'in_progress',
+  held: 'held',
+  complete: 'complete',
+} as const
+export type AccountDeletionStatusResponseStateEnum =
+  (typeof AccountDeletionStatusResponseStateEnum)[keyof typeof AccountDeletionStatusResponseStateEnum]
+
+/**
+ *
+ * @export
  */
 export const AdvisorAction = {
   saved: 'saved',

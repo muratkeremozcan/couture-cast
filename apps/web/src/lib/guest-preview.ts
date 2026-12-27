@@ -26,6 +26,7 @@ import {
   resetBrowserAnalyticsIdentity,
 } from '../analytics/browser-analytics'
 import { createWebApiClient } from './api-client'
+import { GUEST_PREVIEW_STORAGE_KEY } from './browser-persistence'
 import { hasWebSession } from './commerce'
 import {
   hasStoredWebSession,
@@ -33,7 +34,7 @@ import {
   webSessionIdentity,
 } from './web-session'
 
-export const GUEST_PREVIEW_STORAGE_KEY = 'couturecast.guest-preview'
+export { GUEST_PREVIEW_STORAGE_KEY }
 
 export function localStorageGuestPreviewAdapter(
   storage: () => Storage = () => window.localStorage

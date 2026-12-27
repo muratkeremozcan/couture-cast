@@ -1,6 +1,6 @@
 import { calculateAge } from '@couture/utils'
 import { Inject, Injectable, Optional, UnauthorizedException } from '@nestjs/common'
-import { Prisma, PrismaClient } from '@prisma/client'
+import { Prisma, PrismaClient, type AccountDeletionRequest } from '@prisma/client'
 import { z } from 'zod'
 import type { Request } from 'express'
 import { CommunityUnavailableException } from '../community/community-availability.js'
@@ -55,6 +55,18 @@ export type VerifiedSupabaseIdentity = {
   appMetadata: Record<string, unknown>
 }
 
+/** Story 8.17: the caller of an account deletion, or the deletion their identity already has. */
+export type AccountDeletionIdentity =
+  | { kind: 'open'; request: AccountDeletionRequest }
+  | {
+      kind: 'member'
+      userId: string
+      authUserId: string
+      /** The verified address; null when only the service role's metadata names the account. */
+      address: string | null
+      codeEnteredAt: Date | null
+    }
+
 const invalidAccessToken = () => new UnauthorizedException('Invalid access token')
 
 function normalizeString(value: unknown): string | undefined {
@@ -98,24 +110,51 @@ function hasVerifiedEmailEvidence(
  * token, so its payload is only decoded here, never trusted on its own.
  */
 export function passwordOnlySession(token: string): boolean {
-  const payload = token.split('.')[1]
-  if (!payload) return false
-  let claims: unknown
-  try {
-    claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))
-  } catch {
-    return false
-  }
-  const amr =
-    claims && typeof claims === 'object' && 'amr' in claims ? claims.amr : undefined
-  if (!Array.isArray(amr)) return false
-  return amr.every(
-    (entry: unknown) =>
-      typeof entry === 'object' &&
-      entry !== null &&
-      'method' in entry &&
-      entry.method === 'password'
+  return (
+    sessionMethods(token)?.every(
+      (entry) =>
+        typeof entry === 'object' &&
+        entry !== null &&
+        'method' in entry &&
+        entry.method === 'password'
+    ) ?? false
   )
+}
+
+/** The token's claims, decoded and never verified here. */
+function decodedClaims(token: string): Record<string, unknown> {
+  const payload = token.split('.')[1]
+  if (!payload) return {}
+  try {
+    const claims: unknown = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))
+    return claims && typeof claims === 'object' ? { ...claims } : {}
+  } catch {
+    return {}
+  }
+}
+
+/** The `amr` list of a token GoTrue has already accepted; null when there is none to read. */
+function sessionMethods(token: string): unknown[] | null {
+  const { amr } = decodedClaims(token)
+  return Array.isArray(amr) ? amr : null
+}
+
+/** Story 8.17: `amr` lists a code entry as `otp` with the time in epoch seconds. */
+const emailCodeEntrySchema = z.object({
+  method: z.literal('otp'),
+  timestamp: z.number().finite(),
+})
+
+/**
+ * Story 8.17 AC3: when this session last proved its address with an emailed code, or null.
+ * Auth keeps the time across token refreshes, so refreshing a session never renews it.
+ */
+export function emailCodeEnteredAt(token: string): Date | null {
+  const times = (sessionMethods(token) ?? []).flatMap((entry) => {
+    const parsed = emailCodeEntrySchema.safeParse(entry)
+    return parsed.success ? [parsed.data.timestamp * 1000] : []
+  })
+  return times.length > 0 ? new Date(Math.max(...times)) : null
 }
 
 /**
@@ -165,6 +204,8 @@ export async function claimUnboundRow(
 export type DatabaseRead = <T>(read: () => Promise<T>) => Promise<T>
 
 const directRead: DatabaseRead = (read) => read()
+
+type DeletionReader = Pick<Prisma.TransactionClient, 'accountDeletionRequest'>
 
 @Injectable()
 export class AccessTokenIdentityService {
@@ -331,6 +372,34 @@ export class AccessTokenIdentityService {
   }
 
   /**
+   * The identity Supabase Auth reports for this token. Story 8.17 AC7: while Auth cannot answer, a
+   * token whose subject has an accepted deletion is refused all the same. The subject is not
+   * verified then, which is safe because it can only refuse; it never grants anything.
+   */
+  private async readAuthIdentity(
+    token: string,
+    supabaseUrl: string,
+    anonKey: string,
+    database: DatabaseRead = directRead,
+    db: DeletionReader = this.prisma
+  ): Promise<z.infer<typeof supabaseIdentitySchema>> {
+    try {
+      const body = await this.fetchSupabaseIdentity(token, supabaseUrl, anonKey)
+      const identity = supabaseIdentitySchema.safeParse(body)
+      if (!identity.success) throw new CommunityUnavailableException()
+      return identity.data
+    } catch (error) {
+      if (error instanceof CommunityUnavailableException)
+        await database(() =>
+          this.refuseDeletedIdentity(normalizeString(decodedClaims(token).sub), db)
+        ).catch((refusal: unknown) => {
+          throw refusal instanceof UnauthorizedException ? refusal : error
+        })
+      throw error
+    }
+  }
+
+  /**
    * Story 8.1 ownership invariant: a verified address maps to its one row only when that row
    * is bound to this Auth identity, or is still unbound and this identity claims it now.
    * A row bound to a different identity is refused, whatever the address says.
@@ -360,6 +429,7 @@ export class AccessTokenIdentityService {
     if (!row) throw invalidAccessToken()
     if (row.auth_user_id === authUserId) return row.id
     if (row.auth_user_id !== null) throw invalidAccessToken()
+    await this.refuseDeletedIdentity(authUserId)
     await retirePreRegisteredPassword(
       this.authAdmin,
       { authUserId, appMetadata },
@@ -399,18 +469,12 @@ export class AccessTokenIdentityService {
     if (!token) throw invalidAccessToken()
     if (!supabaseUrl || !anonKey) throw new CommunityUnavailableException()
 
-    const body = await this.fetchSupabaseIdentity(
-      token,
-      supabaseUrl.trim(),
-      anonKey.trim()
-    )
-    const identity = supabaseIdentitySchema.safeParse(body)
-    if (!identity.success) throw new CommunityUnavailableException()
-    if (refusesPasswordSession(token, identity.data.app_metadata ?? {}))
+    const identity = await this.readAuthIdentity(token, supabaseUrl, anonKey, database)
+    if (refusesPasswordSession(token, identity.app_metadata ?? {}))
       throw invalidAccessToken()
 
     try {
-      return await this.resolveVerifiedIdentity(identity.data, token, database)
+      return await this.resolveVerifiedIdentity(identity, token, database)
     } catch (error) {
       if (error instanceof UnauthorizedException) throw error
       throw new CommunityUnavailableException()
@@ -420,10 +484,12 @@ export class AccessTokenIdentityService {
   /**
    * Story 6.17 D3: reads the bearer's Supabase identity for the federated signup endpoints,
    * which act on the Auth user itself before any app account exists. No test-token bypass
-   * applies: only a real Auth identity with a verified address passes.
+   * applies: only a real Auth identity with a verified address passes. A caller inside a
+   * transaction passes it as `db`: a second connection may never come while it holds the first.
    */
   async readVerifiedSupabaseIdentity(
-    rawToken: string
+    rawToken: string,
+    db: DeletionReader = this.prisma
   ): Promise<VerifiedSupabaseIdentity> {
     const token = rawToken.trim()
     if (!token) throw invalidAccessToken()
@@ -431,21 +497,96 @@ export class AccessTokenIdentityService {
     const anonKey = process.env.SUPABASE_ANON_KEY?.trim()
     if (!supabaseUrl || !anonKey) throw new CommunityUnavailableException()
 
-    const body = await this.fetchSupabaseIdentity(token, supabaseUrl, anonKey)
-    const identity = supabaseIdentitySchema.safeParse(body)
-    if (!identity.success) throw new CommunityUnavailableException()
+    const identity = await this.readAuthIdentity(
+      token,
+      supabaseUrl,
+      anonKey,
+      directRead,
+      db
+    )
 
-    const authUserId = normalizeString(identity.data.id)
-    const email = z.string().trim().email().safeParse(identity.data.email)
-    if (!authUserId || !email.success || !hasVerifiedEmailEvidence(identity.data))
+    const authUserId = normalizeString(identity.id)
+    const email = z.string().trim().email().safeParse(identity.email)
+    if (!authUserId || !email.success || !hasVerifiedEmailEvidence(identity))
       throw invalidAccessToken()
-    if (refusesPasswordSession(token, identity.data.app_metadata ?? {}))
+    if (refusesPasswordSession(token, identity.app_metadata ?? {}))
       throw invalidAccessToken()
+    await this.refuseDeletedIdentity(authUserId, db)
     return {
       authUserId,
       email: email.data,
-      appMetadata: identity.data.app_metadata ?? {},
+      appMetadata: identity.app_metadata ?? {},
     }
+  }
+
+  /**
+   * Story 8.17 AC7: an identity whose account was deleted gets nothing until Supabase deletes it,
+   * even when Supabase is down and its tokens still verify. Without this, a leftover identity
+   * could claim or create the member's next account and take it along when the worker deletes it.
+   */
+  private async refuseDeletedIdentity(
+    authUserId: string | undefined,
+    db: DeletionReader = this.prisma
+  ): Promise<void> {
+    if (authUserId && (await this.openDeletion(authUserId, db)))
+      throw invalidAccessToken()
+  }
+
+  private openDeletion(authUserId: string, db: DeletionReader = this.prisma) {
+    return db.accountDeletionRequest.findUnique({
+      where: { auth_user_id: authUserId },
+    })
+  }
+
+  /**
+   * Story 8.17: who is asking to delete an account. An identity with an open deletion gets that
+   * request back, so a repeat answers like the first call. No teen consent check runs: every
+   * account may be deleted by its owner. No test-token bypass applies.
+   *
+   * It only reads: opening the deletion screen, or a refused code, changes nothing. An unbound row
+   * is not claimed here. The accepting transaction checks the binding and the address again.
+   */
+  async resolveDeletionIdentity(rawToken: string): Promise<AccountDeletionIdentity> {
+    const token = rawToken.trim()
+    if (!token) throw invalidAccessToken()
+    const supabaseUrl = process.env.SUPABASE_URL?.trim()
+    const anonKey = process.env.SUPABASE_ANON_KEY?.trim()
+    if (!supabaseUrl || !anonKey) throw new CommunityUnavailableException()
+
+    const identity = await this.readAuthIdentity(token, supabaseUrl, anonKey)
+    const authUserId = normalizeString(identity.id)
+    if (!authUserId) throw invalidAccessToken()
+    const appMetadata = identity.app_metadata ?? {}
+    if (refusesPasswordSession(token, appMetadata)) throw invalidAccessToken()
+
+    const open = await this.openDeletion(authUserId)
+    if (open) return { kind: 'open', request: open }
+
+    const codeEnteredAt = emailCodeEnteredAt(token)
+    const email = z.string().trim().email().safeParse(identity.email)
+    const address =
+      email.success && hasVerifiedEmailEvidence(identity)
+        ? email.data.toLowerCase()
+        : null
+    const named = normalizeString(appMetadata.app_user_id)
+    if (named)
+      return { kind: 'member', userId: named, authUserId, address, codeEnteredAt }
+    if (!address) throw invalidAccessToken()
+    const userId = await this.findDeletableAccount(authUserId, address)
+    return { kind: 'member', userId, authUserId, address, codeEnteredAt }
+  }
+
+  /** The one account with exactly this address, bound to this identity or to none. */
+  private async findDeletableAccount(authUserId: string, address: string) {
+    const rows = await this.prisma.user.findMany({
+      where: { email: sameAddress(address) },
+      select: { id: true, auth_user_id: true },
+      take: 2,
+    })
+    const row = rows.length === 1 ? rows[0] : undefined
+    if (!row || (row.auth_user_id !== null && row.auth_user_id !== authUserId))
+      throw invalidAccessToken()
+    return row.id
   }
 
   private async resolveVerifiedIdentity(
@@ -460,6 +601,9 @@ export class AccessTokenIdentityService {
     if (roleValue && !role) throw invalidAccessToken()
 
     const trustedAppUserId = normalizeString(appMetadata.app_user_id)
+    // This path never reads the `User` row, so a deleted staff account is refused by name.
+    if (trustedAppUserId)
+      await database(() => this.refuseDeletedIdentity(normalizeString(identity.id)))
     if (trustedAppUserId && role) {
       return { userId: trustedAppUserId, role }
     }

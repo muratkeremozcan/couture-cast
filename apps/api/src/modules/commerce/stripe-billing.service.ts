@@ -6,6 +6,7 @@ import {
   InternalServerErrorException,
   NotFoundException,
   ServiceUnavailableException,
+  UnauthorizedException,
 } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import {
@@ -19,6 +20,7 @@ import {
 import { createBaseLogger } from '../../logger/pino.config.js'
 import { FeatureFlagsService } from '../feature-flags/feature-flags.service.js'
 import { TelemetryService } from '../telemetry/telemetry.service.js'
+import { MemberBillingClosedError, withOpenMemberBilling } from './member-billing.js'
 import { PremiumEntitlementService } from './premium-entitlement.service.js'
 import { resolveStripePriceId, StripeBillingClient } from './stripe-client.js'
 
@@ -109,6 +111,8 @@ export class StripeBillingService {
         cancelUrl: `${baseUrl}/settings?checkout=cancelled`,
       })
     } catch (error) {
+      if (error instanceof MemberBillingClosedError)
+        throw new UnauthorizedException('Invalid access token')
       // The honest 500 (5.1 Decision 7 stance): a Stripe outage or a missing
       // key is a server-side failure, never a silent skip or a fake URL.
       this.logger.error({ error, userId }, 'Stripe checkout session creation failed')
@@ -152,26 +156,27 @@ export class StripeBillingService {
 
   /**
    * Create-or-reuse the Stripe customer and mirror it in `BillingCustomer`.
-   * The unique index on `user_id` makes a concurrent double-create resolve to
-   * one row; the loser's Stripe customer is orphaned but harmless (no payment
-   * method, no subscription), so no compensating delete is attempted.
+   * Story 8.17: under the member's billing lock, so two checkouts create one
+   * customer, and an account deletion either prevents it or finds the mapping.
    */
-  private async ensureBillingCustomer(userId: string): Promise<string> {
-    const existing = await this.prisma.billingCustomer.findUnique({
-      where: { user_id: userId },
-    })
-    if (existing) {
-      return existing.stripe_customer_id
-    }
+  private ensureBillingCustomer(userId: string): Promise<string> {
+    return withOpenMemberBilling(this.prisma, userId, async (tx) => {
+      const existing = await tx.billingCustomer.findUnique({
+        where: { user_id: userId },
+      })
+      if (existing) {
+        return existing.stripe_customer_id
+      }
 
-    const customerId = await this.stripe.createCustomer(userId)
-    const row = await this.prisma.billingCustomer.upsert({
-      where: { user_id: userId },
-      create: { user_id: userId, stripe_customer_id: customerId },
-      // A concurrent request won the race: keep its mapping, use its customer.
-      update: {},
+      const customerId = await this.stripe.createCustomer(userId)
+      const row = await tx.billingCustomer.upsert({
+        where: { user_id: userId },
+        create: { user_id: userId, stripe_customer_id: customerId },
+        // An operator's write may still have come first: keep its mapping.
+        update: {},
+      })
+      return row.stripe_customer_id
     })
-    return row.stripe_customer_id
   }
 
   /**

@@ -18,6 +18,7 @@ import { AlertsModule } from './modules/alerts/alerts.module'
 import { GatewayModule } from './modules/gateway/gateway.module'
 import { NotificationsModule } from './modules/notifications/notifications.module'
 import { EventsModule } from './modules/events/events.module'
+import { AccountDeletionModule } from './modules/account-deletion/account-deletion.module.js'
 import { AuthModule } from './modules/auth/auth.module'
 import { FeatureFlagsModule } from './modules/feature-flags/feature-flags.module'
 import { GuardianModule } from './modules/guardian/guardian.module'
@@ -66,6 +67,7 @@ const websocketModules = process.env.DISABLE_WEBSOCKETS === 'true' ? [] : [Gatew
     CommerceModule,
     CommunityModule,
     ShareCardsModule,
+    AccountDeletionModule,
   ],
   controllers: [AppController, ApiHealthController, HealthController, AdminController],
   providers: [

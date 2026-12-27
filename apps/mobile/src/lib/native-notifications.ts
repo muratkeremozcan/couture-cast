@@ -409,6 +409,18 @@ async function unbind(accessToken?: string) {
     await secure.deleteItemAsync(registrationKey)
   }
 }
+/**
+ * Story 8.17: the server deleted the account's push tokens with the account, so the cleanup record
+ * a failed logout removal keeps has nothing left to remove.
+ */
+export async function forgetNativeRegistration(): Promise<void> {
+  const secure = await import('expo-secure-store')
+  await Promise.allSettled(
+    [pendingKey, registrationKey, installationKey].map((key) =>
+      secure.deleteItemAsync(key)
+    )
+  )
+}
 export async function startNativeNotifications(options: {
   ready: () => boolean
   subscribeReady?: (listener: () => void) => () => void

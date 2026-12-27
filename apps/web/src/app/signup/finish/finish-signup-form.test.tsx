@@ -57,6 +57,7 @@ vi.mock('../../../lib/guardian', async (importOriginal) => ({
 }))
 const destination = vi.hoisted(() => ({ next: vi.fn() }))
 vi.mock('../../../lib/post-signin-destination', () => ({
+  clearSignInIntent: vi.fn(),
   destinationAfterSignIn: destination.next,
 }))
 vi.mock('../../../lib/guest-preview', async (importOriginal) => ({

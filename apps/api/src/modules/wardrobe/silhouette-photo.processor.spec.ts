@@ -39,6 +39,7 @@ describe('SilhouettePhotoProcessor', () => {
   const mockModerationEventCreate = vi.fn()
   const mockEventEnvelopeCreate = vi.fn()
   const mockEventEnvelopeCreateMany = vi.fn()
+  const mockQueryRaw = vi.fn()
   const mockTransaction = vi
     .fn()
     .mockImplementation((callback: (tx: PrismaClient) => Promise<unknown>) =>
@@ -64,6 +65,7 @@ describe('SilhouettePhotoProcessor', () => {
       createMany: mockEventEnvelopeCreateMany,
     },
     $transaction: mockTransaction,
+    $queryRaw: mockQueryRaw,
   } as unknown as PrismaClient
 
   const mockStorage = { download: mockDownload } as unknown as WardrobeStorage
@@ -190,8 +192,12 @@ describe('SilhouettePhotoProcessor', () => {
     mockFindUnique.mockResolvedValueOnce(processingRow('teen-1'))
     mockModerate.mockResolvedValueOnce({ outcome: 'privacy_violation' })
     mockGuardianConsentFindMany.mockResolvedValueOnce([
-      { guardian_id: 'g1', guardian: { email: 'guardian1@example.test' } },
-      { guardian_id: 'g2', guardian: { email: 'guardian2@example.test' } },
+      { guardian_id: 'g1' },
+      { guardian_id: 'g2' },
+    ])
+    mockQueryRaw.mockResolvedValueOnce([
+      { email: 'guardian1@example.test' },
+      { email: 'guardian2@example.test' },
     ])
     mockUserFindUnique.mockResolvedValueOnce({
       id: 'teen-1',
@@ -241,9 +247,7 @@ describe('SilhouettePhotoProcessor', () => {
     vi.stubEnv('GUARDIAN_CONSENT_POLICY', 'off')
     mockFindUnique.mockResolvedValueOnce(processingRow('teen-1'))
     mockModerate.mockResolvedValueOnce({ outcome: 'privacy_violation' })
-    mockGuardianConsentFindMany.mockResolvedValueOnce([
-      { guardian_id: 'g1', guardian: { email: 'guardian1@example.test' } },
-    ])
+    mockGuardianConsentFindMany.mockResolvedValueOnce([{ guardian_id: 'g1' }])
 
     await processor.process('p1', SESSION_A)
 

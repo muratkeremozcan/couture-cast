@@ -88,8 +88,9 @@ export default function PrivacyPage() {
           approval. CoutureCast no longer asks for it, and those accounts now work like
           any other. We keep the guardian records made before then: the guardian email
           address, the consent level, and the time and IP address of each approval or
-          revocation. A guardian or teen can ask us to delete them by writing to the
-          address below.
+          revocation. When the teen or the guardian deletes their account, we delete the
+          link between them and the invitations, and keep only the security record
+          described under Deleting your account.
         </p>
       </LegalSection>
 
@@ -144,13 +145,61 @@ export default function PrivacyPage() {
         </LegalList>
       </LegalSection>
 
-      {/* Story 6.13 D6: POST /api/v1/moderation/erasure-requests, 72-hour completion. */}
+      {/* Story 8.17: account-deletion.service.ts (the request) and account-deletion.processor.ts (the
+          steps). Kept: AuditLog rows, moderation history without identity (Story 6.13),
+          BillingEvent rows until their 24-month prune, and AccountDeletionRequest. */}
       <LegalSection title="Deleting your account">
         <p>
-          Write to <ContactLink /> from the email address on your account and ask for
-          deletion. We start account erasure, which removes your community posts and
-          comments and the personal details in their moderation records within 72 hours,
-          and we delete the rest of your account data by hand.
+          You can delete your account in the app or on the website: open Profile, Account,
+          then Delete account. Without the app, start at{' '}
+          <Link href="/account-deletion" className={LEGAL_INLINE_LINK_CLASS}>
+            Delete your CoutureCast account
+          </Link>
+          . You confirm with a code we send to your email address. Your account and posts
+          are out of view at once, and the full deletion finishes within 7 days, unless
+          the law requires us to keep an item longer. You cannot undo it. You get a
+          private link that shows when it is complete.
+        </p>
+        <p>
+          We delete your sign-in, name, birthdate, settings, saved places, wardrobe,
+          outfits, trips, photos, community posts, comments and reactions, guardian links
+          and invitations. If you bought Premium on the website, we delete your customer
+          record at Stripe, which ends the plan without a refund for the unused time. If
+          you subscribed through the App Store or Google Play, we cannot cancel it: the
+          store keeps charging you until you cancel there.
+        </p>
+        <p>We keep these records:</p>
+        <LegalList>
+          <li>
+            Security records of consent and account changes, to prove what was agreed and
+            when. They hold the random internal id of the deleted account, which no longer
+            points to a name or an address. Guardian consent and shopping opt-out records
+            include the IP address recorded at the time.
+          </li>
+          <li>
+            Moderation decisions and reports, without your name or account, to keep the
+            community safe. A report another person wrote keeps their words.
+          </li>
+          <li>
+            Payment events, with no link to you, for up to 24 months of bookkeeping.
+          </li>
+          <li>
+            The deletion request itself: its reference, dates and result, with no account
+            details.
+          </li>
+          <li>
+            Your random sign-in id, for one day after the deletion is complete, so a
+            session left open on a device stays closed. It is linked to no other record.
+          </li>
+          <li>
+            Analytics events already sent to PostHog, under your internal account id or a
+            keyed hash of it.
+          </li>
+        </LegalList>
+        <p>
+          If the law requires us to keep an item, that item stays until the requirement
+          ends, and the status link says the deletion is on hold. If you cannot sign in,
+          write to <ContactLink /> from the email address on your account.
         </p>
       </LegalSection>
 

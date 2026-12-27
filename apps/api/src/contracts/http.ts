@@ -428,3 +428,14 @@ export {
   type TripSummary,
   type UpdateTripPackingInput,
 } from '@couture/api-client/contracts/http'
+
+export {
+  ACCOUNT_DELETION_CODE_REQUIRED,
+  accountDeletionInputSchema,
+  accountDeletionNoticeResponseSchema,
+  accountDeletionReceiptResponseSchema,
+  accountDeletionStatusResponseSchema,
+  type AccountDeletionNoticeResponse,
+  type AccountDeletionReceiptResponse,
+  type AccountDeletionStatusResponse,
+} from '@couture/api-client/contracts/http'

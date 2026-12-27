@@ -51,6 +51,9 @@ describe('central Prisma retry guard', () => {
       .map((file) => relative(app, file))
       .sort()
     expect(callers).toEqual([
+      // Story 8.17: one RevenueCat or Stripe call under the member's billing lock. It writes the
+      // billing tables only, which run no nested PL/pgSQL, and each provider call may be repeated.
+      'src/modules/commerce/member-billing.ts',
       'src/modules/community/community-comments.outbox.ts',
       'src/modules/community/community-send-guard.ts',
       'src/modules/photo-ai/photo-ai-grant-gate.ts',

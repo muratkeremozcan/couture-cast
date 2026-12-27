@@ -29,6 +29,7 @@ vi.mock('./share-card-native-fixture', () => ({
 
 import { writeVerifiedShareCardFile } from './share-card-file'
 import { liveShareCardFiles } from './share-card-save-operations'
+import { setMobileApplicationUserId } from './mobile-auth'
 
 beforeEach(() => {
   cache.mode = 'real'
@@ -54,6 +55,33 @@ describe('verified share-card file boundary', () => {
       result.releaseFile()
     }
     expect(liveShareCardFiles()).not.toContain(result.fileUri)
+  })
+
+  it('[8.17-NAT-31] keeps the member out of the card name and in a private marker written first', async () => {
+    setMobileApplicationUserId('member-a')
+    try {
+      const save = writeVerifiedShareCardFile(card, 'cc68')
+      const share = writeVerifiedShareCardFile(card, 'cc69-share')
+      // Whoever signs in meanwhile, the card belongs to the member who asked for it.
+      setMobileApplicationUserId('member-b')
+      const files = await Promise.all([save, share])
+      for (const { releaseFile } of files) releaseFile()
+      const id = '00000000-0000-4000-8000-000000000101'
+      expect(files.map(({ fileUri }) => fileUri)).toEqual([
+        `file:///cache/share-cards/cc68-${id}.png`,
+        `file:///cache/share-cards/cc69-share-${id}/couturecast-card.png`,
+      ])
+      const written = cache.write.mock.calls.map(([uri]) => uri as string)
+      for (const [marker, { fileUri }] of [
+        [`file:///cache/share-card-owners/cc68-${id}~member-a`, files[0]] as const,
+        [`file:///cache/share-card-owners/cc69-share-${id}~member-a`, files[1]] as const,
+      ]) {
+        expect(written).toContain(marker)
+        expect(written.indexOf(marker)).toBeLessThan(written.indexOf(fileUri))
+      }
+    } finally {
+      setMobileApplicationUserId(null)
+    }
   })
 
   it('rejects a mismatched approval or already stale authority before hashing or disk access', async () => {

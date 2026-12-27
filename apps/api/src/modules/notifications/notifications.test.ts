@@ -13,7 +13,8 @@ type MockExpo = {
 }
 
 class InMemoryPushTokenRepository
-  implements Pick<PushTokenRepository, 'saveToken' | 'deleteBindings'>
+  implements
+    Pick<PushTokenRepository, 'saveToken' | 'deleteBindings' | 'findCurrentTokens'>
 {
   tokens = new Map<string, { userId: string; platform?: string }>()
   deletedTokens: string[] = []
@@ -33,6 +34,14 @@ class InMemoryPushTokenRepository
       created_at: now,
       updated_at: now,
     })
+  }
+
+  findCurrentTokens(bindings: { token: string }[]) {
+    return Promise.resolve(
+      new Set(
+        bindings.map((binding) => binding.token).filter((token) => this.tokens.has(token))
+      )
+    )
   }
 
   deleteBindings(bindings: { token: string }[]) {
@@ -154,6 +163,7 @@ describe('PushNotificationService', () => {
         )
     )
     const { repo, service } = createService({ expo: { sendPushNotificationsAsync } })
+    await repo.saveToken('user-1', 'ExponentPushToken[invalid]')
 
     const result = await service.sendBatchNotifications(
       [
@@ -289,5 +299,59 @@ describe('PushNotificationService', () => {
 
     expect(result.invalidTokens).toContain('ExponentPushToken[invalid]')
     expect(result.tickets).toHaveLength(2)
+  })
+
+  describe('a registration removed while its message waits (Story 8.17 AC7)', () => {
+    const [LEAVING, STAYING] = [
+      'ExponentPushToken[leaving]',
+      'ExponentPushToken[staying]',
+    ]
+    const binding = (token: string) => ({
+      registrationId: token,
+      ownerId: token,
+      bindingGeneration: 1,
+      token,
+    })
+    async function setup(send: (batch: ExpoPushMessage[]) => Promise<ExpoPushTicket[]>) {
+      const sendPushNotificationsAsync = vi.fn(send)
+      const { service, repo } = createService({ expo: { sendPushNotificationsAsync } })
+      for (const token of [LEAVING, STAYING]) await repo.saveToken(token, token)
+      return {
+        repo,
+        sent: () =>
+          sendPushNotificationsAsync.mock.calls.map(([batch]) =>
+            batch.map(({ to }) => to)
+          ),
+        run: () =>
+          service.sendBatchNotifications(
+            [LEAVING, STAYING].map((to) => ({ to, body: 'Hello' })),
+            [LEAVING, STAYING].map(binding)
+          ),
+      }
+    }
+    const accepted = (batch: ExpoPushMessage[]): ExpoPushTicket[] =>
+      batch.map(({ to }) => ({ status: 'ok', id: `ticket-${String(to)}` }))
+
+    it('[8.17-UNIT-45] is not sent once the registration is gone', async () => {
+      const { repo, sent, run } = await setup((batch) => Promise.resolve(accepted(batch)))
+      repo.tokens.delete(LEAVING)
+      expect(await run()).toMatchObject({
+        withdrawnTokens: [LEAVING],
+        networkFailedTokens: [],
+      })
+      expect(sent()).toEqual([[STAYING]])
+    })
+
+    it('[8.17-UNIT-46] is not retried once the registration is gone', async () => {
+      let attempts = 0
+      const { repo, sent, run } = await setup((batch) => {
+        attempts += 1
+        if (attempts > 1) return Promise.resolve(accepted(batch))
+        repo.tokens.delete(LEAVING)
+        return Promise.reject(new Error('network reset'))
+      })
+      expect(await run()).toMatchObject({ withdrawnTokens: [LEAVING] })
+      expect(sent()).toEqual([[LEAVING, STAYING], [STAYING]])
+    })
   })
 })

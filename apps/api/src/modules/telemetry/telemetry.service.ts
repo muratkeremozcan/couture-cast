@@ -89,7 +89,7 @@ import {
   type CommunityPostReportedEvent,
   type CommunityPostWithdrawnEvent,
   type CommunityChallengeParticipatedEvent,
-} from '@couture/api-client'
+} from '@couture/api-client/types/analytics-events'
 import { Injectable, Inject } from '@nestjs/common'
 import { createHmac } from 'node:crypto'
 import { PrismaClient, Prisma } from '@prisma/client'

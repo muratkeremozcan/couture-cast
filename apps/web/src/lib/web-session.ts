@@ -1,6 +1,7 @@
 'use client'
 // Story 6.5 owner: verified OTP session bridge into the existing bearer boundary.
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js'
+import { createDenialGate, onMemberDenial } from '@couture/api-client'
 import {
   userProfileResponseSchema,
   type SignupResponse,
@@ -22,7 +23,12 @@ import {
   submitWebFederatedSignup,
 } from './signup'
 import { APP_SIGNED_OUT_EVENT } from './app-history'
-import { readStorage, WEB_ACCESS_TOKEN_STORAGE_KEY } from './browser-persistence'
+import {
+  clearAccountStorage,
+  clearTabStorage,
+  readStorage,
+  WEB_ACCESS_TOKEN_STORAGE_KEY,
+} from './browser-persistence'
 import { forgetAllUploadAttempts, setUploadAttemptAccount } from './upload-attempts'
 let client: SupabaseClient | undefined
 let member: string | null = null
@@ -514,6 +520,77 @@ export async function signOutWebSession() {
     removeStoredAuthSession()
   }
 }
+
+/** Story 8.17: emails a code to the signed-in account's own address and returns that address. */
+export async function sendWebDeletionCode(): Promise<string> {
+  const auth = webSupabase().auth
+  const { data, error } = await auth.getSession()
+  const email = data.session?.user.email
+  if (error || !email)
+    throw new WebSignInError('unavailable', 'The code could not be sent.')
+  const sent = await auth.signInWithOtp({ email, options: { shouldCreateUser: false } })
+  if (sent.error) throw new WebSignInError('unavailable', 'The code could not be sent.')
+  return email
+}
+
+/** The session a deletion code opened: its bearer proves the code to the API. */
+export type WebDeletionProof = { accessToken: string; principal: string }
+
+/**
+ * Story 8.17: exchanges the code for a session of the same account. The member stays signed in
+ * throughout, so a wrong code changes nothing.
+ */
+export async function verifyWebDeletionCode(
+  email: string,
+  token: string
+): Promise<WebDeletionProof> {
+  const { data, error } = await webSupabase().auth.verifyOtp({
+    email,
+    token,
+    type: 'email',
+  })
+  if (error || !data.session)
+    throw new WebSignInError(
+      codeRejected(error) ? 'code_invalid' : 'unavailable',
+      'The code could not be verified.'
+    )
+  return { accessToken: data.session.access_token, principal: data.session.user.id }
+}
+
+/**
+ * Story 8.17: the account is gone, so this browser forgets it. Another account that signed in
+ * from another tab meanwhile keeps its session, and every other member keeps their data.
+ */
+export async function endDeletedWebSession(
+  principal: string,
+  owner: string
+): Promise<void> {
+  const stored = storedAuthPrincipal()
+  if (stored === null || stored === principal) {
+    await signOutWebSession().catch(() => undefined)
+    clearTabStorage()
+  }
+  clearAccountStorage(owner)
+}
+
+const mayRecheck = createDenialGate()
+
+/**
+ * Story 8.17 AC7: an ordinary member call was answered 401. The session is verified again at
+ * once, because the account may have been deleted from another device; a refused profile check
+ * then signs this tab out in place. A 401 for any other bearer says nothing about this member.
+ */
+function recheckDeniedSession(bearer: string) {
+  if (localSignedOut || bearer !== acceptedToken || !mayRecheck(bearer)) return
+  void webSupabase()
+    .auth.getSession()
+    .then(async ({ data, error }) => {
+      if (error || localSignedOut || bearer !== acceptedToken) return
+      await accept(data.session)
+    })
+    .catch(() => undefined)
+}
+onMemberDenial(recheckDeniedSession)
 
 /** The user id of the auth session stored for every tab, or null when none is stored. */
 function storedAuthPrincipal(): string | null {

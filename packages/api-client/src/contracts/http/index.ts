@@ -842,3 +842,15 @@ export {
   shareCardCapabilitiesResponseSchema,
   registerShareCardsContracts,
 } from './share-cards'
+export type * from './account-deletion'
+export {
+  ACCOUNT_DELETION_CODE_REQUIRED,
+  accountDeletionCodeRequiredErrorSchema,
+  accountDeletionInputSchema,
+  accountDeletionNoticeResponseSchema,
+  accountDeletionReceiptResponseSchema,
+  accountDeletionStateSchema,
+  accountDeletionStatusResponseSchema,
+  accountDeletionSubscriptionSchema,
+  registerAccountDeletionContracts,
+} from './account-deletion'

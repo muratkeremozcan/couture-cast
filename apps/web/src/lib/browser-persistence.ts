@@ -2,6 +2,8 @@
 // browsers) throws on every storage access. A bare read during render or start-up then crashed the
 // whole web app ("Application error"), landing included. Every storage read goes through here and
 // answers null where the browser refuses storage, which every caller already reads as signed out.
+import { storageKeyNames } from '@couture/api-client'
+
 export const WEB_ACCESS_TOKEN_STORAGE_KEY = 'couturecast.access-token'
 
 export function readStorage(area: 'local' | 'session', key: string): string | null {
@@ -10,6 +12,40 @@ export function readStorage(area: 'local' | 'session', key: string): string | nu
   } catch {
     return null
   }
+}
+
+const APP_STORAGE_PREFIX = 'couturecast.'
+/** Picks made before anybody signed in. No key says whose they are, so a deletion clears them. */
+export const GUEST_PREVIEW_STORAGE_KEY = 'couturecast.guest-preview'
+
+function removeKeys(
+  area: 'localStorage' | 'sessionStorage',
+  matches: (key: string) => boolean
+) {
+  try {
+    const store = window[area]
+    const keys = Array.from({ length: store.length }, (_, index) => store.key(index))
+    for (const key of keys)
+      if (key?.startsWith(APP_STORAGE_PREFIX) && matches(key)) store.removeItem(key)
+  } catch {
+    // Storage the browser refuses holds nothing.
+  }
+}
+
+/**
+ * Story 8.17: removes what the app stored in this browser for one member. Another member of a
+ * shared browser keeps their drafts, and text size and appearance belong to the browser.
+ */
+export function clearAccountStorage(owner: string): void {
+  removeKeys(
+    'localStorage',
+    (key) => key === GUEST_PREVIEW_STORAGE_KEY || storageKeyNames(key, owner)
+  )
+}
+
+/** Story 8.17: removes what this tab holds of the session that has just ended. */
+export function clearTabStorage(): void {
+  removeKeys('sessionStorage', () => true)
 }
 
 /**

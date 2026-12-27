@@ -1,3 +1,5 @@
+import { ACCOUNT_DELETION_FLOWS } from './native-account-deletion.mjs'
+
 /** Maestro process budget for flows whose declared waits stay well under it. */
 export const DEFAULT_FLOW_TIMEOUT_MS = 120_000
 // Slowest single `when: visible` check in CI run 40599341508 (API36 open-app.yaml,
@@ -303,7 +305,19 @@ const outfitOpenTimeoutMs = Math.ceil(
     FLOW_TIMEOUT_MARGIN
 )
 
+/**
+ * The account deletion journey (Story 8.17, scripts/lib/native-account-deletion.mjs). Its longest
+ * flow, request-code.yaml, declares 4 Settings openings of 17 s and 125 s of waits; 13 steps cost
+ * a condition check each.
+ */
+const accountDeletionTimeoutMs = Math.ceil(
+  (FLOW_STARTUP_MS + 4 * 17_000 + 125_000 + 13 * CONDITION_CHECK_MS) * FLOW_TIMEOUT_MARGIN
+)
+
 const flowTimeouts = {
+  ...Object.fromEntries(
+    ACCOUNT_DELETION_FLOWS.map((flow) => [flow, accountDeletionTimeoutMs])
+  ),
   ...Object.fromEntries(
     OUTFIT_POSITION_ONLY_FLOWS.map((flow) => [flow, outfitPositionTimeoutMs])
   ),

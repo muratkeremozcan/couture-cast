@@ -1,3 +1,4 @@
+import { reportMemberDenial } from '@couture/api-client'
 import {
   userProfileResponseSchema,
   userPreferencesResponseSchema,
@@ -19,10 +20,12 @@ async function readErrorMessage(response: Response) {
 export async function getUserProfileFromMobile(
   fetchImpl: typeof fetch = fetch
 ): Promise<UserProfileResponse> {
+  const authorization = `Bearer ${(await resolveMobileAccessToken()) ?? ''}`
   const response = await fetchImpl(`${resolveMobileApiBaseUrl()}/api/v1/user/profile`, {
     method: 'GET',
-    headers: { Authorization: `Bearer ${(await resolveMobileAccessToken()) ?? ''}` },
+    headers: { Authorization: authorization },
   })
+  reportMemberDenial(response.status, authorization)
 
   if (!response.ok) {
     throw new Error(await readErrorMessage(response))

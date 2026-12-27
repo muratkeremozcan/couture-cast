@@ -18,6 +18,7 @@ import {
   MOBILE_PACKAGE,
   assertLegApi,
   buildEnv,
+  accountDeletionCommands,
   deviceCommands,
   harnessArgs,
   installedVersion,
@@ -232,6 +233,21 @@ describe('android-live-font legs', () => {
     ])
     assert.equal(args.length, 4)
     assert.match(args.at(-1), / --build debug --screens home .* --label sdk55-debug /)
+  })
+
+  // Learning path Step 129: Delete my account.
+  // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-129-delete-my-account
+  test('only the debug Settings leg deletes its account, after the proof', () => {
+    for (const { build, screen } of LIVE_FONT_LEGS)
+      assert.deepEqual(
+        argsOf(accountDeletionCommands(leg(build, screen))),
+        build === 'debug' && screen === 'settings'
+          ? [
+              'scripts/run-story68-native.mjs open --platform android --device emulator-5554',
+              'scripts/run-story68-native.mjs delete-account --platform android --device emulator-5554',
+            ]
+          : []
+      )
   })
 
   test('the leg stops at the first failing command with its status', () => {

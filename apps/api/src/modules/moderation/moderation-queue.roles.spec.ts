@@ -22,6 +22,7 @@ function service(
           options.users ?? [{ id: 'db-user-1', auth_user_id: 'auth-2' }]
         ),
     },
+    accountDeletionRequest: { findUnique: vi.fn().mockResolvedValue(null) },
     userProfile: {
       findUnique: vi.fn().mockResolvedValue({
         birthdate:

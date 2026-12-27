@@ -1,7 +1,6 @@
 // Learning path Step 54: Complimentary full access.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-54-complimentary-full-access
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { PrismaClient } from '@prisma/client'
 import { ConflictException, ServiceUnavailableException } from '@nestjs/common'
 import {
   COMMERCE_SUBSCRIPTION_DISABLED_MESSAGE,
@@ -12,6 +11,7 @@ import type { FeatureFlagsService } from '../feature-flags/feature-flags.service
 import type { TelemetryService } from '../telemetry/telemetry.service.js'
 import type { PremiumEntitlementService } from './premium-entitlement.service.js'
 import { FakeStripeBillingClient } from './stripe-client.js'
+import { withOpenBilling } from '../../testing/open-member-billing.js'
 import { StripeBillingService } from './stripe-billing.service.js'
 
 /**
@@ -30,7 +30,7 @@ describe('StripeBillingService for a complimentary member', () => {
   }
   const telemetry = { captureEvent: vi.fn() }
   const billingCustomer = { findUnique: vi.fn(), upsert: vi.fn(), create: vi.fn() }
-  const prisma = { billingCustomer } as unknown as PrismaClient
+  const prisma = withOpenBilling({ billingCustomer })
   let stripeClient: FakeStripeBillingClient
   let service: StripeBillingService
 

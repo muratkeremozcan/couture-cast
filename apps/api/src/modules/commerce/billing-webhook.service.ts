@@ -44,6 +44,11 @@ import {
 } from './premium-entitlement.service.js'
 import { RevenueCatClient } from './revenuecat-client.js'
 import { STRIPE_API_VERSION } from './stripe-client.js'
+import {
+  closeForward,
+  MemberBillingClosedError,
+  withOpenMemberBilling,
+} from './member-billing.js'
 import { SubscriptionService } from './subscription.service.js'
 
 /**
@@ -243,7 +248,8 @@ function stripeMetadataValue(object: StripeEventObject, key: string): string | n
 
 export function projectStripeEventPayload(
   event: Stripe.Event,
-  fetchToken: string | null
+  fetchToken: string | null,
+  unowned = false
 ): BillingEventPayloadProjection {
   const object = stripeEventObject(event)
   const cancellationDetails = object.cancellation_details as
@@ -263,9 +269,13 @@ export function projectStripeEventPayload(
     environment: typeof event.livemode === 'boolean' ? String(event.livemode) : null,
     fetchToken,
     cancelAtPeriodEnd: stripeCancelAtPeriodEnd(event, object),
-    stripeSubscriptionId: event.type.startsWith('customer.subscription.')
-      ? asString(object.id)
-      : null,
+    // Story 8.17: an event that belongs to no open account is stored without its subscription.
+    // Stripe sends one when a deleted member's customer goes, and it can name them by nothing
+    // but the customer.
+    stripeSubscriptionId:
+      !unowned && event.type.startsWith('customer.subscription.')
+        ? asString(object.id)
+        : null,
   }
 }
 
@@ -514,7 +524,8 @@ export class BillingWebhookService {
           product_id: stripePriceLookupKey(stripeEventObject(event)),
           payload: projectStripeEventPayload(
             event,
-            forwardDue ? subject.subscriptionId : null
+            forwardDue ? subject.subscriptionId : null,
+            subject.userId === null
           ) as unknown as Prisma.InputJsonValue,
           occurred_at: new Date(event.created * 1000),
           forward_due: forwardDue,
@@ -562,18 +573,14 @@ export class BillingWebhookService {
 
     let userId: string | null = null
     if (claimedUserId) {
-      const user = await this.prisma.user.findUnique({
-        where: { id: claimedUserId },
-        select: { id: true },
-      })
-      userId = user?.id ?? null
+      userId = await this.resolveLocalUserId(claimedUserId)
     }
     if (userId === null && customerId) {
       const billingCustomer = await this.prisma.billingCustomer.findUnique({
         where: { stripe_customer_id: customerId },
         select: { user_id: true },
       })
-      userId = billingCustomer?.user_id ?? null
+      userId = await this.resolveLocalUserId(billingCustomer?.user_id ?? null)
     }
 
     // checkout.session.completed carries the subscription as a field; on
@@ -598,17 +605,25 @@ export class BillingWebhookService {
     stripeSubscriptionId: string
   ): Promise<boolean> {
     try {
-      await this.revenueCat.forwardStripeSubscription(userId, stripeSubscriptionId)
-      await this.prisma.billingEvent.update({
-        where: { id: billingEventId },
-        data: {
-          forwarded_at: new Date(),
-          forward_attempts: { increment: 1 },
-          forward_last_error: null,
-        },
+      // Story 8.17: under the member's billing lock, so an account deletion that is erasing them
+      // waits for this forward, and a forward that comes after the erasure finds the account closed.
+      await withOpenMemberBilling(this.prisma, userId, async (tx) => {
+        await this.revenueCat.forwardStripeSubscription(userId, stripeSubscriptionId)
+        await tx.billingEvent.update({
+          where: { id: billingEventId },
+          data: {
+            forwarded_at: new Date(),
+            forward_attempts: { increment: 1 },
+            forward_last_error: null,
+          },
+        })
       })
       return true
     } catch (error: unknown) {
+      if (error instanceof MemberBillingClosedError) {
+        await closeForward(this.prisma, billingEventId)
+        return false
+      }
       const message = error instanceof Error ? error.message : String(error)
       this.logger.warn(
         { billingEventId, error: message },
@@ -878,16 +893,22 @@ export class BillingWebhookService {
     return existing !== null
   }
 
-  /** `app_user_id` = our User.id (Decision 1); unknown or anonymous ids → null. */
+  /**
+   * `app_user_id` = our User.id (Decision 1); unknown or anonymous ids → null.
+   *
+   * Null too for a member whose account is being deleted (Story 8.17): a late
+   * event is recorded without a member and never forwarded, because a forward would recreate the
+   * RevenueCat customer the deletion removes.
+   */
   private async resolveLocalUserId(appUserId: string | null): Promise<string | null> {
     if (appUserId === null) {
       return null
     }
     const user = await this.prisma.user.findUnique({
       where: { id: appUserId },
-      select: { id: true },
+      select: { id: true, account_deletion_request: { select: { id: true } } },
     })
-    return user?.id ?? null
+    return user && !user.account_deletion_request ? user.id : null
   }
 
   private async firstLocalUserId(appUserIds: readonly string[]): Promise<string | null> {

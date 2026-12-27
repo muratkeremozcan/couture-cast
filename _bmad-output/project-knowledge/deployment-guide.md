@@ -1576,7 +1576,7 @@ A plain Postgres image does not show this, so a migration that changes roles has
 **Account erasure.** An admin starts it with `POST /api/v1/moderation/erasure-requests` on a request received through support.
 Identity leaves moderation records in that transaction, and the community sweep deletes the member's purged post rows and stamps `completed_at` within 72 hours.
 `moderation_erasure_overdue` logs a count when a request passes that.
-It covers community and moderation data only: no member self-service exists, and the account-deletion story owns the `User` row, wardrobe and billing.
+It covers community and moderation data only. A member who deletes their own account (Story 8.17, below) runs the same erasure as the first part of it.
 
 `moderation_history_enabled` defaults off, and gates both routes, the console controls and the alert prune.
 The erasure extension has no flag, because it is a privacy duty on the established path.
@@ -1675,6 +1675,94 @@ owner and existing primary's measured capabilities, then restart the assigned pr
 configuration is corrected. This startup preflight does not automatically enable dispatch later.
 No guard/pool/privacy limit may be weakened to clear readiness. Preserve original overdue work
 and eligibility clocks for the required recovery proof; a readiness log establishes no acceptance.
+
+## Story 8.17 account deletion
+
+A member deletes their account under Profile, Account, Delete account, on web and mobile. The public
+page `/account-deletion` leads to the same screen without the app. No flag hides it. Three migrations
+ship with it:
+
+- `20261226150000_account_deletion_request` adds the request table and a private list of revoked Auth
+  ids. Row policies now deny an identity on either, staff roles included.
+- `20261226150100_account_deletion_references` drops the `AuditLog.user_id` foreign key, keeps every
+  audit row and its immutability triggers, and swaps three sponsorship constraints.
+- `20261226150200_validate_sponsorship_references` checks the existing rows while members keep reading
+  and writing.
+
+Each one gives up after waiting 3 seconds for a lock and changes nothing. The deploy then stops with
+`55P03` or `lock timeout` and the name of the migration. At a quieter time, mark that one as rolled
+back and deploy again, against the same database. The migrations before it stay applied:
+
+```sh
+npx prisma migrate resolve --rolled-back <migration name> --schema packages/db/prisma/schema.prisma
+npx prisma migrate deploy --schema packages/db/prisma/schema.prisma
+```
+
+The API hides the account in one transaction and deletes the Supabase identity. The hosted wardrobe
+worker does the rest in its 15-minute `account-deletion` task, one saved step at a time:
+
+| Step       | Work                                                             | Usual wait                 |
+| ---------- | ---------------------------------------------------------------- | -------------------------- |
+| `identity` | Delete the Supabase Auth user                                    | None                       |
+| `billing`  | Delete the RevenueCat subscriber and the Stripe customer         | None                       |
+| `content`  | Queue every photo for deletion, then delete the member's rows    | None                       |
+| `storage`  | Wait for the community sweep, the outbox and late signed uploads | About 72 hours             |
+| `account`  | Delete the `User` row and complete the request                   | None, or until a hold ends |
+
+### Operator steps after the merge
+
+1. Give `couture-cast/wardrobe-worker` the two billing secrets the API already has:
+   `STRIPE_SECRET_KEY` and `REVENUECAT_SECRET_API_KEY`. A restricted Stripe key needs write access to
+   Customers, which includes the search for a member's customers. Until then the worker logs
+   `account_deletion_billing_not_configured` at start, and every deletion waits at the `billing` step.
+2. After the worker restarts, confirm that line is gone and that `account_deletion_run_completed`
+   appears within 20 minutes.
+3. In the Play Console, open App content, Data safety. Answer yes to account creation, choose email
+   and Google sign-in, and enter `https://couture-cast-web.vercel.app/account-deletion` as the
+   account deletion link. Say that members can ask for their data to be deleted, and submit the form.
+4. In App Store Connect, name the path in the review notes: Profile, Account, Delete account.
+5. In Supabase, open Authentication, Sessions, and confirm that access tokens live for 1 hour
+   (`supabase/config.toml` sets 3600 seconds). A finished deletion keeps refusing its Auth id for 24
+   hours (`RevokedAuthIdentity`, tied to no account and no request) and then drops it, so a token
+   must never live longer than that.
+
+### Runbook: a stuck, overdue or held deletion
+
+Read the open requests first. They name no address, and `reference` is the member's private link.
+
+```sql
+SELECT id, step, state, attempts, last_error_class, next_attempt_at, requested_at, complete_by
+FROM "AccountDeletionRequest" WHERE completed_at IS NULL ORDER BY requested_at;
+```
+
+- **`account_deletion_stuck`** logs from the fifth failure of one step. `last_error_class` names the
+  error. Fix the cause and wait: the worker retries by itself, at most 12 hours apart. To retry on the
+  next run, set `next_attempt_at = now()` on that one row. Never change `step`: each step proves the
+  work of the one before it.
+  - `identity`: check `SUPABASE_SERVICE_ROLE_KEY` and Supabase Auth status. The API already refuses the
+    identity, so the member stays signed out.
+  - `billing`: check the two secrets above and the Stripe and RevenueCat status pages. One operation
+    per member runs at a time, so this step waits for a payment call in progress.
+    A second erasure runs at the `account` step and finds a Stripe customer that a checkout created
+    without saving it.
+  - `content` or `storage`: check database and Supabase Storage health, then the
+    `wardrobe-deletion-drain` task. `ObjectRemovalFailedError` means a photo could not be removed; its
+    row in `WardrobeObjectDeletion` has the `last_error`.
+- **`account_deletion_run_cut_short`** means a run used its 8 minutes. The requests left over go first
+  on the next run, from the step or the page they reached. Seen on every run, it points to a slow provider or a large backlog.
+- **`account_deletion_overdue`** logs a count of requests that are older than 7 days and not held.
+  Requests that wait add no attempt, so look at the `storage` step first: the community sweep
+  (`moderation_erasure_overdue`) or an undrained `WardrobeObjectDeletion` row holds it.
+- **`held`** means a garment under legal hold is all that is left. Do nothing until the hold ends.
+  Releasing it starts the normal purge, and the worker then finishes the deletion.
+- **A member who lost the status link** cannot be found by address, because the address is erased.
+  Tell them when a deletion finishes: at most 7 days after they asked, unless an item is on hold.
+- **A push that arrives after the deletion** was already accepted by Expo when the member confirmed.
+  The API reads the registration again right before each send and each retry. A gap of milliseconds
+  stays open between that read and the call to Expo, also when a phone moves to another member, and
+  Expo offers no way to call back a message it has accepted.
+- **Redis is not cleaned by hand.** Queue jobs name an event, garment, profile, post or comment, never
+  a member. The one key with a member's id is the saved forecast, which expires after 15 minutes.
 
 ## Story 6.14 complimentary access
 

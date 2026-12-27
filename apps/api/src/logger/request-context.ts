@@ -46,6 +46,9 @@ const REQUEST_ID_HEADER = 'x-request-id'
 const requestContextStorage = new AsyncLocalStorage<RequestContext>()
 export const LOOK_IDEAS_ROUTE = '/api/v1/personalization/look-ideas'
 
+/** Story 8.17: no log line, telemetry row or trace may tie a member to their deletion. */
+export const ACCOUNT_DELETION_ROUTE = '/api/v1/account/deletion'
+
 export const PHOTO_AI_CONSENT_ROUTE = '/api/v1/privacy/photo-ai-consent'
 
 export function normalizedRequestRoute(path: string | undefined) {
@@ -57,6 +60,8 @@ export function isPrivateAccountRoute(path: string | undefined): boolean {
   return (
     normalized === LOOK_IDEAS_ROUTE ||
     normalized === RITUAL_WEATHER_PATH ||
+    normalized === ACCOUNT_DELETION_ROUTE ||
+    normalized === `${ACCOUNT_DELETION_ROUTE}/status` ||
     normalized === PHOTO_AI_CONSENT_ROUTE ||
     normalized === `${PHOTO_AI_CONSENT_ROUTE}/revoke` ||
     normalized === CLOSET_INSIGHTS_PATH ||

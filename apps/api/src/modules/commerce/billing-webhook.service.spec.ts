@@ -122,6 +122,14 @@ describe('payload projection (5.2-API-012): allowlist strips a maximal fixture',
     })
   })
 
+  it('[8.17-UNIT-42] keeps no subscription id for an event that belongs to no open account', () => {
+    const event = {
+      type: 'customer.subscription.deleted',
+      data: { object: { id: 'sub_123', metadata: { userId: 'gone' } } },
+    } as unknown as Stripe.Event
+    expect(projectStripeEventPayload(event, null, true).stripeSubscriptionId).toBeNull()
+  })
+
   describe('cancelAtPeriodEnd (Story CC-8.5 AC3, spec Decision 3)', () => {
     function subscriptionEvent(
       object: Record<string, unknown>,

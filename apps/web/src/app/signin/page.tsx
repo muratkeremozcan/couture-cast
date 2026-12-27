@@ -9,6 +9,7 @@ import {
   type FederatedSignInStrings,
 } from '@couture/utils'
 import { getI18n } from '../../i18n'
+import { rememberSignInIntent } from '../../lib/post-signin-destination'
 import { AppPage, APP_MAIN_CLASS } from '../components/app-page'
 import { AppTopBar } from '../components/app-top-bar'
 import { GoogleSignInButton, SignInDivider } from '../components/google-sign-in-button'
@@ -37,6 +38,7 @@ export default function SignInPage() {
   const googleStrings = getFederatedSignInStrings(i18n.language)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
+    rememberSignInIntent(params)
     setFromPreview(parsePreviewFrom(params.get('from')) !== null)
     const outcome = googleOutcomeKey(params.get('google'))
     if (outcome) setGoogleMessage(outcome)

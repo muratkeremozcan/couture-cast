@@ -1,0 +1,33 @@
+# Learning path Step 129: Delete my account.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-129-delete-my-account
+# Story 8.17 AC14, step 3 of 4: the same address signs up again at once.
+appId: ${MAESTRO_APP_ID}
+---
+- scrollUntilVisible:
+    element:
+      id: 'home-create-account'
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: 'home-create-account'
+- extendedWaitUntil:
+    visible:
+      id: 'signup-email-input'
+    timeout: 15000
+- tapOn:
+    id: 'signup-email-input'
+- inputText: ${MAESTRO_EMAIL}
+- hideKeyboard:
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: 'signup-submit'
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: 'signup-submit'
+- extendedWaitUntil:
+    visible:
+      id: 'signup-code-input'
+    timeout: 30000
+    label: 'The signup code went out'

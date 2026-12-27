@@ -1,0 +1,42 @@
+# Learning path Step 129: Delete my account.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-129-delete-my-account
+# Story 8.17 AC14, step 4 of 4: the address has no account, so the finish step asks for a birthdate
+# and creates a new, empty one. Home then asks a new member for a city.
+appId: ${MAESTRO_APP_ID}
+---
+- tapOn:
+    id: 'signup-code-input'
+- inputText: ${MAESTRO_OTP}
+- hideKeyboard:
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: 'signup-submit'
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: 'signup-submit'
+- extendedWaitUntil:
+    visible:
+      id: 'finish-signup-birthdate'
+    timeout: 45000
+    label: 'The deleted address has no account'
+- tapOn:
+    id: 'finish-signup-birthdate'
+- inputText: ${MAESTRO_BIRTHDATE}
+- hideKeyboard:
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: 'finish-signup-create'
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: 'finish-signup-create'
+- extendedWaitUntil:
+    visible:
+      id: 'home-set-city'
+    timeout: 45000
+    label: 'Home shows a new, empty account'
+- assertNotVisible:
+    id: 'home-signed-out-welcome'

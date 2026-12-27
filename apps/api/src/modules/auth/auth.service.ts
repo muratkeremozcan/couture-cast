@@ -239,8 +239,12 @@ export class AuthService {
   }
 
   /** Inside the lock: the identity must still exist and still own the same address. */
-  private async rereadIdentity(token: string, first: VerifiedSupabaseIdentity) {
-    const again = await this.identityService.readVerifiedSupabaseIdentity(token)
+  private async rereadIdentity(
+    tx: Prisma.TransactionClient,
+    token: string,
+    first: VerifiedSupabaseIdentity
+  ) {
+    const again = await this.identityService.readVerifiedSupabaseIdentity(token, tx)
     if (
       again.authUserId !== first.authUserId ||
       again.email.toLowerCase() !== first.email.toLowerCase()
@@ -274,7 +278,7 @@ export class AuthService {
       this.prisma,
       async (tx) => {
         await lockAddress(tx, normalized)
-        await this.rereadIdentity(token, identity)
+        await this.rereadIdentity(tx, token, identity)
         const row = await this.ownedAddressRow(tx, identity)
         if (row?.profile?.birthdate) throw accountConflict()
 

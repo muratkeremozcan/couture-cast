@@ -22,6 +22,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
+import { runAccountDeletionJourney } from './lib/native-account-deletion.mjs'
 import {
   iosAppContainerReader,
   story68FocusObservationHandler,
@@ -734,27 +735,57 @@ async function signin() {
     { MAESTRO_EMAIL: account.email },
     account.email
   )
+  const code = await freshOwnedCode(account.email, since)
+  maestro('maestro/story65/signin-verify.yaml', { MAESTRO_OTP: code }, code)
+  maestro('maestro/story65/open-app.yaml')
+  console.log('Genuine owned account signed in through product UI.')
+}
+/** The code the owned Auth proxy issued for `email` after `since`. */
+async function freshOwnedCode(email, since) {
   const file = path.join(
     read('auth-harness.json').otpDir,
-    createHash('sha256').update(account.email).digest('hex') + '.json'
+    createHash('sha256').update(email).digest('hex') + '.json'
   )
-  let code
   for (let attempt = 0; attempt < 60; attempt++) {
     try {
       const value = JSON.parse(fs.readFileSync(file))
-      if (value.issuedAt >= since && /^\d{6,10}$/.test(value.code)) {
-        code = value.code
-        break
-      }
+      if (value.issuedAt >= since && /^\d{6,10}$/.test(value.code)) return value.code
     } catch {
       // The owned proxy has not written a fresh code yet.
     }
     await new Promise((resolve) => setTimeout(resolve, 500))
   }
-  if (!code) throw new Error('owned_fresh_otp_timeout')
-  maestro('maestro/story65/signin-verify.yaml', { MAESTRO_OTP: code }, code)
-  maestro('maestro/story65/open-app.yaml')
-  console.log('Genuine owned account signed in through product UI.')
+  throw new Error('owned_fresh_otp_timeout')
+}
+/** Story 8.17 AC17: the signed-in owned account deletes itself, then its address signs up again. */
+async function deleteAccount() {
+  activeLocale = 'en-US'
+  const label = option('account') ?? 'cc68-primary'
+  const account = read('fixtures.json').identities.find((row) => row.label === label)
+  if (!account || account.pending) throw new Error('ready_owned_identity_required')
+  // Loaded here, because the other commands run before the dependencies are installed.
+  const { default: pg } = await import('pg')
+  const client = new pg.Client({ connectionString: ownedEnv().DATABASE_URL })
+  await client.connect()
+  try {
+    await runAccountDeletionJourney({
+      account,
+      maestro,
+      freshCode: freshOwnedCode,
+      query: async (text, values) => (await client.query(text, values)).rows,
+      // The recorded Auth user is gone; cleanup finds the one the new signup creates by address.
+      onDeleted: () =>
+        privateJson(
+          'created-identities.json',
+          read('created-identities.json').map((row) =>
+            row.email === account.email ? { ...row, authUserId: undefined } : row
+          )
+        ),
+    })
+  } finally {
+    await client.end()
+  }
+  console.log('The owned account deleted itself and its address signed up again.')
 }
 function rapidWatermarkFlow(signal, control) {
   const started = Date.now()
@@ -1538,6 +1569,8 @@ if (command === 'prebuild') {
   }
 } else if (command === 'signin') {
   await signin()
+} else if (command === 'delete-account') {
+  await deleteAccount()
 } else if (command === 'flow') {
   const flow = option('flow') ?? 'share-card-export'
   if (!/^[a-z-]+$/.test(flow)) throw new Error('flow_name_required')

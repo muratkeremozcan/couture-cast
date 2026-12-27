@@ -10,6 +10,11 @@ import { FixtureGarmentTaggingEngine } from '../modules/wardrobe/fixture-garment
 import type { GarmentTaggingEngine } from '../modules/wardrobe/garment-tagging.engine'
 import { ManualGarmentTaggingEngine } from '../modules/wardrobe/manual-garment-tagging.engine'
 import { invalidateRitualCacheForUser } from '../modules/personalization/ritual-cache'
+import {
+  AccountDeletionProcessor,
+  type AccountDeletionDeps,
+} from '../modules/account-deletion/account-deletion.processor'
+import { SupabaseAuthAdmin } from '../modules/auth/supabase-auth-admin'
 import { WardrobeRetentionService } from '../modules/wardrobe/wardrobe-retention.service'
 import { AffiliateCatalogValidationService } from '../modules/commerce/affiliate-catalog-validation.service'
 import { CommerceRepository } from '../modules/commerce/commerce.repository'
@@ -187,8 +192,48 @@ export function createPaletteAnalysisEngine(): PaletteAnalysisEngine {
 }
 
 /**
+ * Story 8.17: without these two secrets every account deletion waits at its billing step. The
+ * worker still starts, because photo processing does not need them.
+ */
+export function missingBillingSecrets(
+  env: Readonly<NodeJS.ProcessEnv> = process.env
+): string[] {
+  if (allowsTestOnlySecrets()) return []
+  return ['STRIPE_SECRET_KEY', 'REVENUECAT_SECRET_API_KEY'].filter(
+    (name) => !env[name]?.trim()
+  )
+}
+
+/**
+ * The billing erasure of an account deletion, loaded when a deletion reaches that step. The Stripe
+ * SDK costs this 512 MB worker several megabytes, and most copies never delete an account. The
+ * launcher's `--self-test` calls this too, so an image without the SDK fails at build.
+ */
+export async function loadBillingErasure(): Promise<
+  AccountDeletionDeps['billing']['eraseProcessorData']
+> {
+  const [{ eraseProcessorData }, { resolveRevenueCatClient }, { resolveStripeClient }] =
+    await Promise.all([
+      import('../modules/commerce/billing-erasure.js'),
+      import('../modules/commerce/revenuecat-client.js'),
+      import('../modules/commerce/stripe-client.js'),
+    ])
+  const processors = {
+    revenueCat: resolveRevenueCatClient(),
+    stripe: resolveStripeClient(),
+  }
+  return (db, userId) => eraseProcessorData(processors, db, userId)
+}
+
+function warnWithoutBillingSecrets(): void {
+  const missing = missingBillingSecrets()
+  if (missing.length > 0)
+    logger.error({ missing }, 'account_deletion_billing_not_configured')
+}
+
+/**
  * The wardrobe maintenance loop (`WARDROBE_MAINTENANCE_ENABLED=true`): the retention purge hourly,
- * the deletion drain every 15 minutes and the weekly affiliate catalog validation (Story 8.4), in
+ * the deletion drain and the account deletions (Story 8.17) every 15 minutes and the weekly affiliate catalog validation (Story 8.4), in
  * this process, under a Redis lock per tick
  * ({@link WardrobeMaintenanceLoop}). It consumes no BullMQ queue. Hand-wired like the general
  * worker (Nest DI does not work under tsx).
@@ -233,16 +278,30 @@ async function startWardrobeMaintenance(
     }
   )
 
+  const storage = new SupabaseWardrobeStorageAdapter()
+  const retention = new WardrobeRetentionService(
+    prisma,
+    storage,
+    {
+      invalidateUserCache: (userId: string) =>
+        invalidateRitualCacheForUser(maintenanceRedis, userId),
+    },
+    { garment: garmentHandoff, silhouette: silhouetteHandoff, palette: paletteHandoff }
+  )
+  warnWithoutBillingSecrets()
+
   maintenanceLoop = new WardrobeMaintenanceLoop({
-    retention: new WardrobeRetentionService(
+    retention,
+    accountDeletions: new AccountDeletionProcessor({
       prisma,
-      new SupabaseWardrobeStorageAdapter(),
-      {
-        invalidateUserCache: (userId: string) =>
-          invalidateRitualCacheForUser(maintenanceRedis, userId),
+      authAdmin: new SupabaseAuthAdmin(),
+      billing: {
+        eraseProcessorData: async (db, userId) =>
+          (await loadBillingErasure())(db, userId),
       },
-      { garment: garmentHandoff, silhouette: silhouetteHandoff, palette: paletteHandoff }
-    ),
+      retention,
+      storage,
+    }),
     catalogValidation: new AffiliateCatalogValidationService(
       new CommerceRepository(prisma)
     ),

@@ -104,17 +104,25 @@ async function loadBootstrap() {
     bootstrap.shutdownWardrobeWorker ?? bootstrap.default?.shutdownWardrobeWorker
   const createTaggingEngine =
     bootstrap.createTaggingEngine ?? bootstrap.default?.createTaggingEngine
+  const loadBillingErasure =
+    bootstrap.loadBillingErasure ?? bootstrap.default?.loadBillingErasure
   if (
     typeof startWardrobeWorker !== 'function' ||
     typeof shutdownWardrobeWorker !== 'function' ||
-    typeof createTaggingEngine !== 'function'
+    typeof createTaggingEngine !== 'function' ||
+    typeof loadBillingErasure !== 'function'
   ) {
     fail(
       'wardrobe_worker_bootstrap_invalid',
-      'The compiled wardrobe bootstrap does not export startWardrobeWorker, shutdownWardrobeWorker and createTaggingEngine.'
+      'The compiled wardrobe bootstrap does not export startWardrobeWorker, shutdownWardrobeWorker, createTaggingEngine and loadBillingErasure.'
     )
   }
-  return { startWardrobeWorker, shutdownWardrobeWorker, createTaggingEngine }
+  return {
+    startWardrobeWorker,
+    shutdownWardrobeWorker,
+    createTaggingEngine,
+    loadBillingErasure,
+  }
 }
 
 /** Module paths that mean a model runtime was loaded into this process. */
@@ -125,9 +133,21 @@ export function loadedModelRuntimes(paths) {
   return paths.filter((loaded) => MODEL_RUNTIME_PATTERN.test(loaded))
 }
 
+/**
+ * Packages that must stay out of a started worker, because each costs its 512 MB several
+ * megabytes. Stripe loads with the first billing erasure; the socket client has no use here.
+ */
+const UNUSED_AT_START_PATTERN =
+  /node_modules[\\/](stripe|socket\.io-client|engine\.io-client)[\\/]/
+
+export function loadedBeforeUse(paths) {
+  const names = paths.map((loaded) => UNUSED_AT_START_PATTERN.exec(loaded)?.[1])
+  return [...new Set(names.filter(Boolean))]
+}
+
 async function selfTest() {
   const startedAt = Date.now()
-  const { createTaggingEngine } = await loadBootstrap()
+  const { createTaggingEngine, loadBillingErasure } = await loadBootstrap()
   const problems = []
 
   const engine = await createTaggingEngine()
@@ -158,6 +178,13 @@ async function selfTest() {
   if (loaded.length > 0) {
     problems.push(`a model runtime was loaded in manual mode: ${loaded.join(', ')}`)
   }
+
+  const early = loadedBeforeUse(Object.keys(require.cache))
+  if (early.length > 0) {
+    problems.push(`packages were loaded before their first use: ${early.join(', ')}`)
+  }
+  // An account deletion loads this on its first use, so a missing package must fail here.
+  await loadBillingErasure()
 
   const report = {
     engine: engine.constructor.name,

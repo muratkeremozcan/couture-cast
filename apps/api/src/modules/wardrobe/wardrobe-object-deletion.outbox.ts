@@ -28,6 +28,7 @@ export type WardrobeDeletionReason =
   | 'upload_rejected'
   | 'staging_swept'
   | 'held_copy_released'
+  | 'account_deleted'
 
 type DeletionWriter = Pick<Prisma.TransactionClient, 'wardrobeObjectDeletion'>
 

@@ -509,6 +509,9 @@ export class GuardianService {
     const { invitation, invitationLink } = await interactiveTransaction(
       this.prisma,
       async (tx) => {
+        // Story 8.17: an account deletion takes this lock before it removes the invitations to its
+        // address, so this one is either removed with them or a new one written afterwards.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('user_email:' || ${normalizedGuardianEmail}))`
         const createdInvitation = await tx.guardianInvitation.create({
           data: {
             teen_id: teen.id,
@@ -838,6 +841,9 @@ export class GuardianService {
           async (tx) => {
             await guardCommunitySubject(tx, teenId)
             await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('community_member:' || ${teenId}))`
+            // Story 8.17: the notice below carries the guardian's address. With their row held, a
+            // deletion of their account waits and then removes it from the notice.
+            await tx.$queryRaw`SELECT 1 FROM "User" WHERE id = ${guardianId} FOR SHARE`
             const consent = await tx.guardianConsent.findFirst({
               where: {
                 guardian_id: guardianId,

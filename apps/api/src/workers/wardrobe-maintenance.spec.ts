@@ -119,11 +119,21 @@ function loopFor(
   clock = timers(),
   log = logger(),
   holder = 'copy-a',
-  catalogValidation = catalog()
+  catalogValidation = catalog(),
+  accountDeletions = {
+    run: vi.fn().mockResolvedValue({
+      completed: 1,
+      waiting: 0,
+      held: 0,
+      failed: 0,
+      overdue: 0,
+    }),
+  }
 ) {
   const loop = new WardrobeMaintenanceLoop({
     retention: sweeps,
     catalogValidation,
+    accountDeletions,
     redis,
     logger: log,
     holder,
@@ -131,7 +141,7 @@ function loopFor(
     setTimer: clock.setTimer,
     clearTimer: clock.clearTimer,
   })
-  return { loop, sweeps, clock, log, catalogValidation }
+  return { loop, sweeps, clock, log, catalogValidation, accountDeletions }
 }
 
 describe('WARDROBE_MAINTENANCE_ENABLED', () => {
@@ -257,14 +267,16 @@ describe('WardrobeMaintenanceLoop', () => {
     const { loop, clock } = loopFor(sharedRedis().redis)
     loop.start()
 
-    expect(clock.live().map((timer) => timer.ms)).toEqual([60_000, 30_000, 180_000])
+    expect(clock.live().map((timer) => timer.ms)).toEqual([
+      60_000, 30_000, 180_000, 120_000,
+    ])
   })
 
   it('does not schedule twice when started twice', () => {
     const { loop, clock } = loopFor(sharedRedis().redis)
     loop.start()
     loop.start()
-    expect(clock.live()).toHaveLength(3)
+    expect(clock.live()).toHaveLength(4)
   })
 
   it('runs a tick under the lock, logs its completion event and schedules the next', async () => {
@@ -446,6 +458,56 @@ describe('WardrobeMaintenanceLoop', () => {
       'utf8'
     )
     expect(source).not.toMatch(/upsertJobScheduler|new Worker\(|createWorker|new Queue\(/)
+  })
+})
+
+describe('8.17 account deletions on the hosted wardrobe loop', () => {
+  const armed = (clock: ReturnType<typeof timers>, ms: number) =>
+    clock.armed().find((timer) => timer.ms === ms)
+
+  it('[8.17-UNIT-40] runs every 15 minutes under its own lock and logs the counts', async () => {
+    const shared = sharedRedis()
+    const { loop, clock, log, accountDeletions } = loopFor(shared.redis)
+    loop.start()
+    armed(clock, 120_000)?.callback()
+    await flush()
+
+    expect(accountDeletions.run).toHaveBeenCalledOnce()
+    expect(log.info).toHaveBeenCalledWith(
+      {
+        job: 'account-deletion',
+        result: { completed: 1, waiting: 0, held: 0, failed: 0, overdue: 0 },
+      },
+      'account_deletion_run_completed'
+    )
+    expect(WARDROBE_MAINTENANCE_TASKS['account-deletion'].intervalMs).toBe(900_000)
+    expect(armed(clock, 900_000)).toBeDefined()
+  })
+
+  it('[8.17-UNIT-41] a failed run frees the lock and leaves the other tasks running', async () => {
+    const shared = sharedRedis()
+    const deletions = { run: vi.fn().mockRejectedValue(new Error('database is down')) }
+    const { loop, clock, log, sweeps } = loopFor(
+      shared.redis,
+      retention(),
+      timers(),
+      logger(),
+      'copy-a',
+      catalog(),
+      deletions
+    )
+    loop.start()
+    armed(clock, 120_000)?.callback()
+    await flush()
+    expect(log.error).toHaveBeenCalledWith(
+      { err: expect.any(Error) as Error, job: 'account-deletion' },
+      'account_deletion_run_failed'
+    )
+    expect(shared.keys.has('wardrobe-maintenance:account-deletion')).toBe(false)
+
+    armed(clock, 30_000)?.callback()
+    await flush()
+    expect(sweeps.drainDeletions).toHaveBeenCalledOnce()
   })
 })
 

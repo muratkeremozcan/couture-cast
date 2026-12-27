@@ -96,6 +96,12 @@ const OUTSIDE_THE_LOCK: Record<string, string> = {
     'Creates the account from the verified Supabase identity; the caller has none yet.',
   'DELETE /api/v1/auth/signup/federated':
     'Deletes only an orphan Supabase identity the bearer owns; the caller has no account.',
+  'GET /api/v1/account/deletion':
+    'Reads the bearer through resolveDeletionIdentity: a locked teen may delete their account (Story 8.17).',
+  'POST /api/v1/account/deletion':
+    'Reads the bearer through resolveDeletionIdentity: a locked teen may delete their account (Story 8.17).',
+  'POST /api/v1/account/deletion/status':
+    'Public by its private reference: a state and dates, no account data.',
   'POST /api/v1/commerce/affiliate/webhook':
     'Signed by the affiliate network, not a user.',
   'POST /api/v1/commerce/subscription/webhooks/revenuecat':

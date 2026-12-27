@@ -1,4 +1,5 @@
 import type { UploadAttemptSession } from './contracts/http'
+import { reportMemberDenial } from './member-denial'
 import { withRequestDeadline } from './request-deadline'
 
 export type CaptureTicket = { session: UploadAttemptSession; abort: AbortController }
@@ -32,6 +33,7 @@ export function createCaptureRequest(
         body,
         signal,
       })
+      reportMemberDenial(response.status, `Bearer ${token}`)
       const payload: unknown = await response.json().catch(() => null)
       if (!response.ok) {
         const value = payload as { code?: unknown; message?: unknown } | null

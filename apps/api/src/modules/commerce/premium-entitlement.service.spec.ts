@@ -208,6 +208,7 @@ describe('eraseProcessorData (Decision 7, Open question 5)', () => {
     } as unknown as PrismaClient
 
     return {
+      prisma,
       service: new PremiumEntitlementService(prisma, revenueCat, stripeBilling, {
         isActive: () => Promise.resolve(false),
         check: () => Promise.resolve('not_granted' as const),
@@ -218,7 +219,7 @@ describe('eraseProcessorData (Decision 7, Open question 5)', () => {
   }
 
   it('deletes the subscriber at BOTH processors when a Stripe customer is mapped', async () => {
-    const { service, revenueCat, stripeBilling } = eraseFixture('cus_test_erase')
+    const { prisma, service, revenueCat, stripeBilling } = eraseFixture('cus_test_erase')
     revenueCat.setEntitlement('user-1', {
       status: 'active',
       store: 'stripe',
@@ -227,7 +228,7 @@ describe('eraseProcessorData (Decision 7, Open question 5)', () => {
       currentPeriodEnd: new Date('2030-01-01T00:00:00.000Z'),
     })
 
-    await service.eraseProcessorData('user-1')
+    await service.eraseProcessorData(prisma, 'user-1')
 
     await expect(revenueCat.getSubscriberEntitlement('user-1')).resolves.toBeNull()
     expect(stripeBilling.deletedCustomerIds).toEqual(['cus_test_erase'])
@@ -236,28 +237,28 @@ describe('eraseProcessorData (Decision 7, Open question 5)', () => {
   it('skips Stripe when the account never had a billing profile', async () => {
     // A store-only subscriber has no Stripe customer; calling Stripe with a
     // null id would be an error, and skipping RevenueCat would leave data.
-    const { service, stripeBilling } = eraseFixture(null)
+    const { prisma, service, stripeBilling } = eraseFixture(null)
 
-    await service.eraseProcessorData('user-1')
+    await service.eraseProcessorData(prisma, 'user-1')
 
     expect(stripeBilling.deletedCustomerIds).toEqual([])
   })
 
   it('propagates a RevenueCat failure instead of reporting a clean erasure', async () => {
-    const { service, revenueCat, stripeBilling } = eraseFixture('cus_test_erase')
+    const { prisma, service, revenueCat, stripeBilling } = eraseFixture('cus_test_erase')
     revenueCat.failNextCall()
 
-    await expect(service.eraseProcessorData('user-1')).rejects.toThrow()
+    await expect(service.eraseProcessorData(prisma, 'user-1')).rejects.toThrow()
     // Stripe is never reached, so the caller cannot mistake a partial erasure
     // for a complete one.
     expect(stripeBilling.deletedCustomerIds).toEqual([])
   })
 
   it('propagates a Stripe failure even after RevenueCat succeeded', async () => {
-    const { service, stripeBilling } = eraseFixture('cus_test_erase')
+    const { prisma, service, stripeBilling } = eraseFixture('cus_test_erase')
     stripeBilling.failNextCall()
 
-    await expect(service.eraseProcessorData('user-1')).rejects.toThrow()
+    await expect(service.eraseProcessorData(prisma, 'user-1')).rejects.toThrow()
   })
 })
 

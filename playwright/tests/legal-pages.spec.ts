@@ -124,6 +124,26 @@ test.describe('Story 6.17 legal pages', () => {
       await expect(processors).not.toContainText('RevenueCat')
     })
 
+    // Learning path Step 129: Delete my account.
+    // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-129-delete-my-account
+    test('8.17-WEB-31: the public deletion page works for a reviewer without the app or JavaScript', async ({
+      page,
+    }) => {
+      await page.goto('/privacy')
+      await page
+        .getByRole('region', { name: 'Deleting your account' })
+        .getByRole('link', { name: 'Delete your CoutureCast account' })
+        .click()
+      expect(new URL(page.url()).pathname).toBe('/account-deletion')
+      const main = page.getByRole('main')
+      await expect(main).toContainText('CoutureCast is made by Murat K Ozcan')
+      await expect(page.getByTestId('public-account-deletion-start')).toBeVisible()
+      await expect(main.getByRole('region', { name: 'What we delete' })).toBeVisible()
+      await expect(
+        main.getByRole('region', { name: 'What we keep, and why' })
+      ).toBeVisible()
+    })
+
     test('the Terms say the mobile apps sell no subscription yet', async ({ page }) => {
       await page.goto('/terms')
       const subscriptions = page.getByRole('region', { name: 'Subscriptions' })

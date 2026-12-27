@@ -1,5 +1,11 @@
 // Story 5.2 Task 3 step 2 owner: serialize status and run the ledger refresh in `apps/api/src/modules/commerce/subscription.service.ts`
-import { Inject, Injectable, ServiceUnavailableException } from '@nestjs/common'
+import {
+  Inject,
+  Injectable,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common'
+import { PrismaClient } from '@prisma/client'
 import { randomUUID } from 'node:crypto'
 import {
   SUBSCRIPTION_LEDGER_UNAVAILABLE_MESSAGE,
@@ -8,6 +14,7 @@ import {
 import { createBaseLogger } from '../../logger/pino.config.js'
 import { FeatureFlagsService } from '../feature-flags/feature-flags.service.js'
 import { TelemetryService } from '../telemetry/telemetry.service.js'
+import { MemberBillingClosedError, withOpenMemberBilling } from './member-billing.js'
 import {
   PremiumEntitlementService,
   resolveEntitlementEmission,
@@ -53,7 +60,8 @@ export class SubscriptionService {
     @Inject(TelemetryService)
     private readonly telemetry: TelemetryService,
     @Inject(RevenueCatClient)
-    private readonly revenueCat: RevenueCatClient
+    private readonly revenueCat: RevenueCatClient,
+    @Inject(PrismaClient) private readonly prisma: PrismaClient
   ) {}
 
   /**
@@ -107,10 +115,14 @@ export class SubscriptionService {
     let state: RevenueCatSubscriberEntitlement
     try {
       state = await this.withTimeout(
-        this.revenueCat.getSubscriberEntitlement(userId),
+        withOpenMemberBilling(this.prisma, userId, () =>
+          this.revenueCat.getSubscriberEntitlement(userId)
+        ),
         LEDGER_TIMEOUT_MS
       )
     } catch (error) {
+      if (error instanceof MemberBillingClosedError)
+        throw new UnauthorizedException('Invalid access token')
       const permanent = permanentLedgerProjectionFailure(error)
       if (permanent !== null) {
         // The ledger answered, with an entitlement our model cannot represent (a lifetime grant,

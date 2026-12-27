@@ -2272,6 +2272,8 @@ describe('evidence input set', () => {
     )
     expect(set.has('apps/api/src/logger/pino.config.ts')).toBe(true)
     expect(set.has('packages/utils/src/index.ts')).toBe(true)
+    // Reached through the package's `./types/*` export pattern.
+    expect(set.has('packages/api-client/src/types/analytics-events.ts')).toBe(true)
     expect(set.has('packages/db/prisma/schema.prisma')).toBe(true)
   })
 

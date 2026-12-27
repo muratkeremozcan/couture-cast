@@ -122,6 +122,7 @@ const analytics = { capture: vi.fn() }
 const queue = { listCases: vi.fn(), getCase: vi.fn() }
 const prisma = {
   moderationErasureRequest: { findUnique: vi.fn().mockResolvedValue(null) },
+  accountDeletionRequest: { findUnique: vi.fn().mockResolvedValue(null) },
   // Story 8.1: the email-mapped row is bound to the self-made member's Auth identity (a7).
   user: { findMany: vi.fn().mockResolvedValue([{ id: 'member-1', auth_user_id: 'a7' }]) },
   userProfile: {

@@ -409,6 +409,17 @@ export {
   clearClosetPiece,
   closetResultSummary,
 } from './closet-styling'
+export type * from './account-deletion'
+export {
+  ACCOUNT_DELETION_DEVELOPER,
+  ACCOUNT_DELETION_STRINGS,
+  STORE_NAMES,
+  STORE_SUBSCRIPTION_URLS,
+  accountDeletionStatusUrl,
+  fillAccountDeletionText,
+  formatDeletionDate,
+  getAccountDeletionStrings,
+} from './account-deletion'
 export type * from './federated-signin'
 export {
   SUPPORTED_SIGNIN_LOCALES,

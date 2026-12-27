@@ -187,7 +187,7 @@ development_status:
   8-14-docs-status-consistency: done
   8-15-actions-cache-budget: done
   8-16-count-plural-forms: done
-  8-17-delete-my-account: ready-for-dev
+  8-17-delete-my-account: done
 
   # Epic 9: Closet-first styling and import
   # Created 2026-12-24 from spec-closet-first-styling.md and spec-closet-import-expansion.md.

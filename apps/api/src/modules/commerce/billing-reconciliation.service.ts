@@ -11,6 +11,11 @@ import {
 } from './premium-entitlement.service.js'
 import type { BillingEventPayloadProjection } from './billing-webhook.service.js'
 import {
+  closeForward,
+  MemberBillingClosedError,
+  withOpenMemberBilling,
+} from './member-billing.js'
+import {
   permanentLedgerProjectionFailure,
   type PermanentLedgerProjectionFailure,
   type RevenueCatClient,
@@ -156,22 +161,30 @@ export class BillingReconciliationService {
         continue
       }
 
+      const userId = row.user_id
       try {
-        await this.revenueCat.forwardStripeSubscription(row.user_id, fetchToken)
-        await this.prisma.billingEvent.update({
-          where: { id: row.id },
-          data: {
-            forwarded_at: new Date(),
-            forward_attempts: { increment: 1 },
-            forward_last_error: null,
-          },
+        await withOpenMemberBilling(this.prisma, userId, async (tx) => {
+          await this.revenueCat.forwardStripeSubscription(userId, fetchToken)
+          await tx.billingEvent.update({
+            where: { id: row.id },
+            data: {
+              forwarded_at: new Date(),
+              forward_attempts: { increment: 1 },
+              forward_last_error: null,
+            },
+          })
         })
         result.forwardsRedriven += 1
         // The forward succeeded, so the ledger now owns the subscription;
         // pull it immediately so the user's paid-but-locked window ends with
         // this sweep instead of waiting for the RC webhook.
-        await this.pullAndApply(row.user_id)
+        await this.pullAndApply(userId)
       } catch (error: unknown) {
+        if (error instanceof MemberBillingClosedError) {
+          await closeForward(this.prisma, row.id)
+          result.forwardsAbandoned += 1
+          continue
+        }
         const message = error instanceof Error ? error.message : String(error)
         await this.prisma.billingEvent.update({
           where: { id: row.id },
@@ -217,6 +230,8 @@ export class BillingReconciliationService {
           result.entitlementsCorrected += 1
         }
       } catch (error) {
+        // Their account is being deleted, and the row goes with it.
+        if (error instanceof MemberBillingClosedError) continue
         const permanent = permanentLedgerProjectionFailure(error)
         if (permanent !== null) {
           await this.settleUnrepresentableRow(row.user_id, staleBefore, permanent)
@@ -271,7 +286,9 @@ export class BillingReconciliationService {
    * applied fail-open after the write. Returns true when state changed.
    */
   private async pullAndApply(userId: string): Promise<boolean> {
-    const state = await this.revenueCat.getSubscriberEntitlement(userId)
+    const state = await withOpenMemberBilling(this.prisma, userId, () =>
+      this.revenueCat.getSubscriberEntitlement(userId)
+    )
     const transition = await this.entitlements.applyLedgerSnapshot(
       userId,
       state,

@@ -36,6 +36,8 @@ export type NotificationDispatchResult = {
   invalidTokens: string[]
   rateLimitedTokens: string[]
   networkFailedTokens: string[]
+  /** Registrations that were removed before their message was sent; nothing went to them. */
+  withdrawnTokens: string[]
   prunedInvalidTokenCount: number
   invalidTokenPruneFailed: boolean
 }
@@ -106,6 +108,7 @@ export class PushNotificationService {
     const invalidTokens: string[] = []
     const rateLimitedTokens: string[] = []
     const networkFailedTokens: string[] = []
+    const withdrawnTokens: string[] = []
     const tickets: ExpoPushTicket[] = []
 
     for (const batch of batches) {
@@ -122,6 +125,10 @@ export class PushNotificationService {
       ) {
         let response: ExpoPushTicket[]
         try {
+          const { registered, withdrawn } = await this.splitWithdrawn(pending, bindings)
+          withdrawnTokens.push(...withdrawn)
+          pending = registered
+          if (pending.length === 0) break
           response = await this.sendWithDeadline(pending.map(({ message }) => message))
         } catch {
           if (attempt < EXPO_BATCH_RETRY_DELAYS_MS.length) {
@@ -200,8 +207,30 @@ export class PushNotificationService {
       invalidTokens: uniqueInvalidTokens,
       rateLimitedTokens: [...new Set(rateLimitedTokens)],
       networkFailedTokens: [...new Set(networkFailedTokens)],
+      withdrawnTokens,
       prunedInvalidTokenCount,
       invalidTokenPruneFailed,
+    }
+  }
+
+  /**
+   * Story 8.17: read right before each attempt, retries included, because the caller captured the
+   * bindings earlier and an account deletion or a sign-out may have removed one since. A message
+   * Expo has already accepted cannot be called back.
+   */
+  private async splitWithdrawn(
+    pending: IndexedMessage[],
+    bindings: CapturedPushBinding[]
+  ) {
+    if (bindings.length === 0) return { registered: pending, withdrawn: [] }
+    const captured = new Set(bindings.map(({ token }) => token))
+    const current = await this.pushTokenRepository.findCurrentTokens(bindings)
+    const gone = (token: string) => captured.has(token) && !current.has(token)
+    return {
+      registered: pending.filter(({ message }) => !targetsForMessage(message).some(gone)),
+      withdrawn: pending.flatMap(({ message }) =>
+        targetsForMessage(message).filter(gone)
+      ),
     }
   }
 

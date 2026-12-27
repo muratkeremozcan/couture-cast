@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common'
 import Stripe from 'stripe'
 import { allowsTestOnlySecrets } from '../../config/runtime-environment.js'
 import type { SubscriptionPlan } from '../../contracts/http.js'
+import { BILLING_PROVIDER_TIMEOUT_MS } from './member-billing.js'
 
 /**
  * Story 5.2 Task 4: the OUTBOUND Stripe boundary, defined as an abstract seam
@@ -60,7 +61,16 @@ export abstract class StripeBillingClient {
     returnUrl: string
   ): Promise<StripePortalSession>
 
-  /** customers.del; processor-side erasure (Decision 7). */
+  /**
+   * customers.search by the `userId` metadata {@link createCustomer} writes. Stripe indexes a new
+   * customer within a minute as a rule, so one created moments ago can still be missing.
+   */
+  abstract findCustomers(userId: string): Promise<string[]>
+
+  /**
+   * customers.del; processor-side erasure (Decision 7). Stripe cancels the customer's
+   * subscriptions with it. A customer that is already gone counts as deleted.
+   */
   abstract deleteCustomer(customerId: string): Promise<void>
 }
 
@@ -70,16 +80,37 @@ export class RealStripeBillingClient extends StripeBillingClient {
 
   constructor(secretKey: string) {
     super()
-    this.stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION })
+    this.stripe = new Stripe(secretKey, {
+      apiVersion: STRIPE_API_VERSION,
+      // The library waits 80 seconds and retries twice by default, longer than the member's
+      // billing lock and the account deletion worker may wait.
+      timeout: BILLING_PROVIDER_TIMEOUT_MS,
+      maxNetworkRetries: 1,
+    })
   }
 
   async createCustomer(userId: string): Promise<string> {
     // No email, no name: the customer record carries only our opaque user id,
     // matching the AC 7 disclosure (account id and purchase state, never more).
-    const customer = await this.stripe.customers.create({
-      metadata: { userId },
-    })
+    // The key makes a repeat return the customer that a checkout cut off before its mapping was
+    // saved had already created.
+    const customer = await this.stripe.customers.create(
+      { metadata: { userId } },
+      { idempotencyKey: `customer:${userId}` }
+    )
     return customer.id
+  }
+
+  async findCustomers(userId: string): Promise<string[]> {
+    const value = userId.replace(/[\\']/g, '\\$&')
+    const found: string[] = []
+    // Stripe compares without case. These ids are deleted, so only an exact match counts.
+    for await (const customer of this.stripe.customers.search({
+      query: `metadata['userId']:'${value}'`,
+      limit: 100,
+    }))
+      if (customer.metadata.userId === userId) found.push(customer.id)
+    return found
   }
 
   async createCheckoutSession(
@@ -115,7 +146,15 @@ export class RealStripeBillingClient extends StripeBillingClient {
   }
 
   async deleteCustomer(customerId: string): Promise<void> {
-    await this.stripe.customers.del(customerId)
+    try {
+      await this.stripe.customers.del(customerId)
+    } catch (error) {
+      // A customer that is already gone is the desired end state (Story 8.17 AC5): the account
+      // deletion worker repeats this call after a partial failure.
+      if (error instanceof Stripe.errors.StripeError && error.code === 'resource_missing')
+        return
+      throw error
+    }
   }
 }
 
@@ -132,6 +171,8 @@ export class FakeStripeBillingClient extends StripeBillingClient {
   private failuresRemaining = 0
   /** Test hook: checkout sessions created so far, newest last. */
   readonly checkoutSessions: StripeCheckoutSessionInput[] = []
+  /** Test hook: the member behind each customer Stripe holds now. */
+  readonly customers = new Map<string, string>()
   /** Test hook: customer ids deleted so far. */
   readonly deletedCustomerIds: string[] = []
 
@@ -145,6 +186,7 @@ export class FakeStripeBillingClient extends StripeBillingClient {
     this.sessionSequence = 0
     this.failuresRemaining = 0
     this.checkoutSessions.length = 0
+    this.customers.clear()
     this.deletedCustomerIds.length = 0
   }
 
@@ -158,7 +200,16 @@ export class FakeStripeBillingClient extends StripeBillingClient {
   createCustomer(userId: string): Promise<string> {
     this.consumeFailure()
     this.customerSequence += 1
-    return Promise.resolve(`cus_test_${userId.slice(0, 12)}_${this.customerSequence}`)
+    const customerId = `cus_test_${userId.slice(0, 12)}_${this.customerSequence}`
+    this.customers.set(customerId, userId)
+    return Promise.resolve(customerId)
+  }
+
+  findCustomers(userId: string): Promise<string[]> {
+    this.consumeFailure()
+    return Promise.resolve(
+      [...this.customers].filter(([, owner]) => owner === userId).map(([id]) => id)
+    )
   }
 
   createCheckoutSession(
@@ -183,6 +234,7 @@ export class FakeStripeBillingClient extends StripeBillingClient {
 
   deleteCustomer(customerId: string): Promise<void> {
     this.consumeFailure()
+    this.customers.delete(customerId)
     this.deletedCustomerIds.push(customerId)
     return Promise.resolve()
   }
@@ -197,6 +249,10 @@ export class UnconfiguredStripeBillingClient extends StripeBillingClient {
   }
 
   createCustomer(): Promise<string> {
+    this.fail()
+  }
+
+  findCustomers(): Promise<string[]> {
     this.fail()
   }
 

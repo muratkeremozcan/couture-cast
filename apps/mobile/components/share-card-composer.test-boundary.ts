@@ -101,7 +101,11 @@ export const composerMocks = {
     cacheDirectory: 'file:///cache/',
     EncodingType: { Base64: 'base64' },
     makeDirectoryAsync: () => Promise.resolve(),
-    writeAsStringAsync: boundary.write,
+    // Story 8.17: an owner marker is no card. share-card-file.test.ts proves it is written.
+    writeAsStringAsync: (uri: string, ...rest: unknown[]) =>
+      uri.includes('/share-card-owners/')
+        ? Promise.resolve()
+        : (boundary.write(uri, ...rest) as Promise<void>),
     // Deleting a directory deletes the files under it, as on a device.
     deleteAsync: (uri: string) => {
       boundary.deleted.push(uri)

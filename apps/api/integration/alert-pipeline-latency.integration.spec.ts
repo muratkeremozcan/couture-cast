@@ -18,6 +18,10 @@ import type {
 } from '../src/modules/alerts/weather-alert-processing.repository'
 import { WeatherAlertProcessingService } from '../src/modules/alerts/weather-alert-processing.service'
 import { PushNotificationService } from '../src/modules/notifications/push-notification.service'
+import type {
+  CapturedPushBinding,
+  PushTokenRepository,
+} from '../src/modules/notifications/push-token.repository'
 import type { TelemetryService } from '../src/modules/telemetry/telemetry.service'
 import type {
   NormalizedWeatherForecast,
@@ -218,7 +222,13 @@ describe('weather alert delivery latency integration', () => {
         )
       },
     }
-    const pushService = new PushNotificationService({} as never, expoClient)
+    const pushService = new PushNotificationService(
+      {
+        findCurrentTokens: (bindings: CapturedPushBinding[]) =>
+          Promise.resolve(new Set(bindings.map(({ token }) => token))),
+      } as unknown as PushTokenRepository,
+      expoClient
+    )
     const fanoutProcessor = new AlertFanoutProcessor(
       fanoutRepository,
       realtimePublisher,

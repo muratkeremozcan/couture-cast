@@ -23,7 +23,12 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-89-closet-insights
 import React, { type ReactNode } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { APP_TABS, TAB_ICON_PATHS, type AppTabId } from '@couture/utils'
+import {
+  APP_TABS,
+  TAB_ICON_PATHS,
+  getAccountDeletionStrings,
+  type AppTabId,
+} from '@couture/utils'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 interface CapturedScreen {
@@ -139,6 +144,7 @@ const D10_PARENTS: Readonly<
   // The `planner` route redirects before it shows (7.12-NAT-033); its entry stays a fallback.
   planner: '/looks',
   'settings-account': '/settings',
+  'settings-account-delete': '/settings',
   'settings-premium': '/settings',
   'settings-language': '/settings',
   'settings-about': '/settings',
@@ -384,6 +390,7 @@ describe('CC-7.11 native five tabs and the back pattern', () => {
       ['wardrobe-insights', i18n.t('wardrobe.insights.title')],
       ['wardrobe-capsules', i18n.t('wardrobe.capsules.title')],
       ['settings-account', i18n.t('settings.profile.account')],
+      ['settings-account-delete', getAccountDeletionStrings('en-US').title],
       ['settings-premium', i18n.t('settings.profile.premium')],
       ['settings-language', i18n.t('settings.profile.language')],
       ['settings-about', i18n.t('settings.profile.about')],

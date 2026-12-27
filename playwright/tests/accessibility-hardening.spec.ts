@@ -51,6 +51,10 @@ const secondaryRoutes = [
   // Learning path Step 57 (#step-57-google-sign-in): the public legal pages Story 6.17 adds.
   '/privacy',
   '/terms',
+  // Learning path Step 129 (#step-129-delete-my-account): Story 8.17's deletion screens.
+  '/settings/account/delete',
+  '/account-deletion',
+  '/account-deletion/status',
 ] as const
 const viewports = [
   { name: 'desktop', width: 1440, height: 900 },

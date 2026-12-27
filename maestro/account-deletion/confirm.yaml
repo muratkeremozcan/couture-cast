@@ -1,0 +1,41 @@
+# Learning path Step 129: Delete my account.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-129-delete-my-account
+# Story 8.17 AC3 and AC14, step 2 of 4: the code and one button delete the account. The final
+# screen has no way back, and Done opens the signed-out app. MAESTRO_OTP arrives only as process
+# environment; the runner keeps this flow's debug output private.
+appId: ${MAESTRO_APP_ID}
+---
+- tapOn:
+    id: 'account-deletion-code'
+- inputText: ${MAESTRO_OTP}
+# iOS reports a failure when the simulator shows no software keyboard.
+- hideKeyboard:
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: 'account-deletion-confirm'
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: 'account-deletion-confirm'
+- extendedWaitUntil:
+    visible:
+      id: 'account-deletion-receipt'
+    timeout: 60000
+    label: 'The account is being deleted'
+- assertVisible:
+    id: 'account-deletion-status-link'
+- assertNotVisible:
+    id: 'app-top-bar-back'
+- scrollUntilVisible:
+    element:
+      id: 'account-deletion-done'
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: 'account-deletion-done'
+- extendedWaitUntil:
+    visible:
+      id: 'home-signed-out-welcome'
+    timeout: 30000
+    label: 'The app is signed out'

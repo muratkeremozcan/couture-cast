@@ -26,6 +26,7 @@ import {
   nativeShareCardSavePending,
   ownsCommittedShareCardFile,
 } from './share-card-save-operations'
+import { sweepShareCardOwners } from './share-card-owners'
 import {
   deleteShareCardFile,
   SHARE_CARD_PUBLIC_NAME,
@@ -141,7 +142,7 @@ function logShareFailure(code: string) {
 /**
  * The 30-minute lease. Deletes each `cc69-share-<uuid>/` directory whose card's modification
  * time is older than the lease, or in the future, or that has no card, and never touches
- * `cc68-*` save files or the live handoff.
+ * `cc68-*` save files or the live handoff. The owner markers of cards that are gone go last.
  */
 export async function sweepExpiredShareCardFiles(now: number = Date.now()) {
   const directory = shareCardCacheDirectory()
@@ -159,6 +160,7 @@ export async function sweepExpiredShareCardFiles(now: number = Date.now()) {
       now - modified >= SHARE_CARD_SHARE_LEASE_MS
     if (expired) await FileSystem.deleteAsync(entry, { idempotent: true })
   }
+  await sweepShareCardOwners(liveShareCardFiles())
 }
 
 function reviewedShareCard(

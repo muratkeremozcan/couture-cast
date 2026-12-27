@@ -6,18 +6,22 @@ import { syncDisplayAppearance } from '../../lib/display-preferences'
 import { applyLandingSession, readLandingSession } from '../../lib/landing-session'
 import { releaseThemeOfDepartedOwner } from '../../lib/premium-theme'
 import { currentWebSessionOwner } from '../../lib/use-web-session'
+import { hasPendingDeletion, recoverWebDeletion } from '../../lib/pending-deletion'
 import { resolveFederatedFinishRoute, startWebSession } from '../../lib/web-session'
 import { webGuestPreviewBirthdate } from '../../lib/guest-preview-birthdate'
 
 // The legal pages stay readable mid-signup: Google's consent screen and the finish step link there.
 // Story 8.1 AC7: a guardian who proved the invited address with a code and has no account yet
 // stays on the invitation to accept it.
+// Story 8.17: the public deletion page and a private status link open for anyone.
 const FINISH_EXEMPT_PATHS = [
   '/signup/finish',
   '/auth/callback',
   '/privacy',
   '/terms',
   '/guardian/accept',
+  '/account-deletion',
+  '/account-deletion/status',
 ]
 const PREVIEW_AUTH_PATHS = ['/signup', '/signin', '/signup/finish']
 
@@ -40,6 +44,21 @@ function resumeFederatedFinish() {
     .then((href) => {
       if (href && !FINISH_EXEMPT_PATHS.includes(window.location.pathname))
         window.location.replace(href)
+    })
+    .catch(() => undefined)
+}
+const DELETION_PATH = '/settings/account/delete'
+
+/**
+ * Story 8.17: a deletion whose answer was lost with its page. Once it is known to be accepted,
+ * this browser is cleared and the deletion screen shows the receipt it still owes.
+ */
+function resumeLostDeletion() {
+  if (!hasPendingDeletion()) return
+  void recoverWebDeletion()
+    .then((receipt) => {
+      if (receipt && window.location.pathname !== DELETION_PATH)
+        window.location.replace(DELETION_PATH)
     })
     .catch(() => undefined)
 }
@@ -91,6 +110,7 @@ export function SessionBridge() {
     const stopLanguageSync = syncDocumentLanguage()
     const stopDisplaySync = syncDisplayAppearance()
     activateBrowserLocale()
+    resumeLostDeletion()
     let stopped = false
     let cleanup: (() => void) | undefined
     void startWebSession()

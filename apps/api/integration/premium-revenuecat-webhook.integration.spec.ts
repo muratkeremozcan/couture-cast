@@ -938,6 +938,30 @@ describe('5.2 RevenueCat webhook rail against real PostgreSQL and real HTTP', ()
   })
 
   describe('unknown subjects and degraded sinks', () => {
+    it('[8.17-INT-31] a late event for an account being deleted grants nothing and names nobody', async (context) => {
+      if (!schema.check(context)) return
+
+      const deletion = await prisma.accountDeletionRequest.create({
+        data: {
+          reference: randomUUID(),
+          user_id: subscriberId,
+          next_attempt_at: new Date(),
+          requested_at: new Date(),
+          complete_by: new Date(),
+        },
+      })
+      try {
+        const event = purchaseEvent()
+        expect((await postEvent(event)).status).toBe(200)
+        expect(
+          await prisma.billingEvent.findFirst({ where: { external_event_id: event.id } })
+        ).toMatchObject({ user_id: null })
+        expect(await entitlementOf(subscriberId)).toBeNull()
+      } finally {
+        await prisma.accountDeletionRequest.delete({ where: { id: deletion.id } })
+      }
+    })
+
     it('5.2-INT-040: an unknown app_user_id answers 200, records user_id null, writes no entitlement, emits no api_error_occurred', async (context) => {
       if (!schema.check(context)) return
 

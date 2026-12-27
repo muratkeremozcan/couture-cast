@@ -5,7 +5,11 @@ import {
 } from '@nestjs/common'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 
-import { WARDROBE_STAGING_FOLDER } from '@couture/utils'
+import {
+  isWardrobePathSegment,
+  WARDROBE_HELD_FOLDER,
+  WARDROBE_STAGING_FOLDER,
+} from '@couture/utils'
 import { signedUploadExpiry } from '../../common/signed-upload-expiry'
 import { createBaseLogger } from '../../logger/pino.config'
 
@@ -47,6 +51,8 @@ export type BoundedDownload =
 /** The cache policy of every object the server publishes: a member's private photo. */
 export const WARDROBE_OBJECT_CACHE_CONTROL = 'private, max-age=0'
 
+const MEMBER_LIST_PAGE_SIZE = 500
+
 export interface WardrobeStorage {
   /**
    * Signs a one-write upload URL for a staging key. Throws 409 `UPLOAD_BYTES_PRESENT` when the
@@ -85,6 +91,30 @@ export interface WardrobeStorage {
 export const wardrobeStorageLogger = createBaseLogger().child({
   feature: 'wardrobe-storage',
 })
+
+/**
+ * How long a listing or a removal may take. Both run in the worker's one maintenance chain, and a
+ * removal also holds row locks, so a storage service that never answers must not hold them up.
+ */
+export const MAINTENANCE_CALL_TIMEOUT_MS = 15_000
+
+/** The storage client takes no signal for a removal. A late one still removes what it was asked to. */
+async function answeredInTime<T extends { error: StorageError | null }>(
+  call: Promise<T>
+): Promise<T | { error: StorageError }> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const expired = new Promise<{ error: StorageError }>((resolve) => {
+    timer = setTimeout(
+      () => resolve({ error: { name: 'TimeoutError', message: 'no answer in time' } }),
+      MAINTENANCE_CALL_TIMEOUT_MS
+    )
+  })
+  try {
+    return await Promise.race([call, expired])
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 type StorageError = { message?: string; name?: string; statusCode?: string | number }
 
@@ -434,6 +464,37 @@ export class SupabaseWardrobeStorageAdapter implements WardrobeStorage {
     }
   }
 
+  /**
+   * Story 8.17: every object a member has in the bucket, final, staged and held, whether or not a
+   * row still names it. An id that cannot be one key segment never named an object. It stops
+   * between pages once `outOfTime` answers true, and then the list is not complete.
+   */
+  async listMemberObjects(
+    userId: string,
+    outOfTime: () => boolean = () => false
+  ): Promise<{ paths: string[]; complete: boolean }> {
+    if (!isWardrobePathSegment(userId)) return { paths: [], complete: true }
+    const paths: string[] = []
+    for (const folder of ['wardrobe', WARDROBE_STAGING_FOLDER, WARDROBE_HELD_FOLDER]) {
+      const prefix = `${folder}/${userId}/`
+      let cursor: string | undefined
+      do {
+        if (outOfTime()) return { paths, complete: false }
+        const { data, error } = await this.storage().listV2(
+          { prefix, limit: MEMBER_LIST_PAGE_SIZE, ...(cursor ? { cursor } : {}) },
+          { signal: AbortSignal.timeout(MAINTENANCE_CALL_TIMEOUT_MS) }
+        )
+        if (error || !data) throw storageUnavailable('list_member', error)
+        for (const entry of data.objects) {
+          const objectPath = entry.key ?? entry.name
+          if (objectPath.startsWith(prefix)) paths.push(objectPath)
+        }
+        cursor = data.hasNext ? (data.nextCursor ?? undefined) : undefined
+      } while (cursor)
+    }
+    return { paths, complete: true }
+  }
+
   async signReadUrl(objectPath: string, expiresInSeconds: number): Promise<string> {
     const { data, error } = await this.storage().createSignedUrl(
       objectPath,
@@ -449,7 +510,7 @@ export class SupabaseWardrobeStorageAdapter implements WardrobeStorage {
     if (objectPaths.length === 0) {
       return
     }
-    const { error } = await this.storage().remove(objectPaths)
+    const { error } = await answeredInTime(this.storage().remove(objectPaths))
     if (error) {
       throw storageUnavailable('remove', error)
     }

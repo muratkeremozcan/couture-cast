@@ -76,3 +76,28 @@ describe('Privacy Policy processors', () => {
     )
   })
 })
+
+// Learning path Step 129: Delete my account.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-129-delete-my-account
+describe('Privacy Policy account deletion (Story 8.17 AC15)', () => {
+  it('[8.17-WEB-20] links the public page and states what goes, what stays and by when', () => {
+    render(<PrivacyPage />)
+    const section = screen.getByRole('region', { name: 'Deleting your account' })
+    expect(
+      within(section).getByRole('link', { name: 'Delete your CoutureCast account' })
+    ).toHaveAttribute('href', '/account-deletion')
+    const text = section.textContent.replace(/\s+/g, ' ')
+    for (const claim of [
+      'finishes within 7 days, unless the law requires us to keep an item longer',
+      'the random internal id of the deleted account',
+      'the store keeps charging you until you cancel there',
+      'ends the plan without a refund',
+      'Guardian consent and shopping opt-out records include the IP address',
+      'for up to 24 months',
+      'Analytics events already sent to PostHog',
+    ])
+      expect(text).toContain(claim)
+    // The old text promised deletion by hand.
+    expect(text).not.toContain('by hand')
+  })
+})

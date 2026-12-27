@@ -89,6 +89,11 @@ export const CHECKED_FLOWS = Object.freeze([
   'maestro/upgrade/theme-ios.yaml',
   'maestro/upgrade/deep-link.yaml',
   'maestro/upgrade/resume.yaml',
+  // Story 8.17 AC17: the account deletion journey (scripts/lib/native-account-deletion.mjs).
+  'maestro/account-deletion/request-code.yaml',
+  'maestro/account-deletion/confirm.yaml',
+  'maestro/account-deletion/signup-request.yaml',
+  'maestro/account-deletion/signup-finish.yaml',
 ])
 
 // The pinned install on CI, the PATH binary on a developer machine.

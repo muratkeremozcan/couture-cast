@@ -11,6 +11,8 @@ import {
   enqueueShareCardCleanup,
   reserveShareCardFile,
 } from './share-card-save-operations'
+import { mobileApplicationUserId } from './mobile-auth'
+import { markShareCardOwner } from './share-card-owners'
 
 /**
  * Save files are `cc68-<uuid>.png`. Story 6.9 share handoff files are
@@ -59,17 +61,21 @@ export async function writeVerifiedShareCardFile(
   isCurrent: () => boolean = () => true
 ) {
   const { pngBase64, sha256 } = card
+  const member = mobileApplicationUserId()
   if (!isCurrent()) throw abortError('Share card file cancelled')
   if (sha256 !== expectedSha256) throw new Error('render')
   if ((await digestHex(decodeShareCardBase64(pngBase64))) !== sha256)
     throw new Error('render')
   if (!isCurrent()) throw abortError('Share card file cancelled')
-  const entry = `${shareCardCacheDirectory()}${prefix}-${Crypto.randomUUID()}`
+  const directory = shareCardCacheDirectory()
+  const name = `${prefix}-${Crypto.randomUUID()}`
+  const entry = `${directory}${name}`
   const fileUri =
     prefix === 'cc68' ? `${entry}.png` : `${entry}/${SHARE_CARD_PUBLIC_NAME}`
   const releaseFile = reserveShareCardFile(fileUri)
   try {
     if (shareCardFixtureMode() === 'cache_failure') throw new Error('storage')
+    if (member !== null) await markShareCardOwner(name, member)
     await FileSystem.makeDirectoryAsync(fileUri.slice(0, fileUri.lastIndexOf('/') + 1), {
       intermediates: true,
     })

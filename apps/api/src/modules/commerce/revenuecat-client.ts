@@ -5,6 +5,7 @@ import {
   appliesRevenueCatTestStore,
 } from '../../config/runtime-environment.js'
 import { createBaseLogger } from '../../logger/pino.config.js'
+import { BILLING_PROVIDER_TIMEOUT_MS } from './member-billing.js'
 import type { LedgerEntitlementState } from './premium-entitlement.service.js'
 
 /**
@@ -57,6 +58,8 @@ export class FakeRevenueCatClient extends RevenueCatClient {
   private readonly entitlements = new Map<string, RevenueCatSubscriberEntitlement>()
   private readonly forwardedTokens = new Map<string, string>()
   private failuresRemaining = 0
+  /** Test hook: who RevenueCat knows. Like the real service, a read alone creates a subscriber. */
+  readonly subscribers = new Set<string>()
 
   /** Test hook: program the ledger state the next reads will report. */
   setEntitlement(appUserId: string, state: RevenueCatSubscriberEntitlement): void {
@@ -75,6 +78,7 @@ export class FakeRevenueCatClient extends RevenueCatClient {
 
   reset(): void {
     this.entitlements.clear()
+    this.subscribers.clear()
     this.forwardedTokens.clear()
     this.failuresRemaining = 0
   }
@@ -88,6 +92,7 @@ export class FakeRevenueCatClient extends RevenueCatClient {
 
   getSubscriberEntitlement(appUserId: string): Promise<RevenueCatSubscriberEntitlement> {
     this.consumeFailure()
+    this.subscribers.add(appUserId)
     return Promise.resolve(this.entitlements.get(appUserId) ?? null)
   }
 
@@ -96,6 +101,7 @@ export class FakeRevenueCatClient extends RevenueCatClient {
     stripeSubscriptionId: string
   ): Promise<void> {
     this.consumeFailure()
+    this.subscribers.add(appUserId)
     const existing = this.forwardedTokens.get(appUserId)
     // Idempotency contract: re-forwarding the same fetch token is a no-op, and
     // the suites assert exactly that against this double.
@@ -116,6 +122,7 @@ export class FakeRevenueCatClient extends RevenueCatClient {
     this.consumeFailure()
     this.entitlements.delete(appUserId)
     this.forwardedTokens.delete(appUserId)
+    this.subscribers.delete(appUserId)
     return Promise.resolve()
   }
 }
@@ -364,6 +371,7 @@ export class RealRevenueCatClient extends RevenueCatClient {
         ...init.headers,
       },
       ...(init.body === undefined ? {} : { body: init.body }),
+      signal: AbortSignal.timeout(BILLING_PROVIDER_TIMEOUT_MS),
     })
   }
 

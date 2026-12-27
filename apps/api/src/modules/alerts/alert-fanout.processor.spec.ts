@@ -88,8 +88,11 @@ function createHarness(options?: {
         ))
   )
   const deleteTokens = vi.fn((tokens: string[]) => Promise.resolve(tokens.length))
+  const findCurrentTokens = vi.fn((bindings: { token: string }[]) =>
+    Promise.resolve(new Set(bindings.map(({ token }) => token)))
+  )
   const pushService = new PushNotificationService(
-    { deleteBindings: deleteTokens } as never,
+    { deleteBindings: deleteTokens, findCurrentTokens } as never,
     { sendPushNotificationsAsync } as never
   )
   const logger = { error: vi.fn(), info: vi.fn() }
@@ -109,6 +112,7 @@ function createHarness(options?: {
     repository,
     sendPushNotificationsAsync,
     deleteTokens,
+    findCurrentTokens,
     logger,
     captureEvent,
   }
@@ -432,6 +436,18 @@ describe('AlertFanoutProcessor', () => {
         errorCode: 'ZodError',
       })
     )
+  })
+
+  it('[8.17-UNIT-47] finishes quietly when every device was unregistered meanwhile', async () => {
+    const harness = createHarness({ tokens: ['ExponentPushToken[token-1]'] })
+    harness.realtimePublisher.publish.mockResolvedValue(false)
+    harness.findCurrentTokens.mockResolvedValue(new Set())
+    await expect(
+      harness.processor.process({ eventId: 'event-1' }, now)
+    ).resolves.toMatchObject({
+      push: { outcome: 'suppressed', reason: 'no_push_tokens' },
+    })
+    expect(harness.sendPushNotificationsAsync).not.toHaveBeenCalled()
   })
 
   it('marks exhausted network delivery as failed after a best-effort audit', async () => {

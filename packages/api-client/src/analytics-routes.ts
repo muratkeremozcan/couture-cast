@@ -9,6 +9,9 @@
  */
 export const WEB_ANALYTICS_ROUTES = Object.freeze([
   '/',
+  // Story 8.17: the public deletion page and the private status page.
+  '/account-deletion',
+  '/account-deletion/status',
   '/auth/callback',
   '/community',
   '/guardian/accept',
@@ -31,6 +34,7 @@ export const WEB_ANALYTICS_ROUTES = Object.freeze([
   // Story CC-7.16: Profile topic routes.
   '/settings/about',
   '/settings/account',
+  '/settings/account/delete',
   '/settings/language',
   '/settings/places',
   '/settings/premium',
@@ -69,6 +73,8 @@ export const MOBILE_ANALYTICS_ROUTES = Object.freeze([
   // Story CC-7.16: Profile topic routes.
   '/settings-about',
   '/settings-account',
+  // Story 8.17: the member's deletion screen.
+  '/settings-account-delete',
   '/settings-language',
   '/settings-premium',
   '/settings-style',
