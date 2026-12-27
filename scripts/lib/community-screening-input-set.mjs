@@ -132,6 +132,16 @@ function resolveSubpathImport(root, specifier) {
   return relative ? resolveSourceFile(path.resolve(root, 'apps/api', relative)) : null
 }
 
+/** An exact `exports` key, or the longest `./types/*` pattern that matches, as Node picks it. */
+function packageExport(exports, subpath) {
+  if (exports[subpath]) return { entry: exports[subpath], wildcard: '' }
+  const [pattern] = Object.keys(exports)
+    .filter((key) => key.endsWith('/*') && subpath.startsWith(key.slice(0, -1)))
+    .toSorted((a, b) => b.length - a.length)
+  if (!pattern) return { entry: null, wildcard: '' }
+  return { entry: exports[pattern], wildcard: subpath.slice(pattern.length - 1) }
+}
+
 /**
  * A workspace package specifier, mapped from the `dist` file its `exports` name to
  * the `src` file it is built from.
@@ -143,11 +153,11 @@ function resolveWorkspaceImport(root, specifier) {
   if (`${scope}/` !== WORKSPACE_SCOPE || !isFile(manifestPath)) return null
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
   const subpath = rest.length > 0 ? `./${rest.join('/')}` : '.'
-  const entry = manifest.exports?.[subpath]
+  const { entry, wildcard } = packageExport(manifest.exports ?? {}, subpath)
   const built =
     typeof entry === 'string' ? entry : (entry?.default ?? entry?.require ?? null)
   if (!built) return null
-  const source = built.replace(/^\.\/dist\//, './src/')
+  const source = built.replaceAll('*', wildcard).replace(/^\.\/dist\//, './src/')
   return {
     manifest: manifestPath,
     file: resolveSourceFile(path.resolve(directory, source)),

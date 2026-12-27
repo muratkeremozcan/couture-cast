@@ -20,7 +20,28 @@ import {
   classifySilhouetteProcessingFailure,
   createSilhouetteModerationEngine,
   createTaggingEngine,
+  loadBillingErasure,
 } from './wardrobe.bootstrap'
+
+/** Counts how often the Stripe client module is evaluated; only a billing erasure may do it. */
+const billing = vi.hoisted(() => ({
+  stripeLoads: 0,
+  deleteSubscriber: vi.fn(),
+  findCustomers: vi.fn(),
+  deleteCustomer: vi.fn(),
+}))
+vi.mock('../modules/commerce/stripe-client', () => {
+  billing.stripeLoads += 1
+  return {
+    resolveStripeClient: () => ({
+      findCustomers: billing.findCustomers,
+      deleteCustomer: billing.deleteCustomer,
+    }),
+  }
+})
+vi.mock('../modules/commerce/revenuecat-client', () => ({
+  resolveRevenueCatClient: () => ({ deleteSubscriber: billing.deleteSubscriber }),
+}))
 
 /** Counts how often the FashionCLIP engine module is evaluated; manual mode must never do it. */
 const fashionClip = vi.hoisted(() => ({
@@ -402,5 +423,21 @@ describe('createTaggingEngine', () => {
     await expect(createTaggingEngine()).rejects.toThrow(
       'Unsupported GARMENT_TAGGING_ENGINE value: gpt-vision'
     )
+  })
+})
+
+describe('billing erasure of an account deletion', () => {
+  it('loads the Stripe client on first use and erases the member at both processors', async () => {
+    expect(billing.stripeLoads).toBe(0)
+    billing.findCustomers.mockResolvedValue(['cus_found'])
+    const findUnique = vi.fn().mockResolvedValue({ stripe_customer_id: 'cus_mapped' })
+
+    const erase = await loadBillingErasure()
+    await erase({ billingCustomer: { findUnique } } as never, 'member-1')
+
+    expect(billing.stripeLoads).toBe(1)
+    expect(billing.deleteSubscriber).toHaveBeenCalledExactlyOnceWith('member-1')
+    expect(billing.findCustomers).toHaveBeenCalledExactlyOnceWith('member-1')
+    expect(billing.deleteCustomer.mock.calls).toEqual([['cus_found'], ['cus_mapped']])
   })
 })

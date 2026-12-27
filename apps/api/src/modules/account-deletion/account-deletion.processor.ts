@@ -18,7 +18,7 @@ import {
   lockPaletteProfile,
   selfieObjectsToRemove,
   selfieRemovalHorizon,
-} from '../commerce/palette-advisor.service.js'
+} from '../commerce/palette-selfie-lifecycle.js'
 import { ACCOUNT_DELETED, withMemberBillingLock } from '../commerce/member-billing.js'
 import { communityPrivacyTransaction } from '../community/community-privacy.js'
 import {

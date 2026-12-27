@@ -58,21 +58,24 @@ import {
 import {
   logUntrustedUploadSession,
   objectExtensionFor,
-  ownSessionObjectsToRemove,
   uploadPathInvalid,
   uploadSessionKeys,
   type UploadSessionKeys,
 } from '../wardrobe/wardrobe-upload-paths.js'
 import {
-  ambiguousPublicationHorizon,
   nextCleanupHorizon,
   staleClaimCutoff,
   unfinishedPublicationDeadline,
   uploadInProgress,
-  type PublicationClaim,
 } from '../wardrobe/wardrobe-publication.js'
 import { handOffPaletteAnalysis } from '../wardrobe/wardrobe-processing-handoff.js'
 import { AffiliateOfferService } from './affiliate-offer.service.js'
+import {
+  lockPaletteProfile,
+  selfieObjectsToRemove,
+  selfiePublicationClaim,
+  selfieRemovalHorizon,
+} from './palette-selfie-lifecycle.js'
 import { PaletteAnalysisProcessingQueue } from './palette-analysis-processing.queue.js'
 import { PremiumEntitlementService } from './premium-entitlement.service.js'
 import { interactiveTransaction } from '../../prisma/prisma-client.js'
@@ -125,36 +128,6 @@ function selfieKeys(profile: PaletteProfile, operation: string): UploadSessionKe
 }
 
 /**
- * Every object a replaced or erased selfie can leave: the member's own final selfie and the
- * session's staging key, each only when the row's ids can vouch for it.
- */
-export function selfieObjectsToRemove(profile: PaletteProfile | null): string[] {
-  if (!profile) return []
-  return ownSessionObjectsToRemove({
-    kind: 'palette',
-    rowId: profile.id,
-    userId: profile.user_id,
-    uploadSessionId: profile.selfie_upload_session_id,
-    mimeType: profile.selfie_mime_type,
-    storedObjectPath: profile.selfie_object_path,
-  })
-}
-
-/**
- * Serializes every selfie lifecycle change of one member: allocation, replacement and erasure.
- * The profile row is locked too: a commit claims its publication with a row update, so that
- * claim either landed before the caller reads the row (and is seen) or waits until the caller's
- * transaction ends.
- */
-export async function lockPaletteProfile(
-  tx: Parameters<Parameters<typeof interactiveTransaction>[1]>[0],
-  userId: string
-): Promise<void> {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('palette_profile:' || ${userId}))`
-  await tx.$queryRaw`SELECT 1 FROM "PaletteProfile" WHERE user_id = ${userId} FOR UPDATE`
-}
-
-/**
  * When a commit of the profile's current selfie session still owns its publication: the moment
  * its lease runs out, or null. Replacement and erasure that meet one record the session's keys
  * for then, so a publish that lands late is removed after it lands.
@@ -162,25 +135,6 @@ export async function lockPaletteProfile(
 function selfiePublishDeadline(profile: PaletteProfile | null): Date | null {
   if (!profile) return null
   return unfinishedPublicationDeadline(selfiePublicationClaim(profile))
-}
-
-function selfiePublicationClaim(profile: PaletteProfile): PublicationClaim {
-  return {
-    attemptId: profile.selfie_publish_attempt_id,
-    startedAt: profile.selfie_publish_started_at,
-    cleanupUntil: profile.selfie_publish_cleanup_until,
-    committable:
-      profile.status === 'pending_upload' || profile.status === 'bytes_uploaded',
-  }
-}
-
-/**
- * Until when the keys of a selfie session that a commit may still be publishing must be removed
- * again and again (see `ambiguousPublicationHorizon`), or null when no publication is in flight.
- */
-export function selfieRemovalHorizon(profile: PaletteProfile | null): Date | null {
-  if (!profile) return null
-  return ambiguousPublicationHorizon(selfiePublicationClaim(profile))
 }
 
 /** The selfie columns a cleared upload session holds. */

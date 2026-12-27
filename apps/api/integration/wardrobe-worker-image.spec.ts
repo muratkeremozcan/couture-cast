@@ -21,6 +21,7 @@ interface LauncherModule {
     options?: { drillChild?: boolean; config?: typeof hostedConfig }
   ) => string | null
   loadedModelRuntimes: (paths: string[]) => string[]
+  loadedBeforeUse: (paths: string[]) => string[]
   SHUTDOWN_DEADLINE_MS: number
   DRILL_CHILD_ARGUMENT: string
 }
@@ -236,6 +237,21 @@ describe('start-wardrobe-worker-production.mjs', () => {
       '/app/apps/api/dist/src/modules/wardrobe/fashion-clip-tagging.engine.js',
     ])
     expect(loadedModelRuntimes(['/app/node_modules/bullmq/dist/index.js'])).toEqual([])
+  })
+
+  it('names the packages a started worker must not have loaded', async () => {
+    const { loadedBeforeUse } = await load<LauncherModule>(
+      'scripts/start-wardrobe-worker-production.mjs'
+    )
+    expect(
+      loadedBeforeUse([
+        '/app/node_modules/stripe/cjs/stripe.cjs.node.js',
+        '/app/node_modules/stripe/cjs/Error.js',
+        '/app/node_modules/engine.io-client/build/cjs/index.js',
+        '/app/node_modules/bullmq/dist/index.js',
+        '/app/apps/api/dist/src/modules/commerce/stripe-client.js',
+      ])
+    ).toEqual(['stripe', 'engine.io-client'])
   })
 
   it('starts the bootstrap in hosted mode with the compiled configuration check', () => {

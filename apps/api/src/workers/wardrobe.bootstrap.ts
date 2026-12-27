@@ -10,11 +10,11 @@ import { FixtureGarmentTaggingEngine } from '../modules/wardrobe/fixture-garment
 import type { GarmentTaggingEngine } from '../modules/wardrobe/garment-tagging.engine'
 import { ManualGarmentTaggingEngine } from '../modules/wardrobe/manual-garment-tagging.engine'
 import { invalidateRitualCacheForUser } from '../modules/personalization/ritual-cache'
-import { AccountDeletionProcessor } from '../modules/account-deletion/account-deletion.processor'
+import {
+  AccountDeletionProcessor,
+  type AccountDeletionDeps,
+} from '../modules/account-deletion/account-deletion.processor'
 import { SupabaseAuthAdmin } from '../modules/auth/supabase-auth-admin'
-import { eraseProcessorData } from '../modules/commerce/billing-erasure'
-import { resolveRevenueCatClient } from '../modules/commerce/revenuecat-client'
-import { resolveStripeClient } from '../modules/commerce/stripe-client'
 import { WardrobeRetentionService } from '../modules/wardrobe/wardrobe-retention.service'
 import { AffiliateCatalogValidationService } from '../modules/commerce/affiliate-catalog-validation.service'
 import { CommerceRepository } from '../modules/commerce/commerce.repository'
@@ -204,6 +204,27 @@ export function missingBillingSecrets(
   )
 }
 
+/**
+ * The billing erasure of an account deletion, loaded when a deletion reaches that step. The Stripe
+ * SDK costs this 512 MB worker several megabytes, and most copies never delete an account. The
+ * launcher's `--self-test` calls this too, so an image without the SDK fails at build.
+ */
+export async function loadBillingErasure(): Promise<
+  AccountDeletionDeps['billing']['eraseProcessorData']
+> {
+  const [{ eraseProcessorData }, { resolveRevenueCatClient }, { resolveStripeClient }] =
+    await Promise.all([
+      import('../modules/commerce/billing-erasure.js'),
+      import('../modules/commerce/revenuecat-client.js'),
+      import('../modules/commerce/stripe-client.js'),
+    ])
+  const processors = {
+    revenueCat: resolveRevenueCatClient(),
+    stripe: resolveStripeClient(),
+  }
+  return (db, userId) => eraseProcessorData(processors, db, userId)
+}
+
 function warnWithoutBillingSecrets(): void {
   const missing = missingBillingSecrets()
   if (missing.length > 0)
@@ -268,10 +289,6 @@ async function startWardrobeMaintenance(
     { garment: garmentHandoff, silhouette: silhouetteHandoff, palette: paletteHandoff }
   )
   warnWithoutBillingSecrets()
-  const processors = {
-    revenueCat: resolveRevenueCatClient(),
-    stripe: resolveStripeClient(),
-  }
 
   maintenanceLoop = new WardrobeMaintenanceLoop({
     retention,
@@ -279,7 +296,8 @@ async function startWardrobeMaintenance(
       prisma,
       authAdmin: new SupabaseAuthAdmin(),
       billing: {
-        eraseProcessorData: (db, userId) => eraseProcessorData(processors, db, userId),
+        eraseProcessorData: async (db, userId) =>
+          (await loadBillingErasure())(db, userId),
       },
       retention,
       storage,
