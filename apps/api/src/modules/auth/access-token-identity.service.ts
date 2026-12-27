@@ -578,9 +578,11 @@ export class AccessTokenIdentityService {
 
   /** The one account with exactly this address, bound to this identity or to none. */
   private async findDeletableAccount(authUserId: string, address: string) {
-    const rows = await this.prisma.$queryRaw<
-      { id: string; auth_user_id: string | null }[]
-    >`SELECT id, auth_user_id FROM "User" WHERE lower(email) = ${address} LIMIT 2`
+    const rows = await this.prisma.user.findMany({
+      where: { email: sameAddress(address) },
+      select: { id: true, auth_user_id: true },
+      take: 2,
+    })
     const row = rows.length === 1 ? rows[0] : undefined
     if (!row || (row.auth_user_id !== null && row.auth_user_id !== authUserId))
       throw invalidAccessToken()
