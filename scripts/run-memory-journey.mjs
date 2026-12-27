@@ -31,6 +31,7 @@ import { androidAdbBinary } from './lib/android-adb-binary.mjs'
 import { createSyncMaestro } from './lib/maestro-driver-sync.mjs'
 import { dumpsysDebuggable } from './lib/minified-debuggable-evidence.mjs'
 import { localNetworkKeys, readInfoPlist } from './ci/ios-release-local-network.mjs'
+import { growthProblem } from './ci/mobile-release-hold.mjs'
 import { readSamples } from './lib/memory-sampler.mjs'
 import {
   JOURNEY_MS,
@@ -331,6 +332,14 @@ function main() {
         report[name].summary?.problem && `${name}: ${report[name].summary.problem}`
     )
     .filter(Boolean)
+  // A release relies on the last lift, so growth in the app since then has to fail here.
+  const growth =
+    problems.length === 0 &&
+    growthProblem(platform, {
+      control: report.control.summary,
+      candidate: report.candidate.summary,
+    })
+  if (growth) problems.push(growth)
   console.log(
     JSON.stringify({
       control: report.control.summary,

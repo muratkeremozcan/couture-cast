@@ -1,0 +1,69 @@
+{
+  "sdk": 58,
+  "expoVersion": "58.0.25",
+  "measuredAt": "2026-12-27T04:35:41Z",
+  "build": {
+    "commit": "a67d22579a29981527f2d5f56ef1ab62c57ce495",
+    "android": "fa0fa1c263f5de0609b71e90b0b5160509b4fa05c6c5a72abd06da689c32924c",
+    "ios": "586daf7512cea5c68f936b127a1ba57b5ec55084467f788ebe21df107f863c21"
+  },
+  "control": {
+    "sdk": 55,
+    "expoVersion": "55.0.32",
+    "commit": "6c19b0f1cb308d6d325d4b8b8dfed4801c60d0fc"
+  },
+  "release": {
+    "android": {
+      "control": {
+        "artifactDigest": "7edd12b4fea02cd0729e83024411bdb543b383750d30c3fbb953b9a5094cb083",
+        "debuggable": false,
+        "installedDigest": "7edd12b4fea02cd0729e83024411bdb543b383750d30c3fbb953b9a5094cb083"
+      },
+      "candidate": {
+        "artifactDigest": "fa0fa1c263f5de0609b71e90b0b5160509b4fa05c6c5a72abd06da689c32924c",
+        "debuggable": false,
+        "installedDigest": "fa0fa1c263f5de0609b71e90b0b5160509b4fa05c6c5a72abd06da689c32924c"
+      }
+    },
+    "ios": {
+      "control": {
+        "artifactDigest": "68d77d918f47390c4a8a4437b151b1f5ff2a0abd1e9c8d12a9ee735c1dd051ac",
+        "installedDigest": "68d77d918f47390c4a8a4437b151b1f5ff2a0abd1e9c8d12a9ee735c1dd051ac",
+        "localNetworkKeys": [],
+        "executableDigest": "f72035d343f87fb93a1b3951ca4ec6236e5a3352668b2f51f57a90e6958b84b4",
+        "bundleDigest": "aea66d8a4959b0b257ae975ba035c58a236b51ef8d363b5f62dbd8e16ab76ab6",
+        "installedExecutableDigest": "f72035d343f87fb93a1b3951ca4ec6236e5a3352668b2f51f57a90e6958b84b4",
+        "installedBundleDigest": "aea66d8a4959b0b257ae975ba035c58a236b51ef8d363b5f62dbd8e16ab76ab6"
+      },
+      "candidate": {
+        "artifactDigest": "586daf7512cea5c68f936b127a1ba57b5ec55084467f788ebe21df107f863c21",
+        "installedDigest": "586daf7512cea5c68f936b127a1ba57b5ec55084467f788ebe21df107f863c21",
+        "localNetworkKeys": [],
+        "executableDigest": "a05a4f8c622724c4234c808fd00640b383d6a9cc09b1d2613c46abebdd6fc7f2",
+        "bundleDigest": "cc6659984d7b2a89347ff89b350d4cdabf141414b6ad895b9a29eed30b0ae776",
+        "installedExecutableDigest": "a05a4f8c622724c4234c808fd00640b383d6a9cc09b1d2613c46abebdd6fc7f2",
+        "installedBundleDigest": "cc6659984d7b2a89347ff89b350d4cdabf141414b6ad895b9a29eed30b0ae776"
+      }
+    }
+  },
+  "android": {
+    "control": {
+      "peakMb": 241.70703125,
+      "settledMb": 230.90771484375
+    },
+    "candidate": {
+      "peakMb": 226.5302734375,
+      "settledMb": 214.2509765625
+    }
+  },
+  "ios": {
+    "control": {
+      "peakMb": 111.00689697265625,
+      "settledMb": 95.0849609375
+    },
+    "candidate": {
+      "peakMb": 111.8349609375,
+      "settledMb": 111.7646484375
+    }
+  }
+}

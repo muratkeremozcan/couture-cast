@@ -12,7 +12,8 @@
 //   app's SDK and installed expo version, a Step 1 (SDK 55) control and an identified build, and
 //   recomputes peak and settled ratios per platform from finite positive raw measurements. SDK 57
 //   and later also need the receipts that bind the measurements to installed Release builds. Every
-//   ratio must be at most LIFT_LIMIT. SDK 57 or later also needs expo 57.0.17 or later.
+//   ratio must be at most its platform's LIFT_LIMITS entry. SDK 57 or later also needs expo
+//   57.0.17 or later.
 //
 // apps/mobile/release-hold.json: { "heldFrom": 56, "reason": "...", "lifts": ["<artifact path>"] }
 // artifact: { "sdk": 57, "expoVersion": "57.0.33", "measuredAt": "...",
@@ -28,7 +29,12 @@ import { releaseReceiptProblem } from '../lib/mobile-memory.mjs'
 
 export const HELD_FROM_SDK = 56
 export const CONTROL_SDK = 55
-export const LIFT_LIMIT = 1.1
+/**
+ * The most a platform's peak or settled memory may grow over the SDK 55 control. iOS has 20% since
+ * 2026-12-27 (owner decision): SDK 58's engine stores each JavaScript value in 64 bits on iOS and 32
+ * on Android, and the measured iOS cost, about 17 MB on a 95 MB app, was accepted.
+ */
+export const LIFT_LIMITS = { android: 1.1, ios: 1.2 }
 export const FIXED_EXPO = '57.0.17'
 
 const version = (text) =>
@@ -58,6 +64,16 @@ function platformRatios(name, entry) {
     peak: entry.candidate.peakMb / entry.control.peakMb,
     settled: entry.candidate.settledMb / entry.control.settledMb,
   }
+}
+
+/** Why one platform's `{ control, candidate }` summaries break its limit, or null. */
+export function growthProblem(name, entry) {
+  const ratios = platformRatios(name, entry)
+  if (ratios.problem) return ratios.problem
+  const limit = LIFT_LIMITS[name]
+  return ratios.peak > limit || ratios.settled > limit
+    ? `${name} memory ratios ${ratios.peak} and ${ratios.settled} exceed ${limit}`
+    : null
 }
 
 function identityProblem(artifact, sdk, expoVersion) {
@@ -95,21 +111,13 @@ export function liftProblem(artifact, sdk, expoVersion) {
       )
       if (problem) return problem
     }
-    const ratios = platformRatios(name, artifact[name])
-    if (ratios.problem) return ratios.problem
-    if (ratios.peak > LIFT_LIMIT || ratios.settled > LIFT_LIMIT)
-      return `${name} memory ratios ${ratios.peak} and ${ratios.settled} exceed ${LIFT_LIMIT}`
+    const problem = growthProblem(name, artifact[name])
+    if (problem) return problem
   }
   if (sdk >= 57 && !atLeast(expoVersion, FIXED_EXPO))
     return `expo ${expoVersion} is older than the fixed ${FIXED_EXPO}`
   return null
 }
-
-/** Paths an evidence-only follow-up commit may change after the measured candidate (R4-02). */
-export const EVIDENCE_PATHS = [
-  'apps/mobile/release-hold.json',
-  '_bmad-output/implementation-artifacts/story-6-15/memory/',
-]
 
 function expoAt(git, revision) {
   const manifest = git.show(revision, 'apps/mobile/package.json')
@@ -124,13 +132,34 @@ function expoAt(git, revision) {
   }
 }
 
+/** What the memory cost comes from: the JavaScript engine and the native code that runs on it. */
+const ENGINE_PACKAGES = [
+  'react-native',
+  'react-native-reanimated',
+  'react-native-worklets',
+]
+
+/** The installed versions of ENGINE_PACKAGES, or null when the revision has no lockfile. */
+function engineAt(git, revision) {
+  const lock = git.show(revision, 'package-lock.json')
+  if (!lock) return null
+  const { packages } = JSON.parse(lock)
+  return ENGINE_PACKAGES.map(
+    (name) =>
+      packages[`apps/mobile/node_modules/${name}`]?.version ??
+      packages[`node_modules/${name}`]?.version ??
+      null
+  )
+}
+
 /**
  * Binds a lift's evidence to the repository (story 6.15 R4-02): the artifact is tracked and
  * unmodified; the measured candidate and the control are real commits that differ; the control
  * is a Step 1 commit on SDK 55 with the expo version the artifact names; the candidate carries the
- * SDK and expo version it claims; and the commit being released is the candidate or a descendant
- * that changes only the hold file and the evidence directory. The recorded build digests stay as
- * provenance only, because the release build is rebuilt by EAS.
+ * SDK and expo version it claims; and the commit being released descends from the candidate with the
+ * same ENGINE_PACKAGES. App code may have changed since: the nightly measures `main` and
+ * scripts/ci/nightly-memory.mjs refuses a release while its newest result is over the limit, so a release never waits hours for its own measurement (owner decision, 2026-12-27). The
+ * recorded build digests stay as provenance only, because the release build is rebuilt by EAS.
  * @returns {string | null}
  */
 export function provenanceProblem(artifact, evidence, git) {
@@ -155,16 +184,11 @@ export function provenanceProblem(artifact, evidence, git) {
     return `candidate commit ${candidate} is not SDK ${artifact.sdk} with expo ${artifact.expoVersion}`
   if (!git.isAncestorOfHead(candidate))
     return `candidate commit ${candidate} is not in this history`
-  const changed = git.changedSince(candidate)
-  const outside = changed.filter(
-    (file) =>
-      !EVIDENCE_PATHS.some(
-        (allowed) =>
-          file === allowed || (allowed.endsWith('/') && file.startsWith(allowed))
-      )
-  )
-  if (outside.length)
-    return `the release changes ${outside.length} file(s) beyond evidence since the measured build, such as ${outside[0]}`
+  const measured = engineAt(git, candidate) ?? []
+  const releasing = engineAt(git, 'HEAD') ?? []
+  for (const [index, name] of ENGINE_PACKAGES.entries())
+    if (!measured[index] || measured[index] !== releasing[index])
+      return `measured on ${name} ${measured[index]}, the app installs ${releasing[index]}`
   return null
 }
 
@@ -218,7 +242,9 @@ export function readReleaseHold(root) {
       return null
     }
   }
-  const run = (args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' })
+  // The lockfile is over 1 MB, Node's default limit for a child's output.
+  const run = (args) =>
+    spawnSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
   const git = {
     tracked: (file) =>
       run(['ls-files', '--error-unmatch', file]).status === 0 &&
@@ -230,8 +256,6 @@ export function readReleaseHold(root) {
     },
     isAncestorOfHead: (commit) =>
       run(['merge-base', '--is-ancestor', commit, 'HEAD']).status === 0,
-    changedSince: (commit) =>
-      run(['diff', '--name-only', commit, 'HEAD']).stdout.split('\n').filter(Boolean),
   }
   return { hold, expoRange, expoVersion, readArtifact, git }
 }

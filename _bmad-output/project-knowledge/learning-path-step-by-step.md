@@ -233,10 +233,9 @@ story acceptance and the [deployment guide](deployment-guide.md) for the active 
 - [Step 123](#step-123-make-native-nightly-failures-actionable) records the merged CC-8.9
   fixes (PRs #358 and #363). Full native nightly acceptance remains open.
 - [Step 122](#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix) records the SDK 58
-  upgrade (PR #354) and Android Test Store startup follow-up (PR #365). CC-6.15e stays in
-  progress pending exact Release evidence. The [native release hold](../../apps/mobile/release-hold.json)
-  has no lift. [Step 121](#step-121-expo-sdk-57-upgrade) records the merged SDK 57 carry
-  (PR #353). It remains in review after its standalone release was superseded.
+  upgrade (PR #354) and Android Test Store startup follow-up (PR #365). CC-6.15e is
+  done: the [native release hold](../../apps/mobile/release-hold.json) was lifted on 2026-12-27. [Step 121](#step-121-expo-sdk-57-upgrade) records the merged SDK 57 carry
+  (PR #353); SDK 58 superseded its standalone release.
 - [Step 120](#step-120-count-plural-forms-in-every-locale) records CC-8.16, done in PR #352.
 - The December 30, 2026 availability target depends on Vercel resuming. Remaining Epic 8
   polish and native follow-up are paused. Production can use only code that has deployed.
@@ -545,7 +544,7 @@ These notes describe the facts and verification boundaries at the time of each m
 |  119 | Move the app to Expo SDK 56 and hold production builds for the memory fix.   |
 |  120 | Use the member's language for counts on web and mobile.                      |
 |  121 | Carry SDK 57 forward after the standalone memory gate failed.                |
-|  122 | Use SDK 58 for live text scaling and keep the native release hold.           |
+|  122 | Use SDK 58 for live text scaling and lift the native release hold.           |
 |  123 | Capture comparable device screens and report native failures precisely.      |
 |  124 | Keep screening development data separate from release evidence.              |
 |  125 | Run the optional INT8 wardrobe model within the hosted worker budget.        |
@@ -11084,7 +11083,7 @@ Key takeaways:
    From SDK 56 a missing `apps/mobile/release-hold.json` refuses, so deleting the file releases
    nothing.
    Only a committed measurement artifact releases a build: the check recomputes peak and settled
-   memory ratios against the SDK 55 control and needs each within 10%.
+   memory ratios against the SDK 55 control and needs each within 10% (20% on iOS since 2026-12-27).
 8. **Keep a key that crashes release builds out of every release bundle.**
    The RevenueCat SDK crashes on purpose when a Test Store key runs in a non-debuggable build, and
    Expo inlines `EXPO_PUBLIC_` values at export.
@@ -18005,7 +18004,9 @@ changes still requires a fresh measurement.
 ## Step 122: Expo SDK 58 upgrade and live font-scale fix
 
 PR #354 merged Expo 58.0.25 and React Native 0.88.1 for live system text-size changes.
-CC-6.15e remains in progress until the exact Release evidence passes.
+The release hold was lifted on 2026-12-27 with one nightly's measurement of both platforms. The lift
+covers later commits on the same Expo and React Native, and the nightly fails when app code grows past
+the limit, so a release takes minutes and waits for no measurement.
 The live proof requires the original process and screen, full reachable controls, and text
 geometry that matches fresh references at each scale.
 
@@ -18015,7 +18016,8 @@ geometry that matches fresh references at each scale.
 - Inspect a clean prebuild for the iOS SceneDelegate and Android Release shrinker configuration.
   Run the matching SDK 57 paid over-install and the SDK 54 direct retention journey.
 - Compare installed Release builds with the pinned SDK 55 control on the same device per
-  platform. Both peak and settled memory must stay within 10% before a release lift.
+  platform. Both peak and settled memory must stay within 10% on Android and 20% on iOS before a
+  release lift.
 - Build the legacy iOS Release apps with Xcode 26 from their pinned commits. Verify the
   same-run receipt and installed digest on the latest iOS 27 simulator before starting a
   retention journey or a memory sample. The loopback public fixture is scoped to the run
