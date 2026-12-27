@@ -135,6 +135,21 @@ describe('A-SWEEP-ELIGIBLE: only orphans older than 24 hours are deleted', () =>
   })
 })
 
+describe('Story 8.1: an address is compared as literal text', () => {
+  it('deletes an orphan whose underscore address only resembles an account', async () => {
+    const tag = address()
+    await prisma.user.create({ data: { email: `annxlee-${tag}` } })
+    const orphan = authUser({ email: `ann_lee-${tag}`, createdAt: ago(90 * 24 * HOUR) })
+    const { deps, deleted } = await harness([[orphan]])
+    expect(await sweepOrphanAuthUsers(deps, now)).toEqual({
+      scanned: 1,
+      deleted: 1,
+      failed: 0,
+    })
+    expect(deleted).toEqual([orphan.id])
+  })
+})
+
 // Learning path Step 104: Email signup and database identity safety.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-104-email-signup-and-database-identity-safety
 describe('Story 8.1 review: an identity bound to a row is never an orphan', () => {

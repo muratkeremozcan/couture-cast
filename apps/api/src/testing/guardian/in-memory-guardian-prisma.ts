@@ -185,7 +185,7 @@ export class InMemoryGuardianPrisma {
         }
       }) => {
         const birthdateLte = where?.profile?.is?.birthdate?.lte
-        const address = where?.email?.equals.toLowerCase()
+        const address = where?.email?.equals.replace(/\\([%_\\])/g, '$1').toLowerCase()
         const users = [...this.users.values()].filter((user) => {
           if (address !== undefined && user.email.toLowerCase() !== address) return false
           if (!(birthdateLte instanceof Date)) {

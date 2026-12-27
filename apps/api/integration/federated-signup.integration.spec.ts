@@ -1741,6 +1741,29 @@ describe('Story 8.1 email signup on the verified-identity route', () => {
     expect((await rowFor(legacy.id)).auth_user_id).toBe(first.user.id)
   })
 
+  it('8.1-INT-19: an underscore in an address never matches another account', async () => {
+    const tag = randomUUID().slice(0, 8)
+    const mine = `ann_lee-${tag}@synthetic.test`
+    const lookalike = await legacyUnboundAccount(`annxlee-${tag}@synthetic.test`, 30)
+    const before = await rowFor(lookalike.id)
+    const owner = emailUser(mine)
+
+    await expect(identity.resolveIdentity(owner.bearer)).rejects.toMatchObject({
+      status: 401,
+    })
+    expect(await rowFor(lookalike.id)).toEqual(before)
+
+    const created = await federated('POST', owner.bearer, { birthdate: birthdate(30) })
+    expect(created.status).toBe(201)
+    const { userId } = (await created.json()) as { userId: string }
+    expect(userId).not.toBe(lookalike.id)
+    // Both accounts exist now, and each address still finds exactly its own.
+    await expect(identity.resolveIdentity(owner.bearer)).resolves.toMatchObject({
+      userId,
+    })
+    expect(await rowFor(lookalike.id)).toEqual(before)
+  })
+
   it('8.1-INT-14: an identity bound to one row cannot claim another row after an address change', async () => {
     const firstEmail = address()
     const owner = emailUser(firstEmail)
