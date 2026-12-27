@@ -14,7 +14,11 @@ import {
   STORE_SUBSCRIPTION_URLS,
   type AccountDeletionStrings,
 } from '@couture/utils'
-import { fetchAccountDeletionNotice, submitAccountDeletion } from '@couture/api-client'
+import {
+  fetchAccountDeletionNotice,
+  submitAccountDeletion,
+  type AccountDeletionOutcome,
+} from '@couture/api-client'
 import type {
   AccountDeletionReceiptResponse,
   AccountDeletionSubscription,
@@ -66,7 +70,7 @@ export function AccountDeletionScreen() {
       .then((recovered) => {
         if (!active || !recovered) return
         setReceipt(recovered)
-        forgetPendingDeletion()
+        forgetPendingDeletion(recovered.reference)
       })
       .catch(() => undefined)
       .finally(() => {
@@ -340,29 +344,28 @@ function CodeStep({
     const { accessToken, principal } = proof.current.session
     const api = createWebApiClient({ accessToken })
     // Written down before the request leaves: a reload could lose the answer to it.
-    const send = (sent: string) => {
-      rememberPendingDeletion({
-        reference: sent,
-        owner,
-        principal,
-        sentAt: Date.now(),
-      })
-      return submitAccountDeletion(api, sent)
+    // Without that record a lost answer would lose the status link too, so nothing is sent.
+    const send = (sent: string): Promise<AccountDeletionOutcome> => {
+      const pending = { reference: sent, owner, principal, sentAt: Date.now() }
+      return rememberPendingDeletion(pending)
+        ? submitAccountDeletion(api, sent)
+        : Promise.resolve({ kind: 'unavailable' })
     }
     reference.current ??= crypto.randomUUID()
     let outcome = await send(reference.current)
     if (outcome.kind === 'reference_taken') {
+      forgetPendingDeletion(reference.current)
       reference.current = crypto.randomUUID()
       outcome = await send(reference.current)
     }
     if (outcome.kind === 'accepted') {
       onAccepted(outcome.receipt)
       await endDeletedWebSession(principal, owner)
-      forgetPendingDeletion()
+      forgetPendingDeletion(reference.current)
       return null
     }
     if (outcome.kind === 'code_required') {
-      forgetPendingDeletion()
+      forgetPendingDeletion(reference.current)
       proof.current = null
       return 'codeExpired'
     }

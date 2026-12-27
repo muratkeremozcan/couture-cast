@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createApiClient,
   onMemberDenial,
-  parsePendingDeletion,
+  parsePendingDeletions,
   readAccountDeletionStatus,
   settlePendingDeletion,
   storageKeyNames,
@@ -133,7 +133,21 @@ describe('settlePendingDeletion (Story 8.17 AC14)', () => {
     '{}',
     '{"reference":"r","owner":"","principal":"p","sentAt":1}',
   ])('[8.17-CLIENT-07] ignores a stored value it did not write: %s', (raw) => {
-    expect(parsePendingDeletion(raw)).toBeNull()
+    expect(parsePendingDeletions(raw)).toEqual([])
+  })
+
+  it('[8.17-CLIENT-12] reads one record or a list, and keeps the good ones of a damaged list', () => {
+    const [first, second] = ['r-1', 'r-2'].map((reference) => ({
+      reference,
+      owner: 'member',
+      principal: 'auth',
+      sentAt: 1,
+    }))
+    expect(parsePendingDeletions(JSON.stringify(first))).toEqual([first])
+    expect(parsePendingDeletions(JSON.stringify([first, {}, null, second]))).toEqual([
+      first,
+      second,
+    ])
   })
 })
 

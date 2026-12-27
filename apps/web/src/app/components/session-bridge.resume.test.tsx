@@ -165,9 +165,9 @@ afterEach(() => {
 // Learning path Step 129: Delete my account.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-129-delete-my-account
 describe('a deletion whose answer was lost with its page (Story 8.17 AC14)', () => {
-  const PENDING = 'couturecast.pending-deletion'
   const DRAFT = 'couturecast.planner-time-slots.v2.app-member'
   const reference = '3f0b5a54-7a53-4e6e-9f43-0d3b4a1c9b11'
+  const PENDING = `couturecast.pending-deletion.${reference}`
   function lostDeletion(answer: () => Response) {
     localStorage.setItem(
       PENDING,

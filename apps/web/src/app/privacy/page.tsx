@@ -188,6 +188,10 @@ export default function PrivacyPage() {
             details.
           </li>
           <li>
+            Your random sign-in id, for one day after the deletion is complete, so a
+            session left open on a device stays closed. It is linked to no other record.
+          </li>
+          <li>
             Analytics events already sent to PostHog, under your internal account id or a
             keyed hash of it.
           </li>

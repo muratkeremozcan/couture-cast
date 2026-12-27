@@ -29,6 +29,7 @@ import {
 import {
   deleteShareCardFile,
   SHARE_CARD_PUBLIC_NAME,
+  SHARE_CARD_SHARE_ENTRY,
   shareCardCacheDirectory,
   writeVerifiedShareCardFile,
 } from './share-card-file'
@@ -55,7 +56,6 @@ export type ShareCardShareOptions = {
 
 /** Story 6.9: the handoff file lease, by file modification time. */
 export const SHARE_CARD_SHARE_LEASE_MS = 30 * 60 * 1000
-const SHARE_ENTRY = /^cc69-share-[a-f0-9-]+$/
 const nativeCodes: readonly ShareCardNativeShareCode[] = [
   'presenter_unavailable',
   'file_invalid',
@@ -147,9 +147,9 @@ export async function sweepExpiredShareCardFiles(now: number = Date.now()) {
   const directory = shareCardCacheDirectory()
   if (!(await FileSystem.getInfoAsync(directory)).exists) return
   for (const name of await FileSystem.readDirectoryAsync(directory)) {
-    const entry = directory + name
+    const entry = directory + encodeURIComponent(name)
     const uri = `${entry}/${SHARE_CARD_PUBLIC_NAME}`
-    if (!SHARE_ENTRY.test(name) || liveShareCardFiles().has(uri)) continue
+    if (!SHARE_CARD_SHARE_ENTRY.test(name) || liveShareCardFiles().has(uri)) continue
     const info = await FileSystem.getInfoAsync(uri)
     // A directory without its card was left by an interrupted write.
     const modified = info.exists ? info.modificationTime * 1000 : NaN

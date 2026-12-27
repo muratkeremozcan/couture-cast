@@ -1,7 +1,7 @@
 'use client'
 // Story 6.5 owner: verified OTP session bridge into the existing bearer boundary.
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js'
-import { onMemberDenial } from '@couture/api-client'
+import { createDenialGate, onMemberDenial } from '@couture/api-client'
 import {
   userProfileResponseSchema,
   type SignupResponse,
@@ -573,8 +573,7 @@ export async function endDeletedWebSession(
   clearAccountStorage(owner)
 }
 
-/** A bearer the API refused while the profile check still accepted it; not asked about again. */
-let confirmedBearer: string | null = null
+const mayRecheck = createDenialGate()
 
 /**
  * Story 8.17 AC7: an ordinary member call was answered 401. The session is verified again at
@@ -582,13 +581,12 @@ let confirmedBearer: string | null = null
  * then signs this tab out in place. A 401 for any other bearer says nothing about this member.
  */
 function recheckDeniedSession(bearer: string) {
-  if (localSignedOut || bearer !== acceptedToken || bearer === confirmedBearer) return
+  if (localSignedOut || bearer !== acceptedToken || !mayRecheck(bearer)) return
   void webSupabase()
     .auth.getSession()
     .then(async ({ data, error }) => {
       if (error || localSignedOut || bearer !== acceptedToken) return
       await accept(data.session)
-      if (acceptedToken === bearer) confirmedBearer = bearer
     })
     .catch(() => undefined)
 }

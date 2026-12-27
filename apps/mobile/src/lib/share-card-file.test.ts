@@ -29,6 +29,7 @@ vi.mock('./share-card-native-fixture', () => ({
 
 import { writeVerifiedShareCardFile } from './share-card-file'
 import { liveShareCardFiles } from './share-card-save-operations'
+import { setMobileApplicationUserId } from './mobile-auth'
 
 beforeEach(() => {
   cache.mode = 'real'
@@ -54,6 +55,24 @@ describe('verified share-card file boundary', () => {
       result.releaseFile()
     }
     expect(liveShareCardFiles()).not.toContain(result.fileUri)
+  })
+
+  it('[8.17-NAT-31] puts the member into the name of every card, whoever signs in meanwhile', async () => {
+    setMobileApplicationUserId('member-a')
+    try {
+      const save = writeVerifiedShareCardFile(card, 'cc68')
+      const share = writeVerifiedShareCardFile(card, 'cc69-share')
+      setMobileApplicationUserId('member-b')
+      const files = await Promise.all([save, share])
+      for (const { releaseFile } of files) releaseFile()
+      const id = '00000000-0000-4000-8000-000000000101'
+      expect(files.map(({ fileUri }) => fileUri)).toEqual([
+        `file:///cache/share-cards/cc68-${id}~member-a.png`,
+        `file:///cache/share-cards/cc69-share-${id}~member-a/couturecast-card.png`,
+      ])
+    } finally {
+      setMobileApplicationUserId(null)
+    }
   })
 
   it('rejects a mismatched approval or already stale authority before hashing or disk access', async () => {

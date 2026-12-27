@@ -15,8 +15,8 @@ export function readStorage(area: 'local' | 'session', key: string): string | nu
 }
 
 const APP_STORAGE_PREFIX = 'couturecast.'
-/** Picks made before anybody signed in. No key says whose they are, so they go as well. */
-const GUEST_PREVIEW_KEY = 'couturecast.guest-preview'
+/** Picks made before anybody signed in. No key says whose they are, so a deletion clears them. */
+export const GUEST_PREVIEW_STORAGE_KEY = 'couturecast.guest-preview'
 
 function removeKeys(
   area: 'localStorage' | 'sessionStorage',
@@ -39,7 +39,7 @@ function removeKeys(
 export function clearAccountStorage(owner: string): void {
   removeKeys(
     'localStorage',
-    (key) => key === GUEST_PREVIEW_KEY || storageKeyNames(key, owner)
+    (key) => key === GUEST_PREVIEW_STORAGE_KEY || storageKeyNames(key, owner)
   )
 }
 

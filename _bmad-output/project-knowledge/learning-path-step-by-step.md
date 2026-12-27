@@ -215,7 +215,7 @@ As of December 5, 2026, main includes the SDK 58 upgrade and the December 4 foll
 Use [sprint status](../implementation-artifacts/sprint-status.yaml) for
 story acceptance and the [deployment guide](deployment-guide.md) for the active deploy paths.
 
-- [Step 129](#step-129-delete-my-account) records CC-8.17, in review.
+- [Step 129](#step-129-delete-my-account) records CC-8.17, done in PR #387.
   Members delete their account and their data from the app or the website.
 - [Step 128](#step-128-review-and-save-imported-pieces) records CC-9.2, done in PR #367.
   Members check imported pieces before any of them enters the closet.
@@ -18424,10 +18424,12 @@ Key takeaways:
 - Force the order in a race test. One side stops at a named write until the other has finished or waits
   for a lock, so the test proves both orders and never sleeps.
 - Write a request down before you send it when its answer cannot be asked for again.
+- Never ask for a second connection inside a transaction. A test with a pool of one shows it at once.
+- Give a scan no index can help a saved position, so a stop costs one page and never the whole table.
 
 Story/Task mapping:
 
-CC-8.17 Delete my account (in review).
+CC-8.17 Delete my account (done in PR #387).
 
 Story reference:
 

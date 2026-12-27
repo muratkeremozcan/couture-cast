@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const fake = vi.hoisted(() => ({
   os: 'ios',
   names: [] as string[],
+  cards: [] as string[],
   deleted: [] as string[],
   stuck: '',
 }))
@@ -18,7 +19,10 @@ vi.mock('react-native', () => ({
 vi.mock('expo-file-system/legacy', () => ({
   documentDirectory: 'file:///documents/',
   cacheDirectory: 'file:///cache/',
-  readDirectoryAsync: () => Promise.resolve(fake.names),
+  getInfoAsync: (uri: string) =>
+    Promise.resolve({ exists: !uri.endsWith('share-cards/') || fake.cards.length > 0 }),
+  readDirectoryAsync: (uri: string) =>
+    Promise.resolve(uri.endsWith('share-cards/') ? fake.cards : fake.names),
   deleteAsync: (uri: string) => {
     fake.deleted.push(uri)
     return fake.stuck && uri.includes(fake.stuck)
@@ -31,6 +35,7 @@ import { clearAccountFiles } from './account-files'
 beforeEach(() => {
   fake.os = 'ios'
   fake.deleted = []
+  fake.cards = []
   fake.stuck = ''
   globalThis.localStorage.clear()
 })
@@ -53,24 +58,37 @@ const uris = (names: string[]) =>
 describe('clearAccountFiles (Story 8.17 AC14)', () => {
   it('[8.17-NAT-13] deletes one member’s files and share cards, and nobody else’s', async () => {
     fake.names = [...MINE, ...KEPT]
-    await expect(clearAccountFiles('member-a', { sharedCache: true })).resolves.toBe(true)
-    expect(fake.deleted).toEqual([...uris(MINE), 'file:///cache/share-cards/'])
+    fake.cards = [
+      'cc68-0a~member-a.png',
+      'cc69-share-0b~member-a',
+      'cc68-0c~member-b.png',
+      'cc69-share-0d~member-ab',
+      'cc69-share-0e',
+    ]
+    await expect(clearAccountFiles('member-a')).resolves.toBe(true)
+    expect(fake.deleted).toEqual([
+      ...uris(MINE),
+      'file:///cache/share-cards/cc68-0a~member-a.png',
+      'file:///cache/share-cards/cc69-share-0b~member-a',
+    ])
   })
 
   it('[8.17-NAT-21] goes past a file that will not go, and reports it', async () => {
     fake.names = MINE
-    fake.stuck = 'planner-time-slots'
-    await expect(clearAccountFiles('member-a', { sharedCache: false })).resolves.toBe(
-      false
-    )
-    expect(fake.deleted).toEqual(uris(MINE))
+    fake.cards = ['cc68-0a~member-a.png']
+    for (const stuck of ['planner-time-slots', 'share-cards']) {
+      fake.deleted = []
+      fake.stuck = stuck
+      await expect(clearAccountFiles('member-a')).resolves.toBe(false)
+      expect(fake.deleted).toHaveLength(MINE.length + 1)
+    }
   })
 
   it('[8.17-NAT-14] does the same in the web build', async () => {
     fake.os = 'web'
     for (const key of ['ritual:member:member-a:en-US:latest', ...KEPT])
       globalThis.localStorage.setItem(key, 'x')
-    await clearAccountFiles('member-a', { sharedCache: true })
+    await clearAccountFiles('member-a')
     expect(Object.keys(globalThis.localStorage).sort()).toEqual([...KEPT].sort())
   })
 })

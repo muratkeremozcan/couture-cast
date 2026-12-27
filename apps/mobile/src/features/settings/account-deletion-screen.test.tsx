@@ -165,6 +165,7 @@ beforeEach(async () => {
   calls.verify.mockResolvedValue({ accessToken: 'coded-bearer', principal: 'auth-a' })
   calls.submit.mockResolvedValue({ kind: 'accepted', receipt: RECEIPT })
   calls.recover.mockResolvedValue(null)
+  calls.remember.mockResolvedValue(true)
   restoreToken = setMobileAccessTokenResolver(() => 'member-bearer')
   act(() => setMobileApplicationUserId('member-a'))
 })
@@ -354,7 +355,15 @@ describe('native account deletion (Story 8.17)', () => {
     expect(calls.remember).toHaveBeenCalledWith(
       expect.objectContaining({ owner: 'member-a', principal: 'auth-a' })
     )
-    expect(calls.forget).toHaveBeenCalledTimes(1)
+    expect(calls.forget).toHaveBeenCalledExactlyOnceWith(calls.submit.mock.calls[0]![1])
+  })
+
+  it('[8.17-NAT-32] sends nothing when the phone cannot keep the record', async () => {
+    calls.remember.mockResolvedValueOnce(false)
+    await openCodeStep()
+    await enterCode()
+    expect(await screen.findByTestId('account-deletion-error')).toBeVisible()
+    expect(calls.submit).not.toHaveBeenCalled()
   })
 
   it('[8.17-NAT-26] shows the receipt after a restart lost the answer', async () => {

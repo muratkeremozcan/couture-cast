@@ -108,7 +108,11 @@ async function refusalCode(response: Response): Promise<string | null> {
     : null
 }
 
-/** The one key both apps keep the deletion they have sent under. */
+/**
+ * Where both apps keep the deletions they have sent: web under one key per reference with this
+ * prefix, mobile as one list, because a keychain cannot name its keys. Two members of a shared
+ * device can each have one.
+ */
 export const PENDING_DELETION_KEY = 'couturecast.pending-deletion'
 
 /**
@@ -127,19 +131,25 @@ export type PendingDeletion = {
   shown?: true
 }
 
-export function parsePendingDeletion(raw: string | null): PendingDeletion | null {
-  if (raw === null) return null
+const isPendingDeletion = (value: unknown): value is PendingDeletion => {
+  const record = value as Partial<PendingDeletion> | null | undefined
+  return (
+    typeof record?.reference === 'string' &&
+    typeof record.owner === 'string' &&
+    record.owner !== '' &&
+    typeof record.principal === 'string' &&
+    typeof record.sentAt === 'number'
+  )
+}
+
+/** The records in one stored value, a single one or a list. Anything else in it is left out. */
+export function parsePendingDeletions(raw: string | null): PendingDeletion[] {
+  if (raw === null) return []
   try {
-    const value = JSON.parse(raw) as Partial<PendingDeletion> | null
-    return typeof value?.reference === 'string' &&
-      typeof value.owner === 'string' &&
-      value.owner !== '' &&
-      typeof value.principal === 'string' &&
-      typeof value.sentAt === 'number'
-      ? (value as PendingDeletion)
-      : null
+    const value: unknown = JSON.parse(raw)
+    return (Array.isArray(value) ? value : [value]).filter(isPendingDeletion)
   } catch {
-    return null
+    return []
   }
 }
 

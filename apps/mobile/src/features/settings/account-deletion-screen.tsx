@@ -23,7 +23,11 @@ import {
   STORE_SUBSCRIPTION_URLS,
   type AccountDeletionStrings,
 } from '@couture/utils'
-import { fetchAccountDeletionNotice, submitAccountDeletion } from '@couture/api-client'
+import {
+  fetchAccountDeletionNotice,
+  submitAccountDeletion,
+  type AccountDeletionOutcome,
+} from '@couture/api-client'
 import type {
   AccountDeletionReceiptResponse,
   AccountDeletionSubscription,
@@ -436,14 +440,18 @@ function CodeStep({
     const { accessToken, principal } = proof.current.session
     const api = createMobileApiClient({ accessToken })
     // Written down before the request leaves: closing the app could lose the answer to it.
+    // Without that record a lost answer would lose the status link too, so nothing is sent.
     const send = async (sent: string) => {
       const pending = { reference: sent, owner, principal, sentAt: Date.now() }
-      await rememberNativeDeletion(pending)
-      return { pending, outcome: await submitAccountDeletion(api, sent) }
+      const outcome: AccountDeletionOutcome = (await rememberNativeDeletion(pending))
+        ? await submitAccountDeletion(api, sent)
+        : { kind: 'unavailable' }
+      return { pending, outcome }
     }
     reference.current ??= randomUuidV4()
     let { pending, outcome } = await send(reference.current)
     if (outcome.kind === 'reference_taken') {
+      await forgetNativeDeletion(reference.current)
       reference.current = randomUuidV4()
       ;({ pending, outcome } = await send(reference.current))
     }
@@ -453,7 +461,7 @@ function CodeStep({
       return null
     }
     if (outcome.kind === 'code_required') {
-      await forgetNativeDeletion()
+      await forgetNativeDeletion(reference.current)
       proof.current = null
       return 'codeExpired'
     }

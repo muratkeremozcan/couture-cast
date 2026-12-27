@@ -10,14 +10,10 @@ const belongsTo = (owner: string) => (name: string) =>
   GUEST_PREVIEW.test(name) || storageKeyNames(name, owner)
 
 /**
- * Removes one member's files and leaves every other member's. `sharedCache` also removes the share
- * cards waiting to be handed over: they name nobody, so they stay while somebody else is signed in.
- * False when a file could not be removed, so the caller tries again later.
+ * Removes one member's files and share cards, and leaves every other member's. False when
+ * something could not be removed, so the caller tries again later.
  */
-export async function clearAccountFiles(
-  owner: string,
-  { sharedCache }: { sharedCache: boolean }
-): Promise<boolean> {
+export async function clearAccountFiles(owner: string): Promise<boolean> {
   if (Platform.OS === 'web') {
     const storage = globalThis.localStorage
     for (const key of Object.keys(storage).filter(belongsTo(owner)))
@@ -25,15 +21,19 @@ export async function clearAccountFiles(
     return true
   }
   const files = await import('expo-file-system/legacy')
-  const { documentDirectory, cacheDirectory } = files
-  const names = documentDirectory
-    ? (await files.readDirectoryAsync(documentDirectory)).filter(belongsTo(owner))
-    : []
-  // A forecast's name holds colons, which its file URI carries encoded.
-  const targets = names.map((name) => `${documentDirectory}${encodeURIComponent(name)}`)
-  if (sharedCache && cacheDirectory) targets.push(`${cacheDirectory}share-cards/`)
+  const ownedIn = async (directory: string | null) =>
+    directory && (await files.getInfoAsync(directory)).exists
+      ? (await files.readDirectoryAsync(directory))
+          .filter(belongsTo(owner))
+          // A forecast's name holds colons, which its file URI carries encoded.
+          .map((name) => `${directory}${encodeURIComponent(name)}`)
+      : []
+  const targets = await Promise.all([
+    ownedIn(files.documentDirectory),
+    ownedIn(files.cacheDirectory && `${files.cacheDirectory}share-cards/`),
+  ])
   const removals = await Promise.allSettled(
-    targets.map((uri) => files.deleteAsync(uri, { idempotent: true }))
+    targets.flat().map((uri) => files.deleteAsync(uri, { idempotent: true }))
   )
   return removals.every(({ status }) => status === 'fulfilled')
 }

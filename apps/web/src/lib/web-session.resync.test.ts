@@ -171,8 +171,10 @@ describe('a member call the API refuses (Story 8.17 AC7)', () => {
     }
   })
 
-  it('[8.17-WEB-38] keeps a member the profile check still accepts, and asks once', async () => {
+  it('[8.17-WEB-38] keeps a member the profile check still accepts, and asks once in a while', async () => {
     const { auth } = await liveMember()
+    const now = vi.spyOn(Date, 'now')
+    const start = Date.now()
     useMswHandlers(refused)
     await ordinaryCall()
     await waitFor(() => expect(profileReads).toEqual(['token-a', 'token-a']))
@@ -181,6 +183,17 @@ describe('a member call the API refuses (Story 8.17 AC7)', () => {
     await settle()
     expect(profileReads).toHaveLength(2)
     expect(auth.webSessionIdentity()).toBe('app-a')
+
+    // The account is then deleted elsewhere. The same bearer is asked about again.
+    now.mockReturnValue(start + 31_000)
+    delete members['token-a']
+    try {
+      await ordinaryCall()
+      await waitFor(() => expect(auth.webSessionIdentity()).toBeNull())
+    } finally {
+      members['token-a'] = 'app-a'
+      now.mockRestore()
+    }
   })
 })
 

@@ -1682,8 +1682,8 @@ A member deletes their account under Profile, Account, Delete account, on web an
 page `/account-deletion` leads to the same screen without the app. No flag hides it. Three migrations
 ship with it:
 
-- `20261226150000_account_deletion_request` adds the request table. Row policies now deny an identity
-  with an accepted deletion, staff roles included.
+- `20261226150000_account_deletion_request` adds the request table and a private list of revoked Auth
+  ids. Row policies now deny an identity on either, staff roles included.
 - `20261226150100_account_deletion_references` drops the `AuditLog.user_id` foreign key, keeps every
   audit row and its immutability triggers, and swaps three sponsorship constraints. It gives up after
   waiting 3 seconds for a lock and changes nothing. If it does, mark it with `npx prisma migrate
@@ -1705,7 +1705,8 @@ worker does the rest in its 15-minute `account-deletion` task, one saved step at
 ### Operator steps after the merge
 
 1. Give `couture-cast/wardrobe-worker` the two billing secrets the API already has:
-   `STRIPE_SECRET_KEY` and `REVENUECAT_SECRET_API_KEY`. Until then the worker logs
+   `STRIPE_SECRET_KEY` and `REVENUECAT_SECRET_API_KEY`. A restricted Stripe key needs write access to
+   Customers, which includes the search for a member's customers. Until then the worker logs
    `account_deletion_billing_not_configured` at start, and every deletion waits at the `billing` step.
 2. After the worker restarts, confirm that line is gone and that `account_deletion_run_completed`
    appears within 20 minutes.
@@ -1714,9 +1715,9 @@ worker does the rest in its 15-minute `account-deletion` task, one saved step at
    account deletion link. Say that members can ask for their data to be deleted, and submit the form.
 4. In App Store Connect, name the path in the review notes: Profile, Account, Delete account.
 5. In Supabase, open Authentication, Sessions, and confirm that access tokens live for 1 hour
-   (`supabase/config.toml` sets 3600 seconds). The deleted identity is remembered until the deletion
-   completes, never sooner than 2 hours and 15 minutes after the request, so a token must not outlive
-   that.
+   (`supabase/config.toml` sets 3600 seconds). A finished deletion keeps refusing its Auth id for 24
+   hours (`RevokedAuthIdentity`, tied to no account and no request) and then drops it, so a token
+   must never live longer than that.
 
 ### Runbook: a stuck, overdue or held deletion
 
@@ -1735,11 +1736,13 @@ FROM "AccountDeletionRequest" WHERE completed_at IS NULL ORDER BY requested_at;
     identity, so the member stays signed out.
   - `billing`: check the two secrets above and the Stripe and RevenueCat status pages. One operation
     per member runs at a time, so this step waits for a payment call in progress.
+    A second erasure runs at the `account` step and finds a Stripe customer that a checkout created
+    without saving it.
   - `content` or `storage`: check database and Supabase Storage health, then the
     `wardrobe-deletion-drain` task. `ObjectRemovalFailedError` means a photo could not be removed; its
     row in `WardrobeObjectDeletion` has the `last_error`.
 - **`account_deletion_run_cut_short`** means a run used its 8 minutes. The requests left over go first
-  on the next run. Seen on every run, it points to a slow provider or a large backlog.
+  on the next run, from the step or the page they reached. Seen on every run, it points to a slow provider or a large backlog.
 - **`account_deletion_overdue`** logs a count of requests that are older than 7 days and not held.
   Requests that wait add no attempt, so look at the `storage` step first: the community sweep
   (`moderation_erasure_overdue`) or an undrained `WardrobeObjectDeletion` row holds it.
@@ -1748,8 +1751,9 @@ FROM "AccountDeletionRequest" WHERE completed_at IS NULL ORDER BY requested_at;
 - **A member who lost the status link** cannot be found by address, because the address is erased.
   Tell them when a deletion finishes: at most 7 days after they asked, unless an item is on hold.
 - **A push that arrives after the deletion** was already accepted by Expo when the member confirmed.
-  The API reads the registration again right before each send and each retry, and Expo offers no way
-  to call back a message it has accepted.
+  The API reads the registration again right before each send and each retry. A gap of milliseconds
+  stays open between that read and the call to Expo, also when a phone moves to another member, and
+  Expo offers no way to call back a message it has accepted.
 - **Redis is not cleaned by hand.** Queue jobs name an event, garment, profile, post or comment, never
   a member. The one key with a member's id is the saved forecast, which expires after 15 minutes.
 

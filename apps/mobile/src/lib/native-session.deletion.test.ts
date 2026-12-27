@@ -100,9 +100,7 @@ describe('endDeletedNativeSession (Story 8.17 AC14)', () => {
     auth.signOut.mockRejectedValue(new Error('identity is gone'))
     await expect(endDeletedNativeSession('auth-a', 'member-a')).resolves.toBe(true)
     expect(auth.signOut).toHaveBeenCalledTimes(1)
-    expect(cleared.files).toHaveBeenCalledExactlyOnceWith('member-a', {
-      sharedCache: true,
-    })
+    expect(cleared.files).toHaveBeenCalledExactlyOnceWith('member-a')
     expect(cleared.registration).toHaveBeenCalledTimes(1)
   })
 
@@ -119,8 +117,6 @@ describe('endDeletedNativeSession (Story 8.17 AC14)', () => {
     await endDeletedNativeSession('auth-a', 'member-a')
     expect(auth.signOut).not.toHaveBeenCalled()
     expect(cleared.registration).not.toHaveBeenCalled()
-    expect(cleared.files).toHaveBeenCalledExactlyOnceWith('member-a', {
-      sharedCache: false,
-    })
+    expect(cleared.files).toHaveBeenCalledExactlyOnceWith('member-a')
   })
 })

@@ -11,14 +11,18 @@ import {
   enqueueShareCardCleanup,
   reserveShareCardFile,
 } from './share-card-save-operations'
+import { mobileApplicationUserId } from './mobile-auth'
 
 /**
- * Save files are `cc68-<uuid>.png`. Story 6.9 share handoff files are
- * `cc69-share-<uuid>/couturecast-card.png`, so every receiver sees the public name while the
- * directory keeps the prefix that separates the two sweeps.
+ * Save files are `cc68-<uuid>~<member>.png`. Story 6.9 share handoff files are
+ * `cc69-share-<uuid>~<member>/couturecast-card.png`, so every receiver sees the public name while the
+ * directory keeps the prefix that separates the two sweeps. Story 8.17: the member's id lets a
+ * deleted account's cards go without anybody else's. A card from before that has none.
  */
 export type ShareCardFilePrefix = 'cc68' | 'cc69-share'
 export const SHARE_CARD_PUBLIC_NAME = 'couturecast-card.png'
+export const SHARE_CARD_SAVE_ENTRY = /^cc68-[a-f0-9-]+(?:~.+)?\.png$/
+export const SHARE_CARD_SHARE_ENTRY = /^cc69-share-[a-f0-9-]+(?:~.+)?$/
 
 export function shareCardCacheDirectory() {
   if (!FileSystem.cacheDirectory) throw new Error('storage')
@@ -59,12 +63,14 @@ export async function writeVerifiedShareCardFile(
   isCurrent: () => boolean = () => true
 ) {
   const { pngBase64, sha256 } = card
+  const member = mobileApplicationUserId()
   if (!isCurrent()) throw abortError('Share card file cancelled')
   if (sha256 !== expectedSha256) throw new Error('render')
   if ((await digestHex(decodeShareCardBase64(pngBase64))) !== sha256)
     throw new Error('render')
   if (!isCurrent()) throw abortError('Share card file cancelled')
-  const entry = `${shareCardCacheDirectory()}${prefix}-${Crypto.randomUUID()}`
+  const owned = member === null ? '' : `~${encodeURIComponent(member)}`
+  const entry = `${shareCardCacheDirectory()}${prefix}-${Crypto.randomUUID()}${owned}`
   const fileUri =
     prefix === 'cc68' ? `${entry}.png` : `${entry}/${SHARE_CARD_PUBLIC_NAME}`
   const releaseFile = reserveShareCardFile(fileUri)

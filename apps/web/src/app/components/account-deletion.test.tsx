@@ -130,6 +130,7 @@ beforeEach(async () => {
   calls.submit.mockResolvedValue({ kind: 'accepted', receipt: RECEIPT })
   calls.end.mockResolvedValue(undefined)
   calls.pending.mockReturnValue(false)
+  calls.remember.mockReturnValue(true)
   calls.recover.mockResolvedValue(null)
 })
 
@@ -309,7 +310,16 @@ describe('deletion screen (Story 8.17)', () => {
       sentAt: expect.any(Number) as number,
     })
     // Refused: there is nothing to recover.
-    expect(calls.forget).toHaveBeenCalledTimes(1)
+    expect(calls.forget).toHaveBeenCalledExactlyOnceWith(calls.submit.mock.calls[0]![1])
+  })
+
+  it('[8.17-WEB-42] sends nothing when the browser cannot keep the record', async () => {
+    calls.remember.mockReturnValueOnce(false)
+    await openCodeStep()
+    await enterCode()
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(calls.submit).not.toHaveBeenCalled()
+    expect(screen.getByTestId('account-deletion-confirm')).toBeEnabled()
   })
 
   it('[8.17-WEB-36] shows the receipt after a reload lost the answer', async () => {

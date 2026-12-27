@@ -167,12 +167,16 @@ describe('a member call the API refuses (Story 8.17 AC7)', () => {
     expect(nativeSessionIdentity()).toBeNull()
   })
 
-  it('[8.17-NAT-28] keeps a member the profile check still accepts, and asks once', async () => {
+  it('[8.17-NAT-28] keeps a member the profile check still accepts, and asks once in a while', async () => {
     let reads = 0
+    const now = vi.spyOn(Date, 'now')
+    // Past the last check of this bearer, which an earlier test caused.
+    const start = Date.now() + 60_000
+    now.mockReturnValue(start)
     server.use(
       http.get('*/api/v1/user/profile', () => {
         reads++
-        return HttpResponse.json(profile(owner))
+        return HttpResponse.json(profile(owner), { status })
       })
     )
     await ordinaryCall()
@@ -182,6 +186,16 @@ describe('a member call the API refuses (Story 8.17 AC7)', () => {
     for (let turn = 0; turn < 5; turn++) await drainMacrotask()
     expect(reads).toBe(1)
     expect(mobileApplicationUserId()).toBe('canonical-member-a')
+
+    // The account is then deleted elsewhere. The same bearer is asked about again.
+    now.mockReturnValue(start + 31_000)
+    status = 401
+    try {
+      await ordinaryCall()
+      await vi.waitFor(() => expect(mobileApplicationUserId()).toBeNull())
+    } finally {
+      now.mockRestore()
+    }
   })
 })
 describe('native verified session ownership', () => {

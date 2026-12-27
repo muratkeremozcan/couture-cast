@@ -82,11 +82,11 @@ export {
   type PhotoAiInputClass,
 } from './contracts/http/photo-ai-consent'
 export { requestPhotoAiConsent } from './photo-ai-consent-client'
-export { onMemberDenial, reportMemberDenial } from './member-denial'
+export { createDenialGate, onMemberDenial, reportMemberDenial } from './member-denial'
 export {
   PENDING_DELETION_KEY,
   fetchAccountDeletionNotice,
-  parsePendingDeletion,
+  parsePendingDeletions,
   settlePendingDeletion,
   storageKeyNames,
   readAccountDeletionStatus,

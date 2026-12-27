@@ -1,4 +1,9 @@
-import { errorResponse, onMemberDenial, withRequestDeadline } from '@couture/api-client'
+import {
+  errorResponse,
+  createDenialGate,
+  onMemberDenial,
+  withRequestDeadline,
+} from '@couture/api-client'
 // Story 6.5 owner: secure Supabase restore/refresh and API-resolved application identity.
 import {
   createClient,
@@ -483,11 +488,10 @@ export async function endDeletedNativeSession(
     await forgetNativeRegistration()
   }
   const { clearAccountFiles } = await import('./account-files.js')
-  return clearAccountFiles(owner, { sharedCache: ended }).catch(() => false)
+  return clearAccountFiles(owner).catch(() => false)
 }
 
-/** A bearer the API refused while the profile check still accepted it; not asked about again. */
-let confirmedBearer: string | null = null
+const mayRecheck = createDenialGate()
 
 /**
  * Story 8.17 AC7: an ordinary member call was answered 401. The session is verified again at
@@ -495,14 +499,12 @@ let confirmedBearer: string | null = null
  * then signs this app out in place. A 401 for any other bearer says nothing about this member.
  */
 function recheckDeniedSession(bearer: string) {
-  if (localSignedOut || bearer !== verifiedAccessToken || bearer === confirmedBearer)
-    return
+  if (localSignedOut || bearer !== verifiedAccessToken || !mayRecheck(bearer)) return
   void nativeSupabase()
     .then(({ auth }) => auth.getSession())
     .then(async ({ data, error }) => {
       if (error || localSignedOut || bearer !== verifiedAccessToken) return
       await acceptSession(data.session)
-      if (verifiedAccessToken === bearer) confirmedBearer = bearer
     })
     .catch(() => undefined)
 }

@@ -10,6 +10,7 @@ const auth = vi.hoisted(() => ({
 }))
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ auth }) }))
 
+import { GUEST_PREVIEW_STORAGE_KEY } from './guest-preview'
 import {
   endDeletedWebSession,
   sendWebDeletionCode,
@@ -71,7 +72,7 @@ describe('endDeletedWebSession (Story 8.17 AC14)', () => {
   it('[8.17-WEB-29] forgets the deleted account, even when sign-out fails', async () => {
     stored('auth-a')
     window.localStorage.setItem('couturecast.planner-time-slots.v2.member-a', '[]')
-    window.localStorage.setItem('couturecast.guest-preview', '{}')
+    window.localStorage.setItem(GUEST_PREVIEW_STORAGE_KEY, '{}')
     window.sessionStorage.setItem('couturecast.after-sign-in', 'account-deletion')
     auth.signOut.mockRejectedValue(new Error('gone'))
     await endDeletedWebSession('auth-a', 'member-a')
@@ -84,7 +85,7 @@ describe('endDeletedWebSession (Story 8.17 AC14)', () => {
       'couturecast.planner-time-slots.v2.member-ab',
       'couturecast.member-lookbook.v1.member%2Fb',
       'couturecast.display-preferences',
-      'couturecast.pending-deletion',
+      'couturecast.pending-deletion.ref-1',
       'other-site-key',
     ]
     for (const key of [...kept, 'couturecast.style-piece.%5B%22member-a%22%5D'])

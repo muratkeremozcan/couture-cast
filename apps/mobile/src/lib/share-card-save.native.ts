@@ -17,6 +17,7 @@ import {
 } from './share-card-save-operations'
 import {
   deleteShareCardFile,
+  SHARE_CARD_SAVE_ENTRY,
   shareCardCacheDirectory,
   writeVerifiedShareCardFile,
 } from './share-card-file'
@@ -49,8 +50,8 @@ export async function cleanOrphanShareCards() {
   const directory = shareCardCacheDirectory()
   if (!(await FileSystem.getInfoAsync(directory)).exists) return
   for (const name of await FileSystem.readDirectoryAsync(directory)) {
-    const uri = directory + name
-    if (/^cc68-[a-f0-9-]+\.png$/.test(name) && !liveShareCardFiles().has(uri))
+    const uri = directory + encodeURIComponent(name)
+    if (SHARE_CARD_SAVE_ENTRY.test(name) && !liveShareCardFiles().has(uri))
       await FileSystem.deleteAsync(uri, { idempotent: true })
   }
 }

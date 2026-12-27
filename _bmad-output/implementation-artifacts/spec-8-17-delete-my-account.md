@@ -3,7 +3,7 @@ title: 'CC-8.17: Delete my account'
 type: feature
 ticket: '8-17-delete-my-account'
 created: '2026-12-26'
-status: in-review
+status: done
 baseline_revision: 'a67d22579'
 route: full
 route_source: auto
@@ -84,8 +84,8 @@ None contradicts the story. Each fills a gap it leaves open.
   `customer.subscription.created` would recreate the RevenueCat customer.
 - **P7. Rows that name the member without a foreign key** (`EventEnvelope`, `telemetry_events` and
   `JobFailure` JSON) are deleted by exact JSON value. A row the member owned that also names somebody
-  else stays without its owner and keeps only that person's id and values that are not text, because
-  any other text in it is about the member.
+  else stays without its owner and keeps that person's id, the values that are not text and, in consent
+  mail, the fields known to be about that person or the consent. Any other text in it goes.
 - **P8. Missing billing secrets do not stop the hosted worker.** It logs a warning at start, and the
   billing step retries. Requiring them at boot would stop photo processing until an operator acts.
 
@@ -206,10 +206,33 @@ are fixed in this story, each with a test that fails without the fix.
 
 Also checked: Redis keeps no member id past 15 minutes (UNIT-40).
 
+Second look at `48ffb9f92` on 2026-12-26 (Codex, 11 points and what was left of C1). Ten and C1 are
+fixed; F9 is accepted.
+
+| Finding                                          | Fix                                                                                                            | Tests                        |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| F1 erasure waited for a second connection        | Reads through its own transaction; the lock wait has its own limit; Stripe customers are found by metadata too | INT-53, 54, 57, UNIT-48, 49  |
+| F2 a staff token worked again after completion   | The Auth id stays revoked for 24 hours, tied to nothing, and is then dropped                                   | RLS-01, INT-30, UNIT-51      |
+| F3 a late event named the member by customer     | An event that belongs to no open account keeps no subscription id                                              | INT-58, UNIT-42              |
+| F4 address and row locked in opposite orders     | The address lock comes first everywhere                                                                        | INT-55                       |
+| F5 the other member's fields were lost           | Consent mail keeps the other side's fields by name                                                             | INT-11                       |
+| F6 one unrelated 401 switched the check off      | The same bearer is checked again after 30 seconds                                                              | WEB-38, NAT-28               |
+| F7 one record for two deletions                  | One record per reference; nothing is sent when the record cannot be kept                                       | WEB-41 to 44, NAT-29, 30, 32 |
+| F8 share cards had no owner                      | The member's id is in the card's name; the web key comes from its shared constant                              | NAT-13, 21, 31, WEB-29       |
+| F10 a listing ran past the budget                | It stops between pages and the next run goes on                                                                | INT-27, 28, UNIT-50          |
+| F11 a scan that started over after a timeout     | Pages in time order, each committed with its position; the last transaction reads the last minutes only        | INT-29                       |
+| C1 staff metadata named an account without proof | The row must be bound to the identity, or unbound with its verified address                                    | INT-56                       |
+| F9 a push between the last read and the send     | Accepted: the read runs right before each send. The runbook names the gap                                      | UNIT-45 to 47                |
+
+Two claims in that report did not hold. No code writes JSON keyed by a member id, so nothing changed
+for that case. The web preview key is `couturecast.guest-preview`, as the clean-up had it; `.v1` is in
+comments and tests only. CI also found that a federated signup asked for the deleted identity on a
+second connection inside its transaction, so five at once emptied the pool (INT-59).
+
 ## Design Notes
 
 Before the acceptance transaction, a search lists the queued mail that names the address. Inside it,
-in order: community locks and erasure, the `User` row lock with the proof checked again, address lock,
+in order: address lock, community locks and erasure, the `User` row lock with the proof checked again,
 request row, placeholder address with no `auth_user_id`, name and birthdate cleared, invitations to the
 address deleted, and the address removed from the listed mail and any written since the search. The
 Auth identity is deleted after the commit; a failure there leaves the `identity` step to the worker.

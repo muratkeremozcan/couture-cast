@@ -3,12 +3,13 @@
 import type * as ApiClient from '@couture/api-client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const calls = vi.hoisted(() => ({ settle: vi.fn(), end: vi.fn() }))
+const calls = vi.hoisted(() => ({ settle: vi.fn(), end: vi.fn(), refuse: false }))
 const keychain = vi.hoisted(() => new Map<string, string>())
 vi.mock('expo-secure-store', () => ({
   AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 1,
   getItemAsync: (key: string) => Promise.resolve(keychain.get(key) ?? null),
   setItemAsync: (key: string, value: string) => {
+    if (calls.refuse) return Promise.reject(new Error('locked'))
     keychain.set(key, value)
     return Promise.resolve()
   },
@@ -25,6 +26,7 @@ vi.mock('./api-client', () => ({ createMobileApiClient: () => ({}) }))
 vi.mock('./native-session.js', () => ({ endDeletedNativeSession: calls.end }))
 import {
   finishNativeDeletion,
+  forgetNativeDeletion,
   recoverNativeDeletion,
   rememberNativeDeletion,
 } from './pending-deletion'
@@ -39,7 +41,9 @@ const pending = {
 
 beforeEach(async () => {
   keychain.clear()
-  for (const mock of Object.values(calls)) mock.mockReset()
+  calls.refuse = false
+  calls.settle.mockReset()
+  calls.end.mockReset()
   calls.end.mockResolvedValue(true)
   await rememberNativeDeletion(pending)
 })
@@ -82,5 +86,32 @@ describe('a deletion whose answer was lost with the app (Story 8.17 AC14)', () =
     await expect(recoverNativeDeletion()).resolves.toBeNull()
     expect(calls.end).not.toHaveBeenCalled()
     expect(keychain.size).toBe(kept)
+  })
+
+  it('[8.17-NAT-29] keeps one record per deletion, a failed clean-up included', async () => {
+    const other = {
+      reference: 'ref-2',
+      owner: 'member-b',
+      principal: 'auth-b',
+      sentAt: 2,
+    }
+    calls.end.mockResolvedValueOnce(false)
+    // Both change the same keychain entry at the same time.
+    await Promise.all([finishNativeDeletion(pending), rememberNativeDeletion(other)])
+    calls.settle.mockResolvedValue({ kind: 'accepted', receipt })
+    await expect(recoverNativeDeletion()).resolves.toEqual({ pending: other, receipt })
+    expect(calls.end).toHaveBeenLastCalledWith('auth-a', 'member-a')
+    expect(calls.settle).toHaveBeenCalledTimes(1)
+    await forgetNativeDeletion('ref-1')
+    await expect(recoverNativeDeletion()).resolves.toEqual({ pending: other, receipt })
+    await finishNativeDeletion(other)
+    expect(keychain.size).toBe(0)
+  })
+
+  it('[8.17-NAT-30] says when the phone cannot keep the record', async () => {
+    calls.refuse = true
+    await expect(rememberNativeDeletion(pending)).resolves.toBe(false)
+    calls.refuse = false
+    await expect(rememberNativeDeletion(pending)).resolves.toBe(true)
   })
 })
