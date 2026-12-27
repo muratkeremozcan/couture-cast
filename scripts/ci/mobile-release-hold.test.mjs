@@ -16,13 +16,18 @@ import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
 
-import { evaluateReleaseHold, readReleaseHold } from './mobile-release-hold.mjs'
+import {
+  evaluateReleaseHold,
+  growthProblem,
+  readReleaseHold,
+} from './mobile-release-hold.mjs'
 
-/** A repository where the candidate is SDK 57, the control SDK 55, and HEAD adds only evidence. */
+/** A repository where the candidate and HEAD are SDK 57 and the control is SDK 55. */
 function fakeGit(overrides = {}) {
   const trees = {
-    ['a'.repeat(40)]: { expo: '~57.0.33', lock: '57.0.33' },
-    ['d'.repeat(40)]: { expo: '~55.0.32', lock: '55.0.32' },
+    HEAD: { expo: '~57.0.33', lock: '57.0.33', native: '0.86.3' },
+    ['a'.repeat(40)]: { expo: '~57.0.33', lock: '57.0.33', native: '0.86.3' },
+    ['d'.repeat(40)]: { expo: '~55.0.32', lock: '55.0.32', native: '0.83.6' },
   }
   return {
     tracked: () => true,
@@ -32,15 +37,32 @@ function fakeGit(overrides = {}) {
       if (!tree) return null
       return file === 'apps/mobile/package.json'
         ? JSON.stringify({ dependencies: { expo: tree.expo } })
-        : JSON.stringify({ packages: { 'node_modules/expo': { version: tree.lock } } })
+        : lockfile(tree.lock, tree.native)
     },
     isAncestorOfHead: () => true,
-    changedSince: () => ['apps/mobile/release-hold.json', EVIDENCE],
     ...overrides,
   }
 }
 
+/** `native` null: no React Native in the lockfile. */
+const lockfile = (expo, native) =>
+  JSON.stringify({
+    packages: {
+      'node_modules/expo': { version: expo },
+      ...(native && { 'node_modules/react-native': { version: native } }),
+    },
+  })
 const EVIDENCE = '_bmad-output/implementation-artifacts/story-6-15/memory/sdk-57.json'
+const withReactNative = (native) => {
+  const git = fakeGit()
+  return {
+    ...git,
+    show: (revision, file) =>
+      revision === 'HEAD' && file === 'package-lock.json'
+        ? lockfile('57.0.33', native)
+        : git.show(revision, file),
+  }
+}
 const repositoryRoot = path.resolve(fileURLToPath(new URL('../..', import.meta.url)))
 const releaseCommand = 'scripts/ci/mobile-release-hold.mjs'
 const hold = (...lifts) => ({
@@ -146,11 +168,7 @@ describe('evaluateReleaseHold', () => {
         const control = revision === 'd'.repeat(40)
         return file === 'apps/mobile/package.json'
           ? JSON.stringify({ dependencies: { expo: control ? '~55.0.32' : '~56.0.24' } })
-          : JSON.stringify({
-              packages: {
-                'node_modules/expo': { version: control ? '55.0.32' : '56.0.24' },
-              },
-            })
+          : lockfile(control ? '55.0.32' : '56.0.24', control ? '0.83.6' : '0.85.3')
       },
     })
     assert.equal(
@@ -308,10 +326,16 @@ describe('evaluateReleaseHold', () => {
       /not in this history/,
     ],
     [
-      'a release that changed the app after the measurement',
-      fakeGit({ changedSince: () => [EVIDENCE, 'apps/mobile/app/_layout.tsx'] }),
+      'a release on another React Native than the measured one',
+      withReactNative('0.86.4'),
       {},
-      /beyond evidence/,
+      /measured on react-native 0\.86\.3, the app installs 0\.86\.4/,
+    ],
+    [
+      'a release whose React Native is unknown',
+      withReactNative(null),
+      {},
+      /measured on react-native 0\.86\.3, the app installs null/,
     ],
   ])
     test(`refuses ${name}`, () => {
@@ -358,7 +382,7 @@ describe('the repository release policy', () => {
   })
 })
 
-function releaseHistory(t) {
+function releaseHistory(t, padding = '') {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'couture-release-hold-'))
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }))
   // Hooks and inherited index/worktree settings belong to the caller's repository.
@@ -388,9 +412,9 @@ function releaseHistory(t) {
     git('commit', '-qm', message)
     return git('rev-parse', 'HEAD')
   }
-  const setExpo = (version) => {
-    write('apps/mobile/package.json', { dependencies: { expo: `~${version}` } })
-    write('package-lock.json', { packages: { 'node_modules/expo': { version } } })
+  const setVersions = (expo, native) => {
+    write('apps/mobile/package.json', { dependencies: { expo: `~${expo}` } })
+    write('package-lock.json', { ...JSON.parse(lockfile(expo, native)), padding })
   }
 
   git('init', '-q', '--initial-branch=main')
@@ -399,10 +423,10 @@ function releaseHistory(t) {
     fs.mkdirSync(path.dirname(target), { recursive: true })
     fs.copyFileSync(path.join(repositoryRoot, file), target)
   }
-  setExpo('55.0.32')
+  setVersions('55.0.32', '0.83.6')
   const control = commit('SDK 55 control')
   git('switch', '-qc', 'upgrade')
-  setExpo('57.0.33')
+  setVersions('57.0.33', '0.86.3')
   write('apps/mobile/release-hold.json', hold())
   const candidate = commit('SDK 57 candidate')
   const lift = artifact()
@@ -418,6 +442,7 @@ function releaseHistory(t) {
     candidate,
     commit,
     git,
+    setVersions,
     write,
     run: () =>
       spawnSync(process.execPath, [releaseCommand], { cwd, env, encoding: 'utf8' }),
@@ -433,7 +458,7 @@ describe('deploy command with real Git history', () => {
     assert.match(result.stdout, /^mobile-release-hold: SDK 57 is held:/)
   })
 
-  test('accepts committed evidence when the merge tree adds only evidence to the candidate', (t) => {
+  test('accepts committed evidence merged into main', (t) => {
     const repo = releaseHistory(t)
     repo.git('switch', '-q', 'main')
     repo.git('merge', '--no-ff', '-qm', 'Merge SDK 57', 'upgrade')
@@ -456,18 +481,41 @@ describe('deploy command with real Git history', () => {
     assert.match(result.stdout, /candidate commit .* is not in this history/)
   })
 
-  test('rejects a merge with source changes from main after the measurement', (t) => {
+  test('releases app changes made after the measurement, and refuses a React Native change', (t) => {
     const repo = releaseHistory(t)
     repo.git('switch', '-q', 'main')
-    const file = 'apps/mobile/app-source.json'
-    repo.write(file, { changed: true })
+    repo.write('apps/mobile/app-source.json', { changed: true })
     repo.commit('Main advanced')
     repo.git('merge', '--no-ff', '-qm', 'Merge SDK 57', 'upgrade')
-    assert.equal(repo.git('merge-base', repo.candidate, 'HEAD'), repo.candidate)
+    const released = repo.run()
+    assert.equal(released.status, 0, released.stdout + released.stderr)
+
+    repo.setVersions('57.0.33', '0.86.4')
+    repo.commit('Move React Native')
+    const held = repo.run()
+    assert.equal(held.status, 1, held.stdout + held.stderr)
+    assert.match(
+      held.stdout,
+      /measured on react-native 0\.86\.3, the app installs 0\.86\.4/
+    )
+  })
+})
+
+describe('a lockfile over 1 MB, as the real one is', () => {
+  test('is still read at every commit', (t) => {
+    const repo = releaseHistory(t, 'x'.repeat(1_500_000))
     const result = repo.run()
-    assert.equal(result.status, 1, result.stdout + result.stderr)
-    assert.match(result.stdout, /beyond evidence since the measured build/)
-    assert.ok(result.stdout.includes(file))
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+  })
+})
+
+describe('growthProblem, which fails the nightly measurement', () => {
+  test('names a platform over its limit and passes one inside it', () => {
+    const entry = (mb) => ({ control: measured(100, 100), candidate: measured(100, mb) })
+    assert.equal(growthProblem('android', entry(110)), null)
+    assert.match(growthProblem('android', entry(111)), /^android memory ratios .* 1\.1$/)
+    assert.equal(growthProblem('ios', entry(120)), null)
+    assert.match(growthProblem('ios', entry(121)), /^ios memory ratios .* 1\.2$/)
   })
 })
 

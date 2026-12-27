@@ -324,7 +324,12 @@ runs the Story 6.15 release hold
 ([mobile-release-hold.mjs](../../scripts/ci/mobile-release-hold.mjs)), checks EAS identity, and
 starts an Android production build with `--no-wait`. The hold refuses the build while
 `apps/mobile/release-hold.json` holds the app's SDK (SDK 56's Hermes memory regression) and no
-committed measurement lifts it; the file is required from SDK 56 on. It does not:
+committed measurement lifts it; the file is required from SDK 56 on. A lift covers every later commit
+on the same Expo and React Native, so a release never waits for a measurement. The nightly native
+runs measure `main` and turn red over the limit (10% on Android, 20% on iOS, against SDK 55): look at
+the last one before a release. A new Expo or React Native version needs a new lift, made from a
+nightly's two memory reports with
+[memory-artifact.mjs](../../scripts/ci/memory-artifact.mjs). The workflow does not:
 
 - build iOS;
 - wait for the Android build result;
