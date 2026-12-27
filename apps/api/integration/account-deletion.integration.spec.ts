@@ -15,6 +15,7 @@ import {
   it,
   vi,
 } from 'vitest'
+import { buildGarmentObjectPath } from '@couture/utils'
 import { AccountDeletionProcessor } from '../src/modules/account-deletion/account-deletion.processor.js'
 import type * as PinoConfig from '../src/logger/pino.config.js'
 import { DELETION_STEPS } from '../src/modules/account-deletion/account-deletion.policy.js'
@@ -109,7 +110,7 @@ async function snapshotOf(member: SeededMember) {
   return {
     user: await prisma.user.findUnique({ where: { id: member.userId } }),
     rows,
-    objects: (await h.bucket.listMemberObjects(member.userId)).sort(),
+    objects: h.bucket.keysOf(member.userId).sort(),
     postPhoto: h.communityStorage.objects.has(member.postPhoto),
   }
 }
@@ -318,7 +319,12 @@ describe('finishing a deletion (criteria 5, 8, 10 and 12)', () => {
       member.stripeSubscriptionId,
       member.cooldownKey,
     ])
-    expect(hits).toEqual(['AuditLog.event_data', 'AuditLog.user_id'])
+    // The identity is refused for a day more (INT-30). That row holds nothing else.
+    expect(hits).toEqual([
+      'AuditLog.event_data',
+      'AuditLog.user_id',
+      'RevokedAuthIdentity.auth_user_id',
+    ])
     expect(
       await prisma.auditLog.count({
         where: { user_id: member.userId, ip_address: '203.0.113.7' },
@@ -345,7 +351,7 @@ describe('finishing a deletion (criteria 5, 8, 10 and 12)', () => {
     ).toMatchObject({ user_id: null, forward_due: false })
     expect(await prisma.lookbookPost.count({ where: { id: member.otherPostId } })).toBe(1)
 
-    expect(await h.bucket.listMemberObjects(member.userId)).toEqual([])
+    expect(h.bucket.keysOf(member.userId)).toEqual([])
     expect(h.communityStorage.objects.has(member.postPhoto)).toBe(false)
     expect(await snapshotOf(bystander)).toEqual(before)
   })
@@ -360,17 +366,41 @@ describe('finishing a deletion (criteria 5, 8, 10 and 12)', () => {
     expect(shared.payload).toEqual({ members: [member.otherId], second: member.otherId })
     expect(await prisma.eventEnvelope.count({ where: { id: member.ownEventId } })).toBe(0)
 
-    // The member's own rows about two people: without their owner, and with nothing they wrote.
-    expect(
-      await prisma.eventEnvelope.findUniqueOrThrow({
-        where: { id: member.ownSharedEventId },
+    // The member's own rows about two people: without their owner and what is about them, and
+    // with everything that is about the other person.
+    const own = async (id: string) => {
+      const { user_id, payload } = await prisma.eventEnvelope.findUniqueOrThrow({
+        where: { id },
       })
-    ).toMatchObject({ user_id: null, payload: { guardianId: member.otherId, count: 2 } })
-    expect(
-      await prisma.telemetryEvent.findUniqueOrThrow({
-        where: { id: member.ownSharedTelemetryId },
-      })
-    ).toMatchObject({ user_id: null, properties: { second: member.otherId } })
+      return { user_id, payload }
+    }
+    const consent = { consentLevel: 'full', grantedAt: REQUESTED_AT.toISOString() }
+    const emailOf = async (id: string) =>
+      (await prisma.user.findUniqueOrThrow({ where: { id } })).email
+    expect(await own(member.ownAsGuardianId)).toEqual({
+      user_id: null,
+      payload: {
+        ...consent,
+        teenId: member.teenId,
+        teenEmail: await emailOf(member.teenId),
+        recipientRole: 'guardian',
+      },
+    })
+    expect(await own(member.ownAsTeenId)).toEqual({
+      user_id: null,
+      payload: {
+        ...consent,
+        guardianId: member.guardianId,
+        guardianEmail: await emailOf(member.guardianId),
+        recipientRole: 'teen',
+      },
+    })
+    // An event without a known shape keeps the other id and the numbers, and no text.
+    const telemetry = await prisma.telemetryEvent.findUniqueOrThrow({
+      where: { id: member.ownSharedTelemetryId },
+    })
+    expect(telemetry.user_id).toBeNull()
+    expect(telemetry.properties).toEqual({ second: member.otherId, count: 2 })
   })
 
   it('[8.17-INT-12] keeps the teen of a deleted guardian and the guardian of a deleted teen', async () => {
@@ -424,7 +454,7 @@ describe('finishing a deletion (criteria 5, 8, 10 and 12)', () => {
 
     h.bucket.objects.add(member.keys.unfinished)
     expect(await h.processor.run(SETTLED)).toMatchObject({ waiting: 1 })
-    expect(await h.bucket.listMemberObjects(member.userId)).toEqual([])
+    expect(h.bucket.keysOf(member.userId)).toEqual([])
     expect(await h.processor.run(after(72))).toMatchObject({ completed: 1 })
   })
 
@@ -483,7 +513,7 @@ describe('a crash between steps', () => {
       await h.processor.run(after(73))
       expect((await requestOf(reference)).state).toBe('complete')
       expect(await prisma.user.count({ where: { id: member.userId } })).toBe(0)
-      expect(await h.bucket.listMemberObjects(member.userId)).toEqual([])
+      expect(h.bucket.keysOf(member.userId)).toEqual([])
       expect(await snapshotOf(bystander)).toEqual(before)
     }
   )
@@ -545,7 +575,7 @@ describe('a garment under legal hold (criterion 11)', () => {
     ).toEqual([
       expect.objectContaining({ id: member.garmentId, object_path: member.keys.garment }),
     ])
-    expect(await h.bucket.listMemberObjects(member.userId)).toEqual([member.keys.garment])
+    expect(h.bucket.keysOf(member.userId)).toEqual([member.keys.garment])
 
     // A held request is not overdue, however long the hold lasts.
     expect(await h.processor.run(after(10 * 24))).toMatchObject({ held: 1, overdue: 0 })
@@ -557,7 +587,7 @@ describe('a garment under legal hold (criterion 11)', () => {
     await h.retention.purgeExpiredAndDeletedGarments()
     expect(await h.processor.run(after(10 * 24 + 1))).toMatchObject({ completed: 1 })
     expect(await prisma.user.count({ where: { id: member.userId } })).toBe(0)
-    expect(await h.bucket.listMemberObjects(member.userId)).toEqual([])
+    expect(h.bucket.keysOf(member.userId)).toEqual([])
   })
 })
 
@@ -600,9 +630,7 @@ describe('a hold released once storage was settled (criteria 10 and 11)', () => 
       await new AccountDeletionProcessor({ ...h.deps, prisma: client }).run(SETTLED)
       await h.processor.run(after(72))
 
-      expect(await h.bucket.listMemberObjects(member.userId)).toEqual([
-        member.keys.garment,
-      ])
+      expect(h.bucket.keysOf(member.userId)).toEqual([member.keys.garment])
       expect(await requestOf(reference)).toMatchObject({
         user_id: member.userId,
         completed_at: null,
@@ -617,7 +645,7 @@ describe('a hold released once storage was settled (criteria 10 and 11)', () => 
       await h.retention.drainDeletions(new Date(Date.now() + 30 * 24 * HOUR_MS))
       await h.processor.run(after(100))
       expect(await requestOf(reference)).toMatchObject({ state: 'complete' })
-      expect(await h.bucket.listMemberObjects(member.userId)).toEqual([])
+      expect(h.bucket.keysOf(member.userId)).toEqual([])
     }
   )
 
@@ -688,11 +716,120 @@ describe('retries (criterion 13)', () => {
     })
     const steps = async () =>
       Promise.all(references.map(async (reference) => (await requestOf(reference)).step))
-    await processor.run(REQUESTED_AT)
-    expect((await steps()).filter((step) => step === 'billing')).toHaveLength(1)
-    // The first one is due again too, and the one that was left goes ahead of it.
+    // The first one keeps the step it reached; the other has not started.
+    await processor.run(after(0.5))
+    expect((await steps()).sort()).toEqual(['billing', 'content'])
+    // The one that was left goes ahead of the first, although both are due.
     await processor.run(after(1))
+    expect(await steps()).toEqual(['content', 'content'])
+    await processor.run(after(2))
     expect(await steps()).toEqual(['storage', 'storage'])
+  })
+
+  it('[8.17-INT-28] removes what a cut-short listing found and settles only after a whole one', async () => {
+    const member = await seed('many-photos')
+    const extra = Array.from({ length: 5 }, () =>
+      buildGarmentObjectPath(member.userId, randomUUID(), 'png')
+    )
+    const reference = await accept(member)
+    await h.processor.run(REQUESTED_AT)
+    await h.sweepCommunity(after(70.5))
+    await h.sweepCommunity(after(70.8))
+    for (const key of extra) h.bucket.objects.add(key)
+    h.bucket.listLimit = 2
+    const left: number[] = []
+    for (let run = 0; run < 4; run += 1) {
+      await h.processor.run(after(71 + run))
+      left.push(h.bucket.keysOf(member.userId).length)
+      expect((await requestOf(reference)).completed_at === null).toBe(run < 3)
+    }
+    expect(left).toEqual([3, 1, 0, 0])
+  })
+
+  it('[8.17-INT-29] reads the shared rows a page at a time and goes on from the saved page', async () => {
+    const [member, other] = [await seed('grown'), await seed('grown-other')]
+    const old = (minutes: number) => new Date(Date.UTC(2026, 0, 1, 0, minutes))
+    await prisma.eventEnvelope.createMany({
+      data: Array.from({ length: 25 }, (_, index) => ({
+        id: `${member.userId}-row-${String(index).padStart(2, '0')}`,
+        channel: 'batch',
+        // Several rows share a time, so the id has to break the tie.
+        created_at: old(Math.floor(index / 4)),
+        payload: { members: index % 6 === 0 ? [member.userId, other.userId] : ['none'] },
+      })),
+    })
+    const naming = async () =>
+      (
+        await prisma.$queryRaw<{ id: string }[]>`
+          SELECT id FROM "EventEnvelope"
+           WHERE id LIKE ${`${member.userId}-row-%`}
+             AND payload::text LIKE ${`%${member.userId}%`} ORDER BY id`
+      ).length
+    const reference = await accept(member)
+
+    // The worker stops right after the second page has been saved.
+    let pages = 0
+    const stopping = prisma.$extends({
+      query: {
+        accountDeletionRequest: {
+          async update({ args, query }) {
+            if (args.data.mention_scan && ++pages === 3)
+              throw new Error('process stopped')
+            return query(args)
+          },
+        },
+      },
+    }) as unknown as PrismaClient
+    const scanning = { ...h.deps, scanPageSize: 10 }
+    await new AccountDeletionProcessor({ ...scanning, prisma: stopping }).run(
+      REQUESTED_AT
+    )
+    // Rows 0, 6, 12 and 18 are on the two saved pages; the third page was rolled back.
+    expect(await naming()).toBe(1)
+    const saved = (await requestOf(reference)).mention_scan
+    expect(saved).toEqual({
+      EventEnvelope: { at: old(4).toISOString(), id: `${member.userId}-row-19` },
+    })
+
+    const reads: string[] = []
+    const reader = new PrismaClient({
+      datasources: { db: { url: database.url } },
+      log: [{ emit: 'event', level: 'query' }],
+    })
+    reader.$on('query', ({ query, params }) => {
+      if (
+        query.includes('ORDER BY "created_at", id LIMIT') &&
+        query.includes('EventEnvelope')
+      )
+        reads.push(params)
+    })
+    try {
+      await new AccountDeletionProcessor({ ...scanning, prisma: reader }).run(after(1))
+    } finally {
+      await reader.$disconnect()
+    }
+    expect(reads[0]).toContain(`${member.userId}-row-19`)
+    expect(await naming()).toBe(0)
+    expect(
+      await prisma.eventEnvelope.findUniqueOrThrow({
+        where: { id: `${member.userId}-row-00` },
+      })
+    ).toMatchObject({ payload: { members: [other.userId] } })
+    expect(
+      await prisma.eventEnvelope.count({
+        where: { id: { startsWith: `${member.userId}-row-` } },
+      })
+    ).toBe(25)
+    await h.sweepCommunity(after(70.5))
+    await h.sweepCommunity(after(70.8))
+    // A row written after the scan is read by the last transaction.
+    const late = await prisma.eventEnvelope.create({
+      data: { channel: 'batch', payload: { members: [member.userId, other.userId] } },
+    })
+    expect(await h.processor.run(SETTLED)).toMatchObject({ completed: 1 })
+    expect(
+      await prisma.eventEnvelope.findUniqueOrThrow({ where: { id: late.id } })
+    ).toMatchObject({ payload: { members: [other.userId] } })
   })
 
   it('[8.17-INT-21] backs off a failing request, records why, and still finishes another', async () => {
@@ -703,10 +840,10 @@ describe('retries (criterion 13)', () => {
     const processor = new AccountDeletionProcessor({
       ...h.deps,
       billing: {
-        eraseProcessorData: (userId) =>
+        eraseProcessorData: (db, userId) =>
           userId === stuck.userId
             ? Promise.reject(new TypeError('no answer'))
-            : billing.eraseProcessorData(userId),
+            : billing.eraseProcessorData(db, userId),
       },
     })
 
@@ -758,6 +895,26 @@ describe('retries (criterion 13)', () => {
     expect(await h.processor.run(SETTLED)).toMatchObject({ failed: 0 })
     expect(await h.processor.run(after(72))).toMatchObject({ failed: 0 })
     expect(await prisma.user.count({ where: { id: member.userId } })).toBe(0)
+  })
+})
+
+describe('a token that outlives its account (criterion 7)', () => {
+  it('[8.17-INT-30] refuses the identity for a day after completion and then forgets it', async () => {
+    const member = await seed('outlived')
+    await accept(member)
+    expect(await finish()).toMatchObject({ completed: 1 })
+    const revoked = () =>
+      prisma.revokedAuthIdentity.findUnique({
+        where: { auth_user_id: member.authUserId },
+      })
+    expect(await revoked()).toEqual({
+      auth_user_id: member.authUserId,
+      expires_at: after(71 + 24),
+    })
+    await h.processor.run(after(71 + 23.9))
+    expect(await revoked()).not.toBeNull()
+    await h.processor.run(after(71 + 24))
+    expect(await revoked()).toBeNull()
   })
 })
 

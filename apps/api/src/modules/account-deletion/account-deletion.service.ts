@@ -39,10 +39,11 @@ type Member = Extract<AccountDeletionIdentity, { kind: 'member' }>
 
 type AccountRow = { email: string; auth_user_id: string | null }
 
-/** Whether the row still belongs to the identity that entered the code, by binding and address. */
+/** Whether the row belongs to the identity that entered the code: bound to it, or unbound and with its verified address. */
 const stillOwns = (row: AccountRow, { authUserId, address }: Member) =>
-  (row.auth_user_id === null || row.auth_user_id === authUserId) &&
-  (address === null || row.email.toLowerCase() === address)
+  row.auth_user_id === null
+    ? row.email.toLowerCase() === address
+    : row.auth_user_id === authUserId
 
 const referenceRefused = () =>
   new ConflictException('This reference cannot be used. Send a new one.')
@@ -113,8 +114,16 @@ export class AccountDeletionService {
     let request: AccountDeletionRequest | undefined
     await this.community.requestAccountContentErasure(caller.userId, undefined, {
       requestedAt: now,
-      within: async (tx) => {
-        request = await this.accept(tx, caller, mail, reference, now)
+      within: {
+        // The lock signup and the guardian flows take before they touch the row of this address,
+        // so it comes before every other lock here too. An account for the address is created
+        // before or after, never during, and an invitation in flight commits before the sweep.
+        first: async (tx) => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('user_email:' || ${account.email.toLowerCase()}))`
+        },
+        last: async (tx) => {
+          request = await this.accept(tx, caller, mail, reference, now)
+        },
       },
     })
     if (!request) throw new Error('Account deletion was not recorded')
@@ -133,7 +142,7 @@ export class AccountDeletionService {
     return toDeletionStatus(request)
   }
 
-  /** Runs inside the erasure transaction, which holds this member's locks and privacy guard. */
+  /** Runs inside the erasure transaction, which holds the address lock, this member's locks and guard. */
   private async accept(
     tx: Prisma.TransactionClient,
     caller: Member,
@@ -153,9 +162,6 @@ export class AccountDeletionService {
     >`SELECT email, auth_user_id FROM "User" WHERE id = ${userId} FOR UPDATE`
     if (existing || !user || !stillOwns(user, caller) || user.email !== mail.address)
       throw new UnauthorizedException('Invalid access token')
-    // The lock signup and a guardian invitation take: an account for this address is created before
-    // or after, never during, and an invitation in flight commits before the sweep below.
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('user_email:' || ${user.email.toLowerCase()}))`
 
     const request = await this.createRequest(tx, {
       id: randomUUID(),

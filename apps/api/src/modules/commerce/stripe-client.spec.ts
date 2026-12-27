@@ -138,3 +138,42 @@ describe('RealStripeBillingClient.deleteCustomer (Story 8.17 AC5)', () => {
     await expect(clientAnswering(error).deleteCustomer('cus_1')).rejects.toBe(error)
   })
 })
+
+describe('RealStripeBillingClient customers (Story 8.17 AC5)', () => {
+  const clientWith = () => {
+    const client = new RealStripeBillingClient('sk_test_unused')
+    return { client, stripe: (client as unknown as { stripe: Stripe }).stripe }
+  }
+
+  it('[8.17-UNIT-48] creates a customer under one key per member, so a repeat returns the first', async () => {
+    const { client, stripe } = clientWith()
+    const create = vi
+      .spyOn(stripe.customers, 'create')
+      .mockResolvedValue({ id: 'cus_1' } as never)
+    await expect(client.createCustomer('user-1')).resolves.toBe('cus_1')
+    expect(create).toHaveBeenCalledWith(
+      { metadata: { userId: 'user-1' } },
+      { idempotencyKey: 'customer:user-1' }
+    )
+  })
+
+  it("[8.17-UNIT-49] finds a member's customers and nobody else's, whatever Stripe answers", async () => {
+    const { client, stripe } = clientWith()
+    const customer = (id: string, userId?: string) => ({
+      id,
+      metadata: userId ? { userId } : {},
+    })
+    async function* pages() {
+      yield await Promise.resolve(customer('cus_1', "o'Neil"))
+      yield customer('cus_2', "O'NEIL")
+      yield customer('cus_3')
+      yield customer('cus_4', "o'Neil")
+    }
+    const search = vi.spyOn(stripe.customers, 'search').mockReturnValue(pages() as never)
+    await expect(client.findCustomers("o'Neil")).resolves.toEqual(['cus_1', 'cus_4'])
+    expect(search).toHaveBeenCalledWith({
+      query: "metadata['userId']:'o\\'Neil'",
+      limit: 100,
+    })
+  })
+})

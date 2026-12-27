@@ -1,21 +1,43 @@
 // Story 8.17 owner: rows that name a member inside JSON, where no foreign key can reach them.
-import { Prisma } from '@prisma/client'
+import { Prisma, type PrismaClient } from '@prisma/client'
+import { interactiveTransaction } from '../../prisma/prisma-client.js'
 
 type Tx = Prisma.TransactionClient
 type JsonTable = 'EventEnvelope' | 'telemetry_events' | 'JobFailure'
 
-type MentionTable = { table: JsonTable; column: string; ownerColumn: boolean }
+type MentionTable = {
+  table: JsonTable
+  column: string
+  /** An indexed time the row was written, which the scan follows. */
+  written: 'created_at' | 'failed_at'
+  ownerColumn: boolean
+}
 
 const MENTION_TABLES: readonly MentionTable[] = [
-  { table: 'EventEnvelope', column: 'payload', ownerColumn: true },
-  { table: 'telemetry_events', column: 'properties', ownerColumn: true },
-  { table: 'JobFailure', column: 'job_data', ownerColumn: false },
+  { table: 'EventEnvelope', column: 'payload', written: 'created_at', ownerColumn: true },
+  {
+    table: 'telemetry_events',
+    column: 'properties',
+    written: 'created_at',
+    ownerColumn: true,
+  },
+  { table: 'JobFailure', column: 'job_data', written: 'failed_at', ownerColumn: false },
 ]
 
-/** Rows are read a batch at a time: one member can have many events. */
+/** Rows are changed a batch at a time: one member can have many events. */
 const ROW_BATCH = 500
+/** Rows one scan transaction reads. Most name somebody else, and only their time is kept. */
+export const SCAN_PAGE = 2_000
+const SCAN_TRANSACTION = { timeout: 30_000, maxWait: 5_000 }
+/** Longer than any transaction may run, so a row still being written during a search is newer. */
+const WRITE_MARGIN_MS = 5 * 60 * 1000
 
-type MentionRow = { id: string; owner: string | null; body: Prisma.JsonValue }
+type MentionRow = {
+  id: string
+  owner: string | null
+  channel: string | null
+  body: Prisma.JsonValue
+}
 
 /** Every string in the JSON, keys included: a map keyed by member id names members too. */
 function strings(value: Prisma.JsonValue | undefined, found = new Set<string>()) {
@@ -32,8 +54,8 @@ function strings(value: Prisma.JsonValue | undefined, found = new Set<string>())
 /** The JSON without any string `drop` matches: such a value, list entry or key goes. */
 export function withoutMentions(
   value: Prisma.JsonValue | undefined,
-  drop: (text: string) => boolean,
-  dropKey = drop
+  drop: (text: string, key?: string) => boolean,
+  dropKey: (key: string) => boolean = drop
 ): Prisma.JsonValue {
   if (Array.isArray(value))
     return value
@@ -43,7 +65,8 @@ export function withoutMentions(
     return Object.fromEntries(
       Object.entries(value)
         .filter(
-          ([key, entry]) => !dropKey(key) && !(typeof entry === 'string' && drop(entry))
+          ([key, entry]) =>
+            !dropKey(key) && !(typeof entry === 'string' && drop(entry, key))
         )
         .map(([key, entry]) => [key, withoutMentions(entry, drop, dropKey)])
     )
@@ -62,36 +85,181 @@ async function rewrite(
 }
 
 /**
- * Removes the member from event, telemetry and failed-job rows: the rows they own, and the rows
- * whose JSON names them. Ids match whole strings only, so one that merely starts with this one
- * never matches. A row about nobody else goes. A row that belongs to or names another member stays
- * for them, without this member's id. If this member owned it, it loses its owner and every text
- * that does not name the other member, because whatever else it says is about this one.
+ * What consent mail says about each side, and about the consent itself. A copy that belonged to a
+ * departing member keeps the other side's fields.
  */
-export async function removeMemberMentions(tx: Tx, userId: string): Promise<void> {
-  for (const table of MENTION_TABLES)
-    for (let after = ''; ; ) {
-      const rows = await mentioningRows(tx, table, userId, after)
-      const last = rows.at(-1)
-      if (!last) break
-      after = last.id
-      await removeFromRows(tx, table, userId, rows)
-    }
+const CONSENT_FIELDS = {
+  teenId: ['teenId', 'teenEmail'],
+  guardianId: ['guardianId', 'guardianEmail'],
+  neither: ['consentLevel', 'grantedAt', 'revokedAt', 'recipientRole'],
+} as const
+
+/** The text fields of a departing member's own row that are not about them. */
+function fieldsOfOthers({ channel, body }: MentionRow, userId: string): Set<string> {
+  if (!channel?.startsWith('email.guardian-consent-')) return new Set()
+  const { teenId, guardianId } = (body ?? {}) as Prisma.JsonObject
+  return new Set([
+    ...CONSENT_FIELDS.neither,
+    ...(teenId === userId ? [] : CONSENT_FIELDS.teenId),
+    ...(guardianId === userId ? [] : CONSENT_FIELDS.guardianId),
+  ])
 }
 
-function mentioningRows(
+const names = ({ table, column, written, ownerColumn }: MentionTable) => ({
+  table: Prisma.raw(`"${table}"`),
+  body: Prisma.raw(`"${column}"`),
+  written: Prisma.raw(`"${written}"`),
+  owner: ownerColumn ? Prisma.raw('user_id') : Prisma.raw('NULL::text'),
+  channel: table === 'EventEnvelope' ? Prisma.raw('channel') : Prisma.raw('NULL::text'),
+})
+
+/**
+ * Removes the event and telemetry rows the member owns. One that names another member stays for
+ * them, without its owner and without what it says about this one.
+ */
+export async function removeOwnedRows(tx: Tx, userId: string): Promise<void> {
+  for (const table of MENTION_TABLES) {
+    if (!table.ownerColumn) continue
+    const sql = names(table)
+    for (;;) {
+      const rows = await tx.$queryRaw<MentionRow[]>`
+        SELECT id, ${sql.owner} AS owner, ${sql.channel} AS channel, ${sql.body} AS body
+          FROM ${sql.table} WHERE user_id = ${userId} LIMIT ${ROW_BATCH}`
+      if (rows.length === 0) break
+      await removeFromRows(tx, table, userId, rows)
+    }
+  }
+}
+
+/** The last row a scan has read in one table. */
+type ScanPoint = { at: string; id: string }
+type ScanProgress = Partial<Record<JsonTable, ScanPoint>>
+const EPOCH: ScanPoint = { at: new Date(0).toISOString(), id: '' }
+
+type ScanOptions = {
+  requestId: string
+  userId: string
+  outOfTime: () => boolean
+  pageSize?: number
+}
+
+/**
+ * Removes the member from the event, telemetry and failed-job rows that name them in their JSON.
+ * Ids match whole strings only, so one that merely starts with this one never matches. A row about
+ * nobody else goes; any other stays, without this member's id.
+ *
+ * No index finds a name inside JSON, so every row is read once, oldest first, a page per
+ * transaction. The page and the point it reached commit together, so a stop or a spent budget
+ * costs one page. It reads up to a few minutes ago, where no row can still be uncommitted;
+ * {@link removeRecentMentions} does the rest. True when it got there.
+ */
+export async function scanMentions(
+  prisma: PrismaClient,
+  { requestId, userId, outOfTime, pageSize = SCAN_PAGE }: ScanOptions
+): Promise<boolean> {
+  const until = new Date(Date.now() - WRITE_MARGIN_MS)
+  for (const table of MENTION_TABLES)
+    for (let more = true; more; ) {
+      if (outOfTime()) return false
+      more = await interactiveTransaction(
+        prisma,
+        async (tx) => {
+          // Two copies of the worker take turns here, and the second reads on from the first.
+          await tx.$queryRaw`SELECT 1 FROM "AccountDeletionRequest" WHERE id = ${requestId} FOR UPDATE`
+          const progress = await readProgress(tx, requestId)
+          const from = progress[table.table] ?? EPOCH
+          const page = await readPage(tx, table, userId, from, pageSize, until)
+          await removeNamed(tx, table, userId, page)
+          const last = page.at(-1)
+          const done = page.length < pageSize
+          const reached =
+            last && !done ? { at: last.at.toISOString(), id: last.id } : null
+          await tx.accountDeletionRequest.update({
+            where: { id: requestId },
+            data: {
+              mention_scan: {
+                ...progress,
+                [table.table]:
+                  reached ?? laterOf(from, { at: until.toISOString(), id: '' }),
+              },
+            },
+          })
+          return !done
+        },
+        SCAN_TRANSACTION
+      )
+    }
+  return true
+}
+
+/** {@link scanMentions} for the few minutes it leaves out, inside the last transaction. */
+export async function removeRecentMentions(
   tx: Tx,
-  { table, column, ownerColumn }: MentionTable,
+  requestId: string,
+  userId: string
+): Promise<void> {
+  const progress = await readProgress(tx, requestId)
+  for (const table of MENTION_TABLES) {
+    const from = progress[table.table]
+    if (!from) throw new Error('The scan has not read this table')
+    let point = from
+    for (;;) {
+      const page = await readPage(tx, table, userId, point, SCAN_PAGE)
+      await removeNamed(tx, table, userId, page)
+      const last = page.at(-1)
+      if (!last || page.length < SCAN_PAGE) break
+      point = { at: last.at.toISOString(), id: last.id }
+    }
+  }
+}
+
+const laterOf = (a: ScanPoint, b: ScanPoint) => (a.at > b.at ? a : b)
+
+async function readProgress(tx: Tx, requestId: string): Promise<ScanProgress> {
+  const request = await tx.accountDeletionRequest.findUniqueOrThrow({
+    where: { id: requestId },
+    select: { mention_scan: true },
+  })
+  return (request.mention_scan ?? {}) as ScanProgress
+}
+
+type PageRow = { id: string; at: Date; named: boolean | null }
+
+function readPage(
+  tx: Tx,
+  table: MentionTable,
   userId: string,
-  after: string
-) {
-  const [name, body] = [Prisma.raw(`"${table}"`), Prisma.raw(`"${column}"`)]
-  const owner = ownerColumn ? Prisma.raw('user_id') : Prisma.raw('NULL::text')
-  return tx.$queryRaw<MentionRow[]>`
-    SELECT id, ${owner} AS owner, ${body} AS body FROM ${name}
-     WHERE id > ${after}
-       AND (${owner} = ${userId} OR position(${JSON.stringify(userId)} IN ${body}::text) > 0)
-     ORDER BY id LIMIT ${ROW_BATCH}`
+  from: ScanPoint,
+  pageSize: number,
+  until?: Date
+): Promise<PageRow[]> {
+  const sql = names(table)
+  const settled = until
+    ? Prisma.sql`AND ${sql.written} < ${until}::timestamp`
+    : Prisma.empty
+  return tx.$queryRaw<PageRow[]>`
+    SELECT id, ${sql.written} AS at,
+           position(${JSON.stringify(userId)} IN ${sql.body}::text) > 0 AS named
+      FROM ${sql.table}
+     WHERE (${sql.written}, id) > (${new Date(from.at)}::timestamp, ${from.id}) ${settled}
+     ORDER BY ${sql.written}, id LIMIT ${pageSize}`
+}
+
+async function removeNamed(
+  tx: Tx,
+  table: MentionTable,
+  userId: string,
+  page: PageRow[]
+): Promise<void> {
+  const ids = page.filter((row) => row.named).map((row) => row.id)
+  const sql = names(table)
+  for (let at = 0; at < ids.length; at += ROW_BATCH) {
+    const rows = await tx.$queryRaw<MentionRow[]>`
+      SELECT id, ${sql.owner} AS owner, ${sql.channel} AS channel, ${sql.body} AS body
+        FROM ${sql.table} WHERE id = ANY(${ids.slice(at, at + ROW_BATCH)}::text[])
+       ORDER BY id FOR UPDATE`
+    await removeFromRows(tx, table, userId, rows)
+  }
 }
 
 async function removeFromRows(
@@ -111,8 +279,10 @@ async function removeFromRows(
   )
 
   const alone: string[] = []
-  for (const { id, owner, body } of rows) {
+  for (const row of rows) {
+    const { id, owner, body } = row
     const owned = owner === userId
+    const kept = fieldsOfOthers(row, userId)
     const aboutOther =
       (owner !== null && !owned) ||
       [...(named.get(id) ?? [])].some((value) => others.has(value))
@@ -120,14 +290,15 @@ async function removeFromRows(
       alone.push(id)
       continue
     }
-    const kept = owned
+    // The member's own row loses every text that is not known to be about the other one.
+    const rest = owned
       ? withoutMentions(
           body,
-          (text) => !others.has(text),
+          (text, key) => !others.has(text) && !(key && kept.has(key)),
           (key) => key === userId
         )
       : withoutMentions(body, (text) => text === userId)
-    await rewrite(tx, table, column, id, kept)
+    await rewrite(tx, table, column, id, rest)
     if (owned && ownerColumn)
       await tx.$executeRaw`UPDATE ${Prisma.raw(`"${table}"`)} SET user_id = NULL WHERE id = ${id}`
   }
@@ -145,8 +316,6 @@ const MAIL_CHANNELS = [
   'email.guardian-consent-aged-out',
   'email.guardian-silhouette-flag',
 ]
-/** Longer than any transaction may run, so a row still being written during the search is newer. */
-const WRITE_MARGIN_MS = 5 * 60 * 1000
 
 /** The queued mail that names an address, as one search found it. */
 export type AddressMentions = { address: string; ids: string[]; since: Date }

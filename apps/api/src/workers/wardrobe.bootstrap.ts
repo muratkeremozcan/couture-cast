@@ -269,7 +269,6 @@ async function startWardrobeMaintenance(
   )
   warnWithoutBillingSecrets()
   const processors = {
-    prisma,
     revenueCat: resolveRevenueCatClient(),
     stripe: resolveStripeClient(),
   }
@@ -280,7 +279,7 @@ async function startWardrobeMaintenance(
       prisma,
       authAdmin: new SupabaseAuthAdmin(),
       billing: {
-        eraseProcessorData: (userId) => eraseProcessorData(processors, userId),
+        eraseProcessorData: (db, userId) => eraseProcessorData(processors, db, userId),
       },
       retention,
       storage,

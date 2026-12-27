@@ -117,6 +117,30 @@ describe('SupabaseWardrobeStorageAdapter', () => {
     }
   })
 
+  it('[8.17-UNIT-50] stops a member listing between pages when the time is up', async () => {
+    vi.stubEnv('SUPABASE_URL', 'https://wardrobe.supabase.co')
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service-role-key')
+    let page = 0
+    supabaseMocks.bucket.listV2.mockImplementation(() => {
+      page += 1
+      return Promise.resolve({
+        data: {
+          objects: [{ name: `wardrobe/member-1/garments/${page}.jpg` }],
+          hasNext: true,
+          nextCursor: String(page),
+        },
+        error: null,
+      })
+    })
+    const adapter = new SupabaseWardrobeStorageAdapter()
+    await expect(adapter.listMemberObjects('member-1', () => page >= 2)).resolves.toEqual(
+      {
+        paths: ['wardrobe/member-1/garments/1.jpg', 'wardrobe/member-1/garments/2.jpg'],
+        complete: false,
+      }
+    )
+  })
+
   it('uses the private wardrobe bucket when storage credentials are configured', async () => {
     vi.stubEnv('SUPABASE_URL', 'https://wardrobe.supabase.co')
     vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service-role-key')

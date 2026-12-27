@@ -55,13 +55,33 @@ describe.concurrent('Story 8.17 direct access after an accepted deletion', () =>
 
       await acceptDeletion(admin)
       await acceptDeletion(moderator)
-      try {
+      const denied = async () => {
         for (const claims of leaving) {
           expect(await garments(claims)).toBe(0)
           expect(await profileWrites(claims)).toBe(0)
         }
         expect(await garments(staffClaims(colleague, 'moderator'))).toBeGreaterThan(0)
+      }
+      try {
+        await denied()
+        // The deletion completes: the request forgets the identity, and the same tokens live on.
+        await adminPool.query(
+          `INSERT INTO public."RevokedAuthIdentity" ("auth_user_id", "expires_at")
+           SELECT id, NOW() + INTERVAL '1 hour' FROM unnest($1::text[]) AS id`,
+          [[admin, moderator]]
+        )
+        await adminPool.query(
+          `UPDATE public."AccountDeletionRequest"
+              SET "step" = 'done', "state" = 'complete', "completed_at" = NOW(), "auth_user_id" = NULL
+            WHERE "auth_user_id" = ANY($1)`,
+          [[admin, moderator]]
+        )
+        await denied()
       } finally {
+        await adminPool.query(
+          'DELETE FROM public."RevokedAuthIdentity" WHERE "auth_user_id" = ANY($1)',
+          [[admin, moderator]]
+        )
         await adminPool.query(
           'DELETE FROM public."AccountDeletionRequest" WHERE "auth_user_id" = ANY($1)',
           [[admin, moderator]]

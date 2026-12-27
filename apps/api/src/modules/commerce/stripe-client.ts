@@ -62,6 +62,12 @@ export abstract class StripeBillingClient {
   ): Promise<StripePortalSession>
 
   /**
+   * customers.search by the `userId` metadata {@link createCustomer} writes. Stripe indexes a new
+   * customer within a minute as a rule, so one created moments ago can still be missing.
+   */
+  abstract findCustomers(userId: string): Promise<string[]>
+
+  /**
    * customers.del; processor-side erasure (Decision 7). Stripe cancels the customer's
    * subscriptions with it. A customer that is already gone counts as deleted.
    */
@@ -86,10 +92,25 @@ export class RealStripeBillingClient extends StripeBillingClient {
   async createCustomer(userId: string): Promise<string> {
     // No email, no name: the customer record carries only our opaque user id,
     // matching the AC 7 disclosure (account id and purchase state, never more).
-    const customer = await this.stripe.customers.create({
-      metadata: { userId },
-    })
+    // The key makes a repeat return the customer that a checkout cut off before its mapping was
+    // saved had already created.
+    const customer = await this.stripe.customers.create(
+      { metadata: { userId } },
+      { idempotencyKey: `customer:${userId}` }
+    )
     return customer.id
+  }
+
+  async findCustomers(userId: string): Promise<string[]> {
+    const value = userId.replace(/[\\']/g, '\\$&')
+    const found: string[] = []
+    // Stripe compares without case. These ids are deleted, so only an exact match counts.
+    for await (const customer of this.stripe.customers.search({
+      query: `metadata['userId']:'${value}'`,
+      limit: 100,
+    }))
+      if (customer.metadata.userId === userId) found.push(customer.id)
+    return found
   }
 
   async createCheckoutSession(
@@ -184,6 +205,13 @@ export class FakeStripeBillingClient extends StripeBillingClient {
     return Promise.resolve(customerId)
   }
 
+  findCustomers(userId: string): Promise<string[]> {
+    this.consumeFailure()
+    return Promise.resolve(
+      [...this.customers].filter(([, owner]) => owner === userId).map(([id]) => id)
+    )
+  }
+
   createCheckoutSession(
     input: StripeCheckoutSessionInput
   ): Promise<StripeCheckoutSession> {
@@ -221,6 +249,10 @@ export class UnconfiguredStripeBillingClient extends StripeBillingClient {
   }
 
   createCustomer(): Promise<string> {
+    this.fail()
+  }
+
+  findCustomers(): Promise<string[]> {
     this.fail()
   }
 

@@ -1407,8 +1407,19 @@ model AccountDeletionRequest {
   requested_at     DateTime
   complete_by      DateTime
   completed_at     DateTime?
+  /// How far the search for JSON that names the member has read each table. Null until it starts.
+  mention_scan     Json?
 
   @@index([completed_at, next_attempt_at])
+}
+
+/// Story 8.17: a deleted account's Supabase identity, for as long as a token it signed can still be
+/// valid. It names no account and no request.
+model RevokedAuthIdentity {
+  auth_user_id String   @id
+  expires_at   DateTime
+
+  @@index([expires_at])
 }
 
 enum AccountDeletionStep {

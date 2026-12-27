@@ -113,6 +113,7 @@ export const workerOnlyTables = [
   'CommunitySanction',
   // Story 8.17: account deletion requests, written by the API and its worker only.
   'AccountDeletionRequest',
+  'RevokedAuthIdentity',
   // Story 6.14: owner-granted complimentary access, written only by the owner's operator command.
   'ComplimentaryAccessGrant',
   // Production follow-up 2026-11-19: the wardrobe-images deletion outbox, API-only.

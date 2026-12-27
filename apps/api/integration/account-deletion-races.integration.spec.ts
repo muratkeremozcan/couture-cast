@@ -5,6 +5,7 @@
 // waiting for a lock.
 import { randomUUID } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
+import Stripe from 'stripe'
 import {
   afterAll,
   afterEach,
@@ -16,13 +17,18 @@ import {
   vi,
 } from 'vitest'
 import { AccountDeletionService } from '../src/modules/account-deletion/account-deletion.service.js'
+import { AuthService } from '../src/modules/auth/auth.service.js'
 import type { GuardianConsentStateService } from '../src/modules/auth/guardian-consent-state.service.js'
 import type { UserSessionService } from '../src/modules/auth/user-session.service.js'
 import { birthdateForAge } from '../src/testing/birthdate.js'
 import { buildSilhouetteObjectPath } from '@couture/utils'
 import { SilhouettePhotoProcessor } from '../src/modules/wardrobe/silhouette-photo.processor.js'
+import { withMemberBillingLock } from '../src/modules/commerce/member-billing.js'
 import { BillingReconciliationService } from '../src/modules/commerce/billing-reconciliation.service.js'
-import { BillingWebhookService } from '../src/modules/commerce/billing-webhook.service.js'
+import {
+  BillingWebhookService,
+  buildTestOnlyStripeWebhookSecret,
+} from '../src/modules/commerce/billing-webhook.service.js'
 import { StripeBillingService } from '../src/modules/commerce/stripe-billing.service.js'
 import { SubscriptionService } from '../src/modules/commerce/subscription.service.js'
 import { GuardianService } from '../src/modules/guardian/guardian.service.js'
@@ -75,6 +81,24 @@ const accept = async (member: SeededMember) => {
   return reference
 }
 
+const createPendingTeen = () =>
+  prisma.user.create({
+    data: {
+      email: `teen-${randomUUID()}@synthetic.test`,
+      profile: {
+        create: {
+          birthdate: birthdateForAge(14),
+          preferences: {
+            compliance: {
+              accountStatus: 'pending_guardian_consent',
+              guardianConsentRequired: true,
+            },
+          },
+        },
+      },
+    },
+  })
+
 /** Whether any queued mail still holds the address. */
 const mailNames = async (address: string) =>
   (await scanForIdentity(prisma, [address])).includes('EventEnvelope.payload')
@@ -108,6 +132,20 @@ async function settledOrBlocked(work: Promise<unknown>) {
     },
     { timeout: 20_000, interval: 25 }
   )
+}
+
+/** A client that stops right before it writes a `User` row, inside the caller's transaction. */
+function stoppingBeforeUserUpdate(at: ReturnType<typeof stop>) {
+  return prisma.$extends({
+    query: {
+      user: {
+        async updateMany({ args, query }) {
+          await at.here()
+          return query(args)
+        },
+      },
+    },
+  }) as unknown as PrismaClient
 }
 
 const guardianService = (client: PrismaClient) =>
@@ -192,6 +230,39 @@ describe('proof and account are the same person (criteria 3 and 6)', () => {
     expect(h.deletedIdentities).toEqual([])
   })
 
+  it('[8.17-INT-56] refuses a session whose metadata names an account that is not bound to it', async () => {
+    const [member, staff] = [await seed('named'), randomUUID()]
+    const token = sessionToken(REQUESTED_AT)
+    const name = (email: string) =>
+      h.sessions.set(token, { id: staff, email, staffId: member.userId })
+    const refused = async () => {
+      await expect(
+        h.service.requestDeletion(token, randomUUID(), REQUESTED_AT)
+      ).rejects.toMatchObject({ status: 401 })
+      expect(await prisma.accountDeletionRequest.count()).toBe(0)
+    }
+    name(member.address)
+    await refused()
+
+    await prisma.user.update({
+      where: { id: member.userId },
+      data: { auth_user_id: null },
+    })
+    name('someone-else@synthetic.test')
+    await refused()
+
+    name(member.address)
+    const { reference } = await h.service.requestDeletion(
+      token,
+      randomUUID(),
+      REQUESTED_AT
+    )
+    expect(await requestOf(reference)).toMatchObject({
+      user_id: member.userId,
+      auth_user_id: staff,
+    })
+  })
+
   it('[8.17-INT-42] writes nothing for the notice or a refused code, then deletes an unbound account', async () => {
     const member = await seed('unbound')
     await prisma.user.update({
@@ -218,6 +289,97 @@ describe('proof and account are the same person (criteria 3 and 6)', () => {
       auth_user_id: member.authUserId,
     })
   })
+})
+
+/** A client whose pool is one connection, so a read outside the open transaction cannot run. */
+async function onOneConnection<T>(work: (client: PrismaClient) => Promise<T>) {
+  const url = new URL(database.url)
+  url.searchParams.set('connection_limit', '1')
+  url.searchParams.set('pool_timeout', '3')
+  const client = new PrismaClient({ datasources: { db: { url: url.toString() } } })
+  try {
+    return await work(client)
+  } finally {
+    await client.$disconnect()
+  }
+}
+
+const authService = (client: PrismaClient, identities = h.identities) =>
+  new AuthService(
+    { capture: vi.fn() } as never,
+    client,
+    { captureEvent: () => Promise.resolve() } as never,
+    identities,
+    h.authAdmin as never
+  )
+
+describe('a signup checks the identity for a deletion (criterion 7)', () => {
+  it('[8.17-INT-59] on the connection its own transaction holds', async () => {
+    const token = sessionToken(REQUESTED_AT)
+    const [id, email] = [randomUUID(), `new-${randomUUID()}@synthetic.test`]
+    h.sessions.set(token, { id, email })
+    await onOneConnection((client) =>
+      authService(client, deletionHarness(client).identities).signUpFederated(token, {
+        birthdate: '1990-05-05',
+      })
+    )
+    expect(await prisma.user.count({ where: { email, auth_user_id: id } })).toBe(1)
+  })
+})
+
+describe('one lock order for an address and its row (criterion 6)', () => {
+  /** Two flows that hold the address lock and then write the unbound row of that address. */
+  const flows = {
+    'a signup': (member: SeededMember, client: PrismaClient) =>
+      authService(client).signUpFederated(member.token, { birthdate: '1990-05-05' }),
+    'an accepted guardian invitation': async (
+      member: SeededMember,
+      client: PrismaClient
+    ) => {
+      const teen = await createPendingTeen()
+      const { invitationLink } = await guardianService(prisma).inviteGuardian(
+        teen.id,
+        member.address
+      )
+      const invitation = new URL(invitationLink).searchParams.get('token') ?? ''
+      return guardianService(client).acceptInvitation(invitation, {
+        identity: {
+          authUserId: member.authUserId,
+          email: member.address,
+          appMetadata: {},
+        },
+        accessToken: member.token,
+      })
+    },
+  }
+
+  it.each(Object.keys(flows) as (keyof typeof flows)[])(
+    '[8.17-INT-55] waits for %s without holding the row it is about to write',
+    async (flow) => {
+      const member = await seed('ordered')
+      await prisma.user.update({
+        where: { id: member.userId },
+        data: { auth_user_id: null },
+      })
+      await prisma.userProfile.delete({ where: { user_id: member.userId } })
+      const at = stop()
+      const work = flows[flow](member, stoppingBeforeUserUpdate(at))
+      await Promise.race([at.reached, work.then(() => expect.unreachable())])
+      const deletion = accept(member)
+      await settledOrBlocked(deletion)
+
+      try {
+        // The row is free while the deletion waits, so the other side can finish.
+        await expect(
+          prisma.$queryRaw`SELECT 1 FROM "User" WHERE id = ${member.userId} FOR UPDATE NOWAIT`
+        ).resolves.toHaveLength(1)
+      } finally {
+        at.release()
+      }
+      await work
+      expect(await requestOf(await deletion)).toMatchObject({ user_id: member.userId })
+    }
+  )
 })
 
 describe('while Supabase Auth is down (criterion 7)', () => {
@@ -250,22 +412,7 @@ describe('while Supabase Auth is down (criterion 7)', () => {
 describe("other people's mail (criterion 12)", () => {
   it('[8.17-INT-44] sweeps an invitation that was being written while the deletion was accepted', async () => {
     const member = await seed('late-invite')
-    const teen = await prisma.user.create({
-      data: {
-        email: `teen-${randomUUID()}@synthetic.test`,
-        profile: {
-          create: {
-            birthdate: birthdateForAge(14),
-            preferences: {
-              compliance: {
-                accountStatus: 'pending_guardian_consent',
-                guardianConsentRequired: true,
-              },
-            },
-          },
-        },
-      },
-    })
+    const teen = await createPendingTeen()
     const at = stop()
     const invite = guardianService(stoppingAfterEvent(at)).inviteGuardian(
       teen.id,
@@ -527,4 +674,91 @@ describe('billing work in flight (criterion 5)', () => {
     await billing(other)['a refresh']()
     expect(processorsKnow(other)).toBe(true)
   })
+
+  it('[8.17-INT-58] stores no subscription id from an event that names the member by customer alone', async () => {
+    const [member, other] = [await seed('mapped'), await seed('mapped-other')]
+    const secret = buildTestOnlyStripeWebhookSecret()
+    vi.stubEnv('STRIPE_WEBHOOK_SECRET', secret)
+    const deliver = async (customer: string) => {
+      const id = `evt_${randomUUID()}`
+      const body = JSON.stringify({
+        id,
+        object: 'event',
+        type: 'customer.subscription.updated',
+        created: Math.floor(Date.now() / 1000),
+        livemode: false,
+        data: { object: { id: `sub_of_${customer}`, object: 'subscription', customer } },
+      })
+      const signature = new Stripe('sk_test_unused').webhooks.generateTestHeaderString({
+        payload: body,
+        secret,
+      })
+      const { entitlements } = h
+      const unused = {} as never
+      await new BillingWebhookService(
+        prisma,
+        entitlements,
+        new SubscriptionService(entitlements, unused, unused, h.revenueCat, prisma),
+        h.revenueCat
+      ).handleStripeWebhook({ rawBody: Buffer.from(body), signature })
+      const { user_id, payload } = await prisma.billingEvent.findFirstOrThrow({
+        where: { external_event_id: id },
+      })
+      return { user_id, id: (payload as Record<string, unknown>).stripeSubscriptionId }
+    }
+
+    await accept(member)
+    expect(await deliver(member.stripeCustomerId)).toEqual({ user_id: null, id: null })
+    await h.processor.run(REQUESTED_AT)
+    expect(await deliver(member.stripeCustomerId)).toEqual({ user_id: null, id: null })
+    expect(await deliver(other.stripeCustomerId)).toEqual({
+      user_id: other.userId,
+      id: `sub_of_${other.stripeCustomerId}`,
+    })
+  })
+
+  it('[8.17-INT-53] erases both processors on a pool of one connection', async () => {
+    const member = await seed('narrow')
+    await accept(member)
+    await onOneConnection(async (client) => {
+      const narrow = deletionHarness(client)
+      expect(await narrow.processor.run(REQUESTED_AT)).toMatchObject({ failed: 0 })
+      expect(narrow.stripe.deletedCustomerIds).toEqual([member.stripeCustomerId])
+    })
+  })
+
+  it('[8.17-INT-54] gives up on the lock before it has too little time left for its own call', async () => {
+    const member = await seedBilling('a refresh')
+    const at = stop()
+    h.revenueCat.beforeCreate = at.here
+    const first = billing(member)['a refresh']()
+    await at.reached
+    await expect(
+      withMemberBillingLock(prisma, member.userId, () => Promise.resolve(), 50)
+    ).rejects.toThrow(/lock timeout/)
+    at.release()
+    await first
+  })
+
+  it.each(['before the erasure', 'after the erasure'] as const)(
+    '[8.17-INT-57] deletes a Stripe customer whose mapping was never saved: created %s',
+    async (moment) => {
+      const [member, other] = [await seed('unmapped'), await seed('unmapped-other')]
+      const createLate = () => {
+        // Stripe finished the call after the checkout's transaction was gone.
+        h.stripe.customers.set('cus_late', member.userId)
+        h.stripe.customers.set('cus_other', other.userId)
+      }
+      await accept(member)
+      if (moment === 'before the erasure') createLate()
+      await h.processor.run(REQUESTED_AT)
+      if (moment === 'after the erasure') createLate()
+      await h.sweepCommunity(new Date(REQUESTED_AT.getTime() + 70.5 * HOUR_MS))
+      await h.sweepCommunity(new Date(REQUESTED_AT.getTime() + 70.8 * HOUR_MS))
+      expect(
+        await h.processor.run(new Date(REQUESTED_AT.getTime() + 71 * HOUR_MS))
+      ).toMatchObject({ completed: 1 })
+      expect([...h.stripe.customers]).toEqual([['cus_other', other.userId]])
+    }
+  )
 })

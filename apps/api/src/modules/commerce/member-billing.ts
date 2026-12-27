@@ -8,8 +8,10 @@ export const BILLING_PROVIDER_TIMEOUT_MS = 10_000
 /** Why a payment event was never forwarded. */
 export const ACCOUNT_DELETED = 'closed: account deleted'
 
-/** Covers a wait for the operation in progress and then one of this member's own. */
-const TRANSACTION = { timeout: 90_000, maxWait: 10_000 }
+/** The most a member's next operation waits for the one in progress. */
+const LOCK_WAIT_MS = 20_000
+/** The lock wait, and then more than any operation's provider calls and writes take. */
+const TRANSACTION = { timeout: LOCK_WAIT_MS + 90_000, maxWait: 10_000 }
 
 type Work<T> = (tx: Prisma.TransactionClient) => Promise<T>
 
@@ -19,17 +21,20 @@ type Work<T> = (tx: Prisma.TransactionClient) => Promise<T>
  * does the erasure. Whichever comes first finishes before the other starts.
  *
  * The lock belongs to a transaction, because the pooled connection has no session of its own. The
- * provider call cannot be rolled back, so the transaction runs once; each call ends before the
- * transaction's time does.
+ * provider call cannot be rolled back, so the transaction runs once. The wait for the lock has its
+ * own limit, so an operation that gets the lock always has the time its provider calls need.
+ * `work` uses `tx` alone: another connection may not be free while this one is held.
  */
 export function withMemberBillingLock<T>(
   prisma: Pick<PrismaClient, '$transaction'>,
   userId: string,
-  work: Work<T>
+  work: Work<T>,
+  lockWaitMs = LOCK_WAIT_MS
 ): Promise<T> {
   return singleRunTransaction(
     prisma,
     async (tx) => {
+      await tx.$executeRaw`SELECT set_config('lock_timeout', ${`${lockWaitMs}ms`}, true)`
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('member_billing:' || ${userId}))`
       return work(tx)
     },

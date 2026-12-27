@@ -98,7 +98,12 @@ export interface CommunityErasureOperator {
  * detaches the identity here, so content is never hidden for an account that stays. A retry of
  * the transaction runs it again.
  */
-export type WithinAccountErasure = (tx: Prisma.TransactionClient) => Promise<void>
+export type WithinAccountErasure = {
+  /** Runs before any lock of the erasure, for a lock that others take before theirs. */
+  first?: (tx: Prisma.TransactionClient) => Promise<void>
+  /** Runs last, with every lock of the erasure held. */
+  last?: (tx: Prisma.TransactionClient) => Promise<void>
+}
 
 export interface FindFeedPostsParams {
   filterBand?: ClimateBand
@@ -702,6 +707,7 @@ export class CommunityRepository {
     within?: WithinAccountErasure
   ): Promise<CommunityAccountErasure> {
     return communityPrivacyTransaction(this.prisma, async (tx) => {
+      await within?.first?.(tx)
       const lockedCases = await lockReportedCases(tx, userId)
       await lockCommunitySanctions(tx, operator ? [operator.id] : [], userId)
       await operator?.assertMayAct?.(tx)
@@ -760,7 +766,7 @@ export class CommunityRepository {
         data: { erasure_requested_at: request.requested_at },
       })
       await forgetCommunitySubject(tx, userId, true)
-      await within?.(tx)
+      await within?.last?.(tx)
       return {
         postsMarked: count,
         requestId: request.id,

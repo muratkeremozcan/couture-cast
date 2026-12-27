@@ -466,15 +466,20 @@ export class SupabaseWardrobeStorageAdapter implements WardrobeStorage {
 
   /**
    * Story 8.17: every object a member has in the bucket, final, staged and held, whether or not a
-   * row still names it. An id that cannot be one key segment never named an object.
+   * row still names it. An id that cannot be one key segment never named an object. It stops
+   * between pages once `outOfTime` answers true, and then the list is not complete.
    */
-  async listMemberObjects(userId: string): Promise<string[]> {
-    if (!isWardrobePathSegment(userId)) return []
+  async listMemberObjects(
+    userId: string,
+    outOfTime: () => boolean = () => false
+  ): Promise<{ paths: string[]; complete: boolean }> {
+    if (!isWardrobePathSegment(userId)) return { paths: [], complete: true }
     const paths: string[] = []
     for (const folder of ['wardrobe', WARDROBE_STAGING_FOLDER, WARDROBE_HELD_FOLDER]) {
       const prefix = `${folder}/${userId}/`
       let cursor: string | undefined
       do {
+        if (outOfTime()) return { paths, complete: false }
         const { data, error } = await this.storage().listV2(
           { prefix, limit: MEMBER_LIST_PAGE_SIZE, ...(cursor ? { cursor } : {}) },
           { signal: AbortSignal.timeout(MAINTENANCE_CALL_TIMEOUT_MS) }
@@ -487,7 +492,7 @@ export class SupabaseWardrobeStorageAdapter implements WardrobeStorage {
         cursor = data.hasNext ? (data.nextCursor ?? undefined) : undefined
       } while (cursor)
     }
-    return paths
+    return { paths, complete: true }
   }
 
   async signReadUrl(objectPath: string, expiresInSeconds: number): Promise<string> {

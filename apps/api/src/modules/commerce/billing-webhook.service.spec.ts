@@ -122,7 +122,7 @@ describe('payload projection (5.2-API-012): allowlist strips a maximal fixture',
     })
   })
 
-  it('[8.17-UNIT-42] keeps no subscription id for a member who is gone', () => {
+  it('[8.17-UNIT-42] keeps no subscription id for an event that belongs to no open account', () => {
     const event = {
       type: 'customer.subscription.deleted',
       data: { object: { id: 'sub_123', metadata: { userId: 'gone' } } },

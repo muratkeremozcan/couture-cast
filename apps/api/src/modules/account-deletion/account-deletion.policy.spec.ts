@@ -1,11 +1,14 @@
 // Learning path Step 129: Delete my account.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-129-delete-my-account
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   DELETION_STEPS,
   deletionBackoffMs,
   hasFreshDeletionCode,
   placeholderAddress,
+  REVOKED_IDENTITY_MS,
   toDeletionStatus,
 } from './account-deletion.policy.js'
 
@@ -40,6 +43,16 @@ describe('account deletion policy (Story 8.17)', () => {
       'account',
       'done',
     ])
+  })
+
+  it('[8.17-UNIT-51] refuses a deleted identity for longer than an access token lives', () => {
+    const config = readFileSync(
+      resolve(__dirname, '../../../../../supabase/config.toml'),
+      'utf8'
+    )
+    const seconds = Number(/^jwt_expiry = (\d+)$/m.exec(config)?.[1])
+    expect(seconds).toBeGreaterThan(0)
+    expect(REVOKED_IDENTITY_MS).toBeGreaterThan(2 * seconds * 1000)
   })
 
   it('[8.17-UNIT-13] uses an address that cannot receive mail', () => {

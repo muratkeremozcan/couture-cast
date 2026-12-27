@@ -5,11 +5,11 @@ import {
   parseWardrobeObjectPath,
   parseWardrobeStagingObjectPath,
 } from '@couture/utils'
-import type {
-  AccountDeletionRequest,
-  GarmentItem,
+import {
   Prisma,
-  PrismaClient,
+  type AccountDeletionRequest,
+  type GarmentItem,
+  type PrismaClient,
 } from '@prisma/client'
 import { createBaseLogger } from '../../logger/pino.config.js'
 import { interactiveTransaction } from '../../prisma/prisma-client.js'
@@ -40,8 +40,10 @@ import {
   DELETION_RUN_BUDGET_MS,
   DELETION_STEPS,
   DELETION_STUCK_ATTEMPTS,
+  REVOKED_IDENTITY_MS,
   deletionBackoffMs,
 } from './account-deletion.policy.js'
+import { removeRecentMentions, scanMentions } from './account-deletion-mentions.js'
 import { deleteMemberRows, guardMemberDeletion } from './account-deletion-rows.js'
 
 /** Many rows can go in one transaction; the community locks it holds bound how long it may take. */
@@ -50,11 +52,19 @@ const ROWS_TRANSACTION = { timeout: 60_000, maxWait: 5_000 }
 export type AccountDeletionDeps = {
   prisma: PrismaClient
   authAdmin: Pick<SupabaseAuthAdmin, 'deleteUser'>
-  billing: { eraseProcessorData(userId: string): Promise<void> }
+  /** Runs inside the member's billing lock and reads through that transaction alone. */
+  billing: {
+    eraseProcessorData(
+      db: Pick<Prisma.TransactionClient, 'billingCustomer'>,
+      userId: string
+    ): Promise<void>
+  }
   retention: Pick<WardrobeRetentionService, 'requestDeletion'>
   storage: Pick<SupabaseWardrobeStorageAdapter, 'listMemberObjects' | 'remove'>
   /** Measures how long a run has taken; a test sets it. */
   clock?: () => number
+  /** Rows one step of the search through shared JSON reads; a test makes it small. */
+  scanPageSize?: number
 }
 
 /** A photo could not be removed from storage. The outbox keeps the key and tries it again. */
@@ -98,6 +108,9 @@ export class AccountDeletionProcessor {
   async run(now = new Date()): Promise<AccountDeletionRunResult> {
     const result = { completed: 0, waiting: 0, held: 0, failed: 0, overdue: 0 }
     this.runEndsAt = this.clock() + DELETION_RUN_BUDGET_MS
+    await this.deps.prisma.revokedAuthIdentity.deleteMany({
+      where: { expires_at: { lte: now } },
+    })
     const due = { completed_at: null, next_attempt_at: { lte: now } }
     // The longest-waiting first. Each one that is looked at is due later than those left over, so
     // neither a stuck request nor a run cut short ever hides the ones behind it.
@@ -143,8 +156,9 @@ export class AccountDeletionProcessor {
           return outcome
         }
         const next = await this.advance(current, now)
-        // Another copy of the worker moved this request on; it owns the rest of this run.
-        if (!next) return 'waiting'
+        // Another copy of the worker moved this request on, and owns the rest of this run; or the
+        // time is up, and the next run starts at the saved step.
+        if (!next || this.outOfTime()) return 'waiting'
         current = next
       }
     } catch (error) {
@@ -160,7 +174,7 @@ export class AccountDeletionProcessor {
       case 'billing':
         return this.eraseBilling(request)
       case 'content':
-        return this.deleteContent(request.user_id)
+        return this.deleteContent(request)
       case 'storage':
         return this.settleStorage(request, now)
       case 'account':
@@ -189,7 +203,7 @@ export class AccountDeletionProcessor {
         where: { ...where, forward_due: true, forwarded_at: null },
         data: { forward_due: false, forward_last_error: ACCOUNT_DELETED },
       })
-      await this.deps.billing.eraseProcessorData(request.user_id)
+      await this.deps.billing.eraseProcessorData(tx, request.user_id)
       await tx.premiumEntitlement.deleteMany({ where })
       await tx.billingCustomer.deleteMany({ where })
     })
@@ -198,7 +212,8 @@ export class AccountDeletionProcessor {
   }
 
   /** AC10: garments and photos hand their keys to the outbox before their rows go. */
-  private async deleteContent(userId: string): Promise<StepOutcome> {
+  private async deleteContent(request: OpenRequest): Promise<StepOutcome> {
+    const userId = request.user_id
     await this.purgeGarments(userId)
     await this.deletePhotoRows(userId)
     await interactiveTransaction(
@@ -209,7 +224,16 @@ export class AccountDeletionProcessor {
       },
       ROWS_TRANSACTION
     )
-    return 'done'
+    return (await this.scanSharedRows(request)) ? 'done' : 'waiting'
+  }
+
+  private scanSharedRows(request: OpenRequest): Promise<boolean> {
+    return scanMentions(this.deps.prisma, {
+      requestId: request.id,
+      userId: request.user_id,
+      outOfTime: this.outOfTime,
+      pageSize: this.deps.scanPageSize,
+    })
   }
 
   /**
@@ -279,7 +303,9 @@ export class AccountDeletionProcessor {
 
     const garments = await prisma.garmentItem.findMany({ where: { user_id: userId } })
     const held = garments.filter((garment) => garment.retention_status === 'legal_hold')
-    const leftover = (await storage.listMemberObjects(userId)).filter(
+    // A listing cut short by the budget still names objects to remove, so the next one is shorter.
+    const listing = await storage.listMemberObjects(userId, this.outOfTime)
+    const leftover = listing.paths.filter(
       (path) => !held.some((garment) => keepsObject(garment, path))
     )
     if (leftover.length > 0) {
@@ -298,6 +324,7 @@ export class AccountDeletionProcessor {
       select: { completed_at: true },
     })
     const settled =
+      listing.complete &&
       leftover.length === 0 &&
       community?.completed_at != null &&
       garments.every(
@@ -326,6 +353,21 @@ export class AccountDeletionProcessor {
   }
 
   /**
+   * A provider can finish a call after the operation that made it was given up, and Stripe's search
+   * can miss a customer for a while. The storage step took hours, so a second erasure finds both.
+   * A held account waits with this until the hold ends.
+   */
+  private async eraseLateBilling(userId: string): Promise<void> {
+    const held = await this.deps.prisma.garmentItem.count({
+      where: { user_id: userId, retention_status: 'legal_hold' },
+    })
+    if (held > 0) return
+    await withMemberBillingLock(this.deps.prisma, userId, (tx) =>
+      this.deps.billing.eraseProcessorData(tx, userId)
+    )
+  }
+
+  /**
    * The last transaction. It repeats the row deletion, because a late garment purge recreates an
    * empty profile, then removes the purged garments. With nothing held, the `User` row goes and the
    * request forgets whom it was about, together. AC11: a held garment keeps itself and the bare
@@ -333,6 +375,8 @@ export class AccountDeletionProcessor {
    */
   private async deleteAccount(request: OpenRequest, now: Date): Promise<StepOutcome> {
     const userId = request.user_id
+    await this.eraseLateBilling(userId)
+    if (!(await this.scanSharedRows(request))) return 'waiting'
     const work = async (tx: Prisma.TransactionClient): Promise<StepOutcome> => {
       await guardMemberDeletion(tx, userId)
       await tx.$queryRaw`SELECT 1 FROM "AccountDeletionRequest" WHERE id = ${request.id} FOR UPDATE`
@@ -341,6 +385,7 @@ export class AccountDeletionProcessor {
       // still owe its photo, and the garment row must outlive that debt.
       if ((await this.outboxDebt(tx, userId)).owes) return 'waiting'
       await deleteMemberRows(tx, userId)
+      await removeRecentMentions(tx, request.id, userId)
       await tx.garmentItem.deleteMany({
         where: {
           user_id: userId,
@@ -357,6 +402,14 @@ export class AccountDeletionProcessor {
           ? 'held'
           : 'waiting'
 
+      if (request.auth_user_id) {
+        const expires_at = new Date(now.getTime() + REVOKED_IDENTITY_MS)
+        await tx.revokedAuthIdentity.upsert({
+          where: { auth_user_id: request.auth_user_id },
+          create: { auth_user_id: request.auth_user_id, expires_at },
+          update: { expires_at },
+        })
+      }
       await tx.accountDeletionRequest.update({
         where: { id: request.id },
         data: {
@@ -365,6 +418,7 @@ export class AccountDeletionProcessor {
           completed_at: now,
           user_id: null,
           auth_user_id: null,
+          mention_scan: Prisma.DbNull,
           attempts: 0,
           last_error_class: null,
         },

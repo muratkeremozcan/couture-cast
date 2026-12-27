@@ -18,13 +18,14 @@ CREATE TABLE "AccountDeletionRequest" (
   "requested_at" TIMESTAMP(3) NOT NULL,
   "complete_by" TIMESTAMP(3) NOT NULL,
   "completed_at" TIMESTAMP(3),
+  "mention_scan" JSONB,
 
   CONSTRAINT "AccountDeletionRequest_pkey" PRIMARY KEY ("id"),
   -- A finished request names nobody, and only a finished one has a completion date.
   CONSTRAINT "AccountDeletionRequest_completion_check"
     CHECK (
       ("state" = 'complete' AND "step" = 'done' AND "completed_at" IS NOT NULL
-        AND "user_id" IS NULL AND "auth_user_id" IS NULL)
+        AND "user_id" IS NULL AND "auth_user_id" IS NULL AND "mention_scan" IS NULL)
       OR ("state" <> 'complete' AND "step" <> 'done' AND "completed_at" IS NULL)
     )
 );
@@ -43,9 +44,21 @@ ALTER TABLE "AccountDeletionRequest"
 ALTER TABLE "AccountDeletionRequest" ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON "AccountDeletionRequest" FROM PUBLIC, anon, authenticated;
 
+-- A finished request forgets the identity, and an access token outlives it. The identity stays
+-- here, tied to no account and no request, until no token it signed can still be valid.
+CREATE TABLE "RevokedAuthIdentity" (
+  "auth_user_id" TEXT NOT NULL,
+  "expires_at" TIMESTAMP(3) NOT NULL,
+
+  CONSTRAINT "RevokedAuthIdentity_pkey" PRIMARY KEY ("auth_user_id")
+);
+CREATE INDEX "RevokedAuthIdentity_expires_at_idx" ON "RevokedAuthIdentity"("expires_at");
+ALTER TABLE "RevokedAuthIdentity" ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON "RevokedAuthIdentity" FROM PUBLIC, anon, authenticated;
+
 -- A Supabase session outlives its account until Supabase deletes the identity, and a staff token
--- carries its role and account id in the token itself. The request row keeps the identity until
--- the deletion completes, so the policies ask it before they trust either claim.
+-- carries its role and account id in the token itself. The policies ask both tables above before
+-- they trust either claim.
 -- OR REPLACE because a reset drops "public" and leaves "private".
 CREATE OR REPLACE FUNCTION private.identity_deleted()
 RETURNS BOOLEAN
@@ -57,6 +70,10 @@ AS $$
   SELECT EXISTS (
     SELECT 1
     FROM public."AccountDeletionRequest"
+    WHERE "auth_user_id" = NULLIF(auth.jwt() ->> 'sub', '')
+  ) OR EXISTS (
+    SELECT 1
+    FROM public."RevokedAuthIdentity"
     WHERE "auth_user_id" = NULLIF(auth.jwt() ->> 'sub', '')
   );
 $$;

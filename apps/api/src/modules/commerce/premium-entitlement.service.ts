@@ -234,9 +234,12 @@ export class PremiumEntitlementService {
   ) {}
 
   /** Processor-side erasure (Decision 7): see {@link eraseProcessorData}. */
-  eraseProcessorData(userId: string): Promise<void> {
-    const { prisma, revenueCat, stripeBilling: stripe } = this
-    return eraseProcessorData({ prisma, revenueCat, stripe }, userId)
+  eraseProcessorData(
+    db: Pick<Prisma.TransactionClient, 'billingCustomer'>,
+    userId: string
+  ): Promise<void> {
+    const { revenueCat, stripeBilling: stripe } = this
+    return eraseProcessorData({ revenueCat, stripe }, db, userId)
   }
 
   /**

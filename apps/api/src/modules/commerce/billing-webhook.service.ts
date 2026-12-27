@@ -249,7 +249,7 @@ function stripeMetadataValue(object: StripeEventObject, key: string): string | n
 export function projectStripeEventPayload(
   event: Stripe.Event,
   fetchToken: string | null,
-  memberGone = false
+  unowned = false
 ): BillingEventPayloadProjection {
   const object = stripeEventObject(event)
   const cancellationDetails = object.cancellation_details as
@@ -269,10 +269,11 @@ export function projectStripeEventPayload(
     environment: typeof event.livemode === 'boolean' ? String(event.livemode) : null,
     fetchToken,
     cancelAtPeriodEnd: stripeCancelAtPeriodEnd(event, object),
-    // Story 8.17: an event about a deleted account (Stripe sends one when its customer is
-    // deleted) is stored without the subscription it belonged to.
+    // Story 8.17: an event that belongs to no open account is stored without its subscription.
+    // Stripe sends one when a deleted member's customer goes, and it can name them by nothing
+    // but the customer.
     stripeSubscriptionId:
-      !memberGone && event.type.startsWith('customer.subscription.')
+      !unowned && event.type.startsWith('customer.subscription.')
         ? asString(object.id)
         : null,
   }
@@ -524,7 +525,7 @@ export class BillingWebhookService {
           payload: projectStripeEventPayload(
             event,
             forwardDue ? subject.subscriptionId : null,
-            subject.memberGone
+            subject.userId === null
           ) as unknown as Prisma.InputJsonValue,
           occurred_at: new Date(event.created * 1000),
           forward_due: forwardDue,
@@ -559,8 +560,6 @@ export class BillingWebhookService {
   private async resolveStripeSubject(event: Stripe.Event): Promise<{
     userId: string | null
     subscriptionId: string | null
-    /** The event names one of our members who is deleting their account, or is gone. */
-    memberGone: boolean
   }> {
     const object = stripeEventObject(event)
 
@@ -591,11 +590,7 @@ export class BillingWebhookService {
       : (asString(object.subscription) ??
         asString((object.subscription as Record<string, unknown> | undefined)?.id))
 
-    return {
-      userId,
-      subscriptionId,
-      memberGone: claimedUserId !== null && userId === null,
-    }
+    return { userId, subscriptionId }
   }
 
   /**

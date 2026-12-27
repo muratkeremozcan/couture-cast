@@ -1,6 +1,6 @@
 // Story 8.17 owner: which rows go with a deleted account.
 import type { Prisma } from '@prisma/client'
-import { removeMemberMentions } from './account-deletion-mentions.js'
+import { removeOwnedRows } from './account-deletion-mentions.js'
 
 type Tx = Prisma.TransactionClient
 
@@ -37,6 +37,9 @@ async function deleteAlertCooldowns(tx: Tx, userId: string): Promise<void> {
  * keys to the deletion outbox) and the community rows the erasure sweep owns. It is safe to
  * repeat, and it runs again in the last transaction, because a request that was in flight at
  * acceptance, or a late garment purge, can still write a row.
+ *
+ * JSON that names the member in a row nobody or somebody else owns is not found here:
+ * `scanMentions` reads for that outside any long transaction.
  *
  * `User` cascades would remove most of these. They go here too, because an account whose garment
  * is under legal hold keeps its bare `User` row. `account-deletion.integration.spec.ts` reads the
@@ -105,6 +108,6 @@ export async function deleteMemberRows(tx: Tx, userId: string): Promise<void> {
   await tx.guardianInvitation.deleteMany({
     where: { OR: [{ teen_id: userId }, { accepted_guardian_id: userId }] },
   })
-  await removeMemberMentions(tx, userId)
+  await removeOwnedRows(tx, userId)
   await tx.userProfile.deleteMany({ where })
 }

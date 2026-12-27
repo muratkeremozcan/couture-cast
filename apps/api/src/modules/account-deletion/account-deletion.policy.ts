@@ -13,6 +13,12 @@ const DELETION_CODE_CLOCK_SKEW_MS = MINUTE_MS
 /** Decision (d): a deletion finishes within 7 days of the request. */
 export const DELETION_DEADLINE_MS = 7 * 24 * HOUR_MS
 
+/**
+ * How long a finished deletion still refuses its identity. Longer than any access token lives: one
+ * hour in `supabase/config.toml` and on the hosted project (deployment guide).
+ */
+export const REVOKED_IDENTITY_MS = 24 * HOUR_MS
+
 /** AC13: from this failure on, each retry logs `account_deletion_stuck`. */
 export const DELETION_STUCK_ATTEMPTS = 5
 const BASE_BACKOFF_MS = 15 * MINUTE_MS

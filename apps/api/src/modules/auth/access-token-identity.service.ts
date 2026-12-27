@@ -61,7 +61,7 @@ export type AccountDeletionIdentity =
       kind: 'member'
       userId: string
       authUserId: string
-      /** The proven address that names the account; null when the service role named it instead. */
+      /** The verified address; null when only the service role's metadata names the account. */
       address: string | null
       codeEnteredAt: Date | null
     }
@@ -203,6 +203,8 @@ export async function claimUnboundRow(
 export type DatabaseRead = <T>(read: () => Promise<T>) => Promise<T>
 
 const directRead: DatabaseRead = (read) => read()
+
+type DeletionReader = Pick<Prisma.TransactionClient, 'accountDeletionRequest'>
 
 @Injectable()
 export class AccessTokenIdentityService {
@@ -377,7 +379,8 @@ export class AccessTokenIdentityService {
     token: string,
     supabaseUrl: string,
     anonKey: string,
-    database: DatabaseRead = directRead
+    database: DatabaseRead = directRead,
+    db: DeletionReader = this.prisma
   ): Promise<z.infer<typeof supabaseIdentitySchema>> {
     try {
       const body = await this.fetchSupabaseIdentity(token, supabaseUrl, anonKey)
@@ -387,7 +390,7 @@ export class AccessTokenIdentityService {
     } catch (error) {
       if (error instanceof CommunityUnavailableException)
         await database(() =>
-          this.refuseDeletedIdentity(normalizeString(decodedClaims(token).sub))
+          this.refuseDeletedIdentity(normalizeString(decodedClaims(token).sub), db)
         ).catch((refusal: unknown) => {
           throw refusal instanceof UnauthorizedException ? refusal : error
         })
@@ -483,10 +486,12 @@ export class AccessTokenIdentityService {
   /**
    * Story 6.17 D3: reads the bearer's Supabase identity for the federated signup endpoints,
    * which act on the Auth user itself before any app account exists. No test-token bypass
-   * applies: only a real Auth identity with a verified address passes.
+   * applies: only a real Auth identity with a verified address passes. A caller inside a
+   * transaction passes it as `db`: a second connection may never come while it holds the first.
    */
   async readVerifiedSupabaseIdentity(
-    rawToken: string
+    rawToken: string,
+    db: DeletionReader = this.prisma
   ): Promise<VerifiedSupabaseIdentity> {
     const token = rawToken.trim()
     if (!token) throw invalidAccessToken()
@@ -494,7 +499,13 @@ export class AccessTokenIdentityService {
     const anonKey = process.env.SUPABASE_ANON_KEY?.trim()
     if (!supabaseUrl || !anonKey) throw new CommunityUnavailableException()
 
-    const identity = await this.readAuthIdentity(token, supabaseUrl, anonKey)
+    const identity = await this.readAuthIdentity(
+      token,
+      supabaseUrl,
+      anonKey,
+      directRead,
+      db
+    )
 
     const authUserId = normalizeString(identity.id)
     const email = z.string().trim().email().safeParse(identity.email)
@@ -502,7 +513,7 @@ export class AccessTokenIdentityService {
       throw invalidAccessToken()
     if (refusesPasswordSession(token, identity.app_metadata ?? {}))
       throw invalidAccessToken()
-    await this.refuseDeletedIdentity(authUserId)
+    await this.refuseDeletedIdentity(authUserId, db)
     return {
       authUserId,
       email: email.data,
@@ -515,12 +526,16 @@ export class AccessTokenIdentityService {
    * even when Supabase is down and its tokens still verify. Without this, a leftover identity
    * could claim or create the member's next account and take it along when the worker deletes it.
    */
-  private async refuseDeletedIdentity(authUserId: string | undefined): Promise<void> {
-    if (authUserId && (await this.openDeletion(authUserId))) throw invalidAccessToken()
+  private async refuseDeletedIdentity(
+    authUserId: string | undefined,
+    db: DeletionReader = this.prisma
+  ): Promise<void> {
+    if (authUserId && (await this.openDeletion(authUserId, db)))
+      throw invalidAccessToken()
   }
 
-  private openDeletion(authUserId: string) {
-    return this.prisma.accountDeletionRequest.findUnique({
+  private openDeletion(authUserId: string, db: DeletionReader = this.prisma) {
+    return db.accountDeletionRequest.findUnique({
       where: { auth_user_id: authUserId },
     })
   }
@@ -550,12 +565,15 @@ export class AccessTokenIdentityService {
     if (open) return { kind: 'open', request: open }
 
     const codeEnteredAt = emailCodeEnteredAt(token)
+    const email = z.string().trim().email().safeParse(identity.email)
+    const address =
+      email.success && hasVerifiedEmailEvidence(identity)
+        ? email.data.toLowerCase()
+        : null
     const named = normalizeString(appMetadata.app_user_id)
     if (named)
-      return { kind: 'member', userId: named, authUserId, address: null, codeEnteredAt }
-    const email = z.string().trim().email().safeParse(identity.email)
-    if (!email.success || !hasVerifiedEmailEvidence(identity)) throw invalidAccessToken()
-    const address = email.data.toLowerCase()
+      return { kind: 'member', userId: named, authUserId, address, codeEnteredAt }
+    if (!address) throw invalidAccessToken()
     const userId = await this.findDeletableAccount(authUserId, address)
     return { kind: 'member', userId, authUserId, address, codeEnteredAt }
   }

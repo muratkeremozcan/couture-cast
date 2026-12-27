@@ -33,15 +33,23 @@ export class InMemoryWardrobeBucket {
   failures = 0
   /** Removals of this member's objects always reject. */
   brokenFor: string | undefined
+  /** A listing stops after this many keys, as one does when the worker's time is up. */
+  listLimit = Infinity
 
-  listMemberObjects(userId: string): Promise<string[]> {
-    return Promise.resolve(
-      [...this.objects].filter((path) =>
-        ['wardrobe', 'staging', 'held'].some((folder) =>
-          path.startsWith(`${folder}/${userId}/`)
-        )
+  keysOf(userId: string): string[] {
+    return [...this.objects].filter((path) =>
+      ['wardrobe', 'staging', 'held'].some((folder) =>
+        path.startsWith(`${folder}/${userId}/`)
       )
     )
+  }
+
+  listMemberObjects(userId: string) {
+    const paths = this.keysOf(userId)
+    return Promise.resolve({
+      paths: paths.slice(0, this.listLimit),
+      complete: paths.length <= this.listLimit,
+    })
   }
 
   /** The hourly purge also sweeps staging; nothing staged here is old enough to go. */
@@ -423,46 +431,71 @@ export async function seedWholeMember(
   await prisma.alertCooldownReservation.create({
     data: { deduplication_key: cooldownKey, next_eligible_at: at },
   })
-  const [ownEvent, ownSharedEvent, sharedEvent, invitationMail] = await Promise.all([
-    prisma.eventEnvelope.create({
-      data: {
-        channel: 'alert:weather',
-        user_id: userId,
-        payload: { userId, planted },
-        alert_delivery_outbox: {
-          create: { deduplication_key: cooldownKey, reservation_started_at: at },
+  const [ownEvent, ownAsGuardian, ownAsTeen, sharedEvent, invitationMail] =
+    await Promise.all([
+      prisma.eventEnvelope.create({
+        data: {
+          channel: 'alert:weather',
+          user_id: userId,
+          payload: { userId, planted },
+          alert_delivery_outbox: {
+            create: { deduplication_key: cooldownKey, reservation_started_at: at },
+          },
         },
-      },
-    }),
-    // This member's own row, which names a second one as well.
-    prisma.eventEnvelope.create({
-      data: {
-        channel: 'email.guardian-consent-confirmation',
-        user_id: userId,
-        payload: { to: address, planted, teenId: userId, guardianId: other.id, count: 2 },
-      },
-    }),
-    // A batch row with no owner that names this member and a second one.
-    prisma.eventEnvelope.create({
-      data: {
-        channel: 'batch',
-        payload: { members: [userId, other.id], first: userId, second: other.id },
-      },
-    }),
-    // Another member's queued mail to this member's address.
-    prisma.eventEnvelope.create({
-      data: {
-        channel: 'email.guardian-invitation',
-        user_id: teen.id,
-        payload: {
-          to: address,
-          teenId: teen.id,
-          invitationLink: 'https://web.test/guardian/accept?token=encoded',
-          template: { subject: `Hello ${address}`, kept: 'kept' },
+      }),
+      // This member's own mail about a teen they agreed for, as `GuardianService` writes it.
+      prisma.eventEnvelope.create({
+        data: {
+          channel: 'email.guardian-consent-confirmation',
+          user_id: userId,
+          payload: {
+            to: address,
+            teenId: teen.id,
+            teenEmail: teen.email,
+            guardianId: userId,
+            consentLevel: 'full',
+            grantedAt: at.toISOString(),
+            recipientRole: 'guardian',
+          },
         },
-      },
-    }),
-  ])
+      }),
+      // The same mail about their own consent, which names the guardian who gave it.
+      prisma.eventEnvelope.create({
+        data: {
+          channel: 'email.guardian-consent-confirmation',
+          user_id: userId,
+          payload: {
+            to: address,
+            teenId: userId,
+            guardianId: guardian.id,
+            guardianEmail: guardian.email,
+            consentLevel: 'full',
+            grantedAt: at.toISOString(),
+            recipientRole: 'teen',
+          },
+        },
+      }),
+      // A batch row with no owner that names this member and a second one.
+      prisma.eventEnvelope.create({
+        data: {
+          channel: 'batch',
+          payload: { members: [userId, other.id], first: userId, second: other.id },
+        },
+      }),
+      // Another member's queued mail to this member's address.
+      prisma.eventEnvelope.create({
+        data: {
+          channel: 'email.guardian-invitation',
+          user_id: teen.id,
+          payload: {
+            to: address,
+            teenId: teen.id,
+            invitationLink: 'https://web.test/guardian/accept?token=encoded',
+            template: { subject: `Hello ${address}`, kept: 'kept' },
+          },
+        },
+      }),
+    ])
   await prisma.telemetryEvent.createMany({
     data: [
       { user_id: userId, event_type: 'profile_completed', properties: { userId } },
@@ -471,7 +504,7 @@ export async function seedWholeMember(
         id: `telemetry-shared-${run}`,
         user_id: userId,
         event_type: 'shared',
-        properties: { userId, planted, second: other.id },
+        properties: { userId, planted, second: other.id, count: 2 },
       },
     ],
   })
@@ -583,7 +616,8 @@ export async function seedWholeMember(
     consentId: consent.id,
     receiptId: receipt.id,
     ownEventId: ownEvent.id,
-    ownSharedEventId: ownSharedEvent.id,
+    ownAsGuardianId: ownAsGuardian.id,
+    ownAsTeenId: ownAsTeen.id,
     ownSharedTelemetryId: `telemetry-shared-${run}`,
     cooldownKey,
     stripeSubscriptionId: `sub_${run}`,
