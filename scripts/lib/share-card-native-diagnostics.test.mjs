@@ -263,6 +263,44 @@ describe('native flow diagnostics projection', () => {
     }
   })
 
+  // Nightly 52008249474 hung twice while typing the sign-in address, and its report could not say
+  // whether the keyboard or the app had stopped answering. Lines read from an API 36 emulator.
+  test('names whether the keyboard or the app stopped answering while Maestro typed', async () => {
+    const { projectNativeFlowDiagnostics } = await helper()
+    const signaturesOf = (logcat) =>
+      projectNativeFlowDiagnostics({ ...context, root, commands: [], logcat }).signatures
+    assert.deepEqual(
+      signaturesOf(
+        'W InputMethodManager: Timeout waiting for IME to handle input event after 2500 ms: com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME'
+      ),
+      ['keyboard-slow']
+    )
+    assert.deepEqual(
+      signaturesOf(
+        'I WindowManager: ANR in Window{9ebb237 u0 InputMethod}. Reason:Input dispatching timed out (9ebb237 InputMethod is not responding. Waited 5004ms for TouchModeEvent(inTouchMode=false)).'
+      ),
+      ['keyboard-not-responding']
+    )
+    assert.deepEqual(
+      signaturesOf(
+        'I WindowManager: ANR in Window{1a2b3c u0 com.couturecast.story68/com.couturecast.mobile.MainActivity}. Reason:Input dispatching timed out'
+      ),
+      ['app-input-timeout']
+    )
+    assert.deepEqual(
+      signaturesOf(
+        'I WindowManager: ANR in Window{1a2b3c u0 com.google.android.dialer/.Main}. Reason:Input dispatching timed out'
+      ),
+      []
+    )
+    // The device log also covers a sibling build of the app.
+    assert.deepEqual(
+      signaturesOf(
+        'I WindowManager: ANR in Window{1a2b3c u0 com.couturecast.story65/com.couturecast.mobile.MainActivity}. Reason:Input dispatching timed out'
+      ),
+      []
+    )
+  })
   test('logcat and system inputs expose only known signatures and bounded numeric resource facts', async () => {
     const { projectNativeFlowDiagnostics } = await helper()
     const result = projectNativeFlowDiagnostics({
