@@ -15,7 +15,8 @@ import { pathToFileURL } from 'node:url'
 import { growthProblem } from './mobile-release-hold.mjs'
 
 const PLATFORMS = ['android', 'ios']
-const ARTIFACT_DAYS = 7
+// GitHub allows a re-run for 30 days, and its artifacts then live for 7.
+const RUN_DAYS = 37
 
 const complete = (report) =>
   ['control', 'candidate'].every((role) => {
@@ -85,7 +86,7 @@ const pages = (endpoint, key) =>
 
 const github = {
   runs(platform) {
-    const since = new Date(Date.now() - ARTIFACT_DAYS * 86_400_000).toISOString()
+    const since = new Date(Date.now() - RUN_DAYS * 86_400_000).toISOString()
     return pages(
       `workflows/${platform}-native.yml/runs?branch=main&created=%3E%3D${since}&per_page=100`,
       'workflow_runs'
