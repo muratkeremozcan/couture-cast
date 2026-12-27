@@ -249,10 +249,11 @@ export const MEMORY_ARTIFACT = {
   'if-no-files-found': 'error',
 }
 const MEMORY_UPLOAD_IF = "${{ !cancelled() && steps.memory_scan.outcome == 'success' }}"
-// CodeRabbit (PR 350): the watch launch follows the memory run, and both compat proofs keep
+// CodeRabbit (PR 350): the watch launch follows the memory run (and does not depend on its
+// result, which fails when the app is over its memory limit), and both compat proofs keep
 // their evidence: the watch launch's scanned, the Release launch's (a production
 // Release build in a job with no harness or owned environment) only when it failed.
-const WATCH_LAUNCH_IF = "${{ !cancelled() && steps.memory.outcome == 'success' }}"
+const WATCH_LAUNCH_IF = "${{ !cancelled() && steps.memory.outcome != 'skipped' }}"
 export const WATCH_LAUNCH_SCAN =
   'node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/ios-compat" "$CC68_HARNESS_DIR"'
 const WATCH_LAUNCH_SCAN_IF =
@@ -1794,7 +1795,7 @@ function memoryAndWatchProblems(job, check) {
       Number.isInteger(sync?.['timeout-minutes']) &&
       executes(sync, WATCH_LAUNCH_RUN) &&
       at((step) => step.id === 'watch_launch') > at(memoryUpload),
-    `${UPGRADE_JOB}: start the Release watch app on a paired watch after the memory run succeeds, with its own limit`
+    `${UPGRADE_JOB}: start the Release watch app on a paired watch after the memory run, whatever it measured, with its own limit`
   )
   const syncScan = steps(job).find((step) => step.id === 'watch_launch_scan')
   const syncOrder = [

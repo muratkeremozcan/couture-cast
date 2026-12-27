@@ -132,15 +132,23 @@ function expoAt(git, revision) {
   }
 }
 
-/** The installed React Native, which brings the JavaScript engine with it. */
-function reactNativeAt(git, revision) {
+/** What the memory cost comes from: the JavaScript engine and the native code that runs on it. */
+const ENGINE_PACKAGES = [
+  'react-native',
+  'react-native-reanimated',
+  'react-native-worklets',
+]
+
+/** The installed versions of ENGINE_PACKAGES, or null when the revision has no lockfile. */
+function engineAt(git, revision) {
   const lock = git.show(revision, 'package-lock.json')
   if (!lock) return null
   const { packages } = JSON.parse(lock)
-  return (
-    packages['apps/mobile/node_modules/react-native']?.version ??
-    packages['node_modules/react-native']?.version ??
-    null
+  return ENGINE_PACKAGES.map(
+    (name) =>
+      packages[`apps/mobile/node_modules/${name}`]?.version ??
+      packages[`node_modules/${name}`]?.version ??
+      null
   )
 }
 
@@ -149,8 +157,8 @@ function reactNativeAt(git, revision) {
  * unmodified; the measured candidate and the control are real commits that differ; the control
  * is a Step 1 commit on SDK 55 with the expo version the artifact names; the candidate carries the
  * SDK and expo version it claims; and the commit being released descends from the candidate with the
- * same React Native. App code may have changed since: the nightly measures `main` and fails over the
- * limit, so a release never waits hours for its own measurement (owner decision, 2026-12-27). The
+ * same ENGINE_PACKAGES. App code may have changed since: the nightly measures `main` and
+ * scripts/ci/nightly-memory.mjs refuses a release while its newest result is over the limit, so a release never waits hours for its own measurement (owner decision, 2026-12-27). The
  * recorded build digests stay as provenance only, because the release build is rebuilt by EAS.
  * @returns {string | null}
  */
@@ -176,10 +184,11 @@ export function provenanceProblem(artifact, evidence, git) {
     return `candidate commit ${candidate} is not SDK ${artifact.sdk} with expo ${artifact.expoVersion}`
   if (!git.isAncestorOfHead(candidate))
     return `candidate commit ${candidate} is not in this history`
-  const measured = reactNativeAt(git, candidate)
-  const releasing = reactNativeAt(git, 'HEAD')
-  if (!measured || measured !== releasing)
-    return `measured on react-native ${measured}, the app installs ${releasing}`
+  const measured = engineAt(git, candidate) ?? []
+  const releasing = engineAt(git, 'HEAD') ?? []
+  for (const [index, name] of ENGINE_PACKAGES.entries())
+    if (!measured[index] || measured[index] !== releasing[index])
+      return `measured on ${name} ${measured[index]}, the app installs ${releasing[index]}`
   return null
 }
 

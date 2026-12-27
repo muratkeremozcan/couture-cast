@@ -4,6 +4,10 @@ name: Deploy mobile (main)
 on:
   workflow_dispatch:
 
+permissions:
+  actions: read
+  contents: read
+
 concurrency:
   group: deploy-mobile-${{ github.ref }}
   cancel-in-progress: true
@@ -38,6 +42,12 @@ jobs:
       # SDK (the SDK 56 Hermes memory regression) and no measured lift releases it.
       - name: Refuse a production build under the release hold
         run: node scripts/ci/mobile-release-hold.mjs
+
+      # The lift covers later app code, so the newest nightly measurement of main counts too.
+      - name: Refuse a production build when the last nightly was over the memory limit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/nightly-memory.mjs
 
       - name: Install EAS CLI
         run: npm install --global eas-cli@27.11.0

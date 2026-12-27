@@ -193,7 +193,7 @@ Android keeps 10%. These runs are the lift: [sdk-58.json](story-6-15/memory/sdk-
 
 The guard used to accept only a measurement of the exact commit being released, which cost every
 release up to eight hours of native runs. The owner capped a release at 30 minutes, 15 preferred. A
-lift now covers later commits on the same Expo and React Native, where the engine and its memory cost
+lift now covers later commits on the same Expo, React Native, Reanimated and Worklets, where the engine and its memory cost
 are the same. Growth from app code is the nightly's job: it measures `main` on both platforms and
 its memory step now fails over the limit.
 

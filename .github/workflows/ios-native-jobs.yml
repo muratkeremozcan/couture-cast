@@ -1647,7 +1647,7 @@ jobs:
       # the machine to itself, and its report is printed to the log.
       - name: Start the Release watch app on a paired watch
         id: watch_launch
-        if: ${{ !cancelled() && steps.memory.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.memory.outcome != 'skipped' }}
         timeout-minutes: 20
         run: |
           device=$(cat /tmp/cc68-simulator)

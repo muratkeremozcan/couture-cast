@@ -44,22 +44,31 @@ function fakeGit(overrides = {}) {
   }
 }
 
-/** `native` null: no React Native in the lockfile. */
-const lockfile = (expo, native) =>
-  JSON.stringify({
-    packages: {
-      'node_modules/expo': { version: expo },
-      ...(native && { 'node_modules/react-native': { version: native } }),
-    },
+/** `engine` overrides one package's version; null leaves it out of the lockfile. */
+const lockfile = (expo, native, engine = {}) => {
+  const versions = {
+    expo,
+    'react-native': native,
+    'react-native-reanimated': '4.7.1',
+    'react-native-worklets': '0.13.0',
+    ...engine,
+  }
+  return JSON.stringify({
+    packages: Object.fromEntries(
+      Object.entries(versions)
+        .filter(([, version]) => version)
+        .map(([name, version]) => [`node_modules/${name}`, { version }])
+    ),
   })
+}
 const EVIDENCE = '_bmad-output/implementation-artifacts/story-6-15/memory/sdk-57.json'
-const withReactNative = (native) => {
+const releasing = (engine) => {
   const git = fakeGit()
   return {
     ...git,
     show: (revision, file) =>
       revision === 'HEAD' && file === 'package-lock.json'
-        ? lockfile('57.0.33', native)
+        ? lockfile('57.0.33', '0.86.3', engine)
         : git.show(revision, file),
   }
 }
@@ -325,18 +334,17 @@ describe('evaluateReleaseHold', () => {
       {},
       /not in this history/,
     ],
-    [
-      'a release on another React Native than the measured one',
-      withReactNative('0.86.4'),
+    ...[
+      ['react-native', '0.86.3', '0.86.4'],
+      ['react-native', '0.86.3', null],
+      ['react-native-reanimated', '4.7.1', '4.8.0'],
+      ['react-native-worklets', '0.13.0', '0.14.0'],
+    ].map(([name, from, to]) => [
+      `a release with ${name} ${to} after a measurement on ${from}`,
+      releasing({ [name]: to }),
       {},
-      /measured on react-native 0\.86\.3, the app installs 0\.86\.4/,
-    ],
-    [
-      'a release whose React Native is unknown',
-      withReactNative(null),
-      {},
-      /measured on react-native 0\.86\.3, the app installs null/,
-    ],
+      new RegExp(`measured on ${name} ${from}, the app installs ${to}`),
+    ]),
   ])
     test(`refuses ${name}`, () => {
       const result = verdict(artifact(overrides), sdk57, git)
@@ -532,8 +540,13 @@ describe('deploy-mobile', () => {
     assert.ok(hold >= 0, 'hold step')
     assert.ok(builds.length > 0, 'an EAS build')
     for (const build of builds) assert.ok(hold < build, `hold before step ${build}`)
-    assert.equal(steps[hold].if, undefined)
-    assert.equal(steps[hold]['continue-on-error'], undefined)
+    const nightly = index(/^node scripts\/ci\/nightly-memory\.mjs$/)
+    assert.ok(nightly >= 0, 'nightly step')
+    for (const build of builds) assert.ok(nightly < build, `nightly before step ${build}`)
+    for (const step of [steps[hold], steps[nightly]]) {
+      assert.equal(step.if, undefined)
+      assert.equal(step['continue-on-error'], undefined)
+    }
     const checkout = steps.find((step) => /actions\/checkout@/.test(step.uses ?? ''))
     assert.equal(checkout.with?.['fetch-depth'], 0)
     assert.equal(Object.keys(workflow.jobs).length, 1)
