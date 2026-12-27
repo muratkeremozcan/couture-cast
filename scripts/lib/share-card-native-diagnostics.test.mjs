@@ -293,6 +293,13 @@ describe('native flow diagnostics projection', () => {
       ),
       []
     )
+    // The device log also covers a sibling build of the app.
+    assert.deepEqual(
+      signaturesOf(
+        'I WindowManager: ANR in Window{1a2b3c u0 com.couturecast.story65/com.couturecast.mobile.MainActivity}. Reason:Input dispatching timed out'
+      ),
+      []
+    )
   })
   test('logcat and system inputs expose only known signatures and bounded numeric resource facts', async () => {
     const { projectNativeFlowDiagnostics } = await helper()
