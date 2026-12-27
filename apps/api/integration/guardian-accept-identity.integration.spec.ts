@@ -303,6 +303,28 @@ describe('Story 8.1 AC7 and AC8: accepting needs the invited address, proved', (
     expect(await rowsFor(guardianEmail)).toHaveLength(1)
   })
 
+  it('8.1-G-10: an underscore in the invited address never binds another account', async () => {
+    const tag = randomUUID().slice(0, 8)
+    const teen = await pendingTeen()
+    const lookalike = await prisma.user.create({
+      data: { email: `annxlee-${tag}@synthetic.test` },
+    })
+    const guardianEmail = `ann_lee-${tag}@synthetic.test`
+    const token = await invite(teen, guardianEmail)
+    const guardian = verified(guardianEmail)
+    expect(
+      (await post('/api/v1/guardian/accept', { token }, guardian.bearer)).status
+    ).toBe(200)
+    expect(await prisma.user.findUniqueOrThrow({ where: { id: lookalike.id } })).toEqual(
+      lookalike
+    )
+    const row = await prisma.user.findUniqueOrThrow({ where: { email: guardianEmail } })
+    expect(row.auth_user_id).toBe(guardian.user.id)
+    expect(
+      (await consentsFor(teen.userId)).map((consent) => consent.guardian_id)
+    ).toEqual([row.id])
+  })
+
   it('8.1-G-07: a row bound to another identity refuses a second identity for the address', async () => {
     const teen = await pendingTeen()
     const guardianEmail = address()

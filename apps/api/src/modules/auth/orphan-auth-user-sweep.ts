@@ -1,5 +1,6 @@
 import type { PrismaClient } from '@prisma/client'
 import { interactiveTransaction } from '../../prisma/prisma-client.js'
+import { sameAddress } from '../../common/literal-match.js'
 import type { AuthAdminUser, SupabaseAuthAdmin } from './supabase-auth-admin'
 
 /**
@@ -116,10 +117,7 @@ export async function sweepOrphanAuthUsers(
           // address, keeps the identity.
           const account = await tx.user.findFirst({
             where: {
-              OR: [
-                { email: { equals: email, mode: 'insensitive' } },
-                { auth_user_id: candidate.id },
-              ],
+              OR: [{ email: sameAddress(email) }, { auth_user_id: candidate.id }],
             },
             select: { id: true },
           })

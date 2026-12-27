@@ -101,15 +101,6 @@ export function canonicalizeSearchTerm(value: string | undefined): string | unde
   return canonical
 }
 
-/**
- * Escapes the LIKE metacharacters so a search term is matched as literal text.
- * Quotes need no escaping: Prisma binds the term as a parameter, so they are
- * already literal.
- */
-export function escapeLikePattern(value: string): string {
-  return value.replace(/[%_\\]/g, '\\$&')
-}
-
 export function sortOccasions(occasions: readonly string[]): CanonicalOccasion[] {
   const rank = new Map<string, number>(
     OCCASION_ORDER.map((value, index) => [value, index])
