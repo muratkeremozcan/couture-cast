@@ -70,6 +70,7 @@ const insertRequest = (
 
 const migration = (name: string) =>
   readFile(new URL(`../prisma/migrations/${name}/migration.sql`, import.meta.url), 'utf8')
+const REQUEST = '20261226150000_account_deletion_request'
 const SWAP = '20261226150100_account_deletion_references'
 const VALIDATE = '20261226150200_validate_sponsorship_references'
 
@@ -235,6 +236,24 @@ describe('account deletion schema', { concurrent: false }, () => {
           await expect(client.query(await migration(SWAP))).rejects.toMatchObject({
             code: '55P03',
           })
+        })
+      }),
+    40_000
+  )
+
+  it(
+    '[8.17-DB-11] gives up the new request table instead of queueing every write to User',
+    () =>
+      rolledBack(async (writer) => {
+        await writer.query('LOCK TABLE public."User" IN ROW EXCLUSIVE MODE')
+        await rolledBack(async (client) => {
+          await client.query("SET LOCAL statement_timeout = '30s'")
+          // The table is there already, so this copy creates it under another name.
+          const copy = (await migration(REQUEST)).replaceAll(
+            /AccountDeletion|RevokedAuthIdentity/g,
+            'LockTest$&'
+          )
+          await expect(client.query(copy)).rejects.toMatchObject({ code: '55P03' })
         })
       }),
     40_000

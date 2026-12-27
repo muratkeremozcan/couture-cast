@@ -1685,11 +1685,18 @@ ship with it:
 - `20261226150000_account_deletion_request` adds the request table and a private list of revoked Auth
   ids. Row policies now deny an identity on either, staff roles included.
 - `20261226150100_account_deletion_references` drops the `AuditLog.user_id` foreign key, keeps every
-  audit row and its immutability triggers, and swaps three sponsorship constraints. It gives up after
-  waiting 3 seconds for a lock and changes nothing. If it does, mark it with `npx prisma migrate
-resolve --rolled-back 20261226150100_account_deletion_references` and deploy again at a quieter time.
+  audit row and its immutability triggers, and swaps three sponsorship constraints.
 - `20261226150200_validate_sponsorship_references` checks the existing rows while members keep reading
   and writing.
+
+Each one gives up after waiting 3 seconds for a lock and changes nothing. The deploy then stops with
+`55P03` or `lock timeout` and the name of the migration. At a quieter time, mark that one as rolled
+back and deploy again, against the same database. The migrations before it stay applied:
+
+```sh
+npx prisma migrate resolve --rolled-back <migration name> --schema packages/db/prisma/schema.prisma
+npx prisma migrate deploy --schema packages/db/prisma/schema.prisma
+```
 
 The API hides the account in one transaction and deletes the Supabase identity. The hosted wardrobe
 worker does the rest in its 15-minute `account-deletion` task, one saved step at a time:

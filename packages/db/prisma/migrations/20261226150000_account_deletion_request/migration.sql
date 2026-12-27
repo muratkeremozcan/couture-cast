@@ -2,6 +2,12 @@
 --
 -- One request row per deletion. It outlives the account, so the member id is nulled when the
 -- "User" row goes, and the worker clears the Supabase identity in the same transaction.
+--
+-- Prisma runs this file as one transaction. The foreign key needs a lock that waits for every open
+-- write to "User" and holds up the next ones, so after 3 seconds the migration fails and changes
+-- nothing.
+SET LOCAL lock_timeout = '3s';
+
 CREATE TYPE "AccountDeletionStep" AS ENUM ('identity', 'billing', 'content', 'storage', 'account', 'done');
 CREATE TYPE "AccountDeletionState" AS ENUM ('in_progress', 'held', 'complete');
 
