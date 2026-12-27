@@ -319,7 +319,7 @@ describe('finishing a deletion (criteria 5, 8, 10 and 12)', () => {
       member.stripeSubscriptionId,
       member.cooldownKey,
     ])
-    // The identity is refused for a day more (INT-30). That row holds nothing else.
+    // The identity is refused for a day more (INT-32). That row holds nothing else.
     expect(hits).toEqual([
       'AuditLog.event_data',
       'AuditLog.user_id',
@@ -899,7 +899,7 @@ describe('retries (criterion 13)', () => {
 })
 
 describe('a token that outlives its account (criterion 7)', () => {
-  it('[8.17-INT-30] refuses the identity for a day after completion and then forgets it', async () => {
+  it('[8.17-INT-32] refuses the identity for a day after completion and then forgets it', async () => {
     const member = await seed('outlived')
     await accept(member)
     expect(await finish()).toMatchObject({ completed: 1 })

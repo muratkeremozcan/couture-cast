@@ -102,7 +102,7 @@ export const MAINTENANCE_CALL_TIMEOUT_MS = 15_000
 async function answeredInTime<T extends { error: StorageError | null }>(
   call: Promise<T>
 ): Promise<T | { error: StorageError }> {
-  let timer: NodeJS.Timeout | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
   const expired = new Promise<{ error: StorageError }>((resolve) => {
     timer = setTimeout(
       () => resolve({ error: { name: 'TimeoutError', message: 'no answer in time' } }),

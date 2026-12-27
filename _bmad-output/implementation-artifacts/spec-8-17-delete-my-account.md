@@ -212,7 +212,7 @@ fixed; F9 is accepted.
 | Finding                                          | Fix                                                                                                            | Tests                        |
 | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- | ---------------------------- |
 | F1 erasure waited for a second connection        | Reads through its own transaction; the lock wait has its own limit; Stripe customers are found by metadata too | INT-53, 54, 57, UNIT-48, 49  |
-| F2 a staff token worked again after completion   | The Auth id stays revoked for 24 hours, tied to nothing, and is then dropped                                   | RLS-01, INT-30, UNIT-51      |
+| F2 a staff token worked again after completion   | The Auth id stays revoked for 24 hours, tied to nothing, and is then dropped                                   | RLS-01, INT-32, UNIT-51      |
 | F3 a late event named the member by customer     | An event that belongs to no open account keeps no subscription id                                              | INT-58, UNIT-42              |
 | F4 address and row locked in opposite orders     | The address lock comes first everywhere                                                                        | INT-55                       |
 | F5 the other member's fields were lost           | Consent mail keeps the other side's fields by name                                                             | INT-11                       |

@@ -411,10 +411,23 @@ describe('I-Q-AUDIT: one audit row per detail read', () => {
   })
 
   it('fails closed when the audit row cannot be written: no case data, no signed URL', async () => {
-    // A moderator id with no User row violates the AuditLog foreign key.
-    const ghost = boot.as('moderator', `ghost-${seed.runId}`)
+    const refused = `refused-${seed.runId}`
+    const moderator = boot.as('moderator', refused)
     const before = await auditCount()
-    const response = await getCase(seed.expectations.A!.caseId, ghost).expect(503)
+    await prisma.$executeRawUnsafe(`
+      CREATE FUNCTION tea_refuse_audit() RETURNS trigger LANGUAGE plpgsql AS $fn$
+      BEGIN RAISE EXCEPTION 'tea refuses this audit row'; END $fn$`)
+    await prisma.$executeRawUnsafe(
+      `CREATE TRIGGER tea_refuse_audit BEFORE INSERT ON "AuditLog" FOR EACH ROW
+         WHEN (NEW.user_id = '${refused}') EXECUTE FUNCTION tea_refuse_audit()`
+    )
+    let response: Awaited<ReturnType<typeof getCase>>
+    try {
+      response = await getCase(seed.expectations.A!.caseId, moderator).expect(503)
+    } finally {
+      await prisma.$executeRawUnsafe('DROP TRIGGER tea_refuse_audit ON "AuditLog"')
+      await prisma.$executeRawUnsafe('DROP FUNCTION tea_refuse_audit()')
+    }
     expect(response.body).toMatchObject({ statusCode: 503, code: 'audit_unavailable' })
     expect(Object.keys(response.body as object).sort()).toEqual([
       'code',
