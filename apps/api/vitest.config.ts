@@ -101,6 +101,11 @@ export default defineConfig({
     // consecutive full runs green, including one started at load average 23.
     // CI's 4 vCPU runner keeps its three. VITEST_MAX_WORKERS still overrides.
     maxWorkers: Math.max(1, Math.min(4, availableParallelism() - 1)),
+    // Vitest gives `expect.poll` one second. The polls here wait for a real BullMQ worker
+    // to commit to Postgres and settle its job in Redis; under coverage on a CI runner that
+    // took longer once (2026-12-27: the job was still `active` after 1 s). A poll returns as
+    // soon as it matches, so the longer limit costs a passing run nothing.
+    expect: { poll: { timeout: 10_000 } },
     globals: true,
     environment: 'node',
     include: ['src/**/*.{spec,test}.ts', 'integration/**/*.spec.ts'],
