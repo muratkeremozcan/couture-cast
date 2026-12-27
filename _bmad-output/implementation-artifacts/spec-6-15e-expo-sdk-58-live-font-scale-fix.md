@@ -29,8 +29,8 @@ Step 4 dependency, native build, lifecycle, and retention changes on the exact c
 
 Use the SDK 57 carry authorized by Murat on December 3, 2026. Keep the SDK 57 source
 and evidence on their recorded heads. The zero-lift release hold keeps the SDK 55
-control at `6c19b0f1cb308d6d325d4b8b8dfed4801c60d0fc` and the 10% limit on both peak
-and settled memory on both platforms. Any lift needs valid exact-head Release evidence
+control at `6c19b0f1cb308d6d325d4b8b8dfed4801c60d0fc` and a limit on both peak
+and settled memory: 10% on Android and 20% on iOS (10% until 2026-12-27). Any lift needs valid exact-head Release evidence
 and ancestry under the existing guard. Retention and memory use their own builds.
 
 Use existing exact-head CI workflows, latest iOS only, and one iOS runtime for both
@@ -173,6 +173,23 @@ of ten passes (four for the middle row) and after 25 s idle:
 | SDK 58 now     | 98.9 MB (+6%) | 95.6 MB (+4%) |
 
 The hold stays until the nightly measures both platforms on one commit of `main`.
+
+### Nightly result and the new iOS limit (2026-12-27)
+
+Both platforms were measured on `a67d22579`, which has the repair above.
+
+| Platform | Run                                                                                     | Peak, control to candidate | Settled, control to candidate |
+| -------- | --------------------------------------------------------------------------------------- | -------------------------- | ----------------------------- |
+| Android  | [52008249474](https://github.com/muratkeremozcan/couture-cast/actions/runs/52008249474) | 241.7 to 226.5 MB (-6%)    | 230.9 to 214.3 MB (-7%)       |
+| iOS      | [52008246600](https://github.com/muratkeremozcan/couture-cast/actions/runs/52008246600) | 111.0 to 111.8 MB (+1%)    | 95.1 to 111.8 MB (+18%)       |
+
+The iOS peak looks level because the control had two single readings near 110 MB; between them it held
+91 to 96 MB. The +4% in the simulator table above was too low for a similar reason: the control
+jumped 11 MB late in that run.
+
+The owner accepted the iOS cost on 2026-12-27. The iOS limit is 20% on peak and settled memory, and
+Android keeps 10%. A lift must name the commit being released or one that differs from it only in
+evidence, and `main` has moved on from `a67d22579`, so the lift needs a fresh pair of runs.
 
 ## Review triage log
 

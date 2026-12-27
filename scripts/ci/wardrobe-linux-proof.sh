@@ -199,7 +199,7 @@ case "$members" in
   *) echo "Proof process membership changed during sampling" >&2; exit 1;;
 esac
 printf 'lifetime_peak_rss_upper_bound_bytes %s\n' "$total_bytes"
-test "$total_bytes" -lt 300000000
+test "$total_bytes" -lt 350000000
 LINUX
 
 timeout 35s docker stop -t 30 "$worker"

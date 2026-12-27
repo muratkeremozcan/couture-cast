@@ -163,21 +163,27 @@ describe('evaluateReleaseHold', () => {
     )
   })
 
-  test('accepts exactly 10% growth for all four measurements', () => {
-    const boundary = { control: measured(100, 100), candidate: measured(110, 110) }
-    assert.equal(verdict(artifact({ android: boundary, ios: boundary })).allowed, true)
+  test('accepts exactly 10% growth on Android and 20% on iOS', () => {
+    const grown = (mb) => ({ control: measured(100, 100), candidate: measured(mb, mb) })
+    assert.equal(
+      verdict(artifact({ android: grown(110), ios: grown(120) })).allowed,
+      true
+    )
   })
 
-  for (const platform of ['android', 'ios']) {
+  for (const [platform, most, limit] of [
+    ['android', 110, '1\\.1'],
+    ['ios', 120, '1\\.2'],
+  ]) {
     for (const metric of ['peakMb', 'settledMb']) {
-      test(`refuses more than 10% growth in ${platform} ${metric}`, () => {
+      test(`refuses more than ${most - 100}% growth in ${platform} ${metric}`, () => {
         const control = measured(100, 100)
-        const candidate = { ...measured(110, 110), [metric]: 110.1 }
+        const candidate = { ...measured(most, most), [metric]: most + 0.1 }
         const result = verdict(artifact({ [platform]: { control, candidate } }))
         assert.equal(result.allowed, false)
         assert.match(
           result.reason,
-          new RegExp(`${platform} memory ratios .* exceed 1\\.1`)
+          new RegExp(`${platform} memory ratios .* exceed ${limit}\\)`)
         )
       })
     }

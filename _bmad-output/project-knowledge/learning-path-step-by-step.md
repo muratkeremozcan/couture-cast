@@ -18015,7 +18015,8 @@ geometry that matches fresh references at each scale.
 - Inspect a clean prebuild for the iOS SceneDelegate and Android Release shrinker configuration.
   Run the matching SDK 57 paid over-install and the SDK 54 direct retention journey.
 - Compare installed Release builds with the pinned SDK 55 control on the same device per
-  platform. Both peak and settled memory must stay within 10% before a release lift.
+  platform. Both peak and settled memory must stay within 10% on Android and 20% on iOS before a
+  release lift.
 - Build the legacy iOS Release apps with Xcode 26 from their pinned commits. Verify the
   same-run receipt and installed digest on the latest iOS 27 simulator before starting a
   retention journey or a memory sample. The loopback public fixture is scoped to the run

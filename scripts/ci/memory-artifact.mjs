@@ -99,7 +99,7 @@ if (
   fs.writeFileSync(option('out'), `${JSON.stringify(artifact, null, 2)}\n`)
   console.log(
     withinLimit === null
-      ? 'memory within 10% of the Step 1 control'
+      ? 'memory within the limits over the Step 1 control'
       : `held: ${withinLimit}`
   )
 }

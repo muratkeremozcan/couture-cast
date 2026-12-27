@@ -120,7 +120,7 @@ development_status:
   6-15c-expo-sdk-56-upgrade: done
   6-15d-expo-sdk-57-upgrade: review # PR 353 merged the carry; standalone release was superseded after D12 failed
   # The native release hold remains active.
-  6-15e-expo-sdk-58-live-font-scale-fix: in-progress # Android memory passes; iOS is 27 to 37% over, so the hold stays
+  6-15e-expo-sdk-58-live-font-scale-fix: in-progress # iOS memory limit is 20% since 2026-12-27; the lift needs a fresh pair of runs
   # Guest sample wardrobe and outfit preview; acquisition work, no Community Beta gate.
   6-16-guest-wardrobe-outfit-preview: done
   # Google sign-in on web, iOS and Android; age gate and guardian consent unchanged.

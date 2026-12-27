@@ -12,7 +12,8 @@
 //   app's SDK and installed expo version, a Step 1 (SDK 55) control and an identified build, and
 //   recomputes peak and settled ratios per platform from finite positive raw measurements. SDK 57
 //   and later also need the receipts that bind the measurements to installed Release builds. Every
-//   ratio must be at most LIFT_LIMIT. SDK 57 or later also needs expo 57.0.17 or later.
+//   ratio must be at most its platform's LIFT_LIMITS entry. SDK 57 or later also needs expo
+//   57.0.17 or later.
 //
 // apps/mobile/release-hold.json: { "heldFrom": 56, "reason": "...", "lifts": ["<artifact path>"] }
 // artifact: { "sdk": 57, "expoVersion": "57.0.33", "measuredAt": "...",
@@ -28,7 +29,12 @@ import { releaseReceiptProblem } from '../lib/mobile-memory.mjs'
 
 export const HELD_FROM_SDK = 56
 export const CONTROL_SDK = 55
-export const LIFT_LIMIT = 1.1
+/**
+ * The most a platform's peak or settled memory may grow over the SDK 55 control. iOS has 20% since
+ * 2026-12-27 (owner decision): SDK 58's engine stores each JavaScript value in 64 bits on iOS and 32
+ * on Android, and the measured iOS cost, about 17 MB on a 95 MB app, was accepted.
+ */
+export const LIFT_LIMITS = { android: 1.1, ios: 1.2 }
 export const FIXED_EXPO = '57.0.17'
 
 const version = (text) =>
@@ -97,8 +103,9 @@ export function liftProblem(artifact, sdk, expoVersion) {
     }
     const ratios = platformRatios(name, artifact[name])
     if (ratios.problem) return ratios.problem
-    if (ratios.peak > LIFT_LIMIT || ratios.settled > LIFT_LIMIT)
-      return `${name} memory ratios ${ratios.peak} and ${ratios.settled} exceed ${LIFT_LIMIT}`
+    const limit = LIFT_LIMITS[name]
+    if (ratios.peak > limit || ratios.settled > limit)
+      return `${name} memory ratios ${ratios.peak} and ${ratios.settled} exceed ${limit}`
   }
   if (sdk >= 57 && !atLeast(expoVersion, FIXED_EXPO))
     return `expo ${expoVersion} is older than the fixed ${FIXED_EXPO}`
