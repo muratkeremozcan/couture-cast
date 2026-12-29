@@ -75,7 +75,7 @@ export function createMobileRuntime(env: NodeJS.ProcessEnv = process.env): Mobil
       )
     },
     saveEvidenceScreenshot(name: string, png: Buffer) {
-      writeFileSync(join(directory, `C-${platform}-${name}.png`), png, { mode: 0o600 })
+      writeFileSync(join(directory, `${platform}-${name}.png`), png, { mode: 0o600 })
     },
     async assertShoesMaterial(expected: GarmentMaterial) {
       if (!shoesId) throw new Error('Missing seeded MW_SHOES_ID for member flow')

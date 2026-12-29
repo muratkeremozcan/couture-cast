@@ -1,3 +1,5 @@
+// Learning path Step 130: Native tests with Mobilewright.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-130-native-tests-with-mobilewright
 import type { Device, Screen } from '@mobilewright/core'
 import {
   expect,

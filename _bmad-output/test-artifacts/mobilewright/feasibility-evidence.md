@@ -6,7 +6,7 @@ Follows [experiment-protocol.md](experiment-protocol.md).
 ## Standalone release artifacts verified
 
 Both drivers executed against identical, non-debuggable Story 6.8 loopback release builds
-verified by `mobilewright/experiment/device.mjs` (`verifyArtifact`) before every run:
+verified by `mobilewright/support/device.mjs` (`verifyArtifact`) before every run:
 
 - **Android (API 36 Pixel 6 emulator, `arm64-v8a`)**:
   SHA-256 `b11dc5d5dfbb47f398f250b6cfb253017f8a9bc8c94cb58e134862e20ca9d22c`
@@ -61,9 +61,7 @@ Verified via `node --test mobilewright/experiment/harness.test.mjs` (8/8 pass):
 - `wilsonInterval(0, 30)` matches the protocol bound (upper bound 11.4%).
 - `summarizeAttempts` tracks unconditional/conditional pass rates, failure classes, paired discordances, and cold/warm timings.
 
-## Next step (MW-05)
+## Next step
 
-All MW-01 through MW-04 local qualification gates pass. Scored comparative runs require
-dispatching `.github/workflows/mobilewright-experiment.yml` (`batches=3`, `repeats=10`,
-`scored=true`) on GitHub Actions to collect the 30-attempt paired Android dataset across
-independent runner allocations before writing the MW-06 go/no-go ADR.
+The scored runs and the outcome are in [decision.md](decision.md).
+The comparison harness described here was removed afterwards; it is at commit `471e337bd`.

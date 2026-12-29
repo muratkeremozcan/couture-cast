@@ -1,7 +1,8 @@
 # Mobilewright
 
-Native Android and iOS tests in TypeScript, on trial here against Maestro.
-The real Maestro suite is still in [`maestro/`](../maestro) and still gates PRs.
+Native Android and iOS tests in TypeScript.
+We are moving here from Maestro; until that is done, [`maestro/`](../maestro) still gates PRs.
+The [decision](../_bmad-output/test-artifacts/mobilewright/decision.md) has the numbers.
 
 ## How Mobilewright works
 
@@ -42,9 +43,8 @@ Three differences from Playwright on the web:
 | `mobilewright.config.ts` | Device, app and timeouts                             |
 | `tests/`                 | The specs                                            |
 | `support/`               | Fixtures, screen helpers and the local test database |
-| `experiment/`            | The Maestro comparison; delete it once we decide     |
-
-`experiment/maestro/` holds the Maestro version of the same journey, so both tools run the same steps on the same app.
+| `run.mjs`                | Starts the backend and app, runs a spec, cleans up   |
+| `ci.sh`                  | What CI runs on the emulator                         |
 
 ## Run it
 
@@ -57,17 +57,12 @@ iOS creates and deletes its own simulator.
 ```sh
 APP=test-results/mobilewright-artifacts/story68-android-release.apk
 HASH=$(shasum -a 256 "$APP" | cut -d' ' -f1)
-node mobilewright/experiment/run.mjs emulator-5574 C member "$APP" "$HASH"
+node mobilewright/run.mjs emulator-5574 member "$APP" "$HASH"
 ```
 
-`C` is Mobilewright and `B` is Maestro.
 `member` signs in and edits a garment; `signin` stops after sign-in.
 For iOS, pass `ios` as the device and the simulator zip as the app.
 
 Explore a booted device from this folder with `npx mobilewright inspect`, or record a test with `npx mobilewright codegen`.
 
-## Run the comparison in CI
-
-Edit `experiment/ci-trial.json` on `test/mobilewright-android-poc` and push.
-The `Mobilewright experiment` workflow builds one APK, runs both tools on it and puts the results table in the run summary.
-The rules are in the [protocol](../_bmad-output/test-artifacts/mobilewright/experiment-protocol.md).
+In CI, the `Mobilewright` workflow runs on PRs that change this folder, or by hand.

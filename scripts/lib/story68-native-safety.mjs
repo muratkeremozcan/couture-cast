@@ -134,7 +134,7 @@ export function shouldRetryAndroidSigninRequest({ platform, attempt, log, flow }
 
 /** What a failed flow may do instead of failing: repeat at once, reopen the app first, or null. */
 export function nativeFlowRecovery({ platform, attempt, flow, result, driverLog }) {
-  if (result.status === 0 || process.env.MOBILEWRIGHT_FIRST_ATTEMPT === '1') return null
+  if (result.status === 0) return null
   const run = { platform, attempt, flow }
   if (shouldRetryIosSnapshot({ ...run, log: driverLog })) return 'snapshot'
   const log = `${driverLog}\n${result.stdout ?? ''}\n${result.stderr ?? ''}`

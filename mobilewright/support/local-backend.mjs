@@ -64,21 +64,6 @@ export function loadFixture(directory) {
       if (rows.length !== 1) throw new Error('missing_garment')
       return rows[0].id
     },
-    async installPersistCottonFault() {
-      await owned(`
-        CREATE OR REPLACE FUNCTION mw_fault_persist_cotton() RETURNS trigger AS $$
-        BEGIN
-          IF NEW.category = 'shoes' THEN
-            NEW.material := 'cotton';
-          END IF;
-          RETURN NEW;
-        END;
-        $$ LANGUAGE plpgsql;
-        CREATE TRIGGER mw_fault_persist_cotton_trg
-        BEFORE UPDATE ON "GarmentItem"
-        FOR EACH ROW EXECUTE FUNCTION mw_fault_persist_cotton();
-      `)
-    },
     async material(id, expected) {
       const rows = await owned(
         'SELECT id, material FROM "GarmentItem" WHERE user_id=$1 AND category=$2',

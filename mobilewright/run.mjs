@@ -1,41 +1,29 @@
-// Local feasibility only. Each invocation owns a new Story 6.8 database and identity.
+// Boots a private local backend and a clean app, runs the specs, then removes everything it made.
 import fs from 'node:fs'
 import { join, resolve } from 'node:path'
 import { once } from 'node:events'
 import { spawn, execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
-import { cleanup } from '../../scripts/e2e-share-card/cleanup.mjs'
-import {
-  iosDriverGlobalArgs,
-  iosDriverTestArgs,
-} from '../../scripts/ci/native-ios-maestro-driver.mjs'
-import { MAESTRO_BIN } from '../../scripts/maestro-version.mjs'
-import { localSupabaseApiUrl } from '../../scripts/lib/local-supabase-ports.mjs'
-import { loadFixture } from '../support/local-backend.mjs'
-import { androidDevice, iosDevice, bundle, digest, DRIVER_PATTERN } from './device.mjs'
+import { cleanup } from '../scripts/e2e-share-card/cleanup.mjs'
+import { localSupabaseApiUrl } from '../scripts/lib/local-supabase-ports.mjs'
+import { loadFixture } from './support/local-backend.mjs'
+import { androidDevice, iosDevice, digest } from './support/device.mjs'
 
-const framework = resolve(import.meta.dirname, '..')
+const framework = import.meta.dirname
 const root = resolve(framework, '..')
 process.chdir(root)
 process.umask(0o077)
-const [target, arm, scope, artifact, hash, ...rest] = process.argv.slice(2)
+const [target, scope, artifact, hash, ...rest] = process.argv.slice(2)
 const platform = target === 'ios' ? 'ios' : 'android'
-const faultArg =
-  rest.length === 1 && rest[0].startsWith('--fault-witness=') ? rest[0] : null
-const faultWitness = faultArg ? faultArg.slice('--fault-witness='.length) : null
-const extraArgs = faultArg ? [] : rest
 if (
   !/^emulator-\d{4}$|^ios$/.test(target) ||
-  !['B', 'C'].includes(arm) ||
   !['signin', 'member'].includes(scope) ||
-  extraArgs.length ||
-  (faultWitness && (faultWitness !== 'persist-cotton' || scope !== 'member')) ||
-  (faultWitness && process.env.MW_SCORED === '1') ||
+  rest.length ||
   !/^[a-f0-9]{64}$/.test(hash ?? '') ||
   !fs.statSync(artifact, { throwIfNoEntry: false })?.isFile()
 ) {
   throw new Error(
-    'Usage: node mobilewright/experiment/run.mjs <emulator-NNNN|ios> <B|C> <signin|member> <apk|zip> <sha256> [--fault-witness=persist-cotton]'
+    'Usage: node mobilewright/run.mjs <emulator-NNNN|ios> <signin|member> <apk|zip> <sha256>'
   )
 }
 if (
@@ -51,30 +39,19 @@ const directory = fs.mkdtempSync(join(output, 'private-'))
 const env = {
   ...process.env,
   CC68_HARNESS_DIR: directory,
-  MOBILEWRIGHT_FIRST_ATTEMPT: '1',
-  MAESTRO_CLI_NO_ANALYTICS: '1',
   DO_NOT_TRACK: '1',
   MW_CASE: scope,
   MW_PLATFORM: platform,
-  MAESTRO_SHOTS: directory,
-  MAESTRO_APP_ID: bundle,
 }
 const cli = join(framework, 'node_modules/.bin/mobilewright')
 const native = 'scripts/run-story68-native.mjs'
 const started = Date.now()
 const report = {
   platform,
-  arm,
   scope,
   hash,
   revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
   start: new Date(started).toISOString(),
-  scored: process.env.MW_SCORED === '1',
-  cold: process.env.MW_COLD === '1',
-  batch: process.env.MW_BATCH ? Number(process.env.MW_BATCH) : null,
-  order: process.env.MW_ORDER ?? null,
-  attempt: process.env.MW_ATTEMPT ? Number(process.env.MW_ATTEMPT) : null,
-  ...(faultWitness ? { faultWitness } : {}),
   steps: [],
   passed: false,
   cleanup: false,
@@ -155,12 +132,7 @@ async function exercise() {
   await fixture.session()
   if (scope === 'member') {
     env.MW_SHOES_ID = await fixture.seedShoes()
-    env.MAESTRO_SHOES_ID = env.MW_SHOES_ID
     await fixture.material(env.MW_SHOES_ID, 'cotton')
-    if (faultWitness === 'persist-cotton') {
-      await fixture.installPersistCottonFault()
-      mark('fault-witness:' + faultWitness)
-    }
   }
   report.stage = 'artifact-device'
   const publicEnv = read('public-build-env')
@@ -173,7 +145,7 @@ async function exercise() {
   device.install()
   env.MW_DEVICE = device.id
   mark('installed')
-  if (arm === 'C') await run('doctor', cli, ['doctor'], framework)
+  await run('doctor', cli, ['doctor'], framework)
   services.push(start('auth', process.execPath, ['scripts/e2e-share-card/auth.mjs']))
   services.push(
     start('api-server', process.execPath, [native, 'serve', '--harness', directory])
@@ -183,52 +155,15 @@ async function exercise() {
   mark('ready')
   const since = Date.now()
   report.setupMs = since - started
-  deadline = since + (scope === 'signin' ? 900_000 : 1_200_000)
-  if (arm === 'B') {
-    device.launch()
-    await run('signin', process.execPath, [
-      native,
-      'signin',
-      '--platform',
-      platform,
-      '--device',
-      device.serial,
-      '--harness',
-      directory,
-    ])
-    await fixture.session(since)
-    if (scope === 'member') {
-      for (const [step, material] of [
-        ['save', 'wool'],
-        ['restore', 'cotton'],
-      ]) {
-        const name = 'member-' + step
-        await run(name, fs.existsSync(MAESTRO_BIN) ? MAESTRO_BIN : 'maestro', [
-          '--device',
-          device.serial,
-          ...iosDriverGlobalArgs(platform),
-          'test',
-          ...iosDriverTestArgs({ platform, directory, device: device.serial }),
-          '--test-output-dir',
-          join(directory, name),
-          '--debug-output',
-          join(directory, name),
-          'mobilewright/experiment/maestro/' + name + '.yaml',
-        ])
-        await fixture.material(env.MW_SHOES_ID, material)
-        mark('backend-' + material)
-      }
-    }
-  } else {
-    await run(
-      'mobilewright',
-      cli,
-      ['test', '--workers=1', '--retries=0', '--forbid-only', '--grep', `@${scope}`],
-      framework
-    )
-    verifyMobilewrightReport()
-    await fixture.session(since)
-  }
+  deadline = since + (scope === 'signin' ? 240_000 : 420_000)
+  await run(
+    'mobilewright',
+    cli,
+    ['test', '--workers=1', '--retries=0', '--forbid-only', '--grep', `@${scope}`],
+    framework
+  )
+  verifyMobilewrightReport()
+  await fixture.session(since)
   report.uiMs = Date.now() - since
   report.stage = 'evidence'
   if (scope === 'member') await verifyMemberEvidence()
@@ -237,17 +172,14 @@ async function exercise() {
 }
 
 async function verifyMemberEvidence() {
-  const expectedShots = [
-    ['tab-navigation', 'member-save'],
-    ['garment-detail-tag-edit-saved', 'member-save'],
-    ['garment-detail-tag-edit-flow', 'member-restore'],
-  ]
-  for (const [name, maestroStep] of expectedShots) {
-    const file = resolveEvidenceScreenshot(name, maestroStep)
-    if (
-      !fs.existsSync(file) ||
-      fs.readFileSync(file).subarray(0, 8).toString('hex') !== '89504e470d0a1a0a'
-    )
+  for (const name of [
+    'tab-navigation',
+    'garment-detail-tag-edit-saved',
+    'garment-detail-tag-edit-flow',
+  ]) {
+    const file = join(directory, `${platform}-${name}.png`)
+    if (!fs.existsSync(file)) throw new Error(`missing_png:${name}`)
+    if (fs.readFileSync(file).subarray(0, 8).toString('hex') !== '89504e470d0a1a0a')
       throw new Error(`invalid_png:${name}`)
   }
   await fixture.material(env.MW_SHOES_ID, 'cotton')
@@ -276,85 +208,6 @@ function verifyMobilewrightReport() {
     !titles.some((title) => title.includes(expectedTag))
   )
     throw new Error('missing_case')
-}
-
-function resolveEvidenceScreenshot(name, maestroStep) {
-  if (arm === 'C') return join(directory, `C-${platform}-${name}.png`)
-  const stepDir = join(directory, maestroStep)
-  const runs = fs.existsSync(stepDir)
-    ? fs
-        .readdirSync(stepDir, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory())
-        .map((entry) =>
-          join(stepDir, entry.name, maestroStep, 'takeScreenshot', `${name}.png`)
-        )
-        .filter((candidate) => fs.existsSync(candidate))
-    : []
-  if (runs.length !== 1) throw new Error(`missing_png:${name}`)
-  return runs[0]
-}
-
-function walkFiles(dir) {
-  if (!fs.existsSync(dir)) return []
-  const found = []
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name)
-    if (entry.isDirectory()) found.push(...walkFiles(full))
-    else if (entry.isFile()) found.push(full)
-  }
-  return found
-}
-
-function classifyArmC() {
-  const log = join(directory, 'mobilewright.log')
-  if (!fs.existsSync(log)) return 'unknown'
-  const text = fs.readFileSync(log, 'utf8')
-  if (DRIVER_PATTERN.test(text)) return 'driver_or_input'
-  if (/ExpectError:|Timed out \d+ms waiting for expect/.test(text))
-    return 'product_assertion'
-  return 'unknown'
-}
-
-const INPUT_SIGNATURES = new Set([
-  'driver-connection',
-  'keyboard-slow',
-  'keyboard-not-responding',
-  'android-anr',
-  'app-input-timeout',
-])
-
-function mapNativeDiagnostics(parsed) {
-  const kind = parsed?.classification
-  if (['driverconnection', 'snapshot', 'harnessstop', 'holddeadline'].includes(kind))
-    return 'driver_or_input'
-  if (kind === 'assertion') return 'product_assertion'
-  if (kind === 'elementtimeout') {
-    const signatures = Array.isArray(parsed.signatures) ? parsed.signatures : []
-    return signatures.some((sig) => INPUT_SIGNATURES.has(sig))
-      ? 'driver_or_input'
-      : 'unknown'
-  }
-  return 'unknown'
-}
-
-function classifyArmB(stage) {
-  const stepLog = join(directory, `${stage}.log`)
-  if (fs.existsSync(stepLog)) {
-    const text = fs.readFileSync(stepLog, 'utf8')
-    if (DRIVER_PATTERN.test(text)) return 'driver_or_input'
-    if (
-      /Assertion is false/.test(text) &&
-      /garment-detail-material|assertVisible|extendedWaitUntil/i.test(text)
-    )
-      return 'product_assertion'
-  }
-  const diag = join(directory, `native-flow-diagnostics-${platform}.json`)
-  if (!fs.existsSync(diag)) return 'unknown'
-  try {
-    return mapNativeDiagnostics(JSON.parse(fs.readFileSync(diag, 'utf8')))
-  } catch {
-    return 'unknown'
-  }
 }
 
 function redact(raw) {
@@ -387,10 +240,8 @@ function saveFailureLogs() {
   if (!destination) return
   const names = fs
     .readdirSync(directory)
-    .filter(
-      (name) =>
-        [`${report.stage}.log`, 'doctor.log', 'mobilewright.log'].includes(name) ||
-        /^maestro-.*\.log$|^native-flow-diagnostics-.*\.json$/.test(name)
+    .filter((name) =>
+      [`${report.stage}.log`, 'doctor.log', 'mobilewright.log'].includes(name)
     )
     .filter((name) => !['auth.log', 'api-server.log', 'api.log'].includes(name))
   const body = names.map((name) => {
@@ -399,44 +250,9 @@ function saveFailureLogs() {
   })
   fs.mkdirSync(destination, { recursive: true })
   fs.writeFileSync(
-    join(
-      destination,
-      `${arm}-${scope}-b${report.batch ?? 0}-a${report.attempt ?? 0}.log`
-    ),
+    join(destination, `${platform}-${scope}.log`),
     [`stage=${report.stage} error=${report.error}`, ...body].join('\n\n') + '\n'
   )
-}
-
-function classifyFailure(stage, message) {
-  if (['prepare', 'fixture', 'artifact-device', 'doctor', 'health'].includes(stage))
-    return 'infra_or_setup'
-  if (stage === 'evidence' || /missing_png|invalid_png|missing_case/.test(message))
-    return 'evidence_missing'
-  if (/material_mismatch|identity_unproven|stale_session/.test(message))
-    return 'product_assertion'
-  return arm === 'C' ? classifyArmC() : classifyArmB(stage)
-}
-
-function captureEvidenceStatus() {
-  const files = walkFiles(directory)
-  const screenshot = files.some((file) => file.endsWith('.png'))
-  const viewTree = files.some(
-    (file) =>
-      file.endsWith('error-context.md') ||
-      (file.endsWith('.json') &&
-        (file.includes('view-tree') ||
-          file.includes('viewTree') ||
-          file.includes('hierarchy')))
-  )
-  const jsonReport = fs.existsSync(join(directory, 'results', 'report.json'))
-  const logs = files.some((file) => file.endsWith('.log'))
-  return {
-    screenshot,
-    viewTree,
-    jsonReport,
-    logs,
-    status: logs && (screenshot || viewTree || jsonReport) ? 'captured' : 'partial',
-  }
 }
 
 try {
@@ -445,8 +261,6 @@ try {
   process.exitCode = 1
   const rawMessage = error instanceof Error ? error.message : String(error)
   report.error = sanitizePublicError(rawMessage)
-  report.failureClass = classifyFailure(report.stage, rawMessage)
-  report.capture = captureEvidenceStatus()
   try {
     saveFailureLogs()
   } catch {
@@ -498,8 +312,6 @@ try {
   if (!report.cleanup) {
     report.passed = false
     report.error ??= 'cleanup_failed'
-    report.failureClass ??= 'cleanup_leak'
-    report.capture ??= captureEvidenceStatus()
     report.cleanupErrors = results
       .filter((item) => item.status === 'rejected')
       .map((item) =>

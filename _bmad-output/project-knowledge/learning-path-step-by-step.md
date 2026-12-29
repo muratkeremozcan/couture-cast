@@ -216,6 +216,7 @@ Use [sprint status](../implementation-artifacts/sprint-status.yaml) for
 story acceptance and the [deployment guide](deployment-guide.md) for the active deploy paths.
 
 - [Step 129](#step-129-delete-my-account) records CC-8.17, done in PR #387.
+- [Step 130](#step-130-native-tests-with-mobilewright) records the move of native tests from Maestro to Mobilewright.
   Members delete their account and their data from the app or the website.
 - [Step 128](#step-128-review-and-save-imported-pieces) records CC-9.2, done in PR #367.
   Members check imported pieces before any of them enters the closet.
@@ -18483,3 +18484,44 @@ Tests that cover this step:
   deletes a real account with a second device signed in, then signs up again.
 - [native-account-deletion.mjs](../../scripts/lib/native-account-deletion.mjs) runs the same journey on
   a phone every night, on Android and iOS.
+
+## Step 130: Native tests with Mobilewright
+
+User/business impact:
+
+Native tests finish sooner, and the nightly depends less on a driver that drops its connection.
+
+Key takeaways:
+
+- Compare tools on one build. Changing the driver and the packaging together hides which one helped.
+- Fix the pass mark before the first scored run.
+- Check a time limit against a real CI run. Ours would have failed Maestro for being slow.
+- Turn retries off while measuring, because a green retry hides the failure being counted.
+
+Story/Task mapping:
+
+Mobilewright trial (stories MW-01 to MW-06). The migration stories follow it.
+
+Story reference:
+
+[Decision and results](../test-artifacts/mobilewright/decision.md).
+
+Sequence to follow:
+
+1. Read the [Mobilewright README](../../mobilewright/README.md).
+2. Read `signin.spec.ts` beside the Maestro sign-in flows in `maestro/story65/`.
+3. Follow `run.mjs` from the private database to the cleanup check.
+
+Task owner map:
+
+- Specs: [signin.spec.ts](../../mobilewright/tests/signin.spec.ts).
+- Fixtures: [merged-fixtures.ts](../../mobilewright/support/merged-fixtures.ts).
+- Runner: [run.mjs](../../mobilewright/run.mjs).
+- CI: [mobilewright.yml](../../.github/workflows/mobilewright.yml).
+
+Tests that cover this step:
+
+- [signin.spec.ts](../../mobilewright/tests/signin.spec.ts) covers sign-in, navigation and a saved
+  garment edit.
+- [device.test.mjs](../../mobilewright/support/device.test.mjs) covers the check that refuses a wrong or
+  debug build.

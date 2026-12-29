@@ -10,9 +10,6 @@ import { stopIosDriver } from '../../scripts/ci/native-ios-maestro-driver.mjs'
 import { STORY68_AUTH_PROXY_PORT } from '../../scripts/lib/story68-public-build-env.mjs'
 
 export const bundle = 'com.couturecast.story68'
-/** Log signatures of a lost or stuck driver, as opposed to a failed product assertion. */
-export const DRIVER_PATTERN =
-  /StatusRuntimeException|ECONNREFUSED|allocationTimeout|DeviceServer|driver-connection|UNAVAILABLE|socket hang up|RpcError:|inject agent|lldb timed out/i
 export const digest = (bytes) => createHash('sha256').update(bytes).digest('hex')
 const exec = (command, ...args) =>
   execFileSync(command, args, {
