@@ -1,0 +1,28 @@
+appId: ${MAESTRO_APP_ID}
+---
+- tapOn:
+    id: garment-edit-tags
+- scrollUntilVisible:
+    element:
+      id: 'garment-tag-option-material-${MATERIAL_KEY}'
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: 'garment-tag-option-material-${MATERIAL_KEY}'
+- scrollUntilVisible:
+    element:
+      id: garment-tag-done
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: garment-tag-done
+- scrollUntilVisible:
+    element:
+      id: garment-detail-material
+    direction: UP
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: garment-detail-material
+      text: ${SAVED_MATERIAL}
+    timeout: 15000

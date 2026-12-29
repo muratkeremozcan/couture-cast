@@ -1,0 +1,337 @@
+# Learning path Step 118: GitHub Actions cache budget.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
+# Opt-in manual workflow for the Mobilewright (Arm C) vs Maestro (Arm B) comparative experiment.
+# Runs on manual dispatch, or when mobilewright/experiment/ci-trial.json changes on the experiment branch:
+# GitHub can only dispatch a workflow that is already on main. Never gates merges.
+# Follows _bmad-output/test-artifacts/mobilewright/experiment-protocol.md.
+name: Mobilewright experiment
+
+on:
+  push:
+    branches: [test/mobilewright-android-poc]
+    # The three retry paths are required of every path-filtered workflow that runs Gradle
+    # (scripts/ci/gradle-unwrapped.test.mjs).
+    paths:
+      - mobilewright/experiment/ci-trial.json
+      - scripts/ci/gradle-resolution-retry.mjs
+      - scripts/lib/transient-resolution-retry.cjs
+      - scripts/ci/gradle/**
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: 'Experiment case set'
+        type: choice
+        options:
+          - member
+          - signin
+        default: member
+      arms:
+        description: 'Driver arms to compare on the same standalone build'
+        type: choice
+        options:
+          - B,C
+          - B
+          - C
+        default: B,C
+      batches:
+        description: 'Independent runner allocations (batches)'
+        type: choice
+        options:
+          - '1'
+          - '3'
+        default: '1'
+      repeats:
+        description: 'Paired repeats per batch'
+        type: choice
+        options:
+          - '1'
+          - '5'
+          - '10'
+        default: '1'
+      scored:
+        description: 'Mark emitted attempt records as scored'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobilewright-experiment-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan batches
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      batches: ${{ steps.plan.outputs.batches }}
+      batch_count: ${{ steps.plan.outputs.batch_count }}
+      scope: ${{ steps.plan.outputs.scope }}
+      arms: ${{ steps.plan.outputs.arms }}
+      repeats: ${{ steps.plan.outputs.repeats }}
+      scored: ${{ steps.plan.outputs.scored }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve bounded trial inputs
+        id: plan
+        env:
+          DISPATCH_INPUTS: ${{ github.event_name == 'workflow_dispatch' && toJSON(inputs) || '' }}
+        run: node mobilewright/experiment/schedule.mjs plan --trial mobilewright/experiment/ci-trial.json >> "$GITHUB_OUTPUT"
+
+  build-android:
+    name: Build standalone Android release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      PLAYWRIGHT_SKIP_DB_RESET: 'true'
+      STORY68_NATIVE_TEST_BUILD: '1'
+      COUTURE_TEXT_LAYOUT_PROBE: '1'
+      CC68_RELEASE_PROOF_LOOPBACK: '1'
+      EAS_BUILD_PROFILE: cc68-release-proof
+      EXPO_NO_DOTENV: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/configure-ci-supabase-ports
+      - uses: ./.github/actions/free-runner-disk
+      - name: Preload the Supabase images
+        uses: ./.github/actions/preload-supabase-images
+      - name: Install dependencies
+        id: install
+        uses: ./.github/actions/install
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Size the Gradle daemon
+        run: |
+          mkdir -p ~/.gradle
+          echo 'org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8' >> ~/.gradle/gradle.properties
+      - name: Setup Android SDK
+        id: android_sdk
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install the Android SDK packages Gradle builds with
+        id: android_sdk_packages
+        timeout-minutes: 8
+        run: bash scripts/ci/android-sdk-install.sh --gradle
+      - name: Restore Gradle cache read-only
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Start local Supabase to obtain canonical local anon key
+        id: supabase
+        timeout-minutes: 10
+        uses: ./.github/actions/start-local-supabase
+        with:
+          save-image-cache: false
+      - name: Upload failed Supabase start log
+        if: ${{ !cancelled() && steps.supabase.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobilewright-build-supabase-start-log-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/supabase-start/start.log
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Stop the Supabase containers a failed start left
+        if: ${{ always() && steps.supabase.outcome == 'failure' }}
+        timeout-minutes: 2
+        run: timeout --kill-after=10 90 npx supabase stop --no-backup
+      - name: Build packages and Story 6.8 Release APK (x86_64)
+        run: |
+          set -euo pipefail
+          npm run db:generate
+          npm run build:packages
+          npm run build --workspace api
+          HARNESS="$RUNNER_TEMP/mw-build-runtime"
+          mkdir -p "$HARNESS"
+          export CC68_HARNESS_DIR="$HARNESS"
+          trap 'node scripts/e2e-share-card/cleanup.mjs || true' EXIT
+          node scripts/e2e-share-card/prepare.mjs
+          node scripts/run-story68-native.mjs prebuild --platform android --harness "$HARNESS"
+          bash scripts/ci/fetch-gradle-wrapper.sh apps/mobile/android
+          node scripts/run-story68-native.mjs build --platform android --configuration Release --arch x86_64 --harness "$HARNESS"
+          mkdir -p "$RUNNER_TEMP/mw-apk-scan"
+          unzip -q -o apps/mobile/android/app/build/outputs/apk/release/app-release.apk -d "$RUNNER_TEMP/mw-apk-scan"
+          node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/mw-apk-scan" "$HARNESS"
+          rm -rf "$RUNNER_TEMP/mw-apk-scan"
+          mkdir -p "$RUNNER_TEMP/mw-artifact"
+          cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/mw-artifact/story68-android-release.apk"
+          sha256sum "$RUNNER_TEMP/mw-artifact/story68-android-release.apk" | awk '{print $1}' > "$RUNNER_TEMP/mw-artifact/artifact.sha256"
+          git rev-parse HEAD > "$RUNNER_TEMP/mw-artifact/commit.txt"
+          echo "APK SHA-256: $(cat "$RUNNER_TEMP/mw-artifact/artifact.sha256")"
+      - name: Upload standalone Android release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobilewright-android-apk
+          path: ${{ runner.temp }}/mw-artifact/
+          retention-days: 1
+          if-no-files-found: error
+
+  run-android:
+    name: Android batch ${{ matrix.batch }} (${{ needs.plan.outputs.arms }} x ${{ needs.plan.outputs.repeats }})
+    needs: [plan, build-android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        batch: ${{ fromJSON(needs.plan.outputs.batches) }}
+    env:
+      PLAYWRIGHT_SKIP_DB_RESET: 'true'
+      MAESTRO_CLI_NO_ANALYTICS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/configure-ci-supabase-ports
+      - uses: ./.github/actions/free-runner-disk
+      - name: Preload the Supabase images
+        uses: ./.github/actions/preload-supabase-images
+      - name: Install root and mobilewright dependencies
+        uses: ./.github/actions/install
+      - name: Install Mobilewright subpackage
+        run: npm --prefix mobilewright ci
+      - name: Run Mobilewright harness unit tests
+        run: node --test mobilewright/experiment/harness.test.mjs
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Enable KVM for Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=30
+          ls -l /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Install Android API 36 system image and build-tools
+        timeout-minutes: 8
+        env:
+          SDK_PACKAGES: system-images;android-36;google_apis_playstore;x86_64 build-tools;36.0.0
+        run: bash scripts/ci/android-sdk-install.sh
+      - name: Start local Supabase
+        id: supabase
+        timeout-minutes: 10
+        uses: ./.github/actions/start-local-supabase
+        with:
+          save-image-cache: false
+      - name: Upload failed Supabase start log
+        if: ${{ !cancelled() && steps.supabase.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobilewright-batch-${{ matrix.batch }}-supabase-start-log-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/supabase-start/start.log
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Stop the Supabase containers a failed start left
+        if: ${{ always() && steps.supabase.outcome == 'failure' }}
+        timeout-minutes: 2
+        run: timeout --kill-after=10 90 npx supabase stop --no-backup
+      - name: Build API, shared packages, and install Maestro
+        run: |
+          npm run db:generate
+          npm run build:packages
+          npm run build --workspace api
+          node scripts/maestro-install.mjs
+      - name: Download standalone Android release APK
+        uses: actions/download-artifact@v4
+        with:
+          name: mobilewright-android-apk
+          path: ${{ runner.temp }}/mw-artifact
+      - name: Verify APK digest
+        run: |
+          expected="$(cat "$RUNNER_TEMP/mw-artifact/artifact.sha256")"
+          actual="$(sha256sum "$RUNNER_TEMP/mw-artifact/story68-android-release.apk" | awk '{print $1}')"
+          test "$expected" = "$actual"
+          echo "Verified APK SHA-256: $actual"
+      - name: Run paired Android experiment batch
+        id: experiment
+        timeout-minutes: 110
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          MW_INPUT_SCOPE: ${{ needs.plan.outputs.scope }}
+          MW_INPUT_ARMS: ${{ needs.plan.outputs.arms }}
+          MW_INPUT_REPEATS: ${{ needs.plan.outputs.repeats }}
+          MW_INPUT_SCORED: ${{ needs.plan.outputs.scored }}
+          MW_BATCH_NUM: ${{ matrix.batch }}
+          MW_ARTIFACT_DIR: ${{ runner.temp }}/mw-artifact
+          MW_OUT_DIR: ${{ runner.temp }}/mw-batch-${{ matrix.batch }}
+        with:
+          api-level: 36
+          avd-name: cc-mw-poc-ci
+          target: google_apis_playstore
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: true
+          script: bash mobilewright/experiment/ci-batch.sh
+      - name: Upload sanitized batch metrics (no private auth dirs)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobilewright-batch-${{ matrix.batch }}
+          path: |
+            ${{ runner.temp }}/mw-batch-${{ matrix.batch }}/experiment-attempts.jsonl
+            ${{ runner.temp }}/mw-batch-${{ matrix.batch }}/attempts.csv
+            ${{ runner.temp }}/mw-batch-${{ matrix.batch }}/report.md
+            ${{ runner.temp }}/mw-batch-${{ matrix.batch }}/failures/
+          retention-days: 7
+          if-no-files-found: error
+
+  aggregate:
+    name: Aggregate experiment results
+    needs: [plan, build-android, run-android]
+    if: ${{ !cancelled() && needs.build-android.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+      - name: Download all batch artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: mobilewright-batch-*
+          path: ${{ runner.temp }}/mw-batches
+      - name: Merge and validate complete attempt set
+        env:
+          MW_INPUT_SCOPE: ${{ needs.plan.outputs.scope }}
+          MW_INPUT_ARMS: ${{ needs.plan.outputs.arms }}
+          MW_INPUT_BATCHES: ${{ needs.plan.outputs.batch_count }}
+          MW_INPUT_REPEATS: ${{ needs.plan.outputs.repeats }}
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/mw-summary"
+          mkdir -p "$OUT"
+          mapfile -t files < <(find "$RUNNER_TEMP/mw-batches" -name 'experiment-attempts.jsonl' | sort)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::No batch experiment-attempts.jsonl files were downloaded"
+            exit 1
+          fi
+          cat "${files[@]}" > "$OUT/all-attempts.jsonl"
+          node mobilewright/experiment/schedule.mjs report \
+            --input "$OUT/all-attempts.jsonl" \
+            --out-dir "$OUT" \
+            --expect-platform android \
+            --expect-scope "$MW_INPUT_SCOPE" \
+            --expect-arms "$MW_INPUT_ARMS" \
+            --expect-batches "$MW_INPUT_BATCHES" \
+            --expect-repeats "$MW_INPUT_REPEATS" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload aggregated experiment report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobilewright-experiment-summary
+          path: ${{ runner.temp }}/mw-summary/
+          retention-days: 14
+          if-no-files-found: error

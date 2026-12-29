@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "mobilewright": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "${CLAUDE_PROJECT_DIR:-.}/mobilewright/node_modules/@mobilewright/mcp/index.js"
+      ],
+      "env": {
+        "MOBILEMCP_DISABLE_TELEMETRY": "1",
+        "DO_NOT_TRACK": "1"
+      }
+    }
+  }
+}

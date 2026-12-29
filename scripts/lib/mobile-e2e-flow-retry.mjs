@@ -13,7 +13,7 @@ export async function runMobileE2EFlow({ run, reset, onRetry }) {
   try {
     await run()
   } catch (error) {
-    if (!error.timedOut) throw error
+    if (!error.timedOut || process.env.MOBILEWRIGHT_FIRST_ATTEMPT === '1') throw error
     onRetry(error)
     await reset()
     await run()

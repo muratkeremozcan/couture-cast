@@ -1,0 +1,35 @@
+appId: ${MAESTRO_APP_ID}
+---
+- tapOn:
+    id: tab-wardrobe
+- extendedWaitUntil:
+    visible:
+      id: wardrobe-screen
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: 'garment-open-${MAESTRO_SHOES_ID}'
+      text: '.*[Ss]hoes.*'
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: 'garment-open-${MAESTRO_SHOES_ID}'
+    text: '.*[Ss]hoes.*'
+- extendedWaitUntil:
+    visible:
+      id: garment-detail
+    timeout: 15000
+- assertVisible:
+    id: app-top-bar-back
+- assertVisible:
+    id: garment-detail-photo
+- assertVisible:
+    id: garment-detail-category
+    text: Shoes
+- extendedWaitUntil:
+    visible:
+      id: garment-detail-material
+      text: ${EXPECTED_MATERIAL}
+    timeout: 15000
+- assertVisible:
+    id: style-piece-open
