@@ -30,7 +30,7 @@
 # - Dev moves story to 'review', SM/Code-Review validates, then Dev moves to 'done'
 
 generated: 2026-07-07
-last_updated: 2026-12-24
+last_updated: 2026-12-29
 project: couture-cast
 project_key: couture-cast
 tracking_system: file-system
@@ -193,3 +193,31 @@ development_status:
   epic-9: contexted
   9-1-style-my-closet: done
   9-2-import-review-and-save: done
+
+  # Epic 10: Native UI tests on Mobilewright
+  # Created 2026-12-29 after the pilot; context, waves and file ownership in
+  # _bmad-output/planning-artifacts/mobilewright-migration-plan.md.
+  # Only the coordinator edits these lines while stories run in parallel.
+  epic-10: contexted
+  10-1-shared-mobilewright-test-kit: backlog
+  10-2-build-standalone-app-once: backlog
+  10-3-real-sign-in-and-first-launch: backlog
+  10-4-permissions-location-photos-links: backlog
+  10-5-mobilewright-ios-hosted-proof: backlog
+  10-6-debug-client-share-sheet-image-export: backlog
+  10-7-small-phone-visual-snapshots: backlog
+  10-8-sharded-mobilewright-lane: backlog
+  10-9-navigation-today-localization-specs: backlog
+  10-10-closet-and-onboarding-specs: backlog
+  10-11-capsules-and-style-my-closet-specs: backlog
+  10-12-community-post-specs: backlog
+  10-13-spotlight-sponsor-shopping-specs: backlog
+  10-14-premium-specs: backlog
+  10-15-mobilewright-pr-gate: backlog
+  10-16-shared-native-sign-in-and-driver-switch: backlog
+  10-17-share-card-native-journeys: backlog
+  10-18-notification-and-talkback-journeys: backlog
+  10-19-google-timeout-and-compatibility-journeys: backlog
+  10-20-live-font-and-memory-journeys: backlog
+  10-21-test-store-and-upgrade-journeys: backlog
+  10-22-remove-maestro: backlog
