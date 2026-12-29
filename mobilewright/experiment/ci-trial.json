@@ -1,1 +1,1 @@
-{ "scope": "member", "arms": "B,C", "batches": 6, "repeats": 5, "scored": true }
+{ "scope": "signin", "arms": "B,C", "batches": 10, "repeats": 10, "scored": true }
