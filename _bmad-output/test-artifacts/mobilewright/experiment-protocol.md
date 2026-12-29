@@ -52,6 +52,15 @@ three accessories. Prepare the matching shoes fixture before that test.
   intervals, paired discordances, cold/warm p50 and p95, aggregate runner minutes including
   builds and recovery, and evidence completeness. Zero failures in 30 leaves an 11.4% upper bound.
 
+## Changes made before scoring, 2026-12-29
+
+The unscored [CI pair](https://github.com/muratkeremozcan/couture-cast/actions/runs/52607774379) passed.
+Maestro needed 406 s of its 420 s limit there, and its sign-in took 318 s against a 240 s
+sign-in limit. Both tools now get 20 minutes for the member journey and 15 for sign-in.
+Mobilewright keeps its tighter 390 s and 210 s test timeouts.
+Member runs are 6 batches of 5 pairs, still 30 per tool, for more cold boots.
+Sign-in goes straight to 100 per tool, as 10 batches of 10 pairs.
+
 ## Decision rules
 
 Require every mapped assertion, identity, cleanup and negative control on both platforms.

@@ -1,1 +1,1 @@
-{ "scope": "member", "arms": "B,C", "batches": 1, "repeats": 1, "scored": false }
+{ "scope": "member", "arms": "B,C", "batches": 6, "repeats": 5, "scored": true }

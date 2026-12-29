@@ -370,7 +370,7 @@ export function planTrial({ scope, arms, batches, repeats, scored }) {
   const perBatch = Number(repeats)
   if (!['member', 'signin'].includes(scope)) throw new Error('invalid_scope')
   if (!['B,C', 'B', 'C'].includes(arms)) throw new Error('invalid_arms')
-  if (!Number.isInteger(count) || count < 1 || count > 5)
+  if (!Number.isInteger(count) || count < 1 || count > 10)
     throw new Error('invalid_batches')
   if (!Number.isInteger(perBatch) || perBatch < 1 || perBatch > 20)
     throw new Error('invalid_repeats')

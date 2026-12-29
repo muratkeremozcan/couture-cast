@@ -277,7 +277,7 @@ describe('planTrial bounds', () => {
   test('rejects values outside the bounds', () => {
     assert.throws(() => planTrial({ ...trial, scope: 'x\ny=1' }), /invalid_scope/)
     assert.throws(() => planTrial({ ...trial, arms: 'A' }), /invalid_arms/)
-    assert.throws(() => planTrial({ ...trial, batches: 6 }), /invalid_batches/)
+    assert.throws(() => planTrial({ ...trial, batches: 11 }), /invalid_batches/)
     assert.throws(() => planTrial({ ...trial, repeats: 21 }), /invalid_repeats/)
   })
 })

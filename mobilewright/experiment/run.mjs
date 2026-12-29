@@ -183,7 +183,7 @@ async function exercise() {
   mark('ready')
   const since = Date.now()
   report.setupMs = since - started
-  deadline = since + (scope === 'signin' ? 240_000 : 420_000)
+  deadline = since + (scope === 'signin' ? 900_000 : 1_200_000)
   if (arm === 'B') {
     device.launch()
     await run('signin', process.execPath, [
