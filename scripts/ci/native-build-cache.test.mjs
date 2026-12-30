@@ -1,9 +1,13 @@
+// Learning path Step 132: Build the standalone app once.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-132-build-the-standalone-app-once
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import { describe, test } from 'node:test'
 import {
   CACHE_VERSION,
+  RELEASE_SHELL_BUILD_FILES,
+  RELEASE_SHELL_SWITCHES,
   HARNESS_BUILD_FILES,
   PLUGIN_SOURCE_DIRECTORIES,
   cacheKey,
@@ -13,6 +17,7 @@ import {
   PROJECT_GENERATOR_PACKAGES,
   javaMajor,
   resolveCacheKey,
+  resolveReleaseShellKey,
   toolchain,
 } from './native-build-cache.mjs'
 import { nativeDevClientPath } from '../lib/story68-native-build.mjs'
@@ -179,5 +184,79 @@ describe('native development client cache key', () => {
       assert.match(version, /^\d+\.\d+\.\d+/, name)
     assert.ok(PROJECT_GENERATOR_PACKAGES.includes('@expo/prebuild-config'))
     assert.ok(PROJECT_GENERATOR_PACKAGES.includes('@expo/config-plugins'))
+  })
+})
+
+describe('Release shell key of the standalone app', () => {
+  const shell = {
+    ...inputs,
+    prefix: 'cc68-release-shell-android-',
+    tools: { ...inputs.tools, generators: { '@expo/cli': '58.1.23' } },
+    build: { arch: 'x86_64', switches: RELEASE_SHELL_SWITCHES },
+  }
+
+  test('has its own family and never matches the development client', () => {
+    const key = cacheKey(shell)
+    assert.match(
+      key,
+      new RegExp(`^cc68-release-shell-android-${CACHE_VERSION}-[a-f0-9]{40}$`)
+    )
+    assert.notEqual(key.split('-').at(-1), cacheKey(inputs).split('-').at(-1))
+  })
+
+  for (const [title, changed] of [
+    ['the native fingerprint', { fingerprint: 'c'.repeat(40) }],
+    [
+      'a generator version',
+      { tools: { ...shell.tools, generators: { '@expo/cli': '58.1.24' } } },
+    ],
+    [
+      'a harness build file',
+      { harnessFiles: { 'scripts/lib/story68-native-build.mjs': 'd'.repeat(64) } },
+    ],
+    ['the Java version', { tools: { ...shell.tools, java: '17' } }],
+    ['the architecture', { build: { ...shell.build, arch: 'arm64-v8a' } }],
+    [
+      'a build switch',
+      {
+        build: {
+          ...shell.build,
+          switches: { ...RELEASE_SHELL_SWITCHES, COUTURE_TEXT_LAYOUT_PROBE: '0' },
+        },
+      },
+    ],
+  ])
+    test(`changes with ${title}`, () => {
+      assert.notEqual(cacheKey({ ...shell, ...changed }), cacheKey(shell))
+    })
+
+  test('covers the script that builds the shell and every development client file', () => {
+    assert.ok(RELEASE_SHELL_BUILD_FILES.includes('scripts/ci/standalone-app.mjs'))
+    for (const file of HARNESS_BUILD_FILES)
+      assert.ok(RELEASE_SHELL_BUILD_FILES.includes(file), file)
+    for (const file of RELEASE_SHELL_BUILD_FILES) assert.ok(fs.existsSync(file), file)
+  })
+
+  test('resolves on this checkout, per architecture and toolchain', async (t) => {
+    const saved = { ...process.env }
+    t.after(() => {
+      for (const name of Object.keys(process.env))
+        if (!(name in saved)) delete process.env[name]
+      Object.assign(process.env, saved)
+    })
+    const java = (version) => () => `openjdk version "${version}"`
+    const resolved = await resolveReleaseShellKey('android', 'x86_64', java('21.0.13'))
+    assert.match(resolved.key, /^cc68-release-shell-android-v\d+-[a-f0-9]{40}$/)
+    assert.deepEqual(resolved.tools.generators, generatorVersions())
+    const again = await resolveReleaseShellKey('android', 'x86_64', java('21.0.14'))
+    assert.equal(again.key, resolved.key)
+    for (const other of [
+      await resolveReleaseShellKey('android', 'arm64-v8a', java('21.0.13')),
+      await resolveReleaseShellKey('android', 'x86_64', java('17.0.2')),
+    ]) {
+      assert.equal(other.fingerprint, resolved.fingerprint)
+      assert.notEqual(other.key, resolved.key)
+    }
+    await assert.rejects(resolveReleaseShellKey('web', 'x86_64'), /platform_required/)
   })
 })
