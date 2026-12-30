@@ -14,7 +14,7 @@ async function connected(target) {
     connect: async (given) => {
       parameters = given
       return {
-        screen: 'screen',
+        screen: { viewTree: async () => calls.push('read') },
         openUrl: async (url) => calls.push(url),
         close: async () => calls.push('close'),
       }
@@ -57,10 +57,10 @@ describe('a native device connection', () => {
     const android = await connected('emulator-5576')
     await android.app.openDevClient()
     await android.app.close()
-    assert.deepEqual(android.calls, [LINK, 'close'])
+    assert.deepEqual(android.calls, ['read', LINK, 'close'])
     const ios = await connected('SIM-1')
     await ios.app.openDevClient()
-    assert.deepEqual(ios.calls, [`${LINK}&__expo_disable_auto_launch=1`])
+    assert.deepEqual(ios.calls, ['read', `${LINK}&__expo_disable_auto_launch=1`])
   })
 
   test('refuses to pick a device by itself', async () => {
@@ -77,20 +77,22 @@ describe('the driver of a script', () => {
       children: [{ identifier: 'android:id/aerr_wait', bounds: button, children: [] }],
     },
   ]
-  /** Reads `screens` one after the other. */
+  const app = [{ identifier: 'tab-home', children: [] }]
+  /** Reads `screens` one after the other. An error among them is a read that fails. */
   function driverOn(t, ...screens) {
     const titles = []
     const taps = []
-    t.mock.method(MobilecliDriver.prototype, 'getViewHierarchy', async () =>
-      screens.shift()
-    )
+    t.mock.method(MobilecliDriver.prototype, 'getViewHierarchy', async () => {
+      const next = screens.shift()
+      if (next instanceof Error) throw next
+      return next
+    })
     t.mock.method(MobilecliDriver.prototype, 'tap', async (x, y) => taps.push([x, y]))
     const driver = new NativeDriver({ port: 1, onDialog: (title) => titles.push(title) })
     return { driver, titles, taps }
   }
 
   test("answers another app's dialog with Wait and reads the screen again", async (t) => {
-    const app = [{ identifier: 'tab-home', children: [] }]
     const title = "System UI isn't responding"
     const { driver, titles, taps } = driverOn(t, dialog(title), app)
     assert.equal(await driver.getViewHierarchy(), app)
@@ -102,5 +104,19 @@ describe('the driver of a script', () => {
     const { driver, titles, taps } = driverOn(t, own)
     assert.equal(await driver.getViewHierarchy(), own)
     assert.deepEqual([titles, taps], [[], []])
+  })
+
+  const lost = () =>
+    new Error('WebSocket connection closed (code=1006, reason=no reason)')
+
+  test('reads the screen again after the connection was lost, once', async (t) => {
+    const { driver } = driverOn(t, lost(), app, lost(), lost(), app)
+    assert.equal(await driver.getViewHierarchy(), app)
+    await assert.rejects(driver.getViewHierarchy(), /WebSocket connection closed/)
+  })
+
+  test('does not read again after any other error', async (t) => {
+    const { driver } = driverOn(t, new Error('device not found'), app)
+    await assert.rejects(driver.getViewHierarchy(), /device not found/)
   })
 })

@@ -18862,6 +18862,9 @@ Key takeaways:
 
 - Keep one connection open in a Node script and run `adb` between its steps. `stepsOn(app)` takes the
   place of `maestro(flow)`, so a runner changes one function.
+- Do not trust a failure without its cause. One proof ended with "Command failed on iteration 1", which
+  hid that mobilecli had hung up. It asks a script for a sign of life every 54 seconds and waits 6 more,
+  and a script that sits in `spawnSync` cannot answer.
 - Ask the server what the right card is, then compare the file on the phone with it. A check that
   reads both sides from the app can agree with a mistake.
 - Count every new picture. A search for the app's own file names would miss a second copy under

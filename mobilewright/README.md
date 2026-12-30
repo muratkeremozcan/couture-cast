@@ -207,6 +207,9 @@ await step('maestro/story68/open-outfit.yaml')
 await app.close()
 ```
 
+`adb` may be `spawnSync`. While a script waits in it, the script cannot answer mobilecli, which then
+hangs up after a minute. The next read of the screen connects again.
+
 `STEPS` in [`native/steps.mjs`](native/steps.mjs) lists the flows that have a step. Any other name
 throws `native_step_unknown`. This proves all of it on the debug app, 20 sign-ins and one share card:
 

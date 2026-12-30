@@ -1,7 +1,7 @@
 // The phone's own share sheet on Android.
 // Learning path Step 136: Debug client, share sheet and image export.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-136-debug-client-share-sheet-and-image-export
-import { recurse } from '@seontechnologies/playwright-utils/recurse'
+import { poll } from '../poll.mjs'
 
 /** @typedef {{ device: import('@mobilewright/core').Device, screen: import('@mobilewright/core').Screen, bundleId: string }} AppOnScreen */
 
@@ -11,7 +11,7 @@ const CLOSE_MS = 20_000
 
 /** Waits until the app in front is one that `wanted` accepts. A failed read counts as no answer. */
 const waitForFront = (device, wanted, error) =>
-  recurse(
+  poll(
     async () => {
       try {
         return (await device.getForegroundApp()).bundleId
@@ -20,7 +20,7 @@ const waitForFront = (device, wanted, error) =>
       }
     },
     wanted,
-    { timeout: CLOSE_MS, interval: 250, log: false, error }
+    { timeout: CLOSE_MS, interval: 250, error }
   )
 
 /**

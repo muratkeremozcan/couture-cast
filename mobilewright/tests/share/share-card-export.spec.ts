@@ -65,20 +65,21 @@ const test = base.extend<{ card: Card; receiver: void; library: string[] }>({
     const apk =
       process.env.MW_SHARE_RECEIVER_APK ?? path.resolve('..', SHARE_RECEIVER_APK)
     if (!fs.existsSync(apk)) throw new Error('share_receiver_apk_missing')
-    adb('install', '-r', '-t', apk)
+    await adb('install', '-r', '-t', apk)
     try {
-      emptyReceiver(adb)
+      await emptyReceiver(adb)
       await use()
     } finally {
-      adb('uninstall', SHARE_RECEIVER_PACKAGE)
+      await adb('uninstall', SHARE_RECEIVER_PACKAGE)
     }
   },
   /** The pictures on the phone before the test. What the test adds is deleted again. */
   library: async ({ device: _app }, use) => {
-    const before = libraryPictures(adb)
+    const before = await libraryPictures(adb)
     await use(before)
-    for (const added of libraryPictures(adb).filter((file) => !before.includes(file)))
-      removePicture(adb, added)
+    const after = await libraryPictures(adb)
+    for (const added of after.filter((file) => !before.includes(file)))
+      await removePicture(adb, added)
   },
 })
 
@@ -123,7 +124,7 @@ test.describe('a share card', () => {
         await card.digestOf({ watermark: true })
       )
       expect(await card.digestOf({ watermark: false })).not.toBe(approved)
-      verifySavedCard(adb, {
+      await verifySavedCard(adb, {
         before: library,
         digest: approved,
         appId: app.bundleId,

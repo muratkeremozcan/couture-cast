@@ -48,7 +48,7 @@ const NEW = '/storage/emulated/0/Pictures/cc68-1111.png'
 
 /** adb on a phone with these pictures, cached files and received file. */
 function phone({ pictures = {}, cached = [], received = Buffer.alloc(0) } = {}) {
-  return (...args) => {
+  const run = (...args) => {
     const command = args.join(' ')
     if (command.includes('content query')) {
       const rows = Object.keys(pictures).map((file, at) => `Row: ${at} _data=${file}`)
@@ -64,6 +64,7 @@ function phone({ pictures = {}, cached = [], received = Buffer.alloc(0) } = {}) 
     if (command.includes('cat cache/received.png')) return received
     throw new Error(`unexpected adb command: ${command}`)
   }
+  return Object.assign(async (...args) => run(...args), { sync: run })
 }
 
 const saved = (state, expected = {}) =>
@@ -76,8 +77,8 @@ const saved = (state, expected = {}) =>
   })
 
 describe('a saved share card', () => {
-  test('is the one new picture, has the approved bytes, and leaves the cache empty', () => {
-    assert.equal(saved({ pictures: { [OLD]: card(9), [NEW]: card() } }), NEW)
+  test('is the one new picture, has the approved bytes, and leaves the cache empty', async () => {
+    assert.equal(await saved({ pictures: { [OLD]: card(9), [NEW]: card() } }), NEW)
   })
 
   for (const [name, state, error] of [
@@ -115,32 +116,31 @@ describe('a saved share card', () => {
       /^Error: settled_feature_cache_not_cleaned$/,
     ],
   ])
-    test(`fails on ${name}`, () => {
-      assert.throws(() => saved(state), error)
+    test(`fails on ${name}`, async () => {
+      await assert.rejects(saved(state), error)
     })
 })
 
 describe('the picture library', () => {
-  test('reads an empty library, and refuses an answer it does not know', () => {
-    assert.deepEqual(libraryPictures(phone()), [])
-    assert.throws(
-      () => libraryPictures(() => Buffer.from('Error while accessing provider:media')),
+  test('reads an empty library, and refuses an answer it does not know', async () => {
+    assert.deepEqual(await libraryPictures(phone()), [])
+    await assert.rejects(
+      libraryPictures(async () => Buffer.from('Error while accessing provider:media')),
       /library_unreadable/
     )
   })
 
-  test('deletes one picture, and fails when it stays', () => {
+  test('deletes one picture, and fails when it stays', async () => {
     const pictures = { [OLD]: card(), [NEW]: card() }
-    removePicture(phone({ pictures }), NEW)
+    await removePicture(phone({ pictures }), NEW)
     assert.deepEqual(Object.keys(pictures), [OLD])
     const readOnly = phone({ pictures })
-    assert.throws(
-      () =>
-        removePicture(
-          (...args) =>
-            args.join(' ').includes('delete') ? Buffer.alloc(0) : readOnly(...args),
-          OLD
-        ),
+    await assert.rejects(
+      removePicture(
+        async (...args) =>
+          args.join(' ').includes('delete') ? Buffer.alloc(0) : readOnly(...args),
+        OLD
+      ),
       /picture_not_removed/
     )
   })

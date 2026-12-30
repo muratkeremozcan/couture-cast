@@ -22,14 +22,29 @@ export class NativeDriver extends MobilecliDriver {
     this.onDialog = onDialog
   }
 
+  /**
+   * mobilecli asks every 54 seconds whether the script is still there, and hangs up when it hears
+   * nothing for 6 more. A script that waits in `spawnSync` cannot answer. The next call fails then,
+   * and the one after it connects again. Every tap and assertion reads the screen first, so the loss
+   * shows here, where reading again changes nothing on the phone.
+   */
+  async readScreen() {
+    try {
+      return await super.getViewHierarchy()
+    } catch (error) {
+      if (!/^WebSocket connection closed/.test(error.message)) throw error
+      return super.getViewHierarchy()
+    }
+  }
+
   /** @returns {ReturnType<MobilecliDriver['getViewHierarchy']>} */
   async getViewHierarchy() {
-    const roots = await super.getViewHierarchy()
+    const roots = await this.readScreen()
     const dialog = foreignNotRespondingDialog(roots, APP_LABEL)
     if (!dialog) return roots
     await this.tap(dialog.x, dialog.y)
     this.onDialog(dialog.title)
-    return super.getViewHierarchy()
+    return this.readScreen()
   }
 }
 
@@ -81,6 +96,8 @@ export async function connectNativeDevice(
      * on Android, so the `open-app` step closes it.
      */
     async openDevClient() {
+      // Finds a lost connection, which opening the link would only fail on.
+      await device.screen.viewTree()
       await device.openUrl(story68DevClientUrl({ disableMenuAutoLaunch: !android }))
     },
     close: () => device.close(),

@@ -5,7 +5,6 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-136-debug-client-share-sheet-and-image-export
 import { createHash } from 'node:crypto'
 import { expect } from '@mobilewright/test'
-import { recurse } from '@seontechnologies/playwright-utils/recurse'
 import { chooseLocale } from '../support/actions/locale.ts'
 import { openTab } from '../support/actions/navigation.ts'
 import { scrollDownTo } from '../support/actions/scroll.ts'
@@ -15,6 +14,7 @@ import {
   closeShareSheet,
   openShareSheet,
 } from '../support/os/share-sheet.mjs'
+import { poll } from '../support/poll.mjs'
 
 /**
  * @typedef {{
@@ -53,10 +53,10 @@ async function clearTheWay(screen) {
 /** From any screen of the app, or its first load, to the tabs. @param {App} app */
 export async function openApp({ screen }) {
   const home = screen.getByTestId('tab-home')
-  await recurse(
+  await poll(
     async () => !(await clearTheWay(screen)) && (await home.isVisible()),
     (open) => open,
-    { timeout: FIRST_LOAD_MS, interval: 500, log: false, error: 'tabs_not_reached' }
+    { timeout: FIRST_LOAD_MS, interval: 500, error: 'tabs_not_reached' }
   )
 }
 
@@ -81,7 +81,7 @@ export async function requestSignInCode({ screen, platform }, { email }) {
   await openSignIn.tap()
   const submit = id('signin-submit')
   await expect(submit).toHaveText('Send sign-in code')
-  await fillPrivately({ screen, recurse, platform }, 'signin-email-input', email)
+  await fillPrivately({ screen, recurse: poll, platform }, 'signin-email-input', email)
   await submit.tap()
   await expect(id('signin-status')).toHaveText('Check your email for the sign-in code.')
   await expect(submit).toHaveText('Verify code')
@@ -89,7 +89,7 @@ export async function requestSignInCode({ screen, platform }, { email }) {
 
 /** Ends on the member's own notification settings. @param {App} app @param {{ code: string }} options */
 export async function verifySignInCode({ screen, platform }, { code }) {
-  await fillPrivately({ screen, recurse, platform }, 'signin-code-input', code)
+  await fillPrivately({ screen, recurse: poll, platform }, 'signin-code-input', code)
   await screen.getByTestId('signin-submit').tap()
   await expect(
     screen.getByRole('switch', { name: 'Engagement notifications' })
@@ -109,7 +109,7 @@ const idsOf = (nodes) =>
  * @param {number} [timeout]
  */
 export async function shownCard({ screen }, wanted = () => true, timeout = CARD_MS) {
-  return recurse(
+  return poll(
     async () => {
       const [id, digest] =
         idsOf(await screen.viewTree())
@@ -124,7 +124,7 @@ export async function shownCard({ screen }, wanted = () => true, timeout = CARD_
       }
     },
     (card) => card !== undefined && wanted(card),
-    { timeout, interval: 250, log: false, error: 'share_card_not_shown' }
+    { timeout, interval: 250, error: 'share_card_not_shown' }
   )
 }
 
@@ -138,7 +138,7 @@ export async function openOutfitCard(app) {
   // The opener is part of the details, which stay open once a member opened them.
   const opener = id('outfit-share-card-open')
   if (!(await opener.exists())) await details.tap()
-  await scrollDownTo(app.device, recurse, opener)
+  await scrollDownTo(app.device, poll, opener)
   await expect(opener).toHaveCount(1)
   await expect(id('share-card-title')).not.toBeVisible()
   await opener.tap()

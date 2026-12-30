@@ -15,7 +15,6 @@ import { crc32 } from 'node:zlib'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { expect } from '@mobilewright/test'
-import { recurse } from '@seontechnologies/playwright-utils/recurse'
 import { cleanup } from '../../scripts/e2e-share-card/cleanup.mjs'
 import {
   androidReversePorts,
@@ -27,6 +26,7 @@ import { attemptAll } from '../support/attempts.mjs'
 import { openBackend } from '../support/local-backend.mjs'
 import { createMember } from '../support/member.mjs'
 import { DEVICE_PORTS, hostPorts } from '../support/ports.mjs'
+import { poll } from '../support/poll.mjs'
 import { redact } from '../support/public-text.mjs'
 import { beginRun, endRun } from '../support/recovery.mjs'
 import { connectNativeDevice } from './connect.mjs'
@@ -88,14 +88,14 @@ function start(name, args, more = {}) {
 }
 
 async function answers(url, options = {}) {
-  await recurse(
+  await poll(
     () =>
       fetch(url, { signal: AbortSignal.timeout(2000), ...options }).then(
         ({ ok }) => ok,
         () => false
       ),
     (ok) => ok,
-    { timeout: 90_000, interval: 500, log: false, error: `no_answer: ${url}` }
+    { timeout: 90_000, interval: 500, error: `no_answer: ${url}` }
   )
 }
 
@@ -113,28 +113,28 @@ async function warmMetro() {
 }
 
 /** Leads the ports built into the app to this run's own, and installs both apps. */
-function prepareDevice() {
+async function prepareDevice() {
   const hosts = { [DEVICE_PORTS.api]: ports.api, [DEVICE_PORTS.auth]: ports.auth }
   const forwarded = androidReversePorts([...Object.values(DEVICE_PORTS), ports.metro])
   restoreAndroidReverse({ adb: 'adb', device: serial, ports: forwarded })
   for (const [port, host] of Object.entries(hosts))
-    adb('reverse', `tcp:${port}`, `tcp:${host}`)
-  adb('install', '-r', '-t', appApk)
-  adb('install', '-r', '-t', otherApk)
+    await adb('reverse', `tcp:${port}`, `tcp:${host}`)
+  await adb('install', '-r', '-t', appApk)
+  await adb('install', '-r', '-t', otherApk)
 }
 
 async function signInAndOpenTabs(app, backend, member) {
   const step = stepsOn(app)
-  adb('shell', 'pm', 'clear', app.bundleId)
+  await adb('shell', 'pm', 'clear', app.bundleId)
   await app.openDevClient()
   await step('maestro/story65/open-app.yaml')
   await step('maestro/story65/set-locale.yaml', { locale: 'en-US' })
   const since = Date.now()
   await step('maestro/story65/signin-request.yaml', { email: member.email })
-  await recurse(
+  await poll(
     async () => backend.signInCode(member.email, since) !== undefined,
     (issued) => issued,
-    { timeout: 30_000, interval: 500, log: false, error: 'sign_in_code_missing' }
+    { timeout: 30_000, interval: 500, error: 'sign_in_code_missing' }
   )
   await step('maestro/story65/signin-verify.yaml', {
     code: backend.signInCode(member.email, since),
@@ -153,13 +153,13 @@ async function signInAndOpenTabs(app, backend, member) {
 /** Saves, cancels and sends one card, and plants a fault after each proof. */
 async function exportCard(app) {
   const step = stepsOn(app)
-  const before = libraryPictures(adb)
+  const before = await libraryPictures(adb)
   await step('maestro/story68/open-outfit.yaml')
   await step('maestro/story68/watermark.yaml')
   const { digest } = await shownCard(app)
   const expected = { before, digest, appId: app.bundleId, release: false }
   await step('maestro/story68/save.yaml')
-  const saved = verifySavedCard(adb, expected)
+  const saved = await verifySavedCard(adb, expected)
   say({ export: 'saved picture is the approved card', digest })
 
   const copy = saved.replace(/[^/]+$/, 'cc68-ffff.png')
@@ -168,29 +168,29 @@ async function exportCard(app) {
       'shell',
       'content call --uri content://media --method scan_volume --arg external_primary'
     )
-  adb('shell', `cp ${saved} ${copy}`)
-  scan()
-  assert.throws(() => verifySavedCard(adb, expected), /^Error: saved_card_not_alone/)
-  removePicture(adb, copy)
+  await adb('shell', `cp ${saved} ${copy}`)
+  await scan()
+  await assert.rejects(verifySavedCard(adb, expected), /^Error: saved_card_not_alone/)
+  await removePicture(adb, copy)
   say({ fault: 'second new picture', failed: 'saved_card_not_alone' })
 
   // One byte inside the picture's own data. The PNG keeps its shape, and its checksum is made right.
-  adb('push', withChangedByte(adb('exec-out', 'cat', saved)), saved)
-  assert.throws(
-    () => verifySavedCard(adb, expected),
+  await adb('push', withChangedByte(await adb('exec-out', 'cat', saved)), saved)
+  await assert.rejects(
+    verifySavedCard(adb, expected),
     /^Error: saved_card_digest_mismatch$/
   )
-  removePicture(adb, saved)
-  assert.deepEqual(libraryPictures(adb), before)
+  await removePicture(adb, saved)
+  assert.deepEqual(await libraryPictures(adb), before)
   say({ fault: 'changed picture byte', failed: 'saved_card_digest_mismatch' })
 
   await step('maestro/story68/share-sheet.yaml')
   say({ export: 'share sheet cancelled' })
-  emptyReceiver(adb)
+  await emptyReceiver(adb)
   await step('maestro/story68/share-chosen.yaml')
   await verifyReceivedCard(adb, digest)
   say({ export: 'receiver has the approved card' })
-  emptyReceiver(adb)
+  await emptyReceiver(adb)
   await assert.rejects(verifyReceivedCard(adb, digest), /receiver_got_nothing/)
   say({ fault: 'receiver that got nothing', failed: 'receiver_got_nothing' })
   await step('maestro/story68/cancel.yaml')
@@ -228,7 +228,7 @@ async function prove() {
   for (const worker of ['wardrobe', 'community'])
     start(`${worker}-worker`, [`apps/api/dist/src/workers/${worker}.bootstrap.js`], owned)
   await warmMetro()
-  prepareDevice()
+  await prepareDevice()
   const backend = openBackend(directory)
   const app = await connectNativeDevice(serial)
   let passed = 0
