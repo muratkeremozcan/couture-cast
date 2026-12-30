@@ -2325,7 +2325,7 @@ device, so that several stories can add specs at once without editing the same f
    and every assertion of the pilot is still present.
 2. Given one job, when it runs several specs, then the database, API, workers, weather double and
    auth proxy start once, and each test gets its own new member through the `member` fixture. The
-   fixture seeds the same location, ritual, alert, ten garments and capsule as
+   fixture seeds the same location, ritual, alert, four garments and capsule as
    `scripts/run-maestro.mjs`, from one extracted module that both runners import.
 3. Given a passing, failing or interrupted test, when it ends, then its member, Auth user,
    garments and storage objects are gone. A leak fails the run by name.

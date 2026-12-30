@@ -760,10 +760,13 @@ describe('final identity cleanup of premium rows', () => {
     await assert.rejects(() => removeMobileE2EPremiumRows(tx, ''), /member/i)
   })
 
-  test('the runner calls it before it turns referential triggers off', () => {
-    const runner = readFileSync(new URL('../run-maestro.mjs', import.meta.url), 'utf8')
-    const remove = runner.indexOf('await removeMobileE2EPremiumRows(tx, identity.userId)')
-    const replica = runner.indexOf(
+  test('the shared cleanup calls it before it turns referential triggers off', () => {
+    const shared = readFileSync(
+      new URL('./mobile-e2e-identity.mjs', import.meta.url),
+      'utf8'
+    )
+    const remove = shared.indexOf('await removeMobileE2EPremiumRows(tx, userId)')
+    const replica = shared.indexOf(
       "SET LOCAL session_replication_role = 'replica'",
       remove
     )
@@ -807,18 +810,21 @@ describe('user-scoped flows are judged by their own JUnit report', () => {
 // PR 347 (Epic 8 closeout): Looks shows the seeded capsule as "Saved <month> <day>", so a
 // run-day date moved the CC-7.9 Looks baselines every day.
 describe('seeded capsule date', () => {
-  const runner = readFileSync(new URL('../run-maestro.mjs', import.meta.url), 'utf8')
-  const seed = runner.slice(
-    runner.indexOf('const seedMobileE2ECapsule = '),
-    runner.indexOf(
+  const shared = readFileSync(
+    new URL('./mobile-e2e-identity.mjs', import.meta.url),
+    'utf8'
+  )
+  const seed = shared.slice(
+    shared.indexOf('const seedMobileE2ECapsule = '),
+    shared.indexOf(
       'const ownedGarments = ',
-      runner.indexOf('const seedMobileE2ECapsule = ')
+      shared.indexOf('const seedMobileE2ECapsule = ')
     )
   )
 
   test('the capsule is saved on one fixed day, at noon UTC', () => {
     assert.match(
-      runner,
+      shared,
       /const MOBILE_E2E_CAPSULE_CREATED_AT = new Date\('2026-12-02T12:00:00\.000Z'\)/
     )
   })

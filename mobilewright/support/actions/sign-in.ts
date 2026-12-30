@@ -1,0 +1,120 @@
+import type { Screen } from '@mobilewright/core'
+import { expect } from '@mobilewright/test'
+import { log } from '@seontechnologies/playwright-utils/log'
+import type { Backend } from '../../fixtures/backend'
+import type { Member } from '../../fixtures/member'
+import { chooseLocale } from './locale'
+import { openTab } from './navigation'
+import { fillPrivately, type Recurse } from './text'
+
+/** The first read of a new member's notification settings can outlast the usual 15 s. */
+const SETTINGS_LOAD_MS = 60_000
+/** How long the auth proxy may take to issue a code after the app asks for one. */
+const CODE_ISSUE_MS = 30_000
+
+export interface SignInContext {
+  screen: Screen
+  recurse: Recurse
+  backend: Backend
+  member: Member
+  platform: string
+  beforeRemoval: (check: () => Promise<void>) => void
+}
+
+/**
+ * Signs the member in through the real email and code screens, from the signed-out Home. Ends on
+ * Profile's tab bar, once the member's own settings have loaded and the backend holds one new
+ * session for exactly this member.
+ */
+export async function signIn({
+  screen,
+  recurse,
+  backend,
+  member,
+  platform,
+  beforeRemoval,
+}: SignInContext) {
+  const id = (name: string) => screen.getByTestId(name)
+  const started = Date.now()
+
+  await log.step('Confirm the signed-out Home and the en-US language')
+  await expect(id('tab-home')).toBeVisible()
+  try {
+    await expect(id('home-signed-out-welcome')).toBeVisible()
+  } catch (cause) {
+    // Home is up without the welcome, so the app kept a session of an earlier member.
+    throw new Error('stale_session: the app did not start signed out', { cause })
+  }
+  await openTab(screen, 'settings')
+  await chooseLocale(screen, 'en-US')
+
+  await log.step('Open notification settings and request an emailed sign-in code')
+  await id('profile-notifications-row').scrollIntoViewIfNeeded({
+    maxSwipes: 5,
+    direction: 'down',
+  })
+  await id('profile-notifications-row').tap()
+  await expect(id('notification-settings-screen')).toBeVisible()
+  const openSignIn =
+    platform === 'ios'
+      ? screen.getByText('Sign in', { exact: true })
+      : screen.getByType('android.widget.TextView').filter({ hasText: /^Sign in$/ })
+  await expect(openSignIn).toHaveCount(1)
+  await openSignIn.tap()
+  await expect(id('signin-screen')).toBeVisible()
+
+  const submit = id('signin-submit')
+  await expect(submit).toHaveText('Send sign-in code')
+  await expect(submit).toBeDisabled()
+  await expect(id('signin-email-input')).toHaveCount(1)
+  await fillPrivately({ screen, recurse, platform }, 'signin-email-input', member.email)
+  await expect(submit).toBeEnabled()
+  const requested = Date.now()
+  await submit.tap()
+  await expect(id('signin-status')).toHaveText('Check your email for the sign-in code.')
+  await expect(submit).toHaveText('Verify code')
+
+  await log.step('Read the code from the local auth proxy and verify it')
+  await recurse(
+    () => Promise.resolve(backend.signInCode(member.email, requested) !== undefined),
+    (issued) => issued,
+    {
+      timeout: CODE_ISSUE_MS,
+      interval: 500,
+      log: 'Waiting for the sign-in code',
+      error: 'The local auth proxy issued no sign-in code',
+    }
+  )
+  const code = backend.signInCode(member.email, requested)
+  if (!code) throw new Error('sign_in_code_missing')
+  await expect(id('signin-code-input')).toHaveCount(1)
+  await fillPrivately({ screen, recurse, platform }, 'signin-code-input', code)
+  await expect(submit).toBeEnabled()
+  await submit.tap()
+
+  await expect(id('notification-settings-screen')).toBeVisible()
+  // The label and its switch share this name, so the role picks one of the two.
+  const controls = screen.getByRole('switch', { name: 'Engagement notifications' })
+  const retry = id('notification-settings-retry')
+  await expect(controls.or(retry)).toBeVisible({ timeout: SETTINGS_LOAD_MS })
+  await expect(retry).not.toBeVisible()
+  await expect(controls).toHaveCount(1)
+  await expect(controls).toBeVisible()
+  await id('app-top-bar-back').tap()
+  await expect(id('tab-home')).toBeVisible()
+
+  await log.step('Confirm one new session for exactly this member')
+  const sessions = await backend.sessions(member)
+  const added = sessions.filter((session) => session.id !== member.signupSession)
+  expect(added).toHaveLength(1)
+  expect(sessions).toHaveLength(2)
+  expect(added[0]?.createdAt).toBeGreaterThanOrEqual(started)
+  const requests = backend.authRequests(started)
+  expect(requests).toContain('/auth/v1/otp owned-admin-generateLink')
+  expect(requests).toContain('/auth/v1/verify real-local-auth')
+
+  // A relaunch must reuse the session. A second one would show up here.
+  beforeRemoval(async () => {
+    expect(await backend.sessions(member)).toEqual(sessions)
+  })
+}

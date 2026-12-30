@@ -1,0 +1,7 @@
+{
+  "maestro/garment-delete-flow.yaml": "Moves in CC-10.10",
+  "maestro/garment-smart-tagging-flow.yaml": "Moves in CC-10.10",
+  "maestro/wardrobe-onboarding-flow.yaml": "Moves in CC-10.10",
+  "maestro/wardrobe-onboarding-localization-flow.yaml": "Moves in CC-10.10",
+  "maestro/wardrobe-onboarding-my-form-flow.yaml": "Moves in CC-10.10"
+}

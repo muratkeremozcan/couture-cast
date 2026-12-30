@@ -1,0 +1,2 @@
+# The repository ignores test coverage output. This folder is source.
+!/coverage/

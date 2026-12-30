@@ -91,6 +91,11 @@ export function repository(directory = root, overlay = {}) {
     const full = path.join(directory, dir)
     return fs.existsSync(full) ? fs.readdirSync(full) : []
   }
+  const isDirectory = (dir) =>
+    Object.keys(overlay).some((file) => file.startsWith(`${dir}/`)) ||
+    (!dir.startsWith('..') &&
+      fs.statSync(path.join(directory, dir), { throwIfNoEntry: false })?.isDirectory() ===
+        true)
   const scripts = new Map()
   const manifests = [
     'package.json',
@@ -107,7 +112,7 @@ export function repository(directory = root, overlay = {}) {
         ...(scripts.get(name) ?? []),
         { body, base: path.dirname(manifest) },
       ])
-  return { read, scripts, manifests }
+  return { read, isDirectory, scripts, manifests }
 }
 
 /** The command words a text passes to `file`, or null when one of its uses cannot be read. */
@@ -189,15 +194,18 @@ function packageFolder(directory, repo) {
   }
 }
 
-/** The hooks the npm installs of a text run, unless `--ignore-scripts` turns them off. */
-function installHooks(text, base, repo) {
+/**
+ * The hooks the npm installs of a text run, unless `--ignore-scripts` turns them off. `cwd` is the
+ * directory the text runs in, where npm finds its package and resolves `--prefix`.
+ */
+function installHooks(text, cwd, repo) {
   return npmCommands(text).flatMap((words) => {
     const command = words.find((word) => INSTALLS.test(word) || OTHER_COMMANDS.test(word))
     if (!command || !INSTALLS.test(command) || ignoresScripts(words)) return []
     const prefix = /(?:^|\s)(?:--prefix|-C)(?:=|\s+)(\S+)/.exec(words.join(' '))?.[1]
     const folder = prefix
-      ? path.normalize(path.join(base, prefix))
-      : packageFolder(base, repo)
+      ? path.normalize(path.join(cwd, prefix))
+      : packageFolder(cwd, repo)
     if (folder === null) return []
     const hooksOf = (file, names) => {
       const { scripts = {} } = JSON.parse(repo.read(file) ?? '{}')
@@ -237,29 +245,58 @@ function npmScripts(text, repo) {
   })
 }
 
-/** The chain of files from a text to Maestro, `[]` when the text itself uses it, or null. */
-export function maestroPath(text, base, repo) {
+/**
+ * Every directory a command of this text could run in: the one the text starts in, and each one a
+ * literal `cd` could lead to from there, printed ones included. It reads no shell syntax, so it can
+ * report too much and misses none. Directories that do not exist are left out, which also ends the
+ * walk of files that name each other.
+ */
+function directoriesOf(text, start, repo) {
+  const found = new Set([start])
+  for (const { groups } of text.matchAll(/(?<![\w@./-])cd\s+['"]?(?<to>[\w@./-]+)/g))
+    for (const directory of [...found]) {
+      const next = path.join(directory, groups.to).replace(/\/$/, '')
+      if (repo.isDirectory(next)) found.add(next)
+    }
+  return [...found]
+}
+
+/**
+ * The chain of files from a text to Maestro, `[]` when the text itself uses it, or null. `start` is
+ * the directory the text runs in. A file a text names is read with two directories: `base` is its
+ * own, for the files it names in turn, and `cwd` is still the one of the command that called it.
+ */
+export function maestroPath(text, start, repo) {
   const seen = new Set()
-  const queue = [{ text: withoutComments(text), base, chain: [] }]
-  while (queue.length > 0) {
-    const { text: body, base: directory, chain } = queue.shift()
-    if (USES_MAESTRO.some((pattern) => pattern.test(body))) return chain
-    const scripts = [...npmScripts(body, repo), ...installHooks(body, directory, repo)]
-    for (const script of scripts) {
+  const queue = [{ text: withoutComments(text), base: start, cwd: start, chain: [] }]
+  /** What a text starts that was not followed yet: npm scripts, install hooks and files. */
+  const calledFrom = (body, base, cwd, chain) => {
+    const found = []
+    for (const script of [...npmScripts(body, repo), ...installHooks(body, cwd, repo)]) {
       const key = `npm:${script.base}:${script.body}`
       if (seen.has(key)) continue
       seen.add(key)
-      queue.push({ text: script.body, base: script.base, chain: [...chain, script.body] })
+      const { body: text, base: folder } = script
+      found.push({ text, base: folder, cwd: folder, chain: [...chain, text] })
     }
-    for (const file of referencedFiles(body, directory, repo)) {
-      if (seen.has(file) || NEVER_LAUNCH.has(file)) continue
-      seen.add(file)
-      queue.push({
+    for (const file of referencedFiles(body, base, repo)) {
+      const key = `${cwd}:${file}`
+      if (seen.has(key) || NEVER_LAUNCH.has(file)) continue
+      seen.add(key)
+      found.push({
         text: withoutComments(repo.read(file)),
         base: path.dirname(file),
+        cwd,
         chain: [...chain, file],
       })
     }
+    return found
+  }
+  while (queue.length > 0) {
+    const { text: body, base, cwd, chain } = queue.shift()
+    if (USES_MAESTRO.some((pattern) => pattern.test(body))) return chain
+    for (const folder of directoriesOf(body, cwd, repo))
+      queue.push(...calledFrom(body, base === cwd ? folder : base, folder, chain))
   }
   return null
 }

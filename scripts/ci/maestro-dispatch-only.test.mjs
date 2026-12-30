@@ -356,6 +356,117 @@ describe('the hooks npm runs when a job installs', () => {
     assert.match(problems[0], /through scripts\/planted\/install\.sh > node scripts/)
   })
 
+  // npm works in the folder the command runs in. A file's own folder only places the files it names.
+  test('a script in another folder installs in the folder the step runs in', () => {
+    const files = {
+      ...hooked('package.json', 'postinstall'),
+      'tools/planted/package.json': manifest({}),
+      'tools/planted/scripts/install.sh': 'npm ci\n',
+    }
+    const problems = planted(install('bash tools/planted/scripts/install.sh'), files)
+    assert.equal(problems.length, 1, problems.join('\n'))
+    const inside = { 'working-directory': 'tools/planted' }
+    assert.deepEqual(planted(install('bash scripts/install.sh', inside), files), [])
+  })
+
+  test('a script in another folder resolves --prefix from the folder the step runs in', () => {
+    const files = {
+      ...hooked('tools/planted/package.json', 'postinstall'),
+      'scripts/ci/install.sh': 'npm --prefix tools/planted ci\n',
+    }
+    const problems = planted(install('bash scripts/ci/install.sh'), files)
+    assert.equal(problems.length, 1, problems.join('\n'))
+  })
+
+  // `mobilewright` is no workspace, so an install at the root runs none of its hooks.
+  describe('in a package that is no workspace', () => {
+    const files = {
+      'mobilewright/package.json': manifest({
+        postinstall: 'node scripts/planted/b.mjs',
+        planted: 'bash tools/install.sh',
+      }),
+      'mobilewright/scripts/planted/b.mjs': runner,
+      'mobilewright/tools/install.sh': 'npm ci\n',
+    }
+    const chain = (steps, extra) => {
+      const problems = planted(steps, { ...files, ...extra })
+      assert.equal(problems.length, 1, problems.join('\n'))
+      return / through (.*?),/.exec(problems[0])[1]
+    }
+    const hook = 'node scripts/planted/b.mjs > mobilewright/scripts/planted/b.mjs'
+
+    test('an npm script that calls a file keeps the folder of its package', () => {
+      const inside = { 'working-directory': 'mobilewright' }
+      assert.equal(
+        chain(install('npm run planted', inside)),
+        `bash tools/install.sh > mobilewright/tools/install.sh > ${hook}`
+      )
+      assert.deepEqual(planted(install('npm ci'), files), [])
+    })
+
+    for (const run of [
+      'npm --prefix mobilewright ci',
+      'cd mobilewright && npm ci',
+      'cd ./mobilewright/tools && cd .. && npm ci',
+      '(cd mobilewright && npm ci)',
+    ]) {
+      test(`${run} runs its hooks`, () => {
+        assert.equal(chain(install(run)), hook)
+      })
+      test(`${run} runs its hooks from a script`, () => {
+        const script = { 'mobilewright/planted.sh': `${run}\n` }
+        assert.equal(
+          chain(install('bash mobilewright/planted.sh'), script),
+          `mobilewright/planted.sh > ${hook}`
+        )
+      })
+    }
+
+    test('a file called after cd runs in that folder', () => {
+      const run = 'cd mobilewright && bash tools/install.sh'
+      assert.equal(chain(install(run)), `mobilewright/tools/install.sh > ${hook}`)
+    })
+
+    // The rule reads every directory a `cd` could lead to, so it reports too much in odd cases and
+    // misses none.
+    for (const run of [
+      'cd "mobilewright" && npm ci',
+      'cd mobilewright && (cd tools && ls) && npm ci',
+      '(cd scripts && ls); cd mobilewright && npm ci',
+      '(cd mobilewright && ls) && npm ci',
+    ])
+      test(`${run} is read in that folder`, () => {
+        assert.equal(chain(install(run)), hook)
+      })
+
+    for (const run of [
+      'echo "cd mobilewright"; npm ci',
+      "echo 'then cd mobilewright' && npm ci",
+      '(cd mobilewright && ls) && npm ci',
+    ])
+      test(`${run} is still read at the root`, () => {
+        const plain = { 'mobilewright/package.json': manifest({}) }
+        const problems = planted(install(run), {
+          ...hooked('package.json', 'postinstall'),
+          ...plain,
+        })
+        assert.equal(problems.length, 1, problems.join('\n'))
+      })
+
+    test(
+      'files that name each other and change directory come to an end',
+      { timeout: 5000 },
+      () => {
+        const loop = {
+          'mobilewright/package.json': manifest({}),
+          'scripts/planted/setup.sh':
+            'cd mobilewright && npm ci\ncd .. && cd tools\necho scripts/planted/setup.sh\n',
+        }
+        assert.deepEqual(planted(install('bash scripts/planted/setup.sh'), loop), [])
+      }
+    )
+  })
+
   for (const [title, run, files] of [
     ['--ignore-scripts', 'npm ci --ignore-scripts', hooked('package.json', 'prepare')],
     [

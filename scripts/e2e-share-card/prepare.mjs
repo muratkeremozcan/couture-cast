@@ -19,6 +19,14 @@ import {
 import { CC68_SEEDED_POST_ID } from '../lib/story68-fallback-post.mjs'
 
 const root = process.cwd()
+// Host ports. The installed app always calls 4088 and 23068 on the device; an Android run may map
+// those to other host ports, so two runs can share one Mac.
+const apiPort = Number(process.env.CC68_API_PORT ?? 4088)
+const weatherPort = Number(process.env.CC68_WEATHER_PORT ?? 4086)
+const authProxyPort = Number(process.env.CC68_AUTH_PROXY_PORT ?? STORY68_AUTH_PROXY_PORT)
+// The Mobilewright suite creates one member per test, so it takes the runtime without the two
+// Story 6.8 members and their post.
+const membersPerTest = process.env.CC68_MEMBERS === 'per-test'
 const directory = path.resolve(
   process.env.CC68_HARNESS_DIR ?? '_bmad-output/test-artifacts/story-6-8/runtime'
 )
@@ -79,9 +87,9 @@ const resources = {
   redisContainer: null,
   createdIdentities: [],
   storageObjects: [],
-  apiPort: 4088,
+  apiPort,
   metroPort: 8089,
-  authProxyPort: STORY68_AUTH_PROXY_PORT,
+  authProxyPort,
 }
 fs.writeFileSync(resourcesFile, JSON.stringify(resources, null, 2) + '\n', {
   mode: 0o600,
@@ -128,23 +136,31 @@ const owned = {
   DATABASE_URL: databaseUrl.toString(),
   LOCAL_DATABASE_URL: databaseUrl.toString(),
   REDIS_URL: redisUrl,
-  PORT: '4088',
+  PORT: String(apiPort),
   API_BASE_URL: 'http://127.0.0.1:4088',
   API_LISTEN_HOST: '127.0.0.1',
   WEB_E2E_BASE_URL: 'http://127.0.0.1:3088',
   HTTP_CORS_ORIGIN: 'http://127.0.0.1:3088',
-  E2E_WEATHER_DOUBLE_PORT: '4086',
-  WEATHER_PROVIDER_TEST_DOUBLE_PORT: '4086',
+  E2E_WEATHER_DOUBLE_PORT: String(weatherPort),
+  WEATHER_PROVIDER_TEST_DOUBLE_PORT: String(weatherPort),
   COMMUNITY_FLAG_FIXTURE_MODE: 'true',
   COMMUNITY_SCREENING_EVIDENCE_MODE: 'fixture',
   COMMUNITY_NSFW_SCREENER: 'fixture',
   GARMENT_TAGGING_ENGINE: 'fixture',
   PLAYWRIGHT_SKIP_DB_RESET: 'true',
   POSTHOG_API_KEY: '',
-  OPENWEATHER_API_ORIGIN: 'http://127.0.0.1:4086',
-  WEATHERAPI_API_ORIGIN: 'http://127.0.0.1:4086',
+  OPENWEATHER_API_ORIGIN: `http://127.0.0.1:${weatherPort}`,
+  WEATHERAPI_API_ORIGIN: `http://127.0.0.1:${weatherPort}`,
   OPENWEATHER_API_KEY: 'cc68-weather-double-key',
   WEATHERAPI_API_KEY: 'cc68-weather-double-key',
+  ...(membersPerTest && {
+    // What scripts/run-maestro.mjs gives its API: the closet import source and guardian invites.
+    CLOSET_IMPORT_FIXTURE: 'true',
+    ALLOW_DEV_GUARDIAN_SECRET: 'true',
+    GUARDIAN_INVITE_WEB_BASE_URL: 'http://127.0.0.1:3005',
+    // Nothing listens on port 9, so the workers cannot reach a webhook named in .env.local.
+    MODERATION_OPS_WEBHOOK_URL: 'http://127.0.0.1:9/webhook',
+  }),
 }
 owned.E2E_CALLER_OWNED_ENV_KEYS = Object.keys(owned).sort().join(',')
 privateJson('owned-env.json', owned)
@@ -169,6 +185,11 @@ run('migrate', path.join(root, 'node_modules/.bin/prisma'), [
 run('seed', path.join(root, 'node_modules/.bin/tsx'), [
   'packages/db/prisma/seeds/index.ts',
 ])
+if (membersPerTest) {
+  privateJson('created-identities.json', [])
+  console.log(JSON.stringify({ runtime: directory, database: name, status: 'ready' }))
+  process.exit(0)
+}
 const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl.toString() } } })
 // The seeded forecast ramps with the start time and decides the Home outfit; see the module.
 await pinNativeJourneyWeather(prisma)

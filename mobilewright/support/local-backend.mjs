@@ -1,21 +1,44 @@
+// What the launcher and the fixtures know about the run's own backend: its database, its Auth
+// sessions, its sign-in codes, and what a member left behind.
 import fs from 'node:fs'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import pg from 'pg'
+import { createClient } from '@supabase/supabase-js'
+import { otpFileName } from '../../scripts/e2e-real-session/auth-primitives.mjs'
 import {
   localDatabaseUrl,
   localSupabaseApiUrl,
 } from '../../scripts/lib/local-supabase-ports.mjs'
 import { story68PublicBuildEnv } from '../../scripts/lib/story68-public-build-env.mjs'
-import { REAL_SESSION_EMAIL } from '../../scripts/e2e-real-session/real-session-email.mjs'
+import { cleanupFetch } from '../../scripts/lib/cleanup-fetch.mjs'
+import { deleteAuthUser } from '../../scripts/lib/verified-signup.mjs'
+import { ownership } from './ownership.mjs'
 
-export function loadFixture(directory) {
+const require = createRequire(import.meta.url)
+
+/**
+ * The code in one of the auth proxy's files if it was issued between a moment and now. A file the
+ * proxy is still writing reads as no code yet.
+ */
+export function readCode(file, since, now = Date.now()) {
+  try {
+    const { code, issuedAt } = JSON.parse(fs.readFileSync(file, 'utf8'))
+    const fresh = issuedAt >= since && issuedAt <= now
+    return fresh && /^\d{6,10}$/.test(code) ? code : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** @param {string} directory the run's private directory, filled by `prepare.mjs` */
+export function openBackend(directory) {
   const read = (name) =>
     JSON.parse(fs.readFileSync(path.join(directory, name + '.json'), 'utf8'))
   const manifest = read('resources')
   const env = read('owned-env')
   const database = new URL(localDatabaseUrl())
   database.pathname = '/' + manifest.database
-  const account = read('fixtures').identities.find((row) => row.label === 'cc68-primary')
   if (
     manifest.owner !== 'cc68-impl' ||
     !/^tea_community_[a-f0-9]{32}$/.test(manifest.database) ||
@@ -23,24 +46,15 @@ export function loadFixture(directory) {
     manifest.cleanedAt ||
     env.DATABASE_URL !== database.href ||
     env.SUPABASE_URL !== localSupabaseApiUrl() ||
-    !account ||
-    account.pending ||
-    !REAL_SESSION_EMAIL.test(account.email) ||
-    !manifest.createdIdentities.some(
-      (row) =>
-        row.authUserId === account.authUserId &&
-        row.appUserId === account.appUserId &&
-        row.email === account.email
-    ) ||
     JSON.stringify(read('public-build-env')) !==
       JSON.stringify(story68PublicBuildEnv(env.SUPABASE_ANON_KEY))
-  ) {
-    throw new Error('invalid_local_fixture')
-  }
+  )
+    throw new Error('invalid_local_backend')
 
-  async function query(url, sql, args = []) {
+  /** Reads Supabase's own tables. The run's rows are always in its own database. */
+  async function supabase(sql, args) {
     const db = new pg.Client({
-      connectionString: url,
+      connectionString: localDatabaseUrl(),
       connectionTimeoutMillis: 5000,
       statement_timeout: 5000,
     })
@@ -51,67 +65,119 @@ export function loadFixture(directory) {
       await db.end()
     }
   }
-  const owned = (sql, args) => query(database.href, sql, args)
+
+  const ids = (rows, ...kinds) =>
+    rows.filter((row) => kinds.includes(row.kind)).map((row) => row.id)
+
+  /** Stored files at a recorded path, or under the id of a recorded member or post. */
+  const storedFiles = (rows) =>
+    supabase(
+      `SELECT bucket_id AS bucket, name AS id FROM storage.objects
+       WHERE name = ANY($1::text[]) OR split_part(name, '/', 2) = ANY($2::text[])`,
+      [ids(rows, 'file'), ids(rows, 'user', 'post')]
+    )
+  const authUsers = (rows) =>
+    supabase(
+      'SELECT id::text, email FROM auth.users WHERE id::text = ANY($1) OR email = ANY($2)',
+      [ids(rows, 'auth'), ids(rows, 'address')]
+    )
+  const auth = () => ({
+    url: env.SUPABASE_URL,
+    anonKey: env.SUPABASE_ANON_KEY,
+    serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
+  })
+  async function removeFile({ bucket, id }) {
+    const { storage } = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: cleanupFetch },
+    })
+    const { error } = await storage.from(bucket).remove([id])
+    if (error) throw new Error(`file_not_removed: ${error.message}`)
+  }
+  const databaseExists = async () => {
+    const rows = await supabase('SELECT 1 FROM pg_database WHERE datname = $1', [
+      manifest.database,
+    ])
+    return rows.length === 1
+  }
+
+  /**
+   * @template T
+   * @param {(prisma: import('@prisma/client').PrismaClient) => Promise<T>} work
+   * @returns {Promise<T>}
+   */
+  async function withPrisma(work) {
+    const { PrismaClient } = require('@prisma/client')
+    const prisma = new PrismaClient({ datasourceUrl: database.href })
+    try {
+      return await work(prisma)
+    } finally {
+      await prisma.$disconnect()
+    }
+  }
 
   return {
-    async seedShoes() {
-      const rows = await owned(
-        `UPDATE "GarmentItem" SET category='shoes'
-        WHERE id=(SELECT id FROM "GarmentItem" WHERE user_id=$1 AND category='accessory'
-          AND material='cotton' AND upload_status='ready' ORDER BY id LIMIT 1) RETURNING id`,
-        [account.appUserId]
+    directory,
+    apiBaseUrl: `http://127.0.0.1:${manifest.apiPort}`,
+    auth,
+    withPrisma,
+    /**
+     * The Auth sessions of a member, oldest first. Throws unless the Auth user, its address and
+     * the app user still belong together.
+     * @param {{ authUserId: string, email: string, userId: string }} member
+     * @returns {Promise<{ id: string, createdAt: number }[]>}
+     */
+    async sessions(member) {
+      const users = await supabase(
+        `SELECT email, raw_app_meta_data->>'app_user_id' AS app_user_id
+         FROM auth.users WHERE id = $1`,
+        [member.authUserId]
       )
-      if (rows.length !== 1) throw new Error('missing_garment')
-      return rows[0].id
-    },
-    async material(id, expected) {
-      const rows = await owned(
-        'SELECT id, material FROM "GarmentItem" WHERE user_id=$1 AND category=$2',
-        [account.appUserId, 'shoes']
-      )
-      if (rows.length !== 1 || rows[0].id !== id || rows[0].material !== expected)
-        throw new Error('material_mismatch')
-    },
-    async session(since) {
-      const rows = await query(
-        localDatabaseUrl(),
-        `SELECT s.created_at FROM auth.sessions s
-        JOIN auth.users u ON u.id=s.user_id WHERE u.id=$1 AND u.email=$2
-        AND u.raw_app_meta_data->>'app_user_id'=$3`,
-        [account.authUserId, account.email, account.appUserId]
-      )
-      if (!since) {
-        if (rows.length) throw new Error('stale_session')
-        return
-      }
-      const seen = read('auth-observations').filter(
-        (row) => row.at >= since && row.status === 200
+      const bound = await withPrisma((prisma) =>
+        prisma.user.findMany({
+          where: { auth_user_id: member.authUserId },
+          select: { id: true, email: true },
+        })
       )
       if (
-        rows.length !== 1 ||
-        rows[0].created_at.getTime() < since ||
-        !seen.some(
-          (row) => row.path === '/auth/v1/otp' && row.mode === 'owned-admin-generateLink'
-        ) ||
-        !seen.some(
-          (row) => row.path === '/auth/v1/verify' && row.mode === 'real-local-auth'
-        )
+        users.length !== 1 ||
+        users[0].email !== member.email ||
+        (users[0].app_user_id ?? member.userId) !== member.userId ||
+        bound.length !== 1 ||
+        bound[0].id !== member.userId ||
+        bound[0].email !== member.email
       )
         throw new Error('identity_unproven')
-    },
-    async verifyCleanup() {
-      const leaks = await query(
-        localDatabaseUrl(),
-        `SELECT 1 FROM pg_database WHERE datname=$1
-        UNION ALL SELECT 1 FROM auth.users WHERE id=ANY($2::uuid[])
-        UNION ALL SELECT 1 FROM storage.objects WHERE name=ANY($3::text[])`,
-        [
-          manifest.database,
-          manifest.createdIdentities.map((row) => row.authUserId),
-          manifest.storageObjects.map((row) => row.objectPath),
-        ]
+      const rows = await supabase(
+        'SELECT id::text, created_at FROM auth.sessions WHERE user_id = $1 ORDER BY created_at',
+        [member.authUserId]
       )
-      if (leaks.length || !read('resources').cleanedAt) throw new Error('fixture_leak')
+      return rows.map((row) => ({ id: row.id, createdAt: row.created_at.getTime() }))
     },
+    /**
+     * The requests the auth proxy answered with 200 since a moment, as `path mode`.
+     * @returns {string[]}
+     */
+    authRequests: (since) =>
+      read('auth-observations')
+        .filter((row) => row.at >= since && row.status === 200)
+        .map((row) => `${row.path} ${row.mode}`),
+    /**
+     * The member's newest sign-in code since a moment, or undefined while none was issued.
+     * @returns {string | undefined}
+     */
+    signInCode(email, since) {
+      const code = path.join(read('auth-harness').otpDir, otpFileName(email))
+      return readCode(code, since)
+    },
+    databaseExists,
+    ...ownership({
+      authUsers,
+      files: storedFiles,
+      databaseExists,
+      withPrisma,
+      removeAuthUser: (id) => deleteAuthUser(auth(), id, { fetchImpl: cleanupFetch }),
+      removeFile,
+    }),
   }
 }

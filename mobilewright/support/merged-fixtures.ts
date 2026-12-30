@@ -1,58 +1,72 @@
 import { mergeTests, test as base } from '@playwright/test'
-import { expect, test as mobilewrightTest } from '@mobilewright/test'
-import {
-  apiRequest as rawApiRequest,
-  type ApiRequestParams,
-  type ApiRequestResponse,
-} from '@seontechnologies/playwright-utils/api-request'
+import { expect } from '@mobilewright/test'
 import { captureTestContext, log } from '@seontechnologies/playwright-utils/log'
 import { test as logFixture } from '@seontechnologies/playwright-utils/log/fixtures'
 import { test as recurseFixture } from '@seontechnologies/playwright-utils/recurse/fixtures'
-import { test as mobileRuntimeFixture } from './mobile-runtime-fixture'
+import { test as appFixture } from '../fixtures/app'
+import { test as evidenceFixture } from '../fixtures/evidence'
+import { test as memberFixture } from '../fixtures/member'
+import { signIn } from './actions/sign-in'
+import { nativeApiRequest, type NativeApiRequest } from './api-request'
 
-type NativeApiRequestParams = Omit<ApiRequestParams, 'request' | 'page' | 'uiMode'>
-type NativeApiRequestFn = <T = unknown>(
-  params: NativeApiRequestParams
-) => Promise<ApiRequestResponse<T>>
+interface Fixtures {
+  apiRequest: NativeApiRequest
+  /** Every test starts by reading the exact health status of the run's API. */
+  healthyApi: void
+  /** Adds a check that runs after the test, once the app is closed and before the member goes. */
+  beforeRemoval: (check: () => Promise<void>) => void
+  /** Signs the member in through the app. */
+  signIn: () => Promise<void>
+}
 
-// playwright-utils deviation: @seontechnologies/playwright-utils/api-request/fixtures requests
-// Playwright's browser `page` fixture for UI Mode rendering, which launches a browser context
-// and collides with @mobilewright/test's native `screen` fixture (`browser.newContext: screen.width`).
-// Wrapping the pure `apiRequest` function over `{ request, baseURL }` preserves full retry,
-// status/body parsing, and schema-validation capabilities with zero browser dependency.
-const nativeApiRequestFixture = base.extend<{ apiRequest: NativeApiRequestFn }>({
-  apiRequest: async ({ request, baseURL }, use) => {
-    await use((params) =>
-      rawApiRequest({
-        ...params,
-        request,
-        configBaseUrl: params.configBaseUrl ?? baseURL,
-        body: params.body ?? null,
-        uiMode: false,
+/**
+ * The one `test` every spec imports: Mobilewright's screen and device, playwright-utils, and this
+ * suite's member. The library's browser-only fixtures (network interception, error monitor and
+ * recorder, downloads) are left out, because native screens have no page.
+ */
+export const test = mergeTests(
+  base,
+  appFixture,
+  memberFixture,
+  recurseFixture,
+  logFixture,
+  evidenceFixture
+).extend<Fixtures>({
+  apiRequest: async ({ request, backend }, use) => {
+    await use(nativeApiRequest(request, backend.apiBaseUrl))
+  },
+  healthyApi: [
+    async ({ apiRequest }, use) => {
+      const { status } = await apiRequest({ method: 'GET', path: '/api/health' })
+      expect(status, 'health of the local API').toBe(200)
+      await use()
+    },
+    { auto: true },
+  ],
+  // It asks for the member, so Playwright ends it before the member is removed.
+  beforeRemoval: async ({ member, device, bundleId }, use, testInfo) => {
+    const checks: (() => Promise<void>)[] = []
+    await use((check) => checks.push(check))
+    if (testInfo.errors.length || !member || !bundleId) return
+    await device.terminateApp(bundleId)
+    for (const check of checks) await check()
+  },
+  signIn: async ({ screen, recurse, backend, member, platform, beforeRemoval }, use) => {
+    await use(() =>
+      signIn({
+        screen,
+        recurse,
+        backend,
+        member,
+        beforeRemoval,
+        platform: platform ?? 'android',
       })
     )
   },
 })
-
-// Single composed Mobilewright + playwright-utils test entry point.
-// playwright-utils deviation: browser-only fixtures (interceptNetworkCall, networkErrorMonitor,
-// networkRecorder, fileUtils downloads) are omitted because native mobile drivers have no browser
-// page/route context; runner-compatible utilities (apiRequest, recurse, log) are merged directly.
-export const test = mergeTests(
-  mobilewrightTest,
-  nativeApiRequestFixture,
-  recurseFixture,
-  logFixture,
-  mobileRuntimeFixture
-)
 
 test.beforeEach(({}, testInfo) => {
   captureTestContext(testInfo)
 })
 
 export { expect, log }
-export type {
-  GarmentMaterial,
-  MobilePlatform,
-  MobileRuntime,
-} from './mobile-runtime-fixture'

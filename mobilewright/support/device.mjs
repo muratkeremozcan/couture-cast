@@ -1,14 +1,15 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import {
   androidReversePorts,
   restoreAndroidReverse,
 } from '../../scripts/lib/story68-native-safety.mjs'
 import { stopIosDriver } from '../../scripts/ci/native-ios-maestro-driver.mjs'
-import { STORY68_AUTH_PROXY_PORT } from '../../scripts/lib/story68-public-build-env.mjs'
+import { hermesStrings } from '../../scripts/ci/standalone-app.mjs'
+import { DEVICE_PORTS } from './ports.mjs'
 
 export const bundle = 'com.couturecast.story68'
 export const digest = (bytes) => createHash('sha256').update(bytes).digest('hex')
@@ -23,19 +24,16 @@ const sim = (...args) => exec('xcrun', 'simctl', ...args)
 const plist = (file, key) => exec('/usr/libexec/PlistBuddy', '-c', 'Print :' + key, file)
 
 export function verifyArtifact({ bytes, hash, appId, debuggable, js, env }) {
-  if (
-    appId !== bundle ||
-    debuggable ||
-    !/^[a-f0-9]{64}$/.test(hash) ||
-    digest(bytes) !== hash
-  )
-    throw new Error('invalid_release')
+  if (!/^[a-f0-9]{64}$/.test(hash) || digest(bytes) !== hash)
+    throw new Error('app_hash_mismatch')
+  if (appId !== bundle || debuggable) throw new Error('invalid_release')
+  const strings = hermesStrings(js)
   for (const key of [
     'EXPO_PUBLIC_API_BASE_URL',
     'EXPO_PUBLIC_SUPABASE_URL',
     'EXPO_PUBLIC_SUPABASE_ANON_KEY',
   ]) {
-    if (!env[key] || !js.includes(env[key])) throw new Error('local_bundle_required')
+    if (!env[key] || !strings.has(env[key])) throw new Error('local_bundle_required')
   }
 }
 
@@ -48,7 +46,7 @@ export function waitButton(xml) {
   return [Math.round((left + right) / 2), Math.round((top + bottom) / 2)].map(String)
 }
 
-export function androidDevice(serial, apk, hash, env) {
+export function androidDevice(serial, apk, hash, env, host) {
   if (!/^emulator-\d{4}$/.test(serial)) throw new Error('emulator_required')
   const adb = (...args) => exec('adb', '-s', serial, ...args)
   const shell = (...args) => adb('shell', ...args)
@@ -100,7 +98,11 @@ export function androidDevice(serial, apk, hash, env) {
       return '' // The dialog can close or redraw during the read; the loop reads again.
     }
   }
-  const ports = androidReversePorts([4088, 8089, STORY68_AUTH_PROXY_PORT])
+  // The app calls its built-in ports; each leads to this run's own host port. Supabase serves the
+  // signed photo addresses, and every run shares it on one port.
+  const ports = androidReversePorts(Object.values(DEVICE_PORTS))
+  const hostPort = (port) =>
+    ({ [DEVICE_PORTS.api]: host.api, [DEVICE_PORTS.auth]: host.auth })[port] ?? port
   return {
     id,
     serial,
@@ -112,7 +114,19 @@ export function androidDevice(serial, apk, hash, env) {
         'animator_duration_scale',
       ])
         shell('settings', 'put', 'global', key, '0')
-      restoreAndroidReverse({ adb: 'adb', device: serial, ports })
+      restoreAndroidReverse({
+        adb: 'adb',
+        device: serial,
+        ports,
+        execute: (command, args, options) =>
+          spawnSync(
+            command,
+            args.includes('reverse')
+              ? [...args.slice(0, -1), `tcp:${hostPort(Number(args.at(-1).slice(4)))}`]
+              : args,
+            options
+          ),
+      })
       adb('install', '-r', apk)
       const installed = shell('pm', 'path', bundle).replace(/^package:/, '')
       if (

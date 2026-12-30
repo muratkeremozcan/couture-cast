@@ -28,6 +28,7 @@ import {
   readWorkspaceDependencies,
   selectLanes,
 } from './lanes.mjs'
+import { parse } from 'yaml'
 import { CENSUS_ROOTS, censusFiles } from './synthetic-account-census.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -297,6 +298,53 @@ test('a JavaScript-only mobile change or a package change wakes no Swift rules j
 })
 
 // Story 6.15 D15: the scan exports the whole app, so any mobile source can carry a Test Store key.
+// Lint runs on every pull request, and mobilewright.yml runs on every path of the folder. Its
+// Markdown is text like any other README, so it wakes no lane here, typecheck included.
+for (const [file, lanes] of [
+  ['mobilewright/run.mjs', ['typecheck']],
+  ['mobilewright/tests/navigation/sanity.spec.ts', ['typecheck']],
+  ['mobilewright/coverage/pending/CC-10.9.json', ['typecheck']],
+  ['mobilewright/package-lock.json', ['typecheck']],
+  ['mobilewright/README.md', []],
+])
+  test(`a pull request that changes only ${file} runs ${lanes[0] ?? 'nothing'} here`, () => {
+    assert.deepEqual(running([file]), lanes)
+  })
+
+// ESLint reads the types of `mobilewright/`, whose packages only its own install brings.
+for (const name of ['lint', 'lint:fix'])
+  test(`npm run ${name} installs the Mobilewright packages before ESLint reads the folder`, () => {
+    const { scripts } = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
+    const steps = scripts[name].split(' && ')
+    const eslint = steps.findIndex((step) => /^eslint .* mobilewright\b/.test(step))
+    const prepare = steps.indexOf('npm run prepare:mobilewright')
+    assert.ok(eslint > 0 && prepare >= 0 && prepare < eslint, scripts[name])
+  })
+
+test('the Mobilewright workflow runs for its whole folder, through ci.sh', () => {
+  const { on, jobs } = parse(
+    readFileSync(path.join(root, '.github/workflows/mobilewright.yml'), 'utf8')
+  )
+  assert.ok(on.pull_request.paths.includes('mobilewright/**'))
+  const scripts = Object.values(jobs)
+    .flatMap((job) => job.steps)
+    .map((step) => step.with?.script)
+  assert.ok(scripts.includes('bash mobilewright/ci.sh'))
+  const { scripts: npm } = JSON.parse(
+    readFileSync(path.join(root, 'package.json'), 'utf8')
+  )
+  const ci = readFileSync(path.join(root, 'mobilewright/ci.sh'), 'utf8')
+  assert.match(ci, /^npm run test:mobilewright:unit$/m)
+  assert.match(ci, /^node mobilewright\/run\.mjs "\$serial"/m)
+  for (const [test] of READ_IN_ITS_OWN_WORKFLOW)
+    assert.ok(
+      [`node ${test.replace('.test.', '.')} `, ` ${test} `].some((run) =>
+        npm['test:mobilewright:unit'].includes(run)
+      ),
+      test
+    )
+})
+
 test('any mobile source wakes the RevenueCat bundle scan', () => {
   for (const file of [
     'apps/mobile/src/lib/new-paywall.ts',
@@ -581,6 +629,14 @@ const NOT_READ = [
   ],
 ]
 
+// Files a test reads that a path-filtered workflow owns. That workflow applies the same rule to
+// them: `test:mobilewright:unit`, in mobilewright/ci.sh, runs the Maestro dispatch rule and the
+// standalone app's tests.
+const READ_IN_ITS_OWN_WORKFLOW = [
+  ['scripts/ci/maestro-dispatch-only.test.mjs', 'mobilewright/package.json'],
+  ['scripts/ci/standalone-app.test.mjs', 'mobilewright/ci.sh'],
+]
+
 test('every repository file a test or a module it imports names wakes the lanes that run that test', () => {
   const misses = []
   // This file names repository paths only as sample input to the lane map.
@@ -590,7 +646,12 @@ test('every repository file a test or a module it imports names wakes the lanes 
     const runners = runnersOf(file)
     if (runners.length === 0) continue
     for (const read of filesRead(file)) {
-      if (NOT_READ.some(([test, sample]) => test === file && sample === read)) continue
+      if (
+        [...NOT_READ, ...READ_IN_ITS_OWN_WORKFLOW].some(
+          ([test, sample]) => test === file && sample === read
+        )
+      )
+        continue
       const woken = classify(read, inputs).lanes
       const missing = runners.filter((id) => !woken.includes(id))
       if (missing.length > 0)

@@ -216,9 +216,10 @@ Use [sprint status](../implementation-artifacts/sprint-status.yaml) for
 story acceptance and the [deployment guide](deployment-guide.md) for the active deploy paths.
 
 - [Step 129](#step-129-delete-my-account) records CC-8.17, done in PR #387.
-- [Step 130](#step-130-native-tests-with-mobilewright) records the move of native tests from Maestro to Mobilewright.
-- [Step 132](#step-132-build-the-standalone-app-once) records one standalone app, built once and shared by every native test job.
   Members delete their account and their data from the app or the website.
+- [Step 130](#step-130-native-tests-with-mobilewright) records the move of native tests from Maestro to Mobilewright.
+- [Step 131](#step-131-shared-mobilewright-test-kit) records CC-10.1, the kit every ported spec uses.
+- [Step 132](#step-132-build-the-standalone-app-once) records one standalone app, built once and shared by every native test job.
 - [Step 128](#step-128-review-and-save-imported-pieces) records CC-9.2, done in PR #367.
   Members check imported pieces before any of them enters the closet.
 - [Step 127](#step-127-style-my-closet-from-a-plain-request) records CC-9.1, done in PR #366.
@@ -18510,22 +18511,85 @@ Story reference:
 Sequence to follow:
 
 1. Read the [Mobilewright README](../../mobilewright/README.md).
-2. Read `signin.spec.ts` beside the Maestro sign-in flows in `maestro/story65/`.
+2. Read `tests/auth/signin.spec.ts` beside the Maestro sign-in flows in `maestro/story65/`.
 3. Follow `run.mjs` from the private database to the cleanup check.
 
 Task owner map:
 
-- Specs: [signin.spec.ts](../../mobilewright/tests/signin.spec.ts).
+- Specs: [signin.spec.ts](../../mobilewright/tests/auth/signin.spec.ts).
 - Fixtures: [merged-fixtures.ts](../../mobilewright/support/merged-fixtures.ts).
 - Runner: [run.mjs](../../mobilewright/run.mjs).
 - CI: [mobilewright.yml](../../.github/workflows/mobilewright.yml).
 
 Tests that cover this step:
 
-- [signin.spec.ts](../../mobilewright/tests/signin.spec.ts) covers sign-in, navigation and a saved
-  garment edit.
+- [signin.spec.ts](../../mobilewright/tests/auth/signin.spec.ts) covers sign-in.
+- [sanity.spec.ts](../../mobilewright/tests/navigation/sanity.spec.ts) covers navigation after a
+  relaunch.
+- [garment-detail-tag-edit-flow.spec.ts](../../mobilewright/tests/wardrobe/garment-detail-tag-edit-flow.spec.ts)
+  covers a saved garment edit.
 - [device.test.mjs](../../mobilewright/support/device.test.mjs) covers the check that refuses a wrong or
   debug build.
+
+## Step 131: Shared Mobilewright test kit
+
+User/business impact:
+
+Several stories can port native tests at once. Each test has its own member, so one test cannot
+break the next.
+
+Key takeaways:
+
+- Create the test's data in a fixture and delete it in the same fixture. Then check that it is gone,
+  because a cleanup that fails quietly fills a shared database.
+- List a new account before you create it, and each file as soon as its path is known. A run that dies
+  in between can still find them, and one cleanup and one leak check can read the same list.
+- Compare the tests that ran with the tests that were selected. An exit code of zero cannot show a
+  test that never started.
+- Seed from one module when two runners need the same member.
+- Look for hidden sharing before you run two suites side by side. Host ports were easy to see. The
+  driver's own server was not, and the first run to end would have stopped it for the other.
+- Force a rare dialog on purpose to prove the code that answers it.
+
+Story/Task mapping:
+
+Epic 10, story CC-10.1.
+
+Story reference:
+
+[Migration plan, CC-10.1](../planning-artifacts/mobilewright-migration-plan.md#cc-101-shared-mobilewright-test-kit).
+
+Sequence to follow:
+
+1. Read "Write a spec" in the [Mobilewright README](../../mobilewright/README.md).
+2. Read `sanity.spec.ts`, then the `member` fixture it asks for.
+3. Follow `createMobileE2EMember` in the shared module, and see where `run-maestro.mjs` calls it.
+4. Run `npm run test:mobilewright:unit`, then break a `replaces` annotation and run it again.
+
+Task owner map:
+
+- Member: [member.ts](../../mobilewright/fixtures/member.ts) and
+  [mobile-e2e-identity.mjs](../../scripts/lib/mobile-e2e-identity.mjs).
+- Backend and ports: [local-backend.mjs](../../mobilewright/support/local-backend.mjs) and
+  [ports.mjs](../../mobilewright/support/ports.mjs).
+- Driver: [driver.mjs](../../mobilewright/support/os/driver.mjs).
+- Owned resources: [owned.mjs](../../mobilewright/support/owned.mjs) lists them, and
+  [ownership.mjs](../../mobilewright/support/ownership.mjs) deletes them and searches for leftovers.
+- Selected tests: [tests.mjs](../../mobilewright/support/tests.mjs).
+- Coverage: [check.mjs](../../mobilewright/coverage/check.mjs).
+
+Tests that cover this step:
+
+- [sanity.spec.ts](../../mobilewright/tests/navigation/sanity.spec.ts) uses the member and the shared
+  actions on a device.
+- [mobile-e2e-identity.test.mjs](../../scripts/lib/mobile-e2e-identity.test.mjs) covers a seed that
+  fails halfway.
+- [member.test.mjs](../../mobilewright/support/member.test.mjs) covers what a test leaves behind.
+- [tests.test.mjs](../../mobilewright/support/tests.test.mjs) covers a run that skips a selected test.
+- [check.test.mjs](../../mobilewright/coverage/check.test.mjs) covers unmapped, duplicate and missing
+  flows.
+- [driver.test.mjs](../../mobilewright/support/os/driver.test.mjs) covers which dialogs are answered.
+- [ports.test.mjs](../../mobilewright/support/ports.test.mjs) covers ports for runs side by side.
 
 ## Step 132: Build the standalone app once
 

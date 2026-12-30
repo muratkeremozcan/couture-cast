@@ -30,7 +30,7 @@
 # - Dev moves story to 'review', SM/Code-Review validates, then Dev moves to 'done'
 
 generated: 2026-07-07
-last_updated: 2026-12-29
+last_updated: 2026-12-30
 project: couture-cast
 project_key: couture-cast
 tracking_system: file-system
@@ -198,12 +198,12 @@ development_status:
   # Created 2026-12-29 after the pilot; context, waves and file ownership in
   # _bmad-output/planning-artifacts/mobilewright-migration-plan.md.
   # Only the coordinator edits these lines while stories run in parallel.
-  epic-10: contexted
-  10-1-shared-mobilewright-test-kit: backlog
-  10-2-build-standalone-app-once: backlog
-  10-3-real-sign-in-and-first-launch: backlog
-  10-4-permissions-location-photos-links: backlog
-  10-5-mobilewright-ios-hosted-proof: backlog
+  epic-10: in-progress
+  10-1-shared-mobilewright-test-kit: done
+  10-2-build-standalone-app-once: done
+  10-3-real-sign-in-and-first-launch: in-progress
+  10-4-permissions-location-photos-links: in-progress
+  10-5-mobilewright-ios-hosted-proof: in-progress
   10-6-debug-client-share-sheet-image-export: backlog
   10-7-small-phone-visual-snapshots: backlog
   10-8-sharded-mobilewright-lane: backlog

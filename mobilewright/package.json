@@ -4,6 +4,7 @@
   "type": "module",
   "devDependencies": {
     "@mobilewright/cli": "1.6.0",
+    "@mobilewright/driver-mobilecli": "1.6.0",
     "@mobilewright/mcp": "1.6.0",
     "@mobilewright/test": "1.6.0",
     "@playwright/test": "1.64.1",

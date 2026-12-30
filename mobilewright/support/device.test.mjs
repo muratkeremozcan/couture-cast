@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { bundle, digest, verifyArtifact, waitButton } from './device.mjs'
+import { hermesBundle } from './hermes-bundle.fixture.mjs'
 
 const validEnv = {
   EXPO_PUBLIC_API_BASE_URL: 'http://127.0.0.1:4088',
   EXPO_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:23068',
   EXPO_PUBLIC_SUPABASE_ANON_KEY: 'local-anon-key',
 }
-const validJs = Buffer.from(Object.values(validEnv).join(' '), 'utf8')
+
+const validJs = hermesBundle(['first', ...Object.values(validEnv), '0last'])
 const validBytes = Buffer.from('standalone-release-binary', 'utf8')
 const validHash = digest(validBytes)
 
@@ -60,7 +62,7 @@ describe('verifyArtifact fail-closed negative controls', () => {
           js: validJs,
           env: validEnv,
         }),
-      /invalid_release/
+      /app_hash_mismatch/
     )
     assert.throws(
       () =>
@@ -69,13 +71,31 @@ describe('verifyArtifact fail-closed negative controls', () => {
           hash: validHash,
           appId: bundle,
           debuggable: false,
-          js: Buffer.from('https://prod.example.com', 'utf8'),
+          js: hermesBundle(['https://prod.example.com']),
           env: validEnv,
         }),
       /local_bundle_required/
     )
   })
 })
+
+for (const key of ['EXPO_PUBLIC_API_BASE_URL', 'EXPO_PUBLIC_SUPABASE_URL'])
+  test(`rejects a bundle whose ${key} only starts like the local one`, () => {
+    // Port 4088 is also the start of 40880.
+    const env = { ...validEnv, [key]: `${validEnv[key]}0` }
+    assert.throws(
+      () =>
+        verifyArtifact({
+          bytes: validBytes,
+          hash: validHash,
+          appId: bundle,
+          debuggable: false,
+          js: hermesBundle(Object.values(env)),
+          env: validEnv,
+        }),
+      /local_bundle_required/
+    )
+  })
 
 test('finds Wait on a not-responding dialog and leaves other dialogs alone', () => {
   const button = (id, bounds) =>

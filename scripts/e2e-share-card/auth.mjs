@@ -26,7 +26,8 @@ try {
     supabaseUrl: env.SUPABASE_URL,
     serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
     webOrigin: 'http://127.0.0.1:3088',
-    port: STORY68_AUTH_PROXY_PORT,
+    // Written by prepare.mjs; a run beside another one listens on its own host port.
+    port: Number(process.env.CC68_AUTH_PROXY_PORT ?? STORY68_AUTH_PROXY_PORT),
     ...(fixture
       ? {
           // The OTP intercept uses the Auth Admin API and must enforce the same admission.

@@ -18,21 +18,58 @@ async function resolveOwnedAuthId(admin, identity) {
   }
   throw new Error('owned_identity_lookup_exhausted')
 }
-async function removeOwnedIdentities(admin, directory) {
-  const file = path.join(directory, 'created-identities.json')
-  const identities = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file)) : []
-  for (const identity of identities) {
-    // The legacy `@example.test` shape stays accepted so an interrupted pre-CC-8.6 run cleans up.
-    if (!isRecordedRealSessionEmail(identity.email))
-      throw new Error('owned_identity_required')
-    const id = await resolveOwnedAuthId(admin, identity)
-    if (id) {
-      const result = await admin.auth.admin.deleteUser(id)
-      if (result.error) throw result.error
-    }
+async function removeOwnedIdentity(admin, identity) {
+  // The legacy `@example.test` shape stays accepted so an interrupted pre-CC-8.6 run cleans up.
+  if (!isRecordedRealSessionEmail(identity.email))
+    throw new Error('owned_identity_required')
+  const id = await resolveOwnedAuthId(admin, identity)
+  if (!id) return
+  const result = await admin.auth.admin.deleteUser(id)
+  // A run interrupted after this step finds the user already gone.
+  if (result.error && result.error.status !== 404) throw result.error
+}
+
+async function removeOwnedObject(admin, resources, object) {
+  const communityImage =
+    object.bucket === 'community-images' &&
+    /^community\/cc68-native-[a-f0-9-]+\/[a-f0-9-]+\.png$/.test(object.objectPath)
+  const wardrobeImage =
+    object.bucket === 'wardrobe-images' &&
+    /^wardrobe\/cc68-native-[a-f0-9-]+\/[a-f0-9-]+\.png$/.test(object.objectPath) &&
+    resources.createdIdentities.some(({ appUserId }) =>
+      object.objectPath.startsWith(`wardrobe/${appUserId}/`)
+    )
+  if (!communityImage && !wardrobeImage) throw new Error('owned_object_required')
+  const result = await admin.storage.from(object.bucket).remove([object.objectPath])
+  if (result.error) throw result.error
+}
+
+function ownedAdmin(directory) {
+  const envFile = path.join(directory, 'owned-env.json')
+  if (!fs.existsSync(envFile)) return null
+  const env = JSON.parse(fs.readFileSync(envFile))
+  if (new URL(env.SUPABASE_URL).hostname !== '127.0.0.1')
+    throw new Error('loopback_required')
+  return createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  })
+}
+
+async function dropOwnedDatabase(name) {
+  const db = new pg.Client({ connectionString: localDatabaseUrl() })
+  await db.connect()
+  try {
+    await db.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`)
+  } finally {
+    await db.end()
   }
 }
 
+/**
+ * Removes everything the run recorded. Each resource is tried on its own, so one that cannot be
+ * removed leaves none of the others behind. Any failure is thrown at the end, and the run stays
+ * marked as not cleaned.
+ */
 export async function cleanup(directory) {
   const resourceFile = path.join(directory, 'resources.json')
   if (!fs.existsSync(resourceFile)) return
@@ -42,43 +79,39 @@ export async function cleanup(directory) {
     !/^tea_community_[a-f0-9]{32}$/.test(resources.database)
   )
     throw new Error('owned_runtime_required')
-  const envFile = path.join(directory, 'owned-env.json')
-  if (fs.existsSync(envFile)) {
-    const env = JSON.parse(fs.readFileSync(envFile))
-    if (new URL(env.SUPABASE_URL).hostname !== '127.0.0.1')
-      throw new Error('loopback_required')
-    const admin = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    })
-    for (const object of resources.storageObjects) {
-      const communityImage =
-        object.bucket === 'community-images' &&
-        /^community\/cc68-native-[a-f0-9-]+\/[a-f0-9-]+\.png$/.test(object.objectPath)
-      const wardrobeImage =
-        object.bucket === 'wardrobe-images' &&
-        /^wardrobe\/cc68-native-[a-f0-9-]+\/[a-f0-9-]+\.png$/.test(object.objectPath) &&
-        resources.createdIdentities.some(({ appUserId }) =>
-          object.objectPath.startsWith(`wardrobe/${appUserId}/`)
-        )
-      if (!communityImage && !wardrobeImage) throw new Error('owned_object_required')
-      const result = await admin.storage.from(object.bucket).remove([object.objectPath])
-      if (result.error) throw result.error
+  const admin = ownedAdmin(directory)
+  const identityFile = path.join(directory, 'created-identities.json')
+  const identities = fs.existsSync(identityFile)
+    ? JSON.parse(fs.readFileSync(identityFile))
+    : []
+  const steps = [
+    ...(admin
+      ? [
+          ...resources.storageObjects.map(
+            (object) => () => removeOwnedObject(admin, resources, object)
+          ),
+          ...identities.map((identity) => () => removeOwnedIdentity(admin, identity)),
+        ]
+      : []),
+    () => {
+      // A lane that provided REDIS_URL left no container recorded: nothing to remove.
+      const redisContainer = ownedRedisContainer(resources)
+      if (redisContainer)
+        execFileSync('docker', ['rm', '-f', redisContainer], { stdio: 'ignore' })
+    },
+    () => dropOwnedDatabase(resources.database),
+  ]
+  const errors = []
+  for (const step of steps) {
+    try {
+      await step()
+    } catch (error) {
+      errors.push(error)
     }
-    await removeOwnedIdentities(admin, directory)
   }
-  // A lane that provided REDIS_URL left no container recorded: nothing to remove.
-  const redisContainer = ownedRedisContainer(resources)
-  if (redisContainer)
-    execFileSync('docker', ['rm', '-f', redisContainer], { stdio: 'ignore' })
-  const db = new pg.Client({
-    connectionString: localDatabaseUrl(),
-  })
-  await db.connect()
-  try {
-    await db.query(`DROP DATABASE IF EXISTS "${resources.database}" WITH (FORCE)`)
-  } finally {
-    await db.end()
-  }
+  if (errors.length === 1) throw errors[0]
+  if (errors.length)
+    throw new AggregateError(errors, errors.map((error) => error.message).join('; '))
   resources.cleanedAt = new Date().toISOString()
   fs.writeFileSync(resourceFile, JSON.stringify(resources, null, 2) + '\n', {
     mode: 0o600,

@@ -112,10 +112,10 @@ const MOBILE_READ_BY_WEB_AND_PACKAGE_TESTS = [
 ]
 
 /**
- * Paths a path-filtered workflow owns (k6-smoke-prs.yml runs k6/** itself), so they wake only
- * typecheck here.
+ * Paths a path-filtered workflow owns (k6-smoke-prs.yml runs k6/** and mobilewright.yml runs
+ * mobilewright/**), so they wake only typecheck here.
  */
-export const OWNED_BY_PATH_FILTERS = ['k6/**']
+export const OWNED_BY_PATH_FILTERS = ['k6/**', 'mobilewright/**']
 
 /**
  * The lanes. `workflow` and `jobs` name what each one gates; `inputs` are globs, a leading `!`
