@@ -125,6 +125,8 @@ describe('an automatic trigger on a committed Maestro job is refused', () => {
 
 /** A module that starts a flow. */
 const runner = "run('maestro', ['test', flow])\n"
+/** A package.json with these scripts. */
+const manifest = (scripts) => JSON.stringify({ scripts })
 /** A composite action with one step that runs `run`. */
 const action = (run) => `runs:\n  steps:\n    - run: ${run}\n`
 /** A step named Journeys that runs `run`, or whatever `rest` says. */
@@ -194,16 +196,32 @@ describe('a job that reaches Maestro without naming it is refused', () => {
       `the ${hook} hook of an npm script`,
       journeys('npm run journeys'),
       {
-        'package.json': JSON.stringify({
-          scripts: {
-            journeys: 'node --version',
-            [`${hook}journeys`]: 'node scripts/planted/b.mjs',
-          },
+        'package.json': manifest({
+          journeys: 'node --version',
+          [`${hook}journeys`]: 'node scripts/planted/b.mjs',
         }),
         'scripts/planted/b.mjs': runner,
       },
       /through node scripts\/planted\/b\.mjs > scripts\/planted\/b\.mjs,/,
     ]),
+    [
+      'a hook of a script that gets --ignore-scripts as its own argument',
+      journeys('npm run journeys -- --ignore-scripts'),
+      {
+        'package.json': manifest({
+          journeys: 'node --version',
+          prejourneys: 'node scripts/planted/b.mjs',
+        }),
+        'scripts/planted/b.mjs': runner,
+      },
+      /through node scripts\/planted\/b\.mjs > scripts\/planted\/b\.mjs,/,
+    ],
+    [
+      'an npm script named after the double dash',
+      journeys('npm run -- test:mobile:e2e:android'),
+      {},
+      /through npm run maestro:install/,
+    ],
     ...['"', "'"].map((quote) => [
       `an npm script named inside ${quote}`,
       journeys(`npm run ${quote}test:mobile:e2e:android${quote}`),
@@ -302,8 +320,19 @@ describe('steps that name Maestro and never use it are allowed', () => {
       'an npm hook that --ignore-scripts turns off',
       { run: 'npm run check --ignore-scripts' },
       {
-        'package.json': JSON.stringify({
-          scripts: { check: 'node --version', precheck: 'npm run maestro:install' },
+        'package.json': manifest({
+          check: 'node --version',
+          precheck: 'npm run maestro:install',
+        }),
+      },
+    ],
+    [
+      'a script argument that is also the name of a script',
+      { run: 'npm run check -- journeys' },
+      {
+        'package.json': manifest({
+          check: 'node --version',
+          journeys: 'npm run maestro:install',
         }),
       },
     ],

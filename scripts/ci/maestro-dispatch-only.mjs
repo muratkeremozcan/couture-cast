@@ -161,12 +161,17 @@ function referencedFiles(text, base, repo) {
 
 /**
  * The npm scripts a text runs, from every package.json that defines the name. npm also runs the
- * script's pre and post hooks unless `--ignore-scripts` turns them off.
+ * script's pre and post hooks unless `--ignore-scripts` turns them off. Words after `--` are the
+ * script's own arguments, except the first one when no script is named before it.
  */
 function npmScripts(text, repo) {
   return [...text.matchAll(/\bnpm\s+([^\n;&|]*)/g)].flatMap(([, rest]) => {
-    const words = rest.split(/\s+/).map((word) => word.replace(/^(['"])(.*)\1$/, '$2'))
-    const hooks = !words.some((word) => /^--ignore-scripts(?:=true)?$/.test(word))
+    const all = rest.split(/\s+/).map((word) => word.replace(/^(['"])(.*)\1$/, '$2'))
+    const end = all.includes('--') ? all.indexOf('--') : all.length
+    const options = all.slice(0, end)
+    const named = options.some((word) => repo.scripts.has(word))
+    const words = named ? options : [...options, ...all.slice(end + 1, end + 2)]
+    const hooks = !options.some((word) => /^--ignore-scripts(?:=true)?$/.test(word))
     return words.flatMap((word) => {
       const own = repo.scripts.get(word) ?? []
       if (!hooks) return own
