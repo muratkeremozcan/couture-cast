@@ -448,8 +448,8 @@ describe('deployment workflows', () => {
     // Step 115). actions-cache-refresh.yml adds Story CC-8.15's Monday refresh of main's Supabase
     // image cache (learning path Step 118).
     // The garment tagging model job starts it for the constrained Linux worker proof.
-    // mobilewright.yml starts it in its app build and its Android specs (learning path Step 130).
-    expect(startingJobs).toBe(24)
+    // mobilewright.yml starts it in its Android specs (learning path Step 130).
+    expect(startingJobs).toBe(23)
   })
 
   it('the burn-in fans out across planned shards that each fit the 20-minute PR job limit', () => {

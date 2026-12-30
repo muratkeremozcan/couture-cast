@@ -1,6 +1,11 @@
 #!/usr/bin/env node
+// Learning path Step 132: Build the standalone app once.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-132-build-the-standalone-app-once
 /**
- * The cache key of the Story 6.8 native development client.
+ * The cache keys of the two native builds: the Story 6.8 development client, and the Release shell
+ * of the standalone Mobilewright app (resolveReleaseShellKey, printed by
+ * scripts/ci/standalone-app.mjs). The shell's JavaScript is replaced in every run, so its binary
+ * depends on native inputs too. Its key adds the shell's own build file, switches and architecture.
  *
  * Every lane used to build the same Debug development client on every run: 15 minutes on iOS and 8
  * to 10 minutes in each of the Android jobs (main run 41246754892). The development client loads
@@ -80,6 +85,31 @@ export const PLUGIN_PACKAGE_FILES = Object.freeze([
 
 export const PLATFORMS = Object.freeze(['ios', 'android'])
 
+/** The files that decide the Release shell, beyond what the fingerprint sees. */
+export const RELEASE_SHELL_BUILD_FILES = Object.freeze([
+  ...HARNESS_BUILD_FILES,
+  'scripts/ci/standalone-app.mjs',
+  // The Gradle properties and SDK packages CI builds with.
+  '.github/actions/standalone-app/action.yml',
+  'scripts/ci/android-sdk-install.sh',
+  'scripts/ci/android-gradle-sdk-packages.mjs',
+])
+
+/**
+ * The switches of the standalone build, on top of story68PublicBuildEnv: loopback traffic in a
+ * Release build, the text layout probe, and the analytics diagnostics the analytics flow reads.
+ * The last two keep every .env file of a developer's checkout out of the app.
+ */
+export const RELEASE_SHELL_SWITCHES = Object.freeze({
+  EAS_BUILD_PROFILE: 'cc68-release-proof',
+  CC68_RELEASE_PROOF_LOOPBACK: '1',
+  COUTURE_TEXT_LAYOUT_PROBE: '1',
+  EXPO_PUBLIC_MOBILE_ANALYTICS_DIAGNOSTICS: '1',
+  NODE_ENV: 'production',
+  EXPO_NO_DOTENV: '1',
+  COUTURE_CONFIG_NO_ENV_FILES: '1',
+})
+
 function command(binary, args) {
   const result = spawnSync(binary, args, { encoding: 'utf8' })
   if (result.status !== 0) throw new Error(`native_build_toolchain_unreadable:${binary}`)
@@ -107,13 +137,23 @@ export function toolchain(platform, read = command, arch = process.arch) {
 
 const sha256 = (value) => createHash('sha256').update(value).digest('hex')
 
-/** The key from the fingerprint hash, the harness file contents and the toolchain. */
-export function cacheKey({ platform, fingerprint, harnessFiles, tools }) {
+/**
+ * The key from the fingerprint hash, the harness file contents and the toolchain. `build` holds what
+ * else the family's build depends on, and is absent for the development client.
+ */
+export function cacheKey({
+  platform,
+  fingerprint,
+  harnessFiles,
+  tools,
+  build,
+  prefix = `cc68-native-${platform}-`,
+}) {
   if (!PLATFORMS.includes(platform)) throw new Error('native_build_platform_required')
   if (!/^[a-f0-9]{40}$/.test(String(fingerprint)))
     throw new Error('native_build_fingerprint_required')
-  const inputs = JSON.stringify({ fingerprint, harnessFiles, tools })
-  return `cc68-native-${platform}-${CACHE_VERSION}-${sha256(inputs).slice(0, 40)}`
+  const inputs = JSON.stringify({ fingerprint, harnessFiles, tools, build })
+  return `${prefix}${CACHE_VERSION}-${sha256(inputs).slice(0, 40)}`
 }
 
 /** @expo/fingerprint, resolved through the installed expo package that pins it. */
@@ -129,9 +169,13 @@ export function expoFingerprint() {
  * that environment (the isolated app name, scheme and bundle id come from it), and the config
  * loader inherits process.env, so the build environment is applied here with the given anon key.
  */
-export async function fingerprintOf(platform, anonKey = 'cc68-fingerprint-placeholder') {
+export async function fingerprintOf(
+  platform,
+  anonKey = 'cc68-fingerprint-placeholder',
+  switches = {}
+) {
   const { createFingerprintAsync, SourceSkips } = expoFingerprint()
-  Object.assign(process.env, story68RuntimePublicBuildEnv(process.env, anonKey))
+  Object.assign(process.env, story68RuntimePublicBuildEnv(process.env, anonKey), switches)
   return createFingerprintAsync(mobileRoot, {
     platforms: [platform],
     sourceSkips: SourceSkips.ExpoConfigExtraSection,
@@ -161,7 +205,7 @@ export async function fingerprintOf(platform, anonKey = 'cc68-fingerprint-placeh
 }
 
 /** Each generator package's version, resolved through expo first and then the app. */
-export function generatorVersions() {
+export function generatorVersions(readFile = fs.readFileSync) {
   const resolver = createRequire(import.meta.url)
   const expoDirectory = path.dirname(
     resolver.resolve('expo/package.json', { paths: [mobileRoot] })
@@ -170,7 +214,7 @@ export function generatorVersions() {
     PROJECT_GENERATOR_PACKAGES.map((name) => [
       name,
       JSON.parse(
-        fs.readFileSync(
+        readFile(
           resolver.resolve(`${name}/package.json`, {
             paths: [expoDirectory, mobileRoot],
           }),
@@ -181,15 +225,42 @@ export function generatorVersions() {
   )
 }
 
+const fileHashes = (files, readFile = fs.readFileSync) =>
+  Object.fromEntries(files.map((file) => [file, sha256(readFile(path.join(root, file)))]))
+
+/**
+ * The key of the standalone app's Release shell for one architecture. The tests replace one reader at
+ * a time to change one input: a command's output, a file's content, or the project fingerprint.
+ */
+export async function resolveReleaseShellKey(
+  platform,
+  arch,
+  { read = command, readFile = fs.readFileSync, fingerprintFor = fingerprintOf } = {}
+) {
+  if (!PLATFORMS.includes(platform)) throw new Error('native_build_platform_required')
+  const fingerprint = await fingerprintFor(platform, undefined, RELEASE_SHELL_SWITCHES)
+  const tools = {
+    ...toolchain(platform, read),
+    generators: generatorVersions(readFile),
+  }
+  return {
+    key: cacheKey({
+      prefix: `cc68-release-shell-${platform}-`,
+      platform,
+      fingerprint: fingerprint.hash,
+      harnessFiles: fileHashes(RELEASE_SHELL_BUILD_FILES, readFile),
+      tools,
+      build: { arch, switches: RELEASE_SHELL_SWITCHES },
+    }),
+    fingerprint: fingerprint.hash,
+    tools,
+  }
+}
+
 export async function resolveCacheKey(platform, read = command) {
   if (!PLATFORMS.includes(platform)) throw new Error('native_build_platform_required')
   const fingerprint = await fingerprintOf(platform)
-  const harnessFiles = Object.fromEntries(
-    HARNESS_BUILD_FILES.map((file) => [
-      file,
-      sha256(fs.readFileSync(path.join(root, file))),
-    ])
-  )
+  const harnessFiles = fileHashes(HARNESS_BUILD_FILES)
   const tools = { ...toolchain(platform, read), generators: generatorVersions() }
   return {
     key: cacheKey({ platform, fingerprint: fingerprint.hash, harnessFiles, tools }),

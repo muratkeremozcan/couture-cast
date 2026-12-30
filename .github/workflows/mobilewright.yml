@@ -2,17 +2,41 @@
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 # Learning path Step 130: Native tests with Mobilewright.
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-130-native-tests-with-mobilewright
-# Runs the Mobilewright specs on a standalone Android build. The Maestro suite runs by hand only.
+# Learning path Step 132: Build the standalone app once.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-132-build-the-standalone-app-once
+# Runs the Mobilewright specs on a standalone Android build. The `app` job prepares one signed file,
+# with the native code from the cache when it can, and every device job checks and installs that file.
+# The nightly run builds the native code from scratch, compares it with the cached copy, proves that a
+# changed screen text reaches a reused app, and keeps main's cache entry in place for pull requests.
+# The Maestro suite runs by hand only.
 name: Mobilewright
 
 on:
   workflow_dispatch:
+    inputs:
+      from-scratch:
+        description: Build the native code even when the cache holds it, and compare the two
+        type: boolean
+        default: false
+      app-only:
+        description: Prepare the app and skip the device job, to time the app job
+        type: boolean
+        default: false
+  schedule:
+    - cron: '27 5 * * *'
   pull_request:
     # The three retry paths are required of every path-filtered workflow that runs Gradle
     # (scripts/ci/gradle-unwrapped.test.mjs).
     paths:
       - mobilewright/**
       - .github/workflows/mobilewright.yml
+      - .github/actions/standalone-app/**
+      - scripts/ci/standalone-app.mjs
+      - scripts/ci/native-build-cache.mjs
+      - scripts/ci/native-ios-app-secret-scan.mjs
+      - scripts/lib/mobile-e2e-identity.mjs
+      - scripts/lib/mobile-e2e-flow-state.mjs
+      - scripts/e2e-share-card/**
       - scripts/ci/gradle-resolution-retry.mjs
       - scripts/lib/transient-resolution-retry.cjs
       - scripts/ci/gradle/**
@@ -20,105 +44,59 @@ on:
 permissions:
   contents: read
 
+# A new push replaces a pull request's run. Manual and nightly runs each stand alone.
 concurrency:
-  group: mobilewright-${{ github.ref }}
+  group: mobilewright-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
-  build-android:
-    name: Build standalone Android release APK
+  app:
+    name: Prepare the standalone Android app
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      PLAYWRIGHT_SKIP_DB_RESET: 'true'
-      STORY68_NATIVE_TEST_BUILD: '1'
-      COUTURE_TEXT_LAYOUT_PROBE: '1'
-      CC68_RELEASE_PROOF_LOOPBACK: '1'
-      EAS_BUILD_PROFILE: cc68-release-proof
-      EXPO_NO_DOTENV: '1'
+    outputs:
+      sha256: ${{ steps.app.outputs.sha256 }}
+    steps:
+      - name: Note the start
+        run: echo "APP_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        uses: ./.github/actions/install
+      - name: Prepare the app
+        id: app
+        uses: ./.github/actions/standalone-app
+        with:
+          from-scratch: ${{ github.event_name == 'schedule' || inputs.from-scratch == true }}
+      # `standalone-app.mjs timing` counts the jobs in which this step ran, and only those. The limit is
+      # 6 minutes at p95, from the first step to the last.
+      - name: Report the time with a reused shell
+        if: steps.app.outputs.reused-shell == 'true'
+        run: echo "::notice title=App job with a reused shell::$(( $(date +%s) - APP_JOB_STARTED )) s of 360 s"
+      - name: Report the time with a full native build
+        if: steps.app.outputs.reused-shell != 'true'
+        run: echo "::notice title=App job with a full native build::$(( $(date +%s) - APP_JOB_STARTED )) s"
+
+  prove-reuse:
+    name: Changed screen text reaches the reused app
+    needs: app
+    if: ${{ github.event_name == 'schedule' || inputs.from-scratch == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/configure-ci-supabase-ports
-      - uses: ./.github/actions/free-runner-disk
-      - name: Preload the Supabase images
-        uses: ./.github/actions/preload-supabase-images
       - name: Install dependencies
-        id: install
         uses: ./.github/actions/install
-      - name: Setup Java
-        uses: actions/setup-java@v4
+      - name: Prepare the app from the cached shell
+        uses: ./.github/actions/standalone-app
         with:
-          distribution: temurin
-          java-version: '21'
-      - name: Size the Gradle daemon
-        run: |
-          mkdir -p ~/.gradle
-          echo 'org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8' >> ~/.gradle/gradle.properties
-      - name: Setup Android SDK
-        id: android_sdk
-        uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-      - name: Install the Android SDK packages Gradle builds with
-        id: android_sdk_packages
-        timeout-minutes: 8
-        run: bash scripts/ci/android-sdk-install.sh --gradle
-      - name: Restore Gradle cache read-only
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          cache-read-only: true
-      - name: Start local Supabase to obtain canonical local anon key
-        id: supabase
-        timeout-minutes: 10
-        uses: ./.github/actions/start-local-supabase
-        with:
-          save-image-cache: false
-      - name: Upload failed Supabase start log
-        if: ${{ !cancelled() && steps.supabase.outcome == 'failure' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: mobilewright-build-supabase-start-log-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/supabase-start/start.log
-          retention-days: 7
-          if-no-files-found: ignore
-      - name: Stop the Supabase containers a failed start left
-        if: ${{ always() && steps.supabase.outcome == 'failure' }}
-        timeout-minutes: 2
-        run: timeout --kill-after=10 90 npx supabase stop --no-backup
-      - name: Build packages and Story 6.8 Release APK (x86_64)
-        run: |
-          set -euo pipefail
-          npm run db:generate
-          npm run build:packages
-          npm run build --workspace api
-          HARNESS="$RUNNER_TEMP/mw-build-runtime"
-          mkdir -p "$HARNESS"
-          export CC68_HARNESS_DIR="$HARNESS"
-          trap 'node scripts/e2e-share-card/cleanup.mjs || true' EXIT
-          node scripts/e2e-share-card/prepare.mjs
-          node scripts/run-story68-native.mjs prebuild --platform android --harness "$HARNESS"
-          bash scripts/ci/fetch-gradle-wrapper.sh apps/mobile/android
-          node scripts/run-story68-native.mjs build --platform android --configuration Release --arch x86_64 --harness "$HARNESS"
-          mkdir -p "$RUNNER_TEMP/mw-apk-scan"
-          unzip -q -o apps/mobile/android/app/build/outputs/apk/release/app-release.apk -d "$RUNNER_TEMP/mw-apk-scan"
-          node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/mw-apk-scan" "$HARNESS"
-          rm -rf "$RUNNER_TEMP/mw-apk-scan"
-          mkdir -p "$RUNNER_TEMP/mw-artifact"
-          cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/mw-artifact/story68-android-release.apk"
-          sha256sum "$RUNNER_TEMP/mw-artifact/story68-android-release.apk" | awk '{print $1}' > "$RUNNER_TEMP/mw-artifact/artifact.sha256"
-          git rev-parse HEAD > "$RUNNER_TEMP/mw-artifact/commit.txt"
-          echo "APK SHA-256: $(cat "$RUNNER_TEMP/mw-artifact/artifact.sha256")"
-      - name: Upload standalone Android release APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: mobilewright-android-apk
-          path: ${{ runner.temp }}/mw-artifact/
-          retention-days: 1
-          if-no-files-found: error
+          artifact-name: mobilewright-reuse-proof
+      - name: Change a screen text and prepare the app again
+        run: node scripts/ci/standalone-app.mjs prove --platform android
 
   run-android:
     name: Android sign-in and garment edit
-    needs: build-android
+    needs: app
+    if: ${{ !inputs.app-only }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -183,12 +161,14 @@ jobs:
         with:
           name: mobilewright-android-apk
           path: ${{ runner.temp }}/mw-artifact
-      - name: Verify APK digest
-        run: |
-          expected="$(cat "$RUNNER_TEMP/mw-artifact/artifact.sha256")"
-          actual="$(sha256sum "$RUNNER_TEMP/mw-artifact/story68-android-release.apk" | awk '{print $1}')"
-          test "$expected" = "$actual"
-          echo "Verified APK SHA-256: $actual"
+      # The digest comes from the app job itself, so every device job tests the same signed file.
+      - name: Verify the downloaded app
+        env:
+          APP_SHA256: ${{ needs.app.outputs.sha256 }}
+        run: >-
+          node scripts/ci/standalone-app.mjs verify --platform android
+          --sha256 "$APP_SHA256" --commit "$GITHUB_SHA"
+          --directory "$RUNNER_TEMP/mw-artifact"
       - name: Run the Mobilewright specs
         id: specs
         timeout-minutes: 15

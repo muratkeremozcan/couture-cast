@@ -217,6 +217,7 @@ story acceptance and the [deployment guide](deployment-guide.md) for the active 
 
 - [Step 129](#step-129-delete-my-account) records CC-8.17, done in PR #387.
 - [Step 130](#step-130-native-tests-with-mobilewright) records the move of native tests from Maestro to Mobilewright.
+- [Step 132](#step-132-build-the-standalone-app-once) records one standalone app, built once and shared by every native test job.
   Members delete their account and their data from the app or the website.
 - [Step 128](#step-128-review-and-save-imported-pieces) records CC-9.2, done in PR #367.
   Members check imported pieces before any of them enters the closet.
@@ -18525,3 +18526,62 @@ Tests that cover this step:
   garment edit.
 - [device.test.mjs](../../mobilewright/support/device.test.mjs) covers the check that refuses a wrong or
   debug build.
+
+## Step 132: Build the standalone app once
+
+User/business impact:
+
+A change to a screen reaches the native tests without waiting for a full native build, and every
+device tests the same app.
+
+Key takeaways:
+
+- Compiled code and JavaScript change for different reasons. Cache the first and export the second.
+- A reused app needs proof of its origin. A record inside the app names the commit and the digest of
+  the bundle that commit exported, and each device job checks both.
+- Sign last, then check and scan the signed file. A check of an earlier file proves nothing about it.
+- Measure the cache before you add to it. The limit is shared, and old entries leave slowly.
+- A cache key can miss an input. A nightly build from scratch compares its native code with the cached
+  copy.
+- A digest only shows that two copies agree. The source map shows that the export read this commit.
+
+Story/Task mapping:
+
+Story CC-10.2.
+
+Story reference:
+
+[Mobilewright migration plan](../planning-artifacts/mobilewright-migration-plan.md), story CC-10.2.
+
+Sequence to follow:
+
+1. Read the comment at the top of `standalone-app.mjs`. It lists the commands.
+2. Read `resolveReleaseShellKey` in `native-build-cache.mjs` to see what forces a full build.
+3. Follow the steps of `action.yml` from the key to the upload.
+4. Run it on your machine. `shell` is the full native build, and you need it once:
+
+   ```sh
+   node scripts/ci/standalone-app.mjs shell --platform android
+   node scripts/ci/standalone-app.mjs prepare --platform android
+   ```
+
+5. Change a screen text and run `prepare` again. The new text is in the app, with no native build.
+
+Task owner map:
+
+- App preparation and checks: [standalone-app.mjs](../../scripts/ci/standalone-app.mjs).
+- Cache key: [native-build-cache.mjs](../../scripts/ci/native-build-cache.mjs).
+- Cache families: [cache-families.mjs](../../scripts/ci/cache-families.mjs).
+- CI steps: [action.yml](../../.github/actions/standalone-app/action.yml).
+- CI jobs: [mobilewright.yml](../../.github/workflows/mobilewright.yml).
+
+Tests that cover this step:
+
+- [standalone-app.test.mjs](../../scripts/ci/standalone-app.test.mjs) covers a stale app, a wrong commit,
+  a debuggable build, foreign addresses, secrets in the app, the CI wiring and the time limit.
+- `standalone-app.mjs prove` runs every night on the real tools. It changes a screen text and looks for
+  it in the signed app.
+- [native-build-cache.test.mjs](../../scripts/ci/native-build-cache.test.mjs) covers every input that
+  must change the key.
+- [cache-policy.test.mjs](../../scripts/ci/cache-policy.test.mjs) covers the cache family and the 7 GB
+  budget against the measured listing.

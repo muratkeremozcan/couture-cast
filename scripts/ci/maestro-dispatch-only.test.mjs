@@ -280,6 +280,158 @@ describe('a job that reaches Maestro without naming it is refused', () => {
   }
 })
 
+// npm 11.19.1 runs these when a job installs, measured with a hook of every name in a scratch project.
+describe('the hooks npm runs when a job installs', () => {
+  const through =
+    /^planted\.yml:check "Install" uses Maestro through node scripts\/planted\/b\.mjs > /
+  const hooked = (file, hook) => ({
+    [file]: manifest({ [hook]: 'node scripts/planted/b.mjs' }),
+    'scripts/planted/b.mjs': runner,
+    [`${file.replace('package.json', '')}scripts/planted/b.mjs`]: runner,
+  })
+  const install = (run, rest = {}) => [{ name: 'Install', run, ...rest }]
+  const refused = (steps, files) => {
+    const problems = planted(steps, files)
+    assert.equal(problems.length, 1, problems.join('\n'))
+    assert.match(problems[0], through)
+  }
+
+  for (const hook of [
+    'preinstall',
+    'install',
+    'postinstall',
+    'prepublish',
+    'preprepare',
+    'prepare',
+    'postprepare',
+    'predependencies',
+    'dependencies',
+    'postdependencies',
+  ])
+    test(`the root ${hook} hook is followed`, () => {
+      refused(install('npm ci'), hooked('package.json', hook))
+    })
+
+  for (const run of [
+    'npm install',
+    'npm i --no-audit',
+    'npm clean-install',
+    'npm ci --ignore-scripts=false',
+    'npm --loglevel warn ci',
+    'npm install picocolors',
+    'bash -c "npm ci"',
+    '${INSTALL_COMMAND:-npm ci}',
+  ])
+    test(`${run} runs them`, () => {
+      refused(install(run), hooked('package.json', 'postinstall'))
+    })
+
+  test('a root install runs the hooks of each workspace', () => {
+    refused(install('npm ci'), hooked('apps/mobile/package.json', 'prepare'))
+  })
+
+  test('an install in a folder of a package finds the package above it', () => {
+    refused(
+      install('npm ci', { 'working-directory': 'scripts/ci' }),
+      hooked('package.json', 'prepare')
+    )
+  })
+
+  for (const run of [
+    'npm --prefix tools/planted ci',
+    'npm ci --prefix=tools/planted',
+    'npm ci -C tools/planted',
+  ])
+    test(`${run} runs the hooks of that package`, () => {
+      refused(install(run), hooked('tools/planted/package.json', 'postinstall'))
+    })
+
+  test('an install script a step calls runs them', () => {
+    const files = {
+      ...hooked('package.json', 'postinstall'),
+      'scripts/planted/install.sh': 'npm ci\n',
+    }
+    const problems = planted(install('bash scripts/planted/install.sh'), files)
+    assert.equal(problems.length, 1, problems.join('\n'))
+    assert.match(problems[0], /through scripts\/planted\/install\.sh > node scripts/)
+  })
+
+  for (const [title, run, files] of [
+    ['--ignore-scripts', 'npm ci --ignore-scripts', hooked('package.json', 'prepare')],
+    [
+      '--ignore-scripts=true',
+      'npm install --ignore-scripts=true',
+      hooked('package.json', 'prepare'),
+    ],
+    [
+      'an install of another package',
+      'npm --prefix tools/planted ci',
+      {
+        ...hooked('package.json', 'prepare'),
+        'tools/planted/package.json': manifest({}),
+      },
+    ],
+    ['a hook of publishing', 'npm ci', hooked('package.json', 'prepublishOnly')],
+    ['a script that npm run names', 'npm run ci', hooked('package.json', 'prepare')],
+  ])
+    test(`${title} runs none of them`, () => {
+      assert.deepEqual(planted(install(run), files), [])
+    })
+})
+
+describe('a dispatch condition inside a local composite action', () => {
+  const uses = journeys(null, { uses: './.github/actions/planted' })
+  const composite = (...steps) => ({
+    '.github/actions/planted/action.yml': JSON.stringify({ runs: { steps } }),
+    'scripts/planted/b.mjs': runner,
+  })
+  const flow = { name: 'Flow', run: 'node scripts/planted/b.mjs' }
+  const through =
+    /through \.github\/actions\/planted\/action\.yml > scripts\/planted\/b\.mjs,/
+
+  test('allows the step that has it', () => {
+    assert.deepEqual(planted(uses, composite({ ...flow, if: BY_HAND })), [])
+  })
+
+  for (const [title, steps] of [
+    ['after it', [{ ...flow, if: BY_HAND }, flow]],
+    ['before it', [flow, { ...flow, if: BY_HAND }]],
+  ])
+    test(`does not cover a sibling ${title}`, () => {
+      const problems = planted(uses, composite(...steps))
+      assert.equal(problems.length, 1, problems.join('\n'))
+      assert.match(problems[0], through)
+    })
+
+  test('that another event can satisfy allows nothing', () => {
+    const loose = { ...flow, if: `${BY_HAND} || github.event_name == 'push'` }
+    assert.equal(planted(uses, composite(loose)).length, 1)
+  })
+
+  test('on the step that calls a second action covers that action', () => {
+    const files = {
+      ...composite(flow),
+      '.github/actions/outer/action.yml': JSON.stringify({
+        runs: { steps: [{ uses: './.github/actions/planted', if: BY_HAND }] },
+      }),
+    }
+    const outer = journeys(null, { uses: './.github/actions/outer' })
+    assert.deepEqual(planted(outer, files), [])
+  })
+
+  test('keeps the step in the list of Maestro steps', () => {
+    const workflow = { on: { pull_request: null }, jobs: { check: { steps: uses } } }
+    const rows = maestroSteps(
+      { 'planted.yml': workflow },
+      repository(undefined, composite({ ...flow, if: BY_HAND }))
+    )
+    assert.deepEqual(
+      rows.map(({ step, dispatchOnly }) => ({ step, dispatchOnly })),
+      [{ step: 'Journeys', dispatchOnly: true }]
+    )
+  })
+})
+
 // GitHub reads the working directory from the step, then the job's defaults, then the workflow's.
 describe('a default working directory', () => {
   const files = { 'scripts/planted/b.mjs': runner }

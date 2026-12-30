@@ -5,10 +5,12 @@
 // Many jobs never name Maestro in their YAML: they run a .sh or .mjs file that does. So for each
 // step this follows the files its text names, the files those name, spawn or import, and the npm
 // scripts and local composite actions on the way. A step that reaches Maestro is allowed when the
-// workflow starts by dispatch alone, or when its job or the step itself requires a dispatch.
+// workflow starts by dispatch alone, or when its job or the step itself requires a dispatch, also
+// inside a composite action. An npm install is followed into the hooks it runs.
 //
-// Limits: a script path built at run time from variables is not followed, and neither is the list
-// of unit tests scripts/ci/node-test-gate.mjs discovers, which drive no device.
+// Limits: a script path built at run time from variables is not followed, and neither is an npm
+// command passed as a list of words (`spawn('npm', ['ci'])`) or the list of unit tests
+// scripts/ci/node-test-gate.mjs discovers, which drive no device.
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -105,7 +107,7 @@ export function repository(directory = root, overlay = {}) {
         ...(scripts.get(name) ?? []),
         { body, base: path.dirname(manifest) },
       ])
-  return { read, scripts }
+  return { read, scripts, manifests }
 }
 
 /** The command words a text passes to `file`, or null when one of its uses cannot be read. */
@@ -159,19 +161,71 @@ function referencedFiles(text, base, repo) {
   })
 }
 
+/** The words of each `npm ...` command in a text, without the quotes and braces around them. */
+const npmCommands = (text) =>
+  [...text.matchAll(/\bnpm\s+([^\n;&|]*)/g)].map(([, rest]) =>
+    rest.split(/\s+/).map((word) => word.replace(/^['"]+|['"})]+$/g, ''))
+  )
+const ignoresScripts = (words) =>
+  words.some((word) => /^--ignore-scripts(?:=true)?$/.test(word))
+
+/** npm's names for `install` and `ci`, and the commands whose arguments can be one of them. */
+const INSTALLS =
+  /^(?:install|i|in|ins|inst|insta|instal|isnt|isnta|isntal|isntall|add|ci|clean-install|ic|install-clean|isntall-clean|install-test|it|install-ci-test|cit|clean-install-test|sit)$/
+const OTHER_COMMANDS = /^(?:run|run-script|rum|urn|exec|x|test|tst|t|start|stop|restart)$/
+/** The hooks of the installed package, and those of each of its workspaces, as npm 11 runs them. */
+const INSTALL_HOOKS = [
+  ...['predependencies', 'dependencies', 'postdependencies'],
+  ...['preinstall', 'install', 'postinstall'],
+  ...['prepublish', 'preprepare', 'prepare', 'postprepare'],
+]
+const WORKSPACE_HOOKS = ['preinstall', 'install', 'postinstall', 'prepare']
+
+/** The folder of the closest package.json at or above `directory`, where npm installs. */
+function packageFolder(directory, repo) {
+  for (let folder = path.normalize(directory); ; folder = path.dirname(folder)) {
+    if (repo.read(path.join(folder, 'package.json')) !== null) return folder
+    if (['.', '/', '..'].includes(folder)) return null
+  }
+}
+
+/** The hooks the npm installs of a text run, unless `--ignore-scripts` turns them off. */
+function installHooks(text, base, repo) {
+  return npmCommands(text).flatMap((words) => {
+    const command = words.find((word) => INSTALLS.test(word) || OTHER_COMMANDS.test(word))
+    if (!command || !INSTALLS.test(command) || ignoresScripts(words)) return []
+    const prefix = /(?:^|\s)(?:--prefix|-C)(?:=|\s+)(\S+)/.exec(words.join(' '))?.[1]
+    const folder = prefix
+      ? path.normalize(path.join(base, prefix))
+      : packageFolder(base, repo)
+    if (folder === null) return []
+    const hooksOf = (file, names) => {
+      const { scripts = {} } = JSON.parse(repo.read(file) ?? '{}')
+      return names
+        .filter((name) => scripts[name])
+        .map((name) => ({ body: scripts[name], base: path.dirname(file) }))
+    }
+    const file = path.join(folder, 'package.json')
+    const own = hooksOf(file, INSTALL_HOOKS)
+    // Only the root package has workspaces.
+    if (file !== 'package.json') return own
+    const workspaces = repo.manifests.filter((name) => /^(?:apps|packages)\//.test(name))
+    return [...own, ...workspaces.flatMap((name) => hooksOf(name, WORKSPACE_HOOKS))]
+  })
+}
+
 /**
  * The npm scripts a text runs, from every package.json that defines the name. npm also runs the
  * script's pre and post hooks unless `--ignore-scripts` turns them off. Words after `--` are the
  * script's own arguments, except the first one when no script is named before it.
  */
 function npmScripts(text, repo) {
-  return [...text.matchAll(/\bnpm\s+([^\n;&|]*)/g)].flatMap(([, rest]) => {
-    const all = rest.split(/\s+/).map((word) => word.replace(/^(['"])(.*)\1$/, '$2'))
+  return npmCommands(text).flatMap((all) => {
     const end = all.includes('--') ? all.indexOf('--') : all.length
     const options = all.slice(0, end)
     const named = options.some((word) => repo.scripts.has(word))
     const words = named ? options : [...options, ...all.slice(end + 1, end + 2)]
-    const hooks = !options.some((word) => /^--ignore-scripts(?:=true)?$/.test(word))
+    const hooks = !ignoresScripts(options)
     return words.flatMap((word) => {
       const own = repo.scripts.get(word) ?? []
       if (!hooks) return own
@@ -190,7 +244,8 @@ export function maestroPath(text, base, repo) {
   while (queue.length > 0) {
     const { text: body, base: directory, chain } = queue.shift()
     if (USES_MAESTRO.some((pattern) => pattern.test(body))) return chain
-    for (const script of npmScripts(body, repo)) {
+    const scripts = [...npmScripts(body, repo), ...installHooks(body, directory, repo)]
+    for (const script of scripts) {
       const key = `npm:${script.base}:${script.body}`
       if (seen.has(key)) continue
       seen.add(key)
@@ -210,28 +265,32 @@ export function maestroPath(text, base, repo) {
 }
 
 /**
- * How one step reaches Maestro, through its action, its text or a local composite action.
- * `directory` is the default a `run` step without its own working directory starts in.
+ * How one step reaches Maestro, through its action, its text or a local composite action, and
+ * whether a condition inside that action keeps it to a manual dispatch. `directory` is the default a
+ * `run` step without its own working directory starts in.
  */
 function stepPath(step, repo, directory = '.') {
   const uses = String(step.uses ?? '')
-  if (/maestro/i.test(uses.replace(/^\.\/.*/, ''))) return [uses]
+  if (/maestro/i.test(uses.replace(/^\.\/.*/, ''))) return { via: [uses], byHand: false }
   const base = step['working-directory'] ?? (step.run ? directory : '.')
   // The step's name and condition start nothing.
   const text = strings({ ...step, name: '', if: '', uses: '' }).join('\n')
   const own = maestroPath(text, base, repo)
-  if (own) return own
+  if (own) return { via: own, byHand: false }
   if (!uses.startsWith('./')) return null
   const action = ['action.yml', 'action.yaml']
     .map((name) => path.join(uses, name))
     .find((file) => repo.read(file) !== null)
   if (!action) return null
   // A composite action's own steps ignore the caller's default directory.
-  for (const inner of parse(repo.read(action))?.runs?.steps ?? []) {
+  const found = (parse(repo.read(action))?.runs?.steps ?? []).flatMap((inner) => {
     const nested = stepPath(inner, repo)
-    if (nested) return [action, ...nested]
-  }
-  return null
+    if (!nested) return []
+    const byHand = nested.byHand || requiresDispatch(inner.if)
+    return [{ via: [action, ...nested.via], byHand }]
+  })
+  // One step that any event can start decides, whatever its siblings require.
+  return found.find(({ byHand }) => !byHand) ?? found[0] ?? null
 }
 
 const eventsOf = (workflow) => {
@@ -257,13 +316,17 @@ export function maestroSteps(workflows, repo) {
     for (const [id, job] of Object.entries(workflow?.jobs ?? {})) {
       const directory = defaultDirectory(job) ?? defaultDirectory(workflow)
       for (const [index, step] of (job.steps ?? []).entries()) {
-        const via = stepPath(step, repo, directory)
-        if (!via) continue
+        const reached = stepPath(step, repo, directory)
+        if (!reached) continue
         rows.push({
           job: `${file}:${id}`,
           step: step.name ?? step.uses ?? `step ${index + 1}`,
-          via,
-          dispatchOnly: byHand || requiresDispatch(job.if) || requiresDispatch(step.if),
+          via: reached.via,
+          dispatchOnly:
+            byHand ||
+            reached.byHand ||
+            requiresDispatch(job.if) ||
+            requiresDispatch(step.if),
         })
       }
     }
