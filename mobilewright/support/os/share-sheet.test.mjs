@@ -2,144 +2,76 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-136-debug-client-share-sheet-and-image-export
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import {
-  cancelAndroidShareSheet,
-  chooseAndroidShareReceiver,
-  findShareSheetTarget,
-  isAndroidChooserForeground,
-  isAndroidChooserTree,
-} from './share-sheet.mjs'
+import { chooseInShareSheet, closeShareSheet, openShareSheet } from './share-sheet.mjs'
 
-describe('mobilewright/support/os/share-sheet', () => {
-  test('recognizes Android chooser packages and view tree identifiers', () => {
-    assert.equal(
-      isAndroidChooserForeground({ bundleId: 'com.android.intentresolver' }),
-      true
-    )
-    assert.equal(isAndroidChooserForeground({ bundleId: 'android' }), true)
-    assert.equal(
-      isAndroidChooserForeground({ bundleId: 'com.couturecast.story68' }),
-      false
-    )
-    assert.equal(
-      isAndroidChooserTree([
-        {
-          identifier: 'root',
-          children: [{ identifier: 'com.android.intentresolver:id/chooser_header' }],
+const bundleId = 'com.couturecast.story68'
+const SHEET = 'com.android.intentresolver'
+
+/** An app with `front` in front. Each entry of `later` is read once before that one stays. */
+function phone(front, later = []) {
+  const state = { front, later, done: [] }
+  return {
+    state,
+    app: {
+      bundleId,
+      device: {
+        async getForegroundApp() {
+          const next = state.later.shift()
+          if (next instanceof Error) throw next
+          return { bundleId: next ?? state.front }
         },
-      ]),
-      true
-    )
-    assert.equal(
-      isAndroidChooserTree([{ identifier: 'share-card-title', children: [] }]),
-      false
-    )
-    assert.deepEqual(
-      findShareSheetTarget(
-        [{ identifier: 'a', children: [{ identifier: 'b', text: 'CC69 Receiver' }] }],
-        'CC69 Receiver'
-      ),
-      { identifier: 'b', text: 'CC69 Receiver' }
+      },
+      screen: {
+        async goBack() {
+          state.done.push('back')
+          state.front = bundleId
+        },
+        getByText: (name, { exact }) => ({
+          scrollIntoViewIfNeeded: async () => state.done.push(`scroll to ${name}`),
+          async tap() {
+            state.done.push(`tap ${name}, exact ${exact}`)
+            state.front = bundleId
+          },
+        }),
+      },
+    },
+  }
+}
+
+describe('the share sheet', () => {
+  for (const sheet of [SHEET, 'android'])
+    test(`is open once ${sheet} is in front`, async () => {
+      const { app, state } = phone(bundleId)
+      await openShareSheet(app, async () => {
+        state.front = sheet
+        // The app stays in front for a moment, and one read fails while the sheet is drawn.
+        state.later = [bundleId, new Error('no window')]
+      })
+      assert.equal(state.later.length, 0)
+    })
+
+  test('is not looked for when another app is in front already', async () => {
+    const { app } = phone(SHEET)
+    await assert.rejects(
+      openShareSheet(app, () => assert.fail('no tap expected')),
+      /share_sheet_app_not_in_front: com\.android\.intentresolver/
     )
   })
 
-  test('opens chooser, cancels with Back, and waits for app foreground return', async () => {
-    const events = []
-    let foreground = 'com.couturecast.story68'
-    const device = {
-      async getForegroundApp() {
-        return { bundleId: foreground }
-      },
-    }
-    const screen = {
-      getByTestId(id) {
-        return {
-          async scrollIntoViewIfNeeded() {
-            events.push(['scroll', id])
-          },
-          async tap() {
-            events.push(['tap', id])
-            foreground = 'com.android.intentresolver'
-          },
-        }
-      },
-      async goBack() {
-        events.push(['goBack'])
-        foreground = 'com.couturecast.story68'
-      },
-      async viewTree() {
-        return foreground === 'com.android.intentresolver'
-          ? [{ identifier: 'com.android.intentresolver:id/chooser_list', children: [] }]
-          : [{ identifier: 'share-card-title', children: [] }]
-      },
-    }
-    await cancelAndroidShareSheet({
-      device,
-      screen,
-      bundleId: 'com.couturecast.story68',
-      timeout: 2000,
-    })
-    assert.deepEqual(events, [
-      ['scroll', 'share-card-share'],
-      ['tap', 'share-card-share'],
-      ['goBack'],
-    ])
+  test('is closed with Back, once the app is in front again', async () => {
+    const { app, state } = phone(SHEET, [SHEET, new Error('no window')])
+    await closeShareSheet(app)
+    assert.deepEqual(state.done, ['back'])
+    assert.equal(state.later.length, 0)
   })
 
-  test('swipes until the receiver app is visible, taps it, and waits for app return', async () => {
-    const events = []
-    let foreground = 'com.couturecast.story68'
-    let swipes = 0
-    const device = {
-      async getForegroundApp() {
-        return { bundleId: foreground }
-      },
-    }
-    const screen = {
-      getByTestId(id) {
-        return {
-          async scrollIntoViewIfNeeded() {
-            events.push(['scroll', id])
-          },
-          async tap() {
-            events.push(['tap', id])
-            foreground = 'com.android.intentresolver'
-          },
-        }
-      },
-      getByText(label) {
-        return {
-          async isVisible() {
-            return swipes >= 1
-          },
-          async tap() {
-            events.push(['tapText', label])
-            foreground = 'com.couturecast.story68'
-          },
-        }
-      },
-      async swipe(direction) {
-        swipes++
-        events.push(['swipe', direction])
-      },
-      async viewTree() {
-        return foreground === 'com.android.intentresolver'
-          ? [{ identifier: 'com.android.intentresolver:id/resolver_list', children: [] }]
-          : [{ identifier: 'share-card-title', children: [] }]
-      },
-    }
-    await chooseAndroidShareReceiver({
-      device,
-      screen,
-      bundleId: 'com.couturecast.story68',
-      receiverLabel: 'CC69 Receiver',
-      timeout: 2000,
-    })
-    assert.deepEqual(events, [
-      ['scroll', 'share-card-share'],
-      ['tap', 'share-card-share'],
-      ['swipe', 'up'],
-      ['tapText', 'CC69 Receiver'],
+  test('hands over to the app with exactly this name', async () => {
+    const { app, state } = phone(SHEET, [SHEET, 'the.receiver'])
+    await chooseInShareSheet(app, 'CC69 Receiver')
+    assert.deepEqual(state.done, [
+      'scroll to CC69 Receiver',
+      'tap CC69 Receiver, exact true',
     ])
+    assert.equal(state.later.length, 0)
   })
 })

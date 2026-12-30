@@ -1,227 +1,193 @@
 // Learning path Step 136: Debug client, share sheet and image export.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-136-debug-client-share-sheet-and-image-export
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { crc32 } from 'node:zlib'
 import { describe, test } from 'node:test'
 import {
-  parseAndroidMediaPaths,
-  readAndroidReceiverArtifact,
-  readPreviewDigestFromTree,
-  sha256,
-  verifyAndroidReceivedShareCard,
-  verifyReceivedShareCard,
-  verifySavedShareCard,
+  approvedCard,
+  libraryPictures,
+  removePicture,
+  verifyReceivedCard,
+  verifySavedCard,
 } from './evidence.mjs'
 
-const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, index) => {
-  let crc = index
-  for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0)
-  return crc
-})
+const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
 
-function crc32(bytes) {
-  let crc = 0xffffffff
-  for (const byte of bytes) crc = (crc >>> 8) ^ CRC_TABLE[(crc ^ byte) & 255]
-  return (crc ^ 0xffffffff) >>> 0
-}
-
-function pngChunk(type, data) {
+function chunk(type, data) {
+  const body = Buffer.concat([Buffer.from(type), data])
   const length = Buffer.alloc(4)
-  length.writeUInt32BE(data.length, 0)
-  const name = Buffer.from(type, 'ascii')
-  const crc = Buffer.alloc(4)
-  crc.writeUInt32BE(crc32(Buffer.concat([name, data])), 0)
-  return Buffer.concat([length, name, data, crc])
+  length.writeUInt32BE(data.length)
+  const sum = Buffer.alloc(4)
+  sum.writeUInt32BE(crc32(body))
+  return Buffer.concat([length, body, sum])
 }
 
-/** Builds a structurally valid 1080x1350 8-bit RGB share-card PNG with a caller-chosen payload. */
-function makeValidShareCardPng(payloadByte = 0x42) {
-  const ihdr = Buffer.alloc(13)
-  ihdr.writeUInt32BE(1080, 0)
-  ihdr.writeUInt32BE(1350, 4)
-  ihdr[8] = 8
-  ihdr[9] = 2
-  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+/** A share card as the API sends it, with one byte of its picture chosen. */
+function card(byte = 1) {
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(1080, 0)
+  header.writeUInt32BE(1350, 4)
+  header[8] = 8
+  header[9] = 2
   return Buffer.concat([
-    sig,
-    pngChunk('IHDR', ihdr),
-    pngChunk('IDAT', Buffer.from([0x78, 0x9c, payloadByte, 0x00, 0x01])),
-    pngChunk('IEND', Buffer.alloc(0)),
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', header),
+    chunk('IDAT', Buffer.from([0x78, 0x9c, byte, 0, 1])),
+    chunk('IEND', Buffer.alloc(0)),
   ])
 }
 
-describe('mobilewright/native/evidence', () => {
-  test('reads debug digest and release plain preview identifiers from a view tree', () => {
-    const digest = 'a'.repeat(64)
-    assert.deepEqual(
-      readPreviewDigestFromTree([
-        {
-          identifier: 'root',
-          children: [
-            {
-              identifier: `com.couturecast.story68:id/share-card-preview-loaded-${digest}`,
-            },
-          ],
-        },
-      ]),
-      { loaded: true, digest }
-    )
-    assert.deepEqual(
-      readPreviewDigestFromTree([
-        { identifier: 'share-card-preview-loaded', children: [] },
-      ]),
-      { loaded: true, digest: null }
-    )
-    assert.deepEqual(
-      readPreviewDigestFromTree([{ identifier: 'share-card-preview', children: [] }]),
-      { loaded: false, digest: null }
-    )
+const appId = 'com.couturecast.story68'
+const CACHE = `/data/user/0/${appId}/cache/share-cards`
+const OLD = '/storage/emulated/0/Pictures/cc68-0000.png'
+const NEW = '/storage/emulated/0/Pictures/cc68-1111.png'
+
+/** adb on a phone with these pictures, cached files and received file. */
+function phone({ pictures = {}, cached = [], received = Buffer.alloc(0) } = {}) {
+  return (...args) => {
+    const command = args.join(' ')
+    if (command.includes('content query')) {
+      const rows = Object.keys(pictures).map((file, at) => `Row: ${at} _data=${file}`)
+      return Buffer.from(rows.join('\n') || 'No result found.')
+    }
+    if (command.includes('content delete')) {
+      delete pictures[/_data='(.+)'/.exec(command)[1]]
+      return Buffer.alloc(0)
+    }
+    if (command.startsWith('exec-out cat ')) return pictures[args.at(-1)]
+    if (command === `shell su 0 find ${CACHE}`)
+      return Buffer.from([CACHE, ...cached].join('\n'))
+    if (command.includes('cat cache/received.png')) return received
+    throw new Error(`unexpected adb command: ${command}`)
+  }
+}
+
+const saved = (state, expected = {}) =>
+  verifySavedCard(phone(state), {
+    before: [OLD],
+    digest: sha256(card()),
+    appId,
+    release: true,
+    ...expected,
   })
 
-  test('parses sorted unique cc68 PNG paths from Android MediaStore query output', () => {
-    const query = [
-      'Row: 0 _id=1, _data=/storage/emulated/0/Pictures/cc68-bbbb.png, _display_name=cc68-bbbb.png',
-      'Row: 1 _id=2, _data=/storage/emulated/0/Pictures/other.jpg, _display_name=other.jpg',
-      'Row: 2 _id=3, _data=/storage/emulated/0/Pictures/cc68-aaaa.png, _display_name=cc68-aaaa.png',
-      'Row: 3 _id=4, _data=/storage/emulated/0/Pictures/cc68-aaaa.png, _display_name=cc68-aaaa.png',
-    ].join('\n')
-    assert.deepEqual(parseAndroidMediaPaths(query), [
-      '/storage/emulated/0/Pictures/cc68-aaaa.png',
-      '/storage/emulated/0/Pictures/cc68-bbbb.png',
-    ])
+describe('a saved share card', () => {
+  test('is the one new picture, has the approved bytes, and leaves the cache empty', () => {
+    assert.equal(saved({ pictures: { [OLD]: card(9), [NEW]: card() } }), NEW)
   })
 
-  test('passes when exactly one new valid PNG matches the approved digest and cache is empty', async () => {
-    const png = makeValidShareCardPng(0x11)
-    const digest = sha256(png)
-    let cacheChecked = false
-    const result = await verifySavedShareCard({
-      beforePaths: ['/storage/emulated/0/Pictures/cc68-old.png'],
-      afterPaths: [
-        '/storage/emulated/0/Pictures/cc68-old.png',
-        '/storage/emulated/0/Pictures/cc68-new.png',
-      ],
-      expectedSha256: digest,
-      readFile: async () => png,
-      checkCache: () => {
-        cacheChecked = true
+  for (const [name, state, error] of [
+    ['no new picture', { pictures: { [OLD]: card() } }, /^Error: saved_card_missing$/],
+    [
+      'a changed picture byte',
+      { pictures: { [NEW]: card(2) } },
+      /^Error: saved_card_digest_mismatch$/,
+    ],
+    [
+      'a second new picture',
+      {
+        pictures: { [NEW]: card(), '/storage/emulated/0/Pictures/cc68-2222.png': card() },
       },
+      /^Error: saved_card_not_alone: 2 pictures$/,
+    ],
+    [
+      'a second new picture under any other name',
+      { pictures: { [NEW]: card(), '/storage/emulated/0/DCIM/copy.jpg': card() } },
+      /^Error: saved_card_not_alone: 2 pictures$/,
+    ],
+    [
+      'a new picture that is not a card of the app',
+      { pictures: { '/storage/emulated/0/DCIM/other.png': card() } },
+      /^Error: saved_card_unknown_name$/,
+    ],
+    [
+      'a picture that was cut off',
+      { pictures: { [NEW]: card().subarray(0, -4) } },
+      /^Error: saved_card_invalid_png$/,
+    ],
+    [
+      'a card left in the cache of the app',
+      { pictures: { [NEW]: card() }, cached: [`${CACHE}/cc68-1111.png`] },
+      /^Error: settled_feature_cache_not_cleaned$/,
+    ],
+  ])
+    test(`fails on ${name}`, () => {
+      assert.throws(() => saved(state), error)
     })
-    assert.equal(cacheChecked, true)
-    assert.deepEqual(result, {
-      path: '/storage/emulated/0/Pictures/cc68-new.png',
-      sha256: digest,
-      bytes: png.length,
-      exactOneNewAsset: true,
-      featureCacheEmpty: true,
+})
+
+describe('the picture library', () => {
+  test('reads an empty library, and refuses an answer it does not know', () => {
+    assert.deepEqual(libraryPictures(phone()), [])
+    assert.throws(
+      () => libraryPictures(() => Buffer.from('Error while accessing provider:media')),
+      /library_unreadable/
+    )
+  })
+
+  test('deletes one picture, and fails when it stays', () => {
+    const pictures = { [OLD]: card(), [NEW]: card() }
+    removePicture(phone({ pictures }), NEW)
+    assert.deepEqual(Object.keys(pictures), [OLD])
+    const readOnly = phone({ pictures })
+    assert.throws(
+      () =>
+        removePicture(
+          (...args) =>
+            args.join(' ').includes('delete') ? Buffer.alloc(0) : readOnly(...args),
+          OLD
+        ),
+      /picture_not_removed/
+    )
+  })
+})
+
+describe('a card another app received', () => {
+  const received = (bytes) =>
+    verifyReceivedCard(phone({ received: bytes }), sha256(card()), { timeout: 300 })
+
+  test('has the approved bytes', async () => {
+    await received(card())
+  })
+
+  test('is waited for', async () => {
+    let reads = 0
+    await verifyReceivedCard(
+      () => (++reads < 3 ? Buffer.alloc(0) : card()),
+      sha256(card())
+    )
+    assert.equal(reads, 3)
+  })
+
+  for (const [name, bytes, error] of [
+    ['a receiver that got nothing', Buffer.alloc(0), /receiver_got_nothing/],
+    ['a changed byte', card(2), /^Error: receiver_digest_mismatch$/],
+    ['another file', Buffer.from('text'), /^Error: receiver_invalid_png$/],
+  ])
+    test(`fails on ${name}`, async () => {
+      await assert.rejects(received(bytes), error)
     })
-  })
 
-  test('AC6 negative control (a): a changed picture byte fails with distinct digest mismatch', async () => {
-    const expected = makeValidShareCardPng(0x11)
-    const altered = makeValidShareCardPng(0x22)
+  test('fails on a phone that does not answer, under its own error', async () => {
+    const adb = () => {
+      throw new Error('device offline')
+    }
     await assert.rejects(
-      () =>
-        verifySavedShareCard({
-          beforePaths: [],
-          afterPaths: ['/storage/emulated/0/Pictures/cc68-new.png'],
-          expectedSha256: sha256(expected),
-          readFile: async () => altered,
-          checkCache: () => undefined,
-        }),
-      /^Error: saved_share_card_digest_mismatch$/
+      verifyReceivedCard(adb, sha256(card()), { timeout: 300 }),
+      /device offline/
     )
   })
+})
 
-  test('AC6 negative control (b): a second new picture fails with distinct multiple-pictures error', async () => {
-    const png = makeValidShareCardPng(0x11)
-    await assert.rejects(
-      () =>
-        verifySavedShareCard({
-          beforePaths: ['/storage/emulated/0/Pictures/cc68-old.png'],
-          afterPaths: [
-            '/storage/emulated/0/Pictures/cc68-old.png',
-            '/storage/emulated/0/Pictures/cc68-one.png',
-            '/storage/emulated/0/Pictures/cc68-two.png',
-          ],
-          expectedSha256: sha256(png),
-          readFile: async () => png,
-          checkCache: () => undefined,
-        }),
-      /^Error: saved_share_card_multiple_new_pictures$/
-    )
-  })
-
-  test('AC6 negative control (c): a receiver that got nothing fails with distinct error', async () => {
-    const png = makeValidShareCardPng(0x11)
-    await assert.rejects(
-      () =>
-        verifyReceivedShareCard({
-          readBytes: async () => null,
-          expectedSha256: sha256(png),
-        }),
-      /^Error: share_receiver_received_nothing$/
-    )
-    await assert.rejects(
-      () =>
-        verifyReceivedShareCard({
-          readBytes: async () => Buffer.alloc(0),
-          expectedSha256: sha256(png),
-        }),
-      /^Error: share_receiver_received_nothing$/
-    )
-  })
-
-  test('receiver proof passes on exact bytes and fails on altered bytes or invalid PNG', async () => {
-    const png = makeValidShareCardPng(0x33)
-    const digest = sha256(png)
-    const proof = await verifyReceivedShareCard({
-      readBytes: async () => png,
-      expectedSha256: digest,
-    })
-    assert.deepEqual(proof, { sha256: digest, bytes: png.length })
-
-    await assert.rejects(
-      () =>
-        verifyReceivedShareCard({
-          readBytes: async () => makeValidShareCardPng(0x44),
-          expectedSha256: digest,
-        }),
-      /^Error: share_receiver_digest_mismatch$/
-    )
-    await assert.rejects(
-      () =>
-        verifyReceivedShareCard({
-          readBytes: async () => Buffer.from('not-a-png'),
-          expectedSha256: digest,
-        }),
-      /^Error: share_receiver_invalid_png$/
-    )
-  })
-
-  test('readAndroidReceiverArtifact returns null when adb exec-out emits empty stdout with exit 0', async () => {
-    const png = makeValidShareCardPng(0x55)
-    const digest = sha256(png)
-    const emptySpawn = () => ({ status: 0, stdout: Buffer.alloc(0), error: undefined })
-    assert.equal(
-      readAndroidReceiverArtifact({ device: 'emulator-5576', spawn: emptySpawn }),
-      null
-    )
-    await assert.rejects(
-      () =>
-        verifyAndroidReceivedShareCard({
-          device: 'emulator-5576',
-          expectedSha256: digest,
-          spawn: emptySpawn,
-        }),
-      /^Error: share_receiver_received_nothing$/
-    )
-
-    const validSpawn = () => ({ status: 0, stdout: png, error: undefined })
-    const proof = await verifyAndroidReceivedShareCard({
-      device: 'emulator-5576',
-      expectedSha256: digest,
-      spawn: validSpawn,
-    })
-    assert.deepEqual(proof, { sha256: digest, bytes: png.length })
-  })
+test('the approved card is the one of the newest save', (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-saves-'))
+  t.after(() => fs.rmSync(directory, { recursive: true }))
+  assert.throws(() => approvedCard(directory), /release_card_identity_unknown/)
+  const saves = ['a', 'b'].map((digit) => ({ kind: 'outfit', sha256: digit.repeat(64) }))
+  fs.writeFileSync(path.join(directory, 'saved-share-cards.json'), JSON.stringify(saves))
+  assert.equal(approvedCard(directory), 'b'.repeat(64))
 })

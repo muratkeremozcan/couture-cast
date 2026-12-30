@@ -1,175 +1,88 @@
+// Mobilewright as a library: one device connection that a Node script keeps open between its steps.
 // Learning path Step 136: Debug client, share sheet and image export.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-136-debug-client-share-sheet-and-image-export
 import { execFileSync } from 'node:child_process'
 import { connectDevice } from 'mobilewright'
 import { MobilecliDriver } from '@mobilewright/driver-mobilecli'
+import { story68DevClientUrl } from '../../scripts/lib/story68-dev-client-url.mjs'
 import { foreignNotRespondingDialog } from '../support/os/driver.mjs'
 import { hostPorts } from '../support/ports.mjs'
 
-export const DEFAULT_APP_LABEL = 'CoutureCast'
-export const DEFAULT_BUNDLE_ID = 'com.couturecast.story68'
-export const DEFAULT_METRO_URL = 'http://127.0.0.1:8089'
-
-/** Builds the Story 6.8 Expo development-client link for a loopback Metro server. */
-export function devClientUrl(
-  metroUrl = DEFAULT_METRO_URL,
-  { disableMenuAutoLaunch = false } = {}
-) {
-  const link = `couturecast-story68://expo-development-client/?url=${encodeURIComponent(metroUrl)}`
-  return disableMenuAutoLaunch ? `${link}&__expo_disable_auto_launch=1` : link
-}
+const APP_LABEL = 'CoutureCast'
+const BUNDLE_ID = 'com.couturecast.story68'
 
 /**
- * Mobilewright driver for plain Node scripts. Answers another app's "isn't responding" dialog
- * with Wait without requiring a Playwright test context.
+ * The driver of `support/os/driver.mjs` for a script. That one notes an answered dialog on the
+ * running Playwright test, and a script has none, so this one hands the title to `onDialog`.
  */
 export class NativeDriver extends MobilecliDriver {
-  /**
-   * @param {{
-   *   url?: string
-   *   appLabel?: string
-   *   onDialog?: (title: string) => void
-   * }} [options]
-   */
-  constructor({ url, appLabel = DEFAULT_APP_LABEL, onDialog } = {}) {
-    super(url ? { url } : {})
-    this.appLabel = appLabel
+  /** @param {{ port: number, onDialog: (title: string) => void }} options */
+  constructor({ port, onDialog }) {
+    super({ url: `ws://localhost:${port}/ws` })
     this.onDialog = onDialog
   }
 
   /** @returns {ReturnType<MobilecliDriver['getViewHierarchy']>} */
   async getViewHierarchy() {
     const roots = await super.getViewHierarchy()
-    const dialog = foreignNotRespondingDialog(roots, this.appLabel)
+    const dialog = foreignNotRespondingDialog(roots, APP_LABEL)
     if (!dialog) return roots
     await this.tap(dialog.x, dialog.y)
-    this.onDialog?.(dialog.title)
+    this.onDialog(dialog.title)
     return super.getViewHierarchy()
   }
 }
 
-/** Resolves an Android emulator serial (`emulator-NNNN`) to the AVD name mobilecli expects. */
-export function resolveAndroidAvdName(serial, adb = 'adb') {
-  const output = execFileSync(adb, ['-s', serial, 'emu', 'avd', 'name'], {
+/** The name mobilecli knows an emulator by. adb knows it as `emulator-NNNN`. */
+function avdName(serial) {
+  const [name] = execFileSync('adb', ['-s', serial, 'emu', 'avd', 'name'], {
     encoding: 'utf8',
     timeout: 15_000,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-  const name = output.split(/\r?\n/)[0]?.trim()
-  if (!name || name === 'OK') throw new Error(`native_avd_name_unavailable:${serial}`)
+  }).split(/\r?\n/)
+  if (!name || name === 'OK') throw new Error(`native_avd_name_missing: ${serial}`)
   return name
 }
 
-/** Resolves the mobilecli WebSocket URL for a device target. */
-export function resolveDriverUrl({ deviceId, serial, port, url }) {
-  if (url) return url
-  if (port !== undefined) return `ws://localhost:${port}/ws`
-  const emulatorTarget = serial ?? deviceId
-  if (/^emulator-\d{4}$/.test(emulatorTarget))
-    return `ws://localhost:${hostPorts(emulatorTarget).driver}/ws`
-  return `ws://localhost:${hostPorts('ios').driver}/ws`
-}
-
 /**
- * Opens one Mobilewright device connection that a Node script keeps across multiple steps,
- * with adb or simctl work between them.
+ * Connects to a booted emulator (`emulator-NNNN`) or simulator (its id). The connection stays open
+ * until `close()`, so a script can run `adb` or `simctl` between two steps.
+ * @param {string} target
+ * @param {{ connect?: typeof connectDevice, nameOf?: (serial: string) => string }} [deps]
  */
-export async function connectNativeDevice({
-  platform,
-  deviceId,
-  serial,
-  deviceType,
-  bundleId = DEFAULT_BUNDLE_ID,
-  adb = 'adb',
-  port,
-  url,
-  appLabel = DEFAULT_APP_LABEL,
-  timeout = 30_000,
-  actionTimeout = 15_000,
-  expectTimeout = 15_000,
-  appLaunchTimeout = 30_000,
-  animations = 'off',
-  onDialog,
-  driver,
-  connect = connectDevice,
-  resolveAvdName = resolveAndroidAvdName,
-}) {
-  if (!['android', 'ios'].includes(platform)) throw new Error('native_platform_required')
-  if (typeof deviceId !== 'string' || !deviceId.trim())
-    throw new Error('native_device_id_required')
-  const androidSerial =
-    serial ??
-    (platform === 'android' && /^emulator-\d{4}$/.test(deviceId) ? deviceId : undefined)
-  const targetDeviceId =
-    platform === 'android' && /^emulator-\d{4}$/.test(deviceId)
-      ? resolveAvdName(deviceId, adb)
-      : deviceId
+export async function connectNativeDevice(
+  target,
+  { connect = connectDevice, nameOf = avdName } = {}
+) {
+  if (!target) throw new Error('native_device_required')
+  const android = /^emulator-\d{4}$/.test(target)
+  const platform = android ? 'android' : 'ios'
+  /** The titles of other apps' "isn't responding" dialogs that were answered with Wait. */
   const answeredDialogs = []
-  const recordDialog = (title) => {
-    answeredDialogs.push(title)
-    onDialog?.(title)
-  }
-  const activeDriver =
-    driver ??
-    new NativeDriver({
-      url: resolveDriverUrl({
-        deviceId: targetDeviceId,
-        serial: androidSerial,
-        port,
-        url,
-      }),
-      appLabel,
-      onDialog: recordDialog,
-    })
+  const { driver: port } = hostPorts(android ? target : 'ios')
   const device = await connect({
     platform,
-    deviceId: targetDeviceId,
-    deviceType: deviceType ?? (platform === 'android' ? 'emulator' : 'simulator'),
-    driver: activeDriver,
-    timeout,
-    actionTimeout,
-    expectTimeout,
-    appLaunchTimeout,
-    deviceSettings: { animations },
+    deviceId: android ? nameOf(target) : target,
+    deviceType: android ? 'emulator' : 'simulator',
+    driver: new NativeDriver({ port, onDialog: (title) => answeredDialogs.push(title) }),
+    timeout: 30_000,
+    actionTimeout: 15_000,
+    expectTimeout: 15_000,
+    appLaunchTimeout: 30_000,
+    deviceSettings: { animations: 'off' },
   })
-  let closed = false
   return {
     device,
     screen: device.screen,
-    driver: activeDriver,
     platform,
-    deviceId: targetDeviceId,
-    serial: androidSerial,
-    bundleId,
+    bundleId: BUNDLE_ID,
     answeredDialogs,
-    /** Opens the development client by its Expo development link on this same connection. */
-    async openDevClient(link = devClientUrl(), options = {}) {
-      const disableMenu = options.disableMenuAutoLaunch ?? platform === 'ios'
-      const targetUrl =
-        disableMenu &&
-        link.startsWith('couturecast-story68://expo-development-client/') &&
-        !link.includes('__expo_disable_auto_launch=')
-          ? `${link}&__expo_disable_auto_launch=1`
-          : link
-      await device.openUrl(targetUrl)
-      if (animations === 'off') await device.applyDeviceSettings({ animations: 'off' })
-      return targetUrl
+    /**
+     * Opens the debug app by its development link. The developer menu cannot be turned off this way
+     * on Android, so the `open-app` step closes it.
+     */
+    async openDevClient() {
+      await device.openUrl(story68DevClientUrl({ disableMenuAutoLaunch: !android }))
     },
-    /** Closes the device connection once. Calling close again is a no-op. */
-    async close() {
-      if (closed) return
-      closed = true
-      await device.close()
-    },
-  }
-}
-
-/** Runs `work` with one open Mobilewright device connection and always closes it. */
-export async function withNativeDevice(options, work) {
-  const session = await connectNativeDevice(options)
-  try {
-    return await work(session)
-  } finally {
-    await session.close()
+    close: () => device.close(),
   }
 }

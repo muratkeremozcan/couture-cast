@@ -62,7 +62,7 @@ function androidProject(args) {
     }
   }
   if (!projects.length) return 'android'
-  if (projects.length !== 1 || !['android', 'visual'].includes(projects[0]))
+  if (projects.length !== 1 || !['android', 'visual', 'share'].includes(projects[0]))
     throw new Error('one_android_project_required')
   return projects[0]
 }

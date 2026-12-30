@@ -38,17 +38,18 @@ Three differences from Playwright on the web:
 
 ## What is in here
 
-| Path                    | Purpose                                                                       |
-| ----------------------- | ----------------------------------------------------------------------------- |
-| `tests/<area>/`         | One spec per Maestro root flow, with the same base name                       |
-| `fixtures/`             | What a test asks for: `backend`, `member`, `guest`, a cleared app             |
-| `screens/`              | Steps and checks that belong to one app area                                  |
-| `support/actions/`      | Shared actions: sign in, open a tab, relaunch, choose a language, append text |
-| `support/os/`           | The phone around the app: driver, permissions, position, photos, browser      |
-| `coverage/`             | Which Maestro flows are pending or retained, and the check that reads it      |
-| `run.mjs`               | Starts the backend and app once, runs the specs, cleans up                    |
-| `ci.sh`                 | What each CI emulator runs: the tests the plan gave it                        |
-| `native/`, `snapshots/` | Empty until the nightly journeys and the pictures arrive                      |
+| Path               | Purpose                                                                       |
+| ------------------ | ----------------------------------------------------------------------------- |
+| `tests/<area>/`    | One spec per Maestro root flow, with the same base name                       |
+| `fixtures/`        | What a test asks for: `backend`, `member`, `guest`, a cleared app             |
+| `screens/`         | Steps and checks that belong to one app area                                  |
+| `support/actions/` | Shared actions: sign in, open a tab, relaunch, choose a language, append text |
+| `support/os/`      | The phone around the app: driver, permissions, position, photos, browser      |
+| `coverage/`        | Which Maestro flows are pending or retained, and the check that reads it      |
+| `run.mjs`          | Starts the backend and app once, runs the specs, cleans up                    |
+| `ci.sh`            | What each CI emulator runs: the tests the plan gave it                        |
+| `native/`          | Mobilewright in a Node script: one connection, steps, share card checks       |
+| `snapshots/`       | Empty until the pictures arrive                                               |
 
 ## Write a spec
 
@@ -178,6 +179,40 @@ On your Mac, `node scripts/ci/mobilewright-ios.mjs run --app <folder> --out <fol
 
 A run that was killed leaves its members and its database behind. The next run in the same checkout
 removes them and leaves runs that are still going alone.
+
+## Run the share card specs
+
+They are a project of their own, so the usual run leaves them out. The emulator needs root, which a
+`google_apis` image has and a Play image has not: only root can read the cache of a Release app. The
+last spec sends a card to a small test app, built with Gradle from
+`apps/mobile/modules/share-card-native-share/android/test-receiver`.
+
+```sh
+export MW_SHARE_RECEIVER_APK=<receiver apk>
+node mobilewright/run.mjs emulator-5576 "$APP" "$HASH" --project=share
+```
+
+## Use Mobilewright in a Node script
+
+The nightly runners need `adb` between two steps, so they use Mobilewright as a library.
+`connectNativeDevice()` keeps one connection open, and `stepsOn()` takes the place of `maestro(flow)`:
+
+```js
+const app = await connectNativeDevice('emulator-5576')
+const step = stepsOn(app)
+await app.openDevClient()
+await step('maestro/story65/open-app.yaml')
+adb('shell', 'cmd', 'statusbar', 'collapse')
+await step('maestro/story68/open-outfit.yaml')
+await app.close()
+```
+
+`STEPS` in [`native/steps.mjs`](native/steps.mjs) lists the flows that have a step. Any other name
+throws `native_step_unknown`. This proves all of it on the debug app, 20 sign-ins and one share card:
+
+```sh
+node mobilewright/native/prove-debug-client.mjs emulator-5576 <debug apk> <receiver apk>
+```
 
 ## Run it in CI
 

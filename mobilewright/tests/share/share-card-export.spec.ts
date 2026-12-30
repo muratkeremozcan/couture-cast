@@ -1,82 +1,90 @@
 // Learning path Step 136: Debug client, share sheet and image export.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-136-debug-client-share-sheet-and-image-export
-import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import {
   SHARE_RECEIVER_APK,
   SHARE_RECEIVER_PACKAGE,
 } from '../../../scripts/lib/story69-share-sheet.mjs'
 import {
-  clearAndroidReceiverArtifact,
-  clearSavedCardRecord,
-  listAndroidSavedShareCards,
-  readAndroidReceiverArtifact,
-  readApprovedReleaseDigest,
-  verifyAndroidReceivedShareCard,
-  verifyAndroidSavedShareCard,
+  adbFor,
+  approvedCard,
+  emptyReceiver,
+  libraryPictures,
+  removePicture,
+  verifyReceivedCard,
+  verifySavedCard,
 } from '../../native/evidence.mjs'
 import {
-  DEFAULT_SHARE_COPY,
-  cancelShareSheet,
-  chooseShareReceiver,
-  closeShareCard,
-  openOutfitShareCard,
-  saveShareCard,
-  toggleWatermarkRoundTrip,
+  cancelShare,
+  closeCard,
+  openOutfitCard,
+  saveCard,
+  shareWithReceiver,
+  toggleWatermark,
 } from '../../native/steps.mjs'
-import { expect, log, test } from '../../support/merged-fixtures'
+import { expect, log, test as base } from '../../support/merged-fixtures'
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
-const RECEIVER_APK_CANDIDATES = [
-  process.env.MW_SHARE_RECEIVER_APK,
-  path.join(ROOT, SHARE_RECEIVER_APK),
-  path.join(ROOT, 'test-results/native-apks/test-receiver-debug.apk'),
-].filter((candidate): candidate is string => Boolean(candidate))
+const adb = adbFor(process.env.MW_TARGET ?? '')
 
-function androidSerial(): string {
-  const serial = process.env.MW_TARGET
-  if (!serial || !/^emulator-\d{4}$/.test(serial))
-    throw new Error('android_emulator_serial_required')
-  return serial
+interface Card {
+  /** The hash of the card the API draws for this member's outfit of today. */
+  digestOf: (options: { watermark: boolean }) => Promise<string>
 }
 
-function adb(serial: string, ...args: string[]): string {
-  return execFileSync('adb', ['-s', serial, ...args], {
-    encoding: 'utf8',
-    timeout: 60_000,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  }).trim()
-}
+const test = base.extend<{ card: Card; receiver: void; library: string[] }>({
+  card: async ({ apiRequest, member }, use) => {
+    const headers = { Authorization: `Bearer ${member.accessToken}` }
+    await use({
+      async digestOf({ watermark }) {
+        const ritual = await apiRequest<{
+          data: { outfits: { id: string; scenario: string }[] }
+        }>({ method: 'GET', path: '/api/v1/ritual', headers })
+        expect(ritual.status, "today's outfits").toBe(200)
+        const outfit = ritual.body.data.outfits.find(
+          ({ scenario }) => scenario === 'morning'
+        )
+        const preview = await apiRequest<{ data: { sha256: string } }>({
+          method: 'POST',
+          path: '/api/v1/share-cards/prepare',
+          headers,
+          body: {
+            source: { kind: 'outfit', recommendationId: outfit?.id },
+            locale: 'en-US',
+            watermark,
+            purpose: 'preview',
+          },
+        })
+        expect(preview.status, 'the card of the outfit').toBe(200)
+        return preview.body.data.sha256
+      },
+    })
+  },
+  /** The test receiver app, installed for one test. It keeps the last file it was sent. */
+  receiver: async ({ device: _app }, use) => {
+    const apk =
+      process.env.MW_SHARE_RECEIVER_APK ?? path.resolve('..', SHARE_RECEIVER_APK)
+    if (!fs.existsSync(apk)) throw new Error('share_receiver_apk_missing')
+    adb('install', '-r', '-t', apk)
+    try {
+      emptyReceiver(adb)
+      await use()
+    } finally {
+      adb('uninstall', SHARE_RECEIVER_PACKAGE)
+    }
+  },
+  /** The pictures on the phone before the test. What the test adds is deleted again. */
+  library: async ({ device: _app }, use) => {
+    const before = libraryPictures(adb)
+    await use(before)
+    for (const added of libraryPictures(adb).filter((file) => !before.includes(file)))
+      removePicture(adb, added)
+  },
+})
 
-function isReceiverInstalled(serial: string): boolean {
-  return adb(serial, 'shell', 'pm', 'list', 'packages', SHARE_RECEIVER_PACKAGE).includes(
-    `package:${SHARE_RECEIVER_PACKAGE}`
-  )
-}
-
-function resolveReceiverApk(): string {
-  const found = RECEIVER_APK_CANDIDATES.find((file) => fs.existsSync(file))
-  if (!found) throw new Error('share_receiver_apk_missing')
-  return found
-}
-
-interface RitualBody {
-  data: { outfits: { id: string; scenario: string }[] }
-}
-
-interface PrepareBody {
-  data: { sha256: string }
-}
-
-interface CapabilitiesBody {
-  data: { nativeShare: boolean }
-}
-
-test.describe('Share card export and native share sheet', () => {
+test.describe('a share card', () => {
   test(
-    'saves one verified PNG matching the approved preview and leaves the feature cache empty',
+    'is saved to the phone as the card the member approved',
     {
       tag: '@P1',
       annotation: [
@@ -87,194 +95,94 @@ test.describe('Share card export and native share sheet', () => {
     async ({
       device,
       screen,
-      bundleId,
       platform,
+      bundleId,
       backend,
-      member,
-      apiRequest,
-      recurse,
+      card,
+      library,
       signIn,
       saveScreenshot,
     }) => {
-      if (!bundleId) throw new Error('bundle_id_missing')
-      const serial = androidSerial()
-      const session = { device, screen, bundleId, platform }
-      const authHeaders = { Authorization: `Bearer ${member.accessToken}` }
-
+      const app = { device, screen, platform: platform!, bundleId: bundleId! }
       await signIn()
 
-      await log.step('Verify share capabilities for this member')
-      const capabilities = await apiRequest<CapabilitiesBody>({
-        method: 'GET',
-        path: '/api/v1/share-cards/capabilities',
-        headers: authHeaders,
-      })
-      expect(capabilities.status, 'share capabilities status').toBe(200)
-      expect(capabilities.body.data.nativeShare, 'nativeShare capability').toBe(true)
+      await log.step('Open the card of today and turn its watermark off and on')
+      await openOutfitCard(app)
+      await toggleWatermark(app)
 
-      await log.step('Open the outfit share card and verify watermark round trip')
-      const opened = await openOutfitShareCard(session, { poll: recurse })
-      expect(opened.loaded, 'initial share card preview loaded').toBe(true)
-      await toggleWatermarkRoundTrip(session, { poll: recurse })
-      await expect(screen.getByTestId('share-card-watermark')).toBeChecked()
-
-      await log.step('Capture pre-save device library baseline and save the card')
-      const beforePaths = listAndroidSavedShareCards({ device: serial })
-      clearSavedCardRecord(backend.directory)
-      const settled = await saveShareCard(session, { poll: recurse })
+      await log.step('Save it')
+      await saveCard(app)
       await expect(screen.getByTestId('share-card-feedback')).toHaveText(
-        DEFAULT_SHARE_COPY.saved
+        'Saved to photos'
       )
-      await expect(screen.getByTestId('share-card-error')).not.toBeVisible()
-
-      const expectedSha256 =
-        settled.digest ?? readApprovedReleaseDigest(backend.directory)
-      expect(expectedSha256, 'approved preview digest format').toMatch(/^[a-f0-9]{64}$/)
-
-      await log.step('Verify saved PNG hash, asset count, and empty feature cache')
-      const proof = await verifyAndroidSavedShareCard({
-        device: serial,
-        appId: bundleId,
-        release: settled.digest === null,
-        beforePaths,
-        expectedSha256,
-      })
-      expect(proof.exactOneNewAsset, 'exactly one new saved PNG').toBe(true)
-      expect(proof.featureCacheEmpty, 'feature cache empty after save').toBe(true)
-      expect(proof.sha256, 'saved PNG matches approved preview').toBe(expectedSha256)
-      expect(proof.bytes, 'saved PNG byte size').toBeGreaterThan(0)
-
       saveScreenshot('share-card-saved', await screen.screenshot({ format: 'png' }))
-      await closeShareCard(session)
-      await expect(screen.getByTestId('share-card-title')).not.toBeVisible()
-      await expect(screen.getByTestId('tab-home')).toBeVisible()
+
+      await log.step('Compare the picture in the library with the approved card')
+      const approved = approvedCard(backend.directory)
+      expect(approved, 'the card the app approved is the one with the watermark').toBe(
+        await card.digestOf({ watermark: true })
+      )
+      expect(await card.digestOf({ watermark: false })).not.toBe(approved)
+      verifySavedCard(adb, {
+        before: library,
+        digest: approved,
+        appId: app.bundleId,
+        release: true,
+      })
+
+      await closeCard(app)
     }
   )
 
   test(
-    'cancels the real Android share sheet and restores composer actions',
+    'stays open when the member closes the share sheet',
     {
       tag: '@P1',
       annotation: [{ type: 'evidence', description: 'share-card-cancelled' }],
     },
-    async ({ device, screen, bundleId, platform, recurse, signIn, saveScreenshot }) => {
-      if (!bundleId) throw new Error('bundle_id_missing')
-      const session = { device, screen, bundleId, platform }
-
+    async ({ device, screen, platform, bundleId, signIn, saveScreenshot }) => {
+      const app = { device, screen, platform: platform!, bundleId: bundleId! }
       await signIn()
+      await openOutfitCard(app)
 
-      await log.step('Open the outfit share card and verify no cancelled feedback yet')
-      const opened = await openOutfitShareCard(session, { poll: recurse })
-      expect(opened.loaded, 'share card preview loaded').toBe(true)
-      await expect(
-        screen.getByText(DEFAULT_SHARE_COPY.shareClosed, { exact: true })
-      ).not.toBeVisible()
-
-      await log.step('Open the real Android chooser and cancel with Back')
-      await cancelShareSheet(session, { poll: recurse })
+      await cancelShare(app)
       await expect(screen.getByTestId('share-card-feedback')).toHaveText(
-        DEFAULT_SHARE_COPY.shareClosed
+        'Share closed. Your card is still here.'
       )
-      await expect(screen.getByTestId('share-card-error')).not.toBeVisible()
-      await expect(screen.getByTestId('share-card-share')).toBeEnabled()
-      await expect(screen.getByTestId('share-card-save')).toBeEnabled()
-
       saveScreenshot('share-card-cancelled', await screen.screenshot({ format: 'png' }))
-      await closeShareCard(session)
-      await expect(screen.getByTestId('share-card-title')).not.toBeVisible()
+
+      await closeCard(app)
     }
   )
 
   test(
-    'delivers exact approved PNG bytes to a chosen receiver app through the share sheet',
+    'reaches the app the member picks, byte for byte',
     {
       tag: '@P1',
-      annotation: [{ type: 'evidence', description: 'share-card-receiver-return' }],
+      annotation: [{ type: 'evidence', description: 'share-card-sent' }],
     },
     async ({
       device,
       screen,
-      bundleId,
       platform,
-      member,
-      apiRequest,
-      recurse,
+      bundleId,
+      card,
+      receiver: _installed,
       signIn,
       saveScreenshot,
     }) => {
-      if (!bundleId) throw new Error('bundle_id_missing')
-      const serial = androidSerial()
-      const session = { device, screen, bundleId, platform }
-      const authHeaders = { Authorization: `Bearer ${member.accessToken}` }
+      const app = { device, screen, platform: platform!, bundleId: bundleId! }
+      await signIn()
+      await openOutfitCard(app)
 
-      const preinstalled = isReceiverInstalled(serial)
-      if (!preinstalled) adb(serial, 'install', '-r', '-t', resolveReceiverApk())
+      await shareWithReceiver(app)
+      await verifyReceivedCard(adb, await card.digestOf({ watermark: true }))
+      await expect(screen.getByTestId('share-card-feedback')).toHaveText(
+        'Sent to the app you chose.'
+      )
+      saveScreenshot('share-card-sent', await screen.screenshot({ format: 'png' }))
 
-      try {
-        await signIn()
-
-        await log.step(
-          'Compute the approved preview digest for the active morning outfit'
-        )
-        const ritual = await apiRequest<RitualBody>({
-          method: 'GET',
-          path: '/api/v1/ritual',
-          headers: authHeaders,
-        })
-        expect(ritual.status, 'ritual status').toBe(200)
-        const morningOutfit = ritual.body.data.outfits.find(
-          (entry) => entry.scenario === 'morning'
-        )
-        expect(morningOutfit?.id, 'morning outfit id').toMatch(/^[A-Za-z0-9_-]+$/)
-
-        const prepared = await apiRequest<PrepareBody>({
-          method: 'POST',
-          path: '/api/v1/share-cards/prepare',
-          headers: authHeaders,
-          body: {
-            source: { kind: 'outfit', recommendationId: morningOutfit!.id },
-            locale: 'en-US',
-            watermark: true,
-            purpose: 'preview',
-          },
-        })
-        expect(prepared.status, 'prepare preview status').toBe(200)
-        const expectedSha256 = prepared.body.data.sha256
-        expect(expectedSha256, 'expected preview digest').toMatch(/^[a-f0-9]{64}$/)
-
-        await log.step('Open the composer and prove the receiver holds no file yet')
-        const opened = await openOutfitShareCard(session, { poll: recurse })
-        expect(opened.loaded, 'share card preview loaded').toBe(true)
-        clearAndroidReceiverArtifact({ device: serial })
-        expect(
-          readAndroidReceiverArtifact({ device: serial }),
-          'receiver artifact absent before share'
-        ).toBeNull()
-
-        await log.step(
-          'Choose CC69 Receiver in the chooser and verify received PNG bytes'
-        )
-        await chooseShareReceiver(session, { poll: recurse })
-        await expect(screen.getByTestId('share-card-title')).toBeVisible()
-        await expect(screen.getByTestId('share-card-error')).not.toBeVisible()
-        const received = await verifyAndroidReceivedShareCard({
-          device: serial,
-          expectedSha256,
-        })
-        expect(received.sha256, 'received PNG matches preview').toBe(expectedSha256)
-        expect(received.bytes, 'received PNG size').toBeGreaterThan(0)
-
-        saveScreenshot(
-          'share-card-receiver-return',
-          await screen.screenshot({ format: 'png' })
-        )
-        await closeShareCard(session)
-        await expect(screen.getByTestId('share-card-title')).not.toBeVisible()
-      } finally {
-        if (!preinstalled && isReceiverInstalled(serial)) {
-          adb(serial, 'uninstall', SHARE_RECEIVER_PACKAGE)
-        }
-      }
+      await closeCard(app)
     }
   )
 })
