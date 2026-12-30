@@ -223,6 +223,7 @@ story acceptance and the [deployment guide](deployment-guide.md) for the active 
 - [Step 133](#step-133-real-sign-in-and-first-launch) records CC-10.3, real sign-in and a true first launch in every native test.
 - [Step 134](#step-134-permissions-location-photos-and-links-on-a-real-phone-screen) records CC-10.4, tests that use the phone's own dialogs, photo picker and browser.
 - [Step 135](#step-135-mobilewright-on-a-hosted-mac) records CC-10.5, the proof run of the iOS specs on a hosted Mac.
+- [Step 137](#step-137-pictures-of-the-smallest-phone) records CC-10.7, twelve approved pictures and the largest text on the smallest phone.
 - [Step 138](#step-138-a-sharded-mobilewright-lane-with-burn-in) records CC-10.8, native tests spread over emulators, with a burn-in for every changed spec.
 - [Step 128](#step-128-review-and-save-imported-pieces) records CC-9.2, done in PR #367.
   Members check imported pieces before any of them enters the closet.
@@ -18850,6 +18851,73 @@ Tests that cover this step:
   [public-text.test.mjs](../../mobilewright/support/public-text.test.mjs) cover what is published.
 - [native-ios-host-load.test.mjs](../../scripts/ci/native-ios-host-load.test.mjs) covers settling.
 - [fill.spec.ts](../../mobilewright/tests/ios/fill.spec.ts) fills one field ten times per test.
+
+## Step 137: Pictures of the smallest phone
+
+User/business impact:
+
+A change that moves the shell, breaks dark mode or hides a control behind large text shows up before a
+member with a small phone sees it.
+
+Key takeaways:
+
+- Run on the smallest phone you support. The first run there found that the keyboard covered "Verify
+  code" and the sign-in screen did not scroll. The larger phone never showed it.
+- Read what a pixel limit can miss. With a limit of 1%, a storm warning that moves by 24 px fails and a
+  Sign out button that moves by 24 px passes. A position that matters gets its own assertion.
+- Take a picture when two in a row are the same. A fixed wait is too short on one machine and too long
+  on another.
+- Set up the phone before the app's first launch, and put it back after the device is released. A
+  failure picture then still shows the phone as the test left it.
+- List the way back before the first change. A test that throws, and a setup that fails halfway, leave
+  the same phone as a test that passes.
+- An element tree cuts an element off where its page ends. "Above the tab bar" can be true for a button
+  that shows only its top edge, so ask for the whole of it.
+- Change a setting the way a member does. Android tells an app its new text size when the app comes back
+  to the front.
+- A fixture that knows one test token does not know the token of an app that signs in itself. Compare
+  the user the token names.
+
+Story/Task mapping:
+
+Story CC-10.7.
+
+Story reference:
+
+[Mobilewright migration plan](../planning-artifacts/mobilewright-migration-plan.md), story CC-10.7.
+
+Sequence to follow:
+
+1. Read "Compare the screen with an approved picture" in the
+   [Mobilewright README](../../mobilewright/README.md).
+2. Open the twelve pictures in `mobilewright/snapshots/shell-visual/`.
+3. Read `smallPhone` in `small-phone.mjs`: the way back comes first, then the changes.
+4. Read `fixtures.ts`: the phone, the fixed Today and the pictures.
+5. Run `node --test mobilewright/support/visual/pictures.test.mjs`. It moves one element by 24 px and
+   swaps the themes, and expects the comparison to name the picture.
+
+Task owner map:
+
+- The journeys: [shell-visual-snapshots.spec.ts](../../mobilewright/tests/visual/shell-visual-snapshots.spec.ts).
+- The phone and its way back: [small-phone.mjs](../../mobilewright/support/visual/small-phone.mjs).
+- The fixtures: [fixtures.ts](../../mobilewright/support/visual/fixtures.ts).
+- The fixed Today: [today-visual-fixtures.mjs](../../scripts/lib/today-visual-fixtures.mjs).
+- The comparison, shared with the Maestro flow:
+  [compare-native.mjs](../../scripts/visual-baselines/compare-native.mjs).
+- The keyboard on the sign-in screen: [signin.tsx](../../apps/mobile/app/signin.tsx).
+
+Tests that cover this step:
+
+- [pictures.test.mjs](../../mobilewright/support/visual/pictures.test.mjs) plants a moved element and a
+  wrong theme.
+- [small-phone.test.mjs](../../mobilewright/support/visual/small-phone.test.mjs) covers the way back when
+  a command or the setup fails.
+- [today-visual-fixtures.test.mjs](../../scripts/lib/today-visual-fixtures.test.mjs) covers the fixed
+  Today for both runners.
+- [scroll.test.mjs](../../mobilewright/support/actions/scroll.test.mjs) covers a button past the end of a
+  form while the keyboard is open.
+- [signin-keyboard.test.tsx](../../apps/mobile/src/screens/signin-keyboard.test.tsx) covers the sign-in
+  screen itself.
 
 ## Step 138: A sharded Mobilewright lane with burn-in
 
