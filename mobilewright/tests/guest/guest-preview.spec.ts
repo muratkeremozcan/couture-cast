@@ -11,6 +11,7 @@ import {
   submitBirthdate,
 } from '../../screens/guest-preview'
 import { expectSignedOutHome, openApp } from '../../support/actions/navigation'
+import { scrollDownTo } from '../../support/actions/scroll'
 import { fieldText } from '../../support/actions/text'
 import { expect, log, test } from '../../support/merged-fixtures'
 
@@ -80,8 +81,10 @@ test(
     await expect(garment('white-sneakers')).toBeVisible()
 
     await log.step('Undo brings the look shoes back')
-    await id('guest-preview-undo-swaps').scrollIntoViewIfNeeded()
-    await id('guest-preview-undo-swaps').tap()
+    const undo = id('guest-preview-undo-swaps')
+    await scrollDownTo(device, recurse, undo)
+    await undo.tap()
+    await expect(undo).toHaveCount(0)
     await garment('ankle-boots').scrollIntoViewIfNeeded({ direction: 'down' })
     await expect(garment('ankle-boots')).toBeVisible()
     await expect(garment('white-sneakers')).toHaveCount(0)
